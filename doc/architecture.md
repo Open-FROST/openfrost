@@ -10,14 +10,14 @@ signer needs around it.
 | ---------------- | ------- | -------------------------------------------------------------- |
 | `signer-core`    | library | The signer: protocol, flows, encrypted storage                 |
 | `signer-desktop` | binary  | Development signer on a computer, over a pseudo-terminal       |
-| `signer-pi`      | binary  | Planned (2b): the Raspberry Pi signer                          |
+| `signer-pi`      | binary  | The Raspberry Pi signer: bonnet screen and buttons, USB gadget |
 
 ## Data flow
 
 ```text
 Frostsnap app ── bytes ──▶ Transport ──▶ Session ──▶ Flows ──▶ Signer ──▶ FrostSigner (frostsnap_core)
-     ▲                        (pty,       framing,    prompts,   state dir:  keygen, signing,
-     └──────── frames ─────── USB)        handshake   answers    sealed log, nonce streams
+     ▲                        (pty, USB   framing,    prompts,   state dir:  keygen, signing,
+     └──────── frames ─────── gadget)     handshake   answers    sealed log, nonce streams
                                                          │       nonce slots
                                                          ▼
                                                      SignerUi (screen + input)
@@ -39,6 +39,13 @@ Frostsnap app ── bytes ──▶ Transport ──▶ Session ──▶ Flows
 - `SignerUi` has one method per screen, and its answers come back through `poll`.
 - `StateDir` is the sealed state directory (`header`, `secret`, `log`, `nonce-<n>`).
 - `DeviceSecret` is the random secret behind the device's PRF, its keypair and its id.
+- `Binding` is what the state is sealed to besides the device password. On a Pi, it is the
+  board's serial number.
 
-See [modules/signer-core.md](modules/signer-core.md) and
-[modules/signer-desktop.md](modules/signer-desktop.md).
+On the Pi, `signer-pi` adds `PiUi` (the `SignerUi` for the bonnet), `SerialLink` (the USB
+gadget's `/dev/ttyGS0` as a `Transport`), and two hardware traits, `Display` and `Buttons`, so
+everything else runs on a host in tests. `pi/` turns Raspberry Pi OS Lite into a signer.
+
+See [modules/signer-core.md](modules/signer-core.md),
+[modules/signer-desktop.md](modules/signer-desktop.md),
+[modules/signer-pi.md](modules/signer-pi.md) and [pi-setup.md](pi-setup.md).

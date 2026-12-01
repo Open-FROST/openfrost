@@ -68,3 +68,30 @@ reads as "this card belongs to another board" (put it back) and not as a wrong p
 damaged file. The serial isn't secret (the USB serial number carries it): this stops a card that
 is moved or cloned by mistake, not someone who controls the other board's kernel. The header
 format went to version 2; development state from 2a must be made again.
+
+## 12. The Pi's hardware behind two small traits
+
+`Display` shows a whole frame; `Buttons` says what is down now. Everything above them (debounce,
+holds, pickers, every screen) runs on a host in tests with a fake hand and clock. Screens are
+drawn into a framebuffer, so the tests compare each screen with a PNG, and the display driver
+sends only the rows that changed. Drivers: `mipidsi` (as Frostsnap firmware uses) over spidev,
+and the GPIO character device, both through `linux-embedded-hal`: the kernel's standard
+interfaces, no root and no register access.
+
+## 13. Hold A to confirm, and read to the end first
+
+Frostsnap's hold-to-confirm, on a button: 2 seconds, 6 to erase. A prompt longer than the screen
+counts a hold only once it has been scrolled to its end, so no output or fee goes unseen. A
+button already down when a screen appears is ignored until it is let go.
+
+## 14. Start again after an erase
+
+After an erase the process exits and systemd starts it again, as a new signer, as Frostsnap
+devices restart. The same restart follows an error, once the user has seen it. No state carries
+over in memory.
+
+## 15. The network is the user's call
+
+Dan (2026-12-01): users judge their own threat and turn network access off themselves, so the
+signer doesn't refuse to run with a network up. Setup still turns Wi-Fi and Bluetooth off by
+default, and the signer's own process is sandboxed with no network sockets.

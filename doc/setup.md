@@ -13,11 +13,29 @@
 cargo build --workspace
 cargo test --workspace
 cargo test --workspace -- --ignored   # the rollback tests that wait on frostsnap#694
-cargo fmt -p signer-core -p signer-desktop -- --check
+cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-`cargo fmt --all` also visits the frostsnap path dependencies, so format our crates with `-p`.
+After changing a Pi screen on purpose, redraw its snapshot and look at the diff:
+
+```sh
+UPDATE_SCREENS=1 cargo test -p signer-pi --test screens
+```
+
+## Build the Pi signer
+
+```sh
+scripts/build-pi.sh
+```
+
+It builds `signer-pi` for 64-bit ARM Linux in a Docker container (natively on an Apple Silicon
+Mac). To set up a Pi, see [pi-setup.md](pi-setup.md).
+
+To only type-check for the Pi, `cargo check --target aarch64-unknown-linux-gnu` needs a C
+compiler for that target, because `secp256k1-sys` builds C: set `CC_aarch64_unknown_linux_gnu`
+and `AR_aarch64_unknown_linux_gnu` to one, such as Homebrew's `clang` with
+`CFLAGS_aarch64_unknown_linux_gnu=--target=aarch64-linux-gnu` and a sysroot.
 
 ## Run the development signer
 

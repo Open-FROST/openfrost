@@ -7,14 +7,20 @@
   `frostsnap_core`'s coordinator.
 - `signer-desktop`: development signer over a pseudo-terminal.
 
+## Done (2b, before the board arrived)
+
+- `signer-pi`: the screen and buttons (hold A to confirm, read to the end first), the joystick
+  pickers for backups and the device password, unlock and setup, the USB gadget's serial link,
+  state bound to the board's serial. Tested on the host against a fake hand, clock and screen,
+  with every screen compared to a PNG.
+- `pi/`: the configfs gadget (CDC-ACM, `1209:0001`, `OpenFROST`, `FROST Signer`), systemd units,
+  `config.txt` lines (USB device-only, SPI, Wi-Fi and Bluetooth off by default), `setup.sh`.
+
 ## Next
 
-- **2b:** `signer-pi` on a Raspberry Pi Zero 2 W with Adafruit's 1.3" TFT Bonnet: USB gadget
-  (CDC-ACM, product string `FROST Signer`), screen and joystick UI, no network, state bound to the
-  board.
+- **2b on the board:** the checks in [pi-setup.md](pi-setup.md#first-checks-on-new-hardware):
+  screen orientation, offset and colours; which button is A; the gadget on the Mac.
 - **2c:** hands-on with the Frostsnap app: a 2-of-3 wallet with Frostsnap devices, signing on signet.
-- Switch the frostsnap path dependencies to a pinned git revision of the protocol work
-  ([frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696), `ebb5996`).
 
 ## Known limitations
 
@@ -27,8 +33,14 @@
   `crates/signer-core/tests/nonce_safety.rs` pin it. Until then, never restore or copy a state
   directory.
 - The desktop signer can't be used with the real app yet (see modules/signer-desktop.md).
+- The USB product id is pid.codes' test id, `0x0001`: register our own before any release.
+- The Pi's state is bound to the board's serial, which isn't secret (it is the USB serial
+  number): it stops a card moved or copied by mistake, not an attacker who controls another
+  board's kernel.
+- `signer-pi` has been built and type-checked for `aarch64-unknown-linux-gnu`, but not run on a
+  board yet.
 - Unix only (fsync of directories, pseudo-terminals).
 
 ## Tech debt
 
-- The workspace depends on frostsnap crates by absolute local path.
+- The workspace depends on frostsnap crates by a pinned git revision of a fork.
