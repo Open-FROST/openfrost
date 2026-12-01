@@ -21,7 +21,7 @@
 
 - **2b on the board.** Run the checks in [pi-setup.md](pi-setup.md#checks), for the screen's
   orientation, offset and colours, which button is A, and the gadget on the Mac.
-- **2c:** hands-on with the Frostsnap app: a 2-of-3 wallet with Frostsnap devices, signing on signet.
+- **2c.** Try it hands-on with the Frostsnap app, in a 2-of-3 wallet with Frostsnap devices, signing on signet.
 
 ## Known limitations
 

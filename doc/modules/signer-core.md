@@ -5,11 +5,11 @@ This page covers internals.
 
 ## Session (`session.rs`, `session/framing.rs`)
 
-States: `Waiting` (scanning for the app's magic bytes) → `Announced` (replied, and nothing else goes
-out) → `Acked`.
+The session moves through three states: `Waiting` (scanning for the app's magic bytes), `Announced`
+(replied, and nothing else goes out) and `Acked`.
 
-- Magic bytes while `Announced`: up to 10 are in-flight noise, and the 11th starts over (firmware's
-  `MAGIC_BYTES_RESET_THRESHOLD`). While `Acked`: the app started over, so the session drops
+- While `Announced`, up to 10 magic bytes are in-flight noise, and the 11th starts over (firmware's
+  `MAGIC_BYTES_RESET_THRESHOLD`). Magic bytes while `Acked` mean the app started over, so the session drops
   everything in progress, the pending name included, and replies again.
 - A frame that doesn't decode, or waits over a second for its next byte, puts the session back to
   `Waiting`, where the scan for magic bytes finds the frames again. Nothing is sent meanwhile.
