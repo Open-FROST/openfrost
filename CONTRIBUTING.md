@@ -69,6 +69,8 @@ identifiers and code blocks are exempt.
 - Leave out em-dash asides, "not X but Y" flourishes, rhetorical questions, exclamation marks and
   emoji.
 - Use one-word headings and table headers where one word is enough.
+- Say "manufacturer", never "maker". Code identifiers keep their names, such as the
+  announcement's `maker` field, which holds the manufacturer.
 - Say "device password", never "passphrase". [doc/glossary.md](doc/glossary.md) explains why, and
   gives every term one meaning.
 

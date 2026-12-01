@@ -12,7 +12,7 @@ Wi-Fi turned off or its Wi-Fi card removed. Like the Pi signer, it holds one sha
 wallet. It reaches the Frostsnap app the ways air-gapped wallets already do. Animated QR codes go
 in both directions, files travel on a USB stick or an SD card, and a serial cable joins the laptop
 to the app's computer. It is the second OpenFROST reference signer, built on the same
-`signer-core`, and makers of air-gapped signers can build on its code.
+`signer-core`, and manufacturers of air-gapped signers can build on its code.
 
 ## Goals
 
@@ -26,8 +26,8 @@ to the app's computer. It is the second OpenFROST reference signer, built on the
    reply. The user scans the request in, confirms, and the app scans the reply out.
 4. **The Pi signer's safety.** The signer shows what it will do before it acts, saves nonce state
    to disk before a share leaves, and seals its state under a device password.
-5. **A reusable driver.** The offline driver goes into `signer-core`, so any maker's air-gapped
-   signer can use it.
+5. **A reusable driver.** The offline driver goes into `signer-core`, so any manufacturer's
+   air-gapped signer can use it.
 
 ## Scope
 
@@ -364,7 +364,7 @@ impl<U: SignerUi> Exchange<U> {
   Windows it will be `%LOCALAPPDATA%\OpenFROST\Signer`, which is local, never roaming, and never in
   a OneDrive folder. `--state <dir>` runs the signer on another state directory.
 - **One signer per laptop.** The signer uses one state directory, and `StateDir` locks it.
-- **Announcement.** The signer announces the maker `OpenFROST` and the model `Laptop Signer`.
+- **Announcement.** The signer announces the manufacturer `OpenFROST` and the model `Laptop Signer`.
 
 ## Screens
 
@@ -427,9 +427,9 @@ The Frostsnap app needs these additions, as one issue and a series of small PRs.
 1. **The envelope in `frostsnap_comms`.** The crate gets the envelope's types, encoding and
    decoding with the limits, JSON test vectors, and a new section, "9. Offline exchange", in
    `docs/signer-protocol.md`. Both sides share it.
-2. **Stored offline signers.** Today a signer's maker and model live only with a live connection.
-   An offline signer is never connected, so the app must store its id, announcement and name. That
-   takes a new record and a migration.
+2. **Stored offline signers.** Today a signer's manufacturer and model live only with a live
+   connection. An offline signer is never connected, so the app must store its id, announcement and
+   name. That takes a new record and a migration.
 3. **Pairing.** "Add offline signer" reads a hello from a QR code or a file, and checks it as it
    would check an `AnnounceSigner`.
 4. **One exchange component.** Every flow uses one component. It shows a request as an animated QR

@@ -51,8 +51,8 @@ and every screen says so.
 
 ## App
 
-The released Frostsnap app doesn't support signers from other makers yet. Build it from branch
-`third-party-signers` of `ostermayer/frostsnap`, which is the code of the draft PR
+The released Frostsnap app doesn't support signers from other manufacturers yet. Build it from
+branch `third-party-signers` of `ostermayer/frostsnap`, which is the code of the draft PR
 [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696).
 
 ```sh
@@ -87,10 +87,10 @@ The Pi signer's screen says **Ready.** from the start.
 These steps make a 2-of-3 wallet with the signer as one of its three signers, and sign with it.
 
 1. **Connect.** Plug the signer in and open the app. The app lists the signer once the signer asks
-   for a name or gives the one it has saved. Under its name, the app shows the signer's maker and model, **OpenFROST Laptop
-   Signer** or **OpenFROST Reference Signer**, with the badge **Unverified**. Every signer from
-   another maker carries that badge, because only Frostsnap hardware can pass Frostsnap's genuine
-   check.
+   for a name or gives the one it has saved. Under its name, the app shows the signer's
+   manufacturer and model, **OpenFROST Laptop Signer** or **OpenFROST Reference Signer**, with the
+   badge **Unverified**. Every signer from another manufacturer carries that badge, because only
+   Frostsnap hardware can pass Frostsnap's genuine check.
 2. **Name.** Start wallet creation in the app with two other signers, such as Frostsnap devices,
    and name the new signer. While you type, the signer shows the name. The Pi shows **The app is
    naming this signer.**

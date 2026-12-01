@@ -5,7 +5,7 @@
 threshold, and every screen says so.
 
 It is also the smallest complete signer built on [`signer-core`](../signer-core), so it shows a
-maker what a signer needs around the core: a link, a screen and a state directory.
+manufacturer what a signer needs around the core: a link, a screen and a state directory.
 
 ## Running
 

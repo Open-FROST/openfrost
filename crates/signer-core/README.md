@@ -38,7 +38,7 @@ fn serve(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let state = StateDir::open(state_dir, device_password)?;
     let flows = Flows::new(Signer::open(state)?, ui);
-    // Announce your own maker, model and version here.
+    // Announce your own manufacturer, model and version here.
     let session = Session::new(link, flows, signer_core::identity::announcement());
     // Returns once the user erases the signer, handing back the link for a new one.
     let _link = session.run()?;
@@ -57,8 +57,8 @@ fn serve(
   from it. A state directory copied to another board then won't open there.
 
 `signer-desktop` in this repository is a complete, small example.
-[doc/makers.md](../../doc/makers.md) covers the announcement, the USB identity and testing against
-the app's own code.
+[doc/manufacturers.md](../../doc/manufacturers.md) covers the announcement, the USB identity and
+testing against the app's own code.
 
 ## Security rules
 

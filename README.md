@@ -5,20 +5,20 @@
   </picture>
 </p>
 
-<p align="center">OpenFROST lets FROST signers from many makers hold the shares of one Bitcoin wallet.</p>
+<p align="center">OpenFROST lets FROST signers from many manufacturers hold the shares of one Bitcoin wallet.</p>
 
 ---
 
-FROST lets a Bitcoin wallet split one Taproot key across several signers, so that any *t* of *n* can sign. Today, a [Frostsnap](https://github.com/frostsnap/frostsnap) wallet works only with Frostsnap hardware. OpenFROST works toward an open ecosystem, where signers from many makers (hardware and software) hold the shares of one wallet. People mix brands in multisig wallets today, and they should be able to mix brands in a FROST wallet too.
+FROST lets a Bitcoin wallet split one Taproot key across several signers, so that any *t* of *n* can sign. Today, a [Frostsnap](https://github.com/frostsnap/frostsnap) wallet works only with Frostsnap hardware. OpenFROST works toward an open ecosystem, where signers from many manufacturers (hardware and software) hold the shares of one wallet. People mix brands in multisig wallets today, and they should be able to mix brands in a FROST wallet too.
 
-OpenFROST builds on Frostsnap's MIT-licensed code. Its goal is an open standard that FROST signers from any maker can follow.
+OpenFROST builds on Frostsnap's MIT-licensed code. Its goal is an open standard that FROST signers from any manufacturer can follow.
 
-If every signer in a wallet comes from one maker, one compromised firmware release reaches all of them at once. That's why several makers matter. See the [threat model](doc/threat-model.md).
+If every signer in a wallet comes from one manufacturer, one compromised firmware release reaches all of them at once. That's why several manufacturers matter. See the [threat model](doc/threat-model.md).
 
 ## Contents
 
-- **The Signer Protocol.** The [Signer Protocol](doc/protocol.md) is a written, versioned protocol that any FROST signer can speak to join a Frostsnap wallet. Version 1 is proposed upstream. A signer names its maker, model and protocol version when it announces itself. The app finds it on USB by the product string `FROST Signer`.
-- **The reference signers.** The reference signers are software signers built on `frostsnap_core` and `frostsnap_comms`. They are the first signers from a maker other than Frostsnap, and other makers can build on the same code, as [doc/makers.md](doc/makers.md) explains. You can include one when you create a wallet, or move an existing share into one from that share's backup words.
+- **The Signer Protocol.** The [Signer Protocol](doc/protocol.md) is a written, versioned protocol that any FROST signer can speak to join a Frostsnap wallet. Version 1 is proposed upstream. A signer names its manufacturer, model and protocol version when it announces itself. The app finds it on USB by the product string `FROST Signer`.
+- **The reference signers.** The reference signers are software signers built on `frostsnap_core` and `frostsnap_comms`. They are the first signers from a manufacturer other than Frostsnap, and other manufacturers can build on the same code, as [doc/manufacturers.md](doc/manufacturers.md) explains. You can include one when you create a wallet, or move an existing share into one from that share's backup words.
 
 ## Signers
 

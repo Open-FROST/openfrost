@@ -282,8 +282,8 @@ The streams match BIP 445's preprocessing pattern. They differ from `NonceGen` b
 has no effect on interoperability, because the secret nonce never leaves the signer (445:489).
 Whether the ratchet meets BIP 445's security requirements is unknown. BIP 445 specifies only
 `NonceGen`, and this report found no analysis of ratcheted streams. The protocol doesn't constrain
-how a signer from another maker makes nonces. The coordinator's randomization (protocol section 7)
-is the defence.
+how a signer from another manufacturer makes nonces. The coordinator's randomization (protocol
+section 7) is the defence.
 
 ### Tweaks
 

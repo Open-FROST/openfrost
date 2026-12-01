@@ -1,10 +1,10 @@
 # Protocol goals
 
-Signer Protocol v1 lets a signer from another maker join a Frostsnap wallet. This note sets out
-four goals for the protocol beyond v1. Each goal matters more once one wallet mixes makers. Users
-should be able to mix signers without the protocol getting in their way, and without having to
-trust every maker's nonce generation. Wallets other than the Frostsnap app should be able to speak
-the protocol too.
+Signer Protocol v1 lets a signer from another manufacturer join a Frostsnap wallet. This note sets
+out four goals for the protocol beyond v1. Each goal matters more once one wallet mixes
+manufacturers. Users should be able to mix signers without the protocol getting in their way, and
+without having to trust every manufacturer's nonce generation. Wallets other than the Frostsnap app
+should be able to speak the protocol too.
 
 Goals 1 and 2 are candidates for protocol v2, which `SignerProtocolVersion` would number. Each
 goal gets a design note with its options before any code.
@@ -52,7 +52,7 @@ the matching scalar to the final signature. The nonce in a published signature i
 random, whatever nonces the signers chose. `schnorr_fun` documents that this prevents Dark Skippy
 when the coordinator is honest.
 
-The protocol needs three more things for many makers.
+The protocol needs three more things for many manufacturers.
 
 1. **The rule.** Other apps may coordinate signing too, so the protocol must require every
    coordinator to randomize every signing session. Section 7 of the protocol now states that rule

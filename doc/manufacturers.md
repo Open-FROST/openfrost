@@ -1,9 +1,9 @@
-# Makers
+# Manufacturers
 
-This guide is for makers who want their signer to hold a share of a Frostsnap wallet, next to
-Frostsnap devices and OpenFROST's signers. A signer can build on `signer-core`, or it can speak the
-Signer Protocol with code of its own. Either way, it must keep the rules below, and the app's own
-code can test it before any hardware exists.
+This guide is for manufacturers who want their signer to hold a share of a Frostsnap wallet, next
+to Frostsnap devices and OpenFROST's signers. A signer can build on `signer-core`, or it can speak
+the Signer Protocol with code of its own. Either way, it must keep the rules below, and the app's
+own code can test it before any hardware exists.
 
 ## Protocol
 
@@ -53,19 +53,20 @@ through the nonces in its published signatures ([section 7](protocol.md#7-random
 ## Announcement
 
 A signer says what it is in its `AnnounceSigner` message, right after the app's magic bytes
-([section 3](protocol.md#3-handshake)). The announcement has four fields.
+([section 3](protocol.md#3-handshake)). The announcement has four fields. The field named `maker`
+holds the manufacturer's name.
 
 | Field              | Rule                                                         |
 | ------------------ | ------------------------------------------------------------ |
 | `protocol`         | `SIGNER_PROTOCOL_V1` for this version of the protocol        |
-| `maker`            | Your name as a maker, as users should see it                 |
+| `maker`            | Your name as a manufacturer, as users should see it          |
 | `model`            | The signer's model                                           |
 | `software_version` | The version of the signer's software                         |
 
 Each string is 1 to 32 bytes of printable ASCII, with no space at either end. The app refuses an
 announcement that breaks this rule. A signer's name, which the user gives in the app, follows the
-same rule with 14 bytes as the limit. OpenFROST's signers announce the maker `OpenFROST`, with the
-model `Reference Signer` on the Pi and the desktop, and `Laptop Signer` on the laptop.
+same rule with 14 bytes as the limit. OpenFROST's signers announce the manufacturer `OpenFROST`,
+with the model `Reference Signer` on the Pi and the desktop, and `Laptop Signer` on the laptop.
 
 The signer appears on USB as a CDC-ACM serial device. Its USB product string is exactly
 `FROST Signer`, because the app opens no other port. Keep your own USB vendor and product ids. A
@@ -189,7 +190,7 @@ revision as `frostsnap_comms`.
   saving a nonce slot and sending the share is safe, and that making nonces never stops the
   signer hearing the app. Two ignored tests show the rollback problem that waits on frostsnap#694.
   `cargo test -p signer-core -- --ignored` runs them, and they fail.
-- **The app's side.** The app's own tests for signers from other makers are
+- **The app's side.** The app's own tests for signers from other manufacturers are
   `frostsnap_coordinator/tests/third_party_signer.rs` on the protocol branch.
 
 [try-it.md](try-it.md) explains how to try a signer with the app itself.

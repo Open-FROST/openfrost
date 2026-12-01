@@ -1,7 +1,7 @@
 # signer-core
 
-The maker-facing guide and security rules are in [the crate's README](../../crates/signer-core/README.md).
-This page covers internals.
+The manufacturer-facing guide and security rules are in [the crate's
+README](../../crates/signer-core/README.md). This page covers internals.
 
 ## Session (`session.rs`, `session/framing.rs`)
 
