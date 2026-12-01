@@ -6,5 +6,6 @@
 //! behind the small [`input::Buttons`] and [`screen::Display`] traits.
 
 pub mod board;
+pub mod entry;
 pub mod input;
 pub mod screen;
