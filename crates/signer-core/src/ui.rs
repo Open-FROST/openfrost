@@ -54,6 +54,53 @@ pub trait SignerUi {
     fn poll(&mut self) -> Option<Answer>;
 }
 
+/// A borrowed screen is a screen too: a front-end keeps its screen when a session ends, to show
+/// what happened.
+impl<U: SignerUi + ?Sized> SignerUi for &mut U {
+    fn name_preview(&mut self, name: &str) {
+        (**self).name_preview(name)
+    }
+    fn keygen_check(&mut self, check: &KeygenSummary) {
+        (**self).keygen_check(check)
+    }
+    fn sign(&mut self, task: &SignSummary) {
+        (**self).sign(task)
+    }
+    fn verify_address(&mut self, address: &AddressSummary) {
+        (**self).verify_address(address)
+    }
+    fn reveal_backup(&mut self, key_name: &str) {
+        (**self).reveal_backup(key_name)
+    }
+    fn show_backup(&mut self, backup: &BackupWords) {
+        (**self).show_backup(backup)
+    }
+    fn check_backup(&mut self, key_name: &str) {
+        (**self).check_backup(key_name)
+    }
+    fn backup_checked(&mut self, matches: bool) {
+        (**self).backup_checked(matches)
+    }
+    fn enter_backup(&mut self) {
+        (**self).enter_backup()
+    }
+    fn backup_saved(&mut self, restored: &RestoredSummary) {
+        (**self).backup_saved(restored)
+    }
+    fn confirm_erase(&mut self) {
+        (**self).confirm_erase()
+    }
+    fn dismiss(&mut self) {
+        (**self).dismiss()
+    }
+    fn app_too_old(&mut self) {
+        (**self).app_too_old()
+    }
+    fn poll(&mut self) -> Option<Answer> {
+        (**self).poll()
+    }
+}
+
 /// The message shown when the app never acknowledges the signer.
 pub const APP_TOO_OLD: &str =
     "This Frostsnap app doesn't support other signers yet. Update the app.";
