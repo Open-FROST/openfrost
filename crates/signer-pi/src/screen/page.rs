@@ -2,6 +2,7 @@
 //! than fit at once.
 
 use super::text::{group, inert, wrap_exact, wrap_words};
+use zeroize::Zeroize;
 
 /// Characters per line of the body: 22 of the 10-pixel font, leaving a margin on the left and a
 /// gutter on the right for the scroll marks.
@@ -33,6 +34,15 @@ pub struct Line {
 pub struct Page {
     pub title: String,
     pub lines: Vec<Line>,
+}
+
+/// A page may hold a backup's words: they are wiped when it goes.
+impl Drop for Page {
+    fn drop(&mut self) {
+        for line in &mut self.lines {
+            line.text.zeroize();
+        }
+    }
 }
 
 impl Page {

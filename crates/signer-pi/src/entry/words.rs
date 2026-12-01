@@ -6,13 +6,18 @@
 
 use super::grid;
 use crate::input::Button;
-use frost_backup::bip39_words::{get_valid_next_letters, words_with_prefix};
+use frost_backup::bip39_words::{
+    get_valid_next_letters, word_to_index, words_with_prefix, BIP39_WORDS,
+};
 use frost_backup::{ShareBackup, NUM_WORDS};
+use zeroize::Zeroizing;
 
 /// Once this few words start with what is typed, they are offered whole.
 pub const MAX_WORD_CHOICES: usize = 6;
 /// Letters are offered six to a row.
 pub const LETTER_COLUMNS: usize = 6;
+/// The longest word in the list.
+const MAX_WORD_LEN: usize = 8;
 /// The review's lines: the share number, then each word.
 pub const REVIEW_LINES: usize = NUM_WORDS + 1;
 
@@ -64,8 +69,9 @@ pub enum Outcome {
 pub struct BackupEntry {
     stage: Stage,
     index: u32,
-    words: [Option<&'static str>; NUM_WORDS],
-    prefix: String,
+    /// The words so far, as places in the word list: a backup, so wiped when the entry goes.
+    words: Zeroizing<[Option<u16>; NUM_WORDS]>,
+    prefix: Zeroizing<String>,
     /// The highlighted choice.
     cursor: usize,
     /// The highlighted line of the review.
@@ -87,8 +93,8 @@ impl BackupEntry {
         BackupEntry {
             stage: Stage::Index,
             index: 1,
-            words: [None; NUM_WORDS],
-            prefix: String::new(),
+            words: Zeroizing::new([None; NUM_WORDS]),
+            prefix: Zeroizing::new(String::with_capacity(MAX_WORD_LEN)),
             cursor: 0,
             review_line: 0,
             from_review: false,
@@ -102,8 +108,9 @@ impl BackupEntry {
     pub fn index(&self) -> u32 {
         self.index
     }
-    pub fn words(&self) -> &[Option<&'static str>; NUM_WORDS] {
-        &self.words
+    pub fn words(&self) -> [Option<&'static str>; NUM_WORDS] {
+        self.words
+            .map(|word| word.map(|i| BIP39_WORDS[usize::from(i)]))
     }
     pub fn prefix(&self) -> &str {
         &self.prefix
@@ -187,7 +194,7 @@ impl BackupEntry {
     }
 
     fn take_word(&mut self, i: usize, word: &'static str) {
-        self.words[i] = Some(word);
+        self.words[i] = word_to_index(word).map(|i| i as u16);
         self.invalid = false;
         let last = i + 1 == NUM_WORDS;
         match self.from_review || last {
@@ -221,7 +228,7 @@ impl BackupEntry {
 
     /// The backup, if the words make one. Their checksum catches a wrong word.
     fn submit(&mut self) -> Outcome {
-        let words = self.words.map(|word| word.unwrap_or_default());
+        let words = self.words().map(|word| word.unwrap_or_default());
         match ShareBackup::from_words(self.index, words) {
             Ok(backup) => Outcome::Done(backup),
             Err(_) => {
