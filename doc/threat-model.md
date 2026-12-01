@@ -69,4 +69,4 @@ And these are strongly recommended:
 
 - **Shared code.** Signers built on the same open-source FROST code share its bugs. Mixing makers protects you from one maker's keys, people and supply chain, but not from a bug in the common code. That code is open and small, and anyone can review it. Independent implementations of the same protocol would reduce this further.
 - **Your computer.** The app can see your wallet's addresses and balances. A compromised computer can track your coins, but it can't spend them.
-- **Lab attacks** that pull a share out of one signer's chip. That's still one share.
+- **Physical attacks on a chip.** Someone who has your signer and lab equipment might pull its share out of the chip. This model doesn't stop that. But one share isn't enough to spend, because they would need *t* of them.
