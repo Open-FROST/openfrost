@@ -1,5 +1,6 @@
-//! A whole screen in memory. Screens are drawn here, then sent to the display in one go: only
-//! the rows that changed since the last one.
+//! A frame is a whole screen in memory. Screens are drawn here, then sent to the display in one
+//! go. Only the band of rows from the first that changed since the last frame to the last that
+//! changed is sent.
 
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
@@ -7,10 +8,12 @@ use embedded_graphics::primitives::Rectangle;
 use std::convert::Infallible;
 use std::ops::RangeInclusive;
 
-/// The bonnet's screen: 240 by 240 pixels.
+/// This is the width of the bonnet's screen, which is 240 by 240 pixels.
 pub const WIDTH: u32 = 240;
+/// This is the height of the bonnet's screen.
 pub const HEIGHT: u32 = 240;
 
+/// A `Frame` holds every pixel of one screen.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Frame {
     pixels: Vec<Rgb565>,
@@ -25,18 +28,19 @@ impl Default for Frame {
 }
 
 impl Frame {
+    /// `pixel` gives the colour at `x`, `y`.
     pub fn pixel(&self, x: u32, y: u32) -> Rgb565 {
         self.pixels[(y * WIDTH + x) as usize]
     }
 
-    /// The pixels of rows `rows`, left to right and top to bottom.
+    /// `rows` returns the pixels of rows `rows`, left to right and top to bottom.
     pub fn rows(&self, rows: RangeInclusive<u32>) -> &[Rgb565] {
         let start = (*rows.start() * WIDTH) as usize;
         let end = ((*rows.end() + 1) * WIDTH) as usize;
         &self.pixels[start..end]
     }
 
-    /// The first and last rows that differ from `before`, if any do.
+    /// `changed_rows` gives the first and last rows that differ from `before`, if any differ.
     pub fn changed_rows(&self, before: &Frame) -> Option<RangeInclusive<u32>> {
         let row_differs = |y: &u32| self.rows(*y..=*y) != before.rows(*y..=*y);
         let first = (0..HEIGHT).find(row_differs)?;
@@ -45,7 +49,8 @@ impl Frame {
     }
 }
 
-/// Not every pixel: a failed test comparing frames would print them all.
+/// The debug form leaves out the pixels, because a failed test comparing frames would print them
+/// all.
 impl std::fmt::Debug for Frame {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Frame({WIDTH}x{HEIGHT})")

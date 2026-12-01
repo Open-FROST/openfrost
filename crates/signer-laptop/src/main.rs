@@ -1,4 +1,5 @@
-//! `signer-laptop`: the OpenFROST laptop signer, talking to the Frostsnap app over a serial cable.
+//! `signer-laptop` is the OpenFROST laptop signer. It talks to the Frostsnap app over a serial
+//! cable.
 
 use eframe::egui;
 use signer_laptop::app::{App, TITLE};
@@ -31,7 +32,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// The state directory to run on, or `None` once the usage is printed.
+/// `chosen_state_dir` returns the state directory to run on, or `None` once the usage is printed.
 fn chosen_state_dir() -> Result<Option<PathBuf>, String> {
     let state = match Args::parse(std::env::args().skip(1))? {
         Args::Help => {

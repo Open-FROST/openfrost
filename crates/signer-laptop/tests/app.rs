@@ -146,7 +146,7 @@ fn a_new_signer_takes_its_device_password_twice_then_its_port() {
     click(&mut harness, "Create signer");
     until_shows(&mut harness, "Choose the cable's port", || {});
     harness.run();
-    assert!(shows(&harness, "Not named yet"));
+    assert!(shows(&harness, "This signer has no name yet."));
 
     click(&mut harness, &format!("{PORT} (FROST Signer)"));
     assert!(shows(
@@ -166,7 +166,7 @@ fn a_wrong_device_password_is_refused_plainly() {
     until_shows(&mut harness, "That isn't the device password.", || {});
 
     unlock(&mut harness, PASSWORD);
-    until_shows(&mut harness, "Not named yet", || {});
+    until_shows(&mut harness, "This signer has no name yet.", || {});
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn locking_asks_for_the_device_password_again() {
     let laptop = Laptop::with_signer();
     let mut harness = laptop.window(LONG);
     unlock(&mut harness, PASSWORD);
-    until_shows(&mut harness, "Not named yet", || {});
+    until_shows(&mut harness, "This signer has no name yet.", || {});
 
     click(&mut harness, "Lock");
     assert!(shows(&harness, "Unlock this signer"));
@@ -200,7 +200,7 @@ fn left_alone_it_locks_itself() {
     let laptop = Laptop::with_signer();
     let mut harness = laptop.window(Duration::from_millis(300));
     unlock(&mut harness, PASSWORD);
-    until_shows(&mut harness, "Not named yet", || {});
+    until_shows(&mut harness, "This signer has no name yet.", || {});
 
     until_shows(
         &mut harness,

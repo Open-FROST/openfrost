@@ -1,6 +1,6 @@
-//! The session's prompts: what the signer is about to do, and the user's answer. Each prompt
-//! arms itself [`ARM_DELAY`] after it first shows, and its buttons and fields are its own, so
-//! nothing meant for an earlier screen can answer it.
+//! This module draws the session's prompts, which say what the signer is about to do and take
+//! the user's answer. Each prompt arms itself [`ARM_DELAY`] after it first shows, and its buttons
+//! and fields are its own, so nothing meant for an earlier screen can answer it.
 
 use super::backup::{self, WordPicker};
 use super::{boxed, choice, choice_if, forget_text, layout, only, warning, Reply, ARM_DELAY, GAP};
@@ -14,12 +14,14 @@ use signer_core::ui::{
 use std::time::Duration;
 use zeroize::Zeroize;
 
-/// How Bitcoin's main network is named in a signing request.
+/// This is how a signing request names Bitcoin's main network.
 const MAINNET: &str = "bitcoin";
-/// What a signer with no name yet is erased by typing.
+/// This is the word a user types to erase a signer that has no name yet.
 const ERASE_WORD: &str = "erase";
 const CHECK_CODE_SIZE: f32 = 32.0;
 
+/// `PromptView` draws the prompt that is up, and keeps what it needs between frames. It keeps when
+/// the prompt first showed, the backup words typed so far, and the name typed to confirm an erase.
 #[derive(Default)]
 pub struct PromptView {
     seen: Option<Seen>,
@@ -27,15 +29,15 @@ pub struct PromptView {
     erase_typed: String,
 }
 
-/// The screen on show, and when it first showed, in the window's time.
+/// `Seen` records the screen on show, and when it first showed, in the window's time.
 struct Seen {
     number: u64,
     since: f64,
 }
 
 impl PromptView {
-    /// Draws the screen `prompts` has up, unless it is home, and hands back the user's answer.
-    /// Returns whether it drew one. `signer_name` is the name typed to confirm an erase.
+    /// `show` draws the screen `prompts` has up, unless it is home, and hands back the user's
+    /// answer. It returns whether it drew one. `signer_name` is the name typed to confirm an erase.
     pub fn show(&mut self, ui: &mut Ui, prompts: &Prompts, signer_name: Option<&str>) -> bool {
         let shown = prompts.shown();
         if shown.screen == Screen::Home {
@@ -74,7 +76,8 @@ impl PromptView {
         left <= 0.0 && !shown.answered
     }
 
-    /// Drops what the last prompt left behind: typed words, focus, and egui's copies of them.
+    /// `forget` drops what the last prompt left behind, which is typed words, focus, and egui's
+    /// copies of them.
     fn forget(&mut self, ui: &Ui) {
         let Some(seen) = self.seen.take() else {
             return;
@@ -257,7 +260,7 @@ fn erase(
     })
 }
 
-/// A screen that only tells the user something, closed with OK.
+/// `tell` draws a screen that only tells the user something, closed with OK.
 fn tell(ui: &mut Ui, screen: &Screen, armed: bool) -> Option<Reply> {
     let (title, text) = match screen {
         Screen::NamePreview(name) => ("Name", format!("The app is naming it “{}”.", inert(name))),

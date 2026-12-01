@@ -1,5 +1,6 @@
-//! The window's screens. Each draws into a [`Ui`] and reports what the user did. The state they
-//! act on lives with the caller, so each screen can be tested on its own.
+//! These modules draw the window's screens. Each draws into a [`Ui`] and reports the user's
+//! action. The state a screen acts on lives with its caller, so each screen can be tested on its
+//! own.
 
 pub mod backup;
 pub mod home;
@@ -11,22 +12,24 @@ use eframe::egui::{self, Id, Label, RichText, Ui};
 use signer_core::ui::Answer;
 use std::time::Duration;
 
-/// How long a prompt is up before its buttons work, so a click or a key press meant for whatever
-/// was there before can't answer it.
+/// This is how long a prompt is up before its buttons work, so a click or a key press meant for
+/// whatever was there before can't answer it.
 pub const ARM_DELAY: Duration = Duration::from_millis(600);
-/// The height kept for a prompt's buttons below its scrolling content.
+/// This is the height kept for a prompt's buttons below its scrolling content.
 const BUTTON_ROW: f32 = 48.0;
 const GAP: f32 = 8.0;
 
-/// What the user did on a screen of the session's.
+/// A `Reply` is the user's action on one of the session's screens.
 #[derive(Debug, PartialEq)]
 pub enum Reply {
+    /// The user answered the prompt.
     Answer(Answer),
-    /// Closed a screen that only told them something.
+    /// The user closed a screen that only told them something.
     Close,
 }
 
-/// A prompt: its title, its content in a scroll area, and its buttons pinned below.
+/// `layout` draws a prompt with its title, its content in a scroll area, and its buttons pinned
+/// below.
 fn layout<R>(
     ui: &mut Ui,
     title: &str,
@@ -45,7 +48,8 @@ fn layout<R>(
     buttons(ui, made)
 }
 
-/// Text in a box of its own, inert: however it wraps, it can't pass for the signer's own words.
+/// `boxed` shows text inert, in a box of its own. However it wraps, it can't pass for the signer's
+/// own words.
 /// Every string a prompt shows came from the app, or was worked out from what the app sent.
 pub fn boxed(ui: &mut Ui, label: &str, text: &str) {
     ui.label(RichText::new(label).strong());
@@ -56,25 +60,25 @@ pub fn boxed(ui: &mut Ui, label: &str, text: &str) {
     ui.add_space(GAP);
 }
 
-/// A line in the warning colour.
+/// `warning` shows a line in the warning colour.
 pub fn warning(ui: &mut Ui, text: &str) {
     let colour = ui.visuals().warn_fg_color;
     ui.add(Label::new(RichText::new(text).color(colour).strong()).wrap());
 }
 
-/// A line in the error colour.
+/// `problem` shows a line in the error colour.
 pub fn problem(ui: &mut Ui, text: &str) {
     let colour = ui.visuals().error_fg_color;
     ui.add(Label::new(RichText::new(text).color(colour)).wrap());
 }
 
-/// "Cancel", then the button that acts. Neither is a default: Enter presses neither, and neither
-/// works until the prompt is armed.
+/// `choice` shows "Cancel", then the button that acts. Neither is a default, so Enter presses
+/// neither, and neither works until the prompt is armed.
 fn choice(ui: &mut Ui, armed: bool, act: &str) -> Option<Reply> {
     choice_if(ui, armed, true, act)
 }
 
-/// As [`choice`], with the acting button only working once `ready`.
+/// `choice_if` works like [`choice`], but its acting button works only once `ready`.
 fn choice_if(ui: &mut Ui, armed: bool, ready: bool, act: &str) -> Option<Reply> {
     ui.horizontal(|ui| {
         if ui.add_enabled(armed, egui::Button::new("Cancel")).clicked() {
@@ -89,20 +93,21 @@ fn choice_if(ui: &mut Ui, armed: bool, ready: bool, act: &str) -> Option<Reply> 
     .inner
 }
 
-/// A single button.
+/// `only` shows a single button.
 fn only(ui: &mut Ui, armed: bool, text: &str, reply: Reply) -> Option<Reply> {
     ui.add_enabled(armed, egui::Button::new(text))
         .clicked()
         .then_some(reply)
 }
 
-/// Drops what egui keeps of a text field: its undo history holds copies of what was typed.
+/// `forget_text` drops what egui keeps of a text field, because its undo history holds copies of
+/// what was typed.
 pub fn forget_text(ui: &Ui, id: Id) {
     ui.data_mut(|data| data.remove::<egui::text_edit::TextEditState>(id));
 }
 
-/// Drops what egui keeps of every text field, for when the signer locks with backup words or a
-/// name half typed.
+/// `forget_all_text` drops what egui keeps of every text field, for when the signer locks with
+/// backup words or a name half typed.
 pub fn forget_all_text(ctx: &egui::Context) {
     ctx.data_mut(|data| data.remove_by_type::<egui::text_edit::TextEditState>());
 }

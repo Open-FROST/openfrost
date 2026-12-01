@@ -1,5 +1,5 @@
-//! Frames on the byte stream: finding the app's magic bytes, decoding its frames, and writing
-//! ours.
+//! This module handles frames on the byte stream. It finds the app's magic bytes, decodes the
+//! app's frames, and writes the signer's.
 
 use crate::transport::Transport;
 use frostsnap_comms::{
@@ -11,22 +11,22 @@ use frostsnap_core::DeviceId;
 use std::io;
 use std::time::{Duration, Instant};
 
-/// How long a half-received frame may wait for its next byte before the stream counts as out of
-/// frame, as Frostsnap firmware's byte reader gives up after a second without one.
+/// This is how long a half-received frame may wait for its next byte before the stream counts as
+/// out of frame. Frostsnap firmware's byte reader also gives up after a second without one.
 const BYTE_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub(super) enum Next {
     Frame(ReceiveSerial<Upstream>),
     Incomplete,
-    /// The bytes don't decode: the stream lost its framing.
+    /// The bytes don't decode, because the stream lost its framing.
     OutOfFrame,
 }
 
-/// Bytes from the app not yet consumed.
+/// `Input` holds bytes from the app not yet consumed.
 #[derive(Default)]
 pub(super) struct Input {
     bytes: Vec<u8>,
-    /// When the frame at the front, while it is incomplete, last got a byte.
+    /// This is when the frame at the front, while it is incomplete, last got a byte.
     partial_since: Option<Instant>,
 }
 
@@ -38,8 +38,8 @@ impl Input {
         self.bytes.extend_from_slice(bytes);
     }
 
-    /// Consumes bytes up to and including the app's magic bytes. Returns the scan's progress
-    /// through them, and whether they were found.
+    /// `scan_for_magic_bytes` consumes bytes up to and including the app's magic bytes. It returns
+    /// the scan's progress through them, and whether they were found.
     pub(super) fn scan_for_magic_bytes(&mut self, progress: usize) -> (usize, bool) {
         let mut consumed = 0;
         let bytes = self.bytes.iter().copied().inspect(|_| consumed += 1);
@@ -69,7 +69,7 @@ impl Input {
     }
 }
 
-/// Sends `body` from `id`. Every body goes as `EncapsV0`, as the protocol requires.
+/// `send` sends `body` from `id`. Every body goes as `EncapsV0`, as the protocol requires.
 pub(super) fn send(
     transport: &mut impl Transport,
     id: DeviceId,
@@ -79,7 +79,7 @@ pub(super) fn send(
     write_frame(transport, ReceiveSerial::Message(message.into()))
 }
 
-/// Writes one whole frame in one call, so a reader never sees half of it.
+/// `write_frame` writes one whole frame in one call, so a reader never sees half of it.
 pub(super) fn write_frame(
     transport: &mut impl Transport,
     frame: ReceiveSerial<Downstream>,

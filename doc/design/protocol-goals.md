@@ -1,0 +1,106 @@
+# Protocol goals
+
+Signer Protocol v1 lets a signer from another manufacturer join a Frostsnap wallet. This note sets
+out four goals for the protocol beyond v1. Each goal matters more once one wallet mixes
+manufacturers. Users should be able to mix signers without the protocol getting in their way, and
+without having to trust every manufacturer's nonce generation. Wallets other than the Frostsnap app
+should be able to speak the protocol too.
+
+Goals 1 and 2 are candidates for protocol v2, which `SignerProtocolVersion` would number. Each
+goal gets a design note with its options before any code.
+
+## Nonces
+
+The first goal is nonce top-ups that the user never sees, for a transaction of any size.
+
+Today a signing session takes one pre-shared nonce per input, from one nonce stream per device.
+The app tops streams up in explicit steps, such as the "Preparing devices" step of wallet
+creation, and a device sends the next batch of nonces with every set of signature shares. A
+transaction with more inputs than a stream holds can't be signed
+([frostsnap#244](https://github.com/frostsnap/frostsnap/issues/244) and
+[frostsnap#526](https://github.com/frostsnap/frostsnap/issues/526)). Upstream PR
+[frostsnap#684](https://github.com/frostsnap/frostsnap/pull/684), which is still open, proposes a
+cap on coin selection at what the devices can sign. The cap would stop the app from building a
+transaction it can't sign, but the limit itself would stay.
+
+The goal has four parts.
+
+- The user never sees a nonce step.
+- A transaction of any size can be signed.
+- Top-ups happen in the background whenever a signer is connected.
+- When a session needs more nonces than a signer has stored, the signer and the app agree on more
+  inside that session, and the user doesn't start over.
+
+These directions are open.
+
+- A signing session could add a round that extends a stream when its stored nonces fall short.
+- Background top-ups could keep a reserve sized to the wallet's largest likely transaction.
+- One session could draw on several streams per device, or a stream could hold more nonces.
+
+Any new way to top up must keep the rule from
+[frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694). A signer never issues a nonce
+again and never moves a stream backwards. [nonces.md](nonces.md) compares the options. The problem
+is upstream's own, so the work goes to upstream first.
+
+## Exfiltration
+
+The second goal is that no signer can leak its share through its signatures, whoever made it.
+
+Frostsnap already defends against [Dark Skippy](https://darkskippy.com/). The app starts every
+signing session with `schnorr_fun`'s `randomized_coordinator_sign_session`
+(`frostsnap_core/src/coordinator.rs`). It adds a fresh random point to the aggregate binonce, and
+the matching scalar to the final signature. The nonce in a published signature is then uniformly
+random, whatever nonces the signers chose. `schnorr_fun` documents that this prevents Dark Skippy
+when the coordinator is honest.
+
+The protocol needs three more things for many manufacturers.
+
+1. **The rule.** Other apps may coordinate signing too, so the protocol must require every
+   coordinator to randomize every signing session. Section 7 of the protocol now states that rule
+   ([protocol.md](../protocol.md#7-randomization)).
+2. **The threat model.** Randomization closes the channel to the blockchain. It doesn't close a
+   channel from a bad signer to a bad app, because nonce commitments, `Debug` text and other
+   free-form fields reach the app. That channel only matters when the app's computer is
+   compromised too. Section 7 of the protocol states this limit.
+3. **Proof of good nonces.** Signers could also prove that their nonces are well formed, for
+   example with a sign-to-contract tweak that the app adds when a stream opens. That would protect
+   a user whose app is itself compromised. The threshold already limits what one bad signer can
+   leak, so the extra complexity is probably not worth it. The question stays open as research.
+
+## Offline
+
+The third goal is a reference signer for a laptop kept offline, built on the same `signer-core`,
+with each link that air-gapped wallets use.
+
+- **QR codes.** Animated codes go in both directions, from screen to camera.
+- **Files.** Requests and replies travel on a USB stick or an SD card.
+- **Serial cable.** Two cross-wired USB-serial adapters join the laptop to the app's computer, and
+  the adapter on the app's side carries the product string `FROST Signer`.
+
+QR codes and files share one offline format, a versioned envelope around the protocol's own
+requests and replies. Pre-shared nonces keep signing to one exchange each way. The Frostsnap app
+needs QR exchange and file import and export for it, which is upstream work. The signer is a
+Rust-native desktop app with egui, on the shared core. [laptop-signer.md](laptop-signer.md) is its
+design. The serial cable works with the protocol as it is, and `signer-laptop` uses it today.
+
+## Adoption
+
+The fourth goal is a protocol that Electrum, Sparrow or any other wallet can adopt if it wants to
+speak FROST.
+
+- **A language-neutral spec.** The spec should define the bytes of every message, beyond a pointer
+  to the Rust type, and publish JSON test vectors of bytes and meaning, so other implementations
+  can check their encoders.
+- **Shared code from any language.** Bindings of the shared core for Python (Electrum),
+  Kotlin and Java (Sparrow), and Swift, for example with uniffi, would let wallets embed the same
+  code in place of a new FROST implementation.
+- **Existing standards first.** The protocol should line up with BIP 445 for signing and ChillDKG
+  for keygen, and propose FROST PSBT fields, as BIP 373 proposed fields for MuSig2. The wallet
+  itself is a plain Taproot descriptor, which Sparrow can already watch.
+- **Links wallets already use.** These are BC-UR for animated QR codes (Sparrow reads it),
+  PSBT-style files, and Nostr for remote signing
+  ([frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509)).
+
+[adoption.md](adoption.md) is the gap report on the protocol as it stands. It lists the messages
+without a byte-level definition, the mismatches with BIP 445 and ChillDKG, and the PSBT fields
+FROST needs.

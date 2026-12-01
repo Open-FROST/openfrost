@@ -1,25 +1,28 @@
 # Architecture
 
 OpenFROST's reference signer is a FROST signer that speaks the Frostsnap Signer Protocol v1. All
-FROST, nonce and key-derivation logic comes from `frostsnap_core`. This repository adds the parts a
-signer needs around it.
+FROST, nonce and wallet-key logic comes from `frostsnap_core`. This repository adds the parts a
+signer needs around it, including the device keypair's derivation and the sealing of the state
+directory.
 
 ## Crates
 
-| Crate            | Kind    | Purpose                                                        |
-| ---------------- | ------- | -------------------------------------------------------------- |
-| `signer-core`    | library | The signer: protocol, flows, encrypted storage                 |
-| `signer-desktop` | binary  | Development signer on a computer, over a pseudo-terminal       |
-| `signer-pi`      | binary  | The Raspberry Pi signer, with the bonnet and the USB gadget    |
-| `signer-laptop`  | binary  | The offline laptop signer, in a window, over a serial cable    |
+| Crate            | Kind                 | Purpose                                                     |
+| ---------------- | -------------------- | ----------------------------------------------------------- |
+| `signer-core`    | library              | The signer's protocol, flows and encrypted storage          |
+| `signer-desktop` | library and binary   | A development signer on a computer, over a pseudo-terminal  |
+| `signer-pi`      | library and binary   | The Raspberry Pi signer, with the bonnet and the USB gadget |
+| `signer-laptop`  | library and binary   | The offline laptop signer, in a window, over a serial cable |
 
-## Data flow
+Each signer's binary is a thin `main.rs` over its library, so the tests can reach every part.
+
+## Flow
 
 ```text
 Frostsnap app ── bytes ──▶ Transport ──▶ Session ──▶ Flows ──▶ Signer ──▶ FrostSigner (frostsnap_core)
      ▲                        (pty, USB   framing,    prompts,   state dir:  keygen, signing,
-     └──────── frames ─────── gadget)     handshake   answers    sealed log, nonce streams
-                                                         │       nonce slots
+     └──────── frames ─────── gadget,     handshake   answers    sealed log, nonce streams
+                              cable)                     │       nonce slots
                                                          ▼
                                                      SignerUi (screen + input)
 ```
@@ -34,7 +37,9 @@ Frostsnap app ── bytes ──▶ Transport ──▶ Session ──▶ Flows
 4. `SignerUi` shows prompts and reports answers through `poll`, so the session never stops
    listening to the app.
 
-## Key abstractions
+## Abstractions
+
+These are the main types.
 
 - `Transport` is a byte stream with read timeouts.
 - `SignerUi` has one method per screen, and its answers come back through `poll`.

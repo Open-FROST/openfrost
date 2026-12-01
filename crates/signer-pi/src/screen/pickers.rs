@@ -1,5 +1,5 @@
-//! Drawing the pickers: a backup's share number, its words and their review, and the device
-//! password.
+//! This module draws the pickers. They take a backup's share number, its words and their
+//! review, and the device password.
 
 use super::draw::{self, Footer, Grid, BODY_LINES, LINE_PITCH, ON_HIGHLIGHT, PLAIN, STRONG, WARN};
 use super::frame::{Frame, WIDTH};
@@ -11,16 +11,17 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 use frost_backup::NUM_WORDS;
 
-/// Where the choices start: under the line of what is typed.
+/// This is where the choices start, under the line of what is typed.
 const CHOICES_TOP: i32 = 62;
 const LETTER_CELL: Size = Size::new(38, 29);
 const WORD_CELL: Size = Size::new(228, 24);
 const PASSWORD_CELL: Size = Size::new(28, 28);
 const PASSWORD_ROWS: usize = 5;
-/// The lines a key's name may take above the share number.
+/// This is how many lines a key's name may take above the share number.
 const KEY_NAME_LINES: usize = 2;
 
-/// A backup being entered. `about` names the key whose backup it is, if the app said.
+/// `backup` draws a backup being entered. `about` names the key whose backup it is, when the app
+/// gives a name.
 pub fn backup(frame: &mut Frame, title: &str, about: Option<&str>, entry: &BackupEntry) {
     match entry.stage() {
         Stage::Index => index(frame, title, about, entry.index()),
@@ -99,12 +100,12 @@ fn label(choice: &Choice) -> String {
     }
 }
 
-/// Every line entered, the highlighted one kept on screen.
+/// `review` draws every line entered, and keeps the highlighted one on screen.
 fn review(frame: &mut Frame, entry: &BackupEntry) {
     draw::start(frame, "Review");
     let mut first_row = 0;
     if entry.invalid() {
-        draw::text(frame, "Not a valid backup.", draw::body_line(0), WARN);
+        draw::text(frame, "The backup is invalid.", draw::body_line(0), WARN);
         first_row = 1;
     }
     let rows = BODY_LINES - first_row;
@@ -143,6 +144,7 @@ fn review_line(entry: &BackupEntry, line: usize) -> String {
     }
 }
 
+/// `password` draws the device password typed so far, masked, over the grid of characters.
 pub fn password(frame: &mut Frame, title: &str, entry: &PasswordEntry) {
     draw::start(frame, title);
     draw::text(

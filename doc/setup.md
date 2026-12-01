@@ -2,12 +2,17 @@
 
 ## Requirements
 
-- Rust 1.95.0 (pinned in `rust-toolchain.toml`), on macOS or Linux.
-- Network access on the first build: cargo fetches `frostsnap_core`, `frostsnap_comms`, `frost_backup` and
-  `frostsnap_coordinator` from branch `third-party-signers` of `ostermayer/frostsnap`, pinned at `ebb5996`
-  (the draft PR [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)).
+You need Rust 1.95.0 on macOS or Linux. `rust-toolchain.toml` pins that version, so `rustup`
+installs it on the first build.
 
-## Build and test
+The first build also needs network access. Cargo fetches `frostsnap_core`, `frostsnap_comms`,
+`frost_backup` and `frostsnap_coordinator` from branch `third-party-signers` of
+`ostermayer/frostsnap`, pinned at `ebb5996` (the draft PR
+[frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)).
+
+## Build
+
+These commands build, test and lint the workspace.
 
 ```sh
 cargo build --workspace
@@ -35,10 +40,14 @@ scripts/build-pi.sh
 It builds `signer-pi` for 64-bit ARM Linux in a Docker container, natively on an Apple Silicon
 Mac. To set up a Pi, see [pi-setup.md](pi-setup.md).
 
-To only type-check for the Pi, `cargo check --target aarch64-unknown-linux-gnu` needs a C
-compiler for that target, because `secp256k1-sys` builds C. Set `CC_aarch64_unknown_linux_gnu`
-and `AR_aarch64_unknown_linux_gnu` to one, such as Homebrew's `clang` with
-`CFLAGS_aarch64_unknown_linux_gnu=--target=aarch64-linux-gnu` and a sysroot.
+To only type-check for the Pi, run these commands. The `rustup` line is needed once. The
+stand-in C compiler skips `secp256k1-sys`'s C code, which `cargo check` never links.
+
+```sh
+rustup target add aarch64-unknown-linux-gnu
+CC_aarch64_unknown_linux_gnu=true AR_aarch64_unknown_linux_gnu=true \
+  cargo check -p signer-pi --target aarch64-unknown-linux-gnu
+```
 
 ## Laptop
 
@@ -51,12 +60,17 @@ cargo run --release -p signer-laptop
 [Its README](../crates/signer-laptop/README.md) covers wiring, adapters and taking the laptop
 offline.
 
-To type-check the workspace for Linux from a Mac, run
-`rustup target add x86_64-unknown-linux-gnu` once. Then run
-`CC_x86_64_unknown_linux_gnu=true AR_x86_64_unknown_linux_gnu=true cargo check --workspace --all-targets --target x86_64-unknown-linux-gnu`.
-The stand-in C compiler skips `secp256k1-sys`'s C code, which `cargo check` never links.
+To type-check the workspace for Linux from a Mac, run these commands, with the `rustup` line once.
 
-## Run the development signer
+```sh
+rustup target add x86_64-unknown-linux-gnu
+CC_x86_64_unknown_linux_gnu=true AR_x86_64_unknown_linux_gnu=true \
+  cargo check --workspace --all-targets --target x86_64-unknown-linux-gnu
+```
+
+## Desktop
+
+Make the development signer, then start it again later, with these commands.
 
 ```sh
 cargo run -p signer-desktop -- --new
@@ -65,5 +79,4 @@ cargo run -p signer-desktop
 
 ## Contributing
 
-Plain imperative commit messages. Keep every FROST, nonce and derivation step in `frostsnap_core`.
-Write the test first.
+[CONTRIBUTING.md](../CONTRIBUTING.md) explains what a change needs before it can merge.

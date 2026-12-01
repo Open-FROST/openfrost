@@ -3,9 +3,12 @@
 The OpenFROST laptop signer runs [`signer-core`](../signer-core) in a window, on a laptop kept
 offline. It holds one share of a Frostsnap wallet and talks to the Frostsnap app over a serial
 cable. On the cable it speaks the Signer Protocol exactly like a USB signer. It works with the app
-as it is today, because the app finds the cable by its USB product string, `FROST Signer`.
+built from the Signer Protocol branch ([frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696))
+with no change to the app, because the app finds the cable by its USB product string,
+`FROST Signer`. [doc/try-it.md](../../doc/try-it.md) explains how to build that app.
 
-QR codes and files (phases 8b and 8c of the design) come later. Windows comes after Linux and
+QR codes and files (phases 8b and 8c of [the design](../../doc/design/laptop-signer.md)) come
+later. Windows comes after Linux and
 macOS.
 
 ## Running
@@ -17,7 +20,7 @@ cargo run --release -p signer-laptop -- --state ~/signer-test   # another state 
 
 The signer keeps its state in the laptop's local app data.
 
-| OS    | State directory                                               |
+| OS    | Directory                                                     |
 | ----- | ------------------------------------------------------------- |
 | macOS | `~/Library/Application Support/org.openfrost.signer/state`    |
 | Linux | `$XDG_DATA_HOME/openfrost-signer/state` (`~/.local/share/…`)  |
@@ -39,7 +42,7 @@ The signer shows these screens.
 3. **Home.** It shows the signer's name and short id, whether the Frostsnap app is connected, and
    the cable's port. You pick the port once, and the signer opens it again at every unlock.
    **Lock** stops the signer and asks for the device password again. The signer also locks itself
-   after 10 minutes with no input on the laptop. Requests from the app don't count, so the app
+   after 10 minutes with no input in its window. Requests from the app don't count, so the app
    can't keep it unlocked.
 4. **Prompts.** These come up when the app asks for something, and nothing happens until you
    answer on the laptop.
@@ -53,7 +56,7 @@ The signer shows these screens.
    - **Backup entry.** To check a backup or restore a share, you enter the share number and 25
      words. Each word completes from the word list. Type a few letters and pick the word, or
      press Enter when only one word fits.
-   - **Erasing.** You type the signer's name to confirm.
+   - **Erasing.** You type the signer's name to confirm, or the word `erase` if it has no name.
 
 Every prompt that asks something has Cancel, and a cancel from the app takes the prompt down.
 Buttons work only once a prompt has been up for 0.6 s, so a click or key meant for the screen
@@ -78,7 +81,8 @@ laptop adapter          app adapter ("FROST Signer")
 - **Use the same logic level on both adapters, 3.3 V.** Never connect 5 V to a 3.3 V adapter.
 - **Run the line at 19200 baud, 8N1, with no flow control.** That's the app's setting. A nonce
   top-up (about 8 KB) takes about 4 s.
-- **Give the app's adapter the product string `FROST Signer`.** The app opens no other port.
+- **Give the app's adapter the product string `FROST Signer`.** Apart from Frostsnap's own USB
+  ids, the app opens no other port.
 - **Use any adapter on the laptop's side.** You pick its port on the home screen.
 
 ### Adapters
@@ -87,9 +91,9 @@ Only some adapters can carry the product string.
 
 | Chip                                    | Product string                                                         |
 | --------------------------------------- | ---------------------------------------------------------------------- |
-| FTDI FT232R, FT231X, FT232H with EEPROM | Programmable with `ftdi_eeprom` (libftdi) or FTDI's FT_PROG            |
-| Silicon Labs CP2102N                    | Programmable with Simplicity Studio's Xpress Configurator or `cp210xsmt` |
-| WCH CH340                               | It's fixed, so the chip can't serve the app's side, but it works on the laptop's |
+| FTDI FT232R, FT231X, FT232H with EEPROM | You can set it with `ftdi_eeprom` (libftdi) or FTDI's FT_PROG.          |
+| Silicon Labs CP2102N                    | You can set it with Simplicity Studio's Xpress Configurator or `cp210xsmt`. |
+| WCH CH340                               | Many variants have a fixed string, which can't serve the app's side. Any variant works on the laptop's side. |
 
 With `ftdi_eeprom`, set `product="FROST Signer"` in its config file and flash it. Replug the
 adapter, then check the string with `ioreg -p IOUSB -l | grep "USB Product Name"` on macOS, or
@@ -114,7 +118,10 @@ its Wi-Fi card removed and no Ethernet cable is the real air gap. Short of that,
 Never restore this laptop from a backup or a disk image to recover the signer. A signer started
 from old state can be led to sign twice with one nonce, which gives its share away. Restore the
 share from its backup words instead. On macOS the signer excludes its state directory from Time
-Machine. On Linux, exclude `~/.local/share/openfrost-signer` from your backup tool yourself.
+Machine. On Linux, exclude the signer's folder from your backup tool yourself. By default it is
+`$XDG_DATA_HOME/openfrost-signer`, or `~/.local/share/openfrost-signer` when `XDG_DATA_HOME` isn't
+set. If you chose another state directory with `--state`, exclude it and the `.port` file beside
+it.
 
 ## Tests
 

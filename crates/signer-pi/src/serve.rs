@@ -1,5 +1,5 @@
-//! Serving the app: the session over the serial link, with prompts on the screen, until the
-//! user erases the signer or something fails.
+//! This module serves the app. It runs the session over the serial link, with prompts on the
+//! screen, until the user erases the signer or something fails.
 
 use crate::input::{Buttons, Clock};
 use crate::screen::page::Page;
@@ -14,9 +14,10 @@ use signer_core::transport::Transport;
 use signer_core::ui::SignerUi;
 use std::io;
 
-/// Serves the app over `link` until the user erases the signer, then returns: the signer
-/// restarts with a new state, as Frostsnap devices do. A screen or buttons that stop working
-/// end it with their error: the signer can't act for a user it can't show or hear.
+/// `serve` serves the app over `link` until the user erases the signer, then returns. The signer
+/// then restarts with a new state, the way Frostsnap devices restart. A screen or buttons that
+/// stop working end it with their error, because the signer can't act for a user it can't show
+/// or hear.
 pub fn serve<T: Transport, D: Display, B: Buttons, C: Clock>(
     link: T,
     ui: &mut PiUi<D, B, C>,
@@ -35,7 +36,7 @@ pub fn serve<T: Transport, D: Display, B: Buttons, C: Clock>(
         if outcome == StepOutcome::Erase {
             session
                 .ui()
-                .tell(Page::new("Erasing").say("Erasing this signer..."))?;
+                .tell(Page::new("Erasing").say("The signer is being erased."))?;
             session.erase()?;
             return Ok(());
         }

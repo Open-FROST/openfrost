@@ -1,0 +1,80 @@
+# Docs
+
+This page lists every OpenFROST doc, grouped by who it is for.
+
+## Users
+
+These docs are for people who use or test a signer.
+
+- [try-it.md](try-it.md) shows how to try the signers, with no hardware and then with the
+  Frostsnap app.
+- [glossary.md](glossary.md) defines the words the docs use, such as share, signer and device
+  password.
+- [threat-model.md](threat-model.md) explains what FROST protects you from, and why the
+  manufacturers of your signers matter.
+- [pi-setup.md](pi-setup.md) explains how to turn a Raspberry Pi Zero 2 W with Adafruit's 1.3" TFT
+  Bonnet into a signer.
+- [The laptop signer's README](../crates/signer-laptop/README.md) explains how to run the laptop
+  signer, wire its cable and take the laptop offline.
+
+## Manufacturers
+
+These docs are for manufacturers who build a signer of their own.
+
+- [manufacturers.md](manufacturers.md) explains how to build a signer, on `signer-core` or with
+  code of your own, and the rules it must keep.
+- [protocol.md](protocol.md) is a copy of the Signer Protocol v1, proposed upstream in
+  frostsnap#696.
+- [The signer-core README](../crates/signer-core/README.md) shows the crate's API and its security
+  rules.
+
+## Wallets
+
+These docs are for wallet developers who want to coordinate FROST signers.
+
+- [design/adoption.md](design/adoption.md) is the gap report for wallets such as Electrum and
+  Sparrow that want to coordinate Frostsnap-compatible signers. It covers byte-level gaps in the
+  spec, BIP 445 and ChillDKG, PSBT fields, bindings and links.
+- [protocol.md](protocol.md) is the protocol such a wallet would speak.
+
+## Design
+
+These notes record the design work beyond protocol v1.
+
+- [design/protocol-goals.md](design/protocol-goals.md) sets out the protocol's goals beyond v1.
+  They are nonce top-ups the user never sees, protection against exfiltration, offline links, and
+  adoption by other wallets.
+- [design/nonces.md](design/nonces.md) compares ways to top up nonces, and records the choice.
+- [design/laptop-signer.md](design/laptop-signer.md) is the design of the offline laptop signer,
+  with its envelope, QR codes, files, cable and phases.
+- [design/adoption.md](design/adoption.md) is the gap report on adoption by other wallets.
+
+## Contributors
+
+These docs are for anyone who sends a change or a report.
+
+- [CONTRIBUTING.md](../CONTRIBUTING.md) explains how to build and test, the commit style, the
+  writing rules, and what every change needs.
+- [SECURITY.md](../SECURITY.md) explains how to report a vulnerability, and what is in scope.
+
+## Developers
+
+These docs are for developers who work on this repository's code.
+
+- [setup.md](setup.md) explains how to build and test the workspace, and how to build the Pi
+  signer.
+- [architecture.md](architecture.md) maps the crates and how a message moves from the app to
+  `frostsnap_core`.
+- [roadmap.md](roadmap.md) says what is done, what comes next, and the known limitations.
+- [decisions.md](decisions.md) records why the code is built the way it is.
+- The READMEs of [signer-core](../crates/signer-core/README.md),
+  [signer-desktop](../crates/signer-desktop/README.md),
+  [signer-pi](../crates/signer-pi/README.md) and
+  [signer-laptop](../crates/signer-laptop/README.md) introduce each crate.
+- [pi/README.md](../pi/README.md) describes each file that turns a Pi into a signer, and
+  [scripts/README.md](../scripts/README.md) describes each script.
+- `cargo doc --workspace --no-deps --open` builds the API docs for every crate.
+- [modules/signer-core.md](modules/signer-core.md),
+  [modules/signer-desktop.md](modules/signer-desktop.md),
+  [modules/signer-pi.md](modules/signer-pi.md) and
+  [modules/signer-laptop.md](modules/signer-laptop.md) describe each crate's internals.

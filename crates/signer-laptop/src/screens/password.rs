@@ -1,23 +1,28 @@
-//! The device password: chosen twice for a new signer, entered to unlock one.
+//! This module holds the device password forms. The user chooses the device password twice for
+//! a new signer, and enters it to unlock one.
 
 use super::{forget_text, problem, GAP};
 use eframe::egui::{Button, Id, Key, Label, TextEdit, Ui};
 use zeroize::{Zeroize, Zeroizing};
 
+/// This is the note on the setup form, which says what the device password is and isn't.
 pub const PASSWORD_NOTE: &str = "The device password unlocks this signer's shares on this \
 laptop. It isn't part of any backup and changes no keys. If you forget it, restore the shares \
 from their backup words.";
 
+/// A `PasswordForm` holds what the user typed into a device password form.
 #[derive(Default)]
 pub struct PasswordForm {
+    /// This is the device password field.
     pub password: Zeroizing<String>,
+    /// This is the second field, where a new device password is typed again.
     pub again: Zeroizing<String>,
-    /// Why the last try failed.
+    /// This is why the last try failed.
     pub problem: Option<String>,
 }
 
 impl PasswordForm {
-    /// The new device password, once both fields hold the same one.
+    /// `new_password` returns the new device password, once both fields hold the same one.
     pub fn new_password(&mut self) -> Option<Zeroizing<String>> {
         self.problem = match (self.password.is_empty(), self.password == self.again) {
             (true, _) => Some("Choose a device password.".into()),
@@ -27,7 +32,7 @@ impl PasswordForm {
         self.problem.is_none().then(|| self.take())
     }
 
-    /// The password typed, leaving the form empty.
+    /// `take` returns the password typed, and leaves the form empty.
     pub fn take(&mut self) -> Zeroizing<String> {
         self.again.zeroize();
         std::mem::take(&mut self.password)
@@ -37,8 +42,9 @@ impl PasswordForm {
 const PASSWORD: &str = "device password";
 const AGAIN: &str = "device password again";
 
-/// A new signer: the device password, twice. Returns it once the user submits a good one.
-/// `busy` is shown while the last one is being used.
+/// `setup` asks for a new signer's device password, twice. It returns the password once the user
+/// submits a good one. While `busy` is true, the last password is still being used, and the form
+/// says it takes a moment.
 pub fn setup(
     ui: &mut Ui,
     form: &mut PasswordForm,
@@ -60,7 +66,8 @@ pub fn setup(
     Some(password)
 }
 
-/// An existing signer: its device password. Returns it once the user submits it.
+/// `unlock` asks for an existing signer's device password, and returns it once the user submits
+/// it.
 pub fn unlock(
     ui: &mut Ui,
     form: &mut PasswordForm,
@@ -88,7 +95,7 @@ fn intro(ui: &mut Ui, notice: Option<&str>) {
     }
 }
 
-/// A password field and its label. Returns whether the user pressed Enter in it.
+/// `field` draws a password field and its label, and returns whether the user pressed Enter in it.
 fn field(ui: &mut Ui, (label, id): (&str, Id), text: &mut String, busy: bool) -> bool {
     let label = ui.label(label);
     let edit = TextEdit::singleline(text).id(id).password(true);

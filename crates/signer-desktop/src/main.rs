@@ -1,7 +1,9 @@
-//! `signer-desktop`: the OpenFROST reference signer as a development signer on a computer. It
+//! `signer-desktop` is the OpenFROST reference signer as a development signer on a computer. It
 //! serves the app over a pseudo-terminal and asks its questions in the terminal.
 //!
-//! Not for real funds: a share on the same computer as the Frostsnap app defeats the threshold.
+//! Never use it for real funds. A share on the same computer as the Frostsnap app weakens the
+//! threshold, because that computer then holds a share and also draws the screen that should check
+//! it.
 
 use anyhow::{bail, Context, Result};
 use nix::sys::termios::{tcgetattr, tcsetattr, LocalFlags, SetArg};
@@ -33,7 +35,8 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
-    let home = std::env::var_os("HOME").context("HOME isn't set; use --state")?;
+    let home = std::env::var_os("HOME")
+        .context("HOME isn't set. Set it to your home folder and start again.")?;
     let args = Args::parse(std::env::args().skip(1), Path::new(&home))?;
     let lines = Lines::stdin()?;
     match args.command {
@@ -47,8 +50,8 @@ fn run() -> Result<()> {
     }
 }
 
-/// Serves the app until input ends. After an erase over the protocol, a new signer takes the old
-/// one's place on the same port, with a new device id.
+/// `serve` serves the app until an error stops it. After an erase over the protocol, a new signer
+/// takes the old one's place on the same port, with a new device id.
 fn serve(path: &Path, mut state: StateDir, lines: &Lines) -> Result<()> {
     let mut pty = Pty::open().context("couldn't open a pseudo-terminal")?;
     println!("Serial port for the app: {}", pty.path().display());
@@ -58,7 +61,7 @@ fn serve(path: &Path, mut state: StateDir, lines: &Lines) -> Result<()> {
         let session = Session::new(pty, flows, identity::announcement());
         println!("Signer {} is waiting for the app.", session.device_id());
         pty = session.run()?;
-        println!("Erased. Set up the signer that replaces it.");
+        println!("The signer is erased. Set up the signer that replaces it.");
         state = create(path, lines)?;
     }
 }
@@ -104,10 +107,10 @@ fn unlock(path: &Path, lines: &Lines) -> Result<StateDir> {
 fn erase(path: &Path, lines: &Lines) -> Result<()> {
     say(&format!("Erase the signer at {}? Its shares are gone for good unless you have their backups. Type yes to erase.", path.display()));
     if lines.wait().as_deref().map(str::trim) != Some("yes") {
-        bail!("Not erased.");
+        bail!("Nothing was erased.");
     }
     storage::erase_dir(path).with_context(|| format!("couldn't erase {}", path.display()))?;
-    println!("Erased.");
+    println!("The signer is erased.");
     Ok(())
 }
 
@@ -115,7 +118,7 @@ fn say(text: &str) {
     println!("\n=== {BANNER} ===\n{text}");
 }
 
-/// Reads a line with the terminal's echo off, when standard input is a terminal.
+/// `read_password` reads a line with the terminal's echo off, when standard input is a terminal.
 fn read_password(lines: &Lines, prompt: &str) -> Result<String> {
     use std::io::Write;
     say(prompt.trim_end());

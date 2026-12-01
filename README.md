@@ -9,46 +9,51 @@
 
 ---
 
-FROST lets a Bitcoin wallet split one Taproot key across several signers, so that any *t* of *n* can sign. Today, a [Frostsnap](https://github.com/frostsnap/frostsnap) wallet works only with Frostsnap hardware. OpenFROST works toward an open ecosystem, where signers from many makers (hardware and software) hold the shares of one wallet. People mix brands in multisig today, and they should be able to do the same with FROST.
+FROST lets a Bitcoin wallet split one Taproot key across several signers, so that any *t* of *n* can sign. Today, a [Frostsnap](https://github.com/frostsnap/frostsnap) wallet works only with Frostsnap hardware. OpenFROST works toward an open ecosystem, where signers from many manufacturers (hardware and software) hold the shares of one wallet. People mix brands in multisig wallets today, and they should be able to mix brands in a FROST wallet too.
 
 OpenFROST builds on the pioneering work of Frostsnap's MIT-licensed code, with the goal of an open-standard, multi-vendor FROST ecosystem.
 
-If every signer in a wallet comes from one maker, one compromised firmware release reaches all of them at once. That's why several makers matter. See the [threat model](doc/threat-model.md).
+If every signer in a wallet comes from one manufacturer, one compromised firmware release reaches all of them at once. That's why several manufacturers matter. See the [threat model](doc/threat-model.md).
 
 ## Contents
 
-- **The Signer Protocol.** A written, versioned protocol that any FROST signer can speak to join a Frostsnap wallet. v1 is being proposed upstream. A signer announces itself honestly, with its maker, model and protocol version. The app finds it on USB by the product string `FROST Signer`.
-- **The reference signer** (in progress). A software signer built on `frostsnap_core` and `frostsnap_comms`. It is the first non-Frostsnap signer, and a worked example for other makers. You can include it when you create a wallet, or move an existing share into it from that share's backup words.
+- **The Signer Protocol.** The [Signer Protocol](doc/protocol.md) is a written, versioned protocol that any FROST signer can speak to join a Frostsnap wallet. Version 1 is proposed upstream. A signer names its manufacturer, model and protocol version when it announces itself. The app finds it on USB by the product string `FROST Signer`.
+- **The reference signers.** The reference signers are software signers built on `frostsnap_core` and `frostsnap_comms`. They are the first signers from a manufacturer other than Frostsnap, and other manufacturers can build on the same code, as [doc/manufacturers.md](doc/manufacturers.md) explains. You can include one when you create a wallet, or move an existing share into one from that share's backup words.
 
-## Reference signer
+## Signers
 
-| | |
-|---|---|
-| Runs on | Raspberry Pi Zero 2 W in USB gadget mode, with [Adafruit's 1.3" 240×240 TFT Bonnet](https://www.adafruit.com/product/4506) (joystick + buttons) |
-| Talks to | The Frostsnap app over USB, like any signer |
-| Shows you | Keygen check codes, every output and fee before signing, addresses to verify, backup words |
-| Protects | Shares encrypted at rest under a **device password** (not a BIP39 passphrase, because it changes no keys and is not part of any backup). Nonce state on disk before any signature share leaves. Wi-Fi and Bluetooth are off by default, and you decide how offline it should be. A fresh nonce stream on every start, once [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) makes that possible |
-| Dev mode | A desktop build for development and tests. **Not for real funds.** |
+| Signer | Hardware | Link | Status |
+|---|---|---|---|
+| [`signer-pi`](crates/signer-pi) | Raspberry Pi Zero 2 W with [Adafruit's 1.3" 240×240 TFT Bonnet](https://www.adafruit.com/product/4506), which has a joystick and two buttons | USB, with the Pi as a serial device named `FROST Signer` | It is tested on a computer and hasn't run on the board yet. |
+| [`signer-laptop`](crates/signer-laptop) | A laptop kept offline, in a window | A serial cable of two cross-wired USB-serial adapters | It is tested against the app's serial code and hasn't been tried with real adapters yet. |
+| [`signer-desktop`](crates/signer-desktop) | A Mac or Linux computer, in a terminal | A pseudo-terminal | It is for development and tests, never for real funds. |
+
+Every signer shows keygen check codes, every output and fee before it signs, addresses to verify, and backup words. It keeps its shares encrypted at rest under a **device password**. The device password isn't a BIP39 passphrase, because it changes no keys and isn't part of any backup. A signer saves its nonce state to disk before any signature share leaves it. The Pi's setup turns Wi-Fi and Bluetooth off by default, and you decide how offline a signer should be.
+
+## Docs
+
+[doc/README.md](doc/README.md) lists every doc by who it is for. To try a signer, start with
+[doc/try-it.md](doc/try-it.md). [doc/glossary.md](doc/glossary.md) defines the words the docs
+use. To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md), and report a vulnerability as
+[SECURITY.md](SECURITY.md) explains.
 
 ## Status
 
-OpenFROST is at an early stage. The Signer Protocol is proposed upstream in [frostsnap#695](https://github.com/frostsnap/frostsnap/issues/695), with the work in draft PR [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696) (branch `ostermayer/frostsnap:third-party-signers`, at `ebb5996`).
+OpenFROST is at an early stage. The Signer Protocol is proposed upstream in [frostsnap#695](https://github.com/frostsnap/frostsnap/issues/695), with the work in draft PR [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696) (branch `ostermayer/frostsnap:third-party-signers`). The workspace depends on that branch, pinned at `ebb5996`, until it lands upstream.
 
-The reference signer's core is written. [`signer-core`](crates/signer-core) speaks the Signer Protocol and holds a FROST share, and `signer-desktop` runs it on a computer for development. Both are tested end to end against Frostsnap's own coordinator code, with no hardware.
+[`signer-core`](crates/signer-core) speaks the Signer Protocol and holds a FROST share. It and `signer-desktop` are tested end to end against Frostsnap's own coordinator code, with no hardware.
 
-The Raspberry Pi signer, `signer-pi`, is written and tested on a computer, with its screens, buttons, joystick pickers and USB serial link. [doc/pi-setup.md](doc/pi-setup.md) sets up a Pi. It hasn't run on the board yet.
+The Raspberry Pi signer, `signer-pi`, is written and tested on a computer, with its screens, buttons, joystick pickers and USB serial link. [doc/pi-setup.md](doc/pi-setup.md) sets up a Pi. The Pi signer hasn't run on the board yet.
 
-The offline laptop signer, [`signer-laptop`](crates/signer-laptop), runs `signer-core` in a window on a laptop kept offline, and talks to the Frostsnap app over a serial cable. It is tested against the app's own serial code and screen by screen. Trying it with real adapters is next, and QR codes and files come after.
+The offline laptop signer, [`signer-laptop`](crates/signer-laptop), runs `signer-core` in a window on a laptop kept offline, and talks to the Frostsnap app over a serial cable. It is tested against the app's own serial code and screen by screen. Trying it with real adapters comes next. QR codes and files come after that.
 
-These come next.
+The project plans these steps next.
 
-- The Raspberry Pi signer on the board itself.
-- Trying it with the Frostsnap app, in a 2-of-3 wallet with Frostsnap devices.
-- A fresh nonce stream on every start, which needs a change upstream first ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)). Until then, never restore or copy a signer's state.
-- Joining wallets remotely, once Frostsnap's Nostr-based remote protocol settles ([frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509)).
-
-The workspace depends on that branch, pinned at `ebb5996`, until it lands upstream.
+- The Raspberry Pi signer runs on the board itself.
+- A tester tries the signers with the Frostsnap app, in a 2-of-3 wallet with Frostsnap devices.
+- A signer starts a fresh nonce stream every time it starts, once an upstream change makes that possible ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)). Until then, never restore or copy a signer's state.
+- Signers join wallets remotely, once Frostsnap's Nostr-based remote protocol settles ([frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509)).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+OpenFROST is released under the MIT license. See [LICENSE](LICENSE).

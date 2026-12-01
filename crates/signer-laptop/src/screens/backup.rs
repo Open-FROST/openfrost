@@ -1,4 +1,5 @@
-//! Backup words: showing them, and entering them with completion from the word list.
+//! This module shows backup words, and lets the user enter them with completion from the word
+//! list.
 
 use super::{choice, choice_if, forget_text, layout, problem, Reply, GAP};
 use crate::words::{BackupEntry, WordState};
@@ -6,15 +7,15 @@ use eframe::egui::{self, Id, Key, Label, Modifiers, RichText, TextEdit, Ui};
 use frost_backup::NUM_WORDS;
 use signer_core::ui::{Answer, BackupWords};
 
-/// Words per row, shown or typed.
+/// This is how many words go in a row, shown or typed.
 const COLUMNS: usize = 5;
-/// The longest word in the list.
+/// This is the length of the longest word in the list.
 const MAX_WORD_LEN: usize = 8;
 const WORD_WIDTH: f32 = 84.0;
 const SHARE_NUMBER_WIDTH: f32 = 60.0;
 const SHARE_NUMBER_LEN: usize = 5;
 
-/// The backup, for the user to write down.
+/// `show` shows the backup, for the user to write down.
 pub fn show(ui: &mut Ui, backup: &BackupWords, armed: bool) -> Option<Reply> {
     let index = u16::try_from(backup.index()).map_or_else(|_| "?".into(), |i| i.to_string());
     let words = backup.to_words();
@@ -42,17 +43,20 @@ pub fn show(ui: &mut Ui, backup: &BackupWords, armed: bool) -> Option<Reply> {
     })
 }
 
-/// A backup being typed, the word last in focus, and why the last try didn't decode.
+/// A `WordPicker` holds a backup being typed, the word last in focus, and why the last try didn't
+/// decode.
 #[derive(Default)]
 pub struct WordPicker {
+    /// This is the backup typed so far.
     pub entry: BackupEntry,
     focus: Option<usize>,
     problem: Option<String>,
 }
 
 impl WordPicker {
-    /// The share number, the 25 words and the completions for the word in focus. The acting
-    /// button works once every word is in; the words go to the session only if they decode.
+    /// `show` draws the share number, the 25 words and the completions for the word in focus. The
+    /// acting button works once every word is in, and the words go to the session only if they
+    /// decode.
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -79,7 +83,7 @@ impl WordPicker {
         }
     }
 
-    /// Forgets the words typed on screen `number`, and egui's copies of them.
+    /// `clear` forgets the words typed on screen `number`, and egui's copies of them.
     pub fn clear(&mut self, ui: &Ui, number: u64) {
         self.entry.clear();
         self.focus = None;
@@ -143,7 +147,8 @@ impl WordPicker {
         }
     }
 
-    /// Enter on a word: takes the only completion, then moves on to the next word.
+    /// `complete` handles Enter on a word. It takes the only completion, then moves on to the next
+    /// word.
     fn complete(&mut self, ui: &Ui, number: u64, word: usize) {
         if let [only] = self.entry.suggestions(word) {
             self.entry.pick(word, only);

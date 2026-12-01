@@ -1,5 +1,5 @@
-//! Sealing: the key from the device password and the board, and authenticated encryption of
-//! each file.
+//! This module seals the state directory. It derives the key from the device password and the
+//! board, and encrypts each file with authentication.
 //!
 //! Argon2id turns the device password and the directory's salt into a root key and a password
 //! check. HMAC-SHA256 under the root key then mixes in the [`Binding`] (on a Raspberry Pi, the

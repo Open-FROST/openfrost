@@ -1,4 +1,4 @@
-# Setup
+# Pi
 
 This guide turns a Raspberry Pi Zero 2 W with Adafruit's 1.3" TFT Bonnet into an OpenFROST signer
 that you plug into your Mac. It takes about half an hour, and most of that is waiting.
@@ -79,12 +79,12 @@ whether to turn them back on by deleting the two `disable-` lines in `config.txt
 
 The screen says **New signer**. These are the controls.
 
-| Control              | Action                                                                    |
-| -------------------- | ------------------------------------------------------------------------- |
-| **A** (button)       | Says yes. To confirm, hold it until the bar fills, for 2 seconds or 6 to erase |
-| **B** (button)       | Says no, or goes back                                                     |
-| Joystick, pushed     | Moves the highlight, or scrolls a long screen                             |
-| Joystick, pressed in | Picks the highlighted letter or word                                      |
+| Control              | Action                                                                             |
+| -------------------- | ---------------------------------------------------------------------------------- |
+| **A** (button)       | It means yes. To confirm, hold it until the bar fills, for 2 seconds or 6 to erase. |
+| **B** (button)       | It means no, or goes back.                                                         |
+| Joystick, pushed     | It moves the highlight, or scrolls a long screen.                                  |
+| Joystick, pressed in | It picks the highlighted letter or word.                                           |
 
 1. Press A to go on.
 2. Choose a device password. Move to a character and press the joystick in to type it. B deletes
@@ -141,10 +141,12 @@ Pi it shows **Wrong board**. To move a share, restore it from its backup words o
 
 The code was built and tested without the board. Only the board can confirm these things.
 
-1. **The screen.** The picture is upright, with the title at the top and the joystick on the
-   left. It isn't shifted, and the colours are right, with a dark teal title bar and a green
-   "Ready." If it is upside down or shifted by 80 pixels, try `Rotation::Deg180` in `Screen::open`
-   in `crates/signer-pi/src/hardware.rs`. If the colours are inverted, remove `invert_colors`.
+1. **The screen.** The picture is upright, with the title at the top and the joystick on the left.
+   It isn't shifted, and the colours are right, with a dark teal title bar and a green "Ready." If
+   it is upside down or shifted by 80 pixels, change `Orientation::new()` in `Screen::open` in
+   `crates/signer-pi/src/hardware.rs` to `Orientation::new().rotate(Rotation::Deg180)`, and add
+   `Rotation` to the `mipidsi::options` import at the top of that file. If the colours are
+   inverted, remove the `invert_colors` line there.
 2. **The buttons.** A confirms and B refuses. If they are swapped, swap their pins in
    `crates/signer-pi/src/bonnet.rs`. Check that the joystick directions match the screen.
 3. **The USB port.** `ioreg` on the Mac shows FROST Signer from OpenFROST, with the board's serial

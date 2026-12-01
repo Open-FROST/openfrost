@@ -1,8 +1,8 @@
-//! The link to the app: the USB serial gadget's tty, `/dev/ttyGS0`, as a [`Transport`].
+//! The link to the app is the USB serial gadget's tty, `/dev/ttyGS0`, used as a [`Transport`].
 //!
 //! The port comes and goes with the cable. When the host goes, the tty hangs up, and the link
 //! opens it again when it next reads. A frame that can't reach the host whole is reported as
-//! `TimedOut`, and the session starts over: the app finds the signer again with magic bytes
+//! `TimedOut`, and the session starts over. The app finds the signer again with magic bytes
 //! when it comes back.
 
 use nix::libc;
@@ -16,17 +16,19 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// How long a write may wait for the host to read. A host that reads nothing for this long has
-/// gone, or hung: what is left of the frame is dropped.
+/// This is how long a write may wait for the host to read. A host that reads nothing for this
+/// long has gone, or hung, so what is left of the frame is dropped.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// A `SerialLink` is the USB gadget's tty as the session's [`Transport`]. It opens the tty again
+/// after the host hangs up.
 pub struct SerialLink {
     path: PathBuf,
     port: Option<File>,
 }
 
 impl SerialLink {
-    /// The link over the tty at `path`, opened when first used.
+    /// `new` makes the link over the tty at `path`, which opens when first used.
     pub fn new(path: &Path) -> Self {
         SerialLink {
             path: path.into(),
@@ -41,8 +43,8 @@ impl SerialLink {
         self.port.as_mut()
     }
 
-    /// The host has gone: close the port, and wait out the read's time before trying again, so
-    /// a port that stays hung up isn't polled in a tight loop.
+    /// `hang_up` handles a host that has gone. It closes the port, and waits out the read's time
+    /// before trying again, so a port that stays hung up isn't polled in a tight loop.
     fn hang_up(&mut self, timeout: Duration) -> io::Result<usize> {
         self.port = None;
         std::thread::sleep(timeout);
@@ -50,8 +52,9 @@ impl SerialLink {
     }
 }
 
-/// Opens the tty without making it the controlling terminal, non-blocking, in raw mode: no
-/// echo, and every byte as it is. `CLOCAL`, so the host's modem lines don't matter.
+/// `open_raw` opens the tty without making it the controlling terminal, non-blocking, in raw
+/// mode, with no echo and every byte as it is. It sets `CLOCAL`, so the host's modem lines don't
+/// matter.
 fn open_raw(path: &Path) -> io::Result<File> {
     let port = OpenOptions::new()
         .read(true)
@@ -87,10 +90,10 @@ impl Transport for SerialLink {
         }
     }
 
-    /// Writes the frame whole, or says it didn't get through (`TimedOut`): no host is there, or
-    /// it stopped reading partway. Once part of a frame is lost, the rest is dropped and the port
-    /// closed, so no later frame is written onto the end of half a frame; the session starts
-    /// over.
+    /// `write_all` writes the frame whole, or returns `TimedOut` when no host is there or the
+    /// host stopped reading partway. Once part of a frame is lost, the rest is dropped and
+    /// the port closed, so no later frame is written onto the end of half a frame. The session
+    /// then starts over.
     fn write_all(&mut self, mut bytes: &[u8]) -> io::Result<()> {
         let deadline = Instant::now() + WRITE_TIMEOUT;
         let Some(port) = self.port() else {
@@ -124,8 +127,8 @@ fn undelivered() -> io::Error {
     )
 }
 
-/// The events on `port` once one of `wanted` (or a hang-up) is ready, or `None` after
-/// `timeout`.
+/// `wait_for` returns the events on `port` once one of `wanted` (or a hang-up) is ready, or `None`
+/// after `timeout`.
 fn wait_for(port: &File, wanted: PollFlags, timeout: Duration) -> io::Result<Option<PollFlags>> {
     let mut fds = [PollFd::new(port.as_fd(), wanted)];
     let timeout = PollTimeout::try_from(timeout).unwrap_or(PollTimeout::MAX);
@@ -143,7 +146,7 @@ fn is_retry(e: &io::Error) -> bool {
     )
 }
 
-/// What a tty returns once its host has gone.
+/// `is_hang_up` says whether `e` is the error a tty returns once its host has gone.
 fn is_hang_up(e: &io::Error) -> bool {
     e.raw_os_error() == Some(libc::EIO)
 }

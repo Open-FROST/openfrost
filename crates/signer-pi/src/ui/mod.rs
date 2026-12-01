@@ -1,8 +1,8 @@
-//! `PiUi`: the signer's screen and buttons, as `signer-core` asks for them.
+//! `PiUi` is the signer's screen and buttons, in the shape `signer-core` asks for.
 //!
 //! Each prompt replaces what is on screen. The buttons are read on every `poll`, which the
 //! session calls between reads from the app, so the signer keeps hearing the app while a
-//! prompt waits. A button already down when a screen appears is ignored until it is let go: a
+//! prompt waits. A button already down when a screen appears is ignored until it is let go, so a
 //! press meant for one screen never answers the next.
 
 mod blocking;
@@ -18,10 +18,13 @@ use std::io;
 use std::time::Duration;
 use view::{Reply, View};
 
-/// How long A is held to confirm, and to erase: Frostsnap's normal and long holds.
+/// This is how long A is held to confirm, Frostsnap's normal hold.
 pub const CONFIRM_HOLD: Duration = Duration::from_secs(2);
+/// This is how long A is held to erase, Frostsnap's long hold.
 pub const ERASE_HOLD: Duration = Duration::from_secs(6);
 
+/// `PiUi` is the [`SignerUi`] for the bonnet's screen and buttons, with a clock for holds and
+/// debouncing.
 pub struct PiUi<D, B, C> {
     display: D,
     buttons: B,
@@ -29,18 +32,19 @@ pub struct PiUi<D, B, C> {
     keypad: Keypad,
     view: View,
     idle: bool,
-    /// Buttons that were down, or on their way down, when the view came up.
+    /// These are the buttons that were down, or on their way down, when the view came up.
     stale: Pressed,
-    /// When the buttons were last read.
+    /// This is when the buttons were last read.
     last_read: Option<Duration>,
     frame: Frame,
-    /// The progress step the screen was last drawn at, or `None` if it must be drawn.
+    /// This is the progress step the screen was last drawn at, or `None` if it must be drawn.
     drawn: Option<Option<u32>>,
-    /// Why the screen or buttons stopped working. Once set, nothing is answered.
+    /// This is why the screen or buttons stopped working. Once it is set, nothing is answered.
     failure: Option<io::Error>,
 }
 
 impl<D: Display, B: Buttons, C: Clock> PiUi<D, B, C> {
+    /// `new` starts on the idle screen, with `display`, `buttons` and `clock`.
     pub fn new(display: D, buttons: B, clock: C) -> Self {
         PiUi {
             display,
@@ -57,8 +61,8 @@ impl<D: Display, B: Buttons, C: Clock> PiUi<D, B, C> {
         }
     }
 
-    /// Why the screen or buttons failed, if they have. A signer that can't show its user what
-    /// it does, or hear their answer, must stop.
+    /// `take_failure` gives the reason the screen or buttons failed, if they failed. A signer
+    /// that can't show its user what it is doing, or hear their answer, must stop.
     pub fn take_failure(&mut self) -> Option<io::Error> {
         self.failure.take()
     }
@@ -74,7 +78,7 @@ impl<D: Display, B: Buttons, C: Clock> PiUi<D, B, C> {
         self.set_view(View::ask(page, hint, hold));
     }
 
-    /// Reads the buttons, acts on what changed, and redraws if anything did.
+    /// `step` reads the buttons, acts on what changed, and redraws if anything changed.
     fn step(&mut self) -> io::Result<Option<Reply>> {
         let now = self.clock.now();
         let raw = self.buttons.read()?;
@@ -101,8 +105,8 @@ impl<D: Display, B: Buttons, C: Clock> PiUi<D, B, C> {
         Ok(reply)
     }
 
-    /// Whether `event` is a stale button's, which the view mustn't see. Letting one go makes
-    /// it fresh.
+    /// `is_stale` says whether `event` comes from a stale button, which the view mustn't see.
+    /// Letting a stale button go makes it fresh.
     fn is_stale(&mut self, event: Event) -> bool {
         match event {
             Event::Down(button) => self.stale.contains(button),

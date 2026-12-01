@@ -1,5 +1,5 @@
-//! What the signer shows, shared by the session's thread, which puts screens up through
-//! [`SignerUi`], and the window, which draws them and hands back the user's answers.
+//! This module holds what the signer shows. The session's thread puts screens up through
+//! [`SignerUi`], and the window draws them and hands back the user's answers.
 //!
 //! Every screen gets a new number. An answer names the screen it was given on and counts only
 //! while that screen is up, so a click meant for one prompt can never answer the next.
@@ -9,27 +9,39 @@ use signer_core::ui::{
 };
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// A screen of the signer.
+/// A `Screen` is one screen of the signer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Screen {
-    /// The idle screen: the signer, its cable, and its status.
+    /// This is the idle screen, with the signer, its cable and its status.
     Home,
+    /// The app is naming the signer, with this name so far.
     NamePreview(String),
+    /// The user compares the keygen check code.
     KeygenCheck(KeygenSummary),
+    /// The user confirms what they are signing.
     Sign(SignSummary),
+    /// The user compares an address with the app.
     VerifyAddress(AddressSummary),
+    /// The signer asks whether to show the backup of the key with this name.
     RevealBackup(String),
+    /// The signer shows a backup to write down.
     ShowBackup(BackupWords),
+    /// The user enters the backup of the key with this name, to check it.
     CheckBackup(String),
+    /// The signer says whether the backup the user entered matched.
     BackupChecked(bool),
+    /// The user enters a backup to restore a share from.
     EnterBackup,
+    /// The signer says which share it restored.
     BackupSaved(RestoredSummary),
+    /// The user confirms erasing the signer.
     ConfirmErase,
+    /// The signer tells the user to update the Frostsnap app.
     AppTooOld,
 }
 
 impl Screen {
-    /// Whether this screen takes `answer`.
+    /// `takes` says whether this screen takes `answer`.
     pub fn takes(&self, answer: &Answer) -> bool {
         use Screen::*;
         matches!(
@@ -49,7 +61,7 @@ impl Screen {
         )
     }
 
-    /// Whether this screen only tells the user something, so they may close it.
+    /// `only_tells` says whether this screen only tells the user something, so they may close it.
     pub fn only_tells(&self) -> bool {
         use Screen::*;
         matches!(
@@ -59,24 +71,26 @@ impl Screen {
     }
 }
 
-/// The screen that is up, and its number.
+/// `Shown` is the screen that is up, and its number.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
+    /// This is the screen's number. Every new screen gets a new one.
     pub number: u64,
+    /// This is the screen itself.
     pub screen: Screen,
-    /// The user has answered it, and the session hasn't put up the next screen yet.
+    /// This is true once the user has answered the screen, until the session puts up the next one.
     pub answered: bool,
 }
 
 struct State {
     shown: Shown,
-    /// The user's answer, until the session takes it.
+    /// This is the user's answer, until the session takes it.
     answer: Option<Answer>,
 }
 
 impl State {
-    /// Puts `screen` up under a new number, dropping any answer to the one before. Returns
-    /// whether the screen changed: home over home doesn't.
+    /// `put_up` puts `screen` up under a new number, and drops any answer to the one before. It
+    /// returns whether the screen changed, which is false for home over home.
     fn put_up(&mut self, screen: Screen) -> bool {
         if screen == Screen::Home && self.shown.screen == Screen::Home {
             return false;
@@ -93,7 +107,7 @@ impl State {
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
-/// Cloning shares the screen.
+/// A clone shares the same screen.
 #[derive(Clone)]
 pub struct Prompts {
     state: Arc<Mutex<State>>,
@@ -117,12 +131,13 @@ impl Prompts {
         }
     }
 
+    /// This is the screen that is up now.
     pub fn shown(&self) -> Shown {
         self.state().shown.clone()
     }
 
-    /// Answers screen `number`. Returns false, and does nothing, unless that screen is still up,
-    /// unanswered, and takes this answer.
+    /// `answer` answers screen `number`. It returns false, and changes nothing, unless that screen
+    /// is still up, unanswered, and takes this answer.
     pub fn answer(&self, number: u64, answer: Answer) -> bool {
         let mut state = self.state();
         let shown = &mut state.shown;
@@ -136,9 +151,9 @@ impl Prompts {
         true
     }
 
-    /// Closes screen `number`, back to home, if it only tells the user something.
-    /// Checked and done under one lock: the session may put up a prompt meanwhile, and that one
-    /// must stay.
+    /// `close` closes screen `number`, back to home, if it only tells the user something. The
+    /// check and the close happen under one lock, because the session may put up a prompt
+    /// meanwhile, and that one must stay.
     pub fn close(&self, number: u64) {
         let mut state = self.state();
         if state.shown.number == number && state.shown.screen.only_tells() {
@@ -158,16 +173,18 @@ impl Prompts {
         self.state().answer.take()
     }
 
-    /// The state, even if a thread panicked holding it: every write leaves it whole.
+    /// `state` locks the state, even if a thread panicked holding it, because every write leaves
+    /// it whole.
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-/// The [`SignerUi`] the session drives: each prompt is a screen in [`Prompts`].
+/// `LaptopUi` is the [`SignerUi`] the session drives. Each prompt is a screen in [`Prompts`].
 pub struct LaptopUi(Prompts);
 
 impl LaptopUi {
+    /// `new` puts the session's prompts up in `prompts`.
     pub fn new(prompts: Prompts) -> Self {
         LaptopUi(prompts)
     }

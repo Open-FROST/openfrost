@@ -1,17 +1,19 @@
-//! Text for the screen. Text from the app is made inert first: the app can put anything in a name
-//! or a message, and nothing it sends may start a new line, hide characters or reorder them.
+//! This module prepares text for the screen. Text from the app is made inert first, because the
+//! app can put anything in a name or a message, and nothing it sends may start a new line, hide
+//! characters or reorder them.
 
 use std::ops::RangeInclusive;
 
-/// What shows in place of a character that can't be shown as itself: a lozenge, which egui's
-/// own fonts draw in every family. They have no glyph for U+FFFD, the usual replacement.
+/// This is what shows in place of a character that can't be shown as itself. It is a lozenge,
+/// which egui's own fonts draw in every family. They have no glyph for U+FFFD, the usual
+/// replacement.
 pub const REPLACEMENT: char = '\u{25CA}';
 const SATS_PER_BTC: u64 = 100_000_000;
-/// Characters per group when an address is shown, as wallets group them.
+/// This is how many characters go in a group when an address is shown, as wallets group them.
 const ADDRESS_GROUP: usize = 4;
 const THOUSANDS: usize = 3;
 
-/// Characters that are invisible, or that move text around: Unicode's format characters
+/// These characters are invisible, or move text around. They are Unicode's format characters
 /// (category Cf, bidirectional overrides among them), line and paragraph separators, and the
 /// marks and fillers that draw nothing.
 const HIDDEN: &[RangeInclusive<char>] = &[
@@ -48,8 +50,8 @@ const HIDDEN: &[RangeInclusive<char>] = &[
     '\u{A670}'..='\u{A672}',
 ];
 
-/// The combining marks egui's fonts draw: on top of the character before them, with no width of
-/// their own. Marks of scripts the fonts can't draw show as boxes, which take their own room.
+/// These are the combining marks egui's fonts draw on top of the character before them, with no
+/// width of their own. Marks of scripts the fonts can't draw show as boxes, which take their own room.
 const COMBINING: &[RangeInclusive<char>] = &[
     '\u{0300}'..='\u{036F}',
     '\u{0483}'..='\u{0487}',
@@ -58,13 +60,13 @@ const COMBINING: &[RangeInclusive<char>] = &[
     '\u{20D0}'..='\u{20FF}',
     '\u{FE20}'..='\u{FE2F}',
 ];
-/// Marks kept on one character: an accent. More stack into a smear that can cover the lines
-/// around them.
+/// This is how many marks one character keeps, enough for an accent. More stack into a smear that
+/// can cover the lines around them.
 const MAX_MARKS: usize = 1;
 
-/// `text` with every control character, hidden mark, enclosing mark and combining mark past the
-/// first on a character replaced by [`REPLACEMENT`], so it shows on one line, in the order it was
-/// sent, with nothing hidden or drawn over.
+/// `inert` replaces every control character, hidden mark, enclosing mark and combining mark past
+/// the first on a character with [`REPLACEMENT`]. The text then shows on one line, in the order it
+/// was sent, with nothing hidden or drawn over.
 pub fn inert(text: &str) -> String {
     let mut marks = 0;
     let mut shown = |c: char| {
@@ -84,7 +86,8 @@ fn within(ranges: &[RangeInclusive<char>], c: char) -> bool {
     ranges.iter().any(|range| range.contains(&c))
 }
 
-/// An address in groups of four characters, so it can be compared a group at a time.
+/// `grouped` splits an address into groups of four characters, so it can be compared a group at a
+/// time.
 pub fn grouped(address: &str) -> String {
     let chars: Vec<char> = address.chars().collect();
     let groups: Vec<String> = chars
@@ -94,7 +97,8 @@ pub fn grouped(address: &str) -> String {
     groups.join(" ")
 }
 
-/// An amount in BTC, and in sats with thousands separators: "0.00060000 BTC (60,000 sat)".
+/// `amount` writes an amount in BTC, and in sats with thousands separators, such as
+/// "0.00060000 BTC (60,000 sat)".
 pub fn amount(sats: u64) -> String {
     let (whole, fraction) = (sats / SATS_PER_BTC, sats % SATS_PER_BTC);
     format!("{whole}.{fraction:08} BTC ({} sat)", thousands(sats))
@@ -112,7 +116,8 @@ fn thousands(n: u64) -> String {
     out
 }
 
-/// An address in groups of four. A script with no address form shows as it came.
+/// `destination` shows an address in groups of four. A script with no address form shows as it
+/// came.
 pub fn destination(text: &str) -> String {
     let text = inert(text);
     match text.contains(' ') {

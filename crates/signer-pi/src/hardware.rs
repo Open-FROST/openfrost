@@ -1,9 +1,9 @@
-//! The bonnet on a Raspberry Pi: Adafruit's 1.3" Color TFT Bonnet (product 4506). The ST7789
-//! screen is on SPI0 with chip select CE0; the buttons are on GPIO lines, read through the GPIO
-//! character device. The pins are in [`crate::bonnet`].
+//! This module drives the bonnet on a Raspberry Pi, Adafruit's 1.3" Color TFT Bonnet (product
+//! 4506). The ST7789 screen is on SPI0 with chip select CE0, and the buttons are on GPIO lines,
+//! read through the GPIO character device. The pins are in [`crate::bonnet`].
 //!
-//! The buttons pull their pins low when pressed. `config.txt` turns on the pull-ups at boot,
-//! and the backlight (GPIO 26), so nothing here needs to.
+//! The buttons pull their pins low when pressed. `config.txt` turns on the pull-ups and the
+//! backlight (GPIO 26) at boot, so this module sets neither.
 
 use crate::bonnet::{BUTTON_PINS, DC_PIN};
 use crate::input::{Buttons, Pressed};
@@ -19,28 +19,30 @@ use mipidsi::{Builder, NoResetPin};
 use std::io;
 
 const GPIO_CHIP: &str = "/dev/gpiochip0";
-/// SPI0, chip select CE0.
+/// This is SPI0, chip select CE0.
 const SPI_DEVICE: &str = "/dev/spidev0.0";
-/// Adafruit's speed for this screen.
+/// This is Adafruit's SPI speed for this screen.
 const SPI_HZ: u32 = 24_000_000;
-/// spidev's largest transfer by default: pixels go in chunks this size.
+/// This is spidev's largest transfer by default, so pixels go in chunks this size.
 const SPI_CHUNK: usize = 4096;
-/// How the signer is named as the user of its GPIO lines, in `gpioinfo`.
+/// This is how `gpioinfo` names the signer as the user of its GPIO lines.
 const CONSUMER: &str = "openfrost-signer";
 
 type St7789 = mipidsi::Display<SpiInterface<'static, SpidevDevice, CdevPin>, ST7789, NoResetPin>;
 
-/// The bonnet's 240x240 screen, in the ST7789's own orientation, where the panel is the first
+/// `Screen` is the bonnet's 240x240 screen, in the ST7789's own orientation, where the panel is the first
 /// 240 rows of the controller's 240x320 memory. Adafruit's example gets the same result two
 /// ways at once: its driver turns the controller 180° (MADCTL 0xC0, rows 80 to 319) and its
 /// example turns each image 180° back.
 pub struct Screen {
     display: St7789,
-    /// The frame on the screen now, so only rows that change are sent.
+    /// This is the frame on the screen now, so only the band of rows that changed is sent.
     shown: Option<Frame>,
 }
 
 impl Screen {
+    /// `open` starts the screen over spidev, with its data/command pin from the GPIO character
+    /// device.
     pub fn open() -> io::Result<Self> {
         let mut spi = SpidevDevice::open(SPI_DEVICE).map_err(|e| about(SPI_DEVICE, e))?;
         let options = SpidevOptions::new()
@@ -89,12 +91,13 @@ impl Display for Screen {
     }
 }
 
-/// The bonnet's two buttons and joystick.
+/// `Bonnet` is the bonnet's two buttons and joystick.
 pub struct Bonnet {
     lines: MultiLineHandle,
 }
 
 impl Bonnet {
+    /// `open` takes the buttons' GPIO lines as inputs.
     pub fn open() -> io::Result<Self> {
         let mut chip = Chip::new(GPIO_CHIP).map_err(|e| about(GPIO_CHIP, e))?;
         let pins: Vec<u32> = BUTTON_PINS.iter().map(|(_, pin)| *pin).collect();
@@ -122,7 +125,7 @@ fn other(e: impl ToString) -> io::Error {
     io::Error::other(e.to_string())
 }
 
-/// An error that says which device it came from.
+/// `about` makes an error that says which device it came from.
 fn about(device: &str, e: impl std::fmt::Display) -> io::Error {
     io::Error::other(format!("{device}: {e}"))
 }

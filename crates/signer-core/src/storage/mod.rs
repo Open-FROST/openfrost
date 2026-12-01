@@ -1,14 +1,16 @@
-//! The state directory: everything a signer keeps, encrypted at rest under its device password.
+//! The state directory holds everything a signer keeps, encrypted at rest under its device
+//! password.
 //!
 //! | File        | Holds                                                    | Sealed |
 //! | ----------- | -------------------------------------------------------- | ------ |
 //! | `header`    | format version, Argon2id cost, salt, password and board check | no |
 //! | `secret`    | the [`DeviceSecret`]                                     | yes    |
-//! | `log`       | the [`Record`]s: `frostsnap_core` mutations and the name | yes    |
+//! | `log`       | the [`Record`]s, which are `frostsnap_core` mutations and the name | yes |
 //! | `nonce-<n>` | one nonce slot each                                      | yes    |
 //!
-//! Nothing secret is ever written in plain text, temp files included: a file is sealed in memory,
-//! then written to `<name>.tmp`, fsynced, renamed over `<name>`, and the directory fsynced.
+//! Nothing secret is ever written in plain text, temp files included. A file is sealed in memory,
+//! then written to `<name>.tmp`, fsynced and renamed over `<name>`, and then the directory is
+//! fsynced.
 
 mod mutation_log;
 mod nonce_slot;
@@ -29,22 +31,23 @@ use std::sync::Arc;
 const HEADER_FILE: &str = "header";
 const SECRET_FILE: &str = "secret";
 const TEMP_SUFFIX: &str = ".tmp";
-/// How many nonce streams the signer keeps. Frostsnap firmware keeps at least 8; the app asks
-/// for 4 per signer.
+/// This is how many nonce streams the signer keeps. Frostsnap firmware keeps at least 8, and the
+/// app asks for 4 per signer.
 pub const NONCE_SLOTS: usize = 8;
 
-/// What a state directory is sealed to besides its device password. On a Raspberry Pi it is the
-/// board's serial number, so a card copied into another board won't open there. The desktop
-/// signer is bound to nothing.
+/// A `Binding` is what a state directory is sealed to besides its device password. On a Raspberry
+/// Pi it is the board's serial number, so a card copied into another board won't open there. The
+/// desktop signer is bound to nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Binding(Vec<u8>);
 
 impl Binding {
-    /// Bound to the device password alone.
+    /// `none` is the binding to the device password alone.
     pub fn none() -> Self {
         Binding(Vec::new())
     }
 
+    /// `new` makes a binding from `id`, such as a board's serial number.
     pub fn new(id: Vec<u8>) -> Self {
         Binding(id)
     }
@@ -54,7 +57,7 @@ impl Binding {
     }
 }
 
-/// A signer's state directory, unlocked.
+/// A `StateDir` is a signer's unlocked state directory.
 pub struct StateDir {
     sealer: Arc<Sealer>,
     secret: DeviceSecret,
@@ -62,17 +65,22 @@ pub struct StateDir {
 }
 
 impl StateDir {
-    /// Makes a new state directory at `path`, which must not exist yet, with a new random
-    /// device secret: a new signer. It is bound to nothing but its device password.
+    /// `create` makes a new state directory at `path`, which must not exist yet, with a new
+    /// random device secret, and so makes a new signer. It is bound to nothing but its device
+    /// password.
     pub fn create(path: &Path, password: &str) -> io::Result<Self> {
         Self::create_bound(path, password, &Binding::none())
     }
 
-    /// Makes a new state directory, like [`StateDir::create`], that opens only with `binding`.
+    /// `create_bound` makes a new state directory, like [`StateDir::create`], that opens only
+    /// with `binding`.
     pub fn create_bound(path: &Path, password: &str, binding: &Binding) -> io::Result<Self> {
         Self::create_with_rng(path, password, binding, &mut rand::rngs::OsRng)
     }
 
+    /// `create_with_rng` makes a new state directory like [`StateDir::create_bound`], with its
+    /// salt and device secret drawn from `rng`. A test uses it to learn those secrets and check
+    /// that none of them reaches the disk in plain text.
     pub fn create_with_rng(
         path: &Path,
         password: &str,
@@ -99,13 +107,15 @@ impl StateDir {
         })
     }
 
-    /// Unlocks the state directory at `path`, made by [`StateDir::create`]. Any file that
-    /// doesn't open as written makes the whole directory `Corrupt`: nothing is ever half-loaded.
+    /// `open` unlocks the state directory at `path`, made by [`StateDir::create`]. Any file that
+    /// doesn't open as written makes the whole directory `Corrupt`, so nothing is ever
+    /// half-loaded.
     pub fn open(path: &Path, password: &str) -> Result<Self, OpenError> {
         Self::open_bound(path, password, &Binding::none())
     }
 
-    /// Unlocks a state directory made with `binding`. One made with another is `OtherBoard`.
+    /// `open_bound` unlocks a state directory made with `binding`. A directory made with another
+    /// binding is `OtherBoard`.
     pub fn open_bound(path: &Path, password: &str, binding: &Binding) -> Result<Self, OpenError> {
         let lock = lock(path)?;
         let header_bytes = match fs::read(path.join(HEADER_FILE)) {
@@ -133,42 +143,44 @@ impl StateDir {
         })
     }
 
+    /// This is where the state directory is.
     pub fn path(&self) -> &Path {
         self.sealer.dir()
     }
 
+    /// This is the device secret sealed in the directory, which the signer's keys come from.
     pub fn device_secret(&self) -> &DeviceSecret {
         &self.secret
     }
 
-    /// Every record saved so far, oldest first.
+    /// `records` returns every record saved so far, oldest first.
     pub fn records(&self) -> &[Record] {
         self.log.records()
     }
 
-    /// Saves `records` after the ones already there. On return they are on disk.
+    /// `append` saves `records` after the ones already there. On return they are on disk.
     pub fn append(&mut self, records: impl IntoIterator<Item = Record>) -> io::Result<()> {
         self.log.append(records)
     }
 
-    /// Loads the nonce slots. A signer does this once, at start, and hands them to its
-    /// `FrostSigner`, which is then the only writer of each slot.
+    /// `nonce_slots` loads the nonce slots. A signer loads them once, at start, and hands them to
+    /// its `FrostSigner`, which is then the only writer of each slot.
     pub fn nonce_slots(&self) -> Result<Vec<FileNonceSlot>, OpenError> {
         (0..NONCE_SLOTS)
             .map(|index| FileNonceSlot::open(self.sealer.clone(), index))
             .collect()
     }
 
-    /// Erases the signer: overwrites every file, then removes the directory. Its device secret
-    /// goes with it, so its device id can never come back.
+    /// `wipe` erases the signer. It overwrites every file, then removes the directory. Its device
+    /// secret goes with it, so its device id can never come back.
     pub fn wipe(self) -> io::Result<()> {
         erase_files(self.path())
     }
 }
 
-/// Erases the state directory at `path` without unlocking it, for a signer whose device
-/// password is lost: overwrites every file, then removes the directory. Refused while a signer
-/// has the directory open.
+/// `erase_dir` erases the state directory at `path` without unlocking it, for a signer whose
+/// device password is lost. It overwrites every file, then removes the directory. It refuses while
+/// a signer has the directory open.
 pub fn erase_dir(path: &Path) -> io::Result<()> {
     let _lock = lock(path).map_err(as_io)?;
     erase_files(path)
@@ -181,7 +193,7 @@ fn as_io(e: OpenError) -> io::Error {
     }
 }
 
-/// Takes the directory's lock, held while a signer has it open, so two signers never run on one
+/// `lock` takes the directory's lock, held while a signer has it open, so two signers never run on one
 /// directory and sign from the same nonces. The lock is on the directory itself, so it doesn't
 /// depend on a file inside it that could be missing or replaced.
 fn lock(path: &Path) -> Result<File, OpenError> {
@@ -203,18 +215,21 @@ fn erase_files(path: &Path) -> io::Result<()> {
     sync_dir(parent_dir(path))
 }
 
-/// Why a state directory didn't open.
+/// An `OpenError` says why a state directory didn't open.
 #[derive(Debug)]
 pub enum OpenError {
+    /// The device password is wrong.
     WrongPassword,
-    /// The directory is bound to another board: its card was moved, or copied.
+    /// The directory is bound to another board, because its card was moved or copied.
     OtherBoard,
     /// Another signer has the directory open.
     InUse,
     /// `file` was changed, cut short or replaced since this signer wrote it.
     Corrupt {
+        /// This is the name of the damaged file.
         file: String,
     },
+    /// Reading or locking the directory failed.
     Io(io::Error),
 }
 
@@ -244,7 +259,8 @@ impl core::fmt::Display for OpenError {
 
 impl std::error::Error for OpenError {}
 
-/// Writes `bytes` to `dir/name` so that a crash leaves either the old file or the new one.
+/// `write_atomic` writes `bytes` to `dir/name` so that a crash leaves either the old file or the
+/// new one.
 fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     let temp: PathBuf = dir.join(format!("{name}{TEMP_SUFFIX}"));
     let mut file = File::create(&temp)?;

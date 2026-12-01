@@ -1,4 +1,4 @@
-//! The signer's session, on a thread of its own: the window never waits on the cable or the
+//! The signer's session runs on a thread of its own. The window never waits on the cable or the
 //! disk, and the session never waits on the window, even while it is hidden.
 
 use crate::prompts::{LaptopUi, Prompts};
@@ -15,9 +15,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
+/// This is the model the laptop signer announces.
 pub const MODEL: &str = "Laptop Signer";
 
-/// The laptop signer's `AnnounceSigner`.
+/// `announcement` builds the laptop signer's `AnnounceSigner`.
 pub fn announcement() -> SignerAnnouncement {
     SignerAnnouncement {
         protocol: SIGNER_PROTOCOL_V1,
@@ -27,25 +28,26 @@ pub fn announcement() -> SignerAnnouncement {
     }
 }
 
-/// What the home screen shows about the running signer.
+/// `Status` is what the home screen shows about the running signer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
+    /// This is the name the signer has saved, if it has one.
     pub name: Option<String>,
-    /// The app has acked the signer since the handshake last started.
+    /// This is true when the app has acked the signer since the handshake last started.
     pub connected: bool,
 }
 
-/// How a session ended.
+/// `Ended` says how a session ended.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Ended {
     /// The user locked the signer, or closed the window.
     Stopped,
-    /// The user erased the signer from the app. Its link is closed; the signer that takes its
-    /// place opens the port again.
+    /// The user erased the signer from the app. Its link is closed, and the signer that takes
+    /// its place opens the port again.
     Erased,
 }
 
-/// A session running on its own thread. Dropping it stops the session.
+/// An `Engine` is a session running on its own thread. Dropping it stops the session.
 pub struct Engine {
     worker: Option<JoinHandle<io::Result<Ended>>>,
     stop: Arc<AtomicBool>,
@@ -54,8 +56,8 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Starts `signer` on `link`. Its prompts go to `prompts`, and `wake` is called whenever its
-    /// status changes or its session ends.
+    /// `start` starts `signer` on `link`. Its prompts go to `prompts`, and `wake` is called
+    /// whenever its status changes or its session ends.
     pub fn start<T: Transport + Send + 'static>(
         link: T,
         signer: Signer,
@@ -81,10 +83,13 @@ impl Engine {
         }
     }
 
+    /// This is the running signer's device id.
     pub fn device_id(&self) -> DeviceId {
         self.id
     }
 
+    /// `status` returns the signer's name and whether the app is connected, as of the session's
+    /// last step.
     pub fn status(&self) -> Status {
         self.status
             .lock()
@@ -92,12 +97,13 @@ impl Engine {
             .clone()
     }
 
-    /// Whether the session has ended by itself: the signer was erased, or the session failed.
+    /// `has_ended` says whether the session has ended by itself, because the signer was erased or
+    /// the session failed.
     pub fn has_ended(&self) -> bool {
         self.worker.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
-    /// Stops the session, if it is still running, and says how it ended.
+    /// `stop` stops the session, if it is still running, and says how it ended.
     pub fn stop(mut self) -> io::Result<Ended> {
         self.halt()
     }
@@ -138,7 +144,7 @@ fn run<T: Transport, U: SignerUi>(
     Ok(Ended::Stopped)
 }
 
-/// Tells the window when the signer's name or connection changes.
+/// `publish` tells the window when the signer's name or connection changes.
 fn publish<T: Transport, U: SignerUi>(
     session: &Session<T, U>,
     status: &Mutex<Status>,

@@ -1,39 +1,45 @@
-//! The idle screen: whether the app is talking to the signer, and the cable's port.
+//! The home screen is the idle screen. It says whether the app is talking to the signer, and
+//! shows the cable's port.
 
 use super::{problem, warning, GAP};
 use crate::ports::PortInfo;
 use eframe::egui::{RichText, Ui};
 
-/// What the home screen shows, kept by the window between frames.
+/// A `HomeView` is what the home screen shows, kept by the window between frames.
 #[derive(Clone, Debug, Default)]
 pub struct HomeView {
-    /// The ports to pick from, as last listed.
+    /// These are the ports to pick from, as last listed.
     pub ports: Vec<PortInfo>,
-    /// The port plugged into the cable.
+    /// This is the port plugged into the cable.
     pub plugged: Option<PortInfo>,
-    /// The user asked to change the port.
+    /// This is true once the user asked to change the port.
     pub choosing: bool,
-    /// Why the last port picked didn't open.
+    /// This is why the last port picked didn't open.
     pub problem: Option<String>,
-    /// Something about the signer's state the user should know.
+    /// This is something about the signer's state the user should know.
     pub warning: Option<String>,
 }
 
-/// The running signer, as the home screen tells it.
+/// `Status` is the running signer, as the home screen tells it.
 pub struct Status<'a> {
-    /// The app has acked the signer since the handshake last started.
+    /// This is true when the app has acked the signer since the handshake last started.
     pub connected: bool,
-    /// Why the cable's port stopped working, if it did.
+    /// This is why the cable's port stopped working, if it stopped.
     pub cable_failure: Option<&'a str>,
 }
 
+/// A `HomeAction` is what the user chose on the home screen.
 #[derive(Debug, PartialEq, Eq)]
 pub enum HomeAction {
+    /// The user picked this port for the cable.
     Use(PortInfo),
+    /// The user asked to change the cable's port.
     Choose,
+    /// The user asked to list the ports again.
     Refresh,
 }
 
+/// `show` draws the home screen into `ui` and returns the user's choice, if they made one.
 pub fn show(ui: &mut Ui, view: &HomeView, status: &Status) -> Option<HomeAction> {
     ui.heading(headline(view, status));
     ui.add_space(GAP);
@@ -103,7 +109,7 @@ fn picker(ui: &mut Ui, view: &HomeView) -> Option<HomeAction> {
     action
 }
 
-/// A port as the user knows it: its path and its adapter's product string.
+/// `describe` names a port as the user knows it, by its path and its adapter's product string.
 fn describe(port: &PortInfo) -> String {
     let product = port
         .product

@@ -1,5 +1,5 @@
-//! Screens that wait for the user, for before the signer serves the app: the device password,
-//! and the questions around it. Nothing else is listening then, so they can block.
+//! These screens wait for the user before the signer serves the app. They ask for the device
+//! password and the questions around it. Nothing else is listening then, so they can block.
 
 use super::view::{Reply, View};
 use super::PiUi;
@@ -10,29 +10,30 @@ use std::io;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
-/// How often a waiting screen reads the buttons.
+/// This is how often a waiting screen reads the buttons.
 const TICK: Duration = Duration::from_millis(10);
 
 impl<D: Display, B: Buttons, C: Clock> PiUi<D, B, C> {
-    /// Shows `page` until something else is shown.
+    /// `tell` shows `page` until something else is shown.
     pub fn tell(&mut self, page: Page) -> io::Result<()> {
         self.set_view(View::read(page, false));
         self.redraw()
     }
 
-    /// Shows `page` until the user presses A or B.
+    /// `acknowledge` shows `page` until the user presses A or B.
     pub fn acknowledge(&mut self, page: Page) -> io::Result<()> {
         self.set_view(View::read(page, true));
         self.wait().map(drop)
     }
 
-    /// Asks the user to hold A to go on, or press B not to. True if they held A.
+    /// `confirm` asks the user to hold A to go on, or to press B to stop. It returns true if they
+    /// held A.
     pub fn confirm(&mut self, page: Page, hint: &'static str, hold: Duration) -> io::Result<bool> {
         self.set_view(View::ask(page, hint, hold));
         Ok(matches!(self.wait()?, Reply::Confirm))
     }
 
-    /// Asks for a device password. `None` if the user goes back.
+    /// `read_password` asks for a device password. It returns `None` if the user goes back.
     pub fn read_password(&mut self, title: &'static str) -> io::Result<Option<Zeroizing<String>>> {
         let entry = Default::default();
         self.set_view(View::Password { title, entry });

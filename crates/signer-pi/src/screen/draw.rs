@@ -1,5 +1,5 @@
-//! Drawing on a [`Frame`]: the title bar, the body's lines, the footer that says what the
-//! buttons do, and grids of choices.
+//! This module draws on a [`Frame`]. It draws the title bar, the body's lines, the footer that
+//! names each button's action, and grids of choices.
 
 use super::frame::{Frame, WIDTH};
 use super::page::{Page, Tone};
@@ -10,47 +10,59 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle, Triangle};
 use embedded_graphics::text::{Alignment, Baseline, Text, TextStyleBuilder};
 
+/// This is the space left of the text, in pixels.
 pub const MARGIN: i32 = 5;
 const TITLE_HEIGHT: u32 = 28;
+/// This is the top of the body's first line, in pixels.
 pub const BODY_TOP: i32 = 32;
+/// This is the distance from one body line to the next, in pixels.
 pub const LINE_PITCH: i32 = 22;
-/// Lines of the body on screen at once.
+/// This is how many lines of the body are on screen at once.
 pub const BODY_LINES: usize = 8;
 const FOOTER_TOP: i32 = 212;
 const FOOTER_HEIGHT: u32 = 28;
-/// Where the scroll marks go, right of the text.
+/// This is where the scroll marks go, right of the text.
 const GUTTER_LEFT: i32 = 228;
 const MARK_SIZE: i32 = 8;
 
+/// This is the body's font, 10 by 20 pixels, from ISO 8859-1.
 pub const BODY_FONT: &MonoFont = &FONT_10X20;
 const TITLE_FONT: &MonoFont = &FONT_9X18_BOLD;
 const FOOTER_FONT: &MonoFont = &FONT_7X14;
 
-/// From `0xRRGGBB`, as the brand colours are given.
+/// `rgb` makes a colour from `0xRRGGBB`, the form the brand colours are given in.
 const fn rgb(hex: u32) -> Rgb565 {
     let (r, g, b) = ((hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
     Rgb565::new(r >> 3, g >> 2, b >> 3)
 }
 
+/// This is the screen's background colour.
 pub const BACKGROUND: Rgb565 = rgb(0x000000);
 const TITLE_BACKGROUND: Rgb565 = rgb(0x102F3B);
 const TITLE_TEXT: Rgb565 = rgb(0x8DD4DA);
 const FOOTER_BACKGROUND: Rgb565 = rgb(0x1B2328);
+/// This is the colour of plain text.
 pub const PLAIN: Rgb565 = rgb(0xFFFFFF);
+/// This is the colour of what the user checks.
 pub const STRONG: Rgb565 = rgb(0xFFD866);
 const DIM: Rgb565 = rgb(0x9AA5AB);
+/// This is the colour of a warning.
 pub const WARN: Rgb565 = rgb(0xFF6B5E);
 const GOOD: Rgb565 = rgb(0x5BD68A);
+/// This is the colour of the highlight band behind a picked choice.
 pub const HIGHLIGHT: Rgb565 = rgb(0x8DD4DA);
+/// This is the colour of text on the highlight band.
 pub const ON_HIGHLIGHT: Rgb565 = rgb(0x000000);
 
-/// What the buttons do, and how far a hold has got.
+/// A `Footer` names each button's action, and shows how far a hold has got.
 pub struct Footer<'a> {
+    /// This is the text that names each button's action.
     pub hint: &'a str,
-    /// From 0 to 1, while A is held to confirm.
+    /// This is the hold's progress from 0 to 1, while A is held to confirm.
     pub progress: Option<f32>,
 }
 
+/// `tone` gives the colour a line of `tone` is drawn in.
 pub fn tone(tone: Tone) -> Rgb565 {
     match tone {
         Tone::Plain => PLAIN,
@@ -61,7 +73,7 @@ pub fn tone(tone: Tone) -> Rgb565 {
     }
 }
 
-/// A page, scrolled down by `scroll` lines.
+/// `page` draws a page, scrolled down by `scroll` lines.
 pub fn page(frame: &mut Frame, page: &Page, scroll: usize, footer: &Footer) {
     start(frame, &page.title);
     let shown = page.lines.iter().skip(scroll).take(BODY_LINES);
@@ -72,7 +84,7 @@ pub fn page(frame: &mut Frame, page: &Page, scroll: usize, footer: &Footer) {
     self::footer(frame, footer);
 }
 
-/// A clear screen with its title.
+/// `start` clears the screen and draws its title.
 pub fn start(frame: &mut Frame, title: &str) {
     let Ok(()) = frame.clear(BACKGROUND);
     fill(
@@ -87,18 +99,18 @@ pub fn start(frame: &mut Frame, title: &str) {
         Text::with_baseline(&title, Point::new(MARGIN, 5), style, Baseline::Top).draw(frame);
 }
 
-/// The top left of the body's `row`th line.
+/// `body_line` returns the top left of the body's `row`th line.
 pub fn body_line(row: usize) -> Point {
     Point::new(MARGIN, BODY_TOP + row as i32 * LINE_PITCH)
 }
 
-/// One line of the body font, top left at `at`.
+/// `text` draws one line of the body font, with its top left at `at`.
 pub fn text(frame: &mut Frame, text: &str, at: Point, color: Rgb565) {
     let style = MonoTextStyle::new(BODY_FONT, color);
     let Ok(_) = Text::with_baseline(text, at, style, Baseline::Top).draw(frame);
 }
 
-/// One line of the body font, centred on `at`.
+/// `centred` draws one line of the body font, centred on `at`.
 pub fn centred(frame: &mut Frame, text: &str, at: Point, color: Rgb565) {
     let style = MonoTextStyle::new(BODY_FONT, color);
     let centre = TextStyleBuilder::new()
@@ -108,10 +120,12 @@ pub fn centred(frame: &mut Frame, text: &str, at: Point, color: Rgb565) {
     let Ok(_) = Text::with_text_style(text, at, style, centre).draw(frame);
 }
 
+/// `fill` paints `area` in `color`.
 pub fn fill(frame: &mut Frame, area: Rectangle, color: Rgb565) {
     let Ok(()) = frame.fill_solid(&area, color);
 }
 
+/// `footer` draws the footer at the bottom of the screen, with a bar that fills while A is held.
 pub fn footer(frame: &mut Frame, footer: &Footer) {
     let area = Rectangle::new(Point::new(0, FOOTER_TOP), Size::new(WIDTH, FOOTER_HEIGHT));
     fill(frame, area, FOOTER_BACKGROUND);
@@ -128,7 +142,7 @@ pub fn footer(frame: &mut Frame, footer: &Footer) {
     let Ok(_) = Text::with_baseline(footer.hint, at, style, Baseline::Middle).draw(frame);
 }
 
-/// Marks in the gutter that say there is more above, or below.
+/// `scroll_marks` draws marks in the gutter that say there is more above, or below.
 fn scroll_marks(frame: &mut Frame, above: bool, below: bool) {
     let style = PrimitiveStyle::with_fill(STRONG);
     let (left, right, middle) = (
@@ -157,18 +171,26 @@ fn scroll_marks(frame: &mut Frame, above: bool, below: bool) {
     }
 }
 
-/// A grid of choices laid out from `top`, `columns` wide, starting at row `first_row`; the
-/// one at `cursor` highlighted.
+/// A `Grid` is a grid of choices laid out from `top`, `columns` wide, starting at row
+/// `first_row`. The choice at `cursor` is highlighted.
 pub struct Grid<'a> {
+    /// These are the choices' labels, in order.
     pub labels: &'a [String],
+    /// This is how many choices go in a row.
     pub columns: usize,
+    /// This is the place of the highlighted choice in `labels`.
     pub cursor: usize,
+    /// This is the top of the grid, in pixels.
     pub top: i32,
+    /// This is the size of one cell, in pixels.
     pub cell: Size,
+    /// This is the first row shown, for a grid taller than the screen.
     pub first_row: usize,
+    /// This is how many rows are shown.
     pub rows: usize,
 }
 
+/// `grid` draws `grid`, centred across the screen.
 pub fn grid(frame: &mut Frame, grid: &Grid) {
     let width = grid.cell.width as i32 * grid.columns as i32;
     let left = (WIDTH as i32 - width) / 2;

@@ -1,4 +1,4 @@
-//! What the signer shows, and the screen it shows it on.
+//! These modules hold what the signer shows, and the screen it shows it on.
 
 pub mod content;
 pub mod draw;
@@ -10,7 +10,8 @@ pub mod text;
 use frame::Frame;
 use std::io;
 
-/// The hardware: a screen that shows whole frames.
+/// `Display` is the hardware screen, which shows whole frames.
 pub trait Display {
+    /// `show` puts `frame` on the screen.
     fn show(&mut self, frame: &Frame) -> io::Result<()>;
 }

@@ -1,9 +1,10 @@
-//! A cursor on a grid of choices, moved by the joystick. It wraps at every edge, so any choice
-//! is a few moves away.
+//! This module moves a cursor on a grid of choices with the joystick. It wraps at every edge, so
+//! any choice is a few moves away.
 
 use crate::input::Button;
 
-/// Where the cursor goes from `cursor`, on `len` cells laid out `columns` wide.
+/// `step` says where the cursor goes from `cursor` when `button` is pushed, on `len` cells laid
+/// out `columns` wide.
 pub fn step(cursor: usize, len: usize, columns: usize, button: Button) -> usize {
     if len == 0 {
         return 0;
