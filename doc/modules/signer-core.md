@@ -18,8 +18,8 @@ The session moves through three states: `Waiting` (scanning for the app's magic 
   magic bytes.
 - No ack within 5 seconds: `SignerUi::app_too_old`.
 - Like the firmware, the session acts on messages before the ack too, but replies wait for it.
-- For the signer's own screen: `connected()` is true from the ack until the session starts over,
-  and `name()` is the name the signer has saved.
+- A signer's own screen reads two things from the session. `connected()` is true from the ack
+  until the session starts over, and `name()` is the name the signer has saved.
 
 ## Flows (`flows.rs`, `flows/backup.rs`)
 

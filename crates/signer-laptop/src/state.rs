@@ -48,7 +48,8 @@ pub fn default_dir_from(home: Option<PathBuf>, xdg_data_home: Option<PathBuf>) -
 /// `path` made absolute, so the file beside it that remembers its port is beside it, not in it.
 /// A path that ends in `..` has no name of its own, and is refused.
 pub fn resolve(path: &Path) -> Result<PathBuf, String> {
-    let absolute = std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let absolute =
+        std::path::absolute(path).map_err(|e| format!("Couldn't use {} ({e}).", path.display()))?;
     match absolute.file_name() {
         Some(_) => Ok(absolute),
         None => Err(format!(
@@ -67,7 +68,7 @@ pub fn create(path: &Path, password: &str) -> Result<Opened, String> {
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
         .and_then(|()| StateDir::create(path, password));
-    let state = made.map_err(|e| format!("Couldn't make the signer: {e}."))?;
+    let state = made.map_err(|e| format!("Couldn't make the signer ({e})."))?;
     opened(state)
 }
 
@@ -76,7 +77,7 @@ pub fn unlock(path: &Path, password: &str) -> Result<Opened, String> {
     let state = StateDir::open(path, password).map_err(|e| match e {
         OpenError::WrongPassword => "Wrong device password.".into(),
         OpenError::InUse => "This signer is already open in another window.".into(),
-        OpenError::Io(e) => format!("Couldn't read the signer's state: {e}."),
+        OpenError::Io(e) => format!("Couldn't read the signer's state ({e})."),
         corrupt => format!(
             "The signer's state is damaged ({corrupt}). Restore its shares from their backup \
              words onto a new signer."
@@ -87,7 +88,7 @@ pub fn unlock(path: &Path, password: &str) -> Result<Opened, String> {
 
 fn opened(state: StateDir) -> Result<Opened, String> {
     let warning = keep_out_of_backups(state.path()).err();
-    let signer = Signer::open(state).map_err(|e| format!("Couldn't load the signer: {e}."))?;
+    let signer = Signer::open(state).map_err(|e| format!("Couldn't load the signer ({e})."))?;
     Ok(Opened { signer, warning })
 }
 

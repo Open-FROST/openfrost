@@ -128,7 +128,7 @@ impl<P: Ports> App<P> {
             Ok(Ended::Erased) => Gate::new(true, Some(ERASED.into())),
             Ok(Ended::Stopped) => self.gate(None),
             Err(e) => self.gate(Some(format!(
-                "The signer stopped: {e}. Unlock it to start it again."
+                "The signer stopped ({e}). Unlock it to start it again."
             ))),
         };
         self.phase = Phase::Gate(gate);

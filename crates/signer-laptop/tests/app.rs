@@ -175,7 +175,10 @@ fn unlocked_it_takes_up_its_port_and_the_app_finds_it() {
     until_shows(&mut harness, "Connected to the Frostsnap app", || {
         app.poll_ports();
     });
-    assert!(shows(&harness, &format!("Cable: {PORT} (FROST Signer)")));
+    assert!(shows(
+        &harness,
+        &format!("The cable is in {PORT} (FROST Signer).")
+    ));
 }
 
 #[test]
@@ -275,7 +278,7 @@ fn erased_from_the_app_a_new_signer_takes_its_place_on_the_same_cable() {
         app.poll_ports();
     });
     harness.run_steps(4);
-    type_into(&mut harness, "To erase it, type “erase”:", "erase");
+    type_into(&mut harness, "Type “erase” to erase it.", "erase");
     click(&mut harness, "Erase");
     until_shows(&mut harness, "Erased. Choose a device password", || {
         app.poll_ports();
@@ -288,7 +291,7 @@ fn erased_from_the_app_a_new_signer_takes_its_place_on_the_same_cable() {
     let new = app_finds_a_signer(&mut harness, &mut app);
     assert_ne!(new, old);
     assert!(
-        shows(&harness, &format!("Cable: {PORT}")),
+        shows(&harness, &format!("The cable is in {PORT}")),
         "the same port, without asking"
     );
 }

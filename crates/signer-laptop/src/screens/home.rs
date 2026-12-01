@@ -41,7 +41,9 @@ pub fn show(ui: &mut Ui, view: &HomeView, status: &Status) -> Option<HomeAction>
         let port = view.plugged.as_ref().map_or("", |port| port.path.as_str());
         problem(
             ui,
-            &format!("{port}: {why}. Plug the adapter back in, then choose its port."),
+            &format!(
+                "{port} stopped working ({why}). Plug the adapter back in, then choose its port."
+            ),
         );
     }
     let picking = view.choosing || view.plugged.is_none() || status.cable_failure.is_some();
@@ -67,7 +69,7 @@ fn headline(view: &HomeView, status: &Status) -> &'static str {
 
 fn plugged(ui: &mut Ui, view: &HomeView) -> Option<HomeAction> {
     let port = view.plugged.as_ref()?;
-    ui.label(format!("Cable: {}", describe(port)));
+    ui.label(format!("The cable is in {}.", describe(port)));
     ui.add_space(GAP);
     ui.button("Change port")
         .clicked()

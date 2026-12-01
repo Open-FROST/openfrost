@@ -189,23 +189,25 @@ fn transaction(ui: &mut Ui, network: &str, outputs: &[OutputSummary], fee: u64, 
             &destination(&output.destination),
         );
     }
-    let rate = rate.map_or(String::new(), |rate| format!(", {rate:.1} sat/vB"));
-    ui.label(RichText::new(format!("Fee: {}{rate}", amount(fee))).strong());
+    let rate = rate.map_or(String::new(), |rate| format!(", at {rate:.1} sat/vB"));
+    ui.label(RichText::new(format!("The fee is {}{rate}.", amount(fee))).strong());
 }
 
 fn output_label(number: usize, output: &OutputSummary) -> String {
     let amount = amount(output.amount.to_sat());
     match output.ours {
-        None => format!("Output {number}: send {amount} to"),
-        Some(Ours::Change) => format!("Output {number}: {amount} change, back to this wallet"),
-        Some(Ours::Receive) => format!("Output {number}: {amount} to this wallet"),
+        None => format!("Output {number} sends {amount} to this address."),
+        Some(Ours::Change) => {
+            format!("Output {number} sends {amount} back to this wallet, as change.")
+        }
+        Some(Ours::Receive) => format!("Output {number} sends {amount} to this wallet."),
     }
 }
 
 fn verify_address(ui: &mut Ui, address: &AddressSummary, armed: bool) -> Option<Reply> {
     let body = |ui: &mut Ui| {
         ui.label(
-            "Check it matches the address the Frostsnap app shows. If it doesn't, don't use it.",
+            "Check it matches the address the Frostsnap app shows. If they differ, don't use it.",
         );
         ui.add_space(GAP);
         let label = format!("Receive address #{}", address.index);
@@ -245,7 +247,7 @@ fn erase(
             "Its shares are gone for good unless you have their backups.",
         );
         ui.add_space(GAP);
-        let label = ui.label(format!("To erase it, type “{expected}”:"));
+        let label = ui.label(format!("Type “{expected}” to erase it."));
         let field = TextEdit::singleline(typed).id(erase_field(number));
         ui.add(field).labelled_by(label.id);
         typed.trim() == expected

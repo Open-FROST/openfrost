@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 pub const USAGE: &str = "\
-Usage: signer-laptop [--state <dir>]
+signer-laptop [--state <dir>]
 
   --state <dir>  the signer's state directory, in place of the one in this laptop's app data";
 

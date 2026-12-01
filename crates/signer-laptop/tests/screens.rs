@@ -23,17 +23,17 @@ fn the_sign_prompt_shows_every_output_the_change_and_the_fee() {
     ));
     assert!(shows(
         &harness,
-        "Output 1: send 0.00060000 BTC (60,000 sat) to"
+        "Output 1 sends 0.00060000 BTC (60,000 sat) to this address."
     ));
     assert!(shows(&harness, "tb1q reci pien t"));
     assert!(shows(
         &harness,
-        "Output 2: 0.00039000 BTC (39,000 sat) change, back to this wallet"
+        "Output 2 sends 0.00039000 BTC (39,000 sat) back to this wallet, as change."
     ));
     assert!(shows(&harness, "tb1p chan ge"));
     assert!(shows(
         &harness,
-        "Fee: 0.00001000 BTC (1,000 sat), 6.9 sat/vB"
+        "The fee is 0.00001000 BTC (1,000 sat), at 6.9 sat/vB."
     ));
 
     click(&mut harness, "Sign");
@@ -217,7 +217,7 @@ fn erasing_needs_the_signers_name_typed() {
     click(&mut harness, "Erase");
     assert_eq!(answer(&mut harness), None, "not before the name is typed");
 
-    type_into(&mut harness, "To erase it, type “Vault”:", "Vault");
+    type_into(&mut harness, "Type “Vault” to erase it.", "Vault");
     click(&mut harness, "Erase");
     assert_eq!(answer(&mut harness), Some(Answer::Confirm));
 }
