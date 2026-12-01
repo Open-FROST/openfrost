@@ -32,7 +32,7 @@ If every signer in a wallet comes from one maker, one compromised firmware relea
 
 ## Status
 
-Early. The Signer Protocol is proposed upstream in [frostsnap#695](https://github.com/frostsnap/frostsnap/issues/695), with the work in draft PR [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696) (branch `ostermayer/frostsnap:third-party-signers`, at `ebb5996`).
+OpenFROST is at an early stage. The Signer Protocol is proposed upstream in [frostsnap#695](https://github.com/frostsnap/frostsnap/issues/695), with the work in draft PR [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696) (branch `ostermayer/frostsnap:third-party-signers`, at `ebb5996`).
 
 The reference signer's core is written. [`signer-core`](crates/signer-core) speaks the Signer Protocol and holds a FROST share, and `signer-desktop` runs it on a computer for development. Both are tested end to end against Frostsnap's own coordinator code, with no hardware.
 
