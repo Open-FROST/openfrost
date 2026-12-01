@@ -60,7 +60,7 @@ Keep these, or your signer can lose its user's funds.
 
 1. **Show, then act.** The app can't see your screen. Show the user what the signer is about to do
    and act only on their answer on the signer. `flows` acts only on an answer to the prompt on
-   screen, and your `SignerUi` must only answer what the user did. Never confirm on its own, and drop
+   screen, and your `SignerUi` must answer only with what the user actually pressed or typed. Never confirm on its own, and drop
    input the user typed or pressed before a prompt appeared. Text in a summary comes from the
    app: show it so it can't move the cursor, hide text or start new lines.
 2. **A signature share leaves only after its nonce state is on disk.** The nonce slots write each
