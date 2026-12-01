@@ -5,13 +5,13 @@
   </picture>
 </p>
 
-<p align="center">OpenFROST lets FROST signers from many manufacturers hold the shares of one Bitcoin wallet.</p>
+<p align="center">OpenFROST signers for Bitcoin. Multi-vendor FROST.</p>
 
 ---
 
 FROST lets a Bitcoin wallet split one Taproot key across several signers, so that any *t* of *n* can sign. Today, a [Frostsnap](https://github.com/frostsnap/frostsnap) wallet works only with Frostsnap hardware. OpenFROST works toward an open ecosystem, where signers from many manufacturers (hardware and software) hold the shares of one wallet. People mix brands in multisig wallets today, and they should be able to mix brands in a FROST wallet too.
 
-OpenFROST builds on Frostsnap's MIT-licensed code. Its goal is an open standard that FROST signers from any manufacturer can follow.
+OpenFROST builds on the pioneering work of Frostsnap's MIT-licensed code, with the goal of an open-standard, multi-vendor FROST ecosystem.
 
 If every signer in a wallet comes from one manufacturer, one compromised firmware release reaches all of them at once. That's why several manufacturers matter. See the [threat model](doc/threat-model.md).
 
