@@ -41,6 +41,12 @@ This page lists every OpenFROST doc, grouped by who it is for.
   with its envelope, QR codes, files, cable and phases.
 - [design/adoption.md](design/adoption.md) is the gap report on adoption by other wallets.
 
+## Contributors
+
+- [CONTRIBUTING.md](../CONTRIBUTING.md) explains how to build and test, the commit style, the
+  writing rules, and what every change needs.
+- [SECURITY.md](../SECURITY.md) explains how to report a vulnerability, and what is in scope.
+
 ## Developers
 
 - [setup.md](setup.md) explains how to build and test the workspace, and how to build the Pi

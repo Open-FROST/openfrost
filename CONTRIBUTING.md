@@ -1,0 +1,78 @@
+# Contributing
+
+Thank you for helping. This page explains how to build and test OpenFROST, and what a change needs
+before it can merge. To report a vulnerability, follow [SECURITY.md](SECURITY.md) instead.
+
+## Build
+
+You need Rust on macOS or Linux. `rust-toolchain.toml` pins the version, so `rustup` installs it on
+the first build. [doc/setup.md](doc/setup.md) has the details, including how to build the Pi
+signer and how to check the Linux build from a Mac.
+
+These commands build, test and lint the workspace. Run all of them before you open a pull request.
+
+```sh
+cargo build --workspace
+cargo test --workspace
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo doc --workspace --no-deps
+```
+
+`cargo doc` must print no warnings. The library crates warn on any public item without a doc
+comment.
+
+The two ignored tests in `crates/signer-core/tests/nonce_safety.rs` fail until
+[frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) is fixed.
+`cargo test --workspace -- --ignored` runs them.
+
+Every Pi screen is compared with a PNG in `crates/signer-pi/tests/screens/`. After you change a
+screen on purpose, draw its snapshot again with this command, and look at the new PNG before you
+commit it.
+
+```sh
+UPDATE_SCREENS=1 cargo test -p signer-pi --test screens
+```
+
+## Changes
+
+- **Tests.** Every change comes with tests, written first where you can. A bug fix comes with a
+  test that fails without it.
+- **Docs.** Every change that alters behaviour, a command, a file path or a constant updates the
+  docs that describe it. [doc/README.md](doc/README.md) lists them. A change of design adds an
+  entry to [doc/decisions.md](doc/decisions.md).
+- **FROST code.** Every FROST, nonce and key-derivation step stays in `frostsnap_core`. This
+  repository adds only what a signer needs around it.
+- **Security rules.** A change keeps the rules in
+  [the signer-core README](crates/signer-core/README.md#security-rules). A signer shows the user
+  what it is about to do before it acts, saves nonce state before a share leaves, and never uses a
+  nonce twice.
+- **Commits.** Each commit is one logical step, and the tests pass at every commit. Write the
+  message as a plain imperative sentence, such as "Lock the state directory itself, not its
+  header", with a body that explains why when the reason isn't obvious.
+
+## Writing
+
+The docs, the doc comments and every string a signer shows its user follow these rules. Code,
+identifiers and code blocks are exempt.
+
+- Write full sentences, each with a subject and a verb. A fragment such as "Early." is not a
+  sentence.
+- Don't use verb phrases as labels, such as "Runs on" or "Shows you" in a table.
+- Don't start a sentence or a bullet with a "Label:" lead-in. A bold run-in label ends with a
+  period, as in "**Cable.** The cable is…". Introduce a list with a full sentence.
+- Don't use semicolons.
+- Name the action. Don't end a sentence with "does", and don't use other stand-ins such as "as
+  firmware does".
+- Leave out filler and marketing words, such as seamless, robust, powerful, simply, just, easy and
+  out of the box.
+- Leave out em-dash asides, "not X but Y" flourishes, rhetorical questions, exclamation marks and
+  emoji.
+- Use one-word headings and table headers where one word is enough.
+- Say "device password", never "passphrase". [doc/glossary.md](doc/glossary.md) explains why, and
+  gives every term one meaning.
+
+## License
+
+OpenFROST is released under the [MIT license](LICENSE). By contributing, you agree that your
+contribution is released under the same license.

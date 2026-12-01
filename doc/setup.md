@@ -68,5 +68,4 @@ cargo run -p signer-desktop
 
 ## Contributing
 
-Write commit messages as plain imperatives. Keep every FROST, nonce and derivation step in
-`frostsnap_core`. Write the test first.
+[CONTRIBUTING.md](../CONTRIBUTING.md) explains what a change needs before it can merge.

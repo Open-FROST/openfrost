@@ -34,7 +34,8 @@ Every signer shows keygen check codes, every output and fee before it signs, add
 
 [doc/README.md](doc/README.md) lists every doc by who it is for. To try a signer, start with
 [doc/try-it.md](doc/try-it.md). [doc/glossary.md](doc/glossary.md) defines the words the docs
-use.
+use. To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md), and report a vulnerability as
+[SECURITY.md](SECURITY.md) explains.
 
 ## Status
 
