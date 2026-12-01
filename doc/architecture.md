@@ -18,8 +18,8 @@ signer needs around it.
 ```text
 Frostsnap app ── bytes ──▶ Transport ──▶ Session ──▶ Flows ──▶ Signer ──▶ FrostSigner (frostsnap_core)
      ▲                        (pty, USB   framing,    prompts,   state dir:  keygen, signing,
-     └──────── frames ─────── gadget)     handshake   answers    sealed log, nonce streams
-                                                         │       nonce slots
+     └──────── frames ─────── gadget,     handshake   answers    sealed log, nonce streams
+                              cable)                     │       nonce slots
                                                          ▼
                                                      SignerUi (screen + input)
 ```

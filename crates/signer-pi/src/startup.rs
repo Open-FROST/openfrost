@@ -68,7 +68,7 @@ fn create<D: Display, B: Buttons, C: Clock>(
         }
         ui.acknowledge(Page::new("Mismatch").warn("The two weren't the same. Try again."))?;
     };
-    ui.tell(Page::new("Setting up").say("Making a new signer..."))?;
+    ui.tell(Page::new("Setting up").say("This takes a moment."))?;
     StateDir::create_bound(path, &password, binding)
 }
 

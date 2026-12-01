@@ -15,8 +15,8 @@ signer-desktop [--state <dir>] [--new | --erase]
 - Prompts are answered by typing `yes`, `no`, or a backup (`#1 WORD WORD …`). Anything typed
   before a prompt appears is dropped.
 - A second signer-desktop on the same state directory is refused.
-- After an erase over the protocol, it asks for a new device password and a new signer, with a new
-  device id, takes over the same pseudo-terminal.
+- After an erase over the protocol, it asks for a device password for a new signer. The new
+  signer, with a new device id, takes over the same pseudo-terminal.
 
 ## Modules
 
@@ -29,6 +29,7 @@ signer-desktop [--state <dir>] [--new | --erase]
 
 ## Limitation
 
-The Frostsnap app can't use it yet: the app finds signers by USB product string, and the
-`serialport` library can't open a pseudo-terminal on macOS. Hands-on testing waits for the Pi (2c).
-The smoke test drives it with the app's `UsbSerialManager`, opening the pseudo-terminal as a file.
+The Frostsnap app can't use it. The app lists only USB serial ports, and a pseudo-terminal isn't
+one. On macOS the `serialport` library can't open a pseudo-terminal either. The smoke test drives
+the signer with the app's `UsbSerialManager`, and opens the pseudo-terminal as a file. Hands-on
+tests with the app use the laptop signer or the Pi signer.

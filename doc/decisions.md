@@ -15,7 +15,8 @@ KB per write and makes any truncation fail to open.
 
 ## 3. A password check in the header
 
-Argon2id's output is 64 bytes: 32 for the sealing key, 32 kept in the header as a check. A wrong
+Argon2id's output is 64 bytes: 32 for a root key, which the sealing key comes from (decision 11),
+and 32 kept in the header as a check. A wrong
 device password then reads as "wrong password", and a damaged `secret` file as "damaged". Anyone
 with the header could test passwords against the sealed secret anyway, so the check gives away
 nothing more.
