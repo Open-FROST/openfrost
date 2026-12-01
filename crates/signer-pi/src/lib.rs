@@ -9,3 +9,4 @@ pub mod board;
 pub mod entry;
 pub mod input;
 pub mod screen;
+pub mod ui;

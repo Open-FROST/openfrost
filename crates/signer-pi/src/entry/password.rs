@@ -24,10 +24,20 @@ pub enum PasswordOutcome {
     Back,
 }
 
-#[derive(Default)]
 pub struct PasswordEntry {
     typed: Zeroizing<String>,
     cursor: usize,
+}
+
+impl Default for PasswordEntry {
+    /// Room for the longest password from the start, so the string never moves and leaves a
+    /// copy behind that isn't wiped.
+    fn default() -> Self {
+        PasswordEntry {
+            typed: Zeroizing::new(String::with_capacity(MAX_PASSWORD)),
+            cursor: 0,
+        }
+    }
 }
 
 impl PasswordEntry {
