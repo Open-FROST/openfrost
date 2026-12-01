@@ -11,6 +11,7 @@ signer needs around it.
 | `signer-core`    | library | The signer: protocol, flows, encrypted storage                 |
 | `signer-desktop` | binary  | Development signer on a computer, over a pseudo-terminal       |
 | `signer-pi`      | binary  | The Raspberry Pi signer, with the bonnet and the USB gadget    |
+| `signer-laptop`  | binary  | The offline laptop signer, in a window, over a serial cable    |
 
 ## Data flow
 
@@ -46,6 +47,12 @@ On the Pi, `signer-pi` adds `PiUi` (the `SignerUi` for the bonnet), `SerialLink`
 gadget's `/dev/ttyGS0` as a `Transport`), and two hardware traits, `Display` and `Buttons`, so
 everything else runs on a host in tests. `pi/` turns Raspberry Pi OS Lite into a signer.
 
+On a laptop, `signer-laptop` runs the same `Session` on a thread of its own, over a `Cable`. The
+cable is the laptop's end of two cross-wired USB-serial adapters, and the user can change its port
+while the session runs. The laptop's `SignerUi` puts each prompt up in shared `Prompts`, which the
+egui window draws and answers.
+
 See [modules/signer-core.md](modules/signer-core.md),
 [modules/signer-desktop.md](modules/signer-desktop.md),
-[modules/signer-pi.md](modules/signer-pi.md) and [pi-setup.md](pi-setup.md).
+[modules/signer-pi.md](modules/signer-pi.md), [modules/signer-laptop.md](modules/signer-laptop.md)
+and [pi-setup.md](pi-setup.md).

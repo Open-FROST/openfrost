@@ -97,7 +97,8 @@ over in memory.
 
 Dan decided on 2026-12-01 that users judge their own threat and turn network access off
 themselves, so the signer runs whether or not a network is up. Setup still turns Wi-Fi and Bluetooth off by
-default, and the signer's own process is sandboxed with no network sockets.
+default, and the signer's own process is sandboxed with no network sockets. The laptop signer
+follows the same rule, and its README explains how to take a laptop offline.
 
 ## 16. A frame that doesn't get through starts the session over
 
@@ -112,3 +113,48 @@ On a Pi the SD card is the attacker's prize, and swap or a core dump would put t
 password, keys or a backup on it unencrypted. The signer locks all its memory (`mlockall`) and
 turns off core dumps, and its systemd unit allows the lock. If the lock fails, the signer refuses
 to start.
+
+## 18. The laptop signer runs its session on a thread of its own
+
+The design had the egui loop step the session every frame. But a hidden window gets no frames,
+and a session that stops reading leaves the app's writes to back up. Unlocking (Argon2id) and
+fsyncs would also stall the window. So the session runs on its own thread, and the window and the
+session share only the screen (`Prompts`), the signer's status and the cable's socket.
+
+## 19. An answer names its screen, and a prompt arms after 0.6 s
+
+The window answers prompt number *n*. The answer counts only while *n* is up and unanswered, and
+only if *n* takes that kind of answer. A click on one prompt can't answer the next, even when the
+session replaces the prompt in the same frame. Buttons stay disabled for 0.6 s after a prompt
+first shows, so a click or key meant for the screen before is dropped. A button the user moved to
+with Tab still takes Enter or Space, because keyboard users need that. Focus is dropped whenever
+a new prompt comes up.
+
+## 20. The cable sends the reset signal on every port change
+
+A USB signer that restarts disappears from the bus, and the app reconnects. A serial adapter
+stays, so after a lock, a crash or a change of port the app would wait on the old session for
+good. The protocol's reset signal (`0x03`, "about to restart") makes the app drop the port and
+start again with its magic bytes. The cable sends it whenever it takes up or lets go of a port.
+With no port, or a port that fails, the cable can't deliver a frame, and it says so with
+`TimedOut`, so the session starts over as decision 16 describes.
+
+## 21. The laptop's port is remembered beside the state directory
+
+The port lives in `<state dir>.port`, not inside the state directory, because everything in a
+state directory is sealed and the port names no secret. The file survives an erase, so the signer
+that replaces an erased one uses the same cable without asking.
+
+## 22. Time Machine exclusion by extended attribute
+
+`tmutil addexclusion` can take 10 s waiting on the backup daemon. The signer writes the same
+sticky extended attribute itself (`com.apple.metadata:com_apple_backup_excludeItem`), which
+`tmutil isexcluded` and Time Machine honour.
+
+## 23. glow, no clipboard, a lozenge for hidden characters
+
+glow (OpenGL) runs on old laptops and needs less than wgpu. eframe's clipboard feature is off, so
+nothing on screen reaches the system clipboard. egui's default fonts have no U+FFFD, so app text
+shows hidden and control characters as `◊`, which has a glyph in every family. Inert text keeps
+only one combining mark per character, because egui draws a pile of them far outside the text's
+box, over the lines around it.
