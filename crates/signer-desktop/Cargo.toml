@@ -1,0 +1,10 @@
+[package]
+name = "signer-desktop"
+description = "The OpenFROST reference signer as a desktop development signer. Not for real funds."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+signer-core = { workspace = true }

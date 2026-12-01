@@ -1,0 +1,16 @@
+[package]
+name = "signer-core"
+description = "A FROST signer that speaks the Frostsnap Signer Protocol, built on frostsnap_core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+frostsnap_core = { workspace = true }
+hmac = "0.12"
+sha2 = "0.10"
+zeroize = "1"
+rand = "0.8"
+
+[dev-dependencies]

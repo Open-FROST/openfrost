@@ -1,0 +1,19 @@
+[workspace]
+members = ["crates/signer-core", "crates/signer-desktop"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/Open-FROST/openfrost"
+
+# Local until the phase 1 PR is public; then a pinned git rev.
+[workspace.dependencies]
+frostsnap_core = { path = "/Users/Dan/frostsnap-signer/frostsnap_core", default-features = false }
+frostsnap_comms = { path = "/Users/Dan/frostsnap-signer/frostsnap_comms", default-features = false }
+frost_backup = { path = "/Users/Dan/frostsnap-signer/frost_backup", default-features = false }
+frostsnap_coordinator = { path = "/Users/Dan/frostsnap-signer/frostsnap_coordinator" }
+
+[workspace.dependencies.signer-core]
+path = "crates/signer-core"
