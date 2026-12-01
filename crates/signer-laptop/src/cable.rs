@@ -1,0 +1,133 @@
+//! The laptop's end of the serial cable. The session runs on it from unlock to lock, and the user
+//! can plug it into another port at any time without stopping the session.
+//!
+//! The cable sends the protocol's reset signal on each port it takes up and each port it lets go
+//! of, so the app drops whatever it had on that port and starts over with its magic bytes.
+//! Without it, an app that heard an earlier session on the port, before a lock or a crash, would
+//! wait on that session for good: a serial adapter, unlike a USB signer, never goes away.
+
+use frostsnap_comms::{Downstream, ReceiveSerial, BINCODE_CONFIG};
+use frostsnap_core::bincode;
+use signer_core::transport::Transport;
+use std::io;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+/// The cable, with whichever port is plugged into it, if any. It never fails: with no port, or a
+/// port that stopped working, it is a line nobody is on.
+pub struct Cable<P: Transport> {
+    port: Option<P>,
+    socket: Socket<P>,
+}
+
+/// Where the window plugs a port into the cable, and hears why the last one failed.
+pub struct Socket<P>(Arc<Mutex<Plugging<P>>>);
+
+struct Plugging<P> {
+    /// A port for the cable to take up next.
+    next: Option<P>,
+    /// Why the cable's port stopped working, until another is plugged in.
+    failure: Option<String>,
+}
+
+impl<P: Transport> Cable<P> {
+    /// A cable with no port yet, and its socket.
+    pub fn new() -> (Self, Socket<P>) {
+        let plugging = Plugging {
+            next: None,
+            failure: None,
+        };
+        let socket = Socket(Arc::new(Mutex::new(plugging)));
+        let cable = Cable {
+            port: None,
+            socket: socket.clone(),
+        };
+        (cable, socket)
+    }
+
+    /// Takes up a port the window plugged in, letting go of the one before.
+    fn take_up(&mut self) {
+        let Some(mut port) = self.socket.lock().next.take() else {
+            return;
+        };
+        self.let_go();
+        match send_reset(&mut port) {
+            Ok(()) => self.port = Some(port),
+            Err(e) => self.fail(&e),
+        }
+    }
+
+    fn let_go(&mut self) {
+        if let Some(mut port) = self.port.take() {
+            // It is going anyway: if it can't take the signal, there's no one to tell.
+            let _ = send_reset(&mut port);
+        }
+    }
+
+    fn fail(&mut self, error: &io::Error) {
+        self.port = None;
+        self.socket.lock().failure = Some(error.to_string());
+    }
+}
+
+impl<P: Transport> Transport for Cable<P> {
+    fn read(&mut self, buf: &mut [u8], timeout: Duration) -> io::Result<usize> {
+        self.take_up();
+        let Some(port) = self.port.as_mut() else {
+            std::thread::sleep(timeout);
+            return Ok(0);
+        };
+        match port.read(buf, timeout) {
+            Ok(n) => Ok(n),
+            Err(e) => {
+                self.fail(&e);
+                Ok(0)
+            }
+        }
+    }
+
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.take_up();
+        if let Some(Err(e)) = self.port.as_mut().map(|port| port.write_all(bytes)) {
+            self.fail(&e);
+        }
+        Ok(())
+    }
+}
+
+impl<P: Transport> Drop for Cable<P> {
+    fn drop(&mut self) {
+        self.let_go();
+    }
+}
+
+impl<P> Socket<P> {
+    /// Plugs `port` into the cable, which takes it up before it next reads or writes.
+    pub fn plug(&self, port: P) {
+        let mut plugging = self.lock();
+        plugging.next = Some(port);
+        plugging.failure = None;
+    }
+
+    /// Why the cable's port stopped working, if it did.
+    pub fn failure(&self) -> Option<String> {
+        self.lock().failure.clone()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Plugging<P>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl<P> Clone for Socket<P> {
+    fn clone(&self) -> Self {
+        Socket(self.0.clone())
+    }
+}
+
+/// "The sender is about to restart": the app treats the port as gone and starts over.
+fn send_reset(port: &mut impl Transport) -> io::Result<()> {
+    let reset = ReceiveSerial::<Downstream>::Reset;
+    let bytes = bincode::encode_to_vec(reset, BINCODE_CONFIG).map_err(io::Error::other)?;
+    port.write_all(&bytes)
+}

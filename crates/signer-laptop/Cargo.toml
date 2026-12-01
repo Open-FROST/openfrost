@@ -1,0 +1,28 @@
+[package]
+name = "signer-laptop"
+description = "The OpenFROST laptop signer: signer-core in a window, talking to the Frostsnap app over a serial cable"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+signer-core = { workspace = true }
+frostsnap_core = { workspace = true }
+frostsnap_comms = { workspace = true }
+frost_backup = { workspace = true }
+# glow (OpenGL) rather than wgpu: lighter, and it runs on old laptops. No clipboard, so backup
+# words and the device password never reach the system clipboard.
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
+# As the app has it: no libudev, so Linux reads USB product strings from sysfs.
+serialport = { version = "4.10", default-features = false }
+zeroize = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+egui_kittest = "0.37"
+frostsnap_coordinator = { workspace = true }
+tempfile = "3"
+bitcoin = { version = "0.32", default-features = false }

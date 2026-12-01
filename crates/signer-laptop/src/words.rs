@@ -1,0 +1,102 @@
+//! Entering a backup: a share number and 25 words, each completed from the backup word list.
+
+use frost_backup::bip39_words::{is_valid_bip39_word, words_with_prefix};
+use frost_backup::{ShareBackup, ShareBackupError, NUM_WORDS};
+use zeroize::Zeroize;
+
+/// How many completions show under the word being typed.
+pub const MAX_SUGGESTIONS: usize = 6;
+
+/// A backup as the user is typing it.
+#[derive(Clone, Debug, Default)]
+pub struct BackupEntry {
+    pub share_number: String,
+    pub words: [String; NUM_WORDS],
+}
+
+/// How far along a word is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordState {
+    Empty,
+    /// The start of one or more words in the list.
+    Typing,
+    /// A word in the list.
+    Known,
+    /// Not in the list, nor the start of anything in it.
+    Unknown,
+}
+
+impl BackupEntry {
+    pub fn state(&self, word: usize) -> WordState {
+        let typed = self.typed(word);
+        if typed.is_empty() {
+            WordState::Empty
+        } else if is_valid_bip39_word(&typed) {
+            WordState::Known
+        } else if words_with_prefix(&typed).is_empty() {
+            WordState::Unknown
+        } else {
+            WordState::Typing
+        }
+    }
+
+    /// Words from the list that start with what is typed, at most [`MAX_SUGGESTIONS`].
+    pub fn suggestions(&self, word: usize) -> &'static [&'static str] {
+        let typed = self.typed(word);
+        if typed.is_empty() {
+            return &[];
+        }
+        let matches = words_with_prefix(&typed);
+        &matches[..matches.len().min(MAX_SUGGESTIONS)]
+    }
+
+    pub fn pick(&mut self, word: usize, choice: &str) {
+        self.words[word].zeroize();
+        self.words[word].push_str(choice);
+    }
+
+    /// Whether the share number and every word are in.
+    pub fn is_complete(&self) -> bool {
+        self.share_index().is_some()
+            && (0..NUM_WORDS).all(|word| self.state(word) == WordState::Known)
+    }
+
+    /// The backup, or what is wrong with it, in words the user can act on.
+    pub fn backup(&self) -> Result<ShareBackup, String> {
+        let index = self.share_index().ok_or(SHARE_NUMBER)?;
+        let typed: Vec<String> = (0..NUM_WORDS).map(|word| self.typed(word)).collect();
+        let words: [&str; NUM_WORDS] = core::array::from_fn(|word| typed[word].as_str());
+        ShareBackup::from_words(index, words).map_err(explain)
+    }
+
+    /// Forgets everything typed.
+    pub fn clear(&mut self) {
+        self.share_number.zeroize();
+        self.words.iter_mut().for_each(Zeroize::zeroize);
+    }
+
+    fn share_index(&self) -> Option<u32> {
+        self.share_number
+            .trim()
+            .trim_start_matches('#')
+            .parse()
+            .ok()
+    }
+
+    /// The word as the list spells it.
+    fn typed(&self, word: usize) -> String {
+        self.words[word].trim().to_uppercase()
+    }
+}
+
+const SHARE_NUMBER: &str = "The share number is the number written with the words, such as 1.";
+
+fn explain(error: ShareBackupError) -> String {
+    match error {
+        ShareBackupError::InvalidBip39Word { word_index, .. } => {
+            format!("Word {} isn't a backup word.", word_index + 1)
+        }
+        ShareBackupError::ShareIndexParseError => SHARE_NUMBER.into(),
+        _ => "These words and share number don't make a backup. Check each one.".into(),
+    }
+}
