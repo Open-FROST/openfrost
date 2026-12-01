@@ -54,6 +54,19 @@ impl ScriptedUi {
         self.0.lock().unwrap().otherwise = answer;
     }
 
+    /// Answers whatever is on screen, or was: a user pressing a button as the prompt goes.
+    pub fn press(&self, answer: Answer) {
+        let mut script = self.0.lock().unwrap();
+        script.answers.push_front(answer);
+        script.waiting = true;
+    }
+
+    /// Whether the user has an answer for the prompt on screen.
+    pub fn will_answer(&self) -> bool {
+        let script = self.0.lock().unwrap();
+        script.waiting && (!script.answers.is_empty() || script.otherwise.is_some())
+    }
+
     pub fn shown(&self) -> Vec<Shown> {
         self.0.lock().unwrap().shown.clone()
     }

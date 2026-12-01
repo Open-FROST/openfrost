@@ -50,11 +50,22 @@ impl Signer {
         self.state.device_secret()
     }
 
+    /// Both the core and the PRF, for the core calls that need the two at once.
+    pub(crate) fn core_and_prf(&mut self) -> (&mut FrostSigner<FileNonceSlot>, &DeviceSecret) {
+        (&mut self.core, self.state.device_secret())
+    }
+
     /// Writes the core's staged mutations to disk. Call it before sending anything that
     /// depends on them.
     pub(crate) fn save(&mut self) -> io::Result<()> {
         let staged: Vec<_> = self.core.staged_mutations().drain(..).collect();
         self.state.append(staged.into_iter().map(Record::Core))
+    }
+
+    pub(crate) fn save_name(&mut self, name: DeviceName) -> io::Result<()> {
+        self.state.append([Record::Name(name.to_string())])?;
+        self.name = Some(name);
+        Ok(())
     }
 
     /// Erases the signer's state directory, and with it the device secret its id comes from.

@@ -7,8 +7,9 @@ use common::ui::{ScriptedUi, Shown};
 use common::wire::{FakeSerial, Wire};
 use frostsnap_coordinator::frostsnap_comms::signer_protocol::SIGNER_PROTOCOL_V1;
 use frostsnap_coordinator::frostsnap_comms::{
-    genuine_check, CoordinatorSendBody, CoordinatorUpgradeMessage, DeviceName, DeviceSendBody,
-    Downstream, GenuineChallenge, NameCommand, ReceiveSerial, Sha256Digest,
+    genuine_check, CoordinatorSendBody, CoordinatorSendMessage, CoordinatorUpgradeMessage,
+    Destination, DeviceName, DeviceSendBody, Downstream, GenuineChallenge, NameCommand,
+    ReceiveSerial, Sha256Digest,
 };
 use frostsnap_coordinator::frostsnap_core::message::{
     CoordinatorRestoration, CoordinatorToDeviceMessage, DeviceRestoration,
@@ -274,7 +275,15 @@ fn frostsnap_only_and_unreadable_messages_are_ignored() {
     wire.app_reads();
 
     for body in frostsnap_only() {
-        wire.app_sends(id, body);
+        wire.app_sends(id, body.clone());
+        // Forwarded by a Frostsnap device the signer is chained behind, as it came: to everyone.
+        wire.app_sends_frame(ReceiveSerial::Message(
+            CoordinatorSendMessage {
+                target_destinations: Destination::All,
+                message_body: body,
+            }
+            .into(),
+        ));
     }
     wire.app_writes(&undecodable_encaps_for(id));
     wire.app_sends(DeviceId([2; 33]), held_shares_request());

@@ -10,5 +10,6 @@ pub mod prf;
 pub mod session;
 pub mod signer;
 pub mod storage;
+mod summary;
 pub mod transport;
 pub mod ui;

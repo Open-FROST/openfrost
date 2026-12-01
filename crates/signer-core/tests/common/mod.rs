@@ -2,6 +2,8 @@
 //! a temporary state directory. Each test file uses a different part, hence `dead_code`.
 #![allow(dead_code)]
 
+pub mod net;
+pub mod scenario;
 pub mod ui;
 pub mod wire;
 

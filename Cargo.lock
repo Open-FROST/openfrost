@@ -1397,6 +1397,7 @@ dependencies = [
  "frostsnap_core",
  "hmac",
  "rand",
+ "rand_chacha",
  "sha2",
  "tempfile",
  "zeroize",

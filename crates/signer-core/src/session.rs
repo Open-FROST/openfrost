@@ -2,14 +2,16 @@
 //! magic-bytes rules, and the message loop. The upstream half of Frostsnap firmware's main loop,
 //! without the hardware.
 
+mod framing;
+
 use crate::flows::{Action, Flows};
 use crate::transport::Transport;
 use crate::ui::SignerUi;
+use framing::{Input, Next};
 use frostsnap_comms::signer_protocol::SignerAnnouncement;
 use frostsnap_comms::{
-    make_progress_on_magic_bytes, CoordinatorSendBody, CoordinatorSendMessage, DeviceSendBody,
-    DeviceSendMessage, Downstream, MagicBytes, ReceiveSerial, Upstream, WireCoordinatorSendBody,
-    BINCODE_CONFIG,
+    CoordinatorSendBody, CoordinatorSendMessage, DeviceSendBody, MagicBytes, ReceiveSerial,
+    Upstream, WireCoordinatorSendBody,
 };
 use frostsnap_core::DeviceId;
 use std::collections::VecDeque;
@@ -23,9 +25,6 @@ pub const ACK_TIMEOUT: Duration = Duration::from_secs(5);
 /// Magic bytes tolerated between the reply and the ack: the app's own, crossing the reply in
 /// flight. Past this many the app didn't see the reply. Frostsnap firmware's threshold.
 const MAGIC_BYTES_RESET_THRESHOLD: u32 = 9;
-/// How long a frame may sit half-received before the stream counts as out of frame, as
-/// Frostsnap firmware's byte reader gives up after a second.
-const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const READ_CHUNK: usize = 4096;
 
 enum Link {
@@ -50,21 +49,13 @@ pub enum StepOutcome {
     Erase,
 }
 
-enum Next {
-    Frame(ReceiveSerial<Upstream>),
-    Incomplete,
-    OutOfFrame,
-}
-
 pub struct Session<T, U> {
     transport: T,
     flows: Flows<U>,
     announcement: SignerAnnouncement,
     id: DeviceId,
     link: Link,
-    input: Vec<u8>,
-    /// When the frame at the front of `input` started arriving, while it is incomplete.
-    partial_since: Option<Instant>,
+    input: Input,
     /// What the signer has to say, held until the app acks it.
     outbox: VecDeque<DeviceSendBody>,
 }
@@ -77,8 +68,7 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
             flows,
             announcement,
             link: Link::Waiting { progress: 0 },
-            input: vec![],
-            partial_since: None,
+            input: Input::default(),
             outbox: VecDeque::new(),
         }
     }
@@ -97,7 +87,7 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
     pub fn step(&mut self) -> io::Result<StepOutcome> {
         let mut buf = [0u8; READ_CHUNK];
         let n = self.transport.read(&mut buf, POLL_INTERVAL)?;
-        self.input.extend_from_slice(&buf[..n]);
+        self.input.push(&buf[..n]);
         let mut erase = self.process_input()?;
         self.check_ack_timeout();
         let answered = self.flows.poll_ui()?;
@@ -123,60 +113,29 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
             ..
         } = self;
         let confirmed = flows.erase()?;
-        send(&mut transport, id, confirmed)?;
-        write_frame(&mut transport, ReceiveSerial::Reset)
+        framing::send(&mut transport, id, confirmed)?;
+        framing::write_frame(&mut transport, ReceiveSerial::Reset)
     }
 
     fn process_input(&mut self) -> io::Result<bool> {
         let mut erase = false;
         loop {
             if let Link::Waiting { progress } = self.link {
-                if !self.scan_for_magic_bytes(progress) {
+                let (progress, found) = self.input.scan_for_magic_bytes(progress);
+                if !found {
+                    self.link = Link::Waiting { progress };
                     return Ok(erase);
                 }
                 self.reply_to_magic_bytes()?;
                 continue;
             }
-            match self.next_frame() {
+            match self.input.next_frame() {
                 Next::Frame(frame) => erase |= self.on_frame(frame)?,
                 Next::Incomplete => return Ok(erase),
                 // The stream lost its framing, typically an app that died mid-write and a new one
                 // that opened the port. Scanning for magic bytes finds the frames again.
                 Next::OutOfFrame => self.start_over(),
             }
-        }
-    }
-
-    /// Consumes input up to the app's magic bytes, if they are there.
-    fn scan_for_magic_bytes(&mut self, progress: usize) -> bool {
-        let mut consumed = 0;
-        let bytes = self.input.iter().copied().inspect(|_| consumed += 1);
-        let (progress, found) = make_progress_on_magic_bytes::<Upstream>(bytes, progress);
-        self.input.drain(..consumed);
-        if found.is_none() {
-            self.link = Link::Waiting { progress };
-        }
-        found.is_some()
-    }
-
-    fn next_frame(&mut self) -> Next {
-        match frostsnap_core::bincode::decode_from_slice(&self.input, BINCODE_CONFIG) {
-            Ok((frame, len)) => {
-                self.input.drain(..len);
-                self.partial_since = None;
-                Next::Frame(frame)
-            }
-            Err(frostsnap_core::bincode::error::DecodeError::UnexpectedEnd { .. }) => {
-                if self.input.is_empty() {
-                    return Next::Incomplete;
-                }
-                let since = *self.partial_since.get_or_insert_with(Instant::now);
-                match since.elapsed() > FRAME_TIMEOUT {
-                    true => Next::OutOfFrame,
-                    false => Next::Incomplete,
-                }
-            }
-            Err(_) => Next::OutOfFrame,
         }
     }
 
@@ -243,7 +202,10 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
     /// Step 2 of the handshake: magic bytes back, then the announcement. The name or the request
     /// for one waits in the outbox for the ack.
     fn reply_to_magic_bytes(&mut self) -> io::Result<()> {
-        self.write_frame(ReceiveSerial::MagicBytes(MagicBytes::default()))?;
+        framing::write_frame(
+            &mut self.transport,
+            ReceiveSerial::MagicBytes(MagicBytes::default()),
+        )?;
         self.send(DeviceSendBody::AnnounceSigner(self.announcement.clone()))?;
         self.outbox.clear();
         self.outbox.push_back(self.flows.greeting());
@@ -274,7 +236,6 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
     fn start_over(&mut self) {
         let was_connected = !matches!(self.link, Link::Waiting { .. });
         self.link = Link::Waiting { progress: 0 };
-        self.partial_since = None;
         self.outbox.clear();
         if was_connected {
             self.flows.reset();
@@ -293,23 +254,6 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
     }
 
     fn send(&mut self, body: DeviceSendBody) -> io::Result<()> {
-        send(&mut self.transport, self.id, body)
+        framing::send(&mut self.transport, self.id, body)
     }
-
-    fn write_frame(&mut self, frame: ReceiveSerial<Downstream>) -> io::Result<()> {
-        write_frame(&mut self.transport, frame)
-    }
-}
-
-/// Sends `body` from `id`. Every body goes as `EncapsV0`, as the protocol requires.
-fn send(transport: &mut impl Transport, id: DeviceId, body: DeviceSendBody) -> io::Result<()> {
-    let message = DeviceSendMessage { from: id, body };
-    write_frame(transport, ReceiveSerial::Message(message.into()))
-}
-
-/// Writes one whole frame in one call, so a reader never sees half of it.
-fn write_frame(transport: &mut impl Transport, frame: ReceiveSerial<Downstream>) -> io::Result<()> {
-    let bytes =
-        frostsnap_core::bincode::encode_to_vec(frame, BINCODE_CONFIG).map_err(io::Error::other)?;
-    transport.write_all(&bytes)
 }

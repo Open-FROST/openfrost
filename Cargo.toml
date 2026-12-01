@@ -18,10 +18,7 @@ frostsnap_coordinator = { path = "/Users/Dan/frostsnap-signer/frostsnap_coordina
 [workspace.dependencies.signer-core]
 path = "crates/signer-core"
 
-# Argon2id at its real cost (64 MiB) is slow unoptimised, and the tests open state directories
-# often.
-[profile.dev.package.argon2]
-opt-level = 3
-
-[profile.dev.package.blake2]
-opt-level = 3
+# Dependencies built with some optimisation, as frostsnap does: unoptimised, keygen's fingerprint
+# grinding and Argon2id at its real cost (64 MiB) make the tests crawl.
+[profile.dev.package."*"]
+opt-level = "s"
