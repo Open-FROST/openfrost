@@ -30,6 +30,12 @@ If every signer in a wallet comes from one maker, one compromised firmware relea
 
 Every signer shows keygen check codes, every output and fee before it signs, addresses to verify, and backup words. It keeps its shares encrypted at rest under a **device password**. The device password isn't a BIP39 passphrase, because it changes no keys and isn't part of any backup. A signer saves its nonce state to disk before any signature share leaves it. The Pi's setup turns Wi-Fi and Bluetooth off by default, and you decide how offline a signer should be.
 
+## Docs
+
+[doc/README.md](doc/README.md) lists every doc by who it is for. To try a signer, start with
+[doc/try-it.md](doc/try-it.md). [doc/glossary.md](doc/glossary.md) defines the words the docs
+use.
+
 ## Status
 
 OpenFROST is at an early stage. The Signer Protocol is proposed upstream in [frostsnap#695](https://github.com/frostsnap/frostsnap/issues/695), with the work in draft PR [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696) (branch `ostermayer/frostsnap:third-party-signers`). The workspace depends on that branch, pinned at `ebb5996`, until it lands upstream.

@@ -3,7 +3,9 @@
 The OpenFROST laptop signer runs [`signer-core`](../signer-core) in a window, on a laptop kept
 offline. It holds one share of a Frostsnap wallet and talks to the Frostsnap app over a serial
 cable. On the cable it speaks the Signer Protocol exactly like a USB signer. It works with the app
-as it is today, because the app finds the cable by its USB product string, `FROST Signer`.
+built from the Signer Protocol branch ([frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696))
+with no change to the app, because the app finds the cable by its USB product string,
+`FROST Signer`. [doc/try-it.md](../../doc/try-it.md) explains how to build that app.
 
 QR codes and files (phases 8b and 8c of the design) come later. Windows comes after Linux and
 macOS.
@@ -53,7 +55,7 @@ The signer shows these screens.
    - **Backup entry.** To check a backup or restore a share, you enter the share number and 25
      words. Each word completes from the word list. Type a few letters and pick the word, or
      press Enter when only one word fits.
-   - **Erasing.** You type the signer's name to confirm.
+   - **Erasing.** You type the signer's name to confirm, or the word `erase` if it has no name.
 
 Every prompt that asks something has Cancel, and a cancel from the app takes the prompt down.
 Buttons work only once a prompt has been up for 0.6 s, so a click or key meant for the screen
