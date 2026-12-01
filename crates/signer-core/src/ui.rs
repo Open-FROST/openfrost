@@ -20,6 +20,9 @@ pub enum Answer {
 }
 
 /// Everything a signer's screen and input must do.
+///
+/// Every string in a summary except the check code and amounts comes from the app: show it inert,
+/// so it can't move the cursor, hide text or forge lines of the screen.
 pub trait SignerUi {
     /// Shows the name the user is typing for this signer in the app. No answer.
     fn name_preview(&mut self, name: &str);
@@ -74,6 +77,8 @@ pub enum SignSummary {
         fee: bitcoin::Amount,
         fee_rate_sats_per_vbyte: Option<f64>,
     },
+    /// The signer signs the event's hash, and shows a request only when its id is that hash.
+    /// The content is what the app says the event holds: it can't be checked here.
     Nostr {
         event_id: String,
         content: String,

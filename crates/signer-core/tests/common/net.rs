@@ -136,13 +136,17 @@ impl Net {
 
     /// Keygen over `devices`, with every signer's user confirming. Returns the access structure.
     pub fn keygen(&mut self, devices: Vec<DeviceId>, threshold: u16) -> Option<AccessStructureRef> {
-        let begin = BeginKeygen::new(
-            devices,
-            threshold,
-            "Savings".into(),
-            purpose(),
-            &mut self.rng,
-        );
+        self.keygen_for(purpose(), devices, threshold)
+    }
+
+    pub fn keygen_for(
+        &mut self,
+        purpose: KeyPurpose,
+        devices: Vec<DeviceId>,
+        threshold: u16,
+    ) -> Option<AccessStructureRef> {
+        let name = "Savings".to_string();
+        let begin = BeginKeygen::new(devices, threshold, name, purpose, &mut self.rng);
         let send = self.app.begin_keygen(begin, &mut self.rng).unwrap();
         self.send(send);
         self.app

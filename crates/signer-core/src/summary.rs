@@ -30,6 +30,17 @@ fn check_code(bytes: &[u8]) -> String {
         .join(" ")
 }
 
+/// Why a task can't be shown truthfully, if it can't. A Nostr event is signed by its hash alone,
+/// so the id shown must be that hash; its content can't be checked against it here.
+pub(crate) fn unshowable(task: &CheckedSignTask) -> Option<&'static str> {
+    match &task.inner {
+        SignTask::Nostr { event } if event.id != frostsnap_core::hex::encode(&event.hash_bytes) => {
+            Some("the Nostr event's id isn't the hash it asks to sign")
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn sign(task: &CheckedSignTask) -> SignSummary {
     match &task.inner {
         SignTask::Test { message } => SignSummary::Test {

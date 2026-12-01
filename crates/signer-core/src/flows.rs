@@ -194,7 +194,12 @@ impl<U: SignerUi> Flows<U> {
     fn user_message(&mut self, message: DeviceToUserMessage) -> io::Result<Vec<Action>> {
         match message {
             DeviceToUserMessage::CheckKeyGen { phase } => self.show(Prompt::KeygenCheck(phase)),
-            DeviceToUserMessage::SignatureRequest { phase } => self.show(Prompt::Sign(phase)),
+            DeviceToUserMessage::SignatureRequest { phase } => {
+                if let Some(why) = summary::unshowable(phase.sign_task()) {
+                    return Ok(vec![debug(why)]);
+                }
+                self.show(Prompt::Sign(phase))
+            }
             DeviceToUserMessage::VerifyAddress {
                 address,
                 bip32_path,

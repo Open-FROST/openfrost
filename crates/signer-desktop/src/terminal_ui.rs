@@ -123,7 +123,7 @@ impl<W: Write> TerminalUi<W> {
 impl<W: Write> SignerUi for TerminalUi<W> {
     fn name_preview(&mut self, name: &str) {
         self.screen(
-            &format!("The app is naming this signer: {name}"),
+            &format!("The app is naming this signer: {}", inert(name)),
             Expecting::Nothing,
         );
     }
@@ -131,7 +131,10 @@ impl<W: Write> SignerUi for TerminalUi<W> {
     fn keygen_check(&mut self, check: &KeygenSummary) {
         let text = format!(
             "New key \"{}\", {} of {}.\nDoes this code match the app and every other signer?\n\n    {}",
-            check.key_name, check.threshold, check.signers, check.check_code
+            inert(&check.key_name),
+            check.threshold,
+            check.signers,
+            inert(&check.check_code)
         );
         self.screen(&text, Expecting::YesOrNo);
     }
@@ -143,14 +146,16 @@ impl<W: Write> SignerUi for TerminalUi<W> {
     fn verify_address(&mut self, address: &AddressSummary) {
         let text = format!(
             "Receive address #{}. Check it matches the app:\n\n    {}",
-            address.index, address.address
+            address.index,
+            inert(&address.address)
         );
         self.screen(&text, Expecting::Enter);
     }
 
     fn reveal_backup(&mut self, key_name: &str) {
         let text = format!(
-            "Show the backup words for \"{key_name}\"? Anyone who sees them can take this share."
+            "Show the backup words for \"{}\"? Anyone who sees them can take this share.",
+            inert(key_name)
         );
         self.screen(&text, Expecting::YesOrNo);
     }
@@ -168,7 +173,7 @@ impl<W: Write> SignerUi for TerminalUi<W> {
     }
 
     fn check_backup(&mut self, key_name: &str) {
-        let text = format!("Check your backup of \"{key_name}\": enter it.");
+        let text = format!("Check your backup of \"{}\": enter it.", inert(key_name));
         self.screen(&text, Expecting::Words);
     }
 
@@ -188,7 +193,7 @@ impl<W: Write> SignerUi for TerminalUi<W> {
     }
 
     fn backup_saved(&mut self, restored: &RestoredSummary) {
-        let key = restored.key_name.as_deref().unwrap_or("a key");
+        let key = inert(restored.key_name.as_deref().unwrap_or("a key"));
         let text = format!("Restored share #{} of \"{key}\".", restored.share_index);
         self.screen(&text, Expecting::Nothing);
     }
@@ -220,9 +225,12 @@ impl<W: Write> SignerUi for TerminalUi<W> {
 
 fn describe(task: &SignSummary) -> String {
     match task {
-        SignSummary::Test { message } => format!("Sign this test message?\n\n    {message}"),
+        SignSummary::Test { message } => {
+            format!("Sign this test message?\n\n    {}", inert(message))
+        }
         SignSummary::Nostr { event_id, content } => {
-            format!("Sign this Nostr event?\n\n    {content}\n\n    id {event_id}")
+            let (id, content) = (inert(event_id), inert(content));
+            format!("Sign Nostr event {id}?\n\nThe app says it reads (the signer can't check):\n\n    {content}")
         }
         SignSummary::Bitcoin {
             network,
@@ -234,7 +242,8 @@ fn describe(task: &SignSummary) -> String {
             let rate =
                 fee_rate_sats_per_vbyte.map_or(String::new(), |r| format!(" ({r:.1} sat/vB)"));
             format!(
-                "Sign this {network} transaction?\n\n{}\n    fee {} sat{rate}",
+                "Sign this {} transaction?\n\n{}\n    fee {} sat{rate}",
+                inert(network),
                 lines.join("\n"),
                 fee.to_sat()
             )
@@ -249,5 +258,21 @@ fn output(output: &OutputSummary) -> String {
         Some(Ours::Receive) => "back to this wallet,",
     };
     let sats = output.amount.to_sat();
-    format!("    {whose} {sats} sat to {}", output.destination)
+    format!("    {whose} {sats} sat to {}", inert(&output.destination))
+}
+
+/// Text from the app, made safe to print: no control characters, which could move the cursor,
+/// hide text or start new lines, and no invisible marks that reorder or hide characters.
+fn inert(text: &str) -> String {
+    text.chars()
+        .map(|c| match c.is_control() || is_invisible_format(c) {
+            true => '\u{FFFD}',
+            false => c,
+        })
+        .collect()
+}
+
+/// Zero-width and bidirectional formatting characters.
+fn is_invisible_format(c: char) -> bool {
+    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
 }

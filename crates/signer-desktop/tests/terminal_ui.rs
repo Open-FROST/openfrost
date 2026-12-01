@@ -172,3 +172,26 @@ fn dismiss_goes_back_to_ready_once() {
     ui.dismiss();
     assert_eq!(screen.take(), "", "already there");
 }
+
+/// Text from the app can't steer the terminal or forge lines of the screen.
+#[test]
+fn app_text_is_shown_inert() {
+    let (mut ui, _typing, screen) = terminal();
+    let check = KeygenSummary {
+        key_name: "Savings\n\n    0000 0000\x1b[8m\u{202e}".into(),
+        threshold: 2,
+        signers: 3,
+        check_code: "abcd ef01".into(),
+    };
+    ui.keygen_check(&check);
+    ui.sign(&SignSummary::Test {
+        message: "pay\x07\x1b[2J".into(),
+    });
+
+    let printed = screen.take();
+    assert!(
+        !printed.contains('\x1b') && !printed.contains('\x07') && !printed.contains('\u{202e}')
+    );
+    assert!(!printed.contains("\n    0000 0000"), "{printed}");
+    assert!(printed.contains("abcd ef01"));
+}

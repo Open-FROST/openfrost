@@ -1416,6 +1416,7 @@ dependencies = [
  "hmac",
  "rand",
  "rand_chacha",
+ "serde_json",
  "sha2",
  "tempfile",
  "zeroize",
