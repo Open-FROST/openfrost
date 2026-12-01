@@ -55,7 +55,9 @@ Like the firmware, the signer confirms consolidation without asking. The preview
   fails to open.
 - Every file is written when the directory is made, so a missing one is `Corrupt`. Only this build's
   exact Argon2id cost is accepted.
-- The `header` is `flock`ed while any part of a signer can write: one signer per directory.
+- The directory itself is `flock`ed from the moment it is made, and while any part of a signer can
+  write: one signer per directory. A directory without a `header` (setup cut short) is
+  `Corrupt`, and can be erased.
 - Writes go to `<name>.tmp`, fsync, rename, fsync the directory.
 - The log is one sealed file, rewritten whole on each append: cut short anywhere, it fails to
   open instead of loading part of the state.

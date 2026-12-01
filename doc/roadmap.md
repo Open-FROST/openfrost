@@ -42,6 +42,10 @@
 - A backup's words are wiped from the page that showed them and from the entry that took them,
   but not from every temporary string or the framebuffer's copy. Memory is locked, so none of it
   reaches the SD card.
+- If the app stops reading for 2 seconds in the middle of a session and then carries on, the
+  signer has started over and waits for the app's magic bytes, while the app waits for a reply:
+  it stalls until the app reconnects (unplug and plug in, or restart the app). The fix is a
+  timeout in the app; until then the signer never splices a frame onto half of one.
 - The state directory format went to version 2 (the board check): development state made by 2a
   must be made again.
 - Unix only (fsync of directories, pseudo-terminals).

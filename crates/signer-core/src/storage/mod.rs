@@ -80,9 +80,11 @@ impl StateDir {
         rng: &mut (impl RngCore + CryptoRng),
     ) -> io::Result<Self> {
         create_private_dir(path)?;
+        // Locked before anything is written, so nothing can erase the directory mid-setup.
+        let lock = lock(path).map_err(as_io)?;
         let (header, key) = Header::create(password, binding, rng);
         write_atomic(path, HEADER_FILE, &header.to_bytes())?;
-        let sealer = Sealer::new(path, key, lock(path).map_err(as_io)?);
+        let sealer = Sealer::new(path, key, lock);
         let secret = DeviceSecret::random(rng);
         sealer.write(SECRET_FILE, secret.as_bytes())?;
         let sealer = Arc::new(sealer);
@@ -106,7 +108,15 @@ impl StateDir {
     /// Unlocks a state directory made with `binding`. One made with another is `OtherBoard`.
     pub fn open_bound(path: &Path, password: &str, binding: &Binding) -> Result<Self, OpenError> {
         let lock = lock(path)?;
-        let header_bytes = fs::read(path.join(HEADER_FILE))?;
+        let header_bytes = match fs::read(path.join(HEADER_FILE)) {
+            Ok(bytes) => bytes,
+            // The header is the first file written when a signer is made: a directory without
+            // one was cut short before anything else was written to it.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Err(OpenError::corrupt(HEADER_FILE))
+            }
+            Err(e) => return Err(e.into()),
+        };
         let header = Header::from_bytes(&header_bytes).ok_or(OpenError::corrupt(HEADER_FILE))?;
         let key = header.unlock(password, binding)?;
         let sealer = Arc::new(Sealer::new(path, key, lock));
@@ -160,12 +170,7 @@ impl StateDir {
 /// password is lost: overwrites every file, then removes the directory. Refused while a signer
 /// has the directory open.
 pub fn erase_dir(path: &Path) -> io::Result<()> {
-    // A directory cut short before its header has no lock to take, and no signer can open it.
-    let _lock = match lock(path) {
-        Ok(lock) => Some(lock),
-        Err(OpenError::Corrupt { .. }) => None,
-        Err(e) => return Err(as_io(e)),
-    };
+    let _lock = lock(path).map_err(as_io)?;
     erase_files(path)
 }
 
@@ -176,20 +181,13 @@ fn as_io(e: OpenError) -> io::Error {
     }
 }
 
-/// Takes the directory's lock, held on its `header` while a signer has it open, so two signers
-/// never run on one directory and sign from the same nonces.
+/// Takes the directory's lock, held while a signer has it open, so two signers never run on one
+/// directory and sign from the same nonces. The lock is on the directory itself, so it doesn't
+/// depend on a file inside it that could be missing or replaced.
 fn lock(path: &Path) -> Result<File, OpenError> {
-    let header = match File::open(path.join(HEADER_FILE)) {
-        Ok(header) => header,
-        // The header is the first file written when a signer is made: a directory without one
-        // was cut short before anything else was written to it.
-        Err(e) if e.kind() == io::ErrorKind::NotFound && path.is_dir() => {
-            return Err(OpenError::corrupt(HEADER_FILE))
-        }
-        Err(e) => return Err(e.into()),
-    };
-    match header.try_lock() {
-        Ok(()) => Ok(header),
+    let dir = File::open(path)?;
+    match dir.try_lock() {
+        Ok(()) => Ok(dir),
         Err(fs::TryLockError::WouldBlock) => Err(OpenError::InUse),
         Err(fs::TryLockError::Error(e)) => Err(OpenError::Io(e)),
     }

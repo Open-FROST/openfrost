@@ -46,8 +46,9 @@ the app's `UsbSerialManager` real, and opens the pty's path as a plain file on t
 ## 8. One signer per state directory
 
 Two processes on one state directory would each cache the nonce slots and sign from the same
-nonces. `StateDir` holds an exclusive `flock` on its `header` for as long as anything can write
-to the directory, and refuses a second opener.
+nonces. `StateDir` holds an exclusive `flock` on the directory itself for as long as anything
+can write to it, from the moment it is made, and refuses a second opener. (It was on the
+`header` until 2b; a lock on a file can't protect a directory whose file is missing.)
 
 ## 9. Nonces a slice at a time
 
