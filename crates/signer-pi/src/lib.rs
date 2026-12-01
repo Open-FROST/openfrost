@@ -6,6 +6,7 @@
 //! behind the small [`input::Buttons`] and [`screen::Display`] traits.
 
 pub mod board;
+pub mod bonnet;
 pub mod entry;
 #[cfg(target_os = "linux")]
 pub mod hardware;

@@ -19,6 +19,7 @@ fn main() -> ExitCode {
 #[cfg(target_os = "linux")]
 mod pi {
     use signer_pi::board::{self, RaspberryPi};
+    use signer_pi::bonnet::{SERIAL_PORT, STATE_DIR};
     use signer_pi::hardware::{Bonnet, Screen};
     use signer_pi::input::SystemClock;
     use signer_pi::screen::page::Page;
@@ -29,11 +30,6 @@ mod pi {
     use std::io;
     use std::path::Path;
     use std::process::ExitCode;
-
-    /// Where the signer keeps its state: systemd's `StateDirectory=openfrost`.
-    const STATE_DIR: &str = "/var/lib/openfrost/signer";
-    /// The USB gadget's serial port, which `openfrost-usb-gadget.service` makes.
-    const SERIAL_PORT: &str = "/dev/ttyGS0";
 
     type Ui = PiUi<Screen, Bonnet, SystemClock>;
 
