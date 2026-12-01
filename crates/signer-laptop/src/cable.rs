@@ -13,8 +13,9 @@ use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-/// The cable, with whichever port is plugged into it, if any. It never fails: with no port, or a
-/// port that stopped working, it is a line nobody is on.
+/// The cable, with whichever port is plugged into it, if any. It never ends the session. With no
+/// port, or a port that stopped working, a frame can't reach the app, and the cable says so with
+/// `TimedOut`, so the session starts over and waits for the app's magic bytes.
 pub struct Cable<P: Transport> {
     port: Option<P>,
     socket: Socket<P>,
@@ -100,10 +101,18 @@ impl<P: Transport> Transport for Cable<P> {
 
     fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.take_up();
-        if let Some(Err(e)) = self.port.as_mut().map(|port| port.write_all(bytes)) {
-            self.fail(&e);
+        let Some(port) = self.port.as_mut() else {
+            return Err(undelivered("no port is plugged into the cable"));
+        };
+        match port.write_all(bytes) {
+            Ok(()) => Ok(()),
+            // The port works, but the app missed part of the frame.
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => Err(e),
+            Err(e) => {
+                self.fail(&e);
+                Err(undelivered("the cable's port stopped working"))
+            }
         }
-        Ok(())
     }
 }
 
@@ -135,6 +144,11 @@ impl<P> Clone for Socket<P> {
     fn clone(&self) -> Self {
         Socket(self.0.clone())
     }
+}
+
+/// A frame that didn't reach the app whole, as `Transport` reports one.
+fn undelivered(why: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, why)
 }
 
 /// "The sender is about to restart": the app treats the port as gone and starts over.
