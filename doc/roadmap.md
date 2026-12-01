@@ -1,51 +1,51 @@
 # Roadmap
 
-## Done (2a)
+The work is split into phases. Phase 2 builds the reference signer, and phase 8 builds the
+offline laptop signer.
 
-- `signer-core`: Signer Protocol v1 (handshake, every v1 flow), encrypted state directory, device
-  PRF. Tested end to end against `frostsnap_coordinator`'s `UsbSerialManager` and
-  `frostsnap_core`'s coordinator.
-- `signer-desktop`: development signer over a pseudo-terminal.
+## Done
 
-## Done (2b on the host)
-
-- `signer-pi` has the screen and buttons (hold A to confirm, read to the end first), the joystick
-  pickers for backups and the device password, unlocking and setup, the USB gadget's serial
-  link, and state bound to the board's serial. It is tested on the host against a fake hand,
-  clock and screen, with every screen compared to a PNG.
-- `pi/` holds the configfs gadget (CDC-ACM, `1209:0001`, `OpenFROST`, `FROST Signer`), the
-  systemd units, the `config.txt` lines (USB device-only, SPI, Wi-Fi and Bluetooth off by
-  default) and `setup.sh`.
-
-## Done (8a)
-
-- `signer-laptop` is the offline laptop signer, in an egui window, over a serial cable at the
-  app's 19200 8N1. It has setup and unlock with the device password, every prompt confirmed on the
-  laptop, inert app text, a port picker that remembers its port, and lock and idle lock. It is
-  tested against the app's `UsbSerialManager` over an in-memory line, and screen by screen with
-  `egui_kittest`.
+- **2a, the core signer.** `signer-core` speaks Signer Protocol v1, with the handshake and every
+  v1 flow. It keeps an encrypted state directory and a device PRF. It is tested end to end against
+  `frostsnap_coordinator`'s `UsbSerialManager` and `frostsnap_core`'s coordinator. `signer-desktop`
+  runs it as a development signer over a pseudo-terminal.
+- **2b on the host, the Pi signer.** `signer-pi` has the screen and buttons (hold A to confirm,
+  and read to the end first), the joystick pickers for backups and the device password, unlocking
+  and setup, the USB gadget's serial link, and state bound to the board's serial. It is tested on
+  the host against a fake hand, clock and screen, with every screen compared to a PNG. `pi/` holds
+  the configfs gadget (CDC-ACM, `1209:0001`, `OpenFROST`, `FROST Signer`), the systemd units, the
+  `config.txt` lines (USB device-only, SPI, and Wi-Fi and Bluetooth off by default) and
+  `setup.sh`.
+- **8a, the laptop signer.** `signer-laptop` runs the signer in an egui window, over a serial
+  cable at the app's 19200 8N1. It has setup and unlock with the device password, every prompt
+  confirmed on the laptop, inert app text, a port picker that remembers its port, and a lock
+  button and an idle lock. It is tested against the app's `UsbSerialManager` over an in-memory
+  line, and screen by screen with `egui_kittest`.
 
 ## Next
 
 - **2b on the board.** Run the checks in [pi-setup.md](pi-setup.md#checks), for the screen's
   orientation, offset and colours, which button is A, and the gadget on the Mac.
-- **2c.** Try it hands-on with the Frostsnap app, in a 2-of-3 wallet with Frostsnap devices, signing on signet.
+- **2c.** Try the signer hands-on with the Frostsnap app, in a 2-of-3 wallet with Frostsnap
+  devices, signing on signet.
 - **8a hands-on.** Try the laptop signer's cable with real adapters and the Frostsnap app, on Linux
   and macOS.
-- **8b and 8c.** Add the offline envelope and files, then QR codes both ways (design 08).
+- **8b and 8c.** Add the offline envelope and files, then QR codes both ways.
 
-## Known limitations
+## Limitations
 
 - **Restored or copied state can reuse a nonce.** `frostsnap_core`'s nonce streams are named by
   the app, which keeps every stream it has cached. A signer started from an older or copied state
   directory answers the app's nonce top-up with nonces it has already used, and the app signs
-  with them next. The signer can't move to fresh streams alone: emptied slots leave the app with
-  stale public nonces and signing breaks. Needs
-  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694), and the ignored tests in
-  `crates/signer-core/tests/nonce_safety.rs` pin it. Until then, never restore or copy a state
-  directory.
-- The desktop signer can't be used with the real app yet (see modules/signer-desktop.md).
-- The USB product id is pid.codes' test id, `0x0001`. Register our own before any release.
+  with them next. The signer can't move to fresh streams alone, because emptied slots leave the
+  app with stale public nonces and signing breaks. The fix needs
+  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694), and the two ignored tests in
+  `crates/signer-core/tests/nonce_safety.rs` pin the problem. Until then, never restore or copy a
+  state directory.
+- The desktop signer can't be used with the real app (see
+  [modules/signer-desktop.md](modules/signer-desktop.md)).
+- The USB product id is pid.codes' test id, `0x0001`. The project must register its own before
+  any release.
 - The Pi's state is bound to the board's serial, which isn't secret because it is also the USB
   serial number. The binding stops a card moved or copied by mistake, not an attacker who
   controls another board's kernel.
@@ -58,9 +58,10 @@
   signer has started over and waits for the app's magic bytes, while the app waits for a reply.
   The connection stalls until the app reconnects (unplug and plug in, or restart the app). The
   fix is a timeout in the app. Until then the signer never splices a frame onto half of one.
-- The state directory format went to version 2 (the board check), so development state made by
-  2a must be made again.
-- Unix only (fsync of directories, pseudo-terminals).
+- The state directory format went to version 2 (the board check), so development state made in
+  phase 2a must be made again.
+- The signers run on Unix only, because the state directory fsyncs directories and the desktop
+  signer uses a pseudo-terminal.
 - The laptop signer is built and tested on macOS and Linux. Windows comes later.
 - The laptop signer doesn't check for a network (decision 15). The user takes the laptop offline,
   and the signer's README explains the steps.

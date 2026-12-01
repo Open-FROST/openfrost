@@ -7,7 +7,7 @@ use signer_core::ui::{
 };
 use std::io::Write;
 
-pub const BANNER: &str = "Development signer — not for real funds";
+pub const BANNER: &str = "This is a development signer. Never use it for real funds.";
 const YES: &str = "yes";
 const NO: &str = "no";
 
@@ -169,7 +169,7 @@ impl<W: Write> SignerUi for TerminalUi<W> {
 
     fn dismiss(&mut self) {
         if !self.idle {
-            self.screen("Ready.", Expecting::Nothing);
+            self.screen("The signer is ready.", Expecting::Nothing);
             self.idle = true;
         }
     }

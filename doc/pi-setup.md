@@ -79,12 +79,12 @@ whether to turn them back on by deleting the two `disable-` lines in `config.txt
 
 The screen says **New signer**. These are the controls.
 
-| Control              | Action                                                                    |
-| -------------------- | ------------------------------------------------------------------------- |
-| **A** (button)       | Says yes. To confirm, hold it until the bar fills, for 2 seconds or 6 to erase |
-| **B** (button)       | Says no, or goes back                                                     |
-| Joystick, pushed     | Moves the highlight, or scrolls a long screen                             |
-| Joystick, pressed in | Picks the highlighted letter or word                                      |
+| Control              | Action                                                                             |
+| -------------------- | ---------------------------------------------------------------------------------- |
+| **A** (button)       | It means yes. To confirm, hold it until the bar fills, for 2 seconds or 6 to erase. |
+| **B** (button)       | It means no, or goes back.                                                         |
+| Joystick, pushed     | It moves the highlight, or scrolls a long screen.                                  |
+| Joystick, pressed in | It picks the highlighted letter or word.                                           |
 
 1. Press A to go on.
 2. Choose a device password. Move to a character and press the joystick in to type it. B deletes

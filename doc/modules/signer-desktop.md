@@ -1,7 +1,8 @@
 # signer-desktop
 
-A development signer on a computer. **Not for real funds**: a share on the same computer as the
-Frostsnap app defeats the threshold. Every screen says so.
+`signer-desktop` is a development signer that runs in a terminal. **Never use it for real
+funds.** A share on the same computer as the Frostsnap app defeats the threshold, and every screen
+says so.
 
 ```text
 signer-desktop [--state <dir>] [--new | --erase]
@@ -19,11 +20,12 @@ signer-desktop [--state <dir>] [--new | --erase]
 
 ## Modules
 
-- `pty.rs`: the pseudo-terminal, as a `Transport`.
-- `terminal_ui.rs`: `TerminalUi`, the `SignerUi` for a terminal. App text is printed inert.
-- `lines.rs`: `Lines`, the typed input. A new prompt throws away what was typed before it, even
-  half a line.
-- `args.rs`: the command line.
+| Module           | Purpose                                                                     |
+| ---------------- | --------------------------------------------------------------------------- |
+| `pty.rs`         | The pseudo-terminal, as a `Transport`                                       |
+| `terminal_ui.rs` | `TerminalUi`, the `SignerUi` for a terminal, which prints app text inert    |
+| `lines.rs`       | `Lines`, the typed input, which a new prompt empties, half a line included  |
+| `args.rs`        | The command line                                                            |
 
 ## Limitation
 

@@ -29,7 +29,7 @@ pub fn unlock_or_create<D: Display, B: Buttons, C: Clock>(
             }
             continue;
         };
-        ui.tell(Page::new("Unlocking").say("One moment..."))?;
+        ui.tell(Page::new("Unlocking").say("This takes a moment."))?;
         let refused = match StateDir::open_bound(path, &password, binding) {
             Ok(state) => return Ok(state),
             Err(OpenError::WrongPassword) => {
@@ -81,7 +81,7 @@ fn offer_erase<D: Display, B: Buttons, C: Clock>(
     if !ui.confirm(page, ERASE_HINT, ERASE_HOLD)? {
         return Ok(false);
     }
-    ui.tell(Page::new("Erasing").say("Erasing this signer..."))?;
+    ui.tell(Page::new("Erasing").say("The signer is being erased."))?;
     storage::erase_dir(path)?;
     Ok(true)
 }

@@ -8,8 +8,8 @@ signer needs around it.
 
 | Crate            | Kind    | Purpose                                                        |
 | ---------------- | ------- | -------------------------------------------------------------- |
-| `signer-core`    | library | The signer: protocol, flows, encrypted storage                 |
-| `signer-desktop` | binary  | Development signer on a computer, over a pseudo-terminal       |
+| `signer-core`    | library | The signer's protocol, flows and encrypted storage             |
+| `signer-desktop` | binary  | A development signer on a computer, over a pseudo-terminal     |
 | `signer-pi`      | binary  | The Raspberry Pi signer, with the bonnet and the USB gadget    |
 | `signer-laptop`  | binary  | The offline laptop signer, in a window, over a serial cable    |
 
@@ -34,7 +34,7 @@ Frostsnap app ── bytes ──▶ Transport ──▶ Session ──▶ Flows
 4. `SignerUi` shows prompts and reports answers through `poll`, so the session never stops
    listening to the app.
 
-## Key abstractions
+## Abstractions
 
 - `Transport` is a byte stream with read timeouts.
 - `SignerUi` has one method per screen, and its answers come back through `poll`.

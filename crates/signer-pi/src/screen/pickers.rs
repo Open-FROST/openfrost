@@ -104,7 +104,7 @@ fn review(frame: &mut Frame, entry: &BackupEntry) {
     draw::start(frame, "Review");
     let mut first_row = 0;
     if entry.invalid() {
-        draw::text(frame, "Not a valid backup.", draw::body_line(0), WARN);
+        draw::text(frame, "The backup is invalid.", draw::body_line(0), WARN);
         first_row = 1;
     }
     let rows = BODY_LINES - first_row;

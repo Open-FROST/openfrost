@@ -34,7 +34,7 @@ pub fn keygen(check: &KeygenSummary) -> Page {
         .note("Check code")
         .show(&check.check_code, Tone::Strong)
         .gap()
-        .say("Same code on the app and every signer?")
+        .say("Do the app and every signer show it?")
 }
 
 pub fn sign(task: &SignSummary) -> Page {
@@ -156,5 +156,5 @@ pub fn app_too_old() -> Page {
 
 /// Shown while the signer works on an answer.
 pub fn working() -> Page {
-    Page::new("Working").say("One moment...")
+    Page::new("Working").say("This takes a moment.")
 }

@@ -168,7 +168,10 @@ fn dismiss_goes_back_to_ready_once() {
     screen.take();
 
     ui.dismiss();
-    assert!(screen.take().contains("Ready."), "after an answer");
+    assert!(
+        screen.take().contains("The signer is ready."),
+        "after an answer"
+    );
     ui.dismiss();
     assert_eq!(screen.take(), "", "already there");
 }

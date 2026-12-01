@@ -5,7 +5,7 @@ use std::path::PathBuf;
 pub const USAGE: &str = "\
 signer-laptop [--state <dir>]
 
-  --state <dir>  Keeps the signer's state in <dir>, in place of this laptop's app data.";
+  --state <dir>  Use <dir> as the signer's state directory, in place of this laptop's app data.";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Args {

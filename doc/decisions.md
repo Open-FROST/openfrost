@@ -4,8 +4,8 @@
 
 A blocking prompt can't see a `Cancel` from the app, which the protocol says must dismiss it.
 Each `SignerUi` method shows a screen and returns. Answers come back through `poll`, and the
-session keeps reading the app meanwhile. Same shape as Frostsnap firmware (`set_workflow`, then
-`ui.poll`).
+session keeps reading the app meanwhile. Frostsnap firmware has the same shape: it calls
+`set_workflow`, then `ui.poll`.
 
 ## 2. One sealed log file, rewritten whole
 
@@ -29,13 +29,14 @@ Here one random `DeviceSecret` replaces both eFuse keys, and the keypair is
 ## 5. Fresh nonce streams wait for upstream (frostsnap#694)
 
 The design called for a fresh nonce stream at every start. `frostsnap_core` gives a signer no way
-to do it: the app names streams and never drops one it has cached. Rather than change the
+to start one, because the app names streams and never drops one it has cached. Rather than change the
 protocol here, 2a keeps nonce slots on disk like the firmware, documents the rollback risk, and
 pins it with ignored tests.
 
 ## 6. Dependencies optimised in dev builds
 
-As in frostsnap's own workspace. Unoptimised, keygen's fingerprint grinding and Argon2id at
+Frostsnap's own workspace builds its whole dev profile at `opt-level = "s"`. This workspace
+uses that level for dependencies only. Unoptimised, keygen's fingerprint grinding and Argon2id at
 64 MiB make the tests take minutes.
 
 ## 7. The development signer's smoke test opens the pty as a file
@@ -95,8 +96,8 @@ over in memory.
 
 ## 15. The network is the user's call
 
-Dan decided on 2026-12-01 that users judge their own threat and turn network access off
-themselves, so the signer runs whether or not a network is up. Setup still turns Wi-Fi and Bluetooth off by
+Users judge their own threat and turn network access off themselves, so the signer runs
+whether or not a network is up. Setup still turns Wi-Fi and Bluetooth off by
 default, and the signer's own process is sandboxed with no network sockets. The laptop signer
 follows the same rule, and its README explains how to take a laptop offline.
 
@@ -151,7 +152,7 @@ that replaces an erased one uses the same cable without asking.
 sticky extended attribute itself (`com.apple.metadata:com_apple_backup_excludeItem`), which
 `tmutil isexcluded` and Time Machine honour.
 
-## 23. glow, no clipboard, a lozenge for hidden characters
+## 23. The laptop window uses glow, has no clipboard, and marks hidden characters with a lozenge
 
 glow (OpenGL) runs on old laptops and needs less than wgpu. eframe's clipboard feature is off, so
 nothing on screen reaches the system clipboard. egui's default fonts have no U+FFFD, so app text

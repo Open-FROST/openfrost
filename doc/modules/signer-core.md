@@ -16,30 +16,31 @@ The session moves through three states: `Waiting` (scanning for the app's magic 
 - A frame the link couldn't deliver whole (`write_all` returns `TimedOut`) also puts the session
   back to `Waiting`. The app can't find the frames after it, so nothing more goes out until its
   magic bytes.
-- No ack within 5 seconds: `SignerUi::app_too_old`.
+- If no ack comes within 5 seconds, the session calls `SignerUi::app_too_old`.
 - Like the firmware, the session acts on messages before the ack too, but replies wait for it.
 - A signer's own screen reads two things from the session. `connected()` is true from the ack
   until the session starts over, and `name()` is the name the signer has saved.
 
 ## Flows (`flows.rs`, `flows/backup.rs`)
 
-One `Prompt` at a time, holding the `frostsnap_core` phase its answer acts on. A new prompt
+The flows keep one `Prompt` at a time, and the prompt holds the `frostsnap_core` phase its answer
+acts on. A new prompt
 replaces the old one, and `Cancel` drops it. Only an answer that fits the prompt moves it on.
 
-| Prompt        | Confirm / words lead to                                        |
-| ------------- | -------------------------------------------------------------- |
-| KeygenCheck   | `keygen_ack`                                                   |
-| Sign          | `sign_ack` (writes the nonce slot, then hands out shares)      |
-| VerifyAddress | closes                                                         |
-| RevealBackup  | decrypts the words and shows them                              |
-| BackupShown   | `BackupRecorded`                                               |
-| CheckBackup   | `BackupChecked`, only if the words match                       |
-| EnterBackup   | `tell_coordinator_about_backup_load_result`                     |
-| Erase         | the session erases, sends `EraseConfirmed`, then `Reset`        |
+| Prompt        | Outcome of a confirm or of words                                          |
+| ------------- | ------------------------------------------------------------------------- |
+| KeygenCheck   | The flows call `keygen_ack`.                                              |
+| Sign          | The flows call `sign_ack`, which writes the nonce slot, then hands out shares. |
+| VerifyAddress | The prompt closes.                                                        |
+| RevealBackup  | The flows decrypt the words and show them.                                |
+| BackupShown   | The flows send `BackupRecorded`.                                          |
+| CheckBackup   | The flows send `BackupChecked`, but only if the words match.              |
+| EnterBackup   | The flows call `tell_coordinator_about_backup_load_result`.               |
+| Erase         | The session erases, sends `EraseConfirmed`, then sends `Reset`.           |
 
 A screen that goes away takes its prompt with it: `Cancel`, a name preview, or a flow ending on
-the idle screen. Nonces are made a slice per `poll`, as firmware does between messages, so a big
-request never stops the session hearing the app. `Cancel` drops them. A Nostr request is shown only
+the idle screen. Nonces are made a slice per `poll`, as Frostsnap firmware makes them between
+messages, so a big request never stops the session hearing the app. `Cancel` drops them. A Nostr request is shown only
 when the event's id is the hash being signed. Its content is the app's word.
 
 Like the firmware, the signer confirms consolidation without asking. The previewed name is saved, and
@@ -53,15 +54,16 @@ Like the firmware, the signer confirms consolidation without asking. The preview
   `Binding` (the board's serial on a Pi, nothing on the desktop) to give the sealing key and the
   board check. A wrong password is `WrongPassword` on any board, and the right one on another
   board is `OtherBoard`.
-- `secret`, `log`, `nonce-<n>`: 12-byte random nonce, then ChaCha20-Poly1305 ciphertext. The
-  associated data is the format version and the file name, so a file moved onto another name
+- Each of `secret`, `log` and `nonce-<n>` holds a 12-byte random nonce, then ChaCha20-Poly1305
+  ciphertext. The associated data is the format version and the file name, so a file moved onto another name
   fails to open.
 - Every file is written when the directory is made, so a missing one is `Corrupt`. Only this build's
   exact Argon2id cost is accepted.
 - The directory itself is `flock`ed from the moment it is made, and while any part of a signer can
   write, so only one signer runs per directory. A directory without a `header` (setup cut short)
   is `Corrupt`, and can be erased.
-- Writes go to `<name>.tmp`, fsync, rename, fsync the directory.
+- A write goes to `<name>.tmp`, which is fsynced and renamed over `<name>`. Then the directory is
+  fsynced.
 - The log is one sealed file, rewritten whole on each append: cut short anywhere, it fails to
   open instead of loading part of the state.
 - A nonce slot write that fails ends the process: `NonceStreamSlot` can't return an error.
@@ -69,5 +71,6 @@ Like the firmware, the signer confirms consolidation without asking. The preview
 ## Edge cases
 
 - A core message `frostsnap_core` rejects gets a `Debug` note to the app's log.
-- No pending name at keygen's end: the signer keeps its name and sends nothing.
-- A restored or copied state directory can reuse a nonce: see [roadmap.md](../roadmap.md).
+- If no name is pending when keygen ends, the signer keeps its name and sends nothing.
+- A restored or copied state directory can reuse a nonce, as [roadmap.md](../roadmap.md)
+  explains.

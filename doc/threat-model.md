@@ -18,10 +18,10 @@ Today, every signer that works with a Frostsnap wallet is a Frostsnap device, so
 
 ## Choosing your signers
 
-| Wallet | Theft | Lockout | Safe |
+| Wallet | Theft | Lockout | Mix |
 |---|---|---|---|
-| 2-of-3 | 2 bad signers | 2 bad signers | When all three signers come from different makers |
-| 3-of-5 | 3 bad signers | 3 bad signers | When no maker has more than two of the five |
+| 2-of-3 | 2 bad signers | 2 bad signers | Three makers, one signer each |
+| 3-of-5 | 3 bad signers | 3 bad signers | No maker on more than two of the five signers |
 
 - **Theft.** Keep every maker on fewer than *t* of your signers.
 - **Lockout.** A maker on *n − t + 1* or more of your signers can refuse to sign. It can lock your funds or hold them to ransom. Avoid that too, where you can.
@@ -31,11 +31,11 @@ Today, every signer that works with a Frostsnap wallet is a Frostsnap device, so
 
 | Attacker | Theft | Attacks | Defence |
 |---|---|---|---|
-| Bad firmware on fewer than *t* signers | No | Leak its own share. Refuse to sign. Show a backup that doesn't work. Confirm a false address. | The threshold, and signers from other makers. |
-| Bad firmware on *t* or more signers | **Yes, everything** | Sign anything. | Never letting one maker reach *t*. |
-| Bad firmware on *n − t + 1* or more signers | No | Lock you out. | Never letting one maker reach *n − t + 1*. |
-| A bad app, with honest signers | Not without fooling you | Show a false receive address. Ask you to sign a payment you didn't mean. See your addresses and balances. Try to set up a wallet it controls. | Checking addresses and payments on the signers' screens, and comparing the keygen check on every signer. |
-| A bad app working with bad firmware on fewer than *t* signers | Not without fooling you | All of the above, and the bad signers "confirm" what the app shows. They can also hand the app their own shares, which are still fewer than *t*. | Checking on a signer from a different maker. |
+| Bad firmware on fewer than *t* signers | No | It can leak its own share, refuse to sign, show a backup that doesn't work, or confirm a false address. | The threshold, and signers from other makers. |
+| Bad firmware on *t* or more signers | **Yes, everything** | It can sign anything. | Keep every maker on fewer than *t* signers. |
+| Bad firmware on *n − t + 1* or more signers | No | It can lock you out. | Keep every maker on fewer than *n − t + 1* signers. |
+| A bad app, with honest signers | Not without fooling you | It can show a false receive address, ask you to sign a payment you didn't mean, see your addresses and balances, and try to set up a wallet it controls. | Check addresses and payments on the signers' screens, and compare the keygen check on every signer. |
+| A bad app working with bad firmware on fewer than *t* signers | Not without fooling you | It can do everything a bad app can, and the bad signers "confirm" what the app shows. They can also hand the app their own shares, which are still fewer than *t*. | Check on a signer from a different maker. |
 
 ## Users
 
@@ -43,18 +43,18 @@ Today, every signer that works with a Frostsnap wallet is a Frostsnap device, so
 2. **Compare the keygen check on every signer** when you create a wallet. It's what stops a bad app from setting up a wallet it controls.
 3. **Check a receive address on a signer** before you share it. For large amounts, check it on signers from two different makers. A bad app and a bad signer from the same maker can agree on a false address, but a signer from another maker won't.
 4. **Read every payment on the signer before you confirm.** An honest signer shows the real outputs and fee, whatever the app shows.
-5. **Keep your backups.** A bad signer could show you a backup that doesn't restore. Backups from other makers' signers still do.
+5. **Keep your backups.** A bad signer could show you a backup that doesn't restore. Backups from other makers' signers still restore.
 6. **Keep your signers physically safe.** Someone who copies a signer's storage, later puts the old copy back, and also controls your app could make that signer use a nonce twice. That leaks its share, though it's still only one share.
 
 ## Makers
 
-The [Signer Protocol](https://github.com/frostsnap/frostsnap/pull/696) sets these as requirements:
+The [Signer Protocol](https://github.com/frostsnap/frostsnap/pull/696) sets these requirements.
 
 - **Show and confirm on the signer.** Keygen checks, payments, backups and erases are shown on the signer and confirmed there, never on the app alone.
 - **Never use a nonce twice.** Save nonce state before any signature share leaves the signer, and never go back to an earlier nonce ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)).
 - **Stay safe against a bad app.** A signer never relies on the app for its own safety.
 
-And these are strongly recommended:
+OpenFROST also recommends these practices to every maker.
 
 - Sign firmware updates, and have the user confirm each update on the signer.
 - Publish the source and make builds reproducible, so anyone can check that the firmware matches it.
@@ -62,8 +62,8 @@ And these are strongly recommended:
 ## Apps
 
 - **Randomize every signing session.** The app adds its own randomness to every signature, so a bad signer can't leak its share through the signatures it puts on the blockchain (the [Dark Skippy](https://darkskippy.com/) attack). This is a requirement of the Signer Protocol.
-- **Make checking easy.** It should take one tap to check an address on a signer, and the app should suggest checking on a second maker.
-- **Show each signer's maker**, so users can see their mix at a glance.
+- **Make a check one tap.** Checking an address on a signer should take one tap, and the app should suggest checking on a second maker.
+- **Show each signer's maker**, so users can see which makers hold their shares.
 
 ## Limits
 

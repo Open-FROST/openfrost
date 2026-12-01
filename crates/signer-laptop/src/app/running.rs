@@ -109,7 +109,7 @@ impl<T: Transport + Send + 'static> Running<T> {
     fn top_bar(&self, ui: &mut Ui, name: Option<&str>) -> bool {
         let short_id = short_id(self.engine.device_id());
         ui.horizontal(|ui| {
-            let name = name.map_or("Not named yet".into(), inert);
+            let name = name.map_or("This signer has no name yet.".into(), inert);
             ui.label(RichText::new(name).strong());
             ui.label(RichText::new(format!("Signer {short_id}")).weak());
             ui.button("Lock").clicked()

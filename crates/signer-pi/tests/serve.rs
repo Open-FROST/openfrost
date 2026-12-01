@@ -105,7 +105,7 @@ fn answers_the_app_over_the_serial_link_until_the_buttons_fail() {
     let signer = std::thread::spawn(move || {
         let state = StateDir::create(&state_path, "pw").unwrap();
         let mut ui = PiUi::new(screen, buttons, SystemClock::default());
-        ui.tell(Page::new("Unlocking").say("One moment..."))?;
+        ui.tell(Page::new("Unlocking").say("This takes a moment."))?;
         serve(SerialLink::new(&port), &mut ui, state)
     });
 

@@ -33,7 +33,8 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
-    let home = std::env::var_os("HOME").context("HOME isn't set; use --state")?;
+    let home =
+        std::env::var_os("HOME").context("HOME isn't set. Name a state directory with --state.")?;
     let args = Args::parse(std::env::args().skip(1), Path::new(&home))?;
     let lines = Lines::stdin()?;
     match args.command {
@@ -58,7 +59,7 @@ fn serve(path: &Path, mut state: StateDir, lines: &Lines) -> Result<()> {
         let session = Session::new(pty, flows, identity::announcement());
         println!("Signer {} is waiting for the app.", session.device_id());
         pty = session.run()?;
-        println!("Erased. Set up the signer that replaces it.");
+        println!("The signer is erased. Set up the signer that replaces it.");
         state = create(path, lines)?;
     }
 }
@@ -104,10 +105,10 @@ fn unlock(path: &Path, lines: &Lines) -> Result<StateDir> {
 fn erase(path: &Path, lines: &Lines) -> Result<()> {
     say(&format!("Erase the signer at {}? Its shares are gone for good unless you have their backups. Type yes to erase.", path.display()));
     if lines.wait().as_deref().map(str::trim) != Some("yes") {
-        bail!("Not erased.");
+        bail!("Nothing was erased.");
     }
     storage::erase_dir(path).with_context(|| format!("couldn't erase {}", path.display()))?;
-    println!("Erased.");
+    println!("The signer is erased.");
     Ok(())
 }
 

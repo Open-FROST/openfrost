@@ -87,9 +87,9 @@ Only some adapters can carry the product string.
 
 | Chip                                    | Product string                                                         |
 | --------------------------------------- | ---------------------------------------------------------------------- |
-| FTDI FT232R, FT231X, FT232H with EEPROM | Programmable with `ftdi_eeprom` (libftdi) or FTDI's FT_PROG            |
-| Silicon Labs CP2102N                    | Programmable with Simplicity Studio's Xpress Configurator or `cp210xsmt` |
-| WCH CH340                               | It's fixed, so the chip can't serve the app's side, but it works on the laptop's |
+| FTDI FT232R, FT231X, FT232H with EEPROM | You can set it with `ftdi_eeprom` (libftdi) or FTDI's FT_PROG.          |
+| Silicon Labs CP2102N                    | You can set it with Simplicity Studio's Xpress Configurator or `cp210xsmt`. |
+| WCH CH340                               | It's fixed, so the chip can't serve the app's side, but it works on the laptop's side. |
 
 With `ftdi_eeprom`, set `product="FROST Signer"` in its config file and flash it. Replug the
 adapter, then check the string with `ioreg -p IOUSB -l | grep "USB Product Name"` on macOS, or

@@ -1,13 +1,14 @@
 # signer-core
 
-A FROST signer that speaks the [Frostsnap Signer Protocol v1](https://github.com/frostsnap/frostsnap),
-so the Frostsnap app treats it like any other signer. Build your own signer on it: bring a link to
+`signer-core` is a FROST signer that speaks the
+[Frostsnap Signer Protocol v1](https://github.com/frostsnap/frostsnap/pull/696), so the Frostsnap
+app treats it like any other signer. Build your own signer on it: bring a link to
 the app, a screen with a way to confirm, and somewhere to keep an encrypted state directory.
 
 Every piece of FROST, nonce and key-derivation logic comes from `frostsnap_core`. This crate adds
-only what a signer around it needs:
+only what a signer around it needs.
 
-| Module      | What it does                                                                  |
+| Module      | Purpose                                                                       |
 | ----------- | ----------------------------------------------------------------------------- |
 | `prf`       | The device secret, and the PRF `frostsnap_core` derives every key and nonce with |
 | `storage`   | The state directory, sealed under the device password                         |
@@ -18,7 +19,7 @@ only what a signer around it needs:
 | `transport` | The `Transport` trait your link implements                                    |
 | `identity`  | The reference signer's announcement and USB strings                           |
 
-## Building a signer
+## Building
 
 ```rust,no_run
 use signer_core::flows::Flows;
@@ -63,7 +64,7 @@ Keep these, or your signer can lose its user's funds.
 
 1. **Show, then act.** The app can't see your screen. Show the user what the signer is about to do
    and act only on their answer on the signer. `flows` acts only on an answer to the prompt on
-   screen, and your `SignerUi` must answer only with what the user actually pressed or typed. Never confirm on its own, and drop
+   screen, and your `SignerUi` must answer only with what the user actually pressed or typed. Never confirm without the user, and drop
    input the user typed or pressed before a prompt appeared. Text in a summary comes from the
    app: show it so it can't move the cursor, hide text or start new lines.
 2. **A signature share leaves only after its nonce state is on disk.** The nonce slots write each

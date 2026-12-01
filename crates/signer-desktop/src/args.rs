@@ -9,9 +9,9 @@ const DEFAULT_STATE: &str = ".openfrost-dev/default";
 pub const USAGE: &str = "\
 Usage: signer-desktop [--state <dir>] [--new | --erase]
 
-  --state <dir>  the signer's state directory (default ~/.openfrost-dev/default)
-  --new          make a new signer there
-  --erase        erase the signer there, without its device password";
+  --state <dir>  Use <dir> as the signer's state directory, in place of ~/.openfrost-dev/default.
+  --new          Make a new signer in the state directory.
+  --erase        Erase the signer in the state directory, without its device password.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {

@@ -35,7 +35,7 @@ pub fn serve<T: Transport, D: Display, B: Buttons, C: Clock>(
         if outcome == StepOutcome::Erase {
             session
                 .ui()
-                .tell(Page::new("Erasing").say("Erasing this signer..."))?;
+                .tell(Page::new("Erasing").say("The signer is being erased."))?;
             session.erase()?;
             return Ok(());
         }
