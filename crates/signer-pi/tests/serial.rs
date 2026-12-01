@@ -59,16 +59,32 @@ fn bytes_pass_unchanged_both_ways() {
     assert_eq!(host_reads(&mut host), frame);
 }
 
+/// A frame that can't reach the app whole is `TimedOut`: the session then starts over.
+fn undelivered(result: std::io::Result<()>) -> bool {
+    matches!(result, Err(e) if e.kind() == std::io::ErrorKind::TimedOut)
+}
+
 /// No gadget port (the cable is out, or the gadget isn't up yet): reads wait and find nothing,
-/// writes go nowhere, and neither fails.
+/// and writes don't get through.
 #[test]
-fn no_port_reads_nothing_and_drops_writes() {
+fn no_port_reads_nothing_and_writes_dont_get_through() {
     let dir = tempfile::tempdir().unwrap();
     let mut link = SerialLink::new(&dir.path().join("ttyGS0"));
     let started = Instant::now();
     assert_eq!(link.read(&mut [0; 8], WAIT).unwrap(), 0);
     assert!(started.elapsed() >= WAIT, "waited, not spun");
-    link.write_all(b"hello").unwrap();
+    assert!(undelivered(link.write_all(b"hello")));
+}
+
+/// A host that stops reading partway through a frame: the rest of it is dropped, and the link
+/// says so, so no later frame is written onto the end of half a frame.
+#[test]
+fn a_host_that_stops_reading_cuts_a_frame_short() {
+    let (_host, path) = host();
+    let mut link = SerialLink::new(&path);
+    assert_eq!(link.read(&mut [0; 8], WAIT).unwrap(), 0);
+    let big = vec![0x55; 1 << 20];
+    assert!(undelivered(link.write_all(&big)));
 }
 
 /// The host going away (an unplugged cable) isn't an error: the link waits for it to return.
@@ -87,5 +103,5 @@ fn the_host_hanging_up_is_not_an_error() {
         started.elapsed() >= 2 * WAIT,
         "a hung-up port must not spin"
     );
-    link.write_all(b"hello").unwrap();
+    assert!(undelivered(link.write_all(b"hello")));
 }
