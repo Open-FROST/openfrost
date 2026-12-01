@@ -48,7 +48,7 @@ Today, every signer that works with a Frostsnap wallet is a Frostsnap device, so
 
 ## Makers
 
-The [Signer Protocol](https://github.com/frostsnap/frostsnap/pull/696) sets these requirements.
+The [Signer Protocol](protocol.md) sets these requirements. [makers.md](makers.md) explains each one.
 
 - **Show and confirm on the signer.** Keygen checks, payments, backups and erases are shown on the signer and confirmed there, never on the app alone.
 - **Never use a nonce twice.** Save nonce state before any signature share leaves the signer, and never go back to an earlier nonce ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)).

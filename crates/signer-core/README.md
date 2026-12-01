@@ -57,6 +57,8 @@ fn serve(
   from it. A state directory copied to another board then won't open there.
 
 `signer-desktop` in this repository is a complete, small example.
+[doc/makers.md](../../doc/makers.md) covers the announcement, the USB identity and testing against
+the app's own code.
 
 ## Security rules
 

@@ -17,8 +17,8 @@ If every signer in a wallet comes from one maker, one compromised firmware relea
 
 ## Contents
 
-- **The Signer Protocol.** The Signer Protocol is a written, versioned protocol that any FROST signer can speak to join a Frostsnap wallet. Version 1 is proposed upstream. A signer names its maker, model and protocol version when it announces itself. The app finds it on USB by the product string `FROST Signer`.
-- **The reference signers.** The reference signers are software signers built on `frostsnap_core` and `frostsnap_comms`. They are the first signers from a maker other than Frostsnap, and other makers can build on the same code. You can include one when you create a wallet, or move an existing share into one from that share's backup words.
+- **The Signer Protocol.** The [Signer Protocol](doc/protocol.md) is a written, versioned protocol that any FROST signer can speak to join a Frostsnap wallet. Version 1 is proposed upstream. A signer names its maker, model and protocol version when it announces itself. The app finds it on USB by the product string `FROST Signer`.
+- **The reference signers.** The reference signers are software signers built on `frostsnap_core` and `frostsnap_comms`. They are the first signers from a maker other than Frostsnap, and other makers can build on the same code, as [doc/makers.md](doc/makers.md) explains. You can include one when you create a wallet, or move an existing share into one from that share's backup words.
 
 ## Signers
 
