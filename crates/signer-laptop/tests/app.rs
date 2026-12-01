@@ -1,0 +1,252 @@
+//! The whole window, from the device password to the running signer, with the Frostsnap app's
+//! real `UsbSerialManager` on the other end of an in-memory cable.
+
+// signer-core's in-memory serial line; these tests use part of it.
+#[allow(dead_code)]
+#[path = "../../signer-core/tests/common/wire.rs"]
+mod wire;
+
+use egui_kittest::kittest::Queryable;
+use egui_kittest::Harness;
+use frostsnap_coordinator::frostsnap_core::DeviceId;
+use frostsnap_coordinator::{DeviceChange, UsbSerialManager};
+use signer_laptop::app::App;
+use signer_laptop::ports::{self, PortInfo, Ports};
+use signer_laptop::state;
+use std::io;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use wire::{FakeSerial, SignerEnd, Wire};
+
+const PASSWORD: &str = "device password";
+const PORT: &str = "/dev/cu.usbserial-A10";
+const PATIENCE: Duration = Duration::from_secs(15);
+
+/// The laptop's serial ports: one adapter, on the in-memory cable.
+struct FakePorts(Wire);
+
+impl Ports for FakePorts {
+    type Port = SignerEnd;
+
+    fn list(&self) -> Vec<PortInfo> {
+        vec![PortInfo {
+            path: PORT.into(),
+            product: Some("FROST Signer".into()),
+        }]
+    }
+
+    fn open(&self, path: &str) -> io::Result<SignerEnd> {
+        match path {
+            PORT => Ok(self.0.signer_end()),
+            _ => Err(io::ErrorKind::NotFound.into()),
+        }
+    }
+}
+
+struct Laptop {
+    _dir: tempfile::TempDir,
+    path: PathBuf,
+    wire: Wire,
+}
+
+impl Laptop {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state");
+        Laptop {
+            _dir: dir,
+            path,
+            wire: Wire::default(),
+        }
+    }
+
+    /// A laptop with a signer on it already, which used the adapter last time.
+    fn with_signer() -> Self {
+        let laptop = Laptop::new();
+        drop(state::create(&laptop.path, PASSWORD).unwrap());
+        ports::remember(&laptop.path, PORT).unwrap();
+        laptop
+    }
+
+    fn window(&self, idle_lock: Duration) -> Harness<'static, App<FakePorts>> {
+        let app =
+            App::new(FakePorts(self.wire.clone()), self.path.clone()).with_idle_lock(idle_lock);
+        Harness::builder().with_size([640.0, 900.0]).build_ui_state(
+            |ui, app: &mut App<FakePorts>| {
+                app.tick(ui.ctx());
+                app.show(ui);
+            },
+            app,
+        )
+    }
+}
+
+fn shows(harness: &Harness<App<FakePorts>>, text: &str) -> bool {
+    harness
+        .query_all_by(|node| {
+            let has = |found: Option<String>| found.is_some_and(|found| found.contains(text));
+            has(node.label()) || has(node.value())
+        })
+        .next()
+        .is_some()
+}
+
+/// Runs the window, and `also` alongside it, until it shows `text`.
+fn until_shows(harness: &mut Harness<App<FakePorts>>, text: &str, mut also: impl FnMut()) {
+    let started = Instant::now();
+    while !shows(harness, text) {
+        assert!(started.elapsed() < PATIENCE, "never showed {text:?}");
+        also();
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+// Clicks and typing step the window rather than run it until it settles: a spinner turns while
+// the device password is in use.
+fn type_into(harness: &mut Harness<App<FakePorts>>, label: &str, text: &str) {
+    harness.get_by_label(label).click();
+    harness.step();
+    harness.get_by_label(label).type_text(text);
+    harness.step();
+}
+
+fn click(harness: &mut Harness<App<FakePorts>>, label: &str) {
+    harness.get_by_label(label).click();
+    harness.step();
+    harness.step();
+}
+
+fn unlock(harness: &mut Harness<App<FakePorts>>, password: &str) {
+    type_into(harness, "Device password", password);
+    click(harness, "Unlock");
+}
+
+const LONG: Duration = Duration::from_secs(600);
+
+#[test]
+fn a_new_signer_takes_its_device_password_twice_then_its_port() {
+    let laptop = Laptop::new();
+    let mut harness = laptop.window(LONG);
+    harness.run();
+    assert!(shows(&harness, "Set up this signer"));
+    assert!(shows(&harness, "isn't part of any backup"));
+    type_into(&mut harness, "Choose a device password", PASSWORD);
+    type_into(&mut harness, "Type it again", "something else");
+    click(&mut harness, "Create signer");
+    assert!(shows(&harness, "The two passwords don't match."));
+    assert!(!laptop.path.exists());
+
+    let mut harness = laptop.window(LONG);
+    type_into(&mut harness, "Choose a device password", PASSWORD);
+    type_into(&mut harness, "Type it again", PASSWORD);
+    click(&mut harness, "Create signer");
+    until_shows(&mut harness, "Choose the cable's port", || {});
+    harness.run();
+    assert!(shows(&harness, "Not named yet"));
+
+    click(&mut harness, &format!("{PORT} (FROST Signer)"));
+    assert!(shows(&harness, "Waiting for the Frostsnap app…"));
+    assert_eq!(ports::remembered(&laptop.path).as_deref(), Some(PORT));
+}
+
+#[test]
+fn a_wrong_device_password_is_refused_plainly() {
+    let laptop = Laptop::with_signer();
+    let mut harness = laptop.window(LONG);
+    harness.run();
+    assert!(shows(&harness, "Unlock this signer"));
+    unlock(&mut harness, "not it");
+    until_shows(&mut harness, "Wrong device password.", || {});
+
+    unlock(&mut harness, PASSWORD);
+    until_shows(&mut harness, "Not named yet", || {});
+}
+
+#[test]
+fn unlocked_it_takes_up_its_port_and_the_app_finds_it() {
+    let laptop = Laptop::with_signer();
+    let mut harness = laptop.window(LONG);
+    let mut app = UsbSerialManager::new(Box::new(FakeSerial::new(&laptop.wire)));
+    unlock(&mut harness, PASSWORD);
+    until_shows(&mut harness, "Connected to the Frostsnap app", || {
+        app.poll_ports();
+    });
+    assert!(shows(&harness, &format!("Cable: {PORT} (FROST Signer)")));
+}
+
+#[test]
+fn locking_asks_for_the_device_password_again() {
+    let laptop = Laptop::with_signer();
+    let mut harness = laptop.window(LONG);
+    unlock(&mut harness, PASSWORD);
+    until_shows(&mut harness, "Not named yet", || {});
+
+    click(&mut harness, "Lock");
+    assert!(shows(&harness, "Unlock this signer"));
+}
+
+#[test]
+fn left_alone_it_locks_itself() {
+    let laptop = Laptop::with_signer();
+    let mut harness = laptop.window(Duration::from_millis(300));
+    unlock(&mut harness, PASSWORD);
+    until_shows(&mut harness, "Not named yet", || {});
+
+    until_shows(&mut harness, "Locked after a while without use.", || {});
+    assert!(shows(&harness, "Unlock this signer"));
+}
+
+fn connected(changes: &[DeviceChange]) -> Option<DeviceId> {
+    changes.iter().find_map(|change| match change {
+        DeviceChange::Connected { id, .. } => Some(*id),
+        _ => None,
+    })
+}
+
+/// Runs the window and the app until the app connects to a signer, and returns its id.
+fn app_finds_a_signer(
+    harness: &mut Harness<App<FakePorts>>,
+    app: &mut UsbSerialManager,
+) -> DeviceId {
+    let started = Instant::now();
+    loop {
+        assert!(started.elapsed() < PATIENCE, "the app found no signer");
+        if let Some(id) = connected(&app.poll_ports()) {
+            return id;
+        }
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn erased_from_the_app_a_new_signer_takes_its_place_on_the_same_cable() {
+    let laptop = Laptop::with_signer();
+    let mut harness = laptop.window(LONG);
+    let mut app = UsbSerialManager::new(Box::new(FakeSerial::new(&laptop.wire)));
+    unlock(&mut harness, PASSWORD);
+    let old = app_finds_a_signer(&mut harness, &mut app);
+
+    app.usb_sender().erase_device_data(old);
+    until_shows(&mut harness, "Erase this signer?", || {
+        app.poll_ports();
+    });
+    harness.run_steps(4);
+    type_into(&mut harness, "To erase it, type “erase”:", "erase");
+    click(&mut harness, "Erase");
+    until_shows(&mut harness, "Erased. Choose a device password", || {
+        app.poll_ports();
+    });
+    assert!(!laptop.path.exists());
+
+    type_into(&mut harness, "Choose a device password", PASSWORD);
+    type_into(&mut harness, "Type it again", PASSWORD);
+    click(&mut harness, "Create signer");
+    let new = app_finds_a_signer(&mut harness, &mut app);
+    assert_ne!(new, old);
+    assert!(
+        shows(&harness, &format!("Cable: {PORT}")),
+        "the same port, without asking"
+    );
+}

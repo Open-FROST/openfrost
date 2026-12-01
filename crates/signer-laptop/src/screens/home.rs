@@ -1,0 +1,109 @@
+//! The idle screen: whether the app is talking to the signer, and the cable's port.
+
+use super::{problem, warning, GAP};
+use crate::ports::PortInfo;
+use eframe::egui::{RichText, Ui};
+
+/// What the home screen shows, kept by the window between frames.
+#[derive(Clone, Debug, Default)]
+pub struct HomeView {
+    /// The ports to pick from, as last listed.
+    pub ports: Vec<PortInfo>,
+    /// The port plugged into the cable.
+    pub plugged: Option<PortInfo>,
+    /// The user asked to change the port.
+    pub choosing: bool,
+    /// Why the last port picked didn't open.
+    pub problem: Option<String>,
+    /// Something about the signer's state the user should know.
+    pub warning: Option<String>,
+}
+
+/// The running signer, as the home screen tells it.
+pub struct Status<'a> {
+    /// The app has acked the signer since the handshake last started.
+    pub connected: bool,
+    /// Why the cable's port stopped working, if it did.
+    pub cable_failure: Option<&'a str>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum HomeAction {
+    Use(PortInfo),
+    Choose,
+    Refresh,
+}
+
+pub fn show(ui: &mut Ui, view: &HomeView, status: &Status) -> Option<HomeAction> {
+    ui.heading(headline(view, status));
+    ui.add_space(GAP);
+    if let Some(why) = status.cable_failure {
+        let port = view.plugged.as_ref().map_or("", |port| port.path.as_str());
+        problem(
+            ui,
+            &format!("{port}: {why}. Plug the adapter back in, then choose its port."),
+        );
+    }
+    let picking = view.choosing || view.plugged.is_none() || status.cable_failure.is_some();
+    let action = match picking {
+        true => picker(ui, view),
+        false => plugged(ui, view),
+    };
+    if let Some(note) = &view.warning {
+        ui.add_space(GAP);
+        warning(ui, note);
+    }
+    action
+}
+
+fn headline(view: &HomeView, status: &Status) -> &'static str {
+    match (&view.plugged, status.connected) {
+        (_, _) if status.cable_failure.is_some() => "The cable's port stopped working",
+        (None, _) => "Choose the cable's port",
+        (Some(_), false) => "Waiting for the Frostsnap app…",
+        (Some(_), true) => "Connected to the Frostsnap app",
+    }
+}
+
+fn plugged(ui: &mut Ui, view: &HomeView) -> Option<HomeAction> {
+    let port = view.plugged.as_ref()?;
+    ui.label(format!("Cable: {}", describe(port)));
+    ui.add_space(GAP);
+    ui.button("Change port")
+        .clicked()
+        .then_some(HomeAction::Choose)
+}
+
+fn picker(ui: &mut Ui, view: &HomeView) -> Option<HomeAction> {
+    ui.label("Pick the port of this laptop's serial adapter, the one the cable to the Frostsnap app's computer is plugged into.");
+    ui.add_space(GAP);
+    if view.ports.is_empty() {
+        ui.label(
+            RichText::new("No USB serial ports found. Plug in the adapter, then press Refresh.")
+                .italics(),
+        );
+    }
+    let mut action = None;
+    for port in &view.ports {
+        if ui.button(describe(port)).clicked() {
+            action = Some(HomeAction::Use(port.clone()));
+        }
+    }
+    if let Some(why) = &view.problem {
+        problem(ui, why);
+    }
+    ui.add_space(GAP);
+    if ui.button("Refresh").clicked() {
+        action = Some(HomeAction::Refresh);
+    }
+    action
+}
+
+/// A port as the user knows it: its path and its adapter's product string.
+fn describe(port: &PortInfo) -> String {
+    let product = port
+        .product
+        .as_deref()
+        .map_or("no product string".into(), crate::text::inert);
+    format!("{} ({product})", port.path)
+}
