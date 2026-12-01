@@ -38,7 +38,7 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-# The signer itself never uses a network, whatever the Pi does.
+# The signer itself never opens a network socket, whatever else runs on the Pi.
 RestrictAddressFamilies=AF_UNIX
 IPAddressDeny=any
 

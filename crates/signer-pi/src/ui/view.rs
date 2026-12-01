@@ -19,7 +19,7 @@ const PROGRESS_STEPS: u32 = 30;
 /// The footer of a page that must be read to the end before it can be confirmed.
 const READ_ON: &str = "Push down to read on";
 /// The footer of a page either button closes.
-const CLOSE: &str = "A or B: done";
+const CLOSE: &str = "Press A or B when done";
 
 /// What the user did that answers what is on screen.
 #[derive(Debug)]

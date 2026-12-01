@@ -38,15 +38,15 @@ fn index(frame: &mut Frame, title: &str, about: Option<&str>, index: u32) {
             draw::text(frame, line, draw::body_line(1 + row), STRONG);
         }
     }
-    draw::text(frame, "Share number:", draw::body_line(3), PLAIN);
+    draw::text(frame, "Share number", draw::body_line(3), PLAIN);
     draw::centred(
         frame,
         &format!("#{index}"),
         Point::new(WIDTH as i32 / 2, 140),
         STRONG,
     );
-    draw::text(frame, "Up/down to change it.", draw::body_line(7), PLAIN);
-    let hint = "Press: OK   B: back";
+    draw::text(frame, "Up or down changes it.", draw::body_line(7), PLAIN);
+    let hint = "Press in for OK, B to go back";
     draw::footer(
         frame,
         &Footer {
@@ -82,7 +82,7 @@ fn word(frame: &mut Frame, i: usize, entry: &BackupEntry) {
         rows: labels.len().div_ceil(columns),
     };
     draw::grid(frame, &grid);
-    let hint = "Press: pick   B: back";
+    let hint = "Press in to pick, B to go back";
     draw::footer(
         frame,
         &Footer {
@@ -101,7 +101,7 @@ fn label(choice: &Choice) -> String {
 
 /// Every line entered, the highlighted one kept on screen.
 fn review(frame: &mut Frame, entry: &BackupEntry) {
-    draw::start(frame, "Check the words");
+    draw::start(frame, "Review");
     let mut first_row = 0;
     if entry.invalid() {
         draw::text(frame, "Not a valid backup.", draw::body_line(0), WARN);
@@ -126,7 +126,7 @@ fn review(frame: &mut Frame, entry: &BackupEntry) {
         };
         draw::text(frame, &review_line(entry, line), at, color);
     }
-    let hint = "A: use  Press: change  B: back";
+    let hint = "A to use them, press in to edit";
     draw::footer(
         frame,
         &Footer {
@@ -167,7 +167,7 @@ pub fn password(frame: &mut Frame, title: &str, entry: &PasswordEntry) {
         rows: PASSWORD_ROWS,
     };
     draw::grid(frame, &grid);
-    let hint = "Press: type  B: delete  A: done";
+    let hint = "Press to type, B deletes, A done";
     draw::footer(
         frame,
         &Footer {

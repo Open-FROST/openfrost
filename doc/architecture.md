@@ -10,7 +10,7 @@ signer needs around it.
 | ---------------- | ------- | -------------------------------------------------------------- |
 | `signer-core`    | library | The signer: protocol, flows, encrypted storage                 |
 | `signer-desktop` | binary  | Development signer on a computer, over a pseudo-terminal       |
-| `signer-pi`      | binary  | The Raspberry Pi signer: bonnet screen and buttons, USB gadget |
+| `signer-pi`      | binary  | The Raspberry Pi signer, with the bonnet and the USB gadget    |
 
 ## Data flow
 

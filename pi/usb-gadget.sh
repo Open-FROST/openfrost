@@ -5,8 +5,9 @@
 set -eu
 
 GADGET=/sys/kernel/config/usb_gadget/openfrost
-# pid.codes: the shared vendor id for open-source hardware, and its test product id. 0x0001 is
-# for private testing only and isn't unique to us: register our own before any release.
+# The vendor id is pid.codes', shared by open-source hardware, and the product id is its
+# test id. 0x0001 is for private testing only and isn't unique to us. Register our own
+# before any release.
 VENDOR_ID=0x1209
 PRODUCT_ID=0x0001
 MANUFACTURER="OpenFROST"
@@ -23,8 +24,8 @@ fail() {
 }
 
 # The USB port must only ever be a device port, so an "OTG" cable or adapter can't make the
-# Pi a USB host. config.txt sets that (dtoverlay=dwc2,dr_mode=peripheral); refuse to start
-# without it.
+# Pi a USB host. config.txt sets that (dtoverlay=dwc2,dr_mode=peripheral), and the script
+# refuses to start without it.
 check_peripheral_only() {
   modes=$(find /proc/device-tree/ -name dr_mode 2>/dev/null)
   [ -n "$modes" ] || fail "the USB controller has no dr_mode: add dtoverlay=dwc2,dr_mode=peripheral to config.txt"

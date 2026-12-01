@@ -17,23 +17,26 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-After changing a Pi screen on purpose, redraw its snapshot and look at the diff:
+After changing a Pi screen on purpose, redraw its snapshot with this command and look at the
+diff.
 
 ```sh
 UPDATE_SCREENS=1 cargo test -p signer-pi --test screens
 ```
 
-## Build the Pi signer
+## Raspberry Pi
+
+Build the Pi signer with this script.
 
 ```sh
 scripts/build-pi.sh
 ```
 
-It builds `signer-pi` for 64-bit ARM Linux in a Docker container (natively on an Apple Silicon
-Mac). To set up a Pi, see [pi-setup.md](pi-setup.md).
+It builds `signer-pi` for 64-bit ARM Linux in a Docker container, natively on an Apple Silicon
+Mac. To set up a Pi, see [pi-setup.md](pi-setup.md).
 
 To only type-check for the Pi, `cargo check --target aarch64-unknown-linux-gnu` needs a C
-compiler for that target, because `secp256k1-sys` builds C: set `CC_aarch64_unknown_linux_gnu`
+compiler for that target, because `secp256k1-sys` builds C. Set `CC_aarch64_unknown_linux_gnu`
 and `AR_aarch64_unknown_linux_gnu` to one, such as Homebrew's `clang` with
 `CFLAGS_aarch64_unknown_linux_gnu=--target=aarch64-linux-gnu` and a sysroot.
 

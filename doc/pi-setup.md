@@ -1,39 +1,40 @@
-# Set up the Raspberry Pi signer
+# Setup
 
-This turns a Raspberry Pi Zero 2 W with Adafruit's 1.3" TFT Bonnet into an OpenFROST signer that
-you plug into your Mac. It takes about half an hour, most of it waiting.
+This guide turns a Raspberry Pi Zero 2 W with Adafruit's 1.3" TFT Bonnet into an OpenFROST signer
+that you plug into your Mac. It takes about half an hour, and most of that is waiting.
 
-## What you need
+## Parts
 
-- A Raspberry Pi Zero 2 W (or 2 WH, with its header already on).
+You need these.
+
+- A Raspberry Pi Zero 2 W, or a 2 WH, which has its header already on.
 - Adafruit's 1.3" Color TFT Bonnet (product 4506).
-- A microSD card, 8 GB or more.
+- A microSD card of 8 GB or more.
 - A micro-USB cable that carries data, not only power.
-- On the Mac: [Raspberry Pi Imager](https://www.raspberrypi.com/software/), Docker (Docker Desktop
-  or colima, with about 3 GB free), and this repository.
+- On the Mac, [Raspberry Pi Imager](https://www.raspberrypi.com/software/), Docker (Docker
+  Desktop or colima, with about 3 GB free) and this repository.
 
-## 1. Put the bonnet on
+## 1. Bonnet
 
 With the Pi unpowered, press the bonnet onto the Pi's 40-pin header, lined up with the edges of
 the board. The screen sits over the Pi.
 
-## 2. Flash the SD card
+## 2. Card
 
-In Raspberry Pi Imager:
+Flash the SD card in Raspberry Pi Imager.
 
-1. Device: **Raspberry Pi Zero 2 W**.
-2. Operating system: **Raspberry Pi OS (other)**, then **Raspberry Pi OS Lite (64-bit)**.
-3. Storage: your SD card.
-4. When it asks, edit the settings:
-   - hostname `openfrost`;
-   - a username and password;
-   - your Wi-Fi. It is used for setup only: the setup turns Wi-Fi off;
-   - on the Services tab, turn on SSH.
+1. Choose the device **Raspberry Pi Zero 2 W**.
+2. Choose the operating system **Raspberry Pi OS (other)**, then **Raspberry Pi OS Lite
+   (64-bit)**.
+3. Choose your SD card as the storage.
+4. When Imager offers to edit the settings, set the hostname `openfrost`, a username and a
+   password, and your Wi-Fi. The Wi-Fi is for setup only, because the setup turns it off. On the
+   Services tab, turn on SSH.
 5. Write the card.
 
-## 3. Build the signer on the Mac
+## 3. Build
 
-In this repository:
+Build the signer on the Mac, in this repository.
 
 ```sh
 scripts/build-pi.sh
@@ -42,22 +43,24 @@ scripts/build-pi.sh
 It builds in a Docker container and puts the binary at
 `target/pi/aarch64-unknown-linux-gnu/release/signer-pi`. The first build takes a few minutes.
 
-## 4. Start the Pi
+## 4. Power
 
-Put the SD card in the Pi. Power it: plug a USB power supply into the port marked **PWR IN**, or
-plug the Pi's **USB** port into the Mac. The first boot takes a minute or two. The bonnet's
-screen stays dark until the signer is installed.
+Put the SD card in the Pi. Power it from a USB power supply in the port marked **PWR IN**, or
+plug the Pi's **USB** port into the Mac. The first boot takes a minute or two. The bonnet's screen
+stays dark until the signer is installed.
 
-## 5. Copy the signer to the Pi
+## 5. Copy
 
-From this repository on the Mac (use your username):
+Copy the signer to the Pi from this repository on the Mac, with your own username.
 
 ```sh
 scp -r pi you@openfrost.local:openfrost
 scp target/pi/aarch64-unknown-linux-gnu/release/signer-pi you@openfrost.local:openfrost/
 ```
 
-## 6. Run the setup
+## 6. Install
+
+Run the setup on the Pi, then restart it.
 
 ```sh
 ssh you@openfrost.local
@@ -66,37 +69,39 @@ sudo reboot
 ```
 
 The setup installs the signer and its USB serial port, and adds the signer's settings to
-`config.txt` (it keeps the old file as `config.txt.before-openfrost`). After the reboot Wi-Fi is
-off, so SSH no longer reaches the Pi. That is expected.
+`config.txt`. It keeps the old file as `config.txt.before-openfrost`. After the restart Wi-Fi is
+off, so SSH no longer reaches the Pi, and that is expected.
 
-Wi-Fi and Bluetooth are off by default, so a share has no radio to leave by; that is your call to change (delete the two `disable-` lines in `config.txt`).
+Wi-Fi and Bluetooth are off by default, so a share has no radio to leave by, and you decide
+whether to turn them back on by deleting the two `disable-` lines in `config.txt`.
 
-## 7. First start
+## 7. Password
 
-The screen says **New signer**. The controls:
+The screen says **New signer**. These are the controls.
 
-| Control              | Does                                                                |
-| -------------------- | ------------------------------------------------------------------- |
-| **A** (button)       | Yes. To confirm, hold it until the bar fills: 2 seconds, 6 to erase |
-| **B** (button)       | No, or back                                                         |
-| Joystick, pushed     | Move, or scroll a long screen                                       |
-| Joystick, pressed in | Pick the highlighted letter or word                                 |
+| Control              | Action                                                                    |
+| -------------------- | ------------------------------------------------------------------------- |
+| **A** (button)       | Says yes. To confirm, hold it until the bar fills, for 2 seconds or 6 to erase |
+| **B** (button)       | Says no, or goes back                                                     |
+| Joystick, pushed     | Moves the highlight, or scrolls a long screen                             |
+| Joystick, pressed in | Picks the highlighted letter or word                                      |
 
 1. Press A to go on.
-2. Choose a device password. Move to a character and press the joystick in to type it. B
-   deletes the last one. Press A when you are done.
-3. Type it again.
+2. Choose a device password. Move to a character and press the joystick in to type it. B deletes
+   the last character. Press A when the password is complete.
+3. Type the password again.
 
 The screen says **Ready**. From now on the signer asks for its device password every time it
 starts. The device password unlocks this signer's shares on this card. It isn't part of any
 backup and changes no keys. If you forget it, restore the shares from their backup words.
 
-## 8. Plug it into the Mac
+## 8. Mac
 
-Plug the micro-USB cable into the Pi's **USB** port (the one nearer the middle of the board, not
-PWR IN) and into the Mac. The Pi takes its power from the Mac through it.
+Plug the micro-USB cable into the Pi's **USB** port, which is the one nearer the middle of the
+board, not PWR IN. Plug the other end into the Mac. The Pi takes its power from the Mac through
+the cable.
 
-To check the Mac sees the signer:
+These commands check that the Mac sees the signer.
 
 ```sh
 ls /dev/cu.usbmodem*
@@ -104,47 +109,46 @@ ioreg -p IOUSB -l | grep -A3 '"FROST Signer"'
 ```
 
 A new `cu.usbmodem` port appears, and the USB device is named **FROST Signer**, made by
-**OpenFROST**. The Frostsnap app (built from the Signer Protocol branch) finds it by that name.
-If the app is too old, the signer says so after 5 seconds.
+**OpenFROST**. The Frostsnap app (built from the Signer Protocol branch) finds the signer by that
+name. If the app is too old, the signer shows that after 5 seconds.
 
-## Never copy the card
+## Copies
 
-Never copy this SD card, or put it in another Pi: a signer started from a copy can be led to sign
+Never copy this SD card, or put it in another Pi. A signer started from a copy can be led to sign
 twice with one nonce, which gives its share away. The card is bound to its board, so in another
-Pi it says **Another board's card**. To move a share, restore it from its backup words onto a
-new signer.
+Pi it shows **Wrong board**. To move a share, restore it from its backup words onto a new signer.
 
-## If something goes wrong
+## Troubleshooting
 
-- **The signer stops with an error.** It shows the error. Press A or B and it starts again.
-- **Forgot the device password.** At the password screen, press B with nothing typed. The
-  signer offers to erase itself: hold A for 6 seconds. Then restore the shares from their backup
+- **The signer stops with an error.** It shows the error. Press A or B to start it again.
+- **The device password is forgotten.** At the password screen, press B with nothing typed. The
+  signer offers to erase itself. Hold A for 6 seconds, then restore the shares from their backup
   words.
-- **To read the logs, or update the signer,** turn Wi-Fi back on for a while: put the SD card in
-  the Mac, open the `bootfs` volume, and put a `#` in front of `dtoverlay=disable-wifi` in
-  `config.txt`. Start the Pi, then:
+- **You want to read the logs, or update the signer.** Turn Wi-Fi back on for a while. Put the SD
+  card in the Mac, open the `bootfs` volume, and put a `#` in front of `dtoverlay=disable-wifi` in
+  `config.txt`. Start the Pi and read the logs with these commands.
 
   ```sh
   ssh you@openfrost.local
   journalctl -b -u openfrost-signer -u openfrost-usb-gadget
   ```
 
-  To update, copy the new binary over as in step 5, then
-  `sudo install -m 0755 ~/openfrost/signer-pi /usr/local/bin/signer-pi` and reboot. Take the `#`
-  out again when you are done.
+  To update, copy the new binary over as in step 5, run
+  `sudo install -m 0755 ~/openfrost/signer-pi /usr/local/bin/signer-pi` and restart the Pi. Take
+  the `#` out again when you are finished.
 
-## First checks on new hardware
+## Checks
 
-The code was built and tested without the board. These are the things only the board can
-confirm:
+The code was built and tested without the board. Only the board can confirm these things.
 
-1. **The screen.** The picture is upright (title at the top, joystick on the left), not
-   shifted, and the colours are right (the title bar is dark teal, "Ready." is green). If it is
-   upside down or shifted by 80 pixels, try `Rotation::Deg180` in `Screen::open` in
-   `crates/signer-pi/src/hardware.rs`; if the colours are inverted, drop `invert_colors`.
-2. **The buttons.** A confirms and B says no. If they are swapped, swap their pins in
+1. **The screen.** The picture is upright, with the title at the top and the joystick on the
+   left. It isn't shifted, and the colours are right, with a dark teal title bar and a green
+   "Ready." If it is upside down or shifted by 80 pixels, try `Rotation::Deg180` in `Screen::open`
+   in `crates/signer-pi/src/hardware.rs`. If the colours are inverted, remove `invert_colors`.
+2. **The buttons.** A confirms and B refuses. If they are swapped, swap their pins in
    `crates/signer-pi/src/bonnet.rs`. Check that the joystick directions match the screen.
 3. **The USB port.** `ioreg` on the Mac shows FROST Signer from OpenFROST, with the board's serial
-   number. If not: `journalctl -b -u openfrost-usb-gadget` (with Wi-Fi on) says why.
-4. **The signer starts.** It asks for a device password, not "Stopped". If it says it couldn't
-   lock its memory, the unit's `LimitMEMLOCK=infinity` didn't apply.
+   number. If the Mac doesn't show the signer, `journalctl -b -u openfrost-usb-gadget` (with
+   Wi-Fi on) gives the reason.
+4. **The start.** The signer asks for a device password and doesn't show "Stopped". If it reports
+   that it couldn't lock its memory, the unit's `LimitMEMLOCK=infinity` didn't apply.
