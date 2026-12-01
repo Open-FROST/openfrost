@@ -11,7 +11,7 @@
 
 FROST lets a Bitcoin wallet split one Taproot key across several signers, so that any *t* of *n* can sign. Today, a [Frostsnap](https://github.com/frostsnap/frostsnap) wallet works only with Frostsnap hardware. Open FROST works toward an open ecosystem, where signers from many makers (hardware and software) hold the shares of one wallet. People mix brands in multisig today, and they should be able to do the same with FROST.
 
-Open FROST is not a company and won't become one. It doesn't compete with Frostsnap. It builds on Frostsnap's MIT-licensed code, sends improvements upstream, and keeps everything open.
+Open FROST builds on the pioneering work of Frostsnap's MIT-licensed code, with the goal of an open-standard, multi-vendor FROST ecosystem.
 
 ## What's here
 
