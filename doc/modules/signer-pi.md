@@ -61,16 +61,17 @@ and A uses the words; `frost_backup`'s checksum catches a wrong word, and the re
 2. `startup::unlock_or_create`: a new signer is set up with a device password typed twice; an
    existing one asks for it. A card from another board, a damaged one, or one whose password is
    forgotten (B with nothing typed) can be erased after a 6-second hold.
-3. `serve` runs the session. After an erase the process exits and systemd starts it again, as a
+3. `serve` shows the ready screen and runs the session. After an erase the process exits and systemd starts it again, as a
    new signer, as Frostsnap devices restart. If the screen or buttons fail, or the link fails,
    the error is shown until a button is pressed, and the signer starts again.
 
 ## The serial link
 
 `/dev/ttyGS0`, opened non-blocking and raw (no echo, `CLOCAL`). When the host goes, the tty hangs
-up; the link closes it and opens it again on the next read, without spinning. Writes with no
-host are dropped, and a frame cut short is never finished on a new host: the app starts over
-with magic bytes anyway.
+up; the link closes it and opens it again on the next read, without spinning. A frame that can't
+reach the host whole (no host, a hang-up, or a host that reads nothing for 2 seconds) is
+reported as `TimedOut`: the rest of it is dropped, and the session starts over and sends nothing
+until the app's magic bytes, so no frame is ever written onto the end of half a frame.
 
 ## Tests
 
