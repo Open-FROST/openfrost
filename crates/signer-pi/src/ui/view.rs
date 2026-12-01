@@ -1,4 +1,4 @@
-//! What is on screen, and what the buttons do to it.
+//! This module holds what is on screen, and how the buttons change it.
 
 use crate::entry::password::{PasswordEntry, PasswordOutcome};
 use crate::entry::words::{BackupEntry, Outcome};
@@ -12,7 +12,7 @@ use std::time::Duration;
 use zeroize::Zeroizing;
 
 /// The longest the buttons may go unread during a hold. The session reads them every 10 ms or
-/// so; a longer gap (a slow write, say) restarts the hold.
+/// so, and a longer gap (a slow write, say) restarts the hold.
 const MAX_UNREAD: Duration = Duration::from_millis(100);
 /// The steps a hold's progress bar is drawn in: enough to look smooth, few enough to redraw.
 const PROGRESS_STEPS: u32 = 30;
@@ -21,7 +21,7 @@ const READ_ON: &str = "Push down to read on";
 /// The footer of a page either button closes.
 const CLOSE: &str = "Press A or B when done";
 
-/// What the user did that answers what is on screen.
+/// The user's action that answers what is on screen.
 #[derive(Debug)]
 pub enum Reply {
     Confirm,

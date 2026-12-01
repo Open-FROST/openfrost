@@ -1,4 +1,5 @@
-//! The state directory: everything a signer keeps, encrypted at rest under its device password.
+//! The state directory holds everything a signer keeps, encrypted at rest under its device
+//! password.
 //!
 //! | File        | Holds                                                    | Sealed |
 //! | ----------- | -------------------------------------------------------- | ------ |
@@ -29,8 +30,8 @@ use std::sync::Arc;
 const HEADER_FILE: &str = "header";
 const SECRET_FILE: &str = "secret";
 const TEMP_SUFFIX: &str = ".tmp";
-/// How many nonce streams the signer keeps. Frostsnap firmware keeps at least 8; the app asks
-/// for 4 per signer.
+/// This is how many nonce streams the signer keeps. Frostsnap firmware keeps at least 8, and the
+/// app asks for 4 per signer.
 pub const NONCE_SLOTS: usize = 8;
 
 /// What a state directory is sealed to besides its device password. On a Raspberry Pi it is the
@@ -45,6 +46,7 @@ impl Binding {
         Binding(Vec::new())
     }
 
+    /// `new` binds a state directory to `id`, such as a board's serial number.
     pub fn new(id: Vec<u8>) -> Self {
         Binding(id)
     }
@@ -73,6 +75,9 @@ impl StateDir {
         Self::create_with_rng(path, password, binding, &mut rand::rngs::OsRng)
     }
 
+    /// `create_with_rng` makes a new state directory like [`StateDir::create_bound`], with its
+    /// salt and device secret drawn from `rng`. A test uses it to learn those secrets and check
+    /// that none of them reaches the disk in plain text.
     pub fn create_with_rng(
         path: &Path,
         password: &str,
@@ -133,10 +138,12 @@ impl StateDir {
         })
     }
 
+    /// This is where the state directory is.
     pub fn path(&self) -> &Path {
         self.sealer.dir()
     }
 
+    /// This is the device secret sealed in the directory, which the signer's keys come from.
     pub fn device_secret(&self) -> &DeviceSecret {
         &self.secret
     }
@@ -206,6 +213,7 @@ fn erase_files(path: &Path) -> io::Result<()> {
 /// Why a state directory didn't open.
 #[derive(Debug)]
 pub enum OpenError {
+    /// The device password is wrong.
     WrongPassword,
     /// The directory is bound to another board: its card was moved, or copied.
     OtherBoard,
@@ -213,8 +221,10 @@ pub enum OpenError {
     InUse,
     /// `file` was changed, cut short or replaced since this signer wrote it.
     Corrupt {
+        /// This is the name of the damaged file.
         file: String,
     },
+    /// Reading or locking the directory failed.
     Io(io::Error),
 }
 

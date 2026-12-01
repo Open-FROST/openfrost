@@ -12,6 +12,8 @@ use frostsnap_core::Versioned;
 use std::sync::Arc;
 use zeroize::Zeroizing;
 
+/// A `FileNonceSlot` is one of `frostsnap_core`'s nonce slots, kept in a sealed file in the state
+/// directory.
 pub struct FileNonceSlot {
     sealer: Arc<Sealer>,
     name: String,
@@ -40,7 +42,7 @@ impl FileNonceSlot {
         })
     }
 
-    /// Seals `value` to disk; an unused slot is written as `None`.
+    /// Seals `value` to disk. An unused slot is written as `None`.
     fn write(&self, value: &Option<Versioned<SecretNonceSlot>>) -> std::io::Result<()> {
         let plaintext = bincode::encode_to_vec(value, bincode::config::standard())
             .map_err(std::io::Error::other)?;

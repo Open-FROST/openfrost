@@ -1,6 +1,6 @@
-//! `signer-pi`: the OpenFROST reference signer on a Raspberry Pi Zero 2 W with Adafruit's 1.3"
-//! TFT Bonnet, serving the Frostsnap app over the USB gadget's serial port. systemd starts it
-//! at boot (see `pi/` in the repository) and again whenever it ends: after an erase, it starts
+//! `signer-pi` is the OpenFROST reference signer on a Raspberry Pi Zero 2 W with Adafruit's 1.3"
+//! TFT Bonnet. It serves the Frostsnap app over the USB gadget's serial port. systemd starts it
+//! at boot (see `pi/` in the repository) and again whenever it ends, so after an erase it starts
 //! as a new signer.
 
 use std::process::ExitCode;

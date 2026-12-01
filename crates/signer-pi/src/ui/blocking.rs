@@ -1,5 +1,5 @@
-//! Screens that wait for the user, for before the signer serves the app: the device password,
-//! and the questions around it. Nothing else is listening then, so they can block.
+//! These screens wait for the user before the signer serves the app. They ask for the device
+//! password and the questions around it. Nothing else is listening then, so they can block.
 
 use super::view::{Reply, View};
 use super::PiUi;

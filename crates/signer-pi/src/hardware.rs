@@ -1,9 +1,9 @@
-//! The bonnet on a Raspberry Pi: Adafruit's 1.3" Color TFT Bonnet (product 4506). The ST7789
-//! screen is on SPI0 with chip select CE0; the buttons are on GPIO lines, read through the GPIO
-//! character device. The pins are in [`crate::bonnet`].
+//! This module drives the bonnet on a Raspberry Pi, Adafruit's 1.3" Color TFT Bonnet (product
+//! 4506). The ST7789 screen is on SPI0 with chip select CE0, and the buttons are on GPIO lines,
+//! read through the GPIO character device. The pins are in [`crate::bonnet`].
 //!
-//! The buttons pull their pins low when pressed. `config.txt` turns on the pull-ups at boot,
-//! and the backlight (GPIO 26), so nothing here needs to.
+//! The buttons pull their pins low when pressed. `config.txt` turns on the pull-ups and the
+//! backlight (GPIO 26) at boot, so this module sets neither.
 
 use crate::bonnet::{BUTTON_PINS, DC_PIN};
 use crate::input::{Buttons, Pressed};
@@ -41,6 +41,8 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// `open` starts the screen over spidev, with its data/command pin from the GPIO character
+    /// device.
     pub fn open() -> io::Result<Self> {
         let mut spi = SpidevDevice::open(SPI_DEVICE).map_err(|e| about(SPI_DEVICE, e))?;
         let options = SpidevOptions::new()
@@ -95,6 +97,7 @@ pub struct Bonnet {
 }
 
 impl Bonnet {
+    /// `open` takes the buttons' GPIO lines as inputs.
     pub fn open() -> io::Result<Self> {
         let mut chip = Chip::new(GPIO_CHIP).map_err(|e| about(GPIO_CHIP, e))?;
         let pins: Vec<u32> = BUTTON_PINS.iter().map(|(_, pin)| *pin).collect();

@@ -1,5 +1,5 @@
-//! The laptop's serial ports: listing them for the user to pick from, the link over one at the
-//! app's line settings, and the port each signer used last.
+//! This module handles the laptop's serial ports. It lists them for the user to pick from, opens
+//! the link over one at the app's line settings, and remembers the port each signer used last.
 
 use serialport::{DataBits, FlowControl, Parity, SerialPortInfo, SerialPortType, StopBits};
 use signer_core::transport::Transport;
@@ -19,6 +19,7 @@ const MACOS_CALL_OUT: &str = "/dev/cu.";
 /// A serial port the user can pick.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortInfo {
+    /// This is the port's path, such as `/dev/ttyUSB0` or `/dev/cu.usbserial-1`.
     pub path: String,
     /// The adapter's USB product string, where the system reports one.
     pub product: Option<String>,
@@ -26,8 +27,11 @@ pub struct PortInfo {
 
 /// Where the window gets serial ports: the laptop's own, or stand-ins in tests.
 pub trait Ports {
+    /// This is the link an opened port gives.
     type Port: Transport + Send + 'static;
+    /// `list` gives the serial ports the user can pick from.
     fn list(&self) -> Vec<PortInfo>;
+    /// `open` opens the port at `path` as a link to the app.
     fn open(&self, path: &str) -> io::Result<Self::Port>;
 }
 
@@ -46,7 +50,7 @@ impl Ports for SerialPorts {
     }
 }
 
-/// The USB serial ports in `found`, sorted by path. macOS lists each adapter twice; only its
+/// The USB serial ports in `found`, sorted by path. macOS lists each adapter twice, and only its
 /// call-out port (`/dev/cu.*`), which never waits for a carrier, is kept.
 pub fn usb_ports(found: Vec<SerialPortInfo>) -> Vec<PortInfo> {
     let mut ports: Vec<PortInfo> = found
@@ -68,11 +72,13 @@ pub fn usb_ports(found: Vec<SerialPortInfo>) -> Vec<PortInfo> {
     ports
 }
 
-/// The link to the app over a serial port: the app's 19200 baud, 8 data bits, no parity, one
-/// stop bit, no flow control. Opened exclusively, so nothing else on the laptop can use it.
+/// `SerialLink` is the link to the app over a serial port, at the app's 19200 baud, 8 data bits,
+/// no parity, one stop bit and no flow control. It is opened exclusively, so nothing else on the
+/// laptop can use it.
 pub struct SerialLink(Box<dyn serialport::SerialPort>);
 
 impl SerialLink {
+    /// `open` opens the port at `path` with the app's line settings.
     pub fn open(path: &str) -> io::Result<Self> {
         let port = serialport::new(path, frostsnap_comms::BAUDRATE)
             .data_bits(DataBits::Eight)

@@ -1,16 +1,21 @@
-//! The device password: chosen twice for a new signer, entered to unlock one.
+//! This module holds the device password forms. The user chooses the device password twice for
+//! a new signer, and enters it to unlock one.
 
 use super::{forget_text, problem, GAP};
 use eframe::egui::{Button, Id, Key, Label, TextEdit, Ui};
 use zeroize::{Zeroize, Zeroizing};
 
+/// This is the note on the setup form, which says what the device password is and isn't.
 pub const PASSWORD_NOTE: &str = "The device password unlocks this signer's shares on this \
 laptop. It isn't part of any backup and changes no keys. If you forget it, restore the shares \
 from their backup words.";
 
+/// A `PasswordForm` holds what the user typed into a device password form.
 #[derive(Default)]
 pub struct PasswordForm {
+    /// This is the device password field.
     pub password: Zeroizing<String>,
+    /// This is the second field, where a new device password is typed again.
     pub again: Zeroizing<String>,
     /// Why the last try failed.
     pub problem: Option<String>,

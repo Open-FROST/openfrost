@@ -1,5 +1,5 @@
-//! What the signer shows, shared by the session's thread, which puts screens up through
-//! [`SignerUi`], and the window, which draws them and hands back the user's answers.
+//! This module holds what the signer shows. The session's thread puts screens up through
+//! [`SignerUi`], and the window draws them and hands back the user's answers.
 //!
 //! Every screen gets a new number. An answer names the screen it was given on and counts only
 //! while that screen is up, so a click meant for one prompt can never answer the next.
@@ -12,19 +12,31 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 /// A screen of the signer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Screen {
-    /// The idle screen: the signer, its cable, and its status.
+    /// This is the idle screen, with the signer, its cable and its status.
     Home,
+    /// The app is naming the signer, with this name so far.
     NamePreview(String),
+    /// The user compares the keygen check code.
     KeygenCheck(KeygenSummary),
+    /// The user confirms what they are signing.
     Sign(SignSummary),
+    /// The user compares an address with the app.
     VerifyAddress(AddressSummary),
+    /// The signer asks whether to show the backup of the key with this name.
     RevealBackup(String),
+    /// The signer shows a backup to write down.
     ShowBackup(BackupWords),
+    /// The user enters the backup of the key with this name, to check it.
     CheckBackup(String),
+    /// The signer says whether the backup the user entered matched.
     BackupChecked(bool),
+    /// The user enters a backup to restore a share from.
     EnterBackup,
+    /// The signer says which share it restored.
     BackupSaved(RestoredSummary),
+    /// The user confirms erasing the signer.
     ConfirmErase,
+    /// The signer tells the user to update the Frostsnap app.
     AppTooOld,
 }
 
@@ -62,7 +74,9 @@ impl Screen {
 /// The screen that is up, and its number.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
+    /// This is the screen's number. Every new screen gets a new one.
     pub number: u64,
+    /// This is the screen itself.
     pub screen: Screen,
     /// The user has answered it, and the session hasn't put up the next screen yet.
     pub answered: bool,
@@ -117,6 +131,7 @@ impl Prompts {
         }
     }
 
+    /// This is the screen that is up now.
     pub fn shown(&self) -> Shown {
         self.state().shown.clone()
     }
@@ -164,10 +179,11 @@ impl Prompts {
     }
 }
 
-/// The [`SignerUi`] the session drives: each prompt is a screen in [`Prompts`].
+/// `LaptopUi` is the [`SignerUi`] the session drives. Each prompt is a screen in [`Prompts`].
 pub struct LaptopUi(Prompts);
 
 impl LaptopUi {
+    /// `new` puts the session's prompts up in `prompts`.
     pub fn new(prompts: Prompts) -> Self {
         LaptopUi(prompts)
     }

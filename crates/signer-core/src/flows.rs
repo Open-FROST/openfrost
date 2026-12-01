@@ -1,9 +1,9 @@
-//! What the signer does with each message from the app, mirroring Frostsnap firmware's main loop
-//! (`device/src/esp32_run.rs`): which `frostsnap_core` call it makes, what it shows the user,
-//! and what it sends back.
+//! The flows decide what the signer does with each message from the app, mirroring Frostsnap
+//! firmware's main loop (`device/src/esp32_run.rs`). They choose which `frostsnap_core` call to
+//! make, what to show the user, and what to send back.
 //!
-//! Nothing is signed, acked, shown or saved for the app without the user's answer on the signer:
-//! each prompt keeps the `frostsnap_core` phase it needs, and only a matching answer moves it on.
+//! Nothing is signed, acked, shown or saved for the app without the user's answer on the signer.
+//! Each prompt keeps the `frostsnap_core` phase it needs, and only a matching answer moves it on.
 
 mod backup;
 
@@ -26,6 +26,7 @@ use std::io;
 // Actions live only until the session acts on them, so boxing the common variant buys nothing.
 #[allow(clippy::large_enum_variant)]
 pub enum Action {
+    /// The session sends this body to the app, once the app has acked the signer.
     Send(DeviceSendBody),
     /// The user confirmed erasing the signer: call [`Flows::erase`].
     Erase,
@@ -43,6 +44,8 @@ enum Prompt {
     Erase,
 }
 
+/// `Flows` holds the signer, its screen and the prompt on screen. It turns each message from the
+/// app into `frostsnap_core` calls, prompts and replies.
 pub struct Flows<U> {
     signer: Signer,
     ui: U,
@@ -57,6 +60,7 @@ pub struct Flows<U> {
 const NONCES_PER_POLL: usize = 8;
 
 impl<U: SignerUi> Flows<U> {
+    /// `new` sets up the flows for `signer`, with prompts shown on `ui`.
     pub fn new(signer: Signer, ui: U) -> Self {
         Flows {
             signer,
@@ -67,10 +71,12 @@ impl<U: SignerUi> Flows<U> {
         }
     }
 
+    /// This is the signer's device id.
     pub fn device_id(&self) -> DeviceId {
         self.signer.device_id()
     }
 
+    /// This is the signer's screen and input.
     pub fn ui(&mut self) -> &mut U {
         &mut self.ui
     }

@@ -1,4 +1,4 @@
-//! The link to the app: the USB serial gadget's tty, `/dev/ttyGS0`, as a [`Transport`].
+//! The link to the app is the USB serial gadget's tty, `/dev/ttyGS0`, used as a [`Transport`].
 //!
 //! The port comes and goes with the cable. When the host goes, the tty hangs up, and the link
 //! opens it again when it next reads. A frame that can't reach the host whole is reported as
@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 /// gone, or hung: what is left of the frame is dropped.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// A `SerialLink` is the USB gadget's tty as the session's [`Transport`]. It opens the tty again
+/// after the host hangs up.
 pub struct SerialLink {
     path: PathBuf,
     port: Option<File>,
@@ -87,10 +89,10 @@ impl Transport for SerialLink {
         }
     }
 
-    /// Writes the frame whole, or says it didn't get through (`TimedOut`): no host is there, or
-    /// it stopped reading partway. Once part of a frame is lost, the rest is dropped and the port
-    /// closed, so no later frame is written onto the end of half a frame; the session starts
-    /// over.
+    /// Writes the frame whole, or says it didn't get through (`TimedOut`) because no host is
+    /// there or it stopped reading partway. Once part of a frame is lost, the rest is dropped and
+    /// the port closed, so no later frame is written onto the end of half a frame. The session
+    /// then starts over.
     fn write_all(&mut self, mut bytes: &[u8]) -> io::Result<()> {
         let deadline = Instant::now() + WRITE_TIMEOUT;
         let Some(port) = self.port() else {

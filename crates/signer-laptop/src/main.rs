@@ -1,4 +1,5 @@
-//! `signer-laptop`: the OpenFROST laptop signer, talking to the Frostsnap app over a serial cable.
+//! `signer-laptop` is the OpenFROST laptop signer. It talks to the Frostsnap app over a serial
+//! cable.
 
 use eframe::egui;
 use signer_laptop::app::{App, TITLE};

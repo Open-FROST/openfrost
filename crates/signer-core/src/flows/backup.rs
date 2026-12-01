@@ -1,4 +1,5 @@
-//! The backup flows: showing a share's backup, checking it, and restoring a share from one.
+//! These are the backup flows. They show a share's backup, check it, and restore a share from
+//! one.
 
 use super::{debug, misc, Action, Flows, Prompt};
 use crate::summary;

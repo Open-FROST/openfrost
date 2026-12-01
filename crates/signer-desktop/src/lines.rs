@@ -1,4 +1,4 @@
-//! What the user types, read on a thread of its own.
+//! This module reads what the user types, on a thread of its own.
 
 use nix::sys::termios::{tcflush, FlushArg};
 use std::fs::File;

@@ -1,22 +1,28 @@
-//! The command line.
+//! This module parses the command line.
 
 use std::path::PathBuf;
 
+/// This is the usage text that `--help` prints.
 pub const USAGE: &str = "\
 signer-laptop [--state <dir>]
 
   --state <dir>  Use <dir> as the signer's state directory, in place of this laptop's app data.";
 
+/// `Args` is the parsed command line.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Args {
     /// Run the signer, on `state` or the default state directory.
     Run {
+        /// This is the state directory `--state` named, if it named one.
         state: Option<PathBuf>,
     },
+    /// Print the usage text.
     Help,
 }
 
 impl Args {
+    /// `parse` reads the arguments after the program's name. An unknown argument is an error,
+    /// with the usage text.
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
         let mut state = None;
         let mut args = args.into_iter();

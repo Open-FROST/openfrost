@@ -1,11 +1,12 @@
-//! Text for the screen: app text made inert, lines wrapped to fit, long codes grouped.
+//! This module prepares text for the screen. It makes app text inert, wraps lines to fit, and
+//! groups long codes.
 
 /// What stands in for a character the screen won't show as it is.
 pub const NOT_SHOWN: char = '?';
 
 /// Text from the app, made safe to show: only characters the font draws as themselves stay.
-/// Controls, which could start lines; invisible and bidirectional marks, which could hide or
-/// reorder text; and anything the font lacks all become [`NOT_SHOWN`], so nothing is hidden.
+/// Controls could start lines, and invisible and bidirectional marks could hide or reorder text.
+/// They become [`NOT_SHOWN`], and so does anything the font lacks, so nothing is hidden.
 pub fn inert(text: &str) -> String {
     text.chars()
         .map(|c| if drawable(c) { c } else { NOT_SHOWN })

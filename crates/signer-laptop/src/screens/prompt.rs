@@ -1,5 +1,5 @@
-//! The session's prompts: what the signer is about to do, and the user's answer. Each prompt
-//! arms itself [`ARM_DELAY`] after it first shows, and its buttons and fields are its own, so
+//! This module draws the session's prompts, which say what the signer is about to do and take
+//! the user's answer. Each prompt arms itself [`ARM_DELAY`] after it first shows, and its buttons and fields are its own, so
 //! nothing meant for an earlier screen can answer it.
 
 use super::backup::{self, WordPicker};
@@ -20,6 +20,8 @@ const MAINNET: &str = "bitcoin";
 const ERASE_WORD: &str = "erase";
 const CHECK_CODE_SIZE: f32 = 32.0;
 
+/// `PromptView` draws the prompt that is up, and keeps what it needs between frames. That is when
+/// the prompt first showed, the backup words typed so far, and the name typed to confirm an erase.
 #[derive(Default)]
 pub struct PromptView {
     seen: Option<Seen>,

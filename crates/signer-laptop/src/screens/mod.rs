@@ -1,5 +1,6 @@
-//! The window's screens. Each draws into a [`Ui`] and reports what the user did. The state they
-//! act on lives with the caller, so each screen can be tested on its own.
+//! These modules draw the window's screens. Each draws into a [`Ui`] and reports the user's
+//! action. The state a screen acts on lives with its caller, so each screen can be tested on its
+//! own.
 
 pub mod backup;
 pub mod home;
@@ -18,11 +19,12 @@ pub const ARM_DELAY: Duration = Duration::from_millis(600);
 const BUTTON_ROW: f32 = 48.0;
 const GAP: f32 = 8.0;
 
-/// What the user did on a screen of the session's.
+/// A `Reply` is the user's action on one of the session's screens.
 #[derive(Debug, PartialEq)]
 pub enum Reply {
+    /// The user answered the prompt.
     Answer(Answer),
-    /// Closed a screen that only told them something.
+    /// The user closed a screen that only told them something.
     Close,
 }
 

@@ -1,5 +1,7 @@
-//! The OpenFROST reference signer on a desktop, for development. Not for real funds: a share on
-//! the same computer as the Frostsnap app defeats the threshold.
+//! This crate is the OpenFROST reference signer on a desktop, for development. Never use it for
+//! real funds, because a share on the same computer as the Frostsnap app defeats the threshold.
+
+#![warn(missing_docs)]
 
 pub mod args;
 mod lines;

@@ -1,5 +1,5 @@
-//! A page: a title and lines of text that already fit the screen, scrolled if there are more
-//! than fit at once.
+//! A page is a title and lines of text that already fit the screen. It scrolls if it has more
+//! lines than fit at once.
 
 use super::text::{group, inert, wrap_exact, wrap_words};
 use zeroize::Zeroize;
@@ -15,28 +15,37 @@ const GROUPS_PER_LINE: usize = (COLUMNS + 1) / (GROUP + 1);
 /// How a line is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
+    /// The line is the signer's own plain text, in white.
     Plain,
-    /// What the user checks: names, amounts, codes, words.
+    /// The line is something the user checks, such as a name, an amount, a code or a word.
     Strong,
-    /// Labels and asides.
+    /// The line is a label or an aside.
     Dim,
+    /// The line is a warning, in red.
     Warn,
+    /// The line is good news, in green.
     Good,
 }
 
+/// A `Line` is one line of a page, already short enough for the screen.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
+    /// This is the line's text.
     pub text: String,
+    /// This is how the line is drawn.
     pub tone: Tone,
 }
 
+/// A `Page` is what one screen says, with a title and its lines.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
+    /// This is the title, which the title bar shows.
     pub title: String,
+    /// These are the body's lines, which scroll when there are more than fit.
     pub lines: Vec<Line>,
 }
 
-/// A page may hold a backup's words: they are wiped when it goes.
+/// A page may hold a backup's words, so they are wiped when it goes.
 impl Drop for Page {
     fn drop(&mut self) {
         for line in &mut self.lines {
@@ -46,6 +55,7 @@ impl Drop for Page {
 }
 
 impl Page {
+    /// `new` starts an empty page with `title`, made inert.
     pub fn new(title: &str) -> Self {
         Page {
             title: inert(title),
@@ -58,14 +68,17 @@ impl Page {
         self.prose(text, Tone::Plain)
     }
 
+    /// `note` adds the signer's own words as a dim label or aside, wrapped at spaces.
     pub fn note(self, text: &str) -> Self {
         self.prose(text, Tone::Dim)
     }
 
+    /// `warn` adds the signer's own words as a warning, wrapped at spaces.
     pub fn warn(self, text: &str) -> Self {
         self.prose(text, Tone::Warn)
     }
 
+    /// `good` adds the signer's own words as good news, wrapped at spaces.
     pub fn good(self, text: &str) -> Self {
         self.prose(text, Tone::Good)
     }
@@ -90,6 +103,7 @@ impl Page {
         self
     }
 
+    /// `gap` adds an empty line.
     pub fn gap(mut self) -> Self {
         self.lines.push(Line {
             text: String::new(),

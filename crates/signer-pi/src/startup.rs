@@ -1,5 +1,5 @@
-//! Before the signer serves the app: unlock its state with the device password, or set up a new
-//! signer. A card that won't open (another board's, a damaged one, or one whose password is
+//! This module runs before the signer serves the app. It unlocks the signer's state with the
+//! device password, or sets up a new signer. A card that won't open (another board's, a damaged one, or one whose password is
 //! forgotten) can be erased here, after a long hold, to start again.
 
 use crate::input::{Buttons, Clock};
@@ -12,8 +12,8 @@ use std::path::Path;
 
 const ERASE_HINT: &str = "Hold A 6 s to erase, B goes back";
 
-/// The signer's state, unlocked: from the device password the user types, or from a new signer
-/// set up now if there is none at `path`.
+/// `unlock_or_create` gives the signer's state, unlocked with the device password the user types.
+/// If there is no signer at `path`, it sets up a new one.
 pub fn unlock_or_create<D: Display, B: Buttons, C: Clock>(
     ui: &mut PiUi<D, B, C>,
     path: &Path,

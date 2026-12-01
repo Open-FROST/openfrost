@@ -1,5 +1,5 @@
-//! Drawing the pickers: a backup's share number, its words and their review, and the device
-//! password.
+//! This module draws the pickers. They take a backup's share number, its words and their
+//! review, and the device password.
 
 use super::draw::{self, Footer, Grid, BODY_LINES, LINE_PITCH, ON_HIGHLIGHT, PLAIN, STRONG, WARN};
 use super::frame::{Frame, WIDTH};
@@ -20,7 +20,7 @@ const PASSWORD_ROWS: usize = 5;
 /// The lines a key's name may take above the share number.
 const KEY_NAME_LINES: usize = 2;
 
-/// A backup being entered. `about` names the key whose backup it is, if the app said.
+/// A backup being entered. `about` names the key whose backup it is, when the app gives a name.
 pub fn backup(frame: &mut Frame, title: &str, about: Option<&str>, entry: &BackupEntry) {
     match entry.stage() {
         Stage::Index => index(frame, title, about, entry.index()),
@@ -143,6 +143,7 @@ fn review_line(entry: &BackupEntry, line: usize) -> String {
     }
 }
 
+/// `password` draws the device password typed so far, masked, over the grid of characters.
 pub fn password(frame: &mut Frame, title: &str, entry: &PasswordEntry) {
     draw::start(frame, title);
     draw::text(

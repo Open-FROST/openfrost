@@ -1,7 +1,8 @@
-//! `signer-desktop`: the OpenFROST reference signer as a development signer on a computer. It
+//! `signer-desktop` is the OpenFROST reference signer as a development signer on a computer. It
 //! serves the app over a pseudo-terminal and asks its questions in the terminal.
 //!
-//! Not for real funds: a share on the same computer as the Frostsnap app defeats the threshold.
+//! Never use it for real funds, because a share on the same computer as the Frostsnap app defeats
+//! the threshold.
 
 use anyhow::{bail, Context, Result};
 use nix::sys::termios::{tcgetattr, tcsetattr, LocalFlags, SetArg};

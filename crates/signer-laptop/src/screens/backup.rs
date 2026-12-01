@@ -1,4 +1,5 @@
-//! Backup words: showing them, and entering them with completion from the word list.
+//! This module shows backup words, and lets the user enter them with completion from the word
+//! list.
 
 use super::{choice, choice_if, forget_text, layout, problem, Reply, GAP};
 use crate::words::{BackupEntry, WordState};
@@ -45,6 +46,7 @@ pub fn show(ui: &mut Ui, backup: &BackupWords, armed: bool) -> Option<Reply> {
 /// A backup being typed, the word last in focus, and why the last try didn't decode.
 #[derive(Default)]
 pub struct WordPicker {
+    /// This is the backup typed so far.
     pub entry: BackupEntry,
     focus: Option<usize>,
     problem: Option<String>,
@@ -52,7 +54,7 @@ pub struct WordPicker {
 
 impl WordPicker {
     /// The share number, the 25 words and the completions for the word in focus. The acting
-    /// button works once every word is in; the words go to the session only if they decode.
+    /// button works once every word is in, and the words go to the session only if they decode.
     pub fn show(
         &mut self,
         ui: &mut Ui,

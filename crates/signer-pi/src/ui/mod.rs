@@ -1,4 +1,4 @@
-//! `PiUi`: the signer's screen and buttons, as `signer-core` asks for them.
+//! `PiUi` is the signer's screen and buttons, in the shape `signer-core` asks for.
 //!
 //! Each prompt replaces what is on screen. The buttons are read on every `poll`, which the
 //! session calls between reads from the app, so the signer keeps hearing the app while a
@@ -18,10 +18,13 @@ use std::io;
 use std::time::Duration;
 use view::{Reply, View};
 
-/// How long A is held to confirm, and to erase: Frostsnap's normal and long holds.
+/// This is how long A is held to confirm, Frostsnap's normal hold.
 pub const CONFIRM_HOLD: Duration = Duration::from_secs(2);
+/// This is how long A is held to erase, Frostsnap's long hold.
 pub const ERASE_HOLD: Duration = Duration::from_secs(6);
 
+/// `PiUi` is the [`SignerUi`] for the bonnet's screen and buttons, with a clock for holds and
+/// debouncing.
 pub struct PiUi<D, B, C> {
     display: D,
     buttons: B,
@@ -41,6 +44,7 @@ pub struct PiUi<D, B, C> {
 }
 
 impl<D: Display, B: Buttons, C: Clock> PiUi<D, B, C> {
+    /// `new` starts on the idle screen, with `display`, `buttons` and `clock`.
     pub fn new(display: D, buttons: B, clock: C) -> Self {
         PiUi {
             display,
@@ -57,8 +61,8 @@ impl<D: Display, B: Buttons, C: Clock> PiUi<D, B, C> {
         }
     }
 
-    /// Why the screen or buttons failed, if they have. A signer that can't show its user what
-    /// it does, or hear their answer, must stop.
+    /// `take_failure` gives the reason the screen or buttons failed, if they failed. A signer
+    /// that can't show its user what it is doing, or hear their answer, must stop.
     pub fn take_failure(&mut self) -> Option<io::Error> {
         self.failure.take()
     }
@@ -74,7 +78,7 @@ impl<D: Display, B: Buttons, C: Clock> PiUi<D, B, C> {
         self.set_view(View::ask(page, hint, hold));
     }
 
-    /// Reads the buttons, acts on what changed, and redraws if anything did.
+    /// Reads the buttons, acts on what changed, and redraws if anything changed.
     fn step(&mut self) -> io::Result<Option<Reply>> {
         let now = self.clock.now();
         let raw = self.buttons.read()?;

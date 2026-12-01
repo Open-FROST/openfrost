@@ -1,4 +1,4 @@
-//! The signer's session, on a thread of its own: the window never waits on the cable or the
+//! The signer's session runs on a thread of its own. The window never waits on the cable or the
 //! disk, and the session never waits on the window, even while it is hidden.
 
 use crate::prompts::{LaptopUi, Prompts};
@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
+/// This is the model the laptop signer announces.
 pub const MODEL: &str = "Laptop Signer";
 
 /// The laptop signer's `AnnounceSigner`.
@@ -30,6 +31,7 @@ pub fn announcement() -> SignerAnnouncement {
 /// What the home screen shows about the running signer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
+    /// This is the name the signer has saved, if it has one.
     pub name: Option<String>,
     /// The app has acked the signer since the handshake last started.
     pub connected: bool,
@@ -40,8 +42,8 @@ pub struct Status {
 pub enum Ended {
     /// The user locked the signer, or closed the window.
     Stopped,
-    /// The user erased the signer from the app. Its link is closed; the signer that takes its
-    /// place opens the port again.
+    /// The user erased the signer from the app. Its link is closed, and the signer that takes
+    /// its place opens the port again.
     Erased,
 }
 
@@ -81,10 +83,12 @@ impl Engine {
         }
     }
 
+    /// This is the running signer's device id.
     pub fn device_id(&self) -> DeviceId {
         self.id
     }
 
+    /// This is the signer's name and whether the app is connected, as of the session's last step.
     pub fn status(&self) -> Status {
         self.status
             .lock()

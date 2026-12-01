@@ -1,5 +1,5 @@
-//! The window: the device password, then the running signer. Locking, by hand or after
-//! [`IDLE_LOCK`] without use, stops the signer and asks for the device password again.
+//! The window asks for the device password, then shows the running signer. Locking, by hand or
+//! after [`IDLE_LOCK`] without use, stops the signer and asks for the device password again.
 
 mod running;
 
@@ -15,13 +15,16 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
+/// This is the window's title.
 pub const TITLE: &str = "OpenFROST Signer";
+/// This is how long the signer runs without input in the window before it locks itself.
 pub const IDLE_LOCK: Duration = Duration::from_secs(10 * 60);
 const MARGIN: f32 = 16.0;
 const ERASED: &str =
     "The signer is erased. Choose a device password for the new signer that takes its place.";
 const LOCKED_IDLE: &str = "The signer locked itself after a while without use.";
 
+/// `App` is the laptop signer's window. It holds the password forms or the running signer.
 pub struct App<P: Ports> {
     ports: P,
     state_dir: PathBuf,
@@ -43,6 +46,8 @@ struct Gate {
 }
 
 impl<P: Ports> App<P> {
+    /// `new` opens on the setup form when there is no signer at `state_dir`, and on the unlock
+    /// form when there is one. It takes serial ports from `ports`.
     pub fn new(ports: P, state_dir: PathBuf) -> Self {
         let phase = Phase::Gate(Gate::new(!state_dir.exists(), None));
         App {
@@ -59,8 +64,8 @@ impl<P: Ports> App<P> {
         self
     }
 
-    /// Moves the window on: a signer unlocked, a session that ended, a signer left idle. Runs
-    /// before every frame, and while the window is hidden.
+    /// Moves the window on after a signer is unlocked, a session ends, or a signer is left idle.
+    /// It runs before every frame, and while the window is hidden.
     pub fn tick(&mut self, ctx: &Context) {
         if let Some(opened) = self.finished_job() {
             return self.opened(opened, ctx);
@@ -76,6 +81,7 @@ impl<P: Ports> App<P> {
         }
     }
 
+    /// `show` draws the window's current screen into `ui`.
     pub fn show(&mut self, ui: &mut Ui) {
         let frame = egui::Frame::central_panel(ui.style()).inner_margin(MARGIN);
         let lock = frame.show(ui, |ui| match &mut self.phase {

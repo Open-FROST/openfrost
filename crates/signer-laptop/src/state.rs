@@ -1,5 +1,5 @@
-//! The signer's state directory: where it lives, and creating or unlocking it. Both take about a
-//! second, to derive the key from the device password (Argon2id, 64 MiB), so the window runs them
+//! This module says where the signer's state directory lives, and creates or unlocks it. Both
+//! take about a second, to derive the key from the device password (Argon2id, 64 MiB), so the window runs them
 //! as a [`Job`].
 
 use signer_core::signer::Signer;
@@ -18,7 +18,9 @@ const XDG_DEFAULT_DATA: &str = ".local/share";
 
 /// The signer, unlocked, and anything the user should know about its state directory.
 pub struct Opened {
+    /// This is the unlocked signer.
     pub signer: Signer,
+    /// This is a warning for the home screen, such as a state directory Time Machine may back up.
     pub warning: Option<String>,
 }
 
@@ -93,7 +95,7 @@ fn opened(state: StateDir) -> Result<Opened, String> {
 }
 
 /// Restoring a signer's state from a backup can make it sign twice with one nonce, which gives
-/// its share away. On macOS the state directory is excluded from Time Machine; elsewhere the
+/// its share away. On macOS the state directory is excluded from Time Machine. Elsewhere the
 /// README asks the user to exclude it from their backups.
 #[cfg(target_os = "macos")]
 fn keep_out_of_backups(path: &Path) -> Result<(), String> {
@@ -164,6 +166,7 @@ impl<T: Send + 'static> Job<T> {
         )
     }
 
+    /// This says whether the job's result hasn't been taken yet.
     pub fn is_running(&self) -> bool {
         self.0.is_some()
     }

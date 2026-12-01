@@ -1,4 +1,4 @@
-//! The device PRF: the one secret every other device secret is derived from.
+//! The device PRF is the one secret every other device secret is derived from.
 //!
 //! A Frostsnap device derives its share-encryption keys, nonce seeds and keypair from HMAC keys
 //! burnt into eFuses. This signer has no eFuses, so a random 32-byte [`DeviceSecret`] stands in
@@ -29,6 +29,8 @@ impl DeviceSecret {
         Self(bytes)
     }
 
+    /// `from_bytes` wraps a secret's raw bytes, such as a secret read back from the state
+    /// directory.
     pub fn from_bytes(bytes: [u8; DEVICE_SECRET_LEN]) -> Self {
         Self(bytes)
     }

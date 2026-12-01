@@ -1,4 +1,5 @@
-//! The mutation log: what the signer has saved, replayed into a `FrostSigner` at start.
+//! The mutation log holds what the signer has saved, and is replayed into a `FrostSigner` at
+//! start.
 //!
 //! Records are only ever appended, as in Frostsnap firmware's flash log. On disk the log is one
 //! sealed file, rewritten whole on each append: a log cut short anywhere, even between two

@@ -1,5 +1,6 @@
-//! The board the signer runs on, and the [`Binding`] its state is sealed to: the board's serial
-//! number, so an SD card copied into another Pi won't open there.
+//! This module reads the board the signer runs on, and the [`Binding`] its state is sealed to.
+//! The binding is the board's serial number, so an SD card copied into another Pi won't open
+//! there.
 
 use signer_core::storage::Binding;
 use std::io;
@@ -12,20 +13,25 @@ const CPUINFO: &str = "/proc/cpuinfo";
 
 /// Something with a serial number, unique to the board.
 pub trait Board {
+    /// `serial` gives the board's serial number.
     fn serial(&self) -> io::Result<String>;
 }
 
-/// The Binding for `board`'s state: its serial number, in lowercase hex.
+/// `binding` gives the [`Binding`] for `board`'s state, which is its serial number in lowercase
+/// hex.
 pub fn binding(board: &impl Board) -> io::Result<Binding> {
     Ok(Binding::new(board.serial()?.to_lowercase().into_bytes()))
 }
 
+/// `RaspberryPi` reads a Raspberry Pi's serial number from the device tree, or else from
+/// `/proc/cpuinfo`.
 pub struct RaspberryPi {
     device_tree: PathBuf,
     cpuinfo: PathBuf,
 }
 
 impl RaspberryPi {
+    /// `at` reads the serial number from the given files in place of the system's. Tests use it.
     pub fn at(device_tree: &Path, cpuinfo: &Path) -> Self {
         RaspberryPi {
             device_tree: device_tree.into(),

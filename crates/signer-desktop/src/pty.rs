@@ -1,5 +1,5 @@
-//! A pseudo-terminal: the signer holds the master end, and its slave path is the serial port the
-//! app opens.
+//! This module holds a pseudo-terminal. The signer holds the master end, and the slave's path is
+//! the serial port the app opens.
 
 use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
 use nix::pty::openpty;
@@ -11,6 +11,7 @@ use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// A `Pty` is a pseudo-terminal in raw mode, used as the signer's [`Transport`].
 pub struct Pty {
     master: File,
     /// Held open so reading the master never fails while no app has the port open.

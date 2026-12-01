@@ -1,6 +1,7 @@
-//! The link to the app, as `docs/signer-protocol.md` sets it out: framing, the handshake with its
-//! magic-bytes rules, and the message loop. The upstream half of Frostsnap firmware's main loop,
-//! without the hardware.
+//! The session is the signer's link to the app, as the Signer Protocol sets it out
+//! (`docs/signer-protocol.md` in frostsnap). It handles the framing, the handshake with its
+//! magic-bytes rules, and the message loop. It is the upstream half of Frostsnap firmware's main
+//! loop, without the hardware.
 
 mod framing;
 
@@ -32,7 +33,7 @@ enum Link {
     Waiting {
         progress: usize,
     },
-    /// Replied and announced; nothing else goes out until the ack.
+    /// The signer has replied and announced, and nothing else goes out until the ack.
     Announced {
         since: Instant,
         magic_bytes: u32,
@@ -44,11 +45,14 @@ enum Link {
 /// What a step asks of the session's owner.
 #[derive(Debug, PartialEq, Eq)]
 pub enum StepOutcome {
+    /// The session goes on. The owner calls [`Session::step`] again.
     Continue,
     /// The user confirmed an erase: call [`Session::erase`].
     Erase,
 }
 
+/// A `Session` runs the Signer Protocol for one signer over a [`Transport`], from the handshake
+/// until the user erases the signer.
 pub struct Session<T, U> {
     transport: T,
     flows: Flows<U>,
@@ -61,6 +65,8 @@ pub struct Session<T, U> {
 }
 
 impl<T: Transport, U: SignerUi> Session<T, U> {
+    /// `new` starts a session that waits for the app's magic bytes, then announces the signer
+    /// with `announcement`.
     pub fn new(transport: T, flows: Flows<U>, announcement: SignerAnnouncement) -> Self {
         Session {
             transport,
@@ -73,6 +79,7 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         }
     }
 
+    /// This is the signer's device id, the public key of its device keypair.
     pub fn device_id(&self) -> DeviceId {
         self.id
     }
@@ -125,8 +132,8 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         })
     }
 
-    /// Erases the signer, tells the app, and sends the reset signal, as Frostsnap firmware does
-    /// before it restarts. The signer must start again with a new state directory.
+    /// Erases the signer, tells the app, and sends the reset signal, which Frostsnap firmware
+    /// also sends before it restarts. The signer must start again with a new state directory.
     pub fn erase(self) -> io::Result<T> {
         let Session {
             mut transport,
@@ -298,7 +305,7 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
 }
 
 /// Whether a write reached the app whole. A link that couldn't deliver a frame whole says so
-/// with `TimedOut` (see [`Transport`]); any other error is the link failing.
+/// with `TimedOut` (see [`Transport`]), and any other error is the link failing.
 fn delivered(written: io::Result<()>) -> io::Result<bool> {
     match written {
         Ok(()) => Ok(true),

@@ -1,5 +1,5 @@
-//! Frames on the byte stream: finding the app's magic bytes, decoding its frames, and writing
-//! ours.
+//! This module handles frames on the byte stream. It finds the app's magic bytes, decodes the
+//! app's frames, and writes the signer's.
 
 use crate::transport::Transport;
 use frostsnap_comms::{

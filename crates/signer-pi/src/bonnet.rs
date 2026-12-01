@@ -1,5 +1,6 @@
-//! Where things are on the Pi: the bonnet's pins, and the signer's files. The hardware module
-//! and the setup files in `pi/` both follow these; a test checks they agree.
+//! This module says where things are on the Pi, the bonnet's pins and the signer's files. The
+//! hardware module and the setup files in `pi/` both follow these, and a test checks that they
+//! agree.
 
 use crate::input::Button;
 
@@ -17,10 +18,10 @@ pub const BUTTON_PINS: [(Button, u32); 7] = [
 ];
 /// The screen's data/command line. The screen itself is on SPI0, chip select CE0.
 pub const DC_PIN: u32 = 25;
-/// The screen's backlight: switched on at boot by `config.txt`.
+/// This is the screen's backlight pin, which `config.txt` switches on at boot.
 pub const BACKLIGHT_PIN: u32 = 26;
 
-/// Where the signer keeps its state: under systemd's `StateDirectory=openfrost`.
+/// This is where the signer keeps its state, under systemd's `StateDirectory=openfrost`.
 pub const STATE_DIR: &str = "/var/lib/openfrost/signer";
 /// The USB gadget's serial port, made by `openfrost-usb-gadget.service`.
 pub const SERIAL_PORT: &str = "/dev/ttyGS0";

@@ -1,31 +1,37 @@
-//! The bonnet's two buttons and 5-way joystick: what is pressed, debounced into presses and
-//! releases, with the joystick repeating while held.
+//! This module reads the bonnet's two buttons and 5-way joystick. Readings are debounced into
+//! presses and releases, and the joystick repeats while it is held.
 
 use std::io;
 use std::time::{Duration, Instant};
 
 /// How long a button must stay put before a change counts: contacts bounce for a few ms.
 pub const DEBOUNCE: Duration = Duration::from_millis(20);
-/// How long the joystick is held before it starts repeating, and how often it repeats.
+/// This is how long the joystick is held before it starts repeating.
 pub const REPEAT_DELAY: Duration = Duration::from_millis(400);
+/// This is how often a held joystick direction repeats.
 pub const REPEAT_EVERY: Duration = Duration::from_millis(120);
 
 /// A button, or the joystick pushed one way or pressed in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
-    /// Yes: held to confirm.
+    /// A means yes, and the user holds it to confirm.
     A,
-    /// No, or back.
+    /// B means no, or back.
     B,
+    /// This is the joystick pushed up.
     Up,
+    /// This is the joystick pushed down.
     Down,
+    /// This is the joystick pushed left.
     Left,
+    /// This is the joystick pushed right.
     Right,
-    /// The joystick pressed in: pick.
+    /// This is the joystick pressed in, which picks.
     Press,
 }
 
 impl Button {
+    /// These are all the buttons, in the order of their bits.
     pub const ALL: [Button; 7] = [
         Button::A,
         Button::B,
@@ -53,12 +59,15 @@ impl Button {
 pub struct Pressed(u8);
 
 impl Pressed {
+    /// No button is down in this set.
     pub const NONE: Pressed = Pressed(0);
 
+    /// `of` makes the set of `buttons`.
     pub fn of(buttons: &[Button]) -> Self {
         Pressed(buttons.iter().fold(0, |bits, button| bits | button.bit()))
     }
 
+    /// `contains` says whether `button` is down.
     pub fn contains(self, button: Button) -> bool {
         self.0 & button.bit() != 0
     }
@@ -68,6 +77,7 @@ impl Pressed {
         Pressed(self.0 & other.0)
     }
 
+    /// `with` gives this set with `button` down or up, as `down` says.
     pub fn with(self, button: Button, down: bool) -> Self {
         match down {
             true => Pressed(self.0 | button.bit()),
@@ -76,14 +86,17 @@ impl Pressed {
     }
 }
 
-/// The hardware: which buttons are down right now.
+/// `Buttons` is the hardware that says which buttons are down right now.
 pub trait Buttons {
+    /// `read` says which buttons are down now.
     fn read(&mut self) -> io::Result<Pressed>;
 }
 
-/// Time since start, and a way to wait. Tests use a clock they move by hand.
+/// A `Clock` gives the time since start and a way to wait. Tests use a clock they move by hand.
 pub trait Clock {
+    /// `now` gives the time since the clock started.
     fn now(&self) -> Duration;
+    /// `sleep` waits for `duration`.
     fn sleep(&self, duration: Duration);
 }
 
@@ -106,10 +119,12 @@ impl Clock for SystemClock {
     }
 }
 
+/// An `Event` is a button going down or coming up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// Pressed, or, for the joystick, still held and repeating.
+    /// The button was pressed, or a joystick direction is still held and repeats.
     Down(Button),
+    /// The button was let go.
     Up(Button),
 }
 

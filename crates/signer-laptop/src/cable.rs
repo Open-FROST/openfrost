@@ -130,7 +130,7 @@ impl<P> Socket<P> {
         plugging.failure = None;
     }
 
-    /// Why the cable's port stopped working, if it did.
+    /// This is why the cable's port stopped working, if it stopped.
     pub fn failure(&self) -> Option<String> {
         self.lock().failure.clone()
     }

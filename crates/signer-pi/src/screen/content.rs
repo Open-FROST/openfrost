@@ -1,5 +1,5 @@
-//! What each screen says. Every string from the app goes through [`Page::show`], which makes it
-//! inert; amounts, codes and addresses come from `frostsnap_core`.
+//! This module says what each screen says. Every string from the app goes through
+//! [`Page::show`], which makes it inert. Amounts, codes and addresses come from `frostsnap_core`.
 
 use super::page::{Page, Tone};
 use super::text::btc;
@@ -11,6 +11,7 @@ use signer_core::ui::{
 /// How the core shows an output script that has no address.
 const SCRIPT_PREFIX: &str = "script ";
 
+/// `idle` is the ready screen, with a warning never to copy the SD card.
 pub fn idle() -> Page {
     Page::new("OpenFROST")
         .good("Ready.")
@@ -18,6 +19,7 @@ pub fn idle() -> Page {
         .note("Never copy this SD card or put it in another board. To move a share, restore it from its backup words.")
 }
 
+/// `name_preview` shows the name the app is giving this signer.
 pub fn name_preview(name: &str) -> Page {
     Page::new("Naming")
         .say("The app is naming this signer.")
@@ -37,6 +39,8 @@ pub fn keygen(check: &KeygenSummary) -> Page {
         .say("Do the app and every signer show it?")
 }
 
+/// `sign` shows what the user is asked to sign: a transaction's outputs and fee, a Nostr
+/// event, or a test message.
 pub fn sign(task: &SignSummary) -> Page {
     match task {
         SignSummary::Bitcoin {
@@ -94,6 +98,7 @@ fn destination(page: Page, destination: &str) -> Page {
     }
 }
 
+/// `verify_address` shows a receive address for the user to compare with the app.
 pub fn verify_address(address: &AddressSummary) -> Page {
     Page::new("Address")
         .say(&format!("Receive address #{}", address.index))
@@ -102,6 +107,7 @@ pub fn verify_address(address: &AddressSummary) -> Page {
         .say("Check it matches the app.")
 }
 
+/// `reveal_backup` asks whether to show a key's backup words.
 pub fn reveal_backup(key_name: &str) -> Page {
     Page::new("Backup")
         .say("Show the backup words for")
@@ -110,6 +116,7 @@ pub fn reveal_backup(key_name: &str) -> Page {
         .warn("Anyone who sees them can take this share.")
 }
 
+/// `show_backup` shows the share number and the 25 words to write down.
 pub fn show_backup(backup: &BackupWords) -> Page {
     let index = u32::try_from(backup.index()).map_or("?".into(), |i| i.to_string());
     let mut page = Page::new("Backup")
@@ -123,6 +130,7 @@ pub fn show_backup(backup: &BackupWords) -> Page {
     page
 }
 
+/// `backup_checked` says whether the backup the user entered matches this share.
 pub fn backup_checked(matches: bool) -> Page {
     match matches {
         true => Page::new("Checked").good("The backup matches this share."),
@@ -130,6 +138,7 @@ pub fn backup_checked(matches: bool) -> Page {
     }
 }
 
+/// `backup_saved` says which share was restored, and of which key.
 pub fn backup_saved(restored: &RestoredSummary) -> Page {
     let page = Page::new("Restored")
         .say("Restored share")
@@ -145,11 +154,13 @@ pub fn backup_saved(restored: &RestoredSummary) -> Page {
     }
 }
 
+/// `confirm_erase` asks the user to confirm erasing everything on the signer.
 pub fn confirm_erase() -> Page {
     Page::new("Erase")
         .warn("Everything on this signer goes. Its shares are gone for good unless you have their backups.")
 }
 
+/// `app_too_old` tells the user to update the Frostsnap app.
 pub fn app_too_old() -> Page {
     Page::new("Update").say(APP_TOO_OLD)
 }

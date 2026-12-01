@@ -1,4 +1,5 @@
-//! Prompts in the terminal, answered by typing. Every screen starts with the development banner.
+//! This module shows prompts in the terminal, which the user answers by typing. Every screen
+//! starts with the development banner.
 
 pub use crate::lines::Lines;
 use signer_core::ui::{
@@ -7,6 +8,7 @@ use signer_core::ui::{
 };
 use std::io::Write;
 
+/// This is the banner over every screen, which warns that the signer is for development only.
 pub const BANNER: &str = "This is a development signer. Never use it for real funds.";
 const YES: &str = "yes";
 const NO: &str = "no";
@@ -21,6 +23,8 @@ enum Expecting {
     Words,
 }
 
+/// `TerminalUi` is the [`SignerUi`] for a terminal. It prints each prompt to `out` and takes the
+/// user's answers from typed lines.
 pub struct TerminalUi<W> {
     lines: Lines,
     out: W,
@@ -30,6 +34,7 @@ pub struct TerminalUi<W> {
 }
 
 impl<W: Write> TerminalUi<W> {
+    /// `new` makes a screen that prints to `out` and reads answers from `lines`.
     pub fn new(lines: Lines, out: W) -> Self {
         TerminalUi {
             lines,

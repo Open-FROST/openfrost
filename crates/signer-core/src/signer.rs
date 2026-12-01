@@ -1,5 +1,5 @@
-//! The signer's state: `frostsnap_core`'s `FrostSigner`, loaded from and saved to its state
-//! directory, and its name.
+//! This module holds the signer's state, which is `frostsnap_core`'s `FrostSigner` and the
+//! signer's name, loaded from and saved to its state directory.
 
 use crate::prf::{device_keypair, DeviceSecret};
 use crate::storage::{FileNonceSlot, OpenError, Record, StateDir};
@@ -9,6 +9,8 @@ use frostsnap_core::device_nonces::AbSlots;
 use frostsnap_core::DeviceId;
 use std::io;
 
+/// A `Signer` is `frostsnap_core`'s `FrostSigner`, together with its state directory and its
+/// saved name.
 pub struct Signer {
     core: FrostSigner<FileNonceSlot>,
     state: StateDir,
@@ -33,10 +35,12 @@ impl Signer {
         Ok(Signer { core, state, name })
     }
 
+    /// This is the signer's device id, the public key of its device keypair.
     pub fn device_id(&self) -> DeviceId {
         self.core.device_id()
     }
 
+    /// This is the name the signer has saved, if it has one.
     pub fn name(&self) -> Option<&DeviceName> {
         self.name.as_ref()
     }

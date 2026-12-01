@@ -55,6 +55,13 @@ This page lists every OpenFROST doc, grouped by who it is for.
   `frostsnap_core`.
 - [roadmap.md](roadmap.md) says what is done, what comes next, and the known limitations.
 - [decisions.md](decisions.md) records why the code is built the way it is.
+- The READMEs of [signer-core](../crates/signer-core/README.md),
+  [signer-desktop](../crates/signer-desktop/README.md),
+  [signer-pi](../crates/signer-pi/README.md) and
+  [signer-laptop](../crates/signer-laptop/README.md) introduce each crate.
+- [pi/README.md](../pi/README.md) describes each file that turns a Pi into a signer, and
+  [scripts/README.md](../scripts/README.md) describes each script.
+- `cargo doc --workspace --no-deps --open` builds the API docs for every crate.
 - [modules/signer-core.md](modules/signer-core.md),
   [modules/signer-desktop.md](modules/signer-desktop.md),
   [modules/signer-pi.md](modules/signer-pi.md) and

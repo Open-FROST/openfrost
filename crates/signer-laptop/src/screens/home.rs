@@ -1,4 +1,5 @@
-//! The idle screen: whether the app is talking to the signer, and the cable's port.
+//! The home screen is the idle screen. It says whether the app is talking to the signer, and
+//! shows the cable's port.
 
 use super::{problem, warning, GAP};
 use crate::ports::PortInfo;
@@ -23,17 +24,22 @@ pub struct HomeView {
 pub struct Status<'a> {
     /// The app has acked the signer since the handshake last started.
     pub connected: bool,
-    /// Why the cable's port stopped working, if it did.
+    /// This is why the cable's port stopped working, if it stopped.
     pub cable_failure: Option<&'a str>,
 }
 
+/// A `HomeAction` is what the user chose on the home screen.
 #[derive(Debug, PartialEq, Eq)]
 pub enum HomeAction {
+    /// The user picked this port for the cable.
     Use(PortInfo),
+    /// The user asked to change the cable's port.
     Choose,
+    /// The user asked to list the ports again.
     Refresh,
 }
 
+/// `show` draws the home screen into `ui` and returns the user's choice, if they made one.
 pub fn show(ui: &mut Ui, view: &HomeView, status: &Status) -> Option<HomeAction> {
     ui.heading(headline(view, status));
     ui.add_space(GAP);

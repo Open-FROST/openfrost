@@ -1,4 +1,5 @@
-//! Entering a backup: a share number and 25 words, each completed from the backup word list.
+//! This module holds a backup as the user enters it, with a share number and 25 words. Each
+//! word is completed from the backup word list.
 
 use frost_backup::bip39_words::{is_valid_bip39_word, words_with_prefix};
 use frost_backup::{ShareBackup, ShareBackupError, NUM_WORDS};
@@ -10,13 +11,16 @@ pub const MAX_SUGGESTIONS: usize = 6;
 /// A backup as the user is typing it.
 #[derive(Clone, Debug, Default)]
 pub struct BackupEntry {
+    /// This is the share number, as typed.
     pub share_number: String,
+    /// These are the 25 words, as typed.
     pub words: [String; NUM_WORDS],
 }
 
 /// How far along a word is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WordState {
+    /// Nothing is typed.
     Empty,
     /// The start of one or more words in the list.
     Typing,
@@ -27,6 +31,7 @@ pub enum WordState {
 }
 
 impl BackupEntry {
+    /// `state` says how far along the word at place `word` is.
     pub fn state(&self, word: usize) -> WordState {
         let typed = self.typed(word);
         if typed.is_empty() {
@@ -50,6 +55,7 @@ impl BackupEntry {
         &matches[..matches.len().min(MAX_SUGGESTIONS)]
     }
 
+    /// `pick` replaces the word at place `word` with `choice`, a completion the user picked.
     pub fn pick(&mut self, word: usize, choice: &str) {
         self.words[word].zeroize();
         self.words[word].push_str(choice);
