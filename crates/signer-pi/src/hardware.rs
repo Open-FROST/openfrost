@@ -1,11 +1,12 @@
 //! The bonnet on a Raspberry Pi: Adafruit's 1.3" Color TFT Bonnet (product 4506). The ST7789
 //! screen is on SPI0 with chip select CE0; the buttons are on GPIO lines, read through the GPIO
-//! character device. Pins from Adafruit's pinout and its Python example for this bonnet.
+//! character device. The pins are in [`crate::bonnet`].
 //!
 //! The buttons pull their pins low when pressed. `config.txt` turns on the pull-ups at boot,
 //! and the backlight (GPIO 26), so nothing here needs to.
 
-use crate::input::{Button, Buttons, Pressed};
+use crate::bonnet::{BUTTON_PINS, DC_PIN};
+use crate::input::{Buttons, Pressed};
 use crate::screen::frame::{Frame, HEIGHT, WIDTH};
 use crate::screen::Display;
 use linux_embedded_hal::gpio_cdev::{Chip, LineRequestFlags, MultiLineHandle};
@@ -22,20 +23,8 @@ const GPIO_CHIP: &str = "/dev/gpiochip0";
 const SPI_DEVICE: &str = "/dev/spidev0.0";
 /// Adafruit's speed for this screen.
 const SPI_HZ: u32 = 24_000_000;
-/// The screen's data/command line.
-const DC_PIN: u32 = 25;
 /// spidev's largest transfer by default: pixels go in chunks this size.
 const SPI_CHUNK: usize = 4096;
-/// Which GPIO (BCM numbering) each button is on.
-const BUTTON_PINS: [(Button, u32); 7] = [
-    (Button::A, 5),
-    (Button::B, 6),
-    (Button::Up, 17),
-    (Button::Down, 22),
-    (Button::Left, 27),
-    (Button::Right, 23),
-    (Button::Press, 4),
-];
 /// How the signer is named as the user of its GPIO lines, in `gpioinfo`.
 const CONSUMER: &str = "openfrost-signer";
 

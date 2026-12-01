@@ -1,0 +1,12 @@
+[Unit]
+Description=OpenFROST USB gadget: a serial port named "FROST Signer"
+After=systemd-modules-load.service
+Before=openfrost-signer.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/openfrost-usb-gadget
+
+[Install]
+WantedBy=multi-user.target
