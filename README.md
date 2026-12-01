@@ -27,7 +27,7 @@ If every signer in a wallet comes from one maker, one compromised firmware relea
 | Runs on | Raspberry Pi Zero 2 W in USB gadget mode, with [Adafruit's 1.3" 240×240 TFT Bonnet](https://www.adafruit.com/product/4506) (joystick + buttons) |
 | Talks to | The Frostsnap app over USB, like any signer |
 | Shows you | Keygen check codes, every output and fee before signing, addresses to verify, backup words |
-| Protects | Shares encrypted at rest under a **device password** (not a BIP39 passphrase: it changes no keys and is not part of any backup). Nonce state on disk before any signature share leaves. Wi-Fi and Bluetooth are off by default: you decide how offline it should be. A fresh nonce stream on every start, once [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) makes that possible |
+| Protects | Shares encrypted at rest under a **device password** (not a BIP39 passphrase, because it changes no keys and is not part of any backup). Nonce state on disk before any signature share leaves. Wi-Fi and Bluetooth are off by default, and you decide how offline it should be. A fresh nonce stream on every start, once [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) makes that possible |
 | Dev mode | A desktop build for development and tests. **Not for real funds.** |
 
 ## Status
