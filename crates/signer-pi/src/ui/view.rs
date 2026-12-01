@@ -15,6 +15,8 @@ use zeroize::Zeroizing;
 const PROGRESS_STEPS: u32 = 30;
 /// The footer of a page that must be read to the end before it can be confirmed.
 const READ_ON: &str = "Push down to read on";
+/// The footer of a page either button closes.
+const CLOSE: &str = "A or B: done";
 
 /// What the user did that answers what is on screen.
 #[derive(Debug)]
@@ -123,9 +125,14 @@ impl View {
 
     pub fn draw(&self, frame: &mut Frame, now: Duration) {
         match self {
-            View::Read { page, scroll, .. } => {
+            View::Read {
+                page,
+                scroll,
+                closes,
+            } => {
+                let hint = if *closes { CLOSE } else { "" };
                 let footer = Footer {
-                    hint: "",
+                    hint,
                     progress: None,
                 };
                 draw::page(frame, page, *scroll, &footer)

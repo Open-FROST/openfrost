@@ -15,6 +15,8 @@ use std::time::Duration;
 
 /// How often the tests poll the UI, as the session does.
 pub const TICK: Duration = Duration::from_millis(10);
+/// Longer than any test's input lasts.
+const TIME_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// How long a tap holds a button down, and the gap after it.
 const TAP: Duration = Duration::from_millis(60);
 
@@ -25,8 +27,13 @@ impl Clock for FakeClock {
     fn now(&self) -> Duration {
         self.0.get()
     }
+    /// A screen that waits for input the test never gives would wait forever: fail instead.
     fn sleep(&self, duration: Duration) {
         self.0.set(self.0.get() + duration);
+        assert!(
+            self.0.get() < TIME_LIMIT,
+            "waited for input the test never gave"
+        );
     }
 }
 
@@ -46,6 +53,13 @@ impl Hand {
         self.presses.borrow_mut().push((from, from + held, button));
         self.busy_until
             .set(self.busy_until.get().max(from + held + TAP));
+    }
+
+    /// Holds `button` for `held`, after any presses already scheduled.
+    pub fn then_hold(&self, button: Button, held: Duration) {
+        let from = self.busy_until.get().max(self.clock.now());
+        self.presses.borrow_mut().push((from, from + held, button));
+        self.busy_until.set(from + held + TAP);
     }
 
     /// Taps `buttons` one after another, after any presses already scheduled.

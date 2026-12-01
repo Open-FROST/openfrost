@@ -11,8 +11,11 @@ use embedded_graphics::prelude::*;
 use signer_core::ui::{
     AddressSummary, KeygenSummary, Ours, OutputSummary, RestoredSummary, SignSummary, SignerUi,
 };
+use signer_pi::entry::password::PasswordEntry;
+use signer_pi::entry::words::{BackupEntry, Choice};
 use signer_pi::input::Button;
 use signer_pi::screen::frame::{Frame, HEIGHT, WIDTH};
+use signer_pi::screen::pickers;
 use std::path::PathBuf;
 
 const BACKUP: &str = "#1 MISS DRAFT FOLD BRIGHT HURRY CONCERT SOURCE CLUB EQUIP ELEGANT TOY LYRICS CAR CABIN SYRUP LECTURE TEAM EQUIP WET ECHO LINK SILVER PURCHASE LECTURE NEXT";
@@ -50,7 +53,11 @@ fn read_png(path: &PathBuf) -> Option<Vec<u8>> {
 /// Draws what the board shows now, and compares it with `tests/screens/<name>.png`.
 fn snapshot(b: &mut Board, name: &str) {
     b.run(ms(50));
-    let pixels = rgb(&b.screen.frame());
+    compare(&b.screen.frame(), name);
+}
+
+fn compare(frame: &Frame, name: &str) {
+    let pixels = rgb(frame);
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("tests/screens/{name}.png"));
     if std::env::var_os("UPDATE_SCREENS").is_some() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -203,4 +210,62 @@ fn a_snapshot_is_not_blank() {
         .collect();
     assert!(colours.len() > 3);
     assert!(colours.contains(&Rgb565::BLACK));
+}
+
+#[test]
+fn password() {
+    let mut entry = PasswordEntry::default();
+    for button in [
+        Button::Press,
+        Button::Right,
+        Button::Press,
+        Button::Down,
+        Button::Down,
+    ] {
+        entry.on(button);
+    }
+    let mut frame = Frame::default();
+    pickers::password(&mut frame, "Device password", &entry);
+    compare(&frame, "password");
+}
+
+#[test]
+fn review_of_a_wrong_backup() {
+    let backup: frost_backup::ShareBackup = BACKUP.parse().unwrap();
+    let mut entry = BackupEntry::new();
+    entry.on(Button::Press);
+    for word in backup.to_words().iter().rev() {
+        while entry.choices().first() != Some(&Choice::Word(word)) {
+            let next = word[entry.prefix().len()..].chars().next().unwrap();
+            let at = entry
+                .choices()
+                .iter()
+                .position(|c| *c == Choice::Letter(next));
+            match at {
+                Some(at) => {
+                    while entry.cursor() != at {
+                        entry.on(Button::Right);
+                    }
+                    entry.on(Button::Press);
+                }
+                None => break,
+            }
+        }
+        let at = entry
+            .choices()
+            .iter()
+            .position(|c| *c == Choice::Word(word))
+            .unwrap();
+        while entry.cursor() != at {
+            entry.on(Button::Right);
+        }
+        entry.on(Button::Press);
+    }
+    entry.on(Button::A);
+    for _ in 0..4 {
+        entry.on(Button::Down);
+    }
+    let mut frame = Frame::default();
+    pickers::backup(&mut frame, "Restore a share", None, &entry);
+    compare(&frame, "backup-review-not-valid");
 }
