@@ -3,7 +3,7 @@
 
   <g transform="translate(28 28) scale(0.59375)">
     <circle cx="256" cy="256" r="240" fill="#102F3B"/>
-    <g transform="translate(256 262) scale(0.94) translate(-256 -248)">
+    <g transform="translate(256 256) scale(0.98) translate(-253 -280)">
       <path fill="#FFFFFF"
             d="M242 94
                L208 160
