@@ -37,8 +37,13 @@
 - The Pi's state is bound to the board's serial, which isn't secret (it is the USB serial
   number): it stops a card moved or copied by mistake, not an attacker who controls another
   board's kernel.
-- `signer-pi` has been built and type-checked for `aarch64-unknown-linux-gnu`, but not run on a
-  board yet.
+- `signer-pi` has been built for `aarch64-unknown-linux-gnu` and its tests pass on 64-bit ARM
+  Linux, but it hasn't run on a board yet.
+- A backup's words are wiped from the page that showed them and from the entry that took them,
+  but not from every temporary string or the framebuffer's copy. Memory is locked, so none of it
+  reaches the SD card.
+- The state directory format went to version 2 (the board check): development state made by 2a
+  must be made again.
 - Unix only (fsync of directories, pseudo-terminals).
 
 ## Tech debt
