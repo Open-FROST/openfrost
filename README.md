@@ -1,8 +1,9 @@
 <p align="center">
-  <img src="assets/logo.svg" width="160" alt="Open Frost logo: the Matterhorn">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/wordmark-dark.svg">
+    <img src="assets/wordmark.svg" width="440" alt="Open Frost">
+  </picture>
 </p>
-
-<h1 align="center">Open Frost</h1>
 
 <p align="center">Open FROST signers for Bitcoin. Many makers, one shared language.</p>
 

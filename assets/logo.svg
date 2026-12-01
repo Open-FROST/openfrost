@@ -1,35 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
-  <title id="title">Open Frost</title>
-  <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#091827"/>
-      <stop offset="1" stop-color="#15406A"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.38" r="0.5">
-      <stop offset="0" stop-color="#3B82BF" stop-opacity="0.45"/>
-      <stop offset="1" stop-color="#3B82BF" stop-opacity="0"/>
-    </radialGradient>
-    <clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath>
-    <!-- north face (shaded, left of the Hornli ridge) -->
-    <path id="north" d="M232 72 L226 98 L218 140 L206 186 L190 232 L166 282 L134 334 L92 386 L66 412 L322 412 L304 330 L288 262 L276 232 L264 182 L254 124 L244 84 Z"/>
-    <!-- east face (lit, right of the Hornli ridge) -->
-    <path id="east" d="M232 72 L244 70 L256 78 L266 94 L278 128 L294 168 L312 206 L330 226 L352 236 L376 290 L322 412 L304 330 L288 262 L276 232 L264 182 L254 124 L244 84 Z"/>
-    <!-- Furggen flank (mid tone, lower right) -->
-    <path id="flank" d="M352 236 L380 284 L414 344 L448 412 L322 412 L376 290 Z"/>
-    <clipPath id="cNorth"><use href="#north"/></clipPath>
-    <clipPath id="cEast"><use href="#east"/></clipPath>
-    <clipPath id="cFlank"><use href="#flank"/></clipPath>
-    <path id="snow" d="M0 0 H512 V258 L394 258 L384 270 L376 256 L366 266 L354 244 L346 258 L336 240 L326 250 L318 232 L308 246 L300 226 L290 236 L282 214 L272 232 L264 210 L256 226 L246 206 L236 220 L228 202 L220 214 L210 196 L200 210 L192 194 L0 194 Z"/>
-  </defs>
-  <g clip-path="url(#tile)">
-    <rect width="512" height="512" fill="url(#sky)"/>
-    <circle cx="256" cy="200" r="220" fill="url(#glow)"/>
-    <use href="#north" fill="#2B5D8A"/>
-    <use href="#east" fill="#86BDE6"/>
-    <use href="#flank" fill="#4F8DC2"/>
-    <use href="#snow" clip-path="url(#cNorth)" fill="#C3DDF0"/>
-    <use href="#snow" clip-path="url(#cEast)" fill="#FFFFFF"/>
-    <use href="#snow" clip-path="url(#cFlank)" fill="#E4F1FB"/>
-    <path d="M0 404 C60 390 120 414 186 408 C252 402 300 420 364 410 C424 400 472 396 512 400 V512 H0 Z" fill="#0B2238"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img">
+  <title>Open Frost</title>
+  <circle cx="256" cy="256" r="240" fill="#102F3B"/>
+  <g transform="translate(256 262) scale(0.94) translate(-256 -248)">
+    <path fill="#FFFFFF"
+          d="M242 94
+             L208 160
+             L174 240
+             L149 306
+             L82 402
+             H276
+             L235 280
+             L263 205
+             L238 145
+             Z"/>
+    <path fill="#8DD4DA"
+          d="M281 218
+             L319 238
+             L337 248
+             L352 292
+             L430 402
+             H296
+             L254 281
+             Z"/>
   </g>
 </svg>
