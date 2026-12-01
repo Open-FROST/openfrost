@@ -59,3 +59,12 @@ stop the session hearing the app, and `Cancel` drops the work.
 `frostsnap_core` signs a Nostr event's `hash_bytes`. The fields it is hashed from are private, so
 the signer can't check the content against it. The signer refuses a request whose `id` isn't
 that hash, shows the id, and labels the content as the app's description.
+
+## 11. State bound to the board, with its own check
+
+On a Pi the sealing key mixes in the board's serial number (`Binding`), so a card copied into
+another board won't open. The header keeps a board check beside the password check, so that case
+reads as "this card belongs to another board" (put it back) and not as a wrong password or a
+damaged file. The serial isn't secret (the USB serial number carries it): this stops a card that
+is moved or cloned by mistake, not someone who controls the other board's kernel. The header
+format went to version 2; development state from 2a must be made again.

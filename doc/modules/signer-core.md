@@ -42,8 +42,12 @@ Like the firmware, the signer confirms consolidation without asking. The preview
 
 ## Storage (`storage/`)
 
-- `header`: magic `OFSD`, format version, Argon2id cost (64 MiB, 3 passes, 1 lane), 16-byte salt,
-  32-byte password check. Plain.
+- `header`: magic `OFSD`, format version (2), Argon2id cost (64 MiB, 3 passes, 1 lane), 16-byte
+  salt, 32-byte password check, 32-byte board check. Plain.
+- Keys: Argon2id gives a root key and the password check. HMAC-SHA256 under the root key mixes in
+  the `Binding` (the board's serial on a Pi, nothing on the desktop) to give the sealing key and
+  the board check. A wrong password is `WrongPassword` on any board; the right one on another
+  board is `OtherBoard`.
 - `secret`, `log`, `nonce-<n>`: 12-byte random nonce, then ChaCha20-Poly1305 ciphertext. The
   associated data is the format version and the file name, so a file moved onto another name
   fails to open.

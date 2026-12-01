@@ -51,6 +51,8 @@ fn serve(
   and returns at once. The user's answer comes back through `poll`. The session keeps reading the
   app while a prompt is up, so a `Cancel` from the app can take it down.
 - **`StateDir::create`** makes a new signer with a new device id. **`StateDir::open`** unlocks one.
+  If your hardware has a serial number, use `create_bound` and `open_bound` with a `Binding` made
+  from it: a state directory copied to another board then won't open there.
 
 `signer-desktop` in this repository is a complete, small example.
 

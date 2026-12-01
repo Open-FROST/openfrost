@@ -2,7 +2,7 @@ use frostsnap_core::device_nonces::{NonceStreamSlot, SecretNonceSlot};
 use frostsnap_core::nonce_stream::NonceStreamId;
 use rand::{CryptoRng, RngCore};
 use signer_core::prf::device_keypair;
-use signer_core::storage::{OpenError, Record, StateDir};
+use signer_core::storage::{Binding, OpenError, Record, StateDir};
 use std::path::{Path, PathBuf};
 
 const PASSWORD: &str = "correct horse";
@@ -160,7 +160,7 @@ fn no_plaintext_on_disk() {
         inner: rand::rngs::OsRng,
         secrets: vec![],
     };
-    let mut state = StateDir::create_with_rng(&path, PASSWORD, &mut rng).unwrap();
+    let mut state = StateDir::create_with_rng(&path, PASSWORD, &Binding::none(), &mut rng).unwrap();
     let name_marker = "MARKER-NAME-1f3a9c";
     state
         .append(vec![Record::Name(name_marker.into())])

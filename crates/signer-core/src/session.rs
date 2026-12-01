@@ -77,6 +77,12 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         self.id
     }
 
+    /// The signer's screen and input, for a front-end that runs its own loop of
+    /// [`Session::step`] and checks on them in between.
+    pub fn ui(&mut self) -> &mut U {
+        self.flows.ui()
+    }
+
     /// Runs until the user erases the signer, or the transport or storage fails. After an erase
     /// it hands back the transport, for a new signer to start on the same link.
     pub fn run(mut self) -> io::Result<T> {
