@@ -18,6 +18,8 @@ struct Line {
     written: Vec<u8>,
     to_read: VecDeque<u8>,
     broken: bool,
+    /// Writes time out, as on a line the app stopped reading.
+    stalled: bool,
     /// Something the user does while the cable is reading this port.
     meanwhile: Option<Box<dyn FnOnce() + Send>>,
 }
@@ -58,6 +60,9 @@ impl Transport for FakePort {
         if line.broken {
             return Err(io::Error::new(io::ErrorKind::BrokenPipe, "unplugged"));
         }
+        if line.stalled {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         line.written.extend(bytes);
         Ok(())
     }
@@ -69,6 +74,12 @@ fn read(cable: &mut Cable<FakePort>) -> Vec<u8> {
     buf[..n].to_vec()
 }
 
+/// A frame that can't reach the app whole is `TimedOut`, so the session starts over and waits
+/// for the app's magic bytes (decision 16).
+fn undelivered(written: io::Result<()>) -> bool {
+    written.is_err_and(|e| e.kind() == io::ErrorKind::TimedOut)
+}
+
 #[test]
 fn with_no_port_reads_wait_and_writes_go_nowhere() {
     let (mut cable, socket) = Cable::<FakePort>::new(|| {});
@@ -76,7 +87,7 @@ fn with_no_port_reads_wait_and_writes_go_nowhere() {
     let mut buf = [0u8; 8];
     assert_eq!(cable.read(&mut buf, Duration::from_millis(20)).unwrap(), 0);
     assert!(started.elapsed() >= Duration::from_millis(20));
-    cable.write_all(b"lost").unwrap();
+    assert!(undelivered(cable.write_all(b"lost")));
     assert_eq!(socket.failure(), None);
 }
 
@@ -116,7 +127,7 @@ fn a_port_that_fails_is_dropped_and_the_window_hears_why() {
 
     assert!(read(&mut cable).is_empty());
     assert_eq!(socket.failure().as_deref(), Some("unplugged"));
-    cable.write_all(b"lost").unwrap();
+    assert!(undelivered(cable.write_all(b"lost")));
 
     let again = FakePort::default();
     socket.plug(again.clone());
@@ -178,8 +189,25 @@ fn a_port_that_fails_writing_is_dropped_too() {
     read(&mut cable);
     port.unplug();
 
-    cable.write_all(b"frame").unwrap();
+    assert!(undelivered(cable.write_all(b"frame")));
     assert_eq!(socket.failure().as_deref(), Some("unplugged"));
+}
+
+/// A write that times out leaves the port plugged in: the port works, but the app missed part of
+/// a frame.
+#[test]
+fn a_write_that_times_out_keeps_the_port() {
+    let (mut cable, socket) = Cable::new(|| {});
+    let port = FakePort::default();
+    socket.plug(port.clone());
+    read(&mut cable);
+    port.0.lock().unwrap().stalled = true;
+
+    assert!(undelivered(cable.write_all(b"half")));
+    assert_eq!(socket.failure(), None);
+    port.0.lock().unwrap().stalled = false;
+    cable.write_all(b"next").unwrap();
+    assert_eq!(port.written(), [&[RESET][..], b"next"].concat());
 }
 
 #[test]

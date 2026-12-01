@@ -51,9 +51,10 @@ window thread (egui)                       session thread (Engine)
 
 ## Cable (`cable.rs`)
 
-- `Cable<P>` is the session's `Transport`. With no port, reads wait out their timeout and writes
-  go nowhere. The cable drops a port that fails and reports the failure through the `Socket`, and
-  the session carries on.
+- `Cable<P>` is the session's `Transport`. With no port, reads wait out their timeout. A write
+  with no port, or to a port that fails, returns `TimedOut`, so the session starts over and waits
+  for the app's magic bytes (decision 16). The cable drops a port that fails and reports the
+  failure through the `Socket`. A port whose write times out stays plugged in.
 - The window plugs a port in through the `Socket`. The cable takes it up before its next read or
   write, and clears any failure the old port reported meanwhile. A failure, and the clearing of
   one, wakes the window.
