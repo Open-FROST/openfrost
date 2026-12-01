@@ -13,11 +13,11 @@ FROST lets a Bitcoin wallet split one Taproot key across several signers, so tha
 
 OpenFROST builds on the pioneering work of Frostsnap's MIT-licensed code, with the goal of an open-standard, multi-vendor FROST ecosystem.
 
-Why several makers matter: if every signer in a wallet comes from one maker, one compromised firmware release reaches all of them at once. See the [threat model](doc/threat-model.md).
+If every signer in a wallet comes from one maker, one compromised firmware release reaches all of them at once. That's why several makers matter. See the [threat model](doc/threat-model.md).
 
 ## What's here
 
-- **The Signer Protocol.** A written, versioned protocol that any FROST signer can speak to join a Frostsnap wallet. v1 is being proposed upstream: a signer announces itself honestly, with its maker, model and protocol version. The app finds it on USB by the product string `FROST Signer`.
+- **The Signer Protocol.** A written, versioned protocol that any FROST signer can speak to join a Frostsnap wallet. v1 is being proposed upstream. A signer announces itself honestly, with its maker, model and protocol version. The app finds it on USB by the product string `FROST Signer`.
 - **The reference signer** (in progress). A software signer built on `frostsnap_core` and `frostsnap_comms`. It is the first non-Frostsnap signer, and a worked example for other makers. You can include it when you create a wallet, or move an existing share into it from that share's backup words.
 
 ## Reference signer at a glance
@@ -34,7 +34,7 @@ Why several makers matter: if every signer in a wallet comes from one maker, one
 
 Early. The Signer Protocol is proposed upstream in [frostsnap#695](https://github.com/frostsnap/frostsnap/issues/695), with the work in draft PR [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696) (branch `ostermayer/frostsnap:third-party-signers`, at `ebb5996`).
 
-The reference signer's core is written: [`signer-core`](crates/signer-core) speaks the Signer Protocol and holds a FROST share, and `signer-desktop` runs it on a computer for development. Both are tested end to end against Frostsnap's own coordinator code, with no hardware.
+The reference signer's core is written. [`signer-core`](crates/signer-core) speaks the Signer Protocol and holds a FROST share, and `signer-desktop` runs it on a computer for development. Both are tested end to end against Frostsnap's own coordinator code, with no hardware.
 
 Next:
 
