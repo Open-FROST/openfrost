@@ -13,6 +13,8 @@ FROST lets a Bitcoin wallet split one Taproot key across several signers, so tha
 
 OpenFROST builds on the pioneering work of Frostsnap's MIT-licensed code, with the goal of an open-standard, multi-vendor FROST ecosystem.
 
+Why several makers matter: if every signer in a wallet comes from one maker, one compromised firmware release reaches all of them at once. See the [threat model](doc/threat-model.md).
+
 ## What's here
 
 - **The Signer Protocol.** A written, versioned protocol that any FROST signer can speak to join a Frostsnap wallet. v1 is being proposed upstream: a signer announces itself honestly, with its maker, model and protocol version. The app finds it on USB by the product string `FROST Signer`.
@@ -25,7 +27,7 @@ OpenFROST builds on the pioneering work of Frostsnap's MIT-licensed code, with t
 | Runs on | Raspberry Pi Zero 2 W in USB gadget mode, with [Adafruit's 1.3" 240×240 TFT Bonnet](https://www.adafruit.com/product/4506) (joystick + buttons) |
 | Talks to | The Frostsnap app over USB, like any signer |
 | Shows you | Keygen check codes, every output and fee before signing, addresses to verify, backup words |
-| Protects | Shares encrypted at rest under a **device password** (not a BIP39 passphrase: it changes no keys and is not part of any backup). Nonce state on disk before any signature share leaves. No network: Wi-Fi and Bluetooth are off, and it refuses to run if a network is up. A fresh nonce stream on every start, once [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) makes that possible |
+| Protects | Shares encrypted at rest under a **device password** (not a BIP39 passphrase: it changes no keys and is not part of any backup). Nonce state on disk before any signature share leaves. Wi-Fi and Bluetooth are off by default: you decide how offline it should be. A fresh nonce stream on every start, once [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) makes that possible |
 | Dev mode | A desktop build for development and tests. **Not for real funds.** |
 
 ## Status
