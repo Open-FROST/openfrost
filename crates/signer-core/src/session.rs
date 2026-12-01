@@ -99,10 +99,11 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         self.check_ack_timeout();
         let answered = self.flows.poll()?;
         erase |= self.queue(answered);
-        if matches!(self.link, Link::Acked) {
-            while let Some(body) = self.outbox.pop_front() {
-                self.send(body)?;
-            }
+        while matches!(self.link, Link::Acked) {
+            let Some(body) = self.outbox.pop_front() else {
+                break;
+            };
+            self.send(body)?;
         }
         Ok(match erase {
             true => StepOutcome::Erase,
@@ -117,11 +118,16 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
             mut transport,
             flows,
             id,
+            link,
             ..
         } = self;
         let confirmed = flows.erase()?;
-        framing::send(&mut transport, id, confirmed)?;
-        framing::write_frame(&mut transport, ReceiveSerial::Reset)?;
+        // The signer is erased either way. An app that can't hear it, or that lost a frame and
+        // can't follow the stream any more, finds out when it starts over.
+        let following = matches!(link, Link::Acked);
+        if following && delivered(framing::send(&mut transport, id, confirmed))? {
+            delivered(framing::write_frame(&mut transport, ReceiveSerial::Reset))?;
+        }
         Ok(transport)
     }
 
@@ -210,11 +216,15 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
     /// Step 2 of the handshake: magic bytes back, then the announcement. The name or the request
     /// for one waits in the outbox for the ack.
     fn reply_to_magic_bytes(&mut self) -> io::Result<()> {
-        framing::write_frame(
-            &mut self.transport,
-            ReceiveSerial::MagicBytes(MagicBytes::default()),
-        )?;
-        self.send(DeviceSendBody::AnnounceSigner(self.announcement.clone()))?;
+        let magic_bytes = ReceiveSerial::MagicBytes(MagicBytes::default());
+        if !delivered(framing::write_frame(&mut self.transport, magic_bytes))? {
+            self.start_over();
+            return Ok(());
+        }
+        let announcement = DeviceSendBody::AnnounceSigner(self.announcement.clone());
+        if !self.send(announcement)? {
+            return Ok(());
+        }
         self.outbox.clear();
         self.outbox.push_back(self.flows.greeting());
         self.link = Link::Announced {
@@ -261,7 +271,24 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         erase
     }
 
-    fn send(&mut self, body: DeviceSendBody) -> io::Result<()> {
-        framing::send(&mut self.transport, self.id, body)
+    /// Sends `body`, and says whether it got through. If the link lost part of it, the app
+    /// can't find the frames after it: the session starts over, and sends nothing more until the
+    /// app's magic bytes.
+    fn send(&mut self, body: DeviceSendBody) -> io::Result<bool> {
+        let delivered = delivered(framing::send(&mut self.transport, self.id, body))?;
+        if !delivered {
+            self.start_over();
+        }
+        Ok(delivered)
+    }
+}
+
+/// Whether a write reached the app whole. A link that couldn't deliver a frame whole says so
+/// with `TimedOut` (see [`Transport`]); any other error is the link failing.
+fn delivered(written: io::Result<()>) -> io::Result<bool> {
+    match written {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::TimedOut => Ok(false),
+        Err(e) => Err(e),
     }
 }
