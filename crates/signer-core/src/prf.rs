@@ -1,4 +1,5 @@
-//! The device PRF is the one secret every other device secret is derived from.
+//! The device PRF derives the device keypair, share-encryption keys and nonce seeds from one
+//! random [`DeviceSecret`].
 //!
 //! A Frostsnap device derives its share-encryption keys, nonce seeds and keypair from HMAC keys
 //! burnt into eFuses. This signer has no eFuses, so a random 32-byte [`DeviceSecret`] stands in
@@ -12,17 +13,18 @@ use rand::{CryptoRng, RngCore};
 use sha2::Sha256;
 use zeroize::Zeroize;
 
-/// The domain the device keypair is derived under. Frozen: it decides every signer's device id.
+/// This is the domain the device keypair is derived under. It is frozen, because it decides every
+/// signer's device id.
 const KEYPAIR_DOMAIN: &str = "openfrost-device-keypair";
 
-/// The length of a [`DeviceSecret`].
+/// This is the length of a [`DeviceSecret`] in bytes.
 pub const DEVICE_SECRET_LEN: usize = 32;
 
-/// The device's root secret. It is wiped from memory when dropped.
+/// `DeviceSecret` is the device's root secret. It is wiped from memory when dropped.
 pub struct DeviceSecret([u8; DEVICE_SECRET_LEN]);
 
 impl DeviceSecret {
-    /// A new secret from a cryptographic RNG.
+    /// `random` makes a new secret from a cryptographic RNG.
     pub fn random(rng: &mut (impl RngCore + CryptoRng)) -> Self {
         let mut bytes = [0u8; DEVICE_SECRET_LEN];
         rng.fill_bytes(&mut bytes);
@@ -35,7 +37,7 @@ impl DeviceSecret {
         Self(bytes)
     }
 
-    /// The raw bytes, for sealing them to disk.
+    /// `as_bytes` returns the raw bytes, for sealing them to disk.
     pub(crate) fn as_bytes(&self) -> &[u8; DEVICE_SECRET_LEN] {
         &self.0
     }
@@ -61,21 +63,22 @@ impl core::fmt::Debug for DeviceSecret {
     }
 }
 
-/// HMAC-SHA256 keyed by the secret, over the concatenated message parts.
+/// The PRF is HMAC-SHA256 keyed by the secret, over the concatenated message parts.
 impl DevicePrf for DeviceSecret {
     fn prf(&mut self, message: &[&[u8]]) -> [u8; 32] {
         self.hmac(message)
     }
 }
 
-/// The same PRF through a shared reference, so a borrowed secret can derive keys too.
+/// A shared reference gives the same PRF, so a borrowed secret can derive keys too.
 impl DevicePrf for &DeviceSecret {
     fn prf(&mut self, message: &[&[u8]]) -> [u8; 32] {
         self.hmac(message)
     }
 }
 
-/// The device's long-term keypair. Its public key is the signer's `DeviceId`.
+/// `device_keypair` derives the device's long-term keypair. Its public key is the signer's
+/// `DeviceId`.
 ///
 /// Frostsnap firmware derives its keypair in `device/src/flash/header.rs`, which only builds for
 /// the ESP32, so the same pattern is followed here under this signer's own domain.

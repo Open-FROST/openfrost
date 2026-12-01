@@ -18,8 +18,9 @@ pub struct Signer {
 }
 
 impl Signer {
-    /// Builds the signer from its state directory: the keypair from the device secret, then
-    /// every saved record replayed in order, as Frostsnap firmware replays its flash log.
+    /// `open` builds the signer from its state directory. It derives the keypair from the device
+    /// secret, then replays every saved record in order, as Frostsnap firmware replays its flash
+    /// log.
     pub fn open(state: StateDir) -> Result<Self, OpenError> {
         let keypair = device_keypair(state.device_secret());
         let mut core = FrostSigner::new(keypair, AbSlots::new(state.nonce_slots()?));
@@ -49,18 +50,19 @@ impl Signer {
         &mut self.core
     }
 
-    /// The device PRF that `frostsnap_core` derives share keys and nonces with.
+    /// `prf` returns the device PRF that `frostsnap_core` derives share keys and nonces with.
     pub(crate) fn prf(&self) -> &DeviceSecret {
         self.state.device_secret()
     }
 
-    /// Both the core and the PRF, for the core calls that need the two at once.
+    /// `core_and_prf` returns both the core and the PRF, for the core calls that need the two at
+    /// once.
     pub(crate) fn core_and_prf(&mut self) -> (&mut FrostSigner<FileNonceSlot>, &DeviceSecret) {
         (&mut self.core, self.state.device_secret())
     }
 
-    /// Writes the core's staged mutations to disk. Call it before sending anything that
-    /// depends on them.
+    /// `save` writes the core's staged mutations to disk. The flows call it before they send
+    /// anything that depends on them.
     pub(crate) fn save(&mut self) -> io::Result<()> {
         let staged: Vec<_> = self.core.staged_mutations().drain(..).collect();
         self.state.append(staged.into_iter().map(Record::Core))
@@ -72,7 +74,8 @@ impl Signer {
         Ok(())
     }
 
-    /// Erases the signer's state directory, and with it the device secret its id comes from.
+    /// `erase` erases the signer's state directory, and with it the device secret its id comes
+    /// from.
     pub fn erase(self) -> io::Result<()> {
         self.state.wipe()
     }

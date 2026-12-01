@@ -2,11 +2,12 @@
 
 `signer-core` is a FROST signer that speaks the
 [Frostsnap Signer Protocol v1](https://github.com/frostsnap/frostsnap/pull/696), so the Frostsnap
-app treats it like any other signer. Build your own signer on it: bring a link to
-the app, a screen with a way to confirm, and somewhere to keep an encrypted state directory.
+app treats it like any other signer. To build your own signer on it, bring a link to the app, a
+screen with a way to confirm, and somewhere to keep an encrypted state directory.
 
-Every piece of FROST, nonce and key-derivation logic comes from `frostsnap_core`. This crate adds
-only what a signer around it needs.
+Every piece of FROST, nonce and wallet-key logic comes from `frostsnap_core`. This crate adds only
+what a signer around it needs, including the derivation of the device keypair and the sealed
+storage.
 
 | Module      | Purpose                                                                       |
 | ----------- | ----------------------------------------------------------------------------- |
@@ -46,18 +47,21 @@ fn serve(
 }
 ```
 
-- **`Transport`** is a byte stream with read timeouts: a USB CDC-ACM gadget, a serial port, a
-  pseudo-terminal. Write each frame in one call. If a frame can't reach the app whole, return
-  `TimedOut`, and the session starts over and waits for the app's magic bytes.
-- **`SignerUi`** has one method per thing the user must see or confirm. Each one puts a screen up
-  and returns at once. The user's answer comes back through `poll`. The session keeps reading the
-  app while a prompt is up, so a `Cancel` from the app can take it down.
-- **`StateDir::create`** makes a new signer with a new device id. **`StateDir::open`** unlocks one.
-  If your hardware has a serial number, use `create_bound` and `open_bound` with a `Binding` made
-  from it. A state directory copied to another board then won't open there.
+A signer brings these three parts.
+
+- **`Transport`.** The link is a byte stream with read timeouts, such as a USB CDC-ACM gadget, a
+  serial port or a pseudo-terminal. Write each frame in one call. If a frame can't reach the app
+  whole, return `TimedOut`, and the session starts over and waits for the app's magic bytes.
+- **`SignerUi`.** The screen has one method per thing the user must see or confirm. Each one puts
+  a screen up and returns at once. The user's answer comes back through `poll`. The session keeps
+  reading the app while a prompt is up, so a `Cancel` from the app can take it down.
+- **`StateDir`.** `StateDir::create` makes a new signer with a new device id, and `StateDir::open`
+  unlocks one. If your hardware has a serial number, use `create_bound` and `open_bound` with a
+  `Binding` made from it. A state directory copied to another board then won't open there.
 
 `signer-desktop` in this repository is a complete, small example.
-[doc/manufacturers.md](../../doc/manufacturers.md) covers the announcement, the USB identity and
+[doc/manufacturers.md](https://github.com/Open-FROST/openfrost/blob/main/doc/manufacturers.md)
+covers the announcement, the USB identity and
 testing against the app's own code.
 
 ## Security rules
@@ -66,32 +70,35 @@ Keep these, or your signer can lose its user's funds.
 
 1. **Show, then act.** The app can't see your screen. Show the user what the signer is about to do
    and act only on their answer on the signer. `flows` acts only on an answer to the prompt on
-   screen, and your `SignerUi` must answer only with what the user actually pressed or typed. Never confirm without the user, and drop
-   input the user typed or pressed before a prompt appeared. Text in a summary comes from the
-   app: show it so it can't move the cursor, hide text or start new lines.
+   screen, and your `SignerUi` must answer only with what the user actually pressed or typed.
+   Never confirm without the user, and drop input the user typed or pressed before a prompt
+   appeared. Text in a summary comes from the app, so show it in a way that can't move the
+   cursor, hide text or start new lines.
 2. **A signature share leaves only after its nonce state is on disk.** The nonce slots write each
    change to a temp file, fsync it, rename it and fsync the directory before `frostsnap_core` hands
-   out a share. If a write fails the process stops. Don't swap in storage that does less.
+   out a share. If a write fails the process stops. Don't swap in storage that skips any of these
+   steps.
 3. **One signer per state directory, and never restore or copy one.** `StateDir` locks its
    directory, so a second signer on it is refused. A signer started from an older or copied
    state directory can be led to sign twice with one nonce, which gives its share away. To move
    a share, restore it from its backup words onto a new signer. A fresh nonce stream on every
-   start would close this, but needs a change upstream first:
-   [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694).
+   start would close this, but it needs a change upstream first
+   ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)).
 4. **Nothing secret in plain text.** Everything in the state directory but its `header` is sealed
    with ChaCha20-Poly1305 under a key from the device password (Argon2id, 64 MiB). That includes
    the share backup a restore keeps in the log until the share is consolidated.
-5. **Call it a device password.** Never "passphrase": people read that as a BIP39 25th word. It
-   changes no keys and isn't part of any backup. If it is lost, the shares come back from their
-   backup words.
+5. **Call it a device password.** Never call it a passphrase, because people read that word as a
+   BIP39 25th word. A device password changes no keys and isn't part of any backup. If it is lost,
+   the shares come back from their backup words.
 6. **USB identity.** Set the USB product string to exactly `FROST Signer`. Keep your own vendor and
    product ids.
-7. **Erasing makes a new signer.** After an erase, start again with `StateDir::create`: a new
-   device secret, so a new device id. The old one never comes back.
+7. **Erasing makes a new signer.** After an erase, start again with `StateDir::create`. That
+   makes a new device secret, and so a new device id. The old one never comes back.
 
-The session already keeps the protocol's other rules: it waits for `AnnounceAck`, tells the user to
-update the app after 5 seconds without one, follows the magic-bytes rules, resets on a decode
-error, and ignores messages meant only for Frostsnap firmware.
+The session already keeps the protocol's other rules. It waits for `AnnounceAck`, tells the user
+to update the app after 5 seconds without one, and follows the magic-bytes rules. It starts over
+when a frame doesn't decode, and ignores a message body it can't decode and the messages meant
+only for Frostsnap firmware.
 
 ## Tests
 

@@ -19,24 +19,24 @@ use mipidsi::{Builder, NoResetPin};
 use std::io;
 
 const GPIO_CHIP: &str = "/dev/gpiochip0";
-/// SPI0, chip select CE0.
+/// This is SPI0, chip select CE0.
 const SPI_DEVICE: &str = "/dev/spidev0.0";
-/// Adafruit's speed for this screen.
+/// This is Adafruit's SPI speed for this screen.
 const SPI_HZ: u32 = 24_000_000;
-/// spidev's largest transfer by default: pixels go in chunks this size.
+/// This is spidev's largest transfer by default, so pixels go in chunks this size.
 const SPI_CHUNK: usize = 4096;
-/// How the signer is named as the user of its GPIO lines, in `gpioinfo`.
+/// This is how `gpioinfo` names the signer as the user of its GPIO lines.
 const CONSUMER: &str = "openfrost-signer";
 
 type St7789 = mipidsi::Display<SpiInterface<'static, SpidevDevice, CdevPin>, ST7789, NoResetPin>;
 
-/// The bonnet's 240x240 screen, in the ST7789's own orientation, where the panel is the first
+/// `Screen` is the bonnet's 240x240 screen, in the ST7789's own orientation, where the panel is the first
 /// 240 rows of the controller's 240x320 memory. Adafruit's example gets the same result two
 /// ways at once: its driver turns the controller 180° (MADCTL 0xC0, rows 80 to 319) and its
 /// example turns each image 180° back.
 pub struct Screen {
     display: St7789,
-    /// The frame on the screen now, so only rows that change are sent.
+    /// This is the frame on the screen now, so only the band of rows that changed is sent.
     shown: Option<Frame>,
 }
 
@@ -91,7 +91,7 @@ impl Display for Screen {
     }
 }
 
-/// The bonnet's two buttons and joystick.
+/// `Bonnet` is the bonnet's two buttons and joystick.
 pub struct Bonnet {
     lines: MultiLineHandle,
 }
@@ -125,7 +125,7 @@ fn other(e: impl ToString) -> io::Error {
     io::Error::other(e.to_string())
 }
 
-/// An error that says which device it came from.
+/// `about` makes an error that says which device it came from.
 fn about(device: &str, e: impl std::fmt::Display) -> io::Error {
     io::Error::other(format!("{device}: {e}"))
 }

@@ -14,13 +14,15 @@ use std::time::Duration;
 /// A `Pty` is a pseudo-terminal in raw mode, used as the signer's [`Transport`].
 pub struct Pty {
     master: File,
-    /// Held open so reading the master never fails while no app has the port open.
+    /// The slave end stays open, so reading the master never fails while no app has the port
+    /// open.
     _slave: File,
     path: PathBuf,
 }
 
 impl Pty {
-    /// A new pseudo-terminal in raw mode, so no byte of a frame is changed or echoed back.
+    /// `open` opens a new pseudo-terminal in raw mode, so no byte of a frame is changed or echoed
+    /// back.
     pub fn open() -> io::Result<Self> {
         let pair = openpty(None, None)?;
         let mut attrs = tcgetattr(&pair.slave)?;
@@ -34,7 +36,7 @@ impl Pty {
         })
     }
 
-    /// The serial port for the app to open.
+    /// `path` returns the serial port for the app to open.
     pub fn path(&self) -> &Path {
         &self.path
     }

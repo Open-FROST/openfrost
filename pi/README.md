@@ -16,11 +16,12 @@ binary and run the setup.
 
 `sudo ./setup.sh` installs the signer at `/usr/local/bin/signer-pi`, the gadget script at
 `/usr/local/sbin/openfrost-usb-gadget`, and both units in `/etc/systemd/system`. It makes the
-`openfrost` system user, which can't log in. It appends `config.txt` to the Pi's own
-`config.txt` once, and keeps the old file as `config.txt.before-openfrost`. It masks the login
-prompt on the gadget's serial port, turns off Bluetooth's serial service, and enables both units.
-The script refuses to run unless it runs as root, on 64-bit ARM Linux, with the binary beside
-it. Running it again installs the files again and leaves `config.txt` alone. A restart starts the signer.
+`openfrost` system user, which can't log in. It appends `config.txt` to the Pi's own `config.txt`
+once, and keeps the old file as `config.txt.before-openfrost`. It masks the login prompt on the
+gadget's serial port, turns off Bluetooth's serial service, and enables both units. The script
+refuses to run unless it runs as root, on 64-bit ARM Linux, with the binary beside it or at the
+path given as its first argument. Running it again installs the files again and leaves `config.txt`
+alone. A restart starts the signer.
 
 ## config.txt
 

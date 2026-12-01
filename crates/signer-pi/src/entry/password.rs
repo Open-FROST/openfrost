@@ -1,11 +1,11 @@
-//! The user types the device password with the joystick, on a grid of every printable
-//! character. Lower case comes first, then upper case, digits and symbols.
+//! The user types the device password with the joystick, on a grid of every printable ASCII
+//! character except the space. Lower case comes first, then upper case, digits and symbols.
 
 use super::grid;
 use crate::input::Button;
 use zeroize::Zeroizing;
 
-/// Every printable ASCII character but space, in the order the grid shows them.
+/// These are the printable ASCII characters except the space, in the order the grid shows them.
 pub const CHARSET: &str = "abcdefghijklmnopqrstuvwxyz\
 ABCDEFGHIJKLMNOPQRSTUVWXYZ\
 0123456789\
@@ -14,17 +14,17 @@ ABCDEFGHIJKLMNOPQRSTUVWXYZ\
 pub const COLUMNS: usize = 8;
 /// This is the longest device password the grid takes, in characters.
 pub const MAX_PASSWORD: usize = 64;
-/// What stands for a character typed before the last.
+/// This is what the screen shows for each character typed before the last.
 const HIDDEN: char = '*';
 
-/// A `PasswordOutcome` says what a button press did to the password entry.
+/// A `PasswordOutcome` says how a button press left the password entry.
 #[derive(Debug, PartialEq)]
 pub enum PasswordOutcome {
     /// The entry is still open.
     Continue,
     /// The user pressed A with a password typed, and this is the password.
     Done(Zeroizing<String>),
-    /// B with nothing typed.
+    /// The user pressed B with nothing typed.
     Back,
 }
 
@@ -35,8 +35,8 @@ pub struct PasswordEntry {
 }
 
 impl Default for PasswordEntry {
-    /// Room for the longest password from the start, so the string never moves and leaves a
-    /// copy behind that isn't wiped.
+    /// The default entry has room for the longest password from the start, so the string never
+    /// moves and leaves a copy behind that isn't wiped.
     fn default() -> Self {
         PasswordEntry {
             typed: Zeroizing::new(String::with_capacity(MAX_PASSWORD)),
@@ -46,7 +46,7 @@ impl Default for PasswordEntry {
 }
 
 impl PasswordEntry {
-    /// The highlighted character's place in [`CHARSET`].
+    /// `cursor` returns the highlighted character's place in [`CHARSET`].
     pub fn cursor(&self) -> usize {
         self.cursor
     }
@@ -61,7 +61,7 @@ impl PasswordEntry {
         self.typed.is_empty()
     }
 
-    /// What is typed, as shown: every character hidden but the last.
+    /// `masked` returns what is typed, as shown, with every character hidden but the last.
     pub fn masked(&self) -> String {
         let hidden = self.len().saturating_sub(1);
         let last = self.typed.chars().last();

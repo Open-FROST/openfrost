@@ -17,11 +17,11 @@ const TITLE_HEIGHT: u32 = 28;
 pub const BODY_TOP: i32 = 32;
 /// This is the distance from one body line to the next, in pixels.
 pub const LINE_PITCH: i32 = 22;
-/// Lines of the body on screen at once.
+/// This is how many lines of the body are on screen at once.
 pub const BODY_LINES: usize = 8;
 const FOOTER_TOP: i32 = 212;
 const FOOTER_HEIGHT: u32 = 28;
-/// Where the scroll marks go, right of the text.
+/// This is where the scroll marks go, right of the text.
 const GUTTER_LEFT: i32 = 228;
 const MARK_SIZE: i32 = 8;
 
@@ -30,7 +30,7 @@ pub const BODY_FONT: &MonoFont = &FONT_10X20;
 const TITLE_FONT: &MonoFont = &FONT_9X18_BOLD;
 const FOOTER_FONT: &MonoFont = &FONT_7X14;
 
-/// From `0xRRGGBB`, as the brand colours are given.
+/// `rgb` makes a colour from `0xRRGGBB`, the form the brand colours are given in.
 const fn rgb(hex: u32) -> Rgb565 {
     let (r, g, b) = ((hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
     Rgb565::new(r >> 3, g >> 2, b >> 3)
@@ -58,7 +58,7 @@ pub const ON_HIGHLIGHT: Rgb565 = rgb(0x000000);
 pub struct Footer<'a> {
     /// This is the text that names each button's action.
     pub hint: &'a str,
-    /// From 0 to 1, while A is held to confirm.
+    /// This is the hold's progress from 0 to 1, while A is held to confirm.
     pub progress: Option<f32>,
 }
 
@@ -73,7 +73,7 @@ pub fn tone(tone: Tone) -> Rgb565 {
     }
 }
 
-/// A page, scrolled down by `scroll` lines.
+/// `page` draws a page, scrolled down by `scroll` lines.
 pub fn page(frame: &mut Frame, page: &Page, scroll: usize, footer: &Footer) {
     start(frame, &page.title);
     let shown = page.lines.iter().skip(scroll).take(BODY_LINES);
@@ -84,7 +84,7 @@ pub fn page(frame: &mut Frame, page: &Page, scroll: usize, footer: &Footer) {
     self::footer(frame, footer);
 }
 
-/// A clear screen with its title.
+/// `start` clears the screen and draws its title.
 pub fn start(frame: &mut Frame, title: &str) {
     let Ok(()) = frame.clear(BACKGROUND);
     fill(
@@ -99,18 +99,18 @@ pub fn start(frame: &mut Frame, title: &str) {
         Text::with_baseline(&title, Point::new(MARGIN, 5), style, Baseline::Top).draw(frame);
 }
 
-/// The top left of the body's `row`th line.
+/// `body_line` returns the top left of the body's `row`th line.
 pub fn body_line(row: usize) -> Point {
     Point::new(MARGIN, BODY_TOP + row as i32 * LINE_PITCH)
 }
 
-/// One line of the body font, top left at `at`.
+/// `text` draws one line of the body font, with its top left at `at`.
 pub fn text(frame: &mut Frame, text: &str, at: Point, color: Rgb565) {
     let style = MonoTextStyle::new(BODY_FONT, color);
     let Ok(_) = Text::with_baseline(text, at, style, Baseline::Top).draw(frame);
 }
 
-/// One line of the body font, centred on `at`.
+/// `centred` draws one line of the body font, centred on `at`.
 pub fn centred(frame: &mut Frame, text: &str, at: Point, color: Rgb565) {
     let style = MonoTextStyle::new(BODY_FONT, color);
     let centre = TextStyleBuilder::new()
@@ -142,7 +142,7 @@ pub fn footer(frame: &mut Frame, footer: &Footer) {
     let Ok(_) = Text::with_baseline(footer.hint, at, style, Baseline::Middle).draw(frame);
 }
 
-/// Marks in the gutter that say there is more above, or below.
+/// `scroll_marks` draws marks in the gutter that say there is more above, or below.
 fn scroll_marks(frame: &mut Frame, above: bool, below: bool) {
     let style = PrimitiveStyle::with_fill(STRONG);
     let (left, right, middle) = (

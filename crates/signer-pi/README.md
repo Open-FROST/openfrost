@@ -10,16 +10,16 @@ The signer is written and tested on a computer. It hasn't run on the board yet, 
 
 ## Screens
 
-Every screen is drawn into a framebuffer, and a test compares each one with a PNG. These are three
-of them.
+Every screen is drawn into a framebuffer, and a test compares 16 of them with PNGs. These are
+three of them.
 
 | Idle | Keygen | Signing |
 | --- | --- | --- |
 | ![The idle screen](tests/screens/idle.png) | ![The keygen check](tests/screens/keygen.png) | ![A transaction to sign](tests/screens/sign-transaction.png) |
 
-The rest are in [tests/screens](tests/screens). The user confirms by holding A for 2 seconds, or 6
-to erase, and refuses with B. A prompt longer than the screen must be scrolled to its end before a
-hold counts.
+The other PNGs are in [tests/screens](tests/screens). The user confirms by holding A for 2 seconds,
+or 6 to erase, and refuses with B. A prompt longer than the screen must be scrolled to its end
+before a hold counts.
 
 ## Building
 
@@ -45,8 +45,8 @@ cargo test -p signer-pi
 They drive the signer's screen with a fake hand that presses buttons on a timeline, a fake clock
 and a fake display. A pseudo-terminal stands in for the USB gadget's serial port, and
 `tests/pi_setup.rs` checks the files in [`pi/`](../../pi) against the code. After you change a
-screen on purpose, draw its PNG again with this command, and look at the new image before you
-commit it.
+screen that has a PNG on purpose, draw its PNG again with this command, and look at the new image
+before you commit it.
 
 ```sh
 UPDATE_SCREENS=1 cargo test -p signer-pi --test screens

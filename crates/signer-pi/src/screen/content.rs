@@ -8,7 +8,7 @@ use signer_core::ui::{
     APP_TOO_OLD,
 };
 
-/// How the core shows an output script that has no address.
+/// This is how the core shows an output script that has no address.
 const SCRIPT_PREFIX: &str = "script ";
 
 /// `idle` is the ready screen, with a warning never to copy the SD card.
@@ -27,7 +27,8 @@ pub fn name_preview(name: &str) -> Page {
         .show(name, Tone::Strong)
 }
 
-/// Fits one screen, so the check code is never scrolled away from the question.
+/// `keygen` shows the keygen check. It fits one screen, so the check code is never scrolled away
+/// from the question.
 pub fn keygen(check: &KeygenSummary) -> Page {
     Page::new("New key")
         .show(&check.key_name, Tone::Strong)
@@ -39,7 +40,7 @@ pub fn keygen(check: &KeygenSummary) -> Page {
         .say("Do the app and every signer show it?")
 }
 
-/// `sign` shows what the user is asked to sign: a transaction's outputs and fee, a Nostr
+/// `sign` shows what the user is asked to sign, which is a transaction's outputs and fee, a Nostr
 /// event, or a test message.
 pub fn sign(task: &SignSummary) -> Page {
     match task {
@@ -165,7 +166,7 @@ pub fn app_too_old() -> Page {
     Page::new("Update").say(APP_TOO_OLD)
 }
 
-/// Shown while the signer works on an answer.
+/// `working` is shown while the signer works on an answer.
 pub fn working() -> Page {
     Page::new("Working").say("This takes a moment.")
 }

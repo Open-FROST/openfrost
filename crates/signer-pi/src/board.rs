@@ -6,12 +6,12 @@ use signer_core::storage::Binding;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Where Raspberry Pi firmware puts the serial number: the device tree, as a NUL-terminated
-/// string, and `/proc/cpuinfo`, on its `Serial` line.
+/// Raspberry Pi firmware puts the serial number in the device tree, as a NUL-terminated string,
+/// and in `/proc/cpuinfo`, on its `Serial` line.
 const DEVICE_TREE_SERIAL: &str = "/proc/device-tree/serial-number";
 const CPUINFO: &str = "/proc/cpuinfo";
 
-/// Something with a serial number, unique to the board.
+/// A `Board` has a serial number, unique to the board.
 pub trait Board {
     /// `serial` gives the board's serial number.
     fn serial(&self) -> io::Result<String>;
@@ -47,8 +47,9 @@ impl Default for RaspberryPi {
 }
 
 impl Board for RaspberryPi {
-    /// The serial from the device tree, or else from `/proc/cpuinfo`. One that is missing, blank
-    /// or all zeros (as on boards without one) is an error: it would bind nothing.
+    /// `serial` reads the serial from the device tree, or else from `/proc/cpuinfo`. A serial that
+    /// is missing, blank or all zeros (as on boards without one) is an error, because it would
+    /// bind nothing.
     fn serial(&self) -> io::Result<String> {
         let from_tree = || {
             let bytes = std::fs::read(&self.device_tree).ok()?;
@@ -64,7 +65,7 @@ impl Board for RaspberryPi {
     }
 }
 
-/// The value of the `Serial` line in `/proc/cpuinfo`.
+/// `cpuinfo_serial` returns the value of the `Serial` line in `/proc/cpuinfo`.
 fn cpuinfo_serial(cpuinfo: &str) -> Option<&str> {
     cpuinfo.lines().find_map(|line| {
         let (key, value) = line.split_once(':')?;
@@ -72,7 +73,8 @@ fn cpuinfo_serial(cpuinfo: &str) -> Option<&str> {
     })
 }
 
-/// The serial in lowercase, if it is one: hex digits, not all zeros.
+/// `real_serial` returns the serial in lowercase, if it is a real one, made of hex digits and not
+/// all zeros.
 fn real_serial(serial: &str) -> Option<String> {
     let serial = serial.trim().to_lowercase();
     let hex = !serial.is_empty() && serial.chars().all(|c| c.is_ascii_hexdigit());

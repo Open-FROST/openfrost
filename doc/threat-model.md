@@ -1,8 +1,10 @@
 # Threat model
 
-FROST splits one Bitcoin key across *n* signers, so that any *t* of them can sign. This page says what that protects you from, what it doesn't, and why the manufacturers of your signers matter as much as how many signers you have.
+FROST splits one Bitcoin key across *n* signers, so that any *t* of them can sign. This page says what that protects you from, what it leaves open, and why the manufacturers of your signers matter as much as how many signers you have.
 
 ## Summary
+
+These are the main points.
 
 - Fewer than *t* bad signers can't steal, even with a bad app helping them.
 - *t* or more bad signers can steal everything.
@@ -10,38 +12,40 @@ FROST splits one Bitcoin key across *n* signers, so that any *t* of them can sig
 
 So **no single manufacturer should run on *t* or more of your signers.**
 
-## Why one manufacturer is one point of failure
+## Independence
 
 A threshold protects you when signers fail independently. Signers from one manufacturer don't fail independently, because they share the same firmware, the same update signing key and the same supply chain. One problem reaches all of them at the same moment.
 
 Today, every signer that works with a Frostsnap wallet is a Frostsnap device, so every Frostsnap wallet has a single manufacturer. If that manufacturer were ever compromised, every wallet's whole stack would be exposed at once. This isn't about Frostsnap in particular. The same applies to every manufacturer, including the OpenFROST reference signer. OpenFROST exists so that no wallet has to depend on one manufacturer.
 
-## Choosing your signers
+## Mixing
 
 | Wallet | Theft | Lockout | Mix |
 |---|---|---|---|
 | 2-of-3 | 2 bad signers | 2 bad signers | Three manufacturers, one signer each |
 | 3-of-5 | 3 bad signers | 3 bad signers | No manufacturer on more than two of the five signers |
 
+The table leads to three rules.
+
 - **Theft.** Keep every manufacturer on fewer than *t* of your signers.
-- **Lockout.** A manufacturer on *n − t + 1* or more of your signers can refuse to sign. It can lock your funds or hold them to ransom. Avoid that too, where you can.
-- A software signer counts as a manufacturer. On a computer you trust, it's one more independent manufacturer in the mix.
+- **Lockout.** A manufacturer on *n − t + 1* or more of your signers can refuse to sign. It can lock your funds or hold them to ransom. Avoid that too, where your choice of signers allows it.
+- **Software.** A software signer counts as a manufacturer. On a computer you trust, it adds one more independent manufacturer to the mix.
 
 ## Attackers
 
 | Attacker | Theft | Attacks | Defence |
 |---|---|---|---|
-| Bad firmware on fewer than *t* signers | No | It can leak its own share, refuse to sign, show a backup that doesn't work, or confirm a false address. | The threshold, and signers from other manufacturers. |
+| Bad firmware on fewer than *t* signers | No | It can leak its own share, refuse to sign, show a backup that doesn't work, or confirm a false address. | The threshold protects you, with signers from other manufacturers. |
 | Bad firmware on *t* or more signers | **Yes, everything** | It can sign anything. | Keep every manufacturer on fewer than *t* signers. |
-| Bad firmware on *n − t + 1* or more signers | No | It can lock you out. | Keep every manufacturer on fewer than *n − t + 1* signers. |
+| Bad firmware on *n − t + 1* or more signers | Only if those signers are also *t* or more, as in a 2-of-3 wallet | It can lock you out. | Keep every manufacturer on fewer than *n − t + 1* signers. |
 | A bad app, with honest signers | Not without fooling you | It can show a false receive address, ask you to sign a payment you didn't mean, see your addresses and balances, and try to set up a wallet it controls. | Check addresses and payments on the signers' screens, and compare the keygen check on every signer. |
 | A bad app working with bad firmware on fewer than *t* signers | Not without fooling you | It can do everything in the row above, and the bad signers "confirm" what the app shows. They can also hand the app their own shares, which are still fewer than *t*. | Check on a signer from a different manufacturer. |
 
 ## Users
 
 1. **Mix manufacturers.** Keep every manufacturer on fewer than *t* of your signers.
-2. **Compare the keygen check on every signer** when you create a wallet. It's what stops a bad app from setting up a wallet it controls.
-3. **Check a receive address on a signer** before you share it. For large amounts, check it on signers from two different manufacturers. A bad app and a bad signer from the same manufacturer can agree on a false address, but a signer from another manufacturer shows the real one.
+2. **Compare the keygen check.** Compare it on every signer when you create a wallet. The check stops a bad app from setting up a wallet it controls.
+3. **Check addresses.** Check a receive address on a signer before you share it. For large amounts, check it on signers from two different manufacturers. A bad app and a bad signer from the same manufacturer can agree on a false address, but a signer from another manufacturer shows the real one.
 4. **Read every payment on the signer before you confirm.** An honest signer shows the real outputs and fee, whatever the app shows.
 5. **Keep your backups.** A bad signer could show you a backup that doesn't restore. Backups from other manufacturers' signers still restore.
 6. **Keep your signers physically safe.** Someone who copies a signer's storage, later puts the old copy back, and also controls your app could make that signer use a nonce twice. That leaks its share, though it's still only one share.
@@ -61,11 +65,15 @@ OpenFROST also recommends these practices to every manufacturer.
 
 ## Apps
 
+OpenFROST asks these things of every app that coordinates signing.
+
 - **Randomize every signing session.** The app adds its own randomness to every signature, so a bad signer can't leak its share through the signatures it puts on the blockchain (the [Dark Skippy](https://darkskippy.com/) attack). This is a requirement of the Signer Protocol.
 - **Make a check one tap.** Checking an address on a signer should take one tap, and the app should suggest checking on a second manufacturer.
-- **Show each signer's manufacturer**, so users can see which manufacturers hold their shares.
+- **Show each signer's manufacturer.** Users can then see which manufacturers hold their shares.
 
 ## Limits
+
+The model has these limits.
 
 - **Shared code.** Signers built on the same open-source FROST code share its bugs. Mixing manufacturers protects you from one manufacturer's keys, people and supply chain, but not from a bug in the common code. That code is open and small, and anyone can review it. Independent implementations of the same protocol would reduce this further.
 - **Your computer.** The app can see your wallet's addresses and balances. A compromised computer can track your coins, but it can't spend them.

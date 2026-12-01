@@ -1,6 +1,7 @@
 //! This module runs before the signer serves the app. It unlocks the signer's state with the
-//! device password, or sets up a new signer. A card that won't open (another board's, a damaged one, or one whose password is
-//! forgotten) can be erased here, after a long hold, to start again.
+//! device password, or sets up a new signer. A card that won't open (another board's, a damaged
+//! one, or one whose password is forgotten) can be erased here, after a long hold, to start
+//! again.
 
 use crate::input::{Buttons, Clock};
 use crate::screen::page::Page;
@@ -49,7 +50,8 @@ pub fn unlock_or_create<D: Display, B: Buttons, C: Clock>(
     }
 }
 
-/// A new signer, with a new device id, under a device password the user types twice.
+/// `create` makes a new signer, with a new device id, under a device password the user types
+/// twice.
 fn create<D: Display, B: Buttons, C: Clock>(
     ui: &mut PiUi<D, B, C>,
     path: &Path,
@@ -72,7 +74,8 @@ fn create<D: Display, B: Buttons, C: Clock>(
     StateDir::create_bound(path, &password, binding)
 }
 
-/// Erases the state at `path` if the user holds A through `page`. True if it was erased.
+/// `offer_erase` erases the state at `path` if the user holds A through `page`. It returns true if
+/// it erased the state.
 fn offer_erase<D: Display, B: Buttons, C: Clock>(
     ui: &mut PiUi<D, B, C>,
     path: &Path,

@@ -1,4 +1,4 @@
-//! A nonce slot in a sealed file, for `frostsnap_core`'s nonce streams.
+//! This module keeps a nonce slot in a sealed file, for `frostsnap_core`'s nonce streams.
 //!
 //! `frostsnap_core` reads a slot on every lookup, so the value is cached in memory and the file is
 //! read only once. A write goes to disk before it returns. `sign_ack` writes the slot, with the
@@ -21,7 +21,7 @@ pub struct FileNonceSlot {
 }
 
 impl FileNonceSlot {
-    /// A new, unused slot, written to disk.
+    /// `create` writes a new, unused slot to disk.
     pub(super) fn create(sealer: Arc<Sealer>, index: usize) -> std::io::Result<()> {
         let slot = FileNonceSlot {
             sealer,
@@ -42,7 +42,7 @@ impl FileNonceSlot {
         })
     }
 
-    /// Seals `value` to disk. An unused slot is written as `None`.
+    /// `write` seals `value` to disk. An unused slot is written as `None`.
     fn write(&self, value: &Option<Versioned<SecretNonceSlot>>) -> std::io::Result<()> {
         let plaintext = bincode::encode_to_vec(value, bincode::config::standard())
             .map_err(std::io::Error::other)?;
@@ -76,7 +76,7 @@ fn decode(plaintext: &[u8]) -> Option<Option<Versioned<SecretNonceSlot>>> {
     (read == plaintext.len()).then_some(value)
 }
 
-/// Shows which slot, never what's in it.
+/// The debug form shows which slot it is, never what's in it.
 impl core::fmt::Debug for FileNonceSlot {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_tuple("FileNonceSlot").field(&self.name).finish()

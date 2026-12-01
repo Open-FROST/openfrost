@@ -11,12 +11,12 @@ signer-laptop [--state <dir>]
 /// `Args` is the parsed command line.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Args {
-    /// Run the signer, on `state` or the default state directory.
+    /// The program runs the signer, on `state` or the default state directory.
     Run {
         /// This is the state directory `--state` named, if it named one.
         state: Option<PathBuf>,
     },
-    /// Print the usage text.
+    /// The program prints the usage text.
     Help,
 }
 

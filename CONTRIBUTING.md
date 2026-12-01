@@ -26,9 +26,9 @@ The two ignored tests in `crates/signer-core/tests/nonce_safety.rs` fail until
 [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) is fixed.
 `cargo test --workspace -- --ignored` runs them.
 
-Every Pi screen is compared with a PNG in `crates/signer-pi/tests/screens/`. After you change a
-screen on purpose, draw its snapshot again with this command, and look at the new PNG before you
-commit it.
+The Pi signer's tests compare 16 of its screens with PNGs in `crates/signer-pi/tests/screens/`.
+After you change one of those screens on purpose, draw its snapshot again with this command, and
+look at the new PNG before you commit it.
 
 ```sh
 UPDATE_SCREENS=1 cargo test -p signer-pi --test screens
@@ -36,13 +36,16 @@ UPDATE_SCREENS=1 cargo test -p signer-pi --test screens
 
 ## Changes
 
-- **Tests.** Every change comes with tests, written first where you can. A bug fix comes with a
-  test that fails without it.
+Every change needs these things before it can merge.
+
+- **Tests.** Every change comes with tests, written before the code where that is possible. A bug
+  fix comes with a test that fails without it.
 - **Docs.** Every change that alters behaviour, a command, a file path or a constant updates the
   docs that describe it. [doc/README.md](doc/README.md) lists them. A change of design adds an
   entry to [doc/decisions.md](doc/decisions.md).
-- **FROST code.** Every FROST, nonce and key-derivation step stays in `frostsnap_core`. This
-  repository adds only what a signer needs around it.
+- **FROST code.** Every FROST, nonce and wallet-key step stays in `frostsnap_core`. This
+  repository adds only what a signer needs around it, such as its link, its screens and its sealed
+  state.
 - **Security rules.** A change keeps the rules in
   [the signer-core README](crates/signer-core/README.md#security-rules). A signer shows the user
   what it is about to do before it acts, saves nonce state before a share leaves, and never uses a

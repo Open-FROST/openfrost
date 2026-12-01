@@ -11,17 +11,18 @@ use signer_core::ui::BackupWords;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
-/// The longest the buttons may go unread during a hold. The session reads them every 10 ms or
-/// so, and a longer gap (a slow write, say) restarts the hold.
+/// This is the longest the buttons may go unread during a hold. The session reads them every
+/// 10 ms or so, and a longer gap, such as a slow write, restarts the hold.
 const MAX_UNREAD: Duration = Duration::from_millis(100);
-/// The steps a hold's progress bar is drawn in: enough to look smooth, few enough to redraw.
+/// This is how many steps a hold's progress bar is drawn in, which is enough to look smooth and
+/// few enough to redraw.
 const PROGRESS_STEPS: u32 = 30;
-/// The footer of a page that must be read to the end before it can be confirmed.
+/// This is the footer of a page that must be read to the end before it can be confirmed.
 const READ_ON: &str = "Push down to read on";
-/// The footer of a page either button closes.
+/// This is the footer of a page either button closes.
 const CLOSE: &str = "Press A or B when done";
 
-/// The user's action that answers what is on screen.
+/// A `Reply` is the user's action that answers what is on screen.
 #[derive(Debug)]
 pub enum Reply {
     Confirm,
@@ -31,7 +32,7 @@ pub enum Reply {
 }
 
 pub enum View {
-    /// A page to read. If `closes`, A or B closes it.
+    /// The view is a page to read. If `closes` is true, A or B closes it.
     Read {
         page: Page,
         scroll: usize,
@@ -40,7 +41,7 @@ pub enum View {
     Ask(Ask),
     Backup {
         title: &'static str,
-        /// The key whose backup it is, from the app.
+        /// This is the key whose backup it is, from the app.
         about: Option<String>,
         entry: Box<BackupEntry>,
     },
@@ -50,7 +51,8 @@ pub enum View {
     },
 }
 
-/// A page the user confirms by holding A, once they have read it all, or refuses with B.
+/// An `Ask` is a page the user confirms by holding A, once they have read it all, or refuses with
+/// B.
 pub struct Ask {
     page: Page,
     scroll: usize,
@@ -58,8 +60,8 @@ pub struct Ask {
     hint: &'static str,
     hold: Duration,
     held_since: Option<Duration>,
-    /// A went down on this page once it had been read: a hold is under way, timed from
-    /// `held_since` while A reads down.
+    /// This is true once A went down on this page after it had been read. A hold is then under
+    /// way, timed from `held_since` while A reads down.
     armed: bool,
 }
 
@@ -109,9 +111,9 @@ impl View {
         }
     }
 
-    /// Keeps a hold of A honest: it stops the moment A reads up, before any debounce, and starts
-    /// over when A reads down again, or after the buttons went unread for `unread` (time nobody
-    /// watched isn't a hold).
+    /// `watch_hold` keeps a hold of A honest. The hold stops the moment A reads up, before any
+    /// debounce, and starts over when A reads down again, or after the buttons went unread for
+    /// `unread`, because time nobody watched isn't a hold.
     pub fn watch_hold(&mut self, a_down: bool, unread: Duration, now: Duration) {
         let View::Ask(ask) = self else {
             return;
@@ -124,7 +126,7 @@ impl View {
         }
     }
 
-    /// A hold that has gone on long enough.
+    /// `on_time` returns the reply once a hold has gone on long enough.
     pub fn on_time(&self, now: Duration) -> Option<Reply> {
         match self {
             View::Ask(ask) => ask
@@ -135,7 +137,8 @@ impl View {
         }
     }
 
-    /// The step a hold's progress bar is on, if one is held: the screen is redrawn when it moves.
+    /// `progress_step` returns the step a hold's progress bar is on, if A is held. The screen is
+    /// redrawn when the step moves.
     pub fn progress_step(&self, now: Duration) -> Option<u32> {
         match self {
             View::Ask(ask) => ask
@@ -195,14 +198,14 @@ impl Ask {
         None
     }
 
-    /// How far through the hold A is, from 0 to 1, while it is held.
+    /// `progress` says how far through the hold A is, from 0 to 1, while it is held.
     fn progress(&self, now: Duration) -> Option<f32> {
         let held = now.saturating_sub(self.held_since?);
         Some((held.as_secs_f32() / self.hold.as_secs_f32()).min(1.0))
     }
 }
 
-/// The scroll after the joystick moves up or down a line.
+/// `scrolled` returns the scroll after the joystick moves up or down a line.
 fn scrolled(scroll: usize, page: &Page, button: Button) -> usize {
     let last = page.lines.len().saturating_sub(BODY_LINES);
     match button {

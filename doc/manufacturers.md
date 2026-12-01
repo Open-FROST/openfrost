@@ -38,7 +38,8 @@ A signer that breaks one of these rules can lose its user's funds.
    [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694). Until then, tell users to
    move a share by restoring it from its backup words onto a new signer.
 5. **Stay safe against a bad app.** The signer never relies on the app for its own safety. It
-   checks what it can, and refuses what it can't show truthfully. For example, `signer-core`
+   checks each request against what it knows, and refuses a request it can't show truthfully.
+   For example, `signer-core`
    refuses a Nostr request whose event id isn't the hash it would sign. It ignores the messages
    meant only for Frostsnap firmware ([section 4](protocol.md#frostsnap-only-messages)).
 6. **Seal the state.** The signer encrypts its shares at rest. Call the secret that unlocks them a
@@ -69,7 +70,8 @@ same rule with 14 bytes as the limit. OpenFROST's signers announce the manufactu
 with the model `Reference Signer` on the Pi and the desktop, and `Laptop Signer` on the laptop.
 
 The signer appears on USB as a CDC-ACM serial device. Its USB product string is exactly
-`FROST Signer`, because the app opens no other port. Keep your own USB vendor and product ids. A
+`FROST Signer`, because apart from Frostsnap's own USB ids, the app opens no other port. Keep
+your own USB vendor and product ids. A
 signer never uses Frostsnap's ids and never sends Frostsnap's `Announce` message. A signer sends
 the reset signal (`0x03`) before it restarts. A signer on a serial cable should also send it
 whenever it takes up or lets go of a port. A USB signer leaves the bus when it restarts, but a
@@ -164,7 +166,7 @@ This repository has three signers built this way, and each one shows a different
 A signer that doesn't use `signer-core` still needs `frostsnap_core`'s signer for keygen, nonces
 and signing. Frostsnap's keygen differs from ChillDKG and its signing hashes differ from BIP 445,
 so no other FROST library can take part today. `frostsnap_core` builds without the standard
-library, as it does in Frostsnap firmware, and its `FrostSigner` implements the signer's side of
+library, as in Frostsnap firmware, and its `FrostSigner` implements the signer's side of
 every core message. Around it, the signer writes the framing, the handshake and the storage, as
 [protocol.md](protocol.md) sets out. `signer-core`'s `session` and `storage` modules are a
 reference for both.

@@ -3,7 +3,8 @@
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
-/// Where the signer keeps its state, under the home directory, unless `--state` says otherwise.
+/// This is where the signer keeps its state, under the home directory, unless `--state` names
+/// another directory.
 const DEFAULT_STATE: &str = ".openfrost-dev/default";
 
 /// This is the usage text that `--help` prints.
@@ -17,13 +18,13 @@ Usage: signer-desktop [--state <dir>] [--new | --erase]
 /// A `Command` is the action the user asked the program for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
-    /// Unlock the signer and serve the app.
+    /// The program unlocks the signer and serves the app.
     Run,
-    /// Make a new signer, then serve the app.
+    /// The program makes a new signer, then serves the app.
     New,
-    /// Erase the signer without its device password.
+    /// The program erases the signer without its device password.
     Erase,
-    /// Print the usage text.
+    /// The program prints the usage text.
     Help,
 }
 
@@ -38,8 +39,8 @@ pub struct Args {
 
 impl Args {
     /// `parse` reads the arguments after the program's name. The state directory defaults to
-    /// `.openfrost-dev/default` under `home`. An unknown argument, or both `--new` and `--erase`,
-    /// is an error.
+    /// `.openfrost-dev/default` under `home`. An unknown argument, a second command flag such as
+    /// `--new` with `--erase` or `--help`, and a `--state` with no directory are errors.
     pub fn parse(args: impl IntoIterator<Item = String>, home: &Path) -> Result<Self> {
         let mut state = home.join(DEFAULT_STATE);
         let mut command = Command::Run;

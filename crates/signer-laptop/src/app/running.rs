@@ -1,4 +1,5 @@
-//! The unlocked signer: its session, the cable's port, and the home screen or the prompt on top.
+//! This module runs the unlocked signer, with its session, the cable's port, and the home screen
+//! or the prompt on top.
 
 use super::waker;
 use crate::cable::{Cable, Socket};
@@ -16,14 +17,15 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// The bytes of the device id shown as its short id. The first byte is only the key's parity.
+/// These are the bytes of the device id shown as its short id. The first byte is only the key's
+/// parity.
 const SHORT_ID: std::ops::Range<usize> = 1..5;
 
-/// Why the signer stopped running.
+/// `Stop` says why the signer stopped running.
 pub(super) enum Stop {
-    /// Its session ended by itself.
+    /// The session ended by itself.
     Ended,
-    /// Nobody used it for a while.
+    /// Nobody used the signer for a while.
     Idle,
 }
 
@@ -33,13 +35,14 @@ pub(super) struct Running<T: Transport + Send + 'static> {
     socket: Socket<T>,
     home: HomeView,
     prompt: PromptView,
-    /// When the user last did anything in the window. Only the user counts: the app sending
+    /// This is when the user last used the window. Only the user counts, because the app sending
     /// prompts must not keep an unattended signer unlocked.
     last_used: Instant,
 }
 
 impl<T: Transport + Send + 'static> Running<T> {
-    /// Starts the signer on a new cable, plugged into the port it used last if that is there.
+    /// `start` starts the signer on a new cable, plugged into the port it used last if that port
+    /// is there.
     pub(super) fn start<P>(opened: Opened, ports: &P, state_dir: &Path, ctx: &Context) -> Self
     where
         P: Ports<Port = T>,
@@ -75,7 +78,7 @@ impl<T: Transport + Send + 'static> Running<T> {
         None
     }
 
-    /// Draws the signer. Returns whether the user asked to lock it.
+    /// `show` draws the signer, and returns whether the user asked to lock it.
     pub(super) fn show<P: Ports<Port = T>>(
         &mut self,
         ui: &mut Ui,
@@ -101,7 +104,7 @@ impl<T: Transport + Send + 'static> Running<T> {
         lock
     }
 
-    /// Stops the session, and says how it ended.
+    /// `finish` stops the session, and says how it ended.
     pub(super) fn finish(self) -> io::Result<Ended> {
         self.engine.stop()
     }
@@ -128,7 +131,7 @@ impl<T: Transport + Send + 'static> Running<T> {
         }
     }
 
-    /// Plugs in the port this signer used last, if it is there.
+    /// `plug_remembered` plugs in the port this signer used last, if it is there.
     fn plug_remembered<P: Ports<Port = T>>(&mut self, ports: &P, state_dir: &Path) {
         self.home.ports = ports.list();
         let remembered = ports::remembered(state_dir);
@@ -142,7 +145,7 @@ impl<T: Transport + Send + 'static> Running<T> {
         }
     }
 
-    /// Opens `port` and plugs it into the cable, remembering it for next time.
+    /// `plug` opens `port`, plugs it into the cable, and remembers it for next time.
     fn plug<P: Ports<Port = T>>(&mut self, ports: &P, state_dir: &Path, port: PortInfo) {
         match ports.open(&port.path) {
             Ok(opened) => {
@@ -160,7 +163,8 @@ impl<T: Transport + Send + 'static> Running<T> {
     }
 }
 
-/// Four bytes of the device id, in hex, in two groups: enough to tell signers apart.
+/// `short_id` shows four bytes of the device id, in hex, in two groups, which is enough to tell
+/// signers apart.
 fn short_id(id: DeviceId) -> String {
     grouped(&frostsnap_core::hex::encode(&id.0[SHORT_ID]))
 }

@@ -26,8 +26,8 @@ traits. `screen::Display` shows a frame, and `input::Buttons` reports what is do
 ## Screen
 
 - The screen is 240×240. Each screen is drawn into a `Frame` in memory, and the display driver
-  sends only the rows that changed. A screen is redrawn only when it changes, and in 30 steps
-  while A is held.
+  sends only the band of rows from the first changed row to the last. A screen is redrawn only when
+  it changes, and in 30 steps while A is held.
 - A screen has a title bar, 8 lines of the 10×20 ISO 8859-1 font (22 columns), and a footer
   that names each button's action. A page longer than 8 lines scrolls with the joystick,
   and marks in the right gutter show that there is more.
@@ -84,7 +84,7 @@ onto the end of half a frame.
 ## Tests
 
 `cargo test -p signer-pi` drives `PiUi` with a fake hand that presses buttons on a timeline, a
-fake clock and a fake screen. `tests/screens.rs` compares every screen with a PNG in
+fake clock and a fake screen. `tests/screens.rs` compares 16 screens with PNGs in
 `tests/screens/`, and those PNGs show what the signer looks like. After changing a screen on
 purpose, run `UPDATE_SCREENS=1 cargo test -p signer-pi --test screens` and check the diff.
 `tests/serial.rs` and `tests/serve.rs` use a pseudo-terminal for the gadget. `tests/pi_setup.rs`

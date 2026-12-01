@@ -7,13 +7,10 @@ signer or a laptop signer with a serial cable.
 
 The signers are early work. Never put real funds on one. Use a wallet on signet.
 
-## Hardware
+## Tests
 
-You need no hardware for the first two steps.
-
-### 1. Tests
-
-Clone the repository and run the tests. You need Rust, and [setup.md](setup.md) lists the rest.
+The first two sections need no hardware. Clone the repository and run the tests. You need Rust, and
+[setup.md](setup.md) lists the rest.
 
 ```sh
 git clone https://github.com/Open-FROST/openfrost
@@ -21,12 +18,14 @@ cd openfrost
 cargo test --workspace
 ```
 
-The first build takes a few minutes. The tests run each signer against Frostsnap's own code: the
-app's serial port manager (`UsbSerialManager`) for the handshake, and `frostsnap_core`'s
-coordinator for keygen, signing, backups, restores and erasing. They also put every screen of the
-Pi signer and the laptop signer through its prompts.
+The first build takes a few minutes. `signer-core`'s tests run the signer against Frostsnap's own
+code. The app's serial port manager (`UsbSerialManager`) checks the handshake, and
+`frostsnap_core`'s coordinator runs keygen, signing, backups, restores and erasing with it. The
+desktop and laptop signers' tests also connect the app's `UsbSerialManager` to each signer. The Pi
+signer's tests drive its screens with a fake hand, and compare 16 of them with PNGs. The laptop
+signer's tests put every prompt on screen.
 
-### 2. Desktop signer
+## Desktop
 
 The desktop signer runs in a terminal. Make one with this command.
 
@@ -35,7 +34,8 @@ cargo run -p signer-desktop -- --new
 ```
 
 It asks you to choose a device password and type it again. Then it prints the serial port it
-opened and its device id, and waits for the app.
+opened and its device id, and waits for the app. The id below is shortened, and the signer prints
+all 66 hex digits.
 
 ```text
 Serial port for the app: /dev/ttys007
@@ -47,7 +47,8 @@ the desktop signer's port is a pseudo-terminal. The test
 `cargo test -p signer-desktop --test smoke` drives it with the app's own serial code in its place.
 Press Ctrl-C to stop the signer. Run `cargo run -p signer-desktop` to start it again, or
 `cargo run -p signer-desktop -- --erase` to erase it. The desktop signer is for development only,
-and every screen says so.
+and every screen starts with the line "This is a development signer. Never use it for real
+funds."
 
 ## App
 
@@ -94,7 +95,7 @@ These steps make a 2-of-3 wallet with the signer as one of its three signers, an
 2. **Name.** Start wallet creation in the app with two other signers, such as Frostsnap devices,
    and name the new signer. While you type, the signer shows the name. The Pi shows **The app is
    naming this signer.**
-3. **Check.** The app shows a check code, and so does every signer. The laptop signer shows
+3. **Check.** The app and every signer show a check code. The laptop signer shows
    **Check the new wallet**, the wallet's name, how many signers must sign, and the code. The Pi
    shows **New key** and the code. Compare the code on the app and on every signer. If they all
    match, confirm on the signer with **It matches** on the laptop, or by holding A on the Pi. If

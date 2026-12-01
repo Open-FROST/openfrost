@@ -28,13 +28,13 @@ These parts are in scope.
 - **The Pi setup files.** The scope covers everything in `pi/`, which turns Raspberry Pi OS into a
   signer, and `scripts/build-pi.sh`.
 
-These parts belong to other projects.
+The Frostsnap app, Frostsnap firmware and the frostsnap crates that OpenFROST depends on
+(`frostsnap_core`, `frostsnap_comms`, `frost_backup` and `frostsnap_coordinator`) belong to
+Frostsnap, and follow
+[Frostsnap's security policy](https://github.com/frostsnap/frostsnap/blob/master/SECURITY.md). If a
+problem crosses both projects, report it to each.
 
-- **Frostsnap.** The Frostsnap app, Frostsnap firmware and the frostsnap crates that OpenFROST
-  depends on (`frostsnap_core`, `frostsnap_comms`, `frost_backup` and `frostsnap_coordinator`)
-  follow [Frostsnap's security policy](https://github.com/frostsnap/frostsnap/blob/master/SECURITY.md).
-  If a problem crosses both projects, report it to each.
-- **Known limitations.** The limitations in [doc/roadmap.md](doc/roadmap.md#limitations) are known
-  already. The main one is that a signer started from restored or copied state can reuse a nonce
-  until [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) is fixed. A new way to
-  reach one of them is still worth a report.
+The limitations in [doc/roadmap.md](doc/roadmap.md#limitations) are known already. The main one is
+that a signer started from restored or copied state can reuse a nonce until
+[frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) is fixed. A new way to reach one
+of them is still worth a report.

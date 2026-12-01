@@ -43,7 +43,7 @@ each stream in a nonce slot. A signer saves its slot to disk before a signature 
 and never goes back to an earlier index.
 
 **Share.** A share is one signer's piece of the wallet's key. Any *t* shares can sign together,
-and fewer than *t* can't.
+and fewer than *t* shares can't sign at all.
 
 **Signer.** A signer is a device or program that holds one share of a wallet. It shows its user
 what it is about to do and acts only after the user confirms on the signer itself. Frostsnap

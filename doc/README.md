@@ -4,18 +4,22 @@ This page lists every OpenFROST doc, grouped by who it is for.
 
 ## Users
 
+These docs are for people who use or test a signer.
+
 - [try-it.md](try-it.md) shows how to try the signers, with no hardware and then with the
   Frostsnap app.
 - [glossary.md](glossary.md) defines the words the docs use, such as share, signer and device
   password.
 - [threat-model.md](threat-model.md) explains what FROST protects you from, and why the
   manufacturers of your signers matter.
-- [pi-setup.md](pi-setup.md) turns a Raspberry Pi Zero 2 W with Adafruit's 1.3" TFT Bonnet into a
-  signer.
+- [pi-setup.md](pi-setup.md) explains how to turn a Raspberry Pi Zero 2 W with Adafruit's 1.3" TFT
+  Bonnet into a signer.
 - [The laptop signer's README](../crates/signer-laptop/README.md) explains how to run the laptop
   signer, wire its cable and take the laptop offline.
 
 ## Manufacturers
+
+These docs are for manufacturers who build a signer of their own.
 
 - [manufacturers.md](manufacturers.md) explains how to build a signer, on `signer-core` or with
   code of your own, and the rules it must keep.
@@ -26,6 +30,8 @@ This page lists every OpenFROST doc, grouped by who it is for.
 
 ## Wallets
 
+These docs are for wallet developers who want to coordinate FROST signers.
+
 - [design/adoption.md](design/adoption.md) is the gap report for wallets such as Electrum and
   Sparrow that want to coordinate Frostsnap-compatible signers. It covers byte-level gaps in the
   spec, BIP 445 and ChillDKG, PSBT fields, bindings and links.
@@ -33,9 +39,11 @@ This page lists every OpenFROST doc, grouped by who it is for.
 
 ## Design
 
-- [design/protocol-goals.md](design/protocol-goals.md) sets out the protocol's goals beyond v1:
-  nonce top-ups the user never sees, protection against exfiltration, offline links, and adoption
-  by other wallets.
+These notes record the design work beyond protocol v1.
+
+- [design/protocol-goals.md](design/protocol-goals.md) sets out the protocol's goals beyond v1.
+  They are nonce top-ups the user never sees, protection against exfiltration, offline links, and
+  adoption by other wallets.
 - [design/nonces.md](design/nonces.md) compares ways to top up nonces, and records the choice.
 - [design/laptop-signer.md](design/laptop-signer.md) is the design of the offline laptop signer,
   with its envelope, QR codes, files, cable and phases.
@@ -43,11 +51,15 @@ This page lists every OpenFROST doc, grouped by who it is for.
 
 ## Contributors
 
+These docs are for anyone who sends a change or a report.
+
 - [CONTRIBUTING.md](../CONTRIBUTING.md) explains how to build and test, the commit style, the
   writing rules, and what every change needs.
 - [SECURITY.md](../SECURITY.md) explains how to report a vulnerability, and what is in scope.
 
 ## Developers
+
+These docs are for developers who work on this repository's code.
 
 - [setup.md](setup.md) explains how to build and test the workspace, and how to build the Pi
   signer.

@@ -37,7 +37,8 @@ enum Phase<T: Transport + Send + 'static> {
     Running(Box<Running<T>>),
 }
 
-/// Asking for the device password: a new one when there's no signer, or the one that unlocks it.
+/// The `Gate` asks for the device password. It asks for a new one when there's no signer, and for
+/// the one that unlocks it otherwise.
 struct Gate {
     creating: bool,
     form: PasswordForm,
@@ -58,14 +59,15 @@ impl<P: Ports> App<P> {
         }
     }
 
-    /// Locks after `idle` without use, in place of [`IDLE_LOCK`].
+    /// `with_idle_lock` makes the window lock after `idle` without use, in place of
+    /// [`IDLE_LOCK`].
     pub fn with_idle_lock(mut self, idle: Duration) -> Self {
         self.idle_lock = idle;
         self
     }
 
-    /// Moves the window on after a signer is unlocked, a session ends, or a signer is left idle.
-    /// It runs before every frame, and while the window is hidden.
+    /// `tick` moves the window on after a signer is unlocked, a session ends, or a signer is left
+    /// idle. It runs before every frame, and while the window is hidden.
     pub fn tick(&mut self, ctx: &Context) {
         if let Some(opened) = self.finished_job() {
             return self.opened(opened, ctx);
@@ -96,7 +98,7 @@ impl<P: Ports> App<P> {
         }
     }
 
-    /// Stops the signer, if it is running: its session ends and its port closes.
+    /// `shut_down` stops the signer, if it is running. Its session ends and its port closes.
     pub fn shut_down(&mut self) {
         self.phase = Phase::Gate(self.gate(None));
     }
@@ -124,7 +126,8 @@ impl<P: Ports> App<P> {
         }
     }
 
-    /// The session ended by itself: the user erased the signer from the app, or it failed.
+    /// `ended` handles a session that ended by itself, because the user erased the signer from the
+    /// app or the session failed.
     fn ended(&mut self, ctx: &Context) {
         forget_all_text(ctx);
         let gate = Phase::Gate(self.gate(None));
@@ -164,7 +167,8 @@ impl Gate {
         }
     }
 
-    /// The password screen. Once the user submits a password, creates or unlocks the signer.
+    /// `show` draws the password screen. Once the user submits a password, it creates or unlocks
+    /// the signer.
     fn show(&mut self, ui: &mut Ui, state_dir: &Path) {
         let busy = self.job.is_some();
         let notice = self.notice.as_deref();
@@ -178,7 +182,7 @@ impl Gate {
     }
 }
 
-/// Creates or unlocks the signer at `path` on a thread of its own.
+/// `open` creates or unlocks the signer at `path` on a thread of its own.
 fn open(
     ctx: &Context,
     path: &Path,
@@ -193,7 +197,7 @@ fn open(
     Job::spawn(work, waker(ctx))
 }
 
-/// Has the window draw again, from any thread.
+/// `waker` lets any thread make the window draw again.
 fn waker(ctx: &Context) -> impl Fn() + Send + Sync + 'static {
     let ctx = ctx.clone();
     move || ctx.request_repaint()

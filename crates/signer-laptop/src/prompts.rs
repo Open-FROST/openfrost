@@ -9,7 +9,7 @@ use signer_core::ui::{
 };
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// A screen of the signer.
+/// A `Screen` is one screen of the signer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Screen {
     /// This is the idle screen, with the signer, its cable and its status.
@@ -41,7 +41,7 @@ pub enum Screen {
 }
 
 impl Screen {
-    /// Whether this screen takes `answer`.
+    /// `takes` says whether this screen takes `answer`.
     pub fn takes(&self, answer: &Answer) -> bool {
         use Screen::*;
         matches!(
@@ -61,7 +61,7 @@ impl Screen {
         )
     }
 
-    /// Whether this screen only tells the user something, so they may close it.
+    /// `only_tells` says whether this screen only tells the user something, so they may close it.
     pub fn only_tells(&self) -> bool {
         use Screen::*;
         matches!(
@@ -71,26 +71,26 @@ impl Screen {
     }
 }
 
-/// The screen that is up, and its number.
+/// `Shown` is the screen that is up, and its number.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
     /// This is the screen's number. Every new screen gets a new one.
     pub number: u64,
     /// This is the screen itself.
     pub screen: Screen,
-    /// The user has answered it, and the session hasn't put up the next screen yet.
+    /// This is true once the user has answered the screen, until the session puts up the next one.
     pub answered: bool,
 }
 
 struct State {
     shown: Shown,
-    /// The user's answer, until the session takes it.
+    /// This is the user's answer, until the session takes it.
     answer: Option<Answer>,
 }
 
 impl State {
-    /// Puts `screen` up under a new number, dropping any answer to the one before. Returns
-    /// whether the screen changed: home over home doesn't.
+    /// `put_up` puts `screen` up under a new number, and drops any answer to the one before. It
+    /// returns whether the screen changed, which is false for home over home.
     fn put_up(&mut self, screen: Screen) -> bool {
         if screen == Screen::Home && self.shown.screen == Screen::Home {
             return false;
@@ -107,7 +107,7 @@ impl State {
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
-/// Cloning shares the screen.
+/// A clone shares the same screen.
 #[derive(Clone)]
 pub struct Prompts {
     state: Arc<Mutex<State>>,
@@ -136,8 +136,8 @@ impl Prompts {
         self.state().shown.clone()
     }
 
-    /// Answers screen `number`. Returns false, and does nothing, unless that screen is still up,
-    /// unanswered, and takes this answer.
+    /// `answer` answers screen `number`. It returns false, and changes nothing, unless that screen
+    /// is still up, unanswered, and takes this answer.
     pub fn answer(&self, number: u64, answer: Answer) -> bool {
         let mut state = self.state();
         let shown = &mut state.shown;
@@ -151,9 +151,9 @@ impl Prompts {
         true
     }
 
-    /// Closes screen `number`, back to home, if it only tells the user something.
-    /// Checked and done under one lock: the session may put up a prompt meanwhile, and that one
-    /// must stay.
+    /// `close` closes screen `number`, back to home, if it only tells the user something. The
+    /// check and the close happen under one lock, because the session may put up a prompt
+    /// meanwhile, and that one must stay.
     pub fn close(&self, number: u64) {
         let mut state = self.state();
         if state.shown.number == number && state.shown.screen.only_tells() {
@@ -173,7 +173,8 @@ impl Prompts {
         self.state().answer.take()
     }
 
-    /// The state, even if a thread panicked holding it: every write leaves it whole.
+    /// `state` locks the state, even if a thread panicked holding it, because every write leaves
+    /// it whole.
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }

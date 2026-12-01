@@ -8,24 +8,25 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// How long a write may wait for the port to take more bytes. At 19200 baud the largest frame,
-/// a nonce top-up of about 8 KB, takes about 4 s to go out.
+/// This is how long a write may wait for the port to take more bytes. At 19200 baud the largest
+/// frame, a nonce top-up of about 8 KB, takes about 4 s to go out.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
-/// The suffix of the file, beside a state directory, that names the port its signer used last.
+/// This is the suffix of the file, beside a state directory, that names the port its signer used
+/// last.
 const MEMORY_SUFFIX: &str = ".port";
 const MACOS_DIAL_IN: &str = "/dev/tty.";
 const MACOS_CALL_OUT: &str = "/dev/cu.";
 
-/// A serial port the user can pick.
+/// A `PortInfo` is a serial port the user can pick.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortInfo {
     /// This is the port's path, such as `/dev/ttyUSB0` or `/dev/cu.usbserial-1`.
     pub path: String,
-    /// The adapter's USB product string, where the system reports one.
+    /// This is the adapter's USB product string, where the system reports one.
     pub product: Option<String>,
 }
 
-/// Where the window gets serial ports: the laptop's own, or stand-ins in tests.
+/// `Ports` is where the window gets serial ports. They are the laptop's own, or stand-ins in tests.
 pub trait Ports {
     /// This is the link an opened port gives.
     type Port: Transport + Send + 'static;
@@ -35,7 +36,7 @@ pub trait Ports {
     fn open(&self, path: &str) -> io::Result<Self::Port>;
 }
 
-/// The laptop's own serial ports.
+/// `SerialPorts` are the laptop's own serial ports.
 pub struct SerialPorts;
 
 impl Ports for SerialPorts {
@@ -50,8 +51,9 @@ impl Ports for SerialPorts {
     }
 }
 
-/// The USB serial ports in `found`, sorted by path. macOS lists each adapter twice, and only its
-/// call-out port (`/dev/cu.*`), which never waits for a carrier, is kept.
+/// `usb_ports` returns the USB serial ports in `found`, sorted by path. macOS lists each adapter
+/// twice, so the list leaves out the dial-in port (`/dev/tty.*`) of each call-out port
+/// (`/dev/cu.*`), which never waits for a carrier.
 pub fn usb_ports(found: Vec<SerialPortInfo>) -> Vec<PortInfo> {
     let mut ports: Vec<PortInfo> = found
         .into_iter()
@@ -89,7 +91,7 @@ impl SerialLink {
         Ok(SerialLink::new(port))
     }
 
-    /// A link over a port already open.
+    /// `new` makes a link over a port already open.
     pub fn new(port: Box<dyn serialport::SerialPort>) -> Self {
         SerialLink(port)
     }
@@ -112,19 +114,19 @@ impl Transport for SerialLink {
     }
 }
 
-/// The port the signer at `state` used last, if it is remembered.
+/// `remembered` returns the port the signer at `state` used last, if it is remembered.
 pub fn remembered(state: &Path) -> Option<String> {
     let path = fs::read_to_string(memory_file(state)).ok()?;
     Some(path.trim().to_owned()).filter(|path| !path.is_empty())
 }
 
-/// Remembers `port` as the one the signer at `state` uses.
+/// `remember` records `port` as the one the signer at `state` uses.
 pub fn remember(state: &Path, port: &str) -> io::Result<()> {
     fs::write(memory_file(state), format!("{port}\n"))
 }
 
-/// Beside the state directory, not in it: everything in a state directory is sealed, and this
-/// names no secret.
+/// `memory_file` names the file beside the state directory, not in it, because everything in a
+/// state directory is sealed and this file names no secret.
 fn memory_file(state: &Path) -> PathBuf {
     let mut name = state.file_name().unwrap_or_default().to_os_string();
     name.push(MEMORY_SUFFIX);

@@ -8,6 +8,8 @@ README](../../crates/signer-core/README.md). This page covers internals.
 The session moves through three states: `Waiting` (scanning for the app's magic bytes), `Announced`
 (replied, and nothing else goes out) and `Acked`.
 
+These rules govern the session.
+
 - While `Announced`, up to 10 magic bytes are in-flight noise, and the 11th starts over (firmware's
   `MAGIC_BYTES_RESET_THRESHOLD`). Magic bytes while `Acked` mean the app started over, so the session drops
   everything in progress, the pending name included, and replies again.
@@ -24,10 +26,11 @@ The session moves through three states: `Waiting` (scanning for the app's magic 
 ## Flows (`flows.rs`, `flows/backup.rs`)
 
 The flows keep one `Prompt` at a time, and the prompt holds the `frostsnap_core` phase its answer
-acts on. A new prompt
-replaces the old one, and `Cancel` drops it. Only an answer that fits the prompt moves it on.
+acts on. A new prompt replaces the old one, and `Cancel` drops it. Only an answer that fits the
+prompt moves it on. This table gives the outcome when the user confirms a prompt or enters words
+for it.
 
-| Prompt        | Outcome of a confirm or of words                                          |
+| Prompt        | Outcome                                                                   |
 | ------------- | ------------------------------------------------------------------------- |
 | KeygenCheck   | The flows call `keygen_ack`.                                              |
 | Sign          | The flows call `sign_ack`, which writes the nonce slot, then hands out shares. |
@@ -47,6 +50,8 @@ Like the firmware, the signer confirms consolidation without asking. The preview
 `SetName` sent, when keygen finalizes, a backup is saved, or a share is consolidated.
 
 ## Storage (`storage/`)
+
+The state directory works like this.
 
 - The plain `header` holds the magic `OFSD`, the format version (2), the Argon2id cost (64 MiB,
   3 passes, 1 lane), a 16-byte salt, a 32-byte password check and a 32-byte board check.

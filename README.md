@@ -22,11 +22,11 @@ If every signer in a wallet comes from one manufacturer, one compromised firmwar
 
 ## Signers
 
-| Signer | Hardware | Link | Use |
+| Signer | Hardware | Link | Status |
 |---|---|---|---|
-| [`signer-pi`](crates/signer-pi) | Raspberry Pi Zero 2 W with [Adafruit's 1.3" 240×240 TFT Bonnet](https://www.adafruit.com/product/4506), which has a joystick and two buttons | USB, with the Pi as a serial device named `FROST Signer` | Real funds, once it has been tested on the board |
-| [`signer-laptop`](crates/signer-laptop) | A laptop kept offline, in a window | A serial cable of two cross-wired USB-serial adapters | Real funds, once it has been tested with real adapters |
-| [`signer-desktop`](crates/signer-desktop) | A Mac or Linux computer, in a terminal | A pseudo-terminal | Development and tests only, never real funds |
+| [`signer-pi`](crates/signer-pi) | Raspberry Pi Zero 2 W with [Adafruit's 1.3" 240×240 TFT Bonnet](https://www.adafruit.com/product/4506), which has a joystick and two buttons | USB, with the Pi as a serial device named `FROST Signer` | It is tested on a computer and hasn't run on the board yet. |
+| [`signer-laptop`](crates/signer-laptop) | A laptop kept offline, in a window | A serial cable of two cross-wired USB-serial adapters | It is tested against the app's serial code and hasn't been tried with real adapters yet. |
+| [`signer-desktop`](crates/signer-desktop) | A Mac or Linux computer, in a terminal | A pseudo-terminal | It is for development and tests, never for real funds. |
 
 Every signer shows keygen check codes, every output and fee before it signs, addresses to verify, and backup words. It keeps its shares encrypted at rest under a **device password**. The device password isn't a BIP39 passphrase, because it changes no keys and isn't part of any backup. A signer saves its nonce state to disk before any signature share leaves it. The Pi's setup turns Wi-Fi and Bluetooth off by default, and you decide how offline a signer should be.
 

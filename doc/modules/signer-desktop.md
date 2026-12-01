@@ -1,17 +1,21 @@
 # signer-desktop
 
-`signer-desktop` is a development signer that runs in a terminal. **Never use it for real
-funds.** A share on the same computer as the Frostsnap app defeats the threshold, and every screen
-says so.
+`signer-desktop` is a development signer that runs in a terminal. **Never use it for real funds.**
+A share on the same computer as the Frostsnap app weakens the threshold, because that computer then
+holds a share and also draws the screen that should check it. Every screen starts with the line
+"This is a development signer. Never use it for real funds."
 
 ```text
 signer-desktop [--state <dir>] [--new | --erase]
 ```
 
+The signer takes these arguments and behaves as follows.
+
 - `--new` makes a signer in the state directory (default `~/.openfrost-dev/default`), asking for a
   device password twice. Without it, the signer asks for its device password (3 tries).
 - `--erase` erases the state directory without unlocking it, after a typed `yes`.
-- It opens a pseudo-terminal in raw mode and prints its path. The app talks to the signer there.
+- It opens a pseudo-terminal in raw mode and prints its path. The smoke test's stand-in for the
+  app talks to the signer there.
 - Prompts are answered by typing `yes`, `no`, or a backup (`#1 WORD WORD …`). Anything typed
   before a prompt appears is dropped.
 - A second signer-desktop on the same state directory is refused.

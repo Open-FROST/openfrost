@@ -1,25 +1,27 @@
 //! This module prepares text for the screen. It makes app text inert, wraps lines to fit, and
 //! groups long codes.
 
-/// What stands in for a character the screen won't show as it is.
+/// This is what stands in for a character the screen won't show as it is.
 pub const NOT_SHOWN: char = '?';
 
-/// Text from the app, made safe to show: only characters the font draws as themselves stay.
-/// Controls could start lines, and invisible and bidirectional marks could hide or reorder text.
-/// They become [`NOT_SHOWN`], and so does anything the font lacks, so nothing is hidden.
+/// `inert` makes text from the app safe to show, by keeping only characters the font draws as
+/// themselves. Controls could start lines, and invisible and bidirectional marks could hide or
+/// reorder text. They become [`NOT_SHOWN`], as does every character the font lacks, so nothing is
+/// hidden.
 pub fn inert(text: &str) -> String {
     text.chars()
         .map(|c| if drawable(c) { c } else { NOT_SHOWN })
         .collect()
 }
 
-/// Printable ASCII and printable Latin-1, which the screen's ISO 8859-1 fonts draw. No-break
-/// space and soft hyphen are left out: they look like nothing.
+/// `drawable` says whether `c` is printable ASCII or printable Latin-1, which the screen's ISO
+/// 8859-1 fonts draw. The no-break space and the soft hyphen are left out, because they look like
+/// nothing.
 fn drawable(c: char) -> bool {
     matches!(c, ' '..='~' | '¡'..='¬' | '®'..='ÿ')
 }
 
-/// Cuts `text` into lines of `columns` characters, keeping every character.
+/// `wrap_exact` cuts `text` into lines of `columns` characters, and keeps every character.
 pub fn wrap_exact(text: &str, columns: usize) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     if chars.is_empty() {
@@ -31,8 +33,8 @@ pub fn wrap_exact(text: &str, columns: usize) -> Vec<String> {
         .collect()
 }
 
-/// Wraps prose at spaces into lines of at most `columns` characters. A word too long for a line
-/// is cut.
+/// `wrap_words` wraps prose at spaces into lines of at most `columns` characters. A word too long
+/// for a line is cut.
 pub fn wrap_words(text: &str, columns: usize) -> Vec<String> {
     let mut lines: Vec<String> = vec![];
     let mut line = String::new();
@@ -54,14 +56,16 @@ pub fn wrap_words(text: &str, columns: usize) -> Vec<String> {
     lines
 }
 
-/// `size` characters at a time, spaced, as Frostsnap devices show addresses: easier to compare.
+/// `group` spaces `text` into groups of `size` characters, as Frostsnap devices show addresses,
+/// which makes them easier to compare.
 pub fn group(text: &str, size: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     let groups: Vec<String> = chars.chunks(size).map(|g| g.iter().collect()).collect();
     groups.join(" ")
 }
 
-/// An amount in bitcoin with all eight decimals, from whole satoshis: never rounded.
+/// `btc` writes an amount in bitcoin with all eight decimals, from whole satoshis, so it is never
+/// rounded.
 pub fn btc(amount: bitcoin::Amount) -> String {
     const SATS_PER_BTC: u64 = 100_000_000;
     let sats = amount.to_sat();

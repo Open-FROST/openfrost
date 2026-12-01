@@ -82,7 +82,7 @@ fn every_prompt_shows_the_banner_and_what_it_asks() {
         (Box::new(|ui| ui.name_preview("Pi")), &["Pi"]),
         (
             Box::new(move |ui| ui.keygen_check(&check)),
-            &["Savings", "2 of 3", "abcd ef01"],
+            &["Savings", "2 of its 3", "abcd ef01"],
         ),
         (
             Box::new(|ui| ui.sign(&transaction())),

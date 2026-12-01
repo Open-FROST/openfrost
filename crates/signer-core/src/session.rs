@@ -19,17 +19,19 @@ use std::collections::VecDeque;
 use std::io;
 use std::time::{Duration, Instant};
 
-/// How long one step waits for bytes from the app.
+/// This is how long one step waits for bytes from the app.
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
-/// How long the signer waits for `AnnounceAck` before it tells its user to update the app.
+/// This is how long the signer waits for `AnnounceAck` before it tells its user to update the
+/// app.
 pub const ACK_TIMEOUT: Duration = Duration::from_secs(5);
-/// Magic bytes tolerated between the reply and the ack: the app's own, crossing the reply in
-/// flight. Past this many the app didn't see the reply. Frostsnap firmware's threshold.
+/// This is how many magic bytes the signer tolerates between its reply and the ack. They are the
+/// app's own, crossing the reply in flight. Past this many, the app didn't see the reply. Frostsnap
+/// firmware uses the same threshold.
 const MAGIC_BYTES_RESET_THRESHOLD: u32 = 9;
 const READ_CHUNK: usize = 4096;
 
 enum Link {
-    /// Scanning the stream for the app's magic bytes.
+    /// The session is scanning the stream for the app's magic bytes.
     Waiting {
         progress: usize,
     },
@@ -42,12 +44,12 @@ enum Link {
     Acked,
 }
 
-/// What a step asks of the session's owner.
+/// A `StepOutcome` is what a step asks of the session's owner.
 #[derive(Debug, PartialEq, Eq)]
 pub enum StepOutcome {
     /// The session goes on. The owner calls [`Session::step`] again.
     Continue,
-    /// The user confirmed an erase: call [`Session::erase`].
+    /// The user confirmed an erase, and the owner calls [`Session::erase`] next.
     Erase,
 }
 
@@ -60,7 +62,7 @@ pub struct Session<T, U> {
     id: DeviceId,
     link: Link,
     input: Input,
-    /// What the signer has to say, held until the app acks it.
+    /// This is what the signer has to say, held until the app acks it.
     outbox: VecDeque<DeviceSendBody>,
 }
 
@@ -84,19 +86,20 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         self.id
     }
 
-    /// The signer's screen and input, for a front-end that runs its own loop of
+    /// `ui` returns the signer's screen and input, for a front-end that runs its own loop of
     /// [`Session::step`] and checks on them in between.
     pub fn ui(&mut self) -> &mut U {
         self.flows.ui()
     }
 
-    /// Whether the app has acked this signer since the handshake last started: it is talking to
-    /// the app. A link that goes quiet stays connected until the app starts over.
+    /// `connected` says whether the app has acked this signer since the handshake last started,
+    /// which means the signer is talking to the app. A link that goes quiet stays connected until
+    /// the app starts over.
     pub fn connected(&self) -> bool {
         matches!(self.link, Link::Acked)
     }
 
-    /// The name the signer has saved, once it has one.
+    /// `name` returns the name the signer has saved, once it has one.
     pub fn name(&self) -> Option<DeviceName> {
         match self.flows.greeting() {
             DeviceSendBody::SetName { name } => Some(name),
@@ -104,14 +107,16 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         }
     }
 
-    /// Runs until the user erases the signer, or the transport or storage fails. After an erase
-    /// it hands back the transport, for a new signer to start on the same link.
+    /// `run` runs the session until the user erases the signer, or the transport or storage
+    /// fails. After an erase it hands back the transport, for a new signer to start on the same
+    /// link.
     pub fn run(mut self) -> io::Result<T> {
         while self.step()? == StepOutcome::Continue {}
         self.erase()
     }
 
-    /// Reads what the app sent, acts on it and on the user's answers, and sends what's due.
+    /// `step` reads what the app sent, acts on it and on the user's answers, and sends what's
+    /// due.
     pub fn step(&mut self) -> io::Result<StepOutcome> {
         let mut buf = [0u8; READ_CHUNK];
         let n = self.transport.read(&mut buf, POLL_INTERVAL)?;
@@ -132,8 +137,8 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         })
     }
 
-    /// Erases the signer, tells the app, and sends the reset signal, which Frostsnap firmware
-    /// also sends before it restarts. The signer must start again with a new state directory.
+    /// `erase` erases the signer, tells the app, and sends the reset signal, which Frostsnap
+    /// firmware also sends before it restarts. The signer must start again with a new state directory.
     pub fn erase(self) -> io::Result<T> {
         let Session {
             mut transport,
@@ -234,8 +239,8 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         }
     }
 
-    /// Step 2 of the handshake: magic bytes back, then the announcement. The name or the request
-    /// for one waits in the outbox for the ack.
+    /// `reply_to_magic_bytes` is step 2 of the handshake. It sends magic bytes back, then the
+    /// announcement. The name or the request for one waits in the outbox for the ack.
     fn reply_to_magic_bytes(&mut self) -> io::Result<()> {
         let magic_bytes = ReceiveSerial::MagicBytes(MagicBytes::default());
         if !delivered(framing::write_frame(&mut self.transport, magic_bytes))? {
@@ -270,8 +275,8 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         }
     }
 
-    /// Drops everything in progress and goes back to waiting for magic bytes. Nothing is sent:
-    /// the app may not be reading us in frame.
+    /// `start_over` drops everything in progress and goes back to waiting for magic bytes. Nothing
+    /// is sent, because the app may not be reading the signer in frame.
     fn start_over(&mut self) {
         let was_connected = !matches!(self.link, Link::Waiting { .. });
         self.link = Link::Waiting { progress: 0 };
@@ -292,8 +297,8 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         erase
     }
 
-    /// Sends `body`, and says whether it got through. If the link lost part of it, the app
-    /// can't find the frames after it: the session starts over, and sends nothing more until the
+    /// `send` sends `body`, and says whether it got through. If the link lost part of it, the app
+    /// can't find the frames after it, so the session starts over and sends nothing more until the
     /// app's magic bytes.
     fn send(&mut self, body: DeviceSendBody) -> io::Result<bool> {
         let delivered = delivered(framing::send(&mut self.transport, self.id, body))?;
@@ -304,8 +309,8 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
     }
 }
 
-/// Whether a write reached the app whole. A link that couldn't deliver a frame whole says so
-/// with `TimedOut` (see [`Transport`]), and any other error is the link failing.
+/// `delivered` says whether a write reached the app whole. A link that couldn't deliver a frame
+/// whole returns `TimedOut` (see [`Transport`]), and any other error means the link failed.
 fn delivered(written: io::Result<()>) -> io::Result<bool> {
     match written {
         Ok(()) => Ok(true),

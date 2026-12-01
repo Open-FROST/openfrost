@@ -2,7 +2,7 @@
 //! start.
 //!
 //! Records are only ever appended, as in Frostsnap firmware's flash log. On disk the log is one
-//! sealed file, rewritten whole on each append: a log cut short anywhere, even between two
+//! sealed file, rewritten whole on each append. A log cut short anywhere, even between two
 //! records, then fails to open rather than loading a part of the signer's state. A signer's log
 //! stays small (a few hundred bytes per key), so the rewrite is cheap.
 
@@ -15,13 +15,13 @@ use zeroize::Zeroizing;
 
 const LOG_FILE: &str = "log";
 
-/// One saved change to the signer.
+/// A `Record` is one saved change to the signer.
 #[derive(Clone, Debug, PartialEq, bincode::Encode, bincode::Decode)]
 pub enum Record {
-    /// A change to the `FrostSigner`'s keys or restorations. A restoration's record holds a
+    /// The record is a change to the `FrostSigner`'s keys or restorations. A restoration's record holds a
     /// share backup in plain form, which is one reason the log is sealed.
     Core(Mutation),
-    /// The signer's name, as the user gave it in the app.
+    /// The record is the signer's name, as the user gave it in the app.
     Name(String),
 }
 
@@ -31,7 +31,7 @@ pub(super) struct MutationLog {
 }
 
 impl MutationLog {
-    /// A new, empty log, written to disk.
+    /// `create` writes a new, empty log to disk.
     pub(super) fn create(sealer: Arc<Sealer>) -> io::Result<Self> {
         let log = MutationLog {
             sealer,

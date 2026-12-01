@@ -57,7 +57,7 @@ can write to it, from the moment it is made, and refuses a second opener. The lo
 Like the firmware, the signer makes a few nonces per `poll`, between messages, so a large request can't
 stop the session hearing the app, and `Cancel` drops the work.
 
-## 10. Nostr: show the hash that is signed
+## 10. A Nostr request shows the hash that is signed
 
 `frostsnap_core` signs a Nostr event's `hash_bytes`. The fields it is hashed from are private, so
 the signer can't check the content against it. The signer refuses a request whose `id` isn't
@@ -76,11 +76,11 @@ kernel. The header format went to version 2, so development state from 2a must b
 
 `Display` shows a whole frame, and `Buttons` reports what is down now. Everything above them
 (debounce, holds, pickers, every screen) runs on a host in tests with a fake hand and clock.
-Screens are drawn into a framebuffer, so the tests compare each screen with a PNG, and the
-display driver sends only the rows that changed. The screen is driven with `mipidsi`, the same
-driver Frostsnap firmware uses, over spidev. The buttons are read through the GPIO character
-device. Both go through `linux-embedded-hal`, so they use the kernel's standard interfaces, with
-no root and no register access.
+Screens are drawn into a framebuffer, so the tests can compare a screen with a PNG, and the display
+driver sends only the band of rows from the first changed row to the last. The screen is driven
+with `mipidsi`, the same driver Frostsnap firmware uses, over spidev. The buttons are read through
+the GPIO character device. Both go through `linux-embedded-hal`, so they use the kernel's standard
+interfaces, with no root and no register access.
 
 ## 13. Hold A to confirm, and read to the end first
 
@@ -105,9 +105,10 @@ follows the same rule, and its README explains how to take a laptop offline.
 ## 16. A frame that doesn't get through starts the session over
 
 A link that can't deliver a frame whole (no host, a hang-up, or a host that stops reading for 2
-seconds) returns `TimedOut`. The session goes back to waiting for the app's magic bytes and sends
-nothing meanwhile, the same step it takes when an incoming frame loses its framing. Carrying on
-would write the next frame onto the end of half a frame.
+seconds on the Pi or 10 seconds on the laptop's cable) returns `TimedOut`. The session goes back to
+waiting for the app's magic bytes and sends nothing meanwhile, the same step it takes when an
+incoming frame loses its framing. Carrying on would write the next frame onto the end of half a
+frame.
 
 ## 17. The Pi signer's memory is locked
 
@@ -138,8 +139,8 @@ A USB signer that restarts disappears from the bus, and the app reconnects. A se
 stays, so after a lock, a crash or a change of port the app would wait on the old session for
 good. The protocol's reset signal (`0x03`, "about to restart") makes the app drop the port and
 start again with its magic bytes. The cable sends it whenever it takes up or lets go of a port.
-With no port, or a port that fails, the cable can't deliver a frame, and it says so with
-`TimedOut`, so the session starts over as decision 16 describes.
+With no port, or a port that fails, the cable can't deliver a frame, and it returns `TimedOut`,
+so the session starts over as decision 16 describes.
 
 ## 21. The laptop's port is remembered beside the state directory
 

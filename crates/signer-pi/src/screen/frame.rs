@@ -1,5 +1,6 @@
 //! A frame is a whole screen in memory. Screens are drawn here, then sent to the display in one
-//! go. Only the rows that changed since the last frame are sent.
+//! go. Only the band of rows from the first that changed since the last frame to the last that
+//! changed is sent.
 
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
@@ -32,7 +33,7 @@ impl Frame {
         self.pixels[(y * WIDTH + x) as usize]
     }
 
-    /// The pixels of rows `rows`, left to right and top to bottom.
+    /// `rows` returns the pixels of rows `rows`, left to right and top to bottom.
     pub fn rows(&self, rows: RangeInclusive<u32>) -> &[Rgb565] {
         let start = (*rows.start() * WIDTH) as usize;
         let end = ((*rows.end() + 1) * WIDTH) as usize;
@@ -48,7 +49,8 @@ impl Frame {
     }
 }
 
-/// Not every pixel: a failed test comparing frames would print them all.
+/// The debug form leaves out the pixels, because a failed test comparing frames would print them
+/// all.
 impl std::fmt::Debug for Frame {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Frame({WIDTH}x{HEIGHT})")

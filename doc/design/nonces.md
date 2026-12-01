@@ -16,19 +16,20 @@ transaction of any size can be signed. It is the first goal in
   inputs than one stream holds can't be signed
   ([frostsnap#244](https://github.com/frostsnap/frostsnap/issues/244),
   [frostsnap#526](https://github.com/frostsnap/frostsnap/issues/526)). Upstream PR
-  [frostsnap#684](https://github.com/frostsnap/frostsnap/pull/684) caps coin selection at that
-  limit.
-- **Top-ups while signing.** A device sends a new batch with its signature shares when the app
-  holds fewer than a batch of that stream's nonces
-  (`reconcile_coord_nonce_stream_state` in `frostsnap_core/src/device_nonces.rs`).
+  [frostsnap#684](https://github.com/frostsnap/frostsnap/pull/684), which is still open, proposes
+  a cap on coin selection at that limit.
+- **Top-ups while signing.** A device sends the next batch of that stream's nonces with every set
+  of signature shares (`reconcile_coord_nonce_stream_state` in
+  `frostsnap_core/src/device_nonces.rs`).
 - **Top-ups the user sees.** Wallet creation has a "Preparing devices" step
   (`WalletCreateStep.nonceReplenish`). Recovering a wallet shows `NonceReplenishDialog`, and the
   restoration flow calls `replenishNonces`.
 - **Top-ups on connect.** The code that asks a device for nonces when it connects is in
   `frostsnapp/rust/src/coordinator.rs`, but it is commented out.
-- **Cost.** A device makes nonces a little at a time (`NonceJobBatch::do_work`, one nonce per
-  step), so the work is spread out between messages. The time per nonce on the ESP32-C3 hasn't
-  been measured.
+- **Cost.** A device makes the nonces that `OpenNonceStreams` asks for a little at a time
+  (`NonceJobBatch::do_work`, one nonce per step), so that work is spread out between messages. It
+  makes the batch it sends with signature shares in one go, before it replies. The time per nonce
+  on the ESP32-C3 hasn't been measured.
 
 ## Goal
 
@@ -55,15 +56,16 @@ recovery and restore stop waiting for nonces, and signing waits only if a stream
 - **For.** A needs no protocol change, because `OpenNonceStreams` and `NonceResponse` are enough.
   Old firmware benefits too.
 - **Against.** A removes the visible steps but not the input limit. The device spends idle time
-  making nonces, so the app should say so quietly.
+  making nonces, so the app should tell the user quietly that it is busy.
 
 ### B. Larger batches
 
 The device makes larger batches, for example 100 nonces in place of 30, and keeps more per
 stream.
 
-- **For.** B changes one constant, and refills come less often.
-- **Against.** The limit is higher but still there. Each refill takes longer on the device, and the
+- **For.** B changes one constant, and the input limit rises with it.
+- **Against.** A device already sends a batch with every signature, so B doesn't make top-ups less
+  frequent. The limit is higher but still there. Each refill takes longer on the device, and the
   app stores more public nonces. Old firmware stays at 30.
 
 ### C. Nonces on demand inside a signing flow
@@ -83,8 +85,8 @@ then signs.
 One signing session draws nonces from more than one stream per device.
 
 - **For.** D raises the limit about fourfold, with no new message for refills.
-- **Against.** D changes the sign request, which holds one segment per device today, and the limit
-  is still finite. C covers the same need better.
+- **Against.** D changes the sign request, which holds one stream's state (`CoordNonceStreamState`)
+  per device today, and the limit is still finite. C covers the same need better.
 
 ### E. Large transactions in several sessions
 
@@ -113,7 +115,8 @@ nonces are a term the user never needs to learn.
 ## Upstream
 
 1. Comment on frostsnap#244 and frostsnap#684 with the plan of A, then C.
-2. Propose A as an issue and a PR with tests. This step is done in frostsnap#701.
+2. Propose A as an issue and a PR with tests.
+   [frostsnap#701](https://github.com/frostsnap/frostsnap/pull/701) is that PR.
 3. Design C with the maintainers before any code. The design covers the message, how it fits the
    remote protocol ([frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509),
    [frostsnap#678](https://github.com/frostsnap/frostsnap/pull/678)) and the firmware rollout.

@@ -35,9 +35,9 @@ mod pi {
 
     type Ui = PiUi<Screen, Bonnet, SystemClock>;
 
-    /// Keeps every secret the signer holds (the device password, its keys, a backup on screen)
-    /// off the SD card: its memory is locked, so none of it is swapped out, and it never
-    /// dumps core.
+    /// `guard_memory` keeps every secret the signer holds (the device password, its keys, a backup
+    /// on screen) off the SD card. It locks the signer's memory, so none of it is swapped out, and
+    /// turns core dumps off.
     fn guard_memory() -> io::Result<()> {
         mlockall(MlockAllFlags::MCL_CURRENT | MlockAllFlags::MCL_FUTURE).map_err(|e| {
             io::Error::other(format!(

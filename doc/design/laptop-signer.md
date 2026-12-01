@@ -9,9 +9,9 @@ harness on the protocol branch at `ebb5996`.
 
 The laptop signer is a FROST signer for a laptop with no network, such as an old laptop with its
 Wi-Fi turned off or its Wi-Fi card removed. Like the Pi signer, it holds one share of a Frostsnap
-wallet. It reaches the Frostsnap app the ways air-gapped wallets already do. Animated QR codes go
-in both directions, files travel on a USB stick or an SD card, and a serial cable joins the laptop
-to the app's computer. It is the second OpenFROST reference signer, built on the same
+wallet. It reaches the Frostsnap app by the links air-gapped wallets already use. Animated QR codes
+go in both directions, files travel on a USB stick or an SD card, and a serial cable joins the
+laptop to the app's computer. It is the second OpenFROST reference signer, built on the same
 `signer-core`, and manufacturers of air-gapped signers can build on its code.
 
 ## Goals
@@ -40,15 +40,17 @@ These are outside version 1.
 - **Nostr.** The remote link over Nostr is left out.
 - **Self-update.** Updates come as a verified release, copied over on a USB stick.
 - **Phones.** Phones aren't offline signers in this design.
-- **Encrypted envelopes.** Envelopes stay plain (decision 3).
+- **Encrypted envelopes.** Envelopes stay plain (decision 3 at the end of this note).
 
 The signer must never do these things.
 
 - It never puts a secret in a reply, a file or a QR code. Backup words appear only on the laptop's
   screen.
-- It never makes a reply before the user confirms on the laptop.
-- It never shares a laptop with a second signer or with the Frostsnap app. Either one defeats the
-  threshold.
+- It never makes a reply that needs the user's answer before the user answers on the laptop.
+  Replies that need no answer, such as a nonce top-up, go out on their own.
+- It never shares a laptop with a second signer or with the Frostsnap app. Two signers on one
+  laptop hold two shares in one place, and a signer beside the app lets one computer hold a share
+  and draw the screen that should check it. Either one weakens the threshold.
 - It adds no new messages and no FROST, nonce or derivation logic of its own. All of that comes
   from `frostsnap_core`, through `signer-core`.
 - It never takes another QR code or file as a request, such as a PSBT, an address or another UR
@@ -76,9 +78,9 @@ The signer must never do these things.
   frames and envelopes, is pure Rust, with no C decoders.
 - **Upstream first.** The envelope and the app's offline support go to frostsnap as an issue with
   a draft PR. The envelope types live in `frostsnap_comms`, so both sides share one implementation.
-- **USB identity.** The app opens a serial port only when its USB product string is exactly
-  `FROST Signer`. The adapter on the app's side carries that string. The laptop's adapter can be
-  any adapter.
+- **USB identity.** Apart from Frostsnap's own USB ids, the app opens a serial port only when its
+  USB product string is exactly `FROST Signer`. The adapter on the app's side carries that string.
+  The laptop's adapter can be any adapter.
 
 ## Architecture
 
@@ -92,8 +94,8 @@ laptop, no network
 ```
 
 Phase 8a built the serial path. The session runs on a thread of its own, and the window draws the
-prompt the session puts up (decision 18). The camera, file and envelope paths are phases 8b and
-8c.
+prompt the session puts up (decision 18 in [decisions.md](../decisions.md)). The camera, file and
+envelope paths are phases 8b and 8c.
 
 ### Envelope
 
@@ -114,8 +116,7 @@ The offline envelope carries exactly the protocol's messages, and nothing new.
 
 - **Left out.** A request never holds `AnnounceAck`, `Cancel` or the Frostsnap-only bodies
   (`Upgrade`, `GenuineCheck`, `_LegacyChallenge`). Offline, the flow-id rule below drops an
-  abandoned flow, so no `Cancel` is needed. A signer ignores any of these, as it ignores them on
-  the wire.
+  abandoned flow, so no `Cancel` is needed. A signer ignores any of these bodies in an envelope.
 - **The name.** `Naming(Preview)` goes in the same request as `KeyGen(Finalize)` or
   `SavePhysicalBackup2`, right before it. The signer keeps a pending name in memory only, so the
   name must not have to survive between exchanges.
@@ -200,8 +201,9 @@ The envelope keeps its integrity in three ways.
 
 An envelope is at most 64 KiB and holds at most 16 messages. Each body decodes under
 `BINCODE_CONFIG`'s 32 KiB limit, as on the wire. A 30-input signing request is under 6 KiB. The
-largest reply, a four-stream nonce top-up, is 8 KiB. Readers check the limit before they read a
-file, and before a QR decoder allocates memory.
+largest common reply, a four-stream nonce top-up, is 8 KiB. A list of held shares or a backup's key
+grows with the number of wallets and their threshold, so the limits still apply to them. Readers
+check the limit before they read a file, and before a QR decoder allocates memory.
 
 ### QR codes
 
@@ -213,12 +215,13 @@ file, and before a QR decoder allocates memory.
 - **Fountain codes.** A payload longer than one fragment becomes an animated multipart UR. With
   fountain codes the receiver needs about as many good frames as there are fragments, in any
   order. A missed frame costs one more frame, and never another full loop.
-- **Fragment sizes.** The app shows the signer 200-byte fragments, in QR version 11 (61 × 61
-  modules), which a fixed-focus 720p webcam can read off a phone. The signer shows the app
-  400-byte fragments, in version 16, the app's own setting for PSBTs, because a laptop screen is
-  large. "Easier to scan" on the signer switches to 200 bytes, with twice the frames and bigger
-  squares. Codes are uppercase (alphanumeric mode), with error correction L and a new part every
-  100 ms, as the app's `AnimatedQr` draws them.
+- **Fragment sizes.** The app shows the signer 200-byte fragments. In alphanumeric mode that is
+  about QR version 11 (61 × 61 modules), which a fixed-focus 720p webcam can read off a phone. The
+  signer shows the app 400-byte fragments, the size the app uses for PSBTs, because a laptop
+  screen is large. "Easier to scan" on the signer switches to 200 bytes, with twice the frames and
+  bigger squares. The signer draws its codes in uppercase, so they fit alphanumeric mode, with
+  error correction L and a new part every 100 ms. The app's `AnimatedQr` uses error correction L
+  and 100 ms too, but draws its codes in byte mode.
 - **Crates.** The signer uses `ur` at the revision the app pins (nickfarrow/ur-rs `2e267e5`), so
   both ends share one fountain implementation. It draws codes with `qrcode` and reads them with
   `rqrr`, as the app reads them.
@@ -259,7 +262,8 @@ Keygen takes these frames, for a 2-of-3 and a 3-of-5 wallet.
 | 3, Check to Ack | 540 / 800 B | 4 / 5 | 51 B | 1 |
 | 4, Preview + Finalize + OpenNonceStreams to SetName + NonceResponse | about 105 B | 2 | 8.0 KB | 21 |
 
-Every other flow (pairing, address, backup, restore and erase) fits in 1 or 2 frames each way. The
+Every other flow (pairing, address, backup, restore and erase) fits in 1 or 2 frames each way in
+a typical wallet. The
 last keygen reply takes about 3 s to scan.
 
 The camera needs a capture API on each system.
@@ -294,8 +298,8 @@ The camera needs a capture API on each system.
   decides. Unlike a PSBT, nobody edits the request in place, and the reply is a new, small file.
 - **The stick.** Only request and reply files go on the stick, at the top level, where a file
   picker finds them. Nothing on the stick is secret. A request does carry the wallet's public key
-  (`rootkey` and the master appkey), so a lost stick reveals the wallet's addresses, as an xpub
-  would. Once the reply is in, both sides offer to delete the files.
+  (`rootkey` and the master appkey), so a lost stick reveals the wallet's addresses, as a lost
+  xpub reveals them. Once the reply is in, both sides offer to delete the files.
 - **Writing.** A file is written to `<name>.tmp`, fsynced and renamed. A write never overwrites a
   file, and adds a `(2)` suffix in its place. Then the signer tells the user "Eject the stick
   before you unplug it."
@@ -312,17 +316,18 @@ explains how to wire and use it.
   with the app from the protocol branch with no change to the app.
 - **Wiring.** Two USB-serial adapters join TX to RX in both directions and ground to ground. The
   power pins stay unconnected. Both adapters use the same logic level, 3.3 V.
-- **The product string.** The adapter on the app's side has the product string `FROST Signer`.
-  FTDI chips (programmed with `ftdi_eeprom`) and the CP2102N can be reprogrammed, but the CH340
-  can't. The app's filter (`is_signer_port` over `DesktopSerial`) accepts any USB serial port with
-  that string. The laptop's adapter can use any chip, because the user picks its port.
+- **The product string.** The adapter on the app's side has the product string `FROST Signer`. FTDI
+  chips (programmed with `ftdi_eeprom`) and the CP2102N can be reprogrammed. Many CH340 variants
+  have a fixed string. The app's filter (`is_signer_port` over `DesktopSerial`) accepts any USB
+  serial port with that string. The laptop's adapter can use any chip, because the user picks its
+  port.
 - **The line.** The line runs at 19200 baud, 8N1, the app's setting (`BAUDRATE`). Over CDC-ACM the
   rate is ignored, but a real UART enforces it. 19200 baud is about 1.9 KB/s, so the 8 KB nonce
   top-up takes about 4 s, and a 30-input request about 3 s.
 - **The reset signal.** A serial adapter stays on the bus when the signer behind it stops. The
   cable sends the reset signal whenever it takes up or lets go of a port, so the app drops the old
-  session and starts again (decision 20). The port is remembered beside the state directory
-  (decision 21).
+  session and starts again (decision 20 in [decisions.md](../decisions.md)). The port is remembered
+  beside the state directory (decision 21).
 - **Windows.** The app on Windows can't see product strings, so the cable works only with the app
   on Linux or macOS.
 
@@ -411,9 +416,9 @@ Three rules hold for every prompt.
 
 - Text from the app is shown inert. Control characters, bidirectional overrides and other hidden
   characters are replaced.
-- No button is the default, so Enter never signs.
+- No button is the default, so Enter signs only after the user moves to **Sign** with Tab.
 - Input meant for an earlier screen can't answer a prompt. A prompt's buttons work only once it has
-  been up for 0.6 s (decision 19).
+  been up for 0.6 s (decision 19 in [decisions.md](../decisions.md)).
 
 In the Frostsnap app, which is upstream work, "Add offline signer" scans the signer's pairing code,
 and the signer then appears with an "Offline" tag. Where a USB signer would act by itself, an
@@ -455,9 +460,10 @@ The Frostsnap app needs these additions, as one issue and a series of small PRs.
 
 ### Network
 
-The signer doesn't check for a network, and it runs whether or not one is up (decision 1). Users
-judge their own threat and take the laptop offline themselves. The signer's README explains how,
-from turning radios off and unplugging Ethernet to removing the Wi-Fi card for a stronger gap.
+The signer doesn't check for a network, and it runs whether or not one is up (decision 1 at the end
+of this note). Users judge their own threat and take the laptop offline themselves. The signer's
+README explains how, from turning radios off and unplugging Ethernet to removing the Wi-Fi card for
+a stronger gap.
 
 ### Inputs
 
@@ -472,8 +478,8 @@ assumes it is hostile.
   four billion fragments exhausts memory. The signer parses each part's header first. It refuses
   the part unless the declared message length is at most 64 KiB and the sequence count is exactly
   the message length divided by the part's fragment length, rounded up. The app's PSBT scanner
-  hands parts straight to the decoder today, so it has the same weakness, which deserves an
-  upstream fix.
+  hands parts straight to the decoder today, so it has the same weakness
+  ([frostsnap#705](https://github.com/frostsnap/frostsnap/issues/705)).
 - **One type.** Only `ur:frost-envelope` parts reach the decoder. One envelope comes per scan, and
   the signer checks it before it decodes the body.
 - **The camera.** The camera runs only on the scanning screen.
@@ -489,21 +495,23 @@ ChaCha20-Poly1305 under a key from the device password (Argon2id, 64 MiB). The s
 device password at every start, and always calls it the "device password", never a
 "passphrase".
 
-Laptops add two defences. The signer locks itself after 10 minutes without input. It keeps its
-state directory out of Time Machine on macOS, by writing the extended attribute that
-`tmutil addexclusion` writes (decision 22). On Linux the user excludes it from their backup tool,
-and on Windows the state will stay out of roaming profiles and synced folders.
+Laptops add two defences. The signer locks itself after 10 minutes without input in its window.
+It keeps its state directory out of Time Machine on macOS, by writing the extended attribute that
+`tmutil addexclusion` writes (decision 22 in [decisions.md](../decisions.md)). On Linux the user
+excludes it from their backup tool, and on Windows the state will stay out of roaming profiles and
+synced folders.
 
 ### Nonces
 
 - **On disk first.** Nonce state is on disk before a share leaves, as in `signer-core`, for QR
   codes, files and the cable alike. No reply exists before then.
 - **A lost reply is safe.** `frostsnap_core` keeps a session's shares in its nonce slot. Scanning
-  the same request again returns the same shares and uses no new nonce. That holds after a crash,
-  after a restart, and when nobody scanned the reply.
+  the same request again returns the same shares and uses no new nonce, as long as no later
+  session has used that stream. That holds after a crash, after a restart, and when nobody scanned
+  the reply.
 - **An abandoned request is the offline hazard.** Offline, a user can let the signer sign and then
-  never bring the reply back. The app's view of that nonce stream is then behind the signer's.
-  With [frostsnap#697](https://github.com/frostsnap/frostsnap/pull/697), the signer never hands
+  never bring the reply back. The app's view of that nonce stream is then behind the signer's. Once
+  [frostsnap#697](https://github.com/frostsnap/frostsnap/pull/697) lands, the signer never hands
   out nonces below the app's index, and it refuses an index it has already used. The app must not
   plan the next session on a stream whose last offline request went unanswered. An
   `OpenNonceStreams` for that stream, bundled into the next exchange, must reconcile it first.
@@ -593,11 +601,11 @@ first.
 2. **Public names.** The names are `ur:frost-envelope`, `.frost` files, and the magic `frost 0xff`.
    Once wallets adopt these names, they are hard to change. They are vendor-neutral, like the
    product string `FROST Signer`, and they stay clear of Gordian Envelope's `ur:envelope`.
-3. **Plain envelopes in v1.** A request on a lost stick reveals the wallet's public key, as an xpub
-   would. Encrypting requests to the signer's device key would hide it, but both sides would need a
-   new key agreement, it gains nothing for QR codes, and PSBT files have the same exposure. So
-   envelopes stay plain in v1, users delete the files after use, and the question comes back with
-   the PSBT work of the fourth goal.
+3. **Plain envelopes in v1.** A request on a lost stick reveals the wallet's public key, as a lost
+   xpub reveals it. Encrypting requests to the signer's device key would hide it, but both sides
+   would need a new key agreement, it gains nothing for QR codes, and PSBT files have the same
+   exposure. So envelopes stay plain in v1, users delete the files after use, and the question
+   comes back with the PSBT work of the fourth goal.
 4. **The first upstream PR.** The first PR covers pairing, signing and address checks. Wallet
    creation goes over the cable, which already works. The other flows come in later PRs. That is
    the smallest PR that makes the laptop useful day to day, and it is small enough for the
@@ -607,8 +615,9 @@ first.
    yet, so Windows would get QR codes and files only. Windows stays marked as untested on real
    hardware until someone tests it there.
 
-The builder chose the rest. 8a uses the crate layout of a `signer-laptop` binary in this
-workspace, glow as the renderer, and its own screen layouts and wording. The later phases still
-leave the fragment sizes and frame rate (to be measured with real webcams, starting at 200 bytes,
-400 bytes and 100 ms), the file dialog crate, the macOS camera backend's internals, and packaging
-(an AppImage or a .deb, and a signed .app, with reproducible builds later).
+Phase 8a settled the remaining choices for the window. It uses the crate layout of a
+`signer-laptop` binary in this workspace, glow as the renderer, and its own screen layouts and
+wording. The later phases leave these choices open: the fragment sizes and frame rate (to be
+measured with real webcams, starting at 200 bytes, 400 bytes and 100 ms), the file dialog crate,
+the macOS camera backend's internals, and packaging (an AppImage or a .deb, and a signed .app, with
+reproducible builds later).

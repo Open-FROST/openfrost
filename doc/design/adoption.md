@@ -64,7 +64,7 @@ legacy or keygen messages weren't in that run: `CertifyPlease`, `Certify`, `Held
 
 ## 1. Spec
 
-### What the protocol pins
+### Pinned
 
 The protocol says the Rust types are the authority, and that if the doc and the code ever
 disagree, the code is right. It pins these bytes.
@@ -79,11 +79,13 @@ The rest of the catalog (section 5) names Rust types only.
 
 ### Messages
 
-The **Prefix** column shows the body bytes inside `EncapsV0`, after its varint length. That is
+The **Prefix** column shows the body bytes inside `EncapsV0`, after its varint length, and the
+**Payload** column shows what follows the prefix. **Pinned** says whether the protocol gives the
+bytes, and **Needs** says what a non-Rust implementer must know besides the Rust type. That is
 `05 <len>` from the app and `07 <len>` from the signer. "A→S" means app to signer, and "S→A" means
 signer to app.
 
-| # | Message | Dir | Prefix | Payload after prefix | Doc bytes | What a non-Rust implementer also needs |
+| # | Message | Dir | Prefix | Payload | Pinned | Needs |
 |---|---|---|---|---|---|---|
 | 1 | `AnnounceSigner` | S→A | `0a` | u16 protocol, 3 × String | **yes** | Nothing more |
 | 2 | `AnnounceAck` | A→S | wire `02`, not encapsulated | none | **yes** | Nothing more |
@@ -100,7 +102,7 @@ signer to app.
 | 13 | `KeyGen(Finalize)` | A→S | `00 00 03` | KeygenId | Rust type only | Nothing more |
 | 14 | `Signing(OpenNonceStreams)` | A→S | `00 01 01` | Vec\<{StreamId[16], u32 index, u32 remaining}\> | Rust type only | Nothing more |
 | 15 | `Signing(NonceResponse)` | S→A | `00 01 00` | Vec\<{StreamId[16], Vec\<binonce[66]\>, u32 index}\> | Rust type only | `index` comes after the nonces, and a VecDeque encodes like a Vec |
-| 16 | `Signing(RequestSign)` | A→S | `00 01 00` | GroupSignReq {BTreeSet\<ShareIndex[32]\>, Vec\<binonce0[66]\>, WireSignTask, AccessStructureId[32]}, then DeviceSignReq {stream state, rootkey Point, contrib[32]} | Rust type only | `WireSignTask` is Test 0, Nostr 1 (serde), BitcoinTransaction 2. The implementer also needs the TransactionTemplate serde fields (section 1, Hidden dependencies), the `session_id` hash and the contribution hash. |
+| 16 | `Signing(RequestSign)` | A→S | `00 01 00` | GroupSignReq {BTreeSet\<ShareIndex[32]\>, Vec\<binonce0[66]\>, WireSignTask, AccessStructureId[32]}, then DeviceSignReq {stream state, rootkey Point, contrib[32]} | Rust type only | `WireSignTask` is Test 0, Nostr 1 (serde), BitcoinTransaction 2. The implementer also needs the TransactionTemplate serde fields (section 1, Dependencies), the `session_id` hash and the contribution hash. |
 | 17 | `Signing(SignatureShare)` | S→A | `00 01 01` | SignSessionId[32], Vec\<Scalar\>, Option\<NonceStreamSegment\> | Rust type only | Nothing more |
 | 18 | `ScreenVerify(VerifyAddress)` | A→S | `00 03 00` | MasterAppkey[65], NormalIndex (u32 < 2³¹) | Rust type only | The decoder rejects hardened indices (tweak.rs:88-98) |
 | 19 | `Restoration(DisplayBackup)` | A→S | `00 02 03` | ASRef[64], contrib[32], ShareIndex[32], SharedKey | Rust type only | SharedKey is a varint count and 33-byte coefficients. The decoder rejects a zero constant term. |
@@ -136,7 +138,7 @@ The variant index is the declaration position. So the retired placeholders, such
 `_Naming`, `_Prompt` and `_LegacyChallenge`, are part of the wire format, and any spec must list
 them.
 
-### Hidden dependencies
+### Dependencies
 
 A spec must state the **bincode 2 rules** (`bincode-2.0.1/docs/spec.md`).
 
@@ -175,10 +177,10 @@ It must state the **fields that go through serde** (`#[bincode(with_serde)]`, wi
 - `KeyPurpose::Bitcoin(Network)` (`device.rs:62`) encodes the variant position in rust-bitcoin's
   enum. The sample gave Bitcoin `00`, Testnet `01`, Signet `03` and Regtest `04`. Index 2 is
   Testnet4, which rust-bitcoin 0.32.8 declares between Testnet and Signet
-  (`bitcoin-0.32.8/src/network.rs:75-81`). If rust-bitcoin reorders or inserts a network, the wire
+  (`bitcoin-0.32.8/src/network.rs:75-88`). If rust-bitcoin reorders or inserts a network, the wire
   byte changes silently.
 - In `TransactionTemplate` (`bitcoin_transaction.rs:57-66`), `Version` is a zig-zag i32, so
-  version 2 is `04`. `LockTime` is a varint u32. `OutPoint` (`:630-637`) is the txid as `0x20`
+  version 2 is `04`. `LockTime` is a varint u32. `OutPoint` (`:631-632`) is the txid as `0x20`
   plus 32 bytes, then a varint vout. `Sequence` is a varint u32. The `ScriptBuf` in
   `SpkOwner::Foreign` (`:717-720`) is length-prefixed.
 - `WireSignTask::Nostr` (`sign_task.rs:22-25`) encodes the whole `UnsignedEvent` through serde.
@@ -275,7 +277,8 @@ Frostsnap makes nonces in these steps.
    material, then runs ChaCha20. That gives the next seed material and the secret nonce, so the
    stream ratchets forward (`device_nonces.rs:426-450`).
 3. The coordinator caches the public nonces.
-4. The coordinator persists `ConsumeNonces` before it sends `RequestSign` (`coordinator.rs:1250`).
+4. The coordinator persists `ConsumeNonces` before it sends `RequestSign`
+   (`coordinator.rs:1250-1252`).
 5. The device destroys the nonce while signing (`device_nonces.rs:223`).
 
 The streams match BIP 445's preprocessing pattern. They differ from `NonceGen` byte for byte, which
@@ -302,7 +305,8 @@ mechanism differs (see Signing). BIP32 derivation from a threshold key needs a c
 convention. Frostsnap uses zeros, and BIP 328 fixes `SHA256("MuSig2MuSig2MuSig2")` for MuSig2, but
 FROST has no standard. BIP 445 wants a Taproot-safe threshold key (445:74). Frostsnap's rootkey
 itself has no tweak, but every Frostsnap address commits to an empty script tree, which gives the
-same guarantee for those addresses. A wallet that put the raw rootkey in `tr()` wouldn't get it.
+same guarantee for those addresses. A wallet that used the raw rootkey as an output key, without
+the BIP 341 tweak, wouldn't get it.
 
 ### Keygen
 
@@ -312,7 +316,7 @@ same guarantee for those addresses. A wallet that put the raw rootkey in `tr()` 
 | Randomness | Derived from the host secret key, randomness and context (`encpedpop.py:312-314`) | `rng` directly (encpedpop.rs:73) | Differs |
 | PoP | A BIP 340 signature over `bytes(4,i)` with the tag prefix `BIP DKG/pop message`, which changes the challenge tag (`simplpedpop.py:34-49`) | The standard `BIP0340/challenge`, over a 33-byte padded prefix `BIP DKG/pop message` ‖ parity byte ‖ `bytes(4,i)`, marked "SPEC DEVIATION" (simplepedpop.rs:44, 105-109, 779-787) | Differs |
 | Taproot-safe key | An `invalid_taproot_commit` tweak on the summed commitment (`vss.py:85`, `simplpedpop.py:205, 334`) | None. Frostsnap tweaks each address instead (see Tweaks). | Differs |
-| Coefficient grinding | None | The coordinator grinds coefficients 1 and up for an 18-bit-per-coefficient, 36-bit fingerprint, with tag `frost-v0` (encpedpop.rs:477-495, shared_key.rs:271-330, 506-510, coordinator.rs:683-687) | Differs, as an extension |
+| Coefficient grinding | None | The coordinator grinds coefficients 1 and up for a fingerprint of up to 36 bits, at most 18 per coefficient, with tag `frost-v0`. A threshold of 2 grinds 18 bits, and a threshold of 1 grinds none (encpedpop.rs:477-495, shared_key.rs:271-330, 506-510, coordinator.rs:683-687) | Differs, as an extension |
 | Equality check | CertEq. Each host signs `"BIP DKG/certeq message"` (33-byte padded) ‖ id ‖ eq_input, and the certificate is 64·n bytes (`chilldkg.py:84-121`, dkg:419-448). | A VRF proof by every party over hash-to-curve(`ds("cert-vrf-v0")` ‖ cert_bytes) (certificate.rs:241-266). The gammas are hashed into `SessionHash`, which signers show on screen (lib.rs:298-304). | Differs. The role is the same, and the VRF adds a short check code. |
 | Transcript | `t ‖ sum_coms ‖ enckeys ‖ pubnonces ‖ enc_secshares` (`simplpedpop.py:354`, `encpedpop.py:366`, `chilldkg.py:738`) | `u32 len ‖ poly` (after grinding), then `u32 n ‖ nonces`, then `u32 n ‖ (enckey ‖ encshare)*`, then the aux keys (simplepedpop.rs:503-512, encpedpop.rs:312-327, certpedpop.rs:198-206) | Differs in layout |
 | Host key | One host key for signing, ECDH and the seed | The `DeviceId` keypair for ECDH and the VRF. The coordinator's key sits in `coordinator_public_keys`. | Comparable |
@@ -370,7 +374,7 @@ backup models don't correspond.
 | Area | Today |
 |---|---|
 | Import | The app imports binary, base64 and line-wrapped files (`frostsnapp/rust/src/api/bitcoin.rs:555-578`), and BC-UR `crypto-psbt` QR codes in both directions (`api/qr.rs:50-143`), with a fork of `ur-rs` (`frostsnapp/rust/Cargo.toml:21`). It trims leading bytes up to the PSBT magic (`qr.rs:190-193`). |
-| Ownership | The app reads `PSBT_IN/OUT_TAP_INTERNAL_KEY` and `PSBT_IN/OUT_TAP_BIP32_DERIVATION`. The fingerprint is the Bitcoin appkey's, and the path must be exactly 4 normal steps. Each claimed path is derived again and checked against the script (`frostsnap_core/src/psbt.rs:35-150, 247-283`). |
+| Ownership | The app reads `PSBT_IN/OUT_TAP_INTERNAL_KEY` and `PSBT_IN/OUT_TAP_BIP32_DERIVATION`. The fingerprint is the Bitcoin appkey's, and the path must be exactly 4 normal steps. Each claimed path is derived again and checked against the script (`frostsnap_core/src/psbt.rs:35-150`, `push_owned` at `:287-304`). |
 | Prevouts | The app takes `witness_utxo` or `non_witness_utxo`. It skips finalized inputs and rejects hardened paths. |
 | Output | The app writes the final BIP 340 signature in `PSBT_IN_TAP_KEY_SIG`, with `SIGHASH_DEFAULT` only (`psbt.rs:163-186`, `bitcoin_transaction.rs:163-177`). It persists the PSBT per signing session (`frostsnap_coordinator/src/bitcoin/psbt.rs:17-21`). |
 | Watch-only | The exported descriptor is `tr([fp/0/0]xpub/<0;1>/*)`, with multipath (`frostsnap_coordinator/src/bitcoin.rs:33-63`). PSBTs from a wallet watching it already carry the origins that `from_psbt` accepts. |
@@ -407,8 +411,9 @@ specifies, so they inherit the hash difference in section 2. Frostsnap signers w
 - **Two semi-secret values.** `DeviceSignReq` carries `rootkey` and
   `coord_share_decryption_contrib` (`message.rs:231-238`), and the device can't sign without them
   (see Encryption). A PSBT-only flow needs `PSBT_IN_PROPRIETARY` with a `frostsnap` prefix, or a
-  protocol change. The code calls both values semi-secret, so they shouldn't travel in a PSBT that
-  leaves the coordinator.
+  protocol change. The code calls `rootkey` semi-secret and says only the device should receive
+  it, and the device needs the contribution to decrypt its share. Neither value should travel in a
+  PSBT that leaves the coordinator.
 - **Templates.** Devices check a compact `TransactionTemplate`, not a PSBT. The PSBT stays at the
   coordinator, which converts it.
 - **Scope.** Today's PSBT handling covers the key path and `SIGHASH_DEFAULT` only.
@@ -419,8 +424,8 @@ specifies, so they inherit the hash difference in section 2. Frostsnap signers w
 
 | Crate | Role | Constraints |
 |---|---|---|
-| `frostsnap_comms` | Framing, wire enums, magic bytes and announcement checks | It is `#![no_std]` with alloc (`lib.rs:1-7`). Its `coordinator` feature turns on std, rsa and sha2 (`Cargo.toml:28-31`). It is small. |
-| `frostsnap_core` with `coordinator` | The `FrostCoordinator` state machine: `begin_keygen`, `recv_device_message`, `start_sign`, `request_device_sign`, `maybe_request_nonce_replenishment`, restoration, and `TransactionTemplate::from_psbt` | Its `coordinator` feature turns on `std`, `tracing` and `rusqlite` (`frostsnap_core/Cargo.toml:30-33`). rusqlite is there only for `ToSql` impls (`sqlite.rs`). The state machine does no I/O, which suits FFI. |
+| `frostsnap_comms` | Framing, wire enums, magic bytes and announcement checks | It is `#![no_std]` with alloc (`lib.rs:1-7`). Its `coordinator` feature, which is on by default, turns on std, rsa and sha2, and also `frostsnap_core`'s `coordinator` feature with rusqlite (`Cargo.toml:28-31`). It is small. |
+| `frostsnap_core` with `coordinator` | The `FrostCoordinator` state machine: `begin_keygen`, `recv_device_message`, `start_sign`, `request_device_sign`, `maybe_request_nonce_replenishment`, restoration, and `TransactionTemplate::from_psbt` | Its `coordinator` feature turns on `std`, `tracing` and `rusqlite` (`frostsnap_core/Cargo.toml:30-33`). rusqlite is there only for `ToSql` and `FromSql` impls (`sqlite.rs`). The state machine does no I/O, which suits FFI. |
 | `frostsnap_coordinator` | USB port discovery and the port registry (`usb_serial_manager.rs`, 1306 lines), CDC through nusb, persistence, and UI protocols | It also pulls in tokio, rustls, bdk_chain, bdk_electrum_streaming and rsa (`Cargo.toml`). It is too app-shaped to embed. A wallet wants a lean host crate with the ports, the framing and the registry. |
 
 ### uniffi
@@ -428,7 +433,7 @@ specifies, so they inherit the hash difference in section 2. Frostsnap signers w
 | Concern | Finding |
 |---|---|
 | std | The coordinator side already uses std, so uniffi fits. no_std matters only on the signer side. |
-| Types | Generic secp types (`Point<T,S,Z>`, `SharedKey<T,Z>`, `Xpub<T>`, `TransactionTemplate<S>`) can't cross the boundary. They can cross as bytes through `uniffi::custom_type!` newtypes. `EncodedSignature` already does this for FFI (`message.rs:199-211`). `BTreeMap`, `BTreeSet` and `VecDeque` convert to `Vec` or `HashMap`. |
+| Types | Generic secp types (`Point<T,S,Z>`, `SharedKey<T,Z>`, `Xpub<T>`, `TransactionTemplate<S>`) can't cross the boundary. They can cross as bytes through `uniffi::custom_type!` newtypes. `EncodedSignature` already crosses as bytes for FFI (`message.rs:199-211`). `BTreeMap`, `BTreeSet` and `VecDeque` convert to `Vec` or `HashMap`. |
 | Objects | `Arc<Mutex<FrostCoordinator>>` can be a uniffi object. The host drives it with `ingest(port, bytes) → events` and `outgoing() → [(port, bytes)]`. A foreign-trait transport is the other choice. |
 | Persistence | Persistence is event-sourced. `Mutation` blobs are bincode-encoded and replayed on load (`frostsnap_coordinator/src/frostsnap_persist.rs:18-110`), and deletion prunes the rows tied to a key or a restoration (`:79-96`). A binding can expose `take_staged() → [{blob, tied_to_key, tied_to_restoration}]` and `load([blob])`. The host stores opaque blobs, with Electrum in its wallet file and Sparrow in its database. |
 | Ordering | Mutations must be durable **before** the bytes are sent. `staged_mutate` persists, then returns (`persist.rs:45-59`), and then the request is sent (`frostsnapp/rust/src/coordinator.rs:645-649`). Losing `ConsumeNonces` risks nonce reuse. The binding should enforce the order by releasing bytes only after `commit()`. |
@@ -446,12 +451,12 @@ could be written again from the spec if it matched BIP 445.
 | Link | State | What wallets need |
 |---|---|---|
 | USB serial | It is v1, over CDC-ACM, found by `303a:1001` or the product string `FROST Signer`, at 19200 baud, with magic bytes every 100 ms (protocol sections 1 and 3). Linux needs a udev rule. On Windows the app finds only Frostsnap's USB ids (protocol section 1, Discovery). | Jade sets the precedent with USB serial and CBOR, through pyserial in Electrum (`electrum/plugins/jade/jadepy/jade_serial.py`) and jSerialComm in Sparrow's Lark (`lark/build.gradle`). The gaps are an incremental frame decoder with no outer length, the port-registry rules (protocol sections 2 and 3), and udev rules shipped by each wallet. |
-| BC-UR QR | The app reads and writes **`crypto-psbt`** (`qr.rs:143`). BCR-2020-006 marks `crypto-psbt` (tag 310) deprecated, so readers keep it and writers use `psbt` (tag 40310). Sparrow's hummingbird reads both (`RegistryType.java:26,36`). Electrum's release notes, up to 4.8.4 (2026-11-06), don't mention BC-UR or BBQr. | Wallets should write `psbt`. Signer messages need a versioned envelope with its own UR type, or `bytes`. Pre-shared nonces make signing one QR exchange each way. Keygen needs three exchanges and a check on screen, which is awkward over QR codes. |
+| BC-UR QR | The app's decoder takes any `ur:` part (`qr.rs:60-65`), and the app writes **`crypto-psbt`** (`qr.rs:143`). BCR-2020-006 marks `crypto-psbt` (tag 310) deprecated, so readers keep it and writers use `psbt` (tag 40310). Sparrow's hummingbird reads both (`RegistryType.java:26,36`). Electrum's release notes, up to 4.8.4 (2026-11-06), don't mention BC-UR or BBQr. | Wallets should write `psbt`. Signer messages need a versioned envelope with its own UR type, or `bytes`. Pre-shared nonces make signing one QR exchange each way. Keygen needs four exchanges and a check on screen, which is awkward over QR codes. |
 | Files | The app imports PSBT files (`api/bitcoin.rs:555-578`). No file format exists for signer messages. | Files need the same versioned envelope as QR codes, with magic, version, target id and body. With the fields in section 3, signing could use the PSBT itself, but keygen, backups and restores still need the envelope. |
 | Nostr | [frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509) is an **open** PR that runs only in developer mode. It adds a `frostsnap_nostr` crate, encrypted channels, lobbies for keygen, signing and recovery, and a channel secret derived from `AccessStructureId`. | Wallets need a written spec for the event kinds, the encryption and the payloads. Today the Rust crate in an unmerged PR defines them. How it fits NIP-46 is unknown. |
 
-Electrum's release notes mention only sending to Taproot, for the BitBox02 in the 4.2 era.
-Whether Electrum supports P2TR wallets hasn't been checked, and it should be before any Electrum
+Electrum's release notes mention only sending to Taproot, for the BitBox02 in the 4.2 era. Whether
+Electrum supports P2TR wallets hasn't been checked, and someone should check it before any Electrum
 integration is planned. Sparrow can watch the `tr()` descriptor. Whether it accepts the multipath
 `<0;1>` form hasn't been checked either.
 
@@ -459,28 +464,28 @@ integration is planned. Sparrow can watch the `tr()` descriptor. Whether it acce
 
 These steps go upstream to frostsnap, each as an issue with a PR.
 
-1. An encoding-rules section and the generated JSON vectors, with a golden-file check in CI (see
-   section 1, Recommendation). These stay within v1, with no wire change.
-2. Canonical-encoding MUSTs for sorted, unique sets and the `session_id` definition. The doc
-   freezes the serde-bridged fields and proposes explicit replacements for v2.
-3. Writing the `psbt` UR type, while still reading `crypto-psbt`.
-4. Making rusqlite and tracing optional in `frostsnap_core`'s `coordinator` feature, and splitting a
-   lean host-transport crate out of `frostsnap_coordinator`.
-5. v2 candidates, worked out with the maintainers of schnorr_fun and frostsnap: BIP 445
+1. Add an encoding-rules section and the generated JSON vectors, with a golden-file check in CI
+   (see section 1, Recommendation). These stay within v1, with no wire change.
+2. Add canonical-encoding MUSTs for sorted, unique sets and the `session_id` definition. Freeze
+   the serde-bridged fields in the doc, and propose explicit replacements for v2.
+3. Write the `psbt` UR type in place of `crypto-psbt`.
+4. Make rusqlite and tracing optional in `frostsnap_core`'s `coordinator` feature, and split a lean
+   host-transport crate out of `frostsnap_coordinator`.
+5. Work out the v2 candidates with the maintainers of schnorr_fun and frostsnap. They are BIP 445
    nonce-coefficient hashing, storing n and unique ids, a FROST synthetic-xpub chaincode, and a
    persisted keygen transcript if ChillDKG-style recovery is wanted.
 
 These steps belong to OpenFROST itself.
 
-1. A language-neutral spec draft, with a small Python decoder that passes the vectors. The decoder
+1. Draft a language-neutral spec, with a small Python decoder that passes the vectors. The decoder
    proves the spec is complete.
-2. A uniffi facade crate outside frostsnap that wraps `FrostCoordinator`, with the commit-before-send
-   API (see section 4, uniffi). A Python demo then talks to a signer over pyserial, as the seed of
-   an Electrum plugin.
-3. A FROST PSBT-fields draft (section 3), aligned with BIP 445's identifiers, shared with the
-   authors of BIP 445 and ChillDKG.
-4. The offline envelope and its UR type for the third goal ([laptop-signer.md](laptop-signer.md)).
-   Nostr waits on frostsnap#509.
+2. Build a uniffi facade crate outside frostsnap that wraps `FrostCoordinator`, with the
+   commit-before-send API (see section 4, uniffi). A Python demo then talks to a signer over
+   pyserial, as the seed of an Electrum plugin.
+3. Draft FROST PSBT fields (section 3), aligned with BIP 445's identifiers, and share the draft
+   with the authors of BIP 445 and ChillDKG.
+4. Build the offline envelope and its UR type for the third goal
+   ([laptop-signer.md](laptop-signer.md)). Nostr waits on frostsnap#509.
 
 ## References
 

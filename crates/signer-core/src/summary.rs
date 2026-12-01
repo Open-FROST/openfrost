@@ -1,5 +1,5 @@
-//! What each prompt shows, taken from `frostsnap_core`'s phases. The transaction prompt is
-//! `frostsnap_core`'s own `user_prompt`, the one Frostsnap firmware shows.
+//! This module works out what each prompt shows from `frostsnap_core`'s phases. The transaction
+//! prompt is `frostsnap_core`'s own `user_prompt`, the one Frostsnap firmware shows.
 
 use crate::ui::{AddressSummary, KeygenSummary, Ours, OutputSummary, RestoredSummary, SignSummary};
 use frostsnap_core::bitcoin_transaction::{PromptDestination, PromptRecipient};
@@ -8,7 +8,8 @@ use frostsnap_core::schnorr_fun::frost::ShareImage;
 use frostsnap_core::tweak::{BitcoinBip32Path, Keychain};
 use frostsnap_core::{CheckedSignTask, SignTask};
 
-/// The bytes of the session hash shown as the keygen check code, as on Frostsnap devices.
+/// This is how many bytes of the session hash show as the keygen check code, as on Frostsnap
+/// devices.
 const CHECK_CODE_BYTES: usize = 4;
 
 pub(crate) fn keygen(phase: &KeyGenPhase3) -> KeygenSummary {
@@ -21,7 +22,7 @@ pub(crate) fn keygen(phase: &KeyGenPhase3) -> KeygenSummary {
     }
 }
 
-/// "abcd ef01", the format Frostsnap devices show.
+/// `check_code` writes the bytes as "abcd ef01", the format Frostsnap devices show.
 fn check_code(bytes: &[u8]) -> String {
     let hex: Vec<String> = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
     hex.chunks(2)
@@ -30,8 +31,9 @@ fn check_code(bytes: &[u8]) -> String {
         .join(" ")
 }
 
-/// Why a task can't be shown truthfully, if it can't. A Nostr event is signed by its hash alone,
-/// so the id shown must be that hash. Its content can't be checked against it here.
+/// `unshowable` says why a task can't be shown truthfully, if it can't be. A Nostr event is signed
+/// by its hash alone, so the id shown must be that hash. Its content can't be checked against the
+/// hash here.
 pub(crate) fn unshowable(task: &CheckedSignTask) -> Option<&'static str> {
     match &task.inner {
         SignTask::Nostr { event } if event.id != frostsnap_core::hex::encode(&event.hash_bytes) => {

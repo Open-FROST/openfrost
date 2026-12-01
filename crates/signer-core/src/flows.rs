@@ -2,8 +2,10 @@
 //! firmware's main loop (`device/src/esp32_run.rs`). They choose which `frostsnap_core` call to
 //! make, what to show the user, and what to send back.
 //!
-//! Nothing is signed, acked, shown or saved for the app without the user's answer on the signer.
-//! Each prompt keeps the `frostsnap_core` phase it needs, and only a matching answer moves it on.
+//! Nothing is signed, acked, revealed, recorded or erased for the app without the user's answer
+//! on the signer. Each prompt keeps the `frostsnap_core` phase it needs, and only a matching answer
+//! moves it on. Name previews show at once, and nonces and consolidation need no answer, as on
+//! Frostsnap devices.
 
 mod backup;
 
@@ -21,18 +23,18 @@ use frostsnap_core::DeviceId;
 use rand::rngs::OsRng;
 use std::io;
 
-/// What the session must do for the flows.
+/// An `Action` is a step the flows ask the session to take.
 #[derive(Debug)]
 // Actions live only until the session acts on them, so boxing the common variant buys nothing.
 #[allow(clippy::large_enum_variant)]
 pub enum Action {
     /// The session sends this body to the app, once the app has acked the signer.
     Send(DeviceSendBody),
-    /// The user confirmed erasing the signer: call [`Flows::erase`].
+    /// The user confirmed erasing the signer, and the session calls [`Flows::erase`] next.
     Erase,
 }
 
-/// The prompt on screen, holding what its answer acts on.
+/// A `Prompt` is the prompt on screen, and it holds what its answer acts on.
 enum Prompt {
     KeygenCheck(Box<KeyGenPhase3>),
     Sign(Box<SignPhase1>),
@@ -50,13 +52,15 @@ pub struct Flows<U> {
     signer: Signer,
     ui: U,
     prompt: Option<Prompt>,
-    /// The name the app last previewed, saved when keygen or a restore finishes.
+    /// This is the name the app last previewed, saved when keygen or a restore finishes.
     pending_name: Option<DeviceName>,
-    /// Nonces being made, a slice per poll, as Frostsnap firmware does between messages.
+    /// These are the nonces being made, a slice per poll, the way Frostsnap firmware makes them
+    /// between messages.
     nonce_jobs: Option<NonceJobBatch>,
 }
 
-/// Nonces made per poll: about a millisecond's work, so the signer keeps hearing the app.
+/// This is how many nonces one poll makes. It is about a millisecond's work, so the signer keeps
+/// hearing the app.
 const NONCES_PER_POLL: usize = 8;
 
 impl<U: SignerUi> Flows<U> {
@@ -81,12 +85,13 @@ impl<U: SignerUi> Flows<U> {
         &mut self.ui
     }
 
-    /// Whether the signer has background work left: nonces to make.
+    /// `busy` says whether the signer still has nonces to make in the background.
     pub fn busy(&self) -> bool {
         self.nonce_jobs.is_some()
     }
 
-    /// What the signer says once the app acks it: its name, or that it needs one.
+    /// `greeting` is what the signer sends once the app acks it, which is its name or a request
+    /// for one.
     pub fn greeting(&self) -> DeviceSendBody {
         match self.signer.name() {
             Some(name) => DeviceSendBody::SetName { name: name.clone() },
@@ -94,7 +99,7 @@ impl<U: SignerUi> Flows<U> {
         }
     }
 
-    /// Drops whatever is in progress or on screen, the pending name included.
+    /// `reset` drops whatever is in progress or on screen, the pending name included.
     pub fn reset(&mut self) {
         self.signer.core().clear_tmp_data();
         self.prompt = None;
@@ -103,14 +108,14 @@ impl<U: SignerUi> Flows<U> {
         self.ui.dismiss();
     }
 
-    /// Erases the signer. Returns the confirmation for the app, which exists only once the state
-    /// directory is gone.
+    /// `erase` erases the signer and returns the confirmation for the app, which exists only once
+    /// the state directory is gone.
     pub fn erase(self) -> io::Result<DeviceSendBody> {
         self.signer.erase()?;
         Ok(DeviceSendBody::Misc(CommsMisc::EraseConfirmed))
     }
 
-    /// Handles one message from the app.
+    /// `handle` acts on one message from the app.
     pub fn handle(&mut self, body: CoordinatorSendBody) -> io::Result<Vec<Action>> {
         match body {
             CoordinatorSendBody::Cancel => self.reset(),
@@ -133,8 +138,8 @@ impl<U: SignerUi> Flows<U> {
         Ok(vec![])
     }
 
-    /// Makes a slice of any nonces due, and acts on the user's answer to the prompt on screen,
-    /// if they have given one.
+    /// `poll` makes a slice of any nonces due, and acts on the user's answer to the prompt on
+    /// screen, if they have given one.
     pub fn poll(&mut self) -> io::Result<Vec<Action>> {
         let mut actions = self.make_nonces();
         actions.extend(self.answer()?);
@@ -199,8 +204,8 @@ impl<U: SignerUi> Flows<U> {
         self.prompt = Some(prompt);
     }
 
-    /// Ends a flow: back to the idle screen. Whatever prompt was up is gone with it, as on
-    /// Frostsnap devices, so no answer can reach it later.
+    /// `done` ends a flow and goes back to the idle screen. Whatever prompt was up goes with it,
+    /// as on Frostsnap devices, so no answer can reach it later.
     fn done(&mut self, actions: Vec<Action>) -> io::Result<Vec<Action>> {
         self.prompt = None;
         self.ui.dismiss();
@@ -218,8 +223,8 @@ impl<U: SignerUi> Flows<U> {
         }
     }
 
-    /// Saves what the core staged, then turns its output into sends and prompts. Saving first
-    /// means nothing goes to the app that the signer could forget.
+    /// `device_sends` saves what the core staged, then turns its output into sends and prompts.
+    /// Saving first means nothing goes to the app that the signer could forget.
     fn device_sends(
         &mut self,
         sends: impl IntoIterator<Item = DeviceSend>,
@@ -259,7 +264,7 @@ impl<U: SignerUi> Flows<U> {
         Ok(vec![])
     }
 
-    /// Saves the name the app previewed, if there is one, and tells the app.
+    /// `save_pending_name` saves the name the app previewed, if there is one, and tells the app.
     fn save_pending_name(&mut self) -> io::Result<Vec<Action>> {
         let Some(name) = self.pending_name.take() else {
             return self.done(vec![]);
@@ -296,7 +301,7 @@ fn misc(message: CommsMisc) -> Action {
     Action::Send(DeviceSendBody::Misc(message))
 }
 
-/// A note for the app's log about a message the signer couldn't act on.
+/// `debug` writes a note for the app's log about a message the signer couldn't act on.
 fn debug(error: impl core::fmt::Display) -> Action {
     Action::Send(DeviceSendBody::Debug {
         message: format!("couldn't handle that: {error}"),

@@ -1,13 +1,13 @@
 //! This module says where the signer's state directory lives, and creates or unlocks it. Both
-//! take about a second, to derive the key from the device password (Argon2id, 64 MiB), so the window runs them
-//! as a [`Job`].
+//! take about a second, to derive the key from the device password (Argon2id, 64 MiB), so the
+//! window runs them as a [`Job`].
 
 use signer_core::signer::Signer;
 use signer_core::storage::{OpenError, StateDir};
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 
-/// The state directory's name inside the app's folder.
+/// This is the state directory's name inside the app's folder.
 const STATE: &str = "state";
 #[cfg(target_os = "macos")]
 const MACOS_APP_FOLDER: &str = "Library/Application Support/org.openfrost.signer";
@@ -16,7 +16,8 @@ const XDG_APP_FOLDER: &str = "openfrost-signer";
 #[cfg(not(target_os = "macos"))]
 const XDG_DEFAULT_DATA: &str = ".local/share";
 
-/// The signer, unlocked, and anything the user should know about its state directory.
+/// `Opened` holds the unlocked signer, and anything the user should know about its state
+/// directory.
 pub struct Opened {
     /// This is the unlocked signer.
     pub signer: Signer,
@@ -24,20 +25,20 @@ pub struct Opened {
     pub warning: Option<String>,
 }
 
-/// Where the signer keeps its state, in the user's local app data.
+/// `default_dir` says where the signer keeps its state, in the user's local app data.
 pub fn default_dir() -> Option<PathBuf> {
     let var = |name| std::env::var_os(name).map(PathBuf::from);
     default_dir_from(var("HOME"), var("XDG_DATA_HOME"))
 }
 
-/// `~/Library/Application Support/org.openfrost.signer/state` on macOS.
+/// `default_dir_from` returns `~/Library/Application Support/org.openfrost.signer/state` on macOS.
 #[cfg(target_os = "macos")]
 pub fn default_dir_from(home: Option<PathBuf>, _xdg_data_home: Option<PathBuf>) -> Option<PathBuf> {
     Some(home?.join(MACOS_APP_FOLDER).join(STATE))
 }
 
-/// `$XDG_DATA_HOME/openfrost-signer/state`, `$XDG_DATA_HOME` being `~/.local/share` unless it
-/// is set to an absolute path.
+/// `default_dir_from` returns `$XDG_DATA_HOME/openfrost-signer/state`. `$XDG_DATA_HOME` is
+/// `~/.local/share` unless it is set to an absolute path.
 #[cfg(not(target_os = "macos"))]
 pub fn default_dir_from(home: Option<PathBuf>, xdg_data_home: Option<PathBuf>) -> Option<PathBuf> {
     let data = match xdg_data_home.filter(|path| path.is_absolute()) {
@@ -47,8 +48,8 @@ pub fn default_dir_from(home: Option<PathBuf>, xdg_data_home: Option<PathBuf>) -
     Some(data.join(XDG_APP_FOLDER).join(STATE))
 }
 
-/// `path` made absolute, so the file beside it that remembers its port is beside it, not in it.
-/// A path that ends in `..` has no name of its own, and is refused.
+/// `resolve` makes `path` absolute, so the file that remembers its port lands beside it, not in
+/// it. A path that ends in `..` has no name of its own, and is refused.
 pub fn resolve(path: &Path) -> Result<PathBuf, String> {
     let absolute = std::path::absolute(path)
         .map_err(|e| format!("The path {} can't be used ({e}).", path.display()))?;
@@ -61,7 +62,7 @@ pub fn resolve(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// Makes a new signer at `path`, which must not exist yet.
+/// `create` makes a new signer at `path`, which must not exist yet.
 pub fn create(path: &Path, password: &str) -> Result<Opened, String> {
     if path.exists() {
         return Err(format!("There is already a signer at {}.", path.display()));
@@ -74,7 +75,7 @@ pub fn create(path: &Path, password: &str) -> Result<Opened, String> {
     opened(state)
 }
 
-/// Unlocks the signer at `path`.
+/// `unlock` unlocks the signer at `path`.
 pub fn unlock(path: &Path, password: &str) -> Result<Opened, String> {
     let state = StateDir::open(path, password).map_err(|e| match e {
         OpenError::WrongPassword => "That isn't the device password.".into(),
@@ -104,8 +105,9 @@ fn keep_out_of_backups(path: &Path) -> Result<(), String> {
     })
 }
 
-/// Marks `path` the way `tmutil addexclusion` and `NSURLIsExcludedFromBackupKey` do: an extended
-/// attribute holding the property list string `com.apple.backupd`. The exclusion stays with the
+/// `exclude_from_time_machine` marks `path` with the extended attribute that `tmutil addexclusion`
+/// and `NSURLIsExcludedFromBackupKey` write, which holds the property list string
+/// `com.apple.backupd`. The exclusion stays with the
 /// directory wherever it moves. `tmutil` itself can take seconds, waiting on the backup daemon.
 #[cfg(target_os = "macos")]
 fn exclude_from_time_machine(path: &Path) -> std::io::Result<()> {
@@ -137,11 +139,11 @@ fn keep_out_of_backups(_: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Work on a thread of its own, so the window keeps drawing.
+/// A `Job` runs work on a thread of its own, so the window keeps drawing.
 pub struct Job<T>(Option<JoinHandle<T>>);
 
 impl<T: Send + 'static> Job<T> {
-    /// Starts `work`, and calls `wake` once it is done.
+    /// `spawn` starts `work`, and calls `wake` once it is done.
     pub fn spawn(
         work: impl FnOnce() -> T + Send + 'static,
         wake: impl FnOnce() + Send + 'static,
@@ -153,7 +155,8 @@ impl<T: Send + 'static> Job<T> {
         })))
     }
 
-    /// The result, once the work is done. A job that panicked resumes the panic here.
+    /// `take` returns the result, once the work is done. A job that panicked resumes the panic
+    /// here.
     pub fn take(&mut self) -> Option<T> {
         if !self.0.as_ref()?.is_finished() {
             return None;
@@ -166,7 +169,7 @@ impl<T: Send + 'static> Job<T> {
         )
     }
 
-    /// This says whether the job's result hasn't been taken yet.
+    /// `is_running` says whether the job's result hasn't been taken yet.
     pub fn is_running(&self) -> bool {
         self.0.is_some()
     }

@@ -1,8 +1,9 @@
 //! `signer-desktop` is the OpenFROST reference signer as a development signer on a computer. It
 //! serves the app over a pseudo-terminal and asks its questions in the terminal.
 //!
-//! Never use it for real funds, because a share on the same computer as the Frostsnap app defeats
-//! the threshold.
+//! Never use it for real funds. A share on the same computer as the Frostsnap app weakens the
+//! threshold, because that computer then holds a share and also draws the screen that should check
+//! it.
 
 use anyhow::{bail, Context, Result};
 use nix::sys::termios::{tcgetattr, tcsetattr, LocalFlags, SetArg};
@@ -34,8 +35,8 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
-    let home =
-        std::env::var_os("HOME").context("HOME isn't set. Name a state directory with --state.")?;
+    let home = std::env::var_os("HOME")
+        .context("HOME isn't set. Set it to your home folder and start again.")?;
     let args = Args::parse(std::env::args().skip(1), Path::new(&home))?;
     let lines = Lines::stdin()?;
     match args.command {
@@ -49,8 +50,8 @@ fn run() -> Result<()> {
     }
 }
 
-/// Serves the app until input ends. After an erase over the protocol, a new signer takes the old
-/// one's place on the same port, with a new device id.
+/// `serve` serves the app until an error stops it. After an erase over the protocol, a new signer
+/// takes the old one's place on the same port, with a new device id.
 fn serve(path: &Path, mut state: StateDir, lines: &Lines) -> Result<()> {
     let mut pty = Pty::open().context("couldn't open a pseudo-terminal")?;
     println!("Serial port for the app: {}", pty.path().display());
@@ -117,7 +118,7 @@ fn say(text: &str) {
     println!("\n=== {BANNER} ===\n{text}");
 }
 
-/// Reads a line with the terminal's echo off, when standard input is a terminal.
+/// `read_password` reads a line with the terminal's echo off, when standard input is a terminal.
 fn read_password(lines: &Lines, prompt: &str) -> Result<String> {
     use std::io::Write;
     say(prompt.trim_end());

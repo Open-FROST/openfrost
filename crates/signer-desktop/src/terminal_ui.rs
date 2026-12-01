@@ -13,12 +13,12 @@ pub const BANNER: &str = "This is a development signer. Never use it for real fu
 const YES: &str = "yes";
 const NO: &str = "no";
 
-/// What the prompt on screen takes as an answer.
+/// `Expecting` says what the prompt on screen takes as an answer.
 #[derive(Clone, Copy, PartialEq)]
 enum Expecting {
     Nothing,
     YesOrNo,
-    /// Any line closes it.
+    /// Any line closes the prompt.
     Enter,
     Words,
 }
@@ -29,7 +29,7 @@ pub struct TerminalUi<W> {
     lines: Lines,
     out: W,
     expecting: Expecting,
-    /// The idle screen is up.
+    /// This is true while the idle screen is up.
     idle: bool,
 }
 
@@ -44,8 +44,8 @@ impl<W: Write> TerminalUi<W> {
         }
     }
 
-    /// A new screen. Lines typed before it appeared are dropped, so typing ahead can never
-    /// answer a prompt the user hasn't read.
+    /// `screen` puts up a new screen. Lines typed before it appeared are dropped, so typing ahead
+    /// can never answer a prompt the user hasn't read.
     fn screen(&mut self, text: &str, expecting: Expecting) {
         self.lines.discard();
         self.expecting = expecting;
@@ -98,7 +98,7 @@ impl<W: Write> SignerUi for TerminalUi<W> {
 
     fn keygen_check(&mut self, check: &KeygenSummary) {
         let text = format!(
-            "New key \"{}\", {} of {}.\nDoes this code match the app and every other signer?\n\n    {}",
+            "The new key is \"{}\", and {} of its {} signers must sign.\nDoes this code match the app and every other signer?\n\n    {}",
             inert(&check.key_name),
             check.threshold,
             check.signers,
@@ -113,7 +113,7 @@ impl<W: Write> SignerUi for TerminalUi<W> {
 
     fn verify_address(&mut self, address: &AddressSummary) {
         let text = format!(
-            "Receive address #{}. Check it matches the app:\n\n    {}",
+            "This is receive address #{}. Check that it matches the app.\n\n    {}",
             address.index,
             inert(&address.address)
         );
@@ -134,14 +134,14 @@ impl<W: Write> SignerUi for TerminalUi<W> {
             .collect();
         let index = u16::try_from(backup.index()).map_or("?".into(), |i| i.to_string());
         let text = format!(
-            "Backup #{index}. Write it down, then type yes.\n\n{}",
+            "This is backup #{index}. Write it down, then type yes.\n\n{}",
             words.join("\n")
         );
         self.screen(&text, Expecting::YesOrNo);
     }
 
     fn check_backup(&mut self, key_name: &str) {
-        let text = format!("Check your backup of \"{}\": enter it.", inert(key_name));
+        let text = format!("Enter your backup of \"{}\" to check it.", inert(key_name));
         self.screen(&text, Expecting::Words);
     }
 
@@ -162,7 +162,10 @@ impl<W: Write> SignerUi for TerminalUi<W> {
 
     fn backup_saved(&mut self, restored: &RestoredSummary) {
         let key = inert(restored.key_name.as_deref().unwrap_or("a key"));
-        let text = format!("Restored share #{} of \"{key}\".", restored.share_index);
+        let text = format!(
+            "This signer now holds share #{} of \"{key}\".",
+            restored.share_index
+        );
         self.screen(&text, Expecting::Nothing);
     }
 
@@ -198,7 +201,7 @@ fn describe(task: &SignSummary) -> String {
         }
         SignSummary::Nostr { event_id, content } => {
             let (id, content) = (inert(event_id), inert(content));
-            format!("Sign Nostr event {id}?\n\nThe app says it reads (the signer can't check):\n\n    {content}")
+            format!("Sign Nostr event {id}?\n\nThe app says the event reads as below, and the signer can't check it.\n\n    {content}")
         }
         SignSummary::Bitcoin {
             network,
@@ -206,11 +209,15 @@ fn describe(task: &SignSummary) -> String {
             fee,
             fee_rate_sats_per_vbyte,
         } => {
-            let lines: Vec<String> = outputs.iter().map(output).collect();
+            let lines: Vec<String> = outputs
+                .iter()
+                .enumerate()
+                .map(|(i, out)| output(i + 1, out))
+                .collect();
             let rate =
                 fee_rate_sats_per_vbyte.map_or(String::new(), |r| format!(" ({r:.1} sat/vB)"));
             format!(
-                "Sign this {} transaction?\n\n{}\n    fee {} sat{rate}",
+                "Sign this {} transaction?\n\n{}\n    The fee is {} sat{rate}.",
                 inert(network),
                 lines.join("\n"),
                 fee.to_sat()
@@ -219,18 +226,22 @@ fn describe(task: &SignSummary) -> String {
     }
 }
 
-fn output(output: &OutputSummary) -> String {
-    let whose = match output.ours {
-        None => "pay",
-        Some(Ours::Change) => "change back to this wallet,",
-        Some(Ours::Receive) => "back to this wallet,",
-    };
+/// `output` describes output `number` as a sentence, with its destination on the line below.
+fn output(number: usize, output: &OutputSummary) -> String {
     let sats = output.amount.to_sat();
-    format!("    {whose} {sats} sat to {}", inert(&output.destination))
+    let sends = match output.ours {
+        None => format!("Output {number} sends {sats} sat to this address."),
+        Some(Ours::Change) => {
+            format!("Output {number} sends {sats} sat back to this wallet, as change.")
+        }
+        Some(Ours::Receive) => format!("Output {number} sends {sats} sat to this wallet."),
+    };
+    format!("    {sends}\n        {}", inert(&output.destination))
 }
 
-/// Text from the app, made safe to print: no control characters, which could move the cursor,
-/// hide text or start new lines, and no invisible marks that reorder or hide characters.
+/// `inert` makes text from the app safe to print. It replaces control characters, which could
+/// move the cursor, hide text or start new lines, and invisible marks that reorder or hide
+/// characters.
 fn inert(text: &str) -> String {
     text.chars()
         .map(|c| match c.is_control() || is_invisible_format(c) {
@@ -240,7 +251,7 @@ fn inert(text: &str) -> String {
         .collect()
 }
 
-/// Zero-width and bidirectional formatting characters.
+/// `is_invisible_format` says whether `c` is a zero-width or bidirectional formatting character.
 fn is_invisible_format(c: char) -> bool {
     matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
 }

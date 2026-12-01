@@ -1,5 +1,5 @@
-//! A cursor on a grid of choices, moved by the joystick. It wraps at every edge, so any choice
-//! is a few moves away.
+//! This module moves a cursor on a grid of choices with the joystick. It wraps at every edge, so
+//! any choice is a few moves away.
 
 use crate::input::Button;
 

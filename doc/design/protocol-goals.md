@@ -15,12 +15,13 @@ The first goal is nonce top-ups that the user never sees, for a transaction of a
 
 Today a signing session takes one pre-shared nonce per input, from one nonce stream per device.
 The app tops streams up in explicit steps, such as the "Preparing devices" step of wallet
-creation, and a device sends more nonces with its signature shares when the app runs low. A transaction with more inputs than a stream
-holds can't be signed ([frostsnap#244](https://github.com/frostsnap/frostsnap/issues/244) and
+creation, and a device sends the next batch of nonces with every set of signature shares. A
+transaction with more inputs than a stream holds can't be signed
+([frostsnap#244](https://github.com/frostsnap/frostsnap/issues/244) and
 [frostsnap#526](https://github.com/frostsnap/frostsnap/issues/526)). Upstream PR
-[frostsnap#684](https://github.com/frostsnap/frostsnap/pull/684) caps coin selection at what the
-devices can sign. The cap stops the app from building a transaction it can't sign, but the limit
-itself stays.
+[frostsnap#684](https://github.com/frostsnap/frostsnap/pull/684), which is still open, proposes a
+cap on coin selection at what the devices can sign. The cap would stop the app from building a
+transaction it can't sign, but the limit itself would stay.
 
 The goal has four parts.
 
@@ -60,7 +61,7 @@ The protocol needs three more things for many manufacturers.
 2. **The threat model.** Randomization closes the channel to the blockchain. It doesn't close a
    channel from a bad signer to a bad app, because nonce commitments, `Debug` text and other
    free-form fields reach the app. That channel only matters when the app's computer is
-   compromised too. Section 7 of the protocol says so.
+   compromised too. Section 7 of the protocol states this limit.
 3. **Proof of good nonces.** Signers could also prove that their nonces are well formed, for
    example with a sign-to-contract tweak that the app adds when a stream opens. That would protect
    a user whose app is itself compromised. The threshold already limits what one bad signer can
@@ -94,8 +95,8 @@ speak FROST.
   Kotlin and Java (Sparrow), and Swift, for example with uniffi, would let wallets embed the same
   code in place of a new FROST implementation.
 - **Existing standards first.** The protocol should line up with BIP 445 for signing and ChillDKG
-  for keygen, and propose FROST PSBT fields the way BIP 373 did for MuSig2. The wallet itself is
-  a plain Taproot descriptor, which Sparrow can already watch.
+  for keygen, and propose FROST PSBT fields, as BIP 373 proposed fields for MuSig2. The wallet
+  itself is a plain Taproot descriptor, which Sparrow can already watch.
 - **Links wallets already use.** These are BC-UR for animated QR codes (Sparrow reads it),
   PSBT-style files, and Nostr for remote signing
   ([frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509)).

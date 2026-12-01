@@ -5,10 +5,10 @@ use frost_backup::bip39_words::{is_valid_bip39_word, words_with_prefix};
 use frost_backup::{ShareBackup, ShareBackupError, NUM_WORDS};
 use zeroize::{Zeroize, Zeroizing};
 
-/// How many completions show under the word being typed.
+/// This is how many completions show under the word being typed.
 pub const MAX_SUGGESTIONS: usize = 6;
 
-/// A backup as the user is typing it.
+/// A `BackupEntry` is a backup as the user is typing it.
 #[derive(Clone, Debug, Default)]
 pub struct BackupEntry {
     /// This is the share number, as typed.
@@ -17,16 +17,16 @@ pub struct BackupEntry {
     pub words: [String; NUM_WORDS],
 }
 
-/// How far along a word is.
+/// `WordState` says how far along a word is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WordState {
-    /// Nothing is typed.
+    /// Nothing is typed yet.
     Empty,
-    /// The start of one or more words in the list.
+    /// The typed letters start one or more words in the list.
     Typing,
-    /// A word in the list.
+    /// The typed letters are a word in the list.
     Known,
-    /// Not in the list, nor the start of anything in it.
+    /// The typed letters are neither a word in the list nor the start of one.
     Unknown,
 }
 
@@ -45,7 +45,8 @@ impl BackupEntry {
         }
     }
 
-    /// Words from the list that start with what is typed, at most [`MAX_SUGGESTIONS`].
+    /// `suggestions` returns the words from the list that start with what is typed, at most
+    /// [`MAX_SUGGESTIONS`].
     pub fn suggestions(&self, word: usize) -> &'static [&'static str] {
         let typed = self.typed(word);
         if typed.is_empty() {
@@ -61,13 +62,13 @@ impl BackupEntry {
         self.words[word].push_str(choice);
     }
 
-    /// Whether the share number and every word are in.
+    /// `is_complete` says whether the share number and every word are in.
     pub fn is_complete(&self) -> bool {
         self.share_index().is_some()
             && (0..NUM_WORDS).all(|word| self.state(word) == WordState::Known)
     }
 
-    /// The backup, or what is wrong with it, in words the user can act on.
+    /// `backup` returns the backup, or what is wrong with it, in words the user can act on.
     pub fn backup(&self) -> Result<ShareBackup, String> {
         let index = self.share_index().ok_or(SHARE_NUMBER)?;
         let typed: Vec<Zeroizing<String>> = (0..NUM_WORDS).map(|word| self.typed(word)).collect();
@@ -75,7 +76,7 @@ impl BackupEntry {
         ShareBackup::from_words(index, words).map_err(explain)
     }
 
-    /// Forgets everything typed.
+    /// `clear` forgets everything typed.
     pub fn clear(&mut self) {
         self.share_number.zeroize();
         self.words.iter_mut().for_each(Zeroize::zeroize);
@@ -89,7 +90,8 @@ impl BackupEntry {
             .ok()
     }
 
-    /// The word as the list spells it. A copy of a secret, so it is wiped once used.
+    /// `typed` returns the word as the list spells it. It is a copy of a secret, so it is wiped
+    /// once used.
     fn typed(&self, word: usize) -> Zeroizing<String> {
         Zeroizing::new(self.words[word].trim().to_uppercase())
     }

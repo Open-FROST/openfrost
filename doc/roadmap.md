@@ -1,20 +1,24 @@
 # Roadmap
 
-The work is split into phases. Phase 2 builds the reference signer, and phase 8 builds the
-offline laptop signer, as [design/laptop-signer.md](design/laptop-signer.md) sets out.
+The work is split into phases, which keep the numbers they had when the work was planned. Phase 2
+builds the reference signer in three steps, 2a to 2c. Phase 8 builds the offline laptop signer in
+six steps, 8a to 8f, as [design/laptop-signer.md](design/laptop-signer.md#phases) sets out. Other
+phase numbers belong to work outside this repository.
 
 ## Done
+
+These steps are merged.
 
 - **2a, the core signer.** `signer-core` speaks Signer Protocol v1, with the handshake and every
   v1 flow. It keeps an encrypted state directory and a device PRF. It is tested end to end against
   `frostsnap_coordinator`'s `UsbSerialManager` and `frostsnap_core`'s coordinator. `signer-desktop`
   runs it as a development signer over a pseudo-terminal.
-- **2b on the host, the Pi signer.** `signer-pi` has the screen and buttons (hold A to confirm,
-  and read to the end first), the joystick pickers for backups and the device password, unlocking
-  and setup, the USB gadget's serial link, and state bound to the board's serial. It is tested on
-  the host against a fake hand, clock and screen, with every screen compared to a PNG. `pi/` holds
-  the configfs gadget (CDC-ACM, `1209:0001`, `OpenFROST`, `FROST Signer`), the systemd units, the
-  `config.txt` lines (USB device-only, SPI, and Wi-Fi and Bluetooth off by default) and
+- **2b on the host, the Pi signer.** `signer-pi` has the screen and buttons (hold A to confirm, and
+  read to the end first), the joystick pickers for backups and the device password, unlocking and
+  setup, the USB gadget's serial link, and state bound to the board's serial. It is tested on the
+  host against a fake hand, clock and screen, and 16 of its screens are compared with PNGs. `pi/`
+  holds the configfs gadget (CDC-ACM, `1209:0001`, `OpenFROST`, `FROST Signer`), the systemd units,
+  the `config.txt` lines (USB device-only, SPI, and Wi-Fi and Bluetooth off by default) and
   `setup.sh`.
 - **8a, the laptop signer.** `signer-laptop` runs the signer in an egui window, over a serial
   cable at the app's 19200 8N1. It has setup and unlock with the device password, every prompt
@@ -23,6 +27,8 @@ offline laptop signer, as [design/laptop-signer.md](design/laptop-signer.md) set
   line, and screen by screen with `egui_kittest`.
 
 ## Next
+
+These steps come next.
 
 - **2b on the board.** Run the checks in [pi-setup.md](pi-setup.md#checks), for the screen's
   orientation, offset and colours, which button is A, and the gadget on the Mac.
@@ -34,6 +40,8 @@ offline laptop signer, as [design/laptop-signer.md](design/laptop-signer.md) set
   ([design/laptop-signer.md](design/laptop-signer.md#phases)).
 
 ## Limitations
+
+The signers have these known limitations.
 
 - **Restored or copied state can reuse a nonce.** `frostsnap_core`'s nonce streams are named by
   the app, which keeps every stream it has cached. A signer started from an older or copied state
@@ -53,9 +61,13 @@ offline laptop signer, as [design/laptop-signer.md](design/laptop-signer.md) set
 - `signer-pi` has been built for `aarch64-unknown-linux-gnu` and its tests pass on 64-bit ARM
   Linux, but it hasn't run on a board yet.
 - A backup's words are wiped from the page that showed them and from the entry that took them,
-  but not from every temporary string or the framebuffer's copy. Memory is locked, so none of it
-  reaches the SD card.
-- If the app stops reading for 2 seconds in the middle of a session and then carries on, the
+  but not from every temporary string or the framebuffer's copy. On the Pi, memory is locked, so
+  none of it reaches the SD card.
+- The laptop signer doesn't lock its memory, so the system may swap the device password, keys or a
+  backup's words to disk. macOS encrypts its swap. On Linux, an encrypted swap or full-disk
+  encryption keeps them off the disk in plain text.
+- If the app stops reading in the middle of a session and then carries on, for 2 seconds on the
+  Pi or 10 seconds on the laptop's cable, the
   signer has started over and waits for the app's magic bytes, while the app waits for a reply.
   The connection stalls until the app reconnects (unplug and plug in, or restart the app). The
   fix is a timeout in the app. Until then the signer never splices a frame onto half of one.
@@ -69,6 +81,8 @@ offline laptop signer, as [design/laptop-signer.md](design/laptop-signer.md) set
 - On Linux the laptop signer can't keep its state out of backups by itself. Its README asks the
   user to exclude the state directory.
 
-## Tech debt
+## Debt
+
+The project carries this debt.
 
 - The workspace depends on frostsnap crates by a pinned git revision of a fork.

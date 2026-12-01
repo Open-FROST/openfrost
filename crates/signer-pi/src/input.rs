@@ -4,14 +4,15 @@
 use std::io;
 use std::time::{Duration, Instant};
 
-/// How long a button must stay put before a change counts: contacts bounce for a few ms.
+/// This is how long a button must stay put before a change counts, because contacts bounce for a
+/// few ms.
 pub const DEBOUNCE: Duration = Duration::from_millis(20);
 /// This is how long the joystick is held before it starts repeating.
 pub const REPEAT_DELAY: Duration = Duration::from_millis(400);
 /// This is how often a held joystick direction repeats.
 pub const REPEAT_EVERY: Duration = Duration::from_millis(120);
 
-/// A button, or the joystick pushed one way or pressed in.
+/// A `Button` is a button, or the joystick pushed one way or pressed in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
     /// A means yes, and the user holds it to confirm.
@@ -54,7 +55,7 @@ impl Button {
     }
 }
 
-/// The buttons down at one moment.
+/// `Pressed` is the set of buttons down at one moment.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pressed(u8);
 
@@ -72,7 +73,7 @@ impl Pressed {
         self.0 & button.bit() != 0
     }
 
-    /// The buttons down in both.
+    /// `and` returns the buttons down in both sets.
     pub fn and(self, other: Pressed) -> Self {
         Pressed(self.0 & other.0)
     }
@@ -100,7 +101,7 @@ pub trait Clock {
     fn sleep(&self, duration: Duration);
 }
 
-/// The system's monotonic clock.
+/// `SystemClock` is the system's monotonic clock.
 pub struct SystemClock(Instant);
 
 impl Default for SystemClock {
@@ -128,20 +129,20 @@ pub enum Event {
     Up(Button),
 }
 
-/// Turns readings of the buttons into presses and releases.
+/// A `Keypad` turns readings of the buttons into presses and releases.
 #[derive(Default)]
 pub struct Keypad {
-    /// What counts as down: each button as it was when it last settled.
+    /// This is what counts as down, which is each button as it was when it last settled.
     settled: Pressed,
     raw: Pressed,
-    /// When each button's raw reading last changed.
+    /// This is when each button's raw reading last changed.
     raw_since: [Duration; Button::ALL.len()],
-    /// When each held joystick direction repeats next.
+    /// This is when each held joystick direction repeats next.
     next_repeat: [Option<Duration>; Button::ALL.len()],
 }
 
 impl Keypad {
-    /// Takes a reading made at `now`, and returns what it changed.
+    /// `update` takes a reading made at `now`, and returns what it changed.
     pub fn update(&mut self, raw: Pressed, now: Duration) -> Vec<Event> {
         Button::ALL
             .into_iter()
@@ -149,12 +150,13 @@ impl Keypad {
             .collect()
     }
 
-    /// What is down, as of the last update.
+    /// `held` returns what is down, as of the last update.
     pub fn held(&self) -> Pressed {
         self.settled
     }
 
-    /// What is down or on its way down: settled, or read down and not settled yet.
+    /// `down` returns what is down or on its way down, which is settled, or read down and not
+    /// settled yet.
     pub fn down(&self) -> Pressed {
         Pressed(self.settled.0 | self.raw.0)
     }

@@ -13,13 +13,13 @@ use frost_backup::bip39_words::{
 use frost_backup::{ShareBackup, NUM_WORDS};
 use zeroize::Zeroizing;
 
-/// Once this few words start with what is typed, they are offered whole.
+/// Once this few words start with what is typed, the entry offers them whole.
 pub const MAX_WORD_CHOICES: usize = 6;
-/// Letters are offered six to a row.
+/// The entry offers letters six to a row.
 pub const LETTER_COLUMNS: usize = 6;
-/// The longest word in the list.
+/// This is the length of the longest word in the list.
 const MAX_WORD_LEN: usize = 8;
-/// The review's lines: the share number, then each word.
+/// This is how many lines the review has, the share number and then each word.
 pub const REVIEW_LINES: usize = NUM_WORDS + 1;
 
 /// A `Choice` is one thing the user can pick while entering a word.
@@ -68,7 +68,7 @@ pub enum Stage {
     Review,
 }
 
-/// An `Outcome` says what a button press did to the backup entry.
+/// An `Outcome` says how a button press left the backup entry.
 #[derive(Debug, PartialEq)]
 pub enum Outcome {
     /// The entry is still open.
@@ -83,16 +83,17 @@ pub enum Outcome {
 pub struct BackupEntry {
     stage: Stage,
     index: u32,
-    /// The words so far, as places in the word list: a backup, so wiped when the entry goes.
+    /// These are the words so far, as places in the word list. They are a backup, so they are
+    /// wiped when the entry goes.
     words: Zeroizing<[Option<u16>; NUM_WORDS]>,
     prefix: Zeroizing<String>,
-    /// The highlighted choice.
+    /// This is the highlighted choice.
     cursor: usize,
-    /// The highlighted line of the review.
+    /// This is the highlighted line of the review.
     review_line: usize,
-    /// Changing one line of the review: back to the review after.
+    /// This is true while the user changes one line of the review, which leads back to the review.
     from_review: bool,
-    /// The words were checked and aren't a backup.
+    /// This is true once the words were checked and aren't a backup.
     invalid: bool,
 }
 
@@ -227,7 +228,8 @@ impl BackupEntry {
         }
     }
 
-    /// Back a letter, or else back to the word before, which is cleared to be picked again.
+    /// `back_from_word` goes back a letter, or else back to the word before, which is cleared to be
+    /// picked again.
     fn back_from_word(&mut self, i: usize) {
         if self.prefix.pop().is_some() {
             self.cursor = 0;
@@ -250,7 +252,7 @@ impl BackupEntry {
         self.cursor = 0;
     }
 
-    /// The backup, if the words make one. Their checksum catches a wrong word.
+    /// `submit` returns the backup, if the words make one. Their checksum catches a wrong word.
     fn submit(&mut self) -> Outcome {
         let words = self.words().map(|word| word.unwrap_or_default());
         match ShareBackup::from_words(self.index, words) {
