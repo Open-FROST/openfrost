@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/signer-core", "crates/signer-desktop"]
+members = ["crates/signer-core", "crates/signer-desktop", "crates/signer-pi"]
 resolver = "2"
 
 [workspace.package]
