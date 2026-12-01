@@ -15,12 +15,12 @@ OpenFROST builds on the pioneering work of Frostsnap's MIT-licensed code, with t
 
 If every signer in a wallet comes from one maker, one compromised firmware release reaches all of them at once. That's why several makers matter. See the [threat model](doc/threat-model.md).
 
-## What's here
+## Contents
 
 - **The Signer Protocol.** A written, versioned protocol that any FROST signer can speak to join a Frostsnap wallet. v1 is being proposed upstream. A signer announces itself honestly, with its maker, model and protocol version. The app finds it on USB by the product string `FROST Signer`.
 - **The reference signer** (in progress). A software signer built on `frostsnap_core` and `frostsnap_comms`. It is the first non-Frostsnap signer, and a worked example for other makers. You can include it when you create a wallet, or move an existing share into it from that share's backup words.
 
-## Reference signer at a glance
+## Reference signer
 
 | | |
 |---|---|
