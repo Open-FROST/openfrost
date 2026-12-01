@@ -96,6 +96,8 @@ impl<U: SignerUi> Flows<U> {
         match body {
             CoordinatorSendBody::Cancel => self.reset(),
             CoordinatorSendBody::Naming(NameCommand::Preview(name)) => {
+                // The naming screen replaces whatever prompt was up, as on Frostsnap devices.
+                self.prompt = None;
                 self.ui.name_preview(&name);
                 self.pending_name = Some(name);
             }
@@ -153,8 +155,10 @@ impl<U: SignerUi> Flows<U> {
         self.prompt = Some(prompt);
     }
 
-    /// Ends a flow: back to the idle screen.
+    /// Ends a flow: back to the idle screen. Whatever prompt was up is gone with it, as on
+    /// Frostsnap devices, so no answer can reach it later.
     fn done(&mut self, actions: Vec<Action>) -> io::Result<Vec<Action>> {
+        self.prompt = None;
         self.ui.dismiss();
         Ok(actions)
     }

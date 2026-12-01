@@ -155,3 +155,17 @@ fn cancel_drops_the_pending_name() {
     });
     assert!(!named, "the name was cancelled, so there's none to save");
 }
+
+/// A name preview replaces the screen, as on Frostsnap devices: the prompt it covered is gone.
+#[test]
+fn a_name_preview_takes_the_prompt_down() {
+    let (mut setup, wallet) = wallet(None);
+    let signers = signers(&setup.net);
+    setup.net.sign(wallet, test_message("pay Eve"), &signers);
+    setup.net.tell_ours(preview("Eve's"));
+    assert_eq!(on_screen(&setup), Shown::NamePreview("Eve's".into()));
+
+    setup.ui.press(Answer::Confirm);
+    setup.net.run();
+    assert!(!sent_signature_share(&setup.net));
+}

@@ -165,3 +165,45 @@ fn deny_means_no_backup_saved() {
     let state = StateDir::open(&setup.path, common::PASSWORD).unwrap();
     assert!(state.records().iter().all(|r| matches!(r, Record::Name(_))));
 }
+
+/// Consolidation runs without asking and ends on the idle screen, as on Frostsnap devices. A
+/// prompt it takes down is gone: a button pressed for it afterwards does nothing.
+#[test]
+fn a_prompt_taken_down_by_consolidation_is_gone() {
+    let (mut setup, _wallet, backup) = wallet_on_stand_ins(Some(Answer::Confirm));
+    let restoration = start_restoring(&mut setup.net);
+    setup.ui.then(Answer::Words(backup));
+    ask_ours_to_enter_backup(&mut setup.net);
+    let entered = setup.net.entered_backups()[0];
+    let save = setup
+        .net
+        .app
+        .tell_device_to_save_physical_backup(entered, restoration);
+    setup.net.send(save);
+    let stand_in = setup.net.stand_in_ids()[0];
+    add_stand_in_share(&mut setup.net, stand_in, restoration);
+    setup
+        .net
+        .app
+        .finish_restoring(restoration, APP_KEY, &mut setup.net.rng)
+        .unwrap();
+
+    setup.ui.otherwise(None);
+    setup
+        .net
+        .tell_ours(frostsnap_coordinator::frostsnap_comms::CoordinatorSendBody::DataErase);
+    assert_eq!(setup.ui.shown().last(), Some(&Shown::ConfirmErase));
+    let our_id = setup.net.our_id;
+    for pending in setup.net.app.pending_physical_consolidations(our_id) {
+        let consolidate = setup
+            .net
+            .app
+            .consolidate_pending_physical_backups(our_id, pending, APP_KEY);
+        setup.net.send(consolidate.unwrap());
+    }
+    assert_eq!(setup.ui.shown().last(), Some(&Shown::Dismiss));
+
+    setup.ui.press(Answer::Confirm);
+    setup.net.run();
+    assert!(!setup.net.erase_confirmed);
+}
