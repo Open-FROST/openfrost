@@ -8,11 +8,11 @@ FROST splits one Bitcoin key across *n* signers, so that any *t* of them can sig
 - *t* or more bad signers can steal everything.
 - A signer is only as trustworthy as its maker's firmware. If one maker's firmware runs on *t* of your signers, one bad release from that maker can take everything at once. The cause could be a stolen signing key, an insider, a compromised supply chain or a serious bug. Adding more signers from the same maker doesn't help.
 
-So: **no single maker should run on *t* or more of your signers.**
+So **no single maker should run on *t* or more of your signers.**
 
 ## Why one maker is one point of failure
 
-A threshold protects you when signers fail independently. Signers from one maker don't fail independently: they share the same firmware, the same update signing key and the same supply chain. One problem reaches all of them at the same moment.
+A threshold protects you when signers fail independently. Signers from one maker don't fail independently, because they share the same firmware, the same update signing key and the same supply chain. One problem reaches all of them at the same moment.
 
 Today, every signer that works with a Frostsnap wallet is a Frostsnap device, so every Frostsnap wallet has a single maker. If that maker were ever compromised, every wallet's whole stack would be exposed at once. This isn't about Frostsnap in particular. The same applies to every maker, including the OpenFROST reference signer. OpenFROST exists so that no wallet has to depend on one maker.
 
@@ -23,8 +23,8 @@ Today, every signer that works with a Frostsnap wallet is a Frostsnap device, so
 | 2-of-3 | 2 bad signers | 2 bad signers | all three signers come from different makers |
 | 3-of-5 | 3 bad signers | 3 bad signers | no maker has more than two of the five |
 
-- **Theft:** keep every maker on fewer than *t* of your signers.
-- **Lock-out:** a maker on *n − t + 1* or more of your signers can refuse to sign. It can lock your funds or hold them to ransom. Avoid that too, where you can.
+- **Theft.** Keep every maker on fewer than *t* of your signers.
+- **Lock-out.** A maker on *n − t + 1* or more of your signers can refuse to sign. It can lock your funds or hold them to ransom. Avoid that too, where you can.
 - A software signer counts as a maker. On a computer you trust, it's one more independent maker in the mix.
 
 ## What each attacker can do
