@@ -36,9 +36,11 @@ Early. The Signer Protocol is proposed upstream in [frostsnap#695](https://githu
 
 The reference signer's core is written. [`signer-core`](crates/signer-core) speaks the Signer Protocol and holds a FROST share, and `signer-desktop` runs it on a computer for development. Both are tested end to end against Frostsnap's own coordinator code, with no hardware.
 
+The Raspberry Pi signer, `signer-pi`, is written and tested on a computer, with its screens, buttons, joystick pickers and USB serial link. [doc/pi-setup.md](doc/pi-setup.md) sets up a Pi. It hasn't run on the board yet.
+
 These come next.
 
-- The Raspberry Pi signer, with its screen, joystick and USB gadget.
+- The Raspberry Pi signer on the board itself.
 - Trying it with the Frostsnap app, in a 2-of-3 wallet with Frostsnap devices.
 - A fresh nonce stream on every start, which needs a change upstream first ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)). Until then, never restore or copy a signer's state.
 - Joining wallets remotely, once Frostsnap's Nostr-based remote protocol settles ([frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509)).
