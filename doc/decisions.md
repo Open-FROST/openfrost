@@ -95,3 +95,16 @@ over in memory.
 Dan (2026-12-01): users judge their own threat and turn network access off themselves, so the
 signer doesn't refuse to run with a network up. Setup still turns Wi-Fi and Bluetooth off by
 default, and the signer's own process is sandboxed with no network sockets.
+
+## 16. A frame that doesn't get through starts the session over
+
+A link that can't deliver a frame whole (no host, a hang-up, or a host that stops reading for 2
+seconds) returns `TimedOut`. The session goes back to waiting for the app's magic bytes and sends
+nothing meanwhile, as it does when an incoming frame loses its framing. Carrying on would write
+the next frame onto the end of half a frame.
+
+## 17. The Pi signer's memory is locked
+
+On a Pi the SD card is the attacker's prize, and swap or a core dump would put the device
+password, keys or a backup on it unencrypted. The signer locks all its memory (`mlockall`) and
+turns off core dumps; its systemd unit allows the lock. If the lock fails, it doesn't start.

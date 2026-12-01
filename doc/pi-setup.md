@@ -146,3 +146,5 @@ confirm:
    `crates/signer-pi/src/bonnet.rs`. Check that the joystick directions match the screen.
 3. **The USB port.** `ioreg` on the Mac shows FROST Signer from OpenFROST, with the board's serial
    number. If not: `journalctl -b -u openfrost-usb-gadget` (with Wi-Fi on) says why.
+4. **The signer starts.** It asks for a device password, not "Stopped". If it says it couldn't
+   lock its memory, the unit's `LimitMEMLOCK=infinity` didn't apply.
