@@ -14,8 +14,10 @@ use frostsnap_coordinator::frostsnap_core::coordinator::{
 use frostsnap_coordinator::frostsnap_core::device::restoration::ToUserRestoration as DeviceRestoration;
 use frostsnap_coordinator::frostsnap_core::device::{DeviceToUserMessage, FrostSigner, KeyPurpose};
 use frostsnap_coordinator::frostsnap_core::message::{
-    signing::DeviceSigning, CoordinatorToDeviceMessage, DeviceSend, DeviceToCoordinatorMessage,
+    signing::{CoordinatorSigning, DeviceSigning},
+    CoordinatorToDeviceMessage, DeviceSend, DeviceToCoordinatorMessage,
 };
+use frostsnap_coordinator::frostsnap_core::nonce_stream::NonceStreamId;
 use frostsnap_coordinator::frostsnap_core::schnorr_fun::Signature;
 use frostsnap_coordinator::frostsnap_core::{
     AccessStructureRef, DeviceId, SignSessionId, SymmetricKey, WireSignTask,
@@ -52,6 +54,10 @@ pub struct Net {
     pub stand_in_backups: BTreeMap<DeviceId, BackupWords>,
     /// Our signer asked to be erased.
     pub erase_confirmed: bool,
+    /// Why the app refused messages from the signers.
+    pub app_refused: Vec<String>,
+    /// The nonce each sign request asked our signer to use: (session, stream, index).
+    pub nonces_asked_of_ours: Vec<(SignSessionId, NonceStreamId, u32)>,
 }
 
 impl Net {
@@ -73,6 +79,8 @@ impl Net {
             signatures: BTreeMap::new(),
             stand_in_backups: BTreeMap::new(),
             erase_confirmed: false,
+            app_refused: vec![],
+            nonces_asked_of_ours: vec![],
         }
     }
 
@@ -179,6 +187,7 @@ impl Net {
     fn deliver(&mut self, msg: Msg) {
         match msg {
             Msg::ToDevice(to, message) if to == self.our_id => {
+                self.note_nonce_asked(&message);
                 let actions = self
                     .ours
                     .handle(CoordinatorSendBody::Core(message))
@@ -186,11 +195,21 @@ impl Net {
                 self.take_actions(actions);
             }
             Msg::ToDevice(to, message) => self.stand_in_receives(to, message),
-            Msg::FromDevice(from, message) => {
-                for send in self.app.recv_device_message(from, message).unwrap() {
-                    self.app_send(send);
-                }
-            }
+            Msg::FromDevice(from, message) => match self.app.recv_device_message(from, message) {
+                Ok(sends) => self.app_send_all(sends),
+                Err(e) => self.app_refused.push(e.to_string()),
+            },
+        }
+    }
+
+    fn note_nonce_asked(&mut self, message: &CoordinatorToDeviceMessage) {
+        if let CoordinatorToDeviceMessage::Signing(CoordinatorSigning::RequestSign(request)) =
+            message
+        {
+            let session = request.group_sign_req.session_id();
+            let nonces = request.device_sign_req.nonces;
+            let asked = (session, nonces.stream_id, nonces.index);
+            self.nonces_asked_of_ours.push(asked);
         }
     }
 
