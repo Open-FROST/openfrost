@@ -1,0 +1,202 @@
+//! The state directory: everything a signer keeps, encrypted at rest under its device password.
+//!
+//! | File        | Holds                                                    | Sealed |
+//! | ----------- | -------------------------------------------------------- | ------ |
+//! | `header`    | format version, Argon2id cost, salt, password check      | no     |
+//! | `secret`    | the [`DeviceSecret`]                                     | yes    |
+//! | `log`       | the [`Record`]s: `frostsnap_core` mutations and the name | yes    |
+//! | `nonce-<n>` | one nonce slot each                                      | yes    |
+//!
+//! Nothing secret is ever written in plain text, temp files included: a file is sealed in memory,
+//! then written to `<name>.tmp`, fsynced, renamed over `<name>`, and the directory fsynced.
+
+mod mutation_log;
+mod nonce_slot;
+mod seal;
+
+pub use mutation_log::Record;
+pub use nonce_slot::FileNonceSlot;
+
+use crate::prf::{DeviceSecret, DEVICE_SECRET_LEN};
+use mutation_log::MutationLog;
+use rand::{CryptoRng, RngCore};
+use seal::{Header, Sealer};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+const HEADER_FILE: &str = "header";
+const SECRET_FILE: &str = "secret";
+const TEMP_SUFFIX: &str = ".tmp";
+/// How many nonce streams the signer keeps. Frostsnap firmware keeps at least 8; the app asks
+/// for 4 per signer.
+pub const NONCE_SLOTS: usize = 8;
+
+/// A signer's state directory, unlocked.
+pub struct StateDir {
+    sealer: Arc<Sealer>,
+    secret: DeviceSecret,
+    log: MutationLog,
+}
+
+impl StateDir {
+    /// Makes a new state directory at `path`, which must not exist yet, with a new random
+    /// device secret: a new signer.
+    pub fn create(path: &Path, password: &str) -> io::Result<Self> {
+        Self::create_with_rng(path, password, &mut rand::rngs::OsRng)
+    }
+
+    pub fn create_with_rng(
+        path: &Path,
+        password: &str,
+        rng: &mut (impl RngCore + CryptoRng),
+    ) -> io::Result<Self> {
+        create_private_dir(path)?;
+        let (header, sealer) = Header::create(path, password, rng)?;
+        write_atomic(path, HEADER_FILE, &header.to_bytes())?;
+        let secret = DeviceSecret::random(rng);
+        sealer.write(SECRET_FILE, secret.as_bytes())?;
+        let sealer = Arc::new(sealer);
+        let log = MutationLog::empty(sealer.clone());
+        Ok(StateDir {
+            sealer,
+            secret,
+            log,
+        })
+    }
+
+    /// Unlocks the state directory at `path`. Any file that doesn't open as written makes the
+    /// whole directory `Corrupt`: nothing is ever half-loaded.
+    pub fn open(path: &Path, password: &str) -> Result<Self, OpenError> {
+        let header_bytes = fs::read(path.join(HEADER_FILE))?;
+        let header = Header::from_bytes(&header_bytes).ok_or(OpenError::corrupt(HEADER_FILE))?;
+        let sealer = Arc::new(header.unlock(path, password)?);
+        let secret_bytes = sealer
+            .read(SECRET_FILE)?
+            .ok_or(OpenError::corrupt(SECRET_FILE))?;
+        let secret_bytes: [u8; DEVICE_SECRET_LEN] = secret_bytes
+            .as_slice()
+            .try_into()
+            .map_err(|_| OpenError::corrupt(SECRET_FILE))?;
+        let log = MutationLog::open(sealer.clone())?;
+        Ok(StateDir {
+            sealer,
+            secret: DeviceSecret::from_bytes(secret_bytes),
+            log,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        self.sealer.dir()
+    }
+
+    pub fn device_secret(&self) -> &DeviceSecret {
+        &self.secret
+    }
+
+    /// Every record saved so far, oldest first.
+    pub fn records(&self) -> &[Record] {
+        self.log.records()
+    }
+
+    /// Saves `records` after the ones already there. On return they are on disk.
+    pub fn append(&mut self, records: impl IntoIterator<Item = Record>) -> io::Result<()> {
+        self.log.append(records)
+    }
+
+    /// Loads the nonce slots. A signer does this once, at start, and hands them to its
+    /// `FrostSigner`, which is then the only writer of each slot.
+    pub fn nonce_slots(&self) -> Result<Vec<FileNonceSlot>, OpenError> {
+        (0..NONCE_SLOTS)
+            .map(|index| FileNonceSlot::open(self.sealer.clone(), index))
+            .collect()
+    }
+
+    /// Erases the signer: overwrites every file, then removes the directory. Its device secret
+    /// goes with it, so its device id can never come back.
+    pub fn wipe(self) -> io::Result<()> {
+        let dir = self.path().to_path_buf();
+        // The secret first, so the signer's identity is gone even if the rest is interrupted.
+        overwrite_and_remove(&dir.join(SECRET_FILE))?;
+        for entry in fs::read_dir(&dir)? {
+            overwrite_and_remove(&entry?.path())?;
+        }
+        fs::remove_dir(&dir)?;
+        sync_dir(parent_dir(&dir))
+    }
+}
+
+/// Why a state directory didn't open.
+#[derive(Debug)]
+pub enum OpenError {
+    WrongPassword,
+    /// `file` was changed, cut short or replaced since this signer wrote it.
+    Corrupt {
+        file: String,
+    },
+    Io(io::Error),
+}
+
+impl OpenError {
+    fn corrupt(file: &str) -> Self {
+        OpenError::Corrupt { file: file.into() }
+    }
+}
+
+impl From<io::Error> for OpenError {
+    fn from(e: io::Error) -> Self {
+        OpenError::Io(e)
+    }
+}
+
+impl core::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            OpenError::WrongPassword => write!(f, "wrong device password"),
+            OpenError::Corrupt { file } => write!(f, "the state file {file:?} is damaged"),
+            OpenError::Io(e) => write!(f, "couldn't read the state directory: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for OpenError {}
+
+/// Writes `bytes` to `dir/name` so that a crash leaves either the old file or the new one.
+fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    let temp: PathBuf = dir.join(format!("{name}{TEMP_SUFFIX}"));
+    let mut file = File::create(&temp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    fs::rename(&temp, dir.join(name))?;
+    sync_dir(dir)
+}
+
+fn sync_dir(dir: &Path) -> io::Result<()> {
+    File::open(dir)?.sync_all()
+}
+
+fn create_private_dir(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new().mode(0o700).create(path)?;
+    sync_dir(parent_dir(path))
+}
+
+fn parent_dir(path: &Path) -> &Path {
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    }
+}
+
+fn overwrite_and_remove(path: &Path) -> io::Result<()> {
+    let len = match fs::metadata(path) {
+        Ok(metadata) => metadata.len(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let mut file = OpenOptions::new().write(true).open(path)?;
+    file.write_all(&vec![0u8; len as usize])?;
+    file.sync_all()?;
+    fs::remove_file(path)
+}

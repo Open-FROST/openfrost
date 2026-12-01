@@ -1,0 +1,188 @@
+//! Sealing: the key from the device password, and authenticated encryption of each file.
+//!
+//! Argon2id turns the device password and the directory's salt into a sealing key and a password
+//! check. Each file is ChaCha20-Poly1305 under that key, with a random 12-byte nonce stored in
+//! front, and the file's name and format version as associated data. A file renamed onto another
+//! name, or changed in any byte, fails to open.
+
+use super::{write_atomic, OpenError};
+use argon2::{Algorithm, Argon2, Params, Version};
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
+use rand::{CryptoRng, RngCore};
+use std::io;
+use std::path::{Path, PathBuf};
+use zeroize::Zeroizing;
+
+/// The version of the state directory's format. It is bound into every sealed file.
+pub(super) const FORMAT_VERSION: u8 = 1;
+const HEADER_MAGIC: &[u8; 4] = b"OFSD";
+const SALT_LEN: usize = 16;
+const KEY_LEN: usize = 32;
+const CHECK_LEN: usize = 32;
+const NONCE_LEN: usize = 12;
+const TAG_LEN: usize = 16;
+const HEADER_LEN: usize = HEADER_MAGIC.len() + 1 + 3 * 4 + SALT_LEN + CHECK_LEN;
+
+/// Argon2id's cost: 64 MiB of memory, 3 passes, 1 lane.
+const KDF_MEMORY_KIB: u32 = 64 * 1024;
+const KDF_PASSES: u32 = 3;
+const KDF_LANES: u32 = 1;
+
+/// The plain `header` file: what's needed to turn the device password into the sealing key.
+pub(super) struct Header {
+    memory_kib: u32,
+    passes: u32,
+    lanes: u32,
+    salt: [u8; SALT_LEN],
+    check: [u8; CHECK_LEN],
+}
+
+impl Header {
+    /// A header for a new directory, with a fresh salt, and the sealer it gives.
+    pub(super) fn create(
+        dir: &Path,
+        password: &str,
+        rng: &mut (impl RngCore + CryptoRng),
+    ) -> io::Result<(Self, Sealer)> {
+        let mut salt = [0u8; SALT_LEN];
+        rng.fill_bytes(&mut salt);
+        let mut header = Header {
+            memory_kib: KDF_MEMORY_KIB,
+            passes: KDF_PASSES,
+            lanes: KDF_LANES,
+            salt,
+            check: [0; CHECK_LEN],
+        };
+        let (key, check) = header.derive(password);
+        header.check = check;
+        Ok((header, Sealer::new(dir, key)))
+    }
+
+    /// The sealer for `password`, or `WrongPassword`.
+    pub(super) fn unlock(&self, dir: &Path, password: &str) -> Result<Sealer, OpenError> {
+        let (key, check) = self.derive(password);
+        // Anyone holding the header can test passwords against it offline anyway, at Argon2's
+        // cost, so the comparison has nothing to hide.
+        if check != self.check {
+            return Err(OpenError::WrongPassword);
+        }
+        Ok(Sealer::new(dir, key))
+    }
+
+    fn derive(&self, password: &str) -> (Zeroizing<[u8; KEY_LEN]>, [u8; CHECK_LEN]) {
+        let params = Params::new(
+            self.memory_kib,
+            self.passes,
+            self.lanes,
+            Some(KEY_LEN + CHECK_LEN),
+        )
+        .expect("the header's cost was checked when it was read");
+        let mut output = Zeroizing::new([0u8; KEY_LEN + CHECK_LEN]);
+        Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+            .hash_password_into(password.as_bytes(), &self.salt, output.as_mut())
+            .expect("valid Argon2 parameters");
+        let mut key = Zeroizing::new([0u8; KEY_LEN]);
+        key.copy_from_slice(&output[..KEY_LEN]);
+        let check = output[KEY_LEN..].try_into().expect("CHECK_LEN bytes");
+        (key, check)
+    }
+
+    pub(super) fn to_bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(HEADER_LEN);
+        bytes.extend_from_slice(HEADER_MAGIC);
+        bytes.push(FORMAT_VERSION);
+        for value in [self.memory_kib, self.passes, self.lanes] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        bytes.extend_from_slice(&self.salt);
+        bytes.extend_from_slice(&self.check);
+        bytes
+    }
+
+    /// Reads a header, refusing any other format and any cost below this build's.
+    pub(super) fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let mut rest = bytes
+            .strip_prefix(HEADER_MAGIC)?
+            .strip_prefix(&[FORMAT_VERSION])?;
+        let mut take = |len: usize| -> Option<&[u8]> {
+            let (taken, tail) = rest.split_at_checked(len)?;
+            rest = tail;
+            Some(taken)
+        };
+        let mut word = || Some(u32::from_le_bytes(take(4)?.try_into().ok()?));
+        let (memory_kib, passes, lanes) = (word()?, word()?, word()?);
+        let header = Header {
+            memory_kib,
+            passes,
+            lanes,
+            salt: take(SALT_LEN)?.try_into().ok()?,
+            check: take(CHECK_LEN)?.try_into().ok()?,
+        };
+        let weaker = header.memory_kib < KDF_MEMORY_KIB || header.passes < KDF_PASSES;
+        let valid = Params::new(header.memory_kib, header.passes, header.lanes, None).is_ok();
+        (rest.is_empty() && valid && !weaker).then_some(header)
+    }
+}
+
+/// Seals and opens the files of one state directory under its key.
+pub(crate) struct Sealer {
+    dir: PathBuf,
+    cipher: ChaCha20Poly1305,
+}
+
+impl Sealer {
+    fn new(dir: &Path, key: Zeroizing<[u8; KEY_LEN]>) -> Self {
+        Sealer {
+            dir: dir.to_path_buf(),
+            cipher: ChaCha20Poly1305::new(Key::from_slice(key.as_ref())),
+        }
+    }
+
+    pub(crate) fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Seals `plaintext` and writes it to `name`, atomically and durably.
+    pub(crate) fn write(&self, name: &str, plaintext: &[u8]) -> io::Result<()> {
+        let mut nonce = [0u8; NONCE_LEN];
+        rand::rngs::OsRng.fill_bytes(&mut nonce);
+        let aad = associated_data(name);
+        let ciphertext = self
+            .cipher
+            .encrypt(Nonce::from_slice(&nonce), payload(&aad, plaintext))
+            .map_err(|_| io::Error::other("sealing failed"))?;
+        let mut sealed = nonce.to_vec();
+        sealed.extend_from_slice(&ciphertext);
+        write_atomic(&self.dir, name, &sealed)
+    }
+
+    /// The plaintext of `name`, `None` if there is no such file, or `Corrupt` if it doesn't open.
+    pub(crate) fn read(&self, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, OpenError> {
+        let sealed = match std::fs::read(self.dir.join(name)) {
+            Ok(sealed) => sealed,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(OpenError::Io(e)),
+        };
+        if sealed.len() < NONCE_LEN + TAG_LEN {
+            return Err(OpenError::corrupt(name));
+        }
+        let (nonce, ciphertext) = sealed.split_at(NONCE_LEN);
+        let aad = associated_data(name);
+        self.cipher
+            .decrypt(Nonce::from_slice(nonce), payload(&aad, ciphertext))
+            .map(|plaintext| Some(Zeroizing::new(plaintext)))
+            .map_err(|_| OpenError::corrupt(name))
+    }
+}
+
+fn payload<'a>(aad: &'a [u8], msg: &'a [u8]) -> Payload<'a, 'a> {
+    Payload { msg, aad }
+}
+
+/// The associated data of a sealed file: its name, under this format version.
+fn associated_data(name: &str) -> Vec<u8> {
+    let mut aad = vec![FORMAT_VERSION];
+    aad.extend_from_slice(name.as_bytes());
+    aad
+}

@@ -33,6 +33,11 @@ impl DeviceSecret {
         Self(bytes)
     }
 
+    /// The raw bytes, for sealing them to disk.
+    pub(crate) fn as_bytes(&self) -> &[u8; DEVICE_SECRET_LEN] {
+        &self.0
+    }
+
     fn hmac(&self, message: &[&[u8]]) -> [u8; 32] {
         let mut mac = Hmac::<Sha256>::new_from_slice(&self.0).expect("HMAC takes any key length");
         for part in message {

@@ -5,3 +5,4 @@
 //! the protocol session and the user prompts.
 
 pub mod prf;
+pub mod storage;
