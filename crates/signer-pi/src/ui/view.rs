@@ -11,6 +11,9 @@ use signer_core::ui::BackupWords;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
+/// The longest the buttons may go unread during a hold. The session reads them every 10 ms or
+/// so; a longer gap (a slow write, say) restarts the hold.
+const MAX_UNREAD: Duration = Duration::from_millis(100);
 /// The steps a hold's progress bar is drawn in: enough to look smooth, few enough to redraw.
 const PROGRESS_STEPS: u32 = 30;
 /// The footer of a page that must be read to the end before it can be confirmed.
@@ -55,6 +58,9 @@ pub struct Ask {
     hint: &'static str,
     hold: Duration,
     held_since: Option<Duration>,
+    /// A went down on this page once it had been read: a hold is under way, timed from
+    /// `held_since` while A reads down.
+    armed: bool,
 }
 
 impl View {
@@ -75,6 +81,7 @@ impl View {
             hint,
             hold,
             held_since: None,
+            armed: false,
         })
     }
 
@@ -99,6 +106,21 @@ impl View {
                 PasswordOutcome::Back => Some(Reply::Cancel),
             },
             (_, Event::Up(_)) => None,
+        }
+    }
+
+    /// Keeps a hold of A honest: it stops the moment A reads up, before any debounce, and starts
+    /// over when A reads down again, or after the buttons went unread for `unread` (time nobody
+    /// watched isn't a hold).
+    pub fn watch_hold(&mut self, a_down: bool, unread: Duration, now: Duration) {
+        let View::Ask(ask) = self else {
+            return;
+        };
+        if !a_down {
+            ask.held_since = None;
+        } else if ask.armed && (ask.held_since.is_none() || unread > MAX_UNREAD) {
+            // Down again after a bounce, or after time nobody watched: time it from now.
+            ask.held_since = Some(now);
         }
     }
 
@@ -156,8 +178,14 @@ impl Ask {
     fn on(&mut self, event: Event, now: Duration) -> Option<Reply> {
         match event {
             Event::Down(Button::B) => return Some(Reply::Cancel),
-            Event::Down(Button::A) if self.seen_end => self.held_since = Some(now),
-            Event::Up(Button::A) => self.held_since = None,
+            Event::Down(Button::A) if self.seen_end => {
+                self.armed = true;
+                self.held_since = Some(now);
+            }
+            Event::Up(Button::A) => {
+                self.armed = false;
+                self.held_since = None;
+            }
             Event::Down(button) => {
                 self.scroll = scrolled(self.scroll, &self.page, button);
                 self.seen_end |= self.scroll + BODY_LINES >= self.page.lines.len();

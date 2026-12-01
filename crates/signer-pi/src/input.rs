@@ -63,6 +63,11 @@ impl Pressed {
         self.0 & button.bit() != 0
     }
 
+    /// The buttons down in both.
+    pub fn and(self, other: Pressed) -> Self {
+        Pressed(self.0 & other.0)
+    }
+
     pub fn with(self, button: Button, down: bool) -> Self {
         match down {
             true => Pressed(self.0 | button.bit()),
@@ -132,6 +137,11 @@ impl Keypad {
     /// What is down, as of the last update.
     pub fn held(&self) -> Pressed {
         self.settled
+    }
+
+    /// What is down or on its way down: settled, or read down and not settled yet.
+    pub fn down(&self) -> Pressed {
+        Pressed(self.settled.0 | self.raw.0)
     }
 
     fn update_one(&mut self, button: Button, down: bool, now: Duration) -> Option<Event> {

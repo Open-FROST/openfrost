@@ -10,7 +10,7 @@ use signer_core::ui::{
     AddressSummary, Answer, KeygenSummary, OutputSummary, SignSummary, SignerUi,
 };
 use signer_pi::entry::words::{BackupEntry, Choice};
-use signer_pi::input::Button;
+use signer_pi::input::{Button, Clock};
 use signer_pi::ui::{CONFIRM_HOLD, ERASE_HOLD};
 
 const BACKUP: &str = "#1 MISS DRAFT FOLD BRIGHT HURRY CONCERT SOURCE CLUB EQUIP ELEGANT TOY LYRICS CAR CABIN SYRUP LECTURE TEAM EQUIP WET ECHO LINK SILVER PURCHASE LECTURE NEXT";
@@ -186,4 +186,57 @@ fn the_screen_is_drawn_only_when_it_changes() {
     b.run(ms(1000));
     let while_holding = b.screen.shown();
     assert!((5..60).contains(&while_holding), "{while_holding} frames");
+}
+
+/// A tap, then a stall in polling (a slow write, say): the time nobody watched isn't a hold.
+#[test]
+fn a_tap_before_a_stall_is_not_a_hold() {
+    let mut b = board();
+    b.ui.keygen_check(&keygen());
+    b.run(ms(100));
+    b.hand.hold(Button::A, ms(0), ms(60));
+    b.run(ms(40));
+    b.clock.sleep(CONFIRM_HOLD + ms(100));
+    assert_eq!(b.run(ms(500)), []);
+}
+
+/// Let go and pressed again during a stall: the hold starts over.
+#[test]
+fn a_hold_counts_only_time_watched() {
+    let mut b = board();
+    b.ui.keygen_check(&keygen());
+    b.run(ms(100));
+    b.hand.hold(Button::A, ms(0), ms(500));
+    b.hand.hold(Button::A, ms(1500), ms(1000));
+    b.run(ms(400));
+    b.clock.sleep(ms(1500));
+    assert_eq!(b.run(ms(800)), [], "the second press is new: under 2 s");
+}
+
+/// A press that hasn't settled yet when a new prompt appears was meant for the one before.
+#[test]
+fn a_press_still_settling_does_not_answer_a_new_prompt() {
+    let mut b = board();
+    b.ui.keygen_check(&keygen());
+    b.run(ms(100));
+    b.hand.hold(Button::A, ms(0), CONFIRM_HOLD + ms(1500));
+    b.run(ms(10));
+    b.ui.sign(&SignSummary::Test {
+        message: "hi".into(),
+    });
+    assert_eq!(b.run_hand(), []);
+    b.hand.hold(Button::A, ms(100), CONFIRM_HOLD + ms(200));
+    assert_eq!(b.run_hand(), [Answer::Confirm]);
+}
+
+/// A contact that bounces open for a moment while A is held: the hold starts over from then,
+/// and the user needn't let go and press again.
+#[test]
+fn a_bounce_during_a_hold_restarts_it_without_a_new_press() {
+    let mut b = board();
+    b.ui.keygen_check(&keygen());
+    b.run(ms(100));
+    b.hand.hold(Button::A, ms(0), ms(1000));
+    b.hand.hold(Button::A, ms(1010), CONFIRM_HOLD + ms(1000));
+    assert_eq!(b.run_hand(), [Answer::Confirm]);
 }

@@ -8,7 +8,7 @@
 mod blocking;
 mod view;
 
-use crate::input::{Buttons, Clock, Event, Keypad, Pressed};
+use crate::input::{Button, Buttons, Clock, Event, Keypad, Pressed};
 use crate::screen::frame::Frame;
 use crate::screen::{content, Display};
 use signer_core::ui::{
@@ -29,8 +29,10 @@ pub struct PiUi<D, B, C> {
     keypad: Keypad,
     view: View,
     idle: bool,
-    /// Buttons that were down when the view came up.
+    /// Buttons that were down, or on their way down, when the view came up.
     stale: Pressed,
+    /// When the buttons were last read.
+    last_read: Option<Duration>,
     frame: Frame,
     /// The progress step the screen was last drawn at, or `None` if it must be drawn.
     drawn: Option<Option<u32>>,
@@ -48,6 +50,7 @@ impl<D: Display, B: Buttons, C: Clock> PiUi<D, B, C> {
             view: View::read(content::idle(), false),
             idle: true,
             stale: Pressed::NONE,
+            last_read: None,
             frame: Frame::default(),
             drawn: None,
             failure: None,
@@ -63,7 +66,7 @@ impl<D: Display, B: Buttons, C: Clock> PiUi<D, B, C> {
     fn set_view(&mut self, view: View) {
         self.view = view;
         self.idle = false;
-        self.stale = self.keypad.held();
+        self.stale = self.keypad.down();
         self.drawn = None;
     }
 
@@ -75,6 +78,8 @@ impl<D: Display, B: Buttons, C: Clock> PiUi<D, B, C> {
     fn step(&mut self) -> io::Result<Option<Reply>> {
         let now = self.clock.now();
         let raw = self.buttons.read()?;
+        let unread = now.saturating_sub(self.last_read.unwrap_or(now));
+        self.last_read = Some(now);
         let mut reply = None;
         for event in self.keypad.update(raw, now) {
             if self.is_stale(event) || reply.is_some() {
@@ -83,6 +88,10 @@ impl<D: Display, B: Buttons, C: Clock> PiUi<D, B, C> {
             self.drawn = None;
             reply = self.view.on(event, now);
         }
+        // A stale button that is all the way up again is fresh.
+        self.stale = self.stale.and(self.keypad.down());
+        let a_down = raw.contains(Button::A) && !self.stale.contains(Button::A);
+        self.view.watch_hold(a_down, unread, now);
         let reply = reply.or_else(|| self.view.on_time(now));
         if reply.is_some() {
             // Answered: nothing more can come from this screen.
