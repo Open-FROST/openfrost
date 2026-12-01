@@ -133,12 +133,16 @@ impl<D: Display, B: Buttons, C: Clock> SignerUi for PiUi<D, B, C> {
     }
 
     fn keygen_check(&mut self, check: &KeygenSummary) {
-        let hint = "Hold A: it matches  B: no";
+        let hint = "Hold A if it matches, B if not";
         self.ask(content::keygen(check), hint, CONFIRM_HOLD);
     }
 
     fn sign(&mut self, task: &SignSummary) {
-        self.ask(content::sign(task), "Hold A: sign   B: no", CONFIRM_HOLD);
+        self.ask(
+            content::sign(task),
+            "Hold A to sign, B to refuse",
+            CONFIRM_HOLD,
+        );
     }
 
     fn verify_address(&mut self, address: &AddressSummary) {
@@ -146,18 +150,18 @@ impl<D: Display, B: Buttons, C: Clock> SignerUi for PiUi<D, B, C> {
     }
 
     fn reveal_backup(&mut self, key_name: &str) {
-        let hint = "Hold A: show   B: no";
+        let hint = "Hold A to show, B to refuse";
         self.ask(content::reveal_backup(key_name), hint, CONFIRM_HOLD);
     }
 
     fn show_backup(&mut self, backup: &BackupWords) {
-        let hint = "Hold A: written down  B: no";
+        let hint = "Hold A once written, B to stop";
         self.ask(content::show_backup(backup), hint, CONFIRM_HOLD);
     }
 
     fn check_backup(&mut self, key_name: &str) {
         self.set_view(View::Backup {
-            title: "Check backup",
+            title: "Check",
             about: Some(key_name.into()),
             entry: Default::default(),
         });
@@ -169,7 +173,7 @@ impl<D: Display, B: Buttons, C: Clock> SignerUi for PiUi<D, B, C> {
 
     fn enter_backup(&mut self) {
         self.set_view(View::Backup {
-            title: "Restore a share",
+            title: "Restore",
             about: None,
             entry: Default::default(),
         });
@@ -180,7 +184,7 @@ impl<D: Display, B: Buttons, C: Clock> SignerUi for PiUi<D, B, C> {
     }
 
     fn confirm_erase(&mut self) {
-        let hint = "Hold A 6s: erase  B: no";
+        let hint = "Hold A 6 s to erase, B to keep";
         self.ask(content::confirm_erase(), hint, ERASE_HOLD);
     }
 

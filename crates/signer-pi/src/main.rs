@@ -41,7 +41,7 @@ mod pi {
     fn guard_memory() -> io::Result<()> {
         mlockall(MlockAllFlags::MCL_CURRENT | MlockAllFlags::MCL_FUTURE).map_err(|e| {
             io::Error::other(format!(
-                "couldn't lock the signer's memory ({e}). Start it with openfrost-signer.service, which allows it."
+                "couldn't lock the signer's memory ({e}). Start it with openfrost-signer.service, which allows the lock."
             ))
         })?;
         prctl::set_dumpable(false)?;

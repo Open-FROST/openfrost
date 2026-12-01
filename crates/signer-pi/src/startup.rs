@@ -10,7 +10,7 @@ use signer_core::storage::{self, Binding, OpenError, StateDir};
 use std::io;
 use std::path::Path;
 
-const ERASE_HINT: &str = "Hold A 6s: erase  B: back";
+const ERASE_HINT: &str = "Hold A 6 s to erase, B goes back";
 
 /// The signer's state, unlocked: from the device password the user types, or from a new signer
 /// set up now if there is none at `path`.
@@ -66,7 +66,7 @@ fn create<D: Display, B: Buttons, C: Clock>(
         if first == again {
             break first;
         }
-        ui.acknowledge(Page::new("Didn't match").warn("The two weren't the same. Try again."))?;
+        ui.acknowledge(Page::new("Mismatch").warn("The two weren't the same. Try again."))?;
     };
     ui.tell(Page::new("Setting up").say("Making a new signer..."))?;
     StateDir::create_bound(path, &password, binding)
@@ -94,12 +94,12 @@ fn new_signer() -> Page {
 }
 
 fn forgotten() -> Page {
-    Page::new("Forgot the password?")
-        .say("Without its device password this signer can't open. Erase it, then restore its shares from their backup words.")
+    Page::new("Forgotten")
+        .say("Without its device password, this signer can't be opened. Erase it, then restore its shares from their backup words.")
 }
 
 fn other_board() -> Page {
-    Page::new("Another board's card")
+    Page::new("Wrong board")
         .warn("This SD card belongs to another signer board.")
         .say("Put it back in its own board. Or erase it, then restore its shares from their backup words.")
 }

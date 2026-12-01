@@ -13,8 +13,9 @@ out) → `Acked`.
   everything in progress, the pending name included, and replies again.
 - A frame that doesn't decode, or waits over a second for its next byte, puts the session back to
   `Waiting`, where the scan for magic bytes finds the frames again. Nothing is sent meanwhile.
-- So does a frame the link couldn't deliver whole (`write_all` returns `TimedOut`): the app
-  can't find the frames after it, so nothing more goes out until its magic bytes.
+- A frame the link couldn't deliver whole (`write_all` returns `TimedOut`) also puts the session
+  back to `Waiting`. The app can't find the frames after it, so nothing more goes out until its
+  magic bytes.
 - No ack within 5 seconds: `SignerUi::app_too_old`.
 - Like the firmware, the session acts on messages before the ack too, but replies wait for it.
 
@@ -44,11 +45,11 @@ Like the firmware, the signer confirms consolidation without asking. The preview
 
 ## Storage (`storage/`)
 
-- `header`: magic `OFSD`, format version (2), Argon2id cost (64 MiB, 3 passes, 1 lane), 16-byte
-  salt, 32-byte password check, 32-byte board check. Plain.
-- Keys: Argon2id gives a root key and the password check. HMAC-SHA256 under the root key mixes in
-  the `Binding` (the board's serial on a Pi, nothing on the desktop) to give the sealing key and
-  the board check. A wrong password is `WrongPassword` on any board; the right one on another
+- The plain `header` holds the magic `OFSD`, the format version (2), the Argon2id cost (64 MiB,
+  3 passes, 1 lane), a 16-byte salt, a 32-byte password check and a 32-byte board check.
+- Argon2id gives a root key and the password check. HMAC-SHA256 under the root key mixes in the
+  `Binding` (the board's serial on a Pi, nothing on the desktop) to give the sealing key and the
+  board check. A wrong password is `WrongPassword` on any board, and the right one on another
   board is `OtherBoard`.
 - `secret`, `log`, `nonce-<n>`: 12-byte random nonce, then ChaCha20-Poly1305 ciphertext. The
   associated data is the format version and the file name, so a file moved onto another name
@@ -56,8 +57,8 @@ Like the firmware, the signer confirms consolidation without asking. The preview
 - Every file is written when the directory is made, so a missing one is `Corrupt`. Only this build's
   exact Argon2id cost is accepted.
 - The directory itself is `flock`ed from the moment it is made, and while any part of a signer can
-  write: one signer per directory. A directory without a `header` (setup cut short) is
-  `Corrupt`, and can be erased.
+  write, so only one signer runs per directory. A directory without a `header` (setup cut short)
+  is `Corrupt`, and can be erased.
 - Writes go to `<name>.tmp`, fsync, rename, fsync the directory.
 - The log is one sealed file, rewritten whole on each append: cut short anywhere, it fails to
   open instead of loading part of the state.

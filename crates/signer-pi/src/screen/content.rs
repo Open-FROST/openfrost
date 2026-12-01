@@ -12,15 +12,15 @@ use signer_core::ui::{
 const SCRIPT_PREFIX: &str = "script ";
 
 pub fn idle() -> Page {
-    Page::new("OpenFROST signer")
+    Page::new("OpenFROST")
         .good("Ready.")
         .gap()
         .note("Never copy this SD card or put it in another board. To move a share, restore it from its backup words.")
 }
 
 pub fn name_preview(name: &str) -> Page {
-    Page::new("Naming this signer")
-        .say("The app is naming this signer:")
+    Page::new("Naming")
+        .say("The app is naming this signer.")
         .gap()
         .show(name, Tone::Strong)
 }
@@ -45,13 +45,13 @@ pub fn sign(task: &SignSummary) -> Page {
             fee,
             fee_rate_sats_per_vbyte,
         } => transaction(network, outputs, *fee, *fee_rate_sats_per_vbyte),
-        SignSummary::Nostr { event_id, content } => Page::new("Sign Nostr event")
+        SignSummary::Nostr { event_id, content } => Page::new("Nostr event")
             .note("Event id")
             .show_grouped(event_id, Tone::Strong)
             .gap()
-            .note("The app says it reads (the signer can't check this):")
+            .note("The app says it reads as below, which the signer can't check.")
             .show(content, Tone::Plain),
-        SignSummary::Test { message } => Page::new("Sign test message")
+        SignSummary::Test { message } => Page::new("Test message")
             .note("Message")
             .show(message, Tone::Strong),
     }
@@ -63,12 +63,14 @@ fn transaction(
     fee: bitcoin::Amount,
     rate: Option<f64>,
 ) -> Page {
-    let mut page = Page::new("Sign transaction").show(&format!("Network: {network}"), Tone::Plain);
+    let mut page = Page::new("Transaction")
+        .note("Network")
+        .show(network, Tone::Strong);
     for (i, out) in outputs.iter().enumerate() {
         let whose = match out.ours {
             None => "",
-            Some(Ours::Change) => ": change",
-            Some(Ours::Receive) => ": to this wallet",
+            Some(Ours::Change) => " (change)",
+            Some(Ours::Receive) => " (to this wallet)",
         };
         page = page
             .gap()
@@ -86,14 +88,14 @@ fn transaction(
 fn destination(page: Page, destination: &str) -> Page {
     match destination.strip_prefix(SCRIPT_PREFIX) {
         Some(script) => page
-            .note("to a script with no address:")
+            .note("to a script with no address")
             .show_grouped(script, Tone::Plain),
         None => page.show_grouped(destination, Tone::Plain),
     }
 }
 
 pub fn verify_address(address: &AddressSummary) -> Page {
-    Page::new("Check address")
+    Page::new("Address")
         .say(&format!("Receive address #{}", address.index))
         .show_grouped(&address.address, Tone::Strong)
         .gap()
@@ -101,7 +103,7 @@ pub fn verify_address(address: &AddressSummary) -> Page {
 }
 
 pub fn reveal_backup(key_name: &str) -> Page {
-    Page::new("Show backup?")
+    Page::new("Backup")
         .say("Show the backup words for")
         .show(key_name, Tone::Strong)
         .gap()
@@ -121,21 +123,15 @@ pub fn show_backup(backup: &BackupWords) -> Page {
     page
 }
 
-pub fn check_backup(key_name: &str) -> Page {
-    Page::new("Check backup")
-        .say("Enter your backup of")
-        .show(key_name, Tone::Strong)
-}
-
 pub fn backup_checked(matches: bool) -> Page {
     match matches {
-        true => Page::new("Backup checked").good("The backup matches this share."),
-        false => Page::new("Backup checked").warn("That backup doesn't match this share."),
+        true => Page::new("Checked").good("The backup matches this share."),
+        false => Page::new("Checked").warn("That backup doesn't match this share."),
     }
 }
 
 pub fn backup_saved(restored: &RestoredSummary) -> Page {
-    let page = Page::new("Share restored")
+    let page = Page::new("Restored")
         .say("Restored share")
         .show(&format!("#{}", restored.share_index), Tone::Strong)
         .say("of the key")
@@ -150,15 +146,15 @@ pub fn backup_saved(restored: &RestoredSummary) -> Page {
 }
 
 pub fn confirm_erase() -> Page {
-    Page::new("Erase signer?")
+    Page::new("Erase")
         .warn("Everything on this signer goes. Its shares are gone for good unless you have their backups.")
 }
 
 pub fn app_too_old() -> Page {
-    Page::new("Update the app").say(APP_TOO_OLD)
+    Page::new("Update").say(APP_TOO_OLD)
 }
 
 /// Shown while the signer works on an answer.
 pub fn working() -> Page {
-    Page::new("One moment").say("Working...")
+    Page::new("Working").say("One moment...")
 }
