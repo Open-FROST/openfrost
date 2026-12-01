@@ -149,7 +149,10 @@ fn a_new_signer_takes_its_device_password_twice_then_its_port() {
     assert!(shows(&harness, "Not named yet"));
 
     click(&mut harness, &format!("{PORT} (FROST Signer)"));
-    assert!(shows(&harness, "Waiting for the Frostsnap app…"));
+    assert!(shows(
+        &harness,
+        "The signer is waiting for the Frostsnap app…"
+    ));
     assert_eq!(ports::remembered(&laptop.path).as_deref(), Some(PORT));
 }
 
@@ -160,7 +163,7 @@ fn a_wrong_device_password_is_refused_plainly() {
     harness.run();
     assert!(shows(&harness, "Unlock this signer"));
     unlock(&mut harness, "not it");
-    until_shows(&mut harness, "Wrong device password.", || {});
+    until_shows(&mut harness, "That isn't the device password.", || {});
 
     unlock(&mut harness, PASSWORD);
     until_shows(&mut harness, "Not named yet", || {});
@@ -172,7 +175,7 @@ fn unlocked_it_takes_up_its_port_and_the_app_finds_it() {
     let mut harness = laptop.window(LONG);
     let mut app = UsbSerialManager::new(Box::new(FakeSerial::new(&laptop.wire)));
     unlock(&mut harness, PASSWORD);
-    until_shows(&mut harness, "Connected to the Frostsnap app", || {
+    until_shows(&mut harness, "The Frostsnap app is connected", || {
         app.poll_ports();
     });
     assert!(shows(
@@ -199,7 +202,11 @@ fn left_alone_it_locks_itself() {
     unlock(&mut harness, PASSWORD);
     until_shows(&mut harness, "Not named yet", || {});
 
-    until_shows(&mut harness, "Locked after a while without use.", || {});
+    until_shows(
+        &mut harness,
+        "The signer locked itself after a while without use.",
+        || {},
+    );
     assert!(shows(&harness, "Unlock this signer"));
 }
 
@@ -213,10 +220,14 @@ fn only_the_user_keeps_it_unlocked() {
     let id = app_finds_a_signer(&mut harness, &mut app);
     let name = DeviceName::try_from("Vault").unwrap();
 
-    until_shows(&mut harness, "Locked after a while without use.", || {
-        app.usb_sender().update_name_preview(id, name.clone());
-        app.poll_ports();
-    });
+    until_shows(
+        &mut harness,
+        "The signer locked itself after a while without use.",
+        || {
+            app.usb_sender().update_name_preview(id, name.clone());
+            app.poll_ports();
+        },
+    );
 }
 
 /// Locking drops a half-typed backup with everything egui kept of it.
@@ -280,9 +291,13 @@ fn erased_from_the_app_a_new_signer_takes_its_place_on_the_same_cable() {
     harness.run_steps(4);
     type_into(&mut harness, "Type “erase” to erase it.", "erase");
     click(&mut harness, "Erase");
-    until_shows(&mut harness, "Erased. Choose a device password", || {
-        app.poll_ports();
-    });
+    until_shows(
+        &mut harness,
+        "The signer is erased. Choose a device password",
+        || {
+            app.poll_ports();
+        },
+    );
     assert!(!laptop.path.exists());
 
     type_into(&mut harness, "Choose a device password", PASSWORD);

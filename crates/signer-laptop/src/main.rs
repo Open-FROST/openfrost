@@ -25,7 +25,7 @@ fn main() -> ExitCode {
     match eframe::run_native(TITLE, options(), app) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Couldn't open the window ({e}).");
+            eprintln!("The window didn't open ({e}).");
             ExitCode::FAILURE
         }
     }
