@@ -248,3 +248,36 @@ fn a_locked_state_dir_can_be_erased() {
     signer_core::storage::erase_dir(&path).unwrap();
     assert!(!path.exists());
 }
+
+/// A header can't make the signer spend more, or other, effort than this build writes: a
+/// tampered cost could otherwise ask Argon2id for terabytes.
+#[test]
+fn a_header_with_another_cost_is_corrupt() {
+    let parent = tempfile::tempdir().unwrap();
+    let (path, state) = new_state(&parent);
+    drop(state);
+    let header = path.join("header");
+    let mut bytes = std::fs::read(&header).unwrap();
+    let memory_kib = 5..9;
+    bytes[memory_kib].copy_from_slice(&(128 * 1024u32).to_le_bytes());
+    std::fs::write(&header, bytes).unwrap();
+
+    assert_eq!(corrupt_file(StateDir::open(&path, PASSWORD)), "header");
+}
+
+/// Every file is written when the signer is made, so one taken away is noticed, not read as
+/// "nothing saved yet".
+#[test]
+fn a_missing_file_is_corrupt() {
+    let parent = tempfile::tempdir().unwrap();
+    let (path, state) = new_state(&parent);
+    drop(state);
+    let pristine = parent.path().join("pristine");
+    copy_dir(&path, &pristine);
+
+    for file in ["secret", "log", "nonce-0", "nonce-7"] {
+        restore_dir(&pristine, &path);
+        std::fs::remove_file(path.join(file)).unwrap();
+        assert_eq!(corrupt_file(open_fully(&path)), file);
+    }
+}

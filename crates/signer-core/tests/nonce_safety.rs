@@ -142,12 +142,15 @@ fn copied_state_on_two_signers_never_shares_a_stream() {
 /// streams alone. See frostsnap#694.
 #[test]
 fn emptied_slots_break_signing_with_an_app_that_cached_nonces() {
-    let (mut setup, wallet) = wallet(Some(Answer::Confirm));
+    let mut setup = setup(2, Some(Answer::Confirm));
+    let empty_slots = setup.dir.path().join("empty-slots");
+    copy_slots(&setup.path, &empty_slots);
+    let devices = everyone(&setup.net);
+    let wallet = setup.net.keygen(devices.clone(), 2).unwrap();
+    setup.net.replenish_nonces(&devices.into_iter().collect());
     sign(&mut setup.net, wallet, "before");
-    for slot in 0..signer_core::storage::NONCE_SLOTS {
-        let _ = std::fs::remove_file(setup.path.join(format!("nonce-{slot}")));
-    }
     let path = setup.path.clone();
+    copy_slots(&empty_slots, &path);
     restart_ours(&mut setup, &path);
 
     // The first session may land on the one index the signer re-issued; the next can't.
@@ -157,4 +160,13 @@ fn emptied_slots_break_signing_with_an_app_that_cached_nonces() {
     }
     let refused = setup.net.app_refused.join("; ");
     assert!(refused.contains("Invalid signature share"), "{refused}");
+}
+
+/// Copies the nonce slots of the state directory `from` into `to`.
+fn copy_slots(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for slot in 0..signer_core::storage::NONCE_SLOTS {
+        let name = format!("nonce-{slot}");
+        std::fs::copy(from.join(&name), to.join(&name)).unwrap();
+    }
 }

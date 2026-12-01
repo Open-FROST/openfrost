@@ -30,18 +30,19 @@ pub(super) struct MutationLog {
 }
 
 impl MutationLog {
-    pub(super) fn empty(sealer: Arc<Sealer>) -> Self {
-        MutationLog {
+    /// A new, empty log, written to disk.
+    pub(super) fn create(sealer: Arc<Sealer>) -> io::Result<Self> {
+        let log = MutationLog {
             sealer,
             records: vec![],
-        }
+        };
+        log.write(&log.records)?;
+        Ok(log)
     }
 
     pub(super) fn open(sealer: Arc<Sealer>) -> Result<Self, OpenError> {
-        let records = match sealer.read(LOG_FILE)? {
-            None => vec![],
-            Some(plaintext) => decode(&plaintext).ok_or(OpenError::corrupt(LOG_FILE))?,
-        };
+        let plaintext = sealer.read(LOG_FILE)?;
+        let records = decode(&plaintext).ok_or(OpenError::corrupt(LOG_FILE))?;
         Ok(MutationLog { sealer, records })
     }
 
@@ -56,13 +57,17 @@ impl MutationLog {
         if records.len() == before {
             return Ok(());
         }
-        let plaintext = Zeroizing::new(
-            bincode::encode_to_vec(&records, bincode::config::standard())
-                .map_err(io::Error::other)?,
-        );
-        self.sealer.write(LOG_FILE, &plaintext)?;
+        self.write(&records)?;
         self.records = records;
         Ok(())
+    }
+
+    fn write(&self, records: &[Record]) -> io::Result<()> {
+        let plaintext = Zeroizing::new(
+            bincode::encode_to_vec(records, bincode::config::standard())
+                .map_err(io::Error::other)?,
+        );
+        self.sealer.write(LOG_FILE, &plaintext)
     }
 }
 

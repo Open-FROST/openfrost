@@ -58,7 +58,10 @@ impl StateDir {
         let secret = DeviceSecret::random(rng);
         sealer.write(SECRET_FILE, secret.as_bytes())?;
         let sealer = Arc::new(sealer);
-        let log = MutationLog::empty(sealer.clone());
+        let log = MutationLog::create(sealer.clone())?;
+        for index in 0..NONCE_SLOTS {
+            FileNonceSlot::create(sealer.clone(), index)?;
+        }
         Ok(StateDir {
             sealer,
             secret,
@@ -72,9 +75,7 @@ impl StateDir {
         let header_bytes = fs::read(path.join(HEADER_FILE))?;
         let header = Header::from_bytes(&header_bytes).ok_or(OpenError::corrupt(HEADER_FILE))?;
         let sealer = Arc::new(header.unlock(path, password)?);
-        let secret_bytes = sealer
-            .read(SECRET_FILE)?
-            .ok_or(OpenError::corrupt(SECRET_FILE))?;
+        let secret_bytes = sealer.read(SECRET_FILE)?;
         let secret_bytes: [u8; DEVICE_SECRET_LEN] = secret_bytes
             .as_slice()
             .try_into()

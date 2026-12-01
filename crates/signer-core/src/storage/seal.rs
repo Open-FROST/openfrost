@@ -100,7 +100,8 @@ impl Header {
         bytes
     }
 
-    /// Reads a header, refusing any other format and any cost below this build's.
+    /// Reads a header, refusing any other format, and any cost other than the one this build
+    /// writes: a tampered cost could ask Argon2id for terabytes, or for years of work.
     pub(super) fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let mut rest = bytes
             .strip_prefix(HEADER_MAGIC)?
@@ -111,17 +112,18 @@ impl Header {
             Some(taken)
         };
         let mut word = || Some(u32::from_le_bytes(take(4)?.try_into().ok()?));
-        let (memory_kib, passes, lanes) = (word()?, word()?, word()?);
+        let cost = (word()?, word()?, word()?);
+        if cost != (KDF_MEMORY_KIB, KDF_PASSES, KDF_LANES) {
+            return None;
+        }
         let header = Header {
-            memory_kib,
-            passes,
-            lanes,
+            memory_kib: cost.0,
+            passes: cost.1,
+            lanes: cost.2,
             salt: take(SALT_LEN)?.try_into().ok()?,
             check: take(CHECK_LEN)?.try_into().ok()?,
         };
-        let weaker = header.memory_kib < KDF_MEMORY_KIB || header.passes < KDF_PASSES;
-        let valid = Params::new(header.memory_kib, header.passes, header.lanes, None).is_ok();
-        (rest.is_empty() && valid && !weaker).then_some(header)
+        rest.is_empty().then_some(header)
     }
 }
 
@@ -157,11 +159,12 @@ impl Sealer {
         write_atomic(&self.dir, name, &sealed)
     }
 
-    /// The plaintext of `name`, `None` if there is no such file, or `Corrupt` if it doesn't open.
-    pub(crate) fn read(&self, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, OpenError> {
+    /// The plaintext of `name`, or `Corrupt` if it is missing or doesn't open. Every file is
+    /// written when the directory is made, so a missing one was taken away.
+    pub(crate) fn read(&self, name: &str) -> Result<Zeroizing<Vec<u8>>, OpenError> {
         let sealed = match std::fs::read(self.dir.join(name)) {
             Ok(sealed) => sealed,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(OpenError::corrupt(name)),
             Err(e) => return Err(OpenError::Io(e)),
         };
         if sealed.len() < NONCE_LEN + TAG_LEN {
@@ -171,7 +174,7 @@ impl Sealer {
         let aad = associated_data(name);
         self.cipher
             .decrypt(Nonce::from_slice(nonce), payload(&aad, ciphertext))
-            .map(|plaintext| Some(Zeroizing::new(plaintext)))
+            .map(Zeroizing::new)
             .map_err(|_| OpenError::corrupt(name))
     }
 }

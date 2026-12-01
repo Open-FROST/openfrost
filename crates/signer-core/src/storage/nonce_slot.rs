@@ -19,18 +19,37 @@ pub struct FileNonceSlot {
 }
 
 impl FileNonceSlot {
-    pub(super) fn open(sealer: Arc<Sealer>, index: usize) -> Result<Self, OpenError> {
-        let name = format!("nonce-{index}");
-        let cached = match sealer.read(&name)? {
-            None => None,
-            Some(plaintext) => Some(decode(&plaintext).ok_or(OpenError::corrupt(&name))?),
+    /// A new, unused slot, written to disk.
+    pub(super) fn create(sealer: Arc<Sealer>, index: usize) -> std::io::Result<()> {
+        let slot = FileNonceSlot {
+            sealer,
+            name: slot_name(index),
+            cached: None,
         };
+        slot.write(&None)
+    }
+
+    pub(super) fn open(sealer: Arc<Sealer>, index: usize) -> Result<Self, OpenError> {
+        let name = slot_name(index);
+        let plaintext = sealer.read(&name)?;
+        let cached = decode(&plaintext).ok_or(OpenError::corrupt(&name))?;
         Ok(FileNonceSlot {
             sealer,
             name,
             cached,
         })
     }
+
+    /// Seals `value` to disk; an unused slot is written as `None`.
+    fn write(&self, value: &Option<Versioned<SecretNonceSlot>>) -> std::io::Result<()> {
+        let plaintext = bincode::encode_to_vec(value, bincode::config::standard())
+            .map_err(std::io::Error::other)?;
+        self.sealer.write(&self.name, &Zeroizing::new(plaintext))
+    }
+}
+
+fn slot_name(index: usize) -> String {
+    format!("nonce-{index}")
 }
 
 impl NonceStreamSlot for FileNonceSlot {
@@ -41,19 +60,16 @@ impl NonceStreamSlot for FileNonceSlot {
     /// The trait can't return an error, and a nonce state that isn't on disk must never be used,
     /// so a failed write ends the process.
     fn write_slot_versioned(&mut self, value: Versioned<&SecretNonceSlot>) {
-        let value = value.cloned();
-        let written = bincode::encode_to_vec(&value, bincode::config::standard())
-            .map_err(std::io::Error::other)
-            .and_then(|plaintext| self.sealer.write(&self.name, &Zeroizing::new(plaintext)));
-        if let Err(e) = written {
+        let value = Some(value.cloned());
+        if let Err(e) = self.write(&value) {
             eprintln!("can't save nonce slot {}: {e}. Stopping.", self.name);
             std::process::abort();
         }
-        self.cached = Some(value);
+        self.cached = value;
     }
 }
 
-fn decode(plaintext: &[u8]) -> Option<Versioned<SecretNonceSlot>> {
+fn decode(plaintext: &[u8]) -> Option<Option<Versioned<SecretNonceSlot>>> {
     let (value, read) = bincode::decode_from_slice(plaintext, bincode::config::standard()).ok()?;
     (read == plaintext.len()).then_some(value)
 }
