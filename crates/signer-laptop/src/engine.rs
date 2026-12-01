@@ -144,16 +144,15 @@ fn publish<T: Transport, U: SignerUi>(
     status: &Mutex<Status>,
     wake: &dyn Fn(),
 ) {
-    let name = session.flows().name().map(|name| name.as_str());
-    let connected = session.connected();
+    let now = Status {
+        name: session.name().map(|name| name.to_string()),
+        connected: session.connected(),
+    };
     let mut shown = status.lock().unwrap_or_else(PoisonError::into_inner);
-    if shown.name.as_deref() == name && shown.connected == connected {
+    if *shown == now {
         return;
     }
-    *shown = Status {
-        name: name.map(Into::into),
-        connected,
-    };
+    *shown = now;
     drop(shown);
     wake();
 }
