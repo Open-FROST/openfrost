@@ -158,3 +158,17 @@ fn typing_ahead_never_answers_the_next_prompt() {
     ui.confirm_erase();
     assert_eq!(ui.poll(), None);
 }
+
+#[test]
+fn dismiss_goes_back_to_ready_once() {
+    let (mut ui, typing, screen) = terminal();
+    ui.sign(&transaction());
+    typing.send("yes".into()).unwrap();
+    assert_eq!(ui.poll(), Some(Answer::Confirm));
+    screen.take();
+
+    ui.dismiss();
+    assert!(screen.take().contains("Ready."), "after an answer");
+    ui.dismiss();
+    assert_eq!(screen.take(), "", "already there");
+}

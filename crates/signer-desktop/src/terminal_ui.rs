@@ -62,6 +62,8 @@ pub struct TerminalUi<W> {
     lines: Lines,
     out: W,
     expecting: Expecting,
+    /// The idle screen is up.
+    idle: bool,
 }
 
 impl<W: Write> TerminalUi<W> {
@@ -70,6 +72,7 @@ impl<W: Write> TerminalUi<W> {
             lines,
             out,
             expecting: Expecting::Nothing,
+            idle: false,
         }
     }
 
@@ -78,6 +81,7 @@ impl<W: Write> TerminalUi<W> {
     fn screen(&mut self, text: &str, expecting: Expecting) {
         while self.lines.next().is_some() {}
         self.expecting = expecting;
+        self.idle = false;
         let hint = match expecting {
             Expecting::Nothing => "",
             Expecting::YesOrNo => "\nType yes or no.",
@@ -196,8 +200,9 @@ impl<W: Write> SignerUi for TerminalUi<W> {
     }
 
     fn dismiss(&mut self) {
-        if self.expecting != Expecting::Nothing {
+        if !self.idle {
             self.screen("Ready.", Expecting::Nothing);
+            self.idle = true;
         }
     }
 
