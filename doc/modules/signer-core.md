@@ -11,7 +11,7 @@ out) → `Acked`.
 - Magic bytes while `Announced`: up to 10 are in-flight noise; the 11th starts over (firmware's
   `MAGIC_BYTES_RESET_THRESHOLD`). While `Acked`: the app started over, so the session drops
   everything in progress, the pending name included, and replies again.
-- A frame that doesn't decode, or sits half-received for over a second, puts the session back to
+- A frame that doesn't decode, or waits over a second for its next byte, puts the session back to
   `Waiting`, where the scan for magic bytes finds the frames again. Nothing is sent meanwhile.
 - No ack within 5 seconds: `SignerUi::app_too_old`.
 - Messages are acted on before the ack too, as firmware does; replies wait for it.

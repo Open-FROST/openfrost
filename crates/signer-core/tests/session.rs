@@ -11,11 +11,12 @@ use frostsnap_coordinator::frostsnap_comms::{
     CoordinatorUpgradeMessage, Destination, DeviceName, DeviceSendBody, Downstream,
     GenuineChallenge, NameCommand, ReceiveSerial, Sha256Digest,
 };
+use frostsnap_coordinator::frostsnap_comms::{Upstream, BINCODE_CONFIG};
 use frostsnap_coordinator::frostsnap_core::message::{
     CoordinatorRestoration, CoordinatorToDeviceMessage, DeviceRestoration,
     DeviceToCoordinatorMessage,
 };
-use frostsnap_coordinator::frostsnap_core::DeviceId;
+use frostsnap_coordinator::frostsnap_core::{bincode, DeviceId};
 use frostsnap_coordinator::signer_identity::SignerIdentity;
 use frostsnap_coordinator::{DeviceChange, UsbSerialManager};
 use signer_core::identity;
@@ -365,4 +366,38 @@ fn erase_confirms_then_resets_and_hands_back_the_link() {
         &confirmed[..],
         [DeviceSendBody::Misc(CommsMisc::EraseConfirmed)]
     ));
+}
+
+/// A big frame on a slow link arrives over more than a second. Only a second with no new byte
+/// counts as out of frame, as Frostsnap firmware's byte reader times out.
+#[test]
+fn a_frame_that_keeps_arriving_is_never_out_of_frame() {
+    let wire = Wire::default();
+    let (_dir, mut session, _ui) = session(&wire, None);
+    let id = session.device_id();
+    reply_to_magic_bytes(&wire, &mut session);
+    wire.app_sends(id, CoordinatorSendBody::AnnounceAck);
+    steps(&mut session, 3);
+    wire.app_reads();
+
+    let message = CoordinatorSendMessage::to(id, held_shares_request());
+    let frame: ReceiveSerial<Upstream> = ReceiveSerial::Message(message.into());
+    let frame = bincode::encode_to_vec(frame, BINCODE_CONFIG).unwrap();
+    for chunk in frame.chunks(frame.len() / 3 + 1) {
+        wire.app_writes(chunk);
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_millis(600) {
+            session.step().unwrap();
+        }
+    }
+    let sent = bodies(wire.app_reads());
+    assert!(
+        matches!(
+            &sent[..],
+            [DeviceSendBody::Core(
+                DeviceToCoordinatorMessage::Restoration(DeviceRestoration::HeldShares2(_))
+            )]
+        ),
+        "{sent:?}"
+    );
 }

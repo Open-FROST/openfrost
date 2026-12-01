@@ -11,9 +11,9 @@ use frostsnap_core::DeviceId;
 use std::io;
 use std::time::{Duration, Instant};
 
-/// How long a frame may sit half-received before the stream counts as out of frame, as
-/// Frostsnap firmware's byte reader gives up after a second.
-const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
+/// How long a half-received frame may wait for its next byte before the stream counts as out of
+/// frame, as Frostsnap firmware's byte reader gives up after a second without one.
+const BYTE_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub(super) enum Next {
     Frame(ReceiveSerial<Upstream>),
@@ -26,12 +26,15 @@ pub(super) enum Next {
 #[derive(Default)]
 pub(super) struct Input {
     bytes: Vec<u8>,
-    /// When the frame at the front started arriving, while it is incomplete.
+    /// When the frame at the front, while it is incomplete, last got a byte.
     partial_since: Option<Instant>,
 }
 
 impl Input {
     pub(super) fn push(&mut self, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            self.partial_since = None;
+        }
         self.bytes.extend_from_slice(bytes);
     }
 
@@ -56,7 +59,7 @@ impl Input {
             Err(DecodeError::UnexpectedEnd { .. }) if self.bytes.is_empty() => Next::Incomplete,
             Err(DecodeError::UnexpectedEnd { .. }) => {
                 let since = *self.partial_since.get_or_insert_with(Instant::now);
-                match since.elapsed() > FRAME_TIMEOUT {
+                match since.elapsed() > BYTE_TIMEOUT {
                     true => Next::OutOfFrame,
                     false => Next::Incomplete,
                 }
