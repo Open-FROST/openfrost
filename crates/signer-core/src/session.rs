@@ -83,6 +83,17 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         self.flows.ui()
     }
 
+    /// Whether the app has acked this signer since the handshake last started: it is talking to
+    /// the app. A link that goes quiet stays connected until the app starts over.
+    pub fn connected(&self) -> bool {
+        matches!(self.link, Link::Acked)
+    }
+
+    /// The flows, for what the signer's owner shows about it, such as its name.
+    pub fn flows(&self) -> &Flows<U> {
+        &self.flows
+    }
+
     /// Runs until the user erases the signer, or the transport or storage fails. After an erase
     /// it hands back the transport, for a new signer to start on the same link.
     pub fn run(mut self) -> io::Result<T> {

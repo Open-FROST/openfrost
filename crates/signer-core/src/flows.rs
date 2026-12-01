@@ -71,6 +71,11 @@ impl<U: SignerUi> Flows<U> {
         self.signer.device_id()
     }
 
+    /// The name the signer has saved, once it has one.
+    pub fn name(&self) -> Option<&DeviceName> {
+        self.signer.name()
+    }
+
     pub fn ui(&mut self) -> &mut U {
         &mut self.ui
     }

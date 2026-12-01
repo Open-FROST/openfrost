@@ -123,6 +123,26 @@ fn registers_after_ack_and_name() {
 }
 
 #[test]
+fn tells_its_owner_whether_the_app_is_connected_and_the_name() {
+    let wire = Wire::default();
+    let (_dir, mut session, _ui) = session(&wire, Some("Bob"));
+    let id = session.device_id();
+    assert!(!session.connected());
+    assert_eq!(session.flows().name().map(|n| n.as_str()), Some("Bob"));
+
+    reply_to_magic_bytes(&wire, &mut session);
+    assert!(!session.connected(), "not before the ack");
+    wire.app_sends(id, CoordinatorSendBody::AnnounceAck);
+    steps(&mut session, 3);
+    assert!(session.connected());
+
+    // After the ack, the app's magic bytes mean it started over.
+    wire.app_sends_magic_bytes();
+    steps(&mut session, 3);
+    assert!(!session.connected(), "a new handshake");
+}
+
+#[test]
 fn a_new_signer_asks_for_a_name() {
     let wire = Wire::default();
     let (_dir, mut session, _ui) = session(&wire, None);
