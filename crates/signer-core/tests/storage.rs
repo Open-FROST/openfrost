@@ -237,3 +237,14 @@ fn flip_last_byte(file: &Path) {
     *bytes.last_mut().unwrap() ^= 1;
     std::fs::write(file, bytes).unwrap();
 }
+
+/// For a forgotten device password: the state goes without being unlocked.
+#[test]
+fn a_locked_state_dir_can_be_erased() {
+    let parent = tempfile::tempdir().unwrap();
+    let (path, state) = new_state(&parent);
+    drop(state);
+
+    signer_core::storage::erase_dir(&path).unwrap();
+    assert!(!path.exists());
+}

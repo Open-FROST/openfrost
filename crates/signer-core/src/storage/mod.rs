@@ -116,15 +116,20 @@ impl StateDir {
     /// Erases the signer: overwrites every file, then removes the directory. Its device secret
     /// goes with it, so its device id can never come back.
     pub fn wipe(self) -> io::Result<()> {
-        let dir = self.path().to_path_buf();
-        // The secret first, so the signer's identity is gone even if the rest is interrupted.
-        overwrite_and_remove(&dir.join(SECRET_FILE))?;
-        for entry in fs::read_dir(&dir)? {
-            overwrite_and_remove(&entry?.path())?;
-        }
-        fs::remove_dir(&dir)?;
-        sync_dir(parent_dir(&dir))
+        erase_dir(self.path())
     }
+}
+
+/// Erases the state directory at `path` without unlocking it, for a signer whose device
+/// password is lost: overwrites every file, then removes the directory.
+pub fn erase_dir(path: &Path) -> io::Result<()> {
+    // The secret first, so the signer's identity is gone even if the rest is interrupted.
+    overwrite_and_remove(&path.join(SECRET_FILE))?;
+    for entry in fs::read_dir(path)? {
+        overwrite_and_remove(&entry?.path())?;
+    }
+    fs::remove_dir(path)?;
+    sync_dir(parent_dir(path))
 }
 
 /// Why a state directory didn't open.

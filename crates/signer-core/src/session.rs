@@ -77,8 +77,9 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         self.id
     }
 
-    /// Runs until the user erases the signer, or the transport or storage fails.
-    pub fn run(mut self) -> io::Result<()> {
+    /// Runs until the user erases the signer, or the transport or storage fails. After an erase
+    /// it hands back the transport, for a new signer to start on the same link.
+    pub fn run(mut self) -> io::Result<T> {
         while self.step()? == StepOutcome::Continue {}
         self.erase()
     }
@@ -105,7 +106,7 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
 
     /// Erases the signer, tells the app, and sends the reset signal, as Frostsnap firmware does
     /// before it restarts. The signer must start again with a new state directory.
-    pub fn erase(self) -> io::Result<()> {
+    pub fn erase(self) -> io::Result<T> {
         let Session {
             mut transport,
             flows,
@@ -114,7 +115,8 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         } = self;
         let confirmed = flows.erase()?;
         framing::send(&mut transport, id, confirmed)?;
-        framing::write_frame(&mut transport, ReceiveSerial::Reset)
+        framing::write_frame(&mut transport, ReceiveSerial::Reset)?;
+        Ok(transport)
     }
 
     fn process_input(&mut self) -> io::Result<bool> {

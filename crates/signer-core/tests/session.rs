@@ -7,9 +7,9 @@ use common::ui::{ScriptedUi, Shown};
 use common::wire::{FakeSerial, Wire};
 use frostsnap_coordinator::frostsnap_comms::signer_protocol::SIGNER_PROTOCOL_V1;
 use frostsnap_coordinator::frostsnap_comms::{
-    genuine_check, CoordinatorSendBody, CoordinatorSendMessage, CoordinatorUpgradeMessage,
-    Destination, DeviceName, DeviceSendBody, Downstream, GenuineChallenge, NameCommand,
-    ReceiveSerial, Sha256Digest,
+    genuine_check, CommsMisc, CoordinatorSendBody, CoordinatorSendMessage,
+    CoordinatorUpgradeMessage, Destination, DeviceName, DeviceSendBody, Downstream,
+    GenuineChallenge, NameCommand, ReceiveSerial, Sha256Digest,
 };
 use frostsnap_coordinator::frostsnap_core::message::{
     CoordinatorRestoration, CoordinatorToDeviceMessage, DeviceRestoration,
@@ -19,7 +19,7 @@ use frostsnap_coordinator::frostsnap_core::DeviceId;
 use frostsnap_coordinator::signer_identity::SignerIdentity;
 use frostsnap_coordinator::{DeviceChange, UsbSerialManager};
 use signer_core::identity;
-use signer_core::session::Session;
+use signer_core::session::{Session, StepOutcome};
 use std::time::{Duration, Instant};
 
 type TestSession = Session<common::wire::SignerEnd, ScriptedUi>;
@@ -330,4 +330,39 @@ fn undecodable_encaps_for(id: DeviceId) -> Vec<u8> {
     frame.extend(id.0);
     frame.extend([0x05, 0x01, 0x7f]);
     frame
+}
+
+#[test]
+fn erase_confirms_then_resets_and_hands_back_the_link() {
+    let wire = Wire::default();
+    let parent = tempfile::tempdir().unwrap();
+    let (path, flows, ui) = common::new_signer(parent.path(), Some("Bob"));
+    ui.otherwise(Some(signer_core::ui::Answer::Confirm));
+    let mut session = Session::new(wire.signer_end(), flows, identity::announcement());
+    let id = session.device_id();
+    reply_to_magic_bytes(&wire, &mut session);
+    wire.app_sends(id, CoordinatorSendBody::AnnounceAck);
+    steps(&mut session, 3);
+    wire.app_reads();
+
+    wire.app_sends(id, CoordinatorSendBody::DataErase);
+    let mut outcome = StepOutcome::Continue;
+    for _ in 0..5 {
+        outcome = session.step().unwrap();
+        if outcome == StepOutcome::Erase {
+            break;
+        }
+    }
+    assert_eq!(outcome, StepOutcome::Erase);
+    assert!(wire.app_reads().is_empty(), "nothing before the erase");
+    let _link: common::wire::SignerEnd = session.erase().unwrap();
+
+    assert!(!path.exists());
+    let frames = wire.app_reads();
+    assert!(matches!(frames[1], ReceiveSerial::Reset), "{frames:?}");
+    let confirmed = bodies(frames[..1].to_vec());
+    assert!(matches!(
+        &confirmed[..],
+        [DeviceSendBody::Misc(CommsMisc::EraseConfirmed)]
+    ));
 }
