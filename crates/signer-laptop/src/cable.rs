@@ -18,6 +18,8 @@ use std::time::Duration;
 pub struct Cable<P: Transport> {
     port: Option<P>,
     socket: Socket<P>,
+    /// Tells the window a port failed.
+    wake: Box<dyn Fn() + Send>,
 }
 
 /// Where the window plugs a port into the cable, and hears why the last one failed.
@@ -31,8 +33,9 @@ struct Plugging<P> {
 }
 
 impl<P: Transport> Cable<P> {
-    /// A cable with no port yet, and its socket.
-    pub fn new() -> (Self, Socket<P>) {
+    /// A cable with no port yet, and its socket. `wake` is called when a port fails, so the
+    /// window shows it.
+    pub fn new(wake: impl Fn() + Send + 'static) -> (Self, Socket<P>) {
         let plugging = Plugging {
             next: None,
             failure: None,
@@ -41,6 +44,7 @@ impl<P: Transport> Cable<P> {
         let cable = Cable {
             port: None,
             socket: socket.clone(),
+            wake: Box::new(wake),
         };
         (cable, socket)
     }
@@ -52,7 +56,11 @@ impl<P: Transport> Cable<P> {
         };
         self.let_go();
         match send_reset(&mut port) {
-            Ok(()) => self.port = Some(port),
+            Ok(()) => {
+                self.port = Some(port);
+                // The old port may have failed after this one was plugged in. That is history.
+                self.socket.lock().failure = None;
+            }
             Err(e) => self.fail(&e),
         }
     }
@@ -67,6 +75,7 @@ impl<P: Transport> Cable<P> {
     fn fail(&mut self, error: &io::Error) {
         self.port = None;
         self.socket.lock().failure = Some(error.to_string());
+        (self.wake)();
     }
 }
 

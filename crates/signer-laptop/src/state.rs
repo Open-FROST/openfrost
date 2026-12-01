@@ -45,6 +45,19 @@ pub fn default_dir_from(home: Option<PathBuf>, xdg_data_home: Option<PathBuf>) -
     Some(data.join(XDG_APP_FOLDER).join(STATE))
 }
 
+/// `path` made absolute, so the file beside it that remembers its port is beside it, not in it.
+/// A path that ends in `..` has no name of its own, and is refused.
+pub fn resolve(path: &Path) -> Result<PathBuf, String> {
+    let absolute = std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    match absolute.file_name() {
+        Some(_) => Ok(absolute),
+        None => Err(format!(
+            "Name the state directory itself, not {}.",
+            path.display()
+        )),
+    }
+}
+
 /// Makes a new signer at `path`, which must not exist yet.
 pub fn create(path: &Path, password: &str) -> Result<Opened, String> {
     if path.exists() {

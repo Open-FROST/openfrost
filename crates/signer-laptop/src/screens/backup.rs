@@ -2,7 +2,7 @@
 
 use super::{choice, choice_if, forget_text, layout, problem, Reply, GAP};
 use crate::words::{BackupEntry, WordState};
-use eframe::egui::{self, Id, Key, Label, RichText, TextEdit, Ui};
+use eframe::egui::{self, Id, Key, Label, Modifiers, RichText, TextEdit, Ui};
 use frost_backup::NUM_WORDS;
 use signer_core::ui::{Answer, BackupWords};
 
@@ -149,6 +149,8 @@ impl WordPicker {
             self.entry.pick(word, only);
         }
         if self.entry.state(word) == WordState::Known && word + 1 < NUM_WORDS {
+            // Used up here, or the next word, focused in this same frame, would take it too.
+            ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
             ui.memory_mut(|memory| memory.request_focus(word_field(number, word + 1)));
         }
     }

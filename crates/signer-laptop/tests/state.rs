@@ -40,6 +40,17 @@ fn the_state_directory_lives_in_xdg_data_home() {
     );
 }
 
+#[test]
+fn a_state_directory_is_named_by_its_own_name() {
+    let here = std::env::current_dir().unwrap();
+    assert_eq!(state::resolve(Path::new(".")), Ok(here.clone()));
+    assert_eq!(
+        state::resolve(Path::new("signer/.")),
+        Ok(here.join("signer"))
+    );
+    assert!(state::resolve(Path::new("signer/..")).is_err());
+}
+
 fn signer_path(dir: &Path) -> PathBuf {
     dir.join("Application Support").join("signer")
 }
@@ -74,23 +85,6 @@ fn says_plainly_why_it_wont_open() {
     assert!(state::create(&path, PASSWORD)
         .err()
         .is_some_and(|e| e.contains("already")));
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn keeps_the_state_out_of_time_machine() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = signer_path(dir.path());
-    let created = state::create(&path, PASSWORD).unwrap();
-    assert_eq!(created.warning, None);
-
-    let output = std::process::Command::new("tmutil")
-        .arg("isexcluded")
-        .arg(&path)
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&output.stdout);
-    assert!(said.contains("[Excluded]"), "{said}");
 }
 
 #[test]

@@ -26,6 +26,13 @@ fn hidden_marks_show_as_marks() {
 }
 
 #[test]
+fn one_accent_per_character_and_no_enclosing_marks() {
+    assert_eq!(inert("Cafe\u{301}"), "Cafe\u{301}", "an accent stays");
+    assert_eq!(inert("x\u{300}\u{300}\u{300}y"), marked("x\u{300}__y"));
+    assert_eq!(inert("a\u{20DD}b\u{489}"), marked("a_b_"));
+}
+
+#[test]
 fn ordinary_text_is_untouched() {
     assert_eq!(inert("Vault 2 ✓ 日本 Ünïcødé"), "Vault 2 ✓ 日本 Ünïcødé");
 }

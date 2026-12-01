@@ -5,6 +5,7 @@ mod running;
 
 use crate::engine::Ended;
 use crate::ports::Ports;
+use crate::screens::forget_all_text;
 use crate::screens::password::{self, PasswordForm};
 use crate::state::{self, Job, Opened};
 use eframe::egui::{self, Context, Ui};
@@ -68,8 +69,8 @@ impl<P: Ports> App<P> {
             Phase::Gate(_) => None,
         };
         match stop {
-            Some(Stop::Ended) => self.ended(),
-            Some(Stop::Idle) => self.lock(Some(LOCKED_IDLE.into())),
+            Some(Stop::Ended) => self.ended(ctx),
+            Some(Stop::Idle) => self.lock(Some(LOCKED_IDLE.into()), ctx),
             None => {}
         }
     }
@@ -84,13 +85,13 @@ impl<P: Ports> App<P> {
             Phase::Running(running) => running.show(ui, &self.ports, &self.state_dir),
         });
         if lock.inner {
-            self.lock(None);
+            self.lock(None, ui.ctx());
         }
     }
 
     /// Stops the signer, if it is running: its session ends and its port closes.
     pub fn shut_down(&mut self) {
-        self.lock(None);
+        self.phase = Phase::Gate(self.gate(None));
     }
 
     fn finished_job(&mut self) -> Option<Result<Opened, String>> {
@@ -117,7 +118,8 @@ impl<P: Ports> App<P> {
     }
 
     /// The session ended by itself: the user erased the signer from the app, or it failed.
-    fn ended(&mut self) {
+    fn ended(&mut self, ctx: &Context) {
+        forget_all_text(ctx);
         let gate = Phase::Gate(self.gate(None));
         let Phase::Running(running) = std::mem::replace(&mut self.phase, gate) else {
             return;
@@ -132,10 +134,11 @@ impl<P: Ports> App<P> {
         self.phase = Phase::Gate(gate);
     }
 
-    fn lock(&mut self, notice: Option<String>) {
+    fn lock(&mut self, notice: Option<String>, ctx: &Context) {
         if let Phase::Running(_) = self.phase {
             // Dropping the running signer stops its session and closes its port.
             self.phase = Phase::Gate(self.gate(notice));
+            forget_all_text(ctx);
         }
     }
 

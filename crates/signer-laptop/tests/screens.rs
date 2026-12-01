@@ -1,90 +1,15 @@
-//! The session's prompts on screen, driven the way a user drives them: found by their accessible
-//! names, clicked and typed into. Every `run` also checks that each control has a name.
+//! The session's prompts on screen, driven the way a user drives them: found by their
+//! accessible names, clicked and typed into. Every `run` also checks that each control has a name.
 
-use eframe::egui::Key;
+mod common;
+
+use common::*;
+use eframe::egui::{self, Key};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
-use signer_core::ui::{
-    AddressSummary, Answer, BackupWords, KeygenSummary, Ours, OutputSummary, SignSummary, SignerUi,
-};
-use signer_laptop::prompts::{LaptopUi, Prompts, Screen};
-use signer_laptop::screens::prompt::PromptView;
-use signer_laptop::screens::ARM_DELAY;
+use signer_core::ui::{AddressSummary, Answer, BackupWords, KeygenSummary, SignSummary, SignerUi};
+use signer_laptop::prompts::{LaptopUi, Screen};
 use signer_laptop::text::REPLACEMENT;
-
-const BACKUP: &str = "#1 MISS DRAFT FOLD BRIGHT HURRY CONCERT SOURCE CLUB EQUIP ELEGANT TOY LYRICS CAR CABIN SYRUP LECTURE TEAM EQUIP WET ECHO LINK SILVER PURCHASE LECTURE NEXT";
-/// Seconds per frame: short, so a click (three frames) lands well inside the arming delay.
-const STEP: f32 = 0.05;
-
-struct Laptop {
-    prompts: Prompts,
-    /// The session's side: what puts prompts up and takes the answers.
-    session: LaptopUi,
-    view: PromptView,
-}
-
-fn laptop() -> Harness<'static, Laptop> {
-    let prompts = Prompts::new(|| {});
-    let laptop = Laptop {
-        session: LaptopUi::new(prompts.clone()),
-        prompts,
-        view: PromptView::default(),
-    };
-    Harness::builder()
-        .with_size([640.0, 1000.0])
-        .with_step_dt(STEP)
-        .build_ui_state(
-            |ui, laptop: &mut Laptop| {
-                laptop.view.show(ui, &laptop.prompts, Some("Vault"));
-            },
-            laptop,
-        )
-}
-
-/// Lets the prompt on screen arm.
-fn arm(harness: &mut Harness<Laptop>) {
-    harness.run();
-    let frames = (ARM_DELAY.as_secs_f32() / STEP).ceil() as usize + 1;
-    harness.run_steps(frames);
-}
-
-fn answer(harness: &mut Harness<Laptop>) -> Option<Answer> {
-    harness.run();
-    harness.state_mut().session.poll()
-}
-
-/// Whether some text on screen, or some control's name, contains `text`.
-fn shows(harness: &Harness<Laptop>, text: &str) -> bool {
-    harness
-        .query_all_by(|node| {
-            let has = |found: Option<String>| found.is_some_and(|found| found.contains(text));
-            has(node.label()) || has(node.value())
-        })
-        .next()
-        .is_some()
-}
-
-fn click(harness: &mut Harness<Laptop>, label: &str) {
-    harness.get_by_label(label).click();
-    harness.run();
-}
-
-fn transaction(network: &str) -> SignSummary {
-    let output = |destination: &str, sats, ours| OutputSummary {
-        destination: destination.into(),
-        amount: bitcoin::Amount::from_sat(sats),
-        ours,
-    };
-    SignSummary::Bitcoin {
-        network: network.into(),
-        outputs: vec![
-            output("tb1qrecipient", 60_000, None),
-            output("tb1pchange", 39_000, Some(Ours::Change)),
-        ],
-        fee: bitcoin::Amount::from_sat(1_000),
-        fee_rate_sats_per_vbyte: Some(6.9),
-    }
-}
 
 #[test]
 fn the_sign_prompt_shows_every_output_the_change_and_the_fee() {
@@ -144,6 +69,28 @@ fn enter_never_signs() {
     assert_eq!(answer(&mut harness), None);
 }
 
+/// A button the user moved to with Tab takes Enter, as every button must for keyboard users. A
+/// new prompt never inherits that focus.
+#[test]
+fn focus_on_a_button_never_carries_to_the_next_prompt() {
+    let mut harness = laptop();
+    harness.state_mut().session.sign(&transaction("signet"));
+    arm(&mut harness);
+    harness.get_by_label("Sign").focus();
+    harness.run();
+    assert!(harness.get_by_label("Sign").is_focused());
+
+    let next = SignSummary::Test {
+        message: "something else".into(),
+    };
+    harness.state_mut().session.sign(&next);
+    arm(&mut harness);
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(answer(&mut harness), None);
+    assert!(!harness.get_by_label("Sign").is_focused());
+}
+
 #[test]
 fn a_click_before_the_prompt_has_been_up_long_enough_is_dropped() {
     let mut harness = laptop();
@@ -189,6 +136,44 @@ fn app_text_shows_inert() {
     assert!(!shows(&harness, "\n"));
 }
 
+/// Combining marks stacked on one character draw far above and below their line. The app could
+/// use them to smear over the text the signer shows above them.
+#[test]
+fn app_text_draws_nothing_over_the_lines_around_it() {
+    let mut harness = laptop();
+    let event_id = "0123456789abcdef".repeat(4);
+    let smear = format!("x{}", "\u{300}".repeat(60)).repeat(40);
+    let event = SignSummary::Nostr {
+        event_id: event_id.clone(),
+        content: smear,
+    };
+    harness.state_mut().session.sign(&event);
+    arm(&mut harness);
+
+    let id = harness.get_all_by_value(&event_id).next().unwrap().rect();
+    let content = harness
+        .query_all_by(|node| node.value().is_some_and(|text| text.starts_with('x')))
+        .next()
+        .unwrap()
+        .rect();
+    let inked = painted_text_bounds(&harness, content);
+    assert!(!inked.intersects(id), "{inked:?} draws over {id:?}");
+}
+
+/// Where the text shapes inside `area` put ink.
+fn painted_text_bounds(harness: &Harness<Laptop>, area: egui::Rect) -> egui::Rect {
+    let mut inked = egui::Rect::NOTHING;
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Text(text) = &clipped.shape {
+            let bounds = text.galley.mesh_bounds.translate(text.pos.to_vec2());
+            if area.contains(text.pos) {
+                inked = inked.union(bounds);
+            }
+        }
+    }
+    inked
+}
+
 #[test]
 fn the_keygen_check_shows_the_code_and_who_signs() {
     let mut harness = laptop();
@@ -222,84 +207,6 @@ fn the_address_shows_in_groups_with_its_index() {
     assert!(shows(&harness, "tb1q addr essf oryo u"));
     click(&mut harness, "Done");
     assert_eq!(answer(&mut harness), Some(Answer::Confirm));
-}
-
-#[test]
-fn the_backup_is_asked_for_then_shown_then_confirmed_written_down() {
-    let mut harness = laptop();
-    harness.state_mut().session.reveal_backup("Savings");
-    arm(&mut harness);
-    assert!(!shows(&harness, "MISS"), "nothing before the user asks");
-    click(&mut harness, "Show the words");
-    assert_eq!(answer(&mut harness), Some(Answer::Confirm));
-
-    let backup: BackupWords = BACKUP.parse().unwrap();
-    harness.state_mut().session.show_backup(&backup);
-    arm(&mut harness);
-    assert!(shows(&harness, "Share #1"));
-    assert!(shows(&harness, " 1. MISS"));
-    assert!(shows(&harness, "25. NEXT"));
-    click(&mut harness, "I've written it down");
-    assert_eq!(answer(&mut harness), Some(Answer::Confirm));
-}
-
-fn type_into(harness: &mut Harness<Laptop>, label: &str, text: &str) {
-    harness.get_by_label(label).click();
-    harness.run();
-    harness.get_by_label(label).type_text(text);
-    harness.run();
-}
-
-#[test]
-fn a_backup_goes_in_through_the_word_picker() {
-    let mut harness = laptop();
-    harness.state_mut().session.enter_backup();
-    arm(&mut harness);
-    type_into(&mut harness, "Share number", "1");
-
-    type_into(&mut harness, "Word 1", "mis");
-    for suggestion in ["MISERY", "MISS", "MISTAKE"] {
-        assert!(harness.query_by_label(suggestion).is_some(), "{suggestion}");
-    }
-    click(&mut harness, "MISS");
-    assert_eq!(
-        harness.get_by_label("Word 1").value().as_deref(),
-        Some("MISS")
-    );
-    assert!(
-        harness.get_by_label("Word 2").is_focused(),
-        "on to the next word"
-    );
-
-    for (index, word) in BACKUP.split_whitespace().skip(2).enumerate() {
-        type_into(
-            &mut harness,
-            &format!("Word {}", index + 2),
-            &word.to_lowercase(),
-        );
-    }
-    click(&mut harness, "Restore share");
-    let expected: BackupWords = BACKUP.parse().unwrap();
-    assert_eq!(answer(&mut harness), Some(Answer::Words(expected)));
-}
-
-#[test]
-fn a_backup_that_doesnt_decode_says_why_and_goes_nowhere() {
-    let mut harness = laptop();
-    harness.state_mut().session.check_backup("Savings");
-    arm(&mut harness);
-    assert!(shows(&harness, "Check your backup of “Savings”"));
-    type_into(&mut harness, "Share number", "2");
-    for (index, word) in BACKUP.split_whitespace().skip(1).enumerate() {
-        type_into(&mut harness, &format!("Word {}", index + 1), word);
-    }
-
-    click(&mut harness, "Check backup");
-    assert_eq!(answer(&mut harness), None);
-    assert!(shows(
-        &harness,
-        "These words and share number don't make a backup."
-    ));
 }
 
 #[test]

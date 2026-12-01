@@ -40,16 +40,48 @@ const HIDDEN: &[RangeInclusive<char>] = &[
     '\u{1BCA0}'..='\u{1BCA3}',
     '\u{1D173}'..='\u{1D17A}',
     '\u{E0000}'..='\u{E0FFF}',
+    // Enclosing marks: each draws a circle or a box over what comes before it.
+    '\u{0488}'..='\u{0489}',
+    '\u{1ABE}'..='\u{1ABE}',
+    '\u{20DD}'..='\u{20E0}',
+    '\u{20E2}'..='\u{20E4}',
+    '\u{A670}'..='\u{A672}',
 ];
 
-/// `text` with every control character and hidden mark replaced by [`REPLACEMENT`], so it shows
-/// on one line, in the order it was sent, with nothing hidden.
+/// The combining marks egui's fonts draw: on top of the character before them, with no width of
+/// their own. Marks of scripts the fonts can't draw show as boxes, which take their own room.
+const COMBINING: &[RangeInclusive<char>] = &[
+    '\u{0300}'..='\u{036F}',
+    '\u{0483}'..='\u{0487}',
+    '\u{1AB0}'..='\u{1AFF}',
+    '\u{1DC0}'..='\u{1DFF}',
+    '\u{20D0}'..='\u{20FF}',
+    '\u{FE20}'..='\u{FE2F}',
+];
+/// Marks kept on one character: an accent. More stack into a smear that can cover the lines
+/// around them.
+const MAX_MARKS: usize = 1;
+
+/// `text` with every control character, hidden mark, enclosing mark and combining mark past the
+/// first on a character replaced by [`REPLACEMENT`], so it shows on one line, in the order it was
+/// sent, with nothing hidden or drawn over.
 pub fn inert(text: &str) -> String {
-    let shown = |c: char| match c.is_control() || HIDDEN.iter().any(|range| range.contains(&c)) {
-        true => REPLACEMENT,
-        false => c,
+    let mut marks = 0;
+    let mut shown = |c: char| {
+        marks = match within(COMBINING, c) {
+            true => marks + 1,
+            false => 0,
+        };
+        match c.is_control() || within(HIDDEN, c) || marks > MAX_MARKS {
+            true => REPLACEMENT,
+            false => c,
+        }
     };
-    text.chars().map(shown).collect()
+    text.chars().map(&mut shown).collect()
+}
+
+fn within(ranges: &[RangeInclusive<char>], c: char) -> bool {
+    ranges.iter().any(|range| range.contains(&c))
 }
 
 /// An address in groups of four characters, so it can be compared a group at a time.
@@ -78,4 +110,13 @@ fn thousands(n: u64) -> String {
         out.push(digit);
     }
     out
+}
+
+/// An address in groups of four. A script with no address form shows as it came.
+pub fn destination(text: &str) -> String {
+    let text = inert(text);
+    match text.contains(' ') {
+        true => text,
+        false => grouped(&text),
+    }
 }

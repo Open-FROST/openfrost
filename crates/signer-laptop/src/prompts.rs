@@ -74,6 +74,23 @@ struct State {
     answer: Option<Answer>,
 }
 
+impl State {
+    /// Puts `screen` up under a new number, dropping any answer to the one before. Returns
+    /// whether the screen changed: home over home doesn't.
+    fn put_up(&mut self, screen: Screen) -> bool {
+        if screen == Screen::Home && self.shown.screen == Screen::Home {
+            return false;
+        }
+        self.shown = Shown {
+            number: self.shown.number + 1,
+            screen,
+            answered: false,
+        };
+        self.answer = None;
+        true
+    }
+}
+
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// Cloning shares the screen.
@@ -120,27 +137,21 @@ impl Prompts {
     }
 
     /// Closes screen `number`, back to home, if it only tells the user something.
+    /// Checked and done under one lock: the session may put up a prompt meanwhile, and that one
+    /// must stay.
     pub fn close(&self, number: u64) {
-        let shown = self.shown();
-        if shown.number == number && shown.screen.only_tells() {
-            self.put_up(Screen::Home);
+        let mut state = self.state();
+        if state.shown.number == number && state.shown.screen.only_tells() {
+            state.put_up(Screen::Home);
+            drop(state);
+            (self.wake)();
         }
     }
 
     fn put_up(&self, screen: Screen) {
-        let mut state = self.state();
-        if screen == Screen::Home && state.shown.screen == Screen::Home {
-            return;
+        if self.state().put_up(screen) {
+            (self.wake)();
         }
-        let number = state.shown.number + 1;
-        state.shown = Shown {
-            number,
-            screen,
-            answered: false,
-        };
-        state.answer = None;
-        drop(state);
-        (self.wake)();
     }
 
     fn take_answer(&self) -> Option<Answer> {

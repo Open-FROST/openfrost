@@ -100,3 +100,9 @@ fn only(ui: &mut Ui, armed: bool, text: &str, reply: Reply) -> Option<Reply> {
 pub fn forget_text(ui: &Ui, id: Id) {
     ui.data_mut(|data| data.remove::<egui::text_edit::TextEditState>(id));
 }
+
+/// Drops what egui keeps of every text field, for when the signer locks with backup words or a
+/// name half typed.
+pub fn forget_all_text(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.remove_by_type::<egui::text_edit::TextEditState>());
+}

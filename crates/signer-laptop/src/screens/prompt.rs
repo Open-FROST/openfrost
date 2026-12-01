@@ -5,7 +5,7 @@
 use super::backup::{self, WordPicker};
 use super::{boxed, choice, choice_if, forget_text, layout, only, warning, Reply, ARM_DELAY, GAP};
 use crate::prompts::{Prompts, Screen, Shown};
-use crate::text::{amount, grouped, inert};
+use crate::text::{amount, destination, grouped, inert};
 use eframe::egui::{self, Id, RichText, TextEdit, Ui};
 use signer_core::ui::{
     AddressSummary, Answer, KeygenSummary, Ours, OutputSummary, RestoredSummary, SignSummary,
@@ -118,6 +118,14 @@ impl PromptView {
     }
 }
 
+impl Drop for PromptView {
+    /// Locking drops the view with whatever was typed on its prompt.
+    fn drop(&mut self) {
+        self.picker.entry.clear();
+        self.erase_typed.zeroize();
+    }
+}
+
 fn keygen(ui: &mut Ui, check: &KeygenSummary, armed: bool) -> Option<Reply> {
     let body = |ui: &mut Ui| {
         boxed(ui, "Wallet", &check.key_name);
@@ -191,15 +199,6 @@ fn output_label(number: usize, output: &OutputSummary) -> String {
         None => format!("Output {number}: send {amount} to"),
         Some(Ours::Change) => format!("Output {number}: {amount} change, back to this wallet"),
         Some(Ours::Receive) => format!("Output {number}: {amount} to this wallet"),
-    }
-}
-
-/// An address in groups of four. A script with no address form shows as it came.
-fn destination(text: &str) -> String {
-    let text = inert(text);
-    match text.contains(' ') {
-        true => text,
-        false => grouped(&text),
     }
 }
 

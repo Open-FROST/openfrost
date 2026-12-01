@@ -67,7 +67,7 @@ fn eventually(done: impl Fn() -> bool) {
 }
 
 fn run_on(wire: &Wire, signer: signer_core::signer::Signer, prompts: &Prompts) -> Engine {
-    let (cable, socket): (Cable<SignerEnd>, Socket<SignerEnd>) = Cable::new();
+    let (cable, socket): (Cable<SignerEnd>, Socket<SignerEnd>) = Cable::new(|| {});
     socket.plug(wire.signer_end());
     Engine::start(cable, signer, prompts.clone(), || {})
 }
