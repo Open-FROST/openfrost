@@ -1,0 +1,24 @@
+[package]
+name = "signer-pi"
+description = "The OpenFROST reference signer on a Raspberry Pi Zero 2 W with Adafruit's 1.3\" TFT Bonnet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+signer-core = { workspace = true }
+frost_backup = { workspace = true }
+bitcoin = { version = "0.32", default-features = false }
+embedded-graphics = "0.8.2"
+nix = { version = "0.29", features = ["term", "poll", "fs"] }
+zeroize = "1"
+
+# The hardware: the ST7789 screen over spidev, the buttons over the GPIO character device.
+[target.'cfg(target_os = "linux")'.dependencies]
+linux-embedded-hal = { version = "0.5", default-features = false, features = ["gpio_cdev", "spi"] }
+mipidsi = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+png = "0.17"
