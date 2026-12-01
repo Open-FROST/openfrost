@@ -7,7 +7,11 @@
 
 pub mod board;
 pub mod entry;
+#[cfg(target_os = "linux")]
+pub mod hardware;
 pub mod input;
 pub mod screen;
+pub mod serial;
+pub mod serve;
 pub mod startup;
 pub mod ui;
