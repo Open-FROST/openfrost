@@ -458,6 +458,7 @@ checksum = "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
 [[package]]
 name = "frost_backup"
 version = "0.1.0"
+source = "git+https://github.com/ostermayer/frostsnap?rev=ebb5996af7b193a025e74a2ad8549e60f7732b98#ebb5996af7b193a025e74a2ad8549e60f7732b98"
 dependencies = [
  "bincode",
  "rand_core",
@@ -468,6 +469,7 @@ dependencies = [
 [[package]]
 name = "frostsnap_comms"
 version = "0.1.0"
+source = "git+https://github.com/ostermayer/frostsnap?rev=ebb5996af7b193a025e74a2ad8549e60f7732b98#ebb5996af7b193a025e74a2ad8549e60f7732b98"
 dependencies = [
  "bincode",
  "frostsnap_core",
@@ -481,6 +483,7 @@ dependencies = [
 [[package]]
 name = "frostsnap_coordinator"
 version = "0.1.0"
+source = "git+https://github.com/ostermayer/frostsnap?rev=ebb5996af7b193a025e74a2ad8549e60f7732b98#ebb5996af7b193a025e74a2ad8549e60f7732b98"
 dependencies = [
  "anyhow",
  "bdk_chain",
@@ -513,6 +516,7 @@ dependencies = [
 [[package]]
 name = "frostsnap_core"
 version = "0.1.0"
+source = "git+https://github.com/ostermayer/frostsnap?rev=ebb5996af7b193a025e74a2ad8549e60f7732b98#ebb5996af7b193a025e74a2ad8549e60f7732b98"
 dependencies = [
  "bincode",
  "bitcoin",
@@ -533,6 +537,7 @@ dependencies = [
 [[package]]
 name = "frostsnap_macros"
 version = "0.0.1"
+source = "git+https://github.com/ostermayer/frostsnap?rev=ebb5996af7b193a025e74a2ad8549e60f7732b98#ebb5996af7b193a025e74a2ad8549e60f7732b98"
 dependencies = [
  "proc-macro2",
  "quote",

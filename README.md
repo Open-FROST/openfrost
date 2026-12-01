@@ -41,7 +41,7 @@ Next:
 - a fresh nonce stream on every start, which needs a change upstream first ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)). Until then, never restore or copy a signer's state;
 - joining wallets remotely, once Frostsnap's Nostr-based remote protocol settles ([frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509)).
 
-The workspace builds against a local checkout of that branch, at `ebb5996`, until it moves to a pinned git revision.
+The workspace depends on that branch, pinned at `ebb5996`, until it lands upstream.
 
 ## License
 
