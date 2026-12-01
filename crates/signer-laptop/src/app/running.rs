@@ -33,8 +33,9 @@ pub(super) struct Running<T: Transport + Send + 'static> {
     socket: Socket<T>,
     home: HomeView,
     prompt: PromptView,
+    /// When the user last did anything in the window. Only the user counts: the app sending
+    /// prompts must not keep an unattended signer unlocked.
     last_used: Instant,
-    last_screen: u64,
 }
 
 impl<T: Transport + Send + 'static> Running<T> {
@@ -43,7 +44,7 @@ impl<T: Transport + Send + 'static> Running<T> {
     where
         P: Ports<Port = T>,
     {
-        let (cable, socket) = Cable::new();
+        let (cable, socket) = Cable::new(waker(ctx));
         let prompts = Prompts::new(waker(ctx));
         let engine = Engine::start(cable, opened.signer, prompts.clone(), waker(ctx));
         let home = HomeView {
@@ -51,7 +52,6 @@ impl<T: Transport + Send + 'static> Running<T> {
             ..HomeView::default()
         };
         let mut running = Running {
-            last_screen: prompts.shown().number,
             engine,
             prompts,
             socket,
@@ -66,11 +66,6 @@ impl<T: Transport + Send + 'static> Running<T> {
     pub(super) fn tick(&mut self, idle_lock: Duration, ctx: &Context) -> Option<Stop> {
         if self.engine.has_ended() {
             return Some(Stop::Ended);
-        }
-        let screen = self.prompts.shown().number;
-        if screen != self.last_screen {
-            self.last_screen = screen;
-            self.last_used = Instant::now();
         }
         let idle = self.last_used.elapsed();
         if idle >= idle_lock {

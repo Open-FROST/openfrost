@@ -2,7 +2,7 @@
 
 use frost_backup::bip39_words::{is_valid_bip39_word, words_with_prefix};
 use frost_backup::{ShareBackup, ShareBackupError, NUM_WORDS};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// How many completions show under the word being typed.
 pub const MAX_SUGGESTIONS: usize = 6;
@@ -64,7 +64,7 @@ impl BackupEntry {
     /// The backup, or what is wrong with it, in words the user can act on.
     pub fn backup(&self) -> Result<ShareBackup, String> {
         let index = self.share_index().ok_or(SHARE_NUMBER)?;
-        let typed: Vec<String> = (0..NUM_WORDS).map(|word| self.typed(word)).collect();
+        let typed: Vec<Zeroizing<String>> = (0..NUM_WORDS).map(|word| self.typed(word)).collect();
         let words: [&str; NUM_WORDS] = core::array::from_fn(|word| typed[word].as_str());
         ShareBackup::from_words(index, words).map_err(explain)
     }
@@ -83,9 +83,9 @@ impl BackupEntry {
             .ok()
     }
 
-    /// The word as the list spells it.
-    fn typed(&self, word: usize) -> String {
-        self.words[word].trim().to_uppercase()
+    /// The word as the list spells it. A copy of a secret, so it is wiped once used.
+    fn typed(&self, word: usize) -> Zeroizing<String> {
+        Zeroizing::new(self.words[word].trim().to_uppercase())
     }
 }
 

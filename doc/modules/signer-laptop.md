@@ -35,10 +35,14 @@ window thread (egui)                       session thread (Engine)
   buttons are disabled. Its widgets live under an id made from the screen's number, focus is
   dropped when a new screen comes up, and egui's copies of typed words (text-edit undo history)
   are removed when it goes.
-- No button is a default, so Enter does nothing on a prompt. In the word picker, Enter takes the
-  only completion and moves to the next word.
+- No button is a default, so Enter does nothing on a prompt until the user moves to a button
+  with Tab; keyboard users need that. Focus never carries to the next prompt. In the word picker,
+  Enter takes the only completion and moves to the next word, and is used up there.
 - `boxed` shows every string a prompt got from the app: made inert, in a frame of its own, in
-  monospace. Backup words are labels that can't be selected.
+  monospace. Inert keeps one combining mark per character: a pile of them draws far above and
+  below its line. Backup words are labels that can't be selected.
+- Locking, or a session that ends, drops egui's state for every text field, and `PromptView`
+  wipes its typed words when dropped.
 - `home` is drawn from `HomeView` and the engine's status, and returns an action; `Running` acts
   on it.
 
@@ -48,7 +52,7 @@ window thread (egui)                       session thread (Engine)
   go nowhere. A port that fails is dropped and the failure is reported through the `Socket`; the
   session carries on.
 - The window plugs a port in through the `Socket`; the cable takes it up before its next read or
-  write.
+  write, and clears any failure the old port reported meanwhile. A failure wakes the window.
 - It writes the reset signal (`0x03`) to each port it takes up and each it lets go of, including
   when it is dropped. A serial adapter never goes away the way a USB signer does, so without it
   the app would keep waiting on a session that ended at a lock or a crash.
@@ -60,7 +64,8 @@ window thread (egui)                       session thread (Engine)
 - `SerialLink` opens a port exclusively at 19200 8N1, no flow control. A read that times out is
   zero bytes; a read that returns zero bytes is a port that's gone.
 - The last port is remembered in `<state dir>.port`, beside the state directory, not in it:
-  everything in a state directory is sealed. An erase leaves it, so the signer that takes the
+  everything in a state directory is sealed. `main` makes the state path absolute first, and
+  refuses one ending in `..`, so the file always lands beside it. An erase leaves it, so the signer that takes the
   erased one's place opens the same port.
 
 ## State (`state.rs`)
@@ -77,6 +82,7 @@ window thread (egui)                       session thread (Engine)
   and ends. The window asks for a device password for the new signer, which opens the remembered
   port again, with a new device id.
 - The session fails (storage): the window goes back to the unlock screen and says why.
-- The idle lock counts input in the window and new prompts as use.
+- The idle lock counts only input in the window. Prompts from the app don't count, or an app
+  sending them could keep an unattended signer unlocked.
 - Characters egui's default fonts can't draw show as tofu boxes; the replacement mark `◊` is
   drawn by them in every family.

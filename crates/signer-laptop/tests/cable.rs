@@ -5,6 +5,7 @@ use signer_core::transport::Transport;
 use signer_laptop::cable::Cable;
 use std::collections::VecDeque;
 use std::io;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -17,6 +18,8 @@ struct Line {
     written: Vec<u8>,
     to_read: VecDeque<u8>,
     broken: bool,
+    /// Something the user does while the cable is reading this port.
+    meanwhile: Option<Box<dyn FnOnce() + Send>>,
 }
 
 /// A port whose line the test holds the other end of.
@@ -37,6 +40,8 @@ impl FakePort {
 
 impl Transport for FakePort {
     fn read(&mut self, buf: &mut [u8], _: Duration) -> io::Result<usize> {
+        let meanwhile = self.0.lock().unwrap().meanwhile.take();
+        meanwhile.into_iter().for_each(|act| act());
         let mut line = self.0.lock().unwrap();
         if line.broken {
             return Err(io::Error::new(io::ErrorKind::BrokenPipe, "unplugged"));
@@ -66,7 +71,7 @@ fn read(cable: &mut Cable<FakePort>) -> Vec<u8> {
 
 #[test]
 fn with_no_port_reads_wait_and_writes_go_nowhere() {
-    let (mut cable, socket) = Cable::<FakePort>::new();
+    let (mut cable, socket) = Cable::<FakePort>::new(|| {});
     let started = Instant::now();
     let mut buf = [0u8; 8];
     assert_eq!(cable.read(&mut buf, Duration::from_millis(20)).unwrap(), 0);
@@ -77,7 +82,7 @@ fn with_no_port_reads_wait_and_writes_go_nowhere() {
 
 #[test]
 fn a_port_gets_the_reset_signal_before_anything_else() {
-    let (mut cable, socket) = Cable::new();
+    let (mut cable, socket) = Cable::new(|| {});
     let port = FakePort::default();
     socket.plug(port.clone());
     port.arrives(b"hello");
@@ -89,7 +94,7 @@ fn a_port_gets_the_reset_signal_before_anything_else() {
 
 #[test]
 fn changing_ports_resets_both() {
-    let (mut cable, socket) = Cable::new();
+    let (mut cable, socket) = Cable::new(|| {});
     let (first, second) = (FakePort::default(), FakePort::default());
     socket.plug(first.clone());
     read(&mut cable);
@@ -103,7 +108,7 @@ fn changing_ports_resets_both() {
 
 #[test]
 fn a_port_that_fails_is_dropped_and_the_window_hears_why() {
-    let (mut cable, socket) = Cable::new();
+    let (mut cable, socket) = Cable::new(|| {});
     let port = FakePort::default();
     socket.plug(port.clone());
     read(&mut cable);
@@ -120,9 +125,44 @@ fn a_port_that_fails_is_dropped_and_the_window_hears_why() {
     assert_eq!(again.written(), [RESET]);
 }
 
+/// The user plugs in a new port while the old one is failing: the old failure doesn't stick to
+/// the new port.
+#[test]
+fn a_failure_from_the_port_before_doesnt_outlive_the_new_one() {
+    let (mut cable, socket) = Cable::new(|| {});
+    let (old, new) = (FakePort::default(), FakePort::default());
+    socket.plug(old.clone());
+    read(&mut cable);
+    let (plugging, replacement) = (socket.clone(), new.clone());
+    old.0.lock().unwrap().meanwhile = Some(Box::new(move || plugging.plug(replacement)));
+    old.unplug();
+
+    read(&mut cable);
+    cable.write_all(b"x").unwrap();
+    assert_eq!(socket.failure(), None);
+    assert_eq!(new.written(), [RESET, b'x']);
+}
+
+#[test]
+fn a_failing_port_wakes_the_window() {
+    let woken = Arc::new(AtomicUsize::new(0));
+    let counter = woken.clone();
+    let (mut cable, socket) = Cable::new(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+    let port = FakePort::default();
+    socket.plug(port.clone());
+    read(&mut cable);
+    assert_eq!(woken.load(Ordering::SeqCst), 0);
+
+    port.unplug();
+    read(&mut cable);
+    assert_eq!(woken.load(Ordering::SeqCst), 1);
+}
+
 #[test]
 fn a_port_that_fails_writing_is_dropped_too() {
-    let (mut cable, socket) = Cable::new();
+    let (mut cable, socket) = Cable::new(|| {});
     let port = FakePort::default();
     socket.plug(port.clone());
     read(&mut cable);
@@ -134,7 +174,7 @@ fn a_port_that_fails_writing_is_dropped_too() {
 
 #[test]
 fn letting_go_of_the_cable_resets_its_port() {
-    let (mut cable, socket) = Cable::new();
+    let (mut cable, socket) = Cable::new(|| {});
     let port = FakePort::default();
     socket.plug(port.clone());
     read(&mut cable);

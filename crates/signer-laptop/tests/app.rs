@@ -6,9 +6,14 @@
 #[path = "../../signer-core/tests/common/wire.rs"]
 mod wire;
 
+use eframe::egui::text_edit::TextEditState;
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
-use frostsnap_coordinator::frostsnap_core::DeviceId;
+use frostsnap_coordinator::frostsnap_comms::{CoordinatorSendBody, DeviceName};
+use frostsnap_coordinator::frostsnap_core::message::{
+    CoordinatorRestoration, CoordinatorToDeviceMessage,
+};
+use frostsnap_coordinator::frostsnap_core::{DeviceId, EnterPhysicalId};
 use frostsnap_coordinator::{DeviceChange, UsbSerialManager};
 use signer_laptop::app::App;
 use signer_laptop::ports::{self, PortInfo, Ports};
@@ -21,6 +26,7 @@ use wire::{FakeSerial, SignerEnd, Wire};
 const PASSWORD: &str = "device password";
 const PORT: &str = "/dev/cu.usbserial-A10";
 const PATIENCE: Duration = Duration::from_secs(15);
+const LONG: Duration = Duration::from_secs(600);
 
 /// The laptop's serial ports: one adapter, on the in-memory cable.
 struct FakePorts(Wire);
@@ -102,8 +108,7 @@ fn until_shows(harness: &mut Harness<App<FakePorts>>, text: &str, mut also: impl
     }
 }
 
-// Clicks and typing step the window rather than run it until it settles: a spinner turns while
-// the device password is in use.
+// These step the window rather than run it until it settles: a spinner turns while unlocking.
 fn type_into(harness: &mut Harness<App<FakePorts>>, label: &str, text: &str) {
     harness.get_by_label(label).click();
     harness.step();
@@ -121,8 +126,6 @@ fn unlock(harness: &mut Harness<App<FakePorts>>, password: &str) {
     type_into(harness, "Device password", password);
     click(harness, "Unlock");
 }
-
-const LONG: Duration = Duration::from_secs(600);
 
 #[test]
 fn a_new_signer_takes_its_device_password_twice_then_its_port() {
@@ -197,11 +200,48 @@ fn left_alone_it_locks_itself() {
     assert!(shows(&harness, "Unlock this signer"));
 }
 
-fn connected(changes: &[DeviceChange]) -> Option<DeviceId> {
-    changes.iter().find_map(|change| match change {
-        DeviceChange::Connected { id, .. } => Some(*id),
-        _ => None,
-    })
+/// An app that keeps sending things must not keep an unattended signer unlocked.
+#[test]
+fn only_the_user_keeps_it_unlocked() {
+    let laptop = Laptop::with_signer();
+    let mut harness = laptop.window(Duration::from_millis(300));
+    let mut app = UsbSerialManager::new(Box::new(FakeSerial::new(&laptop.wire)));
+    unlock(&mut harness, PASSWORD);
+    let id = app_finds_a_signer(&mut harness, &mut app);
+    let name = DeviceName::try_from("Vault").unwrap();
+
+    until_shows(&mut harness, "Locked after a while without use.", || {
+        app.usb_sender().update_name_preview(id, name.clone());
+        app.poll_ports();
+    });
+}
+
+/// Locking drops a half-typed backup with everything egui kept of it.
+#[test]
+fn locking_forgets_backup_words_half_typed() {
+    let laptop = Laptop::with_signer();
+    let mut harness = laptop.window(LONG);
+    let mut app = UsbSerialManager::new(Box::new(FakeSerial::new(&laptop.wire)));
+    unlock(&mut harness, PASSWORD);
+    let id = app_finds_a_signer(&mut harness, &mut app);
+    let restore = CoordinatorRestoration::EnterPhysicalBackup {
+        enter_physical_id: EnterPhysicalId([1; 16]),
+    };
+    let restore = CoordinatorToDeviceMessage::Restoration(restore);
+    laptop
+        .wire
+        .app_sends(id, CoordinatorSendBody::Core(restore));
+    until_shows(&mut harness, "Restore a share from its backup", || {
+        app.poll_ports();
+    });
+    harness.run_steps(4);
+    type_into(&mut harness, "Word 1", "miss");
+    let field = harness.ctx.memory(|memory| memory.focused()).unwrap();
+    assert!(TextEditState::load(&harness.ctx, field).is_some());
+
+    click(&mut harness, "Lock");
+    assert!(shows(&harness, "Unlock this signer"));
+    assert!(TextEditState::load(&harness.ctx, field).is_none());
 }
 
 /// Runs the window and the app until the app connects to a signer, and returns its id.
@@ -212,8 +252,10 @@ fn app_finds_a_signer(
     let started = Instant::now();
     loop {
         assert!(started.elapsed() < PATIENCE, "the app found no signer");
-        if let Some(id) = connected(&app.poll_ports()) {
-            return id;
+        for change in app.poll_ports() {
+            if let DeviceChange::Connected { id, .. } = change {
+                return id;
+            }
         }
         harness.step();
         std::thread::sleep(Duration::from_millis(5));

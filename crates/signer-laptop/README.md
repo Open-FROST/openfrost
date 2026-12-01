@@ -36,8 +36,8 @@ OpenGL, which every desktop has.
 2. **Unlock** at every start, with the device password.
 3. **Home**: the signer's name and short id, whether the Frostsnap app is connected, and the
    cable's port. Pick the port once; the signer opens it again at every unlock. **Lock** stops
-   the signer and asks for the device password again. It locks by itself after 10 minutes
-   without use.
+   the signer and asks for the device password again. It locks by itself after 10 minutes with
+   no input on the laptop; requests from the app don't count, so they can't keep it unlocked.
 4. **Prompts**, when the app asks for something. Nothing happens until you answer on the laptop:
    - **Check the new wallet:** its name, how many signers must sign, and the check code to
      compare with the app and every other signer.
@@ -49,10 +49,14 @@ OpenGL, which every desktop has.
      from the word list: type a few letters and pick the word, or press Enter when one fits.
    - **Erase this signer?**: type its name to confirm.
 
-Every prompt that asks something has Cancel. When the app cancels, the prompt goes away. Buttons work only once a
-prompt has been up for 0.6 s, and Enter presses none of them, so a click or key meant for the
-screen before can't answer it. Text from the app is shown inert, in a box: characters that could
-start a line, hide text or reorder it show as `◊`.
+Every prompt that asks something has Cancel. When the app cancels, the prompt goes away. Buttons
+work only once a prompt has been up for 0.6 s, so a click or key meant for the screen before can't
+answer it. No button is a default: Enter presses one only after you move to it with Tab, and a new
+prompt never keeps that focus. Text from the app is shown inert, in a box: characters that could
+start a line, hide text, reorder it or draw over other lines (a pile of accents on one letter)
+show as `◊`. Locking forgets anything half typed.
+
+
 
 ## The cable
 
@@ -115,7 +119,8 @@ Machine. On Linux, exclude `~/.local/share/openfrost-signer` from your backup to
   in-memory serial line (`end_to_end.rs`), and the whole window, from the device password to the
   app connecting and an erase (`app.rs`);
 - every prompt on screen with `egui_kittest`, clicked and typed into by accessible name
-  (`screens.rs`): arming, Enter, inert text, the word picker, and a name for every control;
+  (`screens.rs`, `backup_screens.rs`): arming, focus and Enter, inert text and what it paints,
+  the word picker, and a name for every control;
 - the parts on their own: the cable's reset signal, answers counted once and only for their
   screen, word completion, port listing, the state directory and the serial link over a
   pseudo-terminal.

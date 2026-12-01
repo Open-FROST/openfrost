@@ -49,25 +49,14 @@ pub fn setup(
     intro(ui, notice);
     ui.add(Label::new(PASSWORD_NOTE).wrap());
     ui.add_space(GAP);
-    field(
-        ui,
-        "Choose a device password",
-        Id::unique(PASSWORD),
-        &mut form.password,
-        busy,
-    );
-    let again = field(
-        ui,
-        "Type it again",
-        Id::unique(AGAIN),
-        &mut form.again,
-        busy,
-    );
-    let entered = again && ui.input(|input| input.key_pressed(Key::Enter));
+    let first = ("Choose a device password", Id::unique(PASSWORD));
+    field(ui, first, &mut form.password, busy);
+    let again = ("Type it again", Id::unique(AGAIN));
+    let entered = field(ui, again, &mut form.again, busy);
     let submitted = submit(ui, "Create signer", busy, form.problem.as_deref()) || entered;
     let password = submitted.then(|| form.new_password()).flatten()?;
-    forget_text(ui, Id::unique(PASSWORD));
-    forget_text(ui, Id::unique(AGAIN));
+    forget_text(ui, first.1);
+    forget_text(ui, again.1);
     Some(password)
 }
 
@@ -80,19 +69,14 @@ pub fn unlock(
 ) -> Option<Zeroizing<String>> {
     ui.heading("Unlock this signer");
     intro(ui, notice);
-    let entered = field(
-        ui,
-        "Device password",
-        Id::unique(PASSWORD),
-        &mut form.password,
-        busy,
-    ) && ui.input(|input| input.key_pressed(Key::Enter));
+    let only = ("Device password", Id::unique(PASSWORD));
+    let entered = field(ui, only, &mut form.password, busy);
     let submitted = submit(ui, "Unlock", busy, form.problem.as_deref()) || entered;
     if !submitted || form.password.is_empty() {
         return None;
     }
     form.problem = None;
-    forget_text(ui, Id::unique(PASSWORD));
+    forget_text(ui, only.1);
     Some(form.take())
 }
 
@@ -104,13 +88,13 @@ fn intro(ui: &mut Ui, notice: Option<&str>) {
     }
 }
 
-/// A password field and its label. Returns whether the user just left it.
-fn field(ui: &mut Ui, label: &str, id: Id, text: &mut String, busy: bool) -> bool {
+/// A password field and its label. Returns whether the user pressed Enter in it.
+fn field(ui: &mut Ui, (label, id): (&str, Id), text: &mut String, busy: bool) -> bool {
     let label = ui.label(label);
     let edit = TextEdit::singleline(text).id(id).password(true);
     let response = ui.add_enabled(!busy, edit).labelled_by(label.id);
     ui.add_space(GAP);
-    response.lost_focus()
+    response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter))
 }
 
 fn submit(ui: &mut Ui, text: &str, busy: bool, failed: Option<&str>) -> bool {
