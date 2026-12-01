@@ -37,10 +37,9 @@ fn keygen_2_of_3_with_two_stand_ins() {
         Some(DeviceSendBody::SetName { name }) if name.as_str() == "Pi"
     ));
 
-    let restarted = common::reopen_signer(&setup.path, &setup.ui);
-    assert!(
-        matches!(restarted.greeting(), DeviceSendBody::SetName { name } if name.as_str() == "Pi")
-    );
+    setup.net.restart_ours(&setup.path, &setup.ui);
+    let greeting = setup.net.ours().greeting();
+    assert!(matches!(greeting, DeviceSendBody::SetName { name } if name.as_str() == "Pi"));
 }
 
 /// The code the app shows: the first four bytes of the keygen's session hash.

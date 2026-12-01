@@ -129,6 +129,7 @@ fn restore_from_backup_then_sign() {
     let checked = task.check(master_appkey, purpose()).unwrap();
     let signatures = setup.net.signatures.get(&session).expect("signed");
     assert!(checked.verify_final_signatures(&Schnorr::<sha2::Sha256>::verify_only(), signatures));
+    setup.net.stop_ours();
     assert_backup_not_on_disk(&setup, &backup);
 }
 
@@ -162,6 +163,7 @@ fn deny_means_no_backup_saved() {
     assert_eq!(setup.ui.shown().last(), Some(&Shown::Dismiss));
     assert!(!sent_physical_entered(&setup.net));
     assert!(setup.net.entered_backups().is_empty());
+    setup.net.stop_ours();
     let state = StateDir::open(&setup.path, common::PASSWORD).unwrap();
     assert!(state.records().iter().all(|r| matches!(r, Record::Name(_))));
 }

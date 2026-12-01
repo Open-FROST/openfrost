@@ -94,6 +94,7 @@ fn unlock(path: &Path, lines: &Lines) -> Result<StateDir> {
         match StateDir::open(path, &read_password(lines, "Device password: ")?) {
             Ok(state) => return Ok(state),
             Err(OpenError::WrongPassword) => say("Wrong device password."),
+            Err(e @ (OpenError::InUse | OpenError::Io(_))) => bail!("{e}."),
             Err(e) => bail!("{e}. Restore the shares from their backup words onto a new signer."),
         }
     }

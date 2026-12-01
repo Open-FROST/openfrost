@@ -281,3 +281,24 @@ fn a_missing_file_is_corrupt() {
         assert_eq!(corrupt_file(open_fully(&path)), file);
     }
 }
+
+/// Two signers running on one state directory would sign from the same nonces.
+#[test]
+fn a_state_dir_opens_in_one_place_at_a_time() {
+    let parent = tempfile::tempdir().unwrap();
+    let (path, state) = new_state(&parent);
+    let slots = state.nonce_slots().unwrap();
+    assert!(matches!(
+        StateDir::open(&path, PASSWORD),
+        Err(OpenError::InUse)
+    ));
+    assert!(signer_core::storage::erase_dir(&path).is_err());
+
+    drop(state);
+    assert!(
+        matches!(StateDir::open(&path, PASSWORD), Err(OpenError::InUse)),
+        "the nonce slots still hold it"
+    );
+    drop(slots);
+    StateDir::open(&path, PASSWORD).unwrap();
+}

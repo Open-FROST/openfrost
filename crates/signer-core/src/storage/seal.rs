@@ -10,6 +10,7 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use rand::{CryptoRng, RngCore};
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
@@ -39,12 +40,11 @@ pub(super) struct Header {
 }
 
 impl Header {
-    /// A header for a new directory, with a fresh salt, and the sealer it gives.
+    /// A header for a new directory, with a fresh salt, and the sealing key it gives.
     pub(super) fn create(
-        dir: &Path,
         password: &str,
         rng: &mut (impl RngCore + CryptoRng),
-    ) -> io::Result<(Self, Sealer)> {
+    ) -> (Self, SealingKey) {
         let mut salt = [0u8; SALT_LEN];
         rng.fill_bytes(&mut salt);
         let mut header = Header {
@@ -56,21 +56,21 @@ impl Header {
         };
         let (key, check) = header.derive(password);
         header.check = check;
-        Ok((header, Sealer::new(dir, key)))
+        (header, key)
     }
 
-    /// The sealer for `password`, or `WrongPassword`.
-    pub(super) fn unlock(&self, dir: &Path, password: &str) -> Result<Sealer, OpenError> {
+    /// The sealing key for `password`, or `WrongPassword`.
+    pub(super) fn unlock(&self, password: &str) -> Result<SealingKey, OpenError> {
         let (key, check) = self.derive(password);
         // Anyone holding the header can test passwords against it offline anyway, at Argon2's
         // cost, so the comparison has nothing to hide.
         if check != self.check {
             return Err(OpenError::WrongPassword);
         }
-        Ok(Sealer::new(dir, key))
+        Ok(key)
     }
 
-    fn derive(&self, password: &str) -> (Zeroizing<[u8; KEY_LEN]>, [u8; CHECK_LEN]) {
+    fn derive(&self, password: &str) -> (SealingKey, [u8; CHECK_LEN]) {
         let params = Params::new(
             self.memory_kib,
             self.passes,
@@ -127,17 +127,22 @@ impl Header {
     }
 }
 
+pub(super) type SealingKey = Zeroizing<[u8; KEY_LEN]>;
+
 /// Seals and opens the files of one state directory under its key.
 pub(crate) struct Sealer {
     dir: PathBuf,
     cipher: ChaCha20Poly1305,
+    /// Held for as long as anything can write to the directory: one signer per directory.
+    _lock: File,
 }
 
 impl Sealer {
-    fn new(dir: &Path, key: Zeroizing<[u8; KEY_LEN]>) -> Self {
+    pub(super) fn new(dir: &Path, key: SealingKey, lock: File) -> Self {
         Sealer {
             dir: dir.to_path_buf(),
             cipher: ChaCha20Poly1305::new(Key::from_slice(key.as_ref())),
+            _lock: lock,
         }
     }
 

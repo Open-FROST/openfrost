@@ -28,6 +28,7 @@ use signer_core::flows::{Action, Flows};
 use signer_core::prf::DeviceSecret;
 use signer_core::ui::BackupWords;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::Path;
 
 /// The key the app encrypts its share of the wallet's secrets under.
 pub const APP_KEY: SymmetricKey = SymmetricKey([42; 32]);
@@ -41,7 +42,8 @@ enum Msg {
 pub struct Net {
     pub app: FrostCoordinator,
     pub stand_ins: BTreeMap<DeviceId, FrostSigner>,
-    pub ours: Flows<ScriptedUi>,
+    /// Our signer; `None` only while it restarts.
+    ours: Option<Flows<ScriptedUi>>,
     pub our_id: DeviceId,
     pub rng: ChaCha20Rng,
     queue: VecDeque<Msg>,
@@ -71,7 +73,7 @@ impl Net {
             app: FrostCoordinator::new(),
             stand_ins,
             our_id: ours.device_id(),
-            ours,
+            ours: Some(ours),
             rng,
             queue: VecDeque::new(),
             ours_sent: vec![],
@@ -84,13 +86,29 @@ impl Net {
         }
     }
 
+    pub fn ours(&mut self) -> &mut Flows<ScriptedUi> {
+        self.ours.as_mut().expect("our signer is running")
+    }
+
+    /// Stops our signer, letting go of its state directory.
+    pub fn stop_ours(&mut self) {
+        self.ours = None;
+    }
+
+    /// Stops our signer, then starts it again from what is on disk at `path`, as a process
+    /// restart would. The old one goes first: it holds the state directory's lock.
+    pub fn restart_ours(&mut self, path: &Path, ui: &ScriptedUi) {
+        self.ours = None;
+        self.ours = Some(super::reopen_signer(path, ui));
+    }
+
     pub fn stand_in_ids(&self) -> Vec<DeviceId> {
         self.stand_ins.keys().copied().collect()
     }
 
     /// Sends `body` straight to our signer, as the app's comms layer does for non-core bodies.
     pub fn tell_ours(&mut self, body: CoordinatorSendBody) {
-        let actions = self.ours.handle(body).unwrap();
+        let actions = self.ours().handle(body).unwrap();
         self.take_actions(actions);
         self.run();
     }
@@ -108,10 +126,10 @@ impl Net {
             while let Some(msg) = self.queue.pop_front() {
                 self.deliver(msg);
             }
-            if !self.ours.ui().will_answer() {
+            if !self.ours().ui().will_answer() {
                 return;
             }
-            let answered = self.ours.poll_ui().unwrap();
+            let answered = self.ours().poll_ui().unwrap();
             self.take_actions(answered);
         }
     }
@@ -189,7 +207,7 @@ impl Net {
             Msg::ToDevice(to, message) if to == self.our_id => {
                 self.note_nonce_asked(&message);
                 let actions = self
-                    .ours
+                    .ours()
                     .handle(CoordinatorSendBody::Core(message))
                     .unwrap();
                 self.take_actions(actions);

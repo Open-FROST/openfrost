@@ -53,8 +53,9 @@ impl StateDir {
         rng: &mut (impl RngCore + CryptoRng),
     ) -> io::Result<Self> {
         create_private_dir(path)?;
-        let (header, sealer) = Header::create(path, password, rng)?;
+        let (header, key) = Header::create(password, rng);
         write_atomic(path, HEADER_FILE, &header.to_bytes())?;
+        let sealer = Sealer::new(path, key, lock(path).map_err(as_io)?);
         let secret = DeviceSecret::random(rng);
         sealer.write(SECRET_FILE, secret.as_bytes())?;
         let sealer = Arc::new(sealer);
@@ -72,9 +73,10 @@ impl StateDir {
     /// Unlocks the state directory at `path`. Any file that doesn't open as written makes the
     /// whole directory `Corrupt`: nothing is ever half-loaded.
     pub fn open(path: &Path, password: &str) -> Result<Self, OpenError> {
+        let lock = lock(path)?;
         let header_bytes = fs::read(path.join(HEADER_FILE))?;
         let header = Header::from_bytes(&header_bytes).ok_or(OpenError::corrupt(HEADER_FILE))?;
-        let sealer = Arc::new(header.unlock(path, password)?);
+        let sealer = Arc::new(Sealer::new(path, header.unlock(password)?, lock));
         let secret_bytes = sealer.read(SECRET_FILE)?;
         let secret_bytes: [u8; DEVICE_SECRET_LEN] = secret_bytes
             .as_slice()
@@ -117,13 +119,37 @@ impl StateDir {
     /// Erases the signer: overwrites every file, then removes the directory. Its device secret
     /// goes with it, so its device id can never come back.
     pub fn wipe(self) -> io::Result<()> {
-        erase_dir(self.path())
+        erase_files(self.path())
     }
 }
 
 /// Erases the state directory at `path` without unlocking it, for a signer whose device
-/// password is lost: overwrites every file, then removes the directory.
+/// password is lost: overwrites every file, then removes the directory. Refused while a signer
+/// has the directory open.
 pub fn erase_dir(path: &Path) -> io::Result<()> {
+    let _lock = lock(path).map_err(as_io)?;
+    erase_files(path)
+}
+
+fn as_io(e: OpenError) -> io::Error {
+    match e {
+        OpenError::Io(e) => e,
+        other => io::Error::new(io::ErrorKind::ResourceBusy, other.to_string()),
+    }
+}
+
+/// Takes the directory's lock, held on its `header` while a signer has it open, so two signers
+/// never run on one directory and sign from the same nonces.
+fn lock(path: &Path) -> Result<File, OpenError> {
+    let header = File::open(path.join(HEADER_FILE))?;
+    match header.try_lock() {
+        Ok(()) => Ok(header),
+        Err(fs::TryLockError::WouldBlock) => Err(OpenError::InUse),
+        Err(fs::TryLockError::Error(e)) => Err(OpenError::Io(e)),
+    }
+}
+
+fn erase_files(path: &Path) -> io::Result<()> {
     // The secret first, so the signer's identity is gone even if the rest is interrupted.
     overwrite_and_remove(&path.join(SECRET_FILE))?;
     for entry in fs::read_dir(path)? {
@@ -137,6 +163,8 @@ pub fn erase_dir(path: &Path) -> io::Result<()> {
 #[derive(Debug)]
 pub enum OpenError {
     WrongPassword,
+    /// Another signer has the directory open.
+    InUse,
     /// `file` was changed, cut short or replaced since this signer wrote it.
     Corrupt {
         file: String,
@@ -160,6 +188,7 @@ impl core::fmt::Display for OpenError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             OpenError::WrongPassword => write!(f, "wrong device password"),
+            OpenError::InUse => write!(f, "another signer has this state directory open"),
             OpenError::Corrupt { file } => write!(f, "the state file {file:?} is damaged"),
             OpenError::Io(e) => write!(f, "couldn't read the state directory: {e}"),
         }

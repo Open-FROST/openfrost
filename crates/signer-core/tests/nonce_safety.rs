@@ -45,7 +45,7 @@ fn reused(asked: &[(SignSessionId, NonceStreamId, u32)]) -> Vec<(NonceStreamId, 
 /// Our signer started again from what is on disk at `path`, and the app reconnecting to it:
 /// on connect the app tops up every signer's nonces.
 fn restart_ours(setup: &mut Setup, path: &Path) {
-    setup.net.ours = common::reopen_signer(path, &setup.ui);
+    setup.net.restart_ours(path, &setup.ui);
     let signers = signers(&setup.net);
     setup.net.replenish_nonces(&signers);
 }
@@ -69,7 +69,7 @@ fn crash_between_slot_write_and_send_is_safe() {
     let signers = signers(&setup.net);
     let session = setup.net.sign(wallet, test_message("first"), &signers);
     setup.ui.press(Answer::Confirm);
-    let lost = setup.net.ours.poll_ui().unwrap();
+    let lost = setup.net.ours().poll_ui().unwrap();
     assert!(matches!(&lost[..], [Action::Send(_)]), "the share was made");
     // The process dies here: the slot is on disk, the share never left.
     let path = setup.path.clone();
