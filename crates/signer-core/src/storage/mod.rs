@@ -160,7 +160,12 @@ impl StateDir {
 /// password is lost: overwrites every file, then removes the directory. Refused while a signer
 /// has the directory open.
 pub fn erase_dir(path: &Path) -> io::Result<()> {
-    let _lock = lock(path).map_err(as_io)?;
+    // A directory cut short before its header has no lock to take, and no signer can open it.
+    let _lock = match lock(path) {
+        Ok(lock) => Some(lock),
+        Err(OpenError::Corrupt { .. }) => None,
+        Err(e) => return Err(as_io(e)),
+    };
     erase_files(path)
 }
 
@@ -174,7 +179,15 @@ fn as_io(e: OpenError) -> io::Error {
 /// Takes the directory's lock, held on its `header` while a signer has it open, so two signers
 /// never run on one directory and sign from the same nonces.
 fn lock(path: &Path) -> Result<File, OpenError> {
-    let header = File::open(path.join(HEADER_FILE))?;
+    let header = match File::open(path.join(HEADER_FILE)) {
+        Ok(header) => header,
+        // The header is the first file written when a signer is made: a directory without one
+        // was cut short before anything else was written to it.
+        Err(e) if e.kind() == io::ErrorKind::NotFound && path.is_dir() => {
+            return Err(OpenError::corrupt(HEADER_FILE))
+        }
+        Err(e) => return Err(e.into()),
+    };
     match header.try_lock() {
         Ok(()) => Ok(header),
         Err(fs::TryLockError::WouldBlock) => Err(OpenError::InUse),

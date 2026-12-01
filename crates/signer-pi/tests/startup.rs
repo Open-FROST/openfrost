@@ -108,3 +108,21 @@ fn b_with_nothing_typed_offers_an_erase_and_b_goes_back() {
     let state = startup::unlock_or_create(&mut b.ui, &path, &ours()).unwrap();
     assert_eq!(id(&state), made, "not erased");
 }
+
+/// Setup cut short by a power cut, before the header was written: the card is offered for
+/// erasing, and a new signer set up.
+#[test]
+fn a_setup_cut_short_can_be_erased_for_a_new_signer() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("signer");
+    std::fs::create_dir(&path).unwrap();
+
+    let mut b = board();
+    b.hand.taps(&AB);
+    b.hand.then_hold(A, ERASE_HOLD + Duration::from_millis(300));
+    b.hand.taps(&[A]);
+    b.hand.taps(&AB);
+    b.hand.taps(&AB);
+    drop(startup::unlock_or_create(&mut b.ui, &path, &ours()).unwrap());
+    StateDir::open_bound(&path, "ab", &ours()).unwrap();
+}
