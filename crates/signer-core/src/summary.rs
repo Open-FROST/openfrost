@@ -86,7 +86,8 @@ pub(crate) fn restored(
 ) -> RestoredSummary {
     RestoredSummary {
         key_name,
-        share_index: share_image.index.to_string(),
+        share_index: u16::try_from(share_image.index)
+            .map_or_else(|_| share_image.index.to_string(), |index| index.to_string()),
         threshold,
     }
 }
