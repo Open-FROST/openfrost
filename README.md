@@ -1,17 +1,17 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/wordmark-dark.svg">
-    <img src="assets/wordmark.svg" width="440" alt="Open Frost">
+    <img src="assets/wordmark.svg" width="440" alt="Open FROST">
   </picture>
 </p>
 
-<p align="center">Open FROST signers for Bitcoin. Many makers, one shared language.</p>
+<p align="center">Open FROST signers for Bitcoin. Multi-vendor FROST.</p>
 
 ---
 
-FROST lets a Bitcoin wallet split one Taproot key across several signers, so that any *t* of *n* can sign. Today, a [Frostsnap](https://github.com/frostsnap/frostsnap) wallet works only with Frostsnap hardware. Open Frost works toward an open ecosystem, where signers from many makers (hardware and software) hold the shares of one wallet. People mix brands in multisig today, and they should be able to do the same with FROST.
+FROST lets a Bitcoin wallet split one Taproot key across several signers, so that any *t* of *n* can sign. Today, a [Frostsnap](https://github.com/frostsnap/frostsnap) wallet works only with Frostsnap hardware. Open FROST works toward an open ecosystem, where signers from many makers (hardware and software) hold the shares of one wallet. People mix brands in multisig today, and they should be able to do the same with FROST.
 
-Open Frost is not a company and won't become one. It doesn't compete with Frostsnap. It builds on Frostsnap's MIT-licensed code, sends improvements upstream, and keeps everything open.
+Open FROST is not a company and won't become one. It doesn't compete with Frostsnap. It builds on Frostsnap's MIT-licensed code, sends improvements upstream, and keeps everything open.
 
 ## What's here
 
