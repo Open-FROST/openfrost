@@ -32,10 +32,10 @@ which every desktop has.
 
 The signer shows these screens.
 
-1. **Set up.** At first start, you choose a device password and type it twice. The device
+1. **Setup.** At first start, you choose a device password and type it twice. The device
    password unlocks the signer's shares on this laptop. It isn't part of any backup and changes no
    keys. If you forget it, restore the shares from their backup words.
-2. **Unlock.** At every start, you enter the device password.
+2. **Unlocking.** At every start, you enter the device password.
 3. **Home.** It shows the signer's name and short id, whether the Frostsnap app is connected, and
    the cable's port. You pick the port once, and the signer opens it again at every unlock.
    **Lock** stops the signer and asks for the device password again. The signer also locks itself
@@ -43,16 +43,17 @@ The signer shows these screens.
    can't keep it unlocked.
 4. **Prompts.** These come up when the app asks for something, and nothing happens until you
    answer on the laptop.
-   - **Check the new wallet.** It shows the wallet's name, how many signers must sign, and the
-     check code to compare with the app and every other signer.
-   - **Sign.** It shows every output's address in groups of four with its amount, marks change as
-     change, and shows the fee and fee rate. A banner warns when the network isn't mainnet.
-   - **Check this address.** It shows the address and its index.
+   - **Keygen check.** It shows the wallet's name, how many signers must sign, and the check
+     code to compare with the app and every other signer.
+   - **Signing.** It shows every output's address in groups of four with its amount, marks change
+     as change, and shows the fee and fee rate. A banner warns when the network isn't mainnet.
+   - **Address check.** It shows the address and its index.
    - **Backup.** It asks before it shows the backup. Then it shows the share number and 25 words,
      and asks you to confirm you wrote them down.
-   - **Check or restore.** You enter the share number and 25 words. Each word completes from the
-     word list. Type a few letters and pick the word, or press Enter when only one word fits.
-   - **Erase.** You type the signer's name to confirm.
+   - **Backup entry.** To check a backup or restore a share, you enter the share number and 25
+     words. Each word completes from the word list. Type a few letters and pick the word, or
+     press Enter when only one word fits.
+   - **Erasing.** You type the signer's name to confirm.
 
 Every prompt that asks something has Cancel, and a cancel from the app takes the prompt down.
 Buttons work only once a prompt has been up for 0.6 s, so a click or key meant for the screen
