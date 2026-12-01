@@ -13,6 +13,8 @@ out) → `Acked`.
   everything in progress, the pending name included, and replies again.
 - A frame that doesn't decode, or waits over a second for its next byte, puts the session back to
   `Waiting`, where the scan for magic bytes finds the frames again. Nothing is sent meanwhile.
+- So does a frame the link couldn't deliver whole (`write_all` returns `TimedOut`): the app
+  can't find the frames after it, so nothing more goes out until its magic bytes.
 - No ack within 5 seconds: `SignerUi::app_too_old`.
 - Like the firmware, the session acts on messages before the ack too, but replies wait for it.
 

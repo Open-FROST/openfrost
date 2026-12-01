@@ -55,6 +55,17 @@ impl Wire {
         ));
     }
 
+    /// Throws away whatever the signer wrote that the app hasn't read: the app opening the
+    /// port again.
+    pub fn app_drops_unread(&self) {
+        self.0 .0.lock().unwrap().to_app.clear();
+    }
+
+    /// How many bytes the signer has written that the app hasn't read.
+    pub fn app_unread(&self) -> usize {
+        self.0 .0.lock().unwrap().to_app.len()
+    }
+
     /// Every whole frame the signer has written that the app hasn't read yet.
     pub fn app_reads(&self) -> Vec<ReceiveSerial<Downstream>> {
         let mut lines = self.0 .0.lock().unwrap();

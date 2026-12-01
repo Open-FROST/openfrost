@@ -46,7 +46,8 @@ fn serve(
 ```
 
 - **`Transport`** is a byte stream with read timeouts: a USB CDC-ACM gadget, a serial port, a
-  pseudo-terminal. Write each frame in one call.
+  pseudo-terminal. Write each frame in one call. If a frame can't reach the app whole, return
+  `TimedOut`: the session starts over and waits for the app's magic bytes.
 - **`SignerUi`** has one method per thing the user must see or confirm. Each one puts a screen up
   and returns at once. The user's answer comes back through `poll`. The session keeps reading the
   app while a prompt is up, so a `Cancel` from the app can take it down.
