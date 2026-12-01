@@ -5,21 +5,21 @@ This page covers internals.
 
 ## Session (`session.rs`, `session/framing.rs`)
 
-States: `Waiting` (scanning for the app's magic bytes) → `Announced` (replied; nothing else goes
+States: `Waiting` (scanning for the app's magic bytes) → `Announced` (replied, and nothing else goes
 out) → `Acked`.
 
-- Magic bytes while `Announced`: up to 10 are in-flight noise; the 11th starts over (firmware's
+- Magic bytes while `Announced`: up to 10 are in-flight noise, and the 11th starts over (firmware's
   `MAGIC_BYTES_RESET_THRESHOLD`). While `Acked`: the app started over, so the session drops
   everything in progress, the pending name included, and replies again.
 - A frame that doesn't decode, or waits over a second for its next byte, puts the session back to
   `Waiting`, where the scan for magic bytes finds the frames again. Nothing is sent meanwhile.
 - No ack within 5 seconds: `SignerUi::app_too_old`.
-- Messages are acted on before the ack too, as firmware does; replies wait for it.
+- Like the firmware, the session acts on messages before the ack too, but replies wait for it.
 
 ## Flows (`flows.rs`, `flows/backup.rs`)
 
 One `Prompt` at a time, holding the `frostsnap_core` phase its answer acts on. A new prompt
-replaces the old one; `Cancel` drops it. Only an answer that fits the prompt moves it on.
+replaces the old one, and `Cancel` drops it. Only an answer that fits the prompt moves it on.
 
 | Prompt        | Confirm / words lead to                                        |
 | ------------- | -------------------------------------------------------------- |
@@ -34,10 +34,10 @@ replaces the old one; `Cancel` drops it. Only an answer that fits the prompt mov
 
 A screen that goes away takes its prompt with it: `Cancel`, a name preview, or a flow ending on
 the idle screen. Nonces are made a slice per `poll`, as firmware does between messages, so a big
-request never stops the session hearing the app; `Cancel` drops them. A Nostr request is shown only
-when the event's id is the hash being signed; its content is the app's word.
+request never stops the session hearing the app. `Cancel` drops them. A Nostr request is shown only
+when the event's id is the hash being signed. Its content is the app's word.
 
-Consolidation is confirmed without asking, as firmware does. The previewed name is saved, and
+Like the firmware, the signer confirms consolidation without asking. The previewed name is saved, and
 `SetName` sent, when keygen finalizes, a backup is saved, or a share is consolidated.
 
 ## Storage (`storage/`)
@@ -47,7 +47,7 @@ Consolidation is confirmed without asking, as firmware does. The previewed name 
 - `secret`, `log`, `nonce-<n>`: 12-byte random nonce, then ChaCha20-Poly1305 ciphertext. The
   associated data is the format version and the file name, so a file moved onto another name
   fails to open.
-- Every file is written when the directory is made; a missing one is `Corrupt`. Only this build's
+- Every file is written when the directory is made, so a missing one is `Corrupt`. Only this build's
   exact Argon2id cost is accepted.
 - The `header` is `flock`ed while any part of a signer can write: one signer per directory.
 - Writes go to `<name>.tmp`, fsync, rename, fsync the directory.

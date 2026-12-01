@@ -1,7 +1,7 @@
 # Architecture
 
 OpenFROST's reference signer is a FROST signer that speaks the Frostsnap Signer Protocol v1. All
-FROST, nonce and key-derivation logic comes from `frostsnap_core`; this repository adds the parts a
+FROST, nonce and key-derivation logic comes from `frostsnap_core`. This repository adds the parts a
 signer needs around it.
 
 ## Crates
@@ -35,10 +35,10 @@ Frostsnap app ── bytes ──▶ Transport ──▶ Session ──▶ Flows
 
 ## Key abstractions
 
-- `Transport`: a byte stream with read timeouts.
-- `SignerUi`: one method per screen; answers through `poll`.
-- `StateDir`: the sealed state directory (`header`, `secret`, `log`, `nonce-<n>`).
-- `DeviceSecret`: the random secret behind the device's PRF, its keypair and its id.
+- `Transport` is a byte stream with read timeouts.
+- `SignerUi` has one method per screen, and its answers come back through `poll`.
+- `StateDir` is the sealed state directory (`header`, `secret`, `log`, `nonce-<n>`).
+- `DeviceSecret` is the random secret behind the device's PRF, its keypair and its id.
 
 See [modules/signer-core.md](modules/signer-core.md) and
 [modules/signer-desktop.md](modules/signer-desktop.md).

@@ -3,7 +3,7 @@
 ## 1. Prompts answer through `poll`, not a return value
 
 A blocking prompt can't see a `Cancel` from the app, which the protocol says must dismiss it.
-Each `SignerUi` method shows a screen and returns; answers come back through `poll`, and the
+Each `SignerUi` method shows a screen and returns. Answers come back through `poll`, and the
 session keeps reading the app meanwhile. Same shape as Frostsnap firmware (`set_workflow`, then
 `ui.poll`).
 
@@ -30,7 +30,7 @@ Here one random `DeviceSecret` replaces both eFuse keys, and the keypair is
 
 The design called for a fresh nonce stream at every start. `frostsnap_core` gives a signer no way
 to do it: the app names streams and never drops one it has cached. Rather than change the
-protocol here, 2a keeps nonce slots on disk as firmware does, documents the rollback risk, and
+protocol here, 2a keeps nonce slots on disk like the firmware, documents the rollback risk, and
 pins it with ignored tests.
 
 ## 6. Dependencies optimised in dev builds
@@ -51,11 +51,11 @@ to the directory, and refuses a second opener.
 
 ## 9. Nonces a slice at a time
 
-As firmware does, nonces are made a few per `poll`, between messages, so a large request can't
+Like the firmware, the signer makes a few nonces per `poll`, between messages, so a large request can't
 stop the session hearing the app, and `Cancel` drops the work.
 
 ## 10. Nostr: show the hash that is signed
 
-`frostsnap_core` signs a Nostr event's `hash_bytes`; the fields it is hashed from are private, so
+`frostsnap_core` signs a Nostr event's `hash_bytes`. The fields it is hashed from are private, so
 the signer can't check the content against it. The signer refuses a request whose `id` isn't
 that hash, shows the id, and labels the content as the app's description.

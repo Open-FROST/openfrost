@@ -48,7 +48,7 @@ fn serve(
 - **`Transport`** is a byte stream with read timeouts: a USB CDC-ACM gadget, a serial port, a
   pseudo-terminal. Write each frame in one call.
 - **`SignerUi`** has one method per thing the user must see or confirm. Each one puts a screen up
-  and returns at once; the user's answer comes back through `poll`. The session keeps reading the
+  and returns at once. The user's answer comes back through `poll`. The session keeps reading the
   app while a prompt is up, so a `Cancel` from the app can take it down.
 - **`StateDir::create`** makes a new signer with a new device id. **`StateDir::open`** unlocks one.
 
@@ -60,7 +60,7 @@ Keep these, or your signer can lose its user's funds.
 
 1. **Show, then act.** The app can't see your screen. Show the user what the signer is about to do
    and act only on their answer on the signer. `flows` acts only on an answer to the prompt on
-   screen; your `SignerUi` must only answer what the user did. Never confirm on its own, and drop
+   screen, and your `SignerUi` must only answer what the user did. Never confirm on its own, and drop
    input the user typed or pressed before a prompt appeared. Text in a summary comes from the
    app: show it so it can't move the cursor, hide text or start new lines.
 2. **A signature share leaves only after its nonce state is on disk.** The nonce slots write each

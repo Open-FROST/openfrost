@@ -17,7 +17,7 @@ cargo fmt -p signer-core -p signer-desktop -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-`cargo fmt --all` also visits the frostsnap path dependencies; format our crates with `-p`.
+`cargo fmt --all` also visits the frostsnap path dependencies, so format our crates with `-p`.
 
 ## Run the development signer
 
