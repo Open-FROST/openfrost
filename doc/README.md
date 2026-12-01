@@ -24,6 +24,23 @@ This page lists every OpenFROST doc, grouped by who it is for.
 - [The signer-core README](../crates/signer-core/README.md) shows the crate's API and its security
   rules.
 
+## Wallets
+
+- [design/adoption.md](design/adoption.md) is the gap report for wallets such as Electrum and
+  Sparrow that want to coordinate Frostsnap-compatible signers. It covers byte-level gaps in the
+  spec, BIP 445 and ChillDKG, PSBT fields, bindings and links.
+- [protocol.md](protocol.md) is the protocol such a wallet would speak.
+
+## Design
+
+- [design/protocol-goals.md](design/protocol-goals.md) sets out the protocol's goals beyond v1:
+  nonce top-ups the user never sees, protection against exfiltration, offline links, and adoption
+  by other wallets.
+- [design/nonces.md](design/nonces.md) compares ways to top up nonces, and records the choice.
+- [design/laptop-signer.md](design/laptop-signer.md) is the design of the offline laptop signer,
+  with its envelope, QR codes, files, cable and phases.
+- [design/adoption.md](design/adoption.md) is the gap report on adoption by other wallets.
+
 ## Developers
 
 - [setup.md](setup.md) explains how to build and test the workspace, and how to build the Pi

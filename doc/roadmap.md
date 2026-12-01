@@ -1,7 +1,7 @@
 # Roadmap
 
 The work is split into phases. Phase 2 builds the reference signer, and phase 8 builds the
-offline laptop signer.
+offline laptop signer, as [design/laptop-signer.md](design/laptop-signer.md) sets out.
 
 ## Done
 
@@ -30,7 +30,8 @@ offline laptop signer.
   devices, signing on signet.
 - **8a hands-on.** Try the laptop signer's cable with real adapters and the Frostsnap app, on Linux
   and macOS.
-- **8b and 8c.** Add the offline envelope and files, then QR codes both ways.
+- **8b and 8c.** Add the offline envelope and files, then QR codes both ways
+  ([design/laptop-signer.md](design/laptop-signer.md#phases)).
 
 ## Limitations
 

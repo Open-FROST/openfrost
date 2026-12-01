@@ -7,7 +7,8 @@ built from the Signer Protocol branch ([frostsnap#696](https://github.com/frosts
 with no change to the app, because the app finds the cable by its USB product string,
 `FROST Signer`. [doc/try-it.md](../../doc/try-it.md) explains how to build that app.
 
-QR codes and files (phases 8b and 8c of the design) come later. Windows comes after Linux and
+QR codes and files (phases 8b and 8c of [the design](../../doc/design/laptop-signer.md)) come
+later. Windows comes after Linux and
 macOS.
 
 ## Running
