@@ -1,0 +1,54 @@
+//! The command line.
+
+use anyhow::{bail, Context, Result};
+use std::path::{Path, PathBuf};
+
+/// Where the signer keeps its state, under the home directory, unless `--state` says otherwise.
+const DEFAULT_STATE: &str = ".openfrost-dev/default";
+
+pub const USAGE: &str = "\
+Usage: signer-desktop [--state <dir>] [--new | --erase]
+
+  --state <dir>  the signer's state directory (default ~/.openfrost-dev/default)
+  --new          make a new signer there
+  --erase        erase the signer there, without its device password";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Command {
+    /// Unlock the signer and serve the app.
+    Run,
+    New,
+    Erase,
+    Help,
+}
+
+#[derive(Debug)]
+pub struct Args {
+    pub state: PathBuf,
+    pub command: Command,
+}
+
+impl Args {
+    pub fn parse(args: impl IntoIterator<Item = String>, home: &Path) -> Result<Self> {
+        let mut state = home.join(DEFAULT_STATE);
+        let mut command = Command::Run;
+        let mut args = args.into_iter();
+        while let Some(arg) = args.next() {
+            let chosen = match arg.as_str() {
+                "--state" => {
+                    state = args.next().context("--state needs a directory")?.into();
+                    continue;
+                }
+                "--new" => Command::New,
+                "--erase" => Command::Erase,
+                "--help" | "-h" => Command::Help,
+                other => bail!("unknown argument {other:?}\n\n{USAGE}"),
+            };
+            if command != Command::Run {
+                bail!("choose one of --new and --erase\n\n{USAGE}");
+            }
+            command = chosen;
+        }
+        Ok(Args { state, command })
+    }
+}

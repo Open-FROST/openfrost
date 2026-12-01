@@ -1,0 +1,17 @@
+[package]
+name = "signer-desktop"
+description = "The OpenFROST reference signer as a desktop development signer. Not for real funds."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+signer-core = { workspace = true }
+nix = { version = "0.29", features = ["term", "poll", "fs"] }
+anyhow = "1"
+
+[dev-dependencies]
+frostsnap_coordinator = { workspace = true }
+tempfile = "3"
+bitcoin = { version = "0.32", default-features = false }

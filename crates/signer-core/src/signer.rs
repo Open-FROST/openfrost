@@ -1,0 +1,75 @@
+//! The signer's state: `frostsnap_core`'s `FrostSigner`, loaded from and saved to its state
+//! directory, and its name.
+
+use crate::prf::{device_keypair, DeviceSecret};
+use crate::storage::{FileNonceSlot, OpenError, Record, StateDir};
+use frostsnap_comms::DeviceName;
+use frostsnap_core::device::FrostSigner;
+use frostsnap_core::device_nonces::AbSlots;
+use frostsnap_core::DeviceId;
+use std::io;
+
+pub struct Signer {
+    core: FrostSigner<FileNonceSlot>,
+    state: StateDir,
+    name: Option<DeviceName>,
+}
+
+impl Signer {
+    /// Builds the signer from its state directory: the keypair from the device secret, then
+    /// every saved record replayed in order, as Frostsnap firmware replays its flash log.
+    pub fn open(state: StateDir) -> Result<Self, OpenError> {
+        let keypair = device_keypair(state.device_secret());
+        let mut core = FrostSigner::new(keypair, AbSlots::new(state.nonce_slots()?));
+        let mut name = None;
+        for record in state.records() {
+            match record {
+                Record::Core(mutation) => {
+                    core.apply_mutation(mutation.clone());
+                }
+                Record::Name(saved) => name = Some(DeviceName::truncate(saved.clone())),
+            }
+        }
+        Ok(Signer { core, state, name })
+    }
+
+    pub fn device_id(&self) -> DeviceId {
+        self.core.device_id()
+    }
+
+    pub fn name(&self) -> Option<&DeviceName> {
+        self.name.as_ref()
+    }
+
+    pub(crate) fn core(&mut self) -> &mut FrostSigner<FileNonceSlot> {
+        &mut self.core
+    }
+
+    /// The device PRF that `frostsnap_core` derives share keys and nonces with.
+    pub(crate) fn prf(&self) -> &DeviceSecret {
+        self.state.device_secret()
+    }
+
+    /// Both the core and the PRF, for the core calls that need the two at once.
+    pub(crate) fn core_and_prf(&mut self) -> (&mut FrostSigner<FileNonceSlot>, &DeviceSecret) {
+        (&mut self.core, self.state.device_secret())
+    }
+
+    /// Writes the core's staged mutations to disk. Call it before sending anything that
+    /// depends on them.
+    pub(crate) fn save(&mut self) -> io::Result<()> {
+        let staged: Vec<_> = self.core.staged_mutations().drain(..).collect();
+        self.state.append(staged.into_iter().map(Record::Core))
+    }
+
+    pub(crate) fn save_name(&mut self, name: DeviceName) -> io::Result<()> {
+        self.state.append([Record::Name(name.to_string())])?;
+        self.name = Some(name);
+        Ok(())
+    }
+
+    /// Erases the signer's state directory, and with it the device secret its id comes from.
+    pub fn erase(self) -> io::Result<()> {
+        self.state.wipe()
+    }
+}

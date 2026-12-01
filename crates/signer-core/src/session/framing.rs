@@ -1,0 +1,89 @@
+//! Frames on the byte stream: finding the app's magic bytes, decoding its frames, and writing
+//! ours.
+
+use crate::transport::Transport;
+use frostsnap_comms::{
+    make_progress_on_magic_bytes, DeviceSendBody, DeviceSendMessage, Downstream, ReceiveSerial,
+    Upstream, BINCODE_CONFIG,
+};
+use frostsnap_core::bincode::{self, error::DecodeError};
+use frostsnap_core::DeviceId;
+use std::io;
+use std::time::{Duration, Instant};
+
+/// How long a half-received frame may wait for its next byte before the stream counts as out of
+/// frame, as Frostsnap firmware's byte reader gives up after a second without one.
+const BYTE_TIMEOUT: Duration = Duration::from_secs(1);
+
+pub(super) enum Next {
+    Frame(ReceiveSerial<Upstream>),
+    Incomplete,
+    /// The bytes don't decode: the stream lost its framing.
+    OutOfFrame,
+}
+
+/// Bytes from the app not yet consumed.
+#[derive(Default)]
+pub(super) struct Input {
+    bytes: Vec<u8>,
+    /// When the frame at the front, while it is incomplete, last got a byte.
+    partial_since: Option<Instant>,
+}
+
+impl Input {
+    pub(super) fn push(&mut self, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            self.partial_since = None;
+        }
+        self.bytes.extend_from_slice(bytes);
+    }
+
+    /// Consumes bytes up to and including the app's magic bytes. Returns the scan's progress
+    /// through them, and whether they were found.
+    pub(super) fn scan_for_magic_bytes(&mut self, progress: usize) -> (usize, bool) {
+        let mut consumed = 0;
+        let bytes = self.bytes.iter().copied().inspect(|_| consumed += 1);
+        let (progress, found) = make_progress_on_magic_bytes::<Upstream>(bytes, progress);
+        self.bytes.drain(..consumed);
+        self.partial_since = None;
+        (progress, found.is_some())
+    }
+
+    pub(super) fn next_frame(&mut self) -> Next {
+        match bincode::decode_from_slice(&self.bytes, BINCODE_CONFIG) {
+            Ok((frame, len)) => {
+                self.bytes.drain(..len);
+                self.partial_since = None;
+                Next::Frame(frame)
+            }
+            Err(DecodeError::UnexpectedEnd { .. }) if self.bytes.is_empty() => Next::Incomplete,
+            Err(DecodeError::UnexpectedEnd { .. }) => {
+                let since = *self.partial_since.get_or_insert_with(Instant::now);
+                match since.elapsed() > BYTE_TIMEOUT {
+                    true => Next::OutOfFrame,
+                    false => Next::Incomplete,
+                }
+            }
+            Err(_) => Next::OutOfFrame,
+        }
+    }
+}
+
+/// Sends `body` from `id`. Every body goes as `EncapsV0`, as the protocol requires.
+pub(super) fn send(
+    transport: &mut impl Transport,
+    id: DeviceId,
+    body: DeviceSendBody,
+) -> io::Result<()> {
+    let message = DeviceSendMessage { from: id, body };
+    write_frame(transport, ReceiveSerial::Message(message.into()))
+}
+
+/// Writes one whole frame in one call, so a reader never sees half of it.
+pub(super) fn write_frame(
+    transport: &mut impl Transport,
+    frame: ReceiveSerial<Downstream>,
+) -> io::Result<()> {
+    let bytes = bincode::encode_to_vec(frame, BINCODE_CONFIG).map_err(io::Error::other)?;
+    transport.write_all(&bytes)
+}

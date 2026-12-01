@@ -1,0 +1,24 @@
+[workspace]
+members = ["crates/signer-core", "crates/signer-desktop"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/Open-FROST/openfrost"
+
+# Pinned to the Signer Protocol branch (frostsnap PR #696) until it lands upstream.
+[workspace.dependencies]
+frostsnap_core = { git = "https://github.com/ostermayer/frostsnap", rev = "ebb5996af7b193a025e74a2ad8549e60f7732b98", default-features = false }
+frostsnap_comms = { git = "https://github.com/ostermayer/frostsnap", rev = "ebb5996af7b193a025e74a2ad8549e60f7732b98", default-features = false }
+frost_backup = { git = "https://github.com/ostermayer/frostsnap", rev = "ebb5996af7b193a025e74a2ad8549e60f7732b98", default-features = false }
+frostsnap_coordinator = { git = "https://github.com/ostermayer/frostsnap", rev = "ebb5996af7b193a025e74a2ad8549e60f7732b98" }
+
+[workspace.dependencies.signer-core]
+path = "crates/signer-core"
+
+# Dependencies built with some optimisation, as frostsnap does: unoptimised, keygen's fingerprint
+# grinding and Argon2id at its real cost (64 MiB) make the tests crawl.
+[profile.dev.package."*"]
+opt-level = "s"

@@ -1,0 +1,4 @@
+[toolchain]
+# The toolchain the frostsnap crates we depend on are built and tested with.
+channel = "1.95.0"
+components = ["rustfmt", "clippy"]
