@@ -2,7 +2,7 @@
 //!
 //! | File        | Holds                                                    | Sealed |
 //! | ----------- | -------------------------------------------------------- | ------ |
-//! | `header`    | format version, Argon2id cost, salt, password check      | no     |
+//! | `header`    | format version, Argon2id cost, salt, password and board check | no |
 //! | `secret`    | the [`DeviceSecret`]                                     | yes    |
 //! | `log`       | the [`Record`]s: `frostsnap_core` mutations and the name | yes    |
 //! | `nonce-<n>` | one nonce slot each                                      | yes    |
@@ -33,6 +33,27 @@ const TEMP_SUFFIX: &str = ".tmp";
 /// for 4 per signer.
 pub const NONCE_SLOTS: usize = 8;
 
+/// What a state directory is sealed to besides its device password. On a Raspberry Pi it is the
+/// board's serial number, so a card copied into another board won't open there. The desktop
+/// signer is bound to nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Binding(Vec<u8>);
+
+impl Binding {
+    /// Bound to the device password alone.
+    pub fn none() -> Self {
+        Binding(Vec::new())
+    }
+
+    pub fn new(id: Vec<u8>) -> Self {
+        Binding(id)
+    }
+
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 /// A signer's state directory, unlocked.
 pub struct StateDir {
     sealer: Arc<Sealer>,
@@ -42,18 +63,24 @@ pub struct StateDir {
 
 impl StateDir {
     /// Makes a new state directory at `path`, which must not exist yet, with a new random
-    /// device secret: a new signer.
+    /// device secret: a new signer. It is bound to nothing but its device password.
     pub fn create(path: &Path, password: &str) -> io::Result<Self> {
-        Self::create_with_rng(path, password, &mut rand::rngs::OsRng)
+        Self::create_bound(path, password, &Binding::none())
+    }
+
+    /// Makes a new state directory, like [`StateDir::create`], that opens only with `binding`.
+    pub fn create_bound(path: &Path, password: &str, binding: &Binding) -> io::Result<Self> {
+        Self::create_with_rng(path, password, binding, &mut rand::rngs::OsRng)
     }
 
     pub fn create_with_rng(
         path: &Path,
         password: &str,
+        binding: &Binding,
         rng: &mut (impl RngCore + CryptoRng),
     ) -> io::Result<Self> {
         create_private_dir(path)?;
-        let (header, key) = Header::create(password, rng);
+        let (header, key) = Header::create(password, binding, rng);
         write_atomic(path, HEADER_FILE, &header.to_bytes())?;
         let sealer = Sealer::new(path, key, lock(path).map_err(as_io)?);
         let secret = DeviceSecret::random(rng);
@@ -70,13 +97,19 @@ impl StateDir {
         })
     }
 
-    /// Unlocks the state directory at `path`. Any file that doesn't open as written makes the
-    /// whole directory `Corrupt`: nothing is ever half-loaded.
+    /// Unlocks the state directory at `path`, made by [`StateDir::create`]. Any file that
+    /// doesn't open as written makes the whole directory `Corrupt`: nothing is ever half-loaded.
     pub fn open(path: &Path, password: &str) -> Result<Self, OpenError> {
+        Self::open_bound(path, password, &Binding::none())
+    }
+
+    /// Unlocks a state directory made with `binding`. One made with another is `OtherBoard`.
+    pub fn open_bound(path: &Path, password: &str, binding: &Binding) -> Result<Self, OpenError> {
         let lock = lock(path)?;
         let header_bytes = fs::read(path.join(HEADER_FILE))?;
         let header = Header::from_bytes(&header_bytes).ok_or(OpenError::corrupt(HEADER_FILE))?;
-        let sealer = Arc::new(Sealer::new(path, header.unlock(password)?, lock));
+        let key = header.unlock(password, binding)?;
+        let sealer = Arc::new(Sealer::new(path, key, lock));
         let secret_bytes = sealer.read(SECRET_FILE)?;
         let secret_bytes: [u8; DEVICE_SECRET_LEN] = secret_bytes
             .as_slice()
@@ -163,6 +196,8 @@ fn erase_files(path: &Path) -> io::Result<()> {
 #[derive(Debug)]
 pub enum OpenError {
     WrongPassword,
+    /// The directory is bound to another board: its card was moved, or copied.
+    OtherBoard,
     /// Another signer has the directory open.
     InUse,
     /// `file` was changed, cut short or replaced since this signer wrote it.
@@ -188,6 +223,7 @@ impl core::fmt::Display for OpenError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             OpenError::WrongPassword => write!(f, "wrong device password"),
+            OpenError::OtherBoard => write!(f, "this state directory belongs to another board"),
             OpenError::InUse => write!(f, "another signer has this state directory open"),
             OpenError::Corrupt { file } => write!(f, "the state file {file:?} is damaged"),
             OpenError::Io(e) => write!(f, "couldn't read the state directory: {e}"),
