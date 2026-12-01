@@ -25,12 +25,23 @@ OpenFROST builds on the pioneering work of Frostsnap's MIT-licensed code, with t
 | Runs on | Raspberry Pi Zero 2 W in USB gadget mode, with [Adafruit's 1.3" 240×240 TFT Bonnet](https://www.adafruit.com/product/4506) (joystick + buttons) |
 | Talks to | The Frostsnap app over USB, like any signer |
 | Shows you | Keygen check codes, every output and fee before signing, addresses to verify, backup words |
-| Protects | Shares encrypted at rest under a **device password** (not a BIP39 passphrase: it changes no keys and is not part of any backup). No network: Wi-Fi and Bluetooth are off, and it refuses to run if a network is up. A fresh nonce stream on every start (see [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)) |
+| Protects | Shares encrypted at rest under a **device password** (not a BIP39 passphrase: it changes no keys and is not part of any backup). Nonce state on disk before any signature share leaves. No network: Wi-Fi and Bluetooth are off, and it refuses to run if a network is up. A fresh nonce stream on every start, once [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) makes that possible |
 | Dev mode | A desktop build for development and tests. **Not for real funds.** |
 
 ## Status
 
-Early. The protocol work is going upstream first. The reference signer is next, then joining wallets remotely once Frostsnap's Nostr-based remote protocol settles ([frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509)).
+Early. The protocol work is going upstream first.
+
+The reference signer's core is written: [`signer-core`](crates/signer-core) speaks the Signer Protocol and holds a FROST share, and `signer-desktop` runs it on a computer for development. Both are tested end to end against Frostsnap's own coordinator code, with no hardware.
+
+Next:
+
+- the Raspberry Pi signer, with its screen, joystick and USB gadget;
+- trying it with the Frostsnap app, in a 2-of-3 wallet with Frostsnap devices;
+- a fresh nonce stream on every start, which needs a change upstream first ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)). Until then, never restore or copy a signer's state;
+- joining wallets remotely, once Frostsnap's Nostr-based remote protocol settles ([frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509)).
+
+The workspace builds against a local checkout of the protocol work, until it is public.
 
 ## License
 

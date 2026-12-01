@@ -1,0 +1,93 @@
+# signer-core
+
+A FROST signer that speaks the [Frostsnap Signer Protocol v1](https://github.com/frostsnap/frostsnap),
+so the Frostsnap app treats it like any other signer. Build your own signer on it: bring a link to
+the app, a screen with a way to confirm, and somewhere to keep an encrypted state directory.
+
+Every piece of FROST, nonce and key-derivation logic comes from `frostsnap_core`. This crate adds
+only what a signer around it needs:
+
+| Module      | What it does                                                                  |
+| ----------- | ----------------------------------------------------------------------------- |
+| `prf`       | The device secret, and the PRF `frostsnap_core` derives every key and nonce with |
+| `storage`   | The state directory, sealed under the device password                         |
+| `signer`    | `frostsnap_core`'s `FrostSigner`, loaded from and saved to the state directory |
+| `flows`     | What the signer does with each message, and what it asks the user              |
+| `session`   | The protocol: framing, the handshake and the message loop                     |
+| `ui`        | The `SignerUi` trait your screen implements                                   |
+| `transport` | The `Transport` trait your link implements                                    |
+| `identity`  | The reference signer's announcement and USB strings                           |
+
+## Building a signer
+
+```rust,no_run
+use signer_core::flows::Flows;
+use signer_core::session::Session;
+use signer_core::signer::Signer;
+use signer_core::storage::StateDir;
+use signer_core::transport::Transport;
+use signer_core::ui::SignerUi;
+use std::path::Path;
+
+fn serve(
+    link: impl Transport,
+    ui: impl SignerUi,
+    state_dir: &Path,
+    device_password: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let state = StateDir::open(state_dir, device_password)?;
+    let flows = Flows::new(Signer::open(state)?, ui);
+    // Announce your own maker, model and version here.
+    let session = Session::new(link, flows, signer_core::identity::announcement());
+    // Returns once the user erases the signer, handing back the link for a new one.
+    let _link = session.run()?;
+    Ok(())
+}
+```
+
+- **`Transport`** is a byte stream with read timeouts: a USB CDC-ACM gadget, a serial port, a
+  pseudo-terminal. Write each frame in one call.
+- **`SignerUi`** has one method per thing the user must see or confirm. Each one puts a screen up
+  and returns at once; the user's answer comes back through `poll`. The session keeps reading the
+  app while a prompt is up, so a `Cancel` from the app can take it down.
+- **`StateDir::create`** makes a new signer with a new device id. **`StateDir::open`** unlocks one.
+
+`signer-desktop` in this repository is a complete, small example.
+
+## Security rules
+
+Keep these, or your signer can lose its user's funds.
+
+1. **Show, then act.** The app can't see your screen. Show the user what the signer is about to do
+   and act only on their answer on the signer. `flows` acts only on an answer to the prompt on
+   screen; your `SignerUi` must only answer what the user did. Never confirm on its own, and drop
+   input the user typed or pressed before a prompt appeared.
+2. **A signature share leaves only after its nonce state is on disk.** The nonce slots write each
+   change to a temp file, fsync it, rename it and fsync the directory before `frostsnap_core` hands
+   out a share. If a write fails the process stops. Don't swap in storage that does less.
+3. **Never restore or copy a state directory.** A signer started from an older or copied state
+   directory can be led to sign twice with one nonce, which gives its share away. To move a share,
+   restore it from its backup words onto a new signer. A fresh nonce stream on every start would
+   close this, but needs a change upstream first:
+   [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694).
+4. **Nothing secret in plain text.** Everything in the state directory but its `header` is sealed
+   with ChaCha20-Poly1305 under a key from the device password (Argon2id, 64 MiB). That includes
+   the share backup a restore keeps in the log until the share is consolidated.
+5. **Call it a device password.** Never "passphrase": people read that as a BIP39 25th word. It
+   changes no keys and isn't part of any backup. If it is lost, the shares come back from their
+   backup words.
+6. **USB identity.** Set the USB product string to exactly `FROST Signer`. Keep your own vendor and
+   product ids.
+7. **Erasing makes a new signer.** After an erase, start again with `StateDir::create`: a new
+   device secret, so a new device id. The old one never comes back.
+
+The session already keeps the protocol's other rules: it waits for `AnnounceAck`, tells the user to
+update the app after 5 seconds without one, follows the magic-bytes rules, resets on a decode
+error, and ignores messages meant only for Frostsnap firmware.
+
+## Tests
+
+`cargo test -p signer-core` runs the protocol against `frostsnap_coordinator`'s real
+`UsbSerialManager`, and every flow against `frostsnap_core`'s coordinator with plain `FrostSigner`s
+standing in for Frostsnap devices. `cargo test -p signer-core -- --ignored` runs the two rollback
+tests that fail until frostsnap#694 is fixed.
