@@ -17,11 +17,22 @@
   systemd units, the `config.txt` lines (USB device-only, SPI, Wi-Fi and Bluetooth off by
   default) and `setup.sh`.
 
+## Done (8a)
+
+- `signer-laptop` is the offline laptop signer, in an egui window, over a serial cable at the
+  app's 19200 8N1. It has setup and unlock with the device password, every prompt confirmed on the
+  laptop, inert app text, a port picker that remembers its port, and lock and idle lock. It is
+  tested against the app's `UsbSerialManager` over an in-memory line, and screen by screen with
+  `egui_kittest`.
+
 ## Next
 
 - **2b on the board.** Run the checks in [pi-setup.md](pi-setup.md#checks), for the screen's
   orientation, offset and colours, which button is A, and the gadget on the Mac.
 - **2c.** Try it hands-on with the Frostsnap app, in a 2-of-3 wallet with Frostsnap devices, signing on signet.
+- **8a hands-on.** Try the laptop signer's cable with real adapters and the Frostsnap app, on Linux
+  and macOS.
+- **8b and 8c.** Add the offline envelope and files, then QR codes both ways (design 08).
 
 ## Known limitations
 
@@ -50,6 +61,11 @@
 - The state directory format went to version 2 (the board check), so development state made by
   2a must be made again.
 - Unix only (fsync of directories, pseudo-terminals).
+- The laptop signer is built and tested on macOS and Linux. Windows comes later.
+- The laptop signer doesn't check for a network (decision 15). The user takes the laptop offline,
+  and the signer's README explains the steps.
+- On Linux the laptop signer can't keep its state out of backups by itself. Its README asks the
+  user to exclude the state directory.
 
 ## Tech debt
 

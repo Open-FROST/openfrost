@@ -40,6 +40,22 @@ compiler for that target, because `secp256k1-sys` builds C. Set `CC_aarch64_unkn
 and `AR_aarch64_unknown_linux_gnu` to one, such as Homebrew's `clang` with
 `CFLAGS_aarch64_unknown_linux_gnu=--target=aarch64-linux-gnu` and a sysroot.
 
+## Laptop
+
+Run the laptop signer with this command.
+
+```sh
+cargo run --release -p signer-laptop
+```
+
+[Its README](../crates/signer-laptop/README.md) covers wiring, adapters and taking the laptop
+offline.
+
+To type-check the workspace for Linux from a Mac, run
+`rustup target add x86_64-unknown-linux-gnu` once. Then run
+`CC_x86_64_unknown_linux_gnu=true AR_x86_64_unknown_linux_gnu=true cargo check --workspace --all-targets --target x86_64-unknown-linux-gnu`.
+The stand-in C compiler skips `secp256k1-sys`'s C code, which `cargo check` never links.
+
 ## Run the development signer
 
 ```sh

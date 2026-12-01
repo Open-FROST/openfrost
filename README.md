@@ -38,6 +38,8 @@ The reference signer's core is written. [`signer-core`](crates/signer-core) spea
 
 The Raspberry Pi signer, `signer-pi`, is written and tested on a computer, with its screens, buttons, joystick pickers and USB serial link. [doc/pi-setup.md](doc/pi-setup.md) sets up a Pi. It hasn't run on the board yet.
 
+The offline laptop signer, [`signer-laptop`](crates/signer-laptop), runs `signer-core` in a window on a laptop kept offline, and talks to the Frostsnap app over a serial cable. It is tested against the app's own serial code and screen by screen. Trying it with real adapters is next, and QR codes and files come after.
+
 These come next.
 
 - The Raspberry Pi signer on the board itself.
