@@ -13,7 +13,8 @@
   (CDC-ACM, product string `FROST Signer`), screen and joystick UI, no network, state bound to the
   board.
 - **2c:** hands-on with the Frostsnap app: a 2-of-3 wallet with Frostsnap devices, signing on signet.
-- Switch the frostsnap path dependencies to a pinned git revision once the protocol work is public.
+- Switch the frostsnap path dependencies to a pinned git revision of the protocol work
+  ([frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696), `ebb5996`).
 
 ## Known limitations
 

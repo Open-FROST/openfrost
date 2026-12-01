@@ -4,7 +4,9 @@
 
 - Rust 1.95.0 (pinned in `rust-toolchain.toml`), on macOS or Linux.
 - A checkout of the Signer Protocol work at `/Users/Dan/frostsnap-signer` (see the workspace
-  `Cargo.toml`), until it is public.
+  `Cargo.toml`): branch `third-party-signers` of `ostermayer/frostsnap` at `ebb5996`, the draft PR
+  [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696). It moves to a pinned git
+  revision later.
 
 ## Build and test
 
