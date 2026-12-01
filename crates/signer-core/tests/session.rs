@@ -128,7 +128,10 @@ fn tells_its_owner_whether_the_app_is_connected_and_the_name() {
     let (_dir, mut session, _ui) = session(&wire, Some("Bob"));
     let id = session.device_id();
     assert!(!session.connected());
-    assert_eq!(session.flows().name().map(|n| n.as_str()), Some("Bob"));
+    assert_eq!(
+        session.name().map(|n| n.to_string()).as_deref(),
+        Some("Bob")
+    );
 
     reply_to_magic_bytes(&wire, &mut session);
     assert!(!session.connected(), "not before the ack");

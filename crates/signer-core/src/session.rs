@@ -10,8 +10,8 @@ use crate::ui::SignerUi;
 use framing::{Input, Next};
 use frostsnap_comms::signer_protocol::SignerAnnouncement;
 use frostsnap_comms::{
-    CoordinatorSendBody, CoordinatorSendMessage, DeviceSendBody, MagicBytes, ReceiveSerial,
-    Upstream, WireCoordinatorSendBody,
+    CoordinatorSendBody, CoordinatorSendMessage, DeviceName, DeviceSendBody, MagicBytes,
+    ReceiveSerial, Upstream, WireCoordinatorSendBody,
 };
 use frostsnap_core::DeviceId;
 use std::collections::VecDeque;
@@ -89,9 +89,12 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         matches!(self.link, Link::Acked)
     }
 
-    /// The flows, for what the signer's owner shows about it, such as its name.
-    pub fn flows(&self) -> &Flows<U> {
-        &self.flows
+    /// The name the signer has saved, once it has one.
+    pub fn name(&self) -> Option<DeviceName> {
+        match self.flows.greeting() {
+            DeviceSendBody::SetName { name } => Some(name),
+            _ => None,
+        }
     }
 
     /// Runs until the user erases the signer, or the transport or storage fails. After an erase

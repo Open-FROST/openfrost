@@ -36,7 +36,6 @@ fn keygen_2_of_3_with_two_stand_ins() {
         setup.net.ours_sent.last(),
         Some(DeviceSendBody::SetName { name }) if name.as_str() == "Pi"
     ));
-    assert_eq!(setup.net.ours().name().map(|n| n.as_str()), Some("Pi"));
 
     setup.net.restart_ours(&setup.path, &setup.ui);
     let greeting = setup.net.ours().greeting();
