@@ -105,7 +105,7 @@ fn submit(ui: &mut Ui, text: &str, busy: bool, failed: Option<&str>) -> bool {
     if busy {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label("Working: this takes a moment.");
+            ui.label("Working. This takes a moment.");
         });
         return false;
     }
