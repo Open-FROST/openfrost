@@ -14,7 +14,7 @@ use linux_embedded_hal::spidev::{SpiModeFlags, SpidevOptions};
 use linux_embedded_hal::{CdevPin, Delay, SpidevDevice};
 use mipidsi::interface::SpiInterface;
 use mipidsi::models::ST7789;
-use mipidsi::options::{ColorInversion, Orientation, Rotation};
+use mipidsi::options::{ColorInversion, Orientation};
 use mipidsi::{Builder, NoResetPin};
 use std::io;
 
@@ -30,9 +30,10 @@ const CONSUMER: &str = "openfrost-signer";
 
 type St7789 = mipidsi::Display<SpiInterface<'static, SpidevDevice, CdevPin>, ST7789, NoResetPin>;
 
-/// The bonnet's 240x240 screen. Mounted on the Pi, it is upside down to the ST7789's own
-/// orientation; the 240x240 panel sits at one end of the controller's 240x320 memory, which
-/// the driver offsets for.
+/// The bonnet's 240x240 screen, in the ST7789's own orientation, where the panel is the first
+/// 240 rows of the controller's 240x320 memory. Adafruit's example gets the same result two
+/// ways at once: its driver turns the controller 180° (MADCTL 0xC0, rows 80 to 319) and its
+/// example turns each image 180° back.
 pub struct Screen {
     display: St7789,
     /// The frame on the screen now, so only rows that change are sent.
@@ -58,7 +59,7 @@ impl Screen {
         let buffer = Box::leak(vec![0; SPI_CHUNK].into_boxed_slice());
         let display = Builder::new(ST7789, SpiInterface::new(spi, dc, buffer))
             .display_size(WIDTH as u16, HEIGHT as u16)
-            .orientation(Orientation::new().rotate(Rotation::Deg180))
+            .orientation(Orientation::new())
             .invert_colors(ColorInversion::Inverted)
             .init(&mut Delay)
             .map_err(|e| other(format!("the screen didn't start: {e:?}")))?;

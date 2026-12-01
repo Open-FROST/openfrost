@@ -18,6 +18,8 @@ fn main() -> ExitCode {
 
 #[cfg(target_os = "linux")]
 mod pi {
+    use nix::sys::mman::{mlockall, MlockAllFlags};
+    use nix::sys::prctl;
     use signer_pi::board::{self, RaspberryPi};
     use signer_pi::bonnet::{SERIAL_PORT, STATE_DIR};
     use signer_pi::hardware::{Bonnet, Screen};
@@ -32,6 +34,19 @@ mod pi {
     use std::process::ExitCode;
 
     type Ui = PiUi<Screen, Bonnet, SystemClock>;
+
+    /// Keeps every secret the signer holds (the device password, its keys, a backup on screen)
+    /// off the SD card: its memory is locked, so none of it is swapped out, and it never
+    /// dumps core.
+    fn guard_memory() -> io::Result<()> {
+        mlockall(MlockAllFlags::MCL_CURRENT | MlockAllFlags::MCL_FUTURE).map_err(|e| {
+            io::Error::other(format!(
+                "couldn't lock the signer's memory ({e}). Start it with openfrost-signer.service, which allows it."
+            ))
+        })?;
+        prctl::set_dumpable(false)?;
+        Ok(())
+    }
 
     pub fn main() -> ExitCode {
         let ui = Screen::open().and_then(|screen| {
@@ -61,6 +76,7 @@ mod pi {
     }
 
     fn run(ui: &mut Ui) -> io::Result<()> {
+        guard_memory()?;
         let binding = board::binding(&RaspberryPi::default())?;
         let state = startup::unlock_or_create(ui, Path::new(STATE_DIR), &binding)?;
         serve(SerialLink::new(Path::new(SERIAL_PORT)), ui, state)
