@@ -153,7 +153,9 @@ impl<T: Transport + Send + 'static> Running<T> {
                 self.home.choosing = false;
                 self.home.problem = None;
             }
-            Err(e) => self.home.problem = Some(format!("Couldn't open {} ({e}).", port.path)),
+            Err(e) => {
+                self.home.problem = Some(format!("The port {} didn't open ({e}).", port.path))
+            }
         }
     }
 }

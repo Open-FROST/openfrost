@@ -62,8 +62,8 @@ fn headline(view: &HomeView, status: &Status) -> &'static str {
     match (&view.plugged, status.connected) {
         (_, _) if status.cable_failure.is_some() => "The cable's port stopped working",
         (None, _) => "Choose the cable's port",
-        (Some(_), false) => "Waiting for the Frostsnap app…",
-        (Some(_), true) => "Connected to the Frostsnap app",
+        (Some(_), false) => "The signer is waiting for the Frostsnap app…",
+        (Some(_), true) => "The Frostsnap app is connected",
     }
 }
 
@@ -81,8 +81,10 @@ fn picker(ui: &mut Ui, view: &HomeView) -> Option<HomeAction> {
     ui.add_space(GAP);
     if view.ports.is_empty() {
         ui.label(
-            RichText::new("No USB serial ports found. Plug in the adapter, then press Refresh.")
-                .italics(),
+            RichText::new(
+                "This laptop has no USB serial ports. Plug in the adapter, then press Refresh.",
+            )
+            .italics(),
         );
     }
     let mut action = None;

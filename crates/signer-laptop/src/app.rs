@@ -18,8 +18,9 @@ use zeroize::Zeroizing;
 pub const TITLE: &str = "OpenFROST Signer";
 pub const IDLE_LOCK: Duration = Duration::from_secs(10 * 60);
 const MARGIN: f32 = 16.0;
-const ERASED: &str = "Erased. Choose a device password for the new signer that takes its place.";
-const LOCKED_IDLE: &str = "Locked after a while without use.";
+const ERASED: &str =
+    "The signer is erased. Choose a device password for the new signer that takes its place.";
+const LOCKED_IDLE: &str = "The signer locked itself after a while without use.";
 
 pub struct App<P: Ports> {
     ports: P,

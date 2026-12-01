@@ -80,7 +80,7 @@ fn says_plainly_why_it_wont_open() {
     drop(open);
     assert_eq!(
         state::unlock(&path, "wrong").err().as_deref(),
-        Some("Wrong device password.")
+        Some("That isn't the device password.")
     );
     assert!(state::create(&path, PASSWORD)
         .err()

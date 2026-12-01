@@ -260,16 +260,13 @@ fn erase(
 /// A screen that only tells the user something, closed with OK.
 fn tell(ui: &mut Ui, screen: &Screen, armed: bool) -> Option<Reply> {
     let (title, text) = match screen {
-        Screen::NamePreview(name) => (
-            "Naming this signer",
-            format!("The app is naming it “{}”.", inert(name)),
-        ),
-        Screen::BackupChecked(true) => ("Backup checked", "The backup matches this share.".into()),
+        Screen::NamePreview(name) => ("Name", format!("The app is naming it “{}”.", inert(name))),
+        Screen::BackupChecked(true) => ("Backup check", "The backup matches this share.".into()),
         Screen::BackupChecked(false) => (
-            "Backup checked",
+            "Backup check",
             "That backup doesn't match this share.".into(),
         ),
-        Screen::BackupSaved(restored) => ("Share restored", restored_text(restored)),
+        Screen::BackupSaved(restored) => ("Restore", restored_text(restored)),
         _ => ("Update the Frostsnap app", APP_TOO_OLD.into()),
     };
     let body = |ui: &mut Ui| _ = ui.add(egui::Label::new(text).wrap());
@@ -287,7 +284,7 @@ fn restored_text(restored: &RestoredSummary) -> String {
         format!(" Any {t} of its shares can sign.")
     });
     format!(
-        "Restored share #{} of {key}.{threshold}",
+        "This signer now holds share #{} of {key}.{threshold}",
         restored.share_index
     )
 }

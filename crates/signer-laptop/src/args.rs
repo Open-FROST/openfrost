@@ -5,7 +5,7 @@ use std::path::PathBuf;
 pub const USAGE: &str = "\
 signer-laptop [--state <dir>]
 
-  --state <dir>  the signer's state directory, in place of the one in this laptop's app data";
+  --state <dir>  Keeps the signer's state in <dir>, in place of this laptop's app data.";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Args {
@@ -24,7 +24,11 @@ impl Args {
             match arg.as_str() {
                 "--state" => state = Some(args.next().ok_or("--state needs a directory")?.into()),
                 "--help" | "-h" => return Ok(Args::Help),
-                other => return Err(format!("unknown argument {other:?}\n\n{USAGE}")),
+                other => {
+                    return Err(format!(
+                        "{other:?} isn't an argument this signer takes.\n\n{USAGE}"
+                    ))
+                }
             }
         }
         Ok(Args::Run { state })
