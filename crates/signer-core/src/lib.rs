@@ -4,5 +4,11 @@
 //! supplies only what a signer around it needs: the device PRF, encrypted storage, the transport,
 //! the protocol session and the user prompts.
 
+pub mod flows;
+pub mod identity;
 pub mod prf;
+pub mod session;
+pub mod signer;
 pub mod storage;
+pub mod transport;
+pub mod ui;
