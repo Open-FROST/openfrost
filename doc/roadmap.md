@@ -23,8 +23,8 @@
   directory answers the app's nonce top-up with nonces it has already used, and the app signs
   with them next. The signer can't move to fresh streams alone: emptied slots leave the app with
   stale public nonces and signing breaks. Needs
-  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694); the ignored tests in
-  `crates/signer-core/tests/nonce_safety.rs` pin it. Until then: never restore or copy a state
+  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694), and the ignored tests in
+  `crates/signer-core/tests/nonce_safety.rs` pin it. Until then, never restore or copy a state
   directory.
 - The desktop signer can't be used with the real app yet (see modules/signer-desktop.md).
 - Unix only (fsync of directories, pseudo-terminals).

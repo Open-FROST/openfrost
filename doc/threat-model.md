@@ -41,7 +41,7 @@ Today, every signer that works with a Frostsnap wallet is a Frostsnap device, so
 
 1. **Mix makers.** Keep every maker on fewer than *t* of your signers.
 2. **Compare the keygen check on every signer** when you create a wallet. It's what stops a bad app from setting up a wallet it controls.
-3. **Check a receive address on a signer** before you share it. For large amounts, check it on signers from two different makers. A bad app and a bad signer from the same maker can agree on a false address; a signer from another maker won't.
+3. **Check a receive address on a signer** before you share it. For large amounts, check it on signers from two different makers. A bad app and a bad signer from the same maker can agree on a false address, but a signer from another maker won't.
 4. **Read every payment on the signer before you confirm.** An honest signer shows the real outputs and fee, whatever the app shows.
 5. **Keep your backups.** A bad signer could show you a backup that doesn't restore. Backups from other makers' signers still do.
 6. **Keep your signers physically safe.** Someone who copies a signer's storage, later puts the old copy back, and also controls your app could make that signer use a nonce twice. That leaks its share, though it's still only one share.
@@ -52,7 +52,7 @@ The [Signer Protocol](https://github.com/frostsnap/frostsnap/pull/696) sets thes
 
 - **Show and confirm on the signer.** Keygen checks, payments, backups and erases are shown on the signer and confirmed there, never on the app alone.
 - **Never use a nonce twice.** Save nonce state before any signature share leaves the signer, and never go back to an earlier nonce ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)).
-- **Stay safe whatever the app does.** A signer never relies on the app for its own safety.
+- **Stay safe against a bad app.** A signer never relies on the app for its own safety.
 
 And these are strongly recommended:
 
