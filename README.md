@@ -24,7 +24,7 @@ Open Frost is not a company and won't become one. It doesn't compete with Frosts
 | Runs on | Raspberry Pi Zero 2 W in USB gadget mode, with [Adafruit's 1.3" 240×240 TFT Bonnet](https://www.adafruit.com/product/4506) (joystick + buttons) |
 | Talks to | The Frostsnap app over USB, like any signer |
 | Shows you | Keygen check codes, every output and fee before signing, addresses to verify, backup words |
-| Protects | Shares encrypted at rest under a passphrase. No network: Wi-Fi and Bluetooth are off, and it refuses to run if a network is up. A fresh nonce stream on every start (see [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)) |
+| Protects | Shares encrypted at rest under a **device password** (not a BIP39 passphrase: it changes no keys and is not part of any backup). No network: Wi-Fi and Bluetooth are off, and it refuses to run if a network is up. A fresh nonce stream on every start (see [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)) |
 | Dev mode | A desktop build for development and tests. **Not for real funds.** |
 
 ## Status
