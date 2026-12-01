@@ -58,8 +58,11 @@ impl<P: Transport> Cable<P> {
         match send_reset(&mut port) {
             Ok(()) => {
                 self.port = Some(port);
-                // The old port may have failed after this one was plugged in. That is history.
-                self.socket.lock().failure = None;
+                // The old port may have failed after this one was plugged in. That is history,
+                // and the window may be showing it.
+                if self.socket.lock().failure.take().is_some() {
+                    (self.wake)();
+                }
             }
             Err(e) => self.fail(&e),
         }

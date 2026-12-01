@@ -129,7 +129,11 @@ fn a_port_that_fails_is_dropped_and_the_window_hears_why() {
 /// the new port.
 #[test]
 fn a_failure_from_the_port_before_doesnt_outlive_the_new_one() {
-    let (mut cable, socket) = Cable::new(|| {});
+    let woken = Arc::new(AtomicUsize::new(0));
+    let counter = woken.clone();
+    let (mut cable, socket) = Cable::new(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
     let (old, new) = (FakePort::default(), FakePort::default());
     socket.plug(old.clone());
     read(&mut cable);
@@ -138,8 +142,14 @@ fn a_failure_from_the_port_before_doesnt_outlive_the_new_one() {
     old.unplug();
 
     read(&mut cable);
+    assert_eq!(woken.load(Ordering::SeqCst), 1, "the old port failed");
     cable.write_all(b"x").unwrap();
     assert_eq!(socket.failure(), None);
+    assert_eq!(
+        woken.load(Ordering::SeqCst),
+        2,
+        "and the window hears it's over"
+    );
     assert_eq!(new.written(), [RESET, b'x']);
 }
 
