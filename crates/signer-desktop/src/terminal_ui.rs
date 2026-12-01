@@ -1,80 +1,15 @@
 //! Prompts in the terminal, answered by typing. Every screen starts with the development banner.
 
-use nix::sys::termios::{tcflush, FlushArg};
+pub use crate::lines::Lines;
 use signer_core::ui::{
     AddressSummary, Answer, BackupWords, KeygenSummary, Ours, OutputSummary, RestoredSummary,
     SignSummary, SignerUi, APP_TOO_OLD,
 };
-use std::fs::File;
-use std::io::{self, BufRead, BufReader, Write};
-use std::os::fd::AsFd;
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::io::Write;
 
 pub const BANNER: &str = "Development signer — not for real funds";
 const YES: &str = "yes";
 const NO: &str = "no";
-
-/// Lines the user types, shared by every `TerminalUi` the program makes.
-#[derive(Clone)]
-pub struct Lines {
-    typed: Arc<Mutex<Receiver<String>>>,
-    /// The terminal they come from, if any.
-    terminal: Option<Arc<File>>,
-}
-
-impl Lines {
-    /// A sender to type with, and the lines it types.
-    pub fn channel() -> (Sender<String>, Lines) {
-        let (sender, receiver) = mpsc::channel();
-        let lines = Lines {
-            typed: Arc::new(Mutex::new(receiver)),
-            terminal: None,
-        };
-        (sender, lines)
-    }
-
-    /// The lines typed on standard input.
-    pub fn stdin() -> io::Result<Lines> {
-        Lines::terminal(File::from(io::stdin().as_fd().try_clone_to_owned()?))
-    }
-
-    /// The lines typed on `terminal`, read on a thread of their own so the signer never stops
-    /// listening to the app while it waits for the user.
-    pub fn terminal(terminal: File) -> io::Result<Lines> {
-        let (sender, mut lines) = Lines::channel();
-        let reader = BufReader::new(terminal.try_clone()?);
-        std::thread::spawn(move || {
-            for line in reader.lines().map_while(Result::ok) {
-                if sender.send(line).is_err() {
-                    return;
-                }
-            }
-        });
-        lines.terminal = Some(Arc::new(terminal));
-        Ok(lines)
-    }
-
-    /// Throws away everything typed so far, entered or not: what the terminal holds unread,
-    /// then the lines already read.
-    fn discard(&self) {
-        if let Some(terminal) = &self.terminal {
-            // Not a terminal (input from a pipe): nothing is held half-typed.
-            let _ = tcflush(terminal.as_fd(), FlushArg::TCIFLUSH);
-        }
-        while self.next().is_some() {}
-    }
-
-    /// The next line, if one is waiting.
-    fn next(&self) -> Option<String> {
-        self.typed.lock().ok()?.try_recv().ok()
-    }
-
-    /// Waits for the next line. `None` once input has ended.
-    pub fn wait(&self) -> Option<String> {
-        self.typed.lock().ok()?.recv().ok()
-    }
-}
 
 /// What the prompt on screen takes as an answer.
 #[derive(Clone, Copy, PartialEq)]

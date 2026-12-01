@@ -126,10 +126,10 @@ impl Net {
             while let Some(msg) = self.queue.pop_front() {
                 self.deliver(msg);
             }
-            if !self.ours().ui().will_answer() {
+            if !self.ours().ui().will_answer() && !self.ours().busy() {
                 return;
             }
-            let answered = self.ours().poll_ui().unwrap();
+            let answered = self.ours().poll().unwrap();
             self.take_actions(answered);
         }
     }

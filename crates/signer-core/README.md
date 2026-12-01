@@ -61,14 +61,16 @@ Keep these, or your signer can lose its user's funds.
 1. **Show, then act.** The app can't see your screen. Show the user what the signer is about to do
    and act only on their answer on the signer. `flows` acts only on an answer to the prompt on
    screen; your `SignerUi` must only answer what the user did. Never confirm on its own, and drop
-   input the user typed or pressed before a prompt appeared.
+   input the user typed or pressed before a prompt appeared. Text in a summary comes from the
+   app: show it so it can't move the cursor, hide text or start new lines.
 2. **A signature share leaves only after its nonce state is on disk.** The nonce slots write each
    change to a temp file, fsync it, rename it and fsync the directory before `frostsnap_core` hands
    out a share. If a write fails the process stops. Don't swap in storage that does less.
-3. **Never restore or copy a state directory.** A signer started from an older or copied state
-   directory can be led to sign twice with one nonce, which gives its share away. To move a share,
-   restore it from its backup words onto a new signer. A fresh nonce stream on every start would
-   close this, but needs a change upstream first:
+3. **One signer per state directory, and never restore or copy one.** `StateDir` locks its
+   directory, so a second signer on it is refused. A signer started from an older or copied
+   state directory can be led to sign twice with one nonce, which gives its share away. To move
+   a share, restore it from its backup words onto a new signer. A fresh nonce stream on every
+   start would close this, but needs a change upstream first:
    [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694).
 4. **Nothing secret in plain text.** Everything in the state directory but its `header` is sealed
    with ChaCha20-Poly1305 under a key from the device password (Argon2id, 64 MiB). That includes

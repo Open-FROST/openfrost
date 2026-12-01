@@ -32,6 +32,11 @@ replaces the old one; `Cancel` drops it. Only an answer that fits the prompt mov
 | EnterBackup   | `tell_coordinator_about_backup_load_result`                     |
 | Erase         | the session erases, sends `EraseConfirmed`, then `Reset`        |
 
+A screen that goes away takes its prompt with it: `Cancel`, a name preview, or a flow ending on
+the idle screen. Nonces are made a slice per `poll`, as firmware does between messages, so a big
+request never stops the session hearing the app; `Cancel` drops them. A Nostr request is shown only
+when the event's id is the hash being signed; its content is the app's word.
+
 Consolidation is confirmed without asking, as firmware does. The previewed name is saved, and
 `SetName` sent, when keygen finalizes, a backup is saved, or a share is consolidated.
 
@@ -42,6 +47,9 @@ Consolidation is confirmed without asking, as firmware does. The previewed name 
 - `secret`, `log`, `nonce-<n>`: 12-byte random nonce, then ChaCha20-Poly1305 ciphertext. The
   associated data is the format version and the file name, so a file moved onto another name
   fails to open.
+- Every file is written when the directory is made; a missing one is `Corrupt`. Only this build's
+  exact Argon2id cost is accepted.
+- The `header` is `flock`ed while any part of a signer can write: one signer per directory.
 - Writes go to `<name>.tmp`, fsync, rename, fsync the directory.
 - The log is one sealed file, rewritten whole on each append: cut short anywhere, it fails to
   open instead of loading part of the state.

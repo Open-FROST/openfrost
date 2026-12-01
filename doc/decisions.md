@@ -42,3 +42,20 @@ As in frostsnap's own workspace. Unoptimised, keygen's fingerprint grinding and 
 
 `serialport` can't open a pseudo-terminal on macOS. The smoke test keeps the pty, the session and
 the app's `UsbSerialManager` real, and opens the pty's path as a plain file on the app's side.
+
+## 8. One signer per state directory
+
+Two processes on one state directory would each cache the nonce slots and sign from the same
+nonces. `StateDir` holds an exclusive `flock` on its `header` for as long as anything can write
+to the directory, and refuses a second opener.
+
+## 9. Nonces a slice at a time
+
+As firmware does, nonces are made a few per `poll`, between messages, so a large request can't
+stop the session hearing the app, and `Cancel` drops the work.
+
+## 10. Nostr: show the hash that is signed
+
+`frostsnap_core` signs a Nostr event's `hash_bytes`; the fields it is hashed from are private, so
+the signer can't check the content against it. The signer refuses a request whose `id` isn't
+that hash, shows the id, and labels the content as the app's description.

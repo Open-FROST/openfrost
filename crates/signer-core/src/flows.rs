@@ -13,6 +13,7 @@ use crate::ui::{Answer, SignerUi};
 use frostsnap_comms::{CommsMisc, CoordinatorSendBody, DeviceName, DeviceSendBody, NameCommand};
 use frostsnap_core::device::restoration::{BackupDisplayPhase, EnterBackupPhase};
 use frostsnap_core::device::{DeviceToUserMessage, KeyGenPhase3, SignPhase1};
+use frostsnap_core::device_nonces::NonceJobBatch;
 use frostsnap_core::message::{
     signing::DeviceSigning, CoordinatorToDeviceMessage, DeviceSend, DeviceToCoordinatorMessage,
 };
@@ -48,7 +49,12 @@ pub struct Flows<U> {
     prompt: Option<Prompt>,
     /// The name the app last previewed, saved when keygen or a restore finishes.
     pending_name: Option<DeviceName>,
+    /// Nonces being made, a slice per poll, as Frostsnap firmware does between messages.
+    nonce_jobs: Option<NonceJobBatch>,
 }
+
+/// Nonces made per poll: about a millisecond's work, so the signer keeps hearing the app.
+const NONCES_PER_POLL: usize = 8;
 
 impl<U: SignerUi> Flows<U> {
     pub fn new(signer: Signer, ui: U) -> Self {
@@ -57,6 +63,7 @@ impl<U: SignerUi> Flows<U> {
             ui,
             prompt: None,
             pending_name: None,
+            nonce_jobs: None,
         }
     }
 
@@ -66,6 +73,11 @@ impl<U: SignerUi> Flows<U> {
 
     pub fn ui(&mut self) -> &mut U {
         &mut self.ui
+    }
+
+    /// Whether the signer has background work left: nonces to make.
+    pub fn busy(&self) -> bool {
+        self.nonce_jobs.is_some()
     }
 
     /// What the signer says once the app acks it: its name, or that it needs one.
@@ -81,6 +93,7 @@ impl<U: SignerUi> Flows<U> {
         self.signer.core().clear_tmp_data();
         self.prompt = None;
         self.pending_name = None;
+        self.nonce_jobs = None;
         self.ui.dismiss();
     }
 
@@ -114,8 +127,33 @@ impl<U: SignerUi> Flows<U> {
         Ok(vec![])
     }
 
-    /// Acts on the user's answer to the prompt on screen, if they have given one.
-    pub fn poll_ui(&mut self) -> io::Result<Vec<Action>> {
+    /// Makes a slice of any nonces due, and acts on the user's answer to the prompt on screen,
+    /// if they have given one.
+    pub fn poll(&mut self) -> io::Result<Vec<Action>> {
+        let mut actions = self.make_nonces();
+        actions.extend(self.answer()?);
+        Ok(actions)
+    }
+
+    fn make_nonces(&mut self) -> Vec<Action> {
+        let Some(batch) = self.nonce_jobs.as_mut() else {
+            return vec![];
+        };
+        let mut prf = self.signer.prf();
+        let finished = (0..NONCES_PER_POLL).any(|_| batch.do_work(&mut prf));
+        if !finished {
+            return vec![];
+        }
+        let segments = self
+            .nonce_jobs
+            .take()
+            .expect("just worked on")
+            .into_segments();
+        let response = DeviceSigning::NonceResponse { segments };
+        vec![core(DeviceToCoordinatorMessage::Signing(response))]
+    }
+
+    fn answer(&mut self) -> io::Result<Vec<Action>> {
         let Some(answer) = self.ui.poll() else {
             return Ok(vec![]);
         };
@@ -210,12 +248,7 @@ impl<U: SignerUi> Flows<U> {
             }
             DeviceToUserMessage::FinalizeKeyGen { .. } => return self.save_pending_name(),
             DeviceToUserMessage::Restoration(restoration) => return self.restoration(*restoration),
-            DeviceToUserMessage::NonceJobs(mut batch) => {
-                batch.run_until_finished(&mut self.signer.prf());
-                let segments = batch.into_segments();
-                let response = DeviceSigning::NonceResponse { segments };
-                return Ok(vec![core(DeviceToCoordinatorMessage::Signing(response))]);
-            }
+            DeviceToUserMessage::NonceJobs(batch) => self.nonce_jobs = Some(batch),
         }
         Ok(vec![])
     }

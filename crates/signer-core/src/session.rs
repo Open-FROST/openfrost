@@ -91,7 +91,7 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         self.input.push(&buf[..n]);
         let mut erase = self.process_input()?;
         self.check_ack_timeout();
-        let answered = self.flows.poll_ui()?;
+        let answered = self.flows.poll()?;
         erase |= self.queue(answered);
         if matches!(self.link, Link::Acked) {
             while let Some(body) = self.outbox.pop_front() {

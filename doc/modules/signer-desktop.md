@@ -11,15 +11,18 @@ signer-desktop [--state <dir>] [--new | --erase]
   device password twice. Without it, the signer asks for its device password (3 tries).
 - `--erase` erases the state directory without unlocking it, after a typed `yes`.
 - It opens a pseudo-terminal in raw mode and prints its path. The app talks to the signer there.
-- Prompts are answered by typing `yes`, `no`, or a backup (`#1 WORD WORD …`). Lines typed before a
-  prompt appears are dropped.
+- Prompts are answered by typing `yes`, `no`, or a backup (`#1 WORD WORD …`). Anything typed
+  before a prompt appears is dropped.
+- A second signer-desktop on the same state directory is refused.
 - After an erase over the protocol, it asks for a new device password and a new signer, with a new
   device id, takes over the same pseudo-terminal.
 
 ## Modules
 
 - `pty.rs`: the pseudo-terminal, as a `Transport`.
-- `terminal_ui.rs`: `TerminalUi`, the `SignerUi` for a terminal; `Lines`, the typed input.
+- `terminal_ui.rs`: `TerminalUi`, the `SignerUi` for a terminal. App text is printed inert.
+- `lines.rs`: `Lines`, the typed input. A new prompt throws away what was typed before it, even
+  half a line.
 - `args.rs`: the command line.
 
 ## Limitation

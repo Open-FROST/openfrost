@@ -273,7 +273,7 @@ fn erase_gives_a_new_device_id() {
         .unwrap()
         .is_empty());
     assert_eq!(ui.shown(), [Shown::ConfirmErase]);
-    let actions = flows.poll_ui().unwrap();
+    let actions = flows.poll().unwrap();
     assert!(matches!(&actions[..], [Action::Erase]), "{actions:?}");
     let confirmed = flows.erase().unwrap();
 
@@ -295,7 +295,7 @@ fn erase_needs_confirmation() {
     ui.otherwise(Some(Answer::Cancel));
 
     flows.handle(CoordinatorSendBody::DataErase).unwrap();
-    assert!(flows.poll_ui().unwrap().is_empty());
+    assert!(flows.poll().unwrap().is_empty());
     assert_eq!(ui.shown(), [Shown::ConfirmErase, Shown::Dismiss]);
     assert!(path.exists());
 }

@@ -2,5 +2,6 @@
 //! the same computer as the Frostsnap app defeats the threshold.
 
 pub mod args;
+mod lines;
 pub mod pty;
 pub mod terminal_ui;

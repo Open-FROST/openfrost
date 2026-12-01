@@ -11,6 +11,7 @@ mod common;
 
 use common::net::Net;
 use common::scenario::*;
+use frostsnap_coordinator::frostsnap_comms::CoordinatorSendBody;
 use frostsnap_coordinator::frostsnap_core::nonce_stream::NonceStreamId;
 use frostsnap_coordinator::frostsnap_core::{AccessStructureRef, SignSessionId};
 use signer_core::flows::Action;
@@ -69,7 +70,7 @@ fn crash_between_slot_write_and_send_is_safe() {
     let signers = signers(&setup.net);
     let session = setup.net.sign(wallet, test_message("first"), &signers);
     setup.ui.press(Answer::Confirm);
-    let lost = setup.net.ours().poll_ui().unwrap();
+    let lost = setup.net.ours().poll().unwrap();
     assert!(matches!(&lost[..], [Action::Send(_)]), "the share was made");
     // The process dies here: the slot is on disk, the share never left.
     let path = setup.path.clone();
@@ -169,4 +170,44 @@ fn copy_slots(from: &Path, to: &Path) {
         let name = format!("nonce-{slot}");
         std::fs::copy(from.join(&name), to.join(&name)).unwrap();
     }
+}
+
+/// Nonces are made a slice at a time between messages, as Frostsnap firmware does, so a huge
+/// request can't stop the signer hearing the app, and `Cancel` stops it.
+#[test]
+fn nonce_generation_never_stalls_the_signer() {
+    use frostsnap_coordinator::frostsnap_core::message::signing::{
+        CoordinatorSigning, OpenNonceStreams,
+    };
+    use frostsnap_coordinator::frostsnap_core::message::CoordinatorToDeviceMessage;
+    use frostsnap_coordinator::frostsnap_core::nonce_stream::{
+        CoordNonceStreamState, NonceStreamId,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (_path, mut flows, _ui) = common::new_signer(dir.path(), None);
+    let huge = CoordNonceStreamState {
+        stream_id: NonceStreamId([1; 16]),
+        index: 200_000,
+        remaining: 30,
+    };
+    let open = OpenNonceStreams {
+        streams: vec![huge],
+    };
+    let message = CoordinatorToDeviceMessage::Signing(CoordinatorSigning::OpenNonceStreams(open));
+
+    let started = std::time::Instant::now();
+    assert!(flows
+        .handle(CoordinatorSendBody::Core(message))
+        .unwrap()
+        .is_empty());
+    assert!(flows.poll().unwrap().is_empty());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "it waited for the nonces"
+    );
+
+    let cancel = CoordinatorSendBody::Cancel;
+    flows.handle(cancel).unwrap();
+    assert!(!flows.busy());
+    assert!(flows.poll().unwrap().is_empty());
 }
