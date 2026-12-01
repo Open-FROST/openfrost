@@ -138,9 +138,10 @@ new signer.
 The code was built and tested without the board. These are the things only the board can
 confirm:
 
-1. **The screen.** The picture is upright, not shifted, and the colours are right (the title bar
-   is dark teal, "Ready." is green). If it is shifted by 80 pixels, upside down, or the colours
-   are inverted, the fix is in `Screen::open` in `crates/signer-pi/src/hardware.rs`.
+1. **The screen.** The picture is upright (title at the top, joystick on the left), not
+   shifted, and the colours are right (the title bar is dark teal, "Ready." is green). If it is
+   upside down or shifted by 80 pixels, try `Rotation::Deg180` in `Screen::open` in
+   `crates/signer-pi/src/hardware.rs`; if the colours are inverted, drop `invert_colors`.
 2. **The buttons.** A confirms and B says no. If they are swapped, swap their pins in
    `crates/signer-pi/src/bonnet.rs`. Check that the joystick directions match the screen.
 3. **The USB port.** `ioreg` on the Mac shows FROST Signer from OpenFROST, with the board's serial

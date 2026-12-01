@@ -129,3 +129,11 @@ fn the_scripts_parse() {
         assert!(status.success(), "{script} doesn't parse");
     }
 }
+
+/// The signer locks its memory: its unit must let it, and must not let it dump core.
+#[test]
+fn the_signer_may_lock_its_memory_and_never_dumps_core() {
+    let signer = read("openfrost-signer.service");
+    assert!(signer.contains("LimitMEMLOCK=infinity\n"));
+    assert!(signer.contains("LimitCORE=0\n"));
+}

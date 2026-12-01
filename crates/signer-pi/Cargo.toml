@@ -11,7 +11,7 @@ signer-core = { workspace = true }
 frost_backup = { workspace = true }
 bitcoin = { version = "0.32", default-features = false }
 embedded-graphics = "0.8.2"
-nix = { version = "0.29", features = ["term", "poll", "fs"] }
+nix = { version = "0.29", features = ["term", "poll", "fs", "mman", "process"] }
 zeroize = "1"
 
 # The hardware: the ST7789 screen over spidev, the buttons over the GPIO character device.
