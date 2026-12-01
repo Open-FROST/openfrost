@@ -35,7 +35,7 @@ fn main() -> ExitCode {
 fn run() -> Result<()> {
     let home = std::env::var_os("HOME").context("HOME isn't set; use --state")?;
     let args = Args::parse(std::env::args().skip(1), Path::new(&home))?;
-    let lines = Lines::stdin();
+    let lines = Lines::stdin()?;
     match args.command {
         Command::Help => {
             println!("{USAGE}");

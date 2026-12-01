@@ -195,3 +195,30 @@ fn app_text_is_shown_inert() {
     assert!(!printed.contains("\n    0000 0000"), "{printed}");
     assert!(printed.contains("abcd ef01"));
 }
+
+/// Half a line typed for one prompt can't finish as the answer to the next: a new screen
+/// throws away what the terminal holds, typed but not yet entered.
+#[test]
+fn a_half_typed_answer_dies_with_its_prompt() {
+    let pair = nix::pty::openpty(None, None).unwrap();
+    let mut keyboard = std::fs::File::from(pair.master);
+    let lines = Lines::terminal(std::fs::File::from(pair.slave)).unwrap();
+    let screen = Screen::default();
+    let mut ui = TerminalUi::new(lines, screen.clone());
+
+    ui.sign(&transaction());
+    keyboard.write_all(b"ye").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    ui.confirm_erase();
+    screen.take();
+    keyboard.write_all(b"s\n").unwrap();
+
+    let started = std::time::Instant::now();
+    while !screen.take().contains("Type yes or no.") {
+        assert_eq!(ui.poll(), None, "the old half line confirmed the erase");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "line never came"
+        );
+    }
+}
