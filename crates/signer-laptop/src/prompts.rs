@@ -24,13 +24,13 @@ pub enum Screen {
     VerifyAddress(AddressSummary),
     /// The signer asks whether to show the backup of the key with this name.
     RevealBackup(String),
-    /// The signer shows a backup to write down.
+    /// The signer shows a backup, and the user writes down its words.
     ShowBackup(BackupWords),
     /// The user enters the backup of the key with this name, to check the backup.
     CheckBackup(String),
     /// The signer says whether the backup the user entered matched.
     BackupChecked(bool),
-    /// The user enters a backup to restore a share from.
+    /// The user enters a backup, to restore its share.
     EnterBackup,
     /// The signer says which share it restored.
     BackupSaved(RestoredSummary),
@@ -77,7 +77,7 @@ impl Screen {
 pub struct Shown {
     /// This is the screen's number. Every new screen gets a new number.
     pub number: u64,
-    /// This is the screen itself.
+    /// This is what the screen shows.
     pub screen: Screen,
     /// This is true once the user has answered the screen, until the session puts up the next
     /// screen.
@@ -91,8 +91,8 @@ struct State {
 }
 
 impl State {
-    /// `put_up` puts `screen` up under a new number, and drops any answer to the one before. It
-    /// returns whether the screen changed, which is false for home over home.
+    /// `put_up` puts `screen` up under a new number, and drops any answer to the previous screen.
+    /// It returns whether the screen changed, which is false for home over home.
     fn put_up(&mut self, screen: Screen) -> bool {
         if screen == Screen::Home && self.shown.screen == Screen::Home {
             return false;
@@ -153,7 +153,7 @@ impl Prompts {
         true
     }
 
-    /// `close` closes screen `number`, back to home, if it only tells the user something. The
+    /// `close` closes screen `number`, back to home, if it only informs the user. The
     /// check and the close happen under one lock, because the session may put up a prompt
     /// meanwhile, and that one must stay.
     pub fn close(&self, number: u64) {

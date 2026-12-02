@@ -83,7 +83,7 @@ fn plugged(ui: &mut Ui, view: &HomeView) -> Option<HomeAction> {
 }
 
 fn picker(ui: &mut Ui, view: &HomeView) -> Option<HomeAction> {
-    ui.label("Pick the port of this laptop's serial adapter, the one the cable to the Frostsnap app's computer is plugged into.");
+    ui.label("Pick the port of this laptop's serial adapter, the adapter with the cable to the Frostsnap app's computer.");
     ui.add_space(GAP);
     if view.ports.is_empty() {
         ui.label(

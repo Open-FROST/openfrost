@@ -21,7 +21,8 @@ const XDG_DEFAULT_DATA: &str = ".local/share";
 pub struct Opened {
     /// This is the unlocked signer.
     pub signer: Signer,
-    /// This is a warning for the home screen, such as a state directory Time Machine may back up.
+    /// This is a warning for the home screen, such as a warning that Time Machine may back up the
+    /// state directory.
     pub warning: Option<String>,
 }
 
@@ -49,7 +50,7 @@ pub fn default_dir_from(home: Option<PathBuf>, xdg_data_home: Option<PathBuf>) -
 }
 
 /// `resolve` makes `path` absolute, so the file that remembers its port lands beside the state
-/// directory, not inside. A path that ends in `..` has no name of its own, and is refused.
+/// directory, not among its files. A path that ends in `..` has no name of its own, and is refused.
 pub fn resolve(path: &Path) -> Result<PathBuf, String> {
     let absolute = std::path::absolute(path)
         .map_err(|e| format!("The path {} can't be used ({e}).", path.display()))?;
@@ -96,7 +97,7 @@ fn opened(state: StateDir) -> Result<Opened, String> {
 }
 
 /// Restoring a signer's state from a backup can make it sign twice with one nonce, which gives
-/// its share away. On macOS the state directory is excluded from Time Machine. Elsewhere the
+/// away its share. On macOS the state directory is excluded from Time Machine. Elsewhere the
 /// README asks the user to exclude it from their backups.
 #[cfg(target_os = "macos")]
 fn keep_out_of_backups(path: &Path) -> Result<(), String> {
@@ -143,7 +144,7 @@ fn keep_out_of_backups(_: &Path) -> Result<(), String> {
 pub struct Job<T>(Option<JoinHandle<T>>);
 
 impl<T: Send + 'static> Job<T> {
-    /// `spawn` starts `work`, and calls `wake` once it is done.
+    /// `spawn` starts `work`, and calls `wake` once `work` finishes.
     pub fn spawn(
         work: impl FnOnce() -> T + Send + 'static,
         wake: impl FnOnce() + Send + 'static,
@@ -155,8 +156,8 @@ impl<T: Send + 'static> Job<T> {
         })))
     }
 
-    /// `take` returns the result, once the work is done. A job that panicked resumes the panic
-    /// here.
+    /// `take` returns the result, once the work finishes. A job that panicked resumes its panic in
+    /// `take`.
     pub fn take(&mut self) -> Option<T> {
         if !self.0.as_ref()?.is_finished() {
             return None;

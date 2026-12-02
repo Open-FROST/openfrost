@@ -200,7 +200,7 @@ fn a_tap_before_a_stall_is_not_a_hold() {
     assert_eq!(b.run(ms(500)), []);
 }
 
-/// Let go and pressed again during a stall: the hold starts over.
+/// Let go and pressed again during a stall: the hold restarts.
 #[test]
 fn a_hold_counts_only_time_watched() {
     let mut b = board();
@@ -213,7 +213,7 @@ fn a_hold_counts_only_time_watched() {
     assert_eq!(b.run(ms(800)), [], "the second press is new: under 2 s");
 }
 
-/// A press that hasn't settled yet when a new prompt appears was meant for the one before.
+/// A press that hasn't settled yet when a new prompt appears was meant for the previous prompt.
 #[test]
 fn a_press_still_settling_does_not_answer_a_new_prompt() {
     let mut b = board();

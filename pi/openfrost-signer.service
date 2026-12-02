@@ -15,7 +15,7 @@ Group=openfrost
 # The USB serial port, the screen (SPI) and the buttons (GPIO).
 SupplementaryGroups=dialout spi gpio
 # The signer locks its memory, so no secret is swapped out to the SD card, and never dumps
-# core there.
+# core to the card.
 LimitMEMLOCK=infinity
 LimitCORE=0
 # /var/lib/openfrost, for this user alone.

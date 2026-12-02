@@ -37,7 +37,7 @@ pub fn keygen(check: &KeygenSummary) -> Page {
         .note("Check code")
         .show(&check.check_code, Tone::Strong)
         .gap()
-        .say("Do the app and every signer show it?")
+        .say("Do the app and every signer show this code?")
 }
 
 /// `sign` shows what the user is asked to sign, which is a transaction's outputs and fee, a Nostr
@@ -117,7 +117,7 @@ pub fn reveal_backup(key_name: &str) -> Page {
         .warn("Anyone who sees them can take this share.")
 }
 
-/// `show_backup` shows the share number and the 25 words to write down.
+/// `show_backup` shows the share number and the 25 words for the user to record.
 pub fn show_backup(backup: &BackupWords) -> Page {
     let index = u32::try_from(backup.index()).map_or("?".into(), |i| i.to_string());
     let mut page = Page::new("Backup")

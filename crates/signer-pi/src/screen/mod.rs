@@ -1,4 +1,4 @@
-//! These modules hold what the signer shows, and the screen it shows it on.
+//! These modules hold what the signer shows, and the screen where it appears.
 
 pub mod content;
 pub mod draw;

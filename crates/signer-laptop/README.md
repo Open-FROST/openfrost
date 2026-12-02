@@ -29,7 +29,7 @@ The signer remembers the port it used last in `state.port`, beside the state dir
 
 On Linux, opening a serial port needs the `dialout` group (`uucp` on Arch). Run
 `sudo usermod -aG dialout $USER`, then log in again. The window needs X11 or Wayland with OpenGL,
-which every desktop has.
+which every desktop provides.
 
 ## Screens
 
@@ -50,13 +50,13 @@ which every desktop has.
      as change, and shows the fee and fee rate. A banner warns when the network isn't mainnet.
    - **Address check.** It shows the address and its index.
    - **Backup.** It asks before it shows the backup. Then it shows the share number and 25 words,
-     and asks you to confirm you wrote them down.
+     and asks you to confirm you wrote down the words.
    - **Backup entry.** To check a backup or restore a share, you enter the share number and 25
      words. Each word completes from the word list. Type a few letters and pick the word, or
      press Enter when only one word fits.
    - **Erasing.** You type the signer's name to confirm, or the word `erase` if it has no name.
 
-Every prompt that asks something has Cancel, and a cancel from the app takes the prompt down.
+Every prompt that asks something has Cancel, and a cancel from the app takes down the prompt.
 Buttons work only once a prompt has been up for 0.6 s, so a click or key meant for the screen before
 can't answer the new prompt. No button is a default. Enter presses a button only after you move to
 it with Tab, and a new prompt never keeps that focus. Text from the app shows inert, in a box. A
@@ -107,17 +107,17 @@ Wi-Fi card removed and no Ethernet cable is the real air gap. Short of that, tur
 and unplug every network cable.
 
 - **Linux.** `sudo rfkill block all` turns off Wi-Fi, Bluetooth and mobile broadband, and
-  `nmcli networking off` takes every connection down. Unplug any Ethernet cable. Then
-  `ip -brief address` should show only `lo` up.
+  `nmcli networking off` takes down every connection. Unplug any Ethernet cable. Then
+  `ip -brief address` should show `lo` as the only active interface.
 - **macOS.** Turn off Wi-Fi and Bluetooth in Control Center, and unplug any Ethernet adapter. Then
   System Settings › Network should show nothing connected.
 
 ## Backups
 
 Never restore this laptop from a backup or a disk image to recover the signer. A signer started
-from old state can be led to sign twice with one nonce, which gives its share away. Restore the
+from old state can be led to sign twice with one nonce, which gives away its share. Restore the
 share from its backup words instead. On macOS the signer excludes its state directory from Time
-Machine. On Linux, exclude the signer's folder from your backup tool yourself. By default it is
+Machine. On Linux, exclude the signer's folder from your backup tool by hand. By default it is
 `$XDG_DATA_HOME/openfrost-signer`, or `~/.local/share/openfrost-signer` when `XDG_DATA_HOME` isn't
 set. If you chose another state directory with `--state`, exclude it and the `.port` file beside
 it from your backup tool.
@@ -132,7 +132,7 @@ it from your backup tool.
 - `screens.rs` and `backup_screens.rs` put every prompt on screen with `egui_kittest`, and click
   and type into it by accessible name. They cover arming, focus and Enter, inert text and what it
   paints, the word picker, and a name for every control.
-- The other files test the parts on their own. They cover the cable's reset signal, answers
+- The other files test each part in isolation. They cover the cable's reset signal, answers
   counted once and only for their screen, word completion, port listing, the state directory, and
   the serial link over a pseudo-terminal.
 

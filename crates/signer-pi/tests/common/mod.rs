@@ -71,7 +71,7 @@ impl Hand {
         }
     }
 
-    /// How long until every scheduled press is over.
+    /// How long until every scheduled press ends.
     pub fn busy_for(&self) -> Duration {
         self.busy_until.get().saturating_sub(self.clock.now())
     }
@@ -152,7 +152,7 @@ impl Board {
         answers
     }
 
-    /// Runs until the hand is done, and a little after.
+    /// Runs until the hand finishes, and a little longer.
     pub fn run_hand(&mut self) -> Vec<Answer> {
         let time = self.hand.busy_for() + Duration::from_millis(100);
         self.run(time)

@@ -36,7 +36,7 @@ key and supply chain, so the [threat model](threat-model.md) counts manufacturer
 signers.
 
 **Nonce.** A nonce is the one-time secret a signer uses in a signature. A nonce used in two
-different signatures gives the share away.
+different signatures gives away the share.
 
 **Nonce stream.** A nonce stream is a numbered sequence of nonces that a signer makes ahead of
 signing. The app keeps the public half of each nonce, and the signer keeps a seed and an index for
@@ -47,7 +47,7 @@ and never goes back to an earlier index.
 and fewer than *t* shares can't sign at all.
 
 **Signer.** A signer is a device or program that holds one share of a wallet. It shows its user
-what it is about to do and acts only after the user confirms on the signer itself. Frostsnap
+what it is about to do and acts only after the user confirms the action on the signer. Frostsnap
 devices and OpenFROST's signers are signers.
 
 **Signer Protocol.** The Signer Protocol is the set of messages and rules a signer uses to talk to

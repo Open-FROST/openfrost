@@ -17,7 +17,7 @@ use zeroize::Zeroizing;
 
 /// This is the window's title.
 pub const TITLE: &str = "OpenFROST Signer";
-/// This is how long the signer runs without input in the window before it locks itself.
+/// This is how long the signer runs without input in the window before it locks.
 pub const IDLE_LOCK: Duration = Duration::from_secs(10 * 60);
 const MARGIN: f32 = 16.0;
 const ERASED: &str =

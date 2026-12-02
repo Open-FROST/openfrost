@@ -43,7 +43,7 @@ fn host_reads(host: &mut File) -> Vec<u8> {
     buf[..n].to_vec()
 }
 
-/// Raw: every byte goes through as it is, both ways, and nothing is echoed back.
+/// Raw: every byte goes through as it is, both ways, and nothing comes back as an echo.
 #[test]
 fn bytes_pass_unchanged_both_ways() {
     let (mut host, path) = host();
@@ -59,13 +59,13 @@ fn bytes_pass_unchanged_both_ways() {
     assert_eq!(host_reads(&mut host), frame);
 }
 
-/// A frame that can't reach the app whole is `TimedOut`: the session then starts over.
+/// A frame that can't reach the app whole is `TimedOut`: the session then restarts.
 fn undelivered(result: std::io::Result<()>) -> bool {
     matches!(result, Err(e) if e.kind() == std::io::ErrorKind::TimedOut)
 }
 
 /// No gadget port (the cable is out, or the gadget isn't up yet): reads wait and find nothing,
-/// and writes don't get through.
+/// and writes go undelivered.
 #[test]
 fn no_port_reads_nothing_and_writes_dont_get_through() {
     let dir = tempfile::tempdir().unwrap();

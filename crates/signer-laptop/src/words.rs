@@ -62,13 +62,14 @@ impl BackupEntry {
         self.words[word].push_str(choice);
     }
 
-    /// `is_complete` says whether the share number and every word are in.
+    /// `is_complete` says whether the share number and every word are entered.
     pub fn is_complete(&self) -> bool {
         self.share_index().is_some()
             && (0..NUM_WORDS).all(|word| self.state(word) == WordState::Known)
     }
 
-    /// `backup` returns the backup, or what is wrong with it, in words the user can act on.
+    /// `backup` returns the backup, or what is wrong with it, in words that tell the user what to
+    /// fix.
     pub fn backup(&self) -> Result<ShareBackup, String> {
         let index = self.share_index().ok_or(SHARE_NUMBER)?;
         let typed: Vec<Zeroizing<String>> = (0..NUM_WORDS).map(|word| self.typed(word)).collect();
@@ -105,6 +106,6 @@ fn explain(error: ShareBackupError) -> String {
             format!("Word {} isn't a backup word.", word_index + 1)
         }
         ShareBackupError::ShareIndexParseError => SHARE_NUMBER.into(),
-        _ => "These words and share number don't make a backup. Check each one.".into(),
+        _ => "These words and share number don't make a backup. Check the share number and each word.".into(),
     }
 }

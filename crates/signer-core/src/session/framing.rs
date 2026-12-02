@@ -1,5 +1,5 @@
 //! This module handles frames on the byte stream. It finds the app's magic bytes, decodes the
-//! app's frames, and writes the signer's.
+//! app's frames, and writes the signer's frames.
 
 use crate::transport::Transport;
 use frostsnap_comms::{
@@ -79,7 +79,9 @@ pub(super) fn send(
     write_frame(transport, ReceiveSerial::Message(message.into()))
 }
 
-/// `write_frame` writes one whole frame in one call, so a reader never sees half a frame.
+/// `write_frame` writes one whole frame in a single `write_all` call. If the link delivers only
+/// part of the frame, the transport returns `TimedOut` (see [`Transport`]), and the session goes
+/// back to waiting for the app's magic bytes.
 pub(super) fn write_frame(
     transport: &mut impl Transport,
     frame: ReceiveSerial<Downstream>,

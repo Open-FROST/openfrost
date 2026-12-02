@@ -23,7 +23,7 @@ laptop to the app's computer. It is the second OpenFROST reference signer, built
 2. **One offline format.** A file holds the same bytes as the QR code. Both carry only the
    protocol's existing messages, so going offline adds a link and no new protocol.
 3. **One exchange per signature.** Pre-shared nonces keep a signature to one request and one
-   reply. The user scans the request in, confirms, and the app scans the reply out.
+   reply. The user scans the request into the signer, confirms, and the app scans the reply.
 4. **The Pi signer's safety.** The signer shows what it will do before it acts, saves nonce state
    to disk before a share leaves, and seals its state under a device password.
 5. **A reusable driver.** The offline driver goes into `signer-core`, so any manufacturer's
@@ -37,7 +37,7 @@ These are outside version 1.
   share-decryption contribution, and a PSBT can't carry those yet. FROST PSBT fields are the
   fourth goal's work. Until then the Frostsnap app is the coordinator.
 - **Coordinating.** The signer never acts as a coordinator.
-- **Nostr.** The remote link over Nostr is left out.
+- **Nostr.** The remote link over Nostr is out of scope.
 - **Self-update.** Updates come as a verified release, copied over on a USB stick.
 - **Phones.** Phones aren't offline signers in this design.
 - **Encrypted envelopes.** Envelopes stay plain (decision 3 at the end of this note).
@@ -47,11 +47,11 @@ These are outside version 1.
 - The signer never puts a secret in a reply, a file or a QR code. Backup words appear only on the
   laptop's screen.
 - It never makes a reply that needs the user's answer before the user answers on the laptop.
-  Replies that need no answer, such as a nonce top-up, go out on their own.
+  Replies that need no answer, such as a nonce top-up, go out automatically.
 - It never shares a laptop with a second signer or with the Frostsnap app. Two signers on one
   laptop hold two shares in one place, and a signer beside the app lets one computer hold a share
   and draw the screen that should check the app's requests. Either one weakens the threshold.
-- It adds no new messages and no FROST, nonce or derivation logic of its own. All of that comes
+- It adds no new messages and no new FROST, nonce or derivation logic. All of that comes
   from `frostsnap_core`, through `signer-core`.
 - It never takes another QR code or file as a request, such as a PSBT, an address or another UR
   type.
@@ -60,12 +60,12 @@ These are outside version 1.
 
 - **Shared core.** `signer-core` stays as it is (`Flows`, `SignerUi`, `StateDir`, `Session`), and
   the security rules in its README apply here unchanged.
-- **Toolkit.** The window uses egui, through eframe. The signer is Rust-native, so Flutter and Go
-  were ruled out. egui won over iced for these reasons.
+- **Toolkit.** The window uses egui, through eframe. The signer is Rust-native, so the design ruled
+  out Flutter and Go. egui won over iced for these reasons.
   - `signer-core` puts a prompt up and polls for the answer, which suits an immediate-mode window
-    that draws whatever prompt is up.
+    that draws the current prompt.
   - egui has built-in screen-reader support through AccessKit on Linux, macOS and Windows, and has
-    had it for years. iced's support has lagged behind. Accessibility is not optional.
+    had it for years. iced's support has lagged. Accessibility is not optional.
   - A camera preview and an animated QR code are each one texture upload per frame.
   - `egui_kittest` tests screens headlessly and finds widgets by their accessible names.
   - iced's Elm architecture is at its best in large apps with a lot of state. This app has about
@@ -94,7 +94,7 @@ laptop, no network
 ```
 
 Phase 8a built the serial path. The session runs on a thread of its own, and the window draws the
-prompt the session puts up (decision 18 in [decisions.md](../decisions.md)). The camera, file and
+session's current prompt (decision 18 in [decisions.md](../decisions.md)). The camera, file and
 envelope paths are phases 8b and 8c.
 
 ### Envelope
@@ -114,7 +114,7 @@ The offline envelope carries exactly the protocol's messages, and nothing new.
 | Restore | 1 `Restoration(EnterPhysicalBackup)`, 2 `Naming(Preview)` + `Restoration(SavePhysicalBackup2)`, 3 `Restoration(Consolidate)` | 1 `PhysicalEntered`, 2 `PhysicalSaved` + `SetName`, 3 `FinishedConsolidation` | 3 |
 | Erase | `DataErase` | `Misc(EraseConfirmed)` | 1 |
 
-- **Left out.** A request never holds `AnnounceAck`, `Cancel` or the Frostsnap-only bodies
+- **Exclusions.** A request never holds `AnnounceAck`, `Cancel` or the Frostsnap-only bodies
   (`Upgrade`, `GenuineCheck`, `_LegacyChallenge`). Offline, the flow-id rule below drops an
   abandoned flow, so no `Cancel` is needed. A signer ignores any of these bodies in an envelope.
 - **The name.** `Naming(Preview)` goes right before `KeyGen(Finalize)` or
@@ -155,9 +155,9 @@ three choices.
 - **The wire's own bodies.** Each `EncapsV0` is a length followed by the body. A signer skips a
   body it can't decode, as it skips one on the wire, so the protocol's compatibility rules carry
   over unchanged.
-- **A fixed binary header with bincode inside.** Every body is bincode already, and CBOR for 60
+- **Bincode inside a fixed binary header.** Every body is bincode already, and CBOR for 60
   bytes of header would add a second encoding for no gain. The language-neutral spec and its JSON
-  vectors cover the envelope with everything else.
+  vectors cover the envelope with the rest of the protocol.
 - **The magic first.** The magic comes first, as `psbt 0xff` comes first in a PSBT. A reader
   recognizes a file by its bytes, never by its name.
 
@@ -172,14 +172,14 @@ three choices.
   signer as an offline signer. Every request needs the signer's id, so pairing comes first.
 - **Replies name their signer.** Every reply carries `from` and the full announcement. The app
   accepts a reply only when `in_reply_to` names a request the app issued and hasn't closed, and
-  `from` is that request's `to`. On the wire the app believes `from` only on the port the signer
-  announced on. Offline, the request plays the part of the port.
+  `from` is that request's `to`. On the wire the app believes `from` only on the port where the
+  signer announced. Offline, the request plays the part of the port.
 - **Requests name their signer.** The signer accepts a request only if `to` is its own id.
   Otherwise it says "This request is for a different signer."
 - **A flow is a connection.** A request with a new flow id starts a new connection, and the signer
   drops whatever was in progress, as it drops it when the app's magic bytes arrive after the ack
-  (`Flows::reset`). A request with the same flow id carries on. The four keygen exchanges share
-  one flow id, and the next request of any other flow drops an abandoned keygen.
+  (`Flows::reset`). A request with the same flow id continues that connection. The four keygen
+  exchanges share one flow id, and the next request of any other flow drops an abandoned keygen.
 - **Keygen in memory.** Keygen state lives in memory, as on every signer. If the laptop signer
   restarts in the middle of keygen, the next keygen request fails cleanly, and the user starts
   wallet creation again.
@@ -193,7 +193,7 @@ three choices.
   part. The signer refuses a damaged envelope before it decodes any of the body.
 - **Binding.** `in_reply_to` is the hash of the exact request. A reply can't be replayed against
   another request, and the app ignores a duplicate.
-- **No signatures.** Envelopes carry no signatures of their own. The app already checks everything
+- **No signatures.** Envelopes add no signatures. The app already checks everything
   that matters cryptographically, such as keygen certificates and each signature share against
   the signer's share image. What stays unauthenticated, such as a name or "backup recorded", is no
   easier to forge than over USB. The only place to forge it is the online computer, which runs
@@ -355,7 +355,7 @@ impl<U: SignerUi> Exchange<U> {
   answered and the nonces are made.
 - **Erase.** An erase works like `Session::erase`. It wipes the state, replies
   `EraseConfirmed`, and goes back to setup with a new device id.
-- **No change below.** `Flows`, `SignerUi` and `StateDir` don't change. The window shows the
+- **Lower layers.** `Flows`, `SignerUi` and `StateDir` don't change. The window shows the
   envelope errors ("not a request", "damaged", "for a different signer", "needs a newer signer")
   before anything reaches `Flows`.
 
@@ -397,7 +397,7 @@ impl<U: SignerUi> Exchange<U> {
 4. **Steps.** Flows with several exchanges show a step, such as "Wallet creation, step 2 of 4".
 5. **Reply.** The reply screen says "Scan this with the Frostsnap app" above the animated QR code,
    with "Save to file…" and "Done". A request that needs no reply, such as an address check, says
-   "Nothing to send back".
+   "The app needs no reply".
 
 Every prompt shows what protocol section 6 asks for, through `SignerUi`.
 
@@ -408,7 +408,7 @@ Every prompt shows what protocol section 6 asks for, through `SignerUi`.
   isn't mainnet.
 - **Address.** The prompt shows the address and its index.
 - **Backup.** The signer asks first, then shows the share number and 25 words, then asks whether
-  the user has written them down.
+  the user has written down the words.
 - **Restore or check.** The user enters the words, with completion from the `frost_backup` word
   list.
 - **Erase.** The user types the signer's name to confirm, or the word `erase` if it has no name.
@@ -442,7 +442,7 @@ The app's offline support goes upstream as one issue and a series of small PRs.
    code with "Save file…", and takes the reply with the camera or "Open file…". It checks
    `in_reply_to` and `from`. It hands the reply's bodies to the coordinator as if they came from
    that signer's port. It keeps outstanding requests with their session, so a reply scanned after
-   the app restarts still lands. It reuses what the app already has. `PsbtQrDecoder` becomes a
+   the app restarts still lands. It reuses the app's existing components. `PsbtQrDecoder` becomes a
    general UR decoder that returns a PSBT or an envelope by UR type, with the caps from the
    security section. `QrEncoder` and `AnimatedQr` take the UR type and fragment size as parameters.
    `NativeCameraWidget` (Linux and Windows) and `MobileCameraWidget` (macOS and mobile) stay
@@ -450,8 +450,8 @@ The app's offline support goes upstream as one issue and a series of small PRs.
 5. **Each flow's offline step.** Signing picks the offline signer, does one exchange, then says
    "Vault signed". An address check shows the request, and the user compares on the laptop. Showing
    a backup takes one exchange, and checking it takes one more exchange. Wallet creation takes four
-   exchanges per offline signer, with the nonce top-up in the last, while USB devices carry on by
-   themselves. Restoring a share into an offline signer takes three exchanges. An erase takes one
+   exchanges per offline signer, with the nonce top-up in the last, while USB devices continue
+   automatically. Restoring a share into an offline signer takes three exchanges. An erase takes one
    exchange, and then the app forgets the signer. The app offers a nonce top-up when an offline
    signer runs low, but the top-up in every signature reply keeps it full day to day.
 6. **The unanswered-request rule.** The nonce section below explains the rule.
@@ -462,10 +462,10 @@ The app's offline support goes upstream as one issue and a series of small PRs.
 
 ### Network
 
-The signer doesn't check for a network, and it runs whether or not one is up (decision 1 at the end
-of this note). Users judge their own threat and take the laptop offline themselves. The signer's
-README explains how, from turning radios off and unplugging Ethernet to removing the Wi-Fi card for
-a stronger gap.
+The signer doesn't check for a network, and it runs with or without a network connection (decision 1
+at the end of this note). Users judge their own threat and take the laptop offline by hand. The
+signer's README explains how, from turning radios off and unplugging Ethernet to removing the Wi-Fi
+card for a stronger gap.
 
 ### Inputs
 
@@ -475,20 +475,20 @@ assumes it is hostile.
 - **Pure-Rust decoders.** The signer decodes with `rqrr`, `ur`, and a pure-Rust JPEG decoder only
   for MJPEG cameras, in a worker thread. A panic there drops the scan and leaves the signer
   running.
-- **Capped UR parts.** `ur-rs` trusts the sequence count a part declares. For a mixed part it
-  builds a table that size (`choose_fragments` in `fountain.rs`), so one forged frame that claims
-  four billion fragments exhausts memory. The signer parses each part's header first. It refuses
-  the part unless the declared message length is at most 64 KiB and the sequence count is exactly
-  the message length divided by the part's fragment length, rounded up. The app's PSBT scanner
-  hands parts straight to the decoder today, so it has the same weakness
+- **Capped UR parts.** `ur-rs` trusts the sequence count a part declares. For a mixed part it builds
+  a table that size (`choose_fragments` in `fountain.rs`), so one forged frame that claims four
+  billion fragments exhausts memory. The signer parses each part's header first. It refuses the part
+  unless the declared message length is at most 64 KiB and the sequence count is exactly the ceiling
+  of the message length divided by the part's fragment length. The app's PSBT scanner hands parts
+  straight to the decoder today, so it has the same weakness
   ([frostsnap#705](https://github.com/frostsnap/frostsnap/issues/705)).
 - **One type.** Only `ur:frost-envelope` parts reach the decoder. One envelope comes per scan, and
   the signer checks it before it decodes the body.
 - **The camera.** The camera runs only on the scanning screen.
 - **Attack surface.** A USB stick is the widest surface, because the system parses its file system
   and a malicious stick can pose as a keyboard. QR codes are the narrowest. The cable sits between
-  them, as a fixed adapter that never leaves the desk. The docs rank the links this way. Windows
-  users should turn off AutoPlay.
+  them, as a fixed adapter that never leaves the desk. The docs rank the links in that order.
+  Windows users should turn off AutoPlay.
 
 ### State
 
@@ -512,14 +512,14 @@ synced folders.
   session has used that stream. That holds after a crash, after a restart, and when nobody scanned
   the reply.
 - **An abandoned request is the offline hazard.** Offline, a user can let the signer sign and then
-  never bring the reply back. The app's view of that nonce stream is then behind the signer's. Once
-  [frostsnap#697](https://github.com/frostsnap/frostsnap/pull/697) lands, the signer never hands
-  out nonces below the app's index, and it refuses an index it has already used. The app must not
-  plan the next session on a stream whose last offline request went unanswered. An
+  never bring the reply to the app. The app's view of that nonce stream is then behind the signer's
+  view. Once [frostsnap#697](https://github.com/frostsnap/frostsnap/pull/697) lands, the signer
+  never hands out nonces below the app's index, and it refuses an index it has already used. The app
+  must not plan the next session on a stream whose last offline request went unanswered. An
   `OpenNonceStreams` for that stream, bundled into the next exchange, must reconcile it first.
   Abandoned requests are routine offline, so the app-side follow-up to
-  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694), retiring streams that can't
-  be refilled, matters more here than over USB.
+  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694), retiring streams that can't be
+  refilled, matters more here than over USB.
 - **Rollback and copies.** Laptops get backed up, imaged and cloned more readily than a Pi's SD
   card. The design keeps the state directory out of backups, and tells the user plainly "Never
   restore this laptop from a backup or image to recover the signer. Restore the share from its
@@ -611,11 +611,11 @@ first.
 4. **The first upstream PR.** The first PR covers pairing, signing and address checks. Wallet
    creation goes over the cable, which already works. The other flows come in later PRs. That is
    the smallest PR that makes the laptop useful day to day, and it is small enough for the
-   maintainers to review quickly. Keygen's four-exchange screens deserve a PR of their own.
+   maintainers to review quickly. Keygen's four-exchange screens deserve a separate PR.
 5. **Platforms.** Linux and macOS come first, and Windows comes later. Linux is the usual air-gap
    system, and macOS needs the new camera backend anyway. On Windows the app can't find the cable
-   yet, so Windows would get QR codes and files only. Windows stays marked as untested on real
-   hardware until someone tests it there.
+   yet, so Windows would get QR codes and files only. Windows stays marked as untested until
+   someone tests it on real hardware.
 
 Phase 8a settled the remaining choices for the window. It uses the crate layout of a
 `signer-laptop` binary in this workspace, glow as the renderer, and its own screen layouts and

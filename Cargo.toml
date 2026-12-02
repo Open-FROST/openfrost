@@ -18,7 +18,7 @@ frostsnap_coordinator = { git = "https://github.com/ostermayer/frostsnap", rev =
 [workspace.dependencies.signer-core]
 path = "crates/signer-core"
 
-# Dependencies built with some optimisation, as frostsnap does: unoptimised, keygen's fingerprint
-# grinding and Argon2id at its real cost (64 MiB) make the tests crawl.
+# Dependencies build at opt-level "s", like frostsnap's dev builds. Without that optimisation,
+# keygen's fingerprint grinding and Argon2id at its real cost (64 MiB) make the tests crawl.
 [profile.dev.package."*"]
 opt-level = "s"

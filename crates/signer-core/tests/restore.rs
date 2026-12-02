@@ -169,7 +169,7 @@ fn deny_means_no_backup_saved() {
 }
 
 /// Consolidation runs without asking and ends on the idle screen, as on Frostsnap devices. A
-/// prompt it takes down is gone: a button pressed for it afterwards does nothing.
+/// prompt it takes down is gone: a button pressed for it afterwards has no effect.
 #[test]
 fn a_prompt_taken_down_by_consolidation_is_gone() {
     let (mut setup, _wallet, backup) = wallet_on_stand_ins(Some(Answer::Confirm));

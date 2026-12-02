@@ -30,7 +30,8 @@ const CHECK_LEN: usize = 32;
 const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
 const HEADER_LEN: usize = HEADER_MAGIC.len() + 1 + 3 * 4 + SALT_LEN + 2 * CHECK_LEN;
-/// The HMAC domains the root key is used under. Frozen: they decide every sealing key.
+/// The root key is used only under these HMAC domains. They are frozen, because they decide every
+/// sealing key.
 const SEALING_KEY_DOMAIN: &[u8] = b"openfrost-sealing-key";
 const BOARD_CHECK_DOMAIN: &[u8] = b"openfrost-board-check";
 
@@ -204,7 +205,7 @@ impl Sealer {
     }
 
     /// The plaintext of `name`, or `Corrupt` if it is missing or doesn't open. Every file is
-    /// written when the directory is made, so a missing one was taken away.
+    /// written when the directory is made, so a missing file was deleted.
     pub(crate) fn read(&self, name: &str) -> Result<Zeroizing<Vec<u8>>, OpenError> {
         let sealed = match std::fs::read(self.dir.join(name)) {
             Ok(sealed) => sealed,

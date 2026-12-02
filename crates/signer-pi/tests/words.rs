@@ -27,7 +27,8 @@ fn choices_are_letters_until_few_words_are_left() {
     assert_eq!(choices("CARR"), [Choice::Word("CARRY")]);
 }
 
-/// "CAR" is a word, and seven words start with it: it is offered with the letters that go on.
+/// "CAR" is a word, and seven words start with it: it is offered among the letters that extend
+/// the prefix.
 #[test]
 fn a_whole_word_is_offered_among_letters() {
     let car = choices("CAR");
@@ -47,7 +48,7 @@ fn words_offered_among_letters_are_short() {
     }
 }
 
-/// Moves to `choice` with the joystick and presses it in.
+/// Moves to `choice` with the joystick and picks it with a press.
 fn pick(entry: &mut BackupEntry, choice: Choice) -> Outcome {
     let at = entry.choices().iter().position(|c| *c == choice);
     let at = at.unwrap_or_else(|| panic!("{choice:?} isn't offered"));

@@ -30,7 +30,7 @@ use signer_core::ui::BackupWords;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 
-/// The key the app encrypts its share of the wallet's secrets under.
+/// The app encrypts its share of the wallet's secrets under this key.
 pub const APP_KEY: SymmetricKey = SymmetricKey([42; 32]);
 const STAND_IN_PRF: [u8; 32] = [7; 32];
 
@@ -279,7 +279,7 @@ impl Net {
         }
     }
 
-    /// A Frostsnap device whose user confirms everything.
+    /// A Frostsnap device whose user confirms every prompt.
     fn stand_in_receives(&mut self, to: DeviceId, message: CoordinatorToDeviceMessage) {
         let signer = self.stand_ins.get_mut(&to).unwrap();
         let sends = signer

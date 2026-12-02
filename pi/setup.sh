@@ -32,7 +32,7 @@ install -m 0755 "$HERE/usb-gadget.sh" /usr/local/sbin/openfrost-usb-gadget
 install -m 0644 "$HERE/openfrost-usb-gadget.service" /etc/systemd/system/
 install -m 0644 "$HERE/openfrost-signer.service" /etc/systemd/system/
 
-# The signer runs as a user of its own, which can't log in.
+# The signer runs as a system user of its own, with no login shell.
 if ! id openfrost > /dev/null 2>&1; then
   useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin openfrost
 fi
@@ -43,9 +43,9 @@ if ! grep -qxF "$MARK" "$CONFIG"; then
   { echo; cat "$HERE/config.txt"; } >> "$CONFIG"
 fi
 
-# Nothing else may use the signer's serial port: no login prompt on it.
+# Nothing else may use the signer's serial port, so it gets no login prompt.
 systemctl mask serial-getty@ttyGS0.service
-# Bluetooth's serial service has no Bluetooth to talk to once it is off.
+# Bluetooth's serial service is useless once Bluetooth is disabled.
 if systemctl list-unit-files hciuart.service > /dev/null 2>&1; then
   systemctl disable hciuart.service || true
 fi

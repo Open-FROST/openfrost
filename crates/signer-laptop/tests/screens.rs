@@ -1,5 +1,6 @@
 //! The session's prompts on screen, driven the way a user drives them: found by their
-//! accessible names, clicked and typed into. Every `run` also checks that each control has a name.
+//! accessible names, clicked, and filled with typed text. Every `run` also checks that each control
+//! has a name.
 
 mod common;
 
@@ -217,7 +218,7 @@ fn erasing_needs_the_signers_name_typed() {
     click(&mut harness, "Erase");
     assert_eq!(answer(&mut harness), None, "not before the name is typed");
 
-    type_into(&mut harness, "Type “Vault” to erase it.", "Vault");
+    type_into(&mut harness, "Type “Vault” to erase this signer.", "Vault");
     click(&mut harness, "Erase");
     assert_eq!(answer(&mut harness), Some(Answer::Confirm));
 }
@@ -244,7 +245,7 @@ fn the_app_taking_a_prompt_down_takes_it_off_screen() {
     assert!(harness.query_by_label("Sign").is_none());
 }
 
-/// Puts one prompt up.
+/// Puts one prompt on screen.
 type PutUp = dyn Fn(&mut LaptopUi);
 
 #[test]

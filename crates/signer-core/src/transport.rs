@@ -4,7 +4,7 @@
 use std::io;
 use std::time::Duration;
 
-/// A `Transport` is the byte stream a session reads from and writes to. Its reads wait no longer
+/// A `Transport` is the byte stream that a session reads and writes. Its reads wait no longer
 /// than the timeout they are given.
 pub trait Transport {
     /// `read` reads whatever bytes are waiting, and waits up to `timeout` for the first. It

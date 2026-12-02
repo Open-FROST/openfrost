@@ -15,7 +15,7 @@ const WORD_WIDTH: f32 = 84.0;
 const SHARE_NUMBER_WIDTH: f32 = 60.0;
 const SHARE_NUMBER_LEN: usize = 5;
 
-/// `show` shows the backup, for the user to write down.
+/// `show` shows the backup, and the user writes down its words.
 pub fn show(ui: &mut Ui, backup: &BackupWords, armed: bool) -> Option<Reply> {
     let index = u16::try_from(backup.index()).map_or_else(|_| "?".into(), |i| i.to_string());
     let words = backup.to_words();
@@ -39,7 +39,7 @@ pub fn show(ui: &mut Ui, backup: &BackupWords, armed: bool) -> Option<Reply> {
             });
     };
     layout(ui, "Write down the backup", body, |ui, ()| {
-        choice(ui, armed, "I've written it down")
+        choice(ui, armed, "I've written down the backup")
     })
 }
 
@@ -154,7 +154,8 @@ impl WordPicker {
             self.entry.pick(word, only);
         }
         if self.entry.state(word) == WordState::Known && word + 1 < NUM_WORDS {
-            // Used up here, or the next word, focused in this same frame, would take it too.
+            // This consumes the Enter press, so the next word, focused in this same frame, never
+            // sees the press.
             ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
             ui.memory_mut(|memory| memory.request_focus(word_field(number, word + 1)));
         }

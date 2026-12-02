@@ -29,7 +29,7 @@ The goal has four parts.
 - A transaction of any size can be signed.
 - Top-ups happen in the background whenever a signer is connected.
 - When a session needs more nonces than a signer has stored, the signer and the app agree on more
-  inside that session, and the user doesn't start over.
+  inside that session, and the user doesn't start the session again.
 
 These directions are open.
 

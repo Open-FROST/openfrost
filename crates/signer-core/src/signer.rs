@@ -50,7 +50,7 @@ impl Signer {
         &mut self.core
     }
 
-    /// `prf` returns the device PRF that `frostsnap_core` derives share keys and nonces with.
+    /// `prf` returns the device PRF, which `frostsnap_core` uses to derive share keys and nonces.
     pub(crate) fn prf(&self) -> &DeviceSecret {
         self.state.device_secret()
     }
@@ -74,8 +74,8 @@ impl Signer {
         Ok(())
     }
 
-    /// `erase` erases the signer's state directory, and with it the device secret its id comes
-    /// from.
+    /// `erase` erases the signer's state directory, and with it the device secret that produces its
+    /// id.
     pub fn erase(self) -> io::Result<()> {
         self.state.wipe()
     }

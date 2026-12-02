@@ -4,7 +4,7 @@
 
 use std::ops::RangeInclusive;
 
-/// This is what shows in place of a character that can't be shown as itself. It is a lozenge,
+/// This is what shows in place of a character that can't be shown faithfully. It is a lozenge,
 /// which egui's own fonts draw in every family. They have no glyph for U+FFFD, the usual
 /// replacement.
 pub const REPLACEMENT: char = '\u{25CA}';
@@ -13,9 +13,9 @@ const SATS_PER_BTC: u64 = 100_000_000;
 const ADDRESS_GROUP: usize = 4;
 const THOUSANDS: usize = 3;
 
-/// These characters are invisible, or move text around. They are Unicode's format characters
+/// These characters are invisible, or reorder text. They are Unicode's format characters
 /// (category Cf, bidirectional overrides among them), line and paragraph separators, and the
-/// marks and fillers that draw nothing.
+/// marks and fillers that draw no glyph.
 const HIDDEN: &[RangeInclusive<char>] = &[
     '\u{00AD}'..='\u{00AD}',
     '\u{034F}'..='\u{034F}',
@@ -66,7 +66,7 @@ const MAX_MARKS: usize = 1;
 
 /// `inert` replaces every control character, hidden mark, enclosing mark and combining mark past
 /// the first on a character with [`REPLACEMENT`]. The text then shows on one line, in the order it
-/// was sent, with nothing hidden or drawn over.
+/// was sent, with nothing hidden or drawn on top of other text.
 pub fn inert(text: &str) -> String {
     let mut marks = 0;
     let mut shown = |c: char| {

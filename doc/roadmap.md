@@ -2,7 +2,7 @@
 
 The work is split into phases, which keep the numbers they had when the work was planned. Phase 2
 builds the reference signer in three steps, 2a to 2c. Phase 8 builds the offline laptop signer in
-six steps, 8a to 8f, as [design/laptop-signer.md](design/laptop-signer.md#phases) sets out. Other
+six steps, 8a to 8f, as [design/laptop-signer.md](design/laptop-signer.md#phases) describes. Other
 phase numbers belong to work outside this repository.
 
 ## Merged
@@ -72,7 +72,7 @@ phase numbers belong to work outside this repository.
 - The laptop signer is built and tested on macOS and Linux. Windows comes later.
 - The laptop signer doesn't check for a network (decision 15). The user takes the laptop offline,
   and the signer's README explains the steps.
-- On Linux the laptop signer can't keep its state out of backups by itself. Its README asks the
+- On Linux the laptop signer can't keep its state out of backups automatically. Its README asks the
   user to exclude the state directory.
 
 ## Debt

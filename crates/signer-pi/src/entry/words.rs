@@ -31,8 +31,8 @@ pub enum Choice {
     Word(&'static str),
 }
 
-/// `choices` lists what can follow `prefix`. Once few enough words are left it lists the words
-/// themselves. Otherwise it lists the letters that lead on, after `prefix` itself if it is a word.
+/// `choices` lists what can follow `prefix`. Once few enough words are left it lists whole
+/// words. Otherwise it lists the letters that lead on, after `prefix` itself if it is a word.
 pub fn choices(prefix: &str) -> Vec<Choice> {
     let words = words_with_prefix(prefix);
     if words.len() <= MAX_WORD_CHOICES {
@@ -48,7 +48,7 @@ pub fn choices(prefix: &str) -> Vec<Choice> {
         .collect()
 }
 
-/// `columns` says how wide the choices are laid out. Letters go in a grid, and words go in a
+/// `columns` says how many columns the choices fill. Letters go in a grid, and words go in a
 /// list one wide.
 pub fn columns(choices: &[Choice]) -> usize {
     match choices.iter().any(|c| matches!(c, Choice::Letter(_))) {

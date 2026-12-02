@@ -1,6 +1,6 @@
 # Docs
 
-This page lists every OpenFROST doc, grouped by who it is for.
+This page lists every OpenFROST doc, grouped by the reader it serves.
 
 ## Users
 
@@ -19,7 +19,7 @@ These docs are for people who use or test a signer.
 
 ## Manufacturers
 
-These docs are for manufacturers who build a signer of their own.
+These docs are for manufacturers who build their own signer.
 
 - [manufacturers.md](manufacturers.md) explains how to build a signer, on `signer-core` or with
   code of your own, and the rules it must keep.

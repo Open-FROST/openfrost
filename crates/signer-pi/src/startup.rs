@@ -11,7 +11,7 @@ use signer_core::storage::{self, Binding, OpenError, StateDir};
 use std::io;
 use std::path::Path;
 
-const ERASE_HINT: &str = "Hold A 6 s to erase, B goes back";
+const ERASE_HINT: &str = "Hold A 6 s to erase, B cancels";
 
 /// `unlock_or_create` gives the signer's state, unlocked with the device password the user types.
 /// If there is no signer at `path`, it sets up a new signer.
@@ -68,9 +68,9 @@ fn create<D: Display, B: Buttons, C: Clock>(
         if first == again {
             break first;
         }
-        ui.acknowledge(Page::new("Mismatch").warn("The two weren't the same. Try again."))?;
+        ui.acknowledge(Page::new("Mismatch").warn("The two passwords differ. Try again."))?;
     };
-    ui.tell(Page::new("Setting up").say("This takes a moment."))?;
+    ui.tell(Page::new("Setup").say("This takes a moment."))?;
     StateDir::create_bound(path, &password, binding)
 }
 

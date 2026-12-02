@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// This is how long a write may wait for the port to take more bytes. At 19200 baud the largest
-/// frame, a nonce top-up of about 8 KB, takes about 4 s to go out.
+/// frame, a nonce top-up of about 8 KB, takes about 4 s to send.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// This is the suffix of the file, beside a state directory, that names the port its signer used
 /// last.
@@ -30,7 +30,7 @@ pub struct PortInfo {
 pub trait Ports {
     /// This is the link an opened port gives.
     type Port: Transport + Send + 'static;
-    /// `list` gives the serial ports the user can pick from.
+    /// `list` gives the serial ports the user can choose.
     fn list(&self) -> Vec<PortInfo>;
     /// `open` opens the port at `path` as a link to the app.
     fn open(&self, path: &str) -> io::Result<Self::Port>;

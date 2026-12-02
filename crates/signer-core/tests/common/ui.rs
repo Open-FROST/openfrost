@@ -28,13 +28,13 @@ struct Script {
     shown: Vec<Shown>,
     /// Answers given in turn, one per prompt that waits for an answer.
     answers: VecDeque<Answer>,
-    /// The answer once `answers` runs out. `None` leaves prompts unanswered.
+    /// The answer once `answers` is empty. `None` leaves prompts unanswered.
     otherwise: Option<Answer>,
     /// A prompt is on screen and hasn't been answered.
     waiting: bool,
 }
 
-/// Cloning shares the script, so a test keeps a handle on a UI it has given away.
+/// Cloning shares the script, so a test keeps a handle on a UI it has passed to `Flows`.
 #[derive(Clone, Default)]
 pub struct ScriptedUi(Arc<Mutex<Script>>);
 

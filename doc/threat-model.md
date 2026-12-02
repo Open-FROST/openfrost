@@ -1,11 +1,11 @@
 # Threat model
 
-FROST splits one Bitcoin key across *n* signers, so that any *t* of them can sign. This page says what that protects you from, what it leaves open, and why the manufacturers of your signers matter as much as how many signers you have.
+FROST splits one Bitcoin key across *n* signers, so that any *t* of them can sign. This page says what that protects you from, what it leaves open, and why the manufacturers of your signers matter as much as the number of your signers.
 
 ## Summary
 
 - Fewer than *t* bad signers can't steal, even with help from a bad app.
-- *t* or more bad signers can steal everything.
+- *t* or more bad signers can steal the whole wallet.
 - A signer is only as trustworthy as its manufacturer's firmware. If one manufacturer's firmware runs on *t* of your signers, one bad release from that manufacturer can take everything at once. The cause could be a stolen signing key, an insider, a compromised supply chain or a serious bug. Adding more signers from the same manufacturer doesn't help.
 
 So **no single manufacturer should run on *t* or more of your signers.**
@@ -34,8 +34,8 @@ The table leads to three rules.
 | Attacker | Theft | Attacks | Defence |
 |---|---|---|---|
 | Bad firmware on fewer than *t* signers | No | It can leak its own share, refuse to sign, show a backup that doesn't work, or confirm a false address. | The threshold protects you, with signers from other manufacturers. |
-| Bad firmware on *t* or more signers | **Yes, everything** | It can sign anything. | Keep every manufacturer on fewer than *t* signers. |
-| Bad firmware on *n − t + 1* or more signers | Only if those signers are also *t* or more, as in a 2-of-3 wallet | It can lock you out. | Keep every manufacturer on fewer than *n − t + 1* signers. |
+| Bad firmware on *t* or more signers | **Yes, everything** | It can sign any transaction. | Keep every manufacturer on fewer than *t* signers. |
+| Bad firmware on *n − t + 1* or more signers | Only if those signers are also *t* or more, as in a 2-of-3 wallet | It can lock your funds. | Keep every manufacturer on fewer than *n − t + 1* signers. |
 | A bad app, with honest signers | Not without fooling you | It can show a false receive address, ask you to sign a payment you didn't mean, see your addresses and balances, and try to set up a wallet it controls. | Check addresses and payments on the signers' screens, and compare the keygen check on every signer. |
 | A bad app working with bad firmware on fewer than *t* signers | Not without fooling you | It can do everything in the row above, and the bad signers "confirm" what the app shows. They can also hand the app their own shares, which are still fewer than *t*. | Check on a signer from a different manufacturer. |
 

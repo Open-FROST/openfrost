@@ -15,7 +15,7 @@ Usage: signer-desktop [--state <dir>] [--new | --erase]
   --new          Make a new signer in the state directory.
   --erase        Erase the signer in the state directory, without its device password.";
 
-/// A `Command` is the action the user asked the program for.
+/// A `Command` is the action the user asked the program to take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     /// The program unlocks the signer and serves the app.

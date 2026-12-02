@@ -1,7 +1,7 @@
 use signer_pi::entry::password::{PasswordEntry, PasswordOutcome, CHARSET, MAX_PASSWORD};
 use signer_pi::input::Button;
 
-/// Moves to `c` with the joystick and presses it in.
+/// Moves to `c` with the joystick and picks it with a press.
 fn type_char(entry: &mut PasswordEntry, c: char) {
     let at = CHARSET.chars().position(|x| x == c).unwrap();
     while entry.cursor() != at {
@@ -51,7 +51,7 @@ fn an_empty_password_is_not_done() {
     assert_eq!(entry.on(Button::A), PasswordOutcome::Continue);
 }
 
-/// Only the last character typed is shown, so a glance at the screen gives little away.
+/// Only the last character typed is shown, so a glance at the screen reveals at most one character.
 #[test]
 fn shows_only_the_last_character() {
     let mut entry = PasswordEntry::default();

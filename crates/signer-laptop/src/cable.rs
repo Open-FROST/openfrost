@@ -31,7 +31,7 @@ pub struct Socket<P>(Arc<Mutex<Plugging<P>>>);
 struct Plugging<P> {
     /// This is a port the cable takes up before its next read or write.
     next: Option<P>,
-    /// This is why the cable's port stopped working, until another is plugged in.
+    /// This is why the cable's port stopped working, until the window plugs in another port.
     failure: Option<String>,
 }
 
@@ -52,7 +52,7 @@ impl<P: Transport> Cable<P> {
         (cable, socket)
     }
 
-    /// `take_up` takes up a port the window plugged in, and lets go of the one before.
+    /// `take_up` takes up a port the window plugged in, and lets go of the previous port.
     fn take_up(&mut self) {
         let Some(mut port) = self.socket.lock().next.take() else {
             return;
@@ -61,8 +61,8 @@ impl<P: Transport> Cable<P> {
         match send_reset(&mut port) {
             Ok(()) => {
                 self.port = Some(port);
-                // The old port may have failed after this one was plugged in. That is history,
-                // and the window may be showing that failure.
+                // The old port may have failed after the window plugged in this port. That is
+                // history, and the window may be showing that failure.
                 if self.socket.lock().failure.take().is_some() {
                     (self.wake)();
                 }
@@ -154,7 +154,7 @@ fn undelivered(why: &str) -> io::Error {
 }
 
 /// `send_reset` sends the reset signal, which tells the app "The sender is about to restart". The
-/// app treats the port as gone and starts over.
+/// app treats the port as gone and starts a new handshake.
 fn send_reset(port: &mut impl Transport) -> io::Result<()> {
     let reset = ReceiveSerial::<Downstream>::Reset;
     let bytes = bincode::encode_to_vec(reset, BINCODE_CONFIG).map_err(io::Error::other)?;

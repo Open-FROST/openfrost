@@ -7,8 +7,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-# Debian 12, as Raspberry Pi OS 12 is: a binary linked against its C library also runs on
-# Raspberry Pi OS 13. The Rust version matches rust-toolchain.toml.
+# Raspberry Pi OS 12 is built on Debian 12, and a binary linked against Debian 12's C library
+# also runs on Raspberry Pi OS 13. The Rust version matches rust-toolchain.toml.
 IMAGE=rust:1.95.0-bookworm
 TARGET=aarch64-unknown-linux-gnu
 
