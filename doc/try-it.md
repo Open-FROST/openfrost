@@ -5,7 +5,7 @@ Frostsnap's own code in a few minutes, with no hardware. To use a signer with th
 you need the app built from the Signer Protocol branch, and either a Raspberry Pi set up as a
 signer or a laptop signer with a serial cable.
 
-The signers are early work. Never put real funds on one. Use a wallet on signet.
+The signers are early work. Never put real funds on an OpenFROST signer. Use a wallet on signet.
 
 ## Tests
 
@@ -20,9 +20,9 @@ cargo test --workspace
 
 The first build takes a few minutes. `signer-core`'s tests run the signer against Frostsnap's own
 code. The app's serial port manager (`UsbSerialManager`) checks the handshake, and
-`frostsnap_core`'s coordinator runs keygen, signing, backups, restores and erasing with it. The
-desktop and laptop signers' tests also connect the app's `UsbSerialManager` to each signer. The Pi
-signer's tests drive its screens with a fake hand, and compare 16 of them with PNGs. The laptop
+`frostsnap_core`'s coordinator runs keygen, signing, backups, restores and erasing with the signer.
+The desktop and laptop signers' tests also connect the app's `UsbSerialManager` to each signer. The
+Pi signer's tests drive its screens with a fake hand, and compare 16 of them with PNGs. The laptop
 signer's tests put every prompt on screen.
 
 ## Desktop
@@ -43,12 +43,11 @@ Signer 034d44fb…73b2 is waiting for the app.
 ```
 
 The Frostsnap app can't reach the desktop signer, because the app opens only USB serial ports, and
-the desktop signer's port is a pseudo-terminal. The test
-`cargo test -p signer-desktop --test smoke` drives it with the app's own serial code in its place.
-Press Ctrl-C to stop the signer. Run `cargo run -p signer-desktop` to start it again, or
-`cargo run -p signer-desktop -- --erase` to erase it. The desktop signer is for development only,
-and every screen starts with the line "This is a development signer. Never use it for real
-funds."
+the desktop signer's port is a pseudo-terminal. The test `cargo test -p signer-desktop --test smoke`
+drives it with the app's own serial code in its place. Press Ctrl-C to stop the signer. Run
+`cargo run -p signer-desktop` to start it again, or `cargo run -p signer-desktop -- --erase` to
+erase the signer. The desktop signer is for development only, and every screen starts with the line
+"This is a development signer. Never use it for real funds."
 
 ## App
 
@@ -80,12 +79,12 @@ Pick one of the two signers that the app can reach.
 - **The Raspberry Pi signer.** Set up a Raspberry Pi Zero 2 W with Adafruit's 1.3" TFT Bonnet as
   [pi-setup.md](pi-setup.md) explains, and plug it into the app's computer by USB.
 
-The laptop signer's home screen says **The Frostsnap app is connected** once the app has acked it.
-The Pi signer's screen says **Ready.** from the start.
+The laptop signer's home screen says **The Frostsnap app is connected** once the app has acked the
+signer. The Pi signer's screen says **Ready.** from the start.
 
 ## Steps
 
-These steps make a 2-of-3 wallet with the signer as one of its three signers, and sign with it.
+These steps make a 2-of-3 wallet with the signer as one of its three signers, and sign a payment.
 
 1. **Connect.** Plug the signer in and open the app. The app lists the signer once the signer asks
    for a name or gives the one it has saved. Under its name, the app shows the signer's
@@ -102,7 +101,7 @@ These steps make a 2-of-3 wallet with the signer as one of its three signers, an
    any code differs, cancel.
 4. **Backup.** The app asks each signer to show its backup. The signer asks first. Then it shows
    the share number and 25 words. Write them down and confirm. The app can then ask you to enter
-   the words on the signer to check them.
+   the words on the signer to check the backup.
 5. **Address.** In the wallet, ask the app to check a receive address on the signer. The signer
    shows the address in groups of four and its index. Compare it with the app.
 6. **Sign.** Send some signet coins to the wallet, then send a payment. Pick the signer as one of

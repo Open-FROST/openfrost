@@ -4,8 +4,8 @@
 //! The cable sends the protocol's reset signal on each port it takes up and each port it lets go
 //! of, so the app drops whatever it had on that port and starts over with its magic bytes.
 //! Without it, an app that heard an earlier session on the port, before a lock or a crash, would
-//! wait on that session for good, because a serial adapter never leaves the bus the way a
-//! restarting USB signer leaves it.
+//! wait on that session for good, because a serial adapter never leaves the bus, unlike a
+//! restarting USB signer.
 
 use frostsnap_comms::{Downstream, ReceiveSerial, BINCODE_CONFIG};
 use frostsnap_core::bincode;
@@ -14,10 +14,10 @@ use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-/// A `Cable` is the laptop's end of the cable, with whichever port is plugged into it, if any. It
-/// never ends the session. With no port, or a port that stopped working, a frame can't reach the
-/// app, so the cable returns `TimedOut`, and the session starts over and waits for the app's magic
-/// bytes.
+/// A `Cable` is the laptop's end of the cable, with whichever port is plugged into it, if there is
+/// a port. It never ends the session. With no port, or a port that stopped working, a frame can't
+/// reach the app, so the cable returns `TimedOut`, and the session starts over and waits for the
+/// app's magic bytes.
 pub struct Cable<P: Transport> {
     port: Option<P>,
     socket: Socket<P>,
@@ -29,7 +29,7 @@ pub struct Cable<P: Transport> {
 pub struct Socket<P>(Arc<Mutex<Plugging<P>>>);
 
 struct Plugging<P> {
-    /// This is a port for the cable to take up next.
+    /// This is a port the cable takes up before its next read or write.
     next: Option<P>,
     /// This is why the cable's port stopped working, until another is plugged in.
     failure: Option<String>,
@@ -37,7 +37,7 @@ struct Plugging<P> {
 
 impl<P: Transport> Cable<P> {
     /// `new` makes a cable with no port yet, and its socket. `wake` is called when a port fails,
-    /// so the window shows it.
+    /// so the window shows the failure.
     pub fn new(wake: impl Fn() + Send + 'static) -> (Self, Socket<P>) {
         let plugging = Plugging {
             next: None,
@@ -62,7 +62,7 @@ impl<P: Transport> Cable<P> {
             Ok(()) => {
                 self.port = Some(port);
                 // The old port may have failed after this one was plugged in. That is history,
-                // and the window may be showing it.
+                // and the window may be showing that failure.
                 if self.socket.lock().failure.take().is_some() {
                     (self.wake)();
                 }
@@ -148,8 +148,7 @@ impl<P> Clone for Socket<P> {
     }
 }
 
-/// `undelivered` is the error for a frame that didn't reach the app whole, as `Transport` reports
-/// one.
+/// `undelivered` is the error `Transport` reports for a frame that didn't reach the app whole.
 fn undelivered(why: &str) -> io::Error {
     io::Error::new(io::ErrorKind::TimedOut, why)
 }

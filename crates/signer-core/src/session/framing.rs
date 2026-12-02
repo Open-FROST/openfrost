@@ -12,7 +12,7 @@ use std::io;
 use std::time::{Duration, Instant};
 
 /// This is how long a half-received frame may wait for its next byte before the stream counts as
-/// out of frame. Frostsnap firmware's byte reader also gives up after a second without one.
+/// out of frame. Frostsnap firmware's byte reader also gives up after a second without a byte.
 const BYTE_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub(super) enum Next {
@@ -79,7 +79,7 @@ pub(super) fn send(
     write_frame(transport, ReceiveSerial::Message(message.into()))
 }
 
-/// `write_frame` writes one whole frame in one call, so a reader never sees half of it.
+/// `write_frame` writes one whole frame in one call, so a reader never sees half a frame.
 pub(super) fn write_frame(
     transport: &mut impl Transport,
     frame: ReceiveSerial<Downstream>,

@@ -9,12 +9,10 @@ already use.
 
 ## Sources
 
-The report is pinned to these sources.
-
 - **Frostsnap.** The code is branch `third-party-signers` of `ostermayer/frostsnap` at `ebb5996`,
-  the revision this workspace pins. Code paths below are relative to that checkout, and line
-  numbers are from it. The protocol doc has changed in wording since then, so the report names
-  its sections, as in [protocol.md](../protocol.md).
+  the revision this workspace pins. Code paths and line numbers below refer to that checkout. The
+  protocol doc has changed in wording since then, so the report names its sections, as in
+  [protocol.md](../protocol.md).
 - **Libraries.** The crate versions are those in frostsnap's `Cargo.lock`: `schnorr_fun` 0.13.0,
   `secp256kfun` 0.12.1, `vrf_fun` 0.12.1, `sigma_fun` 0.9.0, `bincode` 2.0.1 and `bitcoin` 0.32.8.
 - **BIP 445.** The FROST signing draft is v0.12.1, at siv2r/bip-frost-signing `ba299bad`
@@ -53,8 +51,8 @@ legacy or keygen messages weren't in that run: `CertifyPlease`, `Certify`, `Held
 6. **No FROST PSBT fields exist anywhere.** Frostsnap signers also need two values a PSBT can't
    carry, `rootkey` and `CoordShareDecryptionContrib`. A PSBT-only signing flow needs new fields,
    and either a proprietary field or a protocol change (section 3).
-7. **The coordinator core can be bound to other languages, but it isn't packaged for it.** The
-   `coordinator` feature pulls in rusqlite. The useful transport code sits in
+7. **The coordinator core can be bound to other languages, but it isn't packaged for language
+   bindings.** The `coordinator` feature pulls in rusqlite. The useful transport code sits in
    `frostsnap_coordinator` next to tokio, BDK and Electrum code. Persistence is a bincode mutation
    log that the host must store before it sends anything (section 4).
 8. **Links.** USB serial has a precedent in both wallets, because Blockstream Jade uses pyserial in
@@ -67,7 +65,7 @@ legacy or keygen messages weren't in that run: `CertifyPlease`, `Certify`, `Held
 ### Pinned
 
 The protocol says the Rust types are the authority, and that if the doc and the code ever
-disagree, the code is right. It pins these bytes.
+disagree, the code is right.
 
 - It pins the framing and the frame kinds (section 1, Framing).
 - It pins the magic bytes (section 1, Magic bytes).
@@ -124,7 +122,7 @@ signer to app.
 | 35 | `Misc(EraseConfirmed)` | S→A | `07 03` | none | Rust type only | Nothing more |
 | 36 | `Debug` | S→A | `01` | String | Rust type only | Nothing more |
 
-The prefixes come from these enum indices.
+#### Enum indices
 
 - `CoordinatorSendBody` (`frostsnap_comms/src/lib.rs:232-243`) is Core 0, Naming 1, AnnounceAck 2,
   Cancel 3, Upgrade 4, DataErase 5, \_LegacyChallenge 6 and GenuineCheck 7.
@@ -136,7 +134,7 @@ The prefixes come from these enum indices.
 
 The variant index is the declaration position. So the retired placeholders, such as `_Core`,
 `_Naming`, `_Prompt` and `_LegacyChallenge`, are part of the wire format, and any spec must list
-them.
+these placeholders.
 
 ### Dependencies
 
@@ -204,8 +202,8 @@ prefix of a length byte and a tag (`prefix_hash`, `lib.rs:246-251`), not BIP 340
 It must state the **framing**. A frame has no outer length, and it ends wherever the bincode value
 ends (protocol section 1, Framing). A reader can still skip bodies it doesn't know, because
 `EncapsV0` carries a varint length. The one exception is `WireCoordinatorSendBody::Upgrade`
-(`frostsnap_comms/src/lib.rs:208`), which isn't encapsulated, so a signer must parse
-`CoordinatorUpgradeMessage` only to skip it.
+(`frostsnap_comms/src/lib.rs:208`), which isn't encapsulated, so a signer that skips it
+must still parse the whole `CoordinatorUpgradeMessage`.
 
 ### Recommendation
 
@@ -270,7 +268,7 @@ BIP 445's `NonceGen` mixes 32 random bytes with the secret share and optional se
 message is known and stored with the coordinator. It notes that preprocessing is "not compatible
 with the defense-in-depth mechanism" (445:185-193).
 
-Frostsnap makes nonces in these steps.
+#### Streams
 
 1. Each stream starts from a random 32-byte seed (`device_nonces.rs:190-196`).
 2. Each nonce takes an HMAC under the device secret of the stream id, the index and the seed
@@ -290,7 +288,7 @@ section 7) is the defence.
 
 ### Tweaks
 
-Frostsnap builds its spend key in these steps.
+#### Spend key
 
 1. It starts from `rootkey` with a zero chaincode (`tweak.rs:416-421`).
 2. It derives `/0` to get `MasterAppkey` (`:423-427`).
@@ -306,7 +304,7 @@ convention. Frostsnap uses zeros, and BIP 328 fixes `SHA256("MuSig2MuSig2MuSig2"
 FROST has no standard. BIP 445 wants a Taproot-safe threshold key (445:74). Frostsnap's rootkey
 itself has no tweak, but every Frostsnap address commits to an empty script tree, which gives the
 same guarantee for those addresses. A wallet that used the raw rootkey as an output key, without
-the BIP 341 tweak, wouldn't get it.
+the BIP 341 tweak, wouldn't get that guarantee.
 
 ### Keygen
 
@@ -341,7 +339,8 @@ The two differ. The last row is specific to Frostsnap, and it matters for PSBTs 
 - **Wire form.** The wire form differs, with a 32-byte scalar in Frostsnap and a 4-byte integer
   or list position in BIP 445.
 - **Restoration.** `frost_backup`'s `#<index>` can be any decimal. A threshold-1 key's backups are
-  `#0`, which is the secret itself (`frost_backup/README.md`). BIP 445 has no identifier for that.
+  `#0`, which is the secret itself (`frost_backup/README.md`). BIP 445 has no identifier for a `#0`
+  backup.
 - **Public data.** The two hold public data differently.
 
   | Aspect | Frostsnap | BIP 445 Threshold Info (445:331-360) |
@@ -415,7 +414,7 @@ specifies, so they inherit the hash difference in section 2. Frostsnap signers w
   it, and the device needs the contribution to decrypt its share. Neither value should travel in a
   PSBT that leaves the coordinator.
 - **Templates.** Devices check a compact `TransactionTemplate`, not a PSBT. The PSBT stays at the
-  coordinator, which converts it.
+  coordinator, which converts it to a `TransactionTemplate`.
 - **Scope.** Today's PSBT handling covers the key path and `SIGHASH_DEFAULT` only.
 
 ## 4. Bindings
@@ -440,7 +439,7 @@ specifies, so they inherit the hash difference in section 2. Frostsnap signers w
 | Secrets | The `SymmetricKey` for `encrypted_rootkey` comes from the platform keystore (`frostsnapp/lib/secure_key_provider.dart`). `TEMP_KEY` in `frostsnapp/rust/src/lib.rs:25` is an unused placeholder. The host must supply a keystore callback. The RNG can be `OsRng` inside the binding. |
 | Stability | Wallets would store frostsnap's internal `Mutation` encoding, which today has one version column (`frostsnap_persist.rs:31`). That would make the encoding a compatibility contract with upstream. |
 | Packaging | Python gets maturin wheels per platform, and Electrum already ships native libsecp256k1, so a native library has precedent. On the JVM, uniffi-kotlin runs over JNA, and Sparrow's Java can call it with some friction. Swift gets an XCFramework. |
-| Existing FFI | The app's Dart API (about 5,800 lines in `frostsnapp/rust/src/api`) is built on flutter_rust_bridge for the app alone. It is a guide, but it can't be reused as it is. |
+| Existing FFI | The app's Dart API (about 5,800 lines in `frostsnapp/rust/src/api`) is built on flutter_rust_bridge for the app alone. It is a guide, but it can't be reused unchanged. |
 
 uniffi bindings are feasible, and they need a new facade crate. Keygen practically requires
 bindings, because porting the VRF, hash-to-curve and DKG differences isn't realistic. Signing alone
@@ -453,7 +452,7 @@ could be written again from the spec if it matched BIP 445.
 | USB serial | It is v1, over CDC-ACM, found by `303a:1001` or the product string `FROST Signer`, at 19200 baud, with magic bytes every 100 ms (protocol sections 1 and 3). Linux needs a udev rule. On Windows the app finds only Frostsnap's USB ids (protocol section 1, Discovery). | Jade sets the precedent with USB serial and CBOR, through pyserial in Electrum (`electrum/plugins/jade/jadepy/jade_serial.py`) and jSerialComm in Sparrow's Lark (`lark/build.gradle`). The gaps are an incremental frame decoder with no outer length, the port-registry rules (protocol sections 2 and 3), and udev rules shipped by each wallet. |
 | BC-UR QR | The app's decoder takes any `ur:` part (`qr.rs:60-65`), and the app writes **`crypto-psbt`** (`qr.rs:143`). BCR-2020-006 marks `crypto-psbt` (tag 310) deprecated, so readers keep it and writers use `psbt` (tag 40310). Sparrow's hummingbird reads both (`RegistryType.java:26,36`). Electrum's release notes, up to 4.8.4 (2026-11-06), don't mention BC-UR or BBQr. | Wallets should write `psbt`. Signer messages need a versioned envelope with its own UR type, or `bytes`. Pre-shared nonces make signing one QR exchange each way. Keygen needs four exchanges and a check on screen, which is awkward over QR codes. |
 | Files | The app imports PSBT files (`api/bitcoin.rs:555-578`). No file format exists for signer messages. | Files need the same versioned envelope as QR codes, with magic, version, target id and body. With the fields in section 3, signing could use the PSBT itself, but keygen, backups and restores still need the envelope. |
-| Nostr | [frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509) is an **open** PR that runs only in developer mode. It adds a `frostsnap_nostr` crate, encrypted channels, lobbies for keygen, signing and recovery, and a channel secret derived from `AccessStructureId`. | Wallets need a written spec for the event kinds, the encryption and the payloads. Today the Rust crate in an unmerged PR defines them. How it fits NIP-46 is unknown. |
+| Nostr | [frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509) is an **open** PR that runs only in developer mode. It adds a `frostsnap_nostr` crate, encrypted channels, lobbies for keygen, signing and recovery, and a channel secret derived from `AccessStructureId`. | Wallets need a written spec for the event kinds, the encryption and the payloads. Today the Rust crate in an unmerged PR holds their definition. How it fits NIP-46 is unknown. |
 
 Electrum's release notes mention only sending to Taproot, for the BitBox02 in the 4.2 era. Whether
 Electrum supports P2TR wallets hasn't been checked, and someone should check it before any Electrum

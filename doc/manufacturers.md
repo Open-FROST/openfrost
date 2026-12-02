@@ -123,7 +123,7 @@ fn serve(
     let state = StateDir::open(state_dir, device_password)?;
     let flows = Flows::new(Signer::open(state)?, ui);
     let session = Session::new(link, flows, announcement());
-    // `run` returns once the user erases the signer, and hands back the link for a new one.
+    // `run` returns once the user erases the signer, and hands back the link for a new signer.
     let _link = session.run()?;
     Ok(())
 }
@@ -143,10 +143,10 @@ The three parts each have a contract.
   prompt appeared. `dismiss` goes back to the idle screen.
 - **`StateDir`.** The state directory holds the device secret, the log of saved changes and the
   nonce slots, all sealed under the device password. `StateDir::create` makes a new signer with a
-  new device id, and `StateDir::open` unlocks one. A signer whose hardware has a serial number can
-  use `create_bound` and `open_bound` with a `Binding` made from it, so a copy of the directory
-  won't open on other hardware. `StateDir` locks its directory, so a second signer on it is
-  refused. `storage::erase_dir` erases a directory whose device password is lost.
+  new device id, and `StateDir::open` unlocks an existing signer. A signer whose hardware has a
+  serial number can use `create_bound` and `open_bound` with a `Binding` made from it, so a copy of
+  the directory won't open on other hardware. `StateDir` locks its directory, so a second signer on
+  it is refused. `storage::erase_dir` erases a directory whose device password is lost.
 
 `Session::run` handles the whole loop. A signer with a loop of its own calls `Session::step`,
 checks `Session::connected` and `Session::name` for its home screen, and calls `Session::erase`
@@ -169,7 +169,7 @@ so no other FROST library can take part today. `frostsnap_core` builds without t
 library, as in Frostsnap firmware, and its `FrostSigner` implements the signer's side of
 every core message. Around it, the signer writes the framing, the handshake and the storage, as
 [protocol.md](protocol.md) sets out. `signer-core`'s `session` and `storage` modules are a
-reference for both.
+reference implementation of those parts.
 
 ## Tests
 

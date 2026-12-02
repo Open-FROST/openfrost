@@ -31,7 +31,8 @@ pub struct RaspberryPi {
 }
 
 impl RaspberryPi {
-    /// `at` reads the serial number from the given files in place of the system's. Tests use it.
+    /// `at` reads the serial number from the given files in place of the system's. Tests use this
+    /// constructor.
     pub fn at(device_tree: &Path, cpuinfo: &Path) -> Self {
         RaspberryPi {
             device_tree: device_tree.into(),

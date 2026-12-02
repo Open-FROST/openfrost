@@ -66,7 +66,7 @@ These docs are for developers who work on this repository's code.
 - [architecture.md](architecture.md) maps the crates and how a message moves from the app to
   `frostsnap_core`.
 - [roadmap.md](roadmap.md) says what is done, what comes next, and the known limitations.
-- [decisions.md](decisions.md) records why the code is built the way it is.
+- [decisions.md](decisions.md) records the reasons behind the code's design.
 - The READMEs of [signer-core](../crates/signer-core/README.md),
   [signer-desktop](../crates/signer-desktop/README.md),
   [signer-pi](../crates/signer-pi/README.md) and

@@ -53,7 +53,7 @@ fn a_backup_goes_in_through_the_word_picker() {
     assert_eq!(answer(&mut harness), Some(Answer::Words(expected)));
 }
 
-/// Types `backup`'s words from word `from` on, as the user does: in lower case.
+/// Types `backup`'s words from word `from` on, in lower case like the user.
 fn type_words(harness: &mut egui_kittest::Harness<Laptop>, backup: &str, from: usize) {
     for (index, word) in backup.split_whitespace().skip(from).enumerate() {
         let label = format!("Word {}", index + from);

@@ -39,8 +39,6 @@ Frostsnap app ── bytes ──▶ Transport ──▶ Session ──▶ Flows
 
 ## Abstractions
 
-These are the main types.
-
 - `Transport` is a byte stream with read timeouts.
 - `SignerUi` has one method per screen, and its answers come back through `poll`.
 - `StateDir` is the sealed state directory (`header`, `secret`, `log`, `nonce-<n>`).

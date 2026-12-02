@@ -137,7 +137,7 @@ fn app_text_shows_inert() {
 }
 
 /// Combining marks stacked on one character draw far above and below their line. The app could
-/// use them to smear over the text the signer shows above them.
+/// use them to smear over the signer's own text above that line.
 #[test]
 fn app_text_draws_nothing_over_the_lines_around_it() {
     let mut harness = laptop();

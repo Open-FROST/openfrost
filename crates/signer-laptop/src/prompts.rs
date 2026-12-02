@@ -2,7 +2,7 @@
 //! [`SignerUi`], and the window draws them and hands back the user's answers.
 //!
 //! Every screen gets a new number. An answer names the screen it was given on and counts only
-//! while that screen is up, so a click meant for one prompt can never answer the next.
+//! while that screen is up, so a click meant for one prompt can never answer a later prompt.
 
 use signer_core::ui::{
     AddressSummary, Answer, BackupWords, KeygenSummary, RestoredSummary, SignSummary, SignerUi,
@@ -26,7 +26,7 @@ pub enum Screen {
     RevealBackup(String),
     /// The signer shows a backup to write down.
     ShowBackup(BackupWords),
-    /// The user enters the backup of the key with this name, to check it.
+    /// The user enters the backup of the key with this name, to check the backup.
     CheckBackup(String),
     /// The signer says whether the backup the user entered matched.
     BackupChecked(bool),
@@ -61,7 +61,8 @@ impl Screen {
         )
     }
 
-    /// `only_tells` says whether this screen only tells the user something, so they may close it.
+    /// `only_tells` says whether this screen only tells the user something, so the user may close
+    /// the screen.
     pub fn only_tells(&self) -> bool {
         use Screen::*;
         matches!(
@@ -74,17 +75,18 @@ impl Screen {
 /// `Shown` is the screen that is up, and its number.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
-    /// This is the screen's number. Every new screen gets a new one.
+    /// This is the screen's number. Every new screen gets a new number.
     pub number: u64,
     /// This is the screen itself.
     pub screen: Screen,
-    /// This is true once the user has answered the screen, until the session puts up the next one.
+    /// This is true once the user has answered the screen, until the session puts up the next
+    /// screen.
     pub answered: bool,
 }
 
 struct State {
     shown: Shown,
-    /// This is the user's answer, until the session takes it.
+    /// This is the user's answer, held for the session to take.
     answer: Option<Answer>,
 }
 
@@ -115,7 +117,7 @@ pub struct Prompts {
 }
 
 impl Prompts {
-    /// `wake` is called whenever the screen changes, so the window draws it.
+    /// `wake` is called whenever the screen changes, so the window draws the new screen.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
         let shown = Shown {
             number: 0,

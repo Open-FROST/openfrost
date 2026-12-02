@@ -95,8 +95,8 @@ impl Net {
         self.ours = None;
     }
 
-    /// Stops our signer, then starts it again from what is on disk at `path`, as a process
-    /// restart would. The old one goes first: it holds the state directory's lock.
+    /// Stops our signer, then starts it again from what is on disk at `path`, like a process
+    /// restart. The old one goes first: it holds the state directory's lock.
     pub fn restart_ours(&mut self, path: &Path, ui: &ScriptedUi) {
         self.ours = None;
         self.ours = Some(super::reopen_signer(path, ui));

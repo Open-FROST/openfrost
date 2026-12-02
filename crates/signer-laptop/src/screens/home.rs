@@ -20,7 +20,7 @@ pub struct HomeView {
     pub warning: Option<String>,
 }
 
-/// `Status` is the running signer, as the home screen tells it.
+/// `Status` is the state of the running signer that the home screen shows.
 pub struct Status<'a> {
     /// This is true when the app has acked the signer since the handshake last started.
     pub connected: bool,
@@ -39,7 +39,7 @@ pub enum HomeAction {
     Refresh,
 }
 
-/// `show` draws the home screen into `ui` and returns the user's choice, if they made one.
+/// `show` draws the home screen into `ui` and returns the user's choice, if the user made a choice.
 pub fn show(ui: &mut Ui, view: &HomeView, status: &Status) -> Option<HomeAction> {
     ui.heading(headline(view, status));
     ui.add_space(GAP);

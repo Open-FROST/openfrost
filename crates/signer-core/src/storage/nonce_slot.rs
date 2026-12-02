@@ -76,7 +76,7 @@ fn decode(plaintext: &[u8]) -> Option<Option<Versioned<SecretNonceSlot>>> {
     (read == plaintext.len()).then_some(value)
 }
 
-/// The debug form shows which slot it is, never what's in it.
+/// The debug form shows which slot this is, never the slot's contents.
 impl core::fmt::Debug for FileNonceSlot {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_tuple("FileNonceSlot").field(&self.name).finish()

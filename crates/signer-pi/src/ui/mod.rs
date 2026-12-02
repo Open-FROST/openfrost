@@ -3,7 +3,7 @@
 //! Each prompt replaces what is on screen. The buttons are read on every `poll`, which the
 //! session calls between reads from the app, so the signer keeps hearing the app while a
 //! prompt waits. A button already down when a screen appears is ignored until it is let go, so a
-//! press meant for one screen never answers the next.
+//! press meant for one screen never answers the next screen.
 
 mod blocking;
 mod view;

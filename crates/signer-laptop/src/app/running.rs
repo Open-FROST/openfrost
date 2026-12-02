@@ -78,7 +78,7 @@ impl<T: Transport + Send + 'static> Running<T> {
         None
     }
 
-    /// `show` draws the signer, and returns whether the user asked to lock it.
+    /// `show` draws the signer, and returns whether the user asked to lock the signer.
     pub(super) fn show<P: Ports<Port = T>>(
         &mut self,
         ui: &mut Ui,

@@ -48,7 +48,7 @@ struct Gate {
 
 impl<P: Ports> App<P> {
     /// `new` opens on the setup form when there is no signer at `state_dir`, and on the unlock
-    /// form when there is one. It takes serial ports from `ports`.
+    /// form when a signer exists. It takes serial ports from `ports`.
     pub fn new(ports: P, state_dir: PathBuf) -> Self {
         let phase = Phase::Gate(Gate::new(!state_dir.exists(), None));
         App {

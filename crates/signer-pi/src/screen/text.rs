@@ -1,7 +1,7 @@
 //! This module prepares text for the screen. It makes app text inert, wraps lines to fit, and
 //! groups long codes.
 
-/// This is what stands in for a character the screen won't show as it is.
+/// This is what stands in for a character the screen won't show unchanged.
 pub const NOT_SHOWN: char = '?';
 
 /// `inert` makes text from the app safe to show, by keeping only characters the font draws as

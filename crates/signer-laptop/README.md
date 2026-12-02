@@ -33,8 +33,6 @@ which every desktop has.
 
 ## Screens
 
-The signer shows these screens.
-
 1. **Setup.** At first start, you choose a device password and type it twice. The device
    password unlocks the signer's shares on this laptop. It isn't part of any backup and changes no
    keys. If you forget it, restore the shares from their backup words.
@@ -59,11 +57,11 @@ The signer shows these screens.
    - **Erasing.** You type the signer's name to confirm, or the word `erase` if it has no name.
 
 Every prompt that asks something has Cancel, and a cancel from the app takes the prompt down.
-Buttons work only once a prompt has been up for 0.6 s, so a click or key meant for the screen
-before can't answer it. No button is a default. Enter presses a button only after you move to it
-with Tab, and a new prompt never keeps that focus. Text from the app shows inert, in a box. A
-character that could start a line, hide text, reorder it or draw over other lines (a pile of
-accents on one letter) shows as `◊`. Locking forgets anything half typed.
+Buttons work only once a prompt has been up for 0.6 s, so a click or key meant for the screen before
+can't answer the new prompt. No button is a default. Enter presses a button only after you move to
+it with Tab, and a new prompt never keeps that focus. Text from the app shows inert, in a box. A
+character that could start a line, hide text, reorder it or draw over other lines (a pile of accents
+on one letter) shows as `◊`. Locking forgets anything half typed.
 
 ## Cable
 
@@ -95,8 +93,8 @@ Only some adapters can carry the product string.
 | Silicon Labs CP2102N                    | You can set it with Simplicity Studio's Xpress Configurator or `cp210xsmt`. |
 | WCH CH340                               | Many variants have a fixed string, which can't serve the app's side. Any variant works on the laptop's side. |
 
-With `ftdi_eeprom`, set `product="FROST Signer"` in its config file and flash it. Replug the
-adapter, then check the string with `ioreg -p IOUSB -l | grep "USB Product Name"` on macOS, or
+With `ftdi_eeprom`, set `product="FROST Signer"` in its config file and flash the adapter. Replug
+the adapter, then check the string with `ioreg -p IOUSB -l | grep "USB Product Name"` on macOS, or
 `udevadm info -a -n /dev/ttyUSB0 | grep '{product}'` on Linux.
 
 On Linux the app needs its udev rule (`ATTRS{product}=="FROST Signer"`) to open the port. The app
@@ -104,8 +102,9 @@ on Windows can't see product strings, so the cable works only with the app on Li
 
 ## Offline
 
-The signer doesn't check for a network, because you decide your own threat model. A laptop with
-its Wi-Fi card removed and no Ethernet cable is the real air gap. Short of that, take these steps.
+The signer doesn't check for a network, because you decide your own threat model. A laptop with its
+Wi-Fi card removed and no Ethernet cable is the real air gap. Short of that, turn every radio off
+and unplug every network cable.
 
 - **Linux.** `sudo rfkill block all` turns off Wi-Fi, Bluetooth and mobile broadband, and
   `nmcli networking off` takes every connection down. Unplug any Ethernet cable. Then
@@ -121,7 +120,7 @@ share from its backup words instead. On macOS the signer excludes its state dire
 Machine. On Linux, exclude the signer's folder from your backup tool yourself. By default it is
 `$XDG_DATA_HOME/openfrost-signer`, or `~/.local/share/openfrost-signer` when `XDG_DATA_HOME` isn't
 set. If you chose another state directory with `--state`, exclude it and the `.port` file beside
-it.
+it from your backup tool.
 
 ## Tests
 

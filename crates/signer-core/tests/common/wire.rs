@@ -34,7 +34,7 @@ impl Wire {
         SignerEnd(self.clone())
     }
 
-    /// Bytes from the app, as if it wrote them.
+    /// Puts `bytes` on the line as if they came from the app.
     pub fn app_writes(&self, bytes: &[u8]) {
         let (lines, ready) = &*self.0;
         lines.lock().unwrap().to_signer.extend(bytes);

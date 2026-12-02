@@ -41,7 +41,7 @@ fn wallet_on_stand_ins(answer: Option<Answer>) -> (Setup, AccessStructureRef, Ba
     (setup, wallet, backup)
 }
 
-/// The app forgets the wallet and starts restoring it.
+/// The app forgets the wallet and starts restoring the wallet.
 fn start_restoring(net: &mut Net) -> RestorationId {
     net.app = FrostCoordinator::new();
     let restoration = RestorationId::new(&mut net.rng);

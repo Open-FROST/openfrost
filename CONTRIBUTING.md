@@ -24,11 +24,11 @@ comment.
 
 The two ignored tests in `crates/signer-core/tests/nonce_safety.rs` fail until
 [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) is fixed.
-`cargo test --workspace -- --ignored` runs them.
+`cargo test --workspace -- --ignored` runs those two tests.
 
 The Pi signer's tests compare 16 of its screens with PNGs in `crates/signer-pi/tests/screens/`.
 After you change one of those screens on purpose, draw its snapshot again with this command, and
-look at the new PNG before you commit it.
+look at the new PNG before you add it to a commit.
 
 ```sh
 UPDATE_SCREENS=1 cargo test -p signer-pi --test screens
@@ -36,13 +36,11 @@ UPDATE_SCREENS=1 cargo test -p signer-pi --test screens
 
 ## Changes
 
-Every change needs these things before it can merge.
-
 - **Tests.** Every change comes with tests, written before the code where that is possible. A bug
-  fix comes with a test that fails without it.
+  fix comes with a test that fails without the fix.
 - **Docs.** Every change that alters behaviour, a command, a file path or a constant updates the
-  docs that describe it. [doc/README.md](doc/README.md) lists them. A change of design adds an
-  entry to [doc/decisions.md](doc/decisions.md).
+  docs that describe what changed. [doc/README.md](doc/README.md) lists every doc. A change of
+  design adds an entry to [doc/decisions.md](doc/decisions.md).
 - **FROST code.** Every FROST, nonce and wallet-key step stays in `frostsnap_core`. This
   repository adds only what a signer needs around it, such as its link, its screens and its sealed
   state.
@@ -63,10 +61,13 @@ identifiers and code blocks are exempt.
   sentence.
 - Don't use verb phrases as labels, such as "Runs on" or "Shows you" in a table.
 - Don't start a sentence or a bullet with a "Label:" lead-in. A bold run-in label ends with a
-  period, as in "**Cable.** The cable is…". Introduce a list with a full sentence.
+  period, as in "**Cable.** The cable is…".
+- Give a list a short title, such as "Roadmap", in place of a sentence that only points at the
+  list.
 - Don't use semicolons.
-- Name the action. Don't end a sentence with "does", and don't use other stand-ins such as "as
-  firmware does".
+- Name the action, and don't use a stand-in such as "as firmware does" in its place.
+- End every sentence on a word that carries meaning, such as a noun or a main verb. A pronoun such
+  as "it" or "that", or an auxiliary such as "be" or "does", never ends a sentence.
 - Leave out filler and marketing words, such as seamless, robust, powerful, simply, just, easy and
   out of the box.
 - Leave out em-dash asides, "not X but Y" flourishes, rhetorical questions, exclamation marks and

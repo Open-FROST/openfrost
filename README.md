@@ -28,7 +28,7 @@ If every signer in a wallet comes from one manufacturer, one compromised firmwar
 | [`signer-laptop`](crates/signer-laptop) | A laptop kept offline, in a window | A serial cable of two cross-wired USB-serial adapters | It is tested against the app's serial code and hasn't been tried with real adapters yet. |
 | [`signer-desktop`](crates/signer-desktop) | A Mac or Linux computer, in a terminal | A pseudo-terminal | It is for development and tests, never for real funds. |
 
-Every signer shows keygen check codes, every output and fee before it signs, addresses to verify, and backup words. It keeps its shares encrypted at rest under a **device password**. The device password isn't a BIP39 passphrase, because it changes no keys and isn't part of any backup. A signer saves its nonce state to disk before any signature share leaves it. The Pi's setup turns Wi-Fi and Bluetooth off by default, and you decide how offline a signer should be.
+Every signer shows keygen check codes, every output and fee before it signs, addresses to verify, and backup words. It keeps its shares encrypted at rest under a **device password**. The device password isn't a BIP39 passphrase, because it changes no keys and isn't part of any backup. A signer saves its nonce state to disk before it sends any signature share. The Pi's setup turns Wi-Fi and Bluetooth off by default, and how offline a signer stays is your choice.
 
 ## Docs
 
@@ -45,9 +45,9 @@ OpenFROST is at an early stage. The Signer Protocol is proposed upstream in [fro
 
 The Raspberry Pi signer, `signer-pi`, is written and tested on a computer, with its screens, buttons, joystick pickers and USB serial link. [doc/pi-setup.md](doc/pi-setup.md) sets up a Pi. The Pi signer hasn't run on the board yet.
 
-The offline laptop signer, [`signer-laptop`](crates/signer-laptop), runs `signer-core` in a window on a laptop kept offline, and talks to the Frostsnap app over a serial cable. It is tested against the app's own serial code and screen by screen. Trying it with real adapters comes next. QR codes and files come after that.
+The offline laptop signer, [`signer-laptop`](crates/signer-laptop), runs `signer-core` in a window on a laptop kept offline, and talks to the Frostsnap app over a serial cable. It is tested against the app's own serial code and screen by screen. The next step is a test with real adapters. QR codes and files come after the adapter test.
 
-The project plans these steps next.
+## Roadmap
 
 - The Raspberry Pi signer runs on the board itself.
 - A tester tries the signers with the Frostsnap app, in a 2-of-3 wallet with Frostsnap devices.

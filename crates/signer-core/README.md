@@ -41,13 +41,13 @@ fn serve(
     let flows = Flows::new(Signer::open(state)?, ui);
     // Announce your own manufacturer, model and version here.
     let session = Session::new(link, flows, signer_core::identity::announcement());
-    // Returns once the user erases the signer, handing back the link for a new one.
+    // Returns once the user erases the signer, handing back the link for a new signer.
     let _link = session.run()?;
     Ok(())
 }
 ```
 
-A signer brings these three parts.
+**Parts**
 
 - **`Transport`.** The link is a byte stream with read timeouts, such as a USB CDC-ACM gadget, a
   serial port or a pseudo-terminal. Write each frame in one call. If a frame can't reach the app
@@ -56,8 +56,9 @@ A signer brings these three parts.
   a screen up and returns at once. The user's answer comes back through `poll`. The session keeps
   reading the app while a prompt is up, so a `Cancel` from the app can take it down.
 - **`StateDir`.** `StateDir::create` makes a new signer with a new device id, and `StateDir::open`
-  unlocks one. If your hardware has a serial number, use `create_bound` and `open_bound` with a
-  `Binding` made from it. A state directory copied to another board then won't open there.
+  unlocks an existing signer. If your hardware has a serial number, use `create_bound` and
+  `open_bound` with a `Binding` made from the serial number. A state directory copied to another
+  board then won't open there.
 
 `signer-desktop` in this repository is a complete, small example.
 [doc/manufacturers.md](https://github.com/Open-FROST/openfrost/blob/main/doc/manufacturers.md)
@@ -78,7 +79,7 @@ Keep these, or your signer can lose its user's funds.
    change to a temp file, fsync it, rename it and fsync the directory before `frostsnap_core` hands
    out a share. If a write fails the process stops. Don't swap in storage that skips any of these
    steps.
-3. **One signer per state directory, and never restore or copy one.** `StateDir` locks its
+3. **One signer per state directory, and never restore or copy the directory.** `StateDir` locks its
    directory, so a second signer on it is refused. A signer started from an older or copied
    state directory can be led to sign twice with one nonce, which gives its share away. To move
    a share, restore it from its backup words onto a new signer. A fresh nonce stream on every

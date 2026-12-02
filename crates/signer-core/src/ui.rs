@@ -4,7 +4,7 @@
 //! do and act only once they confirm on the signer (section 6 of the protocol). Each prompt
 //! method replaces whatever is on screen and returns at once. The user's answer comes back later
 //! through [`SignerUi::poll`]. That keeps the signer reading the app while a prompt is up, so a
-//! `Cancel` from the app can dismiss it.
+//! `Cancel` from the app can dismiss the prompt.
 
 /// This is a share's backup, with its index and 25 words.
 pub type BackupWords = frost_backup::ShareBackup;
@@ -36,19 +36,19 @@ pub trait SignerUi {
     /// `sign` asks the user to confirm what they are signing.
     fn sign(&mut self, task: &SignSummary);
     /// `verify_address` shows an address for the user to compare with the app. Any answer closes
-    /// it.
+    /// the prompt.
     fn verify_address(&mut self, address: &AddressSummary);
     /// `reveal_backup` asks whether to show the backup words of a key. Nothing is shown before
     /// `Confirm`.
     fn reveal_backup(&mut self, key_name: &str);
     /// `show_backup` shows the backup words. `Confirm` means the user has written them down.
     fn show_backup(&mut self, backup: &BackupWords);
-    /// `check_backup` asks the user to enter the backup of a key, to check it.
+    /// `check_backup` asks the user to enter the backup of a key, to check the backup.
     fn check_backup(&mut self, key_name: &str);
     /// `backup_checked` tells the user whether the backup they entered matched. It takes no
     /// answer.
     fn backup_checked(&mut self, matches: bool);
-    /// `enter_backup` asks the user to enter a backup, to restore a share from it.
+    /// `enter_backup` asks the user to enter a backup, to restore its share.
     fn enter_backup(&mut self);
     /// `backup_saved` tells the user a share was restored from the backup they entered. It takes
     /// no answer.
@@ -60,7 +60,7 @@ pub trait SignerUi {
     /// `app_too_old` tells the user "This Frostsnap app doesn't support other signers yet. Update
     /// the app."
     fn app_too_old(&mut self);
-    /// `poll` returns the user's answer to the prompt on screen, once they have given one.
+    /// `poll` returns the user's answer to the prompt on screen, once the user has answered.
     fn poll(&mut self) -> Option<Answer>;
 }
 
@@ -111,14 +111,14 @@ impl<U: SignerUi + ?Sized> SignerUi for &mut U {
     }
 }
 
-/// This is the message a signer shows when the app never acknowledges it.
+/// This is the message a signer shows when the app never acknowledges the signer's announcement.
 pub const APP_TOO_OLD: &str =
     "This Frostsnap app doesn't support other signers yet. Update the app.";
 
 /// A `KeygenSummary` holds what the user compares during keygen.
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeygenSummary {
-    /// This is the new key's name, as the app sent it.
+    /// This is the new key's name, unchanged from the app.
     pub key_name: String,
     /// This is how many signers must sign.
     pub threshold: u16,
@@ -144,21 +144,21 @@ pub enum SignSummary {
     },
     /// The task is a Nostr event. The signer signs the event's hash, and shows a request only when
     /// its id is that hash. The content is what the app says the event holds, and the signer can't
-    /// check it.
+    /// check that claim.
     Nostr {
         /// This is the event's id, which is the hash the signer signs.
         event_id: String,
-        /// This is the event's content, as the app sent it.
+        /// This is the event's content, unchanged from the app.
         content: String,
     },
     /// The task is a test message.
     Test {
-        /// This is the message, as the app sent it.
+        /// This is the message, unchanged from the app.
         message: String,
     },
 }
 
-/// An `OutputSummary` is one output of a transaction, as the signer shows it.
+/// An `OutputSummary` is one output of a transaction, in the form the signer shows on screen.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OutputSummary {
     /// This is an address, or the script in hex when the output has no address form.
@@ -190,10 +190,10 @@ pub struct AddressSummary {
 /// A `RestoredSummary` says what a restore saved.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RestoredSummary {
-    /// This is the name of the key the share belongs to, when the app gave one.
+    /// This is the name of the key the share belongs to, when the app gave a name.
     pub key_name: Option<String>,
     /// This is the share's index, as a number when it is small and in full otherwise.
     pub share_index: String,
-    /// This is how many signers must sign, when the app gave it.
+    /// This is how many signers must sign, when the app gave the threshold.
     pub threshold: Option<u16>,
 }

@@ -16,7 +16,7 @@ const WAIT: Duration = Duration::from_millis(200);
 fn host() -> (File, PathBuf) {
     let pair = openpty(None, None).unwrap();
     let path = nix::unistd::ttyname(&pair.slave).unwrap();
-    // The signer's end is opened by path, as the gadget's tty is; this one goes.
+    // The signer opens its end by path, like the gadget's tty, so this handle is dropped.
     drop(pair.slave);
     (File::from(pair.master), path)
 }

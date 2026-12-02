@@ -252,7 +252,8 @@ impl BackupEntry {
         self.cursor = 0;
     }
 
-    /// `submit` returns the backup, if the words make one. Their checksum catches a wrong word.
+    /// `submit` returns the backup, if the words make a backup. Their checksum catches a wrong
+    /// word.
     fn submit(&mut self) -> Outcome {
         let words = self.words().map(|word| word.unwrap_or_default());
         match ShareBackup::from_words(self.index, words) {

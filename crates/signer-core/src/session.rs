@@ -49,7 +49,7 @@ enum Link {
 pub enum StepOutcome {
     /// The session goes on. The owner calls [`Session::step`] again.
     Continue,
-    /// The user confirmed an erase, and the owner calls [`Session::erase`] next.
+    /// The user confirmed an erase, and the owner then calls [`Session::erase`].
     Erase,
 }
 
@@ -62,7 +62,7 @@ pub struct Session<T, U> {
     id: DeviceId,
     link: Link,
     input: Input,
-    /// This is what the signer has to say, held until the app acks it.
+    /// This is what the signer has to say, held until the app's `AnnounceAck` arrives.
     outbox: VecDeque<DeviceSendBody>,
 }
 
@@ -99,7 +99,7 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         matches!(self.link, Link::Acked)
     }
 
-    /// `name` returns the name the signer has saved, once it has one.
+    /// `name` returns the name the signer has saved, if it has saved a name.
     pub fn name(&self) -> Option<DeviceName> {
         match self.flows.greeting() {
             DeviceSendBody::SetName { name } => Some(name),

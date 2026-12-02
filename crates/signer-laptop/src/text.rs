@@ -1,6 +1,6 @@
 //! This module prepares text for the screen. Text from the app is made inert first, because the
 //! app can put anything in a name or a message, and nothing it sends may start a new line, hide
-//! characters or reorder them.
+//! characters or change their order.
 
 use std::ops::RangeInclusive;
 
@@ -9,7 +9,7 @@ use std::ops::RangeInclusive;
 /// replacement.
 pub const REPLACEMENT: char = '\u{25CA}';
 const SATS_PER_BTC: u64 = 100_000_000;
-/// This is how many characters go in a group when an address is shown, as wallets group them.
+/// This is how many characters go in a group when an address is shown, like in other wallets.
 const ADDRESS_GROUP: usize = 4;
 const THOUSANDS: usize = 3;
 
@@ -42,7 +42,7 @@ const HIDDEN: &[RangeInclusive<char>] = &[
     '\u{1BCA0}'..='\u{1BCA3}',
     '\u{1D173}'..='\u{1D17A}',
     '\u{E0000}'..='\u{E0FFF}',
-    // Enclosing marks: each draws a circle or a box over what comes before it.
+    // Enclosing marks: each draws a circle or a box over the character before the mark.
     '\u{0488}'..='\u{0489}',
     '\u{1ABE}'..='\u{1ABE}',
     '\u{20DD}'..='\u{20E0}',
@@ -61,7 +61,7 @@ const COMBINING: &[RangeInclusive<char>] = &[
     '\u{FE20}'..='\u{FE2F}',
 ];
 /// This is how many marks one character keeps, enough for an accent. More stack into a smear that
-/// can cover the lines around them.
+/// can cover the lines around the character.
 const MAX_MARKS: usize = 1;
 
 /// `inert` replaces every control character, hidden mark, enclosing mark and combining mark past

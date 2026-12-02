@@ -1,5 +1,5 @@
-//! This module says where the signer's state directory lives, and creates or unlocks it. Both
-//! take about a second, to derive the key from the device password (Argon2id, 64 MiB), so the
+//! This module says where the signer's state directory lives, and creates or unlocks the directory.
+//! Both take about a second, to derive the key from the device password (Argon2id, 64 MiB), so the
 //! window runs them as a [`Job`].
 
 use signer_core::signer::Signer;
@@ -48,8 +48,8 @@ pub fn default_dir_from(home: Option<PathBuf>, xdg_data_home: Option<PathBuf>) -
     Some(data.join(XDG_APP_FOLDER).join(STATE))
 }
 
-/// `resolve` makes `path` absolute, so the file that remembers its port lands beside it, not in
-/// it. A path that ends in `..` has no name of its own, and is refused.
+/// `resolve` makes `path` absolute, so the file that remembers its port lands beside the state
+/// directory, not inside. A path that ends in `..` has no name of its own, and is refused.
 pub fn resolve(path: &Path) -> Result<PathBuf, String> {
     let absolute = std::path::absolute(path)
         .map_err(|e| format!("The path {} can't be used ({e}).", path.display()))?;

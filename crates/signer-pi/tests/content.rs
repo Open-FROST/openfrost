@@ -39,7 +39,7 @@ fn transaction() -> SignSummary {
     }
 }
 
-/// The text with line breaks and grouping spaces taken out, to look for a whole value in it.
+/// The text with line breaks and grouping spaces taken out, to search for a whole value.
 fn joined(text: &str) -> String {
     text.split_whitespace().collect()
 }

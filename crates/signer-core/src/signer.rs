@@ -41,7 +41,7 @@ impl Signer {
         self.core.device_id()
     }
 
-    /// This is the name the signer has saved, if it has one.
+    /// This is the name the signer has saved, if it has saved a name.
     pub fn name(&self) -> Option<&DeviceName> {
         self.name.as_ref()
     }
@@ -62,7 +62,7 @@ impl Signer {
     }
 
     /// `save` writes the core's staged mutations to disk. The flows call it before they send
-    /// anything that depends on them.
+    /// anything that depends on those mutations.
     pub(crate) fn save(&mut self) -> io::Result<()> {
         let staged: Vec<_> = self.core.staged_mutations().drain(..).collect();
         self.state.append(staged.into_iter().map(Record::Core))

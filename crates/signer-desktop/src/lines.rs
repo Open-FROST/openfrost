@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone)]
 pub struct Lines {
     typed: Arc<Mutex<Receiver<String>>>,
-    /// This is the terminal the lines come from, if any.
+    /// This is the terminal the lines come from, when they come from a terminal.
     terminal: Option<Arc<File>>,
 }
 

@@ -137,7 +137,7 @@ pub struct Keypad {
     raw: Pressed,
     /// This is when each button's raw reading last changed.
     raw_since: [Duration; Button::ALL.len()],
-    /// This is when each held joystick direction repeats next.
+    /// This is the time of each held joystick direction's next repeat.
     next_repeat: [Option<Duration>; Button::ALL.len()],
 }
 

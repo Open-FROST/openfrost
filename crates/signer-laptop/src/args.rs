@@ -13,7 +13,7 @@ signer-laptop [--state <dir>]
 pub enum Args {
     /// The program runs the signer, on `state` or the default state directory.
     Run {
-        /// This is the state directory `--state` named, if it named one.
+        /// This is the state directory `--state` named, if the flag was given.
         state: Option<PathBuf>,
     },
     /// The program prints the usage text.

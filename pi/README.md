@@ -34,10 +34,10 @@ default, and deleting the two `disable-` lines turns them back on.
 
 The gadget script makes one CDC-ACM serial port through configfs, which the Pi sees as
 `/dev/ttyGS0`. The USB device's product string is `FROST Signer` and its manufacturer is
-`OpenFROST`, so the Frostsnap app finds it. Its serial number is the board's serial number. Its
-vendor id is pid.codes' and its product id is pid.codes' test id, `1209:0001`. The project must
-register a product id of its own before any release. The script refuses to start unless `config.txt` makes the USB port a
-device port only.
+`OpenFROST`, so the Frostsnap app finds the device. Its serial number is the board's serial number.
+Its vendor id is pid.codes' and its product id is pid.codes' test id, `1209:0001`. The project must
+register a product id of its own before any release. The script refuses to start unless `config.txt`
+makes the USB port a device port only.
 
 ## Units
 

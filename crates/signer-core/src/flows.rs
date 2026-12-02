@@ -30,7 +30,7 @@ use std::io;
 pub enum Action {
     /// The session sends this body to the app, once the app has acked the signer.
     Send(DeviceSendBody),
-    /// The user confirmed erasing the signer, and the session calls [`Flows::erase`] next.
+    /// The user confirmed erasing the signer, and the session then calls [`Flows::erase`].
     Erase,
 }
 
@@ -91,7 +91,7 @@ impl<U: SignerUi> Flows<U> {
     }
 
     /// `greeting` is what the signer sends once the app acks it, which is its name or a request
-    /// for one.
+    /// for a name.
     pub fn greeting(&self) -> DeviceSendBody {
         match self.signer.name() {
             Some(name) => DeviceSendBody::SetName { name: name.clone() },
@@ -128,7 +128,7 @@ impl<U: SignerUi> Flows<U> {
             CoordinatorSendBody::Core(message) => return self.core_message(message),
             CoordinatorSendBody::DataErase => self.show(Prompt::Erase),
             // The ack is the session's business. The rest are for Frostsnap firmware only, or
-            // retired, and a v1 signer ignores them.
+            // retired, and a v1 signer ignores those messages.
             CoordinatorSendBody::AnnounceAck
             | CoordinatorSendBody::Naming(NameCommand::_Prompt(_))
             | CoordinatorSendBody::Upgrade(_)
@@ -139,7 +139,7 @@ impl<U: SignerUi> Flows<U> {
     }
 
     /// `poll` makes a slice of any nonces due, and acts on the user's answer to the prompt on
-    /// screen, if they have given one.
+    /// screen, if the user has answered.
     pub fn poll(&mut self) -> io::Result<Vec<Action>> {
         let mut actions = self.make_nonces();
         actions.extend(self.answer()?);

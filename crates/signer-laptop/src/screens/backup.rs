@@ -83,7 +83,7 @@ impl WordPicker {
         }
     }
 
-    /// `clear` forgets the words typed on screen `number`, and egui's copies of them.
+    /// `clear` forgets the words typed on screen `number`, and egui's copies of those words.
     pub fn clear(&mut self, ui: &Ui, number: u64) {
         self.entry.clear();
         self.focus = None;

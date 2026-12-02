@@ -63,7 +63,7 @@ recovery and restore stop waiting for nonces, and signing waits only if a stream
 The device makes larger batches, for example 100 nonces in place of 30, and keeps more per
 stream.
 
-- **For.** B changes one constant, and the input limit rises with it.
+- **For.** B changes one constant, and the input limit rises with that constant.
 - **Against.** A device already sends a batch with every signature, so B doesn't make top-ups less
   frequent. The limit is higher but still there. Each refill takes longer on the device, and the
   app stores more public nonces. Old firmware stays at 30.
@@ -78,7 +78,7 @@ then signs.
   is rare for small payments.
 - **Against.** The batch size is fixed on the device today, so C needs a new, versioned message
   that asks for *n* more nonces on stream *x*. That is a protocol v2 change, and Frostsnap firmware
-  needs an update to use it. Over Nostr it adds a round trip for large transactions.
+  needs an update to use the new message. Over Nostr it adds a round trip for large transactions.
 
 ### D. One session over several streams
 

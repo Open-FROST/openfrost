@@ -44,7 +44,8 @@ is upstream's own, so the work goes to upstream first.
 
 ## Exfiltration
 
-The second goal is that no signer can leak its share through its signatures, whoever made it.
+The second goal is that no signer can leak its share through its signatures, whoever made the
+signer.
 
 Frostsnap already defends against [Dark Skippy](https://darkskippy.com/). The app starts every
 signing session with `schnorr_fun`'s `randomized_coordinator_sign_session`
@@ -62,10 +63,10 @@ The protocol needs three more things for many manufacturers.
    channel from a bad signer to a bad app, because nonce commitments, `Debug` text and other
    free-form fields reach the app. That channel only matters when the app's computer is
    compromised too. Section 7 of the protocol states this limit.
-3. **Proof of good nonces.** Signers could also prove that their nonces are well formed, for
-   example with a sign-to-contract tweak that the app adds when a stream opens. That would protect
-   a user whose app is itself compromised. The threshold already limits what one bad signer can
-   leak, so the extra complexity is probably not worth it. The question stays open as research.
+3. **Proof of good nonces.** Signers could also prove that their nonces are well formed, for example
+   with a sign-to-contract tweak that the app adds when a stream opens. That would protect a user
+   whose app is itself compromised. The threshold already limits what one bad signer can leak, so
+   the gain probably doesn't justify the extra complexity. The question stays open as research.
 
 ## Offline
 
