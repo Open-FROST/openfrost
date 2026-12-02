@@ -34,6 +34,10 @@ phase numbers belong to work outside this repository.
   and macOS.
 - **8b and 8c.** Add the offline envelope and files, then QR codes both ways
   ([design/laptop-signer.md](design/laptop-signer.md#phases)).
+- **Remote signing over Nostr.** Adopt frostsnap's Nostr coordination protocol
+  ([decision 24](decisions.md#24-remote-signing-uses-frostsnaps-nostr-coordination-protocol))
+  once frostsnap's Nostr hardening lands upstream. Then test a 2-of-3 wallet with one OpenFROST
+  signer and two Frostsnap devices on separate machines, signing on signet.
 
 ## Limitations
 
