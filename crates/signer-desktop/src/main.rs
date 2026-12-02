@@ -3,7 +3,7 @@
 //!
 //! Never use it for real funds. A share on the same computer as the Frostsnap app weakens the
 //! threshold, because that computer then holds a share and also draws the screen that should check
-//! it.
+//! the app's requests.
 
 use anyhow::{bail, Context, Result};
 use nix::sys::termios::{tcgetattr, tcsetattr, LocalFlags, SetArg};
@@ -50,8 +50,8 @@ fn run() -> Result<()> {
     }
 }
 
-/// `serve` serves the app until an error stops it. After an erase over the protocol, a new signer
-/// takes the old one's place on the same port, with a new device id.
+/// `serve` serves the app until an error stops the signer. After an erase over the protocol, a new
+/// signer takes the old one's place on the same port, with a new device id.
 fn serve(path: &Path, mut state: StateDir, lines: &Lines) -> Result<()> {
     let mut pty = Pty::open().context("couldn't open a pseudo-terminal")?;
     println!("Serial port for the app: {}", pty.path().display());

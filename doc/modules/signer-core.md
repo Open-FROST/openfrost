@@ -8,7 +8,7 @@ README](../../crates/signer-core/README.md). This page covers internals.
 The session moves through three states: `Waiting` (scanning for the app's magic bytes), `Announced`
 (replied, and nothing else goes out) and `Acked`.
 
-These rules govern the session.
+### Rules
 
 - While `Announced`, up to 10 magic bytes are in-flight noise, and the 11th starts over (firmware's
   `MAGIC_BYTES_RESET_THRESHOLD`). Magic bytes while `Acked` mean the app started over, so the session drops
@@ -19,39 +19,37 @@ These rules govern the session.
   back to `Waiting`. The app can't find the frames after it, so nothing more goes out until its
   magic bytes.
 - If no ack comes within 5 seconds, the session calls `SignerUi::app_too_old`.
-- Like the firmware, the session acts on messages before the ack too, but replies wait for it.
+- Like the firmware, the session acts on messages before the ack too, but replies wait for the ack.
 - A signer's own screen reads two things from the session. `connected()` is true from the ack
   until the session starts over, and `name()` is the name the signer has saved.
 
 ## Flows (`flows.rs`, `flows/backup.rs`)
 
 The flows keep one `Prompt` at a time, and the prompt holds the `frostsnap_core` phase its answer
-acts on. A new prompt replaces the old one, and `Cancel` drops it. Only an answer that fits the
-prompt moves it on. This table gives the outcome when the user confirms a prompt or enters words
-for it.
+acts on. A new prompt replaces the old one, and `Cancel` drops the prompt. Only an answer that fits
+the prompt moves it on. This table gives the outcome when the user confirms a prompt or answers it
+with backup words.
 
 | Prompt        | Outcome                                                                   |
 | ------------- | ------------------------------------------------------------------------- |
 | KeygenCheck   | The flows call `keygen_ack`.                                              |
 | Sign          | The flows call `sign_ack`, which writes the nonce slot, then hands out shares. |
 | VerifyAddress | The prompt closes.                                                        |
-| RevealBackup  | The flows decrypt the words and show them.                                |
+| RevealBackup  | The flows decrypt and show the words.                                     |
 | BackupShown   | The flows send `BackupRecorded`.                                          |
 | CheckBackup   | The flows send `BackupChecked`, but only if the words match.              |
 | EnterBackup   | The flows call `tell_coordinator_about_backup_load_result`.               |
 | Erase         | The session erases, sends `EraseConfirmed`, then sends `Reset`.           |
 
-A screen that goes away takes its prompt with it: `Cancel`, a name preview, or a flow ending on
-the idle screen. Nonces are made a slice per `poll`, as Frostsnap firmware makes them between
-messages, so a big request never stops the session hearing the app. `Cancel` drops them. A Nostr request is shown only
-when the event's id is the hash being signed. Its content is the app's word.
+A screen that goes away takes its prompt with it: `Cancel`, a name preview, or a flow ending on the
+idle screen. Nonces are made a slice per `poll`, as Frostsnap firmware makes them between messages,
+so a big request never stops the session hearing the app. `Cancel` drops the work. A Nostr request
+is shown only when the event's id is the hash being signed. Its content is the app's word.
 
 Like the firmware, the signer confirms consolidation without asking. The previewed name is saved, and
 `SetName` sent, when keygen finalizes, a backup is saved, or a share is consolidated.
 
 ## Storage (`storage/`)
-
-The state directory works like this.
 
 - The plain `header` holds the magic `OFSD`, the format version (2), the Argon2id cost (64 MiB,
   3 passes, 1 lane), a 16-byte salt, a 32-byte password check and a 32-byte board check.

@@ -1,15 +1,15 @@
 # signer-desktop
 
-`signer-desktop` is a development signer that runs in a terminal. **Never use it for real funds.**
-A share on the same computer as the Frostsnap app weakens the threshold, because that computer then
-holds a share and also draws the screen that should check it. Every screen starts with the line
-"This is a development signer. Never use it for real funds."
+`signer-desktop` is a development signer that runs in a terminal. **Never use it for real funds.** A
+share on the same computer as the Frostsnap app weakens the threshold, because that computer then
+holds a share and also draws the screen that should check the app's requests. Every screen starts
+with the line "This is a development signer. Never use it for real funds."
+
+## Usage
 
 ```text
 signer-desktop [--state <dir>] [--new | --erase]
 ```
-
-The signer takes these arguments and behaves as follows.
 
 - `--new` makes a signer in the state directory (default `~/.openfrost-dev/default`), asking for a
   device password twice. Without it, the signer asks for its device password (3 tries).
@@ -33,7 +33,8 @@ The signer takes these arguments and behaves as follows.
 
 ## Limitation
 
-The Frostsnap app can't use it. The app lists only USB serial ports, and a pseudo-terminal isn't
-one. On macOS the `serialport` library can't open a pseudo-terminal either. The smoke test drives
-the signer with the app's `UsbSerialManager`, and opens the pseudo-terminal as a file. Hands-on
-tests with the app use the laptop signer or the Pi signer.
+The Frostsnap app can't use the desktop signer. The app lists only USB serial ports, and a
+pseudo-terminal isn't a USB serial port. On macOS the `serialport` library can't open a
+pseudo-terminal either. The smoke test drives the signer with the app's `UsbSerialManager`, and
+opens the pseudo-terminal as a file. Hands-on tests with the app use the laptop signer or the Pi
+signer.

@@ -3,7 +3,7 @@
 //! read through the GPIO character device. The pins are in [`crate::bonnet`].
 //!
 //! The buttons pull their pins low when pressed. `config.txt` turns on the pull-ups and the
-//! backlight (GPIO 26) at boot, so this module sets neither.
+//! backlight (GPIO 26) at boot, so this module sets neither the pull-ups nor the backlight.
 
 use crate::bonnet::{BUTTON_PINS, DC_PIN};
 use crate::input::{Buttons, Pressed};

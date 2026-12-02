@@ -36,7 +36,7 @@ impl Display for Screen {
     }
 }
 
-/// The ready screen, as the signer draws it.
+/// The ready screen, drawn by the signer.
 fn ready() -> Frame {
     let mut frame = Frame::default();
     let footer = Footer {

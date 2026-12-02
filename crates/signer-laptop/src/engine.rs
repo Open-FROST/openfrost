@@ -31,7 +31,7 @@ pub fn announcement() -> SignerAnnouncement {
 /// `Status` is what the home screen shows about the running signer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
-    /// This is the name the signer has saved, if it has one.
+    /// This is the name the signer has saved, if it has saved a name.
     pub name: Option<String>,
     /// This is true when the app has acked the signer since the handshake last started.
     pub connected: bool,

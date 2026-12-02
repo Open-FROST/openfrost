@@ -125,7 +125,8 @@ fn mutation_log_survives_reopen_in_order() {
     );
 }
 
-/// An RNG that remembers every 32-byte value it hands out: the device secret is one of them.
+/// An RNG that remembers every 32-byte value it hands out: the device secret is one of those
+/// values.
 struct Remembering<R> {
     inner: R,
     secrets: Vec<Vec<u8>>,

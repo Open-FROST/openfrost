@@ -2,8 +2,8 @@
 //! random [`DeviceSecret`].
 //!
 //! A Frostsnap device derives its share-encryption keys, nonce seeds and keypair from HMAC keys
-//! burnt into eFuses. This signer has no eFuses, so a random 32-byte [`DeviceSecret`] stands in
-//! for them. It is made once, sealed under the device password, and never changes. All the
+//! burnt into eFuses. This signer has no eFuses, so a random 32-byte [`DeviceSecret`] stands in for
+//! the eFuse keys. It is made once, sealed under the device password, and never changes. All the
 //! derivations themselves are `frostsnap_core`'s, through [`DevicePrf`].
 
 use frostsnap_core::device::DevicePrf;

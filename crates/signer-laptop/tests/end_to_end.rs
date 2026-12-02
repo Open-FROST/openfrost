@@ -2,7 +2,7 @@
 //! `UsbSerialManager` over an in-memory serial line. The user answers through the same
 //! [`Prompts`] the window draws.
 
-// signer-core's in-memory serial line; these tests use part of it.
+// This module is signer-core's in-memory serial line. These tests use part of the module.
 #[allow(dead_code)]
 #[path = "../../signer-core/tests/common/wire.rs"]
 mod wire;

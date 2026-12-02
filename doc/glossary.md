@@ -29,10 +29,11 @@ signer show at the end of keygen. The code comes from the keygen session's hash.
 the app and on every signer, they all agreed on the same key. Comparing it stops a bad app from
 setting up a wallet it controls.
 
-**Manufacturer.** A signer's manufacturer is the company or project whose firmware or software
-runs on it. A signer names its manufacturer in its announcement, in the field named `maker`, and
-the app shows it. Signers from one manufacturer share their firmware, update signing key and
-supply chain, so the [threat model](threat-model.md) counts manufacturers as well as signers.
+**Manufacturer.** A signer's manufacturer is the company or project whose firmware or software runs
+on the signer. A signer names its manufacturer in its announcement, in the field named `maker`, and
+the app shows the manufacturer. Signers from one manufacturer share their firmware, update signing
+key and supply chain, so the [threat model](threat-model.md) counts manufacturers as well as
+signers.
 
 **Nonce.** A nonce is the one-time secret a signer uses in a signature. A nonce used in two
 different signatures gives the share away.

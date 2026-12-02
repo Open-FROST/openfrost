@@ -3,7 +3,7 @@
 //!
 //! The app opens serial ports with the `serialport` library, which can't open a pseudo-terminal
 //! on macOS ("Not a typewriter"). So the app's end here opens the pty's path as a plain file,
-//! the one thing a dev-only hook in the app would have to do too.
+//! the one thing a dev-only hook in the app would also need.
 
 mod tty_port;
 

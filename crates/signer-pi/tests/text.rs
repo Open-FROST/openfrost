@@ -6,7 +6,7 @@ fn inert_keeps_what_the_font_draws() {
     assert_eq!(inert("Größe café"), "Größe café");
 }
 
-/// Nothing from the app can start a line, move the cursor, hide text or reorder it.
+/// Nothing from the app can start a line, move the cursor, or hide or reorder text.
 #[test]
 fn inert_replaces_everything_else() {
     let shown = |text: &str| inert(text).chars().filter(|c| *c == NOT_SHOWN).count();

@@ -2,8 +2,9 @@
 
 `signer-desktop` runs the OpenFROST reference signer in a terminal, for development and tests.
 **Never use it for real funds.** A share on the same computer as the Frostsnap app weakens the
-threshold, because that computer then holds a share and also draws the screen that should check it.
-Every screen starts with the line "This is a development signer. Never use it for real funds."
+threshold, because that computer then holds a share and also draws the screen that should check the
+app's requests. Every screen starts with the line "This is a development signer. Never use it for
+real funds."
 
 It is also the smallest complete signer built on [`signer-core`](../signer-core), so it shows a
 manufacturer what a signer needs around the core: a link, a screen and a state directory.

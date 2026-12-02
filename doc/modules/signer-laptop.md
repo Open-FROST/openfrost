@@ -1,7 +1,7 @@
 # signer-laptop
 
 This page covers the laptop signer's internals. The
-[crate's README](../../crates/signer-laptop/README.md) says how to build, run and wire it.
+[crate's README](../../crates/signer-laptop/README.md) says how to build, run and wire the signer.
 
 ## Threads
 
@@ -32,14 +32,14 @@ window thread (egui)                       session thread (Engine)
 
 ## Screens (`screens/`)
 
-- `PromptView` arms a prompt `ARM_DELAY` (0.6 s, window time) after it first shows, and its
-  buttons stay disabled until then. Its widgets live under an id made from the screen's number.
+- `PromptView` arms a prompt `ARM_DELAY` (0.6 s, window time) after it first shows, and its buttons
+  stay disabled until the prompt arms. Its widgets live under an id made from the screen's number.
   Focus is dropped when a new screen comes up, and egui's copies of typed words (text-edit undo
   history) are removed when the screen goes.
-- No button is a default, so Enter presses nothing on a prompt until the user moves to a button
-  with Tab. Keyboard users need that. Focus never carries to the next prompt. In the word picker, Enter
-  takes the only completion and moves to the next word. The picker consumes the key, so the next
-  word never sees it.
+- No button is a default, so Enter presses nothing on a prompt until the user moves to a button with
+  Tab. Keyboard users rely on Tab and Enter. Focus never carries to the next prompt. In the word
+  picker, Enter takes the only completion and moves to the next word. The picker consumes the key,
+  so the key never reaches the next word.
 - `boxed` shows every string a prompt got from the app. It makes the string inert and shows it in
   monospace, in a frame of its own. Inert text keeps one combining mark per character, because
   egui draws a pile of them far above and below its line. Backup words are labels that can't be
@@ -65,13 +65,13 @@ window thread (egui)                       session thread (Engine)
 ## Ports (`ports.rs`)
 
 - `SerialPorts` lists USB serial ports only, sorted by path. On macOS it leaves out the dial-in
-  twin of each call-out port. The product string shows as the system reports it.
+  twin of each call-out port. The product string comes from the system unchanged.
 - `SerialLink` opens a port exclusively at 19200 8N1, with no flow control. A read that times out
   returns zero bytes. A read that returns zero bytes without a timeout means the port is gone.
 - The last port is remembered in `<state dir>.port`, beside the state directory and not in it,
-  because everything in a state directory is sealed. `main` makes the state path absolute first
-  and refuses one that ends in `..`, so the file always lands beside it. An erase leaves the file,
-  so the signer that takes the erased one's place opens the same port.
+  because everything in a state directory is sealed. `main` makes the state path absolute first and
+  refuses one that ends in `..`, so the file always lands beside the state directory. An erase
+  leaves the file, so the signer that takes the erased one's place opens the same port.
 
 ## State (`state.rs`)
 

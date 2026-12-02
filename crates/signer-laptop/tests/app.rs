@@ -1,7 +1,7 @@
 //! The whole window, from the device password to the running signer, with the Frostsnap app's
 //! real `UsbSerialManager` on the other end of an in-memory cable.
 
-// signer-core's in-memory serial line; these tests use part of it.
+// This module is signer-core's in-memory serial line. These tests use part of the module.
 #[allow(dead_code)]
 #[path = "../../signer-core/tests/common/wire.rs"]
 mod wire;
@@ -230,7 +230,7 @@ fn only_the_user_keeps_it_unlocked() {
     );
 }
 
-/// Locking drops a half-typed backup with everything egui kept of it.
+/// Locking drops a half-typed backup with every copy egui kept.
 #[test]
 fn locking_forgets_backup_words_half_typed() {
     let laptop = Laptop::with_signer();

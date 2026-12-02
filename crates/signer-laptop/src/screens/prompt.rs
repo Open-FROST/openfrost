@@ -1,6 +1,6 @@
 //! This module draws the session's prompts, which say what the signer is about to do and take
 //! the user's answer. Each prompt arms itself [`ARM_DELAY`] after it first shows, and its buttons
-//! and fields are its own, so nothing meant for an earlier screen can answer it.
+//! and fields are its own, so nothing meant for an earlier screen can answer the prompt.
 
 use super::backup::{self, WordPicker};
 use super::{boxed, choice, choice_if, forget_text, layout, only, warning, Reply, ARM_DELAY, GAP};
@@ -37,7 +37,8 @@ struct Seen {
 
 impl PromptView {
     /// `show` draws the screen `prompts` has up, unless it is home, and hands back the user's
-    /// answer. It returns whether it drew one. `signer_name` is the name typed to confirm an erase.
+    /// answer. It returns whether it drew a prompt. `signer_name` is the name typed to confirm an
+    /// erase.
     pub fn show(&mut self, ui: &mut Ui, prompts: &Prompts, signer_name: Option<&str>) -> bool {
         let shown = prompts.shown();
         if shown.screen == Screen::Home {
@@ -77,7 +78,7 @@ impl PromptView {
     }
 
     /// `forget` drops what the last prompt left behind, which is typed words, focus, and egui's
-    /// copies of them.
+    /// copies of the words.
     fn forget(&mut self, ui: &Ui) {
         let Some(seen) = self.seen.take() else {
             return;

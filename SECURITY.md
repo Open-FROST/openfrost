@@ -9,7 +9,7 @@ Report a vulnerability through GitHub's private vulnerability reporting. Open th
 **Security** tab and choose **Report a vulnerability**, or go straight to
 [the report form](https://github.com/Open-FROST/openfrost/security/advisories/new). Only the
 maintainers see the report. Say which signer and which version you used, what an attacker could
-do, and how to reproduce it.
+do, and how to reproduce the problem.
 
 A low-risk problem can go in a [public issue](https://github.com/Open-FROST/openfrost/issues). A
 problem is low-risk when nobody can use it to steal funds, lock a user out, learn a share or a
@@ -18,11 +18,9 @@ it privately.
 
 ## Scope
 
-These parts are in scope.
-
 - **The signers.** The scope covers `signer-pi`, `signer-laptop` and `signer-desktop`. The desktop
   signer is for development only, but a flaw in it can show a flaw in the code it shares with the
-  others.
+  other signers.
 - **signer-core.** The scope covers the protocol session, the flows, the sealed state directory and
   the device PRF.
 - **The Pi setup files.** The scope covers everything in `pi/`, which turns Raspberry Pi OS into a
@@ -32,7 +30,7 @@ The Frostsnap app, Frostsnap firmware and the frostsnap crates that OpenFROST de
 (`frostsnap_core`, `frostsnap_comms`, `frost_backup` and `frostsnap_coordinator`) belong to
 Frostsnap, and follow
 [Frostsnap's security policy](https://github.com/frostsnap/frostsnap/blob/master/SECURITY.md). If a
-problem crosses both projects, report it to each.
+problem crosses both projects, report it to each project.
 
 The limitations in [doc/roadmap.md](doc/roadmap.md#limitations) are known already. The main one is
 that a signer started from restored or copied state can reuse a nonce until

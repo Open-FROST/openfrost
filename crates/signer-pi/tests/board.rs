@@ -73,7 +73,7 @@ fn state_from_another_serial_does_not_open() {
     assert!(StateDir::open_bound(&path, "pw", &ours).is_ok());
 }
 
-/// The same board read either way binds the same.
+/// The same board, with its serial read in either case, gives the same binding.
 #[test]
 fn binding_ignores_case() {
     assert_eq!(

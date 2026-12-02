@@ -13,11 +13,11 @@ use std::io;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// How often the tests poll the UI, as the session does.
+/// How often the tests poll the UI, like the session.
 pub const TICK: Duration = Duration::from_millis(10);
 /// Longer than any test's input lasts.
 const TIME_LIMIT: Duration = Duration::from_secs(30 * 60);
-/// How long a tap holds a button down, and the gap after it.
+/// How long a tap holds a button down, and the gap after the tap.
 const TAP: Duration = Duration::from_millis(60);
 
 #[derive(Clone, Default)]
@@ -90,7 +90,7 @@ impl Buttons for Hand {
     }
 }
 
-/// The screen: the last frame shown, and how many have been.
+/// The screen, with the last frame shown and the number of frames shown so far.
 #[derive(Clone, Default)]
 pub struct Screen {
     last: Rc<RefCell<Option<Frame>>>,
@@ -141,7 +141,7 @@ pub fn board() -> Board {
 }
 
 impl Board {
-    /// Polls the UI every tick for `time`, as the session does, and returns its answers.
+    /// Polls the UI every tick for `time`, like the session, and returns its answers.
     pub fn run(&mut self, time: Duration) -> Vec<Answer> {
         let mut answers = vec![];
         let end = self.clock.now() + time;

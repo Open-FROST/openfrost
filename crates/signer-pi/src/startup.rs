@@ -14,7 +14,7 @@ use std::path::Path;
 const ERASE_HINT: &str = "Hold A 6 s to erase, B goes back";
 
 /// `unlock_or_create` gives the signer's state, unlocked with the device password the user types.
-/// If there is no signer at `path`, it sets up a new one.
+/// If there is no signer at `path`, it sets up a new signer.
 pub fn unlock_or_create<D: Display, B: Buttons, C: Clock>(
     ui: &mut PiUi<D, B, C>,
     path: &Path,

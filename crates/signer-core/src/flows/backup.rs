@@ -1,5 +1,5 @@
 //! These are the backup flows. They show a share's backup, check it, and restore a share from
-//! one.
+//! a backup.
 
 use super::{debug, misc, Action, Flows, Prompt};
 use crate::summary;
@@ -35,7 +35,7 @@ impl<U: SignerUi> Flows<U> {
                 self.ui.backup_saved(&restored);
                 return Ok(named);
             }
-            // Confirmed without asking, as Frostsnap firmware does: the user has nothing to check.
+            // Confirmed without asking, like Frostsnap firmware: the user has nothing to check.
             ToUserRestoration::ConsolidateBackup(phase) => return self.consolidate(phase),
         }
         Ok(vec![])
@@ -52,7 +52,7 @@ impl<U: SignerUi> Flows<U> {
         Ok(actions)
     }
 
-    /// The words are decrypted only now, once the user has asked to see them.
+    /// The words are decrypted only now, after the user asks to see the backup.
     pub(super) fn reveal_backup(&mut self, phase: &BackupDisplayPhase) -> io::Result<Vec<Action>> {
         match phase.decrypt_to_backup(&mut self.signer.prf()) {
             Ok(backup) => {

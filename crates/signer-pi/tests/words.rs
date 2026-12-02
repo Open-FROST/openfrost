@@ -35,7 +35,8 @@ fn a_whole_word_is_offered_among_letters() {
     assert!(car.contains(&Choice::Letter('R')));
 }
 
-/// The letter grid's cells fit four characters: a word offered among letters must too.
+/// The letter grid's cells fit four characters, so a word offered among letters must also fit in a
+/// cell.
 #[test]
 fn words_offered_among_letters_are_short() {
     for word in BIP39_WORDS {

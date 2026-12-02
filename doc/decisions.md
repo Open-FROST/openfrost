@@ -2,8 +2,8 @@
 
 ## 1. Prompts answer through `poll`, not a return value
 
-A blocking prompt can't see a `Cancel` from the app, which the protocol says must dismiss it.
-Each `SignerUi` method shows a screen and returns. Answers come back through `poll`, and the
+A blocking prompt can't see a `Cancel` from the app, which the protocol says must dismiss the
+prompt. Each `SignerUi` method shows a screen and returns. Answers come back through `poll`, and the
 session keeps reading the app meanwhile. Frostsnap firmware has the same shape: it calls
 `set_workflow`, then `ui.poll`.
 
@@ -60,7 +60,7 @@ stop the session hearing the app, and `Cancel` drops the work.
 ## 10. A Nostr request shows the hash that is signed
 
 `frostsnap_core` signs a Nostr event's `hash_bytes`. The fields it is hashed from are private, so
-the signer can't check the content against it. The signer refuses a request whose `id` isn't
+the signer can't check the content against the hash. The signer refuses a request whose `id` isn't
 that hash, shows the id, and labels the content as the app's description.
 
 ## 11. State bound to the board, with its own check
@@ -68,7 +68,7 @@ that hash, shows the id, and labels the content as the app's description.
 On a Pi the sealing key mixes in the board's serial number (`Binding`), so a card copied into
 another board won't open. The header keeps a board check beside the password check, so that case
 reads as "this card belongs to another board" (put it back) and not as a wrong password or a
-damaged file. The serial isn't secret, because the USB serial number carries it. The binding
+damaged file. The serial isn't secret, because it is also the USB serial number. The binding
 stops a card that is moved or cloned by mistake, not someone who controls the other board's
 kernel. The header format went to version 2, so development state from 2a must be made again.
 
@@ -92,8 +92,8 @@ until it is let go.
 ## 14. Start again after an erase
 
 After an erase the process exits and systemd starts it again as a new signer, the way Frostsnap
-devices restart. The same restart follows an error, once the user has seen it. No state carries
-over in memory.
+devices restart. The same restart follows an error, once the user has seen the error. No state
+carries over in memory.
 
 ## 15. The network is the user's call
 
@@ -128,10 +128,10 @@ session share only the screen (`Prompts`), the signer's status and the cable's s
 
 The window answers prompt number *n*. The answer counts only while *n* is up and unanswered, and
 only if *n* takes that kind of answer. A click on one prompt can't answer the next, even when the
-session replaces the prompt in the same frame. Buttons stay disabled for 0.6 s after a prompt
-first shows, so a click or key meant for the screen before is dropped. A button the user moved to
-with Tab still takes Enter or Space, because keyboard users need that. Focus is dropped whenever
-a new prompt comes up.
+session replaces the prompt in the same frame. Buttons stay disabled for 0.6 s after a prompt first
+shows, so a click or key meant for the screen before is dropped. A button the user moved to with Tab
+still takes Enter or Space, because keyboard users rely on those keys. Focus is dropped whenever a
+new prompt comes up.
 
 ## 20. The cable sends the reset signal on every port change
 
@@ -160,4 +160,4 @@ glow (OpenGL) runs on old laptops and needs less than wgpu. eframe's clipboard f
 nothing on screen reaches the system clipboard. egui's default fonts have no U+FFFD, so app text
 shows hidden and control characters as `◊`, which has a glyph in every family. Inert text keeps
 only one combining mark per character, because egui draws a pile of them far outside the text's
-box, over the lines around it.
+box, over the lines around the text.

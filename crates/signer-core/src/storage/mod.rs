@@ -121,7 +121,7 @@ impl StateDir {
         let header_bytes = match fs::read(path.join(HEADER_FILE)) {
             Ok(bytes) => bytes,
             // The header is the first file written when a signer is made: a directory without
-            // one was cut short before anything else was written to it.
+            // one was cut short before anything else was written.
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 return Err(OpenError::corrupt(HEADER_FILE))
             }
@@ -143,7 +143,7 @@ impl StateDir {
         })
     }
 
-    /// This is where the state directory is.
+    /// This is the state directory's path.
     pub fn path(&self) -> &Path {
         self.sealer.dir()
     }
@@ -224,7 +224,7 @@ pub enum OpenError {
     OtherBoard,
     /// Another signer has the directory open.
     InUse,
-    /// `file` was changed, cut short or replaced since this signer wrote it.
+    /// `file` was changed, cut short or replaced since this signer wrote the file.
     Corrupt {
         /// This is the name of the damaged file.
         file: String,
@@ -260,7 +260,7 @@ impl core::fmt::Display for OpenError {
 impl std::error::Error for OpenError {}
 
 /// `write_atomic` writes `bytes` to `dir/name` so that a crash leaves either the old file or the
-/// new one.
+/// new file.
 fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     let temp: PathBuf = dir.join(format!("{name}{TEMP_SUFFIX}"));
     let mut file = File::create(&temp)?;

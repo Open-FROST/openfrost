@@ -1,6 +1,6 @@
 //! A nonce is never used twice: across a crash, a restored older state directory, or a copied
-//! one. Each test collects every (stream, index) the app asks our signer to sign with, and checks
-//! no two different signing sessions share one.
+//! state directory. Each test collects every (stream, index) the app asks our signer to sign with,
+//! and checks no two different signing sessions share a nonce.
 //!
 //! The restore and copy tests are ignored: with `frostsnap_core` as it is, a signer started from
 //! an older or copied state directory can be led by an honest app to sign with a nonce it has
@@ -172,8 +172,8 @@ fn copy_slots(from: &Path, to: &Path) {
     }
 }
 
-/// Nonces are made a slice at a time between messages, as Frostsnap firmware does, so a huge
-/// request can't stop the signer hearing the app, and `Cancel` stops it.
+/// Nonces are made a slice at a time between messages, as in Frostsnap firmware, so a huge
+/// request can't stop the signer hearing the app, and `Cancel` stops the work.
 #[test]
 fn nonce_generation_never_stalls_the_signer() {
     use frostsnap_coordinator::frostsnap_core::message::signing::{

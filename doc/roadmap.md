@@ -5,9 +5,7 @@ builds the reference signer in three steps, 2a to 2c. Phase 8 builds the offline
 six steps, 8a to 8f, as [design/laptop-signer.md](design/laptop-signer.md#phases) sets out. Other
 phase numbers belong to work outside this repository.
 
-## Done
-
-These steps are merged.
+## Merged
 
 - **2a, the core signer.** `signer-core` speaks Signer Protocol v1, with the handshake and every
   v1 flow. It keeps an encrypted state directory and a device PRF. It is tested end to end against
@@ -28,8 +26,6 @@ These steps are merged.
 
 ## Next
 
-These steps come next.
-
 - **2b on the board.** Run the checks in [pi-setup.md](pi-setup.md#checks), for the screen's
   orientation, offset and colours, which button is A, and the gadget on the Mac.
 - **2c.** Try the signer hands-on with the Frostsnap app, in a 2-of-3 wallet with Frostsnap
@@ -41,12 +37,10 @@ These steps come next.
 
 ## Limitations
 
-The signers have these known limitations.
-
 - **Restored or copied state can reuse a nonce.** `frostsnap_core`'s nonce streams are named by
   the app, which keeps every stream it has cached. A signer started from an older or copied state
-  directory answers the app's nonce top-up with nonces it has already used, and the app signs
-  with them next. The signer can't move to fresh streams alone, because emptied slots leave the
+  directory answers the app's nonce top-up with nonces it has already used, and the app then signs
+  with those nonces. The signer can't move to fresh streams alone, because emptied slots leave the
   app with stale public nonces and signing breaks. The fix needs
   [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694), and the two ignored tests in
   `crates/signer-core/tests/nonce_safety.rs` pin the problem. Until then, never restore or copy a
@@ -66,11 +60,11 @@ The signers have these known limitations.
 - The laptop signer doesn't lock its memory, so the system may swap the device password, keys or a
   backup's words to disk. macOS encrypts its swap. On Linux, an encrypted swap or full-disk
   encryption keeps them off the disk in plain text.
-- If the app stops reading in the middle of a session and then carries on, for 2 seconds on the
-  Pi or 10 seconds on the laptop's cable, the
-  signer has started over and waits for the app's magic bytes, while the app waits for a reply.
-  The connection stalls until the app reconnects (unplug and plug in, or restart the app). The
-  fix is a timeout in the app. Until then the signer never splices a frame onto half of one.
+- If the app stops reading in the middle of a session and then carries on, for 2 seconds on the Pi
+  or 10 seconds on the laptop's cable, the signer has started over and waits for the app's magic
+  bytes, while the app waits for a reply. The connection stalls until the app reconnects (unplug and
+  plug in, or restart the app). The fix is a timeout in the app. Until then the signer never splices
+  a frame onto a half-written frame.
 - The state directory format went to version 2 (the board check), so development state made in
   phase 2a must be made again.
 - The signers run on Unix only, because the state directory fsyncs directories and the desktop
@@ -82,7 +76,5 @@ The signers have these known limitations.
   user to exclude the state directory.
 
 ## Debt
-
-The project carries this debt.
 
 - The workspace depends on frostsnap crates by a pinned git revision of a fork.

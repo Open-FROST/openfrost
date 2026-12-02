@@ -31,7 +31,7 @@ fn a_state_dir_without_a_header_can_be_erased() {
 }
 
 /// The lock is the directory's own: a live signer keeps it even if its header is taken away,
-/// so the directory can't be erased under it.
+/// so the directory can't be erased under the live signer.
 #[test]
 fn a_live_signer_keeps_its_lock_without_its_header() {
     let parent = tempfile::tempdir().unwrap();

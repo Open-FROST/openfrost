@@ -69,7 +69,7 @@ fn an_unbound_state_dir_is_bound_to_no_board() {
 }
 
 /// The sealed files themselves are under the bound key: a header copied from a matching
-/// directory can't open them.
+/// directory can't open those files.
 #[test]
 fn the_sealed_files_need_the_board_too() {
     let parent = tempfile::tempdir().unwrap();

@@ -1,4 +1,4 @@
-//! This module holds what is on screen, and how the buttons change it.
+//! This module holds what is on screen, and how the buttons change the screen.
 
 use crate::entry::password::{PasswordEntry, PasswordOutcome};
 use crate::entry::words::{BackupEntry, Outcome};
@@ -32,7 +32,7 @@ pub enum Reply {
 }
 
 pub enum View {
-    /// The view is a page to read. If `closes` is true, A or B closes it.
+    /// The view is a page to read. If `closes` is true, A or B closes the page.
     Read {
         page: Page,
         scroll: usize,

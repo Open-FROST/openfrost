@@ -32,7 +32,7 @@ fn session(wire: &Wire, name: Option<&str>) -> (tempfile::TempDir, TestSession, 
     (parent, session, ui)
 }
 
-/// Lets the app and the signer take turns, as their two processes would.
+/// Lets the app and the signer take turns, in place of their two processes.
 fn pump(manager: &mut UsbSerialManager, session: &mut TestSession) -> Vec<DeviceChange> {
     let mut changes = vec![];
     for _ in 0..20 {

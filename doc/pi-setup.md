@@ -5,8 +5,6 @@ that you plug into your Mac. It takes about half an hour, and most of that is wa
 
 ## Parts
 
-You need these.
-
 - A Raspberry Pi Zero 2 W, or a 2 WH, which has its header already on.
 - Adafruit's 1.3" Color TFT Bonnet (product 4506).
 - A microSD card of 8 GB or more.
@@ -60,7 +58,7 @@ scp target/pi/aarch64-unknown-linux-gnu/release/signer-pi you@openfrost.local:op
 
 ## 6. Install
 
-Run the setup on the Pi, then restart it.
+Run the setup on the Pi, then restart the Pi.
 
 ```sh
 ssh you@openfrost.local
@@ -77,7 +75,7 @@ whether to turn them back on by deleting the two `disable-` lines in `config.txt
 
 ## 7. Password
 
-The screen says **New signer**. These are the controls.
+The screen says **New signer**.
 
 | Control              | Action                                                                             |
 | -------------------- | ---------------------------------------------------------------------------------- |
@@ -87,8 +85,8 @@ The screen says **New signer**. These are the controls.
 | Joystick, pressed in | It picks the highlighted letter or word.                                           |
 
 1. Press A to go on.
-2. Choose a device password. Move to a character and press the joystick in to type it. B deletes
-   the last character. Press A when the password is complete.
+2. Choose a device password. Move to a character and press the joystick in to type the character. B
+   deletes the last character. Press A when the password is complete.
 3. Type the password again.
 
 The screen says **Ready**. From now on the signer asks for its device password every time it

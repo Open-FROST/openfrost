@@ -46,7 +46,7 @@ traits. `screen::Display` shows a frame, and `input::Buttons` reports what is do
 - **B means no, or back.**
 - **Stale presses count for nothing.** A button that was already down, or still settling, when a
   screen appeared is ignored until it is let go, so a press meant for one screen never answers
-  the next.
+  the next screen.
 - **A hold is watched all the way.** It stops the moment A reads up, and starts again from then if
   A reads down again. Time the buttons went unread for more than 100 ms doesn't count.
 - **Presses settle for 20 ms.** The joystick repeats after 400 ms, every 120 ms.
@@ -65,7 +65,7 @@ marks the backup as not valid.
 
 1. `board::binding` reads the serial from the device tree, or else from `/proc/cpuinfo`.
 2. `startup::unlock_or_create` sets up a new signer with a device password typed twice, or asks
-   for the device password of an existing one. A card from another board, a damaged one, or one
+   for the device password of an existing signer. A card from another board, a damaged one, or one
    whose device password is forgotten (B with nothing typed) can be erased after a 6-second hold.
 3. `serve` shows the ready screen and runs the session. After an erase the process exits and
    systemd starts it again as a new signer, the way Frostsnap devices restart. If the screen, the

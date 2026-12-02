@@ -1,5 +1,6 @@
-//! The prompts on screen, as the user meets them: a harness with the session's side to put
-//! prompts up and the window's side to draw and answer them. Each test file uses part of it.
+//! The prompts on screen, as the user meets them: a harness with the session's side to put prompts
+//! up and the window's side to draw and answer the prompts. Each test file uses part of the
+//! harness.
 #![allow(dead_code)]
 
 use egui_kittest::kittest::Queryable;

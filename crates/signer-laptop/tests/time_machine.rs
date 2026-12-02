@@ -10,7 +10,7 @@ use signer_laptop::state;
 const PASSWORD: &str = "correct horse";
 
 /// Temporary folders are already out of Time Machine, so `tmutil isexcluded` can't tell. This
-/// reads the attribute itself and has `plutil` decode it.
+/// reads the attribute itself and has `plutil` decode the attribute.
 #[test]
 fn keeps_the_state_out_of_time_machine() {
     let dir = tempfile::tempdir().unwrap();

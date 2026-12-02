@@ -26,7 +26,7 @@ pub enum Shown {
 #[derive(Default)]
 struct Script {
     shown: Vec<Shown>,
-    /// Answers given in turn, one per prompt that waits for one.
+    /// Answers given in turn, one per prompt that waits for an answer.
     answers: VecDeque<Answer>,
     /// The answer once `answers` runs out. `None` leaves prompts unanswered.
     otherwise: Option<Answer>,

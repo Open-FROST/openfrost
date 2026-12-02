@@ -49,8 +49,8 @@ impl Frame {
     }
 }
 
-/// The debug form leaves out the pixels, because a failed test comparing frames would print them
-/// all.
+/// The debug form leaves out the pixels, because a failed test comparing frames would print every
+/// pixel.
 impl std::fmt::Debug for Frame {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Frame({WIDTH}x{HEIGHT})")

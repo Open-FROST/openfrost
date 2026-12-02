@@ -4,9 +4,7 @@ FROST splits one Bitcoin key across *n* signers, so that any *t* of them can sig
 
 ## Summary
 
-These are the main points.
-
-- Fewer than *t* bad signers can't steal, even with a bad app helping them.
+- Fewer than *t* bad signers can't steal, even with help from a bad app.
 - *t* or more bad signers can steal everything.
 - A signer is only as trustworthy as its manufacturer's firmware. If one manufacturer's firmware runs on *t* of your signers, one bad release from that manufacturer can take everything at once. The cause could be a stolen signing key, an insider, a compromised supply chain or a serious bug. Adding more signers from the same manufacturer doesn't help.
 
@@ -28,7 +26,7 @@ Today, every signer that works with a Frostsnap wallet is a Frostsnap device, so
 The table leads to three rules.
 
 - **Theft.** Keep every manufacturer on fewer than *t* of your signers.
-- **Lockout.** A manufacturer on *n − t + 1* or more of your signers can refuse to sign. It can lock your funds or hold them to ransom. Avoid that too, where your choice of signers allows it.
+- **Lockout.** A manufacturer on *n − t + 1* or more of your signers can refuse to sign. It can lock your funds or hold them to ransom. Avoid that risk too, where your choice of signers gives you room.
 - **Software.** A software signer counts as a manufacturer. On a computer you trust, it adds one more independent manufacturer to the mix.
 
 ## Attackers
@@ -45,14 +43,14 @@ The table leads to three rules.
 
 1. **Mix manufacturers.** Keep every manufacturer on fewer than *t* of your signers.
 2. **Compare the keygen check.** Compare it on every signer when you create a wallet. The check stops a bad app from setting up a wallet it controls.
-3. **Check addresses.** Check a receive address on a signer before you share it. For large amounts, check it on signers from two different manufacturers. A bad app and a bad signer from the same manufacturer can agree on a false address, but a signer from another manufacturer shows the real one.
+3. **Check addresses.** Check a receive address on a signer before you share the address. For large amounts, check it on signers from two different manufacturers. A bad app and a bad signer from the same manufacturer can agree on a false address, but a signer from another manufacturer shows the real address.
 4. **Read every payment on the signer before you confirm.** An honest signer shows the real outputs and fee, whatever the app shows.
 5. **Keep your backups.** A bad signer could show you a backup that doesn't restore. Backups from other manufacturers' signers still restore.
 6. **Keep your signers physically safe.** Someone who copies a signer's storage, later puts the old copy back, and also controls your app could make that signer use a nonce twice. That leaks its share, though it's still only one share.
 
 ## Manufacturers
 
-The [Signer Protocol](protocol.md) sets these requirements. [manufacturers.md](manufacturers.md) explains each one.
+The [Signer Protocol](protocol.md) sets these requirements. [manufacturers.md](manufacturers.md) explains each requirement.
 
 - **Show and confirm on the signer.** Keygen checks, payments, backups and erases are shown on the signer and confirmed there, never on the app alone.
 - **Never use a nonce twice.** Save nonce state before any signature share leaves the signer, and never go back to an earlier nonce ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)).
@@ -61,7 +59,7 @@ The [Signer Protocol](protocol.md) sets these requirements. [manufacturers.md](m
 OpenFROST also recommends these practices to every manufacturer.
 
 - Sign firmware updates, and have the user confirm each update on the signer.
-- Publish the source and make builds reproducible, so anyone can check that the firmware matches it.
+- Publish the source and make builds reproducible, so anyone can check that the firmware matches the source.
 
 ## Apps
 
@@ -73,8 +71,6 @@ OpenFROST asks these things of every app that coordinates signing.
 
 ## Limits
 
-The model has these limits.
-
-- **Shared code.** Signers built on the same open-source FROST code share its bugs. Mixing manufacturers protects you from one manufacturer's keys, people and supply chain, but not from a bug in the common code. That code is open and small, and anyone can review it. Independent implementations of the same protocol would reduce this further.
-- **Your computer.** The app can see your wallet's addresses and balances. A compromised computer can track your coins, but it can't spend them.
-- **Physical attacks on a chip.** Someone who has your signer and lab equipment might pull its share out of the chip. This model doesn't stop that. But one share isn't enough to spend, because they would need *t* of them.
+- **Shared code.** Signers built on the same open-source FROST code share its bugs. Mixing manufacturers protects you from one manufacturer's keys, people and supply chain, but not from a bug in the common code. Anyone can review that code, which is open and small. Independent implementations of the same protocol would reduce this further.
+- **Your computer.** The app can see your wallet's addresses and balances. A compromised computer can track your coins, but it can't spend your coins.
+- **Physical attacks on a chip.** Someone who has your signer and lab equipment might pull its share out of the chip. This model doesn't stop that extraction. But one share isn't enough to spend, because they would need *t* shares.

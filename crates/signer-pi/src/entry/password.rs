@@ -5,7 +5,7 @@ use super::grid;
 use crate::input::Button;
 use zeroize::Zeroizing;
 
-/// These are the printable ASCII characters except the space, in the order the grid shows them.
+/// These are the printable ASCII characters except the space, in the grid's order.
 pub const CHARSET: &str = "abcdefghijklmnopqrstuvwxyz\
 ABCDEFGHIJKLMNOPQRSTUVWXYZ\
 0123456789\

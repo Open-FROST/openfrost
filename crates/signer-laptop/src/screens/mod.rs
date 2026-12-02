@@ -13,7 +13,7 @@ use signer_core::ui::Answer;
 use std::time::Duration;
 
 /// This is how long a prompt is up before its buttons work, so a click or a key press meant for
-/// whatever was there before can't answer it.
+/// whatever was there before can't answer the new prompt.
 pub const ARM_DELAY: Duration = Duration::from_millis(600);
 /// This is the height kept for a prompt's buttons below its scrolling content.
 const BUTTON_ROW: f32 = 48.0;

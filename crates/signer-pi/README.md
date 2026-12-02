@@ -10,8 +10,7 @@ The signer is written and tested on a computer. It hasn't run on the board yet, 
 
 ## Screens
 
-Every screen is drawn into a framebuffer, and a test compares 16 of them with PNGs. These are
-three of them.
+Every screen is drawn into a framebuffer, and a test compares 16 of them with PNGs.
 
 | Idle | Keygen | Signing |
 | --- | --- | --- |
@@ -31,7 +30,7 @@ scripts/build-pi.sh
 
 It builds in a Docker container and puts the binary at
 `target/pi/aarch64-unknown-linux-gnu/release/signer-pi`. [doc/pi-setup.md](../../doc/pi-setup.md)
-explains how to set up a Pi and install it there. The binary runs only on Linux. Built for macOS,
+explains how to set up a Pi and install the binary. The binary runs only on Linux. Built for macOS,
 it prints a note that points to `signer-desktop` and exits.
 
 ## Tests
@@ -46,7 +45,7 @@ They drive the signer's screen with a fake hand that presses buttons on a timeli
 and a fake display. A pseudo-terminal stands in for the USB gadget's serial port, and
 `tests/pi_setup.rs` checks the files in [`pi/`](../../pi) against the code. After you change a
 screen that has a PNG on purpose, draw its PNG again with this command, and look at the new image
-before you commit it.
+before you add it to a commit.
 
 ```sh
 UPDATE_SCREENS=1 cargo test -p signer-pi --test screens

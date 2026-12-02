@@ -8,7 +8,7 @@ use zeroize::{Zeroize, Zeroizing};
 /// This is how many completions show under the word being typed.
 pub const MAX_SUGGESTIONS: usize = 6;
 
-/// A `BackupEntry` is a backup as the user is typing it.
+/// A `BackupEntry` is a backup the user is still typing.
 #[derive(Clone, Debug, Default)]
 pub struct BackupEntry {
     /// This is the share number, as typed.
@@ -17,7 +17,7 @@ pub struct BackupEntry {
     pub words: [String; NUM_WORDS],
 }
 
-/// `WordState` says how far along a word is.
+/// `WordState` is the progress of one typed word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WordState {
     /// Nothing is typed yet.
@@ -26,12 +26,12 @@ pub enum WordState {
     Typing,
     /// The typed letters are a word in the list.
     Known,
-    /// The typed letters are neither a word in the list nor the start of one.
+    /// The typed letters are neither a word in the list nor the start of a listed word.
     Unknown,
 }
 
 impl BackupEntry {
-    /// `state` says how far along the word at place `word` is.
+    /// `state` gives the progress of the word at place `word`.
     pub fn state(&self, word: usize) -> WordState {
         let typed = self.typed(word);
         if typed.is_empty() {
@@ -90,7 +90,7 @@ impl BackupEntry {
             .ok()
     }
 
-    /// `typed` returns the word as the list spells it. It is a copy of a secret, so it is wiped
+    /// `typed` returns the word in the list's spelling. It is a copy of a secret, so it is wiped
     /// once used.
     fn typed(&self, word: usize) -> Zeroizing<String> {
         Zeroizing::new(self.words[word].trim().to_uppercase())

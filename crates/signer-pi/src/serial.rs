@@ -53,7 +53,7 @@ impl SerialLink {
 }
 
 /// `open_raw` opens the tty without making it the controlling terminal, non-blocking, in raw
-/// mode, with no echo and every byte as it is. It sets `CLOCAL`, so the host's modem lines don't
+/// mode, with no echo and every byte unchanged. It sets `CLOCAL`, so the host's modem lines don't
 /// matter.
 fn open_raw(path: &Path) -> io::Result<File> {
     let port = OpenOptions::new()

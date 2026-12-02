@@ -31,9 +31,9 @@ fn check_code(bytes: &[u8]) -> String {
         .join(" ")
 }
 
-/// `unshowable` says why a task can't be shown truthfully, if it can't be. A Nostr event is signed
-/// by its hash alone, so the id shown must be that hash. Its content can't be checked against the
-/// hash here.
+/// `unshowable` says why a task can't be shown truthfully, and returns `None` when it can be
+/// shown. A Nostr event is signed by its hash alone, so the id shown must be that hash. Its content
+/// can't be checked against the hash here.
 pub(crate) fn unshowable(task: &CheckedSignTask) -> Option<&'static str> {
     match &task.inner {
         SignTask::Nostr { event } if event.id != frostsnap_core::hex::encode(&event.hash_bytes) => {

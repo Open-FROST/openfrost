@@ -22,7 +22,7 @@ const MACOS_CALL_OUT: &str = "/dev/cu.";
 pub struct PortInfo {
     /// This is the port's path, such as `/dev/ttyUSB0` or `/dev/cu.usbserial-1`.
     pub path: String,
-    /// This is the adapter's USB product string, where the system reports one.
+    /// This is the adapter's USB product string, where the system reports a product string.
     pub product: Option<String>,
 }
 
@@ -76,7 +76,7 @@ pub fn usb_ports(found: Vec<SerialPortInfo>) -> Vec<PortInfo> {
 
 /// `SerialLink` is the link to the app over a serial port, at the app's 19200 baud, 8 data bits,
 /// no parity, one stop bit and no flow control. It is opened exclusively, so nothing else on the
-/// laptop can use it.
+/// laptop can use the port.
 pub struct SerialLink(Box<dyn serialport::SerialPort>);
 
 impl SerialLink {
