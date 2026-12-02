@@ -161,3 +161,15 @@ nothing on screen reaches the system clipboard. egui's default fonts have no U+F
 shows hidden and control characters as `◊`, which has a glyph in every family. Inert text keeps
 only one combining mark per character, because egui draws a pile of them far outside the text's
 box, over the lines around the text.
+
+## 24. Remote signing uses frostsnap's Nostr coordination protocol
+
+Separated signers coordinate through their coordinator apps, and the apps carry messages over
+Nostr relays. OpenFROST adopts frostsnap's protocol for that link instead of writing a new
+protocol. frostsnap is MIT like OpenFROST, frostsnap#715 documents the wire format, and
+frostsnap#707 pins the format with test vectors, so a second coordinator can implement the
+protocol from the spec. Signers don't change, because each signer still talks to its own
+coordinator over USB and only the coordinator speaks Nostr. FROSTR's Bifrost protocol was the
+other candidate. It splits keys with a trusted dealer and reuses nonces on a retry, and it's
+still alpha software. Adoption waits on the hardening now in progress upstream, including a wire
+change that lets joiners authenticate the host.
