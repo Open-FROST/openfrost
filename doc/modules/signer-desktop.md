@@ -15,7 +15,7 @@ signer-desktop [--state <dir>] [--new | --erase]
   device password twice. Without it, the signer asks for its device password (3 tries).
 - `--erase` erases the state directory without unlocking it, after a typed `yes`.
 - It opens a pseudo-terminal in raw mode and prints its path. The smoke test's stand-in for the
-  app talks to the signer there.
+  app talks to the signer through the pseudo-terminal.
 - Prompts are answered by typing `yes`, `no`, or a backup (`#1 WORD WORD …`). Anything typed
   before a prompt appears is dropped.
 - A second signer-desktop on the same state directory is refused.

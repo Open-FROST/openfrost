@@ -25,10 +25,10 @@ The session moves through three states: `Waiting` (scanning for the app's magic 
 
 ## Flows (`flows.rs`, `flows/backup.rs`)
 
-The flows keep one `Prompt` at a time, and the prompt holds the `frostsnap_core` phase its answer
-acts on. A new prompt replaces the old one, and `Cancel` drops the prompt. Only an answer that fits
-the prompt moves it on. This table gives the outcome when the user confirms a prompt or answers it
-with backup words.
+The flows keep one `Prompt` at a time, and the prompt holds the `frostsnap_core` phase that its
+answer changes. A new prompt replaces the old one, and `Cancel` drops the prompt. Only an answer
+that fits the prompt advances its phase. This table gives the outcome when the user confirms a
+prompt or answers it with backup words.
 
 | Prompt        | Outcome                                                                   |
 | ------------- | ------------------------------------------------------------------------- |
@@ -74,6 +74,6 @@ Like the firmware, the signer confirms consolidation without asking. The preview
 ## Edge cases
 
 - A core message `frostsnap_core` rejects gets a `Debug` note to the app's log.
-- If no name is pending when keygen ends, the signer keeps its name and sends nothing.
+- If no name is pending when keygen ends, the signer keeps its name and sends no message.
 - A restored or copied state directory can reuse a nonce, as [roadmap.md](../roadmap.md)
   explains.

@@ -33,7 +33,8 @@ impl<D: Display, B: Buttons, C: Clock> PiUi<D, B, C> {
         Ok(matches!(self.wait()?, Reply::Confirm))
     }
 
-    /// `read_password` asks for a device password. It returns `None` if the user goes back.
+    /// `read_password` asks for a device password. It returns `None` if the user presses B
+    /// with nothing typed.
     pub fn read_password(&mut self, title: &'static str) -> io::Result<Option<Zeroizing<String>>> {
         let entry = Default::default();
         self.set_view(View::Password { title, entry });

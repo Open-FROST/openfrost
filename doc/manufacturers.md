@@ -31,7 +31,7 @@ A signer that breaks one of these rules can lose its user's funds.
 3. **Save nonce state first.** A signature share leaves the signer only after the nonce state it
    used is on disk. The write goes to a temporary file, which is fsynced and renamed, and then the
    directory is fsynced. If the write fails, the signer stops.
-4. **Never use a nonce twice.** A nonce used in two signatures gives the share away. Only one
+4. **Never use a nonce twice.** A nonce used in two signatures gives away the share. Only one
    signer may run on a state directory at a time. A signer must never start from an older or copied
    state, because the app would then ask it for nonces it has already used. The fix is a fresh nonce
    stream at every start, which waits on
@@ -46,7 +46,7 @@ A signer that breaks one of these rules can lose its user's funds.
    device password, never a passphrase, because people read "passphrase" as a BIP39 25th word. A
    device password changes no keys and isn't part of any backup.
 7. **Make a new signer after an erase.** An erased signer starts again with a new device secret,
-   and so with a new device id. Nothing about the old signer carries over.
+   and so with a new device id. Nothing about the old signer carries over to the new device id.
 
 The app has a duty too. It randomizes every signing session, so a signer can't leak its share
 through the nonces in its published signatures ([section 7](protocol.md#7-randomization)).
@@ -75,13 +75,13 @@ your own USB vendor and product ids. A
 signer never uses Frostsnap's ids and never sends Frostsnap's `Announce` message. A signer sends
 the reset signal (`0x03`) before it restarts. A signer on a serial cable should also send it
 whenever it takes up or lets go of a port. A USB signer leaves the bus when it restarts, but a
-serial adapter stays on it, so the app can't tell that the signer behind the adapter started over.
+serial adapter stays on it, so the app can't tell that the signer behind the adapter restarted.
 
 ## Building
 
 `signer-core` holds everything a signer needs between its link to the app and `frostsnap_core`.
 It speaks the protocol, runs every flow, and keeps the state directory sealed. A signer built on
-it brings three things: a link, a screen with a way to confirm, and a folder to keep its state in.
+it brings three things: a link, a screen with a way to confirm, and a folder for its state.
 
 Add it, and `frostsnap_comms` for the announcement, as git dependencies. Use the `frostsnap_comms`
 revision that this repository's `Cargo.toml` pins.
@@ -139,7 +139,7 @@ The three parts each have a contract.
 - **`SignerUi`.** The screen has one method per thing the user must see or confirm. Each method
   replaces whatever is on screen and returns at once. The user's answer comes back later through
   `poll`, so the session keeps reading the app while a prompt is up, and a `Cancel` from the app
-  can take the prompt down. `poll` returns only what the user really pressed or typed, after the
+  can take down the prompt. `poll` returns only what the user really pressed or typed, after the
   prompt appeared. `dismiss` goes back to the idle screen.
 - **`StateDir`.** The state directory holds the device secret, the log of saved changes and the
   nonce slots, all sealed under the device password. `StateDir::create` makes a new signer with a
@@ -168,7 +168,7 @@ and signing. Frostsnap's keygen differs from ChillDKG and its signing hashes dif
 so no other FROST library can take part today. `frostsnap_core` builds without the standard
 library, as in Frostsnap firmware, and its `FrostSigner` implements the signer's side of
 every core message. Around it, the signer writes the framing, the handshake and the storage, as
-[protocol.md](protocol.md) sets out. `signer-core`'s `session` and `storage` modules are a
+[protocol.md](protocol.md) specifies. `signer-core`'s `session` and `storage` modules are a
 reference implementation of those parts.
 
 ## Tests
@@ -182,7 +182,7 @@ revision as `frostsnap_comms`.
   stand-in for its `Serial` trait (`tests/common/wire.rs`). The tests check the announcement, the
   ack and the name, the 5-second rule for an old app, the magic-bytes rules, decode errors,
   Frostsnap-only messages and erasing. `tests/lost_frame.rs` checks what happens when a frame
-  doesn't get through.
+  is lost.
 - **The flows.** `crates/signer-core/tests/flows.rs` and the tests beside it run keygen, signing,
   address checks, backups, restores and erasing. The app is `frostsnap_core`'s `FrostCoordinator`,
   with plain `FrostSigner`s standing in for Frostsnap devices, and messages pass between them at
@@ -195,4 +195,4 @@ revision as `frostsnap_comms`.
 - **The app's side.** The app's own tests for signers from other manufacturers are
   `frostsnap_coordinator/tests/third_party_signer.rs` on the protocol branch.
 
-[try-it.md](try-it.md) explains how to try a signer with the app itself.
+[try-it.md](try-it.md) explains how to try a signer with the Frostsnap app.

@@ -2,8 +2,8 @@
 //!
 //! The port comes and goes with the cable. When the host goes, the tty hangs up, and the link
 //! opens it again when it next reads. A frame that can't reach the host whole is reported as
-//! `TimedOut`, and the session starts over. The app finds the signer again with magic bytes
-//! when it comes back.
+//! `TimedOut`, and the session restarts. The app finds the signer again with magic bytes once
+//! the port returns.
 
 use nix::libc;
 use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// A `SerialLink` is the USB gadget's tty as the session's [`Transport`]. It opens the tty again
-/// after the host hangs up.
+/// after a hangup.
 pub struct SerialLink {
     path: PathBuf,
     port: Option<File>,
@@ -93,7 +93,7 @@ impl Transport for SerialLink {
     /// `write_all` writes the frame whole, or returns `TimedOut` when no host is there or the
     /// host stopped reading partway. Once part of a frame is lost, the rest is dropped and
     /// the port closed, so no later frame is written onto the end of half a frame. The session
-    /// then starts over.
+    /// then restarts.
     fn write_all(&mut self, mut bytes: &[u8]) -> io::Result<()> {
         let deadline = Instant::now() + WRITE_TIMEOUT;
         let Some(port) = self.port() else {

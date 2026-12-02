@@ -43,8 +43,8 @@ fn reused(asked: &[(SignSessionId, NonceStreamId, u32)]) -> Vec<(NonceStreamId, 
     reused.map(|(nonce, _)| nonce).collect()
 }
 
-/// Our signer started again from what is on disk at `path`, and the app reconnecting to it:
-/// on connect the app tops up every signer's nonces.
+/// Our signer starts again from what is on disk at `path`, and the app reconnects to our signer.
+/// On connect the app tops up every signer's nonces.
 fn restart_ours(setup: &mut Setup, path: &Path) {
     setup.net.restart_ours(path, &setup.ui);
     let signers = signers(&setup.net);

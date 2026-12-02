@@ -4,9 +4,9 @@
 /// This is what stands in for a character the screen won't show unchanged.
 pub const NOT_SHOWN: char = '?';
 
-/// `inert` makes text from the app safe to show, by keeping only characters the font draws as
-/// themselves. Controls could start lines, and invisible and bidirectional marks could hide or
-/// reorder text. They become [`NOT_SHOWN`], as does every character the font lacks, so nothing is
+/// `inert` makes text from the app safe to show, by keeping only characters the font draws
+/// unchanged. Controls could start lines, and invisible and bidirectional marks could hide or
+/// reorder text. They become [`NOT_SHOWN`], like every character the font lacks, so nothing is
 /// hidden.
 pub fn inert(text: &str) -> String {
     text.chars()
@@ -15,8 +15,8 @@ pub fn inert(text: &str) -> String {
 }
 
 /// `drawable` says whether `c` is printable ASCII or printable Latin-1, which the screen's ISO
-/// 8859-1 fonts draw. The no-break space and the soft hyphen are left out, because they look like
-/// nothing.
+/// 8859-1 fonts draw. The no-break space and the soft hyphen are left out, because they look
+/// empty.
 fn drawable(c: char) -> bool {
     matches!(c, ' '..='~' | '¡'..='¬' | '®'..='ÿ')
 }

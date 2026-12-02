@@ -1,4 +1,4 @@
-//! `PiUi` is the signer's screen and buttons, in the shape `signer-core` asks for.
+//! `PiUi` is the signer's screen and buttons, in the shape that `signer-core` expects.
 //!
 //! Each prompt replaces what is on screen. The buttons are read on every `poll`, which the
 //! session calls between reads from the app, so the signer keeps hearing the app while a
@@ -32,7 +32,7 @@ pub struct PiUi<D, B, C> {
     keypad: Keypad,
     view: View,
     idle: bool,
-    /// These are the buttons that were down, or on their way down, when the view came up.
+    /// These are the buttons that were down, or on their way down, when the view appeared.
     stale: Pressed,
     /// This is when the buttons were last read.
     last_read: Option<Duration>,
@@ -137,7 +137,7 @@ impl<D: Display, B: Buttons, C: Clock> SignerUi for PiUi<D, B, C> {
     }
 
     fn keygen_check(&mut self, check: &KeygenSummary) {
-        let hint = "Hold A if it matches, B if not";
+        let hint = "Hold A on a match, B to refuse";
         self.ask(content::keygen(check), hint, CONFIRM_HOLD);
     }
 

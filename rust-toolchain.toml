@@ -1,4 +1,4 @@
 [toolchain]
-# The toolchain the frostsnap crates we depend on are built and tested with.
+# The frostsnap crates we depend on are built and tested with this toolchain.
 channel = "1.95.0"
 components = ["rustfmt", "clippy"]

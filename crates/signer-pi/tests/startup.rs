@@ -12,7 +12,7 @@ use signer_pi::ui::ERASE_HOLD;
 use std::path::Path;
 use std::time::Duration;
 
-/// The joystick moves that type "ab", then A for done.
+/// The joystick moves that type "ab", then A to finish.
 const AB: [Button; 4] = [Press, Right, Press, A];
 /// "b" alone: a wrong password.
 const JUST_B: [Button; 3] = [Right, Press, A];
@@ -95,7 +95,8 @@ fn a_card_from_another_board_can_be_erased_for_a_new_signer() {
     assert_ne!(id(&state), old);
 }
 
-/// A forgotten password: B with nothing typed offers to erase; B again goes back.
+/// A forgotten password: B with nothing typed offers to erase, and B again returns to the
+/// password screen.
 #[test]
 fn b_with_nothing_typed_offers_an_erase_and_b_goes_back() {
     let dir = tempfile::tempdir().unwrap();
@@ -110,7 +111,7 @@ fn b_with_nothing_typed_offers_an_erase_and_b_goes_back() {
 }
 
 /// Setup cut short by a power cut, before the header was written: the card is offered for
-/// erasing, and a new signer set up.
+/// erasing, and the user sets up a new signer.
 #[test]
 fn a_setup_cut_short_can_be_erased_for_a_new_signer() {
     let dir = tempfile::tempdir().unwrap();

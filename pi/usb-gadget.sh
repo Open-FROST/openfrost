@@ -11,9 +11,9 @@ GADGET=/sys/kernel/config/usb_gadget/openfrost
 VENDOR_ID=0x1209
 PRODUCT_ID=0x0001
 MANUFACTURER="OpenFROST"
-PRODUCT="FROST Signer" # exactly this: the app compares it as it is
+PRODUCT="FROST Signer" # the app compares this string exactly
 # The most current a USB 2 device may ask for, in mA. The Pi Zero 2 W with the bonnet draws
-# less than this.
+# less than 500 mA.
 MAX_POWER=500
 # How long to wait at boot for the USB controller's driver.
 UDC_WAIT_SECONDS=10
@@ -25,7 +25,7 @@ fail() {
 
 # The USB port must only ever be a device port, so an "OTG" cable or adapter can't make the
 # Pi a USB host. config.txt sets that (dtoverlay=dwc2,dr_mode=peripheral), and the script
-# refuses to start without it.
+# refuses to start without that setting.
 check_peripheral_only() {
   modes=$(find /proc/device-tree/ -name dr_mode 2>/dev/null)
   [ -n "$modes" ] || fail "the USB controller has no dr_mode: add dtoverlay=dwc2,dr_mode=peripheral to config.txt"
@@ -35,7 +35,7 @@ check_peripheral_only() {
   done
 }
 
-# The board's serial number, as the signer binds its state to it.
+# The board's serial number, which binds the signer's state to the board.
 board_serial() {
   serial=$(tr -d '\0' 2>/dev/null < /proc/device-tree/serial-number || true)
   [ -n "$serial" ] || serial=$(sed -n 's/^Serial[[:space:]]*: *//p' /proc/cpuinfo)
@@ -43,7 +43,7 @@ board_serial() {
   echo "$serial" | tr 'A-F' 'a-f'
 }
 
-# The USB device controller, once its driver is up.
+# The USB device controller, once its driver has loaded.
 udc() {
   waited=0
   while :; do

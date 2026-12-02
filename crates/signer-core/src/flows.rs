@@ -1,11 +1,11 @@
 //! The flows decide what the signer does with each message from the app, mirroring Frostsnap
 //! firmware's main loop (`device/src/esp32_run.rs`). They choose which `frostsnap_core` call to
-//! make, what to show the user, and what to send back.
+//! make, what to show the user, and what to send the app.
 //!
-//! Nothing is signed, acked, revealed, recorded or erased for the app without the user's answer
-//! on the signer. Each prompt keeps the `frostsnap_core` phase it needs, and only a matching answer
-//! moves it on. Name previews show at once, and nonces and consolidation need no answer, as on
-//! Frostsnap devices.
+//! Nothing is signed, acked, revealed, recorded or erased for the app without the user's answer on
+//! the signer. Each prompt keeps the `frostsnap_core` phase it needs, and only a matching answer
+//! advances that phase. Name previews show at once, and nonces and consolidation need no answer, as
+//! on Frostsnap devices.
 
 mod backup;
 
@@ -25,7 +25,7 @@ use std::io;
 
 /// An `Action` is a step the flows ask the session to take.
 #[derive(Debug)]
-// Actions live only until the session acts on them, so boxing the common variant buys nothing.
+// Actions live only until the session acts on them, so boxing the common variant brings no gain.
 #[allow(clippy::large_enum_variant)]
 pub enum Action {
     /// The session sends this body to the app, once the app has acked the signer.
@@ -34,7 +34,7 @@ pub enum Action {
     Erase,
 }
 
-/// A `Prompt` is the prompt on screen, and it holds what its answer acts on.
+/// A `Prompt` is the prompt on screen, and it holds the phase that its answer changes.
 enum Prompt {
     KeygenCheck(Box<KeyGenPhase3>),
     Sign(Box<SignPhase1>),
@@ -158,7 +158,7 @@ impl<U: SignerUi> Flows<U> {
         let segments = self
             .nonce_jobs
             .take()
-            .expect("just worked on")
+            .expect("the nonce jobs have finished")
             .into_segments();
         let response = DeviceSigning::NonceResponse { segments };
         vec![core(DeviceToCoordinatorMessage::Signing(response))]
@@ -301,7 +301,7 @@ fn misc(message: CommsMisc) -> Action {
     Action::Send(DeviceSendBody::Misc(message))
 }
 
-/// `debug` writes a note for the app's log about a message the signer couldn't act on.
+/// `debug` writes a note for the app's log about a message the signer couldn't handle.
 fn debug(error: impl core::fmt::Display) -> Action {
     Action::Send(DeviceSendBody::Debug {
         message: format!("couldn't handle that: {error}"),

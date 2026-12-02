@@ -13,7 +13,7 @@ use rand::{CryptoRng, RngCore};
 use sha2::Sha256;
 use zeroize::Zeroize;
 
-/// This is the domain the device keypair is derived under. It is frozen, because it decides every
+/// This is the domain used to derive the device keypair. It is frozen, because it decides every
 /// signer's device id.
 const KEYPAIR_DOMAIN: &str = "openfrost-device-keypair";
 

@@ -23,7 +23,7 @@ const SHORT_ID: std::ops::Range<usize> = 1..5;
 
 /// `Stop` says why the signer stopped running.
 pub(super) enum Stop {
-    /// The session ended by itself.
+    /// The session ended without a request from the window.
     Ended,
     /// Nobody used the signer for a while.
     Idle,
@@ -42,7 +42,7 @@ pub(super) struct Running<T: Transport + Send + 'static> {
 
 impl<T: Transport + Send + 'static> Running<T> {
     /// `start` starts the signer on a new cable, plugged into the port it used last if that port
-    /// is there.
+    /// is present.
     pub(super) fn start<P>(opened: Opened, ports: &P, state_dir: &Path, ctx: &Context) -> Self
     where
         P: Ports<Port = T>,
@@ -131,7 +131,7 @@ impl<T: Transport + Send + 'static> Running<T> {
         }
     }
 
-    /// `plug_remembered` plugs in the port this signer used last, if it is there.
+    /// `plug_remembered` plugs in the port this signer used last, if that port is present.
     fn plug_remembered<P: Ports<Port = T>>(&mut self, ports: &P, state_dir: &Path) {
         self.home.ports = ports.list();
         let remembered = ports::remembered(state_dir);
@@ -163,8 +163,8 @@ impl<T: Transport + Send + 'static> Running<T> {
     }
 }
 
-/// `short_id` shows four bytes of the device id, in hex, in two groups, which is enough to tell
-/// signers apart.
+/// `short_id` shows four bytes of the device id, in hex, in two groups, which is enough to
+/// distinguish signers.
 fn short_id(id: DeviceId) -> String {
     grouped(&frostsnap_core::hex::encode(&id.0[SHORT_ID]))
 }

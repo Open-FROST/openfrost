@@ -21,8 +21,8 @@ pub struct Pty {
 }
 
 impl Pty {
-    /// `open` opens a new pseudo-terminal in raw mode, so no byte of a frame is changed or echoed
-    /// back.
+    /// `open` opens a new pseudo-terminal in raw mode, so the terminal never changes or echoes
+    /// a byte of a frame.
     pub fn open() -> io::Result<Self> {
         let pair = openpty(None, None)?;
         let mut attrs = tcgetattr(&pair.slave)?;

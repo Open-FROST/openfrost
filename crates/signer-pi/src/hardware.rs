@@ -33,7 +33,7 @@ type St7789 = mipidsi::Display<SpiInterface<'static, SpidevDevice, CdevPin>, ST7
 /// `Screen` is the bonnet's 240x240 screen, in the ST7789's own orientation, where the panel is the first
 /// 240 rows of the controller's 240x320 memory. Adafruit's example gets the same result two
 /// ways at once: its driver turns the controller 180° (MADCTL 0xC0, rows 80 to 319) and its
-/// example turns each image 180° back.
+/// example turns each image back by 180°.
 pub struct Screen {
     display: St7789,
     /// This is the frame on the screen now, so only the band of rows that changed is sent.
@@ -125,7 +125,7 @@ fn other(e: impl ToString) -> io::Error {
     io::Error::other(e.to_string())
 }
 
-/// `about` makes an error that says which device it came from.
+/// `about` makes an error that names the device it concerns.
 fn about(device: &str, e: impl std::fmt::Display) -> io::Error {
     io::Error::other(format!("{device}: {e}"))
 }

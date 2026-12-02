@@ -16,7 +16,7 @@ binary and run the setup.
 
 `sudo ./setup.sh` installs the signer at `/usr/local/bin/signer-pi`, the gadget script at
 `/usr/local/sbin/openfrost-usb-gadget`, and both units in `/etc/systemd/system`. It makes the
-`openfrost` system user, which can't log in. It appends `config.txt` to the Pi's own `config.txt`
+`openfrost` system user, with login disabled. It appends `config.txt` to the Pi's own `config.txt`
 once, and keeps the old file as `config.txt.before-openfrost`. It masks the login prompt on the
 gadget's serial port, turns off Bluetooth's serial service, and enables both units. The script
 refuses to run unless it runs as root, on 64-bit ARM Linux, with the binary beside it or at the
@@ -25,10 +25,10 @@ alone. A restart starts the signer.
 
 ## config.txt
 
-These lines turn on SPI for the screen, make the USB port a device port only, turn Wi-Fi and
-Bluetooth off, pull the button pins up, and switch the screen's backlight on. The USB port can't
-become a host port, whatever cable or adapter is plugged in. Wi-Fi and Bluetooth are off by
-default, and deleting the two `disable-` lines turns them back on.
+These lines turn on SPI for the screen, make the USB port a device port only, turn off Wi-Fi and
+Bluetooth, pull up the button pins, and switch on the screen's backlight. The USB port can't
+become a host port, whatever cable or adapter is connected. Wi-Fi and Bluetooth are off by
+default, and deleting the two `disable-` lines re-enables Wi-Fi and Bluetooth.
 
 ## usb-gadget.sh
 

@@ -24,12 +24,12 @@ const GAP: f32 = 8.0;
 pub enum Reply {
     /// The user answered the prompt.
     Answer(Answer),
-    /// The user closed a screen that only told them something.
+    /// The user closed a screen that only informed the user.
     Close,
 }
 
 /// `layout` draws a prompt with its title, its content in a scroll area, and its buttons pinned
-/// below.
+/// to the bottom.
 fn layout<R>(
     ui: &mut Ui,
     title: &str,

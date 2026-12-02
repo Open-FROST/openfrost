@@ -54,11 +54,11 @@ fn serve(
   whole, return `TimedOut`, and the session starts over and waits for the app's magic bytes.
 - **`SignerUi`.** The screen has one method per thing the user must see or confirm. Each one puts
   a screen up and returns at once. The user's answer comes back through `poll`. The session keeps
-  reading the app while a prompt is up, so a `Cancel` from the app can take it down.
+  reading the app while a prompt is up, so a `Cancel` from the app can take down the prompt.
 - **`StateDir`.** `StateDir::create` makes a new signer with a new device id, and `StateDir::open`
   unlocks an existing signer. If your hardware has a serial number, use `create_bound` and
   `open_bound` with a `Binding` made from the serial number. A state directory copied to another
-  board then won't open there.
+  board then won't open on that board.
 
 `signer-desktop` in this repository is a complete, small example.
 [doc/manufacturers.md](https://github.com/Open-FROST/openfrost/blob/main/doc/manufacturers.md)
@@ -81,7 +81,7 @@ Keep these, or your signer can lose its user's funds.
    steps.
 3. **One signer per state directory, and never restore or copy the directory.** `StateDir` locks its
    directory, so a second signer on it is refused. A signer started from an older or copied
-   state directory can be led to sign twice with one nonce, which gives its share away. To move
+   state directory can be led to sign twice with one nonce, which gives away its share. To move
    a share, restore it from its backup words onto a new signer. A fresh nonce stream on every
    start would close this, but it needs a change upstream first
    ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)).
@@ -94,7 +94,7 @@ Keep these, or your signer can lose its user's funds.
 6. **USB identity.** Set the USB product string to exactly `FROST Signer`. Keep your own vendor and
    product ids.
 7. **Erasing makes a new signer.** After an erase, start again with `StateDir::create`. That
-   makes a new device secret, and so a new device id. The old one never comes back.
+   makes a new device secret, and so a new device id. The old device id never returns.
 
 The session already keeps the protocol's other rules. It waits for `AnnounceAck`, tells the user
 to update the app after 5 seconds without one, and follows the magic-bytes rules. It starts over

@@ -289,7 +289,7 @@ fn erased_from_the_app_a_new_signer_takes_its_place_on_the_same_cable() {
         app.poll_ports();
     });
     harness.run_steps(4);
-    type_into(&mut harness, "Type “erase” to erase it.", "erase");
+    type_into(&mut harness, "Type “erase” to erase this signer.", "erase");
     click(&mut harness, "Erase");
     until_shows(
         &mut harness,

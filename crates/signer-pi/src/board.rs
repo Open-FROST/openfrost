@@ -1,6 +1,6 @@
-//! This module reads the board the signer runs on, and the [`Binding`] its state is sealed to.
-//! The binding is the board's serial number, so an SD card copied into another Pi won't open
-//! there.
+//! This module reads the board the signer runs on, and the [`Binding`] that ties the signer's
+//! state to that board. The binding is the board's serial number, so another Pi can't open a copy
+//! of the SD card.
 
 use signer_core::storage::Binding;
 use std::io;
@@ -31,8 +31,8 @@ pub struct RaspberryPi {
 }
 
 impl RaspberryPi {
-    /// `at` reads the serial number from the given files in place of the system's. Tests use this
-    /// constructor.
+    /// `at` reads the serial number from the given files in place of the system's files. Tests use
+    /// this constructor.
     pub fn at(device_tree: &Path, cpuinfo: &Path) -> Self {
         RaspberryPi {
             device_tree: device_tree.into(),
@@ -49,8 +49,8 @@ impl Default for RaspberryPi {
 
 impl Board for RaspberryPi {
     /// `serial` reads the serial from the device tree, or else from `/proc/cpuinfo`. A serial that
-    /// is missing, blank or all zeros (as on boards without one) is an error, because it would
-    /// bind nothing.
+    /// is missing, blank or all zeros (as on boards without one) is an error, because a binding to
+    /// it wouldn't tie the state to any one board.
     fn serial(&self) -> io::Result<String> {
         let from_tree = || {
             let bytes = std::fs::read(&self.device_tree).ok()?;

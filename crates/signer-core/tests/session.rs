@@ -139,7 +139,7 @@ fn tells_its_owner_whether_the_app_is_connected_and_the_name() {
     steps(&mut session, 3);
     assert!(session.connected());
 
-    // After the ack, the app's magic bytes mean it started over.
+    // After the ack, the app's magic bytes mean the app restarted the handshake.
     wire.app_sends_magic_bytes();
     steps(&mut session, 3);
     assert!(!session.connected(), "a new handshake");
@@ -392,7 +392,7 @@ fn erase_confirms_then_resets_and_hands_back_the_link() {
 }
 
 /// A big frame on a slow link arrives over more than a second. Only a second with no new byte
-/// counts as out of frame, as Frostsnap firmware's byte reader times out.
+/// counts as out of frame, like the timeout in Frostsnap firmware's byte reader.
 #[test]
 fn a_frame_that_keeps_arriving_is_never_out_of_frame() {
     let wire = Wire::default();

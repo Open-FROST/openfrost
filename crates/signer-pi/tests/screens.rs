@@ -198,7 +198,7 @@ fn app_too_old() {
     snapshot(&mut b, "app-too-old");
 }
 
-/// The screens are drawn in the bonnet's colours: a sanity check on the snapshot itself.
+/// The screens are drawn in the bonnet's colours: a sanity check on the snapshot harness.
 #[test]
 fn a_snapshot_is_not_blank() {
     let mut b = board();

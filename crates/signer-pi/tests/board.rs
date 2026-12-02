@@ -37,7 +37,7 @@ fn falls_back_to_cpuinfo() {
     assert_eq!(pi.serial().unwrap(), "00000000c0ffee42");
 }
 
-/// A board with no serial, or a made-up one, can't bind anything.
+/// A board with no serial, or a made-up one, can't bind a signer's state.
 #[test]
 fn refuses_a_missing_or_blank_serial() {
     let dir = tempfile::tempdir().unwrap();

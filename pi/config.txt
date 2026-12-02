@@ -3,13 +3,13 @@
 # Turn on SPI for the bonnet's screen.
 dtparam=spi=on
 # The USB port is a device port only: the Pi is a USB device for the app, and never a USB host,
-# whatever cable or adapter is plugged in.
+# with any cable or adapter.
 dtoverlay=dwc2,dr_mode=peripheral
-# Wi-Fi and Bluetooth are off by default, so the signer has no radio a share could leave by.
-# You decide. Delete these two lines to turn them back on.
+# Wi-Fi and Bluetooth are off by default, so no share can leave the signer by radio.
+# You decide. Delete these two lines to enable both radios.
 dtoverlay=disable-wifi
 dtoverlay=disable-bt
-# The bonnet's buttons and joystick pull their pins low when pressed, so pull them up.
+# The bonnet's buttons and joystick pull their pins low when pressed, so turn on their pull-ups.
 gpio=4,5,6,17,22,23,27=ip,pu
 # Turn on the screen's backlight.
 gpio=26=op,dh

@@ -5,9 +5,9 @@ that you plug into your Mac. It takes about half an hour, and most of that is wa
 
 ## Parts
 
-- A Raspberry Pi Zero 2 W, or a 2 WH, which has its header already on.
+- A Raspberry Pi Zero 2 W, or a 2 WH, which has its header already soldered.
 - Adafruit's 1.3" Color TFT Bonnet (product 4506).
-- A microSD card of 8 GB or more.
+- A microSD card of at least 8 GB.
 - A micro-USB cable that carries data, not only power.
 - On the Mac, [Raspberry Pi Imager](https://www.raspberrypi.com/software/), Docker (Docker
   Desktop or colima, with about 3 GB free) and this repository.
@@ -25,8 +25,8 @@ Flash the SD card in Raspberry Pi Imager.
 2. Choose the operating system **Raspberry Pi OS (other)**, then **Raspberry Pi OS Lite
    (64-bit)**.
 3. Choose your SD card as the storage.
-4. When Imager offers to edit the settings, set the hostname `openfrost`, a username and a
-   password, and your Wi-Fi. The Wi-Fi is for setup only, because the setup turns it off. On the
+4. When Imager offers to edit the settings, set the hostname `openfrost`, a username and a password,
+   and your Wi-Fi. The Wi-Fi is for setup only, because the setup turns off the Wi-Fi. On the
    Services tab, turn on SSH.
 5. Write the card.
 
@@ -80,11 +80,11 @@ The screen says **New signer**.
 | Control              | Action                                                                             |
 | -------------------- | ---------------------------------------------------------------------------------- |
 | **A** (button)       | It means yes. To confirm, hold it until the bar fills, for 2 seconds or 6 to erase. |
-| **B** (button)       | It means no, or goes back.                                                         |
+| **B** (button)       | It means no, or returns to the previous step.                                      |
 | Joystick, pushed     | It moves the highlight, or scrolls a long screen.                                  |
 | Joystick, pressed in | It picks the highlighted letter or word.                                           |
 
-1. Press A to go on.
+1. Press A to continue.
 2. Choose a device password. Move to a character and press the joystick in to type the character. B
    deletes the last character. Press A when the password is complete.
 3. Type the password again.
@@ -113,14 +113,14 @@ name. If the app is too old, the signer shows that after 5 seconds.
 ## Copies
 
 Never copy this SD card, or put it in another Pi. A signer started from a copy can be led to sign
-twice with one nonce, which gives its share away. The card is bound to its board, so in another
+twice with one nonce, which gives away its share. The card is bound to its board, so in another
 Pi it shows **Wrong board**. To move a share, restore it from its backup words onto a new signer.
 
 ## Troubleshooting
 
 - **The signer stops with an error.** It shows the error. Press A or B to start it again.
 - **The device password is forgotten.** At the password screen, press B with nothing typed. The
-  signer offers to erase itself. Hold A for 6 seconds, then restore the shares from their backup
+  signer offers to erase its state. Hold A for 6 seconds, then restore the shares from their backup
   words.
 - **You want to read the logs, or update the signer.** Turn Wi-Fi back on for a while. Put the SD
   card in the Mac, open the `bootfs` volume, and put a `#` in front of `dtoverlay=disable-wifi` in
@@ -144,7 +144,7 @@ The code was built and tested without the board. Only the board can confirm thes
    it is upside down or shifted by 80 pixels, change `Orientation::new()` in `Screen::open` in
    `crates/signer-pi/src/hardware.rs` to `Orientation::new().rotate(Rotation::Deg180)`, and add
    `Rotation` to the `mipidsi::options` import at the top of that file. If the colours are
-   inverted, remove the `invert_colors` line there.
+   inverted, remove the `invert_colors` line from `Screen::open`.
 2. **The buttons.** A confirms and B refuses. If they are swapped, swap their pins in
    `crates/signer-pi/src/bonnet.rs`. Check that the joystick directions match the screen.
 3. **The USB port.** `ioreg` on the Mac shows FROST Signer from OpenFROST, with the board's serial

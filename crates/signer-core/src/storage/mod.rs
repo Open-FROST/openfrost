@@ -36,8 +36,8 @@ const TEMP_SUFFIX: &str = ".tmp";
 pub const NONCE_SLOTS: usize = 8;
 
 /// A `Binding` is what a state directory is sealed to besides its device password. On a Raspberry
-/// Pi it is the board's serial number, so a card copied into another board won't open there. The
-/// desktop signer is bound to nothing.
+/// Pi it is the board's serial number, so a card copied into another board won't open in that
+/// board. The desktop signer has no binding.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Binding(Vec<u8>);
 
@@ -148,7 +148,7 @@ impl StateDir {
         self.sealer.dir()
     }
 
-    /// This is the device secret sealed in the directory, which the signer's keys come from.
+    /// This is the device secret sealed in the directory, the source of the signer's keys.
     pub fn device_secret(&self) -> &DeviceSecret {
         &self.secret
     }
@@ -158,7 +158,7 @@ impl StateDir {
         self.log.records()
     }
 
-    /// `append` saves `records` after the ones already there. On return they are on disk.
+    /// `append` saves `records` after the records already saved. On return they are on disk.
     pub fn append(&mut self, records: impl IntoIterator<Item = Record>) -> io::Result<()> {
         self.log.append(records)
     }
@@ -172,7 +172,7 @@ impl StateDir {
     }
 
     /// `wipe` erases the signer. It overwrites every file, then removes the directory. Its device
-    /// secret goes with it, so its device id can never come back.
+    /// secret goes with it, so its device id can never return.
     pub fn wipe(self) -> io::Result<()> {
         erase_files(self.path())
     }

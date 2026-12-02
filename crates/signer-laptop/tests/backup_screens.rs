@@ -22,7 +22,7 @@ fn the_backup_is_asked_for_then_shown_then_confirmed_written_down() {
     assert!(shows(&harness, "Share #1"));
     assert!(shows(&harness, " 1. MISS"));
     assert!(shows(&harness, "25. NEXT"));
-    click(&mut harness, "I've written it down");
+    click(&mut harness, "I've written down the backup");
     assert_eq!(answer(&mut harness), Some(Answer::Confirm));
 }
 

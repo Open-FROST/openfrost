@@ -29,7 +29,7 @@ pub struct TerminalUi<W> {
     lines: Lines,
     out: W,
     expecting: Expecting,
-    /// This is true while the idle screen is up.
+    /// This is true while the idle screen is showing.
     idle: bool,
 }
 
@@ -53,7 +53,7 @@ impl<W: Write> TerminalUi<W> {
         let hint = match expecting {
             Expecting::Nothing => "",
             Expecting::YesOrNo => "\nType yes or no.",
-            Expecting::Enter => "\nPress Enter when done.",
+            Expecting::Enter => "\nPress Enter to finish.",
             Expecting::Words => "\nType the backup as #<index> and its 25 words, or no to stop.",
         };
         let _ = writeln!(self.out, "\n=== {BANNER} ===\n{text}{hint}");
@@ -141,7 +141,10 @@ impl<W: Write> SignerUi for TerminalUi<W> {
     }
 
     fn check_backup(&mut self, key_name: &str) {
-        let text = format!("Enter your backup of \"{}\" to check it.", inert(key_name));
+        let text = format!(
+            "Enter your backup of \"{}\" to check it against this share.",
+            inert(key_name)
+        );
         self.screen(&text, Expecting::Words);
     }
 
@@ -155,7 +158,7 @@ impl<W: Write> SignerUi for TerminalUi<W> {
 
     fn enter_backup(&mut self) {
         self.screen(
-            "Enter the backup to restore a share from.",
+            "Enter the backup of the share to restore.",
             Expecting::Words,
         );
     }
@@ -226,7 +229,7 @@ fn describe(task: &SignSummary) -> String {
     }
 }
 
-/// `output` describes output `number` as a sentence, with its destination on the line below.
+/// `output` describes output `number` as a sentence, with its destination on the next line.
 fn output(number: usize, output: &OutputSummary) -> String {
     let sats = output.amount.to_sat();
     let sends = match output.ours {

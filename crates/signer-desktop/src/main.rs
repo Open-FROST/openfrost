@@ -61,14 +61,14 @@ fn serve(path: &Path, mut state: StateDir, lines: &Lines) -> Result<()> {
         let session = Session::new(pty, flows, identity::announcement());
         println!("Signer {} is waiting for the app.", session.device_id());
         pty = session.run()?;
-        println!("The signer is erased. Set up the signer that replaces it.");
+        println!("The signer is erased. Set up a new signer in its place.");
         state = create(path, lines)?;
     }
 }
 
 fn create(path: &Path, lines: &Lines) -> Result<StateDir> {
     if path.exists() {
-        bail!("There is already a signer at {}. Run without --new to use it, or with --erase to erase it.", path.display());
+        bail!("There is already a signer at {}. Run without --new to use it, or with --erase to erase the signer.", path.display());
     }
     say(PASSWORD_NOTE);
     let password = loop {
@@ -89,7 +89,7 @@ fn create(path: &Path, lines: &Lines) -> Result<StateDir> {
 fn unlock(path: &Path, lines: &Lines) -> Result<StateDir> {
     if !path.exists() {
         bail!(
-            "There is no signer at {}. Run with --new to make one.",
+            "There is no signer at {}. Run with --new to make a signer.",
             path.display()
         );
     }

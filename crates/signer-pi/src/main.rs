@@ -37,7 +37,7 @@ mod pi {
 
     /// `guard_memory` keeps every secret the signer holds (the device password, its keys, a backup
     /// on screen) off the SD card. It locks the signer's memory, so none of it is swapped out, and
-    /// turns core dumps off.
+    /// disables core dumps.
     fn guard_memory() -> io::Result<()> {
         mlockall(MlockAllFlags::MCL_CURRENT | MlockAllFlags::MCL_FUTURE).map_err(|e| {
             io::Error::other(format!(
@@ -64,7 +64,8 @@ mod pi {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("signer-pi: {e}");
-                // Shown until a button is pressed; then systemd starts the signer again.
+                // The page stays until a button is pressed, and then systemd starts the signer
+                // again.
                 let stopped = Page::new("Stopped")
                     .warn(&e.to_string())
                     .gap()

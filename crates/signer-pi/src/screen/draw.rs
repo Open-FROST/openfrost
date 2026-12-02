@@ -30,7 +30,7 @@ pub const BODY_FONT: &MonoFont = &FONT_10X20;
 const TITLE_FONT: &MonoFont = &FONT_9X18_BOLD;
 const FOOTER_FONT: &MonoFont = &FONT_7X14;
 
-/// `rgb` makes a colour from `0xRRGGBB`, the form the brand colours are given in.
+/// `rgb` makes a colour from `0xRRGGBB`, the form that the brand colours use.
 const fn rgb(hex: u32) -> Rgb565 {
     let (r, g, b) = ((hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
     Rgb565::new(r >> 3, g >> 2, b >> 3)
@@ -62,7 +62,7 @@ pub struct Footer<'a> {
     pub progress: Option<f32>,
 }
 
-/// `tone` gives the colour a line of `tone` is drawn in.
+/// `tone` gives the colour for drawing a line of `tone`.
 pub fn tone(tone: Tone) -> Rgb565 {
     match tone {
         Tone::Plain => PLAIN,
@@ -142,7 +142,8 @@ pub fn footer(frame: &mut Frame, footer: &Footer) {
     let Ok(_) = Text::with_baseline(footer.hint, at, style, Baseline::Middle).draw(frame);
 }
 
-/// `scroll_marks` draws marks in the gutter that say there is more above, or below.
+/// `scroll_marks` draws marks in the gutter that say whether more text lies above or below the
+/// view.
 fn scroll_marks(frame: &mut Frame, above: bool, below: bool) {
     let style = PrimitiveStyle::with_fill(STRONG);
     let (left, right, middle) = (

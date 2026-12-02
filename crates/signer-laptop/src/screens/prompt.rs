@@ -166,7 +166,7 @@ fn sign(ui: &mut Ui, task: &SignSummary, armed: bool) -> Option<Reply> {
             boxed(ui, "Event id", event_id);
             boxed(
                 ui,
-                "What the app says it reads (the signer can't check this)",
+                "What the app says it reads (the signer can't check this text)",
                 content,
             );
         }
@@ -211,7 +211,7 @@ fn output_label(number: usize, output: &OutputSummary) -> String {
 fn verify_address(ui: &mut Ui, address: &AddressSummary, armed: bool) -> Option<Reply> {
     let body = |ui: &mut Ui| {
         ui.label(
-            "Check it matches the address the Frostsnap app shows. If they differ, don't use it.",
+            "Check it matches the address the Frostsnap app shows. If they differ, don't use this address.",
         );
         ui.add_space(GAP);
         let label = format!("Receive address #{}", address.index);
@@ -251,7 +251,7 @@ fn erase(
             "Its shares are gone for good unless you have their backups.",
         );
         ui.add_space(GAP);
-        let label = ui.label(format!("Type “{expected}” to erase it."));
+        let label = ui.label(format!("Type “{expected}” to erase this signer."));
         let field = TextEdit::singleline(typed).id(erase_field(number));
         ui.add(field).labelled_by(label.id);
         typed.trim() == expected

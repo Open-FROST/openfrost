@@ -41,7 +41,7 @@ pub trait SignerUi {
     /// `reveal_backup` asks whether to show the backup words of a key. Nothing is shown before
     /// `Confirm`.
     fn reveal_backup(&mut self, key_name: &str);
-    /// `show_backup` shows the backup words. `Confirm` means the user has written them down.
+    /// `show_backup` shows the backup words. `Confirm` means the user has written down the words.
     fn show_backup(&mut self, backup: &BackupWords);
     /// `check_backup` asks the user to enter the backup of a key, to check the backup.
     fn check_backup(&mut self, key_name: &str);
@@ -139,7 +139,7 @@ pub enum SignSummary {
         outputs: Vec<OutputSummary>,
         /// This is the fee the transaction pays.
         fee: bitcoin::Amount,
-        /// This is the fee rate in sat/vB, when `frostsnap_core` can work it out.
+        /// This is the fee rate in sat/vB, when `frostsnap_core` can compute the rate.
         fee_rate_sats_per_vbyte: Option<f64>,
     },
     /// The task is a Nostr event. The signer signs the event's hash, and shows a request only when

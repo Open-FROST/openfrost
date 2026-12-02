@@ -164,7 +164,7 @@ fn deny_means_no_backup_shown_or_recorded() {
         [Shown::RevealBackup("Savings".into()), Shown::Dismiss]
     );
 
-    // Shown, then not confirmed as written down.
+    // The words are shown, then the user cancels without confirming a written copy.
     setup.ui.then(Answer::Confirm).then(Answer::Cancel);
     let display = setup
         .net

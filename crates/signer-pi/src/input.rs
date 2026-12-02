@@ -12,16 +12,16 @@ pub const REPEAT_DELAY: Duration = Duration::from_millis(400);
 /// This is how often a held joystick direction repeats.
 pub const REPEAT_EVERY: Duration = Duration::from_millis(120);
 
-/// A `Button` is a button, or the joystick pushed one way or pressed in.
+/// A `Button` is a button, or the joystick pressed in or pushed one way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
     /// A means yes, and the user holds it to confirm.
     A,
-    /// B means no, or back.
+    /// B means no, or a return to the previous step.
     B,
-    /// This is the joystick pushed up.
+    /// This is the joystick pushed upward.
     Up,
-    /// This is the joystick pushed down.
+    /// This is the joystick pushed downward.
     Down,
     /// This is the joystick pushed left.
     Left,
@@ -68,7 +68,7 @@ impl Pressed {
         Pressed(buttons.iter().fold(0, |bits, button| bits | button.bit()))
     }
 
-    /// `contains` says whether `button` is down.
+    /// `contains` says whether `button` is pressed.
     pub fn contains(self, button: Button) -> bool {
         self.0 & button.bit() != 0
     }
@@ -120,7 +120,7 @@ impl Clock for SystemClock {
     }
 }
 
-/// An `Event` is a button going down or coming up.
+/// An `Event` is a button's press or release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     /// The button was pressed, or a joystick direction is still held and repeats.

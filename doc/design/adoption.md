@@ -54,7 +54,7 @@ legacy or keygen messages weren't in that run: `CertifyPlease`, `Certify`, `Held
 7. **The coordinator core can be bound to other languages, but it isn't packaged for language
    bindings.** The `coordinator` feature pulls in rusqlite. The useful transport code sits in
    `frostsnap_coordinator` next to tokio, BDK and Electrum code. Persistence is a bincode mutation
-   log that the host must store before it sends anything (section 4).
+   log that the host must store before it sends any message (section 4).
 8. **Links.** USB serial has a precedent in both wallets, because Blockstream Jade uses pyserial in
    Electrum and jSerialComm in Sparrow. The app writes the deprecated BC-UR type `crypto-psbt`.
    Nostr ([frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509)) is an unmerged PR that
@@ -147,7 +147,7 @@ A spec must state the **bincode 2 rules** (`bincode-2.0.1/docs/spec.md`).
 - An `Option` is a 1-byte tag, and a `bool` is 1 byte.
 - A `Vec`, `String`, `VecDeque`, `BTreeSet` or `BTreeMap` carries a varint length prefix.
 - Fixed arrays and byte newtypes have no length prefix.
-- `Box` and `PhantomData` add nothing.
+- `Box` and `PhantomData` add no bytes.
 - Struct fields follow declaration order, with no tags.
 
 It must state the **fixed-size newtypes** (`frostsnap_core/src/lib.rs`, `nonce_stream.rs:159`,
@@ -195,7 +195,7 @@ prefix of a length byte and a tag (`prefix_hash`, `lib.rs:246-251`), not BIP 340
 
 - `CoordShareDecryptionContrib::for_master_share` (`lib.rs:265-278`) hashes the device id, the
   share index and the polynomial coefficients.
-- `AccessStructureId` (`:191-198`) and `KeyId` (`:219-230`) are derived the same way.
+- `AccessStructureId` (`:191-198`) and `KeyId` (`:219-230`) are also derived with `prefix_hash`.
 - `SessionHash` (`:298-304`) uses secp256kfun's `ds()`, which is also length-prefixed.
 - `MasterAppkey` (`tweak.rs:416-446`) starts from a zero chaincode, then takes BIP32 child 0.
 
@@ -339,7 +339,7 @@ The two differ. The last row is specific to Frostsnap, and it matters for PSBTs 
 - **Wire form.** The wire form differs, with a 32-byte scalar in Frostsnap and a 4-byte integer
   or list position in BIP 445.
 - **Restoration.** `frost_backup`'s `#<index>` can be any decimal. A threshold-1 key's backups are
-  `#0`, which is the secret itself (`frost_backup/README.md`). BIP 445 has no identifier for a `#0`
+  `#0`, which is the unsplit secret (`frost_backup/README.md`). BIP 445 has no identifier for a `#0`
   backup.
 - **Public data.** The two hold public data differently.
 
@@ -363,8 +363,8 @@ rebuilds the polynomial from at least t share images and uses the fingerprint to
 
 The certified transcript would support ChillDKG-style recovery, and `recover_share` exists in
 `encpedpop.rs:339-375`. But Frostsnap holds the transcript only in the in-memory keygen state
-(`coordinator.rs:1767`) and never persists it (`KeyMutation`, `coordinator/keys.rs:64-84`). The two
-backup models don't correspond.
+(`coordinator.rs:1767`) and never persists the transcript (`KeyMutation`,
+`coordinator/keys.rs:64-84`). The two backup models don't correspond.
 
 ## 3. PSBT
 
@@ -474,7 +474,7 @@ These steps go upstream to frostsnap, each as an issue with a PR.
    nonce-coefficient hashing, storing n and unique ids, a FROST synthetic-xpub chaincode, and a
    persisted keygen transcript if ChillDKG-style recovery is wanted.
 
-These steps belong to OpenFROST itself.
+These steps stay in OpenFROST.
 
 1. Draft a language-neutral spec, with a small Python decoder that passes the vectors. The decoder
    proves the spec is complete.

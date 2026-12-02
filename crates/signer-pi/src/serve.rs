@@ -24,7 +24,7 @@ pub fn serve<T: Transport, D: Display, B: Buttons, C: Clock>(
     state: StateDir,
 ) -> io::Result<()> {
     let signer = Signer::open(state).map_err(|e| io::Error::other(e.to_string()))?;
-    // Whatever startup showed last ("Unlocking", "Setting up") gives way to the ready screen.
+    // Whatever startup showed last ("Unlocking", "Setup") gives way to the ready screen.
     ui.dismiss();
     let flows = Flows::new(signer, &mut *ui);
     let mut session = Session::new(link, flows, identity::announcement());

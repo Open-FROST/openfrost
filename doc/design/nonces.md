@@ -24,8 +24,8 @@ transaction of any size can be signed. It is the first goal in
 - **Top-ups the user sees.** Wallet creation has a "Preparing devices" step
   (`WalletCreateStep.nonceReplenish`). Recovering a wallet shows `NonceReplenishDialog`, and the
   restoration flow calls `replenishNonces`.
-- **Top-ups on connect.** The code that asks a device for nonces when it connects is in
-  `frostsnapp/rust/src/coordinator.rs`, but it is commented out.
+- **Top-ups on connect.** The code that asks a device for nonces when it connects is commented
+  out in `frostsnapp/rust/src/coordinator.rs`.
 - **Cost.** A device makes the nonces that `OpenNonceStreams` asks for a little at a time
   (`NonceJobBatch::do_work`, one nonce per step), so that work is spread out between messages. It
   makes the batch it sends with signature shares in one go, before it replies. The time per nonce
@@ -65,7 +65,7 @@ stream.
 
 - **For.** B changes one constant, and the input limit rises with that constant.
 - **Against.** A device already sends a batch with every signature, so B doesn't make top-ups less
-  frequent. The limit is higher but still there. Each refill takes longer on the device, and the
+  frequent. The limit is higher but remains. Each refill takes longer on the device, and the
   app stores more public nonces. Old firmware stays at 30.
 
 ### C. Nonces on demand inside a signing flow

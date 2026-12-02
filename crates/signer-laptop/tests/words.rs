@@ -85,7 +85,7 @@ fn a_backup_that_doesnt_add_up_is_explained() {
     entry.share_number = "2".into();
     assert_eq!(
         entry.backup(),
-        Err("These words and share number don't make a backup. Check each one.".into())
+        Err("These words and share number don't make a backup. Check the share number and each word.".into())
     );
 }
 

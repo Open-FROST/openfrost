@@ -19,7 +19,7 @@ Argon2id's output is 64 bytes: 32 for a root key, which the sealing key comes fr
 and 32 kept in the header as a check. A wrong
 device password then reads as "wrong password", and a damaged `secret` file as "damaged". Anyone
 with the header could test passwords against the sealed secret anyway, so the check gives away
-nothing more.
+no extra information.
 
 ## 4. The device keypair from the device PRF
 
@@ -98,7 +98,7 @@ carries over in memory.
 ## 15. The network is the user's call
 
 Users judge their own threat and turn network access off themselves, so the signer runs
-whether or not a network is up. Setup still turns Wi-Fi and Bluetooth off by
+with or without a network connection. Setup still turns Wi-Fi and Bluetooth off by
 default, and the signer's own process is sandboxed with no network sockets. The laptop signer
 follows the same rule, and its README explains how to take a laptop offline.
 
@@ -120,7 +120,7 @@ to start.
 ## 18. The laptop signer runs its session on a thread of its own
 
 The design had the egui loop step the session every frame. But a hidden window gets no frames,
-and a session that stops reading leaves the app's writes to back up. Unlocking (Argon2id) and
+and a session that stops reading lets the app's unread writes accumulate. Unlocking (Argon2id) and
 fsyncs would also stall the window. So the session runs on its own thread, and the window and the
 session share only the screen (`Prompts`), the signer's status and the cable's socket.
 
@@ -131,7 +131,7 @@ only if *n* takes that kind of answer. A click on one prompt can't answer the ne
 session replaces the prompt in the same frame. Buttons stay disabled for 0.6 s after a prompt first
 shows, so a click or key meant for the screen before is dropped. A button the user moved to with Tab
 still takes Enter or Space, because keyboard users rely on those keys. Focus is dropped whenever a
-new prompt comes up.
+new prompt appears.
 
 ## 20. The cable sends the reset signal on every port change
 

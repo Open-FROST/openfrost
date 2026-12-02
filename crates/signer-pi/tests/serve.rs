@@ -47,7 +47,7 @@ fn ready() -> Frame {
     frame
 }
 
-/// Buttons nobody presses, that break when told to.
+/// Buttons nobody presses, which break once the test sets their flag.
 struct Breakable(Arc<AtomicBool>);
 
 impl Buttons for Breakable {

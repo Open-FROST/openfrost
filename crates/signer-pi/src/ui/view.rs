@@ -18,9 +18,9 @@ const MAX_UNREAD: Duration = Duration::from_millis(100);
 /// few enough to redraw.
 const PROGRESS_STEPS: u32 = 30;
 /// This is the footer of a page that must be read to the end before it can be confirmed.
-const READ_ON: &str = "Push down to read on";
+const READ_ON: &str = "Push down to keep reading";
 /// This is the footer of a page either button closes.
-const CLOSE: &str = "Press A or B when done";
+const CLOSE: &str = "Press A or B to close";
 
 /// A `Reply` is the user's action that answers what is on screen.
 #[derive(Debug)]
@@ -61,7 +61,7 @@ pub struct Ask {
     hold: Duration,
     held_since: Option<Duration>,
     /// This is true once A went down on this page after it had been read. A hold is then under
-    /// way, timed from `held_since` while A reads down.
+    /// way, timed from `held_since` while A reads as pressed.
     armed: bool,
 }
 

@@ -24,7 +24,7 @@ struct Line {
     meanwhile: Option<Box<dyn FnOnce() + Send>>,
 }
 
-/// A port whose line the test holds the other end of.
+/// A port whose line has its other end held by the test.
 #[derive(Clone, Default)]
 struct FakePort(Arc<Mutex<Line>>);
 

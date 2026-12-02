@@ -106,7 +106,8 @@ impl Transport for SignerEnd {
     }
 }
 
-/// The host's serial ports as `UsbSerialManager` sees them: the signer's, while it's plugged in.
+/// The host's serial ports as `UsbSerialManager` sees them: the signer's port, while the signer is
+/// connected.
 #[derive(Clone)]
 pub struct FakeSerial {
     wire: Wire,

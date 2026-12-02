@@ -46,8 +46,8 @@ fn index(frame: &mut Frame, title: &str, about: Option<&str>, index: u32) {
         Point::new(WIDTH as i32 / 2, 140),
         STRONG,
     );
-    draw::text(frame, "Up or down changes it.", draw::body_line(7), PLAIN);
-    let hint = "Press in for OK, B to go back";
+    draw::text(frame, "Up raises, down lowers", draw::body_line(7), PLAIN);
+    let hint = "Press in for OK, B to return";
     draw::footer(
         frame,
         &Footer {
@@ -83,7 +83,7 @@ fn word(frame: &mut Frame, i: usize, entry: &BackupEntry) {
         rows: labels.len().div_ceil(columns),
     };
     draw::grid(frame, &grid);
-    let hint = "Press in to pick, B to go back";
+    let hint = "Press in to pick, B to return";
     draw::footer(
         frame,
         &Footer {
@@ -169,7 +169,7 @@ pub fn password(frame: &mut Frame, title: &str, entry: &PasswordEntry) {
         rows: PASSWORD_ROWS,
     };
     draw::grid(frame, &grid);
-    let hint = "Press to type, B deletes, A done";
+    let hint = "Press types, B deletes, A for OK";
     draw::footer(
         frame,
         &Footer {

@@ -47,7 +47,7 @@ enum Link {
 /// A `StepOutcome` is what a step asks of the session's owner.
 #[derive(Debug, PartialEq, Eq)]
 pub enum StepOutcome {
-    /// The session goes on. The owner calls [`Session::step`] again.
+    /// The session keeps running. The owner calls [`Session::step`] again.
     Continue,
     /// The user confirmed an erase, and the owner then calls [`Session::erase`].
     Erase,
@@ -87,14 +87,14 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
     }
 
     /// `ui` returns the signer's screen and input, for a front-end that runs its own loop of
-    /// [`Session::step`] and checks on them in between.
+    /// [`Session::step`] and checks them between steps.
     pub fn ui(&mut self) -> &mut U {
         self.flows.ui()
     }
 
     /// `connected` says whether the app has acked this signer since the handshake last started,
     /// which means the signer is talking to the app. A link that goes quiet stays connected until
-    /// the app starts over.
+    /// the app restarts the handshake.
     pub fn connected(&self) -> bool {
         matches!(self.link, Link::Acked)
     }
@@ -149,7 +149,7 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         } = self;
         let confirmed = flows.erase()?;
         // The signer is erased either way. An app that can't hear it, or that lost a frame and
-        // can't follow the stream any more, finds out when it starts over.
+        // can't follow the stream any more, finds out when it restarts the handshake.
         let following = matches!(link, Link::Acked);
         if following && delivered(framing::send(&mut transport, id, confirmed))? {
             delivered(framing::write_frame(&mut transport, ReceiveSerial::Reset))?;
@@ -196,8 +196,8 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
                 *magic_bytes += 1;
                 Ok(())
             }
-            // Before the ack: the app never saw the reply. After it: the app started over.
-            // Either way these magic bytes open a new handshake.
+            // Before the ack, these magic bytes mean the app never saw the reply. After the ack,
+            // they mean the app restarted. Either way they open a new handshake.
             _ => {
                 self.start_over();
                 self.reply_to_magic_bytes()
@@ -297,9 +297,9 @@ impl<T: Transport, U: SignerUi> Session<T, U> {
         erase
     }
 
-    /// `send` sends `body`, and says whether it got through. If the link lost part of it, the app
-    /// can't find the frames after it, so the session starts over and sends nothing more until the
-    /// app's magic bytes.
+    /// `send` sends `body`, and says whether the frame arrived whole. If the link lost part of it,
+    /// the app can't find the frames after it, so the session starts over and sends nothing more
+    /// until the app's magic bytes.
     fn send(&mut self, body: DeviceSendBody) -> io::Result<bool> {
         let delivered = delivered(framing::send(&mut self.transport, self.id, body))?;
         if !delivered {

@@ -1,5 +1,5 @@
-//! `Cancel` from the app dismisses whatever is on screen, and a button pressed as it goes does
-//! nothing.
+//! `Cancel` from the app dismisses whatever is on screen, and a button pressed as it goes has
+//! no effect.
 
 mod common;
 
@@ -11,7 +11,7 @@ use frostsnap_coordinator::frostsnap_core::tweak::NormalIndex;
 use frostsnap_coordinator::frostsnap_core::EnterPhysicalId;
 use signer_core::ui::Answer;
 
-/// The app cancels, then the user presses `late` on the prompt that was up.
+/// The app cancels, then the user presses `late` on the prompt that was showing.
 fn cancel_then_press(setup: &mut Setup, late: Answer) {
     setup.net.tell_ours(CoordinatorSendBody::Cancel);
     assert_eq!(
