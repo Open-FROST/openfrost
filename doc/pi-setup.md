@@ -7,10 +7,12 @@ that you plug into your Mac. It takes about half an hour, and most of that is wa
 
 - A Raspberry Pi Zero 2 W, or a 2 WH, which has its header already soldered.
 - Adafruit's 1.3" Color TFT Bonnet (product 4506).
-- A microSD card of at least 8 GB.
-- A micro-USB cable that carries data, not only power.
-- On the Mac, [Raspberry Pi Imager](https://www.raspberrypi.com/software/), Docker (Docker
-  Desktop or colima, with about 3 GB free) and this repository.
+- A microSD card of at least 8 GB, and a card reader for the Mac.
+- A micro-USB cable that carries data, not only power. Most Macs have only USB-C ports, so you
+  need a USB-C to micro-USB data cable, or a USB-C adapter. Many cheap cables carry power alone,
+  and through a power-only cable the Mac never sees the signer.
+- On the Mac, [Raspberry Pi Imager](https://www.raspberrypi.com/software/) 2.0 or later, Docker
+  (Docker Desktop or colima, with about 3 GB free) and this repository.
 
 ## 1. Bonnet
 
@@ -19,16 +21,31 @@ the board. The screen sits over the Pi.
 
 ## 2. Card
 
-Flash the SD card in Raspberry Pi Imager.
+Put the SD card in the Mac and open Raspberry Pi Imager. Imager asks its questions one screen at a
+time, and **Next** moves on to the next screen.
 
-1. Choose the device **Raspberry Pi Zero 2 W**.
-2. Choose the operating system **Raspberry Pi OS (other)**, then **Raspberry Pi OS Lite
-   (64-bit)**.
-3. Choose your SD card as the storage.
-4. When Imager offers to edit the settings, set the hostname `openfrost`, a username and a password,
-   and your Wi-Fi. The Wi-Fi is for setup only, because the setup turns off the Wi-Fi. On the
-   Services tab, turn on SSH.
-5. Write the card.
+1. **Device.** Choose **Raspberry Pi Zero 2 W**.
+2. **OS.** Choose **Raspberry Pi OS (other)**, then **Raspberry Pi OS Lite (64-bit)**.
+3. **Storage.** Choose your SD card.
+4. **Hostname.** Type `openfrost`.
+5. **Localisation.** Choose your capital city, which also sets the Wi-Fi country that the Pi's
+   Wi-Fi needs. Check the time zone and keyboard layout that Imager suggests.
+6. **User.** Choose a username and a password. The Copy and Install steps below use them to reach
+   the Pi by SSH.
+7. **Wi-Fi.** Choose the **Secure network** tab, and type your network's name and password. The Pi
+   uses Wi-Fi only during the setup, because the setup switches off the radios.
+8. **Remote access.** Turn on **Enable SSH**, and choose **Use password authentication**.
+9. **Raspberry Pi Connect.** Don't turn on **Enable Raspberry Pi Connect**.
+10. **Writing.** Check the summary and choose **Write**, then **I understand, erase and write**.
+    macOS may ask for your password so Imager can write the card. Writing and verifying take a
+    few minutes. When Imager says **Write complete!**, choose **Eject** if Imager hasn't ejected
+    the card already, and remove the card.
+
+If Imager shows **Interfaces & Features** for your Pi, don't turn on **Enable USB Gadget Mode**.
+The signer makes its own USB device, and Imager's gadget would take the USB port first.
+
+**Raspberry Pi OS Lite (64-bit)** is Debian 13. The signer also runs on
+**Raspberry Pi OS (Legacy, 64-bit) Lite**, which is Debian 12, from the same menu.
 
 ## 3. Build
 
@@ -39,13 +56,28 @@ scripts/build-pi.sh
 ```
 
 It builds in a Docker container and puts the binary at
-`target/pi/aarch64-unknown-linux-gnu/release/signer-pi`. The first build takes a few minutes.
+`target/pi/aarch64-unknown-linux-gnu/release/signer-pi`. The first build takes a few minutes. With
+colima, keep this repository in your home folder. Colima's containers see your home folder by
+default, and most other folders stay out of their reach.
 
 ## 4. Power
 
-Put the SD card in the Pi. Power it from a USB power supply in the port marked **PWR IN**, or
-plug the Pi's **USB** port into the Mac. The first boot takes a minute or two. The bonnet's screen
-stays dark until the signer is installed.
+Put the SD card in the Pi. The Pi has three ports along one long edge. Counting from the SD card's
+end, they are mini HDMI, **USB** and **PWR IN**, and the bonnet can hide their printed labels.
+Plug the data cable into the Pi's **USB** port and the other end into the Mac. The Mac powers the
+Pi through **USB**, and the signer reaches the app through the same cable later. **PWR IN** is for
+a power supply, which the signer doesn't need.
+
+The first start takes a few minutes while the Pi applies Imager's settings. The bonnet's screen
+shows nothing until the signer is installed. The Pi is ready once it answers this command on the
+Mac.
+
+```sh
+ping openfrost.local
+```
+
+Press Ctrl-C once replies arrive. If none arrive within five minutes, check the Wi-Fi name and
+password, and write the card again.
 
 ## 5. Copy
 
@@ -56,26 +88,41 @@ scp -r pi you@openfrost.local:openfrost
 scp target/pi/aarch64-unknown-linux-gnu/release/signer-pi you@openfrost.local:openfrost/
 ```
 
+The first time, scp asks whether you trust the Pi's key. Type `yes`, then the password you chose in
+Imager.
+
 ## 6. Install
 
-Run the setup on the Pi, then restart the Pi.
+Run the setup on the Pi.
 
 ```sh
 ssh you@openfrost.local
 sudo ~/openfrost/setup.sh
-sudo reboot
 ```
 
 The setup installs the signer and its USB serial port, and adds the signer's settings to
-`config.txt`. It keeps the old file as `config.txt.before-openfrost`. After the restart Wi-Fi is
-off, so SSH no longer reaches the Pi, and that is expected.
+`config.txt`. It keeps the old file as `config.txt.before-openfrost`. From the next start, Wi-Fi
+and Bluetooth are off by default, so no share can leave by radio. You decide whether to turn them
+back on by deleting the two `disable-` lines in `config.txt`.
 
-Wi-Fi and Bluetooth are off by default, so a share has no radio to leave by, and you decide
-whether to turn them back on by deleting the two `disable-` lines in `config.txt`.
+If this is your first board, keep Wi-Fi on until the [checks](#checks) pass, so you can still read
+the signer's logs over SSH. Run this command on the Pi now.
+
+```sh
+sudo sed -i 's/^dtoverlay=disable-wifi/#dtoverlay=disable-wifi/' /boot/firmware/config.txt
+```
+
+Then restart the Pi.
+
+```sh
+sudo reboot
+```
+
+Unless you kept Wi-Fi on, SSH no longer reaches the Pi after the restart, and that is expected.
 
 ## 7. Password
 
-The screen says **New signer**.
+About a minute after the restart, the screen says **New signer**.
 
 | Control              | Action                                                                             |
 | -------------------- | ---------------------------------------------------------------------------------- |
@@ -85,21 +132,21 @@ The screen says **New signer**.
 | Joystick, pressed in | It picks the highlighted letter or word.                                           |
 
 1. Press A to continue.
-2. Choose a device password. Move to a character and press the joystick in to type the character. B
-   deletes the last character. Press A when the password is complete.
-3. Type the password again.
+2. **New device password** shows a grid of letters, digits and symbols. Push the joystick to move
+   the highlight, and press the joystick in to type the highlighted character. B deletes the last
+   character. Press A when the password is complete.
+3. **Type it again** asks for the same password.
 
-The screen says **Ready**. From now on the signer asks for its device password every time it
-starts. The device password unlocks this signer's shares on this card. It isn't part of any
-backup and changes no keys. If you forget it, restore the shares from their backup words.
+The screen says **Setup** for a moment, then shows **OpenFROST** at the top and a green
+**Ready.** From now on the signer asks for its **Device password** every time it starts, and
+shows **Unlocking** while it opens its state. The device password unlocks this signer's shares on
+this card. It isn't part of any backup and changes no keys. If you forget it, restore the shares
+from their backup words.
 
 ## 8. Mac
 
-Plug the micro-USB cable into the Pi's **USB** port, which is the one nearer the middle of the
-board, not PWR IN. Plug the other end into the Mac. The Pi takes its power from the Mac through
-the cable.
-
-These commands check that the Mac sees the signer.
+The Pi has been plugged into the Mac through its **USB** port since step 4. These commands check
+that the Mac sees the signer.
 
 ```sh
 ls /dev/cu.usbmodem*
@@ -107,8 +154,17 @@ ioreg -p IOUSB -l | grep -A3 '"FROST Signer"'
 ```
 
 A new `cu.usbmodem` port appears, and the USB device is named **FROST Signer**, made by
-**OpenFROST**. The Frostsnap app (built from the Signer Protocol branch) finds the signer by that
-name. If the app is too old, the signer shows that after 5 seconds.
+**OpenFROST**. When no port matches, zsh prints **no matches found**. System Information shows the
+same device. Hold Option, open the Apple menu, choose **System Information**, and select **USB**
+under **Hardware**. **FROST Signer** lists the manufacturer **OpenFROST**, vendor ID `0x1209`,
+product ID `0x0001` and the board's serial number. If the Mac shows nothing new, try another
+cable, because many micro-USB cables carry power alone.
+
+The Frostsnap app built from the Signer Protocol branch, as [try-it.md](try-it.md#app) explains,
+finds the signer by that name. The screen keeps showing **Ready.** until the app asks for
+something, and [try-it.md](try-it.md#steps) walks through a first wallet. If the app is too old,
+the signer shows **Update** after 5 seconds, with the line "This Frostsnap app doesn't support
+other signers yet. Update the app."
 
 ## Copies
 
@@ -118,6 +174,13 @@ Pi it shows **Wrong board**. To move a share, restore it from its backup words o
 
 ## Troubleshooting
 
+- **The screen stays blank after the restart.** The signer didn't start. It waits for the USB
+  gadget, so a gadget that fails keeps the screen blank too. Turn Wi-Fi back on as below and read
+  both logs.
+- **The Mac doesn't see the signer.** Check that the cable carries data and sits in **USB**, not
+  **PWR IN**. If the signer still doesn't appear, read the gadget's log as below.
+- **ssh refuses with a warning about a changed host key.** A newly written card gives the Pi a new
+  key. Run `ssh-keygen -R openfrost.local` on the Mac and connect again.
 - **The signer stops with an error.** It shows the error. Press A or B to start it again.
 - **The device password is forgotten.** At the password screen, press B with nothing typed. The
   signer offers to erase its state. Hold A for 6 seconds, then restore the shares from their backup
@@ -137,7 +200,11 @@ Pi it shows **Wrong board**. To move a share, restore it from its backup words o
 
 ## Checks
 
-The code was built and tested without the board. Only the board can confirm these things.
+The signer was built and tested without the board. Its setup also ran under systemd in containers
+made from the Raspberry Pi OS Lite (64-bit) images, Debian 13 and the Legacy Debian 12. In each
+one the signer started as its own user, inside its sandbox, and stopped at the missing screen. The
+Zero 2 W's device tree, merged with the lines in `pi/config.txt`, sets one USB mode, `peripheral`.
+Only the board can confirm the screen, the buttons, the USB port and the memory lock.
 
 1. **The screen.** The picture is upright, with the title at the top and the joystick on the left.
    It isn't shifted, and the colours are right, with a dark teal title bar and a green "Ready." If
@@ -152,3 +219,14 @@ The code was built and tested without the board. Only the board can confirm thes
    Wi-Fi on) gives the reason.
 4. **The start.** The signer asks for a device password and doesn't show "Stopped". If it reports
    that it couldn't lock its memory, the unit's `LimitMEMLOCK=infinity` didn't apply.
+
+When every check passes, switch Wi-Fi off again on the Pi.
+
+```sh
+ssh you@openfrost.local
+sudo sed -i 's/^#dtoverlay=disable-wifi/dtoverlay=disable-wifi/' /boot/firmware/config.txt
+grep disable-wifi /boot/firmware/config.txt
+```
+
+The `grep` prints `dtoverlay=disable-wifi` with no `#` in front. If it prints nothing, add that line
+back at the end of `/boot/firmware/config.txt`. Then restart the Pi with `sudo reboot`.

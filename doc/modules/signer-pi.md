@@ -88,6 +88,8 @@ fake clock and a fake screen. `tests/screens.rs` compares 16 screens with PNGs i
 `tests/screens/`, and those PNGs show how the signer's screens look. After changing a screen on
 purpose, run `UPDATE_SCREENS=1 cargo test -p signer-pi --test screens` and check the diff.
 `tests/serial.rs` and `tests/serve.rs` use a pseudo-terminal for the gadget. `tests/pi_setup.rs`
-checks `pi/` against the code.
+checks `pi/` against the code, and runs the gadget script's refusals against fake device trees.
 
-Only the board can test `hardware.rs`, the gadget script, `config.txt` and the systemd units.
+Only the board can test `hardware.rs`, the gadget on a real USB port, and what `config.txt` and the
+systemd units do on real hardware. [pi-setup.md](../pi-setup.md#checks) lists what already ran in
+containers made from Raspberry Pi OS images.
