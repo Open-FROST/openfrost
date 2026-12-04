@@ -51,4 +51,6 @@ dumps off, and sandboxes the process with no network sockets.
 
 `crates/signer-pi/tests/pi_setup.rs` checks these files against the code. It checks the USB
 identity the app looks for, the bonnet's pins, the signer's paths, and that both shell scripts
-parse. Only a board can test the rest.
+parse. It also runs the gadget script against fake device trees, where the script refuses to
+start and gives its reason. The rest needs a board, apart from the one-off container runs that
+[doc/pi-setup.md](../doc/pi-setup.md#checks) describes.

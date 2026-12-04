@@ -27,7 +27,9 @@ phase numbers belong to work outside this repository.
 ## Next
 
 - **2b on the board.** Run the checks in [pi-setup.md](pi-setup.md#checks), for the screen's
-  orientation, offset and colours, which button is A, and the gadget on the Mac.
+  orientation, offset and colours, which button is A, and the gadget on the Mac. The setup and
+  both units already ran under systemd in containers made from Raspberry Pi OS Lite (64-bit),
+  Debian 13 and 12, so the board checks cover the hardware and the signer's full start.
 - **2c.** Try the signer hands-on with the Frostsnap app, in a 2-of-3 wallet with Frostsnap
   devices, signing on signet.
 - **8a hands-on.** Try the laptop signer's cable with real adapters and the Frostsnap app, on Linux
@@ -53,6 +55,9 @@ phase numbers belong to work outside this repository.
   [modules/signer-desktop.md](modules/signer-desktop.md)).
 - The USB product id is pid.codes' test id, `0x0001`. The project must register its own before
   any release.
+- Unplugging the Pi without a shutdown can, rarely, damage its SD card's file system, as on any
+  Raspberry Pi. The signer fsyncs its own state, but the system around it writes too. A read-only
+  root file system would remove the risk.
 - The Pi's state is bound to the board's serial, which isn't secret because it is also the USB
   serial number. The binding stops a card moved or copied by mistake, not an attacker who
   controls another board's kernel.

@@ -5,6 +5,8 @@
 set -eu
 
 GADGET=/sys/kernel/config/usb_gadget/openfrost
+# The firmware's device tree, which holds the USB port's mode and the board's serial number.
+DEVICE_TREE=/proc/device-tree
 # The vendor id is pid.codes', shared by open-source hardware, and the product id is its
 # test id. 0x0001 is for private testing only and isn't unique to us. Register our own
 # before any release.
@@ -27,7 +29,10 @@ fail() {
 # Pi a USB host. config.txt sets that (dtoverlay=dwc2,dr_mode=peripheral), and the script
 # refuses to start without that setting.
 check_peripheral_only() {
-  modes=$(find /proc/device-tree/ -name dr_mode 2>/dev/null)
+  [ -d "$DEVICE_TREE" ] || fail "no device tree at $DEVICE_TREE: this script runs on a Raspberry Pi"
+  # A scan that missed a node could have missed a dr_mode that lets the port become a host.
+  modes=$(find "$DEVICE_TREE/" -name dr_mode 2>/dev/null) ||
+    fail "couldn't read the whole device tree at $DEVICE_TREE"
   [ -n "$modes" ] || fail "the USB controller has no dr_mode: add dtoverlay=dwc2,dr_mode=peripheral to config.txt"
   for mode in $modes; do
     [ "$(tr -d '\0' < "$mode")" = peripheral ] ||
@@ -37,7 +42,7 @@ check_peripheral_only() {
 
 # The board's serial number, which binds the signer's state to the board.
 board_serial() {
-  serial=$(tr -d '\0' 2>/dev/null < /proc/device-tree/serial-number || true)
+  serial=$(tr -d '\0' 2>/dev/null < "$DEVICE_TREE/serial-number" || true)
   [ -n "$serial" ] || serial=$(sed -n 's/^Serial[[:space:]]*: *//p' /proc/cpuinfo)
   [ -n "$serial" ] || fail "no board serial number"
   echo "$serial" | tr 'A-F' 'a-f'
