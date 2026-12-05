@@ -51,6 +51,15 @@ type DropHook = std::sync::Arc<std::sync::Mutex<Option<DropSnapshot>>>;
 /// let secret = ofw_secret::Secret::from_bytes(b"rpc password");
 /// let copy = secret.clone();
 /// ```
+///
+/// `==` on two slices stops at the first byte that differs, which leaks timing. So `Secret` has
+/// no `PartialEq`, and this code doesn't compile either.
+///
+/// ```compile_fail
+/// let secret = ofw_secret::Secret::from_bytes(b"rpc password");
+/// let guess = ofw_secret::Secret::from_bytes(b"rpc passw0rd");
+/// let same = secret == guess;
+/// ```
 pub struct Secret {
     bytes: Box<[u8]>,
     len: usize,
@@ -161,11 +170,15 @@ impl Drop for Secret {
     fn drop(&mut self) {
         self.clear();
         #[cfg(test)]
+        // A panic here during an unwind would abort the test run, so a poisoned lock skips the
+        // snapshot, and the test then fails on the missing snapshot.
         if let Some(hook) = self.on_drop.take() {
-            *hook.lock().expect("test lock isn't poisoned") = Some(DropSnapshot {
-                len: self.len,
-                bytes: self.bytes.to_vec(),
-            });
+            if let Ok(mut slot) = hook.lock() {
+                *slot = Some(DropSnapshot {
+                    len: self.len,
+                    bytes: self.bytes.to_vec(),
+                });
+            }
         }
     }
 }

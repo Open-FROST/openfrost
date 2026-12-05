@@ -34,8 +34,8 @@ length.
   secret or format a secret into a log through the type. Its `Debug` implementation prints
   `Secret(..)` only.
 - **Comparison.** `Secret` implements no `PartialEq`, so the type offers no comparison. A caller
-  that compares the bytes from `Secret::as_bytes` chooses the comparison, and must use a
-  constant-time one for a secret.
+  that compares the bytes from `Secret::as_bytes` chooses the comparison. No wallet code compares
+  secrets yet, and the crate has no constant-time comparison for the first caller that needs one.
 
 ## Limits
 
@@ -43,8 +43,12 @@ Volatile zeroing wipes the heap buffer owned by `Secret`, and doesn't control by
 already placed in a plain `String`, copies left in CPU registers, stack frames or kernel socket
 buffers, or pages swapped to disk. `Secret::push` writes its byte straight into the buffer, so
 the crate itself builds no stack copy of a secret. `ofw_codec::base64::encode_into` passes each
-group of symbols through a `Secret`. The integer that base64 builds from each group of input
-bytes still lives in a register or on the stack for a moment, and nothing wipes the integer.
+group of symbols through a `Secret`. The integer that base64 builds from each group of three
+input bytes still lives in a register or on the stack for a moment, and nothing wipes the
+integer.
+
+A buffer's capacity is the secret's length in most uses. So an allocator's out-of-memory report
+or a heap trace shows the length of a secret, though never its bytes.
 
 ## Tests
 
@@ -54,8 +58,9 @@ bytes still lives in a register or on the stack for a moment, and nothing wipes 
   that `clear` wipes the whole backing slice, and that `Drop` wipes the whole backing slice both on
   normal drop and during panic unwinding, observed through a `#[cfg(test)]` hook before Rust frees
   the boxed slice. The tests fill the bytes past the stored length with a marker first, so a wipe
-  of the stored bytes alone fails them. They also check that the buffer's address never moves on writes or after
-  `clear`, that overflowing writes fail without partial writes, and that zero-capacity buffers
-  behave cleanly.
+  of the stored bytes alone fails them. They also check that the buffer's address never moves on
+  writes or after `clear`, that overflowing writes fail without partial writes, and that
+  zero-capacity buffers behave cleanly.
+- `compile_fail` doctests on `Secret` fail the build if `Secret` gains `Clone` or `PartialEq`.
 - `wallet/crates/ofw-secret/tests/secret.rs` exercises the public API and checks that `Secret` is
   `Send` and `Sync`.
