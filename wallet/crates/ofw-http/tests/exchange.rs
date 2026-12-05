@@ -161,9 +161,9 @@ fn a_post_writes_the_exact_request_bytes() {
             "POST /wallet/hot HTTP/1.1\r\n\
              Host: 127.0.0.1:18443\r\n\
              Content-Type: application/json\r\n\
-             Authorization: Basic dXNlcjpwYXNz\r\n\
              Content-Length: 8\r\n\
              Connection: close\r\n\
+             Authorization: Basic dXNlcjpwYXNz\r\n\
              \r\n\
              {\"id\":1}"
         );
@@ -1033,13 +1033,14 @@ fn basic_auth_matches_rfc_7617_and_stays_out_of_plain_headers_and_debug() {
         );
     }
 
-    // The wire request carries RFC 7617 section 2's exact Authorization header value.
+    // The wire request carries RFC 7617 section 2's exact Authorization header value, as the
+    // head's last field.
     for step in STEPS {
         let mut stream = Canned::new(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", step);
         exchange(&mut stream, &request, Limits::default()).expect("the exchange succeeds");
         let sent = String::from_utf8(stream.written).expect("the request is UTF-8");
         assert!(
-            sent.contains("\r\nAuthorization: Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==\r\n"),
+            sent.ends_with("\r\nAuthorization: Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==\r\n\r\n"),
             "sent request was {sent:?}"
         );
     }

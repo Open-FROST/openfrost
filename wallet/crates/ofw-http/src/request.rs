@@ -128,6 +128,9 @@ impl Request {
     /// This writes the request's start line and headers into a fixed-capacity [`Secret`] as they
     /// go on the wire, or gives [`HttpError::InvalidRequest`] when a field would break the
     /// request's framing.
+    ///
+    /// The head is laid out twice from one list of parts. The first pass sums the length, so the
+    /// buffer is allocated once at its exact size and never grows.
     pub(crate) fn head_secret(&self) -> Result<Secret, HttpError> {
         if !self.is_sendable() {
             return Err(HttpError::InvalidRequest);
@@ -136,71 +139,48 @@ impl Request {
         let content_length = (!self.body.is_empty() || !BODYLESS_METHODS.contains(&self.method))
             .then(|| format_usize(self.body.len(), &mut length_buf));
 
-        let total = self.head_len(content_length)?;
-        let mut head = Secret::with_capacity(total);
-        let push = |head: &mut Secret, bytes: &[u8]| {
-            head.push_bytes(bytes)
-                .map_err(|_| HttpError::InvalidRequest)
-        };
-
-        push(&mut head, self.method.as_bytes())?;
-        push(&mut head, b" ")?;
-        push(&mut head, self.path.as_bytes())?;
-        push(&mut head, b" HTTP/1.1\r\nHost: ")?;
-        push(&mut head, self.host.as_bytes())?;
-        push(&mut head, b"\r\n")?;
-        for (name, value) in &self.headers {
-            push(&mut head, name.as_bytes())?;
-            push(&mut head, b": ")?;
-            push(&mut head, value.as_bytes())?;
-            push(&mut head, b"\r\n")?;
+        let mut total = Some(0usize);
+        self.head_parts(content_length, |part| {
+            total = total.and_then(|sum| sum.checked_add(part.len()));
+        });
+        let mut head = Secret::with_capacity(total.ok_or(HttpError::InvalidRequest)?);
+        let mut fits = true;
+        self.head_parts(content_length, |part| {
+            fits = fits && head.push_bytes(part).is_ok();
+        });
+        if !fits {
+            return Err(HttpError::InvalidRequest);
         }
-        if let Some(auth) = &self.authorization {
-            push(&mut head, b"Authorization: ")?;
-            push(&mut head, auth.as_bytes())?;
-            push(&mut head, b"\r\n")?;
-        }
-        if let Some(length) = content_length {
-            push(&mut head, b"Content-Length: ")?;
-            push(&mut head, length)?;
-            push(&mut head, b"\r\n")?;
-        }
-        push(&mut head, b"Connection: close\r\n\r\n")?;
-        debug_assert_eq!(head.len(), head.capacity());
         Ok(head)
     }
 
-    /// This computes the exact byte length of the serialized head so `head_secret` allocates once.
-    fn head_len(&self, content_length: Option<&[u8]>) -> Result<usize, HttpError> {
-        let mut total: usize = 0;
-        let add = |total: &mut usize, count: usize| -> Result<(), HttpError> {
-            *total = total.checked_add(count).ok_or(HttpError::InvalidRequest)?;
-            Ok(())
+    /// This gives each part of the head to `emit`, in wire order.
+    ///
+    /// The credentials go in last, after every plain field, as the wallet's rule for network
+    /// credentials asks.
+    fn head_parts(&self, content_length: Option<&[u8]>, mut emit: impl FnMut(&[u8])) {
+        let mut line = |parts: &[&[u8]]| {
+            parts.iter().for_each(|part| emit(part));
+            emit(b"\r\n");
         };
-        add(&mut total, self.method.len())?;
-        add(&mut total, 1)?;
-        add(&mut total, self.path.len())?;
-        add(&mut total, b" HTTP/1.1\r\nHost: ".len())?;
-        add(&mut total, self.host.len())?;
-        add(&mut total, 2)?;
+        line(&[
+            self.method.as_bytes(),
+            b" ",
+            self.path.as_bytes(),
+            b" HTTP/1.1",
+        ]);
+        line(&[b"Host: ", self.host.as_bytes()]);
         for (name, value) in &self.headers {
-            add(&mut total, name.len())?;
-            add(&mut total, 2)?;
-            add(&mut total, value.len())?;
-            add(&mut total, 2)?;
-        }
-        if let Some(auth) = &self.authorization {
-            add(&mut total, b"Authorization: ".len())?;
-            add(&mut total, auth.len())?;
-            add(&mut total, 2)?;
+            line(&[name.as_bytes(), b": ", value.as_bytes()]);
         }
         if let Some(length) = content_length {
-            add(&mut total, b"Content-Length: ".len())?;
-            add(&mut total, length.len())?;
-            add(&mut total, 2)?;
+            line(&[b"Content-Length: ", length]);
         }
-        add(&mut total, b"Connection: close\r\n\r\n".len())?;
-        Ok(total)
+        line(&[b"Connection: close"]);
+        if let Some(auth) = &self.authorization {
+            line(&[b"Authorization: ", auth.as_bytes()]);
+        }
+        line(&[]);
     }
 
     /// This says whether every field can be written without changing where a line, the target or
@@ -272,9 +252,9 @@ mod tests {
             b"POST /wallet/hot HTTP/1.1\r\n\
               Host: 127.0.0.1:8332\r\n\
               Content-Type: application/json\r\n\
-              Authorization: Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==\r\n\
               Content-Length: 8\r\n\
-              Connection: close\r\n\r\n"
+              Connection: close\r\n\
+              Authorization: Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==\r\n\r\n"
         );
     }
 }

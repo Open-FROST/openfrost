@@ -26,6 +26,9 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
 - `exchange` writes the start line and headers into a fixed-capacity `Secret` sized to the exact
   head length, sends those bytes in one `write_all` call, and drops the head `Secret` immediately
   afterward so the head buffer wipes before the body is written or the client waits on the server.
+  One list of parts lays out the head, first to measure the head and then to fill the buffer.
+  `Authorization` goes in last, after `Connection`, so the credentials are the last bytes put into
+  the buffer.
 - Requests always send `Connection: close` and never chunk a request body. `Content-Length` is sent
   when the body isn't empty or the method expects a body, and omitted on an empty `GET`, `HEAD`,
   `DELETE`, `OPTIONS` or `TRACE` request.
