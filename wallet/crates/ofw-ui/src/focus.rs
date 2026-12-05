@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use ofw_raster::{stroke_rect, Canvas};
+use ofw_raster::{fill_rect, Canvas, Color, Rect as DeviceRect};
 
 use crate::access::{A11ySnapshot, NodeId, NodeIdMap, States};
 use crate::geometry::Rect;
@@ -177,19 +177,29 @@ pub(crate) fn paint_focus_ring(
     if rect.is_empty() || !scale.is_finite() || scale <= 0.0 {
         return;
     }
-    let separation = rect.outset(FOCUS_SEPARATION_WIDTH);
-    let outer = rect.outset(FOCUS_SEPARATION_WIDTH + FOCUS_RING_WIDTH);
+    let control = rect.to_device(scale);
+    let separation = rect.outset(FOCUS_SEPARATION_WIDTH).to_device(scale);
+    let outer = rect
+        .outset(FOCUS_SEPARATION_WIDTH + FOCUS_RING_WIDTH)
+        .to_device(scale);
     let (outer_color, sep_color) = theme.focus_colors(style);
-    stroke_rect(
-        canvas,
-        separation.to_device(scale),
-        FOCUS_SEPARATION_WIDTH * scale,
-        sep_color,
-    );
-    stroke_rect(
-        canvas,
-        outer.to_device(scale),
-        FOCUS_RING_WIDTH * scale,
-        outer_color,
-    );
+    fill_band(canvas, separation, control, sep_color);
+    fill_band(canvas, outer, separation, outer_color);
+}
+
+/// `fill_band` fills the frame between `outer` and `inner`. Both rectangles have rounded device
+/// edges, so each side of the band covers whole pixels at any scale and never reaches inside
+/// `inner`. A side can be one pixel wider than the opposite side at a fractional scale.
+fn fill_band(canvas: &mut Canvas, outer: DeviceRect, inner: DeviceRect, color: Color) {
+    let (outer_right, outer_bottom) = (outer.x + outer.w, outer.y + outer.h);
+    let (inner_right, inner_bottom) = (inner.x + inner.w, inner.y + inner.h);
+    let sides = [
+        DeviceRect::new(outer.x, outer.y, outer.w, inner.y - outer.y),
+        DeviceRect::new(outer.x, inner_bottom, outer.w, outer_bottom - inner_bottom),
+        DeviceRect::new(outer.x, inner.y, inner.x - outer.x, inner.h),
+        DeviceRect::new(inner_right, inner.y, outer_right - inner_right, inner.h),
+    ];
+    for side in sides.into_iter().filter(|s| s.w > 0.0 && s.h > 0.0) {
+        fill_rect(canvas, side, color);
+    }
 }
