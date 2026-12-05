@@ -157,8 +157,9 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   composition event stays only while its node is a plain text node in the published tree, so text
   typed into a shown password leaves the queue when the field turns secure or leaves the tree.
   Caret and selection events stay, because they carry only offsets. `App` derives none of them for
-  a secure field, so the widget emits its caret and selection events itself.
-  `A11ySnapshot::validate` rejects a secure field that carries its contents or has children.
+  a secure field, so the widget emits its caret and selection events itself. A read-only secure
+  field still takes caret and selection moves from an assistive tool. `A11ySnapshot::validate`
+  rejects a secure field that carries its contents or has children.
 - **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus
   each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
   nodes and on nodes outside an open modal, blocks

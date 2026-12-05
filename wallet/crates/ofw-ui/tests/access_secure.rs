@@ -314,3 +314,67 @@ fn validation_rejects_a_secure_field_with_children() {
         "a secure field with a child passed"
     );
 }
+
+/// `ReadOnlyPassword` shows a stored password it never lets anyone edit, and records each action
+/// that reaches it.
+struct ReadOnlyPassword {
+    id: NodeId,
+    seen: std::rc::Rc<std::cell::RefCell<Vec<A11yAction>>>,
+}
+
+impl Widget for ReadOnlyPassword {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(160.0, 32.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let bounds = b.bounds(Size::new(160.0, 32.0));
+        let mut node = A11yNode::new(self.id, Role::SecureTextField, "Device password", bounds);
+        node.states = States::READ_ONLY;
+        Some(b.add_leaf(node))
+    }
+    fn perform_a11y(&mut self, _id: NodeId, a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        self.seen.borrow_mut().push(a);
+        A11yResult::Handled
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn a_read_only_secure_field_takes_caret_and_selection_moves_but_no_text() {
+    let id = NodeId::next();
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let field = ReadOnlyPassword {
+        id,
+        seen: seen.clone(),
+    };
+    let mut app = App::new(Box::new(field), Theme::light());
+    let mut perform = |action| app.perform_a11y(id, action, None).0;
+    let caret = perform(A11yAction::SetCaret(1));
+    let selection = perform(A11yAction::SetSelection(0, 1));
+    let insert = perform(A11yAction::InsertText {
+        at: 0,
+        text: "x".into(),
+    });
+    assert_eq!(
+        (caret, selection, insert),
+        (
+            A11yResult::Handled,
+            A11yResult::Handled,
+            A11yResult::Rejected
+        )
+    );
+    let moves = [A11yAction::SetCaret(1), A11yAction::SetSelection(0, 1)];
+    assert_eq!(*seen.borrow(), moves, "the widget got the wrong actions");
+}
