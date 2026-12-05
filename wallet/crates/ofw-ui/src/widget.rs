@@ -124,6 +124,9 @@ pub(crate) struct EventOutcome {
 pub(crate) struct PointerCapture {
     pub(crate) target: NodeId,
     pub(crate) origin: Point,
+    /// This flag turns false once the capturing widget leaves the tree. The capture then
+    /// swallows events until the release, even if a new widget takes the same id.
+    pub(crate) live: bool,
 }
 
 /// `EventCx` collects side effects, focus requests and accessibility events during input handling.
@@ -256,6 +259,7 @@ impl<'a> EventCx<'a> {
         self.pointer_capture = Some(Some(PointerCapture {
             target,
             origin: self.origin,
+            live: true,
         }));
     }
 

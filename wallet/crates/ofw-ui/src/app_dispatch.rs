@@ -84,9 +84,21 @@ fn dispatch_to_capture(
     cx: &mut EventCx,
     ev: &Event,
 ) {
+    if !capture.live {
+        return;
+    }
     let target = cx.id_map().resolve_live(capture.target);
     let rect = Rect::from_origin_size(capture.origin, Size::ZERO);
     let _ = dispatch_captured(root, target, rect, cx, ev);
+}
+
+/// `holds_widget` reports whether a widget with the raw id `target` sits in the tree.
+pub(crate) fn holds_widget(widget: &dyn Widget, target: NodeId) -> bool {
+    widget.id() == target
+        || widget
+            .children()
+            .into_iter()
+            .any(|child| holds_widget(child, target))
 }
 
 fn route_keyboard_event(

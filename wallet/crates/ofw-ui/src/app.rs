@@ -12,7 +12,9 @@ use crate::access::{
     A11yAction, A11yEvent, A11yKey, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
 };
 use crate::app_a11y::{apply_focus_to_snapshot, build_raw_snapshot, check_a11y_gate};
-use crate::app_dispatch::{drain_widget_queues, push_redraw, reserve_widget_ids, route_event};
+use crate::app_dispatch::{
+    drain_widget_queues, holds_widget, push_redraw, reserve_widget_ids, route_event,
+};
 use crate::event::{AppEffect, Event};
 use crate::focus::{collect_focus_order, modal_reach, paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
@@ -137,6 +139,7 @@ impl App {
             &mut widget_focus,
         );
         self.apply_post_event(&ev, &out);
+        self.settle_capture();
         let change = Change {
             explicit: out.a11y_events,
             focus_request: out.focus_request.or(widget_focus),
@@ -291,6 +294,7 @@ impl App {
 
     fn sync_tree(&mut self) -> Vec<AppEffect> {
         reserve_widget_ids(self.root.as_ref(), &mut self.id_map);
+        self.settle_capture();
         let mut effects = Vec::new();
         let mut a11y_events = Vec::new();
         let mut focus_request = None;
@@ -319,6 +323,13 @@ impl App {
         }
         if out.needs_layout {
             self.layout_tree();
+        }
+    }
+
+    /// `settle_capture` stops a capture's delivery once its widget left the tree.
+    fn settle_capture(&mut self) {
+        if let Some(capture) = &mut self.pointer_capture {
+            capture.live = capture.live && holds_widget(self.root.as_ref(), capture.target);
         }
     }
 

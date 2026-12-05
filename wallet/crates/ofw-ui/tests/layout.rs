@@ -244,6 +244,44 @@ fn captured_pointer_events_reach_a_widget_without_a_node_in_its_own_coordinates(
 }
 
 #[test]
+fn a_capture_ends_with_its_widget_even_when_a_new_widget_reclaims_the_id() {
+    let key = A11yKey::widget("handle");
+    let (first, second) = (
+        Rc::new(RefCell::new(Vec::new())),
+        Rc::new(RefCell::new(Vec::new())),
+    );
+    let mut ids = NodeIdMap::new();
+    let id = ids.id_for_key(key.clone());
+    let probe = |id, points: &Rc<RefCell<Vec<Point>>>| {
+        Column::new().push(PointerProbe::new(id, Size::new(80.0, 32.0), points.clone()))
+    };
+    let mut app = App::with_id_map(Box::new(probe(id, &first)), Theme::light(), ids);
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    let at = Point::new(10.0, 10.0);
+    app.handle(Event::MouseDown {
+        at,
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+        clicks: 1,
+    });
+    let _ = app.set_root(Box::new(Column::new()));
+    let _ = app.take_a11y_events();
+    app.release_destroyed_a11y(&[id]);
+    let reclaimed = app.id_for_key(key);
+    assert_eq!(reclaimed, id);
+    let _ = app.set_root(Box::new(probe(reclaimed, &second)));
+    app.handle(Event::MouseUp {
+        at,
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+    });
+    assert!(
+        second.borrow().is_empty(),
+        "the new widget got the old press's release"
+    );
+}
+
+#[test]
 fn a_release_whose_captured_widget_left_the_tree_reaches_no_other_widget() {
     let probe = |points: &Rc<RefCell<Vec<Point>>>| {
         Column::new().push(PointerProbe::new(
