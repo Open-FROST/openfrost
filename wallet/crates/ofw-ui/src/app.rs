@@ -8,14 +8,16 @@ use crate::access::{
     A11yAction, A11yEvent, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
 };
 use crate::access_diff::diff_snapshots;
-use crate::app_a11y::{apply_focus_to_snapshot, build_raw_snapshot, check_a11y_gate};
+use crate::app_a11y::{
+    apply_focus_to_snapshot, build_raw_snapshot, check_a11y_gate, resolve_a11y_focus_target,
+};
 use crate::app_dispatch::{
     allocate_canvas, drain_widget_queues, push_redraw, reserve_widget_ids, route_event,
-    sanitize_scale, DEFAULT_SCALE,
+    sanitize_scale, translate_menu_effects, DEFAULT_SCALE,
 };
 use crate::event::{AppEffect, Event};
 use crate::focus::{collect_focus_order, paint_focus_ring, FocusManager};
-use crate::geometry::{non_neg, Size};
+use crate::geometry::{non_neg, Point, Size};
 use crate::render::{Fonts, PaintCx};
 use crate::theme::{FocusRingStyle, Theme};
 use crate::widget::{EventCx, EventOutcome, LayoutCx, Widget};
@@ -108,9 +110,18 @@ impl App {
             &ev,
         );
         let mut out = cx.into_outcome();
-        drain_widget_queues(self.root.as_mut(), &mut out.effects, &mut out.a11y_events);
-        self.apply_post_event(&ev, &mut out);
-        self.publish_a11y(out.a11y_events);
+        let mut widget_focus = None;
+        drain_widget_queues(
+            self.root.as_mut(),
+            &mut out.effects,
+            &mut out.a11y_events,
+            &mut widget_focus,
+        );
+        let focus_request = out.focus_request.or(widget_focus);
+        self.apply_post_event(&ev, &out);
+        if self.publish_with_focus(out.a11y_events, focus_request) {
+            push_redraw(&mut out.effects);
+        }
         out.effects
     }
 
@@ -155,20 +166,17 @@ impl App {
         if let Some(blocked) = check_a11y_gate(&self.snapshot, id, &action) {
             return (blocked, Vec::new());
         }
-        let mut result = self.root.perform_a11y(id, action.clone(), value);
-        if action == A11yAction::Focus {
-            result = self.apply_a11y_focus(id, result);
-        }
-        if result != A11yResult::Handled {
+        let origin = self
+            .snapshot
+            .node(id)
+            .map_or(Point::ZERO, |node| node.bounds.origin());
+        let result = self.root.perform_a11y(id, action.clone(), value);
+        if result == A11yResult::Rejected
+            || (result == A11yResult::Unsupported && action != A11yAction::Focus)
+        {
             return (result, Vec::new());
         }
-        let mut effects = Vec::new();
-        let mut a11y_events = Vec::new();
-        drain_widget_queues(self.root.as_mut(), &mut effects, &mut a11y_events);
-        self.layout_tree();
-        self.publish_a11y(a11y_events);
-        push_redraw(&mut effects);
-        (A11yResult::Handled, effects)
+        self.finish_a11y_action(id, action, result, origin)
     }
 
     /// `focus` returns the currently focused [`NodeId`], if any.
@@ -225,18 +233,12 @@ impl App {
         self.root.as_mut()
     }
 
-    fn apply_post_event(&mut self, ev: &Event, out: &mut EventOutcome) {
+    fn apply_post_event(&mut self, ev: &Event, out: &EventOutcome) {
         if let Some(capture) = out.pointer_capture {
             self.pointer_capture = capture;
         }
         if matches!(ev, Event::MouseUp { .. }) && out.pointer_capture.is_none() {
             self.pointer_capture = None;
-        }
-        if let Some(target) = out.focus_request {
-            let order = collect_focus_order(self.root.as_ref(), Some(&self.snapshot));
-            if self.focus.set(target, &order) {
-                push_redraw(&mut out.effects);
-            }
         }
         if out.needs_layout {
             self.layout_tree();
@@ -248,26 +250,53 @@ impl App {
         let _ = self.root.layout(&mut cx, self.size);
     }
 
-    fn apply_a11y_focus(&mut self, id: NodeId, widget_result: A11yResult) -> A11yResult {
-        if widget_result == A11yResult::Rejected {
-            return A11yResult::Rejected;
+    fn finish_a11y_action(
+        &mut self,
+        id: NodeId,
+        action: A11yAction,
+        result: A11yResult,
+        origin: Point,
+    ) -> (A11yResult, Vec<AppEffect>) {
+        let mut effects = Vec::new();
+        let mut a11y_events = Vec::new();
+        let mut focus_request = None;
+        drain_widget_queues(
+            self.root.as_mut(),
+            &mut effects,
+            &mut a11y_events,
+            &mut focus_request,
+        );
+        translate_menu_effects(&mut effects, origin);
+        if result == A11yResult::Handled {
+            self.layout_tree();
         }
-        let order = collect_focus_order(self.root.as_ref(), Some(&self.snapshot));
-        if order.contains(&id) {
-            let _ = self.focus.set(Some(id), &order);
-            return A11yResult::Handled;
+        let next_rev = self.snapshot.revision.saturating_add(1);
+        let next = self.build_raw_next(next_rev);
+        let order = collect_focus_order(self.root.as_ref(), Some(&next));
+        if action == A11yAction::Focus {
+            let Some(target) = resolve_a11y_focus_target(id, result, focus_request, &next, &order)
+            else {
+                return (A11yResult::Rejected, Vec::new());
+            };
+            focus_request = Some(target);
         }
-        widget_result
+        let _ = self.apply_focus_and_publish(next, &order, focus_request, a11y_events);
+        push_redraw(&mut effects);
+        (A11yResult::Handled, effects)
     }
 
-    fn build_current_snapshot(&mut self, revision: u64) -> A11ySnapshot {
-        let mut next = build_raw_snapshot(
+    fn build_raw_next(&mut self, revision: u64) -> A11ySnapshot {
+        build_raw_snapshot(
             self.root.as_ref(),
             &mut self.id_map,
             &self.title,
             self.size,
             revision,
-        );
+        )
+    }
+
+    fn build_current_snapshot(&mut self, revision: u64) -> A11ySnapshot {
+        let mut next = self.build_raw_next(revision);
         let order = collect_focus_order(self.root.as_ref(), Some(&next));
         let _ = self.focus.reconcile(&order);
         apply_focus_to_snapshot(&mut next, self.focus.current());
@@ -275,16 +304,41 @@ impl App {
     }
 
     fn publish_a11y(&mut self, explicit: Vec<A11yEvent>) {
+        let _ = self.publish_with_focus(explicit, None);
+    }
+
+    fn publish_with_focus(
+        &mut self,
+        explicit: Vec<A11yEvent>,
+        focus_request: Option<Option<NodeId>>,
+    ) -> bool {
         let next_rev = self.snapshot.revision.saturating_add(1);
-        let mut next = self.build_current_snapshot(next_rev);
+        let next = self.build_raw_next(next_rev);
+        let order = collect_focus_order(self.root.as_ref(), Some(&next));
+        self.apply_focus_and_publish(next, &order, focus_request, explicit)
+    }
+
+    fn apply_focus_and_publish(
+        &mut self,
+        mut next: A11ySnapshot,
+        order: &[NodeId],
+        focus_request: Option<Option<NodeId>>,
+        explicit: Vec<A11yEvent>,
+    ) -> bool {
+        let mut focus_changed = focus_request.is_some_and(|target| self.focus.set(target, order));
+        if self.focus.reconcile(order) {
+            focus_changed = true;
+        }
+        apply_focus_to_snapshot(&mut next, self.focus.current());
         let diff = diff_snapshots(&self.snapshot, &next, explicit);
         if !diff.changed {
-            return;
+            return focus_changed;
         }
         for id in diff.destroyed {
             self.id_map.retire(id);
         }
         next.events = diff.events;
         self.snapshot = next;
+        focus_changed
     }
 }

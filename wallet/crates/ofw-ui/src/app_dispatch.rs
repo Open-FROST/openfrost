@@ -1,10 +1,12 @@
 //! This module routes keyboard, pointer and focus events across the retained widget tree.
 
+use std::collections::HashSet;
+
 use ofw_raster::Canvas;
 
 use crate::access::{A11yEvent, A11ySnapshot, NodeId, NodeIdMap};
 use crate::event::{AppEffect, Event, Handled, Key};
-use crate::focus::{collect_focus_order, FocusManager};
+use crate::focus::{collect_focus_order, modal_scope, FocusManager};
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::{EventCx, Widget};
 
@@ -31,11 +33,23 @@ pub(crate) fn drain_widget_queues(
     widget: &mut dyn Widget,
     effects: &mut Vec<AppEffect>,
     events: &mut Vec<A11yEvent>,
+    focus_request: &mut Option<Option<NodeId>>,
 ) {
     effects.extend(widget.take_effects());
     events.extend(widget.take_a11y_events());
+    if let Some(req) = widget.take_focus_request() {
+        *focus_request = Some(req);
+    }
     for child in widget.children_mut() {
-        drain_widget_queues(child, effects, events);
+        drain_widget_queues(child, effects, events, focus_request);
+    }
+}
+
+pub(crate) fn translate_menu_effects(effects: &mut [AppEffect], origin: Point) {
+    for effect in effects {
+        if let AppEffect::ShowMenu(_, point) = effect {
+            *point = point.offset(origin.x, origin.y);
+        }
     }
 }
 
@@ -74,27 +88,33 @@ fn route_keyboard_event(
     cx: &mut EventCx,
     ev: &Event,
 ) {
+    if matches!(
+        ev,
+        Event::Key {
+            key: Key::Escape,
+            down: true,
+            ..
+        }
+    ) {
+        dispatch_escape(root, snapshot, cx, ev);
+        return;
+    }
     let outcome = match focus.current() {
-        Some(target) => dispatch_focused(root, target, cx, ev),
+        Some(target) => dispatch_focused(root, target, snapshot, cx, ev),
         None => Dispatch::NotFound,
     };
     if outcome == Dispatch::Handled || try_tab_focus(root, focus, snapshot, cx, ev) {
         return;
     }
     if outcome == Dispatch::NotFound {
-        if matches!(
-            ev,
-            Event::Key {
-                key: Key::Escape,
-                down: true,
-                ..
-            }
-        ) {
-            let _ = dispatch_innermost(root, cx, ev);
-        } else {
-            let _ = root.event(cx, ev);
-        }
+        let _ = dispatch_with_origin(root, snapshot, cx, ev);
     }
+}
+
+fn dispatch_escape(root: &mut dyn Widget, snapshot: &A11ySnapshot, cx: &mut EventCx, ev: &Event) {
+    let scope = modal_scope(snapshot);
+    let filter = scope.as_ref().filter(|s| subtree_in_scope(root, s));
+    let _ = dispatch_innermost(root, snapshot, filter, cx, ev);
 }
 
 fn try_tab_focus(
@@ -125,15 +145,16 @@ fn try_tab_focus(
 fn dispatch_focused(
     widget: &mut dyn Widget,
     target: NodeId,
+    snapshot: &A11ySnapshot,
     cx: &mut EventCx,
     ev: &Event,
 ) -> Dispatch {
     if widget.id() == target {
-        return from_handled(widget.event(cx, ev));
+        return from_handled(dispatch_with_origin(widget, snapshot, cx, ev));
     }
     let mut found_unhandled = false;
     for child in widget.children_mut() {
-        match dispatch_focused(child, target, cx, ev) {
+        match dispatch_focused(child, target, snapshot, cx, ev) {
             Dispatch::NotFound => {}
             Dispatch::Handled => return Dispatch::Handled,
             Dispatch::Unhandled => {
@@ -143,9 +164,21 @@ fn dispatch_focused(
         }
     }
     if found_unhandled {
-        return from_handled(widget.event(cx, ev));
+        return from_handled(dispatch_with_origin(widget, snapshot, cx, ev));
     }
     Dispatch::NotFound
+}
+
+fn dispatch_with_origin(
+    widget: &mut dyn Widget,
+    snapshot: &A11ySnapshot,
+    cx: &mut EventCx,
+    ev: &Event,
+) -> Handled {
+    let origin = snapshot
+        .node(widget.id())
+        .map_or(cx.origin(), |node| node.bounds.origin());
+    cx.with_origin(origin, |cx| widget.event(cx, ev))
 }
 
 fn from_handled(handled: Handled) -> Dispatch {
@@ -155,13 +188,32 @@ fn from_handled(handled: Handled) -> Dispatch {
     }
 }
 
-fn dispatch_innermost(widget: &mut dyn Widget, cx: &mut EventCx, ev: &Event) -> Handled {
+fn dispatch_innermost(
+    widget: &mut dyn Widget,
+    snapshot: &A11ySnapshot,
+    scope: Option<&HashSet<NodeId>>,
+    cx: &mut EventCx,
+    ev: &Event,
+) -> Handled {
+    if scope.is_some_and(|allowed| !subtree_in_scope(widget, allowed)) {
+        return Handled::No;
+    }
     for child in widget.children_mut().into_iter().rev() {
-        if dispatch_innermost(child, cx, ev).is_handled() {
+        if dispatch_innermost(child, snapshot, scope, cx, ev).is_handled() {
             return Handled::Yes;
         }
     }
-    widget.event(cx, ev)
+    dispatch_with_origin(widget, snapshot, cx, ev)
+}
+
+fn subtree_in_scope(widget: &dyn Widget, scope: &HashSet<NodeId>) -> bool {
+    if scope.contains(&widget.id()) {
+        return true;
+    }
+    widget
+        .children()
+        .into_iter()
+        .any(|child| subtree_in_scope(child, scope))
 }
 
 fn dispatch_captured(

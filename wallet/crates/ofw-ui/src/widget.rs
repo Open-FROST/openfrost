@@ -55,6 +55,11 @@ pub trait Widget {
     fn take_a11y_events(&mut self) -> Vec<A11yEvent> {
         Vec::new()
     }
+
+    /// `take_focus_request` drains an optional focus change queued outside [`Widget::event`].
+    fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
+        None
+    }
 }
 
 /// `LayoutCx` supplies the active theme, fonts and display scale during [`Widget::layout`].
@@ -222,6 +227,18 @@ impl<'a> EventCx<'a> {
         let handled = child.event(self, &local);
         self.origin = saved;
         handled
+    }
+
+    pub(crate) fn with_origin<R>(
+        &mut self,
+        origin: Point,
+        f: impl FnOnce(&mut EventCx<'_>) -> R,
+    ) -> R {
+        let saved = self.origin;
+        self.origin = origin;
+        let out = f(self);
+        self.origin = saved;
+        out
     }
 
     pub(crate) fn into_outcome(self) -> EventOutcome {

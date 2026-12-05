@@ -184,7 +184,7 @@ fn modal_dialog_traps_focus_hides_background_and_restores_on_escape() {
         ids.id_for_key(A11yKey::widget("dialog")),
         ids.id_for_key(A11yKey::widget("ok-btn")),
     );
-    let open = Rc::new(RefCell::new(true));
+    let open = Rc::new(RefCell::new(false));
     let p = Rc::new(RefCell::new(0));
     let overlay = ModalOverlay::new(
         NodeId::next(),
@@ -192,9 +192,15 @@ fn modal_dialog_traps_focus_hides_background_and_restores_on_escape() {
         open.clone(),
         TestButton::new(bg_id, "Background", Size::new(100.0, 32.0), p.clone()),
         TestButton::new(ok_id, "Confirm", Size::new(100.0, 32.0), p),
-    );
+    )
+    .with_opener(bg_id);
     let mut app = App::with_id_map(Box::new(overlay), Theme::light(), ids);
     app.resize(Size::new(300.0, 200.0), 1.0);
+    app.handle(key_down(Key::Tab, false));
+    assert_eq!(app.focus(), Some(bg_id));
+
+    app.handle(key_down(Key::Char('o'), false));
+    assert_eq!(app.focus(), Some(ok_id));
     let snap = app.a11y_snapshot();
     snap.validate().expect("modal snapshot valid");
     assert!(snap
@@ -209,12 +215,14 @@ fn modal_dialog_traps_focus_hides_background_and_restores_on_escape() {
     app.handle(key_down(Key::Tab, false));
     assert_eq!(app.focus(), Some(ok_id));
     app.handle(key_down(Key::Escape, false));
-    assert!(!app
-        .a11y_snapshot()
+    let closed = app.a11y_snapshot();
+    assert!(!closed
         .node(bg_id)
         .unwrap()
         .states
         .contains(States::INACCESSIBLE));
+    assert_eq!(app.focus(), Some(bg_id));
+    assert_eq!(closed.focus, Some(bg_id));
 }
 
 #[test]

@@ -102,13 +102,18 @@ fn is_focus_allowed(
             return false;
         }
     }
-    let Some(node) = snapshot.and_then(|snap| snap.node(id)) else {
+    let Some(snap) = snapshot else {
         return true;
     };
-    !node.states.contains(States::DISABLED) && !node.states.contains(States::INACCESSIBLE)
+    let Some(node) = snap.node(id) else {
+        return false;
+    };
+    node.states.contains(States::FOCUSABLE)
+        && !node.states.contains(States::DISABLED)
+        && !node.states.contains(States::INACCESSIBLE)
 }
 
-fn modal_scope(snapshot: &A11ySnapshot) -> Option<HashSet<NodeId>> {
+pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<HashSet<NodeId>> {
     let modal = snapshot
         .nodes
         .iter()
@@ -133,10 +138,11 @@ pub(crate) fn paint_focus_ring(
     theme: &Theme,
     style: FocusRingStyle,
 ) {
-    let Some(outer) = focus_ring_outer(canvas, rect, scale) else {
+    if rect.is_empty() || !scale.is_finite() || scale <= 0.0 {
         return;
-    };
-    let separation = outer.inset(FOCUS_RING_WIDTH);
+    }
+    let separation = rect.outset(FOCUS_SEPARATION_WIDTH);
+    let outer = rect.outset(FOCUS_SEPARATION_WIDTH + FOCUS_RING_WIDTH);
     let (outer_color, sep_color) = theme.focus_colors(style);
     stroke_rect(
         canvas,
@@ -150,18 +156,4 @@ pub(crate) fn paint_focus_ring(
         FOCUS_RING_WIDTH * scale,
         outer_color,
     );
-}
-
-fn focus_ring_outer(canvas: &Canvas, rect: Rect, scale: f32) -> Option<Rect> {
-    if rect.is_empty() || !scale.is_finite() || scale <= 0.0 {
-        return None;
-    }
-    let viewport = Rect::new(
-        0.0,
-        0.0,
-        canvas.width() as f32 / scale,
-        canvas.height() as f32 / scale,
-    );
-    rect.outset(FOCUS_SEPARATION_WIDTH + FOCUS_RING_WIDTH)
-        .intersect(viewport)
 }

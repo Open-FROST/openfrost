@@ -120,7 +120,9 @@ pub(crate) fn apply_focus_to_snapshot(snapshot: &mut A11ySnapshot, focus: Option
     }
     let valid_focus = focus.filter(|&id| {
         snapshot.node(id).is_some_and(|node| {
-            !node.states.contains(States::DISABLED) && !node.states.contains(States::INACCESSIBLE)
+            node.states.contains(States::FOCUSABLE)
+                && !node.states.contains(States::DISABLED)
+                && !node.states.contains(States::INACCESSIBLE)
         })
     });
     snapshot.focus = valid_focus;
@@ -175,4 +177,32 @@ fn is_text_mutation(action: &A11yAction) -> bool {
             | A11yAction::ReplaceText { .. }
             | A11yAction::DeleteText { .. }
     )
+}
+
+pub(crate) fn resolve_a11y_focus_target(
+    id: NodeId,
+    result: A11yResult,
+    focus_request: Option<Option<NodeId>>,
+    next: &A11ySnapshot,
+    order: &[NodeId],
+) -> Option<Option<NodeId>> {
+    if order.contains(&id) {
+        return Some(Some(id));
+    }
+    if result != A11yResult::Handled {
+        return None;
+    }
+    if let Some(Some(target)) = focus_request {
+        if order.contains(&target) {
+            return Some(Some(target));
+        }
+    }
+    order
+        .iter()
+        .copied()
+        .find(|&anc| {
+            next.node(anc)
+                .is_some_and(|n| n.relations.active_descendant == Some(id))
+        })
+        .map(Some)
 }

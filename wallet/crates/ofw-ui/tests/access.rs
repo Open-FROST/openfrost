@@ -195,6 +195,8 @@ fn perform_a11y_edits_text_and_emits_ime_composition_events() {
         app.perform_a11y(field, A11yAction::Focus, None).0,
         A11yResult::Handled
     );
+    assert_eq!(app.focus(), Some(field));
+    assert_eq!(app.a11y_snapshot().focus, Some(field));
     assert_eq!(
         app.perform_a11y(
             field,

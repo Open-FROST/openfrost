@@ -5,6 +5,7 @@
 pub mod box_widget;
 pub mod button;
 pub mod field;
+pub mod focus_widgets;
 pub mod list;
 pub mod modal;
 pub mod probe;
@@ -12,6 +13,9 @@ pub mod probe;
 pub use box_widget::TestBox;
 pub use button::TestButton;
 pub use field::TestField;
+pub use focus_widgets::{
+    GhostFocusable, MenuKeyWidget, NonFocusableClaimant, PermissiveDisabled, UnlockButton,
+};
 pub use list::{CompositeList, EscHandler};
 pub use modal::ModalOverlay;
 pub use probe::PointerProbe;
