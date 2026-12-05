@@ -101,7 +101,9 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   Pending events accumulate across snapshot revisions until `App::take_a11y_events` drains them
   after bridge delivery. `App::with_title` and `App::set_title` publish title changes through the
   same revision and event path, clearing focus notifies both the unfocused node and the window, and
-  reparenting a surviving node emits `Reordered` on both affected containers. `App` derives
+  reparenting a surviving node emits `Reordered` on both affected containers. A table whose
+  logical row or column count changes also emits `Reordered`, so a bridge can post its row-count
+  notification. `App` derives
   `CompositionCommitted` only while it handles `Event::ImeCommit`, because a cleared marked range
   alone can't tell a commit from a cancel that restores the replaced text. Only the core emits
   `Created`, `Destroyed`, `FocusChanged` and `ActiveDescendantChanged`, so `App` drops those

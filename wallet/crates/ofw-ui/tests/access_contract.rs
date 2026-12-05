@@ -8,8 +8,9 @@ use std::rc::Rc;
 
 use common::{CompositeList, ModalOverlay, Pinger, TestBox, TestButton};
 use ofw_ui::{
-    A11yAction, A11yEvent, A11yKey, A11yResult, A11ySnapshot, App, Column, Event, Key, Mods,
-    NodeId, NodeIdMap, Role, Size, States, Theme,
+    A11yAction, A11yBuilder, A11yEvent, A11yKey, A11yNode, A11yResult, A11ySnapshot, A11yValue,
+    App, Column, Event, EventCx, Handled, Key, LayoutCx, Mods, NodeId, NodeIdMap, PaintCx, Role,
+    Size, States, TableInfo, Theme, Widget,
 };
 
 fn key_down(key: Key) -> Event {
@@ -93,6 +94,68 @@ fn explicit_events_from_a_returning_widget_name_its_live_alias() {
         live,
         "a rebuild through the key keeps the published identity"
     );
+}
+
+/// `GrowingTable` publishes a virtual table whose logical row count lives outside the widget.
+struct GrowingTable {
+    id: NodeId,
+    rows: Rc<RefCell<usize>>,
+}
+
+impl Widget for GrowingTable {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(200.0, 100.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let mut table = A11yNode::new(
+            self.id,
+            Role::Table,
+            "History",
+            b.bounds(Size::new(200.0, 100.0)),
+        );
+        table.table_info = Some(TableInfo {
+            rows: *self.rows.borrow(),
+            cols: 3,
+            row: None,
+            col: None,
+            row_span: 1,
+            col_span: 1,
+            sort: None,
+        });
+        Some(b.add_leaf(table))
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn a_table_whose_row_count_changes_reports_reordered() {
+    let (id, rows) = (NodeId::next(), Rc::new(RefCell::new(100)));
+    let table = GrowingTable {
+        id,
+        rows: rows.clone(),
+    };
+    let mut app = App::new(Box::new(table), Theme::light());
+    let _ = app.take_a11y_events();
+    *rows.borrow_mut() = 101;
+    let _ = app.update_root(|_, _| ());
+    let snap = app.a11y_snapshot();
+    assert_eq!(snap.events, vec![A11yEvent::Reordered(id)]);
+    assert_bridge_contract(&snap);
 }
 
 #[test]

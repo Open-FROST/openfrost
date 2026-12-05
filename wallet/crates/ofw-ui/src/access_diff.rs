@@ -167,7 +167,11 @@ fn diff_node(
         push_unique(events, explicit, A11yEvent::ValueChanged(new.id));
     }
     diff_states(old.id, new.role, old.states, new.states, explicit, events);
-    if surviving_reordered(&old.children, &new.children, prev_map, next_map) {
+    // A virtual table can grow without a visible row changing, so its logical size counts as
+    // structure too.
+    if surviving_reordered(&old.children, &new.children, prev_map, next_map)
+        || table_size(old) != table_size(new)
+    {
         push_unique(events, explicit, A11yEvent::Reordered(new.id));
     }
     if let (Some(old_text), Some(new_text)) = (&old.text, &new.text) {
@@ -197,6 +201,10 @@ fn diff_states(
             push_unique(events, explicit, A11yEvent::RowCollapsed(id));
         }
     }
+}
+
+fn table_size(node: &A11yNode) -> Option<(usize, usize)> {
+    node.table_info.map(|t| (t.rows, t.cols))
 }
 
 fn without_focus(mut states: States) -> States {
