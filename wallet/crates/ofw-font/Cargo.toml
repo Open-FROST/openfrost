@@ -1,0 +1,9 @@
+[package]
+name = "ofw-font"
+description = "Reads a TrueType font, draws its glyphs and lays out text, showing hostile text safely"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

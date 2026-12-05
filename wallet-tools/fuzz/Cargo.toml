@@ -19,6 +19,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 ofw-codec = { path = "../../wallet/crates/ofw-codec" }
+ofw-font = { path = "../../wallet/crates/ofw-font" }
 ofw-http = { path = "../../wallet/crates/ofw-http" }
 ofw-json = { path = "../../wallet/crates/ofw-json" }
 ofw-ws = { path = "../../wallet/crates/ofw-ws" }
@@ -54,6 +55,13 @@ bench = false
 [[bin]]
 name = "ws_frames"
 path = "fuzz_targets/ws_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "font_parse"
+path = "fuzz_targets/font_parse.rs"
 test = false
 doc = false
 bench = false

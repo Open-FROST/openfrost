@@ -29,6 +29,7 @@ cargo +nightly fuzz run --fuzz-dir . hex_decode -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . json_parse -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . http_response -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . ws_frames -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . font_parse -- -max_total_time=60
 ```
 
 `cargo-fuzz` writes its build files, corpora and crash artifacts into `target/`, `corpus/` and
@@ -55,3 +56,4 @@ cargo +nightly fuzz check --fuzz-dir .
 | [`json_parse`](fuzz_targets/json_parse.rs) | `ofw-json` | The target feeds arbitrary bytes to `ofw_json::parse` with default limits, checks that parsing never panics, checks every error offset and checks that printing then parsing round-trips every accepted value. |
 | [`http_response`](fuzz_targets/http_response.rs) | `ofw-http` | The target feeds arbitrary bytes as a server response to a fixed `GET` through `ofw_http::exchange` with default limits, checks that parsing never panics or reads past the given bytes and checks that every accepted response stays within the limits. |
 | [`ws_frames`](fuzz_targets/ws_frames.rs) | `ofw-ws` | The target feeds arbitrary bytes as server frames after a valid handshake through `ofw_ws::WebSocket` with default limits, reads messages until an error and checks that reading never panics, stops reading once its input ends and keeps every message within the limits. |
+| [`font_parse`](fuzz_targets/font_parse.rs) | `ofw-font` | The target feeds arbitrary bytes to the font parser and exercises glyph lookup, outlines, kerning, drawing and text layout for accepted fonts. |

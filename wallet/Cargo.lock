@@ -67,6 +67,10 @@ name = "ofw-codec"
 version = "0.1.0"
 
 [[package]]
+name = "ofw-font"
+version = "0.1.0"
+
+[[package]]
 name = "ofw-http"
 version = "0.1.0"
 dependencies = [

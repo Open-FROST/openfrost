@@ -1,0 +1,179 @@
+//! This module places glyphs along a line, left to right with kerning, and fits text to a width,
+//! either by cutting the text with an ellipsis or by wrapping it at spaces.
+//!
+//! Layout maps each character to one glyph and doesn't shape text, so a script that needs
+//! shaping shows each character separately.
+
+use crate::parse::{Font, GlyphId};
+
+const ELLIPSIS: char = '…';
+
+/// `PositionedGlyph` is one glyph of a laid-out line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PositionedGlyph {
+    /// This is the glyph to draw.
+    pub id: GlyphId,
+    /// This is the pen position on the baseline, in pixels from the start of the line.
+    pub x: f32,
+    /// This is the byte offset in the text of the character the glyph shows.
+    pub index: usize,
+}
+
+/// `Line` is a line of text laid out at one size.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Line {
+    /// These are the glyphs, one per character, from left to right.
+    pub glyphs: Vec<PositionedGlyph>,
+    /// This is the line's advance width in pixels.
+    pub width: f32,
+}
+
+/// `Pen` moves along a line a character at a time, and kerns each glyph against the previous
+/// glyph.
+#[derive(Clone, Copy)]
+struct Pen<'f, 'a> {
+    font: &'f Font<'a>,
+    scale: f32,
+    previous: Option<GlyphId>,
+    x: f32,
+}
+
+impl<'f, 'a> Pen<'f, 'a> {
+    fn new(font: &'f Font<'a>, px: f32) -> Pen<'f, 'a> {
+        let scale = font.scale(px);
+        Pen {
+            font,
+            scale,
+            previous: None,
+            x: 0.0,
+        }
+    }
+
+    /// `place` places a character's glyph, and gives the glyph and its pen position.
+    fn place(&mut self, c: char) -> (GlyphId, f32) {
+        let id = self.font.glyph(c);
+        if let Some(previous) = self.previous {
+            self.x += self.font.kerning(previous, id) * self.scale;
+        }
+        let x = self.x;
+        self.x += self.font.advance(id) * self.scale;
+        self.previous = Some(id);
+        (id, x)
+    }
+
+    /// `width_with` gives the line's width with one more character.
+    fn width_with(&self, c: char) -> f32 {
+        let mut next = *self;
+        next.place(c);
+        next.x
+    }
+}
+
+/// `fits` says whether a width fits a limit. A width or a limit that isn't a number never fits.
+fn fits(width: f32, limit: f32) -> bool {
+    width <= limit
+}
+
+/// `layout_line` places every character of `text` on one line at `px` pixels to the em. It
+/// shows text as it comes, so untrusted text goes through
+/// [`display_safe`](crate::display_safe) first.
+pub fn layout_line(font: &Font, text: &str, px: f32) -> Line {
+    let mut pen = Pen::new(font, px);
+    let glyphs = text.char_indices().map(|(index, c)| {
+        let (id, x) = pen.place(c);
+        PositionedGlyph { id, x, index }
+    });
+    let glyphs = glyphs.collect();
+    Line {
+        glyphs,
+        width: pen.x,
+    }
+}
+
+/// `ellipsize` gives `text` unchanged when it fits `max_width` pixels. Otherwise it gives the
+/// longest start of the text that fits with "…" after it, without the spaces before the
+/// ellipsis. It gives an empty string when even "…" is too wide. It reads the text only up to
+/// the first character past the width.
+pub fn ellipsize(font: &Font, text: &str, px: f32, max_width: f32) -> String {
+    let mut pen = Pen::new(font, px);
+    let mut cut = None;
+    for (index, c) in text.char_indices() {
+        if fits(pen.width_with(ELLIPSIS), max_width) {
+            cut = Some(index);
+        }
+        pen.place(c);
+        if !fits(pen.x, max_width) {
+            return match cut {
+                Some(cut) => format!("{}{ELLIPSIS}", text[..cut].trim_end()),
+                None => String::new(),
+            };
+        }
+    }
+    text.to_string()
+}
+
+/// `wrap` breaks `text` into lines no wider than `width` pixels. It breaks lines at spaces, and
+/// inside a word only when the word is wider than a whole line. Each newline starts a new line,
+/// and a line never starts or ends with a space.
+pub fn wrap(font: &Font, text: &str, px: f32, width: f32) -> Vec<String> {
+    let start = Pen::new(font, px);
+    let mut wrapper = Wrapper {
+        start,
+        pen: start,
+        width,
+        line: String::new(),
+        lines: Vec::new(),
+    };
+    for paragraph in text.split('\n') {
+        for word in paragraph.split(' ').filter(|word| !word.is_empty()) {
+            wrapper.word(word);
+        }
+        wrapper.end_line();
+    }
+    wrapper.lines
+}
+
+/// `Wrapper` fills lines a word at a time.
+struct Wrapper<'f, 'a> {
+    start: Pen<'f, 'a>,
+    pen: Pen<'f, 'a>,
+    width: f32,
+    line: String,
+    lines: Vec<String>,
+}
+
+impl Wrapper<'_, '_> {
+    /// `word` adds a word after a space, or starts a new line with the word when the line has
+    /// no room left.
+    fn word(&mut self, word: &str) {
+        if !self.line.is_empty() {
+            let mut trial = self.pen;
+            for c in std::iter::once(' ').chain(word.chars()) {
+                trial.place(c);
+            }
+            if fits(trial.x, self.width) {
+                self.line.push(' ');
+                self.line.push_str(word);
+                self.pen = trial;
+                return;
+            }
+            self.end_line();
+        }
+        word.chars().for_each(|c| self.character(c));
+    }
+
+    /// `character` adds one character, and starts a new line first when the character would
+    /// overflow a line that already holds text.
+    fn character(&mut self, c: char) {
+        if !fits(self.pen.width_with(c), self.width) && !self.line.is_empty() {
+            self.end_line();
+        }
+        self.pen.place(c);
+        self.line.push(c);
+    }
+
+    fn end_line(&mut self) {
+        self.lines.push(std::mem::take(&mut self.line));
+        self.pen = self.start;
+    }
+}
