@@ -38,8 +38,8 @@ fn round() -> Vec<u8> {
 /// point at the origin.
 fn crowd() -> Vec<u8> {
     let mut glyph = words(&[1, 0, 0, 0, 0, CROWD_POINTS - 1, 0]);
-    for _ in 0..usize::from(CROWD_POINTS).div_ceil(256) {
-        glyph.extend([SAME_REPEATED, u8::MAX]);
+    for start in (0..CROWD_POINTS).step_by(256) {
+        glyph.extend([SAME_REPEATED, ((CROWD_POINTS - start).min(256) - 1) as u8]);
     }
     glyph
 }
@@ -48,8 +48,8 @@ fn crowd() -> Vec<u8> {
 /// and (10, [`ZIGZAG_RISE`]).
 fn zigzag() -> Vec<u8> {
     let mut glyph = words(&[1, 0, 0, 10, ZIGZAG_RISE as u16, ZIGZAG_POINTS - 1, 0]);
-    for _ in 0..usize::from(ZIGZAG_POINTS).div_ceil(256) {
-        glyph.extend([ON_REPEATED, u8::MAX]);
+    for start in (0..ZIGZAG_POINTS).step_by(256) {
+        glyph.extend([ON_REPEATED, ((ZIGZAG_POINTS - start).min(256) - 1) as u8]);
     }
     let step = |i: u16, size: i16| match i {
         0 => 0,
@@ -103,8 +103,7 @@ pub(super) fn glyphs() -> Vec<Vec<u8>> {
         words(&[NO_CONTOURS, 0, 0, 0, 0, 0x000A, 1, 0x0A00, 0x2000]),
         // Two scales keep the width and halve the height.
         words(&[NO_CONTOURS, 0, 0, 0, 0, 0x0043, 1, 0, 0, 0x4000, 0x2000]),
-        // A 2×2 matrix that shears x by half of y, and an offset of (0, 200) that the matrix
-        // scales to (100, 200).
+        // A 2×2 matrix shears x by half of y. The offset scales independently on each axis.
         words(&[
             NO_CONTOURS,
             0,

@@ -194,7 +194,9 @@ fn read_flags(data: Bytes, at: &mut usize, points: usize) -> Option<Vec<u8>> {
             copies += usize::from(data.u8(*at)?);
             *at += 1;
         }
-        let copies = copies.min(points - flags.len());
+        if copies > points - flags.len() {
+            return None;
+        }
         flags.extend(std::iter::repeat_n(flag, copies));
     }
     Some(flags)

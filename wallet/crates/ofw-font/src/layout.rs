@@ -118,8 +118,9 @@ pub fn ellipsize(font: &Font, text: &str, px: f32, max_width: f32) -> String {
 
 /// `wrap` breaks `text` into lines no wider than `width` pixels. It breaks lines at spaces, and
 /// inside a word only when the word is wider than a whole line. Each newline starts a new line,
-/// and a line never starts or ends with a space. A character wider than `width` still takes a
-/// line of its own, so every line holds at least one character.
+/// and a line never starts or ends with a space. Empty paragraphs produce empty lines.
+/// A word that does not fit is split at the first overflowing prefix, keeping at least one
+/// character per fragment even when that character exceeds `width`.
 pub fn wrap(font: &Font, text: &str, px: f32, width: f32) -> Vec<String> {
     let start = Pen::new(font, px);
     let mut wrapper = Wrapper {
@@ -164,7 +165,16 @@ impl Wrapper<'_, '_> {
             }
             self.end_line();
         }
-        word.chars().for_each(|c| self.character(c));
+        let mut trial = self.start;
+        for c in word.chars() {
+            trial.place(c);
+        }
+        if fits(trial.x, self.width) {
+            self.line.push_str(word);
+            self.pen = trial;
+        } else {
+            word.chars().for_each(|c| self.character(c));
+        }
     }
 
     /// `character` adds one character, and starts a new line first when the character would

@@ -102,8 +102,8 @@ pub struct Font<'a> {
 }
 
 impl<'a> Font<'a> {
-    /// `parse` reads a TrueType font. It checks the tables it needs up front, so a truncated or
-    /// broken font gives an error here and later reads never panic.
+    /// `parse` reads a TrueType font. It checks table bounds, required headers and horizontal
+    /// metrics up front. Glyph data is checked when decoded, and later reads never panic.
     pub fn parse(bytes: &'a [u8]) -> Result<Font<'a>, FontError> {
         let tables = Directory::read(Bytes::new(bytes))?;
         let (units_per_em, long_loca) = head(tables.require("head")?)?;
@@ -111,7 +111,9 @@ impl<'a> Font<'a> {
         let hhea = tables.require("hhea")?;
         let long_metrics = long_metrics(hhea, glyph_count)?;
         let metrics = tables.require("hmtx")?;
-        need(metrics.slice(0, usize::from(long_metrics) * LONG_METRIC))?;
+        let metric_bytes = usize::from(long_metrics) * LONG_METRIC
+            + usize::from(glyph_count - long_metrics) * SHORT_METRIC;
+        need(metrics.slice(0, metric_bytes))?;
         let (loca, glyf) = (tables.require("loca")?, tables.require("glyf")?);
         Ok(Font {
             id: NEXT_FONT.fetch_add(1, Ordering::Relaxed),

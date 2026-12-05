@@ -34,9 +34,14 @@ pub(crate) fn lookups(gpos: Bytes) -> Option<Vec<Vec<Bytes>>> {
     indices.sort_unstable();
     indices.dedup();
     let mut budget = MAX_SUBTABLES;
-    let lookups = indices.into_iter().take(MAX_LOOKUPS);
+    let lookups = indices.into_iter();
     let lookups = lookups.filter_map(|index| pair_subtables(list, index, &mut budget));
-    Some(lookups.filter(|subtables| !subtables.is_empty()).collect())
+    Some(
+        lookups
+            .filter(|subtables| !subtables.is_empty())
+            .take(MAX_LOOKUPS)
+            .collect(),
+    )
 }
 
 fn kern_lookup_indices(features: Bytes) -> Option<Vec<u16>> {

@@ -41,8 +41,8 @@ fn a_composite_scales_its_component() {
     assert_eq!(placed(HALF), (1, -25, 25, 25));
     // Two scales keep the width and halve the height.
     assert_eq!(placed(SQUASHED), (0, -25, 50, 25));
-    // A 2×2 shear of half of y into x. The offset of (0, 200) is scaled to (100, 200).
-    assert_eq!(placed(SHEARED), (10, -70, 75, 50));
+    // A 2×2 shear of half of y into x leaves the offset of (0, 200) unchanged.
+    assert_eq!(placed(SHEARED), (0, -70, 75, 50));
 }
 
 #[test]

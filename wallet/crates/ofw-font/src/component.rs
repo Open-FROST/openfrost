@@ -10,6 +10,7 @@ const ONE_SCALE: u16 = 0x0008;
 const TWO_SCALES: u16 = 0x0040;
 const TWO_BY_TWO: u16 = 0x0080;
 const SCALED_OFFSET: u16 = 0x0800;
+const UNSCALED_OFFSET: u16 = 0x1000;
 /// An F2DOT14 number holds 14 fraction bits.
 const F2DOT14_ONE: f32 = 16384.0;
 
@@ -39,12 +40,21 @@ pub(crate) fn component(data: Bytes, mut at: usize, flags: u16) -> Option<(Compo
         ),
         (false, _) => (0.0, 0.0, Some((usize::from(first), usize::from(second)))),
     };
-    let (a, b, c, d) = matrix(data, &mut at, flags)?;
-    let (e, f) = match flags & SCALED_OFFSET != 0 {
-        true => (a * dx + c * dy, b * dx + d * dy),
+    let (xx, yx, xy, yy) = matrix(data, &mut at, flags)?;
+    // FreeType scales offsets by matrix row lengths without rotating or shearing them.
+    // Conflicting offset flags use the unscaled default recommended by OpenType.
+    let (e, f) = match flags & (SCALED_OFFSET | UNSCALED_OFFSET) == SCALED_OFFSET {
+        true => (xx.hypot(xy) * dx, yx.hypot(yy) * dy),
         false => (dx, dy),
     };
-    let transform = Transform { a, b, c, d, e, f };
+    let transform = Transform {
+        a: xx,
+        b: yx,
+        c: xy,
+        d: yy,
+        e,
+        f,
+    };
     Some((Component { transform, anchor }, at))
 }
 

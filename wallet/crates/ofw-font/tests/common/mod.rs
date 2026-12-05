@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 mod glyphs;
+pub mod review;
 mod tables;
 
 pub use tables::*;

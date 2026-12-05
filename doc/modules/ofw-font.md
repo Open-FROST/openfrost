@@ -50,19 +50,24 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
 ## Outlines (`glyf.rs`, `component.rs`, `outline.rs`)
 
 - A simple glyph holds flags, with repeats, then x and y deltas, short or long. Its contour ends
-  must rise. A glyph with no contours may stop after its header.
+  must rise, and repeated flags must not exceed its point count. A glyph with no contours may
+  stop after its header.
 - A composite glyph moves each component by an offset, or by matching a point of the composite
   so far with a point of the component. It can scale the component by one
-  scale, two scales or a 2×2 matrix. The offset is scaled too when the component's flag asks for
-  a scaled offset.
+  scale, two scales or a 2×2 matrix. Scaled offsets use the lengths of the matrix rows,
+  as in FreeType, without rotating or shearing the offset vector. Missing or conflicting
+  offset flags leave the offset unscaled, as OpenType recommends.
 - TrueType puts the pen `lsb` units left of a glyph's xMin, where hmtx gives the left side
   bearing `lsb`. The outline moves by the difference, which is zero in IBM Plex Sans.
 - Two corners of TrueType aren't read. A component with the `USE_MY_METRICS` flag doesn't lend
   the composite its metrics, so the composite's own hmtx entry places the composite and gives
-  its advance. IBM Plex Sans sets the flag on 454 components, each at offset 0 with the same
-  metrics as its composite, so no glyph moves. An anchor on a phantom point, past a glyph's own
-  points, isn't read either, and the composite then draws nothing. IBM Plex Sans places no
-  component by its points.
+  its advance. IBM Plex Sans Regular sets the flag on 454 components and SemiBold on 455.
+  Each face has three such components with nonzero Y offsets. The component and composite
+  have different left side bearings in 32 cases in Regular and 28 in SemiBold. Horizontal
+  placement and advance still agree because the X offsets are zero, the advances match,
+  and each glyph's left side bearing equals its xMin. An anchor on a phantom point, past a
+  glyph's own points, isn't read either, and the composite then draws nothing. IBM Plex Sans
+  places no component by its points.
 - Composites nest at most 8 deep, which also stops a glyph that contains itself. One outline
   holds at most 65,536 points and 1,024 components. A glyph past a limit draws nothing.
 - `Font::outline` gives a `Path` in font units, with y pointing down from the baseline, as on a
@@ -112,18 +117,20 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
   The text before "…" never ends in a space. It gives an empty string when even "…" is too wide,
   and a width that isn't a number fits nothing.
 - `wrap` breaks lines at spaces, and inside a word only when the word is wider than a line. Each
-  newline starts a new line. A character wider than the whole width still gets a line of its
-  own, so wrapping always moves forward.
+  newline starts a new line, and empty paragraphs produce empty lines. A word that does not
+  fit is split at the first overflowing prefix, keeping at least one character per fragment
+  even if that character exceeds the width. Whole words are measured before splitting so
+  negative kerning can make a word fit even when an earlier prefix is too wide.
 
 ## Untrusted text (`safe.rs`)
 
 - `display_safe` replaces every control character and every hidden or reordering character with
   `◊`. A character keeps one combining mark from the table of marks, and the rest become `◊`, as
   does a mark at the start of the text. The text then shows on one line, in the order it came.
-  The tables match the laptop signer's
-  ([decision 23](../decisions.md#23-the-laptop-window-uses-glow-has-no-clipboard-and-marks-hidden-characters-with-a-lozenge)).
-  Every combining mark IBM Plex Sans can draw is in the table. A mark outside the table has no
-  glyph in the font, so it shows as a box of its own.
+  The tables follow the laptop signer's
+  ([decision 23](../decisions.md#23-the-laptop-window-uses-glow-has-no-clipboard-and-marks-hidden-characters-with-a-lozenge)),
+  with U+F6D7 and U+F6D8 added for the bundled font's private stacked Vietnamese accents.
+  These have zero advance and obey the same limit as the listed Unicode combining marks.
 - Text longer than `max_chars` characters is cut to `max_chars` characters, the last of them
   "…". `display_safe` reads at most `max_chars + 1` characters, so a huge label costs no more
   than a short label.
@@ -137,5 +144,20 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
   curve rule and the limits on hostile glyphs.
 - `tests/layout.rs`, `tests/cache.rs` and `tests/safe.rs` cover layout, the cache and
   `display_safe`, including a hostile label of 10,000 characters.
+- `tests/regressions.rs` covers offset scaling, private marks, complete horizontal metrics,
+  retained GPOS lookups, flag repeat bounds and words narrowed by kerning. Each regression
+  failed before its fix. The glyph fixtures also have an independent flag count check.
+- `tests/spec_rules.rs` covers wrapped kern lengths, coverage flags, cmap array deltas and
+  contours starting off the curve. Each rule was disabled separately and its test failed.
+  The wrapped kern length is a compatibility policy rather than an OpenType requirement.
+  `tests/plex_metrics.rs` audits both bundled faces against the metrics assumptions above.
+- The table rules follow OpenType's [glyf](https://learn.microsoft.com/en-us/typography/opentype/spec/glyf),
+  [hmtx](https://learn.microsoft.com/en-us/typography/opentype/spec/hmtx),
+  [cmap](https://learn.microsoft.com/en-us/typography/opentype/spec/cmap),
+  [kern](https://learn.microsoft.com/en-us/typography/opentype/spec/kern) and
+  [GPOS](https://learn.microsoft.com/en-us/typography/opentype/spec/gpos) definitions.
+  Offset scaling and rejection of overflowing flag repeats were also checked against
+  [FreeType's glyph loader](https://github.com/freetype/freetype/blob/VER-2-14-2/src/truetype/ttgload.c)
+  and FreeType 2.14.2 at runtime.
 - `wallet-tools/fuzz` holds the `font_parse` fuzz target, in a workspace of its own. Run it from
   `wallet-tools/fuzz` with `cargo +nightly fuzz run --fuzz-dir . font_parse`.

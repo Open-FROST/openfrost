@@ -1,0 +1,134 @@
+//! These tests cover parser, placement and wrapping regressions.
+
+mod common;
+
+use common::review::*;
+use common::*;
+use ofw_font::{display_safe, layout_line, wrap, Font, FontError, GlyphCache, Path};
+
+#[test]
+fn scaled_offsets_use_axis_lengths() {
+    for (matrix, expected) in [
+        ([0x4000, 0, 0x2000, 0x4000], (11, -70, 76, 50)),
+        ([0x4000, 0x2000, 0, 0x4000], (10, -98, 50, 76)),
+        ([0, 0x4000, 0xC000, 0], (-40, -70, 50, 50)),
+        ([0x2000, 0, 0, 0x6000], (5, -105, 25, 75)),
+        ([0xC000, 0, 0, 0xC000], (-40, -20, 50, 50)),
+    ] {
+        let mut bytes = build(unicode_12(), Vec::new());
+        let at = glyph_at(&bytes, SHEARED);
+        bytes[at + 14..at + 26].copy_from_slice(&words(&[
+            100, 200, matrix[0], matrix[1], matrix[2], matrix[3],
+        ]));
+        let font = Font::parse(&bytes).unwrap();
+        let mut cache = GlyphCache::new();
+        let glyph = cache.glyph(&font, SHEARED, 100.0);
+        assert_eq!(
+            (glyph.left, glyph.top, glyph.mask.width, glyph.mask.height),
+            expected
+        );
+    }
+}
+
+#[test]
+fn conflicting_offset_flags_use_unscaled_offsets() {
+    for flags in [0x0083, 0x1083, 0x1883] {
+        let mut bytes = build(unicode_12(), Vec::new());
+        let at = glyph_at(&bytes, SHEARED);
+        bytes[at + 10..at + 12].copy_from_slice(&words(&[flags]));
+        let font = Font::parse(&bytes).unwrap();
+        let mut cache = GlyphCache::new();
+        let glyph = cache.glyph(&font, SHEARED, 100.0);
+        assert_eq!((glyph.left, glyph.top), (0, -70), "{flags:#x}");
+    }
+}
+
+#[test]
+fn plex_private_marks_obey_the_combining_limit() {
+    for bytes in [ofw_font::REGULAR, ofw_font::SEMIBOLD] {
+        let font = Font::parse(bytes).unwrap();
+        for (mark, id) in [('\u{F6D7}', 1016), ('\u{F6D8}', 1018)] {
+            assert_eq!(font.glyph(mark).0, id);
+            assert_eq!(font.advance(font.glyph(mark)), 0.0);
+            assert_eq!(display_safe(&format!("{mark}abc"), 255), "◊abc");
+            assert_eq!(
+                display_safe(&format!("a{mark}{mark}"), 255),
+                format!("a{mark}◊")
+            );
+            assert_eq!(display_safe(&format!("a\u{301}{mark}"), 255), "a\u{301}◊");
+            let pile = format!("a{}", mark.to_string().repeat(250));
+            let shown = display_safe(&pile, 255);
+            assert_eq!(shown.matches(mark).count(), 1);
+            assert_eq!(shown.matches('◊').count(), 249);
+        }
+    }
+}
+
+#[test]
+fn hmtx_requires_every_trailing_bearing() {
+    let original = build(unicode_12(), Vec::new());
+    let at = record(&original, b"hmtx") + 12;
+    let length = u32_at(&original, at);
+    for truncated in [8, length - 2, length - 1] {
+        let mut bytes = original.clone();
+        bytes[at..at + 4].copy_from_slice(&(truncated as u32).to_be_bytes());
+        assert_eq!(Font::parse(&bytes).err(), Some(FontError::Truncated));
+    }
+    assert!(Font::parse(&original).is_ok());
+}
+
+#[test]
+fn skipped_gpos_lookups_do_not_use_the_kept_limit() {
+    for (skipped, pairs, expected) in [(64, 1, -1.0), (64, 65, -64.0), (256, 1, 0.0)] {
+        let bytes = build(
+            unicode_12(),
+            vec![(b"GPOS", many_gpos_lookups(skipped, pairs))],
+        );
+        let font = Font::parse(&bytes).unwrap();
+        assert_eq!(font.kerning(SQUARE, SECOND), expected);
+    }
+}
+
+#[test]
+fn a_repeat_past_the_point_count_rejects_the_glyph() {
+    let mut glyph = words(&[1, 0, 0, 500, 500, 3, 0]);
+    glyph.extend([0x09, 4]);
+    glyph.extend(words(&[0, 500, 0, neg(-500), 0, 0, 500, 0]));
+    let bytes = replace_glyph(SQUARE, glyph);
+    let font = Font::parse(&bytes).unwrap();
+    assert_eq!(font.outline(SQUARE), Path::new());
+}
+
+#[test]
+fn stress_glyphs_encode_exactly_their_point_count() {
+    let bytes = build(unicode_12(), Vec::new());
+    for id in [CROWD, ZIGZAG] {
+        let at = glyph_at(&bytes, id);
+        let points = usize::from(u16_at(&bytes, at + 10)) + 1;
+        let mut cursor = at + 14;
+        let mut flags = 0;
+        while flags < points {
+            let flag = bytes[cursor];
+            cursor += 1;
+            flags += 1;
+            if flag & 8 != 0 {
+                flags += usize::from(bytes[cursor]);
+                cursor += 1;
+            }
+        }
+        assert_eq!(flags, points, "{id:?}");
+        let font = Font::parse(&bytes).unwrap();
+        assert_ne!(font.outline(id), Path::new());
+    }
+}
+
+#[test]
+fn wrap_keeps_a_word_that_fits_after_negative_kerning() {
+    let kern = one_kern_pair(1, SECOND.0, SQUARE.0, -700);
+    let bytes = build(unicode_12(), vec![(b"kern", kern)]);
+    let font = Font::parse(&bytes).unwrap();
+    assert_eq!(layout_line(&font, "ABA", 1000.0).width, 1100.0);
+    assert_eq!(wrap(&font, "ABA", 1000.0, 1150.0), ["ABA"]);
+    assert_eq!(wrap(&font, "A ABA", 1000.0, 1150.0), ["A", "ABA"]);
+    assert_eq!(wrap(&font, "ABA ABA", 1000.0, 1150.0), ["ABA", "ABA"]);
+}

@@ -1,7 +1,7 @@
 //! This module makes untrusted text safe to show. A label from a user, a file or the network can
 //! hold anything, and nothing in it may start a new line, hide characters or change their
-//! order. The rule mirrors the laptop signer's (decision 23 in `doc/decisions.md`), and the two
-//! tables below match `crates/signer-laptop/src/text.rs`.
+//! order. The rule follows the laptop signer's decision 23 in `doc/decisions.md`, with the
+//! bundled font's private combining marks added to its tables.
 
 use std::ops::RangeInclusive;
 
@@ -54,6 +54,8 @@ const COMBINING: &[RangeInclusive<char>] = &[
     '\u{1AB0}'..='\u{1AFF}',
     '\u{1DC0}'..='\u{1DFF}',
     '\u{20D0}'..='\u{20FF}',
+    // Plex maps these private characters to stacked Vietnamese accents with zero advance.
+    '\u{F6D7}'..='\u{F6D8}',
     '\u{FE20}'..='\u{FE2F}',
 ];
 /// This is how many marks one character keeps, enough for an accent. More stack into a smear
