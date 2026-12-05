@@ -27,8 +27,9 @@ pub(crate) fn build_raw_snapshot(
     }
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
     prune_relations(&mut nodes);
-    apply_modal_isolation(&mut nodes);
+    // Focus actions go on before isolation, so a modal's ancestors lose them with the rest.
     expose_focus_actions(&mut nodes);
+    apply_modal_isolation(&mut nodes);
     strip_blocked_actions(&mut nodes);
     strip_secure_contents(&mut nodes);
     A11ySnapshot {

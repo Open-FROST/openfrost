@@ -176,6 +176,12 @@ fn a_read_only_secure_field_rejects_text_writes_without_exposing_text() {
 }
 
 #[test]
+fn a_focusable_ancestor_of_an_open_modal_exposes_no_action() {
+    let (app, id, _) = probe_app(Role::TextField, States::FOCUSABLE, true);
+    assert!(app.a11y_snapshot().node(id).unwrap().actions.is_empty());
+}
+
+#[test]
 fn no_action_reaches_a_text_node_outside_the_open_modal() {
     let (mut app, id, calls) = probe_app(Role::TextField, States::EMPTY, true);
     for action in [A11yAction::SetCaret(1), A11yAction::SetSelection(0, 2)] {
