@@ -2,18 +2,11 @@
 
 use std::collections::HashSet;
 
-use ofw_raster::{Canvas, MAX_PIXELS, MAX_SIDE};
-
 use crate::access::{A11yEvent, A11ySnapshot, NodeId, NodeIdMap};
 use crate::event::{AppEffect, Event, Handled, Key};
 use crate::focus::{collect_focus_order, modal_scope, FocusManager};
-use crate::geometry::{non_neg, Point, Rect, Size};
+use crate::geometry::{Point, Rect, Size};
 use crate::widget::{EventCx, PointerCapture, Widget};
-
-pub(crate) const DEFAULT_SCALE: f32 = 1.0;
-const MIN_SCALE: f32 = 0.25;
-const MAX_SCALE: f32 = 8.0;
-const MIN_CANVAS_SIDE: u32 = 1;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Dispatch {
@@ -242,38 +235,6 @@ fn dispatch_captured(
         }
     }
     false
-}
-
-pub(crate) fn clamp_viewport(size: Size, scale: f32) -> Size {
-    let s = f64::from(scale);
-    let max_side = (f64::from(MAX_SIDE) / s).floor();
-    let mut w = f64::from(non_neg(size.w)).min(max_side);
-    let mut h = f64::from(non_neg(size.h)).min(max_side);
-    let pw = (w * s).round().max(1.0);
-    let ph = (h * s).round().max(1.0);
-    let max_pixels = MAX_PIXELS as f64;
-    if pw * ph > max_pixels {
-        let ratio = (max_pixels / (pw * ph)).sqrt();
-        w = (w * ratio).floor().max(0.0);
-        h = (h * ratio).floor().max(0.0);
-    }
-    Size::new(w as f32, h as f32)
-}
-
-pub(crate) fn allocate_canvas(size: Size, scale: f32) -> Canvas {
-    let w = (f64::from(size.w) * f64::from(scale)).round().max(1.0) as u32;
-    let h = (f64::from(size.h) * f64::from(scale)).round().max(1.0) as u32;
-    Canvas::new(w, h)
-        .or_else(|| Canvas::new(MIN_CANVAS_SIDE, MIN_CANVAS_SIDE))
-        .expect("minimum canvas allocates")
-}
-
-pub(crate) fn sanitize_scale(scale: f32) -> f32 {
-    if scale.is_finite() && scale > 0.0 {
-        scale.clamp(MIN_SCALE, MAX_SCALE)
-    } else {
-        DEFAULT_SCALE
-    }
 }
 
 pub(crate) fn push_redraw(effects: &mut Vec<AppEffect>) {

@@ -12,14 +12,14 @@ use crate::app_a11y::{
     apply_focus_to_snapshot, build_raw_snapshot, check_a11y_gate, resolve_a11y_focus_target,
 };
 use crate::app_dispatch::{
-    allocate_canvas, clamp_viewport, drain_widget_queues, push_redraw, reserve_widget_ids,
-    route_event, sanitize_scale, translate_menu_effects, DEFAULT_SCALE,
+    drain_widget_queues, push_redraw, reserve_widget_ids, route_event, translate_menu_effects,
 };
 use crate::event::{AppEffect, Event};
 use crate::focus::{collect_focus_order, paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
 use crate::render::{Fonts, PaintCx};
 use crate::theme::{FocusRingStyle, Theme};
+use crate::viewport::{allocate_canvas, clamp_viewport, sanitize_scale, DEFAULT_SCALE};
 use crate::widget::{EventCx, EventOutcome, LayoutCx, PointerCapture, Widget};
 
 const DEFAULT_WIDTH: f32 = 900.0;

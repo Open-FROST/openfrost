@@ -34,6 +34,7 @@ mod json_writer;
 mod layout;
 mod render;
 mod theme;
+mod viewport;
 mod widget;
 
 pub use access::{
