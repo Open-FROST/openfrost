@@ -1,0 +1,9 @@
+[package]
+name = "ofw-raster"
+description = "Draws shapes and paths into a pixel buffer on the CPU, and writes PNGs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

@@ -1,0 +1,64 @@
+//! This crate draws into a buffer of pixels on the CPU and writes the buffer as a PNG. It is the
+//! bottom layer of the wallet's GUI toolkit, so the toolkit needs no GPU and no third-party code.
+//!
+//! # Units
+//!
+//! Every coordinate here is in device pixels, as an `f32`, and the toolkit above converts from
+//! logical points at the window's scale factor. A [`Canvas`] holds premultiplied RGBA8 pixels
+//! packed as `0xAARRGGBB`. A [`Color`] has straight alpha, and every drawing call blends it
+//! source-over in premultiplied space.
+//!
+//! # Drawing
+//!
+//! - [`fill_rect`] and [`stroke_rect`] take each pixel's exact share of the rectangle, so a
+//!   rectangle on whole pixels draws with sharp edges.
+//! - [`fill_path`] fills lines and quadratic curves by the non-zero rule, with anti-aliasing from
+//!   a signed-area accumulation buffer like font-rs's. Curves become lines within 0.25 pixels,
+//!   and the fill works in `f64`.
+//! - [`fill_rounded_rect`] computes edges in `f64` and clips distant edges before storing its
+//!   rounded corners as a path in `f32`.
+//! - [`draw_mask`] blends a colour through a coverage [`Mask`], such as a glyph's, and
+//!   [`Mask::from_path`] makes a mask from a path.
+//! - [`Canvas::push_clip`] and [`Canvas::pop_clip`] limit drawing to a rectangle of whole pixels.
+//!
+//! # Limits
+//!
+//! - **Allocation.** [`Canvas::new`] and [`Mask::from_path`] return `None` for a zero side, a
+//!   side over [`MAX_SIDE`] or an area over [`MAX_PIXELS`]. An 8K display fits, and each pixel
+//!   or coverage accumulation buffer stays at or under 256 MiB. Canvas dimensions are fixed
+//!   at construction and read through [`Canvas::width`] and [`Canvas::height`].
+//! - **Seams.** Each call blends on its own. Two fills that meet on a fractional edge each cover
+//!   the shared pixel in part, and the pixel shows a faint seam. The toolkit should put shared
+//!   edges on whole device pixels, or draw both shapes as one path.
+//! - **Winding.** A pixel's coverage is its average winding, up to 1. That matches the exact
+//!   non-zero area wherever the winding inside the pixel takes only the values 0 and 1, or only
+//!   0 and −1. Overlapping contours, or contours of opposite direction that share a pixel, can
+//!   make that pixel lighter or darker than the exact area.
+//! - **Curves.** A curve becomes at most 1,024 lines. That keeps the 0.25-pixel tolerance while
+//!   the curve's bend, `|p0 − 2c + p1|`, stays within 2^20 pixels, which holds for any curve on
+//!   a screen. A curve bent further strays further.
+//! - **Numbers.** A NaN or an infinity in a rectangle, a border width, a radius or a path point
+//!   draws nothing. Path coordinates keep their precision up to about 10^12 pixels. Further out,
+//!   edges near the canvas can land a pixel or more off, but nothing draws outside the clip.
+//!
+//! # PNG
+//!
+//! [`encode_png`] writes a canvas as a PNG with stored, uncompressed deflate blocks. The toolkit's
+//! snapshot tests compare these PNGs, so the tests need no image codec.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod canvas;
+mod coverage;
+mod fill;
+mod path;
+mod png;
+mod size;
+
+pub use canvas::{Canvas, Color, Rect};
+pub use coverage::Mask;
+pub use fill::{draw_mask, fill_path, fill_rect, fill_rounded_rect, stroke_rect};
+pub use path::Path;
+pub use png::encode_png;
+pub use size::{MAX_PIXELS, MAX_SIDE};
