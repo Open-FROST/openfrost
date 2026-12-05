@@ -2,18 +2,19 @@
 
 OpenFROST's reference signers are planned apps for Android and iPhone, sharing the Rust
 `signer-core`. This design records the direction chosen on 2026-12-05. The apps are not built
-in this checkout. Android comes first, then iOS, then the phone setup program.
+in this checkout. Android comes first, then iOS. The shared PSBT signing exchange precedes the
+phone setup program.
 
 ## Intent
 
 Each phone holds one FROST key share and stays offline. It communicates with OpenFROST Wallet
-only through animated QR codes, shown and scanned through the screens and cameras. The phone's
+initially through animated QR codes, shown and scanned through the screens and cameras. The phone's
 security hardware protects the share at rest. A stolen phone alone cannot spend from a wallet
 whose threshold requires another independently held share.
 
 Phones already have security chips, screens and cameras, and many people already own a phone.
-The Pi and laptop signers are parked. The Pi has no security chip, so a stolen SD card can be
-attacked offline. Adding a chip required custom hardware. The laptop's GUI library copies secrets
+The Pi signer and the egui laptop app are parked. The Pi has no security chip, so a stolen SD
+card can be attacked offline. Adding a chip required custom hardware. The laptop's GUI library copies secrets
 it can't wipe. Their code remains available and tested, but neither is recommended for real funds.
 
 ## Assurance
@@ -54,15 +55,40 @@ several shares on one phone do not provide independent protection.
 - A planned `signer-qr` crate takes phase 8c's UR codec and QR decoder out of `signer-laptop`,
   including size limits and fuzz targets. Both apps use the same codec and test vectors.
 
-The exchange is phase 8b's offline envelope, using animated `ur:frost-envelope` QR codes in both
-directions. Pairing uses the envelope's Hello and signer name. Envelope validation binds replies
-to the right request and signer. It caps messages and decoded envelopes before allocating large
-buffers. UR parts are checked before fountain decoding. Backup words never travel by QR.
+Pairing, keygen, backups, restore and nonce top-ups use phase 8b's offline envelope, carried by
+animated `ur:frost-envelope` QR codes. Pairing uses the envelope's Hello and signer name.
+Envelope validation binds replies to the right request and signer. It caps messages and decoded
+envelopes before allocating large buffers. UR parts are checked before fountain decoding.
+Backup words never travel by QR.
 
-Signer Protocol v1 and the Nostr Coordination Protocol stay unchanged. The wallet can keep
-`.frost` files for an offline exchange, but phones have no file, USB or network transport for
-wallet messages. A wallet-side file must be displayed as QR before a phone can read the request.
-Remote wallets use Nostr on their coordinators, never on the phone signer.
+Signer Protocol v1 and the Nostr Coordination Protocol stay unchanged. Phones initially have no
+file or USB transport for wallet messages. Wallet-side files must be displayed as QR before a
+phone can read a request. Remote wallets use Nostr on their coordinators, never on the phone signer.
+
+## Signing exchange
+
+Every offline signer will sign PSBT style in one round trip, like Coldcard with Sparrow. The
+wallet sends a PSBT with OpenFROST fields and the signer returns the same PSBT with its signature
+share added. The wallet combines the shares, finalizes the transaction and broadcasts.
+
+The container follows BIP 174, or BIP 370 if needed. OpenFROST's FROST fields are modelled on
+BIP 373's MuSig2 fields and carry the signer id, the chosen nonce-stream index, aggregate nonce
+data and the session binding. They use proprietary type `0xFC` with the `openfrost` prefix until
+a FROST PSBT standard exists. An open spec at `doc/protocol/frost-psbt.md`, with test vectors, is
+planned so other manufacturers can implement the exchange. The spec and fields are not yet shipped.
+
+One round trip is enough because nonces are pre-committed in nonce streams. The core must refuse
+any nonce index it has already used, and persist nonce state before returning a signature share.
+The known rollback problem still needs the fix described in [the roadmap](../roadmap.md#limitations).
+
+Animated QR uses UR `crypto-psbt`. File exchanges use `.psbt` files on a USB stick or SD card.
+Phone signers use QR initially, while Signer OS supports both QR and files. Pairing, keygen,
+backups, restore and nonce top-ups stay in the offline envelope because PSBT has no key-creation
+flow. This plan changes the signing container without changing Signer Protocol v1.
+
+Unknown PSBT fields are refused, never ignored. The signer shows the decoded transaction
+from the PSBT's unsigned transaction and input data, checked by the core. The screen shows
+amounts, full addresses with change marked, and the fee before the user confirms.
 
 ## Separation from the wallet
 
@@ -78,10 +104,16 @@ phone connects to, and malware there could show one transaction and sign another
   airplane mode.
 
 Signers never talk to each other. Each one talks only to the wallet, and one wallet can mix
-signers in a single signing: Frostsnap devices over USB, phone signers by QR code, and co-signers
-anywhere over Nostr. A later mobile wallet runs on the user's everyday phone, and its signers are
-always other devices, reached by QR code, by an opt-in NFC tap from Android signers, or by USB-C
-on Android.
+signers for one transaction. Frostsnap devices connect over USB, phone signers by QR, and remote
+coordinators over Nostr. A later mobile wallet starts on Android and runs on the user's everyday
+phone. Its signers are always other devices, reached by QR, by an opt-in NFC tap from Android
+signers, or by USB-C to Frostsnap devices on Android.
+
+### Signer OS
+
+[OpenFROST Signer OS](../roadmap.md#signer-os) brings PC laptops back as dedicated signers with
+`ofw-ui`, TPM sealing to measured boot and no network drivers. It shares the Rust core and PSBT
+exchange, using webcam QR or files, and can join the same wallet as phone and Frostsnap signers.
 
 ## Secrets in memory
 
@@ -210,7 +242,9 @@ distinguish reproducible app contents from Apple's signing and distribution step
 
 ## Phases
 
-Phase 8b's offline envelope lands first. The phases below describe planned work, not shipped apps.
+Phase 8b's offline envelope lands before phone integration. These are phone phases, separate
+from wallet phases. [The roadmap](../roadmap.md#next) orders the wider plan, including the shared
+PSBT exchange after the phone apps and before GrapheneOS setup. None of these apps is shipped.
 
 1. **Android foundation.** Review Secrets in memory, then build the Rust bridge, app shell,
    hardware checks, Strong and Standard paths, sealing, secure keypad and lifecycle wiping.
@@ -220,13 +254,14 @@ Phase 8b's offline envelope lands first. The phases below describe planned work,
    against the core's coordinator. Tests cover oversized input, dropped and reordered frames,
    wrong requests, stale replies and allocation limits. Fuzz the envelope and QR decoders.
 3. **Android flows.** Complete keygen, signing, backup and restore against a scripted coordinator,
-   then OpenFROST Wallet as its envelope support lands. Test TalkBack, large text, backgrounding,
-   locking, erase, crash recovery and nonce persistence. Publish user docs and reproducible APK checks.
+   then OpenFROST Wallet as its envelope and PSBT support lands. Test TalkBack, large text,
+   backgrounding, locking, erase, crash recovery and nonce persistence. Publish user docs and reproducible APK checks.
 4. **iOS.** Review the Secure Enclave and memory design, build the native bridge and screens,
    reuse the core and QR tests, and test all flows on physical iPhones. Verify VoiceOver, capture
    handling, storage exclusion, authentication and app lifecycle before release.
 5. **Setup.** Build `openfrost-phone-setup` for supported Pixels, first as a command-line program
-   and later as a wallet wizard. The setup flow below is part of its release checks.
+   and later as a wallet wizard, after the shared PSBT exchange. The setup flow below is part
+   of its release checks.
 
 ## Setup
 

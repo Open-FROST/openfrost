@@ -233,6 +233,11 @@ security use. Each new primitive widens the allowed set by a reviewed change to
 
 ## 28. Phones replace the Pi and the laptop as the reference signers
 
+This entry records the initial phone plan. Decisions [29](#29-offline-signers-sign-psbt-style)
+and [30](#30-the-laptop-signer-returns-as-a-signer-os) revise the signing exchange and bring the
+laptop back as Signer OS. QR remains the initial phone transport, with opt-in NFC from Android
+signers planned for the later mobile wallet.
+
 On 2026-12-05, OpenFROST chose Android and iPhone apps as its reference signers. Both share the
 Rust `signer-core` and talk to OpenFROST Wallet only through animated QR codes. Android protects
 the share with StrongBox or TrustZone, and iPhone uses the Secure Enclave. The apps show Strong
@@ -263,3 +268,40 @@ Any component that touches key material must have a reviewed Secrets in memory s
 design before code. [The phone design](design/phone-signer.md) records the planned memory,
 hardware and platform boundaries. The chip protects storage, while signing unseals the share
 into Rust memory. Assurance levels must not hide that limitation.
+
+## 29. Offline signers sign PSBT style
+
+Offline signers will receive a PSBT and return the same PSBT with a signature share in one round
+trip, like Coldcard with Sparrow. PSBT is a standard container that existing PSBT readers can
+inspect. FROST signing still needs support for the OpenFROST fields. Nonces are pre-committed in
+nonce streams, so the signer needs no separate nonce exchange during signing. The core refuses
+used nonce indices and saves nonce state before a signature share leaves.
+
+Animated QR uses UR `crypto-psbt`, and files use `.psbt`. The FROST fields follow the shape of
+BIP 373's MuSig2 fields, using proprietary type `0xFC` with the `openfrost` prefix until a FROST
+PSBT standard exists. The planned open spec, `doc/protocol/frost-psbt.md`, will include vectors
+and give other manufacturers a path to a shared FROST PSBT standard. Unknown PSBT fields are
+refused, never ignored. The signer shows the decoded transaction checked by the core before
+confirmation, including amounts, addresses, change and the fee.
+
+Pairing, keygen, backups, restore and nonce top-ups stay in the offline envelope. Signer
+Protocol v1 and the Nostr spec stay unchanged. [The signing exchange](design/phone-signer.md#signing-exchange)
+records the plan and the remaining nonce rollback limitation.
+
+## 30. The laptop signer returns as a signer OS
+
+OpenFROST Signer OS will turn old PC laptops into dedicated signers from a USB stick. A small
+reproducible Linux image has no network drivers at all, including Wi-Fi, Bluetooth, Ethernet and
+USB networking. It boots directly into `ofw-ui` on DRM/KMS with no window system. A dedicated
+image keeps a general-purpose desktop OS and its GUI libraries away from secrets.
+
+A TPM 2.0 seals the share to the measured boot of the exact image through PCRs and to a PIN with
+TPM lockout. Standard assurance applies without a TPM. Sealed state stays on the USB stick, and
+the internal disk is untouched unless the user chooses to install there. Signing uses PSBTs by
+webcam QR or files. A writer app verifies and writes the signed image.
+
+Apple Silicon Macs aren't supported because Linux can't reach their Secure Enclave. Secure
+Boot may need turning off, or the OpenFROST key may need enrollment. Measured-boot sealing
+protects the share either way when a TPM is present. The egui app stays parked as a historical
+implementation. [The roadmap](roadmap.md#signer-os) places Signer OS after phone signers,
+PSBT-style signing and GrapheneOS setup, and before the mobile wallet.

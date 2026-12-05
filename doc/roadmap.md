@@ -30,23 +30,54 @@ Phone phases and wallet phases are separate series. The merged work below remain
 
 ## Next
 
-- **8b, the envelope.** Finish the offline envelope as the protocol between OpenFROST Wallet
-  and the phone signers. It lands before phone integration. Signer Protocol v1 stays unchanged.
-- **Phone 1, Android foundation.** Build the Rust bridge and Android shell, with StrongBox or
-  TrustZone protection, honest Strong and Standard assurance, and secret entry and display.
-  Review the Secrets in memory design before code.
-- **Phone 2, QR.** Move phase 8c's QR codec and its limits into `signer-qr`, shared by both
-  phone apps, and test animated QR exchange against the coordinator.
-- **Phone 3, Android flows.** Complete keygen, signing, backup and restore, accessibility,
-  reproducible builds and release checks.
-- **Phone 4, iOS.** Build the iPhone app on `signer-core` and `signer-qr`, with Secure Enclave
-  protection and VoiceOver support.
-- **Phone 5, setup.** Build the setup program that installs GrapheneOS and the signer app on
-  supported Pixels. It guides the required manual steps and never creates a share on the computer.
+1. **Wallet phase 1, the toolkit.** Finish the wallet's own toolkit, `ofw-ui`, with accessibility,
+   headless PNG tests and the side-rail demo. The rasterizer and fonts have merged.
+2. **Phone signers.** Build Android first, then iPhone, on one Rust core. Android uses StrongBox
+   or TrustZone with honest Strong and Standard assurance, and iPhone uses the Secure Enclave.
+   Review Secrets in memory before code. Phase 8b's offline envelope lands before phone
+   integration, and phase 8c's QR codec moves into `signer-qr` for both apps.
+3. **PSBT-style signing.** Give every offline signer one signing round trip by animated QR
+   using UR `crypto-psbt`, or by `.psbt` files, like Coldcard with Sparrow. Nonces are
+   pre-committed in nonce streams, so signing needs no separate nonce exchange. FROST data
+   travels in OpenFROST PSBT fields modelled on BIP 373's MuSig2 fields. These use proprietary
+   type `0xFC` with the `openfrost` prefix until a FROST PSBT standard exists. Publish the open
+   spec at `doc/protocol/frost-psbt.md`, with vectors. The spec is planned, not yet published.
+   Pairing, keygen, backups, restore and nonce top-ups stay in the offline envelope.
+4. **The GrapheneOS phone setup program.** Install GrapheneOS and the signer app on supported
+   Pixels, guide the required manual steps and never create a share on the computer.
+5. **OpenFROST Signer OS.** Bring the laptop signer back as a small reproducible Linux image
+   that turns a PC laptop into a dedicated signer from a USB stick. The
+   [Signer OS plan](#signer-os) defines the boot, storage and signing requirements.
+6. **A mobile wallet.** Build a mobile wallet later, starting with Android on the user's everyday
+   phone. The wallet holds no share and reaches separate signers by QR, by opt-in NFC from Android signers, or
+   by USB-C to Frostsnap devices on Android.
 
-[The phone design](design/phone-signer.md#phases) gives the scope and checks for each phase.
+[The phone design](design/phone-signer.md#phases) gives the scope and checks for each phone phase,
+and its [signing exchange](design/phone-signer.md#signing-exchange) defines the PSBT plan.
 Fixes to `frostsnap_core` and `frost_backup`, including secret wiping, go openly into the fork
-OpenFROST already pins. No upstream Frostsnap changes are planned. The Nostr spec stays unchanged.
+OpenFROST already pins. No upstream Frostsnap changes are planned. Signer Protocol v1 and the
+Nostr spec stay unchanged.
+
+## Signer OS
+
+OpenFROST Signer OS is the laptop signer's planned return. It uses the shared Rust signer core
+and the wallet's own toolkit, `ofw-ui`, in a dedicated Linux image.
+
+- The kernel is built without any network drivers, including Wi-Fi, Bluetooth, Ethernet and
+  USB networking.
+- The image boots straight into the signer, full-screen on DRM/KMS with no window system.
+- The share is sealed with the laptop's TPM 2.0, bound to the measured boot of the exact image
+  through PCRs and to a PIN with TPM lockout. Without a TPM, the signer shows Standard assurance.
+- The sealed state lives on the USB stick. The internal disk stays untouched unless the user
+  chooses to install there.
+- Signing uses the same PSBT exchange by webcam QR or by files.
+- A writer app verifies the signed image before writing the image to the USB stick.
+- Apple Silicon Macs aren't supported because Linux can't reach their Secure Enclave.
+- Secure Boot may need turning off, or the user may need to enroll the OpenFROST key.
+  Measured-boot sealing protects the share either way on a laptop with a TPM.
+
+This image is planned work. The retained egui app is not Signer OS. Its
+[design](design/laptop-signer.md) remains a record of the earlier implementation.
 
 ## Wallet
 
@@ -55,13 +86,18 @@ OpenFROST Wallet is the reference desktop wallet, and
 [design/wallet-accessibility.md](design/wallet-accessibility.md) sets out the accessibility design
 and tree schema.
 
-- **0, the foundation.** Phase 0 is in progress. The wallet's design and locked workspace in
+- **0, the foundation.** The wallet's design and locked workspace in
   `wallet/`, with `wallet/allowed-crates.txt` and `ofw-lockcheck`, merged in
   [#17](https://github.com/Open-FROST/openfrost/pull/17). Strict hex and base64 (`ofw-codec`)
   merged in [#19](https://github.com/Open-FROST/openfrost/pull/19), and JSON with depth and size
   limits (`ofw-json`) merged in [#20](https://github.com/Open-FROST/openfrost/pull/20). The
-  HTTP/1.1 client, OS randomness and WebSocket client, and the wallet fuzz targets are in review.
-- **1, the toolkit.** Phase 1 is in progress, starting with the rasterizer and fonts. It builds the
+  WebSocket client and OS randomness merged in
+  [#23](https://github.com/Open-FROST/openfrost/pull/23), the HTTP/1.1 client in
+  [#24](https://github.com/Open-FROST/openfrost/pull/24), and the fuzz targets in
+  [#26](https://github.com/Open-FROST/openfrost/pull/26).
+- **1, the toolkit.** Phase 1 is in progress. The rasterizer merged in
+  [#25](https://github.com/Open-FROST/openfrost/pull/25) and fonts in
+  [#27](https://github.com/Open-FROST/openfrost/pull/27). The remaining work builds the
   GUI toolkit on macOS, with the accessibility tree and macOS bridge, headless PNG tests and a demo
   of the side-rail window on fake data.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the wallet's
@@ -70,9 +106,9 @@ and tree schema.
   the Signers view and restoring from devices.
 - **4, send.** Phase 4 builds, signs and broadcasts transactions, with coin control, PSBTs, labels,
   RBF and CPFP.
-- **5, remote.** Phase 5 completes animated QR and wallet-side files for phone signer exchanges if
-  phase 3 leaves any of that work unfinished. Phones still exchange only QR codes. It adds remote
-  wallets over Nostr.
+- **5, remote.** Phase 5 completes animated QR and wallet-side files for offline signer exchanges
+  if phase 3 leaves any of that work unfinished. Signing uses PSBTs, while setup and recovery use
+  the offline envelope. Phones initially exchange only QR codes. It adds remote wallets over Nostr.
 - **6, Linux.** Phase 6 brings the wallet to Linux without a Pi build.
 - **7, sign-off.** Phase 7 signs off accessibility with VoiceOver and Orca, and adds dark mode,
   search and CSV export. Windows support follows phase 7.
@@ -92,8 +128,9 @@ and tree schema.
 
 ## Parked
 
-The Pi and laptop signers are parked. Their code stays in the repository and still builds and
-tests, but no more work is planned and neither is recommended for real funds.
+The Pi signer and the egui laptop app remain parked. Their code stays in the repository and
+still builds and tests, but neither is recommended for real funds. No more work is planned on
+the Pi or the egui app. The laptop signer returns as [OpenFROST Signer OS](#signer-os).
 
 A Pi has no security chip, so a stolen SD card can be attacked offline. Adding a chip required
 custom hardware. The laptop's GUI library copies secrets it can't wipe. Phones already have
@@ -102,7 +139,7 @@ security chips, screens and cameras, and many people already own a phone.
 The board work in 2b, the hands-on work in 2c and the laptop adapter test are no longer planned.
 Phase 8d, upstream Frostsnap app support, is dropped. Phase 8e, the hands-on Pi and laptop test,
 and phase 8f, Windows for the laptop signer, are dropped too. Phase 8b's envelope and phase 8c's
-shared QR codec continue for the phones. [The laptop design](design/laptop-signer.md#phases)
+shared QR codec continue for the phones and Signer OS. [The laptop design](design/laptop-signer.md#phases)
 records the old scope and the new disposition.
 
 ### Limitations

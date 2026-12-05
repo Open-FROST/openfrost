@@ -1,7 +1,7 @@
 # Architecture
 
 OpenFROST is building a desktop wallet and reference phone signers for Android and iPhone. Both
-phone apps share the Rust `signer-core` and communicate with OpenFROST Wallet only through
+phone apps share the Rust `signer-core` and communicate with OpenFROST Wallet initially through
 animated QR codes. Android protects sealed shares with StrongBox or TrustZone, and iPhone uses
 the Secure Enclave. [The phone design](design/phone-signer.md) defines Strong and Standard
 assurance and the reviewed memory boundary required before implementation.
@@ -12,10 +12,12 @@ Frostsnap changes are planned. Signer Protocol v1 and the Nostr spec stay unchan
 
 ## Phones
 
-The planned path is OpenFROST Wallet, animated `ur:frost-envelope` QR, the shared QR decoder,
-phase 8b's offline exchange, `Flows`, and `frostsnap_core`. A native Android or iOS screen handles
-user confirmation through a narrow Rust bridge. The security chip gates unsealing, and Rust
-holds the share in memory while signing. Every nonce mutation must reach sealed storage before
+The planned signing path carries PSBTs from OpenFROST Wallet through animated UR `crypto-psbt`
+QR and the shared decoder into the Rust core for validation and signing. Pairing, keygen,
+backups, restore and nonce top-ups keep phase 8b's offline exchange and `ur:frost-envelope` QR.
+[The phone design](design/phone-signer.md#signing-exchange) records the fields and checks.
+A native Android or iOS screen handles user confirmation through a narrow Rust bridge. The
+security chip gates unsealing, and Rust holds the share in memory while signing. Every nonce mutation must reach sealed storage before
 a signature share leaves the phone.
 
 Phase 8c's codec moves into the planned `signer-qr` crate for both phone apps. These bridges,

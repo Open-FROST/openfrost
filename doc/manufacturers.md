@@ -2,13 +2,16 @@
 
 This guide is for manufacturers building signers for an open FROST wallet. OpenFROST's new
 reference signers are planned [Android and iPhone apps](design/phone-signer.md), sharing
-`signer-core` and exchanging only animated QR codes with OpenFROST Wallet. Phone storage uses
+`signer-core` and initially exchanging animated QR codes with OpenFROST Wallet. Phone storage uses
 StrongBox or TrustZone on Android and the Secure Enclave on iPhone, with honest assurance levels.
 
-The Pi and laptop signers are parked. Their code stays built and tested, but no more work is
-planned and neither is recommended for real funds. The serial examples below remain useful for
-implementing Signer Protocol v1. Phone integration instead uses phase 8b's offline envelope and
-phase 8c's shared QR codec.
+The Pi signer and egui laptop app are parked. Their code stays built and tested, but no more
+work is planned on these implementations and neither is recommended for real funds. The laptop
+returns as [OpenFROST Signer OS](roadmap.md#signer-os). The serial examples below remain useful
+for implementing Signer Protocol v1. Offline signing will use
+[PSBTs with OpenFROST fields](design/phone-signer.md#signing-exchange), with an open spec and
+vectors planned for other manufacturers. Pairing, keygen, backups, restore and nonce top-ups
+keep phase 8b's offline envelope, with phase 8c's shared QR codec.
 
 ## Protocol
 

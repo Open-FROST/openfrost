@@ -2,7 +2,8 @@
 
 This page lists every OpenFROST doc, grouped by the reader it serves. The active direction is
 OpenFROST Wallet and Android and iPhone signers on the shared Rust core. The phone apps are
-planned. The Pi and laptop signers are parked, with their code and technical guides retained.
+planned. The Pi signer and egui laptop app are parked, with their code and technical guides
+retained. [The roadmap](roadmap.md) covers PSBT-style signing and the laptop's return as Signer OS.
 
 ## Users
 
@@ -55,9 +56,11 @@ These notes record the design work beyond protocol v1.
   adoption by other wallets.
 - [design/nonces.md](design/nonces.md) compares ways to top up nonces, and records the choice.
 - [design/phone-signer.md](design/phone-signer.md) is the new reference design for Android and
-  iPhone, with hardware assurance, Secrets in memory, QR exchange and the GrapheneOS setup program.
-- [design/laptop-signer.md](design/laptop-signer.md) retains the parked laptop design. Its phase
-  8b envelope and phase 8c QR codec continue for the phones, while phases 8d, 8e and 8f are dropped.
+  iPhone, with hardware assurance, Secrets in memory, PSBT signing and the GrapheneOS setup program.
+  The FROST PSBT spec and vectors are planned and are not yet separate documents.
+- [design/laptop-signer.md](design/laptop-signer.md) retains the parked egui design and points to
+  the Signer OS plan. Its phase 8b envelope and phase 8c QR codec continue for offline signers,
+  while phases 8d, 8e and 8f are dropped.
 - [design/adoption.md](design/adoption.md) is the gap report on adoption by other wallets.
 - [design/wallet.md](design/wallet.md) is the design of OpenFROST Wallet, with its dependency
   policy, its own GUI toolkit, its look and its phases.
@@ -106,7 +109,6 @@ These docs are for developers who work on this repository's code.
 
 - [README.md](../README.md) introduces the wallet, phone signers and open protocols.
 - [doc/README.md](README.md) is this index.
-- [report.md](../report.md) records the documentation change, validation and proposed PR body.
 
 ## Dependencies
 
