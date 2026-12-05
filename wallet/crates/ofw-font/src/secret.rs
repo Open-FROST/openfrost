@@ -9,7 +9,7 @@
 use std::fmt;
 
 use ofw_raster::{draw_mask, Color, Surface};
-use ofw_secret::{wipe, Secret};
+use ofw_secret::Secret;
 
 use crate::cache::{draw, Glyph};
 use crate::layout::Pen;
@@ -209,15 +209,12 @@ impl SecretRun<'_> {
     }
 }
 
+/// In the unit tests, a drop records the run and arms the drop hook of the `Secret`, whose own
+/// drop runs next and wipes the run.
+#[cfg(test)]
 impl Drop for SecretRun<'_> {
-    /// `drop` wipes the run where a test can see the wipe. `Secret` wipes the run once more as it
-    /// frees the bytes.
     fn drop(&mut self) {
-        #[cfg(test)]
-        let before = crate::wiped::snapshot(self.bytes.as_bytes());
-        wipe(self.bytes.as_mut_bytes());
-        #[cfg(test)]
-        crate::wiped::record(before, self.bytes.as_bytes());
+        crate::wiped::watch(&mut self.bytes);
     }
 }
 
@@ -248,13 +245,17 @@ mod tests {
         Font::parse(REGULAR).unwrap()
     }
 
-    /// `assert_wiped` checks that one buffer of `len` bytes held glyphs and was wiped.
+    /// `assert_wiped` checks that one buffer of `len` bytes held glyphs, and that the `Secret`'s
+    /// own drop left every byte of the buffer zero.
     fn assert_wiped(record: &[Wiped], len: usize) {
         assert_eq!(record.len(), 1, "one buffer is wiped");
-        let Wiped { before, after } = &record[0];
-        assert_eq!((before.len(), after.len()), (len, len));
+        let before = &record[0].before;
+        let after = record[0].after();
+        assert_eq!((before.len(), after.bytes.len()), (len, len));
         assert!(before.iter().any(|&byte| byte != 0), "the run held glyphs");
-        assert!(after.iter().all(|&byte| byte == 0), "the wipe left a byte");
+        assert_eq!(after.len, 0);
+        let zero = after.bytes.iter().all(|&byte| byte == 0);
+        assert!(zero, "the wipe left a byte");
     }
 
     #[test]

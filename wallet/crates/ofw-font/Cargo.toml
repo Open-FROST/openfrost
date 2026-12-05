@@ -10,3 +10,7 @@ repository.workspace = true
 [dependencies]
 ofw-raster = { path = "../ofw-raster" }
 ofw-secret = { path = "../ofw-secret" }
+
+[dev-dependencies]
+# The unit tests check each glyph run's wipe through ofw-secret's test-only drop hook.
+ofw-secret = { path = "../ofw-secret", features = ["drop-hook"] }
