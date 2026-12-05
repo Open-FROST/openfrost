@@ -782,7 +782,7 @@ real protocol lands. An inaccessible widget cannot merge with a deferred accessi
 A small AT-SPI registration and object-navigation spike validates the Linux design before phase 2.
 The spike does not replace the complete Linux bridge.
 
-**Phase 6.** The full Linux bridge lands with the X11 port, without a Pi build. It registers on
+**Phase 6.** The full Linux bridge lands with the X11 port. It registers on
 the accessibility bus and implements the required Accessible, Component, Action, Value, Text,
 EditableText, Table, TableCell and Selection interfaces.
 

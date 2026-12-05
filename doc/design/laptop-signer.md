@@ -18,11 +18,11 @@ were measured with the test harness on the protocol branch at `ebb5996`.
 ## Intent
 
 The laptop signer is a FROST signer for a laptop with no network, such as an old laptop with its
-Wi-Fi turned off or its Wi-Fi card removed. Like the Pi signer, it holds one share of a Frostsnap
-wallet. It reaches the Frostsnap app by the links air-gapped wallets already use. Animated QR codes
-go in both directions, files travel on a USB stick or an SD card, and a serial cable joins the
-laptop to the app's computer. It was the second OpenFROST reference signer, built on the same
-`signer-core`, and manufacturers of air-gapped signers can build on its code.
+Wi-Fi turned off or its Wi-Fi card removed. It holds one share of a Frostsnap wallet. It reaches
+the Frostsnap app by the links air-gapped wallets already use. Animated QR codes go in both
+directions, files travel on a USB stick or an SD card, and a serial cable joins the laptop to the
+app's computer. It was an OpenFROST reference signer, built on `signer-core`, and manufacturers of
+air-gapped signers can build on its code.
 
 ## Goals
 
@@ -34,7 +34,7 @@ laptop to the app's computer. It was the second OpenFROST reference signer, buil
    protocol's existing messages, so going offline adds a link and no new protocol.
 3. **One exchange per signature.** Pre-shared nonces keep a signature to one request and one
    reply. The user scans the request into the signer, confirms, and the app scans the reply.
-4. **The Pi signer's safety.** The signer shows what it will do before it acts, saves nonce state
+4. **The core signer's safety.** The signer shows what it will do before it acts, saves nonce state
    to disk before a share leaves, and seals its state under a device password.
 5. **A reusable driver.** The offline driver goes into `signer-core`, so any manufacturer's
    air-gapped signer can use the driver.
@@ -533,8 +533,8 @@ synced folders.
   Abandoned requests are routine offline, so the app-side follow-up to
   [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694), retiring streams that can't be
   refilled, matters more here than over USB.
-- **Rollback and copies.** Laptops get backed up, imaged and cloned more readily than a Pi's SD
-  card. The design keeps the state directory out of backups, and tells the user plainly "Never
+- **Rollback and copies.** Laptops get backed up, imaged and cloned more readily than small
+  dedicated signers. The design keeps the state directory out of backups, and tells the user plainly "Never
   restore this laptop from a backup or image to recover the signer. Restore the share from its
   backup words." Fresh nonce streams require a fix in the pinned fork (frostsnap#694).
   Phone integration must resolve the same rollback problem.
@@ -597,7 +597,7 @@ monitor, and the FTDI cable on Linux and macOS with the app from the protocol br
 | 8b | It defines the offline envelope, encoding, vectors and core exchange driver. | It continues as the protocol between OpenFROST Wallet and phone signers. Laptop file support is parked. |
 | 8c | It defines the bounded UR codec, QR encoding and decoding, and fuzzing. | The codec moves into the shared `signer-qr` crate for both phone apps. Laptop camera work is parked. |
 | 8d | It proposed offline support in the Frostsnap app upstream. | It is dropped. No upstream Frostsnap changes are planned. |
-| 8e | It proposed a hands-on Pi and laptop test with a Frostsnap device on signet. | It is dropped. |
+| 8e | It proposed a hands-on signer test with a Frostsnap device on signet. | It is dropped. |
 | 8f | It proposed Windows support and packaging for the laptop signer. | It is dropped. |
 
 Phase 8b lands before phone integration. The [phone phases](phone-signer.md#phases) replace the
@@ -612,9 +612,8 @@ These decisions record the original laptop plan. The upstream PR and Windows pla
    only. Most laptops have soldered-in Wi-Fi, which (b) would rule out, and software can't check
    everything that matters. The project chose none of the three options. Users judge their own
    threat and turn network access off themselves, so the signer doesn't detect or refuse networks,
-   and the docs explain how to take a laptop offline. The same rule applies to the Pi signer, which
-   has no runtime check, though its setup still turns Wi-Fi and Bluetooth off by default (decision
-   15 in [decisions.md](../decisions.md)).
+   and the docs explain how to take a laptop offline (decision 15 in
+   [decisions.md](../decisions.md)).
 2. **Public names.** The names are `ur:frost-envelope`, `.frost` files, and the magic `frost 0xff`.
    Once wallets adopt these names, they are hard to change. They are vendor-neutral, like the
    product string `FROST Signer`, and they stay clear of Gordian Envelope's `ur:envelope`.

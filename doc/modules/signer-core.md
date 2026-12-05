@@ -54,7 +54,7 @@ Like the firmware, the signer confirms consolidation without asking. The preview
 - The plain `header` holds the magic `OFSD`, the format version (2), the Argon2id cost (64 MiB,
   3 passes, 1 lane), a 16-byte salt, a 32-byte password check and a 32-byte board check.
 - Argon2id gives a root key and the password check. HMAC-SHA256 under the root key mixes in the
-  `Binding` (the board's serial on a Pi, nothing on the desktop) to give the sealing key and the
+  `Binding` (such as a board's serial, and nothing on the current signers) to give the sealing key and the
   board check. A wrong password is `WrongPassword` on any board, and the right one on another
   board is `OtherBoard`.
 - Each of `secret`, `log` and `nonce-<n>` holds a 12-byte random nonce, then ChaCha20-Poly1305

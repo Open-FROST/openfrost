@@ -13,9 +13,8 @@ security hardware protects the share at rest. A stolen phone alone cannot spend 
 whose threshold requires another independently held share.
 
 Phones already have security chips, screens and cameras, and many people already own a phone.
-The Pi signer and the egui laptop app are parked. The Pi has no security chip, so a stolen SD
-card can be attacked offline. Adding a chip required custom hardware. The laptop's GUI library copies secrets
-it can't wipe. Their code remains available and tested, but neither is recommended for real funds.
+The egui laptop app is parked, because its GUI library copies secrets that it can't wipe. Its
+code still builds and tests, but it isn't for real funds.
 
 ## Assurance
 

@@ -15,7 +15,7 @@ with no change to the app, because the app finds the cable by its USB product st
 
 Phase 8b's offline envelope remains the protocol for the wallet and phone signers. Phase 8c's
 QR codec moves into a shared crate for the phones. Phases 8d, 8e and 8f are dropped, including
-upstream app support, the hands-on Pi and laptop test, and Windows for the laptop signer.
+upstream app support, the hands-on signer test, and Windows for the laptop signer.
 
 ## Running
 

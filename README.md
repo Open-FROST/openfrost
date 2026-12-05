@@ -5,89 +5,167 @@
   </picture>
 </p>
 
-<p align="center">OpenFROST brings phone signers and open protocols to a Bitcoin wallet.</p>
+<p align="center">Multi-vendor FROST signers for Bitcoin</p>
 
 ---
 
-OpenFROST is building a desktop Bitcoin wallet and reference signer apps for Android and iPhone,
-with open protocols for signers and remote wallets. FROST splits one Taproot key across several
-signers, so any *t* of *n* can sign. The wallet coordinates the signers, and each signer confirms
-on its own screen.
+FROST lets a Bitcoin wallet split one Taproot key across several signers, so that any *t* of *n*
+can sign. Today, a [Frostsnap](https://github.com/frostsnap/frostsnap) wallet works only with
+Frostsnap hardware. OpenFROST works toward an open ecosystem, where signers from many
+manufacturers (hardware and software) hold the shares of one wallet. People mix brands in multisig
+wallets today, and they should be able to mix brands in a FROST wallet too.
 
-The phone apps share one Rust core, `signer-core`, and exchange requests and replies with
-OpenFROST Wallet initially through animated QR codes. Android uses StrongBox or TrustZone to
-protect the key share at rest. iPhone uses the Secure Enclave. Each app shows its assurance level.
-**Strong** means a dedicated security chip, with StrongBox or an iPhone. **Standard** means
-TrustZone on Android. A Pixel with GrapheneOS is the recommended maximum-security setup.
-The planned setup program installs GrapheneOS and the signer app on supported Pixels.
-[The phone design](doc/design/phone-signer.md) explains the protection and its limits.
+OpenFROST builds on the pioneering work of Frostsnap's MIT-licensed code, with the goal of an
+open-standard, multi-vendor FROST ecosystem. OpenFROST's wallet and signers are reference
+implementations of open protocols, which any manufacturer's signer or wallet app can implement.
 
-These apps are planned, and OpenFROST Wallet is still in development. Never put real funds on
-an OpenFROST signer at this stage. [The trial guide](doc/try-it.md) covers what works today.
+If every signer in a wallet comes from one manufacturer, one compromised firmware release reaches
+all of them at once. That's why several manufacturers matter. Keep every manufacturer on fewer
+than *t* of your signers, as the [threat model](doc/threat-model.md) explains.
+
+OpenFROST is at an early stage, so never put real funds on an OpenFROST signer.
+
+## System
+
+Each signer holds one share and has no network. A wallet app is online, coordinates its signers
+and holds no share. Boxes marked "reference" are OpenFROST's reference implementations.
+
+```mermaid
+flowchart LR
+  subgraph signers["Signers, one share each"]
+    direction TB
+    android["Android signer (reference)"]:::ref
+    iphone["iPhone signer (reference)"]:::ref
+    signeros["Signer OS laptop (reference)"]:::ref
+    other["Signer from any manufacturer"]:::peer
+    frostsnap["Frostsnap device"]:::peer
+  end
+  subgraph apps["Wallet apps, online, no shares"]
+    direction TB
+    wallet["OpenFROST Wallet (reference)"]:::ref
+    otherapp["Wallet app from any manufacturer"]:::peer
+  end
+  relays[("Nostr relays")]
+  remote["Wallet app at another site, with its own signers"]:::peer
+  android ---|animated QR| apps
+  iphone ---|animated QR| apps
+  signeros ---|QR or files| apps
+  other ---|QR, files or USB| apps
+  frostsnap ---|USB| apps
+  apps ---|Nostr Coordination Protocol| relays
+  relays ---|Nostr Coordination Protocol| remote
+  classDef ref fill:#8DD4DA,stroke:#102F3B,color:#102F3B
+  classDef peer fill:#FFFFFF,stroke:#102F3B,color:#102F3B
+```
+
+A signature can need signers at two sites. The wallet apps meet on Nostr relays, and each signer
+stays offline with its own wallet app.
+
+```mermaid
+sequenceDiagram
+  participant A as Wallet app A
+  participant N as Nostr relays
+  participant B as Wallet app B
+  participant S as Signer B (offline)
+  A->>N: Signing request
+  N->>B: Signing request
+  B->>S: PSBT by animated QR
+  Note over S: The user checks the outputs and the fee, then confirms
+  S->>B: PSBT with a signature share, by animated QR
+  B->>N: Signature share
+  N->>A: Signature share
+  Note over A: Wallet app A combines the shares and broadcasts the transaction
+```
 
 ## Protocols
 
-- [Signer Protocol v1](doc/protocol.md) describes USB discovery, the handshake and signer
-  messages. It remains unchanged. Phone signers use PSBTs for signing and phase 8b's offline
-  envelope for pairing, keygen, backups, restore and nonce top-ups, with a shared QR codec.
-- [The Nostr Coordination Protocol](doc/protocol/nostr-coordination.md) remains an open draft
-  for coordinators that share a wallet over Nostr relays. It stays wire-compatible with
-  Frostsnap's implementation.
-
-OpenFROST builds on Frostsnap's MIT-licensed code. OpenFROST no longer plans upstream changes to
-Frostsnap. Fixes to `frostsnap_core` and `frost_backup`, including wiping secrets from memory,
-go openly into the fork OpenFROST already pins. The current root workspace pin is `ebb5996` on
-`ostermayer/frostsnap`'s `third-party-signers` branch. This direction does not change that pin.
-
-Signers from different manufacturers can reduce the damage from a compromised release. Several
-phones running the same signer app still share that app's risks.
-[The threat model](doc/threat-model.md) explains why independence matters, and
-[the manufacturers guide](doc/manufacturers.md) describes how other signers can join.
+- **The Signer Protocol.** The [Signer Protocol](doc/protocol.md) is a written, versioned protocol
+  that any FROST signer can speak to join a wallet over USB. A signer names its manufacturer, model
+  and protocol version in its announcement. The wallet app finds the signer by the USB product
+  string `FROST Signer`. Version 1 works only in the Frostsnap app built from OpenFROST's fork,
+  because its upstream PR, [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696), is
+  unmerged.
+- **The offline envelope.** The offline envelope carries pairing, keygen, backups, restore and
+  nonce top-ups between an offline signer and its wallet app, by animated QR codes or files.
+  OpenFROST plans the envelope for the phone signers and Signer OS.
+- **The FROST PSBT fields.** The planned FROST PSBT fields let an offline signer sign a PSBT in one
+  round trip, like Coldcard with Sparrow. An open spec with test vectors will let any manufacturer
+  implement the fields.
+- **The Nostr Coordination Protocol.** The
+  [Nostr Coordination Protocol](doc/protocol/nostr-coordination.md) is an open draft spec for
+  wallet apps in different places that share one wallet over Nostr relays. It is wire-compatible
+  with Frostsnap's implementation.
 
 ## Signers
 
-| Signer | Link | Status |
-| --- | --- | --- |
-| [Android and iPhone apps](doc/design/phone-signer.md) | They exchange animated QR codes with OpenFROST Wallet. | They are the planned reference signers, with Android followed by iOS. |
-| [`signer-pi`](crates/signer-pi) | It uses a USB serial gadget. | It is parked and is not recommended for real funds. |
-| [`signer-laptop`](crates/signer-laptop) | It uses a serial cable. | It is parked and is not recommended for real funds. |
-| [`signer-desktop`](crates/signer-desktop) | It uses a pseudo-terminal. | It remains a development signer, never for real funds. |
+| Signer | Hardware | Link | Status |
+|---|---|---|---|
+| [Android signer](doc/design/phone-signer.md) | An Android phone with StrongBox or TrustZone, ideally a Pixel with GrapheneOS | Animated QR codes, with no network | It is planned as the first phone signer. |
+| [iPhone signer](doc/design/phone-signer.md) | An iPhone, with the Secure Enclave | Animated QR codes, with no network | It is planned after the Android signer. |
+| [OpenFROST Signer OS](doc/roadmap.md#signer-os) | A PC laptop that boots from a USB stick, ideally with a TPM 2.0 | Webcam QR codes or files, with no network drivers | It is planned after the phone signers. |
+| [`signer-laptop`](crates/signer-laptop) | A laptop kept offline, in a window | A serial cable of two cross-wired USB-serial adapters | It is parked and isn't for real funds. |
+| [`signer-desktop`](crates/signer-desktop) | A Mac or Linux computer, in a terminal | A pseudo-terminal | It is for development and tests, never for real funds. |
+| Signers from other manufacturers | Any hardware or software, such as a Frostsnap device | USB in the Signer Protocol, or the open offline formats | Frostsnap devices work in the Frostsnap app today. OpenFROST Wallet adds them in phase 3. |
 
-Offline signers will sign PSBT style in one round trip by animated QR or `.psbt` files.
-[OpenFROST Signer OS](doc/roadmap.md#signer-os) will bring PC laptops back as dedicated Linux
-signers on USB sticks, with no network drivers and TPM sealing to measured boot.
+Every OpenFROST signer shows the keygen check code, every output and fee before it signs,
+addresses to verify, and backup words. It seals its shares at rest. A signer saves its nonce state
+before it sends any signature share. A signer's **device password** helps unlock its sealed state.
+The device password isn't a BIP39 passphrase, because it changes no keys and isn't part of any
+backup.
 
-The Pi and egui laptop code stays in the repository and still builds and tests. No more work is
-planned on either retained app. A Pi has no security chip, so a stolen SD card can be attacked
-offline. Adding a chip required custom hardware. The laptop's GUI library copies secrets it can't wipe.
-Phones already have security chips, screens and cameras, and many people already own a phone.
+## Wallets
 
-## Roadmap
+| Wallet | Hardware | Link | Status |
+|---|---|---|---|
+| [OpenFROST Wallet](doc/design/wallet.md) | A Mac first, then Linux, then Windows | USB to Frostsnap devices, QR codes or files to offline signers, and Nostr to other sites | It is in progress, in phase 1, the toolkit. |
+| Mobile wallet | The user's everyday phone, Android first | QR codes, opt-in NFC from Android signers, or USB-C to Frostsnap devices | It is planned after Signer OS. |
+| Wallet apps from other manufacturers | Any, such as the Frostsnap app | The open protocols, such as the Nostr Coordination Protocol between sites | The Frostsnap app built from OpenFROST's fork opens Signer Protocol signers today. |
 
-1. Finish wallet phase 1, the toolkit.
-2. Build the Android signer, then the iPhone signer on the same Rust core.
-3. Add PSBT-style signing for every offline signer and publish the fields with vectors.
-4. Build the GrapheneOS setup program for supported Pixels.
-5. Build OpenFROST Signer OS for PC laptops.
-6. Build a mobile wallet later, starting with Android on the user's everyday phone, with
-   separate signers reached by QR, opt-in NFC from Android signers or USB-C to Frostsnap devices.
+A wallet app never holds a share. The planned `openfrost-phone-setup` program installs GrapheneOS
+and the OpenFROST app on a supported Pixel. Each phone gets one role, as a signer or as a wallet,
+never both.
 
-[The roadmap](doc/roadmap.md) records the phases, merged work and known limitations.
+## Compatibility
+
+Frostsnap compatibility is OpenFROST's first test of multi-vendor interop.
+[doc/compatibility.md](doc/compatibility.md) gives each reason in full.
+
+| Case | Status | Reason |
+|---|---|---|
+| Frostsnap devices in OpenFROST Wallet | Planned | Wallet phase 3 connects Frostsnap devices over USB. The wallet is in phase 1. |
+| OpenFROST signers in the Frostsnap app | Fork only | Signer Protocol v1 exists only in the app built from the fork. The upstream PR is unmerged. |
+| Phone signers in the Frostsnap app | Not supported | The Frostsnap app doesn't speak the offline envelope or PSBT-style signing. |
+| Nostr coordination with a Frostsnap app | Planned | The spec is wire-compatible with Frostsnap's code. OpenFROST Wallet adds Nostr in phase 5. |
+| Backup words from a Frostsnap device to an OpenFROST signer | Fork only | Both use the `frost_backup` format. `signer-core`'s tests restore such words. |
+| Backup words from an OpenFROST signer to a Frostsnap device | Untested | Both use the `frost_backup` format, but no test covers this direction. |
+| Wallet card in the Frostsnap app | Not supported | The wallet card is an OpenFROST format. The Frostsnap app doesn't read the card. |
+| A wallet moved between the two apps | Planned | Both apps restore a wallet from its signers with `frostsnap_core`. |
+| The `frostsnap_core` fork | Works today | The workspace pins `ostermayer/frostsnap` at `ebb5996`. |
+
+OpenFROST plans no upstream changes to Frostsnap. Fixes to `frostsnap_core` and `frost_backup` go
+openly into the fork that OpenFROST pins.
 
 ## Docs
 
-[doc/README.md](doc/README.md) lists every doc. [doc/glossary.md](doc/glossary.md) defines the
-terms. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to contribute, and
-[SECURITY.md](SECURITY.md) explains how to report a vulnerability.
+- [doc/technical.md](doc/technical.md) describes the system for engineers.
+- [doc/manufacturers.md](doc/manufacturers.md) tells a manufacturer how to build a signer.
+- [doc/threat-model.md](doc/threat-model.md) explains what FROST protects and why manufacturers
+  matter.
+- [doc/try-it.md](doc/try-it.md) tells you how to try the code today.
+- [doc/roadmap.md](doc/roadmap.md) gives the phases and the known limits.
+- [doc/README.md](doc/README.md) lists every doc, and [doc/glossary.md](doc/glossary.md) defines
+  the terms.
+- [CONTRIBUTING.md](CONTRIBUTING.md) explains how to contribute, and [SECURITY.md](SECURITY.md)
+  explains how to report a vulnerability.
 
 ## License
 
-OpenFROST is released under the MIT license. See [LICENSE](LICENSE).
+OpenFROST uses the MIT license. See [LICENSE](LICENSE).
 
 ## Support
 
-OpenFROST is free and open source. Donations help keep the work going. You can send bitcoin to
-the address below.
+OpenFROST is free and open source. Donations pay for the work. You can send bitcoin to the address
+below.
 
 ```
 bc1qj6fvnpcpjvzt0eekn8l77kan2gc6dh9e8vuplx

@@ -6,8 +6,8 @@ before it can merge. To report a vulnerability, follow [SECURITY.md](SECURITY.md
 ## Build
 
 You need Rust on macOS or Linux. `rust-toolchain.toml` pins the version, so `rustup` installs it on
-the first build. [doc/setup.md](doc/setup.md) has the details, including how to build the Pi
-signer, which is parked and not recommended for real funds, and how to check the Linux build from a Mac.
+the first build. [doc/setup.md](doc/setup.md) has the details, such as how to check the Linux
+build from a Mac.
 
 These commands build, test and lint the workspace. Run all of them before you open a pull request.
 
@@ -30,14 +30,6 @@ The two ignored tests in `crates/signer-core/tests/nonce_safety.rs` fail until
 the rollback problem tracked by [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)
 is fixed in the pinned fork.
 `cargo test --workspace -- --ignored` runs those two tests.
-
-The Pi signer's tests compare 16 of its screens with PNGs in `crates/signer-pi/tests/screens/`.
-After you change one of those screens on purpose, draw its snapshot again with this command, and
-look at the new PNG before you add it to a commit.
-
-```sh
-UPDATE_SCREENS=1 cargo test -p signer-pi --test screens
-```
 
 ## Changes
 
@@ -65,6 +57,10 @@ UPDATE_SCREENS=1 cargo test -p signer-pi --test screens
 The docs, the doc comments and every string a signer shows its user follow these rules. Code,
 identifiers and code blocks are exempt.
 
+- Write in ASD-STE100 Simplified Technical English. Keep a descriptive sentence to 25 words or
+  fewer, and an instruction to 20 words or fewer. Use the active voice and simple tenses.
+- Cut every sentence that adds no fact, such as a sentence that only says that something stays
+  the same.
 - Write full sentences, each with a subject and a verb. A fragment such as "Early." is not a
   sentence.
 - Don't use verb phrases as labels, such as "Runs on" or "Shows you" in a table.

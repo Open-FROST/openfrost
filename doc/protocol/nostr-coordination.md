@@ -1072,19 +1072,19 @@ that shows which manufacturers hold shares. No rule about what a device may do d
 fields.
 
 This `Register` registers the `alpha` and `beta` devices of the `Register` vector, with `alpha` a
-signer from manufacturer `OpenFROST`, model `Pi Zero`.
+signer from manufacturer `OpenFROST`, model `Reference Signer`.
 
 ```text
-01 …                       the Register vector's 81 bytes, unchanged
-02                         2 entries
-01                         alpha: Some
-09 4f70656e46524f5354      manufacturer: "OpenFROST"
-07 5069205a65726f          model: "Pi Zero"
-00                         beta: None
+01 …                                 the Register vector's 81 bytes, unchanged
+02                                   2 entries
+01                                   alpha: Some
+09 4f70656e46524f5354                manufacturer: "OpenFROST"
+10 5265666572656e6365205369676e6572  model: "Reference Signer"
+00                                   beta: None
 ```
 
-The same signer's `Share` adds `09 4f70656e46524f5354 07 5069205a65726f` after the `Share`'s own
-bytes.
+The same signer's `Share` adds `09 4f70656e46524f5354 10 5265666572656e6365205369676e6572` after
+the `Share`'s own bytes.
 
 ## 10. History
 

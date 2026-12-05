@@ -1,6 +1,6 @@
 # Decisions
 
-Earlier entries record past decisions. Decision 28 supersedes the Pi, laptop and upstream plans.
+Earlier entries record past decisions. Decision 28 replaces the earlier signer and upstream plans.
 
 ## 1. Prompts answer through `poll`, not a return value
 
@@ -67,57 +67,41 @@ that hash, shows the id, and labels the content as the app's description.
 
 ## 11. State bound to the board, with its own check
 
-On a Pi the sealing key mixes in the board's serial number (`Binding`), so a card copied into
-another board won't open. The header keeps a board check beside the password check, so that case
-reads as "this card belongs to another board" (put it back) and not as a wrong password or a
-damaged file. The serial isn't secret, because it is also the USB serial number. The binding
-stops a card that is moved or cloned by mistake, not someone who controls the other board's
-kernel. The header format went to version 2, so development state from 2a must be made again.
+On a board with a serial number, the sealing key can mix in that serial (`Binding`), so a state
+directory copied onto another board won't open. The header keeps a board check beside the password
+check. That case then reads as "this state directory belongs to another board", and not as a
+wrong password or a damaged file. A serial number isn't secret, so the binding stops a directory
+moved or cloned by mistake, but not someone who controls the other board's kernel. The header
+format went to version 2, so make development state from 2a again.
 
-## 12. The Pi's hardware behind two small traits
+## 12. Retired
 
-`Display` shows a whole frame, and `Buttons` reports what is down now. Everything above them
-(debounce, holds, pickers, every screen) runs on a host in tests with a fake hand and clock.
-Screens are drawn into a framebuffer, so the tests can compare a screen with a PNG, and the display
-driver sends only the band of rows from the first changed row to the last. The screen is driven
-with `mipidsi`, the same driver Frostsnap firmware uses, over spidev. The buttons are read through
-the GPIO character device. Both go through `linux-embedded-hal`, so they use the kernel's standard
-interfaces, with no root and no register access.
+This decision covered a signer that OpenFROST removed.
 
-## 13. Hold A to confirm, and read to the end first
+## 13. Retired
 
-The signer takes Frostsnap's hold-to-confirm onto a button. The user holds A for 2 seconds, or
-6 to erase. A prompt longer than the screen counts a hold only once it has been scrolled to its
-end, so no output or fee goes unseen. A button already down when a screen appears is ignored
-until it is let go.
+This decision covered a signer that OpenFROST removed.
 
-## 14. Start again after an erase
+## 14. Retired
 
-After an erase the process exits and systemd starts it again as a new signer, the way Frostsnap
-devices restart. The same restart follows an error, once the user has seen the error. No state
-carries over in memory.
+This decision covered a signer that OpenFROST removed.
 
 ## 15. The network is the user's call
 
-Users judge their own threat and turn network access off themselves, so the signer runs
-with or without a network connection. Setup still turns Wi-Fi and Bluetooth off by
-default, and the signer's own process is sandboxed with no network sockets. The laptop signer
-follows the same rule, and its README explains how to take a laptop offline.
+Users judge their own threat and turn network access off themselves, so the laptop signer runs
+with or without a network connection. Its README explains how to take a laptop offline.
 
 ## 16. A frame that doesn't get through starts the session over
 
-A link that can't deliver a frame whole (no host, a hang-up, or a host that stops reading for 2
-seconds on the Pi or 10 seconds on the laptop's cable) returns `TimedOut`. The session goes back to
+A link that can't deliver a frame whole (no host, a hang-up, or a host that stops reading for 10
+seconds on the laptop's cable) returns `TimedOut`. The session goes back to
 waiting for the app's magic bytes and sends nothing meanwhile, the same step it takes when an
 incoming frame loses its framing. Carrying on would write the next frame onto the end of half a
 frame.
 
-## 17. The Pi signer's memory is locked
+## 17. Retired
 
-On a Pi the SD card is the attacker's prize, and swap or a core dump would put the device
-password, keys or a backup on it unencrypted. The signer locks all its memory (`mlockall`) and
-turns off core dumps, and its systemd unit allows the lock. If the lock fails, the signer refuses
-to start.
+This decision covered a signer that OpenFROST removed.
 
 ## 18. The laptop signer runs its session on a thread of its own
 
@@ -231,7 +215,7 @@ reason. Randomness comes from the OS through `getentropy`, and the wallet never 
 security use. Each new primitive widens the allowed set by a reviewed change to
 `wallet/allowed-crates.txt`.
 
-## 28. Phones replace the Pi and the laptop as the reference signers
+## 28. Phones become the reference signers
 
 This entry records the initial phone plan. Decisions [29](#29-offline-signers-sign-psbt-style)
 and [30](#30-the-laptop-signer-returns-as-a-signer-os) revise the signing exchange and bring the
@@ -245,15 +229,14 @@ for dedicated security hardware, including StrongBox and iPhone, or Standard for
 A Pixel with GrapheneOS is the recommended maximum-security setup. A planned setup program
 installs GrapheneOS and the app on supported Pixels.
 
-A Pi has no security chip, so a stolen SD card can be attacked offline. Adding a chip required
-custom hardware. The laptop signer's GUI library copies secrets it can't wipe. Phones already
-have security chips, screens and cameras, and many people already own a phone. The Pi and laptop
-signers are parked. Their code stays in the repository and still builds and tests, but no more
-work is planned and neither is recommended for real funds.
+The laptop signer's GUI library copies secrets that it can't wipe. Phones already have security
+chips, screens and cameras, and many people already own a phone. The laptop signer is parked. Its
+code stays in the repository and still builds and tests, but OpenFROST plans no more work on the
+laptop signer, and it isn't for real funds.
 
 Phase 8b's offline envelope remains the protocol between the wallet and phone signers. Phase
 8c's QR codec moves into a shared crate for the phones. Phase 8d, upstream Frostsnap app support,
-phase 8e, the hands-on Pi and laptop test, and phase 8f, Windows for the laptop signer, are dropped.
+phase 8e, the hands-on signer test, and phase 8f, Windows for the laptop signer, are dropped.
 
 OpenFROST no longer plans upstream Frostsnap changes. Fixes to `frostsnap_core` and `frost_backup`,
 including wiping secrets from memory, go openly into the fork OpenFROST already pins. Signer
@@ -262,7 +245,7 @@ Protocol v1 and the Nostr spec stay unchanged.
 Wallet phase 3 adds Frostsnap devices over USB and phone signers by QR, with keygen and the
 Signers view. Phase 5 completes animated QR and wallet-side files for phone exchanges if phase 3
 leaves that work unfinished, and adds remote wallets over Nostr. Phones still exchange only QR
-codes. Phase 6 adds Linux without a Pi build.
+codes. Phase 6 adds Linux.
 
 Any component that touches key material must have a reviewed Secrets in memory section in its
 design before code. [The phone design](design/phone-signer.md) records the planned memory,

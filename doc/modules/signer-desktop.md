@@ -36,5 +36,4 @@ signer-desktop [--state <dir>] [--new | --erase]
 The Frostsnap app can't use the desktop signer. The app lists only USB serial ports, and a
 pseudo-terminal isn't a USB serial port. On macOS the `serialport` library can't open a
 pseudo-terminal either. The smoke test drives the signer with the app's `UsbSerialManager`, and
-opens the pseudo-terminal as a file. The laptop and Pi experiments are parked, and neither signer
-is recommended for real funds.
+opens the pseudo-terminal as a file.

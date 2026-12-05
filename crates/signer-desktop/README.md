@@ -42,13 +42,11 @@ desktop signer's port is a pseudo-terminal. The smoke test drives the signer wit
 cargo test -p signer-desktop --test smoke
 ```
 
-The laptop and Pi signers remain available for signet experiments with the forked app, as
+The parked laptop signer can reach the forked app in a signet trial, as
 [doc/try-it.md](../../doc/try-it.md) explains.
 
 ## Internals
 
 [doc/modules/signer-desktop.md](../../doc/modules/signer-desktop.md) describes the modules and
-how the signer behaves after an erase.
-
-The Pi and laptop signers are parked, with no more work planned, and neither is recommended for
-real funds. [Phone signers](../../doc/design/phone-signer.md) are the planned reference signers.
+the signer's steps after an erase. [Phone signers](../../doc/design/phone-signer.md) are the
+planned reference signers.

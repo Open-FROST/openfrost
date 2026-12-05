@@ -6,10 +6,10 @@ rasterizer and fonts have merged in `wallet/`, and phase 1 continues with the to
 
 ## Intent
 
-OpenFROST is building a Bitcoin wallet and phone signers, with open protocols for signers from
-many manufacturers. OpenFROST Wallet is the planned reference coordinator. The current checkout
-has wallet foundations and signer test harnesses. The Frostsnap app from the pinned fork still
-serves the retained Pi and laptop experiments.
+OpenFROST works toward multi-vendor FROST, with open protocols that signers and wallet apps from
+many manufacturers can implement. OpenFROST Wallet is the planned reference coordinator, and it
+coordinates signers from any manufacturer. The current checkout has wallet foundations and signer
+test harnesses. The Frostsnap app from the pinned fork still serves the parked laptop signer.
 
 - **Feel.** The wallet feels like Sparrow and Electrum. It is a dense, plain and fast desktop app,
   and never a phone app in a window. FROST should feel simple to the user, who picks signers and
@@ -25,14 +25,14 @@ serves the retained Pi and laptop experiments.
 
 ## Programs
 
-1. **OpenFROST Wallet** is the subject of this note. It comes to macOS first, then Linux without
-   a Pi build, and Windows later.
+1. **OpenFROST Wallet** is the subject of this note. It comes to macOS first, then Linux, and
+   Windows later.
 2. **OpenFROST phone signers** are planned Android and iPhone apps built on one shared Rust
    `signer-core`. Each holds one key share, confirms on its own screen and initially exchanges
    animated QR codes with the wallet. StrongBox or TrustZone protects Android storage, and the Secure
    Enclave protects iPhone storage. [phone-signer.md](phone-signer.md) defines the assurance levels.
-3. The Pi signer and egui laptop app are parked, with their code retained and tested. Neither
-   is recommended for real funds. The laptop returns as
+3. The egui laptop app is parked, with its code retained and tested. It isn't for real funds.
+   The laptop returns as
    [OpenFROST Signer OS](../roadmap.md#signer-os), using the same PSBT exchange by webcam QR or
    files. `signer-desktop` remains a development signer.
 
@@ -228,7 +228,7 @@ with its own tests, and with its own fuzz target when it parses untrusted input.
   virtualized and driven by the keyboard), text fields, buttons, tiles, the transaction diagram,
   dialogs for signer prompts, menus and context menus, and the QR view.
 - **Tests.** Every screen renders headlessly into a pixel buffer and is compared with reviewed
-  PNGs, following the retained `signer-pi` screen tests. Synthetic events drive the input.
+  PNGs. Synthetic events drive the input.
 
 ### Accessibility
 
@@ -322,7 +322,7 @@ merges.
    if phase 3 leaves that work unfinished. Phones initially exchange only QR codes. It adds remote
    wallets over Nostr, tested against the Frostsnap app and the unchanged Nostr spec's vectors.
 6. **Linux.** Phase 6 brings the wallet to Linux, with X11, OpenSSL through `dlopen` and the
-   Secret Service, without a Pi build.
+   Secret Service.
 7. **Sign-off.** Phase 7 signs off accessibility with manual VoiceOver and Orca passes, and adds
    dark mode, search and CSV export. Windows support follows phase 7.
 
