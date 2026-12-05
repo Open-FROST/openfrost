@@ -54,17 +54,17 @@ dimensions clamp cleanly and draw nothing.
   its ancestor chain with each widget's window origin. `Escape` always runs deepest-first, so inner
   overlays close before outer dialogs. A widget therefore consumes `Escape` only to close an
   overlay it owns or while it holds focus.
-- While a node carries `States::MODAL`, keys reach only the widgets inside the modal. Those are
-  the widgets whose own node lies in the modal and the widgets below them. A key the modal
-  declines never bubbles to an ancestor, and `Escape` never reaches one. Pointer events, through
-  `EventCx::dispatch_child` or a capture, also pass through the ancestors that route to the
-  modal, but never reach a background sibling.
+- While a node carries `States::MODAL`, keys reach only the widgets inside the modal. A widget is
+  inside when its own node lies in the modal or when it sits below such a widget. No ancestor gets
+  a key the modal declines, `Escape` included. Pointer events, through `EventCx::dispatch_child`
+  or a capture, also pass through the ancestors that route to the modal, but never reach a
+  background sibling.
 - The widget that owns a modal publishes the modal node under its own id and handles `Escape`
   itself. A modal node that matches no widget blocks this input, so it never leaks to the
   background. The modal's ancestors stay in the accessibility tree without their actions.
 - A widget that queues work through `take_effects`, `take_a11y_events` or `take_focus_request`
-  stays reachable through `children_mut` until `App` drains it. A closed dialog that queues the
-  focus return to its opener therefore stays among its host's children.
+  stays reachable through `children_mut` until `App` drains its queues. A closed dialog that
+  queues the focus return to its opener therefore stays among its host's children.
 - Composite widgets keep keyboard focus on the container and name the active child through
   `relations.active_descendant`.
 - `paint_focus_ring` draws a 2-point outer ring and 1-point inner separation ring on top of the
@@ -123,7 +123,7 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 - **Bridges.** After each frame a bridge reads `App::a11y_snapshot`, posts one notification per
   pending event and calls `App::take_a11y_events`. It calls `App::release_destroyed_a11y` for
   each `Destroyed` id, even one whose element it never created. It does both every frame, even
-  with no screen reader running, because pending events and retired ids accumulate until it does.
+  with no screen reader running, because pending events and retired ids pile up between drains.
   A pending event can name a node that a later revision removed, such as `Created` and
   `Destroyed` for the same node within one frame. The bridge skips such an event, except
   `Destroyed`. `EventCx::announce` queues an `AppEffect::Announce`, which the platform speaks,
@@ -141,7 +141,7 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   unsupported actions, rejects text writes on read-only nodes while keeping caret and selection
   navigation available, and routes valid actions into `Widget::perform_a11y`. Unless the widget
   answers `Unsupported`, `App` publishes the state it changed. A rejected value can therefore still
-  mark a field invalid and announce why.
+  mark a field invalid and announce the reason.
 
 ## Rendering
 

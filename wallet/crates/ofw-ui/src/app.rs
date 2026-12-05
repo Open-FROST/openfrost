@@ -181,8 +181,8 @@ impl App {
     }
 
     /// `take_a11y_events` drains pending accessibility events after bridge delivery. The bridge
-    /// drains every frame, even with no screen reader running, because events accumulate until
-    /// it does.
+    /// drains every frame, even with no screen reader running, because events pile up between
+    /// drains.
     pub fn take_a11y_events(&mut self) -> Vec<A11yEvent> {
         std::mem::take(&mut self.snapshot.events)
     }
