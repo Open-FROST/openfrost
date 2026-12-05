@@ -1,0 +1,9 @@
+[package]
+name = "ofw-os"
+description = "The wallet's calls into the operating system, declared by hand"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

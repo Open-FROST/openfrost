@@ -7,3 +7,16 @@
 # `name version source  # reason`. A word that starts with `#` starts a comment, and blank lines
 # are ignored. Workspace members need no line. The allowlist test in crates/ofw-lockcheck fails
 # when Cargo.lock holds a crate this list doesn't name.
+
+# SHA-1 for the WebSocket handshake (RFC 6455) comes from RustCrypto's sha1, under the exception
+# for widely used crypto libraries. The other crates are the ones sha1 brings.
+sha1 0.10.7  # SHA-1 for the WebSocket handshake (RFC 6455), RustCrypto
+digest 0.10.7  # sha1's hash traits, RustCrypto
+block-buffer 0.10.4  # digest's block buffer, RustCrypto
+crypto-common 0.1.7  # digest's shared traits, RustCrypto
+cpufeatures 0.2.17  # sha1 checks the CPU for SHA instructions, RustCrypto
+generic-array 0.14.7  # the fixed-size arrays in RustCrypto's traits
+typenum 1.20.1  # generic-array's lengths, as types
+version_check 0.9.5  # generic-array's build script reads the compiler's version
+cfg-if 1.0.5  # sha1 picks its code for each target
+libc 0.2.191  # cpufeatures reads the CPU's features through the OS on aarch64

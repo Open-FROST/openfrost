@@ -1,0 +1,11 @@
+
+# cargo-vet audits file
+
+[audits]
+
+[[trusted.libc]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:rust-lang/libc"
+start = "2026-10-02"
+end = "2027-12-05"
+notes = "libc is the Rust project's own binding to the C library, published from rust-lang/libc by its release workflow. It is almost all extern declarations, too large to review line by line, and Mozilla and Bytecode Alliance trust its publisher too. cpufeatures calls only getauxval and sysctlbyname from libc."
