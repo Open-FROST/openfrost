@@ -91,6 +91,15 @@ crate. An exemption records a gap in review.
 `ofw-raster` is the bottom of the wallet's GUI toolkit. It draws rectangles, paths and coverage
 masks into a buffer of pixels on the CPU, and writes the buffer as a PNG for the snapshot tests.
 
+`ofw-font` parses the bundled TrueType faces, draws glyph masks through `ofw-raster`, lays out
+text left to right with kerning and makes untrusted labels display-safe.
+
+`ofw-ui` sits above `ofw-raster` and `ofw-font` as the headless retained-mode core of the GUI
+toolkit. It lays out `Row` and `Column` widget trees in logical points, routes keyboard and
+pointer events, tracks focus and draws focus rings, holds the accessible light theme and publishes
+an immutable accessibility tree snapshot for screen readers and golden JSON tests. See
+[modules/ofw-ui.md](modules/ofw-ui.md).
+
 The wallet's fuzz targets live in a workspace of their own, in `wallet-tools/fuzz/`, excluded from
 the signers' workspace and separate from `wallet/`. That workspace holds `libfuzzer-sys` in its
 own `Cargo.lock` so fuzzing dependencies never enter `wallet/Cargo.lock`, and its targets pull the

@@ -97,6 +97,14 @@ name = "ofw-raster"
 version = "0.1.0"
 
 [[package]]
+name = "ofw-ui"
+version = "0.1.0"
+dependencies = [
+ "ofw-font",
+ "ofw-raster",
+]
+
+[[package]]
 name = "ofw-ws"
 version = "0.1.0"
 dependencies = [

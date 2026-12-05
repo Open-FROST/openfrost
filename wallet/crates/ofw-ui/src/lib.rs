@@ -1,0 +1,58 @@
+//! This crate holds the core of OpenFROST Wallet's GUI toolkit. It lays out widgets in logical
+//! points, routes input and focus, paints into an [`ofw_raster::Canvas`] through
+//! [`ofw_font::Font`] and [`ofw_font::GlyphCache`], and publishes an immutable accessibility tree
+//! snapshot for screen readers and tests.
+//!
+//! Everything in this crate runs without a platform window so layout, focus, painting and
+//! accessibility run headlessly in tests.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod access;
+mod access_action;
+mod access_diff;
+mod access_diff_text;
+mod access_id;
+mod access_json;
+mod access_json_event;
+mod access_meta;
+mod access_role;
+mod access_state;
+mod access_text;
+mod access_tree;
+mod access_validate;
+mod app;
+mod app_a11y;
+mod app_dispatch;
+mod event;
+mod flex;
+mod flex_axis;
+mod focus;
+mod geometry;
+mod json_writer;
+mod layout;
+mod render;
+mod theme;
+mod widget;
+
+pub use access::{
+    sanitize_live_arg, A11yAction, A11yBuilder, A11yError, A11yEvent, A11yKey, A11yNode,
+    A11yResult, A11ySnapshot, A11yValue, Actions, Announcement, CustomAction, LiveRegion,
+    LiveRelevant, NodeId, NodeIdMap, Politeness, Priority, Relations, Role, SetInfo, SortDirection,
+    States, TableInfo, TextAttributeRun, TextInfo, MAX_LIVE_ARG_CHARS,
+};
+pub use app::App;
+pub use event::{AppEffect, Cursor, Event, Handled, Key, MenuEntry, MenuSpec, Mods, MouseButton};
+pub use focus::FocusManager;
+pub use geometry::{Padding, Point, Rect, Size};
+pub use layout::{Column, CrossAlign, Row};
+pub use ofw_font::{Font, GlyphCache};
+pub use ofw_raster::{Canvas, Color};
+pub use render::{Fonts, PaintCx};
+pub use theme::{
+    contrast_ratio, relative_luminance, FocusRingStyle, TextStyle, Theme, CORNER_RADIUS,
+    DEFAULT_TARGET_SIZE, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH, MIN_TARGET_SIZE,
+    MIN_TEXT_CONTRAST, MIN_UI_CONTRAST,
+};
+pub use widget::{EventCx, LayoutCx, Widget};

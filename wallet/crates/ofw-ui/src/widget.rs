@@ -1,0 +1,261 @@
+//! This module defines the [`Widget`] trait together with [`LayoutCx`] and [`EventCx`].
+
+use ofw_font::layout_line;
+
+use crate::access::{
+    A11yAction, A11yBuilder, A11yEvent, A11yResult, A11yValue, Announcement, NodeId,
+};
+use crate::event::{AppEffect, Cursor, Event, Handled, MenuSpec};
+use crate::geometry::{Point, Rect, Size};
+use crate::render::{Fonts, PaintCx};
+use crate::theme::{TextStyle, Theme};
+
+/// `Widget` is the retained-mode building block for layout, painting, input and accessibility.
+pub trait Widget {
+    /// `id` returns this widget's stable [`NodeId`].
+    fn id(&self) -> NodeId;
+
+    /// `layout` measures and arranges this widget within `max` logical points.
+    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size;
+
+    /// `paint` draws this widget into `cx` in local logical coordinates.
+    fn paint(&self, cx: &mut PaintCx);
+
+    /// `event` handles one input event and reports whether routing should stop.
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled;
+
+    /// `focusable` reports whether Tab focus traversal can land on this widget.
+    fn focusable(&self) -> bool {
+        false
+    }
+
+    /// `build_a11y` emits semantic nodes into `builder`, returning `None` for paint-only parts.
+    fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId>;
+
+    /// `perform_a11y` runs an accessibility action through the same command path as user input.
+    fn perform_a11y(
+        &mut self,
+        id: NodeId,
+        action: A11yAction,
+        value: Option<A11yValue>,
+    ) -> A11yResult;
+
+    /// `children` returns borrowed child widgets in tree order.
+    fn children(&self) -> Vec<&dyn Widget>;
+
+    /// `children_mut` returns mutable child widgets in tree order.
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget>;
+
+    /// `take_effects` drains optional [`AppEffect`] values queued outside [`Widget::event`].
+    fn take_effects(&mut self) -> Vec<AppEffect> {
+        Vec::new()
+    }
+
+    /// `take_a11y_events` drains optional explicit [`A11yEvent`] values queued by the widget.
+    fn take_a11y_events(&mut self) -> Vec<A11yEvent> {
+        Vec::new()
+    }
+}
+
+/// `LayoutCx` supplies the active theme, fonts and display scale during [`Widget::layout`].
+pub struct LayoutCx<'a> {
+    theme: &'a Theme,
+    fonts: &'a Fonts,
+    scale: f32,
+}
+
+impl<'a> LayoutCx<'a> {
+    pub(crate) fn new(theme: &'a Theme, fonts: &'a Fonts, scale: f32) -> LayoutCx<'a> {
+        LayoutCx {
+            theme,
+            fonts,
+            scale,
+        }
+    }
+
+    /// `theme` returns the active [`Theme`].
+    pub fn theme(&self) -> &Theme {
+        self.theme
+    }
+
+    /// `fonts` returns the bundled font faces.
+    pub fn fonts(&self) -> &Fonts {
+        self.fonts
+    }
+
+    /// `scale` returns the display scale factor.
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// `line_height` returns the logical line height for `style`.
+    pub fn line_height(&self, style: TextStyle) -> f32 {
+        let px = self.theme.font_size(style);
+        self.fonts.for_style(style).line_metrics(px).height()
+    }
+
+    /// `measure_line` measures one line of `text` in logical points.
+    pub fn measure_line(&self, text: &str, style: TextStyle) -> Size {
+        let px = self.theme.font_size(style);
+        let font = self.fonts.for_style(style);
+        let line = layout_line(font, text, px);
+        Size::new(line.width, font.line_metrics(px).height())
+    }
+}
+
+pub(crate) struct EventOutcome {
+    pub(crate) effects: Vec<AppEffect>,
+    pub(crate) a11y_events: Vec<A11yEvent>,
+    pub(crate) focus_request: Option<Option<NodeId>>,
+    pub(crate) pointer_capture: Option<Option<NodeId>>,
+    pub(crate) needs_layout: bool,
+}
+
+/// `EventCx` collects side effects, focus requests and accessibility events during input handling.
+pub struct EventCx<'a> {
+    theme: &'a Theme,
+    fonts: &'a Fonts,
+    origin: Point,
+    focused: Option<NodeId>,
+    effects: Vec<AppEffect>,
+    a11y_events: Vec<A11yEvent>,
+    focus_request: Option<Option<NodeId>>,
+    pointer_capture: Option<Option<NodeId>>,
+    needs_layout: bool,
+}
+
+impl<'a> EventCx<'a> {
+    pub(crate) fn new(theme: &'a Theme, fonts: &'a Fonts, focused: Option<NodeId>) -> EventCx<'a> {
+        EventCx {
+            theme,
+            fonts,
+            origin: Point::ZERO,
+            focused,
+            effects: Vec::new(),
+            a11y_events: Vec::new(),
+            focus_request: None,
+            pointer_capture: None,
+            needs_layout: false,
+        }
+    }
+
+    /// `theme` returns the active [`Theme`].
+    pub fn theme(&self) -> &Theme {
+        self.theme
+    }
+
+    /// `fonts` returns the bundled font faces.
+    pub fn fonts(&self) -> &Fonts {
+        self.fonts
+    }
+
+    /// `origin` returns the current widget origin in logical window coordinates.
+    pub fn origin(&self) -> Point {
+        self.origin
+    }
+
+    /// `is_focused` reports whether `id` holds keyboard focus.
+    pub fn is_focused(&self, id: NodeId) -> bool {
+        self.focused == Some(id)
+    }
+
+    /// `request_redraw` queues an [`AppEffect::Redraw`] effect.
+    pub fn request_redraw(&mut self) {
+        if !self.effects.contains(&AppEffect::Redraw) {
+            self.effects.push(AppEffect::Redraw);
+        }
+    }
+
+    /// `request_layout` marks the tree for relayout and queues a redraw.
+    pub fn request_layout(&mut self) {
+        self.needs_layout = true;
+        self.request_redraw();
+    }
+
+    /// `set_cursor` queues an [`AppEffect::SetCursor`] effect.
+    pub fn set_cursor(&mut self, cursor: Cursor) {
+        self.effects.push(AppEffect::SetCursor(cursor));
+    }
+
+    /// `set_clipboard` queues an [`AppEffect::Clipboard`] effect.
+    pub fn set_clipboard(&mut self, text: String) {
+        self.effects.push(AppEffect::Clipboard(text));
+    }
+
+    /// `announce` queues a spoken announcement effect and matching accessibility event.
+    pub fn announce(&mut self, announcement: Announcement) {
+        self.effects.push(AppEffect::Announce(announcement.clone()));
+        self.a11y_events.push(A11yEvent::Announcement(announcement));
+    }
+
+    /// `show_menu` opens a context menu at `local_at`, translated into window points.
+    pub fn show_menu(&mut self, spec: MenuSpec, local_at: Point) {
+        let window_point = local_at.offset(self.origin.x, self.origin.y);
+        self.effects.push(AppEffect::ShowMenu(spec, window_point));
+    }
+
+    /// `request_focus` asks [`crate::App`] to move keyboard focus to `target`.
+    pub fn request_focus(&mut self, target: Option<NodeId>) {
+        self.focus_request = Some(target);
+    }
+
+    /// `capture_pointer` routes pointer moves and releases to `target` until released.
+    pub fn capture_pointer(&mut self, target: NodeId) {
+        self.pointer_capture = Some(Some(target));
+    }
+
+    /// `release_pointer` clears any active pointer capture.
+    pub fn release_pointer(&mut self) {
+        self.pointer_capture = Some(None);
+    }
+
+    /// `emit_a11y` queues an explicit [`A11yEvent`] for the next snapshot revision.
+    pub fn emit_a11y(&mut self, event: A11yEvent) {
+        self.a11y_events.push(event);
+    }
+
+    /// `dispatch_child` delivers `ev` to `child`, translating pointer points into child space.
+    pub fn dispatch_child(&mut self, rect: Rect, child: &mut dyn Widget, ev: &Event) -> Handled {
+        let saved = self.origin;
+        self.origin = self.origin.offset(rect.x, rect.y);
+        let local = translate_event(ev, rect.origin());
+        let handled = child.event(self, &local);
+        self.origin = saved;
+        handled
+    }
+
+    pub(crate) fn into_outcome(self) -> EventOutcome {
+        EventOutcome {
+            effects: self.effects,
+            a11y_events: self.a11y_events,
+            focus_request: self.focus_request,
+            pointer_capture: self.pointer_capture,
+            needs_layout: self.needs_layout,
+        }
+    }
+}
+
+fn translate_event(ev: &Event, origin: Point) -> Event {
+    let p = |at: Point| Point::new(at.x - origin.x, at.y - origin.y);
+    match *ev {
+        Event::MouseDown {
+            at,
+            button,
+            mods,
+            clicks,
+        } => Event::MouseDown {
+            at: p(at),
+            button,
+            mods,
+            clicks,
+        },
+        Event::MouseUp { at, button, mods } => Event::MouseUp {
+            at: p(at),
+            button,
+            mods,
+        },
+        Event::MouseMove { at, mods } => Event::MouseMove { at: p(at), mods },
+        Event::Scroll { dx, dy, at } => Event::Scroll { dx, dy, at: p(at) },
+        _ => ev.clone(),
+    }
+}

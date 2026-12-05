@@ -1,0 +1,256 @@
+//! This module verifies structural, relational, focus and range invariants on [`A11ySnapshot`].
+
+use std::collections::{HashMap, HashSet};
+
+use crate::access::{A11yNode, A11ySnapshot};
+use crate::access_id::NodeId;
+use crate::access_meta::{SetInfo, TableInfo};
+use crate::access_state::States;
+use crate::access_text::TextInfo;
+use crate::access_tree::A11yError;
+
+pub(crate) fn validate_snapshot(snapshot: &A11ySnapshot) -> Result<(), A11yError> {
+    let index = index_nodes(snapshot)?;
+    check_tree_links(snapshot, &index)?;
+    for node in &snapshot.nodes {
+        check_node_semantics(node, &index)?;
+    }
+    check_focus_and_active(snapshot, &index)
+}
+
+fn index_nodes(snapshot: &A11ySnapshot) -> Result<HashMap<NodeId, &A11yNode>, A11yError> {
+    let mut index = HashMap::with_capacity(snapshot.nodes.len());
+    for node in &snapshot.nodes {
+        if index.insert(node.id, node).is_some() {
+            return Err(A11yError::new(format!(
+                "duplicate node id {}",
+                node.id.raw()
+            )));
+        }
+    }
+    let root = index
+        .get(&snapshot.root)
+        .ok_or_else(|| A11yError::new("root node is missing from snapshot"))?;
+    if root.parent.is_some() {
+        return Err(A11yError::new("root node must have no parent"));
+    }
+    Ok(index)
+}
+
+fn check_tree_links(
+    snapshot: &A11ySnapshot,
+    index: &HashMap<NodeId, &A11yNode>,
+) -> Result<(), A11yError> {
+    for node in &snapshot.nodes {
+        check_parent_link(snapshot.root, node, index)?;
+        check_child_links(node, index)?;
+    }
+    let mut visited = HashSet::with_capacity(snapshot.nodes.len());
+    walk_acyclic(snapshot.root, index, &mut visited)?;
+    if visited.len() != snapshot.nodes.len() {
+        return Err(A11yError::new("snapshot contains unreachable orphan nodes"));
+    }
+    Ok(())
+}
+
+fn check_parent_link(
+    root: NodeId,
+    node: &A11yNode,
+    index: &HashMap<NodeId, &A11yNode>,
+) -> Result<(), A11yError> {
+    if node.id == root {
+        return Ok(());
+    }
+    let parent_id = node
+        .parent
+        .ok_or_else(|| A11yError::new(format!("node {} lacks a parent", node.id.raw())))?;
+    let parent = index
+        .get(&parent_id)
+        .ok_or_else(|| A11yError::new(format!("node {} has dangling parent", node.id.raw())))?;
+    if !parent.children.contains(&node.id) {
+        return Err(A11yError::new(format!(
+            "parent {} omits child {}",
+            parent_id.raw(),
+            node.id.raw()
+        )));
+    }
+    Ok(())
+}
+
+fn check_child_links(node: &A11yNode, index: &HashMap<NodeId, &A11yNode>) -> Result<(), A11yError> {
+    let mut seen = HashSet::with_capacity(node.children.len());
+    for &child_id in &node.children {
+        if !seen.insert(child_id) {
+            return Err(A11yError::new(format!(
+                "duplicate child {} under {}",
+                child_id.raw(),
+                node.id.raw()
+            )));
+        }
+        let child = index
+            .get(&child_id)
+            .ok_or_else(|| A11yError::new(format!("dangling child {}", child_id.raw())))?;
+        if child.parent != Some(node.id) {
+            return Err(A11yError::new(format!(
+                "child {} disagrees on parent {}",
+                child_id.raw(),
+                node.id.raw()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn walk_acyclic(
+    id: NodeId,
+    index: &HashMap<NodeId, &A11yNode>,
+    visited: &mut HashSet<NodeId>,
+) -> Result<(), A11yError> {
+    if !visited.insert(id) {
+        return Err(A11yError::new(format!(
+            "cycle detected at node {}",
+            id.raw()
+        )));
+    }
+    if let Some(node) = index.get(&id) {
+        for &child in &node.children {
+            walk_acyclic(child, index, visited)?;
+        }
+    }
+    Ok(())
+}
+
+fn check_node_semantics(
+    node: &A11yNode,
+    index: &HashMap<NodeId, &A11yNode>,
+) -> Result<(), A11yError> {
+    check_relations(node, index)?;
+    check_actions(node)?;
+    if let Some(table) = node.table_info {
+        check_table_info(node.id, table)?;
+    }
+    if let Some(set_info) = node.set_info {
+        check_set_info(node.id, set_info)?;
+    }
+    if let Some(text) = &node.text {
+        check_text_info(node.id, text)?;
+    }
+    Ok(())
+}
+
+fn check_relations(node: &A11yNode, index: &HashMap<NodeId, &A11yNode>) -> Result<(), A11yError> {
+    for target in node.relations.targets() {
+        if !index.contains_key(&target) {
+            return Err(A11yError::new(format!(
+                "dangling relation target {}",
+                target.raw()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn check_actions(node: &A11yNode) -> Result<(), A11yError> {
+    if node
+        .actions
+        .custom
+        .iter()
+        .any(|item| item.id.trim().is_empty() || item.name.trim().is_empty())
+    {
+        return Err(A11yError::new(format!(
+            "unnamed custom action on node {}",
+            node.id.raw()
+        )));
+    }
+    let blocked =
+        node.states.contains(States::DISABLED) || node.states.contains(States::INACCESSIBLE);
+    if blocked && !node.actions.is_empty() {
+        return Err(A11yError::new(format!(
+            "disabled or inaccessible node {} exposes actions",
+            node.id.raw()
+        )));
+    }
+    Ok(())
+}
+
+fn check_table_info(id: NodeId, table: TableInfo) -> Result<(), A11yError> {
+    if let Some(row) = table.row {
+        if table.row_span == 0 || row.saturating_add(table.row_span) > table.rows {
+            return Err(A11yError::new(format!("invalid table row on {}", id.raw())));
+        }
+    }
+    if let Some(col) = table.col {
+        if table.col_span == 0 || col.saturating_add(table.col_span) > table.cols {
+            return Err(A11yError::new(format!("invalid table col on {}", id.raw())));
+        }
+    }
+    Ok(())
+}
+
+fn check_set_info(id: NodeId, set_info: SetInfo) -> Result<(), A11yError> {
+    if set_info.size == 0 || set_info.position == 0 || set_info.position > set_info.size {
+        return Err(A11yError::new(format!("invalid set info on {}", id.raw())));
+    }
+    Ok(())
+}
+
+fn check_text_info(id: NodeId, text: &TextInfo) -> Result<(), A11yError> {
+    let len = text.scalar_len();
+    let bad_offset = text.caret > len || text.selection.0 > len || text.selection.1 > len;
+    let bad_marked = text.marked_range.is_some_and(|(s, e)| s > e || e > len);
+    let bad_bounds = !text.char_bounds.is_empty() && text.char_bounds.len() != len;
+    let bad_attrs = text
+        .attributes
+        .iter()
+        .any(|r| r.start > r.end || r.end > len);
+    if bad_offset || bad_marked || bad_bounds || bad_attrs {
+        return Err(A11yError::new(format!(
+            "invalid text metadata on {}",
+            id.raw()
+        )));
+    }
+    Ok(())
+}
+
+fn check_focus_and_active(
+    snapshot: &A11ySnapshot,
+    index: &HashMap<NodeId, &A11yNode>,
+) -> Result<(), A11yError> {
+    check_focus(snapshot, index)?;
+    if let Some(active_id) = snapshot.active_descendant {
+        let active = index
+            .get(&active_id)
+            .ok_or_else(|| A11yError::new("active descendant is missing"))?;
+        if active.states.contains(States::INACCESSIBLE) {
+            return Err(A11yError::new("active descendant is inaccessible"));
+        }
+    }
+    Ok(())
+}
+
+fn check_focus(
+    snapshot: &A11ySnapshot,
+    index: &HashMap<NodeId, &A11yNode>,
+) -> Result<(), A11yError> {
+    let focused_nodes: Vec<NodeId> = snapshot
+        .nodes
+        .iter()
+        .filter(|n| n.states.contains(States::FOCUSED))
+        .map(|n| n.id)
+        .collect();
+    let Some(focus_id) = snapshot.focus else {
+        return focused_nodes
+            .is_empty()
+            .then_some(())
+            .ok_or_else(|| A11yError::new("node holds focused state without snapshot focus"));
+    };
+    let node = index
+        .get(&focus_id)
+        .ok_or_else(|| A11yError::new("focused node is missing"))?;
+    if node.states.contains(States::INACCESSIBLE) || node.states.contains(States::DISABLED) {
+        return Err(A11yError::new("focused node is disabled or inaccessible"));
+    }
+    (focused_nodes == [focus_id])
+        .then_some(())
+        .ok_or_else(|| A11yError::new("focused state disagrees with snapshot focus"))
+}

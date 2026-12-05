@@ -1,0 +1,119 @@
+# ofw-ui
+
+This page covers the core of the wallet's GUI toolkit in `wallet/crates/ofw-ui`. The crate lays
+out widgets in logical points, routes keyboard and pointer input, manages focus, paints frames
+through `ofw-raster` and `ofw-font`, and publishes an immutable accessibility tree snapshot for
+screen readers and tests. It depends only on `ofw-raster` and `ofw-font`, forbids unsafe code, and
+runs without a platform window.
+
+The design lives in [../design/wallet.md](../design/wallet.md) and section 2 of
+[../design/wallet-accessibility.md](../design/wallet-accessibility.md).
+
+## Geometry
+
+`geometry.rs` defines `Point`, `Size`, `Rect` and `Padding` in logical points (`f32`).
+`Rect::to_device` scales edges in `f64` before rounding into `ofw_raster::Rect`, so borders and
+clips land on crisp device pixels at 1x, 2x and fractional display scales. Non-finite or negative
+dimensions clamp cleanly and draw nothing.
+
+## Events
+
+`event.rs` holds `Event`, `MouseButton`, `Mods`, `Key`, `Handled`, `Cursor`, `MenuSpec`,
+`MenuEntry` and `AppEffect`.
+
+- `Key` covers letters, digits and punctuation through `Key::Char`, plus `Tab`, `Enter`, `Escape`,
+  `Space`, the four arrow keys, `Home`, `End`, `PageUp`, `PageDown`, `Backspace`, `Delete`, `Menu`
+  and `F1` through `F12`.
+- `MenuSpec` describes menus, check items, radio items, separators and nested submenus in a
+  platform-free structure for later drawn menus and native macOS `NSMenu` bars.
+- `AppEffect` carries `Redraw`, `SetCursor`, `Clipboard`, `Announce` and `ShowMenu` instructions
+  back to the platform shell.
+
+## Layout
+
+`widget.rs` defines the `Widget` trait together with `LayoutCx` and `EventCx`. `layout.rs`,
+`flex.rs` and `flex_axis.rs` provide `Row` and `Column` containers with `gap`, `padding`,
+`CrossAlign` and per-child `flex` weights.
+
+- Fixed children (`flex == 0.0`) measure first against the remaining main-axis space.
+- Flex children (`flex > 0.0`) divide the leftover main-axis space in proportion to their weights.
+- `Row` and `Column` stay transparent in the accessibility tree unless a caller assigns a role and
+  name through `with_a11y`.
+
+## Focus
+
+`focus.rs` holds `FocusManager`, tree-order focus collection and focus-ring rendering.
+
+- `Tab` and `Shift+Tab` walk focusable widgets in tree order with wraparound, skipping disabled
+  and inaccessible nodes. When a modal node carries `States::MODAL`, traversal stays inside that
+  modal subtree.
+- The focused widget receives keyboard, text and IME events first, and unhandled events bubble up
+  its ancestor chain. When no widget holds focus, `Escape` runs deepest-first so the innermost
+  handler runs before outer containers.
+- Composite widgets keep keyboard focus on the container and name the active child through
+  `relations.active_descendant`.
+- `paint_focus_ring` draws a 2-point outer ring and 1-point inner separation ring on top of the
+  painted tree, using navy and white on light surfaces or glacier and navy on the side rail.
+
+## Theme
+
+`theme.rs` holds the light palette tokens, typography sizes (`TextStyle`), corner radius, target
+metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`).
+
+- Status colours follow the accessible palette from
+  [../design/wallet-accessibility.md](../design/wallet-accessibility.md), with muted green at
+  `#2F6B4F` (`6.29:1` on white) and amber at `#8A5200` (`6.39:1` on white).
+- `Theme::text_scale` scales every logical font size cleanly so text reflows instead of blurring a
+  magnified buffer, and `Theme::reduced_motion` records the motion preference.
+
+## Accessibility
+
+`access.rs` and its private submodules (`access_id.rs`, `access_role.rs`, `access_meta.rs`,
+`access_state.rs`, `access_action.rs`, `access_text.rs`, `access_tree.rs`, `access_validate.rs`,
+`access_diff.rs`, `access_diff_text.rs`, `access_json.rs`, `access_json_event.rs` and
+`json_writer.rs`) implement the schema from section 2 of
+[../design/wallet-accessibility.md](../design/wallet-accessibility.md).
+
+- **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
+  stable `NodeId` values starting at `1`. When a node leaves the tree, `App` emits
+  `A11yEvent::Destroyed` and reserves the retired identifier until `App::release_destroyed_a11y`
+  confirms bridge cleanup. `NodeId::next` allocates monotonic dynamic IDs from a separate high
+  range so dynamic IDs never collide with persistent map IDs.
+- **Schema.** `A11yNode` exposes all 34 `Role` variants, the 18-bit `States` set, 13 standard
+  actions plus `CustomAction`, all nine `Relations` links, `A11yValue` (using exact `i64` units
+  for Bitcoin amounts and `"Unknown"` for unknown numbers), `TextInfo` with Unicode scalar offsets
+  and `range_bounds`, `TableInfo`, `SetInfo` and `LiveRegion`.
+- **Snapshots.** `App::a11y_snapshot` returns the latest immutable `A11ySnapshot` with a
+  monotonic `revision` that advances on any semantic change and stays unchanged on no-op events.
+  `A11ySnapshot::validate` checks links, cycles, relations, custom action names, disabled and
+  inaccessible action stripping, focus consistency and range bounds. `A11ySnapshot::to_json`
+  writes canonical indented JSON, and `A11ySnapshot::dump` prints a concise indented tree.
+- **Actions.** `App::perform_a11y` rejects actions on disabled or inaccessible nodes, blocks
+  unsupported actions, rejects text writes on read-only nodes while keeping caret and selection
+  navigation available, and routes valid actions into `Widget::perform_a11y`.
+
+## Rendering
+
+`render.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`) and
+`PaintCx`. `app.rs`, `app_a11y.rs` and `app_dispatch.rs` implement `App`, the retained-mode core
+that owns the root widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and
+published `A11ySnapshot`.
+
+- `App::resize` updates logical bounds and reallocates the pixel buffer at `size * scale`, then
+  re-lays out the widget tree and refreshes the accessibility snapshot.
+- `App::render` clears the canvas, paints the widget tree and draws the active focus indicator on
+  top of the frame.
+
+## Tests
+
+- `theme.rs` verifies every documented relative luminance and WCAG contrast ratio.
+- `tests/focus.rs` covers `Tab` and `Shift+Tab` cycling, `Enter` and `Space` press activation,
+  innermost-first `Escape` handling, disabled-node skipping, composite `active_descendant`, modal
+  focus containment and pixel-exact focus rings at 1x and 2x scale.
+- `tests/layout.rs` covers `Row` and `Column` flex weights, padding, gaps, cross-axis alignment,
+  resizing at 1x, 2x and 1.5x scales, pointer coordinate translation, pointer capture, text
+  painting and hostile dimensions.
+- `tests/access.rs` and `tests/access_more.rs` cover revision increments, all semantic diff events,
+  `perform_a11y` dispatch, read-only text selection, IME composition events, persistent `NodeId`
+  stability with delayed retirement, structural invariant rejection, Unicode scalar `range_bounds`,
+  sanitized live arguments and the golden JSON snapshot in `tests/trees/basic.json`.

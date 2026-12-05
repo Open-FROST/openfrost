@@ -1,0 +1,203 @@
+mod common;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use common::{PointerProbe, TestBox};
+use ofw_ui::{
+    A11yKey, App, AppEffect, Column, CrossAlign, Cursor, Event, MenuEntry, MenuSpec, Mods,
+    MouseButton, NodeId, NodeIdMap, Padding, Point, Rect, Row, Size, Theme,
+};
+
+#[test]
+fn row_with_flex_one_to_two_in_300_points_gives_100_and_200() {
+    let mut ids = NodeIdMap::new();
+    let _win = ids.id_for_key(A11yKey::widget("window"));
+    let left_id = ids.id_for_key(A11yKey::widget("left"));
+    let right_id = ids.id_for_key(A11yKey::widget("right"));
+    let row = Row::new()
+        .push_flex(1.0, TestBox::fill(left_id, "Left"))
+        .push_flex(2.0, TestBox::fill(right_id, "Right"));
+    let mut app = App::with_id_map(Box::new(row), Theme::light(), ids);
+    app.resize(Size::new(300.0, 100.0), 1.0);
+    let snap = app.a11y_snapshot();
+    assert_eq!(
+        snap.node(left_id).unwrap().bounds,
+        Rect::new(0.0, 0.0, 100.0, 100.0)
+    );
+    assert_eq!(
+        snap.node(right_id).unwrap().bounds,
+        Rect::new(100.0, 0.0, 200.0, 100.0)
+    );
+}
+
+#[test]
+fn padding_and_gap_apply_to_row_and_column() {
+    let mut ids = NodeIdMap::new();
+    let (a, b, c) = (
+        ids.id_for_key(A11yKey::widget("a")),
+        ids.id_for_key(A11yKey::widget("b")),
+        ids.id_for_key(A11yKey::widget("c")),
+    );
+    let row = Row::new()
+        .padding(Padding::xy(10.0, 6.0))
+        .gap(20.0)
+        .push_flex(1.0, TestBox::fill(a, "A"))
+        .push_flex(2.0, TestBox::fill(b, "B"));
+    let col = Column::new()
+        .padding(Padding::all(12.0))
+        .gap(8.0)
+        .push(TestBox::fixed(c, "Header", Size::new(400.0, 40.0)))
+        .push_flex(1.0, row);
+    let mut app = App::with_id_map(Box::new(col), Theme::light(), ids);
+    app.resize(Size::new(364.0, 200.0), 1.0);
+    let snap = app.a11y_snapshot();
+    assert_eq!(
+        snap.node(c).unwrap().bounds,
+        Rect::new(12.0, 12.0, 340.0, 40.0)
+    );
+    assert_eq!(
+        snap.node(a).unwrap().bounds,
+        Rect::new(22.0, 66.0, 100.0, 116.0)
+    );
+    assert_eq!(
+        snap.node(b).unwrap().bounds,
+        Rect::new(142.0, 66.0, 200.0, 116.0)
+    );
+}
+
+#[test]
+fn cross_alignment_positions_children_in_row_and_column() {
+    let mut ids = NodeIdMap::new();
+    let (a, b) = (
+        ids.id_for_key(A11yKey::widget("a")),
+        ids.id_for_key(A11yKey::widget("b")),
+    );
+    let row = Row::new()
+        .align(CrossAlign::Center)
+        .push(TestBox::fixed(a, "Short", Size::new(40.0, 20.0)))
+        .push(TestBox::fixed(b, "Tall", Size::new(40.0, 60.0)));
+    let mut app = App::with_id_map(Box::new(row), Theme::light(), ids);
+    app.resize(Size::new(200.0, 100.0), 1.0);
+    assert_eq!(
+        app.a11y_snapshot().node(a).unwrap().bounds,
+        Rect::new(0.0, 20.0, 40.0, 20.0)
+    );
+
+    let mut ids2 = NodeIdMap::new();
+    let c = ids2.id_for_key(A11yKey::widget("c"));
+    let col = Column::new()
+        .align(CrossAlign::End)
+        .push(TestBox::fixed(c, "Narrow", Size::new(50.0, 20.0)))
+        .push(TestBox::fixed(
+            NodeId::next(),
+            "Wide",
+            Size::new(100.0, 20.0),
+        ));
+    let mut app2 = App::with_id_map(Box::new(col), Theme::light(), ids2);
+    app2.resize(Size::new(200.0, 100.0), 1.0);
+    assert_eq!(app2.a11y_snapshot().node(c).unwrap().bounds.x, 50.0);
+}
+
+#[test]
+fn resizing_re_lays_out_the_tree_and_scales_the_canvas() {
+    let mut ids = NodeIdMap::new();
+    let (left, right) = (
+        ids.id_for_key(A11yKey::widget("l")),
+        ids.id_for_key(A11yKey::widget("r")),
+    );
+    let row = Row::new()
+        .push_flex(1.0, TestBox::fill(left, "Left"))
+        .push_flex(2.0, TestBox::fill(right, "Right"));
+    let mut app = App::with_id_map(Box::new(row), Theme::light(), ids);
+
+    app.resize(Size::new(300.0, 100.0), 1.0);
+    assert_eq!(app.a11y_snapshot().node(right).unwrap().bounds.w, 200.0);
+    assert_eq!((app.render().width(), app.render().height()), (300, 100));
+
+    app.resize(Size::new(600.0, 200.0), 2.0);
+    assert_eq!(
+        app.a11y_snapshot().node(left).unwrap().bounds,
+        Rect::new(0.0, 0.0, 200.0, 200.0)
+    );
+    assert_eq!((app.render().width(), app.render().height()), (1200, 400));
+
+    app.resize(Size::new(300.0, 100.0), 1.5);
+    assert_eq!((app.render().width(), app.render().height()), (450, 150));
+}
+
+#[test]
+fn pointer_translation_capture_effects_and_text_painting_work() {
+    let mut ids = NodeIdMap::new();
+    let probe_id = ids.id_for_key(A11yKey::widget("probe"));
+    let points = Rc::new(RefCell::new(Vec::new()));
+    let col = Column::new()
+        .padding(Padding::all(20.0))
+        .push(PointerProbe::new(
+            probe_id,
+            Size::new(80.0, 32.0),
+            points.clone(),
+        ));
+    let mut app = App::with_id_map(Box::new(col), Theme::light(), ids);
+    app.resize(Size::new(200.0, 120.0), 2.0);
+    let fx = app.handle(Event::MouseDown {
+        at: Point::new(25.0, 26.0),
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+        clicks: 1,
+    });
+    assert!(fx.contains(&AppEffect::SetCursor(Cursor::Pointer)));
+    assert!(fx.contains(&AppEffect::Clipboard("copied".into())));
+    app.handle(Event::MouseMove {
+        at: Point::new(150.0, 90.0),
+        mods: Mods::NONE,
+    });
+    app.handle(Event::MouseUp {
+        at: Point::new(150.0, 90.0),
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+    });
+    assert_eq!(
+        *points.borrow(),
+        vec![
+            Point::new(5.0, 6.0),
+            Point::new(130.0, 70.0),
+            Point::new(130.0, 70.0)
+        ]
+    );
+    let menu_fx = app.handle(Event::MouseDown {
+        at: Point::new(28.0, 30.0),
+        button: MouseButton::Right,
+        mods: Mods::NONE,
+        clicks: 1,
+    });
+    assert!(menu_fx.contains(&AppEffect::ShowMenu(
+        MenuSpec {
+            items: vec![MenuEntry::Separator]
+        },
+        Point::new(28.0, 30.0),
+    )));
+    let canvas = app.render();
+    assert!(canvas.pixels().contains(&0xFF10_2F3B));
+}
+
+#[test]
+fn hostile_sizes_and_scales_never_panic() {
+    let row = Row::new()
+        .gap(-5.0)
+        .padding(Padding::all(f32::NAN))
+        .push_flex(f32::NAN, TestBox::fill(NodeId::next(), "A"))
+        .push_flex(-1.0, TestBox::fill(NodeId::next(), "B"));
+    let mut app = App::new(Box::new(row), Theme::light());
+    for (size, scale) in [
+        (Size::ZERO, 1.0),
+        (Size::new(-10.0, 50.0), 1.0),
+        (Size::new(f32::NAN, 100.0), 2.0),
+        (Size::new(100.0, 100.0), 0.0),
+        (Size::new(100.0, 100.0), f32::INFINITY),
+    ] {
+        app.resize(size, scale);
+        let canvas = app.render();
+        assert!(canvas.width() >= 1 && canvas.height() >= 1);
+    }
+}

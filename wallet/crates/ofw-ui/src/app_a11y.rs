@@ -1,0 +1,178 @@
+//! This module normalizes accessibility snapshots, enforces modal isolation and checks action
+//! eligibility for [`crate::App`].
+
+use std::collections::HashSet;
+
+use crate::access::{
+    A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap, Role,
+    States,
+};
+use crate::geometry::{Point, Rect, Size};
+use crate::widget::Widget;
+
+const WINDOW_KEY: &str = "window";
+
+pub(crate) fn build_raw_snapshot(
+    root: &dyn Widget,
+    id_map: &mut NodeIdMap,
+    title: &str,
+    size: Size,
+    revision: u64,
+) -> A11ySnapshot {
+    let mut builder = A11yBuilder::new(id_map);
+    let _ = root.build_a11y(&mut builder);
+    let mut nodes = builder.finish();
+    let root_id = ensure_window_root(&mut nodes, id_map, title, size);
+    apply_modal_isolation(&mut nodes);
+    strip_blocked_actions(&mut nodes);
+    A11ySnapshot {
+        revision,
+        root: root_id,
+        nodes,
+        focus: None,
+        active_descendant: None,
+        events: Vec::new(),
+    }
+}
+
+fn ensure_window_root(
+    nodes: &mut Vec<A11yNode>,
+    id_map: &mut NodeIdMap,
+    title: &str,
+    size: Size,
+) -> NodeId {
+    let top_level: Vec<NodeId> = nodes
+        .iter()
+        .filter(|node| node.parent.is_none())
+        .map(|node| node.id)
+        .collect();
+    if top_level.len() == 1 && nodes.first().is_some_and(|n| n.role == Role::Window) {
+        return top_level[0];
+    }
+    let win_id = id_map.id_for_key(A11yKey::widget(WINDOW_KEY));
+    let mut window = A11yNode::new(
+        win_id,
+        Role::Window,
+        title,
+        Rect::from_origin_size(Point::ZERO, size),
+    );
+    window.children = top_level;
+    for node in nodes.iter_mut().filter(|node| node.parent.is_none()) {
+        node.parent = Some(win_id);
+    }
+    nodes.insert(0, window);
+    win_id
+}
+
+fn apply_modal_isolation(nodes: &mut [A11yNode]) {
+    let Some(modal_id) = nodes
+        .iter()
+        .rev()
+        .find(|node| node.states.contains(States::MODAL))
+        .map(|node| node.id)
+    else {
+        return;
+    };
+    let mut exposed = collect_subtree(nodes, modal_id);
+    collect_ancestors(nodes, modal_id, &mut exposed);
+    for node in nodes.iter_mut() {
+        if !exposed.contains(&node.id) {
+            node.states.insert(States::INACCESSIBLE);
+        }
+    }
+}
+
+fn collect_ancestors(nodes: &[A11yNode], start: NodeId, out: &mut HashSet<NodeId>) {
+    let mut cursor = nodes.iter().find(|n| n.id == start).and_then(|n| n.parent);
+    while let Some(parent_id) = cursor {
+        out.insert(parent_id);
+        cursor = nodes
+            .iter()
+            .find(|n| n.id == parent_id)
+            .and_then(|n| n.parent);
+    }
+}
+
+fn collect_subtree(nodes: &[A11yNode], root_id: NodeId) -> HashSet<NodeId> {
+    let mut visited = HashSet::new();
+    let mut stack = vec![root_id];
+    while let Some(id) = stack.pop() {
+        if visited.insert(id) {
+            if let Some(node) = nodes.iter().find(|n| n.id == id) {
+                stack.extend(node.children.iter().copied());
+            }
+        }
+    }
+    visited
+}
+
+fn strip_blocked_actions(nodes: &mut [A11yNode]) {
+    for node in nodes.iter_mut() {
+        if node.states.contains(States::DISABLED) || node.states.contains(States::INACCESSIBLE) {
+            node.actions.clear();
+        }
+    }
+}
+
+pub(crate) fn apply_focus_to_snapshot(snapshot: &mut A11ySnapshot, focus: Option<NodeId>) {
+    for node in &mut snapshot.nodes {
+        node.states.remove(States::FOCUSED);
+    }
+    let valid_focus = focus.filter(|&id| {
+        snapshot.node(id).is_some_and(|node| {
+            !node.states.contains(States::DISABLED) && !node.states.contains(States::INACCESSIBLE)
+        })
+    });
+    snapshot.focus = valid_focus;
+    snapshot.active_descendant = valid_focus
+        .and_then(|id| snapshot.node(id))
+        .and_then(|node| node.relations.active_descendant)
+        .filter(|&id| {
+            snapshot
+                .node(id)
+                .is_some_and(|node| !node.states.contains(States::INACCESSIBLE))
+        });
+    if let Some(id) = valid_focus {
+        if let Some(node) = snapshot.nodes.iter_mut().find(|n| n.id == id) {
+            node.states.insert(States::FOCUSED);
+        }
+    }
+}
+
+pub(crate) fn check_a11y_gate(
+    snapshot: &A11ySnapshot,
+    id: NodeId,
+    action: &A11yAction,
+) -> Option<A11yResult> {
+    let Some(node) = snapshot.node(id) else {
+        return Some(A11yResult::Unsupported);
+    };
+    if node.states.contains(States::DISABLED) || node.states.contains(States::INACCESSIBLE) {
+        return Some(A11yResult::Rejected);
+    }
+    if !node.actions.supports(action) && !is_text_selection(node, action) {
+        return Some(A11yResult::Unsupported);
+    }
+    if is_text_mutation(action) && node.states.contains(States::READ_ONLY) {
+        return Some(A11yResult::Rejected);
+    }
+    None
+}
+
+fn is_text_selection(node: &A11yNode, action: &A11yAction) -> bool {
+    node.text.is_some()
+        && matches!(
+            action,
+            A11yAction::SetCaret(_) | A11yAction::SetSelection(_, _)
+        )
+}
+
+fn is_text_mutation(action: &A11yAction) -> bool {
+    matches!(
+        action,
+        A11yAction::SetText
+            | A11yAction::InsertText { .. }
+            | A11yAction::ReplaceText { .. }
+            | A11yAction::DeleteText { .. }
+    )
+}

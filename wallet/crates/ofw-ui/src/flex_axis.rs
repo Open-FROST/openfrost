@@ -1,0 +1,82 @@
+//! This module holds the layout axis projections and small helpers used by [`crate::flex`].
+
+use crate::event::Event;
+use crate::geometry::{Padding, Point, Rect, Size};
+use crate::layout::CrossAlign;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Axis {
+    Horizontal,
+    Vertical,
+}
+
+impl Axis {
+    pub(crate) fn main(self, s: Size) -> f32 {
+        match self {
+            Axis::Horizontal => s.w,
+            Axis::Vertical => s.h,
+        }
+    }
+
+    pub(crate) fn cross(self, s: Size) -> f32 {
+        match self {
+            Axis::Horizontal => s.h,
+            Axis::Vertical => s.w,
+        }
+    }
+
+    pub(crate) fn size(self, main: f32, cross: f32) -> Size {
+        match self {
+            Axis::Horizontal => Size::new(main, cross),
+            Axis::Vertical => Size::new(cross, main),
+        }
+    }
+
+    pub(crate) fn rect(self, main_pos: f32, cross_pos: f32, main_len: f32, cross_len: f32) -> Rect {
+        match self {
+            Axis::Horizontal => Rect::new(main_pos, cross_pos, main_len, cross_len),
+            Axis::Vertical => Rect::new(cross_pos, main_pos, cross_len, main_len),
+        }
+    }
+
+    pub(crate) fn pad_start(self, p: Padding) -> (f32, f32) {
+        match self {
+            Axis::Horizontal => (p.left, p.top),
+            Axis::Vertical => (p.top, p.left),
+        }
+    }
+
+    pub(crate) fn pad_total(self, p: Padding) -> (f32, f32) {
+        match self {
+            Axis::Horizontal => (p.horizontal(), p.vertical()),
+            Axis::Vertical => (p.vertical(), p.horizontal()),
+        }
+    }
+}
+
+pub(crate) fn resolved_cross(align: CrossAlign, axis: Axis, inner: f32, sizes: &[Size]) -> f32 {
+    let max_cross = sizes.iter().map(|s| axis.cross(*s)).fold(0.0_f32, f32::max);
+    if align == CrossAlign::Stretch {
+        inner.max(max_cross)
+    } else {
+        max_cross
+    }
+}
+
+pub(crate) fn cross_offset(align: CrossAlign, space: f32, child: f32) -> f32 {
+    match align {
+        CrossAlign::Start | CrossAlign::Stretch => 0.0,
+        CrossAlign::Center => ((space - child) * 0.5).max(0.0),
+        CrossAlign::End => (space - child).max(0.0),
+    }
+}
+
+pub(crate) fn event_point(ev: &Event) -> Option<Point> {
+    match ev {
+        Event::MouseDown { at, .. }
+        | Event::MouseUp { at, .. }
+        | Event::MouseMove { at, .. }
+        | Event::Scroll { at, .. } => Some(*at),
+        _ => None,
+    }
+}

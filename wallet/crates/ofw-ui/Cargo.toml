@@ -1,0 +1,11 @@
+[package]
+name = "ofw-ui"
+description = "Lays out widgets, tracks focus, paints frames and builds the accessibility tree"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ofw-font = { path = "../ofw-font" }
+ofw-raster = { path = "../ofw-raster" }

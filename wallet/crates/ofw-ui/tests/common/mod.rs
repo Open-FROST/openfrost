@@ -1,0 +1,17 @@
+//! Shared test widgets for `ofw-ui` integration tests.
+
+#![allow(dead_code, unused_imports)]
+
+pub mod box_widget;
+pub mod button;
+pub mod field;
+pub mod list;
+pub mod modal;
+pub mod probe;
+
+pub use box_widget::TestBox;
+pub use button::TestButton;
+pub use field::TestField;
+pub use list::{CompositeList, EscHandler};
+pub use modal::ModalOverlay;
+pub use probe::PointerProbe;
