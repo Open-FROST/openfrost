@@ -19,7 +19,6 @@ fn key_down(key: Key) -> Event {
 
 fn build_golden_app() -> (App, NodeId, NodeId) {
     let mut ids = NodeIdMap::new();
-    let _win = ids.id_for_key(A11yKey::widget("window"));
     let main_id = ids.id_for_key(A11yKey::widget("main"));
     let b1 = ids.id_for_key(A11yKey::widget("sign"));
     let b2 = ids.id_for_key(A11yKey::widget("cancel"));

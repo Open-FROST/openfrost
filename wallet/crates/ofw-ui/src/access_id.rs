@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const DYNAMIC_ID_BASE: u64 = 1 << 48;
 /// Persistent map identifiers start at one so zero is never a valid node identifier.
 const FIRST_MAP_ID: u64 = 1;
-const WINDOW_KEY: &str = "window";
 
 static NEXT_DYNAMIC_ID: AtomicU64 = AtomicU64::new(DYNAMIC_ID_BASE);
 
@@ -226,30 +225,15 @@ impl NodeIdMap {
         self.alias_reverse.get(&live).copied().unwrap_or(live)
     }
 
+    /// `window_root_id` gives the synthetic window root its id. The id belongs to no key, so an
+    /// application key can never turn the window into another node.
     pub(crate) fn window_root_id(&mut self, used: &HashSet<NodeId>) -> NodeId {
         if let Some(id) = self.synthetic_window {
             if !used.contains(&id) && !self.retired.contains_key(&id) {
                 return id;
             }
         }
-        let win_key = A11yKey::widget(WINDOW_KEY);
-        let mapped = self
-            .active
-            .get(&win_key)
-            .or_else(|| self.released.get(&win_key))
-            .copied();
-        let id = match mapped {
-            Some(id) if !used.contains(&id) && !self.retired.contains_key(&id) => {
-                self.id_for_key(win_key)
-            }
-            None => {
-                let fresh = self.allocate_uncolliding(used);
-                self.active.insert(win_key.clone(), fresh);
-                self.reverse.insert(fresh, win_key);
-                fresh
-            }
-            Some(_) => self.allocate_uncolliding(used),
-        };
+        let id = self.allocate_uncolliding(used);
         self.synthetic_window = Some(id);
         id
     }

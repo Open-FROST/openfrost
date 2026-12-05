@@ -8,7 +8,8 @@ use std::rc::Rc;
 
 use common::{CompositeList, ModalOverlay, Pinger, TestBox, TestButton};
 use ofw_ui::{
-    A11yEvent, A11yKey, A11ySnapshot, App, Event, Key, Mods, NodeId, NodeIdMap, Size, Theme,
+    A11yEvent, A11yKey, A11ySnapshot, App, Column, Event, Key, Mods, NodeId, NodeIdMap, Role, Size,
+    Theme,
 };
 
 fn key_down(key: Key) -> Event {
@@ -92,6 +93,27 @@ fn explicit_events_from_a_returning_widget_name_its_live_alias() {
         live,
         "a rebuild through the key keeps the published identity"
     );
+}
+
+#[test]
+fn the_synthetic_window_keeps_out_of_the_application_keys() {
+    let mut app = App::new(
+        Box::new(TestBox::fill(NodeId::next(), "Body")),
+        Theme::light(),
+    );
+    let window = app.a11y_snapshot().root;
+    let main_id = app.id_for_key(A11yKey::widget("window"));
+    assert_ne!(main_id, window);
+
+    let main = Column::new()
+        .with_id(main_id)
+        .with_a11y(Role::Main, "Workspace")
+        .push(TestBox::fill(NodeId::next(), "Body"));
+    app.set_root(Box::new(main));
+    let snap = app.a11y_snapshot();
+    assert_eq!(snap.root, window);
+    assert_eq!(snap.node(window).unwrap().role, Role::Window);
+    assert_bridge_contract(&snap);
 }
 
 #[test]

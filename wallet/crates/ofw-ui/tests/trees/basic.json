@@ -1,13 +1,13 @@
 {
   "revision": 4,
-  "root": 1,
-  "focus": 3,
+  "root": 6,
+  "focus": 2,
   "active_descendant": null,
   "nodes": [
     {
-      "id": 1,
+      "id": 6,
       "parent": null,
-      "children": [2],
+      "children": [1],
       "role": "Window",
       "name": "Wallet",
       "states": [],
@@ -22,9 +22,9 @@
       }
     },
     {
-      "id": 2,
-      "parent": 1,
-      "children": [3, 4, 5],
+      "id": 1,
+      "parent": 6,
+      "children": [2, 3, 4],
       "role": "Main",
       "name": "Workspace",
       "states": [],
@@ -39,8 +39,8 @@
       }
     },
     {
-      "id": 3,
-      "parent": 2,
+      "id": 2,
+      "parent": 1,
       "children": [],
       "role": "Button",
       "name": "Sign",
@@ -56,8 +56,8 @@
       }
     },
     {
-      "id": 4,
-      "parent": 2,
+      "id": 3,
+      "parent": 1,
       "children": [],
       "role": "Button",
       "name": "Cancel",
@@ -73,8 +73,8 @@
       }
     },
     {
-      "id": 5,
-      "parent": 2,
+      "id": 4,
+      "parent": 1,
       "children": [],
       "role": "TextField",
       "name": "Memo",
@@ -102,11 +102,11 @@
   "events": [
     {
       "kind": "name_changed",
-      "id": 1
+      "id": 6
     },
     {
       "kind": "focus_changed",
-      "id": 3
+      "id": 2
     }
   ]
 }
