@@ -24,6 +24,11 @@ of their own, listed under [Wallet](#wallet).
   confirmed on the laptop, inert app text, a port picker that remembers its port, and a lock
   button and an idle lock. It is tested against the app's `UsbSerialManager` over an in-memory
   line, and screen by screen with `egui_kittest`.
+- **The Nostr coordination spec.** [protocol/nostr-coordination.md](protocol/nostr-coordination.md)
+  is Draft 0.1 of the open spec for coordinators that share a wallet over Nostr
+  ([decision 24](decisions.md#24-openfrost-hosts-the-open-nostr-coordination-spec)). It stays
+  wire-compatible with Frostsnap's implementation, and
+  [protocol/vectors/](protocol/vectors/README.md) holds its wire vectors.
 
 ## Next
 
@@ -37,10 +42,9 @@ of their own, listed under [Wallet](#wallet).
   and macOS.
 - **8b and 8c.** Add the offline envelope and files, then QR codes both ways
   ([design/laptop-signer.md](design/laptop-signer.md#phases)).
-- **Remote signing over Nostr.** Adopt frostsnap's Nostr coordination protocol
-  ([decision 24](decisions.md#24-remote-signing-uses-frostsnaps-nostr-coordination-protocol))
-  once frostsnap's Nostr hardening lands upstream. Then test a 2-of-3 wallet with one OpenFROST
-  signer and two Frostsnap devices on separate machines, signing on signet.
+- **Remote signing over Nostr.** Test a 2-of-3 wallet with one OpenFROST signer and two
+  Frostsnap devices on separate machines, signing on signet, with the coordinators speaking the
+  [Nostr Coordination Protocol](protocol/nostr-coordination.md).
 
 ## Wallet
 

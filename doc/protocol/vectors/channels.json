@@ -1,0 +1,114 @@
+{
+  "source": {
+    "repository": "https://github.com/frostsnap/frostsnap",
+    "pull_request": 707,
+    "commit": "3b9075b368fcfeaac7064ab926955c40c23746dd"
+  },
+  "signing_channel": {
+    "name": "Signing channel from an access structure id",
+    "access_structure_id": "4242424242424242424242424242424242424242424242424242424242424242",
+    "channel_secret": "84d58cf23317d632fe913e68b7a00efa",
+    "channel_id": "1313de94eb60f7f5b4958b5d213217e3f385d6a7763921ec58248b47559a4af2",
+    "shared_secret": "ecd65643e33beb64b70f3d8560dbd517ee90a861c560c3400752a6bc2f9f2fc1",
+    "source": "frostsnap_nostr/src/channel.rs, channel_keys_from_access_structure_id_are_pinned",
+    "note": "The test pins channel_id and shared_secret. No test pins channel_secret."
+  },
+  "lobbies": [
+    {
+      "name": "Lobby with secret 5c…5c and host 1·G",
+      "channel_secret": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+      "host": "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+      "channel_id": "02e0d3ec50a8d6bb31fba6d2dfd4100c9172109c71d698c4c8699feed2f638f1",
+      "shared_secret": "179fce87464370ca0714a787e5ce7d35660413b8d20fdd7a1f4b15cf505f1102",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, lobby_channel_keys_and_invite_links_are_pinned, and frostsnap_nostr/src/channel.rs, lobby_channel_keys_are_pinned"
+    },
+    {
+      "name": "Lobby with secret 42…42 and host 1·G",
+      "channel_secret": "42424242424242424242424242424242",
+      "host": "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+      "channel_id": "14f9dae107979d309859cb1e698c130f37c96d433db40f6a9a3dce2eac48fac9",
+      "shared_secret": "69577eaf99853243799afe24d585c3a7c8f02a751cae92eb1931e2e6ed0345e3",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, lobby_channel_keys_and_invite_links_are_pinned, and frostsnap_nostr/src/channel.rs, lobby_channel_keys_are_pinned"
+    }
+  ],
+  "links": [
+    {
+      "name": "Keygen lobby",
+      "link": "frostsnap://keygen/5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c/79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+      "channel_secret": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+      "host": "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+      "length": 116,
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, lobby_channel_keys_and_invite_links_are_pinned"
+    },
+    {
+      "name": "Signing channel",
+      "link": "frostsnap://channel/5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c/3131313131313131313131313131313131313131313131313131313131313131",
+      "channel_secret": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+      "creation_event_id": "3131313131313131313131313131313131313131313131313131313131313131",
+      "length": 117,
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, lobby_channel_keys_and_invite_links_are_pinned"
+    },
+    {
+      "name": "Recovery lobby",
+      "link": "frostsnap://recovery/5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c/79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+      "channel_secret": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+      "host": "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+      "length": 118,
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, lobby_channel_keys_and_invite_links_are_pinned"
+    },
+    {
+      "name": "Keygen lobby in upper-case hex",
+      "link": "frostsnap://keygen/5C5C5C5C5C5C5C5C5C5C5C5C5C5C5C5C/79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798",
+      "channel_secret": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+      "host": "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+      "note": "Hex is case-insensitive. Emitters write lower case.",
+      "source": "frostsnap_nostr/src/channel.rs, lobby_links_round_trip_and_reject_legacy_off_curve_and_trailing"
+    }
+  ],
+  "rejected_links": [
+    {
+      "name": "Keygen link with the secret only",
+      "link": "frostsnap://keygen/5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+      "reason": "legacy",
+      "source": "frostsnap_nostr/src/channel.rs, lobby_links_round_trip_and_reject_legacy_off_curve_and_trailing"
+    },
+    {
+      "name": "Signing channel link with the secret only",
+      "link": "frostsnap://channel/5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+      "reason": "legacy",
+      "source": "frostsnap_nostr/src/channel.rs, wallet_link_round_trips_the_creation_event_id"
+    },
+    {
+      "name": "Host that isn't a point",
+      "link": "frostsnap://keygen/5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c/1111111111111111111111111111111111111111111111111111111111111111",
+      "reason": "not a point",
+      "source": "frostsnap_nostr/src/channel.rs, lobby_links_round_trip_and_reject_legacy_off_curve_and_trailing"
+    },
+    {
+      "name": "Text after the host",
+      "link": "frostsnap://keygen/5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c/79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798/x",
+      "reason": "bad hex or length",
+      "source": "frostsnap_nostr/src/channel.rs, lobby_links_round_trip_and_reject_legacy_off_curve_and_trailing"
+    },
+    {
+      "name": "Recovery link given to the keygen parser",
+      "link": "frostsnap://recovery/5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c/79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+      "reason": "wrong prefix",
+      "parser": "keygen",
+      "source": "frostsnap_nostr/src/channel.rs, lobby_links_round_trip_and_reject_legacy_off_curve_and_trailing"
+    },
+    {
+      "name": "Signing channel link with the keygen scheme",
+      "link": "frostsnap://keygen/5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c/3131313131313131313131313131313131313131313131313131313131313131",
+      "reason": "wrong prefix",
+      "parser": "channel",
+      "source": "frostsnap_nostr/src/channel.rs, wallet_link_round_trips_the_creation_event_id"
+    },
+    {
+      "name": "Secret one byte short",
+      "link": "frostsnap://keygen/5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c/79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+      "reason": "bad length",
+      "source": "frostsnap_nostr/src/channel.rs, lobby_links_round_trip_and_reject_legacy_off_curve_and_trailing"
+    }
+  ]
+}

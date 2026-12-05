@@ -1,0 +1,27 @@
+{
+  "source": {
+    "repository": "https://github.com/frostsnap/frostsnap",
+    "pull_request": 707,
+    "commit": "3b9075b368fcfeaac7064ab926955c40c23746dd"
+  },
+  "vectors": [
+    {
+      "name": "PublicKey as JSON",
+      "type": "PublicKey",
+      "json": "\"1111111111111111111111111111111111111111111111111111111111111111\"",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, public_key_and_event_id_wire_encodings_are_pinned"
+    },
+    {
+      "name": "NostrProfile with a name only",
+      "type": "NostrProfile",
+      "json": "{\"name\":\"alice\"}",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, nostr_profile_json_wire_encodings_are_pinned"
+    },
+    {
+      "name": "NostrProfile with every field",
+      "type": "NostrProfile",
+      "json": "{\"pubkey\":\"abababababababababababababababababababababababababababababababab\",\"name\":\"alice\",\"display_name\":\"Alice\",\"about\":\"Signer\",\"picture\":\"https://example.invalid/a.png\",\"banner\":\"https://example.invalid/b.png\",\"nip05\":\"alice@example.invalid\",\"website\":\"https://example.invalid\"}",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, nostr_profile_json_wire_encodings_are_pinned"
+    }
+  ]
+}

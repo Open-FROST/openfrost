@@ -162,17 +162,28 @@ shows hidden and control characters as `◊`, which has a glyph in every family.
 only one combining mark per character, because egui draws a pile of them far outside the text's
 box, over the lines around the text.
 
-## 24. Remote signing uses frostsnap's Nostr coordination protocol
+## 24. OpenFROST hosts the open Nostr coordination spec
 
 Separated signers coordinate through their coordinator apps, and the apps carry messages over
-Nostr relays. OpenFROST adopts frostsnap's protocol for that link instead of writing a new
-protocol. frostsnap is MIT like OpenFROST, frostsnap#715 documents the wire format, and
-frostsnap#707 pins the format with test vectors, so a second coordinator can implement the
-protocol from the spec. Signers don't change, because each signer still talks to its own
-coordinator over USB and only the coordinator speaks Nostr. FROSTR's Bifrost protocol was the
-other candidate. It splits keys with a trusted dealer and reuses nonces on a retry, and it's
-still alpha software. Adoption waits on the hardening now in progress upstream, including a wire
-change that lets joiners authenticate the host.
+Nostr relays. OpenFROST hosts the open spec for that link, the
+[Nostr Coordination Protocol](protocol/nostr-coordination.md), as a draft standard for many
+manufacturers. The spec stays wire-compatible with Frostsnap's implementation, so a Frostsnap app
+at one site and another manufacturer's coordinator at another site can share one wallet.
+Frostsnap designed the protocol, and its code is MIT like OpenFROST's. Signers don't change,
+because each signer still talks to its own coordinator over USB and only the coordinator speaks
+Nostr.
+
+**History.** The decision first read "Remote signing uses frostsnap's Nostr coordination
+protocol". OpenFROST adopted frostsnap's protocol instead of writing a new one, because
+frostsnap#715 documents the wire format and frostsnap#707 pins the format with test vectors, so a
+second coordinator can implement the protocol from the spec. FROSTR's Bifrost protocol was the
+other candidate. It splits keys with a trusted dealer and reuses nonces on a retry, and it's still
+alpha software. Adoption was to wait for frostsnap's Nostr hardening to land upstream, including a
+wire change that lets joiners authenticate the host. That hardening is now in frostsnap#719, with
+host-bound lobby links and pinned wallet links. The decision changed so that coordinators from
+other manufacturers have a written, versioned spec of their own to follow, with Frostsnap's
+implementation as the target for compatibility. Draft 0.1 of the spec matches frostsnap#719, as
+the spec's compatibility section explains.
 
 ## 25. The wallet has no third-party code beyond three named exceptions
 

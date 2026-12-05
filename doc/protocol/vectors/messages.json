@@ -1,0 +1,462 @@
+{
+  "source": {
+    "repository": "https://github.com/frostsnap/frostsnap",
+    "pull_request": 707,
+    "commit": "3b9075b368fcfeaac7064ab926955c40c23746dd"
+  },
+  "vectors": [
+    {
+      "name": "PublicKey",
+      "type": "PublicKey",
+      "value": "1111111111111111111111111111111111111111111111111111111111111111",
+      "hex": "1111111111111111111111111111111111111111111111111111111111111111",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, public_key_and_event_id_wire_encodings_are_pinned"
+    },
+    {
+      "name": "EventId",
+      "type": "EventId",
+      "value": "2222222222222222222222222222222222222222222222222222222222222222",
+      "hex": "2222222222222222222222222222222222222222222222222222222222222222",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, public_key_and_event_id_wire_encodings_are_pinned"
+    },
+    {
+      "name": "WireEventId",
+      "type": "WireEventId",
+      "value": "4141414141414141414141414141414141414141414141414141414141414141",
+      "hex": "4141414141414141414141414141414141414141414141414141414141414141",
+      "source": "frostsnap_nostr/src/signing/events.rs, signing_message_and_receive_address_wire_encodings_are_pinned"
+    },
+    {
+      "name": "ParticipantShares",
+      "type": "ParticipantShares",
+      "value": {
+        "pubkey": "1111111111111111111111111111111111111111111111111111111111111111",
+        "share_indices": [
+          1,
+          3
+        ]
+      },
+      "hex": "11111111111111111111111111111111111111111111111111111111111111110200000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000003",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, channel_init_data_and_participant_shares_wire_encodings_are_pinned"
+    },
+    {
+      "name": "ChannelInitData",
+      "type": "ChannelInitData",
+      "kind": 40,
+      "value": {
+        "key_name": "vault",
+        "purpose": {
+          "Bitcoin": "Bitcoin"
+        },
+        "root_shared_key": [
+          "02fe8d1eb1bcb3432b1db5833ff5f2226d9cb5e65cee430558c18ed3a3c86ce1af",
+          "025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc"
+        ],
+        "participants": [
+          {
+            "pubkey": "1111111111111111111111111111111111111111111111111111111111111111",
+            "share_indices": [
+              1,
+              3
+            ]
+          },
+          {
+            "pubkey": "2222222222222222222222222222222222222222222222222222222222222222",
+            "share_indices": [
+              2
+            ]
+          }
+        ]
+      },
+      "hex": "057661756c7401000202fe8d1eb1bcb3432b1db5833ff5f2226d9cb5e65cee430558c18ed3a3c86ce1af025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc02111111111111111111111111111111111111111111111111111111111111111102000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000032222222222222222222222222222222222222222222222222222222222222222010000000000000000000000000000000000000000000000000000000000000002",
+      "content": "BXZhdWx0AQACAv6NHrG8s0MrHbWDP/XyIm2cteZc7kMFWMGO06PIbOGvAly98GRuXbTqo5jzZfLqeg49QZt+AzDjnOkr3e3KxPm8AhERERERERERERERERERERERERERERERERERERERERERAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAg==",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, channel_init_data_and_participant_shares_wire_encodings_are_pinned"
+    },
+    {
+      "name": "LobbyChannelMetadata (Test)",
+      "type": "LobbyChannelMetadata",
+      "kind": 40,
+      "value": {
+        "key_name": "test-wallet",
+        "purpose": "Test"
+      },
+      "hex": "0b746573742d77616c6c657400",
+      "content": "C3Rlc3Qtd2FsbGV0AA==",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "LobbyChannelMetadata (Nostr)",
+      "type": "LobbyChannelMetadata",
+      "kind": 40,
+      "value": {
+        "key_name": "nostr-key",
+        "purpose": "Nostr"
+      },
+      "hex": "096e6f7374722d6b657902",
+      "content": "CW5vc3RyLWtleQI=",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "DeviceKind::Frostsnap",
+      "type": "DeviceKind",
+      "value": "Frostsnap",
+      "hex": "00",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "DeviceKind::AppKey",
+      "type": "DeviceKind",
+      "value": "AppKey",
+      "hex": "01",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "DeviceRegistration",
+      "type": "DeviceRegistration",
+      "value": {
+        "device_id": "020202020202020202020202020202020202020202020202020202020202020202",
+        "name": "alpha",
+        "kind": "Frostsnap"
+      },
+      "hex": "02020202020202020202020202020202020202020202020202020202020202020205616c70686100",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "SubchannelInvite",
+      "type": "SubchannelInvite",
+      "value": {
+        "recipient": "040404040404040404040404040404040404040404040404040404040404040404",
+        "ciphertext": "deadbeef"
+      },
+      "hex": "04040404040404040404040404040404040404040404040404040404040404040404deadbeef",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "KeygenLobbyMessage::Presence",
+      "type": "KeygenLobbyMessage",
+      "kind": 9002,
+      "value": "Presence",
+      "hex": "00",
+      "content": "AA==",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "KeygenLobbyMessage::Register",
+      "type": "KeygenLobbyMessage",
+      "kind": 9002,
+      "value": {
+        "Register": {
+          "devices": [
+            {
+              "device_id": "020202020202020202020202020202020202020202020202020202020202020202",
+              "name": "alpha",
+              "kind": "Frostsnap"
+            },
+            {
+              "device_id": "030303030303030303030303030303030303030303030303030303030303030303",
+              "name": "beta",
+              "kind": "AppKey"
+            }
+          ]
+        }
+      },
+      "hex": "010202020202020202020202020202020202020202020202020202020202020202020205616c70686100030303030303030303030303030303030303030303030303030303030303030303046265746101",
+      "content": "AQICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIFYWxwaGEAAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDBGJldGEB",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "KeygenLobbyMessage::StartKeygen",
+      "type": "KeygenLobbyMessage",
+      "kind": 9002,
+      "value": {
+        "StartKeygen": {
+          "invites": [
+            {
+              "recipient": "040404040404040404040404040404040404040404040404040404040404040404",
+              "ciphertext": "deadbeef"
+            },
+            {
+              "recipient": "050505050505050505050505050505050505050505050505050505050505050505",
+              "ciphertext": "cafe"
+            }
+          ],
+          "threshold": 2
+        }
+      },
+      "hex": "020204040404040404040404040404040404040404040404040404040404040404040404deadbeef05050505050505050505050505050505050505050505050505050505050505050502cafe02",
+      "content": "AgIEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE3q2+7wUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQLK/gI=",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "KeygenLobbyMessage::Leave",
+      "type": "KeygenLobbyMessage",
+      "kind": 9002,
+      "value": "Leave",
+      "hex": "03",
+      "content": "Aw==",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "KeygenLobbyMessage::CancelLobby",
+      "type": "KeygenLobbyMessage",
+      "kind": 9002,
+      "value": "CancelLobby",
+      "hex": "04",
+      "content": "BA==",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "KeygenLobbyMessage::AckKeygen",
+      "type": "KeygenLobbyMessage",
+      "kind": 9002,
+      "value": "AckKeygen",
+      "hex": "05",
+      "content": "BQ==",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "KeygenProtocolMessage (Input)",
+      "type": "KeygenProtocolMessage",
+      "kind": 9002,
+      "value": {
+        "from": "03774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb",
+        "payload": {
+          "Input": {
+            "com": [
+              "02acb26e3731c3d2c76393fc4c0c91465c34481c9d2d30eaaffaedaba4641d31af"
+            ],
+            "pop": "4097f152c5b1b566f919c02b4ed2a77243475b73234cc2530032803eaf96122ca990a2f1059731de5ba74043c3a35293ee5d16ebae6e44b3ba21003780086891",
+            "encrypted_shares": [
+              "40c449bcf70b2061d7257113059450cbd8d7fc363aa1e0b36846ecebf3b52c02"
+            ],
+            "encryption_nonce": "02f8ed6924dd0500fff550b1c09834fbdea549e01dda23e4ed8ed59d26824eef24"
+          }
+        }
+      },
+      "hex": "03774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb000102acb26e3731c3d2c76393fc4c0c91465c34481c9d2d30eaaffaedaba4641d31af4097f152c5b1b566f919c02b4ed2a77243475b73234cc2530032803eaf96122ca990a2f1059731de5ba74043c3a35293ee5d16ebae6e44b3ba210037800868910140c449bcf70b2061d7257113059450cbd8d7fc363aa1e0b36846ecebf3b52c0202f8ed6924dd0500fff550b1c09834fbdea549e01dda23e4ed8ed59d26824eef24",
+      "content": "A3dK5/hYqUEeXvQka3DGWqxWSZgL5cF4kbvsF4ldoAjLAAECrLJuNzHD0sdjk/xMDJFGXDRIHJ0tMOqv+u2rpGQdMa9Al/FSxbG1ZvkZwCtO0qdyQ0dbcyNMwlMAMoA+r5YSLKmQovEFlzHeW6dAQ8OjUpPuXRbrrm5Es7ohADeACGiRAUDESbz3CyBh1yVxEwWUUMvY1/w2OqHgs2hG7OvztSwCAvjtaSTdBQD/9VCxwJg0+96lSeAd2iPk7Y7VnSaCTu8k",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_protocol_wire_encodings_are_pinned"
+    },
+    {
+      "name": "KeygenProtocolMessage (Certification)",
+      "type": "KeygenProtocolMessage",
+      "kind": 9002,
+      "value": {
+        "from": "03774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb",
+        "payload": {
+          "Certification": {
+            "gamma": "02b0aa8b1fd95b6d2297a15c93ced6931b0892928a217e8ef8ec403d338fcb319b",
+            "challenge": "c558e1914a2a362e7c1c46980c369866312e0726426fce2ac6faae28346fef82",
+            "response": "a0d84a45917f0ccadd16a15c29da05f0ed90529897c670f56cc45988b3cee7c2"
+          }
+        }
+      },
+      "hex": "03774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb0102b0aa8b1fd95b6d2297a15c93ced6931b0892928a217e8ef8ec403d338fcb319bc558e1914a2a362e7c1c46980c369866312e0726426fce2ac6faae28346fef82a0d84a45917f0ccadd16a15c29da05f0ed90529897c670f56cc45988b3cee7c2",
+      "content": "A3dK5/hYqUEeXvQka3DGWqxWSZgL5cF4kbvsF4ldoAjLAQKwqosf2VttIpehXJPO1pMbCJKSiiF+jvjsQD0zj8sxm8VY4ZFKKjYufBxGmAw2mGYxLgcmQm/OKsb6rig0b++CoNhKRZF/DMrdFqFcKdoF8O2QUpiXxnD1bMRZiLPO58I=",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_protocol_wire_encodings_are_pinned"
+    },
+    {
+      "name": "KeygenProtocolMessage (Ack)",
+      "type": "KeygenProtocolMessage",
+      "kind": 9002,
+      "value": {
+        "from": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc",
+        "payload": {
+          "Ack": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      },
+      "hex": "03421f5fc9a21065445c96fdb91c0c1e2f2431741c72713b4b99ddcb316f31e9fc02cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "content": "A0IfX8miEGVEXJb9uRwMHi8kMXQccnE7S5ndyzFvMen8AszMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, keygen_protocol_wire_encodings_are_pinned"
+    },
+    {
+      "name": "SigningMessage::Request",
+      "type": "SigningMessage",
+      "kind": 9001,
+      "value": {
+        "Request": {
+          "sign_task": {
+            "Test": {
+              "message": "approve payment"
+            }
+          },
+          "message": "please sign",
+          "randomness": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+        }
+      },
+      "hex": "00000f617070726f7665207061796d656e740b706c65617365207369676e5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+      "content": "AAAPYXBwcm92ZSBwYXltZW50C3BsZWFzZSBzaWduWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo=",
+      "source": "frostsnap_nostr/src/signing/events.rs, signing_message_and_receive_address_wire_encodings_are_pinned"
+    },
+    {
+      "name": "SigningMessage::Offer",
+      "type": "SigningMessage",
+      "kind": 9001,
+      "value": {
+        "Offer": {
+          "binonces": [
+            {
+              "share_index": 1,
+              "binonces": [
+                "03a0434d9e47f3c86235477c7b1ae6ae5d3442d49b1943c2b752a68e2a47e247c703774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb"
+              ]
+            }
+          ]
+        }
+      },
+      "hex": "010100000000000000000000000000000000000000000000000000000000000000010103a0434d9e47f3c86235477c7b1ae6ae5d3442d49b1943c2b752a68e2a47e247c703774ae7f858a9411e5ef4246b70c65aac5649980be5c17891bbec17895da008cb",
+      "content": "AQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEDoENNnkfzyGI1R3x7GuauXTRC1JsZQ8K3UqaOKkfiR8cDd0rn+FipQR5e9CRrcMZarFZJmAvlwXiRu+wXiV2gCMs=",
+      "source": "frostsnap_nostr/src/signing/events.rs, signing_message_and_receive_address_wire_encodings_are_pinned"
+    },
+    {
+      "name": "SigningMessage::Partial",
+      "type": "SigningMessage",
+      "kind": 9001,
+      "value": {
+        "Partial": {
+          "offer_subset": [
+            "4141414141414141414141414141414141414141414141414141414141414141",
+            "4242424242424242424242424242424242424242424242424242424242424242"
+          ],
+          "signature_shares": {
+            "share_index": 1,
+            "signature_shares": [
+              "000000000000000000000000000000000000000000000000000000000000000f"
+            ]
+          }
+        }
+      },
+      "hex": "020241414141414141414141414141414141414141414141414141414141414141414242424242424242424242424242424242424242424242424242424242424242000000000000000000000000000000000000000000000000000000000000000101000000000000000000000000000000000000000000000000000000000000000f",
+      "content": "AgJBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8=",
+      "source": "frostsnap_nostr/src/signing/events.rs, signing_message_and_receive_address_wire_encodings_are_pinned"
+    },
+    {
+      "name": "SigningMessage::Cancel",
+      "type": "SigningMessage",
+      "kind": 9001,
+      "value": "Cancel",
+      "hex": "03",
+      "content": "Aw==",
+      "source": "frostsnap_nostr/src/signing/events.rs, signing_message_and_receive_address_wire_encodings_are_pinned"
+    },
+    {
+      "name": "ReceiveAddressPayload",
+      "type": "ReceiveAddressPayload",
+      "kind": 7800,
+      "value": {
+        "derivation_index": 7,
+        "memo": "invoice-42"
+      },
+      "hex": "070a696e766f6963652d3432",
+      "content": "BwppbnZvaWNlLTQy",
+      "source": "frostsnap_nostr/src/signing/events.rs, signing_message_and_receive_address_wire_encodings_are_pinned"
+    },
+    {
+      "name": "RecoveryChannelMetadata (no hint)",
+      "type": "RecoveryChannelMetadata",
+      "kind": 40,
+      "value": {
+        "key_name": "recover-me",
+        "purpose": "Test",
+        "threshold_hint": null
+      },
+      "hex": "0a7265636f7665722d6d650000",
+      "content": "CnJlY292ZXItbWUAAA==",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, recovery_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "RecoveryChannelMetadata (hint 2)",
+      "type": "RecoveryChannelMetadata",
+      "kind": 40,
+      "value": {
+        "key_name": "vault",
+        "purpose": {
+          "Bitcoin": "Signet"
+        },
+        "threshold_hint": 2
+      },
+      "hex": "057661756c7401030102",
+      "content": "BXZhdWx0AQMBAg==",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, recovery_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "SharePost",
+      "type": "SharePost",
+      "value": {
+        "device_id": "060606060606060606060606060606060606060606060606060606060606060606",
+        "device_name": "backup-one",
+        "device_kind": "Frostsnap",
+        "share_image": {
+          "index": 1,
+          "image": "02fe8d1eb1bcb3432b1db5833ff5f2226d9cb5e65cee430558c18ed3a3c86ce1af"
+        },
+        "needs_consolidation": true
+      },
+      "hex": "0606060606060606060606060606060606060606060606060606060606060606060a6261636b75702d6f6e6500000000000000000000000000000000000000000000000000000000000000000102fe8d1eb1bcb3432b1db5833ff5f2226d9cb5e65cee430558c18ed3a3c86ce1af01",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, recovery_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "RecoveryLobbyMessage::Presence",
+      "type": "RecoveryLobbyMessage",
+      "kind": 9003,
+      "value": "Presence",
+      "hex": "00",
+      "content": "AA==",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, recovery_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "RecoveryLobbyMessage::Share",
+      "type": "RecoveryLobbyMessage",
+      "kind": 9003,
+      "value": {
+        "Share": {
+          "device_id": "060606060606060606060606060606060606060606060606060606060606060606",
+          "device_name": "backup-one",
+          "device_kind": "Frostsnap",
+          "share_image": {
+            "index": 1,
+            "image": "02fe8d1eb1bcb3432b1db5833ff5f2226d9cb5e65cee430558c18ed3a3c86ce1af"
+          },
+          "needs_consolidation": true
+        }
+      },
+      "hex": "010606060606060606060606060606060606060606060606060606060606060606060a6261636b75702d6f6e6500000000000000000000000000000000000000000000000000000000000000000102fe8d1eb1bcb3432b1db5833ff5f2226d9cb5e65cee430558c18ed3a3c86ce1af01",
+      "content": "AQYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgpiYWNrdXAtb25lAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAv6NHrG8s0MrHbWDP/XyIm2cteZc7kMFWMGO06PIbOGvAQ==",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, recovery_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "RecoveryLobbyMessage::Finish",
+      "type": "RecoveryLobbyMessage",
+      "kind": 9003,
+      "value": {
+        "Finish": {
+          "share_refs": [
+            "3131313131313131313131313131313131313131313131313131313131313131",
+            "3232323232323232323232323232323232323232323232323232323232323232"
+          ]
+        }
+      },
+      "hex": "020231313131313131313131313131313131313131313131313131313131313131313232323232323232323232323232323232323232323232323232323232323232",
+      "content": "AgIxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIy",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, recovery_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "RecoveryLobbyMessage::Leave",
+      "type": "RecoveryLobbyMessage",
+      "kind": 9003,
+      "value": "Leave",
+      "hex": "03",
+      "content": "Aw==",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, recovery_lobby_wire_encodings_are_pinned"
+    },
+    {
+      "name": "RecoveryLobbyMessage::CancelLobby",
+      "type": "RecoveryLobbyMessage",
+      "kind": 9003,
+      "value": "CancelLobby",
+      "hex": "04",
+      "content": "BA==",
+      "source": "frostsnap_nostr/tests/wire_vectors.rs, recovery_lobby_wire_encodings_are_pinned"
+    }
+  ]
+}

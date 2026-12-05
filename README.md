@@ -18,6 +18,7 @@ If every signer in a wallet comes from one manufacturer, one compromised firmwar
 ## Contents
 
 - **The Signer Protocol.** The [Signer Protocol](doc/protocol.md) is a written, versioned protocol that any FROST signer can speak to join a Frostsnap wallet. Version 1 is proposed upstream. A signer names its manufacturer, model and protocol version in its announcement. The app finds it on USB by the product string `FROST Signer`.
+- **The Nostr Coordination Protocol.** The [Nostr Coordination Protocol](doc/protocol/nostr-coordination.md) is an open draft spec for coordinators in different places that share one wallet over Nostr relays. It stays wire-compatible with Frostsnap's implementation.
 - **The reference signers.** The reference signers are software signers built on `frostsnap_core` and `frostsnap_comms`. They are the first signers from a manufacturer other than Frostsnap, and other manufacturers can build on the same code, as [doc/manufacturers.md](doc/manufacturers.md) explains. You can include one when you create a wallet, or move an existing share into one from that share's backup words.
 
 ## Signers
@@ -52,7 +53,7 @@ The offline laptop signer, [`signer-laptop`](crates/signer-laptop), runs `signer
 - The Raspberry Pi signer runs on a real board.
 - A tester tries the signers with the Frostsnap app, in a 2-of-3 wallet with Frostsnap devices.
 - A signer starts a fresh nonce stream every time it starts, once an upstream change makes that possible ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)). Until then, never restore or copy a signer's state.
-- Signers join wallets remotely, once Frostsnap's Nostr-based remote protocol settles ([frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509)).
+- Signers join wallets remotely, through coordinators that speak the [Nostr Coordination Protocol](doc/protocol/nostr-coordination.md). OpenFROST hosts that spec as an open draft, wire-compatible with Frostsnap's remote protocol ([frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509)).
 
 ## License
 

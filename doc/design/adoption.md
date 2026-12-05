@@ -58,7 +58,8 @@ legacy or keygen messages weren't in that run: `CertifyPlease`, `Certify`, `Held
 8. **Links.** USB serial has a precedent in both wallets, because Blockstream Jade uses pyserial in
    Electrum and jSerialComm in Sparrow. The app writes the deprecated BC-UR type `crypto-psbt`.
    Nostr ([frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509)) is an unmerged PR that
-   runs only in developer mode, with no wire spec (section 5).
+   runs only in developer mode. OpenFROST hosts its wire spec, the
+   [Nostr Coordination Protocol](../protocol/nostr-coordination.md) (section 5).
 
 ## 1. Spec
 
@@ -452,7 +453,7 @@ could be written again from the spec if it matched BIP 445.
 | USB serial | It is v1, over CDC-ACM, found by `303a:1001` or the product string `FROST Signer`, at 19200 baud, with magic bytes every 100 ms (protocol sections 1 and 3). Linux needs a udev rule. On Windows the app finds only Frostsnap's USB ids (protocol section 1, Discovery). | Jade sets the precedent with USB serial and CBOR, through pyserial in Electrum (`electrum/plugins/jade/jadepy/jade_serial.py`) and jSerialComm in Sparrow's Lark (`lark/build.gradle`). The gaps are an incremental frame decoder with no outer length, the port-registry rules (protocol sections 2 and 3), and udev rules shipped by each wallet. |
 | BC-UR QR | The app's decoder takes any `ur:` part (`qr.rs:60-65`), and the app writes **`crypto-psbt`** (`qr.rs:143`). BCR-2020-006 marks `crypto-psbt` (tag 310) deprecated, so readers keep it and writers use `psbt` (tag 40310). Sparrow's hummingbird reads both (`RegistryType.java:26,36`). Electrum's release notes, up to 4.8.4 (2026-11-06), don't mention BC-UR or BBQr. | Wallets should write `psbt`. Signer messages need a versioned envelope with its own UR type, or `bytes`. Pre-shared nonces make signing one QR exchange each way. Keygen needs four exchanges and a check on screen, which is awkward over QR codes. |
 | Files | The app imports PSBT files (`api/bitcoin.rs:555-578`). No file format exists for signer messages. | Files need the same versioned envelope as QR codes, with magic, version, target id and body. With the fields in section 3, signing could use the PSBT itself, but keygen, backups and restores still need the envelope. |
-| Nostr | [frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509) is an **open** PR that runs only in developer mode. It adds a `frostsnap_nostr` crate, encrypted channels, lobbies for keygen, signing and recovery, and a channel secret derived from `AccessStructureId`. | Wallets need a written spec for the event kinds, the encryption and the payloads. Today the Rust crate in an unmerged PR holds their definition. How it fits NIP-46 is unknown. |
+| Nostr | [frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509) is an **open** PR that runs only in developer mode. It adds a `frostsnap_nostr` crate, encrypted channels, lobbies for keygen, signing and recovery, and a channel secret derived from `AccessStructureId`. | The [Nostr Coordination Protocol](../protocol/nostr-coordination.md) specifies the event kinds, the encryption and the payloads, as Draft 0.1 with wire vectors. How it fits NIP-46 is unknown. |
 
 Electrum's release notes mention only sending to Taproot, for the BitBox02 in the 4.2 era. Whether
 Electrum supports P2TR wallets hasn't been checked, and someone should check it before any Electrum
