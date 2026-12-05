@@ -4,7 +4,7 @@ use ofw_font::{layout_line, Font, GlyphCache, REGULAR, SEMIBOLD};
 use ofw_raster::{draw_mask, fill_rect, fill_rounded_rect, stroke_rect, Canvas, Color};
 
 use crate::access::NodeId;
-use crate::geometry::{Point, Rect};
+use crate::geometry::{round_device, Point, Rect};
 use crate::theme::{FocusRingStyle, TextStyle, Theme};
 use crate::widget::Widget;
 
@@ -139,12 +139,14 @@ impl<'a> PaintCx<'a> {
         let line = layout_line(font, text, px);
         let scale = f64::from(self.scale);
         let start_x = (f64::from(self.origin.x) + f64::from(at.x)) * scale;
-        let baseline = ((f64::from(self.origin.y) + f64::from(at.y)) * scale
-            + f64::from(font.line_metrics(px).ascent))
-        .round();
+        // Glyphs round like rectangle edges, so text and the clip or box around it agree.
+        let baseline = round_device(
+            (f64::from(self.origin.y) + f64::from(at.y)) * scale
+                + f64::from(font.line_metrics(px).ascent),
+        );
         for placed in line.glyphs {
             let drawn = self.glyphs.glyph(font, placed.id, px);
-            let gx = (start_x + f64::from(placed.x)).round() + f64::from(drawn.left);
+            let gx = round_device(start_x + f64::from(placed.x)) + f64::from(drawn.left);
             let gy = baseline + f64::from(drawn.top);
             if let (Some(x), Some(y)) = (to_i32_exact(gx), to_i32_exact(gy)) {
                 draw_mask(self.canvas, &drawn.mask, x, y, color);

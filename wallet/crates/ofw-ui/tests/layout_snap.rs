@@ -55,6 +55,56 @@ impl Widget for Fill {
     }
 }
 
+/// `TextAt` draws one word at a fixed local point.
+struct TextAt {
+    id: NodeId,
+    at: ofw_ui::Point,
+}
+
+impl Widget for TextAt {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, max: Size) -> Size {
+        max
+    }
+    fn paint(&self, cx: &mut PaintCx) {
+        let ink = cx.theme().ink;
+        cx.draw_text("Sign", self.at, ofw_ui::TextStyle::Body, ink);
+    }
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, _b: &mut A11yBuilder) -> Option<NodeId> {
+        None
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn text_rounds_its_origin_like_rectangle_edges() {
+    // At 1x, 31/64 of a point rounds up to pixel 1 for rectangles and clips, so text there must
+    // land on the same pixel as text at half a point.
+    let render = |x: f32| {
+        let widget = TextAt {
+            id: NodeId::next(),
+            at: ofw_ui::Point::new(x, 4.0),
+        };
+        let mut app = App::new(Box::new(widget), Theme::light());
+        app.resize(Size::new(60.0, 24.0), 1.0);
+        app.render().pixels().to_vec()
+    };
+    assert!(render(31.0 / 64.0) == render(0.5), "text moved a pixel");
+}
+
 #[test]
 fn a_snapped_flex_share_never_exceeds_the_space_it_divides() {
     let id = NodeId::next();
