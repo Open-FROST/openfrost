@@ -174,19 +174,19 @@ fn strip_secure_contents(nodes: &mut [A11yNode]) {
     }
 }
 
-/// `drop_secure_text_events` removes explicit events that would carry a secure field's text.
-/// Caret and selection events carry only offsets and stay.
-pub(crate) fn drop_secure_text_events(events: &mut Vec<A11yEvent>, snapshots: [&A11ySnapshot; 2]) {
-    let is_secure = |id: NodeId| {
-        snapshots.iter().any(|snap| {
-            snap.node(id)
-                .is_some_and(|n| n.role == Role::SecureTextField)
-        })
+/// `scrub_text_events` keeps a pending text or composition event only while its node is published
+/// as a plain text node. A field that turned secure, or left the tree and may return as a secure
+/// field under an alias, loses the text its events carried. Caret and selection events carry
+/// only offsets and stay.
+pub(crate) fn scrub_text_events(events: &mut Vec<A11yEvent>, next: &A11ySnapshot) {
+    let plain = |id: NodeId| {
+        next.node(id)
+            .is_some_and(|n| n.role != Role::SecureTextField)
     };
     events.retain(|ev| match ev {
         A11yEvent::TextChanged { id, .. }
         | A11yEvent::CompositionUpdated { id, .. }
-        | A11yEvent::CompositionCommitted { id, .. } => !is_secure(*id),
+        | A11yEvent::CompositionCommitted { id, .. } => plain(*id),
         _ => true,
     });
 }

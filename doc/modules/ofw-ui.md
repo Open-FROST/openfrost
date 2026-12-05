@@ -146,10 +146,10 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   `id_for_key` and held by such a cached widget leaves one small record per alias behind.
   Keyboard handlers get their window origin from their accessibility node. A widget without one
   gets the window origin, so it doesn't place a menu it opens from a key.
-- **Secure fields.** `App` publishes a `SecureTextField` node without `value` or `text`, and drops
-  every pending text and composition event that names one. That includes events queued while a
-  shown password was still a plain text field. Caret and selection events stay, because they carry
-  only offsets. `App` derives none of them for a secure field, so the widget emits its caret and
+- **Secure fields.** `App` publishes a `SecureTextField` node without `value` or `text`. A pending
+  text or composition event stays only while its node is a plain text node in the published tree,
+  so text typed into a shown password leaves the queue when the field turns secure or leaves the
+  tree. Caret and selection events stay, because they carry only offsets. `App` derives none of them for a secure field, so the widget emits its caret and
   selection events itself. `A11ySnapshot::validate` rejects a secure field that carries its
   contents.
 - **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus

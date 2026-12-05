@@ -5,7 +5,7 @@ use super::App;
 use crate::access::{A11yAction, A11yEvent, A11yResult, A11ySnapshot, NodeId};
 use crate::access_diff::diff_snapshots;
 use crate::app_a11y::{
-    apply_focus_to_snapshot, build_raw_snapshot, drop_secure_text_events, resolve_a11y_focus_target,
+    apply_focus_to_snapshot, build_raw_snapshot, resolve_a11y_focus_target, scrub_text_events,
 };
 use crate::app_dispatch::{drain_widget_queues, push_redraw, translate_menu_effects};
 use crate::event::AppEffect;
@@ -113,8 +113,8 @@ impl App {
         }
         let mut pending = std::mem::take(&mut self.snapshot.events);
         pending.extend(diff.events);
-        // A field shown as plain text and then hidden must not keep its typed text in the queue.
-        drop_secure_text_events(&mut pending, [&self.snapshot, &next]);
+        // A password shown as plain text and then hidden must not keep its typed text queued.
+        scrub_text_events(&mut pending, &next);
         next.events = pending;
         self.snapshot = next;
         focus_changed

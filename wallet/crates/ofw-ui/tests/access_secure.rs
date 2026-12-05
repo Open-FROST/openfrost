@@ -9,11 +9,12 @@ use ofw_ui::{
 const SECRET: &str = "hunter2";
 
 /// `ShowablePassword` is a field whose show-password toggle turns it from a plain text field into
-/// a secure one.
+/// a secure one. While `shown` is false it publishes no node at all.
 struct ShowablePassword {
     id: NodeId,
     text: String,
     hidden: std::rc::Rc<std::cell::RefCell<bool>>,
+    shown: std::rc::Rc<std::cell::RefCell<bool>>,
 }
 
 impl Widget for ShowablePassword {
@@ -32,6 +33,9 @@ impl Widget for ShowablePassword {
         Handled::Yes
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        if !*self.shown.borrow() {
+            return None;
+        }
         let role = if *self.hidden.borrow() {
             Role::SecureTextField
         } else {
@@ -61,25 +65,45 @@ impl Widget for ShowablePassword {
     }
 }
 
-#[test]
-fn hiding_a_shown_password_drops_its_text_from_pending_events() {
-    let hidden = std::rc::Rc::new(std::cell::RefCell::new(false));
+type Flag = std::rc::Rc<std::cell::RefCell<bool>>;
+
+fn showable_password() -> (App, Flag, Flag) {
+    let flag = |on| std::rc::Rc::new(std::cell::RefCell::new(on));
+    let (hidden, shown) = (flag(false), flag(true));
     let field = ShowablePassword {
         id: NodeId::next(),
         text: String::new(),
         hidden: hidden.clone(),
+        shown: shown.clone(),
     };
-    let mut app = App::new(Box::new(field), Theme::light());
+    (App::new(Box::new(field), Theme::light()), hidden, shown)
+}
+
+fn assert_no_leak(app: &mut App) {
+    let snap = app.a11y_snapshot();
+    assert!(!leaks(&snap), "the password stayed in {:?}", snap.events);
+    assert!(!format!("{:?}", app.take_a11y_events()).contains(SECRET));
+}
+
+#[test]
+fn hiding_a_shown_password_drops_its_text_from_pending_events() {
+    let (mut app, hidden, _) = showable_password();
     app.handle(Event::Text(SECRET.into()));
     *hidden.borrow_mut() = true;
     let _ = app.update_root(|_, _| ());
-    let snap = app.a11y_snapshot();
-    assert!(
-        !leaks(&snap),
-        "the hidden password stayed in {:?}",
-        snap.events
-    );
-    assert!(!format!("{:?}", app.take_a11y_events()).contains(SECRET));
+    assert_no_leak(&mut app);
+}
+
+#[test]
+fn a_password_field_that_returns_secure_under_an_alias_drops_its_old_text() {
+    let (mut app, hidden, shown) = showable_password();
+    app.handle(Event::Text(SECRET.into()));
+    *shown.borrow_mut() = false;
+    let _ = app.update_root(|_, _| ());
+    *shown.borrow_mut() = true;
+    *hidden.borrow_mut() = true;
+    let _ = app.update_root(|_, _| ());
+    assert_no_leak(&mut app);
 }
 
 /// `LeakyPasswordField` publishes its plaintext the way a careless secure field could.
