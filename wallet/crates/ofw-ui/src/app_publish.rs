@@ -57,9 +57,9 @@ impl App {
             focus_request,
             ..Change::default()
         };
-        let focus_moved = self.apply_focus_and_publish(next, &order, change);
+        let changed = self.apply_focus_and_publish(next, &order, change);
         self.settle_capture();
-        if outcome != A11yResult::Unsupported || focus_moved {
+        if outcome != A11yResult::Unsupported || changed {
             push_redraw(&mut effects);
         }
         (outcome, effects)
@@ -73,7 +73,7 @@ impl App {
     }
 
     /// `publish` builds the next snapshot and publishes it when anything semantic changed,
-    /// returning true when focus moved.
+    /// returning true when the published tree or the focus changed.
     pub(super) fn publish(&mut self, change: Change) -> bool {
         let next = self.build_raw_next();
         let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
@@ -117,7 +117,7 @@ impl App {
         scrub_text_events(&mut pending, &next);
         next.events = pending;
         self.snapshot = next;
-        focus_changed
+        true
     }
 
     /// `clean_explicit` drops the events only the core may emit and maps each widget id onto the

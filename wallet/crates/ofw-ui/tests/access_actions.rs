@@ -98,13 +98,15 @@ fn probe_app(role: Role, states: States, modal_child: bool) -> (App, NodeId, Rc<
     (App::new(Box::new(probe), Theme::light()), id, calls)
 }
 
-/// `Declining` exposes Press, queues a clipboard write and a focus move when asked, and then
-/// answers Unsupported.
+/// `Declining` exposes Press, queues a clipboard write and a focus move when asked, can mark
+/// itself busy, and then answers Unsupported.
 struct Declining {
     id: NodeId,
     effects: Vec<AppEffect>,
     focus_to: Option<NodeId>,
     pending_focus: Option<Option<NodeId>>,
+    marks_busy: bool,
+    busy: bool,
 }
 
 impl Declining {
@@ -114,7 +116,14 @@ impl Declining {
             effects: Vec::new(),
             focus_to,
             pending_focus: None,
+            marks_busy: false,
+            busy: false,
         }
+    }
+
+    fn marking_busy(mut self) -> Declining {
+        self.marks_busy = true;
+        self
     }
 }
 
@@ -137,6 +146,7 @@ impl Widget for Declining {
             b.bounds(Size::new(80.0, 32.0)),
         );
         node.actions.press = true;
+        node.states.set(States::BUSY, self.busy);
         Some(b.add_leaf(node))
     }
     fn perform_a11y(&mut self, id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
@@ -145,6 +155,7 @@ impl Widget for Declining {
         }
         self.effects.push(AppEffect::Clipboard("bc1q".into()));
         self.pending_focus = self.focus_to.map(Some);
+        self.busy = self.marks_busy;
         A11yResult::Unsupported
     }
     fn take_effects(&mut self) -> Vec<AppEffect> {
@@ -168,6 +179,24 @@ fn an_unsupported_answer_still_returns_the_effects_its_call_queued() {
     let (result, effects) = app.perform_a11y(id, A11yAction::Press, None);
     assert_eq!(result, A11yResult::Unsupported);
     assert_eq!(effects, vec![AppEffect::Clipboard("bc1q".into())]);
+}
+
+#[test]
+fn an_unsupported_answer_that_changes_state_asks_for_a_redraw() {
+    let id = NodeId::next();
+    let declining = Declining::new(id, None).marking_busy();
+    let mut app = App::new(Box::new(declining), Theme::light());
+    let (_, effects) = app.perform_a11y(id, A11yAction::Press, None);
+    assert!(app
+        .a11y_snapshot()
+        .node(id)
+        .unwrap()
+        .states
+        .contains(States::BUSY));
+    assert!(
+        effects.contains(&AppEffect::Redraw),
+        "the busy state stays unpainted"
+    );
 }
 
 #[test]
