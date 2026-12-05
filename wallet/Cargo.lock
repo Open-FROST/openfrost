@@ -3,5 +3,9 @@
 version = 4
 
 [[package]]
+name = "ofw-codec"
+version = "0.1.0"
+
+[[package]]
 name = "ofw-lockcheck"
 version = "0.1.0"

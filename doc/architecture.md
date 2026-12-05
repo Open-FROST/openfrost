@@ -67,3 +67,6 @@ It has its own `Cargo.lock`, so the lockfile holds only the wallet's crates, and
 outside the repository goes into `wallet/vendor/`. Its crates are named `ofw-*`.
 `ofw-lockcheck` fails the wallet's checks when `wallet/Cargo.lock` holds a crate that
 `wallet/allowed-crates.txt` doesn't list. [design/wallet.md](design/wallet.md) has the design.
+
+`ofw-codec` encodes and decodes hex and base64 strictly. Its base64 decoder refuses whitespace,
+missing or extra padding, and spare bits that aren't zero, so each byte string has one text.

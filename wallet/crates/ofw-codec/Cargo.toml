@@ -1,0 +1,9 @@
+[package]
+name = "ofw-codec"
+description = "Strict hex and base64 for the wallet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
