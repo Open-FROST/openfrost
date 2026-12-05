@@ -1,9 +1,13 @@
 mod common;
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use common::ValidatingField;
 use ofw_ui::{
-    A11yAction, A11yEvent, A11yKey, A11yResult, A11yValue, App, Column, NodeIdMap, Size, States,
-    Theme,
+    A11yAction, A11yBuilder, A11yEvent, A11yKey, A11yNode, A11yResult, A11yValue, Announcement,
+    App, AppEffect, Column, Event, EventCx, Handled, LayoutCx, NodeId, NodeIdMap, PaintCx, Role,
+    Size, States, TextInfo, Theme, Widget,
 };
 
 #[test]
@@ -17,8 +21,10 @@ fn rejected_action_still_publishes_the_widget_state_it_changed() {
     let before = app.a11y_snapshot().revision;
 
     let bad = Some(A11yValue::Text("bc1q bad".into()));
-    let (result, _) = app.perform_a11y(field, A11yAction::SetText, bad);
+    let (result, effects) = app.perform_a11y(field, A11yAction::SetText, bad);
     assert_eq!(result, A11yResult::Rejected);
+    let warning = Announcement::assertive("The address isn't valid.");
+    assert!(effects.contains(&AppEffect::Announce(warning.clone())));
     let snap = app.a11y_snapshot();
     assert!(
         snap.revision > before,
@@ -26,8 +32,86 @@ fn rejected_action_still_publishes_the_widget_state_it_changed() {
     );
     assert!(snap.node(field).unwrap().states.contains(States::INVALID));
     assert!(snap.events.contains(&A11yEvent::StateChanged(field)));
-    assert!(snap.events.iter().any(
-        |ev| matches!(ev, A11yEvent::Announcement(a) if a.text == "The address isn't valid.")
-    ));
+    assert!(snap.events.contains(&A11yEvent::Announcement(warning)));
     snap.validate().expect("published snapshot stays valid");
+}
+
+/// `GateProbe` publishes one text-bearing node and counts every action that reaches it, so a
+/// test sees whether the toolkit's gate let an action through.
+struct GateProbe {
+    id: NodeId,
+    role: Role,
+    states: States,
+    modal_child: Option<NodeId>,
+    calls: Rc<RefCell<usize>>,
+}
+
+impl Widget for GateProbe {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(160.0, 32.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let size = Size::new(160.0, 32.0);
+        let mut node = A11yNode::new(self.id, self.role, "Note", b.bounds(size));
+        node.states = self.states;
+        node.actions.set_text = true;
+        node.text = Some(TextInfo {
+            value: "abc".into(),
+            ..TextInfo::default()
+        });
+        Some(b.with_node(node, |b| {
+            if let Some(dialog) = self.modal_child {
+                let mut modal = A11yNode::new(dialog, Role::Dialog, "Approve", b.bounds(size));
+                modal.states = States::MODAL;
+                b.add_leaf(modal);
+            }
+        }))
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        *self.calls.borrow_mut() += 1;
+        A11yResult::Handled
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+fn probe_app(role: Role, states: States, modal_child: bool) -> (App, NodeId, Rc<RefCell<usize>>) {
+    let (id, calls) = (NodeId::next(), Rc::new(RefCell::new(0)));
+    let probe = GateProbe {
+        id,
+        role,
+        states,
+        modal_child: modal_child.then(NodeId::next),
+        calls: calls.clone(),
+    };
+    (App::new(Box::new(probe), Theme::light()), id, calls)
+}
+
+#[test]
+fn a_read_only_secure_field_rejects_text_writes_without_exposing_text() {
+    let (mut app, id, calls) = probe_app(Role::SecureTextField, States::READ_ONLY, false);
+    let value = Some(A11yValue::Text("new".into()));
+    let (result, _) = app.perform_a11y(id, A11yAction::SetText, value);
+    assert_eq!(result, A11yResult::Rejected);
+    assert_eq!(*calls.borrow(), 0);
+}
+
+#[test]
+fn no_action_reaches_a_text_node_outside_the_open_modal() {
+    let (mut app, id, calls) = probe_app(Role::TextField, States::EMPTY, true);
+    for action in [A11yAction::SetCaret(1), A11yAction::SetSelection(0, 2)] {
+        assert_eq!(app.perform_a11y(id, action, None).0, A11yResult::Rejected);
+    }
+    assert_eq!(*calls.borrow(), 0);
 }

@@ -1,8 +1,8 @@
 //! Text field test widget that rejects a bad value, marks itself invalid and announces why.
 
 use ofw_ui::{
-    A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, Announcement, Event,
-    EventCx, Handled, LayoutCx, NodeId, PaintCx, Role, Size, States, Widget,
+    A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, Announcement, AppEffect,
+    Event, EventCx, Handled, LayoutCx, NodeId, PaintCx, Role, Size, States, Widget,
 };
 
 const SIZE: Size = Size::new(120.0, 28.0);
@@ -12,6 +12,7 @@ pub struct ValidatingField {
     value: String,
     invalid: bool,
     queued: Vec<A11yEvent>,
+    effects: Vec<AppEffect>,
 }
 
 impl ValidatingField {
@@ -21,6 +22,7 @@ impl ValidatingField {
             value: String::new(),
             invalid: false,
             queued: Vec::new(),
+            effects: Vec::new(),
         }
     }
 }
@@ -63,7 +65,9 @@ impl Widget for ValidatingField {
             }
             _ => {
                 self.invalid = true;
+                // Like EventCx::announce, the effect is the speech and the event its record.
                 let warning = Announcement::assertive("The address isn't valid.");
+                self.effects.push(AppEffect::Announce(warning.clone()));
                 self.queued.push(A11yEvent::Announcement(warning));
                 A11yResult::Rejected
             }
@@ -72,6 +76,10 @@ impl Widget for ValidatingField {
 
     fn take_a11y_events(&mut self) -> Vec<A11yEvent> {
         std::mem::take(&mut self.queued)
+    }
+
+    fn take_effects(&mut self) -> Vec<AppEffect> {
+        std::mem::take(&mut self.effects)
     }
 
     fn children(&self) -> Vec<&dyn Widget> {

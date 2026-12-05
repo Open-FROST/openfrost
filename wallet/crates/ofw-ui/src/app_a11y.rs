@@ -8,6 +8,7 @@ use crate::access::{
     Role, States,
 };
 use crate::access_relations::{ancestors, eligible_active, is_descendant_or_owned};
+use crate::focus::modal_scope;
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
 
@@ -217,7 +218,13 @@ pub(crate) fn check_a11y_gate(
     if node.states.contains(States::DISABLED) || node.states.contains(States::INACCESSIBLE) {
         return Some(A11yResult::Rejected);
     }
-    if is_text_mutation(action) && node.states.contains(States::READ_ONLY) && node.text.is_some() {
+    // A modal's ancestors stay exposed for structure, but no action may run on them, including
+    // the caret and selection moves a text node allows without listing them.
+    if modal_scope(snapshot).is_some_and(|scope| !scope.contains(&id)) {
+        return Some(A11yResult::Rejected);
+    }
+    // A secure field publishes no text, so read-only alone decides.
+    if is_text_mutation(action) && node.states.contains(States::READ_ONLY) {
         return Some(A11yResult::Rejected);
     }
     if !node.actions.supports(action) && !is_text_selection(node, action) {
