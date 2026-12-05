@@ -131,6 +131,14 @@ impl Secret {
         secret
     }
 
+    /// `zeroed` allocates a buffer that holds `len` zero bytes and has no room for more, for a
+    /// caller that writes its bytes in place through [`Secret::as_mut_bytes`].
+    pub fn zeroed(len: usize) -> Self {
+        let mut secret = Self::with_capacity(len);
+        secret.len = len;
+        secret
+    }
+
     /// `push` appends one byte, or gives [`CapacityError`] when the buffer is full.
     ///
     /// `push` builds no array of its own, though the compiler may still keep `byte` in a register
@@ -157,6 +165,12 @@ impl Secret {
     /// `as_bytes` exposes the bytes currently stored, for writing to a stream or encoder.
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes[..self.len]
+    }
+
+    /// `as_mut_bytes` lends the bytes currently stored, to change them in place. The buffer
+    /// doesn't move, so the wipe on clear and drop still covers every byte written through it.
+    pub fn as_mut_bytes(&mut self) -> &mut [u8] {
+        &mut self.bytes[..self.len]
     }
 
     /// `len` gives how many bytes are currently stored.
@@ -403,6 +417,43 @@ mod tests {
         assert_eq!(err.to_string(), CAPACITY_ERROR_MSG);
         assert_eq!(secret.as_bytes(), FIRST.as_bytes());
         assert_eq!(secret.backing_bytes(), b"abc\0\0");
+    }
+
+    #[test]
+    fn zeroed_starts_full_of_zero_bytes() {
+        let mut secret = Secret::zeroed(6);
+        assert_eq!(secret.len(), 6);
+        assert_eq!(secret.capacity(), 6);
+        assert_eq!(secret.as_bytes(), &[0; 6]);
+        assert_eq!(secret.push(b'x'), Err(CapacityError));
+    }
+
+    #[test]
+    fn as_mut_bytes_changes_the_stored_bytes_in_place() {
+        let mut secret = Secret::with_capacity(8);
+        secret.push_bytes(b"abc").expect("fits");
+        let start = secret.backing_bytes().as_ptr();
+
+        let lent = secret.as_mut_bytes();
+        assert_eq!(lent.len(), 3);
+        lent.copy_from_slice(b"xyz");
+
+        assert_eq!(secret.as_bytes(), b"xyz");
+        assert_eq!(secret.backing_bytes().as_ptr(), start);
+        let hook = secret.record_on_drop();
+        drop(secret);
+        let recorded = hook
+            .lock()
+            .expect("test lock isn't poisoned")
+            .take()
+            .expect("Drop ran");
+        assert_eq!(
+            recorded,
+            DropSnapshot {
+                len: 0,
+                bytes: vec![0; 8],
+            }
+        );
     }
 
     #[test]

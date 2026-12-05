@@ -21,15 +21,18 @@ function as `ofw_secret::wipe`.
 `Secret` holds a boxed byte slice allocated once at creation, with a fixed capacity and a current
 length.
 
-- **Allocation.** `Secret::try_with_capacity`, `Secret::with_capacity` and `Secret::from_bytes`
-  allocate the backing slice once and never reallocate, so stale copies aren't left behind in
-  freed heap blocks.
+- **Allocation.** `Secret::try_with_capacity`, `Secret::with_capacity`, `Secret::from_bytes` and
+  `Secret::zeroed` allocate the backing slice once and never reallocate. So stale copies aren't
+  left behind in freed heap blocks. `Secret::zeroed` starts full of zero bytes, for callers that
+  write in place.
 - **Writes.** `Secret::push`, `Secret::push_bytes` and `std::io::Write` append bytes up to the
   fixed capacity. `push_bytes`, `write` and `write_all` refuse an input larger than the remaining
   room without writing partial bytes, returning `CapacityError` or `ErrorKind::WriteZero`.
   `write_fmt` writes each piece in turn, so a refused piece leaves the earlier pieces in the
   buffer. `CapacityError` carries no byte counts, so printing the error leaks no secret length.
 - **Reading.** `Secret::as_bytes` exposes the populated prefix as `&[u8]` for encoders and streams.
+  `Secret::as_mut_bytes` lends the same bytes for changes in place. The buffer stays where it is,
+  so the wipe still covers each byte written through the loan.
 - **Clearing.** `Secret::clear` wipes every byte of the backing slice with `wipe` and resets the
   length to zero. `Drop` calls `clear` before Rust deallocates the boxed slice.
 - **Redaction.** `Secret` implements no `Clone`, `Copy` or `Display`, so the type formats no
@@ -65,7 +68,8 @@ though never its bytes.
   slice both on normal drop and during panic unwinding. A `#[cfg(test)]` hook observes the drop
   wipe before Rust frees the boxed slice. The tests fill the bytes past the stored length with a
   marker first, so a wipe of the stored bytes alone fails those tests. They also check that the
-  buffer's address never moves and that zero-capacity buffers reject writes. Other unit tests check
+  buffer's address never moves on writes, on writes in place or after `clear`. They check that a
+  zeroed buffer starts full and that zero-capacity buffers reject writes. Other unit tests check
   that overflowing writes leave the backing buffer intact and overflowing capacities report no byte
   count.
 - `compile_fail` doctests on `Secret` fail `cargo test` if `Secret` gains `Clone`, `Display` or
