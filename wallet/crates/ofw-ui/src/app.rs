@@ -9,7 +9,8 @@ use crate::access::{
 };
 use crate::access_diff::diff_snapshots;
 use crate::app_a11y::{
-    apply_focus_to_snapshot, build_raw_snapshot, check_a11y_gate, resolve_a11y_focus_target,
+    apply_focus_to_snapshot, build_raw_snapshot, check_a11y_gate, drop_secure_text_events,
+    resolve_a11y_focus_target,
 };
 use crate::app_dispatch::{
     drain_widget_queues, push_redraw, reserve_widget_ids, route_event, translate_menu_effects,
@@ -408,6 +409,7 @@ impl App {
         for ev in &mut explicit {
             ev.remap_ids(|id| self.id_map.resolve_live(id));
         }
+        drop_secure_text_events(&mut explicit, [&self.snapshot, &next]);
         let resolved_req = focus_request.map(|t| t.map(|id| self.id_map.resolve_live(id)));
         let mut focus_changed = resolved_req.is_some_and(|target| self.focus.set(target, order));
         if self.focus.reconcile(order) {

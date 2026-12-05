@@ -183,6 +183,12 @@ fn check_name_and_states(node: &A11yNode) -> Result<(), A11yError> {
             node.id.raw()
         )));
     }
+    if node.role == Role::SecureTextField && (node.value.is_some() || node.text.is_some()) {
+        return Err(A11yError::new(format!(
+            "secure field {} exposes its contents",
+            node.id.raw()
+        )));
+    }
     Ok(())
 }
 

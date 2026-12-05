@@ -1,0 +1,124 @@
+//! These tests hold the rule that a secure text field's contents never reach the accessibility
+//! tree or its events, even from a widget that tries to publish them.
+
+use ofw_ui::{
+    A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11ySnapshot, A11yValue, App, Event,
+    EventCx, Handled, LayoutCx, NodeId, PaintCx, Rect, Role, Size, States, TextInfo, Theme, Widget,
+};
+
+const SECRET: &str = "hunter2";
+
+/// `LeakyPasswordField` publishes its plaintext the way a careless secure field could.
+struct LeakyPasswordField {
+    id: NodeId,
+    text: String,
+}
+
+impl Widget for LeakyPasswordField {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(160.0, 32.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        let Event::Text(typed) = ev else {
+            return Handled::No;
+        };
+        let at = self.text.chars().count();
+        self.text.push_str(typed);
+        cx.emit_a11y(A11yEvent::TextChanged {
+            id: self.id,
+            range: (at, at),
+            inserted: typed.clone(),
+        });
+        cx.emit_a11y(A11yEvent::CaretChanged {
+            id: self.id,
+            caret: self.text.chars().count(),
+        });
+        Handled::Yes
+    }
+    fn focusable(&self) -> bool {
+        true
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let mut node = A11yNode::new(
+            self.id,
+            Role::SecureTextField,
+            "Device password",
+            b.bounds(Size::new(160.0, 32.0)),
+        );
+        node.states = States::FOCUSABLE | States::EDITABLE;
+        node.actions.focus = true;
+        node.value = Some(A11yValue::Text(self.text.clone()));
+        node.text = Some(TextInfo {
+            value: self.text.clone(),
+            caret: self.text.chars().count(),
+            ..TextInfo::default()
+        });
+        Some(b.add_leaf(node))
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+fn leaks(snap: &A11ySnapshot) -> bool {
+    format!("{snap:?}").contains(SECRET) || snap.to_json().contains(SECRET)
+}
+
+#[test]
+fn a_secure_field_publishes_no_value_text_or_typed_characters() {
+    let id = NodeId::next();
+    let field = LeakyPasswordField {
+        id,
+        text: String::new(),
+    };
+    let mut app = App::new(Box::new(field), Theme::light());
+    app.handle(Event::Text(SECRET.into()));
+    let snap = app.a11y_snapshot();
+    let node = snap.node(id).expect("the field stays in the tree");
+    assert_eq!((&node.value, &node.text), (&None, &None));
+    assert!(!leaks(&snap), "plaintext reached the snapshot");
+    assert!(snap
+        .events
+        .contains(&A11yEvent::CaretChanged { id, caret: 7 }));
+    snap.validate().expect("published snapshot validates");
+}
+
+#[test]
+fn validation_rejects_a_secure_field_that_carries_its_contents() {
+    let id = NodeId::next();
+    let rect = Rect::new(0.0, 0.0, 160.0, 32.0);
+    let mut window = A11yNode::new(NodeId::next(), Role::Window, "Wallet", rect);
+    window.children.push(id);
+    let mut field = A11yNode::new(id, Role::SecureTextField, "Device password", rect);
+    field.parent = Some(window.id);
+    let base = A11ySnapshot {
+        revision: 1,
+        root: window.id,
+        nodes: vec![window, field],
+        focus: None,
+        active_descendant: None,
+        events: Vec::new(),
+    };
+    base.validate().expect("an empty secure field is valid");
+
+    let mut with_value = base.clone();
+    with_value.nodes[1].value = Some(A11yValue::Text(SECRET.into()));
+    assert!(with_value.validate().is_err());
+
+    let mut with_text = base;
+    with_text.nodes[1].text = Some(TextInfo {
+        value: SECRET.into(),
+        ..TextInfo::default()
+    });
+    assert!(with_text.validate().is_err());
+}

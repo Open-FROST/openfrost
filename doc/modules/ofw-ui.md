@@ -107,6 +107,10 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   `A11ySnapshot::validate` checks links, cycles, relations, custom action names, disabled and
   inaccessible action stripping, focus consistency and range bounds. `A11ySnapshot::to_json`
   writes canonical indented JSON, and `A11ySnapshot::dump` prints a concise indented tree.
+- **Secure fields.** `App` publishes a `SecureTextField` node without `value` or `text`, and drops
+  explicit text and composition events that name one. Caret and selection events stay, because
+  they carry only offsets. `A11ySnapshot::validate` rejects a secure field that carries its
+  contents.
 - **Actions.** `App::perform_a11y` rejects actions on disabled or inaccessible nodes, blocks
   unsupported actions, rejects text writes on read-only nodes while keeping caret and selection
   navigation available, and routes valid actions into `Widget::perform_a11y`. Unless the widget

@@ -4,7 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::access::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap, Role, States,
+    A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap,
+    Role, States,
 };
 use crate::access_validate::is_descendant_or_owned;
 use crate::geometry::{Point, Rect, Size};
@@ -26,6 +27,7 @@ pub(crate) fn build_raw_snapshot(
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
     apply_modal_isolation(&mut nodes);
     strip_blocked_actions(&mut nodes);
+    strip_secure_contents(&mut nodes);
     A11ySnapshot {
         revision,
         root: root_id,
@@ -124,6 +126,32 @@ fn strip_blocked_actions(nodes: &mut [A11yNode]) {
             node.actions.clear();
         }
     }
+}
+
+/// `strip_secure_contents` removes the value and text of every secure text field, so no
+/// snapshot or derived event can carry what the user typed into one.
+fn strip_secure_contents(nodes: &mut [A11yNode]) {
+    for node in nodes.iter_mut().filter(|n| n.role == Role::SecureTextField) {
+        node.value = None;
+        node.text = None;
+    }
+}
+
+/// `drop_secure_text_events` removes explicit events that would carry a secure field's text.
+/// Caret and selection events carry only offsets and stay.
+pub(crate) fn drop_secure_text_events(events: &mut Vec<A11yEvent>, snapshots: [&A11ySnapshot; 2]) {
+    let is_secure = |id: NodeId| {
+        snapshots.iter().any(|snap| {
+            snap.node(id)
+                .is_some_and(|n| n.role == Role::SecureTextField)
+        })
+    };
+    events.retain(|ev| match ev {
+        A11yEvent::TextChanged { id, .. }
+        | A11yEvent::CompositionUpdated { id, .. }
+        | A11yEvent::CompositionCommitted { id, .. } => !is_secure(*id),
+        _ => true,
+    });
 }
 
 pub(crate) fn apply_focus_to_snapshot(snapshot: &mut A11ySnapshot, focus: Option<NodeId>) {
