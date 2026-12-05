@@ -85,7 +85,9 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
   values are summed, and a subtable with the override flag replaces the sum for its pairs. Each
   subtable ends where its length says, except the last, which runs to the end of the table.
 - A font may make the parser read at most 256 lookup indices, and keep at most 64 lookups and
-  256 subtables.
+  256 subtables. Only subtables of retained GPOS lookups count toward that budget. Reaching
+  the budget stops reading and preserves the subtables already retained, including those
+  from the current lookup.
 - CoreText gives the same kerning as the crate for every pair the tests check, and the same width
   for "Rent, December" at 13 px.
 

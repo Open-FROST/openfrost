@@ -22,8 +22,8 @@ const BEFORE_X_ADVANCE: u16 = 0x0003;
 const MAX_LOOKUP_INDICES: usize = 256;
 const MAX_LOOKUPS: usize = 64;
 
-/// `lookups` collects the pair subtables of every lookup a kern feature names, in the
-/// order of the lookup list.
+/// `lookups` collects pair subtables in lookup-list order, within the lookup and subtable
+/// limits. Only subtables of retained lookups count toward the subtable limit.
 pub(crate) fn lookups(gpos: Bytes) -> Option<Vec<Vec<Bytes>>> {
     if gpos.u16(0)? != 1 {
         return None;
@@ -34,14 +34,17 @@ pub(crate) fn lookups(gpos: Bytes) -> Option<Vec<Vec<Bytes>>> {
     indices.sort_unstable();
     indices.dedup();
     let mut budget = MAX_SUBTABLES;
-    let lookups = indices.into_iter();
-    let lookups = lookups.filter_map(|index| pair_subtables(list, index, &mut budget));
-    Some(
-        lookups
-            .filter(|subtables| !subtables.is_empty())
-            .take(MAX_LOOKUPS)
-            .collect(),
-    )
+    let mut lookups = Vec::new();
+    for index in indices {
+        if let Some(subtables) = pair_subtables(list, index, budget).filter(|s| !s.is_empty()) {
+            budget -= subtables.len();
+            lookups.push(subtables);
+            if budget == 0 || lookups.len() == MAX_LOOKUPS {
+                break;
+            }
+        }
+    }
+    Some(lookups)
 }
 
 fn kern_lookup_indices(features: Bytes) -> Option<Vec<u16>> {
@@ -63,16 +66,19 @@ fn kern_lookup_indices(features: Bytes) -> Option<Vec<u16>> {
 }
 
 /// `pair_subtables` gives a lookup's pair subtables, unwrapping extensions. It gives nothing
-/// for a lookup of another type, or for an index past the lookup list's count.
-fn pair_subtables<'a>(list: Bytes<'a>, index: u16, budget: &mut usize) -> Option<Vec<Bytes<'a>>> {
+/// for a lookup of another type, or for an index past the lookup list's count. It stops at
+/// the remaining budget and keeps the subtables already read.
+fn pair_subtables(list: Bytes, index: u16, budget: usize) -> Option<Vec<Bytes>> {
     if index >= list.u16(0)? {
         return None;
     }
     let lookup = list.tail(usize::from(list.u16(2 + 2 * usize::from(index))?))?;
     let kind = lookup.u16(0)?;
     let mut subtables = Vec::new();
-    for at in (0..usize::from(lookup.u16(4)?)).map(|i| 6 + 2 * i) {
-        *budget = budget.checked_sub(1)?;
+    for at in (0..usize::from(lookup.u16(4)?))
+        .take(budget)
+        .map(|i| 6 + 2 * i)
+    {
         let subtable = lookup.tail(usize::from(lookup.u16(at)?))?;
         let pairs = match kind {
             PAIR_ADJUSTMENT => subtable,

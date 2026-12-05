@@ -90,6 +90,30 @@ fn skipped_gpos_lookups_do_not_use_the_kept_limit() {
 }
 
 #[test]
+fn skipped_gpos_lookups_do_not_use_the_subtable_budget() {
+    // Each skipped lookup holds a chained context rule with no positioning actions.
+    let context = words(&[8, 0, 1, 8, 3, 0, 1, 12, 0, 0, 1, 1, 1]);
+    let mut lookups = vec![context; 255];
+    lookups.push(gpos_pair_lookup(&[(1, 2, -50), (2, 1, -30)]));
+    let bytes = build(unicode_12(), vec![(b"GPOS", gpos_lookups(lookups))]);
+    let font = Font::parse(&bytes).unwrap();
+    assert_eq!(font.kerning(SQUARE, SECOND), -50.0);
+    assert_eq!(font.kerning(SECOND, SQUARE), -30.0);
+}
+
+#[test]
+fn the_gpos_subtable_budget_keeps_pairs_already_read() {
+    let mut pairs = vec![(1, 2, -50); 255];
+    pairs.extend([(2, 1, -30), (1, 3, -90)]);
+    let lookups = vec![gpos_pair_lookup(&pairs), gpos_pair_lookup(&[(1, 2, -99)])];
+    let bytes = build(unicode_12(), vec![(b"GPOS", gpos_lookups(lookups))]);
+    let font = Font::parse(&bytes).unwrap();
+    assert_eq!(font.kerning(SQUARE, SECOND), -50.0);
+    assert_eq!(font.kerning(SECOND, SQUARE), -30.0);
+    assert_eq!(font.kerning(SQUARE, MOVED), 0.0);
+}
+
+#[test]
 fn a_repeat_past_the_point_count_rejects_the_glyph() {
     let mut glyph = words(&[1, 0, 0, 500, 500, 3, 0]);
     glyph.extend([0x09, 4]);
