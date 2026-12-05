@@ -103,22 +103,36 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   and `range_bounds`, `TableInfo`, `SetInfo` and `LiveRegion`.
 - **Snapshots.** `App::a11y_snapshot` returns the latest immutable `A11ySnapshot` with a
   monotonic `revision` that advances on any semantic change and stays unchanged on no-op events.
-  Pending events accumulate across snapshot revisions until `App::take_a11y_events` drains them
-  after bridge delivery. `App::with_title` and `App::set_title` publish title changes through the
-  same revision and event path, clearing focus notifies both the unfocused node and the window, and
-  reparenting a surviving node emits `Reordered` on both affected containers. A table whose
-  logical row or column count changes also emits `Reordered`, so a bridge can post its row-count
-  notification. `App` derives
+  `App::set_title` names the synthetic window root. When the root widget publishes its own
+  `Window` node, that node's name stands. `A11ySnapshot::to_json` writes canonical indented JSON,
+  and `A11ySnapshot::dump` prints a concise indented tree.
+- **Events.** Pending events accumulate across snapshot revisions until `App::take_a11y_events`
+  drains them. Clearing focus notifies both the unfocused node and the window, and reparenting a
+  surviving node emits `Reordered` on both containers. A table whose logical row or column count
+  changes also emits `Reordered`, so a bridge can post its row-count notification. `App` derives
   `CompositionCommitted` only while it handles `Event::ImeCommit`, because a cleared marked range
   alone can't tell a commit from a cancel that restores the replaced text. Only the core emits
   `Created`, `Destroyed`, `FocusChanged` and `ActiveDescendantChanged`, so `App` drops those
-  events when a widget emits them.
-  `A11ySnapshot::validate` checks links, cycles, relations, custom action names, disabled and
-  inaccessible action stripping, focus consistency and range bounds. The snapshot's
-  `active_descendant` must equal the focused node's relation whenever that relation is eligible.
-  Before it publishes, `App` drops relation targets missing from the tree, a node's own ancestors
-  in `owns` and an active descendant outside its container. `A11ySnapshot::to_json`
-  writes canonical indented JSON, and `A11ySnapshot::dump` prints a concise indented tree.
+  events when a widget emits them. A change to a description, the actions, the relations or the
+  geometry advances the revision without an event, and a bridge reads those from the snapshot.
+- **Validation.** `A11ySnapshot::validate` checks links, cycles, relations, custom action names,
+  disabled and inaccessible action stripping, focus consistency, table coordinates and range
+  bounds. The snapshot's `active_descendant` must equal the focused node's relation whenever that
+  relation is eligible. Before it publishes, `App` drops relation targets missing from the tree, a
+  node's own ancestors in `owns` and an active descendant outside its container.
+- **Bridges.** After each frame a bridge reads `App::a11y_snapshot`, posts one notification per
+  pending event and calls `App::take_a11y_events`. It calls `App::release_destroyed_a11y` for
+  each `Destroyed` id, even one whose element it never created. It does both every frame, even
+  with no screen reader running, because pending events and retired ids accumulate until it does.
+  A pending event can name a node that a later revision removed, such as `Created` and
+  `Destroyed` for the same node within one frame. The bridge skips such an event, except
+  `Destroyed`. `EventCx::announce` queues an `AppEffect::Announce`, which the platform speaks,
+  and an `A11yEvent::Announcement`, which records the speech. The bridge posts no notification
+  for the event, so each announcement is spoken once.
+- **Limits.** `NodeIdMap` remembers each released key until it returns, so model keys come from
+  durable records and memory grows with their number. Keyboard handlers get their window origin
+  from their accessibility node. A widget without one gets the window origin, so it doesn't place
+  a menu it opens from a key.
 - **Secure fields.** `App` publishes a `SecureTextField` node without `value` or `text`, and drops
   explicit text and composition events that name one. Caret and selection events stay, because
   they carry only offsets. `A11ySnapshot::validate` rejects a secure field that carries its
@@ -132,9 +146,9 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 ## Rendering
 
 `render.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`) and
-`PaintCx`. `app.rs`, `app_a11y.rs` and `app_dispatch.rs` implement `App`, the retained-mode core
-that owns the root widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and
-published `A11ySnapshot`.
+`PaintCx`. `app.rs`, `app_a11y.rs`, `app_dispatch.rs` and `viewport.rs` implement `App`, the
+retained-mode core that owns the root widget, viewport size, display scale, focus state,
+`GlyphCache`, `Canvas` and published `A11ySnapshot`.
 
 - `App::resize` clamps oversized logical bounds to the rasterizer's pixel limits, updates logical
   bounds and reallocates the pixel buffer at `size * scale`, then re-lays out the widget tree and
@@ -142,7 +156,7 @@ published `A11ySnapshot`.
 - `App::render` clears the canvas, paints the widget tree and draws the active focus indicator on
   top of the frame.
 - `App::set_root` and `App::update_root` lay out and publish the rebuilt tree, and return the
-  effects its widgets queued, like `App::handle` and `App::perform_a11y` do.
+  effects its widgets queued. `App::handle` and `App::perform_a11y` return effects the same way.
 
 ## Tests
 
@@ -161,3 +175,11 @@ published `A11ySnapshot`.
   cancellation, persistent `NodeId` identity across disappearance and delayed retirement, focus
   survival across tree rebuilds, structural invariant and cycle rejection, Unicode scalar
   `range_bounds`, sanitized live arguments and the golden JSON snapshot in `tests/trees/basic.json`.
+- `tests/access_contract.rs` holds the bridge contract. Every pending event names a live node,
+  except `Destroyed`, and every published tree validates, through aliasing, nested modals, table
+  growth, clips and widget-claimed events. `tests/access_actions.rs` and `tests/access_secure.rs`
+  cover rejected actions and secure fields.
+- `tests/modal_input.rs`, `tests/focus_ring.rs`, `tests/layout_snap.rs` and `tests/app_sync.rs`
+  cover modal input isolation, focus rings and flex edges at 1.5x, and the effects and layout of
+  rebuilt trees. Unit tests in `viewport.rs` and `access_id_tests.rs` cover viewport clamping and
+  the released-key bookkeeping.

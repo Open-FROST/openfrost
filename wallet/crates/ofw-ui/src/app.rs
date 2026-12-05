@@ -101,7 +101,8 @@ impl App {
         self
     }
 
-    /// `set_title` updates the root window accessible name and publishes any semantic change.
+    /// `set_title` names the synthetic window root and publishes any semantic change. When the
+    /// root widget publishes its own `Window` node, that node's name stands.
     pub fn set_title(&mut self, title: impl Into<String>) {
         self.title = title.into();
         self.publish_a11y(Vec::new());
@@ -189,7 +190,9 @@ impl App {
         self.snapshot.clone()
     }
 
-    /// `take_a11y_events` drains pending accessibility events after bridge delivery.
+    /// `take_a11y_events` drains pending accessibility events after bridge delivery. The bridge
+    /// drains every frame, even with no screen reader running, because events accumulate until
+    /// it does.
     pub fn take_a11y_events(&mut self) -> Vec<A11yEvent> {
         std::mem::take(&mut self.snapshot.events)
     }
@@ -234,7 +237,9 @@ impl App {
         changed
     }
 
-    /// `release_destroyed_a11y` notifies the identifier map that the bridge released `ids`.
+    /// `release_destroyed_a11y` notifies the identifier map that the bridge released `ids`. A
+    /// destroyed id stays reserved until this call, so the bridge acknowledges each `Destroyed`
+    /// event, even one whose element it never created.
     pub fn release_destroyed_a11y(&mut self, ids: &[NodeId]) {
         for &id in ids {
             self.id_map.release(id);
