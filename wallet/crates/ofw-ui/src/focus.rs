@@ -135,9 +135,10 @@ pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<HashSet<NodeId>> {
 
 /// `ModalReach` records which widgets input may reach while a modal is open. Keys reach only the
 /// widgets inside the modal: each widget whose own node lies in the modal, and the widgets below
-/// it. Pointer events also pass through the ancestors of those widgets, because containers route
-/// them by position. A modal node that no widget id matches leaves both sets empty, so input fails
-/// closed instead of reaching the background.
+/// it, except a widget whose own node the modal hides. Pointer events also pass through the
+/// ancestors of those widgets, because containers route them by position. A modal node that no
+/// widget id matches leaves both sets empty, so input fails closed instead of reaching the
+/// background.
 pub(crate) struct ModalReach {
     inside: HashSet<NodeId>,
     around: HashSet<NodeId>,
@@ -161,27 +162,41 @@ pub(crate) fn modal_reach(
     snapshot: &A11ySnapshot,
     id_map: &NodeIdMap,
 ) -> Option<ModalReach> {
-    let scope = modal_scope(snapshot)?;
+    let scan = ReachScan {
+        modal: modal_scope(snapshot)?,
+        hidden: snapshot
+            .nodes
+            .iter()
+            .filter(|n| n.states.contains(States::INACCESSIBLE))
+            .map(|n| n.id)
+            .collect(),
+        id_map,
+    };
     let mut reach = ModalReach {
         inside: HashSet::new(),
         around: HashSet::new(),
     };
-    let _ = collect_reach(root, &scope, id_map, false, &mut reach);
+    let _ = collect_reach(root, &scan, false, &mut reach);
     Some(reach)
+}
+
+struct ReachScan<'a> {
+    modal: HashSet<NodeId>,
+    hidden: HashSet<NodeId>,
+    id_map: &'a NodeIdMap,
 }
 
 fn collect_reach(
     widget: &dyn Widget,
-    scope: &HashSet<NodeId>,
-    id_map: &NodeIdMap,
+    scan: &ReachScan,
     within: bool,
     reach: &mut ModalReach,
 ) -> bool {
-    let id = id_map.resolve_live(widget.id());
-    let within = within || scope.contains(&id);
+    let id = scan.id_map.resolve_live(widget.id());
+    let within = (within || scan.modal.contains(&id)) && !scan.hidden.contains(&id);
     let mut reaches = within;
     for child in widget.children() {
-        reaches |= collect_reach(child, scope, id_map, within, reach);
+        reaches |= collect_reach(child, scan, within, reach);
     }
     if within {
         reach.inside.insert(id);

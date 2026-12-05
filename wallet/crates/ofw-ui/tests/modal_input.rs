@@ -58,6 +58,65 @@ impl Widget for KeySpy {
     }
 }
 
+/// `LeafModal` publishes its modal node as a leaf and its child's nodes beside it, so the child
+/// sits below the modal widget but outside the modal node.
+struct LeafModal {
+    id: NodeId,
+    child: Box<dyn Widget>,
+}
+
+impl Widget for LeafModal {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        self.child.layout(cx, max)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        cx.dispatch_child(
+            ofw_ui::Rect::new(0.0, 0.0, 80.0, 32.0),
+            &mut *self.child,
+            ev,
+        )
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let size = Size::new(80.0, 32.0);
+        let mut dialog =
+            ofw_ui::A11yNode::new(self.id, ofw_ui::Role::Dialog, "Approve", b.bounds(size));
+        dialog.states = ofw_ui::States::MODAL;
+        let id = b.add_leaf(dialog);
+        self.child.build_a11y(b);
+        Some(id)
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        vec![self.child.as_ref()]
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        vec![self.child.as_mut()]
+    }
+}
+
+#[test]
+fn a_widget_whose_own_node_is_hidden_by_the_modal_gets_no_input() {
+    let points = Rc::new(RefCell::new(Vec::new()));
+    let probe = PointerProbe::new(NodeId::next(), Size::new(80.0, 32.0), points.clone());
+    let modal = LeafModal {
+        id: NodeId::next(),
+        child: Box::new(probe),
+    };
+    let mut app = App::new(Box::new(modal), Theme::light());
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    app.handle(press(Point::new(10.0, 10.0)));
+    assert!(
+        points.borrow().is_empty(),
+        "an inaccessible widget got the click"
+    );
+}
+
 #[test]
 fn keys_a_modal_declines_never_bubble_to_its_ancestors() {
     let keys = Rc::new(RefCell::new(Vec::new()));
