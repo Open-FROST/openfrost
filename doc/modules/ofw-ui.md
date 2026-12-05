@@ -15,7 +15,10 @@ The design lives in [../design/wallet.md](../design/wallet.md) and section 2 of
 `Rect::to_device` scales edges in `f64` before rounding into `ofw_raster::Rect`, so borders and
 clips land on crisp device pixels at 1x, 2x and fractional display scales. An edge on half a device
 pixel always rounds up, even when float noise puts it a little below the half, so neighbours that
-share an edge in points also share it in pixels. Non-finite or negative dimensions clamp cleanly
+share an edge in points also share it in pixels. The bias moves the rounding point to 31/64 of a
+pixel, where layout fractions such as halves, thirds and sixths never land. An edge built to sit
+exactly there can still split by float noise, and only layout in whole device pixels would end
+that. Non-finite or negative dimensions clamp cleanly
 and draw nothing.
 
 ## Events
@@ -138,7 +141,9 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 - **Limits.** `NodeIdMap` remembers each released key until it returns, so model keys come from
   durable records and memory grows with their number. A cached widget that holds its id keeps its
   key across one alias. If the bridge releases two generations of the key before the widget
-  returns, the widget publishes under its own id and a rebuild through the key makes a new node.
+  returns, or the widget replaces a newer widget that holds the key, the widget publishes under
+  its own id and a rebuild through the key makes a new node. A key both rebuilt through
+  `id_for_key` and held by such a cached widget leaves one small record per alias behind.
   Keyboard handlers get their window origin from their accessibility node. A widget without one
   gets the window origin, so it doesn't place a menu it opens from a key.
 - **Secure fields.** `App` publishes a `SecureTextField` node without `value` or `text`, and drops
