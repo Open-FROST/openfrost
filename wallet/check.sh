@@ -47,6 +47,17 @@ fi
 
 cargo test -p ofw-lockcheck --offline --locked --test allowlist
 
+# cargo-vet checks that every vendored crate has an audit, a trusted publisher or an exemption
+# in the records under supply-chain/. An exemption records a gap in review. The allowlist still
+# decides which crates may appear in Cargo.lock. cargo-vet reads the lockfile and builds no crate.
+# --frozen keeps it off the network, so it checks against the imports in imports.lock.
+step "Audits"
+if ! cargo vet --version >/dev/null 2>&1; then
+  echo "cargo-vet is missing. Install it with cargo install cargo-vet --locked." >&2
+  exit 1
+fi
+cargo vet --locked --frozen
+
 step "Format"
 cargo fmt --all -- --check
 

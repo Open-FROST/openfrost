@@ -21,11 +21,18 @@ cargo test --workspace --offline --locked
 ## Check
 
 `check.sh` runs every check a change needs before it merges. It checks the allowed crates first,
-then runs rustfmt, and runs Clippy, the tests and rustdoc with every feature enabled. rustdoc
-must print no warnings. Run it from `wallet/`.
+then their audits, then runs rustfmt, and runs Clippy, the tests and rustdoc with every feature
+enabled. rustdoc must print no warnings. Run it from `wallet/`.
 
 ```sh
 ./check.sh
+```
+
+The audit check needs cargo-vet, a tool that never becomes a dependency of the wallet. Install it
+once with this command.
+
+```sh
+cargo install cargo-vet --locked
 ```
 
 ## Crates
@@ -51,11 +58,29 @@ anything else builds, so a crate outside the list never gets to run its build sc
 macros. A crate comes in only under one of the three exceptions in
 [the design](../doc/design/wallet.md#dependencies).
 
+## Audits
+
+`supply-chain/` records, for every vendored crate, an audit, a trusted publisher or an exemption,
+and `check.sh` fails on a crate in `Cargo.lock` with no such record.
+
+- `config.toml` names the published audits the wallet imports, from Mozilla, Google, Bytecode
+  Alliance and the Zcash Foundation.
+- `imports.lock` pins the imported audits the wallet's crates need, so `check.sh` checks them
+  without the network.
+- `config.toml` also lists exemptions: vendored crates that no imported audit covers and that no
+  maintainer has audited yet. An exemption records an honest gap, not a review. Each one stays
+  until a maintainer reads that crate and records an audit in `audits.toml` under their own name.
+- `audits.toml` also holds one trusted publisher. `libc` is the Rust project's own binding to the
+  C library, far too large to review line by line, so the wallet trusts its publisher. Mozilla
+  and Bytecode Alliance trust the same publisher. A trust entry covers the releases published
+  between its start and end dates, and `cargo vet trust` sets the end at most a year ahead. A
+  `libc` release after the end date needs a new entry from `cargo vet trust`.
+
 ## Vendoring
 
 1. Add a new crate to a member's `Cargo.toml` by name, with default features off.
 2. Run this command from `wallet/`. It updates `Cargo.lock` and copies every new crate into
-   `vendor/`, and it's the only step that uses the network.
+   `vendor/`. This command and the cargo-vet commands in steps 6 and 7 use the network.
 
    ```sh
    cargo vendor --config net.offline=false
@@ -68,6 +93,16 @@ macros. A crate comes in only under one of the three exceptions in
    reason.
 5. Review the new code in `vendor/`, including build scripts and proc macros, and the change to
    `Cargo.lock`.
-6. Run `./check.sh`.
+6. Run `cargo vet` from `wallet/`. It fetches imported audits and checks coverage. If vetting
+   fails, it suggests full or delta reviews that would close the gaps and leaves `imports.lock`
+   unchanged. It updates `imports.lock` when vetting passes.
+7. Record each completed review with `cargo vet certify`, with a note that says what the review
+   covered. This command also fetches imported audits and updates `imports.lock` once vetting
+   passes. It records the reviewer's audit and removes exemptions the audit makes unnecessary.
+8. Run `./check.sh`.
 
 An update follows the same steps, and the review covers the diff in `vendor/`.
+
+When `cargo vet` passes, `cargo vet suggest` shows the remaining review backlog by temporarily
+ignoring exemptions, except those marked `suggest = false`. Use `cargo vet` to diagnose failing
+vetting checks.

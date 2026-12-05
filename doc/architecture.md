@@ -79,4 +79,5 @@ surrogates and invalid UTF-8, and keeps each number's text so amounts keep every
 `ofw-os` holds the wallet's calls into the operating system, declared by hand, and is the one
 wallet crate that may use `unsafe` code. It reads random bytes through `getentropy(2)`. `ofw-ws`
 is a WebSocket client (RFC 6455) over any stream, with limits on every frame and message, and
-takes SHA-1 for its handshake from RustCrypto's `sha1`.
+takes SHA-1 for its handshake from RustCrypto's `sha1`. `wallet/supply-chain/` records a
+cargo-vet audit for each vendored crate, except `libc`, which it trusts by its publisher.
