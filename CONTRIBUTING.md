@@ -6,8 +6,8 @@ before it can merge. To report a vulnerability, follow [SECURITY.md](SECURITY.md
 ## Build
 
 You need Rust on macOS or Linux. `rust-toolchain.toml` pins the version, so `rustup` installs it on
-the first build. [doc/setup.md](doc/setup.md) has the details, including how to build the Pi
-signer and how to check the Linux build from a Mac.
+the first build. [doc/setup.md](doc/setup.md) has the details, such as how to check the Linux
+build from a Mac.
 
 These commands build, test and lint the workspace. Run all of them before you open a pull request.
 
@@ -23,20 +23,13 @@ cargo doc --workspace --no-deps
 comment.
 
 OpenFROST Wallet is a separate workspace in `wallet/`, with vendored crates and builds that never
-reach the network. A change to the wallet also needs `wallet/check.sh` to pass.
+reach the network. A change to the wallet must pass `wallet/check.sh`.
 [wallet/README.md](wallet/README.md) explains the checks and the steps that bring in a new crate.
 
-The two ignored tests in `crates/signer-core/tests/nonce_safety.rs` fail until
-[frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) is fixed.
+The two ignored tests in `crates/signer-core/tests/nonce_safety.rs` show the rollback problem that
+[frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks. They fail until the
+pinned fork gets a fix.
 `cargo test --workspace -- --ignored` runs those two tests.
-
-The Pi signer's tests compare 16 of its screens with PNGs in `crates/signer-pi/tests/screens/`.
-After you change one of those screens on purpose, draw its snapshot again with this command, and
-look at the new PNG before you add it to a commit.
-
-```sh
-UPDATE_SCREENS=1 cargo test -p signer-pi --test screens
-```
 
 ## Changes
 
@@ -48,19 +41,26 @@ UPDATE_SCREENS=1 cargo test -p signer-pi --test screens
 - **FROST code.** Every FROST, nonce and wallet-key step stays in `frostsnap_core`. This
   repository adds only what a signer needs around it, such as its link, its screens and its sealed
   state.
+- **Secrets in memory.** Any component that touches key material needs a reviewed "Secrets in
+  memory" section in its design before code. Name each secret, where copies can live, how long
+  they live, how the code wipes each copy, and the limits of those protections.
 - **Security rules.** A change keeps the rules in
   [the signer-core README](crates/signer-core/README.md#security-rules). A signer shows the user
-  what it is about to do before it acts, saves nonce state before a share leaves, and never uses a
+  what it will do before it acts. It saves nonce state before a share leaves, and never uses a
   nonce twice.
 - **Commits.** Each commit is one logical step, and the tests pass at every commit. Write the
   message as a plain imperative sentence, such as "Lock the state directory itself, not its
-  header", with a body that explains why when the reason isn't obvious.
+  header". Add a body that explains the reason when the reason isn't obvious.
 
 ## Writing
 
 The docs, the doc comments and every string a signer shows its user follow these rules. Code,
 identifiers and code blocks are exempt.
 
+- Write in ASD-STE100 Simplified Technical English. Keep a descriptive sentence to 25 words or
+  fewer, and an instruction to 20 words or fewer. Use the active voice and simple tenses.
+- Cut every sentence that adds no fact, such as a sentence that only says that something stays
+  the same.
 - Write full sentences, each with a subject and a verb. A fragment such as "Early." is not a
   sentence.
 - Don't use verb phrases as labels, such as "Runs on" or "Shows you" in a table.
@@ -84,5 +84,5 @@ identifiers and code blocks are exempt.
 
 ## License
 
-OpenFROST is released under the [MIT license](LICENSE). By contributing, you agree that your
-contribution is released under the same license.
+OpenFROST uses the [MIT license](LICENSE). By contributing, you release your contribution under
+the same license.

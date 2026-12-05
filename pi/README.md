@@ -1,5 +1,14 @@
 # pi
 
+## Parked
+
+The Pi signer is parked. Its code stays in the repository and still builds and tests, but no
+more work is planned and it is not recommended for real funds. A Pi has no security chip, so a
+stolen SD card can be attacked offline. Adding a chip required custom hardware.
+The instructions below remain for experiments on signet.
+
+[Phone signers](../doc/design/phone-signer.md) are the new reference design.
+
 These files turn a fresh Raspberry Pi OS Lite (64-bit) into an OpenFROST signer.
 [doc/pi-setup.md](../doc/pi-setup.md) explains how to copy them to the Pi with the `signer-pi`
 binary and run the setup.

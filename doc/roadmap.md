@@ -1,125 +1,169 @@
 # Roadmap
 
-The work is split into phases, which keep the numbers they had when the work was planned. Phase 2
-builds the reference signer in three steps, 2a to 2c. Phase 8 builds the offline laptop signer in
-six steps, 8a to 8f, as [design/laptop-signer.md](design/laptop-signer.md#phases) describes. Other
-phase numbers belong to work outside this repository. The wallet's phases, 0 to 7, form a series
-of their own, listed under [Wallet](#wallet).
+OpenFROST works toward multi-vendor FROST, with open protocols and reference implementations. On
+2026-12-05 the reference signers changed to offline phone apps for Android and iPhone, on one
+shared Rust core. Phone phases and wallet phases are separate series. Earlier phase numbers stay
+in place.
 
 ## Merged
 
 - **2a, the core signer.** `signer-core` speaks Signer Protocol v1, with the handshake and every
-  v1 flow. It keeps an encrypted state directory and a device PRF. It is tested end to end against
-  `frostsnap_coordinator`'s `UsbSerialManager` and `frostsnap_core`'s coordinator. `signer-desktop`
-  runs it as a development signer over a pseudo-terminal.
-- **2b on the host, the Pi signer.** `signer-pi` has the screen and buttons (hold A to confirm, and
-  read to the end first), the joystick pickers for backups and the device password, unlocking and
-  setup, the USB gadget's serial link, and state bound to the board's serial. It is tested on the
-  host against a fake hand, clock and screen, and 16 of its screens are compared with PNGs. `pi/`
-  holds the configfs gadget (CDC-ACM, `1209:0001`, `OpenFROST`, `FROST Signer`), the systemd units,
-  the `config.txt` lines (USB device-only, SPI, and Wi-Fi and Bluetooth off by default) and
-  `setup.sh`.
+  v1 flow. It keeps an encrypted state directory and a device PRF. Its tests run it against
+  `frostsnap_coordinator`'s `UsbSerialManager` and `frostsnap_core`'s coordinator.
+  `signer-desktop` runs it as a development signer over a pseudo-terminal.
 - **8a, the laptop signer.** `signer-laptop` runs the signer in an egui window, over a serial
-  cable at the app's 19200 8N1. It has setup and unlock with the device password, every prompt
-  confirmed on the laptop, inert app text, a port picker that remembers its port, and a lock
-  button and an idle lock. It is tested against the app's `UsbSerialManager` over an in-memory
-  line, and screen by screen with `egui_kittest`.
+  cable at the app's 19200 8N1. It has setup and unlock with the device password, and the user
+  confirms every prompt on the laptop. It shows app text inert, remembers its port, and locks on a
+  button or when idle. Its tests run it against the app's `UsbSerialManager` over an in-memory line,
+  and screen by screen with `egui_kittest`.
 - **The Nostr coordination spec.** [protocol/nostr-coordination.md](protocol/nostr-coordination.md)
-  is Draft 0.1 of the open spec for coordinators that share a wallet over Nostr
-  ([decision 24](decisions.md#24-openfrost-hosts-the-open-nostr-coordination-spec)). It stays
-  wire-compatible with Frostsnap's implementation, and
-  [protocol/vectors/](protocol/vectors/README.md) holds its wire vectors.
+  is Draft 0.1 of the open spec for wallet apps that share a wallet over Nostr
+  ([decision 24](decisions.md#24-openfrost-hosts-the-open-nostr-coordination-spec)). OpenFROST
+  wrote it from Frostsnap's implementation, and [protocol/vectors/](protocol/vectors/README.md)
+  holds wire vectors from Frostsnap's tests.
 
 ## Next
 
-- **2b on the board.** Run the checks in [pi-setup.md](pi-setup.md#checks), for the screen's
-  orientation, offset and colours, which button is A, and the gadget on the Mac. The setup and
-  both units already ran under systemd in containers made from Raspberry Pi OS Lite (64-bit),
-  Debian 13 and 12, so the board checks cover the hardware and the signer's full start.
-- **2c.** Try the signer hands-on with the Frostsnap app, in a 2-of-3 wallet with Frostsnap
-  devices, signing on signet.
-- **8a hands-on.** Try the laptop signer's cable with real adapters and the Frostsnap app, on Linux
-  and macOS.
-- **8b and 8c.** Phases 8b and 8c are in progress. They add the offline envelope and files, then QR
-  codes both ways ([design/laptop-signer.md](design/laptop-signer.md#phases)).
-- **Remote signing over Nostr.** Test a 2-of-3 wallet with one OpenFROST signer and two
-  Frostsnap devices on separate machines, signing on signet, with the coordinators speaking the
-  [Nostr Coordination Protocol](protocol/nostr-coordination.md).
+1. **Wallet phase 1, the toolkit.** Finish the wallet's own toolkit, `ofw-ui`, with accessibility,
+   headless PNG tests and the side-rail demo. The rasterizer and the fonts merged.
+2. **Phone and tablet signers.** Build the Android signer first, then one app for iPhone and iPad,
+   on one Rust core. Android uses StrongBox for Strong assurance, or TrustZone alone for Standard
+   assurance. Warn against a second Standard signer in one wallet. iPhone and iPad use the Secure
+   Enclave. Review Secrets in memory before any code. Land the offline envelope (phase 8b) before
+   the phone integration. Move the QR codec (phase 8c) into `signer-qr` for every app.
+3. **PSBT-style signing.** Give every offline signer one round trip for each signature, by
+   animated UR `crypto-psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
+   from pre-committed nonce streams, so a signature needs no separate nonce exchange. The FROST data
+   travels in OpenFROST PSBT fields, modelled on BIP 373's MuSig2 fields. The fields use proprietary
+   type `0xFC` with the prefix `openfrost` until a FROST PSBT standard exists. Publish the open spec
+   with vectors at `doc/protocol/frost-psbt.md`. Pairing, keygen, backups, restore and nonce
+   top-ups stay in the offline envelope.
+4. **The phone setup program.** Set up each phone for one role, as a signer or as a wallet. Make
+   stock Android the main path, with GrapheneOS as an option. Never create a share on the computer.
+5. **The Mac signer.** Build an offline signer app for Macs with a Secure Enclave: Apple silicon,
+   or Intel Macs with a T2 chip. It runs the shared Rust signer core and the wallet's own toolkit,
+   `ofw-ui`. It reads the wallet's QR codes with the webcam, and the Secure Enclave seals its share.
+6. **OpenFROST Signer OS.** Bring the laptop signer back as a small, reproducible Linux image that
+   turns a PC laptop into a dedicated signer from a USB stick. The [Signer OS plan](#signer-os)
+   gives the boot, storage and signature requirements.
+7. **A mobile wallet.** Build a mobile wallet app later, for the user's everyday phone, Android
+   first. It holds no share. It reaches separate signers by QR, by opt-in NFC from Android signers,
+   or by USB-C to Frostsnap devices on Android.
+8. **Share maintenance.** Add two protocol features that keep a wallet and its addresses.
+   - **Repair** rebuilds a lost share on a new signer. A threshold of the other signers helps, and
+     no signer reveals its own share.
+   - **Refresh** gives every signer a new share of the same key, so an old copy of a share stops
+     counting. Refresh protects the wallet only when enough signers delete their old shares.
+
+   Neither Frostsnap nor OpenFROST supports these features yet. An open spec with test vectors
+   will let any manufacturer implement them. Until then, a copied share, or a share lost together
+   with its backup words, needs a new wallet.
+
+[The phone design](design/phone-signer.md#phases) gives the scope and checks of each phone phase.
+Its [signing exchange](design/phone-signer.md#signing-exchange) defines the PSBT plan.
+
+## Signer OS
+
+OpenFROST Signer OS is the planned return of the laptop signer. It runs the shared Rust signer core
+and the wallet's own toolkit, `ofw-ui`, in a dedicated Linux image.
+
+- The kernel has no network drivers, including Wi-Fi, Bluetooth, Ethernet and USB networking.
+- The image boots straight into the signer, full-screen on DRM/KMS with no window system.
+- The laptop's TPM 2.0 seals the share to the measured boot of the exact image, through PCRs. It
+  also binds the share to a PIN, with TPM lockout. A laptop without a TPM gets Standard
+  assurance.
+- The sealed state lives on the USB stick. The signer doesn't touch the internal disk, unless the
+  user installs the signer on that disk.
+- Signatures use the same PSBT exchange, by webcam QR or by files.
+- A writer app verifies the signed image before it writes the image to the USB stick.
+- Signer OS doesn't support Apple Silicon Macs, because Linux can't reach their Secure Enclave.
+  The Mac signer covers those Macs.
+- The user may need to turn off Secure Boot or enroll the OpenFROST key. Measured-boot sealing
+  protects the share either way, on a laptop with a TPM.
+
+The parked egui app isn't Signer OS. Its [design](design/laptop-signer.md) stays as a record of the
+earlier implementation.
 
 ## Wallet
 
-OpenFROST Wallet is the reference desktop wallet, and
+OpenFROST Wallet is the reference desktop wallet app, and
 [design/wallet.md](design/wallet.md#phases) describes its phases.
 [design/wallet-accessibility.md](design/wallet-accessibility.md) sets out the accessibility design
-and tree schema.
+and the tree schema.
 
-The font parser's GPOS subtable budget counts only retained lookups and preserves the pairs
-already read when the budget is reached.
-
-- **0, the foundation.** Phase 0 is in progress. The wallet's design and locked workspace in
-  `wallet/`, with `wallet/allowed-crates.txt` and `ofw-lockcheck`, merged in
+- **0, the foundation.** The wallet's design and its locked workspace in `wallet/`, with
+  `wallet/allowed-crates.txt` and `ofw-lockcheck`, merged in
   [#17](https://github.com/Open-FROST/openfrost/pull/17). Strict hex and base64 (`ofw-codec`)
   merged in [#19](https://github.com/Open-FROST/openfrost/pull/19), and JSON with depth and size
-  limits (`ofw-json`) merged in [#20](https://github.com/Open-FROST/openfrost/pull/20). The
-  HTTP/1.1 client, OS randomness and WebSocket client, and the wallet fuzz targets are in review.
-- **1, the toolkit.** Phase 1 is in progress, starting with the rasterizer and fonts. It builds the
-  GUI toolkit on macOS, with the accessibility tree and macOS bridge, headless PNG tests and a demo
-  of the side-rail window on fake data.
-- **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the wallet's
-  storage key in the keychain.
-- **3, signers.** Phase 3 connects Frostsnap devices and OpenFROST signers over USB, with keygen and
-  restoring from devices.
-- **4, send.** Phase 4 builds, signs and broadcasts transactions, with coin control, PSBTs, labels,
-  RBF and CPFP.
-- **5, remote.** Phase 5 reaches the laptop signer by files and QR codes, and remote signers over
-  Nostr.
-- **6, Linux.** Phase 6 brings the wallet to Linux, including the Raspberry Pi 4 and 5.
+  limits (`ofw-json`) in [#20](https://github.com/Open-FROST/openfrost/pull/20). The WebSocket
+  client and OS randomness merged in [#23](https://github.com/Open-FROST/openfrost/pull/23), the
+  HTTP/1.1 client in [#24](https://github.com/Open-FROST/openfrost/pull/24), and the fuzz targets
+  in [#26](https://github.com/Open-FROST/openfrost/pull/26).
+- **1, the toolkit.** Phase 1 is in progress. The rasterizer merged in
+  [#25](https://github.com/Open-FROST/openfrost/pull/25), and the fonts in
+  [#27](https://github.com/Open-FROST/openfrost/pull/27). The remaining work builds the GUI
+  toolkit on macOS, with the accessibility tree and the macOS bridge. It also adds headless PNG
+  tests and a demo of the side-rail window on fake data.
+- **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
+  wallet's storage key in the keychain.
+- **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
+  keygen, the Signers view and a restore from devices.
+- **4, send.** Phase 4 builds, signs and broadcasts transactions, with coin control, PSBTs,
+  labels, RBF and CPFP.
+- **5, remote.** Phase 5 finishes the animated QR codes and wallet-side files for offline
+  signers, if phase 3 leaves any of that work. Signatures use PSBTs, and setup and recovery use the
+  offline envelope. Phase 5 also adds remote wallets over Nostr.
+- **6, Linux.** Phase 6 brings the wallet to Linux.
 - **7, sign-off.** Phase 7 signs off accessibility with VoiceOver and Orca, and adds dark mode,
-  search and CSV export. Windows support follows phase 7.
+  search and CSV export. Windows support comes after phase 7.
 
 ## Limitations
 
-- **Restored or copied state can reuse a nonce.** `frostsnap_core`'s nonce streams are named by
-  the app, which keeps every stream it has cached. A signer started from an older or copied state
-  directory answers the app's nonce top-up with nonces it has already used, and the app then signs
-  with those nonces. The signer can't move to fresh streams alone, because emptied slots leave the
-  app with stale public nonces and signing breaks. The fix needs
-  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694), and the two ignored tests in
-  `crates/signer-core/tests/nonce_safety.rs` pin the problem. Until then, never restore or copy a
-  state directory.
-- The desktop signer can't be used with the real app (see
-  [modules/signer-desktop.md](modules/signer-desktop.md)).
-- The USB product id is pid.codes' test id, `0x0001`. The project must register its own before
-  any release.
-- Unplugging the Pi without a shutdown can, rarely, damage its SD card's file system, as on any
-  Raspberry Pi. The signer fsyncs its own state, but the system around it writes too. A read-only
-  root file system would remove the risk.
-- The Pi's state is bound to the board's serial, which isn't secret because it is also the USB
-  serial number. The binding stops a card moved or copied by mistake, not an attacker who
-  controls another board's kernel.
-- `signer-pi` has been built for `aarch64-unknown-linux-gnu` and its tests pass on 64-bit ARM
-  Linux, but it hasn't run on a board yet.
-- A backup's words are wiped from the page that showed them and from the entry that took them,
-  but not from every temporary string or the framebuffer's copy. On the Pi, memory is locked, so
-  none of it reaches the SD card.
-- The laptop signer doesn't lock its memory, so the system may swap the device password, keys or a
-  backup's words to disk. macOS encrypts its swap. On Linux, an encrypted swap or full-disk
-  encryption keeps them off the disk in plain text.
-- If the app stops reading in the middle of a session and then carries on, for 2 seconds on the Pi
-  or 10 seconds on the laptop's cable, the signer has started over and waits for the app's magic
-  bytes, while the app waits for a reply. The connection stalls until the app reconnects (unplug and
-  plug in, or restart the app). The fix is a timeout in the app. Until then the signer never splices
-  a frame onto a half-written frame.
-- The state directory format went to version 2 (the board check), so development state made in
-  phase 2a must be made again.
-- The signers run on Unix only, because the state directory fsyncs directories and the desktop
-  signer uses a pseudo-terminal.
-- The laptop signer is built and tested on macOS and Linux. Windows comes later.
+- **Restored or copied state can reuse a nonce.** The wallet app names `frostsnap_core`'s nonce
+  streams and keeps every stream that it cached. A signer started from older or copied state
+  answers the app's nonce top-up with nonces that it already used. The app then signs with those
+  nonces. The signer can't move to fresh streams alone, because empty slots leave the app with
+  stale public nonces, and signatures break. The fix belongs in the pinned fork, as
+  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks. Two ignored tests in
+  `crates/signer-core/tests/nonce_safety.rs` show the problem. Never restore or copy a state
+  directory before the fix lands.
+- **The desktop signer can't reach the Frostsnap app.**
+  [modules/signer-desktop.md](modules/signer-desktop.md) gives the reason.
+- **The signer executables run on Unix only.** The state directory fsyncs directories, and the
+  development signer uses a pseudo-terminal. OpenFROST plans phone support separately.
+- **Old development state doesn't open.** The state directory format went to version 2 for the
+  board check. Make development state from phase 2a again.
+
+## Parked
+
+OpenFROST parked the egui laptop app. Its code stays in the repository and still builds and tests, but
+it isn't for real funds. OpenFROST plans no more work on the app. The laptop signer returns as
+[OpenFROST Signer OS](#signer-os). The egui library copies secrets that the signer can't wipe.
+Phones already have security chips, screens and cameras, and many people already own a phone.
+
+OpenFROST no longer plans the laptop adapter test. OpenFROST dropped phase 8d, upstream Frostsnap
+app support, phase 8e, the hands-on test, and phase 8f, Windows for the laptop signer. The offline
+envelope (phase 8b) and the shared QR codec (phase 8c) continue for the phones and Signer OS.
+[The laptop design](design/laptop-signer.md#phases) records the old scope and its outcome.
+
+### Laptop
+
+- The laptop signer doesn't lock its memory, so the system may swap the device password, keys or
+  backup words to disk. macOS encrypts its swap. On Linux, encrypted swap or full-disk encryption
+  keeps them off the disk in plain text.
+- If the Frostsnap app stops reading for 10 seconds in a session, the signer starts over. It then
+  waits for the app's magic bytes, while the app waits for a reply. The connection
+  stalls until the app reconnects, after a replug or a restart of the app. The fix is a timeout in
+  the app. Meanwhile, the signer never adds a frame to a half-written frame.
+- The laptop signer builds and passes its tests on macOS and Linux. OpenFROST dropped Windows
+  support.
 - The laptop signer doesn't check for a network (decision 15). The user takes the laptop offline,
-  and the signer's README explains the steps.
-- On Linux the laptop signer can't keep its state out of backups automatically. Its README asks the
+  and the signer's README gives the steps.
+- On Linux, the laptop signer can't keep its state out of backups by itself. Its README asks the
   user to exclude the state directory.
 
-## Debt
+## Fork
 
-- The workspace depends on frostsnap crates by a pinned git revision of a fork.
+The workspace pins OpenFROST's fork of Frostsnap at `ebb5996`. Fixes to `frostsnap_core` and
+`frost_backup`, such as secret wipes in memory, go openly into the fork, with review. OpenFROST
+plans no upstream changes to Frostsnap.

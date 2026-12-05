@@ -29,10 +29,13 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
 
 ## Parsing (`parse.rs`, `directory.rs`, `bytes.rs`)
 
-- `Font::parse` checks the table directory first, and every table must lie within the data. It
-  then checks head (its magic number, 16 to 16384 units per em and the loca format), maxp, hhea,
-  hmtx, cmap, and that loca holds an offset for every glyph. A font that fails a check gives a
-  `FontError`. A glyph whose loca offsets point outside glyf draws nothing.
+- `Font::parse` first checks the table directory, and every table must lie within the data. It
+  then checks six tables.
+  - head, for its magic number, 16 to 16384 units per em and the loca format
+  - maxp, hhea, hmtx and cmap
+  - loca, which must hold an offset for every glyph
+- A font that fails a check gives a `FontError`. A glyph whose loca offsets point outside glyf
+  draws nothing.
 - Every later read goes through `Bytes`, which checks its bounds. A broken glyph draws nothing
   and broken kerning leaves the font unkerned, so no read panics.
 - `Font<'a>` borrows its bytes, and the bundled faces are `Font<'static>`. The fuzz target parses
@@ -42,10 +45,11 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
 
 ## Characters (`cmap.rs`)
 
-- A Unicode subtable is one on platform 0, or on platform 3 with encoding 1 or 10. Format 12 wins
-  over format 4, because format 12 covers every plane.
-- A character the font lacks maps to `GlyphId::NOTDEF`, and so does a glyph id past the font's
-  glyph count.
+- The parser treats a subtable as Unicode when the subtable is on platform 0, or on platform 3
+  with encoding 1 or 10. The parser prefers format 12 to format 4, because format 12 covers
+  every plane.
+- A character that the font lacks maps to `GlyphId::NOTDEF`. A glyph id past the font's glyph
+  count maps to `GlyphId::NOTDEF` too.
 
 ## Outlines (`glyf.rs`, `component.rs`, `outline.rs`)
 
@@ -59,15 +63,16 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
   offset flags leave the offset unscaled, as OpenType recommends.
 - TrueType puts the pen `lsb` units left of a glyph's xMin, where hmtx gives the left side
   bearing `lsb`. The outline moves by the difference, which is zero in IBM Plex Sans.
-- Two corners of TrueType aren't read. A component with the `USE_MY_METRICS` flag doesn't lend
-  the composite its metrics, so the composite's own hmtx entry places the composite and gives
-  its advance. IBM Plex Sans Regular sets the flag on 454 components and SemiBold on 455.
-  Each face has three such components with nonzero Y offsets. The component and composite
-  have different left side bearings in 32 cases in Regular and 28 in SemiBold. Horizontal
-  placement and advance still agree because the X offsets are zero, the advances match,
-  and each glyph's left side bearing equals its xMin. An anchor on a phantom point, past a
-  glyph's own points, isn't read either, and the composite then draws nothing. IBM Plex Sans
-  places no component by its points.
+- The parser doesn't read two corners of TrueType.
+  - A component with the `USE_MY_METRICS` flag doesn't lend the composite its metrics. The
+    composite's own hmtx entry places the composite and gives its advance. IBM Plex Sans Regular
+    sets the flag on 454 components, and SemiBold sets the flag on 455. Each face has three such
+    components with nonzero Y offsets. The component and composite have different left side
+    bearings in 32 cases in Regular and 28 in SemiBold. Horizontal placement and advance still
+    agree, because the X offsets are zero, the advances match, and each glyph's left side bearing
+    equals its xMin.
+  - The parser doesn't read an anchor on a phantom point, past a glyph's own points, and the
+    composite then draws nothing. IBM Plex Sans places no component by its points.
 - Composites nest at most 8 deep, which also stops a glyph that contains itself. One outline
   holds at most 65,536 points and 1,024 components. A glyph past a limit draws nothing.
 - `Font::outline` gives a `Path` in font units, with y pointing down from the baseline, as on a
@@ -75,19 +80,20 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
 
 ## Kerning (`kern.rs`, `gpos.rs`)
 
-- GPOS is read through the lookups that any `kern` feature names, in lookup-list order. A lookup
-  of type 2 counts, and so does an extension (type 9) that wraps type 2. An index past the lookup
-  list's count names nothing. In each lookup, the first subtable that covers a pair gives the
-  pair's value, and the values of all lookups are summed. Only the first glyph's x advance is
-  read.
-- The kern table counts when GPOS holds no pair kerning, or can't be read. Its format 0
-  subtables count when they are horizontal, and not minimum or cross-stream subtables. Their
-  values are summed, and a subtable with the override flag replaces the sum for its pairs. Each
-  subtable ends where its length says, except the last, which runs to the end of the table.
-- A font may make the parser read at most 256 lookup indices, and keep at most 64 lookups and
-  256 subtables. Only subtables of retained GPOS lookups count toward that budget. Reaching
-  the budget stops reading and preserves the subtables already retained, including those
-  from the current lookup.
+- The parser reads GPOS through the lookups that any `kern` feature names, in lookup-list order.
+  A lookup of type 2 counts, and an extension (type 9) that wraps type 2 counts too. An index
+  past the lookup list's count names nothing. In each lookup, the first subtable that covers a
+  pair gives the pair's value. The parser sums the values of all lookups and reads only the
+  first glyph's x advance.
+- The parser uses the kern table when GPOS holds no pair kerning, or when the parser can't read
+  GPOS. Its format 0 subtables count when they are horizontal, and not minimum or cross-stream
+  subtables. The parser sums their values, and a subtable with the override flag replaces the sum
+  for its pairs. Each subtable ends where its length says, except the last, which runs to the end
+  of the table.
+- The parser reads at most 256 lookup indices from a font, and retains at most 64 lookups and 256
+  subtables. Only subtables of retained GPOS lookups count toward that budget. At the budget, the
+  parser stops reading and keeps the subtables that it already retained, including those from
+  the current lookup.
 - CoreText gives the same kerning as the crate for every pair the tests check, and the same width
   for "Rent, December" at 13 px.
 
@@ -95,72 +101,81 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
 
 - `GlyphCache` draws each glyph once per face and size. Each mask's `left` and `top` place its
   top-left pixel relative to the pen on the baseline.
-- There's no hinting, and masks start on whole pixels. A stem at 1x can straddle two pixels, so
-  1x text looks softer than 2x text.
-- A glyph wider or taller than 2048 px draws nothing. So does a glyph whose control polygons run
-  further than 4,194,304 px in all, because filling an outline takes time in proportion to how
-  far its edges run. A size that isn't a positive finite number draws nothing too.
+- The crate does no hinting, and masks start on whole pixels. A stem at 1x can straddle two
+  pixels, so 1x text looks softer than 2x text.
+- A glyph wider or taller than 2048 px draws nothing. The time to fill an outline grows in
+  proportion to how far its edges run. A glyph whose control polygons run further than
+  4,194,304 px in all therefore draws nothing. A size that isn't a positive finite number draws
+  nothing too.
 - The cache empties when it would hold more than 4096 masks, or masks of more than 32 MiB in
   all.
-- Signed-area accumulation adds up each pixel's winding and takes the size of the sum. A pixel
-  the outline covers whole follows the non-zero rule exactly. At a pixel where an edge meets an
-  overlap of two contours, or two contours that wind against each other, the coverage is
-  approximate.
+- Signed-area accumulation sums each pixel's winding and takes the size of the sum. A pixel that
+  the outline covers whole follows the non-zero rule exactly. The coverage is approximate at a
+  pixel where an edge meets an overlap of two contours, or two contours that wind against each
+  other.
 - `ofw-raster` draws the masks, and `lib.rs` re-exports `ofw_raster::{Mask, Path}`. The font's
   2048 px side cap fits within the raster limits of 16384 px per side and 2^26 pixels in all.
-  A mask rejected by the raster limits draws an empty glyph.
+  A mask that the raster limits reject draws an empty glyph.
 
 ## Layout (`layout.rs`)
 
-- Text runs left to right with kerning, one glyph per character. There's no shaping and no
+- Text runs left to right with kerning, one glyph per character. The crate does no shaping and no
   bidirectional reordering, so scripts that need either show each character separately.
 - `layout_line` gives each glyph's pen position in pixels and the byte offset of its character.
 - `ellipsize` reads the text only up to the first character that takes the line past the width.
-  It measures the exact text it returns, kerning against "…" included, so the text always fits.
-  The text before "…" never ends in a space. It gives an empty string when even "…" is too wide,
-  and a width that isn't a number fits nothing.
+  It measures the exact text that it returns, including the kerning against "…", so the text
+  always fits. The text before "…" never ends in a space. It gives an empty string when even "…"
+  is too wide, and a width that isn't a number fits nothing.
 - `wrap` breaks lines at spaces, and inside a word only when the word is wider than a line. Each
-  newline starts a new line, and empty paragraphs produce empty lines. A word that does not
-  fit is split at the first overflowing prefix, keeping at least one character per fragment
-  even if that character exceeds the width. Whole words are measured before splitting so
-  negative kerning can make a word fit even when an earlier prefix is too wide.
+  newline starts a new line, and empty paragraphs produce empty lines. `wrap` splits a word that
+  doesn't fit at the first prefix that overflows. Each fragment keeps at least one character,
+  even when that character exceeds the width. `wrap` measures whole words before it splits them,
+  so negative kerning can make a word fit even when an earlier prefix is too wide.
 
 ## Untrusted text (`safe.rs`)
 
 - `display_safe` replaces every control character and every hidden or reordering character with
-  `◊`. A character keeps one combining mark from the table of marks, and the rest become `◊`, as
-  does a mark at the start of the text. The text then shows on one line, in the order it came.
-  The tables follow the laptop signer's
-  ([decision 23](../decisions.md#23-the-laptop-window-uses-glow-has-no-clipboard-and-marks-hidden-characters-with-a-lozenge)),
-  with U+F6D7 and U+F6D8 added for the bundled font's private stacked Vietnamese accents.
-  These have zero advance and obey the same limit as the listed Unicode combining marks.
-- Text longer than `max_chars` characters is cut to `max_chars` characters, the last of them
-  "…". `display_safe` reads at most `max_chars + 1` characters, so a huge label costs no more
-  than a short label.
+  `◊`. A character keeps one combining mark from the table of marks, and its other marks become
+  `◊`. A mark at the start of the text becomes `◊` too. The text then shows on one line, in the
+  order it came. The tables follow the laptop signer's tables
+  ([decision 23](../decisions.md#23-the-laptop-window-uses-glow-has-no-clipboard-and-marks-hidden-characters-with-a-lozenge))
+  and add U+F6D7 and U+F6D8 for the bundled font's private stacked Vietnamese accents. These two
+  marks have zero advance and obey the same limit as the listed Unicode combining marks.
+- `display_safe` cuts text longer than `max_chars` characters to `max_chars` characters, and makes
+  the last character "…". It reads at most `max_chars + 1` characters, so a huge label costs no
+  more than a short label.
 
 ## Tests
 
-- `tests/parse.rs` reads the bundled faces, checks their coverage, draws an O and checks its two
-  contours, and checks that truncated and corrupted fonts never panic.
-- `tests/common/mod.rs` builds tiny fonts byte by byte. `tests/tables.rs` uses them for cmap
-  formats 4 and 12, the kern table and GPOS, and `tests/glyphs.rs` for composites, the TrueType
-  curve rule and the limits on hostile glyphs.
+- `tests/parse.rs` reads the bundled faces and checks their coverage. It draws an O and checks
+  its two contours. It checks that truncated and corrupted fonts never panic.
+- `tests/common/mod.rs` builds tiny fonts byte by byte. `tests/tables.rs` uses these fonts to test
+  cmap formats 4 and 12, the kern table and GPOS. `tests/glyphs.rs` uses them to test composites,
+  the TrueType curve rule and the limits on hostile glyphs.
 - `tests/layout.rs`, `tests/cache.rs` and `tests/safe.rs` cover layout, the cache and
   `display_safe`, including a hostile label of 10,000 characters.
-- `tests/regressions.rs` covers offset scaling, private marks, complete horizontal metrics,
-  retained GPOS lookups, flag repeat bounds and words narrowed by kerning. Each regression
-  failed before its fix. The glyph fixtures also have an independent flag count check.
-- `tests/spec_rules.rs` covers wrapped kern lengths, coverage flags, cmap array deltas and
-  contours starting off the curve. Each rule was disabled separately and its test failed.
-  The wrapped kern length is a compatibility policy rather than an OpenType requirement.
-  `tests/plex_metrics.rs` audits both bundled faces against the metrics assumptions above.
+- `tests/regressions.rs` covers six areas, and each regression failed before its fix.
+  - Offset scaling
+  - Private marks
+  - Complete horizontal metrics
+  - Retained GPOS lookups
+  - Flag repeat bounds
+  - Words narrowed by kerning
+- The glyph fixtures have their own independent flag count check.
+- `tests/spec_rules.rs` covers four rules. With each rule disabled on its own, the rule's test
+  failed. The wrapped kern length is a compatibility policy and not an OpenType requirement.
+  - Wrapped kern lengths
+  - Coverage flags
+  - cmap array deltas
+  - Contours that start off the curve
+- `tests/plex_metrics.rs` audits both bundled faces against the metrics assumptions above.
 - The table rules follow OpenType's [glyf](https://learn.microsoft.com/en-us/typography/opentype/spec/glyf),
   [hmtx](https://learn.microsoft.com/en-us/typography/opentype/spec/hmtx),
   [cmap](https://learn.microsoft.com/en-us/typography/opentype/spec/cmap),
   [kern](https://learn.microsoft.com/en-us/typography/opentype/spec/kern) and
   [GPOS](https://learn.microsoft.com/en-us/typography/opentype/spec/gpos) definitions.
-  Offset scaling and rejection of overflowing flag repeats were also checked against
+  The project checked offset scaling and the rejection of overflowing flag repeats against
   [FreeType's glyph loader](https://github.com/freetype/freetype/blob/VER-2-14-2/src/truetype/ttgload.c)
-  and FreeType 2.14.2 at runtime.
+  and against FreeType 2.14.2 at runtime.
 - `wallet-tools/fuzz` holds the `font_parse` fuzz target, in a workspace of its own. Run it from
   `wallet-tools/fuzz` with `cargo +nightly fuzz run --fuzz-dir . font_parse`.
