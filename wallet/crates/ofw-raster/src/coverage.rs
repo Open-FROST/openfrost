@@ -2,6 +2,7 @@
 //! uses. It works in `f64` and cuts every line to the mask's box first, so far coordinates keep
 //! their precision near the box.
 
+use crate::cells::Cells;
 use crate::path::{Path, Vertex};
 use crate::size::pixel_count;
 
@@ -41,11 +42,11 @@ pub(crate) fn to_alpha(share: f64) -> u8 {
 
 /// `Coverage` accumulates, in each cell of a row, the change in coverage that the lines crossing
 /// the row make at that cell. A running sum along the row then gives each pixel's coverage,
-/// weighted by winding.
+/// weighted by winding. The cells are wiped when the coverage is dropped.
 pub(crate) struct Coverage {
     width: usize,
     height: usize,
-    cells: Vec<f32>,
+    cells: Cells,
 }
 
 impl Coverage {
@@ -58,7 +59,7 @@ impl Coverage {
         Some(Coverage {
             width,
             height,
-            cells: vec![0.0; len],
+            cells: Cells::zeroed(len),
         })
     }
 
@@ -69,7 +70,7 @@ impl Coverage {
     /// whole winding, so it moves to the box's left edge.
     pub(crate) fn add_line(&mut self, a: Vertex, b: Vertex) {
         let finite = [a.x, a.y, b.x, b.y].iter().all(|v| v.is_finite());
-        if !finite || a.y == b.y || self.cells.is_empty() {
+        if !finite || a.y == b.y {
             return;
         }
         let (winding, edge) = if a.y < b.y {
@@ -137,26 +138,33 @@ impl Coverage {
         let last = self.width - 1;
         let first = (x0.floor() as usize).min(last);
         let end = (x1.ceil() as usize).clamp(first, last);
-        let cells = &mut self.cells[row * self.width..][first..=end];
+        let start = row * self.width;
         let mut before = 0.0;
-        for (i, cell) in (first..).zip(cells) {
+        for i in first..=end {
             let now = d * share_right(i as f64, x0, x1);
-            *cell += (now - before) as f32;
+            self.cells.add(start + i, (now - before) as f32);
             before = now;
         }
     }
 
-    /// `into_mask` sums each row. The absolute value of the sum, up to 1, gives the non-zero rule
+    /// `for_each` sums each row and calls `visit` with each pixel's column, row and coverage,
+    /// row by row from the top. The absolute value of the sum, up to 1, gives the non-zero rule
     /// with anti-aliasing.
-    pub(crate) fn into_mask(self) -> Mask {
-        let mut alpha = Vec::with_capacity(self.cells.len());
-        for row in self.cells.chunks(self.width.max(1)) {
+    pub(crate) fn for_each(&self, mut visit: impl FnMut(u32, u32, u8)) {
+        for y in 0..self.height {
+            let start = y * self.width;
             let mut sum = 0.0;
-            for &cell in row {
-                sum += f64::from(cell);
-                alpha.push(to_alpha(sum.abs()));
+            for x in 0..self.width {
+                sum += f64::from(self.cells.get(start + x));
+                visit(x as u32, y as u32, to_alpha(sum.abs()));
             }
         }
+    }
+
+    /// `into_mask` gives the coverage of every pixel as a mask.
+    pub(crate) fn into_mask(self) -> Mask {
+        let mut alpha = Vec::with_capacity(self.width * self.height);
+        self.for_each(|_, _, coverage| alpha.push(coverage));
         let (width, height) = (self.width as u32, self.height as u32);
         Mask {
             width,
@@ -228,9 +236,9 @@ mod tests {
             y: top + 40.0,
         };
         coverage.add_line(a, b);
-        assert_eq!(coverage.cells[16_344], 0.5);
-        assert_eq!(coverage.cells[16_364], 0.5);
-        assert_eq!(coverage.cells[16_365], 0.5);
-        assert_eq!(coverage.cells[16_234], 0.0);
+        assert_eq!(coverage.cells.get(16_344), 0.5);
+        assert_eq!(coverage.cells.get(16_364), 0.5);
+        assert_eq!(coverage.cells.get(16_365), 0.5);
+        assert_eq!(coverage.cells.get(16_234), 0.0);
     }
 }

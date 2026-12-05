@@ -21,6 +21,18 @@
 //!   [`Mask::from_path`] makes a mask from a path.
 //! - [`Canvas::push_clip`] and [`Canvas::pop_clip`] limit drawing to a rectangle of whole pixels.
 //!
+//! Every drawing call takes any [`Target`]. Only this crate implements the trait, so each target
+//! clips and blends through the same code.
+//!
+//! # Secrets
+//!
+//! A fill allocates its coverage accumulation buffer once, and wipes the buffer with
+//! `ofw_secret::wipe` when the fill ends, on every way out of the fill, a panic included. So the
+//! shape of a secret glyph or digit stays in no freed memory. [`fill_rect`], [`stroke_rect`] and
+//! [`draw_mask`] use no buffer. A [`Path`] holds geometry that the caller made, and the outline of
+//! a rounded rectangle holds only the corners and radius from the caller's [`Rect`], so neither
+//! is wiped.
+//!
 //! # Limits
 //!
 //! - **Allocation.** [`Canvas::new`] and [`Mask::from_path`] return `None` for a zero side, a
@@ -50,11 +62,18 @@
 #![warn(missing_docs)]
 
 mod canvas;
+mod cells;
+mod clip;
 mod coverage;
 mod fill;
 mod path;
 mod png;
 mod size;
+mod target;
+#[cfg(test)]
+mod test_target;
+#[cfg(test)]
+mod wiped;
 
 pub use canvas::{Canvas, Color, Rect};
 pub use coverage::Mask;
@@ -62,3 +81,4 @@ pub use fill::{draw_mask, fill_path, fill_rect, fill_rounded_rect, stroke_rect};
 pub use path::Path;
 pub use png::encode_png;
 pub use size::{MAX_PIXELS, MAX_SIDE};
+pub use target::Target;
