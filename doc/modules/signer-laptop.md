@@ -1,5 +1,11 @@
 # signer-laptop
 
+## Parked
+
+The laptop signer is parked. Its code stays in the repository and still builds and tests, but
+no more work is planned and it is not recommended for real funds. Its GUI library copies secrets
+it can't wipe. [Phone signers](../design/phone-signer.md) replace the laptop as reference signers.
+
 This page covers the laptop signer's internals. The
 [crate's README](../../crates/signer-laptop/README.md) says how to build, run and wire the signer.
 

@@ -1,6 +1,6 @@
 # signer-desktop
 
-`signer-desktop` runs the OpenFROST reference signer in a terminal, for development and tests.
+`signer-desktop` runs the OpenFROST core in a terminal, for development and tests.
 **Never use it for real funds.** A share on the same computer as the Frostsnap app weakens the
 threshold, because that computer then holds a share and also draws the screen that should check the
 app's requests. Every screen starts with the line "This is a development signer. Never use it for
@@ -42,10 +42,13 @@ desktop signer's port is a pseudo-terminal. The smoke test drives the signer wit
 cargo test -p signer-desktop --test smoke
 ```
 
-To try a signer with the app, use the laptop signer or the Pi signer, as
+The laptop and Pi signers remain available for signet experiments with the forked app, as
 [doc/try-it.md](../../doc/try-it.md) explains.
 
 ## Internals
 
 [doc/modules/signer-desktop.md](../../doc/modules/signer-desktop.md) describes the modules and
 how the signer behaves after an erase.
+
+The Pi and laptop signers are parked, with no more work planned, and neither is recommended for
+real funds. [Phone signers](../../doc/design/phone-signer.md) are the planned reference signers.

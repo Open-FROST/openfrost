@@ -1,5 +1,11 @@
 # signer-laptop
 
+## Parked
+
+The laptop signer is parked. Its code stays in the repository and still builds and tests, but
+no more work is planned and it is not recommended for real funds. Its GUI library copies secrets
+it can't wipe. [Phone signers](../../doc/design/phone-signer.md) replace the laptop as reference signers.
+
 The OpenFROST laptop signer runs [`signer-core`](../signer-core) in a window, on a laptop kept
 offline. It holds one share of a Frostsnap wallet and talks to the Frostsnap app over a serial
 cable. On the cable it speaks the Signer Protocol exactly like a USB signer. It works with the app
@@ -7,9 +13,9 @@ built from the Signer Protocol branch ([frostsnap#696](https://github.com/frosts
 with no change to the app, because the app finds the cable by its USB product string,
 `FROST Signer`. [doc/try-it.md](../../doc/try-it.md) explains how to build that app.
 
-QR codes and files (phases 8b and 8c of [the design](../../doc/design/laptop-signer.md)) come
-later. Windows comes after Linux and
-macOS.
+Phase 8b's offline envelope remains the protocol for the wallet and phone signers. Phase 8c's
+QR codec moves into a shared crate for the phones. Phases 8d, 8e and 8f are dropped, including
+upstream app support, the hands-on Pi and laptop test, and Windows for the laptop signer.
 
 ## Running
 

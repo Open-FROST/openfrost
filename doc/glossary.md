@@ -2,9 +2,14 @@
 
 Each term here has one meaning, and the other docs use it only in that meaning.
 
-**App.** The app is the Frostsnap app on a phone or computer. In FROST terms it is the
-coordinator. It runs keygen with the signers, builds transactions, collects each signer's
-signature shares and combines them into one signature. It holds no share, so it can't sign alone.
+**App.** An app is a program. OpenFROST Wallet is the planned desktop coordinator, while the
+Android and iPhone apps are signers. The retained serial guides use "the app" for the Frostsnap
+coordinator. A coordinator runs keygen with signers, builds transactions, collects signature
+shares and combines the shares into one signature. It holds no key share and cannot sign alone.
+
+**Assurance.** A phone signer's assurance level describes its hardware protection at rest.
+Strong means StrongBox on Android or the Secure Enclave on iPhone. Standard means TrustZone-only
+Android. Neither level protects an unsealed share from a compromised OS.
 
 **Backup words.** A share's backup words are its share number and 25 words from the BIP39 word
 list, written as `#2` followed by the words. They hold the share itself and two checksums. Backup
@@ -15,11 +20,16 @@ restored in full.
 Keygen encrypts the signer's share to this key. Erasing a signer gives the signer that replaces it
 a new device id.
 
-**Device password.** The device password unlocks a signer's state directory on that one device.
-It encrypts the shares at rest, and the signer asks for it every time it starts. It isn't part of
-any backup and changes no keys. That makes it different from a BIP39 passphrase, the "25th word"
-that changes every key a seed makes. If you forget the device password, erase the signer and
-restore its shares from their backup words.
+**Device password.** A device password helps unlock a signer's sealed state. The retained Pi
+and laptop signers require a device password at startup. The planned phone apps make the device
+password optional, as an extra factor alongside hardware protection and the phone PIN. It isn't
+part of any backup and changes no keys. It differs from a BIP39 passphrase, which changes the
+keys derived from a seed. If a required device password is lost, restore the share from its
+backup words onto a new signer.
+
+**Phone PIN.** The phone PIN authenticates the user to the phone's operating system and security
+hardware. It is separate from OpenFROST's optional device password and is never entered into the
+signer app's keypad.
 
 **Keygen.** Keygen is the step that creates a wallet's key. The app and the signers each add
 randomness, and each signer ends up with one share. No device ever holds the whole key.
@@ -53,10 +63,10 @@ devices and OpenFROST's signers are signers.
 **Signer Protocol.** The Signer Protocol is the set of messages and rules a signer uses to talk to
 the app. [protocol.md](protocol.md) holds a copy of version 1.
 
-**State directory.** A signer's state directory is the folder where it keeps everything it holds:
-its device secret, its shares, its name and its nonce slots. Everything in it but the `header` is
-encrypted under the device password. Never copy a state directory or restore an old one, because a
-signer started from old state can be led to use a nonce twice.
+**State directory.** A signer's state directory holds its device secret, shares, name and nonce
+slots. In the current core, everything except the `header` is encrypted under the device password.
+The planned phone apps add hardware protection to sealing. Never copy a state directory or
+restore old state, because rollback can cause nonce reuse.
 
 **Threshold.** The threshold is how many of a wallet's signers must sign, written *t* of *n*. A
 2-of-3 wallet has three signers, and any two of them can sign.

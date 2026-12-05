@@ -1,5 +1,7 @@
 # Decisions
 
+Earlier entries record past decisions. Decision 28 supersedes the Pi, laptop and upstream plans.
+
 ## 1. Prompts answer through `poll`, not a return value
 
 A blocking prompt can't see a `Cancel` from the app, which the protocol says must dismiss the
@@ -228,3 +230,36 @@ crate is vendored and audited like the rest of the allowed set. TLS comes from t
 reason. Randomness comes from the OS through `getentropy`, and the wallet never seeds a PRNG for a
 security use. Each new primitive widens the allowed set by a reviewed change to
 `wallet/allowed-crates.txt`.
+
+## 28. Phones replace the Pi and the laptop as the reference signers
+
+On 2026-12-05, OpenFROST chose Android and iPhone apps as its reference signers. Both share the
+Rust `signer-core` and talk to OpenFROST Wallet only through animated QR codes. Android protects
+the share with StrongBox or TrustZone, and iPhone uses the Secure Enclave. The apps show Strong
+for dedicated security hardware, including StrongBox and iPhone, or Standard for TrustZone only.
+A Pixel with GrapheneOS is the recommended maximum-security setup. A planned setup program
+installs GrapheneOS and the app on supported Pixels.
+
+A Pi has no security chip, so a stolen SD card can be attacked offline. Adding a chip required
+custom hardware. The laptop signer's GUI library copies secrets it can't wipe. Phones already
+have security chips, screens and cameras, and many people already own a phone. The Pi and laptop
+signers are parked. Their code stays in the repository and still builds and tests, but no more
+work is planned and neither is recommended for real funds.
+
+Phase 8b's offline envelope remains the protocol between the wallet and phone signers. Phase
+8c's QR codec moves into a shared crate for the phones. Phase 8d, upstream Frostsnap app support,
+phase 8e, the hands-on Pi and laptop test, and phase 8f, Windows for the laptop signer, are dropped.
+
+OpenFROST no longer plans upstream Frostsnap changes. Fixes to `frostsnap_core` and `frost_backup`,
+including wiping secrets from memory, go openly into the fork OpenFROST already pins. Signer
+Protocol v1 and the Nostr spec stay unchanged.
+
+Wallet phase 3 adds Frostsnap devices over USB and phone signers by QR, with keygen and the
+Signers view. Phase 5 completes animated QR and wallet-side files for phone exchanges if phase 3
+leaves that work unfinished, and adds remote wallets over Nostr. Phones still exchange only QR
+codes. Phase 6 adds Linux without a Pi build.
+
+Any component that touches key material must have a reviewed Secrets in memory section in its
+design before code. [The phone design](design/phone-signer.md) records the planned memory,
+hardware and platform boundaries. The chip protects storage, while signing unseals the share
+into Rust memory. Assurance levels must not hide that limitation.

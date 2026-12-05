@@ -1,6 +1,15 @@
 # signer-pi
 
-`signer-pi` is the OpenFROST reference signer on a Raspberry Pi Zero 2 W with
+## Parked
+
+The Pi signer is parked. Its code stays in the repository and still builds and tests, but no
+more work is planned and it is not recommended for real funds. A Pi has no security chip, so a
+stolen SD card can be attacked offline. Adding a chip required custom hardware.
+The instructions below remain for experiments on signet.
+
+[Phone signers](../../doc/design/phone-signer.md) are the new reference design.
+
+`signer-pi` is the parked OpenFROST signer on a Raspberry Pi Zero 2 W with
 [Adafruit's 1.3" Color TFT Bonnet](https://www.adafruit.com/product/4506). The bonnet has a
 240×240 screen, a 5-way joystick and two buttons. The Pi plugs into the computer that runs the
 Frostsnap app, and serves the app as a USB serial device named `FROST Signer`.

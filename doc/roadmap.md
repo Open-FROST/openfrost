@@ -1,10 +1,8 @@
 # Roadmap
 
-The work is split into phases, which keep the numbers they had when the work was planned. Phase 2
-builds the reference signer in three steps, 2a to 2c. Phase 8 builds the offline laptop signer in
-six steps, 8a to 8f, as [design/laptop-signer.md](design/laptop-signer.md#phases) describes. Other
-phase numbers belong to work outside this repository. The wallet's phases, 0 to 7, form a series
-of their own, listed under [Wallet](#wallet).
+The direction changed on 2026-12-05. OpenFROST is building the wallet and reference phone
+signers for Android and iPhone on one shared Rust core. Historical phase numbers stay in place.
+Phone phases and wallet phases are separate series. The merged work below remains history.
 
 ## Merged
 
@@ -32,19 +30,23 @@ of their own, listed under [Wallet](#wallet).
 
 ## Next
 
-- **2b on the board.** Run the checks in [pi-setup.md](pi-setup.md#checks), for the screen's
-  orientation, offset and colours, which button is A, and the gadget on the Mac. The setup and
-  both units already ran under systemd in containers made from Raspberry Pi OS Lite (64-bit),
-  Debian 13 and 12, so the board checks cover the hardware and the signer's full start.
-- **2c.** Try the signer hands-on with the Frostsnap app, in a 2-of-3 wallet with Frostsnap
-  devices, signing on signet.
-- **8a hands-on.** Try the laptop signer's cable with real adapters and the Frostsnap app, on Linux
-  and macOS.
-- **8b and 8c.** Phases 8b and 8c are in progress. They add the offline envelope and files, then QR
-  codes both ways ([design/laptop-signer.md](design/laptop-signer.md#phases)).
-- **Remote signing over Nostr.** Test a 2-of-3 wallet with one OpenFROST signer and two
-  Frostsnap devices on separate machines, signing on signet, with the coordinators speaking the
-  [Nostr Coordination Protocol](protocol/nostr-coordination.md).
+- **8b, the envelope.** Finish the offline envelope as the protocol between OpenFROST Wallet
+  and the phone signers. It lands before phone integration. Signer Protocol v1 stays unchanged.
+- **Phone 1, Android foundation.** Build the Rust bridge and Android shell, with StrongBox or
+  TrustZone protection, honest Strong and Standard assurance, and secret entry and display.
+  Review the Secrets in memory design before code.
+- **Phone 2, QR.** Move phase 8c's QR codec and its limits into `signer-qr`, shared by both
+  phone apps, and test animated QR exchange against the coordinator.
+- **Phone 3, Android flows.** Complete keygen, signing, backup and restore, accessibility,
+  reproducible builds and release checks.
+- **Phone 4, iOS.** Build the iPhone app on `signer-core` and `signer-qr`, with Secure Enclave
+  protection and VoiceOver support.
+- **Phone 5, setup.** Build the setup program that installs GrapheneOS and the signer app on
+  supported Pixels. It guides the required manual steps and never creates a share on the computer.
+
+[The phone design](design/phone-signer.md#phases) gives the scope and checks for each phase.
+Fixes to `frostsnap_core` and `frost_backup`, including secret wiping, go openly into the fork
+OpenFROST already pins. No upstream Frostsnap changes are planned. The Nostr spec stays unchanged.
 
 ## Wallet
 
@@ -52,9 +54,6 @@ OpenFROST Wallet is the reference desktop wallet, and
 [design/wallet.md](design/wallet.md#phases) describes its phases.
 [design/wallet-accessibility.md](design/wallet-accessibility.md) sets out the accessibility design
 and tree schema.
-
-The font parser's GPOS subtable budget counts only retained lookups and preserves the pairs
-already read when the budget is reached.
 
 - **0, the foundation.** Phase 0 is in progress. The wallet's design and locked workspace in
   `wallet/`, with `wallet/allowed-crates.txt` and `ofw-lockcheck`, merged in
@@ -67,13 +66,14 @@ already read when the budget is reached.
   of the side-rail window on fake data.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the wallet's
   storage key in the keychain.
-- **3, signers.** Phase 3 connects Frostsnap devices and OpenFROST signers over USB, with keygen and
-  restoring from devices.
+- **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with keygen,
+  the Signers view and restoring from devices.
 - **4, send.** Phase 4 builds, signs and broadcasts transactions, with coin control, PSBTs, labels,
   RBF and CPFP.
-- **5, remote.** Phase 5 reaches the laptop signer by files and QR codes, and remote signers over
-  Nostr.
-- **6, Linux.** Phase 6 brings the wallet to Linux, including the Raspberry Pi 4 and 5.
+- **5, remote.** Phase 5 completes animated QR and wallet-side files for phone signer exchanges if
+  phase 3 leaves any of that work unfinished. Phones still exchange only QR codes. It adds remote
+  wallets over Nostr.
+- **6, Linux.** Phase 6 brings the wallet to Linux without a Pi build.
 - **7, sign-off.** Phase 7 signs off accessibility with VoiceOver and Orca, and adds dark mode,
   search and CSV export. Windows support follows phase 7.
 
@@ -83,14 +83,31 @@ already read when the budget is reached.
   the app, which keeps every stream it has cached. A signer started from an older or copied state
   directory answers the app's nonce top-up with nonces it has already used, and the app then signs
   with those nonces. The signer can't move to fresh streams alone, because emptied slots leave the
-  app with stale public nonces and signing breaks. The fix needs
+  app with stale public nonces and signing breaks. The fix belongs in the pinned fork, as tracked by
   [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694), and the two ignored tests in
   `crates/signer-core/tests/nonce_safety.rs` pin the problem. Until then, never restore or copy a
   state directory.
 - The desktop signer can't be used with the real app (see
   [modules/signer-desktop.md](modules/signer-desktop.md)).
-- The USB product id is pid.codes' test id, `0x0001`. The project must register its own before
-  any release.
+
+## Parked
+
+The Pi and laptop signers are parked. Their code stays in the repository and still builds and
+tests, but no more work is planned and neither is recommended for real funds.
+
+A Pi has no security chip, so a stolen SD card can be attacked offline. Adding a chip required
+custom hardware. The laptop's GUI library copies secrets it can't wipe. Phones already have
+security chips, screens and cameras, and many people already own a phone.
+
+The board work in 2b, the hands-on work in 2c and the laptop adapter test are no longer planned.
+Phase 8d, upstream Frostsnap app support, is dropped. Phase 8e, the hands-on Pi and laptop test,
+and phase 8f, Windows for the laptop signer, are dropped too. Phase 8b's envelope and phase 8c's
+shared QR codec continue for the phones. [The laptop design](design/laptop-signer.md#phases)
+records the old scope and the new disposition.
+
+### Limitations
+
+- The USB product id is pid.codes' test id, `0x0001`. Any future Pi release would need its own registered id.
 - Unplugging the Pi without a shutdown can, rarely, damage its SD card's file system, as on any
   Raspberry Pi. The signer fsyncs its own state, but the system around it writes too. A read-only
   root file system would remove the risk.
@@ -112,14 +129,15 @@ already read when the budget is reached.
   a frame onto a half-written frame.
 - The state directory format went to version 2 (the board check), so development state made in
   phase 2a must be made again.
-- The signers run on Unix only, because the state directory fsyncs directories and the desktop
-  signer uses a pseudo-terminal.
-- The laptop signer is built and tested on macOS and Linux. Windows comes later.
+- The retained signer executables run on Unix only. The state directory fsyncs directories, and
+  the development signer uses a pseudo-terminal. Phone platform support remains planned work.
+- The laptop signer is built and tested on macOS and Linux. Windows support is dropped.
 - The laptop signer doesn't check for a network (decision 15). The user takes the laptop offline,
   and the signer's README explains the steps.
 - On Linux the laptop signer can't keep its state out of backups automatically. Its README asks the
   user to exclude the state directory.
 
-## Debt
+## Fork
 
-- The workspace depends on frostsnap crates by a pinned git revision of a fork.
+The workspace keeps its pinned Frostsnap fork. Fixes remain public and reviewed, including
+changes to secret handling. The direction change does not claim those fixes have already landed.
