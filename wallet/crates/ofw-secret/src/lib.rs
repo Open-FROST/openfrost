@@ -5,6 +5,14 @@
 //! capacity, implements no `Clone` and formats as `Secret(..)` under [`std::fmt::Debug`]. The
 //! volatile memory wipe lives in `ofw-os` and is re-exported here as [`wipe`], so this crate stays
 //! free of `unsafe` code.
+//!
+//! # Test hook
+//!
+//! The `drop-hook` feature is for tests only. It adds `Secret::record_on_drop`, so the tests of
+//! another wallet crate can check that a `Secret` it keeps is wiped by the `Secret`'s own drop.
+//! The hook copies the buffer after the wipe, so it copies only zeros. A crate turns the feature
+//! on in `[dev-dependencies]` only, and `wallet/check.sh` fails when a normal build has the
+//! feature.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -35,15 +43,23 @@ impl fmt::Display for CapacityError {
 
 impl std::error::Error for CapacityError {}
 
-#[cfg(test)]
+/// `DropSnapshot` is what a [`Secret`] holds once its drop has wiped it, for a test to check.
+///
+/// It exists in this crate's tests, and in a build with the `drop-hook` feature, which only tests
+/// turn on.
+#[cfg(any(test, feature = "drop-hook"))]
 #[derive(Debug, PartialEq, Eq)]
-struct DropSnapshot {
-    len: usize,
-    bytes: Vec<u8>,
+pub struct DropSnapshot {
+    /// This is the stored length after the wipe.
+    pub len: usize,
+    /// These are all the bytes of the backing buffer after the wipe.
+    pub bytes: Vec<u8>,
 }
 
-#[cfg(test)]
-type DropHook = std::sync::Arc<std::sync::Mutex<Option<DropSnapshot>>>;
+/// `DropHook` is where a [`Secret`]'s drop puts its [`DropSnapshot`], after the wipe and before
+/// the buffer is freed.
+#[cfg(any(test, feature = "drop-hook"))]
+pub type DropHook = std::sync::Arc<std::sync::Mutex<Option<DropSnapshot>>>;
 
 /// This is a fixed-capacity byte buffer for secrets such as passwords, cookies and keys.
 ///
@@ -78,7 +94,7 @@ type DropHook = std::sync::Arc<std::sync::Mutex<Option<DropSnapshot>>>;
 pub struct Secret {
     bytes: Box<[u8]>,
     len: usize,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "drop-hook"))]
     on_drop: Option<DropHook>,
 }
 
@@ -99,7 +115,7 @@ impl Secret {
         Ok(Self {
             bytes: bytes.into_boxed_slice(),
             len: 0,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "drop-hook"))]
             on_drop: None,
         })
     }
@@ -199,8 +215,13 @@ impl Secret {
         &self.bytes
     }
 
-    #[cfg(test)]
-    fn record_on_drop(&mut self) -> DropHook {
+    /// `record_on_drop` asks the drop of this `Secret` to put a [`DropSnapshot`] of the wiped
+    /// buffer in the hook it gives. A test calls it just before the drop and reads the hook after.
+    ///
+    /// It exists in this crate's tests, and with the `drop-hook` feature, which only tests turn
+    /// on. The snapshot copies the buffer after the wipe, so a working wipe gives only zeros.
+    #[cfg(any(test, feature = "drop-hook"))]
+    pub fn record_on_drop(&mut self) -> DropHook {
         let hook = std::sync::Arc::new(std::sync::Mutex::new(None));
         self.on_drop = Some(std::sync::Arc::clone(&hook));
         hook
@@ -228,7 +249,7 @@ impl fmt::Debug for Secret {
 impl Drop for Secret {
     fn drop(&mut self) {
         self.clear();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "drop-hook"))]
         // A panic here during an unwind would abort the test run, so a poisoned lock skips the
         // snapshot, and the test then fails on the missing snapshot.
         if let Some(hook) = self.on_drop.take() {

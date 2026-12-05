@@ -8,3 +8,9 @@ repository.workspace = true
 
 [dependencies]
 ofw-os = { path = "../ofw-os" }
+
+[features]
+# drop-hook lets other wallet crates' tests read what a Secret holds after its drop wipes it. Only
+# a [dev-dependencies] entry may turn it on, and check.sh fails when a normal build has it. The hook
+# copies the bytes after the wipe, so it copies only zeros.
+drop-hook = []

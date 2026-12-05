@@ -42,6 +42,22 @@ length.
   that compares the bytes from `Secret::as_bytes` chooses the comparison. No production wallet
   code compares secrets yet, and the crate has no constant-time comparison.
 
+## Test hook
+
+The `drop-hook` feature is for tests only. It adds `Secret::record_on_drop`, `DropHook` and
+`DropSnapshot`, so the tests of another wallet crate can check that the drop of a `Secret` wipes
+the buffer that crate keeps in the `Secret`. `ofw-raster` and `ofw-font` use the hook for their
+coverage buffers and glyph runs.
+
+- **Snapshot.** The drop wipes the buffer first, and then copies the whole backing slice into the
+  hook. A working wipe gives only zeros, so the hook copies no secret.
+- **Scope.** A crate turns the feature on in `[dev-dependencies]` only. The wallet's workspace uses
+  resolver 2, so a normal build resolves its features apart from the features of
+  dev-dependencies. `wallet/check.sh` fails when `cargo tree` over normal and build edges shows
+  the feature anywhere in the workspace.
+- **Cost.** With the feature off, `Secret` has no hook field and its drop has no hook code. This
+  crate's own unit tests have the hook whatever the feature says.
+
 ## Limits
 
 Volatile zeroing wipes the heap buffer owned by `Secret`. It doesn't control bytes the caller
@@ -65,8 +81,8 @@ though never its bytes.
   store before a free, so `wipe` uses volatile writes and a compiler fence.
 - Unit tests in `wallet/crates/ofw-secret/src/lib.rs` check that `Debug` prints `Secret(..)` only
   and that `clear` wipes the whole backing slice. They check that `Drop` wipes the whole backing
-  slice both on normal drop and during panic unwinding. A `#[cfg(test)]` hook observes the drop
-  wipe before Rust frees the boxed slice. The tests fill the bytes past the stored length with a
+  slice both on normal drop and during panic unwinding. The drop hook observes the drop wipe before
+  Rust frees the boxed slice. The tests fill the bytes past the stored length with a
   marker first, so a wipe of the stored bytes alone fails those tests. They also check that the
   buffer's address never moves on writes, on writes in place or after `clear`. They check that a
   zeroed buffer starts full and that zero-capacity buffers reject writes. Other unit tests check

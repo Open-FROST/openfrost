@@ -47,6 +47,20 @@ fi
 
 cargo test -p ofw-lockcheck --offline --locked --test allowlist
 
+# ofw-secret's drop-hook feature lets tests read a Secret's buffer after its wipe, so only a
+# [dev-dependencies] entry may turn it on. With resolver 2, a build without dev-dependencies
+# resolves its features apart from theirs, and cargo tree over normal and build edges shows the
+# features of that build. This step builds no crate.
+step "Test hooks"
+features=$(cargo tree --workspace -e normal,build --target all --prefix none --color never \
+  --offline --locked -f '{p} {f}')
+hooks=$(printf '%s\n' "$features" | grep drop-hook || true)
+if [ -n "$hooks" ]; then
+  echo "A normal build turns on ofw-secret's test-only drop-hook feature." >&2
+  printf '%s\n' "$hooks" >&2
+  exit 1
+fi
+
 # cargo-vet checks that every vendored crate has an audit, a trusted publisher or an exemption
 # in the records under supply-chain/. An exemption records a gap in review. The allowlist still
 # decides which crates may appear in Cargo.lock. cargo-vet reads the lockfile and builds no crate.
