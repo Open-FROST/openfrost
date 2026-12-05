@@ -244,6 +244,27 @@ fn captured_pointer_events_reach_a_widget_without_a_node_in_its_own_coordinates(
 }
 
 #[test]
+fn a_one_point_border_covers_whole_pixels_at_1_5x() {
+    let col = Column::new()
+        .padding(Padding::all(10.0))
+        .push(PointerProbe::new(
+            NodeId::next(),
+            Size::new(80.0, 32.0),
+            Rc::new(RefCell::new(Vec::new())),
+        ));
+    let mut app = App::new(Box::new(col), Theme::light());
+    app.resize(Size::new(140.0, 80.0), 1.5);
+    let canvas = app.render();
+    let (ink, fill) = (0xFF10_2F3B_u32, 0xFFF6_F8F9_u32);
+    let row: Vec<u32> = (15..=17).map(|x| canvas.pixel(x, 40)).collect();
+    assert_eq!(
+        row,
+        vec![ink, ink, fill],
+        "1.5 pixels round to two whole pixels"
+    );
+}
+
+#[test]
 fn hostile_sizes_and_scales_never_panic() {
     let row = Row::new()
         .gap(-5.0)
