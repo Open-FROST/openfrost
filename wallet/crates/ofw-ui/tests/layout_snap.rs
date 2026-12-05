@@ -90,8 +90,15 @@ impl Widget for TextAt {
 }
 
 #[test]
+fn only_edges_within_a_hair_of_the_half_pixel_round_up() {
+    // An edge on the half rounds up, but 10.49 is a real width below the half and stays 10.
+    assert_eq!(Rect::new(0.0, 0.0, 10.5, 1.0).to_device(1.0).w, 11.0);
+    assert_eq!(Rect::new(0.0, 0.0, 10.49, 1.0).to_device(1.0).w, 10.0);
+}
+
+#[test]
 fn text_rounds_its_origin_like_rectangle_edges() {
-    // At 1x, 31/64 of a point rounds up to pixel 1 for rectangles and clips, so text there must
+    // At 1x, 63/128 of a point rounds up to pixel 1 for rectangles and clips, so text there must
     // land on the same pixel as text at half a point.
     let render = |x: f32| {
         let widget = TextAt {
@@ -102,7 +109,7 @@ fn text_rounds_its_origin_like_rectangle_edges() {
         app.resize(Size::new(60.0, 24.0), 1.0);
         app.render().pixels().to_vec()
     };
-    assert!(render(31.0 / 64.0) == render(0.5), "text moved a pixel");
+    assert!(render(63.0 / 128.0) == render(0.5), "text moved a pixel");
 }
 
 #[test]

@@ -15,7 +15,7 @@ The design lives in [../design/wallet.md](../design/wallet.md) and section 2 of
 `Rect::to_device` scales edges in `f64` before rounding into `ofw_raster::Rect`, so borders and
 clips land on crisp device pixels at 1x, 2x and fractional display scales. An edge on half a device
 pixel always rounds up, even when float noise puts it a little below the half, so neighbours that
-share an edge in points also share it in pixels. The bias moves the rounding point to 31/64 of a
+share an edge in points also share it in pixels. The bias moves the rounding point to 63/128 of a
 pixel, where layout fractions such as halves, thirds and sixths never land. An edge built to sit
 exactly there can still split by float noise, and only layout in whole device pixels would end
 that. Non-finite or negative dimensions clamp cleanly

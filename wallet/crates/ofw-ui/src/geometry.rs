@@ -201,9 +201,10 @@ impl Rect {
 }
 
 /// An edge that lands on half a device pixel comes out a little above or below the half,
-/// depending on the order its offsets were added in. This bias, far above that noise and far
-/// below a pixel, makes every such edge round up.
-const HALF_PIXEL_BIAS: f64 = 1.0 / 64.0;
+/// depending on the order its offsets were added in. That float noise stays under 0.004 pixels
+/// even at the 16,384-pixel canvas limit. This bias sits above it, so every such edge rounds up,
+/// and it stays small, so a real width like 10.49 points still rounds down.
+const HALF_PIXEL_BIAS: f64 = 1.0 / 128.0;
 
 /// `round_device` rounds a device coordinate to a whole pixel, so two neighbours that share an
 /// edge in points also share it in pixels.
