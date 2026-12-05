@@ -136,8 +136,10 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   from their accessibility node. A widget without one gets the window origin, so it doesn't place
   a menu it opens from a key.
 - **Secure fields.** `App` publishes a `SecureTextField` node without `value` or `text`, and drops
-  explicit text and composition events that name one. Caret and selection events stay, because
-  they carry only offsets. `A11ySnapshot::validate` rejects a secure field that carries its
+  every pending text and composition event that names one. That includes events queued while a
+  shown password was still a plain text field. Caret and selection events stay, because they carry
+  only offsets. `App` derives none of them for a secure field, so the widget emits its caret and
+  selection events itself. `A11ySnapshot::validate` rejects a secure field that carries its
   contents.
 - **Actions.** `App::perform_a11y` rejects actions on disabled or inaccessible nodes, blocks
   unsupported actions, rejects text writes on read-only nodes while keeping caret and selection

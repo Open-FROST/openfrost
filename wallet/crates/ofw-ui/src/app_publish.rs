@@ -96,7 +96,7 @@ impl App {
         order: &[NodeId],
         change: Change,
     ) -> bool {
-        let explicit = self.clean_explicit(change.explicit, &next);
+        let explicit = self.clean_explicit(change.explicit);
         let resolved_req = change
             .focus_request
             .map(|t| t.map(|id| self.id_map.resolve_live(id)));
@@ -112,19 +112,20 @@ impl App {
         }
         let mut pending = std::mem::take(&mut self.snapshot.events);
         pending.extend(diff.events);
+        // A field shown as plain text and then hidden must not keep its typed text in the queue.
+        drop_secure_text_events(&mut pending, [&self.snapshot, &next]);
         next.events = pending;
         self.snapshot = next;
         focus_changed
     }
 
-    /// `clean_explicit` drops the events only the core may emit, maps each widget id onto the id
-    /// its node carries, and drops text events that would carry a secure field's contents.
-    fn clean_explicit(&self, mut explicit: Vec<A11yEvent>, next: &A11ySnapshot) -> Vec<A11yEvent> {
+    /// `clean_explicit` drops the events only the core may emit and maps each widget id onto the
+    /// id its node carries.
+    fn clean_explicit(&self, mut explicit: Vec<A11yEvent>) -> Vec<A11yEvent> {
         explicit.retain(|ev| !ev.core_derived());
         for ev in &mut explicit {
             ev.remap_ids(|id| self.id_map.resolve_live(id));
         }
-        drop_secure_text_events(&mut explicit, [&self.snapshot, next]);
         explicit
     }
 }

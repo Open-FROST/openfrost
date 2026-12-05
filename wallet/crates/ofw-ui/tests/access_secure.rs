@@ -8,6 +8,80 @@ use ofw_ui::{
 
 const SECRET: &str = "hunter2";
 
+/// `ShowablePassword` is a field whose show-password toggle turns it from a plain text field into
+/// a secure one.
+struct ShowablePassword {
+    id: NodeId,
+    text: String,
+    hidden: std::rc::Rc<std::cell::RefCell<bool>>,
+}
+
+impl Widget for ShowablePassword {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(160.0, 32.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, ev: &Event) -> Handled {
+        let Event::Text(typed) = ev else {
+            return Handled::No;
+        };
+        self.text.push_str(typed);
+        Handled::Yes
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let role = if *self.hidden.borrow() {
+            Role::SecureTextField
+        } else {
+            Role::TextField
+        };
+        let mut node = A11yNode::new(
+            self.id,
+            role,
+            "Device password",
+            b.bounds(Size::new(160.0, 32.0)),
+        );
+        node.text = Some(TextInfo {
+            value: self.text.clone(),
+            caret: self.text.chars().count(),
+            ..TextInfo::default()
+        });
+        Some(b.add_leaf(node))
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn hiding_a_shown_password_drops_its_text_from_pending_events() {
+    let hidden = std::rc::Rc::new(std::cell::RefCell::new(false));
+    let field = ShowablePassword {
+        id: NodeId::next(),
+        text: String::new(),
+        hidden: hidden.clone(),
+    };
+    let mut app = App::new(Box::new(field), Theme::light());
+    app.handle(Event::Text(SECRET.into()));
+    *hidden.borrow_mut() = true;
+    let _ = app.update_root(|_, _| ());
+    let snap = app.a11y_snapshot();
+    assert!(
+        !leaks(&snap),
+        "the hidden password stayed in {:?}",
+        snap.events
+    );
+    assert!(!format!("{:?}", app.take_a11y_events()).contains(SECRET));
+}
+
 /// `LeakyPasswordField` publishes its plaintext the way a careless secure field could.
 struct LeakyPasswordField {
     id: NodeId,
