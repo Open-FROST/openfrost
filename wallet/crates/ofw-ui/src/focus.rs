@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use ofw_raster::{fill_rect, Canvas, Color, Rect as DeviceRect};
 
 use crate::access::{A11yNode, A11ySnapshot, NodeId, NodeIdMap, States};
-use crate::access_relations::modal_subtree;
+use crate::access_relations::owned_subtree;
 use crate::geometry::Rect;
 use crate::theme::{FocusRingStyle, Theme, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH};
 use crate::widget::Widget;
@@ -124,7 +124,7 @@ pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<HashSet<NodeId>> {
         .rev()
         .find(|node| node.states.contains(States::MODAL))?;
     let index: HashMap<NodeId, &A11yNode> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
-    Some(modal_subtree(&index, modal.id))
+    Some(owned_subtree(&index, modal.id))
 }
 
 /// `ModalReach` records which widgets input may reach while a modal is open. Keys reach only the

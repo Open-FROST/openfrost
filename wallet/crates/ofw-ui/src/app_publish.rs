@@ -4,10 +4,9 @@
 use super::App;
 use crate::access::{A11yAction, A11yEvent, A11yResult, A11ySnapshot, NodeId};
 use crate::access_diff::diff_snapshots;
-use crate::app_a11y::{
-    apply_focus_to_snapshot, build_raw_snapshot, resolve_a11y_focus_target, scrub_text_events,
-};
+use crate::app_a11y::{apply_focus_to_snapshot, build_raw_snapshot, resolve_a11y_focus_target};
 use crate::app_dispatch::{drain_widget_queues, push_redraw, translate_menu_effects};
+use crate::app_secure::scrub_text_events;
 use crate::event::AppEffect;
 use crate::focus::collect_focus_order;
 use crate::geometry::Point;

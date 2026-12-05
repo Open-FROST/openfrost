@@ -175,25 +175,25 @@ fn check_name_and_states(node: &A11yNode) -> Result<(), A11yError> {
     check_secure_field(node)
 }
 
-/// `check_secure_field` holds a secure field to a leaf without value or text, so no part of the
-/// tree carries what the user typed.
+/// `check_secure_field` holds a secure field to a leaf without value or text that owns no node and
+/// names no active descendant.
 fn check_secure_field(node: &A11yNode) -> Result<(), A11yError> {
     if node.role != Role::SecureTextField {
         return Ok(());
     }
-    if node.value.is_some() || node.text.is_some() {
-        return Err(A11yError::new(format!(
-            "secure field {} exposes its contents",
-            node.id.raw()
-        )));
-    }
-    if !node.children.is_empty() {
-        return Err(A11yError::new(format!(
-            "secure field {} has children",
-            node.id.raw()
-        )));
-    }
-    Ok(())
+    let fault = if node.value.is_some() || node.text.is_some() {
+        "exposes its contents"
+    } else if !node.children.is_empty() {
+        "has children"
+    } else if !node.relations.owns.is_empty() || node.relations.active_descendant.is_some() {
+        "owns a node or names an active descendant"
+    } else {
+        return Ok(());
+    };
+    Err(A11yError::new(format!(
+        "secure field {} {fault}",
+        node.id.raw()
+    )))
 }
 
 fn requires_name(role: Role) -> bool {

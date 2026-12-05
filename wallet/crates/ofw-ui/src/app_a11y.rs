@@ -4,12 +4,10 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::access::{
-    A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap,
-    Role, States,
+    A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap, Role, States,
 };
-use crate::access_relations::{
-    ancestors, descendants, eligible_active, is_descendant_or_owned, modal_subtree,
-};
+use crate::access_relations::{ancestors, eligible_active, is_descendant_or_owned, owned_subtree};
+use crate::app_secure::seal_secure_fields;
 use crate::focus::modal_scope;
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
@@ -28,9 +26,10 @@ pub(crate) fn build_raw_snapshot(
         node.relations.remap(|id| id_map.resolve_live(id));
     }
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
-    // Pruning comes after sealing, so no relation names a node below a secure field.
-    seal_secure_fields(&mut nodes);
     prune_relations(&mut nodes);
+    // Sealing follows pruning, so an `owns` link to a node's own ancestor can't widen what a
+    // secure field hides.
+    seal_secure_fields(&mut nodes);
     // Focus actions go on before isolation, so a modal's ancestors lose them with the rest.
     expose_focus_actions(&mut nodes);
     apply_modal_isolation(&mut nodes);
@@ -121,7 +120,7 @@ fn apply_modal_isolation(nodes: &mut [A11yNode]) {
     };
     let (inside, above) = {
         let index: HashMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
-        (modal_subtree(&index, modal_id), ancestors(modal_id, &index))
+        (owned_subtree(&index, modal_id), ancestors(modal_id, &index))
     };
     for node in nodes.iter_mut() {
         if above.contains(&node.id) {
@@ -166,40 +165,6 @@ fn strip_blocked_actions(nodes: &mut [A11yNode]) {
             node.actions.clear();
         }
     }
-}
-
-/// `seal_secure_fields` publishes every secure text field as a leaf without value or text. A
-/// widget could put the typed text into a child's name or text, so every node below the field
-/// leaves the tree. No snapshot or derived event can then carry what the user typed.
-fn seal_secure_fields(nodes: &mut Vec<A11yNode>) {
-    let sealed: HashSet<NodeId> = {
-        let index: HashMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
-        let fields = nodes.iter().filter(|n| n.role == Role::SecureTextField);
-        fields.flat_map(|n| descendants(n.id, &index)).collect()
-    };
-    nodes.retain(|n| !sealed.contains(&n.id));
-    for node in nodes.iter_mut().filter(|n| n.role == Role::SecureTextField) {
-        node.value = None;
-        node.text = None;
-        node.children.clear();
-    }
-}
-
-/// `scrub_text_events` keeps a pending text or composition event only while its node is published
-/// as a plain text node. A field that turned secure, or left the tree and may return as a secure
-/// field under an alias, loses the text its events carried. Caret and selection events carry
-/// only offsets and stay.
-pub(crate) fn scrub_text_events(events: &mut Vec<A11yEvent>, next: &A11ySnapshot) {
-    let plain = |id: NodeId| {
-        next.node(id)
-            .is_some_and(|n| n.role != Role::SecureTextField)
-    };
-    events.retain(|ev| match ev {
-        A11yEvent::TextChanged { id, .. }
-        | A11yEvent::CompositionUpdated { id, .. }
-        | A11yEvent::CompositionCommitted { id, .. } => plain(*id),
-        _ => true,
-    });
 }
 
 pub(crate) fn apply_focus_to_snapshot(snapshot: &mut A11ySnapshot, focus: Option<NodeId>) {

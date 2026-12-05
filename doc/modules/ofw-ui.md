@@ -153,13 +153,17 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   Keyboard handlers get their window origin from their accessibility node. A widget without one
   gets the window origin, so it doesn't place a menu it opens from a key.
 - **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
-  It drops every node below the field, so no child can carry the typed text. A pending text or
-  composition event stays only while its node is a plain text node in the published tree, so text
-  typed into a shown password leaves the queue when the field turns secure or leaves the tree.
-  Caret and selection events stay, because they carry only offsets. `App` derives none of them for
-  a secure field, so the widget emits its caret and selection events itself. A read-only secure
-  field still takes caret and selection moves from an assistive tool. `A11ySnapshot::validate`
-  rejects a secure field that carries its contents or has children.
+  It drops the nodes below the field, the nodes the field owns, and the nodes below or owned by
+  those. It also clears the field's `owns` and `active_descendant`, but keeps links such as
+  `labelled_by`. The widget keeps the typed text out of the field's name and description and out
+  of every other node. `App` can't enforce this rule, because it can't tell typed text from other
+  text. A pending text or composition event stays only while its node is a plain text node in the
+  published tree, so text typed into a shown password leaves the queue when the field turns secure
+  or leaves the tree. Caret and selection events stay, because they carry only offsets. `App`
+  derives none of them for a secure field, so the widget emits its caret and selection events
+  itself. A read-only secure field still takes caret and selection moves from an assistive tool.
+  `A11ySnapshot::validate` checks only that a secure field has no `value`, `text`, children,
+  `owns` or `active_descendant`.
 - **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus
   each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
   nodes and on nodes outside an open modal, blocks
@@ -171,9 +175,9 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 ## Rendering
 
 `render.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`) and
-`PaintCx`. `app.rs`, `app_publish.rs`, `app_a11y.rs`, `app_dispatch.rs` and `viewport.rs`
-implement `App`, the retained-mode core that owns the root widget, viewport size, display scale,
-focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
+`PaintCx`. `app.rs`, `app_publish.rs`, `app_a11y.rs`, `app_secure.rs`, `app_dispatch.rs` and
+`viewport.rs` implement `App`, the retained-mode core that owns the root widget, viewport size,
+display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 
 - `App::resize` clamps oversized logical bounds to the rasterizer's pixel limits, updates logical
   bounds and reallocates the pixel buffer at `size * scale`, then re-lays out the widget tree and

@@ -50,29 +50,16 @@ pub(crate) fn ancestors(id: NodeId, index: &HashMap<NodeId, &A11yNode>) -> HashS
     found
 }
 
-/// `descendants` lists every node below `id` in the tree. It follows children and ignores `owns`.
-pub(crate) fn descendants(id: NodeId, index: &HashMap<NodeId, &A11yNode>) -> HashSet<NodeId> {
-    let children = |id: NodeId| index.get(&id).map_or(&[][..], |node| &node.children[..]);
-    let mut found = HashSet::new();
-    let mut stack = children(id).to_vec();
-    while let Some(next) = stack.pop() {
-        if found.insert(next) {
-            stack.extend_from_slice(children(next));
-        }
-    }
-    found
-}
-
-/// `modal_subtree` lists the modal node, its descendants and the nodes it owns, so a popup the
-/// dialog owns stays inside the modal.
-pub(crate) fn modal_subtree(
-    index: &HashMap<NodeId, &A11yNode>,
-    modal_id: NodeId,
-) -> HashSet<NodeId> {
+/// `owned_subtree` lists the node `id`, its descendants and the nodes it owns, and then the nodes
+/// below and owned by those in turn. A popup that a dialog owns therefore stays inside the dialog.
+/// Owning one of the node's own ancestors confers nothing, since that would make the whole tree
+/// the node's.
+pub(crate) fn owned_subtree(index: &HashMap<NodeId, &A11yNode>, id: NodeId) -> HashSet<NodeId> {
+    let above = ancestors(id, index);
     let mut visited = HashSet::new();
-    let mut stack = vec![modal_id];
+    let mut stack = vec![id];
     while let Some(id) = stack.pop() {
-        if visited.insert(id) {
+        if !above.contains(&id) && visited.insert(id) {
             if let Some(node) = index.get(&id) {
                 stack.extend(node.children.iter().chain(&node.relations.owns).copied());
             }
