@@ -63,6 +63,17 @@ pub(crate) fn snap_to_pixel(value: f64, scale: f32) -> f64 {
     round_device(value * s) / s
 }
 
+/// `flex_edge` places the end of a flex child's slot, given its unsnapped `edge` in `space`. An
+/// interior edge snaps to a device pixel. The last edge is the end of `space` itself, so the last
+/// child takes the rest of the space, and rounding loses no fraction of a pixel at the end.
+pub(crate) fn flex_edge(edge: f64, space: f64, scale: f32, last: bool) -> f64 {
+    if last {
+        return space;
+    }
+    // Rounding can push an edge past the space being divided.
+    snap_to_pixel(edge, scale).min(space)
+}
+
 pub(crate) fn resolved_cross(align: CrossAlign, axis: Axis, inner: f32, sizes: &[Size]) -> f32 {
     let max_cross = sizes.iter().map(|s| axis.cross(*s)).fold(0.0_f32, f32::max);
     if align == CrossAlign::Stretch {

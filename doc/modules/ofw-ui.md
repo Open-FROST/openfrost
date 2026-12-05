@@ -49,6 +49,8 @@ and draw nothing.
 
 - Fixed children (`flex == 0.0`) measure first against the remaining main-axis space.
 - Flex children (`flex > 0.0`) divide the leftover main-axis space in proportion to their weights.
+  Each edge between two flex children snaps to a device pixel. The last flex child takes the rest
+  of the space, so rounding never leaves a gap at the end of the row or column.
 - `Row` and `Column` stay transparent in the accessibility tree unless a caller assigns a role and
   name through `with_a11y`.
 

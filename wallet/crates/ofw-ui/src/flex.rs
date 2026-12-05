@@ -3,7 +3,7 @@
 
 use crate::access::{A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, NodeId, Role};
 use crate::event::{Event, Handled};
-use crate::flex_axis::{cross_offset, event_point, resolved_cross, snap_to_pixel, Axis};
+use crate::flex_axis::{cross_offset, event_point, flex_edge, resolved_cross, Axis};
 use crate::geometry::{non_neg, Padding, Rect, Size};
 use crate::layout::CrossAlign;
 use crate::render::PaintCx;
@@ -139,14 +139,14 @@ impl Linear {
             return;
         }
         let scale = cx.scale();
+        let last = self.children.iter().rposition(|child| child.flex > 0.0);
         let mut cum_flex = 0.0_f64;
         let mut prev_edge = 0.0_f64;
         for (idx, child) in self.children.iter_mut().enumerate() {
             if child.flex > 0.0 {
                 cum_flex += f64::from(child.flex);
-                // Rounding can push the last edge past the space being divided.
-                let next_edge =
-                    snap_to_pixel(flex_space * (cum_flex / total_flex), scale).min(flex_space);
+                let edge = flex_space * (cum_flex / total_flex);
+                let next_edge = flex_edge(edge, flex_space, scale, Some(idx) == last);
                 let share = (next_edge - prev_edge).max(0.0);
                 prev_edge = next_edge;
                 let share_f32 = share.min(f64::from(f32::MAX)) as f32;

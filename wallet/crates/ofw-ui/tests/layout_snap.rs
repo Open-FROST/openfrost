@@ -171,3 +171,28 @@ fn neighbours_meeting_on_half_a_device_pixel_leave_no_seam() {
         assert!(gaps.is_empty(), "{width} leaves background at {gaps:?}");
     }
 }
+
+#[test]
+fn the_last_flex_child_takes_the_rest_of_a_fractional_space() {
+    let colors = [0x9A3B2E, 0x102F3B, 0x2F6B4F];
+    let opaque = colors.map(|color| 0xFF00_0000 | color);
+    // Each case gives the nested row a fractional width, and its padding covers no pixel.
+    for (scale, fixed, padding) in [(1.0_f32, 10.6_f32, 0.6_f32), (1.5, 10.4, 0.4)] {
+        let mut first = Fill::new(colors[0]);
+        first.width = Some(fixed);
+        let nested = Row::new()
+            .padding(Padding::new(0.0, 0.0, 0.0, padding))
+            .push_flex(1.0, Fill::new(colors[1]));
+        let row = Row::new()
+            .push(first)
+            .push_flex(1.0, nested)
+            .push_flex(1.0, Fill::new(colors[2]));
+        let mut app = App::new(Box::new(row), Theme::light());
+        app.resize(Size::new(100.0, 40.0), scale);
+        let canvas = app.render();
+        let gaps: Vec<u32> = (0..canvas.width())
+            .filter(|&x| !opaque.contains(&canvas.pixel(x, 10)))
+            .collect();
+        assert!(gaps.is_empty(), "{scale}x leaves background at {gaps:?}");
+    }
+}
