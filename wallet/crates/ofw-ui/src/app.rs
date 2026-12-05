@@ -195,11 +195,11 @@ impl App {
             .map_or(Point::ZERO, |node| node.bounds.origin());
         let raw_id = self.id_map.raw_widget_id(id);
         let result = self.root.perform_a11y(raw_id, action.clone(), value);
-        if result == A11yResult::Rejected
-            || (result == A11yResult::Unsupported && action != A11yAction::Focus)
-        {
+        if result == A11yResult::Unsupported && action != A11yAction::Focus {
             return (result, Vec::new());
         }
+        // A rejecting widget may still change state, such as marking itself invalid, so every
+        // answer except Unsupported publishes.
         self.finish_a11y_action(id, action, result, origin)
     }
 
@@ -325,23 +325,24 @@ impl App {
             &mut focus_request,
         );
         translate_menu_effects(&mut effects, origin);
-        if result == A11yResult::Handled {
-            self.layout_tree();
-        }
+        self.layout_tree();
         let next_rev = self.snapshot.revision.saturating_add(1);
         let next = self.build_raw_next(next_rev);
         let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
-        if action == A11yAction::Focus {
+        let mut outcome = result;
+        if action == A11yAction::Focus && result != A11yResult::Rejected {
             let resolved_req = focus_request.map(|t| t.map(|x| self.id_map.resolve_live(x)));
-            let Some(target) = resolve_a11y_focus_target(id, result, resolved_req, &next, &order)
-            else {
-                return (A11yResult::Rejected, Vec::new());
-            };
-            focus_request = Some(target);
+            match resolve_a11y_focus_target(id, result, resolved_req, &next, &order) {
+                Some(target) => {
+                    focus_request = Some(target);
+                    outcome = A11yResult::Handled;
+                }
+                None => outcome = A11yResult::Rejected,
+            }
         }
         let _ = self.apply_focus_and_publish(next, &order, focus_request, a11y_events);
         push_redraw(&mut effects);
-        (A11yResult::Handled, effects)
+        (outcome, effects)
     }
 
     fn build_raw_next(&mut self, revision: u64) -> A11ySnapshot {

@@ -101,7 +101,9 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   writes canonical indented JSON, and `A11ySnapshot::dump` prints a concise indented tree.
 - **Actions.** `App::perform_a11y` rejects actions on disabled or inaccessible nodes, blocks
   unsupported actions, rejects text writes on read-only nodes while keeping caret and selection
-  navigation available, and routes valid actions into `Widget::perform_a11y`.
+  navigation available, and routes valid actions into `Widget::perform_a11y`. Unless the widget
+  answers `Unsupported`, `App` publishes the state it changed. A rejected value can therefore still
+  mark a field invalid and announce why.
 
 ## Rendering
 
