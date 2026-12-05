@@ -375,8 +375,11 @@ impl App {
         mut next: A11ySnapshot,
         order: &[NodeId],
         focus_request: Option<Option<NodeId>>,
-        explicit: Vec<A11yEvent>,
+        mut explicit: Vec<A11yEvent>,
     ) -> bool {
+        for ev in &mut explicit {
+            ev.remap_ids(|id| self.id_map.resolve_live(id));
+        }
         let resolved_req = focus_request.map(|t| t.map(|id| self.id_map.resolve_live(id)));
         let mut focus_changed = resolved_req.is_some_and(|target| self.focus.set(target, order));
         if self.focus.reconcile(order) {

@@ -83,6 +83,35 @@ pub enum A11yEvent {
     Announcement(Announcement),
 }
 
+impl A11yEvent {
+    /// `remap_ids` rewrites every node id the event names, so a widget's own id reaches the bridge
+    /// as the id its node carries in the snapshot.
+    pub(crate) fn remap_ids(&mut self, map: impl Fn(NodeId) -> NodeId) {
+        match self {
+            A11yEvent::FocusChanged(id)
+            | A11yEvent::NameChanged(id)
+            | A11yEvent::ValueChanged(id)
+            | A11yEvent::StateChanged(id)
+            | A11yEvent::SelectionChanged(id)
+            | A11yEvent::Created(id)
+            | A11yEvent::Destroyed(id)
+            | A11yEvent::Reordered(id)
+            | A11yEvent::RowExpanded(id)
+            | A11yEvent::RowCollapsed(id)
+            | A11yEvent::TextChanged { id, .. }
+            | A11yEvent::CaretChanged { id, .. }
+            | A11yEvent::SelectionTextChanged { id, .. }
+            | A11yEvent::CompositionUpdated { id, .. }
+            | A11yEvent::CompositionCommitted { id, .. } => *id = map(*id),
+            A11yEvent::ActiveDescendantChanged { container, active } => {
+                *container = map(*container);
+                *active = active.map(&map);
+            }
+            A11yEvent::Announcement(_) => {}
+        }
+    }
+}
+
 /// `A11yError` describes a broken structural invariant inside an [`A11ySnapshot`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct A11yError {
