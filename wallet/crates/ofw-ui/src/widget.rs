@@ -1,7 +1,5 @@
 //! This module defines the [`Widget`] trait together with [`LayoutCx`] and [`EventCx`].
 
-use std::collections::HashSet;
-
 use ofw_font::layout_line;
 
 use crate::access::{
@@ -9,6 +7,7 @@ use crate::access::{
     NodeIdMap,
 };
 use crate::event::{AppEffect, Cursor, Event, Handled, MenuSpec};
+use crate::focus::ModalReach;
 use crate::geometry::{Point, Rect, Size};
 use crate::render::{Fonts, PaintCx};
 use crate::theme::{TextStyle, Theme};
@@ -135,7 +134,7 @@ pub struct EventCx<'a> {
     origin: Point,
     focused: Option<NodeId>,
     focused_raw: Option<NodeId>,
-    modal_widgets: Option<HashSet<NodeId>>,
+    modal: Option<ModalReach>,
     effects: Vec<AppEffect>,
     a11y_events: Vec<A11yEvent>,
     focus_request: Option<Option<NodeId>>,
@@ -150,7 +149,7 @@ impl<'a> EventCx<'a> {
         id_map: &'a mut NodeIdMap,
         focused: Option<NodeId>,
         focused_raw: Option<NodeId>,
-        modal_widgets: Option<HashSet<NodeId>>,
+        modal: Option<ModalReach>,
     ) -> EventCx<'a> {
         EventCx {
             theme,
@@ -159,7 +158,7 @@ impl<'a> EventCx<'a> {
             origin: Point::ZERO,
             focused,
             focused_raw,
-            modal_widgets,
+            modal,
             effects: Vec::new(),
             a11y_events: Vec::new(),
             focus_request: None,
@@ -197,12 +196,18 @@ impl<'a> EventCx<'a> {
         self.id_map
     }
 
-    /// `may_reach` reports whether input may reach `widget`, which fails only for a widget outside
-    /// the open modal and its ancestors.
-    pub(crate) fn may_reach(&self, widget: &dyn Widget) -> bool {
-        self.modal_widgets
-            .as_ref()
-            .is_none_or(|allowed| allowed.contains(&self.id_map.resolve_live(widget.id())))
+    /// `routes_pointer` reports whether pointer input may reach `widget`. It fails only while a
+    /// modal is open, for a widget outside the modal that routes to nothing inside it.
+    pub(crate) fn routes_pointer(&self, widget: &dyn Widget) -> bool {
+        let id = self.id_map.resolve_live(widget.id());
+        self.modal.as_ref().is_none_or(|m| m.routes_pointer(id))
+    }
+
+    /// `takes_keys` reports whether keyboard input may reach `widget`. While a modal is open, only
+    /// the widgets inside it take keys, so no ancestor acts on a key the modal declined.
+    pub(crate) fn takes_keys(&self, widget: &dyn Widget) -> bool {
+        let id = self.id_map.resolve_live(widget.id());
+        self.modal.as_ref().is_none_or(|m| m.takes_keys(id))
     }
 
     /// `request_redraw` queues an [`AppEffect::Redraw`] effect.
@@ -265,9 +270,9 @@ impl<'a> EventCx<'a> {
     }
 
     /// `dispatch_child` delivers `ev` to `child`, translating pointer points into child space.
-    /// While a modal is open, a child outside it and its ancestors gets nothing.
+    /// While a modal is open, a child that neither sits inside it nor routes to it gets nothing.
     pub fn dispatch_child(&mut self, rect: Rect, child: &mut dyn Widget, ev: &Event) -> Handled {
-        if !self.may_reach(child) {
+        if !self.routes_pointer(child) {
             return Handled::No;
         }
         let saved = self.origin;

@@ -133,36 +133,60 @@ pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<HashSet<NodeId>> {
     Some(allowed)
 }
 
-/// `modal_widgets` lists the live ids of the widgets input may reach while a modal is open: every
-/// widget whose own node lies inside the modal, the widgets below it, and their ancestors. It
-/// gives `None` when no modal is open. A modal node that no widget id matches leaves the set
-/// empty, so input fails closed instead of reaching the background.
-pub(crate) fn modal_widgets(
+/// `ModalReach` records which widgets input may reach while a modal is open. Keys reach only the
+/// widgets inside the modal: each widget whose own node lies in the modal, and the widgets below
+/// it. Pointer events also pass through the ancestors of those widgets, because containers route
+/// them by position. A modal node that no widget id matches leaves both sets empty, so input fails
+/// closed instead of reaching the background.
+pub(crate) struct ModalReach {
+    inside: HashSet<NodeId>,
+    around: HashSet<NodeId>,
+}
+
+impl ModalReach {
+    /// `takes_keys` reports whether keyboard input may reach the widget with live id `id`.
+    pub(crate) fn takes_keys(&self, id: NodeId) -> bool {
+        self.inside.contains(&id)
+    }
+
+    /// `routes_pointer` reports whether pointer input may reach the widget with live id `id`.
+    pub(crate) fn routes_pointer(&self, id: NodeId) -> bool {
+        self.inside.contains(&id) || self.around.contains(&id)
+    }
+}
+
+/// `modal_reach` gives the reach of the open modal, or `None` when no modal is open.
+pub(crate) fn modal_reach(
     root: &dyn Widget,
     snapshot: &A11ySnapshot,
     id_map: &NodeIdMap,
-) -> Option<HashSet<NodeId>> {
+) -> Option<ModalReach> {
     let scope = modal_scope(snapshot)?;
-    let mut allowed = HashSet::new();
-    let _ = collect_modal_widgets(root, &scope, id_map, false, &mut allowed);
-    Some(allowed)
+    let mut reach = ModalReach {
+        inside: HashSet::new(),
+        around: HashSet::new(),
+    };
+    let _ = collect_reach(root, &scope, id_map, false, &mut reach);
+    Some(reach)
 }
 
-fn collect_modal_widgets(
+fn collect_reach(
     widget: &dyn Widget,
     scope: &HashSet<NodeId>,
     id_map: &NodeIdMap,
     within: bool,
-    allowed: &mut HashSet<NodeId>,
+    reach: &mut ModalReach,
 ) -> bool {
     let id = id_map.resolve_live(widget.id());
     let within = within || scope.contains(&id);
     let mut reaches = within;
     for child in widget.children() {
-        reaches |= collect_modal_widgets(child, scope, id_map, within, allowed);
+        reaches |= collect_reach(child, scope, id_map, within, reach);
     }
-    if reaches {
-        allowed.insert(id);
+    if within {
+        reach.inside.insert(id);
+    } else if reaches {
+        reach.around.insert(id);
     }
     reaches
 }

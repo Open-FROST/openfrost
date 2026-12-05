@@ -67,7 +67,7 @@ pub(crate) fn route_event(
 }
 
 fn dispatch_pointer(root: &mut dyn Widget, cx: &mut EventCx, ev: &Event) {
-    if cx.may_reach(root) {
+    if cx.routes_pointer(root) {
         let _ = root.event(cx, ev);
     }
 }
@@ -171,7 +171,7 @@ fn dispatch_with_origin(
     cx: &mut EventCx,
     ev: &Event,
 ) -> Handled {
-    if !cx.may_reach(widget) {
+    if !cx.takes_keys(widget) {
         return Handled::No;
     }
     let live = cx.id_map().resolve_live(widget.id());
@@ -189,14 +189,15 @@ fn from_handled(handled: Handled) -> Dispatch {
 }
 
 /// `dispatch_innermost` runs Escape deepest-first, so an inner overlay closes before the dialog
-/// around it. While a modal is open, `may_reach` prunes every subtree outside it.
+/// around it. While a modal is open, the walk skips every subtree that holds nothing inside it,
+/// and only the widgets inside it take the key.
 fn dispatch_innermost(
     widget: &mut dyn Widget,
     snapshot: &A11ySnapshot,
     cx: &mut EventCx,
     ev: &Event,
 ) -> Handled {
-    if !cx.may_reach(widget) {
+    if !cx.routes_pointer(widget) {
         return Handled::No;
     }
     for child in widget.children_mut().into_iter().rev() {

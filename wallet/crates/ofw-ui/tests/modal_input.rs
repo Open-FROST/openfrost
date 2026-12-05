@@ -1,13 +1,90 @@
-//! These tests hold modal input isolation. While a modal is open, Escape and pointer events reach
-//! only the widgets inside it and their ancestors.
+//! These tests hold modal input isolation. While a modal is open, keys reach only the widgets
+//! inside it, and pointer events reach only those widgets and the ancestors that route to them.
 
 mod common;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use common::{EscHandler, ModalCard, ModalOverlay, PointerProbe, TestButton};
-use ofw_ui::{App, Column, Event, Key, Mods, MouseButton, NodeId, Point, Size, Theme};
+use common::{EscHandler, ModalCard, PointerProbe, TestButton};
+use ofw_ui::{
+    A11yAction, A11yBuilder, A11yResult, A11yValue, App, Column, Event, EventCx, Handled, Key,
+    LayoutCx, Mods, MouseButton, NodeId, PaintCx, Point, Size, Theme, Widget,
+};
+
+/// `KeySpy` wraps a child and consumes every key that reaches it, like a window-wide shortcut.
+struct KeySpy {
+    id: NodeId,
+    keys: Rc<RefCell<Vec<Key>>>,
+    child: Box<dyn Widget>,
+}
+
+impl Widget for KeySpy {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        self.child.layout(cx, max)
+    }
+    fn paint(&self, cx: &mut PaintCx) {
+        self.child.paint(cx);
+    }
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        match ev {
+            Event::Key {
+                key, down: true, ..
+            } => {
+                self.keys.borrow_mut().push(*key);
+                Handled::Yes
+            }
+            _ => cx.dispatch_child(
+                ofw_ui::Rect::new(0.0, 0.0, 200.0, 120.0),
+                &mut *self.child,
+                ev,
+            ),
+        }
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        self.child.build_a11y(b)
+    }
+    fn perform_a11y(&mut self, id: NodeId, a: A11yAction, v: Option<A11yValue>) -> A11yResult {
+        self.child.perform_a11y(id, a, v)
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        vec![self.child.as_ref()]
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        vec![self.child.as_mut()]
+    }
+}
+
+#[test]
+fn keys_a_modal_declines_never_bubble_to_its_ancestors() {
+    let keys = Rc::new(RefCell::new(Vec::new()));
+    let card = ModalCard::new(
+        NodeId::next(),
+        Rc::new(RefCell::new(true)),
+        Rc::new(RefCell::new(0)),
+    );
+    let spy = KeySpy {
+        id: NodeId::next(),
+        keys: keys.clone(),
+        child: Box::new(Column::new().push(card)),
+    };
+    let mut app = App::new(Box::new(spy), Theme::light());
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    let key = |key| Event::Key {
+        key,
+        mods: Mods::NONE,
+        down: true,
+    };
+    app.handle(key(Key::Char('b')));
+    app.handle(key(Key::Tab));
+    assert!(app.focus().is_some(), "the card takes focus");
+    app.handle(key(Key::Char('b')));
+    app.handle(key(Key::Escape));
+    assert!(keys.borrow().is_empty(), "keys reached {:?}", keys.borrow());
+}
 
 fn press(at: Point) -> Event {
     Event::MouseDown {
@@ -58,26 +135,26 @@ fn probe_and_card(open: bool) -> Scene {
 #[test]
 fn escape_reaches_no_background_handler_when_no_widget_owns_the_modal_node() {
     let log = Rc::new(RefCell::new(Vec::new()));
+    let button = TestButton::new(
+        NodeId::next(),
+        "Send",
+        Size::new(80.0, 32.0),
+        Rc::new(RefCell::new(0)),
+    );
+    let card = ModalCard::new(
+        NodeId::next(),
+        Rc::new(RefCell::new(true)),
+        Rc::new(RefCell::new(0)),
+    )
+    .orphaned();
     let background = EscHandler::new(
         NodeId::next(),
         "background",
         true,
         log.clone(),
-        TestButton::new(
-            NodeId::next(),
-            "Send",
-            Size::new(80.0, 32.0),
-            Rc::new(RefCell::new(0)),
-        ),
+        Column::new().push(button).push(card),
     );
-    let overlay = ModalOverlay::new(
-        NodeId::next(),
-        NodeId::next(),
-        Rc::new(RefCell::new(true)),
-        background,
-        Column::new(),
-    );
-    let mut app = App::new(Box::new(overlay), Theme::light());
+    let mut app = App::new(Box::new(background), Theme::light());
     app.resize(Size::new(240.0, 160.0), 1.0);
     app.handle(Event::Key {
         key: Key::Escape,

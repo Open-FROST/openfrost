@@ -54,12 +54,17 @@ dimensions clamp cleanly and draw nothing.
   its ancestor chain with each widget's window origin. `Escape` always runs deepest-first, so inner
   overlays close before outer dialogs. A widget therefore consumes `Escape` only to close an
   overlay it owns or while it holds focus.
-- While a node carries `States::MODAL`, input reaches only the widgets inside the modal and their
-  ancestors. This covers `Escape`, keyboard bubbling, pointer events through
-  `EventCx::dispatch_child` and captured pointer events. The modal node must carry the id of the
-  widget that owns it, or of a widget inside it. A modal node that matches no widget blocks all
-  this input, so it never leaks to the background. The modal's ancestors stay in the
-  accessibility tree without their actions.
+- While a node carries `States::MODAL`, keys reach only the widgets inside the modal. Those are
+  the widgets whose own node lies in the modal and the widgets below them. A key the modal
+  declines never bubbles to an ancestor, and `Escape` never reaches one. Pointer events, through
+  `EventCx::dispatch_child` or a capture, also pass through the ancestors that route to the
+  modal, but never reach a background sibling.
+- The widget that owns a modal publishes the modal node under its own id and handles `Escape`
+  itself. A modal node that matches no widget blocks this input, so it never leaks to the
+  background. The modal's ancestors stay in the accessibility tree without their actions.
+- A widget that queues work through `take_effects`, `take_a11y_events` or `take_focus_request`
+  stays reachable through `children_mut` until `App` drains it. A closed dialog that queues the
+  focus return to its opener therefore stays among its host's children.
 - Composite widgets keep keyboard focus on the container and name the active child through
   `relations.active_descendant`.
 - `paint_focus_ring` draws a 2-point outer ring and 1-point inner separation ring on top of the

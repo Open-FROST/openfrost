@@ -1,5 +1,5 @@
-//! Leaf test widget that publishes a modal dialog node under its own id while its flag is set, and
-//! counts the clicks it receives.
+//! Leaf test widget that publishes a focusable modal dialog node under its own id while its flag
+//! is set, and counts the clicks it receives. It ignores every key, Escape included.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -13,13 +13,25 @@ const SIZE: Size = Size::new(100.0, 40.0);
 
 pub struct ModalCard {
     id: NodeId,
+    node_id: NodeId,
     open: Rc<RefCell<bool>>,
     clicks: Rc<RefCell<usize>>,
 }
 
 impl ModalCard {
     pub fn new(id: NodeId, open: Rc<RefCell<bool>>, clicks: Rc<RefCell<usize>>) -> ModalCard {
-        ModalCard { id, open, clicks }
+        ModalCard {
+            id,
+            node_id: id,
+            open,
+            clicks,
+        }
+    }
+
+    /// `orphaned` publishes the modal node under an id that matches no widget.
+    pub fn orphaned(mut self) -> ModalCard {
+        self.node_id = NodeId::next();
+        self
     }
 }
 
@@ -42,12 +54,16 @@ impl Widget for ModalCard {
         Handled::No
     }
 
+    fn focusable(&self) -> bool {
+        *self.open.borrow()
+    }
+
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
         if !*self.open.borrow() {
             return None;
         }
-        let mut node = A11yNode::new(self.id, Role::Dialog, "Approve", b.bounds(SIZE));
-        node.states = States::MODAL;
+        let mut node = A11yNode::new(self.node_id, Role::Dialog, "Approve", b.bounds(SIZE));
+        node.states = States::MODAL | States::FOCUSABLE;
         Some(b.add_leaf(node))
     }
 
