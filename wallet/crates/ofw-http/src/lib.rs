@@ -8,6 +8,9 @@
 //!   its response. A request body is never chunked. `Content-Length` is sent when the body isn't
 //!   empty or the method expects a body, and omitted on an empty `GET`, `HEAD`, `DELETE`,
 //!   `OPTIONS` or `TRACE` request.
+//! - Credentials from [`Request::basic_auth`] stay in an `ofw_secret::Secret` apart from plain
+//!   headers, and the serialized request head is built in a fixed-capacity `Secret` that wipes its
+//!   bytes as soon as the head is written to the stream.
 //! - A response may give its body's length with `Content-Length` or with
 //!   `Transfer-Encoding: chunked`, or end the body by closing the connection. A response that
 //!   gives both, or two lengths, fails with [`HttpError::ConflictingLength`], and the client never
@@ -85,8 +88,9 @@ pub enum HttpError {
     /// The request can't be sent, because a field would break the request's framing or target. A
     /// line break in a header, a path that doesn't start with `/` (except `*` for `OPTIONS`), a
     /// `#` fragment in the path, an empty host, userinfo (`@`) or path marks (`/`, `?`, `#`) in
-    /// the host, and a header the client writes itself (`Host`, `Content-Length`, `Connection` or
-    /// `Transfer-Encoding`) are all refused. `CONNECT` and a `TRACE` with a body are refused too.
+    /// the host, and a header the client writes itself (`Host`, `Content-Length`, `Connection`,
+    /// `Transfer-Encoding` or `Authorization`) are all refused. `CONNECT` and a `TRACE` with a
+    /// body are refused too.
     InvalidRequest,
 }
 
@@ -143,9 +147,11 @@ pub fn exchange<S: Read + Write>(
     request: &Request,
     limits: Limits,
 ) -> Result<Response, HttpError> {
-    let head = request.head_bytes()?;
     let mut stream = Retry(stream);
-    stream.write_all(&head)?;
+    {
+        let head = request.head_secret()?;
+        stream.write_all(head.as_bytes())?;
+    }
     stream.write_all(&request.body)?;
     stream.flush()?;
     response::read(stream, request.method == "HEAD", limits)

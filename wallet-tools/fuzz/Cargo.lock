@@ -145,6 +145,7 @@ name = "ofw-http"
 version = "0.1.0"
 dependencies = [
  "ofw-codec",
+ "ofw-secret",
 ]
 
 [[package]]
@@ -158,6 +159,13 @@ version = "0.1.0"
 [[package]]
 name = "ofw-raster"
 version = "0.1.0"
+
+[[package]]
+name = "ofw-secret"
+version = "0.1.0"
+dependencies = [
+ "ofw-os",
+]
 
 [[package]]
 name = "ofw-ws"

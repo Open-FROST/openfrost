@@ -1,6 +1,8 @@
 //! This module encodes and decodes base64 with the standard alphabet and `=` padding, as RFC 4648
 //! section 4 defines them.
 
+use std::io;
+
 use crate::CodecError;
 
 /// This is the standard alphabet. Each symbol's value is its index.
@@ -36,6 +38,12 @@ const NOT_A_SYMBOL: u8 = u8::MAX;
 /// This gives each character's value as a symbol, or [`NOT_A_SYMBOL`].
 const VALUES: [u8; BYTE_VALUES] = symbol_values();
 
+/// `encoded_len` gives the exact base64 length in bytes for `byte_len` input bytes, or `None` when
+/// the encoded length would overflow `usize`.
+pub fn encoded_len(byte_len: usize) -> Option<usize> {
+    byte_len.div_ceil(GROUP_BYTES).checked_mul(GROUP_SYMBOLS)
+}
+
 /// `encode` writes bytes as base64 with the standard alphabet. A last group of one or two bytes
 /// gets `=` padding.
 ///
@@ -44,20 +52,40 @@ const VALUES: [u8; BYTE_VALUES] = symbol_values();
 /// `encode` panics when the text would need more than `isize::MAX` bytes, the most a `String`
 /// holds. That takes a slice of roughly three quarters of `isize::MAX` bytes.
 pub fn encode(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(bytes.len().div_ceil(GROUP_BYTES) * GROUP_SYMBOLS);
+    let capacity = encoded_len(bytes.len()).expect("base64 length overflows usize");
+    let mut text = String::with_capacity(capacity);
     for group in bytes.chunks(GROUP_BYTES) {
-        let symbols = (group.len() * BYTE_BITS).div_ceil(SYMBOL_BITS);
-        let spare = symbols * SYMBOL_BITS - group.len() * BYTE_BITS;
-        let bits = join(group.iter().copied(), BYTE_BITS) << spare;
-        for index in (0..symbols).rev() {
-            let value = (bits >> (index * SYMBOL_BITS)) & SYMBOL_MASK;
-            text.push(char::from(ALPHABET[value as usize]));
-        }
-        for _ in symbols..GROUP_SYMBOLS {
-            text.push(char::from(PAD));
+        for byte in encode_group(group) {
+            text.push(char::from(byte));
         }
     }
     text
+}
+
+/// `encode_into` writes `bytes` as padded standard base64 straight into `out` without allocating
+/// an intermediate string.
+///
+/// # Errors
+///
+/// Any write failure from `out` is returned directly.
+pub fn encode_into<W: io::Write + ?Sized>(bytes: &[u8], out: &mut W) -> io::Result<()> {
+    for group in bytes.chunks(GROUP_BYTES) {
+        out.write_all(&encode_group(group))?;
+    }
+    Ok(())
+}
+
+/// This encodes one group of one to three bytes into four base64 symbols, padded with `=`.
+fn encode_group(group: &[u8]) -> [u8; GROUP_SYMBOLS] {
+    let symbols = (group.len() * BYTE_BITS).div_ceil(SYMBOL_BITS);
+    let spare = symbols * SYMBOL_BITS - group.len() * BYTE_BITS;
+    let bits = join(group.iter().copied(), BYTE_BITS) << spare;
+    let mut block = [PAD; GROUP_SYMBOLS];
+    for (slot, index) in block.iter_mut().zip((0..symbols).rev()) {
+        let value = (bits >> (index * SYMBOL_BITS)) & SYMBOL_MASK;
+        *slot = ALPHABET[value as usize];
+    }
+    block
 }
 
 /// `decode` reads base64 with the standard alphabet and `=` padding, and refuses any other form.

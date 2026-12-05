@@ -48,6 +48,52 @@ fn base64_encodes_the_rfc_vectors() {
 }
 
 #[test]
+fn base64_encoded_len_matches_encode_and_checks_overflow() {
+    let bytes = every_byte();
+    for len in 0..=bytes.len() {
+        assert_eq!(
+            base64::encoded_len(len),
+            Some(base64::encode(&bytes[..len]).len()),
+            "length {len}"
+        );
+    }
+    assert_eq!(base64::encoded_len(usize::MAX), None);
+    assert_eq!(base64::encoded_len(usize::MAX - 2), None);
+}
+
+#[test]
+fn base64_encode_into_matches_rfc_vectors_and_appends() {
+    for (plain, encoded) in BASE64_VECTORS {
+        let mut out = Vec::new();
+        base64::encode_into(plain.as_bytes(), &mut out).expect("encoding into Vec succeeds");
+        assert_eq!(out, encoded.as_bytes(), "encoding {plain:?}");
+    }
+
+    let mut header = b"Basic ".to_vec();
+    base64::encode_into(b"Aladdin:open sesame", &mut header).expect("encoding appends");
+    assert_eq!(header, b"Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+}
+
+#[test]
+fn base64_encode_into_fills_exact_fixed_slices_and_reports_short_buffers() {
+    let bytes = every_byte();
+    for end in 0..=bytes.len() {
+        let plain = &bytes[..end];
+        let needed = base64::encoded_len(plain.len()).expect("length fits usize");
+        let mut storage = vec![0u8; needed];
+        let mut slice = storage.as_mut_slice();
+        base64::encode_into(plain, &mut slice).expect("exact slice holds the output");
+        assert!(slice.is_empty(), "every byte of the slice was filled");
+        assert_eq!(storage, base64::encode(plain).as_bytes());
+    }
+
+    let mut too_short = [0u8; 3];
+    let mut slice = too_short.as_mut_slice();
+    let error = base64::encode_into(b"f", &mut slice).expect_err("short slice fails");
+    assert_eq!(error.kind(), std::io::ErrorKind::WriteZero);
+}
+
+#[test]
 fn base64_decodes_the_rfc_vectors() {
     for (plain, encoded) in BASE64_VECTORS {
         assert_eq!(

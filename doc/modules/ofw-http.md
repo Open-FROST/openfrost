@@ -1,0 +1,59 @@
+# ofw-http
+
+This page covers the wallet's HTTP/1.1 client in `wallet/crates/ofw-http`. The crate runs one
+request per connection over any blocking `Read + Write` stream, keeps Basic auth credentials out
+of plain strings through `ofw-secret`, and parses responses strictly within limits. It depends on
+`ofw-codec` and `ofw-secret` and forbids unsafe code.
+
+## Requests (`request.rs`)
+
+- `Request::new` builds a request from a method, host and origin-form path, with no headers, no
+  credentials and an empty body.
+- `Request::basic_auth` accepts the user and password as byte slices (`&[u8]`, such as
+  `Secret::as_bytes`). It formats `user:password` into a fixed-capacity `Secret`, encodes `Basic `
+  and its base64 straight into a second `Secret` through `ofw_codec::base64::encode_into`, and
+  drops the temporary `Secret` so `user:password` is wiped before `basic_auth` returns.
+- The `Authorization` value lives in a private `Option<Secret>` field apart from
+  `Request::headers`, and `basic_auth` removes and wipes any plain `Authorization` entry already
+  in `Request::headers`.
+- `Request` derives `Debug` without `Clone`, so formatting a request shows `Secret(..)` in place of
+  its credentials, and callers can't accidentally copy a request's secret.
+- Before a byte reaches the stream, the request checks its method, path, host, plain headers and
+  authorization value. It refuses `CONNECT`, a `TRACE` with a body, line breaks or control bytes in
+  headers, fragments (`#`) in the path, userinfo (`@`) or path marks (`/`, `?`, `#`) in the host,
+  and any client-owned header (`Host`, `Content-Length`, `Connection`, `Transfer-Encoding` or
+  `Authorization`) placed in `Request::headers`.
+- `exchange` writes the start line and headers into a fixed-capacity `Secret` sized to the exact
+  head length, sends those bytes in one `write_all` call, and drops the head `Secret` immediately
+  afterward so the head buffer wipes before the body is written or the client waits on the server.
+- Requests always send `Connection: close` and never chunk a request body. `Content-Length` is sent
+  when the body isn't empty or the method expects a body, and omitted on an empty `GET`, `HEAD`,
+  `DELETE`, `OPTIONS` or `TRACE` request.
+
+## Responses (`response.rs`, `body.rs`, `line.rs`, `field.rs`)
+
+- `Limits` caps the header section (`max_header_bytes`, 64 KiB by default, plus at most 100 header
+  fields per section) and the body (`max_body_bytes`, 32 MiB by default, including chunk-size lines
+  and chunk framing).
+- The parser accepts HTTP/1.1 and HTTP/1.0 status lines, skips valid HTTP/1.1 interim 1xx responses
+  without framing headers, and refuses 101 Switching Protocols.
+- Any response with conflicting framing, such as both `Content-Length` and `Transfer-Encoding` or
+  repeated `Content-Length` headers, fails with `HttpError::ConflictingLength`. Folded header
+  lines, malformed lengths, non-chunked transfer codings and forbidden framing headers on 1xx or
+  204 responses fail with `HttpError::BadHeader`.
+- `HEAD`, 204 and 304 responses carry no body. Chunked responses ignore chunk extensions and drop
+  trailers while counting trailers against the header budget. Unframed responses run to clean EOF
+  and fail on stream errors.
+- `Retry` retries `ErrorKind::Interrupted` on reads, writes and flushes.
+
+## Tests
+
+- Unit tests in `wallet/crates/ofw-http/src/request.rs` check decimal length formatting and exact
+  fixed-capacity sizing of the serialized head `Secret`.
+- `wallet/crates/ofw-http/tests/exchange.rs` runs exchanges over an in-memory stream at 1-byte,
+  7-byte and 1 MiB steps with injected interrupts. The tests cover RFC 7617 Basic auth (`Aladdin`
+  and `open sesame`), absence of credentials from plain headers and `Request`'s `Debug` output,
+  refusal of plain `Authorization` headers, framing validation, interim responses, chunked framing
+  budgets, memory caps and EOF handling.
+- `wallet-tools/fuzz` holds the `http_response` fuzz target, in a workspace of its own. Run that
+  target from `wallet-tools/fuzz` with `cargo +nightly fuzz run --fuzz-dir . http_response`.

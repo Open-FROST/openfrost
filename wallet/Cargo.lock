@@ -78,6 +78,7 @@ name = "ofw-http"
 version = "0.1.0"
 dependencies = [
  "ofw-codec",
+ "ofw-secret",
 ]
 
 [[package]]

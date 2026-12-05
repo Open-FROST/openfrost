@@ -8,3 +8,4 @@ repository.workspace = true
 
 [dependencies]
 ofw-codec = { path = "../ofw-codec" }
+ofw-secret = { path = "../ofw-secret" }

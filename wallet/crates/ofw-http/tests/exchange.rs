@@ -6,6 +6,7 @@
 use std::io::{self, Read, Write};
 
 use ofw_http::{exchange, HttpError, Limits, Request, Response};
+use ofw_secret::Secret;
 
 /// Each response is read at each of these sizes, one byte at a time, in odd splits and whole.
 const STEPS: [usize; 3] = [1, 7, 1 << 20];
@@ -90,13 +91,7 @@ impl Write for Canned {
 }
 
 fn get() -> Request {
-    Request {
-        method: "GET",
-        path: "/".into(),
-        host: "example.com".into(),
-        headers: Vec::new(),
-        body: Vec::new(),
-    }
+    Request::new("GET", "example.com", "/")
 }
 
 /// This sends a request to a server that answers with `response`, at every read size, and
@@ -149,18 +144,14 @@ const LENGTH: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
 
 #[test]
 fn a_post_writes_the_exact_request_bytes() {
-    let mut request = Request {
-        method: "POST",
-        path: "/wallet/hot".into(),
-        host: "127.0.0.1:18443".into(),
-        headers: vec![
-            ("authorization".into(), "Basic b2xkOm9sZA==".into()),
-            ("Content-Type".into(), "application/json".into()),
-        ],
-        body: br#"{"id":1}"#.to_vec(),
-    };
-    request.basic_auth("someone", "else");
-    request.basic_auth("user", "pass");
+    let mut request = Request::new("POST", "127.0.0.1:18443", "/wallet/hot");
+    request.headers = vec![
+        ("authorization".into(), "Basic b2xkOm9sZA==".into()),
+        ("Content-Type".into(), "application/json".into()),
+    ];
+    request.body = br#"{"id":1}"#.to_vec();
+    request.basic_auth(b"someone", b"else");
+    request.basic_auth(b"user", b"pass");
 
     for step in STEPS {
         let mut stream = Canned::new(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", step);
@@ -181,10 +172,28 @@ fn a_post_writes_the_exact_request_bytes() {
 
 #[test]
 fn a_request_that_would_break_its_framing_is_refused() {
-    let header = |name: &str, value: &str| Request {
-        headers: vec![(name.into(), value.into())],
-        ..get()
+    let header = |name: &str, value: &str| {
+        let mut request = get();
+        request.headers.push((name.into(), value.into()));
+        request
     };
+    let with_path = |path: &str| {
+        let mut request = get();
+        request.path = path.into();
+        request
+    };
+    let with_host = |host: &str| {
+        let mut request = get();
+        request.host = host.into();
+        request
+    };
+    let with_method = |method: &'static str| {
+        let mut request = get();
+        request.method = method;
+        request
+    };
+    let mut trace_body = Request::new("TRACE", "example.com", "/");
+    trace_body.body = b"hi".to_vec();
     let refused = [
         header("X-A", "one\r\nX-B: two"),
         header("X-A", "one\ntwo"),
@@ -195,81 +204,25 @@ fn a_request_that_would_break_its_framing_is_refused() {
         header("connection", "keep-alive"),
         header("HOST", "example.org"),
         header("Transfer-Encoding", "chunked"),
-        Request {
-            path: "/a b".into(),
-            ..get()
-        },
-        Request {
-            path: "".into(),
-            ..get()
-        },
-        Request {
-            path: "/\r\n".into(),
-            ..get()
-        },
-        Request {
-            path: "http://other-host:8332/".into(),
-            ..get()
-        },
-        Request {
-            path: "wallet/hot".into(),
-            ..get()
-        },
-        Request {
-            path: "*".into(),
-            ..get()
-        },
-        Request {
-            path: "/wallet/a#b".into(),
-            ..get()
-        },
-        Request {
-            host: "".into(),
-            ..get()
-        },
-        Request {
-            host: "a\r\nX-B: two".into(),
-            ..get()
-        },
-        Request {
-            host: "user@127.0.0.1:8332".into(),
-            ..get()
-        },
-        Request {
-            host: "127.0.0.1/path".into(),
-            ..get()
-        },
-        Request {
-            host: "127.0.0.1?q".into(),
-            ..get()
-        },
-        Request {
-            host: "127.0.0.1#frag".into(),
-            ..get()
-        },
-        Request {
-            method: "GET /",
-            ..get()
-        },
-        Request {
-            method: "CONNECT",
-            path: "/".into(),
-            ..get()
-        },
-        Request {
-            method: "CONNECT",
-            path: "node.example:8332".into(),
-            ..get()
-        },
-        Request {
-            method: "TRACE",
-            body: b"hi".to_vec(),
-            ..get()
-        },
-        Request {
-            method: "",
-            ..get()
-        },
+        header("Authorization", "Basic dXNlcjpwYXNz"),
+        with_path("/a b"),
+        with_path(""),
+        with_path("/\r\n"),
+        with_path("http://other-host:8332/"),
+        with_path("wallet/hot"),
+        with_path("*"),
+        with_path("/wallet/a#b"),
+        with_host(""),
+        with_host("a\r\nX-B: two"),
+        with_host("user@127.0.0.1:8332"),
+        with_host("127.0.0.1/path"),
+        with_host("127.0.0.1?q"),
+        with_host("127.0.0.1#frag"),
+        with_method("GET /"),
+        with_method("CONNECT"),
+        Request::new("CONNECT", "example.com", "node.example:8332"),
+        trace_body,
+        with_method(""),
     ];
     for request in refused {
         let mut stream = Canned::new(LENGTH, 1 << 20);
@@ -326,10 +279,7 @@ fn a_body_without_a_length_runs_to_the_end_of_the_stream() {
 
 #[test]
 fn responses_without_a_body_ignore_their_length() {
-    let head = Request {
-        method: "HEAD",
-        ..get()
-    };
+    let head = Request::new("HEAD", "example.com", "/");
     let answer = send(
         &head,
         LENGTH.strip_suffix(b"hello").unwrap(),
@@ -710,10 +660,7 @@ fn a_body_ends_where_its_framing_says() {
 
     // A stream that times out right after the framed end fails if the client reads one byte past
     // the boundary.
-    let head = Request {
-        method: "HEAD",
-        ..get()
-    };
+    let head = Request::new("HEAD", "example.com", "/");
     let cases: [(&Request, &[u8], &[u8]); 5] = [
         (&get(), LENGTH, b"hello"),
         (&get(), CHUNKED, b"hello, world!!!"),
@@ -917,13 +864,7 @@ fn bodyless_methods_omit_content_length_when_empty() {
         ("TRACE", "/"),
     ];
     for (method, path) in empty_cases {
-        let request = Request {
-            method,
-            path: path.into(),
-            host: "[::1]:8332".into(),
-            headers: Vec::new(),
-            body: Vec::new(),
-        };
+        let request = Request::new(method, "[::1]:8332", path);
         let mut stream = Canned::new(ok, 1 << 20);
         exchange(&mut stream, &request, Limits::default()).expect("the exchange succeeds");
         assert_eq!(
@@ -938,7 +879,7 @@ fn bodyless_methods_omit_content_length_when_empty() {
     }
 
     for method in ["POST", "PUT", "PATCH"] {
-        let request = Request { method, ..get() };
+        let request = Request::new(method, "example.com", "/");
         let mut stream = Canned::new(ok, 1 << 20);
         exchange(&mut stream, &request, Limits::default()).expect("the exchange succeeds");
         assert_eq!(
@@ -953,11 +894,8 @@ fn bodyless_methods_omit_content_length_when_empty() {
         );
     }
 
-    let request = Request {
-        method: "DELETE",
-        body: b"hi".to_vec(),
-        ..get()
-    };
+    let mut request = Request::new("DELETE", "example.com", "/");
+    request.body = b"hi".to_vec();
     let mut stream = Canned::new(ok, 1 << 20);
     exchange(&mut stream, &request, Limits::default()).expect("the exchange succeeds");
     assert_eq!(
@@ -976,10 +914,8 @@ fn valid_utf8_field_values_and_extensions_are_accepted() {
     // `Ā` encodes as `0xC4 0x80`, exercising the `0x80` lower bound of obs-text.
     let text = "Ā";
     assert_eq!(text.as_bytes(), [0xc4, 0x80]);
-    let request = Request {
-        headers: vec![("X-Note".into(), text.into())],
-        ..get()
-    };
+    let mut request = get();
+    request.headers.push(("X-Note".into(), text.into()));
     let response = format!(
         "HTTP/1.1 200 {text}\r\n\
          X-Note: {text}\r\n\
@@ -1056,4 +992,79 @@ fn interrupted_writes_and_flushes_are_retried() {
     assert!(stream.flushed);
     assert_eq!(answer.body, b"hello");
     assert!(!stream.written.is_empty());
+}
+
+#[test]
+fn basic_auth_matches_rfc_7617_and_stays_out_of_plain_headers_and_debug() {
+    let user = Secret::from_bytes(b"Aladdin");
+    let password = Secret::from_bytes(b"open sesame");
+
+    let mut request = Request::new("POST", "127.0.0.1:8332", "/");
+    request
+        .headers
+        .push(("authorization".into(), "Basic b2xkOm9sZA==".into()));
+    request
+        .headers
+        .push(("Content-Type".into(), "application/json".into()));
+    request.basic_auth(user.as_bytes(), password.as_bytes());
+
+    // Plain headers never carry the credentials or any Authorization field.
+    assert_eq!(
+        request.headers,
+        vec![("Content-Type".into(), "application/json".into())]
+    );
+    for (name, value) in &request.headers {
+        assert!(!name.eq_ignore_ascii_case("authorization"));
+        assert!(!value.contains("Aladdin"));
+        assert!(!value.contains("open sesame"));
+        assert!(!value.contains("QWxhZGRpbjpvcGVuIHNlc2FtZQ=="));
+    }
+
+    // Request's Debug output redacts the Authorization value and never contains the password.
+    let debug = format!("{request:?}");
+    let pretty = format!("{request:#?}");
+    for rendered in [&debug, &pretty] {
+        assert!(rendered.contains("Secret(..)"), "debug was {rendered}");
+        assert!(!rendered.contains("open sesame"), "debug leaked password");
+        assert!(!rendered.contains("Aladdin"), "debug leaked user");
+        assert!(
+            !rendered.contains("QWxhZGRpbjpvcGVuIHNlc2FtZQ=="),
+            "debug leaked base64 credentials"
+        );
+    }
+
+    // The wire request carries RFC 7617 section 2's exact Authorization header value.
+    for step in STEPS {
+        let mut stream = Canned::new(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", step);
+        exchange(&mut stream, &request, Limits::default()).expect("the exchange succeeds");
+        let sent = String::from_utf8(stream.written).expect("the request is UTF-8");
+        assert!(
+            sent.contains("\r\nAuthorization: Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==\r\n"),
+            "sent request was {sent:?}"
+        );
+    }
+}
+
+#[test]
+fn a_plain_authorization_header_is_refused() {
+    let mut plain = get();
+    plain
+        .headers
+        .push(("Authorization".into(), "Basic dXNlcjpwYXNz".into()));
+
+    let mut duplicate = get();
+    duplicate.basic_auth(b"Aladdin", b"open sesame");
+    duplicate
+        .headers
+        .push(("authorization".into(), "Basic dXNlcjpwYXNz".into()));
+
+    for request in [plain, duplicate] {
+        let mut stream = Canned::new(LENGTH, 1 << 20);
+        let answer = exchange(&mut stream, &request, Limits::default());
+        assert!(
+            matches!(answer, Err(HttpError::InvalidRequest)),
+            "plain Authorization header gave {answer:?}"
+        );
+        assert!(stream.written.is_empty(), "a refused request wrote bytes");
+    }
 }

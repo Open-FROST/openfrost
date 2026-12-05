@@ -78,14 +78,17 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-ui` | It is the headless retained-mode core of the GUI toolkit, above `ofw-raster` and `ofw-font`. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
-  so each byte string has one text.
+  so each byte string has one text. `encode_into` writes base64 into a caller's writer without a
+  string.
 - **JSON.** `ofw-json` checks the input's length before it parses. It keeps open arrays and objects
   on its own stack, so input nested too deep fails with an error and never overflows the thread's
   stack. It refuses duplicate keys, lone surrogates and invalid UTF-8. It keeps each number's text,
   so amounts keep every digit.
 - **HTTP.** `ofw-http` refuses a response whose framing two parsers could read in two ways, such
   as a response with both `Content-Length` and `Transfer-Encoding`. It limits the header section
-  and the body, chunk framing included.
+  and the body, chunk framing included. It keeps Basic auth credentials in a `Secret` apart from
+  plain headers, and builds the head in a fixed-capacity `Secret` that it wipes once the head is
+  written.
 - **OS.** `ofw-os` is the one wallet crate that may use `unsafe` code. It reads random bytes
   through `getentropy(2)` and provides `wipe`, the volatile memory wipe.
 - **Secrets.** `ofw-secret` builds on `ofw-os::wipe` with no unsafe code. Its `Secret` is a
@@ -103,7 +106,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 `wallet/supply-chain/` records an audit, a trusted publisher or an exemption for each vendored
 crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-font.md) and
 [modules/ofw-ui.md](modules/ofw-ui.md) describe the font crate and the UI core.
-[modules/ofw-secret.md](modules/ofw-secret.md) describes the secret buffer.
+[modules/ofw-http.md](modules/ofw-http.md) and [modules/ofw-secret.md](modules/ofw-secret.md)
+describe the HTTP client and the secret buffer.
 
 The wallet's fuzz targets live in a separate workspace in `wallet-tools/fuzz/`. That workspace
 keeps `libfuzzer-sys` in its own `Cargo.lock`, so fuzz dependencies never enter
