@@ -1064,6 +1064,30 @@ fn a_colon_in_the_basic_auth_user_is_refused() {
         sent.ends_with("\r\nAuthorization: Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==\r\n\r\n"),
         "sent request was {sent:?}"
     );
+
+    // A request with no earlier credentials goes out with none.
+    let mut fresh = get();
+    let answer = fresh.basic_auth(b"a:b", b"c");
+    assert!(matches!(answer, Err(HttpError::InvalidRequest)));
+    let mut stream = Canned::new(LENGTH, 1 << 20);
+    exchange(&mut stream, &fresh, Limits::default()).expect("the exchange succeeds");
+    let sent = String::from_utf8(stream.written).expect("the request is UTF-8");
+    assert!(!sent.contains("Authorization"), "sent request was {sent:?}");
+}
+
+#[test]
+fn a_colon_in_the_basic_auth_password_is_kept() {
+    let mut request = get();
+    request
+        .basic_auth(b"Aladdin", b"open:sesame")
+        .expect("a password may hold a colon");
+    let mut stream = Canned::new(LENGTH, 1 << 20);
+    exchange(&mut stream, &request, Limits::default()).expect("the exchange succeeds");
+    let sent = String::from_utf8(stream.written).expect("the request is UTF-8");
+    assert!(
+        sent.ends_with("\r\nAuthorization: Basic QWxhZGRpbjpvcGVuOnNlc2FtZQ==\r\n\r\n"),
+        "sent request was {sent:?}"
+    );
 }
 
 #[test]

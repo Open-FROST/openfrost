@@ -70,7 +70,8 @@ pub fn encode(bytes: &[u8]) -> String {
 ///
 /// Each group of four symbols passes through a [`Secret`], which is wiped before the next group
 /// and on every way out, an unwinding panic included. So the base64 of a secret leaves no copy
-/// behind in `encode_into`.
+/// behind in a buffer of `encode_into`. The integer built from each group of three input bytes
+/// lives in a register or on the stack for a moment, and nothing wipes the integer.
 ///
 /// # Errors
 ///

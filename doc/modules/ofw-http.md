@@ -28,9 +28,9 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
   and any client-owned header (`Host`, `Content-Length`, `Connection`, `Transfer-Encoding` or
   `Authorization`) placed in `Request::headers`.
 - `exchange` writes the start line and headers into a fixed-capacity `Secret` sized to the exact
-  head length, and sends those bytes with `write_all`. The head `Secret` lives only inside
-  `Request::write_head`, so the head buffer wipes before the body is written or the client waits
-  on the server, on success and on failure. A stream that buffers writes, such as
+  head length, and sends those bytes with `write_all`. Outside tests, only `Request::write_head`
+  builds the head, and the head `Secret` doesn't outlive that call. So the head buffer wipes
+  before the body is written or the client waits on the server, on success and on failure. A stream that buffers writes, such as
   `std::io::BufWriter`, keeps a copy of the head that `exchange` can't wipe. So the stream must
   pass each write straight through, or wipe its own buffer. A TLS stream must wipe its plaintext
   buffers too.
@@ -66,8 +66,12 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
   fixed-capacity sizing of the serialized head `Secret`.
 - `wallet/crates/ofw-http/tests/exchange.rs` runs exchanges over an in-memory stream at 1-byte,
   7-byte and 1 MiB steps with injected interrupts. The tests cover RFC 7617 Basic auth (`Aladdin`
-  and `open sesame`), absence of credentials from plain headers, refusal of plain `Authorization`
-  headers, framing validation, interim responses, chunked framing
-  budgets, memory caps and EOF handling.
+  and `open sesame`), the credentials as the head's last field, a colon refused in the user and
+  allowed in the password, absence of credentials from plain headers, refusal of plain
+  `Authorization` headers, framing validation, interim responses, chunked framing budgets, memory
+  caps and EOF handling.
+- A `compile_fail` doctest on `Request` fails the build if `Request` gains `Debug`.
+- No test here sees the head `Secret` or the joined credentials wiped. Both are `Secret`s, whose
+  wipe on drop `ofw-secret` tests, and neither outlives the function that builds the value.
 - `wallet-tools/fuzz` holds the `http_response` fuzz target, in a workspace of its own. Run that
   target from `wallet-tools/fuzz` with `cargo +nightly fuzz run --fuzz-dir . http_response`.

@@ -43,8 +43,9 @@ const MAX_USIZE_DIGITS: usize = 40;
 /// This is one HTTP/1.1 request.
 ///
 /// Credentials added through [`Request::basic_auth`] stay in a [`Secret`], apart from
-/// [`Request::headers`], and dropping the request wipes their memory. `Request` has no `Clone`,
-/// because duplicating a request would copy its secret.
+/// [`Request::headers`], and dropping the request wipes their memory. `basic_auth` is the one way
+/// a secret goes into a request, because nothing wipes the path, the plain headers or the body.
+/// `Request` has no `Clone`, because duplicating a request would copy its secret.
 ///
 /// `Request` has no `Debug` either, so a log can't print its path, headers or body. Those may hold
 /// private data, such as the descriptors in an `importdescriptors` call. This code doesn't
@@ -63,9 +64,10 @@ pub struct Request {
     /// This is the `Host` header's value, such as `127.0.0.1:8332`. Userinfo (`@`) and path,
     /// query or fragment marks (`/`, `?`, `#`) are refused.
     pub host: String,
-    /// These are the plain headers sent after `Host`, in order. The client adds `Authorization`
-    /// from [`Request::basic_auth`], `Content-Length` when the request carries or expects a body,
-    /// and `Connection: close`.
+    /// These are the plain headers sent after `Host`, in order. The client adds `Content-Length`
+    /// when the request carries or expects a body, `Connection: close`, and `Authorization` from
+    /// [`Request::basic_auth`]. Nothing wipes these strings, so a header must never carry a
+    /// credential or any other secret.
     pub headers: Vec<(String, String)>,
     /// This is the body, which may be empty. Nothing wipes the body, so the body must never carry
     /// a secret.
