@@ -120,6 +120,9 @@ dependencies = [
 [[package]]
 name = "ofw-codec"
 version = "0.1.0"
+dependencies = [
+ "ofw-os",
+]
 
 [[package]]
 name = "ofw-font"

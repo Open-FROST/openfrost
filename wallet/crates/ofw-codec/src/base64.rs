@@ -3,6 +3,8 @@
 
 use std::io;
 
+use ofw_os::wipe;
+
 use crate::CodecError;
 
 /// This is the standard alphabet. Each symbol's value is its index.
@@ -47,6 +49,9 @@ pub fn encoded_len(byte_len: usize) -> Option<usize> {
 /// `encode` writes bytes as base64 with the standard alphabet. A last group of one or two bytes
 /// gets `=` padding.
 ///
+/// The text is a plain `String`, so `encode` must never get a secret. [`encode_into`] writes into
+/// a buffer the caller chooses, such as an `ofw_secret::Secret`.
+///
 /// # Panics
 ///
 /// `encode` panics when the text would need more than `isize::MAX` bytes, the most a `String`
@@ -54,10 +59,10 @@ pub fn encoded_len(byte_len: usize) -> Option<usize> {
 pub fn encode(bytes: &[u8]) -> String {
     let capacity = encoded_len(bytes.len()).expect("base64 length overflows usize");
     let mut text = String::with_capacity(capacity);
+    let mut block = [PAD; GROUP_SYMBOLS];
     for group in bytes.chunks(GROUP_BYTES) {
-        for byte in encode_group(group) {
-            text.push(char::from(byte));
-        }
+        encode_group(group, &mut block);
+        text.extend(block.map(char::from));
     }
     text
 }
@@ -65,27 +70,43 @@ pub fn encode(bytes: &[u8]) -> String {
 /// `encode_into` writes `bytes` as padded standard base64 straight into `out` without allocating
 /// an intermediate string.
 ///
+/// Each group of four symbols passes through a scratch block on the stack. The block is wiped on
+/// every way out, an unwinding panic included, so the base64 of a secret leaves no copy in the
+/// block.
+///
 /// # Errors
 ///
 /// Any write failure from `out` is returned directly.
 pub fn encode_into<W: io::Write + ?Sized>(bytes: &[u8], out: &mut W) -> io::Result<()> {
+    let mut scratch = Scratch([PAD; GROUP_SYMBOLS]);
     for group in bytes.chunks(GROUP_BYTES) {
-        out.write_all(&encode_group(group))?;
+        encode_group(group, &mut scratch.0);
+        out.write_all(&scratch.0)?;
     }
     Ok(())
 }
 
-/// This encodes one group of one to three bytes into four base64 symbols, padded with `=`.
-fn encode_group(group: &[u8]) -> [u8; GROUP_SYMBOLS] {
+/// This holds the symbols of one group while [`encode_into`] writes them, and wipes the symbols
+/// when dropped.
+struct Scratch([u8; GROUP_SYMBOLS]);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        wipe(&mut self.0);
+    }
+}
+
+/// This encodes one group of one to three bytes into four base64 symbols in `block`, padded with
+/// `=`. The symbols go straight into the caller's block, so no copy of them is returned.
+fn encode_group(group: &[u8], block: &mut [u8; GROUP_SYMBOLS]) {
     let symbols = (group.len() * BYTE_BITS).div_ceil(SYMBOL_BITS);
     let spare = symbols * SYMBOL_BITS - group.len() * BYTE_BITS;
     let bits = join(group.iter().copied(), BYTE_BITS) << spare;
-    let mut block = [PAD; GROUP_SYMBOLS];
+    block.fill(PAD);
     for (slot, index) in block.iter_mut().zip((0..symbols).rev()) {
         let value = (bits >> (index * SYMBOL_BITS)) & SYMBOL_MASK;
         *slot = ALPHABET[value as usize];
     }
-    block
 }
 
 /// `decode` reads base64 with the standard alphabet and `=` padding, and refuses any other form.
