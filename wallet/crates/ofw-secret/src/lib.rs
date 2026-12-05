@@ -10,9 +10,10 @@
 //!
 //! The `drop-hook` feature is for tests only. It adds `Secret::record_on_drop`, so the tests of
 //! another wallet crate can check that a `Secret` it keeps is wiped by the `Secret`'s own drop.
-//! The hook copies the buffer after the wipe, so it copies only zeros. A crate turns the feature
-//! on in `[dev-dependencies]` only, and `wallet/check.sh` fails when a normal build has the
-//! feature.
+//! The hook copies the buffer after the wipe, so it copies only zeros. A crate enables the
+//! feature in `[dev-dependencies]` only, and `wallet/check.sh` fails when a normal build has the
+//! feature. A build that asks for the feature by hand, such as one with `--all-features`, gets the
+//! hook too. The hook then leaks nothing, but a shipped build must not ask for the feature.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -43,7 +44,8 @@ impl fmt::Display for CapacityError {
 
 impl std::error::Error for CapacityError {}
 
-/// `DropSnapshot` is what a [`Secret`] holds once its drop has wiped it, for a test to check.
+/// `DropSnapshot` is a copy of a [`Secret`]'s backing buffer, made after the drop has wiped the
+/// buffer, for a test to check.
 ///
 /// It exists in this crate's tests, and in a build with the `drop-hook` feature, which only tests
 /// enable.

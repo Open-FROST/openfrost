@@ -51,10 +51,19 @@ coverage buffers and glyph runs.
 
 - **Snapshot.** The drop wipes the buffer first, and then copies the whole backing slice into the
   hook. A working wipe gives only zeros, so the hook copies no secret.
-- **Scope.** A crate turns the feature on in `[dev-dependencies]` only. The wallet's workspace uses
-  resolver 2, so a normal build resolves its features apart from the features of
-  dev-dependencies. `wallet/check.sh` fails when `cargo tree` over normal and build edges shows
-  the feature anywhere in the workspace.
+- **Scope.** A crate enables the feature in `[dev-dependencies]` only. The wallet's workspace
+  uses resolver 2, so a normal build resolves its features apart from the features of
+  dev-dependencies. `wallet/check.sh` resolves the workspace with every feature of every member
+  but `ofw-secret`, over normal and build edges, and fails when the feature shows anywhere. So a
+  member feature that forwards to `drop-hook` fails the check too.
+- **Builds.** A build that asks for the feature by hand, such as `cargo build --all-features` in
+  `wallet/`, gets the hook. The hook then copies only zeros, but a shipped build must not ask for
+  the feature. `check.sh` runs Clippy, the tests and rustdoc with every feature, and those builds
+  are never shipped.
+- **Workspaces.** The check covers the wallet's workspace only. Another workspace that takes
+  `ofw-raster` or `ofw-font` by path never builds their dev-dependencies, so the feature stays off
+  unless its own manifest asks for the feature. The fuzz workspace asks for no feature. The
+  signers' workspace needs the same check once it takes either crate.
 - **Cost.** With the feature off, `Secret` has no hook field and its drop has no hook code. This
   crate's own unit tests have the hook whatever the feature says.
 

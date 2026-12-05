@@ -12,5 +12,6 @@ ofw-os = { path = "../ofw-os" }
 [features]
 # drop-hook lets other wallet crates' tests read what a Secret holds once its drop has wiped the
 # buffer. Only a [dev-dependencies] entry may enable the feature, and check.sh fails when a normal
-# build has the feature. The hook copies the bytes after the wipe, so it copies only zeros.
+# build, with any member feature, has the feature. The hook copies the bytes after the wipe, so it
+# copies only zeros.
 drop-hook = []
