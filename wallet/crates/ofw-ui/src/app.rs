@@ -27,6 +27,14 @@ const DEFAULT_HEIGHT: f32 = 600.0;
 const INITIAL_REVISION: u64 = 1;
 const DEFAULT_TITLE: &str = "OpenFROST Wallet";
 
+/// `Change` carries what one event or update hands to the next published snapshot.
+#[derive(Default)]
+struct Change {
+    explicit: Vec<A11yEvent>,
+    focus_request: Option<Option<NodeId>>,
+    ime_commit: bool,
+}
+
 /// `App` owns the root widget tree, layout state, focus state, pixel buffer and accessibility
 /// snapshot.
 pub struct App {
@@ -136,9 +144,13 @@ impl App {
             &mut out.a11y_events,
             &mut widget_focus,
         );
-        let focus_request = out.focus_request.or(widget_focus);
         self.apply_post_event(&ev, &out);
-        if self.publish_with_focus(out.a11y_events, focus_request) {
+        let change = Change {
+            explicit: out.a11y_events,
+            focus_request: out.focus_request.or(widget_focus),
+            ime_commit: matches!(ev, Event::ImeCommit(_)),
+        };
+        if self.publish(change) {
             push_redraw(&mut out.effects);
         }
         out.effects
@@ -290,7 +302,11 @@ impl App {
             &mut widget_focus,
         );
         self.layout_tree();
-        let _ = self.publish_with_focus(a11y_events, focus_request.or(widget_focus));
+        let _ = self.publish(Change {
+            explicit: a11y_events,
+            focus_request: focus_request.or(widget_focus),
+            ..Change::default()
+        });
     }
 
     fn apply_post_event(&mut self, ev: &Event, out: &EventOutcome) {
@@ -342,7 +358,12 @@ impl App {
                 None => outcome = A11yResult::Rejected,
             }
         }
-        let _ = self.apply_focus_and_publish(next, &order, focus_request, a11y_events);
+        let change = Change {
+            explicit: a11y_events,
+            focus_request,
+            ..Change::default()
+        };
+        let _ = self.apply_focus_and_publish(next, &order, change);
         push_redraw(&mut effects);
         (outcome, effects)
     }
@@ -358,27 +379,32 @@ impl App {
     }
 
     fn publish_a11y(&mut self, explicit: Vec<A11yEvent>) {
-        let _ = self.publish_with_focus(explicit, None);
+        let _ = self.publish(Change {
+            explicit,
+            ..Change::default()
+        });
     }
 
-    fn publish_with_focus(
-        &mut self,
-        explicit: Vec<A11yEvent>,
-        focus_request: Option<Option<NodeId>>,
-    ) -> bool {
+    /// `publish` builds the next snapshot and publishes it when anything semantic changed,
+    /// returning true when focus moved.
+    fn publish(&mut self, change: Change) -> bool {
         let next_rev = self.snapshot.revision.saturating_add(1);
         let next = self.build_raw_next(next_rev);
         let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
-        self.apply_focus_and_publish(next, &order, focus_request, explicit)
+        self.apply_focus_and_publish(next, &order, change)
     }
 
     fn apply_focus_and_publish(
         &mut self,
         mut next: A11ySnapshot,
         order: &[NodeId],
-        focus_request: Option<Option<NodeId>>,
-        mut explicit: Vec<A11yEvent>,
+        change: Change,
     ) -> bool {
+        let Change {
+            mut explicit,
+            focus_request,
+            ime_commit,
+        } = change;
         for ev in &mut explicit {
             ev.remap_ids(|id| self.id_map.resolve_live(id));
         }
@@ -388,7 +414,7 @@ impl App {
             focus_changed = true;
         }
         apply_focus_to_snapshot(&mut next, self.focus.current());
-        let diff = diff_snapshots(&self.snapshot, &next, explicit);
+        let diff = diff_snapshots(&self.snapshot, &next, explicit, ime_commit);
         if !diff.changed {
             return focus_changed;
         }

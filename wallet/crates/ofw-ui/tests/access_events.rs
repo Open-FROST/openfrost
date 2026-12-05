@@ -188,32 +188,28 @@ fn active_descendant_events_track_focused_composite_only() {
 
 #[test]
 fn cancelled_ime_preedit_does_not_emit_composition_committed() {
-    let mut ids = NodeIdMap::new();
-    let field_id = ids.id_for_key(A11yKey::widget("ime"));
-    let mut app = App::with_id_map(
-        Box::new(ImeCancelField {
-            id: field_id,
-            text: "hi".into(),
-            marked: None,
-        }),
-        Theme::light(),
-        ids,
-    );
-    app.resize(Size::new(200.0, 80.0), 1.0);
-    app.handle(key_down(Key::Tab));
-    app.handle(Event::ImePreedit {
-        text: "ni".into(),
-        caret: 2,
-    });
-    let _ = app.take_a11y_events();
-    app.handle(key_down(Key::Escape));
-    assert!(
-        !app.a11y_snapshot()
-            .events
-            .iter()
-            .any(|e| matches!(e, A11yEvent::CompositionCommitted { .. })),
-        "cancelled preedit must not emit CompositionCommitted"
-    );
+    let field_id = NodeId::next();
+    for field in [
+        ImeCancelField::appending(field_id, "hi"),
+        ImeCancelField::replacing(field_id, "cat"),
+    ] {
+        let mut app = App::new(Box::new(field), Theme::light());
+        app.resize(Size::new(200.0, 80.0), 1.0);
+        app.handle(key_down(Key::Tab));
+        app.handle(Event::ImePreedit {
+            text: "ni".into(),
+            caret: 2,
+        });
+        let _ = app.take_a11y_events();
+        app.handle(key_down(Key::Escape));
+        assert!(
+            !app.a11y_snapshot()
+                .events
+                .iter()
+                .any(|e| matches!(e, A11yEvent::CompositionCommitted { .. })),
+            "cancelled preedit must not emit CompositionCommitted"
+        );
+    }
 }
 
 #[test]

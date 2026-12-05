@@ -7,14 +7,17 @@ use crate::access_tree::A11yEvent;
 
 pub(crate) fn diff_text(
     id: NodeId,
-    old: &TextInfo,
-    new: &TextInfo,
+    (old, new): (&TextInfo, &TextInfo),
     explicit: &[A11yEvent],
+    ime_commit: bool,
     events: &mut Vec<A11yEvent>,
 ) {
     diff_text_value(id, old, new, explicit, events);
     diff_caret_and_selection(id, old, new, explicit, events);
     diff_composition(id, old, new, explicit, events);
+    if ime_commit {
+        diff_commit(id, old, new, explicit, events);
+    }
 }
 
 fn diff_text_value(
@@ -75,23 +78,36 @@ fn diff_composition(
     explicit: &[A11yEvent],
     events: &mut Vec<A11yEvent>,
 ) {
-    if let Some(range) = new.marked_range {
-        if (old.marked_range != new.marked_range || old.value != new.value)
-            && !has_explicit(explicit, id, |ev| {
-                matches!(ev, A11yEvent::CompositionUpdated { .. })
-            })
-        {
-            let text = new.slice(range).unwrap_or_default().to_string();
-            events.push(A11yEvent::CompositionUpdated { id, range, text });
-        }
-    } else if let Some(old_range) = old.marked_range {
-        if !has_explicit(explicit, id, |ev| {
-            matches!(ev, A11yEvent::CompositionCommitted { .. })
-        }) {
-            if let Some(text) = committed_slice(old, new, old_range) {
-                events.push(A11yEvent::CompositionCommitted { id, text });
-            }
-        }
+    let Some(range) = new.marked_range else {
+        return;
+    };
+    if (old.marked_range != new.marked_range || old.value != new.value)
+        && !has_explicit(explicit, id, |ev| {
+            matches!(ev, A11yEvent::CompositionUpdated { .. })
+        })
+    {
+        let text = new.slice(range).unwrap_or_default().to_string();
+        events.push(A11yEvent::CompositionUpdated { id, range, text });
+    }
+}
+
+fn diff_commit(
+    id: NodeId,
+    old: &TextInfo,
+    new: &TextInfo,
+    explicit: &[A11yEvent],
+    events: &mut Vec<A11yEvent>,
+) {
+    let (Some(old_range), None) = (old.marked_range, new.marked_range) else {
+        return;
+    };
+    if has_explicit(explicit, id, |ev| {
+        matches!(ev, A11yEvent::CompositionCommitted { .. })
+    }) {
+        return;
+    }
+    if let Some(text) = committed_slice(old, new, old_range) {
+        events.push(A11yEvent::CompositionCommitted { id, text });
     }
 }
 

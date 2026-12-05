@@ -17,19 +17,23 @@ pub(crate) struct DiffResult {
     pub(crate) destroyed: Vec<NodeId>,
 }
 
+/// `diff_snapshots` derives the events between two snapshots. `ime_commit` is true only while an
+/// input method commits, because a cleared marked range alone can't tell a commit from a cancel.
 pub(crate) fn diff_snapshots(
     prev: &A11ySnapshot,
     next: &A11ySnapshot,
     explicit: Vec<A11yEvent>,
+    ime_commit: bool,
 ) -> DiffResult {
     let prev_map = node_map(prev);
     let next_map = node_map(next);
     let mut events = Vec::new();
     let destroyed = collect_destroyed(prev, &next_map, &explicit, &mut events);
     collect_created(next, &prev_map, &explicit, &mut events);
+    let maps = (&prev_map, &next_map);
     for node in &next.nodes {
         if let Some(old) = prev_map.get(&node.id) {
-            diff_node(old, node, &prev_map, &next_map, &explicit, &mut events);
+            diff_node(old, node, maps, &explicit, ime_commit, &mut events);
         }
     }
     push_focus_event(prev, next, &next_map, &explicit, &mut events);
@@ -143,12 +147,17 @@ fn collect_created(
     }
 }
 
+type NodeMaps<'a, 'n> = (
+    &'a HashMap<NodeId, &'n A11yNode>,
+    &'a HashMap<NodeId, &'n A11yNode>,
+);
+
 fn diff_node(
     old: &A11yNode,
     new: &A11yNode,
-    prev_map: &HashMap<NodeId, &A11yNode>,
-    next_map: &HashMap<NodeId, &A11yNode>,
+    (prev_map, next_map): NodeMaps,
     explicit: &[A11yEvent],
+    ime_commit: bool,
     events: &mut Vec<A11yEvent>,
 ) {
     if old.name != new.name {
@@ -162,7 +171,7 @@ fn diff_node(
         push_unique(events, explicit, A11yEvent::Reordered(new.id));
     }
     if let (Some(old_text), Some(new_text)) = (&old.text, &new.text) {
-        diff_text(new.id, old_text, new_text, explicit, events);
+        diff_text(new.id, (old_text, new_text), explicit, ime_commit, events);
     }
 }
 

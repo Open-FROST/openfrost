@@ -83,10 +83,55 @@ impl Widget for ReparentWidget {
     }
 }
 
+/// `ImeCancelField` composes after its text, or in place of all of it when `replaced` holds the
+/// text the composition covers, and Escape cancels the composition.
 pub struct ImeCancelField {
-    pub id: NodeId,
-    pub text: String,
-    pub marked: Option<(usize, usize)>,
+    id: NodeId,
+    text: String,
+    marked: Option<(usize, usize)>,
+    replaced: Option<String>,
+    replace_all: bool,
+}
+
+impl ImeCancelField {
+    pub fn appending(id: NodeId, text: &str) -> ImeCancelField {
+        ImeCancelField {
+            id,
+            text: text.into(),
+            marked: None,
+            replaced: None,
+            replace_all: false,
+        }
+    }
+
+    pub fn replacing(id: NodeId, text: &str) -> ImeCancelField {
+        ImeCancelField {
+            replace_all: true,
+            ..ImeCancelField::appending(id, text)
+        }
+    }
+
+    fn preedit(&mut self, text: &str) {
+        if self.replace_all {
+            self.replaced = Some(std::mem::replace(&mut self.text, text.into()));
+            self.marked = Some((0, self.text.chars().count()));
+            return;
+        }
+        let start = self.text.chars().count();
+        self.text.push_str(text);
+        self.marked = Some((start, self.text.chars().count()));
+    }
+
+    fn cancel(&mut self) -> bool {
+        let Some((start, end)) = self.marked.take() else {
+            return false;
+        };
+        let pre: String = self.text.chars().take(start).collect();
+        let suf: String = self.text.chars().skip(end).collect();
+        let restored = self.replaced.take().unwrap_or_default();
+        self.text = format!("{pre}{restored}{suf}");
+        true
+    }
 }
 
 impl Widget for ImeCancelField {
@@ -98,30 +143,23 @@ impl Widget for ImeCancelField {
     }
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        match ev {
+        let handled = match ev {
             Event::ImePreedit { text, .. } => {
-                let start = self.text.chars().count();
-                self.text.push_str(text);
-                self.marked = Some((start, self.text.chars().count()));
-                cx.request_redraw();
-                Handled::Yes
+                self.preedit(text);
+                true
             }
             Event::Key {
                 key: Key::Escape,
                 down: true,
                 ..
-            } => {
-                if let Some((start, end)) = self.marked.take() {
-                    let pre: String = self.text.chars().take(start).collect();
-                    let suf: String = self.text.chars().skip(end).collect();
-                    self.text = format!("{pre}{suf}");
-                    cx.request_redraw();
-                    return Handled::Yes;
-                }
-                Handled::No
-            }
-            _ => Handled::No,
+            } => self.cancel(),
+            _ => false,
+        };
+        if !handled {
+            return Handled::No;
         }
+        cx.request_redraw();
+        Handled::Yes
     }
     fn focusable(&self) -> bool {
         true
