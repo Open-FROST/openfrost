@@ -33,6 +33,7 @@ mod focus;
 mod geometry;
 mod json_writer;
 mod layout;
+mod redact;
 mod render;
 mod theme;
 mod viewport;

@@ -159,7 +159,8 @@ impl Role {
 ///
 /// Bitcoin amounts, block heights and signature counts use [`A11yValue::Int`] with exact readable
 /// text rather than floating-point numbers. Unknown numeric data stores `None` with `"Unknown"`.
-#[derive(Clone, Debug, PartialEq)]
+/// The debug form of [`A11yValue::Text`] prints `..` in place of the text.
+#[derive(Clone, PartialEq)]
 pub enum A11yValue {
     /// This variant carries a plain textual value.
     Text(String),

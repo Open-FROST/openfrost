@@ -110,8 +110,9 @@ impl Key {
     }
 }
 
-/// `Event` is one platform-independent input event delivered to [`crate::App::handle`].
-#[derive(Clone, Debug, PartialEq)]
+/// `Event` is one platform-independent input event delivered to [`crate::App::handle`]. Its debug
+/// form prints `..` in place of typed and composed text.
+#[derive(Clone, PartialEq)]
 pub enum Event {
     /// A pointer button was pressed at a point in logical coordinates.
     MouseDown {

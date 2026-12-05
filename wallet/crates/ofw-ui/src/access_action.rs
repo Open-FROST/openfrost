@@ -101,8 +101,9 @@ impl Actions {
     }
 }
 
-/// `A11yAction` represents an accessibility command dispatched through [`crate::Widget::perform_a11y`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// `A11yAction` represents an accessibility command dispatched through
+/// [`crate::Widget::perform_a11y`]. Its debug form prints `..` in place of inserted text.
+#[derive(Clone, PartialEq, Eq)]
 pub enum A11yAction {
     /// Activate the control.
     Press,

@@ -33,6 +33,8 @@ and draw nothing.
   platform-free structure for later drawn menus and native macOS `NSMenu` bars.
 - `AppEffect` carries `Redraw`, `SetCursor`, `Clipboard`, `Announce` and `ShowMenu` instructions
   back to the platform shell.
+- `redact.rs` gives `Event`, `A11yAction` and `A11yValue` debug forms that print `..` in place of
+  typed text, so a log line or a panic message can't show a password.
 - After a widget calls `EventCx::capture_pointer`, it gets each later move and the release in its
   own coordinates. `App` measures them from the widget's window origin at capture time, so a widget
   without an accessibility node gets the same points.
@@ -201,3 +203,4 @@ focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   cover modal input isolation, focus rings and flex edges at 1.5x, and the effects and layout of
   rebuilt trees. Unit tests in `viewport.rs` and `access_id_tests.rs` cover viewport clamping and
   the released-key bookkeeping.
+- `tests/debug_redact.rs` checks that no debug form shows typed text.
