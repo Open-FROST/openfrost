@@ -168,7 +168,7 @@ impl Secret {
     }
 
     /// `as_mut_bytes` lends the bytes currently stored, to change them in place. The buffer
-    /// doesn't move, so the wipe on clear and drop still covers every byte written through it.
+    /// doesn't move, so the wipe on clear and drop still covers every byte written in place.
     pub fn as_mut_bytes(&mut self) -> &mut [u8] {
         &mut self.bytes[..self.len]
     }

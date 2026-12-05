@@ -29,8 +29,8 @@
 //! A [`Surface`] draws into bytes that the caller lends, such as the pixels of a locked Android
 //! bitmap, and allocates no pixel buffer. [`PixelLayout`] gives its width, height, stride in bytes
 //! and [`PixelFormat`]. `Rgba8888` keeps each pixel's bytes as red, green, blue and alpha in
-//! memory, as Android's `ARGB_8888` does. `Bgra8888` keeps them as blue, green, red and alpha. Both
-//! hold premultiplied alpha.
+//! memory, the order of Android's `ARGB_8888` bitmaps. `Bgra8888` keeps them as blue, green, red
+//! and alpha. Both hold premultiplied alpha.
 //!
 //! - [`Surface::new`] refuses a size outside the limits below, a stride shorter than `width × 4`,
 //!   and bytes that don't number exactly `stride × height`.

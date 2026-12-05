@@ -148,8 +148,8 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
 ## Secret text (`secret.rs`)
 
 Backup words, a typed prefix, the completions of a prefix and dice rolls are secret, and so are
-the pixels that show them. An app that shows these secrets draws them through this path, and the
-wallet's secure text field will draw through the same path.
+the pixels that show the secrets. An app that shows these secrets draws them through this path,
+and the wallet's secure text field will draw through the same path.
 
 - **Isolation.** The path never calls `display_safe`, `ellipsize`, `wrap` or `layout_line`,
   because their strings and vectors aren't wiped. A test reads `secret.rs` and fails when its

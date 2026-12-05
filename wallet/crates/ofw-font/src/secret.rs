@@ -88,7 +88,8 @@ impl<'a> SecretGlyphCache<'a> {
     }
 
     /// `layout` places each byte of `text` on one line, left to right with kerning, one glyph per
-    /// byte. It places each glyph exactly where [`layout_line`](crate::layout_line) would.
+    /// byte. Each glyph takes the pen position that [`layout_line`](crate::layout_line) gives the
+    /// same glyph.
     ///
     /// The text is ASCII, which covers BIP-39 words, digits and a keypad's symbols. The run keeps
     /// its glyphs in a [`Secret`] from the first byte on, so a refused text leaves nothing behind.
@@ -131,10 +132,10 @@ impl fmt::Debug for SecretGlyphCache<'_> {
     }
 }
 
-/// `SecretRun` is one line of secret text that a [`SecretGlyphCache`] laid out.
+/// `SecretRun` is one line of secret text, laid out by a [`SecretGlyphCache`].
 ///
 /// It keeps each glyph's place in the alphabet and its pen position in a [`Secret`], and wipes
-/// them when dropped. It borrows its cache, so it always draws with the glyphs that placed it.
+/// them when dropped. It borrows its cache, so it always draws with the glyphs of its own layout.
 /// It has no `Clone`, and its `Debug` shows `SecretRun(..)` only.
 pub struct SecretRun<'c> {
     cache: &'c SecretGlyphCache<'c>,

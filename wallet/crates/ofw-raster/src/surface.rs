@@ -14,14 +14,15 @@ use crate::target::{Pixels, Spot, Target};
 const BYTES_PER_PIXEL: usize = 4;
 
 /// `PixelFormat` gives the order of a pixel's four bytes in memory. Both formats hold
-/// premultiplied alpha.
+/// premultiplied alpha. A bitmap with straight alpha, such as an Android bitmap with the
+/// `ANDROID_BITMAP_FLAGS_ALPHA_UNPREMUL` flag, fits neither format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PixelFormat {
     /// The bytes hold red, green, blue and alpha, in this order. Android's `ARGB_8888` bitmaps
     /// keep their pixels in this order.
     Rgba8888,
-    /// The bytes hold blue, green, red and alpha, in this order, as a little-endian
-    /// `0xAARRGGBB` word does.
+    /// The bytes hold blue, green, red and alpha, in this order, which is the order of a
+    /// little-endian `0xAARRGGBB` word.
     Bgra8888,
 }
 
@@ -53,8 +54,9 @@ pub struct PixelLayout {
     pub width: u32,
     /// This is the height in pixels.
     pub height: u32,
-    /// This is the distance in bytes from the start of one row to the start of the next. It is
-    /// at least `width × 4`, and the bytes after the first `width × 4` of each row are padding.
+    /// This is the distance in bytes from the start of one row to the start of the row below.
+    /// It is at least `width × 4`, and the bytes after the first `width × 4` of each row are
+    /// padding.
     pub stride: u32,
     /// This is the order of each pixel's bytes.
     pub format: PixelFormat,

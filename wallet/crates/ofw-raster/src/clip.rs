@@ -5,8 +5,8 @@ use crate::canvas::Rect;
 
 /// `Bounds` is a box of whole pixels, from (`x0`, `y0`) up to but not including (`x1`, `y1`).
 ///
-/// It is public only so the crate's sealed drawing trait can name it. Code outside the crate
-/// can't name it.
+/// It is public only for the crate's sealed drawing trait. Code outside the crate can't name the
+/// type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bounds {
     pub(crate) x0: u32,

@@ -45,8 +45,8 @@ pub struct Spot {
 
 /// `Pixels` reads and writes one premultiplied pixel, packed as `0xAARRGGBB`.
 ///
-/// It is public only so [`Target`] can name it. It lives in a private module, so code outside the
-/// crate can't name it or implement it.
+/// It is public only because [`Target`] names it as a supertrait. It lives in a private module, so
+/// code outside the crate can neither name nor implement the trait.
 pub trait Pixels {
     /// `clip` gives the box that drawing may touch.
     fn clip(&self) -> Bounds;
