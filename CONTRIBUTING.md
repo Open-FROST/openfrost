@@ -22,6 +22,10 @@ cargo doc --workspace --no-deps
 `cargo doc` must print no warnings. The library crates warn on any public item without a doc
 comment.
 
+OpenFROST Wallet is a separate workspace in `wallet/`, with vendored crates and builds that never
+reach the network. A change to the wallet also needs `wallet/check.sh` to pass.
+[wallet/README.md](wallet/README.md) explains the checks and the steps that bring in a new crate.
+
 The two ignored tests in `crates/signer-core/tests/nonce_safety.rs` fail until
 [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) is fixed.
 `cargo test --workspace -- --ignored` runs those two tests.

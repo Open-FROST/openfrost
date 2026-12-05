@@ -1,0 +1,73 @@
+# OpenFROST Wallet
+
+This workspace holds OpenFROST Wallet, the reference desktop wallet. The wallet is at phase 0, so
+it has no app yet. [doc/design/wallet.md](../doc/design/wallet.md) has the design, and decisions
+25 to 27 in [doc/decisions.md](../doc/decisions.md) give the reasons behind its dependency rules.
+
+The workspace is separate from the signers' workspace, with its own `Cargo.lock`.
+`.cargo/config.toml` takes every crate from `vendor/` and turns off Cargo's network access, so
+builds never reach the network. `vendor/` appears with the first crate from outside the
+repository, when `cargo vendor` copies that crate into the workspace.
+
+## Build
+
+Run these commands from `wallet/`.
+
+```sh
+cargo build --offline --locked
+cargo test --workspace --offline --locked
+```
+
+## Check
+
+`check.sh` runs every check a change needs before it merges. It checks the allowed crates first,
+then runs rustfmt, and runs Clippy, the tests and rustdoc with every feature enabled. rustdoc
+must print no warnings. Run it from `wallet/`.
+
+```sh
+./check.sh
+```
+
+## Crates
+
+No crate from outside this repository may appear in `Cargo.lock` unless `allowed-crates.txt`
+lists its name, exact version and source. Workspace members need no line. Each line of the list
+holds one crate, with its reason after a `#`. A crate from crates.io needs no source on its line.
+A crate from anywhere else, such as a git repository, ends its line with the source exactly as
+`Cargo.lock` writes the source, so a fork can't stand in for a listed crate.
+
+```text
+sha1 0.10.6  # SHA-1 for the WebSocket handshake (RFC 6455), RustCrypto
+frostsnap_core 0.1.0 git+https://github.com/ostermayer/frostsnap?rev=<rev>#<rev>  # protocol core
+```
+
+`ofw-lockcheck` reads both files, and its `allowlist` test fails when `Cargo.lock` holds a crate
+the list doesn't name, and when the list holds a line for a crate `Cargo.lock` doesn't hold. A
+crate with no source passes the test as a workspace member, so `check.sh` first checks that every
+crate with a path really is a member. A path dependency from outside the workspace, or a `[patch]`
+in use that points at a path, fails that check. `check.sh` also
+checks that `ofw-lockcheck` itself has no dependencies, and runs all of these checks before
+anything else builds, so a crate outside the list never gets to run its build script or proc
+macros. A crate comes in only under one of the three exceptions in
+[the design](../doc/design/wallet.md#dependencies).
+
+## Vendoring
+
+1. Add a new crate to a member's `Cargo.toml` by name, with default features off.
+2. Run this command from `wallet/`. It updates `Cargo.lock` and copies every new crate into
+   `vendor/`, and it's the only step that uses the network.
+
+   ```sh
+   cargo vendor --config net.offline=false
+   ```
+
+3. For a crate from a git repository, the command also prints a `[source."git+…"]` table. Copy
+   that table into `.cargo/config.toml`, so builds take the crate from `vendor/` and not from
+   Cargo's cache.
+4. Add a line to `allowed-crates.txt` for the crate and for each new crate it brings, with the
+   reason.
+5. Review the new code in `vendor/`, including build scripts and proc macros, and the change to
+   `Cargo.lock`.
+6. Run `./check.sh`.
+
+An update follows the same steps, and the review covers the diff in `vendor/`.

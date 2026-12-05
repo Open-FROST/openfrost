@@ -1,0 +1,9 @@
+# This list names every crate in Cargo.lock from outside this repository, at its exact version,
+# with the reason the crate falls under one of the wallet's three exceptions
+# (doc/design/wallet.md#dependencies).
+#
+# Each line reads `name version  # reason` for a crate from crates.io. A crate from any other
+# source adds the source exactly as Cargo.lock writes the source, as in
+# `name version source  # reason`. A word that starts with `#` starts a comment, and blank lines
+# are ignored. Workspace members need no line. The allowlist test in crates/ofw-lockcheck fails
+# when Cargo.lock holds a crate this list doesn't name.

@@ -1,0 +1,12 @@
+# This is OpenFROST Wallet's workspace. It is separate from the signers' workspace, so its
+# Cargo.lock holds only the wallet's crates, and allowed-crates.txt lists every crate from outside
+# the repository.
+[workspace]
+members = ["crates/*"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/Open-FROST/openfrost"

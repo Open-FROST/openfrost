@@ -173,3 +173,47 @@ coordinator over USB and only the coordinator speaks Nostr. FROSTR's Bifrost pro
 other candidate. It splits keys with a trusted dealer and reuses nonces on a retry, and it's
 still alpha software. Adoption waits on the hardening now in progress upstream, including a wire
 change that lets joiners authenticate the host.
+
+## 25. The wallet has no third-party code beyond three named exceptions
+
+A wallet's code shows the user every receive address and builds every transaction the user signs.
+Malicious code in any one dependency, or in a dependency's build script or proc macro, could show
+a wrong address or leak the wallet's history. A normal Rust wallet stack, with egui, BDK, an
+Electrum client and a Core RPC client, comes to about 250 crates. So OpenFROST Wallet allows
+three exceptions only. These are widely used crypto libraries (decision 27), the OS's own TLS
+through handwritten FFI, and Frostsnap's protocol core, `frostsnap_core` and `frostsnap_comms`,
+pinned to a release. The allowed set is the transitive closure of those three. Each crate in the
+set must be vendored at an exact version, reviewed with cargo-vet and listed in
+`wallet/allowed-crates.txt` with its source and a reason. The wallet's checks fail when
+`wallet/Cargo.lock` holds any other crate, a listed crate from another source, or a crate from a
+path outside the workspace. Everything else is written in this repository, including JSON, HTTP,
+WebSocket, the chain clients and the GUI toolkit, each with limits on its input and a fuzz target.
+The cost is months of work and bugs that mature libraries have already fixed, so the parsers stay
+small. Test tools such as cargo-fuzz live in a separate workspace and never link into the app.
+
+## 26. The wallet draws its own interface on the OS's window APIs
+
+Rust's GUI toolkits, such as egui, iced and Slint, each bring dozens of crates, and none of them
+falls under the three exceptions of decision 25. The wallet draws its interface itself. Windows
+and events come through handwritten FFI, to AppKit through the Objective-C runtime on macOS, to
+X11 through Xlib on Linux, and to Win32 later. A CPU rasterizer draws into a pixel buffer that the
+OS copies to the window, and a TrueType rasterizer written here draws one bundled OFL font. With
+no GPU in the way, every screen renders headlessly in tests and is compared with a reviewed PNG.
+Accessibility comes through the OS too, with NSAccessibility on macOS and then AT-SPI on Linux.
+The laptop signer gets its accessibility tree from egui's AccessKit, but the wallet's toolkit has
+to build its own tree, and the tree must land before 1.0. The toolkit is the wallet's largest
+part. IME and complex scripts start small, with Latin and the common European scripts first.
+
+## 27. Never our own crypto
+
+Small mistakes in crypto code lose funds, and a widely used library has had far more review than
+new code here could get. The wallet never implements a hash, cipher, MAC, KDF or curve arithmetic.
+It uses libsecp256k1 and the FROST crates Frostsnap uses (`secp256k1-sys`, `secp256kfun`,
+`schnorr_fun`, `sigma_fun` and `vrf_fun`), and anything already in their closure, such as `sha2`
+and ChaCha20-Poly1305. Where the closure lacks a primitive, the wallet takes RustCrypto's
+standalone crate by name, with default features off. These are `argon2` with `blake2` for the
+password key, `hmac` and `hkdf` for Nostr's NIP-44, and `sha1` for the WebSocket handshake. Each
+crate is vendored and audited like the rest of the allowed set. TLS comes from the OS for the same
+reason. Randomness comes from the OS through `getentropy`, and the wallet never seeds a PRNG for a
+security use. Each new primitive widens the allowed set by a reviewed change to
+`wallet/allowed-crates.txt`.

@@ -59,3 +59,11 @@ See [modules/signer-core.md](modules/signer-core.md),
 [modules/signer-desktop.md](modules/signer-desktop.md),
 [modules/signer-pi.md](modules/signer-pi.md), [modules/signer-laptop.md](modules/signer-laptop.md)
 and [pi-setup.md](pi-setup.md).
+
+## Wallet
+
+OpenFROST Wallet is a workspace of its own, in `wallet/`, which the signers' workspace excludes.
+It has its own `Cargo.lock`, so the lockfile holds only the wallet's crates, and every crate from
+outside the repository goes into `wallet/vendor/`. Its crates are named `ofw-*`.
+`ofw-lockcheck` fails the wallet's checks when `wallet/Cargo.lock` holds a crate that
+`wallet/allowed-crates.txt` doesn't list. [design/wallet.md](design/wallet.md) has the design.

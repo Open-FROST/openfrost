@@ -36,6 +36,8 @@ These docs are for wallet developers who want to coordinate FROST signers.
   Sparrow that want to coordinate Frostsnap-compatible signers. It covers byte-level gaps in the
   spec, BIP 445 and ChillDKG, PSBT fields, bindings and links.
 - [protocol.md](protocol.md) is the protocol such a wallet would speak.
+- [design/wallet.md](design/wallet.md) is the design of OpenFROST Wallet, the reference desktop
+  wallet that coordinates signers from any manufacturer.
 
 ## Design
 
@@ -48,6 +50,10 @@ These notes record the design work beyond protocol v1.
 - [design/laptop-signer.md](design/laptop-signer.md) is the design of the offline laptop signer,
   with its envelope, QR codes, files, cable and phases.
 - [design/adoption.md](design/adoption.md) is the gap report on adoption by other wallets.
+- [design/wallet.md](design/wallet.md) is the design of OpenFROST Wallet, with its dependency
+  policy, its own GUI toolkit, its look and its phases.
+- [design/wallet-accessibility.md](design/wallet-accessibility.md) sets out the wallet's
+  accessibility requirements, and will hold the schema of its accessibility tree.
 
 ## Contributors
 
@@ -71,9 +77,12 @@ These docs are for developers who work on this repository's code.
   [signer-desktop](../crates/signer-desktop/README.md),
   [signer-pi](../crates/signer-pi/README.md) and
   [signer-laptop](../crates/signer-laptop/README.md) introduce each crate.
+- [wallet/README.md](../wallet/README.md) explains how to build and check the wallet's
+  workspace, and how a crate gets into its `vendor/` directory.
 - [pi/README.md](../pi/README.md) describes each file that turns a Pi into a signer, and
   [scripts/README.md](../scripts/README.md) describes each script.
-- `cargo doc --workspace --no-deps --open` builds the API docs for every crate.
+- `cargo doc --workspace --no-deps --open` builds the API docs for every signer crate. Run the
+  same command in `wallet/` for the wallet's crates.
 - [modules/signer-core.md](modules/signer-core.md),
   [modules/signer-desktop.md](modules/signer-desktop.md),
   [modules/signer-pi.md](modules/signer-pi.md) and

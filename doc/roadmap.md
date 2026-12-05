@@ -3,7 +3,8 @@
 The work is split into phases, which keep the numbers they had when the work was planned. Phase 2
 builds the reference signer in three steps, 2a to 2c. Phase 8 builds the offline laptop signer in
 six steps, 8a to 8f, as [design/laptop-signer.md](design/laptop-signer.md#phases) describes. Other
-phase numbers belong to work outside this repository.
+phase numbers belong to work outside this repository. The wallet's phases, 0 to 7, form a series
+of their own, listed under [Wallet](#wallet).
 
 ## Merged
 
@@ -40,6 +41,29 @@ phase numbers belong to work outside this repository.
   ([decision 24](decisions.md#24-remote-signing-uses-frostsnaps-nostr-coordination-protocol))
   once frostsnap's Nostr hardening lands upstream. Then test a 2-of-3 wallet with one OpenFROST
   signer and two Frostsnap devices on separate machines, signing on signet.
+
+## Wallet
+
+OpenFROST Wallet is the reference desktop wallet, and
+[design/wallet.md](design/wallet.md#phases) describes its phases.
+
+- **0, the foundation.** Phase 0 is in progress. It sets up the wallet's own workspace in
+  `wallet/`, with vendored crates and a check that fails the build on any crate outside
+  `wallet/allowed-crates.txt`. It also writes strict codecs and parsers for hex, base64, JSON,
+  HTTP/1.1 and WebSocket, with fuzz targets.
+- **1, the toolkit.** Phase 1 builds the GUI toolkit on macOS, with headless PNG tests and a demo of
+  the side-rail window on fake data.
+- **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the wallet's
+  storage key in the keychain.
+- **3, signers.** Phase 3 connects Frostsnap devices and OpenFROST signers over USB, with keygen and
+  restoring from devices.
+- **4, send.** Phase 4 builds, signs and broadcasts transactions, with coin control, PSBTs, labels,
+  RBF and CPFP.
+- **5, remote.** Phase 5 reaches the laptop signer by files and QR codes, and remote signers over
+  Nostr.
+- **6, Linux.** Phase 6 brings the wallet to Linux, including the Raspberry Pi 4 and 5.
+- **7, sign-off.** Phase 7 signs off accessibility with VoiceOver and Orca, and adds dark mode,
+  search and CSV export. Windows support follows phase 7.
 
 ## Limitations
 

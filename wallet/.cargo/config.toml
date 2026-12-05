@@ -1,0 +1,10 @@
+# Builds take every crate from vendor/ and never reach the network. README.md explains how a new
+# crate gets into vendor/.
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "vendor"
+
+[net]
+offline = true
