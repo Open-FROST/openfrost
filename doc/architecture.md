@@ -100,7 +100,14 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **WebSocket.** `ofw-ws` limits every frame and message, and the frames one read takes. It takes
   SHA-1 from RustCrypto's `sha1` and base64 from `ofw-codec`.
 - **Raster.** `ofw-raster` is the bottom of the wallet's GUI toolkit. It writes the pixel buffer
-  as a PNG for the snapshot tests.
+  as a PNG for the snapshot tests. Every drawing call takes a `Target`. A `Canvas` owns its
+  pixels, and a `Surface` borrows a caller's pixels, such as a locked Android bitmap, in RGBA or
+  BGRA order with any stride. A fill wipes its coverage buffer with `ofw-secret`'s volatile wipe
+  when the fill ends.
+- **Font.** `ofw-font` parses the bundled TrueType faces and draws glyph masks through
+  `ofw-raster`. It lays out text left to right with kerning and makes untrusted labels safe to
+  display. It lays out secret text from a `Secret` with a glyph cache that it fills once from
+  printable ASCII.
 - **UI.** `ofw-ui` lays out `Row` and `Column` widget trees in logical points. It routes keyboard
   and pointer events, tracks focus and draws focus rings. It holds the accessible light theme. It
   publishes an immutable snapshot of the accessibility tree for screen readers and golden JSON

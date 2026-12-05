@@ -9,3 +9,4 @@ repository.workspace = true
 
 [dependencies]
 ofw-raster = { path = "../ofw-raster" }
+ofw-secret = { path = "../ofw-secret" }

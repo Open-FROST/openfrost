@@ -74,6 +74,7 @@ name = "ofw-font"
 version = "0.1.0"
 dependencies = [
  "ofw-raster",
+ "ofw-secret",
 ]
 
 [[package]]

@@ -29,17 +29,19 @@ pub struct Line {
 }
 
 /// `Pen` moves along a line a character at a time, and kerns each glyph against the previous
-/// glyph.
+/// glyph. Plain text and secret text both place glyphs with a pen, so both put each glyph in the
+/// same place.
 #[derive(Clone, Copy)]
-struct Pen<'f, 'a> {
+pub(crate) struct Pen<'f, 'a> {
     font: &'f Font<'a>,
     scale: f32,
     previous: Option<GlyphId>,
-    x: f32,
+    /// This is the pen position, which is the width of the line so far.
+    pub(crate) x: f32,
 }
 
 impl<'f, 'a> Pen<'f, 'a> {
-    fn new(font: &'f Font<'a>, px: f32) -> Pen<'f, 'a> {
+    pub(crate) fn new(font: &'f Font<'a>, px: f32) -> Pen<'f, 'a> {
         let scale = font.scale(px);
         Pen {
             font,
@@ -50,7 +52,7 @@ impl<'f, 'a> Pen<'f, 'a> {
     }
 
     /// `place` places a character's glyph, and gives the glyph and its pen position.
-    fn place(&mut self, c: char) -> (GlyphId, f32) {
+    pub(crate) fn place(&mut self, c: char) -> (GlyphId, f32) {
         let id = self.font.glyph(c);
         if let Some(previous) = self.previous {
             self.x += self.font.kerning(previous, id) * self.scale;

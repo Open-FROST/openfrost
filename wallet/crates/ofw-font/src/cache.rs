@@ -83,7 +83,7 @@ impl GlyphCache {
 
 /// `draw` scales a glyph's outline to pixels, with y pointing down, and fills the smallest
 /// mask of whole pixels around the outline.
-fn draw(font: &Font, glyph: GlyphId, px: f32) -> Glyph {
+pub(crate) fn draw(font: &Font, glyph: GlyphId, px: f32) -> Glyph {
     let empty = Glyph {
         mask: Mask {
             width: 0,
