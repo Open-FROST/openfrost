@@ -47,9 +47,9 @@ const MAX_USIZE_DIGITS: usize = 40;
 /// a secret goes into a request, because nothing wipes the path, the plain headers or the body.
 /// `Request` has no `Clone`, because duplicating a request would copy its secret.
 ///
-/// `Request` has no `Debug` either, so a log can't print its path, headers or body. Those may hold
-/// private data, such as the descriptors in an `importdescriptors` call. This code doesn't
-/// compile.
+/// `Request` has no `Debug` either, so a whole request can't be formatted into a log. Its path,
+/// headers and body may hold private data, such as the descriptors in an `importdescriptors`
+/// call, and callers keep those fields out of logs too. This code doesn't compile.
 ///
 /// ```compile_fail
 /// let request = ofw_http::Request::new("GET", "127.0.0.1:8332", "/");

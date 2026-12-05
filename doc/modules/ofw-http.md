@@ -58,6 +58,9 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
 - `HEAD`, 204 and 304 responses carry no body. Chunked responses ignore chunk extensions and drop
   trailers while counting trailers against the header budget. Unframed responses run to clean EOF
   and fail on stream errors.
+- `Response`'s `Debug` shows the status, the header names and the body's length. Header values
+  and the body may hold private data, such as the descriptors that `listdescriptors` gives, so
+  `Debug` leaves them out.
 - `Retry` retries `ErrorKind::Interrupted` on reads, writes and flushes.
 
 ## Tests
@@ -68,8 +71,9 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
   7-byte and 1 MiB steps with injected interrupts. The tests cover RFC 7617 Basic auth (`Aladdin`
   and `open sesame`), the credentials as the head's last field, a colon refused in the user and
   allowed in the password, absence of credentials from plain headers, refusal of plain
-  `Authorization` headers, framing validation, interim responses, chunked framing budgets, memory
-  caps and EOF handling.
+  `Authorization` headers, a response's `Debug` without header values or body, framing
+  validation, interim responses, chunked framing budgets, memory caps and EOF handling. Each
+  response is read at every step size, and the answers must be equal under `PartialEq`.
 - A `compile_fail` doctest on `Request` fails the build if `Request` gains `Debug`.
 - No test here sees the head `Secret` or the joined credentials wiped. Both are `Secret`s, whose
   wipe on drop `ofw-secret` tests, and neither outlives the function that builds the value.

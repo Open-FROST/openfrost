@@ -98,9 +98,15 @@ fn get() -> Request {
 /// checks that every size gives the same answer.
 fn send(request: &Request, response: &[u8], limits: Limits) -> Result<Response, HttpError> {
     let answers = STEPS.map(|step| exchange(&mut Canned::new(response, step), request, limits));
-    let first = format!("{:?}", answers[0]);
-    for answer in &answers[1..] {
-        assert_eq!(format!("{answer:?}"), first, "read sizes disagree");
+    let [first, rest @ ..] = &answers;
+    for answer in rest {
+        // A response's Debug leaves out its body, so whole responses compare with PartialEq.
+        let agree = match (first, answer) {
+            (Ok(first), Ok(answer)) => first == answer,
+            (Err(first), Err(answer)) => format!("{first:?}") == format!("{answer:?}"),
+            _ => false,
+        };
+        assert!(agree, "read sizes disagree");
     }
     let [answer, ..] = answers;
     answer
@@ -1023,6 +1029,22 @@ fn basic_auth_matches_rfc_7617_and_stays_out_of_plain_headers() {
             sent.ends_with("\r\nAuthorization: Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==\r\n\r\n"),
             "sent request was {sent:?}"
         );
+    }
+}
+
+#[test]
+fn a_response_debug_leaves_out_header_values_and_the_body() {
+    let answer = fetch(
+        b"HTTP/1.1 200 OK\r\nX-Label: cold-storage\r\nContent-Length: 19\r\n\r\ntr(xpub-descriptor)",
+    )
+    .expect("the response is valid");
+    assert_eq!(answer.body, b"tr(xpub-descriptor)");
+    for shown in [format!("{answer:?}"), format!("{answer:#?}")] {
+        assert!(shown.contains("200"), "Debug was {shown}");
+        assert!(shown.contains("X-Label"), "Debug was {shown}");
+        assert!(!shown.contains("cold-storage"), "Debug was {shown}");
+        assert!(!shown.contains("xpub"), "Debug was {shown}");
+        assert!(!shown.contains("116, 114, 40"), "Debug was {shown}");
     }
 }
 
