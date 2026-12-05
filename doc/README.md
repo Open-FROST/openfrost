@@ -36,6 +36,8 @@ These docs are for wallet developers who want to coordinate FROST signers.
   Sparrow that want to coordinate Frostsnap-compatible signers. It covers byte-level gaps in the
   spec, BIP 445 and ChillDKG, PSBT fields, bindings and links.
 - [protocol.md](protocol.md) is the protocol such a wallet would speak.
+- [design/wallet.md](design/wallet.md) is the design of OpenFROST Wallet, the reference desktop
+  wallet that coordinates signers from any manufacturer.
 
 ## Design
 
@@ -48,6 +50,10 @@ These notes record the design work beyond protocol v1.
 - [design/laptop-signer.md](design/laptop-signer.md) is the design of the offline laptop signer,
   with its envelope, QR codes, files, cable and phases.
 - [design/adoption.md](design/adoption.md) is the gap report on adoption by other wallets.
+- [design/wallet.md](design/wallet.md) is the design of OpenFROST Wallet, with its dependency
+  policy, its own GUI toolkit, its look and its phases.
+- [design/wallet-accessibility.md](design/wallet-accessibility.md) sets out the wallet's
+  accessibility requirements, and will hold the schema of its accessibility tree.
 
 ## Contributors
 
