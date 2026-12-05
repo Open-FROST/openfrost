@@ -10,12 +10,15 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
 - `Request::new` builds a request from a method, host and origin-form path, with no headers, no
   credentials and an empty body.
 - `Request::basic_auth` accepts the user and password as byte slices (`&[u8]`, such as
-  `Secret::as_bytes`). It formats `user:password` into a fixed-capacity `Secret`, encodes `Basic `
+  `Secret::as_bytes`). It joins `user:password` in a fixed-capacity `Secret`, encodes `Basic `
   and its base64 straight into a second `Secret` through `ofw_codec::base64::encode_into`, and
-  drops the temporary `Secret` so `user:password` is wiped before `basic_auth` returns.
+  drops the temporary `Secret` so `user:password` is wiped before `basic_auth` returns. A colon in
+  the user gives `HttpError::InvalidRequest`, because the server splits the credentials at the
+  first colon (RFC 7617).
 - The `Authorization` value lives in a private `Option<Secret>` field apart from
-  `Request::headers`, and `basic_auth` removes and wipes any plain `Authorization` entry already
-  in `Request::headers`.
+  `Request::headers`. A second call to `basic_auth` drops the first value, which wipes the value.
+  `basic_auth` never touches `Request::headers`, so a plain `Authorization` header there keeps the
+  request refused.
 - `Request` has no `Clone`, so callers can't copy a request's secret. It has no `Debug` either,
   because its path, headers and body may hold private data, such as the descriptors in an
   `importdescriptors` call. A `compile_fail` doctest on `Request` keeps `Debug` out.

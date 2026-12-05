@@ -90,7 +90,7 @@ pub enum HttpError {
     /// `#` fragment in the path, an empty host, userinfo (`@`) or path marks (`/`, `?`, `#`) in
     /// the host, and a header the client writes itself (`Host`, `Content-Length`, `Connection`,
     /// `Transfer-Encoding` or `Authorization`) are all refused. `CONNECT` and a `TRACE` with a
-    /// body are refused too.
+    /// body are refused too, and [`Request::basic_auth`] refuses a colon in the user.
     InvalidRequest,
 }
 

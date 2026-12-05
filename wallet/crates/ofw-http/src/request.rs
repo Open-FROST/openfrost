@@ -1,7 +1,7 @@
 //! This module holds the request and writes its HTTP/1.1 wire form.
 
 use ofw_codec::base64;
-use ofw_secret::{wipe, Secret};
+use ofw_secret::Secret;
 
 use crate::field::{is_field_value, is_token, is_visible_ascii};
 use crate::HttpError;
@@ -17,8 +17,12 @@ const OWN_HEADERS: [&str; 5] = [
     "Authorization",
 ];
 
-const AUTHORIZATION: &str = "Authorization";
+/// This starts the `Authorization` value for HTTP Basic auth.
 const BASIC_PREFIX: &[u8] = b"Basic ";
+
+/// This joins the user and the password. The server splits the credentials at the first colon
+/// (RFC 7617 section 2).
+const SEPARATOR: &[u8] = b":";
 
 /// A `CONNECT` response opens a tunnel and has no body, which `exchange` can't express, so the
 /// method is refused.
@@ -81,55 +85,35 @@ impl Request {
         }
     }
 
-    /// `basic_auth` sets the `Authorization` header for HTTP Basic auth (RFC 7617), and replaces
-    /// any earlier `Authorization` header.
+    /// `basic_auth` sets the credentials for HTTP Basic auth (RFC 7617), and replaces any that an
+    /// earlier call set.
     ///
-    /// Pass passwords from a [`Secret`] through [`Secret::as_bytes`] so credentials never sit in a
-    /// plain `String`. The combined `user:password` bytes are built in a temporary [`Secret`] that
-    /// wipes itself before `basic_auth` returns, and the base64 header value stays in a [`Secret`]
-    /// apart from [`Request::headers`].
+    /// Lend a password from a [`Secret`] through [`Secret::as_bytes`], so the password never sits
+    /// in a plain `String`. The joined `user:password` is built in a temporary [`Secret`] that
+    /// wipes itself before `basic_auth` returns. The header's value stays in a [`Secret`] apart
+    /// from [`Request::headers`], and a plain `Authorization` header there is refused when the
+    /// request is sent.
     ///
-    /// The server splits the credentials at the first colon, so `user` must hold no colon. A
-    /// colon in `user` moves the split, and the server reads the rest of the name as part of the
-    /// password.
-    pub fn basic_auth(&mut self, user: &[u8], password: &[u8]) {
-        let raw_len = user
-            .len()
-            .checked_add(1)
-            .and_then(|len| len.checked_add(password.len()))
-            .expect("credentials length overflows usize");
-        let encoded_len =
-            base64::encoded_len(raw_len).expect("encoded credentials length overflows usize");
-        let auth_len = BASIC_PREFIX
-            .len()
-            .checked_add(encoded_len)
-            .expect("Authorization header length overflows usize");
-
-        let mut raw = Secret::with_capacity(raw_len);
-        raw.push_bytes(user)
-            .expect("raw credentials buffer holds user");
-        raw.push(b':').expect("raw credentials buffer holds colon");
-        raw.push_bytes(password)
-            .expect("raw credentials buffer holds password");
-
-        let mut auth = Secret::with_capacity(auth_len);
-        auth.push_bytes(BASIC_PREFIX)
-            .expect("Authorization buffer holds scheme prefix");
-        base64::encode_into(raw.as_bytes(), &mut auth)
-            .expect("Authorization buffer holds encoded credentials");
-        drop(raw);
-
-        let mut index = 0;
-        while index < self.headers.len() {
-            if self.headers[index].0.eq_ignore_ascii_case(AUTHORIZATION) {
-                let (_, value) = self.headers.remove(index);
-                let mut bytes = value.into_bytes();
-                wipe(&mut bytes);
-            } else {
-                index += 1;
-            }
+    /// # Errors
+    ///
+    /// The server splits the credentials at the first colon, so a colon in `user` gives
+    /// [`HttpError::InvalidRequest`]. The earlier credentials then stay in place.
+    pub fn basic_auth(&mut self, user: &[u8], password: &[u8]) -> Result<(), HttpError> {
+        if user.iter().any(|byte| SEPARATOR.contains(byte)) {
+            return Err(HttpError::InvalidRequest);
         }
-        self.authorization = Some(auth);
+        let joined = join_credentials(user, password).ok_or(HttpError::InvalidRequest)?;
+        let value_len = base64::encoded_len(joined.len())
+            .and_then(|len| len.checked_add(BASIC_PREFIX.len()))
+            .ok_or(HttpError::InvalidRequest)?;
+        let mut value = Secret::with_capacity(value_len);
+        value
+            .push_bytes(BASIC_PREFIX)
+            .map_err(|_| HttpError::InvalidRequest)?;
+        base64::encode_into(joined.as_bytes(), &mut value)
+            .map_err(|_| HttpError::InvalidRequest)?;
+        self.authorization = Some(value);
+        Ok(())
     }
 
     /// This writes the request's start line and headers into a fixed-capacity [`Secret`] as they
@@ -217,6 +201,20 @@ impl Request {
     }
 }
 
+/// This joins `user` and `password` with [`SEPARATOR`] in a [`Secret`] of the exact length, or
+/// gives `None` when the length overflows `usize`.
+fn join_credentials(user: &[u8], password: &[u8]) -> Option<Secret> {
+    let len = user
+        .len()
+        .checked_add(SEPARATOR.len())?
+        .checked_add(password.len())?;
+    let mut joined = Secret::with_capacity(len);
+    for part in [user, SEPARATOR, password] {
+        joined.push_bytes(part).ok()?;
+    }
+    Some(joined)
+}
+
 /// This writes `value` as ASCII decimal digits into `buf` and gives the written slice.
 fn format_usize(mut value: usize, buf: &mut [u8; MAX_USIZE_DIGITS]) -> &[u8] {
     let mut start = buf.len();
@@ -250,7 +248,9 @@ mod tests {
             .headers
             .push(("Content-Type".into(), "application/json".into()));
         request.body = br#"{"id":1}"#.to_vec();
-        request.basic_auth(b"Aladdin", b"open sesame");
+        request
+            .basic_auth(b"Aladdin", b"open sesame")
+            .expect("the user holds no colon");
 
         let head = request.head_secret().expect("request is valid");
         assert_eq!(head.len(), head.capacity());

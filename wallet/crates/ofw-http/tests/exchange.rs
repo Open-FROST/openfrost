@@ -145,13 +145,13 @@ const LENGTH: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
 #[test]
 fn a_post_writes_the_exact_request_bytes() {
     let mut request = Request::new("POST", "127.0.0.1:18443", "/wallet/hot");
-    request.headers = vec![
-        ("authorization".into(), "Basic b2xkOm9sZA==".into()),
-        ("Content-Type".into(), "application/json".into()),
-    ];
+    request
+        .headers
+        .push(("Content-Type".into(), "application/json".into()));
     request.body = br#"{"id":1}"#.to_vec();
-    request.basic_auth(b"someone", b"else");
-    request.basic_auth(b"user", b"pass");
+    request
+        .basic_auth(b"user", b"pass")
+        .expect("the user holds no colon");
 
     for step in STEPS {
         let mut stream = Canned::new(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", step);
@@ -1002,23 +1002,16 @@ fn basic_auth_matches_rfc_7617_and_stays_out_of_plain_headers() {
     let mut request = Request::new("POST", "127.0.0.1:8332", "/");
     request
         .headers
-        .push(("authorization".into(), "Basic b2xkOm9sZA==".into()));
-    request
-        .headers
         .push(("Content-Type".into(), "application/json".into()));
-    request.basic_auth(user.as_bytes(), password.as_bytes());
+    request
+        .basic_auth(user.as_bytes(), password.as_bytes())
+        .expect("the user holds no colon");
 
-    // Plain headers never carry the credentials or any Authorization field.
+    // Plain headers never carry the credentials.
     assert_eq!(
         request.headers,
         vec![("Content-Type".into(), "application/json".into())]
     );
-    for (name, value) in &request.headers {
-        assert!(!name.eq_ignore_ascii_case("authorization"));
-        assert!(!value.contains("Aladdin"));
-        assert!(!value.contains("open sesame"));
-        assert!(!value.contains("QWxhZGRpbjpvcGVuIHNlc2FtZQ=="));
-    }
 
     // The wire request carries RFC 7617 section 2's exact Authorization header value, as the
     // head's last field.
@@ -1034,19 +1027,70 @@ fn basic_auth_matches_rfc_7617_and_stays_out_of_plain_headers() {
 }
 
 #[test]
+fn basic_auth_takes_empty_credentials_and_replaces_earlier_ones() {
+    let mut request = get();
+    request
+        .basic_auth(b"someone", b"else")
+        .expect("the user holds no colon");
+    request
+        .basic_auth(b"", b"")
+        .expect("an empty user is valid");
+    let mut stream = Canned::new(LENGTH, 1 << 20);
+    exchange(&mut stream, &request, Limits::default()).expect("the exchange succeeds");
+    let sent = String::from_utf8(stream.written).expect("the request is UTF-8");
+    assert!(
+        sent.ends_with("\r\nConnection: close\r\nAuthorization: Basic Og==\r\n\r\n"),
+        "sent request was {sent:?}"
+    );
+}
+
+#[test]
+fn a_colon_in_the_basic_auth_user_is_refused() {
+    let mut request = get();
+    request
+        .basic_auth(b"Aladdin", b"open sesame")
+        .expect("the user holds no colon");
+    let answer = request.basic_auth(b"Aladdin:open", b"sesame");
+    assert!(
+        matches!(answer, Err(HttpError::InvalidRequest)),
+        "a colon in the user gave {answer:?}"
+    );
+
+    // The refused call leaves the earlier credentials in place.
+    let mut stream = Canned::new(LENGTH, 1 << 20);
+    exchange(&mut stream, &request, Limits::default()).expect("the exchange succeeds");
+    let sent = String::from_utf8(stream.written).expect("the request is UTF-8");
+    assert!(
+        sent.ends_with("\r\nAuthorization: Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==\r\n\r\n"),
+        "sent request was {sent:?}"
+    );
+}
+
+#[test]
 fn a_plain_authorization_header_is_refused() {
     let mut plain = get();
     plain
         .headers
         .push(("Authorization".into(), "Basic dXNlcjpwYXNz".into()));
 
-    let mut duplicate = get();
-    duplicate.basic_auth(b"Aladdin", b"open sesame");
-    duplicate
+    // basic_auth doesn't remove a plain Authorization header, so the request stays refused.
+    let mut before = get();
+    before
+        .headers
+        .push(("authorization".into(), "Basic dXNlcjpwYXNz".into()));
+    before
+        .basic_auth(b"Aladdin", b"open sesame")
+        .expect("the user holds no colon");
+
+    let mut after = get();
+    after
+        .basic_auth(b"Aladdin", b"open sesame")
+        .expect("the user holds no colon");
+    after
         .headers
         .push(("authorization".into(), "Basic dXNlcjpwYXNz".into()));
 
-    for request in [plain, duplicate] {
+    for request in [plain, before, after] {
         let mut stream = Canned::new(LENGTH, 1 << 20);
         let answer = exchange(&mut stream, &request, Limits::default());
         assert!(
