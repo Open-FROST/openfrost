@@ -16,8 +16,9 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
 - The `Authorization` value lives in a private `Option<Secret>` field apart from
   `Request::headers`, and `basic_auth` removes and wipes any plain `Authorization` entry already
   in `Request::headers`.
-- `Request` derives `Debug` without `Clone`, so formatting a request shows `Secret(..)` in place of
-  its credentials, and callers can't accidentally copy a request's secret.
+- `Request` has no `Clone`, so callers can't copy a request's secret. It has no `Debug` either,
+  because its path, headers and body may hold private data, such as the descriptors in an
+  `importdescriptors` call. A `compile_fail` doctest on `Request` keeps `Debug` out.
 - Before a byte reaches the stream, the request checks its method, path, host, plain headers and
   authorization value. It refuses `CONNECT`, a `TRACE` with a body, line breaks or control bytes in
   headers, fragments (`#`) in the path, userinfo (`@`) or path marks (`/`, `?`, `#`) in the host,
@@ -55,8 +56,8 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
   fixed-capacity sizing of the serialized head `Secret`.
 - `wallet/crates/ofw-http/tests/exchange.rs` runs exchanges over an in-memory stream at 1-byte,
   7-byte and 1 MiB steps with injected interrupts. The tests cover RFC 7617 Basic auth (`Aladdin`
-  and `open sesame`), absence of credentials from plain headers and `Request`'s `Debug` output,
-  refusal of plain `Authorization` headers, framing validation, interim responses, chunked framing
+  and `open sesame`), absence of credentials from plain headers, refusal of plain `Authorization`
+  headers, framing validation, interim responses, chunked framing
   budgets, memory caps and EOF handling.
 - `wallet-tools/fuzz` holds the `http_response` fuzz target, in a workspace of its own. Run that
   target from `wallet-tools/fuzz` with `cargo +nightly fuzz run --fuzz-dir . http_response`.

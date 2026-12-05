@@ -37,10 +37,17 @@ const MAX_USIZE_DIGITS: usize = 40;
 /// This is one HTTP/1.1 request.
 ///
 /// Credentials added through [`Request::basic_auth`] stay in a [`Secret`], apart from
-/// [`Request::headers`], so [`Debug`](std::fmt::Debug) never prints credentials and dropping the
-/// request wipes their memory. `Request` has no `Clone`, because duplicating a request would copy
-/// its secret.
-#[derive(Debug)]
+/// [`Request::headers`], and dropping the request wipes their memory. `Request` has no `Clone`,
+/// because duplicating a request would copy its secret.
+///
+/// `Request` has no `Debug` either, so a log can't print its path, headers or body. Those may hold
+/// private data, such as the descriptors in an `importdescriptors` call. This code doesn't
+/// compile.
+///
+/// ```compile_fail
+/// let request = ofw_http::Request::new("GET", "127.0.0.1:8332", "/");
+/// println!("{request:?}");
+/// ```
 pub struct Request {
     /// This is the method, such as `GET` or `POST`.
     pub method: &'static str,
