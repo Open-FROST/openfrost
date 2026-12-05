@@ -80,10 +80,15 @@ fn apply_modal_isolation(nodes: &mut [A11yNode]) {
     else {
         return;
     };
-    let mut exposed = collect_subtree(nodes, modal_id);
-    collect_ancestors(nodes, modal_id, &mut exposed);
+    let inside = collect_subtree(nodes, modal_id);
+    let mut ancestors = HashSet::new();
+    collect_ancestors(nodes, modal_id, &mut ancestors);
     for node in nodes.iter_mut() {
-        if !exposed.contains(&node.id) {
+        if ancestors.contains(&node.id) {
+            // An ancestor stays exposed to hold the tree together, but an outer dialog's Cancel
+            // must not run while an inner modal is open.
+            node.actions.clear();
+        } else if !inside.contains(&node.id) {
             node.states.insert(States::INACCESSIBLE);
         }
     }

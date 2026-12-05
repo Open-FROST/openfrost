@@ -1,4 +1,4 @@
-//! These tests hold the contract a platform bridge relies on: each pending event names a node in
+//! These tests hold the contract a platform bridge relies on. Each pending event names a node in
 //! the published snapshot, except `Destroyed`, and each published snapshot validates.
 
 mod common;
@@ -8,8 +8,8 @@ use std::rc::Rc;
 
 use common::{CompositeList, ModalOverlay, Pinger, TestBox, TestButton};
 use ofw_ui::{
-    A11yEvent, A11yKey, A11ySnapshot, App, Column, Event, Key, Mods, NodeId, NodeIdMap, Role, Size,
-    Theme,
+    A11yAction, A11yEvent, A11yKey, A11yResult, A11ySnapshot, App, Column, Event, Key, Mods,
+    NodeId, NodeIdMap, Role, Size, States, Theme,
 };
 
 fn key_down(key: Key) -> Event {
@@ -114,6 +114,48 @@ fn the_synthetic_window_keeps_out_of_the_application_keys() {
     assert_eq!(snap.root, window);
     assert_eq!(snap.node(window).unwrap().role, Role::Window);
     assert_bridge_contract(&snap);
+}
+
+#[test]
+fn an_inner_modal_leaves_its_outer_dialog_without_actions() {
+    let mut ids = NodeIdMap::new();
+    let (outer_id, inner_id, mid_id) = (
+        ids.id_for_key(A11yKey::widget("outer")),
+        ids.id_for_key(A11yKey::widget("inner")),
+        ids.id_for_key(A11yKey::widget("mid")),
+    );
+    let presses = Rc::new(RefCell::new(0));
+    let button = |id, name| TestButton::new(id, name, Size::new(80.0, 32.0), presses.clone());
+    let outer_open = Rc::new(RefCell::new(true));
+    let inner = ModalOverlay::new(
+        NodeId::next(),
+        inner_id,
+        Rc::new(RefCell::new(true)),
+        button(mid_id, "Review"),
+        button(NodeId::next(), "Confirm"),
+    );
+    let outer = ModalOverlay::new(
+        NodeId::next(),
+        outer_id,
+        outer_open.clone(),
+        button(NodeId::next(), "Send"),
+        inner,
+    );
+    let mut app = App::with_id_map(Box::new(outer), Theme::light(), ids);
+    app.resize(Size::new(240.0, 160.0), 1.0);
+    let snap = app.a11y_snapshot();
+    assert_bridge_contract(&snap);
+    assert!(snap.node(outer_id).unwrap().actions.is_empty());
+    assert!(snap.node(inner_id).unwrap().actions.cancel);
+    assert!(snap
+        .node(mid_id)
+        .unwrap()
+        .states
+        .contains(States::INACCESSIBLE));
+
+    let (result, _) = app.perform_a11y(outer_id, A11yAction::Cancel, None);
+    assert_ne!(result, A11yResult::Handled);
+    assert!(*outer_open.borrow(), "the outer dialog stays open");
 }
 
 #[test]
