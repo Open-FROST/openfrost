@@ -230,34 +230,49 @@ fn a_position_that_isnt_a_number_draws_nothing() {
     }
 }
 
+/// These identifiers name the plain path's string helpers, or build strings and vectors that
+/// nothing wipes.
+const UNWIPED: [&str; 11] = [
+    "ellipsize",
+    "wrap",
+    "display_safe",
+    "layout_line",
+    "String",
+    "format",
+    "to_string",
+    "to_owned",
+    "to_vec",
+    "Vec",
+    "vec",
+];
+
 /// The secret path must never reach the plain path's string helpers, which build `String`s that
 /// nothing wipes.
 #[test]
 fn the_secret_path_never_names_a_string_helper() {
     let source = include_str!("../src/secret.rs");
     let code = source.split("#[cfg(test)]\nmod tests").next().unwrap();
-    for name in [
-        "ellipsize",
-        "wrap(",
-        "display_safe",
-        "layout_line(",
-        "String",
-        "format!",
-        "to_string",
-        "to_owned",
-        "to_vec",
-        "Vec<",
-    ] {
+    for name in UNWIPED {
         assert!(!names(code, name), "secret.rs names {name}");
     }
-    assert!(names("wrap(x)", "wrap(") && !names("x.unwrap()", "wrap("));
 }
 
-/// `names` says whether `code` holds `name` as a whole identifier, so `unwrap(` doesn't count as
-/// `wrap(`.
+#[test]
+fn the_name_scan_finds_whole_identifiers_in_code_only() {
+    assert!(names("wrap (x)", "wrap"));
+    assert!(names("let v = Vec::<u8>::new();", "Vec"));
+    assert!(names("format!(\"{x}\")", "format"));
+    assert!(!names("x.unwrap()", "wrap"));
+    assert!(!names("StringBuilder::new()", "String"));
+    assert!(!names("path.to_string_lossy()", "to_string"));
+    assert!(!names("/// See layout_line.\nlet a = 1;", "layout_line"));
+}
+
+/// `names` says whether a line of `code` outside a comment holds `name` as a whole identifier.
 fn names(code: &str, name: &str) -> bool {
-    code.match_indices(name).any(|(at, _)| {
-        let before = code[..at].chars().next_back();
-        !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
-    })
+    let lines = code
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"));
+    let mut words = lines.flat_map(|line| line.split(|c: char| !(c.is_alphanumeric() || c == '_')));
+    words.any(|word| word == name)
 }

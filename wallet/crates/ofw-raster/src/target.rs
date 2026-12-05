@@ -12,23 +12,24 @@ const FULL_WEIGHT: u32 = 255 * 255;
 ///
 /// Only this crate implements `Target`, so every target clips and blends with the same code. Code
 /// outside the crate can't reach a target's pixels through a `Target` bound either, so it can't
-/// write past the clip or into a surface's padding. These calls fail to compile.
+/// write past the clip or into a surface's padding. Each pixel call takes a position that only
+/// this crate can make, so these calls fail to compile.
 ///
 /// ```compile_fail
 /// fn poke(target: &mut impl ofw_raster::Target) {
-///     target.set(0, 0, 0xFFFF_FFFF);
+///     target.set(Default::default(), 0xFFFF_FFFF);
 /// }
 /// ```
 ///
 /// ```compile_fail
 /// fn poke(target: &mut impl ofw_raster::Target) {
-///     target.blend(0, 0, ofw_raster::Color::hex(0xFFFFFF), 255);
+///     target.blend((0_u32, 0_u32).into(), ofw_raster::Color::hex(0xFFFFFF), 255);
 /// }
 /// ```
 ///
 /// ```compile_fail
 /// fn peek(target: &impl ofw_raster::Target) -> u32 {
-///     target.get(0, 0)
+///     target.get(Default::default())
 /// }
 /// ```
 pub trait Target: Pixels {}
