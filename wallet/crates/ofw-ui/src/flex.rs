@@ -144,7 +144,9 @@ impl Linear {
         for (idx, child) in self.children.iter_mut().enumerate() {
             if child.flex > 0.0 {
                 cum_flex += f64::from(child.flex);
-                let next_edge = snap_to_pixel(flex_space * (cum_flex / total_flex), scale);
+                // Rounding can push the last edge past the space being divided.
+                let next_edge =
+                    snap_to_pixel(flex_space * (cum_flex / total_flex), scale).min(flex_space);
                 let share = (next_edge - prev_edge).max(0.0);
                 prev_edge = next_edge;
                 let share_f32 = share.min(f64::from(f32::MAX)) as f32;
@@ -173,17 +175,22 @@ impl Linear {
         let max_cross = f64::from(axis.cross(max));
         let cross_space = resolved_cross(self.align, axis, inner_cross, sizes);
         let (pad_main_start, pad_cross_start) = axis.pad_start(pad);
-        let mut cursor = f64::from(pad_main_start).min(max_main);
-        let cross_origin = f64::from(pad_cross_start).min(max_cross);
+        // Every child starts on a whole device pixel. A container whose origin sits on one
+        // therefore places each descendant on one too, so neighbours that meet in points also
+        // meet in pixels, however their offsets add up.
+        let snap = |value: f64, limit: f64| snap_to_pixel(value, scale).min(limit);
+        let mut cursor = snap(f64::from(pad_main_start), max_main);
+        let cross_origin = snap(f64::from(pad_cross_start), max_cross);
         self.rects.resize(self.children.len(), Rect::ZERO);
         for (idx, (&sz, &slot)) in sizes.iter().zip(slots).enumerate() {
-            let child_main = f64::from(axis.main(sz)).min((max_main - cursor).max(0.0));
+            let main_pos = snap(cursor, max_main);
+            let child_main = f64::from(axis.main(sz)).min((max_main - main_pos).max(0.0));
             let child_cross = axis.cross(sz);
             let offset = f64::from(cross_offset(self.align, cross_space, child_cross, scale));
-            let cross_pos = (cross_origin + offset).min(max_cross);
+            let cross_pos = snap(cross_origin + offset, max_cross);
             let clamped_cross = f64::from(child_cross).min((max_cross - cross_pos).max(0.0));
             self.rects[idx] = axis.rect(
-                cursor as f32,
+                main_pos as f32,
                 cross_pos as f32,
                 child_main as f32,
                 clamped_cross as f32,
