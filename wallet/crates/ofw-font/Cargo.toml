@@ -1,0 +1,11 @@
+[package]
+name = "ofw-font"
+description = "Reads a TrueType font, draws its glyphs and lays out text, showing hostile text safely"
+version.workspace = true
+edition.workspace = true
+# The crate embeds IBM Plex Sans, under the SIL Open Font License.
+license = "MIT AND OFL-1.1"
+repository.workspace = true
+
+[dependencies]
+ofw-raster = { path = "../ofw-raster" }

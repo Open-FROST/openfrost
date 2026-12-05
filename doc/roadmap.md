@@ -53,6 +53,9 @@ OpenFROST Wallet is the reference desktop wallet, and
 [design/wallet-accessibility.md](design/wallet-accessibility.md) sets out the accessibility design
 and tree schema.
 
+The font parser's GPOS subtable budget counts only retained lookups and preserves the pairs
+already read when the budget is reached.
+
 - **0, the foundation.** Phase 0 is in progress. The wallet's design and locked workspace in
   `wallet/`, with `wallet/allowed-crates.txt` and `ofw-lockcheck`, merged in
   [#17](https://github.com/Open-FROST/openfrost/pull/17). Strict hex and base64 (`ofw-codec`)

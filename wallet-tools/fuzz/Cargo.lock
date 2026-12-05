@@ -122,11 +122,19 @@ name = "ofw-codec"
 version = "0.1.0"
 
 [[package]]
+name = "ofw-font"
+version = "0.1.0"
+dependencies = [
+ "ofw-raster",
+]
+
+[[package]]
 name = "ofw-fuzz"
 version = "0.1.0"
 dependencies = [
  "libfuzzer-sys",
  "ofw-codec",
+ "ofw-font",
  "ofw-http",
  "ofw-json",
  "ofw-ws",
@@ -145,6 +153,10 @@ version = "0.1.0"
 
 [[package]]
 name = "ofw-os"
+version = "0.1.0"
+
+[[package]]
+name = "ofw-raster"
 version = "0.1.0"
 
 [[package]]

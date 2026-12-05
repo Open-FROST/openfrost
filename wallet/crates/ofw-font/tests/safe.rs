@@ -1,0 +1,77 @@
+//! These tests check that text from users, files and the network shows on one line, in the order
+//! it came, with nothing hidden.
+
+use ofw_font::display_safe;
+
+const LOZENGE: char = '◊';
+
+#[test]
+fn controls_and_bidi_overrides_become_lozenges() {
+    assert_eq!(display_safe("a\u{202E}b\nc", 100), "a◊b◊c");
+}
+
+#[test]
+fn every_listed_character_becomes_a_lozenge() {
+    let listed = (0x00..=0x1F)
+        .chain(0x7F..=0x9F)
+        .chain(0x202A..=0x202E)
+        .chain(0x2066..=0x2069)
+        .chain(0x200E..=0x200F)
+        .chain([0x061C]);
+    for code in listed {
+        let c = char::from_u32(code).unwrap();
+        let text = format!("a{c}b");
+        assert_eq!(display_safe(&text, 10), "a◊b", "U+{code:04X} shows");
+    }
+}
+
+#[test]
+fn hidden_characters_become_lozenges() {
+    for c in [
+        '\u{00AD}', '\u{200B}', '\u{2028}', '\u{2029}', '\u{2060}', '\u{FEFF}',
+    ] {
+        let shown = display_safe(&format!("a{c}b"), 10);
+        assert_eq!(shown, "a◊b", "U+{:04X} shows", c as u32);
+    }
+}
+
+#[test]
+fn a_pile_of_combining_marks_keeps_one_mark() {
+    assert_eq!(display_safe("e\u{301}\u{301}\u{301}x", 10), "e\u{301}◊◊x");
+    assert_eq!(display_safe("e\u{301}a\u{301}", 10), "e\u{301}a\u{301}");
+}
+
+#[test]
+fn a_mark_with_no_character_before_it_becomes_a_lozenge() {
+    assert_eq!(display_safe("\u{301}a", 10), "◊a");
+    assert_eq!(display_safe("\u{301}\u{301}", 10), "◊◊");
+}
+
+#[test]
+fn plain_text_passes_unchanged() {
+    let text = "Rent, December: ₿0.001 to Zoë, Łódź and Ærø";
+    assert_eq!(display_safe(text, 255), text);
+}
+
+#[test]
+fn long_text_is_cut_with_an_ellipsis() {
+    let shown = display_safe(&"x".repeat(300), 255);
+    assert!(shown.ends_with('…'), "{shown}");
+    assert_eq!(shown.chars().count(), 255);
+}
+
+#[test]
+fn text_at_the_limit_stays_whole() {
+    let text = "x".repeat(255);
+    assert_eq!(display_safe(&text, 255), text);
+    assert_eq!(display_safe("ab", 1), "…");
+    assert_eq!(display_safe("ab", 0), "");
+}
+
+#[test]
+fn a_huge_hostile_label_stays_bounded() {
+    let label = "\u{202E}\n\u{200B}".repeat(100_000);
+    let shown = display_safe(&label, 255);
+    assert_eq!(shown.chars().count(), 255);
+    assert!(shown.chars().take(254).all(|c| c == LOZENGE), "{shown}");
+}

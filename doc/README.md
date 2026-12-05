@@ -94,3 +94,5 @@ These docs are for developers who work on this repository's code.
   [modules/signer-desktop.md](modules/signer-desktop.md),
   [modules/signer-pi.md](modules/signer-pi.md) and
   [modules/signer-laptop.md](modules/signer-laptop.md) describe each crate's internals.
+- [modules/ofw-font.md](modules/ofw-font.md) describes how the wallet reads its font, draws
+  glyphs and lays out text, and gives the bundled font's source.
