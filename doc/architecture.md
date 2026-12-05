@@ -87,3 +87,6 @@ is a WebSocket client (RFC 6455) over any stream, with limits on every frame and
 takes SHA-1 for its handshake from RustCrypto's `sha1` and base64 from `ofw-codec`.
 `wallet/supply-chain/` records an audit, a trusted publisher or an exemption for each vendored
 crate. An exemption records a gap in review.
+
+`ofw-raster` is the bottom of the wallet's GUI toolkit. It draws rectangles, paths and coverage
+masks into a buffer of pixels on the CPU, and writes the buffer as a PNG for the snapshot tests.
