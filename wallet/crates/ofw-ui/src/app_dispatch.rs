@@ -56,11 +56,12 @@ pub(crate) fn route_event(
         Event::Key { .. } | Event::Text(_) | Event::ImePreedit { .. } | Event::ImeCommit(_) => {
             route_keyboard_event(root, focus, snapshot, cx, ev);
         }
-        Event::MouseMove { .. } | Event::MouseUp { .. } => {
-            if !pointer_capture.is_some_and(|capture| dispatch_to_capture(root, capture, cx, ev)) {
-                dispatch_pointer(root, cx, ev);
-            }
-        }
+        // A captured move or release goes to the capturing widget or nowhere. Hit-testing it
+        // instead would hand a release to a widget that never saw the press.
+        Event::MouseMove { .. } | Event::MouseUp { .. } => match pointer_capture {
+            Some(capture) => dispatch_to_capture(root, capture, cx, ev),
+            None => dispatch_pointer(root, cx, ev),
+        },
         _ => dispatch_pointer(root, cx, ev),
     }
 }
@@ -76,10 +77,10 @@ fn dispatch_to_capture(
     capture: PointerCapture,
     cx: &mut EventCx,
     ev: &Event,
-) -> bool {
+) {
     let target = cx.id_map().resolve_live(capture.target);
     let rect = Rect::from_origin_size(capture.origin, Size::ZERO);
-    dispatch_captured(root, target, rect, cx, ev)
+    let _ = dispatch_captured(root, target, rect, cx, ev);
 }
 
 fn route_keyboard_event(

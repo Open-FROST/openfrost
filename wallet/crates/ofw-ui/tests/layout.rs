@@ -244,6 +244,47 @@ fn captured_pointer_events_reach_a_widget_without_a_node_in_its_own_coordinates(
 }
 
 #[test]
+fn a_release_whose_captured_widget_left_the_tree_reaches_no_other_widget() {
+    let probe = |points: &Rc<RefCell<Vec<Point>>>| {
+        Column::new().push(PointerProbe::new(
+            NodeId::next(),
+            Size::new(80.0, 32.0),
+            points.clone(),
+        ))
+    };
+    let (first, second) = (
+        Rc::new(RefCell::new(Vec::new())),
+        Rc::new(RefCell::new(Vec::new())),
+    );
+    let mut app = App::new(Box::new(probe(&first)), Theme::light());
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    let at = Point::new(10.0, 10.0);
+    let down = Event::MouseDown {
+        at,
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+        clicks: 1,
+    };
+    app.handle(down.clone());
+    app.set_root(Box::new(probe(&second)));
+    app.handle(Event::MouseUp {
+        at,
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+    });
+    assert!(
+        second.borrow().is_empty(),
+        "the new widget got a stray release"
+    );
+    app.handle(down);
+    assert_eq!(
+        second.borrow().len(),
+        1,
+        "routing resumes after the release"
+    );
+}
+
+#[test]
 fn a_one_point_border_covers_whole_pixels_at_1_5x() {
     let col = Column::new()
         .padding(Padding::all(10.0))
