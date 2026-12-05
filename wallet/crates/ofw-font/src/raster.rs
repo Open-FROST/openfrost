@@ -3,13 +3,19 @@
 //! `ofw-raster` owns both types. This module copies their interface, so the swap takes three
 //! edits. Delete this file, add `ofw-raster` to `Cargo.toml`, and re-export
 //! `ofw_raster::{Mask, Path}` from `lib.rs` in place of this module's types. The fill follows the
-//! same rule as `ofw-raster`, signed-area accumulation by the non-zero rule, so glyphs keep their
-//! look across the swap.
+//! same rule as `ofw-raster`, signed-area accumulation, so glyphs keep their look across the
+//! swap.
+//!
+//! Signed-area accumulation adds up each pixel's winding over the pixel's area, and takes the
+//! size of the sum. A pixel that the outline covers whole follows the non-zero rule exactly. At a
+//! pixel where an edge meets an overlap of two contours, or two contours that wind against each
+//! other, the coverage is approximate.
 
 /// This is how far a quadratic curve may stray from the lines that stand in for it, in pixels.
 const TOLERANCE: f32 = 0.25;
-/// This bounds the lines one curve becomes, whatever its size.
-const MAX_SEGMENTS: f32 = 64.0;
+/// This bounds the lines one curve becomes. A curve that bends by up to 16,384 px stays within
+/// the tolerance, which covers every curve inside a 2048 px glyph mask.
+const MAX_SEGMENTS: f32 = 128.0;
 
 type Point = (f32, f32);
 
@@ -91,10 +97,12 @@ impl Path {
     }
 }
 
-/// `flatten` splits a quadratic curve into lines that stay within [`TOLERANCE`] of the curve.
+/// `flatten` splits a quadratic curve into lines. The lines stay within [`TOLERANCE`] of any
+/// curve that bends by less than 16,384 px.
 fn flatten(from: Point, control: Point, to: Point, lines: &mut Vec<(Point, Point)>) {
     let bend = (from.0 - 2.0 * control.0 + to.0).hypot(from.1 - 2.0 * control.1 + to.1);
-    let steps = (bend / (8.0 * TOLERANCE))
+    // Each of n equal steps strays at most bend / (4·n²) from its line.
+    let steps = (bend / (4.0 * TOLERANCE))
         .sqrt()
         .ceil()
         .clamp(1.0, MAX_SEGMENTS);
@@ -123,8 +131,9 @@ pub struct Mask {
 }
 
 impl Mask {
-    /// `from_path` fills a path into a mask of the given size, by the non-zero rule. The mask's
-    /// top-left pixel covers the path's points from (0, 0) to (1, 1).
+    /// `from_path` fills a path into a mask of the given size. The mask's top-left pixel covers
+    /// the path's points from (0, 0) to (1, 1). The caller bounds the size, because the fill
+    /// takes memory and time in proportion to the mask's area.
     pub fn from_path(path: &Path, width: u32, height: u32) -> Mask {
         let mut area = Area::new(width as usize, height as usize);
         for (from, to) in path.lines() {
@@ -180,22 +189,30 @@ impl Area {
         }
     }
 
-    /// `span` adds the piece of an edge that lies within one row, a pixel column at a time.
+    /// `span` adds the piece of an edge that lies within one row, a pixel column at a time. The
+    /// part of the piece left of the mask covers the whole row, as if it lay on the left border,
+    /// and the part right of the mask covers none of the row.
     fn span(&mut self, row: usize, x0: f32, x1: f32, height: f32) {
         let limit = self.width as f32;
-        let left = x0.min(x1).clamp(0.0, limit);
-        let right = x0.max(x1).clamp(0.0, limit);
-        let mut column = left.floor();
-        if right <= column + 1.0 {
-            self.cell(row, column as usize, (left + right) / 2.0 - column, height);
+        let (left, right) = (x0.min(x1), x0.max(x1));
+        let run = right - left;
+        if run <= f32::EPSILON {
+            let x = left.clamp(0.0, limit);
+            let column = x.floor();
+            self.cell(row, column as usize, x - column, height);
             return;
         }
-        let run = right - left;
-        while column < right {
-            let (from, to) = (left.max(column), right.min(column + 1.0));
-            let share = height * (to - from) / run;
-            self.cell(row, column as usize, (from + to) / 2.0 - column, share);
-            column += 1.0;
+        let outside = right.min(0.0) - left.min(0.0);
+        if outside > 0.0 {
+            self.cell(row, 0, 0.0, height * outside / run);
+        }
+        let (from, to) = (left.clamp(0.0, limit), right.clamp(0.0, limit));
+        // The columns count as integers, because adding 1.0 to an f32 past 2^24 changes nothing.
+        for index in from.floor() as usize..to.ceil() as usize {
+            let column = index as f32;
+            let (a, b) = (from.max(column), to.min(column + 1.0));
+            let share = height * (b - a) / run;
+            self.cell(row, index, (a + b) / 2.0 - column, share);
         }
     }
 
@@ -220,6 +237,49 @@ impl Area {
             width: self.width as u32,
             height: self.height as u32,
             alpha,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn alpha(points: &[Point], width: u32) -> Vec<u8> {
+        let mut path = Path::new();
+        path.move_to(points[0].0, points[0].1);
+        for &(x, y) in &points[1..] {
+            path.line_to(x, y);
+        }
+        path.close();
+        Mask::from_path(&path, width, 1).alpha
+    }
+
+    #[test]
+    fn an_edge_left_of_the_mask_covers_the_row() {
+        // The triangle covers three quarters of the one pixel.
+        assert_eq!(alpha(&[(-1.0, 0.0), (1.0, 1.0), (1.0, 0.0)], 1), [191]);
+        assert_eq!(
+            alpha(&[(-5.0, 0.0), (0.5, 0.0), (0.5, 1.0), (-5.0, 1.0)], 2),
+            [128, 0]
+        );
+    }
+
+    #[test]
+    fn flattened_lines_stay_within_the_tolerance() {
+        for rise in [0.5, 1.0, 1.5, 4.0, 40.0, 400.0, 8000.0] {
+            let (from, control, to) = ((0.0, 0.0), (5.0, rise), (10.0, 0.0));
+            let mut lines = Vec::new();
+            flatten(from, control, to, &mut lines);
+            let steps = lines.len() as f32;
+            for (step, (a, b)) in lines.iter().enumerate() {
+                // Along this curve, x moves evenly with t, and the line strays most at the
+                // middle of its step.
+                let t = (step as f32 + 0.5) / steps;
+                let curve = 2.0 * rise * t * (1.0 - t);
+                let stray = (curve - (a.1 + b.1) / 2.0).abs();
+                assert!(stray <= TOLERANCE + 1e-4, "{stray} px at rise {rise}");
+            }
         }
     }
 }

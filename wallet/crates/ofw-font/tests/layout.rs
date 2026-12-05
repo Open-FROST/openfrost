@@ -4,7 +4,8 @@
 use ofw_font::{display_safe, ellipsize, layout_line, wrap, Font, REGULAR};
 
 const BODY: f32 = 13.0;
-/// This is the width of "Rent, December" at 13 px, recorded once from this layout. CoreText
+/// This is the width of "Rent, December" at 13 px, recorded once from this layout, and the test
+/// allows 0.01 px either way, so a lost kerning pair fails the test. CoreText
 /// gives the same width for the same face, size and text, kerning included.
 const RENT_DECEMBER: f32 = 94.068;
 const ELLIPSIS: char = '…';
@@ -22,7 +23,7 @@ fn rent_december_keeps_its_recorded_width() {
     let line = layout_line(&font(), "Rent, December", BODY);
     assert_eq!(line.glyphs.len(), "Rent, December".len());
     assert!(
-        (line.width - RENT_DECEMBER).abs() <= 1.0,
+        (line.width - RENT_DECEMBER).abs() <= 0.01,
         "the line is {} px wide",
         line.width
     );

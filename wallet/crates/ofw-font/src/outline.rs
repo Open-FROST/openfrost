@@ -3,7 +3,8 @@
 
 use crate::raster::Path;
 
-/// `Point` is one point of a contour, in font units, either on the curve or a control point off the curve.
+/// `Point` is one point of a contour, in font units, either on the curve or a control point off
+/// the curve.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Point {
     pub(crate) x: f32,
@@ -39,6 +40,32 @@ impl Outline {
                     [left.min(p.x), bottom.min(p.y), right.max(p.x), top.max(p.y)]
                 }),
         )
+    }
+
+    /// `travel` gives how far a pen moves along every contour's control polygon, with x and y
+    /// counted apart, in font units. A curve never travels further than its control polygon,
+    /// so the travel bounds the work of filling the outline.
+    pub(crate) fn travel(&self) -> f32 {
+        let mut travel = 0.0;
+        let mut start = 0;
+        for &end in &self.ends {
+            let points = self.points.get(start..end).unwrap_or_default();
+            let closing = points.last().zip(points.first());
+            let edges = points.iter().zip(points.iter().skip(1)).chain(closing);
+            for (a, b) in edges {
+                travel += (b.x - a.x).abs() + (b.y - a.y).abs();
+            }
+            start = end;
+        }
+        travel
+    }
+
+    /// `shift` moves every point from index `from` on by `(dx, dy)`.
+    pub(crate) fn shift(&mut self, from: usize, dx: f32, dy: f32) {
+        for point in self.points.iter_mut().skip(from) {
+            point.x += dx;
+            point.y += dy;
+        }
     }
 
     /// `to_path` turns the contours into a path, with each point moved by `place`.

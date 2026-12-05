@@ -7,22 +7,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::bytes::Bytes;
 use crate::cmap::Cmap;
+use crate::directory::Directory;
 use crate::glyf::Glyphs;
 use crate::kern::Kerning;
 use crate::outline::Outline;
 use crate::raster::Path;
 
-const TRUETYPE: u32 = 0x0001_0000;
-const APPLE_TRUETYPE: u32 = u32::from_be_bytes(*b"true");
-const CFF: u32 = u32::from_be_bytes(*b"OTTO");
-const COLLECTION: u32 = u32::from_be_bytes(*b"ttcf");
-const DIRECTORY: usize = 12;
-const RECORD: usize = 16;
 const HEAD_LEN: usize = 54;
 const HEAD_MAGIC: u32 = 0x5F0F_3CF5;
 const HHEA_LEN: usize = 36;
-/// Each long horizontal metric holds an advance and a left side bearing, two bytes each.
+/// Each long horizontal metric holds an advance and a left side bearing, two bytes each. The
+/// glyphs past the long metrics have a two-byte left side bearing each.
 const LONG_METRIC: usize = 4;
+const SHORT_METRIC: usize = 2;
 /// OpenType allows 16 to 16384 font units to the em.
 const UNITS_PER_EM: RangeInclusive<u16> = 16..=16384;
 
@@ -55,52 +52,8 @@ impl fmt::Display for FontError {
 
 impl std::error::Error for FontError {}
 
-fn need<T>(value: Option<T>) -> Result<T, FontError> {
+pub(crate) fn need<T>(value: Option<T>) -> Result<T, FontError> {
     value.ok_or(FontError::Truncated)
-}
-
-/// `Directory` finds a font's tables by their tags.
-struct Directory<'a> {
-    data: Bytes<'a>,
-    count: usize,
-}
-
-impl<'a> Directory<'a> {
-    /// `read` checks the font's version and that every table lies within the data.
-    fn read(data: Bytes<'a>) -> Result<Directory<'a>, FontError> {
-        match need(data.u32(0))? {
-            TRUETYPE | APPLE_TRUETYPE => {}
-            CFF => return Err(FontError::Unsupported("CFF outlines")),
-            COLLECTION => return Err(FontError::Unsupported("font collections")),
-            _ => return Err(FontError::Invalid("sfnt version")),
-        }
-        let count = usize::from(need(data.u16(4))?);
-        let directory = Directory { data, count };
-        for index in 0..count {
-            directory.record(index)?;
-        }
-        Ok(directory)
-    }
-
-    /// `record` gives the tag and the data of one table.
-    fn record(&self, index: usize) -> Result<(&'a [u8], Bytes<'a>), FontError> {
-        let at = DIRECTORY + index * RECORD;
-        let tag = need(self.data.slice(at, 4))?.raw();
-        let offset = need(self.data.u32(at + 8))? as usize;
-        let len = need(self.data.u32(at + 12))? as usize;
-        Ok((tag, need(self.data.slice(offset, len))?))
-    }
-
-    fn find(&self, tag: &str) -> Option<Bytes<'a>> {
-        (0..self.count).find_map(|index| match self.record(index) {
-            Ok((found, table)) if found == tag.as_bytes() => Some(table),
-            _ => None,
-        })
-    }
-
-    fn require(&self, tag: &'static str) -> Result<Bytes<'a>, FontError> {
-        self.find(tag).ok_or(FontError::MissingTable(tag))
-    }
 }
 
 /// `GlyphId` names one glyph of a font, by its index in the font.
@@ -158,7 +111,7 @@ impl<'a> Font<'a> {
         let hhea = tables.require("hhea")?;
         let long_metrics = long_metrics(hhea, glyph_count)?;
         let metrics = tables.require("hmtx")?;
-        let metrics = need(metrics.slice(0, usize::from(long_metrics) * LONG_METRIC))?;
+        need(metrics.slice(0, usize::from(long_metrics) * LONG_METRIC))?;
         let (loca, glyf) = (tables.require("loca")?, tables.require("glyf")?);
         Ok(Font {
             id: NEXT_FONT.fetch_add(1, Ordering::Relaxed),
@@ -217,13 +170,14 @@ impl<'a> Font<'a> {
         self.glyph_count
     }
 
-    /// `line_metrics` gives the face's ascent, descent and line gap at `px` pixels to the em.
+    /// `line_metrics` gives the face's ascent, descent and line gap at `px` pixels to the em. A
+    /// measure that a broken font gives the wrong sign comes out as zero.
     pub fn line_metrics(&self, px: f32) -> LineMetrics {
         let scale = self.scale(px);
         LineMetrics {
-            ascent: f32::from(self.ascender) * scale,
-            descent: -f32::from(self.descender) * scale,
-            line_gap: f32::from(self.line_gap) * scale,
+            ascent: (f32::from(self.ascender) * scale).max(0.0),
+            descent: (-f32::from(self.descender) * scale).max(0.0),
+            line_gap: (f32::from(self.line_gap) * scale).max(0.0),
         }
     }
 
@@ -235,8 +189,26 @@ impl<'a> Font<'a> {
         self.id
     }
 
+    /// `decode` gives a glyph's outline with the pen at the origin. TrueType puts the pen
+    /// `lsb` units left of the glyph's xMin, where hmtx gives the left side bearing `lsb`.
+    /// In most fonts xMin and lsb are equal, so the shift is usually zero.
     pub(crate) fn decode(&self, id: GlyphId) -> Outline {
-        self.glyphs.outline(id.0)
+        let mut outline = self.glyphs.outline(id.0);
+        let x_min = self.glyphs.x_min(id.0);
+        if let (Some(x_min), Some(bearing)) = (x_min, self.left_side_bearing(id)) {
+            outline.shift(0, f32::from(bearing) - f32::from(x_min), 0.0);
+        }
+        outline
+    }
+
+    fn left_side_bearing(&self, id: GlyphId) -> Option<i16> {
+        let long = usize::from(self.long_metrics);
+        match usize::from(id.0) {
+            index if index < long => self.metrics.i16(index * LONG_METRIC + 2),
+            index => self
+                .metrics
+                .i16(long * LONG_METRIC + (index - long) * SHORT_METRIC),
+        }
     }
 }
 

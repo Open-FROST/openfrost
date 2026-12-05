@@ -42,6 +42,12 @@ fn a_pile_of_combining_marks_keeps_one_mark() {
 }
 
 #[test]
+fn a_mark_with_no_character_before_it_becomes_a_lozenge() {
+    assert_eq!(display_safe("\u{301}a", 10), "◊a");
+    assert_eq!(display_safe("\u{301}\u{301}", 10), "◊◊");
+}
+
+#[test]
 fn plain_text_passes_unchanged() {
     let text = "Rent, December: ₿0.001 to Zoë, Łódź and Ærø";
     assert_eq!(display_safe(text, 255), text);

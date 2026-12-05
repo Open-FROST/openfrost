@@ -61,14 +61,16 @@ const COMBINING: &[RangeInclusive<char>] = &[
 const MAX_MARKS: usize = 1;
 
 /// `display_safe` prepares untrusted text for the screen. It replaces every control character
-/// (C0 and C1, newlines among them), every hidden or reordering character (U+202A to U+202E,
-/// U+2066 to U+2069, U+200E, U+200F and U+061C among them) and every combining mark past the
-/// first on a character with `◊`. The text then shows on one line, in the order it came, with
-/// nothing hidden. Text longer than `max_chars` characters is cut to `max_chars` characters,
-/// the last of them "…". It reads at most `max_chars + 1` characters of the text.
+/// (C0 and C1, newlines among them) and every hidden or reordering character (U+202A to U+202E,
+/// U+2066 to U+2069, U+200E, U+200F and U+061C among them) with `◊`. A character keeps one mark
+/// from the table of combining marks, and the rest become `◊`, as does a mark at the start. The
+/// text then shows on one line, in the order it came, with nothing hidden. Text longer than
+/// `max_chars` characters is cut to `max_chars` characters, the last of them "…". It reads at
+/// most `max_chars + 1` characters of the text.
 pub fn display_safe(text: &str, max_chars: usize) -> String {
     let mut shown = String::new();
-    let mut marks = 0;
+    // A mark at the start has no character to sit on, so it counts as one mark too many.
+    let mut marks = MAX_MARKS;
     for (count, c) in text.chars().enumerate() {
         if count == max_chars {
             if shown.pop().is_some() {

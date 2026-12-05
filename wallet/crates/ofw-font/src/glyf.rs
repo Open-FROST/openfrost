@@ -2,6 +2,7 @@
 //! [`Outline`] in font units.
 
 use crate::bytes::Bytes;
+use crate::component::{attach, component};
 use crate::outline::{Outline, Point, Transform};
 use crate::parse::FontError;
 
@@ -11,17 +12,9 @@ const Y_SHORT: u8 = 0x04;
 const REPEAT: u8 = 0x08;
 const X_SAME_OR_POSITIVE: u8 = 0x10;
 const Y_SAME_OR_POSITIVE: u8 = 0x20;
-const ARGS_ARE_WORDS: u16 = 0x0001;
-const ARGS_ARE_OFFSETS: u16 = 0x0002;
-const ONE_SCALE: u16 = 0x0008;
 const MORE_COMPONENTS: u16 = 0x0020;
-const TWO_SCALES: u16 = 0x0040;
-const TWO_BY_TWO: u16 = 0x0080;
-const SCALED_OFFSET: u16 = 0x0800;
 /// Every glyph starts with its contour count and its bounding box, 10 bytes in all.
 const HEADER: usize = 10;
-/// An F2DOT14 number holds 14 fraction bits.
-const F2DOT14_ONE: f32 = 16384.0;
 /// Composites nest no deeper than this, which also stops a glyph that contains itself.
 const MAX_DEPTH: u8 = 8;
 /// These bound the work one outline takes, whatever the font says.
@@ -115,65 +108,35 @@ impl<'a> Glyphs<'a> {
         if depth >= MAX_DEPTH {
             return None;
         }
+        let base = outline.points.len();
         let mut at = HEADER;
         loop {
             budget.components = budget.components.checked_sub(1)?;
             let flags = data.u16(at)?;
             let child = data.u16(at + 2)?;
-            let (local, next) = component(data, at + 4, flags)?;
-            self.append(child, parent.after(local), depth + 1, budget, outline)?;
+            let (component, next) = component(data, at + 4, flags)?;
+            let start = outline.points.len();
+            let transform = parent.after(component.transform);
+            self.append(child, transform, depth + 1, budget, outline)?;
+            if let Some((target, own)) = component.anchor {
+                attach(outline, base + target, start + own, start)?;
+            }
             if flags & MORE_COMPONENTS == 0 {
                 return Some(());
             }
             at = next;
         }
     }
+
+    /// `x_min` gives the left edge a glyph's header records, in font units.
+    pub(crate) fn x_min(&self, id: u16) -> Option<i16> {
+        self.data(id)?.i16(2)
+    }
 }
 
 struct Budget {
     points: usize,
     components: usize,
-}
-
-/// `component` reads one component's offset and scale. It gives the component's transform and
-/// where the next component starts. A component placed by matching points stays at the
-/// origin, because this parser doesn't read point matching.
-fn component(data: Bytes, mut at: usize, flags: u16) -> Option<(Transform, usize)> {
-    let (dx, dy) = match flags & ARGS_ARE_WORDS != 0 {
-        true => (f32::from(data.i16(at)?), f32::from(data.i16(at + 2)?)),
-        false => (
-            f32::from(data.u8(at)? as i8),
-            f32::from(data.u8(at + 1)? as i8),
-        ),
-    };
-    at += if flags & ARGS_ARE_WORDS != 0 { 4 } else { 2 };
-    let (dx, dy) = match flags & ARGS_ARE_OFFSETS != 0 {
-        true => (dx, dy),
-        false => (0.0, 0.0),
-    };
-    let (a, b, c, d) = if flags & ONE_SCALE != 0 {
-        let scale = f2dot14(data, &mut at)?;
-        (scale, 0.0, 0.0, scale)
-    } else if flags & TWO_SCALES != 0 {
-        (f2dot14(data, &mut at)?, 0.0, 0.0, f2dot14(data, &mut at)?)
-    } else if flags & TWO_BY_TWO != 0 {
-        let a = f2dot14(data, &mut at)?;
-        let b = f2dot14(data, &mut at)?;
-        (a, b, f2dot14(data, &mut at)?, f2dot14(data, &mut at)?)
-    } else {
-        (1.0, 0.0, 0.0, 1.0)
-    };
-    let (e, f) = match flags & SCALED_OFFSET != 0 {
-        true => (a * dx + c * dy, b * dx + d * dy),
-        false => (dx, dy),
-    };
-    Some((Transform { a, b, c, d, e, f }, at))
-}
-
-fn f2dot14(data: Bytes, at: &mut usize) -> Option<f32> {
-    let value = data.i16(*at)?;
-    *at += 2;
-    Some(f32::from(value) / F2DOT14_ONE)
 }
 
 /// `simple` appends a glyph's own contours. Its points are stored as flags, then x deltas,
@@ -185,6 +148,10 @@ fn simple(
     budget: &mut Budget,
     outline: &mut Outline,
 ) -> Option<()> {
+    // A glyph with no contours may stop after its header.
+    if contours == 0 {
+        return Some(());
+    }
     let ends = contour_ends(data, contours)?;
     let points = ends.last().copied().unwrap_or(0);
     budget.points = budget.points.checked_sub(points)?;

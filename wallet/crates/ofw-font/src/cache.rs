@@ -6,10 +6,15 @@ use std::collections::HashMap;
 use crate::parse::{Font, GlyphId};
 use crate::raster::Mask;
 
-/// The cache empties when it holds this many masks. A screen of text uses a few hundred.
+/// The cache empties when it holds this many masks, or when its masks would pass this many
+/// bytes. A screen of text uses a few hundred masks and well under a megabyte.
 const MAX_GLYPHS: usize = 4096;
-/// A glyph bigger than this many pixels draws nothing. That's a glyph over 2048 px square.
-const MAX_PIXELS: f32 = 4_194_304.0;
+const MAX_BYTES: usize = 32 << 20;
+/// A glyph wider or taller than this many pixels draws nothing.
+const MAX_SIDE: f32 = 2048.0;
+/// A glyph whose control polygons run further than this many pixels draws nothing, because
+/// filling an outline takes work in proportion to the distance its edges run.
+const MAX_TRAVEL: f32 = 4_194_304.0;
 
 /// `Glyph` is one glyph drawn at one size. The mask's top-left pixel sits `left` pixels right of
 /// the pen and `top` pixels below the baseline, so `top` is negative for ink above the baseline.
@@ -35,6 +40,7 @@ struct Key {
 #[derive(Debug, Default)]
 pub struct GlyphCache {
     glyphs: HashMap<Key, Glyph>,
+    bytes: usize,
 }
 
 impl GlyphCache {
@@ -57,12 +63,21 @@ impl GlyphCache {
             glyph,
             px: px.to_bits(),
         };
-        if self.glyphs.len() >= MAX_GLYPHS && !self.glyphs.contains_key(&key) {
-            self.glyphs.clear();
+        if !self.glyphs.contains_key(&key) {
+            let drawn = draw(font, glyph, px);
+            self.make_room(drawn.mask.alpha.len());
+            self.glyphs.insert(key, drawn);
         }
-        self.glyphs
-            .entry(key)
-            .or_insert_with(|| draw(font, glyph, px))
+        &self.glyphs[&key]
+    }
+
+    /// `make_room` empties the cache when one more mask of `bytes` would pass its limits.
+    fn make_room(&mut self, bytes: usize) {
+        if self.glyphs.len() >= MAX_GLYPHS || self.bytes + bytes > MAX_BYTES {
+            self.glyphs.clear();
+            self.bytes = 0;
+        }
+        self.bytes += bytes;
     }
 }
 
@@ -88,8 +103,9 @@ fn draw(font: &Font, glyph: GlyphId, px: f32) -> Glyph {
     let scale = font.scale(px);
     let (x0, y0) = ((left * scale).floor(), (-top * scale).floor());
     let (width, height) = ((right * scale).ceil() - x0, (-bottom * scale).ceil() - y0);
-    let fits = width >= 1.0 && height >= 1.0 && width * height <= MAX_PIXELS;
-    if !fits {
+    let sides = (1.0..=MAX_SIDE).contains(&width) && (1.0..=MAX_SIDE).contains(&height);
+    let cheap = outline.travel() * scale <= MAX_TRAVEL;
+    if !sides || !cheap {
         return empty;
     }
     let path = outline.to_path(|x, y| (x * scale - x0, -y * scale - y0));
@@ -97,5 +113,25 @@ fn draw(font: &Font, glyph: GlyphId, px: f32) -> Glyph {
         mask: Mask::from_path(&path, width as u32, height as u32),
         left: x0 as i32,
         top: y0 as i32,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::REGULAR;
+
+    #[test]
+    fn the_cache_stays_within_its_byte_limit() {
+        let font = Font::parse(REGULAR).unwrap();
+        let w = font.glyph('W');
+        let mut cache = GlyphCache::new();
+        for step in 0..32 {
+            cache.glyph(&font, w, 1400.0 + step as f32);
+            let held: usize = cache.glyphs.values().map(|g| g.mask.alpha.len()).sum();
+            assert_eq!(cache.bytes, held);
+            assert!(cache.bytes <= MAX_BYTES, "{} bytes", cache.bytes);
+        }
+        assert!(cache.glyphs.len() < 32, "the cache never emptied");
     }
 }

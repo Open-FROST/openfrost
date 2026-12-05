@@ -91,30 +91,35 @@ pub fn layout_line(font: &Font, text: &str, px: f32) -> Line {
 }
 
 /// `ellipsize` gives `text` unchanged when it fits `max_width` pixels. Otherwise it gives the
-/// longest start of the text that fits with "…" after it, without the spaces before the
-/// ellipsis. It gives an empty string when even "…" is too wide. It reads the text only up to
-/// the first character past the width.
+/// longest start of the text that fits with "…" after it, where the start doesn't end in a
+/// space. It gives an empty string when even "…" is too wide. It reads the text only up to the
+/// first character that takes the line past the width, so in a font whose kerning can shrink a
+/// line, a text that would fit again later still gets cut. The text it gives always fits.
 pub fn ellipsize(font: &Font, text: &str, px: f32, max_width: f32) -> String {
     let mut pen = Pen::new(font, px);
     let mut cut = None;
+    let mut previous: Option<char> = None;
     for (index, c) in text.char_indices() {
-        if fits(pen.width_with(ELLIPSIS), max_width) {
+        let word_end = previous.is_none_or(|previous| !previous.is_whitespace());
+        if word_end && fits(pen.width_with(ELLIPSIS), max_width) {
             cut = Some(index);
         }
         pen.place(c);
         if !fits(pen.x, max_width) {
             return match cut {
-                Some(cut) => format!("{}{ELLIPSIS}", text[..cut].trim_end()),
+                Some(cut) => format!("{}{ELLIPSIS}", &text[..cut]),
                 None => String::new(),
             };
         }
+        previous = Some(c);
     }
     text.to_string()
 }
 
 /// `wrap` breaks `text` into lines no wider than `width` pixels. It breaks lines at spaces, and
 /// inside a word only when the word is wider than a whole line. Each newline starts a new line,
-/// and a line never starts or ends with a space.
+/// and a line never starts or ends with a space. A character wider than `width` still takes a
+/// line of its own, so every line holds at least one character.
 pub fn wrap(font: &Font, text: &str, px: f32, width: f32) -> Vec<String> {
     let start = Pen::new(font, px);
     let mut wrapper = Wrapper {

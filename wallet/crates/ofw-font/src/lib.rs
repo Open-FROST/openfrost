@@ -19,7 +19,10 @@
 mod bytes;
 mod cache;
 mod cmap;
+mod component;
+mod directory;
 mod glyf;
+mod gpos;
 mod kern;
 mod layout;
 mod outline;
