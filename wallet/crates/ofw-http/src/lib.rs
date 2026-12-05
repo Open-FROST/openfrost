@@ -1,0 +1,152 @@
+//! This crate speaks HTTP/1.1 over any stream, one request per connection.
+//!
+//! [`exchange`] writes a [`Request`] to a stream and reads the [`Response`]. The wallet talks to
+//! servers it doesn't control, so the response is parsed strictly, and every part of the response
+//! has a limit in [`Limits`].
+//!
+//! - The request always sends `Connection: close`, so the server closes the connection after
+//!   its response. A request body is never chunked. `Content-Length` is sent when the body isn't
+//!   empty or the method expects a body, and omitted on an empty `GET`, `HEAD`, `DELETE`,
+//!   `OPTIONS` or `TRACE` request.
+//! - A response may give its body's length with `Content-Length` or with
+//!   `Transfer-Encoding: chunked`, or end the body by closing the connection. A response that
+//!   gives both, or two lengths, fails with [`HttpError::ConflictingLength`], and the client never
+//!   guesses which one the server meant.
+//! - A header with a folded line, a length that isn't a plain number, or a transfer coding other
+//!   than `chunked` fails with [`HttpError::BadHeader`].
+//! - A stream that ends before the response does fails with [`HttpError::UnexpectedEof`], and no
+//!   partial response is returned.
+//! - The header section and the body each have a limit, which is checked before the bytes are
+//!   kept, so a server can't make the client hold more than the limits allow.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod body;
+mod field;
+mod line;
+mod request;
+mod response;
+
+use std::fmt;
+use std::io::{self, Read, Write};
+
+use crate::line::Retry;
+
+pub use request::Request;
+pub use response::Response;
+
+/// These limits bound how much of a response the client reads and keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// This is the most bytes the header section may hold, from the status line to the empty line
+    /// that ends the section. Skipped interim responses and a chunked body's trailers count
+    /// toward the same total. Each section may also hold at most 100 fields.
+    pub max_header_bytes: usize,
+    /// This is the most bytes the body may take as the body arrives. A chunked body's size lines
+    /// and line ends count too, so a server can't pad the body with tiny chunks.
+    pub max_body_bytes: usize,
+}
+
+impl Default for Limits {
+    /// The defaults allow a 64 KiB header section and a 32 MiB body.
+    fn default() -> Self {
+        Self {
+            max_header_bytes: 64 * 1024,
+            max_body_bytes: 32 * 1024 * 1024,
+        }
+    }
+}
+
+/// This is why an exchange failed.
+#[derive(Debug)]
+pub enum HttpError {
+    /// The stream failed while the client wrote the request or read the response.
+    Io(io::Error),
+    /// The stream ended before the response was complete.
+    UnexpectedEof,
+    /// The response's header section is longer than [`Limits::max_header_bytes`], or holds more
+    /// than 100 fields.
+    HeaderTooLarge,
+    /// The response's body is longer than [`Limits::max_body_bytes`].
+    BodyTooLarge,
+    /// The response doesn't start with an HTTP/1.1 or HTTP/1.0 status line, uses HTTP/1.0 for a
+    /// 1xx status, or gives 101 Switching Protocols. The client never asks to switch protocols.
+    BadStatusLine,
+    /// A header isn't valid. A folded line, a length that isn't a plain number, a transfer coding
+    /// other than `chunked`, and forbidden framing headers on a 1xx or 204 response all count as
+    /// invalid headers.
+    BadHeader,
+    /// The response gives its body's length more than once, such as with both `Content-Length`
+    /// and `Transfer-Encoding`.
+    ConflictingLength,
+    /// A chunk of a chunked body isn't valid.
+    BadChunk,
+    /// The request can't be sent, because a field would break the request's framing or target. A
+    /// line break in a header, a path that doesn't start with `/` (except `*` for `OPTIONS`), a
+    /// `#` fragment in the path, an empty host, userinfo (`@`) or path marks (`/`, `?`, `#`) in
+    /// the host, and a header the client writes itself (`Host`, `Content-Length`, `Connection` or
+    /// `Transfer-Encoding`) are all refused. `CONNECT` and a `TRACE` with a body are refused too.
+    InvalidRequest,
+}
+
+impl fmt::Display for HttpError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(f, "the connection failed, because {error}"),
+            Self::UnexpectedEof => write!(f, "the connection closed before the response ended"),
+            Self::HeaderTooLarge => write!(f, "the response's header section is over the limit"),
+            Self::BodyTooLarge => write!(f, "the response's body is over the limit"),
+            Self::BadStatusLine => write!(f, "the response's status line isn't valid"),
+            Self::BadHeader => write!(f, "the response holds a header that isn't valid"),
+            Self::ConflictingLength => write!(f, "the response gives its length more than once"),
+            Self::BadChunk => write!(f, "the response holds a chunk that isn't valid"),
+            Self::InvalidRequest => write!(f, "the request holds a field that can't be sent"),
+        }
+    }
+}
+
+impl std::error::Error for HttpError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<io::Error> for HttpError {
+    /// A stream that reports a truncated read, such as a TLS stream closed without its closing
+    /// message, gives [`HttpError::UnexpectedEof`].
+    fn from(error: io::Error) -> Self {
+        if error.kind() == io::ErrorKind::UnexpectedEof {
+            Self::UnexpectedEof
+        } else {
+            Self::Io(error)
+        }
+    }
+}
+
+/// `exchange` writes `request` to `stream`, then reads and returns the server's response.
+///
+/// The stream must block. A read timeout set on the stream shows up as [`HttpError::Io`], and
+/// without a timeout a server that stops sending holds the client forever. A body with no length
+/// ends where the stream ends, so a TLS stream must report a close without TLS's closing message
+/// as an error. Otherwise a cut-short body looks complete.
+///
+/// Interim responses (1xx) other than 101 are read and dropped when they use HTTP/1.1 and carry
+/// neither `Content-Length` nor `Transfer-Encoding`. A response to `HEAD` or a 304 response has
+/// no body, whatever length or transfer coding its headers name. A 204 response has no body and
+/// refuses any transfer coding or non-zero `Content-Length`.
+pub fn exchange<S: Read + Write>(
+    stream: &mut S,
+    request: &Request,
+    limits: Limits,
+) -> Result<Response, HttpError> {
+    let head = request.head_bytes()?;
+    let mut stream = Retry(stream);
+    stream.write_all(&head)?;
+    stream.write_all(&request.body)?;
+    stream.flush()?;
+    response::read(stream, request.method == "HEAD", limits)
+}
