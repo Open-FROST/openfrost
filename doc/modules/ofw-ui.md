@@ -109,7 +109,8 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   `Window` node, that node's name stands. `A11ySnapshot::to_json` writes canonical indented JSON,
   and `A11ySnapshot::dump` prints a concise indented tree.
 - **Events.** Pending events accumulate across snapshot revisions until `App::take_a11y_events`
-  drains them. Clearing focus notifies both the unfocused node and the window, and reparenting a
+  drains them. Every focus change emits `StateChanged` on the node that lost focus and
+  `FocusChanged` on the node that gained it, or on the window when focus clears. Reparenting a
   surviving node emits `Reordered` on both containers. A table whose logical row or column count
   changes also emits `Reordered`, so a bridge can post its row-count notification. `App` derives
   `CompositionCommitted` only while it handles `Event::ImeCommit`, because a cleared marked range

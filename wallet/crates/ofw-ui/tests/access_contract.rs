@@ -334,6 +334,29 @@ fn a_table_whose_row_count_changes_reports_reordered() {
 }
 
 #[test]
+fn a_focus_move_names_the_node_that_lost_focus() {
+    let (first, second) = (NodeId::next(), NodeId::next());
+    let button =
+        |id, name| TestButton::new(id, name, Size::new(80.0, 32.0), Rc::new(RefCell::new(0)));
+    let root = Column::new()
+        .push(button(first, "Sign"))
+        .push(button(second, "Cancel"));
+    let mut app = App::new(Box::new(root), Theme::light());
+    app.handle(key_down(Key::Tab));
+    let _ = app.take_a11y_events();
+    app.handle(key_down(Key::Tab));
+    let snap = app.a11y_snapshot();
+    assert_eq!(
+        snap.events,
+        vec![
+            A11yEvent::StateChanged(first),
+            A11yEvent::FocusChanged(second)
+        ]
+    );
+    assert_bridge_contract(&snap);
+}
+
+#[test]
 fn a_widget_cannot_claim_lifecycle_or_focus_events() {
     let id = NodeId::next();
     let mut app = App::new(Box::new(Pinger::new(id)), Theme::light());

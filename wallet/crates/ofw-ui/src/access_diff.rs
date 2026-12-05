@@ -66,17 +66,12 @@ fn push_focus_event(
     if prev.focus == next.focus {
         return;
     }
-    match next.focus {
-        Some(focus_id) => push_unique(events, explicit, A11yEvent::FocusChanged(focus_id)),
-        None => {
-            if let Some(old_id) = prev.focus {
-                if next_map.contains_key(&old_id) {
-                    push_unique(events, explicit, A11yEvent::StateChanged(old_id));
-                }
-            }
-            push_unique(events, explicit, A11yEvent::FocusChanged(next.root));
-        }
+    // The node that lost focus lost its focused state, which an AT-SPI bridge reports on it.
+    if let Some(old_id) = prev.focus.filter(|id| next_map.contains_key(id)) {
+        push_unique(events, explicit, A11yEvent::StateChanged(old_id));
     }
+    let gained = next.focus.unwrap_or(next.root);
+    push_unique(events, explicit, A11yEvent::FocusChanged(gained));
 }
 
 fn push_active_descendant_event(
