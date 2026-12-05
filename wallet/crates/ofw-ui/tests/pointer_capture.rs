@@ -1,5 +1,6 @@
 //! These tests hold pointer capture. A capture sends each later move and the release to its
-//! widget, and it ends for good once its widget leaves the tree.
+//! widget. It ends at the release of the button that started the capture, or for good once its
+//! widget leaves the tree.
 
 mod common;
 
@@ -111,5 +112,87 @@ fn a_capture_ends_when_a_resize_drops_its_widget_even_if_the_widget_returns() {
         points.borrow().len(),
         2,
         "hit testing resumes after the release"
+    );
+}
+
+#[test]
+fn a_capture_ends_only_at_the_release_of_the_button_that_started_it() {
+    let points = Rc::new(RefCell::new(Vec::new()));
+    let probe = PointerProbe::new(NodeId::next(), Size::new(80.0, 32.0), points.clone());
+    let mut app = App::new(Box::new(Column::new().push(probe)), Theme::light());
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    let (on_probe, away) = (Point::new(10.0, 10.0), Point::new(150.0, 90.0));
+    app.handle(press(on_probe, MouseButton::Left));
+    app.handle(press(away, MouseButton::Right));
+    app.handle(release(away, MouseButton::Right));
+    app.handle(move_to(away));
+    app.handle(release(away, MouseButton::Left));
+    app.handle(move_to(away));
+    // The probe gets the left press, the right release, the move and the left release, but the
+    // last move goes by hit testing and misses the probe.
+    assert_eq!(*points.borrow(), [on_probe, away, away, away]);
+}
+
+/// `Grabber` captures the pointer on a left press, lets go on a right press and counts its moves.
+struct Grabber {
+    id: NodeId,
+    moves: Rc<RefCell<usize>>,
+}
+
+impl Widget for Grabber {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(80.0, 32.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        match ev {
+            Event::MouseDown {
+                button: MouseButton::Left,
+                ..
+            } => cx.capture_pointer(self.id),
+            Event::MouseDown {
+                button: MouseButton::Right,
+                ..
+            } => cx.release_pointer(),
+            Event::MouseMove { .. } => *self.moves.borrow_mut() += 1,
+            _ => return Handled::No,
+        }
+        Handled::Yes
+    }
+    fn build_a11y(&self, _b: &mut A11yBuilder) -> Option<NodeId> {
+        None
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn an_explicit_release_ends_a_capture_while_its_button_is_down() {
+    let moves = Rc::new(RefCell::new(0));
+    let grabber = Grabber {
+        id: NodeId::next(),
+        moves: moves.clone(),
+    };
+    let mut app = App::new(Box::new(Column::new().push(grabber)), Theme::light());
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    let (on_grabber, away) = (Point::new(10.0, 10.0), Point::new(150.0, 90.0));
+    app.handle(press(on_grabber, MouseButton::Left));
+    app.handle(move_to(away));
+    app.handle(press(on_grabber, MouseButton::Right));
+    app.handle(move_to(away));
+    assert_eq!(
+        *moves.borrow(),
+        1,
+        "the move after the release went to the grabber"
     );
 }

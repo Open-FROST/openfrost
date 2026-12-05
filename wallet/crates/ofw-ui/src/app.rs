@@ -320,10 +320,11 @@ impl App {
 
     fn apply_post_event(&mut self, ev: &Event, out: &EventOutcome) {
         if let Some(capture) = out.pointer_capture {
-            self.pointer_capture = capture;
-        }
-        if matches!(ev, Event::MouseUp { .. }) && out.pointer_capture.is_none() {
-            self.pointer_capture = None;
+            self.pointer_capture = capture.map(|c| c.started_by(ev));
+        } else if let Event::MouseUp { button, .. } = *ev {
+            if self.pointer_capture.is_some_and(|c| c.ends_at(button)) {
+                self.pointer_capture = None;
+            }
         }
         if out.needs_layout {
             self.layout_tree();

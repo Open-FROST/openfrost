@@ -6,7 +6,7 @@ use crate::access::{
     A11yAction, A11yBuilder, A11yEvent, A11yKey, A11yResult, A11yValue, Announcement, NodeId,
     NodeIdMap,
 };
-use crate::event::{AppEffect, Cursor, Event, Handled, MenuSpec};
+use crate::event::{AppEffect, Cursor, Event, Handled, MenuSpec, MouseButton};
 use crate::focus::ModalReach;
 use crate::geometry::{Point, Rect, Size};
 use crate::render::{Fonts, PaintCx};
@@ -127,6 +127,26 @@ pub(crate) struct PointerCapture {
     /// This flag turns false once the capturing widget leaves the tree. The capture then
     /// swallows events until the release, even if a new widget takes the same id.
     pub(crate) live: bool,
+    /// This field names the button whose press started the capture, or `None` when another
+    /// event started the capture.
+    pub(crate) button: Option<MouseButton>,
+}
+
+impl PointerCapture {
+    /// `started_by` records the button of `ev` when `ev` is the press that started the capture.
+    pub(crate) fn started_by(self, ev: &Event) -> PointerCapture {
+        let button = match *ev {
+            Event::MouseDown { button, .. } => Some(button),
+            _ => None,
+        };
+        PointerCapture { button, ..self }
+    }
+
+    /// `ends_at` reports whether the release of `button` ends the capture. Another button's
+    /// release during a drag leaves the capture in place.
+    pub(crate) fn ends_at(&self, button: MouseButton) -> bool {
+        self.button.is_none_or(|own| own == button)
+    }
 }
 
 /// `EventCx` collects side effects, focus requests and accessibility events during input handling.
@@ -261,6 +281,7 @@ impl<'a> EventCx<'a> {
             target: self.id_map.raw_widget_id(target),
             origin: self.origin,
             live: true,
+            button: None,
         }));
     }
 
