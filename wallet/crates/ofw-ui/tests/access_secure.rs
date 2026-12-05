@@ -80,10 +80,11 @@ fn showable_password() -> (App, Flag, Flag) {
     (App::new(Box::new(field), Theme::light()), hidden, shown)
 }
 
-fn assert_no_leak(app: &mut App) {
+/// `assert_no_leak` checks the published snapshot. Its JSON carries the pending events, so a text
+/// event that kept the password shows there.
+fn assert_no_leak(app: &App) {
     let snap = app.a11y_snapshot();
-    assert!(!leaks(&snap), "the password stayed in {:?}", snap.events);
-    assert!(!format!("{:?}", app.take_a11y_events()).contains(SECRET));
+    assert!(!leaks(&snap), "the password stayed in the pending events");
 }
 
 #[test]
@@ -92,7 +93,7 @@ fn hiding_a_shown_password_drops_its_text_from_pending_events() {
     app.handle(Event::Text(SECRET.into()));
     *hidden.borrow_mut() = true;
     let _ = app.update_root(|_, _| ());
-    assert_no_leak(&mut app);
+    assert_no_leak(&app);
 }
 
 #[test]
@@ -104,7 +105,7 @@ fn a_password_field_that_returns_secure_under_an_alias_drops_its_old_text() {
     *shown.borrow_mut() = true;
     *hidden.borrow_mut() = true;
     let _ = app.update_root(|_, _| ());
-    assert_no_leak(&mut app);
+    assert_no_leak(&app);
 }
 
 /// `LeakyPasswordField` publishes its plaintext the way a careless secure field could.

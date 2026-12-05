@@ -10,8 +10,9 @@ use crate::geometry::{Point, Rect, Size};
 
 const DUMP_INDENT: usize = 2;
 
-/// `A11yEvent` records a semantic change emitted between two accessibility snapshot revisions.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// `A11yEvent` records a semantic change emitted between two accessibility snapshot revisions. Its
+/// debug form prints `..` in place of inserted, composed and committed text.
+#[derive(Clone, PartialEq, Eq)]
 pub enum A11yEvent {
     /// Keyboard focus moved onto a node.
     FocusChanged(NodeId),

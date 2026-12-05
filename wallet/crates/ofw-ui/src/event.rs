@@ -42,8 +42,9 @@ impl Mods {
     }
 }
 
-/// `Key` names a logical keyboard key independent of platform scan codes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// `Key` names a logical keyboard key independent of platform scan codes. Its debug form prints
+/// `Char(..)` in place of a character.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Key {
     /// This variant carries a lowercase ASCII letter, digit or punctuation symbol.
     Char(char),
@@ -264,8 +265,9 @@ pub enum MenuEntry {
     },
 }
 
-/// `AppEffect` is an instruction returned from [`crate::App`] to the platform shell.
-#[derive(Clone, Debug, PartialEq)]
+/// `AppEffect` is an instruction returned from [`crate::App`] to the platform shell. Its debug form
+/// prints `..` in place of clipboard text.
+#[derive(Clone, PartialEq)]
 pub enum AppEffect {
     /// The window should paint a fresh frame.
     Redraw,

@@ -33,8 +33,10 @@ and draw nothing.
   platform-free structure for later drawn menus and native macOS `NSMenu` bars.
 - `AppEffect` carries `Redraw`, `SetCursor`, `Clipboard`, `Announce` and `ShowMenu` instructions
   back to the platform shell.
-- `redact.rs` gives `Event`, `A11yAction` and `A11yValue` debug forms that print `..` in place of
-  typed text, so a log line or a panic message can't show a password.
+- `redact.rs` gives `Event`, `Key`, `A11yAction`, `A11yValue`, `A11yEvent` and `AppEffect` debug
+  forms that print `..` in place of typed text. A log line or a panic message therefore can't show
+  a password. The debug forms of `TextInfo` and of a snapshot still show a plain field's text, as
+  `to_json` does.
 - After a widget calls `EventCx::capture_pointer`, it gets each later move and the release in its
   own coordinates. `App` measures them from the widget's window origin at capture time, so a widget
   without an accessibility node gets the same points. A capture that starts on a press ends at the

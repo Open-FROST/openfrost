@@ -1,9 +1,13 @@
-//! These tests hold the rule that the debug form of an input event, an accessibility action or an
-//! accessibility value never shows the text it carries.
+//! These tests hold the rule that no debug form shows typed text. That covers input events and
+//! keys, accessibility actions, values and events, and the effects that go back to the platform.
 
-use ofw_ui::{A11yAction, A11yValue, Event, Mods, MouseButton, Point};
+use ofw_ui::{
+    A11yAction, A11yEvent, A11yValue, AppEffect, Cursor, Event, Key, Mods, MouseButton, NodeId,
+    Point,
+};
 
 const SECRET: &str = "hunter2";
+const MODS: &str = "Mods { shift: false, ctrl: false, alt: false, cmd: false }";
 
 #[test]
 fn text_events_print_no_text() {
@@ -46,9 +50,8 @@ fn events_actions_and_values_without_text_print_their_fields() {
         mods: Mods::NONE,
         clicks: 1,
     };
-    let mods = "Mods { shift: false, ctrl: false, alt: false, cmd: false }";
     let expected = format!(
-        "MouseDown {{ at: Point {{ x: 1.0, y: 2.0 }}, button: Left, mods: {mods}, clicks: 1 }}"
+        "MouseDown {{ at: Point {{ x: 1.0, y: 2.0 }}, button: Left, mods: {MODS}, clicks: 1 }}"
     );
     assert_eq!(format!("{down:?}"), expected);
     assert_eq!(
@@ -61,4 +64,56 @@ fn events_actions_and_values_without_text_print_their_fields() {
         format!("{amount:?}"),
         "Int { value: Some(1000), text: \"1,000 sats\" }"
     );
+}
+
+#[test]
+fn typed_keys_text_events_and_clipboard_effects_print_no_text() {
+    let id = NodeId::next();
+    let key = Event::Key {
+        key: Key::Char('h'),
+        mods: Mods::NONE,
+        down: true,
+    };
+    let changed = A11yEvent::TextChanged {
+        id,
+        range: (0, 0),
+        inserted: SECRET.into(),
+    };
+    let updated = A11yEvent::CompositionUpdated {
+        id,
+        range: (0, 7),
+        text: SECRET.into(),
+    };
+    let committed = A11yEvent::CompositionCommitted {
+        id,
+        text: SECRET.into(),
+    };
+    assert_eq!(format!("{:?}", Key::Char('h')), "Char(..)");
+    let typed = format!("Key {{ key: Char(..), mods: {MODS}, down: true }}");
+    assert_eq!(format!("{key:?}"), typed);
+    let changed_form = format!("TextChanged {{ id: {id:?}, range: (0, 0), inserted: .. }}");
+    assert_eq!(format!("{changed:?}"), changed_form);
+    let updated_form = format!("CompositionUpdated {{ id: {id:?}, range: (0, 7), text: .. }}");
+    assert_eq!(format!("{updated:?}"), updated_form);
+    let committed_form = format!("CompositionCommitted {{ id: {id:?}, text: .. }}");
+    assert_eq!(format!("{committed:?}"), committed_form);
+    let copied = AppEffect::Clipboard(SECRET.into());
+    assert_eq!(format!("{copied:?}"), "Clipboard(..)");
+}
+
+#[test]
+fn keys_events_and_effects_without_text_print_their_fields() {
+    let id = NodeId::next();
+    let caret = A11yEvent::CaretChanged { id, caret: 3 };
+    assert_eq!(format!("{:?}", Key::Tab), "Tab");
+    assert_eq!(format!("{:?}", Key::F12), "F12");
+    assert_eq!(
+        format!("{caret:?}"),
+        format!("CaretChanged {{ id: {id:?}, caret: 3 }}")
+    );
+    let named = A11yEvent::NameChanged(id);
+    assert_eq!(format!("{named:?}"), format!("NameChanged({id:?})"));
+    assert_eq!(format!("{:?}", AppEffect::Redraw), "Redraw");
+    let cursor = AppEffect::SetCursor(Cursor::Text);
+    assert_eq!(format!("{cursor:?}"), "SetCursor(Text)");
 }

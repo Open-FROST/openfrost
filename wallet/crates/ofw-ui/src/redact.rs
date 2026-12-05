@@ -1,15 +1,27 @@
-//! This module holds the debug forms of [`Event`], [`A11yAction`] and [`A11yValue`]. Each form
-//! prints `..` in place of typed text, because a debug line can reach a log or a panic message,
-//! and the text can be a password.
+//! This module holds the debug forms of [`Event`], [`Key`], [`A11yAction`], [`A11yValue`],
+//! [`A11yEvent`] and [`AppEffect`]. Each form prints `..` in place of typed text, because a debug
+//! line can reach a log or a panic message, and the text can be a password.
 
 use std::fmt;
 
 use crate::access_action::A11yAction;
+use crate::access_id::NodeId;
 use crate::access_role::A11yValue;
-use crate::event::{Event, Mods, MouseButton};
+use crate::access_tree::A11yEvent;
+use crate::event::{AppEffect, Event, Key, Mods, MouseButton};
 use crate::geometry::Point;
 
 const REDACTED: &str = "..";
+
+/// `variant_name` expands to a match that gives the name of the variant `$value` holds, as Rust
+/// spells the name. The compiler rejects the match when the list misses a variant of `$kind`.
+macro_rules! variant_name {
+    ($value:expr, $kind:ident: $($variant:ident),+ $(,)?) => {
+        match $value {
+            $($kind::$variant { .. } => stringify!($variant),)+
+        }
+    };
+}
 
 /// `Redacted` stands in for text in a debug form.
 struct Redacted;
@@ -106,27 +118,11 @@ impl fmt::Debug for A11yAction {
 
 /// `action_name` gives the name of the variant that `action` holds.
 fn action_name(action: &A11yAction) -> &'static str {
-    match action {
-        A11yAction::Press => "Press",
-        A11yAction::Toggle => "Toggle",
-        A11yAction::Focus => "Focus",
-        A11yAction::Select => "Select",
-        A11yAction::SetText => "SetText",
-        A11yAction::SetValue => "SetValue",
-        A11yAction::Increment => "Increment",
-        A11yAction::Decrement => "Decrement",
-        A11yAction::Expand => "Expand",
-        A11yAction::Collapse => "Collapse",
-        A11yAction::ShowMenu => "ShowMenu",
-        A11yAction::ScrollTo => "ScrollTo",
-        A11yAction::Cancel => "Cancel",
-        A11yAction::InsertText { .. } => "InsertText",
-        A11yAction::ReplaceText { .. } => "ReplaceText",
-        A11yAction::DeleteText { .. } => "DeleteText",
-        A11yAction::SetCaret(_) => "SetCaret",
-        A11yAction::SetSelection(_, _) => "SetSelection",
-        A11yAction::Custom(_) => "Custom",
-    }
+    variant_name!(action, A11yAction:
+        Press, Toggle, Focus, Select, SetText, SetValue, Increment, Decrement, Expand, Collapse,
+        ShowMenu, ScrollTo, Cancel, InsertText, ReplaceText, DeleteText, SetCaret, SetSelection,
+        Custom,
+    )
 }
 
 impl fmt::Debug for A11yValue {
@@ -156,4 +152,95 @@ impl fmt::Debug for A11yValue {
             ),
         }
     }
+}
+
+impl fmt::Debug for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            // A log of key presses could spell out a password. Menu shortcut letters hide too.
+            Key::Char(_) => f.debug_tuple("Char").field(&Redacted).finish(),
+            named => f.write_str(key_name(*named)),
+        }
+    }
+}
+
+/// `key_name` gives the name of the variant that `key` holds.
+fn key_name(key: Key) -> &'static str {
+    variant_name!(key, Key:
+        Char, Tab, Enter, Escape, Space, Left, Right, Up, Down, Home, End, PageUp, PageDown,
+        Backspace, Delete, Menu, F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+    )
+}
+
+impl fmt::Debug for AppEffect {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AppEffect::Redraw => f.write_str("Redraw"),
+            AppEffect::SetCursor(cursor) => f.debug_tuple("SetCursor").field(cursor).finish(),
+            AppEffect::Clipboard(_) => f.debug_tuple("Clipboard").field(&Redacted).finish(),
+            AppEffect::Announce(announcement) => {
+                f.debug_tuple("Announce").field(announcement).finish()
+            }
+            AppEffect::ShowMenu(spec, at) => {
+                f.debug_tuple("ShowMenu").field(spec).field(at).finish()
+            }
+        }
+    }
+}
+
+impl fmt::Debug for A11yEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use A11yEvent as E;
+        let name = event_name(self);
+        match self {
+            E::TextChanged { id, range, .. } => fmt_typed(f, name, id, Some(range), "inserted"),
+            E::CompositionUpdated { id, range, .. } => fmt_typed(f, name, id, Some(range), "text"),
+            E::CompositionCommitted { id, .. } => fmt_typed(f, name, id, None, "text"),
+            E::ActiveDescendantChanged { container, active } => {
+                fmt_struct(f, name, &[("container", container), ("active", active)])
+            }
+            E::CaretChanged { id, caret } => fmt_struct(f, name, &[("id", id), ("caret", caret)]),
+            E::SelectionTextChanged { id, selection } => {
+                fmt_struct(f, name, &[("id", id), ("selection", selection)])
+            }
+            E::Announcement(announcement) => f.debug_tuple(name).field(announcement).finish(),
+            E::FocusChanged(id)
+            | E::NameChanged(id)
+            | E::ValueChanged(id)
+            | E::StateChanged(id)
+            | E::SelectionChanged(id)
+            | E::Created(id)
+            | E::Destroyed(id)
+            | E::Reordered(id)
+            | E::RowExpanded(id)
+            | E::RowCollapsed(id) => f.debug_tuple(name).field(id).finish(),
+        }
+    }
+}
+
+/// `event_name` gives the name of the variant that `event` holds.
+fn event_name(event: &A11yEvent) -> &'static str {
+    variant_name!(event, A11yEvent:
+        FocusChanged, ActiveDescendantChanged, NameChanged, ValueChanged, StateChanged,
+        SelectionChanged, Created, Destroyed, Reordered, TextChanged, CaretChanged,
+        SelectionTextChanged, CompositionUpdated, CompositionCommitted, RowExpanded, RowCollapsed,
+        Announcement,
+    )
+}
+
+/// `fmt_typed` prints an event that carries typed text in the field `text_field`. It prints `..`
+/// in place of the text, and the range only when the event has one.
+fn fmt_typed(
+    f: &mut fmt::Formatter<'_>,
+    name: &str,
+    id: &NodeId,
+    range: Option<&(usize, usize)>,
+    text_field: &str,
+) -> fmt::Result {
+    let mut out = f.debug_struct(name);
+    out.field("id", id);
+    if let Some(range) = range {
+        out.field("range", range);
+    }
+    out.field(text_field, &Redacted).finish()
 }
