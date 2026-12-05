@@ -16,9 +16,9 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
   the user gives `HttpError::InvalidRequest`, because the server splits the credentials at the
   first colon (RFC 7617).
 - The `Authorization` value lives in a private `Option<Secret>` field apart from
-  `Request::headers`. A second call to `basic_auth` drops the first value, which wipes the value.
-  `basic_auth` never touches `Request::headers`, so a plain `Authorization` header there keeps the
-  request refused.
+  `Request::headers`. A second call to `basic_auth` that succeeds drops the first value, which
+  wipes the value. A call that fails leaves the first value in place. `basic_auth` never touches
+  `Request::headers`, so a plain `Authorization` header there keeps the request refused.
 - `Request` has no `Clone`, so callers can't copy a request's secret. It has no `Debug` either,
   because its path, headers and body may hold private data, such as the descriptors in an
   `importdescriptors` call. A `compile_fail` doctest on `Request` keeps `Debug` out.
@@ -34,9 +34,12 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
   `std::io::BufWriter`, keeps a copy of the head that `exchange` can't wipe. So the stream must
   pass each write straight through, or wipe its own buffer. A TLS stream must wipe its plaintext
   buffers too.
-  One list of parts lays out the head, first to measure the head and then to fill the buffer.
-  `Authorization` goes in last, after `Connection`, so the credentials are the last bytes put into
-  the buffer.
+- One list of parts lays out the head, first to measure the head and then to fill the buffer.
+  `Authorization` is the last field, after `Connection`. Only the line ends that close the head
+  follow the credentials into the buffer.
+- The path, the plain headers and the body are a plain `String` or `Vec`, and nothing wipes them.
+  So `basic_auth` is the one way a secret goes into a request, and a body must never carry a
+  secret.
 - Requests always send `Connection: close` and never chunk a request body. `Content-Length` is sent
   when the body isn't empty or the method expects a body, and omitted on an empty `GET`, `HEAD`,
   `DELETE`, `OPTIONS` or `TRACE` request.

@@ -67,7 +67,8 @@ pub struct Request {
     /// from [`Request::basic_auth`], `Content-Length` when the request carries or expects a body,
     /// and `Connection: close`.
     pub headers: Vec<(String, String)>,
-    /// This is the body, which may be empty.
+    /// This is the body, which may be empty. Nothing wipes the body, so the body must never carry
+    /// a secret.
     pub body: Vec<u8>,
     /// This holds the `Authorization` header's value in a [`Secret`], apart from plain headers, so
     /// credentials never sit in a plain `String` and are wiped on drop.
