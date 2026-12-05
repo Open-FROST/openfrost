@@ -305,6 +305,37 @@ impl Widget for Drawer {
 }
 
 #[test]
+fn a_new_root_ends_the_capture_even_for_a_widget_with_the_same_id() {
+    let id = NodeId::next();
+    let (first, second) = (
+        Rc::new(RefCell::new(Vec::new())),
+        Rc::new(RefCell::new(Vec::new())),
+    );
+    let probe = |points: &Rc<RefCell<Vec<Point>>>| {
+        Column::new().push(PointerProbe::new(id, Size::new(80.0, 32.0), points.clone()))
+    };
+    let mut app = App::new(Box::new(probe(&first)), Theme::light());
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    let at = Point::new(10.0, 10.0);
+    app.handle(Event::MouseDown {
+        at,
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+        clicks: 1,
+    });
+    let _ = app.set_root(Box::new(probe(&second)));
+    app.handle(Event::MouseUp {
+        at,
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+    });
+    assert!(
+        second.borrow().is_empty(),
+        "the new widget got the old press's release"
+    );
+}
+
+#[test]
 fn a_capture_taken_under_an_alias_keeps_its_widget() {
     let key = A11yKey::widget("handle");
     let points = Rc::new(RefCell::new(Vec::new()));

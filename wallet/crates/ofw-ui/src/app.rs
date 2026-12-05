@@ -278,6 +278,10 @@ impl App {
     #[must_use = "the platform applies the effects the new tree queued"]
     pub fn set_root(&mut self, root: Box<dyn Widget>) -> Vec<AppEffect> {
         self.root = root;
+        // The capturing widget left with the old tree, even if a new widget reuses its id.
+        if let Some(capture) = &mut self.pointer_capture {
+            capture.live = false;
+        }
         self.sync_tree()
     }
 
