@@ -20,6 +20,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod body;
 mod field;
 mod line;
 mod request;
@@ -36,9 +37,10 @@ pub use response::Response;
 pub struct Limits {
     /// This is the most bytes the header section may hold, from the status line to the empty line
     /// that ends the section. Skipped interim responses and a chunked body's trailers count
-    /// toward the same total.
+    /// toward the same total. Each section may also hold at most 100 fields.
     pub max_header_bytes: usize,
-    /// This is the most bytes the body may hold, after any chunked framing is removed.
+    /// This is the most bytes the body may take as the body arrives. A chunked body's size lines
+    /// and line ends count too, so a server can't pad the body with tiny chunks.
     pub max_body_bytes: usize,
 }
 
@@ -59,11 +61,13 @@ pub enum HttpError {
     Io(io::Error),
     /// The stream ended before the response was complete.
     UnexpectedEof,
-    /// The response's header section is longer than [`Limits::max_header_bytes`].
+    /// The response's header section is longer than [`Limits::max_header_bytes`], or holds more
+    /// than 100 fields.
     HeaderTooLarge,
     /// The response's body is longer than [`Limits::max_body_bytes`].
     BodyTooLarge,
-    /// The response doesn't start with an HTTP/1.1 or HTTP/1.0 status line.
+    /// The response doesn't start with an HTTP/1.1 or HTTP/1.0 status line, or its status is 101
+    /// Switching Protocols. The client never asks to switch protocols.
     BadStatusLine,
     /// A header isn't valid. A folded line, a length that isn't a plain number, and a transfer
     /// coding other than `chunked` all count as invalid headers.
@@ -76,6 +80,7 @@ pub enum HttpError {
     /// The request can't be sent, because a field would break the request's framing. A line
     /// break in a header, a space in the path, an empty host, and a header the client writes
     /// itself (`Host`, `Content-Length`, `Connection` or `Transfer-Encoding`) are all refused.
+    /// `CONNECT` is refused too, because its response opens a tunnel.
     InvalidRequest,
 }
 
@@ -123,8 +128,8 @@ impl From<io::Error> for HttpError {
 /// ends where the stream ends, so a TLS stream must report a close without TLS's closing message
 /// as an error. Otherwise a cut-short body looks complete.
 ///
-/// Interim responses (1xx) are read and dropped. A response to `HEAD`, and a 204 or 304
-/// response, has no body, whatever length the response gives.
+/// Interim responses (1xx) other than 101 are read and dropped. A response to `HEAD`, and a 204
+/// or 304 response, has no body, whatever length the response gives.
 pub fn exchange<S: Read + Write>(
     stream: &mut S,
     request: &Request,

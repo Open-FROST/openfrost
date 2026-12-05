@@ -2,16 +2,18 @@
 
 use std::io::{BufRead, BufReader, Read};
 
+use crate::body::{read_body, read_chunked};
 use crate::field::{is_field_value, is_token};
 use crate::line::{read_line, strip_cr, Retry};
 use crate::{HttpError, Limits};
 
-/// A chunk-size line holds the size in hex and any extensions, which the client ignores. A longer
-/// line fails as a bad chunk.
-const MAX_CHUNK_LINE: usize = 4096;
+/// A header section, or a chunked body's trailers, may hold at most this many fields. Each field
+/// costs more memory than its bytes on the wire, so the count is limited as well as the bytes.
+const MAX_FIELDS: usize = 100;
 
-/// This is the length of the CRLF that ends each chunk's data.
-const CRLF_LEN: usize = 2;
+/// The client never asks to switch protocols, so a 101 response fails. The bytes after a 101
+/// belong to another protocol (RFC 9110 section 15.2.2).
+const SWITCHING_PROTOCOLS: u16 = 101;
 
 /// A response with either status never carries a body (RFC 9110 sections 15.3.5 and 15.4.5).
 const NO_CONTENT: u16 = 204;
@@ -55,8 +57,10 @@ pub(crate) fn read<S: Read>(
     let mut header_budget = limits.max_header_bytes;
     let head = loop {
         let head = read_head(&mut reader, &mut header_budget)?;
-        if head.status >= 200 {
-            break head;
+        match head.status {
+            SWITCHING_PROTOCOLS => return Err(HttpError::BadStatusLine),
+            100..=199 => {}
+            _ => break head,
         }
     };
     let max_body = limits.max_body_bytes;
@@ -110,7 +114,7 @@ fn parse_status_line(line: &[u8]) -> Result<(bool, u16), HttpError> {
 }
 
 /// This reads header lines up to the empty line that ends the header section.
-fn read_fields<R: BufRead>(
+pub(crate) fn read_fields<R: BufRead>(
     reader: &mut R,
     budget: &mut usize,
 ) -> Result<Vec<(String, String)>, HttpError> {
@@ -119,6 +123,9 @@ fn read_fields<R: BufRead>(
         let line = read_header_line(reader, budget, HttpError::BadHeader)?;
         if line.is_empty() {
             return Ok(fields);
+        }
+        if fields.len() == MAX_FIELDS {
+            return Err(HttpError::HeaderTooLarge);
         }
         fields.push(parse_field(&line)?);
     }
@@ -147,24 +154,25 @@ fn framing(head: &Head, to_head: bool) -> Result<Framing, HttpError> {
     if lengths.len() > 1 || (!lengths.is_empty() && !codings.is_empty()) {
         return Err(HttpError::ConflictingLength);
     }
-    // HTTP/1.0 has no chunked coding, so RFC 9112 section 6.1 calls its framing faulty.
-    let is_chunked = match codings.as_slice() {
-        [] => false,
-        [coding] if coding.eq_ignore_ascii_case("chunked") && !head.is_http_1_0 => true,
-        _ => return Err(HttpError::BadHeader),
-    };
+    // HTTP/1.0 has no transfer codings, so RFC 9112 section 6.1 calls such framing faulty.
+    if head.is_http_1_0 && !codings.is_empty() {
+        return Err(HttpError::BadHeader);
+    }
     let length = lengths
         .first()
         .map(|value| parse_length(value))
         .transpose()?;
+    // A HEAD or 304 response may name the codings a GET would have used (RFC 9112 section 6.1).
+    // A 204 response must name none, but it has no body either, so the client decodes no coding.
     if to_head || head.status == NO_CONTENT || head.status == NOT_MODIFIED {
         return Ok(Framing::Empty);
     }
-    Ok(match (is_chunked, length) {
-        (true, _) => Framing::Chunked,
-        (false, Some(length)) => Framing::Length(length),
-        (false, None) => Framing::UntilClose,
-    })
+    match (codings.as_slice(), length) {
+        ([], Some(length)) => Ok(Framing::Length(length)),
+        ([], None) => Ok(Framing::UntilClose),
+        ([coding], _) if coding.eq_ignore_ascii_case("chunked") => Ok(Framing::Chunked),
+        _ => Err(HttpError::BadHeader),
+    }
 }
 
 /// This gives the value of every header named `name`, in order. Names match in any case.
@@ -183,97 +191,6 @@ fn parse_length(value: &str) -> Result<u64, HttpError> {
         return Err(HttpError::BadHeader);
     }
     value.parse().map_err(|_| HttpError::BadHeader)
-}
-
-/// This reads a chunked body (RFC 9112 section 7.1) onto `body`. Extensions are ignored. The
-/// trailers count toward the header budget and are dropped.
-fn read_chunked<R: BufRead>(
-    reader: &mut R,
-    body: &mut Vec<u8>,
-    header_budget: &mut usize,
-    max_body: usize,
-) -> Result<(), HttpError> {
-    loop {
-        let size = read_chunk_size(reader)?;
-        if size == 0 {
-            read_fields(reader, header_budget)?;
-            return Ok(());
-        }
-        read_body(reader, body, Some(size), max_body)?;
-        let mut budget = CRLF_LEN;
-        let end = read_line(reader, &mut budget)?.and_then(strip_cr);
-        if end != Some(Vec::new()) {
-            return Err(HttpError::BadChunk);
-        }
-    }
-}
-
-/// This reads a chunk-size line such as `1a;name=value` and gives the size.
-fn read_chunk_size<R: BufRead>(reader: &mut R) -> Result<u64, HttpError> {
-    let mut budget = MAX_CHUNK_LINE;
-    let line = read_line(reader, &mut budget)?
-        .and_then(strip_cr)
-        .ok_or(HttpError::BadChunk)?;
-    let digits = line
-        .iter()
-        .take_while(|byte| byte.is_ascii_hexdigit())
-        .count();
-    let (hex, extensions) = line.split_at(digits);
-    let extensions_are_valid = is_field_value(extensions) && {
-        let extensions = extensions.trim_ascii_start();
-        extensions.is_empty() || extensions.starts_with(b";")
-    };
-    if hex.is_empty() || !extensions_are_valid {
-        return Err(HttpError::BadChunk);
-    }
-    hex.iter()
-        .try_fold(0u64, |size, &digit| {
-            let digit = char::from(digit).to_digit(16)?;
-            size.checked_mul(16)?.checked_add(u64::from(digit))
-        })
-        .ok_or(HttpError::BadChunk)
-}
-
-/// This moves `length` bytes from `reader` onto the end of `body`, or every byte up to the end of
-/// the stream when `length` is `None`. A body longer than `limit` fails before the extra bytes
-/// are kept, and a known length over `limit` fails before any byte is read.
-fn read_body<R: BufRead>(
-    reader: &mut R,
-    body: &mut Vec<u8>,
-    length: Option<u64>,
-    limit: usize,
-) -> Result<(), HttpError> {
-    if length.is_some_and(|length| length > (limit - body.len()) as u64) {
-        return Err(HttpError::BodyTooLarge);
-    }
-    let mut left = length;
-    while left != Some(0) {
-        let bytes = reader.fill_buf()?;
-        if bytes.is_empty() {
-            return left.map_or(Ok(()), |_| Err(HttpError::UnexpectedEof));
-        }
-        let count = left.map_or(bytes.len(), |left| {
-            bytes.len().min(usize::try_from(left).unwrap_or(usize::MAX))
-        });
-        if count > limit - body.len() {
-            return Err(HttpError::BodyTooLarge);
-        }
-        reserve(body, count, limit);
-        body.extend_from_slice(&bytes[..count]);
-        reader.consume(count);
-        left = left.map(|left| left - count as u64);
-    }
-    Ok(())
-}
-
-/// This makes room for `extra` more bytes. The buffer doubles like a `Vec`, but never grows past
-/// `limit`, so a body's allocation stays within its limit.
-fn reserve(body: &mut Vec<u8>, extra: usize, limit: usize) {
-    let needed = body.len() + extra;
-    if needed > body.capacity() {
-        let target = needed.max(body.capacity().saturating_mul(2)).min(limit);
-        body.reserve_exact(target - body.len());
-    }
 }
 
 /// This reads one header-section line, which must end in CRLF, and gives the line without its

@@ -78,7 +78,8 @@ surrogates and invalid UTF-8, and keeps each number's text so amounts keep every
 
 `ofw-http` speaks HTTP/1.1 over any stream, one request per connection. It refuses a response
 whose framing two parsers could read in two ways, such as one with both `Content-Length` and
-`Transfer-Encoding`, and it limits both the header section and the body.
+`Transfer-Encoding`, and it limits both the header section and the body, chunk framing
+included.
 
 `ofw-os` holds the wallet's calls into the operating system, declared by hand, and is the one
 wallet crate that may use `unsafe` code. It reads random bytes through `getentropy(2)`. `ofw-ws`

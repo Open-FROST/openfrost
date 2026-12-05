@@ -11,6 +11,10 @@ const OWN_HEADERS: [&str; 4] = ["Host", "Content-Length", "Connection", "Transfe
 
 const AUTHORIZATION: &str = "Authorization";
 
+/// A `CONNECT` response opens a tunnel and has no body, which `exchange` can't express, so the
+/// method is refused.
+const CONNECT: &str = "CONNECT";
+
 /// This is one HTTP/1.1 request.
 ///
 /// `Request` has no `Debug`, so a log can't print the credentials that [`Request::basic_auth`]
@@ -34,7 +38,9 @@ impl Request {
     /// `basic_auth` sets the `Authorization` header for HTTP Basic auth (RFC 7617), and replaces
     /// any earlier `Authorization` header.
     ///
-    /// The server splits the credentials at the first colon, so `user` must hold no colon.
+    /// The server splits the credentials at the first colon, so `user` must hold no colon. A
+    /// colon in `user` moves the split, and the server reads the rest of the name as part of the
+    /// password.
     pub fn basic_auth(&mut self, user: &str, password: &str) {
         let credentials = base64::encode(format!("{user}:{password}").as_bytes());
         self.headers
@@ -70,6 +76,7 @@ impl Request {
                 && !OWN_HEADERS.iter().any(|own| own.eq_ignore_ascii_case(name))
         };
         is_token(self.method.as_bytes())
+            && self.method != CONNECT
             && is_visible_ascii(self.path.as_bytes())
             && is_visible_ascii(self.host.as_bytes())
             && self.headers.iter().all(header_is_sendable)
