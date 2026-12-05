@@ -1,0 +1,59 @@
+# This is the wallet's fuzz workspace. It is separate from the signers' workspace and from the
+# wallet's workspace, so libfuzzer-sys and its dependencies stay out of wallet/Cargo.lock.
+[workspace]
+members = ["."]
+resolver = "2"
+
+[package]
+name = "ofw-fuzz"
+description = "Fuzz targets for the wallet's parsers"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/Open-FROST/openfrost"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+ofw-codec = { path = "../../wallet/crates/ofw-codec" }
+ofw-http = { path = "../../wallet/crates/ofw-http" }
+ofw-json = { path = "../../wallet/crates/ofw-json" }
+ofw-ws = { path = "../../wallet/crates/ofw-ws" }
+
+[[bin]]
+name = "base64_decode"
+path = "fuzz_targets/base64_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hex_decode"
+path = "fuzz_targets/hex_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "json_parse"
+path = "fuzz_targets/json_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http_response"
+path = "fuzz_targets/http_response.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ws_frames"
+path = "fuzz_targets/ws_frames.rs"
+test = false
+doc = false
+bench = false

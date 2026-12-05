@@ -90,3 +90,8 @@ crate. An exemption records a gap in review.
 
 `ofw-raster` is the bottom of the wallet's GUI toolkit. It draws rectangles, paths and coverage
 masks into a buffer of pixels on the CPU, and writes the buffer as a PNG for the snapshot tests.
+
+The wallet's fuzz targets live in a workspace of their own, in `wallet-tools/fuzz/`, excluded from
+the signers' workspace and separate from `wallet/`. That workspace holds `libfuzzer-sys` in its
+own `Cargo.lock` so fuzzing dependencies never enter `wallet/Cargo.lock`, and its targets pull the
+wallet's parser crates as path dependencies.

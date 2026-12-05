@@ -1,0 +1,105 @@
+//! This fuzz target feeds arbitrary bytes as a server's response to a fixed `GET` request through
+//! `ofw_http::exchange` with default limits and checks that parsing never panics, stops reading once
+//! its input ends and keeps every accepted response within the limits.
+
+#![no_main]
+#![forbid(unsafe_code)]
+
+use std::io::{self, Read, Write};
+
+use libfuzzer_sys::fuzz_target;
+use ofw_http::{exchange, HttpError, Limits, Request};
+
+/// This in-memory stream serves a fixed response slice, records how many bytes the client reads
+/// and counts reads after the end of the slice.
+struct ResponseStream<'a> {
+    data: &'a [u8],
+    read_pos: usize,
+    eof_reads: usize,
+    written: usize,
+}
+
+impl<'a> ResponseStream<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self {
+            data,
+            read_pos: 0,
+            eof_reads: 0,
+            written: 0,
+        }
+    }
+}
+
+impl Read for ResponseStream<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        assert!(self.read_pos <= self.data.len());
+        let remaining = &self.data[self.read_pos..];
+        if remaining.is_empty() {
+            self.eof_reads += 1;
+            assert!(
+                self.eof_reads <= 1,
+                "ofw-http kept reading after the stream reached EOF"
+            );
+            return Ok(0);
+        }
+        let count = buf.len().min(remaining.len());
+        buf[..count].copy_from_slice(&remaining[..count]);
+        self.read_pos += count;
+        Ok(count)
+    }
+}
+
+impl Write for ResponseStream<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.written += buf.len();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fuzz_target!(|data: &[u8]| {
+    let request = Request {
+        method: "GET",
+        path: "/".to_owned(),
+        host: "example.com".to_owned(),
+        headers: Vec::new(),
+        body: Vec::new(),
+    };
+    let limits = Limits::default();
+    let mut stream = ResponseStream::new(data);
+
+    let result = exchange(&mut stream, &request, limits);
+    assert!(stream.written > 0);
+    assert!(stream.eof_reads <= 1);
+
+    match result {
+        Ok(response) => {
+            assert!((200..=599).contains(&response.status));
+            assert!(response.headers.len() <= 100);
+            assert!(response.body.len() <= limits.max_body_bytes);
+            assert!(response.body.len() <= stream.read_pos);
+            assert!(response.body.capacity() <= limits.max_body_bytes);
+        }
+        Err(
+            HttpError::UnexpectedEof
+            | HttpError::HeaderTooLarge
+            | HttpError::BodyTooLarge
+            | HttpError::BadStatusLine
+            | HttpError::BadHeader
+            | HttpError::ConflictingLength
+            | HttpError::BadChunk,
+        ) => {}
+        Err(HttpError::InvalidRequest) => {
+            panic!("exchange refused the fixed GET request");
+        }
+        Err(HttpError::Io(error)) => {
+            panic!("exchange returned an I/O error on an infallible stream: {error}");
+        }
+    }
+});
