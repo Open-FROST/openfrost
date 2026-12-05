@@ -4,6 +4,7 @@
 
 pub mod box_widget;
 pub mod button;
+pub mod event_widgets;
 pub mod field;
 pub mod focus_widgets;
 pub mod list;
@@ -12,6 +13,7 @@ pub mod probe;
 
 pub use box_widget::TestBox;
 pub use button::TestButton;
+pub use event_widgets::{BackgroundComposite, ComboAndNanWidget, ImeCancelField, ReparentWidget};
 pub use field::TestField;
 pub use focus_widgets::{
     GhostFocusable, MenuKeyWidget, NonFocusableClaimant, PermissiveDisabled, UnlockButton,

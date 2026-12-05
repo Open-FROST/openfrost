@@ -5,9 +5,11 @@ use std::collections::{HashMap, HashSet};
 use crate::access::{A11yNode, A11ySnapshot};
 use crate::access_diff_text::diff_text;
 use crate::access_id::NodeId;
-use crate::access_role::A11yValue;
+use crate::access_role::{A11yValue, Role};
 use crate::access_state::States;
+use crate::access_text::TextInfo;
 use crate::access_tree::A11yEvent;
+use crate::geometry::Rect;
 
 pub(crate) struct DiffResult {
     pub(crate) changed: bool,
@@ -23,17 +25,18 @@ pub(crate) fn diff_snapshots(
     let prev_map = node_map(prev);
     let next_map = node_map(next);
     let mut events = Vec::new();
-    let destroyed = collect_destroyed(prev, &next_map, &mut events);
-    collect_created(next, &prev_map, &mut events);
+    let destroyed = collect_destroyed(prev, &next_map, &explicit, &mut events);
+    collect_created(next, &prev_map, &explicit, &mut events);
     for node in &next.nodes {
         if let Some(old) = prev_map.get(&node.id) {
-            diff_node(old, node, &next_map, &explicit, &mut events);
+            diff_node(old, node, &prev_map, &next_map, &explicit, &mut events);
         }
     }
-    push_focus_event(prev.focus, next.focus, &mut events);
+    push_focus_event(prev, next, &next_map, &explicit, &mut events);
+    push_active_descendant_event(prev, next, &explicit, &mut events);
     events.extend(explicit);
     let changed = !events.is_empty()
-        || prev.nodes != next.nodes
+        || !nodes_equal(&prev.nodes, &next.nodes)
         || prev.focus != next.focus
         || prev.active_descendant != next.active_descendant;
     DiffResult {
@@ -43,10 +46,65 @@ pub(crate) fn diff_snapshots(
     }
 }
 
-fn push_focus_event(prev: Option<NodeId>, next: Option<NodeId>, events: &mut Vec<A11yEvent>) {
-    if prev != next {
-        if let Some(focus_id) = next {
-            events.push(A11yEvent::FocusChanged(focus_id));
+fn push_unique(events: &mut Vec<A11yEvent>, explicit: &[A11yEvent], event: A11yEvent) {
+    if !explicit.contains(&event) && !events.contains(&event) {
+        events.push(event);
+    }
+}
+
+fn push_focus_event(
+    prev: &A11ySnapshot,
+    next: &A11ySnapshot,
+    next_map: &HashMap<NodeId, &A11yNode>,
+    explicit: &[A11yEvent],
+    events: &mut Vec<A11yEvent>,
+) {
+    if prev.focus == next.focus {
+        return;
+    }
+    match next.focus {
+        Some(focus_id) => push_unique(events, explicit, A11yEvent::FocusChanged(focus_id)),
+        None => {
+            if let Some(old_id) = prev.focus {
+                if next_map.contains_key(&old_id) {
+                    push_unique(events, explicit, A11yEvent::StateChanged(old_id));
+                }
+            }
+            push_unique(events, explicit, A11yEvent::FocusChanged(next.root));
+        }
+    }
+}
+
+fn push_active_descendant_event(
+    prev: &A11ySnapshot,
+    next: &A11ySnapshot,
+    explicit: &[A11yEvent],
+    events: &mut Vec<A11yEvent>,
+) {
+    let prev_pair = prev.focus.zip(prev.active_descendant);
+    let next_pair = next.focus.zip(next.active_descendant);
+    if prev_pair == next_pair {
+        return;
+    }
+    if let Some((container, active)) = next_pair {
+        push_unique(
+            events,
+            explicit,
+            A11yEvent::ActiveDescendantChanged {
+                container,
+                active: Some(active),
+            },
+        );
+    } else if let Some((old_container, _)) = prev_pair {
+        if next.focus == Some(old_container) || next.focus.is_none() {
+            push_unique(
+                events,
+                explicit,
+                A11yEvent::ActiveDescendantChanged {
+                    container: old_container,
+                    active: None,
+                },
+            );
         }
     }
 }
@@ -58,13 +116,14 @@ fn node_map(snapshot: &A11ySnapshot) -> HashMap<NodeId, &A11yNode> {
 fn collect_destroyed(
     prev: &A11ySnapshot,
     next_map: &HashMap<NodeId, &A11yNode>,
+    explicit: &[A11yEvent],
     events: &mut Vec<A11yEvent>,
 ) -> Vec<NodeId> {
     let mut destroyed = Vec::new();
     for node in &prev.nodes {
         if !next_map.contains_key(&node.id) {
             destroyed.push(node.id);
-            events.push(A11yEvent::Destroyed(node.id));
+            push_unique(events, explicit, A11yEvent::Destroyed(node.id));
         }
     }
     destroyed
@@ -73,11 +132,12 @@ fn collect_destroyed(
 fn collect_created(
     next: &A11ySnapshot,
     prev_map: &HashMap<NodeId, &A11yNode>,
+    explicit: &[A11yEvent],
     events: &mut Vec<A11yEvent>,
 ) {
     for node in &next.nodes {
         if !prev_map.contains_key(&node.id) {
-            events.push(A11yEvent::Created(node.id));
+            push_unique(events, explicit, A11yEvent::Created(node.id));
         }
     }
 }
@@ -85,43 +145,47 @@ fn collect_created(
 fn diff_node(
     old: &A11yNode,
     new: &A11yNode,
+    prev_map: &HashMap<NodeId, &A11yNode>,
     next_map: &HashMap<NodeId, &A11yNode>,
     explicit: &[A11yEvent],
     events: &mut Vec<A11yEvent>,
 ) {
     if old.name != new.name {
-        events.push(A11yEvent::NameChanged(new.id));
+        push_unique(events, explicit, A11yEvent::NameChanged(new.id));
     }
     if !values_equal(&old.value, &new.value) {
-        events.push(A11yEvent::ValueChanged(new.id));
+        push_unique(events, explicit, A11yEvent::ValueChanged(new.id));
     }
-    diff_states(old.id, old.states, new.states, events);
-    if surviving_reordered(&old.children, &new.children, next_map) {
-        events.push(A11yEvent::Reordered(new.id));
-    }
-    if old.relations.active_descendant != new.relations.active_descendant {
-        events.push(A11yEvent::ActiveDescendantChanged {
-            container: new.id,
-            active: new.relations.active_descendant,
-        });
+    diff_states(old.id, new.role, old.states, new.states, explicit, events);
+    if surviving_reordered(&old.children, &new.children, prev_map, next_map) {
+        push_unique(events, explicit, A11yEvent::Reordered(new.id));
     }
     if let (Some(old_text), Some(new_text)) = (&old.text, &new.text) {
         diff_text(new.id, old_text, new_text, explicit, events);
     }
 }
 
-fn diff_states(id: NodeId, old: States, new: States, events: &mut Vec<A11yEvent>) {
+fn diff_states(
+    id: NodeId,
+    role: Role,
+    old: States,
+    new: States,
+    explicit: &[A11yEvent],
+    events: &mut Vec<A11yEvent>,
+) {
     if without_focus(old) != without_focus(new) {
-        events.push(A11yEvent::StateChanged(id));
+        push_unique(events, explicit, A11yEvent::StateChanged(id));
     }
     if old.contains(States::SELECTED) != new.contains(States::SELECTED) {
-        events.push(A11yEvent::SelectionChanged(id));
+        push_unique(events, explicit, A11yEvent::SelectionChanged(id));
     }
-    if !old.contains(States::EXPANDED) && new.contains(States::EXPANDED) {
-        events.push(A11yEvent::RowExpanded(id));
-    }
-    if old.contains(States::EXPANDED) && !new.contains(States::EXPANDED) {
-        events.push(A11yEvent::RowCollapsed(id));
+    if role == Role::Row {
+        if !old.contains(States::EXPANDED) && new.contains(States::EXPANDED) {
+            push_unique(events, explicit, A11yEvent::RowExpanded(id));
+        }
+        if old.contains(States::EXPANDED) && !new.contains(States::EXPANDED) {
+            push_unique(events, explicit, A11yEvent::RowCollapsed(id));
+        }
     }
 }
 
@@ -133,20 +197,88 @@ fn without_focus(mut states: States) -> States {
 fn surviving_reordered(
     old_children: &[NodeId],
     new_children: &[NodeId],
+    prev_map: &HashMap<NodeId, &A11yNode>,
     next_map: &HashMap<NodeId, &A11yNode>,
 ) -> bool {
     let old_set: HashSet<NodeId> = old_children.iter().copied().collect();
-    let old_surviving: Vec<NodeId> = old_children
+    let new_set: HashSet<NodeId> = new_children.iter().copied().collect();
+    let moved_out = old_children
+        .iter()
+        .any(|id| next_map.contains_key(id) && !new_set.contains(id));
+    let moved_in = new_children
+        .iter()
+        .any(|id| prev_map.contains_key(id) && !old_set.contains(id));
+    if moved_out || moved_in {
+        return true;
+    }
+    let old_kept: Vec<NodeId> = old_children
         .iter()
         .copied()
-        .filter(|id| next_map.contains_key(id))
+        .filter(|id| new_set.contains(id))
         .collect();
-    let new_surviving: Vec<NodeId> = new_children
+    let new_kept: Vec<NodeId> = new_children
         .iter()
         .copied()
         .filter(|id| old_set.contains(id))
         .collect();
-    old_surviving.len() > 1 && old_surviving != new_surviving
+    old_kept != new_kept
+}
+
+fn nodes_equal(a: &[A11yNode], b: &[A11yNode]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| node_equal(x, y))
+}
+
+fn node_equal(a: &A11yNode, b: &A11yNode) -> bool {
+    a.id == b.id
+        && a.parent == b.parent
+        && a.children == b.children
+        && a.role == b.role
+        && a.name == b.name
+        && a.description == b.description
+        && values_equal(&a.value, &b.value)
+        && a.states == b.states
+        && a.actions == b.actions
+        && a.relations == b.relations
+        && rect_equal(a.bounds, b.bounds)
+        && opt_rect_equal(a.clip, b.clip)
+        && opt_text_equal(&a.text, &b.text)
+        && a.set_info == b.set_info
+        && a.table_info == b.table_info
+        && a.live == b.live
+}
+
+fn rect_equal(a: Rect, b: Rect) -> bool {
+    a.x.to_bits() == b.x.to_bits()
+        && a.y.to_bits() == b.y.to_bits()
+        && a.w.to_bits() == b.w.to_bits()
+        && a.h.to_bits() == b.h.to_bits()
+}
+
+fn opt_rect_equal(a: Option<Rect>, b: Option<Rect>) -> bool {
+    match (a, b) {
+        (Some(x), Some(y)) => rect_equal(x, y),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn opt_text_equal(a: &Option<TextInfo>, b: &Option<TextInfo>) -> bool {
+    match (a, b) {
+        (Some(x), Some(y)) => {
+            x.value == y.value
+                && x.selection == y.selection
+                && x.caret == y.caret
+                && x.marked_range == y.marked_range
+                && x.attributes == y.attributes
+                && x.char_bounds.len() == y.char_bounds.len()
+                && x.char_bounds
+                    .iter()
+                    .zip(&y.char_bounds)
+                    .all(|(r1, r2)| rect_equal(*r1, *r2))
+        }
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 fn values_equal(a: &Option<A11yValue>, b: &Option<A11yValue>) -> bool {

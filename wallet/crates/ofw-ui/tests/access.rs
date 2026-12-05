@@ -98,40 +98,35 @@ fn revision_increments_on_semantic_changes_and_holds_steady_on_noop() {
 }
 
 fn assert_list_mutations(app: &mut App, list_id: NodeId) {
+    let _ = app.take_a11y_events();
     app.handle(key_down(Key::Space));
     assert!(app
-        .a11y_snapshot()
-        .events
+        .take_a11y_events()
         .iter()
         .any(|e| matches!(e, A11yEvent::SelectionChanged(_))));
     app.handle(key_down(Key::Right));
     assert!(app
-        .a11y_snapshot()
-        .events
+        .take_a11y_events()
         .iter()
         .any(|e| matches!(e, A11yEvent::RowExpanded(_))));
     app.handle(key_down(Key::Left));
     assert!(app
-        .a11y_snapshot()
-        .events
+        .take_a11y_events()
         .iter()
         .any(|e| matches!(e, A11yEvent::RowCollapsed(_))));
     app.handle(key_down(Key::Char('n')));
     assert!(app
-        .a11y_snapshot()
-        .events
+        .take_a11y_events()
         .iter()
         .any(|e| matches!(e, A11yEvent::NameChanged(_))));
     app.handle(key_down(Key::Char('r')));
     assert!(app
-        .a11y_snapshot()
-        .events
+        .take_a11y_events()
         .iter()
         .any(|e| matches!(e, A11yEvent::Reordered(id) if *id == list_id)));
     app.handle(key_down(Key::Char('d')));
     assert!(app
-        .a11y_snapshot()
-        .events
+        .take_a11y_events()
         .iter()
         .any(|e| matches!(e, A11yEvent::Destroyed(_))));
 }
@@ -177,7 +172,7 @@ fn perform_a11y_dispatches_press_focus_and_rejects_disabled() {
     assert_eq!(
         app.perform_a11y(ro, A11yAction::SetText, Some(A11yValue::Text("x".into())))
             .0,
-        A11yResult::Unsupported
+        A11yResult::Rejected
     );
 }
 
@@ -206,11 +201,19 @@ fn perform_a11y_edits_text_and_emits_ime_composition_events() {
         .0,
         A11yResult::Handled
     );
+    assert!(app.a11y_snapshot().events.iter().any(|e| matches!(
+        e,
+        A11yEvent::TextChanged { id, range, inserted }
+            if *id == field && *range == (0, 0) && inserted == "₿10"
+    )));
+    assert!(app.a11y_snapshot().events.iter().any(|e| matches!(
+        e,
+        A11yEvent::CaretChanged { id, caret } if *id == field && *caret == 3
+    )));
     assert!(app
         .a11y_snapshot()
         .events
-        .iter()
-        .any(|e| matches!(e, A11yEvent::TextChanged { id, .. } if *id == field)));
+        .contains(&A11yEvent::ValueChanged(field)));
     assert_eq!(
         app.perform_a11y(
             field,
@@ -223,6 +226,11 @@ fn perform_a11y_edits_text_and_emits_ime_composition_events() {
         .0,
         A11yResult::Handled
     );
+    assert!(app.a11y_snapshot().events.iter().any(|e| matches!(
+        e,
+        A11yEvent::TextChanged { id, range, inserted }
+            if *id == field && *range == (1, 1) && inserted == "2"
+    )));
     assert_eq!(
         app.perform_a11y(
             field,
@@ -235,11 +243,21 @@ fn perform_a11y_edits_text_and_emits_ime_composition_events() {
         .0,
         A11yResult::Handled
     );
+    assert!(app.a11y_snapshot().events.iter().any(|e| matches!(
+        e,
+        A11yEvent::TextChanged { id, range, inserted }
+            if *id == field && *range == (1, 3) && inserted == "5"
+    )));
     assert_eq!(
         app.perform_a11y(field, A11yAction::DeleteText { range: (1, 2) }, None)
             .0,
         A11yResult::Handled
     );
+    assert!(app.a11y_snapshot().events.iter().any(|e| matches!(
+        e,
+        A11yEvent::TextChanged { id, range, inserted }
+            if *id == field && *range == (1, 2) && inserted.is_empty()
+    )));
     assert_eq!(
         app.a11y_snapshot()
             .node(field)
@@ -255,6 +273,11 @@ fn perform_a11y_edits_text_and_emits_ime_composition_events() {
             .0,
         A11yResult::Handled
     );
+    assert!(app.a11y_snapshot().events.iter().any(|e| matches!(
+        e,
+        A11yEvent::SelectionTextChanged { id, selection }
+            if *id == field && *selection == (0, 2)
+    )));
     app.handle(Event::ImePreedit {
         text: "ni".into(),
         caret: 2,

@@ -89,6 +89,10 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   and `range_bounds`, `TableInfo`, `SetInfo` and `LiveRegion`.
 - **Snapshots.** `App::a11y_snapshot` returns the latest immutable `A11ySnapshot` with a
   monotonic `revision` that advances on any semantic change and stays unchanged on no-op events.
+  Pending events accumulate across snapshot revisions until `App::take_a11y_events` drains them
+  after bridge delivery. `App::with_title` and `App::set_title` publish title changes through the
+  same revision and event path, clearing focus notifies both the unfocused node and the window, and
+  reparenting a surviving node emits `Reordered` on both affected containers.
   `A11ySnapshot::validate` checks links, cycles, relations, custom action names, disabled and
   inaccessible action stripping, focus consistency and range bounds. `A11ySnapshot::to_json`
   writes canonical indented JSON, and `A11ySnapshot::dump` prints a concise indented tree.

@@ -158,11 +158,11 @@ pub(crate) fn check_a11y_gate(
     if node.states.contains(States::DISABLED) || node.states.contains(States::INACCESSIBLE) {
         return Some(A11yResult::Rejected);
     }
+    if is_text_mutation(action) && node.states.contains(States::READ_ONLY) && node.text.is_some() {
+        return Some(A11yResult::Rejected);
+    }
     if !node.actions.supports(action) && !is_text_selection(node, action) {
         return Some(A11yResult::Unsupported);
-    }
-    if is_text_mutation(action) && node.states.contains(States::READ_ONLY) {
-        return Some(A11yResult::Rejected);
     }
     None
 }

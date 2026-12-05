@@ -86,11 +86,16 @@ impl App {
         }
     }
 
-    /// `with_title` sets the root window accessible name and refreshes the snapshot.
+    /// `with_title` sets the root window accessible name and publishes the change.
     pub fn with_title(mut self, title: impl Into<String>) -> App {
-        self.title = title.into();
-        self.snapshot = self.build_current_snapshot(self.snapshot.revision);
+        self.set_title(title);
         self
+    }
+
+    /// `set_title` updates the root window accessible name and publishes any semantic change.
+    pub fn set_title(&mut self, title: impl Into<String>) {
+        self.title = title.into();
+        self.publish_a11y(Vec::new());
     }
 
     /// `resize` updates the logical viewport `size` and display `scale`, re-laying out the tree.
@@ -167,6 +172,11 @@ impl App {
     /// `a11y_snapshot` returns the latest immutably published accessibility tree snapshot.
     pub fn a11y_snapshot(&self) -> A11ySnapshot {
         self.snapshot.clone()
+    }
+
+    /// `take_a11y_events` drains pending accessibility events after bridge delivery.
+    pub fn take_a11y_events(&mut self) -> Vec<A11yEvent> {
+        std::mem::take(&mut self.snapshot.events)
     }
 
     /// `perform_a11y` dispatches an accessibility action through the widget command path.
@@ -344,14 +354,6 @@ impl App {
         )
     }
 
-    fn build_current_snapshot(&mut self, revision: u64) -> A11ySnapshot {
-        let mut next = self.build_raw_next(revision);
-        let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
-        let _ = self.focus.reconcile(&order);
-        apply_focus_to_snapshot(&mut next, self.focus.current());
-        next
-    }
-
     fn publish_a11y(&mut self, explicit: Vec<A11yEvent>) {
         let _ = self.publish_with_focus(explicit, None);
     }
@@ -387,7 +389,9 @@ impl App {
         for id in diff.destroyed {
             self.id_map.retire(id);
         }
-        next.events = diff.events;
+        let mut pending = std::mem::take(&mut self.snapshot.events);
+        pending.extend(diff.events);
+        next.events = pending;
         self.snapshot = next;
         focus_changed
     }

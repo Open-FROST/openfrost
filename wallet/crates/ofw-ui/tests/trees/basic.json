@@ -1,5 +1,5 @@
 {
-  "revision": 3,
+  "revision": 4,
   "root": 1,
   "focus": 3,
   "active_descendant": null,
@@ -100,6 +100,10 @@
     }
   ],
   "events": [
+    {
+      "kind": "name_changed",
+      "id": 1
+    },
     {
       "kind": "focus_changed",
       "id": 3

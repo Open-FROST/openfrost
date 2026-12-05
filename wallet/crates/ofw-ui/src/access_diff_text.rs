@@ -12,9 +12,9 @@ pub(crate) fn diff_text(
     explicit: &[A11yEvent],
     events: &mut Vec<A11yEvent>,
 ) {
-    let text_edit = diff_text_value(id, old, new, explicit, events);
+    diff_text_value(id, old, new, explicit, events);
     diff_caret_and_selection(id, old, new, explicit, events);
-    diff_composition(id, old, new, text_edit, explicit, events);
+    diff_composition(id, old, new, explicit, events);
 }
 
 fn diff_text_value(
@@ -23,9 +23,9 @@ fn diff_text_value(
     new: &TextInfo,
     explicit: &[A11yEvent],
     events: &mut Vec<A11yEvent>,
-) -> Option<String> {
+) {
     if old.value == new.value {
-        return None;
+        return;
     }
     let (range, inserted) = scalar_diff(&old.value, &new.value);
     if !has_explicit(explicit, id, |ev| {
@@ -34,10 +34,9 @@ fn diff_text_value(
         events.push(A11yEvent::TextChanged {
             id,
             range,
-            inserted: inserted.clone(),
+            inserted,
         });
     }
-    Some(inserted)
 }
 
 fn diff_caret_and_selection(
@@ -73,7 +72,6 @@ fn diff_composition(
     id: NodeId,
     old: &TextInfo,
     new: &TextInfo,
-    text_edit: Option<String>,
     explicit: &[A11yEvent],
     events: &mut Vec<A11yEvent>,
 ) {
@@ -90,26 +88,28 @@ fn diff_composition(
         if !has_explicit(explicit, id, |ev| {
             matches!(ev, A11yEvent::CompositionCommitted { .. })
         }) {
-            let text = committed_slice(old, new, old_range, text_edit);
-            events.push(A11yEvent::CompositionCommitted { id, text });
+            if let Some(text) = committed_slice(old, new, old_range) {
+                events.push(A11yEvent::CompositionCommitted { id, text });
+            }
         }
     }
 }
 
-fn committed_slice(
-    old: &TextInfo,
-    new: &TextInfo,
-    old_range: (usize, usize),
-    fallback: Option<String>,
-) -> String {
+fn committed_slice(old: &TextInfo, new: &TextInfo, old_range: (usize, usize)) -> Option<String> {
+    let old_prefix = old.slice((0, old_range.0))?;
+    let old_suffix = old.slice((old_range.1, old.scalar_len()))?;
     let tail = old.scalar_len().saturating_sub(old_range.1);
     let new_len = new.scalar_len();
-    if new_len >= old_range.0 + tail {
-        if let Some(slice) = new.slice((old_range.0, new_len - tail)) {
-            return slice.to_string();
-        }
+    if new_len < old_range.0 + tail {
+        return None;
     }
-    fallback.unwrap_or_default()
+    let new_prefix = new.slice((0, old_range.0))?;
+    let new_suffix = new.slice((new_len - tail, new_len))?;
+    if new_prefix != old_prefix || new_suffix != old_suffix {
+        return None;
+    }
+    let committed = new.slice((old_range.0, new_len - tail))?;
+    (!committed.is_empty()).then(|| committed.to_string())
 }
 
 fn has_explicit(explicit: &[A11yEvent], target: NodeId, pred: impl Fn(&A11yEvent) -> bool) -> bool {
