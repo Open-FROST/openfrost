@@ -193,10 +193,16 @@ impl NodeIdMap {
         if let Some(&alias) = self.retired_aliases.get(&raw) {
             return alias;
         }
-        if self.retired.contains_key(&raw) {
+        if let Some(key) = self.retired.get(&raw).cloned() {
             let fresh = self.allocate_fresh();
             self.retired_aliases.insert(raw, fresh);
             self.alias_reverse.insert(fresh, raw);
+            // The key follows its widget onto the alias, so a rebuild through the key keeps the
+            // identity the bridge already holds.
+            if let Some(key) = key.filter(|k| !self.active.contains_key(k)) {
+                self.active.insert(key.clone(), fresh);
+                self.reverse.insert(fresh, key);
+            }
             return fresh;
         }
         if let Some(key) = self.released_reverse.remove(&raw) {

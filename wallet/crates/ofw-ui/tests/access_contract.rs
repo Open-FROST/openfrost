@@ -87,6 +87,11 @@ fn explicit_events_from_a_returning_widget_name_its_live_alias() {
     let snap = app.a11y_snapshot();
     assert_eq!(snap.events, vec![A11yEvent::StateChanged(live)]);
     assert_bridge_contract(&snap);
+    assert_eq!(
+        app.id_for_key(A11yKey::widget("ping")),
+        live,
+        "a rebuild through the key keeps the published identity"
+    );
 }
 
 #[test]
