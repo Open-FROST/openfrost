@@ -7,5 +7,6 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+ofw-codec = { path = "../ofw-codec" }
 ofw-os = { path = "../ofw-os" }
 sha1 = { version = "0.10.7", default-features = false }

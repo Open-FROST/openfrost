@@ -15,8 +15,6 @@ const KEY_BYTES: usize = 16;
 const MAX_HEAD: usize = 64 * 1024;
 /// A blank line ends the response head.
 const END_OF_HEAD: &[u8] = b"\r\n\r\n";
-/// This is the standard base64 alphabet (RFC 4648 section 4).
-const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// `accept_key` is the `Sec-WebSocket-Accept` a server must send for the client's `key`.
 ///
@@ -26,7 +24,7 @@ pub fn accept_key(key: &str) -> String {
         .chain_update(key)
         .chain_update(ACCEPT_GUID)
         .finalize();
-    base64(&digest)
+    ofw_codec::base64::encode(&digest)
 }
 
 /// `connect` runs the opening handshake over `stream`, and gives the connection.
@@ -55,7 +53,7 @@ pub fn connect<S: Read + Write>(
     check_target(host, path)?;
     let mut nonce = [0; KEY_BYTES];
     ofw_os::random_bytes(&mut nonce).map_err(WsError::Io)?;
-    let key = base64(&nonce);
+    let key = ofw_codec::base64::encode(&nonce);
     let request = format!(
         "GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
          Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
@@ -223,23 +221,4 @@ fn is_field_byte(byte: u8) -> bool {
 /// replaced.
 fn shown(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
-}
-
-/// `base64` encodes `bytes` in standard, padded base64 (RFC 4648 section 4).
-fn base64(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let group = chunk.iter().enumerate().fold(0u32, |group, (at, &byte)| {
-            group | (u32::from(byte) << (16 - 8 * at))
-        });
-        for at in 0..4 {
-            if at <= chunk.len() {
-                let sextet = (group >> (18 - 6 * at)) & 0x3f;
-                text.push(char::from(BASE64[sextet as usize]));
-            } else {
-                text.push('=');
-            }
-        }
-    }
-    text
 }

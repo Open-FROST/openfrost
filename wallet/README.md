@@ -97,8 +97,9 @@ and `check.sh` fails on a crate in `Cargo.lock` with no such record.
    fails, it suggests full or delta reviews that would close the gaps and leaves `imports.lock`
    unchanged. It updates `imports.lock` when vetting passes.
 7. Record each completed review with `cargo vet certify`, with a note that says what the review
-   covered. This command also fetches imported audits and updates `imports.lock` once vetting
-   passes. It records the reviewer's audit and removes exemptions the audit makes unnecessary.
+   covered. This command also fetches imported audits and can update `imports.lock` as it
+   records the audit, even if other crates still need review. It removes exemptions the audit
+   makes unnecessary. Run `cargo vet` again to check that coverage passes before the offline checks.
 8. Run `./check.sh`.
 
 An update follows the same steps, and the review covers the diff in `vendor/`.
