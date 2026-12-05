@@ -9,7 +9,7 @@ those protocols. This page lists every doc by the reader it serves.
 
 These docs are for people who use or test a signer.
 
-- [try-it.md](try-it.md) tells you what works today and how to try the code.
+- [try-it.md](try-it.md) tells you what works and how to try the code.
 - [compatibility.md](compatibility.md) lists what works with Frostsnap devices and the Frostsnap
   app, and the reason for each case.
 - [glossary.md](glossary.md) defines the terms, such as share, signer and device password.
@@ -81,7 +81,7 @@ These docs are for anyone who sends a change or a report.
 These docs are for developers who work on this repository's code.
 
 - [setup.md](setup.md) tells you how to build and test the workspace.
-- [roadmap.md](roadmap.md) gives what is done, the planned work and the known limits.
+- [roadmap.md](roadmap.md) gives the merged work, the planned work and the known limits.
 - [decisions.md](decisions.md) records the reasons behind the design.
 - The READMEs of [signer-core](../crates/signer-core/README.md),
   [signer-desktop](../crates/signer-desktop/README.md) and

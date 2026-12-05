@@ -5,7 +5,7 @@
 You need Rust 1.95.0 on macOS or Linux. `rust-toolchain.toml` pins that version, so `rustup`
 installs it on the first build.
 
-The first build also needs network access. Cargo fetches `frostsnap_core`, `frostsnap_comms`,
+The first build needs network access. Cargo fetches `frostsnap_core`, `frostsnap_comms`,
 `frost_backup` and `frostsnap_coordinator` from branch `third-party-signers` of
 `ostermayer/frostsnap`, pinned at `ebb5996`. That branch holds the code of
 [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696). OpenFROST keeps its fixes in
@@ -45,7 +45,7 @@ cargo run -p signer-desktop
 
 ## Laptop
 
-The laptop signer is parked and isn't for real funds. Run it with this command.
+OpenFROST parked the laptop signer, and it isn't for real funds. Run it with this command.
 
 ```sh
 cargo run --release -p signer-laptop

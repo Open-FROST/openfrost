@@ -58,7 +58,7 @@ and the wallet's own toolkit, `ofw-ui`, in a dedicated Linux image.
 - The kernel has no network drivers, including Wi-Fi, Bluetooth, Ethernet and USB networking.
 - The image boots straight into the signer, full-screen on DRM/KMS with no window system.
 - The laptop's TPM 2.0 seals the share to the measured boot of the exact image, through PCRs. It
-  also binds the share to a PIN, with TPM lockout. Without a TPM, the signer shows Standard
+  also binds the share to a PIN, with TPM lockout. A laptop without a TPM gets Standard
   assurance.
 - The sealed state lives on the USB stick. The signer doesn't touch the internal disk, unless the
   user installs the signer on that disk.
@@ -112,18 +112,18 @@ and the tree schema.
   nonces. The signer can't move to fresh streams alone, because empty slots leave the app with
   stale public nonces, and signatures break. The fix belongs in the pinned fork, as
   [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks. Two ignored tests in
-  `crates/signer-core/tests/nonce_safety.rs` show the problem. Until the fix, never restore or copy
-  a state directory.
+  `crates/signer-core/tests/nonce_safety.rs` show the problem. Never restore or copy a state
+  directory before the fix lands.
 - **The desktop signer can't reach the Frostsnap app.**
   [modules/signer-desktop.md](modules/signer-desktop.md) gives the reason.
 - **The signer executables run on Unix only.** The state directory fsyncs directories, and the
-  development signer uses a pseudo-terminal. Phone support is planned work.
+  development signer uses a pseudo-terminal. OpenFROST plans phone support separately.
 - **Old development state doesn't open.** The state directory format went to version 2 for the
   board check. Make development state from phase 2a again.
 
 ## Parked
 
-The egui laptop app is parked. Its code stays in the repository and still builds and tests, but
+OpenFROST parked the egui laptop app. Its code stays in the repository and still builds and tests, but
 it isn't for real funds. OpenFROST plans no more work on the app. The laptop signer returns as
 [OpenFROST Signer OS](#signer-os). The egui library copies secrets that the signer can't wipe.
 Phones already have security chips, screens and cameras, and many people already own a phone.
@@ -141,7 +141,7 @@ envelope (phase 8b) and the shared QR codec (phase 8c) continue for the phones a
 - If the Frostsnap app stops reading for 10 seconds in a session, the signer starts over. It then
   waits for the app's magic bytes, while the app waits for a reply. The connection
   stalls until the app reconnects, after a replug or a restart of the app. The fix is a timeout in
-  the app. Until the fix, the signer never adds a frame to a half-written frame.
+  the app. Meanwhile, the signer never adds a frame to a half-written frame.
 - The laptop signer builds and passes its tests on macOS and Linux. OpenFROST dropped Windows
   support.
 - The laptop signer doesn't check for a network (decision 15). The user takes the laptop offline,

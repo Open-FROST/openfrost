@@ -1,12 +1,12 @@
 # Threat model
 
-FROST splits one Bitcoin key across *n* signers, so that any *t* of them can sign. This page says what FROST protects you from and what it leaves open. It also says why the manufacturers of your signers matter as much as their number.
+FROST splits one Bitcoin key across *n* signers, so that any *t* of them can sign. This page says what FROST protects you from and what it leaves open. It explains why the manufacturers of your signers matter as much as their number.
 
 ## Summary
 
 - Fewer than *t* bad signers can't steal, even with help from a bad wallet app.
 - *t* or more bad signers can steal the whole wallet.
-- A signer is only as trustworthy as its manufacturer's firmware. If one manufacturer's firmware runs on *t* of your signers, one bad release from that manufacturer can take everything at once. The cause could be a stolen signing key, an insider, a compromised supply chain or a serious bug. More signers from the same manufacturer don't help.
+- A signer is only as trustworthy as its manufacturer's firmware. One bad release from a manufacturer on *t* of your signers can take everything at once. The cause could be a stolen signing key, an insider, a compromised supply chain or a serious bug. More signers from the same manufacturer don't help.
 
 So **no single manufacturer should run on *t* or more of your signers.**
 
@@ -60,7 +60,7 @@ The [Signer Protocol](protocol.md) sets these requirements. [manufacturers.md](m
 - **Never use a nonce twice.** Save nonce state before any signature share leaves the signer, and never go back to an earlier nonce ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)).
 - **Stay safe against a bad wallet app.** A signer never relies on the wallet app for its own safety.
 
-OpenFROST also recommends these practices to every manufacturer.
+OpenFROST recommends these practices to every manufacturer.
 
 - Sign firmware updates, and have the user confirm each update on the signer.
 - Publish the source and make builds reproducible, so anyone can check that the firmware matches the source.

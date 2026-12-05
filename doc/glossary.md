@@ -24,21 +24,21 @@ Keygen encrypts the signer's share to this key. An erase gives the next signer a
 need a device password at startup. The planned phone apps make the device password optional, as
 an extra factor next to hardware protection and the phone PIN. It isn't part of any backup and
 changes no keys. It differs from a BIP39 passphrase, which changes the keys derived from a seed.
-If you lose a required device password, restore the share from its backup words onto a new signer.
+To recover from a lost device password, restore the share from its backup words onto a new signer.
 
 **Keygen.** Keygen is the step that creates a wallet's key. The wallet app and the signers each add
 randomness, and each signer ends up with one share. No device ever holds the whole key.
 
 **Keygen check.** The keygen check is a short code, such as `abcd ef01`, that the wallet app and
-every signer show at the end of keygen. The code comes from the keygen session's hash. If the code
-matches on the wallet app and on every signer, they all agree on the same key. The comparison
+every signer show at the end of keygen. The code comes from the keygen session's hash. A code that
+matches on the wallet app and on every signer shows that they all agree on the same key. The comparison
 stops a bad wallet app from setting up a wallet that the app controls.
 
 **Manufacturer.** A signer's manufacturer is the company or project whose firmware or software runs
 on the signer. A signer names its manufacturer in its announcement, in the field named `maker`,
 and the wallet app shows the manufacturer. Signers from one manufacturer share their firmware,
 update signing key and supply chain. The [threat model](threat-model.md) therefore counts
-manufacturers as well as signers.
+both manufacturers and signers.
 
 **Nonce.** A nonce is the one-time secret that a signer uses in a signature. A nonce used in two
 different signatures gives away the share.

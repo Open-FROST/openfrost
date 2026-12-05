@@ -30,7 +30,7 @@ OpenFROST wrote Signer Protocol v1 for Frostsnap in draft PR
 [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696), but Frostsnap hasn't merged the
 PR. OpenFROST plans no more upstream changes to Frostsnap. [protocol.md](protocol.md) holds a copy
 of the protocol. It sets out how a wallet app finds a signer on USB, the framing, the handshake,
-versioning and every message. It also says what the signer and the wallet app each owe the user.
+versioning and every message. The protocol says what the signer and the wallet app each owe the user.
 Fixes to `frostsnap_core` and `frost_backup`, such as secret wipes in memory, go openly into the
 pinned fork.
 
@@ -52,13 +52,13 @@ A signer that breaks one of these rules can lose its user's funds.
    new lines.
 3. **Save nonce state first.** A signature share leaves the signer only after its nonce state is
    on disk. The signer writes a temporary file, fsyncs and renames the file, and then fsyncs the
-   directory. If the write fails, the signer stops.
+   directory. A failed write stops the signer.
 4. **Never use a nonce twice.** A nonce used in two signatures gives away the share. Only one
    signer may run on a state directory at a time. A signer must never start from older or copied
    state, because the wallet app would then ask it for nonces that it already used. The fix is a
    fresh nonce stream at every start, which needs a fix in the pinned fork, as
-   [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks. Until then, tell
-   users to move a share by a restore from its backup words onto a new signer.
+   [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks. Before the fix,
+   tell users to move a share by a restore from its backup words onto a new signer.
 5. **Stay safe against a bad wallet app.** The signer never relies on the wallet app for its own
    safety. It checks each request against what it knows, and refuses a request that it can't show
    truthfully. For example, `signer-core` refuses a Nostr request whose event id isn't the hash
@@ -69,7 +69,7 @@ A signer that breaks one of these rules can lose its user's funds.
    device password changes no keys and isn't part of any backup.
 7. **Review memory before code.** Every component that touches key material needs a reviewed
    Secrets in memory section in its design before any code. Count the copies in the UI, platform
-   bridges, renderers and error paths, as well as in the core.
+   bridges, renderers, error paths and the core.
 8. **Make a new signer after an erase.** An erased signer starts again with a new device secret,
    and so with a new device id. Nothing about the old signer carries over to the new device id.
 
@@ -160,8 +160,9 @@ fn serve(
 Each of the three parts has a contract.
 
 - **`Transport`.** The link is a byte stream with read timeouts. `read` waits up to its timeout
-  for the first byte and returns 0 if no byte came. `write_all` gets one whole frame per call. If
-  a frame can't reach the wallet app whole, `write_all` returns an error of kind `TimedOut`. The
+  for the first byte, and returns 0 after a timeout with no byte. `write_all` gets one whole frame
+  per call. It returns an error of kind `TimedOut` for a frame that can't reach the wallet app
+  whole. The
   session then starts over and sends nothing until the wallet app's magic bytes come again. Any
   other error ends the session.
 - **`SignerUi`.** The screen has one method for each thing that the user must see or confirm. Each
@@ -175,7 +176,7 @@ wallet app can
   new device id, and `StateDir::open` unlocks an existing signer. A signer whose hardware has a
   serial number can use `create_bound` and `open_bound` with a `Binding` from that serial. A copy
   of the directory then won't open on other hardware. `StateDir` locks its directory and refuses a
-  second signer. `storage::erase_dir` erases a directory whose device password is lost.
+  second signer. `storage::erase_dir` erases a directory after the user loses its device password.
 
 `Session::run` handles the whole loop. A signer with its own loop calls `Session::step`. It checks
 `Session::connected` and `Session::name` for its home screen. It calls `Session::erase` when a step
@@ -192,7 +193,7 @@ Two signers in this repository show different parts of the shared core.
 
 A signer without `signer-core` still needs `frostsnap_core`'s signer for keygen, nonces and
 signatures. Frostsnap's keygen differs from ChillDKG, and its signature hashes differ from BIP 445.
-No other FROST library can therefore take part today. `frostsnap_core` builds without the standard
+No other FROST library can therefore take part yet. `frostsnap_core` builds without the standard
 library, as in Frostsnap firmware, and its `FrostSigner` implements the signer's side of every core
 message. Around it, the signer writes the framing, the handshake and the storage, as
 [protocol.md](protocol.md) specifies. `signer-core`'s `session` and `storage` modules are a

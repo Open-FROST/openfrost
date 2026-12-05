@@ -46,7 +46,7 @@ Wallet app ── bytes ──▶ Transport ──▶ Session ──▶ Flows �
 - `SignerUi` has one method per screen, and its answers come back through `poll`.
 - `StateDir` is the sealed state directory, with `header`, `secret`, `log` and `nonce-<n>`.
 - `DeviceSecret` is the random secret behind the device PRF, the device keypair and the device id.
-- `Binding` is what the state is sealed to besides the device password, such as a board's serial
+- `Binding` is a second input to the seal besides the device password, such as a board's serial
   number. No current signer uses a binding.
 
 The parked `signer-laptop` runs the same `Session` on its own thread, over a `Cable`. The cable is

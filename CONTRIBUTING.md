@@ -23,12 +23,12 @@ cargo doc --workspace --no-deps
 comment.
 
 OpenFROST Wallet is a separate workspace in `wallet/`, with vendored crates and builds that never
-reach the network. A change to the wallet also needs `wallet/check.sh` to pass.
+reach the network. A change to the wallet must pass `wallet/check.sh`.
 [wallet/README.md](wallet/README.md) explains the checks and the steps that bring in a new crate.
 
-The two ignored tests in `crates/signer-core/tests/nonce_safety.rs` fail until
-the rollback problem tracked by [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)
-is fixed in the pinned fork.
+The two ignored tests in `crates/signer-core/tests/nonce_safety.rs` show the rollback problem that
+[frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks. They fail until the
+pinned fork gets a fix.
 `cargo test --workspace -- --ignored` runs those two tests.
 
 ## Changes
@@ -43,14 +43,14 @@ is fixed in the pinned fork.
   state.
 - **Secrets in memory.** Any component that touches key material needs a reviewed "Secrets in
   memory" section in its design before code. Name each secret, where copies can live, how long
-  they live, how they are wiped, and the limits of those protections.
+  they live, how the code wipes each copy, and the limits of those protections.
 - **Security rules.** A change keeps the rules in
   [the signer-core README](crates/signer-core/README.md#security-rules). A signer shows the user
-  what it is about to do before it acts, saves nonce state before a share leaves, and never uses a
+  what it will do before it acts. It saves nonce state before a share leaves, and never uses a
   nonce twice.
 - **Commits.** Each commit is one logical step, and the tests pass at every commit. Write the
   message as a plain imperative sentence, such as "Lock the state directory itself, not its
-  header", with a body that explains why when the reason isn't obvious.
+  header". Add a body that explains the reason when the reason isn't obvious.
 
 ## Writing
 
@@ -84,5 +84,5 @@ identifiers and code blocks are exempt.
 
 ## License
 
-OpenFROST is released under the [MIT license](LICENSE). By contributing, you agree that your
-contribution is released under the same license.
+OpenFROST uses the [MIT license](LICENSE). By contributing, you release your contribution under
+the same license.

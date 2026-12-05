@@ -7,7 +7,7 @@ and modules, and [glossary.md](glossary.md) defines the terms.
 
 OpenFROST exists for multi-vendor FROST. One FROST wallet should keep its shares on signers from
 several manufacturers, and any wallet app should coordinate those signers. OpenFROST publishes
-open protocols for the links between signers and wallet apps. OpenFROST also builds reference
+open protocols for the links between signers and wallet apps. OpenFROST builds reference
 implementations of a wallet app and of signers, which show how to build on the protocols.
 
 ## Parts
@@ -55,7 +55,7 @@ The FROST code is Frostsnap's, from the fork that the workspace pins at `ebb5996
   `frostsnap_core`.
 
 Frostsnap's keygen differs from ChillDKG, and its signature hashes differ from BIP 445. Another
-FROST library therefore can't take part in a wallet today. [design/adoption.md](design/adoption.md)
+FROST library therefore can't take part in a wallet yet. [design/adoption.md](design/adoption.md)
 lists the gaps.
 
 ## Protocols
@@ -90,8 +90,8 @@ each reply to its request and its signer. Backup words never travel in an envelo
 
 An offline signer gets a PSBT and returns the same PSBT with its signature share. The FROST fields
 follow the shape of BIP 373's MuSig2 fields. They carry the signer id, the nonce stream index,
-aggregate nonce data and the session binding. Until a FROST PSBT standard exists, the fields use
-proprietary type `0xFC` with the prefix `openfrost`. The signer refuses unknown fields. The open
+aggregate nonce data and the session binding. The fields use proprietary type `0xFC` with the
+prefix `openfrost`, because no FROST PSBT standard exists yet. The signer refuses unknown fields. The open
 spec, `doc/protocol/frost-psbt.md`, will hold the fields and their test vectors.
 
 ### Nostr
@@ -141,8 +141,8 @@ wallet app is honest.
 ### Remote
 
 For a remote signature, a wallet app posts a request in the wallet's Nostr channel. Each wallet
-app then offers nonces for its own signers. When the offers reach the threshold, each selected
-wallet app gets signature shares from its signers and posts the shares. Any member that holds
+app then offers nonces for its own signers. Offers that reach the threshold end that round. Each
+selected wallet app then gets signature shares from its signers and posts the shares. Any member that holds
 signature shares for every selected signer can combine the shares. The
 [README](../README.md#system) shows the flow.
 
@@ -202,8 +202,9 @@ flowchart LR
   sealing --> files["ChaCha20-Poly1305 for each sealed file"]
 ```
 
-Each sealed file holds a random 12-byte nonce and the ciphertext. The format version and the file
-name are associated data, so a renamed or changed file fails to open. A write goes to a temporary
+Each sealed file holds a random 12-byte nonce and the ciphertext. The signer binds the format
+version and the file name to each file as associated data, so a renamed or changed file fails to
+open. A write goes to a temporary
 file, which the signer fsyncs and renames, and then the signer fsyncs the directory. The signer
 locks the directory with `flock`, so only one signer runs on the directory.
 
@@ -243,10 +244,10 @@ seal still applies.
 ### Nonces
 
 A nonce used in two signatures gives away the share. A signer keeps eight nonce slots, each with a
-stream's seed and next index. It saves the slot before a signature share leaves the signer. If the
-save fails, the signer stops. The signer never goes back to an earlier index.
+stream's seed and next index. It saves the slot before a signature share leaves the signer. A
+failed save stops the signer. The signer never goes back to an earlier index.
 
 A signer started from old or copied state can reuse a nonce, because the wallet app keeps every
 stream that it cached. The fix belongs in the pinned fork, as
-[frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks. Until then, never
-restore or copy a state directory.
+[frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks. Never restore or
+copy a state directory before the fix lands.

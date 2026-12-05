@@ -123,8 +123,8 @@ hardware yet.
    shows the fee and fee rate. It warns that the transaction isn't on mainnet. Click **Sign** on the
    laptop.
 
-If the signer says **This Frostsnap app doesn't support other signers yet. Update the app.**, the
-app doesn't come from the Signer Protocol branch.
+The message **This Frostsnap app doesn't support other signers yet. Update the app.** means that
+the app doesn't come from the Signer Protocol branch.
 
 ## Problems
 

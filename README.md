@@ -19,7 +19,7 @@ OpenFROST builds on the pioneering work of Frostsnap's MIT-licensed code, with t
 open-standard, multi-vendor FROST ecosystem. OpenFROST's wallet and signers are reference
 implementations of open protocols, which any manufacturer's signer or wallet app can implement.
 
-If every signer in a wallet comes from one manufacturer, one compromised firmware release reaches
+In a wallet whose signers all come from one manufacturer, one compromised firmware release reaches
 all of them at once. That's why several manufacturers matter. Keep every manufacturer on fewer
 than *t* of your signers, as the [threat model](doc/threat-model.md) explains.
 
@@ -101,12 +101,12 @@ sequenceDiagram
 
 | Signer | Hardware | Link | Status |
 |---|---|---|---|
-| [Android signer](doc/design/phone-signer.md) | An Android phone, ideally a Pixel with a StrongBox chip | Animated QR codes, with no network | It is planned as the first phone signer. |
-| [iPhone signer](doc/design/phone-signer.md) | An iPhone, with the Secure Enclave | Animated QR codes, with no network | It is planned after the Android signer. |
-| [OpenFROST Signer OS](doc/roadmap.md#signer-os) | A PC laptop that boots from a USB stick, ideally with a TPM 2.0 | Webcam QR codes or files, with no network drivers | It is planned after the phone signers. |
-| [`signer-laptop`](crates/signer-laptop) | A laptop kept offline | A serial cable of two cross-wired USB-serial adapters | It is parked and isn't for real funds. |
+| [Android signer](doc/design/phone-signer.md) | An Android phone, ideally a Pixel with a StrongBox chip | Animated QR codes, with no network | OpenFROST plans it as the first phone signer. |
+| [iPhone signer](doc/design/phone-signer.md) | An iPhone, with the Secure Enclave | Animated QR codes, with no network | OpenFROST plans it after the Android signer. |
+| [OpenFROST Signer OS](doc/roadmap.md#signer-os) | A PC laptop that boots from a USB stick, ideally with a TPM 2.0 | Webcam QR codes or files, with no network drivers | OpenFROST plans it after the phone signers. |
+| [`signer-laptop`](crates/signer-laptop) | A laptop kept offline | A serial cable of two cross-wired USB-serial adapters | OpenFROST parked it, and it isn't for real funds. |
 | [`signer-desktop`](crates/signer-desktop) | A Mac or Linux computer | A pseudo-terminal | It is for development and tests, never for real funds. |
-| Signers from other manufacturers | Any hardware, such as a Frostsnap device | USB in the Signer Protocol, or the open offline formats | Frostsnap devices work in the Frostsnap app today. OpenFROST Wallet adds them in phase 3. |
+| Signers from other manufacturers | Any hardware, such as a Frostsnap device | USB in the Signer Protocol, or the open offline formats | Frostsnap devices work in the Frostsnap app. OpenFROST Wallet adds them in phase 3. |
 
 Every OpenFROST signer shows the keygen check code, every output and fee before it signs,
 addresses to verify, and backup words. It seals its shares at rest. A signer saves its nonce state
@@ -119,7 +119,7 @@ backup.
 | Wallet | Hardware | Link | Status |
 |---|---|---|---|
 | [OpenFROST Wallet](doc/design/wallet.md) | A Mac first, then Linux, then Windows | USB to Frostsnap devices, QR codes or files to offline signers, and Nostr to other sites | It is in progress, in phase 1, the toolkit. |
-| Mobile wallet | The user's everyday phone, Android first | QR codes, opt-in NFC from Android signers, or USB-C to Frostsnap devices | It is planned after Signer OS. |
+| Mobile wallet | The user's everyday phone, Android first | QR codes, opt-in NFC from Android signers, or USB-C to Frostsnap devices | OpenFROST plans it after Signer OS. |
 | Wallet apps from other manufacturers, such as the Frostsnap app | Any computer or phone | The open protocols, such as the Nostr Coordination Protocol between sites | Frostsnap hasn't merged OpenFROST's Signer Protocol, so the Frostsnap app doesn't open OpenFROST signers. |
 
 A wallet app never holds a share. The planned `openfrost-phone-setup` program sets up each phone for
@@ -152,7 +152,7 @@ openly into the fork that OpenFROST pins.
 - [doc/manufacturers.md](doc/manufacturers.md) tells a manufacturer how to build a signer.
 - [doc/threat-model.md](doc/threat-model.md) explains what FROST protects and why manufacturers
   matter.
-- [doc/try-it.md](doc/try-it.md) tells you how to try the code today.
+- [doc/try-it.md](doc/try-it.md) tells you how to try the code.
 - [doc/roadmap.md](doc/roadmap.md) gives the phases and the known limits.
 - [doc/README.md](doc/README.md) lists every doc, and [doc/glossary.md](doc/glossary.md) defines
   the terms.

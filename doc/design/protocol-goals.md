@@ -28,7 +28,7 @@ The goal has four parts.
 
 - The user never sees a nonce step.
 - A transaction of any size can get a signature.
-- Top-ups happen in the background whenever a signer is connected.
+- Top-ups happen in the background whenever a signer connects.
 - When a session needs more nonces than a signer has stored, the signer and the wallet app agree on
   more nonces inside that session. The user doesn't start the session again.
 
@@ -62,8 +62,8 @@ The protocol needs three more things for many manufacturers.
    ([protocol.md](../protocol.md#7-randomization)).
 2. **Threats.** Randomization closes the channel to the blockchain. It doesn't close a channel
    from a bad signer to a bad wallet app. Nonce commitments, `Debug` text and other free-form
-   fields still reach the wallet app. That channel matters only when the wallet app's computer
-   is compromised too. Section 7 of the protocol states this limit.
+   fields still reach the wallet app. That channel matters only when an attacker also controls
+   the wallet app's computer. Section 7 of the protocol states this limit.
 3. **Proof.** Signers could also prove that their nonces are well formed, for example with a
    sign-to-contract tweak that the wallet app adds when a stream opens. That proof would protect a
    user whose wallet app is itself compromised. The threshold already limits what one bad signer
