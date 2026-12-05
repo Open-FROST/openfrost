@@ -40,8 +40,8 @@ of their own, listed under [Wallet](#wallet).
   devices, signing on signet.
 - **8a hands-on.** Try the laptop signer's cable with real adapters and the Frostsnap app, on Linux
   and macOS.
-- **8b and 8c.** Add the offline envelope and files, then QR codes both ways
-  ([design/laptop-signer.md](design/laptop-signer.md#phases)).
+- **8b and 8c.** Phases 8b and 8c are in progress. They add the offline envelope and files, then QR
+  codes both ways ([design/laptop-signer.md](design/laptop-signer.md#phases)).
 - **Remote signing over Nostr.** Test a 2-of-3 wallet with one OpenFROST signer and two
   Frostsnap devices on separate machines, signing on signet, with the coordinators speaking the
   [Nostr Coordination Protocol](protocol/nostr-coordination.md).
@@ -50,13 +50,18 @@ of their own, listed under [Wallet](#wallet).
 
 OpenFROST Wallet is the reference desktop wallet, and
 [design/wallet.md](design/wallet.md#phases) describes its phases.
+[design/wallet-accessibility.md](design/wallet-accessibility.md) sets out the accessibility design
+and tree schema.
 
-- **0, the foundation.** Phase 0 is in progress. It sets up the wallet's own workspace in
-  `wallet/`, with vendored crates and a check that fails the build on any crate outside
-  `wallet/allowed-crates.txt`. It also writes strict codecs and parsers for hex, base64, JSON,
-  HTTP/1.1 and WebSocket, with fuzz targets.
-- **1, the toolkit.** Phase 1 builds the GUI toolkit on macOS, with headless PNG tests and a demo of
-  the side-rail window on fake data.
+- **0, the foundation.** Phase 0 is in progress. The wallet's design and locked workspace in
+  `wallet/`, with `wallet/allowed-crates.txt` and `ofw-lockcheck`, merged in
+  [#17](https://github.com/Open-FROST/openfrost/pull/17). Strict hex and base64 (`ofw-codec`)
+  merged in [#19](https://github.com/Open-FROST/openfrost/pull/19), and JSON with depth and size
+  limits (`ofw-json`) merged in [#20](https://github.com/Open-FROST/openfrost/pull/20). The
+  HTTP/1.1 client, OS randomness and WebSocket client, and the wallet fuzz targets are in review.
+- **1, the toolkit.** Phase 1 is in progress, starting with the rasterizer and fonts. It builds the
+  GUI toolkit on macOS, with the accessibility tree and macOS bridge, headless PNG tests and a demo
+  of the side-rail window on fake data.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the wallet's
   storage key in the keychain.
 - **3, signers.** Phase 3 connects Frostsnap devices and OpenFROST signers over USB, with keygen and

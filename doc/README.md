@@ -56,8 +56,9 @@ These notes record the design work beyond protocol v1.
 - [design/adoption.md](design/adoption.md) is the gap report on adoption by other wallets.
 - [design/wallet.md](design/wallet.md) is the design of OpenFROST Wallet, with its dependency
   policy, its own GUI toolkit, its look and its phases.
-- [design/wallet-accessibility.md](design/wallet-accessibility.md) sets out the wallet's
-  accessibility requirements, and will hold the schema of its accessibility tree.
+- [design/wallet-accessibility.md](design/wallet-accessibility.md) is the wallet's accessibility
+  design, with requirements, the accessibility tree API, the macOS and Linux bridges, signer
+  prompts and testing.
 
 ## Contributors
 

@@ -43,7 +43,7 @@ signers from any manufacturer join one wallet.
     laptop signer's cable.
   - The air-gapped laptop signer connects by files, then by QR codes (its phases 8b and 8c).
   - Remote signers connect over Nostr, in frostsnap's Nostr coordination protocol
-    ([decision 24](../decisions.md#24-remote-signing-uses-frostsnaps-nostr-coordination-protocol)).
+    ([decision 24](../decisions.md#24-openfrost-hosts-the-open-nostr-coordination-spec)).
     The wallet is wire-compatible with the Frostsnap app, so one wallet can mix sites that run
     either app.
 - **Keygen.** Keygen runs across mixed signers, and every signer shows the same check code. Any t
@@ -229,7 +229,7 @@ NSAccessibility on macOS and then AT-SPI on Linux.
 - **Tree.** In phase 1 the toolkit exposes the accessibility tree. The tree has roles, names,
   values, states, actions, element frames, text ranges and selection for text fields, and live
   announcements. Phase 1 also covers keyboard use, focus and the OS's text scaling.
-- **Bridges.** The macOS bridge lands with phase 2, and the Linux bridge lands with phase 6.
+- **Bridges.** The macOS bridge lands with phase 1, and the Linux bridge lands with phase 6.
 - **Work.** Accessibility work runs alongside each step of the toolkit.
 
 ## Look
