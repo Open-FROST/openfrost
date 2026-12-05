@@ -4,75 +4,80 @@ Earlier entries record past decisions. Decision 28 replaces the earlier signer a
 
 ## 1. Prompts answer through `poll`, not a return value
 
-A blocking prompt can't see a `Cancel` from the app, which the protocol says must dismiss the
-prompt. Each `SignerUi` method shows a screen and returns. Answers come back through `poll`, and the
-session keeps reading the app meanwhile. Frostsnap firmware has the same shape: it calls
-`set_workflow`, then `ui.poll`.
+The protocol says that a `Cancel` from the app must dismiss the prompt, but a blocking prompt
+can't see a `Cancel`. Each `SignerUi` method shows a screen and returns. `poll` returns each
+answer, and the session keeps reading from the app in the meantime. Frostsnap firmware has the
+same shape, because it calls `set_workflow` and then `ui.poll`.
 
 ## 2. One sealed log file, rewritten whole
 
-A log of separately sealed records, cut short between two records, would load part of the
-signer's state without noticing. Rewriting one sealed file atomically on each append costs a few
-KB per write and makes any truncation fail to open.
+A log of separately sealed records can lose its end between two records. The signer would then
+load part of its state and not detect the loss. The signer rewrites one sealed file atomically on
+each append. This costs a few KB per write, and any truncated file then fails to open.
 
 ## 3. A password check in the header
 
-Argon2id's output is 64 bytes: 32 for a root key, which the sealing key comes from (decision 11),
-and 32 kept in the header as a check. A wrong
-device password then reads as "wrong password", and a damaged `secret` file as "damaged". Anyone
-with the header could test passwords against the sealed secret anyway, so the check gives away
-no extra information.
+Argon2id gives 64 bytes of output. Of these, 32 bytes become a root key, and the signer derives the sealing
+key from that root key (decision 11). The header keeps the other 32 bytes as a check. With the
+check, the signer reports a wrong device password as "wrong password" and a damaged `secret` file
+as "damaged". Anyone with the header could already test passwords against the sealed secret, so
+the check gives away no extra information.
 
 ## 4. The device keypair from the device PRF
 
 Frostsnap firmware derives its keypair from an eFuse HMAC key and a random seed in its header.
-Here one random `DeviceSecret` replaces both eFuse keys, and the keypair is
-`prf_domain("openfrost-device-keypair", [])`. A new secret on every erase means a new device id.
+This signer replaces both eFuse keys with one random `DeviceSecret`, and derives the keypair as
+`prf_domain("openfrost-device-keypair", [])`. Each erase creates a new secret and so a new device
+id.
 
 ## 5. Fresh nonce streams wait for upstream (frostsnap#694)
 
-The design called for a fresh nonce stream at every start. `frostsnap_core` gives a signer no way
-to start one, because the app names streams and never drops one it has cached. Rather than change the
-protocol here, 2a keeps nonce slots on disk like the firmware, documents the rollback risk, and
-pins it with ignored tests.
+The design required a fresh nonce stream at every start. `frostsnap_core` gives a signer no way to
+start a fresh stream, because the app names the streams and never drops a cached stream. Instead of
+a protocol change, 2a keeps nonce slots on disk like the firmware. It documents the rollback risk
+and pins the risk with ignored tests.
 
 ## 6. Dependencies optimised in dev builds
 
-Frostsnap's own workspace builds its whole dev profile at `opt-level = "s"`. This workspace
-uses that level for dependencies only. Unoptimised, keygen's fingerprint grinding and Argon2id at
+Frostsnap's workspace builds its whole dev profile at `opt-level = "s"`. This workspace uses that
+level for dependencies only. Without optimisation, keygen's fingerprint grinding and Argon2id at
 64 MiB make the tests take minutes.
 
 ## 7. The development signer's smoke test opens the pty as a file
 
 `serialport` can't open a pseudo-terminal on macOS. The smoke test keeps the pty, the session and
-the app's `UsbSerialManager` real, and opens the pty's path as a plain file on the app's side.
+the app's `UsbSerialManager` real. On the app's side, the test opens the pty's path as a plain
+file.
 
 ## 8. One signer per state directory
 
 Two processes on one state directory would each cache the nonce slots and sign from the same
-nonces. `StateDir` holds an exclusive `flock` on the directory itself for as long as anything
-can write to it, from the moment it is made, and refuses a second opener. The lock was on the
-`header` until 2b, but a lock on a file can't protect a directory whose file is missing.
+nonces. `StateDir` holds an exclusive `flock` on the directory itself from the directory's
+creation. It keeps the lock while anything can write to the directory, and it refuses a second
+opener. Before 2b, `StateDir` locked the `header` file. A lock on a file can't protect a
+directory whose file is missing.
 
 ## 9. Nonces a slice at a time
 
-Like the firmware, the signer makes a few nonces per `poll`, between messages, so a large request can't
-stop the session hearing the app, and `Cancel` drops the work.
+Like the firmware, the signer makes a few nonces per `poll`, between messages. A large request
+then can't stop the session from hearing the app, and a `Cancel` drops the work.
 
 ## 10. A Nostr request shows the hash that is signed
 
-`frostsnap_core` signs a Nostr event's `hash_bytes`. The fields it is hashed from are private, so
-the signer can't check the content against the hash. The signer refuses a request whose `id` isn't
-that hash, shows the id, and labels the content as the app's description.
+`frostsnap_core` signs a Nostr event's `hash_bytes`. The hash comes from private fields, so the
+signer can't check the content against the hash. The signer refuses a request whose `id` isn't
+that hash. The signer shows the id and labels the content as the app's description.
 
 ## 11. State bound to the board, with its own check
 
-On a board with a serial number, the sealing key can mix in that serial (`Binding`), so a state
-directory copied onto another board won't open. The header keeps a board check beside the password
-check. That case then reads as "this state directory belongs to another board", and not as a
-wrong password or a damaged file. A serial number isn't secret, so the binding stops a directory
-moved or cloned by mistake, but not someone who controls the other board's kernel. The header
-format went to version 2, so make development state from 2a again.
+On a board with a serial number, the sealing key can mix in that serial (`Binding`). A state
+directory copied onto another board then won't open. The header keeps a board check beside the
+password check. The signer then reports that case as "this state directory belongs to another
+board", and not as a wrong password or a damaged file.
+
+A serial number isn't secret. The binding stops a directory that someone moved or cloned by
+mistake, but it doesn't stop someone who controls the other board's kernel. The header format
+went to version 2, so make development state from 2a again.
 
 ## 12. Retired
 
@@ -88,16 +93,17 @@ This decision covered a signer that OpenFROST removed.
 
 ## 15. The network is the user's call
 
-Users judge their own threat and turn network access off themselves, so the laptop signer runs
-with or without a network connection. Its README explains how to take a laptop offline.
+Users judge their own threat and disable network access themselves, so the laptop signer runs
+with or without a network connection. The signer's README explains how to disconnect a laptop from
+the network.
 
 ## 16. A frame that doesn't get through starts the session over
 
-A link that can't deliver a frame whole (no host, a hang-up, or a host that stops reading for 10
-seconds on the laptop's cable) returns `TimedOut`. The session goes back to
-waiting for the app's magic bytes and sends nothing meanwhile, the same step it takes when an
-incoming frame loses its framing. Carrying on would write the next frame onto the end of half a
-frame.
+A link returns `TimedOut` when it can't deliver a whole frame, for example after a hang-up or with
+no host. On the laptop's cable, a host that stops reading for 10 seconds also causes `TimedOut`.
+The session then waits again for the app's magic bytes and sends nothing meanwhile. The session
+takes the same step when an incoming frame loses its framing. A session that continued would write
+the next frame onto the end of half a frame.
 
 ## 17. Retired
 
@@ -105,200 +111,238 @@ This decision covered a signer that OpenFROST removed.
 
 ## 18. The laptop signer runs its session on a thread of its own
 
-The design had the egui loop step the session every frame. But a hidden window gets no frames,
-and a session that stops reading lets the app's unread writes accumulate. Unlocking (Argon2id) and
-fsyncs would also stall the window. So the session runs on its own thread, and the window and the
-session share only the screen (`Prompts`), the signer's status and the cable's socket.
+The design had the egui loop step the session every frame. A hidden window gets no frames, and a
+session that stops reading lets the app's unread writes accumulate. The unlock (Argon2id) and the
+fsyncs would also stall the window. The session therefore runs on its own thread. The window and
+the session share only the screen (`Prompts`), the signer's status and the cable's socket.
 
 ## 19. An answer names its screen, and a prompt arms after 0.6 s
 
-The window answers prompt number *n*. The answer counts only while *n* is up and unanswered, and
-only if *n* takes that kind of answer. A click on one prompt can't answer the next, even when the
-session replaces the prompt in the same frame. Buttons stay disabled for 0.6 s after a prompt first
-shows, so a click or key meant for the screen before is dropped. A button the user moved to with Tab
-still takes Enter or Space, because keyboard users rely on those keys. Focus is dropped whenever a
-new prompt appears.
+Each answer from the window names its prompt number *n*. The answer counts only while *n* is on
+screen and unanswered, and only when *n* takes that kind of answer. A click on one prompt can't
+answer the next prompt, even when the session replaces the prompt in the same frame. Buttons stay
+disabled for 0.6 s after a prompt first shows, so the window drops a click or key meant for the
+earlier screen. A button that the user reached with Tab still takes Enter or Space, because
+keyboard users rely on those keys. The window drops focus whenever a new prompt appears.
 
 ## 20. The cable sends the reset signal on every port change
 
-A USB signer that restarts disappears from the bus, and the app reconnects. A serial adapter
-stays, so after a lock, a crash or a change of port the app would wait on the old session for
-good. The protocol's reset signal (`0x03`, "about to restart") makes the app drop the port and
-start again with its magic bytes. The cable sends it whenever it takes up or lets go of a port.
-With no port, or a port that fails, the cable can't deliver a frame, and it returns `TimedOut`,
-so the session starts over as decision 16 describes.
+A USB signer that restarts disappears from the bus, and the app reconnects. A serial adapter stays
+on the bus. After a lock, a crash or a change of port, the app would then wait on the old session
+forever.
+
+The protocol's reset signal (`0x03`, "about to restart") makes the app drop the port and start
+again with its magic bytes. The cable sends the reset signal whenever it acquires or releases a
+port. With no port, or with a port that fails, the cable can't deliver a frame and returns
+`TimedOut`. The session then restarts as decision 16 describes.
 
 ## 21. The laptop's port is remembered beside the state directory
 
-The port lives in `<state dir>.port`, not inside the state directory, because everything in a
-state directory is sealed and the port names no secret. The file survives an erase, so the signer
-that replaces an erased one uses the same cable without asking.
+The port lives in `<state dir>.port`, outside the state directory, because the port names no
+secret and the signer seals everything inside a state directory. The file survives an erase, so
+the signer that replaces an erased signer uses the same cable without asking.
 
 ## 22. Time Machine exclusion by extended attribute
 
-`tmutil addexclusion` can take 10 s waiting on the backup daemon. The signer writes the same
-sticky extended attribute itself (`com.apple.metadata:com_apple_backup_excludeItem`), which
-`tmutil isexcluded` and Time Machine honour.
+`tmutil addexclusion` can wait 10 s for the backup daemon. The signer writes the same sticky
+extended attribute itself (`com.apple.metadata:com_apple_backup_excludeItem`). `tmutil isexcluded`
+and Time Machine both honour that attribute.
 
 ## 23. The laptop window uses glow, has no clipboard, and marks hidden characters with a lozenge
 
-glow (OpenGL) runs on old laptops and needs less than wgpu. eframe's clipboard feature is off, so
-nothing on screen reaches the system clipboard. egui's default fonts have no U+FFFD, so app text
-shows hidden and control characters as `◊`, which has a glyph in every family. Inert text keeps
-only one combining mark per character, because egui draws a pile of them far outside the text's
-box, over the lines around the text.
+The glow backend (OpenGL) runs on old laptops and needs less than wgpu. The laptop signer disables
+eframe's clipboard feature, so nothing on screen reaches the system clipboard. The default egui
+fonts have no glyph for U+FFFD. App text therefore shows hidden and control characters as `◊`,
+which has a glyph in every font family. Inert text keeps only one combining mark per character,
+because egui draws a pile of marks far outside the text's box. The pile then covers the lines
+around the text.
 
 ## 24. OpenFROST hosts the open Nostr coordination spec
 
-Separated signers coordinate through their coordinator apps, and the apps carry messages over
+Separated signers coordinate through their wallet apps, and the wallet apps carry messages over
 Nostr relays. OpenFROST hosts the open spec for that link, the
 [Nostr Coordination Protocol](protocol/nostr-coordination.md), as a draft standard for many
-manufacturers. The spec stays wire-compatible with Frostsnap's implementation, so a Frostsnap app
-at one site and another manufacturer's coordinator at another site can share one wallet.
-Frostsnap designed the protocol, and its code is MIT like OpenFROST's. Signers don't change,
-because each signer still talks to its own coordinator over USB and only the coordinator speaks
-Nostr.
+manufacturers. The spec stays wire-compatible with Frostsnap's implementation. A Frostsnap app at
+one site and another manufacturer's wallet app at another site can then share one wallet.
+Frostsnap designed the protocol, and Frostsnap's code uses the MIT license like OpenFROST's code.
+Signers don't change, because each signer still talks to its own wallet app over USB, and only
+the wallet app speaks Nostr.
 
 **History.** The decision first read "Remote signing uses frostsnap's Nostr coordination
-protocol". OpenFROST adopted frostsnap's protocol instead of writing a new one, because
-frostsnap#715 documents the wire format and frostsnap#707 pins the format with test vectors, so a
-second coordinator can implement the protocol from the spec. FROSTR's Bifrost protocol was the
-other candidate. It splits keys with a trusted dealer and reuses nonces on a retry, and it's still
-alpha software. Adoption was to wait for frostsnap's Nostr hardening to land upstream, including a
-wire change that lets joiners authenticate the host. That hardening is now in frostsnap#719, with
-host-bound lobby links and pinned wallet links. The decision changed so that coordinators from
-other manufacturers have a written, versioned spec of their own to follow, with Frostsnap's
-implementation as the target for compatibility. Draft 0.1 of the spec matches frostsnap#719, as
-the spec's compatibility section explains.
+protocol". OpenFROST adopted frostsnap's protocol and didn't write a new one, because a second
+wallet app can implement the protocol from its spec. The spec in frostsnap#715 documents the wire
+format, and the test vectors in frostsnap#707 pin the format. FROSTR's Bifrost protocol was the
+other candidate. Bifrost splits keys with a trusted dealer, reuses nonces on a retry, and is still
+alpha software.
+
+OpenFROST would adopt the protocol only after frostsnap's Nostr hardening landed upstream. That
+hardening included a wire change that lets joiners authenticate the host. The hardening is now in
+frostsnap#719, with host-bound lobby links and pinned wallet links. OpenFROST then changed the
+decision to give wallet apps from other manufacturers a written, versioned spec of their own.
+Frostsnap's implementation is the target for compatibility. Draft 0.1 of the spec matches
+frostsnap#719, as the spec's compatibility section explains.
 
 ## 25. The wallet has no third-party code beyond three named exceptions
 
-A wallet's code shows the user every receive address and builds every transaction the user signs.
-Malicious code in any one dependency, or in a dependency's build script or proc macro, could show
-a wrong address or leak the wallet's history. A normal Rust wallet stack, with egui, BDK, an
-Electrum client and a Core RPC client, comes to about 250 crates. So OpenFROST Wallet allows
-three exceptions only. These are widely used crypto libraries (decision 27), the OS's own TLS
-through handwritten FFI, and Frostsnap's protocol core, `frostsnap_core` and `frostsnap_comms`,
-pinned to a release. The allowed set is the transitive closure of those three. Each crate in the
-set must be vendored at an exact version, reviewed with cargo-vet and listed in
-`wallet/allowed-crates.txt` with its source and a reason. The wallet's checks fail when
-`wallet/Cargo.lock` holds any other crate, a listed crate from another source, or a crate from a
-path outside the workspace. Everything else is written in this repository, including JSON, HTTP,
-WebSocket, the chain clients and the GUI toolkit, each with limits on its input and a fuzz target.
-The cost is months of work and bugs that mature libraries have already fixed, so the parsers stay
+A wallet's code shows the user every receive address and builds every transaction that the user
+signs. Malicious code in any one dependency could show a wrong address or leak the wallet's
+history. A dependency's build script or proc macro carries the same risk. A normal Rust wallet
+stack with egui, BDK, an Electrum client and a Core RPC client comes to about 250 crates.
+
+OpenFROST Wallet therefore allows only three exceptions.
+
+1. Widely used crypto libraries stay (decision 27).
+2. The OS's own TLS comes through handwritten FFI.
+3. OpenFROST pins Frostsnap's protocol core, `frostsnap_core` and `frostsnap_comms`, to a release.
+
+The allowed set is the transitive closure of those three exceptions. OpenFROST must vendor each
+crate in the set at an exact version and review the crate with cargo-vet.
+`wallet/allowed-crates.txt` must list each crate with its source and a reason. The wallet's checks
+fail when `wallet/Cargo.lock` holds any of these crates.
+
+- a crate that `wallet/allowed-crates.txt` doesn't list
+- a listed crate from another source
+- a crate from a path outside the workspace
+
+OpenFROST writes everything else in this repository, including JSON, HTTP, WebSocket, the chain
+clients and the GUI toolkit. Each of these parts has limits on its input and a fuzz target. The
+cost is months of work, plus bugs that mature libraries already fixed. The parsers therefore stay
 small. Test tools such as cargo-fuzz live in a separate workspace and never link into the app.
 
 ## 26. The wallet draws its own interface on the OS's window APIs
 
-Rust's GUI toolkits, such as egui, iced and Slint, each bring dozens of crates, and none of them
-falls under the three exceptions of decision 25. The wallet draws its interface itself. Windows
-and events come through handwritten FFI, to AppKit through the Objective-C runtime on macOS, to
-X11 through Xlib on Linux, and to Win32 later. A CPU rasterizer draws into a pixel buffer that the
-OS copies to the window, and a TrueType rasterizer written here draws one bundled OFL font. With
-no GPU in the way, every screen renders headlessly in tests and is compared with a reviewed PNG.
-Accessibility comes through the OS too, with NSAccessibility on macOS and then AT-SPI on Linux.
-The laptop signer gets its accessibility tree from egui's AccessKit, but the wallet's toolkit has
-to build its own tree, and the tree must land before 1.0. The toolkit is the wallet's largest
-part. IME and complex scripts start small, with Latin and the common European scripts first.
+Each Rust GUI toolkit, such as egui, iced or Slint, brings dozens of crates. None of these toolkits
+falls under the three exceptions of decision 25. The wallet therefore draws its interface itself.
+Windows and events come through handwritten FFI.
+
+- On macOS, the wallet reaches AppKit through the Objective-C runtime.
+- On Linux, the wallet reaches X11 through Xlib.
+- Win32 support comes later.
+
+A CPU rasterizer draws into a pixel buffer, and the OS copies the buffer to the window. A TrueType
+rasterizer from this repository draws one bundled OFL font. No GPU is in the way, so every screen
+renders headlessly in tests. Each test compares the screen with a reviewed PNG.
+
+Accessibility comes through the OS, with NSAccessibility on macOS and then AT-SPI on Linux. The
+laptop signer gets its accessibility tree from egui's AccessKit. The wallet's toolkit must build
+its own tree, and the tree must land before 1.0.
+
+The toolkit is the wallet's largest part. IME and complex scripts start small, and Latin and the
+common European scripts come first.
 
 ## 27. Never our own crypto
 
-Small mistakes in crypto code lose funds, and a widely used library has had far more review than
-new code here could get. The wallet never implements a hash, cipher, MAC, KDF or curve arithmetic.
-It uses libsecp256k1 and the FROST crates Frostsnap uses (`secp256k1-sys`, `secp256kfun`,
-`schnorr_fun`, `sigma_fun` and `vrf_fun`), and anything already in their closure, such as `sha2`
-and ChaCha20-Poly1305. Where the closure lacks a primitive, the wallet takes RustCrypto's
-standalone crate by name, with default features off. These are `argon2` with `blake2` for the
-password key, `hmac` and `hkdf` for Nostr's NIP-44, and `sha1` for the WebSocket handshake. Each
-crate is vendored and audited like the rest of the allowed set. TLS comes from the OS for the same
-reason. Randomness comes from the OS through `getentropy`, and the wallet never seeds a PRNG for a
-security use. Each new primitive widens the allowed set by a reviewed change to
-`wallet/allowed-crates.txt`.
+Small mistakes in crypto code lose funds. A widely used library gets far more review than new code
+here could get. The wallet never implements a hash, cipher, MAC, KDF or curve arithmetic.
+
+The wallet uses libsecp256k1 and the FROST crates that Frostsnap uses (`secp256k1-sys`,
+`secp256kfun`, `schnorr_fun`, `sigma_fun` and `vrf_fun`). The wallet also uses anything already in
+their closure, such as `sha2` and ChaCha20-Poly1305. For a primitive outside the closure, the
+wallet takes RustCrypto's standalone crate by name, with default features off.
+
+- `argon2` with `blake2` derives the password key.
+- `hmac` and `hkdf` serve Nostr's NIP-44.
+- `sha1` serves the WebSocket handshake.
+
+OpenFROST vendors and audits each of these crates like the rest of the allowed set. TLS comes from
+the OS for the same reason. Randomness comes from the OS through `getentropy`, and the wallet never
+seeds a PRNG for a security use. Each new primitive widens the allowed set through a reviewed
+change to `wallet/allowed-crates.txt`.
 
 ## 28. Phones become the reference signers
 
 This entry records the initial phone plan. Decisions [29](#29-offline-signers-sign-psbt-style)
-and [30](#30-the-laptop-signer-returns-as-a-signer-os) revise the signing exchange and bring the
-laptop back as Signer OS. QR remains the initial phone transport, with opt-in NFC from Android
-signers planned for the later mobile wallet.
+and [30](#30-the-laptop-signer-returns-as-a-signer-os) revise the signing exchange and return the
+laptop as Signer OS. QR stays the initial phone transport. OpenFROST plans opt-in NFC from Android
+signers for the later mobile wallet.
 
-On 2026-12-05, OpenFROST chose Android and iPhone apps as its reference signers. Both share the
-Rust `signer-core` and talk to OpenFROST Wallet only through animated QR codes. Android protects
-the share with StrongBox or TrustZone, and iPhone uses the Secure Enclave. The apps show Strong
-for dedicated security hardware, including StrongBox and iPhone, or Standard for TrustZone only.
-A Pixel with GrapheneOS is the recommended maximum-security setup. A planned setup program
-installs GrapheneOS and the app on supported Pixels.
+On 2026-12-05, OpenFROST chose Android and iPhone apps as its reference signers. Both apps share
+the Rust `signer-core` and talk to OpenFROST Wallet only through animated QR codes. Android
+protects the share with StrongBox or TrustZone, and iPhone protects the share with the Secure
+Enclave. The apps show Strong for dedicated security hardware, including StrongBox and iPhone, and
+Standard for TrustZone only. OpenFROST recommends a Pixel with GrapheneOS as the maximum-security
+setup. OpenFROST plans a setup program that installs GrapheneOS and the app on supported Pixels.
 
 The laptop signer's GUI library copies secrets that it can't wipe. Phones already have security
-chips, screens and cameras, and many people already own a phone. The laptop signer is parked. Its
-code stays in the repository and still builds and tests, but OpenFROST plans no more work on the
-laptop signer, and it isn't for real funds.
+chips, screens and cameras, and many people already own a phone. OpenFROST parked the laptop
+signer. The signer's code stays in the repository and still builds and runs its tests. OpenFROST
+plans no more work on the laptop signer, and the laptop signer isn't for real funds.
 
-Phase 8b's offline envelope remains the protocol between the wallet and phone signers. Phase
-8c's QR codec moves into a shared crate for the phones. Phase 8d, upstream Frostsnap app support,
-phase 8e, the hands-on signer test, and phase 8f, Windows for the laptop signer, are dropped.
+Phase 8b's offline envelope stays the protocol between the wallet and phone signers. Phase 8c's QR
+codec moves into a shared crate for the phones. OpenFROST dropped three phases.
+
+- Phase 8d, upstream Frostsnap app support
+- Phase 8e, the hands-on signer test
+- Phase 8f, Windows for the laptop signer
 
 OpenFROST no longer plans upstream Frostsnap changes. Fixes to `frostsnap_core` and `frost_backup`,
-including wiping secrets from memory, go openly into the fork OpenFROST already pins. Signer
-Protocol v1 and the Nostr spec stay unchanged.
+including fixes that wipe secrets from memory, go openly into the fork that OpenFROST already pins.
+This decision doesn't change Signer Protocol v1 or the Nostr spec.
 
 Wallet phase 3 adds Frostsnap devices over USB and phone signers by QR, with keygen and the
-Signers view. Phase 5 completes animated QR and wallet-side files for phone exchanges if phase 3
-leaves that work unfinished, and adds remote wallets over Nostr. Phones still exchange only QR
-codes. Phase 6 adds Linux.
+Signers view. Phase 5 completes any animated QR and wallet-side file work for phone exchanges that
+phase 3 leaves unfinished. Phase 5 also adds remote wallets over Nostr. Phones still exchange only
+QR codes. Phase 6 adds Linux.
 
 Any component that touches key material must have a reviewed Secrets in memory section in its
 design before code. [The phone design](design/phone-signer.md) records the planned memory,
-hardware and platform boundaries. The chip protects storage, while signing unseals the share
-into Rust memory. Assurance levels must not hide that limitation.
+hardware and platform boundaries. The chip protects storage, but signing unseals the share into
+Rust memory. Assurance levels must not hide that limitation.
 
 ## 29. Offline signers sign PSBT style
 
 Offline signers will receive a PSBT and return the same PSBT with a signature share in one round
 trip, like Coldcard with Sparrow. PSBT is a standard container that existing PSBT readers can
-inspect. FROST signing still needs support for the OpenFROST fields. Nonces are pre-committed in
-nonce streams, so the signer needs no separate nonce exchange during signing. The core refuses
-used nonce indices and saves nonce state before a signature share leaves.
+inspect. FROST signing still needs support for the OpenFROST fields. The signer pre-commits its
+nonces in nonce streams, so signing needs no separate nonce exchange. The core refuses used nonce
+indices and saves nonce state before a signature share leaves.
 
 Animated QR uses UR `crypto-psbt`, and files use `.psbt`. The FROST fields follow the shape of
-BIP 373's MuSig2 fields, using proprietary type `0xFC` with the `openfrost` prefix until a FROST
-PSBT standard exists. The planned open spec, `doc/protocol/frost-psbt.md`, will include vectors
-and give other manufacturers a path to a shared FROST PSBT standard. Unknown PSBT fields are
-refused, never ignored. The signer shows the decoded transaction checked by the core before
-confirmation, including amounts, addresses, change and the fee.
+BIP 373's MuSig2 fields. They use proprietary type `0xFC` with the `openfrost` prefix while no
+FROST PSBT standard exists. The planned open spec, `doc/protocol/frost-psbt.md`, will include
+vectors. The spec will give other manufacturers a path to a shared FROST PSBT standard. Signers
+refuse, and never ignore, unknown PSBT fields.
 
-Pairing, keygen, backups, restore and nonce top-ups stay in the offline envelope. Signer
-Protocol v1 and the Nostr spec stay unchanged. [The signing exchange](design/phone-signer.md#signing-exchange)
-records the plan and the remaining nonce rollback limitation.
+Before confirmation, the signer shows the decoded transaction that the core checked, including
+amounts, addresses, change and the fee. Pairing, keygen, backups, restore and nonce top-ups stay in
+the offline envelope. This decision doesn't change Signer Protocol v1 or the Nostr spec.
+[The signing exchange](design/phone-signer.md#signing-exchange) records the plan and the remaining
+nonce rollback limitation.
 
 ## 30. The laptop signer returns as a signer OS
 
-OpenFROST Signer OS will turn old PC laptops into dedicated signers from a USB stick. A small
-reproducible Linux image has no network drivers at all, including Wi-Fi, Bluetooth, Ethernet and
-USB networking. It boots directly into `ofw-ui` on DRM/KMS with no window system. A dedicated
-image keeps a general-purpose desktop OS and its GUI libraries away from secrets.
+OpenFROST Signer OS will boot old PC laptops from a USB stick and turn them into dedicated
+signers. Its small reproducible Linux image has no network drivers. The image leaves out drivers
+for Wi-Fi, Bluetooth, Ethernet and USB networking. The image boots directly into `ofw-ui` on
+DRM/KMS, with no window system. A dedicated image keeps a general-purpose desktop OS and its GUI
+libraries away from secrets.
 
-A TPM 2.0 seals the share to the measured boot of the exact image through PCRs and to a PIN with
-TPM lockout. Standard assurance applies without a TPM. Sealed state stays on the USB stick, and
-the internal disk is untouched unless the user chooses to install there. Signing uses PSBTs by
-webcam QR or files. A writer app verifies and writes the signed image.
+A TPM 2.0 seals the share to the measured boot of the exact image through PCRs. The TPM also seals
+the share to a PIN with TPM lockout. Standard assurance applies on a laptop without a TPM.
 
-Apple Silicon Macs aren't supported because Linux can't reach their Secure Enclave. Secure
-Boot may need turning off, or the OpenFROST key may need enrollment. Measured-boot sealing
-protects the share either way when a TPM is present. The egui app stays parked as a historical
+Sealed state stays on the USB stick. Signer OS doesn't touch the internal disk unless the user
+chooses to install Signer OS on that disk. Signing uses PSBTs by webcam QR or files. A writer app
+verifies and writes the signed image.
+
+Signer OS doesn't support Apple Silicon Macs, because Linux can't reach their Secure Enclave. The
+user may need to disable Secure Boot or to enroll the OpenFROST key. On a laptop with a TPM,
+measured-boot sealing protects the share in both cases. The egui app stays parked as a historical
 implementation. [The roadmap](roadmap.md#signer-os) places Signer OS after phone signers,
 PSBT-style signing and GrapheneOS setup, and before the mobile wallet.
 
 ## 31. Warn against two Standard signers in one wallet
 
-Android signers have two assurance levels. Strong means StrongBox, a separate security chip, holds
-the keys. Standard means only TrustZone, the trusted execution environment, holds the keys. Most
-Android phones without StrongBox are Standard. A skilled attacker with a lab has a realistic chance
-against TrustZone, and attackers exploited TEE software bugs on real phones.
+Android signers have two assurance levels. Strong means that StrongBox, a separate security chip,
+holds the keys. Standard means that only TrustZone, the trusted execution environment, holds the
+keys. Most Android phones without StrongBox are Standard. A skilled attacker with a lab has a
+realistic chance against TrustZone. Attackers exploited TEE software bugs on real phones.
 
-OpenFROST can't stop a user from putting two Standard phones in one wallet, so it warns instead.
-At setup on a Standard phone, the signer shows a plain warning that the user must acknowledge. The
-phone has no separate security chip, and a wallet should never hold two phones like it. The signer
-shows its level on its home screen and in its pairing reply. OpenFROST Wallet shows every signer's
-level. At keygen, it warns when two or more signers are Standard, and the user must confirm to
-continue. The docs recommend Strong phones, and at most one Standard phone in each wallet.
+OpenFROST can't stop a user from putting two Standard phones in one wallet, so OpenFROST warns the
+user instead. At setup on a Standard phone, the signer shows a plain warning that the user must
+acknowledge. The phone has no separate security chip, and a wallet should never hold two phones of
+that kind.
+
+The signer shows its level on its home screen and in its pairing reply. OpenFROST Wallet shows
+every signer's level. At keygen, the wallet warns when two or more signers are Standard, and the
+user must confirm to continue. The docs recommend Strong phones, with at most one Standard phone in
+each wallet.
