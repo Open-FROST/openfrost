@@ -337,8 +337,11 @@ impl App {
         }
     }
 
+    /// `layout_tree` lays out the tree and settles the capture, because a layout can drop the
+    /// capturing widget, such as a panel that a narrow window hides.
     fn layout_tree(&mut self) {
         let mut cx = LayoutCx::new(&self.theme, &self.fonts, self.scale);
         let _ = self.root.layout(&mut cx, self.size);
+        self.settle_capture();
     }
 }

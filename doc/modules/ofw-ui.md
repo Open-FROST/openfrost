@@ -37,7 +37,8 @@ and draw nothing.
   typed text, so a log line or a panic message can't show a password.
 - After a widget calls `EventCx::capture_pointer`, it gets each later move and the release in its
   own coordinates. `App` measures them from the widget's window origin at capture time, so a widget
-  without an accessibility node gets the same points.
+  without an accessibility node gets the same points. If the widget leaves the tree, even for one
+  layout, the rest of the drag reaches no widget.
 
 ## Layout
 
@@ -204,3 +205,4 @@ focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   rebuilt trees. Unit tests in `viewport.rs` and `access_id_tests.rs` cover viewport clamping and
   the released-key bookkeeping.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
+- `tests/pointer_capture.rs` covers the end of a capture when a resize drops its widget.
