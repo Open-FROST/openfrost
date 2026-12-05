@@ -295,7 +295,7 @@ fn focus_survives_widget_tree_rebuild_with_same_persistent_key() {
         Size::new(100.0, 32.0),
         presses.clone(),
     ));
-    app.set_root(Box::new(fresh_root));
+    let _ = app.set_root(Box::new(fresh_root));
     assert_eq!(app.focus(), Some(btn_id));
     assert_eq!(app.a11y_snapshot().focus, Some(btn_id));
     app.handle(key_down(Key::Enter));

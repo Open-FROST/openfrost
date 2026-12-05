@@ -266,7 +266,7 @@ fn a_release_whose_captured_widget_left_the_tree_reaches_no_other_widget() {
         clicks: 1,
     };
     app.handle(down.clone());
-    app.set_root(Box::new(probe(&second)));
+    let _ = app.set_root(Box::new(probe(&second)));
     app.handle(Event::MouseUp {
         at,
         button: MouseButton::Left,

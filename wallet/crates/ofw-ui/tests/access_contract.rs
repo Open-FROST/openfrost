@@ -124,7 +124,7 @@ fn the_synthetic_window_keeps_out_of_the_application_keys() {
         .with_id(main_id)
         .with_a11y(Role::Main, "Workspace")
         .push(TestBox::fill(NodeId::next(), "Body"));
-    app.set_root(Box::new(main));
+    let _ = app.set_root(Box::new(main));
     let snap = app.a11y_snapshot();
     assert_eq!(snap.root, window);
     assert_eq!(snap.node(window).unwrap().role, Role::Window);
@@ -183,7 +183,7 @@ fn destroying_a_focused_composite_names_it_only_in_destroyed() {
     assert!(app.a11y_snapshot().active_descendant.is_some());
     let _ = app.take_a11y_events();
 
-    app.set_root(Box::new(TestBox::fill(NodeId::next(), "Empty")));
+    let _ = app.set_root(Box::new(TestBox::fill(NodeId::next(), "Empty")));
     let snap = app.a11y_snapshot();
     assert!(snap.events.contains(&A11yEvent::Destroyed(list_id)));
     assert_bridge_contract(&snap);

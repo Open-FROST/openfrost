@@ -134,6 +134,8 @@ published `A11ySnapshot`.
   refreshes the accessibility snapshot.
 - `App::render` clears the canvas, paints the widget tree and draws the active focus indicator on
   top of the frame.
+- `App::set_root` and `App::update_root` lay out and publish the rebuilt tree, and return the
+  effects its widgets queued, like `App::handle` and `App::perform_a11y` do.
 
 ## Tests
 

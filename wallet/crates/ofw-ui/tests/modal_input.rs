@@ -106,7 +106,7 @@ fn a_modal_that_opens_mid_drag_cuts_off_the_captured_background_widget() {
     assert_eq!(scene.points.borrow().len(), 1);
 
     *scene.open.borrow_mut() = true;
-    scene.app.update_root(|_, _| ());
+    let _ = scene.app.update_root(|_, _| ());
     scene.app.handle(Event::MouseMove {
         at: Point::new(20.0, 20.0),
         mods: Mods::NONE,

@@ -278,36 +278,44 @@ impl App {
         self.root.as_ref()
     }
 
-    /// `set_root` replaces the root widget, reserves identifiers, lays out and publishes a snapshot.
-    pub fn set_root(&mut self, root: Box<dyn Widget>) {
+    /// `set_root` replaces the root widget, reserves identifiers, lays out and publishes a
+    /// snapshot. It returns the effects the new tree queued, which the platform applies.
+    #[must_use = "the platform applies the effects the new tree queued"]
+    pub fn set_root(&mut self, root: Box<dyn Widget>) -> Vec<AppEffect> {
         self.root = root;
-        self.sync_tree(None);
+        self.sync_tree()
     }
 
-    /// `update_root` mutates the root widget with access to the identifier map, then syncs state.
-    pub fn update_root<R>(&mut self, f: impl FnOnce(&mut dyn Widget, &mut NodeIdMap) -> R) -> R {
-        let out = f(self.root.as_mut(), &mut self.id_map);
-        self.sync_tree(None);
-        out
+    /// `update_root` mutates the root widget with access to the identifier map, then lays out and
+    /// publishes. It returns the effects the tree queued, which the platform applies.
+    #[must_use = "the platform applies the effects the tree queued"]
+    pub fn update_root(
+        &mut self,
+        f: impl FnOnce(&mut dyn Widget, &mut NodeIdMap),
+    ) -> Vec<AppEffect> {
+        f(self.root.as_mut(), &mut self.id_map);
+        self.sync_tree()
     }
 
-    fn sync_tree(&mut self, focus_request: Option<Option<NodeId>>) {
+    fn sync_tree(&mut self) -> Vec<AppEffect> {
         reserve_widget_ids(self.root.as_ref(), &mut self.id_map);
         let mut effects = Vec::new();
         let mut a11y_events = Vec::new();
-        let mut widget_focus = None;
+        let mut focus_request = None;
         drain_widget_queues(
             self.root.as_mut(),
             &mut effects,
             &mut a11y_events,
-            &mut widget_focus,
+            &mut focus_request,
         );
         self.layout_tree();
         let _ = self.publish(Change {
             explicit: a11y_events,
-            focus_request: focus_request.or(widget_focus),
+            focus_request,
             ..Change::default()
         });
+        push_redraw(&mut effects);
+        effects
     }
 
     fn apply_post_event(&mut self, ev: &Event, out: &EventOutcome) {
