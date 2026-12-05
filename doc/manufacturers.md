@@ -10,11 +10,13 @@ the rules below. The Frostsnap app's own code can test the signer before any har
 
 | Link | Protocol | Wallet app | Status |
 | --- | --- | --- | --- |
-| USB | [Signer Protocol v1](protocol.md) | The Frostsnap app built from OpenFROST's fork | Untried |
+| USB | [Signer Protocol v1](protocol.md) | The Frostsnap app | Not merged |
 | Animated QR codes or files | The offline envelope, with FROST PSBT fields for signatures | OpenFROST Wallet | Planned |
 
-`signer-core`'s Rust tests pass against the forked app's code for Signer Protocol v1. Nobody has
-run the forked app with a real signer from another manufacturer yet.
+Frostsnap hasn't merged the Signer Protocol, so the Frostsnap app doesn't open signers from other
+manufacturers. OpenFROST's fork of the app has the code, and `signer-core`'s Rust tests pass
+against that code. Nobody has run the app built from the fork with a real signer from another
+manufacturer.
 
 An offline signer will sign PSBT style, in one round trip. The PSBT carries
 [OpenFROST's FROST fields](design/phone-signer.md#signing-exchange), and OpenFROST will publish
@@ -24,13 +26,13 @@ top-ups use the offline envelope, with a shared QR codec.
 
 ## Protocol
 
-OpenFROST proposed Signer Protocol v1 in draft PR
-[frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696), and [protocol.md](protocol.md)
-holds a copy. It sets out how a wallet app finds a signer on USB, the framing, the handshake,
+OpenFROST wrote Signer Protocol v1 for Frostsnap in draft PR
+[frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696), but Frostsnap hasn't merged the
+PR. OpenFROST plans no more upstream changes to Frostsnap. [protocol.md](protocol.md) holds a copy
+of the protocol. It sets out how a wallet app finds a signer on USB, the framing, the handshake,
 versioning and every message. It also says what the signer and the wallet app each owe the user.
-The PR is
-unmerged, and OpenFROST plans no more upstream changes to Frostsnap. Fixes to `frostsnap_core` and
-`frost_backup`, such as secret wipes in memory, go openly into the pinned fork.
+Fixes to `frostsnap_core` and `frost_backup`, such as secret wipes in memory, go openly into the
+pinned fork.
 
 The protocol names Rust types as its authority. Those types live in `frostsnap_comms` and
 `frostsnap_core`, so a signer in another language must match their bincode encoding byte for

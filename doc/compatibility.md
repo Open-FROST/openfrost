@@ -22,7 +22,7 @@ wallet. OpenFROST builds on Frostsnap's code, so Frostsnap is the first test of 
 - **Works today.** The code is in this repository, and its tests pass.
 - **Untried.** The code exists and its tests pass, but nobody has run the case with real apps
   and signers.
-- **Not merged.** OpenFROST wrote the code for Frostsnap, but Frostsnap hasn't merged it.
+- **Not merged.** OpenFROST wrote the code for Frostsnap, but Frostsnap hasn't merged the code.
 - **Planned.** OpenFROST plans the work, but the code doesn't exist yet.
 - **Untested.** The design allows the case, but no test or trial shows the result.
 - **Not supported.** Nobody plans the work.
@@ -39,23 +39,22 @@ files. The wallet will tell the user when a device's firmware is too old for the
 
 ## Signers
 
-[Signer Protocol v1](protocol.md) defines how a USB signer from any manufacturer joins a wallet in
-the Frostsnap app. OpenFROST proposed the protocol in
+Frostsnap hasn't merged OpenFROST's Signer Protocol, so the Frostsnap app doesn't open signers
+from other manufacturers. OpenFROST wrote the protocol for Frostsnap in
 [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696), with the code on branch
-`third-party-signers` of `ostermayer/frostsnap`. The PR is unmerged, and OpenFROST plans no more
-upstream changes to Frostsnap. The released Frostsnap app doesn't open a signer from another
-manufacturer.
+`third-party-signers` of `ostermayer/frostsnap`. OpenFROST plans no more upstream changes to
+Frostsnap. [Signer Protocol v1](protocol.md) defines how a USB signer from any manufacturer joins
+a wallet in the Frostsnap app.
 
-The code of the app built from the fork opens any USB serial device whose product string is
-`FROST Signer`.
-The app shows the signer's manufacturer and model, with the badge **Unverified**. Only Frostsnap
-hardware passes Frostsnap's genuine check. [try-it.md](try-it.md#app) tells you how to build the
-forked app.
+The code on the fork's branch opens any USB serial device whose product string is
+`FROST Signer`. The app shows the signer's manufacturer and model, with the badge **Unverified**.
+Only Frostsnap hardware passes Frostsnap's genuine check. [try-it.md](try-it.md#app) tells you how
+to build the app from the fork.
 
-`signer-core`'s tests run the OpenFROST signer against the forked app's Rust code, with no
-hardware. Nobody has built the forked app and run it with an OpenFROST signer. The parked laptop
-signer is written to reach the forked app over a serial cable. The development signer uses a
-pseudo-terminal, which the app can't open.
+`signer-core`'s Rust tests run the OpenFROST signer against the fork's code, with no hardware.
+Nobody has built the app from the fork and run it with an OpenFROST signer. The parked laptop
+signer has code for a serial cable to that app. The development signer uses a pseudo-terminal,
+which the app can't open.
 
 ## Phones
 

@@ -79,13 +79,12 @@ sequenceDiagram
 
 ## Protocols
 
-- **The Signer Protocol.** The [Signer Protocol](doc/protocol.md) is a written, versioned protocol
-  that any FROST signer can speak to join a wallet over USB. A signer names its manufacturer, model
-  and protocol version in its announcement. The wallet app finds the signer by the USB product
-  string `FROST Signer`. Only the Frostsnap app built from OpenFROST's fork has code for version 1,
-  because its upstream PR, [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696), is
-  unmerged. `signer-core`'s Rust tests pass against that code, but nobody has run the forked app
-  with a real OpenFROST signer.
+- **The Signer Protocol.** Frostsnap hasn't merged OpenFROST's Signer Protocol
+  ([frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)), so the Frostsnap app doesn't
+  open signers from other manufacturers. The [Signer Protocol](doc/protocol.md) is a written,
+  versioned protocol that any FROST signer can speak to join a wallet over USB. A signer names its
+  manufacturer, model and protocol version in its announcement. The wallet app finds the signer by
+  the USB product string `FROST Signer`.
 - **The offline envelope.** The offline envelope carries pairing, keygen, backups, restore and
   nonce top-ups between an offline signer and its wallet app, by animated QR codes or files.
   OpenFROST plans the envelope for the phone signers and Signer OS.
@@ -122,9 +121,9 @@ backup.
 | Mobile wallet | The user's everyday phone, Android first | QR codes, opt-in NFC from Android signers, or USB-C to Frostsnap devices | It is planned after Signer OS. |
 | Wallet apps from other manufacturers, such as the Frostsnap app | Any computer or phone | The open protocols, such as the Nostr Coordination Protocol between sites | Frostsnap hasn't merged OpenFROST's Signer Protocol, so the Frostsnap app doesn't open OpenFROST signers. |
 
-A wallet app never holds a share. The planned `openfrost-phone-setup` program installs GrapheneOS
-and the OpenFROST app on a supported Pixel. Each phone gets one role, as a signer or as a wallet,
-never both.
+A wallet app never holds a share. The planned `openfrost-phone-setup` program sets up each phone for
+one role, as a signer or as a wallet, never both. Stock Android is the main path, and GrapheneOS is
+an option.
 
 ## Compatibility
 

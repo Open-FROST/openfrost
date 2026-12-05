@@ -31,8 +31,8 @@ These docs are for manufacturers who build a signer.
 
 - [manufacturers.md](manufacturers.md) tells you how to build a signer, on `signer-core` or with
   your own code, and the rules it must keep.
-- [protocol.md](protocol.md) is a copy of Signer Protocol v1, which OpenFROST proposed in
-  frostsnap#696.
+- [protocol.md](protocol.md) is a copy of Signer Protocol v1, which OpenFROST wrote for Frostsnap in
+  frostsnap#696. Frostsnap hasn't merged the PR.
 - [The signer-core README](../crates/signer-core/README.md) shows the crate's API and its security
   rules.
 
@@ -59,7 +59,7 @@ These notes record the design work beyond Signer Protocol v1.
   adoption by other wallet apps.
 - [design/nonces.md](design/nonces.md) compares ways to top up nonces, and records the choice.
 - [design/phone-signer.md](design/phone-signer.md) is the design of the Android and iPhone
-  signers, with hardware assurance, PSBT signatures and the GrapheneOS setup program.
+  signers, with hardware assurance, PSBT signatures and the phone setup program.
 - [design/laptop-signer.md](design/laptop-signer.md) is the design of the parked laptop signer. Its
   offline envelope (phase 8b) and QR codec (phase 8c) continue for every offline signer.
 - [design/wallet.md](design/wallet.md) is the design of OpenFROST Wallet, with its dependency

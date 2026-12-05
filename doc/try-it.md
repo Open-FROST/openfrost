@@ -8,9 +8,10 @@ OpenFROST signer.
 - The root workspace's Rust tests run keygen, signatures, backups and restores against
   Frostsnap's own code, with no hardware.
 - The desktop signer is a development signer in a terminal.
-- The parked laptop signer has code for a serial cable to the Frostsnap app built from OpenFROST's
-  fork. Its Rust tests pass against the app's serial code. Nobody has run the laptop signer with
-  the forked app or with real adapters yet.
+- Frostsnap hasn't merged OpenFROST's Signer Protocol, so the Frostsnap app doesn't open the
+  parked laptop signer. The laptop signer's Rust tests pass against the serial code on OpenFROST's
+  fork of the app. Nobody has run the laptop signer with an app built from the fork, or with real
+  adapters.
 - [The wallet README](../wallet/README.md) covers the wallet's foundation and its checks.
 
 The phone signers, OpenFROST Wallet's signer support and Signer OS aren't ready to try.
@@ -64,9 +65,10 @@ development signer. Never use it for real funds."
 
 ## App
 
-The released Frostsnap app doesn't support signers from other manufacturers. Build the app from
-branch `third-party-signers` of `ostermayer/frostsnap`, which holds the code of draft PR
-[frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696).
+Frostsnap hasn't merged OpenFROST's Signer Protocol
+([frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)), so the Frostsnap app doesn't
+open signers from other manufacturers. For a trial, build the app from branch
+`third-party-signers` of `ostermayer/frostsnap`, which holds the code of the PR.
 
 ```sh
 git clone --branch third-party-signers https://github.com/ostermayer/frostsnap
@@ -81,8 +83,8 @@ git clone --branch third-party-signers https://github.com/ostermayer/frostsnap
 
 ## Signer
 
-The parked laptop signer is the only OpenFROST signer with code for the forked app. Nobody has run
-the two together yet, so these steps set up the first signet trial.
+The parked laptop signer is the only OpenFROST signer with code for the app built from the fork.
+Nobody has run the two together yet, so these steps set up the first signet trial.
 
 1. Get a second computer and keep it offline.
 2. Join it to the app's computer with two cross-wired USB-serial adapters.

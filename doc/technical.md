@@ -62,12 +62,16 @@ lists the gaps.
 
 | Protocol | Link | Content | Status |
 | --- | --- | --- | --- |
-| [Signer Protocol v1](protocol.md) | USB serial | The handshake and every core message | Rust tests pass, but nobody has tried it with hardware |
+| [Signer Protocol v1](protocol.md) | USB serial | The handshake and every core message | Not merged by Frostsnap |
 | Offline envelope | Animated QR codes or `.frost` files | Pairing, keygen, backups, restore and nonce top-ups | Planned |
 | FROST PSBT fields | Animated QR codes or `.psbt` files | One signature round trip | Planned |
 | [Nostr Coordination Protocol](protocol/nostr-coordination.md) | Nostr relays | Keygen, signatures and recovery between wallet apps | Draft 0.1 |
 
 ### Signer
+
+Frostsnap hasn't merged OpenFROST's Signer Protocol, so the Frostsnap app doesn't open signers from
+other manufacturers. OpenFROST's fork of the app has the code, and `signer-core`'s Rust tests pass
+against that code. Nobody has run the app built from the fork with real hardware.
 
 A Signer Protocol v1 signer is a USB CDC-ACM serial device with the product string `FROST Signer`.
 The wallet app sends its magic bytes. The signer replies with `AnnounceSigner`, which names its
