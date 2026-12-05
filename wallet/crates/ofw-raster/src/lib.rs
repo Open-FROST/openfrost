@@ -24,6 +24,22 @@
 //! Every drawing call takes any [`Target`]. Only this crate implements the trait, so each target
 //! clips and blends through the same code.
 //!
+//! # Surfaces
+//!
+//! A [`Surface`] draws into bytes that the caller lends, such as the pixels of a locked Android
+//! bitmap, and allocates no pixel buffer. [`PixelLayout`] gives its width, height, stride in bytes
+//! and [`PixelFormat`]. `Rgba8888` keeps each pixel's bytes as red, green, blue and alpha in
+//! memory, as Android's `ARGB_8888` does. `Bgra8888` keeps them as blue, green, red and alpha. Both
+//! hold premultiplied alpha.
+//!
+//! - [`Surface::new`] refuses a size outside the limits below, a stride shorter than `width × 4`,
+//!   and bytes that don't number exactly `stride × height`.
+//! - Drawing and [`Surface::clear`] touch only the first `width × 4` bytes of each row. The rest of
+//!   each row is padding, and keeps the bytes the caller gave.
+//! - [`Surface::wipe`] writes zero to every byte the surface borrows, padding included, with
+//!   volatile writes.
+//! - A surface has no `Clone`, and its `Debug` shows the layout and no pixels.
+//!
 //! # Secrets
 //!
 //! A fill allocates its coverage accumulation buffer once, and wipes the buffer with
@@ -69,6 +85,7 @@ mod fill;
 mod path;
 mod png;
 mod size;
+mod surface;
 mod target;
 #[cfg(test)]
 mod test_target;
@@ -81,4 +98,5 @@ pub use fill::{draw_mask, fill_path, fill_rect, fill_rounded_rect, stroke_rect};
 pub use path::Path;
 pub use png::encode_png;
 pub use size::{MAX_PIXELS, MAX_SIDE};
+pub use surface::{PixelFormat, PixelLayout, Surface, SurfaceError};
 pub use target::Target;
