@@ -104,8 +104,8 @@ sequenceDiagram
 | [iPhone signer](doc/design/phone-signer.md) | An iPhone, with the Secure Enclave | Animated QR codes, with no network | It is planned after the Android signer. |
 | [OpenFROST Signer OS](doc/roadmap.md#signer-os) | A PC laptop that boots from a USB stick, ideally with a TPM 2.0 | Webcam QR codes or files, with no network drivers | It is planned after the phone signers. |
 | [`signer-laptop`](crates/signer-laptop) | A laptop kept offline | A serial cable of two cross-wired USB-serial adapters | It is parked and isn't for real funds. |
-| [`signer-desktop`](crates/signer-desktop) | A Mac or Linux computer, in a terminal | A pseudo-terminal | It is for development and tests, never for real funds. |
-| Signers from other manufacturers | Any hardware or software, such as a Frostsnap device | USB in the Signer Protocol, or the open offline formats | Frostsnap devices work in the Frostsnap app today. OpenFROST Wallet adds them in phase 3. |
+| [`signer-desktop`](crates/signer-desktop) | A Mac or Linux computer | A pseudo-terminal | It is for development and tests, never for real funds. |
+| Signers from other manufacturers | Any hardware, such as a Frostsnap device | USB in the Signer Protocol, or the open offline formats | Frostsnap devices work in the Frostsnap app today. OpenFROST Wallet adds them in phase 3. |
 
 Every OpenFROST signer shows the keygen check code, every output and fee before it signs,
 addresses to verify, and backup words. It seals its shares at rest. A signer saves its nonce state
@@ -119,7 +119,7 @@ backup.
 |---|---|---|---|
 | [OpenFROST Wallet](doc/design/wallet.md) | A Mac first, then Linux, then Windows | USB to Frostsnap devices, QR codes or files to offline signers, and Nostr to other sites | It is in progress, in phase 1, the toolkit. |
 | Mobile wallet | The user's everyday phone, Android first | QR codes, opt-in NFC from Android signers, or USB-C to Frostsnap devices | It is planned after Signer OS. |
-| Wallet apps from other manufacturers | Any, such as the Frostsnap app | The open protocols, such as the Nostr Coordination Protocol between sites | Frostsnap hasn't merged OpenFROST's Signer Protocol, so the Frostsnap app doesn't open OpenFROST signers. |
+| Wallet apps from other manufacturers, such as the Frostsnap app | Any computer or phone | The open protocols, such as the Nostr Coordination Protocol between sites | Frostsnap hasn't merged OpenFROST's Signer Protocol, so the Frostsnap app doesn't open OpenFROST signers. |
 
 A wallet app never holds a share. The planned `openfrost-phone-setup` program installs GrapheneOS
 and the OpenFROST app on a supported Pixel. Each phone gets one role, as a signer or as a wallet,
