@@ -45,9 +45,14 @@
 //! A fill allocates its coverage accumulation buffer once, and wipes the buffer with
 //! `ofw_secret::wipe` when the fill ends, on every way out of the fill, a panic included. So the
 //! shape of a secret glyph or digit stays in no freed memory. [`fill_rect`], [`stroke_rect`] and
-//! [`draw_mask`] use no buffer. A [`Path`] holds geometry that the caller made, and the outline of
-//! a rounded rectangle holds only the corners and radius from the caller's [`Rect`], so neither
-//! is wiped.
+//! [`draw_mask`] use no buffer. Three kinds of geometry aren't wiped, because each holds only
+//! numbers the caller passed in plain values. These are a [`Path`], the outline of a rounded
+//! rectangle, which holds the corners and radius of the caller's [`Rect`], and the clip stack,
+//! which holds the edges of the caller's clip rectangles.
+//!
+//! The pixels of a secret are secret too. A [`Surface`] lends the caller's pixels, and the caller
+//! wipes them after use, with [`Surface::wipe`] or on its own. A [`Canvas`] keeps its pixels in a
+//! buffer that can be cloned and is freed without a wipe.
 //!
 //! # Limits
 //!

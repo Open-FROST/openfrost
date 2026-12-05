@@ -152,6 +152,11 @@ impl SecretRun<'_> {
     /// `draw` draws the run into `target`, with the pen starting at (`x`, `baseline`) in device
     /// pixels. Each glyph lands on the whole pixel nearest its pen position, with no allocation.
     /// A start that is not a finite number draws nothing.
+    ///
+    /// The pixels of the run are secret too. Draw a secret into a
+    /// [`Surface`](ofw_raster::Surface) over pixels that the caller wipes after use. A
+    /// [`Canvas`](ofw_raster::Canvas) keeps its pixels in a buffer that can be cloned and is freed
+    /// without a wipe, so secret pixels drawn there outlive the drawing.
     pub fn draw(&self, target: &mut impl Target, x: f32, baseline: f32, color: Color) {
         if !(x.is_finite() && baseline.is_finite()) {
             return;

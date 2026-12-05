@@ -30,6 +30,8 @@
 //! - [`SecretRun::draw`] draws into any `ofw_raster::Target`, such as a `Surface` over a locked
 //!   Android bitmap, and allocates nothing. It puts each glyph on the whole pixel nearest its pen
 //!   position, so it draws the same pixels as [`layout_line`] and [`GlyphCache`] placed that way.
+//!   The pixels are secret too, so a secret belongs on a `Surface` that the caller wipes. A
+//!   `Canvas` frees its pixels without a wipe.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
