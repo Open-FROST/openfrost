@@ -256,10 +256,11 @@ mod tests {
 
     #[test]
     fn drop_wipes_during_panic_unwind() {
-        let mut secret = Secret::with_capacity(12);
+        let mut secret = Secret::with_capacity(16);
         secret
             .push_bytes(b"unwind-token")
             .expect("the secret fits in capacity");
+        secret.bytes[12..].fill(STALE);
         let hook = secret.record_on_drop();
 
         let result = catch_unwind(AssertUnwindSafe(move || {
@@ -277,7 +278,7 @@ mod tests {
             recorded,
             DropSnapshot {
                 len: 0,
-                bytes: vec![0; 12],
+                bytes: vec![0; 16],
             }
         );
     }

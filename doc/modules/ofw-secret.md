@@ -34,8 +34,9 @@ length.
   secret or format a secret into a log through the type. Its `Debug` implementation prints
   `Secret(..)` only.
 - **Comparison.** `Secret` implements no `PartialEq`, so the type offers no comparison. A caller
-  that compares the bytes from `Secret::as_bytes` chooses the comparison. No wallet code compares
-  secrets yet, and the crate has no constant-time comparison for the first caller that needs one.
+  that compares the bytes from `Secret::as_bytes` chooses the comparison. No production wallet
+  code compares secrets yet, and the crate has no constant-time comparison for the first caller
+  that needs one.
 
 ## Limits
 
