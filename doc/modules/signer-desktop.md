@@ -1,9 +1,9 @@
 # signer-desktop
 
 `signer-desktop` is a development signer that runs in a terminal. **Never use it for real funds.** A
-share on the same computer as the Frostsnap app weakens the threshold, because that computer then
-holds a share and also draws the screen that should check the app's requests. Every screen starts
-with the line "This is a development signer. Never use it for real funds."
+share on the same computer as the Frostsnap app weakens the threshold. That computer then holds a
+share and also draws the screen that should check the app's requests. Every screen starts with the
+line "This is a development signer. Never use it for real funds."
 
 ## Usage
 
@@ -11,16 +11,17 @@ with the line "This is a development signer. Never use it for real funds."
 signer-desktop [--state <dir>] [--new | --erase]
 ```
 
-- `--new` makes a signer in the state directory (default `~/.openfrost-dev/default`), asking for a
-  device password twice. Without it, the signer asks for its device password (3 tries).
-- `--erase` erases the state directory without unlocking it, after a typed `yes`.
-- It opens a pseudo-terminal in raw mode and prints its path. The smoke test's stand-in for the
-  app talks to the signer through the pseudo-terminal.
-- Prompts are answered by typing `yes`, `no`, or a backup (`#1 WORD WORD …`). Anything typed
-  before a prompt appears is dropped.
-- A second signer-desktop on the same state directory is refused.
-- After an erase over the protocol, it asks for a device password for a new signer. The new
-  signer, with a new device id, takes over the same pseudo-terminal.
+- `--new` makes a signer in the state directory (default `~/.openfrost-dev/default`) and asks for
+  a device password twice. Without `--new`, the signer asks for its device password and allows 3
+  tries.
+- `--erase` asks the user to type `yes`, then erases the state directory without an unlock.
+- The signer opens a pseudo-terminal in raw mode and prints its path. The smoke test's stand-in
+  for the app talks to the signer through the pseudo-terminal.
+- The user answers a prompt by typing `yes`, `no`, or a backup (`#1 WORD WORD …`). The signer
+  drops anything typed before a prompt appears.
+- `StateDir` refuses a second signer-desktop on the same state directory.
+- After an erase over the protocol, the signer asks for a device password for a new signer. The
+  new signer gets a new device id and uses the same pseudo-terminal.
 
 ## Modules
 
