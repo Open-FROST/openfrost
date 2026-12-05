@@ -64,7 +64,8 @@ fn matrix(data: Bytes, at: &mut usize, flags: u16) -> Option<(f32, f32, f32, f32
 }
 
 /// `attach` moves the points from `start` on, so that point `own` lands on point `target`.
-/// The target must come before the moved points.
+/// The target must come before the moved points. An anchor on a phantom point, past a glyph's
+/// own points, isn't read, so it fails and the composite draws nothing.
 pub(crate) fn attach(outline: &mut Outline, target: usize, own: usize, start: usize) -> Option<()> {
     if target >= start {
         return None;

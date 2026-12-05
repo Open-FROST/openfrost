@@ -106,7 +106,7 @@ fn x_advance(table: Bytes, at: usize, format: u16) -> Option<i32> {
     match format & X_ADVANCE {
         0 => Some(0),
         _ => table
-            .i16(at + value_size(format & BEFORE_X_ADVANCE))
+            .i16(at.checked_add(value_size(format & BEFORE_X_ADVANCE))?)
             .map(i32::from),
     }
 }

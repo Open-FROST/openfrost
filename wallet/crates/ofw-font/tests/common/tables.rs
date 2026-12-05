@@ -80,6 +80,19 @@ pub fn override_kern_table() -> Vec<u8> {
     .concat()
 }
 
+/// `long_kern_table` has 257 subtables, one more than the parser reads. The 256th claims two
+/// pairs but holds a single pair, and the 257th subtable's header follows it, which reads as
+/// glyphs 0 and 14 with a value of 1.
+pub fn long_kern_table() -> Vec<u8> {
+    let mut kern = words(&[0, 257]);
+    for _ in 0..255 {
+        kern.extend(words(&[0, 14, 0x0001, 0, 0, 0, 0]));
+    }
+    kern.extend(words(&[0, 20, 0x0001, 2, 6, 0, 0, 3, 3, neg(-9)]));
+    kern.extend(words(&[0, 14, 0x0001, 0, 0, 0, 0]));
+    kern
+}
+
 /// `lying_kern_table` has a first subtable that claims two pairs but holds a single pair. The
 /// second "pair" it claims is the next subtable's header, which reads as glyphs 0 and 20 with a
 /// value of 1.

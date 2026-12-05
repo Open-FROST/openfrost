@@ -97,12 +97,12 @@ fn kern_subtables(kern: Bytes) -> Option<Vec<KernSubtable>> {
     if kern.u16(0)? != 0 {
         return None;
     }
-    let count = usize::from(kern.u16(2)?).min(MAX_SUBTABLES);
+    let total = usize::from(kern.u16(2)?);
     let mut subtables = Vec::new();
     let mut at = 4;
-    for index in 0..count {
+    for index in 0..total.min(MAX_SUBTABLES) {
         let length = usize::from(kern.u16(at + 2)?);
-        let body = match index + 1 == count {
+        let body = match index + 1 == total {
             true => kern.tail(at + KERN_SUBTABLE_HEADER)?,
             false => kern.slice(
                 at + KERN_SUBTABLE_HEADER,

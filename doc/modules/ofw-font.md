@@ -57,6 +57,12 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
   a scaled offset.
 - TrueType puts the pen `lsb` units left of a glyph's xMin, where hmtx gives the left side
   bearing `lsb`. The outline moves by the difference, which is zero in IBM Plex Sans.
+- Two corners of TrueType aren't read. A component with the `USE_MY_METRICS` flag doesn't lend
+  the composite its metrics, so the composite's own hmtx entry places the composite and gives
+  its advance. IBM Plex Sans sets the flag on 454 components, each at offset 0 with the same
+  metrics as its composite, so no glyph moves. An anchor on a phantom point, past a glyph's own
+  points, isn't read either, and the composite then draws nothing. IBM Plex Sans places no
+  component by its points.
 - Composites nest at most 8 deep, which also stops a glyph that contains itself. One outline
   holds at most 65,536 points and 1,024 components. A glyph past a limit draws nothing.
 - `Font::outline` gives a `Path` in font units, with y pointing down from the baseline, as on a

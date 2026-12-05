@@ -90,6 +90,17 @@ fn a_kern_subtable_ends_where_its_length_says() {
 }
 
 #[test]
+fn only_the_real_last_kern_subtable_runs_to_the_end() {
+    let bytes = build(unicode_12(), vec![(b"kern", long_kern_table())]);
+    let font = Font::parse(&bytes).unwrap();
+    assert_eq!(
+        font.kerning(GlyphId(0), GlyphId(14)),
+        0.0,
+        "a header read as a pair"
+    );
+}
+
+#[test]
 fn gpos_takes_the_first_subtable_and_adds_up_lookups() {
     let extra = vec![(b"kern", kern_table()), (b"GPOS", gpos_table())];
     let bytes = build(unicode_12(), extra);
