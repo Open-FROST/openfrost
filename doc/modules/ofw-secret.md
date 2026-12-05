@@ -38,7 +38,9 @@ length.
 
 Volatile zeroing wipes the heap buffer owned by `Secret`, and doesn't control bytes the caller
 already placed in a plain `String`, copies left in CPU registers, stack frames or kernel socket
-buffers, or pages swapped to disk.
+buffers, or pages swapped to disk. `Secret::push` writes its byte straight into the buffer, so
+the crate itself builds no stack copy of a secret. `ofw_codec::base64::encode_into` wipes the
+one stack block it uses for each group of symbols.
 
 ## Tests
 
@@ -47,7 +49,8 @@ buffers, or pages swapped to disk.
 - Unit tests in `wallet/crates/ofw-secret/src/lib.rs` check that `Debug` prints `Secret(..)` only,
   that `clear` wipes the whole backing slice, and that `Drop` wipes the whole backing slice both on
   normal drop and during panic unwinding, observed through a `#[cfg(test)]` hook before Rust frees
-  the boxed slice. They also check that the buffer's address never moves on writes or after
+  the boxed slice. The tests fill the bytes past the stored length with a marker first, so a wipe
+  of the stored bytes alone fails them. They also check that the buffer's address never moves on writes or after
   `clear`, that overflowing writes fail without partial writes, and that zero-capacity buffers
   behave cleanly.
 - `wallet/crates/ofw-secret/tests/secret.rs` exercises the public API and checks that `Secret` is

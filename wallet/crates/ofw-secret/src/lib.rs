@@ -72,8 +72,13 @@ impl Secret {
     }
 
     /// `push` appends one byte, or gives [`CapacityError`] when the buffer is full.
+    ///
+    /// The byte goes straight into the buffer, with no one-byte slice built on the stack.
     pub fn push(&mut self, byte: u8) -> Result<(), CapacityError> {
-        self.push_bytes(&[byte])
+        let slot = self.bytes.get_mut(self.len).ok_or(CapacityError)?;
+        *slot = byte;
+        self.len += 1;
+        Ok(())
     }
 
     /// `push_bytes` appends `bytes`, or gives [`CapacityError`] without writing any byte when the
@@ -180,6 +185,10 @@ mod tests {
         assert!(!pretty.contains("hunter2"));
     }
 
+    /// This marks the bytes past a secret's length, so a test shows that a wipe reaches the whole
+    /// buffer and not only the stored bytes.
+    const STALE: u8 = 0xA5;
+
     #[test]
     fn clear_wipes_every_byte_of_the_backing_buffer() {
         let mut secret = Secret::with_capacity(16);
@@ -187,6 +196,7 @@ mod tests {
             .push_bytes(b"open sesame")
             .expect("the secret fits in capacity");
         assert_eq!(&secret.backing_bytes()[..11], b"open sesame");
+        secret.bytes[11..].fill(STALE);
 
         let addr = secret.backing_bytes().as_ptr();
         secret.clear();
@@ -205,6 +215,7 @@ mod tests {
             .push_bytes(b"open sesame")
             .expect("the secret fits in capacity");
         assert_eq!(&secret.backing_bytes()[..11], b"open sesame");
+        secret.bytes[11..].fill(STALE);
 
         let hook = secret.record_on_drop();
         drop(secret);
