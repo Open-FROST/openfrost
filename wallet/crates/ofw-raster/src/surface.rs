@@ -8,7 +8,7 @@ use ofw_secret::wipe;
 use crate::canvas::{Color, Rect};
 use crate::clip::{Bounds, Clips};
 use crate::size::pixel_count;
-use crate::target::{Pixels, Target};
+use crate::target::{Pixels, Spot, Target};
 
 /// Each pixel takes four bytes, one for each channel.
 const BYTES_PER_PIXEL: usize = 4;
@@ -158,9 +158,9 @@ impl<'a> Surface<'a> {
         wipe(self.pixels);
     }
 
-    /// `offset` gives where the pixel at (`x`, `y`) starts in the bytes.
-    fn offset(&self, x: u32, y: u32) -> usize {
-        y as usize * self.layout.stride as usize + x as usize * BYTES_PER_PIXEL
+    /// `offset` gives where the pixel at `at` starts in the bytes.
+    fn offset(&self, at: Spot) -> usize {
+        at.y as usize * self.layout.stride as usize + at.x as usize * BYTES_PER_PIXEL
     }
 }
 
@@ -169,17 +169,17 @@ impl Pixels for Surface<'_> {
         self.clips.current()
     }
 
-    fn get(&self, x: u32, y: u32) -> u32 {
-        let at = self.offset(x, y);
+    fn get(&self, at: Spot) -> u32 {
+        let start = self.offset(at);
         let mut bytes = [0; BYTES_PER_PIXEL];
-        bytes.copy_from_slice(&self.pixels[at..at + BYTES_PER_PIXEL]);
+        bytes.copy_from_slice(&self.pixels[start..start + BYTES_PER_PIXEL]);
         self.layout.format.decode(bytes)
     }
 
-    fn set(&mut self, x: u32, y: u32, pixel: u32) {
-        let at = self.offset(x, y);
+    fn set(&mut self, at: Spot, pixel: u32) {
+        let start = self.offset(at);
         let bytes = self.layout.format.encode(pixel);
-        self.pixels[at..at + BYTES_PER_PIXEL].copy_from_slice(&bytes);
+        self.pixels[start..start + BYTES_PER_PIXEL].copy_from_slice(&bytes);
     }
 }
 

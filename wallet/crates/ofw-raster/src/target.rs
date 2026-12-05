@@ -10,8 +10,38 @@ const FULL_WEIGHT: u32 = 255 * 255;
 /// `Target` is a buffer of pixels that the drawing calls draw into. A [`Canvas`](crate::Canvas)
 /// owns its pixels, and a [`Surface`](crate::Surface) borrows a caller's pixels.
 ///
-/// Only this crate implements `Target`, so every target clips and blends with the same code.
+/// Only this crate implements `Target`, so every target clips and blends with the same code. Code
+/// outside the crate can't reach a target's pixels through a `Target` bound either, so it can't
+/// write past the clip or into a surface's padding. These calls fail to compile.
+///
+/// ```compile_fail
+/// fn poke(target: &mut impl ofw_raster::Target) {
+///     target.set(0, 0, 0xFFFF_FFFF);
+/// }
+/// ```
+///
+/// ```compile_fail
+/// fn poke(target: &mut impl ofw_raster::Target) {
+///     target.blend(0, 0, ofw_raster::Color::hex(0xFFFFFF), 255);
+/// }
+/// ```
+///
+/// ```compile_fail
+/// fn peek(target: &impl ofw_raster::Target) -> u32 {
+///     target.get(0, 0)
+/// }
+/// ```
 pub trait Target: Pixels {}
+
+/// `Spot` is the position of a pixel that this crate's drawing code keeps inside the clip.
+///
+/// Only this crate can make a `Spot`, so code outside the crate can't call the [`Pixels`] methods
+/// that take one, even through a [`Target`] bound.
+#[derive(Clone, Copy)]
+pub struct Spot {
+    pub(crate) x: u32,
+    pub(crate) y: u32,
+}
 
 /// `Pixels` reads and writes one premultiplied pixel, packed as `0xAARRGGBB`.
 ///
@@ -21,19 +51,18 @@ pub trait Pixels {
     /// `clip` gives the box that drawing may touch.
     fn clip(&self) -> Bounds;
 
-    /// `get` gives the pixel at (`x`, `y`), which lies inside the target.
-    fn get(&self, x: u32, y: u32) -> u32;
+    /// `get` gives the pixel at `at`.
+    fn get(&self, at: Spot) -> u32;
 
-    /// `set` writes the pixel at (`x`, `y`), which lies inside the target.
-    fn set(&mut self, x: u32, y: u32, pixel: u32);
+    /// `set` writes the pixel at `at`.
+    fn set(&mut self, at: Spot, pixel: u32);
 
-    /// `blend` draws `color` over one pixel at `coverage` out of 255. The caller keeps (`x`, `y`)
-    /// inside the clip.
-    fn blend(&mut self, x: u32, y: u32, color: Color, coverage: u8) {
+    /// `blend` draws `color` over the pixel at `at`, at `coverage` out of 255.
+    fn blend(&mut self, at: Spot, color: Color, coverage: u8) {
         match (coverage, color.a) {
             (0, _) => {}
-            (255, 255) => self.set(x, y, color.premultiplied()),
-            _ => self.set(x, y, over(self.get(x, y), color, coverage)),
+            (255, 255) => self.set(at, color.premultiplied()),
+            _ => self.set(at, over(self.get(at), color, coverage)),
         }
     }
 }

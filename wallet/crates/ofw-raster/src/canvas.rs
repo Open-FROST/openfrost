@@ -5,7 +5,7 @@ use std::fmt;
 
 use crate::clip::{Bounds, Clips};
 use crate::size::pixel_count;
-use crate::target::{Pixels, Target};
+use crate::target::{Pixels, Spot, Target};
 
 /// `Color` is a colour in sRGB with straight alpha, so `r`, `g` and `b` aren't multiplied by `a`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -175,12 +175,12 @@ impl Pixels for Canvas {
         self.clips.current()
     }
 
-    fn get(&self, x: u32, y: u32) -> u32 {
-        self.pixels[self.index(x, y)]
+    fn get(&self, at: Spot) -> u32 {
+        self.pixels[self.index(at.x, at.y)]
     }
 
-    fn set(&mut self, x: u32, y: u32, pixel: u32) {
-        let index = self.index(x, y);
+    fn set(&mut self, at: Spot, pixel: u32) {
+        let index = self.index(at.x, at.y);
         self.pixels[index] = pixel;
     }
 }

@@ -4,7 +4,7 @@
 use std::cell::Cell;
 
 use crate::clip::{Bounds, Clips};
-use crate::target::{Pixels, Target};
+use crate::target::{Pixels, Spot, Target};
 
 /// `Probe` is a transparent target that keeps no pixels. It counts each pixel read or written,
 /// and panics on its first write when `fail` is set.
@@ -33,12 +33,12 @@ impl Pixels for Probe {
         self.clips.current()
     }
 
-    fn get(&self, _x: u32, _y: u32) -> u32 {
+    fn get(&self, _at: Spot) -> u32 {
         self.visits.set(self.visits.get() + 1);
         0
     }
 
-    fn set(&mut self, _x: u32, _y: u32, _pixel: u32) {
+    fn set(&mut self, _at: Spot, _pixel: u32) {
         assert!(!self.fail, "the probe fails on its first write");
         self.visits.set(self.visits.get() + 1);
     }

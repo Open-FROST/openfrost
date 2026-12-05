@@ -7,7 +7,7 @@ use crate::canvas::{Color, Rect};
 use crate::clip::Bounds;
 use crate::coverage::{to_alpha, Coverage, Mask};
 use crate::path::{Path, Vertex};
-use crate::target::Target;
+use crate::target::{Spot, Target};
 
 /// This is tan(22.5°), which places the control point of a 45° arc drawn as one quadratic curve.
 const TAN_PI_8: f64 = SQRT_2 - 1.0;
@@ -76,7 +76,13 @@ pub fn fill_path(target: &mut impl Target, path: &Path, color: Color) {
         return;
     };
     path.lines(|a, b| coverage.add_line(a - origin, b - origin));
-    coverage.for_each(|x, y, alpha| target.blend(area.x0 + x, area.y0 + y, color, alpha));
+    coverage.for_each(|x, y, alpha| {
+        let at = Spot {
+            x: area.x0 + x,
+            y: area.y0 + y,
+        };
+        target.blend(at, color, alpha);
+    });
 }
 
 /// `draw_mask` blends `color` into the target through `mask`, with the mask's top-left pixel at
@@ -101,7 +107,11 @@ pub fn draw_mask(target: &mut impl Target, mask: &Mask, x: i32, y: i32, color: C
     for cy in y0..y1 {
         let row = &mask.alpha[(cy - y) as usize * width..];
         for cx in x0..x1 {
-            target.blend(cx as u32, cy as u32, color, row[(cx - x) as usize]);
+            let at = Spot {
+                x: cx as u32,
+                y: cy as u32,
+            };
+            target.blend(at, color, row[(cx - x) as usize]);
         }
     }
 }
@@ -127,7 +137,7 @@ fn fill_frame(target: &mut impl Target, outer: Rect, width: f64, color: Color) {
                 overlap(x, left + width, right - width),
             );
             let shared = outer_x * outer_y - inner_x * inner_y;
-            target.blend(x, y, color, to_alpha(shared));
+            target.blend(Spot { x, y }, color, to_alpha(shared));
         }
     }
 }
