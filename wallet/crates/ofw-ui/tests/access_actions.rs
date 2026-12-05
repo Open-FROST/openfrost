@@ -3,7 +3,7 @@ mod common;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use common::ValidatingField;
+use common::{ModalCard, ValidatingField};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yEvent, A11yKey, A11yNode, A11yResult, A11yValue, Announcement,
     App, AppEffect, Column, Event, EventCx, Handled, LayoutCx, NodeId, NodeIdMap, PaintCx, Role,
@@ -153,6 +153,17 @@ fn an_unsupported_answer_still_returns_the_effects_its_call_queued() {
     let (result, effects) = app.perform_a11y(id, A11yAction::Press, None);
     assert_eq!(result, A11yResult::Unsupported);
     assert_eq!(effects, vec![AppEffect::Clipboard("bc1q".into())]);
+}
+
+#[test]
+fn a_keyboard_focusable_node_exposes_and_accepts_the_focus_action() {
+    let id = NodeId::next();
+    let card = ModalCard::new(id, Rc::new(RefCell::new(true)), Rc::new(RefCell::new(0)));
+    let mut app = App::new(Box::new(card), Theme::light());
+    assert!(app.a11y_snapshot().node(id).unwrap().actions.focus);
+    let (result, _) = app.perform_a11y(id, A11yAction::Focus, None);
+    assert_eq!(result, A11yResult::Handled);
+    assert_eq!(app.focus(), Some(id));
 }
 
 #[test]

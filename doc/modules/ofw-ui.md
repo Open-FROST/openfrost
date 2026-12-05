@@ -141,7 +141,9 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   only offsets. `App` derives none of them for a secure field, so the widget emits its caret and
   selection events itself. `A11ySnapshot::validate` rejects a secure field that carries its
   contents.
-- **Actions.** `App::perform_a11y` rejects actions on disabled or inaccessible nodes, blocks
+- **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus
+  each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
+  nodes and on nodes outside an open modal, blocks
   unsupported actions, rejects text writes on read-only nodes while keeping caret and selection
   navigation available, and routes valid actions into `Widget::perform_a11y`. Whatever the widget
   answers, `App` drains its queues and publishes the state it changed. A rejected value can

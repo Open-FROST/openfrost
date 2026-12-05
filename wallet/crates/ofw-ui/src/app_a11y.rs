@@ -28,6 +28,7 @@ pub(crate) fn build_raw_snapshot(
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
     prune_relations(&mut nodes);
     apply_modal_isolation(&mut nodes);
+    expose_focus_actions(&mut nodes);
     strip_blocked_actions(&mut nodes);
     strip_secure_contents(&mut nodes);
     A11ySnapshot {
@@ -140,6 +141,17 @@ fn apply_modal_isolation(nodes: &mut [A11yNode]) {
             .is_some_and(|a| hidden.contains(&a))
         {
             node.relations.active_descendant = None;
+        }
+    }
+}
+
+/// `expose_focus_actions` gives every focusable node the `focus` action, so an assistive tool can
+/// focus each node the keyboard can reach. `strip_blocked_actions` then clears it again on
+/// disabled and inaccessible nodes.
+fn expose_focus_actions(nodes: &mut [A11yNode]) {
+    for node in nodes.iter_mut() {
+        if node.states.contains(States::FOCUSABLE) {
+            node.actions.focus = true;
         }
     }
 }
