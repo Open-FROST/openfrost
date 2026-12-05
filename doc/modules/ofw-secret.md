@@ -30,9 +30,12 @@ length.
 - **Reading.** `Secret::as_bytes` exposes the populated prefix as `&[u8]` for encoders and streams.
 - **Clearing.** `Secret::clear` wipes every byte of the backing slice with `wipe` and resets the
   length to zero. `Drop` calls `clear` before Rust deallocates the boxed slice.
-- **Redaction.** `Secret` implements no `Clone`, `Copy`, `Display` or `PartialEq`, so callers don't
-  duplicate secrets, format secrets into logs or compare secrets in variable time. Its `Debug`
-  implementation prints `Secret(..)` only.
+- **Redaction.** `Secret` implements no `Clone`, `Copy` or `Display`, so callers can't duplicate a
+  secret or format a secret into a log through the type. Its `Debug` implementation prints
+  `Secret(..)` only.
+- **Comparison.** `Secret` implements no `PartialEq`, so the type offers no comparison. A caller
+  that compares the bytes from `Secret::as_bytes` chooses the comparison, and must use a
+  constant-time one for a secret.
 
 ## Limits
 
