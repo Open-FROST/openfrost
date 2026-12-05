@@ -11,6 +11,10 @@ use crate::size::pixel_count;
 const NARROW: f64 = 1e-6;
 
 /// `Mask` holds coverage, from 0 for none to 255 for full, for a box of pixels row by row.
+///
+/// The coverage sits in a plain `Vec`, which can be cloned and printed and is freed without a
+/// wipe. So a mask must never hold the shape of a secret. [`fill_path`](crate::fill_path) blends
+/// from its own wiped buffer and builds no mask.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Mask {
     /// This is the width in pixels.
@@ -25,7 +29,8 @@ impl Mask {
     /// `from_path` gives the coverage of `path` over the pixels from (0, 0) to (`width`,
     /// `height`), by the non-zero rule as the crate docs describe.
     /// It returns `None` for a zero side, a side over [`crate::MAX_SIDE`] or an area over
-    /// [`crate::MAX_PIXELS`], even when the path is empty.
+    /// [`crate::MAX_PIXELS`], even when the path is empty. The accumulation buffer is wiped, but
+    /// the mask is not, so `path` must not trace a secret.
     pub fn from_path(path: &Path, width: u32, height: u32) -> Option<Mask> {
         let mut coverage = Coverage::new(width, height)?;
         if path.extent().is_some() {

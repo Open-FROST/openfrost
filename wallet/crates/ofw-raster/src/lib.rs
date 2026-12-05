@@ -54,6 +54,10 @@
 //! wipes them after use, with [`Surface::wipe`] or on its own. A [`Canvas`] keeps its pixels in a
 //! buffer that can be cloned and is freed without a wipe.
 //!
+//! [`Mask::from_path`] wipes its accumulation buffer too, but the [`Mask`] it gives keeps its
+//! coverage in a plain `Vec` with no wipe. So a mask suits public shapes, such as the glyphs of a
+//! fixed alphabet, and never the shape of a secret.
+//!
 //! # Limits
 //!
 //! - **Allocation.** [`Canvas::new`] and [`Mask::from_path`] return `None` for a zero side, a

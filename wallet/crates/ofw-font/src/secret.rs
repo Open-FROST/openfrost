@@ -11,13 +11,14 @@ use std::fmt;
 use ofw_raster::{draw_mask, Color, Surface};
 use ofw_secret::Secret;
 
-use crate::cache::{draw, Glyph};
+use crate::cache::{draw_printable_ascii, Glyph, PRINTABLE_ASCII};
 use crate::layout::Pen;
 use crate::parse::Font;
 
-/// The alphabet runs from the space to the tilde, which is printable ASCII.
-const FIRST: u8 = b' ';
-const LAST: u8 = b'~';
+/// The alphabet is printable ASCII, from the space to the tilde, the bytes whose glyphs the cache
+/// draws before any secret exists.
+const FIRST: u8 = *PRINTABLE_ASCII.start();
+const LAST: u8 = *PRINTABLE_ASCII.end();
 
 /// This is the largest size, in pixels to the em, that a [`SecretGlyphCache`] draws. Backup words
 /// at a phone's largest font scale stay far below this size. At this size the cache's 95 masks
@@ -62,6 +63,10 @@ impl std::error::Error for SecretTextError {}
 /// digits and the symbols of a full keypad. [`SecretGlyphCache::new`] draws every glyph of the
 /// alphabet, and the cache never draws another glyph. So its contents are the same whatever
 /// secret it shows. A new font scale needs a new cache.
+///
+/// Each glyph's mask keeps its coverage in a `Vec` that nothing wipes. That is safe only because
+/// the masks show the public alphabet. Layout and drawing build no mask, and a test fails if this
+/// module names a function that builds one.
 pub struct SecretGlyphCache<'a> {
     font: Font<'a>,
     px: f32,
@@ -79,11 +84,10 @@ impl<'a> SecretGlyphCache<'a> {
         if !(px > 0.0 && px <= MAX_SECRET_PX) {
             return Err(SecretTextError::Size);
         }
-        let glyphs = (FIRST..=LAST).map(|byte| draw(font, font.glyph(char::from(byte)), px));
         Ok(SecretGlyphCache {
             font: font.clone(),
             px,
-            glyphs: glyphs.collect(),
+            glyphs: draw_printable_ascii(font, px),
         })
     }
 

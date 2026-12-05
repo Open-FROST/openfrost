@@ -257,6 +257,28 @@ fn the_secret_path_never_names_a_string_helper() {
     }
 }
 
+/// These identifiers build a `Mask`, whose coverage sits in a `Vec` that nothing wipes.
+const MASK_MAKERS: [&str; 6] = [
+    "draw_glyph",
+    "from_path",
+    "into_mask",
+    "fill_path",
+    "Mask",
+    "Coverage",
+];
+
+/// The secret path gets its masks only from `draw_printable_ascii`, which takes a font and a size
+/// and nothing that could hold a secret. So no mask can hold the shape of secret text.
+#[test]
+fn the_secret_path_never_builds_a_mask_from_its_text() {
+    let source = include_str!("../src/secret.rs");
+    let code = source.split("#[cfg(test)]\nmod tests").next().unwrap();
+    for name in MASK_MAKERS {
+        assert!(!names(code, name), "secret.rs names {name}");
+    }
+    assert!(names(code, "draw_printable_ascii"));
+}
+
 #[test]
 fn the_name_scan_finds_whole_identifiers_in_code_only() {
     assert!(names("wrap (x)", "wrap"));

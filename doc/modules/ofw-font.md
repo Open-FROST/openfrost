@@ -153,7 +153,7 @@ and the wallet's secure text field will draw through the same path.
 
 - **Isolation.** The path never calls `display_safe`, `ellipsize`, `wrap` or `layout_line`,
   because their strings and vectors aren't wiped. A test reads `secret.rs` and fails when its
-  code names one of them, or names `String`, `format!` or `Vec<`.
+  code names one of them, or names `String`, `format!`, `Vec` or `vec!`.
 - **Alphabet.** The text is ASCII bytes in an `ofw_secret::Secret`. ASCII covers BIP-39 words,
   digits and the symbols of a full keypad. Layout refuses every byte outside printable ASCII,
   from the space (0x20) to the tilde (0x7E). That includes control characters and each byte of a
@@ -162,6 +162,12 @@ and the wallet's secure text field will draw through the same path.
   never draws again. So the cache holds the same masks whatever secret it shows. It refuses a
   size that isn't above zero and at most 512 px. At 512 px the masks of IBM Plex Sans take 6.8
   MB. The masks aren't secret, so the cache leaves its masks unwiped.
+- **Masks.** A `Mask` from `Mask::from_path` keeps its coverage in a plain `Vec` that nothing
+  wipes, so only public shapes may reach a mask. On this path the only source of masks is
+  `draw_printable_ascii` in `cache.rs`, which takes a font and a size and no text. Layout reads
+  the cmap, advance and kerning tables, and allocates nothing. Drawing copies cached masks into
+  the surface, and builds no mask. A test fails when `secret.rs` names `draw_glyph`, `from_path`,
+  `into_mask`, `fill_path`, `Mask` or `Coverage`.
 - **Run.** `SecretGlyphCache::layout` places each byte with the same pen as `layout_line`, so the
   positions and the width agree to the bit. A `SecretRun` keeps each glyph's place in the
   alphabet and its pen position, then the line's width, in a `Secret` sized for the text before
