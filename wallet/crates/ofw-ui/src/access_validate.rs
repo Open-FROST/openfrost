@@ -139,8 +139,13 @@ fn check_node_semantics(
     check_actions(node)?;
     match node.table_info {
         Some(table) => check_table_info(node.id, node.role, table)?,
-        // A row can sit in a list, but cells and headers only exist in a table.
-        None if matches!(node.role, Role::Cell | Role::ColumnHeader | Role::RowHeader) => {
+        // A row can sit in a list, but a table reports its counts, and cells and headers only
+        // exist in a table.
+        None if matches!(
+            node.role,
+            Role::Table | Role::Cell | Role::ColumnHeader | Role::RowHeader
+        ) =>
+        {
             return Err(A11yError::new(format!(
                 "table part {} has no table metadata",
                 node.id.raw()

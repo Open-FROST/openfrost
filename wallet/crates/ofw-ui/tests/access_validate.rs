@@ -214,6 +214,7 @@ fn validation_rejects_an_inverted_range_and_table_parts_without_coordinates() {
         .validate()
         .expect("a list row needs no table metadata");
     for (role, table_info) in [
+        (Role::Table, None),
         (Role::Cell, None),
         (Role::ColumnHeader, None),
         (Role::RowHeader, None),
