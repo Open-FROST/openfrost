@@ -103,7 +103,7 @@ sequenceDiagram
 | [Android signer](doc/design/phone-signer.md) | An Android phone with StrongBox or TrustZone, ideally a Pixel with GrapheneOS | Animated QR codes, with no network | It is planned as the first phone signer. |
 | [iPhone signer](doc/design/phone-signer.md) | An iPhone, with the Secure Enclave | Animated QR codes, with no network | It is planned after the Android signer. |
 | [OpenFROST Signer OS](doc/roadmap.md#signer-os) | A PC laptop that boots from a USB stick, ideally with a TPM 2.0 | Webcam QR codes or files, with no network drivers | It is planned after the phone signers. |
-| [`signer-laptop`](crates/signer-laptop) | A laptop kept offline, in a window | A serial cable of two cross-wired USB-serial adapters | It is parked and isn't for real funds. |
+| [`signer-laptop`](crates/signer-laptop) | A laptop kept offline | A serial cable of two cross-wired USB-serial adapters | It is parked and isn't for real funds. |
 | [`signer-desktop`](crates/signer-desktop) | A Mac or Linux computer, in a terminal | A pseudo-terminal | It is for development and tests, never for real funds. |
 | Signers from other manufacturers | Any hardware or software, such as a Frostsnap device | USB in the Signer Protocol, or the open offline formats | Frostsnap devices work in the Frostsnap app today. OpenFROST Wallet adds them in phase 3. |
 
