@@ -42,7 +42,9 @@ and draw nothing.
   without an accessibility node gets the same points. A capture that starts on a press ends at the
   release of the same button. A capture that starts on another event, such as a move, ends at the
   release of the earliest button still held. With no button held, it ends at the next release. If
-  the widget leaves the tree, even for one layout, the rest of the drag reaches no widget.
+  the widget leaves the tree, even for one layout, the rest of the drag reaches no widget. When the
+  window loses focus, the capture ends and `App` forgets the held buttons. The widget gets no
+  release.
 
 ## Layout
 
@@ -217,4 +219,5 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   the released-key bookkeeping.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
 - `tests/pointer_capture.rs` covers how a capture ends, at the release of its own button or the
-  held button of a drag, at an explicit release or when a resize drops its widget.
+  held button of a drag, at an explicit release, when the window loses focus or when a resize
+  drops its widget.

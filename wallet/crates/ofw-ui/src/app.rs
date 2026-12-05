@@ -323,7 +323,10 @@ impl App {
 
     fn apply_post_event(&mut self, ev: &Event, out: &EventOutcome) {
         track_held_buttons(&mut self.held_buttons, ev);
-        if let Some(capture) = out.pointer_capture {
+        if *ev == Event::FocusWindow(false) {
+            // The release goes to another window, so the capture ends here with no release.
+            self.pointer_capture = None;
+        } else if let Some(capture) = out.pointer_capture {
             self.pointer_capture = capture.map(|c| c.started_by(ev, &self.held_buttons));
         } else if let Event::MouseUp { button, .. } = *ev {
             if self.pointer_capture.is_some_and(|c| c.ends_at(button)) {

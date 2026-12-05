@@ -37,11 +37,12 @@ pub(crate) fn drain_widget_queues(
 }
 
 /// `track_held_buttons` keeps `held` in press order, so a capture that starts during a drag knows
-/// which button ends the drag.
+/// which button ends the drag. A window that loses focus gets no more releases, so `held` empties.
 pub(crate) fn track_held_buttons(held: &mut Vec<MouseButton>, ev: &Event) {
     match *ev {
         Event::MouseDown { button, .. } if !held.contains(&button) => held.push(button),
         Event::MouseUp { button, .. } => held.retain(|&down| down != button),
+        Event::FocusWindow(false) => held.clear(),
         _ => {}
     }
 }

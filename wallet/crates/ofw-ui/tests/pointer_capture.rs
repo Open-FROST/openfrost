@@ -1,6 +1,6 @@
 //! These tests hold pointer capture. A capture sends each later move and the release to its
-//! widget. It ends at the release of the button that started the capture, or for good once its
-//! widget leaves the tree.
+//! widget. It ends at the release of the button that started the capture, when the window loses
+//! focus, or for good once its widget leaves the tree.
 
 mod common;
 
@@ -197,8 +197,8 @@ fn an_explicit_release_ends_a_capture_while_its_button_is_down() {
     );
 }
 
-/// `Dragger` captures the pointer only once a press starts to move, the way a widget waits for a
-/// drag threshold. It records each move and release it gets.
+/// `Dragger` captures the pointer only once a press of any button starts to move, the way a widget
+/// waits for a drag threshold. It records each move and release it gets.
 struct Dragger {
     id: NodeId,
     pressed: bool,
@@ -215,10 +215,7 @@ impl Widget for Dragger {
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         match *ev {
-            Event::MouseDown {
-                button: MouseButton::Left,
-                ..
-            } => self.pressed = true,
+            Event::MouseDown { .. } => self.pressed = true,
             Event::MouseMove { at, .. } => {
                 self.points.borrow_mut().push(at);
                 if std::mem::take(&mut self.pressed) {
@@ -265,4 +262,49 @@ fn a_capture_taken_during_a_drag_ends_at_the_release_of_the_held_button() {
     // The dragger gets the first move, the right release, the next move and the left release,
     // but the last move goes by hit testing and misses the dragger.
     assert_eq!(*points.borrow(), [on_dragger, away, away, away]);
+}
+
+#[test]
+fn losing_window_focus_ends_a_capture_without_a_release() {
+    let points = Rc::new(RefCell::new(Vec::new()));
+    let probe = PointerProbe::new(NodeId::next(), Size::new(80.0, 32.0), points.clone());
+    let mut app = App::new(Box::new(Column::new().push(probe)), Theme::light());
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    let (on_probe, away) = (Point::new(10.0, 10.0), Point::new(150.0, 90.0));
+    app.handle(press(on_probe, MouseButton::Left));
+    app.handle(Event::FocusWindow(false));
+    app.handle(Event::FocusWindow(true));
+    app.handle(press(away, MouseButton::Right));
+    app.handle(release(away, MouseButton::Right));
+    app.handle(move_to(away));
+    assert_eq!(
+        *points.borrow(),
+        [on_probe],
+        "the capture outlived the lost focus"
+    );
+    app.handle(press(on_probe, MouseButton::Left));
+    assert_eq!(points.borrow().len(), 2, "the press missed the probe");
+}
+
+#[test]
+fn losing_window_focus_forgets_the_held_buttons() {
+    let points = Rc::new(RefCell::new(Vec::new()));
+    let dragger = Dragger {
+        id: NodeId::next(),
+        pressed: false,
+        points: points.clone(),
+    };
+    let mut app = App::new(Box::new(Column::new().push(dragger)), Theme::light());
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    let (on_dragger, away) = (Point::new(10.0, 10.0), Point::new(150.0, 90.0));
+    // The left release never arrives, because the window lost focus first.
+    app.handle(press(on_dragger, MouseButton::Left));
+    app.handle(Event::FocusWindow(false));
+    app.handle(Event::FocusWindow(true));
+    app.handle(press(on_dragger, MouseButton::Right));
+    app.handle(move_to(on_dragger));
+    app.handle(release(away, MouseButton::Right));
+    app.handle(move_to(away));
+    // The drag belongs to the right button alone, so its release ends the capture.
+    assert_eq!(*points.borrow(), [on_dragger, away]);
 }
