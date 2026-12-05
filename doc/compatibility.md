@@ -8,7 +8,7 @@ wallet. OpenFROST builds on Frostsnap's code, so Frostsnap is the first test of 
 | Case | Status | Reason |
 | --- | --- | --- |
 | Frostsnap devices in OpenFROST Wallet | Planned | Wallet phase 3 connects Frostsnap devices over USB. The wallet is in phase 1. |
-| OpenFROST signers in the Frostsnap app | Untried | Only the app built from the fork has Signer Protocol v1. Nobody has run that app with an OpenFROST signer. |
+| OpenFROST signers in the Frostsnap app | Not merged | Frostsnap hasn't merged the Signer Protocol ([frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)). The Frostsnap app doesn't open signers from other manufacturers. |
 | Phone signers in the Frostsnap app | Not supported | The Frostsnap app doesn't speak the offline envelope or PSBT-style signing. |
 | Nostr coordination with a Frostsnap app | Planned | The spec is wire-compatible with Frostsnap's code. OpenFROST Wallet adds Nostr in phase 5. |
 | Backup words from a Frostsnap device to an OpenFROST signer | Untried | Both use the `frost_backup` format. `signer-core`'s tests restore such words, but not words from a real device. |
@@ -22,6 +22,7 @@ wallet. OpenFROST builds on Frostsnap's code, so Frostsnap is the first test of 
 - **Works today.** The code is in this repository, and its tests pass.
 - **Untried.** The code exists and its tests pass, but nobody has run the case with real apps
   and signers.
+- **Not merged.** OpenFROST wrote the code for Frostsnap, but Frostsnap hasn't merged it.
 - **Planned.** OpenFROST plans the work, but the code doesn't exist yet.
 - **Untested.** The design allows the case, but no test or trial shows the result.
 - **Not supported.** Nobody plans the work.
