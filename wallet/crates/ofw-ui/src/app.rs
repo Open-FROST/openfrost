@@ -15,7 +15,7 @@ use crate::app_dispatch::{
     drain_widget_queues, push_redraw, reserve_widget_ids, route_event, translate_menu_effects,
 };
 use crate::event::{AppEffect, Event};
-use crate::focus::{collect_focus_order, paint_focus_ring, FocusManager};
+use crate::focus::{collect_focus_order, modal_widgets, paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
 use crate::render::{Fonts, PaintCx};
 use crate::theme::{FocusRingStyle, Theme};
@@ -111,12 +111,14 @@ impl App {
     pub fn handle(&mut self, ev: Event) -> Vec<AppEffect> {
         let focused_live = self.focus.current();
         let focused_raw = focused_live.map(|id| self.id_map.raw_widget_id(id));
+        let modal = modal_widgets(self.root.as_ref(), &self.snapshot, &self.id_map);
         let mut cx = EventCx::new(
             &self.theme,
             &self.fonts,
             &mut self.id_map,
             focused_live,
             focused_raw,
+            modal,
         );
         route_event(
             self.root.as_mut(),

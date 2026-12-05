@@ -1,10 +1,8 @@
 //! This module routes keyboard, pointer and focus events across the retained widget tree.
 
-use std::collections::HashSet;
-
 use crate::access::{A11yEvent, A11ySnapshot, NodeId, NodeIdMap};
 use crate::event::{AppEffect, Event, Handled, Key};
-use crate::focus::{collect_focus_order, modal_scope, FocusManager};
+use crate::focus::{collect_focus_order, FocusManager};
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::{EventCx, PointerCapture, Widget};
 
@@ -60,12 +58,16 @@ pub(crate) fn route_event(
         }
         Event::MouseMove { .. } | Event::MouseUp { .. } => {
             if !pointer_capture.is_some_and(|capture| dispatch_to_capture(root, capture, cx, ev)) {
-                let _ = root.event(cx, ev);
+                dispatch_pointer(root, cx, ev);
             }
         }
-        _ => {
-            let _ = root.event(cx, ev);
-        }
+        _ => dispatch_pointer(root, cx, ev),
+    }
+}
+
+fn dispatch_pointer(root: &mut dyn Widget, cx: &mut EventCx, ev: &Event) {
+    if cx.may_reach(root) {
+        let _ = root.event(cx, ev);
     }
 }
 
@@ -95,7 +97,7 @@ fn route_keyboard_event(
             ..
         }
     ) {
-        dispatch_escape(root, snapshot, cx, ev);
+        let _ = dispatch_innermost(root, snapshot, cx, ev);
         return;
     }
     let outcome = match focus.current() {
@@ -108,14 +110,6 @@ fn route_keyboard_event(
     if outcome == Dispatch::NotFound {
         let _ = dispatch_with_origin(root, snapshot, cx, ev);
     }
-}
-
-fn dispatch_escape(root: &mut dyn Widget, snapshot: &A11ySnapshot, cx: &mut EventCx, ev: &Event) {
-    let scope = modal_scope(snapshot);
-    let filter = scope
-        .as_ref()
-        .filter(|s| subtree_in_scope(root, s, cx.id_map()));
-    let _ = dispatch_innermost(root, snapshot, filter, cx, ev);
 }
 
 fn try_tab_focus(
@@ -176,6 +170,9 @@ fn dispatch_with_origin(
     cx: &mut EventCx,
     ev: &Event,
 ) -> Handled {
+    if !cx.may_reach(widget) {
+        return Handled::No;
+    }
     let live = cx.id_map().resolve_live(widget.id());
     let origin = snapshot
         .node(live)
@@ -190,32 +187,23 @@ fn from_handled(handled: Handled) -> Dispatch {
     }
 }
 
+/// `dispatch_innermost` runs Escape deepest-first, so an inner overlay closes before the dialog
+/// around it. While a modal is open, `may_reach` prunes every subtree outside it.
 fn dispatch_innermost(
     widget: &mut dyn Widget,
     snapshot: &A11ySnapshot,
-    scope: Option<&HashSet<NodeId>>,
     cx: &mut EventCx,
     ev: &Event,
 ) -> Handled {
-    if scope.is_some_and(|allowed| !subtree_in_scope(widget, allowed, cx.id_map())) {
+    if !cx.may_reach(widget) {
         return Handled::No;
     }
     for child in widget.children_mut().into_iter().rev() {
-        if dispatch_innermost(child, snapshot, scope, cx, ev).is_handled() {
+        if dispatch_innermost(child, snapshot, cx, ev).is_handled() {
             return Handled::Yes;
         }
     }
     dispatch_with_origin(widget, snapshot, cx, ev)
-}
-
-fn subtree_in_scope(widget: &dyn Widget, scope: &HashSet<NodeId>, id_map: &NodeIdMap) -> bool {
-    if scope.contains(&id_map.resolve_live(widget.id())) {
-        return true;
-    }
-    widget
-        .children()
-        .into_iter()
-        .any(|child| subtree_in_scope(child, scope, id_map))
 }
 
 fn dispatch_captured(

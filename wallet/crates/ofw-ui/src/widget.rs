@@ -1,5 +1,7 @@
 //! This module defines the [`Widget`] trait together with [`LayoutCx`] and [`EventCx`].
 
+use std::collections::HashSet;
+
 use ofw_font::layout_line;
 
 use crate::access::{
@@ -133,6 +135,7 @@ pub struct EventCx<'a> {
     origin: Point,
     focused: Option<NodeId>,
     focused_raw: Option<NodeId>,
+    modal_widgets: Option<HashSet<NodeId>>,
     effects: Vec<AppEffect>,
     a11y_events: Vec<A11yEvent>,
     focus_request: Option<Option<NodeId>>,
@@ -147,6 +150,7 @@ impl<'a> EventCx<'a> {
         id_map: &'a mut NodeIdMap,
         focused: Option<NodeId>,
         focused_raw: Option<NodeId>,
+        modal_widgets: Option<HashSet<NodeId>>,
     ) -> EventCx<'a> {
         EventCx {
             theme,
@@ -155,6 +159,7 @@ impl<'a> EventCx<'a> {
             origin: Point::ZERO,
             focused,
             focused_raw,
+            modal_widgets,
             effects: Vec::new(),
             a11y_events: Vec::new(),
             focus_request: None,
@@ -190,6 +195,14 @@ impl<'a> EventCx<'a> {
 
     pub(crate) fn id_map(&self) -> &NodeIdMap {
         self.id_map
+    }
+
+    /// `may_reach` reports whether input may reach `widget`, which fails only for a widget outside
+    /// the open modal and its ancestors.
+    pub(crate) fn may_reach(&self, widget: &dyn Widget) -> bool {
+        self.modal_widgets
+            .as_ref()
+            .is_none_or(|allowed| allowed.contains(&self.id_map.resolve_live(widget.id())))
     }
 
     /// `request_redraw` queues an [`AppEffect::Redraw`] effect.
@@ -252,7 +265,11 @@ impl<'a> EventCx<'a> {
     }
 
     /// `dispatch_child` delivers `ev` to `child`, translating pointer points into child space.
+    /// While a modal is open, a child outside it and its ancestors gets nothing.
     pub fn dispatch_child(&mut self, rect: Rect, child: &mut dyn Widget, ev: &Event) -> Handled {
+        if !self.may_reach(child) {
+            return Handled::No;
+        }
         let saved = self.origin;
         self.origin = self.origin.offset(rect.x, rect.y);
         let local = translate_event(ev, rect.origin());

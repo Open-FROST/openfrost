@@ -51,9 +51,15 @@ dimensions clamp cleanly and draw nothing.
   and inaccessible nodes. When a modal node carries `States::MODAL`, traversal stays inside that
   modal subtree.
 - The focused widget receives keyboard, text and IME events first, and unhandled events bubble up
-  its ancestor chain with each widget's window origin. `Escape` always runs deepest-first within
-  the active modal scope so inner overlays close before outer dialogs and background handlers stay
-  blocked behind open modals.
+  its ancestor chain with each widget's window origin. `Escape` always runs deepest-first, so inner
+  overlays close before outer dialogs. A widget therefore consumes `Escape` only to close an
+  overlay it owns or while it holds focus.
+- While a node carries `States::MODAL`, input reaches only the widgets inside the modal and their
+  ancestors. This covers `Escape`, keyboard bubbling, pointer events through
+  `EventCx::dispatch_child` and captured pointer events. The modal node must carry the id of the
+  widget that owns it, or of a widget inside it. A modal node that matches no widget blocks all
+  this input, so it never leaks to the background. The modal's ancestors stay in the
+  accessibility tree without their actions.
 - Composite widgets keep keyboard focus on the container and name the active child through
   `relations.active_descendant`.
 - `paint_focus_ring` draws a 2-point outer ring and 1-point inner separation ring on top of the

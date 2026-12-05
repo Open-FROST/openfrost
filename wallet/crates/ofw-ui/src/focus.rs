@@ -133,6 +133,40 @@ pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<HashSet<NodeId>> {
     Some(allowed)
 }
 
+/// `modal_widgets` lists the live ids of the widgets input may reach while a modal is open: every
+/// widget whose own node lies inside the modal, the widgets below it, and their ancestors. It
+/// gives `None` when no modal is open. A modal node that no widget id matches leaves the set
+/// empty, so input fails closed instead of reaching the background.
+pub(crate) fn modal_widgets(
+    root: &dyn Widget,
+    snapshot: &A11ySnapshot,
+    id_map: &NodeIdMap,
+) -> Option<HashSet<NodeId>> {
+    let scope = modal_scope(snapshot)?;
+    let mut allowed = HashSet::new();
+    let _ = collect_modal_widgets(root, &scope, id_map, false, &mut allowed);
+    Some(allowed)
+}
+
+fn collect_modal_widgets(
+    widget: &dyn Widget,
+    scope: &HashSet<NodeId>,
+    id_map: &NodeIdMap,
+    within: bool,
+    allowed: &mut HashSet<NodeId>,
+) -> bool {
+    let id = id_map.resolve_live(widget.id());
+    let within = within || scope.contains(&id);
+    let mut reaches = within;
+    for child in widget.children() {
+        reaches |= collect_modal_widgets(child, scope, id_map, within, allowed);
+    }
+    if reaches {
+        allowed.insert(id);
+    }
+    reaches
+}
+
 pub(crate) fn paint_focus_ring(
     canvas: &mut Canvas,
     rect: Rect,

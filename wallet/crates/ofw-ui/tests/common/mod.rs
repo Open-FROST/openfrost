@@ -9,6 +9,7 @@ pub mod field;
 pub mod focus_widgets;
 pub mod list;
 pub mod modal;
+pub mod modal_card;
 pub mod pinger;
 pub mod probe;
 pub mod validating;
@@ -22,6 +23,7 @@ pub use focus_widgets::{
 };
 pub use list::{CompositeList, EscHandler};
 pub use modal::ModalOverlay;
+pub use modal_card::ModalCard;
 pub use pinger::Pinger;
 pub use probe::PointerProbe;
 pub use validating::ValidatingField;
