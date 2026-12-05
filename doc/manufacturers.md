@@ -10,8 +10,11 @@ the rules below. The Frostsnap app's own code can test the signer before any har
 
 | Link | Protocol | Wallet app | Status |
 | --- | --- | --- | --- |
-| USB | [Signer Protocol v1](protocol.md) | The Frostsnap app built from OpenFROST's fork | Works today |
+| USB | [Signer Protocol v1](protocol.md) | The Frostsnap app built from OpenFROST's fork | Untried |
 | Animated QR codes or files | The offline envelope, with FROST PSBT fields for signatures | OpenFROST Wallet | Planned |
+
+`signer-core`'s Rust tests pass against the forked app's code for Signer Protocol v1. Nobody has
+run the forked app with a real signer from another manufacturer yet.
 
 An offline signer will sign PSBT style, in one round trip. The PSBT carries
 [OpenFROST's FROST fields](design/phone-signer.md#signing-exchange), and OpenFROST will publish

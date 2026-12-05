@@ -10,11 +10,11 @@ wallet. OpenFROST builds on Frostsnap's code, so Frostsnap is the first test of 
 | Frostsnap devices in OpenFROST Wallet | Planned | Wallet phase 3 connects Frostsnap devices over USB. The wallet is in phase 1. |
 | OpenFROST signers in the Frostsnap app | Not merged | Frostsnap hasn't merged the Signer Protocol ([frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)). The Frostsnap app doesn't open signers from other manufacturers. |
 | Phone signers in the Frostsnap app | Not supported | The Frostsnap app doesn't speak the offline envelope or PSBT-style signing. |
-| Nostr coordination with a Frostsnap app | Planned | The spec is wire-compatible with Frostsnap's code. OpenFROST Wallet adds Nostr in phase 5. |
+| Nostr coordination with a Frostsnap app | Planned | OpenFROST wrote the spec from Frostsnap's code and vectors. OpenFROST Wallet adds Nostr in phase 5. |
 | Backup words from a Frostsnap device to an OpenFROST signer | Untried | Both use the `frost_backup` format. `signer-core`'s tests restore such words, but not words from a real device. |
 | Backup words from an OpenFROST signer to a Frostsnap device | Untested | Both use the `frost_backup` format, but no test covers this direction. |
 | Wallet card in the Frostsnap app | Not supported | The wallet card is an OpenFROST format. The Frostsnap app doesn't read the card. |
-| A wallet moved between the two apps | Planned | Both apps restore a wallet from its signers with `frostsnap_core`. |
+| A wallet moved between the two apps | Planned | OpenFROST Wallet will use the same `frostsnap_core` restore as the Frostsnap app. |
 | The `frostsnap_core` fork | Works today | The workspace pins `ostermayer/frostsnap` at `ebb5996`. |
 
 ## Statuses
@@ -39,8 +39,8 @@ files. The wallet will tell the user when a device's firmware is too old for the
 
 ## Signers
 
-[Signer Protocol v1](protocol.md) lets a USB signer from any manufacturer join a wallet in the
-Frostsnap app. OpenFROST proposed the protocol in
+[Signer Protocol v1](protocol.md) defines how a USB signer from any manufacturer joins a wallet in
+the Frostsnap app. OpenFROST proposed the protocol in
 [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696), with the code on branch
 `third-party-signers` of `ostermayer/frostsnap`. The PR is unmerged, and OpenFROST plans no more
 upstream changes to Frostsnap. The released Frostsnap app doesn't open a signer from another
@@ -68,14 +68,14 @@ implements the open formats.
 ## Nostr
 
 The [Nostr Coordination Protocol](protocol/nostr-coordination.md) lets wallet apps at different
-sites share one wallet over Nostr relays. Draft 0.1 matches Frostsnap's code in
+sites share one wallet over Nostr relays. OpenFROST wrote Draft 0.1 from Frostsnap's code in
 [frostsnap#719](https://github.com/frostsnap/frostsnap/pull/719) at commit `6d2173fd`. The wire
-vectors come from Frostsnap's tests in frostsnap#707. A Frostsnap app at one site and OpenFROST
-Wallet at another site will share a wallet. Each signer stays with its own wallet app and never
-speaks Nostr.
+vectors come from Frostsnap's tests in frostsnap#707. Each signer stays with its own wallet app
+and never speaks Nostr.
 
 OpenFROST Wallet adds Nostr in wallet phase 5, with tests against the Frostsnap app and the spec's
-vectors. An optional extension names the manufacturer of a signer that isn't a Frostsnap device.
+vectors. A Frostsnap app at one site and OpenFROST Wallet at another site can then share a wallet.
+No wallet app other than Frostsnap's implements the spec yet. An optional extension names the manufacturer of a signer that isn't a Frostsnap device.
 A Frostsnap app that doesn't know the extension skips the extension and sees a Frostsnap device.
 
 ## Backups
@@ -86,8 +86,9 @@ share to another signer when it runs a restore with the backup words.
 
 - **To OpenFROST.** `crates/signer-core/tests/restore.rs` makes a wallet on stand-ins for
   Frostsnap devices, takes one stand-in's backup words, and restores the share on the OpenFROST
-  signer. The stand-ins run `frostsnap_core`'s signer, the code that Frostsnap firmware runs. With
-  the forked app, this move works today. With phone signers, OpenFROST Wallet will run the restore.
+  signer. The stand-ins run `frostsnap_core`'s signer, the code that Frostsnap firmware runs. These
+  Rust tests pass, but nobody has moved words from a real Frostsnap device to an OpenFROST signer.
+  With phone signers, OpenFROST Wallet will run the restore.
 - **To Frostsnap.** An OpenFROST signer shows backup words in the same `frost_backup` format. A
   Frostsnap device should accept the words in a restore, but no test or trial shows the result.
 
@@ -100,13 +101,13 @@ The wallet card is a public file with no secrets. It holds the descriptor, the t
 signer list, the birthday height and optional BIP-329 labels. OpenFROST specifies the card as an
 open format, with no upstream PR, so the Frostsnap app doesn't read the card.
 
-Without the card, the two apps share a wallet by restore or by descriptor.
+Without the card, the two apps will share a wallet by restore or by descriptor.
 
-- **Restore.** Both apps restore a wallet from its signers with `frostsnap_core`'s restoration
-  flow. A wallet on Frostsnap devices can move between the apps. A wallet with phone signers can't
-  move into the Frostsnap app.
-- **Descriptor.** The Frostsnap app exports a Taproot descriptor. OpenFROST Wallet phase 2 loads a
-  descriptor as a watch-only wallet.
+- **Restore.** The Frostsnap app restores a wallet from its signers with `frostsnap_core`'s
+  restoration flow, and OpenFROST Wallet will use the same flow. A wallet on Frostsnap devices can
+  then move between the apps. A wallet with phone signers can't move into the Frostsnap app.
+- **Descriptor.** The Frostsnap app's code exports a Taproot descriptor. OpenFROST Wallet phase 2
+  loads a descriptor as a watch-only wallet.
 
 Use a wallet in one app at a time, because each app keeps its own record of the signers' nonce
 streams. OpenFROST Wallet will warn you to stop the other app when you import a wallet.

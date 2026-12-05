@@ -18,9 +18,9 @@ in place.
   and screen by screen with `egui_kittest`.
 - **The Nostr coordination spec.** [protocol/nostr-coordination.md](protocol/nostr-coordination.md)
   is Draft 0.1 of the open spec for wallet apps that share a wallet over Nostr
-  ([decision 24](decisions.md#24-openfrost-hosts-the-open-nostr-coordination-spec)). It is
-  wire-compatible with Frostsnap's implementation, and
-  [protocol/vectors/](protocol/vectors/README.md) holds its wire vectors.
+  ([decision 24](decisions.md#24-openfrost-hosts-the-open-nostr-coordination-spec)). OpenFROST
+  wrote it from Frostsnap's implementation, and [protocol/vectors/](protocol/vectors/README.md)
+  holds wire vectors from Frostsnap's tests.
 
 ## Next
 

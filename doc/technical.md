@@ -62,7 +62,7 @@ lists the gaps.
 
 | Protocol | Link | Content | Status |
 | --- | --- | --- | --- |
-| [Signer Protocol v1](protocol.md) | USB serial | The handshake and every core message | Works in the forked Frostsnap app |
+| [Signer Protocol v1](protocol.md) | USB serial | The handshake and every core message | Rust tests pass, but nobody has tried it with hardware |
 | Offline envelope | Animated QR codes or `.frost` files | Pairing, keygen, backups, restore and nonce top-ups | Planned |
 | FROST PSBT fields | Animated QR codes or `.psbt` files | One signature round trip | Planned |
 | [Nostr Coordination Protocol](protocol/nostr-coordination.md) | Nostr relays | Keygen, signatures and recovery between wallet apps | Draft 0.1 |
@@ -94,7 +94,9 @@ spec, `doc/protocol/frost-psbt.md`, will hold the fields and their test vectors.
 
 Wallet apps at different sites run keygen, signatures and recovery for one wallet over Nostr
 relays. They talk in channels, and NIP-44 encrypts each message. A signer never speaks Nostr.
-Draft 0.1 matches Frostsnap's code, so a Frostsnap app and another wallet app can share a wallet.
+OpenFROST wrote Draft 0.1 from Frostsnap's code, with wire vectors from Frostsnap's tests. A
+wallet app that follows the spec aims to share a wallet with a Frostsnap app. No such wallet app
+exists yet.
 
 ## Flows
 

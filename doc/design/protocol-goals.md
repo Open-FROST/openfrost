@@ -1,8 +1,8 @@
 # Protocol goals
 
 OpenFROST exists so that one FROST wallet can hold its shares on signers from many manufacturers.
-Signer Protocol v1 lets a signer from another manufacturer join a wallet in the Frostsnap app built
-from OpenFROST's fork. This note sets out four goals beyond v1, and each goal matters more once one
+Signer Protocol v1 defines how a signer from another manufacturer joins a wallet in the Frostsnap
+app built from OpenFROST's fork. This note sets out four goals beyond v1, and each goal matters more once one
 wallet mixes manufacturers. Users should mix signers without trust in every manufacturer's nonce
 generation. Wallet apps other than the Frostsnap app should speak the protocols too.
 

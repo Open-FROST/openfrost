@@ -82,9 +82,10 @@ sequenceDiagram
 - **The Signer Protocol.** The [Signer Protocol](doc/protocol.md) is a written, versioned protocol
   that any FROST signer can speak to join a wallet over USB. A signer names its manufacturer, model
   and protocol version in its announcement. The wallet app finds the signer by the USB product
-  string `FROST Signer`. Version 1 works only in the Frostsnap app built from OpenFROST's fork,
+  string `FROST Signer`. Only the Frostsnap app built from OpenFROST's fork has code for version 1,
   because its upstream PR, [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696), is
-  unmerged.
+  unmerged. `signer-core`'s Rust tests pass against that code, but nobody has run the forked app
+  with a real OpenFROST signer.
 - **The offline envelope.** The offline envelope carries pairing, keygen, backups, restore and
   nonce top-ups between an offline signer and its wallet app, by animated QR codes or files.
   OpenFROST plans the envelope for the phone signers and Signer OS.
@@ -93,8 +94,8 @@ sequenceDiagram
   implement the fields.
 - **The Nostr Coordination Protocol.** The
   [Nostr Coordination Protocol](doc/protocol/nostr-coordination.md) is an open draft spec for
-  wallet apps in different places that share one wallet over Nostr relays. It is wire-compatible
-  with Frostsnap's implementation.
+  wallet apps in different places that share one wallet over Nostr relays. OpenFROST wrote it from
+  Frostsnap's implementation, and its wire vectors come from Frostsnap's tests.
 
 ## Signers
 
@@ -135,11 +136,11 @@ Frostsnap compatibility is OpenFROST's first test of multi-vendor interop.
 | Frostsnap devices in OpenFROST Wallet | Planned | Wallet phase 3 connects Frostsnap devices over USB. The wallet is in phase 1. |
 | OpenFROST signers in the Frostsnap app | Not merged | Frostsnap hasn't merged the Signer Protocol ([frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)). The Frostsnap app doesn't open signers from other manufacturers. |
 | Phone signers in the Frostsnap app | Not supported | The Frostsnap app doesn't speak the offline envelope or PSBT-style signing. |
-| Nostr coordination with a Frostsnap app | Planned | The spec is wire-compatible with Frostsnap's code. OpenFROST Wallet adds Nostr in phase 5. |
+| Nostr coordination with a Frostsnap app | Planned | OpenFROST wrote the spec from Frostsnap's code and vectors. OpenFROST Wallet adds Nostr in phase 5. |
 | Backup words from a Frostsnap device to an OpenFROST signer | Untried | Both use the `frost_backup` format. `signer-core`'s tests restore such words, but not words from a real device. |
 | Backup words from an OpenFROST signer to a Frostsnap device | Untested | Both use the `frost_backup` format, but no test covers this direction. |
 | Wallet card in the Frostsnap app | Not supported | The wallet card is an OpenFROST format. The Frostsnap app doesn't read the card. |
-| A wallet moved between the two apps | Planned | Both apps restore a wallet from its signers with `frostsnap_core`. |
+| A wallet moved between the two apps | Planned | OpenFROST Wallet will use the same `frostsnap_core` restore as the Frostsnap app. |
 | The `frostsnap_core` fork | Works today | The workspace pins `ostermayer/frostsnap` at `ebb5996`. |
 
 OpenFROST plans no upstream changes to Frostsnap. Fixes to `frostsnap_core` and `frost_backup` go
