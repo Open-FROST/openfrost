@@ -256,8 +256,9 @@ impl<'a> EventCx<'a> {
     /// `capture_pointer` routes pointer moves and releases to `target` until released. Captured
     /// points are local to the current widget origin, so a widget captures for itself.
     pub fn capture_pointer(&mut self, target: NodeId) {
+        // The capture keeps the widget's own id, which an alias from `id_for_key` maps back to.
         self.pointer_capture = Some(Some(PointerCapture {
-            target,
+            target: self.id_map.raw_widget_id(target),
             origin: self.origin,
             live: true,
         }));

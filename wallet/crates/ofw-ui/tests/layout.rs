@@ -273,6 +273,7 @@ impl Widget for Drawer {
             b.bounds(Size::new(80.0, 32.0)),
         );
         node.actions.cancel = true;
+        node.actions.expand = true;
         Some(b.with_node(node, |b| {
             if self.open {
                 self.child.build_a11y(b);
@@ -280,10 +281,11 @@ impl Widget for Drawer {
         }))
     }
     fn perform_a11y(&mut self, id: NodeId, a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
-        if id != self.id || a != A11yAction::Cancel {
-            return A11yResult::Unsupported;
+        match a {
+            A11yAction::Cancel if id == self.id => self.open = false,
+            A11yAction::Expand if id == self.id => self.open = true,
+            _ => return A11yResult::Unsupported,
         }
-        self.open = false;
         A11yResult::Handled
     }
     fn children(&self) -> Vec<&dyn Widget> {
@@ -300,6 +302,40 @@ impl Widget for Drawer {
             Vec::new()
         }
     }
+}
+
+#[test]
+fn a_capture_taken_under_an_alias_keeps_its_widget() {
+    let key = A11yKey::widget("handle");
+    let points = Rc::new(RefCell::new(Vec::new()));
+    let mut ids = NodeIdMap::new();
+    let (drawer, id) = (
+        ids.id_for_key(A11yKey::widget("drawer")),
+        ids.id_for_key(key.clone()),
+    );
+    let probe = PointerProbe::new(id, Size::new(80.0, 32.0), points.clone()).capturing_by(key);
+    let root = Drawer {
+        id: drawer,
+        open: true,
+        child: Box::new(probe),
+    };
+    let mut app = App::with_id_map(Box::new(root), Theme::light(), ids);
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    // Closing and reopening before the bridge releases the id gives the probe an alias.
+    let _ = app.perform_a11y(drawer, A11yAction::Cancel, None);
+    let _ = app.perform_a11y(drawer, A11yAction::Expand, None);
+    let at = Point::new(10.0, 10.0);
+    app.handle(Event::MouseDown {
+        at,
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+        clicks: 1,
+    });
+    app.handle(Event::MouseMove {
+        at: Point::new(150.0, 90.0),
+        mods: Mods::NONE,
+    });
+    assert_eq!(points.borrow().len(), 2, "the captured move was swallowed");
 }
 
 #[test]

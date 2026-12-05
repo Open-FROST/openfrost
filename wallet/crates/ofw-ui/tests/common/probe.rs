@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ofw_ui::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, Cursor, Event, EventCx, Handled,
-    LayoutCx, MenuEntry, MenuSpec, MouseButton, NodeId, PaintCx, Point, Rect, Role, Size,
+    A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, Cursor, Event, EventCx,
+    Handled, LayoutCx, MenuEntry, MenuSpec, MouseButton, NodeId, PaintCx, Point, Rect, Role, Size,
     TextStyle, Widget,
 };
 
@@ -15,6 +15,7 @@ pub struct PointerProbe {
     size: Size,
     points: Rc<RefCell<Vec<Point>>>,
     exposed: bool,
+    capture_key: Option<A11yKey>,
 }
 
 impl PointerProbe {
@@ -25,7 +26,15 @@ impl PointerProbe {
             size: Size::ZERO,
             points,
             exposed: true,
+            capture_key: None,
         }
+    }
+
+    /// `capturing_by` makes the probe capture the pointer under the id its key maps to now,
+    /// rather than under its own id.
+    pub fn capturing_by(mut self, key: A11yKey) -> PointerProbe {
+        self.capture_key = Some(key);
+        self
     }
 
     /// `hidden` builds a probe that paints and takes input but adds no accessibility node, like a
@@ -81,7 +90,11 @@ impl Widget for PointerProbe {
                 ..
             } => {
                 self.points.borrow_mut().push(at);
-                cx.capture_pointer(self.id);
+                let target = match &self.capture_key {
+                    Some(key) => cx.id_for_key(key.clone()),
+                    None => self.id,
+                };
+                cx.capture_pointer(target);
                 cx.set_cursor(Cursor::Pointer);
                 cx.set_clipboard("copied".into());
                 Handled::Yes
