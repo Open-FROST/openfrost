@@ -215,9 +215,11 @@ impl<'a> A11yBuilder<'a> {
         let parent = self.parent_stack.last().copied();
         node.parent = parent;
         node.children.clear();
-        if node.clip.is_none() {
-            node.clip = self.clip();
-        }
+        // A node's own clip can narrow the clip around it but never widen it.
+        node.clip = match (node.clip, self.clip()) {
+            (Some(own), Some(around)) => Some(own.intersect(around).unwrap_or(Rect::ZERO)),
+            (own, around) => own.or(around),
+        };
         if let Some(parent_id) = parent {
             if let Some(parent_node) = self.node_mut(parent_id) {
                 parent_node.children.push(id);

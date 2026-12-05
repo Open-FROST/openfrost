@@ -9,8 +9,8 @@ use std::rc::Rc;
 use common::{CompositeList, ModalOverlay, Pinger, TestBox, TestButton};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yEvent, A11yKey, A11yNode, A11yResult, A11ySnapshot, A11yValue,
-    App, Column, Event, EventCx, Handled, Key, LayoutCx, Mods, NodeId, NodeIdMap, PaintCx, Role,
-    Size, States, TableInfo, Theme, Widget,
+    App, Column, Event, EventCx, Handled, Key, LayoutCx, Mods, NodeId, NodeIdMap, PaintCx, Rect,
+    Role, Size, States, TableInfo, Theme, Widget,
 };
 
 fn key_down(key: Key) -> Event {
@@ -140,6 +140,63 @@ impl Widget for GrowingTable {
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
         Vec::new()
     }
+}
+
+/// `ClippedPair` adds two leaves inside a 10-point clip, one claiming a wider clip of its own and
+/// one a narrower clip.
+struct ClippedPair {
+    wide: NodeId,
+    narrow: NodeId,
+}
+
+impl Widget for ClippedPair {
+    fn id(&self) -> NodeId {
+        self.wide
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(100.0, 100.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        b.with_clip(Rect::new(0.0, 0.0, 10.0, 10.0), |b| {
+            for (id, clip) in [
+                (self.wide, Rect::new(0.0, 0.0, 100.0, 100.0)),
+                (self.narrow, Rect::new(2.0, 2.0, 4.0, 4.0)),
+            ] {
+                let mut node = A11yNode::new(id, Role::Text, "", Rect::new(0.0, 0.0, 50.0, 50.0));
+                node.clip = Some(clip);
+                b.add_leaf(node);
+            }
+        });
+        None
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn a_node_clip_only_narrows_the_clip_around_it() {
+    let (wide, narrow) = (NodeId::next(), NodeId::next());
+    let app = App::new(Box::new(ClippedPair { wide, narrow }), Theme::light());
+    let snap = app.a11y_snapshot();
+    assert_eq!(
+        snap.node(wide).unwrap().clip,
+        Some(Rect::new(0.0, 0.0, 10.0, 10.0))
+    );
+    assert_eq!(
+        snap.node(narrow).unwrap().clip,
+        Some(Rect::new(2.0, 2.0, 4.0, 4.0))
+    );
 }
 
 #[test]
