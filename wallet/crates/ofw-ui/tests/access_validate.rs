@@ -116,6 +116,11 @@ fn validation_rejects_unrelated_self_ancestor_and_orphan_active_descendant() {
         owns_ancestor.active_descendant = Some(target);
         assert!(owns_ancestor.validate().is_err(), "owning an ancestor");
     }
+
+    // The owns edge alone, with no active descendant, is what fails here.
+    let mut owns_only = base;
+    owns_only.nodes[1].relations.owns.push(root_id);
+    assert!(owns_only.validate().is_err(), "owning an ancestor");
 }
 
 #[test]
@@ -199,24 +204,30 @@ fn validation_rejects_an_inverted_range_and_table_parts_without_coordinates() {
     let with_part = |role, table_info| {
         let mut snap = base.clone();
         snap.nodes[3].role = role;
-        snap.nodes[3].table_info = Some(table_info);
+        snap.nodes[3].table_info = table_info;
         snap
     };
-    with_part(Role::Cell, info(Some(2), Some(1)))
+    with_part(Role::Cell, Some(info(Some(2), Some(1))))
         .validate()
         .expect("a cell with both coordinates is valid");
+    with_part(Role::Row, None)
+        .validate()
+        .expect("a list row needs no table metadata");
     for (role, table_info) in [
-        (Role::Cell, info(None, None)),
-        (Role::Cell, info(Some(2), None)),
-        (Role::Row, info(None, None)),
-        (Role::RowHeader, info(None, Some(0))),
-        (Role::ColumnHeader, info(Some(0), None)),
+        (Role::Cell, None),
+        (Role::ColumnHeader, None),
+        (Role::RowHeader, None),
+        (Role::Cell, Some(info(None, None))),
+        (Role::Cell, Some(info(Some(2), None))),
+        (Role::Row, Some(info(None, None))),
+        (Role::RowHeader, Some(info(None, Some(0)))),
+        (Role::ColumnHeader, Some(info(Some(0), None))),
         (
             Role::Table,
-            TableInfo {
+            Some(TableInfo {
                 row_span: 0,
                 ..info(None, None)
-            },
+            }),
         ),
     ] {
         assert!(with_part(role, table_info).validate().is_err(), "{role:?}");
