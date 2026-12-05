@@ -76,6 +76,10 @@ before parsing, and keeps open arrays and objects on a stack of its own, so inpu
 fails with an error and never overflows the thread's stack. It refuses duplicate keys, lone
 surrogates and invalid UTF-8, and keeps each number's text so amounts keep every digit.
 
+`ofw-http` speaks HTTP/1.1 over any stream, one request per connection. It refuses a response
+whose framing two parsers could read in two ways, such as one with both `Content-Length` and
+`Transfer-Encoding`, and it limits both the header section and the body.
+
 `ofw-os` holds the wallet's calls into the operating system, declared by hand, and is the one
 wallet crate that may use `unsafe` code. It reads random bytes through `getentropy(2)`. `ofw-ws`
 is a WebSocket client (RFC 6455) over any stream, with limits on every frame and message, and
