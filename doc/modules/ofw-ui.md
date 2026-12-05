@@ -85,8 +85,8 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 
 `access.rs` and its private submodules (`access_id.rs`, `access_role.rs`, `access_meta.rs`,
 `access_state.rs`, `access_action.rs`, `access_text.rs`, `access_tree.rs`, `access_validate.rs`,
-`access_diff.rs`, `access_diff_text.rs`, `access_json.rs`, `access_json_event.rs` and
-`json_writer.rs`) implement the schema from section 2 of
+`access_relations.rs`, `access_diff.rs`, `access_diff_text.rs`, `access_json.rs`,
+`access_json_event.rs` and `json_writer.rs`) implement the schema from section 2 of
 [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
@@ -146,9 +146,9 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 ## Rendering
 
 `render.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`) and
-`PaintCx`. `app.rs`, `app_a11y.rs`, `app_dispatch.rs` and `viewport.rs` implement `App`, the
-retained-mode core that owns the root widget, viewport size, display scale, focus state,
-`GlyphCache`, `Canvas` and published `A11ySnapshot`.
+`PaintCx`. `app.rs`, `app_publish.rs`, `app_a11y.rs`, `app_dispatch.rs` and `viewport.rs`
+implement `App`, the retained-mode core that owns the root widget, viewport size, display scale,
+focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 
 - `App::resize` clamps oversized logical bounds to the rasterizer's pixel limits, updates logical
   bounds and reallocates the pixel buffer at `size * scale`, then re-lays out the widget tree and

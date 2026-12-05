@@ -7,7 +7,7 @@ use crate::access::{
     A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap,
     Role, States,
 };
-use crate::access_validate::{ancestors, eligible_active, is_descendant_or_owned};
+use crate::access_relations::{ancestors, eligible_active, is_descendant_or_owned};
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
 

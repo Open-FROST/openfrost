@@ -1,20 +1,18 @@
 //! This module holds [`App`], the headless retained-mode core driving layout, focus, events,
 //! rendering and accessibility snapshots.
 
+#[path = "app_publish.rs"]
+mod publish;
+
 use ofw_font::GlyphCache;
 use ofw_raster::Canvas;
 
+use self::publish::Change;
 use crate::access::{
     A11yAction, A11yEvent, A11yKey, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
 };
-use crate::access_diff::diff_snapshots;
-use crate::app_a11y::{
-    apply_focus_to_snapshot, build_raw_snapshot, check_a11y_gate, drop_secure_text_events,
-    resolve_a11y_focus_target,
-};
-use crate::app_dispatch::{
-    drain_widget_queues, push_redraw, reserve_widget_ids, route_event, translate_menu_effects,
-};
+use crate::app_a11y::{apply_focus_to_snapshot, build_raw_snapshot, check_a11y_gate};
+use crate::app_dispatch::{drain_widget_queues, push_redraw, reserve_widget_ids, route_event};
 use crate::event::{AppEffect, Event};
 use crate::focus::{collect_focus_order, modal_reach, paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
@@ -27,14 +25,6 @@ const DEFAULT_WIDTH: f32 = 900.0;
 const DEFAULT_HEIGHT: f32 = 600.0;
 const INITIAL_REVISION: u64 = 1;
 const DEFAULT_TITLE: &str = "OpenFROST Wallet";
-
-/// `Change` carries what one event or update hands to the next published snapshot.
-#[derive(Default)]
-struct Change {
-    explicit: Vec<A11yEvent>,
-    focus_request: Option<Option<NodeId>>,
-    ime_commit: bool,
-}
 
 /// `App` owns the root widget tree, layout state, focus state, pixel buffer and accessibility
 /// snapshot.
@@ -338,109 +328,5 @@ impl App {
     fn layout_tree(&mut self) {
         let mut cx = LayoutCx::new(&self.theme, &self.fonts, self.scale);
         let _ = self.root.layout(&mut cx, self.size);
-    }
-
-    fn finish_a11y_action(
-        &mut self,
-        id: NodeId,
-        action: A11yAction,
-        result: A11yResult,
-        origin: Point,
-    ) -> (A11yResult, Vec<AppEffect>) {
-        let mut effects = Vec::new();
-        let mut a11y_events = Vec::new();
-        let mut focus_request = None;
-        drain_widget_queues(
-            self.root.as_mut(),
-            &mut effects,
-            &mut a11y_events,
-            &mut focus_request,
-        );
-        translate_menu_effects(&mut effects, origin);
-        self.layout_tree();
-        let next_rev = self.snapshot.revision.saturating_add(1);
-        let next = self.build_raw_next(next_rev);
-        let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
-        let mut outcome = result;
-        if action == A11yAction::Focus && result != A11yResult::Rejected {
-            let resolved_req = focus_request.map(|t| t.map(|x| self.id_map.resolve_live(x)));
-            match resolve_a11y_focus_target(id, result, resolved_req, &next, &order) {
-                Some(target) => {
-                    focus_request = Some(target);
-                    outcome = A11yResult::Handled;
-                }
-                None => outcome = A11yResult::Rejected,
-            }
-        }
-        let change = Change {
-            explicit: a11y_events,
-            focus_request,
-            ..Change::default()
-        };
-        let _ = self.apply_focus_and_publish(next, &order, change);
-        push_redraw(&mut effects);
-        (outcome, effects)
-    }
-
-    fn build_raw_next(&mut self, revision: u64) -> A11ySnapshot {
-        build_raw_snapshot(
-            self.root.as_ref(),
-            &mut self.id_map,
-            &self.title,
-            self.size,
-            revision,
-        )
-    }
-
-    fn publish_a11y(&mut self, explicit: Vec<A11yEvent>) {
-        let _ = self.publish(Change {
-            explicit,
-            ..Change::default()
-        });
-    }
-
-    /// `publish` builds the next snapshot and publishes it when anything semantic changed,
-    /// returning true when focus moved.
-    fn publish(&mut self, change: Change) -> bool {
-        let next_rev = self.snapshot.revision.saturating_add(1);
-        let next = self.build_raw_next(next_rev);
-        let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
-        self.apply_focus_and_publish(next, &order, change)
-    }
-
-    fn apply_focus_and_publish(
-        &mut self,
-        mut next: A11ySnapshot,
-        order: &[NodeId],
-        change: Change,
-    ) -> bool {
-        let Change {
-            mut explicit,
-            focus_request,
-            ime_commit,
-        } = change;
-        explicit.retain(|ev| !ev.core_derived());
-        for ev in &mut explicit {
-            ev.remap_ids(|id| self.id_map.resolve_live(id));
-        }
-        drop_secure_text_events(&mut explicit, [&self.snapshot, &next]);
-        let resolved_req = focus_request.map(|t| t.map(|id| self.id_map.resolve_live(id)));
-        let mut focus_changed = resolved_req.is_some_and(|target| self.focus.set(target, order));
-        if self.focus.reconcile(order) {
-            focus_changed = true;
-        }
-        apply_focus_to_snapshot(&mut next, self.focus.current());
-        let diff = diff_snapshots(&self.snapshot, &next, explicit, ime_commit);
-        if !diff.changed {
-            return focus_changed;
-        }
-        for id in diff.destroyed {
-            self.id_map.retire(id);
-        }
-        let mut pending = std::mem::take(&mut self.snapshot.events);
-        pending.extend(diff.events);
-        next.events = pending;
-        self.snapshot = next;
-        focus_changed
     }
 }

@@ -17,6 +17,7 @@ mod access_id;
 mod access_json;
 mod access_json_event;
 mod access_meta;
+mod access_relations;
 mod access_role;
 mod access_state;
 mod access_text;
