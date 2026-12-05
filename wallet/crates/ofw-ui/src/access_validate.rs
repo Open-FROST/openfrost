@@ -172,9 +172,24 @@ fn check_name_and_states(node: &A11yNode) -> Result<(), A11yError> {
             node.id.raw()
         )));
     }
-    if node.role == Role::SecureTextField && (node.value.is_some() || node.text.is_some()) {
+    check_secure_field(node)
+}
+
+/// `check_secure_field` holds a secure field to a leaf without value or text, so no part of the
+/// tree carries what the user typed.
+fn check_secure_field(node: &A11yNode) -> Result<(), A11yError> {
+    if node.role != Role::SecureTextField {
+        return Ok(());
+    }
+    if node.value.is_some() || node.text.is_some() {
         return Err(A11yError::new(format!(
             "secure field {} exposes its contents",
+            node.id.raw()
+        )));
+    }
+    if !node.children.is_empty() {
+        return Err(A11yError::new(format!(
+            "secure field {} has children",
             node.id.raw()
         )));
     }

@@ -50,6 +50,19 @@ pub(crate) fn ancestors(id: NodeId, index: &HashMap<NodeId, &A11yNode>) -> HashS
     found
 }
 
+/// `descendants` lists every node below `id` in the tree. It follows children and ignores `owns`.
+pub(crate) fn descendants(id: NodeId, index: &HashMap<NodeId, &A11yNode>) -> HashSet<NodeId> {
+    let children = |id: NodeId| index.get(&id).map_or(&[][..], |node| &node.children[..]);
+    let mut found = HashSet::new();
+    let mut stack = children(id).to_vec();
+    while let Some(next) = stack.pop() {
+        if found.insert(next) {
+            stack.extend_from_slice(children(next));
+        }
+    }
+    found
+}
+
 /// `modal_subtree` lists the modal node, its descendants and the nodes it owns, so a popup the
 /// dialog owns stays inside the modal.
 pub(crate) fn modal_subtree(

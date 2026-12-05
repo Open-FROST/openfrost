@@ -191,22 +191,26 @@ fn a_secure_field_publishes_no_value_text_or_typed_characters() {
     snap.validate().expect("published snapshot validates");
 }
 
-#[test]
-fn validation_rejects_a_secure_field_that_carries_its_contents() {
-    let id = NodeId::next();
+/// `secure_field_snapshot` builds a window that holds one empty secure field with the id `id`.
+fn secure_field_snapshot(id: NodeId) -> A11ySnapshot {
     let rect = Rect::new(0.0, 0.0, 160.0, 32.0);
     let mut window = A11yNode::new(NodeId::next(), Role::Window, "Wallet", rect);
     window.children.push(id);
     let mut field = A11yNode::new(id, Role::SecureTextField, "Device password", rect);
     field.parent = Some(window.id);
-    let base = A11ySnapshot {
+    A11ySnapshot {
         revision: 1,
         root: window.id,
         nodes: vec![window, field],
         focus: None,
         active_descendant: None,
         events: Vec::new(),
-    };
+    }
+}
+
+#[test]
+fn validation_rejects_a_secure_field_that_carries_its_contents() {
+    let base = secure_field_snapshot(NodeId::next());
     base.validate().expect("an empty secure field is valid");
 
     let mut with_value = base.clone();
@@ -219,4 +223,94 @@ fn validation_rejects_a_secure_field_that_carries_its_contents() {
         ..TextInfo::default()
     });
     assert!(with_text.validate().is_err());
+}
+
+/// `EchoingPassword` hides a secure field's contents but echoes them into a text child, the way a
+/// careless widget could.
+struct EchoingPassword {
+    id: NodeId,
+    echo: NodeId,
+    text: String,
+}
+
+impl Widget for EchoingPassword {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(160.0, 32.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        let Event::Text(typed) = ev else {
+            return Handled::No;
+        };
+        self.text.push_str(typed);
+        cx.emit_a11y(A11yEvent::TextChanged {
+            id: self.echo,
+            range: (0, 0),
+            inserted: typed.clone(),
+        });
+        Handled::Yes
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let bounds = b.bounds(Size::new(160.0, 32.0));
+        let field = A11yNode::new(self.id, Role::SecureTextField, "Device password", bounds);
+        let mut echo = A11yNode::new(self.echo, Role::Text, self.text.clone(), bounds);
+        echo.text = Some(TextInfo {
+            value: self.text.clone(),
+            ..TextInfo::default()
+        });
+        Some(b.with_node(field, |b| {
+            b.add_leaf(echo);
+        }))
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn a_secure_field_publishes_as_a_leaf_without_the_children_that_echo_it() {
+    let (id, echo) = (NodeId::next(), NodeId::next());
+    let field = EchoingPassword {
+        id,
+        echo,
+        text: String::new(),
+    };
+    let mut app = App::new(Box::new(field), Theme::light());
+    app.handle(Event::Text(SECRET.into()));
+    let snap = app.a11y_snapshot();
+    let node = snap.node(id).expect("the field stays in the tree");
+    assert!(
+        node.children.is_empty(),
+        "the field kept {:?}",
+        node.children
+    );
+    assert!(snap.node(echo).is_none(), "the echo stayed in the tree");
+    assert!(!leaks(&snap), "plaintext reached the snapshot");
+    snap.validate().expect("published snapshot validates");
+    let events = app.take_a11y_events();
+    let echoed = |ev: &A11yEvent| matches!(ev, A11yEvent::TextChanged { .. });
+    assert!(!events.iter().any(echoed), "the echo's text event stayed");
+}
+
+#[test]
+fn validation_rejects_a_secure_field_with_children() {
+    let id = NodeId::next();
+    let mut snap = secure_field_snapshot(id);
+    let mut echo = A11yNode::new(NodeId::next(), Role::Text, "", snap.nodes[1].bounds);
+    echo.parent = Some(id);
+    snap.nodes[1].children.push(echo.id);
+    snap.nodes.push(echo);
+    assert!(
+        snap.validate().is_err(),
+        "a secure field with a child passed"
+    );
 }
