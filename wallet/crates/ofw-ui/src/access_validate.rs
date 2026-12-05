@@ -192,7 +192,7 @@ fn check_node_semantics(
     check_relations(node, index)?;
     check_actions(node)?;
     if let Some(table) = node.table_info {
-        check_table_info(node.id, table)?;
+        check_table_info(node.id, node.role, table)?;
     }
     if let Some(set_info) = node.set_info {
         check_set_info(node.id, set_info)?;
@@ -328,21 +328,33 @@ fn check_actions(node: &A11yNode) -> Result<(), A11yError> {
     Ok(())
 }
 
-fn check_table_info(id: NodeId, table: TableInfo) -> Result<(), A11yError> {
+/// `check_table_info` checks spans and coordinates. A bridge reports a cell's row and column
+/// ranges, a row's index and a header's index, so each of those parts needs its coordinates.
+fn check_table_info(id: NodeId, role: Role, table: TableInfo) -> Result<(), A11yError> {
+    let needs_row = matches!(role, Role::Row | Role::RowHeader | Role::Cell);
+    let needs_col = matches!(role, Role::ColumnHeader | Role::Cell);
+    if table.row_span == 0
+        || table.col_span == 0
+        || (needs_row && table.row.is_none())
+        || (needs_col && table.col.is_none())
+    {
+        return Err(A11yError::new(format!(
+            "table part {} lacks a span or a coordinate",
+            id.raw()
+        )));
+    }
     if let Some(row) = table.row {
-        if table.row_span == 0
-            || row
-                .checked_add(table.row_span)
-                .is_none_or(|end| end > table.rows)
+        if row
+            .checked_add(table.row_span)
+            .is_none_or(|end| end > table.rows)
         {
             return Err(A11yError::new(format!("invalid table row on {}", id.raw())));
         }
     }
     if let Some(col) = table.col {
-        if table.col_span == 0
-            || col
-                .checked_add(table.col_span)
-                .is_none_or(|end| end > table.cols)
+        if col
+            .checked_add(table.col_span)
+            .is_none_or(|end| end > table.cols)
         {
             return Err(A11yError::new(format!("invalid table col on {}", id.raw())));
         }

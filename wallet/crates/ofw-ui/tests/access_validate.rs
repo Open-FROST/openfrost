@@ -175,6 +175,55 @@ fn validation_rejects_reversed_selection_bad_range_table_overflow_and_geometry()
 }
 
 #[test]
+fn validation_rejects_an_inverted_range_and_table_parts_without_coordinates() {
+    let (base, _, _, _, _) = two_lists_snapshot();
+    let mut inverted = base.clone();
+    inverted.nodes[3].value = Some(A11yValue::Range {
+        value: None,
+        min: 10.0,
+        max: 0.0,
+        step: 1.0,
+        text: "Unknown".into(),
+    });
+    assert!(inverted.validate().is_err());
+
+    let info = |row, col| TableInfo {
+        rows: 10,
+        cols: 3,
+        row,
+        col,
+        row_span: 1,
+        col_span: 1,
+        sort: None,
+    };
+    let with_part = |role, table_info| {
+        let mut snap = base.clone();
+        snap.nodes[3].role = role;
+        snap.nodes[3].table_info = Some(table_info);
+        snap
+    };
+    with_part(Role::Cell, info(Some(2), Some(1)))
+        .validate()
+        .expect("a cell with both coordinates is valid");
+    for (role, table_info) in [
+        (Role::Cell, info(None, None)),
+        (Role::Cell, info(Some(2), None)),
+        (Role::Row, info(None, None)),
+        (Role::RowHeader, info(None, Some(0))),
+        (Role::ColumnHeader, info(Some(0), None)),
+        (
+            Role::Table,
+            TableInfo {
+                row_span: 0,
+                ..info(None, None)
+            },
+        ),
+    ] {
+        assert!(with_part(role, table_info).validate().is_err(), "{role:?}");
+    }
+}
+
+#[test]
 fn validation_rejects_unnamed_controls_conflicting_states_and_non_focusable_focus() {
     let (base, _, _, _, _) = two_lists_snapshot();
 
