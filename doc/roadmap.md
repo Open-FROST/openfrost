@@ -49,6 +49,15 @@ in place.
 7. **A mobile wallet.** Build a mobile wallet app later, for the user's everyday phone, Android
    first. It holds no share. It reaches separate signers by QR, by opt-in NFC from Android signers,
    or by USB-C to Frostsnap devices on Android.
+8. **Share maintenance.** Add two protocol features that keep a wallet and its addresses.
+   - **Repair** rebuilds a lost share on a new signer. A threshold of the other signers helps, and
+     no signer reveals its own share.
+   - **Refresh** gives every signer a new share of the same key, so an old copy of a share stops
+     counting. Refresh protects the wallet only when enough signers delete their old shares.
+
+   Neither Frostsnap nor OpenFROST supports these features yet. An open spec with test vectors
+   will let any manufacturer implement them. Until then, a copied share, or a share lost together
+   with its backup words, needs a new wallet.
 
 [The phone design](design/phone-signer.md#phases) gives the scope and checks of each phone phase.
 Its [signing exchange](design/phone-signer.md#signing-exchange) defines the PSBT plan.
