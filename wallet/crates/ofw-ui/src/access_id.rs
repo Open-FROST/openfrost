@@ -164,7 +164,10 @@ impl NodeIdMap {
         };
         if let Some(k) = key {
             if !self.active.contains_key(&k) && !self.reverse.contains_key(&id) {
-                self.released.insert(k.clone(), id);
+                // Only the newest released id can return for a key, so an older record goes.
+                if let Some(older) = self.released.insert(k.clone(), id) {
+                    self.released_reverse.remove(&older);
+                }
                 self.released_reverse.insert(id, k);
             }
         }
@@ -289,3 +292,7 @@ impl NodeIdMap {
             || self.synthetic_window == Some(id)
     }
 }
+
+#[cfg(test)]
+#[path = "access_id_tests.rs"]
+mod tests;
