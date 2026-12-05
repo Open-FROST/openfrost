@@ -29,6 +29,7 @@ pub fn stroke_rect(canvas: &mut Canvas, rect: Rect, width: f32, color: Color) {
 }
 
 /// `fill_rounded_rect` fills `rect` with each corner rounded to a quarter circle of `radius`.
+/// A radius larger than [`crate::MAX_SIDE`] pixels draws as [`crate::MAX_SIDE`].
 /// The radius shrinks to half the shorter side where it would not fit.
 /// Edges are computed in `f64` and cut to the current clip widened by the radius plus one
 /// pixel before the outline is stored in `f32`, preserving visible edges of scrolled rectangles.
@@ -44,7 +45,10 @@ pub fn fill_rounded_rect(canvas: &mut Canvas, rect: Rect, radius: f32, color: Co
     if clip.around(left, top, right, bottom).is_empty() {
         return;
     }
+    // Capping the radius preserves the extra pixel in the margin and keeps moved corners outside
+    // the clip.
     let radius = f64::from(radius)
+        .min(f64::from(crate::MAX_SIDE))
         .min(f64::from(rect.w) / 2.0)
         .min(f64::from(rect.h) / 2.0);
     fill_path(canvas, &rounded(rect.edges(), radius, clip), color);
@@ -187,6 +191,48 @@ fn corner(path: &mut Path, center: (f64, f64), r: f64, from: (f64, f64), to: (f6
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_huge_radius_matches_an_unclipped_outline_with_the_capped_radius() {
+        let r = 2.0_f32.powi(54);
+        let rect = Rect::new(-r, 0.5, 4.0 * r, 2.0 * r);
+        let white = Color::hex(0xFFFFFF);
+        let mut actual = Canvas::new(4, 1).unwrap();
+        actual.push_clip(Rect::new(3.0, 0.0, 1.0, 1.0));
+        let mut expected = actual.clone();
+        let outline = unclipped_rounded(rect.edges(), f64::from(crate::MAX_SIDE));
+        fill_path(&mut expected, &outline, white);
+        assert_eq!(expected.pixels(), &[0, 0, 0, 0x8080_8080]);
+        fill_rounded_rect(&mut actual, rect, r, white);
+        assert_eq!(actual.pixels(), expected.pixels());
+    }
+
+    fn unclipped_rounded([left, top, right, bottom]: [f64; 4], r: f64) -> Path {
+        let mut path = Path::new();
+        path.move_to((left + r) as f32, top as f32)
+            .line_to((right - r) as f32, top as f32);
+        corner(&mut path, (right - r, top + r), r, (0.0, -1.0), (1.0, 0.0));
+        path.line_to(right as f32, (bottom - r) as f32);
+        corner(
+            &mut path,
+            (right - r, bottom - r),
+            r,
+            (1.0, 0.0),
+            (0.0, 1.0),
+        );
+        path.line_to((left + r) as f32, bottom as f32);
+        corner(
+            &mut path,
+            (left + r, bottom - r),
+            r,
+            (0.0, 1.0),
+            (-1.0, 0.0),
+        );
+        path.line_to(left as f32, (top + r) as f32);
+        corner(&mut path, (left + r, top + r), r, (-1.0, 0.0), (0.0, -1.0));
+        path.close();
+        path
+    }
 
     #[test]
     fn a_far_scrolled_outline_keeps_its_points_near_the_current_clip() {

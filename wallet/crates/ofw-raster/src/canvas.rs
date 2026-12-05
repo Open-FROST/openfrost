@@ -189,19 +189,17 @@ impl Canvas {
     /// Each edge rounds to the nearest whole pixel, so a clipped edge stays sharp at any scale,
     /// and two clips that share an edge neither overlap nor leave a gap. A clip edge on a
     /// fractional pixel can cut into a shape's anti-aliased edge on the same line, so the toolkit
-    /// should give its clips whole-pixel edges. Edges are summed and rounded in `f64`.
+    /// should give its clips whole-pixel edges. Each edge rounds from its exact sum.
     /// A rectangle with non-finite coordinates or non-positive dimensions blocks all drawing
     /// until the matching pop.
     pub fn push_clip(&mut self, rect: Rect) {
         let [x0, y0, x1, y1] = if rect.is_drawable() {
-            rect.edges().map(|v| {
-                let floor = v.floor();
-                if v - floor >= 0.5 {
-                    floor + 1.0
-                } else {
-                    floor
-                }
-            })
+            [
+                round_clip_edge(rect.x, 0.0),
+                round_clip_edge(rect.y, 0.0),
+                round_clip_edge(rect.x, rect.w),
+                round_clip_edge(rect.y, rect.h),
+            ]
         } else {
             [0.0; 4]
         };
@@ -246,6 +244,23 @@ impl Canvas {
 
     fn index(&self, x: u32, y: u32) -> usize {
         y as usize * self.width as usize + x as usize
+    }
+}
+
+/// `round_clip_edge` rounds the exact sum to a whole pixel, with ties toward positive infinity.
+fn round_clip_edge(a: f32, b: f32) -> f64 {
+    let (a, b) = (f64::from(a), f64::from(b));
+    let s = a + b;
+    let bb = s - a;
+    let e = (a - (s - bb)) + (b - bb);
+    let f = s.floor();
+    let frac = s - f;
+    // Knuth's two-sum recovers the exact error e. Its magnitude is at most half an ulp of s,
+    // so e can only affect rounding when frac is exactly 0.5. A near edge adds zero and is exact.
+    if frac > 0.5 || (frac == 0.5 && e >= 0.0) {
+        f + 1.0
+    } else {
+        f
     }
 }
 

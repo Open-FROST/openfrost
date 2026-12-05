@@ -70,6 +70,27 @@ fn a_clip_edge_just_below_half_does_not_round_twice() {
 }
 
 #[test]
+fn a_clip_edge_with_an_offset_lost_in_f64_rounds_the_exact_sum() {
+    for vertical in [false, true] {
+        for (offset, expected) in [
+            (-2.0_f32.powi(-55), 0),
+            (0.0, u32::MAX),
+            (2.0_f32.powi(-55), u32::MAX),
+        ] {
+            let mut canvas = Canvas::new(1, 1).unwrap();
+            let clip = if vertical {
+                Rect::new(0.0, offset, 1.0, 0.5)
+            } else {
+                Rect::new(offset, 0.0, 0.5, 1.0)
+            };
+            canvas.push_clip(clip);
+            fill_rect(&mut canvas, Rect::new(0.0, 0.0, 1.0, 1.0), WHITE);
+            assert_eq!(canvas.pixel(0, 0), expected);
+        }
+    }
+}
+
+#[test]
 fn clips_with_a_shared_edge_cover_each_pixel_once() {
     let color = Color { a: 128, ..WHITE };
     for edge in [0.5_f32.next_down(), 0.5, 0.5_f32.next_up(), 1.5] {
