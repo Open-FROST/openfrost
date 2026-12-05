@@ -5,8 +5,9 @@ use std::rc::Rc;
 
 use common::{PointerProbe, TestBox};
 use ofw_ui::{
-    A11yKey, App, AppEffect, Column, CrossAlign, Cursor, Event, MenuEntry, MenuSpec, Mods,
-    MouseButton, NodeId, NodeIdMap, Padding, Point, Rect, Row, Size, Theme,
+    A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, App, AppEffect, Column,
+    CrossAlign, Cursor, Event, EventCx, Handled, LayoutCx, MenuEntry, MenuSpec, Mods, MouseButton,
+    NodeId, NodeIdMap, Padding, PaintCx, Point, Rect, Role, Row, Size, Theme, Widget,
 };
 
 #[test]
@@ -240,6 +241,109 @@ fn captured_pointer_events_reach_a_widget_without_a_node_in_its_own_coordinates(
             Point::new(130.0, 70.0),
             Point::new(140.0, 75.0)
         ]
+    );
+}
+
+/// `Drawer` routes pointer events to its child and hides the child on the Cancel action.
+struct Drawer {
+    id: NodeId,
+    open: bool,
+    child: Box<dyn Widget>,
+}
+
+impl Widget for Drawer {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        self.child.layout(cx, max)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        if !self.open {
+            return Handled::No;
+        }
+        cx.dispatch_child(Rect::new(0.0, 0.0, 80.0, 32.0), &mut *self.child, ev)
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let mut node = A11yNode::new(
+            self.id,
+            Role::Group,
+            "Drawer",
+            b.bounds(Size::new(80.0, 32.0)),
+        );
+        node.actions.cancel = true;
+        Some(b.with_node(node, |b| {
+            if self.open {
+                self.child.build_a11y(b);
+            }
+        }))
+    }
+    fn perform_a11y(&mut self, id: NodeId, a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        if id != self.id || a != A11yAction::Cancel {
+            return A11yResult::Unsupported;
+        }
+        self.open = false;
+        A11yResult::Handled
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        if self.open {
+            vec![self.child.as_ref()]
+        } else {
+            Vec::new()
+        }
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        if self.open {
+            vec![self.child.as_mut()]
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+#[test]
+fn a_capture_ends_when_an_accessibility_action_removes_its_widget() {
+    let key = A11yKey::widget("handle");
+    let (first, second) = (
+        Rc::new(RefCell::new(Vec::new())),
+        Rc::new(RefCell::new(Vec::new())),
+    );
+    let mut ids = NodeIdMap::new();
+    let (drawer, id) = (
+        ids.id_for_key(A11yKey::widget("drawer")),
+        ids.id_for_key(key.clone()),
+    );
+    let probe = PointerProbe::new(id, Size::new(80.0, 32.0), first.clone());
+    let root = Drawer {
+        id: drawer,
+        open: true,
+        child: Box::new(probe),
+    };
+    let mut app = App::with_id_map(Box::new(root), Theme::light(), ids);
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    let at = Point::new(10.0, 10.0);
+    app.handle(Event::MouseDown {
+        at,
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+        clicks: 1,
+    });
+    assert_eq!(first.borrow().len(), 1);
+    let _ = app.perform_a11y(drawer, A11yAction::Cancel, None);
+    let _ = app.take_a11y_events();
+    app.release_destroyed_a11y(&[id]);
+    let reclaimed = app.id_for_key(key);
+    let fresh = PointerProbe::new(reclaimed, Size::new(80.0, 32.0), second.clone());
+    let _ = app.set_root(Box::new(Column::new().push(fresh)));
+    app.handle(Event::MouseUp {
+        at,
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+    });
+    assert!(
+        second.borrow().is_empty(),
+        "the new widget got the old press's release"
     );
 }
 
