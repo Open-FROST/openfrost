@@ -192,12 +192,23 @@ impl Rect {
     /// `to_device` converts logical points to device pixels at `scale`, snapping edges in `f64`.
     pub fn to_device(self, scale: f32) -> ofw_raster::Rect {
         let s = f64::from(scale);
-        let x0 = (f64::from(self.x) * s).round();
-        let y0 = (f64::from(self.y) * s).round();
-        let x1 = ((f64::from(self.x) + f64::from(self.w)) * s).round();
-        let y1 = ((f64::from(self.y) + f64::from(self.h)) * s).round();
+        let x0 = round_device(f64::from(self.x) * s);
+        let y0 = round_device(f64::from(self.y) * s);
+        let x1 = round_device((f64::from(self.x) + f64::from(self.w)) * s);
+        let y1 = round_device((f64::from(self.y) + f64::from(self.h)) * s);
         ofw_raster::Rect::new(x0 as f32, y0 as f32, (x1 - x0) as f32, (y1 - y0) as f32)
     }
+}
+
+/// An edge that lands on half a device pixel comes out a little above or below the half,
+/// depending on the order its offsets were added in. This bias, far above that noise and far
+/// below a pixel, makes every such edge round up.
+const HALF_PIXEL_BIAS: f64 = 1.0 / 64.0;
+
+/// `round_device` rounds a device coordinate to a whole pixel, so two neighbours that share an
+/// edge in points also share it in pixels.
+pub(crate) fn round_device(value: f64) -> f64 {
+    (value + 0.5 + HALF_PIXEL_BIAS).floor()
 }
 
 /// `Padding` holds inner spacing on each side of a container in logical points.

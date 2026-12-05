@@ -1,7 +1,7 @@
 //! This module holds the layout axis projections and small helpers used by [`crate::flex`].
 
 use crate::event::Event;
-use crate::geometry::{Padding, Point, Rect, Size};
+use crate::geometry::{round_device, Padding, Point, Rect, Size};
 use crate::layout::CrossAlign;
 
 #[derive(Clone, Copy)]
@@ -60,7 +60,7 @@ pub(crate) fn snap_to_pixel(value: f64, scale: f32) -> f64 {
     } else {
         1.0
     };
-    (value * s).round() / s
+    round_device(value * s) / s
 }
 
 pub(crate) fn resolved_cross(align: CrossAlign, axis: Axis, inner: f32, sizes: &[Size]) -> f32 {

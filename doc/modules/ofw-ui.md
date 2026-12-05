@@ -13,8 +13,10 @@ The design lives in [../design/wallet.md](../design/wallet.md) and section 2 of
 
 `geometry.rs` defines `Point`, `Size`, `Rect` and `Padding` in logical points (`f32`).
 `Rect::to_device` scales edges in `f64` before rounding into `ofw_raster::Rect`, so borders and
-clips land on crisp device pixels at 1x, 2x and fractional display scales. Non-finite or negative
-dimensions clamp cleanly and draw nothing.
+clips land on crisp device pixels at 1x, 2x and fractional display scales. An edge on half a device
+pixel always rounds up, even when float noise puts it a little below the half, so neighbours that
+share an edge in points also share it in pixels. Non-finite or negative dimensions clamp cleanly
+and draw nothing.
 
 ## Events
 
