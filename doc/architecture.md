@@ -70,7 +70,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-codec` | It encodes and decodes hex and base64 strictly. |
 | `ofw-json` | It parses and prints JSON within limits on size and depth. |
 | `ofw-http` | It speaks HTTP/1.1 over any stream, one request per connection. |
-| `ofw-os` | It holds the wallet's calls into the OS, declared by hand. |
+| `ofw-os` | It holds the wallet's calls into the OS, declared by hand, and the volatile memory wipe. |
+| `ofw-secret` | It holds secrets in fixed-capacity buffers that wipe themselves. |
 | `ofw-ws` | It is a WebSocket client (RFC 6455) over any stream. |
 | `ofw-raster` | It draws rectangles, paths and coverage masks into a pixel buffer on the CPU. |
 | `ofw-font` | It reads the bundled TrueType font, draws glyphs and lays out text. |
@@ -86,7 +87,10 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   as a response with both `Content-Length` and `Transfer-Encoding`. It limits the header section
   and the body, chunk framing included.
 - **OS.** `ofw-os` is the one wallet crate that may use `unsafe` code. It reads random bytes
-  through `getentropy(2)`.
+  through `getentropy(2)` and provides `wipe`, the volatile memory wipe.
+- **Secrets.** `ofw-secret` builds on `ofw-os::wipe` with no unsafe code. Its `Secret` is a
+  fixed-capacity byte buffer that never reallocates, prints `Secret(..)` under `Debug` and wipes its
+  memory on clear and drop.
 - **WebSocket.** `ofw-ws` limits every frame and message. It takes SHA-1 from RustCrypto's `sha1`
   and base64 from `ofw-codec`.
 - **Raster.** `ofw-raster` is the bottom of the wallet's GUI toolkit. It writes the pixel buffer
@@ -99,6 +103,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 `wallet/supply-chain/` records an audit, a trusted publisher or an exemption for each vendored
 crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-font.md) and
 [modules/ofw-ui.md](modules/ofw-ui.md) describe the font crate and the UI core.
+[modules/ofw-secret.md](modules/ofw-secret.md) describes the secret buffer.
 
 The wallet's fuzz targets live in a separate workspace in `wallet-tools/fuzz/`. That workspace
 keeps `libfuzzer-sys` in its own `Cargo.lock`, so fuzz dependencies never enter

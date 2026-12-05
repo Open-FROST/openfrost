@@ -1,0 +1,54 @@
+# ofw-secret
+
+This page covers the wallet's secret-buffer crate in `wallet/crates/ofw-secret`. The crate holds
+secret bytes in fixed-capacity buffers that wipe their memory on clear and drop. It depends only
+on `ofw-os` and forbids unsafe code.
+
+## Wipe
+
+Wiping memory reliably needs volatile writes so the compiler keeps the zeroing even when a buffer
+is about to be dropped. Because `ofw-os` is the one wallet crate that may use `unsafe` code, the
+volatile wipe lives in `wallet/crates/ofw-os/src/wipe.rs` and `ofw-secret` re-exports the safe
+function as `ofw_secret::wipe`.
+
+- `wipe` writes zero to every byte of a mutable slice with `core::ptr::write_volatile`, then runs
+  `core::sync::atomic::compiler_fence(Ordering::SeqCst)`.
+- Every pointer comes from the exclusive `&mut [u8]` slice, so each write targets one live,
+  aligned byte and leaves that byte initialized.
+
+## Buffer
+
+`Secret` holds a boxed byte slice allocated once at creation, with a fixed capacity and a current
+length.
+
+- **Allocation.** `Secret::with_capacity` and `Secret::from_bytes` allocate the backing slice once
+  and never reallocate, so stale copies aren't left behind in freed heap blocks.
+- **Writes.** `Secret::push`, `Secret::push_bytes` and `std::io::Write` append bytes up to the
+  fixed capacity. A write past the remaining room fails with `CapacityError` (or
+  `ErrorKind::WriteZero` through `Write`) without writing partial bytes. `CapacityError` carries no
+  byte counts, so printing an error leaks no secret length.
+- **Reading.** `Secret::as_bytes` exposes the populated prefix as `&[u8]` for encoders and streams.
+- **Clearing.** `Secret::clear` wipes every byte of the backing slice with `wipe` and resets the
+  length to zero. `Drop` calls `clear` before Rust deallocates the boxed slice.
+- **Redaction.** `Secret` implements no `Clone`, `Copy`, `Display` or `PartialEq`, so callers don't
+  duplicate secrets, format secrets into logs or compare secrets in variable time. Its `Debug`
+  implementation prints `Secret(..)` only.
+
+## Limits
+
+Volatile zeroing wipes the heap buffer owned by `Secret`, and doesn't control bytes the caller
+already placed in a plain `String`, copies left in CPU registers, stack frames or kernel socket
+buffers, or pages swapped to disk.
+
+## Tests
+
+- `wallet/crates/ofw-os/tests/wipe.rs` checks that `wipe` zeroes slices of varied lengths, empty
+  slices and subslices without disturbing surrounding bytes.
+- Unit tests in `wallet/crates/ofw-secret/src/lib.rs` check that `Debug` prints `Secret(..)` only,
+  that `clear` wipes the whole backing slice, and that `Drop` wipes the whole backing slice both on
+  normal drop and during panic unwinding, observed through a `#[cfg(test)]` hook before Rust frees
+  the boxed slice. They also check that the buffer's address never moves on writes or after
+  `clear`, that overflowing writes fail without partial writes, and that zero-capacity buffers
+  behave cleanly.
+- `wallet/crates/ofw-secret/tests/secret.rs` exercises the public API and checks that `Secret` is
+  `Send` and `Sync`.

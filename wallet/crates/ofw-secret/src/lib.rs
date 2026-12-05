@@ -1,0 +1,326 @@
+//! This crate holds secret byte buffers that never reallocate and wipe their memory on clear and
+//! drop.
+//!
+//! [`Secret`] allocates a fixed capacity once at creation, refuses writes that exceed that
+//! capacity, implements no `Clone` and formats as `Secret(..)` under [`std::fmt::Debug`]. The
+//! volatile memory wipe lives in `ofw-os` and is re-exported here as [`wipe`], so this crate stays
+//! free of `unsafe` code.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+use std::fmt;
+use std::io;
+
+pub use ofw_os::wipe;
+
+/// This is returned when a write would pass a [`Secret`]'s fixed capacity.
+///
+/// The error carries no byte counts, so printing the error never leaks a secret's length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CapacityError;
+
+impl fmt::Display for CapacityError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the secret buffer has no room for more bytes")
+    }
+}
+
+impl std::error::Error for CapacityError {}
+
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+struct DropSnapshot {
+    len: usize,
+    bytes: Vec<u8>,
+}
+
+#[cfg(test)]
+type DropHook = std::sync::Arc<std::sync::Mutex<Option<DropSnapshot>>>;
+
+/// This is a fixed-capacity byte buffer for secrets such as passwords, cookies and keys.
+///
+/// The buffer allocates its capacity once at creation and never reallocates, so stale copies
+/// aren't left behind in freed heap blocks. Calling [`Secret::clear`] or dropping the value wipes
+/// every byte of the backing allocation with [`wipe`]. `Secret` doesn't implement `Clone` or
+/// `Display`, and its [`fmt::Debug`] prints `Secret(..)` only.
+pub struct Secret {
+    bytes: Box<[u8]>,
+    len: usize,
+    #[cfg(test)]
+    on_drop: Option<DropHook>,
+}
+
+impl Secret {
+    /// `with_capacity` allocates a zeroed buffer that holds at most `capacity` bytes and never
+    /// reallocates.
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            bytes: vec![0; capacity].into_boxed_slice(),
+            len: 0,
+            #[cfg(test)]
+            on_drop: None,
+        }
+    }
+
+    /// `from_bytes` allocates a buffer sized to `bytes` and copies `bytes` into the buffer.
+    pub fn from_bytes(bytes: &[u8]) -> Self {
+        let mut secret = Self::with_capacity(bytes.len());
+        secret.bytes.copy_from_slice(bytes);
+        secret.len = bytes.len();
+        secret
+    }
+
+    /// `push` appends one byte, or gives [`CapacityError`] when the buffer is full.
+    pub fn push(&mut self, byte: u8) -> Result<(), CapacityError> {
+        self.push_bytes(&[byte])
+    }
+
+    /// `push_bytes` appends `bytes`, or gives [`CapacityError`] without writing any byte when the
+    /// remaining capacity is smaller than `bytes`.
+    pub fn push_bytes(&mut self, bytes: &[u8]) -> Result<(), CapacityError> {
+        let end = self.len.checked_add(bytes.len()).ok_or(CapacityError)?;
+        if end > self.bytes.len() {
+            return Err(CapacityError);
+        }
+        self.bytes[self.len..end].copy_from_slice(bytes);
+        self.len = end;
+        Ok(())
+    }
+
+    /// `as_bytes` exposes the bytes currently stored, for writing to a stream or encoder.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+
+    /// `len` gives how many bytes are currently stored.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// `is_empty` says whether zero bytes are currently stored.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// `capacity` gives the fixed capacity chosen at creation.
+    pub fn capacity(&self) -> usize {
+        self.bytes.len()
+    }
+
+    /// `clear` wipes every byte of the backing buffer with [`wipe`] and sets the length to zero.
+    pub fn clear(&mut self) {
+        wipe(&mut self.bytes);
+        self.len = 0;
+    }
+
+    #[cfg(test)]
+    fn backing_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    #[cfg(test)]
+    fn record_on_drop(&mut self) -> DropHook {
+        let hook = std::sync::Arc::new(std::sync::Mutex::new(None));
+        self.on_drop = Some(std::sync::Arc::clone(&hook));
+        hook
+    }
+}
+
+impl io::Write for Secret {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.push_bytes(buf)
+            .map(|()| buf.len())
+            .map_err(|error| io::Error::new(io::ErrorKind::WriteZero, error))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        self.clear();
+        #[cfg(test)]
+        if let Some(hook) = self.on_drop.take() {
+            *hook.lock().expect("test lock isn't poisoned") = Some(DropSnapshot {
+                len: self.len,
+                bytes: self.bytes.to_vec(),
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    use super::{CapacityError, DropSnapshot, Secret};
+
+    #[test]
+    fn debug_never_shows_the_secret_bytes() {
+        let empty = Secret::with_capacity(16);
+        assert_eq!(format!("{empty:?}"), "Secret(..)");
+        assert_eq!(format!("{empty:#?}"), "Secret(..)");
+
+        let secret = Secret::from_bytes(b"hunter2-rpc-password");
+        let compact = format!("{secret:?}");
+        let pretty = format!("{secret:#?}");
+        assert_eq!(compact, "Secret(..)");
+        assert_eq!(pretty, "Secret(..)");
+        assert!(!compact.contains("hunter2"));
+        assert!(!pretty.contains("hunter2"));
+    }
+
+    #[test]
+    fn clear_wipes_every_byte_of_the_backing_buffer() {
+        let mut secret = Secret::with_capacity(16);
+        secret
+            .push_bytes(b"open sesame")
+            .expect("the secret fits in capacity");
+        assert_eq!(&secret.backing_bytes()[..11], b"open sesame");
+
+        let addr = secret.backing_bytes().as_ptr();
+        secret.clear();
+
+        assert!(secret.is_empty());
+        assert_eq!(secret.len(), 0);
+        assert_eq!(secret.capacity(), 16);
+        assert_eq!(secret.backing_bytes().as_ptr(), addr);
+        assert_eq!(secret.backing_bytes(), &[0; 16]);
+    }
+
+    #[test]
+    fn drop_wipes_every_byte_of_the_backing_buffer() {
+        let mut secret = Secret::with_capacity(16);
+        secret
+            .push_bytes(b"open sesame")
+            .expect("the secret fits in capacity");
+        assert_eq!(&secret.backing_bytes()[..11], b"open sesame");
+
+        let hook = secret.record_on_drop();
+        drop(secret);
+
+        let recorded = hook
+            .lock()
+            .expect("test lock isn't poisoned")
+            .take()
+            .expect("Drop ran the test hook before freeing the buffer");
+        assert_eq!(
+            recorded,
+            DropSnapshot {
+                len: 0,
+                bytes: vec![0; 16],
+            }
+        );
+    }
+
+    #[test]
+    fn drop_wipes_during_panic_unwind() {
+        let mut secret = Secret::with_capacity(12);
+        secret
+            .push_bytes(b"unwind-token")
+            .expect("the secret fits in capacity");
+        let hook = secret.record_on_drop();
+
+        let result = catch_unwind(AssertUnwindSafe(move || {
+            let _held = secret;
+            panic!("simulated failure");
+        }));
+        assert!(result.is_err());
+
+        let recorded = hook
+            .lock()
+            .expect("test lock isn't poisoned")
+            .take()
+            .expect("Drop ran during unwinding");
+        assert_eq!(
+            recorded,
+            DropSnapshot {
+                len: 0,
+                bytes: vec![0; 12],
+            }
+        );
+    }
+
+    #[test]
+    fn buffer_never_reallocates_and_refuses_overflow_without_partial_writes() {
+        let mut secret = Secret::with_capacity(8);
+        let start = secret.backing_bytes().as_ptr();
+
+        assert_eq!(secret.push_bytes(b"abcd"), Ok(()));
+        assert_eq!(secret.as_bytes(), b"abcd");
+        assert_eq!(secret.backing_bytes().as_ptr(), start);
+
+        assert_eq!(secret.push_bytes(b"efghi"), Err(CapacityError));
+        assert_eq!(secret.as_bytes(), b"abcd");
+        assert_eq!(&secret.backing_bytes()[4..], &[0; 4]);
+        assert_eq!(secret.backing_bytes().as_ptr(), start);
+        assert_eq!(secret.capacity(), 8);
+
+        assert_eq!(secret.push(b'e'), Ok(()));
+        assert_eq!(secret.push_bytes(b"fgh"), Ok(()));
+        assert_eq!(secret.as_bytes(), b"abcdefgh");
+        assert_eq!(secret.push(b'i'), Err(CapacityError));
+        assert_eq!(secret.backing_bytes().as_ptr(), start);
+    }
+
+    #[test]
+    fn clear_allows_reuse_without_leaving_tail_bytes() {
+        let mut secret = Secret::with_capacity(8);
+        let start = secret.backing_bytes().as_ptr();
+        secret.push_bytes(b"12345678").expect("fits");
+        secret.clear();
+        secret.push_bytes(b"abc").expect("fits after clear");
+        assert_eq!(secret.as_bytes(), b"abc");
+        assert_eq!(&secret.backing_bytes()[..3], b"abc");
+        assert_eq!(&secret.backing_bytes()[3..], &[0; 5]);
+        assert_eq!(secret.backing_bytes().as_ptr(), start);
+    }
+
+    #[test]
+    fn write_trait_appends_and_rejects_overflow() {
+        let mut secret = Secret::with_capacity(6);
+        assert_eq!(secret.write(b"ab").expect("write fits"), 2);
+        write!(&mut secret, "{}", 123).expect("formatted write fits");
+        assert_eq!(secret.as_bytes(), b"ab123");
+        let err = secret.write(b"xy").expect_err("write past capacity fails");
+        assert_eq!(err.kind(), std::io::ErrorKind::WriteZero);
+        assert_eq!(secret.as_bytes(), b"ab123");
+        assert_eq!(secret.write(b"").expect("empty write succeeds"), 0);
+        secret.flush().expect("flush succeeds");
+    }
+
+    #[test]
+    fn zero_capacity_buffer_holds_nothing() {
+        let mut secret = Secret::with_capacity(0);
+        assert!(secret.is_empty());
+        assert_eq!(secret.capacity(), 0);
+        assert_eq!(secret.as_bytes(), b"");
+        assert_eq!(secret.push_bytes(b""), Ok(()));
+        assert_eq!(secret.push(b'x'), Err(CapacityError));
+        let hook = secret.record_on_drop();
+        secret.clear();
+        drop(secret);
+        let recorded = hook
+            .lock()
+            .expect("test lock isn't poisoned")
+            .take()
+            .expect("Drop ran");
+        assert_eq!(
+            recorded,
+            DropSnapshot {
+                len: 0,
+                bytes: Vec::new(),
+            }
+        );
+    }
+}

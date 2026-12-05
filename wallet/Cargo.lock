@@ -97,6 +97,13 @@ name = "ofw-raster"
 version = "0.1.0"
 
 [[package]]
+name = "ofw-secret"
+version = "0.1.0"
+dependencies = [
+ "ofw-os",
+]
+
+[[package]]
 name = "ofw-ui"
 version = "0.1.0"
 dependencies = [

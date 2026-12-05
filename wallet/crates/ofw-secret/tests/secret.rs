@@ -1,0 +1,46 @@
+//! These tests exercise `ofw-secret` through its public API.
+
+#![forbid(unsafe_code)]
+
+use std::io::Write;
+
+use ofw_secret::{wipe, CapacityError, Secret};
+
+fn assert_send_sync<T: Send + Sync>() {}
+
+#[test]
+fn secret_is_send_and_sync() {
+    assert_send_sync::<Secret>();
+}
+
+#[test]
+fn debug_prints_redacted_placeholder_only() {
+    let secret = Secret::from_bytes(b"my-rpc-password");
+    assert_eq!(format!("{secret:?}"), "Secret(..)");
+    assert_eq!(format!("{secret:#?}"), "Secret(..)");
+}
+
+#[test]
+fn push_write_and_clear_work_through_public_api() {
+    let mut secret = Secret::with_capacity(10);
+    assert!(secret.is_empty());
+    assert_eq!(secret.capacity(), 10);
+    secret.push_bytes(b"Basic ").expect("prefix fits");
+    secret.write_all(b"dGVz").expect("body fits");
+    assert_eq!(secret.as_bytes(), b"Basic dGVz");
+    assert_eq!(secret.push(b't'), Err(CapacityError));
+    assert_eq!(
+        CapacityError.to_string(),
+        "the secret buffer has no room for more bytes"
+    );
+    secret.clear();
+    assert!(secret.is_empty());
+    assert_eq!(secret.as_bytes(), b"");
+}
+
+#[test]
+fn wipe_reexport_zeroes_a_buffer() {
+    let mut bytes = *b"sensitive";
+    wipe(&mut bytes);
+    assert_eq!(bytes, [0; 9]);
+}
