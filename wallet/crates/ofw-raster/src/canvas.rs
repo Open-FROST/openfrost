@@ -73,8 +73,14 @@ impl Rect {
 
     /// `is_drawable` is true when all four edges are finite and the area isn't empty.
     pub(crate) fn is_drawable(&self) -> bool {
-        let edges = [self.x, self.y, self.x + self.w, self.y + self.h];
+        let edges = self.edges();
         edges.iter().all(|v| v.is_finite()) && self.w > 0.0 && self.h > 0.0
+    }
+
+    /// `edges` gives the left, top, right and bottom edges without rounding sums to `f32`.
+    pub(crate) fn edges(&self) -> [f64; 4] {
+        let (x, y) = (f64::from(self.x), f64::from(self.y));
+        [x, y, x + f64::from(self.w), y + f64::from(self.h)]
     }
 }
 
@@ -93,8 +99,8 @@ impl Bounds {
     /// low edges, so no box is ever inverted.
     ///
     /// The cut happens on whole numbers, because past 2^24 a `u32` edge can round up as an `f32`.
-    pub(crate) fn around(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> Bounds {
-        let cut = |v: f32, lo: u32, hi: u32| (v as i64).max(lo.into()).min(hi.into()) as u32;
+    pub(crate) fn around(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> Bounds {
+        let cut = |v: f64, lo: u32, hi: u32| (v as i64).max(lo.into()).min(hi.into()) as u32;
         let (left, top) = (
             cut(x0.floor(), self.x0, self.x1),
             cut(y0.floor(), self.y0, self.y1),
@@ -123,6 +129,8 @@ pub struct Canvas {
     pub height: u32,
     pixels: Vec<u32>,
     clips: Vec<Bounds>,
+    #[cfg(test)]
+    pub(crate) blend_calls: usize,
 }
 
 impl Canvas {
@@ -139,6 +147,8 @@ impl Canvas {
             height,
             pixels: vec![0; len],
             clips: Vec::new(),
+            #[cfg(test)]
+            blend_calls: 0,
         }
     }
 
@@ -171,11 +181,16 @@ impl Canvas {
     /// Each edge rounds to the nearest whole pixel, so a clipped edge stays sharp at any scale,
     /// and two clips that share an edge neither overlap nor leave a gap. A clip edge on a
     /// fractional pixel can cut into a shape's anti-aliased edge on the same line, so the toolkit
-    /// should give its clips whole-pixel edges.
+    /// should give its clips whole-pixel edges. Edges are summed and rounded in `f64`.
+    /// A rectangle with non-finite coordinates or non-positive dimensions blocks all drawing
+    /// until the matching pop.
     pub fn push_clip(&mut self, rect: Rect) {
-        let round = |v: f32| (v + 0.5).floor();
-        let (x1, y1) = (round(rect.x + rect.w), round(rect.y + rect.h));
-        let clip = self.clip().around(round(rect.x), round(rect.y), x1, y1);
+        let [x0, y0, x1, y1] = if rect.is_drawable() {
+            rect.edges().map(|v| (v + 0.5).floor())
+        } else {
+            [0.0; 4]
+        };
+        let clip = self.clip().around(x0, y0, x1, y1);
         self.clips.push(clip);
     }
 
@@ -202,6 +217,10 @@ impl Canvas {
     /// `blend` draws `color` over one pixel at `coverage` out of 255. The caller keeps (`x`, `y`)
     /// inside the clip.
     pub(crate) fn blend(&mut self, x: u32, y: u32, color: Color, coverage: u8) {
+        #[cfg(test)]
+        {
+            self.blend_calls += 1;
+        }
         let index = self.index(x, y);
         match (coverage, color.a) {
             (0, _) => {}

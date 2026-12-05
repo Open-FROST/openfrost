@@ -104,6 +104,43 @@ fn a_small_png_matches_bytes_built_with_python() {
 }
 
 #[test]
+fn translucent_source_over_round_trips_through_png() {
+    let mut canvas = Canvas::new(1, 1);
+    canvas.clear(Color {
+        r: 255,
+        g: 0,
+        b: 0,
+        a: 128,
+    });
+    pixel(
+        &mut canvas,
+        0,
+        0,
+        Color {
+            r: 0,
+            g: 0,
+            b: 255,
+            a: 128,
+        },
+    );
+    assert_eq!(canvas.pixel(0, 0), 0xC040_0080);
+    let png = encode_png(&canvas);
+    let found = chunks(&png);
+    let (_, stream, _) = found.iter().find(|(kind, _, _)| kind == "IDAT").unwrap();
+    assert_eq!(&stream[..7], &[0x78, 0x01, 1, 5, 0, 0xFA, 0xFF]);
+    assert_eq!(&stream[7..12], &[0, 85, 0, 170, 192]);
+    let rgba = &stream[8..12];
+    let mut decoded = Canvas::new(1, 1);
+    decoded.clear(Color {
+        r: rgba[0],
+        g: rgba[1],
+        b: rgba[2],
+        a: rgba[3],
+    });
+    assert_eq!(decoded.pixels(), canvas.pixels());
+}
+
+#[test]
 fn a_large_png_splits_its_rows_into_stored_blocks() {
     let (canvas, rows) = gradient();
     let png = encode_png(&canvas);

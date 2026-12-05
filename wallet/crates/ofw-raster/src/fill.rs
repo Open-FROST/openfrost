@@ -11,25 +11,21 @@ use crate::path::{Path, Vertex};
 const TAN_PI_8: f32 = SQRT_2 - 1.0;
 
 /// `fill_rect` fills `rect`, with the edge pixels covered in part blended in part.
+/// Its edges are computed in `f64` before clipping or measuring coverage.
 pub fn fill_rect(canvas: &mut Canvas, rect: Rect, color: Color) {
-    fill_frame(canvas, rect, None, color);
+    fill_frame(canvas, rect, f64::INFINITY, color);
 }
 
 /// `stroke_rect` draws a border `width` pixels wide inside `rect`, like a CSS border.
 ///
 /// The border lies inside the rectangle, so a rectangle on whole pixels with a border of whole
 /// pixels stays sharp. A border too wide for the rectangle fills the rectangle.
+/// Both the outer edges and their insets are computed in `f64`.
 pub fn stroke_rect(canvas: &mut Canvas, rect: Rect, width: f32, color: Color) {
     if !width.is_finite() || width <= 0.0 {
         return;
     }
-    let inner = Rect::new(
-        rect.x + width,
-        rect.y + width,
-        rect.w - 2.0 * width,
-        rect.h - 2.0 * width,
-    );
-    fill_frame(canvas, rect, Some(inner).filter(Rect::is_drawable), color);
+    fill_frame(canvas, rect, width.into(), color);
 }
 
 /// `fill_rounded_rect` fills `rect` with each corner rounded to a quarter circle of `radius`.
@@ -53,7 +49,9 @@ pub fn fill_path(canvas: &mut Canvas, path: &Path, color: Color) {
     let Some((min, max)) = path.extent() else {
         return;
     };
-    let area = canvas.clip().around(min.x, min.y, max.x, max.y);
+    let area = canvas
+        .clip()
+        .around(min.x.into(), min.y.into(), max.x.into(), max.y.into());
     if area.is_empty() || color.a == 0 {
         return;
     }
@@ -69,11 +67,15 @@ pub fn fill_path(canvas: &mut Canvas, path: &Path, color: Color) {
 
 /// `draw_mask` blends `color` into the canvas through `mask`, with the mask's top-left pixel at
 /// (`x`, `y`). Rows missing from the mask's `alpha` draw nothing.
+/// A transparent colour returns without visiting any pixels.
 pub fn draw_mask(canvas: &mut Canvas, mask: &Mask, x: i32, y: i32, color: Color) {
     draw_mask_at(canvas, mask, x.into(), y.into(), color);
 }
 
 fn draw_mask_at(canvas: &mut Canvas, mask: &Mask, x: i64, y: i64, color: Color) {
+    if color.a == 0 {
+        return;
+    }
     let clip = canvas.clip();
     let width = mask.width as usize;
     let Some(rows) = mask.alpha.len().checked_div(width) else {
@@ -93,24 +95,31 @@ fn draw_mask_at(canvas: &mut Canvas, mask: &Mask, x: i64, y: i64, color: Color) 
     }
 }
 
-/// `fill_frame` fills the area of `outer` outside `inner`, which lies inside `outer`.
+/// `fill_frame` fills a border of `width` inside `outer`. An infinite width fills the rectangle.
 ///
 /// Each pixel takes the exact area it shares with the frame, so the corners of a frame on
 /// fractional pixels show no seam where the sides meet.
-fn fill_frame(canvas: &mut Canvas, outer: Rect, inner: Option<Rect>, color: Color) {
+fn fill_frame(canvas: &mut Canvas, outer: Rect, width: f64, color: Color) {
     if !outer.is_drawable() || color.a == 0 {
         return;
     }
-    let (right, bottom) = (outer.x + outer.w, outer.y + outer.h);
-    let area = canvas.clip().around(outer.x, outer.y, right, bottom);
+    let [left, top, right, bottom] = outer.edges();
+    let area = canvas.clip().around(left, top, right, bottom);
     if area.is_empty() {
         return;
     }
-    let inner = inner.unwrap_or_default();
-    let column = |x| (overlap(x, outer.x, outer.w), overlap(x, inner.x, inner.w));
+    let column = |x| {
+        (
+            overlap(x, left, right),
+            overlap(x, left + width, right - width),
+        )
+    };
     let columns: Vec<(f64, f64)> = (area.x0..area.x1).map(column).collect();
     for y in area.y0..area.y1 {
-        let (outer_y, inner_y) = (overlap(y, outer.y, outer.h), overlap(y, inner.y, inner.h));
+        let (outer_y, inner_y) = (
+            overlap(y, top, bottom),
+            overlap(y, top + width, bottom - width),
+        );
         for (x, (outer_x, inner_x)) in (area.x0..).zip(&columns) {
             let shared = outer_x * outer_y - inner_x * inner_y;
             canvas.blend(x, y, color, to_alpha(shared));
@@ -118,10 +127,10 @@ fn fill_frame(canvas: &mut Canvas, outer: Rect, inner: Option<Rect>, color: Colo
     }
 }
 
-/// `overlap` gives how much of the pixel at `p` lies between `start` and `start + len`.
-fn overlap(p: u32, start: f32, len: f32) -> f64 {
-    let (low, start) = (f64::from(p), f64::from(start));
-    let shared = (low + 1.0).min(start + f64::from(len)) - low.max(start);
+/// `overlap` gives how much of the pixel at `p` lies between `start` and `end`.
+fn overlap(p: u32, start: f64, end: f64) -> f64 {
+    let low = f64::from(p);
+    let shared = (low + 1.0).min(end) - low.max(start);
     shared.clamp(0.0, 1.0)
 }
 
@@ -156,4 +165,33 @@ fn corner(path: &mut Path, center: (f32, f32), r: f32, from: (f32, f32), to: (f3
     let [c1, mid, c2, end] = [at(r, reach), at(half, half), at(reach, r), at(0.0, r)];
     path.quad_to(c1.0, c1.1, mid.0, mid.1);
     path.quad_to(c2.0, c2.1, end.0, end.1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_transparent_mask_never_visits_pixels() {
+        let mut canvas = Canvas::new(2, 2);
+        canvas.clear(Color::hex(0x102F3B));
+        let mask = Mask {
+            width: 2,
+            height: 2,
+            alpha: vec![255; 4],
+        };
+        for color in [
+            Color::TRANSPARENT,
+            Color {
+                r: 255,
+                g: 255,
+                b: 255,
+                a: 0,
+            },
+        ] {
+            draw_mask(&mut canvas, &mask, 0, 0, color);
+            assert_eq!(canvas.blend_calls, 0);
+            assert_eq!(canvas.pixels(), &[0xFF10_2F3B; 4]);
+        }
+    }
 }

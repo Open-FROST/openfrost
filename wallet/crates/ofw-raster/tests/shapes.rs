@@ -216,8 +216,9 @@ fn a_mask_short_of_rows_draws_the_rows_it_holds() {
         height: 3,
         alpha: vec![255; 3],
     };
+    let mut canvas = Canvas::new(2, 3);
     draw_mask(&mut canvas, &empty, 0, 0, NAVY);
-    assert_navy_where(&canvas, |_, y| y == 0);
+    assert_navy_where(&canvas, |_, _| false);
 }
 
 /// Rectangles past 2^24 pixels, where an `f32` can't hold every whole number, still land on the

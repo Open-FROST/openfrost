@@ -6,8 +6,8 @@ use crate::canvas::Canvas;
 
 const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
-/// IHDR's fields after the size: 8 bits a sample, colour type 6 (RGBA), deflate, the adaptive
-/// filters (each row says "none") and no interlace.
+/// IHDR's fields after the size specify 8 bits a sample, colour type 6 (RGBA), deflate, the
+/// adaptive filters (each row says "none") and no interlace.
 const IHDR_FORMAT: [u8; 5] = [8, 6, 0, 0, 0];
 
 /// Each row starts with its filter type, and 0 means the row is stored unchanged.

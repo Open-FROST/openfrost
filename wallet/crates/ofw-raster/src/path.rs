@@ -135,16 +135,22 @@ impl Path {
     /// so it holds every curve too.
     ///
     /// An empty path has no bounds. A path with a point that isn't finite has no bounds either,
-    /// and no fill draws such a path.
+    /// and no fill draws such a path. Width and height round outward to hold every point.
+    /// If either span cannot fit a finite `f32`, the bounds are `None`, but a fill still uses
+    /// the path's original coordinates.
     pub fn bounds(&self) -> Option<Rect> {
         let (min, max) = self.extent()?;
-        Some(Rect::new(min.x, min.y, max.x - min.x, max.y - min.y))
+        Some(Rect::new(
+            min.x,
+            min.y,
+            enclosing_span(min.x, max.x)?,
+            enclosing_span(min.y, max.y)?,
+        ))
     }
 
     /// `extent` gives the smallest and the largest coordinates of the path, as two corners.
     ///
-    /// A fill uses these corners and not [`Path::bounds`], because `x + w` can round away from
-    /// the right edge of a path that reaches far to the left.
+    /// A fill uses these corners to avoid widening the area when [`Path::bounds`] rounds outward.
     pub(crate) fn extent(&self) -> Option<(Point, Point)> {
         let mut min = Point {
             x: f32::INFINITY,
@@ -209,6 +215,20 @@ impl Path {
             self.commands.push(Command::MoveTo(Point::ORIGIN));
         }
     }
+}
+
+/// `enclosing_span` rounds a non-negative span upward and refuses an infinite result.
+fn enclosing_span(low: f32, high: f32) -> Option<f32> {
+    let span = f64::from(high) - f64::from(low);
+    let mut rounded = span as f32;
+    // Both endpoint comparisons preserve a tiny extension when the span rounds in `f64`.
+    if f64::from(rounded) < span
+        || f64::from(low) + f64::from(rounded) < f64::from(high)
+        || f64::from(rounded) - f64::from(high) < -f64::from(low)
+    {
+        rounded = rounded.next_up();
+    }
+    rounded.is_finite().then_some(rounded)
 }
 
 /// `flatten_quad` splits a quadratic curve into lines that stay within [`TOLERANCE`] of the
