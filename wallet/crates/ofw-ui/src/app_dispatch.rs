@@ -8,7 +8,7 @@ use crate::access::{A11yEvent, A11ySnapshot, NodeId, NodeIdMap};
 use crate::event::{AppEffect, Event, Handled, Key};
 use crate::focus::{collect_focus_order, modal_scope, FocusManager};
 use crate::geometry::{non_neg, Point, Rect, Size};
-use crate::widget::{EventCx, Widget};
+use crate::widget::{EventCx, PointerCapture, Widget};
 
 pub(crate) const DEFAULT_SCALE: f32 = 1.0;
 const MIN_SCALE: f32 = 0.25;
@@ -57,7 +57,7 @@ pub(crate) fn route_event(
     root: &mut dyn Widget,
     focus: &mut FocusManager,
     snapshot: &A11ySnapshot,
-    pointer_capture: Option<NodeId>,
+    pointer_capture: Option<PointerCapture>,
     cx: &mut EventCx,
     ev: &Event,
 ) {
@@ -65,13 +65,8 @@ pub(crate) fn route_event(
         Event::Key { .. } | Event::Text(_) | Event::ImePreedit { .. } | Event::ImeCommit(_) => {
             route_keyboard_event(root, focus, snapshot, cx, ev);
         }
-        Event::MouseMove { .. } | Event::MouseUp { .. } if pointer_capture.is_some() => {
-            let target = cx.id_map().resolve_live(pointer_capture.unwrap());
-            let origin = snapshot
-                .node(target)
-                .map_or(Point::ZERO, |node| node.bounds.origin());
-            let rect = Rect::from_origin_size(origin, Size::ZERO);
-            if !dispatch_captured(root, target, rect, cx, ev) {
+        Event::MouseMove { .. } | Event::MouseUp { .. } => {
+            if !pointer_capture.is_some_and(|capture| dispatch_to_capture(root, capture, cx, ev)) {
                 let _ = root.event(cx, ev);
             }
         }
@@ -79,6 +74,17 @@ pub(crate) fn route_event(
             let _ = root.event(cx, ev);
         }
     }
+}
+
+fn dispatch_to_capture(
+    root: &mut dyn Widget,
+    capture: PointerCapture,
+    cx: &mut EventCx,
+    ev: &Event,
+) -> bool {
+    let target = cx.id_map().resolve_live(capture.target);
+    let rect = Rect::from_origin_size(capture.origin, Size::ZERO);
+    dispatch_captured(root, target, rect, cx, ev)
 }
 
 fn route_keyboard_event(

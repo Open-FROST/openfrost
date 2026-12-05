@@ -113,8 +113,16 @@ pub(crate) struct EventOutcome {
     pub(crate) effects: Vec<AppEffect>,
     pub(crate) a11y_events: Vec<A11yEvent>,
     pub(crate) focus_request: Option<Option<NodeId>>,
-    pub(crate) pointer_capture: Option<Option<NodeId>>,
+    pub(crate) pointer_capture: Option<Option<PointerCapture>>,
     pub(crate) needs_layout: bool,
+}
+
+/// `PointerCapture` names the widget that holds the pointer and its window origin at capture time,
+/// so captured points translate without help from the accessibility tree.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PointerCapture {
+    pub(crate) target: NodeId,
+    pub(crate) origin: Point,
 }
 
 /// `EventCx` collects side effects, focus requests and accessibility events during input handling.
@@ -128,7 +136,7 @@ pub struct EventCx<'a> {
     effects: Vec<AppEffect>,
     a11y_events: Vec<A11yEvent>,
     focus_request: Option<Option<NodeId>>,
-    pointer_capture: Option<Option<NodeId>>,
+    pointer_capture: Option<Option<PointerCapture>>,
     needs_layout: bool,
 }
 
@@ -224,9 +232,13 @@ impl<'a> EventCx<'a> {
         self.focus_request = Some(target);
     }
 
-    /// `capture_pointer` routes pointer moves and releases to `target` until released.
+    /// `capture_pointer` routes pointer moves and releases to `target` until released. Captured
+    /// points are local to the current widget origin, so a widget captures for itself.
     pub fn capture_pointer(&mut self, target: NodeId) {
-        self.pointer_capture = Some(Some(target));
+        self.pointer_capture = Some(Some(PointerCapture {
+            target,
+            origin: self.origin,
+        }));
     }
 
     /// `release_pointer` clears any active pointer capture.

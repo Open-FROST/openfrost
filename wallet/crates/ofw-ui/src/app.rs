@@ -20,7 +20,7 @@ use crate::focus::{collect_focus_order, paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
 use crate::render::{Fonts, PaintCx};
 use crate::theme::{FocusRingStyle, Theme};
-use crate::widget::{EventCx, EventOutcome, LayoutCx, Widget};
+use crate::widget::{EventCx, EventOutcome, LayoutCx, PointerCapture, Widget};
 
 const DEFAULT_WIDTH: f32 = 900.0;
 const DEFAULT_HEIGHT: f32 = 600.0;
@@ -41,7 +41,7 @@ pub struct App {
     focus: FocusManager,
     id_map: NodeIdMap,
     snapshot: A11ySnapshot,
-    pointer_capture: Option<NodeId>,
+    pointer_capture: Option<PointerCapture>,
 }
 
 impl App {

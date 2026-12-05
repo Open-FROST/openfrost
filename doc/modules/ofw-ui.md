@@ -28,6 +28,9 @@ dimensions clamp cleanly and draw nothing.
   platform-free structure for later drawn menus and native macOS `NSMenu` bars.
 - `AppEffect` carries `Redraw`, `SetCursor`, `Clipboard`, `Announce` and `ShowMenu` instructions
   back to the platform shell.
+- After a widget calls `EventCx::capture_pointer`, it gets each later move and the release in its
+  own coordinates. `App` measures them from the widget's window origin at capture time, so a widget
+  without an accessibility node gets the same points.
 
 ## Layout
 

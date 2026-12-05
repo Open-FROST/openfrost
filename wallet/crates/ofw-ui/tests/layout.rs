@@ -207,6 +207,43 @@ fn pointer_translation_capture_effects_and_text_painting_work() {
 }
 
 #[test]
+fn captured_pointer_events_reach_a_widget_without_a_node_in_its_own_coordinates() {
+    let points = Rc::new(RefCell::new(Vec::new()));
+    let col = Column::new()
+        .padding(Padding::all(20.0))
+        .push(PointerProbe::hidden(
+            NodeId::next(),
+            Size::new(80.0, 32.0),
+            points.clone(),
+        ));
+    let mut app = App::new(Box::new(col), Theme::light());
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    app.handle(Event::MouseDown {
+        at: Point::new(25.0, 26.0),
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+        clicks: 1,
+    });
+    app.handle(Event::MouseMove {
+        at: Point::new(150.0, 90.0),
+        mods: Mods::NONE,
+    });
+    app.handle(Event::MouseUp {
+        at: Point::new(160.0, 95.0),
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+    });
+    assert_eq!(
+        *points.borrow(),
+        vec![
+            Point::new(5.0, 6.0),
+            Point::new(130.0, 70.0),
+            Point::new(140.0, 75.0)
+        ]
+    );
+}
+
+#[test]
 fn hostile_sizes_and_scales_never_panic() {
     let row = Row::new()
         .gap(-5.0)

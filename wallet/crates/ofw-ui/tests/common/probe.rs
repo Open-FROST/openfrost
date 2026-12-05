@@ -14,6 +14,7 @@ pub struct PointerProbe {
     pref: Size,
     size: Size,
     points: Rc<RefCell<Vec<Point>>>,
+    exposed: bool,
 }
 
 impl PointerProbe {
@@ -23,6 +24,16 @@ impl PointerProbe {
             pref,
             size: Size::ZERO,
             points,
+            exposed: true,
+        }
+    }
+
+    /// `hidden` builds a probe that paints and takes input but adds no accessibility node, like a
+    /// drag handle.
+    pub fn hidden(id: NodeId, pref: Size, points: Rc<RefCell<Vec<Point>>>) -> PointerProbe {
+        PointerProbe {
+            exposed: false,
+            ..PointerProbe::new(id, pref, points)
         }
     }
 }
@@ -95,6 +106,9 @@ impl Widget for PointerProbe {
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
+        if !self.exposed {
+            return None;
+        }
         Some(builder.add_leaf(A11yNode::new(
             self.id,
             Role::Button,
