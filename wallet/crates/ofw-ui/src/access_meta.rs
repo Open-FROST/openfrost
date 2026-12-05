@@ -45,7 +45,7 @@ impl TableInfo {
     /// `spoken_row` returns the one-based spoken row index, when present.
     pub const fn spoken_row(&self) -> Option<usize> {
         match self.row {
-            Some(row) => Some(row + 1),
+            Some(row) => row.checked_add(1),
             None => None,
         }
     }
@@ -53,7 +53,7 @@ impl TableInfo {
     /// `spoken_col` returns the one-based spoken column index, when present.
     pub const fn spoken_col(&self) -> Option<usize> {
         match self.col {
-            Some(col) => Some(col + 1),
+            Some(col) => col.checked_add(1),
             None => None,
         }
     }

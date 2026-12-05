@@ -1,11 +1,12 @@
 //! This module normalizes accessibility snapshots, enforces modal isolation and checks action
 //! eligibility for [`crate::App`].
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::access::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap, Role, States,
 };
+use crate::access_validate::is_descendant_or_owned;
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
 
@@ -132,14 +133,14 @@ pub(crate) fn apply_focus_to_snapshot(snapshot: &mut A11ySnapshot, focus: Option
         })
     });
     snapshot.focus = valid_focus;
-    snapshot.active_descendant = valid_focus
-        .and_then(|id| snapshot.node(id))
-        .and_then(|node| node.relations.active_descendant)
-        .filter(|&id| {
-            snapshot
-                .node(id)
-                .is_some_and(|node| !node.states.contains(States::INACCESSIBLE))
-        });
+    let index: HashMap<NodeId, &A11yNode> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
+    snapshot.active_descendant = valid_focus.and_then(|focus_id| {
+        let active_id = index.get(&focus_id)?.relations.active_descendant?;
+        let active = index.get(&active_id)?;
+        (!active.states.contains(States::INACCESSIBLE)
+            && is_descendant_or_owned(focus_id, active_id, &index))
+        .then_some(active_id)
+    });
     if let Some(id) = valid_focus {
         if let Some(node) = snapshot.nodes.iter_mut().find(|n| n.id == id) {
             node.states.insert(States::FOCUSED);

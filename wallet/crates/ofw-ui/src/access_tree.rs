@@ -172,6 +172,7 @@ impl<'a> A11yBuilder<'a> {
         node.id = id;
         let parent = self.parent_stack.last().copied();
         node.parent = parent;
+        node.children.clear();
         if node.clip.is_none() {
             node.clip = self.clip();
         }

@@ -50,9 +50,27 @@ fn snapshot_validation_rejects_broken_links_and_cycles() {
     dangling.nodes[1].relations.labelled_by.push(NodeId::next());
     assert!(dangling.validate().is_err());
 
+    let mut bad_parent = base.clone();
+    bad_parent.nodes[1].children.push(root_id);
+    let err = bad_parent.validate().unwrap_err();
+    assert!(err.message.contains("disagrees on parent"));
+
     let mut cycle = base;
-    cycle.nodes[1].children.push(root_id);
-    assert!(cycle.validate().is_err());
+    let (a, b) = (NodeId::next(), NodeId::next());
+    let mut node_a = A11yNode::new(a, Role::Group, "A", Rect::new(0.0, 0.0, 10.0, 10.0));
+    node_a.parent = Some(b);
+    node_a.children.push(b);
+    let mut node_b = A11yNode::new(b, Role::Group, "B", Rect::new(0.0, 0.0, 10.0, 10.0));
+    node_b.parent = Some(a);
+    node_b.children.push(a);
+    cycle.nodes.push(node_a);
+    cycle.nodes.push(node_b);
+    let err = cycle.validate().unwrap_err();
+    assert!(
+        err.message.contains("cycle"),
+        "expected cycle error, got: {}",
+        err.message
+    );
 }
 
 #[test]
