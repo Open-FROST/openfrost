@@ -118,7 +118,7 @@ backup.
 
 | Wallet | Hardware | Link | Status |
 |---|---|---|---|
-| [OpenFROST Wallet](doc/design/wallet.md) | A Mac first, then Linux, then Windows | USB to Frostsnap devices, QR codes or files to offline signers, and Nostr to other sites | It is in progress, in phase 1, the toolkit. |
+| [OpenFROST Wallet](doc/design/wallet.md) | All platforms | USB to Frostsnap devices, QR codes or files to offline signers, and Nostr to other sites | It is in progress, in phase 1, the toolkit. |
 | Mobile wallet | The user's everyday phone, Android first | QR codes, opt-in NFC from Android signers, or USB-C to Frostsnap devices | OpenFROST plans it after Signer OS. |
 | Wallet apps from other manufacturers, such as the Frostsnap app | Any computer or phone | The open protocols, such as the Nostr Coordination Protocol between sites | Frostsnap hasn't merged OpenFROST's Signer Protocol, so the Frostsnap app doesn't open OpenFROST signers. |
 
