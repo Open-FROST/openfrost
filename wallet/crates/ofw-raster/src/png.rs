@@ -34,18 +34,9 @@ const ADLER_MODULUS: u32 = 65_521;
 const ADLER_RUN: usize = 5_552;
 
 /// `encode_png` writes the canvas as an RGBA PNG with straight alpha, 8 bits a sample.
-///
-/// # Panics
-///
-/// It panics when the canvas is empty or wider or higher than PNG allows (2³¹ − 1 pixels).
+/// Every canvas accepted by [`Canvas::new`] has dimensions that PNG supports.
 pub fn encode_png(canvas: &Canvas) -> Vec<u8> {
-    let limit = CHUNK_LIMIT as u32;
-    let (width, height) = (canvas.width, canvas.height);
-    assert!(width > 0 && height > 0, "a PNG needs at least one pixel");
-    assert!(
-        width <= limit && height <= limit,
-        "a PNG is at most 2^31 - 1 pixels a side"
-    );
+    let (width, height) = (canvas.width(), canvas.height());
     let mut header = Vec::with_capacity(13);
     header.extend(width.to_be_bytes());
     header.extend(height.to_be_bytes());
@@ -62,8 +53,8 @@ pub fn encode_png(canvas: &Canvas) -> Vec<u8> {
 
 /// `rows` gives the image data, each row a filter byte and then straight RGBA pixels.
 fn rows(canvas: &Canvas) -> Vec<u8> {
-    let width = canvas.width as usize;
-    let mut data = Vec::with_capacity(canvas.pixels().len() * 4 + canvas.height as usize);
+    let width = canvas.width() as usize;
+    let mut data = Vec::with_capacity(canvas.pixels().len() * 4 + canvas.height() as usize);
     for row in canvas.pixels().chunks(width) {
         data.push(FILTER_NONE);
         for &pixel in row {

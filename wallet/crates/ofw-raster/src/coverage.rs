@@ -3,6 +3,7 @@
 //! their precision near the box.
 
 use crate::path::{Path, Vertex};
+use crate::size::pixel_count;
 
 /// Below this width a span counts as vertical, where the exact formula would divide by almost
 /// nothing. Its error is at most 1/8 of the width.
@@ -22,12 +23,14 @@ pub struct Mask {
 impl Mask {
     /// `from_path` gives the coverage of `path` over the pixels from (0, 0) to (`width`,
     /// `height`), by the non-zero rule as the crate docs describe.
-    pub fn from_path(path: &Path, width: u32, height: u32) -> Mask {
-        let mut coverage = Coverage::new(width, height);
+    /// It returns `None` for a zero side, a side over [`crate::MAX_SIDE`] or an area over
+    /// [`crate::MAX_PIXELS`], even when the path is empty.
+    pub fn from_path(path: &Path, width: u32, height: u32) -> Option<Mask> {
+        let mut coverage = Coverage::new(width, height)?;
         if path.extent().is_some() {
             path.lines(|a, b| coverage.add_line(a, b));
         }
-        coverage.into_mask()
+        Some(coverage.into_mask())
     }
 }
 
@@ -48,17 +51,15 @@ pub(crate) struct Coverage {
 impl Coverage {
     /// `new` gives an empty box of `width × height` pixels.
     ///
-    /// # Panics
-    ///
-    /// It panics when the box holds more cells than memory can address.
-    pub(crate) fn new(width: u32, height: u32) -> Coverage {
+    /// It rejects dimensions outside the canvas allocation limits.
+    pub(crate) fn new(width: u32, height: u32) -> Option<Coverage> {
+        let len = pixel_count(width, height)?;
         let (width, height) = (width as usize, height as usize);
-        let len = width.checked_mul(height).expect("the mask is too large");
-        Coverage {
+        Some(Coverage {
             width,
             height,
             cells: vec![0.0; len],
-        }
+        })
     }
 
     /// `add_line` adds the line from `a` to `b`, after cutting it to the box.
@@ -216,21 +217,20 @@ fn ramp_integral(s: f64) -> f64 {
 mod tests {
     use super::*;
 
-    /// Past 2^24 an `f32` can't hold every whole number, so rows there must still each take
-    /// their own share, and the walk down the rows must still finish.
+    /// Rows near the side limit each take their own share, and the walk down the rows finishes.
     #[test]
-    fn rows_past_f32_precision_take_their_own_share() {
-        let top = 16_777_200.0;
-        let mut coverage = Coverage::new(1, 16_777_250);
+    fn rows_near_the_side_limit_take_their_own_share() {
+        let top = 16_334.0;
+        let mut coverage = Coverage::new(1, crate::MAX_SIDE).unwrap();
         let a = Vertex { x: 0.5, y: top };
         let b = Vertex {
             x: 0.5,
             y: top + 40.0,
         };
         coverage.add_line(a, b);
-        assert_eq!(coverage.cells[16_777_210], 0.5);
-        assert_eq!(coverage.cells[16_777_230], 0.5);
-        assert_eq!(coverage.cells[16_777_231], 0.5);
-        assert_eq!(coverage.cells[16_777_100], 0.0);
+        assert_eq!(coverage.cells[16_344], 0.5);
+        assert_eq!(coverage.cells[16_364], 0.5);
+        assert_eq!(coverage.cells[16_365], 0.5);
+        assert_eq!(coverage.cells[16_234], 0.0);
     }
 }

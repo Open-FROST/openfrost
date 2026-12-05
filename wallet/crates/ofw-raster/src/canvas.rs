@@ -3,6 +3,8 @@
 
 use std::fmt;
 
+use crate::size::pixel_count;
+
 /// This is the most weight a blend gives its colour, alpha 255 at coverage 255.
 const FULL_WEIGHT: u32 = 255 * 255;
 
@@ -123,10 +125,8 @@ impl Bounds {
 /// Every drawing call blends source-over into the canvas, inside the current clip.
 #[derive(Clone)]
 pub struct Canvas {
-    /// This is the width in pixels. Changing it after [`Canvas::new`] breaks the canvas.
-    pub width: u32,
-    /// This is the height in pixels. Changing it after [`Canvas::new`] breaks the canvas.
-    pub height: u32,
+    width: u32,
+    height: u32,
     pixels: Vec<u32>,
     clips: Vec<Bounds>,
     #[cfg(test)]
@@ -136,20 +136,28 @@ pub struct Canvas {
 impl Canvas {
     /// `new` gives a transparent canvas.
     ///
-    /// # Panics
-    ///
-    /// It panics when the canvas holds more pixels than memory can address.
-    pub fn new(width: u32, height: u32) -> Canvas {
-        let len = (width as usize).checked_mul(height as usize);
-        let len = len.expect("the canvas is too large");
-        Canvas {
+    /// It returns `None` for a zero side, a side over [`crate::MAX_SIDE`] or an area over
+    /// [`crate::MAX_PIXELS`].
+    pub fn new(width: u32, height: u32) -> Option<Canvas> {
+        let len = pixel_count(width, height)?;
+        Some(Canvas {
             width,
             height,
             pixels: vec![0; len],
             clips: Vec::new(),
             #[cfg(test)]
             blend_calls: 0,
-        }
+        })
+    }
+
+    /// `width` gives the canvas width in pixels.
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    /// `height` gives the canvas height in pixels.
+    pub fn height(&self) -> u32 {
+        self.height
     }
 
     /// `pixel` gives the premultiplied pixel at (`x`, `y`), packed as `0xAARRGGBB`.
@@ -186,7 +194,14 @@ impl Canvas {
     /// until the matching pop.
     pub fn push_clip(&mut self, rect: Rect) {
         let [x0, y0, x1, y1] = if rect.is_drawable() {
-            rect.edges().map(|v| (v + 0.5).floor())
+            rect.edges().map(|v| {
+                let floor = v.floor();
+                if v - floor >= 0.5 {
+                    floor + 1.0
+                } else {
+                    floor
+                }
+            })
         } else {
             [0.0; 4]
         };

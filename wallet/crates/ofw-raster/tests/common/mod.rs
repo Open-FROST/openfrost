@@ -28,8 +28,8 @@ pub fn assert_alpha(canvas: &Canvas, x: u32, y: u32, expected: u8) {
 /// `assert_navy_where` checks that every pixel `inside` holds opaque navy and every other pixel
 /// is transparent.
 pub fn assert_navy_where(canvas: &Canvas, inside: impl Fn(u32, u32) -> bool) {
-    for y in 0..canvas.height {
-        for x in 0..canvas.width {
+    for y in 0..canvas.height() {
+        for x in 0..canvas.width() {
             let expected = if inside(x, y) { OPAQUE_NAVY } else { 0 };
             assert_eq!(canvas.pixel(x, y), expected, "pixel ({x}, {y})");
         }

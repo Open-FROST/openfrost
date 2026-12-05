@@ -2,20 +2,20 @@
 
 #![forbid(unsafe_code)]
 
-use ofw_raster::{fill_rect, stroke_rect, Canvas, Color, Path, Rect};
+use ofw_raster::{fill_rect, stroke_rect, Canvas, Color, Path, Rect, MAX_SIDE};
 
 const WHITE: Color = Color::hex(0xFFFFFF);
 
 #[test]
-fn a_single_pixel_past_f32_precision_is_filled() {
-    let edge = 16_777_216;
+fn a_single_pixel_near_the_side_limit_is_filled() {
+    let edge = MAX_SIDE - 8;
     for vertical in [false, true] {
         let (w, h, x, y) = if vertical {
             (1, edge + 2, 0, edge)
         } else {
             (edge + 2, 1, edge, 0)
         };
-        let mut canvas = Canvas::new(w, h);
+        let mut canvas = Canvas::new(w, h).unwrap();
         fill_rect(&mut canvas, Rect::new(x as f32, y as f32, 1.0, 1.0), WHITE);
         assert_eq!(canvas.pixel(x, y), u32::MAX);
         assert_eq!(canvas.pixel(w - 1, h - 1), 0);
@@ -30,7 +30,7 @@ fn a_scrolled_border_keeps_its_visible_edge() {
         } else {
             Rect::new(-100_000_000.0, 0.0, 100_000_008.0, 10.0)
         };
-        let mut canvas = Canvas::new(12, 12);
+        let mut canvas = Canvas::new(12, 12).unwrap();
         stroke_rect(&mut canvas, rect, 1.0, WHITE);
         for y in 0..12 {
             for x in 0..12 {
@@ -44,9 +44,9 @@ fn a_scrolled_border_keeps_its_visible_edge() {
 }
 
 #[test]
-fn a_border_past_f32_precision_keeps_both_sides() {
-    let edge = 16_777_216;
-    let mut canvas = Canvas::new(edge + 5, 3);
+fn a_border_near_the_side_limit_keeps_both_sides() {
+    let edge = MAX_SIDE - 8;
+    let mut canvas = Canvas::new(edge + 5, 3).unwrap();
     stroke_rect(
         &mut canvas,
         Rect::new(edge as f32, 0.0, 4.0, 3.0),
@@ -63,7 +63,7 @@ fn a_border_past_f32_precision_keeps_both_sides() {
 
 #[test]
 fn a_clip_below_half_a_pixel_rounds_down() {
-    let mut canvas = Canvas::new(3, 3);
+    let mut canvas = Canvas::new(3, 3).unwrap();
     let below_half = f32::from_bits(0x3EFF_FFFF);
     canvas.push_clip(Rect::new(below_half, below_half, 1.0, 1.0));
     fill_rect(&mut canvas, Rect::new(0.0, 0.0, 3.0, 3.0), WHITE);
@@ -72,10 +72,14 @@ fn a_clip_below_half_a_pixel_rounds_down() {
 
 #[test]
 fn an_odd_integer_clip_edge_stays_at_its_pixel() {
-    let edge = 8_388_609;
-    let mut canvas = Canvas::new(edge + 3, 1);
+    let edge = MAX_SIDE - 7;
+    let mut canvas = Canvas::new(edge + 3, 1).unwrap();
     canvas.push_clip(Rect::new(edge as f32, 0.0, 2.0, 1.0));
-    fill_rect(&mut canvas, Rect::new(8_388_608.0, 0.0, 4.0, 1.0), WHITE);
+    fill_rect(
+        &mut canvas,
+        Rect::new((edge - 1) as f32, 0.0, 4.0, 1.0),
+        WHITE,
+    );
     assert_eq!(
         &canvas.pixels()[edge as usize - 1..],
         &[0, u32::MAX, u32::MAX, 0]
@@ -83,9 +87,9 @@ fn an_odd_integer_clip_edge_stays_at_its_pixel() {
 }
 
 #[test]
-fn a_clip_past_f32_precision_keeps_a_single_pixel() {
-    let edge = 16_777_216;
-    let mut canvas = Canvas::new(edge + 2, 1);
+fn a_clip_near_the_side_limit_keeps_a_single_pixel() {
+    let edge = MAX_SIDE - 8;
+    let mut canvas = Canvas::new(edge + 2, 1).unwrap();
     canvas.push_clip(Rect::new(edge as f32, 0.0, 1.0, 1.0));
     fill_rect(&mut canvas, Rect::new(edge as f32, 0.0, 2.0, 1.0), WHITE);
     assert_eq!(&canvas.pixels()[edge as usize..], &[u32::MAX, 0]);
@@ -100,7 +104,7 @@ fn a_non_drawable_clip_blocks_drawing_until_popped() {
             } else {
                 Rect::new(0.0, 0.0, bad, 3.0)
             };
-            let mut canvas = Canvas::new(3, 3);
+            let mut canvas = Canvas::new(3, 3).unwrap();
             let full = Rect::new(0.0, 0.0, 3.0, 3.0);
             canvas.push_clip(Rect::new(1.0, 1.0, 1.0, 1.0));
             canvas.push_clip(rect);

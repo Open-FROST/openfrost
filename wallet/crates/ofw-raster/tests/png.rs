@@ -33,7 +33,7 @@ fn pixel(canvas: &mut Canvas, x: u32, y: u32, color: Color) {
 
 /// `two_by_two` holds navy, glacier, a transparent pixel and white at half alpha.
 fn two_by_two() -> Canvas {
-    let mut canvas = Canvas::new(2, 2);
+    let mut canvas = Canvas::new(2, 2).unwrap();
     pixel(&mut canvas, 0, 0, Color::hex(0x102F3B));
     pixel(&mut canvas, 1, 0, Color::hex(0x8DD4DA));
     let white = Color {
@@ -48,7 +48,7 @@ fn two_by_two() -> Canvas {
 
 /// `gradient` is 200×100 and opaque, so its rows hold more data than one stored block.
 fn gradient() -> (Canvas, Vec<u8>) {
-    let mut canvas = Canvas::new(200, 100);
+    let mut canvas = Canvas::new(200, 100).unwrap();
     let mut rows = Vec::new();
     for y in 0..100u32 {
         rows.push(0);
@@ -105,7 +105,7 @@ fn a_small_png_matches_bytes_built_with_python() {
 
 #[test]
 fn translucent_source_over_round_trips_through_png() {
-    let mut canvas = Canvas::new(1, 1);
+    let mut canvas = Canvas::new(1, 1).unwrap();
     canvas.clear(Color {
         r: 255,
         g: 0,
@@ -130,7 +130,7 @@ fn translucent_source_over_round_trips_through_png() {
     assert_eq!(&stream[..7], &[0x78, 0x01, 1, 5, 0, 0xFA, 0xFF]);
     assert_eq!(&stream[7..12], &[0, 85, 0, 170, 192]);
     let rgba = &stream[8..12];
-    let mut decoded = Canvas::new(1, 1);
+    let mut decoded = Canvas::new(1, 1).unwrap();
     decoded.clear(Color {
         r: rgba[0],
         g: rgba[1],
@@ -164,9 +164,8 @@ fn a_large_png_splits_its_rows_into_stored_blocks() {
 }
 
 #[test]
-#[should_panic(expected = "at least one pixel")]
 fn an_empty_canvas_has_no_png() {
-    let _ = encode_png(&Canvas::new(0, 3));
+    assert!(Canvas::new(0, 3).is_none());
 }
 
 /// This test needs macOS. It decodes the PNG with `sips` into a 32-bit BMP and compares the

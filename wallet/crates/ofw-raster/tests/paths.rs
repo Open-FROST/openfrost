@@ -9,7 +9,7 @@ use ofw_raster::{draw_mask, fill_path, Canvas, Mask, Path, Rect};
 
 /// `alphas` fills `path` into a new canvas and gives every pixel's alpha, row by row.
 fn alphas(path: &Path, width: u32, height: u32) -> Vec<u8> {
-    let mut canvas = Canvas::new(width, height);
+    let mut canvas = Canvas::new(width, height).unwrap();
     fill_path(&mut canvas, path, NAVY);
     canvas.pixels().iter().map(|&pixel| alpha(pixel)).collect()
 }
@@ -32,7 +32,7 @@ fn a_half_pixel_edge_gives_half_alpha() {
 #[test]
 fn a_triangle_covers_its_area() {
     let triangle = [(10.3, 5.7), (90.1, 30.2), (40.6, 95.9)];
-    let mut canvas = Canvas::new(100, 100);
+    let mut canvas = Canvas::new(100, 100).unwrap();
     fill_path(&mut canvas, &polygon(&triangle), NAVY);
     let area = shoelace(&triangle);
     let drawn = covered(&canvas);
@@ -60,7 +60,7 @@ fn a_slanted_edge_covers_each_pixel_by_its_share() {
 
 #[test]
 fn quadratic_curves_follow_the_circle() {
-    let mut canvas = Canvas::new(50, 50);
+    let mut canvas = Canvas::new(50, 50).unwrap();
     fill_path(&mut canvas, &circle(25.0, 25.0, 20.0), NAVY);
     // Flattening at 0.25 pixels cuts at most 2/3 × 0.25 pixels of area per pixel of the
     // circumference, which is 1.7% of this circle.
@@ -87,10 +87,10 @@ fn overlapping_contours_fill_by_the_nonzero_rule() {
     contour(&mut both, &[(2.0, 2.0), (8.0, 2.0), (8.0, 8.0), (2.0, 8.0)]);
     let mut hole = polygon(&outer);
     contour(&mut hole, &[(2.0, 2.0), (2.0, 8.0), (8.0, 8.0), (8.0, 2.0)]);
-    let mut canvas = Canvas::new(10, 10);
+    let mut canvas = Canvas::new(10, 10).unwrap();
     fill_path(&mut canvas, &both, NAVY);
     assert_eq!(canvas.pixel(5, 5), OPAQUE_NAVY);
-    let mut canvas = Canvas::new(10, 10);
+    let mut canvas = Canvas::new(10, 10).unwrap();
     fill_path(&mut canvas, &hole, NAVY);
     assert_eq!(canvas.pixel(5, 5), 0);
     assert_eq!(canvas.pixel(1, 5), OPAQUE_NAVY);
@@ -101,10 +101,16 @@ fn overlapping_contours_fill_by_the_nonzero_rule() {
 fn a_mask_from_a_path_draws_like_the_path() {
     let triangle = [(1.2, 0.4), (14.8, 6.1), (5.5, 11.9)];
     let shape = polygon(&triangle).map(|x, y| (x * 2.0, y * 2.0));
-    let mut direct = Canvas::new(32, 32);
+    let mut direct = Canvas::new(32, 32).unwrap();
     fill_path(&mut direct, &shape, NAVY);
-    let mut masked = Canvas::new(32, 32);
-    draw_mask(&mut masked, &Mask::from_path(&shape, 32, 32), 0, 0, NAVY);
+    let mut masked = Canvas::new(32, 32).unwrap();
+    draw_mask(
+        &mut masked,
+        &Mask::from_path(&shape, 32, 32).unwrap(),
+        0,
+        0,
+        NAVY,
+    );
     for y in 0..32 {
         for x in 0..32 {
             assert_alpha(&masked, x, y, alpha(direct.pixel(x, y)));
@@ -160,7 +166,7 @@ fn an_edge_far_left_adds_its_whole_winding() {
         (1.0, 0.0),
     ]);
     assert_near(&alphas(&far_left, 2, 1), &[255, 0]);
-    assert_near(&Mask::from_path(&far_left, 2, 1).alpha, &[255, 0]);
+    assert_near(&Mask::from_path(&far_left, 2, 1).unwrap().alpha, &[255, 0]);
 }
 
 /// The path's width, 10^8 + 1, rounds to 10^8 in an `f32`, so `x + w` misses the right edge.
@@ -182,5 +188,6 @@ fn hostile_paths_never_panic() {
     far.quad_to(1e30, -1e30, 1e30, 1e30);
     far.line_to(-1e30, 1e30);
     assert_eq!(alphas(&far, 4, 4), [255; 16]);
-    assert!(alphas(&far, 0, 0).is_empty());
+    assert!(Canvas::new(0, 0).is_none());
+    assert!(Mask::from_path(&far, 0, 0).is_none());
 }

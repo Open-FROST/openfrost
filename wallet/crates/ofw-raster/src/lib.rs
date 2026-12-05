@@ -15,13 +15,18 @@
 //! - [`fill_path`] fills lines and quadratic curves by the non-zero rule, with anti-aliasing from
 //!   a signed-area accumulation buffer like font-rs's. Curves become lines within 0.25 pixels,
 //!   and the fill works in `f64`.
-//! - [`fill_rounded_rect`] draws its corners as paths.
+//! - [`fill_rounded_rect`] computes edges in `f64` and clips distant edges before storing its
+//!   rounded corners as a path in `f32`.
 //! - [`draw_mask`] blends a colour through a coverage [`Mask`], such as a glyph's, and
 //!   [`Mask::from_path`] makes a mask from a path.
 //! - [`Canvas::push_clip`] and [`Canvas::pop_clip`] limit drawing to a rectangle of whole pixels.
 //!
 //! # Limits
 //!
+//! - **Allocation.** [`Canvas::new`] and [`Mask::from_path`] return `None` for a zero side, a
+//!   side over [`MAX_SIDE`] or an area over [`MAX_PIXELS`]. An 8K display fits, and each pixel
+//!   or coverage accumulation buffer stays at or under 256 MiB. Canvas dimensions are fixed
+//!   at construction and read through [`Canvas::width`] and [`Canvas::height`].
 //! - **Seams.** Each call blends on its own. Two fills that meet on a fractional edge each cover
 //!   the shared pixel in part, and the pixel shows a faint seam. The toolkit should put shared
 //!   edges on whole device pixels, or draw both shapes as one path.
@@ -49,9 +54,11 @@ mod coverage;
 mod fill;
 mod path;
 mod png;
+mod size;
 
 pub use canvas::{Canvas, Color, Rect};
 pub use coverage::Mask;
 pub use fill::{draw_mask, fill_path, fill_rect, fill_rounded_rect, stroke_rect};
 pub use path::Path;
 pub use png::encode_png;
+pub use size::{MAX_PIXELS, MAX_SIDE};

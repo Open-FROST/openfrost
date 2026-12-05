@@ -1,14 +1,14 @@
 //! This module fills rectangles, rounded rectangles and paths, and draws colours through coverage
 //! masks.
 
-use std::f32::consts::{FRAC_1_SQRT_2, SQRT_2};
+use std::f64::consts::{FRAC_1_SQRT_2, SQRT_2};
 
-use crate::canvas::{Canvas, Color, Rect};
+use crate::canvas::{Bounds, Canvas, Color, Rect};
 use crate::coverage::{to_alpha, Coverage, Mask};
 use crate::path::{Path, Vertex};
 
 /// This is tan(22.5°), which places the control point of a 45° arc drawn as one quadratic curve.
-const TAN_PI_8: f32 = SQRT_2 - 1.0;
+const TAN_PI_8: f64 = SQRT_2 - 1.0;
 
 /// `fill_rect` fills `rect`, with the edge pixels covered in part blended in part.
 /// Its edges are computed in `f64` before clipping or measuring coverage.
@@ -30,17 +30,24 @@ pub fn stroke_rect(canvas: &mut Canvas, rect: Rect, width: f32, color: Color) {
 
 /// `fill_rounded_rect` fills `rect` with each corner rounded to a quarter circle of `radius`.
 /// The radius shrinks to half the shorter side where it would not fit.
+/// Edges are computed in `f64` and cut to the current clip widened by the radius plus one
+/// pixel before the outline is stored in `f32`, preserving visible edges of scrolled rectangles.
 pub fn fill_rounded_rect(canvas: &mut Canvas, rect: Rect, radius: f32, color: Color) {
-    if !radius.is_finite() {
+    if !radius.is_finite() || !rect.is_drawable() || color.a == 0 {
         return;
     }
     if radius <= 0.0 {
         return fill_rect(canvas, rect, color);
     }
-    let radius = radius.min(rect.w / 2.0).min(rect.h / 2.0);
-    if rect.is_drawable() {
-        fill_path(canvas, &rounded(rect, radius), color);
+    let [left, top, right, bottom] = rect.edges();
+    let clip = canvas.clip();
+    if clip.around(left, top, right, bottom).is_empty() {
+        return;
     }
+    let radius = f64::from(radius)
+        .min(f64::from(rect.w) / 2.0)
+        .min(f64::from(rect.h) / 2.0);
+    fill_path(canvas, &rounded(rect.edges(), radius, clip), color);
 }
 
 /// `fill_path` fills `path` by the non-zero rule as the crate docs describe, with anti-aliased
@@ -59,7 +66,9 @@ pub fn fill_path(canvas: &mut Canvas, path: &Path, color: Color) {
         x: area.x0.into(),
         y: area.y0.into(),
     };
-    let mut coverage = Coverage::new(area.x1 - area.x0, area.y1 - area.y0);
+    let Some(mut coverage) = Coverage::new(area.x1 - area.x0, area.y1 - area.y0) else {
+        return;
+    };
     path.lines(|a, b| coverage.add_line(a - origin, b - origin));
     let mask = coverage.into_mask();
     draw_mask_at(canvas, &mask, area.x0.into(), area.y0.into(), color);
@@ -134,21 +143,29 @@ fn overlap(p: u32, start: f64, end: f64) -> f64 {
     shared.clamp(0.0, 1.0)
 }
 
-/// `rounded` gives the outline of `rect` with corners of radius `r`, clockwise from the top edge.
-fn rounded(rect: Rect, r: f32) -> Path {
-    const UP: (f32, f32) = (0.0, -1.0);
-    const RIGHT: (f32, f32) = (1.0, 0.0);
-    const DOWN: (f32, f32) = (0.0, 1.0);
-    const LEFT: (f32, f32) = (-1.0, 0.0);
-    let (left, top, right, bottom) = (rect.x, rect.y, rect.x + rect.w, rect.y + rect.h);
+/// `rounded` gives an outline with corners of radius `r`, clockwise from the clipped top edge.
+fn rounded([left, top, right, bottom]: [f64; 4], r: f64, clip: Bounds) -> Path {
+    const UP: (f64, f64) = (0.0, -1.0);
+    const RIGHT: (f64, f64) = (1.0, 0.0);
+    const DOWN: (f64, f64) = (0.0, 1.0);
+    const LEFT: (f64, f64) = (-1.0, 0.0);
+    let margin = r + 1.0;
+    // A moved corner stays beyond the clip, so its rounding cannot change visible pixels.
+    let [left, top, right, bottom] = [
+        left.max(f64::from(clip.x0) - margin),
+        top.max(f64::from(clip.y0) - margin),
+        right.min(f64::from(clip.x1) + margin),
+        bottom.min(f64::from(clip.y1) + margin),
+    ];
     let mut path = Path::new();
-    path.move_to(left + r, top).line_to(right - r, top);
+    path.move_to((left + r) as f32, top as f32)
+        .line_to((right - r) as f32, top as f32);
     corner(&mut path, (right - r, top + r), r, UP, RIGHT);
-    path.line_to(right, bottom - r);
+    path.line_to(right as f32, (bottom - r) as f32);
     corner(&mut path, (right - r, bottom - r), r, RIGHT, DOWN);
-    path.line_to(left + r, bottom);
+    path.line_to((left + r) as f32, bottom as f32);
     corner(&mut path, (left + r, bottom - r), r, DOWN, LEFT);
-    path.line_to(left, top + r);
+    path.line_to(left as f32, (top + r) as f32);
     corner(&mut path, (left + r, top + r), r, LEFT, UP);
     path.close();
     path
@@ -156,10 +173,10 @@ fn rounded(rect: Rect, r: f32) -> Path {
 
 /// `corner` adds a quarter circle around `center` from direction `from` to direction `to`, as two
 /// quadratic curves of 45° each. They stray from the circle by at most 0.3% of the radius.
-fn corner(path: &mut Path, center: (f32, f32), r: f32, from: (f32, f32), to: (f32, f32)) {
-    let at = |a: f32, b: f32| {
+fn corner(path: &mut Path, center: (f64, f64), r: f64, from: (f64, f64), to: (f64, f64)) {
+    let at = |a: f64, b: f64| {
         let x = center.0 + a * from.0 + b * to.0;
-        (x, center.1 + a * from.1 + b * to.1)
+        (x as f32, (center.1 + a * from.1 + b * to.1) as f32)
     };
     let (reach, half) = (r * TAN_PI_8, r * FRAC_1_SQRT_2);
     let [c1, mid, c2, end] = [at(r, reach), at(half, half), at(reach, r), at(0.0, r)];
@@ -172,8 +189,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_far_scrolled_outline_keeps_its_points_near_the_current_clip() {
+        let clip = Bounds {
+            x0: 2,
+            y0: 1,
+            x1: 10,
+            y1: 11,
+        };
+        let path = rounded(Rect::new(-1e8, 0.5, 100_000_008.0, 10.0).edges(), 0.5, clip);
+        let (min, max) = path.extent().unwrap();
+        assert_eq!((min.x, min.y), (0.5, 0.5));
+        assert_eq!((max.x, max.y), (8.0, 10.5));
+    }
+
+    #[test]
     fn a_transparent_mask_never_visits_pixels() {
-        let mut canvas = Canvas::new(2, 2);
+        let mut canvas = Canvas::new(2, 2).unwrap();
         canvas.clear(Color::hex(0x102F3B));
         let mask = Mask {
             width: 2,

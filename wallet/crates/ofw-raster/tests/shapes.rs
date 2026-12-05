@@ -7,7 +7,7 @@ mod common;
 use common::{assert_alpha, assert_navy_where, covered, NAVY, OPAQUE_NAVY};
 use ofw_raster::{
     draw_mask, fill_path, fill_rect, fill_rounded_rect, stroke_rect, Canvas, Color, Mask, Path,
-    Rect,
+    Rect, MAX_SIDE,
 };
 
 fn gray(level: u8, a: u8) -> Color {
@@ -21,14 +21,14 @@ fn gray(level: u8, a: u8) -> Color {
 
 #[test]
 fn fill_rect_with_integer_bounds_sets_exact_pixels() {
-    let mut canvas = Canvas::new(8, 8);
+    let mut canvas = Canvas::new(8, 8).unwrap();
     fill_rect(&mut canvas, Rect::new(2.0, 3.0, 4.0, 2.0), NAVY);
     assert_navy_where(&canvas, |x, y| (2..6).contains(&x) && (3..5).contains(&y));
 }
 
 #[test]
 fn a_half_pixel_edge_gives_half_alpha() {
-    let mut canvas = Canvas::new(3, 1);
+    let mut canvas = Canvas::new(3, 1).unwrap();
     fill_rect(&mut canvas, Rect::new(0.5, 0.0, 2.0, 1.0), NAVY);
     assert_alpha(&canvas, 0, 0, 128);
     assert_eq!(canvas.pixel(1, 0), OPAQUE_NAVY);
@@ -37,7 +37,7 @@ fn a_half_pixel_edge_gives_half_alpha() {
 
 #[test]
 fn a_rounded_rect_leaves_its_corners_transparent() {
-    let mut canvas = Canvas::new(20, 20);
+    let mut canvas = Canvas::new(20, 20).unwrap();
     fill_rounded_rect(&mut canvas, Rect::new(0.0, 0.0, 20.0, 20.0), 4.0, NAVY);
     for (x, y) in [(0, 0), (19, 0), (0, 19), (19, 19)] {
         assert_eq!(canvas.pixel(x, y), 0, "corner ({x}, {y})");
@@ -55,7 +55,7 @@ fn a_rounded_rect_leaves_its_corners_transparent() {
 
 #[test]
 fn a_clip_stops_drawing_outside_it() {
-    let mut canvas = Canvas::new(8, 8);
+    let mut canvas = Canvas::new(8, 8).unwrap();
     canvas.push_clip(Rect::new(2.0, 2.0, 3.0, 3.0));
     fill_rect(&mut canvas, Rect::new(0.0, 0.0, 8.0, 8.0), NAVY);
     canvas.pop_clip();
@@ -86,7 +86,7 @@ fn nested_clips_intersect_for_every_kind_of_drawing() {
         &|c| fill_rounded_rect(c, full, 0.5, NAVY),
     ];
     for draw in draws {
-        let mut canvas = Canvas::new(8, 8);
+        let mut canvas = Canvas::new(8, 8).unwrap();
         canvas.push_clip(Rect::new(1.0, 1.0, 4.0, 6.0));
         canvas.push_clip(Rect::new(3.0, 0.0, 5.0, 5.0));
         draw(&mut canvas);
@@ -96,7 +96,7 @@ fn nested_clips_intersect_for_every_kind_of_drawing() {
 
 #[test]
 fn a_fractional_clip_snaps_to_whole_pixels() {
-    let mut canvas = Canvas::new(6, 1);
+    let mut canvas = Canvas::new(6, 1).unwrap();
     canvas.push_clip(Rect::new(1.4, 0.0, 2.2, 1.0));
     fill_rect(&mut canvas, Rect::new(0.0, 0.0, 6.0, 1.0), NAVY);
     assert_navy_where(&canvas, |x, _| (1..4).contains(&x));
@@ -104,7 +104,7 @@ fn a_fractional_clip_snaps_to_whole_pixels() {
 
 #[test]
 fn an_inverted_clip_draws_nothing() {
-    let mut canvas = Canvas::new(4, 4);
+    let mut canvas = Canvas::new(4, 4).unwrap();
     canvas.push_clip(Rect::new(2.0, 0.0, -1.0, 4.0));
     fill_rect(&mut canvas, Rect::new(0.0, 0.0, 4.0, 4.0), NAVY);
     canvas.push_clip(Rect::new(0.0, 0.0, 4.0, 4.0));
@@ -114,12 +114,12 @@ fn an_inverted_clip_draws_nothing() {
 
 #[test]
 fn source_over_blends_in_premultiplied_space() {
-    let mut canvas = Canvas::new(2, 1);
+    let mut canvas = Canvas::new(2, 1).unwrap();
     canvas.clear(Color::hex(0xFFFFFF));
     fill_rect(&mut canvas, Rect::new(0.0, 0.0, 1.0, 1.0), gray(0, 128));
     assert_eq!(canvas.pixel(0, 0), 0xFF7F_7F7F);
     assert_eq!(canvas.pixel(1, 0), 0xFFFF_FFFF);
-    let mut clear = Canvas::new(1, 1);
+    let mut clear = Canvas::new(1, 1).unwrap();
     fill_rect(&mut clear, Rect::new(0.0, 0.0, 1.0, 1.0), gray(0, 128));
     assert_eq!(clear.pixel(0, 0), 0x8000_0000);
 }
@@ -128,7 +128,7 @@ fn source_over_blends_in_premultiplied_space() {
 /// lands on the nearest level. 160 at alpha 4 and coverage 213 over 127 gives 127.43.
 #[test]
 fn a_blend_rounds_once() {
-    let mut canvas = Canvas::new(1, 1);
+    let mut canvas = Canvas::new(1, 1).unwrap();
     canvas.clear(gray(127, 255));
     let mask = Mask {
         width: 1,
@@ -141,7 +141,7 @@ fn a_blend_rounds_once() {
 
 #[test]
 fn stroke_rect_draws_its_border_inside_the_rect() {
-    let mut canvas = Canvas::new(6, 6);
+    let mut canvas = Canvas::new(6, 6).unwrap();
     stroke_rect(&mut canvas, Rect::new(1.0, 1.0, 4.0, 4.0), 1.0, NAVY);
     let ring = |v: u32| v == 1 || v == 4;
     assert_navy_where(&canvas, |x, y| {
@@ -153,7 +153,7 @@ fn stroke_rect_draws_its_border_inside_the_rect() {
 #[test]
 fn a_one_point_border_at_twice_the_scale_stays_sharp() {
     let scale = 2.0;
-    let mut canvas = Canvas::new(24, 24);
+    let mut canvas = Canvas::new(24, 24).unwrap();
     let rect = Rect::new(2.0 * scale, 2.0 * scale, 8.0 * scale, 8.0 * scale);
     stroke_rect(&mut canvas, rect, scale, NAVY);
     let inside = |v: u32| (4..20).contains(&v);
@@ -165,14 +165,14 @@ fn a_one_point_border_at_twice_the_scale_stays_sharp() {
 
 #[test]
 fn a_border_too_wide_for_its_rect_fills_the_rect() {
-    let mut canvas = Canvas::new(6, 6);
+    let mut canvas = Canvas::new(6, 6).unwrap();
     stroke_rect(&mut canvas, Rect::new(1.0, 1.0, 4.0, 4.0), 3.0, NAVY);
     assert_navy_where(&canvas, |x, y| (1..5).contains(&x) && (1..5).contains(&y));
 }
 
 #[test]
 fn a_fractional_stroke_has_no_seam_at_its_corners() {
-    let mut canvas = Canvas::new(7, 7);
+    let mut canvas = Canvas::new(7, 7).unwrap();
     stroke_rect(&mut canvas, Rect::new(0.5, 0.5, 6.0, 6.0), 1.0, NAVY);
     assert_alpha(&canvas, 0, 0, 64);
     assert_alpha(&canvas, 3, 0, 128);
@@ -189,13 +189,13 @@ fn draw_mask_places_the_mask_and_clips_at_the_edges() {
         height: 2,
         alpha: vec![255, 128, 0, 255],
     };
-    let mut canvas = Canvas::new(4, 4);
+    let mut canvas = Canvas::new(4, 4).unwrap();
     draw_mask(&mut canvas, &mask, 1, 1, NAVY);
     assert_eq!(canvas.pixel(1, 1), OPAQUE_NAVY);
     assert_alpha(&canvas, 2, 1, 128);
     assert_eq!(canvas.pixel(1, 2), 0);
     assert_eq!(canvas.pixel(2, 2), OPAQUE_NAVY);
-    let mut edge = Canvas::new(4, 4);
+    let mut edge = Canvas::new(4, 4).unwrap();
     draw_mask(&mut edge, &mask, -1, 3, NAVY);
     assert_alpha(&edge, 0, 3, 128);
     assert!((covered(&edge) - 128.0 / 255.0).abs() < 0.01);
@@ -208,7 +208,7 @@ fn a_mask_short_of_rows_draws_the_rows_it_holds() {
         height: 3,
         alpha: vec![255, 255, 255],
     };
-    let mut canvas = Canvas::new(2, 3);
+    let mut canvas = Canvas::new(2, 3).unwrap();
     draw_mask(&mut canvas, &short, 0, 0, NAVY);
     assert_navy_where(&canvas, |_, y| y == 0);
     let empty = Mask {
@@ -216,36 +216,40 @@ fn a_mask_short_of_rows_draws_the_rows_it_holds() {
         height: 3,
         alpha: vec![255; 3],
     };
-    let mut canvas = Canvas::new(2, 3);
+    let mut canvas = Canvas::new(2, 3).unwrap();
     draw_mask(&mut canvas, &empty, 0, 0, NAVY);
     assert_navy_where(&canvas, |_, _| false);
 }
 
-/// Rectangles past 2^24 pixels, where an `f32` can't hold every whole number, still land on the
-/// right pixels.
+/// Rectangles clipped at the largest supported side still land on the right pixels.
 #[test]
-fn a_canvas_wider_than_f32_precision_draws_at_its_right_edge() {
-    let width = 16_777_219;
-    let mut canvas = Canvas::new(width, 1);
-    fill_rect(&mut canvas, Rect::new(16_777_218.0, 0.0, 2.0, 1.0), NAVY);
+fn a_canvas_at_the_side_limit_draws_at_its_right_edge() {
+    let width = MAX_SIDE;
+    let mut canvas = Canvas::new(width, 1).unwrap();
+    fill_rect(
+        &mut canvas,
+        Rect::new((width - 1) as f32, 0.0, 2.0, 1.0),
+        NAVY,
+    );
     assert_eq!(canvas.pixel(width - 1, 0), OPAQUE_NAVY);
 }
 
-/// An empty clip or an empty canvas stops a fill before it walks any rows, however tall.
+/// An empty clip stops a fill before it walks any rows, however tall.
 #[test]
 fn an_empty_area_draws_without_walking_its_rows() {
-    let mut canvas = Canvas::new(0, u32::MAX);
+    let mut canvas = Canvas::new(2, 2).unwrap();
+    canvas.push_clip(Rect::new(0.0, 0.0, 0.0, 2.0));
     fill_rect(&mut canvas, Rect::new(0.0, 0.0, 1.0, 4e9), NAVY);
     stroke_rect(&mut canvas, Rect::new(0.0, 0.0, 1.0, 4e9), 1.0, NAVY);
     let mut tall = Path::new();
     tall.move_to(0.0, 0.0).line_to(0.0, 4e9).line_to(1.0, 4e9);
-    let mask = Mask::from_path(&tall, 0, u32::MAX);
-    assert!(mask.alpha.is_empty());
+    fill_path(&mut canvas, &tall, NAVY);
+    assert_eq!(canvas.pixels(), &[0; 4]);
 }
 
 #[test]
 fn hostile_sizes_draw_nothing() {
-    let mut canvas = Canvas::new(4, 4);
+    let mut canvas = Canvas::new(4, 4).unwrap();
     let (nan, inf) = (f32::NAN, f32::INFINITY);
     let square = Rect::new(0.0, 0.0, 4.0, 4.0);
     fill_rect(&mut canvas, Rect::new(nan, 0.0, 2.0, 2.0), NAVY);
@@ -262,9 +266,6 @@ fn hostile_sizes_draw_nothing() {
     fill_rect(&mut canvas, square, NAVY);
     canvas.pop_clip();
     assert!(canvas.pixels().iter().all(|&pixel| pixel == 0));
-    let mut empty = Canvas::new(0, 0);
-    fill_rect(&mut empty, square, NAVY);
-    assert!(empty.pixels().is_empty());
 }
 
 #[test]
@@ -276,12 +277,12 @@ fn hex_refuses_a_colour_with_alpha() {
 #[test]
 #[should_panic(expected = "off the canvas")]
 fn pixel_refuses_a_point_off_the_canvas() {
-    let _ = Canvas::new(2, 2).pixel(2, 0);
+    let _ = Canvas::new(2, 2).unwrap().pixel(2, 0);
 }
 
 #[cfg(debug_assertions)]
 #[test]
 #[should_panic(expected = "pop_clip without a push_clip")]
 fn pop_clip_without_push_clip_panics_in_debug_builds() {
-    Canvas::new(2, 2).pop_clip();
+    Canvas::new(2, 2).unwrap().pop_clip();
 }
