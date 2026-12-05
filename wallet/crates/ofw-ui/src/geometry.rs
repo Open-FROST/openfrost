@@ -189,13 +189,13 @@ impl Rect {
         Rect::new(self.x + delta.x, self.y + delta.y, self.w, self.h)
     }
 
-    /// `to_device` converts logical points to device pixels at `scale`.
+    /// `to_device` converts logical points to device pixels at `scale`, snapping edges in `f64`.
     pub fn to_device(self, scale: f32) -> ofw_raster::Rect {
         let s = f64::from(scale);
-        let x0 = f64::from(self.x) * s;
-        let y0 = f64::from(self.y) * s;
-        let x1 = (f64::from(self.x) + f64::from(self.w)) * s;
-        let y1 = (f64::from(self.y) + f64::from(self.h)) * s;
+        let x0 = (f64::from(self.x) * s).round();
+        let y0 = (f64::from(self.y) * s).round();
+        let x1 = ((f64::from(self.x) + f64::from(self.w)) * s).round();
+        let y1 = ((f64::from(self.y) + f64::from(self.h)) * s).round();
         ofw_raster::Rect::new(x0 as f32, y0 as f32, (x1 - x0) as f32, (y1 - y0) as f32)
     }
 }
@@ -254,12 +254,14 @@ impl Padding {
 
     /// `horizontal` returns the combined left and right spacing.
     pub fn horizontal(self) -> f32 {
-        non_neg(self.left) + non_neg(self.right)
+        (f64::from(non_neg(self.left)) + f64::from(non_neg(self.right))).min(f64::from(f32::MAX))
+            as f32
     }
 
     /// `vertical` returns the combined top and bottom spacing.
     pub fn vertical(self) -> f32 {
-        non_neg(self.top) + non_neg(self.bottom)
+        (f64::from(non_neg(self.top)) + f64::from(non_neg(self.bottom))).min(f64::from(f32::MAX))
+            as f32
     }
 
     pub(crate) fn sanitized(self) -> Padding {

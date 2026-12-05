@@ -12,12 +12,12 @@ use crate::app_a11y::{
     apply_focus_to_snapshot, build_raw_snapshot, check_a11y_gate, resolve_a11y_focus_target,
 };
 use crate::app_dispatch::{
-    allocate_canvas, drain_widget_queues, push_redraw, reserve_widget_ids, route_event,
-    sanitize_scale, translate_menu_effects, DEFAULT_SCALE,
+    allocate_canvas, clamp_viewport, drain_widget_queues, push_redraw, reserve_widget_ids,
+    route_event, sanitize_scale, translate_menu_effects, DEFAULT_SCALE,
 };
 use crate::event::{AppEffect, Event};
 use crate::focus::{collect_focus_order, paint_focus_ring, FocusManager};
-use crate::geometry::{non_neg, Point, Size};
+use crate::geometry::{Point, Size};
 use crate::render::{Fonts, PaintCx};
 use crate::theme::{FocusRingStyle, Theme};
 use crate::widget::{EventCx, EventOutcome, LayoutCx, Widget};
@@ -100,8 +100,8 @@ impl App {
 
     /// `resize` updates the logical viewport `size` and display `scale`, re-laying out the tree.
     pub fn resize(&mut self, size: Size, scale: f32) {
-        self.size = Size::new(non_neg(size.w), non_neg(size.h));
         self.scale = sanitize_scale(scale);
+        self.size = clamp_viewport(size, self.scale);
         self.canvas = allocate_canvas(self.size, self.scale);
         self.layout_tree();
         self.publish_a11y(Vec::new());

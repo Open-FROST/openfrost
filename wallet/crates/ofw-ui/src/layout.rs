@@ -19,7 +19,8 @@ pub enum CrossAlign {
     Center,
     /// This setting aligns children against the trailing edge.
     End,
-    /// This setting stretches children to fill the container cross axis.
+    /// This setting expands the container cross axis to fill available space while keeping each
+    /// child's rectangle equal to its laid-out size.
     Stretch,
 }
 

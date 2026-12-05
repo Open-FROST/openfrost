@@ -118,25 +118,37 @@ impl<'a> PaintCx<'a> {
 
     /// `stroke_rect` strokes a border inside `rect` in local logical coordinates.
     pub fn stroke_rect(&mut self, rect: Rect, width: f32, color: Color) {
+        if !width.is_finite() || width <= 0.0 || !self.scale.is_finite() || self.scale <= 0.0 {
+            return;
+        }
         let device = rect.translate(self.origin).to_device(self.scale);
-        stroke_rect(self.canvas, device, width * self.scale, color);
+        let px_width = (f64::from(width) * f64::from(self.scale))
+            .round()
+            .max(1.0)
+            .min(f64::from(f32::MAX)) as f32;
+        stroke_rect(self.canvas, device, px_width, color);
     }
 
     /// `draw_text` renders one line of `text` with its top-left at `at` in local points.
     pub fn draw_text(&mut self, text: &str, at: Point, style: TextStyle, color: Color) {
         let px = self.theme.font_size(style) * self.scale;
-        if !px.is_finite() || px <= 0.0 {
+        if !self.origin.is_finite() || !at.is_finite() || !px.is_finite() || px <= 0.0 {
             return;
         }
         let font = self.fonts.for_style(style);
         let line = layout_line(font, text, px);
-        let start_x = (self.origin.x + at.x) * self.scale;
-        let baseline = ((self.origin.y + at.y) * self.scale + font.line_metrics(px).ascent).round();
+        let scale = f64::from(self.scale);
+        let start_x = (f64::from(self.origin.x) + f64::from(at.x)) * scale;
+        let baseline = ((f64::from(self.origin.y) + f64::from(at.y)) * scale
+            + f64::from(font.line_metrics(px).ascent))
+        .round();
         for placed in line.glyphs {
             let drawn = self.glyphs.glyph(font, placed.id, px);
-            let x = (start_x + placed.x).round() as i32 + drawn.left;
-            let y = baseline as i32 + drawn.top;
-            draw_mask(self.canvas, &drawn.mask, x, y, color);
+            let gx = (start_x + f64::from(placed.x)).round() + f64::from(drawn.left);
+            let gy = baseline + f64::from(drawn.top);
+            if let (Some(x), Some(y)) = (to_i32_exact(gx), to_i32_exact(gy)) {
+                draw_mask(self.canvas, &drawn.mask, x, y, color);
+            }
         }
     }
 
@@ -176,4 +188,11 @@ impl<'a> PaintCx<'a> {
     pub(crate) fn focus_ring(&self) -> Option<(Rect, FocusRingStyle)> {
         self.focus_ring
     }
+}
+
+fn to_i32_exact(value: f64) -> Option<i32> {
+    if !value.is_finite() || value < f64::from(i32::MIN) || value > f64::from(i32::MAX) {
+        return None;
+    }
+    Some(value as i32)
 }

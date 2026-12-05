@@ -157,6 +157,10 @@ fn pointer_translation_capture_effects_and_text_painting_work() {
         button: MouseButton::Left,
         mods: Mods::NONE,
     });
+    app.handle(Event::MouseMove {
+        at: Point::new(180.0, 100.0),
+        mods: Mods::NONE,
+    });
     assert_eq!(
         *points.borrow(),
         vec![
@@ -178,7 +182,28 @@ fn pointer_translation_capture_effects_and_text_painting_work() {
         Point::new(28.0, 30.0),
     )));
     let canvas = app.render();
-    assert!(canvas.pixels().contains(&0xFF10_2F3B));
+    let mut interior_ink = 0usize;
+    for y in 46..98 {
+        for x in 46..194 {
+            if canvas.pixel(x, y) != 0xFFF6_F8F9 {
+                interior_ink += 1;
+            }
+        }
+    }
+    assert!(
+        interior_ink > 0,
+        "draw_text must paint glyphs inside border"
+    );
+    assert_eq!(
+        canvas.pixel(40, 40),
+        0xFF10_2F3B,
+        "stroke_rect paints border corner"
+    );
+    assert_eq!(
+        canvas.pixel(39, 39),
+        0xFFFF_FFFF,
+        "drawing stays inside widget bounds"
+    );
 }
 
 #[test]

@@ -3,7 +3,7 @@
 
 use crate::access::{A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, NodeId, Role};
 use crate::event::{Event, Handled};
-use crate::flex_axis::{cross_offset, event_point, resolved_cross, Axis};
+use crate::flex_axis::{cross_offset, event_point, resolved_cross, snap_to_pixel, Axis};
 use crate::geometry::{non_neg, Padding, Rect, Size};
 use crate::layout::CrossAlign;
 use crate::render::PaintCx;
@@ -48,18 +48,30 @@ impl Linear {
     }
 
     pub(crate) fn layout(&mut self, axis: Axis, cx: &mut LayoutCx, max: Size) -> Size {
+        let max_clean = Size::new(non_neg(max.w), non_neg(max.h));
         let pad = self.padding.sanitized();
-        let gap = non_neg(self.gap);
+        let gap = f64::from(non_neg(self.gap));
+        let pad_h = f64::from(pad.left) + f64::from(pad.right);
+        let pad_v = f64::from(pad.top) + f64::from(pad.bottom);
         let inner = Size::new(
-            (non_neg(max.w) - pad.horizontal()).max(0.0),
-            (non_neg(max.h) - pad.vertical()).max(0.0),
+            (f64::from(max_clean.w) - pad_h).max(0.0) as f32,
+            (f64::from(max_clean.h) - pad_v).max(0.0) as f32,
         );
-        let total_gap = gap * self.children.len().saturating_sub(1) as f32;
-        let avail_main = (axis.main(inner) - total_gap).max(0.0);
+        let total_gap = gap * self.children.len().saturating_sub(1) as f64;
+        let avail_main = (f64::from(axis.main(inner)) - total_gap).max(0.0);
         let inner_cross = axis.cross(inner);
         let (sizes, slots) = self.measure_all(axis, cx, avail_main, inner_cross);
-        self.place_children(axis, pad, gap, inner_cross, &sizes, &slots);
-        self.size = self.total_size(axis, pad, total_gap, inner_cross, &sizes, &slots);
+        self.place_children(
+            axis,
+            pad,
+            gap,
+            inner_cross,
+            max_clean,
+            cx.scale(),
+            &sizes,
+            &slots,
+        );
+        self.size = self.total_size(axis, pad, total_gap, inner_cross, max_clean, &sizes, &slots);
         self.size
     }
 
@@ -67,11 +79,11 @@ impl Linear {
         &mut self,
         axis: Axis,
         cx: &mut LayoutCx,
-        avail_main: f32,
+        avail_main: f64,
         inner_cross: f32,
-    ) -> (Vec<Size>, Vec<f32>) {
+    ) -> (Vec<Size>, Vec<f64>) {
         let mut sizes = vec![Size::ZERO; self.children.len()];
-        let mut slots = vec![0.0_f32; self.children.len()];
+        let mut slots = vec![0.0_f64; self.children.len()];
         let (remaining, total_flex) =
             self.measure_fixed(axis, cx, avail_main, inner_cross, &mut sizes, &mut slots);
         self.measure_flex(
@@ -90,21 +102,23 @@ impl Linear {
         &mut self,
         axis: Axis,
         cx: &mut LayoutCx,
-        mut remaining: f32,
+        mut remaining: f64,
         inner_cross: f32,
         sizes: &mut [Size],
-        slots: &mut [f32],
-    ) -> (f32, f32) {
-        let mut total_flex = 0.0_f32;
+        slots: &mut [f64],
+    ) -> (f64, f64) {
+        let mut total_flex = 0.0_f64;
         for (idx, child) in self.children.iter_mut().enumerate() {
             if child.flex > 0.0 {
-                total_flex += child.flex;
+                total_flex += f64::from(child.flex);
             } else {
-                let sz = child.widget.layout(cx, axis.size(remaining, inner_cross));
-                let main = non_neg(axis.main(sz));
-                sizes[idx] = Size::new(non_neg(sz.w), non_neg(sz.h));
-                slots[idx] = main;
-                remaining = (remaining - main).max(0.0);
+                let limit_main = remaining.min(f64::from(f32::MAX)) as f32;
+                let sz = child.widget.layout(cx, axis.size(limit_main, inner_cross));
+                let clamped_main = non_neg(axis.main(sz)).min(limit_main);
+                let clamped_cross = non_neg(axis.cross(sz)).min(inner_cross);
+                sizes[idx] = axis.size(clamped_main, clamped_cross);
+                slots[idx] = f64::from(clamped_main);
+                remaining = (remaining - f64::from(clamped_main)).max(0.0);
             }
         }
         (remaining, total_flex)
@@ -115,63 +129,88 @@ impl Linear {
         &mut self,
         axis: Axis,
         cx: &mut LayoutCx,
-        flex_space: f32,
+        flex_space: f64,
         inner_cross: f32,
-        total_flex: f32,
+        total_flex: f64,
         sizes: &mut [Size],
-        slots: &mut [f32],
+        slots: &mut [f64],
     ) {
-        if total_flex <= 0.0 {
+        if total_flex <= 0.0 || !total_flex.is_finite() {
             return;
         }
+        let scale = cx.scale();
+        let mut cum_flex = 0.0_f64;
+        let mut prev_edge = 0.0_f64;
         for (idx, child) in self.children.iter_mut().enumerate() {
             if child.flex > 0.0 {
-                let share = flex_space * (child.flex / total_flex);
-                let sz = child.widget.layout(cx, axis.size(share, inner_cross));
-                sizes[idx] = Size::new(non_neg(sz.w), non_neg(sz.h));
+                cum_flex += f64::from(child.flex);
+                let next_edge = snap_to_pixel(flex_space * (cum_flex / total_flex), scale);
+                let share = (next_edge - prev_edge).max(0.0);
+                prev_edge = next_edge;
+                let share_f32 = share.min(f64::from(f32::MAX)) as f32;
+                let sz = child.widget.layout(cx, axis.size(share_f32, inner_cross));
+                let clamped_main = non_neg(axis.main(sz)).min(share_f32);
+                let clamped_cross = non_neg(axis.cross(sz)).min(inner_cross);
+                sizes[idx] = axis.size(clamped_main, clamped_cross);
                 slots[idx] = share;
             }
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn place_children(
         &mut self,
         axis: Axis,
         pad: Padding,
-        gap: f32,
+        gap: f64,
         inner_cross: f32,
+        max: Size,
+        scale: f32,
         sizes: &[Size],
-        slots: &[f32],
+        slots: &[f64],
     ) {
+        let max_main = f64::from(axis.main(max));
+        let max_cross = f64::from(axis.cross(max));
         let cross_space = resolved_cross(self.align, axis, inner_cross, sizes);
-        let (mut cursor, cross_origin) = axis.pad_start(pad);
+        let (pad_main_start, pad_cross_start) = axis.pad_start(pad);
+        let mut cursor = f64::from(pad_main_start).min(max_main);
+        let cross_origin = f64::from(pad_cross_start).min(max_cross);
         self.rects.resize(self.children.len(), Rect::ZERO);
         for (idx, (&sz, &slot)) in sizes.iter().zip(slots).enumerate() {
+            let child_main = f64::from(axis.main(sz)).min((max_main - cursor).max(0.0));
             let child_cross = axis.cross(sz);
-            let offset = cross_offset(self.align, cross_space, child_cross);
-            let placed = if self.align == CrossAlign::Stretch {
-                cross_space
-            } else {
-                child_cross
-            };
-            self.rects[idx] = axis.rect(cursor, cross_origin + offset, axis.main(sz), placed);
-            cursor += slot + gap;
+            let offset = f64::from(cross_offset(self.align, cross_space, child_cross, scale));
+            let cross_pos = (cross_origin + offset).min(max_cross);
+            let clamped_cross = f64::from(child_cross).min((max_cross - cross_pos).max(0.0));
+            self.rects[idx] = axis.rect(
+                cursor as f32,
+                cross_pos as f32,
+                child_main as f32,
+                clamped_cross as f32,
+            );
+            cursor = (cursor + slot + gap).min(max_main);
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn total_size(
         &self,
         axis: Axis,
         pad: Padding,
-        total_gap: f32,
+        total_gap: f64,
         inner_cross: f32,
+        max: Size,
         sizes: &[Size],
-        slots: &[f32],
+        slots: &[f64],
     ) -> Size {
-        let used_main: f32 = slots.iter().sum();
-        let used_cross = resolved_cross(self.align, axis, inner_cross, sizes);
+        let used_main: f64 = slots.iter().sum();
+        let used_cross = f64::from(resolved_cross(self.align, axis, inner_cross, sizes));
         let (pad_main, pad_cross) = axis.pad_total(pad);
-        axis.size(pad_main + used_main + total_gap, pad_cross + used_cross)
+        let total_main =
+            (f64::from(pad_main) + used_main + total_gap).min(f64::from(axis.main(max))) as f32;
+        let total_cross =
+            (f64::from(pad_cross) + used_cross).min(f64::from(axis.cross(max))) as f32;
+        axis.size(total_main, total_cross)
     }
 
     pub(crate) fn paint(&self, cx: &mut PaintCx) {

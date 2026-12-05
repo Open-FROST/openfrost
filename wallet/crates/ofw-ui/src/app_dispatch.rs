@@ -2,12 +2,12 @@
 
 use std::collections::HashSet;
 
-use ofw_raster::Canvas;
+use ofw_raster::{Canvas, MAX_PIXELS, MAX_SIDE};
 
 use crate::access::{A11yEvent, A11ySnapshot, NodeId, NodeIdMap};
 use crate::event::{AppEffect, Event, Handled, Key};
 use crate::focus::{collect_focus_order, modal_scope, FocusManager};
-use crate::geometry::{Point, Rect, Size};
+use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::widget::{EventCx, Widget};
 
 pub(crate) const DEFAULT_SCALE: f32 = 1.0;
@@ -236,6 +236,22 @@ fn dispatch_captured(
         }
     }
     false
+}
+
+pub(crate) fn clamp_viewport(size: Size, scale: f32) -> Size {
+    let s = f64::from(scale);
+    let max_side = (f64::from(MAX_SIDE) / s).floor();
+    let mut w = f64::from(non_neg(size.w)).min(max_side);
+    let mut h = f64::from(non_neg(size.h)).min(max_side);
+    let pw = (w * s).round().max(1.0);
+    let ph = (h * s).round().max(1.0);
+    let max_pixels = MAX_PIXELS as f64;
+    if pw * ph > max_pixels {
+        let ratio = (max_pixels / (pw * ph)).sqrt();
+        w = (w * ratio).floor().max(0.0);
+        h = (h * ratio).floor().max(0.0);
+    }
+    Size::new(w as f32, h as f32)
 }
 
 pub(crate) fn allocate_canvas(size: Size, scale: f32) -> Canvas {

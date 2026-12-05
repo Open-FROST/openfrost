@@ -236,8 +236,14 @@ mod tests {
 
         approx(contrast_ratio(theme.ink, theme.surface), 14.08, 0.02);
         approx(contrast_ratio(theme.ink, theme.accent), 8.42, 0.02);
+        approx(contrast_ratio(theme.surface, theme.accent), 1.67, 0.02);
         approx(contrast_ratio(theme.ok, theme.surface), 6.29, 0.02);
         approx(contrast_ratio(theme.wait, theme.surface), 6.39, 0.02);
+        approx(contrast_ratio(theme.ink, theme.ok), 2.24, 0.02);
+        approx(contrast_ratio(theme.ink, theme.wait), 2.20, 0.02);
+        approx(contrast_ratio(theme.accent, theme.ok), 3.76, 0.02);
+        approx(contrast_ratio(theme.accent, theme.wait), 3.82, 0.02);
+        approx(contrast_ratio(theme.ok, theme.wait), 1.01, 0.02);
         assert!(contrast_ratio(theme.rail_text, theme.rail) >= MIN_TEXT_CONTRAST);
         assert!(contrast_ratio(theme.muted_text, theme.surface) >= MIN_TEXT_CONTRAST);
         assert!(contrast_ratio(theme.muted_text, theme.surface_alt) >= MIN_TEXT_CONTRAST);

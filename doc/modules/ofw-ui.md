@@ -107,21 +107,26 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 that owns the root widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and
 published `A11ySnapshot`.
 
-- `App::resize` updates logical bounds and reallocates the pixel buffer at `size * scale`, then
-  re-lays out the widget tree and refreshes the accessibility snapshot.
+- `App::resize` clamps oversized logical bounds to the rasterizer's pixel limits, updates logical
+  bounds and reallocates the pixel buffer at `size * scale`, then re-lays out the widget tree and
+  refreshes the accessibility snapshot.
 - `App::render` clears the canvas, paints the widget tree and draws the active focus indicator on
   top of the frame.
 
 ## Tests
 
-- `theme.rs` verifies every documented relative luminance and WCAG contrast ratio.
-- `tests/focus.rs` covers `Tab` and `Shift+Tab` cycling, `Enter` and `Space` press activation,
-  innermost-first `Escape` handling, disabled-node skipping, composite `active_descendant`, modal
-  focus containment and pixel-exact focus rings at 1x and 2x scale.
-- `tests/layout.rs` covers `Row` and `Column` flex weights, padding, gaps, cross-axis alignment,
-  resizing at 1x, 2x and 1.5x scales, pointer coordinate translation, pointer capture, text
-  painting and hostile dimensions.
-- `tests/access.rs` and `tests/access_more.rs` cover revision increments, all semantic diff events,
-  `perform_a11y` dispatch, read-only text selection, IME composition events, persistent `NodeId`
-  stability with delayed retirement, structural invariant rejection, Unicode scalar `range_bounds`,
-  sanitized live arguments and the golden JSON snapshot in `tests/trees/basic.json`.
+- `theme.rs` verifies every documented relative luminance and all ten WCAG contrast ratios.
+- `tests/focus.rs` and `tests/focus_more.rs` cover `Tab` and `Shift+Tab` cycling, `Enter` and
+  `Space` press activation, innermost-first `Escape` handling across modals and overlays, keyboard
+  and accessibility menu origin translation, toolkit disabled gating, composite
+  `active_descendant`, modal focus restoration and pixel-exact focus rings including window edges.
+- `tests/layout.rs` and `tests/layout_more.rs` cover `Row` and `Column` flex weights, padding,
+  gaps, cross-axis alignment, pixel-snapped 2x boundaries and borders, resizing at 1x, 2x and 1.5x
+  scales, viewport clamping, pointer coordinate translation, capture release, clipping, rounded
+  fills, text painting and hostile or extreme finite dimensions.
+- `tests/access.rs`, `tests/access_more.rs`, `tests/access_events.rs`, `tests/access_lifecycle.rs`
+  and `tests/access_validate.rs` cover revision increments, pending event accumulation, all
+  semantic diff events, `perform_a11y` dispatch, read-only text selection, IME composition and
+  cancellation, persistent `NodeId` identity across disappearance and delayed retirement, focus
+  survival across tree rebuilds, structural invariant and cycle rejection, Unicode scalar
+  `range_bounds`, sanitized live arguments and the golden JSON snapshot in `tests/trees/basic.json`.
