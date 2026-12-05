@@ -6,30 +6,34 @@ covers the wallet's accessibility.
 
 ## Intent
 
-OpenFROST is a FROST ecosystem for Bitcoin, with signers from many manufacturers. Today its only
-programs are signers, and the only app that runs keygen and signing is the Frostsnap app.
-OpenFROST Wallet is the reference coordinator. It is a complete desktop wallet that shows how
-signers from any manufacturer join one wallet.
+OpenFROST is building a Bitcoin wallet and phone signers, with open protocols for signers from
+many manufacturers. OpenFROST Wallet is the planned reference coordinator. The current checkout
+has wallet foundations and signer test harnesses. The Frostsnap app from the pinned fork still
+serves the retained Pi and laptop experiments.
 
 - **Feel.** The wallet feels like Sparrow and Electrum. It is a dense, plain and fast desktop app,
   and never a phone app in a window. FROST should feel simple to the user, who picks signers and
   confirms on each signer.
 - **Distinct.** The wallet must not look like a copy of the Frostsnap app. It has its own layout,
   colours and components, and it shares only protocol code with the Frostsnap app.
-- **Ecosystem.** Wallets move between OpenFROST Wallet and the Frostsnap app without moving any
-  secret (see [Interop](#interop)).
+- **Ecosystem.** Compatible devices and remote coordinators can share a wallet across apps.
+  Phone signers need OpenFROST Wallet because the Frostsnap app lacks the offline envelope
+  (see [Interop](#interop)).
 - **Supply chain.** The wallet keeps third-party code as close to zero as possible, so malicious
   code in a dependency can't reach the wallet. Third-party code is limited to three named
   exceptions (see [Dependencies](#dependencies)).
 
 ## Programs
 
-1. **OpenFROST Wallet** is the subject of this note. It runs on macOS and Linux first, including a
-   Raspberry Pi 4 or 5, and on Windows later.
-2. **OpenFROST Signer** is built as `signer-core`, `signer-pi` and `signer-laptop`, and
-   `signer-desktop` is a development signer. It is separate from the wallet and runs on an
-   air-gapped PC and on a Pi Zero. It holds one key share and
-   confirms everything on its own screen.
+1. **OpenFROST Wallet** is the subject of this note. It comes to macOS first, then Linux without
+   a Pi build, and Windows later.
+2. **OpenFROST phone signers** are planned Android and iPhone apps built on one shared Rust
+   `signer-core`. Each holds one key share, confirms on its own screen and exchanges only animated
+   QR codes with the wallet. StrongBox or TrustZone protects Android storage, and the Secure
+   Enclave protects iPhone storage. [phone-signer.md](phone-signer.md) defines the assurance levels.
+3. The Pi and laptop signers are parked, with their code retained and tested. No more work is
+   planned on either signer, and neither is recommended for real funds. `signer-desktop` remains
+   a development signer.
 
 ## Goals
 
@@ -39,10 +43,9 @@ signers from any manufacturer join one wallet.
   QR code later), descriptor export, search, and CSV export.
 - **Signers.** A wallet can be any t-of-n with any mix of signers.
   - Frostsnap devices connect over USB, in Frostsnap's protocol.
-  - OpenFROST signers connect over USB, in Signer Protocol v1, through the Pi's USB gadget or the
-    laptop signer's cable.
-  - The air-gapped laptop signer connects by files, then by QR codes (its phases 8b and 8c).
-  - Remote signers connect over Nostr, in frostsnap's Nostr coordination protocol
+  - Phone signers connect only by animated QR codes, using phase 8b's offline envelope and
+    phase 8c's codec shared by the phone apps. Signer Protocol v1 stays unchanged.
+  - Remote wallets connect over Nostr, in frostsnap's Nostr coordination protocol
     ([decision 24](../decisions.md#24-openfrost-hosts-the-open-nostr-coordination-spec)).
     The wallet is wire-compatible with the Frostsnap app, so one wallet can mix sites that run
     either app.
@@ -75,20 +78,23 @@ signers from any manufacturer join one wallet.
 
 ## Scope
 
-- **Pin.** The wallet pins `frostsnap_core` and `frostsnap_comms` to tagged snapshots of
-  `ostermayer/frostsnap` until frostsnap releases Signer Protocol v1 and Nostr coordination. Then
-  it switches to frostsnap's release tags. The snapshots change nothing on the device side, so
-  Frostsnap firmware is unaffected. The vendored copy, its audit and the SQLite feature patch all
-  follow the pin.
+- **Pin.** The wallet uses reviewed snapshots of the OpenFROST fork of `frostsnap_core` and
+  `frostsnap_comms`. Fixes to `frostsnap_core` and `frost_backup`, including secret wiping, go
+  openly into the pinned fork. OpenFROST no longer plans upstream changes to Frostsnap or waits
+  for upstream releases to carry these fixes. Protocol compatibility is checked at each pin.
+  The vendored copy, its audit and the SQLite feature patch follow the reviewed snapshot.
+
 - **Devices.** The wallet names devices, shows and checks backups, enters a backup for a restore,
   erases devices and runs the genuine-device check. That check keeps `rsa`, `der` and `pkcs8` in
   the allowed set. Firmware upgrades stay in the Frostsnap app, so the wallet never ships
   Frostsnap's firmware files. The wallet tells the user when a device's firmware is too old for
   the pinned protocol.
-- **Air gap.** Version 1.0 moves files on removable media in both directions. The wallet can also
-  show the laptop signer's `ur:frost-envelope` as an animated QR code, with a UR and fountain
-  encoder written in this repository against the laptop signer's test vectors. Camera scanning, a
-  QR decoder and the fountain decoder come after 1.0.
+- **Air gap.** The wallet shows and scans animated `ur:frost-envelope` QR codes for phone
+  signers. Both directions are required for phone support. Wallet-side `.frost` file import and
+  export can retain exchanges, but a phone reads and returns only QR codes. Phase 3 starts phone
+  support, and phase 5 completes any remaining QR and file work. The wallet's implementation
+  follows its dependency policy and shares envelope and QR test vectors with the phone apps.
+
 - **Releases.** Release builds for macOS are signed with a Developer ID certificate and notarized,
   which gives the keychain a stable identity across updates. Development builds are ad-hoc signed
   and may use the password fallback (see [Modules](#modules)).
@@ -121,7 +127,7 @@ signers from any manufacturer join one wallet.
       wallet uses Security.framework on macOS, SChannel on Windows, and the system's libssl through
       `dlopen` on Linux.
    3. **Protocol.** Frostsnap's protocol core, `frostsnap_core` and `frostsnap_comms`, is pinned
-      to a release, which keeps the wallet byte-compatible with Frostsnap firmware.
+      to a reviewed fork snapshot, with compatibility checked against Frostsnap firmware.
 
 The third approach also rules out egui, iced and Slint for the interface
 ([decision 26](../decisions.md#26-the-wallet-draws-its-own-interface-on-the-oss-window-apis)).
@@ -139,13 +145,13 @@ Rust stays the language.
   BIP-32, and `sha2` and ChaCha20-Poly1305 for storage. It never adds a crate outside the closure.
   The wallet's checks fail when `wallet/Cargo.lock` holds a crate that `wallet/allowed-crates.txt`
   doesn't list at its exact version and source, or a crate from a path outside the workspace.
-- **SQLite.** The wallet needs the coordinator logic without SQLite. The plan is to propose that
-  `frostsnap_core` gate `rusqlite` behind a feature of its own, as an upstream PR that helps
-  frostsnap too. Until that PR merges, the vendored copy carries the one feature-gating patch, and
-  the patch is recorded.
+- **SQLite.** The wallet needs coordinator logic without SQLite. Feature-gating `rusqlite` in
+  `frostsnap_core` belongs in the pinned fork. The vendored copy records the patch and its review.
+  No upstream PR is planned.
+
 - **Vendoring.** Every crate is vendored in the repository with `cargo vendor` at an exact version,
   and builds use `--offline --locked`.
-  - Each crate is reviewed once and recorded with cargo-vet, which is a tool and not a dependency.
+  - Each crate is reviewed once and recorded with cargo-vet, which is not a shipped dependency.
     cargo-vet imports the published audits from Mozilla, Google, Bytecode Alliance and
     ZcashFoundation where they exist.
   - Updates arrive only as reviewed diffs.
@@ -190,8 +196,8 @@ with its own tests, and with its own fuzz target when it parses untrusted input.
   frostsnap#707's wire vectors, so the wallet works with a Frostsnap app at another site.
 - **Serial.** The wallet talks to USB signers through termios on macOS and Linux, and finds devices
   through IOKit and `/sys`.
-- **QR.** An encoder comes first, to show requests to the air-gapped signer. Camera scanning comes
-  later, and needs a camera API and a QR decoder in this repository.
+- **QR.** Phone support needs an encoder, camera scanning and a bounded QR and fountain decoder.
+  Both directions must pass the shared envelope and QR vectors before phone flows are complete.
 - **Toolkit.** The GUI toolkit is the largest part (see [Toolkit](#toolkit)).
 
 ## Toolkit
@@ -199,8 +205,7 @@ with its own tests, and with its own fuzz target when it parses untrusted input.
 - **Windows.** Windows and events come through handwritten FFI on each platform.
   - On macOS the toolkit uses AppKit through the Objective-C runtime (`objc_msgSend`), a native
     `NSMenu` menu bar, and `NSTextInputClient` for text input and IME.
-  - On Linux the toolkit uses X11 through Xlib, which also runs under XWayland on Raspberry Pi
-    OS's Wayland desktop.
+  - On Linux the toolkit uses X11 through Xlib, including XWayland on supported desktops.
   - Win32 support for Windows comes later.
 - **Rendering.** A CPU rasterizer written here draws anti-aliased paths, rectangles, rounded
   corners and text into a pixel buffer. The OS's own call (`CGImage`, `XPutImage` or
@@ -210,14 +215,14 @@ with its own tests, and with its own fuzz target when it parses untrusted input.
   outline rasterizer.
   - Text is laid out left to right, with kerning.
   - Labels from users, files or Nostr are shown safely. Control and bidi characters are made
-    visible, like the laptop signer's lozenge
+    visible, following the retained laptop signer's lozenge
     ([decision 23](../decisions.md#23-the-laptop-window-uses-glow-has-no-clipboard-and-marks-hidden-characters-with-a-lozenge)).
     Complex scripts may render plainly at first.
 - **Widgets.** The toolkit has the side rail, header, status bar, tables (sortable, resizable,
   virtualized and driven by the keyboard), text fields, buttons, tiles, the transaction diagram,
   dialogs for signer prompts, menus and context menus, and the QR view.
 - **Tests.** Every screen renders headlessly into a pixel buffer and is compared with reviewed
-  PNGs, like `signer-pi`'s screens. Synthetic events drive the input.
+  PNGs, following the retained `signer-pi` screen tests. Synthetic events drive the input.
 
 ### Accessibility
 
@@ -256,14 +261,13 @@ NSAccessibility on macOS and then AT-SPI on Linux.
 
 ## Interop
 
-1. **Restore.** Both apps can rebuild a wallet from a threshold of its signers or their backups,
-   through `frostsnap_core`'s restoration flow. No file or key moves. For wallets that include
-   OpenFROST signers, the Frostsnap app needs Signer Protocol v1
-   ([frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)).
-2. **Card.** The wallet card is a public file with no secrets. It holds the descriptor, the
-   threshold, the signer list (kind, manufacturer and id), the birthday height and, optionally,
-   BIP-329 labels. OpenFROST's docs specify the card, and the spec goes to frostsnap as a PR. The
-   app still checks each signer before it signs.
+1. **Restore.** Both coordinators use `frostsnap_core`'s restoration flow for compatible signers.
+   The Frostsnap app cannot coordinate phone QR exchanges. Moving a wallet that needs phone
+   signers therefore requires a separately supported recovery path. This plan does not add
+   phone support to the Frostsnap app.
+2. **Card.** The wallet card is a public file with no secrets. It holds the descriptor, threshold,
+   signer list, birthday height and optional BIP-329 labels. OpenFROST specifies the card openly,
+   with no upstream Frostsnap PR planned. The wallet checks each signer before signing.
 
 - **Secrets.** Key shares and the app's sealed root key never move.
 - **Exclusive.** A wallet is used from one app at a time. Importing a wallet card warns the user to
@@ -283,6 +287,12 @@ NSAccessibility on macOS and then AT-SPI on Linux.
 - **Memory.** Secrets in memory, such as the storage key and the root key while a wallet is open,
   are zeroed after use.
 
+## Separation from signers
+
+The wallet never holds a key share, and no setting changes that. Signers are always other
+devices: phone signers, Frostsnap devices, or co-signers over Nostr. One signing can mix them, each
+over its own link. A later mobile wallet follows the same rule.
+
 ## Phases
 
 Each phase ends with something that runs and is tested, and each phase is reviewed before it
@@ -297,14 +307,16 @@ merges.
 2. **Watch-only.** Phase 2 adds the descriptor, storage with the keychain, the Bitcoin Core
    backend, and then Electrum over the OS's TLS. Transactions, Receive, Addresses and Coins show
    real signet data, loaded from a wallet card or a descriptor.
-3. **Signers.** Phase 3 adds USB serial discovery, Frostsnap devices and OpenFROST signers, keygen
-   with check codes, the Signers view, and restoring from devices.
+3. **Signers.** Phase 3 adds Frostsnap devices over USB and phone signers by QR, keygen with
+   check codes, the Signers view and restoring from devices.
 4. **Send.** Phase 4 adds coin control, several recipients, fees, the diagram and signer tiles,
-   signing over USB, broadcasting, PSBT import and export, labels with BIP-329, and RBF and CPFP.
-5. **Remote.** Phase 5 reaches the laptop signer by files and then by QR codes. It adds remote
-   wallets over Nostr, tested against the Frostsnap app and frostsnap#707's vectors.
+   signing over USB and available phone QR flows, broadcasting, PSBT import and export, labels
+   with BIP-329, and RBF and CPFP.
+5. **Remote.** Phase 5 completes animated QR and wallet-side files for phone signer exchanges
+   if phase 3 leaves that work unfinished. Phones still exchange only QR codes. It adds remote
+   wallets over Nostr, tested against the Frostsnap app and the unchanged Nostr spec's vectors.
 6. **Linux.** Phase 6 brings the wallet to Linux, with X11, OpenSSL through `dlopen` and the
-   Secret Service, including a build for the Pi 4 or 5.
+   Secret Service, without a Pi build.
 7. **Sign-off.** Phase 7 signs off accessibility with manual VoiceOver and Orca passes, and adds
    dark mode, search and CSV export. Windows support follows phase 7.
 
@@ -312,13 +324,13 @@ merges.
 
 - **Size.** The wallet is months of work, and the GUI toolkit, the OS's TLS and Nostr are each
   substantial. The wallet comes to macOS first, each phase runs on its own, and the Frostsnap app
-  stays the coordinator meanwhile.
+  stays the coordinator for compatible USB experiments meanwhile.
 - **Quality.** Parsers and a GUI written here will have bugs that mature libraries have already
   fixed. Fuzzing, PNG tests and review catch those bugs, and the parsers of untrusted input stay
   small.
 - **Text input.** IME and complex text are hard. Latin and the common European scripts come
   first, and IME comes through `NSTextInputClient` from phase 1.
-- **Drift.** Frostsnap's protocol core keeps changing. The wallet pins releases, and every bump
+- **Drift.** Frostsnap's protocol core keeps changing. The wallet pins reviewed fork snapshots, and every bump
   runs the end-to-end test with mixed signers.
 
 ## Details

@@ -1,9 +1,16 @@
 # Laptop signer
 
-This note is the design of the offline laptop signer, `signer-laptop`. It is the third goal in
-[protocol-goals.md](protocol-goals.md). Phase 8a, the window and the serial cable, is built and
-merged. The later phases are design. The sizes below were measured with `signer-core`'s test
-harness on the protocol branch at `ebb5996`.
+## Parked
+
+The laptop signer is parked. Its code stays in the repository and still builds and tests, but
+no more work is planned and it is not recommended for real funds. Its GUI library copies secrets
+it can't wipe. [Phone signers](phone-signer.md) replace the laptop as reference signers.
+
+This note retains the laptop design and its technical details as history. Phase 8a is built and
+merged. Phase 8b's offline envelope continues as the wallet-to-phone protocol, and phase 8c's QR
+codec moves into a shared crate for the phones. Phases 8d, 8e and 8f are dropped. Later laptop
+screens, camera backends and app changes described below are abandoned proposals, not planned
+laptop work. The sizes were measured with the test harness on the protocol branch at `ebb5996`.
 
 ## Intent
 
@@ -11,7 +18,7 @@ The laptop signer is a FROST signer for a laptop with no network, such as an old
 Wi-Fi turned off or its Wi-Fi card removed. Like the Pi signer, it holds one share of a Frostsnap
 wallet. It reaches the Frostsnap app by the links air-gapped wallets already use. Animated QR codes
 go in both directions, files travel on a USB stick or an SD card, and a serial cable joins the
-laptop to the app's computer. It is the second OpenFROST reference signer, built on the same
+laptop to the app's computer. It was the second OpenFROST reference signer, built on the same
 `signer-core`, and manufacturers of air-gapped signers can build on its code.
 
 ## Goals
@@ -210,7 +217,7 @@ Readers check the limit before they read a file, and before a QR decoder allocat
 - **BC-UR.** Codes use BC-UR (Blockchain Commons, BCR-2020-005), which Sparrow, Keystone and the
   Frostsnap app already use for PSBTs. The type is `ur:frost-envelope`, and its payload is a CBOR
   byte string holding the envelope's bytes, as `crypto-psbt` holds a PSBT. The type goes into
-  Blockchain Commons' UR type registry (BCR-2020-006) once upstream agrees on the envelope. The
+  Blockchain Commons' UR type registry (BCR-2020-006) once the envelope is finalized in OpenFROST. The
   name says FROST, so nobody mistakes it for a Gordian Envelope (`ur:envelope`).
 - **Fountain codes.** A payload longer than one fragment becomes an animated multipart UR. With
   fountain codes the receiver needs about as many good frames as there are fragments, in any
@@ -421,14 +428,16 @@ Three rules hold for every prompt.
 - Input meant for an earlier screen can't answer a prompt. A prompt's buttons work only once it has
   been up for 0.6 s (decision 19 in [decisions.md](../decisions.md)).
 
-In the Frostsnap app, which is upstream work, "Add offline signer" scans the signer's pairing code,
+The abandoned Frostsnap app proposal described the following flow. In that proposal,
+"Add offline signer" scans the signer's pairing code,
 and the signer then appears with an "Offline" tag. Where a USB signer would act by itself, an
 offline one gets an exchange card. The card first says "Show this to Vault", with the QR code and
 "Save file…". Then it says "Scan Vault's reply", with the camera and "Open file…".
 
 ## App
 
-The app's offline support goes upstream as one issue and a series of small PRs.
+The upstream app plan below is dropped. It remains a record of the proposed integration.
+OpenFROST Wallet will implement phone exchanges, and no Frostsnap app changes are planned.
 
 1. **The envelope in `frostsnap_comms`.** The crate gets the envelope's types, encoding and
    decoding with the limits, JSON test vectors, and a new section, "9. Offline exchange", in
@@ -513,7 +522,8 @@ synced folders.
   the reply.
 - **An abandoned request is the offline hazard.** Offline, a user can let the signer sign and then
   never bring the reply to the app. The app's view of that nonce stream is then behind the signer's
-  view. Once [frostsnap#697](https://github.com/frostsnap/frostsnap/pull/697) lands, the signer
+  view. Once the fix tracked by [frostsnap#697](https://github.com/frostsnap/frostsnap/pull/697)
+  is included in the pinned fork, the signer
   never hands out nonces below the app's index, and it refuses an index it has already used. The app
   must not plan the next session on a stream whose last offline request went unanswered. An
   `OpenNonceStreams` for that stream, bundled into the next exchange, must reconcile it first.
@@ -523,8 +533,8 @@ synced folders.
 - **Rollback and copies.** Laptops get backed up, imaged and cloned more readily than a Pi's SD
   card. The design keeps the state directory out of backups, and tells the user plainly "Never
   restore this laptop from a backup or image to recover the signer. Restore the share from its
-  backup words." Once upstream allows it (frostsnap#694), the signer also starts a fresh nonce
-  stream at every start.
+  backup words." Fresh nonce streams require a fix in the pinned fork (frostsnap#694).
+  Phone integration must resolve the same rollback problem.
 - **Randomization.** Randomizing every signing session stays the app's duty, unchanged
   ([protocol section 7](../protocol.md#7-randomization)).
 
@@ -580,17 +590,19 @@ monitor, and the FTDI cable on Linux and macOS with the app from the protocol br
 
 | Phase | Scope | Status |
 | --- | --- | --- |
-| 8a | The `signer-laptop` window, `SignerUi`, setup and unlock, and the cable, usable with the app from the protocol branch | Merged. Hands-on tests with real adapters are the next step. |
-| 8b | The envelope, with the spec section, the `frostsnap_comms` types and vectors (an upstream draft), `signer_core::offline`, files in the laptop signer, and the envelope end-to-end tests | Design |
-| 8c | QR codes both ways, with URs, drawing and scanning, the camera on Linux (reused) and macOS (a new backend), the grayscale output, and fuzzing | Design. The macOS camera is the unknown. |
-| 8d | App support upstream, starting with the issue, then PRs in order. The envelope, stored offline signers, the exchange component and signing come first, and the remaining flows follow. It needs the maintainers' agreement first. | Design |
-| 8e | A hands-on test of a 2-of-3 wallet on signet with a Frostsnap device, the Pi and the laptop. The wallet is created over the cable, signs once by QR code and once by file, and a share is restored into the laptop from its backup words. | Design |
-| 8f | Windows for the laptop signer, with the camera through the existing backend, and packaging | Design |
+| 8a | It built the laptop window, setup, unlock and serial cable. | It is merged and the laptop is now parked. The adapter test is no longer planned. |
+| 8b | It defines the offline envelope, encoding, vectors and core exchange driver. | It continues as the protocol between OpenFROST Wallet and phone signers. Laptop file support is parked. |
+| 8c | It defines the bounded UR codec, QR encoding and decoding, and fuzzing. | The codec moves into the shared `signer-qr` crate for both phone apps. Laptop camera work is parked. |
+| 8d | It proposed offline support in the Frostsnap app upstream. | It is dropped. No upstream Frostsnap changes are planned. |
+| 8e | It proposed a hands-on Pi and laptop test with a Frostsnap device on signet. | It is dropped. |
+| 8f | It proposed Windows support and packaging for the laptop signer. | It is dropped. |
 
-8a needed nothing from upstream. 8b and 8c can run in parallel. 8d needs 8b's envelope agreed
-first.
+Phase 8b lands before phone integration. The [phone phases](phone-signer.md#phases) replace the
+remaining laptop work. Fixes to shared Frostsnap crates go openly into the pinned fork.
 
 ## Decisions
+
+These decisions record the original laptop plan. The upstream PR and Windows plans are dropped.
 
 1. **No air-gap check.** The design weighed three options. The signer could (a) refuse while any
    radio is on or any link is up, (b) refuse whenever network hardware exists at all, or (c) warn
@@ -619,7 +631,5 @@ first.
 
 Phase 8a settled the remaining choices for the window. It uses the crate layout of a
 `signer-laptop` binary in this workspace, glow as the renderer, and its own screen layouts and
-wording. The later phases leave these choices open: the fragment sizes and frame rate (to be
-measured with real webcams, starting at 200 bytes, 400 bytes and 100 ms), the file dialog crate,
-the macOS camera backend's internals, and packaging (an AppImage or a .deb, and a signed .app, with
-reproducible builds later).
+wording. The abandoned phases left fragment sizes, frame rate, file dialogs, camera internals and
+packaging unresolved. Phone measurements and platform choices now belong to the phone design.

@@ -462,7 +462,10 @@ integration is planned. Sparrow can watch the `tr()` descriptor. Whether it acce
 
 ## 6. Plan
 
-These steps go upstream to frostsnap, each as an issue with a PR.
+The upstream plan below is retained as history. As of 2026-12-05, OpenFROST no longer plans
+upstream changes to Frostsnap. Shared-crate fixes, including memory wiping and dependency feature
+gates, go openly into the pinned fork. Signer Protocol v1 and the Nostr spec stay unchanged.
+The proposed upstream steps are no longer commitments.
 
 1. Add an encoding-rules section and the generated JSON vectors, with a golden-file check in CI
    (see section 1, Recommendation). These stay within v1, with no wire change.
@@ -475,7 +478,8 @@ These steps go upstream to frostsnap, each as an issue with a PR.
    nonce-coefficient hashing, storing n and unique ids, a FROST synthetic-xpub chaincode, and a
    persisted keygen transcript if ChillDKG-style recovery is wanted.
 
-These steps stay in OpenFROST.
+The earlier local proposals remain design options, not the immediate roadmap. The active work is
+OpenFROST Wallet and the [phone signers](phone-signer.md).
 
 1. Draft a language-neutral spec, with a small Python decoder that passes the vectors. The decoder
    proves the spec is complete.
@@ -485,7 +489,8 @@ These steps stay in OpenFROST.
 3. Draft FROST PSBT fields (section 3), aligned with BIP 445's identifiers, and share the draft
    with the authors of BIP 445 and ChillDKG.
 4. Build the offline envelope and its UR type for the third goal
-   ([laptop-signer.md](laptop-signer.md)). Nostr waits on frostsnap#509.
+   ([phone-signer.md](phone-signer.md)). Phase 8b supplies the envelope, and phase 8c supplies
+   the shared QR codec. Remote wallets use the unchanged OpenFROST Nostr spec.
 
 ## References
 

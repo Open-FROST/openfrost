@@ -1,5 +1,9 @@
 # Setup
 
+The root workspace still builds and tests the parked Pi and laptop signers. No more work is
+planned on either signer, and neither is recommended for real funds. Their build instructions
+remain below. [Phone signers](design/phone-signer.md) are planned for Android and iPhone.
+
 ## Requirements
 
 You need Rust 1.95.0 on macOS or Linux. `rust-toolchain.toml` pins that version, so `rustup`
@@ -7,8 +11,9 @@ installs it on the first build.
 
 The first build also needs network access. Cargo fetches `frostsnap_core`, `frostsnap_comms`,
 `frost_backup` and `frostsnap_coordinator` from branch `third-party-signers` of
-`ostermayer/frostsnap`, pinned at `ebb5996` (the draft PR
-[frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)).
+`ostermayer/frostsnap`, pinned at `ebb5996` (originally submitted as
+[frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)). OpenFROST keeps fixes in this
+public fork and no longer plans upstream changes to Frostsnap.
 
 ## Build
 
@@ -17,7 +22,7 @@ These commands build, test and lint the workspace.
 ```sh
 cargo build --workspace
 cargo test --workspace
-cargo test --workspace -- --ignored   # the rollback tests that wait on frostsnap#694
+cargo test --workspace -- --ignored   # the known failing rollback tests tracked by frostsnap#694
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```

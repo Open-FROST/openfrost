@@ -97,26 +97,27 @@ The app signs the inputs in chunks, with refills between chunks.
 
 ## Decision
 
-The project takes A first, then C, and keeps the cap from frostsnap#684 as the safety net for old
-firmware.
+The original plan took A first, then C, with the cap from frostsnap#684 as a safety net for old
+firmware. As of 2026-12-05, OpenFROST no longer plans upstream Frostsnap changes. Background
+top-ups belong in OpenFROST Wallet. Shared-core fixes go openly into the pinned fork. Any future
+protocol work needs a separate design, and Signer Protocol v1 and the Nostr spec stay unchanged.
 
-- **A** removes every visible nonce step with no protocol change, in the app alone. It is proposed
+- **A** removes every visible nonce step with no protocol change, in the app alone. It was proposed
   upstream as [frostsnap#701](https://github.com/frostsnap/frostsnap/pull/701), which tops up
   nonces in the background and, before signing, prepares any device that can't cover the session
   yet.
-- **C** then removes the limit. It is a protocol v2 message, designed together with the
-  maintainers, because frostsnap#244 asks for signing without an upper bound.
+- **C** would remove the limit through a future protocol version. It remains a design option,
+  without a planned upstream implementation.
 - **B** can be a small tuning change beside A, if measurements show that the device makes nonces
   fast enough.
 
 While the app prepares a signer, it says "Preparing signature…" and shows no nonce counts, because
 nonces are a term the user never needs to learn.
 
-## Upstream
+## History
 
-1. Comment on frostsnap#244 and frostsnap#684 with the plan of A, then C.
-2. Propose A as an issue and a PR with tests.
-   [frostsnap#701](https://github.com/frostsnap/frostsnap/pull/701) is that PR.
-3. Design C with the maintainers before any code. The design covers the message, how it fits the
-   remote protocol ([frostsnap#509](https://github.com/frostsnap/frostsnap/pull/509),
-   [frostsnap#678](https://github.com/frostsnap/frostsnap/pull/678)) and the firmware rollout.
+The earlier upstream plan proposed A as
+[frostsnap#701](https://github.com/frostsnap/frostsnap/pull/701) and called for designing C with
+Frostsnap's maintainers. Those upstream follow-ups are no longer planned. The comparison above
+remains useful for the wallet and phone signer work, which must preserve nonce safety across
+interrupted or abandoned QR exchanges.

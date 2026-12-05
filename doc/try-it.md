@@ -1,15 +1,29 @@
 # Try it
 
-This guide shows how to try OpenFROST's signers. You can build them and watch them work against
-Frostsnap's own code in a few minutes, with no hardware. To use a signer with the Frostsnap app,
-you need the app built from the Signer Protocol branch, and either a Raspberry Pi set up as a
-signer or a laptop signer with a serial cable.
+## Parked
 
-The signers are early work. Never put real funds on an OpenFROST signer. Use a wallet on signet.
+The Pi and laptop signers are parked. Their code stays in the repository and still builds and
+tests, but no more work is planned and neither is recommended for real funds. Keep every
+experiment on signet. The guides below remain for people who want to try the existing code.
+
+## Today
+
+The root workspace tests exercise keygen, signing, backup and restore against Frostsnap's own
+code without hardware. The desktop signer is a terminal development harness. The retained Pi
+and laptop experiments need the Frostsnap app built from the pinned protocol fork. The Pi hasn't
+run on a board yet, and the laptop cable hasn't been tested with real adapters.
+[The wallet README](../wallet/README.md) covers the wallet's current foundation and checks.
+
+## Planned
+
+[Android and iPhone signers](design/phone-signer.md) are the new reference design, sharing
+`signer-core` and communicating with OpenFROST Wallet only through animated QR codes. Android
+comes first, then iOS, then the GrapheneOS setup program for supported Pixels. Phone apps and
+wallet signing are not ready to try from this checkout. [The roadmap](roadmap.md) tracks the work.
 
 ## Tests
 
-The first two sections need no hardware. Clone the repository and run the tests. You need Rust, and
+These tests need no hardware. Clone the repository and run the tests. You need Rust, and
 [setup.md](setup.md) lists the rest.
 
 ```sh
@@ -68,7 +82,7 @@ shows a **Network** choice, where you pick Signet.
 
 ## Signer
 
-Pick one of the two signers that the app can reach.
+For a signet experiment, the forked app can reach either parked signer.
 
 - **The laptop signer.** Run it on a second computer, kept offline, joined to the app's computer
   by two cross-wired USB-serial adapters. The adapter on the app's side must have the USB product

@@ -2,12 +2,15 @@
 
 `signer-core` is a FROST signer that speaks the
 [Frostsnap Signer Protocol v1](https://github.com/frostsnap/frostsnap/pull/696), so the Frostsnap
-app treats it like any other signer. To build your own signer on it, bring a link to the app, a
+app from the pinned protocol fork treats it like a USB signer. To build your own signer on it, bring a link to the app, a
 screen with a way to confirm, and somewhere to keep an encrypted state directory.
 
 Every piece of FROST, nonce and wallet-key logic comes from `frostsnap_core`. This crate adds only
 what a signer around it needs, including the derivation of the device keypair and the sealed
-storage.
+storage. The planned [Android and iPhone apps](../../doc/design/phone-signer.md) share this core,
+with phase 8b's offline envelope and QR exchange. Hardware sealing and phone bridges are planned
+work. Fixes to `frostsnap_core` and `frost_backup` go openly into the pinned fork, with no upstream
+Frostsnap changes planned.
 
 | Module      | Purpose                                                                       |
 | ----------- | ----------------------------------------------------------------------------- |
@@ -83,7 +86,7 @@ Keep these, or your signer can lose its user's funds.
    directory, so a second signer on it is refused. A signer started from an older or copied
    state directory can be led to sign twice with one nonce, which gives away its share. To move
    a share, restore it from its backup words onto a new signer. A fresh nonce stream on every
-   start would close this, but it needs a change upstream first
+   start would close the rollback problem, but it needs a change in the pinned fork
    ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)).
 4. **Nothing secret in plain text.** Everything in the state directory but its `header` is sealed
    with ChaCha20-Poly1305 under a key from the device password (Argon2id, 64 MiB). That includes

@@ -7,7 +7,9 @@ without having to trust every manufacturer's nonce generation. Wallets other tha
 should be able to speak the protocol too.
 
 Goals 1 and 2 are candidates for protocol v2, which `SignerProtocolVersion` would number. Each
-goal gets a design note with its options before any code.
+goal gets a design note with its options before any code. Signer Protocol v1 and the Nostr spec
+stay unchanged. OpenFROST no longer plans upstream Frostsnap changes. Implementation fixes go
+openly into the pinned fork, and wallet work belongs in OpenFROST Wallet.
 
 ## Nonces
 
@@ -39,8 +41,8 @@ These directions are open.
 
 Any new way to top up must keep the rule from
 [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694). A signer never issues a nonce
-again and never moves a stream backwards. [nonces.md](nonces.md) compares the options. The problem
-is upstream's own, so the work goes to upstream first.
+again and never moves a stream backwards. [nonces.md](nonces.md) compares the options. Fixes
+belong in the pinned fork and OpenFROST Wallet.
 
 ## Exfiltration
 
@@ -70,19 +72,15 @@ The protocol needs three more things for many manufacturers.
 
 ## Offline
 
-The third goal is a reference signer for a laptop kept offline, built on the same `signer-core`,
-with each link that air-gapped wallets use.
+The third goal is reference Android and iPhone apps on the shared Rust `signer-core`. The phones
+stay offline and exchange only animated QR codes with OpenFROST Wallet. Phase 8b's versioned
+envelope remains the protocol, and phase 8c's QR codec moves into a shared crate for both apps.
+[phone-signer.md](phone-signer.md) describes hardware protection, assurance and the setup program.
 
-- **QR codes.** Animated codes go in both directions, from screen to camera.
-- **Files.** Requests and replies travel on a USB stick or an SD card.
-- **Serial cable.** Two cross-wired USB-serial adapters join the laptop to the app's computer, and
-  the adapter on the app's side carries the product string `FROST Signer`.
-
-QR codes and files share one offline format, a versioned envelope around the protocol's own
-requests and replies. Pre-shared nonces keep signing to one exchange each way. The Frostsnap app
-needs QR exchange and file import and export for it, which is upstream work. The signer is a
-Rust-native desktop app with egui, on the shared core. [laptop-signer.md](laptop-signer.md) is its
-design. The serial cable works with the protocol as it is, and `signer-laptop` uses it today.
+The Pi and laptop signers are parked, with their code retained and tested. Neither is recommended
+for real funds. The [laptop design](laptop-signer.md) keeps the envelope's technical details and
+the old serial and file proposals. Its upstream app support, hands-on test and Windows phases
+are dropped. Wallet-side files can retain envelopes, but phones still exchange only QR codes.
 
 ## Adoption
 

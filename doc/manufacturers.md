@@ -1,17 +1,24 @@
 # Manufacturers
 
-This guide is for manufacturers who want their signer to hold a share of a Frostsnap wallet, next
-to Frostsnap devices and OpenFROST's signers. A signer can build on `signer-core`, or it can speak
-the Signer Protocol with code of its own. Either way, it must keep the rules below, and the app's
-own code can test it before any hardware exists.
+This guide is for manufacturers building signers for an open FROST wallet. OpenFROST's new
+reference signers are planned [Android and iPhone apps](design/phone-signer.md), sharing
+`signer-core` and exchanging only animated QR codes with OpenFROST Wallet. Phone storage uses
+StrongBox or TrustZone on Android and the Secure Enclave on iPhone, with honest assurance levels.
+
+The Pi and laptop signers are parked. Their code stays built and tested, but no more work is
+planned and neither is recommended for real funds. The serial examples below remain useful for
+implementing Signer Protocol v1. Phone integration instead uses phase 8b's offline envelope and
+phase 8c's shared QR codec.
 
 ## Protocol
 
-The Signer Protocol v1 is proposed upstream in draft PR
+The Signer Protocol v1 was proposed upstream in draft PR
 [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696). [protocol.md](protocol.md) holds
 a copy. It sets out how the app finds a signer on USB, the framing, the handshake, versioning,
-every message, and what the signer and the app each owe the user. The PR is the source of truth
-until it lands.
+every message, and what the signer and the app each owe the user. Signer Protocol v1 and the
+Nostr spec stay unchanged. OpenFROST no longer plans upstream Frostsnap changes. Shared-crate
+fixes, including wiping secrets in `frostsnap_core` and `frost_backup`, go openly into the pinned
+fork. This guide does not depend on the upstream PR merging.
 
 The protocol names Rust types as its authority. Those types live in `frostsnap_comms` and
 `frostsnap_core`, so today a signer in another language must match their bincode encoding byte for
@@ -34,7 +41,7 @@ A signer that breaks one of these rules can lose its user's funds.
 4. **Never use a nonce twice.** A nonce used in two signatures gives away the share. Only one
    signer may run on a state directory at a time. A signer must never start from an older or copied
    state, because the app would then ask it for nonces it has already used. The fix is a fresh nonce
-   stream at every start, which waits on
+   stream at every start, which needs a fix in the pinned fork tracked by
    [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694). Until then, tell users to
    move a share by restoring it from its backup words onto a new signer.
 5. **Stay safe against a bad app.** The signer never relies on the app for its own safety. It
@@ -45,7 +52,10 @@ A signer that breaks one of these rules can lose its user's funds.
 6. **Seal the state.** The signer encrypts its shares at rest. Call the secret that unlocks them a
    device password, never a passphrase, because people read "passphrase" as a BIP39 25th word. A
    device password changes no keys and isn't part of any backup.
-7. **Make a new signer after an erase.** An erased signer starts again with a new device secret,
+7. **Review memory before code.** Every component touching key material needs a reviewed
+   Secrets in memory section in its design before implementation. Account for copies in the UI,
+   platform bridges, renderers and error paths as well as the core.
+8. **Make a new signer after an erase.** An erased signer starts again with a new device secret,
    and so with a new device id. Nothing about the old signer carries over to the new device id.
 
 The app has a duty too. It randomizes every signing session, so a signer can't leak its share
@@ -152,13 +162,13 @@ The three parts each have a contract.
 checks `Session::connected` and `Session::name` for its home screen, and calls `Session::erase`
 when a step returns `StepOutcome::Erase`.
 
-This repository has three signers built this way, and each one shows a different part.
+The retained serial implementations show different parts of the shared core.
 
 - [`signer-desktop`](../crates/signer-desktop) is the smallest. It runs in a terminal over a
   pseudo-terminal.
-- [`signer-pi`](../crates/signer-pi) draws on a small screen and reads buttons, binds its state to
+- The parked [`signer-pi`](../crates/signer-pi) draws on a small screen and reads buttons, binds its state to
   the board, and serves the app as a USB gadget.
-- [`signer-laptop`](../crates/signer-laptop) runs the session on a thread of its own in a window,
+- The parked [`signer-laptop`](../crates/signer-laptop) runs the session on a thread of its own in a window,
   over a serial cable whose port the user can change.
 
 ## Scratch
@@ -190,7 +200,7 @@ revision as `frostsnap_comms`.
   (`tests/common/ui.rs`).
 - **Nonce safety.** `crates/signer-core/tests/nonce_safety.rs` checks that a crash between
   saving a nonce slot and sending the share is safe, and that making nonces never stops the
-  signer hearing the app. Two ignored tests show the rollback problem that waits on frostsnap#694.
+  signer hearing the app. Two ignored tests show the rollback problem tracked by frostsnap#694.
   `cargo test -p signer-core -- --ignored` runs them, and they fail.
 - **The app's side.** The app's own tests for signers from other manufacturers are
   `frostsnap_coordinator/tests/third_party_signer.rs` on the protocol branch.

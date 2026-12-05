@@ -204,7 +204,7 @@ A name excludes transient status when a separate value or state can carry the ch
 This rule prevents a focused signer tile from acquiring a new name after every transport update.
 
 Descriptions carry transport, instructions and limitations. A signer tile can retain the name
-`Signer 2, Office Pi` while its value changes from `Waiting` to `Signed`.
+`Signer 2, Office Phone` while its value changes from `Waiting` to `Signed`.
 
 ### Values
 
@@ -290,7 +290,7 @@ No empty pixel region substitutes for a table state.
 
 A signer tile is a `Group` containing a signer selection check box, transport text, state text and
 any genuine action buttons. `Plug in` and `Waiting` are status text rather than disabled buttons.
-`Show QR for Office Pi` is a button when QR export is available.
+`Show QR for Office Phone` is a button when QR export is available.
 
 The tile's Signed description states that the wallet received a signature response. The description
 never claims that the wallet observed the signer's screen or the signer's intention.
@@ -317,7 +317,7 @@ blocking errors, wrong-network data and security warnings.
 Announcements use fixed wallet templates with sanitized arguments. Transport code, Nostr events and
 imported files cannot supply an arbitrary announcement string.
 
-A signer transition produces speech such as `Signer 2, Office Pi, is now Signed. Three of five
+A signer transition produces speech such as `Signer 2, Office Phone, is now Signed. Three of five
 selected signers have returned signature responses. Two more responses are required.` The same
 transition updates the tile value and status history without moving focus.
 
@@ -756,7 +756,7 @@ wallet network and hardware signers. Every transport enabled in that release ent
 - VoiceOver testing includes table interaction, text editing, secure password entry, IME composition
   and announcement behaviour on the oldest and newest supported macOS releases.
 - Orca testing includes object navigation, flat review, table cell commands, live regions and laptop
-  and desktop keyboard layouts on the supported Linux desktops and Raspberry Pi OS through XWayland.
+  and desktop keyboard layouts on supported Linux desktops, including XWayland sessions.
 - A braille display check covers names, values, focus and signer states when release hardware
   includes a display.
 
@@ -782,7 +782,7 @@ real protocol lands. An inaccessible widget cannot merge with a deferred accessi
 A small AT-SPI registration and object-navigation spike validates the Linux design before phase 2.
 The spike does not replace the complete Linux bridge.
 
-**Phase 6.** The full Linux bridge lands with the X11 port and Raspberry Pi build. It registers on
+**Phase 6.** The full Linux bridge lands with the X11 port, without a Pi build. It registers on
 the accessibility bus and implements the required Accessible, Component, Action, Value, Text,
 EditableText, Table, TableCell and Selection interfaces.
 
@@ -816,7 +816,7 @@ accessibility does not delay the macOS and Linux 1.0 release unless the platform
    1.0 still needs a fixed list of supported scripts, languages and the minimum macOS version.
 4. **Linux.** AT-SPI and Orca behaviour varies across distributions, desktops and XWayland sessions.
    A single generic Linux claim would hide failures. The project needs a small support matrix naming
-   specific distributions, desktop versions and Raspberry Pi OS releases.
+   specific distributions, desktop versions and XWayland sessions.
 5. **Unicode.** Control escaping cannot prevent lookalike signer names or labels. Full identifiers
    and code-point inspection reduce ambiguity without solving every spoof. Whether signer nicknames
    remain arbitrary Unicode or pair with a restricted local alias alongside the original label

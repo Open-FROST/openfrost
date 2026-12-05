@@ -18,21 +18,31 @@ it privately.
 
 ## Scope
 
-- **The signers.** The scope covers `signer-pi`, `signer-laptop` and `signer-desktop`. The desktop
-  signer is for development only, but a flaw in it can show a flaw in the code it shares with the
-  other signers.
+- **The signers.** The reference direction is Android and iPhone apps sharing `signer-core`,
+  with hardware protection and QR-only wallet exchange. The phone apps are planned. The scope
+  includes their shared core and any phone implementation as it lands. The retained `signer-pi`
+  and `signer-laptop` are parked, with no further work planned and no recommendation for real
+  funds. `signer-desktop` remains for development only. Reports about retained code can still
+  expose flaws in the shared core.
 - **signer-core.** The scope covers the protocol session, the flows, the sealed state directory and
   the device PRF.
 - **The Pi setup files.** The scope covers everything in `pi/`, which turns Raspberry Pi OS into a
   signer, and `scripts/build-pi.sh`.
 
-The Frostsnap app, Frostsnap firmware and the frostsnap crates that OpenFROST depends on
-(`frostsnap_core`, `frostsnap_comms`, `frost_backup` and `frostsnap_coordinator`) belong to
-Frostsnap, and follow
-[Frostsnap's security policy](https://github.com/frostsnap/frostsnap/blob/master/SECURITY.md). If a
-problem crosses both projects, report it to each project.
+OpenFROST's pinned fork of `frostsnap_core`, `frostsnap_comms`, `frost_backup` and
+`frostsnap_coordinator` is in scope. Fixes, including secret wiping, go openly into that fork
+after coordinated disclosure. OpenFROST no longer plans upstream changes to Frostsnap.
+Frostsnap's app, firmware and upstream crates follow
+[Frostsnap's security policy](https://github.com/frostsnap/frostsnap/blob/master/SECURITY.md).
+If a vulnerability affects both projects, report the problem to each project.
 
-The limitations in [doc/roadmap.md](doc/roadmap.md#limitations) are known already. The main one is
+The [phone design](doc/design/phone-signer.md#secrets-in-memory) describes the proposed protections
+and limits. StrongBox and iPhone receive Strong assurance, and TrustZone-only Android receives
+Standard. These levels describe hardware protection at rest, not immunity to a compromised OS.
+Every component touching key material needs a reviewed Secrets in memory design before code.
+
+The limitations in [the roadmap](doc/roadmap.md#limitations) and its
+[Parked section](doc/roadmap.md#parked) are known already. The main one is
 that a signer started from restored or copied state can reuse a nonce until
-[frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) is fixed. A new way to reach one
-of them is still worth a report.
+the problem tracked by [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) is fixed
+in the pinned fork. A new way to trigger a known limitation is still worth a report.

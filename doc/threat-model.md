@@ -14,7 +14,20 @@ So **no single manufacturer should run on *t* or more of your signers.**
 
 A threshold protects you when signers fail independently. Signers from one manufacturer don't fail independently, because they share the same firmware, the same update signing key and the same supply chain. One problem reaches all of them at the same moment.
 
-Today, every signer that works with a Frostsnap wallet is a Frostsnap device, so every Frostsnap wallet has a single manufacturer. If that manufacturer were ever compromised, every wallet's whole stack would be exposed at once. This isn't about Frostsnap in particular. The same applies to every manufacturer, including the OpenFROST reference signer. OpenFROST exists so that no wallet has to depend on one manufacturer.
+OpenFROST's planned reference signers are Android and iPhone apps on one shared Rust core. A
+compromised release of that app could reach every phone running the release, even across different
+phone brands. StrongBox, TrustZone and the Secure Enclave protect stored keys, but they do not
+remove shared software risk. OpenFROST exists so that a wallet can mix independent signers.
+
+The [phone design](design/phone-signer.md) shows Strong assurance for StrongBox and iPhone, and
+Standard for TrustZone-only Android. These levels describe hardware protection at rest. An
+exploited OS can read an unsealed share in memory. A Pixel with GrapheneOS is the recommended
+maximum-security setup, and a threshold still needs independent shares.
+
+The Pi and laptop signers are parked and are not recommended for real funds. A Pi's stolen SD
+card can be attacked offline because the Pi has no security chip. Adding a chip required custom
+hardware. The laptop's GUI library copies secrets it can't wipe. Their retained code and tests
+do not establish the phone design's planned protections.
 
 ## Mixing
 
@@ -27,7 +40,7 @@ The table leads to three rules.
 
 - **Theft.** Keep every manufacturer on fewer than *t* of your signers.
 - **Lockout.** A manufacturer on *n − t + 1* or more of your signers can refuse to sign. It can lock your funds or hold them to ransom. Avoid that risk too, where your choice of signers gives you room.
-- **Software.** A software signer counts as a manufacturer. On a computer you trust, it adds one more independent manufacturer to the mix.
+- **Software.** A software signer counts as a manufacturer. Several phones running the same signer app count as the same software manufacturer.
 
 ## Attackers
 

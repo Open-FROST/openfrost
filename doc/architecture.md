@@ -1,9 +1,26 @@
 # Architecture
 
-OpenFROST's reference signer is a FROST signer that speaks the Frostsnap Signer Protocol v1. All
-FROST, nonce and wallet-key logic comes from `frostsnap_core`. This repository adds the parts a
-signer needs around it, including the device keypair's derivation and the sealing of the state
-directory.
+OpenFROST is building a desktop wallet and reference phone signers for Android and iPhone. Both
+phone apps share the Rust `signer-core` and communicate with OpenFROST Wallet only through
+animated QR codes. Android protects sealed shares with StrongBox or TrustZone, and iPhone uses
+the Secure Enclave. [The phone design](design/phone-signer.md) defines Strong and Standard
+assurance and the reviewed memory boundary required before implementation.
+
+All FROST, nonce and wallet-key logic stays in `frostsnap_core`. Fixes to that crate and
+`frost_backup` go openly into the pinned OpenFROST fork, including secret wiping. No upstream
+Frostsnap changes are planned. Signer Protocol v1 and the Nostr spec stay unchanged.
+
+## Phones
+
+The planned path is OpenFROST Wallet, animated `ur:frost-envelope` QR, the shared QR decoder,
+phase 8b's offline exchange, `Flows`, and `frostsnap_core`. A native Android or iOS screen handles
+user confirmation through a narrow Rust bridge. The security chip gates unsealing, and Rust
+holds the share in memory while signing. Every nonce mutation must reach sealed storage before
+a signature share leaves the phone.
+
+Phase 8c's codec moves into the planned `signer-qr` crate for both phone apps. These bridges,
+hardware sealing and phone apps are planned work, not crates present in this checkout. The
+current crates and serial path below remain available for tests and experiments.
 
 ## Crates
 
@@ -11,12 +28,14 @@ directory.
 | ---------------- | -------------------- | ----------------------------------------------------------- |
 | `signer-core`    | library              | The signer's protocol, flows and encrypted storage          |
 | `signer-desktop` | library and binary   | A development signer on a computer, over a pseudo-terminal  |
-| `signer-pi`      | library and binary   | The Raspberry Pi signer, with the bonnet and the USB gadget |
-| `signer-laptop`  | library and binary   | The offline laptop signer, in a window, over a serial cable |
+| `signer-pi`      | library and binary   | The parked Pi signer retains its bonnet and USB gadget support. |
+| `signer-laptop`  | library and binary   | The parked laptop signer retains its window and serial cable. |
 
 Each signer's binary is a thin `main.rs` over its library, so the tests can reach every part.
 
 ## Flow
+
+This is the existing serial path for the development signer and the parked signers.
 
 ```text
 Frostsnap app ── bytes ──▶ Transport ──▶ Session ──▶ Flows ──▶ Signer ──▶ FrostSigner (frostsnap_core)
@@ -46,11 +65,14 @@ Frostsnap app ── bytes ──▶ Transport ──▶ Session ──▶ Flows
 - `Binding` is what the state is sealed to besides the device password. On a Pi, it is the
   board's serial number.
 
-On the Pi, `signer-pi` adds `PiUi` (the `SignerUi` for the bonnet), `SerialLink` (the USB
+The Pi and laptop signers remain built and tested, but no more work is planned on either signer,
+and neither is recommended for real funds.
+
+On the parked Pi, `signer-pi` adds `PiUi` (the `SignerUi` for the bonnet), `SerialLink` (the USB
 gadget's `/dev/ttyGS0` as a `Transport`), and two hardware traits, `Display` and `Buttons`, so
 everything else runs on a host in tests. `pi/` turns Raspberry Pi OS Lite into a signer.
 
-On a laptop, `signer-laptop` runs the same `Session` on a thread of its own, over a `Cable`. The
+On a laptop, the parked `signer-laptop` runs the same `Session` on a thread of its own, over a `Cable`. The
 cable is the laptop's end of two cross-wired USB-serial adapters, and the user can change its port
 while the session runs. The laptop's `SignerUi` puts each prompt up in shared `Prompts`, which the
 egui window draws and answers.

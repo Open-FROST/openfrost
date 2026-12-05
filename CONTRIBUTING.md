@@ -7,7 +7,7 @@ before it can merge. To report a vulnerability, follow [SECURITY.md](SECURITY.md
 
 You need Rust on macOS or Linux. `rust-toolchain.toml` pins the version, so `rustup` installs it on
 the first build. [doc/setup.md](doc/setup.md) has the details, including how to build the Pi
-signer and how to check the Linux build from a Mac.
+signer, which is parked and not recommended for real funds, and how to check the Linux build from a Mac.
 
 These commands build, test and lint the workspace. Run all of them before you open a pull request.
 
@@ -27,7 +27,8 @@ reach the network. A change to the wallet also needs `wallet/check.sh` to pass.
 [wallet/README.md](wallet/README.md) explains the checks and the steps that bring in a new crate.
 
 The two ignored tests in `crates/signer-core/tests/nonce_safety.rs` fail until
-[frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) is fixed.
+the rollback problem tracked by [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)
+is fixed in the pinned fork.
 `cargo test --workspace -- --ignored` runs those two tests.
 
 The Pi signer's tests compare 16 of its screens with PNGs in `crates/signer-pi/tests/screens/`.
@@ -48,6 +49,9 @@ UPDATE_SCREENS=1 cargo test -p signer-pi --test screens
 - **FROST code.** Every FROST, nonce and wallet-key step stays in `frostsnap_core`. This
   repository adds only what a signer needs around it, such as its link, its screens and its sealed
   state.
+- **Secrets in memory.** Any component that touches key material needs a reviewed "Secrets in
+  memory" section in its design before code. Name each secret, where copies can live, how long
+  they live, how they are wiped, and the limits of those protections.
 - **Security rules.** A change keeps the rules in
   [the signer-core README](crates/signer-core/README.md#security-rules). A signer shows the user
   what it is about to do before it acts, saves nonce state before a share leaves, and never uses a
