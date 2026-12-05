@@ -1,5 +1,6 @@
 //! This module defines [`A11yEvent`], [`A11yError`], [`A11yBuilder`] and readable snapshot dumps.
 
+use std::collections::HashSet;
 use std::fmt::{self, Write};
 
 use crate::access::{A11yNode, A11ySnapshot};
@@ -167,7 +168,8 @@ impl<'a> A11yBuilder<'a> {
 
     /// `add_leaf` inserts a semantic leaf node attached to the current parent.
     pub fn add_leaf(&mut self, mut node: A11yNode) -> NodeId {
-        let id = node.id;
+        let id = self.id_map.resolve_for_build(node.id);
+        node.id = id;
         let parent = self.parent_stack.last().copied();
         node.parent = parent;
         if node.clip.is_none() {
@@ -193,7 +195,8 @@ impl<'a> A11yBuilder<'a> {
 
     /// `node_mut` looks up a previously added node by `id` for relation updates.
     pub fn node_mut(&mut self, id: NodeId) -> Option<&mut A11yNode> {
-        self.nodes.iter_mut().find(|node| node.id == id)
+        let live = self.id_map.resolve_live(id);
+        self.nodes.iter_mut().find(|node| node.id == live)
     }
 
     pub(crate) fn finish(self) -> Vec<A11yNode> {
@@ -216,11 +219,21 @@ pub(crate) fn dump_snapshot(snapshot: &A11ySnapshot) -> String {
         let _ = write!(out, " active=#{}", active.raw());
     }
     out.push('\n');
-    dump_node(snapshot, snapshot.root, 0, &mut out);
+    let mut visited = HashSet::new();
+    dump_node(snapshot, snapshot.root, 0, &mut visited, &mut out);
     out
 }
 
-fn dump_node(snapshot: &A11ySnapshot, id: NodeId, depth: usize, out: &mut String) {
+fn dump_node(
+    snapshot: &A11ySnapshot,
+    id: NodeId,
+    depth: usize,
+    visited: &mut HashSet<NodeId>,
+    out: &mut String,
+) {
+    if !visited.insert(id) {
+        return;
+    }
     let Some(node) = snapshot.node(id) else {
         return;
     };
@@ -241,7 +254,7 @@ fn dump_node(snapshot: &A11ySnapshot, id: NodeId, depth: usize, out: &mut String
     append_list(out, "actions", &node.actions.standard_names());
     out.push('\n');
     for &child in &node.children {
-        dump_node(snapshot, child, depth + 1, out);
+        dump_node(snapshot, child, depth + 1, visited, out);
     }
 }
 

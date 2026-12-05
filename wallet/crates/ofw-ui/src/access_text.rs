@@ -59,6 +59,26 @@ impl Relations {
         }
         all
     }
+
+    pub(crate) fn remap(&mut self, map: impl Fn(NodeId) -> NodeId) {
+        for list in [
+            &mut self.labelled_by,
+            &mut self.described_by,
+            &mut self.controls,
+            &mut self.owns,
+            &mut self.flows_to,
+            &mut self.headers,
+            &mut self.error_message,
+            &mut self.details,
+        ] {
+            for id in list.iter_mut() {
+                *id = map(*id);
+            }
+        }
+        if let Some(active) = &mut self.active_descendant {
+            *active = map(*active);
+        }
+    }
 }
 
 /// `TextAttributeRun` annotates a Unicode scalar range inside a text node with toolkit attributes.

@@ -4,13 +4,10 @@
 use std::collections::HashSet;
 
 use crate::access::{
-    A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap, Role,
-    States,
+    A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap, Role, States,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
-
-const WINDOW_KEY: &str = "window";
 
 pub(crate) fn build_raw_snapshot(
     root: &dyn Widget,
@@ -22,6 +19,9 @@ pub(crate) fn build_raw_snapshot(
     let mut builder = A11yBuilder::new(id_map);
     let _ = root.build_a11y(&mut builder);
     let mut nodes = builder.finish();
+    for node in &mut nodes {
+        node.relations.remap(|id| id_map.resolve_live(id));
+    }
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
     apply_modal_isolation(&mut nodes);
     strip_blocked_actions(&mut nodes);
@@ -46,10 +46,16 @@ fn ensure_window_root(
         .filter(|node| node.parent.is_none())
         .map(|node| node.id)
         .collect();
-    if top_level.len() == 1 && nodes.first().is_some_and(|n| n.role == Role::Window) {
+    if top_level.len() == 1
+        && nodes
+            .iter()
+            .find(|n| n.id == top_level[0])
+            .is_some_and(|n| n.role == Role::Window)
+    {
         return top_level[0];
     }
-    let win_id = id_map.id_for_key(A11yKey::widget(WINDOW_KEY));
+    let used: HashSet<NodeId> = nodes.iter().map(|node| node.id).collect();
+    let win_id = id_map.window_root_id(&used);
     let mut window = A11yNode::new(
         win_id,
         Role::Window,

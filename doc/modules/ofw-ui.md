@@ -78,8 +78,11 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. When a node leaves the tree, `App` emits
   `A11yEvent::Destroyed` and reserves the retired identifier until `App::release_destroyed_a11y`
-  confirms bridge cleanup. `NodeId::next` allocates monotonic dynamic IDs from a separate high
-  range so dynamic IDs never collide with persistent map IDs.
+  confirms bridge cleanup. Once released, returning the same key reclaims the same `NodeId`, while
+  reappearing cached widgets before release receive a fresh alias so retired numbers are never
+  published again. `NodeId::next` allocates monotonic dynamic IDs from a separate high range so
+  dynamic IDs never collide with persistent map IDs. `App::id_for_key`, `EventCx::id_for_key`,
+  `App::set_root` and `App::update_root` keep widget rebuilds synchronized with the identifier map.
 - **Schema.** `A11yNode` exposes all 34 `Role` variants, the 18-bit `States` set, 13 standard
   actions plus `CustomAction`, all nine `Relations` links, `A11yValue` (using exact `i64` units
   for Bitcoin amounts and `"Unknown"` for unknown numbers), `TextInfo` with Unicode scalar offsets

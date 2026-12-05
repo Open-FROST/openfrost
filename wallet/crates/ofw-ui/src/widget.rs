@@ -3,7 +3,8 @@
 use ofw_font::layout_line;
 
 use crate::access::{
-    A11yAction, A11yBuilder, A11yEvent, A11yResult, A11yValue, Announcement, NodeId,
+    A11yAction, A11yBuilder, A11yEvent, A11yKey, A11yResult, A11yValue, Announcement, NodeId,
+    NodeIdMap,
 };
 use crate::event::{AppEffect, Cursor, Event, Handled, MenuSpec};
 use crate::geometry::{Point, Rect, Size};
@@ -120,8 +121,10 @@ pub(crate) struct EventOutcome {
 pub struct EventCx<'a> {
     theme: &'a Theme,
     fonts: &'a Fonts,
+    id_map: &'a mut NodeIdMap,
     origin: Point,
     focused: Option<NodeId>,
+    focused_raw: Option<NodeId>,
     effects: Vec<AppEffect>,
     a11y_events: Vec<A11yEvent>,
     focus_request: Option<Option<NodeId>>,
@@ -130,12 +133,20 @@ pub struct EventCx<'a> {
 }
 
 impl<'a> EventCx<'a> {
-    pub(crate) fn new(theme: &'a Theme, fonts: &'a Fonts, focused: Option<NodeId>) -> EventCx<'a> {
+    pub(crate) fn new(
+        theme: &'a Theme,
+        fonts: &'a Fonts,
+        id_map: &'a mut NodeIdMap,
+        focused: Option<NodeId>,
+        focused_raw: Option<NodeId>,
+    ) -> EventCx<'a> {
         EventCx {
             theme,
             fonts,
+            id_map,
             origin: Point::ZERO,
             focused,
+            focused_raw,
             effects: Vec::new(),
             a11y_events: Vec::new(),
             focus_request: None,
@@ -154,6 +165,11 @@ impl<'a> EventCx<'a> {
         self.fonts
     }
 
+    /// `id_for_key` returns the persistent [`NodeId`] mapped to `key` in the application's map.
+    pub fn id_for_key(&mut self, key: A11yKey) -> NodeId {
+        self.id_map.id_for_key(key)
+    }
+
     /// `origin` returns the current widget origin in logical window coordinates.
     pub fn origin(&self) -> Point {
         self.origin
@@ -161,7 +177,11 @@ impl<'a> EventCx<'a> {
 
     /// `is_focused` reports whether `id` holds keyboard focus.
     pub fn is_focused(&self, id: NodeId) -> bool {
-        self.focused == Some(id)
+        self.focused == Some(id) || self.focused_raw == Some(id)
+    }
+
+    pub(crate) fn id_map(&self) -> &NodeIdMap {
+        self.id_map
     }
 
     /// `request_redraw` queues an [`AppEffect::Redraw`] effect.

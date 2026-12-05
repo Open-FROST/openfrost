@@ -5,7 +5,7 @@ use ofw_font::GlyphCache;
 use ofw_raster::Canvas;
 
 use crate::access::{
-    A11yAction, A11yEvent, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
+    A11yAction, A11yEvent, A11yKey, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
 };
 use crate::access_diff::diff_snapshots;
 use crate::app_a11y::{
@@ -53,33 +53,37 @@ impl App {
 
     /// `with_id_map` builds an application reusing pre-allocated persistent identifiers in
     /// `id_map`.
-    pub fn with_id_map(root: Box<dyn Widget>, theme: Theme, mut id_map: NodeIdMap) -> App {
+    pub fn with_id_map(mut root: Box<dyn Widget>, theme: Theme, mut id_map: NodeIdMap) -> App {
         reserve_widget_ids(root.as_ref(), &mut id_map);
         let size = Size::new(DEFAULT_WIDTH, DEFAULT_HEIGHT);
-        let snapshot = build_raw_snapshot(
+        let fonts = Fonts::bundled();
+        let mut layout_cx = LayoutCx::new(&theme, &fonts, DEFAULT_SCALE);
+        let _ = root.layout(&mut layout_cx, size);
+        let mut snapshot = build_raw_snapshot(
             root.as_ref(),
             &mut id_map,
             DEFAULT_TITLE,
             size,
             INITIAL_REVISION,
         );
-        let mut app = App {
+        let mut focus = FocusManager::new();
+        let order = collect_focus_order(root.as_ref(), Some(&snapshot), &id_map);
+        let _ = focus.reconcile(&order);
+        apply_focus_to_snapshot(&mut snapshot, focus.current());
+        App {
             root,
             theme,
             title: DEFAULT_TITLE.to_string(),
-            fonts: Fonts::bundled(),
+            fonts,
             glyphs: GlyphCache::new(),
             canvas: allocate_canvas(size, DEFAULT_SCALE),
             size,
             scale: DEFAULT_SCALE,
-            focus: FocusManager::new(),
+            focus,
             id_map,
             snapshot,
             pointer_capture: None,
-        };
-        app.layout_tree();
-        app.snapshot = app.build_current_snapshot(INITIAL_REVISION);
-        app
+        }
     }
 
     /// `with_title` sets the root window accessible name and refreshes the snapshot.
@@ -100,7 +104,15 @@ impl App {
 
     /// `handle` routes one input event through focus and widgets, returning platform effects.
     pub fn handle(&mut self, ev: Event) -> Vec<AppEffect> {
-        let mut cx = EventCx::new(&self.theme, &self.fonts, self.focus.current());
+        let focused_live = self.focus.current();
+        let focused_raw = focused_live.map(|id| self.id_map.raw_widget_id(id));
+        let mut cx = EventCx::new(
+            &self.theme,
+            &self.fonts,
+            &mut self.id_map,
+            focused_live,
+            focused_raw,
+        );
         route_event(
             self.root.as_mut(),
             &mut self.focus,
@@ -128,6 +140,8 @@ impl App {
     /// `render` paints the retained widget tree and active focus ring into the pixel buffer.
     pub fn render(&mut self) -> &Canvas {
         self.canvas.clear(self.theme.surface);
+        let focused_live = self.focus.current();
+        let focused_raw = focused_live.map(|id| self.id_map.raw_widget_id(id));
         let focus_ring = {
             let mut cx = PaintCx::new(
                 &mut self.canvas,
@@ -135,14 +149,13 @@ impl App {
                 &self.fonts,
                 &mut self.glyphs,
                 self.scale,
-                self.focus.current(),
+                focused_live,
+                focused_raw,
             );
             self.root.paint(&mut cx);
             cx.focus_ring()
         };
-        let fallback = self
-            .focus
-            .current()
+        let fallback = focused_live
             .and_then(|id| self.snapshot.node(id))
             .map(|node| (node.bounds, FocusRingStyle::Default));
         if let Some((rect, style)) = focus_ring.or(fallback) {
@@ -170,7 +183,8 @@ impl App {
             .snapshot
             .node(id)
             .map_or(Point::ZERO, |node| node.bounds.origin());
-        let result = self.root.perform_a11y(id, action.clone(), value);
+        let raw_id = self.id_map.raw_widget_id(id);
+        let result = self.root.perform_a11y(raw_id, action.clone(), value);
         if result == A11yResult::Rejected
             || (result == A11yResult::Unsupported && action != A11yAction::Focus)
         {
@@ -186,8 +200,9 @@ impl App {
 
     /// `set_focus` moves focus to `target` when valid, returning true when focus changed.
     pub fn set_focus(&mut self, target: Option<NodeId>) -> bool {
-        let order = collect_focus_order(self.root.as_ref(), Some(&self.snapshot));
-        let changed = self.focus.set(target, &order);
+        let resolved = target.map(|id| self.id_map.resolve_live(id));
+        let order = collect_focus_order(self.root.as_ref(), Some(&self.snapshot), &self.id_map);
+        let changed = self.focus.set(resolved, &order);
         if changed {
             self.publish_a11y(Vec::new());
         }
@@ -199,6 +214,16 @@ impl App {
         for &id in ids {
             self.id_map.release(id);
         }
+    }
+
+    /// `id_for_key` returns the persistent [`NodeId`] mapped to `key` in this application's map.
+    pub fn id_for_key(&mut self, key: A11yKey) -> NodeId {
+        self.id_map.id_for_key(key)
+    }
+
+    /// `id_map` returns a shared reference to the persistent [`NodeIdMap`].
+    pub fn id_map(&self) -> &NodeIdMap {
+        &self.id_map
     }
 
     /// `size` returns the current logical viewport size.
@@ -228,9 +253,32 @@ impl App {
         self.root.as_ref()
     }
 
-    /// `root_mut` returns a mutable reference to the root widget.
-    pub fn root_mut(&mut self) -> &mut dyn Widget {
-        self.root.as_mut()
+    /// `set_root` replaces the root widget, reserves identifiers, lays out and publishes a snapshot.
+    pub fn set_root(&mut self, root: Box<dyn Widget>) {
+        self.root = root;
+        self.sync_tree(None);
+    }
+
+    /// `update_root` mutates the root widget with access to the identifier map, then syncs state.
+    pub fn update_root<R>(&mut self, f: impl FnOnce(&mut dyn Widget, &mut NodeIdMap) -> R) -> R {
+        let out = f(self.root.as_mut(), &mut self.id_map);
+        self.sync_tree(None);
+        out
+    }
+
+    fn sync_tree(&mut self, focus_request: Option<Option<NodeId>>) {
+        reserve_widget_ids(self.root.as_ref(), &mut self.id_map);
+        let mut effects = Vec::new();
+        let mut a11y_events = Vec::new();
+        let mut widget_focus = None;
+        drain_widget_queues(
+            self.root.as_mut(),
+            &mut effects,
+            &mut a11y_events,
+            &mut widget_focus,
+        );
+        self.layout_tree();
+        let _ = self.publish_with_focus(a11y_events, focus_request.or(widget_focus));
     }
 
     fn apply_post_event(&mut self, ev: &Event, out: &EventOutcome) {
@@ -272,9 +320,10 @@ impl App {
         }
         let next_rev = self.snapshot.revision.saturating_add(1);
         let next = self.build_raw_next(next_rev);
-        let order = collect_focus_order(self.root.as_ref(), Some(&next));
+        let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
         if action == A11yAction::Focus {
-            let Some(target) = resolve_a11y_focus_target(id, result, focus_request, &next, &order)
+            let resolved_req = focus_request.map(|t| t.map(|x| self.id_map.resolve_live(x)));
+            let Some(target) = resolve_a11y_focus_target(id, result, resolved_req, &next, &order)
             else {
                 return (A11yResult::Rejected, Vec::new());
             };
@@ -297,7 +346,7 @@ impl App {
 
     fn build_current_snapshot(&mut self, revision: u64) -> A11ySnapshot {
         let mut next = self.build_raw_next(revision);
-        let order = collect_focus_order(self.root.as_ref(), Some(&next));
+        let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
         let _ = self.focus.reconcile(&order);
         apply_focus_to_snapshot(&mut next, self.focus.current());
         next
@@ -314,7 +363,7 @@ impl App {
     ) -> bool {
         let next_rev = self.snapshot.revision.saturating_add(1);
         let next = self.build_raw_next(next_rev);
-        let order = collect_focus_order(self.root.as_ref(), Some(&next));
+        let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
         self.apply_focus_and_publish(next, &order, focus_request, explicit)
     }
 
@@ -325,7 +374,8 @@ impl App {
         focus_request: Option<Option<NodeId>>,
         explicit: Vec<A11yEvent>,
     ) -> bool {
-        let mut focus_changed = focus_request.is_some_and(|target| self.focus.set(target, order));
+        let resolved_req = focus_request.map(|t| t.map(|id| self.id_map.resolve_live(id)));
+        let mut focus_changed = resolved_req.is_some_and(|target| self.focus.set(target, order));
         if self.focus.reconcile(order) {
             focus_changed = true;
         }

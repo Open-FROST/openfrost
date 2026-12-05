@@ -52,6 +52,7 @@ pub struct PaintCx<'a> {
     scale: f32,
     origin: Point,
     focused: Option<NodeId>,
+    focused_raw: Option<NodeId>,
     focus_ring: Option<(Rect, FocusRingStyle)>,
 }
 
@@ -63,6 +64,7 @@ impl<'a> PaintCx<'a> {
         glyphs: &'a mut GlyphCache,
         scale: f32,
         focused: Option<NodeId>,
+        focused_raw: Option<NodeId>,
     ) -> PaintCx<'a> {
         PaintCx {
             canvas,
@@ -72,6 +74,7 @@ impl<'a> PaintCx<'a> {
             scale,
             origin: Point::ZERO,
             focused,
+            focused_raw,
             focus_ring: None,
         }
     }
@@ -98,7 +101,7 @@ impl<'a> PaintCx<'a> {
 
     /// `is_focused` reports whether `id` holds keyboard focus.
     pub fn is_focused(&self, id: NodeId) -> bool {
-        self.focused == Some(id)
+        self.focused == Some(id) || self.focused_raw == Some(id)
     }
 
     /// `fill_rect` fills a rectangle in local logical coordinates.
@@ -160,7 +163,7 @@ impl<'a> PaintCx<'a> {
     pub fn paint_child(&mut self, rect: Rect, child: &dyn Widget) {
         let window_rect = rect.translate(self.origin);
         self.with_origin(rect.origin(), |cx| child.paint(cx));
-        if self.focused == Some(child.id()) && self.focus_ring.is_none() {
+        if self.is_focused(child.id()) && self.focus_ring.is_none() {
             self.focus_ring = Some((window_rect, FocusRingStyle::Default));
         }
     }

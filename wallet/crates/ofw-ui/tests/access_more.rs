@@ -224,8 +224,16 @@ fn persistent_node_ids_survive_reordering_and_delay_retirement() {
     assert_ne!(id1, id2);
     assert_eq!((map.id_for_key(k2), map.id_for_key(k1.clone())), (id2, id1));
     assert!(map.retire(id1) && map.is_retired(id1) && map.pending_release() == vec![id1]);
-    assert_ne!(map.id_for_key(k1), id1);
+    assert_ne!(map.id_for_key(A11yKey::model("tx", 300)), id1);
     assert!(map.release(id1) && !map.is_retired(id1) && map.pending_release().is_empty());
+    assert_eq!(map.id_for_key(k1), id1);
+
+    let mut map2 = NodeIdMap::new();
+    let k_tmp = A11yKey::model("tx", 400);
+    let tmp_id = map2.id_for_key(k_tmp.clone());
+    assert!(map2.retire(tmp_id));
+    assert_ne!(map2.id_for_key(k_tmp), tmp_id);
+    assert!(map2.release(tmp_id));
 
     let mut ids = NodeIdMap::new();
     let list_id = ids.id_for_key(A11yKey::widget("list"));

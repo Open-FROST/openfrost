@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const DYNAMIC_ID_BASE: u64 = 1 << 48;
 /// Persistent map identifiers start at one so zero is never a valid node identifier.
 const FIRST_MAP_ID: u64 = 1;
+const WINDOW_KEY: &str = "window";
 
 static NEXT_DYNAMIC_ID: AtomicU64 = AtomicU64::new(DYNAMIC_ID_BASE);
 
@@ -77,7 +78,12 @@ impl A11yKey {
 pub struct NodeIdMap {
     active: HashMap<A11yKey, NodeId>,
     reverse: HashMap<NodeId, A11yKey>,
-    retired: HashSet<NodeId>,
+    retired: HashMap<NodeId, Option<A11yKey>>,
+    released: HashMap<A11yKey, NodeId>,
+    released_reverse: HashMap<NodeId, A11yKey>,
+    retired_aliases: HashMap<NodeId, NodeId>,
+    alias_reverse: HashMap<NodeId, NodeId>,
+    synthetic_window: Option<NodeId>,
     next_id: u64,
 }
 
@@ -93,15 +99,23 @@ impl NodeIdMap {
         NodeIdMap {
             active: HashMap::new(),
             reverse: HashMap::new(),
-            retired: HashSet::new(),
+            retired: HashMap::new(),
+            released: HashMap::new(),
+            released_reverse: HashMap::new(),
+            retired_aliases: HashMap::new(),
+            alias_reverse: HashMap::new(),
+            synthetic_window: None,
             next_id: FIRST_MAP_ID,
         }
     }
 
-    /// `id_for_key` returns the active [`NodeId`] for `key`, allocating a fresh identifier when
-    /// none is active.
+    /// `id_for_key` returns the stable [`NodeId`] for `key`, reclaiming its released identifier
+    /// when available or allocating a fresh identifier while an older one awaits release.
     pub fn id_for_key(&mut self, key: A11yKey) -> NodeId {
         if let Some(&id) = self.active.get(&key) {
+            return id;
+        }
+        if let Some(id) = self.reclaim_released(&key) {
             return id;
         }
         let id = self.allocate_fresh();
@@ -118,29 +132,53 @@ impl NodeIdMap {
     /// `retire` removes an active identifier and reserves that number until [`NodeIdMap::release`]
     /// confirms bridge cleanup.
     pub fn retire(&mut self, id: NodeId) -> bool {
-        let was_active = if let Some(key) = self.reverse.remove(&id) {
-            self.active.remove(&key);
-            true
-        } else {
-            false
+        if let Some(raw) = self.alias_reverse.remove(&id) {
+            self.retired_aliases.remove(&raw);
+        }
+        let key = self.reverse.remove(&id);
+        let was_active = key
+            .as_ref()
+            .is_some_and(|k| self.active.remove(k).is_some());
+        if let Some(rel_key) = self.released_reverse.remove(&id) {
+            self.released.remove(&rel_key);
+        }
+        let newly_retired = match self.retired.get_mut(&id) {
+            Some(slot) => {
+                if slot.is_none() {
+                    *slot = key;
+                }
+                false
+            }
+            None => {
+                self.retired.insert(id, key);
+                true
+            }
         };
-        let newly_retired = self.retired.insert(id);
         was_active || newly_retired
     }
 
     /// `release` marks a previously retired identifier as released by the platform bridge.
     pub fn release(&mut self, id: NodeId) -> bool {
-        self.retired.remove(&id)
+        let Some(key) = self.retired.remove(&id) else {
+            return false;
+        };
+        if let Some(k) = key {
+            if !self.active.contains_key(&k) && !self.reverse.contains_key(&id) {
+                self.released.insert(k.clone(), id);
+                self.released_reverse.insert(id, k);
+            }
+        }
+        true
     }
 
     /// `is_retired` reports whether `id` is currently retired and awaiting bridge release.
     pub fn is_retired(&self, id: NodeId) -> bool {
-        self.retired.contains(&id)
+        self.retired.contains_key(&id)
     }
 
     /// `pending_release` returns every retired identifier awaiting bridge release, sorted by id.
     pub fn pending_release(&self) -> Vec<NodeId> {
-        let mut ids: Vec<NodeId> = self.retired.iter().copied().collect();
+        let mut ids: Vec<NodeId> = self.retired.keys().copied().collect();
         ids.sort_unstable();
         ids
     }
@@ -151,13 +189,97 @@ impl NodeIdMap {
         }
     }
 
+    pub(crate) fn resolve_for_build(&mut self, raw: NodeId) -> NodeId {
+        if let Some(&alias) = self.retired_aliases.get(&raw) {
+            return alias;
+        }
+        if self.retired.contains_key(&raw) {
+            let fresh = self.allocate_fresh();
+            self.retired_aliases.insert(raw, fresh);
+            self.alias_reverse.insert(fresh, raw);
+            return fresh;
+        }
+        if let Some(key) = self.released_reverse.remove(&raw) {
+            self.released.remove(&key);
+            if !self.active.contains_key(&key) {
+                self.active.insert(key.clone(), raw);
+                self.reverse.insert(raw, key);
+            }
+        }
+        raw
+    }
+
+    pub(crate) fn resolve_live(&self, id: NodeId) -> NodeId {
+        self.retired_aliases.get(&id).copied().unwrap_or(id)
+    }
+
+    pub(crate) fn raw_widget_id(&self, live: NodeId) -> NodeId {
+        self.alias_reverse.get(&live).copied().unwrap_or(live)
+    }
+
+    pub(crate) fn window_root_id(&mut self, used: &HashSet<NodeId>) -> NodeId {
+        if let Some(id) = self.synthetic_window {
+            if !used.contains(&id) && !self.retired.contains_key(&id) {
+                return id;
+            }
+        }
+        let win_key = A11yKey::widget(WINDOW_KEY);
+        let mapped = self
+            .active
+            .get(&win_key)
+            .or_else(|| self.released.get(&win_key))
+            .copied();
+        let id = match mapped {
+            Some(id) if !used.contains(&id) && !self.retired.contains_key(&id) => {
+                self.id_for_key(win_key)
+            }
+            None => {
+                let fresh = self.allocate_uncolliding(used);
+                self.active.insert(win_key.clone(), fresh);
+                self.reverse.insert(fresh, win_key);
+                fresh
+            }
+            Some(_) => self.allocate_uncolliding(used),
+        };
+        self.synthetic_window = Some(id);
+        id
+    }
+
+    fn reclaim_released(&mut self, key: &A11yKey) -> Option<NodeId> {
+        let id = self.released.remove(key)?;
+        self.released_reverse.remove(&id);
+        if self.retired.contains_key(&id) || self.reverse.contains_key(&id) {
+            return None;
+        }
+        self.active.insert(key.clone(), id);
+        self.reverse.insert(id, key.clone());
+        Some(id)
+    }
+
+    fn allocate_uncolliding(&mut self, used: &HashSet<NodeId>) -> NodeId {
+        loop {
+            let candidate = self.allocate_fresh();
+            if !used.contains(&candidate) {
+                return candidate;
+            }
+        }
+    }
+
     fn allocate_fresh(&mut self) -> NodeId {
         loop {
             let candidate = NodeId(self.next_id);
             self.next_id = self.next_id.saturating_add(1);
-            if !self.reverse.contains_key(&candidate) && !self.retired.contains(&candidate) {
+            if !self.is_reserved(candidate) {
                 return candidate;
             }
         }
+    }
+
+    fn is_reserved(&self, id: NodeId) -> bool {
+        self.reverse.contains_key(&id)
+            || self.retired.contains_key(&id)
+            || self.released_reverse.contains_key(&id)
+            || self.alias_reverse.contains_key(&id)
+            || self.synthetic_window == Some(id)
     }
 }

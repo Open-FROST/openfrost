@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use ofw_raster::{stroke_rect, Canvas};
 
-use crate::access::{A11ySnapshot, NodeId, States};
+use crate::access::{A11ySnapshot, NodeId, NodeIdMap, States};
 use crate::geometry::Rect;
 use crate::theme::{FocusRingStyle, Theme, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH};
 use crate::widget::Widget;
@@ -70,10 +70,11 @@ impl FocusManager {
 pub(crate) fn collect_focus_order(
     root: &dyn Widget,
     snapshot: Option<&A11ySnapshot>,
+    id_map: &NodeIdMap,
 ) -> Vec<NodeId> {
     let scope = snapshot.and_then(modal_scope);
     let mut order = Vec::new();
-    walk_focus(root, snapshot, scope.as_ref(), &mut order);
+    walk_focus(root, snapshot, scope.as_ref(), id_map, &mut order);
     order
 }
 
@@ -81,14 +82,15 @@ fn walk_focus(
     widget: &dyn Widget,
     snapshot: Option<&A11ySnapshot>,
     scope: Option<&HashSet<NodeId>>,
+    id_map: &NodeIdMap,
     order: &mut Vec<NodeId>,
 ) {
-    let id = widget.id();
+    let id = id_map.resolve_live(widget.id());
     if widget.focusable() && is_focus_allowed(id, snapshot, scope) && !order.contains(&id) {
         order.push(id);
     }
     for child in widget.children() {
-        walk_focus(child, snapshot, scope, order);
+        walk_focus(child, snapshot, scope, id_map, order);
     }
 }
 

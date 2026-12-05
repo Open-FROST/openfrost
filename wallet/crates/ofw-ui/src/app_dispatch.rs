@@ -66,7 +66,7 @@ pub(crate) fn route_event(
             route_keyboard_event(root, focus, snapshot, cx, ev);
         }
         Event::MouseMove { .. } | Event::MouseUp { .. } if pointer_capture.is_some() => {
-            let target = pointer_capture.unwrap();
+            let target = cx.id_map().resolve_live(pointer_capture.unwrap());
             let origin = snapshot
                 .node(target)
                 .map_or(Point::ZERO, |node| node.bounds.origin());
@@ -113,7 +113,9 @@ fn route_keyboard_event(
 
 fn dispatch_escape(root: &mut dyn Widget, snapshot: &A11ySnapshot, cx: &mut EventCx, ev: &Event) {
     let scope = modal_scope(snapshot);
-    let filter = scope.as_ref().filter(|s| subtree_in_scope(root, s));
+    let filter = scope
+        .as_ref()
+        .filter(|s| subtree_in_scope(root, s, cx.id_map()));
     let _ = dispatch_innermost(root, snapshot, filter, cx, ev);
 }
 
@@ -135,7 +137,7 @@ fn try_tab_focus(
     if mods.ctrl || mods.alt || mods.cmd {
         return false;
     }
-    let order = collect_focus_order(root, Some(snapshot));
+    let order = collect_focus_order(root, Some(snapshot), cx.id_map());
     if focus.advance(&order, mods.shift) {
         cx.request_redraw();
     }
@@ -149,7 +151,7 @@ fn dispatch_focused(
     cx: &mut EventCx,
     ev: &Event,
 ) -> Dispatch {
-    if widget.id() == target {
+    if cx.id_map().resolve_live(widget.id()) == target {
         return from_handled(dispatch_with_origin(widget, snapshot, cx, ev));
     }
     let mut found_unhandled = false;
@@ -175,8 +177,9 @@ fn dispatch_with_origin(
     cx: &mut EventCx,
     ev: &Event,
 ) -> Handled {
+    let live = cx.id_map().resolve_live(widget.id());
     let origin = snapshot
-        .node(widget.id())
+        .node(live)
         .map_or(cx.origin(), |node| node.bounds.origin());
     cx.with_origin(origin, |cx| widget.event(cx, ev))
 }
@@ -195,7 +198,7 @@ fn dispatch_innermost(
     cx: &mut EventCx,
     ev: &Event,
 ) -> Handled {
-    if scope.is_some_and(|allowed| !subtree_in_scope(widget, allowed)) {
+    if scope.is_some_and(|allowed| !subtree_in_scope(widget, allowed, cx.id_map())) {
         return Handled::No;
     }
     for child in widget.children_mut().into_iter().rev() {
@@ -206,14 +209,14 @@ fn dispatch_innermost(
     dispatch_with_origin(widget, snapshot, cx, ev)
 }
 
-fn subtree_in_scope(widget: &dyn Widget, scope: &HashSet<NodeId>) -> bool {
-    if scope.contains(&widget.id()) {
+fn subtree_in_scope(widget: &dyn Widget, scope: &HashSet<NodeId>, id_map: &NodeIdMap) -> bool {
+    if scope.contains(&id_map.resolve_live(widget.id())) {
         return true;
     }
     widget
         .children()
         .into_iter()
-        .any(|child| subtree_in_scope(child, scope))
+        .any(|child| subtree_in_scope(child, scope, id_map))
 }
 
 fn dispatch_captured(
@@ -223,7 +226,7 @@ fn dispatch_captured(
     cx: &mut EventCx,
     ev: &Event,
 ) -> bool {
-    if widget.id() == target {
+    if cx.id_map().resolve_live(widget.id()) == target {
         let _ = cx.dispatch_child(rect, widget, ev);
         return true;
     }
