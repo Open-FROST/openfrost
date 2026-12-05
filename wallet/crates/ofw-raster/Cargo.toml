@@ -8,3 +8,7 @@ repository.workspace = true
 
 [dependencies]
 ofw-secret = { path = "../ofw-secret" }
+
+[dev-dependencies]
+# The unit tests check each coverage buffer's wipe through ofw-secret's test-only drop hook.
+ofw-secret = { path = "../ofw-secret", features = ["drop-hook"] }

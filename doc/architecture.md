@@ -104,8 +104,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **Raster.** `ofw-raster` is the bottom of the wallet's GUI toolkit. It writes the pixel buffer
   as a PNG for the snapshot tests. Every drawing call takes a `Target`. A `Canvas` owns its
   pixels, and a `Surface` borrows a caller's pixels, such as a locked Android bitmap, in RGBA or
-  BGRA order with any stride. A fill wipes its coverage buffer with `ofw-secret`'s volatile wipe
-  when the fill ends.
+  BGRA order with any stride. A fill keeps its coverage buffer in a `Secret`, which wipes the
+  buffer when the fill ends.
 - **Font.** `ofw-font` parses the bundled TrueType faces and draws glyph masks through
   `ofw-raster`. It lays out text left to right with kerning and makes untrusted labels safe to
   display. It lays out secret text from a `Secret` with a glyph cache that it fills once from

@@ -152,11 +152,10 @@ impl Coverage {
     /// with anti-aliasing.
     pub(crate) fn for_each(&self, mut visit: impl FnMut(u32, u32, u8)) {
         for y in 0..self.height {
-            let start = y * self.width;
             let mut sum = 0.0;
-            for x in 0..self.width {
-                sum += f64::from(self.cells.get(start + x));
-                visit(x as u32, y as u32, to_alpha(sum.abs()));
+            for (x, cell) in (0..).zip(self.cells.run(y * self.width, self.width)) {
+                sum += f64::from(cell);
+                visit(x, y as u32, to_alpha(sum.abs()));
             }
         }
     }

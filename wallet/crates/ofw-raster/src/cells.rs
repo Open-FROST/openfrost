@@ -1,10 +1,8 @@
-//! This module keeps a fill's accumulation cells in a buffer of fixed size, wiped with
-//! `ofw_secret::wipe` when the fill ends, on every way out of the fill, a panic included.
-//!
-//! The cells don't sit in an `ofw_secret::Secret`, because a `Secret` wipes itself again as it is
-//! freed. A fill's buffer can reach 256 MiB, and the drop below wipes every byte once already.
+//! This module keeps a fill's accumulation cells in an `ofw_secret::Secret`, so the drop of the
+//! `Secret` wipes the coverage of a shape when the fill ends, on every way out of the fill, a panic
+//! included. That drop is the only wipe, so a buffer of up to 256 MiB is wiped once.
 
-use ofw_secret::wipe;
+use ofw_secret::Secret;
 
 /// Each cell is an `f32`, kept as four bytes in native order.
 pub(crate) const CELL: usize = 4;
@@ -12,38 +10,46 @@ pub(crate) const CELL: usize = 4;
 /// `Cells` holds one `f32` per pixel, each starting at zero. It allocates once, never
 /// reallocates, and has no `Clone` and no `Debug`.
 pub(crate) struct Cells {
-    bytes: Box<[u8]>,
+    bytes: Secret,
 }
 
 impl Cells {
     /// `zeroed` gives `len` cells. The caller keeps `len` within [`crate::MAX_PIXELS`].
     pub(crate) fn zeroed(len: usize) -> Cells {
         Cells {
-            bytes: vec![0; len * CELL].into_boxed_slice(),
+            bytes: Secret::zeroed(len * CELL),
         }
     }
 
     /// `get` gives the cell at `index`.
     pub(crate) fn get(&self, index: usize) -> f32 {
         let mut cell = [0; CELL];
-        cell.copy_from_slice(&self.bytes[index * CELL..][..CELL]);
+        cell.copy_from_slice(&self.bytes.as_bytes()[index * CELL..][..CELL]);
         f32::from_ne_bytes(cell)
+    }
+
+    /// `run` gives `len` cells in order, from the cell at `start`.
+    pub(crate) fn run(&self, start: usize, len: usize) -> impl Iterator<Item = f32> + '_ {
+        let bytes = &self.bytes.as_bytes()[start * CELL..][..len * CELL];
+        bytes
+            .chunks_exact(CELL)
+            .map(|cell| f32::from_ne_bytes([cell[0], cell[1], cell[2], cell[3]]))
     }
 
     /// `add` adds `delta` to the cell at `index`.
     pub(crate) fn add(&mut self, index: usize, delta: f32) {
         let sum = self.get(index) + delta;
-        self.bytes[index * CELL..][..CELL].copy_from_slice(&sum.to_ne_bytes());
+        let cell = &mut self.bytes.as_mut_bytes()[index * CELL..][..CELL];
+        cell.copy_from_slice(&sum.to_ne_bytes());
     }
 }
 
+/// In the unit tests, a drop records the cells and arms the drop hook of the `Secret`, whose own
+/// drop runs next and wipes the cells.
+#[cfg(test)]
 impl Drop for Cells {
     fn drop(&mut self) {
-        #[cfg(test)]
-        let before = crate::wiped::snapshot(&self.bytes);
-        wipe(&mut self.bytes);
-        #[cfg(test)]
-        crate::wiped::record(before, &self.bytes);
+        crate::wiped::watch(&mut self.bytes);
     }
 }
 
@@ -65,16 +71,20 @@ mod tests {
         path
     }
 
-    /// `assert_wiped` checks that one buffer of `len` bytes held coverage and was wiped.
+    /// `assert_wiped` checks that one buffer of `len` bytes held coverage, and that the
+    /// `Secret`'s own drop left every byte of the buffer zero.
     fn assert_wiped(record: &[Wiped], len: usize) {
         assert_eq!(record.len(), 1, "one buffer is wiped");
-        let Wiped { before, after } = &record[0];
-        assert_eq!((before.len(), after.len()), (len, len));
+        let before = &record[0].before;
+        let after = record[0].after();
+        assert_eq!((before.len(), after.bytes.len()), (len, len));
         assert!(
             before.iter().any(|&byte| byte != 0),
             "the buffer held coverage"
         );
-        assert!(after.iter().all(|&byte| byte == 0), "the wipe left a byte");
+        assert_eq!(after.len, 0);
+        let zero = after.bytes.iter().all(|&byte| byte == 0);
+        assert!(zero, "the wipe left a byte");
     }
 
     #[test]

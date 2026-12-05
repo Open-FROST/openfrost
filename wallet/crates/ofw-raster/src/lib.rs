@@ -42,9 +42,9 @@
 //!
 //! # Secrets
 //!
-//! A fill allocates its coverage accumulation buffer once, and wipes the buffer with
-//! `ofw_secret::wipe` when the fill ends, on every way out of the fill, a panic included. So the
-//! shape of a secret glyph or digit stays in no freed memory. [`fill_rect`], [`stroke_rect`] and
+//! A fill keeps its coverage accumulation buffer in an `ofw_secret::Secret`, whose drop wipes the
+//! buffer when the fill ends, on every way out of the fill, a panic included. So the shape of a
+//! secret glyph or digit stays in no freed memory. [`fill_rect`], [`stroke_rect`] and
 //! [`draw_mask`] use no buffer. Three kinds of geometry aren't wiped, because each holds only
 //! numbers the caller passed in plain values. These are a [`Path`], the outline of a rounded
 //! rectangle, which holds the corners and radius of the caller's [`Rect`], and the clip stack,
