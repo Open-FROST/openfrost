@@ -20,6 +20,20 @@ fn releasing_two_generations_of_one_key_keeps_one_record() {
 }
 
 #[test]
+fn a_key_rebuilt_before_each_release_keeps_no_old_records() {
+    let mut map = NodeIdMap::new();
+    let key = A11yKey::model("row", 7);
+    let mut current = map.id_for_key(key.clone());
+    for _ in 0..100 {
+        map.retire(current);
+        let next = map.id_for_key(key.clone());
+        map.release(current);
+        current = next;
+    }
+    assert!(map.released_reverse.is_empty());
+}
+
+#[test]
 fn a_widget_rebuilt_with_its_alias_owns_that_alias() {
     let mut map = NodeIdMap::new();
     let key = A11yKey::widget("send");

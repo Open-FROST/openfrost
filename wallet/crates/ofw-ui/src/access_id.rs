@@ -164,15 +164,18 @@ impl NodeIdMap {
         let Some(k) = key.filter(|_| !self.reverse.contains_key(&id)) else {
             return true;
         };
-        // A key that moved onto an alias stays active there. The released id still remembers
-        // the key, so a cached widget that returns with it later takes the key back.
         if !self.active.contains_key(&k) {
             // Only the newest released id can return through the key, so an older record goes.
             if let Some(older) = self.released.insert(k.clone(), id) {
                 self.released_reverse.remove(&older);
             }
+            self.released_reverse.insert(id, k);
+        } else if self.retired_aliases.get(&id) == self.active.get(&k) {
+            // The key lives on this id's alias, so the cached widget holding this id can still
+            // return and take the key back. A key already rebuilt under an unrelated id needs no
+            // record, which keeps the records bounded.
+            self.released_reverse.insert(id, k);
         }
-        self.released_reverse.insert(id, k);
         true
     }
 
