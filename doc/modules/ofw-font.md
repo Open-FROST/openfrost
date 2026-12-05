@@ -171,7 +171,7 @@ and the wallet's secure text field will draw through the same path.
 - **Drawing.** `SecretRun::draw` draws only into an `ofw_raster::Surface`, such as one over a
   locked Android bitmap. The pixels are secret too, and the surface's owner wipes them after
   use. A `Canvas` keeps its pixels in a buffer that can be cloned and is freed without a wipe, so
-  the type of `draw` rules a canvas out. Each glyph lands on the whole pixel nearest its pen
+  the type of `draw` excludes a canvas. Each glyph lands on the whole pixel nearest its pen
   position, and drawing allocates nothing. A start position that isn't finite draws nothing.
 - **Redaction.** `SecretRun` has no `Clone`, and its `Debug` prints `SecretRun(..)`.
   `SecretTextError` names the rule that failed and holds no part of the text.

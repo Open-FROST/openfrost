@@ -7,13 +7,22 @@ use crate::clip::Bounds;
 /// This is the most weight a blend gives its colour, alpha 255 at coverage 255.
 const FULL_WEIGHT: u32 = 255 * 255;
 
-/// `Target` is a buffer of pixels that the drawing calls draw into. A [`Canvas`](crate::Canvas)
-/// owns its pixels, and a [`Surface`](crate::Surface) borrows a caller's pixels.
+/// `Target` is a buffer of pixels that takes the output of every drawing call. A
+/// [`Canvas`](crate::Canvas) owns its pixels, and a [`Surface`](crate::Surface) borrows a
+/// caller's pixels.
 ///
-/// Only this crate implements `Target`, so every target clips and blends with the same code. Code
-/// outside the crate can't reach a target's pixels through a `Target` bound either, so it can't
-/// write past the clip or into a surface's padding. Each pixel call takes a position that only
-/// this crate can make, so these calls fail to compile.
+/// Only this crate implements `Target`, so every target clips and blends with the same code. This
+/// implementation fails to compile.
+///
+/// ```compile_fail
+/// struct Outside;
+///
+/// impl ofw_raster::Target for Outside {}
+/// ```
+///
+/// Code outside the crate can't reach a target's pixels through a `Target` bound either, so it
+/// can't write past the clip or into a surface's padding. Each pixel call takes a position that
+/// only this crate can make, so these calls fail to compile.
 ///
 /// ```compile_fail
 /// fn poke(target: &mut impl ofw_raster::Target) {
