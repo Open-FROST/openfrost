@@ -48,7 +48,7 @@ fi
 cargo test -p ofw-lockcheck --offline --locked --test allowlist
 
 # ofw-secret's drop-hook feature lets tests read a Secret's buffer after its wipe, so only a
-# [dev-dependencies] entry may turn it on. With resolver 2, a build without dev-dependencies
+# [dev-dependencies] entry may enable the feature. With resolver 2, a build without dev-dependencies
 # resolves its features apart from theirs, and cargo tree over normal and build edges shows the
 # features of that build. This step builds no crate.
 step "Test hooks"

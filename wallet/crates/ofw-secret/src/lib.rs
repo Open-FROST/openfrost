@@ -46,7 +46,7 @@ impl std::error::Error for CapacityError {}
 /// `DropSnapshot` is what a [`Secret`] holds once its drop has wiped it, for a test to check.
 ///
 /// It exists in this crate's tests, and in a build with the `drop-hook` feature, which only tests
-/// turn on.
+/// enable.
 #[cfg(any(test, feature = "drop-hook"))]
 #[derive(Debug, PartialEq, Eq)]
 pub struct DropSnapshot {
@@ -216,10 +216,11 @@ impl Secret {
     }
 
     /// `record_on_drop` asks the drop of this `Secret` to put a [`DropSnapshot`] of the wiped
-    /// buffer in the hook it gives. A test calls it just before the drop and reads the hook after.
+    /// buffer in the hook it gives. A test calls it just before the drop, and reads the hook when
+    /// the drop ends.
     ///
-    /// It exists in this crate's tests, and with the `drop-hook` feature, which only tests turn
-    /// on. The snapshot copies the buffer after the wipe, so a working wipe gives only zeros.
+    /// It exists in this crate's tests, and with the `drop-hook` feature, which only tests
+    /// enable. The snapshot copies the buffer after the wipe, so a working wipe gives only zeros.
     #[cfg(any(test, feature = "drop-hook"))]
     pub fn record_on_drop(&mut self) -> DropHook {
         let hook = std::sync::Arc::new(std::sync::Mutex::new(None));
