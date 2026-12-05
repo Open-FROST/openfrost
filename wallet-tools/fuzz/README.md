@@ -26,10 +26,15 @@ looking at the repository root.
 cargo +nightly fuzz list --fuzz-dir .
 cargo +nightly fuzz run --fuzz-dir . base64_decode -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . hex_decode -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . json_parse -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . http_response -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . ws_frames -- -max_total_time=60
 ```
 
 `cargo-fuzz` writes its build files, corpora and crash artifacts into `target/`, `corpus/` and
-`artifacts/`, which `.gitignore` ignores.
+`artifacts/`, which `.gitignore` ignores. An empty corpus starts from random bytes, so placing a
+few sample HTTP responses in `corpus/http_response/` helps `http_response` reach header and
+chunked body parsing quickly.
 
 ## Check
 
@@ -47,14 +52,6 @@ cargo +nightly fuzz check --fuzz-dir .
 | --- | --- | --- |
 | [`base64_decode`](fuzz_targets/base64_decode.rs) | `ofw-codec` | The target feeds arbitrary UTF-8 to `base64::decode`, checks that decoding never panics, checks the output length bound, checks canonical round-trip on accepted text and checks the error order. |
 | [`hex_decode`](fuzz_targets/hex_decode.rs) | `ofw-codec` | The target feeds arbitrary UTF-8 to `hex::decode`, checks that decoding never panics, checks the halved output length, checks case-insensitive round-trip and checks invalid characters before odd length. |
-
-## Planned
-
-These phase 0 targets land once their crates merge into `wallet/crates/`. Each target gets a file
-in `fuzz_targets/`, a `[[bin]]` entry and a path dependency in `Cargo.toml`.
-
-| Target | Crate | Plan |
-| --- | --- | --- |
-| `json_parse` | `ofw-json` | The target will feed arbitrary bytes to `ofw_json::parse` with default limits, check that parsing never panics and check that printing then parsing round-trips every accepted value. |
-| `http_response` | `ofw-http` | The target will feed arbitrary bytes as a response stream to the HTTP/1.1 parser with default limits and check that parsing never panics. |
-| `ws_frames` | `ofw-ws` | The target will feed arbitrary bytes as server frames to the WebSocket reader with default limits and check that reading never panics. |
+| [`json_parse`](fuzz_targets/json_parse.rs) | `ofw-json` | The target feeds arbitrary bytes to `ofw_json::parse` with default limits, checks that parsing never panics, checks every error offset and checks that printing then parsing round-trips every accepted value. |
+| [`http_response`](fuzz_targets/http_response.rs) | `ofw-http` | The target feeds arbitrary bytes as a server response to a fixed `GET` through `ofw_http::exchange` with default limits, checks that parsing never panics or reads past the given bytes and checks that every accepted response stays within the limits. |
+| [`ws_frames`](fuzz_targets/ws_frames.rs) | `ofw-ws` | The target feeds arbitrary bytes as server frames after a valid handshake through `ofw_ws::WebSocket` with default limits, reads messages until an error and checks that reading never panics, stops reading once its input ends and keeps every message within the limits. |
