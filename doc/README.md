@@ -38,6 +38,10 @@ These docs are for wallet developers who want to coordinate FROST signers.
 - [protocol.md](protocol.md) is the protocol such a wallet would speak.
 - [design/wallet.md](design/wallet.md) is the design of OpenFROST Wallet, the reference desktop
   wallet that coordinates signers from any manufacturer.
+- [protocol/nostr-coordination.md](protocol/nostr-coordination.md) is Draft 0.1 of the Nostr
+  Coordination Protocol. Coordinators in different places use it to run keygen, signing and
+  recovery for one wallet over Nostr relays, and it stays wire-compatible with Frostsnap's
+  implementation. [protocol/vectors/](protocol/vectors/README.md) holds its wire vectors.
 
 ## Design
 
