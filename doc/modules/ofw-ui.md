@@ -105,7 +105,10 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   `CompositionCommitted` only while it handles `Event::ImeCommit`, because a cleared marked range
   alone can't tell a commit from a cancel that restores the replaced text.
   `A11ySnapshot::validate` checks links, cycles, relations, custom action names, disabled and
-  inaccessible action stripping, focus consistency and range bounds. `A11ySnapshot::to_json`
+  inaccessible action stripping, focus consistency and range bounds. The snapshot's
+  `active_descendant` must equal the focused node's relation whenever that relation is eligible.
+  Before it publishes, `App` drops relation targets missing from the tree, a node's own ancestors
+  in `owns` and an active descendant outside its container. `A11ySnapshot::to_json`
   writes canonical indented JSON, and `A11ySnapshot::dump` prints a concise indented tree.
 - **Secure fields.** `App` publishes a `SecureTextField` node without `value` or `text`, and drops
   explicit text and composition events that name one. Caret and selection events stay, because

@@ -79,6 +79,22 @@ impl Relations {
             *active = map(*active);
         }
     }
+
+    pub(crate) fn retain(&mut self, keep: impl Fn(NodeId) -> bool) {
+        for list in [
+            &mut self.labelled_by,
+            &mut self.described_by,
+            &mut self.controls,
+            &mut self.owns,
+            &mut self.flows_to,
+            &mut self.headers,
+            &mut self.error_message,
+            &mut self.details,
+        ] {
+            list.retain(|id| keep(*id));
+        }
+        self.active_descendant = self.active_descendant.filter(|id| keep(*id));
+    }
 }
 
 /// `TextAttributeRun` annotates a Unicode scalar range inside a text node with toolkit attributes.

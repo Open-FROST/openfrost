@@ -7,7 +7,7 @@ use crate::access::{
     A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap,
     Role, States,
 };
-use crate::access_validate::is_descendant_or_owned;
+use crate::access_validate::{ancestors, eligible_active, is_descendant_or_owned};
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
 
@@ -25,6 +25,7 @@ pub(crate) fn build_raw_snapshot(
         node.relations.remap(|id| id_map.resolve_live(id));
     }
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
+    prune_relations(&mut nodes);
     apply_modal_isolation(&mut nodes);
     strip_blocked_actions(&mut nodes);
     strip_secure_contents(&mut nodes);
@@ -71,6 +72,36 @@ fn ensure_window_root(
     }
     nodes.insert(0, window);
     win_id
+}
+
+/// `prune_relations` drops relation targets a bridge couldn't resolve. These are targets missing
+/// from the tree, a node's own ancestors in `owns`, and an active descendant outside its
+/// container. The published tree then passes its own validator, and each node's active
+/// descendant agrees with the snapshot's.
+fn prune_relations(nodes: &mut [A11yNode]) {
+    let present: HashSet<NodeId> = nodes.iter().map(|n| n.id).collect();
+    for node in nodes.iter_mut() {
+        node.relations.retain(|id| present.contains(&id));
+    }
+    let index: HashMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
+    let fixes: Vec<(HashSet<NodeId>, bool)> = nodes
+        .iter()
+        .map(|n| {
+            let mut above = ancestors(n.id, &index);
+            above.insert(n.id);
+            let stray = n
+                .relations
+                .active_descendant
+                .is_some_and(|a| !is_descendant_or_owned(n.id, a, &index));
+            (above, stray)
+        })
+        .collect();
+    for (node, (above, stray)) in nodes.iter_mut().zip(fixes) {
+        node.relations.owns.retain(|id| !above.contains(id));
+        if stray {
+            node.relations.active_descendant = None;
+        }
+    }
 }
 
 fn apply_modal_isolation(nodes: &mut [A11yNode]) {
@@ -167,13 +198,7 @@ pub(crate) fn apply_focus_to_snapshot(snapshot: &mut A11ySnapshot, focus: Option
     });
     snapshot.focus = valid_focus;
     let index: HashMap<NodeId, &A11yNode> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
-    snapshot.active_descendant = valid_focus.and_then(|focus_id| {
-        let active_id = index.get(&focus_id)?.relations.active_descendant?;
-        let active = index.get(&active_id)?;
-        (!active.states.contains(States::INACCESSIBLE)
-            && is_descendant_or_owned(focus_id, active_id, &index))
-        .then_some(active_id)
-    });
+    snapshot.active_descendant = valid_focus.and_then(|focus_id| eligible_active(focus_id, &index));
     if let Some(id) = valid_focus {
         if let Some(node) = snapshot.nodes.iter_mut().find(|n| n.id == id) {
             node.states.insert(States::FOCUSED);

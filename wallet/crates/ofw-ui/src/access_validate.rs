@@ -20,29 +20,59 @@ pub(crate) fn validate_snapshot(snapshot: &A11ySnapshot) -> Result<(), A11yError
     check_focus_and_active(snapshot, &index)
 }
 
+/// `is_descendant_or_owned` reports whether `target_id` sits below `container_id`, either in the
+/// tree or below a node the container owns. Owning the container's own ancestor confers nothing,
+/// since that would make the whole tree the container's.
 pub(crate) fn is_descendant_or_owned(
     container_id: NodeId,
     target_id: NodeId,
     index: &HashMap<NodeId, &A11yNode>,
 ) -> bool {
-    if container_id == target_id {
-        return false;
-    }
     let Some(container) = index.get(&container_id) else {
         return false;
     };
+    let above = ancestors(container_id, index);
+    if container_id == target_id || above.contains(&target_id) {
+        return false;
+    }
     let mut visited = HashSet::new();
     let mut cursor = Some(target_id);
     while let Some(id) = cursor {
         if !visited.insert(id) {
             return false;
         }
-        if id == container_id || container.relations.owns.contains(&id) {
+        let owned = container.relations.owns.contains(&id) && !above.contains(&id);
+        if id == container_id || owned {
             return true;
         }
         cursor = index.get(&id).and_then(|node| node.parent);
     }
     false
+}
+
+pub(crate) fn ancestors(id: NodeId, index: &HashMap<NodeId, &A11yNode>) -> HashSet<NodeId> {
+    let mut found = HashSet::new();
+    let mut cursor = index.get(&id).and_then(|node| node.parent);
+    while let Some(parent) = cursor {
+        if !found.insert(parent) {
+            break;
+        }
+        cursor = index.get(&parent).and_then(|node| node.parent);
+    }
+    found
+}
+
+/// `eligible_active` gives the active descendant a focused `container_id` exposes: its relation
+/// target, when that target exists, stays accessible and sits below the container.
+pub(crate) fn eligible_active(
+    container_id: NodeId,
+    index: &HashMap<NodeId, &A11yNode>,
+) -> Option<NodeId> {
+    let active_id = index.get(&container_id)?.relations.active_descendant?;
+    let active = index.get(&active_id)?;
+    (!active.states.contains(States::INACCESSIBLE)
+        && is_descendant_or_owned(container_id, active_id, index))
+    .then_some(active_id)
 }
 
 fn index_nodes(snapshot: &A11ySnapshot) -> Result<HashMap<NodeId, &A11yNode>, A11yError> {
@@ -250,6 +280,19 @@ fn check_relations(node: &A11yNode, index: &HashMap<NodeId, &A11yNode>) -> Resul
             )));
         }
     }
+    let above = ancestors(node.id, index);
+    if let Some(&owned) = node
+        .relations
+        .owns
+        .iter()
+        .find(|&&id| id == node.id || above.contains(&id))
+    {
+        return Err(A11yError::new(format!(
+            "node {} owns itself or its ancestor {}",
+            node.id.raw(),
+            owned.raw()
+        )));
+    }
     if let Some(active_id) = node.relations.active_descendant {
         if !is_descendant_or_owned(node.id, active_id, index) {
             return Err(A11yError::new(format!(
@@ -339,29 +382,10 @@ fn check_focus_and_active(
     index: &HashMap<NodeId, &A11yNode>,
 ) -> Result<(), A11yError> {
     check_focus(snapshot, index)?;
-    let Some(active_id) = snapshot.active_descendant else {
-        return Ok(());
-    };
-    let focus_id = snapshot
-        .focus
-        .ok_or_else(|| A11yError::new("active descendant set without focus"))?;
-    let focused = index
-        .get(&focus_id)
-        .ok_or_else(|| A11yError::new("focused node is missing"))?;
-    if focused.relations.active_descendant != Some(active_id) {
+    let expected = snapshot.focus.and_then(|id| eligible_active(id, index));
+    if snapshot.active_descendant != expected {
         return Err(A11yError::new(
-            "active descendant disagrees with focused node",
-        ));
-    }
-    let active = index
-        .get(&active_id)
-        .ok_or_else(|| A11yError::new("active descendant is missing"))?;
-    if active.states.contains(States::INACCESSIBLE) {
-        return Err(A11yError::new("active descendant is inaccessible"));
-    }
-    if !is_descendant_or_owned(focus_id, active_id, index) {
-        return Err(A11yError::new(
-            "active descendant does not belong to focused node",
+            "active descendant disagrees with the focused node's relation",
         ));
     }
     Ok(())

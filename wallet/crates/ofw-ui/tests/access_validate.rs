@@ -98,9 +98,24 @@ fn validation_rejects_unrelated_self_ancestor_and_orphan_active_descendant() {
     no_focus.active_descendant = Some(item_a);
     assert!(no_focus.validate().is_err());
 
-    let mut mismatch = base;
+    let mut mismatch = base.clone();
     mismatch.active_descendant = Some(item_a);
     assert!(mismatch.validate().is_err());
+
+    let mut one_sided = base.clone();
+    one_sided.nodes[1].relations.active_descendant = Some(item_a);
+    assert!(
+        one_sided.validate().is_err(),
+        "the snapshot field must agree"
+    );
+
+    for target in [root_id, item_b] {
+        let mut owns_ancestor = base.clone();
+        owns_ancestor.nodes[1].relations.owns.push(root_id);
+        owns_ancestor.nodes[1].relations.active_descendant = Some(target);
+        owns_ancestor.active_descendant = Some(target);
+        assert!(owns_ancestor.validate().is_err(), "owning an ancestor");
+    }
 }
 
 #[test]
@@ -214,6 +229,8 @@ impl Widget for StaleChildrenAndBadActiveWidget {
         node.children.push(NodeId::next());
         node.relations = Relations {
             active_descendant: Some(self.other_id),
+            labelled_by: vec![NodeId::next()],
+            owns: vec![self.id],
             ..Relations::default()
         };
         let other = A11yNode::new(
@@ -252,4 +269,7 @@ fn builder_clears_stale_children_and_app_filters_unrelated_active_descendant() {
     let snap = app.a11y_snapshot();
     assert!(snap.node(id).unwrap().children.is_empty());
     assert_eq!(snap.active_descendant, None);
+    assert_eq!(snap.node(id).unwrap().relations.active_descendant, None);
+    snap.validate()
+        .expect("App publishes a tree its own validator accepts");
 }
