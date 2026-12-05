@@ -34,9 +34,10 @@ and draw nothing.
 - `AppEffect` carries `Redraw`, `SetCursor`, `Clipboard`, `Announce` and `ShowMenu` instructions
   back to the platform shell.
 - `redact.rs` gives `Event`, `Key`, `A11yAction`, `A11yValue`, `A11yEvent` and `AppEffect` debug
-  forms that print `..` in place of typed text. A log line or a panic message therefore can't show
-  a password. The debug forms of `TextInfo` and of a snapshot still show a plain field's text, as
-  `to_json` does.
+  forms that print `..` in place of typed text, typed characters and clipboard text. The debug forms
+  of `TextInfo` and of a snapshot still show a plain field's text, as `to_json` does. Announcements
+  keep their text in debug output too. A widget therefore never puts typed text into an
+  announcement.
 - After a widget calls `EventCx::capture_pointer`, it gets each later move and the release in its
   own coordinates. `App` measures them from the widget's window origin at capture time, so a widget
   without an accessibility node gets the same points. A capture that starts on a press ends at the
