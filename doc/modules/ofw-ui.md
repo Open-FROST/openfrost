@@ -52,10 +52,10 @@ and draw nothing.
 - `Tab` and `Shift+Tab` walk focusable widgets in tree order with wraparound, skipping disabled
   and inaccessible nodes. When a modal node carries `States::MODAL`, traversal stays inside that
   modal subtree.
-- The focused widget receives keyboard, text and IME events first, and unhandled events bubble up
-  its ancestor chain with each widget's window origin. `Escape` always runs deepest-first, so inner
-  overlays close before outer dialogs. A widget therefore consumes `Escape` only to close an
-  overlay it owns or while it holds focus.
+- The focused widget receives keyboard, text, IME and window focus events first, and unhandled
+  events bubble up its ancestor chain with each widget's window origin. `Escape` always runs
+  deepest-first, so inner overlays close before outer dialogs. A widget therefore consumes
+  `Escape` only to close an overlay it owns or while it holds focus.
 - While a node carries `States::MODAL`, keys reach only the widgets inside the modal. A widget is
   inside when its own node lies in the modal or when it sits below such a widget. No ancestor gets
   a key the modal declines, `Escape` included. Pointer events, through `EventCx::dispatch_child`

@@ -53,7 +53,13 @@ pub(crate) fn route_event(
     ev: &Event,
 ) {
     match ev {
-        Event::Key { .. } | Event::Text(_) | Event::ImePreedit { .. } | Event::ImeCommit(_) => {
+        // Window focus goes the keyboard's way, so the focused widget can end a composition or
+        // commit an edit when the window loses focus.
+        Event::Key { .. }
+        | Event::Text(_)
+        | Event::ImePreedit { .. }
+        | Event::ImeCommit(_)
+        | Event::FocusWindow(_) => {
             route_keyboard_event(root, focus, snapshot, cx, ev);
         }
         // A captured move or release goes to the capturing widget or nowhere. Hit-testing it
