@@ -58,3 +58,11 @@ The offline laptop signer, [`signer-laptop`](crates/signer-laptop), runs `signer
 ## License
 
 OpenFROST is released under the MIT license. See [LICENSE](LICENSE).
+
+## Support
+
+OpenFROST is free and open source. If it's useful to you, donations help keep the work going. You can send bitcoin to this address:
+
+```
+bc1qj6fvnpcpjvzt0eekn8l77kan2gc6dh9e8vuplx
+```
