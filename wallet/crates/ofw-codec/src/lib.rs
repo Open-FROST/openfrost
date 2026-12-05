@@ -19,9 +19,9 @@ use std::fmt;
 
 /// This is why a text couldn't be decoded.
 ///
-/// A character outside the alphabet comes first, wherever the character sits. A decoder checks
-/// the text's length and padding only after every character passes, and checks the spare bits
-/// last.
+/// A character outside the alphabet comes first, wherever the character sits. Base64's `=` isn't
+/// such a character, so a misplaced `=` gives [`CodecError::BadPadding`]. A decoder checks the
+/// text's length and padding only after every character passes, and checks the spare bits last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CodecError {
     /// The text holds a character outside the codec's alphabet, such as whitespace.

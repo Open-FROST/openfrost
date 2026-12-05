@@ -18,6 +18,9 @@ const SYMBOL_MASK: u32 = (1 << SYMBOL_BITS) - 1;
 /// This is how many bits one byte holds.
 const BYTE_BITS: usize = 8;
 
+/// This is how many values one byte can take.
+const BYTE_VALUES: usize = 1 << BYTE_BITS;
+
 /// This is how many symbols make a group. A group holds `GROUP_BYTES` bytes.
 const GROUP_SYMBOLS: usize = 4;
 
@@ -31,9 +34,15 @@ const MAX_PADDING: usize = 2;
 const NOT_A_SYMBOL: u8 = u8::MAX;
 
 /// This gives each character's value as a symbol, or [`NOT_A_SYMBOL`].
-const VALUES: [u8; 256] = symbol_values();
+const VALUES: [u8; BYTE_VALUES] = symbol_values();
 
-/// `encode` writes bytes as base64 with the standard alphabet, and pads the last group with `=`.
+/// `encode` writes bytes as base64 with the standard alphabet. A last group of one or two bytes
+/// gets `=` padding.
+///
+/// # Panics
+///
+/// `encode` panics when the text would need more than `isize::MAX` bytes, the most a `String`
+/// holds. That takes a slice of roughly three quarters of `isize::MAX` bytes.
 pub fn encode(bytes: &[u8]) -> String {
     let mut text = String::with_capacity(bytes.len().div_ceil(GROUP_BYTES) * GROUP_SYMBOLS);
     for group in bytes.chunks(GROUP_BYTES) {
@@ -115,8 +124,8 @@ fn join(values: impl Iterator<Item = u8>, width: usize) -> u32 {
 }
 
 /// This builds [`VALUES`] from [`ALPHABET`].
-const fn symbol_values() -> [u8; 256] {
-    let mut values = [NOT_A_SYMBOL; 256];
+const fn symbol_values() -> [u8; BYTE_VALUES] {
+    let mut values = [NOT_A_SYMBOL; BYTE_VALUES];
     let mut index = 0;
     while index < ALPHABET.len() {
         values[ALPHABET[index] as usize] = index as u8;

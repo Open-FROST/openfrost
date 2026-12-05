@@ -86,8 +86,12 @@ fn base64_refuses_whitespace() {
 fn base64_refuses_characters_outside_the_standard_alphabet() {
     // The URL-safe alphabet swaps `+/` for `-_`, and the wallet never decodes the URL-safe form.
     assert_eq!(
-        base64::decode("Zm-_"),
-        Err(CodecError::InvalidChar { at: 2 })
+        base64::decode("Zm9-"),
+        Err(CodecError::InvalidChar { at: 3 })
+    );
+    assert_eq!(
+        base64::decode("Zm9_"),
+        Err(CodecError::InvalidChar { at: 3 })
     );
     assert_eq!(
         base64::decode("Zm9v\0"),
@@ -105,7 +109,7 @@ fn base64_refuses_characters_outside_the_standard_alphabet() {
 }
 
 #[test]
-fn base64_names_a_bad_character_before_bad_padding() {
+fn base64_checks_characters_then_padding_then_spare_bits() {
     assert_eq!(
         base64::decode("Zg\n"),
         Err(CodecError::InvalidChar { at: 2 })
@@ -114,6 +118,13 @@ fn base64_names_a_bad_character_before_bad_padding() {
         base64::decode("Zg==Zm9v!"),
         Err(CodecError::InvalidChar { at: 8 })
     );
+    // Read as a symbol, the `!` would set spare bits.
+    assert_eq!(
+        base64::decode("Zh!="),
+        Err(CodecError::InvalidChar { at: 2 })
+    );
+    // "Zh" sets spare bits too, but its padding is short.
+    assert_eq!(base64::decode("Zh="), Err(CodecError::BadPadding));
 }
 
 #[test]
@@ -270,6 +281,17 @@ fn hex_refuses_odd_length() {
 fn hex_names_a_bad_character_before_odd_length() {
     assert_eq!(hex::decode("abg"), Err(CodecError::InvalidChar { at: 2 }));
     assert_eq!(hex::decode("g"), Err(CodecError::InvalidChar { at: 0 }));
+}
+
+#[test]
+fn hex_matches_std_formatting_for_every_byte() {
+    for byte in every_byte() {
+        let lower = format!("{byte:02x}");
+        assert_eq!(hex::encode(&[byte]), lower);
+        assert_eq!(hex::decode(&lower), Ok(vec![byte]), "decoding {lower:?}");
+        let upper = format!("{byte:02X}");
+        assert_eq!(hex::decode(&upper), Ok(vec![byte]), "decoding {upper:?}");
+    }
 }
 
 #[test]

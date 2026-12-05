@@ -14,7 +14,15 @@ const DIGIT_BITS: u32 = 4;
 /// This keeps the low digit of a byte.
 const LOW_DIGIT: u8 = 0x0f;
 
+/// This is the value of the first letter digit, `a` or `A`.
+const FIRST_LETTER_VALUE: u8 = 10;
+
 /// `encode` writes each byte as two lowercase hex digits, high digit first.
+///
+/// # Panics
+///
+/// `encode` panics when the text would need more than `isize::MAX` bytes, the most a `String`
+/// holds. Only a slice of over `isize::MAX / 2` bytes needs that much.
 pub fn encode(bytes: &[u8]) -> String {
     let mut text = String::with_capacity(bytes.len() * DIGITS_PER_BYTE);
     for &byte in bytes {
@@ -53,8 +61,8 @@ fn digit_char(value: u8) -> char {
 fn value(digit: u8, at: usize) -> Result<u8, CodecError> {
     match digit {
         b'0'..=b'9' => Ok(digit - b'0'),
-        b'a'..=b'f' => Ok(digit - b'a' + 10),
-        b'A'..=b'F' => Ok(digit - b'A' + 10),
+        b'a'..=b'f' => Ok(digit - b'a' + FIRST_LETTER_VALUE),
+        b'A'..=b'F' => Ok(digit - b'A' + FIRST_LETTER_VALUE),
         _ => Err(CodecError::InvalidChar { at }),
     }
 }
