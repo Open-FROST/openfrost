@@ -84,6 +84,8 @@ These docs are for developers who work on this repository's code.
   [signer-laptop](../crates/signer-laptop/README.md) introduce each crate.
 - [wallet/README.md](../wallet/README.md) explains how to build and check the wallet's
   workspace, and how a crate gets into its `vendor/` directory.
+- [wallet-tools/fuzz/README.md](../wallet-tools/fuzz/README.md) explains how to run the wallet's
+  fuzz targets.
 - [pi/README.md](../pi/README.md) describes each file that turns a Pi into a signer, and
   [scripts/README.md](../scripts/README.md) describes each script.
 - `cargo doc --workspace --no-deps --open` builds the API docs for every signer crate. Run the
