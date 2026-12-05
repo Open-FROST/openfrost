@@ -2,9 +2,9 @@
 
 These files hold the wire vectors of the [Nostr Coordination Protocol](../nostr-coordination.md).
 Frostsnap's tests in [frostsnap#707](https://github.com/frostsnap/frostsnap/pull/707), at commit
-`3b9075b3`, pin the bytes. Each vector's `hex`, each pinned channel key and each link is copied from
-those tests, and each vector names the Frostsnap test that pins the vector. The decoded `value`
-fields and the signing channel's `channel_secret` are derived, as [Format](#format) explains. Every
+`3b9075b3`, pin the bytes. Each vector's `hex`, each pinned channel key and each link comes from
+those tests. Each vector names the Frostsnap test that pins the vector. The decoded `value` fields
+and the signing channel's `channel_secret` hold derived data, as [Format](#format) explains. Every
 vector also holds against Frostsnap's code in
 [frostsnap#719](https://github.com/frostsnap/frostsnap/pull/719) at commit `6d2173fd`.
 
@@ -21,7 +21,7 @@ commit.
 
 ### Messages
 
-`messages.json` holds a `vectors` array. Each vector has these fields.
+`messages.json` holds a `vectors` array, and each vector has these fields.
 
 | Field | Meaning |
 | ----- | ------- |
@@ -49,11 +49,12 @@ commit.
 - A `KeyPurpose` is `"Test"`, `"Nostr"` or `{"Bitcoin": "<network>"}`, where the network is
   `Bitcoin`, `Testnet`, `Testnet4`, `Signet` or `Regtest`.
 
-The `Input` and `Certification` keygen payloads come from a seeded random number generator, so
-their values are the pinned bytes read back with the layout in
+The `Input` and `Certification` keygen payloads come from a seeded random number generator. Their
+values are therefore the pinned bytes, decoded with the layout in
 [section 6](../nostr-coordination.md#subchannel). The other values are the inputs written in
-Frostsnap's tests. Frostsnap's fixtures use the points `k·G` for small `k`, such as `42·G` and
-`7·G` in the `ChannelInitData`'s root key, and `10·G` and `11·G` in the `Offer`'s binonce.
+Frostsnap's tests. Frostsnap's fixtures use the points `k·G` for small `k`. The
+`ChannelInitData`'s root key uses `42·G` and `7·G`, and the `Offer`'s binonce uses `10·G` and
+`11·G`.
 
 ### Channels
 
@@ -94,15 +95,25 @@ A decoder that leaves bytes over, or that accepts a rejected link, fails the che
 
 ## Gaps
 
-The vectors don't pin a Bitcoin or Nostr sign task, a full DKG transcript, a `GroupSignReq` or its
-session id, an encrypted outer event, or the signer-kind extension.
+The vectors don't pin these items:
+
+- a Bitcoin or Nostr sign task
+- a full DKG transcript
+- a `GroupSignReq` or its session id
+- an encrypted outer event
+- the signer-kind extension
+
 [Section 9](../nostr-coordination.md#9-signers-from-other-manufacturers) of the spec gives the
-extension's bytes after the `Register` and `Share` vectors, and
-[section 13](../nostr-coordination.md#13-open-questions) lists the vectors that the protocol still
+extension's bytes after the `Register` and `Share` vectors.
+[Section 13](../nostr-coordination.md#13-open-questions) lists the vectors that the protocol still
 needs.
 
 ## Updates
 
-When Frostsnap changes a pinned vector, copy the new hex from Frostsnap's test, update the value to
-match, and name the new commit in each file's `source` field and at the top of this page. A change
-to a vector changes the wire format, so it also needs a new draft of the spec.
+Do these steps after Frostsnap changes a pinned vector:
+
+1. Copy the new hex from Frostsnap's test.
+2. Update the value to match.
+3. Name the new commit in each file's `source` field and at the top of this page.
+
+A change to a vector changes the wire format, so the change also needs a new draft of the spec.
