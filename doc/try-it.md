@@ -2,9 +2,10 @@
 
 ## Parked
 
-The Pi and laptop signers are parked. Their code stays in the repository and still builds and
-tests, but no more work is planned and neither is recommended for real funds. Keep every
-experiment on signet. The guides below remain for people who want to try the existing code.
+The Pi signer and egui laptop app are parked. Their code stays in the repository and still
+builds and tests, but no more work is planned on these implementations and neither is recommended
+for real funds. The laptop's planned return as [Signer OS](roadmap.md#signer-os) isn't built yet.
+Keep every experiment on signet. The guides below remain for people who want to try the existing code.
 
 ## Today
 
@@ -17,9 +18,9 @@ run on a board yet, and the laptop cable hasn't been tested with real adapters.
 ## Planned
 
 [Android and iPhone signers](design/phone-signer.md) are the new reference design, sharing
-`signer-core` and communicating with OpenFROST Wallet only through animated QR codes. Android
-comes first, then iOS, then the GrapheneOS setup program for supported Pixels. Phone apps and
-wallet signing are not ready to try from this checkout. [The roadmap](roadmap.md) tracks the work.
+`signer-core` and communicating with OpenFROST Wallet initially through animated QR codes.
+Android comes first, then iOS, PSBT-style signing and the GrapheneOS setup program for supported
+Pixels. Phone apps and wallet signing are not ready to try from this checkout. [The roadmap](roadmap.md) tracks the work.
 
 ## Tests
 

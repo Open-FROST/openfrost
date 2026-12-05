@@ -15,8 +15,8 @@ signers, so any *t* of *n* can sign. The wallet coordinates the signers, and eac
 on its own screen.
 
 The phone apps share one Rust core, `signer-core`, and exchange requests and replies with
-OpenFROST Wallet only through animated QR codes. Android uses StrongBox or TrustZone to protect
-the key share at rest. iPhone uses the Secure Enclave. Each app shows its assurance level.
+OpenFROST Wallet initially through animated QR codes. Android uses StrongBox or TrustZone to
+protect the key share at rest. iPhone uses the Secure Enclave. Each app shows its assurance level.
 **Strong** means a dedicated security chip, with StrongBox or an iPhone. **Standard** means
 TrustZone on Android. A Pixel with GrapheneOS is the recommended maximum-security setup.
 The planned setup program installs GrapheneOS and the signer app on supported Pixels.
@@ -28,8 +28,8 @@ an OpenFROST signer at this stage. [The trial guide](doc/try-it.md) covers what 
 ## Protocols
 
 - [Signer Protocol v1](doc/protocol.md) describes USB discovery, the handshake and signer
-  messages. It remains unchanged. Phone signers use the offline envelope from phase 8b, with
-  phase 8c's QR codec moving into a shared crate.
+  messages. It remains unchanged. Phone signers use PSBTs for signing and phase 8b's offline
+  envelope for pairing, keygen, backups, restore and nonce top-ups, with a shared QR codec.
 - [The Nostr Coordination Protocol](doc/protocol/nostr-coordination.md) remains an open draft
   for coordinators that share a wallet over Nostr relays. It stays wire-compatible with
   Frostsnap's implementation.
@@ -53,19 +53,24 @@ phones running the same signer app still share that app's risks.
 | [`signer-laptop`](crates/signer-laptop) | It uses a serial cable. | It is parked and is not recommended for real funds. |
 | [`signer-desktop`](crates/signer-desktop) | It uses a pseudo-terminal. | It remains a development signer, never for real funds. |
 
-The Pi and laptop code stays in the repository and still builds and tests. No more work is
-planned on either signer. A Pi has no security chip, so a stolen SD card can be attacked offline.
-Adding a chip required custom hardware. The laptop's GUI library copies secrets it can't wipe.
+Offline signers will sign PSBT style in one round trip by animated QR or `.psbt` files.
+[OpenFROST Signer OS](doc/roadmap.md#signer-os) will bring PC laptops back as dedicated Linux
+signers on USB sticks, with no network drivers and TPM sealing to measured boot.
+
+The Pi and egui laptop code stays in the repository and still builds and tests. No more work is
+planned on either retained app. A Pi has no security chip, so a stolen SD card can be attacked
+offline. Adding a chip required custom hardware. The laptop's GUI library copies secrets it can't wipe.
 Phones already have security chips, screens and cameras, and many people already own a phone.
 
 ## Roadmap
 
-- Finish phase 8b's offline envelope for OpenFROST Wallet and the phone signers.
-- Build the Android app, extract the shared QR codec, and test keygen, signing, backup and restore.
-- Build the iPhone app on the same Rust core, with Secure Enclave protection.
-- Build the GrapheneOS setup program for supported Pixels.
-- Bring Frostsnap devices over USB and phone signers over QR into the wallet, then add remote
-  wallets over Nostr and Linux support without a Pi build.
+1. Finish wallet phase 1, the toolkit.
+2. Build the Android signer, then the iPhone signer on the same Rust core.
+3. Add PSBT-style signing for every offline signer and publish the fields with vectors.
+4. Build the GrapheneOS setup program for supported Pixels.
+5. Build OpenFROST Signer OS for PC laptops.
+6. Build a mobile wallet later, starting with Android on the user's everyday phone, with
+   separate signers reached by QR, opt-in NFC from Android signers or USB-C to Frostsnap devices.
 
 [The roadmap](doc/roadmap.md) records the phases, merged work and known limitations.
 

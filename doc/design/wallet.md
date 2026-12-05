@@ -1,8 +1,8 @@
 # Wallet
 
-This note is the design of OpenFROST Wallet, the reference desktop wallet. Phase 0 is under way
-in `wallet/`, and the later phases are design. [wallet-accessibility.md](wallet-accessibility.md)
-covers the wallet's accessibility.
+This note is the design of OpenFROST Wallet, the reference desktop wallet. The foundation,
+rasterizer and fonts have merged in `wallet/`, and phase 1 continues with the toolkit.
+[wallet-accessibility.md](wallet-accessibility.md) covers the wallet's accessibility.
 
 ## Intent
 
@@ -28,12 +28,13 @@ serves the retained Pi and laptop experiments.
 1. **OpenFROST Wallet** is the subject of this note. It comes to macOS first, then Linux without
    a Pi build, and Windows later.
 2. **OpenFROST phone signers** are planned Android and iPhone apps built on one shared Rust
-   `signer-core`. Each holds one key share, confirms on its own screen and exchanges only animated
-   QR codes with the wallet. StrongBox or TrustZone protects Android storage, and the Secure
+   `signer-core`. Each holds one key share, confirms on its own screen and initially exchanges
+   animated QR codes with the wallet. StrongBox or TrustZone protects Android storage, and the Secure
    Enclave protects iPhone storage. [phone-signer.md](phone-signer.md) defines the assurance levels.
-3. The Pi and laptop signers are parked, with their code retained and tested. No more work is
-   planned on either signer, and neither is recommended for real funds. `signer-desktop` remains
-   a development signer.
+3. The Pi signer and egui laptop app are parked, with their code retained and tested. Neither
+   is recommended for real funds. The laptop returns as
+   [OpenFROST Signer OS](../roadmap.md#signer-os), using the same PSBT exchange by webcam QR or
+   files. `signer-desktop` remains a development signer.
 
 ## Goals
 
@@ -43,8 +44,9 @@ serves the retained Pi and laptop experiments.
   QR code later), descriptor export, search, and CSV export.
 - **Signers.** A wallet can be any t-of-n with any mix of signers.
   - Frostsnap devices connect over USB, in Frostsnap's protocol.
-  - Phone signers connect only by animated QR codes, using phase 8b's offline envelope and
-    phase 8c's codec shared by the phone apps. Signer Protocol v1 stays unchanged.
+  - Phone signers initially connect by animated QR codes, using PSBTs for signing and phase
+    8b's offline envelope for pairing, keygen, backups, restore and nonce top-ups. Phase 8c's
+    codec is shared by the phone apps. Signer Protocol v1 stays unchanged.
   - Remote wallets connect over Nostr, in frostsnap's Nostr coordination protocol
     ([decision 24](../decisions.md#24-openfrost-hosts-the-open-nostr-coordination-spec)).
     The wallet is wire-compatible with the Frostsnap app, so one wallet can mix sites that run
@@ -60,7 +62,8 @@ serves the retained Pi and laptop experiments.
 
 ## Non-goals
 
-- The wallet doesn't run on phones.
+- This desktop wallet design excludes phones. A later Android-first mobile wallet is on
+  [the roadmap](../roadmap.md#next), with signers on separate devices.
 - The app holds no keys or seeds, so the app can't spend alone.
 - Script multisig without FROST, Lightning and fiat prices are out of scope.
 - The app has one window.
@@ -89,11 +92,14 @@ serves the retained Pi and laptop experiments.
   the allowed set. Firmware upgrades stay in the Frostsnap app, so the wallet never ships
   Frostsnap's firmware files. The wallet tells the user when a device's firmware is too old for
   the pinned protocol.
-- **Air gap.** The wallet shows and scans animated `ur:frost-envelope` QR codes for phone
-  signers. Both directions are required for phone support. Wallet-side `.frost` file import and
-  export can retain exchanges, but a phone reads and returns only QR codes. Phase 3 starts phone
-  support, and phase 5 completes any remaining QR and file work. The wallet's implementation
-  follows its dependency policy and shares envelope and QR test vectors with the phone apps.
+- **Air gap.** The wallet shows and scans animated UR `crypto-psbt` QR codes for signing and
+  `ur:frost-envelope` QR codes for pairing, keygen, backups, restore and nonce top-ups. Signing
+  takes one round trip using pre-committed nonces and the planned OpenFROST PSBT fields.
+  [The signing exchange](phone-signer.md#signing-exchange) defines the validation requirements.
+  File exchanges use `.psbt` for signing and `.frost` for envelopes. Phones initially read and
+  return QR codes, while Signer OS also supports files. Phase 3 starts phone support, and
+  phase 5 completes remaining QR and file work. The wallet follows its dependency policy and
+  shares PSBT, envelope and QR test vectors with the signers.
 
 - **Releases.** Release builds for macOS are signed with a Developer ID certificate and notarized,
   which gives the keychain a stable identity across updates. Development builds are ad-hoc signed
@@ -197,7 +203,7 @@ with its own tests, and with its own fuzz target when it parses untrusted input.
 - **Serial.** The wallet talks to USB signers through termios on macOS and Linux, and finds devices
   through IOKit and `/sys`.
 - **QR.** Phone support needs an encoder, camera scanning and a bounded QR and fountain decoder.
-  Both directions must pass the shared envelope and QR vectors before phone flows are complete.
+  Both directions must pass the shared PSBT, envelope and QR vectors before phone flows are complete.
 - **Toolkit.** The GUI toolkit is the largest part (see [Toolkit](#toolkit)).
 
 ## Toolkit
@@ -312,8 +318,8 @@ merges.
 4. **Send.** Phase 4 adds coin control, several recipients, fees, the diagram and signer tiles,
    signing over USB and available phone QR flows, broadcasting, PSBT import and export, labels
    with BIP-329, and RBF and CPFP.
-5. **Remote.** Phase 5 completes animated QR and wallet-side files for phone signer exchanges
-   if phase 3 leaves that work unfinished. Phones still exchange only QR codes. It adds remote
+5. **Remote.** Phase 5 completes animated QR and wallet-side files for offline signer exchanges
+   if phase 3 leaves that work unfinished. Phones initially exchange only QR codes. It adds remote
    wallets over Nostr, tested against the Frostsnap app and the unchanged Nostr spec's vectors.
 6. **Linux.** Phase 6 brings the wallet to Linux, with X11, OpenSSL through `dlopen` and the
    Secret Service, without a Pi build.

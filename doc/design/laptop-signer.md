@@ -2,15 +2,18 @@
 
 ## Parked
 
-The laptop signer is parked. Its code stays in the repository and still builds and tests, but
-no more work is planned and it is not recommended for real funds. Its GUI library copies secrets
-it can't wipe. [Phone signers](phone-signer.md) replace the laptop as reference signers.
+The egui laptop app is parked. Its code stays in the repository and still builds and tests,
+but no more work is planned on the app and it is not recommended for real funds. Its GUI library
+copies secrets it can't wipe. The laptop signer returns as OpenFROST Signer OS, a dedicated
+Linux image using `ofw-ui`, TPM sealing and PSBT-style signing. The
+[roadmap](../roadmap.md#signer-os) records the new plan.
 
-This note retains the laptop design and its technical details as history. Phase 8a is built and
-merged. Phase 8b's offline envelope continues as the wallet-to-phone protocol, and phase 8c's QR
-codec moves into a shared crate for the phones. Phases 8d, 8e and 8f are dropped. Later laptop
-screens, camera backends and app changes described below are abandoned proposals, not planned
-laptop work. The sizes were measured with the test harness on the protocol branch at `ebb5996`.
+The rest of this note retains the egui design and its technical details as history. Phase 8a is
+built and merged. Phase 8b's offline envelope continues for setup and recovery, and phase 8c's
+QR codec moves into a shared crate. Signing moves to PSBTs as described in
+[the phone design](phone-signer.md#signing-exchange). Phases 8d, 8e and 8f are dropped. Later egui
+screens, camera backends and app changes described below remain abandoned proposals. The sizes
+were measured with the test harness on the protocol branch at `ebb5996`.
 
 ## Intent
 
