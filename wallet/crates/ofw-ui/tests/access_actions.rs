@@ -98,10 +98,24 @@ fn probe_app(role: Role, states: States, modal_child: bool) -> (App, NodeId, Rc<
     (App::new(Box::new(probe), Theme::light()), id, calls)
 }
 
-/// `Declining` exposes Press, queues a clipboard write when asked, and then answers Unsupported.
+/// `Declining` exposes Press, queues a clipboard write and a focus move when asked, and then
+/// answers Unsupported.
 struct Declining {
     id: NodeId,
     effects: Vec<AppEffect>,
+    focus_to: Option<NodeId>,
+    pending_focus: Option<Option<NodeId>>,
+}
+
+impl Declining {
+    fn new(id: NodeId, focus_to: Option<NodeId>) -> Declining {
+        Declining {
+            id,
+            effects: Vec::new(),
+            focus_to,
+            pending_focus: None,
+        }
+    }
 }
 
 impl Widget for Declining {
@@ -125,12 +139,19 @@ impl Widget for Declining {
         node.actions.press = true;
         Some(b.add_leaf(node))
     }
-    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+    fn perform_a11y(&mut self, id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        if id != self.id {
+            return A11yResult::Unsupported;
+        }
         self.effects.push(AppEffect::Clipboard("bc1q".into()));
+        self.pending_focus = self.focus_to.map(Some);
         A11yResult::Unsupported
     }
     fn take_effects(&mut self) -> Vec<AppEffect> {
         std::mem::take(&mut self.effects)
+    }
+    fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
+        self.pending_focus.take()
     }
     fn children(&self) -> Vec<&dyn Widget> {
         Vec::new()
@@ -143,16 +164,31 @@ impl Widget for Declining {
 #[test]
 fn an_unsupported_answer_still_returns_the_effects_its_call_queued() {
     let id = NodeId::next();
-    let mut app = App::new(
-        Box::new(Declining {
-            id,
-            effects: Vec::new(),
-        }),
-        Theme::light(),
-    );
+    let mut app = App::new(Box::new(Declining::new(id, None)), Theme::light());
     let (result, effects) = app.perform_a11y(id, A11yAction::Press, None);
     assert_eq!(result, A11yResult::Unsupported);
     assert_eq!(effects, vec![AppEffect::Clipboard("bc1q".into())]);
+}
+
+#[test]
+fn an_unsupported_answer_that_moves_focus_asks_for_a_redraw() {
+    let (id, target) = (NodeId::next(), NodeId::next());
+    let target_button = common::TestButton::new(
+        target,
+        "Sign",
+        Size::new(80.0, 32.0),
+        Rc::new(RefCell::new(0)),
+    );
+    let root = Column::new()
+        .push(Declining::new(id, Some(target)))
+        .push(target_button);
+    let mut app = App::new(Box::new(root), Theme::light());
+    let (_, effects) = app.perform_a11y(id, A11yAction::Press, None);
+    assert_eq!(app.focus(), Some(target));
+    assert!(
+        effects.contains(&AppEffect::Redraw),
+        "the old focus ring stays on screen"
+    );
 }
 
 #[test]

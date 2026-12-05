@@ -57,8 +57,8 @@ impl App {
             focus_request,
             ..Change::default()
         };
-        let _ = self.apply_focus_and_publish(next, &order, change);
-        if outcome != A11yResult::Unsupported {
+        let focus_moved = self.apply_focus_and_publish(next, &order, change);
+        if outcome != A11yResult::Unsupported || focus_moved {
             push_redraw(&mut effects);
         }
         (outcome, effects)
