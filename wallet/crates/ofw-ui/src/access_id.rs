@@ -161,15 +161,18 @@ impl NodeIdMap {
         let Some(key) = self.retired.remove(&id) else {
             return false;
         };
-        if let Some(k) = key {
-            if !self.active.contains_key(&k) && !self.reverse.contains_key(&id) {
-                // Only the newest released id can return for a key, so an older record goes.
-                if let Some(older) = self.released.insert(k.clone(), id) {
-                    self.released_reverse.remove(&older);
-                }
-                self.released_reverse.insert(id, k);
+        let Some(k) = key.filter(|_| !self.reverse.contains_key(&id)) else {
+            return true;
+        };
+        // A key that moved onto an alias stays active there. The released id still remembers
+        // the key, so a cached widget that returns with it later takes the key back.
+        if !self.active.contains_key(&k) {
+            // Only the newest released id can return through the key, so an older record goes.
+            if let Some(older) = self.released.insert(k.clone(), id) {
+                self.released_reverse.remove(&older);
             }
         }
+        self.released_reverse.insert(id, k);
         true
     }
 
@@ -192,6 +195,11 @@ impl NodeIdMap {
     }
 
     pub(crate) fn resolve_for_build(&mut self, raw: NodeId) -> NodeId {
+        // A widget rebuilt through a key that moved onto an alias holds the alias as its own id.
+        // It owns that id from now on, so actions on it reach this widget.
+        if let Some(cached) = self.alias_reverse.remove(&raw) {
+            self.retired_aliases.remove(&cached);
+        }
         if let Some(&alias) = self.retired_aliases.get(&raw) {
             return alias;
         }
@@ -208,7 +216,9 @@ impl NodeIdMap {
             return fresh;
         }
         if let Some(key) = self.released_reverse.remove(&raw) {
-            self.released.remove(&key);
+            if self.released.get(&key) == Some(&raw) {
+                self.released.remove(&key);
+            }
             if !self.active.contains_key(&key) {
                 self.active.insert(key.clone(), raw);
                 self.reverse.insert(raw, key);

@@ -18,3 +18,30 @@ fn releasing_two_generations_of_one_key_keeps_one_record() {
     assert!(map.released.is_empty());
     assert!(map.released_reverse.is_empty());
 }
+
+#[test]
+fn a_widget_rebuilt_with_its_alias_owns_that_alias() {
+    let mut map = NodeIdMap::new();
+    let key = A11yKey::widget("send");
+    let first = map.id_for_key(key.clone());
+    map.retire(first);
+    let alias = map.resolve_for_build(first);
+    assert_eq!(map.id_for_key(key), alias);
+    // A rebuild hands the alias to a new widget as its own id, so actions on the alias must
+    // reach that widget rather than the cached widget it replaced.
+    assert_eq!(map.resolve_for_build(alias), alias);
+    assert_eq!(map.raw_widget_id(alias), alias);
+}
+
+#[test]
+fn a_cached_widget_returning_after_its_alias_died_keeps_its_key() {
+    let mut map = NodeIdMap::new();
+    let key = A11yKey::widget("send");
+    let first = map.id_for_key(key.clone());
+    map.retire(first);
+    let alias = map.resolve_for_build(first);
+    map.release(first);
+    map.retire(alias);
+    assert_eq!(map.resolve_for_build(first), first);
+    assert_eq!(map.id_for_key(key), first);
+}
