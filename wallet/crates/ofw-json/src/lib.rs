@@ -51,7 +51,8 @@ pub struct Limits {
     /// Reading the input never recurses, but printing, comparing, cloning and dropping a
     /// [`Value`] recurse once per level. `parse` drops the part of the value it has built when it
     /// fails, so even inside `parse`, a depth in the thousands can overflow the stack. Each open
-    /// level also costs the parser about 100 bytes of its own. Keep this limit small.
+    /// level also costs the parser about 100 bytes for an array and about 200 bytes for an object,
+    /// before key text, members or stack growth. Keep this limit small.
     pub max_depth: usize,
 }
 

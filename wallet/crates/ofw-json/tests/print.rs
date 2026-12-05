@@ -40,6 +40,8 @@ fn control_characters_print_as_unicode_escapes() {
         value.to_string(),
         r#""\u0000\u0008\u0009\u000a\u000b\u000c\u000d\u001f \u007f\u0080\u009f""#
     );
+    assert_eq!(parsed("\"\u{7f}\u{80}\"").to_string(), r#""\u007f\u0080""#);
+    assert_eq!(parsed(r#""\u001F\u007F""#).to_string(), r#""\u001f\u007f""#);
 }
 
 #[test]

@@ -5,6 +5,85 @@
 
 use ofw_json::{parse, ErrorKind, JsonError, Limits, Number, Value};
 
+/// These inputs break JSON's grammar, paired with the byte offset where parsing must stop.
+const BROKEN_GRAMMAR: &[(&str, usize)] = &[
+    ("", 0),
+    (" ", 1),
+    ("tru", 3),
+    ("nul", 3),
+    ("nxll", 1),
+    ("falsy", 4),
+    ("[truex]", 5),
+    ("\"\u{0}\"", 1),
+    ("\"\u{1f}\"", 1),
+    (r#""\u12""#, 5),
+    (r#""\u12"#, 5),
+    ("\u{2028}1", 0),
+    (r#"{"a":1]"#, 6),
+    ("[1}", 2),
+    (r#"{"a":1 "b":2}"#, 7),
+    (r#"{"a":}"#, 5),
+    ("[,1]", 1),
+    ("[1,,2]", 3),
+    // A byte order mark, and whitespace JSON doesn't allow, are refused.
+    ("\u{feff}1", 0),
+    ("[\u{b}1]", 1),
+    ("\u{c}1", 0),
+    ("\u{a0}1", 0),
+    ("-", 1),
+    ("1.", 2),
+    ("1e", 2),
+    ("1e+", 3),
+    (".5", 0),
+    ("+1", 0),
+    ("[1 2]", 3),
+    (r#"{"a" 1}"#, 5),
+    ("{1:2}", 1),
+    (r#""abc"#, 4),
+    ("\"a\nb\"", 2),
+    (r#""\x""#, 2),
+    (r#""\u12g4""#, 5),
+];
+
+/// This table pairs each error kind and a byte offset with the message `Display` must write.
+const ERROR_MESSAGES: &[(ErrorKind, usize, &str)] = &[
+    (
+        ErrorKind::TooDeep,
+        64,
+        "the JSON nests deeper than the limit, at byte 64",
+    ),
+    (
+        ErrorKind::TooLarge,
+        16,
+        "the JSON is longer than the limit, at byte 16",
+    ),
+    (
+        ErrorKind::DuplicateKey,
+        7,
+        "an object repeats a key, at byte 7",
+    ),
+    (
+        ErrorKind::InvalidUtf8,
+        1,
+        "the JSON isn't valid UTF-8, at byte 1",
+    ),
+    (
+        ErrorKind::LoneSurrogate,
+        1,
+        "a string holds a lone surrogate, at byte 1",
+    ),
+    (
+        ErrorKind::Syntax,
+        3,
+        "the JSON has a syntax error, at byte 3",
+    ),
+    (
+        ErrorKind::TrailingData,
+        2,
+        "more data follows the value, at byte 2",
+    ),
+];
+
 fn parsed(json: &str) -> Value {
     parse(json.as_bytes(), Limits::default())
         .unwrap_or_else(|error| panic!("{json} must parse, but {error}"))
@@ -85,6 +164,14 @@ fn escapes_decode() {
         parsed(r#""\u00E9\uD83D\uDE00""#),
         Value::String("é😀".into())
     );
+    for (input, expected) in [
+        (r#""\ud7ff""#, "\u{d7ff}"),
+        (r#""\ue000""#, "\u{e000}"),
+        (r#""\ud800\udc00""#, "\u{10000}"),
+        (r#""\udbff\udfff""#, "\u{10ffff}"),
+    ] {
+        assert_eq!(parsed(input), Value::String(expected.into()), "{input}");
+    }
 }
 
 #[test]
@@ -130,9 +217,13 @@ fn a_repeated_key_is_refused() {
 fn a_lone_surrogate_is_refused() {
     for input in [
         r#""\ud800""#,
+        r#""\udbff""#,
         r#""\udc00""#,
+        r#""\udfff""#,
         r#""\ud800\u0041""#,
         r#""\ud800\ud800""#,
+        r#""\ud800\udbff""#,
+        r#""\ud800\ue000""#,
         r#""\ud800x""#,
     ] {
         assert_eq!(
@@ -169,45 +260,7 @@ fn data_after_the_value_is_refused() {
 
 #[test]
 fn broken_grammar_is_refused() {
-    let cases: &[(&str, usize)] = &[
-        ("", 0),
-        (" ", 1),
-        ("tru", 3),
-        ("nul", 3),
-        ("nxll", 1),
-        ("falsy", 4),
-        ("[truex]", 5),
-        ("\"\u{0}\"", 1),
-        ("\"\u{1f}\"", 1),
-        (r#""\u12""#, 5),
-        (r#""\u12"#, 5),
-        ("\u{2028}1", 0),
-        (r#"{"a":1]"#, 6),
-        ("[1}", 2),
-        (r#"{"a":1 "b":2}"#, 7),
-        (r#"{"a":}"#, 5),
-        ("[,1]", 1),
-        ("[1,,2]", 3),
-        // A byte order mark, and whitespace JSON doesn't allow, are refused.
-        ("\u{feff}1", 0),
-        ("[\u{b}1]", 1),
-        ("\u{c}1", 0),
-        ("\u{a0}1", 0),
-        ("-", 1),
-        ("1.", 2),
-        ("1e", 2),
-        ("1e+", 3),
-        (".5", 0),
-        ("+1", 0),
-        ("[1 2]", 3),
-        (r#"{"a" 1}"#, 5),
-        ("{1:2}", 1),
-        (r#""abc"#, 4),
-        ("\"a\nb\"", 2),
-        (r#""\x""#, 2),
-        (r#""\u12g4""#, 5),
-    ];
-    for &(input, offset) in cases {
+    for &(input, offset) in BROKEN_GRAMMAR {
         assert_eq!(
             refused(input.as_bytes()),
             error(ErrorKind::Syntax, offset),
@@ -238,6 +291,7 @@ fn numbers_convert_only_when_they_fit() {
         .as_f64()
         .is_some_and(|zero| zero == 0.0 && zero.is_sign_negative()));
     assert_eq!(number("1e400").as_f64(), None);
+    assert_eq!(number("-1e400").as_f64(), None);
     assert_eq!(number("0.00012345").as_str(), "0.00012345");
     assert_eq!(Number::from(7u64).as_str(), "7");
     assert_eq!(Number::from(-7i64).as_i64(), Some(-7));
@@ -246,12 +300,7 @@ fn numbers_convert_only_when_they_fit() {
 
 #[test]
 fn errors_name_the_problem_and_its_offset() {
-    assert_eq!(
-        error(ErrorKind::TooDeep, 64).to_string(),
-        "the JSON nests deeper than the limit, at byte 64"
-    );
-    assert_eq!(
-        error(ErrorKind::DuplicateKey, 7).to_string(),
-        "an object repeats a key, at byte 7"
-    );
+    for &(kind, offset, expected) in ERROR_MESSAGES {
+        assert_eq!(error(kind, offset).to_string(), expected);
+    }
 }

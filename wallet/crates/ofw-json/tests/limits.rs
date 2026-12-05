@@ -117,3 +117,21 @@ fn the_default_limits_are_16_mib_and_64_levels() {
         }
     );
 }
+
+#[test]
+fn closed_containers_give_back_spare_capacity() {
+    // A Vec's first allocation holds four items and doubles on growth, so closing a container
+    // must shrink its allocation back to its length.
+    for (input, len) in [("[0]", 1), ("[0,0,0,0,0]", 5)] {
+        let Ok(Value::Array(items)) = parse(input.as_bytes(), Limits::default()) else {
+            panic!("{input} must parse as an array");
+        };
+        assert_eq!((items.len(), items.capacity()), (len, len), "{input}");
+    }
+    for (input, len) in [(r#"{"a":0}"#, 1), (r#"{"a":0,"b":0,"c":0,"d":0,"e":0}"#, 5)] {
+        let Ok(Value::Object(members)) = parse(input.as_bytes(), Limits::default()) else {
+            panic!("{input} must parse as an object");
+        };
+        assert_eq!((members.len(), members.capacity()), (len, len), "{input}");
+    }
+}

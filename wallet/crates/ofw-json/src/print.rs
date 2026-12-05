@@ -10,13 +10,14 @@ const LINE_SEPARATOR: char = '\u{2028}';
 const PARAGRAPH_SEPARATOR: char = '\u{2029}';
 
 /// A value prints as compact JSON, with no whitespace between tokens and an object's members in
-/// their order. A string escapes `"` and `\`, every control character as `\u00XX`, and U+2028 and
-/// U+2029 as `\u2028` and `\u2029`. Every other character prints as itself.
+/// their order. A string escapes `"` and `\`, every control character as lowercase `\u00xx`, and
+/// U+2028 and U+2029 as `\u2028` and `\u2029`. Every other character prints as itself.
 ///
 /// A value with no repeated key prints as text that parses back to an equal value, within the
-/// limits. The text matches the parsed input only when the input was compact and used no other
-/// escapes. A built object that repeats a key prints both members, and `parse` refuses the
-/// result.
+/// limits. The text matches the parsed input when the input was already in the printer's own
+/// spelling. Extra whitespace, other escapes, uppercase hex, raw control characters, U+2028 and
+/// U+2029 print in the printer's spelling instead. A built object that repeats a key prints both
+/// members, and `parse` refuses the result.
 impl Display for Value {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
