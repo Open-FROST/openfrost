@@ -35,7 +35,8 @@ flowchart LR
   subgraph signers["Signers, one share each"]
     direction TB
     android["Android signer (reference)"]:::ref
-    iphone["iPhone signer (reference)"]:::ref
+    iphone["iPhone and iPad signer (reference)"]:::ref
+    mac["Mac signer (reference)"]:::ref
     signeros["Signer OS laptop (reference)"]:::ref
     other["Signer from any manufacturer"]:::peer
     frostsnap["Frostsnap device"]:::peer
@@ -49,6 +50,7 @@ flowchart LR
   remote["Wallet app at another site, with its own signers"]:::peer
   android ---|animated QR| apps
   iphone ---|animated QR| apps
+  mac ---|webcam QR| apps
   signeros ---|QR or files| apps
   other ---|QR, files or USB| apps
   frostsnap ---|USB| apps
@@ -102,7 +104,8 @@ sequenceDiagram
 | Signer | Hardware | Link | Status |
 |---|---|---|---|
 | [Android signer](doc/design/phone-signer.md) | An Android phone, ideally a Pixel with a StrongBox chip | Animated QR codes, with no network | OpenFROST plans it as the first phone signer. |
-| [iPhone signer](doc/design/phone-signer.md) | An iPhone, with the Secure Enclave | Animated QR codes, with no network | OpenFROST plans it after the Android signer. |
+| [iPhone and iPad signer](doc/design/phone-signer.md) | An iPhone or iPad, with the Secure Enclave | Animated QR codes, kept offline | OpenFROST plans it after the Android signer. |
+| [Mac signer](doc/roadmap.md#next) | A Mac with a Secure Enclave: Apple silicon, or an Intel Mac with a T2 chip | Webcam QR codes, kept offline | OpenFROST plans it after the iPhone and iPad signer. |
 | [OpenFROST Signer OS](doc/roadmap.md#signer-os) | A PC laptop that boots from a USB stick, ideally with a TPM 2.0 | Webcam QR codes or files, with no network drivers | OpenFROST plans it after the phone signers. |
 | [`signer-laptop`](crates/signer-laptop) | A laptop kept offline | A serial cable of two cross-wired USB-serial adapters | OpenFROST parked it, and it isn't for real funds. |
 | [`signer-desktop`](crates/signer-desktop) | A Mac or Linux computer | A pseudo-terminal | It is for development and tests, never for real funds. |

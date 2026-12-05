@@ -213,7 +213,7 @@ locks the directory with `flock`, so only one signer runs on the directory.
 The phone signers seal the share with the phone's security hardware.
 
 - **Strong.** A separate security chip holds the keys. This chip is StrongBox on Android, or the
-  Secure Enclave on iPhone.
+  Secure Enclave on iPhone, iPad and Mac.
 - **Standard.** Only TrustZone, the trusted execution environment, holds the keys. Most Android
   phones without StrongBox are Standard.
 

@@ -26,11 +26,11 @@ in place.
 
 1. **Wallet phase 1, the toolkit.** Finish the wallet's own toolkit, `ofw-ui`, with accessibility,
    headless PNG tests and the side-rail demo. The rasterizer and the fonts merged.
-2. **Phone signers.** Build the Android signer first, then the iPhone signer, on one Rust core.
-   Android uses StrongBox for Strong assurance, or TrustZone alone for Standard assurance. Warn
-   against a second Standard signer in one wallet. iPhone uses the Secure Enclave. Review Secrets
-   in memory before any code. Land the offline envelope (phase 8b)
-   before the phone integration. Move the QR codec (phase 8c) into `signer-qr` for both apps.
+2. **Phone and tablet signers.** Build the Android signer first, then one app for iPhone and iPad,
+   on one Rust core. Android uses StrongBox for Strong assurance, or TrustZone alone for Standard
+   assurance. Warn against a second Standard signer in one wallet. iPhone and iPad use the Secure
+   Enclave. Review Secrets in memory before any code. Land the offline envelope (phase 8b) before
+   the phone integration. Move the QR codec (phase 8c) into `signer-qr` for every app.
 3. **PSBT-style signing.** Give every offline signer one round trip for each signature, by
    animated UR `crypto-psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
    from pre-committed nonce streams, so a signature needs no separate nonce exchange. The FROST data
@@ -40,10 +40,13 @@ in place.
    top-ups stay in the offline envelope.
 4. **The phone setup program.** Set up each phone for one role, as a signer or as a wallet. Make
    stock Android the main path, with GrapheneOS as an option. Never create a share on the computer.
-5. **OpenFROST Signer OS.** Bring the laptop signer back as a small, reproducible Linux image that
+5. **The Mac signer.** Build an offline signer app for Macs with a Secure Enclave: Apple silicon,
+   or Intel Macs with a T2 chip. It runs the shared Rust signer core and the wallet's own toolkit,
+   `ofw-ui`. It reads the wallet's QR codes with the webcam, and the Secure Enclave seals its share.
+6. **OpenFROST Signer OS.** Bring the laptop signer back as a small, reproducible Linux image that
    turns a PC laptop into a dedicated signer from a USB stick. The [Signer OS plan](#signer-os)
    gives the boot, storage and signature requirements.
-6. **A mobile wallet.** Build a mobile wallet app later, for the user's everyday phone, Android
+7. **A mobile wallet.** Build a mobile wallet app later, for the user's everyday phone, Android
    first. It holds no share. It reaches separate signers by QR, by opt-in NFC from Android signers,
    or by USB-C to Frostsnap devices on Android.
 
@@ -65,6 +68,7 @@ and the wallet's own toolkit, `ofw-ui`, in a dedicated Linux image.
 - Signatures use the same PSBT exchange, by webcam QR or by files.
 - A writer app verifies the signed image before it writes the image to the USB stick.
 - Signer OS doesn't support Apple Silicon Macs, because Linux can't reach their Secure Enclave.
+  The Mac signer covers those Macs.
 - The user may need to turn off Secure Boot or enroll the OpenFROST key. Measured-boot sealing
   protects the share either way, on a laptop with a TPM.
 
