@@ -44,6 +44,13 @@ type DropHook = std::sync::Arc<std::sync::Mutex<Option<DropSnapshot>>>;
 /// aren't left behind in freed heap blocks. Calling [`Secret::clear`] or dropping the value wipes
 /// every byte of the backing allocation with [`wipe`]. `Secret` doesn't implement `Clone` or
 /// `Display`, and its [`fmt::Debug`] prints `Secret(..)` only.
+///
+/// A copy of a secret would need a wipe of its own, so this code doesn't compile.
+///
+/// ```compile_fail
+/// let secret = ofw_secret::Secret::from_bytes(b"rpc password");
+/// let copy = secret.clone();
+/// ```
 pub struct Secret {
     bytes: Box<[u8]>,
     len: usize,
