@@ -40,7 +40,7 @@ pub fn accept_key(key: &str) -> String {
 /// The response head must use CRLF line ends. A reason phrase or a header value may hold bytes
 /// past ASCII, which HTTP allows, but no control character other than a tab. A
 /// `Sec-WebSocket-Extensions` or `Sec-WebSocket-Protocol` header fails the handshake, even with
-/// an empty value, and so does a second `Sec-WebSocket-Accept`.
+/// an empty value, and so does a second `Upgrade` or `Sec-WebSocket-Accept` header.
 ///
 /// # Errors
 ///
@@ -133,8 +133,8 @@ impl Upgrade {
     fn see(&mut self, name: &[u8], value: &[u8], accept: &str) -> Result<(), WsError> {
         let named = |wanted: &str| name.eq_ignore_ascii_case(wanted.as_bytes());
         if named("upgrade") {
-            if !value.eq_ignore_ascii_case(b"websocket") {
-                return Err(failed(format!("the server upgrades to {:?}", shown(value))));
+            if self.websocket || !value.eq_ignore_ascii_case(b"websocket") {
+                return Err(failed("the server sent a repeated or invalid Upgrade"));
             }
             self.websocket = true;
         } else if named("connection") {

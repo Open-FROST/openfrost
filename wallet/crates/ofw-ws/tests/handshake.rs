@@ -156,6 +156,33 @@ const GOOD: &str =
                     Sec-WebSocket-Accept: {accept}\r\n";
 
 #[test]
+fn repeated_or_combined_upgrade_values_fail() {
+    let heads = [
+        format!("{GOOD}Upgrade: websocket\r\n"),
+        format!("{GOOD}uPgRaDe: WebSocket\r\n"),
+        GOOD.replace("Upgrade: websocket", "Upgrade: websocket, websocket"),
+    ];
+    for head in heads {
+        let error = connect_to(answering_with(head.clone())).expect_err(&head);
+        assert!(matches!(error, WsError::Handshake(_)), "{error:?}");
+    }
+}
+
+#[test]
+fn connection_lines_have_the_same_meaning_as_a_token_list() {
+    let values = [
+        "Connection: keep-alive, Upgrade",
+        "Connection: keep-alive\r\nConnection: Upgrade",
+        "Connection: Upgrade\r\nconnection: keep-alive",
+        "Connection: Upgrade\r\nconnection: Upgrade",
+    ];
+    for value in values {
+        let head = GOOD.replace("Connection: Upgrade", value);
+        assert!(connect_to(answering_with(head)).is_ok(), "{value}");
+    }
+}
+
+#[test]
 fn a_response_that_breaks_the_upgrade_fails() {
     let good = GOOD;
     let heads = [
