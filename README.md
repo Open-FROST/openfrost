@@ -119,7 +119,7 @@ backup.
 |---|---|---|---|
 | [OpenFROST Wallet](doc/design/wallet.md) | A Mac first, then Linux, then Windows | USB to Frostsnap devices, QR codes or files to offline signers, and Nostr to other sites | It is in progress, in phase 1, the toolkit. |
 | Mobile wallet | The user's everyday phone, Android first | QR codes, opt-in NFC from Android signers, or USB-C to Frostsnap devices | It is planned after Signer OS. |
-| Wallet apps from other manufacturers | Any, such as the Frostsnap app | The open protocols, such as the Nostr Coordination Protocol between sites | The Frostsnap app built from OpenFROST's fork opens Signer Protocol signers today. |
+| Wallet apps from other manufacturers | Any, such as the Frostsnap app | The open protocols, such as the Nostr Coordination Protocol between sites | The Frostsnap app built from OpenFROST's fork has code for Signer Protocol signers. Nobody has run it with one yet. |
 
 A wallet app never holds a share. The planned `openfrost-phone-setup` program installs GrapheneOS
 and the OpenFROST app on a supported Pixel. Each phone gets one role, as a signer or as a wallet,
@@ -133,10 +133,10 @@ Frostsnap compatibility is OpenFROST's first test of multi-vendor interop.
 | Case | Status | Reason |
 |---|---|---|
 | Frostsnap devices in OpenFROST Wallet | Planned | Wallet phase 3 connects Frostsnap devices over USB. The wallet is in phase 1. |
-| OpenFROST signers in the Frostsnap app | Fork only | Signer Protocol v1 exists only in the app built from the fork. The upstream PR is unmerged. |
+| OpenFROST signers in the Frostsnap app | Untried | Only the app built from the fork has Signer Protocol v1. Nobody has run that app with an OpenFROST signer. |
 | Phone signers in the Frostsnap app | Not supported | The Frostsnap app doesn't speak the offline envelope or PSBT-style signing. |
 | Nostr coordination with a Frostsnap app | Planned | The spec is wire-compatible with Frostsnap's code. OpenFROST Wallet adds Nostr in phase 5. |
-| Backup words from a Frostsnap device to an OpenFROST signer | Fork only | Both use the `frost_backup` format. `signer-core`'s tests restore such words. |
+| Backup words from a Frostsnap device to an OpenFROST signer | Untried | Both use the `frost_backup` format. `signer-core`'s tests restore such words, but not words from a real device. |
 | Backup words from an OpenFROST signer to a Frostsnap device | Untested | Both use the `frost_backup` format, but no test covers this direction. |
 | Wallet card in the Frostsnap app | Not supported | The wallet card is an OpenFROST format. The Frostsnap app doesn't read the card. |
 | A wallet moved between the two apps | Planned | Both apps restore a wallet from its signers with `frostsnap_core`. |

@@ -8,10 +8,10 @@ wallet. OpenFROST builds on Frostsnap's code, so Frostsnap is the first test of 
 | Case | Status | Reason |
 | --- | --- | --- |
 | Frostsnap devices in OpenFROST Wallet | Planned | Wallet phase 3 connects Frostsnap devices over USB. The wallet is in phase 1. |
-| OpenFROST signers in the Frostsnap app | Fork only | Signer Protocol v1 exists only in the app built from the fork. The upstream PR is unmerged. |
+| OpenFROST signers in the Frostsnap app | Untried | Only the app built from the fork has Signer Protocol v1. Nobody has run that app with an OpenFROST signer. |
 | Phone signers in the Frostsnap app | Not supported | The Frostsnap app doesn't speak the offline envelope or PSBT-style signing. |
 | Nostr coordination with a Frostsnap app | Planned | The spec is wire-compatible with Frostsnap's code. OpenFROST Wallet adds Nostr in phase 5. |
-| Backup words from a Frostsnap device to an OpenFROST signer | Fork only | Both use the `frost_backup` format. `signer-core`'s tests restore such words. |
+| Backup words from a Frostsnap device to an OpenFROST signer | Untried | Both use the `frost_backup` format. `signer-core`'s tests restore such words, but not words from a real device. |
 | Backup words from an OpenFROST signer to a Frostsnap device | Untested | Both use the `frost_backup` format, but no test covers this direction. |
 | Wallet card in the Frostsnap app | Not supported | The wallet card is an OpenFROST format. The Frostsnap app doesn't read the card. |
 | A wallet moved between the two apps | Planned | Both apps restore a wallet from its signers with `frostsnap_core`. |
@@ -20,8 +20,8 @@ wallet. OpenFROST builds on Frostsnap's code, so Frostsnap is the first test of 
 ## Statuses
 
 - **Works today.** The code is in this repository, and its tests pass.
-- **Fork only.** The case works only with the Frostsnap app built from `ostermayer/frostsnap`,
-  not with the released Frostsnap app.
+- **Untried.** The code exists and its tests pass, but nobody has run the case with real apps
+  and signers.
 - **Planned.** OpenFROST plans the work, but the code doesn't exist yet.
 - **Untested.** The design allows the case, but no test or trial shows the result.
 - **Not supported.** Nobody plans the work.
@@ -45,14 +45,16 @@ Frostsnap app. OpenFROST proposed the protocol in
 upstream changes to Frostsnap. The released Frostsnap app doesn't open a signer from another
 manufacturer.
 
-The app built from the fork opens any USB serial device whose product string is `FROST Signer`.
+The code of the app built from the fork opens any USB serial device whose product string is
+`FROST Signer`.
 The app shows the signer's manufacturer and model, with the badge **Unverified**. Only Frostsnap
 hardware passes Frostsnap's genuine check. [try-it.md](try-it.md#app) tells you how to build the
 forked app.
 
-`signer-core`'s tests run the OpenFROST signer against the forked app's own code, with no
-hardware. The parked laptop signer reaches the forked app over a serial cable. The development
-signer uses a pseudo-terminal, which the app can't open.
+`signer-core`'s tests run the OpenFROST signer against the forked app's Rust code, with no
+hardware. Nobody has built the forked app and run it with an OpenFROST signer. The parked laptop
+signer is written to reach the forked app over a serial cable. The development signer uses a
+pseudo-terminal, which the app can't open.
 
 ## Phones
 
