@@ -14,8 +14,9 @@ use crate::access::{
 use crate::app_a11y::{apply_focus_to_snapshot, build_raw_snapshot, check_a11y_gate};
 use crate::app_dispatch::{
     drain_widget_queues, holds_widget, push_redraw, reserve_widget_ids, route_event,
+    track_held_buttons,
 };
-use crate::event::{AppEffect, Event};
+use crate::event::{AppEffect, Event, MouseButton};
 use crate::focus::{collect_focus_order, modal_reach, paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
 use crate::render::{Fonts, PaintCx};
@@ -43,6 +44,7 @@ pub struct App {
     id_map: NodeIdMap,
     snapshot: A11ySnapshot,
     pointer_capture: Option<PointerCapture>,
+    held_buttons: Vec<MouseButton>,
 }
 
 impl App {
@@ -84,6 +86,7 @@ impl App {
             id_map,
             snapshot,
             pointer_capture: None,
+            held_buttons: Vec::new(),
         }
     }
 
@@ -319,8 +322,9 @@ impl App {
     }
 
     fn apply_post_event(&mut self, ev: &Event, out: &EventOutcome) {
+        track_held_buttons(&mut self.held_buttons, ev);
         if let Some(capture) = out.pointer_capture {
-            self.pointer_capture = capture.map(|c| c.started_by(ev));
+            self.pointer_capture = capture.map(|c| c.started_by(ev, &self.held_buttons));
         } else if let Event::MouseUp { button, .. } = *ev {
             if self.pointer_capture.is_some_and(|c| c.ends_at(button)) {
                 self.pointer_capture = None;

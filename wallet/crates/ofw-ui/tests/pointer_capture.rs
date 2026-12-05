@@ -196,3 +196,73 @@ fn an_explicit_release_ends_a_capture_while_its_button_is_down() {
         "the move after the release went to the grabber"
     );
 }
+
+/// `Dragger` captures the pointer only once a press starts to move, the way a widget waits for a
+/// drag threshold. It records each move and release it gets.
+struct Dragger {
+    id: NodeId,
+    pressed: bool,
+    points: Rc<RefCell<Vec<Point>>>,
+}
+
+impl Widget for Dragger {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(80.0, 32.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        match *ev {
+            Event::MouseDown {
+                button: MouseButton::Left,
+                ..
+            } => self.pressed = true,
+            Event::MouseMove { at, .. } => {
+                self.points.borrow_mut().push(at);
+                if std::mem::take(&mut self.pressed) {
+                    cx.capture_pointer(self.id);
+                }
+            }
+            Event::MouseUp { at, .. } => self.points.borrow_mut().push(at),
+            _ => return Handled::No,
+        }
+        Handled::Yes
+    }
+    fn build_a11y(&self, _b: &mut A11yBuilder) -> Option<NodeId> {
+        None
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn a_capture_taken_during_a_drag_ends_at_the_release_of_the_held_button() {
+    let points = Rc::new(RefCell::new(Vec::new()));
+    let dragger = Dragger {
+        id: NodeId::next(),
+        pressed: false,
+        points: points.clone(),
+    };
+    let mut app = App::new(Box::new(Column::new().push(dragger)), Theme::light());
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    let (on_dragger, away) = (Point::new(10.0, 10.0), Point::new(150.0, 90.0));
+    app.handle(press(on_dragger, MouseButton::Left));
+    app.handle(move_to(on_dragger));
+    app.handle(press(away, MouseButton::Right));
+    app.handle(release(away, MouseButton::Right));
+    app.handle(move_to(away));
+    app.handle(release(away, MouseButton::Left));
+    app.handle(move_to(away));
+    // The dragger gets the first move, the right release, the next move and the left release,
+    // but the last move goes by hit testing and misses the dragger.
+    assert_eq!(*points.borrow(), [on_dragger, away, away, away]);
+}

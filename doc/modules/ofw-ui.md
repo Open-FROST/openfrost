@@ -40,7 +40,8 @@ and draw nothing.
 - After a widget calls `EventCx::capture_pointer`, it gets each later move and the release in its
   own coordinates. `App` measures them from the widget's window origin at capture time, so a widget
   without an accessibility node gets the same points. A capture that starts on a press ends at the
-  release of the same button. A capture that starts on another event ends at the next release. If
+  release of the same button. A capture that starts on another event, such as a move, ends at the
+  release of the earliest button still held. With no button held, it ends at the next release. If
   the widget leaves the tree, even for one layout, the rest of the drag reaches no widget.
 
 ## Layout
@@ -215,5 +216,5 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   rebuilt trees. Unit tests in `viewport.rs` and `access_id_tests.rs` cover viewport clamping and
   the released-key bookkeeping.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
-- `tests/pointer_capture.rs` covers how a capture ends, at the release of its own button, at an
-  explicit release or when a resize drops its widget.
+- `tests/pointer_capture.rs` covers how a capture ends, at the release of its own button or the
+  held button of a drag, at an explicit release or when a resize drops its widget.

@@ -1,7 +1,7 @@
 //! This module routes keyboard, pointer and focus events across the retained widget tree.
 
 use crate::access::{A11yEvent, A11ySnapshot, NodeId, NodeIdMap};
-use crate::event::{AppEffect, Event, Handled, Key};
+use crate::event::{AppEffect, Event, Handled, Key, MouseButton};
 use crate::focus::{collect_focus_order, FocusManager};
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::{EventCx, PointerCapture, Widget};
@@ -33,6 +33,16 @@ pub(crate) fn drain_widget_queues(
     }
     for child in widget.children_mut() {
         drain_widget_queues(child, effects, events, focus_request);
+    }
+}
+
+/// `track_held_buttons` keeps `held` in press order, so a capture that starts during a drag knows
+/// which button ends the drag.
+pub(crate) fn track_held_buttons(held: &mut Vec<MouseButton>, ev: &Event) {
+    match *ev {
+        Event::MouseDown { button, .. } if !held.contains(&button) => held.push(button),
+        Event::MouseUp { button, .. } => held.retain(|&down| down != button),
+        _ => {}
     }
 }
 

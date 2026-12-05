@@ -127,17 +127,18 @@ pub(crate) struct PointerCapture {
     /// This flag turns false once the capturing widget leaves the tree. The capture then
     /// swallows events until the release, even if a new widget takes the same id.
     pub(crate) live: bool,
-    /// This field names the button whose press started the capture, or `None` when another
-    /// event started the capture.
+    /// This field names the button whose press started the capture. A capture that another
+    /// event started takes the earliest button still held, or `None` when no button is down.
     pub(crate) button: Option<MouseButton>,
 }
 
 impl PointerCapture {
-    /// `started_by` records the button of `ev` when `ev` is the press that started the capture.
-    pub(crate) fn started_by(self, ev: &Event) -> PointerCapture {
+    /// `started_by` records the button that the capture ends with. That is the button of `ev`
+    /// when `ev` is a press, or else the earliest of the `held` buttons.
+    pub(crate) fn started_by(self, ev: &Event, held: &[MouseButton]) -> PointerCapture {
         let button = match *ev {
             Event::MouseDown { button, .. } => Some(button),
-            _ => None,
+            _ => held.first().copied(),
         };
         PointerCapture { button, ..self }
     }
