@@ -184,6 +184,124 @@ impl Widget for ClippedPair {
     }
 }
 
+/// `LoopedModal` publishes a modal node below two nodes whose parent links point at each other.
+struct LoopedModal {
+    ids: [NodeId; 3],
+}
+
+impl Widget for LoopedModal {
+    fn id(&self) -> NodeId {
+        self.ids[0]
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(100.0, 100.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let [a, c, modal] = self.ids;
+        let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+        b.add_leaf(A11yNode::new(c, Role::Group, "C", rect));
+        b.with_node(A11yNode::new(a, Role::Group, "A", rect), |b| {
+            let mut dialog = A11yNode::new(modal, Role::Dialog, "Approve", rect);
+            dialog.states = States::MODAL;
+            b.add_leaf(dialog);
+        });
+        b.node_mut(a).unwrap().parent = Some(c);
+        b.node_mut(c).unwrap().parent = Some(a);
+        None
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+/// `OwningModal` publishes a list whose active item stays behind a dialog nested in the list,
+/// and a popup outside the dialog that the dialog owns.
+struct OwningModal {
+    ids: [NodeId; 4],
+}
+
+impl Widget for OwningModal {
+    fn id(&self) -> NodeId {
+        self.ids[0]
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(100.0, 100.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let [list, item, dialog, popup] = self.ids;
+        let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+        let mut list_node = A11yNode::new(list, Role::List, "Signers", rect);
+        list_node.relations.active_descendant = Some(item);
+        b.with_node(list_node, |b| {
+            b.add_leaf(A11yNode::new(item, Role::ListItem, "Office Pi", rect));
+            let mut modal = A11yNode::new(dialog, Role::Dialog, "Approve", rect);
+            modal.states = States::MODAL;
+            modal.relations.owns.push(popup);
+            b.add_leaf(modal);
+        });
+        b.add_leaf(A11yNode::new(popup, Role::Menu, "Choices", rect));
+        None
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn a_modal_keeps_what_it_owns_and_hides_what_an_ancestor_points_at() {
+    let ids = [
+        NodeId::next(),
+        NodeId::next(),
+        NodeId::next(),
+        NodeId::next(),
+    ];
+    let [list, item, _, popup] = ids;
+    let app = App::new(Box::new(OwningModal { ids }), Theme::light());
+    let snap = app.a11y_snapshot();
+    assert!(snap
+        .node(item)
+        .unwrap()
+        .states
+        .contains(States::INACCESSIBLE));
+    assert_eq!(snap.node(list).unwrap().relations.active_descendant, None);
+    assert!(!snap
+        .node(popup)
+        .unwrap()
+        .states
+        .contains(States::INACCESSIBLE));
+    assert_bridge_contract(&snap);
+}
+
+#[test]
+fn a_parent_loop_above_a_modal_still_publishes() {
+    let ids = [NodeId::next(), NodeId::next(), NodeId::next()];
+    let app = App::new(Box::new(LoopedModal { ids }), Theme::light());
+    assert!(
+        app.a11y_snapshot().validate().is_err(),
+        "the loop is a widget bug"
+    );
+}
+
 #[test]
 fn a_node_clip_only_narrows_the_clip_around_it() {
     let (wide, narrow) = (NodeId::next(), NodeId::next());

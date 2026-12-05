@@ -50,6 +50,24 @@ pub(crate) fn ancestors(id: NodeId, index: &HashMap<NodeId, &A11yNode>) -> HashS
     found
 }
 
+/// `modal_subtree` lists the modal node, its descendants and the nodes it owns, so a popup the
+/// dialog owns stays inside the modal.
+pub(crate) fn modal_subtree(
+    index: &HashMap<NodeId, &A11yNode>,
+    modal_id: NodeId,
+) -> HashSet<NodeId> {
+    let mut visited = HashSet::new();
+    let mut stack = vec![modal_id];
+    while let Some(id) = stack.pop() {
+        if visited.insert(id) {
+            if let Some(node) = index.get(&id) {
+                stack.extend(node.children.iter().chain(&node.relations.owns).copied());
+            }
+        }
+    }
+    visited
+}
+
 /// `eligible_active` gives the active descendant a focused `container_id` exposes: its relation
 /// target, when that target exists, stays accessible and sits below the container.
 pub(crate) fn eligible_active(

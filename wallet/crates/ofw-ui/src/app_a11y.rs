@@ -7,7 +7,7 @@ use crate::access::{
     A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap,
     Role, States,
 };
-use crate::access_relations::{ancestors, eligible_active, is_descendant_or_owned};
+use crate::access_relations::{ancestors, eligible_active, is_descendant_or_owned, modal_subtree};
 use crate::focus::modal_scope;
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
@@ -114,11 +114,12 @@ fn apply_modal_isolation(nodes: &mut [A11yNode]) {
     else {
         return;
     };
-    let inside = collect_subtree(nodes, modal_id);
-    let mut ancestors = HashSet::new();
-    collect_ancestors(nodes, modal_id, &mut ancestors);
+    let (inside, above) = {
+        let index: HashMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
+        (modal_subtree(&index, modal_id), ancestors(modal_id, &index))
+    };
     for node in nodes.iter_mut() {
-        if ancestors.contains(&node.id) {
+        if above.contains(&node.id) {
             // An ancestor stays exposed to hold the tree together, but an outer dialog's Cancel
             // must not run while an inner modal is open.
             node.actions.clear();
@@ -126,30 +127,21 @@ fn apply_modal_isolation(nodes: &mut [A11yNode]) {
             node.states.insert(States::INACCESSIBLE);
         }
     }
-}
-
-fn collect_ancestors(nodes: &[A11yNode], start: NodeId, out: &mut HashSet<NodeId>) {
-    let mut cursor = nodes.iter().find(|n| n.id == start).and_then(|n| n.parent);
-    while let Some(parent_id) = cursor {
-        out.insert(parent_id);
-        cursor = nodes
-            .iter()
-            .find(|n| n.id == parent_id)
-            .and_then(|n| n.parent);
-    }
-}
-
-fn collect_subtree(nodes: &[A11yNode], root_id: NodeId) -> HashSet<NodeId> {
-    let mut visited = HashSet::new();
-    let mut stack = vec![root_id];
-    while let Some(id) = stack.pop() {
-        if visited.insert(id) {
-            if let Some(node) = nodes.iter().find(|n| n.id == id) {
-                stack.extend(node.children.iter().copied());
-            }
+    let hidden: HashSet<NodeId> = nodes
+        .iter()
+        .filter(|n| n.states.contains(States::INACCESSIBLE))
+        .map(|n| n.id)
+        .collect();
+    // An exposed ancestor must not point a bridge at a node the modal hides.
+    for node in nodes.iter_mut().filter(|n| !hidden.contains(&n.id)) {
+        if node
+            .relations
+            .active_descendant
+            .is_some_and(|a| hidden.contains(&a))
+        {
+            node.relations.active_descendant = None;
         }
     }
-    visited
 }
 
 fn strip_blocked_actions(nodes: &mut [A11yNode]) {

@@ -1,10 +1,11 @@
 //! This module manages Tab focus order, focus movement and focus ring rendering.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ofw_raster::{fill_rect, Canvas, Color, Rect as DeviceRect};
 
-use crate::access::{A11ySnapshot, NodeId, NodeIdMap, States};
+use crate::access::{A11yNode, A11ySnapshot, NodeId, NodeIdMap, States};
+use crate::access_relations::modal_subtree;
 use crate::geometry::Rect;
 use crate::theme::{FocusRingStyle, Theme, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH};
 use crate::widget::Widget;
@@ -115,22 +116,15 @@ fn is_focus_allowed(
         && !node.states.contains(States::INACCESSIBLE)
 }
 
+/// `modal_scope` lists the node ids inside the open modal, or gives `None` when none is open.
 pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<HashSet<NodeId>> {
     let modal = snapshot
         .nodes
         .iter()
         .rev()
         .find(|node| node.states.contains(States::MODAL))?;
-    let mut allowed = HashSet::new();
-    let mut stack = vec![modal.id];
-    while let Some(id) = stack.pop() {
-        if allowed.insert(id) {
-            if let Some(node) = snapshot.node(id) {
-                stack.extend(node.children.iter().copied());
-            }
-        }
-    }
-    Some(allowed)
+    let index: HashMap<NodeId, &A11yNode> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
+    Some(modal_subtree(&index, modal.id))
 }
 
 /// `ModalReach` records which widgets input may reach while a modal is open. Keys reach only the
