@@ -8,7 +8,7 @@
 
 use std::fmt;
 
-use ofw_raster::{draw_mask, Color, Target};
+use ofw_raster::{draw_mask, Color, Surface};
 use ofw_secret::{wipe, Secret};
 
 use crate::cache::{draw, Glyph};
@@ -150,15 +150,48 @@ impl SecretRun<'_> {
         read_f32(&bytes[bytes.len() - WIDTH..])
     }
 
-    /// `draw` draws the run into `target`, with the pen starting at (`x`, `baseline`) in device
+    /// `draw` draws the run into `surface`, with the pen starting at (`x`, `baseline`) in device
     /// pixels. Each glyph lands on the whole pixel nearest its pen position, with no allocation.
     /// A start that is not a finite number draws nothing.
     ///
-    /// The pixels of the run are secret too. Draw a secret into a
-    /// [`Surface`](ofw_raster::Surface) over pixels that the caller wipes after use. A
-    /// [`Canvas`](ofw_raster::Canvas) keeps its pixels in a buffer that can be cloned and is freed
-    /// without a wipe, so secret pixels drawn there outlive the drawing.
-    pub fn draw(&self, target: &mut impl Target, x: f32, baseline: f32, color: Color) {
+    /// The pixels of the run are secret too, so a run draws only into a [`Surface`], over pixels
+    /// that the caller wipes after use.
+    ///
+    /// ```
+    /// use ofw_font::{Font, SecretGlyphCache, REGULAR};
+    /// use ofw_raster::{Color, PixelFormat, PixelLayout, Surface};
+    /// use ofw_secret::Secret;
+    ///
+    /// let font = Font::parse(REGULAR).unwrap();
+    /// let cache = SecretGlyphCache::new(&font, 26.0).unwrap();
+    /// let run = cache.layout(&Secret::from_bytes(b"abandon")).unwrap();
+    /// let layout = PixelLayout {
+    ///     width: 120,
+    ///     height: 40,
+    ///     stride: 480,
+    ///     format: PixelFormat::Rgba8888,
+    /// };
+    /// let mut pixels = vec![0; 480 * 40];
+    /// let mut surface = Surface::new(&mut pixels, layout).unwrap();
+    /// run.draw(&mut surface, 2.0, 30.0, Color::hex(0x102F3B));
+    /// surface.wipe();
+    /// ```
+    ///
+    /// A [`Canvas`](ofw_raster::Canvas) keeps its pixels in a buffer that can be cloned and is
+    /// freed without a wipe, so a run can't draw into a canvas.
+    ///
+    /// ```compile_fail
+    /// use ofw_font::{Font, SecretGlyphCache, REGULAR};
+    /// use ofw_raster::{Canvas, Color};
+    /// use ofw_secret::Secret;
+    ///
+    /// let font = Font::parse(REGULAR).unwrap();
+    /// let cache = SecretGlyphCache::new(&font, 26.0).unwrap();
+    /// let run = cache.layout(&Secret::from_bytes(b"abandon")).unwrap();
+    /// let mut canvas = Canvas::new(120, 40).unwrap();
+    /// run.draw(&mut canvas, 2.0, 30.0, Color::hex(0x102F3B));
+    /// ```
+    pub fn draw(&self, surface: &mut Surface, x: f32, baseline: f32, color: Color) {
         if !(x.is_finite() && baseline.is_finite()) {
             return;
         }
@@ -171,7 +204,7 @@ impl SecretRun<'_> {
                 left.saturating_add(glyph.left),
                 baseline.saturating_add(glyph.top),
             );
-            draw_mask(target, &glyph.mask, left, top, color);
+            draw_mask(surface, &glyph.mask, left, top, color);
         }
     }
 }
@@ -203,7 +236,7 @@ fn read_f32(bytes: &[u8]) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use ofw_raster::Canvas;
+    use ofw_raster::{PixelFormat, PixelLayout};
 
     use super::*;
     use crate::wiped::{self, Wiped};
@@ -259,10 +292,18 @@ mod tests {
         let fresh = contents(&cache);
         assert_eq!(fresh.len(), usize::from(LAST - FIRST) + 1);
         assert!(fresh[1..].iter().all(|(mask, ..)| !mask.alpha.is_empty()));
+        let layout = PixelLayout {
+            width: 200,
+            height: 40,
+            stride: 800,
+            format: PixelFormat::Rgba8888,
+        };
         for secret in [&b"abandon"[..], b"zoo 42"] {
-            let mut canvas = Canvas::new(200, 40).unwrap();
+            let mut pixels = vec![0; 800 * 40];
+            let mut surface = Surface::new(&mut pixels, layout).unwrap();
             let run = cache.layout(&Secret::from_bytes(secret)).unwrap();
-            run.draw(&mut canvas, 0.0, 30.0, Color::hex(0x102F3B));
+            run.draw(&mut surface, 0.0, 30.0, Color::hex(0x102F3B));
+            assert!(pixels.iter().any(|&byte| byte != 0), "the run drew nothing");
             assert_eq!(contents(&cache), fresh);
         }
     }

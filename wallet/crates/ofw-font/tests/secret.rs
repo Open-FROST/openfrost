@@ -5,7 +5,7 @@ use ofw_font::{
     layout_line, Font, GlyphCache, SecretGlyphCache, SecretTextError, MAX_SECRET_BYTES,
     MAX_SECRET_PX, REGULAR,
 };
-use ofw_raster::{draw_mask, Canvas, Color, PixelFormat, PixelLayout, Surface};
+use ofw_raster::{draw_mask, Canvas, Color, PixelFormat, PixelLayout, Rect, Surface};
 use ofw_secret::Secret;
 
 /// This is body text at 2x.
@@ -54,34 +54,68 @@ fn decode(format: PixelFormat, bytes: &[u8]) -> u32 {
     }
 }
 
+/// `secret` draws `text` through the secret path on a surface laid out as `layout`, with its
+/// padding bytes set to [`PADDING`], and gives the surface's bytes.
+fn secret(cache: &SecretGlyphCache, text: &[u8], layout: PixelLayout) -> Vec<u8> {
+    let mut bytes = vec![PADDING; (layout.stride * layout.height) as usize];
+    let mut surface = Surface::new(&mut bytes, layout).unwrap();
+    surface.clear(PAPER);
+    let run = cache.layout(&Secret::from_bytes(text)).unwrap();
+    run.draw(&mut surface, X, BASELINE, INK);
+    bytes
+}
+
+/// `assert_matches` checks every pixel of `bytes` against `canvas`, and every padding byte
+/// against [`PADDING`].
+fn assert_matches(bytes: &[u8], layout: PixelLayout, canvas: &Canvas, text: &str) {
+    let row = WIDTH as usize * 4;
+    for (y, line) in (0..).zip(bytes.chunks(layout.stride as usize)) {
+        for (x, pixel) in (0..).zip(line[..row].chunks(4)) {
+            let actual = decode(layout.format, pixel);
+            assert_eq!(
+                actual,
+                canvas.pixel(x, y),
+                "{text:?} at ({x}, {y}) in {layout:?}"
+            );
+        }
+        assert!(line[row..].iter().all(|&byte| byte == PADDING));
+    }
+}
+
+fn layout(stride: usize, format: PixelFormat) -> PixelLayout {
+    PixelLayout {
+        width: WIDTH,
+        height: HEIGHT,
+        stride: stride as u32,
+        format,
+    }
+}
+
 #[test]
 fn secret_text_on_a_surface_matches_plain_text_on_a_canvas() {
     let expected = plain(WORDS);
     let font = font();
     let cache = SecretGlyphCache::new(&font, PX).unwrap();
-    let words = Secret::from_bytes(WORDS.as_bytes());
     let row = WIDTH as usize * 4;
     for format in [PixelFormat::Rgba8888, PixelFormat::Bgra8888] {
         for stride in [row, row + 1, row + 5] {
-            let layout = PixelLayout {
-                width: WIDTH,
-                height: HEIGHT,
-                stride: stride as u32,
-                format,
-            };
-            let mut bytes = vec![PADDING; stride * HEIGHT as usize];
-            let mut surface = Surface::new(&mut bytes, layout).unwrap();
-            surface.clear(PAPER);
-            let run = cache.layout(&words).unwrap();
-            run.draw(&mut surface, X, BASELINE, INK);
-            for (y, line) in (0..).zip(bytes.chunks(stride)) {
-                for (x, pixel) in (0..).zip(line[..row].chunks(4)) {
-                    let actual = decode(format, pixel);
-                    assert_eq!(actual, expected.pixel(x, y), "({x}, {y}) in {layout:?}");
-                }
-                assert!(line[row..].iter().all(|&byte| byte == PADDING));
-            }
+            let layout = layout(stride, format);
+            let bytes = secret(&cache, WORDS.as_bytes(), layout);
+            assert_matches(&bytes, layout, &expected, WORDS);
         }
+    }
+}
+
+/// Each byte of the alphabet draws alone, so a byte that picked another byte's glyph shows.
+#[test]
+fn every_byte_of_the_alphabet_draws_its_own_glyph() {
+    let font = font();
+    let cache = SecretGlyphCache::new(&font, PX).unwrap();
+    let layout = layout(WIDTH as usize * 4, PixelFormat::Rgba8888);
+    for byte in b' '..=b'~' {
+        let text = char::from(byte).to_string();
+        let bytes = secret(&cache, &[byte], layout);
+        assert_matches(&bytes, layout, &plain(&text), &text);
     }
 }
 
@@ -163,13 +197,19 @@ fn debug_never_shows_the_text() {
 fn a_drawn_run_lands_inside_the_clip_only() {
     let font = font();
     let cache = SecretGlyphCache::new(&font, PX).unwrap();
-    let mut canvas = Canvas::new(WIDTH, HEIGHT).unwrap();
-    canvas.push_clip(ofw_raster::Rect::new(0.0, 0.0, 20.0, 40.0));
+    let layout = layout(WIDTH as usize * 4, PixelFormat::Rgba8888);
+    let mut bytes = vec![0; (layout.stride * HEIGHT) as usize];
+    let mut surface = Surface::new(&mut bytes, layout).unwrap();
+    surface.push_clip(Rect::new(0.0, 0.0, 20.0, 40.0));
     let run = cache.layout(&Secret::from_bytes(b"mmmmmm")).unwrap();
-    run.draw(&mut canvas, X, BASELINE, INK);
-    let inked = |x: u32| (0..HEIGHT).any(|y| canvas.pixel(x, y) != 0);
+    run.draw(&mut surface, X, BASELINE, INK);
+    let inked = |x: usize| {
+        bytes
+            .chunks(layout.stride as usize)
+            .any(|row| row[x * 4 + 3] != 0)
+    };
     assert!((0..20).any(inked));
-    assert!(!(20..WIDTH).any(inked));
+    assert!(!(20..WIDTH as usize).any(inked));
 }
 
 #[test]
@@ -177,10 +217,16 @@ fn a_position_that_isnt_a_number_draws_nothing() {
     let font = font();
     let cache = SecretGlyphCache::new(&font, PX).unwrap();
     let run = cache.layout(&Secret::from_bytes(b"abandon")).unwrap();
+    let layout = layout(WIDTH as usize * 4, PixelFormat::Rgba8888);
     for (x, baseline) in [(f32::NAN, BASELINE), (X, f32::INFINITY)] {
-        let mut canvas = Canvas::new(WIDTH, HEIGHT).unwrap();
-        run.draw(&mut canvas, x, baseline, INK);
-        assert!(canvas.pixels().iter().all(|&pixel| pixel == 0));
+        let mut bytes = vec![0; (layout.stride * HEIGHT) as usize];
+        run.draw(
+            &mut Surface::new(&mut bytes, layout).unwrap(),
+            x,
+            baseline,
+            INK,
+        );
+        assert!(bytes.iter().all(|&byte| byte == 0));
     }
 }
 
@@ -202,6 +248,16 @@ fn the_secret_path_never_names_a_string_helper() {
         "to_vec",
         "Vec<",
     ] {
-        assert!(!code.contains(name), "secret.rs names {name}");
+        assert!(!names(code, name), "secret.rs names {name}");
     }
+    assert!(names("wrap(x)", "wrap(") && !names("x.unwrap()", "wrap("));
+}
+
+/// `names` says whether `code` holds `name` as a whole identifier, so `unwrap(` doesn't count as
+/// `wrap(`.
+fn names(code: &str, name: &str) -> bool {
+    code.match_indices(name).any(|(at, _)| {
+        let before = code[..at].chars().next_back();
+        !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+    })
 }

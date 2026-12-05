@@ -27,11 +27,11 @@
 //!   covers BIP-39 words, digits and a keypad's symbols.
 //! - A [`SecretRun`] keeps its glyphs in a `Secret` and wipes them when dropped, a refused layout
 //!   included. It has no `Clone`, and its `Debug` shows `SecretRun(..)` only.
-//! - [`SecretRun::draw`] draws into any `ofw_raster::Target`, such as a `Surface` over a locked
-//!   Android bitmap, and allocates nothing. It puts each glyph on the whole pixel nearest its pen
-//!   position, so it draws the same pixels as [`layout_line`] and [`GlyphCache`] placed that way.
-//!   The pixels are secret too, so a secret belongs on a `Surface` that the caller wipes. A
-//!   `Canvas` frees its pixels without a wipe.
+//! - [`SecretRun::draw`] draws only into an `ofw_raster::Surface`, such as one over a locked
+//!   Android bitmap, and allocates nothing. The pixels are secret too, and the caller wipes the
+//!   surface after use. A `Canvas` frees its pixels without a wipe, so a run can't draw into a
+//!   canvas. Each glyph lands on the whole pixel nearest its pen position, so a run draws the
+//!   same pixels as [`layout_line`] and [`GlyphCache`] placed that way.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

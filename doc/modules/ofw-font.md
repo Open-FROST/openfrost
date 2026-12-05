@@ -168,11 +168,11 @@ and the wallet's secure text field will draw through the same path.
   the first glyph is placed. Dropping the run wipes those bytes. A refused text drops its run at
   the refusal, so the glyphs placed before the bad byte are wiped too. A run holds at most 1,024
   bytes of text.
-- **Drawing.** `SecretRun::draw` draws into any `ofw_raster::Target`, such as a `Surface` over a
-  locked Android bitmap. Each glyph lands on the whole pixel nearest its pen position, and
-  drawing allocates nothing. A start position that isn't finite draws nothing. The pixels are
-  secret too, so a secret belongs on a `Surface` whose owner wipes the pixels after use. A
-  `Canvas` keeps its pixels in a buffer that can be cloned and is freed without a wipe.
+- **Drawing.** `SecretRun::draw` draws only into an `ofw_raster::Surface`, such as one over a
+  locked Android bitmap. The pixels are secret too, and the surface's owner wipes them after
+  use. A `Canvas` keeps its pixels in a buffer that can be cloned and is freed without a wipe, so
+  the type of `draw` rules a canvas out. Each glyph lands on the whole pixel nearest its pen
+  position, and drawing allocates nothing. A start position that isn't finite draws nothing.
 - **Redaction.** `SecretRun` has no `Clone`, and its `Debug` prints `SecretRun(..)`.
   `SecretTextError` names the rule that failed and holds no part of the text.
 - **Limits.** Layout reads cmap and kerning tables at offsets that depend on the text, and the pen
@@ -189,8 +189,10 @@ and the wallet's secure text field will draw through the same path.
 - `tests/layout.rs`, `tests/cache.rs` and `tests/safe.rs` cover layout, the cache and
   `display_safe`, including a hostile label of 10,000 characters.
 - `tests/secret.rs` draws secret text into surfaces of both pixel formats with odd strides. It
-  checks every pixel against plain text on a canvas. It also checks the width, the refusals, the
-  clip, `Debug` and the names in `secret.rs`.
+  checks every pixel against plain text on a canvas. It draws each byte of the alphabet alone and
+  checks those pixels against a canvas too. It also checks the width, the refusals, the clip,
+  `Debug` and the names in `secret.rs`. A `compile_fail` example on `SecretRun::draw` shows that a
+  run can't draw into a `Canvas`.
 - Unit tests in `src/secret.rs` record each run's bytes before and after its wipe, on drop and on
   a refused layout. They also check that drawing two different secrets leaves the cache
   unchanged.
