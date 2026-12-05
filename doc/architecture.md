@@ -70,3 +70,8 @@ outside the repository goes into `wallet/vendor/`. Its crates are named `ofw-*`.
 
 `ofw-codec` encodes and decodes hex and base64 strictly. Its base64 decoder refuses whitespace,
 missing or extra padding, and spare bits that aren't zero, so each byte string has one text.
+
+`ofw-json` parses and prints JSON within limits on size and depth. It checks the input's length
+before parsing, and keeps open arrays and objects on a stack of its own, so input nested too deep
+fails with an error and never overflows the thread's stack. It refuses duplicate keys, lone
+surrogates and invalid UTF-8, and keeps each number's text so amounts keep every digit.
