@@ -58,8 +58,9 @@ flowchart LR
   classDef peer fill:#FFFFFF,stroke:#102F3B,color:#102F3B
 ```
 
-A signature can need signers at two sites. The wallet apps meet on Nostr relays, and each signer
-stays offline with its own wallet app.
+Signers in different places can sign one transaction together. Each signer stays offline and talks
+only to its owner's wallet app, by QR code. The wallet apps send the request and the signature
+shares to each other through Nostr relays.
 
 ```mermaid
 sequenceDiagram
