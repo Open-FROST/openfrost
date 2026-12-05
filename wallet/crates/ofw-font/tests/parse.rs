@@ -79,7 +79,7 @@ fn the_outline_of_o_has_two_contours() {
     let path = font
         .outline(font.glyph('O'))
         .map(|x, y| (x * scale, y * scale + baseline));
-    let mask = Mask::from_path(&path, BIG as u32, BIG as u32);
+    let mask = Mask::from_path(&path, BIG as u32, BIG as u32).unwrap();
     let middle = (baseline - 0.35 * BIG) as u32;
     assert_eq!(
         ink_runs(&mask, middle),

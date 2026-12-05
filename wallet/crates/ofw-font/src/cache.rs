@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use crate::parse::{Font, GlyphId};
-use crate::raster::Mask;
+use ofw_raster::Mask;
 
 /// The cache empties when it holds this many masks, or when its masks would pass this many
 /// bytes. A screen of text uses a few hundred masks and well under a megabyte.
@@ -109,8 +109,13 @@ fn draw(font: &Font, glyph: GlyphId, px: f32) -> Glyph {
         return empty;
     }
     let path = outline.to_path(|x, y| (x * scale - x0, -y * scale - y0));
+    let Some(mask) = Mask::from_path(&path, width as u32, height as u32) else {
+        // The 2048 px side cap fits within the raster limits of 16384 px and 2^26 pixels.
+        // A rejected allocation still draws an empty glyph if those limits change.
+        return empty;
+    };
     Glyph {
-        mask: Mask::from_path(&path, width as u32, height as u32),
+        mask,
         left: x0 as i32,
         top: y0 as i32,
     }

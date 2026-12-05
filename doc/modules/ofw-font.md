@@ -1,8 +1,8 @@
 # ofw-font
 
 This page covers the wallet's font crate in `wallet/crates/ofw-font`. The crate reads a TrueType
-font, draws its glyphs into coverage masks and lays out text. It has no dependencies and no
-unsafe code.
+font, draws its glyphs into coverage masks and lays out text. It depends on the wallet's
+`ofw-raster` crate and has no unsafe code.
 
 ## Font
 
@@ -104,8 +104,9 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
   the outline covers whole follows the non-zero rule exactly. At a pixel where an edge meets an
   overlap of two contours, or two contours that wind against each other, the coverage is
   approximate.
-- `raster.rs` stands in for `ofw-raster`'s `Path` and `Mask`, with the same interface, until
-  `ofw-raster` lands. Then `lib.rs` re-exports `ofw_raster::{Mask, Path}` and the stand-in goes.
+- `ofw-raster` draws the masks, and `lib.rs` re-exports `ofw_raster::{Mask, Path}`. The font's
+  2048 px side cap fits within the raster limits of 16384 px per side and 2^26 pixels in all.
+  A mask rejected by the raster limits draws an empty glyph.
 
 ## Layout (`layout.rs`)
 

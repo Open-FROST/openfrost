@@ -11,7 +11,7 @@ use crate::directory::Directory;
 use crate::glyf::Glyphs;
 use crate::kern::Kerning;
 use crate::outline::Outline;
-use crate::raster::Path;
+use ofw_raster::Path;
 
 const HEAD_LEN: usize = 54;
 const HEAD_MAGIC: u32 = 0x5F0F_3CF5;

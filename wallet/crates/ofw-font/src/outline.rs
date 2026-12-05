@@ -1,7 +1,7 @@
 //! This module holds a glyph's outline as TrueType stores it, moves it by a [`Transform`], and
 //! turns it into a [`Path`].
 
-use crate::raster::Path;
+use ofw_raster::Path;
 
 /// `Point` is one point of a contour, in font units, either on the curve or a control point off
 /// the curve.

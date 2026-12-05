@@ -3,8 +3,8 @@
 //! [`Font::parse`] reads a font's tables and checks them up front. The font maps characters to
 //! glyphs through cmap formats 4 and 12, kerns pairs through GPOS pair adjustments or the old
 //! kern table, and gives each glyph's outline from glyf, simple or composite. [`GlyphCache`]
-//! draws each glyph once per face and size into a coverage [`Mask`], with grayscale
-//! anti-aliasing and no hinting. [`layout_line`], [`ellipsize`] and [`wrap`] place text left to
+//! draws each glyph once per face and size into a coverage [`Mask`] using `ofw-raster`, with
+//! grayscale anti-aliasing and no hinting. [`layout_line`], [`ellipsize`] and [`wrap`] place text left to
 //! right with kerning, one glyph per character.
 //!
 //! Text from users, files or the network goes through [`display_safe`] before layout, so it
@@ -27,13 +27,12 @@ mod kern;
 mod layout;
 mod outline;
 mod parse;
-mod raster;
 mod safe;
 
 pub use cache::{Glyph, GlyphCache};
 pub use layout::{ellipsize, layout_line, wrap, Line, PositionedGlyph};
+pub use ofw_raster::{Mask, Path};
 pub use parse::{Font, FontError, GlyphId, LineMetrics};
-pub use raster::{Mask, Path};
 pub use safe::display_safe;
 
 /// This is IBM Plex Sans Regular 1.3.6, the face for body text.
