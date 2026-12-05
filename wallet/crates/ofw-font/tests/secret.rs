@@ -258,17 +258,19 @@ fn the_secret_path_never_names_a_string_helper() {
 }
 
 /// These identifiers build a `Mask`, whose coverage sits in a `Vec` that nothing wipes.
-const MASK_MAKERS: [&str; 6] = [
+const MASK_MAKERS: [&str; 7] = [
     "draw_glyph",
     "from_path",
     "into_mask",
     "fill_path",
     "Mask",
     "Coverage",
+    "GlyphCache",
 ];
 
 /// The secret path gets its masks only from `draw_printable_ascii`, which takes a font and a size
-/// and nothing that could hold a secret. So no mask can hold the shape of secret text.
+/// and no text. The scan checks direct names only, so a mask built through another function
+/// needs a review to catch.
 #[test]
 fn the_secret_path_never_builds_a_mask_from_its_text() {
     let source = include_str!("../src/secret.rs");

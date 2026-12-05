@@ -164,10 +164,13 @@ and the wallet's secure text field will draw through the same path.
   MB. The masks aren't secret, so the cache leaves its masks unwiped.
 - **Masks.** A `Mask` from `Mask::from_path` keeps its coverage in a plain `Vec` that nothing
   wipes, so only public shapes may reach a mask. On this path the only source of masks is
-  `draw_printable_ascii` in `cache.rs`, which takes a font and a size and no text. Layout reads
-  the cmap, advance and kerning tables, and allocates nothing. Drawing copies cached masks into
-  the surface, and builds no mask. A test fails when `secret.rs` names `draw_glyph`, `from_path`,
-  `into_mask`, `fill_path`, `Mask` or `Coverage`.
+  `draw_printable_ascii` in `cache.rs`, which takes a font and a size and no text. So the font
+  must be public, and the size must not depend on a secret. The size from the user's font scale
+  meets both rules. The cmap, advance and kerning lookups of layout allocate nothing, and the
+  only allocation of layout is the run's own `Secret`. Drawing copies cached masks into the
+  surface, and builds no mask. A test fails when the code of `secret.rs` names `draw_glyph`,
+  `from_path`, `into_mask`, `fill_path`, `Mask` or `Coverage`. The test checks direct names only,
+  so a mask built through another function needs a review to catch.
 - **Run.** `SecretGlyphCache::layout` places each byte with the same pen as `layout_line`, so the
   positions and the width agree to the bit. A `SecretRun` keeps each glyph's place in the
   alphabet and its pen position, then the line's width, in a `Secret` sized for the text before

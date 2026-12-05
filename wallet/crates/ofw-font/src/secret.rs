@@ -65,8 +65,9 @@ impl std::error::Error for SecretTextError {}
 /// secret it shows. A new font scale needs a new cache.
 ///
 /// Each glyph's mask keeps its coverage in a `Vec` that nothing wipes. That is safe only because
-/// the masks show the public alphabet. Layout and drawing build no mask, and a test fails if this
-/// module names a function that builds one.
+/// the masks show the public alphabet of a public font, at a size that doesn't depend on a secret.
+/// Layout and drawing build no mask. A test fails if the code of this module names a function
+/// that builds a mask, though the test checks direct names only.
 pub struct SecretGlyphCache<'a> {
     font: Font<'a>,
     px: f32,
@@ -75,6 +76,9 @@ pub struct SecretGlyphCache<'a> {
 
 impl<'a> SecretGlyphCache<'a> {
     /// `new` draws the whole alphabet of `font` at `px` pixels to the em.
+    ///
+    /// The masks depend on `font` and `px` alone, so the font must be public and the size must
+    /// not depend on a secret. The size from the user's font scale meets both rules.
     ///
     /// # Errors
     ///
