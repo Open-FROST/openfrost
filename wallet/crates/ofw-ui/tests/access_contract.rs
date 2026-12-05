@@ -96,6 +96,21 @@ fn explicit_events_from_a_returning_widget_name_its_live_alias() {
 }
 
 #[test]
+fn a_widget_cannot_claim_lifecycle_or_focus_events() {
+    let id = NodeId::next();
+    let mut app = App::new(Box::new(Pinger::new(id)), Theme::light());
+    app.handle(key_down(Key::Tab));
+    let _ = app.take_a11y_events();
+    let before = app.a11y_snapshot().revision;
+
+    app.handle(key_down(Key::Char('x')));
+    let snap = app.a11y_snapshot();
+    assert!(snap.events.is_empty(), "claimed events: {:?}", snap.events);
+    assert_eq!(snap.revision, before);
+    assert_bridge_contract(&snap);
+}
+
+#[test]
 fn the_synthetic_window_keeps_out_of_the_application_keys() {
     let mut app = App::new(
         Box::new(TestBox::fill(NodeId::next(), "Body")),

@@ -1,5 +1,5 @@
 //! Focusable button test widget that reports its own state change with an explicit event naming
-//! its widget id.
+//! its widget id. On `x` it also claims lifecycle and focus events that only the core may derive.
 
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, Event, EventCx, Handled,
@@ -30,18 +30,22 @@ impl Widget for Pinger {
     fn paint(&self, _cx: &mut PaintCx) {}
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        if matches!(
-            ev,
-            Event::Key {
-                key: Key::Enter,
-                down: true,
-                ..
+        let Event::Key {
+            key, down: true, ..
+        } = ev
+        else {
+            return Handled::No;
+        };
+        match key {
+            Key::Enter => cx.emit_a11y(A11yEvent::StateChanged(self.id)),
+            Key::Char('x') => {
+                cx.emit_a11y(A11yEvent::Destroyed(self.id));
+                cx.emit_a11y(A11yEvent::Created(self.id));
+                cx.emit_a11y(A11yEvent::FocusChanged(self.id));
             }
-        ) {
-            cx.emit_a11y(A11yEvent::StateChanged(self.id));
-            return Handled::Yes;
+            _ => return Handled::No,
         }
-        Handled::No
+        Handled::Yes
     }
 
     fn focusable(&self) -> bool {

@@ -103,7 +103,9 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   same revision and event path, clearing focus notifies both the unfocused node and the window, and
   reparenting a surviving node emits `Reordered` on both affected containers. `App` derives
   `CompositionCommitted` only while it handles `Event::ImeCommit`, because a cleared marked range
-  alone can't tell a commit from a cancel that restores the replaced text.
+  alone can't tell a commit from a cancel that restores the replaced text. Only the core emits
+  `Created`, `Destroyed`, `FocusChanged` and `ActiveDescendantChanged`, so `App` drops those
+  events when a widget emits them.
   `A11ySnapshot::validate` checks links, cycles, relations, custom action names, disabled and
   inaccessible action stripping, focus consistency and range bounds. The snapshot's
   `active_descendant` must equal the focused node's relation whenever that relation is eligible.

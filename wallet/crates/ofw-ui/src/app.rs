@@ -406,6 +406,7 @@ impl App {
             focus_request,
             ime_commit,
         } = change;
+        explicit.retain(|ev| !ev.core_derived());
         for ev in &mut explicit {
             ev.remap_ids(|id| self.id_map.resolve_live(id));
         }

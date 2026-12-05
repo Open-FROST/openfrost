@@ -84,6 +84,19 @@ pub enum A11yEvent {
 }
 
 impl A11yEvent {
+    /// `core_derived` reports whether only the core may emit this event. Lifecycle and focus
+    /// events follow from the published tree, and a widget that claims one would make the bridge
+    /// release a live element or announce focus that never moved.
+    pub(crate) fn core_derived(&self) -> bool {
+        matches!(
+            self,
+            A11yEvent::Created(_)
+                | A11yEvent::Destroyed(_)
+                | A11yEvent::FocusChanged(_)
+                | A11yEvent::ActiveDescendantChanged { .. }
+        )
+    }
+
     /// `remap_ids` rewrites every node id the event names, so a widget's own id reaches the bridge
     /// as the id its node carries in the snapshot.
     pub(crate) fn remap_ids(&mut self, map: impl Fn(NodeId) -> NodeId) {
