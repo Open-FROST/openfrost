@@ -6,7 +6,7 @@ mod common;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use common::{ModalOverlay, Pinger, TestButton};
+use common::{CompositeList, ModalOverlay, Pinger, TestBox, TestButton};
 use ofw_ui::{
     A11yEvent, A11yKey, A11ySnapshot, App, Event, Key, Mods, NodeId, NodeIdMap, Size, Theme,
 };
@@ -86,5 +86,21 @@ fn explicit_events_from_a_returning_widget_name_its_live_alias() {
     app.handle(key_down(Key::Enter));
     let snap = app.a11y_snapshot();
     assert_eq!(snap.events, vec![A11yEvent::StateChanged(live)]);
+    assert_bridge_contract(&snap);
+}
+
+#[test]
+fn destroying_a_focused_composite_names_it_only_in_destroyed() {
+    let list_id = NodeId::next();
+    let list = CompositeList::new(list_id, "Signers", vec![(1, "Office Pi"), (2, "Phone")]);
+    let mut app = App::new(Box::new(list), Theme::light());
+    app.resize(Size::new(240.0, 160.0), 1.0);
+    app.handle(key_down(Key::Tab));
+    assert!(app.a11y_snapshot().active_descendant.is_some());
+    let _ = app.take_a11y_events();
+
+    app.set_root(Box::new(TestBox::fill(NodeId::next(), "Empty")));
+    let snap = app.a11y_snapshot();
+    assert!(snap.events.contains(&A11yEvent::Destroyed(list_id)));
     assert_bridge_contract(&snap);
 }

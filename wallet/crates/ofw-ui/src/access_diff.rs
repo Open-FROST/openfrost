@@ -96,7 +96,8 @@ fn push_active_descendant_event(
             },
         );
     } else if let Some((old_container, _)) = prev_pair {
-        if next.focus == Some(old_container) || next.focus.is_none() {
+        let survives = next.node(old_container).is_some();
+        if survives && (next.focus == Some(old_container) || next.focus.is_none()) {
             push_unique(
                 events,
                 explicit,
