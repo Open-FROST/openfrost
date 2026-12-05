@@ -73,9 +73,11 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
   allowed in the password, absence of credentials from plain headers, refusal of plain
   `Authorization` headers, a response's `Debug` without header values or body, framing
   validation, interim responses, chunked framing budgets, memory caps and EOF handling. Each
-  response is read at every step size, and the answers must be equal under `PartialEq`.
+  response is read at every step size. The responses must be equal under `PartialEq`, and the
+  errors must have equal `Debug` text.
 - A `compile_fail` doctest on `Request` fails the build if `Request` gains `Debug`.
 - No test here sees the head `Secret` or the joined credentials wiped. Both are `Secret`s, whose
-  wipe on drop `ofw-secret` tests, and neither outlives the function that builds the value.
+  wipe on drop `ofw-secret` tests. The head is dropped before `write_head` returns, and the
+  joined credentials before `basic_auth` returns.
 - `wallet-tools/fuzz` holds the `http_response` fuzz target, in a workspace of its own. Run that
   target from `wallet-tools/fuzz` with `cargo +nightly fuzz run --fuzz-dir . http_response`.

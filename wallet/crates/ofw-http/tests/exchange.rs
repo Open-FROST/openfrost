@@ -1039,13 +1039,15 @@ fn a_response_debug_leaves_out_header_values_and_the_body() {
     )
     .expect("the response is valid");
     assert_eq!(answer.body, b"tr(xpub-descriptor)");
-    for shown in [format!("{answer:?}"), format!("{answer:#?}")] {
-        assert!(shown.contains("200"), "Debug was {shown}");
-        assert!(shown.contains("X-Label"), "Debug was {shown}");
-        assert!(!shown.contains("cold-storage"), "Debug was {shown}");
-        assert!(!shown.contains("xpub"), "Debug was {shown}");
-        assert!(!shown.contains("116, 114, 40"), "Debug was {shown}");
-    }
+    assert_eq!(
+        format!("{answer:?}"),
+        r#"Response { status: 200, header_names: ["X-Label", "Content-Length"], body_len: 19 }"#
+    );
+    assert_eq!(
+        format!("{answer:#?}"),
+        "Response {\n    status: 200,\n    header_names: [\n        \"X-Label\",\n        \
+         \"Content-Length\",\n    ],\n    body_len: 19,\n}"
+    );
 }
 
 #[test]

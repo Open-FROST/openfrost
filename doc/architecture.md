@@ -79,7 +79,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
   so each byte string has one text. `encode_into` writes base64 into a caller's writer and passes
-  each group of symbols through a `Secret`, so a secret's base64 leaves no copy behind.
+  each group of symbols through a `Secret`, so no buffer of the encoder keeps a secret's base64.
 - **JSON.** `ofw-json` checks the input's length before it parses. It keeps open arrays and objects
   on its own stack, so input nested too deep fails with an error and never overflows the thread's
   stack. It refuses duplicate keys, lone surrogates and invalid UTF-8. It keeps each number's text,
@@ -87,8 +87,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **HTTP.** `ofw-http` refuses a response whose framing two parsers could read in two ways, such
   as a response with both `Content-Length` and `Transfer-Encoding`. It limits the header section
   and the body, chunk framing included. It keeps Basic auth credentials in a `Secret` apart from
-  plain headers, and builds the head in a fixed-capacity `Secret` that it wipes once the head is
-  written.
+  plain headers, puts them last in the request head, and builds the head in a fixed-capacity
+  `Secret` that it wipes once the head is written.
 - **OS.** `ofw-os` is the one wallet crate that may use `unsafe` code. It reads random bytes
   through `getentropy(2)` and provides `wipe`, the volatile memory wipe.
 - **Secrets.** `ofw-secret` builds on `ofw-os::wipe` with no unsafe code. Its `Secret` is a
