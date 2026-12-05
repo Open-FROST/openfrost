@@ -142,16 +142,18 @@ impl From<io::Error> for HttpError {
 /// neither `Content-Length` nor `Transfer-Encoding`. A response to `HEAD` or a 304 response has
 /// no body, whatever length or transfer coding its headers name. A 204 response has no body and
 /// refuses any transfer coding or non-zero `Content-Length`.
+///
+/// The request head holds the credentials from [`Request::basic_auth`]. `exchange` wipes its own
+/// copy of the head before it writes the body. A stream that keeps written bytes in a buffer of
+/// its own, such as `std::io::BufWriter`, keeps a copy that `exchange` can't wipe. So the stream
+/// must pass each write straight through, or wipe its buffer itself.
 pub fn exchange<S: Read + Write>(
     stream: &mut S,
     request: &Request,
     limits: Limits,
 ) -> Result<Response, HttpError> {
     let mut stream = Retry(stream);
-    {
-        let head = request.head_secret()?;
-        stream.write_all(head.as_bytes())?;
-    }
+    request.write_head(&mut stream)?;
     stream.write_all(&request.body)?;
     stream.flush()?;
     response::read(stream, request.method == "HEAD", limits)

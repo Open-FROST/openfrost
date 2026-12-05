@@ -1,5 +1,7 @@
 //! This module holds the request and writes its HTTP/1.1 wire form.
 
+use std::io::Write;
+
 use ofw_codec::base64;
 use ofw_secret::Secret;
 
@@ -113,6 +115,15 @@ impl Request {
         base64::encode_into(joined.as_bytes(), &mut value)
             .map_err(|_| HttpError::InvalidRequest)?;
         self.authorization = Some(value);
+        Ok(())
+    }
+
+    /// This writes the head to `stream` from a [`Secret`], which is wiped before `write_head`
+    /// returns, whether the write succeeds or fails. The head holds the credentials, and its
+    /// buffer can't outlive this call.
+    pub(crate) fn write_head(&self, stream: &mut impl Write) -> Result<(), HttpError> {
+        let head = self.head_secret()?;
+        stream.write_all(head.as_bytes())?;
         Ok(())
     }
 

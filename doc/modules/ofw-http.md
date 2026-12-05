@@ -28,8 +28,12 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
   and any client-owned header (`Host`, `Content-Length`, `Connection`, `Transfer-Encoding` or
   `Authorization`) placed in `Request::headers`.
 - `exchange` writes the start line and headers into a fixed-capacity `Secret` sized to the exact
-  head length, sends those bytes in one `write_all` call, and drops the head `Secret` immediately
-  afterward so the head buffer wipes before the body is written or the client waits on the server.
+  head length, and sends those bytes with `write_all`. The head `Secret` lives only inside
+  `Request::write_head`, so the head buffer wipes before the body is written or the client waits
+  on the server, on success and on failure. A stream that buffers writes, such as
+  `std::io::BufWriter`, keeps a copy of the head that `exchange` can't wipe. So the stream must
+  pass each write straight through, or wipe its own buffer. A TLS stream must wipe its plaintext
+  buffers too.
   One list of parts lays out the head, first to measure the head and then to fill the buffer.
   `Authorization` goes in last, after `Connection`, so the credentials are the last bytes put into
   the buffer.
