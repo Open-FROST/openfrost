@@ -45,3 +45,17 @@ fn a_cached_widget_returning_after_its_alias_died_keeps_its_key() {
     assert_eq!(map.resolve_for_build(first), first);
     assert_eq!(map.id_for_key(key), first);
 }
+
+#[test]
+fn a_cached_widget_keeps_its_key_after_its_alias_is_released_too() {
+    let mut map = NodeIdMap::new();
+    let key = A11yKey::widget("send");
+    let first = map.id_for_key(key.clone());
+    map.retire(first);
+    let alias = map.resolve_for_build(first);
+    map.release(first);
+    map.retire(alias);
+    map.release(alias);
+    assert_eq!(map.resolve_for_build(first), first);
+    assert_eq!(map.id_for_key(key), first);
+}

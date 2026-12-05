@@ -50,8 +50,9 @@ and draw nothing.
 `focus.rs` holds `FocusManager`, tree-order focus collection and focus-ring rendering.
 
 - `Tab` and `Shift+Tab` walk focusable widgets in tree order with wraparound, skipping disabled
-  and inaccessible nodes. When a modal node carries `States::MODAL`, traversal stays inside that
-  modal subtree.
+  and inaccessible nodes. A focusable widget publishes its node under its own id with
+  `States::FOCUSABLE`. When a modal node carries `States::MODAL`, traversal stays inside that
+  modal subtree and the nodes it owns.
 - The focused widget receives keyboard, text, IME and window focus events first, and unhandled
   events bubble up its ancestor chain with each widget's window origin. `Escape` always runs
   deepest-first, so inner overlays close before outer dialogs. A widget therefore consumes
@@ -131,11 +132,15 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   `Destroyed` for the same node within one frame. The bridge skips such an event, except
   `Destroyed`. `EventCx::announce` queues an `AppEffect::Announce`, which the platform speaks,
   and an `A11yEvent::Announcement`, which records the speech. The bridge posts no notification
-  for the event, so each announcement is spoken once.
+  for the event, so each announcement is spoken once. Opening or closing a modal changes the
+  inaccessible state of every background node, and the bridge may post one layout change for
+  that whole batch of `StateChanged` events.
 - **Limits.** `NodeIdMap` remembers each released key until it returns, so model keys come from
-  durable records and memory grows with their number. Keyboard handlers get their window origin
-  from their accessibility node. A widget without one gets the window origin, so it doesn't place
-  a menu it opens from a key.
+  durable records and memory grows with their number. A cached widget that holds its id keeps its
+  key across one alias. If the bridge releases two generations of the key before the widget
+  returns, the widget publishes under its own id and a rebuild through the key makes a new node.
+  Keyboard handlers get their window origin from their accessibility node. A widget without one
+  gets the window origin, so it doesn't place a menu it opens from a key.
 - **Secure fields.** `App` publishes a `SecureTextField` node without `value` or `text`, and drops
   every pending text and composition event that names one. That includes events queued while a
   shown password was still a plain text field. Caret and selection events stay, because they carry
