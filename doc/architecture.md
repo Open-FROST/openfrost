@@ -78,9 +78,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-ui` | It is the headless retained-mode core of the GUI toolkit, above `ofw-raster` and `ofw-font`. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
-  so each byte string has one text. `encode_into` writes base64 into a caller's writer without a
-  string. It wipes its scratch block with `ofw-os::wipe`, so a secret's base64 leaves no copy in
-  the block.
+  so each byte string has one text. `encode_into` writes base64 into a caller's writer and passes
+  each group of symbols through a `Secret`, so a secret's base64 leaves no copy behind.
 - **JSON.** `ofw-json` checks the input's length before it parses. It keeps open arrays and objects
   on its own stack, so input nested too deep fails with an error and never overflows the thread's
   stack. It refuses duplicate keys, lone surrogates and invalid UTF-8. It keeps each number's text,

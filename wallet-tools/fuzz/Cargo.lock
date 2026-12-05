@@ -121,7 +121,7 @@ dependencies = [
 name = "ofw-codec"
 version = "0.1.0"
 dependencies = [
- "ofw-os",
+ "ofw-secret",
 ]
 
 [[package]]

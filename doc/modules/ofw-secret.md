@@ -42,8 +42,9 @@ length.
 Volatile zeroing wipes the heap buffer owned by `Secret`, and doesn't control bytes the caller
 already placed in a plain `String`, copies left in CPU registers, stack frames or kernel socket
 buffers, or pages swapped to disk. `Secret::push` writes its byte straight into the buffer, so
-the crate itself builds no stack copy of a secret. `ofw_codec::base64::encode_into` wipes the
-one stack block it uses for each group of symbols.
+the crate itself builds no stack copy of a secret. `ofw_codec::base64::encode_into` passes each
+group of symbols through a `Secret`. The integer that base64 builds from each group of input
+bytes still lives in a register or on the stack for a moment, and nothing wipes the integer.
 
 ## Tests
 
