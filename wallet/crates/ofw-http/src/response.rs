@@ -49,17 +49,17 @@ enum Framing {
 /// This reads a response from `stream`. `to_head` says whether the request was a `HEAD`, whose
 /// response has no body.
 pub(crate) fn read<S: Read>(
-    stream: S,
+    stream: Retry<S>,
     to_head: bool,
     limits: Limits,
 ) -> Result<Response, HttpError> {
-    let mut reader = BufReader::new(Retry(stream));
+    let mut reader = BufReader::new(stream);
     let mut header_budget = limits.max_header_bytes;
     let head = loop {
         let head = read_head(&mut reader, &mut header_budget)?;
         match head.status {
             SWITCHING_PROTOCOLS => return Err(HttpError::BadStatusLine),
-            100..=199 => {}
+            100..=199 => check_interim(&head)?,
             _ => break head,
         }
     };
@@ -142,8 +142,27 @@ fn parse_field(line: &[u8]) -> Result<(String, String), HttpError> {
     if !is_token(name) || !is_field_value(value) {
         return Err(HttpError::BadHeader);
     }
-    let text = |bytes: &[u8]| String::from_utf8(bytes.to_vec()).map_err(|_| HttpError::BadHeader);
-    Ok((text(name)?, text(value.trim_ascii())?))
+    let name = std::str::from_utf8(name).map_err(|_| HttpError::BadHeader)?;
+    let value = std::str::from_utf8(value.trim_ascii()).map_err(|_| HttpError::BadHeader)?;
+    Ok((name.to_owned(), value.to_owned()))
+}
+
+/// An interim (1xx) response exists only in HTTP/1.1 (RFC 9110 section 15.2) and must carry
+/// neither `Content-Length` nor `Transfer-Encoding` (RFC 9110 section 8.6 and RFC 9112 section
+/// 6.1).
+fn check_interim(head: &Head) -> Result<(), HttpError> {
+    if head.is_http_1_0 {
+        return Err(HttpError::BadStatusLine);
+    }
+    let lengths = values(&head.headers, "Content-Length");
+    let codings = values(&head.headers, "Transfer-Encoding");
+    if lengths.len() > 1 || (!lengths.is_empty() && !codings.is_empty()) {
+        return Err(HttpError::ConflictingLength);
+    }
+    if !lengths.is_empty() || !codings.is_empty() {
+        return Err(HttpError::BadHeader);
+    }
+    Ok(())
 }
 
 /// This finds how the body ends (RFC 9112 section 6.3). Framing that two parsers could read in
@@ -162,9 +181,16 @@ fn framing(head: &Head, to_head: bool) -> Result<Framing, HttpError> {
         .first()
         .map(|value| parse_length(value))
         .transpose()?;
+    // A 204 response must carry no transfer coding and no body (RFC 9112 section 6.1 and RFC 9110
+    // section 8.6). `Content-Length: 0` is tolerated, because both parsers agree the body is empty.
+    if head.status == NO_CONTENT {
+        if !codings.is_empty() || length.is_some_and(|length| length != 0) {
+            return Err(HttpError::BadHeader);
+        }
+        return Ok(Framing::Empty);
+    }
     // A HEAD or 304 response may name the codings a GET would have used (RFC 9112 section 6.1).
-    // A 204 response must name none, but it has no body either, so the client decodes no coding.
-    if to_head || head.status == NO_CONTENT || head.status == NOT_MODIFIED {
+    if to_head || head.status == NOT_MODIFIED {
         return Ok(Framing::Empty);
     }
     match (codings.as_slice(), length) {

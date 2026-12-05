@@ -20,8 +20,11 @@ struct Canned {
     filler: Option<u8>,
     /// The stream fails with this error after the response, like a connection that breaks.
     failure: Option<io::ErrorKind>,
-    /// The first read fails as interrupted, like a read that a signal cut short.
-    interrupted: bool,
+    /// The first read, write and flush each fail once as interrupted, like calls a signal cut
+    /// short.
+    read_interrupted: bool,
+    write_interrupted: bool,
+    flush_interrupted: bool,
     written: Vec<u8>,
 }
 
@@ -33,7 +36,9 @@ impl Canned {
             step,
             filler: None,
             failure: None,
-            interrupted: false,
+            read_interrupted: false,
+            write_interrupted: false,
+            flush_interrupted: false,
             written: Vec::new(),
         }
     }
@@ -41,8 +46,8 @@ impl Canned {
 
 impl Read for Canned {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if !self.interrupted {
-            self.interrupted = true;
+        if !self.read_interrupted {
+            self.read_interrupted = true;
             return Err(io::ErrorKind::Interrupted.into());
         }
         let rest = &self.response[self.served..];
@@ -66,12 +71,20 @@ impl Read for Canned {
 
 impl Write for Canned {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if !self.write_interrupted {
+            self.write_interrupted = true;
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         let count = buf.len().min(self.step);
         self.written.extend_from_slice(&buf[..count]);
         Ok(count)
     }
 
     fn flush(&mut self) -> io::Result<()> {
+        if !self.flush_interrupted {
+            self.flush_interrupted = true;
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         Ok(())
     }
 }
@@ -195,6 +208,22 @@ fn a_request_that_would_break_its_framing_is_refused() {
             ..get()
         },
         Request {
+            path: "http://other-host:8332/".into(),
+            ..get()
+        },
+        Request {
+            path: "wallet/hot".into(),
+            ..get()
+        },
+        Request {
+            path: "*".into(),
+            ..get()
+        },
+        Request {
+            path: "/wallet/a#b".into(),
+            ..get()
+        },
+        Request {
             host: "".into(),
             ..get()
         },
@@ -203,12 +232,38 @@ fn a_request_that_would_break_its_framing_is_refused() {
             ..get()
         },
         Request {
+            host: "user@127.0.0.1:8332".into(),
+            ..get()
+        },
+        Request {
+            host: "127.0.0.1/path".into(),
+            ..get()
+        },
+        Request {
+            host: "127.0.0.1?q".into(),
+            ..get()
+        },
+        Request {
+            host: "127.0.0.1#frag".into(),
+            ..get()
+        },
+        Request {
             method: "GET /",
             ..get()
         },
         Request {
             method: "CONNECT",
+            path: "/".into(),
+            ..get()
+        },
+        Request {
+            method: "CONNECT",
             path: "node.example:8332".into(),
+            ..get()
+        },
+        Request {
+            method: "TRACE",
+            body: b"hi".to_vec(),
             ..get()
         },
         Request {
@@ -295,8 +350,26 @@ fn responses_without_a_body_ignore_their_length() {
     );
     assert_eq!(body(b"HTTP/1.1 204 No Content\r\n\r\nextra"), b"");
     assert_eq!(
-        body(b"HTTP/1.1 204 No Content\r\nTransfer-Encoding: chunked\r\n\r\n"),
+        body(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"),
         b""
+    );
+    for bad_204 in [
+        &b"HTTP/1.1 204 No Content\r\nTransfer-Encoding: chunked\r\n\r\n"[..],
+        b"HTTP/1.1 204 No Content\r\nTransfer-Encoding: gzip\r\n\r\n",
+        b"HTTP/1.1 204 No Content\r\nContent-Length: 5\r\n\r\n",
+        b"HTTP/1.0 204 No Content\r\nContent-Length: 5\r\n\r\n",
+    ] {
+        let error = fails(bad_204);
+        assert!(matches!(error, HttpError::BadHeader), "{error:?}");
+    }
+    let head_204 = send(
+        &head,
+        b"HTTP/1.1 204 No Content\r\nContent-Length: 5\r\n\r\n",
+        Limits::default(),
+    );
+    assert!(
+        matches!(head_204, Err(HttpError::BadHeader)),
+        "{head_204:?}"
     );
     assert_eq!(
         body(b"HTTP/1.1 304 Not Modified\r\nContent-Length: 9\r\n\r\n"),
@@ -309,10 +382,35 @@ fn interim_responses_are_skipped() {
     let answer = fetch(b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
     let answer = answer.expect("the response is valid");
     assert_eq!((answer.status, answer.body), (200, b"ok".to_vec()));
+}
 
-    // An interim response never has a body, so its framing headers don't count.
-    let answer = fetch(b"HTTP/1.1 100 Continue\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
-    assert_eq!(answer.expect("the response is valid").body, b"ok");
+#[test]
+fn bad_interim_responses_are_refused() {
+    let ok = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+    for bad_status in [
+        &b"HTTP/1.0 100 Continue\r\n\r\n"[..],
+        b"HTTP/1.0 100 Continue\r\nContent-Length: 43\r\n\r\n",
+        b"HTTP/1.0 103 Early Hints\r\n\r\n",
+    ] {
+        let error = fails(&[bad_status, ok].concat());
+        assert!(matches!(error, HttpError::BadStatusLine), "{error:?}");
+    }
+    for conflict in [
+        &b"HTTP/1.1 100 Continue\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n"[..],
+        b"HTTP/1.1 100 Continue\r\nContent-Length: 0\r\nContent-Length: 0\r\n\r\n",
+    ] {
+        let error = fails(&[conflict, ok].concat());
+        assert!(matches!(error, HttpError::ConflictingLength), "{error:?}");
+    }
+    for bad_header in [
+        &b"HTTP/1.1 100 Continue\r\nContent-Length: 0\r\n\r\n"[..],
+        b"HTTP/1.1 100 Continue\r\nContent-Length: 5\r\n\r\n",
+        b"HTTP/1.1 100 Continue\r\nContent-Length: garbage\r\n\r\n",
+        b"HTTP/1.1 100 Continue\r\nTransfer-Encoding: chunked\r\n\r\n",
+    ] {
+        let error = fails(&[bad_header, ok].concat());
+        assert!(matches!(error, HttpError::BadHeader), "{error:?}");
+    }
 }
 
 #[test]
@@ -575,6 +673,13 @@ fn a_body_that_never_ends_stops_at_the_limit() {
 #[test]
 fn a_body_never_takes_more_memory_than_its_limit() {
     let limits = small(1024, 100_000);
+    let mut chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+    for _ in 0..70 {
+        chunked.extend_from_slice(b"3e8\r\n");
+        chunked.extend_from_slice(&[b'a'; 1000]);
+        chunked.extend_from_slice(b"\r\n");
+    }
+    chunked.extend_from_slice(b"0\r\n\r\n");
     for response in [
         [&b"HTTP/1.1 200 OK\r\n\r\n"[..], &[b'a'; 70_000]].concat(),
         [
@@ -582,13 +687,19 @@ fn a_body_never_takes_more_memory_than_its_limit() {
             &[b'a'; 100_000],
         ]
         .concat(),
+        chunked,
     ] {
-        let body = send(&get(), &response, limits).expect("the body fits").body;
-        assert!(
-            body.capacity() <= limits.max_body_bytes,
-            "{}",
-            body.capacity()
-        );
+        for step in STEPS {
+            let mut stream = Canned::new(&response, step);
+            let body = exchange(&mut stream, &get(), limits)
+                .expect("the body fits")
+                .body;
+            assert!(
+                body.capacity() <= limits.max_body_bytes,
+                "step {step} took {} bytes",
+                body.capacity()
+            );
+        }
     }
 }
 
@@ -596,6 +707,31 @@ fn a_body_never_takes_more_memory_than_its_limit() {
 fn a_body_ends_where_its_framing_says() {
     assert_eq!(body(&[LENGTH, b"JUNK"].concat()), b"hello");
     assert_eq!(body(&[CHUNKED, b"JUNK"].concat()), b"hello, world!!!");
+
+    // A stream that times out right after the framed end fails if the client reads one byte past
+    // the boundary.
+    let head = Request {
+        method: "HEAD",
+        ..get()
+    };
+    let cases: [(&Request, &[u8], &[u8]); 5] = [
+        (&get(), LENGTH, b"hello"),
+        (&get(), CHUNKED, b"hello, world!!!"),
+        (&head, LENGTH.strip_suffix(b"hello").unwrap(), b""),
+        (&get(), b"HTTP/1.1 204 No Content\r\n\r\n", b""),
+        (
+            &get(),
+            b"HTTP/1.1 304 Not Modified\r\nContent-Length: 9\r\n\r\n",
+            b"",
+        ),
+    ];
+    for (request, response, expected) in cases {
+        let mut stream = Canned::new(response, 1);
+        stream.failure = Some(io::ErrorKind::TimedOut);
+        let answer = exchange(&mut stream, request, Limits::default()).expect("stops at the end");
+        assert_eq!(answer.body, expected);
+        assert_eq!(stream.served, response.len());
+    }
 }
 
 #[test]
@@ -709,4 +845,215 @@ fn chunk_framing_counts_toward_the_body_limit() {
         let over = send(&get(), response.as_bytes(), small(1024, chunks.len() - 1));
         assert!(matches!(over, Err(HttpError::BodyTooLarge)), "{over:?}");
     }
+}
+
+#[test]
+fn chunk_size_lines_and_payloads_stop_at_the_body_limit() {
+    let head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+
+    // A chunk-size line past max_body_bytes fails as too large without waiting for LF.
+    let long_unterminated = [head.as_slice(), b"1;xxxxxxxxxxxxxxx"].concat();
+    let answer = send(&get(), &long_unterminated, small(1024, 10));
+    assert!(matches!(answer, Err(HttpError::BodyTooLarge)), "{answer:?}");
+    for step in STEPS {
+        let mut stream = Canned::new(&long_unterminated, step);
+        stream.failure = Some(io::ErrorKind::TimedOut);
+        let answer = exchange(&mut stream, &get(), small(1024, 10));
+        assert!(matches!(answer, Err(HttpError::BodyTooLarge)), "{answer:?}");
+    }
+
+    // When the remaining body budget is at most 4096 bytes, an overlong line fails as too large
+    // rather than as a bad chunk.
+    let line_4097 = format!("1;{}\r\na\r\n0\r\n\r\n", "x".repeat(4097 - "1;\r\n".len()));
+    let response_4097 = [head.as_slice(), line_4097.as_bytes()].concat();
+    let answer = send(&get(), &response_4097, small(1024, 10));
+    assert!(matches!(answer, Err(HttpError::BodyTooLarge)), "{answer:?}");
+    let answer = send(&get(), &response_4097, small(1024, 4096));
+    assert!(matches!(answer, Err(HttpError::BodyTooLarge)), "{answer:?}");
+    let answer = send(&get(), &response_4097, small(1024, 4097));
+    assert!(matches!(answer, Err(HttpError::BadChunk)), "{answer:?}");
+    let answer = endless(&[head.as_slice(), b"1;"].concat(), b'x', small(1024, 10));
+    assert!(matches!(answer, Err(HttpError::BodyTooLarge)), "{answer:?}");
+
+    // A chunk whose data plus trailing CRLF and final `0\r\n` can't fit fails before any payload
+    // byte is read.
+    for size_line in [&b"7\r\n"[..], b"3\r\n"] {
+        let response = [head.as_slice(), size_line].concat();
+        let answer = send(&get(), &response, small(1024, 10));
+        assert!(matches!(answer, Err(HttpError::BodyTooLarge)), "{answer:?}");
+        let mut stream = Canned::new(&response, 1);
+        stream.failure = Some(io::ErrorKind::TimedOut);
+        let answer = exchange(&mut stream, &get(), small(1024, 10));
+        assert!(matches!(answer, Err(HttpError::BodyTooLarge)), "{answer:?}");
+    }
+
+    // Two data bytes plus framing (`2\r\nab\r\n0\r\n`) take ten bytes exactly.
+    let fits = [head.as_slice(), b"2\r\nab\r\n0\r\n\r\n"].concat();
+    assert_eq!(
+        send(&get(), &fits, small(1024, 10))
+            .expect("the chunk fits")
+            .body,
+        b"ab"
+    );
+    let over = send(&get(), &fits, small(1024, 9));
+    assert!(matches!(over, Err(HttpError::BodyTooLarge)), "{over:?}");
+
+    // Even an empty chunked body takes three bytes for `0\r\n`, so a smaller limit fails up front.
+    let mut stream = Canned::new(head, 1);
+    stream.failure = Some(io::ErrorKind::TimedOut);
+    let answer = exchange(&mut stream, &get(), small(1024, 2));
+    assert!(matches!(answer, Err(HttpError::BodyTooLarge)), "{answer:?}");
+}
+
+#[test]
+fn bodyless_methods_omit_content_length_when_empty() {
+    let ok = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+    let empty_cases = [
+        ("GET", "/rest/chaininfo.json"),
+        ("HEAD", "/"),
+        ("DELETE", "/item/1"),
+        ("OPTIONS", "/"),
+        ("OPTIONS", "*"),
+        ("TRACE", "/"),
+    ];
+    for (method, path) in empty_cases {
+        let request = Request {
+            method,
+            path: path.into(),
+            host: "[::1]:8332".into(),
+            headers: Vec::new(),
+            body: Vec::new(),
+        };
+        let mut stream = Canned::new(ok, 1 << 20);
+        exchange(&mut stream, &request, Limits::default()).expect("the exchange succeeds");
+        assert_eq!(
+            String::from_utf8(stream.written).expect("the request is UTF-8"),
+            format!(
+                "{method} {path} HTTP/1.1\r\n\
+                 Host: [::1]:8332\r\n\
+                 Connection: close\r\n\
+                 \r\n"
+            )
+        );
+    }
+
+    for method in ["POST", "PUT", "PATCH"] {
+        let request = Request { method, ..get() };
+        let mut stream = Canned::new(ok, 1 << 20);
+        exchange(&mut stream, &request, Limits::default()).expect("the exchange succeeds");
+        assert_eq!(
+            String::from_utf8(stream.written).expect("the request is UTF-8"),
+            format!(
+                "{method} / HTTP/1.1\r\n\
+                 Host: example.com\r\n\
+                 Content-Length: 0\r\n\
+                 Connection: close\r\n\
+                 \r\n"
+            )
+        );
+    }
+
+    let request = Request {
+        method: "DELETE",
+        body: b"hi".to_vec(),
+        ..get()
+    };
+    let mut stream = Canned::new(ok, 1 << 20);
+    exchange(&mut stream, &request, Limits::default()).expect("the exchange succeeds");
+    assert_eq!(
+        String::from_utf8(stream.written).expect("the request is UTF-8"),
+        "DELETE / HTTP/1.1\r\n\
+         Host: example.com\r\n\
+         Content-Length: 2\r\n\
+         Connection: close\r\n\
+         \r\n\
+         hi"
+    );
+}
+
+#[test]
+fn valid_utf8_field_values_and_extensions_are_accepted() {
+    // `Ā` encodes as `0xC4 0x80`, exercising the `0x80` lower bound of obs-text.
+    let text = "Ā";
+    assert_eq!(text.as_bytes(), [0xc4, 0x80]);
+    let request = Request {
+        headers: vec![("X-Note".into(), text.into())],
+        ..get()
+    };
+    let response = format!(
+        "HTTP/1.1 200 {text}\r\n\
+         X-Note: {text}\r\n\
+         Transfer-Encoding: chunked\r\n\
+         \r\n\
+         1;ext={text}\r\na\r\n0\r\n\r\n"
+    );
+    let mut stream = Canned::new(response.as_bytes(), 3);
+    let answer = exchange(&mut stream, &request, Limits::default()).expect("valid UTF-8 passes");
+    assert!(
+        String::from_utf8(stream.written)
+            .expect("the request is UTF-8")
+            .contains(&format!("X-Note: {text}\r\n")),
+        "the request header was written"
+    );
+    assert_eq!(answer.status, 200);
+    assert_eq!(answer.body, b"a");
+    assert_eq!(
+        answer.headers,
+        vec![
+            ("X-Note".into(), text.into()),
+            ("Transfer-Encoding".into(), "chunked".into()),
+        ]
+    );
+}
+
+#[test]
+fn interrupted_writes_and_flushes_are_retried() {
+    struct Flaky {
+        write_interrupts: usize,
+        flush_interrupts: usize,
+        flushed: bool,
+        written: Vec<u8>,
+        response: &'static [u8],
+        served: usize,
+    }
+    impl Read for Flaky {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let rest = &self.response[self.served..];
+            let count = rest.len().min(buf.len());
+            buf[..count].copy_from_slice(&rest[..count]);
+            self.served += count;
+            Ok(count)
+        }
+    }
+    impl Write for Flaky {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.write_interrupts > 0 {
+                self.write_interrupts -= 1;
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            self.written.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            if self.flush_interrupts > 0 {
+                self.flush_interrupts -= 1;
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            self.flushed = true;
+            Ok(())
+        }
+    }
+
+    let mut stream = Flaky {
+        write_interrupts: 3,
+        flush_interrupts: 3,
+        flushed: false,
+        written: Vec::new(),
+        response: LENGTH,
+        served: 0,
+    };
+    let answer = exchange(&mut stream, &get(), Limits::default()).expect("retries succeed");
+    assert!(stream.flushed);
+    assert_eq!(answer.body, b"hello");
+    assert!(!stream.written.is_empty());
 }

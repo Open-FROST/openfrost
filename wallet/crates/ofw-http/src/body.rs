@@ -15,6 +15,9 @@ const MAX_CHUNK_LINE: usize = 4096;
 /// This ends each chunk's data.
 const CRLF: [u8; 2] = *b"\r\n";
 
+/// This is the shortest final chunk-size line (`0\r\n`).
+const LAST_CHUNK_MIN: usize = b"0\r\n".len();
+
 /// This reads a chunked body (RFC 9112 section 7.1) onto `body`. Every byte of the chunks counts
 /// toward `max_body`, size lines and line ends included, so a server can't pad the body with tiny
 /// chunks or long extensions. Extensions are ignored. The trailers count toward the header budget
@@ -25,6 +28,9 @@ pub(crate) fn read_chunked<R: BufRead>(
     header_budget: &mut usize,
     max_body: usize,
 ) -> Result<(), HttpError> {
+    if max_body < LAST_CHUNK_MIN {
+        return Err(HttpError::BodyTooLarge);
+    }
     // This is how many more bytes the chunks may take. The body's length plus `room` never passes
     // `max_body`.
     let mut room = max_body;
@@ -34,10 +40,14 @@ pub(crate) fn read_chunked<R: BufRead>(
             read_fields(reader, header_budget)?;
             return Ok(());
         }
-        let start = body.len();
-        read_body(reader, body, Some(size), start + room)?;
-        spend(&mut room, body.len() - start)?;
+        // Each data chunk also needs its trailing CRLF and a final `0\r\n` line.
         spend(&mut room, CRLF.len())?;
+        let data_room = room
+            .checked_sub(LAST_CHUNK_MIN)
+            .ok_or(HttpError::BodyTooLarge)?;
+        let start = body.len();
+        read_body(reader, body, Some(size), start + data_room)?;
+        spend(&mut room, body.len() - start)?;
         let mut end = [0; CRLF.len()];
         reader.read_exact(&mut end)?;
         if end != CRLF {
@@ -47,11 +57,17 @@ pub(crate) fn read_chunked<R: BufRead>(
 }
 
 /// This reads a chunk-size line such as `1a;name=value` and gives the size. The line's bytes come
-/// off `room`.
+/// off `room`, and the read stops at the smaller of `room` and 4096 bytes.
 fn read_chunk_size<R: BufRead>(reader: &mut R, room: &mut usize) -> Result<u64, HttpError> {
-    let mut budget = MAX_CHUNK_LINE;
-    let line = read_line(reader, &mut budget)?.ok_or(HttpError::BadChunk)?;
-    spend(room, MAX_CHUNK_LINE - budget)?;
+    let limit = (*room).min(MAX_CHUNK_LINE);
+    let mut budget = limit;
+    let over = if *room <= MAX_CHUNK_LINE {
+        HttpError::BodyTooLarge
+    } else {
+        HttpError::BadChunk
+    };
+    let line = read_line(reader, &mut budget)?.ok_or(over)?;
+    *room -= limit - budget;
     let line = strip_cr(line).ok_or(HttpError::BadChunk)?;
     let digits = line
         .iter()

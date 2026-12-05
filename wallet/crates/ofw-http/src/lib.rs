@@ -4,8 +4,10 @@
 //! servers it doesn't control, so the response is parsed strictly, and every part of the response
 //! has a limit in [`Limits`].
 //!
-//! - The request always sends `Connection: close` and `Content-Length`, so a body is never
-//!   chunked and the server closes the connection after its response.
+//! - The request always sends `Connection: close`, so the server closes the connection after
+//!   its response. A request body is never chunked. `Content-Length` is sent when the body isn't
+//!   empty or the method expects a body, and omitted on an empty `GET`, `HEAD`, `DELETE`,
+//!   `OPTIONS` or `TRACE` request.
 //! - A response may give its body's length with `Content-Length` or with
 //!   `Transfer-Encoding: chunked`, or end the body by closing the connection. A response that
 //!   gives both, or two lengths, fails with [`HttpError::ConflictingLength`], and the client never
@@ -28,6 +30,8 @@ mod response;
 
 use std::fmt;
 use std::io::{self, Read, Write};
+
+use crate::line::Retry;
 
 pub use request::Request;
 pub use response::Response;
@@ -66,21 +70,23 @@ pub enum HttpError {
     HeaderTooLarge,
     /// The response's body is longer than [`Limits::max_body_bytes`].
     BodyTooLarge,
-    /// The response doesn't start with an HTTP/1.1 or HTTP/1.0 status line, or its status is 101
-    /// Switching Protocols. The client never asks to switch protocols.
+    /// The response doesn't start with an HTTP/1.1 or HTTP/1.0 status line, uses HTTP/1.0 for a
+    /// 1xx status, or gives 101 Switching Protocols. The client never asks to switch protocols.
     BadStatusLine,
-    /// A header isn't valid. A folded line, a length that isn't a plain number, and a transfer
-    /// coding other than `chunked` all count as invalid headers.
+    /// A header isn't valid. A folded line, a length that isn't a plain number, a transfer coding
+    /// other than `chunked`, and forbidden framing headers on a 1xx or 204 response all count as
+    /// invalid headers.
     BadHeader,
     /// The response gives its body's length more than once, such as with both `Content-Length`
     /// and `Transfer-Encoding`.
     ConflictingLength,
     /// A chunk of a chunked body isn't valid.
     BadChunk,
-    /// The request can't be sent, because a field would break the request's framing. A line
-    /// break in a header, a space in the path, an empty host, and a header the client writes
-    /// itself (`Host`, `Content-Length`, `Connection` or `Transfer-Encoding`) are all refused.
-    /// `CONNECT` is refused too, because its response opens a tunnel.
+    /// The request can't be sent, because a field would break the request's framing or target. A
+    /// line break in a header, a path that doesn't start with `/` (except `*` for `OPTIONS`), a
+    /// `#` fragment in the path, an empty host, userinfo (`@`) or path marks (`/`, `?`, `#`) in
+    /// the host, and a header the client writes itself (`Host`, `Content-Length`, `Connection` or
+    /// `Transfer-Encoding`) are all refused. `CONNECT` and a `TRACE` with a body are refused too.
     InvalidRequest,
 }
 
@@ -128,15 +134,19 @@ impl From<io::Error> for HttpError {
 /// ends where the stream ends, so a TLS stream must report a close without TLS's closing message
 /// as an error. Otherwise a cut-short body looks complete.
 ///
-/// Interim responses (1xx) other than 101 are read and dropped. A response to `HEAD`, and a 204
-/// or 304 response, has no body, whatever length the response gives.
+/// Interim responses (1xx) other than 101 are read and dropped when they use HTTP/1.1 and carry
+/// neither `Content-Length` nor `Transfer-Encoding`. A response to `HEAD` or a 304 response has
+/// no body, whatever length or transfer coding its headers name. A 204 response has no body and
+/// refuses any transfer coding or non-zero `Content-Length`.
 pub fn exchange<S: Read + Write>(
     stream: &mut S,
     request: &Request,
     limits: Limits,
 ) -> Result<Response, HttpError> {
-    let bytes = request.to_bytes()?;
-    stream.write_all(&bytes)?;
+    let head = request.head_bytes()?;
+    let mut stream = Retry(stream);
+    stream.write_all(&head)?;
+    stream.write_all(&request.body)?;
     stream.flush()?;
     response::read(stream, request.method == "HEAD", limits)
 }
