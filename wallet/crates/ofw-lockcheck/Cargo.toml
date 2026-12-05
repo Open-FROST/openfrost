@@ -1,0 +1,11 @@
+[package]
+name = "ofw-lockcheck"
+description = "Checks the wallet's Cargo.lock against its list of allowed crates"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# This crate never takes a dependency. check.sh runs its test before anything else builds, so a
+# crate outside the list fails the check before its build script or proc macros can run.
+[dependencies]

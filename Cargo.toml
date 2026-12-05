@@ -1,5 +1,7 @@
 [workspace]
 members = ["crates/signer-core", "crates/signer-desktop", "crates/signer-pi", "crates/signer-laptop"]
+# The wallet is a workspace of its own, with its own lockfile and vendored crates.
+exclude = ["wallet"]
 resolver = "2"
 
 [workspace.package]

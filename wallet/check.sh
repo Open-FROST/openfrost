@@ -1,0 +1,62 @@
+#!/bin/sh
+# This script runs every check the wallet's workspace must pass before a change merges. It runs
+# from any directory.
+set -eu
+cd "$(dirname "$0")"
+
+step() {
+  printf '\n== %s\n' "$1"
+}
+
+# The allowlist goes first, so a crate outside allowed-crates.txt fails the check before its build
+# script or proc macros run. cargo tree resolves the crates without building a single crate.
+step "Allowed crates"
+tree_args="-e normal,build,dev --target all --all-features --prefix none --color never"
+tree_args="$tree_args --offline --locked"
+
+# The allowlist test must build no other crate, so ofw-lockcheck may have no dependency of any
+# kind.
+own=$(cargo tree -p ofw-lockcheck $tree_args)
+deps=$(printf '%s\n' "$own" | sed 1d)
+if [ -n "$deps" ]; then
+  echo "ofw-lockcheck must have no dependencies, but it depends on the crates below." >&2
+  printf '%s\n' "$deps" >&2
+  exit 1
+fi
+
+# A crate with no source in Cargo.lock passes the allowlist as a workspace member. cargo tree
+# names each crate's path, so every crate with a path must be a member. A path dependency from
+# outside the workspace, or a [patch] in use that points at a path, fails this step. Cargo.lock
+# keeps an unused patch under [[patch.unused]], which nothing builds. awk is the pipe's
+# last command, so set -e still stops the script when awk fails.
+members=$(cargo tree --workspace $tree_args --depth 0)
+crates=$(cargo tree --workspace $tree_args)
+strangers=$(printf '%s\n' "$crates" | MEMBERS="$members" awk '
+  BEGIN {
+    n = split(ENVIRON["MEMBERS"], lines, "\n")
+    for (i = 1; i <= n; i++) member[lines[i]] = 1
+  }
+  { sub(/ \(\*\)$/, "") }
+  index($0, " (/") && !($0 in member) && !seen[$0]++ { print }
+')
+if [ -n "$strangers" ]; then
+  echo "Each crate below comes from a path but isn't a workspace member." >&2
+  printf '%s\n' "$strangers" >&2
+  exit 1
+fi
+
+cargo test -p ofw-lockcheck --offline --locked --test allowlist
+
+step "Format"
+cargo fmt --all -- --check
+
+step "Clippy"
+cargo clippy --workspace --all-targets --all-features --offline --locked -- -D warnings
+
+step "Tests"
+cargo test --workspace --all-features --offline --locked
+
+step "Docs"
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --offline --locked
+
+printf '\nEvery check passed.\n'

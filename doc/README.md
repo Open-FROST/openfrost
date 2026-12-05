@@ -77,9 +77,12 @@ These docs are for developers who work on this repository's code.
   [signer-desktop](../crates/signer-desktop/README.md),
   [signer-pi](../crates/signer-pi/README.md) and
   [signer-laptop](../crates/signer-laptop/README.md) introduce each crate.
+- [wallet/README.md](../wallet/README.md) explains how to build and check the wallet's
+  workspace, and how a crate gets into its `vendor/` directory.
 - [pi/README.md](../pi/README.md) describes each file that turns a Pi into a signer, and
   [scripts/README.md](../scripts/README.md) describes each script.
-- `cargo doc --workspace --no-deps --open` builds the API docs for every crate.
+- `cargo doc --workspace --no-deps --open` builds the API docs for every signer crate. Run the
+  same command in `wallet/` for the wallet's crates.
 - [modules/signer-core.md](modules/signer-core.md),
   [modules/signer-desktop.md](modules/signer-desktop.md),
   [modules/signer-pi.md](modules/signer-pi.md) and
