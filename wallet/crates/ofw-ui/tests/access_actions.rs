@@ -98,6 +98,63 @@ fn probe_app(role: Role, states: States, modal_child: bool) -> (App, NodeId, Rc<
     (App::new(Box::new(probe), Theme::light()), id, calls)
 }
 
+/// `Declining` exposes Press, queues a clipboard write when asked, and then answers Unsupported.
+struct Declining {
+    id: NodeId,
+    effects: Vec<AppEffect>,
+}
+
+impl Widget for Declining {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(80.0, 32.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let mut node = A11yNode::new(
+            self.id,
+            Role::Button,
+            "Copy",
+            b.bounds(Size::new(80.0, 32.0)),
+        );
+        node.actions.press = true;
+        Some(b.add_leaf(node))
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        self.effects.push(AppEffect::Clipboard("bc1q".into()));
+        A11yResult::Unsupported
+    }
+    fn take_effects(&mut self) -> Vec<AppEffect> {
+        std::mem::take(&mut self.effects)
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn an_unsupported_answer_still_returns_the_effects_its_call_queued() {
+    let id = NodeId::next();
+    let mut app = App::new(
+        Box::new(Declining {
+            id,
+            effects: Vec::new(),
+        }),
+        Theme::light(),
+    );
+    let (result, effects) = app.perform_a11y(id, A11yAction::Press, None);
+    assert_eq!(result, A11yResult::Unsupported);
+    assert_eq!(effects, vec![AppEffect::Clipboard("bc1q".into())]);
+}
+
 #[test]
 fn a_read_only_secure_field_rejects_text_writes_without_exposing_text() {
     let (mut app, id, calls) = probe_app(Role::SecureTextField, States::READ_ONLY, false);

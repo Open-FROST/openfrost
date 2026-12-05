@@ -141,9 +141,9 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   contents.
 - **Actions.** `App::perform_a11y` rejects actions on disabled or inaccessible nodes, blocks
   unsupported actions, rejects text writes on read-only nodes while keeping caret and selection
-  navigation available, and routes valid actions into `Widget::perform_a11y`. Unless the widget
-  answers `Unsupported`, `App` publishes the state it changed. A rejected value can therefore still
-  mark a field invalid and announce the reason.
+  navigation available, and routes valid actions into `Widget::perform_a11y`. Whatever the widget
+  answers, `App` drains its queues and publishes the state it changed. A rejected value can
+  therefore still mark a field invalid and announce the reason.
 
 ## Rendering
 

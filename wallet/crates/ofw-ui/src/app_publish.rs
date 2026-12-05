@@ -58,7 +58,9 @@ impl App {
             ..Change::default()
         };
         let _ = self.apply_focus_and_publish(next, &order, change);
-        push_redraw(&mut effects);
+        if outcome != A11yResult::Unsupported {
+            push_redraw(&mut effects);
+        }
         (outcome, effects)
     }
 

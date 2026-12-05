@@ -203,11 +203,8 @@ impl App {
             .map_or(Point::ZERO, |node| node.bounds.origin());
         let raw_id = self.id_map.raw_widget_id(id);
         let result = self.root.perform_a11y(raw_id, action.clone(), value);
-        if result == A11yResult::Unsupported && action != A11yAction::Focus {
-            return (result, Vec::new());
-        }
-        // A rejecting widget may still change state, such as marking itself invalid, so every
-        // answer except Unsupported publishes.
+        // Whatever the answer, the widget may have changed state or queued work, such as marking
+        // itself invalid, so the call always drains and publishes.
         self.finish_a11y_action(id, action, result, origin)
     }
 
