@@ -2,9 +2,15 @@
 
 Each term here has one meaning, and the other docs use the term only in that meaning.
 
-**Assurance.** A phone signer's assurance level describes its hardware protection at rest.
-Strong means StrongBox on Android or the Secure Enclave on iPhone. Standard means TrustZone-only
-Android. Neither level protects an unsealed share from a compromised OS.
+**Assurance.** A signer's assurance level describes its hardware protection at rest. No level
+protects an unsealed share from a compromised OS.
+
+- **Strong.** A separate security chip holds the keys, such as StrongBox on Android or the Secure
+  Enclave on iPhone.
+- **Standard.** Only TrustZone, the phone's trusted execution environment, holds the keys. Most
+  Android phones without StrongBox are Standard. A wallet should hold at most one Standard signer,
+  because a skilled attacker with a lab has a realistic chance against TrustZone. Signer OS also
+  shows Standard on a laptop without a TPM.
 
 **Backup words.** A share's backup words are its share number and 25 words from the BIP39 word
 list, written as `#2` followed by the words. They hold the share itself and two checksums. Backup

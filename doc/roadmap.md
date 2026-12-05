@@ -27,8 +27,9 @@ in place.
 1. **Wallet phase 1, the toolkit.** Finish the wallet's own toolkit, `ofw-ui`, with accessibility,
    headless PNG tests and the side-rail demo. The rasterizer and the fonts merged.
 2. **Phone signers.** Build the Android signer first, then the iPhone signer, on one Rust core.
-   Android uses StrongBox or TrustZone, with honest Strong and Standard assurance. iPhone uses the
-   Secure Enclave. Review Secrets in memory before any code. Land the offline envelope (phase 8b)
+   Android uses StrongBox for Strong assurance, or TrustZone alone for Standard assurance. Warn
+   against a second Standard signer in one wallet. iPhone uses the Secure Enclave. Review Secrets
+   in memory before any code. Land the offline envelope (phase 8b)
    before the phone integration. Move the QR codec (phase 8c) into `signer-qr` for both apps.
 3. **PSBT-style signing.** Give every offline signer one round trip for each signature, by
    animated UR `crypto-psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
@@ -37,8 +38,8 @@ in place.
    type `0xFC` with the prefix `openfrost` until a FROST PSBT standard exists. Publish the open spec
    with vectors at `doc/protocol/frost-psbt.md`. Pairing, keygen, backups, restore and nonce
    top-ups stay in the offline envelope.
-4. **The GrapheneOS phone setup program.** Install GrapheneOS and the signer app on supported
-   Pixels. Guide the user through the manual steps. Never create a share on the computer.
+4. **The phone setup program.** Set up each phone for one role, as a signer or as a wallet. Make
+   stock Android the main path, with GrapheneOS as an option. Never create a share on the computer.
 5. **OpenFROST Signer OS.** Bring the laptop signer back as a small, reproducible Linux image that
    turns a PC laptop into a dedicated signer from a USB stick. The [Signer OS plan](#signer-os)
    gives the boot, storage and signature requirements.

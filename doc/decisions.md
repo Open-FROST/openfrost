@@ -288,3 +288,17 @@ Boot may need turning off, or the OpenFROST key may need enrollment. Measured-bo
 protects the share either way when a TPM is present. The egui app stays parked as a historical
 implementation. [The roadmap](roadmap.md#signer-os) places Signer OS after phone signers,
 PSBT-style signing and GrapheneOS setup, and before the mobile wallet.
+
+## 31. Warn against two Standard signers in one wallet
+
+Android signers have two assurance levels. Strong means StrongBox, a separate security chip, holds
+the keys. Standard means only TrustZone, the trusted execution environment, holds the keys. Most
+Android phones without StrongBox are Standard. A skilled attacker with a lab has a realistic chance
+against TrustZone, and attackers exploited TEE software bugs on real phones.
+
+OpenFROST can't stop a user from putting two Standard phones in one wallet, so it warns instead.
+At setup on a Standard phone, the signer shows a plain warning that the user must acknowledge. The
+phone has no separate security chip, and a wallet should never hold two phones like it. The signer
+shows its level on its home screen and in its pairing reply. OpenFROST Wallet shows every signer's
+level. At keygen, it warns when two or more signers are Standard, and the user must confirm to
+continue. The docs recommend Strong phones, and at most one Standard phone in each wallet.

@@ -31,6 +31,9 @@ test harnesses. The Frostsnap app from the pinned fork still serves the parked l
    `signer-core`. Each holds one key share, confirms on its own screen and initially exchanges
    animated QR codes with the wallet. StrongBox or TrustZone protects Android storage, and the Secure
    Enclave protects iPhone storage. [phone-signer.md](phone-signer.md) defines the assurance levels.
+   The wallet shows every signer's level. At keygen it warns when two or more signers are
+   Standard, and the user must confirm to continue
+   ([decision 31](../decisions.md#31-warn-against-two-standard-signers-in-one-wallet)).
 3. The egui laptop app is parked, with its code retained and tested. It isn't for real funds.
    The laptop returns as
    [OpenFROST Signer OS](../roadmap.md#signer-os), using the same PSBT exchange by webcam QR or

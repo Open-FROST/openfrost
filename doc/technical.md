@@ -203,10 +203,21 @@ locks the directory with `flock`, so only one signer runs on the directory.
 
 ### Phones
 
-The phone signers seal the share with the phone's security chip. Android uses StrongBox or
-TrustZone, and iPhone uses the Secure Enclave. The app shows its assurance level, **Strong** or
-**Standard**, which describes protection at rest. An exploited phone OS can still read an unsealed
-share in memory. [design/phone-signer.md](design/phone-signer.md) holds the phone design.
+The phone signers seal the share with the phone's security hardware.
+
+- **Strong.** A separate security chip holds the keys. This chip is StrongBox on Android, or the
+  Secure Enclave on iPhone.
+- **Standard.** Only TrustZone, the trusted execution environment, holds the keys. Most Android
+  phones without StrongBox are Standard.
+
+The signer shows its level on its home screen and in its pairing reply. OpenFROST Wallet shows the
+level of every signer. At keygen, the wallet warns when two or more signers are Standard, and the
+user must confirm to continue. A skilled attacker with a lab has a realistic chance against
+TrustZone, and attackers exploited TEE software bugs on real phones. OpenFROST therefore
+recommends Strong phones, and at most one Standard phone in each wallet.
+
+Both levels describe protection at rest. An exploited phone OS can still read an unsealed share in
+memory. [design/phone-signer.md](design/phone-signer.md) holds the phone design.
 
 The planned phone signers unlock through keyslots. A keyslot is a set of unlock factors, such as
 the phone PIN, a fingerprint or an app password. Any one keyslot opens the signer, and the chip

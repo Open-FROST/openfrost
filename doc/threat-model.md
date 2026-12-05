@@ -18,7 +18,9 @@ Today, every signer that works with a Frostsnap wallet is a Frostsnap device, so
 
 OpenFROST's reference signers are Android and iPhone apps on one shared Rust core. A compromised release of that app could reach every phone that runs the release, even across phone brands. StrongBox, TrustZone and the Secure Enclave protect stored keys, but they don't remove the shared software risk.
 
-The [phone design](design/phone-signer.md) gives Strong assurance to StrongBox and iPhone, and Standard assurance to TrustZone-only Android. These levels describe hardware protection at rest. An exploited OS can read an unsealed share in memory. A Pixel with GrapheneOS is the recommended setup for maximum security, and a threshold still needs independent shares.
+The [phone design](design/phone-signer.md) gives Strong assurance to StrongBox and iPhone, and Standard assurance to TrustZone-only Android. These levels describe hardware protection at rest. An exploited OS can read an unsealed share in memory.
+
+Use Strong phones where you can, and keep at most one Standard phone in a wallet. A skilled attacker with a lab has a realistic chance against TrustZone, and attackers exploited TEE software bugs on real phones. The signer warns at setup on a Standard phone, and OpenFROST Wallet warns at keygen when two or more signers are Standard. A threshold still needs independent shares.
 
 ## Mixing
 

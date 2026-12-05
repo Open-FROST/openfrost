@@ -32,6 +32,13 @@ explains the difference before a share is created or restored. A phone without u
 protection refuses to create or restore a share. The app checks the selected key's actual
 security level, rather than inferring protection from the phone's model.
 
+A wallet should hold at most one Standard signer. At setup on a Standard phone, the signer shows a
+plain warning that the user must acknowledge. The phone has no separate security chip, and a
+wallet should never hold two phones like it. The signer shows its level on its home screen and in
+its pairing reply. OpenFROST Wallet warns at keygen when two or more signers are Standard, and the
+user must confirm to continue
+([decision 31](../decisions.md#31-warn-against-two-standard-signers-in-one-wallet)).
+
 A Pixel with GrapheneOS is the recommended maximum-security setup. Stock Android with StrongBox
 is also supported. The first test phone is a Pixel 7 with Titan M2. The supported-model list must
 track current GrapheneOS support, and setup must refuse unsupported images.

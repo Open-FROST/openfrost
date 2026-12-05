@@ -100,7 +100,7 @@ sequenceDiagram
 
 | Signer | Hardware | Link | Status |
 |---|---|---|---|
-| [Android signer](doc/design/phone-signer.md) | An Android phone with StrongBox or TrustZone, ideally a Pixel with GrapheneOS | Animated QR codes, with no network | It is planned as the first phone signer. |
+| [Android signer](doc/design/phone-signer.md) | An Android phone, ideally a Pixel with a StrongBox chip | Animated QR codes, with no network | It is planned as the first phone signer. |
 | [iPhone signer](doc/design/phone-signer.md) | An iPhone, with the Secure Enclave | Animated QR codes, with no network | It is planned after the Android signer. |
 | [OpenFROST Signer OS](doc/roadmap.md#signer-os) | A PC laptop that boots from a USB stick, ideally with a TPM 2.0 | Webcam QR codes or files, with no network drivers | It is planned after the phone signers. |
 | [`signer-laptop`](crates/signer-laptop) | A laptop kept offline | A serial cable of two cross-wired USB-serial adapters | It is parked and isn't for real funds. |
