@@ -1,0 +1,11 @@
+[package]
+name = "ofw-ws"
+description = "The wallet's WebSocket client (RFC 6455), with limits on everything the server sends"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ofw-os = { path = "../ofw-os" }
+sha1 = { version = "0.10.7", default-features = false }

@@ -75,3 +75,8 @@ missing or extra padding, and spare bits that aren't zero, so each byte string h
 before parsing, and keeps open arrays and objects on a stack of its own, so input nested too deep
 fails with an error and never overflows the thread's stack. It refuses duplicate keys, lone
 surrogates and invalid UTF-8, and keeps each number's text so amounts keep every digit.
+
+`ofw-os` holds the wallet's calls into the operating system, declared by hand, and is the one
+wallet crate that may use `unsafe` code. It reads random bytes through `getentropy(2)`. `ofw-ws`
+is a WebSocket client (RFC 6455) over any stream, with limits on every frame and message, and
+takes SHA-1 for its handshake from RustCrypto's `sha1`.

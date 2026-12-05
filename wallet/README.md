@@ -6,8 +6,8 @@ it has no app yet. [doc/design/wallet.md](../doc/design/wallet.md) has the desig
 
 The workspace is separate from the signers' workspace, with its own `Cargo.lock`.
 `.cargo/config.toml` takes every crate from `vendor/` and turns off Cargo's network access, so
-builds never reach the network. `vendor/` appears with the first crate from outside the
-repository, when `cargo vendor` copies that crate into the workspace.
+builds never reach the network. `cargo vendor` copies every crate from outside the repository
+into `vendor/`.
 
 ## Build
 
@@ -37,7 +37,7 @@ A crate from anywhere else, such as a git repository, ends its line with the sou
 `Cargo.lock` writes the source, so a fork can't stand in for a listed crate.
 
 ```text
-sha1 0.10.6  # SHA-1 for the WebSocket handshake (RFC 6455), RustCrypto
+sha1 0.10.7  # SHA-1 for the WebSocket handshake (RFC 6455), RustCrypto
 frostsnap_core 0.1.0 git+https://github.com/ostermayer/frostsnap?rev=<rev>#<rev>  # protocol core
 ```
 
