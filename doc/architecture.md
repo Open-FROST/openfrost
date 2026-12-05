@@ -93,7 +93,9 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   plain headers and puts those credentials last in the request head. It builds the head in a
   fixed-capacity `Secret` and wipes that buffer before writing the body or reading the response.
 - **OS.** `ofw-os` is the one wallet crate that may use `unsafe` code. It reads random bytes
-  through `getentropy(2)` and provides `wipe`, the volatile memory wipe.
+  through `getentropy(2)` on macOS and Linux, and provides `wipe`, the volatile memory wipe, on
+  every target. On other targets it provides only `wipe`, so an app's own entropy path stays its
+  one source of randomness.
 - **Secrets.** `ofw-secret` builds on `ofw-os::wipe` with no unsafe code. Its `Secret` is a
   fixed-capacity byte buffer that never reallocates, prints `Secret(..)` under `Debug` and wipes its
   memory on clear and drop.
