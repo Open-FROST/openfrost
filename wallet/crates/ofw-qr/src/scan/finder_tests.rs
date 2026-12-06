@@ -112,7 +112,8 @@ fn diagonal_ratio_allows_small_scale_quantization_and_rejects_skew() {
 #[test]
 fn evictions_draw_on_the_cross_check_budget() {
     // 150 scale-1 finders in each band of rows overflow the 128-entry active band, so most new
-    // hits evict. Each eviction draws on the pass budget, so store work stays bounded too.
+    // hits evict. Each eviction visits the full band twice, once for stale entries and once for
+    // the weakest one, and those visits draw on the pass budget.
     let (w, h) = (1_200usize, 200usize);
     let mut dark = vec![0u8; w * h];
     for y in (0..h - 7).step_by(8) {
@@ -131,7 +132,29 @@ fn evictions_draw_on_the_cross_check_budget() {
     // The last eviction may find less budget left than its cost.
     let limit = w * h * CROSS_CHECK_BUDGET_FACTOR;
     assert!(
-        (evictions - 1) * EVICTION_COST < limit,
+        (evictions - 1) * 2 * MAX_ACTIVE_CANDIDATES < limit,
         "{evictions} evictions"
     );
+}
+
+#[test]
+fn retiring_finders_draw_on_the_cross_check_budget() {
+    // 60 scale-1 finders in each 8-row band, each one row lower than the last, retire without
+    // filling the 128-entry active band. Once 256 candidates fill the store, each retirement
+    // scans the store. That work draws on the pass budget, so the flood ends the search early.
+    let (w, h) = (1_200usize, 400usize);
+    let mut dark = vec![0u8; w * h];
+    for y in (0..h - 16).step_by(8) {
+        for k in 0..60usize {
+            draw_finder(&mut dark, w, k * 20 + 1, y + k % 8, 1);
+        }
+    }
+    let bin = BinaryImage {
+        width: w,
+        height: h,
+        dark,
+    };
+    find_candidates(&bin);
+    assert_eq!(LAST_EVICTIONS.with(Cell::get), 0);
+    assert!(LAST_BUDGET_HIT.with(Cell::get));
 }

@@ -6,9 +6,8 @@ use std::cell::Cell;
 use super::binarize::BinaryImage;
 use super::finder_store::{FinderCandidate, FinderStore, Hit};
 
-use super::finder_store::EVICTION_COST;
 #[cfg(test)]
-pub(crate) use super::finder_store::MAX_FINDER_CANDIDATES;
+pub(crate) use super::finder_store::{MAX_ACTIVE_CANDIDATES, MAX_FINDER_CANDIDATES};
 
 #[cfg(test)]
 #[path = "finder_tests.rs"]
@@ -55,9 +54,10 @@ impl Budget {
         self.used >= self.limit
     }
 
-    /// Charges store work that reads no pixel, stopping at the limit.
-    fn charge(&mut self, units: usize) {
-        self.used = self.used.saturating_add(units).min(self.limit);
+    /// Charges the entries the store visited since the last charge, one unit each, stopping at
+    /// the limit.
+    fn charge_store(&mut self, store: &mut FinderStore) {
+        self.used = self.used.saturating_add(store.take_work()).min(self.limit);
     }
 }
 
@@ -231,11 +231,8 @@ fn check_hit(
 ) {
     let cx_est = centre_from_end(end_x, runs);
     if let Some(hit) = refine_hit(img, cx_est, y, runs, budget) {
-        if store.push(&hit, y) {
-            budget.charge(EVICTION_COST);
-            #[cfg(test)]
-            LAST_EVICTIONS.with(|c| c.set(c.get() + 1));
-        }
+        store.push(&hit, y);
+        budget.charge_store(store);
     }
 }
 
@@ -278,8 +275,6 @@ pub(crate) fn find_candidates(img: &BinaryImage) -> Vec<FinderCandidate> {
     }
     let mut store = FinderStore::new(img.width);
     let mut budget = Budget::new(img.width, img.height);
-    #[cfg(test)]
-    LAST_EVICTIONS.with(|c| c.set(0));
     for y in 0..img.height {
         if budget.exhausted() {
             break;
@@ -287,12 +282,14 @@ pub(crate) fn find_candidates(img: &BinaryImage) -> Vec<FinderCandidate> {
         scan_row(img, y, &mut store, &mut budget);
         if y % RETIRE_INTERVAL == RETIRE_INTERVAL - 1 {
             store.retire_stale(y);
+            budget.charge_store(&mut store);
         }
     }
     #[cfg(test)]
     {
         LAST_CROSS_CHECK_PIXELS.with(|c| c.set(budget.used));
         LAST_BUDGET_HIT.with(|c| c.set(budget.exhausted()));
+        LAST_EVICTIONS.with(|c| c.set(store.evictions));
     }
     store.finish()
 }

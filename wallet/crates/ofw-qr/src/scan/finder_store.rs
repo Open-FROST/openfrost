@@ -27,12 +27,7 @@ pub(crate) struct Hit {
 /// Maximum distinct finder candidates retained per scan pass.
 pub(crate) const MAX_FINDER_CANDIDATES: usize = 256;
 
-const MAX_ACTIVE_CANDIDATES: usize = 128;
-
-/// Upper bound on the entries one eviction touches: the active scan, the retained scan and the
-/// bucket rebuild. The finder budget charges this much per eviction, so a flood of look-alikes
-/// spends the budget on store work as well as on pixels.
-pub(crate) const EVICTION_COST: usize = 2 * MAX_ACTIVE_CANDIDATES + MAX_FINDER_CANDIDATES;
+pub(crate) const MAX_ACTIVE_CANDIDATES: usize = 128;
 const BUCKET_WIDTH: usize = 32;
 const MIN_RETAINED_COUNT: usize = 2;
 const EMPTY_SLOT: u16 = u16::MAX;
@@ -76,12 +71,19 @@ fn is_stale(cand: &FinderCandidate, current_y: usize) -> bool {
 
 /// Accumulates finder hits row by row in an x-bucketed active band. Finished finders retire into
 /// a bounded store that evicts the weakest candidate when full.
+///
+/// The store counts every entry it visits: bucket links it follows, scans of the active band and
+/// the retained store, and bucket rebuilds. The finder search charges that count to its pixel
+/// budget, so a flood of look-alikes pays for store work as well as for pixels.
 pub(crate) struct FinderStore {
     bucket_count: usize,
     heads: Vec<u16>,
     active: Vec<FinderCandidate>,
     next: Vec<u16>,
     retained: Vec<FinderCandidate>,
+    work: usize,
+    #[cfg(test)]
+    pub(crate) evictions: usize,
 }
 
 impl FinderStore {
@@ -93,27 +95,34 @@ impl FinderStore {
             active: Vec::new(),
             next: Vec::new(),
             retained: Vec::new(),
+            work: 0,
+            #[cfg(test)]
+            evictions: 0,
         }
     }
 
-    /// Merges `hit` into a matching active candidate or inserts it. Returns true when the insert
-    /// had to evict the weakest active candidate.
-    pub(crate) fn push(&mut self, hit: &Hit, current_y: usize) -> bool {
+    /// Returns the entries visited since the last call and resets the count.
+    pub(crate) fn take_work(&mut self) -> usize {
+        std::mem::take(&mut self.work)
+    }
+
+    /// Merges `hit` into a matching active candidate or inserts it. A full active band first
+    /// retires stale candidates, then evicts the weakest one if it's still full.
+    pub(crate) fn push(&mut self, hit: &Hit, current_y: usize) {
         let est_mod = 0.5 * (hit.mod_x + hit.mod_y);
         if !hit.x.is_finite() || !hit.y.is_finite() || !est_mod.is_finite() || est_mod <= 0.0 {
-            return false;
+            return;
         }
         if let Some(idx) = self.find_match(hit.x, hit.y, est_mod) {
             if let Some(cand) = self.active.get_mut(idx) {
                 merge_into(cand, hit);
             }
-            return false;
+            return;
         }
         if self.active.len() >= MAX_ACTIVE_CANDIDATES {
             self.retire_stale(current_y);
         }
-        let evicts = self.active.len() >= MAX_ACTIVE_CANDIDATES;
-        if evicts {
+        if self.active.len() >= MAX_ACTIVE_CANDIDATES {
             self.evict_weakest_active();
         }
         self.insert_active(FinderCandidate {
@@ -125,13 +134,14 @@ impl FinderStore {
             count: 1,
             diag_ok: hit.diag_ok,
         });
-        evicts
     }
 
     pub(crate) fn retire_stale(&mut self, current_y: usize) {
+        self.work = self.work.saturating_add(self.active.len());
         if !self.active.iter().any(|c| is_stale(c, current_y)) {
             return;
         }
+        self.work = self.work.saturating_add(self.active.len());
         let old = std::mem::take(&mut self.active);
         for cand in old {
             if is_stale(&cand, current_y) {
@@ -163,10 +173,11 @@ impl FinderStore {
         col.min(self.bucket_count - 1)
     }
 
-    fn find_in_bucket(&self, bucket: usize, cx: f64, cy: f64, est_mod: f64) -> Option<usize> {
+    fn find_in_bucket(&mut self, bucket: usize, cx: f64, cy: f64, est_mod: f64) -> Option<usize> {
         let mut slot = self.heads.get(bucket).copied().unwrap_or(EMPTY_SLOT);
         let mut steps = 0usize;
         while slot != EMPTY_SLOT && steps < self.active.len() {
+            self.work = self.work.saturating_add(1);
             let idx = usize::from(slot);
             if let Some(cand) = self.active.get(idx) {
                 if candidates_match(cand, cx, cy, est_mod) {
@@ -179,7 +190,7 @@ impl FinderStore {
         None
     }
 
-    fn find_match(&self, cx: f64, cy: f64, est_mod: f64) -> Option<usize> {
+    fn find_match(&mut self, cx: f64, cy: f64, est_mod: f64) -> Option<usize> {
         let col = if cx <= 0.0 {
             0
         } else {
@@ -213,6 +224,8 @@ impl FinderStore {
     }
 
     fn rebuild_buckets(&mut self) {
+        let visits = self.heads.len().saturating_add(self.active.len());
+        self.work = self.work.saturating_add(visits);
         self.heads.fill(EMPTY_SLOT);
         self.next.clear();
         self.next.resize(self.active.len(), EMPTY_SLOT);
@@ -231,6 +244,11 @@ impl FinderStore {
     }
 
     fn evict_weakest_active(&mut self) {
+        self.work = self.work.saturating_add(self.active.len());
+        #[cfg(test)]
+        {
+            self.evictions += 1;
+        }
         let Some((worst_idx, _)) = self
             .active
             .iter()
@@ -252,6 +270,7 @@ impl FinderStore {
             self.retained.push(cand);
             return;
         }
+        self.work = self.work.saturating_add(self.retained.len());
         let Some((worst_idx, worst)) = self
             .retained
             .iter()
