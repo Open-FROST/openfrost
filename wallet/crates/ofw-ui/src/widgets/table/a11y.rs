@@ -56,11 +56,12 @@ impl Table {
         let header_clip = Rect::new(0.0, 0.0, self.size.w, header_h);
         let mut ids = Vec::with_capacity(self.columns.len());
         b.with_clip(header_clip, |b| {
-            let mut x = 0.0_f32;
+            let mut x = 0.0_f64;
             for (col_idx, col) in self.columns.iter().enumerate() {
-                let rect = Rect::new(x, 0.0, col.width, header_h).translate(b.origin());
+                let rect =
+                    Rect::new(self.column_x(x), 0.0, col.width, header_h).translate(b.origin());
                 ids.push(self.emit_one_header(b, col_idx, rect));
-                x += col.width;
+                x += f64::from(col.width);
             }
         });
         ids
@@ -146,17 +147,18 @@ impl Table {
         header_ids: &[NodeId],
     ) {
         let (total_rows, total_cols) = (self.model.rows(), self.columns.len());
-        let mut x = 0.0_f32;
+        let mut x = 0.0_f64;
         for (col_idx, (col, text)) in self.columns.iter().zip(cells).enumerate() {
             let cell_id = b.id_for_key(row_key.clone().part(format!("cell-{col_idx}")));
-            let bounds = Rect::new(x, row_y, col.width, self.row_height).translate(b.origin());
+            let bounds = Rect::new(self.column_x(x), row_y, col.width, self.row_height)
+                .translate(b.origin());
             let mut cell = A11yNode::new(cell_id, Role::Cell, text.clone(), bounds);
             cell.value = Some(A11yValue::Text(text.clone()));
             cell.clip = Some(bounds);
             cell.relations.headers = vec![header_ids[col_idx]];
             cell.table_info = Some(cell_table_info(total_rows, total_cols, row, col_idx));
             b.add_leaf(cell);
-            x += col.width;
+            x += f64::from(col.width);
         }
     }
 

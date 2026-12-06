@@ -53,12 +53,12 @@ impl Table {
         }
         cx.push_clip(header_rect);
         cx.fill_rect(header_rect, cx.theme().surface_alt);
-        let mut x = 0.0_f32;
+        let mut x = 0.0_f64;
         for (idx, col) in self.columns.iter().enumerate() {
-            let cell = Rect::new(x, 0.0, col.width, header_h);
+            let cell = Rect::new(self.column_x(x), 0.0, col.width, header_h);
             let sort = self.sort.and_then(|(sc, dir)| (sc == idx).then_some(dir));
             paint_header_cell(cx, cell, col, sort);
-            x += col.width;
+            x += f64::from(col.width);
         }
         let line_y = (header_h - DIVIDER_WIDTH).max(0.0);
         cx.fill_rect(
@@ -131,9 +131,9 @@ impl Table {
         body_rect: Rect,
         selected: bool,
     ) {
-        let mut x = 0.0_f32;
+        let mut x = 0.0_f64;
         for (col_idx, col) in self.columns.iter().enumerate() {
-            let cell_rect = Rect::new(x, row_y, col.width, self.row_height);
+            let cell_rect = Rect::new(self.column_x(x), row_y, col.width, self.row_height);
             if cell_rect.intersect(body_rect).is_some() {
                 let raw = self.model.cell(row, col_idx);
                 let extra_left = if selected && col_idx == 0 {
@@ -143,7 +143,7 @@ impl Table {
                 };
                 paint_body_cell(cx, cell_rect, col.align, extra_left, &raw);
             }
-            x += col.width;
+            x += f64::from(col.width);
         }
     }
 }

@@ -2,6 +2,11 @@
 
 use crate::geometry::non_neg;
 
+/// This width is the narrowest allowed column width in logical points.
+pub const MIN_COLUMN_WIDTH: f32 = 16.0;
+/// This width is the widest allowed column width in logical points.
+pub const MAX_COLUMN_WIDTH: f32 = 4096.0;
+
 /// `Align` sets horizontal text alignment inside a table [`Column`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Align {
@@ -31,8 +36,8 @@ pub struct Column {
 
 impl Column {
     pub(super) fn sanitized(mut self) -> Column {
-        self.min_width = non_neg(self.min_width);
-        self.width = non_neg(self.width).max(self.min_width);
+        self.min_width = non_neg(self.min_width).clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH);
+        self.width = non_neg(self.width).clamp(self.min_width, MAX_COLUMN_WIDTH);
         self
     }
 }

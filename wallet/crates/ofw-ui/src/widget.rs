@@ -158,6 +158,7 @@ pub struct EventCx<'a> {
     origin: Point,
     focused: Option<NodeId>,
     focused_raw: Option<NodeId>,
+    active_capture: Option<NodeId>,
     modal: Option<ModalReach>,
     effects: Vec<AppEffect>,
     a11y_events: Vec<A11yEvent>,
@@ -173,6 +174,7 @@ impl<'a> EventCx<'a> {
         id_map: &'a mut NodeIdMap,
         focused: Option<NodeId>,
         focused_raw: Option<NodeId>,
+        active_capture: Option<NodeId>,
         modal: Option<ModalReach>,
     ) -> EventCx<'a> {
         EventCx {
@@ -182,6 +184,7 @@ impl<'a> EventCx<'a> {
             origin: Point::ZERO,
             focused,
             focused_raw,
+            active_capture,
             modal,
             effects: Vec::new(),
             a11y_events: Vec::new(),
@@ -214,6 +217,16 @@ impl<'a> EventCx<'a> {
     /// `is_focused` reports whether `id` holds keyboard focus.
     pub fn is_focused(&self, id: NodeId) -> bool {
         self.focused == Some(id) || self.focused_raw == Some(id)
+    }
+
+    /// `has_pointer_capture` reports whether `id` currently holds the pointer capture.
+    pub fn has_pointer_capture(&self, id: NodeId) -> bool {
+        let raw = self.id_map.raw_widget_id(id);
+        match self.pointer_capture {
+            Some(Some(capture)) => capture.live && capture.target == raw,
+            Some(None) => false,
+            None => self.active_capture == Some(raw),
+        }
     }
 
     pub(crate) fn id_map(&self) -> &NodeIdMap {

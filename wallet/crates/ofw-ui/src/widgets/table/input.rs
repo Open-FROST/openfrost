@@ -3,7 +3,7 @@
 use super::Table;
 use crate::access::SortDirection;
 use crate::event::{Cursor, Event, Handled, Mods, MouseButton};
-use crate::geometry::{non_neg, Point, Rect};
+use crate::geometry::{Point, Rect};
 use crate::widget::EventCx;
 
 const RESIZE_GRAB_HALF_WIDTH: f32 = 4.0;
@@ -33,12 +33,17 @@ impl Table {
                 mods,
                 down: true,
             } => self.on_key_down(cx, key, mods),
-            Event::FocusWindow(false) => {
-                self.resize_drag = None;
-                Handled::No
-            }
+            Event::FocusWindow(false) => self.on_window_blur(cx),
             _ => Handled::No,
         }
+    }
+
+    fn on_window_blur(&mut self, cx: &mut EventCx) -> Handled {
+        let dragging = self.resize_drag.take().is_some();
+        if dragging || std::mem::take(&mut self.owns_cursor) {
+            cx.set_cursor(Cursor::Default);
+        }
+        Handled::No
     }
 
     fn on_mouse_down(
@@ -71,22 +76,31 @@ impl Table {
         true
     }
 
+    fn ensure_drag_active(&mut self, cx: &mut EventCx) -> Option<ResizeDrag> {
+        let drag = self.resize_drag?;
+        let holding_capture = cx.has_pointer_capture(self.id);
+        let holding_focus = cx.is_focused(self.id);
+        if holding_capture && holding_focus {
+            return Some(drag);
+        }
+        self.resize_drag = None;
+        if holding_capture {
+            cx.release_pointer();
+        }
+        None
+    }
+
     fn on_mouse_move(&mut self, cx: &mut EventCx, at: Point) -> Handled {
-        if let Some(drag) = self.resize_drag {
-            let delta = at.x - drag.start_x;
-            let min_w = non_neg(self.columns[drag.col].min_width);
-            let next_w = if delta.is_finite() {
-                (drag.start_width + delta).max(min_w)
-            } else {
-                drag.start_width
-            };
-            self.columns[drag.col].width = next_w;
-            self.update_cursor(cx, Cursor::ResizeCol);
+        if let Some(drag) = self.ensure_drag_active(cx) {
+            let delta = f64::from(at.x) - f64::from(drag.start_x);
+            let candidate = f64::from(drag.start_width) + delta;
+            self.columns[drag.col].width = self.clamp_column_width(drag.col, candidate);
+            self.apply_cursor(cx, Cursor::ResizeCol);
             cx.request_redraw();
             return Handled::Yes;
         }
         let cursor = self.desired_header_cursor(at);
-        self.update_cursor(cx, cursor);
+        self.apply_cursor(cx, cursor);
         Handled::No
     }
 
@@ -143,7 +157,7 @@ impl Table {
                 start_width: self.columns[col].width,
             });
             cx.capture_pointer(self.id);
-            self.update_cursor(cx, Cursor::ResizeCol);
+            self.apply_cursor(cx, Cursor::ResizeCol);
             return Handled::Yes;
         }
         if let Some(col) = self.hit_header_column(at.x) {
@@ -157,7 +171,8 @@ impl Table {
     fn on_left_up(&mut self, cx: &mut EventCx) -> Handled {
         if self.resize_drag.take().is_some() {
             cx.release_pointer();
-            self.update_cursor(cx, Cursor::Default);
+            self.owns_cursor = false;
+            cx.set_cursor(Cursor::Default);
             cx.request_redraw();
             return Handled::Yes;
         }
@@ -177,10 +192,12 @@ impl Table {
         Handled::Yes
     }
 
-    fn update_cursor(&mut self, cx: &mut EventCx, cursor: Cursor) {
-        if self.hover_cursor != cursor {
-            self.hover_cursor = cursor;
+    fn apply_cursor(&mut self, cx: &mut EventCx, cursor: Cursor) {
+        if cursor != Cursor::Default {
+            self.owns_cursor = true;
             cx.set_cursor(cursor);
+        } else if std::mem::take(&mut self.owns_cursor) {
+            cx.set_cursor(Cursor::Default);
         }
     }
 
@@ -214,12 +231,14 @@ impl Table {
         if at.y < 0.0 || at.y >= self.header_height || !at.x.is_finite() {
             return None;
         }
-        let mut edge_x = 0.0_f32;
-        let mut best: Option<(usize, f32)> = None;
+        let target_x = f64::from(at.x);
+        let limit = f64::from(RESIZE_GRAB_HALF_WIDTH);
+        let mut edge_x = 0.0_f64;
+        let mut best: Option<(usize, f64)> = None;
         for (idx, col) in self.columns.iter().enumerate() {
-            edge_x += col.width;
-            let dist = (at.x - edge_x).abs();
-            if dist <= RESIZE_GRAB_HALF_WIDTH && best.is_none_or(|(_, b)| dist < b) {
+            edge_x += f64::from(col.width);
+            let dist = (target_x - edge_x).abs();
+            if dist <= limit && best.is_none_or(|(_, b)| dist < b) {
                 best = Some((idx, dist));
             }
         }
@@ -230,10 +249,11 @@ impl Table {
         if !x.is_finite() || x < 0.0 {
             return None;
         }
-        let mut cursor = 0.0_f32;
+        let target_x = f64::from(x);
+        let mut cursor = 0.0_f64;
         for (idx, col) in self.columns.iter().enumerate() {
-            let right = cursor + col.width;
-            if x >= cursor && x < right {
+            let right = cursor + f64::from(col.width);
+            if target_x >= cursor && target_x < right {
                 return Some(idx);
             }
             cursor = right;

@@ -116,6 +116,7 @@ impl App {
     pub fn handle(&mut self, ev: Event) -> Vec<AppEffect> {
         let focused_live = self.focus.current();
         let focused_raw = focused_live.map(|id| self.id_map.raw_widget_id(id));
+        let active_capture = self.pointer_capture.filter(|c| c.live).map(|c| c.target);
         let modal = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map);
         let mut cx = EventCx::new(
             &self.theme,
@@ -123,6 +124,7 @@ impl App {
             &mut self.id_map,
             focused_live,
             focused_raw,
+            active_capture,
             modal,
         );
         route_event(

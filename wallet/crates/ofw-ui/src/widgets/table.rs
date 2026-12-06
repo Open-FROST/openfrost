@@ -15,9 +15,9 @@ use std::ops::Range;
 use self::a11y_actions::A11yTarget;
 use self::input::ResizeDrag;
 use self::model::RowRef;
-pub use self::model::{Align, Column, TableModel};
+pub use self::model::{Align, Column, TableModel, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH};
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId, SortDirection};
-use crate::event::{Cursor, Event, Handled};
+use crate::event::{Event, Handled};
 use crate::geometry::{non_neg, Point, Size};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, DEFAULT_TARGET_SIZE, MIN_TARGET_SIZE};
@@ -27,6 +27,7 @@ const DEFAULT_TABLE_NAME: &str = "Table";
 const EMPTY_TABLE_STATUS: &str = "No rows";
 const HEADER_VERTICAL_PAD: f32 = 14.0;
 const ROW_VERTICAL_PAD: f32 = 12.0;
+const MAX_COL_COORD: f64 = 1.0e12;
 
 type ActivateFn = Box<dyn FnMut(usize)>;
 type ContextMenuFn = Box<dyn FnMut(usize, Point)>;
@@ -47,7 +48,7 @@ pub struct Table {
     header_height: f32,
     row_height: f32,
     resize_drag: Option<ResizeDrag>,
-    hover_cursor: Cursor,
+    owns_cursor: bool,
     a11y_targets: RefCell<BTreeMap<NodeId, A11yTarget>>,
     window_origin: Cell<Point>,
     on_activate: Option<ActivateFn>,
@@ -76,7 +77,7 @@ impl Table {
             header_height: DEFAULT_TARGET_SIZE,
             row_height: MIN_TARGET_SIZE,
             resize_drag: None,
-            hover_cursor: Cursor::Default,
+            owns_cursor: false,
             a11y_targets: RefCell::new(BTreeMap::new()),
             window_origin: Cell::new(Point::ZERO),
             on_activate: None,
@@ -148,6 +149,30 @@ impl Table {
 
     fn body_height(&self) -> f32 {
         (self.size.h - self.header_height).max(0.0)
+    }
+
+    pub(super) fn column_left_f64(&self, col: usize) -> f64 {
+        self.columns[..col].iter().map(|c| f64::from(c.width)).sum()
+    }
+
+    pub(super) fn column_x(&self, raw_x: f64) -> f32 {
+        raw_x.clamp(0.0, MAX_COL_COORD) as f32
+    }
+
+    pub(super) fn clamp_column_width(&self, col: usize, candidate: f64) -> f32 {
+        let min_w = f64::from(
+            self.columns[col]
+                .min_width
+                .clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH),
+        );
+        let left_x = self.column_left_f64(col);
+        // Keep the dragged right edge inside the table so the edge remains grabbable.
+        let table_limit = (f64::from(self.size.w) - left_x).max(min_w);
+        let max_w = f64::from(MAX_COLUMN_WIDTH).min(table_limit);
+        if !candidate.is_finite() {
+            return self.columns[col].width.clamp(min_w as f32, max_w as f32);
+        }
+        candidate.clamp(min_w, max_w) as f32
     }
 
     fn max_scroll_y(&self) -> f32 {
