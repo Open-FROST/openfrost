@@ -58,6 +58,21 @@ fn deprecated_apostrophe_n_becomes_a_lozenge() {
 }
 
 #[test]
+fn overlay_wide_spanning_symbol_and_half_marks_become_lozenges() {
+    let blocked = ('\u{0334}'..='\u{0338}')
+        .chain(['\u{0356}'])
+        .chain('\u{035C}'..='\u{0362}')
+        .chain('\u{1DCB}'..='\u{1DCD}')
+        .chain(['\u{1DFC}', '\u{1DFF}'])
+        .chain('\u{20D0}'..='\u{20FF}')
+        .chain('\u{FE20}'..='\u{FE2F}');
+    for mark in blocked {
+        let shown = display_safe(&format!("o{mark}x"), 10);
+        assert_eq!(shown, "o◊x", "U+{:04X} shows", u32::from(mark));
+    }
+}
+
+#[test]
 fn cyrillic_combining_marks_keep_one_mark_per_character() {
     for mark in ['\u{2DE0}', '\u{2DFF}', '\u{A69E}', '\u{A69F}'] {
         let code = u32::from(mark);

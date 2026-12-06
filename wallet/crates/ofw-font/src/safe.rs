@@ -55,6 +55,16 @@ const UNSHOWN: &[RangeInclusive<char>] = &[
     '\u{E000}'..='\u{F8FF}',
     '\u{F0000}'..='\u{FFFFD}',
     '\u{100000}'..='\u{10FFFD}',
+    // These marks span two characters, strike through their base, or draw wider than half an em
+    // in Inter.
+    '\u{0334}'..='\u{0338}',
+    '\u{0356}'..='\u{0356}',
+    '\u{035C}'..='\u{0362}',
+    '\u{1DCB}'..='\u{1DCD}',
+    '\u{1DFC}'..='\u{1DFC}',
+    '\u{1DFF}'..='\u{1DFF}',
+    '\u{20D0}'..='\u{20FF}',
+    '\u{FE20}'..='\u{FE2F}',
 ];
 
 /// These are combining marks, which draw over the preceding character.
@@ -63,10 +73,8 @@ const COMBINING: &[RangeInclusive<char>] = &[
     '\u{0483}'..='\u{0487}',
     '\u{1AB0}'..='\u{1AFF}',
     '\u{1DC0}'..='\u{1DFF}',
-    '\u{20D0}'..='\u{20FF}',
     '\u{2DE0}'..='\u{2DFF}',
     '\u{A69E}'..='\u{A69F}',
-    '\u{FE20}'..='\u{FE2F}',
 ];
 /// This is how many marks one character keeps, enough for an accent. More stack into a smear
 /// that can cover the text around the character.

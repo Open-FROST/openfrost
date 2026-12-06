@@ -4,7 +4,12 @@ mod common;
 
 use common::review::*;
 use common::*;
-use ofw_font::{display_safe, layout_line, wrap, Font, FontError, GlyphCache, GlyphId, Path};
+use ofw_font::{
+    display_safe, layout_line, wrap, Font, FontError, Glyph, GlyphCache, GlyphId, Path,
+};
+
+const NARROW_ADVANCE_EM: f32 = 1.0 / 16.0;
+const MAX_MARK_WIDTH_EM: f32 = 0.5;
 
 #[test]
 fn scaled_offsets_use_axis_lengths() {
@@ -43,32 +48,67 @@ fn conflicting_offset_flags_use_unscaled_offsets() {
     }
 }
 
+fn audit_kept_mark(font: &Font, c: char, drawn: &Glyph, em: f32) {
+    let code = u32::from(c);
+    assert!(
+        drawn.mask.width as f32 <= em * MAX_MARK_WIDTH_EM,
+        "U+{code:04X} is {} units wide",
+        drawn.mask.width
+    );
+    let line = layout_line(font, &format!("i{c}"), em);
+    let [base, mark] = [line.glyphs[0], line.glyphs[1]];
+    let ink_centre = mark.x + drawn.left as f32 + drawn.mask.width as f32 / 2.0;
+    let base_centre = base.x + font.advance(base.id) / 2.0;
+    assert!(
+        (ink_centre - base_centre).abs() <= 1.0,
+        "U+{code:04X} ink centre {ink_centre} vs base centre {base_centre}"
+    );
+}
+
+fn audit_narrow_glyph(font: &Font, cache: &mut GlyphCache, c: char, id: GlyphId, em: f32) {
+    let code = u32::from(c);
+    let drawn = cache.glyph(font, id, em);
+    if !drawn.mask.alpha.iter().any(|&alpha| alpha > 0) {
+        assert_eq!(
+            display_safe(&format!("a{c}"), 16),
+            "a◊",
+            "U+{code:04X} has no ink"
+        );
+        return;
+    }
+    let lead = display_safe(&format!("{c}a"), 16);
+    assert!(lead.starts_with('◊'), "U+{code:04X} leads: {lead:?}");
+    let pair = display_safe(&format!("a{c}{c}"), 16);
+    assert!(
+        pair.matches(c).count() <= 1,
+        "U+{code:04X} stacks: {pair:?}"
+    );
+    let mixed = display_safe(&format!("a\u{0301}{c}"), 16);
+    assert!(
+        mixed.ends_with('◊'),
+        "U+{code:04X} follows a mark: {mixed:?}"
+    );
+    if display_safe(&format!("a{c}"), 16) == format!("a{c}") {
+        audit_kept_mark(font, c, drawn, em);
+    }
+}
+
 #[test]
-fn zero_advance_characters_never_stack_or_lead() {
+fn narrow_advance_characters_stay_visible_bounded_and_centred() {
     for bytes in [ofw_font::REGULAR, ofw_font::SEMIBOLD] {
         let font = Font::parse(bytes).unwrap();
-        let mut zero_advance = 0;
+        let em = f32::from(font.units_per_em());
+        let mut cache = GlyphCache::new();
+        let mut narrow = 0;
         for c in '\u{0}'..='\u{10FFFF}' {
             let id = font.glyph(c);
-            if id == GlyphId::NOTDEF || font.advance(id) != 0.0 {
+            if id == GlyphId::NOTDEF || font.advance(id) >= em * NARROW_ADVANCE_EM {
                 continue;
             }
-            zero_advance += 1;
-            let code = u32::from(c);
-            let lead = display_safe(&format!("{c}a"), 16);
-            assert!(lead.starts_with('◊'), "U+{code:04X} leads: {lead:?}");
-            let pair = display_safe(&format!("a{c}{c}"), 16);
-            assert!(
-                pair.matches(c).count() <= 1,
-                "U+{code:04X} stacks: {pair:?}"
-            );
-            let mixed = display_safe(&format!("a\u{0301}{c}"), 16);
-            assert!(
-                mixed.ends_with('◊'),
-                "U+{code:04X} follows a mark: {mixed:?}"
-            );
+            narrow += 1;
+            audit_narrow_glyph(&font, &mut cache, c, id, em);
         }
-        assert!(zero_advance > 0);
+        assert!(narrow > 0);
     }
 }
 
