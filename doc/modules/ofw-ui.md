@@ -92,12 +92,14 @@ and draw nothing.
   owns.
 - The focused widget receives keyboard, text, paste, menu-command, IME and window-focus events
   first, and unhandled events bubble up its ancestor chain. Each ancestor receives its own window
-  origin. A focused `SecureTextField`'s character keys without `Cmd` or `Ctrl`, `Text`, `Paste` and
-  IME events never reach another widget. Modified `Cmd` or `Ctrl` keys and non-character keys still
-  bubble, so shortcuts and focus moves work. Keyboard-routed events skip every widget whose
-  published node is disabled or inaccessible, across focus delivery, ancestor bubbling and the root
-  fallback. `Escape` always runs deepest-first, so inner overlays close before outer dialogs. A
-  widget therefore consumes `Escape` only to close an overlay it owns or while it holds focus.
+  origin. A focused `SecureTextField`'s character keys and space bar without `Cmd` or `Ctrl`,
+  `Text`, `Paste` and IME events never reach another widget. The rule covers presses and releases.
+  Shortcuts with `Cmd` or `Ctrl` and keys that type nothing, such as `Enter`, `Tab`, arrows and
+  `Backspace`, still bubble, so shortcuts and focus moves work. Keyboard-routed events skip every
+  widget whose published node is disabled or inaccessible, across focus delivery, ancestor bubbling
+  and the root fallback. `Escape` always runs deepest-first, so inner overlays close before outer
+  dialogs. A widget therefore consumes `Escape` only to close an overlay it owns or while it holds
+  focus.
 - While a node carries `States::MODAL`, keys reach only the widgets inside the modal. A widget is
   inside when its own node lies in the modal or when it sits below such a widget. No ancestor gets
   a key the modal declines, `Escape` included. Pointer events, through `EventCx::dispatch_child`
@@ -368,8 +370,8 @@ the retained-mode core that owns the root widget, viewport size, display scale, 
   `Paste` and `ImeReplace` scrubbing when a field turns secure, `MenuCommand` bubbling from the
   focused widget to its ancestors, targeted non-bubbling delivery through `App::deliver_to`, and
   event-time `AppEffect::Clipboard` filtering on secure fields.
-- `tests/secure_bubbling.rs` checks that a secure field's character keys, text, paste and IME
-  events stop without bubbling while shortcuts and `Tab` still work.
+- `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
+  and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs` and `tests/cursor_reset.rs` cover how a capture ends, at the release
   of its own button or the held button of a drag, at an explicit release, when the window loses
   focus or when a resize drops its widget, together with cursor resets after `set_focus`, release

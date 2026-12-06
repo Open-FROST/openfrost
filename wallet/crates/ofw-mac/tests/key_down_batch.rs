@@ -181,9 +181,9 @@ impl ImeDriverHost for KeyHost {
     }
 }
 
-fn press_char(ch: char) -> Event {
+fn press(key: Key) -> Event {
     Event::Key {
-        key: Key::Char(ch),
+        key,
         mods: Mods::NONE,
         down: true,
     }
@@ -202,7 +202,7 @@ fn trigger_a_set_marked_text_moving_focus_never_leaks_key_on_finish_key_down() {
 
         drive_ime_begin_key_down(&mut host);
         mark_step(&mut host, "é", 1, Utf16Range::new(0, 1));
-        drive_ime_finish_key_down(&mut host, Some(press_char('e')));
+        drive_ime_finish_key_down(&mut host, Some(press(Key::Char('e'))));
         assert_eq!(host.focus(), Some(b.id));
         assert!(a.preedit.borrow().is_empty() && b.events.borrow().is_empty());
     }
@@ -216,12 +216,12 @@ fn trigger_b_second_callback_in_key_down_after_focus_move_drops_text_and_ime() {
         let mut host = KeyHost::new(a_widget, Some(b_widget), a.id);
         drive_ime_begin_key_down(&mut host);
         mark_step(&mut host, "ni", 2, Utf16Range::NOT_FOUND);
-        drive_ime_finish_key_down(&mut host, Some(press_char('i')));
+        drive_ime_finish_key_down(&mut host, Some(press(Key::Char('i'))));
 
         drive_ime_begin_key_down(&mut host);
         drive_ime_insert_text(&mut host, "你".into(), Utf16Range::NOT_FOUND);
         drive_ime_insert_text(&mut host, " ".into(), Utf16Range::NOT_FOUND);
-        drive_ime_finish_key_down(&mut host, Some(press_char(' ')));
+        drive_ime_finish_key_down(&mut host, Some(press(Key::Space)));
         assert_eq!(host.focus(), Some(b.id));
         assert!(b.events.borrow().is_empty());
         assert_marked_then_insert_drops_for(b_role);
@@ -235,7 +235,7 @@ fn assert_marked_then_insert_drops_for(b_role: Role) {
     drive_ime_begin_key_down(&mut host);
     mark_step(&mut host, "é", 1, Utf16Range::new(0, 1));
     drive_ime_insert_text(&mut host, "é".into(), Utf16Range::NOT_FOUND);
-    drive_ime_finish_key_down(&mut host, Some(press_char('e')));
+    drive_ime_finish_key_down(&mut host, Some(press(Key::Char('e'))));
     assert!(b.events.borrow().is_empty());
 }
 
@@ -246,7 +246,7 @@ fn trigger_c_same_node_turning_secure_mid_batch_drops_trailing_preedit_and_key()
 
     drive_ime_begin_key_down(&mut host);
     mark_step(&mut host, "é", 1, Utf16Range::new(0, 1));
-    drive_ime_finish_key_down(&mut host, Some(press_char('e')));
+    drive_ime_finish_key_down(&mut host, Some(press(Key::Char('e'))));
 
     assert!(is_secure_focus(&host.snapshot()) && host.secure.should_enable());
     assert!(!host.ime.has_marked_text() && a.preedit.borrow().is_empty());
@@ -268,7 +268,7 @@ fn qwen_f2_insert_replacement_moving_focus_drops_second_insert_and_replacement()
             drive_ime_begin_key_down(&mut host);
             drive_ime_insert_text(&mut host, "ab".into(), Utf16Range::new(0, 1));
             drive_ime_insert_text(&mut host, "c".into(), second_range);
-            drive_ime_finish_key_down(&mut host, Some(press_char('c')));
+            drive_ime_finish_key_down(&mut host, Some(press(Key::Char('c'))));
             assert_eq!((host.focus(), b.text.borrow().as_str()), (Some(b.id), "z"));
             assert!(b.events.borrow().is_empty());
         }
@@ -291,6 +291,6 @@ fn secure_focus_insert_text_and_aborted_plain_key_down_emit_nothing() {
     drive_ime_insert_text(&mut host, "a".into(), Utf16Range::NOT_FOUND);
     assert!(host.app.set_focus(Some(b.id)).0);
     host.sync_step(Vec::new());
-    drive_ime_finish_key_down(&mut host, Some(press_char('a')));
+    drive_ime_finish_key_down(&mut host, Some(press(Key::Char('a'))));
     assert!(b.events.borrow().is_empty());
 }

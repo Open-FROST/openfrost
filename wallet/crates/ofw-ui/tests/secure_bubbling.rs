@@ -1,6 +1,6 @@
-//! These tests verify that character keys without Cmd or Ctrl, text, paste and IME events stop at
-//! a focused `SecureTextField` without bubbling to ancestors, while shortcuts and navigation keys
-//! still bubble and move focus.
+//! These tests verify that character keys and the space bar without Cmd or Ctrl, text, paste and
+//! IME events stop at a focused `SecureTextField` without bubbling to ancestors. Shortcuts and
+//! navigation keys still bubble and move focus.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -43,7 +43,8 @@ impl Widget for RecordingParent {
         self.seen.borrow_mut().push(ev.clone());
         match ev {
             Event::Key {
-                key: Key::Char(_), ..
+                key: Key::Char(_) | Key::Space,
+                ..
             } => Handled::Yes,
             _ => Handled::No,
         }
@@ -230,4 +231,41 @@ fn declined_text_paste_and_ime_events_stop_at_secure_field_while_ctrl_and_nav_bu
         let _ = app.handle(key_ev(nav, Mods::NONE, true));
     }
     assert_eq!(parent_seen.borrow().len(), 6);
+}
+
+/// `typing_mods` lists the modifier sets that leave a space bar press typing a space.
+fn typing_mods() -> [Mods; 4] {
+    let shift = Mods {
+        shift: true,
+        ..Mods::NONE
+    };
+    let alt = Mods {
+        alt: true,
+        ..Mods::NONE
+    };
+    [Mods::NONE, shift, alt, Mods { alt: true, ..shift }]
+}
+
+#[test]
+fn space_in_secure_child_never_reaches_space_handling_parent_while_cmd_space_does() {
+    let (sec, sec_id, _) = SecureLeaf::new(Role::SecureTextField, true);
+    let (parent, parent_seen) = RecordingParent::new(vec![Box::new(sec)]);
+    let mut app = App::new(Box::new(parent), Theme::light());
+    assert!(app.set_focus(Some(sec_id)).0);
+
+    for mods in typing_mods() {
+        for down in [true, false] {
+            let space = key_ev(Key::Space, mods, down);
+            assert_eq!(app.handle_event(space).0, Handled::No);
+        }
+    }
+    assert!(parent_seen.borrow().is_empty());
+
+    let cmd = Mods {
+        cmd: true,
+        ..Mods::NONE
+    };
+    let cmd_space = key_ev(Key::Space, cmd, true);
+    assert_eq!(app.handle_event(cmd_space.clone()).0, Handled::Yes);
+    assert_eq!(*parent_seen.borrow(), vec![cmd_space]);
 }

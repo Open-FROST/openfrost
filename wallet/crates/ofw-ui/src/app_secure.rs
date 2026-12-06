@@ -18,13 +18,11 @@ pub(crate) fn is_secure_node(snapshot: &A11ySnapshot, id: NodeId) -> bool {
         .is_some_and(|node| node.role == Role::SecureTextField)
 }
 
+/// `stops_at_secure_field` lists the events a focused secure field keeps from its ancestors. A key
+/// that types a character stops there with its release, unless Cmd or Ctrl makes it a shortcut.
 pub(crate) fn stops_at_secure_field(ev: &Event) -> bool {
     match *ev {
-        Event::Key {
-            key: Key::Char(_),
-            mods,
-            ..
-        } => !mods.cmd && !mods.ctrl,
+        Event::Key { key, mods, .. } if types_text(key) => !mods.cmd && !mods.ctrl,
         Event::Text(_)
         | Event::Paste(_)
         | Event::ImeCommit(_)
@@ -32,6 +30,12 @@ pub(crate) fn stops_at_secure_field(ev: &Event) -> bool {
         | Event::ImeReplace { .. } => true,
         _ => false,
     }
+}
+
+/// `types_text` reports whether a press of `key` can carry typed text. The space bar is a named key
+/// but types a space, so it counts as a character key. Every other named key types nothing.
+fn types_text(key: Key) -> bool {
+    matches!(key, Key::Char(_) | Key::Space)
 }
 
 pub(crate) fn secure_focus_stops(
