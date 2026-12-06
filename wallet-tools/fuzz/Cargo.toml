@@ -73,3 +73,10 @@ path = "fuzz_targets/font_parse.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "ur_decode"
+path = "fuzz_targets/ur_decode.rs"
+test = false
+doc = false
+bench = false
