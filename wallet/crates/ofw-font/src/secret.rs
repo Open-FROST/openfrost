@@ -70,8 +70,8 @@ impl std::error::Error for SecretTextError {}
 ///
 /// Each glyph's mask keeps its coverage in a `Vec` that nothing wipes. That is safe only because
 /// the masks show the public alphabet of a public font, at a size that doesn't depend on a secret.
-/// Layout and drawing build no mask. A test fails if the code of this module names a function
-/// that builds a mask, though the test checks direct names only.
+/// Layout and drawing build no mask. Tests check that `draw_glyph` never runs after cache setup,
+/// and that this module never names a mask-building item.
 pub struct SecretGlyphCache<'a> {
     font: Font<'a>,
     px: f32,

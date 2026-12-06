@@ -1,5 +1,5 @@
-//! This module places glyphs along a line, left to right with kerning, and fits text to a width,
-//! either by cutting the text with an ellipsis or by wrapping the text at spaces.
+//! This module places glyphs along a line, left to right with kerning. It also fits text to a
+//! width by cutting with an ellipsis or wrapping at spaces.
 //!
 //! Layout maps each character to one glyph and doesn't shape text, so a script that needs
 //! shaping shows each character separately. A glyph with zero advance and ink centres its ink

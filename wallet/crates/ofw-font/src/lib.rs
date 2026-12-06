@@ -4,8 +4,9 @@
 //! glyphs through cmap formats 4 and 12, kerns pairs through GPOS pair adjustments or the old
 //! kern table, and gives each glyph's outline from glyf, simple or composite. [`GlyphCache`]
 //! draws each glyph once per face and size into a coverage [`Mask`] using `ofw-raster`, with
-//! grayscale anti-aliasing and no hinting. [`layout_line`], [`ellipsize`] and [`wrap`] place text left to
-//! right with kerning, one glyph per character.
+//! grayscale anti-aliasing and no hinting. [`layout_line`], [`ellipsize`] and [`wrap`] place text
+//! left to right with kerning, one glyph per character, and centre combining marks over their base
+//! glyphs.
 //!
 //! Text from users, files or the network goes through [`display_safe`] before layout, so it
 //! shows on one line with nothing hidden or reordered.
