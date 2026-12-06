@@ -23,11 +23,12 @@ cargo test --workspace --offline --locked
 `check.sh` runs, in this order, every check that a change needs before it merges.
 
 1. It checks the allowed crates.
-2. It checks that no normal build enables `ofw-secret`'s test-only `drop-hook` feature, even with
-   every other member feature enabled.
+2. It checks that no normal build enables `ofw-secret`'s test-only `drop-hook` feature, through
+   another member's features or through `ofw-secret`'s default features.
 3. It checks the audits of the allowed crates.
 4. It runs rustfmt.
-5. It runs Clippy, the tests and rustdoc with every feature enabled.
+5. It compiles the workspace with its default features, the configuration that ships.
+6. It runs Clippy, the tests and rustdoc with every feature enabled.
 
 rustdoc must print no warnings. Run `check.sh` from `wallet/`.
 

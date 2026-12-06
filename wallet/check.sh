@@ -49,20 +49,26 @@ cargo test -p ofw-lockcheck --offline --locked --test allowlist
 
 # ofw-secret's drop-hook feature lets tests read a Secret's buffer after its wipe, so only a
 # [dev-dependencies] entry may enable the feature. With resolver 2, a build without
-# dev-dependencies resolves its features apart from the features of dev-dependencies, and cargo
-# tree over normal and build edges shows the features of that build. Every feature of every member
-# but ofw-secret is on, so a member feature that forwards to drop-hook fails the step too. This
-# step builds no crate. The match runs in the shell, so no failing tool can hide a hit.
+# dev-dependencies resolves its features apart from the features of dev-dependencies. Matching
+# only -f '{f}' ignores checkout paths that contain the feature's name. One call checks every
+# feature of every member but ofw-secret, and the second checks ofw-secret's default features. On
+# a hit, the script prints the package names and features and exits. This step builds no crate.
+check_no_drop_hook() {
+  features=$(cargo tree "$@" -e normal,build --target all --prefix none --color never \
+    --offline --locked -f '{f}')
+  case "$features" in
+  *drop-hook*)
+    echo "A normal build turns on ofw-secret's test-only drop-hook feature." >&2
+    cargo tree "$@" -e normal,build --target all --prefix none --color never \
+      --offline --locked -f '{p} {f}' >&2
+    exit 1
+    ;;
+  esac
+}
+
 step "Test hooks"
-features=$(cargo tree --workspace --exclude ofw-secret --all-features -e normal,build \
-  --target all --prefix none --color never --offline --locked -f '{p} {f}')
-case "$features" in
-*drop-hook*)
-  echo "A normal build turns on ofw-secret's test-only drop-hook feature." >&2
-  printf '%s\n' "$features" >&2
-  exit 1
-  ;;
-esac
+check_no_drop_hook --workspace --exclude ofw-secret --all-features
+check_no_drop_hook -p ofw-secret
 
 # cargo-vet checks that every vendored crate has an audit, a trusted publisher or an exemption
 # in the records under supply-chain/. An exemption records a gap in review. The allowlist still
@@ -77,6 +83,11 @@ cargo vet --locked --frozen
 
 step "Format"
 cargo fmt --all -- --check
+
+# Clippy, the tests and rustdoc run with --all-features, which enables the drop-hook feature. This
+# step compiles the workspace with its default features, the configuration that ships.
+step "Default features"
+cargo check --workspace --offline --locked
 
 step "Clippy"
 cargo clippy --workspace --all-targets --all-features --offline --locked -- -D warnings
