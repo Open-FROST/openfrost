@@ -31,6 +31,7 @@ impl RecoveryHost for MacRecoveryHost {
         with_state_mut(|s| {
             s.app.republish();
             let _ = s.ime.clear_composition();
+            s.ime.reset_key_down();
             s.right_down = None;
             s.menu_opener = None;
             s.secure_input

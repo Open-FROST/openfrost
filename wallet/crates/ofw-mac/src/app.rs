@@ -148,19 +148,13 @@ fn read_viewport(view_ptr: Id, window_ptr: Id) -> (Size, f32) {
 
 impl AppState {
     pub(crate) fn sync_focus_state(&mut self, effects: &mut Vec<ofw_ui::AppEffect>) -> Option<Id> {
-        let mut snap = self.app.a11y_snapshot();
-        let discarded = self.ime.sync_snapshot(&snap);
-        if let Some(owner) = discarded.and_then(|d| d.owner) {
-            let cancel = Event::ImePreedit {
-                text: String::new(),
-                caret: 0,
-            };
-            let (_, cancel_fx) = self.app.deliver_to(owner, cancel);
-            effects.extend(cancel_fx);
-            snap = self.app.a11y_snapshot();
-        }
-        self.secure_input.set_secure_focus(is_secure_focus(&snap));
-        discarded.map(|_| self.view)
+        crate::text_input::sync_focus_state(
+            &mut self.app,
+            &mut self.ime,
+            &mut self.secure_input,
+            effects,
+        )
+        .then_some(self.view)
     }
 }
 

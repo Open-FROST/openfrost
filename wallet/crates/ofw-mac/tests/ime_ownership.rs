@@ -5,8 +5,9 @@ use std::rc::Rc;
 
 use ofw_mac::menu::{edit_shortcut_command, CMD_COPY, CMD_CUT, CMD_PASTE, CMD_SELECT_ALL};
 use ofw_mac::text_input::{
-    drive_discard_composition, drive_finish_key_down, drive_insert_text, drive_menu_bar_command,
-    drive_set_marked_text, drive_sync_focus, marked_range_from_snapshot, ImeState, Utf16Range,
+    drive_begin_key_down, drive_discard_composition, drive_finish_key_down, drive_insert_text,
+    drive_menu_bar_command, drive_set_marked_text, drive_sync_focus, marked_range_from_snapshot,
+    ImeState, Utf16Range,
 };
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
@@ -181,7 +182,7 @@ fn preedit_ni_then_resign_key_then_x_leaves_only_x() {
     assert_eq!(published_marked(&app, state_a.id), None);
 
     let _ = app.handle(Event::FocusWindow(true));
-    ime.begin_key_down();
+    drive_begin_key_down(&mut app, &mut ime);
     drive_insert_text(&mut app, &mut ime, "x".into(), Utf16Range::NOT_FOUND);
     let key_x = Event::Key {
         key: Key::Char('x'),

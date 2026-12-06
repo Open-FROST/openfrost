@@ -7,12 +7,16 @@ use ofw_ui::{A11ySnapshot, Event, NodeId};
 
 use crate::effects::is_secure_focus;
 use crate::events::clean_typed_text;
+use crate::text_input_batch::plain_key_events;
+pub use crate::text_input_batch::{
+    drive_batch, sync_focus_state, EventBatch, ImeDriverHost, TextInputHost,
+};
 pub use crate::text_input_drive::{
-    drive_batch, drive_discard_composition, drive_finish_key_down, drive_ime_discard,
-    drive_ime_finish_key_down, drive_ime_insert_text, drive_ime_menu_bar_command,
-    drive_ime_set_marked_text, drive_ime_unmark_text, drive_insert_text, drive_menu_bar_command,
-    drive_set_marked_text, drive_sync_focus, drive_unmark_text, EventBatch, ImeDriverHost,
-    TextInputHost,
+    drive_begin_key_down, drive_discard_composition, drive_finish_key_down,
+    drive_ime_begin_key_down, drive_ime_discard, drive_ime_finish_key_down, drive_ime_insert_text,
+    drive_ime_menu_bar_command, drive_ime_set_marked_text, drive_ime_sync_focus,
+    drive_ime_unmark_text, drive_insert_text, drive_menu_bar_command, drive_set_marked_text,
+    drive_sync_focus, drive_unmark_text,
 };
 use crate::text_input_query::clamp_replacement_range;
 pub use crate::text_input_query::{
@@ -42,13 +46,15 @@ pub struct DiscardedComposition {
 /// `ImeState` tracks active `NSTextInputClient` composition and keystroke dispatch state.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct ImeState {
-    marked: Option<String>,
-    composing_node: Option<NodeId>,
-    in_key_down: bool,
-    had_marked_before_key: bool,
-    handled_by_ime: bool,
-    saw_command: bool,
-    pending_insert: Option<String>,
+    pub(crate) marked: Option<String>,
+    pub(crate) composing_node: Option<NodeId>,
+    pub(crate) in_key_down: bool,
+    pub(crate) key_down_origin: Option<NodeId>,
+    pub(crate) key_down_aborted: bool,
+    pub(crate) had_marked_before_key: bool,
+    pub(crate) handled_by_ime: bool,
+    pub(crate) saw_command: bool,
+    pub(crate) pending_insert: Option<String>,
 }
 
 impl fmt::Debug for ImeState {
@@ -79,22 +85,11 @@ impl ImeState {
         self.marked.as_deref()
     }
 
-    pub(crate) fn mark_handled(&mut self) {
-        self.handled_by_ime = true;
-    }
-
-    pub(crate) fn should_flush_on_insert(&self, replacement: Utf16Range) -> bool {
-        replacement.location != NS_NOT_FOUND || self.marked.is_some()
-    }
-
-    pub(crate) fn take_pending_text(&mut self) -> Option<Event> {
-        let pending = self.pending_insert.take()?;
-        clean_typed_text(&pending).map(Event::Text)
-    }
-
-    /// `reset_key_down` clears per-keystroke tracking at the start of every `keyDown:`.
+    /// `reset_key_down` clears per-keystroke tracking at the start and end of `keyDown:`.
     pub fn reset_key_down(&mut self) {
         self.in_key_down = false;
+        self.key_down_origin = None;
+        self.key_down_aborted = false;
         self.had_marked_before_key = false;
         self.handled_by_ime = false;
         self.saw_command = false;
@@ -105,17 +100,19 @@ impl ImeState {
     pub fn take_composition(&mut self) -> Option<DiscardedComposition> {
         let had = self.marked.take().is_some();
         let owner = self.composing_node.take();
-        self.reset_key_down();
         had.then_some(DiscardedComposition { owner })
     }
 
-    /// `clear_composition` drops any active or pending composition text without emitting an event.
+    /// `clear_composition` drops any active composition text without emitting an event.
     pub fn clear_composition(&mut self) -> bool {
         self.take_composition().is_some()
     }
 
     /// `sync_focus` drops any active composition when focus moves away from its owning node.
     pub fn sync_focus(&mut self, current_focus: Option<NodeId>) -> bool {
+        if self.in_key_down && current_focus != self.key_down_origin {
+            self.abort_key_down();
+        }
         if self.marked.is_some() && self.composing_node != current_focus {
             self.clear_composition()
         } else {
@@ -125,19 +122,25 @@ impl ImeState {
 
     /// `sync_snapshot` drops any active composition when focus moves or turns secure.
     pub fn sync_snapshot(&mut self, snapshot: &A11ySnapshot) -> Option<DiscardedComposition> {
+        let secure = is_secure_focus(snapshot);
+        if self.in_key_down && (snapshot.focus != self.key_down_origin || secure) {
+            self.abort_key_down();
+        }
         let wrong_node = self.composing_node != snapshot.focus;
-        if self.marked.is_some() && (wrong_node || is_secure_focus(snapshot)) {
+        if self.marked.is_some() && (wrong_node || secure) {
             self.take_composition()
         } else {
             None
         }
     }
 
-    /// `begin_key_down` prepares per-keystroke tracking before `interpretKeyEvents:`.
-    pub fn begin_key_down(&mut self) {
+    /// `begin_key_down` records `focus` and prepares per-keystroke tracking before
+    /// `interpretKeyEvents:`.
+    pub fn begin_key_down(&mut self, focus: Option<NodeId>) {
         let had_marked = self.marked.is_some();
         self.reset_key_down();
         self.in_key_down = true;
+        self.key_down_origin = focus;
         self.had_marked_before_key = had_marked;
     }
 
@@ -149,8 +152,7 @@ impl ImeState {
         selected: Utf16Range,
         replacement: Utf16Range,
     ) -> Vec<Event> {
-        if self.sync_snapshot(snapshot).is_some() || is_secure_focus(snapshot) {
-            self.handled_by_ime = true;
+        if self.blocks_callback(snapshot) {
             return Vec::new();
         }
         let mut out = Vec::new();
@@ -181,8 +183,7 @@ impl ImeState {
 
     /// `unmark_text` commits active marked text when present.
     pub fn unmark_text(&mut self, snapshot: &A11ySnapshot) -> Vec<Event> {
-        if self.sync_snapshot(snapshot).is_some() {
-            self.handled_by_ime = true;
+        if self.blocks_callback(snapshot) {
             return Vec::new();
         }
         let mut out = Vec::new();
@@ -207,8 +208,7 @@ impl ImeState {
         text: String,
         replacement: Utf16Range,
     ) -> Vec<Event> {
-        if self.sync_snapshot(snapshot).is_some() {
-            self.handled_by_ime = true;
+        if self.blocks_callback(snapshot) {
             return Vec::new();
         }
         if replacement.location != NS_NOT_FOUND {
@@ -236,14 +236,16 @@ impl ImeState {
         out
     }
 
-    /// `finish_key_down` returns any buffered plain key and text events for one `keyDown:`.
+    /// `finish_key_down` returns any buffered plain key and text events and resets `keyDown:`
+    /// tracking.
     pub fn finish_key_down(&mut self, key_event: Option<Event>) -> Vec<Event> {
-        self.in_key_down = false;
         let inserted = self.pending_insert.take();
-        if self.handled_by_ime || self.marked.is_some() {
-            return Vec::new();
-        }
-        if self.had_marked_before_key && !self.saw_command {
+        let suppress = self.key_down_aborted
+            || self.handled_by_ime
+            || self.marked.is_some()
+            || (self.had_marked_before_key && !self.saw_command);
+        self.reset_key_down();
+        if suppress {
             return Vec::new();
         }
         plain_key_events(key_event, inserted)
@@ -278,21 +280,4 @@ impl ImeState {
             out.push(ev);
         }
     }
-}
-
-fn plain_key_events(key_event: Option<Event>, inserted: Option<String>) -> Vec<Event> {
-    let shortcut = matches!(
-        key_event,
-        Some(Event::Key { mods, .. }) if mods.cmd || mods.ctrl
-    );
-    let mut events = Vec::new();
-    if let Some(ev) = key_event {
-        events.push(ev);
-    }
-    if !shortcut {
-        if let Some(text) = inserted.as_deref().and_then(clean_typed_text) {
-            events.push(Event::Text(text));
-        }
-    }
-    events
 }

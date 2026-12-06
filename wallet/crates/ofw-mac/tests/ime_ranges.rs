@@ -5,8 +5,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ofw_mac::text_input::{
-    drive_finish_key_down, drive_insert_text, drive_set_marked_text, first_rect_from_snapshot,
-    slice_utf16_range, substring_from_snapshot, ImeState, Utf16Range,
+    drive_begin_key_down, drive_finish_key_down, drive_insert_text, drive_set_marked_text,
+    first_rect_from_snapshot, slice_utf16_range, substring_from_snapshot, ImeState, Utf16Range,
 };
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
@@ -111,7 +111,7 @@ fn buffered_insert_flushes_before_converting_replacement_range_in_same_key_down(
     assert!(app.set_focus(Some(id)).0);
 
     let mut ime = ImeState::new();
-    ime.begin_key_down();
+    drive_begin_key_down(&mut app, &mut ime);
     drive_insert_text(&mut app, &mut ime, "a".into(), Utf16Range::NOT_FOUND);
     drive_insert_text(&mut app, &mut ime, "b".into(), Utf16Range::new(0, 1));
     let key_b = Event::Key {
@@ -130,7 +130,7 @@ fn buffered_insert_flushes_before_set_marked_text_replacement_range() {
     assert!(app.set_focus(Some(id)).0);
 
     let mut ime = ImeState::new();
-    ime.begin_key_down();
+    drive_begin_key_down(&mut app, &mut ime);
     drive_insert_text(&mut app, &mut ime, "e".into(), Utf16Range::NOT_FOUND);
     drive_set_marked_text(
         &mut app,

@@ -201,7 +201,7 @@ fn ime_state_debug_redacts_marked_and_pending_text() {
     assert!(dbg_marked.contains("pending_insert: None"));
 
     let mut pending_ime = ImeState::new();
-    pending_ime.begin_key_down();
+    pending_ime.begin_key_down(snap.focus);
     let immediate = pending_ime.insert_text(&snap, PENDING.into(), Utf16Range::NOT_FOUND);
     assert!(immediate.is_empty());
     let dbg_pending = format!("{pending_ime:?}");

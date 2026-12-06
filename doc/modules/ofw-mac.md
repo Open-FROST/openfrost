@@ -80,14 +80,18 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
 
 ## Text
 
-- `text_input.rs`, `text_input_drive.rs`, `text_input_query.rs` and `text_input_utf16.rs` hold the
-  platform-free `ImeState` machine, batch delivery, snapshot queries and UTF-16 converters.
+- `text_input.rs`, `text_input_batch.rs`, `text_input_drive.rs`, `text_input_query.rs` and
+  `text_input_utf16.rs` hold the platform-free `ImeState` machine, batch delivery, snapshot queries
+  and UTF-16 converters.
 - `text_input_mac.rs` and `text_input_ns.rs` attach the `NSTextInputClient` protocol to `OFWView`.
-- `keyDown:` resets per-keystroke tracking on entry, routes `⌘X`, `⌘C`, `⌘V` and `⌘A` through the
-  Edit menu path, and calls `interpretKeyEvents:` with no state borrow held.
-- Each callback records the focused node when building an `EventBatch`, drops any remaining events
-  once focus leaves that node, and skips `Event::Text` when a widget handles its preceding
-  `Event::Key`.
+- `keyDown:` routes `⌘X`, `⌘C`, `⌘V` and `⌘A` through the Edit menu path and calls
+  `interpretKeyEvents:` without holding a state borrow. Only `begin_key_down` and the end of
+  `keyDown:` reset key-down tracking.
+- `begin_key_down` records the focused node as the batch origin for every callback and
+  `finish_key_down` in that key press. When focus leaves that node or its role turns
+  `SecureTextField`, `ofw-mac` drops every later event of that `keyDown:`. `EventBatch` also skips
+  `Event::Text` after a handled `Event::Key`. `ImeState::insert_text` emits nothing while focus
+  rests on a `SecureTextField`.
 - A composition belongs to the node that held focus when the composition started. When focus moves,
   the window resigns key status, focus rests on a secure field, or the focused node's role changes
   to `SecureTextField`, `ofw-mac` cancels the owner's preedit with an empty `Event::ImePreedit`
@@ -187,10 +191,11 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
 - `tests/secure_input.rs` and `tests/secure_recovery.rs` verify level-triggered `SecureInputState`
   reconciliation, Carbon `OSStatus` retries, nested reconciles, panic recovery, direct key routing
   on secure fields, `ImeState` debug redaction and frame event draining.
-- `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs`, `tests/ime_ranges.rs` and
-  `tests/event_batch.rs` verify focus-owned compositions and event batches, preedit cancellation on
-  owner nodes, role-change clearing, Edit-menu commits, fresh-snapshot replacement ranges, outward
-  UTF-16 scalar expansion, `Key` suppression of trailing `Text`, `unmarkText` commits, `ImeReplace`
-  clamping, caret and multi-line rectangles, hit-testing, NUL preservation and `U+F700` filtering.
+- `tests/event_batch.rs` and `tests/key_down_batch.rs` verify focus-pinned `keyDown:` batches
+  across callbacks and `sync_focus_state`, role transitions to `SecureTextField`, and `Key`
+  suppression of trailing `Text`.
+- `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs` and `tests/ime_ranges.rs` verify
+  composition ownership, preedit cancellation, Edit-menu commits, UTF-16 scalar expansion, range
+  queries, hit-testing, NUL preservation and `U+F700` filtering.
 - Unit tests in `objc.rs`, `cg.rs` and `view.rs` verify `NSString` embedded NUL round-trips, panic
   catching, sRGB blitting and `acceptsFirstMouse:` returning `NO`.

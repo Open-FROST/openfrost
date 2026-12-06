@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use ofw_mac::secure::{plan_key_down, KeyDownPlan};
 use ofw_mac::text_input::{
-    drive_batch, drive_finish_key_down, drive_insert_text, drive_set_marked_text, ImeState,
-    Utf16Range,
+    drive_batch, drive_begin_key_down, drive_finish_key_down, drive_insert_text,
+    drive_set_marked_text, ImeState, Utf16Range,
 };
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
@@ -177,7 +177,7 @@ fn handling_key_char_a_suppresses_text_a() {
             drive_batch(&mut app, batch);
         } else {
             let mut ime = ImeState::new();
-            ime.begin_key_down();
+            drive_begin_key_down(&mut app, &mut ime);
             drive_insert_text(&mut app, &mut ime, "a".into(), Utf16Range::NOT_FOUND);
             drive_finish_key_down(&mut app, &mut ime, Some(key_a()));
         }
@@ -221,7 +221,7 @@ fn flushed_pending_text_moving_focus_drops_trailing_replacement() {
     assert!(app.set_focus(Some(id_a)).0);
 
     let mut ime = ImeState::new();
-    ime.begin_key_down();
+    drive_begin_key_down(&mut app, &mut ime);
     drive_insert_text(&mut app, &mut ime, "x".into(), Utf16Range::NOT_FOUND);
     drive_insert_text(&mut app, &mut ime, "y".into(), Utf16Range::new(0, 1));
     assert_eq!(app.focus(), Some(id_b));

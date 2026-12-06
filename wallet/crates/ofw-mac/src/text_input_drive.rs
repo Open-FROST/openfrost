@@ -1,91 +1,13 @@
-//! This module batches events produced by one native callback and drives [`ImeState`] against a
-//! [`TextInputHost`].
+//! This module drives [`ImeState`] callbacks and keystroke boundaries against [`ImeDriverHost`].
 
-use ofw_ui::{A11ySnapshot, App, Event, Handled, NodeId};
+use ofw_ui::{A11ySnapshot, Event, Handled, NodeId};
 
+use crate::effects::is_secure_focus;
 use crate::menu::{is_edit_menu_command, menu_command_event};
-use crate::text_input::{DiscardedComposition, ImeState, Utf16Range};
-
-/// `EventBatch` pairs events built from one callback with the node focused when the batch started.
-#[derive(Clone, Debug, PartialEq)]
-pub struct EventBatch {
-    /// This field records the focused node when the batch was built.
-    pub origin_focus: Option<NodeId>,
-    /// This list holds the ordered events produced by the callback.
-    pub events: Vec<Event>,
-}
-
-impl EventBatch {
-    /// `new` builds a batch tied to `origin_focus`.
-    pub fn new(origin_focus: Option<NodeId>, events: Vec<Event>) -> EventBatch {
-        EventBatch {
-            origin_focus,
-            events,
-        }
-    }
-
-    /// `deliver` dispatches each event while focus stays on `origin_focus`, skipping `Text` after
-    /// a handled `Key`.
-    pub fn deliver<H>(
-        self,
-        host: &mut H,
-        mut current_focus: impl FnMut(&H) -> Option<NodeId>,
-        mut dispatch: impl FnMut(&mut H, Event) -> Handled,
-    ) {
-        let mut suppress_text = false;
-        for ev in self.events {
-            if current_focus(host) != self.origin_focus {
-                break;
-            }
-            if suppress_text && matches!(ev, Event::Text(_)) {
-                continue;
-            }
-            let is_key = matches!(ev, Event::Key { .. });
-            if dispatch(host, ev).is_handled() && is_key {
-                suppress_text = true;
-            }
-        }
-    }
-}
-
-/// `TextInputHost` connects platform-free IME and key batching to [`App`] or native `AppState`.
-pub trait TextInputHost {
-    /// `snapshot` returns the latest published accessibility snapshot.
-    fn snapshot(&self) -> A11ySnapshot;
-    /// `focus` returns the currently focused node identifier.
-    fn focus(&self) -> Option<NodeId>;
-    /// `dispatch` delivers one event and reports whether a widget handled the event.
-    fn dispatch(&mut self, ev: Event) -> Handled;
-    /// `deliver_to` sends `ev` directly to `id` when eligible.
-    fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled;
-    /// `discard_input_context` tells the native input context to abandon marked text.
-    fn discard_input_context(&mut self) {}
-}
-
-impl TextInputHost for App {
-    fn snapshot(&self) -> A11ySnapshot {
-        self.a11y_snapshot()
-    }
-
-    fn focus(&self) -> Option<NodeId> {
-        self.focus()
-    }
-
-    fn dispatch(&mut self, ev: Event) -> Handled {
-        self.handle_event(ev).0
-    }
-
-    fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled {
-        App::deliver_to(self, id, ev).0
-    }
-}
-
-/// `ImeDriverHost` extends [`TextInputHost`] with scoped access to [`ImeState`] so native
-/// callbacks hold no state borrow while dispatching events or calling AppKit.
-pub trait ImeDriverHost: TextInputHost {
-    /// `with_ime` mutates the host's [`ImeState`] without holding the borrow across dispatches.
-    fn with_ime<R>(&mut self, f: impl FnOnce(&mut ImeState) -> R) -> R;
-}
+use crate::text_input::{
+    drive_batch, DiscardedComposition, EventBatch, ImeDriverHost, ImeState, TextInputHost,
+    Utf16Range,
+};
 
 struct PairHost<'a, H>(&'a mut H, &'a mut ImeState);
 
@@ -93,15 +15,19 @@ impl<H: TextInputHost> TextInputHost for PairHost<'_, H> {
     fn snapshot(&self) -> A11ySnapshot {
         self.0.snapshot()
     }
+
     fn focus(&self) -> Option<NodeId> {
         self.0.focus()
     }
+
     fn dispatch(&mut self, ev: Event) -> Handled {
         self.0.dispatch(ev)
     }
+
     fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled {
         self.0.deliver_to(id, ev)
     }
+
     fn discard_input_context(&mut self) {
         self.0.discard_input_context();
     }
@@ -124,11 +50,6 @@ fn cancel_discarded(host: &mut impl TextInputHost, discarded: DiscardedCompositi
     host.discard_input_context();
 }
 
-/// `drive_batch` delivers `batch` through `host`, stopping if focus leaves `origin_focus`.
-pub fn drive_batch(host: &mut impl TextInputHost, batch: EventBatch) {
-    batch.deliver(host, |h| h.focus(), |h, ev| h.dispatch(ev));
-}
-
 /// `drive_ime_discard` abandons any active composition and cancels its owner's preedit.
 pub fn drive_ime_discard(host: &mut impl ImeDriverHost) {
     if let Some(discarded) = host.with_ime(ImeState::take_composition) {
@@ -146,32 +67,61 @@ pub fn drive_ime_sync_focus(host: &mut impl ImeDriverHost) -> bool {
     true
 }
 
+/// `drive_ime_begin_key_down` records the focused node and starts per-keystroke tracking.
+pub fn drive_ime_begin_key_down(host: &mut impl ImeDriverHost) {
+    let snap = host.snapshot();
+    host.with_ime(|ime| {
+        ime.begin_key_down(snap.focus);
+        let _ = ime.sync_snapshot(&snap);
+    });
+}
+
 /// `drive_ime_finish_key_down` flushes plain key and text events at the end of `keyDown:`.
 pub fn drive_ime_finish_key_down(host: &mut impl ImeDriverHost, key_event: Option<Event>) {
-    let origin = host.focus();
-    let events = host.with_ime(|ime| ime.finish_key_down(key_event));
-    drive_batch(host, EventBatch::new(origin, events));
+    let _ = drive_ime_sync_focus(host);
+    let snap = host.snapshot();
+    let (origin, events) = host.with_ime(|ime| {
+        let origin = ime.key_down_origin_or(snap.focus);
+        let _ = ime.sync_snapshot(&snap);
+        (origin, ime.finish_key_down(key_event))
+    });
+    drive_batch(host, EventBatch::plain(origin, events));
 }
 
 fn prepare_ime_step(host: &mut impl ImeDriverHost, flush_pending: bool) -> Option<Option<NodeId>> {
     if drive_ime_sync_focus(host) {
-        host.with_ime(ImeState::mark_handled);
+        host.with_ime(|ime| {
+            ime.abort_key_down();
+            ime.mark_handled();
+        });
         return None;
     }
-    let origin = host.focus();
-    if flush_pending {
-        if let Some(ev) = host.with_ime(ImeState::take_pending_text) {
-            let _ = host.dispatch(ev);
-        }
-        if drive_ime_sync_focus(host) || host.focus() != origin {
-            host.with_ime(|ime| {
-                let _ = ime.clear_composition();
-                ime.mark_handled();
-            });
-            return None;
-        }
+    let snap = host.snapshot();
+    let origin = host.with_ime(|ime| ime.step_origin(&snap))?;
+    if flush_pending && !flush_pending_step(host, origin) {
+        return None;
     }
     Some(origin)
+}
+
+fn flush_pending_step(host: &mut impl ImeDriverHost, origin: Option<NodeId>) -> bool {
+    if let Some(ev) = host.with_ime(ImeState::take_pending_text) {
+        let _ = host.dispatch(ev);
+    }
+    let after = host.snapshot();
+    if drive_ime_sync_focus(host)
+        || after.focus != origin
+        || is_secure_focus(&after)
+        || host.with_ime(|ime| ime.is_key_down_aborted())
+    {
+        host.with_ime(|ime| {
+            let _ = ime.clear_composition();
+            ime.abort_key_down();
+            ime.mark_handled();
+        });
+        return false;
+    }
+    true
 }
 
 /// `drive_ime_insert_text` runs `insertText:replacementRange:` against `host`.
@@ -182,7 +132,7 @@ pub fn drive_ime_insert_text(host: &mut impl ImeDriverHost, text: String, replac
     };
     let snap = host.snapshot();
     let events = host.with_ime(|ime| ime.insert_text(&snap, text, replacement));
-    drive_batch(host, EventBatch::new(origin, events));
+    drive_batch(host, EventBatch::plain(origin, events));
 }
 
 /// `drive_ime_set_marked_text` runs `setMarkedText:selectedRange:replacementRange:` against `host`.
@@ -197,7 +147,7 @@ pub fn drive_ime_set_marked_text(
     };
     let snap = host.snapshot();
     let events = host.with_ime(|ime| ime.set_marked_text(&snap, text, selected, replacement));
-    drive_batch(host, EventBatch::new(origin, events));
+    drive_batch(host, EventBatch::plain(origin, events));
 }
 
 /// `drive_ime_unmark_text` runs `unmarkText` against `host`.
@@ -207,7 +157,7 @@ pub fn drive_ime_unmark_text(host: &mut impl ImeDriverHost) {
     };
     let snap = host.snapshot();
     let events = host.with_ime(|ime| ime.unmark_text(&snap));
-    drive_batch(host, EventBatch::new(origin, events));
+    drive_batch(host, EventBatch::plain(origin, events));
 }
 
 /// `drive_ime_menu_bar_command` commits marked text for Edit commands and dispatches the command.
@@ -239,6 +189,11 @@ pub fn drive_discard_composition(host: &mut impl TextInputHost, ime: &mut ImeSta
 /// `drive_sync_focus` drops stale compositions when focus or role changes on `host`.
 pub fn drive_sync_focus(host: &mut impl TextInputHost, ime: &mut ImeState) -> bool {
     drive_ime_sync_focus(&mut PairHost(host, ime))
+}
+
+/// `drive_begin_key_down` records the focused node and starts per-keystroke tracking.
+pub fn drive_begin_key_down(host: &mut impl TextInputHost, ime: &mut ImeState) {
+    drive_ime_begin_key_down(&mut PairHost(host, ime));
 }
 
 /// `drive_finish_key_down` flushes plain key and text events at the end of `keyDown:`.

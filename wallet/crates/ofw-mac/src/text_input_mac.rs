@@ -134,28 +134,31 @@ fn register_geometry_methods(cls: Class) {
 
 extern "C" fn on_key_down(this: Id, _cmd: Sel, event: Id) {
     catch_app_panic((), || {
+        run_key_down(this, event);
         app_ime::reset_key_down();
-        // SAFETY: AppKit passes a valid key `NSEvent` to `keyDown:`.
-        let (key_ev, chars) = unsafe { (translate_ns_key(event, true), event_characters(event)) };
-        if let Some(cmd_id) = edit_shortcut_command(key_ev.as_ref()) {
-            app::handle_menu_bar_command(cmd_id);
-            return;
-        }
-        if let KeyDownPlan::Direct(batch) = app_ime::key_down_plan(key_ev.clone(), chars.as_deref())
-        {
-            app_ime::discard_composition();
-            app_ime::deliver_batch(batch);
-            return;
-        }
-        app_ime::begin_key_down();
-        // SAFETY: `NSArray.arrayWithObject:` wraps `event` for `NSView.interpretKeyEvents:`.
-        // No `STATE` borrow is held here because AppKit re-enters `NSTextInputClient` callbacks.
-        unsafe {
-            let array = send_id_1_id(class(c"NSArray"), sel(c"arrayWithObject:"), event);
-            send_void_1_id(this, sel(c"interpretKeyEvents:"), array);
-        }
-        app_ime::finish_key_down(key_ev);
     });
+}
+
+fn run_key_down(this: Id, event: Id) {
+    // SAFETY: AppKit passes a valid key `NSEvent` to `keyDown:`.
+    let (key_ev, chars) = unsafe { (translate_ns_key(event, true), event_characters(event)) };
+    if let Some(cmd_id) = edit_shortcut_command(key_ev.as_ref()) {
+        app::handle_menu_bar_command(cmd_id);
+        return;
+    }
+    if let KeyDownPlan::Direct(batch) = app_ime::key_down_plan(key_ev.clone(), chars.as_deref()) {
+        app_ime::discard_composition();
+        app_ime::deliver_batch(batch);
+        return;
+    }
+    app_ime::begin_key_down();
+    // SAFETY: `NSArray.arrayWithObject:` wraps `event` for `NSView.interpretKeyEvents:`.
+    // No `STATE` borrow is held here because AppKit re-enters `NSTextInputClient` callbacks.
+    unsafe {
+        let array = send_id_1_id(class(c"NSArray"), sel(c"arrayWithObject:"), event);
+        send_void_1_id(this, sel(c"interpretKeyEvents:"), array);
+    }
+    app_ime::finish_key_down(key_ev);
 }
 
 extern "C" fn on_key_up(_this: Id, _cmd: Sel, event: Id) {

@@ -117,10 +117,10 @@ fn begin_key_down_resets_stale_pending_insert() {
     let snap = text_snap("", 0, None, Vec::new());
     let mut ime = ImeState::new();
     // Simulate an interrupted keyDown: leaving `in_key_down` set with stale pending text.
-    ime.begin_key_down();
+    ime.begin_key_down(snap.focus);
     let _ = ime.insert_text(&snap, "stale".into(), Utf16Range::NOT_FOUND);
 
-    ime.begin_key_down();
+    ime.begin_key_down(snap.focus);
     let tab = Event::Key {
         key: Key::Tab,
         mods: Mods::NONE,
@@ -133,7 +133,7 @@ fn begin_key_down_resets_stale_pending_insert() {
 fn preedit_then_commit_in_one_key_event_keeps_order() {
     let snap = text_snap("", 0, None, Vec::new());
     let mut ime = ImeState::new();
-    ime.begin_key_down();
+    ime.begin_key_down(snap.focus);
     let mut out = ime.set_marked_text(
         &snap,
         "n".into(),
@@ -285,7 +285,7 @@ fn embedded_nul_is_kept_and_shift_f6_types_nothing() {
         },
         down: true,
     };
-    ime.begin_key_down();
+    ime.begin_key_down(snap.focus);
     assert!(ime
         .insert_text(&snap, "\u{F709}".into(), Utf16Range::NOT_FOUND)
         .is_empty());

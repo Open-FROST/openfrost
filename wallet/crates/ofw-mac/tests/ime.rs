@@ -103,7 +103,7 @@ fn assert_preedit_step(
     caret: usize,
     raw_char: char,
 ) {
-    ime.begin_key_down();
+    ime.begin_key_down(snap.focus);
     assert_eq!(
         ime.set_marked_text(
             snap,
@@ -130,7 +130,7 @@ fn pinyin_ime_preedit_and_commit_suppress_raw_key_events() {
     assert_preedit_step(&mut ime, &snap, "n", 1, 'n');
     assert_preedit_step(&mut ime, &snap, "ni", 2, 'i');
 
-    ime.begin_key_down();
+    ime.begin_key_down(snap.focus);
     let mut commit = ime.insert_text(&snap, "你".into(), Utf16Range::NOT_FOUND);
     commit.extend(ime.finish_key_down(Some(key_down(Key::Space, Mods::NONE))));
     assert_eq!(commit, vec![Event::ImeCommit("你".into())]);
@@ -141,7 +141,7 @@ fn pinyin_ime_preedit_and_commit_suppress_raw_key_events() {
 fn ime_unmark_commits_marked_text() {
     let snap = empty_snap();
     let mut ime = ImeState::new();
-    ime.begin_key_down();
+    ime.begin_key_down(snap.focus);
     let _ = ime.set_marked_text(
         &snap,
         "ni".into(),
@@ -150,7 +150,7 @@ fn ime_unmark_commits_marked_text() {
     );
     let _ = ime.finish_key_down(None);
 
-    ime.begin_key_down();
+    ime.begin_key_down(snap.focus);
     let mut unmarked = ime.unmark_text(&snap);
     unmarked.extend(ime.finish_key_down(Some(key_down(Key::Escape, Mods::NONE))));
     assert_eq!(unmarked, vec![Event::ImeCommit("ni".into())]);
@@ -161,7 +161,7 @@ fn ime_unmark_commits_marked_text() {
 fn async_candidate_commit_and_emoji_insert_emit_cleanly() {
     let snap = empty_snap();
     let mut ime = ImeState::new();
-    ime.begin_key_down();
+    ime.begin_key_down(snap.focus);
     let _ = ime.set_marked_text(
         &snap,
         "ni".into(),
@@ -189,7 +189,7 @@ fn plain_typing_and_command_keys_emit_expected_events() {
         ..Mods::NONE
     };
 
-    ime.begin_key_down();
+    ime.begin_key_down(snap.focus);
     assert!(ime
         .insert_text(&snap, "A".into(), Utf16Range::NOT_FOUND)
         .is_empty());
@@ -198,7 +198,7 @@ fn plain_typing_and_command_keys_emit_expected_events() {
         vec![key_down(Key::Char('a'), shift), Event::Text("A".into())]
     );
 
-    ime.begin_key_down();
+    ime.begin_key_down(snap.focus);
     ime.do_command();
     assert_eq!(
         ime.finish_key_down(Some(key_down(Key::Tab, Mods::NONE))),

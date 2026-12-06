@@ -8,11 +8,11 @@ use crate::app::{self, active_handles, with_state, with_state_mut};
 use crate::objc::Id;
 use crate::secure::{plan_key_down, KeyDownPlan};
 use crate::text_input::{
-    character_index_from_snapshot, drive_batch, drive_ime_discard, drive_ime_finish_key_down,
-    drive_ime_insert_text, drive_ime_menu_bar_command, drive_ime_set_marked_text,
-    drive_ime_unmark_text, first_rect_from_snapshot, marked_range_from_snapshot,
-    selected_range_from_snapshot, substring_from_snapshot, EventBatch, ImeDriverHost, ImeState,
-    TextInputHost, Utf16Range, NS_NOT_FOUND,
+    character_index_from_snapshot, drive_batch, drive_ime_begin_key_down, drive_ime_discard,
+    drive_ime_finish_key_down, drive_ime_insert_text, drive_ime_menu_bar_command,
+    drive_ime_set_marked_text, drive_ime_unmark_text, first_rect_from_snapshot,
+    marked_range_from_snapshot, selected_range_from_snapshot, substring_from_snapshot, EventBatch,
+    ImeDriverHost, ImeState, TextInputHost, Utf16Range, NS_NOT_FOUND,
 };
 use crate::view;
 
@@ -91,7 +91,9 @@ pub fn reset_key_down() {
 }
 
 pub fn begin_key_down() {
-    with_state_mut(|state| state.ime.begin_key_down());
+    if with_state(|_| ()).is_some() {
+        drive_ime_begin_key_down(&mut MacTextInputHost);
+    }
 }
 
 pub fn finish_key_down(key_event: Option<Event>) {
