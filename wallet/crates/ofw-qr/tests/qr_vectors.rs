@@ -97,8 +97,9 @@ fn iso_annex_i_matrix_matches_exact_modules() {
     assert_eq!(code.version(), 1);
     assert_eq!(code.ec_level(), EcLevel::M);
     assert_eq!(code.size(), 21);
-    // ISO/IEC 18004:2015 section 7.8.3 gives mask 0 penalty 297 vs mask 2 penalty 397.
-    // Annex I displays mask 2 (format word 0x5E7C), carried over from the 2000 edition.
+    // ISO/IEC 18004:2015 section 7.8.3 gives mask 0 penalty 297 and mask 2 penalty 397.
+    // The standard lets an encoder pick any mask, so this test re-masks to Annex I's mask 2
+    // (format word 0x5E7C).
     assert_eq!(code.mask(), 0);
     let expected = "\
 #######..#.##.#######
