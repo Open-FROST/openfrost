@@ -5,14 +5,17 @@ use std::cell::RefCell;
 use ofw_ui::{App, AppEffect, Cursor, Event, Point, Size};
 
 use crate::app_delegate::create_app_delegate;
+use crate::app_host::MacEffectHost;
 use crate::cg::PixelFrame;
-use crate::effects::{is_secure_focus, run_effects, track_right_down, EffectHost};
+use crate::effects::{is_secure_focus, run_effects, track_right_down};
 use crate::events::{drain_a11y_destroyed, initial_window_size, viewport_resize};
-use crate::menu::{menu_command_event, MacMenuItem, CMD_PASTE};
+use crate::menu::{menu_command_event, CMD_PASTE};
 use crate::objc::{class, sel, send_id_0, send_void_0, AutoreleasePool, Id, OwnedObj, YES};
 use crate::objc_msg::{send_bool_0, send_bool_1_isize, send_void_1_bool, send_void_1_id};
+use crate::secure::{SecureInputState, SecureInputTransition};
+use crate::secure_mac::apply_secure_input;
 use crate::text_input::ImeState;
-use crate::{clipboard, menu_mac, view, window};
+use crate::{app_ime, clipboard, menu_mac, view, window};
 
 /// `NSApplicationActivationPolicyRegular` gives an unbundled binary a Dock icon and menu bar.
 const ACTIVATION_POLICY_REGULAR: isize = 0;
@@ -20,11 +23,12 @@ const ACTIVATION_POLICY_REGULAR: isize = 0;
 pub(crate) struct AppState {
     pub(crate) app: App,
     pub(crate) ime: ImeState,
+    secure_input: SecureInputState,
     view: Id,
     window: Id,
     menu_target: Id,
-    cursor: Cursor,
-    right_down: Option<Point>,
+    pub(crate) cursor: Cursor,
+    pub(crate) right_down: Option<Point>,
     window_open: bool,
     _owned: [OwnedObj; 5],
 }
@@ -99,10 +103,13 @@ fn install_window_state(
 
 fn store_app_state(app: App, view: Id, window: Id, owned: [OwnedObj; 5]) {
     let menu_target = owned[4].as_ptr();
+    let mut secure_input = SecureInputState::new();
+    let _ = secure_input.set_secure_focus(is_secure_focus(&app.a11y_snapshot()));
     STATE.with(|slot| {
         *slot.borrow_mut() = Some(AppState {
             app,
             ime: ImeState::new(),
+            secure_input,
             view,
             window,
             menu_target,
@@ -137,15 +144,19 @@ pub(crate) fn activate_app(ns_app: Id) {
 
 /// `dispatch_event` delivers `ev` to `App` and applies every resulting platform effect.
 pub fn dispatch_event(ev: Event) {
-    let effects = with_state_mut(|state| {
+    let step = with_state_mut(|state| {
         if !state.window_open {
             return None;
         }
         track_right_down(&mut state.right_down, &ev);
-        Some(state.app.handle(ev))
+        let effects = state.app.handle(ev);
+        let secure = is_secure_focus(&state.app.a11y_snapshot());
+        let sec_step = state.secure_input.set_secure_focus(secure);
+        Some((effects, sec_step))
     })
     .flatten();
-    if let Some(effects) = effects {
+    if let Some((effects, sec_step)) = step {
+        apply_secure_input(sec_step);
         apply_effects(effects);
     }
 }
@@ -167,44 +178,6 @@ pub fn handle_context_menu_command(id: u32) {
     dispatch_event(Event::MenuCommand(id));
 }
 
-struct MacEffectHost;
-
-impl EffectHost for MacEffectHost {
-    fn is_secure_focus(&self) -> bool {
-        with_state(|s| is_secure_focus(&s.app.a11y_snapshot())).unwrap_or(true)
-    }
-
-    fn set_cursor(&mut self, cursor: Cursor) {
-        with_state_mut(|s| s.cursor = cursor);
-        view::apply_cursor(cursor);
-    }
-
-    fn write_clipboard(&mut self, text: &str) {
-        clipboard::write_text(text);
-    }
-
-    fn popup_context_menu(&mut self, items: &[MacMenuItem], at: Point) -> bool {
-        let Some((view_ptr, target_ptr)) = active_menu_handles() else {
-            return false;
-        };
-        menu_mac::popup_context_menu(items, at, view_ptr, target_ptr)
-    }
-
-    fn take_right_down_point(&mut self) -> Option<Point> {
-        with_state_mut(|s| s.right_down.take()).flatten()
-    }
-
-    fn dispatch_event(&mut self, ev: Event) {
-        dispatch_event(ev);
-    }
-
-    fn request_redraw(&mut self) {
-        if let Some((view_ptr, _)) = active_handles() {
-            view::request_redraw(view_ptr);
-        }
-    }
-}
-
 /// `apply_effects` executes platform effects with no `STATE` borrow held to keep callbacks re-entrant.
 pub fn apply_effects(effects: Vec<AppEffect>) {
     run_effects(&mut MacEffectHost, effects);
@@ -218,14 +191,16 @@ pub fn sync_viewport() {
     let bounds = view::view_bounds(view_ptr);
     let scale = window::backing_scale_factor(window_ptr);
     let (size, factor) = viewport_resize(bounds.size.width, bounds.size.height, scale);
-    let changed = with_state_mut(|state| {
+    let (changed, sec_step) = with_state_mut(|state| {
         if state.app.size() == size && state.app.scale() == factor {
-            return false;
+            return (false, SecureInputTransition::None);
         }
         state.app.resize(size, factor);
-        true
+        let secure = is_secure_focus(&state.app.a11y_snapshot());
+        (true, state.secure_input.set_secure_focus(secure))
     })
-    .unwrap_or(false);
+    .unwrap_or((false, SecureInputTransition::None));
+    apply_secure_input(sec_step);
     if changed {
         view::request_redraw(view_ptr);
     }
@@ -247,25 +222,49 @@ pub fn reapply_cursor() {
     }
 }
 
-/// `with_state` borrows the main-thread [`AppState`] immutably for one short callback step.
+/// `set_window_key` updates key-window status and balances Carbon secure event input.
+pub fn set_window_key(key: bool) {
+    let step = with_state_mut(|s| s.secure_input.set_window_key(key))
+        .unwrap_or(SecureInputTransition::None);
+    apply_secure_input(step);
+}
+
+/// `set_app_active` updates app-active status and balances Carbon secure event input.
+pub fn set_app_active(active: bool) {
+    let step = with_state_mut(|s| s.secure_input.set_app_active(active))
+        .unwrap_or(SecureInputTransition::None);
+    apply_secure_input(step);
+}
+
+/// `discard_active_composition` abandons any active IME composition on the live view.
+pub fn discard_active_composition() {
+    if let Some((view_ptr, _)) = active_handles() {
+        app_ime::discard_composition(view_ptr);
+    }
+}
+
+/// `mark_window_closed` stops further event delivery and disables secure input on close.
+pub fn mark_window_closed() {
+    let step = with_state_mut(|state| {
+        state.window_open = false;
+        state.secure_input.close_window()
+    })
+    .unwrap_or(SecureInputTransition::None);
+    apply_secure_input(step);
+}
+
 pub(crate) fn with_state<R>(f: impl FnOnce(&AppState) -> R) -> Option<R> {
     STATE.with(|slot| slot.borrow().as_ref().map(f))
 }
 
-/// `with_state_mut` borrows the main-thread [`AppState`] mutably for one short callback step.
 pub(crate) fn with_state_mut<R>(f: impl FnOnce(&mut AppState) -> R) -> Option<R> {
     STATE.with(|slot| slot.borrow_mut().as_mut().map(f))
-}
-
-/// `mark_window_closed` stops further event delivery after the native window closes.
-pub fn mark_window_closed() {
-    with_state_mut(|state| state.window_open = false);
 }
 
 pub(crate) fn active_handles() -> Option<(Id, Id)> {
     with_state(|s| s.window_open.then_some((s.view, s.window))).flatten()
 }
 
-fn active_menu_handles() -> Option<(Id, Id)> {
+pub(crate) fn active_menu_handles() -> Option<(Id, Id)> {
     with_state(|s| s.window_open.then_some((s.view, s.menu_target))).flatten()
 }

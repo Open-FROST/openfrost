@@ -186,6 +186,19 @@ pub fn is_control_only(text: &str) -> bool {
     text.chars().all(|ch| ch.is_ascii_control())
 }
 
+/// `clean_typed_text` strips AppKit function-key scalars and drops control-only strings.
+pub fn clean_typed_text(text: &str) -> Option<String> {
+    let cleaned: String = text
+        .chars()
+        .filter(|&ch| !(APPKIT_FUNCTION_KEY_START..=APPKIT_FUNCTION_KEY_END).contains(&(ch as u32)))
+        .collect();
+    if cleaned.is_empty() || cleaned.chars().all(char::is_control) {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
 /// `cursor_selector_name` maps a toolkit [`Cursor`] to an AppKit `NSCursor` class selector name.
 pub fn cursor_selector_name(cursor: Cursor) -> &'static str {
     match cursor {

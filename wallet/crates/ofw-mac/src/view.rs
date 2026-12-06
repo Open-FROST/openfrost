@@ -69,6 +69,20 @@ pub fn request_redraw(view: Id) {
     }
 }
 
+/// `discard_input_context` tells `view`'s `NSTextInputContext` to abandon any marked composition.
+pub fn discard_input_context(view: Id) {
+    if view.is_null() {
+        return;
+    }
+    // SAFETY: `view` is a live `OFWView` whose `inputContext` accepts `discardMarkedText`.
+    unsafe {
+        let ctx = send_id_0(view, sel(c"inputContext"));
+        if !ctx.is_null() {
+            send_void_0(ctx, sel(c"discardMarkedText"));
+        }
+    }
+}
+
 /// `apply_cursor` updates the active AppKit pointer shape to match `cursor`.
 pub fn apply_cursor(cursor: Cursor) {
     let selector = match cursor_selector_name(cursor) {

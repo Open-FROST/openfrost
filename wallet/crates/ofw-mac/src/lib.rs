@@ -14,12 +14,16 @@ pub mod events;
 mod keycodes;
 pub mod menu;
 mod menu_bar;
+pub mod secure;
 pub mod text_input;
+mod text_input_query;
 
 #[cfg(target_os = "macos")]
 mod app;
 #[cfg(target_os = "macos")]
 mod app_delegate;
+#[cfg(target_os = "macos")]
+mod app_host;
 #[cfg(target_os = "macos")]
 mod app_ime;
 #[cfg(target_os = "macos")]
@@ -33,7 +37,11 @@ mod objc;
 #[cfg(target_os = "macos")]
 mod objc_msg;
 #[cfg(target_os = "macos")]
+mod secure_mac;
+#[cfg(target_os = "macos")]
 mod text_input_mac;
+#[cfg(target_os = "macos")]
+mod text_input_ns;
 #[cfg(target_os = "macos")]
 mod view;
 #[cfg(target_os = "macos")]

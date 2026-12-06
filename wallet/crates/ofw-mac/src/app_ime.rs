@@ -3,10 +3,25 @@
 use ofw_ui::{Event, Rect};
 
 use crate::app::{self, with_state, with_state_mut};
+use crate::objc::Id;
+use crate::secure::{plan_key_down, KeyDownPlan};
 use crate::text_input::{
     first_rect_from_snapshot, marked_range_from_snapshot, selected_range_from_snapshot,
     substring_from_snapshot, Utf16Range,
 };
+use crate::view;
+
+pub fn key_down_plan(key_event: Option<Event>, characters: Option<&str>) -> KeyDownPlan {
+    with_state(|s| plan_key_down(&s.app.a11y_snapshot(), key_event, characters))
+        .unwrap_or(KeyDownPlan::Ime)
+}
+
+pub fn discard_composition(view_ptr: Id) {
+    let had = with_state_mut(|state| state.ime.clear_composition()).unwrap_or(false);
+    if had {
+        view::discard_input_context(view_ptr);
+    }
+}
 
 pub fn begin_key_down() {
     with_state_mut(|state| state.ime.begin_key_down());
@@ -41,12 +56,6 @@ pub fn unmark_text() {
     let event = with_state_mut(|state| state.ime.unmark_text()).flatten();
     if let Some(ev) = event {
         app::dispatch_event(ev);
-    }
-}
-
-pub fn discard_marked_text() {
-    if has_marked_text() {
-        unmark_text();
     }
 }
 
