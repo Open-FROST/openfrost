@@ -7,6 +7,9 @@ const ALNUM_TABLE: &[u8; 45] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 const PAD_BYTES: [u8; 2] = [0xEC, 0x11];
 const MODE_INDICATOR_BITS: usize = 4;
 const TERMINATOR_MAX_BITS: usize = 4;
+/// Version 40-L holds at most 7,089 numeric digits, so no longer input fits any QR code. The
+/// check runs first, so oversized input fails without a per-byte mode scan.
+const MAX_INPUT_LEN: usize = 7_089;
 
 /// Encoding mode for one QR data segment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +93,9 @@ pub(crate) fn pick_version(
 ) -> Result<(u8, Mode), QrEncodeError> {
     if !(MIN_VERSION..=MAX_VERSION).contains(&min_version) {
         return Err(QrEncodeError::BadVersion);
+    }
+    if data.len() > MAX_INPUT_LEN {
+        return Err(QrEncodeError::TooLong);
     }
     let mode = choose_mode(data);
     let body_bits = payload_bits(mode, data.len()).ok_or(QrEncodeError::TooLong)?;

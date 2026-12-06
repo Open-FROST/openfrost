@@ -105,8 +105,10 @@ versions 1 (`21x21`) through 40 (`177x177`) and all four error-correction levels
 - **Mode and version (`bits.rs`, `tables.rs`).** `choose_mode` picks Numeric for non-empty ASCII
   digits, Alphanumeric for non-empty text in the 45-character QR set and Byte otherwise, including
   empty slices. `pick_version` refuses `min_version` outside `1..=40` (`QrEncodeError::BadVersion`)
-  and picks the smallest version up to 40 that fits (`QrEncodeError::TooLong`). Padding appends up
-  to 4 terminator zero bits, aligns to a byte boundary and alternates `0xEC` and `0x11` bytes.
+  and input over 7,089 bytes, the 40-L numeric maximum, before it scans the bytes
+  (`QrEncodeError::TooLong`). It then picks the smallest version up to 40 that fits, or refuses
+  with `TooLong`. Padding appends up to 4 terminator zero bits, aligns to a byte boundary and
+  alternates `0xEC` and `0x11` bytes.
   `min_version` acts as a floor, because growing `seqNum` values lengthen later UR parts. A caller
   keeps every animation frame one size by passing the version that its longest part requires.
 - **Error correction (`gf.rs`, `rs.rs`, `interleave.rs`, `tables.rs`).** Field arithmetic runs over
