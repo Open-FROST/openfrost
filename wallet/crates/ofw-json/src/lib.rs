@@ -7,9 +7,9 @@
 //! so a long run of small values can't make memory grow past that limit. It keeps open arrays
 //! and objects on an explicit stack in place of recursion, so under the default limits, input
 //! nested 100,000 deep fails with [`ErrorKind::TooDeep`] and never overflows the stack.
-//! [`Limits::max_depth`] explains why the depth limit must stay small. It refuses duplicate keys
-//! and lone surrogates, which RFC 8259 permits but which parsers read in different ways, along
-//! with invalid UTF-8 and data after the value.
+//! [`Limits::max_depth`] explains why the depth limit never goes past 256. It refuses duplicate
+//! keys and lone surrogates, which RFC 8259 permits but which parsers read in different ways,
+//! along with invalid UTF-8 and data after the value.
 //!
 //! [`Value`] keeps an object's members in their order, and [`Number`] keeps a number's text, so
 //! an amount such as `0.00012345` reaches the caller with every digit. A value prints as compact
@@ -36,6 +36,10 @@ const DEFAULT_MAX_VALUES: usize = 1 << 20;
 
 /// This is the default for [`Limits::max_depth`].
 const DEFAULT_MAX_DEPTH: usize = 64;
+
+/// This is the deepest nesting [`parse`] accepts, whatever [`Limits::max_depth`] says, so that
+/// every parsed value is shallow enough to print, compare, clone and drop.
+const MAX_DEPTH_CEILING: usize = 256;
 
 /// These are the limits [`parse`] enforces on its input. The default allows 16 MiB, 2^20 values
 /// and 64 levels.
@@ -68,12 +72,15 @@ pub struct Limits {
     pub max_values: usize,
     /// This is the deepest nesting of arrays and objects `parse` accepts. A lone number or
     /// string has depth 0, and `[]` has depth 1. Deeper input fails with [`ErrorKind::TooDeep`].
+    /// A value above 256 acts as 256.
     ///
     /// Reading the input never recurses, but printing, comparing, cloning and dropping a
     /// [`Value`] recurse once per level. `parse` drops the part of the value it has built when it
-    /// fails, so even inside `parse`, a depth in the thousands can overflow the stack. Each open
-    /// level also costs the parser about 100 bytes for an array and about 200 bytes for an object,
-    /// before key text, members or stack growth. Keep this limit small.
+    /// fails, so even inside `parse`, a depth in the thousands could overflow the stack. The
+    /// ceiling of 256 keeps that from happening on a thread with a normal stack. Each open level
+    /// also costs the parser about 100 bytes for an array and about 200 bytes for an object,
+    /// before key text, members or stack growth. A thread with a small stack should set a smaller
+    /// limit.
     pub max_depth: usize,
 }
 

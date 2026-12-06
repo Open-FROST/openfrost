@@ -1,11 +1,11 @@
 //! These tests check that `parse` holds its input to the limits on size, values and depth, and
-//! never recurses while it reads deep input.
+//! that no depth limit lets a parsed value grow deeper than 256 levels.
 
 #![forbid(unsafe_code)]
 
 use ofw_json::{parse, ErrorKind, JsonError, Limits, Value};
 
-/// This is a stack far too small for a parser that recurses once per level of nesting.
+/// This is a stack far smaller than a thread's default of 2 MiB.
 const SMALL_STACK: usize = 256 * 1024;
 
 /// This is deeper than any stack holds when each level costs a recursive call.
@@ -13,6 +13,9 @@ const DEEP: usize = 100_000;
 
 /// This is the default for `Limits::max_values`.
 const DEFAULT_MAX_VALUES: usize = 1 << 20;
+
+/// This is the deepest nesting `parse` accepts, whatever `Limits::max_depth` says.
+const DEPTH_CEILING: usize = 256;
 
 fn error(kind: ErrorKind, offset: usize) -> JsonError {
     JsonError { offset, kind }
@@ -37,6 +40,11 @@ fn values(max_values: usize) -> Limits {
         max_values,
         ..Limits::default()
     }
+}
+
+/// This is `levels` arrays, each inside the one before.
+fn nested(levels: usize) -> String {
+    format!("{}{}", "[".repeat(levels), "]".repeat(levels))
 }
 
 /// This is an array of `count` zeros, which holds `count + 1` values.
@@ -70,35 +78,30 @@ fn nesting_at_the_limit_parses() {
 }
 
 #[test]
-fn the_parser_never_recurses() {
+fn deep_input_stops_at_the_ceiling_on_a_small_stack() {
     let input = "[".repeat(DEEP);
-    let limits = depth(DEEP * 10);
+    let limits = depth(usize::MAX);
     let result = std::thread::Builder::new()
         .stack_size(SMALL_STACK)
         .spawn(move || parse(input.as_bytes(), limits))
         .expect("the thread starts")
         .join()
         .expect("the parser doesn't panic");
-    assert_eq!(result, Err(error(ErrorKind::Syntax, DEEP)));
+    assert_eq!(result, Err(error(ErrorKind::TooDeep, DEPTH_CEILING)));
 }
 
 #[test]
-fn closing_deep_nesting_never_recurses() {
-    let input = format!("{}{}", "[".repeat(DEEP), "]".repeat(DEEP));
-    let limits = depth(DEEP);
-    let parsed = std::thread::Builder::new()
-        .stack_size(SMALL_STACK)
-        .spawn(move || {
-            let result = parse(input.as_bytes(), limits);
-            let parsed = matches!(result, Ok(Value::Array(_)));
-            // Dropping the value recurses once per level, so the test leaks the value instead.
-            std::mem::forget(result);
-            parsed
-        })
-        .expect("the thread starts")
-        .join()
-        .expect("the parser doesn't panic");
-    assert!(parsed);
+fn a_depth_limit_above_256_acts_as_256() {
+    let too_deep = error(ErrorKind::TooDeep, DEPTH_CEILING);
+    let unlimited = depth(usize::MAX);
+    assert_eq!(parse(nested(300).as_bytes(), unlimited), Err(too_deep));
+    assert_eq!(parse(nested(257).as_bytes(), depth(257)), Err(too_deep));
+    // The deepest value parses, and prints, compares, clones and drops on this test's thread.
+    let deepest = nested(DEPTH_CEILING);
+    let value = parse(deepest.as_bytes(), unlimited).expect("256 levels parse");
+    assert_eq!(value.to_string(), deepest);
+    assert_eq!(value.clone(), value);
+    drop(value);
 }
 
 #[test]

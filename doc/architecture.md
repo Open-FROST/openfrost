@@ -83,8 +83,9 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **JSON.** `ofw-json` checks the input's length before it parses, and counts values as it reads
   them, so a long array of small values can't grow memory past its limit. It keeps open arrays and
   objects on its own stack, so input nested too deep fails with an error and never overflows the
-  thread's stack. It refuses duplicate keys, lone surrogates and invalid UTF-8. It keeps each
-  number's text, so amounts keep every digit.
+  thread's stack. No depth limit goes past 256 levels, because printing and dropping a value
+  recurse once per level. It refuses duplicate keys, lone surrogates and invalid UTF-8. It keeps
+  each number's text, so amounts keep every digit.
 - **HTTP.** `ofw-http` refuses a response whose framing two parsers could read in two ways, such
   as a response with both `Content-Length` and `Transfer-Encoding`. It limits the header section
   and the body, chunk framing included. It keeps Basic auth credentials in a `Secret` apart from

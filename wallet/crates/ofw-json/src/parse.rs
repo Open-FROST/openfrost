@@ -7,16 +7,16 @@ use std::mem;
 
 use crate::cursor::Cursor;
 use crate::value::Value;
-use crate::{ErrorKind, JsonError, Limits};
+use crate::{ErrorKind, JsonError, Limits, MAX_DEPTH_CEILING};
 
 /// `parse` reads one JSON value from the input, which must hold that value and nothing else but
 /// whitespace.
 ///
 /// The input must be UTF-8 with no byte order mark. The length is checked against
 /// [`Limits::max_bytes`] before anything else. Each value is counted against
-/// [`Limits::max_values`] before the parser reads it, and nesting is checked against
-/// [`Limits::max_depth`] as each array or object opens. The error says what went wrong and at
-/// which byte.
+/// [`Limits::max_values`] before the parser reads it. Nesting is checked against
+/// [`Limits::max_depth`], capped at 256, as each array or object opens. The error says what went
+/// wrong and at which byte.
 pub fn parse(input: &[u8], limits: Limits) -> Result<Value, JsonError> {
     if input.len() > limits.max_bytes {
         return Err(JsonError {
@@ -30,7 +30,7 @@ pub fn parse(input: &[u8], limits: Limits) -> Result<Value, JsonError> {
     })?;
     let mut parser = Parser {
         cursor: Cursor::new(text),
-        max_depth: limits.max_depth,
+        max_depth: limits.max_depth.min(MAX_DEPTH_CEILING),
         values_left: limits.max_values,
         stack: Vec::new(),
     };
