@@ -1,8 +1,10 @@
 //! This module places glyphs along a line, left to right with kerning, and fits text to a width,
-//! either by cutting the text with an ellipsis or by wrapping it at spaces.
+//! either by cutting the text with an ellipsis or by wrapping the text at spaces.
 //!
 //! Layout maps each character to one glyph and doesn't shape text, so a script that needs
-//! shaping shows each character separately.
+//! shaping shows each character separately. A glyph with zero advance and ink centres its ink
+//! over the advance box of the last glyph with a nonzero advance. That mark takes no kerning and
+//! leaves the pen in place.
 
 use crate::parse::{Font, GlyphId};
 
@@ -13,7 +15,9 @@ const ELLIPSIS: char = '…';
 pub struct PositionedGlyph {
     /// This is the glyph to draw.
     pub id: GlyphId,
-    /// This is the pen position on the baseline, in pixels from the start of the line.
+    /// This is the glyph's pen position on the baseline, in pixels from the start of the line.
+    /// For a zero-advance mark with ink after a base glyph, `x` centres the mark's ink over the
+    /// base's advance box.
     pub x: f32,
     /// This is the byte offset in the text of the character the glyph shows.
     pub index: usize,
@@ -28,27 +32,36 @@ pub struct Line {
     pub width: f32,
 }
 
-/// `Pen` moves along a line a character at a time, and kerns each glyph against the previous
-/// glyph. Plain text and secret text both place glyphs with a pen, so both put each glyph in the
-/// same place. `Pen` stays out of `Copy` because the secret path holds a pen over secret text.
-/// Only the plain path clones a pen. The secret path never clones a pen or puts one on the heap.
-/// The compiler may still keep pen state in registers or stack slots.
+/// `Base` is the position and advance of the glyph that a following mark centres over. It stays
+/// out of `Copy` for the same reason as `Pen`.
+#[derive(Clone)]
+struct Base {
+    x: f32,
+    advance: f32,
+}
+
+/// `Pen` moves along a line a character at a time, kerns pairs, and centres zero-advance marks
+/// with ink over the preceding base glyph. Plain text and secret text both place glyphs with a
+/// pen, so both put each glyph in the same place. `Pen` stays out of `Copy` because the secret path
+/// holds a pen over secret text. Only the plain path clones a pen. The secret path never clones a
+/// pen or puts one on the heap. The compiler may still keep pen state in registers or stack slots.
 #[derive(Clone)]
 pub(crate) struct Pen<'f, 'a> {
     font: &'f Font<'a>,
     scale: f32,
     previous: Option<GlyphId>,
+    base: Option<Base>,
     /// This is the pen position, which is the width of the line so far.
     pub(crate) x: f32,
 }
 
 impl<'f, 'a> Pen<'f, 'a> {
     pub(crate) fn new(font: &'f Font<'a>, px: f32) -> Pen<'f, 'a> {
-        let scale = font.scale(px);
         Pen {
             font,
-            scale,
+            scale: font.scale(px),
             previous: None,
+            base: None,
             x: 0.0,
         }
     }
@@ -56,11 +69,26 @@ impl<'f, 'a> Pen<'f, 'a> {
     /// `place` places a character's glyph, and gives the glyph and its pen position.
     pub(crate) fn place(&mut self, c: char) -> (GlyphId, f32) {
         let id = self.font.glyph(c);
+        let advance = self.font.advance(id);
+        if advance == 0.0 {
+            if let (Some(base), Some(centre)) = (self.base.as_ref(), self.font.ink_centre(id)) {
+                let x = base.x + base.advance / 2.0 - centre * self.scale;
+                self.previous = Some(id);
+                return (id, x);
+            }
+        }
         if let Some(previous) = self.previous {
             self.x += self.font.kerning(previous, id) * self.scale;
         }
         let x = self.x;
-        self.x += self.font.advance(id) * self.scale;
+        let pixel_advance = advance * self.scale;
+        self.x += pixel_advance;
+        if advance != 0.0 {
+            self.base = Some(Base {
+                x,
+                advance: pixel_advance,
+            });
+        }
         self.previous = Some(id);
         (id, x)
     }
@@ -78,9 +106,10 @@ fn fits(width: f32, limit: f32) -> bool {
     width <= limit
 }
 
-/// `layout_line` places every character of `text` on one line at `px` pixels to the em. It
-/// shows text as it comes, so untrusted text goes through
-/// [`display_safe`](crate::display_safe) first.
+/// `layout_line` places every character of `text` on one line at `px` pixels to the em. A
+/// zero-advance glyph with ink after a base glyph centres its ink over the base's advance box,
+/// without kerning or moving the pen. `layout_line` shows text in character order without
+/// filtering, so untrusted text goes through [`display_safe`](crate::display_safe) first.
 pub fn layout_line(font: &Font, text: &str, px: f32) -> Line {
     let mut pen = Pen::new(font, px);
     let glyphs = text.char_indices().map(|(index, c)| {

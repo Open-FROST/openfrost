@@ -132,6 +132,19 @@ impl<'a> Glyphs<'a> {
     pub(crate) fn x_min(&self, id: u16) -> Option<i16> {
         self.data(id)?.i16(2)
     }
+
+    /// `x_bounds` gives the horizontal bounds that a non-empty glyph's header records, in font
+    /// units.
+    pub(crate) fn x_bounds(&self, id: u16) -> Option<(i16, i16)> {
+        let data = self.data(id)?;
+        let contours = data.i16(0)?;
+        let (x_min, y_min) = (data.i16(2)?, data.i16(4)?);
+        let (x_max, y_max) = (data.i16(6)?, data.i16(8)?);
+        match contours != 0 && x_min < x_max && y_min < y_max {
+            true => Some((x_min, x_max)),
+            false => None,
+        }
+    }
 }
 
 struct Budget {

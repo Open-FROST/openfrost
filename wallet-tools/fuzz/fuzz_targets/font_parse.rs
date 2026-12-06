@@ -10,7 +10,7 @@ use ofw_font::{ellipsize, layout_line, wrap, Font, GlyphCache, GlyphId};
 const GLYPHS: u16 = 64;
 const PX: f32 = 16.0;
 const WIDTH: f32 = 40.0;
-const TEXT: &str = "AVO é₿◊ \u{10000}";
+const TEXT: &str = "AVO e\u{301} é₿◊ \u{10000}";
 
 fuzz_target!(|data: &[u8]| {
     let Ok(font) = Font::parse(data) else {

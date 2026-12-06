@@ -1,7 +1,7 @@
-//! These tests lay out text in the bundled Regular face, on one line and wrapped, and cut a
-//! hostile label down to one safe line.
+//! These tests lay out text in the bundled faces, on one line and wrapped, and centre combining
+//! marks over their base glyphs. They also cut a hostile label down to one safe line.
 
-use ofw_font::{display_safe, ellipsize, layout_line, wrap, Font, REGULAR};
+use ofw_font::{display_safe, ellipsize, layout_line, wrap, Font, GlyphCache, REGULAR, SEMIBOLD};
 
 const BODY: f32 = 13.0;
 /// This is the width of "Rent, December" at 13 px, recorded once from this layout. The test
@@ -46,6 +46,47 @@ fn each_glyph_names_its_character() {
     let line = layout_line(&font(), "a₿c", BODY);
     let indices: Vec<usize> = line.glyphs.iter().map(|glyph| glyph.index).collect();
     assert_eq!(indices, [0, 1, 4]);
+}
+
+#[test]
+fn a_combining_mark_centres_over_its_base_and_stays_at_zero_when_leading() {
+    for (name, bytes) in [("Regular", REGULAR), ("SemiBold", SEMIBOLD)] {
+        let font = Font::parse(bytes).unwrap();
+        let em = f32::from(font.units_per_em());
+        let mut cache = GlyphCache::new();
+        let line = layout_line(&font, "e\u{301}x", em);
+        let [base, mark, next] = [line.glyphs[0], line.glyphs[1], line.glyphs[2]];
+        let drawn = cache.glyph(&font, mark.id, em);
+        let ink_left = mark.x + drawn.left as f32;
+        let ink_right = ink_left + drawn.mask.width as f32;
+        let ink_centre = ink_left + drawn.mask.width as f32 / 2.0;
+        let base_centre = base.x + font.advance(base.id) / 2.0;
+        assert!(
+            (ink_centre - base_centre).abs() <= 1.0,
+            "{name} mark ink centre {ink_centre} vs base centre {base_centre}"
+        );
+        assert!(
+            ink_right < next.x,
+            "{name} mark ink ends at {ink_right}, at or past next pen {}",
+            next.x
+        );
+        let leading = layout_line(&font, "\u{301}x", em);
+        assert_eq!(leading.glyphs[0].x, 0.0, "{name}");
+        assert_eq!(leading.glyphs[1].x, 0.0, "{name}");
+    }
+}
+
+#[test]
+fn an_inkless_zero_advance_glyph_stays_at_the_pen() {
+    for bytes in [REGULAR, SEMIBOLD] {
+        let font = Font::parse(bytes).unwrap();
+        let em = f32::from(font.units_per_em());
+        let line = layout_line(&font, "e\u{200B}x", em);
+        let e_advance = font.advance(font.glyph('e'));
+        assert_eq!(font.advance(line.glyphs[1].id), 0.0);
+        assert_eq!(line.glyphs[1].x, e_advance);
+        assert_eq!(line.glyphs[2].x, e_advance);
+    }
 }
 
 #[test]
