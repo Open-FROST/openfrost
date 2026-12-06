@@ -6,12 +6,22 @@
 //! `ur:psbt` for Bitcoin PSBTs.
 
 #[allow(dead_code)]
+mod bitset;
+#[allow(dead_code)]
 mod bytewords;
 #[allow(dead_code)]
 mod cbor;
 #[allow(dead_code)]
+mod chooser;
+#[allow(dead_code)]
 mod crc32;
+#[allow(dead_code)]
+mod sampler;
+#[allow(dead_code)]
+mod xoshiro256;
 
+#[cfg(test)]
+mod tests_chooser;
 #[cfg(test)]
 mod tests_primitives;
 
