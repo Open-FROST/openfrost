@@ -1,7 +1,9 @@
 //! Work budgets that one `scan::read` call shares across its primary and despeckle passes.
+//!
+//! The point budget bounds grid sampling and, through it, grid decoding, because both scale with
+//! the modules sampled. No separate cap on grid count exists, so damaged codes can't use up a
+//! small grid allowance before a clean code gets its turn.
 
-/// Maximum full grids sampled during one `scan::read` call across both passes.
-pub(crate) const MAX_FULL_GRIDS_PER_READ: usize = 24;
 /// Maximum homography point projections during one `scan::read` call across both passes.
 pub(crate) const MAX_SAMPLE_POINTS_PER_READ: usize = 1_000_000;
 /// Maximum pixel reads by alignment searches during one `scan::read` call across both passes.
@@ -9,19 +11,21 @@ pub(crate) const MAX_ALIGN_PIXELS_PER_READ: usize = 2_000_000;
 
 /// Shared per-call budget enforced across both primary and despeckle passes.
 pub(crate) struct ReadBudget {
-    full_grids: usize,
     sample_points: usize,
     align_pixels: usize,
     exhausted: bool,
+    #[cfg(test)]
+    full_grids: usize,
 }
 
 impl ReadBudget {
     pub(crate) fn new() -> Self {
         Self {
-            full_grids: 0,
             sample_points: 0,
             align_pixels: 0,
             exhausted: false,
+            #[cfg(test)]
+            full_grids: 0,
         }
     }
 
@@ -38,13 +42,12 @@ impl ReadBudget {
         true
     }
 
-    pub(crate) fn take_grid(&mut self) -> bool {
-        if self.full_grids >= MAX_FULL_GRIDS_PER_READ {
-            self.exhausted = true;
-            return false;
+    /// Counts one full grid for the tests. The point budget bounds the grid's work.
+    pub(crate) fn note_grid(&mut self) {
+        #[cfg(test)]
+        {
+            self.full_grids += 1;
         }
-        self.full_grids += 1;
-        true
     }
 
     /// Charges `pixels` alignment-search reads. A refusal fills the alignment budget, so every

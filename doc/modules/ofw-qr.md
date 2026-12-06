@@ -175,8 +175,9 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    transforms and any out-of-frame sample. Before sampling a full grid, the reader checks the 30
    format modules in both orientations. For versions 7 and up, it also checks the 36 version
    modules. It skips full-grid sampling when neither orientation decodes. Across both scan passes,
-   one `scan::read` call caps sampling at 24 full grids and 1,000,000 projected points. Once either
-   cap runs out, `scan::read` returns every payload already decoded.
+   one `scan::read` call caps sampling at 1,000,000 projected points. That cap also bounds grid
+   decoding, because both scale with the modules sampled. Once the cap runs out, `scan::read`
+   returns every payload already decoded.
 7. **Grid decoding (`grid_decode.rs`, `rs_decode.rs`, `parse.rs`).** Format BCH(15, 5) and version
    BCH(18, 6) words decode across both copies within Hamming distance 3, refusing distance ties and
    version mismatches. Unmasked codewords de-interleave into blocks. Berlekamp-Massey, Chien search
@@ -185,11 +186,11 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    refuses bad digit groups, alphanumeric pairs over 2,024, single codes over 44 and truncated
    counts. It also refuses unsupported mode nibbles (ECI, Kanji, structured append, FNC1 and
    reserved values).
-8. **Retries and caps (`mod.rs`).** When centre-sampled header or grid decoding fails at module
-   size `1.8` pixels or larger, the reader retries with a 5-point inner majority sample. When
-   sampling refuses an out-of-frame point or exhausts the budget, no majority retry runs. The
-   reader decodes each orientation whose header pre-check passed, transposing the grid for mirrored
-   frames. When the primary pass finds nothing on a dark frame and budget remains, `scan::read`
+8. **Retries and caps (`mod.rs`).** Each pass samples module centres on every attempted triple
+   first. It then retries each failed triple with a 5-point inner majority sample when the module
+   size is `1.8` pixels or larger. This order lets a clean code decode before damaged codes spend
+   the budget on retries. A retry stops at its first out-of-frame sample. The reader decodes each
+   orientation whose header pre-check passed, transposing the grid for mirrored frames. When the primary pass finds nothing on a dark frame and budget remains, `scan::read`
    runs one 3x3 despeckle pass (`sum >= 5`) and rescans. Output deduplicates payloads and caps
    results at `MAX_CODES_PER_FRAME` (4).
 
@@ -213,7 +214,7 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 | Binarize half-window | 4 to 120 pixels | This clamp adapts to lighting gradients without extreme window sizes. |
 | Finder cross-check budget | `max(2 * w * h, 4,096)` px / pass | Each `scan_binary` pass gets its own pixel budget, stopping striped hostile frames from consuming unbounded time. |
 | Finder, pool and triple caps | 128 active, 256 stored, 48 pool, 48 / 24 triples per pass | Each `scan_binary` pass caps active candidates, retained candidates, triple pairing and decode attempts separately. |
-| Scan grid and point budgets | 24 full grids, 1,000,000 points per `scan::read` | One shared budget spans both primary and despeckle passes of `scan::read` and returns decoded payloads once reached. |
+| Scan point budget | 1,000,000 points per `scan::read` | One shared budget spans both passes. It bounds grid sampling and decoding, which scale with the modules sampled. |
 | Alignment search radius | 4 to 128 pixels | This clamp bounds local windows across three module multiples (`3`, `7`, `14`). |
 | Alignment pixel budget | 2,000,000 reads per `scan::read` | One shared budget spans both passes, so a hostile frame can't force an alignment search on every attempt. |
 | `scan::MAX_CODES_PER_FRAME` | 4 payloads | This cap bounds distinct decoded payloads returned from one frame. |
@@ -241,6 +242,10 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   shapes that outrank a code's own finders fill the pool, and the code then fails to read. Shapes
   with more hits or larger modules outrank smaller ones, so 48 of them can hide a code at any
   scale. A hostile screen gains nothing from this beyond omitting the code.
+- **Damaged codes.** A damaged code with valid format words spends points on its grids before
+  Reed-Solomon correction fails. About 15 damaged version-40 codes in one frame use up the point
+  budget, and a later clean code in that frame then fails to read. The despeckle pass also needs
+  points left over.
 - **No wiping or randomness.** The crate holds no secret and wipes no buffers. Callers never place
   backup words or private keys into QR codes.
 
@@ -280,7 +285,9 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   contrast, gradients, 3x3 blur, rotations, fractional-scale rotated renders, mild keystone and
   mirroring. Refusal and starvation suites test blank frames, decoy floods, open-corner
   look-alikes, zero-heavy look-alikes, multi-code rows, deduplication, hostile v40 decoys and the
-  4-payload cap. Budget tests run a checkerboard frame that uses up the alignment budget.
+  4-payload cap. Budget tests run a checkerboard frame that uses up the alignment budget. They also
+  read a clean code placed after twelve damaged codes, and stop damaged version-40 codes at the
+  point budget.
 - **End-to-end tests (`tests/end_to_end.rs`).** These tests encode 5,000-byte `ur:frost-envelope`
   (fragment cap 200) and `ur:crypto-psbt` (fragment cap 400) payloads as level-L QR animations with
   one `min_version`. They render each frame at scale 3 with deterministic noise, drop every fourth

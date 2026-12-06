@@ -1,8 +1,7 @@
-//! Unit tests verifying header pre-checks and the per-call grid, point and alignment budgets.
+//! Unit tests verifying header pre-checks, centre-first ordering and the per-call point and
+//! alignment budgets.
 
-use super::budget::{
-    MAX_ALIGN_PIXELS_PER_READ, MAX_FULL_GRIDS_PER_READ, MAX_SAMPLE_POINTS_PER_READ,
-};
+use super::budget::{MAX_ALIGN_PIXELS_PER_READ, MAX_SAMPLE_POINTS_PER_READ};
 use super::{
     read, Frame, LAST_ALIGN_PIXELS, LAST_FULL_GRIDS, LAST_READ_BUDGET_HIT, LAST_SAMPLE_POINTS,
 };
@@ -59,6 +58,23 @@ fn checkerboard_finder_frame() -> (usize, Vec<u8>) {
                 buf[y * side + ox - CELL..y * side + ox + 8 * CELL].fill(255);
             }
             draw_finder(&mut buf, side, ox, oy, CELL);
+        }
+    }
+    (side, buf)
+}
+
+fn render_qr(code: &QrCode, scale: usize) -> (usize, Vec<u8>) {
+    let side = (code.size() + 2 * QUIET_ZONE) * scale;
+    let mut buf = vec![255u8; side * side];
+    for my in 0..code.size() {
+        for mx in 0..code.size() {
+            if code.is_dark(mx, my) {
+                let (x0, y0) = ((mx + QUIET_ZONE) * scale, (my + QUIET_ZONE) * scale);
+                for dy in 0..scale {
+                    let row = (y0 + dy) * side + x0;
+                    buf[row..row + scale].fill(0);
+                }
+            }
         }
     }
     (side, buf)
@@ -128,21 +144,21 @@ fn header_precheck_skips_full_grids_on_decoy_frames() {
 }
 
 #[test]
-fn full_grid_budget_stops_corrupted_valid_header_codes() {
+fn clean_code_after_damaged_codes_still_reads() {
+    // Twelve damaged codes keep valid format words but fail Reed-Solomon correction. Their retries
+    // must not spend the budget before the clean thirteenth code gets its first grid.
     let code = QrCode::encode(b"BUDGET-V1", EcLevel::L, 1).unwrap();
-    let (tile, qr) = render_corrupted_qr(&code, 2);
-    let (cols, rows) = (5usize, 2usize);
-    let (width, height) = (cols * tile + 16, rows * tile + 16);
+    let (tile, damaged) = render_corrupted_qr(&code, 2);
+    let (clean_side, clean) = render_qr(&code, 2);
+    assert_eq!(clean_side, tile);
+    let (width, height) = (13 * tile + 16, tile + 16);
     let mut canvas = vec![255u8; width * height];
-    for r in 0..rows {
-        for c in 0..cols {
-            blit(&mut canvas, width, 8 + c * tile, 8 + r * tile, tile, &qr);
-        }
+    for i in 0..13usize {
+        let src = if i < 12 { &damaged } else { &clean };
+        blit(&mut canvas, width, 8 + i * tile, 8, tile, src);
     }
     let frame = Frame::new(&canvas, width, height, width).unwrap();
-    assert!(read(&frame).is_empty());
-    assert!(LAST_READ_BUDGET_HIT.with(Cell::get));
-    assert_eq!(LAST_FULL_GRIDS.with(Cell::get), MAX_FULL_GRIDS_PER_READ);
+    assert_eq!(read(&frame), vec![b"BUDGET-V1".to_vec()]);
 }
 
 #[test]
@@ -164,7 +180,6 @@ fn sample_point_budget_stops_corrupted_v40_codes() {
         LAST_SAMPLE_POINTS.with(Cell::get),
         MAX_SAMPLE_POINTS_PER_READ
     );
-    assert!(LAST_FULL_GRIDS.with(Cell::get) < MAX_FULL_GRIDS_PER_READ);
 }
 
 #[test]

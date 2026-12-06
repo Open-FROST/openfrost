@@ -16,16 +16,16 @@
 //!    whose module sizes agree within 50 percent and try at most 24 per pass. Order corners by
 //!    cross product.
 //! 6. Snap the estimated dimension to `4v + 17`, then locate the bottom-right alignment pattern
-//!    within a per-call budget of 2,000,000 pixel reads, with parallelogram fallback. Build an `f64` homography and pre-check the 30 format modules
-//!    (plus 36 version modules for versions 7+) in both orientations before sampling a full grid.
-//!    Enforce per-call caps of 24 full grids and 1,000,000 projected points across both passes.
-//!    Remove a decoded triple's three finders from the pool so later attempts skip consumed
-//!    corners.
+//!    within a per-call budget of 2,000,000 pixel reads, with parallelogram fallback. Build an
+//!    `f64` homography and pre-check the 30 format modules (plus 36 version modules for versions
+//!    7+) in both orientations before sampling a full grid. Enforce a per-call cap of 1,000,000
+//!    projected points across both passes. Remove a decoded triple's three finders from the pool
+//!    so later attempts skip consumed corners.
 //! 7. Decode format and version BCH words, unmask and de-interleave codewords. Correct blocks
 //!    with Berlekamp-Massey, Chien and Forney, then parse numeric, alphanumeric and byte segments.
 //! 8. Decode each orientation whose header pre-check passed, transposing the grid for mirrored
-//!    symbols. Retry with 5-point majority sampling when centre-sampled decoding fails at module
-//!    size 1.8 or larger, skipping retries on out-of-frame refusals.
+//!    symbols. Sample module centres on every attempted triple first. Then retry the failed
+//!    triples with 5-point majority sampling at module size 1.8 or larger.
 //! 9. Return each distinct payload once, capped at [`MAX_CODES_PER_FRAME`].
 //!
 //! # Limits
@@ -87,12 +87,6 @@ fn record_read_stats(budget: &ReadBudget) {
     LAST_ALIGN_PIXELS.with(|c| c.set(budget.align_pixels()));
 }
 
-enum ModeOutcome {
-    Decoded(Vec<u8>),
-    FailedDecode,
-    Aborted,
-}
-
 fn transpose_grid(dim: usize, grid: &[bool]) -> Vec<bool> {
     let mut out = vec![false; grid.len()];
     for y in 0..dim {
@@ -148,49 +142,23 @@ fn try_decode_mode(
     version: u8,
     majority: bool,
     budget: &mut ReadBudget,
-) -> ModeOutcome {
-    let Some(headers) = grid_decode::check_headers(dim, version, |mx, my| {
-        xf.sample_module(img, mx, my, majority, budget)
-    }) else {
-        return ModeOutcome::Aborted;
-    };
-    if !headers.any() {
-        return ModeOutcome::FailedDecode;
-    }
-    let Some(grid) = xf.sample_grid(img, dim, majority, budget) else {
-        return ModeOutcome::Aborted;
-    };
-    match decode_checked_grid(dim, &grid, headers) {
-        Some(payload) => ModeOutcome::Decoded(payload),
-        None => ModeOutcome::FailedDecode,
-    }
-}
-
-fn try_decode_transform(
-    img: &BinaryImage,
-    xf: &Perspective,
-    dim: usize,
-    version: u8,
-    raw_mod: f64,
-    budget: &mut ReadBudget,
 ) -> Option<Vec<u8>> {
-    match try_decode_mode(img, xf, dim, version, false, budget) {
-        ModeOutcome::Decoded(payload) => return Some(payload),
-        ModeOutcome::Aborted => return None,
-        ModeOutcome::FailedDecode => {}
+    let headers = grid_decode::check_headers(dim, version, |mx, my| {
+        xf.sample_module(img, mx, my, majority, budget)
+    })?;
+    if !headers.any() {
+        return None;
     }
-    if raw_mod >= MIN_MAJORITY_MODULE_SIZE && !budget.exhausted() {
-        if let ModeOutcome::Decoded(payload) = try_decode_mode(img, xf, dim, version, true, budget)
-        {
-            return Some(payload);
-        }
-    }
-    None
+    let grid = xf.sample_grid(img, dim, majority, budget)?;
+    decode_checked_grid(dim, &grid, headers)
 }
 
+/// Tries each candidate version with the alignment corner when one is found, then with the
+/// parallelogram corner, sampling module centres or 5-point majorities.
 fn try_triple(
     img: &BinaryImage,
     triple: &FinderTriple,
+    majority: bool,
     budget: &mut ReadBudget,
 ) -> Option<Vec<u8>> {
     for version in triples::candidate_versions(triple) {
@@ -198,22 +166,12 @@ fn try_triple(
             return None;
         }
         let dim = symbol_size(version);
-        if let Some(aligned) = align::find_alignment(img, triple, dim, budget) {
-            if let Some(xf) = build_transform(triple, dim, Some(aligned)) {
-                if let Some(payload) =
-                    try_decode_transform(img, &xf, dim, version, triple.raw_mod, budget)
-                {
-                    return Some(payload);
-                }
-            }
-        }
-        if budget.exhausted() {
-            return None;
-        }
-        if let Some(xf) = build_transform(triple, dim, None) {
-            if let Some(payload) =
-                try_decode_transform(img, &xf, dim, version, triple.raw_mod, budget)
-            {
+        let aligned = align::find_alignment(img, triple, dim, budget);
+        for corner in aligned.map(Some).into_iter().chain([None]) {
+            let Some(xf) = build_transform(triple, dim, corner) else {
+                continue;
+            };
+            if let Some(payload) = try_decode_mode(img, &xf, dim, version, majority, budget) {
                 return Some(payload);
             }
         }
@@ -235,31 +193,73 @@ fn mark_used(used: &mut [bool], indices: [usize; 3]) {
     }
 }
 
+/// Decoded payloads and consumed finders of one scan pass.
+struct PassState {
+    used: Vec<bool>,
+    results: Vec<Vec<u8>>,
+}
+
+impl PassState {
+    fn done(&self, budget: &ReadBudget) -> bool {
+        self.results.len() >= MAX_CODES_PER_FRAME || budget.exhausted()
+    }
+
+    fn consumed(&self, triple: &FinderTriple) -> bool {
+        any_used(&self.used, triple.indices)
+    }
+
+    fn record(&mut self, triple: &FinderTriple, payload: Vec<u8>) {
+        mark_used(&mut self.used, triple.indices);
+        if !self.results.contains(&payload) {
+            self.results.push(payload);
+        }
+    }
+}
+
 fn scan_binary(binary: &BinaryImage, budget: &mut ReadBudget) -> Vec<Vec<u8>> {
     let candidates = finder::find_candidates(binary);
     let (pool_len, triples) = triples::select_triples(&candidates);
-    let mut used = vec![false; pool_len];
-    let mut results: Vec<Vec<u8>> = Vec::new();
-    let mut attempts = 0usize;
+    let mut pass = PassState {
+        used: vec![false; pool_len],
+        results: Vec::new(),
+    };
+    let mut attempted: Vec<&FinderTriple> = Vec::new();
     for triple in &triples {
-        if results.len() >= MAX_CODES_PER_FRAME
-            || attempts >= MAX_DECODE_ATTEMPTS
-            || budget.exhausted()
-        {
+        if pass.done(budget) || attempted.len() >= MAX_DECODE_ATTEMPTS {
             break;
         }
-        if any_used(&used, triple.indices) {
+        if pass.consumed(triple) {
             continue;
         }
-        attempts += 1;
-        if let Some(payload) = try_triple(binary, triple, budget) {
-            mark_used(&mut used, triple.indices);
-            if !results.contains(&payload) {
-                results.push(payload);
-            }
+        attempted.push(triple);
+        if let Some(payload) = try_triple(binary, triple, false, budget) {
+            pass.record(triple, payload);
         }
     }
-    results
+    retry_with_majority(binary, &attempted, &mut pass, budget);
+    pass.results
+}
+
+/// Retries the attempted triples that failed, sampling 5-point majorities. Centre sampling runs
+/// on every attempt first, so damaged codes can't spend the shared budget on retries before a
+/// clean code later in the list gets its turn.
+fn retry_with_majority(
+    binary: &BinaryImage,
+    attempted: &[&FinderTriple],
+    pass: &mut PassState,
+    budget: &mut ReadBudget,
+) {
+    for &triple in attempted {
+        if pass.done(budget) {
+            break;
+        }
+        if triple.raw_mod < MIN_MAJORITY_MODULE_SIZE || pass.consumed(triple) {
+            continue;
+        }
+        if let Some(payload) = try_triple(binary, triple, true, budget) {
+            pass.record(triple, payload);
+        }
+    }
 }
 
 /// Detects and decodes up to [`MAX_CODES_PER_FRAME`] distinct QR payloads from `frame`.

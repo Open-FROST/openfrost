@@ -189,9 +189,7 @@ impl Perspective {
         majority: bool,
         budget: &mut ReadBudget,
     ) -> Option<Vec<bool>> {
-        if !budget.take_grid() {
-            return None;
-        }
+        budget.note_grid();
         let mut grid = Vec::with_capacity(dim.checked_mul(dim)?);
         for my in 0..dim {
             for mx in 0..dim {
