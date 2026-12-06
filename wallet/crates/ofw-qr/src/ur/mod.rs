@@ -15,9 +15,12 @@
 //!
 //! [`MAX_PAYLOAD_LEN`] caps payloads at 65,536 bytes to match the offline envelope protocol limit.
 //! [`MAX_FRAGMENTS`] caps multipart messages at 1,024 fragments so fixed bitsets track every part.
-//! [`MAX_PART_LEN`] caps scanned part text at 4,296 bytes, matching a version 40-L alphanumeric QR
-//! code. [`MIN_FRAGMENT_LEN`] keeps encoder fragments at 10 bytes or longer, matching `bc-ur`,
-//! and [`MAX_FRAGMENT_LEN`] caps encoder fragments at 2,048 bytes so every emitted part fits
+//! A 65,536-byte payload wraps to a 65,541-byte CBOR message and therefore needs fragments of at
+//! least 65 bytes (`ceil(65,541 / 64) = 1,025`). Any incoming stream declaring more than
+//! [`MAX_FRAGMENTS`] fragments is refused with [`UrError::Malformed`]. [`MAX_PART_LEN`] caps
+//! scanned part text at 4,296 bytes, matching a version 40-L alphanumeric QR code.
+//! [`MIN_FRAGMENT_LEN`] keeps encoder fragments at 10 bytes or longer, matching `bc-ur`, and
+//! [`MAX_FRAGMENT_LEN`] caps encoder fragments at 2,048 bytes so every emitted part fits
 //! [`MAX_PART_LEN`].
 //!
 //! # Validation

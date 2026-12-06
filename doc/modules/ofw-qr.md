@@ -26,10 +26,11 @@ fountain-coded multipart streams (BCR-2024-001).
 - **Encoding (`encoder.rs`, `fountain_encoder.rs`).** `UrEncoder::new` refuses empty payloads
   (`Empty`), payloads over `MAX_PAYLOAD_LEN` (`TooLarge`), fragment caps below `MIN_FRAGMENT_LEN`
   (`FragmentTooShort`), fragment caps above `MAX_FRAGMENT_LEN` (`FragmentTooLong`) and splits over
-  `MAX_FRAGMENTS` (`TooManyFragments`). When the CBOR message
-  fits in one fragment, `UrEncoder` builds a static single-part UR and `next_part` repeats that
-  string. Longer messages split into equal-length fragments with zero padding on the final
-  fragment. Each multipart UR wraps a canonical 5-element CBOR array
+  `MAX_FRAGMENTS` (`TooManyFragments`). When the CBOR message resolves to one fragment, `UrEncoder`
+  builds a static single-part UR and `next_part` repeats that string. Longer messages split into
+  equal-length fragments with zero padding on the final fragment. Matching `bc-ur`, the nominal
+  fragment algorithm can round a fragment above `max_fragment_len` when `max_fragment_len` sits
+  near `MIN_FRAGMENT_LEN`. Each multipart UR wraps a canonical 5-element CBOR array
   `[seqNum, seqLen, messageLen, checksum, data]`.
 - **Sequence restart (`encoder.rs`).** `UrEncoder::next_part` starts `seqNum` at 1 and restarts at
   1 after 65,535 (`u16::MAX`), because some readers store `seqNum` in a `u16`. Pure parts repeat
@@ -173,7 +174,7 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 | --- | --- | --- |
 | `ur::MAX_PAYLOAD_LEN` | 65,536 bytes | This cap matches the offline envelope's 64 KiB limit. |
 | UR CBOR message length | 65,541 bytes | This cap fits a 65,536-byte payload plus a 5-byte CBOR header. |
-| `ur::MAX_FRAGMENTS` | 1,024 | This cap tracks every fragment inside one 1,024-bit `[u64; 16]` bitset. |
+| `ur::MAX_FRAGMENTS` | 1,024 | This cap tracks every fragment inside one 1,024-bit `[u64; 16]` bitset. A 65,536-byte payload needs fragments of at least 65 bytes, and any stream declaring more than 1,024 fragments is refused. |
 | `ur::MAX_PART_LEN` | 4,296 bytes | This cap matches a version 40-L alphanumeric QR code and bounds the stack buffer. |
 | `ur::MIN_FRAGMENT_LEN` | 10 bytes | This floor matches `bc-ur` and stops tiny fragments from multiplying parts. |
 | `ur::MAX_FRAGMENT_LEN` | 2,048 bytes | This cap guarantees every emitted UR part fits inside `MAX_PART_LEN` (4,296 bytes). |

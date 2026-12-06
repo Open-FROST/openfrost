@@ -39,10 +39,13 @@ impl fmt::Debug for UrEncoder {
 // up to 65,541, 5-byte checksum, 3-byte data header and 2,048 data bytes = 2,068 bytes). Adding
 // the 4-byte Bytewords CRC gives 29 + 2 * 2,072 = 4,173 bytes, leaving 123 bytes below 4,296.
 impl UrEncoder {
-    /// Builds a UR encoder for `payload` under `ur_type` with fragments up to `max_fragment_len`.
+    /// Builds a UR encoder for `payload` under `ur_type` with a target fragment cap of
+    /// `max_fragment_len`.
     ///
-    /// Payloads whose CBOR byte string fits in one fragment produce a static single-part UR.
-    /// Longer messages use the BCR-2024-001 fountain encoder.
+    /// A message that resolves to one fragment uses the static single-part UR form. Multi-fragment
+    /// messages use the BCR-2024-001 fountain encoder. Matching `bc-ur`, the nominal fragment
+    /// calculation can round a fragment above `max_fragment_len` when `max_fragment_len` sits near
+    /// [`MIN_FRAGMENT_LEN`].
     pub fn new(
         ur_type: UrType,
         payload: &[u8],

@@ -89,7 +89,11 @@ impl FountainPart {
     }
 }
 
-/// Finds the reference nominal fragment length for `message_len` within `[min, max]`.
+/// Finds the reference `bc-ur` nominal fragment length for `message_len`.
+///
+/// When `max_fragment_len` sits near `min_fragment_len`, integer ceiling division across the
+/// bounded fragment count can round the chosen fragment length above `max_fragment_len`. Callers
+/// that get a single fragment use the static single-part UR form instead of fountain parts.
 pub(super) fn find_nominal_fragment_length(
     message_len: usize,
     min_fragment_len: usize,

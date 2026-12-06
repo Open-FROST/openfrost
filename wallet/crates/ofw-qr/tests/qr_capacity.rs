@@ -60,7 +60,7 @@ fn min_version_and_invalid_version_handling() {
 }
 
 #[test]
-fn out_of_bounds_is_dark_and_debug_omits_payload() {
+fn out_of_bounds_is_light_and_debug_omits_payload() {
     let secret_like = b"UR:FROST-ENVELOPE/SENSITIVE-MARKER";
     let code = QrCode::encode(secret_like, EcLevel::L, 1).unwrap();
     let size = code.size();
