@@ -1,22 +1,24 @@
 //! This module provides [`Table`], a virtualized, sortable and keyboard-driven data table widget.
 
+mod input;
 mod paint;
 
 use std::collections::BTreeSet;
 use std::ops::Range;
 
+use self::input::ResizeDrag;
 use crate::access::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, NodeId, Role, SortDirection, States,
     TableInfo,
 };
-use crate::event::{Event, Handled};
-use crate::geometry::{non_neg, Point, Rect, Size};
+use crate::event::{Cursor, Event, Handled};
+use crate::geometry::{non_neg, Point, Size};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, DEFAULT_TARGET_SIZE, MIN_TARGET_SIZE};
 use crate::widget::{EventCx, LayoutCx, Widget};
 
-pub(super) const DEFAULT_TABLE_NAME: &str = "Table";
-pub(super) const EMPTY_TABLE_STATUS: &str = "No rows";
+const DEFAULT_TABLE_NAME: &str = "Table";
+const EMPTY_TABLE_STATUS: &str = "No rows";
 const HEADER_VERTICAL_PAD: f32 = 14.0;
 const ROW_VERTICAL_PAD: f32 = 12.0;
 
@@ -51,7 +53,7 @@ pub struct Column {
 }
 
 impl Column {
-    pub(super) fn sanitized(mut self) -> Column {
+    fn sanitized(mut self) -> Column {
         self.min_width = non_neg(self.min_width);
         self.width = non_neg(self.width).max(self.min_width);
         self
@@ -75,19 +77,22 @@ pub trait TableModel {
 
 /// `Table` renders a sticky header row above virtualized, selectable data rows.
 pub struct Table {
-    pub(super) id: NodeId,
-    pub(super) name: String,
-    pub(super) columns: Vec<Column>,
-    pub(super) model: Box<dyn TableModel>,
-    pub(super) sort: Option<(usize, SortDirection)>,
-    pub(super) selected: BTreeSet<usize>,
-    pub(super) active: Option<usize>,
-    pub(super) scroll_y: f32,
-    pub(super) size: Size,
-    pub(super) header_height: f32,
-    pub(super) row_height: f32,
-    pub(super) on_activate: Option<ActivateFn>,
-    pub(super) on_context_menu: Option<ContextMenuFn>,
+    id: NodeId,
+    name: String,
+    columns: Vec<Column>,
+    model: Box<dyn TableModel>,
+    sort: Option<(usize, SortDirection)>,
+    selected: BTreeSet<usize>,
+    active: Option<usize>,
+    anchor: Option<usize>,
+    scroll_y: f32,
+    size: Size,
+    header_height: f32,
+    row_height: f32,
+    resize_drag: Option<ResizeDrag>,
+    hover_cursor: Cursor,
+    on_activate: Option<ActivateFn>,
+    on_context_menu: Option<ContextMenuFn>,
 }
 
 impl Table {
@@ -102,10 +107,13 @@ impl Table {
             sort: None,
             selected: BTreeSet::new(),
             active,
+            anchor: None,
             scroll_y: 0.0,
             size: Size::ZERO,
             header_height: DEFAULT_TARGET_SIZE,
             row_height: MIN_TARGET_SIZE,
+            resize_drag: None,
+            hover_cursor: Cursor::Default,
             on_activate: None,
             on_context_menu: None,
         }
@@ -178,18 +186,18 @@ impl Table {
         self.model.as_mut()
     }
 
-    pub(super) fn body_height(&self) -> f32 {
+    fn body_height(&self) -> f32 {
         (self.size.h - self.header_height).max(0.0)
     }
 
-    pub(super) fn max_scroll_y(&self) -> f32 {
+    fn max_scroll_y(&self) -> f32 {
         let content = f64::from(self.row_height) * self.model.rows() as f64;
         (content - f64::from(self.body_height()))
             .max(0.0)
             .min(f64::from(f32::MAX)) as f32
     }
 
-    pub(super) fn visible_row_range(&self) -> Range<usize> {
+    fn visible_row_range(&self) -> Range<usize> {
         let total = self.model.rows();
         let body_h = self.body_height();
         if total == 0 || body_h <= 0.0 || self.row_height <= 0.0 {
@@ -206,6 +214,7 @@ impl Table {
     fn reconcile_bounds(&mut self) {
         let total = self.model.rows();
         self.selected.retain(|&row| row < total);
+        self.anchor = self.anchor.filter(|&row| row < total);
         self.active = match (self.active, total) {
             (_, 0) => None,
             (Some(row), _) => Some(row.min(total - 1)),
@@ -237,18 +246,7 @@ impl Widget for Table {
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        if let Event::Scroll { dy, at, .. } = *ev {
-            let bounds = Rect::from_origin_size(Point::ZERO, self.size);
-            if bounds.contains(at) && dy.is_finite() {
-                let next = (self.scroll_y + dy).clamp(0.0, self.max_scroll_y());
-                if next.to_bits() != self.scroll_y.to_bits() {
-                    self.scroll_y = next;
-                    cx.request_redraw();
-                }
-                return Handled::Yes;
-            }
-        }
-        Handled::No
+        self.handle_event(cx, ev)
     }
 
     fn focusable(&self) -> bool {
