@@ -154,8 +154,7 @@ impl Table {
         if self.on_context_menu.is_none() {
             return A11yResult::Unsupported;
         }
-        let key = self.model.row_key(row);
-        if !self.is_key_selected(key) {
+        if !self.is_row_selected(row) {
             self.select_only(row);
         } else {
             self.set_active_row(row);

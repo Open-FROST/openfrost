@@ -108,7 +108,7 @@ impl Table {
     fn paint_row(&self, cx: &mut PaintCx, row: usize, body_rect: Rect, focused: bool) {
         let row_y = self.row_local_y(row);
         let row_rect = Rect::new(0.0, row_y, self.size.w, self.row_height);
-        let selected = self.is_key_selected(self.model.row_key(row));
+        let selected = self.is_row_selected(row);
         paint_row_background(cx, row_rect, row, selected);
         if selected {
             self.paint_row_check_mark(cx, row_rect);

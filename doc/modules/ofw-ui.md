@@ -228,8 +228,9 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   selection to the new record. `Table` caches its last reconciled revision together with live
   selected keys, row indices, up to 64 selected accessibility proxy rows in row order and active
   and anchor references. When the revision changes, the next event, layout, publish or selection
-  query reconciles once (up to 64 `row_for_key` calls, or one model scan above 64 selected keys)
-  and prunes removed keys before a later reinsertion can match them again. When the active key
+  query reconciles once (checking each selected key's stored row before up to 64 `row_for_key`
+  calls, or one model scan above 64 selected keys) and prunes removed keys before a later
+  reinsertion can match them again. When the active key
   disappears, the active row stays at the same clamped index so the focus mark shows the new row
   before any `Enter`. When the revision stays unchanged, `Table::selected` and
   `Table::selected_keys` run in O(selected) time with no model lookups, and publishing uses the
@@ -275,13 +276,15 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   `Unsupported`, while header sorting and resizing stay active.
 - **Accessibility.** `Table::build_a11y` sanitizes the table name and publishes logical counts,
   table and header sort directions, `Cell` header links, `SetInfo`, `active_descendant` and durable
-  row ids. Duplicate row keys emit only the first row node so every snapshot validates, and each
+  row ids. When two rows in the publish band share a key, `Table` keeps the higher-priority row
+  (active, then visible, then selected proxy, then margin) so every snapshot validates, and each
   row target remembers both its published index and its key, using that row when its key still
   matches before falling back to `row_for_key`. Data rows avoid cell-joined names. Visible rows
   and the active row carry full `display_safe` cell values up to 64 KiB, off-screen selected proxy
   rows carry the painted form capped at 512 characters and unselected off-screen margin rows stay
-  leaf proxies. Sanitized cell values cache per row key and column for the current revision, so an
-  unchanged publish skips re-sanitizing cells. `Table::status` or `"No rows"` for an empty model
+  leaf proxies. Sanitized cell values cache by row index, row key, column and detail level for the
+  current revision, so duplicate keys never share text and an unchanged publish skips re-sanitizing
+  cells. `Table::status` or `"No rows"` for an empty model
   publishes a named status row. `Table::perform_a11y` handles `ScrollTo` (scrolling the active row
   into view) and `ScrollToRow` (moving active and anchor to that row) on the table, `Press`,
   `Increment` and `Decrement` on headers, and `Select`, `Toggle`, `ScrollTo`, `Press` and

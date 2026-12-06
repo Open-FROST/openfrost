@@ -17,7 +17,7 @@ const A11Y_PROXY_MARGIN: usize = 64;
 const MAX_A11Y_CELL_BYTES: usize = 64 * 1024;
 const ELLIPSIS: char = '…';
 
-type CellCacheMap = BTreeMap<(u64, usize, bool), String>;
+type CellCacheMap = BTreeMap<(usize, u64, usize, bool), String>;
 
 pub(super) struct A11yCellCache {
     revision: u64,
@@ -80,17 +80,11 @@ impl Table {
     }
 
     fn emit_data_rows(&self, b: &mut A11yBuilder, emit: &mut RowEmitCx<'_>) -> Option<NodeId> {
-        let mut seen_keys = BTreeSet::new();
         let mut active_id = None;
-        for row in self.a11y_row_indices(emit.vis) {
-            let key = self.model.row_key(row);
-            // Duplicate keys break the model contract. Keep only the first so ids stay unique.
-            if !seen_keys.insert(key) {
-                continue;
-            }
+        for (row, key) in self.select_published_rows(emit) {
             let id = if emit.vis.contains(&row) || emit.active_row == Some(row) {
                 self.emit_materialized_row(b, row, key, true, emit)
-            } else if self.is_key_selected(key) {
+            } else if self.is_row_selected(row) {
                 self.emit_materialized_row(b, row, key, false, emit)
             } else {
                 self.emit_proxy_row(b, row, key)
@@ -100,6 +94,25 @@ impl Table {
             }
         }
         active_id
+    }
+
+    fn select_published_rows(&self, emit: &RowEmitCx<'_>) -> Vec<(usize, u64)> {
+        let proxies: BTreeSet<usize> = self.selected_proxies().into_iter().collect();
+        let mut best_by_key: BTreeMap<u64, (u8, usize)> = BTreeMap::new();
+        for row in self.a11y_row_indices(emit.vis, &proxies) {
+            let key = self.model.row_key(row);
+            let rank = row_publish_priority(row, emit.active_row, emit.vis, &proxies);
+            // Duplicate keys break the model contract. Keep the highest-priority row per key.
+            if best_by_key.get(&key).is_none_or(|&(best, _)| best > rank) {
+                best_by_key.insert(key, (rank, row));
+            }
+        }
+        let mut chosen: Vec<(usize, u64)> = best_by_key
+            .into_iter()
+            .map(|(key, (_, row))| (row, key))
+            .collect();
+        chosen.sort_unstable_by_key(|&(row, _)| row);
+        chosen
     }
 
     fn emit_status_row(&self, b: &mut A11yBuilder, status: &str) {
@@ -127,7 +140,7 @@ impl Table {
         let raw_id = b.id_for_key(row_key.clone());
         let row_y = self.row_local_y(row);
         // Never join cell text into a row name because a hostile label could spoof another column.
-        let node = self.base_row_node(b, raw_id, row, key, row_y);
+        let node = self.base_row_node(b, raw_id, row, row_y);
         let live_id = b.with_node(node, |b| {
             self.emit_row_cells(b, row, row_y, &row_key, cells, emit.header_ids);
         });
@@ -143,7 +156,7 @@ impl Table {
         col: usize,
         full: bool,
     ) -> String {
-        let cache_key = (key, col, full);
+        let cache_key = (row, key, col, full);
         if let Some(text) = emit.prev.remove(&cache_key) {
             emit.next.insert(cache_key, text.clone());
             return text;
@@ -189,24 +202,17 @@ impl Table {
     fn emit_proxy_row(&self, b: &mut A11yBuilder, row: usize, key: u64) -> NodeId {
         let raw_id = b.id_for_key(self.row_a11y_key(key));
         let row_y = self.row_local_y(row);
-        let node = self.base_row_node(b, raw_id, row, key, row_y);
+        let node = self.base_row_node(b, raw_id, row, row_y);
         let live_id = b.add_leaf(node);
         self.record_target(raw_id, live_id, A11yTarget::Row { row, key });
         live_id
     }
 
-    fn base_row_node(
-        &self,
-        b: &A11yBuilder,
-        id: NodeId,
-        row: usize,
-        key: u64,
-        row_y: f32,
-    ) -> A11yNode {
+    fn base_row_node(&self, b: &A11yBuilder, id: NodeId, row: usize, row_y: f32) -> A11yNode {
         let total = self.model.rows();
         let bounds = Rect::new(0.0, row_y, self.size.w, self.row_height).translate(b.origin());
         let mut node = A11yNode::new(id, Role::Row, format!("Row {}", row + 1), bounds);
-        node.states.set(States::SELECTED, self.is_key_selected(key));
+        node.states.set(States::SELECTED, self.is_row_selected(row));
         node.actions.select = true;
         node.actions.toggle = true;
         node.actions.scroll_to = true;
@@ -221,7 +227,7 @@ impl Table {
         node
     }
 
-    fn a11y_row_indices(&self, vis: &Range<usize>) -> Vec<usize> {
+    fn a11y_row_indices(&self, vis: &Range<usize>, proxies: &BTreeSet<usize>) -> Vec<usize> {
         let total = self.model.rows();
         if total == 0 {
             return Vec::new();
@@ -232,7 +238,7 @@ impl Table {
         if let Some(active) = self.resolved_active_row() {
             set.insert(active);
         }
-        for row in self.selected_proxies() {
+        for &row in proxies {
             if row < total {
                 set.insert(row);
             }
@@ -246,6 +252,23 @@ impl Table {
 
     fn status_a11y_key(&self) -> A11yKey {
         A11yKey::widget(format!("table-{}-status", self.id.raw()))
+    }
+}
+
+fn row_publish_priority(
+    row: usize,
+    active_row: Option<usize>,
+    vis: &Range<usize>,
+    proxies: &BTreeSet<usize>,
+) -> u8 {
+    if active_row == Some(row) {
+        0
+    } else if vis.contains(&row) {
+        1
+    } else if proxies.contains(&row) {
+        2
+    } else {
+        3
     }
 }
 

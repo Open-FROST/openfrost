@@ -4,25 +4,39 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ofw_ui::widgets::table::{Table, TableModel};
-use ofw_ui::{A11yAction, A11yResult, Event, Key, Mods, Point};
+use ofw_ui::{A11yAction, A11yResult, A11ySnapshot, A11yValue, Event, Key, Mods, Point, States};
 use table_support::{
-    build_action_app, focus_table_body, key_press, make_app, row_node_at, sample_columns,
-    table_node, TestModel, SHIFT_MODS, VIEWPORT,
+    build_action_app, focus_table_body, key_press, make_app, move_pointer, row_node_at,
+    sample_columns, table_node, TestModel, SHIFT_MODS, VIEWPORT,
 };
 
-struct DuplicateFarKeyModel;
+struct DuplicateKeyModel {
+    rows: usize,
+    dup_row: usize,
+    rev: Rc<Cell<u64>>,
+}
 
-impl TableModel for DuplicateFarKeyModel {
+impl DuplicateKeyModel {
+    fn new(dup_row: usize, rev: Rc<Cell<u64>>) -> DuplicateKeyModel {
+        DuplicateKeyModel {
+            rows: dup_row + 1_000,
+            dup_row,
+            rev,
+        }
+    }
+}
+
+impl TableModel for DuplicateKeyModel {
     fn rows(&self) -> usize {
-        6_000
+        self.rows
     }
 
     fn revision(&self) -> u64 {
-        0
+        self.rev.get()
     }
 
     fn row_key(&self, row: usize) -> u64 {
-        if row == 0 || row == 5_000 {
+        if row == 0 || row == self.dup_row {
             77
         } else {
             10_000 + row as u64
@@ -36,30 +50,37 @@ impl TableModel for DuplicateFarKeyModel {
     fn sort(&mut self, _col: usize, _ascending: bool) {}
 }
 
+fn cell_text(snap: &A11ySnapshot, row: usize, col: usize) -> String {
+    let row_node = row_node_at(snap, row);
+    let cell = snap.node(row_node.children[col]).expect("cell node");
+    match cell.value.as_ref() {
+        Some(A11yValue::Text(t)) => t.clone(),
+        _ => panic!("missing text value on row {row} col {col}"),
+    }
+}
+
+fn has_row_node(snap: &A11ySnapshot, row: usize) -> bool {
+    snap.nodes.iter().any(|n| {
+        n.table_info
+            .is_some_and(|t| t.row == Some(row) && t.col.is_none())
+    })
+}
+
 #[test]
 fn duplicate_key_published_at_row_5000_presses_row_5000() {
     let activated: Rc<RefCell<Vec<usize>>> = Rc::new(RefCell::new(Vec::new()));
     let act_cb = activated.clone();
-    let table = Table::new(sample_columns(), Box::new(DuplicateFarKeyModel))
+    let model = DuplicateKeyModel::new(5_000, Rc::new(Cell::new(0)));
+    let table = Table::new(sample_columns(), Box::new(model))
         .on_activate(move |row| act_cb.borrow_mut().push(row));
     let (mut app, _) = make_app(table, VIEWPORT, 1.0);
     let tid = table_node(&app.a11y_snapshot()).id;
 
-    assert_eq!(
-        app.perform_a11y(tid, A11yAction::ScrollToRow(5_000), None)
-            .0,
-        A11yResult::Handled
-    );
+    run_handled(&mut app, tid, A11yAction::ScrollToRow(5_000));
     let snap = app.a11y_snapshot();
-    assert!(snap
-        .nodes
-        .iter()
-        .all(|n| n.table_info.and_then(|t| t.row) != Some(0)));
+    assert!(!has_row_node(&snap, 0));
     let row5000 = row_node_at(&snap, 5_000).id;
-    assert_eq!(
-        app.perform_a11y(row5000, A11yAction::Press, None).0,
-        A11yResult::Handled
-    );
+    run_handled(&mut app, row5000, A11yAction::Press);
     assert_eq!(*activated.borrow(), vec![5_000]);
 }
 
@@ -162,4 +183,65 @@ fn root_scroll_to_row_moves_anchor_and_root_scroll_to_shows_active() {
     let active = row_node_at(&snap, 5_001);
     let clip = active.clip.expect("body clip");
     assert!(active.bounds.y >= clip.y && active.bounds.bottom() <= clip.bottom());
+}
+
+#[test]
+fn duplicate_key_reconcile_and_cache_keep_record_for_5000_and_30() {
+    for dup_row in [5_000, 30] {
+        let rev = Rc::new(Cell::new(0));
+        let model = DuplicateKeyModel::new(dup_row, rev.clone());
+        let (mut app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+        let tid = table_node(&app.a11y_snapshot()).id;
+        assert_eq!(cell_text(&app.a11y_snapshot(), 0, 0), "r0c0");
+
+        run_handled(&mut app, tid, A11yAction::ScrollToRow(dup_row));
+        focus_table_body(&mut app);
+        app.handle(key_press(Key::Space, Mods::NONE));
+        let snap = app.a11y_snapshot();
+        snap.validate().expect("valid duplicate snapshot");
+        assert!(!has_row_node(&snap, 0));
+        assert_eq!(snap.active_descendant, Some(row_node_at(&snap, dup_row).id));
+        assert_eq!(cell_text(&snap, dup_row, 0), format!("r{dup_row}c0"));
+
+        rev.set(1);
+        move_pointer(&mut app, 40.0, 80.0);
+        assert_eq!(tbl.borrow().selected(), vec![dup_row]);
+        assert_eq!(tbl.borrow().selected_keys(), vec![77]);
+    }
+}
+
+fn assert_dup_published_only(snap: &A11ySnapshot, kept: usize, dropped: usize, selected: bool) {
+    assert!(has_row_node(snap, kept) && !has_row_node(snap, dropped));
+    let node = row_node_at(snap, kept);
+    assert_eq!(node.states.contains(States::SELECTED), selected);
+    assert_eq!(cell_text(snap, kept, 0), format!("r{kept}c0"));
+}
+
+#[test]
+fn duplicate_key_publish_priority_prefers_active_visible_selected_then_margin() {
+    for dup_row in [30, 5_000] {
+        let model = DuplicateKeyModel::new(dup_row, Rc::new(Cell::new(0)));
+        let (mut app, _) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+        let tid = table_node(&app.a11y_snapshot()).id;
+
+        // Active off-screen dup_row beats visible row 0.
+        run_handled(&mut app, tid, A11yAction::ScrollToRow(dup_row));
+        focus_table_body(&mut app);
+        app.handle(key_press(Key::Space, Mods::NONE));
+        let scroll = Event::Scroll {
+            dx: 0.0,
+            dy: -200_000.0,
+            at: Point::new(40.0, 80.0),
+        };
+        app.handle(scroll);
+        let snap = app.a11y_snapshot();
+        assert_dup_published_only(&snap, dup_row, 0, true);
+        assert_eq!(snap.active_descendant, Some(row_node_at(&snap, dup_row).id));
+
+        // Visible row 0 beats off-screen selected proxy, and selected proxy beats margin row 0.
+        run_handled(&mut app, tid, A11yAction::ScrollToRow(1));
+        assert_dup_published_only(&app.a11y_snapshot(), 0, dup_row, false);
+        run_handled(&mut app, tid, A11yAction::ScrollToRow(10));
+        assert_dup_published_only(&app.a11y_snapshot(), dup_row, 0, true);
+    }
 }

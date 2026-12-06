@@ -9,6 +9,7 @@ use super::Table;
 
 pub(super) const MAX_SELECTED_PROXIES: usize = 64;
 const LINEAR_SCAN_THRESHOLD: usize = 64;
+type SelectedSets = (BTreeMap<u64, usize>, BTreeSet<usize>);
 
 #[derive(Default)]
 pub(super) struct SelectionState {
@@ -67,12 +68,8 @@ impl Table {
     /// [`TableModel::row_for_key`] calls or one scan of the model above 64 selected keys.
     pub fn selected(&self) -> Vec<usize> {
         let _ = self.reconcile_model();
-        self.selection
-            .borrow()
-            .selected_rows
-            .iter()
-            .copied()
-            .collect()
+        let rows = &self.selection.borrow().selected_rows;
+        rows.iter().copied().collect()
     }
 
     /// `selected_keys` returns the live durable row keys currently selected in the model.
@@ -117,8 +114,7 @@ impl Table {
         } else {
             self.reconcile_selected_scan(&state.selected, total)
         };
-        state.selected = live_selected;
-        state.selected_rows = live_rows;
+        (state.selected, state.selected_rows) = (live_selected, live_rows);
         state.refresh_proxies();
     }
 
@@ -126,11 +122,13 @@ impl Table {
         &self,
         prev: &BTreeMap<u64, usize>,
         total: usize,
-    ) -> (BTreeMap<u64, usize>, BTreeSet<usize>) {
-        let mut live_selected = BTreeMap::new();
-        let mut live_rows = BTreeSet::new();
-        for &key in prev.keys() {
-            if let Some(row) = self.model.row_for_key(key).filter(|&r| r < total) {
+    ) -> SelectedSets {
+        let (mut live_selected, mut live_rows) = (BTreeMap::new(), BTreeSet::new());
+        for (&key, &stored) in prev {
+            let live = (stored < total && self.model.row_key(stored) == key)
+                .then_some(stored)
+                .or_else(|| self.model.row_for_key(key).filter(|&r| r < total));
+            if let Some(row) = live {
                 live_selected.insert(key, row);
                 live_rows.insert(row);
             }
@@ -138,17 +136,17 @@ impl Table {
         (live_selected, live_rows)
     }
 
-    fn reconcile_selected_scan(
-        &self,
-        prev: &BTreeMap<u64, usize>,
-        total: usize,
-    ) -> (BTreeMap<u64, usize>, BTreeSet<usize>) {
-        let mut live_selected = BTreeMap::new();
-        let mut live_rows = BTreeSet::new();
+    fn reconcile_selected_scan(&self, prev: &BTreeMap<u64, usize>, total: usize) -> SelectedSets {
+        let (mut live_selected, mut live_rows) = (BTreeMap::new(), BTreeSet::new());
         for row in 0..total {
             let key = self.model.row_key(row);
-            if prev.contains_key(&key) && !live_selected.contains_key(&key) {
-                live_selected.insert(key, row);
+            let Some(&stored) = prev.get(&key) else {
+                continue;
+            };
+            if row == stored || !live_selected.contains_key(&key) {
+                if let Some(old) = live_selected.insert(key, row) {
+                    live_rows.remove(&old);
+                }
                 live_rows.insert(row);
             }
         }
@@ -191,8 +189,8 @@ impl Table {
         Some(RowRef { row, key })
     }
 
-    pub(super) fn is_key_selected(&self, key: u64) -> bool {
-        self.selection.borrow().selected.contains_key(&key)
+    pub(super) fn is_row_selected(&self, row: usize) -> bool {
+        self.selection.borrow().selected_rows.contains(&row)
     }
 
     pub(super) fn selected_proxies(&self) -> Vec<usize> {
