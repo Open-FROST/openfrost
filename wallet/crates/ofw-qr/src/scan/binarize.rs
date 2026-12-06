@@ -4,7 +4,8 @@ use super::frame::WorkImage;
 
 const MIN_HALF_WINDOW: usize = 4;
 const MAX_HALF_WINDOW: usize = 120;
-const MEAN_BIAS: u32 = 10;
+const MEAN_PCT: u32 = 86;
+const MIN_BIAS: u32 = 8;
 
 /// Binary grayscale mask (`1` = dark, `0` = light).
 pub(crate) struct BinaryImage {
@@ -19,6 +20,46 @@ impl BinaryImage {
             return false;
         }
         self.dark.get(y * self.width + x).copied().unwrap_or(0) != 0
+    }
+
+    pub(crate) fn has_any_dark(&self) -> bool {
+        self.dark.contains(&1)
+    }
+
+    /// Runs a single linear 3x3 majority filter to erase isolated salt-and-pepper pixel flips.
+    pub(crate) fn despeckle_3x3(&self) -> Self {
+        let (w, h) = (self.width, self.height);
+        let mut out = self.dark.clone();
+        if w >= 3 && h >= 3 {
+            for y in 1..(h - 1) {
+                despeckle_row(
+                    &self.dark[(y - 1) * w..y * w],
+                    &self.dark[y * w..(y + 1) * w],
+                    &self.dark[(y + 1) * w..(y + 2) * w],
+                    &mut out[y * w..(y + 1) * w],
+                );
+            }
+        }
+        Self {
+            width: w,
+            height: h,
+            dark: out,
+        }
+    }
+}
+
+fn despeckle_row(above: &[u8], mid: &[u8], below: &[u8], dst: &mut [u8]) {
+    for x in 1..(dst.len() - 1) {
+        let sum = above[x - 1]
+            + above[x]
+            + above[x + 1]
+            + mid[x - 1]
+            + mid[x]
+            + mid[x + 1]
+            + below[x - 1]
+            + below[x]
+            + below[x + 1];
+        dst[x] = u8::from(sum >= 5);
     }
 }
 
@@ -59,7 +100,9 @@ fn threshold_row(
         let x1 = (x + half + 1).min(w);
         let sum = bot[x1] + top[x0] - top[x1] - bot[x0];
         let count = (x1 - x0) as u32 * y_span;
-        if u32::from(px) + MEAN_BIAS < sum / count {
+        let mean = sum / count;
+        let thresh = (mean * MEAN_PCT / 100).min(mean.saturating_sub(MIN_BIAS));
+        if u32::from(px) < thresh {
             *out = 1;
         }
     }

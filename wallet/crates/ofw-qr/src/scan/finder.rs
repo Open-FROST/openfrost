@@ -26,6 +26,8 @@ thread_local! {
 pub(crate) struct FinderCandidate {
     pub(crate) x: f64,
     pub(crate) y: f64,
+    pub(crate) mod_x: f64,
+    pub(crate) mod_y: f64,
     pub(crate) module_size: f64,
     pub(crate) count: usize,
 }
@@ -164,7 +166,8 @@ fn skip_when_capped(candidates: &[FinderCandidate], cx: f64, cy: f64, est_mod: f
     })
 }
 
-fn merge_or_push(candidates: &mut Vec<FinderCandidate>, cx: f64, cy: f64, est_mod: f64) {
+fn merge_or_push(candidates: &mut Vec<FinderCandidate>, cx: f64, cy: f64, mod_x: f64, mod_y: f64) {
+    let est_mod = 0.5 * (mod_x + mod_y);
     for cand in candidates.iter_mut() {
         let tol = cand.module_size.max(est_mod).max(1.0);
         let mod_ok = (est_mod - cand.module_size).abs() <= tol * 0.5;
@@ -172,7 +175,9 @@ fn merge_or_push(candidates: &mut Vec<FinderCandidate>, cx: f64, cy: f64, est_mo
             let n = cand.count as f64;
             cand.x = (cand.x * n + cx) / (n + 1.0);
             cand.y = (cand.y * n + cy) / (n + 1.0);
-            cand.module_size = (cand.module_size * n + est_mod) / (n + 1.0);
+            cand.mod_x = (cand.mod_x * n + mod_x) / (n + 1.0);
+            cand.mod_y = (cand.mod_y * n + mod_y) / (n + 1.0);
+            cand.module_size = 0.5 * (cand.mod_x + cand.mod_y);
             cand.count += 1;
             return;
         }
@@ -181,6 +186,8 @@ fn merge_or_push(candidates: &mut Vec<FinderCandidate>, cx: f64, cy: f64, est_mo
         candidates.push(FinderCandidate {
             x: cx,
             y: cy,
+            mod_x,
+            mod_y,
             module_size: est_mod,
             count: 1,
         });
@@ -193,7 +200,7 @@ fn refine_hit(
     y: usize,
     runs: &[usize; 5],
     budget: &mut Budget,
-) -> Option<(f64, f64, f64)> {
+) -> Option<(f64, f64, f64, f64)> {
     let h_total: usize = runs.iter().sum();
     let cx_int = to_index(cx_est, img.width)?;
     let max_c = runs[2].saturating_mul(2).max(2);
@@ -208,7 +215,7 @@ fn refine_hit(
         vertical: false,
     };
     let (cx, h2_tot) = cross_check(img, h_axis, cx_int, max_c, v_tot, budget)?;
-    Some((cx, cy, (v_tot + h2_tot) as f64 / 14.0))
+    Some((cx, cy, h2_tot as f64 / 7.0, v_tot as f64 / 7.0))
 }
 
 fn check_hit(
@@ -224,8 +231,8 @@ fn check_hit(
     if skip_when_capped(candidates, cx_est, y as f64, h_total as f64 / 7.0) {
         return;
     }
-    if let Some((cx, cy, est_mod)) = refine_hit(img, cx_est, y, runs, budget) {
-        merge_or_push(candidates, cx, cy, est_mod);
+    if let Some((cx, cy, mod_x, mod_y)) = refine_hit(img, cx_est, y, runs, budget) {
+        merge_or_push(candidates, cx, cy, mod_x, mod_y);
     }
 }
 

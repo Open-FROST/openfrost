@@ -155,6 +155,31 @@ impl Perspective {
         }
         Some(grid)
     }
+
+    /// Samples five points inside each module (`centre` and four inner offsets) and takes the
+    /// majority vote, suppressing isolated salt-and-pepper pixel flips at scales of 2 and up.
+    pub(crate) fn sample_grid_majority(&self, img: &BinaryImage, dim: usize) -> Option<Vec<bool>> {
+        const OFFSETS: [(f64, f64); 5] = [
+            (0.0, 0.0),
+            (-0.22, -0.22),
+            (0.22, -0.22),
+            (-0.22, 0.22),
+            (0.22, 0.22),
+        ];
+        let mut grid = Vec::with_capacity(dim.checked_mul(dim)?);
+        for my in 0..dim {
+            let cy = my as f64 + 0.5;
+            for mx in 0..dim {
+                let cx = mx as f64 + 0.5;
+                let mut dark_votes = 0u8;
+                for (du, dv) in OFFSETS {
+                    dark_votes += u8::from(self.sample_point(img, cx + du, cy + dv)?);
+                }
+                grid.push(dark_votes >= 3);
+            }
+        }
+        Some(grid)
+    }
 }
 
 #[cfg(test)]

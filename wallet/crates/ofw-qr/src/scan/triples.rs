@@ -51,9 +51,15 @@ fn order_corners(
     }
 }
 
+/// Computes the projective module size along leg `a -> b`. Under perspective projection, the
+/// average chord scale equals the geometric mean of the directional endpoint scales.
 fn axis_corrected_mod(a: FinderCandidate, b: FinderCandidate, dist: f64) -> f64 {
-    let cos_axis = (b.x - a.x).abs().max((b.y - a.y).abs()) / dist;
-    0.5 * (a.module_size + b.module_size) * cos_axis
+    let ax = (b.x - a.x).abs() / dist;
+    let ay = (b.y - a.y).abs() / dist;
+    let rot = ax.max(ay);
+    let ma = (ax * ax * a.mod_x + ay * ay * a.mod_y) * rot;
+    let mb = (ax * ax * b.mod_x + ay * ay * b.mod_y) * rot;
+    (ma * mb).sqrt()
 }
 
 fn check_right_angle(tl: Point, tr: Point, bl: Point) -> Option<(f64, f64, f64)> {
@@ -81,13 +87,15 @@ fn build_triple(
         return None;
     }
     let [tl_c, tr_c, bl_c] = order_corners(a, b, c);
-    let tl = Point::new(tl_c.x, tl_c.y);
-    let tr = Point::new(tr_c.x, tr_c.y);
-    let bl = Point::new(bl_c.x, bl_c.y);
+    let (tl, tr, bl) = (
+        Point::new(tl_c.x, tl_c.y),
+        Point::new(tr_c.x, tr_c.y),
+        Point::new(bl_c.x, bl_c.y),
+    );
     let (lu, lv, abs_cos) = check_right_angle(tl, tr, bl)?;
-    let mod_top = axis_corrected_mod(tl_c, tr_c, lu);
-    let mod_left = axis_corrected_mod(tl_c, bl_c, lv);
-    let dim_est = 0.5 * (lu / mod_top + lv / mod_left) + 7.0;
+    let dim_est = 0.5
+        * (lu / axis_corrected_mod(tl_c, tr_c, lu) + lv / axis_corrected_mod(tl_c, bl_c, lv))
+        + 7.0;
     if !dim_est.is_finite() || !(MIN_DIM_EST..=MAX_DIM_EST).contains(&dim_est) {
         return None;
     }

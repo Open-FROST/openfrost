@@ -17,7 +17,8 @@
 //!    centres.
 //! 7. Decode format and version BCH words, unmask, de-interleave, run Berlekamp-Massey, Chien and
 //!    Forney error correction and parse numeric, alphanumeric and byte segments.
-//! 8. Return each distinct payload once, capped at [`MAX_CODES_PER_FRAME`].
+//! 8. Transpose the sampled grid and retry once on failure so mirrored symbols still decode.
+//! 9. Return each distinct payload once, capped at [`MAX_CODES_PER_FRAME`].
 //!
 //! # Limits
 //!
@@ -46,6 +47,28 @@ pub use frame::{Frame, FrameError, MAX_FRAME_SIDE};
 /// Maximum number of distinct QR payloads returned from one frame.
 pub const MAX_CODES_PER_FRAME: usize = 4;
 
+const MIN_MAJORITY_MODULE_SIZE: f64 = 1.8;
+
+fn transpose_grid(dim: usize, grid: &[bool]) -> Vec<bool> {
+    let mut out = vec![false; grid.len()];
+    for y in 0..dim {
+        for x in 0..dim {
+            if let (Some(&val), Some(slot)) = (grid.get(y * dim + x), out.get_mut(x * dim + y)) {
+                *slot = val;
+            }
+        }
+    }
+    out
+}
+
+fn decode_with_mirror(dim: usize, grid: &[bool]) -> Option<Vec<u8>> {
+    if let Some(payload) = grid_decode::decode_grid(dim, grid) {
+        return Some(payload);
+    }
+    let mirrored = transpose_grid(dim, grid);
+    grid_decode::decode_grid(dim, &mirrored)
+}
+
 fn build_transform(triple: &FinderTriple, dim: usize, align: Option<Point>) -> Option<Perspective> {
     let far = dim as f64 - 3.5;
     let src_tl = Point::new(3.5, 3.5);
@@ -67,9 +90,21 @@ fn build_transform(triple: &FinderTriple, dim: usize, align: Option<Point>) -> O
     )
 }
 
-fn try_decode_transform(img: &BinaryImage, xf: &Perspective, dim: usize) -> Option<Vec<u8>> {
+fn try_decode_transform(
+    img: &BinaryImage,
+    xf: &Perspective,
+    dim: usize,
+    raw_mod: f64,
+) -> Option<Vec<u8>> {
     let grid = xf.sample_grid(img, dim)?;
-    grid_decode::decode_grid(dim, &grid)
+    if let Some(payload) = decode_with_mirror(dim, &grid) {
+        return Some(payload);
+    }
+    if raw_mod >= MIN_MAJORITY_MODULE_SIZE {
+        let voted = xf.sample_grid_majority(img, dim)?;
+        return decode_with_mirror(dim, &voted);
+    }
+    None
 }
 
 fn try_triple(img: &BinaryImage, triple: &FinderTriple) -> Option<Vec<u8>> {
@@ -77,13 +112,13 @@ fn try_triple(img: &BinaryImage, triple: &FinderTriple) -> Option<Vec<u8>> {
         let dim = symbol_size(version);
         if let Some(aligned) = align::find_alignment(img, triple, dim) {
             if let Some(xf) = build_transform(triple, dim, Some(aligned)) {
-                if let Some(payload) = try_decode_transform(img, &xf, dim) {
+                if let Some(payload) = try_decode_transform(img, &xf, dim, triple.raw_mod) {
                     return Some(payload);
                 }
             }
         }
         if let Some(xf) = build_transform(triple, dim, None) {
-            if let Some(payload) = try_decode_transform(img, &xf, dim) {
+            if let Some(payload) = try_decode_transform(img, &xf, dim, triple.raw_mod) {
                 return Some(payload);
             }
         }
@@ -91,22 +126,33 @@ fn try_triple(img: &BinaryImage, triple: &FinderTriple) -> Option<Vec<u8>> {
     None
 }
 
-/// Detects and decodes up to [`MAX_CODES_PER_FRAME`] distinct QR payloads from `frame`.
-pub fn read(frame: &Frame<'_>) -> Vec<Vec<u8>> {
-    let work = frame::WorkImage::from_frame(frame);
-    let binary = binarize::binarize(&work);
-    let candidates = finder::find_candidates(&binary);
+fn scan_binary(binary: &BinaryImage) -> Vec<Vec<u8>> {
+    let candidates = finder::find_candidates(binary);
     let triples = triples::select_triples(&candidates);
     let mut results: Vec<Vec<u8>> = Vec::new();
     for triple in &triples {
         if results.len() >= MAX_CODES_PER_FRAME {
             break;
         }
-        if let Some(payload) = try_triple(&binary, triple) {
+        if let Some(payload) = try_triple(binary, triple) {
             if !results.contains(&payload) {
                 results.push(payload);
             }
         }
     }
     results
+}
+
+/// Detects and decodes up to [`MAX_CODES_PER_FRAME`] distinct QR payloads from `frame`.
+pub fn read(frame: &Frame<'_>) -> Vec<Vec<u8>> {
+    let work = frame::WorkImage::from_frame(frame);
+    let binary = binarize::binarize(&work);
+    let results = scan_binary(&binary);
+    if !results.is_empty() || !binary.has_any_dark() {
+        return results;
+    }
+    // Retry once after a 3x3 majority despeckle so isolated salt-and-pepper flips at scale >= 2
+    // do not break finder runs while scale-1 symbols stay untouched on the primary pass.
+    let cleaned = binary.despeckle_3x3();
+    scan_binary(&cleaned)
 }

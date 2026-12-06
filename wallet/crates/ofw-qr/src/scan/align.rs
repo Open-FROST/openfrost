@@ -5,20 +5,29 @@ use super::perspective::Point;
 use super::triples::FinderTriple;
 
 const MAX_ALIGN_RADIUS: usize = 128;
-const SEARCH_RADII_MULT: [f64; 3] = [3.0, 6.0, 10.0];
+const SEARCH_RADII_MULT: [f64; 3] = [3.0, 7.0, 14.0];
+const MIN_TEMPLATE_MATCHES: u8 = 20;
+
+#[derive(Clone, Copy)]
+struct AlignBasis {
+    est: Point,
+    ux: f64,
+    uy: f64,
+    vx: f64,
+    vy: f64,
+    exp_mod: f64,
+}
 
 fn run_fits_mod(run: usize, exp_mod: f64) -> bool {
     let r = run as f64;
-    r >= (exp_mod * 0.35).max(0.5) && r <= (exp_mod * 1.9).max(2.0)
+    r >= (exp_mod * 0.35).max(0.5) && r <= (exp_mod * 2.0).max(2.0)
 }
 
 fn runs_agree(r1: usize, r2: usize, r3: usize, exp_mod: f64) -> bool {
     if !run_fits_mod(r1, exp_mod) || !run_fits_mod(r2, exp_mod) || !run_fits_mod(r3, exp_mod) {
         return false;
     }
-    let min_r = r1.min(r2).min(r3);
-    let max_r = r1.max(r2).max(r3);
-    max_r <= min_r * 2 + 1
+    r1.max(r2).max(r3) <= r1.min(r2).min(r3) * 2 + 1
 }
 
 fn walk(
@@ -66,7 +75,7 @@ fn cross_check_align(
     vertical: bool,
     exp_mod: f64,
 ) -> Option<f64> {
-    let max_len = ((exp_mod * 2.2).ceil() as usize).max(3);
+    let max_len = ((exp_mod * 2.3).ceil() as usize).max(3);
     let s = start as isize;
     let (up_c, p) = walk(img, s, fixed, -1, vertical, true, max_len)?;
     let (r1, p) = walk(img, p, fixed, -1, vertical, false, max_len)?;
@@ -82,47 +91,64 @@ fn cross_check_align(
     Some(end as f64 - r3 as f64 - r2 as f64 * 0.5)
 }
 
+/// Checks all 25 modules of a 5x5 alignment pattern along the estimated QR grid axes so random
+/// data modules inside wide keystone windows do not masquerade as the alignment pattern.
+fn verify_5x5(img: &BinaryImage, pt: Point, basis: AlignBasis) -> bool {
+    let mut matches = 0u8;
+    for dy in -2i32..=2 {
+        for dx in -2i32..=2 {
+            let sx = pt.x + f64::from(dx) * basis.ux + f64::from(dy) * basis.vx;
+            let sy = pt.y + f64::from(dx) * basis.uy + f64::from(dy) * basis.vy;
+            if !sx.is_finite()
+                || !sy.is_finite()
+                || sx < 0.0
+                || sy < 0.0
+                || sx >= img.width as f64
+                || sy >= img.height as f64
+            {
+                return false;
+            }
+            let want_dark = dx.abs().max(dy.abs()) != 1;
+            if img.is_dark(sx as usize, sy as usize) == want_dark {
+                matches += 1;
+            }
+        }
+    }
+    matches >= MIN_TEMPLATE_MATCHES
+}
+
 fn check_align_hit(
     img: &BinaryImage,
     end_r3: usize,
     y: usize,
-    r1: usize,
-    r2: usize,
-    r3: usize,
-    exp_mod: f64,
+    runs: [usize; 3],
+    basis: AlignBasis,
 ) -> Option<Point> {
-    if !runs_agree(r1, r2, r3, exp_mod) {
+    if !runs_agree(runs[0], runs[1], runs[2], basis.exp_mod) {
         return None;
     }
-    let cx_est = end_r3 as f64 - r3 as f64 - r2 as f64 * 0.5;
+    let cx_est = end_r3 as f64 - runs[2] as f64 - runs[1] as f64 * 0.5;
     if !cx_est.is_finite() || cx_est < 0.0 || cx_est >= img.width as f64 {
         return None;
     }
     let cx_int = cx_est as usize;
-    let cy = cross_check_align(img, y, cx_int, true, exp_mod)?;
+    let cy = cross_check_align(img, y, cx_int, true, basis.exp_mod)?;
     if !cy.is_finite() || cy < 0.0 || cy >= img.height as f64 {
         return None;
     }
-    let cx = cross_check_align(img, cx_int, cy as usize, false, exp_mod)?;
-    Some(Point::new(cx, cy))
-}
-
-fn update_best(best: &mut Option<(f64, Point)>, pt: Point, est: Point) {
-    let dist = pt.dist_sq(est);
-    if best.is_none_or(|(bd, _)| dist < bd) {
-        *best = Some((dist, pt));
-    }
+    let cx = cross_check_align(img, cx_int, cy as usize, false, basis.exp_mod)?;
+    let pt = Point::new(cx, cy);
+    verify_5x5(img, pt, basis).then_some(pt)
 }
 
 fn scan_window_row(
     img: &BinaryImage,
     y: usize,
     x_span: (usize, usize),
-    exp_mod: f64,
-    est: Point,
+    basis: AlignBasis,
     best: &mut Option<(f64, Point)>,
 ) {
-    let (mut r0, mut r1, mut r2, mut r3) = (0usize, 0usize, 0usize, 0usize);
+    let (mut r1, mut r2, mut r3) = (0usize, 0usize, 0usize);
     let (mut cur_dark, mut cur_len) = (img.is_dark(x_span.0, y), 0usize);
     for x in x_span.0..x_span.1 {
         let dark = img.is_dark(x, y);
@@ -130,22 +156,26 @@ fn scan_window_row(
             cur_len += 1;
             continue;
         }
-        if !cur_dark && r0 > 0 && r1 > 0 && r2 > 0 {
-            if let Some(pt) = check_align_hit(img, x, y, r1, r2, cur_len, exp_mod) {
-                update_best(best, pt, est);
+        // A dark pixel ending a light run completes dark(r1) light(r2) dark(r3) light(cur_len) dark.
+        if !cur_dark && r1 > 0 && r2 > 0 && r3 > 0 {
+            if let Some(pt) = check_align_hit(img, x, y, [r2, r3, cur_len], basis) {
+                let d = pt.dist_sq(basis.est);
+                if best.is_none_or(|(bd, _)| d < bd) {
+                    *best = Some((d, pt));
+                }
             }
         }
-        (r0, r1, r2, r3) = (r1, r2, r3, cur_len);
+        (r1, r2, r3) = (r2, r3, cur_len);
         (cur_dark, cur_len) = (dark, 1);
     }
 }
 
-fn search_window(img: &BinaryImage, est: Point, radius: usize, exp_mod: f64) -> Option<Point> {
-    if !est.is_finite() || est.x < 0.0 || est.y < 0.0 {
+fn search_window(img: &BinaryImage, basis: AlignBasis, radius: usize) -> Option<Point> {
+    if !basis.est.is_finite() || basis.est.x < 0.0 || basis.est.y < 0.0 {
         return None;
     }
-    let cx = (est.x as usize).min(img.width.saturating_sub(1));
-    let cy = (est.y as usize).min(img.height.saturating_sub(1));
+    let cx = (basis.est.x as usize).min(img.width.saturating_sub(1));
+    let cy = (basis.est.y as usize).min(img.height.saturating_sub(1));
     let x0 = cx.saturating_sub(radius);
     let x1 = (cx + radius + 1).min(img.width);
     let y0 = cy.saturating_sub(radius);
@@ -155,9 +185,27 @@ fn search_window(img: &BinaryImage, est: Point, radius: usize, exp_mod: f64) -> 
     }
     let mut best: Option<(f64, Point)> = None;
     for y in y0..y1 {
-        scan_window_row(img, y, (x0, x1), exp_mod, est, &mut best);
+        scan_window_row(img, y, (x0, x1), basis, &mut best);
     }
     best.map(|(_, pt)| pt)
+}
+
+fn build_basis(triple: &FinderTriple, dim: usize) -> AlignBasis {
+    let span = dim as f64 - 7.0;
+    let frac = (dim as f64 - 10.0) / span;
+    let (dx_u, dy_u) = (triple.tr.x - triple.tl.x, triple.tr.y - triple.tl.y);
+    let (dx_v, dy_v) = (triple.bl.x - triple.tl.x, triple.bl.y - triple.tl.y);
+    AlignBasis {
+        est: Point::new(
+            triple.tl.x + frac * (dx_u + dx_v),
+            triple.tl.y + frac * (dy_u + dy_v),
+        ),
+        ux: dx_u / span,
+        uy: dy_u / span,
+        vx: dx_v / span,
+        vy: dy_v / span,
+        exp_mod: triple.raw_mod,
+    }
 }
 
 /// Searches bounded windows around the predicted bottom-right alignment pattern for `dim >= 25`.
@@ -169,17 +217,13 @@ pub(crate) fn find_alignment(
     if dim < 25 {
         return None;
     }
-    let frac = (dim as f64 - 10.0) / (dim as f64 - 7.0);
-    let est = Point::new(
-        triple.tl.x + frac * ((triple.tr.x - triple.tl.x) + (triple.bl.x - triple.tl.x)),
-        triple.tl.y + frac * ((triple.tr.y - triple.tl.y) + (triple.bl.y - triple.tl.y)),
-    );
-    if !est.is_finite() {
+    let basis = build_basis(triple, dim);
+    if !basis.est.is_finite() {
         return None;
     }
     for mult in SEARCH_RADII_MULT {
         let radius = ((triple.raw_mod * mult).ceil() as usize).clamp(4, MAX_ALIGN_RADIUS);
-        if let Some(found) = search_window(img, est, radius, triple.raw_mod) {
+        if let Some(found) = search_window(img, basis, radius) {
             return Some(found);
         }
     }
