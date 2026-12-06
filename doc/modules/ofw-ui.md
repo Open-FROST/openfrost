@@ -234,6 +234,7 @@ the retained-mode core that owns the root widget, viewport size, display scale, 
   effects the same way, and `App::handle_event` also reports whether a widget handled the event.
   `App::deliver_to` sends an event directly to the widget that publishes one node, as its own node
   or as a focus stop. The node must stay present, enabled, accessible and inside any open modal.
+  `App::republish` refreshes layout and the snapshot after a caught panic.
 
 ## Widgets
 

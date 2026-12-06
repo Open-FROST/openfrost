@@ -12,6 +12,16 @@ use crate::theme::Theme;
 use crate::widget::Widget;
 
 impl App {
+    /// `republish` lays out the widget tree and refreshes the published snapshot without draining
+    /// widget effect queues, recovering consistent focus and node state after a caught panic.
+    pub fn republish(&mut self) {
+        self.drop_live_capture();
+        self.pointer_capture = None;
+        self.held_buttons.clear();
+        self.layout_tree();
+        self.publish_a11y(Vec::new());
+    }
+
     /// `focus` returns the currently focused [`NodeId`], if any.
     pub fn focus(&self) -> Option<NodeId> {
         self.focus.current()

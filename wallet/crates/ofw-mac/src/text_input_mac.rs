@@ -3,12 +3,12 @@
 
 use std::ffi::{c_void, CStr};
 
-use crate::app;
+use crate::app::{self, catch_app_panic};
 use crate::app_ime;
 use crate::menu::edit_shortcut_command;
 use crate::objc::{
-    add_method, catch_panic, class, class_addProtocol, ns_string, protocol, sel, send_id_0, Bool,
-    Class, Id, NSPoint, NSRange, NSRect, Sel, ENC_BOOL_0, NIL, NO, YES,
+    add_method, class, class_addProtocol, ns_string, protocol, sel, send_id_0, Bool, Class, Id,
+    NSPoint, NSRange, NSRect, Sel, ENC_BOOL_0, NIL, NO, YES,
 };
 use crate::objc_msg::{send_id_1_id, send_void_1_id};
 use crate::secure::KeyDownPlan;
@@ -133,7 +133,7 @@ fn register_geometry_methods(cls: Class) {
 }
 
 extern "C" fn on_key_down(this: Id, _cmd: Sel, event: Id) {
-    catch_panic((), || {
+    catch_app_panic((), || {
         app_ime::reset_key_down();
         // SAFETY: AppKit passes a valid key `NSEvent` to `keyDown:`.
         let (key_ev, chars) = unsafe { (translate_ns_key(event, true), event_characters(event)) };
@@ -159,7 +159,7 @@ extern "C" fn on_key_down(this: Id, _cmd: Sel, event: Id) {
 }
 
 extern "C" fn on_key_up(_this: Id, _cmd: Sel, event: Id) {
-    catch_panic((), || {
+    catch_app_panic((), || {
         if !app_ime::has_marked_text() {
             // SAFETY: AppKit passes a valid key `NSEvent` to `keyUp:`.
             if let Some(ev) = unsafe { translate_ns_key(event, false) } {
@@ -170,7 +170,7 @@ extern "C" fn on_key_up(_this: Id, _cmd: Sel, event: Id) {
 }
 
 extern "C" fn on_insert_text(_this: Id, _cmd: Sel, string: Id, replacement: NSRange) {
-    catch_panic((), || {
+    catch_app_panic((), || {
         let rep = Utf16Range::new(replacement.location, replacement.length);
         // SAFETY: AppKit passes an `NSString` or `NSAttributedString` to `insertText:`.
         let text = unsafe { extract_text_arg(string) };
@@ -179,7 +179,7 @@ extern "C" fn on_insert_text(_this: Id, _cmd: Sel, string: Id, replacement: NSRa
 }
 
 extern "C" fn on_do_command(_this: Id, _cmd: Sel, _selector: Sel) {
-    catch_panic((), app_ime::do_command);
+    catch_app_panic((), app_ime::do_command);
 }
 
 extern "C" fn on_set_marked_text(
@@ -189,7 +189,7 @@ extern "C" fn on_set_marked_text(
     selected: NSRange,
     replacement: NSRange,
 ) {
-    catch_panic((), || {
+    catch_app_panic((), || {
         let sel_range = Utf16Range::new(selected.location, selected.length);
         let rep_range = Utf16Range::new(replacement.location, replacement.length);
         // SAFETY: AppKit passes an `NSString` or `NSAttributedString` to `setMarkedText:`.
@@ -199,23 +199,23 @@ extern "C" fn on_set_marked_text(
 }
 
 extern "C" fn on_unmark_text(_this: Id, _cmd: Sel) {
-    catch_panic((), app_ime::unmark_text);
+    catch_app_panic((), app_ime::unmark_text);
 }
 
 extern "C" fn on_selected_range(_this: Id, _cmd: Sel) -> NSRange {
-    catch_panic(to_ns_range(Utf16Range::NOT_FOUND), || {
+    catch_app_panic(to_ns_range(Utf16Range::NOT_FOUND), || {
         to_ns_range(app_ime::selected_range())
     })
 }
 
 extern "C" fn on_marked_range(_this: Id, _cmd: Sel) -> NSRange {
-    catch_panic(to_ns_range(Utf16Range::NOT_FOUND), || {
+    catch_app_panic(to_ns_range(Utf16Range::NOT_FOUND), || {
         to_ns_range(app_ime::marked_range())
     })
 }
 
 extern "C" fn on_has_marked_text(_this: Id, _cmd: Sel) -> Bool {
-    catch_panic(NO, || if app_ime::has_marked_text() { YES } else { NO })
+    catch_app_panic(NO, || if app_ime::has_marked_text() { YES } else { NO })
 }
 
 extern "C" fn on_attributed_substring(
@@ -224,7 +224,7 @@ extern "C" fn on_attributed_substring(
     proposed: NSRange,
     actual: *mut NSRange,
 ) -> Id {
-    catch_panic(NIL, || {
+    catch_app_panic(NIL, || {
         let req = Utf16Range::new(proposed.location, proposed.length);
         let Some((text, got)) = app_ime::substring(req) else {
             return NIL;
@@ -244,14 +244,14 @@ extern "C" fn on_attributed_substring(
 }
 
 extern "C" fn on_valid_attributes(_this: Id, _cmd: Sel) -> Id {
-    catch_panic(NIL, || {
+    catch_app_panic(NIL, || {
         // SAFETY: `[NSArray array]` returns an autoreleased empty `NSArray`.
         unsafe { send_id_0(class(c"NSArray"), sel(c"array")) }
     })
 }
 
 extern "C" fn on_first_rect(this: Id, _cmd: Sel, range: NSRange, actual: *mut NSRange) -> NSRect {
-    catch_panic(NSRect::default(), || {
+    catch_app_panic(NSRect::default(), || {
         let req = Utf16Range::new(range.location, range.length);
         let (rect, got) = app_ime::first_rect(req);
         if !actual.is_null() {
@@ -264,7 +264,7 @@ extern "C" fn on_first_rect(this: Id, _cmd: Sel, range: NSRange, actual: *mut NS
 }
 
 extern "C" fn on_char_index(this: Id, _cmd: Sel, point: NSPoint) -> usize {
-    catch_panic(NS_NOT_FOUND, || {
+    catch_app_panic(NS_NOT_FOUND, || {
         // SAFETY: `this` is the live receiving `OFWView`.
         let local = unsafe { screen_point_to_view(this, point) };
         local.map(app_ime::character_index).unwrap_or(NS_NOT_FOUND)

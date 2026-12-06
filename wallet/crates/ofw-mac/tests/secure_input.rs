@@ -1,7 +1,7 @@
 //! These tests verify Carbon secure-input balancing, secure key routing and `ImeState` redaction.
 
 use ofw_mac::events::drain_a11y_destroyed;
-use ofw_mac::secure::{plan_key_down, KeyDownPlan, SecureInputState, SecureInputTransition};
+use ofw_mac::secure::{plan_key_down, CarbonHost, KeyDownPlan, SecureInputState, CARBON_NO_ERR};
 use ofw_mac::text_input::{EventBatch, ImeState, Utf16Range};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11ySnapshot, A11yValue, App, Column,
@@ -62,64 +62,78 @@ fn focused_snapshot(role: Role) -> A11ySnapshot {
     app.a11y_snapshot()
 }
 
-fn apply_counted(count: &mut i32, step: SecureInputTransition) {
-    match step {
-        SecureInputTransition::None => {}
-        SecureInputTransition::Enable => *count += 1,
-        SecureInputTransition::Disable => *count -= 1,
+struct FakeCarbon {
+    count: i32,
+}
+
+impl CarbonHost for FakeCarbon {
+    fn enable_secure_input(&mut self) -> i32 {
+        self.count += 1;
+        assert!((0..=1).contains(&self.count));
+        CARBON_NO_ERR
     }
-    assert!(
-        (0..=1).contains(count),
-        "OS secure-input count went out of bounds: {count}"
-    );
+
+    fn disable_secure_input(&mut self) -> i32 {
+        self.count -= 1;
+        assert!((0..=1).contains(&self.count));
+        CARBON_NO_ERR
+    }
 }
 
 #[test]
 fn state_machine_never_enables_twice_or_disables_without_enabling() {
     let mut s = SecureInputState::new();
-    let mut count = 0i32;
-    apply_counted(&mut count, s.set_secure_focus(false));
-    apply_counted(&mut count, s.set_window_key(false));
-    assert_eq!(count, 0);
+    let mut carbon = FakeCarbon { count: 0 };
+    s.set_secure_focus(false);
+    s.set_window_key(false);
+    s.reconcile(&mut carbon);
+    assert_eq!(carbon.count, 0);
 
-    apply_counted(&mut count, s.set_secure_focus(true));
-    assert_eq!(count, 0);
-    apply_counted(&mut count, s.set_window_key(true));
-    assert_eq!(count, 1);
-    apply_counted(&mut count, s.set_window_key(true));
-    apply_counted(&mut count, s.set_secure_focus(true));
-    assert_eq!(count, 1);
+    s.set_secure_focus(true);
+    s.reconcile(&mut carbon);
+    assert_eq!(carbon.count, 0);
+    s.set_window_key(true);
+    s.reconcile(&mut carbon);
+    assert_eq!(carbon.count, 1);
+    s.set_window_key(true);
+    s.set_secure_focus(true);
+    s.reconcile(&mut carbon);
+    assert_eq!(carbon.count, 1);
 
-    apply_counted(&mut count, s.set_secure_focus(false));
-    assert_eq!(count, 0);
-    apply_counted(&mut count, s.set_secure_focus(false));
-    assert_eq!(count, 0);
+    s.set_secure_focus(false);
+    s.reconcile(&mut carbon);
+    assert_eq!(carbon.count, 0);
+    s.reconcile(&mut carbon);
+    assert_eq!(carbon.count, 0);
 }
 
 #[test]
 fn state_machine_disables_on_resign_deactivate_and_close() {
     let mut s = SecureInputState::new();
-    let mut count = 0i32;
-    apply_counted(&mut count, s.set_secure_focus(true));
-    apply_counted(&mut count, s.set_window_key(true));
-    assert_eq!(count, 1);
+    let mut carbon = FakeCarbon { count: 0 };
+    s.set_secure_focus(true);
+    s.set_window_key(true);
+    s.reconcile(&mut carbon);
+    assert_eq!(carbon.count, 1);
 
-    apply_counted(&mut count, s.set_app_active(false));
-    assert_eq!(count, 0);
-    apply_counted(&mut count, s.set_window_key(false));
-    assert_eq!(count, 0);
+    s.set_app_active(false);
+    s.reconcile(&mut carbon);
+    s.set_window_key(false);
+    s.reconcile(&mut carbon);
+    assert_eq!(carbon.count, 0);
 
-    apply_counted(&mut count, s.set_window_key(true));
-    assert_eq!(count, 0);
-    apply_counted(&mut count, s.set_app_active(true));
-    assert_eq!(count, 1);
+    s.set_window_key(true);
+    s.reconcile(&mut carbon);
+    assert_eq!(carbon.count, 0);
+    s.set_app_active(true);
+    s.reconcile(&mut carbon);
+    assert_eq!(carbon.count, 1);
 
-    apply_counted(&mut count, s.close_window());
-    assert_eq!(count, 0);
-    apply_counted(&mut count, s.close_window());
-    apply_counted(&mut count, s.set_secure_focus(true));
-    apply_counted(&mut count, s.set_window_key(true));
-    assert_eq!(count, 0);
+    s.close_window();
+    s.reconcile(&mut carbon);
+    s.set_secure_focus(true);
+    s.reconcile(&mut carbon);
+    assert_eq!(carbon.count, 0);
 }
 
 #[test]

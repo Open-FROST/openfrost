@@ -5,10 +5,10 @@ use std::sync::OnceLock;
 
 use ofw_ui::{Event, Size};
 
-use crate::app;
+use crate::app::{self, catch_app_panic};
 use crate::objc::{
-    add_method, catch_panic, class, ns_string, objc_allocateClassPair, objc_registerClassPair, sel,
-    send_id_0, send_void_0, Class, Id, NSRect, NSSize, OwnedObj, NO, YES,
+    add_method, class, ns_string, objc_allocateClassPair, objc_registerClassPair, sel, send_id_0,
+    send_void_0, Class, Id, NSRect, NSSize, OwnedObj, NO, YES,
 };
 use crate::objc_msg::{
     send_bool_1_id, send_f64_0, send_init_window, send_void_1_bool, send_void_1_id,
@@ -154,22 +154,22 @@ fn register_delegate_methods(cls: Class) {
 }
 
 extern "C" fn on_window_did_resize(_this: Id, _cmd: crate::objc::Sel, _notif: Id) {
-    catch_panic((), app::sync_viewport);
+    catch_app_panic((), app::sync_viewport);
 }
 
 extern "C" fn on_window_did_change_backing(_this: Id, _cmd: crate::objc::Sel, _notif: Id) {
-    catch_panic((), app::sync_viewport);
+    catch_app_panic((), app::sync_viewport);
 }
 
 extern "C" fn on_window_did_become_key(_this: Id, _cmd: crate::objc::Sel, _notif: Id) {
-    catch_panic((), || {
+    catch_app_panic((), || {
         app::set_window_key(true);
         let _ = app::dispatch_event(Event::FocusWindow(true));
     });
 }
 
 extern "C" fn on_window_did_resign_key(_this: Id, _cmd: crate::objc::Sel, _notif: Id) {
-    catch_panic((), || {
+    catch_app_panic((), || {
         app::set_window_key(false);
         app::discard_active_composition();
         let _ = app::dispatch_event(Event::FocusWindow(false));
@@ -177,5 +177,5 @@ extern "C" fn on_window_did_resign_key(_this: Id, _cmd: crate::objc::Sel, _notif
 }
 
 extern "C" fn on_window_will_close(_this: Id, _cmd: crate::objc::Sel, _notif: Id) {
-    catch_panic((), app::mark_window_closed);
+    catch_app_panic((), app::mark_window_closed);
 }

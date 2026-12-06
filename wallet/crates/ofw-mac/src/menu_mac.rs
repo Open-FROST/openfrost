@@ -6,12 +6,11 @@ use std::sync::OnceLock;
 
 use ofw_ui::Point;
 
-use crate::app;
+use crate::app::{self, catch_app_panic};
 use crate::menu::{default_menu_bar, MacMenuItem, MenuAction, StandardAction};
 use crate::objc::{
-    add_method, catch_panic, class, ns_string, objc_allocateClassPair, objc_msgSend,
-    objc_registerClassPair, sel, send_id_0, AutoreleasePool, Bool, Class, Id, NSPoint, OwnedObj,
-    Sel, NIL, NO, YES,
+    add_method, class, ns_string, objc_allocateClassPair, objc_msgSend, objc_registerClassPair,
+    sel, send_id_0, AutoreleasePool, Bool, Class, Id, NSPoint, OwnedObj, Sel, NIL, NO, YES,
 };
 use crate::objc_msg::{send_id_1_id, send_isize_0, send_void_1_bool, send_void_1_id};
 
@@ -271,7 +270,7 @@ fn sender_tag(sender: Id) -> Option<u32> {
 }
 
 extern "C" fn on_menu_bar_item_chosen(_this: Id, _cmd: Sel, sender: Id) {
-    catch_panic((), || {
+    catch_app_panic((), || {
         if let Some(id) = sender_tag(sender) {
             app::handle_menu_bar_command(id);
         }
@@ -279,7 +278,7 @@ extern "C" fn on_menu_bar_item_chosen(_this: Id, _cmd: Sel, sender: Id) {
 }
 
 extern "C" fn on_context_menu_item_chosen(_this: Id, _cmd: Sel, sender: Id) {
-    catch_panic((), || {
+    catch_app_panic((), || {
         if let Some(id) = sender_tag(sender) {
             app::handle_context_menu_command(id);
         }

@@ -6,21 +6,81 @@ use crate::app::{active_handles, active_menu_handles, dispatch_event, with_state
 use crate::effects::{is_secure_focus, run_effect_batch, EffectBatch, EffectHost};
 use crate::menu::{MacMenuItem, CMD_PASTE};
 use crate::objc::Id;
-use crate::secure::SecureInputTransition;
-use crate::secure_mac::apply_secure_input;
+use crate::secure::{catch_host_panic, reconcile_loop, CarbonHost, RecoveryHost, SecureInputState};
+use crate::secure_mac::MacCarbonHost;
 use crate::{app_ime, clipboard, menu_mac, view};
 
-pub(crate) type HostStep = (Handled, EffectBatch, SecureInputTransition, Option<Id>);
+pub(crate) type HostStep = (Handled, EffectBatch, Option<Id>);
+
+struct MacRecoveryHost;
+
+impl CarbonHost for MacRecoveryHost {
+    fn enable_secure_input(&mut self) -> i32 {
+        MacCarbonHost.enable_secure_input()
+    }
+
+    fn disable_secure_input(&mut self) -> i32 {
+        MacCarbonHost.disable_secure_input()
+    }
+}
+
+impl RecoveryHost for MacRecoveryHost {
+    fn republish_and_clear_ime(&mut self) {
+        with_state_mut(|s| {
+            s.app.republish();
+            let _ = s.ime.clear_composition();
+            s.right_down = None;
+            s.secure_input
+                .set_secure_focus(is_secure_focus(&s.app.a11y_snapshot()));
+        });
+    }
+
+    fn with_secure_state(&mut self, f: &mut dyn FnMut(&mut SecureInputState)) {
+        with_state_mut(|s| {
+            s.secure_input
+                .set_secure_focus(is_secure_focus(&s.app.a11y_snapshot()));
+            f(&mut s.secure_input);
+        });
+    }
+
+    fn discard_input_context(&mut self) {
+        if let Some((view_ptr, _)) = active_handles() {
+            app_ime::discard_native_input_context(view_ptr);
+            // SAFETY: `active_handles` returns the live `OFWView` owned by `STATE`.
+            unsafe { view::request_redraw(view_ptr) };
+        }
+    }
+}
+
+/// `catch_app_panic` catches unwinding callback panics and recovers `AppState` and Carbon input.
+pub fn catch_app_panic<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+    catch_host_panic(fallback, &mut MacRecoveryHost, |_| body())
+}
+
+pub(crate) fn reconcile_secure_input() {
+    reconcile_loop(
+        |f| {
+            let _ = with_state_mut(|s| {
+                s.secure_input
+                    .set_secure_focus(is_secure_focus(&s.app.a11y_snapshot()));
+                f(&mut s.secure_input);
+            });
+        },
+        &mut MacCarbonHost,
+    );
+}
 
 pub(crate) fn finish_host_step(step: Option<HostStep>) -> Handled {
-    let Some((handled, batch, sec_step, discard)) = step else {
+    let Some((handled, batch, discard)) = step else {
         return Handled::No;
     };
+    reconcile_secure_input();
     if let Some(view_ptr) = discard {
         app_ime::discard_native_input_context(view_ptr);
+        reconcile_secure_input();
     }
-    apply_secure_input(sec_step);
     apply_effect_batch(batch);
+    reconcile_secure_input();
     handled
 }
 
@@ -32,10 +92,10 @@ pub fn deliver_to_node(id: NodeId, ev: Event) -> Handled {
         }
         let sec_before = is_secure_focus(&state.app.a11y_snapshot());
         let (handled, mut effects) = state.app.deliver_to(id, ev);
-        let (sec_step, discard) = state.sync_focus_state(&mut effects);
+        let discard = state.sync_focus_state(&mut effects);
         let sec_after = is_secure_focus(&state.app.a11y_snapshot());
         let batch = EffectBatch::new(sec_before || sec_after, effects);
-        Some((handled, batch, sec_step, discard))
+        Some((handled, batch, discard))
     })
     .flatten();
     finish_host_step(step)

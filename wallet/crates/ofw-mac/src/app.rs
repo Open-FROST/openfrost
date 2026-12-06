@@ -5,15 +5,15 @@ use std::cell::RefCell;
 use ofw_ui::{App, Cursor, Event, Handled, Point, Size};
 
 use crate::app_delegate::create_app_delegate;
-pub use crate::app_host::{deliver_to_node, handle_context_menu_command, handle_menu_bar_command};
+pub use crate::app_host::{
+    catch_app_panic, deliver_to_node, handle_context_menu_command, handle_menu_bar_command,
+};
 use crate::cg::PixelFrame;
 use crate::effects::{is_secure_focus, track_right_down, EffectBatch};
 use crate::events::{drain_a11y_destroyed, initial_window_size, viewport_resize};
 use crate::objc::{class, sel, send_id_0, send_void_0, AutoreleasePool, Id, OwnedObj, YES};
 use crate::objc_msg::{send_bool_0, send_bool_1_isize, send_void_1_bool, send_void_1_id};
-use crate::secure::{SecureInputState, SecureInputTransition};
-use crate::secure_mac::apply_secure_input;
-use crate::text_input::ImeState;
+use crate::secure::SecureInputState;
 use crate::{app_ime, menu_mac, view, window};
 
 /// `NSApplicationActivationPolicyRegular` gives an unbundled binary a Dock icon and menu bar.
@@ -21,8 +21,8 @@ const ACTIVATION_POLICY_REGULAR: isize = 0;
 
 pub(crate) struct AppState {
     pub(crate) app: App,
-    pub(crate) ime: ImeState,
-    secure_input: SecureInputState,
+    pub(crate) ime: crate::text_input::ImeState,
+    pub(crate) secure_input: SecureInputState,
     view: Id,
     window: Id,
     menu_target: Id,
@@ -115,11 +115,11 @@ fn alloc_window_parts(title: &str, size: Size, min_size: Size) -> (OwnedObj, Own
 fn store_app_state(app: App, view: Id, window: Id, owned: [OwnedObj; 5]) {
     let menu_target = owned[4].as_ptr();
     let mut secure_input = SecureInputState::new();
-    let _ = secure_input.set_secure_focus(is_secure_focus(&app.a11y_snapshot()));
+    secure_input.set_secure_focus(is_secure_focus(&app.a11y_snapshot()));
     STATE.with(|slot| {
         *slot.borrow_mut() = Some(AppState {
             app,
-            ime: ImeState::new(),
+            ime: crate::text_input::ImeState::new(),
             secure_input,
             view,
             window,
@@ -145,10 +145,7 @@ fn read_viewport(view_ptr: Id, window_ptr: Id) -> (Size, f32) {
 }
 
 impl AppState {
-    pub(crate) fn sync_focus_state(
-        &mut self,
-        effects: &mut Vec<ofw_ui::AppEffect>,
-    ) -> (SecureInputTransition, Option<Id>) {
+    pub(crate) fn sync_focus_state(&mut self, effects: &mut Vec<ofw_ui::AppEffect>) -> Option<Id> {
         let mut snap = self.app.a11y_snapshot();
         let discarded = self.ime.sync_snapshot(&snap);
         if let Some(owner) = discarded.and_then(|d| d.owner) {
@@ -160,8 +157,8 @@ impl AppState {
             effects.extend(cancel_fx);
             snap = self.app.a11y_snapshot();
         }
-        let sec_step = self.secure_input.set_secure_focus(is_secure_focus(&snap));
-        (sec_step, discarded.map(|_| self.view))
+        self.secure_input.set_secure_focus(is_secure_focus(&snap));
+        discarded.map(|_| self.view)
     }
 }
 
@@ -191,10 +188,10 @@ pub fn dispatch_event(ev: Event) -> Handled {
         track_right_down(&mut state.right_down, &ev);
         let sec_before = is_secure_focus(&state.app.a11y_snapshot());
         let (handled, mut effects) = state.app.handle_event(ev);
-        let (sec_step, discard) = state.sync_focus_state(&mut effects);
+        let discard = state.sync_focus_state(&mut effects);
         let sec_after = is_secure_focus(&state.app.a11y_snapshot());
         let batch = EffectBatch::new(sec_before || sec_after, effects);
-        Some((handled, batch, sec_step, discard))
+        Some((handled, batch, discard))
     })
     .flatten();
     crate::app_host::finish_host_step(step)
@@ -213,17 +210,13 @@ pub fn sync_viewport() {
         let sec_before = is_secure_focus(&state.app.a11y_snapshot());
         state.app.resize(size, factor);
         let mut effects = Vec::new();
-        let (sec, disc) = state.sync_focus_state(&mut effects);
+        let disc = state.sync_focus_state(&mut effects);
         let sec_after = is_secure_focus(&state.app.a11y_snapshot());
-        Some((
-            EffectBatch::new(sec_before || sec_after, effects),
-            sec,
-            disc,
-        ))
+        Some((EffectBatch::new(sec_before || sec_after, effects), disc))
     })
     .flatten();
-    if let Some((batch, sec_step, discard)) = step {
-        let _ = crate::app_host::finish_host_step(Some((Handled::No, batch, sec_step, discard)));
+    if let Some((batch, discard)) = step {
+        let _ = crate::app_host::finish_host_step(Some((Handled::No, batch, discard)));
         // SAFETY: `view_ptr` is the live `OFWView` owned by `STATE`.
         unsafe { view::request_redraw(view_ptr) };
     }
@@ -245,33 +238,31 @@ pub fn reapply_cursor() {
     }
 }
 
-/// `set_window_key` updates key-window status and balances Carbon secure event input.
+/// `set_window_key` updates key-window status and reconciles Carbon secure event input.
 pub fn set_window_key(key: bool) {
-    let step = with_state_mut(|s| s.secure_input.set_window_key(key))
-        .unwrap_or(SecureInputTransition::None);
-    apply_secure_input(step);
+    with_state_mut(|s| s.secure_input.set_window_key(key));
+    crate::app_host::reconcile_secure_input();
 }
 
-/// `set_app_active` updates app-active status and balances Carbon secure event input.
+/// `set_app_active` updates app-active status and reconciles Carbon secure event input.
 pub fn set_app_active(active: bool) {
-    let step = with_state_mut(|s| s.secure_input.set_app_active(active))
-        .unwrap_or(SecureInputTransition::None);
-    apply_secure_input(step);
+    with_state_mut(|s| s.secure_input.set_app_active(active));
+    crate::app_host::reconcile_secure_input();
 }
 
 /// `discard_active_composition` abandons any active IME composition on the live view.
 pub fn discard_active_composition() {
+    crate::app_host::reconcile_secure_input();
     app_ime::discard_composition();
 }
 
 /// `mark_window_closed` stops further event delivery and disables secure input on close.
 pub fn mark_window_closed() {
-    let step = with_state_mut(|state| {
+    with_state_mut(|state| {
         state.window_open = false;
-        state.secure_input.close_window()
-    })
-    .unwrap_or(SecureInputTransition::None);
-    apply_secure_input(step);
+        state.secure_input.close_window();
+    });
+    crate::app_host::reconcile_secure_input();
 }
 
 pub(crate) fn with_state<R>(f: impl FnOnce(&AppState) -> R) -> Option<R> {

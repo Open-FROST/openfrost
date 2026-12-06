@@ -165,7 +165,7 @@ extern "C" fn on_accepts_first_mouse(_this: Id, _cmd: Sel, _event: Id) -> Bool {
 }
 
 extern "C" fn on_draw_rect(this: Id, _cmd: Sel, _dirty: NSRect) {
-    catch_panic((), || draw_view(this));
+    app::catch_app_panic((), || draw_view(this));
 }
 
 /// Invariant: `view` is a live `OFWView` inside `drawRect:`.
@@ -187,7 +187,7 @@ fn draw_view(view: Id) {
 }
 
 extern "C" fn on_backing_changed(this: Id, _cmd: Sel) {
-    catch_panic((), || {
+    app::catch_app_panic((), || {
         // SAFETY: `this` is an `OFWView` subclassing `NSView`.
         unsafe {
             send_super_void_0(
@@ -201,7 +201,7 @@ extern "C" fn on_backing_changed(this: Id, _cmd: Sel) {
 }
 
 extern "C" fn on_reset_cursor_rects(_this: Id, _cmd: Sel) {
-    catch_panic((), app::reapply_cursor);
+    app::catch_app_panic((), app::reapply_cursor);
 }
 
 #[cfg(test)]

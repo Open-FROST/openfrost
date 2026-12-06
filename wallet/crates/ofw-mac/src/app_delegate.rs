@@ -3,7 +3,7 @@
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
-use crate::app::{self, activate_app, active_handles};
+use crate::app::{self, activate_app, active_handles, catch_app_panic};
 use crate::objc::{
     add_method, catch_panic, class, objc_allocateClassPair, objc_registerClassPair, sel, send_id_0,
     Bool, Class, Id, OwnedObj, Sel, ENC_BOOL_1, NO, YES,
@@ -73,7 +73,7 @@ fn delegate_notif_methods() -> [(&'static std::ffi::CStr, *const c_void); 4] {
 }
 
 extern "C" fn on_did_finish_launching(_this: Id, _cmd: Sel, _notif: Id) {
-    catch_panic((), || {
+    catch_app_panic((), || {
         // SAFETY: `NSApplication.sharedApplication` returns the live main application, and `win`
         // comes from `STATE`'s live owned window.
         unsafe {
@@ -87,15 +87,15 @@ extern "C" fn on_did_finish_launching(_this: Id, _cmd: Sel, _notif: Id) {
 }
 
 extern "C" fn on_did_become_active(_this: Id, _cmd: Sel, _notif: Id) {
-    catch_panic((), || app::set_app_active(true));
+    catch_app_panic((), || app::set_app_active(true));
 }
 
 extern "C" fn on_did_resign_active(_this: Id, _cmd: Sel, _notif: Id) {
-    catch_panic((), || app::set_app_active(false));
+    catch_app_panic((), || app::set_app_active(false));
 }
 
 extern "C" fn on_will_terminate(_this: Id, _cmd: Sel, _notif: Id) {
-    catch_panic((), app::mark_window_closed);
+    catch_app_panic((), app::mark_window_closed);
 }
 
 extern "C" fn on_should_terminate_after_last_window_closed(

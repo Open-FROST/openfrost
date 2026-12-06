@@ -4,12 +4,12 @@ use std::ffi::{c_void, CStr};
 
 use ofw_ui::{Event, MouseButton, Point};
 
-use crate::app;
+use crate::app::{self, catch_app_panic};
 use crate::events::{
     clamp_click_count, translate_mods, translate_mouse_button, translate_other_mouse_drag,
     translate_scroll_deltas, view_point_to_logical,
 };
-use crate::objc::{add_method, catch_panic, sel, Class, Id, Sel, NIL, YES};
+use crate::objc::{add_method, sel, Class, Id, Sel, NIL, YES};
 use crate::objc_msg::{
     send_bool_0, send_f64_0, send_isize_0, send_point_0, send_point_2, send_u64_0,
 };
@@ -93,23 +93,23 @@ fn other_button(event: Id) -> Option<MouseButton> {
 }
 
 extern "C" fn on_left_down(this: Id, _cmd: Sel, event: Id) {
-    catch_panic((), || dispatch_mouse_down(this, event, MouseButton::Left));
+    catch_app_panic((), || dispatch_mouse_down(this, event, MouseButton::Left));
 }
 
 extern "C" fn on_left_up(this: Id, _cmd: Sel, event: Id) {
-    catch_panic((), || dispatch_mouse_up(this, event, MouseButton::Left));
+    catch_app_panic((), || dispatch_mouse_up(this, event, MouseButton::Left));
 }
 
 extern "C" fn on_right_down(this: Id, _cmd: Sel, event: Id) {
-    catch_panic((), || dispatch_mouse_down(this, event, MouseButton::Right));
+    catch_app_panic((), || dispatch_mouse_down(this, event, MouseButton::Right));
 }
 
 extern "C" fn on_right_up(this: Id, _cmd: Sel, event: Id) {
-    catch_panic((), || dispatch_mouse_up(this, event, MouseButton::Right));
+    catch_app_panic((), || dispatch_mouse_up(this, event, MouseButton::Right));
 }
 
 extern "C" fn on_other_down(this: Id, _cmd: Sel, event: Id) {
-    catch_panic((), || {
+    catch_app_panic((), || {
         if let Some(button) = other_button(event) {
             dispatch_mouse_down(this, event, button);
         }
@@ -117,7 +117,7 @@ extern "C" fn on_other_down(this: Id, _cmd: Sel, event: Id) {
 }
 
 extern "C" fn on_other_up(this: Id, _cmd: Sel, event: Id) {
-    catch_panic((), || {
+    catch_app_panic((), || {
         if let Some(button) = other_button(event) {
             dispatch_mouse_up(this, event, button);
         }
@@ -125,7 +125,7 @@ extern "C" fn on_other_up(this: Id, _cmd: Sel, event: Id) {
 }
 
 extern "C" fn on_mouse_move(this: Id, _cmd: Sel, event: Id) {
-    catch_panic((), || {
+    catch_app_panic((), || {
         let _ = app::dispatch_event(Event::MouseMove {
             at: event_point(this, event),
             mods: event_mods(event),
@@ -134,7 +134,7 @@ extern "C" fn on_mouse_move(this: Id, _cmd: Sel, event: Id) {
 }
 
 extern "C" fn on_other_drag(this: Id, _cmd: Sel, event: Id) {
-    catch_panic((), || {
+    catch_app_panic((), || {
         let number = other_button_number(event);
         if let Some(ev) =
             translate_other_mouse_drag(number, event_point(this, event), event_mods(event))
@@ -145,7 +145,7 @@ extern "C" fn on_other_drag(this: Id, _cmd: Sel, event: Id) {
 }
 
 extern "C" fn on_scroll_wheel(this: Id, _cmd: Sel, event: Id) {
-    catch_panic((), || {
+    catch_app_panic((), || {
         // SAFETY: `event` is a valid scroll `NSEvent` exposing precise and scrolling deltas.
         let (dx_raw, dy_raw, precise) = unsafe {
             let precise = send_bool_0(event, sel(c"hasPreciseScrollingDeltas")) == YES;

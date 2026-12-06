@@ -8,8 +8,11 @@ of the two wallet crates that may use `unsafe` code.
 Pure translation modules build on every target, so Linux builds pass and tests verify input, menus
 and secure-input state without a window. AppKit, CoreGraphics and Carbon modules compile only on
 macOS. Every Objective-C callback and the CoreGraphics release callback wrap their body in
-`std::panic::catch_unwind` and return a fallback value on an unwinding panic. Aborting panics still
-terminate the process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
+`std::panic::catch_unwind` and return a fallback value on an unwinding panic. After catching a
+panic in a callback that touches `App`, `catch_app_panic` republishes the snapshot through
+`App::republish`, clears `ImeState`, reconciles Carbon secure input, discards the native input
+context, and aborts the process if recovery itself panics. Aborting panics still terminate the
+process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
 
 ## Runtime
 
@@ -117,12 +120,13 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 
 - While the focused node is a `SecureTextField`, `keyDown:` skips `interpretKeyEvents:`, discards
   any active composition, and delivers an `EventBatch` of `Event::Key` and printable `Event::Text`.
-- `secure.rs` holds `SecureInputState`, which balances Carbon's counted `EnableSecureEventInput`
-  and `DisableSecureEventInput` calls in `secure_mac.rs`.
-- Carbon secure input enables while a `SecureTextField` holds focus in the key window of an active
-  application.
-- Focus leaving the field, key-window loss, app deactivation or window close calls
-  `DisableSecureEventInput` once.
+- `secure.rs` holds `SecureInputState`, which reconciles desired secure-input state from current
+  focus, key-window, app-active and open flags against the last confirmed Carbon state in
+  `secure_mac.rs`.
+- Carbon `EnableSecureEventInput` and `DisableSecureEventInput` run only on a mismatch, before
+  calls such as `discardMarkedText` that can re-enter AppKit.
+- `SecureInputState` checks each Carbon `OSStatus`, records the state only after `noErr`, and
+  retries any failed call at the next event.
 - `effects.rs` records whether a `SecureTextField` held focus before or after `App` produced an
   `EffectBatch` and drops `AppEffect::Clipboard` as a second guard behind `ofw-ui`, keeping that
   event-time check across nested context-menu run loops.
@@ -171,8 +175,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - `tests/context_menu.rs` and `tests/clipboard_guard.rs` verify `Event::MenuCommand` delivery,
   right-button release after modal menus, paste commands and event-time clipboard blocking across
   focus moves and nested menus.
-- `tests/secure_input.rs` verifies balanced `SecureInputState` transitions, direct key routing on
-  secure fields, `ImeState` debug redaction and frame event draining.
+- `tests/secure_input.rs` and `tests/secure_recovery.rs` verify level-triggered `SecureInputState`
+  reconciliation, Carbon `OSStatus` retries, nested reconciles, panic recovery, direct key routing
+  on secure fields, `ImeState` debug redaction and frame event draining.
 - `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs`, `tests/ime_ranges.rs` and
   `tests/event_batch.rs` verify focus-owned compositions and event batches, preedit cancellation on
   owner nodes, role-change clearing, Edit-menu commits, fresh-snapshot replacement ranges, outward

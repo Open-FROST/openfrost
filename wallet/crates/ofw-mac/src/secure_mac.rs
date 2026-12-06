@@ -1,6 +1,6 @@
 //! This module invokes Carbon's `EnableSecureEventInput` and `DisableSecureEventInput` calls.
 
-use crate::secure::SecureInputTransition;
+use crate::secure::CarbonHost;
 
 #[link(name = "Carbon", kind = "framework")]
 extern "C" {
@@ -8,16 +8,16 @@ extern "C" {
     fn DisableSecureEventInput() -> i32;
 }
 
-pub(crate) fn apply_secure_input(step: SecureInputTransition) {
-    match step {
-        SecureInputTransition::None => {}
-        SecureInputTransition::Enable => {
-            // SAFETY: Called on the main AppKit thread while balanced by `SecureInputState`.
-            let _ = unsafe { EnableSecureEventInput() };
-        }
-        SecureInputTransition::Disable => {
-            // SAFETY: Called on the main AppKit thread matching a prior `EnableSecureEventInput`.
-            let _ = unsafe { DisableSecureEventInput() };
-        }
+pub(crate) struct MacCarbonHost;
+
+impl CarbonHost for MacCarbonHost {
+    fn enable_secure_input(&mut self) -> i32 {
+        // SAFETY: Called on the main AppKit thread while balanced by `SecureInputState`.
+        unsafe { EnableSecureEventInput() }
+    }
+
+    fn disable_secure_input(&mut self) -> i32 {
+        // SAFETY: Called on the main AppKit thread matching a prior successful enable.
+        unsafe { DisableSecureEventInput() }
     }
 }
