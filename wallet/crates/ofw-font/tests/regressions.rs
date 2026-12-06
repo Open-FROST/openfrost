@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::ops::RangeInclusive;
+
 use common::review::*;
 use common::*;
 use ofw_font::{
@@ -10,6 +12,9 @@ use ofw_font::{
 
 const NARROW_ADVANCE_EM: f32 = 1.0 / 16.0;
 const MAX_MARK_WIDTH_EM: f32 = 0.5;
+const LINE_BOX_MARGIN_EM: f32 = 1.0 / 16.0;
+const BODY_BAND_EM: RangeInclusive<f32> = 0.1..=0.4;
+const MAX_BASE_OVERHANG_EM: f32 = 1.0 / 8.0;
 
 #[test]
 fn scaled_offsets_use_axis_lengths() {
@@ -48,6 +53,21 @@ fn conflicting_offset_flags_use_unscaled_offsets() {
     }
 }
 
+fn audit_mark_vertical(font: &Font, code: u32, drawn: &Glyph, em: f32) {
+    let metrics = font.line_metrics(em);
+    let margin = em * LINE_BOX_MARGIN_EM;
+    let ink_high = -(drawn.top as f32);
+    let ink_low = ink_high - drawn.mask.height as f32;
+    assert!(
+        ink_low >= -metrics.descent - margin && ink_high <= metrics.ascent + margin,
+        "U+{code:04X} ink y {ink_low}..{ink_high} leaves the line box"
+    );
+    assert!(
+        ink_high <= em * BODY_BAND_EM.start() || ink_low >= em * BODY_BAND_EM.end(),
+        "U+{code:04X} ink y {ink_low}..{ink_high} enters the letter body"
+    );
+}
+
 fn audit_kept_mark(font: &Font, c: char, drawn: &Glyph, em: f32) {
     let code = u32::from(c);
     assert!(
@@ -55,10 +75,19 @@ fn audit_kept_mark(font: &Font, c: char, drawn: &Glyph, em: f32) {
         "U+{code:04X} is {} units wide",
         drawn.mask.width
     );
+    audit_mark_vertical(font, code, drawn, em);
     let line = layout_line(font, &format!("i{c}"), em);
     let [base, mark] = [line.glyphs[0], line.glyphs[1]];
-    let ink_centre = mark.x + drawn.left as f32 + drawn.mask.width as f32 / 2.0;
-    let base_centre = base.x + font.advance(base.id) / 2.0;
+    let base_advance = font.advance(base.id);
+    let ink_left = mark.x + drawn.left as f32;
+    let ink_right = ink_left + drawn.mask.width as f32;
+    let overhang = em * MAX_BASE_OVERHANG_EM;
+    assert!(
+        ink_left >= base.x - overhang && ink_right <= base.x + base_advance + overhang,
+        "U+{code:04X} ink x {ink_left}..{ink_right} overhangs i's box"
+    );
+    let ink_centre = (ink_left + ink_right) / 2.0;
+    let base_centre = base.x + base_advance / 2.0;
     assert!(
         (ink_centre - base_centre).abs() <= 1.0,
         "U+{code:04X} ink centre {ink_centre} vs base centre {base_centre}"

@@ -59,8 +59,10 @@ fn deprecated_apostrophe_n_becomes_a_lozenge() {
 
 #[test]
 fn overlay_wide_spanning_symbol_and_half_marks_become_lozenges() {
-    let blocked = ('\u{0334}'..='\u{0338}')
-        .chain(['\u{0356}'])
+    let blocked = ['\u{0313}', '\u{0315}']
+        .into_iter()
+        .chain('\u{0334}'..='\u{0338}')
+        .chain(['\u{0347}', '\u{0356}'])
         .chain('\u{035C}'..='\u{0362}')
         .chain('\u{1DCB}'..='\u{1DCD}')
         .chain(['\u{1DFC}', '\u{1DFF}'])

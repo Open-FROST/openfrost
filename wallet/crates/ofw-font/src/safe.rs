@@ -55,9 +55,14 @@ const UNSHOWN: &[RangeInclusive<char>] = &[
     '\u{E000}'..='\u{F8FF}',
     '\u{F0000}'..='\u{FFFFD}',
     '\u{100000}'..='\u{10FFFD}',
+    // U+0313 and U+0315 draw through the middle of their base in Inter.
+    '\u{0313}'..='\u{0313}',
+    '\u{0315}'..='\u{0315}',
     // These marks span two characters, strike through their base, or draw wider than half an em
     // in Inter.
     '\u{0334}'..='\u{0338}',
+    // U+0347 reaches more than 1/16 em below Inter's line box.
+    '\u{0347}'..='\u{0347}',
     '\u{0356}'..='\u{0356}',
     '\u{035C}'..='\u{0362}',
     '\u{1DCB}'..='\u{1DCD}',
