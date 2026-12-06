@@ -8,7 +8,7 @@ on `ofw-os` and forbids unsafe code.
 
 Wiping memory reliably needs volatile writes so the compiler keeps the zeroing even when a buffer
 is about to be dropped. Because `ofw-os` is the one wallet crate that may use `unsafe` code, the
-volatile wipe lives in `wallet/crates/ofw-os/src/wipe.rs` and `ofw-secret` re-exports the safe
+volatile wipe lives in `wallet/crates/ofw-os/src/wipe.rs`. `ofw-secret` re-exports the safe
 function as `ofw_secret::wipe`.
 
 - `wipe` writes zero to every byte of a mutable slice with `core::ptr::write_volatile`, then runs
@@ -42,12 +42,13 @@ length.
 
 ## Limits
 
-Volatile zeroing wipes the heap buffer owned by `Secret`, and doesn't control bytes the caller
-already placed in a plain `String`, copies left in CPU registers, stack frames or kernel socket
-buffers, or pages swapped to disk. `Secret::push` builds no array of its own, though the compiler
-may still keep the byte in a register or a stack slot. `ofw_codec::base64::encode_into` passes each
-group of symbols through a `Secret`. The word built from each group of three input bytes lives
-only inside the encoder's own frame, in a register or a stack slot. Nothing wipes that word.
+Volatile zeroing wipes the heap buffer owned by `Secret`. It doesn't control bytes the caller
+already placed in a plain `String`. It also doesn't control copies left in CPU registers, stack
+frames or kernel socket buffers, or pages swapped to disk. `Secret::push` builds no array of its
+own, though the compiler may still keep the byte in a register or a stack slot.
+`ofw_codec::base64::encode_into` passes each group of symbols through a `Secret`. The word built
+from each group of three input bytes lives only inside the encoder's own frame, in a register or a
+stack slot. Nothing wipes that word.
 
 A buffer's capacity is the secret's length in most uses. A failed allocation gives `CapacityError`
 from `try_with_capacity` or panics with a fixed message from `with_capacity`, with no size report.
@@ -59,13 +60,14 @@ A heap trace still shows a secret's length, though never its bytes.
   slices and subslices without disturbing surrounding bytes.
 - The wipe tests check which bytes become zero. A safe test can't see whether the compiler drops a
   store before a free, so `wipe` uses volatile writes and a compiler fence.
-- Unit tests in `wallet/crates/ofw-secret/src/lib.rs` check that `Debug` prints `Secret(..)` only,
-  that `clear` wipes the whole backing slice, and that `Drop` wipes the whole backing slice both on
-  normal drop and during panic unwinding, observed through a `#[cfg(test)]` hook before Rust frees
-  the boxed slice. The tests fill the bytes past the stored length with a marker first, so a wipe
-  of the stored bytes alone fails them. They also check that the buffer's address never moves and
-  that zero-capacity buffers reject writes. Other unit tests check that overflowing writes leave
-  the backing buffer intact and overflowing capacities report no byte count.
+- Unit tests in `wallet/crates/ofw-secret/src/lib.rs` check that `Debug` prints `Secret(..)` only
+  and that `clear` wipes the whole backing slice. They check that `Drop` wipes the whole backing
+  slice both on normal drop and during panic unwinding. A `#[cfg(test)]` hook observes the drop
+  wipe before Rust frees the boxed slice. The tests fill the bytes past the stored length with a
+  marker first, so a wipe of the stored bytes alone fails those tests. They also check that the
+  buffer's address never moves and that zero-capacity buffers reject writes. Other unit tests check
+  that overflowing writes leave the backing buffer intact and overflowing capacities report no byte
+  count.
 - `compile_fail` doctests on `Secret` fail `cargo test` if `Secret` gains `Clone`, `Display` or
   `PartialEq`.
 - `wallet/crates/ofw-secret/tests/secret.rs` exercises the public API, including `from_bytes` on

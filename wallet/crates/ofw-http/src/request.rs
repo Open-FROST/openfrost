@@ -43,9 +43,9 @@ const MAX_USIZE_DIGITS: usize = 40;
 /// This is one HTTP/1.1 request.
 ///
 /// Credentials added through [`Request::basic_auth`] stay in a [`Secret`], apart from
-/// [`Request::headers`], and dropping the request wipes their memory. `basic_auth` is the only
-/// field that keeps its value in a [`Secret`], because nothing wipes the path, host, plain
-/// headers or body. Every other field must hold no secret.
+/// [`Request::headers`], and dropping the request wipes their memory. Nothing wipes the path,
+/// host, plain headers or body. Only the credentials from `basic_auth` live in a [`Secret`], so
+/// every other field must hold no secret.
 ///
 /// `Request` has no `Clone` and no getter for the credentials. This code doesn't compile.
 ///

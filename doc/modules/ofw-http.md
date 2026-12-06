@@ -1,8 +1,8 @@
 # ofw-http
 
 This page covers the wallet's HTTP/1.1 client in `wallet/crates/ofw-http`. The crate runs one
-request per connection over any blocking `Read + Write` stream, keeps Basic auth credentials out
-of plain strings through `ofw-secret`, and parses responses strictly within limits. It depends on
+request per connection over any blocking `Read + Write` stream. It keeps Basic auth credentials out
+of plain strings through `ofw-secret` and parses responses strictly within limits. It depends on
 `ofw-codec` and `ofw-secret` and forbids unsafe code.
 
 ## Requests (`request.rs`)
@@ -10,13 +10,13 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
 - `Request::new` builds a request from a method, host and origin-form path, with no headers, no
   credentials and an empty body.
 - `Request::basic_auth` accepts the user and password as byte slices (`&[u8]`, such as
-  `Secret::as_bytes`). It joins `user:password` in a fixed-capacity `Secret`, encodes `Basic `
-  and its base64 straight into a second `Secret` through `ofw_codec::base64::encode_into`, and
-  drops the temporary `Secret` so `user:password` is wiped before `basic_auth` returns. A colon in
-  the user gives `HttpError::InvalidRequest`, because the server splits the credentials at the
-  first colon (RFC 7617). Bitcoin Core's `.cookie` file holds `__cookie__:` followed by the
-  password. The caller splits the file at the first colon, passing the part before as the user and
-  the part after as the password.
+  `Secret::as_bytes`). It joins `user:password` in a fixed-capacity `Secret` and encodes `Basic `
+  and its base64 straight into a second `Secret` through `ofw_codec::base64::encode_into`. It then
+  drops the temporary `Secret`, wiping `user:password` before `basic_auth` returns. A colon in the
+  user gives `HttpError::InvalidRequest`, because the server splits the credentials at the first
+  colon (RFC 7617). Bitcoin Core's `.cookie` file holds `__cookie__:` followed by the password. The
+  caller splits the file at the first colon, passing the part before as the user and the part after
+  as the password.
 - The `Authorization` value lives in a private `Option<Secret>` field apart from
   `Request::headers`. A second call to `basic_auth` that succeeds drops the first value, which
   wipes the value. A call that fails leaves the first value in place. `basic_auth` never touches
@@ -42,17 +42,17 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
   `Authorization` is the last field, after `Connection`. Only the line ends that close the head
   follow the credentials into the buffer.
 - Nothing wipes the path, the host, the plain headers or the body, which are plain `String` or
-  `Vec` fields. `basic_auth` is the only field that keeps its value in a `Secret`, so every other
-  field must hold no secret.
+  `Vec` fields. Only the credentials from `basic_auth` live in a `Secret`, so every other field
+  must hold no secret.
 - Requests always send `Connection: close` and never chunk a request body. `Content-Length` is sent
-  when the body isn't empty or the method expects a body, and omitted on an empty `GET`, `HEAD`,
-  `DELETE`, `OPTIONS` or `TRACE` request.
+  when the body isn't empty or the method expects a body. An empty `GET`, `HEAD`, `DELETE`,
+  `OPTIONS` or `TRACE` request omits `Content-Length`.
 
 ## Responses (`response.rs`, `body.rs`, `line.rs`, `field.rs`)
 
 - `Limits` caps the header section (`max_header_bytes`, 64 KiB by default, plus at most 100 header
-  fields per section) and the body (`max_body_bytes`, 32 MiB by default, including chunk-size lines
-  and chunk framing).
+  fields per section). It also caps the body (`max_body_bytes`, 32 MiB by default, including
+  chunk-size lines and chunk framing).
 - The parser accepts HTTP/1.1 and HTTP/1.0 status lines, skips valid HTTP/1.1 interim 1xx responses
   without framing headers, and refuses 101 Switching Protocols.
 - Any response with conflicting framing, such as both `Content-Length` and `Transfer-Encoding` or
@@ -65,7 +65,7 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
   and fail on stream errors.
 - `Response`'s `Debug` shows the status, the header names and the body's length. Header values
   and the body may hold private data, such as the descriptors that `listdescriptors` gives, so
-  `Debug` leaves them out.
+  `Debug` omits header values and the body.
 - `Retry` retries `ErrorKind::Interrupted` on reads, writes and flushes.
 - `HttpError::Io` keeps only the kind and the OS error code of a stream error. Converting a stream
   error drops any custom payload, so a failed write never leaks credentials or a body.
