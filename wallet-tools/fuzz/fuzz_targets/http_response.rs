@@ -1,6 +1,7 @@
-//! This fuzz target feeds arbitrary bytes as a server's response to a fixed `GET` request through
-//! `ofw_http::exchange` with default limits and checks that parsing never panics, stops reading once
-//! its input ends and keeps every accepted response within the limits.
+//! This fuzz target feeds arbitrary bytes as a server's response to a `GET` or a `HEAD` request
+//! through `ofw_http::exchange` with default limits. The first input byte chooses the method, and
+//! the rest is the response. It checks that parsing never panics, stops reading once its input
+//! ends and keeps every accepted response within the limits.
 
 #![no_main]
 #![forbid(unsafe_code)]
@@ -63,8 +64,21 @@ impl Write for ResponseStream<'_> {
     }
 }
 
+/// `method` is `GET` for an even first byte and `HEAD` for an odd one, so the fuzzer reaches the
+/// framing of a response that has no body.
+fn method(choice: u8) -> &'static str {
+    if choice.is_multiple_of(2) {
+        "GET"
+    } else {
+        "HEAD"
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
-    let request = Request::new("GET", "example.com", "/");
+    let Some((&choice, data)) = data.split_first() else {
+        return;
+    };
+    let request = Request::new(method(choice), "example.com", "/");
     let limits = Limits::default();
     let mut stream = ResponseStream::new(data);
 
@@ -79,6 +93,8 @@ fuzz_target!(|data: &[u8]| {
             assert!(response.body.len() <= limits.max_body_bytes);
             assert!(response.body.len() <= stream.read_pos);
             assert!(response.body.capacity() <= limits.max_body_bytes);
+            // A response to HEAD has no body, whatever its headers say.
+            assert!(request.method != "HEAD" || response.body.is_empty());
         }
         Err(
             HttpError::UnexpectedEof
@@ -90,7 +106,7 @@ fuzz_target!(|data: &[u8]| {
             | HttpError::BadChunk,
         ) => {}
         Err(HttpError::InvalidRequest) => {
-            panic!("exchange refused the fixed GET request");
+            panic!("exchange refused the fixed {} request", request.method);
         }
         Err(HttpError::Io(error)) => {
             panic!("exchange returned an I/O error on an infallible stream: {error}");
