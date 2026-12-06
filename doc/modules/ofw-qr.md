@@ -157,9 +157,10 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    once scan rows pass below each centre. The store keeps up to 256 strongest candidates by
    replacing weaker entries once full. A hit that matches an active candidate merges into it.
    When 128 active candidates fill the band, an unmatched hit first retires stale candidates. If
-   the band is still full, it evicts the weakest. Each store entry that a lookup, retirement or
-   eviction visits draws 1 unit from the pass budget, as a cross-checked pixel does. A flood of
-   look-alikes then pays for its store work too.
+   the band is still full, it evicts the weakest. During the row scan, each store entry that a
+   lookup, retirement or eviction visits draws 1 unit from the pass budget, as a cross-checked
+   pixel does. A flood of look-alikes then pays for its store work too. The final retirement
+   after the last row draws nothing and visits at most 32,768 entries.
 5. **Triples and version (`triples.rs`).** The reader keeps the top 48 candidates seen at least
    twice. Candidates that passed the diagonal checks rank first. More hits and larger modules rank
    next. Ties break by Chebyshev distance `max(x, y)` so top and bottom-left corners stay grouped.

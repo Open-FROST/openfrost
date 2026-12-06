@@ -69,7 +69,7 @@ impl ReadBudget {
         true
     }
 
-    /// Returns reserved reads that a check didn't make, so the budget pays for real reads only.
+    /// Returns reserved reads that a hit check didn't make.
     pub(crate) fn refund_align(&mut self, pixels: usize) {
         self.align_pixels = self.align_pixels.saturating_sub(pixels);
     }

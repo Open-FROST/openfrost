@@ -315,3 +315,18 @@ pub(crate) fn find_alignment(
     budget.note_align_reads(reader.reads);
     found
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{hit_cost, walk_max_len, TEMPLATE_MODULES};
+
+    #[test]
+    fn hit_cost_covers_the_most_reads_a_hit_can_make() {
+        // A walk reads at most max_len + 1 pixels. A hit makes eight walks, reads four wall
+        // pixels and checks the 25-module template, so the reservation must cover all of them.
+        for exp_mod in [0.5f64, 1.0, 1.8, 2.0, 3.3, 10.0, 56.0] {
+            let most = 8 * (walk_max_len(exp_mod) + 1) + 4 + TEMPLATE_MODULES;
+            assert!(hit_cost(exp_mod) >= most, "module size {exp_mod}");
+        }
+    }
+}
