@@ -142,13 +142,20 @@ enum Reveal {
 
 #[test]
 fn echo_built_through_a_retired_key_stays_owned_by_the_id_it_had() {
-    let key = A11yKey::widget("echo");
-    let mut id_map = NodeIdMap::new();
-    let raw = id_map.id_for_key(key.clone());
-    let (field, reveal) = (NodeId::next(), Rc::new(Cell::new(Reveal::Plain)));
-    let state = reveal.clone();
-    let echoing = script(move |b| {
-        let role = match state.get() {
+    echo_after_hides(1);
+}
+
+#[test]
+fn echo_built_through_a_key_hidden_twice_stays_owned_by_the_id_it_had() {
+    echo_after_hides(2);
+}
+
+/// `echoing` publishes a field that owns `raw` while `reveal` shows it, and an echo that builds
+/// through `key`.
+fn echoing(key: A11yKey, raw: NodeId, reveal: Rc<Cell<Reveal>>) -> Script {
+    let field = NodeId::next();
+    script(move |b| {
+        let role = match reveal.get() {
             Reveal::Hidden => return None,
             Reveal::Plain => Role::TextField,
             Reveal::Masked => Role::SecureTextField,
@@ -159,11 +166,27 @@ fn echo_built_through_a_retired_key_stays_owned_by_the_id_it_had() {
         let echo = b.id_for_key(key.clone());
         b.add_leaf(secret(echo, b));
         Some(id)
-    });
+    })
+}
+
+/// `echo_after_hides` shows a password as plain text and hides it `hides` times, then shows it
+/// masked. The field owns the echo's first id, and the echo builds through its key each time.
+fn echo_after_hides(hides: usize) {
+    let key = A11yKey::widget("echo");
+    let mut id_map = NodeIdMap::new();
+    let raw = id_map.id_for_key(key.clone());
+    let reveal = Rc::new(Cell::new(Reveal::Plain));
+    let echoing = echoing(key, raw, reveal.clone());
     let mut app = App::with_id_map(column(vec![Box::new(echoing)]), Theme::light(), id_map);
-    reveal.set(Reveal::Hidden);
-    let _ = app.update_root(|_, _| ());
-    assert!(app.id_map().is_retired(raw));
+    for shown in 1..=hides {
+        reveal.set(Reveal::Hidden);
+        let _ = app.update_root(|_, _| ());
+        assert!(app.id_map().is_retired(raw));
+        if shown < hides {
+            reveal.set(Reveal::Plain);
+            let _ = app.update_root(|_, _| ());
+        }
+    }
     reveal.set(Reveal::Masked);
     let _ = app.update_root(|_, _| ());
     assert_valid_without_secret(&app);

@@ -2,59 +2,17 @@
 //! publishes that field. Keys for the stop go to the widget that declares it. A sibling that reuses
 //! the alias a cached stop moved onto changes no stop's id.
 
+mod owner_support;
 mod publisher_support;
 
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yKey, A11yResult, A11yValue, App, AppEffect, Column, Event,
     EventCx, Handled, Key, LayoutCx, Mods, NodeId, NodeIdMap, PaintCx, Role, Size, Theme, Widget,
 };
+use owner_support::{boxed_owner, column, Owner};
 use publisher_support::{
-    field, node, plain, queue_secret, shared, writes_clipboard, Field, Plain, Shared, Slot,
-    PART_SIZE, SECRET,
+    field, node, plain, queue_secret, shared, writes_clipboard, Plain, Shared, Slot, PART_SIZE,
 };
-
-/// `Owner` declares `stop` as its focus stop, but its child publishes the stop's node through
-/// `build_child`. It writes `SECRET` on every event it gets and drains its queue.
-struct Owner {
-    id: NodeId,
-    stop: NodeId,
-    queued: Shared<Vec<AppEffect>>,
-    child: Field,
-}
-
-impl Widget for Owner {
-    fn id(&self) -> NodeId {
-        self.id
-    }
-    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
-        PART_SIZE
-    }
-    fn paint(&self, _cx: &mut PaintCx) {}
-    fn event(&mut self, cx: &mut EventCx, _ev: &Event) -> Handled {
-        cx.set_clipboard(SECRET.into());
-        Handled::Yes
-    }
-    fn focus_stops(&self) -> Vec<NodeId> {
-        vec![self.stop]
-    }
-    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
-        Some(b.with_node(node(self.id, Role::Group, b), |b| {
-            let _ = b.build_child(&self.child);
-        }))
-    }
-    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
-        A11yResult::Unsupported
-    }
-    fn take_effects(&mut self) -> Vec<AppEffect> {
-        std::mem::take(&mut self.queued.borrow_mut())
-    }
-    fn children(&self) -> Vec<&dyn Widget> {
-        vec![&self.child]
-    }
-    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
-        vec![&mut self.child]
-    }
-}
 
 /// `Trailing` publishes a plain text node under the id of `key`.
 struct Trailing {
@@ -86,15 +44,6 @@ impl Widget for Trailing {
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
         Vec::new()
     }
-}
-
-/// `column` puts a quiet plain field with the id `quiet` before `widgets`.
-fn column(quiet: NodeId, widgets: Vec<Box<dyn Widget>>) -> Box<dyn Widget> {
-    let first = Column::new().push(Plain {
-        id: quiet,
-        ..plain(false)
-    });
-    Box::new(widgets.into_iter().fold(first, Column::push_boxed))
 }
 
 /// `realias` mounts `cached()` after a quiet focused field and hides it for one publish, so its
@@ -207,21 +156,6 @@ fn owner_of_a_stop_its_child_rebuilds_through_the_key_cannot_write() {
     };
     let (app, fx) = realias(None, id_map, owner);
     assert_owner_blocked(app, &fx);
-}
-
-fn boxed_owner(
-    id: NodeId,
-    stop: NodeId,
-    queued: &Shared<Vec<AppEffect>>,
-    child: Field,
-) -> Box<dyn Widget> {
-    let queued = queued.clone();
-    Box::new(Owner {
-        id,
-        stop,
-        queued,
-        child,
-    })
 }
 
 #[test]

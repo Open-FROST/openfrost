@@ -8,8 +8,6 @@ mod publish;
 #[path = "app_state.rs"]
 mod state;
 
-use std::collections::BTreeSet;
-
 use ofw_font::GlyphCache;
 use ofw_raster::Canvas;
 
@@ -17,6 +15,7 @@ use self::publish::initial_focus_and_snapshot;
 use crate::access::{
     A11yAction, A11yEvent, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
 };
+use crate::app_a11y::BuildRecord;
 use crate::app_a11y_gate::{can_deliver_to, check_a11y_gate};
 use crate::app_dispatch::route_event;
 use crate::app_keyboard::dispatch_targeted;
@@ -47,12 +46,9 @@ pub struct App {
     focus: FocusManager,
     id_map: NodeIdMap,
     snapshot: A11ySnapshot,
-    /// This set holds the ids that tie a widget to a secure field or to a node the seal removed, in
-    /// the latest build. It holds each publisher's raw id and live alias, and each such node's raw
-    /// and live ids. It also holds the raw id and live alias of each widget whose focus stop is
-    /// such a node. It goes with `snapshot`, so the clipboard guard and the keyboard gate read the
-    /// same publish.
-    secure_widgets: BTreeSet<NodeId>,
+    /// This record holds the secure widgets and the publications of the build of `snapshot`. It
+    /// goes with `snapshot`, so the clipboard guard and the keyboard gate read the same publish.
+    build: BuildRecord,
     pointer_capture: Option<PointerCapture>,
     held_buttons: Vec<MouseButton>,
     cursor: Cursor,
@@ -74,7 +70,7 @@ impl App {
     pub fn with_id_map(mut root: Box<dyn Widget>, theme: Theme, mut id_map: NodeIdMap) -> App {
         let size = Size::new(DEFAULT_WIDTH, DEFAULT_HEIGHT);
         let fonts = Fonts::bundled();
-        let (focus, snapshot, secure_widgets) =
+        let (focus, snapshot, build) =
             initial_focus_and_snapshot(root.as_mut(), &theme, &fonts, &mut id_map, size);
         App {
             root,
@@ -88,7 +84,7 @@ impl App {
             focus,
             id_map,
             snapshot,
-            secure_widgets,
+            build,
             pointer_capture: None,
             held_buttons: Vec::new(),
             cursor: Cursor::Default,
@@ -152,7 +148,7 @@ impl App {
             self.focus.current(),
             active_capture,
             modal,
-            &self.secure_widgets,
+            &self.build.secure_widgets,
         );
         let handled = dispatch_targeted(self.root.as_mut(), id, &self.snapshot, &mut cx, ev)
             .unwrap_or(Handled::No);
@@ -169,7 +165,7 @@ impl App {
             self.focus.current(),
             active_capture,
             modal,
-            &self.secure_widgets,
+            &self.build.secure_widgets,
         );
         let handled = route_event(
             self.root.as_mut(),
@@ -186,7 +182,6 @@ impl App {
     pub fn render(&mut self) -> &Canvas {
         self.canvas.clear(self.theme.surface);
         let focused_live = self.focus.current();
-        let focused_raw = focused_live.map(|id| self.id_map.raw_widget_id(id));
         let focus_ring = {
             let mut cx = PaintCx::new(
                 &mut self.canvas,
@@ -195,7 +190,7 @@ impl App {
                 &mut self.glyphs,
                 self.scale,
                 focused_live,
-                focused_raw,
+                &self.id_map,
             );
             self.root.paint(&mut cx);
             cx.focus_ring()
@@ -240,8 +235,8 @@ impl App {
             .snapshot
             .node(id)
             .map_or(Point::ZERO, |node| node.bounds.origin());
-        let raw_id = self.id_map.raw_widget_id(id);
-        let result = self.root.perform_a11y(raw_id, action.clone(), value);
+        let target = self.build.action_target(id, &self.id_map);
+        let result = self.root.perform_a11y(target, action.clone(), value);
         // Whatever the answer, the widget may have changed state or queued work, such as marking
         // itself invalid, so the call always drains and publishes.
         self.finish_a11y_action(id, action, result, origin)

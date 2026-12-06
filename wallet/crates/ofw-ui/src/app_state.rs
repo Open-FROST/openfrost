@@ -35,7 +35,7 @@ impl App {
     pub(super) fn secure_view(&self) -> SecureView {
         SecureView {
             focus: is_secure_focus(&self.snapshot),
-            widgets: self.secure_widgets.clone(),
+            widgets: self.build.secure_widgets.clone(),
         }
     }
 

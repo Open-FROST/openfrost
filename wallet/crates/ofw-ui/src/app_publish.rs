@@ -1,12 +1,10 @@
 //! This module publishes accessibility snapshots for [`App`]: it builds the next tree, applies
 //! focus, cleans the explicit events and diffs the result against the published snapshot.
 
-use std::collections::BTreeSet;
-
 use super::{App, DEFAULT_TITLE, INITIAL_REVISION};
 use crate::access::{A11yAction, A11yEvent, A11yResult, A11ySnapshot, NodeId, NodeIdMap};
 use crate::access_diff::{diff_snapshots, DiffResult};
-use crate::app_a11y::build_raw_snapshot;
+use crate::app_a11y::{build_raw_snapshot, BuildRecord};
 use crate::app_a11y_gate::{apply_focus_to_snapshot, resolve_a11y_focus_target};
 use crate::app_queues::{
     drain_widget_queues, push_redraw, reserve_widget_ids, translate_menu_effects,
@@ -202,14 +200,14 @@ impl App {
     /// `build_raw_next` builds the next snapshot and records the widgets that build found secure.
     fn build_raw_next(&mut self) -> A11ySnapshot {
         let revision = self.snapshot.revision.saturating_add(1);
-        let (next, secure_widgets) = build_raw_snapshot(
+        let (next, build) = build_raw_snapshot(
             self.root.as_ref(),
             &mut self.id_map,
             &self.title,
             self.size,
             revision,
         );
-        self.secure_widgets = secure_widgets;
+        self.build = build;
         next
     }
 
@@ -276,15 +274,15 @@ pub(super) fn initial_focus_and_snapshot(
     fonts: &Fonts,
     id_map: &mut NodeIdMap,
     size: Size,
-) -> (FocusManager, A11ySnapshot, BTreeSet<NodeId>) {
+) -> (FocusManager, A11ySnapshot, BuildRecord) {
     reserve_widget_ids(root, id_map);
     let mut layout_cx = LayoutCx::new(theme, fonts, DEFAULT_SCALE);
     let _ = root.layout(&mut layout_cx, size);
-    let (mut snapshot, secure_widgets) =
+    let (mut snapshot, build) =
         build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION);
     let mut focus = FocusManager::new();
     let order = collect_focus_order(root, Some(&snapshot), id_map);
     let _ = focus.reconcile(&order);
     apply_focus_to_snapshot(&mut snapshot, focus.current());
-    (focus, snapshot, secure_widgets)
+    (focus, snapshot, build)
 }

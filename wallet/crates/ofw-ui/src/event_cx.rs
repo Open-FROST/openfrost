@@ -27,7 +27,6 @@ pub struct EventCx<'a> {
     id_map: &'a mut NodeIdMap,
     origin: Point,
     focused: Option<NodeId>,
-    focused_raw: Option<NodeId>,
     active_capture: Option<NodeId>,
     modal: Option<ModalReach>,
     secure_widgets: &'a BTreeSet<NodeId>,
@@ -51,14 +50,12 @@ impl<'a> EventCx<'a> {
         modal: Option<ModalReach>,
         secure_widgets: &'a BTreeSet<NodeId>,
     ) -> EventCx<'a> {
-        let focused_raw = focused.map(|id| id_map.raw_widget_id(id));
         EventCx {
             theme,
             fonts,
             id_map,
             origin: Point::ZERO,
             focused,
-            focused_raw,
             active_capture,
             modal,
             secure_widgets,
@@ -91,19 +88,22 @@ impl<'a> EventCx<'a> {
         self.origin
     }
 
-    /// `is_focused` reports whether `id` holds keyboard focus.
+    /// `is_focused` reports whether `id` holds keyboard focus. Any id of the focused node's key
+    /// counts, because it resolves to the node's live id.
     pub fn is_focused(&self, id: NodeId) -> bool {
-        self.focused == Some(id) || self.focused_raw == Some(id)
+        self.focused == Some(self.id_map.resolve_live(id))
     }
 
-    /// `has_pointer_capture` reports whether `id` currently holds the pointer capture.
+    /// `has_pointer_capture` reports whether `id` currently holds the pointer capture. The ids
+    /// match when they resolve to one live id.
     pub fn has_pointer_capture(&self, id: NodeId) -> bool {
-        let raw = self.id_map.raw_widget_id(id);
-        match self.pointer_capture {
-            Some(Some(capture)) => capture.live && capture.target == raw,
-            Some(None) => false,
-            None => self.active_capture == Some(raw),
-        }
+        let live = |id: NodeId| self.id_map.resolve_live(id);
+        let target = match self.pointer_capture {
+            Some(Some(capture)) => capture.live.then_some(capture.target),
+            Some(None) => None,
+            None => self.active_capture,
+        };
+        target.is_some_and(|target| live(target) == live(id))
     }
 
     pub(crate) fn id_map(&self) -> &NodeIdMap {
@@ -193,7 +193,7 @@ impl<'a> EventCx<'a> {
     /// `capture_pointer` routes pointer moves and releases to `target` until released.
     pub fn capture_pointer(&mut self, target: NodeId) {
         self.pointer_capture = Some(Some(PointerCapture {
-            target: self.id_map.raw_widget_id(target),
+            target,
             origin: self.origin,
             live: true,
             button: None,

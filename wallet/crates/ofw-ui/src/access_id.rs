@@ -94,16 +94,15 @@ impl A11yKey {
 /// identifiers reserved until the platform bridge releases them after destruction.
 #[derive(Clone, Debug)]
 pub struct NodeIdMap {
+    /// This map holds the one live id of each key that has one.
     active: BTreeMap<A11yKey, NodeId>,
     reverse: BTreeMap<NodeId, A11yKey>,
+    /// This map holds every retired id that awaits release, with its key.
     retired: BTreeMap<NodeId, Option<A11yKey>>,
-    /// This map holds the newest retired id of each key that awaits release.
-    retired_keys: BTreeMap<A11yKey, NodeId>,
     released: ReleasedCache,
+    /// This map holds the alias of each retired id without a key.
     retired_aliases: BTreeMap<NodeId, NodeId>,
     alias_reverse: BTreeMap<NodeId, NodeId>,
-    /// These aliases belong to the widget that built on the alias itself, so actions reach it.
-    claimed: BTreeSet<NodeId>,
     synthetic_window: Option<NodeId>,
     next_id: u64,
 }
@@ -121,33 +120,27 @@ impl NodeIdMap {
             active: BTreeMap::new(),
             reverse: BTreeMap::new(),
             retired: BTreeMap::new(),
-            retired_keys: BTreeMap::new(),
             released: ReleasedCache::default(),
             retired_aliases: BTreeMap::new(),
             alias_reverse: BTreeMap::new(),
-            claimed: BTreeSet::new(),
             synthetic_window: None,
             next_id: FIRST_MAP_ID,
         }
     }
 
-    /// `id_for_key` returns the stable [`NodeId`] for `key`, reclaiming its released identifier
-    /// when available. While the key's id awaits release, the key moves onto that id's alias, as
-    /// it does when a widget that holds the old id builds again. A widget that holds the old id
-    /// therefore still reaches the key's node.
+    /// `id_for_key` returns the live [`NodeId`] of `key`. A key has at most one live id at a time.
+    /// A key without one takes back its newest released id, or else a fresh id. Every retired id
+    /// of the key, and each released id the map still knows, then resolves to that id. A widget
+    /// that holds an older id of the key therefore reaches the node the key builds now.
     pub fn id_for_key(&mut self, key: A11yKey) -> NodeId {
         if let Some(&id) = self.active.get(&key) {
             return id;
         }
-        if let Some(id) = self.reclaim_released(&key) {
-            return id;
-        }
-        if let Some(&raw) = self.retired_keys.get(&key) {
-            return self.alias_retired(raw);
-        }
-        let id = self.allocate_fresh();
-        self.active.insert(key.clone(), id);
-        self.reverse.insert(id, key);
+        let id = match self.reclaim_released(&key) {
+            Some(id) => id,
+            None => self.allocate_fresh(),
+        };
+        self.bind(key, id);
         id
     }
 
@@ -157,12 +150,12 @@ impl NodeIdMap {
     }
 
     /// `retire` removes an active identifier and reserves that number until [`NodeIdMap::release`]
-    /// confirms bridge cleanup.
+    /// confirms bridge cleanup. A key's live id joins the key's retired ids, and nothing resolves
+    /// to it any more. The key's next demand gives it a new live id.
     pub fn retire(&mut self, id: NodeId) -> bool {
         if let Some(raw) = self.alias_reverse.remove(&id) {
             self.retired_aliases.remove(&raw);
         }
-        self.claimed.remove(&id);
         let key = self.reverse.remove(&id);
         let was_active = key
             .as_ref()
@@ -180,34 +173,23 @@ impl NodeIdMap {
                 true
             }
         };
-        if let Some(Some(key)) = self.retired.get(&id) {
-            self.retired_keys.insert(key.clone(), id);
-        }
         was_active || newly_retired
     }
 
-    /// `release` marks a previously retired identifier as released by the platform bridge.
+    /// `release` marks a previously retired identifier as released by the platform bridge. The id
+    /// leaves its key's retired ids. The map keeps a record of the key's released id, so a cached
+    /// widget that holds it still reaches the key, and the key can take it back.
     pub fn release(&mut self, id: NodeId) -> bool {
         let Some(key) = self.retired.remove(&id) else {
             return false;
         };
-        if let Some(k) = key
-            .as_ref()
-            .filter(|k| self.retired_keys.get(*k) == Some(&id))
-        {
-            self.retired_keys.remove(k);
-        }
         let Some(k) = key.filter(|_| !self.reverse.contains_key(&id)) else {
             return true;
         };
-        if !self.active.contains_key(&k) {
-            // Only the newest released id can return through the key, so an older record goes.
-            self.released.insert_key_and_id(k, id);
-        } else if self.retired_aliases.get(&id) == self.active.get(&k) {
-            // The key lives on this id's alias, so the cached widget holding this id can still
-            // return and take the key back. A key already rebuilt under an unrelated id needs no
-            // record, which keeps the records bounded.
-            self.released.insert_id_only(id, k);
+        if self.active.contains_key(&k) {
+            self.released.insert_held(id, k);
+        } else {
+            self.released.insert_free(k, id);
         }
         true
     }
@@ -243,12 +225,8 @@ impl NodeIdMap {
 
     fn reclaim_released(&mut self, key: &A11yKey) -> Option<NodeId> {
         let id = self.released.take_for_rebuild(key)?;
-        if self.retired.contains_key(&id) || self.reverse.contains_key(&id) {
-            return None;
-        }
-        self.active.insert(key.clone(), id);
-        self.reverse.insert(id, key.clone());
-        Some(id)
+        let taken = self.retired.contains_key(&id) || self.reverse.contains_key(&id);
+        (!taken).then_some(id)
     }
 
     fn allocate_uncolliding(&mut self, used: &BTreeSet<NodeId>) -> NodeId {

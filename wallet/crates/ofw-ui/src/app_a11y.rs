@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access::{A11yBuilder, A11yNode, A11ySnapshot, NodeId, NodeIdMap, Role, States};
-use crate::access_builder::FinishedBuild;
+use crate::access_builder::{FinishedBuild, Publication};
 use crate::access_relations::{ancestors, is_descendant_or_owned, owned_subtree};
 use crate::access_shell::published_root;
 use crate::app_seal::seal_secure_fields;
@@ -12,16 +12,37 @@ use crate::app_secure::secure_widgets;
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
 
-/// `build_raw_snapshot` builds the next snapshot without focus. It also returns the ids that tie
-/// a widget to a secure field or to a node the seal removed. They come from the builder's record
-/// of who published each node and from the focus stops each widget declares.
+/// `BuildRecord` is what [`crate::App`] keeps from the build of its snapshot, beside the snapshot.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct BuildRecord {
+    /// These are the ids that tie a widget to a secure field or to a node the seal removed. They
+    /// come from the builder's record of who published each node and from the focus stops each
+    /// widget declares.
+    pub(crate) secure_widgets: BTreeSet<NodeId>,
+    /// This list records which widget published each node of the snapshot.
+    pub(crate) publications: Vec<Publication>,
+}
+
+impl BuildRecord {
+    /// `action_target` gives the id by which the widget tree knows the node `live`. That is the
+    /// publisher's own id when it resolves to `live`, and else the id the publisher gave the node.
+    pub(crate) fn action_target(&self, live: NodeId, id_map: &NodeIdMap) -> NodeId {
+        match self.publications.iter().find(|p| p.live == live) {
+            Some(p) if id_map.resolve_live(p.widget) == live => p.widget,
+            Some(p) => p.given,
+            None => live,
+        }
+    }
+}
+
+/// `build_raw_snapshot` builds the next snapshot without focus, and the record of its build.
 pub(crate) fn build_raw_snapshot(
     root: &dyn Widget,
     id_map: &mut NodeIdMap,
     title: &str,
     size: Size,
     revision: u64,
-) -> (A11ySnapshot, BTreeSet<NodeId>) {
+) -> (A11ySnapshot, BuildRecord) {
     let mut builder = A11yBuilder::new(id_map, root.id());
     let _ = root.build_a11y(&mut builder);
     let FinishedBuild {
@@ -31,18 +52,24 @@ pub(crate) fn build_raw_snapshot(
     } = builder.finish();
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
     let secure_nodes = normalize_snapshot_nodes(&mut nodes, &sealed, root_id);
-    let snapshot = A11ySnapshot {
+    let secure_widgets = secure_widgets(root, &publications, id_map, &secure_nodes);
+    let record = BuildRecord {
+        secure_widgets,
+        publications,
+    };
+    (unfocused(revision, root_id, nodes), record)
+}
+
+/// `unfocused` builds a snapshot of `nodes` under `root` without focus or events.
+fn unfocused(revision: u64, root: NodeId, nodes: Vec<A11yNode>) -> A11ySnapshot {
+    A11ySnapshot {
         revision,
-        root: root_id,
+        root,
         nodes,
         focus: None,
         active_descendant: None,
         events: Vec::new(),
-    };
-    (
-        snapshot,
-        secure_widgets(root, &publications, id_map, &secure_nodes),
-    )
+    }
 }
 
 fn normalize_snapshot_nodes(

@@ -1,7 +1,7 @@
 //! This module routes pointer events across the retained widget tree and hands focus-routed
 //! events to the keyboard router.
 
-use crate::access::{A11ySnapshot, NodeId};
+use crate::access::{A11ySnapshot, NodeId, NodeIdMap};
 use crate::app_keyboard::route_keyboard_event;
 use crate::event::{Event, Handled, MouseButton};
 use crate::focus::FocusManager;
@@ -79,13 +79,14 @@ fn dispatch_to_capture(
     dispatch_captured(root, target, rect, cx, ev).unwrap_or(Handled::No)
 }
 
-/// `holds_widget` reports whether a widget with the raw id `target` sits in the tree.
-pub(crate) fn holds_widget(widget: &dyn Widget, target: NodeId) -> bool {
-    widget.id() == target
+/// `holds_widget` reports whether a widget whose id resolves to the live id `target` sits in the
+/// tree.
+pub(crate) fn holds_widget(widget: &dyn Widget, target: NodeId, id_map: &NodeIdMap) -> bool {
+    id_map.resolve_live(widget.id()) == target
         || widget
             .children()
             .into_iter()
-            .any(|child| holds_widget(child, target))
+            .any(|child| holds_widget(child, target, id_map))
 }
 
 fn dispatch_captured(
