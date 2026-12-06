@@ -56,7 +56,12 @@ impl ReleasedCache {
         Some(record.key)
     }
 
-    pub(super) fn remove_key(&mut self, key: &A11yKey) -> Option<NodeId> {
+    /// `take_for_rebuild` hands out the key's released id for a rebuild through the key. The key
+    /// also drops its holder record, so an older cached widget can no longer take the key back.
+    pub(super) fn take_for_rebuild(&mut self, key: &A11yKey) -> Option<NodeId> {
+        if let Some(holder) = self.widget_holders.remove(key) {
+            let _ = self.remove_id(holder);
+        }
         let id = self.by_key.remove(key)?;
         let _ = self.remove_id(id);
         Some(id)

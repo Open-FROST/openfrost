@@ -256,7 +256,7 @@ impl NodeIdMap {
     }
 
     fn reclaim_released(&mut self, key: &A11yKey) -> Option<NodeId> {
-        let id = self.released.remove_key(key)?;
+        let id = self.released.take_for_rebuild(key)?;
         if self.retired.contains_key(&id) || self.reverse.contains_key(&id) {
             return None;
         }

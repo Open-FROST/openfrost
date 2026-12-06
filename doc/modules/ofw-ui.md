@@ -176,11 +176,13 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
   key built from data, such as one per record, uses `A11yKey::model`. A cached widget that holds
   its id keeps its key across one alias. If the bridge releases two generations of the key before
   the widget returns, or the widget replaces a newer widget that holds the key, the widget
-  publishes under its own id and a rebuild through the key makes a new node. A key both rebuilt
-  through `id_for_key` and held by such a cached widget leaves one small record per alias behind.
-  For a widget key, only the newest of these records stays.
-  Keyboard handlers get their window origin from their accessibility node. A widget without one
-  gets the window origin, so it doesn't place a menu it opens from a key.
+  publishes under its own id and a rebuild through the key makes a new node. A model key both
+  rebuilt through `id_for_key` and held by such a cached widget leaves one small record per alias
+  behind until the cap drops it. A widget key keeps at most one such record. When `id_for_key`
+  gives the widget key a new or reclaimed id, the record goes, and the older cached widget then
+  publishes under its own id. Keyboard handlers get their window origin from their accessibility
+  node. A widget without one gets the window origin, so it doesn't place a menu it opens from a
+  key.
 - **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
   It drops the nodes below the field, the nodes the field owns, and the nodes below or owned by
   those. It also clears the field's `owns` and `active_descendant`, but keeps links such as

@@ -153,3 +153,24 @@ fn alias_generations_of_one_widget_key_keep_one_holder_record() {
     }
     assert_eq!(map.released.counts(), (0, 1, 0));
 }
+
+#[test]
+fn a_widget_key_rebuilt_under_a_new_id_drops_its_holder_record() {
+    let mut map = NodeIdMap::new();
+    let key = A11yKey::widget("send");
+    let id1 = map.id_for_key(key.clone());
+    map.retire(id1);
+    let alias = map.resolve_for_build(id1);
+    map.release(id1);
+    map.retire(alias);
+    let id3 = map.id_for_key(key.clone());
+    map.release(alias);
+    map.retire(id3);
+    map.release(id3);
+
+    // The cached widget holding id1 returns without the key, which now belongs to id3.
+    assert_eq!(map.resolve_for_build(id1), id1);
+    assert_eq!(map.lookup(&key), None);
+    assert_eq!(map.id_for_key(key), id3);
+    assert_eq!(map.released.counts(), (0, 0, 0));
+}
