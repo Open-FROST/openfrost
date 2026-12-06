@@ -250,3 +250,26 @@ fn text_event_queued_before_a_lock_is_scrubbed() {
     let events = format!("{:?}", app.take_a11y_events());
     assert!(!events.contains(SECRET), "the queued text event survived");
 }
+
+#[test]
+fn snapshot_carries_the_lock_even_when_its_tree_looks_the_same() {
+    let shown = Rc::new(Cell::new(false));
+    let taken = NodeId::next();
+    let root = Column::new()
+        .push(copy_when(taken, &shown))
+        .push(copy_when(taken, &shown));
+    let mut app = App::new(Box::new(root), Theme::light());
+    let empty = app.a11y_snapshot();
+    assert!(!empty.locked);
+
+    shown.set(true);
+    let _ = app.update_root(|_, _| ());
+    assert_locked(&app);
+    let locked = app.a11y_snapshot();
+    assert_eq!(locked.nodes, empty.nodes, "the locked tree differs");
+    assert!(locked.locked, "the snapshot doesn't say it is locked");
+
+    shown.set(false);
+    let _ = app.update_root(|_, _| ());
+    assert!(!app.is_locked() && !app.a11y_snapshot().locked);
+}

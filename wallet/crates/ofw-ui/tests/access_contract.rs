@@ -272,6 +272,7 @@ fn looped_modal() -> A11ySnapshot {
         focus: None,
         active_descendant: None,
         events: Vec::new(),
+        locked: false,
     }
 }
 

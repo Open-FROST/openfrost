@@ -156,9 +156,9 @@ fn add_stop_owners(
 /// as a plain text node. A field that turned secure, or left the tree and may return as a secure
 /// field under another id, loses the text its events carried. A locked snapshot keeps no text
 /// event. Caret and selection events carry only offsets and stay.
-pub(crate) fn scrub_text_events(events: &mut Vec<A11yEvent>, next: &A11ySnapshot, locked: bool) {
+pub(crate) fn scrub_text_events(events: &mut Vec<A11yEvent>, next: &A11ySnapshot) {
     let plain = |id: NodeId| {
-        !locked
+        !next.locked
             && next
                 .node(id)
                 .is_some_and(|n| n.role != Role::SecureTextField)

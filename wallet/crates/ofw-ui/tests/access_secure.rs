@@ -207,6 +207,7 @@ fn secure_field_snapshot(id: NodeId) -> A11ySnapshot {
         focus: None,
         active_descendant: None,
         events: Vec::new(),
+        locked: false,
     }
 }
 

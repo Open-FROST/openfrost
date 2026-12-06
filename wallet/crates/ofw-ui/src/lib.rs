@@ -13,6 +13,7 @@ mod access;
 mod access_action;
 mod access_builder;
 mod access_diff;
+mod access_diff_equal;
 mod access_diff_text;
 mod access_id;
 mod access_json;

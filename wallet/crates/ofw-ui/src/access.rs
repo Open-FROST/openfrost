@@ -94,6 +94,10 @@ pub struct A11ySnapshot {
     pub active_descendant: Option<NodeId>,
     /// This list holds pending accessibility events emitted by this revision.
     pub events: Vec<A11yEvent>,
+    /// This flag tells that the build behind this snapshot was ambiguous, so [`crate::App`] locked
+    /// the window. The snapshot then holds only the window root. A platform host treats a locked
+    /// snapshot like secure focus, so keys skip the input method while the lock lasts.
+    pub locked: bool,
 }
 
 impl A11ySnapshot {

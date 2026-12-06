@@ -3,13 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access::{A11yNode, A11ySnapshot};
+use crate::access_diff_equal::{snapshot_changed, values_equal};
 use crate::access_diff_text::diff_text;
 use crate::access_id::NodeId;
-use crate::access_role::{A11yValue, Role};
+use crate::access_role::Role;
 use crate::access_state::States;
-use crate::access_text::TextInfo;
 use crate::access_tree::A11yEvent;
-use crate::geometry::Rect;
 
 pub(crate) struct DiffResult {
     pub(crate) changed: bool,
@@ -19,6 +18,7 @@ pub(crate) struct DiffResult {
 
 /// `diff_snapshots` derives the events between two snapshots. `ime_commit` is true only while an
 /// input method commits, because a cleared marked range alone can't tell a commit from a cancel.
+/// A lock that starts or ends is a change, even when the tree looks the same.
 pub(crate) fn diff_snapshots(
     prev: &A11ySnapshot,
     next: &A11ySnapshot,
@@ -39,10 +39,7 @@ pub(crate) fn diff_snapshots(
     push_focus_event(prev, next, &next_map, &explicit, &mut events);
     push_active_descendant_event(prev, next, &explicit, &mut events);
     events.extend(explicit);
-    let changed = !events.is_empty()
-        || !nodes_equal(&prev.nodes, &next.nodes)
-        || prev.focus != next.focus
-        || prev.active_descendant != next.active_descendant;
+    let changed = !events.is_empty() || snapshot_changed(prev, next);
     DiffResult {
         changed,
         events,
@@ -74,6 +71,8 @@ fn push_focus_event(
     push_unique(events, explicit, A11yEvent::FocusChanged(gained));
 }
 
+/// `push_active_descendant_event` reports a new active descendant of the focused container. It
+/// also reports a cleared one while its container survives and keeps focus, or focus clears.
 fn push_active_descendant_event(
     prev: &A11ySnapshot,
     next: &A11ySnapshot,
@@ -85,28 +84,22 @@ fn push_active_descendant_event(
     if prev_pair == next_pair {
         return;
     }
-    if let Some((container, active)) = next_pair {
-        push_unique(
-            events,
-            explicit,
-            A11yEvent::ActiveDescendantChanged {
-                container,
-                active: Some(active),
-            },
-        );
-    } else if let Some((old_container, _)) = prev_pair {
-        let survives = next.node(old_container).is_some();
-        if survives && (next.focus == Some(old_container) || next.focus.is_none()) {
-            push_unique(
-                events,
-                explicit,
-                A11yEvent::ActiveDescendantChanged {
-                    container: old_container,
-                    active: None,
-                },
-            );
-        }
+    let change = match (next_pair, prev_pair) {
+        (Some((container, active)), _) => Some((container, Some(active))),
+        (None, Some((old, _))) if keeps_container(next, old) => Some((old, None)),
+        _ => None,
+    };
+    if let Some((container, active)) = change {
+        let event = A11yEvent::ActiveDescendantChanged { container, active };
+        push_unique(events, explicit, event);
     }
+}
+
+/// `keeps_container` reports whether `container` survives in `next` and still holds focus, or
+/// focus cleared.
+fn keeps_container(next: &A11ySnapshot, container: NodeId) -> bool {
+    let survives = next.node(container).is_some();
+    survives && (next.focus == Some(container) || next.focus.is_none())
 }
 
 fn node_map(snapshot: &A11ySnapshot) -> BTreeMap<NodeId, &A11yNode> {
@@ -235,89 +228,4 @@ fn surviving_reordered(
         .filter(|id| old_set.contains(id))
         .collect();
     old_kept != new_kept
-}
-
-fn nodes_equal(a: &[A11yNode], b: &[A11yNode]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| node_equal(x, y))
-}
-
-fn node_equal(a: &A11yNode, b: &A11yNode) -> bool {
-    a.id == b.id
-        && a.parent == b.parent
-        && a.children == b.children
-        && a.role == b.role
-        && a.name == b.name
-        && a.description == b.description
-        && values_equal(&a.value, &b.value)
-        && a.states == b.states
-        && a.actions == b.actions
-        && a.relations == b.relations
-        && rect_equal(a.bounds, b.bounds)
-        && opt_rect_equal(a.clip, b.clip)
-        && opt_text_equal(&a.text, &b.text)
-        && a.set_info == b.set_info
-        && a.table_info == b.table_info
-        && a.live == b.live
-}
-
-fn rect_equal(a: Rect, b: Rect) -> bool {
-    a.x.to_bits() == b.x.to_bits()
-        && a.y.to_bits() == b.y.to_bits()
-        && a.w.to_bits() == b.w.to_bits()
-        && a.h.to_bits() == b.h.to_bits()
-}
-
-fn opt_rect_equal(a: Option<Rect>, b: Option<Rect>) -> bool {
-    match (a, b) {
-        (Some(x), Some(y)) => rect_equal(x, y),
-        (None, None) => true,
-        _ => false,
-    }
-}
-
-fn opt_text_equal(a: &Option<TextInfo>, b: &Option<TextInfo>) -> bool {
-    match (a, b) {
-        (Some(x), Some(y)) => {
-            x.value == y.value
-                && x.selection == y.selection
-                && x.caret == y.caret
-                && x.marked_range == y.marked_range
-                && x.attributes == y.attributes
-                && x.char_bounds.len() == y.char_bounds.len()
-                && x.char_bounds
-                    .iter()
-                    .zip(&y.char_bounds)
-                    .all(|(r1, r2)| rect_equal(*r1, *r2))
-        }
-        (None, None) => true,
-        _ => false,
-    }
-}
-
-fn values_equal(a: &Option<A11yValue>, b: &Option<A11yValue>) -> bool {
-    match (a, b) {
-        (
-            Some(A11yValue::Range {
-                value: va,
-                min: mna,
-                max: mxa,
-                step: sa,
-                text: ta,
-            }),
-            Some(A11yValue::Range {
-                value: vb,
-                min: mnb,
-                max: mxb,
-                step: sb,
-                text: tb,
-            }),
-        ) => {
-            va.map(f64::to_bits) == vb.map(f64::to_bits)
-                && mna.to_bits() == mnb.to_bits()
-                && mxa.to_bits() == mxb.to_bits()
-                && sa.to_bits() == sb.to_bits()
-                && ta == tb
-        }
-        _ => a == b,
-    }
 }

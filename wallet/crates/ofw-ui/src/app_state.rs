@@ -37,7 +37,7 @@ impl App {
         SecureView {
             focus: is_secure_focus(&self.snapshot),
             widgets: self.build.secure_widgets.clone(),
-            locked: self.build.locked,
+            locked: self.snapshot.locked,
         }
     }
 
@@ -58,7 +58,7 @@ impl App {
     /// snapshot holds only a window root, every clipboard write drops, and no input reaches a
     /// widget. The next build that is not ambiguous ends the lock.
     pub fn is_locked(&self) -> bool {
-        self.build.locked
+        self.snapshot.locked
     }
 
     /// `focus` returns the currently focused [`NodeId`], if any.

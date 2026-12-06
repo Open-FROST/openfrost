@@ -41,6 +41,7 @@ fn two_lists_snapshot() -> (A11ySnapshot, NodeId, NodeId, NodeId, NodeId) {
         focus: Some(list_a),
         active_descendant: None,
         events: Vec::new(),
+        locked: false,
     };
     (snap, root_id, list_a, item_a, item_b)
 }

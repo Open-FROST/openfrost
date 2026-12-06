@@ -250,6 +250,7 @@ fn application_window_key_does_not_collide_and_cyclic_dump_terminates() {
         focus: None,
         active_descendant: None,
         events: Vec::new(),
+        locked: false,
     };
     cyclic.nodes[0].children.push(btn_id);
     assert!(cyclic.dump().contains("Loop"));

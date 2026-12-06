@@ -17,15 +17,12 @@ use crate::widget::Widget;
 pub(crate) struct BuildRecord {
     /// These are the ids that tie a widget to a secure field or to a node the seal removed. They
     /// come from the builder's record of who published each node and from the focus stops each
-    /// widget declares. A locked record holds none, because `locked` counts every widget as
-    /// secure.
+    /// widget declares. The record of a locked snapshot holds none, because the lock counts every
+    /// widget as secure.
     pub(crate) secure_widgets: BTreeSet<NodeId>,
     /// This list records which widget published each node of the snapshot. The modal reach and
-    /// `action_target` read it. A locked record holds none.
+    /// `action_target` read it. The record of a locked snapshot holds none.
     pub(crate) publications: Vec<Publication>,
-    /// This flag tells that the build was ambiguous, so the snapshot is locked. No input reaches
-    /// a widget and no clipboard write passes while it holds.
-    pub(crate) locked: bool,
 }
 
 impl BuildRecord {
@@ -66,14 +63,13 @@ pub(crate) fn build_raw_snapshot(
     let record = BuildRecord {
         secure_widgets,
         publications,
-        locked: false,
     };
     (unfocused(revision, root_id, nodes), record)
 }
 
 /// `locked_snapshot` builds the snapshot of an ambiguous build. It holds only the synthetic
-/// window root, named `title`, with no children and no actions. Its record counts every widget as
-/// secure.
+/// window root, named `title`, with no children and no actions, and it says it is locked. Its
+/// record is empty, because the lock already counts every widget as secure.
 fn locked_snapshot(
     id_map: &mut NodeIdMap,
     title: &str,
@@ -81,14 +77,11 @@ fn locked_snapshot(
     revision: u64,
 ) -> (A11ySnapshot, BuildRecord) {
     let id = id_map.window_root_id(&BTreeSet::new());
-    let record = BuildRecord {
+    let snapshot = A11ySnapshot {
         locked: true,
-        ..BuildRecord::default()
+        ..unfocused(revision, id, vec![window(id, title, size)])
     };
-    (
-        unfocused(revision, id, vec![window(id, title, size)]),
-        record,
-    )
+    (snapshot, BuildRecord::default())
 }
 
 /// `window` builds a window root under `id` that covers `size`.
@@ -110,6 +103,7 @@ fn unfocused(revision: u64, root: NodeId, nodes: Vec<A11yNode>) -> A11ySnapshot 
         focus: None,
         active_descendant: None,
         events: Vec::new(),
+        locked: false,
     }
 }
 

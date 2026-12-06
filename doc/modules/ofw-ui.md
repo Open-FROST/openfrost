@@ -151,12 +151,13 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 `access_released.rs`, `access_role.rs`, `access_meta.rs`, `access_state.rs`, `access_action.rs`,
 `access_text.rs`, `access_tree.rs`, `access_builder.rs`, `access_builder_finish.rs`,
 `access_reach.rs`, `access_validate.rs`, `access_relations.rs`, `access_diff.rs`,
-`access_diff_text.rs`, `access_json.rs`, `access_json_event.rs` and `json_writer.rs`) implement
-the schema from section 2 of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
-`access_builder.rs` holds `A11yBuilder`, which also records the widget that publishes each node.
-`access_builder_finish.rs` puts back what `add_leaf` gave each node when the build ends.
-`access_reach.rs` plans the seal. `access_id_alias.rs` resolves an id a widget holds to the id its
-node carries now.
+`access_diff_equal.rs`, `access_diff_text.rs`, `access_json.rs`, `access_json_event.rs` and
+`json_writer.rs`) implement the schema from section 2 of
+[../design/wallet-accessibility.md](../design/wallet-accessibility.md). `access_builder.rs` holds
+`A11yBuilder`, which also records the widget that publishes each node. `access_builder_finish.rs`
+puts back what `add_leaf` gave each node when the build ends. `access_reach.rs` plans the seal.
+`access_id_alias.rs` resolves an id a widget holds to the id its node carries now.
+`access_diff_equal.rs` tells whether a snapshot changed, its lock included.
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. Kinds and names that start with `ofw-ui:` belong to the
@@ -183,15 +184,17 @@ node carries now.
   is also ambiguous when its seal would remove the snapshot root or a `MODAL` node. The duplicate
   node gets a fresh id, so the build stays a valid tree. That check reads the identifier map
   without changing it. `App` publishes no node of an ambiguous build. The locked snapshot holds
-  only the synthetic window root, with the window title, no children and no actions. Focus clears,
-  so a platform layer that keys secure input off the focused node turns it off. Every clipboard
-  write drops while the snapshot before or after an event or update is locked. A pending text or
-  composition event leaves the queue. No key, text, IME, paste, pointer, scroll or menu event
-  reaches a widget. `App::deliver_to` and `App::perform_a11y` refuse. `App` still handles window
-  events itself, such as resize, scale and window focus, and `App::update_root` still runs. The
-  first build that is not ambiguous publishes normally and ends the lock. `App::is_locked` tells
-  whether the window is locked. Two widgets on one key always lock it, so the bug shows at once. A
-  duplicate that lasts keeps the window locked.
+  only the synthetic window root, with the window title, no children and no actions. Focus clears.
+  `A11ySnapshot::locked` is set, so a platform layer keeps secure input on while the lock lasts. A
+  change of that flag alone still publishes a new revision. `A11ySnapshot::to_json` writes
+  `locked` only for a locked snapshot. Every clipboard write drops while the snapshot before or
+  after an event or update is locked. A pending text or composition event leaves the queue. No
+  key, text, IME, paste, pointer, scroll or menu event reaches a widget. `App::deliver_to` and
+  `App::perform_a11y` refuse. `App` still handles window events itself, such as resize, scale and
+  window focus, and `App::update_root` still runs. The first build that is not ambiguous publishes
+  normally and ends the lock. `App::is_locked` tells whether the window is locked. Two widgets on
+  one key always lock it, so the bug shows at once. A duplicate that lasts keeps the window
+  locked.
 - **Seal.** `access_reach.rs` plans the seal once per build. The seal reaches the nodes below a
   secure field, the nodes it owns, and the nodes below and owned by those in turn. An owned id
   missing from the tree ends no walk. A walk never enters an ancestor of its start. It never

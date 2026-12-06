@@ -147,6 +147,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 
 - While the focused node is a `SecureTextField`, `keyDown:` skips `interpretKeyEvents:`, discards
   any active composition, and delivers an `EventBatch` of `Event::Key` and printable `Event::Text`.
+- `effects::is_secure_focus` also holds while the snapshot is locked. `ofw-ui` locks the window
+  after a build that gives one id to two nodes, and the lock clears focus. Keys in a locked window
+  therefore still skip the input method, and secure event input stays on until the lock ends.
+  `App` drops those keys. The host reads `A11ySnapshot::locked`, because every secure check reads
+  a snapshot, often one saved before an event. One flag on the snapshot covers each of them.
 - The space bar sends `Key::Space` and `Event::Text`. `ofw-ui` stops `Key::Space` at the secure
   field like a character key, so no ancestor sees the press or drops the typed space. Every other
   named key reports a control or function-key character and sends no `Event::Text`.
@@ -218,10 +223,12 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - `tests/context_menu.rs`, `tests/menu_opener.rs`, `tests/right_press.rs` and
   `tests/clipboard_guard.rs` verify menu opener gating, right-press lifetimes, paste commands and
   event-time clipboard blocking.
-- `tests/secure_input.rs`, `tests/secure_recovery.rs` and `tests/secure_space.rs` verify
-  level-triggered `SecureInputState` reconciliation, Carbon `OSStatus` retries, nested reconciles,
-  panic recovery, direct key routing on secure fields, the space bar under an ancestor that handles
-  `Key::Space`, `ImeState` debug redaction and frame event draining.
+- `tests/secure_input.rs`, `tests/secure_recovery.rs`, `tests/secure_space.rs` and
+  `tests/secure_lock.rs` verify level-triggered `SecureInputState` reconciliation, Carbon
+  `OSStatus` retries, nested reconciles, panic recovery, direct key routing on secure fields, the
+  space bar under an ancestor that handles `Key::Space`, `ImeState` debug redaction and frame event
+  draining. They also check that a locked window keeps secure input on and keys off the input
+  method, and that plain focus after the lock turns secure input off.
 - The key press tests live in `tests/event_batch.rs`, `tests/key_down_batch.rs`,
   `tests/key_down_sync.rs`, `tests/batch_focus_return.rs`, `tests/key_down_recovery.rs`,
   `tests/key_down_nesting.rs` and `tests/marked_text_epoch.rs`. They pin `keyDown:` batches to

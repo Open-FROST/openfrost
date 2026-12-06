@@ -4,12 +4,12 @@ use ofw_ui::{A11ySnapshot, AppEffect, Cursor, Event, Mods, MouseButton, NodeId, 
 
 use crate::menu::{has_popup_items, translate_menu_spec, MacMenuItem};
 
-/// `is_secure_focus` reports whether the snapshot's focused node is a [`Role::SecureTextField`].
+/// `is_secure_focus` reports whether keys need secure handling: the snapshot's focused node is a
+/// [`Role::SecureTextField`], or the snapshot is locked. A locked window has no focus, but its
+/// keys still skip the input method, and secure event input stays on while the lock lasts.
 pub fn is_secure_focus(snapshot: &A11ySnapshot) -> bool {
-    snapshot
-        .focus
-        .and_then(|id| snapshot.node(id))
-        .is_some_and(|node| node.role == Role::SecureTextField)
+    let focused = snapshot.focus.and_then(|id| snapshot.node(id));
+    snapshot.locked || focused.is_some_and(|node| node.role == Role::SecureTextField)
 }
 
 /// `track_right_down` records the click location of the latest held right-button press.
