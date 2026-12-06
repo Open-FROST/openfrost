@@ -1,7 +1,7 @@
 //! This module normalizes accessibility snapshots, enforces modal isolation and checks action
 //! eligibility for [`crate::App`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap, Role, States,
@@ -63,7 +63,7 @@ fn ensure_window_root(
     {
         return top_level[0];
     }
-    let used: HashSet<NodeId> = nodes.iter().map(|node| node.id).collect();
+    let used: BTreeSet<NodeId> = nodes.iter().map(|node| node.id).collect();
     let win_id = id_map.window_root_id(&used);
     let mut window = A11yNode::new(
         win_id,
@@ -84,12 +84,12 @@ fn ensure_window_root(
 /// container. The published tree then passes its own validator, and each node's active
 /// descendant agrees with the snapshot's.
 fn prune_relations(nodes: &mut [A11yNode]) {
-    let present: HashSet<NodeId> = nodes.iter().map(|n| n.id).collect();
+    let present: BTreeSet<NodeId> = nodes.iter().map(|n| n.id).collect();
     for node in nodes.iter_mut() {
         node.relations.retain(|id| present.contains(&id));
     }
-    let index: HashMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
-    let fixes: Vec<(HashSet<NodeId>, bool)> = nodes
+    let index: BTreeMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
+    let fixes: Vec<(BTreeSet<NodeId>, bool)> = nodes
         .iter()
         .map(|n| {
             let mut above = ancestors(n.id, &index);
@@ -119,7 +119,7 @@ fn apply_modal_isolation(nodes: &mut [A11yNode]) {
         return;
     };
     let (inside, above) = {
-        let index: HashMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
+        let index: BTreeMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
         (owned_subtree(&index, modal_id), ancestors(modal_id, &index))
     };
     for node in nodes.iter_mut() {
@@ -131,7 +131,7 @@ fn apply_modal_isolation(nodes: &mut [A11yNode]) {
             node.states.insert(States::INACCESSIBLE);
         }
     }
-    let hidden: HashSet<NodeId> = nodes
+    let hidden: BTreeSet<NodeId> = nodes
         .iter()
         .filter(|n| n.states.contains(States::INACCESSIBLE))
         .map(|n| n.id)
@@ -179,7 +179,7 @@ pub(crate) fn apply_focus_to_snapshot(snapshot: &mut A11ySnapshot, focus: Option
         })
     });
     snapshot.focus = valid_focus;
-    let index: HashMap<NodeId, &A11yNode> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
+    let index: BTreeMap<NodeId, &A11yNode> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
     snapshot.active_descendant = valid_focus.and_then(|focus_id| eligible_active(focus_id, &index));
     if let Some(id) = valid_focus {
         if let Some(node) = snapshot.nodes.iter_mut().find(|n| n.id == id) {

@@ -1,6 +1,6 @@
 //! This module diffs consecutive accessibility snapshots to emit semantic tree events.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access::{A11yNode, A11ySnapshot};
 use crate::access_diff_text::diff_text;
@@ -59,7 +59,7 @@ fn push_unique(events: &mut Vec<A11yEvent>, explicit: &[A11yEvent], event: A11yE
 fn push_focus_event(
     prev: &A11ySnapshot,
     next: &A11ySnapshot,
-    next_map: &HashMap<NodeId, &A11yNode>,
+    next_map: &BTreeMap<NodeId, &A11yNode>,
     explicit: &[A11yEvent],
     events: &mut Vec<A11yEvent>,
 ) {
@@ -109,13 +109,13 @@ fn push_active_descendant_event(
     }
 }
 
-fn node_map(snapshot: &A11ySnapshot) -> HashMap<NodeId, &A11yNode> {
+fn node_map(snapshot: &A11ySnapshot) -> BTreeMap<NodeId, &A11yNode> {
     snapshot.nodes.iter().map(|node| (node.id, node)).collect()
 }
 
 fn collect_destroyed(
     prev: &A11ySnapshot,
-    next_map: &HashMap<NodeId, &A11yNode>,
+    next_map: &BTreeMap<NodeId, &A11yNode>,
     explicit: &[A11yEvent],
     events: &mut Vec<A11yEvent>,
 ) -> Vec<NodeId> {
@@ -131,7 +131,7 @@ fn collect_destroyed(
 
 fn collect_created(
     next: &A11ySnapshot,
-    prev_map: &HashMap<NodeId, &A11yNode>,
+    prev_map: &BTreeMap<NodeId, &A11yNode>,
     explicit: &[A11yEvent],
     events: &mut Vec<A11yEvent>,
 ) {
@@ -143,8 +143,8 @@ fn collect_created(
 }
 
 type NodeMaps<'a, 'n> = (
-    &'a HashMap<NodeId, &'n A11yNode>,
-    &'a HashMap<NodeId, &'n A11yNode>,
+    &'a BTreeMap<NodeId, &'n A11yNode>,
+    &'a BTreeMap<NodeId, &'n A11yNode>,
 );
 
 fn diff_node(
@@ -210,11 +210,11 @@ fn without_focus(mut states: States) -> States {
 fn surviving_reordered(
     old_children: &[NodeId],
     new_children: &[NodeId],
-    prev_map: &HashMap<NodeId, &A11yNode>,
-    next_map: &HashMap<NodeId, &A11yNode>,
+    prev_map: &BTreeMap<NodeId, &A11yNode>,
+    next_map: &BTreeMap<NodeId, &A11yNode>,
 ) -> bool {
-    let old_set: HashSet<NodeId> = old_children.iter().copied().collect();
-    let new_set: HashSet<NodeId> = new_children.iter().copied().collect();
+    let old_set: BTreeSet<NodeId> = old_children.iter().copied().collect();
+    let new_set: BTreeSet<NodeId> = new_children.iter().copied().collect();
     let moved_out = old_children
         .iter()
         .any(|id| next_map.contains_key(id) && !new_set.contains(id));

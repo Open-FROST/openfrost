@@ -1,7 +1,7 @@
 //! This module keeps what the user types into a secure field out of every snapshot and pending
 //! event that [`crate::App`] publishes.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access::{A11yEvent, A11yNode, A11ySnapshot, NodeId, Role};
 use crate::access_relations::owned_subtree;
@@ -27,9 +27,9 @@ pub(crate) fn seal_secure_fields(nodes: &mut Vec<A11yNode>) {
 
 /// `sealed_nodes` lists the nodes the secure fields hide. These are the nodes below each field,
 /// the nodes it owns, and the nodes below and owned by those in turn.
-fn sealed_nodes(nodes: &[A11yNode]) -> HashSet<NodeId> {
-    let index: HashMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
-    let mut sealed = HashSet::new();
+fn sealed_nodes(nodes: &[A11yNode]) -> BTreeSet<NodeId> {
+    let index: BTreeMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
+    let mut sealed = BTreeSet::new();
     for field in nodes.iter().filter(|n| n.role == Role::SecureTextField) {
         let mut hidden = owned_subtree(&index, field.id);
         hidden.remove(&field.id);
