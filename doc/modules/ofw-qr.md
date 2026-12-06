@@ -224,6 +224,10 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 - **Scale-1 noise and heavy blur.** Five-point voting activates only at module sizes of `1.8`
   pixels or larger, and 3x3 despeckle can erase 1-pixel modules after a failed primary pass. Severe
   blur or contrast below the adaptive threshold can miss finders.
+- **Active band cap.** `FinderStore` keeps at most 128 active candidates in its sliding row band.
+  With 128 or more finder-like shapes alive in one band of rows, later hits can evict a real
+  finder before its count reaches 2. A QR code in those rows then fails to read. A hostile screen
+  can hide a code this way, much like omitting the code completely.
 - **No wiping or randomness.** The crate holds no secret and wipes no buffers. Callers never place
   backup words or private keys into QR codes.
 
