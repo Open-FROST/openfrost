@@ -199,6 +199,27 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `App::set_root` and `App::update_root` lay out and publish the rebuilt tree, and return the
   effects its widgets queued. `App::handle` and `App::perform_a11y` return effects the same way.
 
+## Widgets
+
+`widgets/table.rs` and its private submodules (`paint.rs`, `input.rs`, `nav.rs`, `a11y.rs` and
+`a11y_actions.rs`) implement `Table` over a `TableModel` trait.
+
+- `Table` paints a sticky header row with a sort arrow and only the body rows inside the viewport
+  clip.
+- Every header title and cell string runs through `display_safe` and `ellipsize` inside its own
+  device-pixel clip rectangle.
+- Clicking a sortable header toggles ascending and descending order, and dragging a header edge
+  resizes the column down to `min_width`.
+- Pointer clicks, `Cmd`-click and `Shift`-click select, toggle and extend row ranges, and selected
+  rows keep their durable `row_key` identity across sorts.
+- Arrow keys, `PageUp`, `PageDown`, `Home` and `End` move or extend the selection, `Enter`
+  activates, and `Menu` or `Shift+F10` opens the context menu.
+- `Table::build_a11y` publishes full logical counts, `ColumnHeader` sort states, `Cell` header
+  links, `SetInfo`, `active_descendant`, durable row `NodeId` values and lightweight offscreen row
+  proxies.
+- `Table::perform_a11y` scrolls offscreen rows into the viewport on `ScrollTo` and runs header and
+  row actions.
+
 ## Tests
 
 - `theme.rs` verifies every documented relative luminance and all ten WCAG contrast ratios.
@@ -228,3 +249,6 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `tests/pointer_capture.rs` covers how a capture ends, at the release of its own button or the
   held button of a drag, at an explicit release, when the window loses focus or when a resize
   drops its widget.
+- `tests/table.rs` covers 10,000-row cell virtualization, hostile RTL label containment, header
+  sorting, `min_width` resize clamping, pointer and keyboard selection, activation, context menus
+  and table accessibility.

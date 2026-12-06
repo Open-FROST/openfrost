@@ -104,7 +104,7 @@ These docs are for developers who work on this repository's code.
 - [modules/ofw-secret.md](modules/ofw-secret.md) describes the wallet's buffer for secrets and its
   limits.
 - [modules/ofw-ui.md](modules/ofw-ui.md) describes the wallet's headless widget core, layout,
-  events, focus, theme and accessibility tree.
+  events, focus, theme, widgets and accessibility tree.
 
 ## Repository
 
