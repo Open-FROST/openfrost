@@ -4,6 +4,7 @@
 //! 2,953 bytes and 7,089 numeric digits).
 
 use ofw_qr::qr::{EcLevel, QrCode, QrEncodeError, QUIET_ZONE};
+use ofw_qr::ur::{UrEncoder, UrType};
 
 #[test]
 fn version_40_l_capacity_boundaries() {
@@ -75,4 +76,37 @@ fn out_of_bounds_is_light_and_debug_omits_payload() {
     assert!(dbg.contains("size"));
     assert!(!dbg.contains("SENSITIVE"));
     assert!(!dbg.contains("modules"));
+}
+
+#[test]
+fn animation_keeps_one_size_when_min_version_fits_longest_part() {
+    let mut enc = UrEncoder::new(UrType::FrostEnvelope, &[b'A'; 35], 19).unwrap();
+    let parts: Vec<String> = (0..10).map(|_| enc.next_part()).collect();
+    // min_version is a floor: part 1 (90 chars) fits version 4-M, while part 10 (91 chars) grows.
+    assert_eq!(
+        QrCode::encode(parts[0].as_bytes(), EcLevel::M, 4)
+            .unwrap()
+            .version(),
+        4
+    );
+    assert_eq!(
+        QrCode::encode(parts[9].as_bytes(), EcLevel::M, 4)
+            .unwrap()
+            .version(),
+        5
+    );
+    let fixed_version = parts
+        .iter()
+        .map(|part| {
+            QrCode::encode(part.as_bytes(), EcLevel::M, 1)
+                .unwrap()
+                .version()
+        })
+        .max()
+        .unwrap();
+    assert_eq!(fixed_version, 5);
+    for part in &parts {
+        let code = QrCode::encode(part.as_bytes(), EcLevel::M, fixed_version).unwrap();
+        assert_eq!(code.version(), fixed_version);
+    }
 }

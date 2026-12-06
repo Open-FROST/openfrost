@@ -5,7 +5,9 @@
 //! 1. Pick one segment mode, using numeric for digits, alphanumeric for the 45-character set, or
 //!    byte mode otherwise. Upper-case UR parts fit alphanumeric mode.
 //! 2. Pick the smallest version from `min_version` through 40 that fits the header and data.
-//!    Append the terminator, zero-bit alignment and alternating `0xEC` and `0x11` pad bytes.
+//!    Because `min_version` is a floor, an animation caller keeps one size by passing the version
+//!    that its longest part requires. Append the terminator, zero-bit alignment and alternating
+//!    `0xEC` and `0x11` pad bytes.
 //! 3. Split data codewords into blocks per ISO/IEC 18004 Table 9, compute Reed-Solomon parity over
 //!    GF(256) with polynomial `0x11D` and interleave all codewords.
 //! 4. Place finder, separator, alignment, timing, dark, format and version patterns, then fill
@@ -91,6 +93,9 @@ impl fmt::Debug for QrCode {
 
 impl QrCode {
     /// Encodes `data` into the smallest QR code from `min_version` upward at `ec_level`.
+    ///
+    /// `min_version` is a lower bound. To keep every frame of a UR animation one size, pass the
+    /// version that the longest part in the animation requires.
     pub fn encode(
         data: &[u8],
         ec_level: EcLevel,

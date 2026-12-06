@@ -99,7 +99,8 @@ versions 1 (`21x21`) through 40 (`177x177`) and all four error-correction levels
   empty slices. `pick_version` refuses `min_version` outside `1..=40` (`QrEncodeError::BadVersion`)
   and picks the smallest version up to 40 that fits (`QrEncodeError::TooLong`). Padding appends up
   to 4 terminator zero bits, aligns to a byte boundary and alternates `0xEC` and `0x11` bytes.
-  Passing one `min_version` for an animation keeps every frame the same size.
+  `min_version` acts as a floor, because growing `seqNum` values lengthen later UR parts. A caller
+  keeps every animation frame one size by passing the version that its longest part requires.
 - **Error correction (`gf.rs`, `rs.rs`, `interleave.rs`, `tables.rs`).** Field arithmetic runs over
   GF(256) with primitive polynomial `0x11D` using compile-time log and doubled antilog tables.
   `tables.rs` holds ISO/IEC 18004:2015 Table 9 block splits and Annex E Table E.1 alignment

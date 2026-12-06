@@ -20,9 +20,10 @@
 //! # Flow
 //!
 //! A sender wraps one payload in a [`ur::UrEncoder`] and calls [`ur::UrEncoder::next_part`] for
-//! each animation step. The sender encodes each uppercase UR part into a [`qr::QrCode`] with one
-//! fixed `min_version` so every frame keeps one size. The caller draws the module grid with a
-//! quiet zone around all four edges. A receiver wraps each camera plane in [`scan::Frame`], calls
+//! each animation step. Because larger `seqNum` values lengthen later UR parts, `min_version` acts
+//! as a lower bound on symbol size. To keep every animation frame one size, a caller passes the
+//! version that its longest planned part requires. The caller draws the module grid with a quiet
+//! zone around all four edges. A receiver wraps each camera plane in [`scan::Frame`], calls
 //! [`scan::read`] and feeds each payload into [`ur::UrDecoder`] until [`ur::Received::Complete`]
 //! arrives.
 //!
