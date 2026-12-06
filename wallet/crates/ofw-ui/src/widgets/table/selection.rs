@@ -10,6 +10,7 @@ use super::Table;
 pub(super) const MAX_SELECTED_PROXIES: usize = 64;
 const LINEAR_SCAN_THRESHOLD: usize = 64;
 
+#[derive(Default)]
 pub(super) struct SelectionState {
     reconciled_rev: u64,
     selected: BTreeMap<u64, usize>,
@@ -27,11 +28,8 @@ impl SelectionState {
         });
         SelectionState {
             reconciled_rev: model.revision(),
-            selected: BTreeMap::new(),
-            selected_rows: BTreeSet::new(),
-            selected_proxies: Vec::new(),
             active,
-            anchor: None,
+            ..SelectionState::default()
         }
     }
 
@@ -45,10 +43,6 @@ impl SelectionState {
         self.selected_proxies.clear();
         self.active = None;
         self.anchor = None;
-    }
-
-    fn last_selected_row(&self) -> Option<usize> {
-        self.selected_rows.iter().next_back().copied()
     }
 
     fn refresh_proxies(&mut self) {
@@ -73,8 +67,12 @@ impl Table {
     /// [`TableModel::row_for_key`] calls or one scan of the model above 64 selected keys.
     pub fn selected(&self) -> Vec<usize> {
         let _ = self.reconcile_model();
-        let state = self.selection.borrow();
-        state.selected_rows.iter().copied().collect()
+        self.selection
+            .borrow()
+            .selected_rows
+            .iter()
+            .copied()
+            .collect()
     }
 
     /// `selected_keys` returns the live durable row keys currently selected in the model.
@@ -158,8 +156,9 @@ impl Table {
     }
 
     fn reconcile_active_and_anchor(&self, state: &mut SelectionState, total: usize) {
-        let prev_anchor = state.anchor;
-        state.anchor = prev_anchor.and_then(|rr| self.resolve_row_ref(rr, &state.selected, total));
+        state.anchor = state
+            .anchor
+            .and_then(|rr| self.resolve_row_ref(rr, &state.selected, total));
         // When the active key disappears, keep the active row at the clamped index so the focus
         // mark shows the replacement row before any activation key runs.
         state.active = match state.active {
@@ -201,16 +200,14 @@ impl Table {
     }
 
     pub(super) fn resolved_active_row(&self) -> Option<usize> {
-        let total = self.model.rows();
-        if total == 0 {
-            return None;
-        }
+        let last = self.model.rows().checked_sub(1)?;
         let active = self.selection.borrow().active;
-        Some(active.map_or(0, |rr| rr.row.min(total - 1)))
+        Some(active.map_or(0, |rr| rr.row.min(last)))
     }
 
     pub(super) fn set_active_row(&mut self, row: usize) {
         self.selection.borrow_mut().active = self.row_ref_at(row);
+        self.rev_active_in_view.set(None);
     }
 
     pub(super) fn set_active_and_anchor(&mut self, row: usize) {
@@ -218,6 +215,7 @@ impl Table {
         let mut state = self.selection.borrow_mut();
         state.active = rr;
         state.anchor = rr;
+        self.rev_active_in_view.set(None);
     }
 
     pub(super) fn select_only(&mut self, row: usize) {
@@ -230,6 +228,7 @@ impl Table {
         state.refresh_proxies();
         state.active = Some(rr);
         state.anchor = Some(rr);
+        self.rev_active_in_view.set(None);
     }
 
     pub(super) fn toggle_row_selection(&mut self, row: usize) {
@@ -240,7 +239,8 @@ impl Table {
         if let Some(old_row) = state.selected.remove(&rr.key) {
             state.selected_rows.remove(&old_row);
             if state.anchor.is_some_and(|a| a.key == rr.key) {
-                state.anchor = state.last_selected_row().and_then(|r| self.row_ref_at(r));
+                let last = state.selected_rows.iter().next_back().copied();
+                state.anchor = last.and_then(|r| self.row_ref_at(r));
             }
         } else {
             state.insert_row(rr.key, rr.row);
@@ -248,6 +248,7 @@ impl Table {
         }
         state.active = Some(rr);
         state.refresh_proxies();
+        self.rev_active_in_view.set(None);
     }
 
     pub(super) fn extend_selection_to(&mut self, row: usize, additive: bool) {
@@ -269,6 +270,7 @@ impl Table {
         state.anchor = anchor_ref;
         state.active = active_ref;
         state.refresh_proxies();
+        self.rev_active_in_view.set(None);
     }
 
     fn current_anchor_row(&self, fallback: usize, last: usize) -> usize {

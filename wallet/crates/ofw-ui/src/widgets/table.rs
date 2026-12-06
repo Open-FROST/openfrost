@@ -201,9 +201,7 @@ impl Widget for Table {
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         let prev_geom = (self.size, self.header_height, self.row_height);
-        let active_in_view = self
-            .resolved_active_row()
-            .is_some_and(|row| self.is_row_pos_in_view(row));
+        let active_in_view = self.active_in_view_before_layout();
         let top_row = self.scroll.row;
         self.header_height = (cx.line_height(TextStyle::Strong) + HEADER_VERTICAL_PAD)
             .ceil()
@@ -213,7 +211,6 @@ impl Widget for Table {
             .max(MIN_TARGET_SIZE);
         self.size = Size::new(non_neg(max.w), non_neg(max.h));
         self.shrink_columns_to_fit();
-        let _ = self.reconcile_model();
         self.apply_layout_scroll(prev_geom, active_in_view, top_row);
         self.last_layout_sort = self.sort;
         self.last_layout_rev = self.model.revision();

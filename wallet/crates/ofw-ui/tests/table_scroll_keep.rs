@@ -7,11 +7,12 @@ use std::rc::Rc;
 use common::TestButton;
 use ofw_ui::widgets::table::{Table, TableModel};
 use ofw_ui::{
-    A11yAction, A11yResult, App, Column as FlexColumn, Event, Key, Mods, NodeId, Point, Size, Theme,
+    A11yAction, A11yResult, App, Column as FlexColumn, Event, Key, Mods, MouseButton, NodeId,
+    Point, Size, Theme,
 };
 use table_support::{
-    focus_table_body, key_press, make_app, row_node_at, sample_columns, table_node, SharedTable,
-    TestModel, VIEWPORT,
+    focus_table_body, key_press, make_app, mouse_down, move_pointer, row_node_at, sample_columns,
+    table_node, SharedTable, TestModel, VIEWPORT,
 };
 
 struct CountRowsModel(usize);
@@ -56,7 +57,7 @@ impl TableModel for ShiftingModel {
         }
     }
     fn cell(&self, row: usize, col: usize) -> String {
-        format!("{row}:{col}")
+        format!("{row}:{col}:{}", self.rev.get())
     }
     fn sort(&mut self, _col: usize, _ascending: bool) {}
 }
@@ -171,4 +172,108 @@ fn model_revision_scrolls_active_only_when_previously_in_view() {
     rev.set(2);
     let _ = app.update_root(|_, _| ());
     assert_eq!(tbl.borrow().scroll_offset(), kept);
+}
+
+fn assert_row_in_view(app: &App, row: usize) {
+    let snap = app.a11y_snapshot();
+    let node = row_node_at(&snap, row);
+    let clip = node.clip.expect("body clip");
+    assert!(
+        node.bounds.y >= clip.y && node.bounds.bottom() <= clip.bottom(),
+        "row {row} bounds {:?} outside clip {:?}",
+        node.bounds,
+        clip
+    );
+}
+
+fn shifting_app() -> (App, Rc<RefCell<Table>>, Rc<Cell<u64>>) {
+    let (offset, rev) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let model = ShiftingModel {
+        offset,
+        rev: rev.clone(),
+    };
+    let (app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+    (app, tbl, rev)
+}
+
+fn focus_row_4_at_top(app: &mut App) {
+    focus_table_body(app);
+    for _ in 0..4 {
+        app.handle(key_press(Key::Down, Mods::NONE));
+    }
+}
+
+#[test]
+fn revision_bump_with_resize_keeps_previously_visible_active_row_in_view() {
+    let (mut app, tbl, rev) = shifting_app();
+    focus_row_4_at_top(&mut app);
+    assert_eq!(tbl.borrow().scroll_offset(), 0.0);
+    assert_row_in_view(&app, 4);
+
+    rev.set(1);
+    app.resize(Size::new(VIEWPORT.w, 90.0), 1.0);
+    assert_row_in_view(&app, 4);
+}
+
+fn wheel_by(app: &mut App, dy: f32) {
+    app.handle(Event::Scroll {
+        dx: 0.0,
+        dy,
+        at: Point::new(40.0, 80.0),
+    });
+}
+
+#[test]
+fn stale_offscreen_reconcile_clears_when_active_row_moves_into_view() {
+    let (mut app, tbl, rev) = shifting_app();
+    let rh = tbl.borrow().row_height();
+    wheel_by(&mut app, rh * 10.0);
+    // Reconcile while active row 0 is off-screen, then move row 4 into view.
+    rev.set(1);
+    move_pointer(&mut app, 40.0, 80.0);
+    focus_table_body(&mut app);
+    app.handle(key_press(Key::Home, Mods::NONE));
+    for _ in 0..4 {
+        app.handle(key_press(Key::Down, Mods::NONE));
+    }
+    assert_row_in_view(&app, 4);
+
+    app.set_theme(Theme::light().with_text_scale(1.5));
+    assert_row_in_view(&app, 4);
+}
+
+#[test]
+fn revision_bump_with_text_scale_keeps_previously_visible_active_row_in_view() {
+    let (mut app, tbl, rev) = shifting_app();
+    focus_row_4_at_top(&mut app);
+    assert_eq!(tbl.borrow().scroll_offset(), 0.0);
+    assert_row_in_view(&app, 4);
+
+    rev.set(1);
+    app.set_theme(Theme::light().with_text_scale(1.5));
+    assert_row_in_view(&app, 4);
+}
+
+#[test]
+fn click_and_a11y_scroll_clear_stale_offscreen_reconcile() {
+    let (mut app, tbl, rev) = shifting_app();
+    let (hh, rh) = (tbl.borrow().header_height(), tbl.borrow().row_height());
+    wheel_by(&mut app, rh * 10.0);
+    rev.set(1);
+    move_pointer(&mut app, 40.0, 80.0);
+    let click_pt = Point::new(40.0, hh + rh * 4.5);
+    app.handle(mouse_down(click_pt, MouseButton::Left, Mods::NONE));
+    assert_row_in_view(&app, 14);
+    app.set_theme(Theme::light().with_text_scale(1.5));
+    assert_row_in_view(&app, 14);
+
+    app.set_theme(Theme::light());
+    wheel_by(&mut app, -rh * 14.0);
+    rev.set(2);
+    move_pointer(&mut app, 40.0, 80.0);
+    let tid = table_node(&app.a11y_snapshot()).id;
+    let res = app.perform_a11y(tid, A11yAction::ScrollToRow(4), None).0;
+    assert_eq!(res, A11yResult::Handled);
+    app.set_theme(Theme::light().with_text_scale(1.5));
+    assert_row_in_view(&app, 4);
 }

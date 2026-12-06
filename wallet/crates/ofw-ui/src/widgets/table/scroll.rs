@@ -123,6 +123,7 @@ impl Table {
             self.scroll
         };
         self.scroll = next.clamp_to(max);
+        self.rev_active_in_view.set(None);
     }
 
     pub(super) fn hit_body_row_at(&self, y: f32) -> Option<usize> {
@@ -140,13 +141,21 @@ impl Table {
             .filter(|&row| row < self.model.rows())
     }
 
+    pub(super) fn active_in_view_before_layout(&self) -> bool {
+        let _ = self.reconcile_model();
+        if let Some(in_view) = self.rev_active_in_view.take() {
+            return in_view;
+        }
+        self.resolved_active_row()
+            .is_some_and(|row| self.is_row_pos_in_view(row))
+    }
+
     pub(super) fn apply_layout_scroll(
         &mut self,
         prev_geom: (Size, f32, f32),
         active_in_view: bool,
         top_row: usize,
     ) {
-        let rev_in_view = self.rev_active_in_view.take();
         let sort_changed = self.sort != self.last_layout_sort;
         let row_h_changed = prev_geom.2.to_bits() != self.row_height.to_bits();
         let size_changed =
@@ -159,8 +168,7 @@ impl Table {
             };
         }
         self.scroll = self.scroll.clamp_to(self.max_scroll());
-        let keep_active = rev_in_view.unwrap_or(active_in_view);
-        if sort_changed || ((row_h_changed || size_changed || rev_changed) && keep_active) {
+        if sort_changed || ((row_h_changed || size_changed || rev_changed) && active_in_view) {
             self.scroll_active_into_view();
         }
     }
