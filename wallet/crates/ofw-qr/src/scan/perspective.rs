@@ -1,13 +1,9 @@
 //! 2D perspective homography in `f64` and bounded QR module grid sampling.
 
 use super::binarize::BinaryImage;
+use super::budget::ReadBudget;
 
 const MIN_DET: f64 = 1e-12;
-
-/// Maximum full grids sampled during one `scan::read` call across both passes.
-pub(crate) const MAX_FULL_GRIDS_PER_READ: usize = 24;
-/// Maximum homography point projections during one `scan::read` call across both passes.
-pub(crate) const MAX_SAMPLE_POINTS_PER_READ: usize = 1_000_000;
 
 const MAJORITY_OFFSETS: [(f64, f64); 5] = [
     (0.0, 0.0),
@@ -16,50 +12,6 @@ const MAJORITY_OFFSETS: [(f64, f64); 5] = [
     (-0.22, 0.22),
     (0.22, 0.22),
 ];
-
-/// Shared per-call sampling budget enforced across both primary and despeckle passes.
-pub(crate) struct ReadBudget {
-    full_grids: usize,
-    sample_points: usize,
-    exhausted: bool,
-}
-
-impl ReadBudget {
-    pub(crate) fn new() -> Self {
-        Self {
-            full_grids: 0,
-            sample_points: 0,
-            exhausted: false,
-        }
-    }
-
-    pub(crate) fn exhausted(&self) -> bool {
-        self.exhausted
-    }
-
-    pub(crate) fn take_point(&mut self) -> bool {
-        if self.sample_points >= MAX_SAMPLE_POINTS_PER_READ {
-            self.exhausted = true;
-            return false;
-        }
-        self.sample_points += 1;
-        true
-    }
-
-    pub(crate) fn take_grid(&mut self) -> bool {
-        if self.full_grids >= MAX_FULL_GRIDS_PER_READ {
-            self.exhausted = true;
-            return false;
-        }
-        self.full_grids += 1;
-        true
-    }
-
-    #[cfg(test)]
-    pub(crate) fn stats(&self) -> (usize, usize, bool) {
-        (self.full_grids, self.sample_points, self.exhausted)
-    }
-}
 
 /// A 2D point in continuous module or pixel coordinates.
 #[derive(Debug, Clone, Copy)]

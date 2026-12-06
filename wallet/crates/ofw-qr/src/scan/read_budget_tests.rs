@@ -1,7 +1,11 @@
-//! Unit tests verifying header pre-checks and per-call full-grid and sample-point budgets.
+//! Unit tests verifying header pre-checks and the per-call grid, point and alignment budgets.
 
-use super::perspective::{MAX_FULL_GRIDS_PER_READ, MAX_SAMPLE_POINTS_PER_READ};
-use super::{read, Frame, LAST_FULL_GRIDS, LAST_READ_BUDGET_HIT, LAST_SAMPLE_POINTS};
+use super::budget::{
+    MAX_ALIGN_PIXELS_PER_READ, MAX_FULL_GRIDS_PER_READ, MAX_SAMPLE_POINTS_PER_READ,
+};
+use super::{
+    read, Frame, LAST_ALIGN_PIXELS, LAST_FULL_GRIDS, LAST_READ_BUDGET_HIT, LAST_SAMPLE_POINTS,
+};
 use crate::qr::{EcLevel, QrCode, QUIET_ZONE};
 use std::cell::Cell;
 
@@ -31,6 +35,33 @@ fn draw_alignment(buf: &mut [u8], width: usize, ox: usize, oy: usize, scale: usi
             }
         }
     }
+}
+
+/// A 10-pixel checkerboard with a 4x4 grid of scale-10 finders on light pads. Every alignment
+/// window then meets a dark run every 20 pixels, and the format modules sample the checkerboard.
+fn checkerboard_finder_frame() -> (usize, Vec<u8>) {
+    const CELL: usize = 10;
+    let side = 1_200usize;
+    let mut buf: Vec<u8> = (0..side * side)
+        .map(|i| {
+            let (x, y) = (i % side, i / side);
+            if (x / CELL + y / CELL).is_multiple_of(2) {
+                0
+            } else {
+                255
+            }
+        })
+        .collect();
+    for gy in 0..4usize {
+        for gx in 0..4usize {
+            let (ox, oy) = (60 + gx * 300, 60 + gy * 300);
+            for y in oy - CELL..oy + 8 * CELL {
+                buf[y * side + ox - CELL..y * side + ox + 8 * CELL].fill(255);
+            }
+            draw_finder(&mut buf, side, ox, oy, CELL);
+        }
+    }
+    (side, buf)
 }
 
 fn render_corrupted_qr(code: &QrCode, scale: usize) -> (usize, Vec<u8>) {
@@ -134,4 +165,12 @@ fn sample_point_budget_stops_corrupted_v40_codes() {
         MAX_SAMPLE_POINTS_PER_READ
     );
     assert!(LAST_FULL_GRIDS.with(Cell::get) < MAX_FULL_GRIDS_PER_READ);
+}
+
+#[test]
+fn alignment_budget_stops_checkerboard_searches() {
+    let (side, buf) = checkerboard_finder_frame();
+    let frame = Frame::new(&buf, side, side, side).unwrap();
+    assert!(read(&frame).is_empty());
+    assert_eq!(LAST_ALIGN_PIXELS.with(Cell::get), MAX_ALIGN_PIXELS_PER_READ);
 }

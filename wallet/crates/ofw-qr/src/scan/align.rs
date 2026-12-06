@@ -1,12 +1,14 @@
 //! Bounded local search for the bottom-right alignment pattern of QR versions 2 through 40.
 
 use super::binarize::BinaryImage;
+use super::budget::ReadBudget;
 use super::perspective::Point;
 use super::triples::FinderTriple;
 
 const MAX_ALIGN_RADIUS: usize = 128;
 const SEARCH_RADII_MULT: [f64; 3] = [3.0, 7.0, 14.0];
 const MIN_TEMPLATE_MATCHES: u8 = 20;
+const TEMPLATE_MODULES: usize = 25;
 
 #[derive(Clone, Copy)]
 struct AlignBasis {
@@ -28,6 +30,19 @@ fn runs_agree(r1: usize, r2: usize, r3: usize, exp_mod: f64) -> bool {
         return false;
     }
     r1.max(r2).max(r3) <= r1.min(r2).min(r3) * 2 + 1
+}
+
+fn walk_max_len(exp_mod: f64) -> usize {
+    ((exp_mod * 2.3).ceil() as usize).max(3)
+}
+
+/// Upper bound on the pixels one candidate hit reads: two cross-checks of four walks, each walk
+/// reading at most `max_len + 2` pixels, two wall pixels each, then the 5x5 template.
+fn hit_cost(exp_mod: f64) -> usize {
+    let walk = walk_max_len(exp_mod).saturating_add(2);
+    walk.saturating_mul(8)
+        .saturating_add(4)
+        .saturating_add(TEMPLATE_MODULES)
 }
 
 fn walk(
@@ -75,7 +90,7 @@ fn cross_check_align(
     vertical: bool,
     exp_mod: f64,
 ) -> Option<f64> {
-    let max_len = ((exp_mod * 2.3).ceil() as usize).max(3);
+    let max_len = walk_max_len(exp_mod);
     let s = start as isize;
     let (up_c, p) = walk(img, s, fixed, -1, vertical, true, max_len)?;
     let (r1, p) = walk(img, p, fixed, -1, vertical, false, max_len)?;
@@ -147,6 +162,7 @@ fn scan_window_row(
     x_span: (usize, usize),
     basis: AlignBasis,
     best: &mut Option<(f64, Point)>,
+    budget: &mut ReadBudget,
 ) {
     let (mut r1, mut r2, mut r3) = (0usize, 0usize, 0usize);
     let (mut cur_dark, mut cur_len) = (img.is_dark(x_span.0, y), 0usize);
@@ -158,6 +174,9 @@ fn scan_window_row(
         }
         // A dark pixel ending a light run completes dark(r1) light(r2) dark(r3) light(cur_len) dark.
         if !cur_dark && r1 > 0 && r2 > 0 && r3 > 0 {
+            if !budget.take_align(hit_cost(basis.exp_mod)) {
+                return;
+            }
             if let Some(pt) = check_align_hit(img, x, y, [r2, r3, cur_len], basis) {
                 let d = pt.dist_sq(basis.est);
                 if best.is_none_or(|(bd, _)| d < bd) {
@@ -170,7 +189,12 @@ fn scan_window_row(
     }
 }
 
-fn search_window(img: &BinaryImage, basis: AlignBasis, radius: usize) -> Option<Point> {
+fn search_window(
+    img: &BinaryImage,
+    basis: AlignBasis,
+    radius: usize,
+    budget: &mut ReadBudget,
+) -> Option<Point> {
     if !basis.est.is_finite() || basis.est.x < 0.0 || basis.est.y < 0.0 {
         return None;
     }
@@ -185,7 +209,11 @@ fn search_window(img: &BinaryImage, basis: AlignBasis, radius: usize) -> Option<
     }
     let mut best: Option<(f64, Point)> = None;
     for y in y0..y1 {
-        scan_window_row(img, y, (x0, x1), basis, &mut best);
+        // Charge each row before reading it, so a refused budget stops the search at once.
+        if !budget.take_align(x1 - x0) {
+            break;
+        }
+        scan_window_row(img, y, (x0, x1), basis, &mut best, budget);
     }
     best.map(|(_, pt)| pt)
 }
@@ -209,10 +237,13 @@ fn build_basis(triple: &FinderTriple, dim: usize) -> AlignBasis {
 }
 
 /// Searches bounded windows around the predicted bottom-right alignment pattern for `dim >= 25`.
+/// Every row and every candidate hit draws on `budget`. Once that budget runs out, the search
+/// returns its best point so far, and later searches find nothing.
 pub(crate) fn find_alignment(
     img: &BinaryImage,
     triple: &FinderTriple,
     dim: usize,
+    budget: &mut ReadBudget,
 ) -> Option<Point> {
     if dim < 25 {
         return None;
@@ -223,7 +254,7 @@ pub(crate) fn find_alignment(
     }
     for mult in SEARCH_RADII_MULT {
         let radius = ((triple.raw_mod * mult).ceil() as usize).clamp(4, MAX_ALIGN_RADIUS);
-        if let Some(found) = search_window(img, basis, radius) {
+        if let Some(found) = search_window(img, basis, radius, budget) {
             return Some(found);
         }
     }

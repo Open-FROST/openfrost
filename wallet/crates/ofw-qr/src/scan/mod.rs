@@ -16,7 +16,7 @@
 //!    whose module sizes agree within 50 percent and try at most 24 per pass. Order corners by
 //!    cross product.
 //! 6. Snap the estimated dimension to `4v + 17`, then locate the bottom-right alignment pattern
-//!    with parallelogram fallback. Build an `f64` homography and pre-check the 30 format modules
+//!    within a per-call budget of 2,000,000 pixel reads, with parallelogram fallback. Build an `f64` homography and pre-check the 30 format modules
 //!    (plus 36 version modules for versions 7+) in both orientations before sampling a full grid.
 //!    Enforce per-call caps of 24 full grids and 1,000,000 projected points across both passes.
 //!    Remove a decoded triple's three finders from the pool so later attempts skip consumed
@@ -38,6 +38,7 @@
 
 mod align;
 mod binarize;
+mod budget;
 mod finder;
 mod finder_store;
 mod frame;
@@ -52,8 +53,9 @@ use std::cell::Cell;
 
 use crate::qr::tables::symbol_size;
 use binarize::BinaryImage;
+use budget::ReadBudget;
 use grid_decode::HeaderCheck;
-use perspective::{Perspective, Point, ReadBudget};
+use perspective::{Perspective, Point};
 use triples::FinderTriple;
 
 #[cfg(test)]
@@ -73,6 +75,7 @@ thread_local! {
     static LAST_FULL_GRIDS: Cell<usize> = const { Cell::new(0) };
     static LAST_SAMPLE_POINTS: Cell<usize> = const { Cell::new(0) };
     static LAST_READ_BUDGET_HIT: Cell<bool> = const { Cell::new(false) };
+    static LAST_ALIGN_PIXELS: Cell<usize> = const { Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -81,6 +84,7 @@ fn record_read_stats(budget: &ReadBudget) {
     LAST_FULL_GRIDS.with(|c| c.set(grids));
     LAST_SAMPLE_POINTS.with(|c| c.set(points));
     LAST_READ_BUDGET_HIT.with(|c| c.set(hit));
+    LAST_ALIGN_PIXELS.with(|c| c.set(budget.align_pixels()));
 }
 
 enum ModeOutcome {
@@ -194,7 +198,7 @@ fn try_triple(
             return None;
         }
         let dim = symbol_size(version);
-        if let Some(aligned) = align::find_alignment(img, triple, dim) {
+        if let Some(aligned) = align::find_alignment(img, triple, dim, budget) {
             if let Some(xf) = build_transform(triple, dim, Some(aligned)) {
                 if let Some(payload) =
                     try_decode_transform(img, &xf, dim, version, triple.raw_mod, budget)

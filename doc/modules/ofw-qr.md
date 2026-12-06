@@ -166,9 +166,11 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    also checks the neighbor version.
 6. **Alignment and sampling (`align.rs`, `perspective.rs`, `mod.rs`).** For versions 2 through 40,
    the reader searches around the predicted bottom-right alignment at radii `3`, `7` and `14`
-   modules. Each window radius clamps to `4..=128` pixels. Alignment hits pass 1:1:1 bordered run checks, V/H
-   cross-checks and a 5x5 grid-axis template check matching at least 20 of 25 modules.
-   `Perspective::quad_to_quad` builds one 3x3 `f64` homography and falls back to a parallelogram
+   modules. Each window radius clamps to `4..=128` pixels. Alignment hits pass 1:1:1 bordered run
+   checks, V/H cross-checks and a 5x5 grid-axis template check matching at least 20 of 25 modules.
+   Alignment searches in one `scan::read` call share a budget of 2,000,000 pixel reads. Each
+   window row and each candidate hit draws on that budget before any read. Once the budget runs
+   out, later triples use the parallelogram corner. `Perspective::quad_to_quad` builds one 3x3 `f64` homography and falls back to a parallelogram
    corner when alignment misses or fails. It refuses singular (`|det| < 1e-12`) or non-finite
    transforms and any out-of-frame sample. Before sampling a full grid, the reader checks the 30
    format modules in both orientations. For versions 7 and up, it also checks the 36 version
@@ -213,6 +215,7 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 | Finder, pool and triple caps | 128 active, 256 stored, 48 pool, 48 / 24 triples per pass | Each `scan_binary` pass caps active candidates, retained candidates, triple pairing and decode attempts separately. |
 | Scan grid and point budgets | 24 full grids, 1,000,000 points per `scan::read` | One shared budget spans both primary and despeckle passes of `scan::read` and returns decoded payloads once reached. |
 | Alignment search radius | 4 to 128 pixels | This clamp bounds local windows across three module multiples (`3`, `7`, `14`). |
+| Alignment pixel budget | 2,000,000 reads per `scan::read` | One shared budget spans both passes, so a hostile frame can't force an alignment search on every attempt. |
 | `scan::MAX_CODES_PER_FRAME` | 4 payloads | This cap bounds distinct decoded payloads returned from one frame. |
 
 ### Residual
@@ -275,8 +278,9 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   frames. Integration suites test scales 1 through 8, 900-character UR codes, non-tight strides,
   1080p and 4K frames and version 40 at scale 2. They also test noise with pixel flips, low
   contrast, gradients, 3x3 blur, rotations, fractional-scale rotated renders, mild keystone and
-  mirroring. Refusal and starvation suites test blank frames, decoy floods, zero-heavy look-alikes,
-  multi-code rows, deduplication, hostile v40 decoys and the 4-payload cap.
+  mirroring. Refusal and starvation suites test blank frames, decoy floods, open-corner
+  look-alikes, zero-heavy look-alikes, multi-code rows, deduplication, hostile v40 decoys and the
+  4-payload cap. Budget tests run a checkerboard frame that uses up the alignment budget.
 - **End-to-end tests (`tests/end_to_end.rs`).** These tests encode 5,000-byte `ur:frost-envelope`
   (fragment cap 200) and `ur:crypto-psbt` (fragment cap 400) payloads as level-L QR animations with
   one `min_version`. They render each frame at scale 3 with deterministic noise, drop every fourth
