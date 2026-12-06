@@ -72,31 +72,39 @@ impl Widget for RoleField {
     }
 }
 
+fn queue_secret(queued: &SharedFx) {
+    queued
+        .borrow_mut()
+        .push(AppEffect::Clipboard(SECRET.into()));
+}
+
+fn writes_clipboard(effects: &[AppEffect]) -> bool {
+    effects
+        .iter()
+        .any(|fx| matches!(fx, AppEffect::Clipboard(_)))
+}
+
+fn role_of(app: &App, id: NodeId) -> Option<Role> {
+    app.a11y_snapshot().node(id).map(|n| n.role)
+}
+
 #[test]
 fn secure_field_retired_and_aliased_in_one_update_cannot_queue_clipboard() {
     let (plain, _, _) = RoleField::new(Role::TextField);
     let (sec, role, queued) = RoleField::new(Role::SecureTextField);
     let (plain_id, raw) = (plain.id, sec.id);
-    let mut app = App::new(
-        Box::new(Column::new().push(plain).push(sec)),
-        Theme::light(),
-    );
+    let mut app = App::new(root_of(vec![plain, sec]), Theme::light());
     assert!(app.set_focus(Some(plain_id)).0);
-    let before = app.a11y_snapshot();
-    assert!(before
-        .node(raw)
-        .is_some_and(|n| n.role == Role::SecureTextField));
+    assert_eq!(role_of(&app, raw), Some(Role::SecureTextField));
 
     let fx = app.update_root(|_, id_map| {
         assert!(id_map.retire(raw));
         *role.borrow_mut() = Role::TextField;
-        queued
-            .borrow_mut()
-            .push(AppEffect::Clipboard(SECRET.into()));
+        queue_secret(&queued);
     });
     assert_eq!(app.focus(), Some(plain_id));
-    assert!(app.a11y_snapshot().node(raw).is_none());
-    assert!(!fx.iter().any(|e| matches!(e, AppEffect::Clipboard(_))));
+    assert_eq!(role_of(&app, raw), None);
+    assert!(!writes_clipboard(&fx));
 }
 
 fn root_of(fields: Vec<RoleField>) -> Box<dyn Widget> {
@@ -119,20 +127,12 @@ fn keyed_secure_field_rebuilt_plain_on_its_alias_cannot_queue_clipboard() {
     let _ = app.set_root(root_of(vec![plain(), secure()]));
     let alias = app.id_for_key(key);
     assert_ne!(alias, raw);
-    assert!(app
-        .a11y_snapshot()
-        .node(alias)
-        .is_some_and(|n| n.role == Role::SecureTextField));
+    assert_eq!(role_of(&app, alias), Some(Role::SecureTextField));
 
     // A rebuild through the key gives a plain field the alias as its own id.
     let (rebuilt, _, queued) = RoleField::at(alias, Role::TextField);
-    queued
-        .borrow_mut()
-        .push(AppEffect::Clipboard(SECRET.into()));
+    queue_secret(&queued);
     let fx = app.set_root(root_of(vec![plain(), rebuilt]));
-    assert!(app
-        .a11y_snapshot()
-        .node(alias)
-        .is_some_and(|n| n.role == Role::TextField));
-    assert!(!fx.iter().any(|e| matches!(e, AppEffect::Clipboard(_))));
+    assert_eq!(role_of(&app, alias), Some(Role::TextField));
+    assert!(!writes_clipboard(&fx));
 }
