@@ -18,6 +18,8 @@ pub struct ProbeHost {
     pub secure: SecureInputState,
     /// This hook runs once at the end of the next dispatch.
     pub nested: Option<Nested>,
+    /// This count records each call that discards the native input context's marked text.
+    pub discards: usize,
 }
 
 impl ProbeHost {
@@ -36,6 +38,7 @@ impl ProbeHost {
             ime: ImeState::new(),
             secure,
             nested: None,
+            discards: 0,
         }
     }
 
@@ -79,6 +82,9 @@ impl TextInputHost for ProbeHost {
         let (handled, effects) = self.app.deliver_to(id, ev);
         self.settle(effects);
         handled
+    }
+    fn discard_input_context(&mut self) {
+        self.discards += 1;
     }
 }
 

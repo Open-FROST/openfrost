@@ -173,6 +173,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - Cut, Copy, Select All and Settings send `⌘X`, `⌘C`, `⌘A` and `⌘,` as `Event::Key`, while Edit
   Paste sends `Event::Paste` when the pasteboard holds text. Every Edit menu command commits active
   marked text first, matching `unmarkText`.
+- The commit and the Edit command go out as one `EventBatch` from the focused node. A commit that
+  moves focus, turns the field secure, changes marked text or runs a nested `keyDown:` stops the
+  command, even when focus comes back. A composition that focus left behind ends the press, and
+  its owner gets an empty `Event::ImePreedit`. `discardMarkedText` runs for the composition the
+  press committed, but never while a newer composition is active.
 - `translate_menu_spec` maps every caller `MenuSpec` entry in `AppEffect::ShowMenu` to
   `MenuAction::Context(id)`, never to Quit, Hide or any other `StandardAction`.
 - Choosing a context menu item invokes `contextMenuItemChosen:` on `OFWMenuTarget`, delivers
@@ -227,5 +232,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs` and `tests/ime_ranges.rs` verify
   composition ownership, preedit cancellation, Edit-menu commits, UTF-16 scalar expansion, range
   queries, hit-testing, NUL preservation and `U+F700` filtering.
+- `tests/edit_command_batch.rs` verifies that a commit which turns the field secure, moves focus
+  away and back or starts a nested composition stops the Edit command. It also covers the input
+  context discard and a stale composition at the press.
 - Unit tests in `objc.rs`, `cg.rs` and `view.rs` verify `NSString` embedded NUL round-trips, panic
   catching, sRGB blitting and `acceptsFirstMouse:` returning `NO`.

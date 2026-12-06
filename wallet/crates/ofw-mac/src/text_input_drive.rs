@@ -175,25 +175,37 @@ pub fn drive_ime_unmark_text(host: &mut impl ImeDriverHost) {
     drive_ime_batch(host, EventBatch::plain(origin, events));
 }
 
-/// `drive_ime_menu_bar_command` commits marked text for Edit commands and dispatches the command.
+/// `drive_ime_menu_bar_command` dispatches a menu bar command. An Edit command first commits marked
+/// text, and the commit and the command go out as one batch.
 pub fn drive_ime_menu_bar_command(
     host: &mut impl ImeDriverHost,
     command_id: u32,
     clipboard_text: Option<String>,
 ) {
-    let origin = host.focus();
+    let command = menu_command_event(command_id, clipboard_text);
     if is_edit_menu_command(command_id) {
-        let had_marked = host.with_ime(|ime| ime.has_marked_text());
-        drive_ime_unmark_text(host);
-        if had_marked {
-            host.reconcile_secure_input();
-            host.discard_input_context();
-        }
+        drive_edit_command(host, command);
+    } else if let Some(ev) = command {
+        let _ = host.dispatch(ev);
     }
-    if let Some(ev) = menu_command_event(command_id, clipboard_text) {
-        if host.focus() == origin {
-            let _ = host.dispatch(ev);
-        }
+}
+
+/// `drive_edit_command` delivers the commit of any marked text and then `command` as one batch, so
+/// a commit that changes the batch mark stops the command. A composition that focus left behind
+/// ends the press instead. The native input context drops its marked text only for the composition
+/// this press committed, and never while a newer composition is active.
+fn drive_edit_command(host: &mut impl ImeDriverHost, command: Option<Event>) {
+    if drive_ime_sync_focus(host) {
+        return;
+    }
+    let snap = host.snapshot();
+    let mut events = host.with_ime(|ime| ime.unmark_text(&snap));
+    let committed = events.iter().any(|ev| matches!(ev, Event::ImeCommit(_)));
+    events.extend(command);
+    drive_ime_batch(host, EventBatch::new(snap.focus, events));
+    if committed && !host.with_ime(|ime| ime.has_marked_text()) {
+        host.reconcile_secure_input();
+        host.discard_input_context();
     }
 }
 
