@@ -80,13 +80,18 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 
 ## Text
 
-- `text_input.rs`, `text_input_batch.rs`, `text_input_drive.rs`, `text_input_query.rs` and
-  `text_input_utf16.rs` hold the platform-free `ImeState` machine, batch delivery, snapshot queries
-  and UTF-16 converters.
+- `text_input.rs`, `text_input_batch.rs`, `text_input_drive.rs`, `text_input_key_down.rs`,
+  `text_input_query.rs` and `text_input_utf16.rs` hold the platform-free `ImeState` machine, batch
+  delivery, the `keyDown:` bracket, snapshot queries and UTF-16 converters.
 - `text_input_mac.rs` and `text_input_ns.rs` attach the `NSTextInputClient` protocol to `OFWView`.
 - `keyDown:` routes `⌘X`, `⌘C`, `⌘V` and `⌘A` through the Edit menu path and calls
-  `interpretKeyEvents:` without holding a state borrow. Only `begin_key_down` and the end of
-  `keyDown:` reset key-down tracking.
+  `interpretKeyEvents:` without holding a state borrow. Only `begin_key_down` and the end of the
+  outermost `keyDown:` reset key-down tracking.
+- `drive_ime_key_down` brackets each `keyDown:`. A `keyDown:` that starts inside another one, such
+  as from a nested run loop, pins its own focus. When it ends, the outer `keyDown:` keeps its origin
+  and turns aborted, so its later callbacks, batches and finish deliver nothing. The bracket keeps
+  the outer origin on the stack, and the key press runs inside its own panic catcher, so a caught
+  panic still restores that origin.
 - A panic caught during a `keyDown:` aborts that key press and keeps its origin, so its later
   callbacks and its finish deliver nothing. A panic caught outside a key press resets key-down
   tracking.
@@ -95,9 +100,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `SecureTextField`, `ofw-mac` drops every later event of that `keyDown:`. `EventBatch` also skips
   `Event::Text` after a handled `Event::Key`. `ImeState::insert_text` emits nothing while focus
   rests on a `SecureTextField`.
-- An `EventBatch` stops after any dispatch that changes `App::focus_changes`, aborts the key press
-  or discards a composition. Focus that leaves the origin and comes back within one dispatch
-  therefore still ends the batch. IME batches and secure direct batches follow the same rule.
+- An `EventBatch` stops after any dispatch that changes `App::focus_changes`, aborts the key press,
+  discards a composition or runs a nested `keyDown:`. Focus that leaves the origin and comes back
+  within one dispatch therefore still ends the batch. IME batches and secure direct batches follow
+  the same rule.
 - Before `begin_key_down` records the origin, `drive_ime_begin_key_down` syncs `ImeState` with the
   published snapshot. A composition that focus left behind ends first, and its owner gets an empty
   `Event::ImePreedit`.
@@ -206,11 +212,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   panic recovery, direct key routing on secure fields, the space bar under an ancestor that handles
   `Key::Space`, `ImeState` debug redaction and frame event draining.
 - `tests/event_batch.rs`, `tests/key_down_batch.rs`, `tests/key_down_sync.rs`,
-  `tests/batch_focus_return.rs` and `tests/key_down_recovery.rs` verify focus-pinned `keyDown:`
-  batches across callbacks and `sync_focus_state`, role transitions to `SecureTextField`, stale
-  compositions at the start of a key press, batches that stop when focus leaves and returns, panic
-  recovery inside a key press, and `Key` suppression of trailing `Text`. `tests/common` holds the
-  shared `Probe` widget and `ProbeHost`.
+  `tests/batch_focus_return.rs`, `tests/key_down_recovery.rs` and `tests/key_down_nesting.rs`
+  verify focus-pinned `keyDown:` batches across callbacks and `sync_focus_state`, role transitions
+  to `SecureTextField`, stale compositions at the start of a key press, batches that stop when focus
+  leaves and returns, panic recovery inside a key press, nested key presses, and `Key` suppression
+  of trailing `Text`. `tests/common` holds the shared `Probe` widget and `ProbeHost`.
 - `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs` and `tests/ime_ranges.rs` verify
   composition ownership, preedit cancellation, Edit-menu commits, UTF-16 scalar expansion, range
   queries, hit-testing, NUL preservation and `U+F700` filtering.

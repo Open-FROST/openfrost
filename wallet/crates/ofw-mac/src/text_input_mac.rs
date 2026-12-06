@@ -137,8 +137,9 @@ extern "C" fn on_key_down(this: Id, _cmd: Sel, event: Id) {
         if this.is_null() || event.is_null() {
             return;
         }
-        run_key_down(this, event);
-        app_ime::reset_key_down();
+        // The press runs inside its own catcher, so a caught panic still ends the `keyDown:` and
+        // hands an interrupted outer `keyDown:` its origin back.
+        app_ime::key_down(|| catch_app_panic((), || run_key_down(this, event)));
     });
 }
 

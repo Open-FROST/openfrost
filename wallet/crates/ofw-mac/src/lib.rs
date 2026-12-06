@@ -18,6 +18,7 @@ pub mod secure;
 pub mod text_input;
 mod text_input_batch;
 mod text_input_drive;
+mod text_input_key_down;
 mod text_input_query;
 mod text_input_utf16;
 

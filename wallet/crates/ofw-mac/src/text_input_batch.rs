@@ -122,7 +122,7 @@ pub fn drive_batch(host: &mut impl TextInputHost, batch: EventBatch) {
 }
 
 /// `drive_ime_batch` delivers `batch` through `host`. The batch also stops after a dispatch that
-/// aborts the key press or discards a composition.
+/// aborts the key press, discards a composition or runs a nested key press.
 pub fn drive_ime_batch(host: &mut impl ImeDriverHost, batch: EventBatch) {
     batch.deliver(host, |h| (h.focus_changes(), h.with_ime(|ime| ime.epoch)));
 }
@@ -167,8 +167,8 @@ impl ImeState {
         self.pending_insert = None;
     }
 
-    /// `advance_epoch` marks a change that ends every event batch in flight. A key press abort and
-    /// a discarded composition each advance the epoch.
+    /// `advance_epoch` marks a change that ends every event batch in flight. A key press abort, a
+    /// discarded composition and the start of a nested key press each advance the epoch.
     pub(crate) fn advance_epoch(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
     }

@@ -18,6 +18,7 @@ pub use crate::text_input_drive::{
     drive_ime_unmark_text, drive_insert_text, drive_menu_bar_command, drive_set_marked_text,
     drive_sync_focus, drive_unmark_text,
 };
+pub use crate::text_input_key_down::drive_ime_key_down;
 use crate::text_input_query::clamp_replacement_range;
 pub use crate::text_input_query::{
     character_index_from_snapshot, first_rect_from_snapshot, marked_range_from_snapshot,
