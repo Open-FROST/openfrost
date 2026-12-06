@@ -127,6 +127,16 @@ impl Widget for Wrap {
     }
 }
 
+/// `button` builds a focusable button under `id` that a user can press.
+pub fn button(id: NodeId) -> Script {
+    script(move |b| {
+        let mut button = node(id, Role::Button, b);
+        button.states = States::FOCUSABLE;
+        button.actions.press = true;
+        Some(b.add_leaf(button))
+    })
+}
+
 /// `secure` builds a focusable secure field node under `id` that owns `owns`.
 pub fn secure(id: NodeId, owns: &[NodeId], b: &A11yBuilder) -> A11yNode {
     let mut field = node(id, Role::SecureTextField, b);

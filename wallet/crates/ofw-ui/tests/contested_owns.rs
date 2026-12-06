@@ -6,17 +6,11 @@ mod script_support;
 
 use ofw_ui::{A11yAction, A11yResult, App, Column, Event, Handled, NodeId, Role, States, Theme};
 use publisher_support::node;
-use script_support::script;
+use script_support::{button, script};
 
 #[test]
 fn modal_that_owns_a_popup_on_a_background_buttons_id_keeps_the_button_out() {
     let (taken, dialog) = (NodeId::next(), NodeId::next());
-    let button = script(move |b| {
-        let mut button = node(taken, Role::Button, b);
-        button.states = States::FOCUSABLE;
-        button.actions.press = true;
-        Some(b.add_leaf(button))
-    });
     let host = script(move |b| {
         let mut modal = node(dialog, Role::Dialog, b);
         modal.states = States::MODAL;
@@ -26,7 +20,7 @@ fn modal_that_owns_a_popup_on_a_background_buttons_id_keeps_the_button_out() {
         Some(id)
     });
     let mut app = App::new(
-        Box::new(Column::new().push(button).push(host)),
+        Box::new(Column::new().push(button(taken)).push(host)),
         Theme::light(),
     );
     let snap = app.a11y_snapshot();

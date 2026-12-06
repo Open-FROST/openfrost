@@ -86,7 +86,7 @@ impl<'i, 'n> Reach<'i, 'n> {
         shells: &BTreeSet<NodeId>,
     ) {
         for &field in fields {
-            self.walk(field, false);
+            self.walk(field);
         }
         loop {
             let touched = |ids: &Vec<NodeId>| {
@@ -98,21 +98,19 @@ impl<'i, 'n> Reach<'i, 'n> {
                 return;
             }
             for id in hit.into_iter().flatten() {
-                if shells.contains(&id) {
-                    self.hidden.insert(id);
-                } else {
-                    self.walk(id, true);
+                // Each node of a secure contest leaves, but a shell's own contest hides only it.
+                self.hidden.insert(id);
+                if !shells.contains(&id) {
+                    self.walk(id);
                 }
             }
             pending = rest;
         }
     }
 
-    /// `walk` hides what the seal reaches from `start`, and `start` itself when it `leaves`.
-    fn walk(&mut self, start: NodeId, leaves: bool) {
-        if leaves {
-            self.hidden.insert(start);
-        }
+    /// `walk` hides what the seal reaches from `start`. A walk that runs back into `start`
+    /// doesn't hide it, since a field never hides itself.
+    fn walk(&mut self, start: NodeId) {
         let mut own = BTreeSet::new();
         let seen = if self.shared {
             &mut self.reached

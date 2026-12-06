@@ -76,7 +76,9 @@ impl<'a> A11yBuilder<'a> {
     /// returns or unwinds. A container that catches a child's panic around this call therefore
     /// still publishes its own later nodes, in their own place. A container may catch a child's
     /// panic only around this call. `with_origin`, `with_clip` and `with_node` put back their state
-    /// only when `f` returns, so a panic caught inside one of them leaves that state behind.
+    /// only when `f` returns. A panic caught around one of them, or around a direct `build_a11y`
+    /// call, therefore leaves that state behind. A panic caught inside their `f`, around this call,
+    /// leaves nothing behind.
     pub fn build_child(&mut self, child: &dyn Widget) -> Option<NodeId> {
         let scope = ChildScope::enter(self, child.id());
         child.build_a11y(scope.builder)
@@ -129,8 +131,9 @@ impl<'a> A11yBuilder<'a> {
     /// nodes of such a contest apart. A contest is secure when one of its nodes is a secure field,
     /// or when the seal reaches one of its ids from a secure field or from another secure contest.
     /// Every node of a secure contest leaves the published tree, with the nodes below it and the
-    /// nodes it owns. Roles and relations are read when the build ends, after every `node_mut`
-    /// call.
+    /// nodes it owns. The snapshot root and a modal node stay instead, as a hollow shell, and a
+    /// shell's own contest hides nothing below it. No node owns a contested id once the contests
+    /// are decided. Roles and relations are read when the build ends, after every `node_mut` call.
     pub fn add_leaf(&mut self, mut node: A11yNode) -> NodeId {
         let given = node.id;
         let id = self.assign_id(given);

@@ -209,21 +209,28 @@ fn owner_of_a_stop_its_child_rebuilds_through_the_key_cannot_write() {
     assert_owner_blocked(app, &fx);
 }
 
+fn boxed_owner(
+    id: NodeId,
+    stop: NodeId,
+    queued: &Shared<Vec<AppEffect>>,
+    child: Field,
+) -> Box<dyn Widget> {
+    let queued = queued.clone();
+    Box::new(Owner {
+        id,
+        stop,
+        queued,
+        child,
+    })
+}
+
 #[test]
 fn widget_on_a_retired_keys_new_id_cannot_take_the_owners_stop() {
     let key = A11yKey::widget("pw");
     let mut id_map = NodeIdMap::new();
     let raw = id_map.id_for_key(key.clone());
     let (id, queued, quiet) = (NodeId::next(), shared(Vec::new()), NodeId::next());
-    let owner = |stop| -> Box<dyn Widget> {
-        let (queued, child) = (queued.clone(), field(Slot::Id(raw)));
-        Box::new(Owner {
-            id,
-            stop,
-            queued,
-            child,
-        })
-    };
+    let owner = |stop| boxed_owner(id, stop, &queued, field(Slot::Id(raw)));
     let mut app = App::with_id_map(column(quiet, vec![owner(raw)]), Theme::light(), id_map);
     assert!(app.set_focus(Some(quiet)).0);
     let _ = app.set_root(column(quiet, Vec::new()));

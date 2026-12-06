@@ -10,7 +10,7 @@ use ofw_ui::{
     Widget,
 };
 use publisher_support::{node, queue_secret, writes_clipboard, PART_SIZE};
-use script_support::{script, secure, wrap, Script, Wrap};
+use script_support::{button, script, secure, wrap, Script, Wrap};
 
 /// `window` builds a window node under `id` with `states`.
 fn window(id: NodeId, states: States) -> impl Fn(&ofw_ui::A11yBuilder) -> A11yNode {
@@ -99,12 +99,6 @@ fn plain_contest_inside_a_contested_window_root_keeps_both_nodes() {
 #[test]
 fn modal_dialog_its_own_secure_field_contests_keeps_the_background_out() {
     let (dialog, background) = (NodeId::next(), NodeId::next());
-    let button = script(move |b| {
-        let mut button = node(background, Role::Button, b);
-        button.states = States::FOCUSABLE;
-        button.actions.press = true;
-        Some(b.add_leaf(button))
-    });
     let modal = move |b: &ofw_ui::A11yBuilder| {
         let mut modal = A11yNode::new(dialog, Role::Dialog, "Enter PIN", b.bounds(PART_SIZE));
         modal.states = States::MODAL;
@@ -112,7 +106,7 @@ fn modal_dialog_its_own_secure_field_contests_keeps_the_background_out() {
     };
     let pin = script(move |b| Some(b.add_leaf(secure(dialog, &[], b))));
     let root = Column::new()
-        .push(button)
+        .push(button(background))
         .push(wrap(modal, vec![Box::new(pin)]));
     let mut app = App::new(Box::new(root), Theme::light());
     let snap = app.a11y_snapshot();
