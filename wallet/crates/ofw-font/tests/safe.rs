@@ -36,6 +36,45 @@ fn hidden_characters_become_lozenges() {
 }
 
 #[test]
+fn private_use_characters_from_every_area_become_lozenges() {
+    let samples = [
+        '\u{E000}',
+        '\u{F6D7}',
+        '\u{F8FF}',
+        '\u{F0000}',
+        '\u{FFFFD}',
+        '\u{100000}',
+        '\u{10FFFD}',
+    ];
+    for c in samples {
+        let shown = display_safe(&format!("a{c}b"), 10);
+        assert_eq!(shown, "a◊b", "U+{:04X} shows", u32::from(c));
+    }
+}
+
+#[test]
+fn cyrillic_combining_marks_keep_one_mark_per_character() {
+    for mark in ['\u{2DE0}', '\u{2DFF}', '\u{A69E}', '\u{A69F}'] {
+        let code = u32::from(mark);
+        assert_eq!(
+            display_safe(&format!("a{mark}{mark}x"), 10),
+            format!("a{mark}◊x"),
+            "U+{code:04X} stacks"
+        );
+        assert_eq!(
+            display_safe(&format!("a{mark}b{mark}"), 10),
+            format!("a{mark}b{mark}"),
+            "U+{code:04X} drops"
+        );
+        assert_eq!(
+            display_safe(&format!("{mark}a"), 10),
+            "◊a",
+            "U+{code:04X} leads"
+        );
+    }
+}
+
+#[test]
 fn a_pile_of_combining_marks_keeps_one_mark() {
     assert_eq!(display_safe("e\u{301}\u{301}\u{301}x", 10), "e\u{301}◊◊x");
     assert_eq!(display_safe("e\u{301}a\u{301}", 10), "e\u{301}a\u{301}");

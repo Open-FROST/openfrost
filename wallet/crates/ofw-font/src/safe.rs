@@ -1,7 +1,7 @@
-//! This module makes untrusted text safe to show. A label from a user, a file or the network can
-//! hold anything, and nothing in it may start a new line, hide characters or change their
-//! order. The rule follows the laptop signer's decision 23 in `doc/decisions.md`, with the
-//! bundled font's private combining marks added to its tables.
+//! This module makes untrusted text safe for the screen. A label from a user, a file or the
+//! network can hold any character. Nothing in the label may start a new line, hide characters or
+//! change their order. The rule follows the laptop signer's decision 23 in `doc/decisions.md`,
+//! and adds the private-use areas and Cyrillic combining marks.
 
 use std::ops::RangeInclusive;
 
@@ -47,6 +47,14 @@ const HIDDEN: &[RangeInclusive<char>] = &[
     '\u{A670}'..='\u{A672}',
 ];
 
+/// These characters cannot be shown faithfully. Private-use characters have no agreed meaning,
+/// and a bundled font can draw them as marks with no advance.
+const UNSHOWN: &[RangeInclusive<char>] = &[
+    '\u{E000}'..='\u{F8FF}',
+    '\u{F0000}'..='\u{FFFFD}',
+    '\u{100000}'..='\u{10FFFD}',
+];
+
 /// These are combining marks, which draw over the preceding character.
 const COMBINING: &[RangeInclusive<char>] = &[
     '\u{0300}'..='\u{036F}',
@@ -54,21 +62,22 @@ const COMBINING: &[RangeInclusive<char>] = &[
     '\u{1AB0}'..='\u{1AFF}',
     '\u{1DC0}'..='\u{1DFF}',
     '\u{20D0}'..='\u{20FF}',
-    // Plex maps these private characters to stacked Vietnamese accents with zero advance.
-    '\u{F6D7}'..='\u{F6D8}',
+    '\u{2DE0}'..='\u{2DFF}',
+    '\u{A69E}'..='\u{A69F}',
     '\u{FE20}'..='\u{FE2F}',
 ];
 /// This is how many marks one character keeps, enough for an accent. More stack into a smear
 /// that can cover the text around the character.
 const MAX_MARKS: usize = 1;
 
-/// `display_safe` prepares untrusted text for the screen. It replaces every control character
-/// (C0 and C1, newlines among them) and every hidden or reordering character (U+202A to U+202E,
-/// U+2066 to U+2069, U+200E, U+200F and U+061C among them) with `◊`. A character keeps one mark
-/// from the table of combining marks, and the rest become `◊`, as does a mark at the start. The
-/// text then shows on one line, in the order it came, with nothing hidden. Text longer than
-/// `max_chars` characters is cut to `max_chars` characters, the last of them "…". It reads at
-/// most `max_chars + 1` characters of the text.
+/// `display_safe` prepares untrusted text for the screen. It replaces every control character,
+/// every hidden or reordering character, and every private-use character with `◊`. Controls cover
+/// C0, C1 and newlines, and reordering characters cover U+202A to U+202E, U+2066 to U+2069,
+/// U+200E, U+200F and U+061C. A character keeps one mark from the table of combining marks. Extra
+/// marks on that character and any mark at the start become `◊`. The text then shows on one line
+/// in character order, with nothing hidden. Text longer than `max_chars` characters is cut to
+/// `max_chars` characters, with `…` as the last character. `display_safe` reads at most
+/// `max_chars + 1` characters of the text.
 pub fn display_safe(text: &str, max_chars: usize) -> String {
     let mut shown = String::new();
     // A mark at the start has no character to sit on, so it counts as one mark too many.
@@ -84,8 +93,9 @@ pub fn display_safe(text: &str, max_chars: usize) -> String {
             true => marks + 1,
             false => 0,
         };
-        let hidden = c.is_control() || within(HIDDEN, c) || marks > MAX_MARKS;
-        shown.push(if hidden { LOZENGE } else { c });
+        let replaced =
+            c.is_control() || within(HIDDEN, c) || within(UNSHOWN, c) || marks > MAX_MARKS;
+        shown.push(if replaced { LOZENGE } else { c });
     }
     shown
 }

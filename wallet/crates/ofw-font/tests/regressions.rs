@@ -4,7 +4,7 @@ mod common;
 
 use common::review::*;
 use common::*;
-use ofw_font::{display_safe, layout_line, wrap, Font, FontError, GlyphCache, Path};
+use ofw_font::{display_safe, layout_line, wrap, Font, FontError, GlyphCache, GlyphId, Path};
 
 #[test]
 fn scaled_offsets_use_axis_lengths() {
@@ -44,23 +44,31 @@ fn conflicting_offset_flags_use_unscaled_offsets() {
 }
 
 #[test]
-fn plex_private_marks_obey_the_combining_limit() {
+fn zero_advance_characters_never_stack_or_lead() {
     for bytes in [ofw_font::REGULAR, ofw_font::SEMIBOLD] {
         let font = Font::parse(bytes).unwrap();
-        for (mark, id) in [('\u{F6D7}', 1016), ('\u{F6D8}', 1018)] {
-            assert_eq!(font.glyph(mark).0, id);
-            assert_eq!(font.advance(font.glyph(mark)), 0.0);
-            assert_eq!(display_safe(&format!("{mark}abc"), 255), "◊abc");
-            assert_eq!(
-                display_safe(&format!("a{mark}{mark}"), 255),
-                format!("a{mark}◊")
+        let mut zero_advance = 0;
+        for c in '\u{0}'..='\u{10FFFF}' {
+            let id = font.glyph(c);
+            if id == GlyphId::NOTDEF || font.advance(id) != 0.0 {
+                continue;
+            }
+            zero_advance += 1;
+            let code = u32::from(c);
+            let lead = display_safe(&format!("{c}a"), 16);
+            assert!(lead.starts_with('◊'), "U+{code:04X} leads: {lead:?}");
+            let pair = display_safe(&format!("a{c}{c}"), 16);
+            assert!(
+                pair.matches(c).count() <= 1,
+                "U+{code:04X} stacks: {pair:?}"
             );
-            assert_eq!(display_safe(&format!("a\u{301}{mark}"), 255), "a\u{301}◊");
-            let pile = format!("a{}", mark.to_string().repeat(250));
-            let shown = display_safe(&pile, 255);
-            assert_eq!(shown.matches(mark).count(), 1);
-            assert_eq!(shown.matches('◊').count(), 249);
+            let mixed = display_safe(&format!("a\u{0301}{c}"), 16);
+            assert!(
+                mixed.ends_with('◊'),
+                "U+{code:04X} follows a mark: {mixed:?}"
+            );
         }
+        assert!(zero_advance > 0);
     }
 }
 
