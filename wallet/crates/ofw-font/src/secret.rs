@@ -29,10 +29,11 @@ pub const MAX_SECRET_PX: f32 = 512.0;
 /// between each pair take at most 215 bytes.
 pub const MAX_SECRET_BYTES: usize = 1024;
 
-/// Each glyph of a run takes one byte for its place in the alphabet and four for its pen position.
-const GLYPH: usize = 5;
-/// After its glyphs, a run keeps its width in four bytes.
-const WIDTH: usize = 4;
+/// Each glyph of a run takes one byte for its place in the alphabet and one `f32` for its pen
+/// position.
+const GLYPH: usize = 1 + WIDTH;
+/// After its glyphs, a run keeps its width as one `f32`.
+const WIDTH: usize = std::mem::size_of::<f32>();
 
 /// `SecretTextError` says why the secret path refused a request. It holds no part of the text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -232,10 +233,10 @@ impl fmt::Debug for SecretRun<'_> {
     }
 }
 
-/// `read_f32` reads a little-endian `f32` from the first four of `bytes`.
+/// `read_f32` reads a little-endian `f32` from the first [`WIDTH`] bytes of `bytes`.
 fn read_f32(bytes: &[u8]) -> f32 {
-    let mut word = [0; 4];
-    word.copy_from_slice(&bytes[..4]);
+    let mut word = [0; WIDTH];
+    word.copy_from_slice(&bytes[..WIDTH]);
     f32::from_le_bytes(word)
 }
 
