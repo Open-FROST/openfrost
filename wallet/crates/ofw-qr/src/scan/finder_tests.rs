@@ -158,3 +158,33 @@ fn retiring_finders_draw_on_the_cross_check_budget() {
     assert_eq!(LAST_EVICTIONS.with(Cell::get), 0);
     assert!(LAST_BUDGET_HIT.with(Cell::get));
 }
+
+#[test]
+fn store_counts_each_entry_it_visits() {
+    // 64 pixels give two buckets plus the bucket for large modules, so every lookup walks every
+    // active entry. Hits 2 pixels apart never merge at module size 1.
+    let mut store = FinderStore::new(64);
+    let hit = |i: usize| Hit {
+        x: (2 * (i % 30) + 1) as f64,
+        y: (4 * (i / 30) + 1) as f64,
+        mod_x: 1.0,
+        mod_y: 1.0,
+        diag_ok: true,
+    };
+    for i in 0..MAX_ACTIVE_CANDIDATES {
+        store.push(&hit(i), 0);
+    }
+    // The i-th lookup walks the i entries before it.
+    let lookups = MAX_ACTIVE_CANDIDATES * (MAX_ACTIVE_CANDIDATES - 1) / 2;
+    assert_eq!(store.take_work(), lookups);
+
+    // A full band: the lookup (128), the stale scan (128), the weakest-entry scan (128) and the
+    // rebuild of 3 bucket heads and 127 entries. A count-1 candidate leaves without a store scan.
+    store.push(&hit(MAX_ACTIVE_CANDIDATES), 0);
+    assert_eq!(store.take_work(), 3 * MAX_ACTIVE_CANDIDATES + 3 + 127);
+    assert_eq!(store.evictions, 1);
+
+    // Retiring every entry: the stale scan, the partition and the rebuild of 3 empty heads.
+    store.retire_stale(100);
+    assert_eq!(store.take_work(), 2 * MAX_ACTIVE_CANDIDATES + 3);
+}

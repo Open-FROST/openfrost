@@ -291,10 +291,12 @@ mod tests {
     #[test]
     fn oversized_input_fails_before_the_mode_scan() {
         MODE_SCANS.with(|c| c.set(0));
-        assert_eq!(
-            pick_version(&vec![b'Z'; 16 << 20], EcLevel::L, 1),
-            Err(QrEncodeError::TooLong)
-        );
+        for len in [7_090usize, 16 << 20] {
+            assert_eq!(
+                pick_version(&vec![b'Z'; len], EcLevel::L, 1),
+                Err(QrEncodeError::TooLong)
+            );
+        }
         assert_eq!(MODE_SCANS.with(std::cell::Cell::get), 0);
         assert_eq!(
             pick_version(&vec![b'9'; 7_089], EcLevel::L, 1),

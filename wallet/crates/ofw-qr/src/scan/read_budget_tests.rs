@@ -64,20 +64,19 @@ fn checkerboard_finder_frame() -> (usize, Vec<u8>) {
     (side, buf)
 }
 
-/// Vertical stripes 2 pixels wide with three scale-10 finders on light pads. The finders form one
-/// version-5 triple, and its alignment windows meet a dark run every 4 pixels. Those runs are too
-/// thin for 10-pixel modules, so no alignment check reads a pixel past the row.
-fn striped_triple_frame() -> (usize, Vec<u8>) {
-    const CELL: usize = 10;
+/// Vertical stripes 2 pixels wide with three finders of `cell` pixels a module on light pads. The
+/// finders form one version-5 triple, and its alignment windows meet a dark run every 4 pixels.
+fn striped_triple_frame(cell: usize) -> (usize, Vec<u8>) {
     let side = 1_200usize;
     let mut buf: Vec<u8> = (0..side * side)
         .map(|i| [0u8, 255][i % side / 2 % 2])
         .collect();
-    for (ox, oy) in [(100usize, 100usize), (400, 100), (100, 400)] {
-        for y in oy - CELL..oy + 8 * CELL {
-            buf[y * side + ox - CELL..y * side + ox + 8 * CELL].fill(255);
+    let far = 100 + 30 * cell;
+    for (ox, oy) in [(100usize, 100usize), (far, 100), (100, far)] {
+        for y in oy - cell..oy + 8 * cell {
+            buf[y * side + ox - cell..y * side + ox + 8 * cell].fill(255);
         }
-        draw_finder(&mut buf, side, ox, oy, CELL);
+        draw_finder(&mut buf, side, ox, oy, cell);
     }
     (side, buf)
 }
@@ -226,14 +225,21 @@ fn sample_point_budget_stops_corrupted_v40_codes() {
 
 #[test]
 fn alignment_budget_charges_only_pixels_read() {
-    let (side, buf) = striped_triple_frame();
-    let frame = Frame::new(&buf, side, side, side).unwrap();
-    assert!(read(&frame).is_empty());
-    let charged = LAST_ALIGN_PIXELS.with(Cell::get);
-    assert!(charged > 0);
-    assert!(charged < MAX_ALIGN_PIXELS_PER_READ / 4, "{charged} charged");
-    assert_eq!(charged, LAST_ALIGN_READS.with(Cell::get));
-    assert!(!LAST_ALIGN_REFUSED.with(Cell::get));
+    // At 10 pixels a module the 2-pixel runs never fit, so no hit reserves its cost. At 2 pixels a
+    // module they fit, so each hit reserves its largest cost and gets back the reads it skipped.
+    for cell in [10usize, 2] {
+        let (side, buf) = striped_triple_frame(cell);
+        let frame = Frame::new(&buf, side, side, side).unwrap();
+        assert!(read(&frame).is_empty(), "cell {cell}");
+        let charged = LAST_ALIGN_PIXELS.with(Cell::get);
+        assert!(charged > 0, "cell {cell}");
+        assert!(
+            charged < MAX_ALIGN_PIXELS_PER_READ / 4,
+            "cell {cell}: {charged}"
+        );
+        assert_eq!(charged, LAST_ALIGN_READS.with(Cell::get), "cell {cell}");
+        assert!(!LAST_ALIGN_REFUSED.with(Cell::get), "cell {cell}");
+    }
 }
 
 #[test]

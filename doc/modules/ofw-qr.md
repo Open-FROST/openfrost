@@ -178,9 +178,9 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    Alignment searches in one `scan::read` call share a budget of 2,000,000 pixel reads. Each
    window row reserves its reads before the reader reads it. A row hit whose runs fit the module
    size reserves its largest possible cost first. The budget then gets back the reads the check
-   didn't make. Once the budget runs out, later triples use the parallelogram corner. `Perspective::quad_to_quad` builds one 3x3
-   `f64` homography and falls back to a parallelogram corner when alignment misses or fails. It
-   refuses singular (`|det| < 1e-12`) or non-finite
+   didn't make. Once the budget runs out, later triples use the parallelogram corner.
+   `Perspective::quad_to_quad` builds one 3x3 `f64` homography and falls back to a parallelogram
+   corner when alignment misses or fails. It refuses singular (`|det| < 1e-12`) or non-finite
    transforms and any out-of-frame sample. Before sampling a full grid, the reader checks the 30
    format modules in both orientations. For versions 7 and up, it also checks the 36 version
    modules. It skips full-grid sampling when neither orientation decodes. Across both scan passes,
@@ -254,8 +254,8 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   modules rank next, so 48 of them can hide a code at any scale. A hostile screen gains nothing
   from this beyond omitting the code.
 - **Decode attempt cap.** Each pass tries at most 24 triples, best geometry first. Ties go to the
-  triple with more hits. Twelve finder shapes in a 4 by 3 lattice give 24 exact right-angle
-  triples. When those shapes are larger than a code's own finders, they take every attempt, and
+  triple with more hits. Twelve finder shapes in a 4 by 3 lattice give at least 24 exact
+  right-angle triples. When those shapes are larger than a code's own finders, they take every attempt, and
   the code fails to read. A hostile screen gains nothing from this beyond omitting the code.
 - **Forged parts of the active message.** A part can copy the active message's type, `seqLen`,
   message length, checksum and fragment length but carry other bytes. The decoder then counts it as
@@ -300,16 +300,18 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   Unit tests check Reed-Solomon correction up to `t` errors and refusal beyond `t`, segment
   parsing, BCH damage, version mismatch and reference matrices. They also check frame validation,
   4K downsampling, flat and gradient binarizing and the cross-check budget on hostile striped
-  frames, eviction floods and retiring floods. Integration suites test scales 1 through 8,
-  900-character UR codes, non-tight strides,
-  1080p and 4K frames and version 40 at scale 2. They also test noise with pixel flips, low
-  contrast, gradients, 3x3 blur, rotations, fractional-scale rotated renders, mild keystone and
-  mirroring. Refusal and starvation suites test blank frames, decoy floods, open-corner
-  look-alikes, zero-heavy look-alikes, multi-code rows, deduplication, hostile v40 decoys and the
-  4-payload cap. Budget tests run a checkerboard frame that uses up the alignment budget and count
-  its real reads. A striped frame checks that alignment searches pay only for pixels read. The
-  tests also read a clean code placed after twelve damaged codes, and a clean version-40 code
-  after three damaged ones. They stop damaged version-40 codes at the point budget.
+  frames, eviction floods and retiring floods. A store test counts each entry visit exactly, and
+  a budget test checks that a refused alignment budget stays refused. Integration suites test
+  scales 1 through 8, 900-character UR codes, non-tight strides, 1080p and 4K frames and version
+  40 at scale 2. They also test noise with pixel flips, low contrast, gradients, 3x3 blur,
+  rotations, fractional-scale rotated renders, mild keystone and mirroring. Refusal and
+  starvation suites test blank frames, decoy floods, open-corner look-alikes, zero-heavy
+  look-alikes, multi-code rows, deduplication, hostile v40 decoys and the 4-payload cap. Budget
+  tests run a checkerboard frame that uses up the alignment budget and count its real reads.
+  Striped frames at 10 and 2 pixels a module check that alignment searches pay only for pixels
+  read. The tests also read a clean code placed after twelve damaged codes, and a clean
+  version-40 code after three damaged ones. They stop damaged version-40 codes at the point
+  budget.
 - **End-to-end tests (`tests/end_to_end.rs`).** These tests encode 5,000-byte `ur:frost-envelope`
   (fragment cap 200) and `ur:crypto-psbt` (fragment cap 400) payloads as level-L QR animations with
   one `min_version`. They render each frame at scale 3 with deterministic noise, drop every fourth

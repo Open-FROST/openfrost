@@ -56,7 +56,7 @@ impl ReadBudget {
         }
     }
 
-    /// Reserves up to `pixels` alignment-search reads before they happen. A refusal ends every
+    /// Reserves `pixels` alignment-search reads before they happen. A refusal ends every
     /// later search in this call, so triples fall back to the parallelogram corner. Sampling
     /// continues, because an alignment search only refines a transform.
     pub(crate) fn take_align(&mut self, pixels: usize) -> bool {
@@ -88,5 +88,21 @@ impl ReadBudget {
     #[cfg(test)]
     pub(crate) fn align_stats(&self) -> (usize, usize, bool) {
         (self.align_pixels, self.align_reads, self.align_refused)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ReadBudget, MAX_ALIGN_PIXELS_PER_READ};
+
+    #[test]
+    fn a_refused_alignment_budget_stays_refused() {
+        let mut budget = ReadBudget::new();
+        assert!(budget.take_align(MAX_ALIGN_PIXELS_PER_READ - 10));
+        assert!(!budget.take_align(20));
+        // A smaller reservation would fit, and a refund would make room, but the refusal holds.
+        assert!(!budget.take_align(5));
+        budget.refund_align(1_000);
+        assert!(!budget.take_align(5));
     }
 }
