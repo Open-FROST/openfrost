@@ -33,7 +33,7 @@ impl Table {
     fn table_root_node(&self, builder: &A11yBuilder) -> A11yNode {
         let mut node = A11yNode::new(self.id, Role::Table, &self.name, builder.bounds(self.size));
         node.states = States::MULTISELECTABLE;
-        if !self.size.is_empty() && self.body_height() > 0.0 {
+        if self.body_visible() {
             node.states.insert(States::FOCUSABLE);
         }
         let status = self.active_status();

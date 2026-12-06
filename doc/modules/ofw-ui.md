@@ -302,13 +302,15 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   capped at 512 characters and unselected off-screen margin rows stay leaf proxies. Sanitized cell
   values cache by row index, row key, column and detail level for the current revision, so
   duplicate keys never share text and an unchanged publish skips re-sanitizing cells.
-  `Table::status` or `"No rows"` for an empty model publishes a named status row.
-  `Table::perform_a11y` handles `ScrollTo` (scrolling the active row into view) and `ScrollToRow`
-  (moving active and anchor to that row) on the table, `Press`, `Increment` and `Decrement` on
-  headers, and `Select`, `Toggle`, `ScrollTo`, `Press` and `ShowMenu` on rows. Row `ScrollTo` moves
-  active and anchor without changing selection, `Press` makes the row active before calling
-  `on_activate` and `ShowMenu` selects an unselected row and makes the target row active, mirroring
-  pointer right-click.
+  `Table::status` or `"No rows"` for an empty model publishes a named status row. When the table's
+  size is empty or its body height is zero, the table publishes only its root and header row, with
+  no data rows and no status row. An action on a row id from an earlier snapshot then returns
+  `Unsupported`. `Table::perform_a11y` handles `ScrollTo` (scrolling the active row into view) and
+  `ScrollToRow` (moving active and anchor to that row) on the table, `Press`, `Increment` and
+  `Decrement` on headers, and `Select`, `Toggle`, `ScrollTo`, `Press` and `ShowMenu` on rows. Row
+  `ScrollTo` moves active and anchor without changing selection, `Press` makes the row active
+  before calling `on_activate` and `ShowMenu` selects an unselected row and makes the target row
+  active, mirroring pointer right-click.
 
 ## Tests
 

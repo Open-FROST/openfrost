@@ -4,7 +4,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ofw_ui::widgets::table::Table;
-use ofw_ui::{A11yAction, A11yResult, A11yValue, App, Key, Mods, Role, SortDirection, States};
+use ofw_ui::{
+    A11yAction, A11yResult, A11yValue, App, Key, Mods, Role, Size, SortDirection, States, Widget,
+};
 use table_support::{
     click_header, focus_table_body, key_press, make_app, row_node_at, sample_columns, table_node,
     TestModel, CMD_MODS, SHIFT_MODS, VIEWPORT,
@@ -194,4 +196,35 @@ fn oversized_cell_text_caps_at_64_kib_with_ellipsis() {
     };
     assert!(text.len() <= 64 * 1024);
     assert!(text.ends_with('…'));
+}
+
+fn row_names(app: &App) -> Vec<String> {
+    let snap = app.a11y_snapshot();
+    let rows = snap.nodes.iter().filter(|n| n.role == Role::Row);
+    rows.map(|n| n.name.clone()).collect()
+}
+
+#[test]
+fn hidden_table_body_publishes_no_rows_and_old_row_ids_do_nothing() {
+    let activated = Rc::new(RefCell::new(Vec::new()));
+    let sink = activated.clone();
+    let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
+    let model = TestModel::generated(20, calls, sorts);
+    let table = Table::new(sample_columns(), Box::new(model))
+        .on_activate(move |row| sink.borrow_mut().push(row));
+    let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
+    let old_row = row_node_at(&app.a11y_snapshot(), 0).id;
+    let header_only = Size::new(VIEWPORT.w, tbl.borrow().header_height());
+
+    for size in [Size::ZERO, header_only] {
+        app.resize(size, 1.0);
+        assert_eq!(row_names(&app), vec!["Column headers"]);
+        let via_app = app.perform_a11y(old_row, A11yAction::Press, None).0;
+        let direct = tbl
+            .borrow_mut()
+            .perform_a11y(old_row, A11yAction::Press, None);
+        assert_eq!(via_app, A11yResult::Unsupported);
+        assert_eq!(direct, A11yResult::Unsupported);
+        assert!(activated.borrow().is_empty());
+    }
 }

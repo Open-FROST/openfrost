@@ -183,6 +183,10 @@ impl Table {
         (self.size.h - self.header_height).max(0.0)
     }
 
+    pub(super) fn body_visible(&self) -> bool {
+        !self.size.is_empty() && self.body_height() > 0.0
+    }
+
     pub(super) fn active_status(&self) -> Option<&str> {
         if let Some(status) = self.status.as_deref() {
             Some(status)
@@ -228,7 +232,7 @@ impl Widget for Table {
     }
 
     fn focusable(&self) -> bool {
-        !self.size.is_empty() && self.body_height() > 0.0
+        self.body_visible()
     }
 
     fn focus_stops(&self) -> Vec<NodeId> {

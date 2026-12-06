@@ -58,8 +58,13 @@ struct RowEmitCx<'a> {
 
 impl Table {
     pub(super) fn emit_rows(&self, b: &mut A11yBuilder, header_ids: &[NodeId]) -> Option<NodeId> {
-        let body_clip = Rect::new(0.0, self.header_height, self.size.w, self.body_height());
         let rev = self.model.revision();
+        // Focus and painting skip a hidden body, so no row or row action reaches a screen reader.
+        if !self.body_visible() {
+            self.a11y_cells.borrow_mut().store(rev, BTreeMap::new());
+            return None;
+        }
+        let body_clip = Rect::new(0.0, self.header_height, self.size.w, self.body_height());
         if let Some(status) = self.active_status() {
             self.a11y_cells.borrow_mut().store(rev, BTreeMap::new());
             b.with_clip(body_clip, |b| self.emit_status_row(b, status));
