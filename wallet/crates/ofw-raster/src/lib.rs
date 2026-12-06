@@ -98,8 +98,6 @@ mod surface;
 mod target;
 #[cfg(test)]
 mod test_target;
-#[cfg(test)]
-mod wiped;
 
 pub use canvas::{Canvas, Color, Rect};
 pub use coverage::Mask;

@@ -44,10 +44,12 @@ length.
 
 ## Test hook
 
-The `drop-hook` feature is for tests only. It adds `Secret::record_on_drop`, `DropHook` and
-`DropSnapshot`, so the tests of another wallet crate can check that the drop of a `Secret` wipes
-the buffer that crate keeps in the `Secret`. `ofw-raster` and `ofw-font` use the hook for their
-coverage buffers and glyph runs.
+The `drop-hook` feature is for tests only. It adds `Secret::record_on_drop`, `DropHook`,
+`DropSnapshot` and the `watch` module (`watch::watch`, `watch::take` and `watch::Wiped`). Other
+wallet crates use `watch` in unit tests to check that a `Secret`'s own drop wipes each buffer they
+hold. `ofw-codec` checks the base64 encoder block. `ofw-http` checks joined credentials, replaced
+`Authorization` values and the request head. `ofw-raster` checks coverage buffers, and `ofw-font`
+checks glyph runs.
 
 - **Snapshot.** The drop wipes the buffer first, and then copies the whole backing slice into the
   hook. A working wipe gives only zeros, so the hook copies no secret.
@@ -60,10 +62,10 @@ coverage buffers and glyph runs.
   `wallet/`, gets the hook. The hook then copies only zeros, but a shipped build must not ask for
   the feature. `check.sh` runs Clippy, the tests and rustdoc with every feature, and those builds
   are never shipped.
-- **Workspaces.** The check covers the wallet's workspace only. Another workspace that takes
-  `ofw-raster` or `ofw-font` by path never builds their dev-dependencies, so the feature stays off
-  unless its own manifest asks for the feature. The fuzz workspace asks for no feature. The
-  signers' workspace needs the same check once it takes either crate.
+- **Workspaces.** The check covers the wallet's workspace only. Another workspace that takes a
+  wallet crate by path skips dev-dependencies, so the feature stays off unless that manifest asks
+  for the feature. The fuzz workspace asks for no feature. The signers' workspace needs the same
+  check once it depends on any wallet crate.
 - **Cost.** With the feature off, `Secret` has no hook field and its drop has no hook code. This
   crate's own unit tests have the hook whatever the feature says.
 
@@ -97,6 +99,8 @@ though never its bytes.
   zeroed buffer starts full and that zero-capacity buffers reject writes. Other unit tests check
   that overflowing writes leave the backing buffer intact and overflowing capacities report no byte
   count.
+- Unit tests in `wallet/crates/ofw-secret/src/watch.rs` check that `watch` captures stored bytes
+  before drop and records an all-zero buffer after drop.
 - `compile_fail` doctests on `Secret` fail `cargo test` if `Secret` gains `Clone`, `Display` or
   `PartialEq`.
 - `wallet/crates/ofw-secret/tests/secret.rs` exercises the public API, including `from_bytes` on

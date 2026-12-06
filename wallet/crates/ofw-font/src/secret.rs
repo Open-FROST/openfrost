@@ -222,7 +222,7 @@ impl SecretRun<'_> {
 #[cfg(test)]
 impl Drop for SecretRun<'_> {
     fn drop(&mut self) {
-        crate::wiped::watch(&mut self.bytes);
+        ofw_secret::watch::watch(&mut self.bytes);
     }
 }
 
@@ -242,9 +242,9 @@ fn read_f32(bytes: &[u8]) -> f32 {
 #[cfg(test)]
 mod tests {
     use ofw_raster::{PixelFormat, PixelLayout};
+    use ofw_secret::watch::{self, Wiped};
 
     use super::*;
-    use crate::wiped::{self, Wiped};
     use crate::REGULAR;
 
     const PX: f32 = 26.0;
@@ -270,20 +270,20 @@ mod tests {
     fn dropping_a_run_wipes_its_glyphs() {
         let font = font();
         let cache = SecretGlyphCache::new(&font, PX).unwrap();
-        wiped::take();
+        watch::take();
         let run = cache.layout(&Secret::from_bytes(b"abandon")).unwrap();
         drop(run);
-        assert_wiped(&wiped::take(), 7 * GLYPH + WIDTH);
+        assert_wiped(&watch::take(), 7 * GLYPH + WIDTH);
     }
 
     #[test]
     fn a_refused_layout_wipes_the_glyphs_placed_before_the_refusal() {
         let font = font();
         let cache = SecretGlyphCache::new(&font, PX).unwrap();
-        wiped::take();
+        watch::take();
         let refused = cache.layout(&Secret::from_bytes(b"abc\x01def")).map(|_| ());
         assert_eq!(refused, Err(SecretTextError::OutsideAlphabet));
-        let record = wiped::take();
+        let record = watch::take();
         assert_wiped(&record, 7 * GLYPH + WIDTH);
         assert_eq!(record[0].before[..GLYPH], [b'a' - FIRST, 0, 0, 0, 0]);
     }

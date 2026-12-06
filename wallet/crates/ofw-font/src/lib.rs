@@ -49,8 +49,6 @@ mod outline;
 mod parse;
 mod safe;
 mod secret;
-#[cfg(test)]
-mod wiped;
 
 pub use cache::{Glyph, GlyphCache};
 pub use layout::{ellipsize, layout_line, wrap, Line, PositionedGlyph};

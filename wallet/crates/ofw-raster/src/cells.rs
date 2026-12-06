@@ -49,7 +49,7 @@ impl Cells {
 #[cfg(test)]
 impl Drop for Cells {
     fn drop(&mut self) {
-        crate::wiped::watch(&mut self.bytes);
+        ofw_secret::watch::watch(&mut self.bytes);
     }
 }
 
@@ -57,13 +57,14 @@ impl Drop for Cells {
 mod tests {
     use std::panic::{catch_unwind, AssertUnwindSafe};
 
+    use ofw_secret::watch::{self, Wiped};
+
     use super::CELL;
     use crate::canvas::{Canvas, Color};
     use crate::coverage::Mask;
     use crate::fill::fill_path;
     use crate::path::Path;
     use crate::test_target::Probe;
-    use crate::wiped::{self, Wiped};
 
     fn triangle() -> Path {
         let mut path = Path::new();
@@ -89,28 +90,28 @@ mod tests {
 
     #[test]
     fn a_fill_wipes_its_coverage_when_the_fill_ends() {
-        wiped::take();
+        watch::take();
         let mut canvas = Canvas::new(8, 8).unwrap();
         fill_path(&mut canvas, &triangle(), Color::hex(0x102F3B));
-        assert_wiped(&wiped::take(), 7 * 7 * CELL);
+        assert_wiped(&watch::take(), 7 * 7 * CELL);
         assert_ne!(canvas.pixel(2, 3), 0);
     }
 
     #[test]
     fn a_fill_that_fails_partway_wipes_its_coverage() {
-        wiped::take();
+        watch::take();
         let mut probe = Probe::new(8, 8);
         probe.fail = true;
         let fill = || fill_path(&mut probe, &triangle(), Color::hex(0x102F3B));
         assert!(catch_unwind(AssertUnwindSafe(fill)).is_err());
-        assert_wiped(&wiped::take(), 7 * 7 * CELL);
+        assert_wiped(&watch::take(), 7 * 7 * CELL);
     }
 
     #[test]
     fn a_mask_from_a_path_wipes_its_coverage() {
-        wiped::take();
+        watch::take();
         let mask = Mask::from_path(&triangle(), 8, 8).unwrap();
-        assert_wiped(&wiped::take(), 8 * 8 * CELL);
+        assert_wiped(&watch::take(), 8 * 8 * CELL);
         assert!(mask.alpha.iter().any(|&alpha| alpha != 0));
     }
 }

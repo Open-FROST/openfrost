@@ -9,3 +9,7 @@ repository.workspace = true
 [dependencies]
 ofw-codec = { path = "../ofw-codec" }
 ofw-secret = { path = "../ofw-secret" }
+
+[dev-dependencies]
+# The unit tests check request and credential wipes through ofw-secret's test-only drop hook.
+ofw-secret = { path = "../ofw-secret", features = ["drop-hook"] }

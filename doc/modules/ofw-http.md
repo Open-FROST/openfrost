@@ -77,6 +77,10 @@ of plain strings through `ofw-secret` and parses responses strictly within limit
   fixed-capacity sizing of the serialized head `Secret`.
   `head_secret_refuses_malformed_authorization` checks that a malformed authorization value fails
   with `HttpError::InvalidRequest`.
+- Through `ofw_secret::watch`, unit tests in `request.rs` check that `basic_auth` wipes the joined
+  credentials before returning and wipes a replaced `Authorization` value. They also check that
+  `exchange` wipes the request head before writing the body, and that a failing head write still
+  wipes the head.
 - `wallet/crates/ofw-http/tests/exchange.rs` runs exchanges over an in-memory stream at 1-byte,
   7-byte and 1 MiB steps with injected interrupts. Auth and redaction tests cover RFC 7617 Basic
   auth, a split `.cookie` value, colons, plain headers, stripped stream errors and response
@@ -90,9 +94,6 @@ of plain strings through `ofw-secret` and parses responses strictly within limit
   and errors share the same `Debug` text. Endless-stream, single-write and targeted error tests use
   a single step size.
 - `compile_fail` doctests on `Request` fail `cargo test` if `Request` gains `Clone` or `Debug`.
-- No test here sees the head `Secret` or the joined credentials wiped. Both are `Secret`s, whose
-  wipe on drop `ofw-secret` tests. The head is dropped before `write_head` returns, and the
-  joined credentials before `basic_auth` returns.
 - No test makes the allocator fail, so the `HttpError::InvalidRequest` branches for a failed
   allocation have no test.
 - `wallet-tools/fuzz` holds the `http_response` fuzz target in a separate workspace. Run that

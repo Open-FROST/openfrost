@@ -8,12 +8,13 @@
 //!
 //! # Test hook
 //!
-//! The `drop-hook` feature is for tests only. It adds `Secret::record_on_drop`, so the tests of
-//! another wallet crate can check that a `Secret` it keeps is wiped by the `Secret`'s own drop.
-//! The hook copies the buffer after the wipe, so it copies only zeros. A crate enables the
-//! feature in `[dev-dependencies]` only, and `wallet/check.sh` fails when a normal build has the
-//! feature. A build that asks for the feature by hand, such as one with `--all-features`, gets the
-//! hook too. The hook then leaks nothing, but a shipped build must not ask for the feature.
+//! The `drop-hook` feature is for tests only. It adds `Secret::record_on_drop` and the `watch`
+//! module, so the tests of another wallet crate can check that a `Secret` it keeps is wiped by the
+//! `Secret`'s own drop. The hook copies the buffer after the wipe, so the copy holds only zeros. A
+//! crate enables the feature in `[dev-dependencies]` only, and `wallet/check.sh` fails when a
+//! normal build has the feature. A build that asks for the feature by hand, such as one with
+//! `--all-features`, gets the hook too. The hook then leaks nothing, but a shipped build must not
+//! ask for the feature.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -22,6 +23,9 @@ use std::fmt;
 use std::io;
 
 pub use ofw_os::wipe;
+
+#[cfg(any(test, feature = "drop-hook"))]
+pub mod watch;
 
 /// This panic message carries no byte count, so a failed allocation never leaks a secret's length.
 const ALLOC_PANIC: &str = "could not allocate the secret buffer";

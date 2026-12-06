@@ -8,6 +8,10 @@
 //!
 //! Decoding never allocates more bytes than its input holds, so the limit on the input also
 //! limits the output.
+//!
+//! [`base64::encode_into`] writes base64 straight into a caller's writer through a four-byte
+//! `Secret` block. Unit tests watch that block through `ofw-secret`'s drop hook on both normal
+//! completion and writer failure.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

@@ -122,6 +122,10 @@ impl Request {
             return Err(HttpError::InvalidRequest);
         }
         let joined = join_credentials(user, password)?;
+        #[cfg(test)]
+        let mut joined = joined;
+        #[cfg(test)]
+        ofw_secret::watch::watch(&mut joined);
         let value_len = base64::encoded_len(joined.len())
             .and_then(|len| len.checked_add(BASIC_PREFIX.len()))
             .ok_or(HttpError::InvalidRequest)?;
@@ -132,6 +136,10 @@ impl Request {
             .map_err(|_| HttpError::InvalidRequest)?;
         base64::encode_into(joined.as_bytes(), &mut value)
             .map_err(|_| HttpError::InvalidRequest)?;
+        #[cfg(test)]
+        if let Some(old) = self.authorization.as_mut() {
+            ofw_secret::watch::watch(old);
+        }
         self.authorization = Some(value);
         Ok(())
     }
@@ -141,6 +149,10 @@ impl Request {
     /// buffer can't outlive this call.
     pub(crate) fn write_head(&self, stream: &mut impl Write) -> Result<(), HttpError> {
         let head = self.head_secret()?;
+        #[cfg(test)]
+        let mut head = head;
+        #[cfg(test)]
+        ofw_secret::watch::watch(&mut head);
         stream.write_all(head.as_bytes())?;
         Ok(())
     }
@@ -263,10 +275,108 @@ fn format_usize(mut value: usize, buf: &mut [u8; MAX_USIZE_DIGITS]) -> &[u8] {
 
 #[cfg(test)]
 mod tests {
-    use ofw_secret::Secret;
+    use std::io::{self, Read, Write};
+
+    use ofw_secret::watch::{self, Wiped};
+    use ofw_secret::{DropSnapshot, Secret};
 
     use super::{format_usize, Request, MAX_USIZE_DIGITS};
-    use crate::HttpError;
+    use crate::{exchange, HttpError, Limits};
+
+    const OK_RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+
+    /// This stream checks during the first body write that the head's drop hook already ran.
+    struct BodyCheckStream {
+        written: Vec<u8>,
+        head_done: bool,
+        head_at_body: Option<(Vec<u8>, DropSnapshot)>,
+        response: io::Cursor<&'static [u8]>,
+    }
+
+    impl BodyCheckStream {
+        fn new() -> Self {
+            Self {
+                written: Vec::new(),
+                head_done: false,
+                head_at_body: None,
+                response: io::Cursor::new(OK_RESPONSE),
+            }
+        }
+    }
+
+    impl Write for BodyCheckStream {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.head_done && self.head_at_body.is_none() {
+                let record = watch::take();
+                assert_eq!(record.len(), 1, "head drop was recorded before body write");
+                let after = record[0].after();
+                self.head_at_body = Some((record[0].before.clone(), after));
+            }
+            self.written.extend_from_slice(buf);
+            if !self.head_done && self.written.ends_with(b"\r\n\r\n") {
+                self.head_done = true;
+            }
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Read for BodyCheckStream {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.response.read(buf)
+        }
+    }
+
+    /// This stream stops after a fixed number of bytes so a test can fail a head write partway.
+    struct FailingHeadStream {
+        remaining: usize,
+        written: usize,
+    }
+
+    impl Write for FailingHeadStream {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.remaining == 0 {
+                return Err(io::Error::new(io::ErrorKind::BrokenPipe, "stream closed"));
+            }
+            let take = buf.len().min(self.remaining);
+            self.remaining -= take;
+            self.written += take;
+            Ok(take)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Read for FailingHeadStream {
+        fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+            Ok(0)
+        }
+    }
+
+    fn assert_wiped(wiped: &Wiped, expected_before: &[u8]) {
+        assert_eq!(wiped.before, expected_before);
+        assert_eq!(
+            wiped.after(),
+            DropSnapshot {
+                len: 0,
+                bytes: vec![0; expected_before.len()],
+            }
+        );
+    }
+
+    fn authed_post() -> Request {
+        let mut request = Request::new("POST", "127.0.0.1:8332", "/wallet/hot");
+        request.body = br#"{"id":1}"#.to_vec();
+        request
+            .basic_auth(b"Aladdin", b"open sesame")
+            .expect("the user holds no colon");
+        request
+    }
 
     #[test]
     fn format_usize_matches_display() {
@@ -310,5 +420,84 @@ mod tests {
             matches!(answer, Err(HttpError::InvalidRequest)),
             "malformed authorization gave {answer:?}"
         );
+    }
+
+    #[test]
+    fn basic_auth_wipes_the_joined_credentials_before_returning() {
+        watch::take();
+        let mut request = Request::new("GET", "127.0.0.1:8332", "/");
+        request
+            .basic_auth(b"Aladdin", b"open sesame")
+            .expect("credentials succeed");
+        let record = watch::take();
+        assert_eq!(record.len(), 1);
+        assert_wiped(&record[0], b"Aladdin:open sesame");
+    }
+
+    #[test]
+    fn replacing_basic_auth_wipes_the_previous_value() {
+        let mut request = Request::new("GET", "127.0.0.1:8332", "/");
+        request
+            .basic_auth(b"Aladdin", b"open sesame")
+            .expect("first credentials succeed");
+        watch::take();
+        request
+            .basic_auth(b"alice", b"new password")
+            .expect("second credentials succeed");
+        let record = watch::take();
+        assert_eq!(record.len(), 2);
+        assert_wiped(&record[0], b"alice:new password");
+        assert_wiped(&record[1], b"Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+    }
+
+    #[test]
+    fn exchange_wipes_the_head_before_writing_the_body() {
+        let request = authed_post();
+        let expected_head = request
+            .head_secret()
+            .expect("request is valid")
+            .as_bytes()
+            .to_vec();
+        let mut stream = BodyCheckStream::new();
+        watch::take();
+        let response = exchange(&mut stream, &request, Limits::default()).expect("exchange works");
+        assert_eq!(response.status, 200);
+        assert_eq!(response.body, b"ok");
+        let (before, after) = stream
+            .head_at_body
+            .expect("body write checked the head's wipe");
+        assert_eq!(before, expected_head);
+        assert_eq!(
+            after,
+            DropSnapshot {
+                len: 0,
+                bytes: vec![0; expected_head.len()],
+            }
+        );
+        assert!(watch::take().is_empty());
+    }
+
+    #[test]
+    fn a_failing_head_write_still_wipes_the_head() {
+        const HEAD_BYTES_BEFORE_FAIL: usize = 16;
+        let request = authed_post();
+        let expected_head = request
+            .head_secret()
+            .expect("request is valid")
+            .as_bytes()
+            .to_vec();
+        let mut stream = FailingHeadStream {
+            remaining: HEAD_BYTES_BEFORE_FAIL,
+            written: 0,
+        };
+        watch::take();
+        let err = exchange(&mut stream, &request, Limits::default()).expect_err("write fails");
+        assert!(
+            matches!(err, HttpError::Io(ref io_err) if io_err.kind() == io::ErrorKind::BrokenPipe)
+        );
+        assert_eq!(stream.written, HEAD_BYTES_BEFORE_FAIL);
+        let record = watch::take();
+        assert_eq!(record.len(), 1);
+        assert_wiped(&record[0], &expected_head);
     }
 }
