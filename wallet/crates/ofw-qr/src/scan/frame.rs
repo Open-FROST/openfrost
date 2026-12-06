@@ -143,7 +143,6 @@ fn box_average_block(frame: &Frame<'_>, x0: usize, y0: usize, step: usize) -> u8
 
 impl<'a> WorkImage<'a> {
     /// Borrows `frame` when it fits the working limits, or box-averages it down to fit.
-    #[allow(dead_code)] // Wired into `scan::read` in commit 6.
     pub(crate) fn from_frame(frame: &Frame<'a>) -> Self {
         let (w, h) = (frame.width(), frame.height());
         if w <= MAX_WORK_SIDE && h <= MAX_WORK_SIDE && w * h <= MAX_WORK_PIXELS {

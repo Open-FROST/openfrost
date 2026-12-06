@@ -88,12 +88,8 @@ fn deinterleave_blocks(raw: &[u8], layout: BlockLayout) -> Option<Vec<Vec<u8>>> 
     if raw.len() != layout.total_codewords() || total_blocks == 0 {
         return None;
     }
-    let mut blocks: Vec<Vec<u8>> = (0..total_blocks)
-        .map(|i| {
-            let data_len = layout.short_data_len + usize::from(i >= layout.short_blocks);
-            Vec::with_capacity(data_len + layout.ec_per_block)
-        })
-        .collect();
+    let cap = layout.short_data_len + 1 + layout.ec_per_block;
+    let mut blocks: Vec<Vec<u8>> = (0..total_blocks).map(|_| Vec::with_capacity(cap)).collect();
     let mut cursor = 0usize;
     for pos in 0..=layout.short_data_len {
         let start = if pos == layout.short_data_len {
@@ -128,7 +124,6 @@ fn correct_and_join(mut blocks: Vec<Vec<u8>>, layout: BlockLayout) -> Option<Vec
 }
 
 /// Decodes a `size x size` row-major boolean module grid (`true` = dark).
-#[allow(dead_code)] // Wired into `scan::read` in commit 6.
 pub(crate) fn decode_grid(size: usize, modules: &[bool]) -> Option<Vec<u8>> {
     let version = version_from_size(size, modules.len())?;
     let (ec_level, mask) = read_format_copies(size, modules)?;

@@ -23,7 +23,6 @@ thread_local! {
 
 /// One merged finder-pattern centre candidate.
 #[derive(Debug, Clone, Copy)]
-#[allow(dead_code)] // Consumed by triple matching in commit 6.
 pub(crate) struct FinderCandidate {
     pub(crate) x: f64,
     pub(crate) y: f64,
@@ -268,7 +267,6 @@ fn scan_row(
 }
 
 /// Scans `img` for finder patterns within the pixel budget and candidate cap.
-#[allow(dead_code)] // Wired into `scan::read` in commit 6.
 pub(crate) fn find_candidates(img: &BinaryImage) -> Vec<FinderCandidate> {
     let mut candidates = Vec::new();
     if img.width < 7 || img.height < 7 {

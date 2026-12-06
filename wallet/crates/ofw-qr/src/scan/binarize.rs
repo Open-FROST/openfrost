@@ -66,7 +66,6 @@ fn threshold_row(
 }
 
 /// Binarizes `img` with an adaptive local-mean window about an eighth of the shorter side.
-#[allow(dead_code)] // Wired into `scan::read` in commit 6.
 pub(crate) fn binarize(img: &WorkImage<'_>) -> BinaryImage {
     let w = img.width();
     let h = img.height();
