@@ -6,6 +6,7 @@ mod input;
 mod model;
 mod nav;
 mod paint;
+mod selection;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,7 +27,6 @@ const DEFAULT_TABLE_NAME: &str = "Table";
 const EMPTY_TABLE_STATUS: &str = "No rows";
 const HEADER_VERTICAL_PAD: f32 = 14.0;
 const ROW_VERTICAL_PAD: f32 = 12.0;
-const LINEAR_SCAN_THRESHOLD: usize = 64;
 
 type ActivateFn = Box<dyn FnMut(usize)>;
 type ContextMenuFn = Box<dyn FnMut(usize, Point)>;
@@ -42,6 +42,7 @@ pub struct Table {
     active: Option<RowRef>,
     anchor: Option<RowRef>,
     scroll_y: f32,
+    preserve_scroll_once: bool,
     size: Size,
     header_height: f32,
     row_height: f32,
@@ -70,6 +71,7 @@ impl Table {
             active,
             anchor: None,
             scroll_y: 0.0,
+            preserve_scroll_once: false,
             size: Size::ZERO,
             header_height: DEFAULT_TARGET_SIZE,
             row_height: MIN_TARGET_SIZE,
@@ -107,41 +109,6 @@ impl Table {
     pub fn on_context_menu(mut self, callback: impl FnMut(usize, Point) + 'static) -> Table {
         self.on_context_menu = Some(Box::new(callback));
         self
-    }
-
-    /// `selected` returns the currently selected zero-based row indices in ascending order.
-    pub fn selected(&self) -> Vec<usize> {
-        if self.selected.is_empty() || self.model.rows() == 0 {
-            return Vec::new();
-        }
-        if self.selected.len() <= LINEAR_SCAN_THRESHOLD {
-            let mut rows: Vec<usize> = self
-                .selected
-                .iter()
-                .filter_map(|&key| self.model.row_for_key(key))
-                .filter(|&row| row < self.model.rows())
-                .collect();
-            rows.sort_unstable();
-            rows.dedup();
-            return rows;
-        }
-        self.scan_selected_rows().0
-    }
-
-    /// `selected_keys` returns the durable row keys currently selected in the model.
-    pub fn selected_keys(&self) -> Vec<u64> {
-        if self.selected.is_empty() || self.model.rows() == 0 {
-            return Vec::new();
-        }
-        if self.selected.len() <= LINEAR_SCAN_THRESHOLD {
-            return self
-                .selected
-                .iter()
-                .copied()
-                .filter(|&key| self.model.row_for_key(key).is_some())
-                .collect();
-        }
-        self.scan_selected_rows().1.into_iter().collect()
     }
 
     /// `column_widths` returns the current width of every column in logical points.
@@ -204,34 +171,6 @@ impl Table {
         start.min(total)..end.min(total)
     }
 
-    fn scan_selected_rows(&self) -> (Vec<usize>, BTreeSet<u64>) {
-        let mut rows = Vec::new();
-        let mut live_keys = BTreeSet::new();
-        for row in 0..self.model.rows() {
-            let key = self.model.row_key(row);
-            if self.selected.contains(&key) && live_keys.insert(key) {
-                rows.push(row);
-            }
-        }
-        (rows, live_keys)
-    }
-
-    fn prune_selected(&mut self) {
-        if self.selected.is_empty() {
-            return;
-        }
-        if self.model.rows() == 0 {
-            self.selected.clear();
-            return;
-        }
-        if self.selected.len() <= LINEAR_SCAN_THRESHOLD {
-            self.selected
-                .retain(|&key| self.model.row_for_key(key).is_some());
-        } else {
-            self.selected = self.scan_selected_rows().1;
-        }
-    }
-
     fn reconcile_bounds(&mut self) {
         self.sync_row_refs();
         self.prune_selected();
@@ -245,6 +184,7 @@ impl Widget for Table {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        let prev = (self.size, self.header_height, self.row_height);
         self.header_height = (cx.line_height(TextStyle::Strong) + HEADER_VERTICAL_PAD)
             .ceil()
             .max(DEFAULT_TARGET_SIZE);
@@ -253,6 +193,11 @@ impl Widget for Table {
             .max(MIN_TARGET_SIZE);
         self.size = Size::new(non_neg(max.w), non_neg(max.h));
         self.reconcile_bounds();
+        let geometry_changed = prev != (self.size, self.header_height, self.row_height);
+        let keep_scroll = std::mem::take(&mut self.preserve_scroll_once) && !geometry_changed;
+        if !keep_scroll {
+            self.scroll_active_into_view();
+        }
         self.size
     }
 

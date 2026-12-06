@@ -55,6 +55,7 @@ impl Table {
         match action {
             A11yAction::ScrollTo => {
                 self.scroll_row_into_view(row);
+                self.preserve_scroll_once = true;
                 A11yResult::Handled
             }
             A11yAction::Select => {
@@ -73,6 +74,7 @@ impl Table {
             return A11yResult::Unsupported;
         }
         self.scroll_row_into_view(row);
+        self.preserve_scroll_once = true;
         if let Some(cb) = &mut self.on_activate {
             cb(row);
         }
@@ -84,6 +86,7 @@ impl Table {
             return A11yResult::Unsupported;
         }
         self.scroll_row_into_view(row);
+        self.preserve_scroll_once = true;
         let pt = self.window_origin.get().offset(0.0, self.row_local_y(row));
         if let Some(cb) = &mut self.on_context_menu {
             cb(row, pt);

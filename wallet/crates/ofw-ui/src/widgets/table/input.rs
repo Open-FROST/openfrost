@@ -67,6 +67,7 @@ impl Table {
         self.model.sort(col, next_dir == SortDirection::Ascending);
         // Selection holds durable keys, so sorting only revalidates row indices.
         self.sync_row_refs();
+        self.scroll_active_into_view();
         true
     }
 

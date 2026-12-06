@@ -6,7 +6,7 @@ use super::{Align, Column, Table, EMPTY_TABLE_STATUS};
 use crate::access::SortDirection;
 use crate::geometry::{Point, Rect};
 use crate::render::PaintCx;
-use crate::theme::TextStyle;
+use crate::theme::{FocusRingStyle, TextStyle, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH};
 
 pub(super) const MAX_CELL_CHARS: usize = 512;
 const CELL_PAD_X: f32 = 8.0;
@@ -18,6 +18,19 @@ const ARROW_STEPS: usize = 5;
 const ARROW_STEP_WIDTH: f32 = 2.0;
 const ARROW_STEP_HEIGHT: f32 = 1.0;
 const ARROW_BASE_WIDTH: f32 = 1.0;
+const CHECK_MARGIN_X: f32 = 5.0;
+const CHECK_STROKE: f32 = 2.0;
+const CHECK_HEIGHT: f32 = 7.0;
+const CHECK_TEXT_RESERVE: f32 = 10.0;
+const CHECK_POINTS: [(f32, f32); 7] = [
+    (0.0, 3.0),
+    (1.0, 4.0),
+    (2.0, 5.0),
+    (3.0, 4.0),
+    (4.0, 3.0),
+    (5.0, 2.0),
+    (6.0, 1.0),
+];
 
 impl Table {
     pub(super) fn paint_table(&self, cx: &mut PaintCx) {
@@ -60,32 +73,97 @@ impl Table {
         if body_rect.is_empty() {
             return;
         }
+        let body_focused = cx.is_focused(self.id);
+        let active_row = self.resolved_active_row();
         cx.push_clip(body_rect);
         if self.model.rows() == 0 {
             paint_empty_status(cx, body_rect);
+            if body_focused {
+                paint_focus_mark(cx, body_rect);
+            }
         } else {
             for row in self.visible_row_range() {
-                self.paint_row(cx, row, body_rect);
+                let row_focused = body_focused && active_row == Some(row);
+                self.paint_row(cx, row, body_rect, row_focused);
             }
+        }
+        if body_focused {
+            // The table draws its own inset focus mark so sticky headers never cover the mark.
+            cx.record_focus_rect(Rect::ZERO, FocusRingStyle::Default);
         }
         cx.pop_clip();
     }
 
-    fn paint_row(&self, cx: &mut PaintCx, row: usize, body_rect: Rect) {
+    fn paint_row(&self, cx: &mut PaintCx, row: usize, body_rect: Rect, focused: bool) {
         let row_y = self.header_height
             + (f64::from(self.row_height) * row as f64 - f64::from(self.scroll_y)) as f32;
         let row_rect = Rect::new(0.0, row_y, self.size.w, self.row_height);
         let selected = self.selected.contains(&self.model.row_key(row));
         paint_row_background(cx, row_rect, row, selected);
+        if selected {
+            self.paint_row_check_mark(cx, row_rect);
+        }
+        self.paint_row_cells(cx, row, row_y, body_rect, selected);
+        if focused {
+            paint_focus_mark(cx, row_rect);
+        }
+    }
+
+    fn paint_row_check_mark(&self, cx: &mut PaintCx, row_rect: Rect) {
+        let clip_w = self
+            .columns
+            .first()
+            .map_or(row_rect.w, |col| col.width.min(row_rect.w));
+        let clip = Rect::new(row_rect.x, row_rect.y, clip_w, row_rect.h);
+        if clip.is_empty() {
+            return;
+        }
+        cx.push_clip(clip);
+        paint_check_mark(cx, row_rect);
+        cx.pop_clip();
+    }
+
+    fn paint_row_cells(
+        &self,
+        cx: &mut PaintCx,
+        row: usize,
+        row_y: f32,
+        body_rect: Rect,
+        selected: bool,
+    ) {
         let mut x = 0.0_f32;
         for (col_idx, col) in self.columns.iter().enumerate() {
             let cell_rect = Rect::new(x, row_y, col.width, self.row_height);
             if cell_rect.intersect(body_rect).is_some() {
                 let raw = self.model.cell(row, col_idx);
-                paint_body_cell(cx, cell_rect, col.align, &raw);
+                let extra_left = if selected && col_idx == 0 {
+                    CHECK_TEXT_RESERVE
+                } else {
+                    0.0
+                };
+                paint_body_cell(cx, cell_rect, col.align, extra_left, &raw);
             }
             x += col.width;
         }
+    }
+}
+
+pub(super) fn paint_focus_mark(cx: &mut PaintCx, rect: Rect) {
+    let (outer, sep) = cx.theme().focus_colors(FocusRingStyle::Default);
+    cx.stroke_rect(rect, FOCUS_RING_WIDTH, outer);
+    let inner = rect.inset(FOCUS_RING_WIDTH);
+    if !inner.is_empty() {
+        cx.stroke_rect(inner, FOCUS_SEPARATION_WIDTH, sep);
+    }
+}
+
+fn paint_check_mark(cx: &mut PaintCx, row_rect: Rect) {
+    let x0 = row_rect.x + CHECK_MARGIN_X;
+    let y0 = row_rect.y + (row_rect.h - CHECK_HEIGHT).max(0.0) * HALF;
+    let ink = cx.theme().ink;
+    for (dx, dy) in CHECK_POINTS {
+        let stroke = Rect::new(x0 + dx, y0 + dy, CHECK_STROKE, CHECK_STROKE);
+        cx.fill_rect(stroke, ink);
     }
 }
 
@@ -148,17 +226,18 @@ fn paint_sort_arrow(cx: &mut PaintCx, header_rect: Rect, dir: SortDirection) {
     }
 }
 
-fn paint_body_cell(cx: &mut PaintCx, rect: Rect, align: Align, raw: &str) {
+fn paint_body_cell(cx: &mut PaintCx, rect: Rect, align: Align, extra_left: f32, raw: &str) {
     if rect.is_empty() {
         return;
     }
     // Every cell clips to its own device rectangle so hostile text never touches a neighbour.
     cx.push_clip(rect);
     let safe = display_safe(raw, MAX_CELL_CHARS);
-    let inner_w = (rect.w - CELL_PAD_X * 2.0).max(0.0);
+    let pad_left = CELL_PAD_X + extra_left;
+    let inner_w = (rect.w - pad_left - CELL_PAD_X).max(0.0);
     draw_aligned_text(
         cx,
-        Rect::new(rect.x + CELL_PAD_X, rect.y, inner_w, rect.h),
+        Rect::new(rect.x + pad_left, rect.y, inner_w, rect.h),
         align,
         TextStyle::Body,
         &safe,
