@@ -124,7 +124,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   unsafe code.
 - **macOS.** `ofw-mac` declares the Objective-C runtime and macOS frameworks by hand. It blits the
   `Canvas` through CoreGraphics, translates pointer and keyboard events, implements
-  `NSTextInputClient` for IME, builds `NSMenu` bars from `MenuSpec` and reaches `NSPasteboard`.
+  `NSTextInputClient` for IME, builds `NSMenu` menus and reaches `NSPasteboard`.
 
 `wallet/supply-chain/` records an audit, a trusted publisher or an exemption for each vendored
 crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-font.md) and

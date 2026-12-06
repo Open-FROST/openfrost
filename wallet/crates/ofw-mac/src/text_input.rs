@@ -112,18 +112,21 @@ impl ImeState {
                 text: String::new(),
             });
         }
-        let caret = if text.is_empty() {
+        let caret = self.store_marked(&text, selected.location, snapshot.focus);
+        out.push(Event::ImePreedit { text, caret });
+        out
+    }
+
+    fn store_marked(&mut self, text: &str, sel_loc: usize, focus: Option<NodeId>) -> usize {
+        if text.is_empty() {
             self.marked = None;
             self.composing_node = None;
             0
         } else {
-            let pos = utf16_offset_to_scalar(&text, selected.location);
-            self.marked = Some(text.clone());
-            self.composing_node = snapshot.focus;
-            pos
-        };
-        out.push(Event::ImePreedit { text, caret });
-        out
+            self.marked = Some(text.to_string());
+            self.composing_node = focus;
+            utf16_offset_to_scalar(text, sel_loc)
+        }
     }
 
     /// `unmark_text` commits active marked text when present.

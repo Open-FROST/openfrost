@@ -51,12 +51,7 @@ impl Widget for SampleField {
         });
         Some(builder.add_leaf(node))
     }
-    fn perform_a11y(
-        &mut self,
-        _id: NodeId,
-        _action: A11yAction,
-        _value: Option<A11yValue>,
-    ) -> A11yResult {
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
         A11yResult::Unsupported
     }
     fn children(&self) -> Vec<&dyn Widget> {
@@ -79,46 +74,61 @@ fn empty_snap() -> ofw_ui::A11ySnapshot {
     App::new(Box::new(Row::new()), Theme::light()).a11y_snapshot()
 }
 
+fn sample_snapshot(
+    role: Role,
+    text: &str,
+    selection: (usize, usize),
+    marked: Option<(usize, usize)>,
+    char_bounds: Vec<Rect>,
+) -> ofw_ui::A11ySnapshot {
+    let id = NodeId::next();
+    let field = SampleField {
+        id,
+        role,
+        text: text.into(),
+        selection,
+        marked,
+        char_bounds,
+    };
+    let mut app = App::new(Box::new(field), Theme::light());
+    app.resize(Size::new(300.0, 120.0), 1.0);
+    assert!(app.set_focus(Some(id)).0);
+    app.a11y_snapshot()
+}
+
+fn assert_preedit_step(
+    ime: &mut ImeState,
+    snap: &ofw_ui::A11ySnapshot,
+    text: &str,
+    caret: usize,
+    raw_char: char,
+) {
+    ime.begin_key_down();
+    assert_eq!(
+        ime.set_marked_text(
+            snap,
+            text.into(),
+            Utf16Range::new(caret, 0),
+            Utf16Range::NOT_FOUND
+        ),
+        vec![Event::ImePreedit {
+            text: text.into(),
+            caret
+        }]
+    );
+    assert!(ime.has_marked_text());
+    assert!(ime
+        .finish_key_down(Some(key_down(Key::Char(raw_char), Mods::NONE)))
+        .is_empty());
+}
+
 #[test]
 fn pinyin_ime_preedit_and_commit_suppress_raw_key_events() {
     let snap = empty_snap();
     let mut ime = ImeState::new();
     assert!(!ime.has_marked_text());
-
-    ime.begin_key_down();
-    assert_eq!(
-        ime.set_marked_text(
-            &snap,
-            "n".into(),
-            Utf16Range::new(1, 0),
-            Utf16Range::NOT_FOUND
-        ),
-        vec![Event::ImePreedit {
-            text: "n".into(),
-            caret: 1
-        }]
-    );
-    assert!(ime.has_marked_text());
-    assert!(ime
-        .finish_key_down(Some(key_down(Key::Char('n'), Mods::NONE)))
-        .is_empty());
-
-    ime.begin_key_down();
-    assert_eq!(
-        ime.set_marked_text(
-            &snap,
-            "ni".into(),
-            Utf16Range::new(2, 0),
-            Utf16Range::NOT_FOUND
-        ),
-        vec![Event::ImePreedit {
-            text: "ni".into(),
-            caret: 2
-        }]
-    );
-    assert!(ime
-        .finish_key_down(Some(key_down(Key::Char('i'), Mods::NONE)))
-        .is_empty());
+    assert_preedit_step(&mut ime, &snap, "n", 1, 'n');
+    assert_preedit_step(&mut ime, &snap, "ni", 2, 'i');
 
     ime.begin_key_down();
     let mut commit = ime.insert_text(&snap, "你".into(), Utf16Range::NOT_FOUND);
@@ -128,7 +138,7 @@ fn pinyin_ime_preedit_and_commit_suppress_raw_key_events() {
 }
 
 #[test]
-fn ime_unmark_commits_and_async_candidate_click_behaves_cleanly() {
+fn ime_unmark_commits_marked_text() {
     let snap = empty_snap();
     let mut ime = ImeState::new();
     ime.begin_key_down();
@@ -145,7 +155,12 @@ fn ime_unmark_commits_and_async_candidate_click_behaves_cleanly() {
     unmarked.extend(ime.finish_key_down(Some(key_down(Key::Escape, Mods::NONE))));
     assert_eq!(unmarked, vec![Event::ImeCommit("ni".into())]);
     assert!(!ime.has_marked_text());
+}
 
+#[test]
+fn async_candidate_commit_and_emoji_insert_emit_cleanly() {
+    let snap = empty_snap();
+    let mut ime = ImeState::new();
     ime.begin_key_down();
     let _ = ime.set_marked_text(
         &snap,
@@ -195,27 +210,19 @@ fn plain_typing_and_command_keys_emit_expected_events() {
 fn utf16_conversions_handle_bmp_cjk_and_surrogate_pairs() {
     // "a😀你": 'a' (1 UTF-16), '😀' (2 UTF-16), '你' (1 UTF-16).
     let sample = "a😀你";
-    assert_eq!(utf16_offset_to_scalar(sample, 0), 0);
-    assert_eq!(utf16_offset_to_scalar(sample, 1), 1);
-    assert_eq!(utf16_offset_to_scalar(sample, 2), 1);
-    assert_eq!(utf16_offset_to_scalar(sample, 3), 2);
-    assert_eq!(utf16_offset_to_scalar(sample, 4), 3);
-    assert_eq!(utf16_offset_to_scalar(sample, 99), 3);
-
-    assert_eq!(scalar_offset_to_utf16(sample, 0), 0);
-    assert_eq!(scalar_offset_to_utf16(sample, 1), 1);
-    assert_eq!(scalar_offset_to_utf16(sample, 2), 3);
-    assert_eq!(scalar_offset_to_utf16(sample, 3), 4);
-    assert_eq!(scalar_range_to_utf16(sample, (1, 3)), Utf16Range::new(1, 3));
-
-    assert_eq!(
-        slice_utf16_range(sample, Utf16Range::new(1, 3)),
-        Some(("😀你".into(), Utf16Range::new(1, 3)))
-    );
+    for (u16_idx, scalar_idx) in [(0, 0), (1, 1), (2, 1), (3, 2), (4, 3), (99, 3)] {
+        assert_eq!(utf16_offset_to_scalar(sample, u16_idx), scalar_idx);
+    }
+    for (scalar_idx, u16_idx) in [(0, 0), (1, 1), (2, 3), (3, 4)] {
+        assert_eq!(scalar_offset_to_utf16(sample, scalar_idx), u16_idx);
+    }
+    let tail = Utf16Range::new(1, 3);
+    assert_eq!(scalar_range_to_utf16(sample, (1, 3)), tail);
+    assert_eq!(slice_utf16_range(sample, tail), Some(("😀你".into(), tail)));
     // Asking for the middle of a surrogate pair snaps to the character boundary cleanly.
     assert_eq!(
         slice_utf16_range(sample, Utf16Range::new(2, 2)),
-        Some(("😀你".into(), Utf16Range::new(1, 3)))
+        Some(("😀你".into(), tail))
     );
     assert_eq!(
         slice_utf16_range(sample, Utf16Range::new(NS_NOT_FOUND, 1)),
@@ -224,66 +231,34 @@ fn utf16_conversions_handle_bmp_cjk_and_surrogate_pairs() {
 }
 
 #[test]
-fn snapshot_queries_read_plain_fields_and_hide_secure_fields() {
-    let field_id = NodeId::next();
-    let field = SampleField {
-        id: field_id,
-        role: Role::TextField,
-        text: "a😀你".into(),
-        selection: (1, 2),
-        marked: Some((2, 3)),
-        char_bounds: vec![
-            Rect::new(10.0, 20.0, 8.0, 16.0),
-            Rect::new(18.0, 20.0, 14.0, 16.0),
-            Rect::new(32.0, 20.0, 14.0, 16.0),
-        ],
-    };
-    let mut app = App::new(Box::new(field), Theme::light());
-    app.resize(Size::new(300.0, 120.0), 1.0);
-    assert!(app.set_focus(Some(field_id)).0);
-    let snap = app.a11y_snapshot();
-
+fn snapshot_queries_read_plain_fields() {
+    let bounds = vec![
+        Rect::new(10.0, 20.0, 8.0, 16.0),
+        Rect::new(18.0, 20.0, 14.0, 16.0),
+        Rect::new(32.0, 20.0, 14.0, 16.0),
+    ];
+    let snap = sample_snapshot(Role::TextField, "a😀你", (1, 2), Some((2, 3)), bounds);
     let mut ime = ImeState::new();
+    let none = Utf16Range::NOT_FOUND;
     assert_eq!(selected_range_from_snapshot(&snap), Utf16Range::new(1, 2));
+    assert_eq!(marked_range_from_snapshot(&snap, &ime), none);
+    let _ = ime.set_marked_text(&snap, "你".into(), Utf16Range::new(1, 0), none);
+    let target = Utf16Range::new(3, 1);
+    assert_eq!(marked_range_from_snapshot(&snap, &ime), target);
     assert_eq!(
-        marked_range_from_snapshot(&snap, &ime),
-        Utf16Range::NOT_FOUND
-    );
-    ime.begin_key_down();
-    let _ = ime.set_marked_text(
-        &snap,
-        "你".into(),
-        Utf16Range::new(1, 0),
-        Utf16Range::NOT_FOUND,
-    );
-    let _ = ime.finish_key_down(None);
-    assert_eq!(
-        marked_range_from_snapshot(&snap, &ime),
-        Utf16Range::new(3, 1)
+        substring_from_snapshot(&snap, target),
+        Some(("你".into(), target))
     );
     assert_eq!(
-        substring_from_snapshot(&snap, Utf16Range::new(3, 1)),
-        Some(("你".into(), Utf16Range::new(3, 1)))
+        first_rect_from_snapshot(&snap, target),
+        (Rect::new(32.0, 20.0, 14.0, 16.0), target)
     );
-    assert_eq!(
-        first_rect_from_snapshot(&snap, Utf16Range::new(3, 1)),
-        (Rect::new(32.0, 20.0, 14.0, 16.0), Utf16Range::new(3, 1))
-    );
+}
 
+#[test]
+fn snapshot_queries_hide_secure_fields() {
     // A secure text field strips `text` in `ofw-ui`, so IME never reads password bytes.
-    let sec_id = NodeId::next();
-    let sec = SampleField {
-        id: sec_id,
-        role: Role::SecureTextField,
-        text: "secret".into(),
-        selection: (0, 6),
-        marked: None,
-        char_bounds: Vec::new(),
-    };
-    let mut sec_app = App::new(Box::new(sec), Theme::light());
-    sec_app.resize(Size::new(300.0, 120.0), 1.0);
-    assert!(sec_app.set_focus(Some(sec_id)).0);
-    let sec_snap = sec_app.a11y_snapshot();
+    let sec_snap = sample_snapshot(Role::SecureTextField, "secret", (0, 6), None, Vec::new());
     assert_eq!(
         substring_from_snapshot(&sec_snap, Utf16Range::new(0, 6)),
         None

@@ -1,20 +1,9 @@
 //! These tests verify the pure translation layer of `ofw-mac` without opening a window.
 
-use ofw_mac::events::{
-    clamp_click_count, cursor_selector_name, initial_window_size, is_control_only,
-    key_to_equivalent, mods_to_flags, sanitize_backing_scale, translate_key, translate_key_event,
-    translate_mods, translate_mouse_button, translate_scroll_deltas, view_point_to_logical,
-    viewport_resize, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, VK_BACKSPACE, VK_DOWN, VK_END,
-    VK_ESCAPE, VK_F1, VK_F10, VK_F11, VK_F12, VK_F2, VK_F3, VK_F4, VK_F5, VK_F6, VK_F7, VK_F8,
-    VK_F9, VK_FORWARD_DELETE, VK_HOME, VK_KEYPAD_ENTER, VK_LEFT, VK_MENU, VK_PAGE_DOWN, VK_PAGE_UP,
-    VK_RETURN, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
-};
-use ofw_mac::menu::{
-    default_menu_bar, menu_command_event, translate_menu_spec, MacMenuItem, MenuAction,
-    StandardAction, CMD_COPY, CMD_PASTE, CMD_SETTINGS,
-};
+use ofw_mac::events::*;
+use ofw_mac::menu::*;
 use ofw_ui::{
-    App, Cursor, Event, Key, MenuEntry, MenuSpec, Mods, MouseButton, Point, Rect, Row, Size, Theme,
+    App, Event, Key, MenuEntry, MenuSpec, Mods, MouseButton, Point, Rect, Row, Size, Theme,
 };
 
 const CMD: Mods = Mods {
@@ -77,7 +66,7 @@ fn view_point_in_flipped_and_unflipped_coordinates_maps_at_2x() {
 }
 
 #[test]
-fn special_and_function_keycodes_translate_to_expected_keys() {
+fn navigation_and_editing_keycodes_translate_to_expected_keys() {
     let cases = [
         (VK_RETURN, Key::Enter),
         (VK_KEYPAD_ENTER, Key::Enter),
@@ -95,6 +84,15 @@ fn special_and_function_keycodes_translate_to_expected_keys() {
         (VK_PAGE_UP, Key::PageUp),
         (VK_PAGE_DOWN, Key::PageDown),
         (VK_MENU, Key::Menu),
+    ];
+    for (code, expected) in cases {
+        assert_eq!(translate_key(code, None), Some(expected));
+    }
+}
+
+#[test]
+fn function_keycodes_translate_to_f1_through_f12() {
+    let cases = [
         (VK_F1, Key::F1),
         (VK_F2, Key::F2),
         (VK_F3, Key::F3),
@@ -135,7 +133,7 @@ fn character_keys_and_equivalents_translate_cleanly() {
 }
 
 #[test]
-fn mouse_scroll_scale_and_cursor_helpers_sanitize_safely() {
+fn mouse_buttons_clicks_and_scroll_deltas_sanitize_safely() {
     assert_eq!(translate_mouse_button(0), Some(MouseButton::Left));
     assert_eq!(translate_mouse_button(1), Some(MouseButton::Right));
     assert_eq!(translate_mouse_button(2), Some(MouseButton::Middle));
@@ -149,6 +147,10 @@ fn mouse_scroll_scale_and_cursor_helpers_sanitize_safely() {
         translate_scroll_deltas(f64::NAN, f64::INFINITY, true),
         (0.0, 0.0)
     );
+}
+
+#[test]
+fn scale_and_window_size_helpers_clamp_safely() {
     assert_eq!(sanitize_backing_scale(2.0), 2.0);
     assert_eq!(sanitize_backing_scale(0.0), 1.0);
     assert_eq!(sanitize_backing_scale(f64::NAN), 1.0);
@@ -166,29 +168,17 @@ fn mouse_scroll_scale_and_cursor_helpers_sanitize_safely() {
         initial_window_size(Size::new(f32::NAN, -5.0), Size::ZERO),
         Size::new(1.0, 1.0)
     );
-    assert!(is_control_only("") && is_control_only("\r\n\t\x1b"));
-    assert!(!is_control_only("a") && !is_control_only(" "));
-    assert_eq!(cursor_selector_name(Cursor::Default), "arrowCursor");
-    assert_eq!(cursor_selector_name(Cursor::Pointer), "pointingHandCursor");
-    assert_eq!(cursor_selector_name(Cursor::Text), "IBeamCursor");
-    assert_eq!(
-        cursor_selector_name(Cursor::ResizeCol),
-        "resizeLeftRightCursor"
-    );
-    assert_eq!(
-        cursor_selector_name(Cursor::NotAllowed),
-        "operationNotAllowedCursor"
-    );
 }
 
-fn find_action<'a>(items: &'a [MacMenuItem], key_eq: &str, mask: u64) -> Option<&'a MacMenuItem> {
+fn action_for(items: &[MacMenuItem], key_eq: &str, mask: u64) -> Option<MenuAction> {
     items.iter().find_map(|item| match item {
         MacMenuItem::Action {
             key_equivalent,
             modifier_mask,
+            action,
             ..
-        } if key_equivalent == key_eq && *modifier_mask == mask => Some(item),
-        MacMenuItem::Submenu { items: sub, .. } => find_action(sub, key_eq, mask),
+        } if key_equivalent == key_eq && *modifier_mask == mask => Some(*action),
+        MacMenuItem::Submenu { items: sub, .. } => action_for(sub, key_eq, mask),
         _ => None,
     })
 }
@@ -207,28 +197,21 @@ fn default_menu_bar_contains_six_menus_and_standard_shortcuts() {
         titles,
         vec!["OpenFROST Wallet", "File", "Edit", "View", "Window", "Help"]
     );
-    assert!(matches!(
-        find_action(&built, "q", MOD_CMD),
-        Some(MacMenuItem::Action {
-            action: MenuAction::Standard(StandardAction::Quit),
-            ..
-        })
-    ));
-    assert!(matches!(
-        find_action(&built, "w", MOD_CMD),
-        Some(MacMenuItem::Action {
-            action: MenuAction::Standard(StandardAction::CloseWindow),
-            ..
-        })
-    ));
-    assert!(find_action(&built, "c", MOD_CMD).is_some());
-    assert!(find_action(&built, "v", MOD_CMD).is_some());
-    assert!(find_action(&built, ",", MOD_CMD).is_some());
+    assert_eq!(
+        action_for(&built, "q", MOD_CMD),
+        Some(MenuAction::Standard(StandardAction::Quit))
+    );
+    assert_eq!(
+        action_for(&built, "w", MOD_CMD),
+        Some(MenuAction::Standard(StandardAction::CloseWindow))
+    );
+    assert!(action_for(&built, "c", MOD_CMD).is_some());
+    assert!(action_for(&built, "v", MOD_CMD).is_some());
+    assert!(action_for(&built, ",", MOD_CMD).is_some());
 }
 
-#[test]
-fn menu_spec_entries_and_commands_translate_accurately() {
-    let spec = MenuSpec {
+fn sample_menu_spec() -> MenuSpec {
+    MenuSpec {
         items: vec![
             MenuEntry::CheckItem {
                 id: 100,
@@ -246,8 +229,12 @@ fn menu_spec_entries_and_commands_translate_accurately() {
             },
             MenuEntry::Separator,
         ],
-    };
-    let items = translate_menu_spec(&spec);
+    }
+}
+
+#[test]
+fn menu_spec_entries_translate_to_context_actions() {
+    let items = translate_menu_spec(&sample_menu_spec());
     assert_eq!(items.len(), 3);
     assert!(matches!(
         &items[0],
@@ -260,28 +247,39 @@ fn menu_spec_entries_and_commands_translate_accurately() {
             if key_equivalent.is_empty()
     ));
     assert_eq!(items[2], MacMenuItem::Separator);
-    assert_eq!(
-        menu_command_event(CMD_COPY, None),
-        Some(key_down(Key::Char('c'), CMD))
-    );
-    assert_eq!(
-        menu_command_event(CMD_SETTINGS, None),
-        Some(key_down(Key::Char(','), CMD))
-    );
-    assert_eq!(
-        menu_command_event(CMD_PASTE, Some("bc1qtest".into())),
-        Some(Event::Paste("bc1qtest".into()))
-    );
-    assert_eq!(menu_command_event(CMD_PASTE, None), None);
-    assert_eq!(menu_command_event(CMD_PASTE, Some(String::new())), None);
+}
+
+fn window_example_binary() -> std::path::PathBuf {
+    let exe = std::env::current_exe().expect("test binary path resolves");
+    let profile_dir = exe
+        .parent()
+        .and_then(|deps| deps.parent())
+        .expect("target profile directory exists");
+    let mut cmd = std::process::Command::new(env!("CARGO"));
+    cmd.args([
+        "build",
+        "--offline",
+        "--locked",
+        "-p",
+        "ofw-mac",
+        "--example",
+        "window",
+    ]);
+    if profile_dir.file_name().is_some_and(|n| n == "release") {
+        cmd.arg("--release");
+    }
+    let status = cmd.status().expect("cargo build runs");
+    assert!(status.success(), "window example builds");
+    profile_dir
+        .join("examples")
+        .join(format!("window{}", std::env::consts::EXE_SUFFIX))
 }
 
 #[test]
 #[ignore = "opens a native macOS window for manual checks"]
 fn opens_a_window() {
-    let args = ["run", "--offline", "-p", "ofw-mac", "--example", "window"];
-    let mut child = std::process::Command::new(env!("CARGO"))
-        .args(args)
+    let bin = window_example_binary();
+    let mut child = std::process::Command::new(bin)
         .spawn()
         .expect("window example starts");
     std::thread::sleep(std::time::Duration::from_secs(2));

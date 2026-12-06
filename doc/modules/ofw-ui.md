@@ -29,18 +29,24 @@ and draw nothing.
 
 ## Events
 
-`event.rs` holds `Event`, `MouseButton`, `Mods`, `Key`, `Handled`, `Cursor`, `MenuSpec`,
-`MenuEntry` and `AppEffect`.
+`event.rs` and `menu_spec.rs` hold `Event`, `MouseButton`, `Mods`, `Key`, `Handled`, `Cursor`,
+`MenuSpec`, `MenuEntry` and `AppEffect`.
 
 - `Key` covers letters, digits and punctuation through `Key::Char`, plus `Tab`, `Enter`, `Escape`,
   `Space`, the four arrow keys, `Home`, `End`, `PageUp`, `PageDown`, `Backspace`, `Delete`, `Menu`
   and `F1` through `F12`.
+- `Event::Paste` carries pasted text separately from typed `Event::Text`, so widgets distinguish a
+  paste from individual keystrokes.
+- `Event::MenuCommand` carries the chosen item identifier from a context menu opened through
+  `AppEffect::ShowMenu`.
+- `Event::ImeReplace` replaces a Unicode scalar `(start, end)` range in the focused field's text
+  for input-method replacement and reconversion.
 - `MenuSpec` describes menus, check items, radio items, separators and nested submenus in a
-  platform-free structure for later drawn menus and native macOS `NSMenu` bars.
+  platform-free structure for later drawn menus and native macOS `NSMenu` context menus.
 - `AppEffect` carries `Redraw`, `SetCursor`, `Clipboard`, `Announce` and `ShowMenu` instructions
   back to the platform shell.
 - `redact.rs` gives `Event`, `Key`, `A11yAction`, `A11yValue`, `A11yEvent` and `AppEffect` debug
-  forms that print `..` in place of typed text, typed characters and clipboard text. The debug forms
+  forms that print `..` in place of typed, pasted, replacement and clipboard text. The debug forms
   of `TextInfo` and of a snapshot still show a plain field's text, as `to_json` does. Announcements
   keep their text in debug output too. A widget therefore never puts typed text into an
   announcement.
@@ -84,8 +90,9 @@ and draw nothing.
   `focus_stops` must return only identifiers that the widget itself publishes in `build_a11y`. When
   a modal node carries `States::MODAL`, traversal stays inside that modal subtree and the nodes it
   owns.
-- The focused widget receives keyboard, text, IME and window focus events first, and unhandled
-  events bubble up its ancestor chain with each widget's window origin. `Escape` always runs
+- The focused widget receives keyboard, text, paste, menu-command, IME and window-focus events
+  first, and unhandled events bubble up its ancestor chain. Each ancestor receives its own window
+  origin. `Escape` always runs
   deepest-first, so inner overlays close before outer dialogs. A widget therefore consumes
   `Escape` only to close an overlay it owns or while it holds focus.
 - While a node carries `States::MODAL`, keys reach only the widgets inside the modal. A widget is
@@ -190,7 +197,8 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
   of every other node. `App` can't enforce this rule, because it can't tell typed text from other
   text. A pending text or composition event stays only while its node is a plain text node in the
   published tree, so text typed into a shown password leaves the queue when the field turns secure
-  or leaves the tree. Caret and selection events stay, because they carry only offsets. `App`
+  or leaves the tree. Edits from `Event::Paste` and `Event::ImeReplace` queue the same text events,
+  so turning a field secure scrubs pasted and replaced text too. Caret and selection events stay, because they carry only offsets. `App`
   derives none of them for a secure field, so the widget emits its caret and selection events
   itself. A read-only secure field still takes caret and selection moves from an assistive tool.
   `A11ySnapshot::validate` checks only that a secure field has no `value`, `text`, children,
@@ -345,6 +353,8 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   rebuilt trees. Unit tests in `viewport.rs` and `access_id_tests.rs` cover viewport clamping and
   the released-key bookkeeping.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
+- `tests/paste_and_menu.rs` covers queued `Paste` and `ImeReplace` scrubbing when a field turns
+  secure, plus `MenuCommand` bubbling from the focused widget to its ancestors.
 - `tests/pointer_capture.rs` and `tests/cursor_reset.rs` cover how a capture ends, at the release
   of its own button or the held button of a drag, at an explicit release, when the window loses
   focus or when a resize drops its widget, together with cursor resets after `set_focus`, release

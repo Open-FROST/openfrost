@@ -134,29 +134,17 @@ fn view_class() -> Class {
 
 /// Invariant: `cls` is an un-registered `OFWView` class pair.
 fn register_view_methods(cls: Class) {
+    let responder = on_accepts_first_responder as *const c_void;
+    let first_mouse = on_accepts_first_mouse as *const c_void;
+    let backing = on_backing_changed as *const c_void;
+    let cursors = on_reset_cursor_rects as *const c_void;
     let methods: &[(&CStr, *const c_void, &CStr)] = &[
         (c"isFlipped", on_is_flipped as *const c_void, ENC_BOOL_0),
-        (
-            c"acceptsFirstResponder",
-            on_accepts_first_responder as *const c_void,
-            ENC_BOOL_0,
-        ),
-        (
-            c"acceptsFirstMouse:",
-            on_accepts_first_mouse as *const c_void,
-            ENC_BOOL_1,
-        ),
+        (c"acceptsFirstResponder", responder, ENC_BOOL_0),
+        (c"acceptsFirstMouse:", first_mouse, ENC_BOOL_1),
         (c"drawRect:", on_draw_rect as *const c_void, ENC_DRAW_RECT),
-        (
-            c"viewDidChangeBackingProperties",
-            on_backing_changed as *const c_void,
-            c"v@:",
-        ),
-        (
-            c"resetCursorRects",
-            on_reset_cursor_rects as *const c_void,
-            c"v@:",
-        ),
+        (c"viewDidChangeBackingProperties", backing, c"v@:"),
+        (c"resetCursorRects", cursors, c"v@:"),
     ];
     for &(name, imp, types) in methods {
         // SAFETY: `cls` is un-registered and each IMP matches its declared ObjC type encoding.

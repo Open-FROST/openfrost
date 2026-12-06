@@ -81,13 +81,22 @@ fn events_actions_and_values_without_text_print_their_fields() {
 }
 
 #[test]
-fn typed_keys_text_events_and_clipboard_effects_print_no_text() {
-    let id = NodeId::next();
+fn typed_keys_and_clipboard_effects_print_no_text() {
     let key = Event::Key {
         key: Key::Char('h'),
         mods: Mods::NONE,
         down: true,
     };
+    assert_eq!(format!("{:?}", Key::Char('h')), "Char(..)");
+    let typed = format!("Key {{ key: Char(..), mods: {MODS}, down: true }}");
+    assert_eq!(format!("{key:?}"), typed);
+    let copied = AppEffect::Clipboard(SECRET.into());
+    assert_eq!(format!("{copied:?}"), "Clipboard(..)");
+}
+
+#[test]
+fn a11y_text_and_composition_events_print_no_text() {
+    let id = NodeId::next();
     let changed = A11yEvent::TextChanged {
         id,
         range: (0, 0),
@@ -102,17 +111,12 @@ fn typed_keys_text_events_and_clipboard_effects_print_no_text() {
         id,
         text: SECRET.into(),
     };
-    assert_eq!(format!("{:?}", Key::Char('h')), "Char(..)");
-    let typed = format!("Key {{ key: Char(..), mods: {MODS}, down: true }}");
-    assert_eq!(format!("{key:?}"), typed);
     let changed_form = format!("TextChanged {{ id: {id:?}, range: (0, 0), inserted: .. }}");
     assert_eq!(format!("{changed:?}"), changed_form);
     let updated_form = format!("CompositionUpdated {{ id: {id:?}, range: (0, 7), text: .. }}");
     assert_eq!(format!("{updated:?}"), updated_form);
     let committed_form = format!("CompositionCommitted {{ id: {id:?}, text: .. }}");
     assert_eq!(format!("{committed:?}"), committed_form);
-    let copied = AppEffect::Clipboard(SECRET.into());
-    assert_eq!(format!("{copied:?}"), "Clipboard(..)");
 }
 
 #[test]

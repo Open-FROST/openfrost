@@ -4,11 +4,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ofw_mac::effects::{is_secure_focus, run_effects, track_right_down, EffectHost};
-use ofw_mac::menu::{menu_action_event, translate_menu_spec, MacMenuItem, MenuAction};
+use ofw_mac::menu::{
+    menu_action_event, menu_command_event, translate_menu_spec, MacMenuItem, MenuAction, CMD_COPY,
+    CMD_PASTE, CMD_SETTINGS,
+};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, AppEffect, Column, Cursor,
-    Event, EventCx, Handled, LayoutCx, MenuEntry, MenuSpec, Mods, MouseButton, NodeId, PaintCx,
-    Point, Role, Size, States, Theme, Widget,
+    Event, EventCx, Handled, Key, LayoutCx, MenuEntry, MenuSpec, Mods, MouseButton, NodeId,
+    PaintCx, Point, Role, Size, States, Theme, Widget,
 };
 
 struct FakeHost {
@@ -73,6 +76,18 @@ struct MenuAndDragProbe {
     drag_points: Rc<RefCell<Vec<Point>>>,
 }
 
+fn show_probe_menu(cx: &mut EventCx, at: Point) {
+    let spec = MenuSpec {
+        items: vec![MenuEntry::Item {
+            id: 6,
+            title: "Six".into(),
+            key: None,
+            enabled: true,
+        }],
+    };
+    cx.show_menu(spec, at);
+}
+
 impl Widget for MenuAndDragProbe {
     fn id(&self) -> NodeId {
         self.id
@@ -87,17 +102,7 @@ impl Widget for MenuAndDragProbe {
                 at,
                 button: MouseButton::Right,
                 ..
-            } => {
-                let spec = MenuSpec {
-                    items: vec![MenuEntry::Item {
-                        id: 6,
-                        title: "Six".into(),
-                        key: None,
-                        enabled: true,
-                    }],
-                };
-                cx.show_menu(spec, at);
-            }
+            } => show_probe_menu(cx, at),
             Event::MouseDown {
                 button: MouseButton::Left,
                 ..
@@ -236,4 +241,30 @@ fn clipboard_effect_is_dropped_while_secure_field_holds_focus() {
     let mut sec_host = FakeHost::new(sec.app, None);
     run_effects(&mut sec_host, vec![AppEffect::Clipboard("hunter2".into())]);
     assert_eq!(sec_host.clipboard, None);
+}
+
+#[test]
+fn menu_bar_commands_emit_shortcuts_and_paste_events() {
+    let cmd = Mods {
+        cmd: true,
+        ..Mods::NONE
+    };
+    let key_c = Event::Key {
+        key: Key::Char('c'),
+        mods: cmd,
+        down: true,
+    };
+    let key_comma = Event::Key {
+        key: Key::Char(','),
+        mods: cmd,
+        down: true,
+    };
+    assert_eq!(menu_command_event(CMD_COPY, None), Some(key_c));
+    assert_eq!(menu_command_event(CMD_SETTINGS, None), Some(key_comma));
+    assert_eq!(
+        menu_command_event(CMD_PASTE, Some("bc1qtest".into())),
+        Some(Event::Paste("bc1qtest".into()))
+    );
+    assert_eq!(menu_command_event(CMD_PASTE, None), None);
+    assert_eq!(menu_command_event(CMD_PASTE, Some(String::new())), None);
 }

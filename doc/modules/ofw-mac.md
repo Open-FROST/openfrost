@@ -1,49 +1,56 @@
 # ofw-mac
 
 This page covers the macOS platform layer in `wallet/crates/ofw-mac`. The crate hosts an `ofw-ui`
-application inside a native AppKit window. It depends only on `ofw-ui` and links AppKit, Foundation
-and CoreGraphics through handwritten FFI. Along with `ofw-os`, `ofw-mac` is one of the two wallet
-crates that may use `unsafe` code.
+application inside a native AppKit window. It depends only on `ofw-ui` and links AppKit,
+Foundation, CoreGraphics and Carbon through handwritten FFI. Along with `ofw-os`, `ofw-mac` is one
+of the two wallet crates that may use `unsafe` code.
 
-Pure translation code compiles on every target, so Linux builds stay green and tests verify
-translation without a window. AppKit and CoreGraphics modules compile only on macOS. Every
-Objective-C callback catches Rust panics with `std::panic::catch_unwind`, so no panic crosses the
-FFI boundary.
+Pure translation modules build on every target, so Linux builds pass and tests verify input, menus
+and secure-input state without a window. AppKit, CoreGraphics and Carbon modules compile only on
+macOS. Every Objective-C callback and the CoreGraphics release callback wrap their body in
+`std::panic::catch_unwind` and return a fallback value on an unwinding panic. Aborting panics still
+terminate the process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
 
 ## Runtime
 
-- `objc.rs` declares the Objective-C runtime functions `objc_getClass`, `sel_registerName`,
-  `objc_msgSend`, `objc_msgSendSuper`, `objc_allocateClassPair`, `class_addMethod`,
-  `objc_getProtocol`, `class_addProtocol`, `objc_registerClassPair`, `objc_autoreleasePoolPush` and
-  `objc_autoreleasePoolPop`.
-- `objc_msg.rs` casts `objc_msgSend` to exact non-variadic function pointer shapes for every call.
-  On `x86_64`, `NSRect` calls use `objc_msgSend_stret`.
-- Every `unsafe` block carries a `// SAFETY:` comment, and the crate denies `unsafe_op_in_unsafe_fn`
-  and undocumented unsafe blocks.
+- `objc.rs` declares `objc_getClass`, `sel_registerName`, `objc_msgSend`, `objc_msgSendSuper`,
+  `objc_allocateClassPair`, `class_addMethod`, `objc_getProtocol`, `class_addProtocol`,
+  `objc_registerClassPair`, `objc_autoreleasePoolPush` and `objc_autoreleasePoolPop`.
+- `objc_msg.rs` holds shared non-variadic `objc_msgSend` and `objc_msgSendSuper` wrappers, while
+  `objc.rs`, `menu_mac.rs` and `clipboard.rs` cast `objc_msgSend` for local selectors.
+- On `aarch64`, `objc_msgSend` returns `NSRect` in floating-point registers `d0` through `d3`,
+  while `x86_64` calls `objc_msgSend_stret`.
+- `from_ns_string` reads UTF-8 bytes from `NSData` through `dataUsingEncoding:`, so strings keep
+  embedded NUL characters.
+- Every `unsafe` block carries a `// SAFETY:` comment, and cross-module functions that dereference
+  or message caller pointers are `unsafe fn` with `# Safety` contracts.
 - `OwnedObj` pairs retained allocations with `release` on drop, and `AutoreleasePool` balances
   temporary Objective-C pools.
 
 ## Window
 
-- `app.rs` starts `NSApplication` on the main thread with regular activation policy, sets
-  `OFWAppDelegate` and enters `run`.
+- `app.rs`, `app_host.rs`, `app_delegate.rs` and `app_ime.rs` start `NSApplication` on the main
+  thread with regular activation policy and run the event loop.
 - Main-thread `AppState` lives in a `RefCell`. Callbacks drop every borrow before calling AppKit,
   so nested callbacks never alias.
-- `window.rs` builds a resizable `NSWindow` with `setContentMinSize:` matching `min_size` and
-  registers `OFWWindowDelegate`.
+- `window.rs` builds a resizable `NSWindow` with `setContentMinSize:` matching `min_size`, sets
+  `OFWWindowDelegate` and checks the `BOOL` return of `makeFirstResponder:`.
 - Window resize and `windowDidChangeBackingProperties:` calls update `App::resize` with the logical
   view size and active `backingScaleFactor`.
-- `windowDidBecomeKey:` and `windowDidResignKey:` deliver `Event::FocusWindow`. Losing key focus
-  also clears any active IME composition.
+- `windowDidBecomeKey:` and `windowDidResignKey:` deliver `Event::FocusWindow` and update the
+  secure-input state. Losing key status also discards any active IME composition.
 
 ## Drawing
 
 - `view.rs` registers `OFWView` as an `NSView` subclass whose `isFlipped` and
   `acceptsFirstResponder` methods return `YES`.
-- `drawRect:` calls `App::render`, snapshots the pixel buffer into a detached `PixelFrame` and
-  drains pending accessibility events through `drain_a11y_destroyed`.
-- `cg.rs` hands that buffer to `CGDataProviderCreateWithData` with a release callback, creates an
-  sRGB `CGImage` and calls `CGContextDrawImage`.
+- `acceptsFirstMouse:` returns `NO`, so a click that activates an inactive window never presses a
+  control during activation.
+- `drawRect:` calls `App::render`, copies the frame into a detached `PixelFrame` and drains pending
+  accessibility events through `drain_a11y_destroyed`.
+- Task 8 adds the VoiceOver bridge, so the frame loop releases retired ids for now.
+- `cg.rs` passes the frame to `CGDataProviderCreateWithData` with `int32_t` CoreGraphics rendering
+  and interpolation enums, builds an sRGB `CGImage` and calls `CGContextDrawImage`.
 - `Canvas` packs premultiplied `0xAARRGGBB` pixels, matching `kCGImageAlphaPremultipliedFirst`
   combined with host 32-bit byte order.
 - A local vertical flip cancels `OFWView`'s flipped transform so canvas row zero draws at the top
@@ -51,69 +58,106 @@ FFI boundary.
 
 ## Input
 
-- `events.rs` and `keycodes.rs` hold pure safe translation functions for virtual key codes,
-  modifier masks, mouse buttons, click counts, scroll deltas and coordinates.
+- `events.rs` and `keycodes.rs` hold pure functions for virtual key codes, modifier masks, mouse
+  buttons, click counts, scroll deltas and coordinates.
 - Special and function keys map by macOS virtual key code, so `kVK_Tab` (`48`) with Shift produces
   `Key::Tab` even when AppKit sends a backtab character.
-- Character keys read `charactersIgnoringModifiers` first to follow non-ANSI keyboard layouts, then
-  fall back to the ANSI key table.
-- AppKit view points remain in logical points on Retina displays, so `OFWView` passes flipped
-  logical coordinates directly to `ofw-ui`.
-- Notched mouse wheel scroll ticks scale by 24 logical points per line, while precise trackpad
-  deltas pass unchanged.
-- `view_input.rs` wires mouse press, release, move, drag and scroll callbacks on `OFWView`, backed
-  by an `NSTrackingArea`.
+- Character keys read `charactersIgnoringModifiers` first, and non-ASCII characters fall back to
+  the key code's ASCII character when the ANSI table has a match.
+- AppKit view points stay in logical points on Retina displays, so `OFWView` passes flipped logical
+  coordinates to `ofw-ui`.
+- Scroll deltas, backing scales and view points check finiteness after casting from `f64` to `f32`.
+- Notched mouse wheel ticks scale by 24 logical points per line, while precise trackpad deltas pass
+  unchanged.
+- `view_input.rs` wires pointer callbacks on `OFWView` through an `NSTrackingArea` and ignores
+  mouse buttons above `2` on both presses and drags.
 
 ## Text
 
-- `text_input.rs` holds the platform-free `ImeState` machine and UTF-16 range converters.
-- `text_input_mac.rs` attaches the `NSTextInputClient` protocol and all required methods to
-  `OFWView`.
-- `keyDown:` calls `interpretKeyEvents:` with no state borrow held.
-- Active IME preedit updates emit `Event::ImePreedit` and suppress raw `Event::Key` events until
-  the user commits or cancels.
-- Committing composed text emits `Event::ImeCommit`, while plain typing emits `Event::Key` followed
-  by `Event::Text`.
-- `selectedRange`, `markedRange`, `attributedSubstringForProposedRange:actualRange:` and
-  `firstRectForCharacterRange:actualRange:` query `App::a11y_snapshot` and convert scalar offsets
-  to UTF-16.
-- Secure text fields omit `text` from snapshots in `ofw-ui`, so IME queries never read password
-  characters.
+- `text_input.rs`, `text_input_query.rs` and `text_input_utf16.rs` hold the platform-free
+  `ImeState` machine, snapshot queries and UTF-16 converters.
+- `text_input_mac.rs` and `text_input_ns.rs` attach the `NSTextInputClient` protocol to `OFWView`.
+- `keyDown:` resets per-keystroke tracking on entry, handles `⌘V` as paste, and calls
+  `interpretKeyEvents:` with no state borrow held.
+- A composition belongs to the node that held focus when the composition started. When focus moves,
+  `ofw-mac` calls `discardMarkedText`, clears `ImeState` and sends nothing to the new node.
+- Active preedit updates emit `Event::ImePreedit` and suppress raw `Event::Key` events.
+  `unmarkText` accepts the marked text as `Event::ImeCommit`.
+- Callback order stays intact when one `keyDown:` starts and commits a composition, delivering
+  `Event::ImePreedit` before `Event::ImeCommit`.
+- Replacement ranges clamp to the focused field's published text and emit `Event::ImeReplace`, and
+  `setMarkedText:` with a range sends an empty `ImeReplace` before `ImePreedit`.
+- Fields without published text receive no `ImeReplace` and report `{NSNotFound, 0}` from
+  `selectedRange` and `markedRange`.
+- With published text, `selectedRange` and `markedRange` return UTF-16 document offsets, and
+  `attributedSubstringForProposedRange:actualRange:` slices UTF-16 character boundaries.
+- `firstRectForCharacterRange:actualRange:` accepts a zero-width caret, writes the clamped
+  `actualRange` and returns the first line's rectangle for multi-line ranges.
+- `characterIndexForPoint:` converts screen coordinates to the view and returns the UTF-16 offset
+  of the hit character rectangle, or `NSNotFound`.
+- Function-key scalars in `U+F700` through `U+F8FF` never produce `Event::Text`.
+- `doCommandBySelector:` keeps key-based command routing, so custom macOS key bindings have no
+  effect.
+
+## Security
+
+- While the focused node is a `SecureTextField`, `keyDown:` skips `interpretKeyEvents:`, discards
+  any active composition, and sends `Event::Key` plus printable `Event::Text`.
+- `secure.rs` holds `SecureInputState`, which balances Carbon's counted `EnableSecureEventInput`
+  and `DisableSecureEventInput` calls in `secure_mac.rs`.
+- Carbon secure input enables while a `SecureTextField` holds focus in the key window of an active
+  application.
+- Focus leaving the field, key-window loss, app deactivation or window close calls
+  `DisableSecureEventInput` once.
+- While a `SecureTextField` holds focus, `effects.rs` drops `AppEffect::Clipboard` as a second
+  guard behind the widget's own rule.
+- `ImeState` implements `Debug` by hand and prints `..` for marked and pending text, and `ofw-ui`
+  omits `text` from secure snapshots.
 
 ## Menus
 
-- `menu.rs` builds the default macOS `MenuSpec` with App, File, Edit, View, Window and Help menus.
-- The default shortcuts bind `⌘Q`, `⌘W`, `⌘C`, `⌘V`, `⌘,` and standard window actions.
-- `translate_menu_spec` maps items, check items, radio items, separators and nested submenus into
-  pure `MacMenuItem` records.
-- `menu_mac.rs` builds native `NSMenu` objects with `autoenablesItems` disabled so `MenuSpec`
-  enabled flags take effect.
-- Standard macOS actions target `NSApp` or the responder chain, while Edit and context items route
-  through `OFWMenuTarget`.
-- `AppEffect::ShowMenu` opens a native context menu at the requested view point through
-  `popUpMenuPositioningItem:atLocation:inView:`.
+- `menu_bar.rs` builds the default macOS menu bar with App, File, Edit, View, Window and Help
+  menus.
+- Only the built-in menu bar carries `MenuAction::Standard` and `MenuAction::MenuBar` actions.
+- Standard macOS actions target `NSApp` or the responder chain, while `MenuBar` items invoke
+  `onMenuBarItem:` on `OFWMenuTarget`.
+- Cut, Copy, Select All and Settings send `⌘X`, `⌘C`, `⌘A` and `⌘,` as `Event::Key`, while Edit
+  Paste sends `Event::Paste` when the pasteboard holds text.
+- `translate_menu_spec` maps every caller `MenuSpec` entry in `AppEffect::ShowMenu` to
+  `MenuAction::Context(id)`, never to Quit, Hide or any other `StandardAction`.
+- Choosing a context menu item invokes `onContextMenuItem:` on `OFWMenuTarget` and delivers
+  `Event::MenuCommand(id)` to the focused widget and its ancestors.
+- `menu_mac.rs` disables `autoenablesItems` so `MenuSpec` enabled flags apply, and opens context
+  menus through `popUpMenuPositioningItem:atLocation:inView:`.
+- When the modal menu call returns, `effects.rs` sends a right-button `Event::MouseUp` at the click
+  point because the menu loop swallowed the native release.
 
 ## Clipboard
 
 - `clipboard.rs` reads and writes plain UTF-8 strings through `NSPasteboard.generalPasteboard` with
   `NSPasteboardTypeString`.
-- `AppEffect::Clipboard` writes the string to the general pasteboard, and the Edit Paste menu item
-  reads text into `Event::Text`.
+- `AppEffect::Clipboard` writes the string to the pasteboard unless a `SecureTextField` holds
+  focus.
+- Edit Paste and `⌘V` send `Event::Paste` with the pasteboard string, send nothing when the
+  pasteboard is empty, and never send `Event::Text`.
 
 ## Example
 
 - `examples/window.rs` shows a `Row` of coloured palette boxes and one focusable input box through
   `ofw_mac::run`.
-- The ignored `opens_a_window` test in `tests/translate.rs` launches that example for two seconds
-  during manual checks.
+- The ignored `opens_a_window` test in `tests/translate.rs` builds the `window` example first,
+  spawns the built binary and checks its two-second run.
 
 ## Tests
 
-- `tests/translate.rs` verifies key codes, modifier masks, flipped and unflipped coordinates at 2x,
-  scroll scaling, cursors, default menus and `MenuSpec` translation.
-- `tests/ime.rs` verifies Pinyin preedit and commit flows, composition cancellation, UTF-16 surrogate
-  boundaries, secure field hiding and accessibility event draining.
-- `objc.rs` unit tests verify `NSString` UTF-8 round-trips, class registration, `NSTextInputClient`
-  protocol lookup and panic catching on macOS.
-- `cg.rs` unit tests blit a `Canvas` into an offscreen flipped `CGBitmapContext` and confirm exact
-  sRGB channels and top-down pixel order.
+- `tests/translate.rs` and `tests/hygiene.rs` verify key codes, modifiers, coordinates, `f32`
+  finiteness checks, mouse drag button filtering, cursors and `MenuSpec` translation.
+- `tests/context_menu.rs` verifies `Event::MenuCommand` delivery, right-button release after modal
+  menus, paste commands and clipboard blocking on secure focus.
+- `tests/secure_input.rs` verifies balanced `SecureInputState` transitions, direct key routing on
+  secure fields, `ImeState` debug redaction and frame event draining.
+- `tests/ime.rs` and `tests/ime_client.rs` verify focus-owned compositions, `unmarkText` commits,
+  `ImeReplace` clamping, caret and multi-line rectangles, hit-testing, NUL preservation and
+  `U+F700` filtering.
+- Unit tests in `objc.rs`, `cg.rs` and `view.rs` verify `NSString` embedded NUL round-trips, panic
+  catching, sRGB blitting and `acceptsFirstMouse:` returning `NO`.

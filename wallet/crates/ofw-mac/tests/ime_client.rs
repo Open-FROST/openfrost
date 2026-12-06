@@ -98,13 +98,26 @@ fn focus_change_drops_composition_and_sends_nothing_to_new_node() {
 }
 
 #[test]
-fn preedit_then_commit_in_one_key_event_keeps_order_and_resets_key_down() {
+fn begin_key_down_resets_stale_pending_insert() {
     let snap = text_snap("", 0, None, Vec::new());
     let mut ime = ImeState::new();
     // Simulate an interrupted keyDown: leaving `in_key_down` set with stale pending text.
     ime.begin_key_down();
     let _ = ime.insert_text(&snap, "stale".into(), Utf16Range::NOT_FOUND);
 
+    ime.begin_key_down();
+    let tab = Event::Key {
+        key: Key::Tab,
+        mods: Mods::NONE,
+        down: true,
+    };
+    assert_eq!(ime.finish_key_down(Some(tab.clone())), vec![tab]);
+}
+
+#[test]
+fn preedit_then_commit_in_one_key_event_keeps_order() {
+    let snap = text_snap("", 0, None, Vec::new());
+    let mut ime = ImeState::new();
     ime.begin_key_down();
     let mut out = ime.set_marked_text(
         &snap,
@@ -204,7 +217,7 @@ fn first_rect_accepts_zero_width_caret_clamps_actual_and_uses_first_line() {
 }
 
 #[test]
-fn character_index_and_published_ranges_report_utf16_or_not_found() {
+fn character_index_hit_tests_bounds_in_utf16_or_returns_not_found() {
     let bounds = vec![
         Rect::new(10.0, 20.0, 8.0, 16.0),
         Rect::new(18.0, 20.0, 14.0, 16.0),
@@ -228,7 +241,10 @@ fn character_index_and_published_ranges_report_utf16_or_not_found() {
         NS_NOT_FOUND
     );
     assert_eq!(selected_range_from_snapshot(&snap), Utf16Range::new(3, 0));
+}
 
+#[test]
+fn selected_and_marked_ranges_return_not_found_without_published_text() {
     let (no_text, _) = snap_with(None);
     let mut ime = ImeState::new();
     let _ = ime.set_marked_text(

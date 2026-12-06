@@ -66,19 +66,13 @@ pub(crate) fn route_event(
     cx: &mut EventCx,
     ev: &Event,
 ) {
-    match ev {
+    if is_focus_routed(ev) {
         // Window focus goes the keyboard's way, so the focused widget can end a composition or
         // commit an edit when the window loses focus.
-        Event::Key { .. }
-        | Event::Text(_)
-        | Event::Paste(_)
-        | Event::MenuCommand(_)
-        | Event::ImePreedit { .. }
-        | Event::ImeCommit(_)
-        | Event::ImeReplace { .. }
-        | Event::FocusWindow(_) => {
-            route_keyboard_event(root, focus, snapshot, cx, ev);
-        }
+        route_keyboard_event(root, focus, snapshot, cx, ev);
+        return;
+    }
+    match ev {
         // A captured move or release goes to the capturing widget or nowhere. Hit-testing it
         // instead would hand a release to a widget that never saw the press.
         Event::MouseMove { .. } | Event::MouseUp { .. } => match pointer_capture {
@@ -87,6 +81,20 @@ pub(crate) fn route_event(
         },
         _ => dispatch_pointer(root, cx, ev),
     }
+}
+
+fn is_focus_routed(ev: &Event) -> bool {
+    matches!(
+        ev,
+        Event::Key { .. }
+            | Event::Text(_)
+            | Event::Paste(_)
+            | Event::MenuCommand(_)
+            | Event::ImePreedit { .. }
+            | Event::ImeCommit(_)
+            | Event::ImeReplace { .. }
+            | Event::FocusWindow(_)
+    )
 }
 
 fn dispatch_pointer(root: &mut dyn Widget, cx: &mut EventCx, ev: &Event) {

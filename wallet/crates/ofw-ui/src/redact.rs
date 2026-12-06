@@ -49,21 +49,10 @@ fn fmt_struct(
 impl fmt::Debug for Event {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Event::MouseDown {
-                at,
-                button,
-                mods,
-                clicks,
-            } => fmt_button(f, "MouseDown", (at, button, mods), Some(clicks)),
-            Event::MouseUp { at, button, mods } => {
-                fmt_button(f, "MouseUp", (at, button, mods), None)
-            }
-            Event::MouseMove { at, mods } => {
-                fmt_struct(f, "MouseMove", &[("at", at), ("mods", mods)])
-            }
-            Event::Scroll { dx, dy, at } => {
-                fmt_struct(f, "Scroll", &[("dx", dx), ("dy", dy), ("at", at)])
-            }
+            Event::MouseDown { .. }
+            | Event::MouseUp { .. }
+            | Event::MouseMove { .. }
+            | Event::Scroll { .. } => fmt_pointer_event(self, f),
             Event::Key { key, mods, down } => {
                 fmt_struct(f, "Key", &[("key", key), ("mods", mods), ("down", down)])
             }
@@ -78,6 +67,24 @@ impl fmt::Debug for Event {
             }
             Event::FocusWindow(focused) => f.debug_tuple("FocusWindow").field(focused).finish(),
         }
+    }
+}
+
+/// `fmt_pointer_event` prints mouse button, move and scroll variants of [`Event`].
+fn fmt_pointer_event(ev: &Event, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match ev {
+        Event::MouseDown {
+            at,
+            button,
+            mods,
+            clicks,
+        } => fmt_button(f, "MouseDown", (at, button, mods), Some(clicks)),
+        Event::MouseUp { at, button, mods } => fmt_button(f, "MouseUp", (at, button, mods), None),
+        Event::MouseMove { at, mods } => fmt_struct(f, "MouseMove", &[("at", at), ("mods", mods)]),
+        Event::Scroll { dx, dy, at } => {
+            fmt_struct(f, "Scroll", &[("dx", dx), ("dy", dy), ("at", at)])
+        }
+        _ => unreachable!(),
     }
 }
 
