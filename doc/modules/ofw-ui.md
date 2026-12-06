@@ -6,6 +6,10 @@ through `ofw-raster` and `ofw-font`, and publishes an immutable accessibility tr
 screen readers and tests. It depends only on `ofw-raster` and `ofw-font`, forbids unsafe code, and
 runs without a platform window.
 
+A signer will link this crate, and the default hasher seeds itself from the OS outside the
+wallet's one randomness path in [decision 27](../decisions.md#27-never-our-own-crypto). The crate
+therefore keeps its maps and sets in B-trees, and its `clippy.toml` bans the default-hasher types.
+
 The design lives in [../design/wallet.md](../design/wallet.md) and section 2 of
 [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
 
