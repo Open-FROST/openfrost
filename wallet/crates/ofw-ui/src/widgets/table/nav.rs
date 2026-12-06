@@ -1,44 +1,10 @@
-//! This module manages scroll clamping, keyboard navigation and row callbacks.
+//! This module manages keyboard navigation and row callbacks for [`Table`].
 
 use super::{Table, KEYBOARD_RESIZE_STEP};
 use crate::event::{Handled, Key, Mods};
 use crate::widget::EventCx;
 
-const MAX_ROW_COORD: f64 = 1.0e12;
-
 impl Table {
-    pub(super) fn row_local_y(&self, row: usize) -> f32 {
-        let offset = (f64::from(self.row_height) * row as f64 - f64::from(self.scroll_y))
-            .clamp(-MAX_ROW_COORD, MAX_ROW_COORD);
-        self.header_height + offset as f32
-    }
-
-    pub(super) fn scroll_active_into_view(&mut self) {
-        if let Some(row) = self.resolved_active_row() {
-            self.scroll_row_into_view(row);
-        }
-    }
-
-    pub(super) fn scroll_row_into_view(&mut self, row: usize) {
-        let body_h = f64::from(self.body_height());
-        let row_h = f64::from(self.row_height);
-        if body_h <= 0.0 || row_h <= 0.0 || row >= self.model.rows() {
-            return;
-        }
-        let top = row_h * row as f64;
-        let bottom = top + row_h;
-        let scroll = f64::from(self.scroll_y);
-        // Align the row top with the body top whenever the body is shorter than one row.
-        let next = if body_h < row_h || top < scroll {
-            top
-        } else if bottom > scroll + body_h {
-            (bottom - body_h).max(0.0)
-        } else {
-            scroll
-        };
-        self.scroll_y = next.clamp(0.0, f64::from(self.max_scroll_y())) as f32;
-    }
-
     pub(super) fn on_key_down(&mut self, cx: &mut EventCx, key: Key, mods: Mods) -> Handled {
         if cx.is_focused(self.header_row_id) {
             return self.on_header_key_down(cx, key, mods);

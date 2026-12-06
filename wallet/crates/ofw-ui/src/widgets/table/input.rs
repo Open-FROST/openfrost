@@ -191,9 +191,14 @@ impl Table {
         if !bounds.contains(at) || !dy.is_finite() {
             return Handled::No;
         }
-        let next = (self.scroll_y + dy).clamp(0.0, self.max_scroll_y());
-        if next.to_bits() != self.scroll_y.to_bits() {
-            self.scroll_y = next;
+        let next =
+            self.scroll
+                .add_delta(f64::from(dy), f64::from(self.row_height), self.max_scroll());
+        if !next.eq_bits(self.scroll) {
+            self.scroll = next;
+            self.last_layout_sort = self.sort;
+            self.last_layout_rev = self.model.revision();
+            self.rev_active_in_view.set(None);
             cx.request_redraw();
             return Handled::Yes;
         }
@@ -224,15 +229,7 @@ impl Table {
     }
 
     fn hit_body_row(&self, y: f32) -> Option<usize> {
-        if !y.is_finite() || y < self.header_height || self.row_height <= 0.0 {
-            return None;
-        }
-        let content_y = f64::from(y - self.header_height) + f64::from(self.scroll_y);
-        if content_y < 0.0 {
-            return None;
-        }
-        let row = (content_y / f64::from(self.row_height)).floor() as usize;
-        (row < self.model.rows()).then_some(row)
+        self.hit_body_row_at(y)
     }
 
     fn hit_resize_edge(&self, at: Point) -> Option<usize> {

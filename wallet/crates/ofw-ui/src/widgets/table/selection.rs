@@ -91,6 +91,11 @@ impl Table {
         if self.selection.borrow().reconciled_rev == rev {
             return false;
         }
+        if self.rev_active_in_view.get().is_none() {
+            let active = self.selection.borrow().active;
+            let in_view = active.is_some_and(|rr| self.is_row_pos_in_view(rr.row));
+            self.rev_active_in_view.set(Some(in_view));
+        }
         let mut state = self.selection.borrow_mut();
         state.reconciled_rev = rev;
         let total = self.model.rows();

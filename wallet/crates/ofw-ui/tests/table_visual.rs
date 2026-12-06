@@ -42,10 +42,10 @@ fn sort_moving_active_row_to_end_scrolls_it_into_view() {
         tbl.borrow().row_height(),
         tbl.borrow().scroll_offset(),
     );
-    let top = hh + 19.0 * rh - sy;
-    let bottom = top + rh;
+    let top = f64::from(hh) + 19.0 * f64::from(rh) - sy;
+    let bottom = top + f64::from(rh);
     assert!(
-        top >= hh && bottom <= VIEWPORT.h,
+        top >= f64::from(hh) && bottom <= f64::from(VIEWPORT.h),
         "row 19 [{top}, {bottom}] outside [{hh}, {}]",
         VIEWPORT.h
     );
@@ -73,10 +73,10 @@ fn text_scale_200_percent_after_end_keeps_active_row_in_view() {
         tbl.borrow().row_height(),
         tbl.borrow().scroll_offset(),
     );
-    let top = hh + 19.0 * rh - sy;
-    let bottom = top + rh;
+    let top = f64::from(hh) + 19.0 * f64::from(rh) - sy;
+    let bottom = top + f64::from(rh);
     assert!(
-        top >= hh && bottom <= VIEWPORT.h,
+        top >= f64::from(hh) && bottom <= f64::from(VIEWPORT.h),
         "row 19 [{top}, {bottom}] outside [{hh}, {}] at 200%",
         VIEWPORT.h
     );
@@ -97,7 +97,11 @@ fn short_body_aligns_row_top_with_body_top_and_is_idempotent() {
     focus_table_body(&mut app);
     app.handle(key_press(Key::Down, Mods::NONE));
     let first_scroll = tbl.borrow().scroll_offset();
-    assert_eq!(first_scroll, rh, "row 1 top must align with body top");
+    assert_eq!(
+        first_scroll,
+        f64::from(rh),
+        "row 1 top must align with body top"
+    );
 
     // Triggering scroll_row_into_view again on row 1 must not flip the scroll offset.
     app.handle(key_press(Key::Space, Mods::NONE));

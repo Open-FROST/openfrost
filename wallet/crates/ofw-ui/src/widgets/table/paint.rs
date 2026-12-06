@@ -91,8 +91,7 @@ impl Table {
     }
 
     fn paint_row(&self, cx: &mut PaintCx, row: usize, body_rect: Rect, focused: bool) {
-        let row_y = self.header_height
-            + (f64::from(self.row_height) * row as f64 - f64::from(self.scroll_y)) as f32;
+        let row_y = self.row_local_y(row);
         let row_rect = Rect::new(0.0, row_y, self.size.w, self.row_height);
         let selected = self.is_key_selected(self.model.row_key(row));
         paint_row_background(cx, row_rect, row, selected);

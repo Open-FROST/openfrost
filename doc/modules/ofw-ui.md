@@ -206,7 +206,7 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 
 ## Widgets
 
-`widgets/table.rs` and its private submodules (`model.rs`, `selection.rs`, `paint.rs`,
+`widgets/table.rs` and its private submodules (`model.rs`, `selection.rs`, `scroll.rs`, `paint.rs`,
 `paint_marks.rs`, `input.rs`, `nav.rs`, `a11y.rs`, `a11y_rows.rs` and `a11y_actions.rs`) implement
 `Table` over `TableModel`.
 
@@ -225,11 +225,17 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   cached proxy rows without calling `row_for_key`.
 - **Layout and painting.** `Table` paints a sticky header row with a sort arrow and only the body
   rows inside the viewport clip. Header titles, cells and status text pass through `display_safe`
-  and `ellipsize` inside device-pixel clips, with a 512-character paint cap. Sorts, text-scale
-  changes and relayouts scroll the active row into view. When the body is shorter than one row,
-  scrolling aligns the row top with the body top without flipping on repeat calls. Focused headers
-  and active rows draw an inset navy and white focus mark, even when unselected. Selected rows draw
-  a glacier fill, a 2-point navy border and a navy check mark.
+  and `ellipsize` inside device-pixel clips, with a 512-character paint cap. Scroll position stays
+  exact as a row index plus an `f64` sub-row offset, so million-row tables avoid rounding rows
+  under the header and `usize::MAX` rows still paint at `End`. Layout keeps the user's wheel
+  scroll unless the sort changed (scrolling the active row into view), the row height or table
+  size changed (keeping the top visible row at the top, or keeping the active row in view when
+  the active row was visible before the change) or the model revision changed while the active row
+  was visible. Keyboard moves, clicks and accessibility actions still scroll their target row into
+  view. When the body is shorter than one row, scrolling aligns the row top with the body top
+  without flipping on repeat calls. Focused headers and active rows draw an inset navy and white
+  focus mark, even when unselected. Selected rows draw a glacier fill, a 2-point navy border and a
+  navy check mark.
 - **Sorting and resizing.** Clicking a sortable header toggles ascending and descending order.
   Dragging a header edge clamps column widths between `MIN_COLUMN_WIDTH` (16 points) and
   `MAX_COLUMN_WIDTH` (4096 points) and stops at the table right edge. Column offsets accumulate in
@@ -287,6 +293,7 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   and `tests/table_resize.rs` cover 10,000-row virtualization, hostile text isolation, key-based
   selection, revision-cached O(1) reconciliation, active-row visibility, focus and check marks and
   bounded cancelable resizing. `tests/table_keyboard.rs`, `tests/table_a11y.rs`,
-  `tests/table_a11y_actions.rs` and `tests/table_scroll.rs` cover header Tab navigation, keyboard
-  sorting and resizing, `ScrollToRow`, row and root accessibility actions, row toggling, status
-  rows, saturating `PageDown` and scroll bubbling.
+  `tests/table_a11y_actions.rs`, `tests/table_scroll.rs` and `tests/table_scroll_keep.rs` cover
+  header Tab navigation, keyboard sorting and resizing, `ScrollToRow`, row and root accessibility
+  actions, row toggling, status rows, saturating `PageDown`, wheel-scroll preservation, `f64`
+  precision at extreme row counts and scroll bubbling.

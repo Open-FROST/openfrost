@@ -11,11 +11,11 @@ mod model;
 mod nav;
 mod paint;
 mod paint_marks;
+mod scroll;
 mod selection;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::ops::Range;
 
 use ofw_font::display_safe;
 
@@ -24,6 +24,7 @@ use self::input::ResizeDrag;
 pub use self::model::{
     Align, Column, TableModel, KEYBOARD_RESIZE_STEP, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH,
 };
+use self::scroll::ScrollPos;
 use self::selection::SelectionState;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId, SortDirection};
 use crate::event::{Event, Handled};
@@ -51,8 +52,11 @@ pub struct Table {
     active_header: usize,
     model: Box<dyn TableModel>,
     sort: Option<(usize, SortDirection)>,
+    last_layout_sort: Option<(usize, SortDirection)>,
+    last_layout_rev: u64,
+    rev_active_in_view: Cell<Option<bool>>,
     selection: RefCell<SelectionState>,
-    scroll_y: f32,
+    scroll: ScrollPos,
     size: Size,
     header_height: f32,
     row_height: f32,
@@ -67,6 +71,7 @@ pub struct Table {
 impl Table {
     /// `new` constructs a table over `columns` and `model`.
     pub fn new(columns: Vec<Column>, model: Box<dyn TableModel>) -> Table {
+        let initial_rev = model.revision();
         let selection = SelectionState::new(model.as_ref());
         Table {
             id: NodeId::next(),
@@ -77,8 +82,11 @@ impl Table {
             active_header: 0,
             model,
             sort: None,
+            last_layout_sort: None,
+            last_layout_rev: initial_rev,
+            rev_active_in_view: Cell::new(None),
             selection: RefCell::new(selection),
-            scroll_y: 0.0,
+            scroll: ScrollPos::ZERO,
             size: Size::ZERO,
             header_height: DEFAULT_TARGET_SIZE,
             row_height: MIN_TARGET_SIZE,
@@ -152,8 +160,8 @@ impl Table {
     }
 
     /// `scroll_offset` returns the vertical scroll offset in logical points.
-    pub fn scroll_offset(&self) -> f32 {
-        self.scroll_y
+    pub fn scroll_offset(&self) -> f64 {
+        self.scroll.offset_f64(self.row_height)
     }
 
     /// `model` returns a shared reference to the underlying [`TableModel`].
@@ -166,7 +174,7 @@ impl Table {
         self.model.as_mut()
     }
 
-    fn body_height(&self) -> f32 {
+    pub(super) fn body_height(&self) -> f32 {
         (self.size.h - self.header_height).max(0.0)
     }
 
@@ -179,32 +187,6 @@ impl Table {
             None
         }
     }
-
-    fn max_scroll_y(&self) -> f32 {
-        let content = f64::from(self.row_height) * self.model.rows() as f64;
-        (content - f64::from(self.body_height()))
-            .max(0.0)
-            .min(f64::from(f32::MAX)) as f32
-    }
-
-    fn visible_row_range(&self) -> Range<usize> {
-        let total = self.model.rows();
-        let body_h = self.body_height();
-        if total == 0 || body_h <= 0.0 || self.row_height <= 0.0 {
-            return 0..0;
-        }
-        let rh = f64::from(self.row_height);
-        let y0 = f64::from(self.scroll_y).max(0.0);
-        let y1 = y0 + f64::from(body_h);
-        let start = (y0 / rh).floor() as usize;
-        let end = (y1 / rh).ceil() as usize;
-        start.min(total)..end.min(total)
-    }
-
-    fn reconcile_bounds(&mut self) {
-        let _ = self.reconcile_model();
-        self.scroll_y = non_neg(self.scroll_y).min(self.max_scroll_y());
-    }
 }
 
 impl Widget for Table {
@@ -213,6 +195,11 @@ impl Widget for Table {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        let prev_geom = (self.size, self.header_height, self.row_height);
+        let active_in_view = self
+            .resolved_active_row()
+            .is_some_and(|row| self.is_row_pos_in_view(row));
+        let top_row = self.scroll.row;
         self.header_height = (cx.line_height(TextStyle::Strong) + HEADER_VERTICAL_PAD)
             .ceil()
             .max(DEFAULT_TARGET_SIZE);
@@ -220,8 +207,10 @@ impl Widget for Table {
             .ceil()
             .max(MIN_TARGET_SIZE);
         self.size = Size::new(non_neg(max.w), non_neg(max.h));
-        self.reconcile_bounds();
-        self.scroll_active_into_view();
+        let _ = self.reconcile_model();
+        self.apply_layout_scroll(prev_geom, active_in_view, top_row);
+        self.last_layout_sort = self.sort;
+        self.last_layout_rev = self.model.revision();
         self.size
     }
 
