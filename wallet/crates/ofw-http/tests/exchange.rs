@@ -1200,6 +1200,40 @@ impl Write for RawOsFail {
     }
 }
 
+/// This stream serves a response prefix, then fails the next read by echoing those bytes into a
+/// custom error.
+struct EchoingReadFail {
+    prefix: &'static [u8],
+    served: usize,
+    kind: io::ErrorKind,
+}
+
+impl Read for EchoingReadFail {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let rest = &self.prefix[self.served..];
+        if !rest.is_empty() {
+            let count = rest.len().min(buf.len());
+            buf[..count].copy_from_slice(&rest[..count]);
+            self.served += count;
+            return Ok(count);
+        }
+        Err(io::Error::new(
+            self.kind,
+            String::from_utf8_lossy(self.prefix).into_owned(),
+        ))
+    }
+}
+
+impl Write for EchoingReadFail {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// This checks that `HttpError::Io` keeps `expected_kind` and leaks no forbidden text.
 fn assert_stripped_io_error(
     answer: Result<Response, HttpError>,
@@ -1346,4 +1380,42 @@ fn a_trace_request_with_credentials_is_refused() {
         );
         assert!(stream.written.is_empty(), "a refused request wrote bytes");
     }
+}
+
+#[test]
+fn a_failed_read_drops_its_custom_payload_and_keeps_its_kind() {
+    const LABEL: &str = "cold-storage";
+    const DESCRIPTOR: &str = "tr(xpub-descriptor)";
+    const PARTIAL_RESPONSE: &[u8] =
+        b"HTTP/1.1 200 OK\r\nX-Label: cold-storage\r\n\r\ntr(xpub-descriptor)";
+
+    let mut stream = EchoingReadFail {
+        prefix: PARTIAL_RESPONSE,
+        served: 0,
+        kind: io::ErrorKind::ConnectionReset,
+    };
+    assert_stripped_io_error(
+        exchange(&mut stream, &get(), Limits::default()),
+        io::ErrorKind::ConnectionReset,
+        &[LABEL, DESCRIPTOR],
+    );
+    assert_eq!(stream.served, PARTIAL_RESPONSE.len());
+}
+
+#[test]
+fn a_read_unexpected_eof_with_a_payload_gives_unexpected_eof() {
+    const PARTIAL_RESPONSE: &[u8] =
+        b"HTTP/1.1 200 OK\r\nX-Label: cold-storage\r\n\r\ntr(xpub-descriptor)";
+
+    let mut stream = EchoingReadFail {
+        prefix: PARTIAL_RESPONSE,
+        served: 0,
+        kind: io::ErrorKind::UnexpectedEof,
+    };
+    let answer = exchange(&mut stream, &get(), Limits::default());
+    assert!(
+        matches!(answer, Err(HttpError::UnexpectedEof)),
+        "expected HttpError::UnexpectedEof, got {answer:?}"
+    );
+    assert_eq!(stream.served, PARTIAL_RESPONSE.len());
 }
