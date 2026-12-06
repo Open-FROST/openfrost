@@ -1,0 +1,140 @@
+//! These tests verify that only the builder shapes the tree and that `node_mut` reaches only the
+//! nodes of the widget built now. No widget detaches a sealed child or turns a field plain.
+
+mod publisher_support;
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use ofw_ui::{
+    A11yAction, A11yBuilder, A11yKey, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
+    LayoutCx, NodeId, NodeIdMap, PaintCx, Role, Size, Theme, Widget,
+};
+use publisher_support::{
+    escape, field, node, plain, queue_secret, seed_key, writes_clipboard, Echo, Field, Plain, Slot,
+    Turner, PART_SIZE,
+};
+
+/// `Detacher` publishes a secure field with its child inside. Then it clears the field's children
+/// and the child's parent through `node_mut`.
+struct Detacher {
+    id: NodeId,
+    child: Echo,
+}
+
+impl Widget for Detacher {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        PART_SIZE
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let mut inner = None;
+        let field = b.with_node(node(self.id, Role::SecureTextField, b), |b| {
+            inner = b.build_child(&self.child);
+        });
+        if let Some(node) = b.node_mut(field) {
+            node.children.clear();
+        }
+        if let Some(node) = inner.and_then(|id| b.node_mut(id)) {
+            node.parent = None;
+        }
+        Some(field)
+    }
+    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        vec![&self.child]
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        vec![&mut self.child]
+    }
+}
+
+/// `mount` puts a quiet focused plain field with the id `quiet` before `widgets`.
+fn mount(quiet: NodeId, widgets: Vec<Box<dyn Widget>>, id_map: NodeIdMap) -> App {
+    let mut app = App::with_id_map(column(quiet, widgets), Theme::light(), id_map);
+    assert!(app.set_focus(Some(quiet)).0);
+    app
+}
+
+fn column(quiet: NodeId, widgets: Vec<Box<dyn Widget>>) -> Box<dyn Widget> {
+    let first = Column::new().push(Plain {
+        id: quiet,
+        ..plain(false)
+    });
+    Box::new(widgets.into_iter().fold(first, Column::push_boxed))
+}
+
+/// `detached_app` mounts a `Detacher` whose child publishes under the id of a widget key. It
+/// returns the quiet field's id, the child node's id and the child's Escape count.
+fn detached_app() -> (App, NodeId, NodeId, Rc<Cell<usize>>) {
+    let mut id_map = NodeIdMap::new();
+    let part = id_map.id_for_key(A11yKey::widget("part"));
+    let child = Echo {
+        id: NodeId::next(),
+        node: part,
+        escapes: Rc::new(Cell::new(0)),
+    };
+    let escapes = child.escapes.clone();
+    let detacher = Detacher {
+        id: NodeId::next(),
+        child,
+    };
+    let quiet = NodeId::next();
+    let app = mount(quiet, vec![Box::new(detacher)], id_map);
+    (app, quiet, part, escapes)
+}
+
+#[test]
+fn secure_field_cannot_detach_its_sealed_child() {
+    let (mut app, _, part, escapes) = detached_app();
+    assert!(app.a11y_snapshot().node(part).is_none());
+    assert!(!writes_clipboard(&app.handle(escape())));
+    assert_eq!(escapes.get(), 0);
+}
+
+#[test]
+fn plain_widget_rebuilt_on_a_detached_childs_key_cannot_write() {
+    let (mut app, quiet, part, _) = detached_app();
+    let rebuilt = Plain {
+        id: part,
+        ..plain(false)
+    };
+    queue_secret(&rebuilt.queued);
+    let fx = app.set_root(column(quiet, vec![Box::new(rebuilt)]));
+    assert!(!writes_clipboard(&fx));
+}
+
+#[test]
+fn sibling_cannot_turn_a_secure_field_plain() {
+    let mut id_map = NodeIdMap::new();
+    let taken = id_map.id_for_key(seed_key());
+    let owner = Field {
+        group: true,
+        stops: vec![taken],
+        ..field(Slot::Key(seed_key()))
+    };
+    let queued = owner.queued.clone();
+    let blanker = Turner {
+        id: NodeId::next(),
+        target: taken,
+        role: Role::TextField,
+        reached: Rc::new(Cell::new(true)),
+    };
+    let reached = blanker.reached.clone();
+    let widgets: Vec<Box<dyn Widget>> = vec![Box::new(owner), Box::new(blanker)];
+    let mut app = mount(NodeId::next(), widgets, id_map);
+
+    assert!(!reached.get());
+    let role = app.a11y_snapshot().node(taken).map(|n| n.role);
+    assert_eq!(role, Some(Role::SecureTextField));
+    queue_secret(&queued);
+    assert!(!writes_clipboard(&app.update_root(|_, _| ())));
+}

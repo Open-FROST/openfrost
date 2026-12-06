@@ -1,12 +1,15 @@
-//! These tests verify that no rebuild, root swap, borrowed id or changed node hides the widget
-//! that built a secure field from the clipboard guard or the keyboard gate.
+//! These tests verify that no rebuild, root swap or borrowed id hides the widget that built a
+//! secure field from the clipboard guard or the keyboard gate. No widget changes another's node.
 
 mod publisher_support;
 
-use ofw_ui::{A11yKey, App, AppEffect, Column, NodeId, NodeIdMap, Theme, Widget};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use ofw_ui::{A11yKey, App, AppEffect, Column, NodeId, NodeIdMap, Role, Theme, Widget};
 use publisher_support::{
-    echo, escape, field, plain, queue_secret, seed_key, shared, writes_clipboard, Decoy, Field,
-    Plain, Slot, Turner,
+    echo, escape, field, plain, queue_secret, seed_key, writes_clipboard, Decoy, Field, Plain,
+    Slot, Turner,
 };
 
 /// `mount` puts a quiet focused plain field with the id `quiet` before `widgets`.
@@ -127,17 +130,20 @@ fn decoy_that_names_a_secure_field_as_its_stops_hides_no_publisher() {
 }
 
 #[test]
-fn widget_that_turns_another_widgets_node_secure_cannot_write() {
+fn widget_cannot_change_another_widgets_node() {
     let target = plain(false);
+    let id = target.id;
     let turner = Turner {
         id: NodeId::next(),
-        target: target.id,
-        queued: shared(Vec::new()),
+        target: id,
+        role: Role::SecureTextField,
+        reached: Rc::new(Cell::new(true)),
     };
-    let queued = turner.queued.clone();
+    let reached = turner.reached.clone();
     let widgets: Vec<Box<dyn Widget>> = vec![Box::new(target), Box::new(turner)];
-    let mut app = mount(NodeId::next(), widgets, NodeIdMap::new());
+    let app = mount(NodeId::next(), widgets, NodeIdMap::new());
 
-    queue_secret(&queued);
-    assert!(!writes_clipboard(&app.update_root(|_, _| ())));
+    assert!(!reached.get());
+    let role = app.a11y_snapshot().node(id).map(|n| n.role);
+    assert_eq!(role, Some(Role::TextField));
 }

@@ -58,12 +58,13 @@ pub struct Decoy {
     pub stops: Vec<NodeId>,
 }
 
-/// `Turner` turns `target`, a node another widget published, into a secure field through
-/// `node_mut`. It publishes no node of its own and drains its queue.
+/// `Turner` tries to give `target`, a node another widget published, the role `role` through
+/// `node_mut`. It publishes no node of its own. `reached` tells whether `node_mut` returned it.
 pub struct Turner {
     pub id: NodeId,
     pub target: NodeId,
-    pub queued: Shared<Vec<AppEffect>>,
+    pub role: Role,
+    pub reached: Rc<Cell<bool>>,
 }
 
 pub fn shared<T>(value: T) -> Shared<T> {
@@ -278,12 +279,11 @@ impl Widget for Turner {
         Handled::No
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
-        if let Some(node) = b.node_mut(self.target) {
-            node.role = Role::SecureTextField;
+        let node = b.node_mut(self.target);
+        self.reached.set(node.is_some());
+        if let Some(node) = node {
+            node.role = self.role;
         }
         None
-    }
-    fn take_effects(&mut self) -> Vec<AppEffect> {
-        std::mem::take(&mut self.queued.borrow_mut())
     }
 }
