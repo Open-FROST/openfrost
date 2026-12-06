@@ -58,21 +58,23 @@ mod tests {
     use super::{take, watch};
     use crate::{DropSnapshot, Secret};
 
+    const FIXTURE: &[u8] = b"cookie-value";
+
     #[test]
     fn watch_records_bytes_before_drop_and_zeros_after_drop() {
         take();
-        let mut secret = Secret::from_bytes(b"cookie-value");
+        let mut secret = Secret::from_bytes(FIXTURE);
         watch(&mut secret);
         drop(secret);
 
         let record = take();
         assert_eq!(record.len(), 1);
-        assert_eq!(record[0].before(), b"cookie-value");
+        assert_eq!(record[0].before(), FIXTURE);
         assert_eq!(
             record[0].after(),
             DropSnapshot {
                 len: 0,
-                bytes: vec![0; 12],
+                bytes: vec![0; FIXTURE.len()],
             }
         );
         assert!(take().is_empty());
@@ -80,7 +82,6 @@ mod tests {
 
     #[test]
     fn dropping_wiped_wipes_its_before_copy() {
-        const FIXTURE: &[u8] = b"cookie-value";
         take();
         let mut secret = Secret::from_bytes(FIXTURE);
         watch(&mut secret);

@@ -96,6 +96,8 @@ cargo clippy --workspace --all-targets --all-features --offline --locked -- -D w
 
 step "Tests"
 cargo test --workspace --all-features --offline --locked
+# ofw-raster includes release-only clip tests that run without debug assertions.
+cargo test -p ofw-raster --release --offline --locked
 
 step "Docs"
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --offline --locked

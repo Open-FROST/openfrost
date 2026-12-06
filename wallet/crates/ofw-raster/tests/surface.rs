@@ -13,6 +13,8 @@ use ofw_raster::{
 
 const WIDTH: u32 = 13;
 const HEIGHT: u32 = 9;
+/// Each pixel takes four bytes, one for each channel.
+const BYTES_PER_PIXEL: usize = 4;
 /// Padding bytes start as this value, so a test sees any write past a row's pixels.
 const PADDING: u8 = 0xA5;
 const FORMATS: [PixelFormat; 2] = [PixelFormat::Rgba8888, PixelFormat::Bgra8888];
@@ -298,6 +300,7 @@ fn wipe_ignores_the_clip_and_zeroes_padding() {
 #[test]
 fn a_bad_size_with_a_short_stride_gives_size_first() {
     let cases = [
+        (1, 0),
         (u32::MAX, 1),
         (MAX_SIDE + 1, 1),
         (1, MAX_SIDE + 1),
@@ -310,7 +313,7 @@ fn a_bad_size_with_a_short_stride_gives_size_first() {
             stride: 0,
             format: PixelFormat::Rgba8888,
         };
-        let mut bytes = [0u8; 4];
+        let mut bytes = [0u8; BYTES_PER_PIXEL];
         let refused = Surface::new(&mut bytes, layout).map(|_| ());
         assert_eq!(refused, Err(SurfaceError::Size), "{width} × {height}");
     }
@@ -318,7 +321,6 @@ fn a_bad_size_with_a_short_stride_gives_size_first() {
 
 #[test]
 fn the_largest_accepted_sizes_build_a_surface() {
-    const BYTES_PER_PIXEL: usize = 4;
     let max_other = (MAX_PIXELS / MAX_SIDE as usize) as u32;
     let cases = [
         (MAX_SIDE, 1),
@@ -345,11 +347,11 @@ fn the_largest_accepted_sizes_build_a_surface() {
 #[test]
 #[should_panic(expected = "pop_clip without a push_clip")]
 fn pop_clip_without_push_clip_panics_in_debug_builds() {
-    let mut bytes = [0u8; 4];
+    let mut bytes = [0u8; BYTES_PER_PIXEL];
     let one = PixelLayout {
         width: 1,
         height: 1,
-        stride: 4,
+        stride: BYTES_PER_PIXEL as u32,
         format: PixelFormat::Rgba8888,
     };
     Surface::new(&mut bytes, one).unwrap().pop_clip();
@@ -358,7 +360,7 @@ fn pop_clip_without_push_clip_panics_in_debug_builds() {
 #[cfg(not(debug_assertions))]
 #[test]
 fn pop_clip_without_push_clip_keeps_the_whole_surface_in_release_builds() {
-    let stride = WIDTH * 4;
+    let stride = WIDTH * BYTES_PER_PIXEL as u32;
     let mut bytes = vec![0u8; (stride * HEIGHT) as usize];
     let mut surface = Surface::new(&mut bytes, layout(stride, PixelFormat::Rgba8888)).unwrap();
     surface.pop_clip();
@@ -368,7 +370,9 @@ fn pop_clip_without_push_clip_keeps_the_whole_surface_in_release_builds() {
         PAPER,
     );
     let expected = [PAPER.r, PAPER.g, PAPER.b, PAPER.a];
-    assert!(bytes.chunks_exact(4).all(|pixel| pixel == expected));
+    assert!(bytes
+        .chunks_exact(BYTES_PER_PIXEL)
+        .all(|pixel| pixel == expected));
 }
 
 #[test]

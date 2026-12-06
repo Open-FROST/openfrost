@@ -29,7 +29,8 @@ cargo test --workspace --offline --locked
 4. It runs rustfmt.
 5. It runs Clippy and rustdoc with default features, the configuration that ships, with warnings
    denied.
-6. It runs Clippy, the tests and rustdoc with every feature enabled.
+6. It runs Clippy, the tests and rustdoc with every feature enabled, and runs the `ofw-raster`
+   tests in release mode.
 
 rustdoc must print no warnings. Run `check.sh` from `wallet/`.
 
