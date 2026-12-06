@@ -111,6 +111,8 @@ license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two 
 
 - `GlyphCache` draws each glyph once per face and size. Each mask's `left` and `top` place its
   top-left pixel relative to the pen on the baseline.
+- `GlyphCache` stores its entries in a `BTreeMap`. Rust's default `HashMap` seeds its hasher from
+  operating-system randomness, outside an app's single entropy path.
 - The crate does no hinting, and masks start on whole pixels. A stem at 1x can straddle two
   pixels, so 1x text looks softer than 2x text.
 - A glyph wider or taller than 2048 px draws nothing. The time to fill an outline grows in
@@ -226,7 +228,8 @@ and the wallet's secure text field will draw through the same path.
   cmap formats 4 and 12, the kern table and GPOS. `tests/glyphs.rs` uses them to test composites,
   the TrueType curve rule and the limits on hostile glyphs.
 - `tests/layout.rs`, `tests/cache.rs` and `tests/safe.rs` cover layout, the cache and
-  `display_safe`, including a hostile label of 10,000 characters.
+  `display_safe`, including a hostile label of 10,000 characters. `tests/cache.rs` also scans every
+  source file under `src/` to reject OS-seeded hash maps.
 - `tests/secret.rs` draws secret text into surfaces of both pixel formats with odd strides. It
   checks every pixel against plain text on a canvas. It draws each byte of the alphabet alone and
   checks those pixels against a canvas too. It also checks the width, the refusals, the clip,

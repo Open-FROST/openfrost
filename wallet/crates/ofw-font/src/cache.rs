@@ -1,7 +1,7 @@
 //! This module draws glyphs into coverage masks and keeps them, so each glyph is drawn once per
 //! face and size.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
 use crate::parse::{Font, GlyphId};
@@ -33,7 +33,7 @@ pub struct Glyph {
     pub top: i32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Key {
     font: u64,
     glyph: GlyphId,
@@ -44,7 +44,8 @@ struct Key {
 /// face, so one cache serves several faces.
 #[derive(Debug, Default)]
 pub struct GlyphCache {
-    glyphs: HashMap<Key, Glyph>,
+    // A BTreeMap avoids Rust's default HashMap, which seeds its hasher from OS randomness.
+    glyphs: BTreeMap<Key, Glyph>,
     bytes: usize,
 }
 

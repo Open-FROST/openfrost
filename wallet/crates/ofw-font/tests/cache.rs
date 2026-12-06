@@ -1,9 +1,12 @@
 //! These tests check that the glyph cache draws each glyph once per face and size, and places
-//! each mask on the baseline.
+//! each mask on the baseline. They also check that no source file uses an OS-seeded hash map.
+
+use std::path::{Path, PathBuf};
 
 use ofw_font::{Font, GlyphCache, Mask, REGULAR, SEMIBOLD};
 
 const BODY: f32 = 13.0;
+const SEEDED_HASHERS: [&str; 4] = ["HashMap", "HashSet", "RandomState", "DefaultHasher"];
 
 fn ink(mask: &Mask) -> u32 {
     mask.alpha.iter().map(|&alpha| u32::from(alpha)).sum()
@@ -64,5 +67,40 @@ fn a_space_and_a_bad_size_draw_nothing() {
     for px in [0.0, -BODY, f32::NAN, f32::INFINITY, 1e9] {
         let mask = cache.mask(&font, font.glyph('H'), px);
         assert!(mask.alpha.is_empty(), "{px} px drew a mask");
+    }
+}
+
+fn rust_sources(dir: &Path, files: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_sources(&path, files);
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+            files.push(path);
+        }
+    }
+}
+
+fn names(code: &str, name: &str) -> bool {
+    let lines = code
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"));
+    let mut words = lines.flat_map(|line| line.split(|c: char| !(c.is_alphanumeric() || c == '_')));
+    words.any(|word| word == name)
+}
+
+#[test]
+fn the_crate_never_names_an_os_seeded_hasher() {
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    assert!(!files.is_empty());
+    for path in files {
+        let source = std::fs::read_to_string(&path).unwrap();
+        for banned in SEEDED_HASHERS {
+            assert!(!names(&source, banned), "{} names {banned}", path.display());
+        }
     }
 }
