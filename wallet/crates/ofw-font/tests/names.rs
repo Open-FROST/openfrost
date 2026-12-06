@@ -161,6 +161,18 @@ fn the_secret_path_never_builds_a_mask_from_its_text() {
     assert!(draws_alphabet);
 }
 
+/// `has_shebang` says whether `source` starts with a shebang line, which rustc skips. A leading
+/// `#![` starts an inner attribute instead.
+fn has_shebang(source: &str) -> bool {
+    source.starts_with("#!") && !source.starts_with("#![")
+}
+
+/// `names_a_seeded_hasher` says whether `source` names an OS-seeded hasher. A shebang line could
+/// hide a name from the lexer, so a file with one counts as naming a hasher.
+fn names_a_seeded_hasher(source: &str) -> bool {
+    has_shebang(source) || SEEDED_HASHERS.iter().any(|banned| names(source, banned))
+}
+
 #[test]
 fn the_crate_never_names_an_os_seeded_hasher() {
     let mut files = Vec::new();
@@ -171,8 +183,22 @@ fn the_crate_never_names_an_os_seeded_hasher() {
     assert!(!files.is_empty());
     for path in files {
         let source = std::fs::read_to_string(&path).unwrap();
-        for banned in SEEDED_HASHERS {
-            assert!(!names(&source, banned), "{} names {banned}", path.display());
-        }
+        assert!(
+            !names_a_seeded_hasher(&source),
+            "{} names an OS-seeded hasher or starts with a shebang",
+            path.display()
+        );
     }
+}
+
+#[test]
+fn a_shebang_cannot_hide_a_seeded_hasher() {
+    assert!(names_a_seeded_hasher("let m = HashMap::new();\n"));
+    assert!(names_a_seeded_hasher(
+        "#! \"\nlet m = HashMap::new();\n// \"\n"
+    ));
+    assert!(!names_a_seeded_hasher(
+        "#![forbid(unsafe_code)]\nfn f() {}\n"
+    ));
+    assert!(!names_a_seeded_hasher("// HashMap\nfn f() {}\n"));
 }

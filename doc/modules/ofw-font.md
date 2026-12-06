@@ -265,7 +265,8 @@ and the wallet's secure text field will draw through the same path.
   label.
 - `tests/names.rs` scans `src/secret.rs` and non-test files under `src/secret/` for string,
   vector and mask-building identifiers. It also scans every file under `src/` to reject
-  OS-seeded hashers, alongside Clippy's `disallowed-types` ban in `clippy.toml`.
+  OS-seeded hashers, alongside Clippy's `disallowed-types` ban in `clippy.toml`. A file that
+  starts with a shebang line fails that scan, because the line could hide a name from the lexer.
 - `tests/secret.rs` draws secret text in both faces into surfaces of both formats and odd strides,
   and checks every pixel against a canvas. It draws each byte of the alphabet alone and checks
   those pixels against a canvas too. It also checks the width, the refusals, the clip and `Debug`.
