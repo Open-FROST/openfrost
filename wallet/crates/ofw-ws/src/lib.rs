@@ -11,6 +11,13 @@
 //! extension or subprotocol and accepts none. SHA-1 for the handshake comes from RustCrypto's
 //! `sha1` crate, under the wallet's exception for widely used crypto libraries (decisions 25 and
 //! 27 in `doc/decisions.md`).
+//!
+//! The client keeps no clock, so the caller owns every deadline. The stream must block, and the
+//! caller sets its read and write timeouts. A timeout error from the stream ends the call with
+//! [`WsError::Io`] and fails the connection. Without a timeout, a server that stops sending, or
+//! sends one byte a minute, holds [`connect`] or [`WebSocket::read`] for as long as it likes. A
+//! stream's timeout bounds each read from the stream, not a whole call. A caller that needs a
+//! deadline for a whole call gives a stream that fails every read once the deadline passes.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
