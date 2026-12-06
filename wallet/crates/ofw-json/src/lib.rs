@@ -48,8 +48,8 @@ const MAX_DEPTH_CEILING: usize = 256;
 ///
 /// Together, the limits bound the memory `parse` needs. On a 64-bit target, with every
 /// reallocation counted as a copy, parsing needs at most about `max_bytes` for text, plus
-/// `max_values` times 240 bytes, plus `max_depth` times 560 bytes, with `max_depth` taken as at
-/// most 256. That is about 256 MiB at the defaults. The worst input measured at the defaults
+/// `max_values` times 256 bytes, plus `max_depth` times 560 bytes, with `max_depth` taken as at
+/// most 256. That is about 272 MiB at the defaults. The worst input measured at the defaults
 /// peaked at about 130 MiB. It was one object with 2^20 - 1 members, because the object itself
 /// counts as a value. The allocator's rounding of each number, string and key comes on top. A
 /// caller that expects small replies should set smaller limits.
@@ -72,9 +72,11 @@ pub struct Limits {
     /// On a 64-bit target, a [`Value`] takes 32 bytes, and an object's member, its key and value,
     /// takes 56. A growing array or object doubles its buffer, and the allocator may copy the
     /// buffer, so the old and new buffers can briefly hold three slots per value. An open object
-    /// also keeps its keys in a B-tree, with each member's place. Measured with every
-    /// reallocation as a copy, each value costs at most about 96 bytes in an array and 240 bytes
-    /// in an object while parsing runs, and 32 or 56 bytes after it.
+    /// also keeps its keys in a B-tree, with each member's place. With every reallocation counted
+    /// as a copy, each value costs at most about 96 bytes in an array while parsing runs. In an
+    /// object it costs about 234 bytes for keys in a typical order, and up to about 245 bytes for
+    /// a key order that leaves the B-tree's nodes half empty, so the bound above takes 256. After
+    /// parsing, a value costs 32 or 56 bytes.
     pub max_values: usize,
     /// This is the deepest nesting of arrays and objects `parse` accepts. A lone number or
     /// string has depth 0, and `[]` has depth 1. Deeper input fails with [`ErrorKind::TooDeep`].
