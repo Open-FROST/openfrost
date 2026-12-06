@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use ofw_font::display_safe;
 
 use self::a11y_actions::A11yTarget;
+use self::a11y_rows::A11yCellCache;
 use self::input::ResizeDrag;
 pub use self::model::{
     Align, Column, TableModel, KEYBOARD_RESIZE_STEP, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH,
@@ -63,6 +64,7 @@ pub struct Table {
     resize_drag: Option<ResizeDrag>,
     owns_cursor: bool,
     a11y_targets: RefCell<BTreeMap<NodeId, A11yTarget>>,
+    a11y_cells: RefCell<A11yCellCache>,
     window_origin: Cell<Point>,
     on_activate: Option<ActivateFn>,
     on_context_menu: Option<ContextMenuFn>,
@@ -71,8 +73,7 @@ pub struct Table {
 impl Table {
     /// `new` constructs a table over `columns` and `model`.
     pub fn new(columns: Vec<Column>, model: Box<dyn TableModel>) -> Table {
-        let id = NodeId::next();
-        let initial_rev = model.revision();
+        let (id, initial_rev) = (NodeId::next(), model.revision());
         let selection = SelectionState::new(model.as_ref());
         Table {
             id,
@@ -94,6 +95,7 @@ impl Table {
             resize_drag: None,
             owns_cursor: false,
             a11y_targets: RefCell::new(BTreeMap::new()),
+            a11y_cells: RefCell::new(A11yCellCache::new(initial_rev)),
             window_origin: Cell::new(Point::ZERO),
             on_activate: None,
             on_context_menu: None,

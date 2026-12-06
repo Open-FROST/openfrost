@@ -54,19 +54,20 @@ impl Column {
 /// transfers existing selection and active state to the new record.
 ///
 /// [`TableModel::revision`] must return a new value whenever rows are added or removed, when row
-/// order changes or when any row key changes. [`Table`] caches selection, active, anchor and
-/// proxy-row state per revision so unchanged events, layouts and publishes avoid scanning the
-/// model.
+/// order changes, when any row key changes or when cell text changes. [`Table`] caches selection,
+/// active, anchor, proxy-row state and sanitized accessibility cell values per revision so
+/// unchanged events, layouts and publishes avoid scanning or re-sanitizing the model.
 pub trait TableModel {
     /// `rows` returns the total number of logical rows in the data source.
     fn rows(&self) -> usize;
 
-    /// `revision` returns a version number that must change whenever the model's rows, their order
-    /// or their keys change.
+    /// `revision` returns a version number that must change whenever the model's rows, their order,
+    /// their keys or their cell text change.
     ///
-    /// [`Table`] reconciles selection, active and anchor references and selected accessibility
-    /// proxies only when this number changes. Keeping the number unchanged while the model stays
-    /// steady lets events, layouts and snapshot publishes stay O(1) in row count.
+    /// [`Table`] reconciles selection, active and anchor references, selected accessibility
+    /// proxies and cached sanitized cell values only when this number changes. Keeping the number
+    /// unchanged while the model stays steady lets events, layouts and snapshot publishes stay
+    /// O(1) in row count without re-sanitizing unchanged cells.
     fn revision(&self) -> u64;
 
     /// `row_key` returns the unique durable record identifier for logical `row`.

@@ -1,12 +1,13 @@
 //! This module builds the virtualized data row, status row and cell accessibility nodes for [`Table`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use ofw_font::display_safe;
 
 use super::a11y::make_table_info;
 use super::a11y_actions::A11yTarget;
+use super::paint::MAX_CELL_CHARS;
 use super::{Table, MAX_A11Y_NAME_CHARS};
 use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role, SetInfo, States};
 use crate::geometry::Rect;
@@ -16,35 +17,88 @@ const A11Y_PROXY_MARGIN: usize = 64;
 const MAX_A11Y_CELL_BYTES: usize = 64 * 1024;
 const ELLIPSIS: char = '…';
 
+type CellCacheMap = BTreeMap<(u64, usize, bool), String>;
+
+pub(super) struct A11yCellCache {
+    revision: u64,
+    values: CellCacheMap,
+}
+
+impl A11yCellCache {
+    pub(super) fn new(revision: u64) -> A11yCellCache {
+        A11yCellCache {
+            revision,
+            values: BTreeMap::new(),
+        }
+    }
+
+    fn take_for(&mut self, revision: u64) -> CellCacheMap {
+        if self.revision == revision {
+            std::mem::take(&mut self.values)
+        } else {
+            self.revision = revision;
+            self.values.clear();
+            BTreeMap::new()
+        }
+    }
+
+    fn store(&mut self, revision: u64, values: CellCacheMap) {
+        self.revision = revision;
+        self.values = values;
+    }
+}
+
+struct RowEmitCx<'a> {
+    vis: &'a Range<usize>,
+    active_row: Option<usize>,
+    header_ids: &'a [NodeId],
+    prev: CellCacheMap,
+    next: CellCacheMap,
+}
+
 impl Table {
     pub(super) fn emit_rows(&self, b: &mut A11yBuilder, header_ids: &[NodeId]) -> Option<NodeId> {
         let body_clip = Rect::new(0.0, self.header_height, self.size.w, self.body_height());
+        let rev = self.model.revision();
         if let Some(status) = self.active_status() {
+            self.a11y_cells.borrow_mut().store(rev, BTreeMap::new());
             b.with_clip(body_clip, |b| self.emit_status_row(b, status));
             return None;
         }
         let vis = self.visible_row_range();
-        let rows = self.a11y_row_indices(&vis);
-        let active_row = self.resolved_active_row();
+        let mut emit = RowEmitCx {
+            vis: &vis,
+            active_row: self.resolved_active_row(),
+            header_ids,
+            prev: self.a11y_cells.borrow_mut().take_for(rev),
+            next: BTreeMap::new(),
+        };
+        let mut active_id = None;
+        b.with_clip(body_clip, |b| active_id = self.emit_data_rows(b, &mut emit));
+        self.a11y_cells.borrow_mut().store(rev, emit.next);
+        active_id
+    }
+
+    fn emit_data_rows(&self, b: &mut A11yBuilder, emit: &mut RowEmitCx<'_>) -> Option<NodeId> {
         let mut seen_keys = BTreeSet::new();
         let mut active_id = None;
-        b.with_clip(body_clip, |b| {
-            for row in rows {
-                let key = self.model.row_key(row);
-                // Duplicate keys break the model contract. Keep only the first so ids stay unique.
-                if !seen_keys.insert(key) {
-                    continue;
-                }
-                let id = if vis.contains(&row) {
-                    self.emit_materialized_row(b, row, key, header_ids)
-                } else {
-                    self.emit_proxy_row(b, row, key)
-                };
-                if active_row == Some(row) {
-                    active_id = Some(id);
-                }
+        for row in self.a11y_row_indices(emit.vis) {
+            let key = self.model.row_key(row);
+            // Duplicate keys break the model contract. Keep only the first so ids stay unique.
+            if !seen_keys.insert(key) {
+                continue;
             }
-        });
+            let id = if emit.vis.contains(&row) || emit.active_row == Some(row) {
+                self.emit_materialized_row(b, row, key, true, emit)
+            } else if self.is_key_selected(key) {
+                self.emit_materialized_row(b, row, key, false, emit)
+            } else {
+                self.emit_proxy_row(b, row, key)
+            };
+            if emit.active_row == Some(row) {
+                active_id = Some(id);
+            }
+        }
         active_id
     }
 
@@ -63,10 +117,11 @@ impl Table {
         b: &mut A11yBuilder,
         row: usize,
         key: u64,
-        header_ids: &[NodeId],
+        full: bool,
+        emit: &mut RowEmitCx<'_>,
     ) -> NodeId {
         let cells: Vec<String> = (0..self.columns.len())
-            .map(|col| safe_a11y_cell_text(&self.model.cell(row, col)))
+            .map(|col| self.cached_cell_text(emit, row, key, col, full))
             .collect();
         let row_key = self.row_a11y_key(key);
         let raw_id = b.id_for_key(row_key.clone());
@@ -74,10 +129,36 @@ impl Table {
         // Never join cell text into a row name because a hostile label could spoof another column.
         let node = self.base_row_node(b, raw_id, row, key, row_y);
         let live_id = b.with_node(node, |b| {
-            self.emit_row_cells(b, row, row_y, &row_key, &cells, header_ids);
+            self.emit_row_cells(b, row, row_y, &row_key, cells, emit.header_ids);
         });
         self.record_target(raw_id, live_id, A11yTarget::Row { row, key });
         live_id
+    }
+
+    fn cached_cell_text(
+        &self,
+        emit: &mut RowEmitCx<'_>,
+        row: usize,
+        key: u64,
+        col: usize,
+        full: bool,
+    ) -> String {
+        let cache_key = (key, col, full);
+        if let Some(text) = emit.prev.remove(&cache_key) {
+            emit.next.insert(cache_key, text.clone());
+            return text;
+        }
+        if let Some(text) = emit.next.get(&cache_key) {
+            return text.clone();
+        }
+        let raw = self.model.cell(row, col);
+        let safe = if full {
+            safe_a11y_cell_text(&raw)
+        } else {
+            display_safe(&raw, MAX_CELL_CHARS)
+        };
+        emit.next.insert(cache_key, safe.clone());
+        safe
     }
 
     fn emit_row_cells(
@@ -86,26 +167,20 @@ impl Table {
         row: usize,
         row_y: f32,
         row_key: &A11yKey,
-        cells: &[String],
+        cells: Vec<String>,
         header_ids: &[NodeId],
     ) {
-        let (total_rows, total_cols) = (self.model.rows(), self.columns.len());
+        let (rows, cols) = (self.model.rows(), self.columns.len());
         let mut x = 0.0_f64;
         for (col_idx, (col, text)) in self.columns.iter().zip(cells).enumerate() {
             let cell_id = b.id_for_key(row_key.clone().part(format!("cell-{col_idx}")));
             let bounds = Rect::new(self.column_x(x), row_y, col.width, self.row_height)
                 .translate(b.origin());
             let mut cell = A11yNode::new(cell_id, Role::Cell, String::new(), bounds);
-            cell.value = Some(A11yValue::Text(text.clone()));
+            cell.value = Some(A11yValue::Text(text));
             cell.clip = Some(bounds);
             cell.relations.headers = vec![header_ids[col_idx]];
-            cell.table_info = Some(make_table_info(
-                total_rows,
-                total_cols,
-                Some(row),
-                Some(col_idx),
-                None,
-            ));
+            cell.table_info = Some(make_table_info(rows, cols, Some(row), Some(col_idx), None));
             b.add_leaf(cell);
             x += f64::from(col.width);
         }

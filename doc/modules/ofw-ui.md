@@ -216,7 +216,8 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
 
 - **Model and selection.** `TableModel::row_key` returns a unique durable `u64` key per row,
   `TableModel::row_for_key` maps a key back to its current row and `TableModel::revision` returns
-  a version number that changes whenever the model's rows, their order or their keys change. Each
+  a version number that changes whenever the model's rows, their order, their keys or their cell
+  text change. Each
   key names one record for the table's life, and reusing an earlier key for a new record transfers
   selection to the new record. `Table` caches its last reconciled revision together with live
   selected keys, row indices, up to 64 selected accessibility proxy rows in row order and active
@@ -266,8 +267,11 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   table and header sort directions, `Cell` header links, `SetInfo`, `active_descendant` and durable
   row ids. Duplicate row keys emit only the first row node so every snapshot validates, and each
   row target remembers both its published index and its key, using that row when its key still
-  matches before falling back to `row_for_key`. Data rows avoid cell-joined names, while cells
-  carry full `display_safe` values up to 64 KiB. `Table::status` or `"No rows"` for an empty model
+  matches before falling back to `row_for_key`. Data rows avoid cell-joined names. Visible rows
+  and the active row carry full `display_safe` cell values up to 64 KiB, off-screen selected proxy
+  rows carry the painted form capped at 512 characters and unselected off-screen margin rows stay
+  leaf proxies. Sanitized cell values cache per row key and column for the current revision, so an
+  unchanged publish skips re-sanitizing cells. `Table::status` or `"No rows"` for an empty model
   publishes a named status row. `Table::perform_a11y` handles `ScrollTo` (scrolling the active row
   into view) and `ScrollToRow` (moving active and anchor to that row) on the table, `Press`,
   `Increment` and `Decrement` on headers, and `Select`, `Toggle`, `ScrollTo`, `Press` and
@@ -309,8 +313,8 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   10,000-row virtualization, hostile text isolation, key-based selection, revision-cached O(1)
   reconciliation, active-row visibility, focus and check marks, empty-size focus stops, persistent
   header focus, bounded column shrinking and cancelable resizing. `tests/table_keyboard.rs`, `tests/table_a11y.rs`,
-  `tests/table_a11y_actions.rs`, `tests/table_status.rs`, `tests/table_scroll.rs` and
-  `tests/table_scroll_keep.rs` cover header Tab navigation, keyboard sorting and resizing,
-  `ScrollToRow`, row and root accessibility actions, row toggling, status rows and status command
-  disabling, saturating `PageDown`, wheel-scroll preservation, `f64` precision at extreme row
-  counts and scroll bubbling.
+  `tests/table_a11y_actions.rs`, `tests/table_a11y_budget.rs`, `tests/table_status.rs`,
+  `tests/table_scroll.rs` and `tests/table_scroll_keep.rs` cover header Tab navigation, keyboard
+  sorting and resizing, `ScrollToRow`, row and root accessibility actions, accessibility publish
+  byte budgets and cell caching, row toggling, status rows and status command disabling, saturating
+  `PageDown`, wheel-scroll preservation, `f64` precision at extreme row counts and scroll bubbling.
