@@ -1,4 +1,4 @@
-//! These tests verify context menu opener routing and right-button cleanup when no popup runs.
+//! These tests verify context menu command routing and eligibility checks on the menu opener.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -10,8 +10,8 @@ use ofw_mac::effects::{
 use ofw_mac::menu::{MacMenuItem, MenuAction};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Cursor, Event, EventCx,
-    Handled, Key, LayoutCx, MenuEntry, MenuSpec, Mods, MouseButton, NodeId, PaintCx, Point, Role,
-    Size, States, Theme, Widget,
+    Handled, LayoutCx, MenuEntry, MenuSpec, Mods, MouseButton, NodeId, PaintCx, Point, Role, Size,
+    States, Theme, Widget,
 };
 
 type PopupHook = Box<dyn FnMut(&mut OpenerHost, &[MacMenuItem]) -> bool>;
@@ -80,9 +80,7 @@ impl EffectHost for OpenerHost {
 struct MenuLeaf {
     id: NodeId,
     states: Rc<RefCell<States>>,
-    captures_right: bool,
     commands: Rc<RefCell<Vec<u32>>>,
-    moves: Rc<RefCell<Vec<Point>>>,
 }
 
 impl MenuLeaf {
@@ -90,21 +88,9 @@ impl MenuLeaf {
         MenuLeaf {
             id,
             states,
-            captures_right: false,
             commands: cmds,
-            moves: Rc::new(RefCell::new(Vec::new())),
         }
     }
-}
-
-fn open_item_menu(cx: &mut EventCx, at: Point) {
-    let items = vec![MenuEntry::Item {
-        id: 7,
-        title: "Act".into(),
-        key: None,
-        enabled: true,
-    }];
-    cx.show_menu(MenuSpec { items }, at);
 }
 
 impl Widget for MenuLeaf {
@@ -118,20 +104,18 @@ impl Widget for MenuLeaf {
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         match *ev {
             Event::MouseDown {
-                button: MouseButton::Right,
-                ..
-            } if self.captures_right => cx.capture_pointer(self.id),
-            Event::MouseDown {
                 at,
                 button: MouseButton::Right,
                 ..
-            } => open_item_menu(cx, at),
-            Event::Key {
-                key: Key::Menu,
-                down: true,
-                ..
-            } => open_item_menu(cx, Point::ZERO),
-            Event::MouseMove { at, .. } if self.captures_right => self.moves.borrow_mut().push(at),
+            } => {
+                let items = vec![MenuEntry::Item {
+                    id: 7,
+                    title: "Act".into(),
+                    key: None,
+                    enabled: true,
+                }];
+                cx.show_menu(MenuSpec { items }, at);
+            }
             Event::MenuCommand(cmd) => self.commands.borrow_mut().push(cmd),
             _ => return Handled::No,
         }
@@ -234,50 +218,4 @@ fn context_menu_command_drops_when_opener_turns_ineligible_or_leaves_tree() {
         host.send(right_press(10.0, 10.0));
         assert!(logs.iter().all(|log| log.borrow().is_empty()));
     }
-}
-
-fn drag_and_menu_app() -> (App, Rc<RefCell<Vec<Point>>>) {
-    let (drag_id, menu_id) = (NodeId::next(), NodeId::next());
-    let moves = Rc::new(RefCell::new(Vec::new()));
-    let drag = MenuLeaf {
-        id: drag_id,
-        states: Rc::new(RefCell::new(States::FOCUSABLE)),
-        captures_right: true,
-        commands: Rc::new(RefCell::new(Vec::new())),
-        moves: moves.clone(),
-    };
-    let menu = MenuLeaf::menu(
-        menu_id,
-        Rc::new(RefCell::new(States::FOCUSABLE)),
-        Rc::new(RefCell::new(Vec::new())),
-    );
-    let mut app = App::new(
-        Box::new(Column::new().push(drag).push(menu)),
-        Theme::light(),
-    );
-    app.resize(Size::new(200.0, 120.0), 1.0);
-    assert!(app.set_focus(Some(menu_id)).0);
-    (app, moves)
-}
-
-#[test]
-fn unpopped_or_failed_right_press_clears_so_later_menu_keeps_held_right_drag() {
-    let (app, moves) = drag_and_menu_app();
-    let mut host = OpenerHost::new(app, Box::new(|_, _| false));
-    host.send(right_press(10.0, 45.0));
-    assert_eq!(host.right_down, None);
-
-    host.on_popup = Some(Box::new(|_, _| true));
-    host.send(right_press(10.0, 10.0));
-    assert_eq!(host.right_down, None);
-    host.send(Event::Key {
-        key: Key::Menu,
-        mods: Mods::NONE,
-        down: true,
-    });
-    host.send(Event::MouseMove {
-        at: Point::new(180.0, 110.0),
-        mods: Mods::NONE,
-    });
-    assert_eq!(*moves.borrow(), vec![Point::new(180.0, 110.0)]);
 }

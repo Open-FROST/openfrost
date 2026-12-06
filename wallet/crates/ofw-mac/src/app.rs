@@ -236,7 +236,12 @@ pub fn reapply_cursor() {
 
 /// `set_window_key` updates key-window status and reconciles Carbon secure event input.
 pub fn set_window_key(key: bool) {
-    with_state_mut(|s| s.secure_input.set_window_key(key));
+    with_state_mut(|s| {
+        if !key {
+            s.right_down = None;
+        }
+        s.secure_input.set_window_key(key);
+    });
     crate::app_host::reconcile_secure_input();
 }
 
@@ -256,6 +261,7 @@ pub fn discard_active_composition() {
 pub fn mark_window_closed() {
     with_state_mut(|state| {
         state.window_open = false;
+        state.right_down = None;
         state.secure_input.close_window();
     });
     crate::app_host::reconcile_secure_input();

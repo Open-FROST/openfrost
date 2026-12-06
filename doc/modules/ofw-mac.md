@@ -159,10 +159,10 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
 - `menu_mac.rs` disables `autoenablesItems` so `MenuSpec` enabled flags apply, checks context menu
   points for finiteness before AppKit sees those coordinates, and opens context menus through
   `popUpMenuPositioningItem:atLocation:inView:`.
-- When a right-click opens a modal menu that runs, `effects.rs` sends a right-button
-  `Event::MouseUp` at the click point because the menu loop swallowed the native release. When no
-  popup runs, `effects.rs` clears the stored right-button press so a later menu never releases a
-  still-held press.
+- `ofw-mac` stores the click point on `rightMouseDown:` and clears that point on `rightMouseUp:`,
+  window resign-key, window close, and after a popup's synthetic release.
+- `show_context_menu` reads the stored press after the popup returns, so a deferred drag menu gets
+  its release while a window blur sends no release.
 
 ## Clipboard
 
@@ -185,9 +185,9 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
 - `tests/translate.rs` and `tests/hygiene.rs` verify key codes, modifiers, coordinates, `f32`
   finiteness and overflow checks across window sizes, backing scales, IME bounds and menu points,
   mouse drag button filtering, cursors and `MenuSpec` translation.
-- `tests/context_menu.rs`, `tests/menu_opener.rs` and `tests/clipboard_guard.rs` verify
-  `Event::MenuCommand` opener delivery and eligibility gating, right-button release and cleanup,
-  paste commands and event-time clipboard blocking across focus moves and nested menus.
+- `tests/context_menu.rs`, `tests/menu_opener.rs`, `tests/right_press.rs` and
+  `tests/clipboard_guard.rs` verify menu opener gating, right-press lifetimes, paste commands and
+  event-time clipboard blocking.
 - `tests/secure_input.rs` and `tests/secure_recovery.rs` verify level-triggered `SecureInputState`
   reconciliation, Carbon `OSStatus` retries, nested reconciles, panic recovery, direct key routing
   on secure fields, `ImeState` debug redaction and frame event draining.

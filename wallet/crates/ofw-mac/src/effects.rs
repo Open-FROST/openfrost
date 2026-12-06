@@ -85,7 +85,6 @@ impl EffectBatch {
 /// `run_effect_batch` applies `batch` through `host`, using the clipboard security recorded when
 /// [`ofw_ui::App`] produced `batch` even across nested context menu run loops.
 pub fn run_effect_batch(host: &mut impl EffectHost, batch: EffectBatch) {
-    let mut right_at = host.take_right_down_point();
     let mut needs_redraw = false;
     for effect in batch.effects {
         match effect {
@@ -97,7 +96,7 @@ pub fn run_effect_batch(host: &mut impl EffectHost, batch: EffectBatch) {
                 }
             }
             AppEffect::ShowMenu { opener, spec, at } => {
-                show_context_menu(host, opener, &spec, at, &mut right_at);
+                show_context_menu(host, opener, &spec, at);
             }
             AppEffect::Announce(_) => {}
         }
@@ -127,7 +126,6 @@ fn show_context_menu(
     opener: Option<NodeId>,
     spec: &ofw_ui::MenuSpec,
     at: Point,
-    right_at: &mut Option<Point>,
 ) {
     if !at.is_finite() {
         return;
@@ -137,7 +135,7 @@ fn show_context_menu(
     let popped = host.popup_context_menu(&items, at);
     let _ = host.replace_menu_opener(prev);
     if popped {
-        if let Some(release_at) = right_at.take() {
+        if let Some(release_at) = host.take_right_down_point() {
             host.dispatch_event(Event::MouseUp {
                 at: release_at,
                 button: MouseButton::Right,
