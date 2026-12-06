@@ -75,6 +75,7 @@ pub(crate) fn route_event(
         | Event::MenuCommand(_)
         | Event::ImePreedit { .. }
         | Event::ImeCommit(_)
+        | Event::ImeReplace { .. }
         | Event::FocusWindow(_) => {
             route_keyboard_event(root, focus, snapshot, cx, ev);
         }

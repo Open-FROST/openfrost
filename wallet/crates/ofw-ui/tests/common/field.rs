@@ -96,6 +96,10 @@ impl Widget for TestField {
                 let range = self.marked.take().unwrap_or((self.caret, self.caret));
                 let _ = self.apply_range_edit(range, text);
             }
+            Event::ImeReplace { range, text } => {
+                self.marked = None;
+                let _ = self.apply_range_edit(*range, text);
+            }
             _ => return Handled::No,
         }
         cx.request_redraw();

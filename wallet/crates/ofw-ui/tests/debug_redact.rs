@@ -15,12 +15,20 @@ fn text_events_print_no_text() {
         text: SECRET.into(),
         caret: SECRET.len(),
     };
+    let replace = Event::ImeReplace {
+        range: (0, 3),
+        text: SECRET.into(),
+    };
     assert_eq!(format!("{:?}", Event::Text(SECRET.into())), "Text(..)");
     assert_eq!(format!("{:?}", Event::Paste(SECRET.into())), "Paste(..)");
     assert_eq!(format!("{preedit:?}"), "ImePreedit { .. }");
     assert_eq!(
         format!("{:?}", Event::ImeCommit(SECRET.into())),
         "ImeCommit(..)"
+    );
+    assert_eq!(
+        format!("{replace:?}"),
+        "ImeReplace { range: (0, 3), text: .. }"
     );
     assert!(!format!("{preedit:#?}").contains(SECRET));
 }

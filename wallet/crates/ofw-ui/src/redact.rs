@@ -73,6 +73,9 @@ impl fmt::Debug for Event {
             // The caret goes too, because it often gives the length of the text.
             Event::ImePreedit { .. } => f.debug_struct("ImePreedit").finish_non_exhaustive(),
             Event::ImeCommit(_) => f.debug_tuple("ImeCommit").field(&Redacted).finish(),
+            Event::ImeReplace { range, .. } => {
+                fmt_struct(f, "ImeReplace", &[("range", range), ("text", &Redacted)])
+            }
             Event::FocusWindow(focused) => f.debug_tuple("FocusWindow").field(focused).finish(),
         }
     }

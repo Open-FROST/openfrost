@@ -59,13 +59,14 @@ pub fn translate_key(key_code: u16, chars_ignoring_mods: Option<&str>) -> Option
     if let Some((_, key)) = SPECIAL_KEYS.iter().find(|(code, _)| *code == key_code) {
         return Some(*key);
     }
-    if let Some(ch) = chars_ignoring_mods.and_then(first_printable_key_char) {
-        return Some(Key::char(ch));
+    let ch = chars_ignoring_mods.and_then(first_printable_key_char);
+    if let Some(ascii) = ch.filter(char::is_ascii) {
+        return Some(Key::char(ascii));
     }
-    ANSI_CHARS
-        .iter()
-        .find(|(code, _)| *code == key_code)
-        .map(|(_, ch)| Key::char(*ch))
+    if let Some((_, ansi)) = ANSI_CHARS.iter().find(|(code, _)| *code == key_code) {
+        return Some(Key::char(*ansi));
+    }
+    ch.map(Key::char)
 }
 
 fn first_printable_key_char(text: &str) -> Option<char> {

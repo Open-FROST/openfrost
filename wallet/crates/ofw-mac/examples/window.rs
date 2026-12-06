@@ -134,6 +134,12 @@ impl FocusBox {
                 self.preedit.clear();
                 self.text.push_str(text);
             }
+            Event::ImeReplace { range, text } => {
+                let pre: String = self.text.chars().take(range.0).collect();
+                let suf: String = self.text.chars().skip(range.1).collect();
+                self.preedit.clear();
+                self.text = format!("{pre}{text}{suf}");
+            }
             _ => return Handled::No,
         }
         cx.request_redraw();

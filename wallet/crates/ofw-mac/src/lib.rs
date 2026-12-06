@@ -17,6 +17,7 @@ mod menu_bar;
 pub mod secure;
 pub mod text_input;
 mod text_input_query;
+mod text_input_utf16;
 
 #[cfg(target_os = "macos")]
 mod app;

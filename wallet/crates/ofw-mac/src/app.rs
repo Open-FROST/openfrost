@@ -150,12 +150,16 @@ pub fn dispatch_event(ev: Event) {
         }
         track_right_down(&mut state.right_down, &ev);
         let effects = state.app.handle(ev);
-        let secure = is_secure_focus(&state.app.a11y_snapshot());
-        let sec_step = state.secure_input.set_secure_focus(secure);
-        Some((effects, sec_step))
+        let snap = state.app.a11y_snapshot();
+        let discard = state.ime.sync_focus(snap.focus).then_some(state.view);
+        let sec_step = state.secure_input.set_secure_focus(is_secure_focus(&snap));
+        Some((effects, sec_step, discard))
     })
     .flatten();
-    if let Some((effects, sec_step)) = step {
+    if let Some((effects, sec_step, discard)) = step {
+        if let Some(view_ptr) = discard {
+            view::discard_input_context(view_ptr);
+        }
         apply_secure_input(sec_step);
         apply_effects(effects);
     }
@@ -191,15 +195,23 @@ pub fn sync_viewport() {
     let bounds = view::view_bounds(view_ptr);
     let scale = window::backing_scale_factor(window_ptr);
     let (size, factor) = viewport_resize(bounds.size.width, bounds.size.height, scale);
-    let (changed, sec_step) = with_state_mut(|state| {
+    let (changed, sec_step, discard) = with_state_mut(|state| {
         if state.app.size() == size && state.app.scale() == factor {
-            return (false, SecureInputTransition::None);
+            return (false, SecureInputTransition::None, false);
         }
         state.app.resize(size, factor);
-        let secure = is_secure_focus(&state.app.a11y_snapshot());
-        (true, state.secure_input.set_secure_focus(secure))
+        let snap = state.app.a11y_snapshot();
+        let discard = state.ime.sync_focus(snap.focus);
+        (
+            true,
+            state.secure_input.set_secure_focus(is_secure_focus(&snap)),
+            discard,
+        )
     })
-    .unwrap_or((false, SecureInputTransition::None));
+    .unwrap_or((false, SecureInputTransition::None, false));
+    if discard {
+        view::discard_input_context(view_ptr);
+    }
     apply_secure_input(sec_step);
     if changed {
         view::request_redraw(view_ptr);

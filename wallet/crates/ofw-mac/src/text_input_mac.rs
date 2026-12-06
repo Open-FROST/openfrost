@@ -1,4 +1,5 @@
 //! This module registers keyboard handlers and the macOS `NSTextInputClient` protocol on `OFWView`.
+//! Custom macOS key bindings have no effect because `doCommandBySelector:` routes commands by key.
 
 use std::ffi::{c_void, CStr};
 
@@ -11,7 +12,8 @@ use crate::objc_msg::{send_id_1_id, send_void_1_id};
 use crate::secure::KeyDownPlan;
 use crate::text_input::{Utf16Range, NS_NOT_FOUND};
 use crate::text_input_ns::{
-    event_characters, extract_text_arg, to_ns_range, translate_ns_key, view_rect_to_screen,
+    event_characters, extract_text_arg, screen_point_to_view, to_ns_range, translate_ns_key,
+    view_rect_to_screen,
 };
 use crate::{app, app_ime};
 
@@ -123,6 +125,7 @@ fn register_geometry_methods(cls: Class) {
 
 extern "C" fn on_key_down(this: Id, _cmd: Sel, event: Id) {
     catch_panic((), || {
+        app_ime::reset_key_down();
         let key_ev = translate_ns_key(event, true);
         if is_paste_shortcut(key_ev.as_ref()) {
             app::handle_menu_bar_command(CMD_PASTE);
@@ -159,8 +162,11 @@ extern "C" fn on_key_up(_this: Id, _cmd: Sel, event: Id) {
     });
 }
 
-extern "C" fn on_insert_text(_this: Id, _cmd: Sel, string: Id, _replacement: NSRange) {
-    catch_panic((), || app_ime::insert_text(extract_text_arg(string)));
+extern "C" fn on_insert_text(_this: Id, _cmd: Sel, string: Id, replacement: NSRange) {
+    catch_panic((), || {
+        let rep = Utf16Range::new(replacement.location, replacement.length);
+        app_ime::insert_text(extract_text_arg(string), rep);
+    });
 }
 
 extern "C" fn on_do_command(_this: Id, _cmd: Sel, _selector: Sel) {
@@ -172,11 +178,12 @@ extern "C" fn on_set_marked_text(
     _cmd: Sel,
     string: Id,
     selected: NSRange,
-    _replacement: NSRange,
+    replacement: NSRange,
 ) {
     catch_panic((), || {
-        let range = Utf16Range::new(selected.location, selected.length);
-        app_ime::set_marked_text(extract_text_arg(string), range);
+        let sel_range = Utf16Range::new(selected.location, selected.length);
+        let rep_range = Utf16Range::new(replacement.location, replacement.length);
+        app_ime::set_marked_text(extract_text_arg(string), sel_range, rep_range);
     });
 }
 
@@ -185,10 +192,9 @@ extern "C" fn on_unmark_text(_this: Id, _cmd: Sel) {
 }
 
 extern "C" fn on_selected_range(_this: Id, _cmd: Sel) -> NSRange {
-    catch_panic(
-        NSRange::default(),
-        || to_ns_range(app_ime::selected_range()),
-    )
+    catch_panic(to_ns_range(Utf16Range::NOT_FOUND), || {
+        to_ns_range(app_ime::selected_range())
+    })
 }
 
 extern "C" fn on_marked_range(_this: Id, _cmd: Sel) -> NSRange {
@@ -235,15 +241,20 @@ extern "C" fn on_valid_attributes(_this: Id, _cmd: Sel) -> Id {
 
 extern "C" fn on_first_rect(this: Id, _cmd: Sel, range: NSRange, actual: *mut NSRange) -> NSRect {
     catch_panic(NSRect::default(), || {
+        let req = Utf16Range::new(range.location, range.length);
+        let (rect, got) = app_ime::first_rect(req);
         if !actual.is_null() {
             // SAFETY: AppKit passes null or a valid writable `NSRangePointer`.
-            unsafe { *actual = range };
+            unsafe { *actual = to_ns_range(got) };
         }
-        let req = Utf16Range::new(range.location, range.length);
-        view_rect_to_screen(this, app_ime::first_rect(req))
+        view_rect_to_screen(this, rect)
     })
 }
 
-extern "C" fn on_char_index(_this: Id, _cmd: Sel, _point: NSPoint) -> usize {
-    NS_NOT_FOUND
+extern "C" fn on_char_index(this: Id, _cmd: Sel, point: NSPoint) -> usize {
+    catch_panic(NS_NOT_FOUND, || {
+        screen_point_to_view(this, point)
+            .map(app_ime::character_index)
+            .unwrap_or(NS_NOT_FOUND)
+    })
 }

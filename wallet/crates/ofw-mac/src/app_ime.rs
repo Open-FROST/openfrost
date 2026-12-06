@@ -23,6 +23,10 @@ pub fn discard_composition(view_ptr: Id) {
     }
 }
 
+pub fn reset_key_down() {
+    with_state_mut(|state| state.ime.reset_key_down());
+}
+
 pub fn begin_key_down() {
     with_state_mut(|state| state.ime.begin_key_down());
 }
@@ -34,9 +38,13 @@ pub fn finish_key_down(key_event: Option<Event>) {
     }
 }
 
-pub fn insert_text(text: String) {
-    let immediate = with_state_mut(|state| state.ime.insert_text(text)).flatten();
-    if let Some(ev) = immediate {
+pub fn insert_text(text: String, replacement: Utf16Range) {
+    let events = with_state_mut(|state| {
+        let snap = state.app.a11y_snapshot();
+        state.ime.insert_text(&snap, text, replacement)
+    })
+    .unwrap_or_default();
+    for ev in events {
         app::dispatch_event(ev);
     }
 }
@@ -45,16 +53,26 @@ pub fn do_command() {
     with_state_mut(|state| state.ime.do_command());
 }
 
-pub fn set_marked_text(text: String, selected: Utf16Range) {
-    let event = with_state_mut(|state| state.ime.set_marked_text(text, selected));
-    if let Some(ev) = event {
+pub fn set_marked_text(text: String, selected: Utf16Range, replacement: Utf16Range) {
+    let events = with_state_mut(|state| {
+        let snap = state.app.a11y_snapshot();
+        state
+            .ime
+            .set_marked_text(&snap, text, selected, replacement)
+    })
+    .unwrap_or_default();
+    for ev in events {
         app::dispatch_event(ev);
     }
 }
 
 pub fn unmark_text() {
-    let event = with_state_mut(|state| state.ime.unmark_text()).flatten();
-    if let Some(ev) = event {
+    let events = with_state_mut(|state| {
+        let snap = state.app.a11y_snapshot();
+        state.ime.unmark_text(&snap)
+    })
+    .unwrap_or_default();
+    for ev in events {
         app::dispatch_event(ev);
     }
 }
@@ -64,8 +82,8 @@ pub fn has_marked_text() -> bool {
 }
 
 pub fn selected_range() -> Utf16Range {
-    with_state(|state| selected_range_from_snapshot(&state.app.a11y_snapshot(), &state.ime))
-        .unwrap_or_default()
+    with_state(|state| selected_range_from_snapshot(&state.app.a11y_snapshot()))
+        .unwrap_or(Utf16Range::NOT_FOUND)
 }
 
 pub fn marked_range() -> Utf16Range {
@@ -77,7 +95,14 @@ pub fn substring(proposed: Utf16Range) -> Option<(String, Utf16Range)> {
     with_state(|state| substring_from_snapshot(&state.app.a11y_snapshot(), proposed)).flatten()
 }
 
-pub fn first_rect(proposed: Utf16Range) -> Rect {
+pub fn first_rect(proposed: Utf16Range) -> (Rect, Utf16Range) {
     with_state(|state| first_rect_from_snapshot(&state.app.a11y_snapshot(), proposed))
-        .unwrap_or(Rect::ZERO)
+        .unwrap_or((Rect::ZERO, Utf16Range::NOT_FOUND))
+}
+
+pub fn character_index(point: ofw_ui::Point) -> usize {
+    with_state(|state| {
+        crate::text_input::character_index_from_snapshot(&state.app.a11y_snapshot(), point)
+    })
+    .unwrap_or(crate::text_input::NS_NOT_FOUND)
 }

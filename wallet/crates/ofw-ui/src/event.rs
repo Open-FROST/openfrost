@@ -176,6 +176,13 @@ pub enum Event {
     },
     /// An input method committed its finished text.
     ImeCommit(String),
+    /// An input method replaced a character range in the focused text field.
+    ImeReplace {
+        /// This pair gives the replaced Unicode scalar `(start, end)` range in the field's text.
+        range: (usize, usize),
+        /// This string holds the replacement text.
+        text: String,
+    },
     /// The host window gained or lost keyboard focus.
     FocusWindow(bool),
 }

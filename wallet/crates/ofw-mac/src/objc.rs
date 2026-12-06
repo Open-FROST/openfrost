@@ -193,16 +193,6 @@ pub unsafe fn send_id_0(obj: Id, selector: Sel) -> Id {
     f(obj, selector)
 }
 
-/// # Safety
-///
-/// `obj` must accept `selector` with signature `const char * (id, SEL)`.
-pub unsafe fn send_cstr_0(obj: Id, selector: Sel) -> *const c_char {
-    // SAFETY: `objc_msgSend` is cast to the exact non-variadic signature matching `selector`.
-    let f: extern "C" fn(Id, Sel) -> *const c_char =
-        unsafe { transmute(objc_msgSend as *const ()) };
-    f(obj, selector)
-}
-
 pub fn ns_string(text: &str) -> OwnedObj {
     let cls = class(c"NSString");
     // SAFETY: `NSString` responds to `alloc` and `initWithBytes:length:encoding:`.
@@ -228,14 +218,28 @@ pub unsafe fn from_ns_string(obj: Id) -> Option<String> {
     if obj.is_null() {
         return None;
     }
-    // SAFETY: `obj` is a valid `NSString`, and `UTF8String` returns nul-ended UTF-8 bytes.
-    let raw = unsafe { send_cstr_0(obj, sel(c"UTF8String")) };
-    if raw.is_null() {
-        return None;
+    let _pool = AutoreleasePool::new();
+    // SAFETY: `obj` is a valid `NSString`, and `dataUsingEncoding:` returns UTF-8 `NSData`
+    // preserving embedded NUL bytes.
+    unsafe {
+        let get_data: extern "C" fn(Id, Sel, usize) -> Id = transmute(objc_msgSend as *const ());
+        let data = get_data(obj, sel(c"dataUsingEncoding:"), NS_UTF8_STRING_ENCODING);
+        if data.is_null() {
+            return None;
+        }
+        let get_len: extern "C" fn(Id, Sel) -> usize = transmute(objc_msgSend as *const ());
+        let len = get_len(data, sel(c"length"));
+        if len == 0 {
+            return Some(String::new());
+        }
+        let get_bytes: extern "C" fn(Id, Sel) -> *const u8 = transmute(objc_msgSend as *const ());
+        let ptr = get_bytes(data, sel(c"bytes"));
+        if ptr.is_null() {
+            return None;
+        }
+        let slice = std::slice::from_raw_parts(ptr, len);
+        std::str::from_utf8(slice).ok().map(str::to_owned)
     }
-    // SAFETY: `UTF8String` guarantees a nul-terminated UTF-8 string when non-null.
-    let text = unsafe { CStr::from_ptr(raw) }.to_str().ok()?;
-    Some(text.to_string())
 }
 
 #[cfg(test)]
@@ -243,9 +247,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ns_string_round_trips_utf8_including_cjk_and_emoji() {
+    fn ns_string_round_trips_utf8_including_cjk_emoji_and_embedded_nul() {
         let _pool = AutoreleasePool::new();
-        for sample in ["", "OpenFROST Wallet", "你好世界", "₿ 100 sats"] {
+        for sample in [
+            "",
+            "OpenFROST Wallet",
+            "你好世界",
+            "₿ 100 sats",
+            "a\0b\0你好",
+            "\0",
+        ] {
             let ns = ns_string(sample);
             assert!(!ns.as_ptr().is_null());
             // SAFETY: `ns` holds a live `NSString` allocated above.

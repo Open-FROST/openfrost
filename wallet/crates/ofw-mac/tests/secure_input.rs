@@ -1,10 +1,12 @@
 //! These tests verify Carbon secure-input balancing, secure key routing and `ImeState` redaction.
 
+use ofw_mac::events::drain_a11y_destroyed;
 use ofw_mac::secure::{plan_key_down, KeyDownPlan, SecureInputState, SecureInputTransition};
 use ofw_mac::text_input::{ImeState, Utf16Range};
 use ofw_ui::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, A11yValue, App, Column, Event,
-    EventCx, Handled, Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, Theme, Widget,
+    A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11ySnapshot, A11yValue, App, Column,
+    Event, EventCx, Handled, Key, LayoutCx, Mods, NodeId, NodeIdMap, PaintCx, Role, Row, Size,
+    States, Theme, Widget,
 };
 
 const SECRET: &str = "hunter2";
@@ -168,8 +170,14 @@ fn secure_focus_suppresses_text_on_command_shortcuts() {
 
 #[test]
 fn ime_state_debug_redacts_marked_and_pending_text() {
+    let snap = focused_snapshot(Role::TextField);
     let mut ime = ImeState::new();
-    let _ = ime.set_marked_text(SECRET.into(), Utf16Range::new(7, 0));
+    let _ = ime.set_marked_text(
+        &snap,
+        SECRET.into(),
+        Utf16Range::new(7, 0),
+        Utf16Range::NOT_FOUND,
+    );
     let dbg_marked = format!("{ime:?}");
     let pretty_marked = format!("{ime:#?}");
     assert!(!dbg_marked.contains(SECRET));
@@ -177,8 +185,21 @@ fn ime_state_debug_redacts_marked_and_pending_text() {
     assert!(dbg_marked.contains(".."));
 
     ime.begin_key_down();
-    let _ = ime.insert_text(PENDING.into());
+    let _ = ime.insert_text(&snap, PENDING.into(), Utf16Range::NOT_FOUND);
     let dbg_pending = format!("{ime:?}");
     assert!(!dbg_pending.contains(PENDING));
     assert!(dbg_pending.contains(".."));
+}
+
+#[test]
+fn frame_drain_clears_pending_a11y_events_and_releases_destroyed_ids() {
+    let mut ids = NodeIdMap::new();
+    let key = A11yKey::widget("panel");
+    let panel_id = ids.id_for_key(key.clone());
+    let root = Row::new().with_id(panel_id).with_a11y(Role::Group, "Panel");
+    let mut app = App::with_id_map(Box::new(root), Theme::light(), ids);
+    let _ = app.set_root(Box::new(Row::new()));
+    assert_eq!(drain_a11y_destroyed(&mut app), 1);
+    assert!(app.a11y_snapshot().events.is_empty());
+    assert_eq!(app.id_for_key(key), panel_id);
 }

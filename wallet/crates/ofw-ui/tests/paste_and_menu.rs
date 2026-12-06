@@ -25,10 +25,15 @@ impl Widget for PasteField {
     }
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        let Event::Paste(pasted) = ev else {
-            return Handled::No;
-        };
-        self.text.push_str(pasted);
+        match ev {
+            Event::Paste(pasted) => self.text.push_str(pasted),
+            Event::ImeReplace { range, text } => {
+                let pre: String = self.text.chars().take(range.0).collect();
+                let suf: String = self.text.chars().skip(range.1).collect();
+                self.text = format!("{pre}{text}{suf}");
+            }
+            _ => return Handled::No,
+        }
         cx.request_redraw();
         Handled::Yes
     }
@@ -73,6 +78,29 @@ fn hiding_a_shown_password_scrubs_queued_paste_events() {
     let mut app = App::new(Box::new(Column::new().push(field)), Theme::light());
     assert!(app.set_focus(Some(id)).0);
     app.handle(Event::Paste(SECRET.into()));
+    assert!(app.a11y_snapshot().to_json().contains(SECRET));
+    *hidden.borrow_mut() = true;
+    let _ = app.update_root(|_, _| ());
+    let snap = app.a11y_snapshot();
+    assert!(!format!("{snap:?}").contains(SECRET));
+    assert!(!snap.to_json().contains(SECRET));
+}
+
+#[test]
+fn hiding_a_shown_password_scrubs_queued_ime_replace_events() {
+    let hidden = Rc::new(RefCell::new(false));
+    let id = NodeId::next();
+    let field = PasteField {
+        id,
+        text: "abc".into(),
+        hidden: hidden.clone(),
+    };
+    let mut app = App::new(Box::new(Column::new().push(field)), Theme::light());
+    assert!(app.set_focus(Some(id)).0);
+    app.handle(Event::ImeReplace {
+        range: (0, 3),
+        text: SECRET.into(),
+    });
     assert!(app.a11y_snapshot().to_json().contains(SECRET));
     *hidden.borrow_mut() = true;
     let _ = app.update_root(|_, _| ());

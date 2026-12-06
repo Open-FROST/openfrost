@@ -120,6 +120,9 @@ fn character_keys_and_equivalents_translate_cleanly() {
     assert_eq!(translate_key(0x08, None), Some(Key::Char('c')));
     assert_eq!(translate_key(0x2B, None), Some(Key::Char(',')));
     assert_eq!(translate_key(0x00, Some("\u{F704}")), Some(Key::Char('a')));
+    assert_eq!(translate_key(0x08, Some("с")), Some(Key::Char('c')));
+    assert_eq!(translate_key(0x00, Some("å")), Some(Key::Char('a')));
+    assert_eq!(translate_key(0x0A, Some("§")), Some(Key::Char('§')));
     assert_eq!(translate_key(0x37, None), None);
 
     assert_eq!(key_to_equivalent(Key::Char('q')).as_deref(), Some("q"));
