@@ -202,3 +202,23 @@ fn menu_command_routes_to_focused_widget_and_bubbles_to_ancestor() {
         vec![("leaf", 6), ("leaf", 7), ("ancestor", 7)]
     );
 }
+
+#[test]
+fn handle_event_reports_whether_a_widget_consumed_the_event() {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let leaf = CmdRecorder {
+        id: NodeId::next(),
+        label: "leaf",
+        accept: 6,
+        seen,
+        child: None,
+    };
+    let mut app = App::new(Box::new(leaf), Theme::light());
+    let _ = app.handle(Event::Key {
+        key: Key::Tab,
+        mods: Mods::NONE,
+        down: true,
+    });
+    assert_eq!(app.handle_event(Event::MenuCommand(6)).0, Handled::Yes);
+    assert_eq!(app.handle_event(Event::MenuCommand(9)).0, Handled::No);
+}

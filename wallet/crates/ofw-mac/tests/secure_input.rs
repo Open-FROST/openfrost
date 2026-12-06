@@ -2,7 +2,7 @@
 
 use ofw_mac::events::drain_a11y_destroyed;
 use ofw_mac::secure::{plan_key_down, KeyDownPlan, SecureInputState, SecureInputTransition};
-use ofw_mac::text_input::{ImeState, Utf16Range};
+use ofw_mac::text_input::{EventBatch, ImeState, Utf16Range};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11ySnapshot, A11yValue, App, Column,
     Event, EventCx, Handled, Key, LayoutCx, Mods, NodeId, NodeIdMap, PaintCx, Role, Row, Size,
@@ -135,9 +135,10 @@ fn secure_focus_makes_key_path_skip_ime() {
         plan_key_down(&plain, Some(key_s.clone()), Some("s")),
         KeyDownPlan::Ime
     );
+    let want_s = EventBatch::new(sec.focus, vec![key_s, Event::Text("s".into())]);
     assert_eq!(
-        plan_key_down(&sec, Some(key_s.clone()), Some("s")),
-        KeyDownPlan::Direct(vec![key_s, Event::Text("s".into())])
+        plan_key_down(&sec, Some(want_s.events[0].clone()), Some("s")),
+        KeyDownPlan::Direct(want_s)
     );
 
     let enter = Event::Key {
@@ -145,9 +146,10 @@ fn secure_focus_makes_key_path_skip_ime() {
         mods: Mods::NONE,
         down: true,
     };
+    let want_enter = EventBatch::new(sec.focus, vec![enter.clone()]);
     assert_eq!(
-        plan_key_down(&sec, Some(enter.clone()), Some("\r")),
-        KeyDownPlan::Direct(vec![enter])
+        plan_key_down(&sec, Some(enter), Some("\r")),
+        KeyDownPlan::Direct(want_enter)
     );
 }
 
@@ -164,7 +166,7 @@ fn secure_focus_suppresses_text_on_command_shortcuts() {
     };
     assert_eq!(
         plan_key_down(&sec, Some(cmd_c.clone()), Some("c")),
-        KeyDownPlan::Direct(vec![cmd_c])
+        KeyDownPlan::Direct(EventBatch::new(sec.focus, vec![cmd_c]))
     );
 }
 

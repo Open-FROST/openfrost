@@ -4,6 +4,7 @@ use ofw_ui::{A11ySnapshot, Event};
 
 use crate::effects::is_secure_focus;
 use crate::events::clean_typed_text;
+use crate::text_input::EventBatch;
 
 /// `SecureInputTransition` names the OS call needed to keep Carbon secure input balanced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,8 +87,8 @@ impl SecureInputState {
 pub enum KeyDownPlan {
     /// This variant sends the event through `interpretKeyEvents:`.
     Ime,
-    /// This variant skips `interpretKeyEvents:`, discards composition and dispatches these events.
-    Direct(Vec<Event>),
+    /// This variant skips `interpretKeyEvents:`, discards composition and dispatches this batch.
+    Direct(EventBatch),
 }
 
 /// `plan_key_down` decides whether `keyDown:` uses IME or sends direct events for a secure field.
@@ -112,5 +113,5 @@ pub fn plan_key_down(
             events.push(Event::Text(text));
         }
     }
-    KeyDownPlan::Direct(events)
+    KeyDownPlan::Direct(EventBatch::new(snapshot.focus, events))
 }

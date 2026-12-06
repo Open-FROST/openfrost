@@ -6,6 +6,10 @@ use std::fmt;
 use ofw_ui::{A11ySnapshot, Event, NodeId};
 
 use crate::events::clean_typed_text;
+pub use crate::text_input_drive::{
+    drive_batch, drive_finish_key_down, drive_insert_text, drive_set_marked_text,
+    drive_unmark_text, EventBatch, TextInputHost,
+};
 use crate::text_input_query::clamp_replacement_range;
 pub use crate::text_input_query::{
     character_index_from_snapshot, first_rect_from_snapshot, marked_range_from_snapshot,

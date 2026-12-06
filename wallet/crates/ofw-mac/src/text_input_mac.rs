@@ -3,6 +3,8 @@
 
 use std::ffi::{c_void, CStr};
 
+use crate::app;
+use crate::app_ime;
 use crate::menu::{is_paste_shortcut, CMD_PASTE};
 use crate::objc::{
     add_method, catch_panic, class, class_addProtocol, ns_string, protocol, sel, send_id_0, Bool,
@@ -15,7 +17,6 @@ use crate::text_input_ns::{
     event_characters, extract_text_arg, screen_point_to_view, to_ns_range, translate_ns_key,
     view_rect_to_screen,
 };
-use crate::{app, app_ime};
 
 const ENC_INSERT_TEXT: &CStr = c"v@:@{_NSRange=QQ}";
 const ENC_DO_COMMAND: &CStr = c"v@::";
@@ -140,14 +141,11 @@ extern "C" fn on_key_down(this: Id, _cmd: Sel, event: Id) {
             app::handle_menu_bar_command(CMD_PASTE);
             return;
         }
-        if let KeyDownPlan::Direct(events) =
-            app_ime::key_down_plan(key_ev.clone(), chars.as_deref())
+        if let KeyDownPlan::Direct(batch) = app_ime::key_down_plan(key_ev.clone(), chars.as_deref())
         {
             // SAFETY: `this` is the live receiving `OFWView`.
             unsafe { app_ime::discard_composition(this) };
-            for ev in events {
-                app::dispatch_event(ev);
-            }
+            app_ime::deliver_batch(batch);
             return;
         }
         app_ime::begin_key_down();
@@ -166,7 +164,7 @@ extern "C" fn on_key_up(_this: Id, _cmd: Sel, event: Id) {
         if !app_ime::has_marked_text() {
             // SAFETY: AppKit passes a valid key `NSEvent` to `keyUp:`.
             if let Some(ev) = unsafe { translate_ns_key(event, false) } {
-                app::dispatch_event(ev);
+                let _ = app::dispatch_event(ev);
             }
         }
     });

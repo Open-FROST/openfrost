@@ -1,15 +1,37 @@
 //! This module connects `NSTextInputClient` callbacks to the main-thread `App` and `ImeState`.
 
-use ofw_ui::{Event, Rect};
+use ofw_ui::{A11ySnapshot, Event, Handled, NodeId, Rect};
 
 use crate::app::{self, with_state, with_state_mut};
 use crate::objc::Id;
 use crate::secure::{plan_key_down, KeyDownPlan};
 use crate::text_input::{
-    first_rect_from_snapshot, marked_range_from_snapshot, selected_range_from_snapshot,
-    substring_from_snapshot, Utf16Range,
+    drive_batch, first_rect_from_snapshot, marked_range_from_snapshot,
+    selected_range_from_snapshot, substring_from_snapshot, EventBatch, TextInputHost, Utf16Range,
 };
 use crate::view;
+
+struct MacTextInputHost;
+
+impl TextInputHost for MacTextInputHost {
+    fn snapshot(&self) -> A11ySnapshot {
+        with_state(|s| s.app.a11y_snapshot()).expect("AppState exists during callback")
+    }
+
+    fn focus(&self) -> Option<NodeId> {
+        with_state(|s| s.app.focus()).flatten()
+    }
+
+    fn dispatch(&mut self, ev: Event) -> Handled {
+        app::dispatch_event(ev)
+    }
+}
+
+pub fn deliver_batch(batch: EventBatch) {
+    if with_state(|_| ()).is_some() {
+        drive_batch(&mut MacTextInputHost, batch);
+    }
+}
 
 pub fn key_down_plan(key_event: Option<Event>, characters: Option<&str>) -> KeyDownPlan {
     with_state(|s| plan_key_down(&s.app.a11y_snapshot(), key_event, characters))
@@ -36,20 +58,21 @@ pub fn begin_key_down() {
 }
 
 pub fn finish_key_down(key_event: Option<Event>) {
-    let events = with_state_mut(|state| state.ime.finish_key_down(key_event)).unwrap_or_default();
-    for ev in events {
-        app::dispatch_event(ev);
+    let batch = with_state_mut(|state| {
+        EventBatch::new(state.app.focus(), state.ime.finish_key_down(key_event))
+    });
+    if let Some(batch) = batch {
+        drive_batch(&mut MacTextInputHost, batch);
     }
 }
 
 pub fn insert_text(text: String, replacement: Utf16Range) {
-    let events = with_state_mut(|state| {
+    let batch = with_state_mut(|state| {
         let snap = state.app.a11y_snapshot();
-        state.ime.insert_text(&snap, text, replacement)
-    })
-    .unwrap_or_default();
-    for ev in events {
-        app::dispatch_event(ev);
+        EventBatch::new(snap.focus, state.ime.insert_text(&snap, text, replacement))
+    });
+    if let Some(batch) = batch {
+        drive_batch(&mut MacTextInputHost, batch);
     }
 }
 
@@ -58,26 +81,25 @@ pub fn do_command() {
 }
 
 pub fn set_marked_text(text: String, selected: Utf16Range, replacement: Utf16Range) {
-    let events = with_state_mut(|state| {
+    let batch = with_state_mut(|state| {
         let snap = state.app.a11y_snapshot();
-        state
+        let events = state
             .ime
-            .set_marked_text(&snap, text, selected, replacement)
-    })
-    .unwrap_or_default();
-    for ev in events {
-        app::dispatch_event(ev);
+            .set_marked_text(&snap, text, selected, replacement);
+        EventBatch::new(snap.focus, events)
+    });
+    if let Some(batch) = batch {
+        drive_batch(&mut MacTextInputHost, batch);
     }
 }
 
 pub fn unmark_text() {
-    let events = with_state_mut(|state| {
+    let batch = with_state_mut(|state| {
         let snap = state.app.a11y_snapshot();
-        state.ime.unmark_text(&snap)
-    })
-    .unwrap_or_default();
-    for ev in events {
-        app::dispatch_event(ev);
+        EventBatch::new(snap.focus, state.ime.unmark_text(&snap))
+    });
+    if let Some(batch) = batch {
+        drive_batch(&mut MacTextInputHost, batch);
     }
 }
 

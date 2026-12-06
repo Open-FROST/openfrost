@@ -15,13 +15,13 @@ pub fn handle_menu_bar_command(id: u32) {
         None
     };
     if let Some(ev) = menu_command_event(id, clip) {
-        dispatch_event(ev);
+        let _ = dispatch_event(ev);
     }
 }
 
 /// `handle_context_menu_command` delivers a context menu item id as [`Event::MenuCommand`].
 pub fn handle_context_menu_command(id: u32) {
-    dispatch_event(Event::MenuCommand(id));
+    let _ = dispatch_event(Event::MenuCommand(id));
 }
 
 /// `apply_effects` executes platform effects with no `STATE` borrow held to keep callbacks re-entrant.
@@ -58,7 +58,7 @@ impl EffectHost for MacEffectHost {
     }
 
     fn dispatch_event(&mut self, ev: Event) {
-        dispatch_event(ev);
+        let _ = dispatch_event(ev);
     }
 
     fn request_redraw(&mut self) {

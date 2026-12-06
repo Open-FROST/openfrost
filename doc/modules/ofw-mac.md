@@ -74,11 +74,14 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 
 ## Text
 
-- `text_input.rs`, `text_input_query.rs` and `text_input_utf16.rs` hold the platform-free
-  `ImeState` machine, snapshot queries and UTF-16 converters.
+- `text_input.rs`, `text_input_drive.rs`, `text_input_query.rs` and `text_input_utf16.rs` hold the
+  platform-free `ImeState` machine, batch delivery, snapshot queries and UTF-16 converters.
 - `text_input_mac.rs` and `text_input_ns.rs` attach the `NSTextInputClient` protocol to `OFWView`.
 - `keyDown:` resets per-keystroke tracking on entry, handles `⌘V` as paste, and calls
   `interpretKeyEvents:` with no state borrow held.
+- Each callback records the focused node when building an `EventBatch`, drops any remaining events
+  once focus leaves that node, and skips `Event::Text` when a widget handles its preceding
+  `Event::Key`.
 - A composition belongs to the node that held focus when the composition started. When focus moves,
   `ofw-mac` calls `discardMarkedText`, clears `ImeState` and sends nothing to the new node.
 - Active preedit updates emit `Event::ImePreedit` and suppress raw `Event::Key` events.
@@ -102,7 +105,7 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 ## Security
 
 - While the focused node is a `SecureTextField`, `keyDown:` skips `interpretKeyEvents:`, discards
-  any active composition, and sends `Event::Key` plus printable `Event::Text`.
+  any active composition, and delivers an `EventBatch` of `Event::Key` and printable `Event::Text`.
 - `secure.rs` holds `SecureInputState`, which balances Carbon's counted `EnableSecureEventInput`
   and `DisableSecureEventInput` calls in `secure_mac.rs`.
 - Carbon secure input enables while a `SecureTextField` holds focus in the key window of an active
@@ -156,8 +159,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   menus, paste commands and clipboard blocking on secure focus.
 - `tests/secure_input.rs` verifies balanced `SecureInputState` transitions, direct key routing on
   secure fields, `ImeState` debug redaction and frame event draining.
-- `tests/ime.rs` and `tests/ime_client.rs` verify focus-owned compositions, `unmarkText` commits,
-  `ImeReplace` clamping, caret and multi-line rectangles, hit-testing, NUL preservation and
-  `U+F700` filtering.
+- `tests/ime.rs`, `tests/ime_client.rs` and `tests/event_batch.rs` verify focus-owned compositions
+  and event batches, `Key` suppression of trailing `Text`, `unmarkText` commits, `ImeReplace`
+  clamping, caret and multi-line rectangles, hit-testing, NUL preservation and `U+F700` filtering.
 - Unit tests in `objc.rs`, `cg.rs` and `view.rs` verify `NSString` embedded NUL round-trips, panic
   catching, sRGB blitting and `acceptsFirstMouse:` returning `NO`.

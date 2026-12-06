@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use ofw_ui::{App, Cursor, Event, Point, Size};
+use ofw_ui::{App, Cursor, Event, Handled, Point, Size};
 
 use crate::app_delegate::create_app_delegate;
 pub use crate::app_host::{apply_effects, handle_context_menu_command, handle_menu_bar_command};
@@ -170,26 +170,28 @@ pub(crate) unsafe fn activate_app(ns_app: Id) {
     unsafe { send_void_1_bool(ns_app, sel(c"activateIgnoringOtherApps:"), YES) };
 }
 
-/// `dispatch_event` delivers `ev` to `App` and applies every resulting platform effect.
-pub fn dispatch_event(ev: Event) {
+/// `dispatch_event` delivers `ev` to `App`, applies effects and reports whether it was handled.
+pub fn dispatch_event(ev: Event) -> Handled {
     let step = with_state_mut(|state| {
         if !state.window_open {
             return None;
         }
         track_right_down(&mut state.right_down, &ev);
-        let effects = state.app.handle(ev);
+        let (handled, effects) = state.app.handle_event(ev);
         let (sec_step, discard) = state.sync_focus_state();
-        Some((effects, sec_step, discard))
+        Some((handled, effects, sec_step, discard))
     })
     .flatten();
-    if let Some((effects, sec_step, discard)) = step {
-        if let Some(view_ptr) = discard {
-            // SAFETY: `view_ptr` came from `STATE`'s live owned `OFWView`.
-            unsafe { view::discard_input_context(view_ptr) };
-        }
-        apply_secure_input(sec_step);
-        apply_effects(effects);
+    let Some((handled, effects, sec_step, discard)) = step else {
+        return Handled::No;
+    };
+    if let Some(view_ptr) = discard {
+        // SAFETY: `view_ptr` came from `STATE`'s live owned `OFWView`.
+        unsafe { view::discard_input_context(view_ptr) };
     }
+    apply_secure_input(sec_step);
+    apply_effects(effects);
+    handled
 }
 
 /// `sync_viewport` updates `App` with the current logical view size and display scale factor.

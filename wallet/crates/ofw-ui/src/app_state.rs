@@ -1,0 +1,106 @@
+//! This module holds the [`App`] calls that read its focus, identifiers, size and theme, and the
+//! calls that move focus or replace and update the widget tree.
+
+use super::publish::Change;
+use super::App;
+use crate::access::{A11yKey, NodeId, NodeIdMap};
+use crate::app_dispatch::push_redraw;
+use crate::event::AppEffect;
+use crate::focus::collect_focus_order;
+use crate::geometry::Size;
+use crate::theme::Theme;
+use crate::widget::Widget;
+
+impl App {
+    /// `focus` returns the currently focused [`NodeId`], if any.
+    pub fn focus(&self) -> Option<NodeId> {
+        self.focus.current()
+    }
+
+    /// `set_focus` moves focus to `target` when valid, returning whether focus changed together
+    /// with any effects produced by the focus change.
+    #[must_use = "the platform applies any effects produced by the focus change"]
+    pub fn set_focus(&mut self, target: Option<NodeId>) -> (bool, Vec<AppEffect>) {
+        let prev_focus = self.focus.current();
+        let resolved = target.map(|id| self.id_map.resolve_live(id));
+        let order = collect_focus_order(self.root.as_ref(), Some(&self.snapshot), &self.id_map);
+        let changed = self.focus.set(resolved, &order);
+        let mut effects = Vec::new();
+        if changed {
+            let _ = self.publish(Change {
+                prev_focus: Some(prev_focus),
+                ..Change::default()
+            });
+            self.flush_cursor_reset(&mut effects);
+            push_redraw(&mut effects);
+        }
+        (changed, effects)
+    }
+
+    /// `release_destroyed_a11y` notifies the identifier map that the bridge released `ids`. A
+    /// destroyed id stays reserved until this call, so the bridge acknowledges each `Destroyed`
+    /// event, even one whose element it never created.
+    pub fn release_destroyed_a11y(&mut self, ids: &[NodeId]) {
+        for &id in ids {
+            self.id_map.release(id);
+        }
+    }
+
+    /// `id_for_key` returns the persistent [`NodeId`] mapped to `key` in this application's map.
+    pub fn id_for_key(&mut self, key: A11yKey) -> NodeId {
+        self.id_map.id_for_key(key)
+    }
+
+    /// `id_map` returns a shared reference to the persistent [`NodeIdMap`].
+    pub fn id_map(&self) -> &NodeIdMap {
+        &self.id_map
+    }
+
+    /// `size` returns the current logical viewport size.
+    pub fn size(&self) -> Size {
+        self.size
+    }
+
+    /// `scale` returns the current display scale factor.
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// `theme` returns the active [`Theme`].
+    pub fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
+    /// `set_theme` replaces the active [`Theme`] and re-lays out the widget tree.
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
+        self.layout_tree();
+        self.publish_a11y(Vec::new());
+    }
+
+    /// `root` returns a shared reference to the root widget.
+    pub fn root(&self) -> &dyn Widget {
+        self.root.as_ref()
+    }
+
+    /// `set_root` replaces the root widget, reserves identifiers, lays out and publishes a
+    /// snapshot. It returns the effects the new tree queued, which the platform applies.
+    #[must_use = "the platform applies the effects the new tree queued"]
+    pub fn set_root(&mut self, root: Box<dyn Widget>) -> Vec<AppEffect> {
+        self.root = root;
+        // The capturing widget left with the old tree, even if a new widget reuses its id.
+        self.drop_live_capture();
+        self.sync_tree()
+    }
+
+    /// `update_root` mutates the root widget with access to the identifier map, then lays out and
+    /// publishes. It returns the effects the tree queued, which the platform applies.
+    #[must_use = "the platform applies the effects the tree queued"]
+    pub fn update_root(
+        &mut self,
+        f: impl FnOnce(&mut dyn Widget, &mut NodeIdMap),
+    ) -> Vec<AppEffect> {
+        f(self.root.as_mut(), &mut self.id_map);
+        self.sync_tree()
+    }
+}

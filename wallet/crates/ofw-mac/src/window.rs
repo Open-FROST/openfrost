@@ -164,7 +164,7 @@ extern "C" fn on_window_did_change_backing(_this: Id, _cmd: crate::objc::Sel, _n
 extern "C" fn on_window_did_become_key(_this: Id, _cmd: crate::objc::Sel, _notif: Id) {
     catch_panic((), || {
         app::set_window_key(true);
-        app::dispatch_event(Event::FocusWindow(true));
+        let _ = app::dispatch_event(Event::FocusWindow(true));
     });
 }
 
@@ -172,7 +172,7 @@ extern "C" fn on_window_did_resign_key(_this: Id, _cmd: crate::objc::Sel, _notif
     catch_panic((), || {
         app::set_window_key(false);
         app::discard_active_composition();
-        app::dispatch_event(Event::FocusWindow(false));
+        let _ = app::dispatch_event(Event::FocusWindow(false));
     });
 }
 

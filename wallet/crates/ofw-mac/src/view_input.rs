@@ -64,7 +64,7 @@ fn event_mods(event: Id) -> ofw_ui::Mods {
 fn dispatch_mouse_down(view: Id, event: Id, button: MouseButton) {
     // SAFETY: `event` is a valid mouse `NSEvent` responding to `clickCount`.
     let clicks = clamp_click_count(unsafe { send_isize_0(event, sel(c"clickCount")) });
-    app::dispatch_event(Event::MouseDown {
+    let _ = app::dispatch_event(Event::MouseDown {
         at: event_point(view, event),
         button,
         mods: event_mods(event),
@@ -74,7 +74,7 @@ fn dispatch_mouse_down(view: Id, event: Id, button: MouseButton) {
 
 /// Invariant: `view` is a live `OFWView` and `event` is a valid mouse `NSEvent`.
 fn dispatch_mouse_up(view: Id, event: Id, button: MouseButton) {
-    app::dispatch_event(Event::MouseUp {
+    let _ = app::dispatch_event(Event::MouseUp {
         at: event_point(view, event),
         button,
         mods: event_mods(event),
@@ -126,7 +126,7 @@ extern "C" fn on_other_up(this: Id, _cmd: Sel, event: Id) {
 
 extern "C" fn on_mouse_move(this: Id, _cmd: Sel, event: Id) {
     catch_panic((), || {
-        app::dispatch_event(Event::MouseMove {
+        let _ = app::dispatch_event(Event::MouseMove {
             at: event_point(this, event),
             mods: event_mods(event),
         });
@@ -139,7 +139,7 @@ extern "C" fn on_other_drag(this: Id, _cmd: Sel, event: Id) {
         if let Some(ev) =
             translate_other_mouse_drag(number, event_point(this, event), event_mods(event))
         {
-            app::dispatch_event(ev);
+            let _ = app::dispatch_event(ev);
         }
     });
 }
@@ -154,7 +154,7 @@ extern "C" fn on_scroll_wheel(this: Id, _cmd: Sel, event: Id) {
             (dx, dy, precise)
         };
         let (dx, dy) = translate_scroll_deltas(dx_raw, dy_raw, precise);
-        app::dispatch_event(Event::Scroll {
+        let _ = app::dispatch_event(Event::Scroll {
             dx,
             dy,
             at: event_point(this, event),

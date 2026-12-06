@@ -34,7 +34,7 @@ and draw nothing.
 
 - `Key` covers letters, digits and punctuation through `Key::Char`, plus `Tab`, `Enter`, `Escape`,
   `Space`, the four arrow keys, `Home`, `End`, `PageUp`, `PageDown`, `Backspace`, `Delete`, `Menu`
-  and `F1` through `F12`.
+  and `F1` through `F12`. A widget that handles `Key::Char` gets no `Text` for that key press.
 - `Event::Paste` carries pasted text separately from typed `Event::Text`, so widgets distinguish a
   paste from individual keystrokes.
 - `Event::MenuCommand` carries the chosen item identifier from a context menu opened through
@@ -217,10 +217,10 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
 ## Rendering
 
 `render.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`) and
-`PaintCx`. `app.rs`, `app_capture.rs`, `app_publish.rs`, `app_a11y.rs`, `app_secure.rs`,
-`app_dispatch.rs` and `viewport.rs` implement `App`, the retained-mode core that owns the root
-widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and published
-`A11ySnapshot`.
+`PaintCx`. `app.rs`, `app_capture.rs`, `app_publish.rs`, `app_state.rs`, `app_a11y.rs`,
+`app_secure.rs`, `app_dispatch.rs` and `viewport.rs` implement `App`, the retained-mode core that
+owns the root widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and
+published `A11ySnapshot`.
 
 - `App::resize` clamps oversized logical bounds to the rasterizer's pixel limits, updates logical
   bounds and reallocates the pixel buffer at `size * scale`, then re-lays out the widget tree and
@@ -229,7 +229,7 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   top of the frame.
 - `App::set_root` and `App::update_root` lay out and publish the rebuilt tree, and return the
   effects its widgets queued. `App::handle`, `App::perform_a11y` and `App::set_focus` return
-  effects the same way.
+  effects the same way, and `App::handle_event` also reports whether a widget handled the event.
 
 ## Widgets
 

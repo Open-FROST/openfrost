@@ -65,12 +65,11 @@ pub(crate) fn route_event(
     pointer_capture: Option<PointerCapture>,
     cx: &mut EventCx,
     ev: &Event,
-) {
+) -> Handled {
     if is_focus_routed(ev) {
         // Window focus goes the keyboard's way, so the focused widget can end a composition or
         // commit an edit when the window loses focus.
-        route_keyboard_event(root, focus, snapshot, cx, ev);
-        return;
+        return route_keyboard_event(root, focus, snapshot, cx, ev);
     }
     match ev {
         // A captured move or release goes to the capturing widget or nowhere. Hit-testing it
@@ -97,9 +96,11 @@ fn is_focus_routed(ev: &Event) -> bool {
     )
 }
 
-fn dispatch_pointer(root: &mut dyn Widget, cx: &mut EventCx, ev: &Event) {
+fn dispatch_pointer(root: &mut dyn Widget, cx: &mut EventCx, ev: &Event) -> Handled {
     if cx.routes_pointer(root) {
-        let _ = root.event(cx, ev);
+        root.event(cx, ev)
+    } else {
+        Handled::No
     }
 }
 
@@ -108,13 +109,13 @@ fn dispatch_to_capture(
     capture: PointerCapture,
     cx: &mut EventCx,
     ev: &Event,
-) {
+) -> Handled {
     if !capture.live {
-        return;
+        return Handled::No;
     }
     let target = cx.id_map().resolve_live(capture.target);
     let rect = Rect::from_origin_size(capture.origin, Size::ZERO);
-    let _ = dispatch_captured(root, target, rect, cx, ev);
+    dispatch_captured(root, target, rect, cx, ev).unwrap_or(Handled::No)
 }
 
 /// `holds_widget` reports whether a widget with the raw id `target` sits in the tree.
@@ -132,28 +133,34 @@ fn route_keyboard_event(
     snapshot: &A11ySnapshot,
     cx: &mut EventCx,
     ev: &Event,
-) {
-    if matches!(
+) -> Handled {
+    if is_escape_press(ev) {
+        return dispatch_innermost(root, snapshot, cx, ev);
+    }
+    let outcome = focus.current().map_or(Dispatch::NotFound, |id| {
+        dispatch_focused(root, id, snapshot, cx, ev)
+    });
+    if outcome == Dispatch::Handled {
+        return Handled::Yes;
+    }
+    if let Some(tab_handled) = try_tab_focus(root, focus, snapshot, cx, ev) {
+        return tab_handled;
+    }
+    match outcome {
+        Dispatch::NotFound => dispatch_with_origin(root, snapshot, cx, ev),
+        _ => Handled::No,
+    }
+}
+
+fn is_escape_press(ev: &Event) -> bool {
+    matches!(
         ev,
         Event::Key {
             key: Key::Escape,
             down: true,
             ..
         }
-    ) {
-        let _ = dispatch_innermost(root, snapshot, cx, ev);
-        return;
-    }
-    let outcome = match focus.current() {
-        Some(target) => dispatch_focused(root, target, snapshot, cx, ev),
-        None => Dispatch::NotFound,
-    };
-    if outcome == Dispatch::Handled || try_tab_focus(root, focus, snapshot, cx, ev) {
-        return;
-    }
-    if outcome == Dispatch::NotFound {
-        let _ = dispatch_with_origin(root, snapshot, cx, ev);
-    }
+    )
 }
 
 fn try_tab_focus(
@@ -162,23 +169,25 @@ fn try_tab_focus(
     snapshot: &A11ySnapshot,
     cx: &mut EventCx,
     ev: &Event,
-) -> bool {
+) -> Option<Handled> {
     let Event::Key {
         key: Key::Tab,
         mods,
         down: true,
     } = ev
     else {
-        return false;
+        return None;
     };
     if mods.ctrl || mods.alt || mods.cmd {
-        return false;
+        return None;
     }
     let order = collect_focus_order(root, Some(snapshot), cx.id_map());
     if focus.advance(&order, mods.shift) {
         cx.request_redraw();
+        Some(Handled::Yes)
+    } else {
+        Some(Handled::No)
     }
-    true
 }
 
 fn dispatch_focused(
@@ -261,17 +270,16 @@ fn dispatch_captured(
     rect: Rect,
     cx: &mut EventCx,
     ev: &Event,
-) -> bool {
+) -> Option<Handled> {
     if cx.id_map().resolve_live(widget.id()) == target {
-        let _ = cx.dispatch_child(rect, widget, ev);
-        return true;
+        return Some(cx.dispatch_child(rect, widget, ev));
     }
     for child in widget.children_mut() {
-        if dispatch_captured(child, target, rect, cx, ev) {
-            return true;
+        if let Some(handled) = dispatch_captured(child, target, rect, cx, ev) {
+            return Some(handled);
         }
     }
-    false
+    None
 }
 
 pub(crate) fn push_redraw(effects: &mut Vec<AppEffect>) {
