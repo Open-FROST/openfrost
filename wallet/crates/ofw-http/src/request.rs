@@ -263,7 +263,10 @@ fn format_usize(mut value: usize, buf: &mut [u8; MAX_USIZE_DIGITS]) -> &[u8] {
 
 #[cfg(test)]
 mod tests {
+    use ofw_secret::Secret;
+
     use super::{format_usize, Request, MAX_USIZE_DIGITS};
+    use crate::HttpError;
 
     #[test]
     fn format_usize_matches_display() {
@@ -295,6 +298,17 @@ mod tests {
               Content-Length: 8\r\n\
               Connection: close\r\n\
               Authorization: Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==\r\n\r\n"
+        );
+    }
+
+    #[test]
+    fn head_secret_refuses_malformed_authorization() {
+        let mut request = Request::new("GET", "127.0.0.1:8332", "/");
+        request.authorization = Some(Secret::from_bytes(b"Basic bad\r\nX: y"));
+        let answer = request.head_secret();
+        assert!(
+            matches!(answer, Err(HttpError::InvalidRequest)),
+            "malformed authorization gave {answer:?}"
         );
     }
 }
