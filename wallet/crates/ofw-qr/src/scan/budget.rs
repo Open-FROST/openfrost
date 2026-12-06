@@ -13,9 +13,12 @@ pub(crate) const MAX_ALIGN_PIXELS_PER_READ: usize = 2_000_000;
 pub(crate) struct ReadBudget {
     sample_points: usize,
     align_pixels: usize,
+    align_refused: bool,
     exhausted: bool,
     #[cfg(test)]
     full_grids: usize,
+    #[cfg(test)]
+    align_reads: usize,
 }
 
 impl ReadBudget {
@@ -23,9 +26,12 @@ impl ReadBudget {
         Self {
             sample_points: 0,
             align_pixels: 0,
+            align_refused: false,
             exhausted: false,
             #[cfg(test)]
             full_grids: 0,
+            #[cfg(test)]
+            align_reads: 0,
         }
     }
 
@@ -50,20 +56,28 @@ impl ReadBudget {
         }
     }
 
-    /// Charges `pixels` alignment-search reads. A refusal fills the alignment budget, so every
-    /// later search in this call finds nothing and triples fall back to the parallelogram corner.
-    /// Sampling continues, because an alignment search only refines a transform.
+    /// Reserves up to `pixels` alignment-search reads before they happen. A refusal ends every
+    /// later search in this call, so triples fall back to the parallelogram corner. Sampling
+    /// continues, because an alignment search only refines a transform.
     pub(crate) fn take_align(&mut self, pixels: usize) -> bool {
-        match self.align_pixels.checked_add(pixels) {
-            Some(total) if total <= MAX_ALIGN_PIXELS_PER_READ => {
-                self.align_pixels = total;
-                true
-            }
-            _ => {
-                self.align_pixels = MAX_ALIGN_PIXELS_PER_READ;
-                false
-            }
+        let total = self.align_pixels.saturating_add(pixels);
+        if self.align_refused || total > MAX_ALIGN_PIXELS_PER_READ {
+            self.align_refused = true;
+            return false;
         }
+        self.align_pixels = total;
+        true
+    }
+
+    /// Returns reserved reads that a check didn't make, so the budget pays for real reads only.
+    pub(crate) fn refund_align(&mut self, pixels: usize) {
+        self.align_pixels = self.align_pixels.saturating_sub(pixels);
+    }
+
+    /// Counts the pixels alignment searches really read, apart from the charges.
+    #[cfg(test)]
+    pub(crate) fn note_align_reads(&mut self, reads: usize) {
+        self.align_reads += reads;
     }
 
     #[cfg(test)]
@@ -72,7 +86,7 @@ impl ReadBudget {
     }
 
     #[cfg(test)]
-    pub(crate) fn align_pixels(&self) -> usize {
-        self.align_pixels
+    pub(crate) fn align_stats(&self) -> (usize, usize, bool) {
+        (self.align_pixels, self.align_reads, self.align_refused)
     }
 }

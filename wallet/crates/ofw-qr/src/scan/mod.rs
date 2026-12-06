@@ -77,6 +77,8 @@ thread_local! {
     static LAST_SAMPLE_POINTS: Cell<usize> = const { Cell::new(0) };
     static LAST_READ_BUDGET_HIT: Cell<bool> = const { Cell::new(false) };
     static LAST_ALIGN_PIXELS: Cell<usize> = const { Cell::new(0) };
+    static LAST_ALIGN_READS: Cell<usize> = const { Cell::new(0) };
+    static LAST_ALIGN_REFUSED: Cell<bool> = const { Cell::new(false) };
 }
 
 #[cfg(test)]
@@ -85,7 +87,10 @@ fn record_read_stats(budget: &ReadBudget) {
     LAST_FULL_GRIDS.with(|c| c.set(grids));
     LAST_SAMPLE_POINTS.with(|c| c.set(points));
     LAST_READ_BUDGET_HIT.with(|c| c.set(hit));
-    LAST_ALIGN_PIXELS.with(|c| c.set(budget.align_pixels()));
+    let (charged, reads, refused) = budget.align_stats();
+    LAST_ALIGN_PIXELS.with(|c| c.set(charged));
+    LAST_ALIGN_READS.with(|c| c.set(reads));
+    LAST_ALIGN_REFUSED.with(|c| c.set(refused));
 }
 
 fn transpose_grid(dim: usize, grid: &[bool]) -> Vec<bool> {

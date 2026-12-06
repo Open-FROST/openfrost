@@ -20,6 +20,37 @@ struct AlignBasis {
     exp_mod: f64,
 }
 
+/// Reads binary pixels for one alignment search and counts each read, so the budget can charge
+/// the reads a candidate check really makes.
+struct Reader<'a> {
+    img: &'a BinaryImage,
+    reads: usize,
+}
+
+impl Reader<'_> {
+    fn is_dark(&mut self, x: usize, y: usize) -> bool {
+        self.reads += 1;
+        self.img.is_dark(x, y)
+    }
+
+    fn width(&self) -> usize {
+        self.img.width
+    }
+
+    fn height(&self) -> usize {
+        self.img.height
+    }
+
+    /// Returns the image length along a vertical or horizontal walk.
+    fn axis_limit(&self, vertical: bool) -> isize {
+        (if vertical {
+            self.height()
+        } else {
+            self.width()
+        }) as isize
+    }
+}
+
 fn run_fits_mod(run: usize, exp_mod: f64) -> bool {
     let r = run as f64;
     r >= (exp_mod * 0.35).max(0.5) && r <= (exp_mod * 2.0).max(2.0)
@@ -45,8 +76,16 @@ fn hit_cost(exp_mod: f64) -> usize {
         .saturating_add(TEMPLATE_MODULES)
 }
 
+fn read_axis(reader: &mut Reader<'_>, pos: usize, fixed: usize, vertical: bool) -> bool {
+    if vertical {
+        reader.is_dark(fixed, pos)
+    } else {
+        reader.is_dark(pos, fixed)
+    }
+}
+
 fn walk(
-    img: &BinaryImage,
+    reader: &mut Reader<'_>,
     mut pos: isize,
     fixed: usize,
     step: isize,
@@ -54,15 +93,10 @@ fn walk(
     want_dark: bool,
     max_len: usize,
 ) -> Option<(usize, isize)> {
-    let limit = (if vertical { img.height } else { img.width }) as isize;
+    let limit = reader.axis_limit(vertical);
     let mut len = 0usize;
     while pos >= 0 && pos < limit && len <= max_len {
-        let dark = if vertical {
-            img.is_dark(fixed, pos as usize)
-        } else {
-            img.is_dark(pos as usize, fixed)
-        };
-        if dark != want_dark {
+        if read_axis(reader, pos as usize, fixed, vertical) != want_dark {
             break;
         }
         len += 1;
@@ -71,20 +105,13 @@ fn walk(
     (len > 0 && len <= max_len).then_some((len, pos))
 }
 
-fn has_dark_wall(img: &BinaryImage, pos: isize, fixed: usize, vertical: bool) -> bool {
-    let limit = (if vertical { img.height } else { img.width }) as isize;
-    if pos < 0 || pos >= limit {
-        return false;
-    }
-    if vertical {
-        img.is_dark(fixed, pos as usize)
-    } else {
-        img.is_dark(pos as usize, fixed)
-    }
+fn has_dark_wall(reader: &mut Reader<'_>, pos: isize, fixed: usize, vertical: bool) -> bool {
+    let limit = reader.axis_limit(vertical);
+    pos >= 0 && pos < limit && read_axis(reader, pos as usize, fixed, vertical)
 }
 
 fn cross_check_align(
-    img: &BinaryImage,
+    reader: &mut Reader<'_>,
     start: usize,
     fixed: usize,
     vertical: bool,
@@ -92,15 +119,15 @@ fn cross_check_align(
 ) -> Option<f64> {
     let max_len = walk_max_len(exp_mod);
     let s = start as isize;
-    let (up_c, p) = walk(img, s, fixed, -1, vertical, true, max_len)?;
-    let (r1, p) = walk(img, p, fixed, -1, vertical, false, max_len)?;
-    if !has_dark_wall(img, p, fixed, vertical) {
+    let (up_c, p) = walk(reader, s, fixed, -1, vertical, true, max_len)?;
+    let (r1, p) = walk(reader, p, fixed, -1, vertical, false, max_len)?;
+    if !has_dark_wall(reader, p, fixed, vertical) {
         return None;
     }
-    let (dn_c, q) = walk(img, s + 1, fixed, 1, vertical, true, max_len).unwrap_or((0, s + 1));
+    let (dn_c, q) = walk(reader, s + 1, fixed, 1, vertical, true, max_len).unwrap_or((0, s + 1));
     let r2 = up_c + dn_c;
-    let (r3, end) = walk(img, q, fixed, 1, vertical, false, max_len)?;
-    if !has_dark_wall(img, end, fixed, vertical) || !runs_agree(r1, r2, r3, exp_mod) {
+    let (r3, end) = walk(reader, q, fixed, 1, vertical, false, max_len)?;
+    if !has_dark_wall(reader, end, fixed, vertical) || !runs_agree(r1, r2, r3, exp_mod) {
         return None;
     }
     Some(end as f64 - r3 as f64 - r2 as f64 * 0.5)
@@ -108,7 +135,8 @@ fn cross_check_align(
 
 /// Checks all 25 modules of a 5x5 alignment pattern along the estimated QR grid axes.
 /// This stops random data modules inside wide keystone windows from matching as alignments.
-fn verify_5x5(img: &BinaryImage, pt: Point, basis: AlignBasis) -> bool {
+fn verify_5x5(reader: &mut Reader<'_>, pt: Point, basis: AlignBasis) -> bool {
+    let (width, height) = (reader.width() as f64, reader.height() as f64);
     let mut matches = 0u8;
     for dy in -2i32..=2 {
         for dx in -2i32..=2 {
@@ -118,13 +146,13 @@ fn verify_5x5(img: &BinaryImage, pt: Point, basis: AlignBasis) -> bool {
                 || !sy.is_finite()
                 || sx < 0.0
                 || sy < 0.0
-                || sx >= img.width as f64
-                || sy >= img.height as f64
+                || sx >= width
+                || sy >= height
             {
                 return false;
             }
             let want_dark = dx.abs().max(dy.abs()) != 1;
-            if img.is_dark(sx as usize, sy as usize) == want_dark {
+            if reader.is_dark(sx as usize, sy as usize) == want_dark {
                 matches += 1;
             }
         }
@@ -132,65 +160,89 @@ fn verify_5x5(img: &BinaryImage, pt: Point, basis: AlignBasis) -> bool {
     matches >= MIN_TEMPLATE_MATCHES
 }
 
+/// Cross-checks a row hit whose light, dark and light runs already fit the module size.
 fn check_align_hit(
-    img: &BinaryImage,
+    reader: &mut Reader<'_>,
     end_r3: usize,
     y: usize,
     runs: [usize; 3],
     basis: AlignBasis,
 ) -> Option<Point> {
-    if !runs_agree(runs[0], runs[1], runs[2], basis.exp_mod) {
-        return None;
-    }
     let cx_est = end_r3 as f64 - runs[2] as f64 - runs[1] as f64 * 0.5;
-    if !cx_est.is_finite() || cx_est < 0.0 || cx_est >= img.width as f64 {
+    if !cx_est.is_finite() || cx_est < 0.0 || cx_est >= reader.width() as f64 {
         return None;
     }
     let cx_int = cx_est as usize;
-    let cy = cross_check_align(img, y, cx_int, true, basis.exp_mod)?;
-    if !cy.is_finite() || cy < 0.0 || cy >= img.height as f64 {
+    let cy = cross_check_align(reader, y, cx_int, true, basis.exp_mod)?;
+    if !cy.is_finite() || cy < 0.0 || cy >= reader.height() as f64 {
         return None;
     }
-    let cx = cross_check_align(img, cx_int, cy as usize, false, basis.exp_mod)?;
+    let cx = cross_check_align(reader, cx_int, cy as usize, false, basis.exp_mod)?;
     let pt = Point::new(cx, cy);
-    verify_5x5(img, pt, basis).then_some(pt)
+    verify_5x5(reader, pt, basis).then_some(pt)
 }
 
+/// Checks one row hit and keeps the point nearest the estimate. It reserves the hit's upper-bound
+/// cost first and refunds the reads the check didn't make. Returns false once the budget refuses.
+fn check_hit_within_budget(
+    reader: &mut Reader<'_>,
+    end_r3: usize,
+    y: usize,
+    runs: [usize; 3],
+    basis: AlignBasis,
+    best: &mut Option<(f64, Point)>,
+    budget: &mut ReadBudget,
+) -> bool {
+    let bound = hit_cost(basis.exp_mod);
+    if !budget.take_align(bound) {
+        return false;
+    }
+    let before = reader.reads;
+    let found = check_align_hit(reader, end_r3, y, runs, basis);
+    budget.refund_align(bound.saturating_sub(reader.reads - before));
+    if let Some(pt) = found {
+        let d = pt.dist_sq(basis.est);
+        if best.is_none_or(|(bd, _)| d < bd) {
+            *best = Some((d, pt));
+        }
+    }
+    true
+}
+
+/// Scans one window row, reading each pixel once. Returns false once the budget refuses.
 fn scan_window_row(
-    img: &BinaryImage,
+    reader: &mut Reader<'_>,
     y: usize,
     x_span: (usize, usize),
     basis: AlignBasis,
     best: &mut Option<(f64, Point)>,
     budget: &mut ReadBudget,
-) {
+) -> bool {
     let (mut r1, mut r2, mut r3) = (0usize, 0usize, 0usize);
-    let (mut cur_dark, mut cur_len) = (img.is_dark(x_span.0, y), 0usize);
+    let (mut cur_dark, mut cur_len) = (false, 0usize);
     for x in x_span.0..x_span.1 {
-        let dark = img.is_dark(x, y);
-        if dark == cur_dark {
-            cur_len += 1;
+        let dark = reader.is_dark(x, y);
+        if cur_len == 0 || dark == cur_dark {
+            (cur_dark, cur_len) = (dark, cur_len + 1);
             continue;
         }
         // A dark pixel ending a light run completes dark(r1) light(r2) dark(r3) light(cur_len) dark.
-        if !cur_dark && r1 > 0 && r2 > 0 && r3 > 0 {
-            if !budget.take_align(hit_cost(basis.exp_mod)) {
-                return;
-            }
-            if let Some(pt) = check_align_hit(img, x, y, [r2, r3, cur_len], basis) {
-                let d = pt.dist_sq(basis.est);
-                if best.is_none_or(|(bd, _)| d < bd) {
-                    *best = Some((d, pt));
-                }
-            }
+        // Runs that don't fit the module size read nothing past the row, so they draw no budget.
+        if !cur_dark
+            && r1 > 0
+            && runs_agree(r2, r3, cur_len, basis.exp_mod)
+            && !check_hit_within_budget(reader, x, y, [r2, r3, cur_len], basis, best, budget)
+        {
+            return false;
         }
         (r1, r2, r3) = (r2, r3, cur_len);
         (cur_dark, cur_len) = (dark, 1);
     }
+    true
 }
 
 fn search_window(
-    img: &BinaryImage,
+    reader: &mut Reader<'_>,
     basis: AlignBasis,
     radius: usize,
     budget: &mut ReadBudget,
@@ -198,22 +250,23 @@ fn search_window(
     if !basis.est.is_finite() || basis.est.x < 0.0 || basis.est.y < 0.0 {
         return None;
     }
-    let cx = (basis.est.x as usize).min(img.width.saturating_sub(1));
-    let cy = (basis.est.y as usize).min(img.height.saturating_sub(1));
+    let cx = (basis.est.x as usize).min(reader.width().saturating_sub(1));
+    let cy = (basis.est.y as usize).min(reader.height().saturating_sub(1));
     let x0 = cx.saturating_sub(radius);
-    let x1 = (cx + radius + 1).min(img.width);
+    let x1 = (cx + radius + 1).min(reader.width());
     let y0 = cy.saturating_sub(radius);
-    let y1 = (cy + radius + 1).min(img.height);
+    let y1 = (cy + radius + 1).min(reader.height());
     if x1 <= x0 + 4 || y1 <= y0 + 4 {
         return None;
     }
     let mut best: Option<(f64, Point)> = None;
     for y in y0..y1 {
         // Charge each row before reading it, so a refused budget stops the search at once.
-        if !budget.take_align(x1 - x0) {
+        if !budget.take_align(x1 - x0)
+            || !scan_window_row(reader, y, (x0, x1), basis, &mut best, budget)
+        {
             break;
         }
-        scan_window_row(img, y, (x0, x1), basis, &mut best, budget);
     }
     best.map(|(_, pt)| pt)
 }
@@ -237,8 +290,9 @@ fn build_basis(triple: &FinderTriple, dim: usize) -> AlignBasis {
 }
 
 /// Searches bounded windows around the predicted bottom-right alignment pattern for `dim >= 25`.
-/// Every row and every candidate hit draws on `budget`. Once that budget runs out, the search
-/// returns its best point so far, and later searches find nothing.
+/// Each window row and each candidate hit reserves its reads from `budget` before reading, and a
+/// hit refunds the reads it didn't make. Once that budget refuses, the search returns its best
+/// point so far, and later searches find nothing.
 pub(crate) fn find_alignment(
     img: &BinaryImage,
     triple: &FinderTriple,
@@ -252,11 +306,12 @@ pub(crate) fn find_alignment(
     if !basis.est.is_finite() {
         return None;
     }
-    for mult in SEARCH_RADII_MULT {
+    let mut reader = Reader { img, reads: 0 };
+    let found = SEARCH_RADII_MULT.iter().find_map(|&mult| {
         let radius = ((triple.raw_mod * mult).ceil() as usize).clamp(4, MAX_ALIGN_RADIUS);
-        if let Some(found) = search_window(img, basis, radius, budget) {
-            return Some(found);
-        }
-    }
-    None
+        search_window(&mut reader, basis, radius, budget)
+    });
+    #[cfg(test)]
+    budget.note_align_reads(reader.reads);
+    found
 }

@@ -174,8 +174,9 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    modules. Each window radius clamps to `4..=128` pixels. Alignment hits pass 1:1:1 bordered run
    checks, V/H cross-checks and a 5x5 grid-axis template check matching at least 20 of 25 modules.
    Alignment searches in one `scan::read` call share a budget of 2,000,000 pixel reads. Each
-   window row and each candidate hit draws on that budget before any read. Once the budget runs
-   out, later triples use the parallelogram corner. `Perspective::quad_to_quad` builds one 3x3
+   window row reserves its reads before the reader reads it. A row hit whose runs fit the module
+   size reserves its largest possible cost first. The budget then gets back the reads the check
+   didn't make. Once the budget runs out, later triples use the parallelogram corner. `Perspective::quad_to_quad` builds one 3x3
    `f64` homography and falls back to a parallelogram corner when alignment misses or fails. It
    refuses singular (`|det| < 1e-12`) or non-finite
    transforms and any out-of-frame sample. Before sampling a full grid, the reader checks the 30
@@ -297,9 +298,10 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   contrast, gradients, 3x3 blur, rotations, fractional-scale rotated renders, mild keystone and
   mirroring. Refusal and starvation suites test blank frames, decoy floods, open-corner
   look-alikes, zero-heavy look-alikes, multi-code rows, deduplication, hostile v40 decoys and the
-  4-payload cap. Budget tests run a checkerboard frame that uses up the alignment budget. They also
-  read a clean code placed after twelve damaged codes, and stop damaged version-40 codes at the
-  point budget.
+  4-payload cap. Budget tests run a checkerboard frame that uses up the alignment budget and count
+  its real reads. A striped frame checks that alignment searches pay only for pixels read. The
+  tests also read a clean code placed after twelve damaged codes, and a clean version-40 code
+  after three damaged ones. They stop damaged version-40 codes at the point budget.
 - **End-to-end tests (`tests/end_to_end.rs`).** These tests encode 5,000-byte `ur:frost-envelope`
   (fragment cap 200) and `ur:crypto-psbt` (fragment cap 400) payloads as level-L QR animations with
   one `min_version`. They render each frame at scale 3 with deterministic noise, drop every fourth
