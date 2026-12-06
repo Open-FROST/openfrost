@@ -144,7 +144,7 @@ impl Request {
     ///
     /// The head is laid out twice from one list of parts. The first pass sums the length, so the
     /// buffer is allocated once at its exact size and never grows.
-    pub(crate) fn head_secret(&self) -> Result<Secret, HttpError> {
+    fn head_secret(&self) -> Result<Secret, HttpError> {
         if !self.is_sendable() {
             return Err(HttpError::InvalidRequest);
         }
