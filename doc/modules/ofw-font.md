@@ -153,15 +153,17 @@ and the wallet's secure text field will draw through the same path.
 
 - **Isolation.** The path never calls `display_safe`, `ellipsize`, `wrap` or `layout_line`,
   because their strings and vectors aren't wiped. A test scans all of `secret.rs`, skipping
-  comments, lifetimes and literals. It refuses those four helpers, `String`, `format`,
+  comments, lifetimes and literals. Another test requires ASCII bytes only in `secret.rs` and
+  rejects any leading `#!` prefix. The name scan refuses those four helpers, `String`, `format`,
   `format_args`, `write`, `writeln`, `to_string`, `to_string_lossy`, `to_owned`, `to_vec`, `Vec`,
   `vec` and `collect`. It also refuses `to_ascii_lowercase`, `to_ascii_uppercase`, `to_lowercase`,
   `to_uppercase`, `repeat`, `concat`, `join`, `into_vec`, `into_boxed_slice` and `into_boxed_str`.
   It refuses `Rc`, `Arc`, `Cow`, `HashMap`, `HashSet`, `BTreeMap`, `BTreeSet` and `VecDeque`. It
   refuses `println`, `eprintln`, `print`, `eprint`, `dbg`, `panic`, `assert`, `assert_eq`,
-  `assert_ne` and `debug_assert`. `Box` and `clone` stay off the list because `secret.rs` uses
-  `Box<[Glyph]>` for the public cache and `font.clone()` for the public font. The scan checks
-  direct names only, so a review still has to catch an indirect copy.
+  `assert_ne`, `debug_assert`, `debug_assert_eq`, `debug_assert_ne`, `todo`, `unimplemented` and
+  `unreachable`. `Box` and `clone` stay off the list because `secret.rs` uses `Box<[Glyph]>` for
+  the public cache and `font.clone()` for the public font. The scan checks direct names only, so a
+  review still has to catch an indirect copy.
 - **Alphabet.** The text is ASCII bytes in an `ofw_secret::Secret`. ASCII covers BIP-39 words,
   digits and the symbols of a full keypad. Layout refuses every byte outside printable ASCII,
   from the space (0x20) to the tilde (0x7E). That includes control characters and each byte of a

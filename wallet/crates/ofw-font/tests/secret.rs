@@ -302,10 +302,33 @@ fn secret_text_errors_explain_themselves_without_leaking_input() {
     assert!(!outside.contains('\x1f'));
 }
 
+/// `SECRET_SOURCE` holds the production source file that the name scans inspect.
+const SECRET_SOURCE: &str = include_str!("../src/secret.rs");
+
+/// `is_scannable_source` checks that `source` holds ASCII bytes only and omits a leading `#!`
+/// prefix.
+fn is_scannable_source(source: &str) -> bool {
+    source.is_ascii() && !source.starts_with("#!")
+}
+
+#[test]
+fn the_scanned_secret_source_is_ascii_without_a_shebang() {
+    assert!(
+        is_scannable_source(SECRET_SOURCE),
+        "secret.rs must hold ASCII bytes only and omit a leading #! prefix"
+    );
+    assert!(is_scannable_source("let a = 1;\n"));
+    assert!(!is_scannable_source("let a = 1; // 1024 \u{00D7} 5\n"));
+    assert!(!is_scannable_source("return\u{200E}Vec::new();\n"));
+    assert!(!is_scannable_source("\u{FEFF}let a = 1;\n"));
+    assert!(!is_scannable_source("#!/usr/bin/env rust\nlet a = 1;\n"));
+    assert!(!is_scannable_source("#![allow(dead_code)]\nlet a = 1;\n"));
+}
+
 /// These identifiers name plain text helpers, unwiped containers, allocating helpers and
 /// formatting, printing or panicking macros. `Box` and `clone` stay off the list because
 /// `secret.rs` uses `Box<[Glyph]>` for the public cache and `font.clone()` for the public font.
-const UNWIPED: [&str; 44] = [
+const UNWIPED: [&str; 49] = [
     "ellipsize",
     "wrap",
     "display_safe",
@@ -350,15 +373,20 @@ const UNWIPED: [&str; 44] = [
     "assert_eq",
     "assert_ne",
     "debug_assert",
+    "debug_assert_eq",
+    "debug_assert_ne",
+    "todo",
+    "unimplemented",
+    "unreachable",
 ];
 
 /// The secret path must never reach the plain path's text helpers or unwiped containers. The scan
 /// checks direct names in `secret.rs` only, so a review still has to catch an indirect copy.
 #[test]
 fn the_secret_path_never_names_a_string_helper() {
-    let source = include_str!("../src/secret.rs");
+    assert!(is_scannable_source(SECRET_SOURCE));
     for name in UNWIPED {
-        assert!(!names(source, name), "secret.rs names {name}");
+        assert!(!names(SECRET_SOURCE, name), "secret.rs names {name}");
     }
 }
 
@@ -384,11 +412,11 @@ const MASK_MAKERS: [&str; 12] = [
 /// an indirect copy.
 #[test]
 fn the_secret_path_never_builds_a_mask_from_its_text() {
-    let source = include_str!("../src/secret.rs");
+    assert!(is_scannable_source(SECRET_SOURCE));
     for name in MASK_MAKERS {
-        assert!(!names(source, name), "secret.rs names {name}");
+        assert!(!names(SECRET_SOURCE, name), "secret.rs names {name}");
     }
-    assert!(names(source, "draw_printable_ascii"));
+    assert!(names(SECRET_SOURCE, "draw_printable_ascii"));
 }
 
 /// Each pair holds Rust source that exposes the named identifier outside comments and literals.
@@ -401,7 +429,7 @@ const FOUND_IN_CODE: &[(&str, &str)] = &[
     ("let c = '\"'; let v = Vec::new();", "Vec"),
     ("fn f<'a>(_: &'a Vec<u8>) {}", "Vec"),
     ("// ok\r\nlet v = Vec::new();\r\n", "Vec"),
-    ("// ok\rlet v = Vec::new();\r", "Vec"),
+    ("// note\r \"\nlet v = Vec::new();\n// \"\n", "Vec"),
     (
         "discard!('r\"\\\"\");\nlet _copy = text.as_bytes().to_vec();\ndiscard!('\"');",
         "to_vec",
@@ -412,6 +440,62 @@ const FOUND_IN_CODE: &[(&str, &str)] = &[
         "discard!(0r\"\\\"\");\nlet _copy = text.as_bytes().to_vec();\ndiscard!('\"');",
         "to_vec",
     ),
+    (
+        "discard!(\"\"r\"\\\"\"); let _copy = text.as_bytes().to_vec(); discard!('\"');",
+        "to_vec",
+    ),
+    (
+        "discard!(b\"\"r\"\\\"\"); let _copy = text.as_bytes().to_vec(); discard!('\"');",
+        "to_vec",
+    ),
+    (
+        "discard!(c\"\"r\"\\\"\"); let _copy = text.as_bytes().to_vec(); discard!('\"');",
+        "to_vec",
+    ),
+    (
+        "discard!('a'r\"\\\"\"); let _copy = text.as_bytes().to_vec(); discard!('\"');",
+        "to_vec",
+    ),
+    (
+        "discard!('\\''r\"\\\"\"); let _copy = text.as_bytes().to_vec(); discard!('\"');",
+        "to_vec",
+    ),
+    (
+        "discard!(b'a'r\"\\\"\"); let _copy = text.as_bytes().to_vec(); discard!('\"');",
+        "to_vec",
+    ),
+    (
+        "discard!(b'\\''r\"\\\"\"); let _copy = text.as_bytes().to_vec(); discard!('\"');",
+        "to_vec",
+    ),
+    (
+        "discard!(r#\"\"#r\"\\\"\"); let _copy = text.as_bytes().to_vec(); discard!('\"');",
+        "to_vec",
+    ),
+    (
+        "discard!(br#\"\"#r\"\\\"\"); let _copy = text.as_bytes().to_vec(); discard!('\"');",
+        "to_vec",
+    ),
+    (
+        "discard!(cr#\"\"#r\"\\\"\"); let _copy = text.as_bytes().to_vec(); discard!('\"');",
+        "to_vec",
+    ),
+    ("discard!(\"\"r#Vec);", "Vec"),
+    ("discard!(\"x\"\u{200E}Vec);", "Vec"),
+    ("return\u{0085}Vec::new();", "Vec"),
+    ("return\u{200E}Vec::new();", "Vec"),
+    ("return\u{200F}Vec::new();", "Vec"),
+    ("return\u{2028}Vec::new();", "Vec"),
+    ("return\u{2029}Vec::new();", "Vec"),
+    ("let s = r\"\\\"; let v = Vec::new();", "Vec"),
+    ("let s = br\"\\\"; let v = Vec::new();", "Vec"),
+    ("let s = cr\"\\\"; let v = Vec::new();", "Vec"),
+    ("let s = r#\"a \" b\"#; let v = Vec::new();", "Vec"),
+    ("let s = br#\"a \" b\"#; let v = Vec::new();", "Vec"),
+    ("let s = cr#\"a \" b\"#; let v = Vec::new();", "Vec"),
+    ("let s = r##\"a \"# b\"##; let v = Vec::new();", "Vec"),
+    ("let s = br##\"a \"# b\"##; let v = Vec::new();", "Vec"),
+    ("let s = cr##\"a \"# b\"##; let v = Vec::new();", "Vec"),
     ("let v = r#Vec::new();", "Vec"),
     ("let _ = stringify!(br#Vec);", "Vec"),
 ];
@@ -429,15 +513,35 @@ const ABSENT_FROM_CODE: &[(&str, &str)] = &[
     ("/* outer /* inner */ Vec */ let a = 1;", "Vec"),
     ("let s = \"Vec\";", "Vec"),
     ("let s = \"\\\"Vec\\\"\";", "Vec"),
-    ("let s = r#\"Vec \"String\"\"#;", "Vec"),
-    ("let s = br#\"Vec\"#;", "Vec"),
-    ("let s = cr#\"Vec\"#;", "Vec"),
+    ("let s = r#\"a \" Vec \" b\"#;", "Vec"),
+    ("let s = br#\"a \" Vec \" b\"#;", "Vec"),
+    ("let s = cr#\"a \" Vec \" b\"#;", "Vec"),
+    ("let s = r##\"a \"# Vec \" b\"##;", "Vec"),
+    ("let s = br##\"a \"# Vec \" b\"##;", "Vec"),
+    ("let s = cr##\"a \"# Vec \" b\"##;", "Vec"),
     ("let s = b\"Vec\";", "Vec"),
     ("let s = c\"Vec\";", "Vec"),
     ("let c = 'x';", "x"),
     ("let c = b'x';", "x"),
+    ("discard!(\"x\"Vec);", "Vec"),
+    ("discard!(b\"x\"Vec);", "Vec"),
+    ("discard!(c\"x\"Vec);", "Vec"),
+    ("discard!('x'Vec);", "Vec"),
+    ("discard!('\\''Vec);", "Vec"),
+    ("discard!(b'x'Vec);", "Vec"),
+    ("discard!(b'\\''Vec);", "Vec"),
+    ("discard!(r#\"x\"#Vec);", "Vec"),
+    ("discard!(br#\"x\"#Vec);", "Vec"),
+    ("discard!(cr#\"x\"#Vec);", "Vec"),
+    ("let s =\u{0085}r#\"a \" Vec \" b\"#;", "Vec"),
+    ("let s =\u{200E}r#\"a \" Vec \" b\"#;", "Vec"),
+    ("let s =\u{200F}r#\"a \" Vec \" b\"#;", "Vec"),
+    ("let s =\u{2028}r#\"a \" Vec \" b\"#;", "Vec"),
+    ("let s =\u{2029}r#\"a \" Vec \" b\"#;", "Vec"),
     ("fn f<'Vec>(_: &'Vec u8) {}", "Vec"),
     ("// Vec\r\nlet a = 1;\r\n", "Vec"),
+    ("// ok\rlet v = Vec::new();\r", "Vec"),
+    ("// Vec\rlet a = 1;\n", "Vec"),
     ("// Vec\rlet a = 1;\r", "Vec"),
 ];
 
@@ -459,12 +563,21 @@ fn names(code: &str, name: &str) -> bool {
         .any(|word| word == name)
 }
 
+/// Rust treats left-to-right and right-to-left marks as whitespace, though `char::is_whitespace`
+/// excludes both marks.
+const LEFT_TO_RIGHT_MARK: char = '\u{200E}';
+const RIGHT_TO_LEFT_MARK: char = '\u{200F}';
+
+fn is_whitespace(c: char) -> bool {
+    c.is_whitespace() || c == LEFT_TO_RIGHT_MARK || c == RIGHT_TO_LEFT_MARK
+}
+
 fn is_ident_start(c: char) -> bool {
-    c.is_ascii_alphabetic() || c == '_' || !c.is_ascii()
+    !is_whitespace(c) && (c.is_ascii_alphabetic() || c == '_' || !c.is_ascii())
 }
 
 fn is_ident_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_' || !c.is_ascii()
+    !is_whitespace(c) && (c.is_ascii_alphanumeric() || c == '_' || !c.is_ascii())
 }
 
 fn ident_end(chars: &[char], mut i: usize) -> usize {
@@ -477,7 +590,7 @@ fn ident_end(chars: &[char], mut i: usize) -> usize {
 /// `strip_comments_and_literals` replaces comments, lifetimes and literals with spaces so
 /// identifier tokens on either side never merge.
 fn strip_comments_and_literals(code: &str) -> String {
-    let normalized = code.replace("\r\n", "\n").replace('\r', "\n");
+    let normalized = code.replace("\r\n", "\n");
     let chars: Vec<char> = normalized.chars().collect();
     let mut out = String::with_capacity(normalized.len());
     let mut i = 0;
@@ -596,12 +709,20 @@ fn skip_prefixed_literal(chars: &[char], start: usize, end: usize) -> Option<usi
     }
 }
 
+fn skip_suffix(chars: &[char], i: usize) -> usize {
+    if chars.get(i).is_some_and(|&c| is_ident_start(c)) {
+        ident_end(chars, i + 1)
+    } else {
+        i
+    }
+}
+
 fn skip_quoted(chars: &[char], mut i: usize, quote: char) -> usize {
     while i < chars.len() {
         if chars[i] == '\\' {
             i = (i + 2).min(chars.len());
         } else if chars[i] == quote {
-            return i + 1;
+            return skip_suffix(chars, i + 1);
         } else {
             i += 1;
         }
@@ -624,7 +745,7 @@ fn skip_raw_string_body(chars: &[char], mut j: usize) -> Option<usize> {
             && chars.len() - (j + 1) >= hashes
             && chars[j + 1..j + 1 + hashes].iter().all(|&c| c == '#')
         {
-            return Some(j + 1 + hashes);
+            return Some(skip_suffix(chars, j + 1 + hashes));
         }
         j += 1;
     }
@@ -637,7 +758,9 @@ fn skip_char_literal(chars: &[char], i: usize) -> Option<usize> {
     }
     match chars.get(i + 1) {
         Some('\\') => Some(skip_quoted(chars, i + 1, '\'')),
-        Some(&c) if c != '\'' && c != '\n' && chars.get(i + 2) == Some(&'\'') => Some(i + 3),
+        Some(&c) if c != '\'' && c != '\n' && chars.get(i + 2) == Some(&'\'') => {
+            Some(skip_suffix(chars, i + 3))
+        }
         _ => None,
     }
 }

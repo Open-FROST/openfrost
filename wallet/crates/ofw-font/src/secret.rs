@@ -27,7 +27,7 @@ const LAST: u8 = *PRINTABLE_ASCII.end();
 /// 20 ms.
 pub const MAX_SECRET_PX: f32 = 512.0;
 
-/// This is the most input bytes that one [`SecretRun`] accepts. A full run holds `1024 × 5 + 4`
+/// This is the most input bytes that one [`SecretRun`] accepts. A full run holds `1024 * 5 + 4`
 /// bytes in its [`Secret`], five per glyph plus four for its width. Twenty-four backup words with
 /// a space between each pair take at most 215 bytes.
 pub const MAX_SECRET_BYTES: usize = 1024;
