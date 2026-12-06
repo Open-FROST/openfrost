@@ -3,8 +3,9 @@
 //!
 //! The text comes in a [`Secret`], and its glyph run lives in a [`Secret`] that is wiped when the
 //! run is dropped. The glyphs come from a cache drawn once from a fixed alphabet, so nothing in
-//! the cache depends on a secret. Plain text and secret text place glyphs with the same pen, so
-//! both draw the same pixels.
+//! the cache depends on a secret. Both paths place glyphs with the same pen. Tests check that a
+//! run matches [`layout_line`](crate::layout_line) and [`GlyphCache`](crate::GlyphCache) masks
+//! drawn with [`draw_mask`] at the same rounded position.
 
 use std::fmt;
 
@@ -21,8 +22,9 @@ const FIRST: u8 = *PRINTABLE_ASCII.start();
 const LAST: u8 = *PRINTABLE_ASCII.end();
 
 /// This is the largest size, in pixels to the em, that a [`SecretGlyphCache`] draws. Backup words
-/// at a phone's largest font scale stay far below this size. At this size the cache's 95 masks
-/// of IBM Plex Sans take 6.8 MB, and a release build draws them in about 20 ms.
+/// at a phone's largest font scale stay far below this size. At this size the 95 masks of IBM
+/// Plex Sans take 6.8 MB for Regular and 7.5 MB for SemiBold. A release build draws them in about
+/// 20 ms.
 pub const MAX_SECRET_PX: f32 = 512.0;
 
 /// This is the most bytes that one [`SecretRun`] holds. Twenty-four backup words with a space

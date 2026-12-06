@@ -7,8 +7,8 @@
 //!
 //! `random_bytes` exists on macOS and Linux only, which both have `getentropy(2)`. On any other
 //! target, code that reads randomness through this crate fails to compile. [`wipe`] builds on
-//! every target, so an app on such a target can wipe its pixels while its own entropy path stays
-//! its only source of randomness.
+//! every target with the standard library. An app on another target can wipe its pixels while its
+//! own entropy path stays its only source of randomness.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![deny(clippy::undocumented_unsafe_blocks)]

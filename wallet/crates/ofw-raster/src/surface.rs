@@ -18,8 +18,9 @@ const BYTES_PER_PIXEL: usize = 4;
 /// `ANDROID_BITMAP_FLAGS_ALPHA_UNPREMUL` flag, fits neither format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PixelFormat {
-    /// The bytes hold red, green, blue and alpha, in this order. Android's `ARGB_8888` bitmaps
-    /// keep their pixels in this order.
+    /// The bytes hold red, green, blue and alpha, in this order. An Android `ARGB_8888` bitmap
+    /// locked through the NDK (`AndroidBitmap_lockPixels`) stores bytes in this order, whereas a
+    /// Java `int` colour uses a different layout.
     Rgba8888,
     /// The bytes hold blue, green, red and alpha, in this order, which is the order of a
     /// little-endian `0xAARRGGBB` word.

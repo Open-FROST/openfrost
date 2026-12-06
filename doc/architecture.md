@@ -93,9 +93,9 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   plain headers and puts those credentials last in the request head. It builds the head in a
   fixed-capacity `Secret` and wipes that buffer before writing the body or reading the response.
 - **OS.** `ofw-os` is the one wallet crate that may use `unsafe` code. It reads random bytes
-  through `getentropy(2)` on macOS and Linux, and provides `wipe`, the volatile memory wipe, on
-  every target. On other targets it provides only `wipe`, so an app's own entropy path stays its
-  one source of randomness.
+  through `getentropy(2)` on macOS and Linux, and provides the volatile wipe on every target with
+  the standard library. On other targets it provides only `wipe`, so an app's own entropy path
+  stays its one source of randomness.
 - **Secrets.** `ofw-secret` builds on `ofw-os::wipe` with no unsafe code. Its `Secret` is a
   fixed-capacity byte buffer that never reallocates, prints `Secret(..)` under `Debug` and wipes its
   memory on clear and drop.
@@ -103,9 +103,9 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   SHA-1 from RustCrypto's `sha1` and base64 from `ofw-codec`.
 - **Raster.** `ofw-raster` is the bottom of the wallet's GUI toolkit. It writes the pixel buffer
   as a PNG for the snapshot tests. Every drawing call takes a `Target`. A `Canvas` owns its
-  pixels, and a `Surface` borrows a caller's pixels, such as a locked Android bitmap, in RGBA or
-  BGRA order with any stride. A fill keeps its coverage buffer in a `Secret`, which wipes the
-  buffer when the fill ends.
+  pixels. A `Surface` borrows a caller's pixels, such as a locked Android bitmap, in RGBA or BGRA
+  order. Its stride holds at least four bytes per pixel of a row. A fill keeps its coverage buffer
+  in a `Secret`, which wipes the buffer when the fill ends.
 - **Font.** `ofw-font` parses the bundled TrueType faces and draws glyph masks through
   `ofw-raster`. It lays out text left to right with kerning and makes untrusted labels safe to
   display. It lays out secret text from a `Secret` with a glyph cache that it fills once from

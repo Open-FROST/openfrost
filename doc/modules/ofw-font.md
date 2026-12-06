@@ -167,14 +167,15 @@ and the wallet's secure text field will draw through the same path.
   character beyond ASCII.
 - **Cache.** `SecretGlyphCache::new` draws all 95 glyphs of the alphabet at one size, and then
   never draws again. So the cache holds the same masks whatever secret it shows. It refuses a
-  size that isn't above zero and at most 512 px. At 512 px the masks of IBM Plex Sans take 6.8
-  MB. The masks aren't secret, so the cache leaves its masks unwiped.
+  size that isn't above zero and at most 512 px. At 512 px the 95 masks of IBM Plex Sans take
+  6.8 MB for Regular and 7.5 MB for SemiBold. The masks aren't secret, so the cache leaves its
+  masks unwiped.
 - **Masks.** A `Mask` from `Mask::from_path` keeps its coverage in a plain `Vec` that nothing
   wipes, so only public shapes may reach a mask. On this path the only source of masks is
   `draw_printable_ascii` in `cache.rs`, which takes a font and a size and no text. So the font
   must be public, and the size must not depend on a secret. The size from the user's font scale
   meets both rules. The cmap, advance and kerning lookups of layout allocate nothing, and the
-  only allocation of layout is the run's own `Secret`. Drawing copies cached masks into the
+  only allocation of layout is the run's own `Secret`. Drawing blends cached masks into the
   surface, and builds no mask. A test scans all of `secret.rs` and refuses `draw_glyph`,
   `from_path`, `into_mask`, `fill_path`, `Mask`, `Coverage` and `GlyphCache`. It also refuses
   per-glyph outline builders and types (`outline`, `decode`, `to_path`, `Outline` and `Path`). The

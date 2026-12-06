@@ -29,8 +29,9 @@
 //! A [`Surface`] draws into bytes that the caller lends, such as the pixels of a locked Android
 //! bitmap, and allocates no pixel buffer. [`PixelLayout`] gives its width, height, stride in bytes
 //! and [`PixelFormat`]. `Rgba8888` keeps each pixel's bytes as red, green, blue and alpha in
-//! memory, the order of Android's `ARGB_8888` bitmaps. `Bgra8888` keeps them as blue, green, red
-//! and alpha. Both hold premultiplied alpha.
+//! memory, matching an Android `ARGB_8888` bitmap locked through the NDK
+//! (`AndroidBitmap_lockPixels`). A Java `int` colour uses another layout. `Bgra8888` keeps bytes
+//! as blue, green, red and alpha. Both hold premultiplied alpha.
 //!
 //! - [`Surface::new`] refuses a size outside the limits below, a stride shorter than `width × 4`,
 //!   and bytes that don't number exactly `stride × height`.
@@ -42,13 +43,13 @@
 //!
 //! # Secrets
 //!
-//! A fill keeps its coverage accumulation buffer in an `ofw_secret::Secret`, whose drop wipes the
-//! buffer when the fill ends, on every way out of the fill, a panic included. So the shape of a
-//! secret glyph or digit stays in no freed memory. [`fill_rect`], [`stroke_rect`] and
-//! [`draw_mask`] use no buffer. Besides a [`Mask`], three kinds of geometry aren't wiped, because
-//! each holds only numbers the caller passed in plain values. These are a [`Path`], the outline
-//! of a rounded rectangle, which holds the corners and radius of the caller's [`Rect`], and the
-//! clip stack, which holds the edges of the caller's clip rectangles.
+//! A fill keeps its coverage cells in an `ofw_secret::Secret`, whose drop wipes those cells when
+//! the fill ends, even during a panic. [`fill_rect`], [`stroke_rect`] and [`draw_mask`] allocate
+//! no coverage cells. Only a fill's coverage cells are wiped. A [`Path`], a [`Mask`], a clip
+//! rectangle and the outline of a rounded rectangle keep their geometry in plain memory that
+//! nothing wipes. Callers must therefore pass only public geometry to a path, a mask, a clip or a
+//! rounded rectangle. Geometry that depends on a secret, such as a secret run's width, isn't
+//! public.
 //!
 //! The pixels of a secret are secret too. A [`Surface`] lends the caller's pixels, and the caller
 //! wipes them after use, with [`Surface::wipe`] or on its own. A [`Canvas`] keeps its pixels in a
