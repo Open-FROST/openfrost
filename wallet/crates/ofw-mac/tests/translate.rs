@@ -137,50 +137,34 @@ fn mouse_scroll_scale_and_cursor_helpers_sanitize_safely() {
     assert_eq!(translate_mouse_button(1), Some(MouseButton::Right));
     assert_eq!(translate_mouse_button(2), Some(MouseButton::Middle));
     assert_eq!(translate_mouse_button(3), None);
-    assert_eq!(
-        (
-            clamp_click_count(-2),
-            clamp_click_count(0),
-            clamp_click_count(999)
-        ),
-        (1, 1, 255)
-    );
-
+    assert_eq!(clamp_click_count(-2), 1);
+    assert_eq!(clamp_click_count(0), 1);
+    assert_eq!(clamp_click_count(999), 255);
     assert_eq!(translate_scroll_deltas(3.5, -12.0, true), (3.5, -12.0));
     assert_eq!(translate_scroll_deltas(1.0, -2.0, false), (24.0, -48.0));
     assert_eq!(
         translate_scroll_deltas(f64::NAN, f64::INFINITY, true),
         (0.0, 0.0)
     );
-
-    assert_eq!(
-        (
-            sanitize_backing_scale(2.0),
-            sanitize_backing_scale(0.0),
-            sanitize_backing_scale(f64::NAN)
-        ),
-        (2.0, 1.0, 1.0)
-    );
+    assert_eq!(sanitize_backing_scale(2.0), 2.0);
+    assert_eq!(sanitize_backing_scale(0.0), 1.0);
+    assert_eq!(sanitize_backing_scale(f64::NAN), 1.0);
     assert_eq!(
         view_point_to_logical(f64::NAN, f64::INFINITY, 600.0, false),
         Point::ZERO
     );
+    let min = Size::new(400.0, 320.0);
+    assert_eq!(initial_window_size(Size::new(300.0, 200.0), min), min);
     assert_eq!(
-        initial_window_size(Size::new(300.0, 200.0), Size::new(400.0, 320.0)),
-        Size::new(400.0, 320.0)
-    );
-    assert_eq!(
-        initial_window_size(Size::new(900.0, 600.0), Size::new(400.0, 320.0)),
+        initial_window_size(Size::new(900.0, 600.0), min),
         Size::new(900.0, 600.0)
     );
     assert_eq!(
-        initial_window_size(Size::new(f32::NAN, -5.0), Size::new(0.0, -1.0)),
+        initial_window_size(Size::new(f32::NAN, -5.0), Size::ZERO),
         Size::new(1.0, 1.0)
     );
-
     assert!(is_control_only("") && is_control_only("\r\n\t\x1b"));
     assert!(!is_control_only("a") && !is_control_only(" "));
-
     assert_eq!(cursor_selector_name(Cursor::Default), "arrowCursor");
     assert_eq!(cursor_selector_name(Cursor::Pointer), "pointingHandCursor");
     assert_eq!(cursor_selector_name(Cursor::Text), "IBeamCursor");
@@ -195,24 +179,15 @@ fn mouse_scroll_scale_and_cursor_helpers_sanitize_safely() {
 }
 
 fn find_action<'a>(items: &'a [MacMenuItem], key_eq: &str, mask: u64) -> Option<&'a MacMenuItem> {
-    for item in items {
-        match item {
-            MacMenuItem::Action {
-                key_equivalent,
-                modifier_mask,
-                ..
-            } if key_equivalent == key_eq && *modifier_mask == mask => {
-                return Some(item);
-            }
-            MacMenuItem::Submenu { items: sub, .. } => {
-                if let Some(found) = find_action(sub, key_eq, mask) {
-                    return Some(found);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+    items.iter().find_map(|item| match item {
+        MacMenuItem::Action {
+            key_equivalent,
+            modifier_mask,
+            ..
+        } if key_equivalent == key_eq && *modifier_mask == mask => Some(item),
+        MacMenuItem::Submenu { items: sub, .. } => find_action(sub, key_eq, mask),
+        _ => None,
+    })
 }
 
 #[test]
@@ -294,4 +269,18 @@ fn menu_spec_entries_and_commands_translate_accurately() {
         menu_command_event(CMD_PASTE, Some("bc1qtest".into())),
         Some(Event::Text("bc1qtest".into()))
     );
+}
+
+#[test]
+#[ignore = "opens a native macOS window for manual checks"]
+fn opens_a_window() {
+    let args = ["run", "--offline", "-p", "ofw-mac", "--example", "window"];
+    let mut child = std::process::Command::new(env!("CARGO"))
+        .args(args)
+        .spawn()
+        .expect("window example starts");
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert!(child.try_wait().expect("child status reads").is_none());
+    let _ = child.kill();
+    let _ = child.wait();
 }
