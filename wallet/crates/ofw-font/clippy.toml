@@ -1,0 +1,15 @@
+# An app links ofw-font, so nothing in ofw-font may draw operating-system randomness
+# outside the app's single entropy path. Rust's default hash collections and RandomState seed
+# themselves from the operating system, so this crate uses BTreeMap and BTreeSet instead.
+#
+# Clippy reads only the nearest clippy.toml and does not merge parent files. This file must also
+# carry any setting that a wallet-wide clippy.toml adds later.
+
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "HashMap seeds RandomState from operating-system randomness, so use BTreeMap instead" },
+    { path = "std::collections::HashSet", reason = "HashSet seeds RandomState from operating-system randomness, so use BTreeSet instead" },
+    { path = "std::collections::hash_map::RandomState", reason = "RandomState seeds from operating-system randomness, so use BTreeMap or BTreeSet instead" },
+    { path = "std::hash::RandomState", reason = "RandomState seeds from operating-system randomness, so use BTreeMap or BTreeSet instead" },
+    { path = "std::collections::hash_map::DefaultHasher", reason = "DefaultHasher belongs to the default hash stack, so use BTreeMap or BTreeSet instead" },
+    { path = "std::hash::DefaultHasher", reason = "DefaultHasher belongs to the default hash stack, so use BTreeMap or BTreeSet instead" },
+]
