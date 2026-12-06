@@ -27,7 +27,8 @@ cargo test --workspace --offline --locked
    another member's features or through `ofw-secret`'s default features.
 3. It checks the audits of the allowed crates.
 4. It runs rustfmt.
-5. It compiles the workspace with its default features, the configuration that ships.
+5. It runs Clippy and rustdoc with default features, the configuration that ships, with warnings
+   denied.
 6. It runs Clippy, the tests and rustdoc with every feature enabled.
 
 rustdoc must print no warnings. Run `check.sh` from `wallet/`.

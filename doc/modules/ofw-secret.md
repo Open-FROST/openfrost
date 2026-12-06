@@ -62,10 +62,10 @@ checks glyph runs.
   fails.
 - **Builds.** A build that asks for the feature by hand, such as `cargo build --all-features` in
   `wallet/`, gets the hook. The drop snapshot holds the buffer after the wipe, and only unit tests
-  call `watch`. A shipped build must never enable the feature. `check.sh` compiles the workspace
-  with its default features first, so code that depends on `drop-hook` outside tests fails to
-  compile. `check.sh` then runs Clippy, the tests and rustdoc with every feature, and those builds
-  never ship.
+  call `watch`. A shipped build must never enable the feature. `check.sh` runs Clippy and rustdoc
+  with default features first, denying warnings. Code or doc links that depend on `drop-hook`
+  outside tests fail that step. `check.sh` then runs Clippy, the tests and rustdoc with every
+  feature, and those builds never ship.
 - **Workspaces.** The check covers the wallet's workspace only. Another workspace that takes a
   wallet crate by path skips dev-dependencies, so the feature stays off unless that manifest asks
   for the feature. The fuzz workspace asks for no feature. The signers' workspace needs the same

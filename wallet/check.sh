@@ -84,10 +84,12 @@ cargo vet --locked --frozen
 step "Format"
 cargo fmt --all -- --check
 
-# Clippy, the tests and rustdoc run with --all-features, which enables the drop-hook feature. This
-# step compiles the workspace with its default features, the configuration that ships.
+# Clippy, the tests and rustdoc below run with --all-features, which enables the drop-hook
+# feature. This step runs Clippy and rustdoc with default features, the configuration that ships,
+# with warnings denied.
 step "Default features"
-cargo check --workspace --offline --locked
+cargo clippy --workspace --offline --locked -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --offline --locked
 
 step "Clippy"
 cargo clippy --workspace --all-targets --all-features --offline --locked -- -D warnings
