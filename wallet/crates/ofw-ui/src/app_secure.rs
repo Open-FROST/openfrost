@@ -79,13 +79,26 @@ fn allows_effect(
     match item.effect {
         AppEffect::Clipboard(_) => {
             !sec_focus
-                && !item.stack.iter().any(|&id| {
-                    let live = id_map.resolve_live(id);
-                    is_secure_node(before, live) || is_secure_node(after, live)
-                })
+                && !item
+                    .stack
+                    .iter()
+                    .any(|&id| was_or_is_secure(id, id_map, before, after))
         }
         _ => true,
     }
+}
+
+/// `was_or_is_secure` checks a stack id under every name it carries. The update that produced the
+/// effect may retire the id and publish its widget under an alias, so `before` holds the raw id
+/// while `after` holds the alias.
+fn was_or_is_secure(
+    id: NodeId,
+    id_map: &NodeIdMap,
+    before: &A11ySnapshot,
+    after: &A11ySnapshot,
+) -> bool {
+    let live = id_map.resolve_live(id);
+    is_secure_node(before, id) || is_secure_node(before, live) || is_secure_node(after, live)
 }
 
 fn resolve_effect_opener(mut effect: AppEffect, id_map: &NodeIdMap) -> AppEffect {
