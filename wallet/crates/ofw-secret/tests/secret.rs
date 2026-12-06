@@ -44,3 +44,19 @@ fn wipe_reexport_zeroes_a_buffer() {
     wipe(&mut bytes);
     assert_eq!(bytes, [0; 9]);
 }
+
+#[test]
+fn from_bytes_keeps_bytes_with_exact_capacity() {
+    const INPUT: &[u8] = b"rpc-cookie";
+    let secret = Secret::from_bytes(INPUT);
+    assert_eq!(secret.as_bytes(), INPUT);
+    assert_eq!(secret.len(), INPUT.len());
+    assert_eq!(secret.capacity(), INPUT.len());
+    assert!(!secret.is_empty());
+
+    let empty = Secret::from_bytes(b"");
+    assert_eq!(empty.as_bytes(), b"");
+    assert_eq!(empty.len(), 0);
+    assert_eq!(empty.capacity(), 0);
+    assert!(empty.is_empty());
+}

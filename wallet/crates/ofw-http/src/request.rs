@@ -45,7 +45,13 @@ const MAX_USIZE_DIGITS: usize = 40;
 /// Credentials added through [`Request::basic_auth`] stay in a [`Secret`], apart from
 /// [`Request::headers`], and dropping the request wipes their memory. `basic_auth` is the one way
 /// a secret goes into a request, because nothing wipes the path, the plain headers or the body.
-/// `Request` has no `Clone`, because duplicating a request would copy its secret.
+/// `Request` has no `Clone`, because duplicating a request would copy its secret. This code
+/// doesn't compile.
+///
+/// ```compile_fail
+/// let request = ofw_http::Request::new("GET", "127.0.0.1:8332", "/");
+/// let _ = request.clone();
+/// ```
 ///
 /// `Request` has no `Debug` either, so a whole request can't be formatted into a log. Its path,
 /// headers and body may hold private data, such as the descriptors in an `importdescriptors`

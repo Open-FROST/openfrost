@@ -56,6 +56,14 @@ type DropHook = std::sync::Arc<std::sync::Mutex<Option<DropSnapshot>>>;
 /// let copy = secret.clone();
 /// ```
 ///
+/// Formatting a secret as text could send its bytes into a log, so `Secret` has no `Display`.
+/// This code doesn't compile.
+///
+/// ```compile_fail
+/// let secret = ofw_secret::Secret::from_bytes(b"rpc password");
+/// let _ = format!("{}", secret);
+/// ```
+///
 /// `==` on two slices stops at the first byte that differs, which leaks timing. So `Secret` has
 /// no `PartialEq`, and this code doesn't compile either.
 ///
@@ -355,6 +363,7 @@ mod tests {
         let err = secret.write(b"xy").expect_err("write past capacity fails");
         assert_eq!(err.kind(), std::io::ErrorKind::WriteZero);
         assert_eq!(secret.as_bytes(), b"ab123");
+        assert_eq!(secret.backing_bytes(), b"ab123\0");
         assert_eq!(secret.write(b"").expect("empty write succeeds"), 0);
         secret.flush().expect("flush succeeds");
     }

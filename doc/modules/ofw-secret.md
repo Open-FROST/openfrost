@@ -64,6 +64,7 @@ A heap trace still shows a secret's length, though never its bytes.
   writes or after `clear`, that overflowing writes fail without partial writes, that
   zero-capacity buffers behave cleanly, and that overflowing capacities fail or panic without
   reporting a byte count.
-- `compile_fail` doctests on `Secret` fail the build if `Secret` gains `Clone` or `PartialEq`.
+- `compile_fail` doctests on `Secret` fail the build if `Secret` gains `Clone`, `Display` or
+  `PartialEq`.
 - `wallet/crates/ofw-secret/tests/secret.rs` exercises the public API and checks that `Secret` is
   `Send` and `Sync`.

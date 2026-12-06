@@ -21,7 +21,7 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
   `Request::headers`, so a plain `Authorization` header there keeps the request refused.
 - `Request` has no `Clone`, so callers can't copy a request's secret. It has no `Debug` either,
   because its path, headers and body may hold private data, such as the descriptors in an
-  `importdescriptors` call. A `compile_fail` doctest on `Request` keeps `Debug` out.
+  `importdescriptors` call. Two `compile_fail` doctests on `Request` keep `Clone` and `Debug` out.
 - Before a byte reaches the stream, the request checks its method, path, host, plain headers and
   authorization value. It refuses `CONNECT`, a `TRACE` with a body, line breaks or control bytes in
   headers, fragments (`#`) in the path, userinfo (`@`) or path marks (`/`, `?`, `#`) in the host,
@@ -77,7 +77,7 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
   header values or body, framing validation, interim responses, chunked framing budgets, memory
   caps and EOF handling. Each response is read at every step size. The responses must be equal
   under `PartialEq`, and the errors must have equal `Debug` text.
-- A `compile_fail` doctest on `Request` fails the build if `Request` gains `Debug`.
+- `compile_fail` doctests on `Request` fail the build if `Request` gains `Clone` or `Debug`.
 - No test here sees the head `Secret` or the joined credentials wiped. Both are `Secret`s, whose
   wipe on drop `ofw-secret` tests. The head is dropped before `write_head` returns, and the
   joined credentials before `basic_auth` returns.
