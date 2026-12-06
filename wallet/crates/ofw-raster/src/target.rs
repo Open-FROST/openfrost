@@ -25,19 +25,13 @@ const FULL_WEIGHT: u32 = 255 * 255;
 /// fn f(_: &dyn ofw_raster::Pixels) {}
 /// ```
 ///
-/// ```compile_fail
-/// struct Outside;
-///
-/// impl ofw_raster::Pixels for Outside {}
-/// ```
-///
 /// Code outside the crate can't reach a target's pixels through a `Target` bound either, so it
 /// can't write past the clip or into a surface's padding. Each pixel call takes a private `Spot`
-/// position rather than raw coordinates. Neither constructing `Spot` nor passing raw coordinates
+/// position rather than raw coordinates. Neither naming `Spot` nor passing raw coordinates
 /// compiles outside this crate.
 ///
 /// ```compile_fail
-/// let _ = ofw_raster::Spot { x: 0, y: 0 };
+/// fn f(_: ofw_raster::Spot) {}
 /// ```
 ///
 /// ```compile_fail

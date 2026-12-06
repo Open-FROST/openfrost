@@ -211,7 +211,8 @@ and the wallet's secure text field will draw through the same path.
   checks every pixel against plain text on a canvas. It draws each byte of the alphabet alone and
   checks those pixels against a canvas too. It also checks the width, the refusals, the clip,
   `Debug` and the names in `secret.rs`. A `compile_fail` example on `SecretRun::draw` shows that a
-  run can't draw into a `Canvas`.
+  run can't draw into a `Canvas`. Another `compile_fail` example on `SecretRun` shows that a run
+  has no `Clone`.
 - Unit tests in `src/secret/tests.rs` copy each run's bytes before its drop. After the drop, they
   read the `Secret`'s own drop hook, on a plain drop and on a refused layout. They also check that
   drawing two different secrets leaves the cache unchanged.

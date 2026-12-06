@@ -147,7 +147,17 @@ impl fmt::Debug for SecretGlyphCache<'_> {
 ///
 /// It keeps each glyph's place in the alphabet and its pen position in a [`Secret`], and wipes
 /// them when dropped. It borrows its cache, so it always draws with the glyphs of its own layout.
-/// It has no `Clone`, and its `Debug` shows `SecretRun(..)` only.
+/// It has no `Clone`, and its `Debug` shows `SecretRun(..)` only. This code doesn't compile.
+///
+/// ```compile_fail
+/// use ofw_font::{Font, SecretGlyphCache, REGULAR};
+/// use ofw_secret::Secret;
+///
+/// let font = Font::parse(REGULAR).unwrap();
+/// let cache = SecretGlyphCache::new(&font, 26.0).unwrap();
+/// let run = cache.layout(&Secret::from_bytes(b"abandon")).unwrap();
+/// let _ = run.clone();
+/// ```
 pub struct SecretRun<'c> {
     cache: &'c SecretGlyphCache<'c>,
     bytes: Secret,
