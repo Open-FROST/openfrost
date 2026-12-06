@@ -161,8 +161,11 @@ fn the_secret_path_never_builds_a_mask_from_its_text() {
     assert!(draws_alphabet);
 }
 
-/// `has_shebang` says whether `source` starts with a shebang line, which rustc skips. A leading
-/// `#![` starts an inner attribute instead.
+/// rustc drops one leading byte order mark before it looks for a shebang line.
+const BYTE_ORDER_MARK: char = '\u{FEFF}';
+
+/// `has_shebang` says whether `source` starts with a shebang line, which rustc skips. Only `#![`
+/// passes, so a rare attribute spelling such as `#! /* c */ [` fails closed.
 fn has_shebang(source: &str) -> bool {
     source.starts_with("#!") && !source.starts_with("#![")
 }
@@ -170,6 +173,7 @@ fn has_shebang(source: &str) -> bool {
 /// `names_a_seeded_hasher` says whether `source` names an OS-seeded hasher. A shebang line could
 /// hide a name from the lexer, so a file with one counts as naming a hasher.
 fn names_a_seeded_hasher(source: &str) -> bool {
+    let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
     has_shebang(source) || SEEDED_HASHERS.iter().any(|banned| names(source, banned))
 }
 
@@ -193,12 +197,20 @@ fn the_crate_never_names_an_os_seeded_hasher() {
 
 #[test]
 fn a_shebang_cannot_hide_a_seeded_hasher() {
-    assert!(names_a_seeded_hasher("let m = HashMap::new();\n"));
-    assert!(names_a_seeded_hasher(
-        "#! \"\nlet m = HashMap::new();\n// \"\n"
-    ));
-    assert!(!names_a_seeded_hasher(
-        "#![forbid(unsafe_code)]\nfn f() {}\n"
-    ));
+    let hidden = "#! \"\nuse std::collections::HashMap;\n// \"\n";
+    assert!(!names(hidden, "HashMap"), "the lexer must miss the name");
+    assert!(names_a_seeded_hasher(hidden));
+    assert!(names_a_seeded_hasher(&format!("{BYTE_ORDER_MARK}{hidden}")));
+    assert!(names_a_seeded_hasher("#!/usr/bin/env rust\nfn f() {}\n"));
+    assert!(names_a_seeded_hasher("use std::collections::HashMap;\n"));
+}
+
+#[test]
+fn an_inner_attribute_or_a_comment_passes_the_hasher_scan() {
+    let attribute = "#![forbid(unsafe_code)]\nfn f() {}\n";
+    assert!(!names_a_seeded_hasher(attribute));
+    assert!(!names_a_seeded_hasher(&format!(
+        "{BYTE_ORDER_MARK}{attribute}"
+    )));
     assert!(!names_a_seeded_hasher("// HashMap\nfn f() {}\n"));
 }
