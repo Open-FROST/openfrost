@@ -64,7 +64,9 @@ impl Default for Limits {
 /// This is why an exchange failed.
 #[derive(Debug)]
 pub enum HttpError {
-    /// The stream failed while the client wrote the request or read the response.
+    /// The stream failed while the client wrote the request or read the response. Only the kind
+    /// and the OS error code of the stream error survive, so a custom payload never leaks request
+    /// bytes.
     Io(io::Error),
     /// The stream ended before the response was complete.
     UnexpectedEof,
@@ -121,13 +123,18 @@ impl std::error::Error for HttpError {
 
 impl From<io::Error> for HttpError {
     /// A stream that reports a truncated read, such as a TLS stream closed without its closing
-    /// message, gives [`HttpError::UnexpectedEof`].
+    /// message, gives [`HttpError::UnexpectedEof`]. Every other stream error keeps only its kind
+    /// and its OS error code, dropping any custom payload.
     fn from(error: io::Error) -> Self {
         if error.kind() == io::ErrorKind::UnexpectedEof {
-            Self::UnexpectedEof
-        } else {
-            Self::Io(error)
+            return Self::UnexpectedEof;
         }
+        let sanitized = match error.raw_os_error() {
+            Some(code) => io::Error::from_raw_os_error(code),
+            None => io::Error::from(error.kind()),
+        };
+        drop(error);
+        Self::Io(sanitized)
     }
 }
 

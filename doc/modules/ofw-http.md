@@ -62,6 +62,8 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
   and the body may hold private data, such as the descriptors that `listdescriptors` gives, so
   `Debug` leaves them out.
 - `Retry` retries `ErrorKind::Interrupted` on reads, writes and flushes.
+- `HttpError::Io` keeps only the kind and the OS error code of a stream error. Converting a stream
+  error drops any custom payload, so a failed write never leaks credentials or a body.
 
 ## Tests
 
@@ -71,10 +73,10 @@ of plain strings through `ofw-secret`, and parses responses strictly within limi
   7-byte and 1 MiB steps with injected interrupts. The tests cover RFC 7617 Basic auth (`Aladdin`
   and `open sesame`), the credentials as the head's last field, a colon refused in the user and
   allowed in the password, absence of credentials from plain headers, refusal of plain
-  `Authorization` headers, a response's `Debug` without header values or body, framing
-  validation, interim responses, chunked framing budgets, memory caps and EOF handling. Each
-  response is read at every step size. The responses must be equal under `PartialEq`, and the
-  errors must have equal `Debug` text.
+  `Authorization` headers, stream errors stripped of custom payloads, a response's `Debug` without
+  header values or body, framing validation, interim responses, chunked framing budgets, memory
+  caps and EOF handling. Each response is read at every step size. The responses must be equal
+  under `PartialEq`, and the errors must have equal `Debug` text.
 - A `compile_fail` doctest on `Request` fails the build if `Request` gains `Debug`.
 - No test here sees the head `Secret` or the joined credentials wiped. Both are `Secret`s, whose
   wipe on drop `ofw-secret` tests. The head is dropped before `write_head` returns, and the

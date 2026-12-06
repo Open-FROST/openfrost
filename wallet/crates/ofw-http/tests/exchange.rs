@@ -1148,3 +1148,147 @@ fn a_plain_authorization_header_is_refused() {
         assert!(stream.written.is_empty(), "a refused request wrote bytes");
     }
 }
+
+/// This stream fails on one chosen write by echoing the given bytes into a custom error.
+struct EchoingFail {
+    fail_on_call: usize,
+    calls: usize,
+    kind: io::ErrorKind,
+}
+
+impl Read for EchoingFail {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        Ok(0)
+    }
+}
+
+impl Write for EchoingFail {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let call = self.calls;
+        self.calls += 1;
+        if call == self.fail_on_call {
+            return Err(io::Error::new(
+                self.kind,
+                String::from_utf8_lossy(buf).into_owned(),
+            ));
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// This stream fails on write with a fixed OS error code.
+struct RawOsFail(i32);
+
+impl Read for RawOsFail {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        Ok(0)
+    }
+}
+
+impl Write for RawOsFail {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::Error::from_raw_os_error(self.0))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// This checks that `HttpError::Io` keeps `expected_kind` and leaks no forbidden text.
+fn assert_stripped_io_error(
+    answer: Result<Response, HttpError>,
+    expected_kind: io::ErrorKind,
+    forbidden: &[&str],
+) {
+    let Err(error) = answer else {
+        panic!("expected an IO error, got {answer:?}");
+    };
+    let HttpError::Io(io_error) = &error else {
+        panic!("expected HttpError::Io, got {error:?}");
+    };
+    assert_eq!(io_error.kind(), expected_kind);
+
+    let mut texts = vec![
+        format!("{error:?}"),
+        format!("{error:#?}"),
+        error.to_string(),
+    ];
+    let mut source = std::error::Error::source(&error);
+    while let Some(inner) = source {
+        texts.push(format!("{inner:?}"));
+        texts.push(format!("{inner:#?}"));
+        texts.push(inner.to_string());
+        source = inner.source();
+    }
+    for text in &texts {
+        for needle in forbidden {
+            assert!(
+                !text.contains(needle),
+                "error text leaked {needle:?}: {text:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_failed_head_write_drops_its_custom_payload_and_keeps_its_kind() {
+    const HEAD_WRITE: usize = 0;
+    const BASE64_CREDS: &str = "QWxhZGRpbjpvcGVuIHNlc2FtZQ==";
+    let user = Secret::from_bytes(b"Aladdin");
+    let password = Secret::from_bytes(b"open sesame");
+    let forbidden = [BASE64_CREDS, "open sesame"];
+
+    let mut request = Request::new("POST", "127.0.0.1:8332", "/");
+    request
+        .basic_auth(user.as_bytes(), password.as_bytes())
+        .expect("the user holds no colon");
+    let mut stream = EchoingFail {
+        fail_on_call: HEAD_WRITE,
+        calls: 0,
+        kind: io::ErrorKind::Other,
+    };
+    assert_stripped_io_error(
+        exchange(&mut stream, &request, Limits::default()),
+        io::ErrorKind::Other,
+        &forbidden,
+    );
+}
+
+#[test]
+fn a_failed_body_write_drops_its_custom_payload_and_keeps_its_kind() {
+    const BODY_WRITE: usize = 1;
+    const DESCRIPTOR: &str = "tr(xpub-descriptor)";
+
+    let mut request = Request::new("POST", "127.0.0.1:8332", "/");
+    request.body = DESCRIPTOR.as_bytes().to_vec();
+    let mut stream = EchoingFail {
+        fail_on_call: BODY_WRITE,
+        calls: 0,
+        kind: io::ErrorKind::BrokenPipe,
+    };
+    assert_stripped_io_error(
+        exchange(&mut stream, &request, Limits::default()),
+        io::ErrorKind::BrokenPipe,
+        &[DESCRIPTOR],
+    );
+}
+
+#[test]
+fn a_stream_error_keeps_its_raw_os_code() {
+    // EPERM is 1 on both macOS and Linux.
+    const RAW_OS_CODE: i32 = 1;
+    let expected = io::Error::from_raw_os_error(RAW_OS_CODE);
+    let answer = exchange(&mut RawOsFail(RAW_OS_CODE), &get(), Limits::default());
+    match answer {
+        Err(HttpError::Io(error)) => {
+            assert_eq!(error.raw_os_error(), Some(RAW_OS_CODE));
+            assert_eq!(error.kind(), expected.kind());
+        }
+        other => panic!("expected HttpError::Io, got {other:?}"),
+    }
+}
