@@ -273,9 +273,10 @@ stays out of `wallet/Cargo.lock`.
   It feeds the stream to `UrDecoder` and asserts every completed payload matches the original
   payload and type.
 - **`qr_scan` (`wallet-tools/fuzz/fuzz_targets/qr_scan.rs`).** The first byte picks one of three
-  modes (`mode % 3`). Mode 0 builds grayscale frames up to `MAX_FRAME_SIDE` (4,096) pixels a side
-  with width-derived strides so inputs reach both downsampling and QR-sized frames, calls
-  `scan::read` and checks payload count and 7,089-byte bounds. Mode 1 encodes fuzz bytes at a
+  modes (`mode % 3`). Mode 0 builds grayscale frames up to `MAX_FRAME_SIDE` (4,096) pixels a side.
+  Most raw inputs derive valid strides so inputs reach both downsampling and QR-sized frames, while
+  one eighth pass raw input dimensions and stride to keep `Frame::new` refusals reachable. Mode 0
+  calls `scan::read` and checks payload count and 7,089-byte bounds. Mode 1 encodes fuzz bytes at a
   chosen error-correction level, renders at scale 2, calls `scan::read` and asserts an exact
   round-trip. Mode 2 encodes fuzz bytes at a chosen level, flips up to 64 modules across the symbol
   and renders at scale 2. It checks payload count and 7,089-byte bounds, and asserts an exact

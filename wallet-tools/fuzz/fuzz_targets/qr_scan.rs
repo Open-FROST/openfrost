@@ -1,6 +1,8 @@
 //! This fuzz target drives `ofw_qr::scan::read` in three modes chosen by the first input byte.
-//! Mode 0 feeds raw grayscale frames up to `MAX_FRAME_SIDE` pixels a side, deriving valid strides
-//! from the width plus small padding so inputs reach both QR-sized frames and downsampling.
+//! Mode 0 feeds raw grayscale frames up to `MAX_FRAME_SIDE` pixels a side. Most raw inputs derive
+//! valid strides from the width plus small padding so inputs reach both QR-sized frames and
+//! downsampling. One eighth of raw inputs pass input-chosen dimensions and stride directly to
+//! `Frame::new` so `BadStride`, `ShortBuffer` and other refusals stay reachable.
 //! Mode 1 encodes fuzz bytes as a `QrCode`, renders at scale 2 and asserts an exact round-trip.
 //! Mode 2 encodes fuzz bytes, flips up to 64 modules, renders at scale 2 and checks bounds.
 //! With no flipped modules, mode 2 also asserts the decoded payload equals the input.
@@ -61,15 +63,13 @@ fn render_grid_scale_2(size: usize, modules: &[bool]) -> (usize, Vec<u8>) {
 fn raw_frame_geometry(selector: u8, head: &[u8], avail: usize) -> (usize, usize, usize) {
     let w_raw = usize::from(u16::from_le_bytes([head[0], head[1]]));
     let h_raw = usize::from(u16::from_le_bytes([head[2], head[3]]));
-    let pad = usize::from(head[4]) % MAX_STRIDE_PAD;
+    let s_raw = usize::from(u16::from_le_bytes([head[4], head[5]]));
     if (selector & 7) == 0 || avail == 0 {
-        // Reserve one eighth of raw inputs to test Frame::new error paths directly.
+        // Reserve one eighth of raw inputs with a raw stride so Frame::new refusals including
+        // BadStride, ShortBuffer, Empty and TooLarge stay reachable.
         let width = w_raw % (MAX_FRAME_SIDE + 2);
         let height = h_raw % (MAX_FRAME_SIDE + 2);
-        let stride = width
-            .saturating_add(pad)
-            .saturating_sub(usize::from(head[4] & 1));
-        return (width, height, stride);
+        return (width, height, s_raw);
     }
     let width_cap = if (selector & 7) <= 3 {
         MAX_FRAME_SIDE
@@ -78,14 +78,14 @@ fn raw_frame_geometry(selector: u8, head: &[u8], avail: usize) -> (usize, usize,
     };
     let max_w = avail.min(width_cap).max(1);
     let width = (w_raw % max_w) + 1;
-    let stride = width.saturating_add(pad);
+    let stride = width.saturating_add(s_raw % MAX_STRIDE_PAD);
     let max_h = ((avail - width) / stride + 1).min(MAX_FRAME_SIDE);
     let height = (h_raw % max_h) + 1;
     (width, height, stride)
 }
 
 fn fuzz_raw_frame(selector: u8, data: &[u8]) {
-    let Some((head, pixels)) = data.split_at_checked(5) else {
+    let Some((head, pixels)) = data.split_at_checked(6) else {
         return;
     };
     let (width, height, stride) = raw_frame_geometry(selector, head, pixels.len());
