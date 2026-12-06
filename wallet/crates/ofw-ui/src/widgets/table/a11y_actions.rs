@@ -6,7 +6,7 @@ use crate::access::{A11yAction, A11yResult, A11yValue, NodeId};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum A11yTarget {
     Header(usize),
-    Row(u64),
+    Row { row: usize, key: u64 },
 }
 
 impl Table {
@@ -29,20 +29,40 @@ impl Table {
         let target = self.a11y_targets.borrow().get(&id).copied();
         match target {
             Some(A11yTarget::Header(col)) => self.perform_header_a11y(col, action),
-            Some(A11yTarget::Row(key)) => match self.model.row_for_key(key) {
-                Some(row) if row < self.model.rows() => self.perform_row_a11y(row, action),
-                _ => A11yResult::Unsupported,
+            Some(A11yTarget::Row { row, key }) => match self.resolve_row_target(row, key) {
+                Some(live_row) => self.perform_row_a11y(live_row, action),
+                None => A11yResult::Unsupported,
             },
-            _ => A11yResult::Unsupported,
+            None => A11yResult::Unsupported,
         }
+    }
+
+    fn resolve_row_target(&self, row: usize, key: u64) -> Option<usize> {
+        let total = self.model.rows();
+        if row < total && self.model.row_key(row) == key {
+            return Some(row);
+        }
+        self.model.row_for_key(key).filter(|&r| r < total)
     }
 
     fn perform_root_a11y(&mut self, action: A11yAction) -> A11yResult {
         match action {
             A11yAction::Focus => A11yResult::Handled,
+            A11yAction::ScrollTo => self.perform_root_scroll_to(),
             A11yAction::ScrollToRow(row) => self.perform_scroll_to_row(row),
             _ => A11yResult::Unsupported,
         }
+    }
+
+    fn perform_root_scroll_to(&mut self) -> A11yResult {
+        if self.active_status().is_some() {
+            return A11yResult::Unsupported;
+        }
+        let Some(row) = self.resolved_active_row() else {
+            return A11yResult::Unsupported;
+        };
+        self.scroll_row_into_view(row);
+        A11yResult::Handled
     }
 
     pub(super) fn record_target(&self, raw_id: NodeId, live_id: NodeId, target: A11yTarget) {
@@ -87,7 +107,7 @@ impl Table {
         if row >= self.model.rows() {
             return A11yResult::Rejected;
         }
-        self.set_active_row(row);
+        self.set_active_and_anchor(row);
         self.scroll_row_into_view(row);
         A11yResult::Handled
     }
@@ -95,8 +115,8 @@ impl Table {
     fn perform_row_a11y(&mut self, row: usize, action: A11yAction) -> A11yResult {
         match action {
             A11yAction::ScrollTo => {
+                self.set_active_and_anchor(row);
                 self.scroll_row_into_view(row);
-                self.preserve_scroll_once = true;
                 A11yResult::Handled
             }
             A11yAction::Select => {
@@ -119,8 +139,8 @@ impl Table {
         if self.on_activate.is_none() {
             return A11yResult::Unsupported;
         }
+        self.set_active_row(row);
         self.scroll_row_into_view(row);
-        self.preserve_scroll_once = true;
         if let Some(cb) = &mut self.on_activate {
             cb(row);
         }
@@ -131,8 +151,13 @@ impl Table {
         if self.on_context_menu.is_none() {
             return A11yResult::Unsupported;
         }
+        let key = self.model.row_key(row);
+        if !self.is_key_selected(key) {
+            self.select_only(row);
+        } else {
+            self.set_active_row(row);
+        }
         self.scroll_row_into_view(row);
-        self.preserve_scroll_once = true;
         let pt = self.window_origin.get().offset(0.0, self.row_local_y(row));
         if let Some(cb) = &mut self.on_context_menu {
             cb(row, pt);

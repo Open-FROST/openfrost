@@ -184,8 +184,10 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   unsupported actions, rejects text writes on read-only nodes while keeping caret and selection
   navigation available, and routes valid actions into `Widget::perform_a11y`. Whatever the widget
   answers, `App` drains its queues and publishes the state it changed. A rejected value can
-  therefore still mark a field invalid and announce the reason. `A11yAction::ScrollToRow` runs
-  only on `Role::Table` nodes that expose `scroll_to`.
+  therefore still mark a field invalid and announce the reason. A platform bridge discovers
+  `A11yAction::ScrollToRow` on any `Role::Table` node whose `actions.scroll_to` flag is true, with
+  the logical row count in `table_info.rows`. `ScrollToRow` stays index-based because accessibility
+  protocols address rows by index, and the table checks bounds when the action arrives.
 
 ## Rendering
 
@@ -241,11 +243,16 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   `Handled::No` when the scroll offset stays unchanged, so an enclosing scroller receives the event.
 - **Accessibility.** `Table::build_a11y` sanitizes the table name and publishes logical counts,
   table and header sort directions, `Cell` header links, `SetInfo`, `active_descendant` and durable
-  row ids. Duplicate row keys emit only the first row node so every snapshot validates and actions
-  never retarget. Data rows avoid cell-joined names, while cells carry full `display_safe` values
-  up to 64 KiB. `Table::status` or `"No rows"` for an empty model publishes a named status row.
-  `Table::perform_a11y` handles `ScrollToRow` on the table, `Press`, `Increment` and `Decrement` on
-  headers, and `Select`, `Toggle`, `ScrollTo`, `Press` and `ShowMenu` on rows.
+  row ids. Duplicate row keys emit only the first row node so every snapshot validates, and each
+  row target remembers both its published index and its key, using that row when its key still
+  matches before falling back to `row_for_key`. Data rows avoid cell-joined names, while cells
+  carry full `display_safe` values up to 64 KiB. `Table::status` or `"No rows"` for an empty model
+  publishes a named status row. `Table::perform_a11y` handles `ScrollTo` (scrolling the active row
+  into view) and `ScrollToRow` (moving active and anchor to that row) on the table, `Press`,
+  `Increment` and `Decrement` on headers, and `Select`, `Toggle`, `ScrollTo`, `Press` and
+  `ShowMenu` on rows. Row `ScrollTo` moves active and anchor without changing selection, `Press`
+  makes the row active before calling `on_activate` and `ShowMenu` selects an unselected row and
+  makes the target row active, mirroring pointer right-click.
 
 ## Tests
 
@@ -279,6 +286,7 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `tests/table.rs`, `tests/table_selection.rs`, `tests/table_revision.rs`, `tests/table_visual.rs`
   and `tests/table_resize.rs` cover 10,000-row virtualization, hostile text isolation, key-based
   selection, revision-cached O(1) reconciliation, active-row visibility, focus and check marks and
-  bounded cancelable resizing. `tests/table_keyboard.rs`, `tests/table_a11y.rs` and
-  `tests/table_scroll.rs` cover header Tab navigation, keyboard sorting and resizing,
-  `ScrollToRow`, row toggling, status rows, saturating `PageDown` and scroll bubbling.
+  bounded cancelable resizing. `tests/table_keyboard.rs`, `tests/table_a11y.rs`,
+  `tests/table_a11y_actions.rs` and `tests/table_scroll.rs` cover header Tab navigation, keyboard
+  sorting and resizing, `ScrollToRow`, row and root accessibility actions, row toggling, status
+  rows, saturating `PageDown` and scroll bubbling.

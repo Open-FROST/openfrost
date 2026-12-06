@@ -76,7 +76,7 @@ impl Table {
         let live_id = b.with_node(node, |b| {
             self.emit_row_cells(b, row, row_y, &row_key, &cells, header_ids);
         });
-        self.record_target(raw_id, live_id, A11yTarget::Row(key));
+        self.record_target(raw_id, live_id, A11yTarget::Row { row, key });
         live_id
     }
 
@@ -116,7 +116,7 @@ impl Table {
         let row_y = self.row_local_y(row);
         let node = self.base_row_node(b, raw_id, row, key, row_y);
         let live_id = b.add_leaf(node);
-        self.record_target(raw_id, live_id, A11yTarget::Row(key));
+        self.record_target(raw_id, live_id, A11yTarget::Row { row, key });
         live_id
     }
 

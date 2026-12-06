@@ -53,7 +53,6 @@ pub struct Table {
     sort: Option<(usize, SortDirection)>,
     selection: RefCell<SelectionState>,
     scroll_y: f32,
-    preserve_scroll_once: bool,
     size: Size,
     header_height: f32,
     row_height: f32,
@@ -80,7 +79,6 @@ impl Table {
             sort: None,
             selection: RefCell::new(selection),
             scroll_y: 0.0,
-            preserve_scroll_once: false,
             size: Size::ZERO,
             header_height: DEFAULT_TARGET_SIZE,
             row_height: MIN_TARGET_SIZE,
@@ -215,7 +213,6 @@ impl Widget for Table {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        let prev = (self.size, self.header_height, self.row_height);
         self.header_height = (cx.line_height(TextStyle::Strong) + HEADER_VERTICAL_PAD)
             .ceil()
             .max(DEFAULT_TARGET_SIZE);
@@ -224,11 +221,7 @@ impl Widget for Table {
             .max(MIN_TARGET_SIZE);
         self.size = Size::new(non_neg(max.w), non_neg(max.h));
         self.reconcile_bounds();
-        let geometry_changed = prev != (self.size, self.header_height, self.row_height);
-        let keep_scroll = std::mem::take(&mut self.preserve_scroll_once) && !geometry_changed;
-        if !keep_scroll {
-            self.scroll_active_into_view();
-        }
+        self.scroll_active_into_view();
         self.size
     }
 

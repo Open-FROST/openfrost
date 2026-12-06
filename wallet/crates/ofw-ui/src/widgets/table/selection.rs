@@ -35,12 +35,20 @@ impl SelectionState {
         }
     }
 
-    fn clear_all(&mut self) {
+    fn clear_selected(&mut self) {
         self.selected.clear();
         self.selected_rows.clear();
+    }
+
+    fn clear_all(&mut self) {
+        self.clear_selected();
         self.selected_proxies.clear();
         self.active = None;
         self.anchor = None;
+    }
+
+    fn last_selected_row(&self) -> Option<usize> {
+        self.selected_rows.iter().next_back().copied()
     }
 
     fn refresh_proxies(&mut self) {
@@ -65,12 +73,8 @@ impl Table {
     /// [`TableModel::row_for_key`] calls or one scan of the model above 64 selected keys.
     pub fn selected(&self) -> Vec<usize> {
         let _ = self.reconcile_model();
-        self.selection
-            .borrow()
-            .selected_rows
-            .iter()
-            .copied()
-            .collect()
+        let state = self.selection.borrow();
+        state.selected_rows.iter().copied().collect()
     }
 
     /// `selected_keys` returns the live durable row keys currently selected in the model.
@@ -149,9 +153,8 @@ impl Table {
     }
 
     fn reconcile_active_and_anchor(&self, state: &mut SelectionState, total: usize) {
-        state.anchor = state
-            .anchor
-            .and_then(|rr| self.resolve_row_ref(rr, &state.selected, total));
+        let prev_anchor = state.anchor;
+        state.anchor = prev_anchor.and_then(|rr| self.resolve_row_ref(rr, &state.selected, total));
         // When the active key disappears, keep the active row at the clamped index so the focus
         // mark shows the replacement row before any activation key runs.
         state.active = match state.active {
@@ -171,20 +174,17 @@ impl Table {
         if rr.row < total && self.model.row_key(rr.row) == rr.key {
             return Some(rr);
         }
-        if let Some(&row) = selected.get(&rr.key).filter(|&&r| r < total) {
-            return Some(RowRef { row, key: rr.key });
-        }
-        self.model
-            .row_for_key(rr.key)
-            .filter(|&row| row < total)
-            .map(|row| RowRef { row, key: rr.key })
+        let row = selected
+            .get(&rr.key)
+            .copied()
+            .filter(|&r| r < total)
+            .or_else(|| self.model.row_for_key(rr.key).filter(|&r| r < total))?;
+        Some(RowRef { row, key: rr.key })
     }
 
     pub(super) fn row_ref_at(&self, row: usize) -> Option<RowRef> {
-        (row < self.model.rows()).then(|| RowRef {
-            row,
-            key: self.model.row_key(row),
-        })
+        let key = (row < self.model.rows()).then(|| self.model.row_key(row))?;
+        Some(RowRef { row, key })
     }
 
     pub(super) fn is_key_selected(&self, key: u64) -> bool {
@@ -208,13 +208,19 @@ impl Table {
         self.selection.borrow_mut().active = self.row_ref_at(row);
     }
 
+    pub(super) fn set_active_and_anchor(&mut self, row: usize) {
+        let rr = self.row_ref_at(row);
+        let mut state = self.selection.borrow_mut();
+        state.active = rr;
+        state.anchor = rr;
+    }
+
     pub(super) fn select_only(&mut self, row: usize) {
         let Some(rr) = self.row_ref_at(row) else {
             return;
         };
         let mut state = self.selection.borrow_mut();
-        state.selected.clear();
-        state.selected_rows.clear();
+        state.clear_selected();
         state.insert_row(rr.key, rr.row);
         state.refresh_proxies();
         state.active = Some(rr);
@@ -229,12 +235,7 @@ impl Table {
         if let Some(old_row) = state.selected.remove(&rr.key) {
             state.selected_rows.remove(&old_row);
             if state.anchor.is_some_and(|a| a.key == rr.key) {
-                state.anchor = state
-                    .selected_rows
-                    .iter()
-                    .next_back()
-                    .copied()
-                    .and_then(|r| self.row_ref_at(r));
+                state.anchor = state.last_selected_row().and_then(|r| self.row_ref_at(r));
             }
         } else {
             state.insert_row(rr.key, rr.row);
@@ -255,8 +256,7 @@ impl Table {
         let (anchor_ref, active_ref) = (self.row_ref_at(anchor_row), self.row_ref_at(target));
         let mut state = self.selection.borrow_mut();
         if !additive {
-            state.selected.clear();
-            state.selected_rows.clear();
+            state.clear_selected();
         }
         for idx in anchor_row.min(target)..=anchor_row.max(target) {
             state.insert_row(self.model.row_key(idx), idx);
@@ -278,8 +278,7 @@ impl Table {
             return false;
         }
         let mut state = self.selection.borrow_mut();
-        state.selected.clear();
-        state.selected_rows.clear();
+        state.clear_selected();
         for row in 0..total {
             let key = self.model.row_key(row);
             if let Entry::Vacant(slot) = state.selected.entry(key) {

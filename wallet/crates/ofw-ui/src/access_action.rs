@@ -130,6 +130,11 @@ pub enum A11yAction {
     /// Scroll the node into the visible viewport.
     ScrollTo,
     /// Scroll the logical row at this zero-based index into view on a table.
+    ///
+    /// A platform bridge discovers this capability on any [`crate::Role::Table`] node whose
+    /// [`Actions::scroll_to`] flag is true, with the logical row count in `table_info.rows`. The
+    /// action stays index-based because accessibility protocols address rows by index, and the
+    /// table checks bounds when the action arrives.
     ScrollToRow(usize),
     /// Cancel an open menu or dialog.
     Cancel,
