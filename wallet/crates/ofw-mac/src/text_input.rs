@@ -9,7 +9,7 @@ use crate::effects::is_secure_focus;
 use crate::events::clean_typed_text;
 use crate::text_input_batch::plain_key_events;
 pub use crate::text_input_batch::{
-    drive_batch, sync_focus_state, EventBatch, ImeDriverHost, TextInputHost,
+    drive_batch, drive_ime_batch, sync_focus_state, EventBatch, ImeDriverHost, TextInputHost,
 };
 pub use crate::text_input_drive::{
     drive_begin_key_down, drive_discard_composition, drive_finish_key_down,
@@ -55,6 +55,7 @@ pub struct ImeState {
     pub(crate) handled_by_ime: bool,
     pub(crate) saw_command: bool,
     pub(crate) pending_insert: Option<String>,
+    pub(crate) epoch: u64,
 }
 
 impl fmt::Debug for ImeState {
@@ -100,6 +101,9 @@ impl ImeState {
     pub fn take_composition(&mut self) -> Option<DiscardedComposition> {
         let had = self.marked.take().is_some();
         let owner = self.composing_node.take();
+        if had {
+            self.advance_epoch();
+        }
         had.then_some(DiscardedComposition { owner })
     }
 

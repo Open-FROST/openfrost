@@ -14,17 +14,32 @@ use crate::widget::Widget;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FocusManager {
     current: Option<NodeId>,
+    changes: u64,
 }
 
 impl FocusManager {
     /// `new` creates a focus manager with no focused widget.
     pub const fn new() -> FocusManager {
-        FocusManager { current: None }
+        FocusManager {
+            current: None,
+            changes: 0,
+        }
     }
 
     /// `current` returns the currently focused [`NodeId`], if any.
     pub const fn current(&self) -> Option<NodeId> {
         self.current
+    }
+
+    /// `changes` counts focus changes. The count grows each time focus moves or clears, and each
+    /// time `App` publishes the focused node with a role that turns the node secure or plain.
+    pub const fn changes(&self) -> u64 {
+        self.changes
+    }
+
+    /// `count_change` records a focus change that leaves the focused node in place.
+    pub(crate) fn count_change(&mut self) {
+        self.changes = self.changes.wrapping_add(1);
     }
 
     /// `set` moves focus to `target` when allowed by `order`, reporting whether focus changed.
@@ -36,6 +51,9 @@ impl FocusManager {
         };
         let changed = self.current != next;
         self.current = next;
+        if changed {
+            self.count_change();
+        }
         changed
     }
 
@@ -61,6 +79,7 @@ impl FocusManager {
         match self.current {
             Some(id) if !order.contains(&id) => {
                 self.current = None;
+                self.count_change();
                 true
             }
             _ => false,

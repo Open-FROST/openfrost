@@ -27,6 +27,12 @@ impl App {
         self.focus.current()
     }
 
+    /// `focus_changes` counts focus changes. The count grows each time focus moves or clears, and
+    /// each time a published snapshot turns the focused node secure or plain.
+    pub fn focus_changes(&self) -> u64 {
+        self.focus.changes()
+    }
+
     /// `set_focus` moves focus to `target` when valid, returning whether focus changed together
     /// with any effects produced by the focus change.
     #[must_use = "the platform applies any effects produced by the focus change"]

@@ -5,7 +5,7 @@ use ofw_ui::{A11ySnapshot, Event, Handled, NodeId};
 use crate::effects::is_secure_focus;
 use crate::menu::{is_edit_menu_command, menu_command_event};
 use crate::text_input::{
-    drive_batch, DiscardedComposition, EventBatch, ImeDriverHost, ImeState, TextInputHost,
+    drive_ime_batch, DiscardedComposition, EventBatch, ImeDriverHost, ImeState, TextInputHost,
     Utf16Range,
 };
 
@@ -18,6 +18,10 @@ impl<H: TextInputHost> TextInputHost for PairHost<'_, H> {
 
     fn focus(&self) -> Option<NodeId> {
         self.0.focus()
+    }
+
+    fn focus_changes(&self) -> u64 {
+        self.0.focus_changes()
     }
 
     fn dispatch(&mut self, ev: Event) -> Handled {
@@ -91,7 +95,7 @@ pub fn drive_ime_finish_key_down(host: &mut impl ImeDriverHost, key_event: Optio
         let _ = ime.sync_snapshot(&snap);
         (origin, ime.finish_key_down(key_event))
     });
-    drive_batch(host, EventBatch::plain(origin, events));
+    drive_ime_batch(host, EventBatch::plain(origin, events));
 }
 
 fn prepare_ime_step(host: &mut impl ImeDriverHost, flush_pending: bool) -> Option<Option<NodeId>> {
@@ -138,7 +142,7 @@ pub fn drive_ime_insert_text(host: &mut impl ImeDriverHost, text: String, replac
     };
     let snap = host.snapshot();
     let events = host.with_ime(|ime| ime.insert_text(&snap, text, replacement));
-    drive_batch(host, EventBatch::plain(origin, events));
+    drive_ime_batch(host, EventBatch::plain(origin, events));
 }
 
 /// `drive_ime_set_marked_text` runs `setMarkedText:selectedRange:replacementRange:` against `host`.
@@ -153,7 +157,7 @@ pub fn drive_ime_set_marked_text(
     };
     let snap = host.snapshot();
     let events = host.with_ime(|ime| ime.set_marked_text(&snap, text, selected, replacement));
-    drive_batch(host, EventBatch::plain(origin, events));
+    drive_ime_batch(host, EventBatch::plain(origin, events));
 }
 
 /// `drive_ime_unmark_text` runs `unmarkText` against `host`.
@@ -163,7 +167,7 @@ pub fn drive_ime_unmark_text(host: &mut impl ImeDriverHost) {
     };
     let snap = host.snapshot();
     let events = host.with_ime(|ime| ime.unmark_text(&snap));
-    drive_batch(host, EventBatch::plain(origin, events));
+    drive_ime_batch(host, EventBatch::plain(origin, events));
 }
 
 /// `drive_ime_menu_bar_command` commits marked text for Edit commands and dispatches the command.

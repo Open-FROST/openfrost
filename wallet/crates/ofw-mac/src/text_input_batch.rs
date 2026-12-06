@@ -36,22 +36,22 @@ impl EventBatch {
     }
 
     /// `deliver` dispatches each event while focus stays on `origin_focus` without turning secure,
-    /// skipping `Text` after a handled `Key`.
-    pub fn deliver<H>(
+    /// skipping `Text` after a handled `Key`. The batch stops after any dispatch that changes
+    /// `mark`, even when focus comes back to `origin_focus` within that dispatch.
+    pub fn deliver<H: TextInputHost, M: PartialEq>(
         self,
         host: &mut H,
-        mut snapshot: impl FnMut(&H) -> A11ySnapshot,
-        mut dispatch: impl FnMut(&mut H, Event) -> Handled,
+        mut mark: impl FnMut(&mut H) -> M,
     ) {
         if self.events.is_empty() {
             return;
         }
         let started_secure = self
             .origin_secure
-            .unwrap_or_else(|| is_secure_focus(&snapshot(host)));
+            .unwrap_or_else(|| is_secure_focus(&host.snapshot()));
         let mut suppress_text = false;
         for ev in self.events {
-            let snap = snapshot(host);
+            let snap = host.snapshot();
             if snap.focus != self.origin_focus || (!started_secure && is_secure_focus(&snap)) {
                 break;
             }
@@ -59,8 +59,10 @@ impl EventBatch {
                 continue;
             }
             let is_key = matches!(ev, Event::Key { .. });
-            if dispatch(host, ev).is_handled() && is_key {
-                suppress_text = true;
+            let before = mark(host);
+            suppress_text |= host.dispatch(ev).is_handled() && is_key;
+            if mark(host) != before {
+                break;
             }
         }
     }
@@ -72,6 +74,8 @@ pub trait TextInputHost {
     fn snapshot(&self) -> A11ySnapshot;
     /// `focus` returns the currently focused node identifier.
     fn focus(&self) -> Option<NodeId>;
+    /// `focus_changes` returns [`App::focus_changes`] for the host's `App`.
+    fn focus_changes(&self) -> u64;
     /// `dispatch` delivers one event and reports whether a widget handled the event.
     fn dispatch(&mut self, ev: Event) -> Handled;
     /// `deliver_to` sends `ev` directly to `id` when eligible.
@@ -91,6 +95,10 @@ impl TextInputHost for App {
         self.focus()
     }
 
+    fn focus_changes(&self) -> u64 {
+        App::focus_changes(self)
+    }
+
     fn dispatch(&mut self, ev: Event) -> Handled {
         self.handle_event(ev).0
     }
@@ -107,9 +115,16 @@ pub trait ImeDriverHost: TextInputHost {
     fn with_ime<R>(&mut self, f: impl FnOnce(&mut ImeState) -> R) -> R;
 }
 
-/// `drive_batch` delivers `batch` through `host`, stopping if focus moves or turns secure.
+/// `drive_batch` delivers `batch` through `host`. The batch stops once focus has left its origin
+/// or turned secure.
 pub fn drive_batch(host: &mut impl TextInputHost, batch: EventBatch) {
-    batch.deliver(host, |h| h.snapshot(), |h, ev| h.dispatch(ev));
+    batch.deliver(host, |h| h.focus_changes());
+}
+
+/// `drive_ime_batch` delivers `batch` through `host`. The batch also stops after a dispatch that
+/// aborts the key press or discards a composition.
+pub fn drive_ime_batch(host: &mut impl ImeDriverHost, batch: EventBatch) {
+    batch.deliver(host, |h| (h.focus_changes(), h.with_ime(|ime| ime.epoch)));
 }
 
 /// `sync_focus_state` syncs `ime` and `secure_input` to `app`'s snapshot and cancels any abandoned
@@ -141,11 +156,21 @@ impl ImeState {
     }
 
     pub(crate) fn abort_key_down(&mut self) {
-        if self.in_key_down {
-            self.key_down_aborted = true;
-            self.handled_by_ime = true;
-            self.pending_insert = None;
+        if !self.in_key_down {
+            return;
         }
+        if !self.key_down_aborted {
+            self.advance_epoch();
+        }
+        self.key_down_aborted = true;
+        self.handled_by_ime = true;
+        self.pending_insert = None;
+    }
+
+    /// `advance_epoch` marks a change that ends every event batch in flight. A key press abort and
+    /// a discarded composition each advance the epoch.
+    pub(crate) fn advance_epoch(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
     }
 
     pub(crate) fn is_key_down_aborted(&self) -> bool {

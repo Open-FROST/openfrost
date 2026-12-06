@@ -46,7 +46,7 @@ pub(crate) fn secure_focus_stops(
     focus.is_some_and(|id| is_secure_node(snapshot, id) && stops_at_secure_field(ev))
 }
 
-fn is_secure_focus(snapshot: &A11ySnapshot) -> bool {
+pub(crate) fn is_secure_focus(snapshot: &A11ySnapshot) -> bool {
     snapshot
         .focus
         .is_some_and(|id| is_secure_node(snapshot, id))

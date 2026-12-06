@@ -111,6 +111,11 @@ and draw nothing.
 - A widget that queues work through `take_effects`, `take_a11y_events` or `take_focus_request`
   stays reachable through `children_mut` until `App` drains its queues. A closed dialog that
   queues the focus return to its opener therefore stays among its host's children.
+- `App::focus_changes` counts focus changes. The count grows each time focus moves or clears, and
+  each time a published snapshot turns the focused node secure or plain. A move between two focus
+  stops of one widget counts too, and so does a focused stop that leaves the focus order. A
+  platform layer compares the count before and after a dispatch, so focus that leaves and comes
+  back still counts.
 - Composite widgets keep keyboard focus on the container and name the active child through
   `relations.active_descendant`.
 - `paint_focus_ring` draws a 2-point outer ring and 1-point inner separation ring on top of the
@@ -344,11 +349,14 @@ the retained-mode core that owns the root widget, viewport size, display scale, 
 ## Tests
 
 - `theme.rs` verifies every documented relative luminance and all ten WCAG contrast ratios.
-- `tests/focus.rs`, `tests/focus_more.rs` and `tests/keyboard_eligibility.rs` cover `Tab` and
-  `Shift+Tab` cycling, `Enter` and `Space` press activation, innermost-first `Escape` handling
-  across modals and overlays, keyboard and accessibility menu origin translation, toolkit disabled
-  and inaccessible gating on keyboard-routed events, composite `active_descendant`, modal focus
-  restoration and pixel-exact focus rings including window edges.
+- `tests/focus.rs`, `tests/focus_more.rs`, `tests/focus_changes.rs` and
+  `tests/keyboard_eligibility.rs` cover `Tab` and `Shift+Tab` cycling, the focus change count,
+  `Enter` and `Space` press activation, innermost-first `Escape` handling across modals and
+  overlays, keyboard and accessibility menu origin translation, toolkit disabled and inaccessible
+  gating on keyboard-routed events, composite `active_descendant`, modal focus restoration and
+  pixel-exact focus rings including window edges.
+- `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
+  header and body stops. It also checks a focused body stop that leaves the focus order.
 - `tests/layout.rs` and `tests/layout_more.rs` cover `Row` and `Column` flex weights, padding,
   gaps, cross-axis alignment, pixel-snapped 2x boundaries and borders, resizing at 1x, 2x and 1.5x
   scales, viewport clamping, pointer coordinate translation, capture release, clipping, rounded

@@ -8,7 +8,9 @@ use crate::app_a11y::{apply_focus_to_snapshot, build_raw_snapshot, resolve_a11y_
 use crate::app_queues::{
     drain_widget_queues, push_redraw, reserve_widget_ids, translate_menu_effects,
 };
-use crate::app_secure::{filter_clipboard_effects, scrub_text_events, TaggedEffect};
+use crate::app_secure::{
+    filter_clipboard_effects, is_secure_focus, scrub_text_events, TaggedEffect,
+};
 use crate::event::{AppEffect, Event};
 use crate::focus::{collect_focus_order, FocusManager};
 use crate::geometry::{Point, Size};
@@ -213,6 +215,7 @@ impl App {
         let explicit = self.clean_explicit(change.explicit);
         let focus_changed = self.apply_focus_change(order, change.focus_request);
         apply_focus_to_snapshot(&mut next, self.focus.current());
+        self.count_secure_turn(&next);
         let diff = diff_snapshots(&self.snapshot, &next, explicit, change.ime_commit);
         let tree_changed = diff.changed;
         if tree_changed {
@@ -238,6 +241,14 @@ impl App {
         scrub_text_events(&mut pending, &next);
         next.events = pending;
         self.snapshot = next;
+    }
+
+    /// `count_secure_turn` counts a focus change when `next` turns the focused node secure or
+    /// plain. A platform stops routing a key press to the node at that turn.
+    fn count_secure_turn(&mut self, next: &A11ySnapshot) {
+        if is_secure_focus(&self.snapshot) != is_secure_focus(next) {
+            self.focus.count_change();
+        }
     }
 
     /// `clean_explicit` drops the events only the core may emit and maps each widget id onto the

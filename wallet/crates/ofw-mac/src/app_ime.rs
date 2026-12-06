@@ -8,7 +8,7 @@ use crate::app::{self, active_handles, with_state, with_state_mut};
 use crate::objc::Id;
 use crate::secure::{plan_key_down, KeyDownPlan};
 use crate::text_input::{
-    character_index_from_snapshot, drive_batch, drive_ime_begin_key_down, drive_ime_discard,
+    character_index_from_snapshot, drive_ime_batch, drive_ime_begin_key_down, drive_ime_discard,
     drive_ime_finish_key_down, drive_ime_insert_text, drive_ime_menu_bar_command,
     drive_ime_set_marked_text, drive_ime_unmark_text, first_rect_from_snapshot,
     marked_range_from_snapshot, selected_range_from_snapshot, substring_from_snapshot, EventBatch,
@@ -44,6 +44,10 @@ impl TextInputHost for MacTextInputHost {
         with_state(|s| s.app.focus()).flatten()
     }
 
+    fn focus_changes(&self) -> u64 {
+        with_state(|s| s.app.focus_changes()).unwrap_or_default()
+    }
+
     fn dispatch(&mut self, ev: Event) -> Handled {
         app::dispatch_event(ev)
     }
@@ -72,7 +76,7 @@ impl ImeDriverHost for MacTextInputHost {
 
 pub fn deliver_batch(batch: EventBatch) {
     if with_state(|_| ()).is_some() {
-        drive_batch(&mut MacTextInputHost, batch);
+        drive_ime_batch(&mut MacTextInputHost, batch);
     }
 }
 
