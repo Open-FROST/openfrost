@@ -12,7 +12,6 @@ use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role, Set
 use crate::geometry::Rect;
 
 const A11Y_PROXY_MARGIN: usize = 64;
-const MAX_SELECTED_PROXIES: usize = 64;
 /// This limit matches the 64 KiB imported label limit in the wallet accessibility design.
 const MAX_A11Y_CELL_BYTES: usize = 64 * 1024;
 const ELLIPSIS: char = '…';
@@ -132,8 +131,7 @@ impl Table {
         let total = self.model.rows();
         let bounds = Rect::new(0.0, row_y, self.size.w, self.row_height).translate(b.origin());
         let mut node = A11yNode::new(id, Role::Row, format!("Row {}", row + 1), bounds);
-        node.states
-            .set(States::SELECTED, self.selected.contains(&key));
+        node.states.set(States::SELECTED, self.is_key_selected(key));
         node.actions.select = true;
         node.actions.toggle = true;
         node.actions.scroll_to = true;
@@ -159,14 +157,9 @@ impl Table {
         if let Some(active) = self.resolved_active_row() {
             set.insert(active);
         }
-        let mut added = 0;
-        for &key in &self.selected {
-            if added >= MAX_SELECTED_PROXIES {
-                break;
-            }
-            if let Some(row) = self.model.row_for_key(key).filter(|&r| r < total) {
+        for row in self.selected_proxies() {
+            if row < total {
                 set.insert(row);
-                added += 1;
             }
         }
         set.into_iter().collect()

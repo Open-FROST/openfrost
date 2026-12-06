@@ -71,6 +71,7 @@ impl Widget for SharedTable {
 
 pub struct TestModel {
     records: Vec<(u64, [String; 3])>,
+    revision: u64,
     calls: Rc<Cell<usize>>,
     sorts: Rc<RefCell<Vec<(usize, bool)>>>,
 }
@@ -94,6 +95,7 @@ impl TestModel {
             .collect();
         TestModel {
             records,
+            revision: 0,
             calls,
             sorts,
         }
@@ -101,12 +103,16 @@ impl TestModel {
 
     pub fn set_cell(&mut self, row: usize, col: usize, text: String) {
         self.records[row].1[col] = text;
+        self.revision = self.revision.wrapping_add(1);
     }
 }
 
 impl TableModel for TestModel {
     fn rows(&self) -> usize {
         self.records.len()
+    }
+    fn revision(&self) -> u64 {
+        self.revision
     }
     fn row_key(&self, row: usize) -> u64 {
         self.records[row].0
@@ -125,6 +131,7 @@ impl TableModel for TestModel {
                 ord.reverse()
             }
         });
+        self.revision = self.revision.wrapping_add(1);
     }
 }
 

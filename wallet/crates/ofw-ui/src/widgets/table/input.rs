@@ -17,7 +17,7 @@ pub(super) struct ResizeDrag {
 
 impl Table {
     pub(super) fn handle_event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        self.sync_row_refs();
+        let _ = self.reconcile_model();
         match *ev {
             Event::MouseMove { at, .. } => self.on_mouse_move(cx, at),
             Event::MouseDown {
@@ -70,8 +70,8 @@ impl Table {
         };
         self.sort = Some((col, next_dir));
         self.model.sort(col, next_dir == SortDirection::Ascending);
-        // Selection holds durable keys, so sorting only revalidates row indices.
-        self.sync_row_refs();
+        // Selection holds durable keys, so sorting reconciles row indices once.
+        let _ = self.reconcile_model();
         self.scroll_active_into_view();
         true
     }
@@ -141,10 +141,10 @@ impl Table {
         cx.request_focus(Some(self.id));
         if let Some(row) = self.hit_body_row(at.y) {
             let key = self.model.row_key(row);
-            if !self.selected.contains(&key) {
+            if !self.is_key_selected(key) {
                 self.select_only(row);
             } else {
-                self.active = self.row_ref_at(row);
+                self.set_active_row(row);
             }
             let win_pt = cx.origin().offset(at.x, at.y);
             if let Some(cb) = &mut self.on_context_menu {

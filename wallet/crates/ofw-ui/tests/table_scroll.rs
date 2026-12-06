@@ -19,6 +19,10 @@ impl TableModel for MaxRowsModel {
         usize::MAX
     }
 
+    fn revision(&self) -> u64 {
+        0
+    }
+
     fn row_key(&self, row: usize) -> u64 {
         row as u64
     }

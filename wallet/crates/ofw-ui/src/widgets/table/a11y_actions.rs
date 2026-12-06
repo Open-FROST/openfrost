@@ -16,7 +16,7 @@ impl Table {
         action: A11yAction,
         _value: Option<A11yValue>,
     ) -> A11yResult {
-        self.sync_row_refs();
+        let _ = self.reconcile_model();
         if id == self.id {
             return self.perform_root_a11y(action);
         }
@@ -84,10 +84,10 @@ impl Table {
         if self.active_status().is_some() {
             return A11yResult::Unsupported;
         }
-        let Some(rr) = self.row_ref_at(row) else {
+        if row >= self.model.rows() {
             return A11yResult::Rejected;
-        };
-        self.active = Some(rr);
+        }
+        self.set_active_row(row);
         self.scroll_row_into_view(row);
         A11yResult::Handled
     }

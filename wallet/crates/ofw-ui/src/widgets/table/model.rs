@@ -46,12 +46,28 @@ impl Column {
     }
 }
 
-/// `TableModel` supplies logical row counts, unique durable row keys, cell text and sorting.
+/// `TableModel` supplies logical row counts, unique durable row keys, revision numbers, cell text
+/// and sorting.
 ///
-/// Every logical row must return a unique `u64` identifier from [`TableModel::row_key`].
+/// Every logical row must return a unique `u64` identifier from [`TableModel::row_key`]. Each key
+/// names one record for the table's life. A model that reuses an earlier key for a new record
+/// transfers existing selection and active state to the new record.
+///
+/// [`TableModel::revision`] must return a new value whenever rows are added or removed, when row
+/// order changes or when any row key changes. [`Table`] caches selection, active, anchor and
+/// proxy-row state per revision so unchanged events, layouts and publishes avoid scanning the
+/// model.
 pub trait TableModel {
     /// `rows` returns the total number of logical rows in the data source.
     fn rows(&self) -> usize;
+
+    /// `revision` returns a version number that must change whenever the model's rows, their order
+    /// or their keys change.
+    ///
+    /// [`Table`] reconciles selection, active and anchor references and selected accessibility
+    /// proxies only when this number changes. Keeping the number unchanged while the model stays
+    /// steady lets events, layouts and snapshot publishes stay O(1) in row count.
+    fn revision(&self) -> u64;
 
     /// `row_key` returns the unique durable record identifier for logical `row`.
     fn row_key(&self, row: usize) -> u64;

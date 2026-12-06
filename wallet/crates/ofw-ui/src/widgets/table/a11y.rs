@@ -13,6 +13,7 @@ const HEADER_ROW_NAME: &str = "Column headers";
 
 impl Table {
     pub(super) fn build_table_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
+        let _ = self.reconcile_model();
         self.window_origin.set(builder.origin());
         self.a11y_targets.borrow_mut().clear();
         let root_node = self.table_root_node(builder);

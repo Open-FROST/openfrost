@@ -456,6 +456,9 @@ impl ofw_ui::widgets::table::TableModel for SingleRowModel {
     fn rows(&self) -> usize {
         1
     }
+    fn revision(&self) -> u64 {
+        0
+    }
     fn row_key(&self, _row: usize) -> u64 {
         1
     }

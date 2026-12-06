@@ -208,12 +208,19 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 `paint_marks.rs`, `input.rs`, `nav.rs`, `a11y.rs`, `a11y_rows.rs` and `a11y_actions.rs`) implement
 `Table` over `TableModel`.
 
-- **Model and selection.** `TableModel::row_key` returns a unique durable `u64` key per row, and
-  `TableModel::row_for_key` maps a key back to its current row. `Table` stores selected rows as
-  keys and pairs the active and anchor rows with their keys. Insertions, removals and sorts keep
-  the selection on the same records, and `Table::selected_keys` returns the live selected keys.
-  Every event and layout revalidates those references and clamps navigation and `Shift` ranges to
-  the live row count.
+- **Model and selection.** `TableModel::row_key` returns a unique durable `u64` key per row,
+  `TableModel::row_for_key` maps a key back to its current row and `TableModel::revision` returns
+  a version number that changes whenever the model's rows, their order or their keys change. Each
+  key names one record for the table's life, and reusing an earlier key for a new record transfers
+  selection to the new record. `Table` caches its last reconciled revision together with live
+  selected keys, row indices, up to 64 selected accessibility proxy rows in row order and active
+  and anchor references. When the revision changes, the next event, layout, publish or selection
+  query reconciles once (up to 64 `row_for_key` calls, or one model scan above 64 selected keys)
+  and prunes removed keys before a later reinsertion can match them again. When the active key
+  disappears, the active row stays at the same clamped index so the focus mark shows the new row
+  before any `Enter`. When the revision stays unchanged, `Table::selected` and
+  `Table::selected_keys` run in O(selected) time with no model lookups, and publishing uses the
+  cached proxy rows without calling `row_for_key`.
 - **Layout and painting.** `Table` paints a sticky header row with a sort arrow and only the body
   rows inside the viewport clip. Header titles, cells and status text pass through `display_safe`
   and `ellipsize` inside device-pixel clips, with a 512-character paint cap. Sorts, text-scale
@@ -269,9 +276,9 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `tests/pointer_capture.rs` covers how a capture ends, at the release of its own button or the
   held button of a drag, at an explicit release, when the window loses focus or when a resize
   drops its widget.
-- `tests/table.rs`, `tests/table_selection.rs`, `tests/table_visual.rs` and `tests/table_resize.rs`
-  cover 10,000-row virtualization, hostile text isolation, key-based selection, active-row
-  visibility, focus and check marks and bounded cancelable resizing. `tests/table_keyboard.rs`,
-  `tests/table_a11y.rs` and `tests/table_scroll.rs` cover header Tab navigation, keyboard sorting
-  and resizing, `ScrollToRow`, row toggling, status rows, saturating `PageDown` and scroll
-  bubbling.
+- `tests/table.rs`, `tests/table_selection.rs`, `tests/table_revision.rs`, `tests/table_visual.rs`
+  and `tests/table_resize.rs` cover 10,000-row virtualization, hostile text isolation, key-based
+  selection, revision-cached O(1) reconciliation, active-row visibility, focus and check marks and
+  bounded cancelable resizing. `tests/table_keyboard.rs`, `tests/table_a11y.rs` and
+  `tests/table_scroll.rs` cover header Tab navigation, keyboard sorting and resizing,
+  `ScrollToRow`, row toggling, status rows, saturating `PageDown` and scroll bubbling.

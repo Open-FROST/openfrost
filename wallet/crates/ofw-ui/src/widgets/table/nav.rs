@@ -129,11 +129,9 @@ impl Table {
     }
 
     fn select_all_rows(&mut self, cx: &mut EventCx) -> Handled {
-        let total = self.model.rows();
-        if total == 0 {
+        if !self.select_all_live() {
             return Handled::No;
         }
-        self.selected = (0..total).map(|row| self.model.row_key(row)).collect();
         cx.request_redraw();
         Handled::Yes
     }
@@ -176,7 +174,7 @@ impl Table {
         }
         let last = total - 1;
         let page = ((self.body_height() / self.row_height).floor() as usize).max(1);
-        let cur = self.active.map(|r| r.row.min(last));
+        let cur = self.resolved_active_row();
         match (key, cmd) {
             (Key::Home, false) | (Key::Up, true) => Some(0),
             (Key::End, false) | (Key::Down, true) => Some(last),

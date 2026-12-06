@@ -1,46 +1,183 @@
-//! This module manages durable-key selection state and active and anchor row references.
+//! This module caches durable-key selection, active and anchor row references and selected
+//! accessibility proxy rows per [`super::TableModel::revision`].
 
-use std::collections::BTreeSet;
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::model::RowRef;
+use super::model::{RowRef, TableModel};
 use super::Table;
 
+pub(super) const MAX_SELECTED_PROXIES: usize = 64;
 const LINEAR_SCAN_THRESHOLD: usize = 64;
+
+pub(super) struct SelectionState {
+    reconciled_rev: u64,
+    selected: BTreeMap<u64, usize>,
+    selected_rows: BTreeSet<usize>,
+    selected_proxies: Vec<usize>,
+    active: Option<RowRef>,
+    anchor: Option<RowRef>,
+}
+
+impl SelectionState {
+    pub(super) fn new(model: &dyn TableModel) -> SelectionState {
+        let active = (model.rows() > 0).then(|| RowRef {
+            row: 0,
+            key: model.row_key(0),
+        });
+        SelectionState {
+            reconciled_rev: model.revision(),
+            selected: BTreeMap::new(),
+            selected_rows: BTreeSet::new(),
+            selected_proxies: Vec::new(),
+            active,
+            anchor: None,
+        }
+    }
+
+    fn clear_all(&mut self) {
+        self.selected.clear();
+        self.selected_rows.clear();
+        self.selected_proxies.clear();
+        self.active = None;
+        self.anchor = None;
+    }
+
+    fn refresh_proxies(&mut self) {
+        self.selected_proxies.clear();
+        let rows = self.selected_rows.iter().take(MAX_SELECTED_PROXIES);
+        self.selected_proxies.extend(rows.copied());
+    }
+
+    fn insert_row(&mut self, key: u64, row: usize) {
+        if let Some(old_row) = self.selected.insert(key, row) {
+            self.selected_rows.remove(&old_row);
+        }
+        self.selected_rows.insert(row);
+    }
+}
 
 impl Table {
     /// `selected` returns the currently selected zero-based row indices in ascending order.
+    ///
+    /// When the model revision is unchanged, this call takes O(selected) time with no model
+    /// lookups. When the revision changed, it first reconciles once using up to 64
+    /// [`TableModel::row_for_key`] calls or one scan of the model above 64 selected keys.
     pub fn selected(&self) -> Vec<usize> {
-        if self.selected.is_empty() || self.model.rows() == 0 {
-            return Vec::new();
-        }
-        if self.selected.len() <= LINEAR_SCAN_THRESHOLD {
-            let mut rows: Vec<usize> = self
-                .selected
-                .iter()
-                .filter_map(|&key| self.model.row_for_key(key))
-                .filter(|&row| row < self.model.rows())
-                .collect();
-            rows.sort_unstable();
-            rows.dedup();
-            return rows;
-        }
-        self.scan_selected_rows().0
+        let _ = self.reconcile_model();
+        self.selection
+            .borrow()
+            .selected_rows
+            .iter()
+            .copied()
+            .collect()
     }
 
-    /// `selected_keys` returns the durable row keys currently selected in the model.
+    /// `selected_keys` returns the live durable row keys currently selected in the model.
+    ///
+    /// When the model revision is unchanged, this call takes O(selected) time with no model
+    /// lookups. When the revision changed, it first reconciles once.
     pub fn selected_keys(&self) -> Vec<u64> {
-        if self.selected.is_empty() || self.model.rows() == 0 {
-            return Vec::new();
+        let _ = self.reconcile_model();
+        self.selection.borrow().selected.keys().copied().collect()
+    }
+
+    pub(super) fn reconcile_model(&self) -> bool {
+        let rev = self.model.revision();
+        if self.selection.borrow().reconciled_rev == rev {
+            return false;
         }
-        if self.selected.len() <= LINEAR_SCAN_THRESHOLD {
-            return self
-                .selected
-                .iter()
-                .copied()
-                .filter(|&key| self.model.row_for_key(key).is_some())
-                .collect();
+        let mut state = self.selection.borrow_mut();
+        state.reconciled_rev = rev;
+        let total = self.model.rows();
+        if total == 0 {
+            state.clear_all();
+            return true;
         }
-        self.scan_selected_rows().1.into_iter().collect()
+        self.reconcile_selected_entries(&mut state, total);
+        self.reconcile_active_and_anchor(&mut state, total);
+        true
+    }
+
+    fn reconcile_selected_entries(&self, state: &mut SelectionState, total: usize) {
+        if state.selected.is_empty() {
+            state.selected_rows.clear();
+            state.selected_proxies.clear();
+            return;
+        }
+        let (live_selected, live_rows) = if state.selected.len() <= LINEAR_SCAN_THRESHOLD {
+            self.reconcile_selected_indexed(&state.selected, total)
+        } else {
+            self.reconcile_selected_scan(&state.selected, total)
+        };
+        state.selected = live_selected;
+        state.selected_rows = live_rows;
+        state.refresh_proxies();
+    }
+
+    fn reconcile_selected_indexed(
+        &self,
+        prev: &BTreeMap<u64, usize>,
+        total: usize,
+    ) -> (BTreeMap<u64, usize>, BTreeSet<usize>) {
+        let mut live_selected = BTreeMap::new();
+        let mut live_rows = BTreeSet::new();
+        for &key in prev.keys() {
+            if let Some(row) = self.model.row_for_key(key).filter(|&r| r < total) {
+                live_selected.insert(key, row);
+                live_rows.insert(row);
+            }
+        }
+        (live_selected, live_rows)
+    }
+
+    fn reconcile_selected_scan(
+        &self,
+        prev: &BTreeMap<u64, usize>,
+        total: usize,
+    ) -> (BTreeMap<u64, usize>, BTreeSet<usize>) {
+        let mut live_selected = BTreeMap::new();
+        let mut live_rows = BTreeSet::new();
+        for row in 0..total {
+            let key = self.model.row_key(row);
+            if prev.contains_key(&key) && !live_selected.contains_key(&key) {
+                live_selected.insert(key, row);
+                live_rows.insert(row);
+            }
+        }
+        (live_selected, live_rows)
+    }
+
+    fn reconcile_active_and_anchor(&self, state: &mut SelectionState, total: usize) {
+        state.anchor = state
+            .anchor
+            .and_then(|rr| self.resolve_row_ref(rr, &state.selected, total));
+        // When the active key disappears, keep the active row at the clamped index so the focus
+        // mark shows the replacement row before any activation key runs.
+        state.active = match state.active {
+            Some(prev) => self
+                .resolve_row_ref(prev, &state.selected, total)
+                .or_else(|| self.row_ref_at(prev.row.min(total - 1))),
+            None => self.row_ref_at(0),
+        };
+    }
+
+    fn resolve_row_ref(
+        &self,
+        rr: RowRef,
+        selected: &BTreeMap<u64, usize>,
+        total: usize,
+    ) -> Option<RowRef> {
+        if rr.row < total && self.model.row_key(rr.row) == rr.key {
+            return Some(rr);
+        }
+        if let Some(&row) = selected.get(&rr.key).filter(|&&r| r < total) {
+            return Some(RowRef { row, key: rr.key });
+        }
+        self.model
+            .row_for_key(rr.key)
+            .filter(|&row| row < total)
+            .map(|row| RowRef { row, key: rr.key })
     }
 
     pub(super) fn row_ref_at(&self, row: usize) -> Option<RowRef> {
@@ -50,15 +187,12 @@ impl Table {
         })
     }
 
-    pub(super) fn resolve_row_ref(&self, rr: RowRef) -> Option<RowRef> {
-        let total = self.model.rows();
-        if rr.row < total && self.model.row_key(rr.row) == rr.key {
-            return Some(rr);
-        }
-        self.model
-            .row_for_key(rr.key)
-            .filter(|&row| row < total)
-            .map(|row| RowRef { row, key: rr.key })
+    pub(super) fn is_key_selected(&self, key: u64) -> bool {
+        self.selection.borrow().selected.contains_key(&key)
+    }
+
+    pub(super) fn selected_proxies(&self) -> Vec<usize> {
+        self.selection.borrow().selected_proxies.clone()
     }
 
     pub(super) fn resolved_active_row(&self) -> Option<usize> {
@@ -66,67 +200,48 @@ impl Table {
         if total == 0 {
             return None;
         }
-        match self.active {
-            Some(prev) => Some(
-                self.resolve_row_ref(prev)
-                    .map_or_else(|| prev.row.min(total - 1), |rr| rr.row),
-            ),
-            None => Some(0),
-        }
+        let active = self.selection.borrow().active;
+        Some(active.map_or(0, |rr| rr.row.min(total - 1)))
     }
 
-    pub(super) fn sync_row_refs(&mut self) {
-        let total = self.model.rows();
-        self.anchor = self.anchor.and_then(|rr| self.resolve_row_ref(rr));
-        if total == 0 {
-            self.active = None;
-            return;
-        }
-        self.active = match self.active {
-            Some(prev) => self.resolve_row_ref(prev).or_else(|| {
-                let row = prev.row.min(total - 1);
-                Some(RowRef {
-                    row,
-                    key: self.model.row_key(row),
-                })
-            }),
-            None => self.row_ref_at(0),
-        };
+    pub(super) fn set_active_row(&mut self, row: usize) {
+        self.selection.borrow_mut().active = self.row_ref_at(row);
     }
 
     pub(super) fn select_only(&mut self, row: usize) {
         let Some(rr) = self.row_ref_at(row) else {
             return;
         };
-        self.selected.clear();
-        self.selected.insert(rr.key);
-        self.active = Some(rr);
-        self.anchor = Some(rr);
+        let mut state = self.selection.borrow_mut();
+        state.selected.clear();
+        state.selected_rows.clear();
+        state.insert_row(rr.key, rr.row);
+        state.refresh_proxies();
+        state.active = Some(rr);
+        state.anchor = Some(rr);
     }
 
     pub(super) fn toggle_row_selection(&mut self, row: usize) {
         let Some(rr) = self.row_ref_at(row) else {
             return;
         };
-        if self.selected.remove(&rr.key) {
-            if self.anchor.is_some_and(|a| a.key == rr.key) {
-                self.anchor = self.last_selected_row_ref();
+        let mut state = self.selection.borrow_mut();
+        if let Some(old_row) = state.selected.remove(&rr.key) {
+            state.selected_rows.remove(&old_row);
+            if state.anchor.is_some_and(|a| a.key == rr.key) {
+                state.anchor = state
+                    .selected_rows
+                    .iter()
+                    .next_back()
+                    .copied()
+                    .and_then(|r| self.row_ref_at(r));
             }
         } else {
-            self.selected.insert(rr.key);
-            self.anchor = Some(rr);
+            state.insert_row(rr.key, rr.row);
+            state.anchor = Some(rr);
         }
-        self.active = Some(rr);
-    }
-
-    fn last_selected_row_ref(&self) -> Option<RowRef> {
-        let total = self.model.rows();
-        self.selected.iter().rev().find_map(|&key| {
-            self.model
-                .row_for_key(key)
-                .filter(|&row| row < total)
-                .map(|row| RowRef { row, key })
-        })
+        state.active = Some(rr);
+        state.refresh_proxies();
     }
 
     pub(super) fn extend_selection_to(&mut self, row: usize, additive: bool) {
@@ -136,46 +251,43 @@ impl Table {
         }
         let last = total - 1;
         let target = row.min(last);
-        let anchor_row = self
-            .anchor
-            .or(self.active)
-            .map_or(target, |r| r.row)
-            .min(last);
-        self.anchor = self.row_ref_at(anchor_row);
+        let anchor_row = self.current_anchor_row(target, last);
+        let (anchor_ref, active_ref) = (self.row_ref_at(anchor_row), self.row_ref_at(target));
+        let mut state = self.selection.borrow_mut();
         if !additive {
-            self.selected.clear();
+            state.selected.clear();
+            state.selected_rows.clear();
         }
         for idx in anchor_row.min(target)..=anchor_row.max(target) {
-            self.selected.insert(self.model.row_key(idx));
+            state.insert_row(self.model.row_key(idx), idx);
         }
-        self.active = self.row_ref_at(target);
+        state.anchor = anchor_ref;
+        state.active = active_ref;
+        state.refresh_proxies();
     }
 
-    pub(super) fn prune_selected(&mut self) {
-        if self.selected.is_empty() {
-            return;
-        }
-        if self.model.rows() == 0 {
-            self.selected.clear();
-            return;
-        }
-        if self.selected.len() <= LINEAR_SCAN_THRESHOLD {
-            self.selected
-                .retain(|&key| self.model.row_for_key(key).is_some());
-        } else {
-            self.selected = self.scan_selected_rows().1;
-        }
+    fn current_anchor_row(&self, fallback: usize, last: usize) -> usize {
+        let state = self.selection.borrow();
+        let row = state.anchor.or(state.active).map_or(fallback, |r| r.row);
+        row.min(last)
     }
 
-    fn scan_selected_rows(&self) -> (Vec<usize>, BTreeSet<u64>) {
-        let mut rows = Vec::new();
-        let mut live_keys = BTreeSet::new();
-        for row in 0..self.model.rows() {
+    pub(super) fn select_all_live(&mut self) -> bool {
+        let total = self.model.rows();
+        if total == 0 {
+            return false;
+        }
+        let mut state = self.selection.borrow_mut();
+        state.selected.clear();
+        state.selected_rows.clear();
+        for row in 0..total {
             let key = self.model.row_key(row);
-            if self.selected.contains(&key) && live_keys.insert(key) {
-                rows.push(row);
+            if let Entry::Vacant(slot) = state.selected.entry(key) {
+                slot.insert(row);
+                state.selected_rows.insert(row);
             }
         }
-        (rows, live_keys)
+        state.refresh_proxies();
+        true
     }
 }

@@ -19,6 +19,7 @@ const CHECK_TEXT_RESERVE: f32 = 10.0;
 
 impl Table {
     pub(super) fn paint_table(&self, cx: &mut PaintCx) {
+        let _ = self.reconcile_model();
         if self.size.is_empty() {
             return;
         }
@@ -93,7 +94,7 @@ impl Table {
         let row_y = self.header_height
             + (f64::from(self.row_height) * row as f64 - f64::from(self.scroll_y)) as f32;
         let row_rect = Rect::new(0.0, row_y, self.size.w, self.row_height);
-        let selected = self.selected.contains(&self.model.row_key(row));
+        let selected = self.is_key_selected(self.model.row_key(row));
         paint_row_background(cx, row_rect, row, selected);
         if selected {
             self.paint_row_check_mark(cx, row_rect);

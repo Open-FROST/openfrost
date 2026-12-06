@@ -14,17 +14,17 @@ mod paint_marks;
 mod selection;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use ofw_font::display_safe;
 
 use self::a11y_actions::A11yTarget;
 use self::input::ResizeDrag;
-use self::model::RowRef;
 pub use self::model::{
     Align, Column, TableModel, KEYBOARD_RESIZE_STEP, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH,
 };
+use self::selection::SelectionState;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId, SortDirection};
 use crate::event::{Event, Handled};
 use crate::geometry::{non_neg, Point, Size};
@@ -51,9 +51,7 @@ pub struct Table {
     active_header: usize,
     model: Box<dyn TableModel>,
     sort: Option<(usize, SortDirection)>,
-    selected: BTreeSet<u64>,
-    active: Option<RowRef>,
-    anchor: Option<RowRef>,
+    selection: RefCell<SelectionState>,
     scroll_y: f32,
     preserve_scroll_once: bool,
     size: Size,
@@ -70,10 +68,7 @@ pub struct Table {
 impl Table {
     /// `new` constructs a table over `columns` and `model`.
     pub fn new(columns: Vec<Column>, model: Box<dyn TableModel>) -> Table {
-        let active = (model.rows() > 0).then(|| RowRef {
-            row: 0,
-            key: model.row_key(0),
-        });
+        let selection = SelectionState::new(model.as_ref());
         Table {
             id: NodeId::next(),
             header_row_id: NodeId::next(),
@@ -83,9 +78,7 @@ impl Table {
             active_header: 0,
             model,
             sort: None,
-            selected: BTreeSet::new(),
-            active,
-            anchor: None,
+            selection: RefCell::new(selection),
             scroll_y: 0.0,
             preserve_scroll_once: false,
             size: Size::ZERO,
@@ -211,8 +204,7 @@ impl Table {
     }
 
     fn reconcile_bounds(&mut self) {
-        self.sync_row_refs();
-        self.prune_selected();
+        let _ = self.reconcile_model();
         self.scroll_y = non_neg(self.scroll_y).min(self.max_scroll_y());
     }
 }
