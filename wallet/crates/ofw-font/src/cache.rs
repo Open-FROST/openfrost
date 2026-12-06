@@ -88,8 +88,8 @@ impl GlyphCache {
 
 /// `draw_printable_ascii` draws the glyph of each byte of [`PRINTABLE_ASCII`] in order, at `px`
 /// pixels to the em. It takes no text, so its masks depend only on `font` and `px`. A mask keeps
-/// its coverage in a `Vec` that nothing wipes, so this function is the secret path's only source of
-/// masks, and its caller passes a public font and a size that doesn't depend on a secret.
+/// its coverage in an unwiped `Vec`, so only this function builds masks for the secret path. The
+/// caller must pass a public font and a size that doesn't depend on a secret.
 pub(crate) fn draw_printable_ascii(font: &Font, px: f32) -> Box<[Glyph]> {
     let glyph = |byte: u8| draw_glyph(font, font.glyph(char::from(byte)), px);
     PRINTABLE_ASCII.map(glyph).collect()

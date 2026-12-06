@@ -76,8 +76,9 @@
 //!   the curve's bend, `|p0 − 2c + p1|`, stays within 2^20 pixels, which holds for any curve on
 //!   a screen. A curve bent further strays further.
 //! - **Numbers.** A NaN or an infinity in a rectangle, a border width, a radius or a path point
-//!   draws nothing. Path coordinates keep their precision up to about 10^12 pixels. Further out,
-//!   edges near the canvas can land a pixel or more off, but nothing draws outside the clip.
+//!   draws nothing. A [`Path`] stores coordinates in `f32`, which keeps whole-pixel precision up to
+//!   2^24 pixels. Further out, coordinates lose whole pixels and edges near the canvas can drift,
+//!   while nothing draws outside the clip.
 //!
 //! # PNG
 //!

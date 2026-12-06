@@ -27,8 +27,9 @@ const LAST: u8 = *PRINTABLE_ASCII.end();
 /// 20 ms.
 pub const MAX_SECRET_PX: f32 = 512.0;
 
-/// This is the most bytes that one [`SecretRun`] holds. Twenty-four backup words with a space
-/// between each pair take at most 215 bytes.
+/// This is the most input bytes that one [`SecretRun`] accepts. A full run holds `1024 × 5 + 4`
+/// bytes in its [`Secret`], five per glyph plus four for its width. Twenty-four backup words with
+/// a space between each pair take at most 215 bytes.
 pub const MAX_SECRET_BYTES: usize = 1024;
 
 /// Each glyph of a run takes one byte for its place in the alphabet and one `f32` for its pen
@@ -107,9 +108,9 @@ impl<'a> SecretGlyphCache<'a> {
     ///
     /// # Errors
     ///
-    /// It gives [`SecretTextError::TooLong`] for text over [`MAX_SECRET_BYTES`] bytes, and
-    /// [`SecretTextError::OutsideAlphabet`] for a byte outside printable ASCII, such as a control
-    /// character or any byte of a character beyond ASCII.
+    /// It gives [`SecretTextError::TooLong`] for text over [`MAX_SECRET_BYTES`] bytes. A byte
+    /// outside printable ASCII gives [`SecretTextError::OutsideAlphabet`], including control
+    /// characters and any byte beyond ASCII.
     pub fn layout(&self, text: &Secret) -> Result<SecretRun<'_>, SecretTextError> {
         let text = text.as_bytes();
         if text.len() > MAX_SECRET_BYTES {
@@ -166,6 +167,9 @@ pub struct SecretRun<'c> {
 impl SecretRun<'_> {
     /// `width` gives the run's advance width in pixels, the width of the same text from
     /// [`layout_line`](crate::layout_line).
+    ///
+    /// This width depends on the secret text, so callers must keep the width out of plain
+    /// geometry, logs and errors.
     pub fn width(&self) -> f32 {
         let bytes = self.bytes.as_bytes();
         read_f32(&bytes[bytes.len() - WIDTH..])
@@ -198,8 +202,8 @@ impl SecretRun<'_> {
     /// surface.wipe();
     /// ```
     ///
-    /// A [`Canvas`](ofw_raster::Canvas) keeps its pixels in a buffer that can be cloned and is
-    /// freed without a wipe, so a run can't draw into a canvas.
+    /// A [`Canvas`](ofw_raster::Canvas) keeps its pixels in a plain buffer that callers can clone
+    /// and drop without a wipe. A run therefore can't draw into a canvas.
     ///
     /// ```compile_fail
     /// use ofw_font::{Font, SecretGlyphCache, REGULAR};
@@ -230,8 +234,8 @@ impl SecretRun<'_> {
     }
 }
 
-/// In the unit tests, a drop records the run and arms the drop hook of the `Secret`, whose own
-/// drop runs next and wipes the run.
+/// In unit tests, dropping `SecretRun` watches its `Secret`. The `Secret`'s own drop runs next
+/// and wipes the run.
 #[cfg(test)]
 impl Drop for SecretRun<'_> {
     fn drop(&mut self) {

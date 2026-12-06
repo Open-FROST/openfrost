@@ -182,19 +182,20 @@ and the wallet's secure text field will draw through the same path.
   per-glyph outline builders and types (`outline`, `decode`, `to_path`, `Outline` and `Path`). The
   scan checks direct names only, so a review still has to catch an indirect copy.
 - **Run.** `SecretGlyphCache::layout` places each byte with the same pen as `layout_line`, so the
-  positions and the width agree to the bit. A `SecretRun` keeps each glyph's place in the
-  alphabet and its pen position, then the line's width, in a `Secret` sized for the text before
-  the first glyph is placed. Dropping the run wipes those bytes. A refused text drops its run at
-  the refusal, so the glyphs placed before the bad byte are wiped too. A run holds at most 1,024
-  bytes of text.
+  positions and the width agree to the bit. A `SecretRun` allocates its `Secret` before placing
+  the first glyph. That buffer stores each glyph's alphabet index and pen position, followed by
+  the line's width. Dropping the run wipes those bytes. A refused text drops its run at the
+  refusal, wiping every glyph placed before the bad byte. A run accepts at most 1,024 input bytes,
+  which takes up to `1024 × 5 + 4` bytes in its `Secret`.
 - **Drawing.** `SecretRun::draw` draws only into an `ofw_raster::Surface`, such as one over a
   locked Android bitmap. The pixels are secret too, and the surface's owner wipes them after
-  use. A `Canvas` keeps its pixels in a buffer that can be cloned and is freed without a wipe, so
-  the type of `draw` excludes a canvas. Each glyph lands on the whole pixel nearest its pen
-  position, and drawing allocates nothing. A start position that isn't finite draws nothing.
+  use. A `Canvas` keeps its pixels in a plain buffer that callers can clone and drop without a
+  wipe. The type of `draw` therefore excludes a canvas. Each glyph lands on the whole pixel
+  nearest its pen position, and drawing allocates nothing. A start position that isn't finite
+  draws nothing.
 - **Redaction.** `SecretRun` has no `Clone`, and its `Debug` prints `SecretRun(..)`.
   `SecretTextError` names the rule that failed and holds no part of the text.
-- **Limits.** Layout reads cmap and kerning tables at offsets that depend on the text, and the pen
+- **Limits.** Layout reads cmap and kerning tables at offsets that depend on the text. The pen
   keeps the last glyph and its position on the stack. Volatile wipes don't reach copies in
   registers or stack frames.
 

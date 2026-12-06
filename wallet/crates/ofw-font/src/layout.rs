@@ -31,6 +31,7 @@ pub struct Line {
 /// `Pen` moves along a line a character at a time, and kerns each glyph against the previous
 /// glyph. Plain text and secret text both place glyphs with a pen, so both put each glyph in the
 /// same place. `Pen` stays out of `Copy` because the secret path holds a pen over secret text.
+/// Only the plain path clones a pen, and a pen lives only in stack slots.
 #[derive(Clone)]
 pub(crate) struct Pen<'f, 'a> {
     font: &'f Font<'a>,

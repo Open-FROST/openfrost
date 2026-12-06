@@ -105,9 +105,9 @@ impl<'a> Surface<'a> {
     /// # Errors
     ///
     /// It gives [`SurfaceError::Size`] for a zero side, a side over [`crate::MAX_SIDE`] or an
-    /// area over [`crate::MAX_PIXELS`], then [`SurfaceError::Stride`] for a stride shorter than
-    /// `width × 4`, then [`SurfaceError::Length`] when `pixels` doesn't hold exactly
-    /// `stride × height` bytes.
+    /// area over [`crate::MAX_PIXELS`]. It next gives [`SurfaceError::Stride`] for a stride
+    /// shorter than `width × 4`. Last, it gives [`SurfaceError::Length`] when `pixels` doesn't
+    /// hold exactly `stride × height` bytes.
     pub fn new(pixels: &'a mut [u8], layout: PixelLayout) -> Result<Surface<'a>, SurfaceError> {
         pixel_count(layout.width, layout.height).ok_or(SurfaceError::Size)?;
         let stride = layout.stride as usize;

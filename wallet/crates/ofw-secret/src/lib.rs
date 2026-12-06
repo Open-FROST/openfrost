@@ -162,7 +162,8 @@ impl Secret {
         }
     }
 
-    /// `from_bytes` allocates a buffer sized to `bytes` and copies `bytes` into the buffer.
+    /// `from_bytes` allocates a buffer sized to `bytes` and copies `bytes` into the buffer. A
+    /// caller who passes secret bytes must wipe the source, or lend the bytes from a [`Secret`].
     ///
     /// # Panics
     ///
@@ -175,8 +176,13 @@ impl Secret {
         secret
     }
 
-    /// `zeroed` allocates a buffer that holds `len` zero bytes and has no room for more, for a
-    /// caller that writes its bytes in place through [`Secret::as_mut_bytes`].
+    /// `zeroed` allocates a buffer that holds `len` zero bytes and has no room for more. Callers
+    /// write its bytes in place through [`Secret::as_mut_bytes`].
+    ///
+    /// # Panics
+    ///
+    /// `zeroed` panics with a fixed message when the allocation fails or `len` exceeds what the
+    /// allocator accepts, like [`Secret::with_capacity`]. The panic message holds no byte count.
     pub fn zeroed(len: usize) -> Self {
         let mut secret = Self::with_capacity(len);
         secret.len = len;
@@ -195,7 +201,8 @@ impl Secret {
     }
 
     /// `push_bytes` appends `bytes`, or gives [`CapacityError`] without writing any byte when the
-    /// remaining capacity is smaller than `bytes`.
+    /// remaining capacity is smaller than `bytes`. A caller who passes secret bytes must wipe the
+    /// source, or lend the bytes from a [`Secret`].
     pub fn push_bytes(&mut self, bytes: &[u8]) -> Result<(), CapacityError> {
         let end = self.len.checked_add(bytes.len()).ok_or(CapacityError)?;
         if end > self.bytes.len() {
@@ -244,8 +251,8 @@ impl Secret {
     }
 
     /// `record_on_drop` asks the drop of this `Secret` to put a [`DropSnapshot`] of the wiped
-    /// buffer in the hook it gives. A test calls it just before the drop, and reads the hook when
-    /// the drop ends.
+    /// buffer in the hook it gives. A test calls `record_on_drop` before the drop, and reads the
+    /// hook when the drop ends.
     ///
     /// It exists in this crate's tests, and with the `drop-hook` feature, which only tests
     /// enable. The snapshot copies the buffer after the wipe, so a working wipe gives only zeros.
@@ -563,16 +570,19 @@ mod tests {
     }
 
     #[test]
-    fn with_capacity_panics_with_a_fixed_message_on_overflow() {
-        let payload = catch_unwind(|| {
-            let _ = Secret::with_capacity(usize::MAX);
-        })
-        .expect_err("overflowing capacity panics");
-        let message = payload
-            .downcast_ref::<&str>()
-            .copied()
-            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-            .expect("panic payload is text");
-        assert_eq!(message, ALLOC_PANIC);
+    fn with_capacity_and_zeroed_panic_with_a_fixed_message_on_overflow() {
+        let cases: [fn(usize) -> Secret; 2] = [Secret::with_capacity, Secret::zeroed];
+        for make in cases {
+            let payload = catch_unwind(|| {
+                let _ = make(usize::MAX);
+            })
+            .expect_err("overflowing capacity panics");
+            let message = payload
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                .expect("panic payload is text");
+            assert_eq!(message, ALLOC_PANIC);
+        }
     }
 }

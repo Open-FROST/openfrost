@@ -1,6 +1,6 @@
-//! This module keeps a fill's accumulation cells in an `ofw_secret::Secret`, so the drop of the
-//! `Secret` wipes the coverage of a shape when the fill ends, on every way out of the fill, a panic
-//! included. That drop is the only wipe, so a buffer of up to 256 MiB is wiped once.
+//! This module keeps a fill's accumulation cells in an `ofw_secret::Secret`. When the fill ends,
+//! the `Secret`'s drop wipes the coverage on every exit path, including a panic. The drop runs
+//! once, so even a 256 MiB buffer takes one wipe.
 
 use ofw_secret::Secret;
 
@@ -44,8 +44,8 @@ impl Cells {
     }
 }
 
-/// In the unit tests, a drop records the cells and arms the drop hook of the `Secret`, whose own
-/// drop runs next and wipes the cells.
+/// In unit tests, dropping `Cells` watches its `Secret`. The `Secret`'s own drop runs next and
+/// wipes the cells.
 #[cfg(test)]
 impl Drop for Cells {
     fn drop(&mut self) {

@@ -25,10 +25,9 @@ const FULL_WEIGHT: u32 = 255 * 255;
 /// fn f(_: &dyn ofw_raster::Pixels) {}
 /// ```
 ///
-/// Code outside the crate can't reach a target's pixels through a `Target` bound either, so it
-/// can't write past the clip or into a surface's padding. Each pixel call takes a private `Spot`
-/// position rather than raw coordinates. Neither naming `Spot` nor passing raw coordinates
-/// compiles outside this crate.
+/// Outside code can't reach a target's pixels through a `Target` bound. That stops writes past the
+/// clip or into a surface's padding. Each pixel call takes a private `Spot` position rather than
+/// raw coordinates. Neither naming `Spot` nor passing raw coordinates compiles outside this crate.
 ///
 /// ```compile_fail
 /// fn f(_: ofw_raster::Spot) {}
@@ -97,7 +96,7 @@ pub trait Pixels {
 ///
 /// With the weight `w = alpha × coverage` out of 255 × 255, each premultiplied channel becomes
 /// `(c × w + d × (255² − w)) / 255²`. One rounding at the end keeps every channel within half a
-/// level of the exact blend, where rounding after each multiplication could drift by two levels.
+/// level of the exact blend. Rounding after each multiplication could drift by two levels.
 fn over(dest: u32, color: Color, coverage: u8) -> u32 {
     let weight = u32::from(color.a) * u32::from(coverage);
     let keep = FULL_WEIGHT - weight;

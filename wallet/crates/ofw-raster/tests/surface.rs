@@ -1,5 +1,5 @@
-//! These tests draw into a borrowed surface and check it against a canvas, in both pixel formats
-//! and with odd strides, and check what the surface refuses.
+//! These tests draw into a borrowed surface and check the pixels against a canvas in both
+//! formats and with odd strides. They also check what a surface refuses.
 
 #![forbid(unsafe_code)]
 

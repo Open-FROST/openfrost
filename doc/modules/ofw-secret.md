@@ -84,9 +84,9 @@ encoder returns holds the word built from each group of three input bytes. The c
 keep that word in a register or a stack slot, which nothing wipes.
 
 A buffer's capacity is the secret's length in most uses. On a failed allocation,
-`try_with_capacity` returns `CapacityError` while `with_capacity` and `from_bytes` panic with a
-fixed message. No error or panic reports the size. A heap trace still shows a secret's length,
-though never its bytes.
+`try_with_capacity` returns `CapacityError` while `with_capacity`, `from_bytes` and `zeroed` panic
+with a fixed message. No error or panic reports the size. A heap trace still shows a secret's
+length, though never its bytes.
 
 ## Tests
 

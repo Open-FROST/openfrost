@@ -56,8 +56,8 @@ fn decode(format: PixelFormat, bytes: &[u8]) -> u32 {
     }
 }
 
-/// `secret` draws `text` through the secret path on a surface laid out as `layout`, with its
-/// padding bytes set to [`PADDING`], and gives the surface's bytes.
+/// `secret` draws `text` through the secret path on a surface with `layout` and [`PADDING`]
+/// padding bytes. It returns the surface's bytes.
 fn secret(cache: &SecretGlyphCache, text: &[u8], layout: PixelLayout) -> Vec<u8> {
     let mut bytes = vec![PADDING; (layout.stride * layout.height) as usize];
     let mut surface = Surface::new(&mut bytes, layout).unwrap();
