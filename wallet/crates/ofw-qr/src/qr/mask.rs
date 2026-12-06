@@ -102,7 +102,8 @@ fn penalty_rule_2(size: usize, modules: &[bool]) -> u32 {
 fn is_light_range(line: &[bool], start: isize, end: isize) -> bool {
     let lo = start.max(0) as usize;
     let hi = (end.max(0) as usize).min(line.len());
-    // Out-of-bounds indices sit in the light quiet zone, matching ZXing's MaskUtil rule 3.
+    // ISO/IEC 18004 treats the quiet zone outside the symbol as light, matching Nayuki's
+    // generator and qrcode-rust. Pinned ZXing revision f9e9b43 differs at symbol edges.
     line.get(lo..hi).is_none_or(|slice| !slice.contains(&true))
 }
 
