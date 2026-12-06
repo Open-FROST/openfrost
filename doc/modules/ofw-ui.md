@@ -234,9 +234,10 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
 
 `render.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`) and
 `PaintCx`. `app.rs`, `app_capture.rs`, `app_publish.rs`, `app_state.rs`, `app_a11y.rs`,
-`app_queues.rs`, `app_secure.rs`, `app_dispatch.rs` and `viewport.rs` implement `App`. `App` is
-the retained-mode core that owns the root widget, viewport size, display scale, focus state,
-`GlyphCache`, `Canvas` and published `A11ySnapshot`.
+`app_queues.rs`, `app_secure.rs`, `app_dispatch.rs`, `app_keyboard.rs` and `viewport.rs` implement
+`App`. `app_dispatch.rs` routes pointer events, and `app_keyboard.rs` routes keyboard events and
+targeted deliveries. `App` is the retained-mode core that owns the root widget, viewport size,
+display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 
 - `App::resize` clamps oversized logical bounds to the rasterizer's pixel limits, updates logical
   bounds and reallocates the pixel buffer at `size * scale`, then re-lays out the widget tree and
