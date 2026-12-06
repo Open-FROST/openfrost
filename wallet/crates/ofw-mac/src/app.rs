@@ -7,7 +7,7 @@ use ofw_ui::{App, Cursor, Event, Handled, Point, Size};
 use crate::app_delegate::create_app_delegate;
 pub use crate::app_host::{deliver_to_node, handle_context_menu_command, handle_menu_bar_command};
 use crate::cg::PixelFrame;
-use crate::effects::{is_secure_focus, track_right_down};
+use crate::effects::{is_secure_focus, track_right_down, EffectBatch};
 use crate::events::{drain_a11y_destroyed, initial_window_size, viewport_resize};
 use crate::objc::{class, sel, send_id_0, send_void_0, AutoreleasePool, Id, OwnedObj, YES};
 use crate::objc_msg::{send_bool_0, send_bool_1_isize, send_void_1_bool, send_void_1_id};
@@ -189,9 +189,12 @@ pub fn dispatch_event(ev: Event) -> Handled {
             return None;
         }
         track_right_down(&mut state.right_down, &ev);
+        let sec_before = is_secure_focus(&state.app.a11y_snapshot());
         let (handled, mut effects) = state.app.handle_event(ev);
         let (sec_step, discard) = state.sync_focus_state(&mut effects);
-        Some((handled, effects, sec_step, discard))
+        let sec_after = is_secure_focus(&state.app.a11y_snapshot());
+        let batch = EffectBatch::new(sec_before || sec_after, effects);
+        Some((handled, batch, sec_step, discard))
     })
     .flatten();
     crate::app_host::finish_host_step(step)
@@ -207,14 +210,20 @@ pub fn sync_viewport() {
         if state.app.size() == size && state.app.scale() == factor {
             return None;
         }
+        let sec_before = is_secure_focus(&state.app.a11y_snapshot());
         state.app.resize(size, factor);
         let mut effects = Vec::new();
         let (sec, disc) = state.sync_focus_state(&mut effects);
-        Some((effects, sec, disc))
+        let sec_after = is_secure_focus(&state.app.a11y_snapshot());
+        Some((
+            EffectBatch::new(sec_before || sec_after, effects),
+            sec,
+            disc,
+        ))
     })
     .flatten();
-    if let Some((effects, sec_step, discard)) = step {
-        let _ = crate::app_host::finish_host_step(Some((Handled::No, effects, sec_step, discard)));
+    if let Some((batch, sec_step, discard)) = step {
+        let _ = crate::app_host::finish_host_step(Some((Handled::No, batch, sec_step, discard)));
         // SAFETY: `view_ptr` is the live `OFWView` owned by `STATE`.
         unsafe { view::request_redraw(view_ptr) };
     }

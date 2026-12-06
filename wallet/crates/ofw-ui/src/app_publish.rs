@@ -8,7 +8,7 @@ use crate::app_a11y::{apply_focus_to_snapshot, build_raw_snapshot, resolve_a11y_
 use crate::app_queues::{
     drain_widget_queues, push_redraw, reserve_widget_ids, translate_menu_effects,
 };
-use crate::app_secure::scrub_text_events;
+use crate::app_secure::{filter_clipboard_effects, scrub_text_events, TaggedEffect};
 use crate::event::{AppEffect, Event};
 use crate::focus::{collect_focus_order, FocusManager};
 use crate::geometry::{Point, Size};
@@ -28,42 +28,57 @@ pub(super) struct Change {
 }
 
 impl App {
+    /// `finish_handle_event` drains the widget queues after an event and publishes the result. It
+    /// returns the queued effects without any clipboard write from a secure context.
     pub(super) fn finish_handle_event(
         &mut self,
         ev: &Event,
-        out: &mut EventOutcome,
+        mut out: EventOutcome,
         prev_focus: Option<NodeId>,
-    ) {
+    ) -> Vec<AppEffect> {
+        let before = self.snapshot.clone();
+        let focus_request = self.drain_event_queues(&mut out);
+        let prev_cursor = self.cursor;
+        let widget_cursor = self.take_widget_cursor(&mut out.effects);
+        let started_capture = matches!(out.pointer_capture, Some(Some(_)));
+        self.apply_post_event(ev, &out);
+        self.settle_capture();
+        let changed = self.publish(Change {
+            explicit: std::mem::take(&mut out.a11y_events),
+            focus_request,
+            ime_commit: matches!(ev, Event::ImeCommit(_)),
+            started_capture,
+            prev_focus: Some(prev_focus),
+        });
+        let mut effects = filter_clipboard_effects(out.effects, &before, &self.snapshot);
+        if changed {
+            push_redraw(&mut effects);
+        }
+        self.resolve_event_cursor(ev, prev_cursor, widget_cursor, &mut effects);
+        effects
+    }
+
+    /// `drain_event_queues` moves the widget queues into `out` and returns the focus request,
+    /// where a request from the event itself wins.
+    fn drain_event_queues(&mut self, out: &mut EventOutcome) -> Option<Option<NodeId>> {
         let mut widget_focus = None;
         drain_widget_queues(
             self.root.as_mut(),
+            &self.id_map,
             &mut out.effects,
             &mut out.a11y_events,
             &mut widget_focus,
         );
-        let prev_cursor = self.cursor;
-        let widget_cursor = self.take_widget_cursor(&mut out.effects);
-        let started_capture = matches!(out.pointer_capture, Some(Some(_)));
-        self.apply_post_event(ev, out);
-        self.settle_capture();
-        if self.publish(Change {
-            explicit: std::mem::take(&mut out.a11y_events),
-            focus_request: out.focus_request.or(widget_focus),
-            ime_commit: matches!(ev, Event::ImeCommit(_)),
-            started_capture,
-            prev_focus: Some(prev_focus),
-        }) {
-            push_redraw(&mut out.effects);
-        }
-        self.resolve_event_cursor(ev, prev_cursor, widget_cursor, &mut out.effects);
+        out.focus_request.or(widget_focus)
     }
 
     pub(super) fn sync_tree(&mut self) -> Vec<AppEffect> {
+        let before = self.snapshot.clone();
         let prev_focus = self.focus.current();
         reserve_widget_ids(self.root.as_ref(), &mut self.id_map);
         self.settle_capture();
-        let (mut effects, a11y_events, focus_request) = self.drain_root_queues();
-        self.note_cursor_effects(&effects);
+        let (tagged, a11y_events, focus_request) = self.drain_root_queues();
+        self.note_cursor_effects(&tagged);
         self.layout_tree();
         let _ = self.publish(Change {
             explicit: a11y_events,
@@ -71,6 +86,7 @@ impl App {
             prev_focus: Some(prev_focus),
             ..Change::default()
         });
+        let mut effects = filter_clipboard_effects(tagged, &before, &self.snapshot);
         self.flush_cursor_reset(&mut effects);
         push_redraw(&mut effects);
         effects
@@ -91,8 +107,9 @@ impl App {
         result: A11yResult,
         origin: Point,
     ) -> (A11yResult, Vec<AppEffect>) {
+        let before = self.snapshot.clone();
         let prev_focus = self.focus.current();
-        let (mut effects, explicit, mut focus_request) = self.drain_action_queues(origin);
+        let (tagged, explicit, mut focus_request) = self.drain_action_queues(origin);
         self.layout_tree();
         let next = self.build_raw_next();
         let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
@@ -105,6 +122,7 @@ impl App {
             ..Change::default()
         };
         let changed = self.apply_focus_and_publish(next, &order, change);
+        let mut effects = filter_clipboard_effects(tagged, &before, &self.snapshot);
         self.flush_cursor_reset(&mut effects);
         if outcome != A11yResult::Unsupported || changed {
             push_redraw(&mut effects);
@@ -115,19 +133,20 @@ impl App {
     fn drain_action_queues(
         &mut self,
         origin: Point,
-    ) -> (Vec<AppEffect>, Vec<A11yEvent>, Option<Option<NodeId>>) {
+    ) -> (Vec<TaggedEffect>, Vec<A11yEvent>, Option<Option<NodeId>>) {
         let (mut effects, a11y_events, focus_request) = self.drain_root_queues();
         translate_menu_effects(&mut effects, origin);
         self.note_cursor_effects(&effects);
         (effects, a11y_events, focus_request)
     }
 
-    fn drain_root_queues(&mut self) -> (Vec<AppEffect>, Vec<A11yEvent>, Option<Option<NodeId>>) {
+    fn drain_root_queues(&mut self) -> (Vec<TaggedEffect>, Vec<A11yEvent>, Option<Option<NodeId>>) {
         let mut effects = Vec::new();
         let mut a11y_events = Vec::new();
         let mut focus_request = None;
         drain_widget_queues(
             self.root.as_mut(),
+            &self.id_map,
             &mut effects,
             &mut a11y_events,
             &mut focus_request,

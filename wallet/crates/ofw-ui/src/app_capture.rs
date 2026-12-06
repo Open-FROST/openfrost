@@ -4,6 +4,7 @@
 use super::App;
 use crate::access::NodeId;
 use crate::app_dispatch::{holds_widget, track_held_buttons};
+use crate::app_secure::TaggedEffect;
 use crate::event::{AppEffect, Cursor, Event};
 use crate::focus::modal_reach;
 use crate::widget::EventOutcome;
@@ -82,9 +83,9 @@ impl App {
         }
     }
 
-    pub(super) fn take_widget_cursor(&mut self, effects: &mut Vec<AppEffect>) -> Option<Cursor> {
+    pub(super) fn take_widget_cursor(&mut self, effects: &mut Vec<TaggedEffect>) -> Option<Cursor> {
         let mut chosen = None;
-        effects.retain(|fx| match *fx {
+        effects.retain(|fx| match fx.effect {
             AppEffect::SetCursor(cursor) => {
                 chosen = Some(cursor);
                 false
@@ -117,8 +118,8 @@ impl App {
         }
     }
 
-    pub(super) fn note_cursor_effects(&mut self, effects: &[AppEffect]) {
-        if let Some(cursor) = effects.iter().rev().find_map(|fx| match *fx {
+    pub(super) fn note_cursor_effects(&mut self, effects: &[TaggedEffect]) {
+        if let Some(cursor) = effects.iter().rev().find_map(|fx| match fx.effect {
             AppEffect::SetCursor(c) => Some(c),
             _ => None,
         }) {

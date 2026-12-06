@@ -123,8 +123,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   application.
 - Focus leaving the field, key-window loss, app deactivation or window close calls
   `DisableSecureEventInput` once.
-- While a `SecureTextField` holds focus, `effects.rs` drops `AppEffect::Clipboard` as a second
-  guard behind the widget's own rule.
+- `effects.rs` records whether a `SecureTextField` held focus before or after `App` produced an
+  `EffectBatch` and drops `AppEffect::Clipboard` as a second guard behind `ofw-ui`, keeping that
+  event-time check across nested context-menu run loops.
 - `ImeState` implements `Debug` by hand and prints `..` for marked and pending text, and `ofw-ui`
   omits `text` from secure snapshots.
 
@@ -151,8 +152,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 
 - `clipboard.rs` reads and writes plain UTF-8 strings through `NSPasteboard.generalPasteboard` with
   `NSPasteboardTypeString`.
-- `AppEffect::Clipboard` writes the string to the pasteboard unless a `SecureTextField` holds
-  focus.
+- `AppEffect::Clipboard` writes the string to the pasteboard unless `ofw-ui` or `EffectBatch`
+  recorded secure focus for the event that produced the batch.
 - Edit Paste and `⌘V` send `Event::Paste` with the pasteboard string, send nothing when the
   pasteboard is empty, and never send `Event::Text`.
 
@@ -167,8 +168,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 
 - `tests/translate.rs` and `tests/hygiene.rs` verify key codes, modifiers, coordinates, `f32`
   finiteness checks, mouse drag button filtering, cursors and `MenuSpec` translation.
-- `tests/context_menu.rs` verifies `Event::MenuCommand` delivery, right-button release after modal
-  menus, paste commands and clipboard blocking on secure focus.
+- `tests/context_menu.rs` and `tests/clipboard_guard.rs` verify `Event::MenuCommand` delivery,
+  right-button release after modal menus, paste commands and event-time clipboard blocking across
+  focus moves and nested menus.
 - `tests/secure_input.rs` verifies balanced `SecureInputState` transitions, direct key routing on
   secure fields, `ImeState` debug redaction and frame event draining.
 - `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs`, `tests/ime_ranges.rs` and

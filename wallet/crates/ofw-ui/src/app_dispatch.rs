@@ -64,7 +64,8 @@ fn is_focus_routed(ev: &Event) -> bool {
 
 fn dispatch_pointer(root: &mut dyn Widget, cx: &mut EventCx, ev: &Event) -> Handled {
     if cx.routes_pointer(root) {
-        root.event(cx, ev)
+        let live = cx.id_map().resolve_live(root.id());
+        cx.with_widget_origin(live, cx.origin(), |cx| root.event(cx, ev))
     } else {
         Handled::No
     }
@@ -200,7 +201,7 @@ fn dispatch_with_origin(
     let origin = snapshot
         .node(live)
         .map_or(cx.origin(), |node| node.bounds.origin());
-    cx.with_origin(origin, |cx| widget.event(cx, ev))
+    cx.with_widget_origin(live, origin, |cx| widget.event(cx, ev))
 }
 
 fn from_handled(handled: Handled) -> Dispatch {

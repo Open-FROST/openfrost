@@ -5,6 +5,48 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access::{A11yEvent, A11yNode, A11ySnapshot, NodeId, Role};
 use crate::access_relations::owned_subtree;
+use crate::event::AppEffect;
+
+pub(crate) struct TaggedEffect {
+    pub(crate) stack: Vec<NodeId>,
+    pub(crate) effect: AppEffect,
+}
+
+fn is_secure_node(snapshot: &A11ySnapshot, id: NodeId) -> bool {
+    snapshot
+        .node(id)
+        .is_some_and(|node| node.role == Role::SecureTextField)
+}
+
+fn is_secure_focus(snapshot: &A11ySnapshot) -> bool {
+    snapshot
+        .focus
+        .is_some_and(|id| is_secure_node(snapshot, id))
+}
+
+/// `filter_clipboard_effects` drops every clipboard write produced during an event when a secure
+/// field held focus at the start or the end of that event, or when an emitting widget is secure.
+pub(crate) fn filter_clipboard_effects(
+    tagged: Vec<TaggedEffect>,
+    before: &A11ySnapshot,
+    after: &A11ySnapshot,
+) -> Vec<AppEffect> {
+    let sec_focus = is_secure_focus(before) || is_secure_focus(after);
+    tagged
+        .into_iter()
+        .filter(|item| match item.effect {
+            AppEffect::Clipboard(_) => {
+                !sec_focus
+                    && !item
+                        .stack
+                        .iter()
+                        .any(|&id| is_secure_node(before, id) || is_secure_node(after, id))
+            }
+            _ => true,
+        })
+        .map(|item| item.effect)
+        .collect()
+}
 
 /// `seal_secure_fields` publishes every secure text field as a leaf without value or text. A
 /// widget could put the typed text into another node's name or text, so the nodes below the field

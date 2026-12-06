@@ -113,9 +113,8 @@ impl App {
     /// `handle_event` routes one input event and reports whether a widget consumed that event.
     pub fn handle_event(&mut self, ev: Event) -> (Handled, Vec<AppEffect>) {
         let prev_focus = self.focus.current();
-        let (handled, mut out) = self.dispatch_input(&ev);
-        self.finish_handle_event(&ev, &mut out, prev_focus);
-        (handled, out.effects)
+        let (handled, out) = self.dispatch_input(&ev);
+        (handled, self.finish_handle_event(&ev, out, prev_focus))
     }
 
     /// `deliver_to` sends `ev` only to `id`'s widget when `id` is present, enabled, accessible
@@ -125,9 +124,8 @@ impl App {
             return (Handled::No, Vec::new());
         }
         let prev_focus = self.focus.current();
-        let (handled, mut out) = self.dispatch_targeted_input(id, &ev);
-        self.finish_handle_event(&ev, &mut out, prev_focus);
-        (handled, out.effects)
+        let (handled, out) = self.dispatch_targeted_input(id, &ev);
+        (handled, self.finish_handle_event(&ev, out, prev_focus))
     }
 
     fn dispatch_targeted_input(&mut self, id: NodeId, ev: &Event) -> (Handled, EventOutcome) {

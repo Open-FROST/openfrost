@@ -47,16 +47,45 @@ pub trait EffectHost {
     fn request_redraw(&mut self);
 }
 
-/// `run_effects` applies [`AppEffect`]s through `host`, dropping clipboard writes on secure focus
-/// and releasing the swallowed right mouse button after a context menu closes.
-pub fn run_effects(host: &mut impl EffectHost, effects: Vec<AppEffect>) {
+/// `EffectBatch` pairs [`AppEffect`]s with the clipboard security recorded when [`ofw_ui::App`]
+/// produced them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EffectBatch {
+    /// This flag blocks clipboard writes when secure focus held at event start or end.
+    pub block_clipboard: bool,
+    /// This list holds the effects returned by [`ofw_ui::App`].
+    pub effects: Vec<AppEffect>,
+}
+
+impl EffectBatch {
+    /// `new` builds an effect batch with recorded clipboard blocking.
+    pub fn new(block_clipboard: bool, effects: Vec<AppEffect>) -> EffectBatch {
+        EffectBatch {
+            block_clipboard,
+            effects,
+        }
+    }
+
+    /// `from_snapshots` blocks clipboard writes if secure focus held in `before` or `after`.
+    pub fn from_snapshots(
+        before: &A11ySnapshot,
+        after: &A11ySnapshot,
+        effects: Vec<AppEffect>,
+    ) -> EffectBatch {
+        EffectBatch::new(is_secure_focus(before) || is_secure_focus(after), effects)
+    }
+}
+
+/// `run_effect_batch` applies `batch` through `host`, using the clipboard security recorded when
+/// [`ofw_ui::App`] produced `batch` even across nested context menu run loops.
+pub fn run_effect_batch(host: &mut impl EffectHost, batch: EffectBatch) {
     let mut needs_redraw = false;
-    for effect in effects {
+    for effect in batch.effects {
         match effect {
             AppEffect::Redraw => needs_redraw = true,
             AppEffect::SetCursor(cursor) => host.set_cursor(cursor),
             AppEffect::Clipboard(text) => {
-                if !host.is_secure_focus() {
+                if !batch.block_clipboard {
                     host.write_clipboard(&text);
                 }
             }
@@ -67,6 +96,13 @@ pub fn run_effects(host: &mut impl EffectHost, effects: Vec<AppEffect>) {
     if needs_redraw {
         host.request_redraw();
     }
+}
+
+/// `run_effects` applies [`AppEffect`]s through `host`, snapshotting secure focus before running
+/// any effect and releasing the swallowed right mouse button after a context menu closes.
+pub fn run_effects(host: &mut impl EffectHost, effects: Vec<AppEffect>) {
+    let block = host.is_secure_focus();
+    run_effect_batch(host, EffectBatch::new(block, effects));
 }
 
 fn show_context_menu(host: &mut impl EffectHost, spec: &ofw_ui::MenuSpec, at: Point) {

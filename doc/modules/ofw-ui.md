@@ -69,9 +69,9 @@ and draw nothing.
 
 ## Layout
 
-`widget.rs` defines the `Widget` trait together with `LayoutCx` and `EventCx`. `layout.rs`,
-`flex.rs` and `flex_axis.rs` provide `Row` and `Column` containers with `gap`, `padding`,
-`CrossAlign` and per-child `flex` weights.
+`widget.rs` and `event_cx.rs` define the `Widget` trait together with `LayoutCx` and `EventCx`.
+`layout.rs`, `flex.rs` and `flex_axis.rs` provide `Row` and `Column` containers with `gap`,
+`padding`, `CrossAlign` and per-child `flex` weights.
 
 - Fixed children (`flex == 0.0`) measure first against the remaining main-axis space.
 - Flex children (`flex > 0.0`) divide the leftover main-axis space in proportion to their weights.
@@ -202,7 +202,9 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
   derives none of them for a secure field, so the widget emits its caret and selection events
   itself. A read-only secure field still takes caret and selection moves from an assistive tool.
   `A11ySnapshot::validate` checks only that a secure field has no `value`, `text`, children,
-  `owns` or `active_descendant`.
+  `owns` or `active_descendant`. `App` also drops every `AppEffect::Clipboard` produced during an
+  event or update when a `SecureTextField` held focus at the start or the end, or when an emitting
+  widget's node is a `SecureTextField`.
 - **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus
   each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
   nodes and on nodes outside an open modal, blocks
@@ -355,9 +357,10 @@ the retained-mode core that owns the root widget, viewport size, display scale, 
   rebuilt trees. Unit tests in `viewport.rs` and `access_id_tests.rs` cover viewport clamping and
   the released-key bookkeeping.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
-- `tests/paste_and_menu.rs` and `tests/deliver_to.rs` cover queued `Paste` and `ImeReplace`
-  scrubbing when a field turns secure, `MenuCommand` bubbling from the focused widget to its
-  ancestors, and targeted non-bubbling delivery through `App::deliver_to`.
+- `tests/paste_and_menu.rs`, `tests/deliver_to.rs` and `tests/clipboard_security.rs` cover queued
+  `Paste` and `ImeReplace` scrubbing when a field turns secure, `MenuCommand` bubbling from the
+  focused widget to its ancestors, targeted non-bubbling delivery through `App::deliver_to`, and
+  event-time `AppEffect::Clipboard` filtering on secure fields.
 - `tests/pointer_capture.rs` and `tests/cursor_reset.rs` cover how a capture ends, at the release
   of its own button or the held button of a drag, at an explicit release, when the window loses
   focus or when a resize drops its widget, together with cursor resets after `set_focus`, release

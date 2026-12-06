@@ -1,6 +1,7 @@
 //! This module drains widget queues and reservations for [`crate::App`].
 
 use crate::access::{A11yEvent, NodeId, NodeIdMap};
+use crate::app_secure::TaggedEffect;
 use crate::event::AppEffect;
 use crate::geometry::Point;
 use crate::widget::Widget;
@@ -17,23 +18,43 @@ pub(crate) fn reserve_widget_ids(widget: &dyn Widget, id_map: &mut NodeIdMap) {
 
 pub(crate) fn drain_widget_queues(
     widget: &mut dyn Widget,
-    effects: &mut Vec<AppEffect>,
+    id_map: &NodeIdMap,
+    effects: &mut Vec<TaggedEffect>,
     events: &mut Vec<A11yEvent>,
     focus_request: &mut Option<Option<NodeId>>,
 ) {
-    effects.extend(widget.take_effects());
+    let mut stack = Vec::new();
+    drain_walk(widget, id_map, &mut stack, effects, events, focus_request);
+}
+
+fn drain_walk(
+    widget: &mut dyn Widget,
+    id_map: &NodeIdMap,
+    stack: &mut Vec<NodeId>,
+    effects: &mut Vec<TaggedEffect>,
+    events: &mut Vec<A11yEvent>,
+    focus_request: &mut Option<Option<NodeId>>,
+) {
+    stack.push(id_map.resolve_live(widget.id()));
+    for effect in widget.take_effects() {
+        effects.push(TaggedEffect {
+            stack: stack.clone(),
+            effect,
+        });
+    }
     events.extend(widget.take_a11y_events());
     if let Some(req) = widget.take_focus_request() {
         *focus_request = Some(req);
     }
     for child in widget.children_mut() {
-        drain_widget_queues(child, effects, events, focus_request);
+        drain_walk(child, id_map, stack, effects, events, focus_request);
     }
+    let _ = stack.pop();
 }
 
-pub(crate) fn translate_menu_effects(effects: &mut [AppEffect], origin: Point) {
-    for effect in effects {
-        if let AppEffect::ShowMenu(_, point) = effect {
+pub(crate) fn translate_menu_effects(effects: &mut [TaggedEffect], origin: Point) {
+    for item in effects {
+        if let AppEffect::ShowMenu(_, point) = &mut item.effect {
             *point = point.offset(origin.x, origin.y);
         }
     }

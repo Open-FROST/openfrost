@@ -1,26 +1,26 @@
 //! This module connects [`EffectHost`] to the main-thread `AppState`, view, menu and pasteboard.
 
-use ofw_ui::{AppEffect, Cursor, Event, Handled, NodeId, Point};
+use ofw_ui::{Cursor, Event, Handled, NodeId, Point};
 
 use crate::app::{active_handles, active_menu_handles, dispatch_event, with_state, with_state_mut};
-use crate::effects::{is_secure_focus, run_effects, EffectHost};
+use crate::effects::{is_secure_focus, run_effect_batch, EffectBatch, EffectHost};
 use crate::menu::{MacMenuItem, CMD_PASTE};
 use crate::objc::Id;
 use crate::secure::SecureInputTransition;
 use crate::secure_mac::apply_secure_input;
 use crate::{app_ime, clipboard, menu_mac, view};
 
-pub(crate) type HostStep = (Handled, Vec<AppEffect>, SecureInputTransition, Option<Id>);
+pub(crate) type HostStep = (Handled, EffectBatch, SecureInputTransition, Option<Id>);
 
 pub(crate) fn finish_host_step(step: Option<HostStep>) -> Handled {
-    let Some((handled, effects, sec_step, discard)) = step else {
+    let Some((handled, batch, sec_step, discard)) = step else {
         return Handled::No;
     };
     if let Some(view_ptr) = discard {
         app_ime::discard_native_input_context(view_ptr);
     }
     apply_secure_input(sec_step);
-    apply_effects(effects);
+    apply_effect_batch(batch);
     handled
 }
 
@@ -30,9 +30,12 @@ pub fn deliver_to_node(id: NodeId, ev: Event) -> Handled {
         if !state.window_open {
             return None;
         }
+        let sec_before = is_secure_focus(&state.app.a11y_snapshot());
         let (handled, mut effects) = state.app.deliver_to(id, ev);
         let (sec_step, discard) = state.sync_focus_state(&mut effects);
-        Some((handled, effects, sec_step, discard))
+        let sec_after = is_secure_focus(&state.app.a11y_snapshot());
+        let batch = EffectBatch::new(sec_before || sec_after, effects);
+        Some((handled, batch, sec_step, discard))
     })
     .flatten();
     finish_host_step(step)
@@ -53,9 +56,9 @@ pub fn handle_context_menu_command(id: u32) {
     let _ = dispatch_event(Event::MenuCommand(id));
 }
 
-/// `apply_effects` executes platform effects with no `STATE` borrow held to keep callbacks re-entrant.
-pub fn apply_effects(effects: Vec<AppEffect>) {
-    run_effects(&mut MacEffectHost, effects);
+/// `apply_effect_batch` executes platform effects with no `STATE` borrow held.
+pub fn apply_effect_batch(batch: EffectBatch) {
+    run_effect_batch(&mut MacEffectHost, batch);
 }
 
 pub(crate) struct MacEffectHost;
