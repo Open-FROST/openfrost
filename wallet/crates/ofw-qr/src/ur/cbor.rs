@@ -1,5 +1,7 @@
 //! Canonical CBOR subset for UR byte-string messages and multipart headers.
 
+use std::fmt;
+
 use super::{UrError, MAX_PAYLOAD_LEN};
 
 const MAJOR_UINT: u8 = 0;
@@ -20,13 +22,25 @@ pub(super) const MAX_CBOR_HEADER_LEN: usize = 5;
 pub(super) const MAX_MESSAGE_LEN: usize = MAX_PAYLOAD_LEN + MAX_CBOR_HEADER_LEN;
 
 /// Unpacked fields of a multipart UR CBOR array `[seqNum, seqLen, messageLen, checksum, data]`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct RawPart {
     pub(super) seq_num: u32,
     pub(super) seq_len: u32,
     pub(super) message_len: u32,
     pub(super) checksum: u32,
     pub(super) data: Vec<u8>,
+}
+
+impl fmt::Debug for RawPart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RawPart")
+            .field("seq_num", &self.seq_num)
+            .field("seq_len", &self.seq_len)
+            .field("message_len", &self.message_len)
+            .field("checksum", &self.checksum)
+            .field("data_len", &self.data.len())
+            .finish()
+    }
 }
 
 fn encode_head(out: &mut Vec<u8>, major: u8, value: u64) {

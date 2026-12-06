@@ -81,8 +81,8 @@ fountain-coded multipart streams (BCR-2024-001).
   `BTreeMap<usize, Vec<u8>>` and mixed parts in a `BTreeMap<FragmentSet, Vec<u8>>`. It caps the
   mixed store at `4 * seq_len` entries and drops new mixed entries once full, keeping memory near
   four message sizes.
-- **Redaction.** `UrEncoder`, `UrDecoder`, `UrMessage` and `Received` omit payload bytes from their
-  `Debug` output.
+- **Redaction.** `UrEncoder`, `UrDecoder`, `UrMessage`, `Received` and internal multipart structs
+  (`RawPart`, `FountainPart`) omit payload and fragment bytes from their `Debug` output.
 
 ## QR codes (`src/qr/`)
 

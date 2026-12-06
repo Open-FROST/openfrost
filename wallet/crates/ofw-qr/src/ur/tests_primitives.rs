@@ -148,3 +148,33 @@ fn test_cbor_part_round_trip_and_refusal() {
         Err(UrError::Malformed)
     );
 }
+
+#[test]
+fn test_internal_part_debug_omits_data_bytes() {
+    use super::fountain_encoder::FountainPart;
+
+    let raw = RawPart {
+        seq_num: 1,
+        seq_len: 2,
+        message_len: 40,
+        checksum: 0x0102_0304,
+        data: vec![222, 173, 190, 239],
+    };
+    let raw_dbg = format!("{raw:?}");
+    assert!(raw_dbg.contains("data_len: 4"), "raw_dbg={raw_dbg}");
+    assert!(!raw_dbg.contains("222") && !raw_dbg.contains("173"));
+
+    let fountain = FountainPart {
+        seq_num: 1,
+        seq_len: 2,
+        message_len: 40,
+        checksum: 0x0102_0304,
+        data: vec![222, 173, 190, 239],
+    };
+    let fountain_dbg = format!("{fountain:?}");
+    assert!(
+        fountain_dbg.contains("data_len: 4"),
+        "fountain_dbg={fountain_dbg}"
+    );
+    assert!(!fountain_dbg.contains("222") && !fountain_dbg.contains("173"));
+}

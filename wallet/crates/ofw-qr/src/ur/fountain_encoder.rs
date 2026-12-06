@@ -1,5 +1,7 @@
 //! Fountain encoder matching Blockchain Commons' bc-ur `FountainEncoder`.
 
+use std::fmt;
+
 use super::bitset::FragmentSet;
 use super::cbor::{encode_part, RawPart};
 use super::chooser::{choose_fragments_with_sampler, xor_into};
@@ -15,13 +17,25 @@ use super::tests_chooser::hex_encode;
 use super::MIN_FRAGMENT_LEN;
 
 /// One multipart UR fragment with its fountain header metadata.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct FountainPart {
     pub(super) seq_num: u32,
     pub(super) seq_len: usize,
     pub(super) message_len: usize,
     pub(super) checksum: u32,
     pub(super) data: Vec<u8>,
+}
+
+impl fmt::Debug for FountainPart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FountainPart")
+            .field("seq_num", &self.seq_num)
+            .field("seq_len", &self.seq_len)
+            .field("message_len", &self.message_len)
+            .field("checksum", &self.checksum)
+            .field("data_len", &self.data.len())
+            .finish()
+    }
 }
 
 impl FountainPart {
