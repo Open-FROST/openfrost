@@ -4,6 +4,10 @@
 members = ["."]
 resolver = "2"
 
+# The wallet builds hpke from its patched copy, so the fuzz targets build the same code.
+[patch.crates-io]
+hpke = { path = "../../wallet/patches/hpke-0.13.0" }
+
 [package]
 name = "ofw-fuzz"
 description = "Fuzz targets for the wallet's parsers"
@@ -22,6 +26,7 @@ ofw-codec = { path = "../../wallet/crates/ofw-codec" }
 ofw-font = { path = "../../wallet/crates/ofw-font" }
 ofw-http = { path = "../../wallet/crates/ofw-http" }
 ofw-json = { path = "../../wallet/crates/ofw-json" }
+ofw-keyslot = { path = "../../wallet/crates/ofw-keyslot" }
 ofw-qr = { path = "../../wallet/crates/ofw-qr" }
 ofw-ws = { path = "../../wallet/crates/ofw-ws" }
 
@@ -84,6 +89,13 @@ bench = false
 [[bin]]
 name = "qr_scan"
 path = "fuzz_targets/qr_scan.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "keyring_parse"
+path = "fuzz_targets/keyring_parse.rs"
 test = false
 doc = false
 bench = false

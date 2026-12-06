@@ -1,0 +1,205 @@
+//! Atomic keyring commit, pre-rename rollback and post-commit deletion checks.
+
+use crate::change::{ChangeCause, ChangeError, CleanupIssue};
+use crate::cleanup::{run_cleanup_deletions, CleanupError, PlanStep};
+use crate::format::Platform;
+use crate::keys::StoreId;
+use crate::platform::Env;
+use crate::store::{FloorCheckError, Store};
+
+/// Artifacts created during an in-progress change, deleted on any pre-rename failure.
+#[derive(Default)]
+pub(crate) struct Created {
+    pub(crate) new_factor_aliases: Vec<String>,
+    pub(crate) new_binding_alias: Option<String>,
+    pub(crate) new_state_dir: Option<String>,
+    pub(crate) wrote_temp: bool,
+}
+
+impl Created {
+    /// Deletes created artifacts only when [`verify_owner`] passes for `owner`.
+    ///
+    /// `owner` is the open store a change runs on, or `None` for `create`. The guard runs even
+    /// when the change made nothing, so a keyring swap or a floor rise during the change still
+    /// refuses and locks the session. When the guard fails, this method deletes nothing and
+    /// returns its error.
+    pub(crate) fn rollback(
+        &mut self,
+        env: &mut Env<'_>,
+        owner: Option<&Store>,
+    ) -> Result<(), ChangeError> {
+        verify_owner(env, owner)?;
+        self.delete_all(env);
+        Ok(())
+    }
+
+    fn delete_all(&mut self, env: &mut Env<'_>) {
+        let mut touched_root = false;
+        if self.wrote_temp {
+            let _ = env.root.delete_temp();
+            self.wrote_temp = false;
+            touched_root = true;
+        }
+        if let Some(dir) = self.new_state_dir.take() {
+            let _ = env.root.erase_state(&dir);
+            touched_root = true;
+        }
+        if touched_root {
+            let _ = env.root.sync_root();
+        }
+        if let Some(alias) = self.new_binding_alias.take() {
+            let _ = env.keystore.delete(&alias);
+        }
+        for alias in self.new_factor_aliases.drain(..) {
+            let _ = env.keystore.delete(&alias);
+        }
+    }
+}
+
+/// Checks that the keyring on disk is byte for byte `previous_keyring`, deleting nothing on error.
+///
+/// Every caller runs before the rename, or in the rollback after a failed rename whose read-back
+/// showed the old keyring, so nothing committed and a read error is
+/// [`ChangeError::KeyringUnreadable`].
+fn verify_disk_keyring(
+    env: &mut Env<'_>,
+    previous_keyring: Option<&[u8]>,
+) -> Result<(), ChangeError> {
+    let on_disk = env
+        .root
+        .read_keyring()
+        .map_err(ChangeError::KeyringUnreadable)?;
+    if on_disk.as_deref() != previous_keyring {
+        return Err(if previous_keyring.is_some() {
+            ChangeError::StaleStore
+        } else {
+            ChangeError::StoreExists
+        });
+    }
+    Ok(())
+}
+
+/// Checks that the crate may delete what a change made: for an open desktop `owner`, the floor is
+/// readable and not above its generation, and the keyring on disk is byte for byte `owner`'s
+/// keyring (still absent when `owner` is `None`, for `create`).
+///
+/// A floor above the generation means a newer keyring of this store exists and may own
+/// `state-<g+1>`, so every deletion by name before the rename runs this check first. `create`
+/// reads no floor here. Its `store_id` is new, so no keyring of that store can own what `create`
+/// made, and `check_create_floor` already refused a floor record for that id.
+pub(crate) fn verify_owner(env: &mut Env<'_>, owner: Option<&Store>) -> Result<(), ChangeError> {
+    let Some(store) = owner else {
+        return verify_disk_keyring(env, None);
+    };
+    match store.check_desktop_floor(env) {
+        Ok(()) => {}
+        Err(FloorCheckError::Unreadable(err)) => return Err(ChangeError::FloorUnreadable(err)),
+        Err(FloorCheckError::BelowFloor) => return Err(ChangeError::BelowFloor),
+    }
+    verify_disk_keyring(env, Some(&store.keyring().to_bytes()))
+}
+
+/// Executes design 24 "Files" step 5 (`write_temp`, `replace_keyring`, `sync_root`).
+///
+/// This function re-reads the keyring immediately before `write_temp` and deletes nothing if disk
+/// no longer holds `owner`'s keyring or cannot be read. When `replace_keyring` returns an error,
+/// this function reads the keyring back. Unchanged bytes roll back under [`verify_owner`] as
+/// `NotCommitted`, or return the guard's error and delete nothing when the guard refuses, such as
+/// `KeyringUnreadable` when its own read fails. Any other outcome, a failed read-back included,
+/// returns `Uncertain` and deletes nothing.
+pub(crate) fn commit_bytes(
+    env: &mut Env<'_>,
+    bytes: &[u8],
+    owner: Option<&Store>,
+    created: &mut Created,
+) -> Result<(), ChangeError> {
+    let previous = owner.map(|store| store.keyring().to_bytes());
+    verify_disk_keyring(env, previous.as_deref())?;
+    created.wrote_temp = true;
+    if let Err(err) = env.root.write_temp(bytes) {
+        created.rollback(env, owner)?;
+        return Err(ChangeError::NotCommitted(ChangeCause::Io(err)));
+    }
+    if let Err(err) = env.root.replace_keyring() {
+        if keyring_unchanged(env, previous.as_deref()) {
+            created.rollback(env, owner)?;
+            return Err(ChangeError::NotCommitted(ChangeCause::Io(err)));
+        }
+        return Err(ChangeError::Uncertain(err));
+    }
+    if let Err(err) = env.root.sync_root() {
+        return Err(ChangeError::Uncertain(err));
+    }
+    Ok(())
+}
+
+fn keyring_unchanged(env: &mut Env<'_>, previous_keyring: Option<&[u8]>) -> bool {
+    match env.root.read_keyring() {
+        Ok(on_disk) => on_disk.as_deref() == previous_keyring,
+        Err(_) => false,
+    }
+}
+
+/// Executes step 7 of a re-key by sweeping everything `store`'s keyring no longer names,
+/// verifying deletion and raising the desktop version floor.
+///
+/// After listing entries and before the first deletion, this function re-reads the desktop floor
+/// and the disk keyring. On a different keyring, a read error or a floor refusal, it deletes
+/// nothing, locks `store`, skips raising the floor and returns the matching [`CleanupIssue`].
+/// Raising the desktop floor still runs when a listing, deletion or verification fails, with a
+/// floor error taking precedence. Every step-7 failure locks `store`, and the next unlock's
+/// cleanup tries again.
+pub(crate) fn finish_rekey_step_seven(
+    store: &mut Store,
+    env: &mut Env<'_>,
+) -> Result<(), ChangeError> {
+    let first_err = match run_cleanup_deletions(store, env) {
+        PlanStep::Abort(err) => {
+            store.lock();
+            return Err(ChangeError::Cleanup(map_cleanup_issue(err)));
+        }
+        PlanStep::Done(err) => err.map(map_cleanup_issue),
+    };
+    let (platform, store_id, gen_num) = (store.platform(), store.store_id(), store.generation());
+    if let Err(err) = finish_floor_only_step_seven(env, platform, store_id, gen_num) {
+        store.lock();
+        return Err(err);
+    }
+    match first_err {
+        Some(issue) => {
+            store.lock();
+            Err(ChangeError::Cleanup(issue))
+        }
+        None => Ok(()),
+    }
+}
+
+/// Executes step 7 for `create` and `add`, deleting nothing and raising the desktop version floor.
+pub(crate) fn finish_floor_only_step_seven(
+    env: &mut Env<'_>,
+    platform: Platform,
+    store_id: StoreId,
+    generation: u64,
+) -> Result<(), ChangeError> {
+    if platform == Platform::Desktop {
+        if let Some(floor) = env.floor.as_deref_mut() {
+            floor
+                .raise(&store_id, generation)
+                .map_err(|err| ChangeError::Cleanup(CleanupIssue::Floor(err)))?;
+        }
+    }
+    Ok(())
+}
+
+fn map_cleanup_issue(err: CleanupError) -> CleanupIssue {
+    match err {
+        CleanupError::Locked => CleanupIssue::Locked,
+        CleanupError::KeyringChanged => CleanupIssue::KeyringChanged,
+        CleanupError::BelowFloor => CleanupIssue::BelowFloor,
+        CleanupError::Io(e) | CleanupError::Sync(e) => CleanupIssue::Io(e),
+        CleanupError::Keystore(e) => CleanupIssue::Keystore(e),
+        CleanupError::StateStillPresent => CleanupIssue::StateStillPresent,
+        CleanupError::AliasStillPresent => CleanupIssue::AliasStillPresent,
+        CleanupError::Floor(e) => CleanupIssue::Floor(e),
+    }
+}

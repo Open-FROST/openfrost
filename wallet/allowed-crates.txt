@@ -4,9 +4,10 @@
 #
 # Each line reads `name version  # reason` for a crate from crates.io. A crate from any other
 # source adds the source exactly as Cargo.lock writes the source, as in
-# `name version source  # reason`. A word that starts with `#` starts a comment, and blank lines
-# are ignored. Workspace members need no line. The allowlist test in crates/ofw-lockcheck fails
-# when Cargo.lock holds a crate this list doesn't name.
+# `name version source  # reason`. A patched copy of a published crate names its folder,
+# `patches/name-version`, as its source. A word that starts with `#` starts a comment, and blank
+# lines are ignored. Workspace members need no line. The allowlist test in crates/ofw-lockcheck
+# fails when Cargo.lock holds a crate this list doesn't name.
 
 # SHA-1 for the WebSocket handshake (RFC 6455) comes from RustCrypto's sha1, under the exception
 # for widely used crypto libraries. The other crates are the ones sha1 brings.
@@ -23,4 +24,47 @@ libc 0.2.191  # cpufeatures reads the CPU's features through the OS on aarch64
 
 # SHA-256 seeds the part chooser of the UR fountain code (BCR-2024-001) in ofw-qr. It comes from
 # RustCrypto's sha2, which is in frostsnap's closure. It brings no crate the list above lacks.
-sha2 0.10.9  # SHA-256 for the UR fountain code's part chooser in ofw-qr, RustCrypto
+sha2 0.10.9  # SHA-256 for ofw-qr's UR part chooser and for keyslot transcripts, HKDF and HPKE, RustCrypto
+
+# ofw-keyslot seals the master key to each keyslot with HPKE (RFC 9180), through the hpke crate
+# that decision 27's amendment names. The wallet builds hpke from patches/hpke-0.13.0, whose
+# manifest turns off the default features of hpke's AEAD crates. The rest are RustCrypto crates
+# under the same exception, with the build-time crates that hpke's zeroize derive brings.
+hpke 0.13.0 patches/hpke-0.13.0  # HPKE (RFC 9180) for keyslot wraps, rust-hpke, decision 27's amendment
+p256 0.13.2  # P-256 for hpke's DHKEM(P-256, HKDF-SHA256), RustCrypto
+elliptic-curve 0.13.8  # p256's curve traits and ECDH, RustCrypto
+primeorder 0.13.6  # p256's point arithmetic, RustCrypto
+crypto-bigint 0.5.5  # elliptic-curve's field and scalar integers, RustCrypto
+ff 0.13.1  # elliptic-curve's field traits
+group 0.13.0  # elliptic-curve's group traits
+sec1 0.7.3  # elliptic-curve's SEC1 point encoding, RustCrypto
+der 0.7.10  # sec1's DER types, RustCrypto
+const-oid 0.9.6  # der's object identifiers, RustCrypto
+base16ct 0.2.0  # elliptic-curve's constant-time hex, RustCrypto
+chacha20poly1305 0.10.1  # ChaCha20-Poly1305 for hpke's AEAD and the sealed slot set, RustCrypto
+chacha20 0.9.1  # chacha20poly1305's cipher, RustCrypto
+poly1305 0.8.0  # chacha20poly1305's MAC, with its zeroize feature on for keyslots, RustCrypto
+aead 0.5.2  # the AEAD traits of chacha20poly1305 and aes-gcm, without default features, RustCrypto
+cipher 0.4.4  # the stream and block cipher traits, RustCrypto
+inout 0.1.4  # cipher's in-place buffers, RustCrypto
+universal-hash 0.5.1  # poly1305's and polyval's traits, RustCrypto
+opaque-debug 0.3.1  # Debug output that hides the state of poly1305 and ghash, RustCrypto
+aes-gcm 0.10.3  # hpke always builds its AES-GCM suite, unused by keyslots, RustCrypto
+aes 0.8.4  # aes-gcm's block cipher, RustCrypto
+ctr 0.9.2  # aes-gcm's counter mode, RustCrypto
+ghash 0.5.1  # aes-gcm's MAC, RustCrypto
+polyval 0.6.2  # ghash's field arithmetic, RustCrypto
+hkdf 0.12.4  # HKDF-SHA256 for keyslot derivation and hpke's key schedule, RustCrypto
+hmac 0.12.1  # hkdf's HMAC, RustCrypto
+argon2 0.5.3  # Argon2id for the password factor, RustCrypto
+blake2 0.10.6  # argon2's BLAKE2b, RustCrypto
+base64ct 1.8.3  # argon2's constant-time Base64, RustCrypto
+subtle 2.6.1  # constant-time comparison for keys and tags
+zeroize 1.9.2  # wipes keys and working memory on drop, RustCrypto
+zeroize_derive 1.5.0  # zeroize's derive macro, which hpke turns on, RustCrypto
+proc-macro2 1.0.107  # zeroize_derive's build-time token streams
+quote 1.0.47  # zeroize_derive's build-time code generation
+syn 2.0.119  # zeroize_derive's build-time Rust parser
+unicode-ident 1.0.27  # proc-macro2's identifier tables
+rand_core 0.9.5  # the RNG traits hpke takes, fed only from the caller's entropy path
+rand_core 0.6.4  # the RNG traits of elliptic-curve, ff, group and crypto-bigint, with no features

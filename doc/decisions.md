@@ -202,7 +202,8 @@ fail when `wallet/Cargo.lock` holds any of these crates.
 
 - a crate that `wallet/allowed-crates.txt` doesn't list
 - a listed crate from another source
-- a crate from a path outside the workspace
+- a crate from a path outside the workspace, except the patched `hpke` that decision 27's
+  amendment describes
 
 OpenFROST writes everything else in this repository, including JSON, HTTP, WebSocket, the chain
 clients and the GUI toolkit. Each of these parts has limits on its input and a fuzz target. The
@@ -248,6 +249,70 @@ OpenFROST vendors and audits each of these crates like the rest of the allowed s
 the OS for the same reason. Randomness comes from the OS through `getentropy`, and the wallet never
 seeds a PRNG for a security use. Each new primitive widens the allowed set through a reviewed
 change to `wallet/allowed-crates.txt`.
+
+### Amendment: `hpke` for keyslots
+
+`ofw-keyslot` seals the master key to each keyslot with HPKE (RFC 9180). The phone signer will use
+the same crate. RustCrypto has no HPKE crate, and an HPKE built here from `hkdf`, `p256` and
+`chacha20poly1305` would be crypto of our own. So the wallet takes the `hpke` crate by name, and
+this amendment names it because it isn't a RustCrypto crate.
+
+- **Source.** The crate is `hpke` 0.13.0 from crates.io, published from
+  `github.com/rozbb/rust-hpke`, at the exact version in `wallet/allowed-crates.txt`.
+- **Use.** Keyslots use one suite, DHKEM(P-256, HKDF-SHA256) with HKDF-SHA256 and
+  ChaCha20-Poly1305, in the auth and auth-PSK modes. `ofw-keyslot` turns off the crate's default
+  features and turns on only its `p256` feature.
+- **Closure.** `hpke` builds on RustCrypto's `p256`, `hkdf`, `hmac`, `sha2`, `chacha20poly1305`
+  and `aes-gcm`. It always builds `aes-gcm`, which keyslot code never calls. Every random value a
+  keyslot uses comes from the caller's entropy path, and `hpke` gets its ephemeral key from bytes
+  that path drew.
+- **Patch.** The published manifest turns on the default features of `aead`, `aes-gcm` and
+  `chacha20poly1305`. The defaults of `aes-gcm` and `chacha20poly1305` link `getrandom`, an OS
+  generator, through `rand_core` 0.6. The phone signer will take every random byte from one
+  entropy path, and its build may link no other generator. Every workspace that links
+  `ofw-keyslot` therefore builds `hpke` from `wallet/patches/hpke-0.13.0` through
+  `[patch.crates-io]`. The copy has the same version and changes only `Cargo.toml`. It turns off
+  those default features and turns on only `aes-gcm`'s `aes` feature, which `hpke`'s AES-GCM
+  suites need. A change to rust-hpke upstream can remove the
+  patch. The whole diff against the published `Cargo.toml` follows.
+
+  ```diff
+  @@ -71,12 +71,16 @@
+   
+   [dependencies.aead]
+   version = "0.5"
+  +default-features = false
+   
+   [dependencies.aes-gcm]
+   version = "0.10"
+  +features = ["aes"]
+  +default-features = false
+   
+   [dependencies.chacha20poly1305]
+   version = "0.10"
+  +default-features = false
+   
+   [dependencies.digest]
+   version = "0.10"
+  ```
+
+- **Patch checks.** This patch is the one exception to decision 25's rule against a crate from a
+  path outside the workspace. `wallet/check.sh` accepts a crate from a path only at
+  `wallet/patches/<name>-<version>`, and only when `allowed-crates.txt` names that folder as its
+  source. Every workspace member's name starts with `ofw-`, so no member can take the patch's
+  package name. Cargo checks no checksum for a crate from a path, so `check.sh` checks the copy. Every
+  file but `Cargo.toml` must match the published `.cargo-checksum.json`, whose `package` hash
+  `f65d16b6…` is the crates.io checksum of `hpke` 0.13.0. The copy may hold no other file, apart
+  from `SHA256SUMS`, which pins every file, `Cargo.toml` included. A change to the source
+  therefore changes the published hashes too. `check.sh` also fails when cargo-vet's report
+  doesn't vet the copy, which happens without the policy below. `wallet/README.md` ("Patches")
+  lists the other rules, such as no manifest path outside the copy.
+- **Audit.** `wallet/supply-chain/` records `hpke` as an exemption until a maintainer reviews the
+  crate and records the review. Its `audit-as-crates-io` policy makes cargo-vet treat the patched
+  copy as the published crate, and the policy's notes hold the diff. The allocation audit in
+  `doc/modules/ofw-keyslot.md` lists each copy of a secret that `hpke` makes and leaves unwiped.
+- **Tests.** The keyslot tests run the HPKE test-vector set's entries for this suite in both
+  modes, and vectors from an independent script.
 
 ## 28. Phones become the reference signers
 

@@ -132,6 +132,9 @@ test harnesses. The Frostsnap app from the pinned fork still serves the parked l
       - `argon2`, with its `blake2`, derives the password key. `signer-core` uses the same crate.
       - `hmac` and `hkdf` serve Nostr's NIP-44.
       - `sha1` serves the WebSocket handshake (RFC 6455).
+      - `hpke` seals the keyslots, on RustCrypto's `p256`, `hkdf`, `sha2` and
+        `chacha20poly1305`. `hpke` isn't a RustCrypto crate, so
+        [decision 27's amendment](../decisions.md#amendment-hpke-for-keyslots) names the crate.
 
       OpenFROST adds each crate by name, with default features off. OpenFROST vendors and audits
       each crate like the rest.
@@ -158,7 +161,7 @@ Rust stays the language.
   BIP-32, and `sha2` and ChaCha20-Poly1305 for storage. It never adds a crate outside the closure.
   The wallet's checks fail when `wallet/Cargo.lock` holds a crate that `wallet/allowed-crates.txt`
   doesn't list at its exact version and source. The checks also fail on a crate from a path
-  outside the workspace.
+  outside the workspace, except the patched `hpke` that decision 27's amendment describes.
 - **SQLite.** The wallet needs coordinator logic without SQLite. The feature gate for `rusqlite` in
   `frostsnap_core` belongs in the pinned fork. The vendored copy records the patch and its review.
   OpenFROST plans no upstream PR.

@@ -31,7 +31,8 @@ in place.
    assurance. Warn against a second Standard signer in one wallet. iPhone and iPad use the Secure
    Enclave. Review Secrets in memory before any code. Land the offline envelope (phase 8b) before
    the phone integration. The QR codec (phase 8c) now lives in `ofw-qr`, which the apps share with
-   the wallet.
+   the wallet. `ofw-keyslot` holds the keyslot code that the wallet and the phone signer will
+   share.
 3. **PSBT-style signing.** Give every offline signer one round trip for each signature, by
    animated UR `crypto-psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
    from pre-committed nonce streams, so a signature needs no separate nonce exchange. The FROST data

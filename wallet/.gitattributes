@@ -1,0 +1,6 @@
+# Cargo and check.sh read these files byte for byte, so a checkout keeps them as committed, even
+# under core.autocrlf. The workspace's own Cargo.lock keeps its LF line ends. These rules convert
+# no file of a patch or of a vendored crate, so each keeps the bytes its checksum pins.
+/Cargo.lock text eol=lf
+patches/** -text
+vendor/** -text
