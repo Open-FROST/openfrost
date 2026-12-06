@@ -61,8 +61,9 @@ impl<'a> A11yBuilder<'a> {
     /// container and from all its children then drop, and its children without a node take no
     /// keys.
     ///
-    /// The builder returns to the current widget when the child's build returns or unwinds, so a
-    /// container that catches a child's panic still publishes its own later nodes.
+    /// The builder returns to the current widget, origin, parent and clip when the child's build
+    /// returns or unwinds. A container that catches a child's panic therefore still publishes its
+    /// own later nodes, in their own place.
     pub fn build_child(&mut self, child: &dyn Widget) -> Option<NodeId> {
         let scope = ChildScope::enter(self, child.id());
         child.build_a11y(scope.builder)
@@ -191,21 +192,38 @@ impl<'a> A11yBuilder<'a> {
 }
 
 /// `ChildScope` makes a child the widget a builder builds now. Dropping it, on return or on
-/// unwind, makes the previous widget current again.
+/// unwind, puts back the builder state from before the child: the current widget, the origin, and
+/// the parent and clip stacks. A child whose build unwinds inside `with_node`, `with_origin` or
+/// `with_clip` therefore leaves nothing behind for the nodes built after it.
 struct ChildScope<'b, 'a> {
     builder: &'b mut A11yBuilder<'a>,
     parent: NodeId,
+    origin: Point,
+    parents: usize,
+    clips: usize,
 }
 
 impl<'b, 'a> ChildScope<'b, 'a> {
     fn enter(builder: &'b mut A11yBuilder<'a>, child: NodeId) -> ChildScope<'b, 'a> {
         let parent = std::mem::replace(&mut builder.widget, child);
-        ChildScope { builder, parent }
+        let (origin, parents) = (builder.origin, builder.parent_stack.len());
+        let clips = builder.clip_stack.len();
+        ChildScope {
+            builder,
+            parent,
+            origin,
+            parents,
+            clips,
+        }
     }
 }
 
 impl Drop for ChildScope<'_, '_> {
     fn drop(&mut self) {
-        self.builder.widget = self.parent;
+        let builder = &mut *self.builder;
+        builder.widget = self.parent;
+        builder.origin = self.origin;
+        builder.parent_stack.truncate(self.parents);
+        builder.clip_stack.truncate(self.clips);
     }
 }

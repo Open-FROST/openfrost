@@ -240,8 +240,9 @@ schema from section 2 of [../design/wallet-accessibility.md](../design/wallet-ac
   widget can change the tree's shape. `node_mut` reaches only the nodes that the widget built now
   published. It returns `None` for another widget's node. A container builds each child through
   `A11yBuilder::build_child`, so the child publishes its own nodes. When the child's build returns
-  or unwinds, the container is the current widget again, so a container that catches a child's panic
-  still publishes its own later nodes. For each secure or sealed node, a publish records each
+  or unwinds, the builder puts back the current widget, origin, parent and clip from before the
+  child. A container that catches a child's panic therefore still publishes its own later nodes, and
+  its later siblings keep their own place. For each secure or sealed node, a publish records each
   publisher's raw id and that id's live alias. It also records the id the node was given and its
   live id. A widget rebuilt on a secure node's id, or on the alias its key moved onto, therefore
   stays secure. A widget whose focus stop is a secure or sealed node is secure too, with its raw id
@@ -430,7 +431,7 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   secure field whose id a widget changes through `node_mut`, a field that detaches its sealed child,
   a widget that tries to change another widget's node, and a node that reuses a secure field's id.
   It covers a widget whose secure focus stop a child publishes, and a container that catches a
-  child's build panic. A plain sibling of a secure field keeps writing.
+  child's build panic, with the siblings after it. A plain sibling of a secure field keeps writing.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs`, `tests/cursor_reset.rs`, `tests/cursor_in_event.rs` and
