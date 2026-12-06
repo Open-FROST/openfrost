@@ -17,6 +17,9 @@ pub use ofw_os::wipe;
 /// This panic message carries no byte count, so a failed allocation never leaks a secret's length.
 const ALLOC_PANIC: &str = "could not allocate the secret buffer";
 
+/// This error text covers both allocation failure and overflow without any byte count.
+const CAPACITY_ERROR_MSG: &str = "could not allocate the secret buffer or fit more bytes";
+
 /// This is returned when a [`Secret`] can't allocate its capacity or a write would pass that
 /// capacity.
 ///
@@ -26,7 +29,7 @@ pub struct CapacityError;
 
 impl fmt::Display for CapacityError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("the secret buffer has no room for more bytes")
+        f.write_str(CAPACITY_ERROR_MSG)
     }
 }
 
@@ -225,7 +228,7 @@ mod tests {
     use std::io::Write;
     use std::panic::{catch_unwind, AssertUnwindSafe};
 
-    use super::{CapacityError, DropSnapshot, Secret};
+    use super::{CapacityError, DropSnapshot, Secret, ALLOC_PANIC, CAPACITY_ERROR_MSG};
 
     #[test]
     fn debug_never_shows_the_secret_bytes() {
@@ -397,14 +400,13 @@ mod tests {
     #[test]
     fn try_with_capacity_refuses_overflowing_sizes() {
         const PAST_ISIZE_MAX: usize = isize::MAX as usize + 1;
-        assert_eq!(
-            Secret::try_with_capacity(usize::MAX).unwrap_err(),
-            CapacityError
-        );
-        assert_eq!(
-            Secret::try_with_capacity(PAST_ISIZE_MAX).unwrap_err(),
-            CapacityError
-        );
+        for size in [usize::MAX, PAST_ISIZE_MAX] {
+            let err = Secret::try_with_capacity(size).unwrap_err();
+            assert_eq!(err, CapacityError);
+            assert_eq!(err.to_string(), CAPACITY_ERROR_MSG);
+            assert_eq!(format!("{err:?}"), "CapacityError");
+            assert_eq!(format!("{err:#?}"), "CapacityError");
+        }
         let secret = Secret::try_with_capacity(4).expect("small allocation succeeds");
         assert_eq!(secret.capacity(), 4);
         assert!(secret.is_empty());
@@ -412,8 +414,16 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "could not allocate the secret buffer")]
     fn with_capacity_panics_with_a_fixed_message_on_overflow() {
-        let _ = Secret::with_capacity(usize::MAX);
+        let payload = catch_unwind(|| {
+            let _ = Secret::with_capacity(usize::MAX);
+        })
+        .expect_err("overflowing capacity panics");
+        let message = payload
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .expect("panic payload is text");
+        assert_eq!(message, ALLOC_PANIC);
     }
 }

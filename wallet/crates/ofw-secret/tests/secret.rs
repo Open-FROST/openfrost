@@ -31,7 +31,7 @@ fn push_write_and_clear_work_through_public_api() {
     assert_eq!(secret.push(b't'), Err(CapacityError));
     assert_eq!(
         CapacityError.to_string(),
-        "the secret buffer has no room for more bytes"
+        "could not allocate the secret buffer or fit more bytes"
     );
     secret.clear();
     assert!(secret.is_empty());
