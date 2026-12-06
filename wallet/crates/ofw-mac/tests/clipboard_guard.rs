@@ -2,9 +2,10 @@
 //! menu run loops.
 
 use ofw_mac::effects::{
-    is_secure_focus, run_effect_batch, track_right_down, EffectBatch, EffectHost,
+    is_secure_focus, route_context_menu_command, run_effect_batch, track_right_down, EffectBatch,
+    EffectHost,
 };
-use ofw_mac::menu::{menu_action_event, MacMenuItem};
+use ofw_mac::menu::{menu_action_event, MacMenuItem, MenuAction};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, AppEffect, Column, Cursor,
     Event, EventCx, Handled, Key, LayoutCx, MenuEntry, MenuSpec, Mods, NodeId, PaintCx, Point,
@@ -14,6 +15,7 @@ use ofw_ui::{
 struct GuardHost {
     app: App,
     right_down: Option<Point>,
+    opener: Option<NodeId>,
     clipboard: Option<String>,
     pick_first: bool,
 }
@@ -23,6 +25,7 @@ impl GuardHost {
         GuardHost {
             app,
             right_down: None,
+            opener: None,
             clipboard: None,
             pick_first,
         }
@@ -48,12 +51,29 @@ impl EffectHost for GuardHost {
     fn popup_context_menu(&mut self, items: &[MacMenuItem], _at: Point) -> bool {
         if std::mem::take(&mut self.pick_first) {
             if let Some(MacMenuItem::Action { action, .. }) = items.first() {
-                if let Some(ev) = menu_action_event(*action, None) {
-                    self.send(ev);
+                match *action {
+                    MenuAction::Context(id) => route_context_menu_command(self, id),
+                    other => {
+                        if let Some(ev) = menu_action_event(other, None) {
+                            self.send(ev);
+                        }
+                    }
                 }
             }
         }
         true
+    }
+    fn replace_menu_opener(&mut self, opener: Option<NodeId>) -> Option<NodeId> {
+        std::mem::replace(&mut self.opener, opener)
+    }
+    fn menu_opener(&self) -> Option<NodeId> {
+        self.opener
+    }
+    fn deliver_to_opener(&mut self, id: NodeId, ev: Event) {
+        let before = self.app.a11y_snapshot();
+        let (_, effects) = self.app.deliver_to(id, ev);
+        let after = self.app.a11y_snapshot();
+        run_effect_batch(self, EffectBatch::from_snapshots(&before, &after, effects));
     }
     fn take_right_down_point(&mut self) -> Option<Point> {
         self.right_down.take()
@@ -191,7 +211,11 @@ fn show_menu_then_clipboard_blocks_when_menu_moves_focus_from_secure_to_plain() 
     let sec_snap = app.a11y_snapshot();
     let mut host = GuardHost::new(app, true);
     let fx = vec![
-        AppEffect::ShowMenu(switch_menu(), Point::new(10.0, 10.0)),
+        AppEffect::ShowMenu {
+            opener: Some(sec_id),
+            spec: switch_menu(),
+            at: Point::new(10.0, 10.0),
+        },
         AppEffect::Clipboard("hunter2".into()),
     ];
     run_effect_batch(
@@ -209,7 +233,11 @@ fn show_menu_then_clipboard_keeps_plain_security_when_menu_moves_focus_to_secure
     let plain_snap = app.a11y_snapshot();
     let mut host = GuardHost::new(app, true);
     let fx = vec![
-        AppEffect::ShowMenu(switch_menu(), Point::new(10.0, 10.0)),
+        AppEffect::ShowMenu {
+            opener: Some(plain_id),
+            spec: switch_menu(),
+            at: Point::new(10.0, 10.0),
+        },
         AppEffect::Clipboard("public".into()),
     ];
     run_effect_batch(

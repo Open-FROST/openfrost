@@ -1,6 +1,6 @@
 //! This module runs platform-independent [`AppEffect`] routing and secure clipboard filtering.
 
-use ofw_ui::{A11ySnapshot, AppEffect, Cursor, Event, Mods, MouseButton, Point, Role};
+use ofw_ui::{A11ySnapshot, AppEffect, Cursor, Event, Mods, MouseButton, NodeId, Point, Role};
 
 use crate::menu::{translate_menu_spec, MacMenuItem};
 
@@ -39,6 +39,12 @@ pub trait EffectHost {
     fn write_clipboard(&mut self, text: &str);
     /// `popup_context_menu` opens a modal context menu and reports whether the menu loop ran.
     fn popup_context_menu(&mut self, items: &[MacMenuItem], at: Point) -> bool;
+    /// `replace_menu_opener` swaps the active context menu opener and returns the previous one.
+    fn replace_menu_opener(&mut self, opener: Option<NodeId>) -> Option<NodeId>;
+    /// `menu_opener` returns the opener recorded for the currently open context menu, if any.
+    fn menu_opener(&self) -> Option<NodeId>;
+    /// `deliver_to_opener` sends `ev` directly to `id` through [`ofw_ui::App::deliver_to`].
+    fn deliver_to_opener(&mut self, id: NodeId, ev: Event);
     /// `take_right_down_point` takes the stored right-button press point, when present.
     fn take_right_down_point(&mut self) -> Option<Point>;
     /// `dispatch_event` sends a follow-up toolkit event into `App`.
@@ -79,6 +85,7 @@ impl EffectBatch {
 /// `run_effect_batch` applies `batch` through `host`, using the clipboard security recorded when
 /// [`ofw_ui::App`] produced `batch` even across nested context menu run loops.
 pub fn run_effect_batch(host: &mut impl EffectHost, batch: EffectBatch) {
+    let mut right_at = host.take_right_down_point();
     let mut needs_redraw = false;
     for effect in batch.effects {
         match effect {
@@ -89,7 +96,9 @@ pub fn run_effect_batch(host: &mut impl EffectHost, batch: EffectBatch) {
                     host.write_clipboard(&text);
                 }
             }
-            AppEffect::ShowMenu(spec, at) => show_context_menu(host, &spec, at),
+            AppEffect::ShowMenu { opener, spec, at } => {
+                show_context_menu(host, opener, &spec, at, &mut right_at);
+            }
             AppEffect::Announce(_) => {}
         }
     }
@@ -105,14 +114,32 @@ pub fn run_effects(host: &mut impl EffectHost, effects: Vec<AppEffect>) {
     run_effect_batch(host, EffectBatch::new(block, effects));
 }
 
-fn show_context_menu(host: &mut impl EffectHost, spec: &ofw_ui::MenuSpec, at: Point) {
+/// `route_context_menu_command` delivers a chosen context menu item id to its menu opener through
+/// [`ofw_ui::App::deliver_to`], dropping the command when no eligible opener exists.
+pub fn route_context_menu_command(host: &mut impl EffectHost, id: u32) {
+    if let Some(opener) = host.menu_opener() {
+        host.deliver_to_opener(opener, Event::MenuCommand(id));
+    }
+}
+
+fn show_context_menu(
+    host: &mut impl EffectHost,
+    opener: Option<NodeId>,
+    spec: &ofw_ui::MenuSpec,
+    at: Point,
+    right_at: &mut Option<Point>,
+) {
     let items = translate_menu_spec(spec);
-    if host.popup_context_menu(&items, at) {
-        let release_at = host.take_right_down_point().unwrap_or(at);
-        host.dispatch_event(Event::MouseUp {
-            at: release_at,
-            button: MouseButton::Right,
-            mods: Mods::NONE,
-        });
+    let prev = host.replace_menu_opener(opener);
+    let popped = host.popup_context_menu(&items, at);
+    let _ = host.replace_menu_opener(prev);
+    if popped {
+        if let Some(release_at) = right_at.take() {
+            host.dispatch_event(Event::MouseUp {
+                at: release_at,
+                button: MouseButton::Right,
+                mods: Mods::NONE,
+            });
+        }
     }
 }

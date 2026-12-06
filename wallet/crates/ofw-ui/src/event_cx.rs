@@ -182,8 +182,12 @@ impl<'a> EventCx<'a> {
 
     /// `show_menu` opens a context menu at `local_at`, translated into window points.
     pub fn show_menu(&mut self, spec: MenuSpec, local_at: Point) {
-        let window_point = local_at.offset(self.origin.x, self.origin.y);
-        self.push_effect(AppEffect::ShowMenu(spec, window_point));
+        let at = local_at.offset(self.origin.x, self.origin.y);
+        self.push_effect(AppEffect::ShowMenu {
+            opener: self.widget_stack.last().copied(),
+            spec,
+            at,
+        });
     }
 
     /// `request_focus` asks [`crate::App`] to move keyboard focus to `target`.

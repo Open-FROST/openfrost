@@ -44,7 +44,7 @@ and draw nothing.
 - `MenuSpec` describes menus, check items, radio items, separators and nested submenus in a
   platform-free structure for later drawn menus and native macOS `NSMenu` context menus.
 - `AppEffect` carries `Redraw`, `SetCursor`, `Clipboard`, `Announce` and `ShowMenu` instructions
-  back to the platform shell.
+  back to the platform shell, and `ShowMenu` records the opening widget's `NodeId`.
 - `redact.rs` gives `Event`, `Key`, `A11yAction`, `A11yValue`, `A11yEvent` and `AppEffect` debug
   forms that print `..` in place of typed, pasted, replacement and clipboard text. The debug forms
   of `TextInfo` and of a snapshot still show a plain field's text, as `to_json` does. Announcements

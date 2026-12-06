@@ -194,9 +194,11 @@ impl fmt::Debug for AppEffect {
             AppEffect::Announce(announcement) => {
                 f.debug_tuple("Announce").field(announcement).finish()
             }
-            AppEffect::ShowMenu(spec, at) => {
-                f.debug_tuple("ShowMenu").field(spec).field(at).finish()
-            }
+            AppEffect::ShowMenu { opener, spec, at } => fmt_struct(
+                f,
+                "ShowMenu",
+                &[("opener", opener), ("spec", spec), ("at", at)],
+            ),
         }
     }
 }

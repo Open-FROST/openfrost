@@ -50,7 +50,8 @@ impl App {
             started_capture,
             prev_focus: Some(prev_focus),
         });
-        let mut effects = filter_clipboard_effects(out.effects, &before, &self.snapshot);
+        let mut effects =
+            filter_clipboard_effects(out.effects, &self.id_map, &before, &self.snapshot);
         if changed {
             push_redraw(&mut effects);
         }
@@ -86,7 +87,7 @@ impl App {
             prev_focus: Some(prev_focus),
             ..Change::default()
         });
-        let mut effects = filter_clipboard_effects(tagged, &before, &self.snapshot);
+        let mut effects = filter_clipboard_effects(tagged, &self.id_map, &before, &self.snapshot);
         self.flush_cursor_reset(&mut effects);
         push_redraw(&mut effects);
         effects
@@ -122,7 +123,7 @@ impl App {
             ..Change::default()
         };
         let changed = self.apply_focus_and_publish(next, &order, change);
-        let mut effects = filter_clipboard_effects(tagged, &before, &self.snapshot);
+        let mut effects = filter_clipboard_effects(tagged, &self.id_map, &before, &self.snapshot);
         self.flush_cursor_reset(&mut effects);
         if outcome != A11yResult::Unsupported || changed {
             push_redraw(&mut effects);

@@ -35,11 +35,12 @@ fn drain_walk(
     events: &mut Vec<A11yEvent>,
     focus_request: &mut Option<Option<NodeId>>,
 ) {
-    stack.push(id_map.resolve_live(widget.id()));
+    let live = id_map.resolve_live(widget.id());
+    stack.push(live);
     for effect in widget.take_effects() {
         effects.push(TaggedEffect {
             stack: stack.clone(),
-            effect,
+            effect: stamp_menu_opener(effect, live),
         });
     }
     events.extend(widget.take_a11y_events());
@@ -52,10 +53,17 @@ fn drain_walk(
     let _ = stack.pop();
 }
 
+fn stamp_menu_opener(mut effect: AppEffect, live: NodeId) -> AppEffect {
+    if let AppEffect::ShowMenu { opener, .. } = &mut effect {
+        let _ = opener.get_or_insert(live);
+    }
+    effect
+}
+
 pub(crate) fn translate_menu_effects(effects: &mut [TaggedEffect], origin: Point) {
     for item in effects {
-        if let AppEffect::ShowMenu(_, point) = &mut item.effect {
-            *point = point.offset(origin.x, origin.y);
+        if let AppEffect::ShowMenu { at, .. } = &mut item.effect {
+            *at = at.offset(origin.x, origin.y);
         }
     }
 }

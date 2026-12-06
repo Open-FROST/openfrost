@@ -69,12 +69,13 @@ impl Widget for MenuKeyWidget {
         _v: Option<A11yValue>,
     ) -> A11yResult {
         if id == self.id && action == A11yAction::ShowMenu {
-            self.effects.push(AppEffect::ShowMenu(
-                MenuSpec {
+            self.effects.push(AppEffect::ShowMenu {
+                opener: None,
+                spec: MenuSpec {
                     items: vec![MenuEntry::Separator],
                 },
-                Point::ZERO,
-            ));
+                at: Point::ZERO,
+            });
             return A11yResult::Handled;
         }
         A11yResult::Unsupported

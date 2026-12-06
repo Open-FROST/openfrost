@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::access::{A11yEvent, A11yNode, A11ySnapshot, NodeId, Role};
+use crate::access::{A11yEvent, A11yNode, A11ySnapshot, NodeId, NodeIdMap, Role};
 use crate::access_relations::owned_subtree;
 use crate::event::AppEffect;
 
@@ -25,27 +25,48 @@ fn is_secure_focus(snapshot: &A11ySnapshot) -> bool {
 }
 
 /// `filter_clipboard_effects` drops every clipboard write produced during an event when a secure
-/// field held focus at the start or the end of that event, or when an emitting widget is secure.
+/// field held focus at the start or the end of that event, or when an emitting widget is secure,
+/// and resolves `ShowMenu` openers against `id_map`.
 pub(crate) fn filter_clipboard_effects(
     tagged: Vec<TaggedEffect>,
+    id_map: &NodeIdMap,
     before: &A11ySnapshot,
     after: &A11ySnapshot,
 ) -> Vec<AppEffect> {
     let sec_focus = is_secure_focus(before) || is_secure_focus(after);
     tagged
         .into_iter()
-        .filter(|item| match item.effect {
-            AppEffect::Clipboard(_) => {
-                !sec_focus
-                    && !item
-                        .stack
-                        .iter()
-                        .any(|&id| is_secure_node(before, id) || is_secure_node(after, id))
-            }
-            _ => true,
-        })
-        .map(|item| item.effect)
+        .filter(|item| allows_effect(item, sec_focus, before, after))
+        .map(|item| resolve_effect_opener(item.effect, id_map))
         .collect()
+}
+
+fn allows_effect(
+    item: &TaggedEffect,
+    sec_focus: bool,
+    before: &A11ySnapshot,
+    after: &A11ySnapshot,
+) -> bool {
+    match item.effect {
+        AppEffect::Clipboard(_) => {
+            !sec_focus
+                && !item
+                    .stack
+                    .iter()
+                    .any(|&id| is_secure_node(before, id) || is_secure_node(after, id))
+        }
+        _ => true,
+    }
+}
+
+fn resolve_effect_opener(mut effect: AppEffect, id_map: &NodeIdMap) -> AppEffect {
+    if let AppEffect::ShowMenu {
+        opener: Some(id), ..
+    } = &mut effect
+    {
+        *id = id_map.resolve_live(*id);
+    }
+    effect
 }
 
 /// `seal_secure_fields` publishes every secure text field as a leaf without value or text. A

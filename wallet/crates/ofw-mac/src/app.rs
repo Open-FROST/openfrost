@@ -28,6 +28,7 @@ pub(crate) struct AppState {
     menu_target: Id,
     pub(crate) cursor: Cursor,
     pub(crate) right_down: Option<Point>,
+    pub(crate) menu_opener: Option<ofw_ui::NodeId>,
     pub(crate) window_open: bool,
     _owned: [OwnedObj; 5],
 }
@@ -126,6 +127,7 @@ fn store_app_state(app: App, view: Id, window: Id, owned: [OwnedObj; 5]) {
             menu_target,
             cursor: Cursor::Default,
             right_down: None,
+            menu_opener: None,
             window_open: true,
             _owned: owned,
         });

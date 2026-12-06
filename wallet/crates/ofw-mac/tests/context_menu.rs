@@ -3,7 +3,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ofw_mac::effects::{is_secure_focus, run_effects, track_right_down, EffectHost};
+use ofw_mac::effects::{
+    is_secure_focus, route_context_menu_command, run_effects, track_right_down, EffectHost,
+};
 use ofw_mac::menu::{
     menu_action_event, menu_command_event, translate_menu_spec, MacMenuItem, MenuAction, CMD_COPY,
     CMD_PASTE, CMD_SETTINGS,
@@ -17,6 +19,7 @@ use ofw_ui::{
 struct FakeHost {
     app: App,
     right_down: Option<Point>,
+    opener: Option<NodeId>,
     clipboard: Option<String>,
     pick_index: Option<usize>,
     last_menu: Vec<MacMenuItem>,
@@ -27,6 +30,7 @@ impl FakeHost {
         FakeHost {
             app,
             right_down: None,
+            opener: None,
             clipboard: None,
             pick_index,
             last_menu: Vec::new(),
@@ -52,12 +56,27 @@ impl EffectHost for FakeHost {
         self.last_menu = items.to_vec();
         if let Some(idx) = self.pick_index.take() {
             if let Some(MacMenuItem::Action { action, .. }) = items.get(idx) {
-                if let Some(ev) = menu_action_event(*action, None) {
-                    self.send(ev);
+                match *action {
+                    MenuAction::Context(id) => route_context_menu_command(self, id),
+                    other => {
+                        if let Some(ev) = menu_action_event(other, None) {
+                            self.send(ev);
+                        }
+                    }
                 }
             }
         }
         true
+    }
+    fn replace_menu_opener(&mut self, opener: Option<NodeId>) -> Option<NodeId> {
+        std::mem::replace(&mut self.opener, opener)
+    }
+    fn menu_opener(&self) -> Option<NodeId> {
+        self.opener
+    }
+    fn deliver_to_opener(&mut self, id: NodeId, ev: Event) {
+        let (_, effects) = self.app.deliver_to(id, ev);
+        run_effects(self, effects);
     }
     fn take_right_down_point(&mut self) -> Option<Point> {
         self.right_down.take()

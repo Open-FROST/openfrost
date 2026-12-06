@@ -145,12 +145,15 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
   marked text first, matching `unmarkText`.
 - `translate_menu_spec` maps every caller `MenuSpec` entry in `AppEffect::ShowMenu` to
   `MenuAction::Context(id)`, never to Quit, Hide or any other `StandardAction`.
-- Choosing a context menu item invokes `onContextMenuItem:` on `OFWMenuTarget` and delivers
-  `Event::MenuCommand(id)` to the focused widget and its ancestors.
+- Choosing a context menu item invokes `onContextMenuItem:` on `OFWMenuTarget`, delivers
+  `Event::MenuCommand(id)` through `App::deliver_to` to the opener recorded in
+  `AppEffect::ShowMenu`, and drops the command when that opener is missing or ineligible.
 - `menu_mac.rs` disables `autoenablesItems` so `MenuSpec` enabled flags apply, and opens context
   menus through `popUpMenuPositioningItem:atLocation:inView:`.
-- When the modal menu call returns, `effects.rs` sends a right-button `Event::MouseUp` at the click
-  point because the menu loop swallowed the native release.
+- When a right-click opens a modal menu that runs, `effects.rs` sends a right-button
+  `Event::MouseUp` at the click point because the menu loop swallowed the native release. When no
+  popup runs, `effects.rs` clears the stored right-button press so a later menu never releases a
+  still-held press.
 
 ## Clipboard
 
@@ -172,9 +175,9 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
 
 - `tests/translate.rs` and `tests/hygiene.rs` verify key codes, modifiers, coordinates, `f32`
   finiteness checks, mouse drag button filtering, cursors and `MenuSpec` translation.
-- `tests/context_menu.rs` and `tests/clipboard_guard.rs` verify `Event::MenuCommand` delivery,
-  right-button release after modal menus, paste commands and event-time clipboard blocking across
-  focus moves and nested menus.
+- `tests/context_menu.rs`, `tests/menu_opener.rs` and `tests/clipboard_guard.rs` verify
+  `Event::MenuCommand` opener delivery and eligibility gating, right-button release and cleanup,
+  paste commands and event-time clipboard blocking across focus moves and nested menus.
 - `tests/secure_input.rs` and `tests/secure_recovery.rs` verify level-triggered `SecureInputState`
   reconciliation, Carbon `OSStatus` retries, nested reconciles, panic recovery, direct key routing
   on secure fields, `ImeState` debug redaction and frame event draining.

@@ -3,7 +3,9 @@
 use ofw_ui::{Cursor, Event, Handled, NodeId, Point};
 
 use crate::app::{active_handles, active_menu_handles, dispatch_event, with_state, with_state_mut};
-use crate::effects::{is_secure_focus, run_effect_batch, EffectBatch, EffectHost};
+use crate::effects::{
+    is_secure_focus, route_context_menu_command, run_effect_batch, EffectBatch, EffectHost,
+};
 use crate::menu::{MacMenuItem, CMD_PASTE};
 use crate::objc::Id;
 use crate::secure::{catch_host_panic, reconcile_loop, CarbonHost, RecoveryHost, SecureInputState};
@@ -30,6 +32,7 @@ impl RecoveryHost for MacRecoveryHost {
             s.app.republish();
             let _ = s.ime.clear_composition();
             s.right_down = None;
+            s.menu_opener = None;
             s.secure_input
                 .set_secure_focus(is_secure_focus(&s.app.a11y_snapshot()));
         });
@@ -111,9 +114,9 @@ pub fn handle_menu_bar_command(id: u32) {
     app_ime::handle_menu_bar_command(id, clip);
 }
 
-/// `handle_context_menu_command` delivers a context menu item id as [`Event::MenuCommand`].
+/// `handle_context_menu_command` delivers a context menu item id to the menu's opener.
 pub fn handle_context_menu_command(id: u32) {
-    let _ = dispatch_event(Event::MenuCommand(id));
+    route_context_menu_command(&mut MacEffectHost, id);
 }
 
 /// `apply_effect_batch` executes platform effects with no `STATE` borrow held.
@@ -143,6 +146,18 @@ impl EffectHost for MacEffectHost {
         };
         // SAFETY: `active_menu_handles` returns the live `OFWView` and `OFWMenuTarget` owned by `STATE`.
         unsafe { menu_mac::popup_context_menu(items, at, view_ptr, target_ptr) }
+    }
+
+    fn replace_menu_opener(&mut self, opener: Option<NodeId>) -> Option<NodeId> {
+        with_state_mut(|s| std::mem::replace(&mut s.menu_opener, opener)).flatten()
+    }
+
+    fn menu_opener(&self) -> Option<NodeId> {
+        with_state(|s| s.menu_opener).flatten()
+    }
+
+    fn deliver_to_opener(&mut self, id: NodeId, ev: Event) {
+        let _ = deliver_to_node(id, ev);
     }
 
     fn take_right_down_point(&mut self) -> Option<Point> {

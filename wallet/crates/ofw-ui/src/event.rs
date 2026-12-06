@@ -1,6 +1,6 @@
 //! This module defines input events, keyboard keys, menus and application effects.
 
-use crate::access::Announcement;
+use crate::access::{Announcement, NodeId};
 use crate::geometry::Point;
 pub use crate::menu_spec::{MenuEntry, MenuSpec};
 
@@ -231,6 +231,13 @@ pub enum AppEffect {
     Clipboard(String),
     /// The accessibility bridge should speak this live announcement.
     Announce(Announcement),
-    /// The shell should display a context menu at a window point.
-    ShowMenu(MenuSpec, Point),
+    /// The shell should display a context menu at a window point for an optional opener node.
+    ShowMenu {
+        /// This optional identifier names the node whose widget opened the menu.
+        opener: Option<NodeId>,
+        /// This specification describes the menu entries to display.
+        spec: MenuSpec,
+        /// This point gives the menu anchor in logical window coordinates.
+        at: Point,
+    },
 }

@@ -209,5 +209,5 @@ fn secure_field_show_menu_and_clipboard_combo_drops_clipboard_effect() {
     };
     let fx = app.handle(right_click);
     assert!(!has_clipboard(&fx));
-    assert!(fx.iter().any(|e| matches!(e, AppEffect::ShowMenu(..))));
+    assert!(fx.iter().any(|e| matches!(e, AppEffect::ShowMenu { .. })));
 }
