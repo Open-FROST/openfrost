@@ -264,11 +264,11 @@ and the wallet's secure text field will draw through the same path.
   line widths in both faces, the cache and `display_safe`, including a 10,000-character hostile
   label.
 - `tests/names.rs` scans `src/secret.rs` and non-test files under `src/secret/` for string,
-  vector and mask-building identifiers. It also scans every file under `src/` to reject
+  vector and mask-building identifiers. It also scans every `.rs` file under `src/` to reject
   OS-seeded hashers, alongside Clippy's `disallowed-types` ban in `clippy.toml`. A shebang line
   could hide a name from the lexer. So a file that starts with `#!` but not `#![` fails that
-  scan, even after a byte order mark. The scan reads only `.rs` files under `src/`. Clippy's ban
-  also covers code that `include!` or a `#[path]` module brings in from elsewhere.
+  scan, even after a byte order mark. Clippy's ban also covers code that `include!` or a
+  `#[path]` module brings in from other files.
   `tests/lexer/tests.rs` checks the lexer against names in code, comments, lifetimes and
   literals.
 - `tests/secret.rs` draws secret text in both faces into surfaces of both formats and odd strides,
@@ -282,8 +282,8 @@ and the wallet's secure text field will draw through the same path.
   `SecretGlyphCache` and `Glyph`. At each size the cache holds the 95 glyphs of printable ASCII,
   each equal to the plain path's glyph, and nothing else. The cache stays unchanged and calls
   `draw_glyph` zero times across every single byte, every byte pair, words and refused texts.
-  Each run, laid out or refused after it allocated, leaves its whole buffer and its length zero. A
-  second cache built after that drawing equals the first cache.
+  Each run, laid out or refused after it allocated, leaves its whole buffer and its stored length
+  zero. A second cache built after that drawing equals the first cache.
 - `tests/regressions.rs` covers six areas, and each regression failed before its fix.
   - Offset scaling
   - Narrow-advance characters
