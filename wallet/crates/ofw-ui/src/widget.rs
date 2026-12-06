@@ -56,7 +56,7 @@ pub trait Widget {
     /// container that calls a child's `build_a11y` directly publishes the child's nodes itself. A
     /// secure child then makes the container secure. Clipboard writes from the container and all
     /// its children then drop, and its children without a node take no keys. No `node_mut` call
-    /// turns a node added as a secure field plain, or drops an `owns` entry a node was added with.
+    /// turns a node added as a secure field plain, or drops an `owns` entry a node had before.
     /// A container may catch a child's panic only around [`A11yBuilder::build_child`], which puts
     /// back the builder's state on unwind.
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId>;

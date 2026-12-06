@@ -18,7 +18,8 @@ pub(crate) struct FinishedBuild {
     pub(crate) sealed: BTreeSet<NodeId>,
 }
 
-/// `Added` records what `add_leaf` gave a node, so `finish` can put it back.
+/// `Added` records what `add_leaf` gave a node, and every `owns` entry the node had during the
+/// build, so `finish` can put them back.
 pub(super) struct Added {
     parent: Option<NodeId>,
     secure: bool,
@@ -35,15 +36,23 @@ impl Added {
         }
     }
 
-    /// `restore` gives `node` back the secure role and each `owns` entry it was added with. The
-    /// entries a `node_mut` call added stay, after those.
-    fn restore(&self, node: &mut A11yNode) {
+    /// `record_owns` adds each `owns` entry of `node` that this record lacks, in order.
+    pub(super) fn record_owns(&mut self, node: &A11yNode) {
+        for &id in &node.relations.owns {
+            if !self.owns.contains(&id) {
+                self.owns.push(id);
+            }
+        }
+    }
+
+    /// `restore` gives `node` back the secure role and every `owns` entry it had during the build.
+    /// The recorded entries come first, and the entries only the final node holds follow them.
+    fn restore(&mut self, node: &mut A11yNode) {
         if self.secure {
             node.role = Role::SecureTextField;
         }
-        let owns = std::mem::take(&mut node.relations.owns);
-        let later = owns.into_iter().filter(|id| !self.owns.contains(id));
-        node.relations.owns = self.owns.iter().copied().chain(later).collect();
+        self.record_owns(node);
+        node.relations.owns = std::mem::take(&mut self.owns);
     }
 }
 
@@ -51,14 +60,14 @@ impl A11yBuilder<'_> {
     /// `finish` returns the nodes in reading order, the record of who published each one, and the
     /// ids of every node the seal hides. Each node gets back the id and parent `add_leaf`
     /// assigned, and its relations name live ids. A node added as a secure field gets that role
-    /// back, and each node gets back the `owns` entries it was added with. Each node's children are
-    /// the nodes attached to it, in the order they were added. A widget therefore can't change the
-    /// tree's shape, and every publication names its node's final id. Once the secure contests are
-    /// decided, no node owns a contested id.
+    /// back, and each node gets back every `owns` entry it had during the build. Each node's
+    /// children are the nodes attached to it, in the order they were added. A widget therefore
+    /// can't change the tree's shape, and every publication names its node's final id. Once the
+    /// secure contests are decided, no node owns a contested id.
     pub(crate) fn finish(mut self) -> FinishedBuild {
         let mut children = self.children_by_parent();
         let id_map = &*self.id_map;
-        let placed = self.publications.iter().zip(&self.added);
+        let placed = self.publications.iter().zip(&mut self.added);
         for (node, (publication, added)) in self.nodes.iter_mut().zip(placed) {
             added.restore(node);
             (node.id, node.parent) = (publication.live, added.parent);

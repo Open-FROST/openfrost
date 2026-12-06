@@ -168,15 +168,20 @@ impl<'a> A11yBuilder<'a> {
     /// updates. It returns `None` for another widget's node. The caller can change any field but
     /// the id, the parent and the children. Changes to those have no effect, because `finish` puts
     /// back the tree the builder made. A node added as a secure field stays one, because `finish`
-    /// gives it that role back. A plain node can still turn secure, which only hides more. Each
-    /// `owns` entry a node was added with stays too, because `finish` puts it back. The caller can
-    /// add `owns` entries, and those stay after the ones the node was added with.
+    /// gives it that role back. A plain node can still turn secure, which only hides more.
+    ///
+    /// A node keeps every `owns` entry it had during the build. Each call records the node's
+    /// `owns` before it hands the node out, and `finish` gives the node every recorded entry. A
+    /// caller can add `owns` entries but never take one away, so a container that replaces a
+    /// child's relations can't unseal what the child's field owns.
     pub fn node_mut(&mut self, id: NodeId) -> Option<&mut A11yNode> {
         let index = *self.assigned.get(&self.id_map.resolve_live(id))?;
         if self.publications.get(index)?.widget != self.widget {
             return None;
         }
-        self.nodes.get_mut(index)
+        let node = self.nodes.get_mut(index)?;
+        self.added.get_mut(index)?.record_owns(node);
+        Some(node)
     }
 
     /// `assign_id` gives the next node its id. When the build already assigned `given`, or the id

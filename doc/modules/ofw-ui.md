@@ -283,9 +283,9 @@ the nodes the seal keeps as a shell. `access_id_alias.rs` moves a retired id ont
   published. It returns `None` for another widget's node. That check compares raw widget ids, so a
   widget that answers another widget's id reaches that widget's nodes. `finish` therefore gives each
   node added as a `SecureTextField` that role back, and no `node_mut` call turns a field plain. A
-  plain node can still turn secure, which only hides more. `finish` also gives each node back every
-  `owns` entry it was added with, so no `node_mut` call unseals an owned echo. Entries that a
-  `node_mut` call adds stay after those. A container builds each child through
+  plain node can still turn secure, which only hides more. Each `node_mut` call records the node's
+  `owns` before it hands the node out. `finish` gives each node every `owns` entry it had during the
+  build, so no `node_mut` call unseals an owned echo. A container builds each child through
   `A11yBuilder::build_child`, so the child publishes its own nodes. When the child's build returns
   or unwinds, the builder puts back the current widget, origin, parent and clip from before the
   child. A container that catches a child's panic around `build_child` therefore still publishes its

@@ -1,6 +1,6 @@
-//! These tests verify that a node keeps every `owns` entry it was added with. A container that
-//! builds a child by a direct call shares the child's publisher, so `node_mut` reaches the child's
-//! nodes. Replacing their relations still leaves each owned echo sealed.
+//! These tests verify that a node keeps every `owns` entry it had during the build. A container
+//! that builds a child by a direct call shares the child's publisher, so `node_mut` reaches the
+//! child's nodes. Replacing their relations still leaves each owned echo sealed.
 
 mod publisher_support;
 mod script_support;
@@ -207,4 +207,17 @@ fn owns_a_container_adds_through_node_mut_stay_beside_the_restored_ones() {
     let snap = app.a11y_snapshot();
     assert!(snap.node(echo).is_none(), "the restored owns lost the echo");
     assert!(snap.node(extra).is_none(), "the added owns lost its node");
+}
+
+#[test]
+fn owns_a_child_adds_through_node_mut_stay_when_its_container_relabels_it() {
+    let (field, echo) = (NodeId::next(), NodeId::next());
+    let owner = script(move |b| {
+        let id = b.add_leaf(secure(field, &[], b));
+        let live = b.add_leaf(secret(echo, b));
+        b.node_mut(id)?.relations.owns.push(live);
+        Some(id)
+    });
+    let app = mount(vec![Box::new(relabel(None, Box::new(owner)))]);
+    assert_no_secret(&app);
 }
