@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::access::A11yNode;
+use crate::access::{A11yNode, Role};
 use crate::access_id::{A11yKey, NodeId, NodeIdMap};
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
@@ -31,6 +31,8 @@ pub struct A11yBuilder<'a> {
     parents: Vec<Option<NodeId>>,
     /// This map holds each id the build assigned, with the index of its node in `nodes`.
     assigned: BTreeMap<NodeId, usize>,
+    /// This map holds each contested id, with the indexes of the later nodes that resolved to it.
+    contests: BTreeMap<NodeId, Vec<usize>>,
     parent_stack: Vec<NodeId>,
     origin: Point,
     clip_stack: Vec<Rect>,
@@ -46,6 +48,7 @@ impl<'a> A11yBuilder<'a> {
             publications: Vec::new(),
             parents: Vec::new(),
             assigned: BTreeMap::new(),
+            contests: BTreeMap::new(),
             parent_stack: Vec::new(),
             origin: Point::ZERO,
             clip_stack: Vec::new(),
@@ -111,8 +114,11 @@ impl<'a> A11yBuilder<'a> {
 
     /// `add_leaf` inserts a semantic leaf node attached to the current parent. The builder sets the
     /// node's id, parent and children, whatever the node carried. Each node in a build gets its own
-    /// id. When the build already assigned the id this node resolves to, the first node keeps it
-    /// and this node gets a fresh id, so no two views of the tree can name different nodes.
+    /// id, so no two views of the tree can name different nodes. When the build already assigned
+    /// the id this node resolves to, this node gets a fresh id for now. When the build ends, a
+    /// secure field holds any id it contested with a plain node, and the plain node takes the
+    /// fresh id. When both nodes are secure, or neither is, the first node keeps the id. Roles are
+    /// read when the build ends, after every `node_mut` call.
     pub fn add_leaf(&mut self, mut node: A11yNode) -> NodeId {
         let given = node.id;
         let id = self.assign_id(given);
@@ -160,6 +166,7 @@ impl<'a> A11yBuilder<'a> {
     /// attached to it, in the order they were added. A widget therefore can't change the tree's
     /// shape, and every publication names its node's final id.
     pub(crate) fn finish(mut self) -> (Vec<A11yNode>, Vec<Publication>) {
+        self.settle_contests();
         let mut children = self.children_by_parent();
         let placed = self.publications.iter().zip(&self.parents);
         for (node, (publication, parent)) in self.nodes.iter_mut().zip(placed) {
@@ -173,11 +180,62 @@ impl<'a> A11yBuilder<'a> {
     /// assigned gives way to a fresh one.
     fn assign_id(&mut self, given: NodeId) -> NodeId {
         let mut id = self.id_map.resolve_for_build(given);
+        let index = self.nodes.len();
         if self.assigned.contains_key(&id) {
+            self.contests.entry(id).or_default().push(index);
             id = NodeId::next();
         }
-        self.assigned.insert(id, self.nodes.len());
+        self.assigned.insert(id, index);
         id
+    }
+
+    /// `settle_contests` gives each contested id to the first secure field that resolved to it,
+    /// when the node that holds the id is not a secure field. The roles it reads are final, because
+    /// it runs after every `node_mut` call of the build.
+    fn settle_contests(&mut self) {
+        for (id, claimants) in std::mem::take(&mut self.contests) {
+            let Some(&holder) = self.assigned.get(&id) else {
+                continue;
+            };
+            if self.is_secure(holder) {
+                continue;
+            }
+            if let Some(winner) = claimants.into_iter().find(|&i| self.is_secure(i)) {
+                self.swap_ids(holder, winner);
+            }
+        }
+    }
+
+    fn live_at(&self, index: usize) -> Option<NodeId> {
+        self.publications
+            .get(index)
+            .map(|publication| publication.live)
+    }
+
+    fn is_secure(&self, index: usize) -> bool {
+        let role = self.nodes.get(index).map(|node| node.role);
+        role == Some(Role::SecureTextField)
+    }
+
+    /// `swap_ids` trades the ids of the nodes at `a` and `b`. Their publications, the parent
+    /// records of their children and `assigned` follow, so every link follows its node.
+    fn swap_ids(&mut self, a: usize, b: usize) {
+        let (Some(id_a), Some(id_b)) = (self.live_at(a), self.live_at(b)) else {
+            return;
+        };
+        for (index, id) in [(a, id_b), (b, id_a)] {
+            if let Some(publication) = self.publications.get_mut(index) {
+                publication.live = id;
+            }
+            self.assigned.insert(id, index);
+        }
+        for parent in self.parents.iter_mut().flatten() {
+            if *parent == id_a {
+                *parent = id_b;
+            } else if *parent == id_b {
+                *parent = id_a;
+            }
+        }
     }
 
     fn children_by_parent(&self) -> BTreeMap<NodeId, Vec<NodeId>> {

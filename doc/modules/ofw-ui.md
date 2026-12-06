@@ -158,11 +158,15 @@ schema from section 2 of [../design/wallet-accessibility.md](../design/wallet-ac
   model keys reclaims the same `NodeId`. An older forgotten model key gets a fresh id. Cached
   widgets that reappear before release receive a fresh alias, so retired numbers are never published
   again. `NodeId::next` allocates monotonic dynamic IDs from a separate high range so dynamic IDs
-  never collide with persistent map IDs. Each node in one build gets its own id. When a node
-  resolves to an id the build already assigned, the first node keeps it and the later node gets a
-  fresh dynamic id. A widget that reuses another node's id therefore can't make two views of the
-  tree name different nodes. `App::id_for_key`, `EventCx::id_for_key`, `App::set_root` and
-  `App::update_root` keep widget rebuilds synchronized with the identifier map.
+  never collide with persistent map IDs. Each node in one build gets its own id, so a widget that
+  reuses another node's id can't make two views of the tree name different nodes. When two nodes
+  resolve to one id, one of them takes a fresh dynamic id. A `SecureTextField` holds the id over a
+  plain node, and the plain node takes the fresh id. When both nodes are secure, or neither is, the
+  first node keeps the id. The builder decides when the build ends, after every `node_mut` call, and
+  each node's children and publication follow it. A secure widget's focus stop therefore names its
+  secure field, even when a plain node came first under that id. `App::id_for_key`,
+  `EventCx::id_for_key`, `App::set_root` and `App::update_root` keep widget rebuilds synchronized
+  with the identifier map.
 - **Schema.** `A11yNode` exposes all 34 `Role` variants, the 18-bit `States` set, 13 standard
   actions plus `CustomAction`, all nine `Relations` links, `A11yValue` (using exact `i64` units
   for Bitcoin amounts and `"Unknown"` for unknown numbers), `TextInfo` with Unicode scalar offsets
@@ -429,9 +433,10 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   key, and plain widgets rebuilt on a secure field's id or alias. It covers a root swap that removes
   a secure field, and widgets whose id or stops name another widget's secure field. It covers a
   secure field whose id a widget changes through `node_mut`, a field that detaches its sealed child,
-  a widget that tries to change another widget's node, and a node that reuses a secure field's id.
-  It covers a widget whose secure focus stop a child publishes, and a container that catches a
-  child's build panic, with the siblings after it. A plain sibling of a secure field keeps writing.
+  a widget that tries to change another widget's node, and a node that reuses a secure field's id. A
+  secure field keeps an id it contests with a plain node. It covers a widget whose secure focus stop
+  a child publishes, and a container that catches a child's build panic, with the siblings after it.
+  A plain sibling of a secure field keeps writing.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs`, `tests/cursor_reset.rs`, `tests/cursor_in_event.rs` and
