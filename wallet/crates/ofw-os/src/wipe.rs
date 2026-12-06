@@ -6,9 +6,9 @@ use core::sync::atomic::{compiler_fence, Ordering};
 
 /// `wipe` overwrites every byte of `bytes` with zero.
 ///
-/// Each byte is written with [`core::ptr::write_volatile`], followed by a
-/// [`core::sync::atomic::compiler_fence`] with [`Ordering::SeqCst`], so the compiler keeps the
-/// writes even when `bytes` is about to be dropped or never read again.
+/// `wipe` writes each byte with [`core::ptr::write_volatile`], then runs
+/// [`core::sync::atomic::compiler_fence`] with [`Ordering::SeqCst`]. The volatile writes and fence
+/// keep the zeroing even when nothing reads `bytes` before drop.
 pub fn wipe(bytes: &mut [u8]) {
     for byte in bytes {
         // SAFETY: `byte` comes from the exclusive slice `bytes`, so its pointer is valid and

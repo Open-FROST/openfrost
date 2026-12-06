@@ -71,7 +71,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-json` | It parses and prints JSON within limits on size and depth. |
 | `ofw-http` | It speaks HTTP/1.1 over any stream, one request per connection. |
 | `ofw-os` | It holds the wallet's calls into the OS, declared by hand, and the volatile memory wipe. |
-| `ofw-secret` | It holds secrets in fixed-capacity buffers that wipe themselves. |
+| `ofw-secret` | It holds secrets in fixed-capacity buffers that wipe memory on clear and drop. |
 | `ofw-ws` | It is a WebSocket client (RFC 6455) over any stream. |
 | `ofw-raster` | It draws rectangles, paths and coverage masks into a pixel buffer on the CPU. |
 | `ofw-font` | It reads the bundled TrueType font, draws glyphs and lays out text. |
@@ -79,7 +79,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
   so each byte string has one text. `encode_into` writes base64 into a caller's writer and passes
-  each group of symbols through a `Secret`, so no buffer of the encoder keeps a secret's base64.
+  each group of symbols through a `Secret`. No buffer of the encoder keeps a secret's base64.
 - **JSON.** `ofw-json` checks the input's length before it parses. It keeps open arrays and objects
   on its own stack, so input nested too deep fails with an error and never overflows the thread's
   stack. It refuses duplicate keys, lone surrogates and invalid UTF-8. It keeps each number's text,
@@ -87,8 +87,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **HTTP.** `ofw-http` refuses a response whose framing two parsers could read in two ways, such
   as a response with both `Content-Length` and `Transfer-Encoding`. It limits the header section
   and the body, chunk framing included. It keeps Basic auth credentials in a `Secret` apart from
-  plain headers, puts them last in the request head, and builds the head in a fixed-capacity
-  `Secret` that it wipes once the head is written.
+  plain headers and puts those credentials last in the request head. It builds the head in a
+  fixed-capacity `Secret` and wipes that buffer before writing the body or reading the response.
 - **OS.** `ofw-os` is the one wallet crate that may use `unsafe` code. It reads random bytes
   through `getentropy(2)` and provides `wipe`, the volatile memory wipe.
 - **Secrets.** `ofw-secret` builds on `ofw-os::wipe` with no unsafe code. Its `Secret` is a

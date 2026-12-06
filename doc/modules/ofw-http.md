@@ -33,11 +33,12 @@ of plain strings through `ofw-secret` and parses responses strictly within limit
   `Authorization`) placed in `Request::headers` fail the check.
 - `exchange` writes the start line and headers into a fixed-capacity `Secret` sized to the exact
   head length, and sends those bytes with `write_all`. Outside tests, only `Request::write_head`
-  builds the head, and the head `Secret` doesn't outlive that call. So the head buffer wipes
-  before the body is written or the client waits on the server, on success and on failure. A stream
-  that buffers writes, such as `std::io::BufWriter`, keeps a copy of the head that `exchange`
-  can't wipe. So the stream must pass each write straight through, or wipe its own buffer. A TLS
-  stream must wipe its plaintext buffers too.
+  builds the head, and the head `Secret` doesn't outlive that call. On success and on failure,
+  `write_head` wipes the head buffer before the client writes the body and before the client reads
+  the response. A stream that buffers writes, such as `std::io::BufWriter`, keeps a copy of the
+  head that `exchange` can't wipe. So the stream must pass each write straight through, or wipe
+  its own buffer. A stream must also keep written bytes out of its errors, because nothing wipes a
+  dropped error payload. A TLS stream must wipe its plaintext buffers too.
 - One list of parts lays out the head, first to measure the head and then to fill the buffer.
   `Authorization` is the last field, after `Connection`. Only the line ends that close the head
   follow the credentials into the buffer.
@@ -68,20 +69,26 @@ of plain strings through `ofw-secret` and parses responses strictly within limit
   `Debug` omits header values and the body.
 - `Retry` retries `ErrorKind::Interrupted` on reads, writes and flushes.
 - `HttpError::Io` keeps only the kind and the OS error code of a stream error. Converting a stream
-  error drops any custom payload, so a failed write never leaks credentials or a body.
+  error drops any custom payload, so error text leaks no request or response bytes.
 
 ## Tests
 
 - Unit tests in `wallet/crates/ofw-http/src/request.rs` check decimal length formatting and exact
   fixed-capacity sizing of the serialized head `Secret`.
+  `head_secret_refuses_malformed_authorization` checks that a malformed authorization value fails
+  with `HttpError::InvalidRequest`.
 - `wallet/crates/ofw-http/tests/exchange.rs` runs exchanges over an in-memory stream at 1-byte,
   7-byte and 1 MiB steps with injected interrupts. Auth and redaction tests cover RFC 7617 Basic
   auth, a split `.cookie` value, colons, plain headers, stripped stream errors and response
-  `Debug`. Protocol tests cover framing validation, interim responses, chunked framing budgets,
-  memory caps and EOF handling. Tests that go through the `send` helper, and the explicit `STEPS`
-  loops, run at every step size. Across those step sizes, `send` checks that responses match under
-  `PartialEq` and errors share the same `Debug` text. Endless-stream, single-write and targeted
-  error tests use a single step size.
+  `Debug`. `a_trace_request_with_credentials_is_refused` checks `TRACE` requests carrying
+  credentials, set either before or after `basic_auth`.
+  `a_failed_read_drops_its_custom_payload_and_keeps_its_kind` and
+  `a_read_unexpected_eof_with_a_payload_gives_unexpected_eof` check read-side stream errors.
+  Protocol tests cover framing validation, interim responses, chunked framing budgets, memory caps
+  and EOF handling. Tests that go through the `send` helper, and the explicit `STEPS` loops, run at
+  every step size. Across those step sizes, `send` checks that responses match under `PartialEq`
+  and errors share the same `Debug` text. Endless-stream, single-write and targeted error tests use
+  a single step size.
 - `compile_fail` doctests on `Request` fail `cargo test` if `Request` gains `Clone` or `Debug`.
 - No test here sees the head `Secret` or the joined credentials wiped. Both are `Secret`s, whose
   wipe on drop `ofw-secret` tests. The head is dropped before `write_head` returns, and the

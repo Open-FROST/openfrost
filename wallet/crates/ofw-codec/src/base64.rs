@@ -49,8 +49,8 @@ pub fn encoded_len(byte_len: usize) -> Option<usize> {
 /// `encode` writes bytes as base64 with the standard alphabet. A last group of one or two bytes
 /// gets `=` padding.
 ///
-/// The text is a plain `String`, so `encode` must never get a secret. [`encode_into`] writes into
-/// a buffer the caller chooses, such as an `ofw_secret::Secret`.
+/// The text is a plain `String`, so `encode` must never get a secret. For secret input, use
+/// [`encode_into`] with a [`Secret`] or a writer that wipes its own buffer.
 ///
 /// # Panics
 ///
@@ -66,12 +66,14 @@ pub fn encode(bytes: &[u8]) -> String {
 }
 
 /// `encode_into` writes `bytes` as padded standard base64 straight into `out` without allocating
-/// an intermediate string.
+/// an intermediate string. For secret input, `out` must be a [`Secret`] or a writer that wipes
+/// its own buffer.
 ///
-/// Each group of four symbols passes through a [`Secret`], which is wiped before the next group
-/// and on every way out, an unwinding panic included. So the base64 of a secret leaves no copy
-/// behind in a buffer of `encode_into`. The word built from each group of three input bytes lives
-/// only inside the encoder's own frame, in a register or a stack slot. Nothing wipes that word.
+/// Each group of four symbols passes through a [`Secret`]. `encode_into` wipes that buffer before
+/// the next group and on every exit, including an unwinding panic. So the base64 of a secret
+/// leaves no copy in a buffer of `encode_into`. No value the encoder returns holds the word built
+/// from each group of three input bytes. The compiler may still keep that word in a register or a
+/// stack slot, which nothing wipes.
 ///
 /// # Errors
 ///

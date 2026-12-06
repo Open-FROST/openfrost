@@ -32,13 +32,12 @@ length.
 - **Reading.** `Secret::as_bytes` exposes the populated prefix as `&[u8]` for encoders and streams.
 - **Clearing.** `Secret::clear` wipes every byte of the backing slice with `wipe` and resets the
   length to zero. `Drop` calls `clear` before Rust deallocates the boxed slice.
-- **Redaction.** `Secret` implements no `Clone`, `Copy` or `Display`. The type offers no way to
-  copy itself and formats no secret text into a log. Its `Debug` implementation prints only
-  `Secret(..)`.
+- **Redaction.** `Secret` implements no `Clone`, `Copy` or `Display`, so the type formats no
+  secret text into a log. A caller who copies the bytes from `as_bytes` must wipe the copy. Its
+  `Debug` implementation prints only `Secret(..)`.
 - **Comparison.** `Secret` implements no `PartialEq`, so the type offers no comparison. A caller
   that compares the bytes from `Secret::as_bytes` chooses the comparison. No production wallet
-  code compares secrets yet, and the crate has no constant-time comparison for the first caller
-  that needs one.
+  code compares secrets yet, and the crate has no constant-time comparison.
 
 ## Limits
 
@@ -46,13 +45,14 @@ Volatile zeroing wipes the heap buffer owned by `Secret`. It doesn't control byt
 already placed in a plain `String`. It also doesn't control copies left in CPU registers, stack
 frames or kernel socket buffers, or pages swapped to disk. `Secret::push` builds no array of its
 own, though the compiler may still keep the byte in a register or a stack slot.
-`ofw_codec::base64::encode_into` passes each group of symbols through a `Secret`. The word built
-from each group of three input bytes lives only inside the encoder's own frame, in a register or a
-stack slot. Nothing wipes that word.
+`ofw_codec::base64::encode_into` passes each group of symbols through a `Secret`. No value the
+encoder returns holds the word built from each group of three input bytes. The compiler may still
+keep that word in a register or a stack slot, which nothing wipes.
 
-A buffer's capacity is the secret's length in most uses. A failed allocation gives `CapacityError`
-from `try_with_capacity` or panics with a fixed message from `with_capacity`, with no size report.
-A heap trace still shows a secret's length, though never its bytes.
+A buffer's capacity is the secret's length in most uses. On a failed allocation,
+`try_with_capacity` returns `CapacityError` while `with_capacity` and `from_bytes` panic with a
+fixed message. No error or panic reports the size. A heap trace still shows a secret's length,
+though never its bytes.
 
 ## Tests
 

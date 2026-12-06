@@ -119,6 +119,11 @@ impl Secret {
     }
 
     /// `from_bytes` allocates a buffer sized to `bytes` and copies `bytes` into the buffer.
+    ///
+    /// # Panics
+    ///
+    /// `from_bytes` panics with a fixed message when the allocation fails, just like
+    /// [`Secret::with_capacity`]. The panic message holds no byte count.
     pub fn from_bytes(bytes: &[u8]) -> Self {
         let mut secret = Self::with_capacity(bytes.len());
         secret.bytes.copy_from_slice(bytes);

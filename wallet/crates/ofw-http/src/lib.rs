@@ -5,12 +5,12 @@
 //! has a limit in [`Limits`].
 //!
 //! - The request always sends `Connection: close`, so the server closes the connection after
-//!   its response. A request body is never chunked. `Content-Length` is sent when the body isn't
-//!   empty or the method expects a body, and omitted on an empty `GET`, `HEAD`, `DELETE`,
-//!   `OPTIONS` or `TRACE` request.
+//!   its response. A request body is never chunked. The request sends `Content-Length` when the
+//!   body isn't empty or the method expects a body. An empty `GET`, `HEAD`, `DELETE`, `OPTIONS`
+//!   or `TRACE` request omits `Content-Length`.
 //! - Credentials from [`Request::basic_auth`] stay in an `ofw_secret::Secret` apart from plain
-//!   headers, and the serialized request head is built in a fixed-capacity `Secret` that wipes its
-//!   bytes as soon as the head is written to the stream.
+//!   headers. The client builds the serialized request head in a fixed-capacity `Secret` and wipes
+//!   that buffer before writing the body or reading the response.
 //! - A response may give its body's length with `Content-Length` or with
 //!   `Transfer-Encoding: chunked`, or end the body by closing the connection. A response that
 //!   gives both, or two lengths, fails with [`HttpError::ConflictingLength`], and the client never
@@ -19,8 +19,8 @@
 //!   `HEAD` and 304 responses fail with [`HttpError::BadHeader`].
 //! - A stream that ends before the response does fails with [`HttpError::UnexpectedEof`], and no
 //!   partial response is returned.
-//! - The header section and the body each have a limit, which is checked before the bytes are
-//!   kept, so a server can't make the client hold more than the limits allow.
+//! - The header section and the body each have a limit, which the client checks before keeping
+//!   the bytes. A server can't make the client hold more bytes than the limits allow.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -87,13 +87,14 @@ pub enum HttpError {
     ConflictingLength,
     /// A chunk of a chunked body isn't valid.
     BadChunk,
-    /// The request can't be sent, because a field would break the request's framing or target. A
-    /// line break in a header, a path that doesn't start with `/` (except `*` for `OPTIONS`), a
-    /// `#` fragment in the path, an empty host, userinfo (`@`) or path marks (`/`, `?`, `#`) in
-    /// the host, and a header the client writes itself (`Host`, `Content-Length`, `Connection`,
-    /// `Transfer-Encoding` or `Authorization`) are all refused. The client also refuses `CONNECT`
-    /// and a `TRACE` with a body or credentials. [`Request::basic_auth`] refuses a colon in the
-    /// user.
+    /// A request field would break the request's framing or target. The client refuses line breaks
+    /// or forbidden control bytes in headers. It refuses `#` fragments in the path and paths not
+    /// starting with `/`, except `*` for `OPTIONS`. It refuses an empty host and any userinfo
+    /// (`@`) or path marks (`/`, `?`, `#`) in the host. It refuses client-owned headers (`Host`,
+    /// `Content-Length`, `Connection`, `Transfer-Encoding` or `Authorization`) in
+    /// [`Request::headers`]. It also refuses `CONNECT` and a `TRACE` with a body or credentials.
+    /// [`Request::basic_auth`] refuses a colon in the user, overflowing lengths or a failed
+    /// allocation.
     InvalidRequest,
 }
 
@@ -146,15 +147,19 @@ impl From<io::Error> for HttpError {
 /// ends where the stream ends, so a TLS stream must report a close without TLS's closing message
 /// as an error. Otherwise a cut-short body looks complete.
 ///
-/// Interim responses (1xx) other than 101 are read and dropped when they use HTTP/1.1 and carry
-/// neither `Content-Length` nor `Transfer-Encoding`. A response to `HEAD` or a 304 response has
-/// no body, whatever length or transfer coding its headers name. A 204 response has no body and
-/// refuses any transfer coding or non-zero `Content-Length`.
+/// `exchange` skips valid HTTP/1.1 interim responses (1xx, except 101) that carry neither
+/// `Content-Length` nor `Transfer-Encoding`. A `HEAD` or 304 response carries no body, even with
+/// a valid `Content-Length` or an HTTP/1.1 transfer coding. Conflicting lengths, malformed
+/// lengths, HTTP/1.0 transfer codings and forbidden 204 framing headers still fail before that
+/// check. A 204 response carries no body and refuses any transfer coding or non-zero
+/// `Content-Length`.
 ///
 /// The request head holds the credentials from [`Request::basic_auth`]. `exchange` wipes its own
-/// copy of the head before it writes the body. A stream that keeps written bytes in a buffer of
-/// its own, such as `std::io::BufWriter`, keeps a copy that `exchange` can't wipe. So the stream
-/// must pass each write straight through, or wipe its buffer itself.
+/// copy of the head before writing the body and before reading the response. A stream that keeps
+/// written bytes in a buffer of its own, such as `std::io::BufWriter`, keeps a copy that
+/// `exchange` can't wipe. So the stream must pass each write straight through, or wipe its own
+/// buffer. The stream must also keep written bytes out of its errors, because nothing wipes a
+/// dropped error payload.
 pub fn exchange<S: Read + Write>(
     stream: &mut S,
     request: &Request,

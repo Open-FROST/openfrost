@@ -82,8 +82,8 @@ pub struct Request {
     /// This is the body, which may be empty. Nothing wipes the body, so the body must never carry
     /// a secret.
     pub body: Vec<u8>,
-    /// This holds the `Authorization` header's value in a [`Secret`], apart from plain headers, so
-    /// credentials never sit in a plain `String` and are wiped on drop.
+    /// This holds the `Authorization` header's value in a [`Secret`], apart from plain headers.
+    /// Credentials never sit in a plain `String`, and dropping the request wipes their memory.
     authorization: Option<Secret>,
 }
 
@@ -145,9 +145,8 @@ impl Request {
         Ok(())
     }
 
-    /// This writes the request's start line and headers into a fixed-capacity [`Secret`] as they
-    /// go on the wire, or gives [`HttpError::InvalidRequest`] when a field would break the
-    /// request's framing.
+    /// This writes the request's start line and headers into a fixed-capacity [`Secret`] in wire
+    /// form. An invalid request or a failed allocation gives [`HttpError::InvalidRequest`].
     ///
     /// The head is laid out twice from one list of parts. The first pass sums the length, so the
     /// buffer is allocated once at its exact size and never grows.
