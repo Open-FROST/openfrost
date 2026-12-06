@@ -109,7 +109,8 @@ impl<'i, 'n> Reach<'i, 'n> {
     }
 
     /// `walk` hides what the seal reaches from `start`. A walk that runs back into `start`
-    /// doesn't hide it, since a field never hides itself.
+    /// doesn't hide it, since a field never hides itself. A walk skips an owned id that isn't in
+    /// the tree and goes on with the rest.
     fn walk(&mut self, start: NodeId) {
         let mut own = BTreeSet::new();
         let seen = if self.shared {
@@ -121,8 +122,9 @@ impl<'i, 'n> Reach<'i, 'n> {
             return;
         }
         let above = ancestors(start, self.index);
-        let mut stack = vec![start];
-        while let Some(node) = stack.pop().and_then(|id| self.index.get(&id)) {
+        // The stack holds only nodes in the tree, so a missing id never ends the walk.
+        let mut stack: Vec<&A11yNode> = self.index.get(&start).copied().into_iter().collect();
+        while let Some(node) = stack.pop() {
             self.named.extend(node.relations.owns.iter().copied());
             for next in steps(self.index, node) {
                 if next == start || above.contains(&next) {
@@ -131,7 +133,7 @@ impl<'i, 'n> Reach<'i, 'n> {
                 }
                 self.hidden.insert(next);
                 if seen.insert(next) {
-                    stack.push(next);
+                    stack.extend(self.index.get(&next).copied());
                 }
             }
         }
