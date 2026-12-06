@@ -6,7 +6,7 @@ use super::App;
 use crate::access::{A11yKey, NodeId, NodeIdMap};
 use crate::app_queues::push_redraw;
 use crate::app_secure::{is_secure_focus, SecureView};
-use crate::event::AppEffect;
+use crate::event::{AppEffect, Cursor};
 use crate::focus::collect_focus_order;
 use crate::geometry::Size;
 use crate::theme::Theme;
@@ -15,10 +15,16 @@ use crate::widget::Widget;
 impl App {
     /// `republish` lays out the widget tree and refreshes the published snapshot without draining
     /// widget effect queues, recovering consistent focus and node state after a caught panic.
+    ///
+    /// The panic may have dropped a cursor change before the host saw it, so `App` takes the
+    /// default cursor as current. The next effects carry `SetCursor(Cursor::Default)`, unless
+    /// they set another cursor.
     pub fn republish(&mut self) {
         self.drop_live_capture();
         self.pointer_capture = None;
         self.held_buttons.clear();
+        self.cursor = Cursor::Default;
+        self.pending_cursor_reset = true;
         self.layout_tree();
         self.publish_a11y(Vec::new());
     }

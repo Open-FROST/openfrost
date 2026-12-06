@@ -256,7 +256,9 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   effects the same way, and `App::handle_event` also reports whether a widget handled the event.
   `App::deliver_to` sends an event directly to the widget that publishes one node, as its own node
   or as a focus stop. The node must stay present, enabled, accessible and inside any open modal.
-  `App::republish` refreshes layout and the snapshot after a caught panic.
+  `App::republish` refreshes layout and the snapshot after a caught panic. It also takes the
+  default cursor as current, because the panic may have dropped a cursor change. The next effects
+  then carry `SetCursor(Cursor::Default)`, unless they set another cursor.
 
 ## Widgets
 
@@ -393,10 +395,11 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   widgets below a secure field and secure focus stops.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
-- `tests/pointer_capture.rs` and `tests/cursor_reset.rs` cover how a capture ends, at the release
-  of its own button or the held button of a drag, at an explicit release, when the window loses
-  focus or when a resize drops its widget, together with cursor resets after `set_focus`, release
-  outside a capturing widget and hover exit onto a sibling.
+- `tests/pointer_capture.rs`, `tests/cursor_reset.rs` and `tests/cursor_recovery.rs` cover how a
+  capture ends, at the release of its own button or the held button of a drag, at an explicit
+  release, when the window loses focus or when a resize drops its widget. They also cover cursor
+  resets after `set_focus`, release outside a capturing widget, hover exit onto a sibling and
+  panic recovery.
 - `tests/table.rs`, `tests/table_selection.rs`, `tests/table_revision.rs`, `tests/table_visual.rs`,
   `tests/table_focus.rs`, `tests/table_resize.rs`, `tests/table_resize_bounds.rs` and
   `tests/table_resize_requests.rs` cover 10,000-row virtualization, hostile text isolation,

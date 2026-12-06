@@ -106,14 +106,17 @@ impl App {
         widget_cursor: Option<Cursor>,
         effects: &mut Vec<AppEffect>,
     ) {
-        let reset = std::mem::take(&mut self.pending_cursor_reset)
+        // A pending reset always reaches the host, even when `App` already holds the default
+        // cursor, because the host may show another cursor after a caught panic.
+        let flush = std::mem::take(&mut self.pending_cursor_reset);
+        let reset = flush
             || (matches!(ev, Event::MouseMove { .. })
                 && widget_cursor.is_none()
                 && !self.has_live_capture());
         if reset {
             self.cursor = Cursor::Default;
         }
-        if self.cursor != prev_cursor {
+        if self.cursor != prev_cursor || flush {
             effects.push(AppEffect::SetCursor(self.cursor));
         }
     }

@@ -30,6 +30,8 @@ impl RecoveryHost for MacRecoveryHost {
     fn republish_and_clear_ime(&mut self) {
         with_state_mut(|s| {
             s.app.republish();
+            // `App` takes the default cursor as current after a panic, so the stored one follows.
+            s.cursor = Cursor::Default;
             s.ime.clear_after_panic();
             s.right_down = None;
             s.menu_opener = None;

@@ -11,7 +11,8 @@ macOS. Every Objective-C callback and the CoreGraphics release callback wrap the
 `std::panic::catch_unwind` and return a fallback value on an unwinding panic. After catching a
 panic in a callback that touches `App`, `catch_app_panic` republishes the snapshot through
 `App::republish`, drops the composition in `ImeState`, reconciles Carbon secure input, discards the
-native input context, and aborts the process if recovery itself panics. Aborting panics still
+native input context, and aborts the process if recovery itself panics. Recovery also drops the
+stored cursor to the default, the cursor `App` takes as current after a panic. Aborting panics still
 terminate the process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
 
 ## Runtime
