@@ -9,8 +9,12 @@ const ALPHABET_LEN: usize = (LAST - FIRST) as usize + 1;
 const SURFACE_SIDE: u32 = 16;
 const SURFACE_STRIDE: u32 = SURFACE_SIDE * 4;
 const INK: Color = Color::hex(0x102F3B);
+/// The small secrets start one pixel in, with the baseline 12 pixels down the 16-pixel surface.
+const PEN_X: f32 = 1.0;
+const BASELINE_Y: f32 = 12.0;
 
 /// An app draws secret text at the user's font scale, so its sizes can fall anywhere in the range.
+/// 39.375 px stands for a size that isn't whole, such as 26.25 px at a scale of 1.5.
 const SIZES: [f32; 15] = [
     1.0,
     8.0,
@@ -40,12 +44,17 @@ fn font() -> Font<'static> {
 fn assert_wiped(record: &[Wiped], len: usize) {
     assert_eq!(record.len(), 1, "one buffer is wiped");
     let before = record[0].before();
-    let after = record[0].after();
-    assert_eq!((before.len(), after.bytes.len()), (len, len));
+    assert_eq!(before.len(), len);
     assert!(before.iter().any(|&byte| byte != 0), "the run held glyphs");
-    assert_eq!(after.len, 0);
-    let zero = after.bytes.iter().all(|&byte| byte == 0);
-    assert!(zero, "the wipe left a byte");
+    assert_eq!(left_zero(&record[0]), Some(len), "the wipe left a byte");
+}
+
+/// `left_zero` gives the buffer's length if the `Secret`'s own drop left its length and every
+/// byte zero, and `None` otherwise.
+fn left_zero(wiped: &Wiped) -> Option<usize> {
+    let after = wiped.after();
+    let zero = after.len == 0 && after.bytes.iter().all(|&byte| byte == 0);
+    zero.then_some(after.bytes.len())
 }
 
 #[test]
@@ -138,7 +147,7 @@ fn reference_alphabet(font: &Font, px: f32) -> Snapshot {
 
 fn draw_secret(cache: &SecretGlyphCache, surface: &mut Surface, bytes: &[u8]) {
     let run = cache.layout(&Secret::from_bytes(bytes)).unwrap();
-    run.draw(surface, 1.0, 12.0, INK);
+    run.draw(surface, PEN_X, BASELINE_Y, INK);
 }
 
 fn exercise_secrets(cache: &SecretGlyphCache) {
@@ -185,7 +194,10 @@ fn secret_cache_holds_only_the_fixed_alphabet_across_weights_and_sizes() {
             exercise_secrets(&cache);
             exercise_refusals(&cache);
             assert_eq!(crate::cache::take_draw_glyph_calls(), 0, "drew at {px} px");
-            watch::take();
+            let record = watch::take();
+            assert!(!record.is_empty(), "no run was watched at {px} px");
+            let wiped = record.iter().all(|run| left_zero(run).is_some());
+            assert!(wiped, "a run kept a byte at {px} px");
             assert_eq!(snapshot(&cache, px), before, "cache changed at {px} px");
             let second = SecretGlyphCache::new(&font, px).unwrap();
             assert_eq!(snapshot(&second, px), before, "second differed at {px} px");
