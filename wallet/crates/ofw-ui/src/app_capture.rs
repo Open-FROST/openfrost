@@ -3,10 +3,9 @@
 
 use super::App;
 use crate::access::NodeId;
-use crate::app_dispatch::{holds_widget, track_held_buttons};
+use crate::app_dispatch::{captured_widget, track_held_buttons};
 use crate::app_secure::TaggedEffect;
 use crate::event::{AppEffect, Cursor, Event};
-use crate::focus::modal_reach;
 use crate::widget::{EventOutcome, PointerCapture};
 
 impl App {
@@ -42,8 +41,10 @@ impl App {
     /// `settle_capture` stops a capture's delivery once its widget left the tree.
     pub(super) fn settle_capture(&mut self) {
         let live = |c: &PointerCapture| self.id_map.resolve_live(c.target);
-        let held = |c: &PointerCapture| holds_widget(self.root.as_ref(), live(c), &self.id_map);
-        let missing = self.pointer_capture.is_some_and(|c| c.live && !held(&c));
+        let held = |c: &PointerCapture| captured_widget(self.root.as_ref(), live(c), &self.id_map);
+        let missing = self
+            .pointer_capture
+            .is_some_and(|c| c.live && held(&c).is_none());
         if missing {
             self.drop_live_capture();
         }
@@ -65,9 +66,12 @@ impl App {
             return;
         };
         let live_target = self.id_map.resolve_live(capture.target);
-        let blocked = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map)
-            .is_some_and(|reach| !reach.routes_pointer(live_target));
-        if blocked || !holds_widget(self.root.as_ref(), live_target, &self.id_map) {
+        let widget = captured_widget(self.root.as_ref(), live_target, &self.id_map);
+        let blocked = |widget| {
+            self.modal_reach()
+                .is_some_and(|reach| !reach.routes_pointer(widget))
+        };
+        if widget.is_none_or(blocked) {
             self.drop_live_capture();
             return;
         }

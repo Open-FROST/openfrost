@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use crate::access::{A11yEvent, A11yKey, A11ySnapshot, Announcement, NodeId, NodeIdMap, States};
 use crate::app_secure::TaggedEffect;
 use crate::event::{AppEffect, Cursor, Event, Handled, MenuSpec};
-use crate::focus::ModalReach;
 use crate::geometry::{Point, Rect};
+use crate::modal_reach::ModalReach;
 use crate::pointer_capture::{translate_event, PointerCapture};
 use crate::render::Fonts;
 use crate::theme::Theme;
@@ -111,19 +111,27 @@ impl<'a> EventCx<'a> {
         self.id_map
     }
 
+    /// `routes_pointer` reports whether pointer input may reach `widget` or pass through it to a
+    /// widget below. An open modal decides by the nodes each widget published.
     pub(crate) fn routes_pointer(&self, widget: &dyn Widget) -> bool {
-        let id = self.id_map.resolve_live(widget.id());
-        self.modal.as_ref().is_none_or(|m| m.routes_pointer(id))
+        self.modal
+            .as_ref()
+            .is_none_or(|m| m.routes_pointer(widget.id()))
     }
 
-    /// `takes_keys` reports whether keyboard input may reach `widget`. A widget without a node in
-    /// `snapshot` takes keys only when neither it nor an ancestor on this dispatch is secure. A
+    /// `takes_keys` reports whether keyboard input may reach `widget`. While a modal is open, only
+    /// a widget inside it does, as the nodes each widget published decide. A widget without a node
+    /// in `snapshot` takes keys only when neither it nor an ancestor on this dispatch is secure. A
     /// paint-only widget beside a secure field still does.
     pub(crate) fn takes_keys(&self, widget: &dyn Widget, snapshot: &A11ySnapshot) -> bool {
-        let id = self.id_map.resolve_live(widget.id());
-        if !self.modal.as_ref().is_none_or(|m| m.takes_keys(id)) {
+        if !self
+            .modal
+            .as_ref()
+            .is_none_or(|m| m.takes_keys(widget.id()))
+        {
             return false;
         }
+        let id = self.id_map.resolve_live(widget.id());
         match snapshot.node(id) {
             Some(node) => {
                 !node.states.contains(States::DISABLED)

@@ -20,7 +20,7 @@ use crate::app_a11y_gate::{can_deliver_to, check_a11y_gate};
 use crate::app_dispatch::route_event;
 use crate::app_keyboard::dispatch_targeted;
 use crate::event::{AppEffect, Cursor, Event, Handled, MouseButton};
-use crate::focus::{modal_reach, paint_focus_ring, FocusManager};
+use crate::focus::{paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
 use crate::render::{Fonts, PaintCx};
 use crate::theme::{FocusRingStyle, Theme};
@@ -140,7 +140,7 @@ impl App {
 
     fn dispatch_targeted_input(&mut self, id: NodeId, ev: &Event) -> (Handled, EventOutcome) {
         let active_capture = self.pointer_capture.filter(|c| c.live).map(|c| c.target);
-        let modal = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map);
+        let modal = self.modal_reach();
         let mut cx = EventCx::new(
             &self.theme,
             &self.fonts,
@@ -162,7 +162,7 @@ impl App {
             return (Handled::No, EventOutcome::default());
         }
         let active_capture = self.pointer_capture.filter(|c| c.live).map(|c| c.target);
-        let modal = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map);
+        let modal = self.modal_reach();
         let mut cx = EventCx::new(
             &self.theme,
             &self.fonts,
