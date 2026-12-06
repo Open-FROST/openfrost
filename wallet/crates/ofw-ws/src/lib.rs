@@ -13,12 +13,18 @@
 //! 27 in `doc/decisions.md`).
 //!
 //! The client keeps no clock, so the caller owns every deadline. The stream must block, and one
-//! deadline must cover its reads, writes and flushes. [`connect`] writes its request, and
+//! deadline must bound its reads, writes and flushes. [`connect`] writes its request, and
 //! [`WebSocket::read`] writes pongs and close frames, so a stream that bounds only its reads
 //! leaves a write blocked for as long as the server doesn't read. A stream's timeout bounds each
 //! read or write, not a whole call, so a server that sends one byte a minute still holds a call
-//! for as long as it likes. A caller that needs a deadline for a whole call gives a stream that
-//! checks one absolute deadline before each read, write and flush, and fails once it passes.
+//! for as long as it likes.
+//!
+//! A caller that needs a deadline for a whole call gives a stream that bounds each read, write
+//! and flush by the time left until one absolute deadline, and fails once the deadline passes.
+//! Over a socket, the stream can set the socket's read and write timeouts to the time left before
+//! each call, or cancel a blocked call in some other way. A check of the deadline before each
+//! call isn't enough. A ping can arrive just before the deadline, and the write of its pong can
+//! then block long past the deadline, for as long as the server doesn't read.
 //!
 //! A timeout from the stream usually ends the call with [`WsError::Io`] and fails the
 //! connection. Two writes are the exception, because the call already has its result. When the
