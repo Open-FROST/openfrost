@@ -1,5 +1,6 @@
 //! This fuzz target drives `ofw_qr::scan::read` in three modes chosen by the first input byte.
-//! Mode 0 feeds raw grayscale frames and checks payload count and length bounds.
+//! Mode 0 feeds raw grayscale frames up to `MAX_FRAME_SIDE` pixels a side, deriving valid strides
+//! from the width plus small padding so inputs reach both QR-sized frames and downsampling.
 //! Mode 1 encodes fuzz bytes as a `QrCode`, renders at scale 2 and asserts an exact round-trip.
 //! Mode 2 encodes fuzz bytes, flips up to 64 modules, renders at scale 2 and checks bounds.
 //! With no flipped modules, mode 2 also asserts the decoded payload equals the input.
@@ -9,9 +10,10 @@
 
 use libfuzzer_sys::fuzz_target;
 use ofw_qr::qr::{EcLevel, QrCode, QUIET_ZONE};
-use ofw_qr::scan::{read, Frame, MAX_CODES_PER_FRAME};
+use ofw_qr::scan::{read, Frame, MAX_CODES_PER_FRAME, MAX_FRAME_SIDE};
 
-const MAX_FUZZ_SIDE: usize = 512;
+const COMPACT_RAW_WIDTH: usize = 256;
+const MAX_STRIDE_PAD: usize = 16;
 const MAX_QR_PAYLOAD: usize = 7_089;
 const ROUND_TRIP_SCALE: usize = 2;
 const MAX_MODULE_FLIPS: usize = 64;
@@ -56,14 +58,38 @@ fn render_grid_scale_2(size: usize, modules: &[bool]) -> (usize, Vec<u8>) {
     (side, pixels)
 }
 
-fn fuzz_raw_frame(data: &[u8]) {
-    if data.len() < 6 {
-        return;
+fn raw_frame_geometry(selector: u8, head: &[u8], avail: usize) -> (usize, usize, usize) {
+    let w_raw = usize::from(u16::from_le_bytes([head[0], head[1]]));
+    let h_raw = usize::from(u16::from_le_bytes([head[2], head[3]]));
+    let pad = usize::from(head[4]) % MAX_STRIDE_PAD;
+    if (selector & 7) == 0 || avail == 0 {
+        // Reserve one eighth of raw inputs to test Frame::new error paths directly.
+        let width = w_raw % (MAX_FRAME_SIDE + 2);
+        let height = h_raw % (MAX_FRAME_SIDE + 2);
+        let stride = width
+            .saturating_add(pad)
+            .saturating_sub(usize::from(head[4] & 1));
+        return (width, height, stride);
     }
-    let width = usize::from(u16::from_le_bytes([data[0], data[1]])) % MAX_FUZZ_SIDE + 1;
-    let height = usize::from(u16::from_le_bytes([data[2], data[3]])) % MAX_FUZZ_SIDE + 1;
-    let stride = usize::from(u16::from_le_bytes([data[4], data[5]]));
-    let Ok(frame) = Frame::new(&data[6..], width, height, stride) else {
+    let width_cap = if (selector & 7) <= 3 {
+        MAX_FRAME_SIDE
+    } else {
+        COMPACT_RAW_WIDTH
+    };
+    let max_w = avail.min(width_cap).max(1);
+    let width = (w_raw % max_w) + 1;
+    let stride = width.saturating_add(pad);
+    let max_h = ((avail - width) / stride + 1).min(MAX_FRAME_SIDE);
+    let height = (h_raw % max_h) + 1;
+    (width, height, stride)
+}
+
+fn fuzz_raw_frame(selector: u8, data: &[u8]) {
+    let Some((head, pixels)) = data.split_at_checked(5) else {
+        return;
+    };
+    let (width, height, stride) = raw_frame_geometry(selector, head, pixels.len());
+    let Ok(frame) = Frame::new(pixels, width, height, stride) else {
         return;
     };
     let payloads = read(&frame);
@@ -134,7 +160,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     match mode % 3 {
-        0 => fuzz_raw_frame(rest),
+        0 => fuzz_raw_frame(mode / 3, rest),
         1 => fuzz_round_trip(mode / 3, rest),
         _ => fuzz_flipped_modules(mode / 3, rest),
     }
