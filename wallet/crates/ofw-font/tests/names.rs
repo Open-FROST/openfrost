@@ -205,6 +205,15 @@ fn a_shebang_cannot_hide_a_seeded_hasher() {
     assert!(names_a_seeded_hasher("use std::collections::HashMap;\n"));
 }
 
+/// The lexer reads a byte order mark as part of the word after it. An `include!`d expression
+/// file can start with a mark and then a name.
+#[test]
+fn a_byte_order_mark_cannot_hide_a_seeded_hasher() {
+    let marked = format!("{BYTE_ORDER_MARK}HashMap::<u8, u8>::new()\n");
+    assert!(!names(&marked, "HashMap"), "the lexer must miss the name");
+    assert!(names_a_seeded_hasher(&marked));
+}
+
 #[test]
 fn an_inner_attribute_or_a_comment_passes_the_hasher_scan() {
     let attribute = "#![forbid(unsafe_code)]\nfn f() {}\n";
