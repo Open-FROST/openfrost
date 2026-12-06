@@ -129,6 +129,9 @@ fn show_context_menu(
     at: Point,
     right_at: &mut Option<Point>,
 ) {
+    if !at.is_finite() {
+        return;
+    }
     let items = translate_menu_spec(spec);
     let prev = host.replace_menu_opener(opener);
     let popped = host.popup_context_menu(&items, at);

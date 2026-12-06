@@ -21,6 +21,8 @@ pub const MOD_CMD: u64 = 1 << 20;
 /// Logical point step applied to each line tick of a notched mouse wheel.
 const LINE_SCROLL_POINTS: f64 = 24.0;
 const DEFAULT_BACKING_SCALE: f32 = 1.0;
+const MIN_BACKING_SCALE: f32 = 0.25;
+const MAX_BACKING_SCALE: f32 = 8.0;
 const MIN_WINDOW_SIDE: f32 = 1.0;
 /// AppKit puts non-character function key scalars in this Private Use Area range.
 const APPKIT_FUNCTION_KEY_START: u32 = 0xF700;
@@ -154,11 +156,11 @@ pub fn view_point_to_logical(x: f64, y: f64, view_height: f64, is_flipped: bool)
     }
 }
 
-/// `sanitize_backing_scale` keeps a display backing scale factor positive and finite.
+/// `sanitize_backing_scale` keeps a display backing scale factor finite and inside `[0.25, 8.0]`.
 pub fn sanitize_backing_scale(scale: f64) -> f32 {
     let cast = scale as f32;
     if cast.is_finite() && cast > 0.0 {
-        cast
+        cast.clamp(MIN_BACKING_SCALE, MAX_BACKING_SCALE)
     } else {
         DEFAULT_BACKING_SCALE
     }
@@ -181,18 +183,26 @@ pub fn viewport_resize(width: f64, height: f64, backing_scale: f64) -> (Size, f3
     (Size::new(w, h), sanitize_backing_scale(backing_scale))
 }
 
-/// `initial_window_size` picks a finite starting window size that respects `min_size`.
-pub fn initial_window_size(app_size: Size, min_size: Size) -> Size {
-    let side = |a: f32, m: f32| {
-        let lo = if m.is_finite() && m > MIN_WINDOW_SIDE {
+/// `sanitize_min_window_size` bounds `min_size` to positive finite logical dimensions.
+pub fn sanitize_min_window_size(min_size: Size) -> Size {
+    let side = |m: f32| {
+        if m.is_finite() && m > MIN_WINDOW_SIDE {
             m
         } else {
             MIN_WINDOW_SIDE
-        };
+        }
+    };
+    Size::new(side(min_size.w), side(min_size.h))
+}
+
+/// `initial_window_size` picks a finite starting window size that respects `min_size`.
+pub fn initial_window_size(app_size: Size, min_size: Size) -> Size {
+    let min = sanitize_min_window_size(min_size);
+    let side = |a: f32, lo: f32| {
         let hi = if a.is_finite() && a > 0.0 { a } else { lo };
         hi.max(lo)
     };
-    Size::new(side(app_size.w, min_size.w), side(app_size.h, min_size.h))
+    Size::new(side(app_size.w, min.w), side(app_size.h, min.h))
 }
 
 /// `is_control_only` reports whether `text` holds only ASCII control characters.

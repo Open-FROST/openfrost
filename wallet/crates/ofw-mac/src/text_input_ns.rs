@@ -92,7 +92,7 @@ pub(crate) unsafe fn view_rect_to_screen(view: Id, rect: Rect) -> NSRect {
 ///
 /// `view` must be null or a live `OFWView` instance.
 pub(crate) unsafe fn screen_point_to_view(view: Id, screen: NSPoint) -> Option<Point> {
-    if view.is_null() {
+    if view.is_null() || !screen.x.is_finite() || !screen.y.is_finite() {
         return None;
     }
     // SAFETY: `view` is a live `OFWView` whose window converts screen rects to window space.

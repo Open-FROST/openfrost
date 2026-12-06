@@ -36,8 +36,9 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
   thread with regular activation policy and run the event loop.
 - Main-thread `AppState` lives in a `RefCell`. Callbacks drop every borrow before calling AppKit,
   so nested callbacks never alias.
-- `window.rs` builds a resizable `NSWindow` with `setContentMinSize:` matching `min_size`, sets
-  `OFWWindowDelegate` and checks the `BOOL` return of `makeFirstResponder:`.
+- `window.rs` builds a resizable `NSWindow` with `setContentMinSize:` sanitized through
+  `sanitize_min_window_size` to match the initial frame rule, sets `OFWWindowDelegate` and checks
+  the `BOOL` return of `makeFirstResponder:`.
 - Window resize and `windowDidChangeBackingProperties:` calls update `App::resize` with the logical
   view size and active `backingScaleFactor`.
 - `windowDidBecomeKey:` and `windowDidResignKey:` deliver `Event::FocusWindow` and update the
@@ -69,7 +70,9 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
   the key code's ASCII character when the ANSI table has a match.
 - AppKit view points stay in logical points on Retina displays, so `OFWView` passes flipped logical
   coordinates to `ofw-ui`.
-- Scroll deltas, backing scales and view points check finiteness after casting from `f64` to `f32`.
+- Scroll deltas, backing scales and view points check finiteness after casting from `f64` to `f32`,
+  and `sanitize_backing_scale` clamps positive finite scales to `[0.25, 8.0]` so extreme scales
+  never trigger repeated relayouts.
 - Notched mouse wheel ticks scale by 24 logical points per line, while precise trackpad deltas pass
   unchanged.
 - `view_input.rs` wires pointer callbacks on `OFWView` through an `NSTrackingArea` and ignores
@@ -109,7 +112,8 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
 - With published text, `selectedRange` and `markedRange` return UTF-16 document offsets, and
   `attributedSubstringForProposedRange:actualRange:` slices UTF-16 character boundaries.
 - `firstRectForCharacterRange:actualRange:` accepts a zero-width caret, writes the clamped
-  `actualRange` and returns the first line's rectangle for multi-line ranges.
+  `actualRange`, returns the first line's rectangle for multi-line ranges, and falls back when a
+  cell or union rectangle overflows finite `f32` bounds.
 - `characterIndexForPoint:` converts screen coordinates to the view and returns the UTF-16 offset
   of the hit character rectangle, or `NSNotFound`.
 - Function-key scalars in `U+F700` through `U+F8FF` never produce `Event::Text`.
@@ -148,8 +152,9 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
 - Choosing a context menu item invokes `onContextMenuItem:` on `OFWMenuTarget`, delivers
   `Event::MenuCommand(id)` through `App::deliver_to` to the opener recorded in
   `AppEffect::ShowMenu`, and drops the command when that opener is missing or ineligible.
-- `menu_mac.rs` disables `autoenablesItems` so `MenuSpec` enabled flags apply, and opens context
-  menus through `popUpMenuPositioningItem:atLocation:inView:`.
+- `menu_mac.rs` disables `autoenablesItems` so `MenuSpec` enabled flags apply, checks context menu
+  points for finiteness before AppKit sees those coordinates, and opens context menus through
+  `popUpMenuPositioningItem:atLocation:inView:`.
 - When a right-click opens a modal menu that runs, `effects.rs` sends a right-button
   `Event::MouseUp` at the click point because the menu loop swallowed the native release. When no
   popup runs, `effects.rs` clears the stored right-button press so a later menu never releases a
@@ -174,7 +179,8 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
 ## Tests
 
 - `tests/translate.rs` and `tests/hygiene.rs` verify key codes, modifiers, coordinates, `f32`
-  finiteness checks, mouse drag button filtering, cursors and `MenuSpec` translation.
+  finiteness and overflow checks across window sizes, backing scales, IME bounds and menu points,
+  mouse drag button filtering, cursors and `MenuSpec` translation.
 - `tests/context_menu.rs`, `tests/menu_opener.rs` and `tests/clipboard_guard.rs` verify
   `Event::MenuCommand` opener delivery and eligibility gating, right-button release and cleanup,
   paste commands and event-time clipboard blocking across focus moves and nested menus.

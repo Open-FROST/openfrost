@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 use ofw_ui::{Event, Size};
 
 use crate::app::{self, catch_app_panic};
+use crate::events::sanitize_min_window_size;
 use crate::objc::{
     add_method, class, ns_string, objc_allocateClassPair, objc_registerClassPair, sel, send_id_0,
     send_void_0, Class, Id, NSRect, NSSize, OwnedObj, NO, YES,
@@ -50,10 +51,7 @@ pub unsafe fn create_window(
     delegate: Id,
 ) -> OwnedObj {
     let frame = NSRect::new(0.0, 0.0, f64::from(size.w), f64::from(size.h));
-    let min_ns = NSSize {
-        width: f64::from(min_size.w.max(1.0)),
-        height: f64::from(min_size.h.max(1.0)),
-    };
+    let min_ns = ns_min_size(min_size);
     let ns_title = ns_string(title);
     // SAFETY: `NSWindow` responds to allocation, initialization and standard configuration calls.
     unsafe {
@@ -69,6 +67,14 @@ pub unsafe fn create_window(
         let window = OwnedObj::from_retained(raw);
         configure_window(window.as_ptr(), ns_title.as_ptr(), min_ns, view, delegate);
         window
+    }
+}
+
+fn ns_min_size(min_size: Size) -> NSSize {
+    let clean = sanitize_min_window_size(min_size);
+    NSSize {
+        width: f64::from(clean.w),
+        height: f64::from(clean.h),
     }
 }
 

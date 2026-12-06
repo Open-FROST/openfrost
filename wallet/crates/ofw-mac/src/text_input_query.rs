@@ -72,10 +72,10 @@ pub fn first_rect_from_snapshot(
     let Some(node) = focused_node(snapshot) else {
         return (fallback, Utf16Range::NOT_FOUND);
     };
-    let fallback_node = if node.bounds.is_empty() {
-        fallback
-    } else {
+    let fallback_node = if !node.bounds.is_empty() && is_valid_ime_rect(node.bounds) {
         node.bounds
+    } else {
+        fallback
     };
     let Some(info) = &node.text else {
         return (fallback_node, Utf16Range::NOT_FOUND);
@@ -133,17 +133,23 @@ fn same_line(first: Rect, cell: Rect) -> bool {
 }
 
 fn is_valid_ime_rect(rect: Rect) -> bool {
-    rect.origin().is_finite() && rect.size().is_finite() && rect.w >= 0.0 && rect.h > 0.0
+    rect.origin().is_finite()
+        && rect.size().is_finite()
+        && rect.right().is_finite()
+        && rect.bottom().is_finite()
+        && rect.w >= 0.0
+        && rect.h > 0.0
 }
 
 fn union_line_bounds(cells: &[Rect]) -> Option<Rect> {
     let mut valid = cells.iter().copied().filter(|r| is_valid_ime_rect(*r));
     let first = valid.next()?;
-    Some(valid.fold(first, |acc, r| {
+    let union = valid.fold(first, |acc, r| {
         let (x0, y0) = (acc.x.min(r.x), acc.y.min(r.y));
         let (x1, y1) = (acc.right().max(r.right()), acc.bottom().max(r.bottom()));
         Rect::new(x0, y0, x1 - x0, y1 - y0)
-    }))
+    });
+    is_valid_ime_rect(union).then_some(union)
 }
 
 /// `character_index_from_snapshot` returns the UTF-16 offset of the character holding `point`.

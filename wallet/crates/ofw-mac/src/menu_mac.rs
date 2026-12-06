@@ -48,7 +48,7 @@ pub unsafe fn install_menu_bar(ns_app: Id, app_name: &str, target: Id) {
 ///
 /// `view` must be null or a live `OFWView` and `target` must be a live `OFWMenuTarget`.
 pub unsafe fn popup_context_menu(items: &[MacMenuItem], at: Point, view: Id, target: Id) -> bool {
-    if view.is_null() {
+    if view.is_null() || !at.is_finite() {
         return false;
     }
     let _pool = AutoreleasePool::new();
