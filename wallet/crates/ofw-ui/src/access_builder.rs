@@ -189,15 +189,20 @@ impl<'a> A11yBuilder<'a> {
         (self.nodes, self.publications)
     }
 
-    /// `assign_id` resolves `given` for this build and records the result. An id the build already
-    /// assigned gives way to a fresh one.
+    /// `assign_id` gives the next node its id. When the build already assigned `given`, or the id
+    /// it resolves to now, the node gets a fresh id and the id map stays as it was. Only a node
+    /// that passes this check resolves `given` for the build, which can move an alias.
     fn assign_id(&mut self, given: NodeId) -> NodeId {
-        let mut id = self.id_map.resolve_for_build(given);
         let index = self.nodes.len();
-        if self.assigned.contains_key(&id) {
-            self.contests.entry(id).or_default().push(index);
-            id = NodeId::next();
-        }
+        let held = [given, self.id_map.resolve_live(given)];
+        let held = held.into_iter().find(|id| self.assigned.contains_key(id));
+        let id = match held {
+            Some(held) => {
+                self.contests.entry(held).or_default().push(index);
+                NodeId::next()
+            }
+            None => self.id_map.resolve_for_build(given),
+        };
         self.assigned.insert(id, index);
         id
     }
@@ -219,12 +224,6 @@ impl<'a> A11yBuilder<'a> {
         }
     }
 
-    fn live_at(&self, index: usize) -> Option<NodeId> {
-        self.publications
-            .get(index)
-            .map(|publication| publication.live)
-    }
-
     fn is_secure(&self, index: usize) -> bool {
         let role = self.nodes.get(index).map(|node| node.role);
         role == Some(Role::SecureTextField)
@@ -232,7 +231,8 @@ impl<'a> A11yBuilder<'a> {
 
     /// `swap_ids` trades the ids of the nodes at `a` and `b`, with their publications and children.
     fn swap_ids(&mut self, a: usize, b: usize) {
-        let (Some(id_a), Some(id_b)) = (self.live_at(a), self.live_at(b)) else {
+        let live = |index: usize| self.publications.get(index).map(|p| p.live);
+        let (Some(id_a), Some(id_b)) = (live(a), live(b)) else {
             return;
         };
         for (index, id) in [(a, id_b), (b, id_a)] {

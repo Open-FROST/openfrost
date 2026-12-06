@@ -1,15 +1,16 @@
 //! These tests verify that a widget whose focus stop is a secure field stays secure when a child
-//! publishes that field. Keys for the stop go to the widget that declares it.
+//! publishes that field. Keys for the stop go to the widget that declares it. A sibling that reuses
+//! the alias a cached stop moved onto changes no stop's id.
 
 mod publisher_support;
 
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yKey, A11yResult, A11yValue, App, AppEffect, Column, Event,
-    EventCx, Handled, LayoutCx, NodeId, NodeIdMap, PaintCx, Role, Size, Theme, Widget,
+    EventCx, Handled, Key, LayoutCx, Mods, NodeId, NodeIdMap, PaintCx, Role, Size, Theme, Widget,
 };
 use publisher_support::{
-    field, node, plain, queue_secret, shared, writes_clipboard, Field, Shared, Slot, PART_SIZE,
-    SECRET,
+    field, node, plain, queue_secret, shared, writes_clipboard, Field, Plain, Shared, Slot,
+    PART_SIZE, SECRET,
 };
 
 /// `Owner` declares `stop` as its focus stop, but its child publishes the stop's node through
@@ -55,6 +56,66 @@ impl Widget for Owner {
     }
 }
 
+/// `Trailing` publishes a plain text node under the id of `key`.
+struct Trailing {
+    id: NodeId,
+    key: A11yKey,
+}
+
+impl Widget for Trailing {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        PART_SIZE
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let id = b.id_for_key(self.key.clone());
+        Some(b.add_leaf(node(id, Role::Text, b)))
+    }
+    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+/// `column` puts a quiet plain field with the id `quiet` before `widgets`.
+fn column(quiet: NodeId, widgets: Vec<Box<dyn Widget>>) -> Box<dyn Widget> {
+    let first = Column::new().push(Plain {
+        id: quiet,
+        ..plain(false)
+    });
+    Box::new(widgets.into_iter().fold(first, Column::push_boxed))
+}
+
+/// `realias` mounts `cached()` after a quiet focused field and hides it for one publish, so its
+/// ids retire. It then shows it again with a `Trailing` node on `key` after it, and returns the
+/// effects of that update. The cached widget's ids move onto aliases, and the trailing node reuses
+/// the alias of `key`.
+fn realias(key: &A11yKey, id_map: NodeIdMap, cached: impl Fn() -> Box<dyn Widget>) -> Realiased {
+    let quiet = NodeId::next();
+    let mut app = App::with_id_map(column(quiet, vec![cached()]), Theme::light(), id_map);
+    assert!(app.set_focus(Some(quiet)).0);
+    let _ = app.set_root(column(quiet, Vec::new()));
+    let trailing = Trailing {
+        id: NodeId::next(),
+        key: key.clone(),
+    };
+    let fx = app.set_root(column(quiet, vec![cached(), Box::new(trailing)]));
+    (app, fx)
+}
+
+type Realiased = (App, Vec<AppEffect>);
+
 /// `owner_app` mounts a quiet focused plain field and an `Owner` whose stop takes the id of a
 /// widget key. It returns the owner's id and queue.
 fn owner_app() -> (App, NodeId, Shared<Vec<AppEffect>>) {
@@ -88,4 +149,57 @@ fn owner_of_a_secure_stop_its_child_publishes_cannot_write_through_deliver_to() 
     let (handled, fx) = app.deliver_to(id, Event::MenuCommand(1));
     assert_eq!(handled, Handled::Yes);
     assert!(!writes_clipboard(&fx));
+}
+
+#[test]
+fn owner_of_a_stop_whose_alias_a_sibling_reuses_cannot_write() {
+    let key = A11yKey::widget("pw");
+    let mut id_map = NodeIdMap::new();
+    let stop = id_map.id_for_key(key.clone());
+    let (id, queued) = (NodeId::next(), shared(Vec::new()));
+    // The owner queues the secret each time it is built, so the update that shows it again carries
+    // the write.
+    let owner = || -> Box<dyn Widget> {
+        queue_secret(&queued);
+        Box::new(Owner {
+            id,
+            stop,
+            queued: queued.clone(),
+            child: field(Slot::Id(stop)),
+        })
+    };
+    let (mut app, fx) = realias(&key, id_map, owner);
+    assert!(!writes_clipboard(&fx));
+    let snap = app.a11y_snapshot();
+    let live = snap.nodes.iter().find(|n| n.role == Role::Group);
+    let live = live.expect("the owner's node").id;
+    let (handled, fx) = app.deliver_to(live, Event::MenuCommand(1));
+    assert_eq!(handled, Handled::Yes);
+    assert!(!writes_clipboard(&fx));
+}
+
+#[test]
+fn cached_field_whose_alias_a_sibling_reuses_keeps_its_focus_stop() {
+    let key = A11yKey::widget("pw");
+    let mut id_map = NodeIdMap::new();
+    let raw = id_map.id_for_key(key.clone());
+    let cached = || -> Box<dyn Widget> {
+        Box::new(Plain {
+            id: raw,
+            ..plain(false)
+        })
+    };
+    let (mut app, _) = realias(&key, id_map, cached);
+    let alias = app.id_for_key(key);
+    assert_ne!(alias, raw);
+
+    let _ = app.handle(Event::Key {
+        key: Key::Tab,
+        mods: Mods::NONE,
+        down: true,
+    });
+    assert_eq!(app.focus(), Some(alias), "Tab skipped the cached field");
+    assert!(app.set_focus(None).0);
+    assert!(app.set_focus(Some(raw)).0);
+    assert_eq!(app.focus(), Some(alias));
 }
