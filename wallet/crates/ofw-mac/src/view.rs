@@ -130,8 +130,7 @@ fn register_view_methods(cls: Class) {
     ];
     for &(name, imp, types) in methods {
         // SAFETY: `cls` is un-registered and each IMP matches its declared ObjC type encoding.
-        let ok = unsafe { add_method(cls, name, imp, types) };
-        assert!(ok, "OFWView method registers");
+        assert!(unsafe { add_method(cls, name, imp, types) });
     }
 }
 

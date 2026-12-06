@@ -65,6 +65,11 @@ fn register_key_and_edit_methods(cls: Class) {
 }
 
 fn register_query_methods(cls: Class) {
+    register_range_methods(cls);
+    register_geometry_methods(cls);
+}
+
+fn register_range_methods(cls: Class) {
     let methods: &[(&CStr, *const c_void, &CStr)] = &[
         (
             c"selectedRange",
@@ -86,6 +91,15 @@ fn register_query_methods(cls: Class) {
             on_attributed_substring as *const c_void,
             ENC_ATTR_SUBSTR,
         ),
+    ];
+    for &(name, imp, types) in methods {
+        // SAFETY: `cls` is un-registered and each IMP matches its declared ObjC type encoding.
+        assert!(unsafe { add_method(cls, name, imp, types) });
+    }
+}
+
+fn register_geometry_methods(cls: Class) {
+    let methods: &[(&CStr, *const c_void, &CStr)] = &[
         (
             c"validAttributesForMarkedText",
             on_valid_attributes as *const c_void,

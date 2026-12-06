@@ -113,36 +113,39 @@ pub fn default_menu_bar(app_name: &str) -> MenuSpec {
     MenuSpec {
         items: vec![
             submenu(app_name, app_menu_items(app_name)),
-            submenu(
-                "File",
-                vec![item(
-                    CMD_CLOSE_WINDOW,
-                    "Close Window",
-                    Some((Key::Char('w'), CMD)),
-                )],
-            ),
+            submenu("File", file_menu_items()),
             submenu("Edit", edit_menu_items()),
-            submenu(
-                "View",
-                vec![item(
-                    CMD_FULL_SCREEN,
-                    "Enter Full Screen",
-                    Some((Key::Char('f'), CTRL_CMD)),
-                )],
-            ),
-            submenu(
-                "Window",
-                vec![
-                    item(CMD_MINIMIZE, "Minimize", Some((Key::Char('m'), CMD))),
-                    item(CMD_ZOOM, "Zoom", None),
-                ],
-            ),
+            submenu("View", view_menu_items()),
+            submenu("Window", window_menu_items()),
             submenu(
                 "Help",
                 vec![item(CMD_HELP, &format!("{app_name} Help"), None)],
             ),
         ],
     }
+}
+
+fn file_menu_items() -> Vec<MenuEntry> {
+    vec![item(
+        CMD_CLOSE_WINDOW,
+        "Close Window",
+        Some((Key::Char('w'), CMD)),
+    )]
+}
+
+fn view_menu_items() -> Vec<MenuEntry> {
+    vec![item(
+        CMD_FULL_SCREEN,
+        "Enter Full Screen",
+        Some((Key::Char('f'), CTRL_CMD)),
+    )]
+}
+
+fn window_menu_items() -> Vec<MenuEntry> {
+    vec![
+        item(CMD_MINIMIZE, "Minimize", Some((Key::Char('m'), CMD))),
+        item(CMD_ZOOM, "Zoom", None),
+    ]
 }
 
 fn app_menu_items(app_name: &str) -> Vec<MenuEntry> {

@@ -104,45 +104,55 @@ fn build_ns_menu(title: &str, items: &[MacMenuItem], ns_app: Id, target: Id) -> 
 
 fn append_menu_item(menu: Id, entry: &MacMenuItem, ns_app: Id, target: Id) {
     match entry {
-        MacMenuItem::Separator => {
-            // SAFETY: `[NSMenuItem separatorItem]` returns a valid autoreleased separator item.
-            unsafe {
-                let sep = send_id_0(class(c"NSMenuItem"), sel(c"separatorItem"));
-                send_void_1_id(menu, sel(c"addItem:"), sep);
-            }
-        }
-        MacMenuItem::Submenu { title, items } => {
-            let holder = alloc_menu_item(title, std::ptr::null(), "");
-            let sub = build_ns_menu(title, items, ns_app, target);
-            // SAFETY: `holder` retains `sub` and `menu` retains `holder`.
-            unsafe {
-                send_void_1_id(holder.as_ptr(), sel(c"setSubmenu:"), sub.as_ptr());
-                send_void_1_id(menu, sel(c"addItem:"), holder.as_ptr());
-            }
-        }
-        MacMenuItem::Action {
-            id,
-            title,
-            key_equivalent,
-            modifier_mask,
-            enabled,
-            checked,
-            standard,
-        } => {
-            let (action_sel, item_target) = resolve_action(*standard, ns_app, target);
-            let item = alloc_menu_item(title, action_sel, key_equivalent);
-            configure_action_item(
-                item.as_ptr(),
-                *id,
-                *modifier_mask,
-                *enabled,
-                *checked,
-                item_target,
-            );
-            // SAFETY: `menu` retains `item` when added.
-            unsafe { send_void_1_id(menu, sel(c"addItem:"), item.as_ptr()) };
-        }
+        MacMenuItem::Separator => append_separator(menu),
+        MacMenuItem::Submenu { title, items } => append_submenu(menu, title, items, ns_app, target),
+        MacMenuItem::Action { .. } => append_action_item(menu, entry, ns_app, target),
     }
+}
+
+fn append_separator(menu: Id) {
+    // SAFETY: `[NSMenuItem separatorItem]` returns a valid autoreleased separator item.
+    unsafe {
+        let sep = send_id_0(class(c"NSMenuItem"), sel(c"separatorItem"));
+        send_void_1_id(menu, sel(c"addItem:"), sep);
+    }
+}
+
+fn append_submenu(menu: Id, title: &str, items: &[MacMenuItem], ns_app: Id, target: Id) {
+    let holder = alloc_menu_item(title, std::ptr::null(), "");
+    let sub = build_ns_menu(title, items, ns_app, target);
+    // SAFETY: `holder` retains `sub` and `menu` retains `holder`.
+    unsafe {
+        send_void_1_id(holder.as_ptr(), sel(c"setSubmenu:"), sub.as_ptr());
+        send_void_1_id(menu, sel(c"addItem:"), holder.as_ptr());
+    }
+}
+
+fn append_action_item(menu: Id, entry: &MacMenuItem, ns_app: Id, target: Id) {
+    let MacMenuItem::Action {
+        id,
+        title,
+        key_equivalent,
+        modifier_mask,
+        enabled,
+        checked,
+        standard,
+    } = entry
+    else {
+        return;
+    };
+    let (action_sel, item_target) = resolve_action(*standard, ns_app, target);
+    let item = alloc_menu_item(title, action_sel, key_equivalent);
+    configure_action_item(
+        item.as_ptr(),
+        *id,
+        *modifier_mask,
+        *enabled,
+        *checked,
+        item_target,
+    );
+    // SAFETY: `menu` retains `item` when added.
+    unsafe { send_void_1_id(menu, sel(c"addItem:"), item.as_ptr()) };
 }
 
 fn alloc_menu_item(title: &str, action: Sel, key_eq: &str) -> OwnedObj {

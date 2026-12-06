@@ -78,44 +78,50 @@ fn install_window_state(
     menu_target: OwnedObj,
 ) -> Id {
     app.set_title(title);
-    let start_size = initial_window_size(app.size(), min_size);
-    let owned_view = view::create_view(start_size);
+    let size = initial_window_size(app.size(), min_size);
+    let owned_view = view::create_view(size);
     let win_delegate = window::create_window_delegate();
     let owned_window = window::create_window(
         title,
-        start_size,
+        size,
         min_size,
         owned_view.as_ptr(),
         win_delegate.as_ptr(),
     );
-    let (view_ptr, window_ptr, target_ptr) = (
-        owned_view.as_ptr(),
-        owned_window.as_ptr(),
-        menu_target.as_ptr(),
-    );
-    let bounds = view::view_bounds(view_ptr);
-    let scale = window::backing_scale_factor(window_ptr);
-    let (logical, factor) = viewport_resize(bounds.size.width, bounds.size.height, scale);
-    app.resize(logical, factor);
+    let (view_ptr, window_ptr) = (owned_view.as_ptr(), owned_window.as_ptr());
+    sync_initial_viewport(&mut app, view_ptr, window_ptr);
+    let owned = [
+        owned_window,
+        owned_view,
+        win_delegate,
+        app_delegate,
+        menu_target,
+    ];
+    store_app_state(app, view_ptr, window_ptr, owned);
+    window_ptr
+}
+
+fn store_app_state(app: App, view: Id, window: Id, owned: [OwnedObj; 5]) {
+    let menu_target = owned[4].as_ptr();
     STATE.with(|slot| {
         *slot.borrow_mut() = Some(AppState {
             app,
             ime: ImeState::new(),
-            view: view_ptr,
-            window: window_ptr,
-            menu_target: target_ptr,
+            view,
+            window,
+            menu_target,
             cursor: Cursor::Default,
             window_open: true,
-            _owned: [
-                owned_window,
-                owned_view,
-                win_delegate,
-                app_delegate,
-                menu_target,
-            ],
+            _owned: owned,
         });
     });
-    window_ptr
+}
+
+fn sync_initial_viewport(app: &mut App, view_ptr: Id, window_ptr: Id) {
+    let bounds = view::view_bounds(view_ptr);
+    let scale = window::backing_scale_factor(window_ptr);
+    let (logical, factor) = viewport_resize(bounds.size.width, bounds.size.height, scale);
+    app.resize(logical, factor);
 }
 
 fn assert_main_thread() {
@@ -140,7 +146,7 @@ pub fn dispatch_event(ev: Event) {
     }
 }
 
-/// `handle_menu_command` translates a menu item tag into a toolkit event and dispatches it.
+/// `handle_menu_command` translates a menu item tag into a toolkit event and dispatches the event.
 pub fn handle_menu_command(id: u32) {
     let clip = if id == CMD_PASTE {
         clipboard::read_text()
@@ -172,7 +178,9 @@ pub fn apply_effects(effects: Vec<AppEffect>) {
         }
     }
     if needs_redraw {
-        view::request_redraw(active_view());
+        if let Some((view_ptr, _)) = active_handles() {
+            view::request_redraw(view_ptr);
+        }
     }
 }
 
@@ -228,12 +236,6 @@ pub fn mark_window_closed() {
     with_state_mut(|state| state.window_open = false);
 }
 
-fn active_view() -> Id {
-    with_state(|s| s.window_open.then_some(s.view))
-        .flatten()
-        .unwrap_or(crate::objc::NIL)
-}
-
 fn active_handles() -> Option<(Id, Id)> {
     with_state(|s| s.window_open.then_some((s.view, s.window))).flatten()
 }
@@ -243,10 +245,9 @@ fn active_menu_handles() -> Option<(Id, Id)> {
 }
 
 fn create_app_delegate() -> OwnedObj {
-    let cls = app_delegate_class();
-    // SAFETY: `cls` subclasses `NSObject` and responds to `alloc` and `init`.
+    // SAFETY: `OFWAppDelegate` subclasses `NSObject` and responds to `alloc` and `init`.
     unsafe {
-        let alloc = send_id_0(cls, sel(c"alloc"));
+        let alloc = send_id_0(app_delegate_class(), sel(c"alloc"));
         OwnedObj::from_retained(send_id_0(alloc, sel(c"init")))
     }
 }

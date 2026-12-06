@@ -108,10 +108,9 @@ pub unsafe fn blit_frame(ctx: CGContextRef, bounds: NSRect, frame: PixelFrame) {
     }
 }
 
-fn make_cg_image(frame: PixelFrame) -> CGImageRef {
-    let bytes_per_row = frame.width.saturating_mul(BYTES_PER_PIXEL);
-    let byte_len = frame.pixels.len().saturating_mul(BYTES_PER_PIXEL);
-    let boxed = Box::new(frame.pixels);
+fn make_data_provider(pixels: Vec<u32>) -> CGDataProviderRef {
+    let byte_len = pixels.len().saturating_mul(BYTES_PER_PIXEL);
+    let boxed = Box::new(pixels);
     let data_ptr = boxed.as_ptr().cast::<c_void>();
     let info = Box::into_raw(boxed).cast::<c_void>();
     // SAFETY: `info` owns the heap `Vec<u32>` until `release_pixel_buffer` frees the box.
@@ -121,6 +120,14 @@ fn make_cg_image(frame: PixelFrame) -> CGImageRef {
     if provider.is_null() {
         // SAFETY: Creation failed so CoreGraphics will not call `release_pixel_buffer`.
         let _ = unsafe { Box::from_raw(info.cast::<Vec<u32>>()) };
+    }
+    provider
+}
+
+fn make_cg_image(frame: PixelFrame) -> CGImageRef {
+    let (w, h) = (frame.width, frame.height);
+    let provider = make_data_provider(frame.pixels);
+    if provider.is_null() {
         return std::ptr::null_mut();
     }
     let space = create_srgb_colorspace();
@@ -129,25 +136,36 @@ fn make_cg_image(frame: PixelFrame) -> CGImageRef {
         unsafe { CGDataProviderRelease(provider) };
         return std::ptr::null_mut();
     }
-    // SAFETY: `space` and `provider` are valid non-null CoreGraphics objects, and `byte_len`
-    // matches `bytes_per_row * frame.height`.
+    let img = create_image_raw(w, h, space, provider);
+    // SAFETY: `provider` and `space` are non-null and retained by `img` if creation succeeded.
     unsafe {
-        let img = CGImageCreate(
-            frame.width,
-            frame.height,
+        CGDataProviderRelease(provider);
+        CGColorSpaceRelease(space);
+    }
+    img
+}
+
+fn create_image_raw(
+    w: usize,
+    h: usize,
+    space: CGColorSpaceRef,
+    provider: CGDataProviderRef,
+) -> CGImageRef {
+    // SAFETY: `space` and `provider` are valid CoreGraphics objects matching `w x h` RGBA8 pixels.
+    unsafe {
+        CGImageCreate(
+            w,
+            h,
             BITS_PER_COMPONENT,
             BITS_PER_PIXEL,
-            bytes_per_row,
+            w.saturating_mul(BYTES_PER_PIXEL),
             space,
             CANVAS_BITMAP_INFO,
             provider,
             std::ptr::null(),
             false,
             RENDERING_INTENT_DEFAULT,
-        );
-        CGDataProviderRelease(provider);
-        CGColorSpaceRelease(space);
-        img
+        )
     }
 }
 
@@ -193,33 +211,25 @@ mod tests {
         fn CGContextRelease(ctx: CGContextRef);
     }
 
-    #[test]
-    fn blit_preserves_srgb_channels_and_top_down_orientation() {
+    fn make_quadrant_canvas() -> Canvas {
         let mut canvas = Canvas::new(2, 2).expect("2x2 canvas");
-        fill_rect(
-            &mut canvas,
-            RasterRect::new(0.0, 0.0, 1.0, 1.0),
-            Color::hex(0xFF_00_00),
-        );
-        fill_rect(
-            &mut canvas,
-            RasterRect::new(1.0, 0.0, 1.0, 1.0),
-            Color::hex(0x00_FF_00),
-        );
-        fill_rect(
-            &mut canvas,
-            RasterRect::new(0.0, 1.0, 1.0, 1.0),
-            Color::hex(0x00_00_FF),
-        );
-        fill_rect(
-            &mut canvas,
-            RasterRect::new(1.0, 1.0, 1.0, 1.0),
-            Color::hex(0x10_2F_3B),
-        );
+        let pixels = [
+            (0.0, 0.0, 0xFF_00_00),
+            (1.0, 0.0, 0x00_FF_00),
+            (0.0, 1.0, 0x00_00_FF),
+            (1.0, 1.0, 0x10_2F_3B),
+        ];
+        for (x, y, hex) in pixels {
+            fill_rect(
+                &mut canvas,
+                RasterRect::new(x, y, 1.0, 1.0),
+                Color::hex(hex),
+            );
+        }
+        canvas
+    }
 
-        let mut out = vec![0u32; 4];
-        let space = create_srgb_colorspace();
-        assert!(!space.is_null());
+    fn create_test_bitmap_ctx(out: &mut [u32], space: CGColorSpaceRef) -> CGContextRef {
         // SAFETY: `out` holds 4 `u32` pixels matching `2 x 2` at 8 bytes per row.
         let ctx = unsafe {
             CGBitmapContextCreate(
@@ -233,20 +243,32 @@ mod tests {
             )
         };
         assert!(!ctx.is_null());
-        // Simulate AppKit's flipped NSView CTM before calling `blit_frame`.
-        // SAFETY: `ctx` is a valid offscreen `CGBitmapContext`.
+        ctx
+    }
+
+    fn blit_into_flipped_bitmap(canvas: &Canvas) -> Vec<u32> {
+        let mut out = vec![0u32; 4];
+        let space = create_srgb_colorspace();
+        assert!(!space.is_null());
+        let ctx = create_test_bitmap_ctx(&mut out, space);
+        // SAFETY: `ctx` is a valid offscreen `CGBitmapContext` simulating AppKit's flipped CTM.
         unsafe {
             CGContextTranslateCTM(ctx, 0.0, 2.0);
             CGContextScaleCTM(ctx, 1.0, -1.0);
             blit_frame(
                 ctx,
                 NSRect::new(0.0, 0.0, 2.0, 2.0),
-                PixelFrame::from_canvas(&canvas),
+                PixelFrame::from_canvas(canvas),
             );
             CGContextRelease(ctx);
             CGColorSpaceRelease(space);
         }
-        // CGBitmapContext row 0 is the top of the bitmap, matching `Canvas::pixels`.
-        assert_eq!(out, canvas.pixels());
+        out
+    }
+
+    #[test]
+    fn blit_preserves_srgb_channels_and_top_down_orientation() {
+        let canvas = make_quadrant_canvas();
+        assert_eq!(blit_into_flipped_bitmap(&canvas), canvas.pixels());
     }
 }

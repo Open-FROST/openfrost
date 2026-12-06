@@ -1,8 +1,7 @@
 //! This crate runs OpenFROST Wallet in a native macOS AppKit window.
 //!
-//! Pure translation functions build on every target so tests verify key codes, modifier masks,
-//! coordinates, display scaling, text input state and menus without opening a window. AppKit and
-//! CoreGraphics calls compile only on macOS.
+//! Pure translation functions build on every target so tests verify keys, coordinates, scaling,
+//! text input and menus without a window. AppKit and CoreGraphics modules compile only on macOS.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![deny(clippy::undocumented_unsafe_blocks)]
