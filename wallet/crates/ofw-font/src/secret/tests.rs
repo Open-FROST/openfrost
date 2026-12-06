@@ -1,10 +1,35 @@
-use ofw_raster::{PixelFormat, PixelLayout};
+use ofw_raster::{Mask, PixelFormat, PixelLayout};
 use ofw_secret::watch::{self, Wiped};
 
 use super::*;
-use crate::REGULAR;
+use crate::{GlyphCache, GlyphId, REGULAR, SEMIBOLD};
 
 const PX: f32 = 26.0;
+const ALPHABET_LEN: usize = (LAST - FIRST) as usize + 1;
+const SURFACE_SIDE: u32 = 16;
+const SURFACE_STRIDE: u32 = SURFACE_SIDE * 4;
+const INK: Color = Color::hex(0x102F3B);
+
+/// An app draws secret text at the user's font scale, so its sizes can fall anywhere in the range.
+const SIZES: [f32; 15] = [
+    1.0,
+    8.0,
+    11.0,
+    13.0,
+    16.0,
+    20.0,
+    26.0,
+    32.0,
+    39.375,
+    48.0,
+    64.0,
+    96.0,
+    128.0,
+    256.0,
+    MAX_SECRET_PX,
+];
+
+type Snapshot = Vec<(Mask, i32, i32)>;
 
 fn font() -> Font<'static> {
     Font::parse(REGULAR).unwrap()
@@ -71,5 +96,99 @@ fn the_cache_is_the_same_after_drawing_two_different_secrets() {
         run.draw(&mut surface, 0.0, 30.0, Color::hex(0x102F3B));
         assert!(pixels.iter().any(|&byte| byte != 0), "the run drew nothing");
         assert_eq!(contents(&cache), fresh);
+    }
+}
+
+/// Destructuring `SecretGlyphCache` without `..` proves that `glyphs` is its only glyph storage.
+fn snapshot(cache: &SecretGlyphCache, px: f32) -> Snapshot {
+    let SecretGlyphCache {
+        font: _,
+        px: cached_px,
+        glyphs,
+    } = cache;
+    assert_eq!(cached_px.to_bits(), px.to_bits());
+    assert_eq!(glyphs.len(), ALPHABET_LEN);
+    glyphs
+        .iter()
+        .map(|glyph| (glyph.mask.clone(), glyph.left, glyph.top))
+        .collect()
+}
+
+fn reference_alphabet(font: &Font, px: f32) -> Snapshot {
+    let mut plain = GlyphCache::new();
+    let mut expected = Vec::with_capacity(ALPHABET_LEN);
+    for byte in FIRST..=LAST {
+        let id = font.glyph(char::from(byte));
+        assert_ne!(id, GlyphId::NOTDEF, "byte {byte:#x} has no glyph");
+        let drawn = plain.glyph(font, id, px);
+        if byte == b' ' {
+            assert!(drawn.mask.alpha.is_empty());
+        } else {
+            assert!(
+                drawn.mask.alpha.iter().any(|&alpha| alpha > 0),
+                "byte {byte:#x} has no ink at {px} px"
+            );
+        }
+        expected.push((drawn.mask.clone(), drawn.left, drawn.top));
+    }
+    assert_eq!(expected.len(), ALPHABET_LEN);
+    expected
+}
+
+fn draw_secret(cache: &SecretGlyphCache, surface: &mut Surface, bytes: &[u8]) {
+    let run = cache.layout(&Secret::from_bytes(bytes)).unwrap();
+    run.draw(surface, 1.0, 12.0, INK);
+}
+
+fn exercise_secrets(cache: &SecretGlyphCache) {
+    let layout = PixelLayout {
+        width: SURFACE_SIDE,
+        height: SURFACE_SIDE,
+        stride: SURFACE_STRIDE,
+        format: PixelFormat::Rgba8888,
+    };
+    let mut pixels = vec![0; (SURFACE_STRIDE * SURFACE_SIDE) as usize];
+    let mut surface = Surface::new(&mut pixels, layout).unwrap();
+    for a in FIRST..=LAST {
+        draw_secret(cache, &mut surface, &[a]);
+        for b in FIRST..=LAST {
+            draw_secret(cache, &mut surface, &[a, b]);
+        }
+    }
+    for word in [&b"abandon"[..], b"zoo", b"AV", b"Wave-7!~", b""] {
+        draw_secret(cache, &mut surface, word);
+    }
+}
+
+fn exercise_refusals(cache: &SecretGlyphCache) {
+    for bad in [&b"ab\ncd"[..], b"ab\x7fcd", b"ab\x80cd", b"\xff"] {
+        let refused = cache.layout(&Secret::from_bytes(bad)).map(|_| ());
+        assert_eq!(refused, Err(SecretTextError::OutsideAlphabet));
+    }
+    let over = [b'a'; MAX_SECRET_BYTES + 1];
+    let refused = cache.layout(&Secret::from_bytes(&over)).map(|_| ());
+    assert_eq!(refused, Err(SecretTextError::TooLong));
+}
+
+#[test]
+fn secret_cache_holds_only_the_fixed_alphabet_across_weights_and_sizes() {
+    for bytes in [REGULAR, SEMIBOLD] {
+        let font = Font::parse(bytes).unwrap();
+        for px in SIZES {
+            let expected = reference_alphabet(&font, px);
+            let cache = SecretGlyphCache::new(&font, px).unwrap();
+            let before = snapshot(&cache, px);
+            assert_eq!(before, expected, "alphabet mismatch at {px} px");
+            exercise_secrets(&cache);
+            exercise_refusals(&cache);
+            watch::take();
+            assert_eq!(snapshot(&cache, px), before, "cache changed at {px} px");
+            let second = SecretGlyphCache::new(&font, px).unwrap();
+            assert_eq!(
+                snapshot(&second, px),
+                before,
+                "second cache differed at {px} px"
+            );
+        }
     }
 }

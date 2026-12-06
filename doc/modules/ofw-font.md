@@ -237,8 +237,10 @@ and the wallet's secure text field will draw through the same path.
   run can't draw into a `Canvas`. Another `compile_fail` example on `SecretRun` shows that a run
   has no `Clone`.
 - Unit tests in `src/secret/tests.rs` copy each run's bytes before its drop. After the drop, they
-  read the `Secret`'s own drop hook, on a plain drop and on a refused layout. They also check that
-  drawing two different secrets leaves the cache unchanged.
+  read the `Secret`'s own drop hook, on a plain drop and on a refused layout. They also check
+  Regular and SemiBold across 15 sizes from 1 px to 512 px. Each check proves that
+  `SecretGlyphCache` draws and stores only printable ASCII, and stays unchanged across secret
+  layouts, draws and refusals.
 - `tests/regressions.rs` covers six areas, and each regression failed before its fix.
   - Offset scaling
   - Zero-advance characters
