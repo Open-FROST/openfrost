@@ -274,12 +274,13 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   shrinks excess column widths the same way. A resized column keeps its configured minimum only
   when that minimum and the later columns' minimums fit right of its left edge. Otherwise the
   column and the space kept for later columns use `MIN_COLUMN_WIDTH`. When that clamp would narrow
-  a growing column or widen a shrinking one, the column keeps its width. Every edge stays inside
-  the table after any resize while the columns' `MIN_COLUMN_WIDTH` floors fit. When even the floors
-  exceed the table width, the last columns clip at the right edge while keyboard navigation and
-  `Option+Left` or `Option+Right` still reach and resize every column. Column offsets accumulate in
-  `f64`, so extreme widths stay finite. A drag ends on release or whenever `App` drops the pointer
-  capture, a table holding a capture without an active drag releases the capture on its next
+  a growing column or widen a shrinking one, the column keeps its width. A zero or non-finite
+  request, such as a drag that has not moved sideways yet, also keeps every width. Every edge stays
+  inside the table after any resize while the columns' `MIN_COLUMN_WIDTH` floors fit. When even the
+  floors exceed the table width, the last columns clip at the right edge while keyboard navigation
+  and `Option+Left` or `Option+Right` still reach and resize every column. Column offsets accumulate
+  in `f64`, so extreme widths stay finite. A drag ends on release or whenever `App` drops the
+  pointer capture, a table holding a capture without an active drag releases the capture on its next
   pointer event and hover moves set the desired header cursor on each move while `App` deduplicates
   and resets the cursor on leave.
 - **Keyboard and scroll.** The header row is a `Tab` stop before the body, and `Table::with_id`
@@ -348,12 +349,13 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   focus or when a resize drops its widget, together with cursor resets after `set_focus`, release
   outside a capturing widget and hover exit onto a sibling.
 - `tests/table.rs`, `tests/table_selection.rs`, `tests/table_revision.rs`, `tests/table_visual.rs`,
-  `tests/table_focus.rs`, `tests/table_resize.rs` and `tests/table_resize_bounds.rs` cover
-  10,000-row virtualization, hostile text isolation, key-based selection, revision-cached O(1)
-  reconciliation, active-row visibility, focus and check marks, empty-size focus stops, persistent
-  header focus, bounded column shrinking and cancelable resizing. `tests/table_keyboard.rs`, `tests/table_a11y.rs`,
-  `tests/table_a11y_actions.rs`, `tests/table_a11y_budget.rs`, `tests/table_status.rs`,
-  `tests/table_scroll.rs` and `tests/table_scroll_keep.rs` cover header Tab navigation, keyboard
-  sorting and resizing, `ScrollToRow`, row and root accessibility actions, accessibility publish
-  byte budgets and cell caching, row toggling, status rows and status command disabling, saturating
-  `PageDown`, wheel-scroll preservation, `f64` precision at extreme row counts and scroll bubbling.
+  `tests/table_focus.rs`, `tests/table_resize.rs`, `tests/table_resize_bounds.rs` and
+  `tests/table_resize_requests.rs` cover 10,000-row virtualization, hostile text isolation,
+  key-based selection, revision-cached O(1) reconciliation, active-row visibility, focus and check
+  marks, empty-size focus stops, persistent header focus, bounded column shrinking and cancelable
+  resizing. `tests/table_keyboard.rs`, `tests/table_a11y.rs`, `tests/table_a11y_actions.rs`,
+  `tests/table_a11y_budget.rs`, `tests/table_status.rs`, `tests/table_scroll.rs` and
+  `tests/table_scroll_keep.rs` cover header Tab navigation, keyboard sorting and resizing,
+  `ScrollToRow`, row and root accessibility actions, accessibility publish byte budgets and cell
+  caching, row toggling, status rows and status command disabling, saturating `PageDown`,
+  wheel-scroll preservation, `f64` precision at extreme row counts and scroll bubbling.

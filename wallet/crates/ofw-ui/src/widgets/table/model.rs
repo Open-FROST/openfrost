@@ -209,6 +209,11 @@ impl Table {
             return false;
         }
         let old = self.columns[col].width;
+        // A zero or non-finite request asks for no change, such as a drag that has not moved
+        // sideways yet, so it never snaps a column that sits outside its clamp range.
+        if !candidate.is_finite() || candidate == f64::from(old) {
+            return false;
+        }
         let clamped = self.clamp_column_width(col, candidate);
         // A grow never narrows and a shrink never widens, so a clamp against the request keeps
         // the current width, which already sits inside the table.

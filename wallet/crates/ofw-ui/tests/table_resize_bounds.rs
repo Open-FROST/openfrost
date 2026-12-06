@@ -20,7 +20,6 @@ const ALT_MODS: Mods = Mods {
     ..Mods::NONE
 };
 const NAVY: u32 = 0xFF10_2F3B;
-const WIDE: f32 = 164.0;
 const WHITE: u32 = 0xFFFF_FFFF;
 
 fn build_sample_table(id: Option<NodeId>) -> Table {
@@ -227,59 +226,4 @@ fn table_narrower_than_floors_clips_and_keeps_keyboard_resize_and_edge_focus() {
     assert_eq!(tbl.borrow().column_widths()[1], 32.0);
     app.handle(key_press(Key::Left, ALT_MODS));
     assert_eq!(tbl.borrow().column_widths()[1], 16.0);
-}
-
-/// `narrow_then_widen` leaves columns of 68, 16 and 16 points in a table `WIDE` points wide.
-fn narrow_then_widen() -> (App, Rc<RefCell<Table>>) {
-    let (mut app, tbl) = make_app(build_sample_table(None), Size::new(100.0, 180.0), 1.0);
-    app.handle(key_press(Key::Tab, Mods::NONE));
-    app.handle(key_press(Key::Right, ALT_MODS));
-    app.handle(key_press(Key::Right, ALT_MODS));
-    app.resize(Size::new(WIDE, 180.0), 1.0);
-    assert_eq!(tbl.borrow().column_widths(), vec![68.0, 16.0, 16.0]);
-    (app, tbl)
-}
-
-#[test]
-fn widened_table_keeps_last_edge_inside_after_raising_narrow_columns() {
-    let (mut app, tbl) = narrow_then_widen();
-    for _ in 0..2 {
-        app.handle(key_press(Key::Right, Mods::NONE));
-        app.handle(key_press(Key::Right, ALT_MODS));
-    }
-    let widths = tbl.borrow().column_widths();
-    assert_eq!(widths, vec![68.0, 32.0, 56.0]);
-    assert!(widths.iter().sum::<f32>() <= WIDE);
-}
-
-fn assert_first_column_kept_inside(tbl: &Rc<RefCell<Table>>) {
-    let widths = tbl.borrow().column_widths();
-    assert!(widths[0] >= 68.0, "column 0 narrowed: {widths:?}");
-    assert!(
-        widths.iter().sum::<f32>() <= WIDE,
-        "edge outside: {widths:?}"
-    );
-}
-
-#[test]
-fn a_resize_never_moves_a_width_against_its_direction() {
-    let (mut app, tbl) = narrow_then_widen();
-    app.handle(key_press(Key::Right, ALT_MODS));
-    assert_first_column_kept_inside(&tbl);
-
-    let (mut app_drag, tbl_drag) = narrow_then_widen();
-    app_drag.handle(mouse_down(
-        Point::new(68.0, 12.0),
-        MouseButton::Left,
-        Mods::NONE,
-    ));
-    move_pointer(&mut app_drag, 100.0, 12.0);
-    app_drag.handle(mouse_up(Point::new(100.0, 12.0), MouseButton::Left));
-    assert_first_column_kept_inside(&tbl_drag);
-
-    // Option+Left on column 2 asks to shrink, so the column stays below its 56-point minimum.
-    app.handle(key_press(Key::Right, Mods::NONE));
-    app.handle(key_press(Key::Right, Mods::NONE));
-    app.handle(key_press(Key::Left, ALT_MODS));
-    assert_eq!(tbl.borrow().column_widths()[2], 16.0);
 }
