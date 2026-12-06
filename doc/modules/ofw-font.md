@@ -281,8 +281,9 @@ and the wallet's secure text field will draw through the same path.
   builds caches of Regular and SemiBold at 15 sizes from 1 px to 512 px, destructuring both
   `SecretGlyphCache` and `Glyph`. At each size the cache holds the 95 glyphs of printable ASCII,
   each equal to the plain path's glyph, and nothing else. The cache stays unchanged and calls
-  `draw_glyph` zero times across every single byte, every byte pair, words and refused texts. A
-  second cache built after that drawing equals the first cache.
+  `draw_glyph` zero times across every single byte, every byte pair, words and refused texts.
+  Each of those runs leaves its whole buffer and its length zero. A second cache built after that
+  drawing equals the first cache.
 - `tests/regressions.rs` covers six areas, and each regression failed before its fix.
   - Offset scaling
   - Narrow-advance characters

@@ -49,8 +49,8 @@ fn assert_wiped(record: &[Wiped], len: usize) {
     assert_eq!(left_zero(&record[0]), Some(len), "the wipe left a byte");
 }
 
-/// `left_zero` gives the buffer's length if the `Secret`'s own drop left its length and every
-/// byte zero, and `None` otherwise.
+/// `left_zero` gives the buffer's length when the `Secret`'s own drop left its length and every
+/// byte zero.
 fn left_zero(wiped: &Wiped) -> Option<usize> {
     let after = wiped.after();
     let zero = after.len == 0 && after.bytes.iter().all(|&byte| byte == 0);
@@ -145,12 +145,21 @@ fn reference_alphabet(font: &Font, px: f32) -> Snapshot {
     expected
 }
 
-fn draw_secret(cache: &SecretGlyphCache, surface: &mut Surface, bytes: &[u8]) {
-    let run = cache.layout(&Secret::from_bytes(bytes)).unwrap();
-    run.draw(surface, PEN_X, BASELINE_Y, INK);
+/// `run_len` gives the length of the buffer a run allocates for `text`.
+fn run_len(text: &[u8]) -> usize {
+    text.len() * GLYPH + WIDTH
 }
 
-fn exercise_secrets(cache: &SecretGlyphCache) {
+/// `draw_secret` draws `bytes` and gives the length of the buffer its run wiped on drop.
+fn draw_secret(cache: &SecretGlyphCache, surface: &mut Surface, bytes: &[u8]) -> usize {
+    let run = cache.layout(&Secret::from_bytes(bytes)).unwrap();
+    run.draw(surface, PEN_X, BASELINE_Y, INK);
+    run_len(bytes)
+}
+
+/// `exercise_secrets` draws every one- and two-byte secret and a few words. It gives the buffer
+/// length of each run in the order the runs dropped.
+fn exercise_secrets(cache: &SecretGlyphCache) -> Vec<usize> {
     let layout = PixelLayout {
         width: SURFACE_SIDE,
         height: SURFACE_SIDE,
@@ -159,25 +168,32 @@ fn exercise_secrets(cache: &SecretGlyphCache) {
     };
     let mut pixels = vec![0; (SURFACE_STRIDE * SURFACE_SIDE) as usize];
     let mut surface = Surface::new(&mut pixels, layout).unwrap();
+    let mut lengths = Vec::new();
     for a in FIRST..=LAST {
-        draw_secret(cache, &mut surface, &[a]);
+        lengths.push(draw_secret(cache, &mut surface, &[a]));
         for b in FIRST..=LAST {
-            draw_secret(cache, &mut surface, &[a, b]);
+            lengths.push(draw_secret(cache, &mut surface, &[a, b]));
         }
     }
     for word in [&b"abandon"[..], b"zoo", b"AV", b"Wave-7!~", b""] {
-        draw_secret(cache, &mut surface, word);
+        lengths.push(draw_secret(cache, &mut surface, word));
     }
+    lengths
 }
 
-fn exercise_refusals(cache: &SecretGlyphCache) {
+/// `exercise_refusals` checks that layout refuses bad texts. It gives the buffer length of each
+/// refused run. A text over the limit is refused before its run allocates, so it adds no length.
+fn exercise_refusals(cache: &SecretGlyphCache) -> Vec<usize> {
+    let mut lengths = Vec::new();
     for bad in [&b"ab\ncd"[..], b"ab\x7fcd", b"ab\x80cd", b"\xff"] {
         let refused = cache.layout(&Secret::from_bytes(bad)).map(|_| ());
         assert_eq!(refused, Err(SecretTextError::OutsideAlphabet));
+        lengths.push(run_len(bad));
     }
     let over = [b'a'; MAX_SECRET_BYTES + 1];
     let refused = cache.layout(&Secret::from_bytes(&over)).map(|_| ());
     assert_eq!(refused, Err(SecretTextError::TooLong));
+    lengths
 }
 
 #[test]
@@ -191,13 +207,15 @@ fn secret_cache_holds_only_the_fixed_alphabet_across_weights_and_sizes() {
             assert_eq!(crate::cache::take_draw_glyph_calls(), ALPHABET_LEN);
             let before = snapshot(&cache, px);
             assert_eq!(before, expected, "alphabet mismatch at {px} px");
-            exercise_secrets(&cache);
-            exercise_refusals(&cache);
+            let mut lengths = exercise_secrets(&cache);
+            lengths.extend(exercise_refusals(&cache));
             assert_eq!(crate::cache::take_draw_glyph_calls(), 0, "drew at {px} px");
-            let record = watch::take();
-            assert!(!record.is_empty(), "no run was watched at {px} px");
-            let wiped = record.iter().all(|run| left_zero(run).is_some());
-            assert!(wiped, "a run kept a byte at {px} px");
+            let wiped: Vec<_> = watch::take().iter().map(left_zero).collect();
+            let expected: Vec<_> = lengths.into_iter().map(Some).collect();
+            assert!(
+                wiped == expected,
+                "a run went unwatched or kept a byte at {px} px"
+            );
             assert_eq!(snapshot(&cache, px), before, "cache changed at {px} px");
             let second = SecretGlyphCache::new(&font, px).unwrap();
             assert_eq!(snapshot(&second, px), before, "second differed at {px} px");
