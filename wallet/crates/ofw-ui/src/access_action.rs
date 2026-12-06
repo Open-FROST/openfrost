@@ -70,7 +70,7 @@ impl Actions {
             A11yAction::Expand => self.expand,
             A11yAction::Collapse => self.collapse,
             A11yAction::ShowMenu => self.show_menu,
-            A11yAction::ScrollTo => self.scroll_to,
+            A11yAction::ScrollTo | A11yAction::ScrollToRow(_) => self.scroll_to,
             A11yAction::Cancel => self.cancel,
             A11yAction::SetCaret(_) | A11yAction::SetSelection(_, _) => self.set_text,
             A11yAction::Custom(id) => self.custom.iter().any(|item| item.id == *id),
@@ -129,6 +129,8 @@ pub enum A11yAction {
     ShowMenu,
     /// Scroll the node into the visible viewport.
     ScrollTo,
+    /// Scroll the logical row at this zero-based index into view on a table.
+    ScrollToRow(usize),
     /// Cancel an open menu or dialog.
     Cancel,
     /// This action inserts text at a Unicode scalar offset.

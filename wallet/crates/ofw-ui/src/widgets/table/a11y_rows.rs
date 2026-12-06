@@ -1,4 +1,4 @@
-//! This module builds the virtualized data row and cell accessibility nodes for [`Table`].
+//! This module builds the virtualized data row, status row and cell accessibility nodes for [`Table`].
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -7,17 +7,23 @@ use ofw_font::display_safe;
 
 use super::a11y::make_table_info;
 use super::a11y_actions::A11yTarget;
-use super::paint::MAX_CELL_CHARS;
-use super::Table;
+use super::{Table, MAX_A11Y_NAME_CHARS};
 use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role, SetInfo, States};
 use crate::geometry::Rect;
 
 const A11Y_PROXY_MARGIN: usize = 64;
 const MAX_SELECTED_PROXIES: usize = 64;
+/// This limit matches the 64 KiB imported label limit in the wallet accessibility design.
+const MAX_A11Y_CELL_BYTES: usize = 64 * 1024;
+const ELLIPSIS: char = '…';
 
 impl Table {
     pub(super) fn emit_rows(&self, b: &mut A11yBuilder, header_ids: &[NodeId]) -> Option<NodeId> {
         let body_clip = Rect::new(0.0, self.header_height, self.size.w, self.body_height());
+        if let Some(status) = self.active_status() {
+            b.with_clip(body_clip, |b| self.emit_status_row(b, status));
+            return None;
+        }
         let vis = self.visible_row_range();
         let rows = self.a11y_row_indices(&vis);
         let active_row = self.resolved_active_row();
@@ -43,6 +49,16 @@ impl Table {
         active_id
     }
 
+    fn emit_status_row(&self, b: &mut A11yBuilder, status: &str) {
+        let raw_id = b.id_for_key(self.status_a11y_key());
+        let row_h = self.row_height.min(self.body_height());
+        let bounds = Rect::new(0.0, self.header_height, self.size.w, row_h).translate(b.origin());
+        let safe = display_safe(status, MAX_A11Y_NAME_CHARS);
+        let mut node = A11yNode::new(raw_id, Role::Row, safe.clone(), bounds);
+        node.value = Some(A11yValue::Text(safe));
+        b.add_leaf(node);
+    }
+
     fn emit_materialized_row(
         &self,
         b: &mut A11yBuilder,
@@ -51,12 +67,13 @@ impl Table {
         header_ids: &[NodeId],
     ) -> NodeId {
         let cells: Vec<String> = (0..self.columns.len())
-            .map(|col| display_safe(&self.model.cell(row, col), MAX_CELL_CHARS))
+            .map(|col| safe_a11y_cell_text(&self.model.cell(row, col)))
             .collect();
         let row_key = self.row_a11y_key(key);
         let raw_id = b.id_for_key(row_key.clone());
         let row_y = self.row_local_y(row);
-        let node = self.base_row_node(b, raw_id, row, key, format_row_name(&cells, row), row_y);
+        // Never join cell text into a row name because a hostile label could spoof another column.
+        let node = self.base_row_node(b, raw_id, row, key, row_y);
         let live_id = b.with_node(node, |b| {
             self.emit_row_cells(b, row, row_y, &row_key, &cells, header_ids);
         });
@@ -79,7 +96,7 @@ impl Table {
             let cell_id = b.id_for_key(row_key.clone().part(format!("cell-{col_idx}")));
             let bounds = Rect::new(self.column_x(x), row_y, col.width, self.row_height)
                 .translate(b.origin());
-            let mut cell = A11yNode::new(cell_id, Role::Cell, text.clone(), bounds);
+            let mut cell = A11yNode::new(cell_id, Role::Cell, String::new(), bounds);
             cell.value = Some(A11yValue::Text(text.clone()));
             cell.clip = Some(bounds);
             cell.relations.headers = vec![header_ids[col_idx]];
@@ -98,7 +115,7 @@ impl Table {
     fn emit_proxy_row(&self, b: &mut A11yBuilder, row: usize, key: u64) -> NodeId {
         let raw_id = b.id_for_key(self.row_a11y_key(key));
         let row_y = self.row_local_y(row);
-        let node = self.base_row_node(b, raw_id, row, key, format!("Row {}", row + 1), row_y);
+        let node = self.base_row_node(b, raw_id, row, key, row_y);
         let live_id = b.add_leaf(node);
         self.record_target(raw_id, live_id, A11yTarget::Row(key));
         live_id
@@ -110,15 +127,15 @@ impl Table {
         id: NodeId,
         row: usize,
         key: u64,
-        name: String,
         row_y: f32,
     ) -> A11yNode {
         let total_rows = self.model.rows();
         let bounds = Rect::new(0.0, row_y, self.size.w, self.row_height).translate(b.origin());
-        let mut node = A11yNode::new(id, Role::Row, name, bounds);
+        let mut node = A11yNode::new(id, Role::Row, format!("Row {}", row + 1), bounds);
         node.states
             .set(States::SELECTED, self.selected.contains(&key));
         node.actions.select = true;
+        node.actions.toggle = true;
         node.actions.scroll_to = true;
         node.actions.press = self.on_activate.is_some();
         node.actions.show_menu = self.on_context_menu.is_some();
@@ -163,17 +180,23 @@ impl Table {
     fn row_a11y_key(&self, row_key: u64) -> A11yKey {
         A11yKey::model(format!("table-{}-row", self.id.raw()), row_key)
     }
+
+    fn status_a11y_key(&self) -> A11yKey {
+        A11yKey::widget(format!("table-{}-status", self.id.raw()))
+    }
 }
 
-fn format_row_name(cells: &[String], row: usize) -> String {
-    let non_empty: Vec<&str> = cells
-        .iter()
-        .map(String::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .collect();
-    if non_empty.is_empty() {
-        format!("Row {}", row + 1)
-    } else {
-        non_empty.join(", ")
+fn safe_a11y_cell_text(raw: &str) -> String {
+    let mut safe = display_safe(raw, MAX_A11Y_CELL_BYTES);
+    if safe.len() <= MAX_A11Y_CELL_BYTES {
+        return safe;
     }
+    let limit = MAX_A11Y_CELL_BYTES - ELLIPSIS.len_utf8();
+    let mut end = limit;
+    while end > 0 && !safe.is_char_boundary(end) {
+        end -= 1;
+    }
+    safe.truncate(end);
+    safe.push(ELLIPSIS);
+    safe
 }

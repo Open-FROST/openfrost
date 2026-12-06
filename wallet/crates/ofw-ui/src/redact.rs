@@ -105,6 +105,7 @@ impl fmt::Debug for A11yAction {
                 fmt_struct(f, name, &[("range", range), ("text", &Redacted)])
             }
             A11yAction::DeleteText { range } => fmt_struct(f, name, &[("range", range)]),
+            A11yAction::ScrollToRow(row) => f.debug_tuple(name).field(row).finish(),
             A11yAction::SetCaret(at) => f.debug_tuple(name).field(at).finish(),
             A11yAction::SetSelection(start, end) => {
                 f.debug_tuple(name).field(start).field(end).finish()
@@ -120,8 +121,8 @@ impl fmt::Debug for A11yAction {
 fn action_name(action: &A11yAction) -> &'static str {
     variant_name!(action, A11yAction:
         Press, Toggle, Focus, Select, SetText, SetValue, Increment, Decrement, Expand, Collapse,
-        ShowMenu, ScrollTo, Cancel, InsertText, ReplaceText, DeleteText, SetCaret, SetSelection,
-        Custom,
+        ShowMenu, ScrollTo, ScrollToRow, Cancel, InsertText, ReplaceText, DeleteText, SetCaret,
+        SetSelection, Custom,
     )
 }
 

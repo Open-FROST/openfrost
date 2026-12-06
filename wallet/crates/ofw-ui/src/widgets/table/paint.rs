@@ -1,11 +1,11 @@
 //! This module paints the sticky header row, sort indicator and virtualized body rows of [`Table`].
 
-use ofw_font::{display_safe, layout_line};
+use ofw_font::{display_safe, ellipsize, layout_line};
 
 use super::paint_marks::{
     draw_aligned_text, paint_check_mark, paint_focus_mark, paint_sort_arrow, CELL_PAD_X, HALF,
 };
-use super::{Align, Column, Table, EMPTY_TABLE_STATUS};
+use super::{Align, Column, Table};
 use crate::access::SortDirection;
 use crate::geometry::{Point, Rect};
 use crate::render::PaintCx;
@@ -73,8 +73,8 @@ impl Table {
         let body_focused = cx.is_focused(self.id);
         let active_row = self.resolved_active_row();
         cx.push_clip(body_rect);
-        if self.model.rows() == 0 {
-            paint_empty_status(cx, body_rect);
+        if let Some(status) = self.active_status() {
+            paint_status(cx, body_rect, status);
             if body_focused {
                 paint_focus_mark(cx, body_rect);
             }
@@ -210,15 +210,24 @@ fn paint_body_cell(cx: &mut PaintCx, rect: Rect, align: Align, extra_left: f32, 
     cx.pop_clip();
 }
 
-fn paint_empty_status(cx: &mut PaintCx, body_rect: Rect) {
+fn paint_status(cx: &mut PaintCx, body_rect: Rect, status: &str) {
+    let inner_w = (body_rect.w - CELL_PAD_X * 2.0).max(0.0);
+    if inner_w <= 0.0 || body_rect.h <= 0.0 {
+        return;
+    }
+    let safe = display_safe(status, MAX_CELL_CHARS);
     let pt = cx.theme().font_size(TextStyle::Body);
     let font = cx.fonts().for_style(TextStyle::Body);
-    let line_w = layout_line(font, EMPTY_TABLE_STATUS, pt).width;
+    let shown = ellipsize(font, &safe, pt, inner_w);
+    if shown.is_empty() {
+        return;
+    }
+    let line_w = layout_line(font, &shown, pt).width;
     let line_h = font.line_metrics(pt).height();
-    let x = body_rect.x + (body_rect.w - line_w).max(0.0) * HALF;
+    let x = body_rect.x + CELL_PAD_X + (inner_w - line_w).max(0.0) * HALF;
     let y = body_rect.y + (body_rect.h - line_h).max(0.0) * HALF;
     cx.draw_text(
-        EMPTY_TABLE_STATUS,
+        &shown,
         Point::new(x, y),
         TextStyle::Body,
         cx.theme().muted_text,

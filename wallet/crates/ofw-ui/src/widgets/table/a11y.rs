@@ -3,8 +3,7 @@
 use ofw_font::display_safe;
 
 use super::a11y_actions::A11yTarget;
-use super::paint::MAX_CELL_CHARS;
-use super::{Table, EMPTY_TABLE_STATUS};
+use super::{Table, MAX_A11Y_NAME_CHARS};
 use crate::access::{
     A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role, SortDirection, States, TableInfo,
 };
@@ -31,15 +30,15 @@ impl Table {
     fn table_root_node(&self, builder: &A11yBuilder) -> A11yNode {
         let mut node = A11yNode::new(self.id, Role::Table, &self.name, builder.bounds(self.size));
         node.states = States::FOCUSABLE | States::MULTISELECTABLE;
-        if self.model.rows() == 0 {
-            node.description = Some(EMPTY_TABLE_STATUS.to_string());
-        }
+        let status = self.active_status();
+        node.actions.scroll_to = status.is_none() && self.model.rows() > 0;
+        node.description = status.map(str::to_string);
         node.table_info = Some(make_table_info(
             self.model.rows(),
             self.columns.len(),
             None,
             None,
-            None,
+            self.sort.map(|(_, dir)| dir),
         ));
         node
     }
@@ -122,7 +121,7 @@ pub(super) fn make_table_info(
 }
 
 fn header_label(raw: &str, col_idx: usize) -> String {
-    let safe = display_safe(raw, MAX_CELL_CHARS);
+    let safe = display_safe(raw, MAX_A11Y_NAME_CHARS);
     if safe.trim().is_empty() {
         format!("Column {}", col_idx + 1)
     } else {

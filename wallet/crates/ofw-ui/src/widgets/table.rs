@@ -17,6 +17,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
+use ofw_font::display_safe;
+
 use self::a11y_actions::A11yTarget;
 use self::input::ResizeDrag;
 use self::model::RowRef;
@@ -34,7 +36,7 @@ const DEFAULT_TABLE_NAME: &str = "Table";
 const EMPTY_TABLE_STATUS: &str = "No rows";
 const HEADER_VERTICAL_PAD: f32 = 14.0;
 const ROW_VERTICAL_PAD: f32 = 12.0;
-const MAX_COL_COORD: f64 = 1.0e12;
+pub(super) const MAX_A11Y_NAME_CHARS: usize = 160;
 
 type ActivateFn = Box<dyn FnMut(usize)>;
 type ContextMenuFn = Box<dyn FnMut(usize, Point)>;
@@ -44,6 +46,7 @@ pub struct Table {
     id: NodeId,
     header_row_id: NodeId,
     name: String,
+    status: Option<String>,
     columns: Vec<Column>,
     active_header: usize,
     model: Box<dyn TableModel>,
@@ -75,6 +78,7 @@ impl Table {
             id: NodeId::next(),
             header_row_id: NodeId::next(),
             name: DEFAULT_TABLE_NAME.to_string(),
+            status: None,
             columns: columns.into_iter().map(Column::sanitized).collect(),
             active_header: 0,
             model,
@@ -102,13 +106,26 @@ impl Table {
         self
     }
 
-    /// `with_name` sets the accessible name published on the table node.
+    /// `with_name` sets the sanitized accessible name published on the table node.
     pub fn with_name(mut self, name: impl Into<String>) -> Table {
-        let candidate = name.into();
-        if !candidate.trim().is_empty() {
-            self.name = candidate;
+        let safe = display_safe(&name.into(), MAX_A11Y_NAME_CHARS);
+        if !safe.trim().is_empty() {
+            self.name = safe;
         }
         self
+    }
+
+    /// `status` sets an optional status message shown in place of body rows.
+    pub fn status(mut self, status: Option<String>) -> Table {
+        self.set_status(status);
+        self
+    }
+
+    /// `set_status` replaces the optional status message shown in place of body rows.
+    pub fn set_status(&mut self, status: Option<String>) {
+        self.status = status
+            .map(|text| display_safe(&text, MAX_A11Y_NAME_CHARS))
+            .filter(|text| !text.trim().is_empty());
     }
 
     /// `on_activate` registers the callback invoked when `Enter` activates a row.
@@ -162,39 +179,14 @@ impl Table {
         (self.size.h - self.header_height).max(0.0)
     }
 
-    pub(super) fn column_left_f64(&self, col: usize) -> f64 {
-        self.columns[..col].iter().map(|c| f64::from(c.width)).sum()
-    }
-
-    pub(super) fn column_x(&self, raw_x: f64) -> f32 {
-        raw_x.clamp(0.0, MAX_COL_COORD) as f32
-    }
-
-    pub(super) fn clamp_column_width(&self, col: usize, candidate: f64) -> f32 {
-        let min_w = f64::from(
-            self.columns[col]
-                .min_width
-                .clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH),
-        );
-        let left_x = self.column_left_f64(col);
-        // Keep the dragged right edge inside the table so the edge remains grabbable.
-        let table_limit = (f64::from(self.size.w) - left_x).max(min_w);
-        let max_w = f64::from(MAX_COLUMN_WIDTH).min(table_limit);
-        if !candidate.is_finite() {
-            return self.columns[col].width.clamp(min_w as f32, max_w as f32);
+    pub(super) fn active_status(&self) -> Option<&str> {
+        if let Some(status) = self.status.as_deref() {
+            Some(status)
+        } else if self.model.rows() == 0 {
+            Some(EMPTY_TABLE_STATUS)
+        } else {
+            None
         }
-        candidate.clamp(min_w, max_w) as f32
-    }
-
-    pub(super) fn resize_column_by(&mut self, col: usize, delta: f32) -> bool {
-        if col >= self.columns.len() {
-            return false;
-        }
-        let candidate = f64::from(self.columns[col].width) + f64::from(delta);
-        let next = self.clamp_column_width(col, candidate);
-        let changed = next.to_bits() != self.columns[col].width.to_bits();
-        self.columns[col].width = next;
-        changed
     }
 
     fn max_scroll_y(&self) -> f32 {

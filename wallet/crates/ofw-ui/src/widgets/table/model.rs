@@ -1,5 +1,6 @@
 //! This module defines [`Align`], [`Column`] and [`TableModel`] for [`super::Table`].
 
+use super::Table;
 use crate::geometry::non_neg;
 
 /// This width is the narrowest allowed column width in logical points.
@@ -8,6 +9,7 @@ pub const MIN_COLUMN_WIDTH: f32 = 16.0;
 pub const MAX_COLUMN_WIDTH: f32 = 4096.0;
 /// This step widens or narrows one column during keyboard or accessibility resizing.
 pub const KEYBOARD_RESIZE_STEP: f32 = 16.0;
+const MAX_COL_COORD: f64 = 1.0e12;
 
 /// `Align` sets horizontal text alignment inside a table [`Column`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -73,4 +75,41 @@ pub trait TableModel {
 pub(super) struct RowRef {
     pub(super) row: usize,
     pub(super) key: u64,
+}
+
+impl Table {
+    pub(super) fn column_left_f64(&self, col: usize) -> f64 {
+        self.columns[..col].iter().map(|c| f64::from(c.width)).sum()
+    }
+
+    pub(super) fn column_x(&self, raw_x: f64) -> f32 {
+        raw_x.clamp(0.0, MAX_COL_COORD) as f32
+    }
+
+    pub(super) fn clamp_column_width(&self, col: usize, candidate: f64) -> f32 {
+        let min_w = f64::from(
+            self.columns[col]
+                .min_width
+                .clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH),
+        );
+        let left_x = self.column_left_f64(col);
+        // Keep the dragged right edge inside the table so the edge remains grabbable.
+        let table_limit = (f64::from(self.size.w) - left_x).max(min_w);
+        let max_w = f64::from(MAX_COLUMN_WIDTH).min(table_limit);
+        if !candidate.is_finite() {
+            return self.columns[col].width.clamp(min_w as f32, max_w as f32);
+        }
+        candidate.clamp(min_w, max_w) as f32
+    }
+
+    pub(super) fn resize_column_by(&mut self, col: usize, delta: f32) -> bool {
+        if col >= self.columns.len() {
+            return false;
+        }
+        let candidate = f64::from(self.columns[col].width) + f64::from(delta);
+        let next = self.clamp_column_width(col, candidate);
+        let changed = next.to_bits() != self.columns[col].width.to_bits();
+        self.columns[col].width = next;
+        changed
+    }
 }

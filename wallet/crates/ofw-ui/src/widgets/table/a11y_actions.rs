@@ -17,7 +17,14 @@ impl Table {
         _value: Option<A11yValue>,
     ) -> A11yResult {
         self.sync_row_refs();
-        if id == self.id || id == self.header_row_id {
+        if id == self.id {
+            return match action {
+                A11yAction::Focus => A11yResult::Handled,
+                A11yAction::ScrollToRow(row) => self.perform_scroll_to_row(row),
+                _ => A11yResult::Unsupported,
+            };
+        }
+        if id == self.header_row_id {
             return if action == A11yAction::Focus {
                 A11yResult::Handled
             } else {
@@ -70,6 +77,18 @@ impl Table {
         A11yResult::Handled
     }
 
+    fn perform_scroll_to_row(&mut self, row: usize) -> A11yResult {
+        if self.active_status().is_some() {
+            return A11yResult::Unsupported;
+        }
+        let Some(rr) = self.row_ref_at(row) else {
+            return A11yResult::Rejected;
+        };
+        self.active = Some(rr);
+        self.scroll_row_into_view(row);
+        A11yResult::Handled
+    }
+
     fn perform_row_a11y(&mut self, row: usize, action: A11yAction) -> A11yResult {
         match action {
             A11yAction::ScrollTo => {
@@ -79,6 +98,11 @@ impl Table {
             }
             A11yAction::Select => {
                 self.select_only(row);
+                self.scroll_row_into_view(row);
+                A11yResult::Handled
+            }
+            A11yAction::Toggle => {
+                self.toggle_row_selection(row);
                 self.scroll_row_into_view(row);
                 A11yResult::Handled
             }
