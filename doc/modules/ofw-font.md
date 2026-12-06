@@ -173,18 +173,12 @@ the pixels that show the secrets. An app that shows these secrets draws them thr
 and the wallet's secure text field will draw through the same path.
 
 - **Isolation.** The path never calls `display_safe`, `ellipsize`, `wrap` or `layout_line`,
-  because their strings and vectors aren't wiped. A test scans all of `secret.rs`, skipping
-  comments, lifetimes and literals. Another test requires ASCII bytes only in `secret.rs` and
-  rejects any leading `#!` prefix. The name scan refuses those four helpers, `String`, `format`,
-  `format_args`, `write`, `writeln`, `to_string`, `to_string_lossy`, `to_owned`, `to_vec`, `Vec`,
-  `vec` and `collect`. It also refuses `to_ascii_lowercase`, `to_ascii_uppercase`, `to_lowercase`,
-  `to_uppercase`, `repeat`, `concat`, `join`, `into_vec`, `into_boxed_slice` and `into_boxed_str`.
-  It refuses `Rc`, `Arc`, `Cow`, `HashMap`, `HashSet`, `BTreeMap`, `BTreeSet` and `VecDeque`. It
-  refuses `println`, `eprintln`, `print`, `eprint`, `dbg`, `panic`, `assert`, `assert_eq`,
-  `assert_ne`, `debug_assert`, `debug_assert_eq`, `debug_assert_ne`, `todo`, `unimplemented` and
-  `unreachable`. `Box` and `clone` stay off the list because `secret.rs` uses `Box<[Glyph]>` for
-  the public cache and `font.clone()` for the public font. The scan checks direct names only, so a
-  review still has to catch an indirect copy.
+  because their strings and vectors aren't wiped. A test scans `src/secret.rs` and the non-test
+  files under `src/secret/`, skipping comments, lifetimes and literals. Each scanned file must
+  hold ASCII bytes only and no leading `#!`. The scan fails on those four helpers and on the
+  string, vector, container, allocating, printing and panicking names in its `UNWIPED` list. `Box` and `clone` stay off the list, because `secret.rs` uses `Box<[Glyph]>`
+  for the public cache and `font.clone()` for the public font. The scan checks direct names only,
+  so a review still has to catch an indirect copy.
 - **Alphabet.** The text is ASCII bytes in an `ofw_secret::Secret`. ASCII covers BIP-39 words,
   digits and the symbols of a full keypad. Layout refuses every byte outside printable ASCII,
   from the space (0x20) to the tilde (0x7E). That includes control characters and each byte of a
@@ -200,7 +194,7 @@ and the wallet's secure text field will draw through the same path.
   must be public, and the size must not depend on a secret. The size from the user's font scale
   meets both rules. The cmap, advance and kerning lookups of layout allocate nothing, and the
   only allocation of layout is the run's own `Secret`. Drawing blends cached masks into the
-  surface, and builds no mask. A test scans all of `secret.rs` and refuses `draw_glyph`,
+  surface, and builds no mask. The same scan refuses `draw_glyph`,
   `from_path`, `into_mask`, `fill_path`, `Mask`, `Coverage` and `GlyphCache`. It also refuses
   per-glyph outline builders and types (`outline`, `decode`, `to_path`, `Outline` and `Path`). The
   scan checks direct names only, so a review still has to catch an indirect copy.
@@ -231,14 +225,15 @@ and the wallet's secure text field will draw through the same path.
   cmap formats 4 and 12, the kern table and GPOS. `tests/glyphs.rs` uses them to test composites,
   the TrueType curve rule and the limits on hostile glyphs.
 - `tests/layout.rs`, `tests/cache.rs` and `tests/safe.rs` cover layout, the cache and
-  `display_safe`, including a hostile label of 10,000 characters. `tests/cache.rs` also scans every
-  source file under `src/` to reject OS-seeded hash maps.
+  `display_safe`, including a hostile label of 10,000 characters.
+- `tests/names.rs` scans `src/secret.rs` and the non-test files under `src/secret/` for string,
+  vector and mask-building identifiers. It also scans every file under `src/` to reject OS-seeded
+  hashers.
 - `tests/secret.rs` draws secret text into surfaces of both pixel formats with odd strides. It
   checks every pixel against plain text on a canvas. It draws each byte of the alphabet alone and
-  checks those pixels against a canvas too. It also checks the width, the refusals, the clip,
-  `Debug` and the names in `secret.rs`. A `compile_fail` example on `SecretRun::draw` shows that a
-  run can't draw into a `Canvas`. Another `compile_fail` example on `SecretRun` shows that a run
-  has no `Clone`.
+  checks those pixels against a canvas too. It also checks the width, the refusals, the clip and
+  `Debug`. A `compile_fail` example on `SecretRun::draw` shows that a run can't draw into a
+  `Canvas`. Another `compile_fail` example on `SecretRun` shows that a run has no `Clone`.
 - Unit tests in `src/secret/tests.rs` copy each run's bytes before its drop. After the drop, they
   read the `Secret`'s own drop hook, on a plain drop and on a refused layout. Another unit test
   builds caches of Regular and SemiBold at 15 sizes from 1 px to 512 px. At each size the cache
