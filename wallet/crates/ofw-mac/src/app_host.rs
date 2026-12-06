@@ -1,11 +1,33 @@
 //! This module connects [`EffectHost`] to the main-thread `AppState`, view, menu and pasteboard.
 
-use ofw_ui::{Cursor, Event, Point};
+use ofw_ui::{AppEffect, Cursor, Event, Point};
 
 use crate::app::{active_handles, active_menu_handles, dispatch_event, with_state, with_state_mut};
-use crate::effects::{is_secure_focus, EffectHost};
-use crate::menu::MacMenuItem;
+use crate::effects::{is_secure_focus, run_effects, EffectHost};
+use crate::menu::{menu_command_event, MacMenuItem, CMD_PASTE};
 use crate::{clipboard, menu_mac, view};
+
+/// `handle_menu_bar_command` translates a menu bar item tag into a toolkit event.
+pub fn handle_menu_bar_command(id: u32) {
+    let clip = if id == CMD_PASTE {
+        clipboard::read_text()
+    } else {
+        None
+    };
+    if let Some(ev) = menu_command_event(id, clip) {
+        dispatch_event(ev);
+    }
+}
+
+/// `handle_context_menu_command` delivers a context menu item id as [`Event::MenuCommand`].
+pub fn handle_context_menu_command(id: u32) {
+    dispatch_event(Event::MenuCommand(id));
+}
+
+/// `apply_effects` executes platform effects with no `STATE` borrow held to keep callbacks re-entrant.
+pub fn apply_effects(effects: Vec<AppEffect>) {
+    run_effects(&mut MacEffectHost, effects);
+}
 
 pub(crate) struct MacEffectHost;
 
@@ -27,7 +49,8 @@ impl EffectHost for MacEffectHost {
         let Some((view_ptr, target_ptr)) = active_menu_handles() else {
             return false;
         };
-        menu_mac::popup_context_menu(items, at, view_ptr, target_ptr)
+        // SAFETY: `active_menu_handles` returns the live `OFWView` and `OFWMenuTarget` owned by `STATE`.
+        unsafe { menu_mac::popup_context_menu(items, at, view_ptr, target_ptr) }
     }
 
     fn take_right_down_point(&mut self) -> Option<Point> {
@@ -40,7 +63,8 @@ impl EffectHost for MacEffectHost {
 
     fn request_redraw(&mut self) {
         if let Some((view_ptr, _)) = active_handles() {
-            view::request_redraw(view_ptr);
+            // SAFETY: `active_handles` returns the live `OFWView` owned by `STATE`.
+            unsafe { view::request_redraw(view_ptr) };
         }
     }
 }

@@ -26,7 +26,11 @@ const ENC_FIRST_RECT: &CStr = c"{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^
 const ENC_CHAR_INDEX: &CStr = c"Q@:{CGPoint=dd}";
 
 /// `register_text_input` attaches keyboard events and all required `NSTextInputClient` methods.
-pub fn register_text_input(cls: Class) {
+///
+/// # Safety
+///
+/// `cls` must be an un-registered `OFWView` class pair.
+pub unsafe fn register_text_input(cls: Class) {
     let proto = protocol(c"NSTextInputClient");
     if !proto.is_null() {
         // SAFETY: `cls` is an un-registered class pair and `proto` is a valid runtime protocol.
@@ -38,6 +42,7 @@ pub fn register_text_input(cls: Class) {
     register_query_methods(cls);
 }
 
+/// Invariant: `cls` is an un-registered `OFWView` class pair.
 fn register_key_and_edit_methods(cls: Class) {
     let methods: &[(&CStr, *const c_void, &CStr)] = &[
         (c"keyDown:", on_key_down as *const c_void, c"v@:@"),
@@ -65,11 +70,13 @@ fn register_key_and_edit_methods(cls: Class) {
     }
 }
 
+/// Invariant: `cls` is an un-registered `OFWView` class pair.
 fn register_query_methods(cls: Class) {
     register_range_methods(cls);
     register_geometry_methods(cls);
 }
 
+/// Invariant: `cls` is an un-registered `OFWView` class pair.
 fn register_range_methods(cls: Class) {
     let methods: &[(&CStr, *const c_void, &CStr)] = &[
         (
@@ -99,6 +106,7 @@ fn register_range_methods(cls: Class) {
     }
 }
 
+/// Invariant: `cls` is an un-registered `OFWView` class pair.
 fn register_geometry_methods(cls: Class) {
     let methods: &[(&CStr, *const c_void, &CStr)] = &[
         (
@@ -126,16 +134,17 @@ fn register_geometry_methods(cls: Class) {
 extern "C" fn on_key_down(this: Id, _cmd: Sel, event: Id) {
     catch_panic((), || {
         app_ime::reset_key_down();
-        let key_ev = translate_ns_key(event, true);
+        // SAFETY: AppKit passes a valid key `NSEvent` to `keyDown:`.
+        let (key_ev, chars) = unsafe { (translate_ns_key(event, true), event_characters(event)) };
         if is_paste_shortcut(key_ev.as_ref()) {
             app::handle_menu_bar_command(CMD_PASTE);
             return;
         }
-        let chars = event_characters(event);
         if let KeyDownPlan::Direct(events) =
             app_ime::key_down_plan(key_ev.clone(), chars.as_deref())
         {
-            app_ime::discard_composition(this);
+            // SAFETY: `this` is the live receiving `OFWView`.
+            unsafe { app_ime::discard_composition(this) };
             for ev in events {
                 app::dispatch_event(ev);
             }
@@ -155,7 +164,8 @@ extern "C" fn on_key_down(this: Id, _cmd: Sel, event: Id) {
 extern "C" fn on_key_up(_this: Id, _cmd: Sel, event: Id) {
     catch_panic((), || {
         if !app_ime::has_marked_text() {
-            if let Some(ev) = translate_ns_key(event, false) {
+            // SAFETY: AppKit passes a valid key `NSEvent` to `keyUp:`.
+            if let Some(ev) = unsafe { translate_ns_key(event, false) } {
                 app::dispatch_event(ev);
             }
         }
@@ -165,7 +175,9 @@ extern "C" fn on_key_up(_this: Id, _cmd: Sel, event: Id) {
 extern "C" fn on_insert_text(_this: Id, _cmd: Sel, string: Id, replacement: NSRange) {
     catch_panic((), || {
         let rep = Utf16Range::new(replacement.location, replacement.length);
-        app_ime::insert_text(extract_text_arg(string), rep);
+        // SAFETY: AppKit passes an `NSString` or `NSAttributedString` to `insertText:`.
+        let text = unsafe { extract_text_arg(string) };
+        app_ime::insert_text(text, rep);
     });
 }
 
@@ -183,7 +195,9 @@ extern "C" fn on_set_marked_text(
     catch_panic((), || {
         let sel_range = Utf16Range::new(selected.location, selected.length);
         let rep_range = Utf16Range::new(replacement.location, replacement.length);
-        app_ime::set_marked_text(extract_text_arg(string), sel_range, rep_range);
+        // SAFETY: AppKit passes an `NSString` or `NSAttributedString` to `setMarkedText:`.
+        let text = unsafe { extract_text_arg(string) };
+        app_ime::set_marked_text(text, sel_range, rep_range);
     });
 }
 
@@ -247,14 +261,15 @@ extern "C" fn on_first_rect(this: Id, _cmd: Sel, range: NSRange, actual: *mut NS
             // SAFETY: AppKit passes null or a valid writable `NSRangePointer`.
             unsafe { *actual = to_ns_range(got) };
         }
-        view_rect_to_screen(this, rect)
+        // SAFETY: `this` is the live receiving `OFWView`.
+        unsafe { view_rect_to_screen(this, rect) }
     })
 }
 
 extern "C" fn on_char_index(this: Id, _cmd: Sel, point: NSPoint) -> usize {
     catch_panic(NS_NOT_FOUND, || {
-        screen_point_to_view(this, point)
-            .map(app_ime::character_index)
-            .unwrap_or(NS_NOT_FOUND)
+        // SAFETY: `this` is the live receiving `OFWView`.
+        let local = unsafe { screen_point_to_view(this, point) };
+        local.map(app_ime::character_index).unwrap_or(NS_NOT_FOUND)
     })
 }

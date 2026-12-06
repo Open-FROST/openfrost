@@ -10,11 +10,14 @@ use crate::objc_msg::{
 use crate::text_input::Utf16Range;
 use crate::view::view_bounds;
 
-pub(crate) fn translate_ns_key(event: Id, down: bool) -> Option<Event> {
+/// # Safety
+///
+/// `event` must be null or a valid key `NSEvent`.
+pub(crate) unsafe fn translate_ns_key(event: Id, down: bool) -> Option<Event> {
     if event.is_null() {
         return None;
     }
-    // SAFETY: `event` is a valid key `NSEvent`.
+    // SAFETY: `event` is a valid key `NSEvent` by caller contract.
     let (code, flags, chars) = unsafe {
         let code = send_u16_0(event, sel(c"keyCode"));
         let flags = send_u64_0(event, sel(c"modifierFlags"));
@@ -24,7 +27,10 @@ pub(crate) fn translate_ns_key(event: Id, down: bool) -> Option<Event> {
     translate_key_event(code, chars.as_deref(), flags, down)
 }
 
-pub(crate) fn event_characters(event: Id) -> Option<String> {
+/// # Safety
+///
+/// `event` must be null or a valid key `NSEvent`.
+pub(crate) unsafe fn event_characters(event: Id) -> Option<String> {
     if event.is_null() {
         return None;
     }
@@ -32,11 +38,14 @@ pub(crate) fn event_characters(event: Id) -> Option<String> {
     unsafe { from_ns_string(send_id_0(event, sel(c"characters"))) }
 }
 
-pub(crate) fn extract_text_arg(obj: Id) -> String {
+/// # Safety
+///
+/// `obj` must be null, an `NSString`, or an `NSAttributedString`.
+pub(crate) unsafe fn extract_text_arg(obj: Id) -> String {
     if obj.is_null() {
         return String::new();
     }
-    // SAFETY: `insertText:` and `setMarkedText:` pass either `NSString` or `NSAttributedString`.
+    // SAFETY: `obj` is an `NSString` or `NSAttributedString` by caller contract.
     unsafe {
         let string_sel = sel(c"string");
         let ns_str = if send_bool_1_sel(obj, sel(c"respondsToSelector:"), string_sel) == YES {
@@ -55,7 +64,10 @@ pub(crate) fn to_ns_range(range: Utf16Range) -> NSRange {
     }
 }
 
-pub(crate) fn view_rect_to_screen(view: Id, rect: Rect) -> NSRect {
+/// # Safety
+///
+/// `view` must be null or a live `OFWView` instance.
+pub(crate) unsafe fn view_rect_to_screen(view: Id, rect: Rect) -> NSRect {
     let local = NSRect::new(
         f64::from(rect.x),
         f64::from(rect.y),
@@ -76,13 +88,16 @@ pub(crate) fn view_rect_to_screen(view: Id, rect: Rect) -> NSRect {
     }
 }
 
-pub(crate) fn screen_point_to_view(view: Id, screen: NSPoint) -> Option<Point> {
+/// # Safety
+///
+/// `view` must be null or a live `OFWView` instance.
+pub(crate) unsafe fn screen_point_to_view(view: Id, screen: NSPoint) -> Option<Point> {
     if view.is_null() {
         return None;
     }
-    let bounds = view_bounds(view);
     // SAFETY: `view` is a live `OFWView` whose window converts screen rects to window space.
-    let local = unsafe {
+    let (bounds, local) = unsafe {
+        let bounds = view_bounds(view);
         let win = send_id_0(view, sel(c"window"));
         let in_win = if win.is_null() {
             screen
@@ -90,7 +105,8 @@ pub(crate) fn screen_point_to_view(view: Id, screen: NSPoint) -> Option<Point> {
             let screen_rect = NSRect::new(screen.x, screen.y, 0.0, 0.0);
             send_rect_1_rect(win, sel(c"convertRectFromScreen:"), screen_rect).origin
         };
-        send_point_2(view, sel(c"convertPoint:fromView:"), in_win, NIL)
+        let local = send_point_2(view, sel(c"convertPoint:fromView:"), in_win, NIL);
+        (bounds, local)
     };
     Some(view_point_to_logical(
         local.x,

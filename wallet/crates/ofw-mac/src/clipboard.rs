@@ -28,6 +28,7 @@ pub fn read_text() -> Option<String> {
     read_from_pasteboard(pb)
 }
 
+/// Invariant: `pb` is null or a live `NSPasteboard` instance.
 fn write_to_pasteboard(pb: Id, text: &str) {
     if pb.is_null() {
         return;
@@ -47,6 +48,7 @@ fn write_to_pasteboard(pb: Id, text: &str) {
     }
 }
 
+/// Invariant: `pb` is null or a live `NSPasteboard` instance.
 fn read_from_pasteboard(pb: Id) -> Option<String> {
     if pb.is_null() {
         return None;

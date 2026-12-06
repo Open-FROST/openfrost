@@ -274,7 +274,7 @@ mod tests {
         assert_eq!(catch_panic(7, || 42), 42);
 
         extern "C" fn stub_imp(_self: Id, _cmd: Sel) -> Bool {
-            YES
+            catch_panic(NO, || YES)
         }
         // SAFETY: `NSObject` is a valid superclass and this class name is unique to the test.
         let pair =

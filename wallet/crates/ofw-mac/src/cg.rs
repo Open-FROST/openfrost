@@ -13,11 +13,14 @@ type CGDataProviderRef = *mut c_void;
 type CGImageRef = *mut c_void;
 type CFStringRef = *const c_void;
 
+type CGColorRenderingIntent = i32;
+type CGInterpolationQuality = i32;
+
 const BITS_PER_COMPONENT: usize = 8;
 const BITS_PER_PIXEL: usize = 32;
 const BYTES_PER_PIXEL: usize = 4;
-const RENDERING_INTENT_DEFAULT: u32 = 0;
-const INTERPOLATION_NONE: u32 = 1;
+const RENDERING_INTENT_DEFAULT: CGColorRenderingIntent = 0;
+const INTERPOLATION_NONE: CGInterpolationQuality = 1;
 
 /// `Canvas` packs premultiplied RGBA8 as host-endian `0xAARRGGBB`, which matches
 /// `kCGImageAlphaPremultipliedFirst | kCGImageByteOrder32Host`.
@@ -52,14 +55,14 @@ extern "C" {
         provider: CGDataProviderRef,
         decode: *const f64,
         should_interpolate: bool,
-        intent: u32,
+        intent: CGColorRenderingIntent,
     ) -> CGImageRef;
     fn CGImageRelease(image: CGImageRef);
     fn CGContextSaveGState(ctx: CGContextRef);
     fn CGContextRestoreGState(ctx: CGContextRef);
     fn CGContextTranslateCTM(ctx: CGContextRef, tx: f64, ty: f64);
     fn CGContextScaleCTM(ctx: CGContextRef, sx: f64, sy: f64);
-    fn CGContextSetInterpolationQuality(ctx: CGContextRef, quality: u32);
+    fn CGContextSetInterpolationQuality(ctx: CGContextRef, quality: CGInterpolationQuality);
     fn CGContextDrawImage(ctx: CGContextRef, rect: NSRect, image: CGImageRef);
 }
 
@@ -145,6 +148,7 @@ fn make_cg_image(frame: PixelFrame) -> CGImageRef {
     img
 }
 
+/// Invariant: `space` and `provider` are valid non-null CoreGraphics objects matching `w x h`.
 fn create_image_raw(
     w: usize,
     h: usize,

@@ -8,11 +8,11 @@ use ofw_ui::{Event, Size};
 use crate::app;
 use crate::objc::{
     add_method, catch_panic, class, ns_string, objc_allocateClassPair, objc_registerClassPair, sel,
-    Class, Id, NSRect, NSSize, OwnedObj, NO, YES,
+    send_id_0, send_void_0, Class, Id, NSRect, NSSize, OwnedObj, NO, YES,
 };
-use crate::objc::{send_id_0, send_void_0};
 use crate::objc_msg::{
-    send_f64_0, send_init_window, send_void_1_bool, send_void_1_id, send_void_1_size,
+    send_bool_1_id, send_f64_0, send_init_window, send_void_1_bool, send_void_1_id,
+    send_void_1_size,
 };
 
 const WINDOW_STYLE_TITLED: usize = 1 << 0;
@@ -38,7 +38,17 @@ pub fn create_window_delegate() -> OwnedObj {
 }
 
 /// `create_window` builds a resizable AppKit `NSWindow` hosting `view` and `delegate`.
-pub fn create_window(title: &str, size: Size, min_size: Size, view: Id, delegate: Id) -> OwnedObj {
+///
+/// # Safety
+///
+/// `view` must be a live `OFWView` and `delegate` must be a live `OFWWindowDelegate`.
+pub unsafe fn create_window(
+    title: &str,
+    size: Size,
+    min_size: Size,
+    view: Id,
+    delegate: Id,
+) -> OwnedObj {
     let frame = NSRect::new(0.0, 0.0, f64::from(size.w), f64::from(size.h));
     let min_ns = NSSize {
         width: f64::from(min_size.w.max(1.0)),
@@ -74,24 +84,32 @@ unsafe fn configure_window(window: Id, title: Id, min_size: NSSize, view: Id, de
         send_void_1_bool(window, sel(c"setAcceptsMouseMovedEvents:"), YES);
         send_void_1_id(window, sel(c"setContentView:"), view);
         send_void_1_id(window, sel(c"setDelegate:"), delegate);
-        send_void_1_id(window, sel(c"makeFirstResponder:"), view);
+        let _ = send_bool_1_id(window, sel(c"makeFirstResponder:"), view);
         send_void_0(window, sel(c"center"));
     }
 }
 
 /// `backing_scale_factor` reads the window's active display scale factor.
-pub fn backing_scale_factor(window: Id) -> f64 {
+///
+/// # Safety
+///
+/// `window` must be null or a live `NSWindow` instance.
+pub unsafe fn backing_scale_factor(window: Id) -> f64 {
     if window.is_null() {
         return 1.0;
     }
-    // SAFETY: `window` is a live `NSWindow` accepting `backingScaleFactor`.
+    // SAFETY: `window` is a live `NSWindow` by caller contract.
     unsafe { send_f64_0(window, sel(c"backingScaleFactor")) }
 }
 
 /// `order_front` displays and focuses `window`.
-pub fn order_front(window: Id) {
+///
+/// # Safety
+///
+/// `window` must be null or a live `NSWindow` instance.
+pub unsafe fn order_front(window: Id) {
     if !window.is_null() {
-        // SAFETY: `window` is a live `NSWindow` accepting `makeKeyAndOrderFront:`.
+        // SAFETY: `window` is a live `NSWindow` by caller contract.
         unsafe { send_void_1_id(window, sel(c"makeKeyAndOrderFront:"), crate::objc::NIL) };
     }
 }
@@ -110,6 +128,7 @@ fn window_delegate_class() -> Class {
     raw as Class
 }
 
+/// Invariant: `cls` is an un-registered `OFWWindowDelegate` class pair.
 fn register_delegate_methods(cls: Class) {
     let methods: &[(&std::ffi::CStr, *const c_void)] = &[
         (c"windowDidResize:", on_window_did_resize as *const c_void),

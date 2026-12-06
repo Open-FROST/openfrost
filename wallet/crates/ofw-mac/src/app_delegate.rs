@@ -1,12 +1,12 @@
 //! This module registers `OFWAppDelegate` for macOS `NSApplication` lifecycle notifications.
 
-use std::ffi::{c_void, CStr};
+use std::ffi::c_void;
 use std::sync::OnceLock;
 
 use crate::app::{self, activate_app, active_handles};
 use crate::objc::{
     add_method, catch_panic, class, objc_allocateClassPair, objc_registerClassPair, sel, send_id_0,
-    Bool, Class, Id, OwnedObj, Sel, ENC_BOOL_1, YES,
+    Bool, Class, Id, OwnedObj, Sel, ENC_BOOL_1, NO, YES,
 };
 use crate::window;
 
@@ -34,8 +34,25 @@ fn app_delegate_class() -> Class {
     raw as Class
 }
 
+/// Invariant: `cls` is an un-registered `OFWAppDelegate` class pair.
 fn register_delegate_methods(cls: Class) {
-    let notif_methods: &[(&CStr, *const c_void)] = &[
+    // SAFETY: `cls` is un-registered and each IMP matches its declared ObjC type encoding.
+    unsafe {
+        for (name, imp) in delegate_notif_methods() {
+            assert!(add_method(cls, name, imp, c"v@:@"));
+        }
+        let term = on_should_terminate_after_last_window_closed as *const c_void;
+        assert!(add_method(
+            cls,
+            c"applicationShouldTerminateAfterLastWindowClosed:",
+            term,
+            ENC_BOOL_1,
+        ));
+    }
+}
+
+fn delegate_notif_methods() -> [(&'static std::ffi::CStr, *const c_void); 4] {
+    [
         (
             c"applicationDidFinishLaunching:",
             on_did_finish_launching as *const c_void,
@@ -52,29 +69,20 @@ fn register_delegate_methods(cls: Class) {
             c"applicationWillTerminate:",
             on_will_terminate as *const c_void,
         ),
-    ];
-    // SAFETY: `cls` is un-registered and each IMP matches its declared ObjC type encoding.
-    unsafe {
-        for &(name, imp) in notif_methods {
-            assert!(add_method(cls, name, imp, c"v@:@"));
-        }
-        assert!(add_method(
-            cls,
-            c"applicationShouldTerminateAfterLastWindowClosed:",
-            on_should_terminate_after_last_window_closed as *const c_void,
-            ENC_BOOL_1,
-        ));
-    }
+    ]
 }
 
 extern "C" fn on_did_finish_launching(_this: Id, _cmd: Sel, _notif: Id) {
     catch_panic((), || {
-        // SAFETY: `NSApplication.sharedApplication` returns the live main application.
-        let ns_app = unsafe { send_id_0(class(c"NSApplication"), sel(c"sharedApplication")) };
-        if let Some((_, win)) = active_handles() {
-            window::order_front(win);
+        // SAFETY: `NSApplication.sharedApplication` returns the live main application, and `win`
+        // comes from `STATE`'s live owned window.
+        unsafe {
+            let ns_app = send_id_0(class(c"NSApplication"), sel(c"sharedApplication"));
+            if let Some((_, win)) = active_handles() {
+                window::order_front(win);
+            }
+            activate_app(ns_app);
         }
-        activate_app(ns_app);
     });
 }
 
@@ -95,5 +103,5 @@ extern "C" fn on_should_terminate_after_last_window_closed(
     _cmd: Sel,
     _sender: Id,
 ) -> Bool {
-    YES
+    catch_panic(NO, || YES)
 }

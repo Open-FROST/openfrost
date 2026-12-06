@@ -46,6 +46,15 @@ pub unsafe fn send_bool_0(obj: Id, selector: Sel) -> Bool {
 
 /// # Safety
 ///
+/// `obj` must accept `selector` with signature `BOOL (id, SEL, id)`.
+pub unsafe fn send_bool_1_id(obj: Id, selector: Sel, arg: Id) -> Bool {
+    // SAFETY: `objc_msgSend` is cast to the exact non-variadic call shape for `selector`.
+    let f: extern "C" fn(Id, Sel, Id) -> Bool = unsafe { transmute(objc_msgSend as *const ()) };
+    f(obj, selector, arg)
+}
+
+/// # Safety
+///
 /// `obj` must accept `selector` with signature `BOOL (id, SEL, NSInteger)`.
 pub unsafe fn send_bool_1_isize(obj: Id, selector: Sel, arg: isize) -> Bool {
     // SAFETY: `objc_msgSend` is cast to the exact non-variadic call shape for `selector`.
@@ -140,7 +149,7 @@ pub unsafe fn send_point_2(obj: Id, selector: Sel, point: NSPoint, other: Id) ->
 /// `obj` must accept `selector` with signature `NSRect (id, SEL)`.
 #[cfg(target_arch = "aarch64")]
 pub unsafe fn send_rect_0(obj: Id, selector: Sel) -> NSRect {
-    // SAFETY: On arm64, `objc_msgSend` returns structs directly in registers or indirect result.
+    // SAFETY: On arm64, `NSRect` is a four-`f64` HFA returned in floating-point registers `d0..d3`.
     let f: extern "C" fn(Id, Sel) -> NSRect = unsafe { transmute(objc_msgSend as *const ()) };
     f(obj, selector)
 }
@@ -164,7 +173,7 @@ pub unsafe fn send_rect_0(obj: Id, selector: Sel) -> NSRect {
 /// `obj` must accept `selector` with signature `NSRect (id, SEL, NSRect)`.
 #[cfg(target_arch = "aarch64")]
 pub unsafe fn send_rect_1_rect(obj: Id, selector: Sel, rect: NSRect) -> NSRect {
-    // SAFETY: On arm64, `objc_msgSend` returns `NSRect` via indirect result register.
+    // SAFETY: On arm64, `NSRect` is a four-`f64` HFA returned in floating-point registers `d0..d3`.
     let f: extern "C" fn(Id, Sel, NSRect) -> NSRect =
         unsafe { transmute(objc_msgSend as *const ()) };
     f(obj, selector, rect)
@@ -189,7 +198,7 @@ pub unsafe fn send_rect_1_rect(obj: Id, selector: Sel, rect: NSRect) -> NSRect {
 /// `obj` must accept `selector` with signature `NSRect (id, SEL, NSRect, id)`.
 #[cfg(target_arch = "aarch64")]
 pub unsafe fn send_rect_2_rect_id(obj: Id, selector: Sel, rect: NSRect, other: Id) -> NSRect {
-    // SAFETY: On arm64, `objc_msgSend` returns `NSRect` via indirect result register.
+    // SAFETY: On arm64, `NSRect` is a four-`f64` HFA returned in floating-point registers `d0..d3`.
     let f: extern "C" fn(Id, Sel, NSRect, Id) -> NSRect =
         unsafe { transmute(objc_msgSend as *const ()) };
     f(obj, selector, rect, other)

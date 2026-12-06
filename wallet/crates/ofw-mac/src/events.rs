@@ -115,6 +115,11 @@ pub fn translate_mouse_button(button_number: isize) -> Option<MouseButton> {
     }
 }
 
+/// `translate_other_mouse_drag` builds a drag move only for supported mouse buttons (`0..=2`).
+pub fn translate_other_mouse_drag(button_number: isize, at: Point, mods: Mods) -> Option<Event> {
+    translate_mouse_button(button_number).map(|_| Event::MouseMove { at, mods })
+}
+
 /// `clamp_click_count` bounds an AppKit click count to the `1..=255` range.
 pub fn clamp_click_count(clicks: isize) -> u8 {
     clicks.clamp(1, isize::from(u8::MAX)) as u8
@@ -127,9 +132,9 @@ pub fn translate_scroll_deltas(dx: f64, dy: f64, precise: bool) -> (f32, f32) {
 }
 
 fn finite_scaled(value: f64, factor: f64) -> f32 {
-    let scaled = value * factor;
-    if scaled.is_finite() {
-        scaled as f32
+    let cast = (value * factor) as f32;
+    if cast.is_finite() {
+        cast
     } else {
         0.0
     }
@@ -141,13 +146,19 @@ pub fn view_point_to_logical(x: f64, y: f64, view_height: f64, is_flipped: bool)
         return Point::ZERO;
     }
     let logical_y = if is_flipped { y } else { view_height - y };
-    Point::new(x as f32, logical_y as f32)
+    let (px, py) = (x as f32, logical_y as f32);
+    if px.is_finite() && py.is_finite() {
+        Point::new(px, py)
+    } else {
+        Point::ZERO
+    }
 }
 
 /// `sanitize_backing_scale` keeps a display backing scale factor positive and finite.
 pub fn sanitize_backing_scale(scale: f64) -> f32 {
-    if scale.is_finite() && scale > 0.0 {
-        scale as f32
+    let cast = scale as f32;
+    if cast.is_finite() && cast > 0.0 {
+        cast
     } else {
         DEFAULT_BACKING_SCALE
     }
@@ -155,13 +166,15 @@ pub fn sanitize_backing_scale(scale: f64) -> f32 {
 
 /// `viewport_resize` converts AppKit view bounds and backing scale for `App::resize`.
 pub fn viewport_resize(width: f64, height: f64, backing_scale: f64) -> (Size, f32) {
-    let w = if width.is_finite() && width > 0.0 {
-        width as f32
+    let w_cast = width as f32;
+    let h_cast = height as f32;
+    let w = if w_cast.is_finite() && w_cast > 0.0 {
+        w_cast
     } else {
         0.0
     };
-    let h = if height.is_finite() && height > 0.0 {
-        height as f32
+    let h = if h_cast.is_finite() && h_cast > 0.0 {
+        h_cast
     } else {
         0.0
     };

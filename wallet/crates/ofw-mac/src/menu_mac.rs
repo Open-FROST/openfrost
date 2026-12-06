@@ -31,7 +31,11 @@ pub fn create_menu_target() -> OwnedObj {
 }
 
 /// `install_menu_bar` builds the default macOS menu bar and attaches it to `ns_app`.
-pub fn install_menu_bar(ns_app: Id, app_name: &str, target: Id) {
+///
+/// # Safety
+///
+/// `ns_app` must be the live `NSApplication` and `target` must be a live `OFWMenuTarget`.
+pub unsafe fn install_menu_bar(ns_app: Id, app_name: &str, target: Id) {
     let items = default_menu_bar(app_name);
     let root = build_ns_menu("", &items, ns_app, target);
     // SAFETY: `ns_app` retains the menu passed to `setMainMenu:`.
@@ -40,7 +44,11 @@ pub fn install_menu_bar(ns_app: Id, app_name: &str, target: Id) {
 }
 
 /// `popup_context_menu` presents `items` as a native AppKit context menu at `at` inside `view`.
-pub fn popup_context_menu(items: &[MacMenuItem], at: Point, view: Id, target: Id) -> bool {
+///
+/// # Safety
+///
+/// `view` must be null or a live `OFWView` and `target` must be a live `OFWMenuTarget`.
+pub unsafe fn popup_context_menu(items: &[MacMenuItem], at: Point, view: Id, target: Id) -> bool {
     if view.is_null() {
         return false;
     }
@@ -52,7 +60,7 @@ pub fn popup_context_menu(items: &[MacMenuItem], at: Point, view: Id, target: Id
         x: f64::from(at.x),
         y: f64::from(at.y),
     };
-    // SAFETY: `menu` is a live `NSMenu` and `view` is a live `OFWView`.
+    // SAFETY: `menu` is a live `NSMenu` and `view` is a live `OFWView` by caller contract.
     unsafe {
         let popup: extern "C" fn(Id, Sel, Id, NSPoint, Id) -> Bool =
             transmute(objc_msgSend as *const ());
@@ -67,6 +75,7 @@ pub fn popup_context_menu(items: &[MacMenuItem], at: Point, view: Id, target: Id
     true
 }
 
+/// Invariant: `ns_app` is the live `NSApplication` and `root` is a live `NSMenu`.
 fn attach_system_submenus(ns_app: Id, root: Id) {
     for (title, setter) in [
         ("Window", sel(c"setWindowsMenu:")),
@@ -86,6 +95,7 @@ fn attach_system_submenus(ns_app: Id, root: Id) {
     }
 }
 
+/// Invariant: `ns_app` is the live `NSApplication` and `target` is a live `OFWMenuTarget`.
 fn build_ns_menu(title: &str, items: &[MacMenuItem], ns_app: Id, target: Id) -> OwnedObj {
     let ns_title = ns_string(title);
     // SAFETY: `NSMenu` responds to `alloc`, `initWithTitle:` and `setAutoenablesItems:`.
@@ -101,6 +111,7 @@ fn build_ns_menu(title: &str, items: &[MacMenuItem], ns_app: Id, target: Id) -> 
     menu
 }
 
+/// Invariant: `menu` is a live `NSMenu`, `ns_app` is `NSApp` and `target` is `OFWMenuTarget`.
 fn append_menu_item(menu: Id, entry: &MacMenuItem, ns_app: Id, target: Id) {
     match entry {
         MacMenuItem::Separator => append_separator(menu),
@@ -109,6 +120,7 @@ fn append_menu_item(menu: Id, entry: &MacMenuItem, ns_app: Id, target: Id) {
     }
 }
 
+/// Invariant: `menu` is a live `NSMenu`.
 fn append_separator(menu: Id) {
     // SAFETY: `[NSMenuItem separatorItem]` returns a valid autoreleased separator item.
     unsafe {
@@ -117,6 +129,7 @@ fn append_separator(menu: Id) {
     }
 }
 
+/// Invariant: `menu` is a live `NSMenu`, `ns_app` is `NSApp` and `target` is `OFWMenuTarget`.
 fn append_submenu(menu: Id, title: &str, items: &[MacMenuItem], ns_app: Id, target: Id) {
     let holder = alloc_menu_item(title, std::ptr::null(), "");
     let sub = build_ns_menu(title, items, ns_app, target);
@@ -127,6 +140,7 @@ fn append_submenu(menu: Id, title: &str, items: &[MacMenuItem], ns_app: Id, targ
     }
 }
 
+/// Invariant: `menu` is a live `NSMenu`, `ns_app` is `NSApp` and `target` is `OFWMenuTarget`.
 fn append_action_item(menu: Id, entry: &MacMenuItem, ns_app: Id, target: Id) {
     let MacMenuItem::Action {
         title,
@@ -171,6 +185,7 @@ fn alloc_menu_item(title: &str, action: Sel, key_eq: &str) -> OwnedObj {
     }
 }
 
+/// Invariant: `item` is a live `NSMenuItem` and `target` is null or a valid ObjC target object.
 fn configure_action_item(
     item: Id,
     tag: isize,
@@ -196,6 +211,7 @@ fn configure_action_item(
     }
 }
 
+/// Invariant: `ns_app` is the live `NSApplication` and `target` is a live `OFWMenuTarget`.
 fn resolve_action(action: MenuAction, ns_app: Id, target: Id) -> (Sel, Id, isize) {
     match action {
         MenuAction::Standard(StandardAction::About) => {
@@ -245,6 +261,7 @@ fn menu_target_class() -> Class {
     raw as Class
 }
 
+/// Invariant: `sender` is null or a clicked `NSMenuItem` responding to `tag`.
 fn sender_tag(sender: Id) -> Option<u32> {
     if sender.is_null() {
         return None;

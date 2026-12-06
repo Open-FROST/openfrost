@@ -2,20 +2,19 @@
 
 use std::cell::RefCell;
 
-use ofw_ui::{App, AppEffect, Cursor, Event, Point, Size};
+use ofw_ui::{App, Cursor, Event, Point, Size};
 
 use crate::app_delegate::create_app_delegate;
-use crate::app_host::MacEffectHost;
+pub use crate::app_host::{apply_effects, handle_context_menu_command, handle_menu_bar_command};
 use crate::cg::PixelFrame;
-use crate::effects::{is_secure_focus, run_effects, track_right_down};
+use crate::effects::{is_secure_focus, track_right_down};
 use crate::events::{drain_a11y_destroyed, initial_window_size, viewport_resize};
-use crate::menu::{menu_command_event, CMD_PASTE};
 use crate::objc::{class, sel, send_id_0, send_void_0, AutoreleasePool, Id, OwnedObj, YES};
 use crate::objc_msg::{send_bool_0, send_bool_1_isize, send_void_1_bool, send_void_1_id};
 use crate::secure::{SecureInputState, SecureInputTransition};
 use crate::secure_mac::apply_secure_input;
 use crate::text_input::ImeState;
-use crate::{app_ime, clipboard, menu_mac, view, window};
+use crate::{app_ime, menu_mac, view, window};
 
 /// `NSApplicationActivationPolicyRegular` gives an unbundled binary a Dock icon and menu bar.
 const ACTIVATION_POLICY_REGULAR: isize = 0;
@@ -48,25 +47,27 @@ pub fn run(app: App, title: &str, min_size: Size) -> ! {
 
 fn setup_application(app: App, title: &str, min_size: Size) -> Id {
     let _pool = AutoreleasePool::new();
-    // SAFETY: `NSApplication.sharedApplication` initializes AppKit on the main thread.
-    let ns_app = unsafe { send_id_0(class(c"NSApplication"), sel(c"sharedApplication")) };
-    // SAFETY: `ns_app` accepts `setActivationPolicy:` with `NSApplicationActivationPolicyRegular`.
-    let _ = unsafe {
-        send_bool_1_isize(
+    let app_delegate = create_app_delegate();
+    let menu_target = menu_mac::create_menu_target();
+    // SAFETY: `NSApplication.sharedApplication` initializes AppKit on the main thread, and
+    // `app_delegate` and `menu_target` are live retained objects.
+    let ns_app = unsafe {
+        let ns_app = send_id_0(class(c"NSApplication"), sel(c"sharedApplication"));
+        let _ = send_bool_1_isize(
             ns_app,
             sel(c"setActivationPolicy:"),
             ACTIVATION_POLICY_REGULAR,
-        )
+        );
+        send_void_1_id(ns_app, sel(c"setDelegate:"), app_delegate.as_ptr());
+        menu_mac::install_menu_bar(ns_app, title, menu_target.as_ptr());
+        ns_app
     };
-    let app_delegate = create_app_delegate();
-    let menu_target = menu_mac::create_menu_target();
-    // SAFETY: `ns_app` accepts `setDelegate:` with an `OFWAppDelegate` instance.
-    unsafe { send_void_1_id(ns_app, sel(c"setDelegate:"), app_delegate.as_ptr()) };
-    menu_mac::install_menu_bar(ns_app, title, menu_target.as_ptr());
-
     let window_ptr = install_window_state(app, title, min_size, app_delegate, menu_target);
-    window::order_front(window_ptr);
-    activate_app(ns_app);
+    // SAFETY: `window_ptr` is the live `NSWindow` stored in `STATE`, and `ns_app` is `NSApp`.
+    unsafe {
+        window::order_front(window_ptr);
+        activate_app(ns_app);
+    }
     ns_app
 }
 
@@ -79,17 +80,10 @@ fn install_window_state(
 ) -> Id {
     app.set_title(title);
     let size = initial_window_size(app.size(), min_size);
-    let owned_view = view::create_view(size);
-    let win_delegate = window::create_window_delegate();
-    let owned_window = window::create_window(
-        title,
-        size,
-        min_size,
-        owned_view.as_ptr(),
-        win_delegate.as_ptr(),
-    );
+    let (owned_view, win_delegate, owned_window) = alloc_window_parts(title, size, min_size);
     let (view_ptr, window_ptr) = (owned_view.as_ptr(), owned_window.as_ptr());
-    sync_initial_viewport(&mut app, view_ptr, window_ptr);
+    let (logical, factor) = read_viewport(view_ptr, window_ptr);
+    app.resize(logical, factor);
     let owned = [
         owned_window,
         owned_view,
@@ -101,6 +95,23 @@ fn install_window_state(
     window_ptr
 }
 
+fn alloc_window_parts(title: &str, size: Size, min_size: Size) -> (OwnedObj, OwnedObj, OwnedObj) {
+    let owned_view = view::create_view(size);
+    let win_delegate = window::create_window_delegate();
+    // SAFETY: `owned_view` is a live `OFWView` and `win_delegate` is a live `OFWWindowDelegate`.
+    let owned_window = unsafe {
+        window::create_window(
+            title,
+            size,
+            min_size,
+            owned_view.as_ptr(),
+            win_delegate.as_ptr(),
+        )
+    };
+    (owned_view, win_delegate, owned_window)
+}
+
+/// Invariant: `view` and `window` borrow the live objects kept inside `owned`.
 fn store_app_state(app: App, view: Id, window: Id, owned: [OwnedObj; 5]) {
     let menu_target = owned[4].as_ptr();
     let mut secure_input = SecureInputState::new();
@@ -121,11 +132,25 @@ fn store_app_state(app: App, view: Id, window: Id, owned: [OwnedObj; 5]) {
     });
 }
 
-fn sync_initial_viewport(app: &mut App, view_ptr: Id, window_ptr: Id) {
-    let bounds = view::view_bounds(view_ptr);
-    let scale = window::backing_scale_factor(window_ptr);
-    let (logical, factor) = viewport_resize(bounds.size.width, bounds.size.height, scale);
-    app.resize(logical, factor);
+/// Invariant: `view_ptr` is a live `OFWView` and `window_ptr` is its live `NSWindow`.
+fn read_viewport(view_ptr: Id, window_ptr: Id) -> (Size, f32) {
+    // SAFETY: `view_ptr` and `window_ptr` are live AppKit objects by caller invariant.
+    let (bounds, scale) = unsafe {
+        (
+            view::view_bounds(view_ptr),
+            window::backing_scale_factor(window_ptr),
+        )
+    };
+    viewport_resize(bounds.size.width, bounds.size.height, scale)
+}
+
+impl AppState {
+    fn sync_focus_state(&mut self) -> (SecureInputTransition, Option<Id>) {
+        let snap = self.app.a11y_snapshot();
+        let discard = self.ime.sync_focus(snap.focus).then_some(self.view);
+        let sec_step = self.secure_input.set_secure_focus(is_secure_focus(&snap));
+        (sec_step, discard)
+    }
 }
 
 fn assert_main_thread() {
@@ -137,8 +162,11 @@ fn assert_main_thread() {
     );
 }
 
-pub(crate) fn activate_app(ns_app: Id) {
-    // SAFETY: `ns_app` is the shared `NSApplication` instance accepting `activateIgnoringOtherApps:`.
+/// # Safety
+///
+/// `ns_app` must be the live shared `NSApplication` instance.
+pub(crate) unsafe fn activate_app(ns_app: Id) {
+    // SAFETY: `ns_app` is `NSApp` by caller contract and accepts `activateIgnoringOtherApps:`.
     unsafe { send_void_1_bool(ns_app, sel(c"activateIgnoringOtherApps:"), YES) };
 }
 
@@ -150,41 +178,18 @@ pub fn dispatch_event(ev: Event) {
         }
         track_right_down(&mut state.right_down, &ev);
         let effects = state.app.handle(ev);
-        let snap = state.app.a11y_snapshot();
-        let discard = state.ime.sync_focus(snap.focus).then_some(state.view);
-        let sec_step = state.secure_input.set_secure_focus(is_secure_focus(&snap));
+        let (sec_step, discard) = state.sync_focus_state();
         Some((effects, sec_step, discard))
     })
     .flatten();
     if let Some((effects, sec_step, discard)) = step {
         if let Some(view_ptr) = discard {
-            view::discard_input_context(view_ptr);
+            // SAFETY: `view_ptr` came from `STATE`'s live owned `OFWView`.
+            unsafe { view::discard_input_context(view_ptr) };
         }
         apply_secure_input(sec_step);
         apply_effects(effects);
     }
-}
-
-/// `handle_menu_bar_command` translates a menu bar item tag into a toolkit event.
-pub fn handle_menu_bar_command(id: u32) {
-    let clip = if id == CMD_PASTE {
-        clipboard::read_text()
-    } else {
-        None
-    };
-    if let Some(ev) = menu_command_event(id, clip) {
-        dispatch_event(ev);
-    }
-}
-
-/// `handle_context_menu_command` delivers a context menu item id as [`Event::MenuCommand`].
-pub fn handle_context_menu_command(id: u32) {
-    dispatch_event(Event::MenuCommand(id));
-}
-
-/// `apply_effects` executes platform effects with no `STATE` borrow held to keep callbacks re-entrant.
-pub fn apply_effects(effects: Vec<AppEffect>) {
-    run_effects(&mut MacEffectHost, effects);
 }
 
 /// `sync_viewport` updates `App` with the current logical view size and display scale factor.
@@ -192,29 +197,24 @@ pub fn sync_viewport() {
     let Some((view_ptr, window_ptr)) = active_handles() else {
         return;
     };
-    let bounds = view::view_bounds(view_ptr);
-    let scale = window::backing_scale_factor(window_ptr);
-    let (size, factor) = viewport_resize(bounds.size.width, bounds.size.height, scale);
+    let (size, factor) = read_viewport(view_ptr, window_ptr);
     let (changed, sec_step, discard) = with_state_mut(|state| {
         if state.app.size() == size && state.app.scale() == factor {
-            return (false, SecureInputTransition::None, false);
+            return (false, SecureInputTransition::None, None);
         }
         state.app.resize(size, factor);
-        let snap = state.app.a11y_snapshot();
-        let discard = state.ime.sync_focus(snap.focus);
-        (
-            true,
-            state.secure_input.set_secure_focus(is_secure_focus(&snap)),
-            discard,
-        )
+        let (sec, disc) = state.sync_focus_state();
+        (true, sec, disc)
     })
-    .unwrap_or((false, SecureInputTransition::None, false));
-    if discard {
-        view::discard_input_context(view_ptr);
+    .unwrap_or((false, SecureInputTransition::None, None));
+    if let Some(v) = discard {
+        // SAFETY: `v` is the live `OFWView` owned by `STATE`.
+        unsafe { view::discard_input_context(v) };
     }
     apply_secure_input(sec_step);
     if changed {
-        view::request_redraw(view_ptr);
+        // SAFETY: `view_ptr` is the live `OFWView` owned by `STATE`.
+        unsafe { view::request_redraw(view_ptr) };
     }
 }
 
@@ -251,7 +251,8 @@ pub fn set_app_active(active: bool) {
 /// `discard_active_composition` abandons any active IME composition on the live view.
 pub fn discard_active_composition() {
     if let Some((view_ptr, _)) = active_handles() {
-        app_ime::discard_composition(view_ptr);
+        // SAFETY: `active_handles` returns the live `OFWView` owned by `STATE`.
+        unsafe { app_ime::discard_composition(view_ptr) };
     }
 }
 

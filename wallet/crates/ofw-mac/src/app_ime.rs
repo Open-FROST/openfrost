@@ -16,10 +16,14 @@ pub fn key_down_plan(key_event: Option<Event>, characters: Option<&str>) -> KeyD
         .unwrap_or(KeyDownPlan::Ime)
 }
 
-pub fn discard_composition(view_ptr: Id) {
+/// # Safety
+///
+/// `view_ptr` must be null or a live `OFWView` instance.
+pub unsafe fn discard_composition(view_ptr: Id) {
     let had = with_state_mut(|state| state.ime.clear_composition()).unwrap_or(false);
     if had {
-        view::discard_input_context(view_ptr);
+        // SAFETY: `view_ptr` is null or a live `OFWView` by caller contract.
+        unsafe { view::discard_input_context(view_ptr) };
     }
 }
 
