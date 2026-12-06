@@ -54,6 +54,19 @@ impl Contests {
         }
     }
 
+    /// `drop_owned` removes the id of every contest from each node's `owns`. A relation names a
+    /// node by its id, so an owner could take in the wrong node of a contest. `nodes` must carry
+    /// their final ids.
+    pub(crate) fn drop_owned(&self, nodes: &mut [A11yNode]) {
+        if self.by_id.is_empty() {
+            return;
+        }
+        let ids: BTreeSet<NodeId> = self.final_ids(nodes).into_iter().flatten().collect();
+        for node in nodes.iter_mut() {
+            node.relations.owns.retain(|id| !ids.contains(id));
+        }
+    }
+
     /// `final_ids` lists the final ids of the nodes in each contest.
     fn final_ids(&self, nodes: &[A11yNode]) -> Vec<Vec<NodeId>> {
         let id_at = |&index: &usize| nodes.get(index).map(|node| node.id);

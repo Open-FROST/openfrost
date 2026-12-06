@@ -52,7 +52,8 @@ impl A11yBuilder<'_> {
     /// assigned, and its relations name live ids. A node added as a secure field gets that role
     /// back, and each node gets back the `owns` entries it was added with. Each node's children are
     /// the nodes attached to it, in the order they were added. A widget therefore can't change the
-    /// tree's shape, and every publication names its node's final id.
+    /// tree's shape, and every publication names its node's final id. Once the secure contests are
+    /// decided, no node owns a contested id.
     pub(crate) fn finish(mut self) -> FinishedBuild {
         let mut children = self.children_by_parent();
         let id_map = &*self.id_map;
@@ -63,7 +64,9 @@ impl A11yBuilder<'_> {
             node.children = children.remove(&publication.live).unwrap_or_default();
             node.relations.remap(|id| id_map.resolve_live(id));
         }
+        // The secure contests are decided first, so they still see the owns that named them.
         let contested = self.contests.secure_ids(&self.nodes);
+        self.contests.drop_owned(&mut self.nodes);
         FinishedBuild {
             nodes: self.nodes,
             publications: self.publications,
