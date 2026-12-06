@@ -1,0 +1,12 @@
+[package]
+name = "ofw-qr"
+description = "Encodes and decodes UR codes with fountain parts, draws QR codes and reads them from camera frames"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# SHA-256 seeds the fountain code's part chooser (BCR-2024-001). RustCrypto's sha2 is in the
+# frostsnap closure, and decision 27 keeps hashing out of our own code.
+sha2 = { version = "0.10.9", default-features = false }

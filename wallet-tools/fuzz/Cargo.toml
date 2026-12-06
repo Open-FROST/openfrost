@@ -22,6 +22,7 @@ ofw-codec = { path = "../../wallet/crates/ofw-codec" }
 ofw-font = { path = "../../wallet/crates/ofw-font" }
 ofw-http = { path = "../../wallet/crates/ofw-http" }
 ofw-json = { path = "../../wallet/crates/ofw-json" }
+ofw-qr = { path = "../../wallet/crates/ofw-qr" }
 ofw-ws = { path = "../../wallet/crates/ofw-ws" }
 
 [[bin]]
