@@ -25,8 +25,17 @@ unsafe extern "C" {
 /// failed call returns the OS's error. `buf` may then hold some random bytes and some of its old
 /// contents, so callers must not use those bytes.
 pub fn random_bytes(buf: &mut [u8]) -> io::Result<()> {
+    fill_chunks(buf, fill_chunk)
+}
+
+/// `fill_chunks` splits `buf` into chunks of at most `GETENTROPY_MAX` bytes and retries `fill` on
+/// interrupted calls.
+fn fill_chunks(
+    buf: &mut [u8],
+    mut fill: impl FnMut(&mut [u8]) -> io::Result<()>,
+) -> io::Result<()> {
     for chunk in buf.chunks_mut(GETENTROPY_MAX) {
-        retry_interrupted(|| fill_chunk(chunk))?;
+        retry_interrupted(|| fill(chunk))?;
     }
     Ok(())
 }
@@ -44,9 +53,9 @@ fn retry_interrupted(mut call: impl FnMut() -> io::Result<()>) -> io::Result<()>
 
 /// `fill_chunk` fills `chunk` through one `getentropy(2)` call.
 fn fill_chunk(chunk: &mut [u8]) -> io::Result<()> {
-    // SAFETY: `chunk` is valid for writes of `chunk.len()` bytes for the whole call. `getentropy`
-    // writes at most `chunk.len()` bytes, refuses lengths past `GETENTROPY_MAX` with `EIO` and
-    // keeps no pointer after the call returns.
+    // SAFETY: `chunk` is valid for writes of `chunk.len()` bytes for the whole call. The only
+    // caller passes chunks of at most `GETENTROPY_MAX` bytes, the most `getentropy` accepts.
+    // `getentropy` writes only within `chunk` and keeps no pointer after the call returns.
     let status = unsafe { getentropy(chunk.as_mut_ptr().cast(), chunk.len()) };
     if status != 0 {
         return Err(io::Error::last_os_error());
@@ -58,7 +67,7 @@ fn fill_chunk(chunk: &mut [u8]) -> io::Result<()> {
 mod tests {
     use std::io;
 
-    use super::retry_interrupted;
+    use super::{fill_chunks, retry_interrupted, GETENTROPY_MAX};
 
     /// `EIO` is 5 on both macOS and Linux.
     const EIO: i32 = 5;
@@ -69,46 +78,156 @@ mod tests {
     /// This test fails once with `Interrupted` before the second call returns another error.
     const INTERRUPTS_BEFORE_ERR: usize = 1;
 
+    /// A non-interrupted error stops on the first call.
+    const MAX_IMMEDIATE_ERR_CALLS: usize = 1;
+
+    // Two full chunks and a shorter tail exercise chunking past `GETENTROPY_MAX`.
+    const FULL_CHUNKS: usize = 2;
+    const TAIL_LEN: usize = 19;
+    const MULTI_CHUNK_LEN: usize = GETENTROPY_MAX * FULL_CHUNKS + TAIL_LEN;
+    const TOTAL_CHUNKS: usize = FULL_CHUNKS + 1;
+
+    /// Each chunk fails once with `Interrupted` before its second attempt fills the slice.
+    const INTERRUPTS_PER_CHUNK: usize = 1;
+
+    /// One chunk succeeds before the next chunk fails with `Interrupted` and then `EIO`.
+    const SUCCEEDING_CHUNKS_BEFORE_ERR: usize = 1;
+
+    /// Distinct non-zero marker bytes confirm that `fill_chunks` fills each chunk in order.
+    const CHUNK_FILLS: [u8; TOTAL_CHUNKS] = [0x11, 0x22, 0x33];
+
     #[test]
     fn retry_repeats_interrupted_calls_until_success() {
+        let max_calls = INTERRUPTS_BEFORE_OK + 1;
         let mut calls = 0;
         let result = retry_interrupted(|| {
             calls += 1;
+            assert!(
+                calls <= max_calls,
+                "retry_interrupted exceeded {max_calls} allowed calls"
+            );
             if calls <= INTERRUPTS_BEFORE_OK {
                 return Err(io::Error::from(io::ErrorKind::Interrupted));
             }
             Ok(())
         });
         assert!(result.is_ok());
-        assert_eq!(calls, INTERRUPTS_BEFORE_OK + 1);
+        assert_eq!(calls, max_calls);
     }
 
     #[test]
     fn retry_returns_other_errors_at_once() {
+        let max_calls = MAX_IMMEDIATE_ERR_CALLS;
         let mut calls = 0;
         let error = retry_interrupted(|| {
             calls += 1;
+            assert!(
+                calls <= max_calls,
+                "retry_interrupted exceeded {max_calls} allowed call"
+            );
             Err(io::Error::from_raw_os_error(EIO))
         })
         .expect_err("other OS error stops retries");
-        assert_eq!(calls, 1);
+        assert_eq!(calls, max_calls);
         assert_eq!(error.raw_os_error(), Some(EIO));
         assert_eq!(error.kind(), io::Error::from_raw_os_error(EIO).kind());
     }
 
     #[test]
     fn retry_returns_a_later_other_error_after_interrupted() {
+        let max_calls = INTERRUPTS_BEFORE_ERR + 1;
         let mut calls = 0;
         let error = retry_interrupted(|| {
             calls += 1;
+            assert!(
+                calls <= max_calls,
+                "retry_interrupted exceeded {max_calls} allowed calls"
+            );
             if calls <= INTERRUPTS_BEFORE_ERR {
                 return Err(io::Error::from(io::ErrorKind::Interrupted));
             }
             Err(io::Error::from_raw_os_error(EIO))
         })
         .expect_err("later OS error stops retries");
-        assert_eq!(calls, INTERRUPTS_BEFORE_ERR + 1);
+        assert_eq!(calls, max_calls);
         assert_eq!(error.raw_os_error(), Some(EIO));
         assert_eq!(error.kind(), io::Error::from_raw_os_error(EIO).kind());
+    }
+
+    /// `assert_chunk_fits` checks that `fill_chunks` passes a non-empty chunk within
+    /// `GETENTROPY_MAX`.
+    fn assert_chunk_fits(chunk: &[u8]) {
+        assert!(!chunk.is_empty(), "fill_chunks passed an empty chunk");
+        assert!(
+            chunk.len() <= GETENTROPY_MAX,
+            "chunk length {} exceeded {GETENTROPY_MAX} bytes",
+            chunk.len()
+        );
+    }
+
+    #[test]
+    fn fill_chunks_retries_interrupted_calls_and_fills_every_chunk() {
+        let max_calls = TOTAL_CHUNKS * (INTERRUPTS_PER_CHUNK + 1);
+        let mut buf = [0u8; MULTI_CHUNK_LEN];
+        let mut calls = 0;
+        let mut chunk_index = 0;
+        let mut chunk_attempts = 0;
+        let result = fill_chunks(&mut buf, |chunk| {
+            calls += 1;
+            assert!(
+                calls <= max_calls,
+                "fill_chunks exceeded {max_calls} allowed calls"
+            );
+            assert_chunk_fits(chunk);
+            chunk_attempts += 1;
+            if chunk_attempts <= INTERRUPTS_PER_CHUNK {
+                return Err(io::Error::from(io::ErrorKind::Interrupted));
+            }
+            chunk.fill(CHUNK_FILLS[chunk_index]);
+            chunk_index += 1;
+            chunk_attempts = 0;
+            Ok(())
+        });
+        assert!(result.is_ok());
+        assert_eq!(calls, max_calls);
+        assert_eq!(chunk_index, TOTAL_CHUNKS);
+        for (chunk, &fill) in buf.chunks(GETENTROPY_MAX).zip(&CHUNK_FILLS) {
+            assert!(chunk.iter().all(|&byte| byte == fill));
+        }
+    }
+
+    #[test]
+    fn fill_chunks_returns_other_error_after_interrupted() {
+        let max_calls = SUCCEEDING_CHUNKS_BEFORE_ERR + INTERRUPTS_BEFORE_ERR + 1;
+        let mut buf = [0u8; MULTI_CHUNK_LEN];
+        let mut calls = 0;
+        let error = fill_chunks(&mut buf, |chunk| {
+            calls += 1;
+            assert!(
+                calls <= max_calls,
+                "fill_chunks exceeded {max_calls} allowed calls"
+            );
+            assert_chunk_fits(chunk);
+            if calls <= SUCCEEDING_CHUNKS_BEFORE_ERR {
+                chunk.fill(CHUNK_FILLS[0]);
+                return Ok(());
+            }
+            if calls <= SUCCEEDING_CHUNKS_BEFORE_ERR + INTERRUPTS_BEFORE_ERR {
+                return Err(io::Error::from(io::ErrorKind::Interrupted));
+            }
+            Err(io::Error::from_raw_os_error(EIO))
+        })
+        .expect_err("other OS error stops fill_chunks");
+        assert_eq!(calls, max_calls);
+        assert_eq!(error.raw_os_error(), Some(EIO));
+        assert_eq!(error.kind(), io::Error::from_raw_os_error(EIO).kind());
+    }
+
+    #[test]
+    fn fill_chunks_skips_the_filler_for_an_empty_buffer() {
+        let result = fill_chunks(&mut [], |_| {
+            panic!("fill_chunks called the filler for an empty buffer");
+        });
+        assert!(result.is_ok());
     }
 }
