@@ -141,3 +141,10 @@ fn release_that_ends_a_capture_resets_the_cursor_a_widget_sets_during_it() {
     let fx = app.handle(mouse_up(at, MouseButton::Left));
     assert_eq!(cursors(&fx), vec![Cursor::Default]);
 }
+
+#[test]
+fn blur_that_resets_a_cursor_the_host_never_saw_sends_no_cursor() {
+    let mut app = App::new(Box::new(Shaper { id: NodeId::next() }), Theme::light());
+    let fx = app.handle(Event::FocusWindow(false));
+    assert!(cursors(&fx).is_empty());
+}

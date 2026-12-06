@@ -102,10 +102,11 @@ impl App {
         chosen
     }
 
-    /// `resolve_event_cursor` pushes the cursor the event leaves. A reset pending at the end of
-    /// the event goes to the default cursor, whatever a widget chose. A move outside a live capture
-    /// on which no widget chose a cursor also goes to the default cursor. After `republish`, the
-    /// host may show another cursor, so the cursor reaches the host even when it did not change.
+    /// `resolve_event_cursor` pushes the cursor the event leaves when it differs from the cursor
+    /// the host shows. A reset pending at the end of the event goes to the default cursor, whatever
+    /// a widget chose. A move outside a live capture on which no widget chose a cursor also goes to
+    /// the default cursor. After `republish`, the host may show another cursor, so the cursor
+    /// reaches the host even when it did not change.
     pub(super) fn resolve_event_cursor(
         &mut self,
         ev: &Event,
@@ -121,7 +122,7 @@ impl App {
         if flush || hover_left {
             self.cursor = Cursor::Default;
         }
-        if self.cursor != prev_cursor || flush || stale {
+        if self.cursor != prev_cursor || stale {
             effects.push(AppEffect::SetCursor(self.cursor));
         }
     }
