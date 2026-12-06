@@ -156,10 +156,13 @@ schema from section 2 of [../design/wallet-accessibility.md](../design/wallet-ac
   `A11yEvent::Destroyed` and reserves the retired identifier until `App::release_destroyed_a11y`
   confirms bridge cleanup. Once released, a returning widget key or one of the 4096 newest released
   model keys reclaims the same `NodeId`. An older forgotten model key gets a fresh id. Cached
-  widgets that reappear before release receive a fresh alias, so retired numbers are never
-  published again. `NodeId::next` allocates monotonic dynamic IDs from a separate high range so
-  dynamic IDs never collide with persistent map IDs. `App::id_for_key`, `EventCx::id_for_key`,
-  `App::set_root` and `App::update_root` keep widget rebuilds synchronized with the identifier map.
+  widgets that reappear before release receive a fresh alias, so retired numbers are never published
+  again. `NodeId::next` allocates monotonic dynamic IDs from a separate high range so dynamic IDs
+  never collide with persistent map IDs. Each node in one build gets its own id. When a node
+  resolves to an id the build already assigned, the first node keeps it and the later node gets a
+  fresh dynamic id. A widget that reuses another node's id therefore can't make two views of the
+  tree name different nodes. `App::id_for_key`, `EventCx::id_for_key`, `App::set_root` and
+  `App::update_root` keep widget rebuilds synchronized with the identifier map.
 - **Schema.** `A11yNode` exposes all 34 `Role` variants, the 18-bit `States` set, 13 standard
   actions plus `CustomAction`, all nine `Relations` links, `A11yValue` (using exact `i64` units
   for Bitcoin amounts and `"Unknown"` for unknown numbers), `TextInfo` with Unicode scalar offsets
@@ -416,17 +419,18 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `tests/paste_and_menu.rs`, `tests/deliver_to.rs`, `tests/clipboard_security.rs`,
   `tests/clipboard_alias.rs`, `tests/clipboard_emitters.rs`, `tests/clipboard_publishers.rs`,
   `tests/clipboard_rebuilds.rs`, `tests/clipboard_reid.rs`, `tests/clipboard_stop_owner.rs`,
-  `tests/clipboard_caught_panic.rs` and `tests/builder_structure.rs` cover paste, menu and clipboard
-  routing. They cover queued `Paste` and `ImeReplace` scrubbing when a field turns secure. They
-  cover `MenuCommand` bubbling from the focused widget to its ancestors and targeted non-bubbling
-  delivery through `App::deliver_to`. They also cover event-time `AppEffect::Clipboard` filtering on
-  secure fields. The filter covers aliased secure fields, widgets below a secure field and secure
-  focus stops. It covers secure fields published under a key, and plain widgets rebuilt on a secure
-  field's id or alias. It covers a root swap that removes a secure field, and widgets whose id or
-  stops name another widget's secure field. It covers a secure field whose id a widget changes
-  through `node_mut`, a field that detaches its sealed child, and a widget that tries to change
-  another widget's node. It covers a widget whose secure focus stop a child publishes, and a
-  container that catches a child's build panic. A plain sibling of a secure field keeps writing.
+  `tests/clipboard_caught_panic.rs`, `tests/builder_structure.rs` and `tests/duplicate_ids.rs` cover
+  paste, menu and clipboard routing. They cover queued `Paste` and `ImeReplace` scrubbing when a
+  field turns secure. They cover `MenuCommand` bubbling from the focused widget to its ancestors and
+  targeted non-bubbling delivery through `App::deliver_to`. They also cover event-time
+  `AppEffect::Clipboard` filtering on secure fields. The filter covers aliased secure fields,
+  widgets below a secure field and secure focus stops. It covers secure fields published under a
+  key, and plain widgets rebuilt on a secure field's id or alias. It covers a root swap that removes
+  a secure field, and widgets whose id or stops name another widget's secure field. It covers a
+  secure field whose id a widget changes through `node_mut`, a field that detaches its sealed child,
+  a widget that tries to change another widget's node, and a node that reuses a secure field's id.
+  It covers a widget whose secure focus stop a child publishes, and a container that catches a
+  child's build panic. A plain sibling of a secure field keeps writing.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs`, `tests/cursor_reset.rs`, `tests/cursor_in_event.rs` and

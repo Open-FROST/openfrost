@@ -29,6 +29,8 @@ pub struct A11yBuilder<'a> {
     publications: Vec<Publication>,
     /// This list holds the parent `add_leaf` attached each node in `nodes` to, at the same index.
     parents: Vec<Option<NodeId>>,
+    /// This map holds each id the build assigned, with the index of its node in `nodes`.
+    assigned: BTreeMap<NodeId, usize>,
     parent_stack: Vec<NodeId>,
     origin: Point,
     clip_stack: Vec<Rect>,
@@ -43,6 +45,7 @@ impl<'a> A11yBuilder<'a> {
             nodes: Vec::new(),
             publications: Vec::new(),
             parents: Vec::new(),
+            assigned: BTreeMap::new(),
             parent_stack: Vec::new(),
             origin: Point::ZERO,
             clip_stack: Vec::new(),
@@ -106,10 +109,12 @@ impl<'a> A11yBuilder<'a> {
     }
 
     /// `add_leaf` inserts a semantic leaf node attached to the current parent. The builder sets the
-    /// node's id, parent and children, whatever the node carried.
+    /// node's id, parent and children, whatever the node carried. Each node in a build gets its own
+    /// id. When the build already assigned the id this node resolves to, the first node keeps it
+    /// and this node gets a fresh id, so no two views of the tree can name different nodes.
     pub fn add_leaf(&mut self, mut node: A11yNode) -> NodeId {
         let given = node.id;
-        let id = self.id_map.resolve_for_build(given);
+        let id = self.assign_id(given);
         let parent = self.parent_stack.last().copied();
         (node.id, node.parent) = (id, parent);
         node.children.clear();
@@ -142,8 +147,7 @@ impl<'a> A11yBuilder<'a> {
     /// the id, the parent and the children. Changes to those have no effect, because `finish` puts
     /// back the tree the builder made.
     pub fn node_mut(&mut self, id: NodeId) -> Option<&mut A11yNode> {
-        let live = self.id_map.resolve_live(id);
-        let index = self.publications.iter().position(|p| p.live == live)?;
+        let index = *self.assigned.get(&self.id_map.resolve_live(id))?;
         if self.publications.get(index)?.widget != self.widget {
             return None;
         }
@@ -162,6 +166,17 @@ impl<'a> A11yBuilder<'a> {
             node.children = children.remove(&publication.live).unwrap_or_default();
         }
         (self.nodes, self.publications)
+    }
+
+    /// `assign_id` resolves `given` for this build and records the result. An id the build already
+    /// assigned gives way to a fresh one.
+    fn assign_id(&mut self, given: NodeId) -> NodeId {
+        let mut id = self.id_map.resolve_for_build(given);
+        if self.assigned.contains_key(&id) {
+            id = NodeId::next();
+        }
+        self.assigned.insert(id, self.nodes.len());
+        id
     }
 
     fn children_by_parent(&self) -> BTreeMap<NodeId, Vec<NodeId>> {
