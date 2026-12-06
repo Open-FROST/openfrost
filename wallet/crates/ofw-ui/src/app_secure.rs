@@ -5,17 +5,41 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access::{A11yEvent, A11yNode, A11ySnapshot, NodeId, NodeIdMap, Role};
 use crate::access_relations::owned_subtree;
-use crate::event::AppEffect;
+use crate::event::{AppEffect, Event, Key};
 
 pub(crate) struct TaggedEffect {
     pub(crate) stack: Vec<NodeId>,
     pub(crate) effect: AppEffect,
 }
 
-fn is_secure_node(snapshot: &A11ySnapshot, id: NodeId) -> bool {
+pub(crate) fn is_secure_node(snapshot: &A11ySnapshot, id: NodeId) -> bool {
     snapshot
         .node(id)
         .is_some_and(|node| node.role == Role::SecureTextField)
+}
+
+pub(crate) fn stops_at_secure_field(ev: &Event) -> bool {
+    match *ev {
+        Event::Key {
+            key: Key::Char(_),
+            mods,
+            ..
+        } => !mods.cmd && !mods.ctrl,
+        Event::Text(_)
+        | Event::Paste(_)
+        | Event::ImeCommit(_)
+        | Event::ImePreedit { .. }
+        | Event::ImeReplace { .. } => true,
+        _ => false,
+    }
+}
+
+pub(crate) fn secure_focus_stops(
+    focus: Option<NodeId>,
+    snapshot: &A11ySnapshot,
+    ev: &Event,
+) -> bool {
+    focus.is_some_and(|id| is_secure_node(snapshot, id) && stops_at_secure_field(ev))
 }
 
 fn is_secure_focus(snapshot: &A11ySnapshot) -> bool {

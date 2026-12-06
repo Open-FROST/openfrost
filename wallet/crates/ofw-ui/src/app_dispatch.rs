@@ -1,6 +1,7 @@
 //! This module routes keyboard, pointer and focus events across the retained widget tree.
 
 use crate::access::{A11ySnapshot, NodeId};
+use crate::app_secure::{is_secure_node, secure_focus_stops, stops_at_secure_field};
 use crate::event::{Event, Handled, Key, MouseButton};
 use crate::focus::{collect_focus_order, FocusManager};
 use crate::geometry::{Rect, Size};
@@ -10,6 +11,7 @@ use crate::widget::{EventCx, PointerCapture, Widget};
 enum Dispatch {
     NotFound,
     Handled,
+    Stopped,
     Unhandled,
 }
 
@@ -114,7 +116,9 @@ fn route_keyboard_event(
         return tab_handled;
     }
     match outcome {
-        Dispatch::NotFound => dispatch_with_origin(root, snapshot, cx, ev),
+        Dispatch::NotFound if !secure_focus_stops(focus.current(), snapshot, ev) => {
+            dispatch_with_origin(root, snapshot, cx, ev)
+        }
         _ => Handled::No,
     }
 }
@@ -157,6 +161,22 @@ fn try_tab_focus(
     }
 }
 
+fn dispatch_focused_target(
+    widget: &mut dyn Widget,
+    target: NodeId,
+    snapshot: &A11ySnapshot,
+    cx: &mut EventCx,
+    ev: &Event,
+) -> Dispatch {
+    if dispatch_with_origin(widget, snapshot, cx, ev).is_handled() {
+        Dispatch::Handled
+    } else if is_secure_node(snapshot, target) && stops_at_secure_field(ev) {
+        Dispatch::Stopped
+    } else {
+        Dispatch::Unhandled
+    }
+}
+
 fn dispatch_focused(
     widget: &mut dyn Widget,
     target: NodeId,
@@ -164,18 +184,15 @@ fn dispatch_focused(
     cx: &mut EventCx,
     ev: &Event,
 ) -> Dispatch {
-    if widget
-        .focus_stops()
-        .into_iter()
-        .any(|id| cx.id_map().resolve_live(id) == target)
-    {
-        return from_handled(dispatch_with_origin(widget, snapshot, cx, ev));
+    if owns_focus_stop(widget, target, cx) {
+        return dispatch_focused_target(widget, target, snapshot, cx, ev);
     }
     let mut found_unhandled = false;
     for child in widget.children_mut() {
         match dispatch_focused(child, target, snapshot, cx, ev) {
             Dispatch::NotFound => {}
             Dispatch::Handled => return Dispatch::Handled,
+            Dispatch::Stopped => return Dispatch::Stopped,
             Dispatch::Unhandled => {
                 found_unhandled = true;
                 break;
@@ -270,6 +287,13 @@ pub(crate) fn dispatch_targeted(
 /// `publishes_target` reports whether `widget` publishes `target`, either as its own node or as one
 /// of its focus stops, such as a table header.
 fn publishes_target(widget: &dyn Widget, target: NodeId, cx: &EventCx) -> bool {
-    let is_target = |id| cx.id_map().resolve_live(id) == target;
-    is_target(widget.id()) || widget.focus_stops().into_iter().any(is_target)
+    cx.id_map().resolve_live(widget.id()) == target || owns_focus_stop(widget, target, cx)
+}
+
+/// `owns_focus_stop` reports whether `target` is one of `widget`'s focus stops.
+fn owns_focus_stop(widget: &dyn Widget, target: NodeId, cx: &EventCx) -> bool {
+    widget
+        .focus_stops()
+        .into_iter()
+        .any(|id| cx.id_map().resolve_live(id) == target)
 }
