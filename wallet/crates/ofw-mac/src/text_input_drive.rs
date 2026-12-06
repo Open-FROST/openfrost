@@ -153,15 +153,36 @@ pub fn drive_ime_finish_key_down(host: &mut impl ImeDriverHost, key_event: Optio
     drive_batch(host, EventBatch::new(origin, events));
 }
 
-/// `drive_ime_insert_text` runs `insertText:replacementRange:` against `host`.
-pub fn drive_ime_insert_text(host: &mut impl ImeDriverHost, text: String, replacement: Utf16Range) {
+fn prepare_ime_step(host: &mut impl ImeDriverHost, flush_pending: bool) -> Option<Option<NodeId>> {
     if drive_ime_sync_focus(host) {
         host.with_ime(ImeState::mark_handled);
-        return;
+        return None;
     }
+    let origin = host.focus();
+    if flush_pending {
+        if let Some(ev) = host.with_ime(ImeState::take_pending_text) {
+            let _ = host.dispatch(ev);
+        }
+        if drive_ime_sync_focus(host) || host.focus() != origin {
+            host.with_ime(|ime| {
+                let _ = ime.clear_composition();
+                ime.mark_handled();
+            });
+            return None;
+        }
+    }
+    Some(origin)
+}
+
+/// `drive_ime_insert_text` runs `insertText:replacementRange:` against `host`.
+pub fn drive_ime_insert_text(host: &mut impl ImeDriverHost, text: String, replacement: Utf16Range) {
+    let flush = host.with_ime(|ime| ime.should_flush_on_insert(replacement));
+    let Some(origin) = prepare_ime_step(host, flush) else {
+        return;
+    };
     let snap = host.snapshot();
     let events = host.with_ime(|ime| ime.insert_text(&snap, text, replacement));
-    drive_batch(host, EventBatch::new(snap.focus, events));
+    drive_batch(host, EventBatch::new(origin, events));
 }
 
 /// `drive_ime_set_marked_text` runs `setMarkedText:selectedRange:replacementRange:` against `host`.
@@ -171,24 +192,22 @@ pub fn drive_ime_set_marked_text(
     selected: Utf16Range,
     replacement: Utf16Range,
 ) {
-    if drive_ime_sync_focus(host) {
-        host.with_ime(ImeState::mark_handled);
+    let Some(origin) = prepare_ime_step(host, true) else {
         return;
-    }
+    };
     let snap = host.snapshot();
     let events = host.with_ime(|ime| ime.set_marked_text(&snap, text, selected, replacement));
-    drive_batch(host, EventBatch::new(snap.focus, events));
+    drive_batch(host, EventBatch::new(origin, events));
 }
 
 /// `drive_ime_unmark_text` runs `unmarkText` against `host`.
 pub fn drive_ime_unmark_text(host: &mut impl ImeDriverHost) {
-    if drive_ime_sync_focus(host) {
-        host.with_ime(ImeState::mark_handled);
+    let Some(origin) = prepare_ime_step(host, true) else {
         return;
-    }
+    };
     let snap = host.snapshot();
     let events = host.with_ime(|ime| ime.unmark_text(&snap));
-    drive_batch(host, EventBatch::new(snap.focus, events));
+    drive_batch(host, EventBatch::new(origin, events));
 }
 
 /// `drive_ime_menu_bar_command` commits marked text for Edit commands and dispatches the command.

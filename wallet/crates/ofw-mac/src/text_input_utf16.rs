@@ -42,6 +42,30 @@ pub fn utf16_offset_to_scalar(text: &str, utf16_offset: usize) -> usize {
     text.chars().count()
 }
 
+fn utf16_offset_ceil(text: &str, utf16_offset: usize) -> usize {
+    let mut units = 0usize;
+    for (idx, ch) in text.chars().enumerate() {
+        if utf16_offset <= units {
+            return idx;
+        }
+        units = units.saturating_add(ch.len_utf16());
+    }
+    text.chars().count()
+}
+
+/// `utf16_range_to_scalars` maps `range` onto Unicode scalar indices in `text`.
+/// Nonempty ranges expand outward so start rounds down and end rounds up, while empty ranges stay
+/// empty at the rounded-down start.
+pub fn utf16_range_to_scalars(text: &str, range: Utf16Range) -> (usize, usize) {
+    let start = utf16_offset_to_scalar(text, range.location);
+    if range.length == 0 {
+        return (start, start);
+    }
+    let raw_end = range.location.saturating_add(range.length);
+    let end = utf16_offset_ceil(text, raw_end).max(start);
+    (start, end)
+}
+
 /// `scalar_offset_to_utf16` converts a Unicode scalar offset in `text` to a UTF-16 code unit offset.
 pub fn scalar_offset_to_utf16(text: &str, scalar_offset: usize) -> usize {
     text.chars().take(scalar_offset).map(char::len_utf16).sum()
@@ -60,38 +84,11 @@ pub fn slice_utf16_range(text: &str, proposed: Utf16Range) -> Option<(String, Ut
     if proposed.location == NS_NOT_FOUND || proposed.location > total {
         return None;
     }
-    let want_end = proposed.location.saturating_add(proposed.length).min(total);
-    let (start_byte, start_u16) = snap_start_utf16(text, proposed.location);
-    let (end_byte, end_u16) = snap_end_utf16(text, want_end, start_byte, start_u16);
-    Some((
-        text[start_byte..end_byte].to_string(),
-        Utf16Range::new(start_u16, end_u16.saturating_sub(start_u16)),
-    ))
-}
-
-fn snap_start_utf16(text: &str, target: usize) -> (usize, usize) {
-    let mut u16_pos = 0;
-    for (byte_idx, ch) in text.char_indices() {
-        let next = u16_pos + ch.len_utf16();
-        if target < next {
-            return (byte_idx, u16_pos);
-        }
-        u16_pos = next;
-    }
-    (text.len(), u16_pos)
-}
-
-fn snap_end_utf16(text: &str, target: usize, min_byte: usize, min_u16: usize) -> (usize, usize) {
-    if target <= min_u16 {
-        return (min_byte, min_u16);
-    }
-    let mut u16_pos = min_u16;
-    for (rel_byte, ch) in text[min_byte..].char_indices() {
-        u16_pos += ch.len_utf16();
-        let after_byte = min_byte + rel_byte + ch.len_utf8();
-        if u16_pos >= target {
-            return (after_byte, u16_pos);
-        }
-    }
-    (text.len(), u16_pos)
+    let span = utf16_range_to_scalars(text, proposed);
+    let slice: String = text
+        .chars()
+        .skip(span.0)
+        .take(span.1.saturating_sub(span.0))
+        .collect();
+    Some((slice, scalar_range_to_utf16(text, span)))
 }

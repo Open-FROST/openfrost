@@ -91,8 +91,14 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `unmarkText` accepts the marked text as `Event::ImeCommit`.
 - Callback order stays intact when one `keyDown:` starts and commits a composition, delivering
   `Event::ImePreedit` before `Event::ImeCommit`.
+- When a callback flushes buffered plain text before a replacement or commit, `text_input_drive.rs`
+  delivers that flushed `Event::Text` first and reads the fresh snapshot before converting the next
+  UTF-16 range.
 - Replacement ranges clamp to the focused field's published text and emit `Event::ImeReplace`, and
   `setMarkedText:` with a range sends an empty `ImeReplace` before `ImePreedit`.
+- `utf16_range_to_scalars` converts ranges for replacements, `firstRectForCharacterRange:` and
+  `attributedSubstringForProposedRange:`, expanding nonempty ranges outward to scalar boundaries
+  while keeping empty ranges empty.
 - Fields without published text receive no `ImeReplace` and report `{NSNotFound, 0}` from
   `selectedRange`. `markedRange` always agrees with `hasMarkedText`, falling back to the caret
   offset or `0` with the marked text's UTF-16 length when a composition exists without a published
@@ -165,10 +171,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   menus, paste commands and clipboard blocking on secure focus.
 - `tests/secure_input.rs` verifies balanced `SecureInputState` transitions, direct key routing on
   secure fields, `ImeState` debug redaction and frame event draining.
-- `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs` and `tests/event_batch.rs` verify
-  focus-owned compositions and event batches, preedit cancellation on owner nodes, role-change
-  clearing, Edit-menu commits, `Key` suppression of trailing `Text`, `unmarkText` commits,
-  `ImeReplace` clamping, caret and multi-line rectangles, hit-testing, NUL preservation and
-  `U+F700` filtering.
+- `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs`, `tests/ime_ranges.rs` and
+  `tests/event_batch.rs` verify focus-owned compositions and event batches, preedit cancellation on
+  owner nodes, role-change clearing, Edit-menu commits, fresh-snapshot replacement ranges, outward
+  UTF-16 scalar expansion, `Key` suppression of trailing `Text`, `unmarkText` commits, `ImeReplace`
+  clamping, caret and multi-line rectangles, hit-testing, NUL preservation and `U+F700` filtering.
 - Unit tests in `objc.rs`, `cg.rs` and `view.rs` verify `NSString` embedded NUL round-trips, panic
   catching, sRGB blitting and `acceptsFirstMouse:` returning `NO`.

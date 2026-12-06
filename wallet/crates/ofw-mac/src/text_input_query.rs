@@ -3,10 +3,10 @@
 use ofw_ui::{A11ySnapshot, Point, Rect, TextInfo};
 
 use crate::text_input::{
-    scalar_offset_to_utf16, scalar_range_to_utf16, slice_utf16_range, utf16_offset_to_scalar,
-    ImeState, Utf16Range, NS_NOT_FOUND,
+    scalar_offset_to_utf16, scalar_range_to_utf16, slice_utf16_range, ImeState, Utf16Range,
+    NS_NOT_FOUND,
 };
-use crate::text_input_utf16::utf16_len;
+use crate::text_input_utf16::{utf16_len, utf16_range_to_scalars};
 
 const FALLBACK_CARET_HEIGHT: f32 = 20.0;
 
@@ -22,13 +22,7 @@ pub(crate) fn clamp_replacement_range(
         return None;
     }
     let info = focused_node(snapshot)?.text.as_ref()?;
-    let len = info.scalar_len();
-    let start = utf16_offset_to_scalar(&info.value, replacement.location).min(len);
-    let raw_end = replacement.location.saturating_add(replacement.length);
-    let end = utf16_offset_to_scalar(&info.value, raw_end)
-        .min(len)
-        .max(start);
-    Some((start, end))
+    Some(utf16_range_to_scalars(&info.value, replacement))
 }
 
 /// `selected_range_from_snapshot` reads the focused field caret or selection in document offsets.
@@ -118,12 +112,7 @@ fn clamp_query_span(info: &TextInfo, proposed: Utf16Range, len: usize) -> (usize
         let c = info.caret.min(len);
         return (c, c);
     }
-    let start = utf16_offset_to_scalar(&info.value, proposed.location).min(len);
-    let raw_end = proposed.location.saturating_add(proposed.length);
-    let end = utf16_offset_to_scalar(&info.value, raw_end)
-        .min(len)
-        .max(start);
-    (start, end)
+    utf16_range_to_scalars(&info.value, proposed)
 }
 
 fn first_line_end(info: &TextInfo, start: usize, end: usize) -> usize {

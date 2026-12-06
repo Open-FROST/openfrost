@@ -21,7 +21,7 @@ pub use crate::text_input_query::{
 };
 pub use crate::text_input_utf16::{
     scalar_offset_to_utf16, scalar_range_to_utf16, slice_utf16_range, utf16_offset_to_scalar,
-    Utf16Range, NS_NOT_FOUND,
+    utf16_range_to_scalars, Utf16Range, NS_NOT_FOUND,
 };
 
 struct Redacted;
@@ -81,6 +81,15 @@ impl ImeState {
 
     pub(crate) fn mark_handled(&mut self) {
         self.handled_by_ime = true;
+    }
+
+    pub(crate) fn should_flush_on_insert(&self, replacement: Utf16Range) -> bool {
+        replacement.location != NS_NOT_FOUND || self.marked.is_some()
+    }
+
+    pub(crate) fn take_pending_text(&mut self) -> Option<Event> {
+        let pending = self.pending_insert.take()?;
+        clean_typed_text(&pending).map(Event::Text)
     }
 
     /// `reset_key_down` clears per-keystroke tracking at the start of every `keyDown:`.
@@ -265,10 +274,8 @@ impl ImeState {
     }
 
     fn flush_pending_insert(&mut self, out: &mut Vec<Event>) {
-        if let Some(pending) = self.pending_insert.take() {
-            if let Some(clean) = clean_typed_text(&pending) {
-                out.push(Event::Text(clean));
-            }
+        if let Some(ev) = self.take_pending_text() {
+            out.push(ev);
         }
     }
 }
