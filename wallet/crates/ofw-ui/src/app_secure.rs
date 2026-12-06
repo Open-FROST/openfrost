@@ -107,10 +107,14 @@ fn resolve_effect_opener(mut effect: AppEffect, id_map: &NodeIdMap) -> AppEffect
 /// `seal_secure_fields` publishes every secure text field as a leaf without value or text. A
 /// widget could put the typed text into another node's name or text, so the nodes below the field
 /// and the nodes it owns leave the tree with every link to them. The field keeps its other
-/// relations, such as a visible label. It returns the ids of the secure fields and of the nodes
-/// it removed.
-pub(crate) fn seal_secure_fields(nodes: &mut Vec<A11yNode>) -> BTreeSet<NodeId> {
-    let mut secure = sealed_nodes(nodes);
+/// relations, such as a visible label. The nodes in `contested` leave the tree too, with the nodes
+/// below them and the nodes they own. It returns the ids of the secure fields and of the nodes it
+/// removed.
+pub(crate) fn seal_secure_fields(
+    nodes: &mut Vec<A11yNode>,
+    contested: &BTreeSet<NodeId>,
+) -> BTreeSet<NodeId> {
+    let mut secure = sealed_nodes(nodes, contested);
     nodes.retain(|n| !secure.contains(&n.id));
     for node in nodes.iter_mut() {
         node.children.retain(|id| !secure.contains(id));
@@ -170,15 +174,19 @@ fn add_stop_owners(
     }
 }
 
-/// `sealed_nodes` lists the nodes the secure fields hide. These are the nodes below each field,
-/// the nodes it owns, and the nodes below and owned by those in turn.
-fn sealed_nodes(nodes: &[A11yNode]) -> BTreeSet<NodeId> {
+/// `sealed_nodes` lists the nodes the seal hides. These are the nodes below each secure field and
+/// the nodes it owns, and the nodes below and owned by those in turn. They are also the nodes in
+/// `contested`, with the nodes below them and the nodes they own.
+fn sealed_nodes(nodes: &[A11yNode], contested: &BTreeSet<NodeId>) -> BTreeSet<NodeId> {
     let index: BTreeMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
     let mut sealed = BTreeSet::new();
     for field in nodes.iter().filter(|n| n.role == Role::SecureTextField) {
         let mut hidden = owned_subtree(&index, field.id);
         hidden.remove(&field.id);
         sealed.extend(hidden);
+    }
+    for &id in contested {
+        sealed.extend(owned_subtree(&index, id));
     }
     sealed
 }

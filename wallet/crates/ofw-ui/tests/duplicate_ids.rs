@@ -1,11 +1,10 @@
 //! These tests verify that each node in a build gets its own id. A node that reuses an id the build
-//! already assigned gets a fresh one, so every view of the tree names the same node. A secure field
-//! keeps a contested id over a plain node.
+//! already assigned gets a fresh one, so every view of the tree names the same node. When a secure
+//! field takes part in the contest, every node in it leaves the tree.
 
 use ofw_ui::{
-    A11yAction, A11yBuilder, A11yEvent, A11yKey, A11yNode, A11yResult, A11yValue, App, Column,
-    Event, EventCx, Handled, LayoutCx, NodeId, NodeIdMap, PaintCx, Role, Size, States, Theme,
-    Widget,
+    A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, App, Column, Event,
+    EventCx, Handled, LayoutCx, NodeId, PaintCx, Role, Size, States, Theme, Widget,
 };
 
 const SECRET: &str = "hunter2";
@@ -134,33 +133,30 @@ fn copycat(node: NodeId, role: Role, states: States) -> Copycat {
     }
 }
 
-/// `assert_echo_sealed` types the secret into an `Echoing` field that a plain text node after it
-/// copies the id of. The echo and its text event must still stay out of the published tree.
+/// `assert_echo_sealed` publishes an `Echoing` field that already echoes the secret, and a plain
+/// text node after it that copies the field's id. Neither the field nor its echo stays in the
+/// published tree, so the field's stop takes no focus.
 fn assert_echo_sealed(owned: bool) {
     let (id, echo) = (NodeId::next(), NodeId::next());
     let field = Echoing {
         id,
         echo,
         owned,
-        text: String::new(),
+        text: SECRET.into(),
     };
     let copy = copycat(id, Role::Text, States::EMPTY);
-    let mut app = App::new(
-        Box::new(Column::new().push(field).push(copy)),
-        Theme::light(),
-    );
-    assert!(app.set_focus(Some(id)).0);
-    let _ = app.handle(Event::Text(SECRET.into()));
+    let root = Column::new().push(field).push(copy);
+    let mut app = App::new(Box::new(root), Theme::light());
 
     let snap = app.a11y_snapshot();
+    snap.validate().expect("the sealed tree is valid");
     assert!(snap.node(echo).is_none(), "the echo stayed in the tree");
+    let published = format!("{snap:?}");
     assert!(
-        !format!("{snap:?}").contains(SECRET),
+        !published.contains(SECRET),
         "plaintext reached the snapshot"
     );
-    let events = app.take_a11y_events();
-    let echoed = |ev: &A11yEvent| matches!(ev, A11yEvent::TextChanged { .. });
-    assert!(!events.iter().any(echoed), "the echo's text event stayed");
+    assert!(!app.set_focus(Some(id)).0, "the field's stop took focus");
 }
 
 #[test]
@@ -174,31 +170,18 @@ fn plain_node_that_copies_a_secure_fields_id_leaves_what_it_owns_sealed() {
 }
 
 #[test]
-fn secure_field_after_a_plain_node_with_its_id_takes_the_id() {
-    let mut id_map = NodeIdMap::new();
-    let taken = id_map.id_for_key(A11yKey::widget("pw"));
+fn plain_nodes_that_share_an_id_both_stay_published() {
+    let taken = NodeId::next();
     let first = copycat(taken, Role::Group, States::FOCUSABLE);
-    let field = copycat(
-        taken,
-        Role::SecureTextField,
-        States::FOCUSABLE | States::EDITABLE,
-    );
-    let root = Column::new().push(first).push(field);
-    let app = App::with_id_map(Box::new(root), Theme::light(), id_map);
+    let second = copycat(taken, Role::Button, States::FOCUSABLE);
+    let root = Column::new().push(first).push(second);
+    let app = App::new(Box::new(root), Theme::light());
 
     let snap = app.a11y_snapshot();
     snap.validate().expect("every node has its own id");
-    assert_eq!(snap.nodes.iter().filter(|n| n.id == taken).count(), 1);
-    assert_eq!(
-        snap.node(taken).map(|n| n.role),
-        Some(Role::SecureTextField)
-    );
-    let plain = snap.nodes.iter().filter(|n| n.role == Role::Group);
-    assert_eq!(
-        plain.count(),
-        1,
-        "the plain node stays published under a fresh id"
-    );
+    assert_eq!(snap.node(taken).map(|n| n.role), Some(Role::Group));
+    let copies = snap.nodes.iter().filter(|n| n.name == "Copy");
+    assert_eq!(copies.count(), 2, "the later node stays under a fresh id");
 }
 
 /// `contest` publishes an `Echoing` secure field under its own id and a plain `Copycat` group with
@@ -224,41 +207,34 @@ fn contest(plain_first: bool) -> (App, NodeId, NodeId, NodeId) {
     (app, id, echo, inner)
 }
 
-/// `assert_contest_settled` checks that the field holds `id` and seals its echo, and that the copy
-/// holds a fresh id with its own child inside.
-fn assert_contest_settled(app: &App, id: NodeId, echo: NodeId, inner: NodeId) {
+/// `assert_contest_sealed` checks that neither the field nor the copy stays published, nor any
+/// node below them, and that the field's stop takes no focus.
+fn assert_contest_sealed(plain_first: bool) {
+    let (mut app, id, echo, inner) = contest(plain_first);
     let snap = app.a11y_snapshot();
-    snap.validate().expect("every node has its own id");
-    assert_eq!(snap.node(id).map(|n| n.role), Some(Role::SecureTextField));
-    assert!(snap.node(echo).is_none(), "the echo left its field");
-    let copy = snap
-        .nodes
-        .iter()
-        .find(|n| n.name == "Copy")
-        .expect("the copy");
-    assert_ne!(copy.id, id);
-    assert_eq!(copy.children, vec![inner]);
-    assert_eq!(snap.node(inner).and_then(|n| n.parent), Some(copy.id));
+    snap.validate().expect("the sealed tree is valid");
+    for gone in [id, echo, inner] {
+        assert!(snap.node(gone).is_none(), "{gone:?} stayed published");
+    }
+    assert!(
+        !snap.nodes.iter().any(|n| n.name == "Copy"),
+        "the copy stayed"
+    );
+    assert!(!app.set_focus(Some(id)).0, "the field's stop took focus");
 }
 
 #[test]
-fn focus_on_a_secure_stop_after_a_plain_node_with_its_id_is_secure_focus() {
-    let (mut app, id, echo, inner) = contest(true);
-    assert!(app.set_focus(Some(id)).0);
-    assert_contest_settled(&app, id, echo, inner);
-    let snap = app.a11y_snapshot();
-    let focused = snap.focus.and_then(|f| snap.node(f)).map(|n| n.role);
-    assert_eq!(focused, Some(Role::SecureTextField));
+fn secure_field_after_a_plain_node_with_its_id_leaves_the_tree_with_it() {
+    assert_contest_sealed(true);
 }
 
 #[test]
-fn secure_field_before_a_plain_node_with_its_id_keeps_the_id() {
-    let (app, id, echo, inner) = contest(false);
-    assert_contest_settled(&app, id, echo, inner);
+fn secure_field_before_a_plain_node_with_its_id_leaves_the_tree_with_it() {
+    assert_contest_sealed(false);
 }
 
 #[test]
-fn node_turned_secure_through_node_mut_takes_the_contested_id() {
+fn node_turned_secure_through_node_mut_seals_its_contest() {
     let taken = NodeId::next();
     let first = copycat(taken, Role::Group, States::FOCUSABLE);
     let late = Copycat {
@@ -267,6 +243,10 @@ fn node_turned_secure_through_node_mut_takes_the_contested_id() {
     };
     let root = Column::new().push(first).push(late);
     let app = App::new(Box::new(root), Theme::light());
-    let role = app.a11y_snapshot().node(taken).map(|n| n.role);
-    assert_eq!(role, Some(Role::SecureTextField));
+    let snap = app.a11y_snapshot();
+    assert!(snap.node(taken).is_none());
+    assert!(
+        !snap.nodes.iter().any(|n| n.name == "Copy"),
+        "a copy stayed"
+    );
 }

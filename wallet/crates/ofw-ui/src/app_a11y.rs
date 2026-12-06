@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::access::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap, Role, States,
 };
+use crate::access_builder::FinishedBuild;
 use crate::access_relations::{ancestors, eligible_active, is_descendant_or_owned, owned_subtree};
 use crate::app_secure::{seal_secure_fields, secure_widgets};
 use crate::focus::modal_scope;
@@ -24,12 +25,15 @@ pub(crate) fn build_raw_snapshot(
 ) -> (A11ySnapshot, BTreeSet<NodeId>) {
     let mut builder = A11yBuilder::new(id_map, root.id());
     let _ = root.build_a11y(&mut builder);
-    let (mut nodes, publications) = builder.finish();
-    for node in &mut nodes {
-        node.relations.remap(|id| id_map.resolve_live(id));
-    }
+    let FinishedBuild {
+        mut nodes,
+        publications,
+        mut contested,
+    } = builder.finish();
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
-    let secure_nodes = normalize_snapshot_nodes(&mut nodes);
+    // The root stays, so the snapshot keeps a tree. Every other node in its contest still leaves.
+    contested.remove(&root_id);
+    let secure_nodes = normalize_snapshot_nodes(&mut nodes, &contested);
     let snapshot = A11ySnapshot {
         revision,
         root: root_id,
@@ -44,9 +48,12 @@ pub(crate) fn build_raw_snapshot(
     )
 }
 
-fn normalize_snapshot_nodes(nodes: &mut Vec<A11yNode>) -> BTreeSet<NodeId> {
+fn normalize_snapshot_nodes(
+    nodes: &mut Vec<A11yNode>,
+    contested: &BTreeSet<NodeId>,
+) -> BTreeSet<NodeId> {
     prune_relations(nodes);
-    let secure_nodes = seal_secure_fields(nodes);
+    let secure_nodes = seal_secure_fields(nodes, contested);
     expose_focus_actions(nodes);
     apply_modal_isolation(nodes);
     strip_blocked_actions(nodes);
