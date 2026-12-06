@@ -95,7 +95,7 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   panic still restores that origin.
 - A panic caught during a `keyDown:` aborts that key press and keeps its origin, so its later
   callbacks and its finish deliver nothing. A panic caught outside a key press resets key-down
-  tracking.
+  tracking. Either way, recovery advances the `ImeState` epoch, so the event batch in flight stops.
 - `begin_key_down` records the focused node as the batch origin for every callback and
   `finish_key_down` in that key press. When focus leaves that node or its role turns
   `SecureTextField`, `ofw-mac` drops every later event of that `keyDown:`. `EventBatch` also skips

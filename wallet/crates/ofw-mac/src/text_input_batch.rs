@@ -168,17 +168,19 @@ impl ImeState {
     }
 
     /// `advance_epoch` marks a change that ends every event batch in flight. A key press abort, the
-    /// start of a nested key press and every commit, replacement or discard of marked text each
-    /// advance the epoch. A batch reads the epoch after its own `ImeState` step, so that step
-    /// never stops it.
+    /// start of a nested key press, panic recovery and every commit, replacement or discard of
+    /// marked text each advance the epoch. A batch reads the epoch after its own `ImeState` step,
+    /// so that step never stops it.
     pub(crate) fn advance_epoch(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
     }
 
-    /// `clear_after_panic` drops the composition after a caught panic. A `keyDown:` in progress
-    /// keeps its origin and turns aborted, so its later callbacks and its finish deliver nothing.
-    /// Outside a `keyDown:`, key-down tracking resets.
+    /// `clear_after_panic` drops the composition after a caught panic and always advances the
+    /// epoch, so every event batch in flight stops. A `keyDown:` in progress keeps its origin and
+    /// turns aborted, so its later callbacks and its finish deliver nothing. Outside a `keyDown:`,
+    /// key-down tracking resets.
     pub fn clear_after_panic(&mut self) {
+        self.advance_epoch();
         let _ = self.clear_composition();
         if self.in_key_down {
             self.abort_key_down();
