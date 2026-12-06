@@ -246,3 +246,112 @@ fn debug_shows_the_layout_and_never_the_pixels() {
          clips: 1, .. }"
     );
 }
+
+#[test]
+fn layout_returns_the_given_layout() {
+    for format in FORMATS {
+        for stride in strides() {
+            let expected = layout(stride, format);
+            let mut bytes = vec![0; (stride * HEIGHT) as usize];
+            let surface = Surface::new(&mut bytes, expected).unwrap();
+            assert_eq!(surface.layout(), expected);
+        }
+    }
+}
+
+#[test]
+fn clear_ignores_the_clip_overwrites_with_transparent_and_keeps_padding() {
+    let row = WIDTH as usize * 4;
+    for format in FORMATS {
+        let stride = WIDTH * 4 + 3;
+        let mut bytes = vec![PADDING; (stride * HEIGHT) as usize];
+        let mut surface = Surface::new(&mut bytes, layout(stride, format)).unwrap();
+        surface.clear(PAPER);
+        surface.push_clip(Rect::new(2.0, 2.0, 3.0, 3.0));
+        surface.clear(Color::TRANSPARENT);
+        for (y, line) in bytes.chunks(stride as usize).enumerate() {
+            assert!(
+                line[..row].iter().all(|&byte| byte == 0),
+                "row {y} kept nonzero pixel bytes in {format:?}"
+            );
+            assert!(
+                line[row..].iter().all(|&byte| byte == PADDING),
+                "row {y} lost padding in {format:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn wipe_ignores_the_clip_and_zeroes_padding() {
+    for format in FORMATS {
+        let stride = WIDTH * 4 + 3;
+        let mut bytes = vec![PADDING; (stride * HEIGHT) as usize];
+        let mut surface = Surface::new(&mut bytes, layout(stride, format)).unwrap();
+        surface.clear(PAPER);
+        surface.push_clip(Rect::new(2.0, 2.0, 3.0, 3.0));
+        surface.wipe();
+        assert!(bytes.iter().all(|&byte| byte == 0), "{format:?}");
+    }
+}
+
+#[test]
+fn a_short_stride_with_a_wrong_length_gives_stride_first() {
+    let short = layout(WIDTH * 4 - 1, PixelFormat::Rgba8888);
+    let mut wrong_len = [0u8; 1];
+    let refused = Surface::new(&mut wrong_len, short).map(|_| ());
+    assert_eq!(refused, Err(SurfaceError::Stride));
+}
+
+#[test]
+fn a_stride_times_height_that_overflows_u32_gives_length_without_panicking() {
+    // 4 * ((1 << 30) + 1) wraps to 4 in u32, matching the buffer length if multiplied in u32.
+    let cases = [(1, 4, (1_u32 << 30) + 1), (1, 2, u32::MAX)];
+    for (width, height, stride) in cases {
+        let layout = PixelLayout {
+            width,
+            height,
+            stride,
+            format: PixelFormat::Rgba8888,
+        };
+        let mut bytes = [0u8; 4];
+        let refused = Surface::new(&mut bytes, layout).map(|_| ());
+        assert_eq!(
+            refused,
+            Err(SurfaceError::Length),
+            "{width} × {height} stride {stride}"
+        );
+    }
+}
+
+#[test]
+fn surface_errors_explain_themselves_without_leaking_input() {
+    let bad_size = Surface::new(
+        &mut [0u8; 4],
+        PixelLayout {
+            width: 0,
+            height: 77,
+            stride: 4,
+            format: PixelFormat::Rgba8888,
+        },
+    )
+    .unwrap_err()
+    .to_string();
+    assert_eq!(bad_size, "the surface's size is outside the raster limits");
+    assert!(!bad_size.contains("77"));
+
+    let bad_stride = Surface::new(&mut [0u8; 8], layout(19, PixelFormat::Rgba8888))
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        bad_stride,
+        "the surface's stride is shorter than a row of pixels"
+    );
+    assert!(!bad_stride.contains("19"));
+
+    let bad_len = Surface::new(&mut [0xA5; 17], layout(WIDTH * 4, PixelFormat::Rgba8888))
+        .unwrap_err()
+        .to_string();
+    assert_eq!(bad_len, "the surface's bytes don't fill its rows exactly");
+    assert!(!bad_len.contains("17"));
+}

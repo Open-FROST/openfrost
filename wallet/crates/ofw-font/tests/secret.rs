@@ -143,11 +143,12 @@ fn every_printable_ascii_byte_lays_out() {
 fn a_byte_outside_the_alphabet_is_refused() {
     let font = font();
     let cache = SecretGlyphCache::new(&font, PX).unwrap();
-    let texts: [&[u8]; 7] = [
+    let texts: [&[u8]; 8] = [
         "café".as_bytes(),
         "•".as_bytes(),
         b"ab\ncd",
         b"tab\there",
+        b"\x1f",
         b"\x7f",
         b"\x00",
         b"\xff",
@@ -218,9 +219,18 @@ fn a_drawn_run_lands_inside_the_clip_only() {
 fn a_position_that_isnt_a_number_draws_nothing() {
     let font = font();
     let cache = SecretGlyphCache::new(&font, PX).unwrap();
-    let run = cache.layout(&Secret::from_bytes(b"abandon")).unwrap();
+    // Descenders land on positive rows if a NaN baseline turns into zero.
+    let run = cache.layout(&Secret::from_bytes(b"abandon gyp")).unwrap();
     let layout = layout(WIDTH as usize * 4, PixelFormat::Rgba8888);
-    for (x, baseline) in [(f32::NAN, BASELINE), (X, f32::INFINITY)] {
+    let positions = [
+        (f32::NAN, BASELINE),
+        (X, f32::NAN),
+        (f32::INFINITY, BASELINE),
+        (X, f32::INFINITY),
+        (f32::NEG_INFINITY, BASELINE),
+        (X, f32::NEG_INFINITY),
+    ];
+    for (x, baseline) in positions {
         let mut bytes = vec![0; (layout.stride * HEIGHT) as usize];
         run.draw(
             &mut Surface::new(&mut bytes, layout).unwrap(),
@@ -228,8 +238,68 @@ fn a_position_that_isnt_a_number_draws_nothing() {
             baseline,
             INK,
         );
-        assert!(bytes.iter().all(|&byte| byte == 0));
+        assert!(bytes.iter().all(|&byte| byte == 0), "({x}, {baseline})");
     }
+}
+
+#[test]
+fn huge_finite_positions_draw_nothing_without_panicking() {
+    let font = font();
+    let cache = SecretGlyphCache::new(&font, PX).unwrap();
+    let run = cache.layout(&Secret::from_bytes(b"abandon gyp")).unwrap();
+    let layout = layout(WIDTH as usize * 4, PixelFormat::Rgba8888);
+    for (x, baseline) in [(-3e9_f32, -3e9_f32), (3e9_f32, 3e9_f32)] {
+        let mut bytes = vec![0; (layout.stride * HEIGHT) as usize];
+        run.draw(
+            &mut Surface::new(&mut bytes, layout).unwrap(),
+            x,
+            baseline,
+            INK,
+        );
+        assert!(bytes.iter().all(|&byte| byte == 0), "({x}, {baseline})");
+    }
+}
+
+#[test]
+fn an_empty_run_draws_nothing() {
+    let font = font();
+    let cache = SecretGlyphCache::new(&font, PX).unwrap();
+    let run = cache.layout(&Secret::from_bytes(b"")).unwrap();
+    assert_eq!(run.width(), 0.0);
+    let layout = layout(WIDTH as usize * 4, PixelFormat::Rgba8888);
+    let mut bytes = vec![0; (layout.stride * HEIGHT) as usize];
+    run.draw(
+        &mut Surface::new(&mut bytes, layout).unwrap(),
+        X,
+        BASELINE,
+        INK,
+    );
+    assert!(bytes.iter().all(|&byte| byte == 0));
+}
+
+#[test]
+fn secret_text_errors_explain_themselves_without_leaking_input() {
+    let font = font();
+    let bad_size = SecretGlyphCache::new(&font, 999.0).unwrap_err().to_string();
+    assert_eq!(
+        bad_size,
+        "the size is outside the secret glyph cache's range"
+    );
+    assert!(!bad_size.contains("999"));
+
+    let cache = SecretGlyphCache::new(&font, PX).unwrap();
+    let long_input = Secret::from_bytes(&[b'z'; MAX_SECRET_BYTES + 1]);
+    let too_long = cache.layout(&long_input).unwrap_err().to_string();
+    assert_eq!(too_long, "the secret text is too long for one run");
+    assert!(!too_long.contains("zzz"));
+    assert!(!too_long.contains(&(MAX_SECRET_BYTES + 1).to_string()));
+
+    let bad_input = Secret::from_bytes(b"abandon\x1fzoo");
+    let outside = cache.layout(&bad_input).unwrap_err().to_string();
+    assert_eq!(outside, "the secret text holds a byte outside its alphabet");
+    assert!(!outside.contains("abandon"));
+    assert!(!outside.contains("zoo"));
+    assert!(!outside.contains('\x1f'));
 }
 
 /// These identifiers name the plain path's text helpers, unwiped heap containers, allocating
