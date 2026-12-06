@@ -1,5 +1,6 @@
 //! These tests verify that a widget's focus stops count only while the widget publishes its own
-//! node. A widget that publishes its stops without its own node gets no focus.
+//! node, enabled and accessible. A widget that publishes its stops without its own node, or under a
+//! disabled or inaccessible one, gets no focus.
 
 mod common;
 mod table_support;
@@ -17,11 +18,13 @@ use table_support::{key_press, make_app, sample_columns, TestModel, VIEWPORT};
 
 const STOP_SIZE: Size = Size::new(80.0, 32.0);
 
-/// `Stops` publishes focusable stops, inside a node under its own id when `own` is true.
+/// `Stops` publishes focusable stops, inside a node under its own id when `own` is true. That
+/// node carries `own_states`.
 struct Stops {
     id: NodeId,
     stops: Vec<NodeId>,
     own: bool,
+    own_states: States,
 }
 
 /// `OwningModal` publishes a modal dialog that owns `owned`, a node another widget publishes.
@@ -63,7 +66,8 @@ impl Widget for Stops {
             self.add_stops(b);
             return None;
         }
-        let group = A11yNode::new(self.id, Role::Group, "Stops", b.bounds(STOP_SIZE));
+        let mut group = A11yNode::new(self.id, Role::Group, "Stops", b.bounds(STOP_SIZE));
+        group.states = self.own_states;
         Some(b.with_node(group, |b| self.add_stops(b)))
     }
     fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
@@ -116,6 +120,7 @@ fn stops_of_a_widget_without_its_own_node_take_no_focus() {
         id: NodeId::next(),
         stops: stops.clone(),
         own: false,
+        own_states: States::EMPTY,
     };
     let btn_id = NodeId::next();
     let presses = Rc::new(RefCell::new(0));
@@ -127,6 +132,30 @@ fn stops_of_a_widget_without_its_own_node_take_no_focus() {
     for _ in 0..3 {
         tab(&mut app);
         assert_eq!(app.focus(), Some(btn_id));
+    }
+}
+
+#[test]
+fn stops_of_a_widget_whose_own_node_is_disabled_or_inaccessible_take_no_focus() {
+    for blocked in [States::DISABLED, States::INACCESSIBLE] {
+        let stop = NodeId::next();
+        let owner = Stops {
+            id: NodeId::next(),
+            stops: vec![stop],
+            own: true,
+            own_states: blocked,
+        };
+        let btn_id = NodeId::next();
+        let btn = TestButton::new(btn_id, "Plain", STOP_SIZE, Rc::new(RefCell::new(0)));
+        let mut app = App::new(
+            Box::new(Column::new().push(btn).push(owner)),
+            Theme::light(),
+        );
+        assert!(!app.set_focus(Some(stop)).0);
+        for _ in 0..3 {
+            tab(&mut app);
+            assert_eq!(app.focus(), Some(btn_id));
+        }
     }
 }
 
@@ -150,6 +179,7 @@ fn stop_owned_by_a_modal_counts_only_when_its_widget_sits_inside() {
         id: NodeId::next(),
         stops: vec![stop],
         own: true,
+        own_states: States::EMPTY,
     };
     let modal = OwningModal {
         id: NodeId::next(),

@@ -120,8 +120,9 @@ fn walk_focus(
 }
 
 /// `holds_its_stops` reports whether `widget`'s stops may take focus. Every stop sits inside the
-/// widget's own node, so the stops count only while that node is published and, under a modal,
-/// inside the modal.
+/// widget's own node, so the stops count only while that node is published, neither disabled nor
+/// inaccessible, and, under a modal, inside the modal. Keys skip a widget whose node is disabled
+/// or inaccessible, so a stop there would hold focus but take no keys.
 fn holds_its_stops(
     widget: &dyn Widget,
     snapshot: Option<&A11ySnapshot>,
@@ -130,7 +131,11 @@ fn holds_its_stops(
 ) -> bool {
     let own = id_map.resolve_live(widget.id());
     scope.is_none_or(|inside| inside.contains(&own))
-        && snapshot.is_none_or(|snap| snap.node(own).is_some())
+        && snapshot.is_none_or(|snap| snap.node(own).is_some_and(is_enabled_node))
+}
+
+fn is_enabled_node(node: &A11yNode) -> bool {
+    !node.states.contains(States::DISABLED) && !node.states.contains(States::INACCESSIBLE)
 }
 
 fn is_focus_allowed(
@@ -149,9 +154,7 @@ fn is_focus_allowed(
     let Some(node) = snap.node(id) else {
         return false;
     };
-    node.states.contains(States::FOCUSABLE)
-        && !node.states.contains(States::DISABLED)
-        && !node.states.contains(States::INACCESSIBLE)
+    node.states.contains(States::FOCUSABLE) && is_enabled_node(node)
 }
 
 /// `modal_scope` lists the node ids inside the open modal, or gives `None` when none is open.

@@ -91,9 +91,10 @@ and draw nothing.
   `focus_stops` must return only identifiers that the widget itself publishes in `build_a11y`. A
   widget that returns stops also publishes its own node under `Widget::id`, and every stop sits
   inside that node. Menu openers, dispatch origins and modal reach key off that node. A widget's
-  stops therefore take focus only while its own node is published and inside any open modal. When
-  a modal node carries `States::MODAL`, traversal stays inside that modal subtree and the nodes it
-  owns.
+  stops therefore take focus only while its own node is published, neither disabled nor
+  inaccessible, and inside any open modal. Keys skip a widget whose node is disabled or
+  inaccessible, so a stop there would hold focus but take no keys. When a modal node carries
+  `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
 - The focused widget receives keyboard, text, paste, menu-command, IME and window-focus events
   first, and unhandled events bubble up its ancestor chain. Each ancestor receives its own window
   origin. A focused `SecureTextField`'s character keys and space bar without `Cmd` or `Ctrl`,
@@ -372,11 +373,12 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `theme.rs` verifies every documented relative luminance and all ten WCAG contrast ratios.
 - `tests/focus.rs`, `tests/focus_more.rs`, `tests/focus_changes.rs`, `tests/focus_stop_owner.rs`
   and `tests/keyboard_eligibility.rs` cover keyboard focus. They cover `Tab` and `Shift+Tab`
-  cycling, focus stops without their widget's own node and the focus change count. They also cover
-  `Enter` and `Space` press activation and innermost-first `Escape` handling across modals and
-  overlays. Further cases cover keyboard and accessibility menu origin translation and toolkit
-  disabled, inaccessible and sealed gating on keyboard-routed events. The rest cover composite
-  `active_descendant`, modal focus restoration and pixel-exact focus rings including window edges.
+  cycling, focus stops without their widget's own node or under a disabled or inaccessible one,
+  and the focus change count. They also cover `Enter` and `Space` press activation and
+  innermost-first `Escape` handling across modals and overlays. Further cases cover keyboard and
+  accessibility menu origin translation and toolkit disabled, inaccessible and sealed gating on
+  keyboard-routed events. The rest cover composite `active_descendant`, modal focus restoration
+  and pixel-exact focus rings including window edges.
 - `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
   header and body stops. It also checks a focused body stop that leaves the focus order.
 - `tests/layout.rs` and `tests/layout_more.rs` cover `Row` and `Column` flex weights, padding,
