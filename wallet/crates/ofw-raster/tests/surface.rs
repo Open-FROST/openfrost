@@ -296,6 +296,82 @@ fn wipe_ignores_the_clip_and_zeroes_padding() {
 }
 
 #[test]
+fn a_bad_size_with_a_short_stride_gives_size_first() {
+    let cases = [
+        (u32::MAX, 1),
+        (MAX_SIDE + 1, 1),
+        (1, MAX_SIDE + 1),
+        (MAX_SIDE, (MAX_PIXELS / MAX_SIDE as usize) as u32 + 1),
+    ];
+    for (width, height) in cases {
+        let layout = PixelLayout {
+            width,
+            height,
+            stride: 0,
+            format: PixelFormat::Rgba8888,
+        };
+        let mut bytes = [0u8; 4];
+        let refused = Surface::new(&mut bytes, layout).map(|_| ());
+        assert_eq!(refused, Err(SurfaceError::Size), "{width} × {height}");
+    }
+}
+
+#[test]
+fn the_largest_accepted_sizes_build_a_surface() {
+    const BYTES_PER_PIXEL: usize = 4;
+    let max_other = (MAX_PIXELS / MAX_SIDE as usize) as u32;
+    let cases = [
+        (MAX_SIDE, 1),
+        (1, MAX_SIDE),
+        (MAX_SIDE, max_other),
+        (max_other, MAX_SIDE),
+    ];
+    let mut bytes = vec![0u8; MAX_PIXELS * BYTES_PER_PIXEL];
+    for (width, height) in cases {
+        let stride = width * BYTES_PER_PIXEL as u32;
+        let len = stride as usize * height as usize;
+        let expected = PixelLayout {
+            width,
+            height,
+            stride,
+            format: PixelFormat::Rgba8888,
+        };
+        let surface = Surface::new(&mut bytes[..len], expected).unwrap();
+        assert_eq!(surface.layout(), expected);
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "pop_clip without a push_clip")]
+fn pop_clip_without_push_clip_panics_in_debug_builds() {
+    let mut bytes = [0u8; 4];
+    let one = PixelLayout {
+        width: 1,
+        height: 1,
+        stride: 4,
+        format: PixelFormat::Rgba8888,
+    };
+    Surface::new(&mut bytes, one).unwrap().pop_clip();
+}
+
+#[cfg(not(debug_assertions))]
+#[test]
+fn pop_clip_without_push_clip_keeps_the_whole_surface_in_release_builds() {
+    let stride = WIDTH * 4;
+    let mut bytes = vec![0u8; (stride * HEIGHT) as usize];
+    let mut surface = Surface::new(&mut bytes, layout(stride, PixelFormat::Rgba8888)).unwrap();
+    surface.pop_clip();
+    fill_rect(
+        &mut surface,
+        Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+        PAPER,
+    );
+    let expected = [PAPER.r, PAPER.g, PAPER.b, PAPER.a];
+    assert!(bytes.chunks_exact(4).all(|pixel| pixel == expected));
+}
+
+#[test]
 fn a_short_stride_with_a_wrong_length_gives_stride_first() {
     let short = layout(WIDTH * 4 - 1, PixelFormat::Rgba8888);
     let mut wrong_len = [0u8; 1];
@@ -305,7 +381,8 @@ fn a_short_stride_with_a_wrong_length_gives_stride_first() {
 
 #[test]
 fn a_stride_times_height_that_overflows_u32_gives_length_without_panicking() {
-    // 4 * ((1 << 30) + 1) wraps to 4 in u32, matching the buffer length if multiplied in u32.
+    // Multiplying 4 by (1 << 30) + 1 wraps to 4 in u32, matching the buffer length. Surface::new
+    // multiplies in usize, so only a 32-bit target exercises the checked-product overflow.
     let cases = [(1, 4, (1_u32 << 30) + 1), (1, 2, u32::MAX)];
     for (width, height, stride) in cases {
         let layout = PixelLayout {
