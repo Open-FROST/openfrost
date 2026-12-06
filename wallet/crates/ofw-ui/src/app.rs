@@ -136,18 +136,16 @@ impl App {
     }
 
     fn dispatch_targeted_input(&mut self, id: NodeId, ev: &Event) -> (Handled, EventOutcome) {
-        let focused_live = self.focus.current();
-        let focused_raw = focused_live.map(|fid| self.id_map.raw_widget_id(fid));
         let active_capture = self.pointer_capture.filter(|c| c.live).map(|c| c.target);
         let modal = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map);
         let mut cx = EventCx::new(
             &self.theme,
             &self.fonts,
             &mut self.id_map,
-            focused_live,
-            focused_raw,
+            self.focus.current(),
             active_capture,
             modal,
+            &self.secure_widgets,
         );
         let handled = dispatch_targeted(self.root.as_mut(), id, &self.snapshot, &mut cx, ev)
             .unwrap_or(Handled::No);
@@ -155,18 +153,16 @@ impl App {
     }
 
     fn dispatch_input(&mut self, ev: &Event) -> (Handled, EventOutcome) {
-        let focused_live = self.focus.current();
-        let focused_raw = focused_live.map(|id| self.id_map.raw_widget_id(id));
         let active_capture = self.pointer_capture.filter(|c| c.live).map(|c| c.target);
         let modal = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map);
         let mut cx = EventCx::new(
             &self.theme,
             &self.fonts,
             &mut self.id_map,
-            focused_live,
-            focused_raw,
+            self.focus.current(),
             active_capture,
             modal,
+            &self.secure_widgets,
         );
         let handled = route_event(
             self.root.as_mut(),

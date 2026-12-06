@@ -1,12 +1,16 @@
 //! These tests verify that keyboard-routed events never reach disabled or inaccessible widgets by
-//! focus, by bubbling or by the root fallback.
+//! focus, by bubbling or by the root fallback, and never reach a widget whose node the secure
+//! field seal removed.
+
+mod common;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use common::EscHandler;
 use ofw_ui::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Event, EventCx, Handled, Key,
-    LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, Theme, Widget,
+    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
+    Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, Theme, Widget,
 };
 
 struct KeyProbe {
@@ -152,5 +156,33 @@ fn disabled_and_inaccessible_ancestors_receive_no_bubbled_keyboard_events() {
         }
         assert_eq!(leaf_seen.borrow().len(), count);
         assert!(anc_seen.borrow().is_empty());
+    }
+}
+
+#[test]
+fn sealed_widgets_take_no_keys_while_paint_only_widgets_still_do() {
+    for sealed_states in [States::EMPTY, States::DISABLED] {
+        let (sealed, _, sealed_seen) = KeyProbe::leaf(sealed_states);
+        let field_id = NodeId::next();
+        let field = KeyProbe {
+            id: field_id,
+            role: Role::SecureTextField,
+            states: States::FOCUSABLE,
+            seen: Rc::new(RefCell::new(Vec::new())),
+            child: Some(Box::new(sealed)),
+        };
+        let (plain, plain_id, _) = KeyProbe::leaf(States::FOCUSABLE);
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let painter = EscHandler::new(NodeId::next(), "painter", false, log.clone(), plain);
+        let root = Column::new().push(painter).push(field);
+        let mut app = App::new(Box::new(root), Theme::light());
+        for focus in [Some(plain_id), Some(field_id), None] {
+            let _ = app.set_focus(focus);
+            for ev in keyboard_routed_samples() {
+                let _ = app.handle(ev);
+            }
+        }
+        assert!(sealed_seen.borrow().is_empty());
+        assert_eq!(*log.borrow(), vec!["painter"; 3]);
     }
 }

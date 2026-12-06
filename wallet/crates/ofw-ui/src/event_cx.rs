@@ -1,5 +1,7 @@
 //! This module defines [`EventCx`] and the [`EventOutcome`] it hands back to [`crate::App`].
 
+use std::collections::BTreeSet;
+
 use crate::access::{A11yEvent, A11yKey, A11ySnapshot, Announcement, NodeId, NodeIdMap, States};
 use crate::app_secure::TaggedEffect;
 use crate::event::{AppEffect, Cursor, Event, Handled, MenuSpec};
@@ -28,6 +30,7 @@ pub struct EventCx<'a> {
     focused_raw: Option<NodeId>,
     active_capture: Option<NodeId>,
     modal: Option<ModalReach>,
+    secure_widgets: &'a BTreeSet<NodeId>,
     widget_stack: Vec<NodeId>,
     effects: Vec<TaggedEffect>,
     a11y_events: Vec<A11yEvent>,
@@ -37,15 +40,18 @@ pub struct EventCx<'a> {
 }
 
 impl<'a> EventCx<'a> {
+    /// `new` builds the context for one event. `secure_widgets` holds the raw ids of the widgets
+    /// the published snapshot's build found secure.
     pub(crate) fn new(
         theme: &'a Theme,
         fonts: &'a Fonts,
         id_map: &'a mut NodeIdMap,
         focused: Option<NodeId>,
-        focused_raw: Option<NodeId>,
         active_capture: Option<NodeId>,
         modal: Option<ModalReach>,
+        secure_widgets: &'a BTreeSet<NodeId>,
     ) -> EventCx<'a> {
+        let focused_raw = focused.map(|id| id_map.raw_widget_id(id));
         EventCx {
             theme,
             fonts,
@@ -55,6 +61,7 @@ impl<'a> EventCx<'a> {
             focused_raw,
             active_capture,
             modal,
+            secure_widgets,
             widget_stack: Vec::new(),
             effects: Vec::new(),
             a11y_events: Vec::new(),
@@ -108,14 +115,21 @@ impl<'a> EventCx<'a> {
         self.modal.as_ref().is_none_or(|m| m.routes_pointer(id))
     }
 
+    /// `takes_keys` reports whether keyboard input may reach `widget`. A widget without a node in
+    /// `snapshot` takes keys only when it published nothing the secure field seal removed, so a
+    /// paint-only widget still does.
     pub(crate) fn takes_keys(&self, widget: &dyn Widget, snapshot: &A11ySnapshot) -> bool {
         let id = self.id_map.resolve_live(widget.id());
         if !self.modal.as_ref().is_none_or(|m| m.takes_keys(id)) {
             return false;
         }
-        snapshot.node(id).is_none_or(|node| {
-            !node.states.contains(States::DISABLED) && !node.states.contains(States::INACCESSIBLE)
-        })
+        match snapshot.node(id) {
+            Some(node) => {
+                !node.states.contains(States::DISABLED)
+                    && !node.states.contains(States::INACCESSIBLE)
+            }
+            None => !self.secure_widgets.contains(&widget.id()),
+        }
     }
 
     fn push_effect(&mut self, effect: AppEffect) {
