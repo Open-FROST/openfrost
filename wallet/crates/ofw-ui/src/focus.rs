@@ -105,15 +105,32 @@ fn walk_focus(
     id_map: &NodeIdMap,
     order: &mut Vec<NodeId>,
 ) {
-    for raw_id in widget.focus_stops() {
-        let id = id_map.resolve_live(raw_id);
-        if is_focus_allowed(id, snapshot, scope) && !order.contains(&id) {
-            order.push(id);
+    let stops = widget.focus_stops();
+    if !stops.is_empty() && holds_its_stops(widget, snapshot, scope, id_map) {
+        for raw_id in stops {
+            let id = id_map.resolve_live(raw_id);
+            if is_focus_allowed(id, snapshot, scope) && !order.contains(&id) {
+                order.push(id);
+            }
         }
     }
     for child in widget.children() {
         walk_focus(child, snapshot, scope, id_map, order);
     }
+}
+
+/// `holds_its_stops` reports whether `widget`'s stops may take focus. Every stop sits inside the
+/// widget's own node, so the stops count only while that node is published and, under a modal,
+/// inside the modal.
+fn holds_its_stops(
+    widget: &dyn Widget,
+    snapshot: Option<&A11ySnapshot>,
+    scope: Option<&BTreeSet<NodeId>>,
+    id_map: &NodeIdMap,
+) -> bool {
+    let own = id_map.resolve_live(widget.id());
+    scope.is_none_or(|inside| inside.contains(&own))
+        && snapshot.is_none_or(|snap| snap.node(own).is_some())
 }
 
 fn is_focus_allowed(

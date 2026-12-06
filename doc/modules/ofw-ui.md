@@ -88,7 +88,10 @@ and draw nothing.
 - `Tab` and `Shift+Tab` walk focusable widgets in tree order with wraparound, skipping disabled
   and inaccessible nodes. `Widget::focus_stops` lets one widget expose ordered stops, such as a
   table header row before its body. Each stop publishes a node with `States::FOCUSABLE`, and
-  `focus_stops` must return only identifiers that the widget itself publishes in `build_a11y`. When
+  `focus_stops` must return only identifiers that the widget itself publishes in `build_a11y`. A
+  widget that returns stops also publishes its own node under `Widget::id`, and every stop sits
+  inside that node. Menu openers, dispatch origins and modal reach key off that node. A widget's
+  stops therefore take focus only while its own node is published and inside any open modal. When
   a modal node carries `States::MODAL`, traversal stays inside that modal subtree and the nodes it
   owns.
 - The focused widget receives keyboard, text, paste, menu-command, IME and window-focus events
@@ -354,12 +357,13 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 ## Tests
 
 - `theme.rs` verifies every documented relative luminance and all ten WCAG contrast ratios.
-- `tests/focus.rs`, `tests/focus_more.rs`, `tests/focus_changes.rs` and
-  `tests/keyboard_eligibility.rs` cover `Tab` and `Shift+Tab` cycling, the focus change count,
-  `Enter` and `Space` press activation, innermost-first `Escape` handling across modals and
-  overlays, keyboard and accessibility menu origin translation, toolkit disabled, inaccessible and
-  sealed gating on keyboard-routed events, composite `active_descendant`, modal focus restoration
-  and pixel-exact focus rings including window edges.
+- `tests/focus.rs`, `tests/focus_more.rs`, `tests/focus_changes.rs`, `tests/focus_stop_owner.rs`
+  and `tests/keyboard_eligibility.rs` cover `Tab` and `Shift+Tab` cycling, focus stops without
+  their widget's own node, the focus change count, `Enter` and `Space` press activation,
+  innermost-first `Escape` handling across modals and overlays, keyboard and accessibility menu
+  origin translation, toolkit disabled, inaccessible and sealed gating on keyboard-routed events,
+  composite `active_descendant`, modal focus restoration and pixel-exact focus rings including
+  window edges.
 - `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
   header and body stops. It also checks a focused body stop that leaves the focus order.
 - `tests/layout.rs` and `tests/layout_more.rs` cover `Row` and `Column` flex weights, padding,
