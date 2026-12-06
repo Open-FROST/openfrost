@@ -164,7 +164,12 @@ impl EffectHost for MenuCoordHost {
 #[test]
 fn context_menu_rejects_non_finite_coordinates_before_popup() {
     let spec = MenuSpec {
-        items: vec![MenuEntry::Separator],
+        items: vec![MenuEntry::Item {
+            id: 1,
+            title: "Copy".into(),
+            key: None,
+            enabled: true,
+        }],
     };
     let fx = [
         Point::new(f32::NAN, 10.0),

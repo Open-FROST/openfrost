@@ -80,15 +80,25 @@ impl EffectHost for OpenerHost {
 struct MenuLeaf {
     id: NodeId,
     states: Rc<RefCell<States>>,
+    spec: MenuSpec,
     commands: Rc<RefCell<Vec<u32>>>,
+    right_ups: Rc<RefCell<usize>>,
 }
 
 impl MenuLeaf {
     fn menu(id: NodeId, states: Rc<RefCell<States>>, cmds: Rc<RefCell<Vec<u32>>>) -> MenuLeaf {
+        let items = vec![MenuEntry::Item {
+            id: 7,
+            title: "Act".into(),
+            key: None,
+            enabled: true,
+        }];
         MenuLeaf {
             id,
             states,
+            spec: MenuSpec { items },
             commands: cmds,
+            right_ups: Rc::new(RefCell::new(0)),
         }
     }
 }
@@ -107,15 +117,11 @@ impl Widget for MenuLeaf {
                 at,
                 button: MouseButton::Right,
                 ..
-            } => {
-                let items = vec![MenuEntry::Item {
-                    id: 7,
-                    title: "Act".into(),
-                    key: None,
-                    enabled: true,
-                }];
-                cx.show_menu(MenuSpec { items }, at);
-            }
+            } => cx.show_menu(self.spec.clone(), at),
+            Event::MouseUp {
+                button: MouseButton::Right,
+                ..
+            } => *self.right_ups.borrow_mut() += 1,
             Event::MenuCommand(cmd) => self.commands.borrow_mut().push(cmd),
             _ => return Handled::No,
         }
@@ -217,5 +223,41 @@ fn context_menu_command_drops_when_opener_turns_ineligible_or_leaves_tree() {
         );
         host.send(right_press(10.0, 10.0));
         assert!(logs.iter().all(|log| log.borrow().is_empty()));
+    }
+}
+
+fn spec_rig(items: Vec<MenuEntry>) -> (OpenerHost, Rc<RefCell<usize>>, Rc<RefCell<usize>>) {
+    let right_ups = Rc::new(RefCell::new(0));
+    let popups = Rc::new(RefCell::new(0));
+    let popups_seen = popups.clone();
+    let leaf = MenuLeaf {
+        id: NodeId::next(),
+        states: Rc::new(RefCell::new(States::FOCUSABLE)),
+        spec: MenuSpec { items },
+        commands: Rc::new(RefCell::new(Vec::new())),
+        right_ups: right_ups.clone(),
+    };
+    let mut app = App::new(Box::new(Column::new().push(leaf)), Theme::light());
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    let host = OpenerHost::new(
+        app,
+        Box::new(move |_, _| {
+            *popups_seen.borrow_mut() += 1;
+            true
+        }),
+    );
+    (host, popups, right_ups)
+}
+
+#[test]
+fn empty_or_separator_only_menu_skips_popup_and_leaves_right_press_stored() {
+    assert!(!ofw_mac::menu::has_popup_items(&[]));
+    assert!(!ofw_mac::menu::has_popup_items(&[MacMenuItem::Separator]));
+    for items in [Vec::new(), vec![MenuEntry::Separator, MenuEntry::Separator]] {
+        let (mut host, popups, right_ups) = spec_rig(items);
+        host.send(right_press(10.0, 10.0));
+        assert_eq!(*popups.borrow(), 0);
+        assert_eq!(*right_ups.borrow(), 0);
+        assert_eq!(host.right_down, Some(Point::new(10.0, 10.0)));
     }
 }

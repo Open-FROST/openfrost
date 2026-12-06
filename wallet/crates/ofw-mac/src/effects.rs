@@ -2,7 +2,7 @@
 
 use ofw_ui::{A11ySnapshot, AppEffect, Cursor, Event, Mods, MouseButton, NodeId, Point, Role};
 
-use crate::menu::{translate_menu_spec, MacMenuItem};
+use crate::menu::{has_popup_items, translate_menu_spec, MacMenuItem};
 
 /// `is_secure_focus` reports whether the snapshot's focused node is a [`Role::SecureTextField`].
 pub fn is_secure_focus(snapshot: &A11ySnapshot) -> bool {
@@ -131,6 +131,9 @@ fn show_context_menu(
         return;
     }
     let items = translate_menu_spec(spec);
+    if !has_popup_items(&items) {
+        return;
+    }
     let prev = host.replace_menu_opener(opener);
     let popped = host.popup_context_menu(&items, at);
     let _ = host.replace_menu_opener(prev);

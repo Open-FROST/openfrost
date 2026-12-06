@@ -157,8 +157,10 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
   `Event::MenuCommand(id)` through `App::deliver_to` to the opener recorded in
   `AppEffect::ShowMenu`, and drops the command when that opener is missing or ineligible.
 - `menu_mac.rs` disables `autoenablesItems` so `MenuSpec` enabled flags apply, checks context menu
-  points for finiteness before AppKit sees those coordinates, and opens context menus through
-  `popUpMenuPositioningItem:atLocation:inView:`.
+  points for finiteness, and opens menus through `popUpMenuPositioningItem:atLocation:inView:`.
+  Menus with only separators or no items skip the popup and leave any stored right press untouched.
+  `popup_context_menu` ignores AppKit's `BOOL` result because `NO` means cancelled tracking rather
+  than a skipped loop.
 - `ofw-mac` stores the click point on `rightMouseDown:` and clears that point on `rightMouseUp:`,
   window resign-key, window close, and after a popup's synthetic release.
 - `show_context_menu` reads the stored press after the popup returns, so a deferred drag menu gets

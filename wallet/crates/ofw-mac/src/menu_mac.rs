@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use ofw_ui::Point;
 
 use crate::app::{self, catch_app_panic};
-use crate::menu::{default_menu_bar, MacMenuItem, MenuAction, StandardAction};
+use crate::menu::{default_menu_bar, has_popup_items, MacMenuItem, MenuAction, StandardAction};
 use crate::objc::{
     add_method, class, ns_string, objc_allocateClassPair, objc_msgSend, objc_registerClassPair,
     sel, send_id_0, AutoreleasePool, Bool, Class, Id, NSPoint, OwnedObj, Sel, NIL, NO, YES,
@@ -48,7 +48,7 @@ pub unsafe fn install_menu_bar(ns_app: Id, app_name: &str, target: Id) {
 ///
 /// `view` must be null or a live `OFWView` and `target` must be a live `OFWMenuTarget`.
 pub unsafe fn popup_context_menu(items: &[MacMenuItem], at: Point, view: Id, target: Id) -> bool {
-    if view.is_null() || !at.is_finite() {
+    if view.is_null() || !at.is_finite() || !has_popup_items(items) {
         return false;
     }
     let _pool = AutoreleasePool::new();
@@ -59,6 +59,8 @@ pub unsafe fn popup_context_menu(items: &[MacMenuItem], at: Point, view: Id, tar
         x: f64::from(at.x),
         y: f64::from(at.y),
     };
+    // AppKit's header says YES means an item was chosen and NO means tracking was cancelled, so
+    // this BOOL cannot tell whether the modal menu loop ran.
     // SAFETY: `menu` is a live `NSMenu` and `view` is a live `OFWView` by caller contract.
     unsafe {
         let popup: extern "C" fn(Id, Sel, Id, NSPoint, Id) -> Bool =

@@ -98,6 +98,13 @@ pub fn translate_menu_spec(spec: &MenuSpec) -> Vec<MacMenuItem> {
     spec.items.iter().map(translate_entry).collect()
 }
 
+/// `has_popup_items` reports whether `items` holds any entry other than separators.
+pub fn has_popup_items(items: &[MacMenuItem]) -> bool {
+    items
+        .iter()
+        .any(|item| !matches!(item, MacMenuItem::Separator))
+}
+
 fn translate_entry(entry: &MenuEntry) -> MacMenuItem {
     match entry {
         MenuEntry::Separator => MacMenuItem::Separator,
