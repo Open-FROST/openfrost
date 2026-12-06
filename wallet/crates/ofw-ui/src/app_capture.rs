@@ -107,7 +107,7 @@ impl App {
         effects: &mut Vec<AppEffect>,
     ) {
         // A pending reset always reaches the host, even when `App` already holds the default
-        // cursor, because the host may show another cursor after a caught panic.
+        // cursor. After a caught panic, the host may show another cursor.
         let flush = std::mem::take(&mut self.pending_cursor_reset);
         let reset = flush
             || (matches!(ev, Event::MouseMove { .. })

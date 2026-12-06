@@ -1,5 +1,5 @@
 //! These tests verify that `App::republish` after a caught panic takes the default cursor as
-//! current, so the next effects tell the host which cursor to show.
+//! current. The next effects then tell the host which cursor to show.
 
 mod table_support;
 
@@ -46,8 +46,8 @@ impl Widget for PanicOnBuild {
     }
 }
 
-/// `recovered_app` hovers a sortable header while the sibling's build panics, catches the panic
-/// and republishes, so `App` took the header's cursor that the host never got.
+/// `recovered_app` hovers a sortable header while the sibling's build panics, then catches the
+/// panic and republishes. `App` took the header's cursor, but the host never got it.
 fn recovered_app() -> App {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let model = TestModel::generated(5, calls, sorts);

@@ -52,7 +52,7 @@ impl<H: ImeDriverHost> Drop for KeyDownBracket<'_, H> {
 
 /// `drive_ime_key_down` runs one `keyDown:` through `run`. A `keyDown:` that starts while another
 /// one runs pins its own focus. When it ends, on return or on unwind, the outer one keeps its
-/// origin and turns aborted, so the rest of the outer press delivers nothing. Only the outermost
+/// origin and turns aborted. The rest of the outer press then delivers nothing. Only the outermost
 /// `keyDown:` resets tracking.
 pub fn drive_ime_key_down<H: ImeDriverHost>(host: &mut H, run: impl FnOnce(&mut H)) {
     let outer = host.with_ime(ImeState::enter_key_down);

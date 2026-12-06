@@ -111,7 +111,7 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - Before `begin_key_down` records the origin, `drive_ime_begin_key_down` syncs `ImeState` with the
   published snapshot. A composition that focus left behind ends first, and its owner gets an empty
   `Event::ImePreedit`. When the synced focus rests on a `SecureTextField`, the press it pins ends
-  aborted at once, even if the field turns plain before the press finishes.
+  aborted at once. The press stays aborted if the field turns plain later.
 - A composition belongs to the node that held focus when the composition started. When focus moves,
   the window resigns key status, focus rests on a secure field, or the focused node's role changes
   to `SecureTextField`, `ofw-mac` cancels the owner's preedit with an empty `Event::ImePreedit`

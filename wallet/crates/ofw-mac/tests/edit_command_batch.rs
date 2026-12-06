@@ -1,5 +1,5 @@
-//! These tests verify that an Edit command press delivers its command only when committing the
-//! marked text left focus, its secure state, the key press and the composition alone.
+//! These tests verify that an Edit command press delivers its command only after an undisturbed
+//! commit. The commit must leave focus, its secure state, the key press and the composition alone.
 
 mod common;
 

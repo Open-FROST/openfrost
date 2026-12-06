@@ -360,12 +360,12 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 
 - `theme.rs` verifies every documented relative luminance and all ten WCAG contrast ratios.
 - `tests/focus.rs`, `tests/focus_more.rs`, `tests/focus_changes.rs`, `tests/focus_stop_owner.rs`
-  and `tests/keyboard_eligibility.rs` cover `Tab` and `Shift+Tab` cycling, focus stops without
-  their widget's own node, the focus change count, `Enter` and `Space` press activation,
-  innermost-first `Escape` handling across modals and overlays, keyboard and accessibility menu
-  origin translation, toolkit disabled, inaccessible and sealed gating on keyboard-routed events,
-  composite `active_descendant`, modal focus restoration and pixel-exact focus rings including
-  window edges.
+  and `tests/keyboard_eligibility.rs` cover keyboard focus. They cover `Tab` and `Shift+Tab`
+  cycling, focus stops without their widget's own node and the focus change count. They also cover
+  `Enter` and `Space` press activation and innermost-first `Escape` handling across modals and
+  overlays. Further cases cover keyboard and accessibility menu origin translation and toolkit
+  disabled, inaccessible and sealed gating on keyboard-routed events. The rest cover composite
+  `active_descendant`, modal focus restoration and pixel-exact focus rings including window edges.
 - `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
   header and body stops. It also checks a focused body stop that leaves the focus order.
 - `tests/layout.rs` and `tests/layout_more.rs` cover `Row` and `Column` flex weights, padding,
@@ -388,18 +388,19 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   the released-key bookkeeping.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
 - `tests/paste_and_menu.rs`, `tests/deliver_to.rs`, `tests/clipboard_security.rs`,
-  `tests/clipboard_alias.rs` and `tests/clipboard_emitters.rs` cover queued `Paste` and
-  `ImeReplace` scrubbing when a field turns secure, `MenuCommand` bubbling from the focused widget
-  to its ancestors, targeted non-bubbling delivery through `App::deliver_to`, and event-time
-  `AppEffect::Clipboard` filtering on secure fields. The filter covers aliased secure fields,
-  widgets below a secure field and secure focus stops.
+  `tests/clipboard_alias.rs` and `tests/clipboard_emitters.rs` cover paste, menu and clipboard
+  routing. They cover queued `Paste` and `ImeReplace` scrubbing when a field turns secure. They
+  cover `MenuCommand` bubbling from the focused widget to its ancestors and targeted non-bubbling
+  delivery through `App::deliver_to`. They also cover event-time `AppEffect::Clipboard` filtering
+  on secure fields. The filter covers aliased secure fields, widgets below a secure field and
+  secure focus stops.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
-- `tests/pointer_capture.rs`, `tests/cursor_reset.rs` and `tests/cursor_recovery.rs` cover how a
-  capture ends, at the release of its own button or the held button of a drag, at an explicit
-  release, when the window loses focus or when a resize drops its widget. They also cover cursor
-  resets after `set_focus`, release outside a capturing widget, hover exit onto a sibling and
-  panic recovery.
+- `tests/pointer_capture.rs`, `tests/cursor_reset.rs` and `tests/cursor_recovery.rs` cover pointer
+  capture and cursor resets. A capture ends at the release of its own button or the held button of
+  a drag, or at an explicit release. It also ends when the window loses focus or when a resize
+  drops its widget. Cursor resets follow `set_focus`, a release outside a capturing widget, a hover
+  exit onto a sibling and panic recovery.
 - `tests/table.rs`, `tests/table_selection.rs`, `tests/table_revision.rs`, `tests/table_visual.rs`,
   `tests/table_focus.rs`, `tests/table_resize.rs`, `tests/table_resize_bounds.rs` and
   `tests/table_resize_requests.rs` cover 10,000-row virtualization, hostile text isolation,

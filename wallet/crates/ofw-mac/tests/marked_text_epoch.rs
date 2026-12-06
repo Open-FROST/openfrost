@@ -1,5 +1,5 @@
-//! These tests verify that every change to marked text ends the event batches in flight, so a
-//! batch built before a nested commit delivers no stale preedit.
+//! These tests verify that every change to marked text ends the event batches in flight. A batch
+//! built before a nested commit then delivers no stale preedit.
 
 mod common;
 

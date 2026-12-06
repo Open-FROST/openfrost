@@ -1,5 +1,5 @@
 //! These tests verify that a widget's focus stops count only while the widget publishes its own
-//! node, so a widget that publishes its stops without its own node gets no focus.
+//! node. A widget that publishes its stops without its own node gets no focus.
 
 mod common;
 mod table_support;

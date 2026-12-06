@@ -35,8 +35,8 @@ pub trait Widget {
     /// A widget must return only identifiers that it publishes itself in [`Widget::build_a11y`].
     /// A widget that returns stops also publishes its own node under [`Widget::id`], and every
     /// stop sits inside that node. Menu openers, dispatch origins and modal reach all key off the
-    /// widget's own node, so the stops take focus only while that node is published and, under a
-    /// modal, inside the modal.
+    /// widget's own node. The stops therefore take focus only while that node is published and,
+    /// under a modal, inside the modal.
     fn focus_stops(&self) -> Vec<NodeId> {
         if self.focusable() {
             vec![self.id()]

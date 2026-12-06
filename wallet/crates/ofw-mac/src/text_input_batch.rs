@@ -167,9 +167,9 @@ impl ImeState {
         self.pending_insert = None;
     }
 
-    /// `advance_epoch` marks a change that ends every event batch in flight. A key press abort, the
-    /// start of a nested key press, panic recovery and every commit, replacement or discard of
-    /// marked text each advance the epoch. A batch reads the epoch after its own `ImeState` step,
+    /// `advance_epoch` marks a change that ends every event batch in flight. A key press abort, a
+    /// nested key press and panic recovery each advance the epoch. Every commit, replacement or
+    /// discard of marked text does too. A batch reads the epoch after its own `ImeState` step,
     /// so that step never stops it.
     pub(crate) fn advance_epoch(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);

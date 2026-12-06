@@ -17,7 +17,8 @@ pub(crate) struct TaggedEffect {
 
 /// `SecureView` records what one published snapshot says about secure input. `focus` tells
 /// whether a secure field held focus. `widgets` holds the raw ids of the widgets that published
-/// a secure field or a node the seal removed, under their own id or one of their focus stops.
+/// a secure field or a node the seal removed. Such a node sits under the widget's own id or one of
+/// its focus stops.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SecureView {
     pub(crate) focus: bool,
@@ -65,8 +66,9 @@ pub(crate) fn is_secure_focus(snapshot: &A11ySnapshot) -> bool {
 }
 
 /// `filter_clipboard_effects` drops every clipboard write produced during an event or update when
-/// a secure field held focus at its start or its end, or when a widget on the emitter chain was
-/// secure in either snapshot. It then resolves `ShowMenu` openers against `id_map`.
+/// a secure field held focus at its start or its end. It also drops the write when a widget on the
+/// emitter chain was secure in either snapshot. It then resolves `ShowMenu` openers against
+/// `id_map`.
 pub(crate) fn filter_clipboard_effects(
     tagged: Vec<TaggedEffect>,
     id_map: &NodeIdMap,

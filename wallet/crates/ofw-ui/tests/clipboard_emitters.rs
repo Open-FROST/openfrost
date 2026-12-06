@@ -1,5 +1,6 @@
-//! These tests verify that a clipboard write is dropped when any widget on its emitter chain
-//! published a secure field or a node the seal hides, before or after the event or update.
+//! These tests verify that a clipboard write is dropped when any widget on its emitter chain was
+//! secure. Such a widget published a secure field or a node the seal hides, before or after the
+//! event or update.
 
 use std::cell::RefCell;
 use std::rc::Rc;
