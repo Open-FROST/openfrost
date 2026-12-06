@@ -1,8 +1,9 @@
 //! This fuzz target drives `ofw_qr::ur::UrDecoder` in two modes chosen by the first input byte.
 //! Mode 0 splits raw bytes on newlines into UR parts, checks for panics and checks payload bounds.
 //! Mode 1 encodes a fuzz payload with `UrEncoder` and generates up to three passes of parts.
-//! It drops, repeats, reorders and optionally alters one byte of one part, then feeds the stream
-//! to `UrDecoder`. Every completed payload must match the original payload.
+//! It drops, repeats, reorders and optionally alters one byte of one part. It can also interleave
+//! parts of a second message, so the switch rule runs. Then it feeds the stream to `UrDecoder`.
+//! Every completed payload must match one of the two payloads.
 
 #![no_main]
 #![forbid(unsafe_code)]
@@ -13,6 +14,7 @@ use ofw_qr::ur::{Received, UrDecoder, UrEncoder, UrType, MAX_PAYLOAD_LEN, MIN_FR
 const MAX_STRUCTURED_PAYLOAD: usize = 4_096;
 const MAX_STRUCTURED_FRAGMENT_LEN: usize = 255;
 const MAX_STREAM_OPS: usize = 128;
+const FOREIGN_TAIL: u8 = 0xA5;
 
 fn next_u8(cursor: &mut &[u8]) -> Option<u8> {
     let (&byte, rest) = cursor.split_first()?;
@@ -103,6 +105,26 @@ fn apply_stream_ops(stream: &mut Vec<Vec<u8>>, max_stream_len: usize, ops: &mut 
     }
 }
 
+/// Inserts parts of a second message at fuzz-chosen places, so the decoder's switch rule and its
+/// `OtherMessage` path run. The second payload is one byte longer, so its identity always differs.
+fn interleave_foreign(
+    ur_type: UrType,
+    payload: &[u8],
+    max_fragment_len: usize,
+    stream: &mut Vec<Vec<u8>>,
+    ops: &mut &[u8],
+) -> Option<Vec<u8>> {
+    let mut other: Vec<u8> = payload.iter().rev().copied().collect();
+    other.push(FOREIGN_TAIL);
+    let mut encoder = UrEncoder::new(ur_type, &other, max_fragment_len).ok()?;
+    let count = next_u8(ops).map_or(0, usize::from);
+    for _ in 0..count {
+        let at = next_u16(ops).map_or(stream.len(), usize::from) % (stream.len() + 1);
+        stream.insert(at, encoder.next_part().into_bytes());
+    }
+    Some(other)
+}
+
 fn fuzz_structured_stream(selector: u8, data: &[u8]) {
     if data.len() < 4 {
         return;
@@ -143,6 +165,11 @@ fn fuzz_structured_stream(selector: u8, data: &[u8]) {
 
     apply_bulk_transform(selector, frag_count, &mut stream, &mut ops);
     apply_stream_ops(&mut stream, max_parts * 2, &mut ops);
+    let foreign = if (selector >> 6) & 1 != 0 {
+        interleave_foreign(ur_type, payload, max_fragment_len, &mut stream, &mut ops)
+    } else {
+        None
+    };
 
     if let Some((part_sel, byte_sel, new_byte)) = mut_spec {
         if !stream.is_empty() {
@@ -159,7 +186,8 @@ fn fuzz_structured_stream(selector: u8, data: &[u8]) {
     for part in &stream {
         if let Ok(Received::Complete(message)) = decoder.receive(part) {
             assert_eq!(message.ur_type, ur_type);
-            assert_eq!(message.payload, payload);
+            let is_foreign = foreign.as_deref() == Some(message.payload.as_slice());
+            assert!(message.payload == payload || is_foreign);
         }
     }
 }

@@ -308,8 +308,9 @@ stays out of `wallet/Cargo.lock`.
   completed payloads within `1..=MAX_PAYLOAD_LEN`. Mode 1 encodes a payload of 1 to 4,096 bytes at
   max fragment length 10 to 255 under one of the three UR types. It generates up to
   `3 * fragment_count` parts, drops, repeats, reorders and optionally alters one byte of one part.
-  It feeds the stream to `UrDecoder` and asserts every completed payload matches the original
-  payload and type.
+  It can also interleave up to 255 parts of a second message, so the switch rule runs. It feeds
+  the stream to `UrDecoder` and asserts every completed payload matches one of the two payloads
+  and the type.
 - **`qr_scan` (`wallet-tools/fuzz/fuzz_targets/qr_scan.rs`).** The first byte picks one of three
   modes (`mode % 3`). Mode 0 builds grayscale frames up to `MAX_FRAME_SIDE` (4,096) pixels a side.
   Most raw inputs derive valid strides to reach both downsampling and QR-sized frames. One eighth
