@@ -168,3 +168,20 @@ fn wrap_keeps_line_breaks() {
     let font = font();
     assert_eq!(wrap(&font, "One\n\nTwo", BODY, 500.0), ["One", "", "Two"]);
 }
+
+#[test]
+fn wrap_never_starts_a_line_with_a_combining_mark() {
+    for bytes in [REGULAR, SEMIBOLD] {
+        let font = Font::parse(bytes).unwrap();
+        let em = f32::from(font.units_per_em());
+        let safe = display_safe("i \u{301}i", 16);
+        let lines = wrap(&font, &safe, em, 600.0);
+        for line in &lines {
+            let first = line.chars().next().expect("each wrapped line holds text");
+            assert_ne!(first, '\u{301}', "{lines:?}");
+            assert!(font.advance(font.glyph(first)) > 0.0, "{lines:?}");
+        }
+        let w_width = font.advance(font.glyph('W'));
+        assert_eq!(wrap(&font, "W\u{301}", em, w_width / 2.0), ["W\u{301}"]);
+    }
+}

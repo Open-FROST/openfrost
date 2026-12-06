@@ -210,10 +210,12 @@ impl Wrapper<'_, '_> {
         }
     }
 
-    /// `character` adds one character, and starts a new line first when the character would
-    /// overflow a line that already holds text.
+    /// `character` adds one character, and starts a new line first when a nonzero-advance glyph
+    /// would overflow a non-empty line.
     fn character(&mut self, c: char) {
-        if !fits(self.pen.width_with(c), self.width) && !self.line.is_empty() {
+        let font = self.pen.font;
+        let zero_advance = font.advance(font.glyph(c)) == 0.0;
+        if !zero_advance && !fits(self.pen.width_with(c), self.width) && !self.line.is_empty() {
             self.end_line();
         }
         self.pen.place(c);

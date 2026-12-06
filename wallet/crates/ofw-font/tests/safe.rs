@@ -107,6 +107,18 @@ fn a_mark_with_no_character_before_it_becomes_a_lozenge() {
 }
 
 #[test]
+fn a_mark_after_whitespace_becomes_a_lozenge() {
+    for space in ['\u{0020}', '\u{00A0}', '\u{200A}'] {
+        let code = u32::from(space);
+        assert_eq!(
+            display_safe(&format!("i{space}\u{301}i\u{301}"), 10),
+            format!("i{space}◊i\u{301}"),
+            "U+{code:04X} lets a mark sit on whitespace"
+        );
+    }
+}
+
+#[test]
 fn plain_text_passes_unchanged() {
     let text = "Rent, December: ₿0.001 to Zoë, Łódź and Ærø";
     assert_eq!(display_safe(text, 255), text);

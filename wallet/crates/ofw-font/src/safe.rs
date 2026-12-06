@@ -91,7 +91,8 @@ const MAX_MARKS: usize = 1;
 /// last character. `display_safe` reads at most `max_chars + 1` characters of the text.
 pub fn display_safe(text: &str, max_chars: usize) -> String {
     let mut shown = String::new();
-    // A mark at the start has no character to sit on, so it counts as one mark too many.
+    // A mark at the start or after whitespace has no character to sit on, so it counts as one
+    // mark too many.
     let mut marks = MAX_MARKS;
     for (count, c) in text.chars().enumerate() {
         if count == max_chars {
@@ -100,9 +101,10 @@ pub fn display_safe(text: &str, max_chars: usize) -> String {
             }
             return shown;
         }
-        marks = match within(COMBINING, c) {
-            true => marks + 1,
-            false => 0,
+        marks = match (within(COMBINING, c), c.is_whitespace()) {
+            (true, _) => marks + 1,
+            (false, true) => MAX_MARKS,
+            (false, false) => 0,
         };
         let replaced =
             c.is_control() || within(HIDDEN, c) || within(UNSHOWN, c) || marks > MAX_MARKS;
