@@ -227,3 +227,22 @@ fn table_narrower_than_floors_clips_and_keeps_keyboard_resize_and_edge_focus() {
     app.handle(key_press(Key::Left, ALT_MODS));
     assert_eq!(tbl.borrow().column_widths()[1], 16.0);
 }
+
+#[test]
+fn widened_table_keeps_last_edge_inside_after_raising_narrow_columns() {
+    let (mut app, tbl) = make_app(build_sample_table(None), Size::new(100.0, 180.0), 1.0);
+    app.handle(key_press(Key::Tab, Mods::NONE));
+    app.handle(key_press(Key::Right, ALT_MODS));
+    app.handle(key_press(Key::Right, ALT_MODS));
+    assert_eq!(tbl.borrow().column_widths(), vec![68.0, 16.0, 16.0]);
+
+    let wide = 164.0;
+    app.resize(Size::new(wide, 180.0), 1.0);
+    for _ in 0..2 {
+        app.handle(key_press(Key::Right, Mods::NONE));
+        app.handle(key_press(Key::Right, ALT_MODS));
+    }
+    let widths = tbl.borrow().column_widths();
+    assert_eq!(widths, vec![68.0, 32.0, 56.0]);
+    assert!(widths.iter().sum::<f32>() <= wide);
+}

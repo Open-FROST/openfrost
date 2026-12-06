@@ -125,41 +125,34 @@ impl Table {
         self.columns.iter().map(|c| f64::from(c.width)).sum()
     }
 
-    fn all_min_widths_f64(&self) -> f64 {
-        (0..self.columns.len())
-            .map(|idx| self.column_min_width(idx))
-            .sum()
-    }
-
     fn all_floors_f64(&self) -> f64 {
         self.columns.len() as f64 * f64::from(MIN_COLUMN_WIDTH)
-    }
-
-    fn mins_fit(&self) -> bool {
-        self.size.w > 0.0 && f64::from(self.size.w) >= self.all_min_widths_f64()
     }
 
     pub(super) fn floors_fit(&self) -> bool {
         self.size.w > 0.0 && f64::from(self.size.w) >= self.all_floors_f64()
     }
 
-    fn later_reserve_f64(&self, col: usize) -> f64 {
-        if self.mins_fit() {
-            self.later_min_width_f64(col)
-        } else {
-            (self.columns.len() - 1 - col) as f64 * f64::from(MIN_COLUMN_WIDTH)
+    /// `column_floor_and_reserve` gives `col` its smallest width and reserves space for the later
+    /// columns.
+    fn column_floor_and_reserve(&self, col: usize) -> (f64, f64) {
+        let configured = (self.column_min_width(col), self.later_min_width_f64(col));
+        // Earlier columns can sit below their minimums after a narrow layout. The configured
+        // minimums apply only when they fit right of this column's left edge.
+        if self.column_left_f64(col) + configured.0 + configured.1 <= f64::from(self.size.w) {
+            return configured;
         }
+        let later = (self.columns.len() - 1 - col) as f64;
+        (
+            f64::from(MIN_COLUMN_WIDTH),
+            later * f64::from(MIN_COLUMN_WIDTH),
+        )
     }
 
     pub(super) fn clamp_column_width(&self, col: usize, candidate: f64) -> f32 {
-        let min_w = if self.mins_fit() {
-            self.column_min_width(col)
-        } else {
-            f64::from(MIN_COLUMN_WIDTH)
-        };
+        let (min_w, later) = self.column_floor_and_reserve(col);
         let max_w = if self.floors_fit() {
             let left_x = self.column_left_f64(col);
-            let later = self.later_reserve_f64(col);
             // Reserve space for later columns so every edge stays inside while floors fit.
             let table_limit = (f64::from(self.size.w) - left_x - later).max(min_w);
             f64::from(MAX_COLUMN_WIDTH).min(table_limit)
