@@ -220,3 +220,25 @@ fn wrap_never_starts_a_line_with_a_combining_mark() {
         assert_eq!(wrap(&font, "W\u{301}", em, w_width / 2.0), ["W\u{301}"]);
     }
 }
+
+#[test]
+fn extreme_and_invalid_sizes_keep_positions_and_widths_finite() {
+    for (name, bytes) in [("Regular", REGULAR), ("SemiBold", SEMIBOLD)] {
+        let font = Font::parse(bytes).unwrap();
+        for px in [f32::MAX, f32::INFINITY, f32::NAN, -BODY] {
+            let line = layout_line(&font, "WWWWW", px);
+            assert!(
+                line.width.is_finite(),
+                "{name} width at {px} is {}",
+                line.width
+            );
+            assert!(
+                line.glyphs.iter().all(|glyph| glyph.x.is_finite()),
+                "{name} glyphs at {px}: {:?}",
+                line.glyphs
+            );
+            let _ = ellipsize(&font, "WWWWW", px, 100.0);
+            let _ = wrap(&font, "WWWWW", px, 100.0);
+        }
+    }
+}

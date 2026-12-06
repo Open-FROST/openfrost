@@ -10,6 +10,10 @@
 use crate::parse::{Font, GlyphId};
 
 const ELLIPSIS: char = '…';
+/// Above this size every glyph exceeds the glyph cache's 2048 px side cap, so nothing draws.
+/// With at most 65,535 units per glyph at 16 units per em, positions stay finite for any text
+/// that fits in memory.
+const MAX_LAYOUT_PX: f32 = 16384.0;
 
 /// `PositionedGlyph` is one glyph of a laid-out line.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,9 +62,13 @@ pub(crate) struct Pen<'f, 'a> {
 
 impl<'f, 'a> Pen<'f, 'a> {
     pub(crate) fn new(font: &'f Font<'a>, px: f32) -> Pen<'f, 'a> {
+        let scale = match (f32::MIN_POSITIVE..=MAX_LAYOUT_PX).contains(&px) {
+            true => font.scale(px),
+            false => 0.0,
+        };
         Pen {
             font,
-            scale: font.scale(px),
+            scale,
             previous: None,
             base: None,
             x: 0.0,
@@ -110,8 +118,10 @@ fn fits(width: f32, limit: f32) -> bool {
 /// `layout_line` places every character of `text` on one line at `px` pixels to the em. A
 /// zero-advance glyph with ink after a base glyph centres its ink over the base's advance box,
 /// without kerning or moving the pen. That mark becomes the previous glyph, so a mark between two
-/// letters blocks their pair kerning. `layout_line` shows text in character order without
-/// filtering, so untrusted text goes through [`display_safe`](crate::display_safe) first.
+/// letters blocks their pair kerning. A size outside `f32::MIN_POSITIVE..=16384.0` lays out with
+/// a scale of zero, so positions and the width stay finite. `layout_line` shows text in character
+/// order without filtering, so untrusted text goes through [`display_safe`](crate::display_safe)
+/// first.
 pub fn layout_line(font: &Font, text: &str, px: f32) -> Line {
     let mut pen = Pen::new(font, px);
     let glyphs = text.char_indices().map(|(index, c)| {
@@ -125,11 +135,12 @@ pub fn layout_line(font: &Font, text: &str, px: f32) -> Line {
     }
 }
 
-/// `ellipsize` gives `text` unchanged when it fits `max_width` pixels. Otherwise it gives the
-/// longest start of the text that fits with "…" after it, where the start doesn't end in a
-/// space. It gives an empty string when even "…" is too wide. It reads the text only up to the
-/// first character that takes the line past the width, so in a font whose kerning can shrink a
-/// line, a text that would fit again later still gets cut. The text it gives always fits.
+/// `ellipsize` gives `text` unchanged when `text` fits `max_width` pixels. Otherwise it gives the
+/// longest prefix that fits with "…" after the prefix and doesn't end in a space. It gives an
+/// empty string when even "…" exceeds the width. It stops reading at the first character that
+/// pushes the line past the width. Later negative kerning therefore never brings an overflowing
+/// text back within the limit. A size outside `f32::MIN_POSITIVE..=16384.0` lays out with a scale
+/// of zero. The returned text always fits.
 pub fn ellipsize(font: &Font, text: &str, px: f32, max_width: f32) -> String {
     let mut pen = Pen::new(font, px);
     let mut cut = None;
@@ -156,7 +167,8 @@ pub fn ellipsize(font: &Font, text: &str, px: f32, max_width: f32) -> String {
 /// and a line never starts or ends with a space. Empty paragraphs produce empty lines. `wrap`
 /// splits an overflowing word at the first overflowing prefix, and keeps at least one character
 /// per fragment even when that character exceeds `width`. `wrap` never starts a new line before a
-/// zero-advance glyph, so a mark stays on its base's line.
+/// zero-advance glyph, so a mark stays on its base's line. A size outside
+/// `f32::MIN_POSITIVE..=16384.0` lays out with a scale of zero.
 pub fn wrap(font: &Font, text: &str, px: f32, width: f32) -> Vec<String> {
     let start = Pen::new(font, px);
     let mut wrapper = Wrapper {
