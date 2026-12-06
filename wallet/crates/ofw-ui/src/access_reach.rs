@@ -1,28 +1,24 @@
-//! This module plans the seal of a build. One walk from every secure field and every secure
-//! contest finds each node the seal hides.
+//! This module plans the seal of a build. One walk from every secure field finds each node the
+//! seal hides. It also tells when the seal would take a node the snapshot can't lose.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access::{A11yNode, Role};
-use crate::access_contest::Contests;
 use crate::access_id::NodeId;
 use crate::access_relations::ancestors;
-use crate::access_shell::{published_root, shell_ids};
+use crate::access_state::States;
 
 /// `seal_plan` returns the ids of the nodes the seal hides. `nodes` must carry their final ids,
 /// roles and relations, with each relation resolved to a live id.
 ///
 /// The seal hides the nodes below each secure field and the nodes it owns, and the nodes below
 /// and owned by those in turn. A walk never enters an ancestor of its start, and never follows
-/// an `owns` entry that names the owner's own ancestor. The seal names nodes by id, so it can't
-/// tell the nodes in a contest apart. A contest is therefore secure when a walk reaches one of its
-/// nodes, or names one in `owns`. Each node of a secure contest leaves with what it reaches. A
-/// shell in a secure contest adds only itself, so the reach never starts from a shell.
+/// an `owns` entry that names the owner's own ancestor.
 ///
 /// The walks share one visited set, so each node is walked once. A walk that runs back into its
-/// own start or above it is an ownership cycle. The plan then walks again from each start alone,
+/// own start or above it is an ownership cycle. The plan then walks again from each field alone,
 /// which keeps the result exact.
-pub(crate) fn seal_plan(nodes: &[A11yNode], contests: &Contests) -> BTreeSet<NodeId> {
+pub(crate) fn seal_plan(nodes: &[A11yNode]) -> BTreeSet<NodeId> {
     let fields: Vec<NodeId> = nodes
         .iter()
         .filter(|n| n.role == Role::SecureTextField)
@@ -32,15 +28,31 @@ pub(crate) fn seal_plan(nodes: &[A11yNode], contests: &Contests) -> BTreeSet<Nod
         return BTreeSet::new();
     }
     let index = seal_index(nodes);
-    let shells = shell_ids(nodes, published_root(nodes));
-    let pending = contests.final_ids(nodes);
     let mut reach = Reach::new(&index, true);
-    reach.settle(&fields, pending.clone(), &shells);
+    reach.walk_all(&fields);
     if reach.looped {
         reach = Reach::new(&index, false);
-        reach.settle(&fields, pending, &shells);
+        reach.walk_all(&fields);
     }
     reach.hidden
+}
+
+/// `seal_takes_a_keeper` reports whether `sealed` holds the root a build publishes itself or a
+/// modal node. The snapshot can't lose either, so such a build locks the window.
+pub(crate) fn seal_takes_a_keeper(nodes: &[A11yNode], sealed: &BTreeSet<NodeId>) -> bool {
+    let root = published_root(nodes);
+    let keeper = |n: &&A11yNode| n.states.contains(States::MODAL) || Some(n.id) == root;
+    nodes.iter().filter(keeper).any(|n| sealed.contains(&n.id))
+}
+
+/// `published_root` returns the root a build publishes itself: its only top-level node, when that
+/// node is a window.
+pub(crate) fn published_root(nodes: &[A11yNode]) -> Option<NodeId> {
+    let mut top = nodes.iter().filter(|n| n.parent.is_none());
+    match (top.next(), top.next()) {
+        (Some(only), None) if only.role == Role::Window => Some(only.id),
+        _ => None,
+    }
 }
 
 /// `seal_index` indexes `nodes` by id for the seal.
@@ -57,8 +69,6 @@ struct Reach<'i, 'n> {
     shared: bool,
     /// These are the nodes some walk visited, its start included.
     reached: BTreeSet<NodeId>,
-    /// These are the ids a visited node owns, its own ancestors included.
-    named: BTreeSet<NodeId>,
     /// These are the nodes the seal hides.
     hidden: BTreeSet<NodeId>,
     /// This flag tells that a walk ran back into its own start or above it.
@@ -71,40 +81,15 @@ impl<'i, 'n> Reach<'i, 'n> {
             index,
             shared,
             reached: BTreeSet::new(),
-            named: BTreeSet::new(),
             hidden: BTreeSet::new(),
             looped: false,
         }
     }
 
-    /// `settle` walks from each of `fields`, then from each node of every contest a walk touches,
-    /// until no walk touches another contest.
-    fn settle(
-        &mut self,
-        fields: &[NodeId],
-        mut pending: Vec<Vec<NodeId>>,
-        shells: &BTreeSet<NodeId>,
-    ) {
+    /// `walk_all` walks from each of `fields`.
+    fn walk_all(&mut self, fields: &[NodeId]) {
         for &field in fields {
             self.walk(field);
-        }
-        loop {
-            let touched = |ids: &Vec<NodeId>| {
-                ids.iter()
-                    .any(|id| self.reached.contains(id) || self.named.contains(id))
-            };
-            let (hit, rest): (Vec<_>, Vec<_>) = pending.into_iter().partition(touched);
-            if hit.is_empty() {
-                return;
-            }
-            for id in hit.into_iter().flatten() {
-                // Each node of a secure contest leaves, but a shell's own contest hides only it.
-                self.hidden.insert(id);
-                if !shells.contains(&id) {
-                    self.walk(id);
-                }
-            }
-            pending = rest;
         }
     }
 
@@ -125,7 +110,6 @@ impl<'i, 'n> Reach<'i, 'n> {
         // The stack holds only nodes in the tree, so a missing id never ends the walk.
         let mut stack: Vec<&A11yNode> = self.index.get(&start).copied().into_iter().collect();
         while let Some(node) = stack.pop() {
-            self.named.extend(node.relations.owns.iter().copied());
             for next in steps(self.index, node) {
                 if next == start || above.contains(&next) {
                     self.looped = true;

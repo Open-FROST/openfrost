@@ -63,11 +63,11 @@ fn index_builds(role: Role) -> usize {
 }
 
 #[test]
-fn a_secure_field_without_a_contest_is_indexed_once_for_the_seal() {
+fn a_secure_field_is_indexed_once_for_the_seal() {
     assert_eq!(index_builds(Role::SecureTextField), 1);
 }
 
 #[test]
-fn a_tree_without_a_secure_field_or_a_contest_builds_no_index_for_the_seal() {
+fn a_tree_without_a_secure_field_builds_no_index_for_the_seal() {
     assert_eq!(index_builds(Role::Button), 0);
 }

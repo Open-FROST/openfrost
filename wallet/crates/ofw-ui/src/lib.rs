@@ -12,7 +12,6 @@
 mod access;
 mod access_action;
 mod access_builder;
-mod access_contest;
 mod access_diff;
 mod access_diff_text;
 mod access_id;
@@ -22,7 +21,6 @@ mod access_meta;
 mod access_reach;
 mod access_relations;
 mod access_role;
-mod access_shell;
 mod access_state;
 mod access_text;
 mod access_tree;

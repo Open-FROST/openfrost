@@ -17,12 +17,14 @@ pub(crate) struct TaggedEffect {
 
 /// `SecureView` records what one published snapshot says about secure input. `focus` tells
 /// whether a secure field held focus. `widgets` holds the ids that tie a widget to a secure field
-/// or to a node the seal removed: each publisher's raw id and its live alias, the node's own raw
-/// and live ids, and the raw id and live alias of each widget whose focus stop is such a node.
+/// or to a node the seal removed: each publisher's raw id and its live id, the node's own raw and
+/// live ids, and the raw id and live id of each widget whose focus stop is such a node. `locked`
+/// tells that the publish was locked, which counts every widget as secure.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SecureView {
     pub(crate) focus: bool,
     pub(crate) widgets: BTreeSet<NodeId>,
+    pub(crate) locked: bool,
 }
 
 pub(crate) fn is_secure_node(snapshot: &A11ySnapshot, id: NodeId) -> bool {
@@ -66,9 +68,9 @@ pub(crate) fn is_secure_focus(snapshot: &A11ySnapshot) -> bool {
 }
 
 /// `filter_clipboard_effects` drops every clipboard write produced during an event or update when
-/// a secure field held focus at its start or its end. It also drops the write when a widget on the
-/// emitter chain was secure in either snapshot. It then resolves `ShowMenu` openers against
-/// `id_map`.
+/// a secure field held focus at its start or its end, or when either snapshot was locked. It also
+/// drops the write when a widget on the emitter chain was secure in either snapshot. It then
+/// resolves `ShowMenu` openers against `id_map`.
 pub(crate) fn filter_clipboard_effects(
     tagged: Vec<TaggedEffect>,
     id_map: &NodeIdMap,
@@ -83,11 +85,15 @@ pub(crate) fn filter_clipboard_effects(
 }
 
 /// `allows_effect` checks each raw widget id on the chain against the secure ids of both
-/// publishes. Those hold each secure widget's raw id and live alias, and each secure or sealed
-/// node's raw and live ids. No alias, even one retired during the update, hides a secure emitter.
+/// publishes. Those hold each secure widget's raw id and live id, and each secure or sealed node's
+/// raw and live ids. No id, even one retired during the update, hides a secure emitter. A locked
+/// publish lets no clipboard write pass.
 fn allows_effect(item: &TaggedEffect, before: &SecureView, after: &SecureView) -> bool {
     if !matches!(item.effect, AppEffect::Clipboard(_)) {
         return true;
+    }
+    if before.locked || after.locked {
+        return false;
     }
     let secure = |id: &NodeId| before.widgets.contains(id) || after.widgets.contains(id);
     !before.focus && !after.focus && !item.stack.iter().any(secure)
@@ -148,12 +154,14 @@ fn add_stop_owners(
 
 /// `scrub_text_events` keeps a pending text or composition event only while its node is published
 /// as a plain text node. A field that turned secure, or left the tree and may return as a secure
-/// field under an alias, loses the text its events carried. Caret and selection events carry
-/// only offsets and stay.
-pub(crate) fn scrub_text_events(events: &mut Vec<A11yEvent>, next: &A11ySnapshot) {
+/// field under another id, loses the text its events carried. A locked snapshot keeps no text
+/// event. Caret and selection events carry only offsets and stay.
+pub(crate) fn scrub_text_events(events: &mut Vec<A11yEvent>, next: &A11ySnapshot, locked: bool) {
     let plain = |id: NodeId| {
-        next.node(id)
-            .is_some_and(|n| n.role != Role::SecureTextField)
+        !locked
+            && next
+                .node(id)
+                .is_some_and(|n| n.role != Role::SecureTextField)
     };
     events.retain(|ev| match ev {
         A11yEvent::TextChanged { id, .. }

@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access::{A11yBuilder, A11yNode, A11ySnapshot, NodeId, NodeIdMap, Role, States};
 use crate::access_builder::{FinishedBuild, Publication};
+use crate::access_reach::published_root;
 use crate::access_relations::{ancestors, is_descendant_or_owned, owned_subtree};
-use crate::access_shell::published_root;
 use crate::app_seal::seal_secure_fields;
 use crate::app_secure::secure_widgets;
 use crate::geometry::{Point, Rect, Size};
@@ -21,6 +21,8 @@ pub(crate) struct BuildRecord {
     pub(crate) secure_widgets: BTreeSet<NodeId>,
     /// This list records which widget published each node of the snapshot.
     pub(crate) publications: Vec<Publication>,
+    /// This flag tells that the build was ambiguous, so the snapshot is locked.
+    pub(crate) locked: bool,
 }
 
 impl BuildRecord {
@@ -35,7 +37,8 @@ impl BuildRecord {
     }
 }
 
-/// `build_raw_snapshot` builds the next snapshot without focus, and the record of its build.
+/// `build_raw_snapshot` builds the next snapshot without focus, and the record of its build. An
+/// ambiguous build gives a locked snapshot.
 pub(crate) fn build_raw_snapshot(
     root: &dyn Widget,
     id_map: &mut NodeIdMap,
@@ -49,15 +52,50 @@ pub(crate) fn build_raw_snapshot(
         mut nodes,
         publications,
         sealed,
+        ambiguous,
     } = builder.finish();
+    if ambiguous {
+        return locked_snapshot(id_map, title, size, revision);
+    }
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
-    let secure_nodes = normalize_snapshot_nodes(&mut nodes, &sealed, root_id);
+    let secure_nodes = normalize_snapshot_nodes(&mut nodes, &sealed);
     let secure_widgets = secure_widgets(root, &publications, id_map, &secure_nodes);
     let record = BuildRecord {
         secure_widgets,
         publications,
+        locked: false,
     };
     (unfocused(revision, root_id, nodes), record)
+}
+
+/// `locked_snapshot` builds the snapshot of an ambiguous build. It holds only the synthetic
+/// window root, named `title`, with no children and no actions. Its record counts every widget as
+/// secure.
+fn locked_snapshot(
+    id_map: &mut NodeIdMap,
+    title: &str,
+    size: Size,
+    revision: u64,
+) -> (A11ySnapshot, BuildRecord) {
+    let id = id_map.window_root_id(&BTreeSet::new());
+    let record = BuildRecord {
+        locked: true,
+        ..BuildRecord::default()
+    };
+    (
+        unfocused(revision, id, vec![window(id, title, size)]),
+        record,
+    )
+}
+
+/// `window` builds a window root under `id` that covers `size`.
+fn window(id: NodeId, title: &str, size: Size) -> A11yNode {
+    A11yNode::new(
+        id,
+        Role::Window,
+        title,
+        Rect::from_origin_size(Point::ZERO, size),
+    )
 }
 
 /// `unfocused` builds a snapshot of `nodes` under `root` without focus or events.
@@ -75,10 +113,9 @@ fn unfocused(revision: u64, root: NodeId, nodes: Vec<A11yNode>) -> A11ySnapshot 
 fn normalize_snapshot_nodes(
     nodes: &mut Vec<A11yNode>,
     sealed: &BTreeSet<NodeId>,
-    root: NodeId,
 ) -> BTreeSet<NodeId> {
     prune_relations(nodes);
-    let secure_nodes = seal_secure_fields(nodes, sealed, root);
+    let secure_nodes = seal_secure_fields(nodes, sealed);
     expose_focus_actions(nodes);
     apply_modal_isolation(nodes);
     strip_blocked_actions(nodes);
@@ -101,8 +138,7 @@ fn ensure_window_root(
         .collect();
     let used: BTreeSet<NodeId> = nodes.iter().map(|node| node.id).collect();
     let win_id = id_map.window_root_id(&used);
-    let bounds = Rect::from_origin_size(Point::ZERO, size);
-    let mut window = A11yNode::new(win_id, Role::Window, title, bounds);
+    let mut window = window(win_id, title, size);
     window.children = top;
     for node in nodes.iter_mut().filter(|node| node.parent.is_none()) {
         node.parent = Some(win_id);

@@ -128,9 +128,9 @@ impl App {
     }
 
     /// `deliver_to` sends `ev` only to `id`'s widget when `id` is present, enabled, accessible
-    /// and inside any open modal.
+    /// and inside any open modal. It refuses while the window is locked.
     pub fn deliver_to(&mut self, id: NodeId, ev: Event) -> (Handled, Vec<AppEffect>) {
-        if !can_deliver_to(&self.snapshot, id) {
+        if self.is_locked() || !can_deliver_to(&self.snapshot, id) {
             return (Handled::No, Vec::new());
         }
         let prev_focus = self.focus.current();
@@ -155,7 +155,12 @@ impl App {
         (handled, cx.into_outcome())
     }
 
+    /// `dispatch_input` routes `ev` to the widgets. While the window is locked, no event reaches a
+    /// widget. The app still handles a window event itself after this call.
     fn dispatch_input(&mut self, ev: &Event) -> (Handled, EventOutcome) {
+        if self.is_locked() {
+            return (Handled::No, EventOutcome::default());
+        }
         let active_capture = self.pointer_capture.filter(|c| c.live).map(|c| c.target);
         let modal = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map);
         let mut cx = EventCx::new(
@@ -221,13 +226,17 @@ impl App {
         std::mem::take(&mut self.snapshot.events)
     }
 
-    /// `perform_a11y` dispatches an accessibility action through the widget command path.
+    /// `perform_a11y` dispatches an accessibility action through the widget command path. It
+    /// refuses while the window is locked.
     pub fn perform_a11y(
         &mut self,
         id: NodeId,
         action: A11yAction,
         value: Option<A11yValue>,
     ) -> (A11yResult, Vec<AppEffect>) {
+        if self.is_locked() {
+            return (A11yResult::Unsupported, Vec::new());
+        }
         if let Some(blocked) = check_a11y_gate(&self.snapshot, id, &action) {
             return (blocked, Vec::new());
         }

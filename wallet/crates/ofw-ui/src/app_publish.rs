@@ -244,7 +244,7 @@ impl App {
         let mut pending = std::mem::take(&mut self.snapshot.events);
         pending.extend(diff.events);
         // A password shown as plain text and then hidden must not keep its typed text queued.
-        scrub_text_events(&mut pending, &next);
+        scrub_text_events(&mut pending, &next, self.build.locked);
         next.events = pending;
         self.snapshot = next;
     }

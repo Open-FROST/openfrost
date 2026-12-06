@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 
 use crate::access::A11yNode;
-use crate::access_contest::Contests;
 use crate::access_id::{A11yKey, NodeId, NodeIdMap};
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
@@ -38,8 +37,8 @@ pub struct A11yBuilder<'a> {
     added: Vec<Added>,
     /// This map holds each id the build assigned, with the index of its node in `nodes`.
     assigned: BTreeMap<NodeId, usize>,
-    /// This record holds each id that more than one node resolved to, with those nodes.
-    contests: Contests,
+    /// This flag tells that the build gave one id to two nodes.
+    ambiguous: bool,
     parent_stack: Vec<NodeId>,
     origin: Point,
     clip_stack: Vec<Rect>,
@@ -55,7 +54,7 @@ impl<'a> A11yBuilder<'a> {
             publications: Vec::new(),
             added: Vec::new(),
             assigned: BTreeMap::new(),
-            contests: Contests::default(),
+            ambiguous: false,
             parent_stack: Vec::new(),
             origin: Point::ZERO,
             clip_stack: Vec::new(),
@@ -126,14 +125,12 @@ impl<'a> A11yBuilder<'a> {
 
     /// `add_leaf` inserts a semantic leaf node attached to the current parent. The builder sets the
     /// node's id, parent and children, whatever the node carried. Each node in a build gets its own
-    /// id. When the build already assigned the id this node resolves to, the first node keeps the
-    /// id and this node gets a fresh one. A relation names a node by its id, so it can't tell the
-    /// nodes of such a contest apart. A contest is secure when one of its nodes is a secure field,
-    /// or when the seal reaches one of its ids from a secure field or from another secure contest.
-    /// Every node of a secure contest leaves the published tree, with the nodes below it and the
-    /// nodes it owns. The snapshot root and a modal node stay instead, as a hollow shell, and a
-    /// shell's own contest hides nothing below it. No node owns a contested id once the contests
-    /// are decided. Roles and relations are read when the build ends, after every `node_mut` call.
+    /// id. When the build already assigned the id this node resolves to, this node gets a fresh id
+    /// and the build turns ambiguous. A relation, a focus stop and a widget id name a node by its
+    /// id, so they can't tell such nodes apart. The app therefore publishes no node of an
+    /// ambiguous build and locks the window until a build is not ambiguous. Two widgets on one key
+    /// always lock it, so the bug shows at once. Roles and relations are read when the build ends,
+    /// after every `node_mut` call.
     pub fn add_leaf(&mut self, mut node: A11yNode) -> NodeId {
         let given = node.id;
         let id = self.assign_id(given);
@@ -185,28 +182,27 @@ impl<'a> A11yBuilder<'a> {
     }
 
     /// `assign_id` gives the next node its id. When the build already assigned `given`, or the id
-    /// it resolves to now, the node gets a fresh id and the id map stays as it was. Only a node
-    /// that passes this check resolves `given` for the build, which can move an alias. The id that
-    /// resolve returns gets the same check, so no two nodes of a build ever share an id.
+    /// it resolves to now, the node is a duplicate and the id map stays as it was. Only a node
+    /// that passes this check resolves `given` for the build, which can give a key a live id. The
+    /// id that resolve returns gets the same check, so no two nodes of a build ever share an id.
     fn assign_id(&mut self, given: NodeId) -> NodeId {
         let held = [given, self.id_map.resolve_live(given)];
-        let held = held.into_iter().find(|id| self.assigned.contains_key(id));
-        let id = match held {
-            Some(held) => self.contest(held),
-            None => match self.id_map.resolve_for_build(given) {
-                id if self.assigned.contains_key(&id) => self.contest(id),
+        let id = if held.iter().any(|id| self.assigned.contains_key(id)) {
+            self.duplicate()
+        } else {
+            match self.id_map.resolve_for_build(given) {
+                id if self.assigned.contains_key(&id) => self.duplicate(),
                 id => id,
-            },
+            }
         };
         self.assigned.insert(id, self.nodes.len());
         id
     }
 
-    /// `contest` records that the next node asked for `held`, which the build already assigned,
-    /// and returns the fresh id the node gets instead.
-    fn contest(&mut self, held: NodeId) -> NodeId {
-        self.contests
-            .record(held, self.assigned[&held], self.nodes.len());
+    /// `duplicate` marks the build ambiguous and returns a fresh id for the duplicate node, so the
+    /// build stays a valid tree.
+    fn duplicate(&mut self) -> NodeId {
+        self.ambiguous = true;
         NodeId::next()
     }
 }

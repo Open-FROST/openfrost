@@ -12,6 +12,7 @@ use crate::render::Fonts;
 use crate::theme::Theme;
 use crate::widget::Widget;
 
+#[derive(Default)]
 pub(crate) struct EventOutcome {
     pub(crate) effects: Vec<TaggedEffect>,
     pub(crate) a11y_events: Vec<A11yEvent>,

@@ -2,9 +2,11 @@
 //! each released id the map still knows, resolves to that id. A cached widget and a second
 //! widget on its key therefore always meet on one id, however often the key hides.
 
+mod lock_support;
 mod owner_support;
 mod publisher_support;
 
+use lock_support::{assert_input_dropped, assert_locked};
 use ofw_ui::{A11yKey, App, AppEffect, Event, Handled, NodeId, NodeIdMap, Role, Theme};
 use owner_support::{boxed_owner, column};
 use publisher_support::{
@@ -60,12 +62,11 @@ fn two_hides(cycle: Cycle) -> (App, NodeId, NodeId, Shared<Vec<AppEffect>>, Vec<
     (app, stop, id, queued, fx)
 }
 
-/// `live_owner` returns the id of the owner's node, the only group in the tree, or `owner` when
-/// the tree holds no group.
-fn live_owner(app: &App, owner: NodeId) -> NodeId {
+/// `live_owner` returns the id of the owner's node, the only group in the tree.
+fn live_owner(app: &App) -> NodeId {
     let snap = app.a11y_snapshot();
     let group = snap.nodes.iter().find(|n| n.role == Role::Group);
-    group.map_or(owner, |n| n.id)
+    group.expect("the owner's node").id
 }
 
 #[test]
@@ -74,13 +75,13 @@ fn widget_on_a_key_hidden_twice_cannot_take_the_owners_stop() {
         for release in [false, true] {
             let (mut app, stop, owner, _, fx) = two_hides(Cycle { rederive, release });
             assert!(!writes_clipboard(&fx), "the owner's queued write passed");
+            // The cached field and the plain field meet on the key's live id, so the window locks.
+            assert_locked(&app);
             assert!(
                 !app.set_focus(Some(stop)).0,
                 "the owner's stop took plain focus"
             );
-            assert!(!writes_clipboard(&app.handle(Event::Text("h".into()))));
-            let (_, fx) = app.deliver_to(live_owner(&app, owner), Event::MenuCommand(1));
-            assert!(!writes_clipboard(&fx), "the owner wrote through deliver_to");
+            assert_input_dropped(&mut app, &[owner, stop]);
         }
     }
 }
@@ -100,7 +101,7 @@ fn owner_whose_child_rebuilds_through_a_key_hidden_twice_cannot_write() {
     }
     queue_secret(&queued);
     assert!(!writes_clipboard(&app.update_root(|_, _| ())));
-    let (handled, fx) = app.deliver_to(live_owner(&app, id), Event::MenuCommand(1));
+    let (handled, fx) = app.deliver_to(live_owner(&app), Event::MenuCommand(1));
     assert_eq!(handled, Handled::Yes);
     assert!(!writes_clipboard(&fx));
 }

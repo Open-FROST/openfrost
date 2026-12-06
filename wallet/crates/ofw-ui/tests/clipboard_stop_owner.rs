@@ -1,10 +1,12 @@
 //! These tests verify that a widget whose focus stop is a secure field stays secure when a child
-//! publishes that field. Keys for the stop go to the widget that declares it. A sibling that reuses
-//! the alias a cached stop moved onto changes no stop's id.
+//! publishes that field. Keys for the stop go to the widget that declares it. A sibling that takes
+//! the live id of a cached stop's key locks the window.
 
+mod lock_support;
 mod owner_support;
 mod publisher_support;
 
+use lock_support::{assert_input_dropped, assert_locked};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yKey, A11yResult, A11yValue, App, AppEffect, Column, Event,
     EventCx, Handled, Key, LayoutCx, Mods, NodeId, NodeIdMap, PaintCx, Role, Size, Theme, Widget,
@@ -107,7 +109,7 @@ fn owner_of_a_secure_stop_its_child_publishes_cannot_write_through_deliver_to() 
 }
 
 #[test]
-fn owner_of_a_stop_whose_alias_a_sibling_reuses_cannot_write() {
+fn owner_of_a_stop_whose_key_a_sibling_builds_on_cannot_write() {
     let key = A11yKey::widget("pw");
     let mut id_map = NodeIdMap::new();
     let stop = id_map.id_for_key(key.clone());
@@ -123,8 +125,10 @@ fn owner_of_a_stop_whose_alias_a_sibling_reuses_cannot_write() {
             child: field(Slot::Id(stop)),
         })
     };
-    let (app, fx) = realias(Some(&key), id_map, owner);
-    assert_owner_blocked(app, &fx);
+    let (mut app, fx) = realias(Some(&key), id_map, owner);
+    assert!(!writes_clipboard(&fx));
+    assert_locked(&app);
+    assert_input_dropped(&mut app, &[id, stop]);
 }
 
 /// `assert_owner_blocked` checks that `fx` and a write the owner makes through `deliver_to` carry
@@ -177,15 +181,17 @@ fn widget_on_a_retired_keys_new_id_cannot_take_the_owners_stop() {
     });
     queue_secret(&queued);
     let fx = app.set_root(column(quiet, vec![owner(stop), second]));
+    assert!(!writes_clipboard(&fx));
+    assert_locked(&app);
     assert!(
         !app.set_focus(Some(stop)).0,
         "the owner's stop took plain focus"
     );
-    assert_owner_blocked(app, &fx);
+    assert_input_dropped(&mut app, &[id, stop]);
 }
 
 #[test]
-fn cached_field_whose_alias_a_sibling_reuses_keeps_its_focus_stop() {
+fn cached_field_and_a_sibling_on_its_key_lock_the_window() {
     let key = A11yKey::widget("pw");
     let mut id_map = NodeIdMap::new();
     let raw = id_map.id_for_key(key.clone());
@@ -196,16 +202,12 @@ fn cached_field_whose_alias_a_sibling_reuses_keeps_its_focus_stop() {
         })
     };
     let (mut app, _) = realias(Some(&key), id_map, cached);
-    let alias = app.id_for_key(key);
-    assert_ne!(alias, raw);
-
+    assert_locked(&app);
     let _ = app.handle(Event::Key {
         key: Key::Tab,
         mods: Mods::NONE,
         down: true,
     });
-    assert_eq!(app.focus(), Some(alias), "Tab skipped the cached field");
-    assert!(app.set_focus(None).0);
-    assert!(app.set_focus(Some(raw)).0);
-    assert_eq!(app.focus(), Some(alias));
+    assert_eq!(app.focus(), None, "Tab reached a widget");
+    assert!(!app.set_focus(Some(raw)).0, "the cached field took focus");
 }

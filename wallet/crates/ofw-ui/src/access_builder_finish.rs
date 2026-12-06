@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{A11yBuilder, Publication};
 use crate::access::{A11yNode, Role};
 use crate::access_id::NodeId;
-use crate::access_reach::seal_plan;
+use crate::access_reach::{seal_plan, seal_takes_a_keeper};
 
 /// `FinishedBuild` is what a build hands the snapshot.
 pub(crate) struct FinishedBuild {
@@ -16,6 +16,9 @@ pub(crate) struct FinishedBuild {
     pub(crate) publications: Vec<Publication>,
     /// These are the ids of the nodes the seal hides, as [`seal_plan`] finds them.
     pub(crate) sealed: BTreeSet<NodeId>,
+    /// This flag tells that the build is ambiguous: it gave one id to two nodes, or its seal
+    /// would take the root it publishes or a modal node. The app then locks the window.
+    pub(crate) ambiguous: bool,
 }
 
 /// `Added` records what `add_leaf` gave a node, and every `owns` entry the node had during the
@@ -62,8 +65,7 @@ impl A11yBuilder<'_> {
     /// assigned, and its relations name live ids. A node added as a secure field gets that role
     /// back, and each node gets back every `owns` entry it had during the build. Each node's
     /// children are the nodes attached to it, in the order they were added. A widget therefore
-    /// can't change the tree's shape, and every publication names its node's final id. Once the
-    /// secure contests are decided, no node owns a contested id.
+    /// can't change the tree's shape, and every publication names its node's final id.
     pub(crate) fn finish(mut self) -> FinishedBuild {
         let mut children = self.children_by_parent();
         let id_map = &*self.id_map;
@@ -74,13 +76,13 @@ impl A11yBuilder<'_> {
             node.children = children.remove(&publication.live).unwrap_or_default();
             node.relations.remap(|id| id_map.resolve_live(id));
         }
-        // The secure contests are decided first, so they still see the owns that named them.
-        let sealed = seal_plan(&self.nodes, &self.contests);
-        self.contests.drop_owned(&mut self.nodes);
+        let sealed = seal_plan(&self.nodes);
+        let ambiguous = self.ambiguous || seal_takes_a_keeper(&self.nodes, &sealed);
         FinishedBuild {
             nodes: self.nodes,
             publications: self.publications,
             sealed,
+            ambiguous,
         }
     }
 
