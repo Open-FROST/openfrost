@@ -41,21 +41,21 @@ impl App {
             &mut out.a11y_events,
             &mut widget_focus,
         );
-        self.note_cursor_effects(&out.effects);
+        let prev_cursor = self.cursor;
+        let widget_cursor = self.take_widget_cursor(&mut out.effects);
         let started_capture = matches!(out.pointer_capture, Some(Some(_)));
         self.apply_post_event(ev, out);
         self.settle_capture();
-        let change = Change {
+        if self.publish(Change {
             explicit: std::mem::take(&mut out.a11y_events),
             focus_request: out.focus_request.or(widget_focus),
             ime_commit: matches!(ev, Event::ImeCommit(_)),
             started_capture,
             prev_focus: Some(prev_focus),
-        };
-        if self.publish(change) {
+        }) {
             push_redraw(&mut out.effects);
         }
-        self.flush_cursor_reset(&mut out.effects);
+        self.resolve_event_cursor(ev, prev_cursor, widget_cursor, &mut out.effects);
     }
 
     pub(super) fn sync_tree(&mut self) -> Vec<AppEffect> {

@@ -49,12 +49,17 @@ and draw nothing.
   without an accessibility node gets the same points. A capture that starts on a press ends at the
   release of the same button. A capture that starts on another event, such as a move, ends at the
   release of the earliest button still held. With no button held, it ends at the next release. If
-  the widget leaves the tree, even for one layout, the rest of the drag reaches no widget. When the
-  window loses focus, keyboard focus moves away from the stop active at capture time, a modal
-  blocks the capturing widget or the root changes, `App` ends the capture, forgets held buttons on
-  window blur and emits `SetCursor(Default)` when a non-default cursor was set. The widget gets no
-  release. `EventCx::has_pointer_capture` reports whether a widget still holds the capture, so a
-  drag ends when focus loss, a modal or a resize clears the capture.
+  the widget leaves the tree, even for one layout, the rest of the drag reaches no widget. When a
+  capture ends on a matching-button release, an explicit release, window blur, keyboard focus
+  moving away from the capture's focus stop, a modal blocking the widget or a root change, `App`
+  forgets held buttons on window blur and emits `SetCursor(Default)` when a non-default cursor was
+  set. On window blur, modal block, focus move or root change, the widget gets no release.
+  `EventCx::has_pointer_capture` reports whether a widget still holds the capture, so a drag ends
+  when focus loss, a modal or a resize clears the capture.
+- `App` resolves the cursor on every `Event::MouseMove`. Widgets that want a hover cursor set that
+  cursor on each move. When no widget sets a cursor during a move outside a live capture and the
+  current cursor isn't `Default`, `App` emits `SetCursor(Default)`. `App` emits `SetCursor` only
+  when the resolved cursor differs from the current cursor, so repeated moves never flicker.
 
 ## Layout
 
@@ -206,7 +211,8 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
 - `App::render` clears the canvas, paints the widget tree and draws the active focus indicator on
   top of the frame.
 - `App::set_root` and `App::update_root` lay out and publish the rebuilt tree, and return the
-  effects its widgets queued. `App::handle` and `App::perform_a11y` return effects the same way.
+  effects its widgets queued. `App::handle`, `App::perform_a11y` and `App::set_focus` return
+  effects the same way.
 
 ## Widgets
 
@@ -253,8 +259,8 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   at the right edge while keyboard navigation and `Option+Left` or `Option+Right` still reach and
   resize every column. Column offsets accumulate in `f64`, so extreme widths stay finite. A drag
   ends on release or whenever `App` drops the pointer capture, a table holding a capture without an
-  active drag releases the capture on its next pointer event and hover moves emit cursor changes
-  without caching.
+  active drag releases the capture on its next pointer event and hover moves set the desired header
+  cursor on each move while `App` deduplicates and resets the cursor on leave.
 - **Keyboard and scroll.** The header row is a `Tab` stop before the body, and `Table::with_id`
   derives the header row identifier from the table identifier so rebuilds with the same identifier
   keep header focus. `focus_stops` leaves out the body when the body height is zero and leaves out
@@ -309,9 +315,10 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   rebuilt trees. Unit tests in `viewport.rs` and `access_id_tests.rs` cover viewport clamping and
   the released-key bookkeeping.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
-- `tests/pointer_capture.rs` covers how a capture ends, at the release of its own button or the
-  held button of a drag, at an explicit release, when the window loses focus or when a resize
-  drops its widget.
+- `tests/pointer_capture.rs` and `tests/cursor_reset.rs` cover how a capture ends, at the release
+  of its own button or the held button of a drag, at an explicit release, when the window loses
+  focus or when a resize drops its widget, together with cursor resets after `set_focus`, release
+  outside a capturing widget and hover exit onto a sibling.
 - `tests/table.rs`, `tests/table_selection.rs`, `tests/table_revision.rs`, `tests/table_visual.rs`,
   `tests/table_focus.rs`, `tests/table_resize.rs` and `tests/table_resize_bounds.rs` cover
   10,000-row virtualization, hostile text isolation, key-based selection, revision-cached O(1)

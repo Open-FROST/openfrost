@@ -36,17 +36,13 @@ impl Table {
                 mods,
                 down: true,
             } => self.on_key_down(cx, key, mods),
-            Event::FocusWindow(false) => self.on_window_blur(cx),
+            Event::FocusWindow(false) => self.on_window_blur(),
             _ => Handled::No,
         }
     }
 
-    fn on_window_blur(&mut self, cx: &mut EventCx) -> Handled {
-        let dragging = self.resize_drag.take().is_some();
-        let owned = std::mem::take(&mut self.owns_cursor);
-        if dragging || owned {
-            cx.set_cursor(Cursor::Default);
-        }
+    fn on_window_blur(&mut self) -> Handled {
+        self.resize_drag = None;
         Handled::No
     }
 
@@ -84,10 +80,8 @@ impl Table {
         let holding = cx.has_pointer_capture(self.id);
         if self.resize_drag.is_some() && !holding {
             self.resize_drag = None;
-            self.owns_cursor = false;
         } else if self.resize_drag.is_none() && holding {
             cx.release_pointer();
-            cx.set_cursor(Cursor::Default);
         }
     }
 
@@ -96,12 +90,13 @@ impl Table {
             let delta = f64::from(at.x) - f64::from(drag.start_x);
             let candidate = f64::from(drag.start_width) + delta;
             let _ = self.set_column_width(drag.col, candidate);
-            self.apply_cursor(cx, Cursor::ResizeCol);
+            cx.set_cursor(Cursor::ResizeCol);
             cx.request_redraw();
             return Handled::Yes;
         }
-        let cursor = self.desired_header_cursor(at);
-        self.apply_cursor(cx, cursor);
+        if let Some(cursor) = self.desired_header_cursor(at) {
+            cx.set_cursor(cursor);
+        }
         Handled::No
     }
 
@@ -176,7 +171,7 @@ impl Table {
                 start_width: self.columns[col].width,
             });
             cx.capture_pointer(self.id);
-            self.apply_cursor(cx, Cursor::ResizeCol);
+            cx.set_cursor(Cursor::ResizeCol);
             return Handled::Yes;
         }
         if let Some(col) = self.hit_header_column(at.x) {
@@ -190,8 +185,6 @@ impl Table {
     fn on_left_up(&mut self, cx: &mut EventCx) -> Handled {
         if self.resize_drag.take().is_some() {
             cx.release_pointer();
-            self.owns_cursor = false;
-            cx.set_cursor(Cursor::Default);
             cx.request_redraw();
             return Handled::Yes;
         }
@@ -217,27 +210,17 @@ impl Table {
         Handled::No
     }
 
-    fn apply_cursor(&mut self, cx: &mut EventCx, cursor: Cursor) {
-        if cursor != Cursor::Default {
-            self.owns_cursor = true;
-            cx.set_cursor(cursor);
-        } else if std::mem::take(&mut self.owns_cursor) {
-            cx.set_cursor(Cursor::Default);
-        }
-    }
-
-    fn desired_header_cursor(&self, at: Point) -> Cursor {
+    fn desired_header_cursor(&self, at: Point) -> Option<Cursor> {
         let header = Rect::new(0.0, 0.0, self.size.w, self.header_height.min(self.size.h));
         if !header.contains(at) {
-            return Cursor::Default;
+            return None;
         }
         if self.hit_resize_edge(at).is_some() {
-            return Cursor::ResizeCol;
+            return Some(Cursor::ResizeCol);
         }
-        match self.hit_header_column(at.x) {
-            Some(col) if self.columns[col].sortable => Cursor::Pointer,
-            _ => Cursor::Default,
-        }
+        self.hit_header_column(at.x)
+            .filter(|&col| self.columns[col].sortable)
+            .map(|_| Cursor::Pointer)
     }
 
     fn hit_body_row(&self, y: f32) -> Option<usize> {

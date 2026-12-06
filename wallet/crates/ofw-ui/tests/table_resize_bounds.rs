@@ -107,9 +107,11 @@ fn sibling_focus_then_window_blur_resets_cursor() {
 
     let edge = Point::new(DATE_WIDTH, 12.0);
     app.handle(mouse_down(edge, MouseButton::Left, Mods::NONE));
-    assert!(app.set_focus(Some(btn_id)));
+    let (changed, focus_fx) = app.set_focus(Some(btn_id));
+    assert!(changed);
+    assert!(focus_fx.contains(&AppEffect::SetCursor(Cursor::Default)));
     let blur = app.handle(Event::FocusWindow(false));
-    assert!(blur.contains(&AppEffect::SetCursor(Cursor::Default)));
+    assert!(!blur.contains(&AppEffect::SetCursor(Cursor::Default)));
 }
 
 #[test]

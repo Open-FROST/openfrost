@@ -15,16 +15,27 @@ impl App {
             // The release goes to another window, so the capture ends here with no release.
             self.drop_live_capture();
             self.pointer_capture = None;
+            if self.cursor != Cursor::Default {
+                self.pending_cursor_reset = true;
+            }
         } else if let Some(capture) = out.pointer_capture {
+            if capture.is_none() {
+                self.drop_live_capture();
+            }
             self.pointer_capture = capture.map(|c| c.started_by(ev, &self.held_buttons));
         } else if let Event::MouseUp { button, .. } = *ev {
             if self.pointer_capture.is_some_and(|c| c.ends_at(button)) {
+                self.drop_live_capture();
                 self.pointer_capture = None;
             }
         }
         if out.needs_layout {
             self.layout_tree();
         }
+    }
+
+    pub(super) fn has_live_capture(&self) -> bool {
+        self.pointer_capture.is_some_and(|c| c.live)
     }
 
     /// `settle_capture` stops a capture's delivery once its widget left the tree.
@@ -68,6 +79,41 @@ impl App {
         let cur_focus = self.focus.current();
         if cur_focus != capture.focus_stop || cur_focus != prev_focus {
             self.drop_live_capture();
+        }
+    }
+
+    pub(super) fn take_widget_cursor(&mut self, effects: &mut Vec<AppEffect>) -> Option<Cursor> {
+        let mut chosen = None;
+        effects.retain(|fx| match *fx {
+            AppEffect::SetCursor(cursor) => {
+                chosen = Some(cursor);
+                false
+            }
+            _ => true,
+        });
+        if let Some(cursor) = chosen {
+            self.cursor = cursor;
+            self.pending_cursor_reset = false;
+        }
+        chosen
+    }
+
+    pub(super) fn resolve_event_cursor(
+        &mut self,
+        ev: &Event,
+        prev_cursor: Cursor,
+        widget_cursor: Option<Cursor>,
+        effects: &mut Vec<AppEffect>,
+    ) {
+        let reset = std::mem::take(&mut self.pending_cursor_reset)
+            || (matches!(ev, Event::MouseMove { .. })
+                && widget_cursor.is_none()
+                && !self.has_live_capture());
+        if reset {
+            self.cursor = Cursor::Default;
+        }
+        if self.cursor != prev_cursor {
+            effects.push(AppEffect::SetCursor(self.cursor));
         }
     }
 

@@ -18,6 +18,25 @@ fn pixel_at(canvas: &ofw_raster::Canvas, x: f32, y: f32) -> u32 {
     canvas.pixel(x as u32, y as u32)
 }
 
+fn assert_row_visible_after_sort(app: &ofw_ui::App, tbl: &Rc<RefCell<Table>>, row: usize) {
+    let (hh, rh, sy) = (
+        tbl.borrow().header_height(),
+        tbl.borrow().row_height(),
+        tbl.borrow().scroll_offset(),
+    );
+    let top = f64::from(hh) + row as f64 * f64::from(rh) - sy;
+    let bottom = top + f64::from(rh);
+    assert!(
+        top >= f64::from(hh) && bottom <= f64::from(VIEWPORT.h),
+        "row {row} [{top}, {bottom}] outside [{hh}, {}]",
+        VIEWPORT.h
+    );
+    let snap = app.a11y_snapshot();
+    let node = row_node_at(&snap, row);
+    let clip = node.clip.expect("body clip");
+    assert!(node.bounds.y >= clip.y && node.bounds.bottom() <= clip.bottom());
+}
+
 #[test]
 fn sort_moving_active_row_to_end_scrolls_it_into_view() {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
@@ -36,23 +55,7 @@ fn sort_moving_active_row_to_end_scrolls_it_into_view() {
 
     click_header(&mut app, 40.0);
     assert_eq!(tbl.borrow().selected(), vec![19]);
-
-    let (hh, rh, sy) = (
-        tbl.borrow().header_height(),
-        tbl.borrow().row_height(),
-        tbl.borrow().scroll_offset(),
-    );
-    let top = f64::from(hh) + 19.0 * f64::from(rh) - sy;
-    let bottom = top + f64::from(rh);
-    assert!(
-        top >= f64::from(hh) && bottom <= f64::from(VIEWPORT.h),
-        "row 19 [{top}, {bottom}] outside [{hh}, {}]",
-        VIEWPORT.h
-    );
-    let snap = app.a11y_snapshot();
-    let r19 = row_node_at(&snap, 19);
-    let clip = r19.clip.expect("body clip");
-    assert!(r19.bounds.y >= clip.y && r19.bounds.bottom() <= clip.bottom());
+    assert_row_visible_after_sort(&app, &tbl, 19);
 }
 
 #[test]
@@ -141,6 +144,18 @@ fn focused_table_paints_focus_mark_on_unselected_active_row() {
     assert_eq!(pixel_at(canvas, 40.0, row1_top + 2.0), WHITE);
 }
 
+fn count_check_navy_pixels(canvas: &ofw_raster::Canvas, hh: f32, rh: f32) -> usize {
+    let mut check_navy = 0usize;
+    for y in (hh + 3.0) as u32..(hh + rh - 3.0) as u32 {
+        for x in 4..16 {
+            if canvas.pixel(x, y) == NAVY {
+                check_navy += 1;
+            }
+        }
+    }
+    check_navy
+}
+
 #[test]
 fn selected_row_paints_glacier_fill_navy_border_and_navy_check_mark() {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
@@ -156,24 +171,14 @@ fn selected_row_paints_glacier_fill_navy_border_and_navy_check_mark() {
         MouseButton::Left,
         Mods::NONE,
     ));
-    app.set_focus(None);
+    let _ = app.set_focus(None);
     assert_eq!(tbl.borrow().selected(), vec![0]);
 
     let canvas = app.render();
     assert_eq!(pixel_at(canvas, 40.0, hh), NAVY);
     assert_eq!(pixel_at(canvas, 40.0, hh + 1.0), NAVY);
     assert_eq!(pixel_at(canvas, 40.0, hh + rh * 0.5), GLACIER);
-
-    let y_start = (hh + 3.0) as u32;
-    let y_end = (hh + rh - 3.0) as u32;
-    let mut check_navy = 0usize;
-    for y in y_start..y_end {
-        for x in 4..16 {
-            if canvas.pixel(x, y) == NAVY {
-                check_navy += 1;
-            }
-        }
-    }
+    let check_navy = count_check_navy_pixels(canvas, hh, rh);
     assert!(
         check_navy >= 8,
         "expected navy check mark pixels in leading slot, found {check_navy}"

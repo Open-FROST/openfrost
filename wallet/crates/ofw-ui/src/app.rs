@@ -14,7 +14,7 @@ use crate::access::{
     A11yAction, A11yEvent, A11yKey, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
 };
 use crate::app_a11y::check_a11y_gate;
-use crate::app_dispatch::route_event;
+use crate::app_dispatch::{push_redraw, route_event};
 use crate::event::{AppEffect, Cursor, Event, MouseButton};
 use crate::focus::{collect_focus_order, modal_reach, paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
@@ -197,19 +197,24 @@ impl App {
         self.focus.current()
     }
 
-    /// `set_focus` moves focus to `target` when valid, returning true when focus changed.
-    pub fn set_focus(&mut self, target: Option<NodeId>) -> bool {
+    /// `set_focus` moves focus to `target` when valid, returning whether focus changed together
+    /// with any effects produced by the focus change.
+    #[must_use = "the platform applies any effects produced by the focus change"]
+    pub fn set_focus(&mut self, target: Option<NodeId>) -> (bool, Vec<AppEffect>) {
         let prev_focus = self.focus.current();
         let resolved = target.map(|id| self.id_map.resolve_live(id));
         let order = collect_focus_order(self.root.as_ref(), Some(&self.snapshot), &self.id_map);
         let changed = self.focus.set(resolved, &order);
+        let mut effects = Vec::new();
         if changed {
             let _ = self.publish(Change {
                 prev_focus: Some(prev_focus),
                 ..Change::default()
             });
+            self.flush_cursor_reset(&mut effects);
+            push_redraw(&mut effects);
         }
-        changed
+        (changed, effects)
     }
 
     /// `release_destroyed_a11y` notifies the identifier map that the bridge released `ids`. A
