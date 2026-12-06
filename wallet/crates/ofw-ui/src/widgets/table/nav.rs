@@ -9,7 +9,7 @@ impl Table {
         if cx.is_focused(self.header_row_id) {
             return self.on_header_key_down(cx, key, mods);
         }
-        if !cx.is_focused(self.id) {
+        if !cx.is_focused(self.id) || self.active_status().is_some() {
             return Handled::No;
         }
         if is_context_menu_shortcut(key, mods) {

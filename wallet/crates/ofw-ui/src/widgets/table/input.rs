@@ -110,32 +110,43 @@ impl Table {
             return Handled::No;
         }
         if at.y < self.header_height {
-            let target = if self.columns.is_empty() {
-                self.id
-            } else {
-                self.header_row_id
-            };
+            let target = self.header_focus_target();
             cx.request_focus(Some(target));
             return self.on_header_press(cx, at);
         }
+        if self.active_status().is_some() {
+            return Handled::No;
+        }
         cx.request_focus(Some(self.id));
         if let Some(row) = self.hit_body_row(at.y) {
-            if mods.shift {
-                self.extend_selection_to(row, mods.cmd);
-            } else if mods.cmd {
-                self.toggle_row_selection(row);
-            } else {
-                self.select_only(row);
-            }
-            self.scroll_row_into_view(row);
+            self.apply_row_click(row, mods);
             cx.request_redraw();
         }
         Handled::Yes
     }
 
+    fn header_focus_target(&self) -> crate::access::NodeId {
+        if self.columns.is_empty() {
+            self.id
+        } else {
+            self.header_row_id
+        }
+    }
+
+    fn apply_row_click(&mut self, row: usize, mods: Mods) {
+        if mods.shift {
+            self.extend_selection_to(row, mods.cmd);
+        } else if mods.cmd {
+            self.toggle_row_selection(row);
+        } else {
+            self.select_only(row);
+        }
+        self.scroll_row_into_view(row);
+    }
+
     fn on_right_down(&mut self, cx: &mut EventCx, at: Point) -> Handled {
         let bounds = Rect::from_origin_size(Point::ZERO, self.size);
-        if !bounds.contains(at) || at.y < self.header_height {
+        if !bounds.contains(at) || at.y < self.header_height || self.active_status().is_some() {
             return Handled::No;
         }
         cx.request_focus(Some(self.id));
@@ -188,7 +199,7 @@ impl Table {
 
     fn on_scroll(&mut self, cx: &mut EventCx, at: Point, dy: f32) -> Handled {
         let bounds = Rect::from_origin_size(Point::ZERO, self.size);
-        if !bounds.contains(at) || !dy.is_finite() {
+        if !bounds.contains(at) || !dy.is_finite() || self.active_status().is_some() {
             return Handled::No;
         }
         let next =

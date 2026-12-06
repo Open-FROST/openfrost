@@ -253,6 +253,9 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   keys, `PageUp`, saturating `PageDown`, `Home` and `End` move or extend the selection. `Enter`
   activates the active row, and `Menu` or `Shift+F10` opens the context menu. Wheel scroll returns
   `Handled::No` when the scroll offset stays unchanged, so an enclosing scroller receives the event.
+  While a status message or empty-table message hides the body rows, body keys, body clicks,
+  right-clicks, body scroll and row accessibility actions do nothing and return `Handled::No` or
+  `Unsupported`, while header sorting and resizing stay active.
 - **Accessibility.** `Table::build_a11y` sanitizes the table name and publishes logical counts,
   table and header sort directions, `Cell` header links, `SetInfo`, `active_descendant` and durable
   row ids. Duplicate row keys emit only the first row node so every snapshot validates, and each
@@ -299,7 +302,8 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   `tests/table_focus.rs` and `tests/table_resize.rs` cover 10,000-row virtualization, hostile text
   isolation, key-based selection, revision-cached O(1) reconciliation, active-row visibility, focus
   and check marks, empty-size focus stops, persistent header focus and bounded cancelable resizing. `tests/table_keyboard.rs`, `tests/table_a11y.rs`,
-  `tests/table_a11y_actions.rs`, `tests/table_scroll.rs` and `tests/table_scroll_keep.rs` cover
-  header Tab navigation, keyboard sorting and resizing, `ScrollToRow`, row and root accessibility
-  actions, row toggling, status rows, saturating `PageDown`, wheel-scroll preservation, `f64`
-  precision at extreme row counts and scroll bubbling.
+  `tests/table_a11y_actions.rs`, `tests/table_status.rs`, `tests/table_scroll.rs` and
+  `tests/table_scroll_keep.rs` cover header Tab navigation, keyboard sorting and resizing,
+  `ScrollToRow`, row and root accessibility actions, row toggling, status rows and status command
+  disabling, saturating `PageDown`, wheel-scroll preservation, `f64` precision at extreme row
+  counts and scroll bubbling.

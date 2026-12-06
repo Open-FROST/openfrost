@@ -113,6 +113,9 @@ impl Table {
     }
 
     fn perform_row_a11y(&mut self, row: usize, action: A11yAction) -> A11yResult {
+        if self.active_status().is_some() {
+            return A11yResult::Unsupported;
+        }
         match action {
             A11yAction::ScrollTo => {
                 self.set_active_and_anchor(row);
