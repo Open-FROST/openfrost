@@ -3,8 +3,9 @@
 //!
 //! Layout maps each character to one glyph and doesn't shape text, so a script that needs
 //! shaping shows each character separately. A glyph with zero advance and ink centres its ink
-//! over the advance box of the last glyph with a nonzero advance. That mark takes no kerning and
-//! leaves the pen in place.
+//! over the advance box of the last glyph with a nonzero advance. That mark takes no kerning,
+//! leaves the pen in place, and becomes the previous glyph. A mark between two letters therefore
+//! blocks their pair kerning.
 
 use crate::parse::{Font, GlyphId};
 
@@ -108,7 +109,8 @@ fn fits(width: f32, limit: f32) -> bool {
 
 /// `layout_line` places every character of `text` on one line at `px` pixels to the em. A
 /// zero-advance glyph with ink after a base glyph centres its ink over the base's advance box,
-/// without kerning or moving the pen. `layout_line` shows text in character order without
+/// without kerning or moving the pen. That mark becomes the previous glyph, so a mark between two
+/// letters blocks their pair kerning. `layout_line` shows text in character order without
 /// filtering, so untrusted text goes through [`display_safe`](crate::display_safe) first.
 pub fn layout_line(font: &Font, text: &str, px: f32) -> Line {
     let mut pen = Pen::new(font, px);
@@ -151,9 +153,10 @@ pub fn ellipsize(font: &Font, text: &str, px: f32, max_width: f32) -> String {
 
 /// `wrap` breaks `text` into lines no wider than `width` pixels. It breaks lines at spaces, and
 /// inside a word only when the word is wider than a whole line. Each newline starts a new line,
-/// and a line never starts or ends with a space. Empty paragraphs produce empty lines.
-/// A word that does not fit is split at the first overflowing prefix, keeping at least one
-/// character per fragment even when that character exceeds `width`.
+/// and a line never starts or ends with a space. Empty paragraphs produce empty lines. `wrap`
+/// splits an overflowing word at the first overflowing prefix, and keeps at least one character
+/// per fragment even when that character exceeds `width`. `wrap` never starts a new line before a
+/// zero-advance glyph, so a mark stays on its base's line.
 pub fn wrap(font: &Font, text: &str, px: f32, width: f32) -> Vec<String> {
     let start = Pen::new(font, px);
     let mut wrapper = Wrapper {

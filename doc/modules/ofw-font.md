@@ -100,8 +100,10 @@ license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two 
   the current lookup.
 - Inter has no `kern` table, and both `kern` features in GPOS name lookups 1, 2 and 3, well within
   the parser's limits. Those three lookups hold five pair subtables, with lookup 1 behind an
-  extension. Each subtable sets value format 1 to `0x0004` and value format 2 to `0`, so ignoring
-  the second glyph's value record loses no adjustment.
+  extension. Inter's kern lookups set only the mark filtering flag (`0x0010`), which the parser
+  ignores. A mark between two letters blocks their pair kerning, because the mark becomes the
+  previous glyph. Each subtable sets value format 1 to `0x0004` and value format 2 to `0`, so
+  ignoring the second glyph's value record loses no adjustment.
 - The crate draws no contextual alternates. CoreText applies Inter's `calt` feature, which swaps
   glyphs such as `:` and `(` before a capital, and the pair `->`. CoreText draws every other pair
   of printable ASCII characters with the default glyphs, and gives each such pair the same kerning
@@ -141,40 +143,47 @@ license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two 
 - When a glyph has zero advance and ink after a base glyph, layout centres the mark's ink over the
   base's advance box. Layout reads the ink bounds from the `glyf` header and `hmtx` bearing,
   without decoding an outline or allocating memory. The mark takes no kerning, leaves the pen in
-  place, and becomes the previous glyph. A zero-advance glyph without ink, or one before any base
-  glyph, stays at the pen. `display_safe` keeps only marks that draw at most half an em wide in
-  Inter. Each kept mark centres over its base, so its ink reaches at most a quarter em from the
-  middle of its base.
+  place, and becomes the previous glyph. A mark between two letters therefore blocks their pair
+  kerning. A zero-advance glyph without ink, or one before any base glyph, stays at the pen. Each
+  kept zero-advance mark centres over its base, so its ink reaches at most a quarter em from the
+  base's middle. U+0323 has its own advance in Inter, so it draws beside its base. A kept mark can
+  touch the mark on a neighbouring narrow letter, like Inter's own `ï`. Each kept mark's ink stays
+  within 1/16 em of the line box and within 1/8 em of a narrow base's edges.
 - `ellipsize` reads the text only up to the first character that takes the line past the width.
   It measures the exact text that it returns, including the kerning against "…", so the text
   always fits. The text before "…" never ends in a space. It gives an empty string when even "…"
   is too wide, and a width that isn't a number fits nothing.
 - `wrap` breaks lines at spaces, and inside a word only when the word is wider than a line. Each
   newline starts a new line, and empty paragraphs produce empty lines. `wrap` splits a word that
-  doesn't fit at the first prefix that overflows. Each fragment keeps at least one character,
-  even when that character exceeds the width. `wrap` measures whole words before it splits them,
-  so negative kerning can make a word fit even when an earlier prefix is too wide.
+  doesn't fit at the first prefix that overflows, and never starts a new line before a
+  zero-advance glyph. Each fragment keeps at least one character, even when that character exceeds
+  the width. `wrap` measures whole words before it splits them, so negative kerning can make a
+  word fit even when an earlier prefix is too wide.
 
 ## Untrusted text (`safe.rs`)
 
 - `display_safe` replaces every control character, every hidden or reordering character, U+0149
   and every private-use character with `◊`. Private-use characters have no agreed meaning, and a
   bundled font can draw them as marks with zero advance.
-- `display_safe` also replaces marks that strike through their base, span two characters, or draw
-  wider than half an em in Inter with `◊`. Those classes cover overlays (U+0334 to U+0338),
-  U+0356, and double diacritics (U+035C to U+0362, U+1DCB to U+1DCD, U+1DFC, U+1DFF). They also
-  cover combining marks for symbols (U+20D0 to U+20FF) and half marks (U+FE20 to U+FE2F), while
-  enclosing marks stay hidden.
-- A character keeps one combining mark from the remaining table of marks, and extra marks become
-  `◊`. A mark at the start of the text also becomes `◊`. The text then shows on one line in
-  character order. The tables follow
+- `display_safe` also replaces marks that cross a letter's body, leave the line box, span two
+  characters, or exceed half an em with `◊`. U+0313 and U+0315 draw through the middle of their
+  base in Inter, and U+0347 reaches more than 1/16 em below the line box. The remaining blocked
+  marks are overlays (U+0334 to U+0338), wide single marks (U+0356, U+1DCB, U+1DCC, U+1DFF), and
+  double diacritics (U+035C to U+0362, U+1DCD, U+1DFC). They also cover combining marks for
+  symbols (U+20D0 to U+20FF) and half marks (U+FE20 to U+FE2F).
+- A non-whitespace character takes at most one mark from the combining ranges, and extra marks
+  become `◊`. A blocked mark in those ranges also uses its character's one mark. A mark at the
+  start of the text or right after whitespace has no base character and becomes `◊`. The text then
+  shows on one line in character order. The tables follow
   [decision 23](../decisions.md#23-the-laptop-window-uses-glow-has-no-clipboard-and-marks-hidden-characters-with-a-lozenge)
   and add the private-use areas, U+0149, the blocked mark classes, U+2DE0 to U+2DFF and U+A69E to
   U+A69F.
 - An audit checks every mapped character in both bundled faces whose advance is under 1/16 em.
-  Inkless narrow glyphs become `◊`, and inked marks never lead or stack. The audit lays out each
-  kept mark after the letter i, and checks that the mark draws at most half an em wide and centres
-  over that letter.
+  Inkless narrow glyphs become `◊`, and inked marks never lead or stack. Each kept mark draws at
+  most half an em wide and stays within 1/16 em of the line box. Its ink never enters the body
+  band from 0.1 em to 0.4 em above the baseline. The audit lays out each kept mark after the
+  letter i. It checks that the mark centres over i and reaches at most 1/8 em past either edge of
+  i's advance box.
 - Inter lacks two characters of Latin-1 and Latin Extended-A, and `display_safe` shows both as
   `◊`. The soft hyphen (U+00AD) is a hidden character. Unicode deprecates U+0149 in favour of
   U+02BC followed by "n". One `◊` keeps one output character per input character, so the length
@@ -236,12 +245,12 @@ and the wallet's secure text field will draw through the same path.
 ## Tests
 
 - `tests/parse.rs` reads both bundled faces, pins their 2,937 glyphs and positive `.notdef`
-  advance, checks coverage, and pins CoreText kerning samples from all five pair subtables. It
+  advance, and checks coverage. It also pins kerning samples from all five pair subtables. It
   draws an O and checks its two contours. It checks that truncated and corrupted fonts never
-  panic.
+  panic, including mark layout.
 - `tests/common/mod.rs` builds tiny fonts byte by byte. `tests/tables.rs` uses these fonts to test
   cmap formats 4 and 12, the kern table and GPOS. `tests/glyphs.rs` uses them to test composites,
-  the TrueType curve rule and the limits on hostile glyphs.
+  shifted mark bearings, the TrueType curve rule and the limits on hostile glyphs.
 - `tests/layout.rs`, `tests/cache.rs` and `tests/safe.rs` cover layout, mark centring, recorded
   line widths in both faces, the cache and `display_safe`, including a 10,000-character hostile
   label.
