@@ -261,7 +261,7 @@ mod tests {
 
     fn assert_wiped_block(record: &[Wiped], expected_before: &[u8]) {
         assert_eq!(record.len(), 1, "one block was watched");
-        assert_eq!(record[0].before, expected_before);
+        assert_eq!(record[0].before(), expected_before);
         assert_eq!(
             record[0].after(),
             DropSnapshot {

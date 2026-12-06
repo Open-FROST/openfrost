@@ -9,12 +9,12 @@
 //! # Test hook
 //!
 //! The `drop-hook` feature is for tests only. It adds `Secret::record_on_drop` and the `watch`
-//! module, so the tests of another wallet crate can check that a `Secret` it keeps is wiped by the
-//! `Secret`'s own drop. The hook copies the buffer after the wipe, so the copy holds only zeros. A
-//! crate enables the feature in `[dev-dependencies]` only, and `wallet/check.sh` fails when a
-//! normal build has the feature. A build that asks for the feature by hand, such as one with
-//! `--all-features`, gets the hook too. The hook then leaks nothing, but a shipped build must not
-//! ask for the feature.
+//! module. Other wallet crates use those items in unit tests to verify that a `Secret`'s own drop
+//! wipes its buffer. The drop snapshot holds the buffer after the wipe, and dropping a snapshot
+//! wipes its own bytes. `watch` keeps a copy from before the drop in a `Secret`, only in unit
+//! tests. A crate enables the feature in `[dev-dependencies]` only, and `wallet/check.sh` fails
+//! when a normal build has the feature. A build that asks for the feature by hand, such as one
+//! with `--all-features`, includes the hook. A shipped build must never enable the feature.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -48,8 +48,9 @@ impl fmt::Display for CapacityError {
 
 impl std::error::Error for CapacityError {}
 
-/// `DropSnapshot` is a copy of a [`Secret`]'s backing buffer, made after the drop has wiped the
-/// buffer, for a test to check.
+/// `DropSnapshot` holds a copy of a [`Secret`]'s backing buffer, made after the drop has wiped the
+/// buffer. Dropping a `DropSnapshot` wipes `bytes` with [`wipe`], so a broken wipe leaves no
+/// observed bytes in freed memory.
 ///
 /// It exists in this crate's tests, and in a build with the `drop-hook` feature, which only tests
 /// enable.
@@ -60,6 +61,27 @@ pub struct DropSnapshot {
     pub len: usize,
     /// These are all the bytes of the backing buffer after the wipe.
     pub bytes: Vec<u8>,
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// This records the length and all-zero check observed when a `DropSnapshot` drops.
+    static SNAPSHOT_WIPE: std::cell::Cell<Option<(usize, bool)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(any(test, feature = "drop-hook"))]
+impl Drop for DropSnapshot {
+    fn drop(&mut self) {
+        wipe(&mut self.bytes);
+        #[cfg(test)]
+        SNAPSHOT_WIPE.with(|slot| {
+            slot.set(Some((
+                self.bytes.len(),
+                self.bytes.iter().all(|&byte| byte == 0),
+            )));
+        });
+    }
 }
 
 /// `DropHook` is where a [`Secret`]'s drop puts its [`DropSnapshot`], after the wipe and before
@@ -523,6 +545,21 @@ mod tests {
         assert_eq!(secret.capacity(), 4);
         assert!(secret.is_empty());
         assert_eq!(secret.backing_bytes(), &[0; 4]);
+    }
+
+    #[test]
+    fn dropping_a_drop_snapshot_wipes_its_bytes() {
+        const LEN: usize = 6;
+        let snapshot = DropSnapshot {
+            len: LEN,
+            bytes: vec![STALE; LEN],
+        };
+        super::SNAPSHOT_WIPE.with(|slot| slot.set(None));
+        drop(snapshot);
+        assert_eq!(
+            super::SNAPSHOT_WIPE.with(std::cell::Cell::get),
+            Some((LEN, true))
+        );
     }
 
     #[test]

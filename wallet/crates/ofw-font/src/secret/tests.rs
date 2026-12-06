@@ -14,7 +14,7 @@ fn font() -> Font<'static> {
 /// drop left every byte of the buffer zero.
 fn assert_wiped(record: &[Wiped], len: usize) {
     assert_eq!(record.len(), 1, "one buffer is wiped");
-    let before = &record[0].before;
+    let before = record[0].before();
     let after = record[0].after();
     assert_eq!((before.len(), after.bytes.len()), (len, len));
     assert!(before.iter().any(|&byte| byte != 0), "the run held glyphs");
@@ -42,7 +42,7 @@ fn a_refused_layout_wipes_the_glyphs_placed_before_the_refusal() {
     assert_eq!(refused, Err(SecretTextError::OutsideAlphabet));
     let record = watch::take();
     assert_wiped(&record, 7 * GLYPH + WIDTH);
-    assert_eq!(record[0].before[..GLYPH], [b'a' - FIRST, 0, 0, 0, 0]);
+    assert_eq!(record[0].before()[..GLYPH], [b'a' - FIRST, 0, 0, 0, 0]);
 }
 
 #[test]

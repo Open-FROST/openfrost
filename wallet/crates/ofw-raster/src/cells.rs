@@ -76,7 +76,7 @@ mod tests {
     /// `Secret`'s own drop left every byte of the buffer zero.
     fn assert_wiped(record: &[Wiped], len: usize) {
         assert_eq!(record.len(), 1, "one buffer is wiped");
-        let before = &record[0].before;
+        let before = record[0].before();
         let after = record[0].after();
         assert_eq!((before.len(), after.bytes.len()), (len, len));
         assert!(

@@ -51,8 +51,9 @@ hold. `ofw-codec` checks the base64 encoder block. `ofw-http` checks joined cred
 `Authorization` values and the request head. `ofw-raster` checks coverage buffers, and `ofw-font`
 checks glyph runs.
 
-- **Snapshot.** The drop wipes the buffer first, and then copies the whole backing slice into the
-  hook. A working wipe gives only zeros, so the hook copies no secret.
+- **Snapshot.** The drop wipes the buffer first, then saves the whole backing slice in a
+  `DropSnapshot`. Dropping a `DropSnapshot` wipes its bytes, so a broken wipe leaves nothing in
+  freed memory. Only in unit tests, `watch` keeps a copy from before the drop in a `Secret`.
 - **Scope.** A crate enables the feature in `[dev-dependencies]` only. The wallet's workspace
   uses resolver 2, so a normal build resolves its features apart from the features of
   dev-dependencies. `wallet/check.sh` checks feature names (`-f '{f}'`) over normal and build
@@ -60,10 +61,11 @@ checks glyph runs.
   features of `ofw-secret`. When `drop-hook` appears, the script prints the package names and
   fails.
 - **Builds.** A build that asks for the feature by hand, such as `cargo build --all-features` in
-  `wallet/`, gets the hook. The hook then copies only zeros, but a shipped build must not ask for
-  the feature. `check.sh` compiles the workspace with its default features first, so code that
-  depends on `drop-hook` outside tests fails to compile. `check.sh` then runs Clippy, the tests
-  and rustdoc with every feature, and those builds never ship.
+  `wallet/`, gets the hook. The drop snapshot holds the buffer after the wipe, and only unit tests
+  call `watch`. A shipped build must never enable the feature. `check.sh` compiles the workspace
+  with its default features first, so code that depends on `drop-hook` outside tests fails to
+  compile. `check.sh` then runs Clippy, the tests and rustdoc with every feature, and those builds
+  never ship.
 - **Workspaces.** The check covers the wallet's workspace only. Another workspace that takes a
   wallet crate by path skips dev-dependencies, so the feature stays off unless that manifest asks
   for the feature. The fuzz workspace asks for no feature. The signers' workspace needs the same
@@ -100,9 +102,10 @@ though never its bytes.
   buffer's address never moves on writes, on writes in place or after `clear`. They check that a
   zeroed buffer starts full and that zero-capacity buffers reject writes. Other unit tests check
   that overflowing writes leave the backing buffer intact and overflowing capacities report no byte
-  count.
-- Unit tests in `wallet/crates/ofw-secret/src/watch.rs` check that `watch` captures stored bytes
-  before drop and records an all-zero buffer after drop.
+  count. Another unit test checks that dropping a `DropSnapshot` wipes its bytes.
+- Unit tests in `wallet/crates/ofw-secret/src/watch.rs` check that `watch` keeps pre-drop bytes in
+  a `Secret` and records zeros after drop. They also check that dropping `Wiped` wipes its `Secret`
+  copy.
 - `compile_fail` doctests on `Secret` fail `cargo test` if `Secret` gains `Clone`, `Display` or
   `PartialEq`.
 - `wallet/crates/ofw-secret/tests/secret.rs` exercises the public API, including `from_bytes` on

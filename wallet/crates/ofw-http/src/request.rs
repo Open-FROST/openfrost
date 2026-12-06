@@ -286,31 +286,33 @@ mod tests {
     const OK_RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
 
     /// This stream checks during the first body write that the head's drop hook already ran.
-    struct BodyCheckStream {
+    struct BodyCheckStream<'a> {
         written: Vec<u8>,
         head_done: bool,
-        head_at_body: Option<(Vec<u8>, DropSnapshot)>,
+        expected_head: &'a [u8],
+        checked_at_body: bool,
         response: io::Cursor<&'static [u8]>,
     }
 
-    impl BodyCheckStream {
-        fn new() -> Self {
+    impl<'a> BodyCheckStream<'a> {
+        fn new(expected_head: &'a [u8]) -> Self {
             Self {
                 written: Vec::new(),
                 head_done: false,
-                head_at_body: None,
+                expected_head,
+                checked_at_body: false,
                 response: io::Cursor::new(OK_RESPONSE),
             }
         }
     }
 
-    impl Write for BodyCheckStream {
+    impl Write for BodyCheckStream<'_> {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            if self.head_done && self.head_at_body.is_none() {
+            if self.head_done && !self.checked_at_body {
                 let record = watch::take();
                 assert_eq!(record.len(), 1, "head drop was recorded before body write");
-                let after = record[0].after();
-                self.head_at_body = Some((record[0].before.clone(), after));
+                assert_wiped(&record[0], self.expected_head);
+                self.checked_at_body = true;
             }
             self.written.extend_from_slice(buf);
             if !self.head_done && self.written.ends_with(b"\r\n\r\n") {
@@ -324,7 +326,7 @@ mod tests {
         }
     }
 
-    impl Read for BodyCheckStream {
+    impl Read for BodyCheckStream<'_> {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
             self.response.read(buf)
         }
@@ -359,7 +361,7 @@ mod tests {
     }
 
     fn assert_wiped(wiped: &Wiped, expected_before: &[u8]) {
-        assert_eq!(wiped.before, expected_before);
+        assert_eq!(wiped.before(), expected_before);
         assert_eq!(
             wiped.after(),
             DropSnapshot {
@@ -453,27 +455,13 @@ mod tests {
     #[test]
     fn exchange_wipes_the_head_before_writing_the_body() {
         let request = authed_post();
-        let expected_head = request
-            .head_secret()
-            .expect("request is valid")
-            .as_bytes()
-            .to_vec();
-        let mut stream = BodyCheckStream::new();
+        let expected_head = request.head_secret().expect("request is valid");
+        let mut stream = BodyCheckStream::new(expected_head.as_bytes());
         watch::take();
         let response = exchange(&mut stream, &request, Limits::default()).expect("exchange works");
         assert_eq!(response.status, 200);
         assert_eq!(response.body, b"ok");
-        let (before, after) = stream
-            .head_at_body
-            .expect("body write checked the head's wipe");
-        assert_eq!(before, expected_head);
-        assert_eq!(
-            after,
-            DropSnapshot {
-                len: 0,
-                bytes: vec![0; expected_head.len()],
-            }
-        );
+        assert!(stream.checked_at_body, "body write checked the head's wipe");
         assert!(watch::take().is_empty());
     }
 
@@ -481,11 +469,7 @@ mod tests {
     fn a_failing_head_write_still_wipes_the_head() {
         const HEAD_BYTES_BEFORE_FAIL: usize = 16;
         let request = authed_post();
-        let expected_head = request
-            .head_secret()
-            .expect("request is valid")
-            .as_bytes()
-            .to_vec();
+        let expected_head = request.head_secret().expect("request is valid");
         let mut stream = FailingHeadStream {
             remaining: HEAD_BYTES_BEFORE_FAIL,
             written: 0,
@@ -498,6 +482,6 @@ mod tests {
         assert_eq!(stream.written, HEAD_BYTES_BEFORE_FAIL);
         let record = watch::take();
         assert_eq!(record.len(), 1);
-        assert_wiped(&record[0], &expected_head);
+        assert_wiped(&record[0], expected_head.as_bytes());
     }
 }
