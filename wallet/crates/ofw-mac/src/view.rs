@@ -5,7 +5,6 @@ use std::sync::OnceLock;
 
 use ofw_ui::{Cursor, Size};
 
-use crate::app;
 use crate::cg::{blit_frame, CGContextRef};
 use crate::events::cursor_selector_name;
 use crate::objc::{
@@ -16,6 +15,7 @@ use crate::objc_msg::{
     send_id_1_rect, send_init_tracking_area, send_rect_0, send_super_void_0, send_void_1_bool,
     send_void_1_id,
 };
+use crate::{app, text_input_mac, view_input};
 
 /// `NSTrackingMouseMoved | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect`.
 const TRACKING_OPTIONS: usize = 0x02 | 0x20 | 0x200;
@@ -94,6 +94,8 @@ fn view_class() -> Class {
         let cls = unsafe { objc_allocateClassPair(class(c"NSView"), c"OFWView".as_ptr(), 0) };
         assert!(!cls.is_null(), "OFWView class pair allocates");
         register_view_methods(cls);
+        view_input::register_pointer_methods(cls);
+        text_input_mac::register_text_input(cls);
         // SAFETY: All `OFWView` methods have been registered before finalizing the class pair.
         unsafe { objc_registerClassPair(cls) };
         cls as usize

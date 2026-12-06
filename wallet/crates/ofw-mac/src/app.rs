@@ -13,6 +13,7 @@ use crate::objc::{
     send_void_0, AutoreleasePool, Bool, Class, Id, OwnedObj, Sel, ENC_BOOL_1, YES,
 };
 use crate::objc_msg::{send_bool_0, send_bool_1_isize, send_void_1_bool, send_void_1_id};
+use crate::text_input::ImeState;
 use crate::{view, window};
 
 /// `NSApplicationActivationPolicyRegular` gives an unbundled binary a Dock icon and menu bar.
@@ -20,8 +21,9 @@ const ACTIVATION_POLICY_REGULAR: isize = 0;
 
 static APP_DELEGATE_CLASS: OnceLock<usize> = OnceLock::new();
 
-struct AppState {
-    app: App,
+pub(crate) struct AppState {
+    pub(crate) app: App,
+    pub(crate) ime: ImeState,
     view: Id,
     window: Id,
     cursor: Cursor,
@@ -87,6 +89,7 @@ fn install_window_state(mut app: App, title: &str, min_size: Size, app_delegate:
     STATE.with(|slot| {
         *slot.borrow_mut() = Some(AppState {
             app,
+            ime: ImeState::new(),
             view: view_ptr,
             window: window_ptr,
             cursor: Cursor::Default,
@@ -193,6 +196,16 @@ pub fn reapply_cursor() {
     if let Some(cursor) = cursor {
         view::apply_cursor(cursor);
     }
+}
+
+/// `with_state` borrows the main-thread [`AppState`] immutably for one short callback step.
+pub(crate) fn with_state<R>(f: impl FnOnce(&AppState) -> R) -> Option<R> {
+    STATE.with(|slot| slot.borrow().as_ref().map(f))
+}
+
+/// `with_state_mut` borrows the main-thread [`AppState`] mutably for one short callback step.
+pub(crate) fn with_state_mut<R>(f: impl FnOnce(&mut AppState) -> R) -> Option<R> {
+    STATE.with(|slot| slot.borrow_mut().as_mut().map(f))
 }
 
 /// `mark_window_closed` stops further event delivery after the native window closes.

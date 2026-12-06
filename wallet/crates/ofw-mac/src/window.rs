@@ -147,7 +147,10 @@ extern "C" fn on_window_did_become_key(_this: Id, _cmd: crate::objc::Sel, _notif
 }
 
 extern "C" fn on_window_did_resign_key(_this: Id, _cmd: crate::objc::Sel, _notif: Id) {
-    catch_panic((), || app::dispatch_event(Event::FocusWindow(false)));
+    catch_panic((), || {
+        crate::app_ime::discard_marked_text();
+        app::dispatch_event(Event::FocusWindow(false));
+    });
 }
 
 extern "C" fn on_window_will_close(_this: Id, _cmd: crate::objc::Sel, _notif: Id) {

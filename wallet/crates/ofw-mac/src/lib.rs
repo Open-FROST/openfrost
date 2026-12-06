@@ -12,9 +12,12 @@ use ofw_ui::{App, Size};
 
 pub mod events;
 mod keycodes;
+pub mod text_input;
 
 #[cfg(target_os = "macos")]
 mod app;
+#[cfg(target_os = "macos")]
+mod app_ime;
 #[cfg(target_os = "macos")]
 mod cg;
 #[cfg(target_os = "macos")]
@@ -22,7 +25,11 @@ mod objc;
 #[cfg(target_os = "macos")]
 mod objc_msg;
 #[cfg(target_os = "macos")]
+mod text_input_mac;
+#[cfg(target_os = "macos")]
 mod view;
+#[cfg(target_os = "macos")]
+mod view_input;
 #[cfg(target_os = "macos")]
 mod window;
 
