@@ -5,7 +5,9 @@ use std::fmt::{self, Write as _};
 use super::bytewords::push_minimal_upper;
 use super::cbor::encode_bytes;
 use super::fountain_encoder::{find_nominal_fragment_length, FountainEncoder, FountainPart};
-use super::{UrEncodeError, UrType, MAX_FRAGMENTS, MAX_PAYLOAD_LEN, MIN_FRAGMENT_LEN};
+use super::{
+    UrEncodeError, UrType, MAX_FRAGMENTS, MAX_FRAGMENT_LEN, MAX_PAYLOAD_LEN, MIN_FRAGMENT_LEN,
+};
 
 enum EncoderMode {
     Single(String),
@@ -29,6 +31,13 @@ impl fmt::Debug for UrEncoder {
     }
 }
 
+// Every part emitted at MAX_FRAGMENT_LEN (2,048) fits inside MAX_PART_LEN (4,296).
+// Single-part worst case uses "UR:" (3), "frost-envelope" (14), "/" (1) and minimal Bytewords over
+// 2,048 message bytes plus 4 CRC bytes, totaling 18 + 2 * 2,052 = 4,122 bytes.
+// Multipart worst case uses prefix "UR:frost-envelope/65535-1024/" (29 bytes) plus canonical CBOR
+// (1-byte array header, 3-byte seqNum up to 65,535, 3-byte seqLen up to 1,024, 5-byte messageLen
+// up to 65,541, 5-byte checksum, 3-byte data header and 2,048 data bytes = 2,068 bytes). Adding
+// the 4-byte Bytewords CRC gives 29 + 2 * 2,072 = 4,173 bytes, leaving 123 bytes below 4,296.
 impl UrEncoder {
     /// Builds a UR encoder for `payload` under `ur_type` with fragments up to `max_fragment_len`.
     ///
@@ -47,6 +56,9 @@ impl UrEncoder {
         }
         if max_fragment_len < MIN_FRAGMENT_LEN {
             return Err(UrEncodeError::FragmentTooShort);
+        }
+        if max_fragment_len > MAX_FRAGMENT_LEN {
+            return Err(UrEncodeError::FragmentTooLong);
         }
         let message = encode_bytes(payload);
         let mode = build_encoder_mode(ur_type.name(), &message, max_fragment_len)?;
@@ -86,6 +98,13 @@ impl UrEncoder {
                 let part = fountain.next_part();
                 encode_multipart_ur(self.ur_type.name(), &part)
             }
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_seq_num_for_test(&mut self, seq_num: u32) {
+        if let EncoderMode::Multi(fountain) = &mut self.mode {
+            fountain.set_seq_num_for_test(seq_num);
         }
     }
 }

@@ -16,7 +16,9 @@
 //! [`MAX_PAYLOAD_LEN`] caps payloads at 65,536 bytes to match the offline envelope protocol limit.
 //! [`MAX_FRAGMENTS`] caps multipart messages at 1,024 fragments so fixed bitsets track every part.
 //! [`MAX_PART_LEN`] caps scanned part text at 4,296 bytes, matching a version 40-L alphanumeric QR
-//! code. [`MIN_FRAGMENT_LEN`] keeps encoder fragments at 10 bytes or longer, matching `bc-ur`.
+//! code. [`MIN_FRAGMENT_LEN`] keeps encoder fragments at 10 bytes or longer, matching `bc-ur`,
+//! and [`MAX_FRAGMENT_LEN`] caps encoder fragments at 2,048 bytes so every emitted part fits
+//! [`MAX_PART_LEN`].
 //!
 //! # Validation
 //!
@@ -98,6 +100,10 @@ pub const MAX_PART_LEN: usize = 4_296;
 /// This is the shortest maximum fragment length the encoder accepts, matching the reference code.
 pub const MIN_FRAGMENT_LEN: usize = 10;
 
+/// This is the longest maximum fragment length the encoder accepts so every emitted UR part fits
+/// inside [`MAX_PART_LEN`].
+pub const MAX_FRAGMENT_LEN: usize = 2_048;
+
 /// Consecutive valid parts of one other multipart message required to switch mid-scan.
 pub const SWITCH_AFTER_PARTS: usize = 8;
 
@@ -133,6 +139,8 @@ pub enum UrEncodeError {
     TooLarge,
     /// The requested maximum fragment length is below [`MIN_FRAGMENT_LEN`].
     FragmentTooShort,
+    /// The requested maximum fragment length exceeds [`MAX_FRAGMENT_LEN`].
+    FragmentTooLong,
     /// Splitting the message at the requested fragment length exceeds [`MAX_FRAGMENTS`].
     TooManyFragments,
 }
@@ -143,6 +151,7 @@ impl fmt::Display for UrEncodeError {
             Self::Empty => f.write_str("payload can't be empty"),
             Self::TooLarge => f.write_str("payload exceeds the 65536-byte limit"),
             Self::FragmentTooShort => f.write_str("fragment length is below the 10-byte minimum"),
+            Self::FragmentTooLong => f.write_str("fragment length exceeds the 2048-byte limit"),
             Self::TooManyFragments => f.write_str("payload exceeds the 1024-fragment limit"),
         }
     }

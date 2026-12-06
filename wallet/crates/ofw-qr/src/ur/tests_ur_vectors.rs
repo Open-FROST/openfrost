@@ -219,3 +219,32 @@ fn test_ur_encoder_limits_and_restart_after_u16_max() {
     assert!(last.starts_with("UR:FROST-ENVELOPE/65535-3/"));
     assert!(enc.next_part().starts_with("UR:FROST-ENVELOPE/1-3/"));
 }
+
+#[test]
+fn test_max_fragment_len_fits_max_part_len_across_types_and_restart() {
+    use super::cbor::MAX_MESSAGE_LEN;
+    use super::encoder::encode_multipart_ur;
+    use super::fountain_encoder::FountainPart;
+    use super::{MAX_FRAGMENTS, MAX_FRAGMENT_LEN, MAX_PART_LEN};
+
+    let worst = FountainPart {
+        seq_num: u32::from(u16::MAX),
+        seq_len: MAX_FRAGMENTS,
+        message_len: MAX_MESSAGE_LEN,
+        checksum: u32::MAX,
+        data: vec![0xFF; MAX_FRAGMENT_LEN],
+    };
+    let worst_ur = encode_multipart_ur(UrType::FrostEnvelope.name(), &worst);
+    assert_eq!(worst_ur.len(), 4_173);
+    assert!(worst_ur.len() <= MAX_PART_LEN);
+
+    let max_payload = vec![0x41u8; MAX_PAYLOAD_LEN];
+    for ur_type in [UrType::FrostEnvelope, UrType::CryptoPsbt, UrType::Psbt] {
+        let mut enc = UrEncoder::new(ur_type, &max_payload, MAX_FRAGMENT_LEN).unwrap();
+        assert!(enc.next_part().len() <= MAX_PART_LEN);
+        enc.set_seq_num_for_test(u32::from(u16::MAX) - 1);
+        let (at_max, after_restart) = (enc.next_part(), enc.next_part());
+        assert!(at_max.contains("/65535-") && at_max.len() <= MAX_PART_LEN);
+        assert!(after_restart.contains("/1-") && after_restart.len() <= MAX_PART_LEN);
+    }
+}

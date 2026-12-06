@@ -25,7 +25,8 @@ fountain-coded multipart streams (BCR-2024-001).
   ASCII so QR codes use alphanumeric mode, and `UrDecoder` accepts any ASCII letter case.
 - **Encoding (`encoder.rs`, `fountain_encoder.rs`).** `UrEncoder::new` refuses empty payloads
   (`Empty`), payloads over `MAX_PAYLOAD_LEN` (`TooLarge`), fragment caps below `MIN_FRAGMENT_LEN`
-  (`FragmentTooShort`) and splits over `MAX_FRAGMENTS` (`TooManyFragments`). When the CBOR message
+  (`FragmentTooShort`), fragment caps above `MAX_FRAGMENT_LEN` (`FragmentTooLong`) and splits over
+  `MAX_FRAGMENTS` (`TooManyFragments`). When the CBOR message
   fits in one fragment, `UrEncoder` builds a static single-part UR and `next_part` repeats that
   string. Longer messages split into equal-length fragments with zero padding on the final
   fragment. Each multipart UR wraps a canonical 5-element CBOR array
@@ -174,6 +175,7 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 | `ur::MAX_FRAGMENTS` | 1,024 | This cap tracks every fragment inside one 1,024-bit `[u64; 16]` bitset. |
 | `ur::MAX_PART_LEN` | 4,296 bytes | This cap matches a version 40-L alphanumeric QR code and bounds the stack buffer. |
 | `ur::MIN_FRAGMENT_LEN` | 10 bytes | This floor matches `bc-ur` and stops tiny fragments from multiplying parts. |
+| `ur::MAX_FRAGMENT_LEN` | 2,048 bytes | This cap guarantees every emitted UR part fits inside `MAX_PART_LEN` (4,296 bytes). |
 | Mixed-part store cap | `4 * seq_len` | This cap bounds fountain decoder memory near four message sizes. |
 | `ur::SWITCH_AFTER_PARTS` | 8 parts | Consecutive valid parts of one other message allow mid-scan switching without letting stray foreign parts wipe progress. |
 | `UrEncoder` `seqNum` restart | 65,535 | This restart keeps `u16`-limited readers decoding during long animations. |

@@ -6,7 +6,7 @@ mod common_ur;
 use common_ur::make_payload;
 use ofw_qr::ur::{
     Progress, Received, UrDecoder, UrEncodeError, UrEncoder, UrError, UrMessage, UrType,
-    MAX_FRAGMENTS, MAX_PAYLOAD_LEN, MIN_FRAGMENT_LEN,
+    MAX_FRAGMENTS, MAX_FRAGMENT_LEN, MAX_PART_LEN, MAX_PAYLOAD_LEN, MIN_FRAGMENT_LEN,
 };
 
 const ALL_TYPES: [UrType; 3] = [UrType::FrostEnvelope, UrType::CryptoPsbt, UrType::Psbt];
@@ -132,6 +132,14 @@ fn encoder_errors_and_trait_impls() {
         UrEncodeError::FragmentTooShort
     );
     assert_eq!(
+        UrEncoder::new(UrType::Psbt, &[0x41; 3_000], 4_000).unwrap_err(),
+        UrEncodeError::FragmentTooLong
+    );
+    assert_eq!(
+        UrEncoder::new(UrType::FrostEnvelope, &[0x42; 2_200], MAX_FRAGMENT_LEN + 1).unwrap_err(),
+        UrEncodeError::FragmentTooLong
+    );
+    assert_eq!(
         UrEncoder::new(UrType::FrostEnvelope, &vec![0xcd; MAX_PAYLOAD_LEN], 10).unwrap_err(),
         UrEncodeError::TooManyFragments
     );
@@ -140,6 +148,7 @@ fn encoder_errors_and_trait_impls() {
         UrEncodeError::Empty,
         UrEncodeError::TooLarge,
         UrEncodeError::FragmentTooShort,
+        UrEncodeError::FragmentTooLong,
         UrEncodeError::TooManyFragments,
     ];
     for err in encode_errors {
@@ -187,4 +196,39 @@ fn debug_formatting_omits_payload_bytes() {
     assert!(!msg_debug.contains("SECRET_PAYLOAD"));
     let complete_debug = format!("{:?}", Received::Complete(msg));
     assert!(!complete_debug.contains("SECRET_PAYLOAD"));
+}
+
+#[test]
+fn max_fragment_len_parts_fit_max_part_len_for_every_type() {
+    let max_payload = make_payload(MAX_PAYLOAD_LEN, 99);
+    // 2,045-byte payload wraps to a 2,048-byte CBOR byte string, the largest single-part UR.
+    let max_single = make_payload(MAX_FRAGMENT_LEN - 3, 98);
+    for ur_type in ALL_TYPES {
+        let mut single_enc = UrEncoder::new(ur_type, &max_single, MAX_FRAGMENT_LEN).unwrap();
+        assert!(single_enc.is_single_part());
+        let single_part = single_enc.next_part();
+        assert!(single_part.len() <= MAX_PART_LEN);
+        let mut dec = UrDecoder::new();
+        let got = dec.receive(single_part.as_bytes()).unwrap();
+        assert_eq!(
+            got,
+            Received::Complete(UrMessage {
+                ur_type,
+                payload: max_single.clone()
+            })
+        );
+
+        let mut multi_enc = UrEncoder::new(ur_type, &max_payload, MAX_FRAGMENT_LEN).unwrap();
+        let mut dec = UrDecoder::new();
+        let mut done = None;
+        for _ in 0..(multi_enc.fragment_count() + 5) {
+            let part = multi_enc.next_part();
+            assert!(part.len() <= MAX_PART_LEN);
+            if let Received::Complete(msg) = dec.receive(part.as_bytes()).unwrap() {
+                done = Some(msg);
+                break;
+            }
+        }
+        assert_eq!(done.map(|m| m.payload), Some(max_payload.clone()));
+    }
 }

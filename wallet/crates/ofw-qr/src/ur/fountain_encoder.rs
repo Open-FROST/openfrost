@@ -188,6 +188,11 @@ impl FountainEncoder {
         self.seq_num = 0;
     }
 
+    #[cfg(test)]
+    pub(super) fn set_seq_num_for_test(&mut self, seq_num: u32) {
+        self.seq_num = seq_num;
+    }
+
     /// Advances `seq_num` and produces the next pure or mixed fountain part.
     pub(super) fn next_part(&mut self) -> FountainPart {
         self.seq_num = self.seq_num.wrapping_add(1);
