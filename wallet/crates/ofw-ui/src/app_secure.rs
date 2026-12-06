@@ -128,37 +128,54 @@ pub(crate) fn seal_secure_fields(nodes: &mut Vec<A11yNode>) -> BTreeSet<NodeId> 
 /// `secure_widgets` lists the raw ids of the widgets that published one of `secure_nodes`, under
 /// their own id or one of their focus stops. It lists the live alias of each such widget's own id
 /// too. `id_map` must hold the ids of the build that produced `secure_nodes`.
+///
+/// A secure node that no widget claims that way has an unknown emitter. The list then holds the
+/// root widget's raw id. Every emitter chain starts at the root, so every clipboard write drops
+/// while that node is published.
 pub(crate) fn secure_widgets(
     root: &dyn Widget,
     id_map: &NodeIdMap,
     secure_nodes: &BTreeSet<NodeId>,
 ) -> BTreeSet<NodeId> {
-    let mut widgets = BTreeSet::new();
-    if !secure_nodes.is_empty() {
-        collect_secure_widgets(root, id_map, secure_nodes, &mut widgets);
+    let mut claims = SecureClaims::default();
+    if secure_nodes.is_empty() {
+        return claims.widgets;
     }
-    widgets
+    collect_secure_widgets(root, id_map, secure_nodes, &mut claims);
+    if !secure_nodes.is_subset(&claims.claimed) {
+        claims.widgets.insert(root.id());
+    }
+    claims.widgets
+}
+
+/// `SecureClaims` collects the secure widgets of one build and the secure nodes they claim.
+#[derive(Default)]
+struct SecureClaims {
+    widgets: BTreeSet<NodeId>,
+    claimed: BTreeSet<NodeId>,
 }
 
 fn collect_secure_widgets(
     widget: &dyn Widget,
     id_map: &NodeIdMap,
     secure_nodes: &BTreeSet<NodeId>,
-    widgets: &mut BTreeSet<NodeId>,
+    claims: &mut SecureClaims,
 ) {
-    let mut published = widget.focus_stops();
-    published.push(widget.id());
-    if published
-        .iter()
-        .any(|&id| secure_nodes.contains(&id_map.resolve_live(id)))
-    {
+    let own = id_map.resolve_live(widget.id());
+    let stops = widget.focus_stops().into_iter();
+    let secure: Vec<NodeId> = stops
+        .map(|id| id_map.resolve_live(id))
+        .chain([own])
+        .filter(|id| secure_nodes.contains(id))
+        .collect();
+    if !secure.is_empty() {
+        claims.claimed.extend(secure);
         // A widget rebuilt through the key that moved onto the alias holds the alias as its raw
         // id, so the alias counts as secure too.
-        widgets.insert(widget.id());
-        widgets.insert(id_map.resolve_live(widget.id()));
+        claims.widgets.extend([widget.id(), own]);
     }
     for child in widget.children() {
-        collect_secure_widgets(child, id_map, secure_nodes, widgets);
+        collect_secure_widgets(child, id_map, secure_nodes, claims);
     }
 }
 

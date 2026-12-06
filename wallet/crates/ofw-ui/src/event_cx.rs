@@ -116,8 +116,9 @@ impl<'a> EventCx<'a> {
     }
 
     /// `takes_keys` reports whether keyboard input may reach `widget`. A widget without a node in
-    /// `snapshot` takes keys only when it published nothing the secure field seal removed, so a
-    /// paint-only widget still does.
+    /// `snapshot` takes keys only when neither it nor an ancestor on this dispatch is secure. A
+    /// paint-only widget beside a secure field still does. A secure node that no widget claims
+    /// makes the root secure, so then no widget without a node takes keys.
     pub(crate) fn takes_keys(&self, widget: &dyn Widget, snapshot: &A11ySnapshot) -> bool {
         let id = self.id_map.resolve_live(widget.id());
         if !self.modal.as_ref().is_none_or(|m| m.takes_keys(id)) {
@@ -128,8 +129,15 @@ impl<'a> EventCx<'a> {
                 !node.states.contains(States::DISABLED)
                     && !node.states.contains(States::INACCESSIBLE)
             }
-            None => !self.secure_widgets.contains(&widget.id()),
+            None => !self.within_secure(widget),
         }
+    }
+
+    /// `within_secure` reports whether `widget` or one of its ancestors on the emitter chain is
+    /// secure. `widget` itself is not on the chain yet.
+    fn within_secure(&self, widget: &dyn Widget) -> bool {
+        let secure = |id: &NodeId| self.secure_widgets.contains(id);
+        secure(&widget.id()) || self.widget_stack.iter().any(secure)
     }
 
     fn push_effect(&mut self, effect: AppEffect) {
