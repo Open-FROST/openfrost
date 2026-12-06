@@ -1,18 +1,20 @@
 mod table_support;
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
-use ofw_ui::widgets::table::{Table, TableModel};
+use ofw_ui::widgets::table::Table;
 use ofw_ui::{A11yAction, A11yResult, Key, Mods, MouseButton, Point};
+use table_support::counting::{counting_app, scan_app, Counters};
 use table_support::{
-    focus_table_body, key_press, make_app, mouse_down, mouse_up, move_pointer, row_node_at,
-    sample_columns, table_node, CMD_MODS, SHIFT_MODS, VIEWPORT,
+    focus_table_body, key_press, mouse_down, mouse_up, move_pointer, row_node_at, table_node,
+    CMD_MODS, SHIFT_MODS,
 };
 
 const MILLION: usize = 1_000_000;
-const KEY_OFFSET: u64 = 10_000;
 const VISIBLE_CALL_BUDGET: usize = 300;
+/// This row stays outside the 65 selected rows, and its record moves near the end on reversal.
+const UNSELECTED_ROW: usize = 100;
 /// A Shift move resolves its anchor and target rows and removes or adds one row.
 const SHIFT_MOVE_CALLS: usize = 3;
 const CMD_SHIFT_MODS: Mods = Mods {
@@ -20,68 +22,6 @@ const CMD_SHIFT_MODS: Mods = Mods {
     shift: true,
     ..Mods::NONE
 };
-
-#[derive(Clone)]
-struct Counters {
-    rev: Rc<Cell<u64>>,
-    row_key: Rc<Cell<usize>>,
-    row_for_key: Rc<Cell<usize>>,
-}
-
-impl Counters {
-    fn new() -> Counters {
-        Counters {
-            rev: Rc::new(Cell::new(1)),
-            row_key: Rc::new(Cell::new(0)),
-            row_for_key: Rc::new(Cell::new(0)),
-        }
-    }
-
-    fn reset(&self) {
-        self.row_key.set(0);
-        self.row_for_key.set(0);
-    }
-
-    fn bump_rev(&self) {
-        self.rev.set(self.rev.get().wrapping_add(1));
-    }
-}
-
-struct CountingModel {
-    count: usize,
-    counters: Counters,
-}
-
-impl TableModel for CountingModel {
-    fn rows(&self) -> usize {
-        self.count
-    }
-
-    fn revision(&self) -> u64 {
-        self.counters.rev.get()
-    }
-
-    fn row_key(&self, row: usize) -> u64 {
-        self.counters.row_key.set(self.counters.row_key.get() + 1);
-        row as u64 + KEY_OFFSET
-    }
-
-    fn row_for_key(&self, key: u64) -> Option<usize> {
-        self.counters
-            .row_for_key
-            .set(self.counters.row_for_key.get() + 1);
-        let row = usize::try_from(key.checked_sub(KEY_OFFSET)?).ok()?;
-        (row < self.count).then_some(row)
-    }
-
-    fn cell(&self, row: usize, col: usize) -> String {
-        format!("{row}:{col}")
-    }
-
-    fn sort(&mut self, _col: usize, _ascending: bool) {
-        self.counters.bump_rev();
-    }
-}
 
 fn select_65_rows(app: &mut ofw_ui::App, tbl: &Rc<RefCell<Table>>) {
     focus_table_body(app);
@@ -105,12 +45,7 @@ fn assert_o_visible(counters: &Counters) {
 
 #[test]
 fn unchanged_million_row_table_with_65_selected_stays_o_visible() {
-    let counters = Counters::new();
-    let model = CountingModel {
-        count: MILLION,
-        counters: counters.clone(),
-    };
-    let (mut app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+    let (mut app, tbl, counters) = counting_app(MILLION);
     select_65_rows(&mut app, &tbl);
     let tid = table_node(&app.a11y_snapshot()).id;
     let scroll = app.perform_a11y(tid, A11yAction::ScrollToRow(500_000), None);
@@ -159,12 +94,7 @@ fn revision_bump_reconciles_once_and_next_unchanged_event_makes_none() {
 
 #[test]
 fn revision_bump_with_small_selection_uses_row_for_key_without_scanning() {
-    let counters = Counters::new();
-    let model = CountingModel {
-        count: MILLION,
-        counters: counters.clone(),
-    };
-    let (mut app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+    let (mut app, tbl, counters) = counting_app(MILLION);
     let tid = table_node(&app.a11y_snapshot()).id;
     assert_eq!(
         app.perform_a11y(tid, A11yAction::ScrollToRow(900_000), None)
@@ -185,16 +115,6 @@ fn revision_bump_with_small_selection_uses_row_for_key_without_scanning() {
     move_pointer(&mut app, 45.0, 80.0);
     assert_eq!(counters.row_for_key.get(), 0);
     assert!(counters.row_key.get() <= VISIBLE_CALL_BUDGET);
-}
-
-fn counting_app(count: usize) -> (ofw_ui::App, Rc<RefCell<Table>>, Counters) {
-    let counters = Counters::new();
-    let model = CountingModel {
-        count,
-        counters: counters.clone(),
-    };
-    let (app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
-    (app, tbl, counters)
 }
 
 #[test]
@@ -276,4 +196,30 @@ fn additive_click_that_changes_nothing_keeps_the_next_shift_move_incremental() {
         "Shift+Up made {shift_up} calls beside a {publish}-call publish"
     );
     assert_eq!(tbl.borrow().selected().len(), MILLION - 1);
+}
+
+#[test]
+fn large_selection_reconcile_finds_unselected_active_and_anchor_in_the_same_scan() {
+    let (mut app, tbl, counters) = scan_app(MILLION);
+    select_65_rows(&mut app, &tbl);
+    let tid = table_node(&app.a11y_snapshot()).id;
+    let scroll = app.perform_a11y(tid, A11yAction::ScrollToRow(UNSELECTED_ROW), None);
+    assert_eq!(scroll.0, A11yResult::Handled);
+
+    counters.reverse();
+    counters.reset();
+    move_pointer(&mut app, 40.0, 80.0);
+    let calls = counters.row_key.get();
+    assert!(
+        (MILLION..=MILLION + VISIBLE_CALL_BUDGET).contains(&calls),
+        "expected one scan plus visible lookups, got {calls}"
+    );
+
+    // The record of row 100 now sits at row 999,899, and both references followed it.
+    let moved = MILLION - 1 - UNSELECTED_ROW;
+    let snap = app.a11y_snapshot();
+    assert_eq!(snap.active_descendant, Some(row_node_at(&snap, moved).id));
+    assert_eq!(tbl.borrow().selected().len(), 65);
+    app.handle(key_press(Key::Down, SHIFT_MODS));
+    assert_eq!(tbl.borrow().selected(), vec![moved, moved + 1]);
 }

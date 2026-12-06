@@ -14,6 +14,7 @@ mod paint_marks;
 mod scroll;
 mod selection;
 mod selection_range;
+mod selection_scan;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;

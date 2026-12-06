@@ -3,6 +3,7 @@
 #![allow(dead_code, unused_imports)]
 
 pub mod a11y;
+pub mod counting;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

@@ -223,8 +223,8 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
 ## Widgets
 
 `widgets/table.rs` and its private submodules (`model.rs`, `selection.rs`, `selection_range.rs`,
-`scroll.rs`, `paint.rs`, `paint_marks.rs`, `input.rs`, `nav.rs`, `a11y.rs`, `a11y_rows.rs` and
-`a11y_actions.rs`) implement `Table` over `TableModel`.
+`selection_scan.rs`, `scroll.rs`, `paint.rs`, `paint_marks.rs`, `input.rs`, `nav.rs`, `a11y.rs`,
+`a11y_rows.rs` and `a11y_actions.rs`) implement `Table` over `TableModel`.
 
 - **Model and selection.** `TableModel::row_key` returns a unique durable `u64` key per row,
   `TableModel::row_for_key` maps a key back to its current row and `TableModel::revision` returns a
@@ -233,19 +233,20 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   record transfers selection to the new record. `Table` caches its last reconciled revision
   together with live selected keys, row indices, up to 64 selected accessibility proxy rows in row
   order and active and anchor references. When the revision changes, the next event, layout,
-  publish or selection query reconciles once (checking each selected key's stored row before up to
-  64 `row_for_key` calls, or one model scan above 64 selected keys) and prunes removed keys before
-  a later reinsertion can match them again. When the active key disappears, the active row stays at
-  the same clamped index so the focus mark shows the new row before any `Enter`. When the revision
-  stays unchanged, `Table::selected` and `Table::selected_keys` run in O(selected) time with no
-  model lookups, and publishing uses the cached proxy rows without calling `row_for_key`.
-  Shift+arrow and Shift+click range extension adds or removes only the rows between the old and new
-  range ends, costing O(rows changed) per event. After a Cmd+Shift-click that leaves only the range
-  selected, the next Shift move keeps that cost. The first Shift move after a revision change
-  rebuilds the range once. `Cmd+A` costs O(rows) once per user action, and a revision change with
-  more than 64 selected keys costs one model scan. Models hold finite in-memory collections bounded
-  by the wallet's parser limits. A `usize::MAX`-row model is supported for scrolling and painting
-  only.
+  publish or selection query reconciles once and prunes removed keys before a later reinsertion can
+  match them again. Reconciling checks each stored row first. With up to 64 selected keys, it then
+  makes up to 66 `row_for_key` calls, which include the anchor and the active row. Above 64
+  selected keys, one model scan finds the selected keys, the anchor and the active row. When the
+  active key disappears, the active row stays at the same clamped index so the focus mark shows the
+  new row before any `Enter`. When the revision stays unchanged, `Table::selected` and
+  `Table::selected_keys` run in O(selected) time with no model lookups, and publishing uses the
+  cached proxy rows without calling `row_for_key`. Shift+arrow and Shift+click range extension adds
+  or removes only the rows between the old and new range ends, costing O(rows changed) per event.
+  After a Cmd+Shift-click that leaves only the range selected, the next Shift move keeps that cost.
+  The first Shift move after a revision change rebuilds the range once. `Cmd+A` costs O(rows) once
+  per user action, and a revision change with more than 64 selected keys costs one model scan.
+  Models hold finite in-memory collections bounded by the wallet's parser limits. A
+  `usize::MAX`-row model is supported for scrolling and painting only.
 - **Layout and painting.** `Table` paints a sticky header row with a sort arrow and only the body
   rows inside the viewport clip. Header titles, cells and status text pass through `display_safe`
   and `ellipsize` inside device-pixel clips, with a 512-character paint cap. Scroll position stays

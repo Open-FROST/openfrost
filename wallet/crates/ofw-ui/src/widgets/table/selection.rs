@@ -5,11 +5,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::model::{RowRef, TableModel};
 use super::selection_range::SelectionRange;
+use super::selection_scan::RefPair;
 use super::Table;
 
 pub(super) const MAX_SELECTED_PROXIES: usize = 64;
 const LINEAR_SCAN_THRESHOLD: usize = 64;
-type SelectedSets = (BTreeMap<u64, usize>, BTreeSet<usize>);
+pub(super) type SelectedSets = (BTreeMap<u64, usize>, BTreeSet<usize>);
 
 #[derive(Default)]
 pub(super) struct SelectionState {
@@ -93,8 +94,8 @@ impl Table {
     /// `selected` returns the currently selected zero-based row indices in ascending order.
     ///
     /// When the model revision is unchanged, this call takes O(selected) time with no model
-    /// lookups. When the revision changed, it first reconciles once using up to 64
-    /// [`TableModel::row_for_key`] calls or one scan of the model above 64 selected keys.
+    /// lookups. When the revision changed, it first reconciles once using up to 66
+    /// [`TableModel::row_for_key`] calls, or one scan of the model above 64 selected keys.
     pub fn selected(&self) -> Vec<usize> {
         let _ = self.reconcile_model();
         let rows = &self.selection.borrow().selected_rows;
@@ -104,7 +105,8 @@ impl Table {
     /// `selected_keys` returns the live durable row keys currently selected in the model.
     ///
     /// When the model revision is unchanged, this call takes O(selected) time with no model
-    /// lookups. When the revision changed, it first reconciles once.
+    /// lookups. When the revision changed, it first reconciles once using up to 66
+    /// [`TableModel::row_for_key`] calls, or one scan of the model above 64 selected keys.
     pub fn selected_keys(&self) -> Vec<u64> {
         let _ = self.reconcile_model();
         self.selection.borrow().selected.keys().copied().collect()
@@ -128,24 +130,34 @@ impl Table {
             state.clear_all();
             return true;
         }
-        self.reconcile_selected_entries(&mut state, total);
-        self.reconcile_active_and_anchor(&mut state, total);
+        let scanned = self.reconcile_selected_entries(&mut state, total);
+        self.reconcile_active_and_anchor(&mut state, total, scanned);
         true
     }
 
-    fn reconcile_selected_entries(&self, state: &mut SelectionState, total: usize) {
+    /// `reconcile_selected_entries` returns the anchor and active rows when it scanned the
+    /// model, because that scan already found them.
+    fn reconcile_selected_entries(
+        &self,
+        state: &mut SelectionState,
+        total: usize,
+    ) -> Option<RefPair> {
         if state.selected.is_empty() {
             state.selected_rows.clear();
             state.selected_proxies.clear();
-            return;
+            return None;
         }
-        let (live_selected, live_rows) = if state.selected.len() <= LINEAR_SCAN_THRESHOLD {
+        let mut scanned = None;
+        (state.selected, state.selected_rows) = if state.selected.len() <= LINEAR_SCAN_THRESHOLD {
             self.reconcile_selected_indexed(&state.selected, total)
         } else {
-            self.reconcile_selected_scan(&state.selected, total)
+            let refs = [state.anchor, state.active];
+            let (sets, found) = self.reconcile_selected_scan(&state.selected, refs, total);
+            scanned = Some(found);
+            sets
         };
-        (state.selected, state.selected_rows) = (live_selected, live_rows);
         state.refresh_proxies();
+        scanned
     }
 
     fn reconcile_selected_indexed(
@@ -166,33 +178,21 @@ impl Table {
         (live_selected, live_rows)
     }
 
-    fn reconcile_selected_scan(&self, prev: &BTreeMap<u64, usize>, total: usize) -> SelectedSets {
-        let (mut live_selected, mut live_rows) = (BTreeMap::new(), BTreeSet::new());
-        for row in 0..total {
-            let key = self.model.row_key(row);
-            let Some(&stored) = prev.get(&key) else {
-                continue;
-            };
-            if row == stored || !live_selected.contains_key(&key) {
-                if let Some(old) = live_selected.insert(key, row) {
-                    live_rows.remove(&old);
-                }
-                live_rows.insert(row);
-            }
-        }
-        (live_selected, live_rows)
-    }
-
-    fn reconcile_active_and_anchor(&self, state: &mut SelectionState, total: usize) {
-        state.anchor = state
-            .anchor
-            .and_then(|rr| self.resolve_row_ref(rr, &state.selected, total));
+    fn reconcile_active_and_anchor(
+        &self,
+        state: &mut SelectionState,
+        total: usize,
+        scanned: Option<RefPair>,
+    ) {
+        let [anchor, active] = scanned.unwrap_or_else(|| {
+            [state.anchor, state.active]
+                .map(|rr| rr.and_then(|rr| self.resolve_row_ref(rr, &state.selected, total)))
+        });
+        state.anchor = anchor;
         // When the active key disappears, keep the active row at the clamped index so the focus
         // mark shows the replacement row before any activation key runs.
         state.active = match state.active {
-            Some(prev) => self
-                .resolve_row_ref(prev, &state.selected, total)
-                .or_else(|| self.row_ref_at(prev.row.min(total - 1))),
+            Some(prev) => active.or_else(|| self.row_ref_at(prev.row.min(total - 1))),
             None => self.row_ref_at(0),
         };
     }
