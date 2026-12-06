@@ -169,8 +169,8 @@ license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two 
   characters, or exceed half an em with `◊`. U+0313 and U+0315 draw through the middle of their
   base in Inter, and U+0347 reaches more than 1/16 em below the line box. The remaining blocked
   marks are overlays (U+0334 to U+0338), wide single marks (U+0356, U+1DCB, U+1DCC, U+1DFF), and
-  double diacritics (U+035C to U+0362, U+1DCD, U+1DFC). They also cover combining marks for
-  symbols (U+20D0 to U+20FF) and half marks (U+FE20 to U+FE2F).
+  double diacritics (U+035C to U+0362, U+1DCD, U+1DFC). The combining marks for symbols (U+20D0
+  to U+20FF) and the half marks (U+FE20 to U+FE2F) become `◊` too.
 - A non-whitespace character takes at most one mark from the combining ranges, and extra marks
   become `◊`. A blocked mark in those ranges also uses its character's one mark. A mark at the
   start of the text or right after whitespace has no base character and becomes `◊`. The text then
