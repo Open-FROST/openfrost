@@ -11,19 +11,24 @@ mod bitset;
 mod bytewords;
 #[allow(dead_code)]
 mod cbor;
-#[allow(dead_code)]
 mod chooser;
-#[allow(dead_code)]
 mod crc32;
+mod encoder;
 #[allow(dead_code)]
+mod fountain_encoder;
 mod sampler;
-#[allow(dead_code)]
 mod xoshiro256;
 
 #[cfg(test)]
 mod tests_chooser;
 #[cfg(test)]
+mod tests_fountain;
+#[cfg(test)]
 mod tests_primitives;
+#[cfg(test)]
+mod tests_ur_vectors;
+
+pub use encoder::UrEncoder;
 
 use std::fmt;
 

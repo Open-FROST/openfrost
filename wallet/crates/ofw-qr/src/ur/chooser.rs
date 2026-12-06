@@ -5,6 +5,7 @@ use super::sampler::RandomSampler;
 use super::xoshiro256::Xoshiro256;
 
 /// Performs a bc-ur Fisher-Yates shuffle, stopping once `count` items have been chosen.
+#[cfg(test)]
 pub(super) fn shuffled_take<T: Clone>(items: &[T], rng: &mut Xoshiro256, count: usize) -> Vec<T> {
     let take = count.min(items.len());
     let mut remaining = items.to_vec();
