@@ -59,13 +59,15 @@ and draw nothing.
   capture ends on a matching-button release, an explicit release, window blur, keyboard focus
   moving away from the capture's focus stop, a modal blocking the widget or a root change, `App`
   forgets held buttons on window blur and emits `SetCursor(Default)` when a non-default cursor was
-  set. On window blur, modal block, focus move or root change, the widget gets no release.
+  set. That reset wins over a cursor a widget chose during the same event. On window blur, modal
+  block, focus move or root change, the widget gets no release.
   `EventCx::has_pointer_capture` reports whether a widget still holds the capture, so a drag ends
   when focus loss, a modal or a resize clears the capture.
 - `App` resolves the cursor on every `Event::MouseMove`. Widgets that want a hover cursor set that
   cursor on each move. When no widget sets a cursor during a move outside a live capture and the
   current cursor isn't `Default`, `App` emits `SetCursor(Default)`. `App` emits `SetCursor` only
-  when the resolved cursor differs from the current cursor, so repeated moves never flicker.
+  when the resolved cursor differs from the current cursor, so repeated moves never flicker. The
+  one exception follows `App::republish`, as the Rendering section says.
 
 ## Layout
 
@@ -270,9 +272,11 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   `App::deliver_to` sends an event directly to the widget that publishes one node, as its own node
   or as a focus stop. The node must stay present, enabled, accessible and inside any open modal.
   `App::republish` refreshes layout and the snapshot after a caught panic. It also takes the
-  default cursor as current, because the panic may have dropped a cursor change. The next effects
-  always carry a `SetCursor`. It names the cursor a widget chose during that event, or else
-  `Cursor::Default`. A widget that chooses `Cursor::Default` itself still sends the reset.
+  default cursor as current, because the panic may have dropped a cursor change. It marks the
+  host's cursor stale, apart from any reset raised during an event. The next effects therefore
+  always carry a `SetCursor`, even when the cursor did not change. It names the cursor a widget
+  chose during that event, or else `Cursor::Default`. A widget that chooses `Cursor::Default`
+  itself still sends it.
 
 ## Widgets
 
@@ -414,11 +418,12 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   widget's secure field. A plain sibling of a secure field keeps writing.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
-- `tests/pointer_capture.rs`, `tests/cursor_reset.rs` and `tests/cursor_recovery.rs` cover pointer
-  capture and cursor resets. A capture ends at the release of its own button or the held button of
-  a drag, or at an explicit release. It also ends when the window loses focus or when a resize
-  drops its widget. Cursor resets follow `set_focus`, a release outside a capturing widget, a hover
-  exit onto a sibling and panic recovery.
+- `tests/pointer_capture.rs`, `tests/cursor_reset.rs`, `tests/cursor_in_event.rs` and
+  `tests/cursor_recovery.rs` cover pointer capture and cursor resets. A capture ends at the release
+  of its own button or the held button of a drag, or at an explicit release. It also ends when the
+  window loses focus or when a resize drops its widget. Cursor resets follow `set_focus`, a release
+  outside a capturing widget, a hover exit onto a sibling and panic recovery. A reset raised during
+  an event wins over the cursor a widget chose in it.
 - `tests/table.rs`, `tests/table_selection.rs`, `tests/table_revision.rs`, `tests/table_visual.rs`,
   `tests/table_focus.rs`, `tests/table_resize.rs`, `tests/table_resize_bounds.rs` and
   `tests/table_resize_requests.rs` cover 10,000-row virtualization, hostile text isolation,

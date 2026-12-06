@@ -83,8 +83,9 @@ impl App {
         }
     }
 
-    /// `take_widget_cursor` takes the cursor a widget chose during the event out of `effects`. A
-    /// pending reset stays pending, so `resolve_event_cursor` still tells the host.
+    /// `take_widget_cursor` takes the cursor a widget chose during the event out of `effects`. The
+    /// widget's choice is newer than a reset pending from before the event, so that reset drops.
+    /// A reset raised later in the event, such as a capture that ends, still wins over the choice.
     pub(super) fn take_widget_cursor(&mut self, effects: &mut Vec<TaggedEffect>) -> Option<Cursor> {
         let mut chosen = None;
         effects.retain(|fx| match fx.effect {
@@ -96,13 +97,15 @@ impl App {
         });
         if let Some(cursor) = chosen {
             self.cursor = cursor;
+            self.pending_cursor_reset = false;
         }
         chosen
     }
 
-    /// `resolve_event_cursor` pushes the cursor the event leaves. A pending reset always reaches
-    /// the host, even when `App` already holds that cursor, because after a caught panic the host
-    /// may show another one. The reset goes to the default cursor unless a widget chose one.
+    /// `resolve_event_cursor` pushes the cursor the event leaves. A reset pending at the end of
+    /// the event goes to the default cursor, whatever a widget chose. A move outside a live capture
+    /// on which no widget chose a cursor also goes to the default cursor. After `republish`, the
+    /// host may show another cursor, so the cursor reaches the host even when it did not change.
     pub(super) fn resolve_event_cursor(
         &mut self,
         ev: &Event,
@@ -111,12 +114,14 @@ impl App {
         effects: &mut Vec<AppEffect>,
     ) {
         let flush = std::mem::take(&mut self.pending_cursor_reset);
-        let hover_left = matches!(ev, Event::MouseMove { .. }) && !self.has_live_capture();
-        let reset = widget_cursor.is_none() && (flush || hover_left);
-        if reset {
+        let stale = std::mem::take(&mut self.host_cursor_stale);
+        let hover_left = matches!(ev, Event::MouseMove { .. })
+            && widget_cursor.is_none()
+            && !self.has_live_capture();
+        if flush || hover_left {
             self.cursor = Cursor::Default;
         }
-        if self.cursor != prev_cursor || flush {
+        if self.cursor != prev_cursor || flush || stale {
             effects.push(AppEffect::SetCursor(self.cursor));
         }
     }
@@ -131,12 +136,21 @@ impl App {
         }
     }
 
+    /// `flush_cursor_reset` ends a path outside an event. It pushes a pending reset to the default
+    /// cursor. Once these effects carry a `SetCursor`, either a widget's or the reset, the host's
+    /// cursor is no longer stale.
     pub(super) fn flush_cursor_reset(&mut self, effects: &mut Vec<AppEffect>) {
         if std::mem::take(&mut self.pending_cursor_reset) {
             self.cursor = Cursor::Default;
             if effects.last() != Some(&AppEffect::SetCursor(Cursor::Default)) {
                 effects.push(AppEffect::SetCursor(Cursor::Default));
             }
+        }
+        if effects
+            .iter()
+            .any(|fx| matches!(fx, AppEffect::SetCursor(_)))
+        {
+            self.host_cursor_stale = false;
         }
     }
 }

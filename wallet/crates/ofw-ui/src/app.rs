@@ -55,6 +55,9 @@ pub struct App {
     held_buttons: Vec<MouseButton>,
     cursor: Cursor,
     pending_cursor_reset: bool,
+    /// This flag tells that the host may show another cursor than `cursor`. Only `republish`
+    /// sets it, and the next `SetCursor` that reaches the host clears it.
+    host_cursor_stale: bool,
 }
 
 impl App {
@@ -88,6 +91,7 @@ impl App {
             held_buttons: Vec::new(),
             cursor: Cursor::Default,
             pending_cursor_reset: false,
+            host_cursor_stale: false,
         }
     }
 

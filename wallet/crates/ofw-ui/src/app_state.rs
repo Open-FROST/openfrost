@@ -17,14 +17,16 @@ impl App {
     /// widget effect queues, recovering consistent focus and node state after a caught panic.
     ///
     /// The panic may have dropped a cursor change before the host saw it, so `App` takes the
-    /// default cursor as current. The next effects always carry a `SetCursor`. It names the cursor
-    /// a widget chose during that event, or else `Cursor::Default`.
+    /// default cursor as current and marks the host's cursor stale. The next effects always carry
+    /// a `SetCursor`, even when the cursor did not change. It names the cursor a widget chose
+    /// during that event, or else `Cursor::Default`.
     pub fn republish(&mut self) {
         self.drop_live_capture();
         self.pointer_capture = None;
         self.held_buttons.clear();
         self.cursor = Cursor::Default;
         self.pending_cursor_reset = true;
+        self.host_cursor_stale = true;
         self.layout_tree();
         self.publish_a11y(Vec::new());
     }

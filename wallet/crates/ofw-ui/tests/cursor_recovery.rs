@@ -163,3 +163,15 @@ fn widget_cursor_after_recovery_reaches_the_host_without_a_reset_after_it() {
     let fx = move_pointer(&mut app, 12.0, 10.0);
     assert_eq!(cursors(&fx), vec![Cursor::ResizeCol]);
 }
+
+#[test]
+fn update_after_recovery_hands_the_host_one_reset() {
+    let (mut app, _) = recovered_hover();
+    assert_eq!(cursors(&app.update_root(|_, _| ())), vec![Cursor::Default]);
+    let key = Event::Key {
+        key: Key::Char('q'),
+        mods: Mods::NONE,
+        down: true,
+    };
+    assert!(cursors(&app.handle(key)).is_empty());
+}
