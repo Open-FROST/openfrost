@@ -2,7 +2,7 @@
 //! and objects. Nesting costs heap memory, bounded by the depth limit, and never a recursive
 //! call.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::mem;
 
 use crate::cursor::Cursor;
@@ -62,7 +62,7 @@ enum Frame {
 struct Members {
     entries: Vec<(String, Value)>,
     /// These are the keys so far, so a repeated key is caught as it arrives.
-    keys: HashSet<String>,
+    keys: BTreeSet<String>,
     pending: String,
 }
 
@@ -188,7 +188,7 @@ impl Parser<'_> {
         }
         let mut members = Members {
             entries: Vec::new(),
-            keys: HashSet::new(),
+            keys: BTreeSet::new(),
             pending: String::new(),
         };
         self.key(&mut members)?;
