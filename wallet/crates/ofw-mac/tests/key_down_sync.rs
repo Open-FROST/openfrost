@@ -1,5 +1,5 @@
 //! These tests verify that a `keyDown:` syncs focus and cancels a stale composition before it pins
-//! its origin.
+//! its origin, and that a press pinned on a secure field ends at once.
 
 mod common;
 
@@ -50,4 +50,19 @@ fn begin_key_down_cancels_stale_composition_before_pinning_new_focus() {
         *b.events.borrow(),
         vec![press('x'), Event::Text("x".into())]
     );
+}
+
+#[test]
+fn press_pinned_on_a_secure_field_stays_aborted_after_the_field_turns_plain() {
+    let (s_widget, s) = Probe::new(Role::SecureTextField, "");
+    let mut app = App::new(Box::new(Column::new().push(s_widget)), Theme::light());
+    assert!(app.set_focus(Some(s.id)).0);
+    let mut ime = ImeState::new();
+
+    drive_begin_key_down(&mut app, &mut ime);
+    *s.role.borrow_mut() = Role::TextField;
+    let _ = app.update_root(|_, _| ());
+    drive_insert_text(&mut app, &mut ime, "x".into(), Utf16Range::NOT_FOUND);
+    drive_finish_key_down(&mut app, &mut ime, Some(press('x')));
+    assert!(s.events.borrow().is_empty());
 }

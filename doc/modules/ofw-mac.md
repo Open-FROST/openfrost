@@ -110,7 +110,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   nested commit during an `ImeReplace` therefore drops the stale `ImePreedit` that followed.
 - Before `begin_key_down` records the origin, `drive_ime_begin_key_down` syncs `ImeState` with the
   published snapshot. A composition that focus left behind ends first, and its owner gets an empty
-  `Event::ImePreedit`.
+  `Event::ImePreedit`. When the synced focus rests on a `SecureTextField`, the press it pins ends
+  aborted at once, even if the field turns plain before the press finishes.
 - A composition belongs to the node that held focus when the composition started. When focus moves,
   the window resigns key status, focus rests on a secure field, or the focused node's role changes
   to `SecureTextField`, `ofw-mac` cancels the owner's preedit with an empty `Event::ImePreedit`
@@ -219,10 +220,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `tests/key_down_sync.rs`, `tests/batch_focus_return.rs`, `tests/key_down_recovery.rs`,
   `tests/key_down_nesting.rs` and `tests/marked_text_epoch.rs`. They pin `keyDown:` batches to
   their focus across callbacks and `sync_focus_state`. They cover role transitions to
-  `SecureTextField` and stale compositions at the start of a key press. They also cover batches
-  that stop when focus leaves and returns or when marked text changes. Further cases cover panic
-  recovery inside a key press, nested key presses and `Key` suppression of trailing `Text`.
-  `tests/common` holds the shared `Probe` widget and `ProbeHost`.
+  `SecureTextField`, stale compositions at the start of a key press and presses pinned on a secure
+  field. They also cover batches that stop when focus leaves and returns or when marked text
+  changes. Further cases cover panic recovery inside a key press, nested key presses and `Key`
+  suppression of trailing `Text`. `tests/common` holds the shared `Probe` widget and `ProbeHost`.
 - `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs` and `tests/ime_ranges.rs` verify
   composition ownership, preedit cancellation, Edit-menu commits, UTF-16 scalar expansion, range
   queries, hit-testing, NUL preservation and `U+F700` filtering.

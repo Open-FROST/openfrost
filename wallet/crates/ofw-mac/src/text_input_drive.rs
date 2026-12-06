@@ -78,12 +78,17 @@ pub fn drive_ime_sync_focus(host: &mut impl ImeDriverHost) -> bool {
 
 /// `drive_ime_begin_key_down` records the focused node and starts per-keystroke tracking. A
 /// composition that focus left behind first ends and cancels its owner's preedit, so the new key
-/// press starts without marked text.
+/// press starts without marked text. A press pinned on a secure field ends aborted at once.
 pub fn drive_ime_begin_key_down(host: &mut impl ImeDriverHost) {
     host.reconcile_secure_input();
     let _ = drive_ime_sync_focus(host);
     let snap = host.snapshot();
-    host.with_ime(|ime| ime.begin_key_down(snap.focus));
+    host.with_ime(|ime| {
+        ime.begin_key_down(snap.focus);
+        if is_secure_focus(&snap) {
+            ime.abort_key_down();
+        }
+    });
 }
 
 /// `drive_ime_finish_key_down` flushes plain key and text events at the end of `keyDown:`.
