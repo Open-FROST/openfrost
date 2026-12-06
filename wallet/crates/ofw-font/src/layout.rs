@@ -4,10 +4,9 @@
 //! Layout maps each character to one glyph and doesn't shape text, so a script that needs
 //! shaping shows each character separately. A size outside `f32::MIN_POSITIVE..=16384.0` lays out
 //! with a scale of zero, so positions and widths stay finite. A glyph with zero advance and ink
-//! centres its ink over the advance box of the last glyph with a nonzero advance. That mark takes
-//! no kerning, leaves the pen in place, and becomes the previous glyph. A mark between two
-//! letters therefore blocks their pair kerning. Layout places marks horizontally only, without
-//! vertical mark attachment, so a mark above a capital can touch the top of the capital.
+//! centres its ink over the advance box of the last glyph with a nonzero advance, as
+//! [`layout_line`] describes. Layout places marks horizontally only, without vertical mark
+//! attachment, so a mark above a capital can touch the top of the capital.
 //! Precomposed letters such as É draw their accent above the capital.
 
 use crate::parse::{Font, GlyphId};

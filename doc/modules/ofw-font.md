@@ -211,7 +211,8 @@ and the wallet's secure text field will draw through the same path.
   because nothing wipes their strings and vectors. A test scans `src/secret.rs` and the non-test
   files under `src/secret/`, skipping comments, lifetimes and literals. Each scanned file must
   hold ASCII bytes only and no leading `#!`. The scan fails on those four helpers and on the
-  string, vector, container, allocating, printing and panicking names in its `UNWIPED` list.
+  string, vector, container, allocating, formatting, printing and panicking names in its
+  `UNWIPED` list.
   `Box` and `clone` stay off the list, because `secret.rs` uses `Box<[Glyph]>` for the public
   cache and `font.clone()` for the public font. The scan checks direct names only, so a review
   still has to catch an indirect copy.
@@ -230,9 +231,9 @@ and the wallet's secure text field will draw through the same path.
   must be public, and the size must not depend on a secret. The size from the user's font scale
   meets both rules. The cmap, advance and kerning lookups of layout allocate nothing, and the
   only allocation of layout is the run's own `Secret`. Drawing blends cached masks into the
-  surface, and builds no mask. The same scan fails on the mask and outline builders in its
-  `MASK_MAKERS` list, such as `draw_glyph`, `from_path`, `Mask`, `GlyphCache`, `outline` and
-  `Path`. The scan checks direct names only, so a review still has to catch an indirect copy.
+  surface, and builds no mask. The same scan, with the same limit, fails on the mask and outline
+  builders in its `MASK_MAKERS` list, such as `draw_glyph`, `from_path`, `Mask`, `GlyphCache`,
+  `outline` and `Path`.
 - **Run.** `SecretGlyphCache::layout` places each byte with the same pen as `layout_line`, so the
   positions and the width agree to the bit. A `SecretRun` allocates its `Secret` before placing
   the first glyph. That buffer stores each glyph's alphabet index and pen position, followed by
@@ -248,8 +249,8 @@ and the wallet's secure text field will draw through the same path.
 - **Redaction.** `SecretRun` has no `Clone`, and its `Debug` prints `SecretRun(..)`.
   `SecretTextError` names the rule that failed and holds no part of the text.
 - **Limits.** Layout reads cmap and kerning tables at offsets that depend on the text. The pen
-  keeps the last glyph, base box and pen position on the stack. Volatile wipes don't reach copies
-  in registers or stack frames.
+  keeps the last glyph, base box and pen position in plain locals, which the compiler may hold in
+  registers or stack slots. Volatile wipes don't reach those copies.
 
 ## Tests
 
@@ -267,6 +268,8 @@ and the wallet's secure text field will draw through the same path.
   vector and mask-building identifiers. It also scans every file under `src/` to reject
   OS-seeded hashers, alongside Clippy's `disallowed-types` ban in `clippy.toml`. A file that
   starts with a shebang line fails that scan, because the line could hide a name from the lexer.
+  `tests/lexer/tests.rs` checks the lexer against names in code, comments, lifetimes and
+  literals.
 - `tests/secret.rs` draws secret text in both faces into surfaces of both formats and odd strides,
   and checks every pixel against a canvas. It draws each byte of the alphabet alone and checks
   those pixels against a canvas too. It also checks the width, the refusals, the clip and `Debug`.
