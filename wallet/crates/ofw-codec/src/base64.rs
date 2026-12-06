@@ -75,9 +75,11 @@ pub fn encode(bytes: &[u8]) -> String {
 ///
 /// # Errors
 ///
-/// Any write failure from `out` is returned directly.
+/// `encode_into` returns any write failure from `out` directly. A failed allocation of the
+/// four-byte [`Secret`] gives [`io::ErrorKind::OutOfMemory`].
 pub fn encode_into<W: io::Write + ?Sized>(bytes: &[u8], out: &mut W) -> io::Result<()> {
-    let mut block = Secret::with_capacity(GROUP_SYMBOLS);
+    let mut block = Secret::try_with_capacity(GROUP_SYMBOLS)
+        .map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
     for group in bytes.chunks(GROUP_BYTES) {
         block.clear();
         let mut pushed = Ok(());
