@@ -19,10 +19,13 @@ pub(crate) struct Publication {
 }
 
 /// `A11yBuilder` collects semantic nodes in reading order during a tree build. It tracks the
-/// widget it builds now and records that widget as the publisher of each node it adds.
+/// widget it builds now and records that widget as the publisher of each node it adds. It alone
+/// assigns node ids.
 pub struct A11yBuilder<'a> {
     id_map: &'a mut NodeIdMap,
     nodes: Vec<A11yNode>,
+    /// This list holds the id `add_leaf` assigned to each node in `nodes`, at the same index.
+    ids: Vec<NodeId>,
     parent_stack: Vec<NodeId>,
     origin: Point,
     clip_stack: Vec<Rect>,
@@ -36,6 +39,7 @@ impl<'a> A11yBuilder<'a> {
         A11yBuilder {
             id_map,
             nodes: Vec::new(),
+            ids: Vec::new(),
             parent_stack: Vec::new(),
             origin: Point::ZERO,
             clip_stack: Vec::new(),
@@ -115,6 +119,7 @@ impl<'a> A11yBuilder<'a> {
             parent_node.children.push(id);
         }
         self.nodes.push(node);
+        self.ids.push(id);
         self.record(given, id);
         id
     }
@@ -129,18 +134,23 @@ impl<'a> A11yBuilder<'a> {
     }
 
     /// `node_mut` looks up a previously added node by `id` for relation updates. The caller can
-    /// change any field, its role included, so the widget built now counts as a second publisher
-    /// of the node.
+    /// change any field except the id, its role included, so the widget built now counts as a
+    /// second publisher of the node. A changed id has no effect, because `finish` puts back the id
+    /// `add_leaf` assigned.
     pub fn node_mut(&mut self, id: NodeId) -> Option<&mut A11yNode> {
         let live = self.id_map.resolve_live(id);
-        let index = self.nodes.iter().position(|node| node.id == live)?;
+        let index = self.index_of(live)?;
         self.record(id, live);
         self.nodes.get_mut(index)
     }
 
     fn find_node_mut(&mut self, id: NodeId) -> Option<&mut A11yNode> {
-        let live = self.id_map.resolve_live(id);
-        self.nodes.iter_mut().find(|node| node.id == live)
+        let index = self.index_of(self.id_map.resolve_live(id))?;
+        self.nodes.get_mut(index)
+    }
+
+    fn index_of(&self, live: NodeId) -> Option<usize> {
+        self.ids.iter().position(|&id| id == live)
     }
 
     fn record(&mut self, given: NodeId, live: NodeId) {
@@ -151,8 +161,12 @@ impl<'a> A11yBuilder<'a> {
         });
     }
 
-    /// `finish` returns the nodes in reading order and the record of who published each one.
-    pub(crate) fn finish(self) -> (Vec<A11yNode>, Vec<Publication>) {
+    /// `finish` returns the nodes in reading order and the record of who published each one. Each
+    /// node gets back the id `add_leaf` assigned, so every publication names its node's final id.
+    pub(crate) fn finish(mut self) -> (Vec<A11yNode>, Vec<Publication>) {
+        for (node, id) in self.nodes.iter_mut().zip(self.ids) {
+            node.id = id;
+        }
         (self.nodes, self.publications)
     }
 }
