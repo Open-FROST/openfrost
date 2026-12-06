@@ -101,8 +101,7 @@ license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two 
 - Inter has no `kern` table, and both `kern` features in GPOS name lookups 1, 2 and 3, well within
   the parser's limits. Those three lookups hold five pair subtables, with lookup 1 behind an
   extension. Inter's kern lookups set only the mark filtering flag (`0x0010`), which the parser
-  ignores. A mark between two letters blocks their pair kerning, because the mark becomes the
-  previous glyph. Each subtable sets value format 1 to `0x0004` and value format 2 to `0`, so
+  ignores. Each subtable sets value format 1 to `0x0004` and value format 2 to `0`, so
   ignoring the second glyph's value record loses no adjustment.
 - The crate draws no contextual alternates. CoreText applies Inter's `calt` feature, which swaps
   glyphs such as `:` and `(` before a capital, and the pair `->`. CoreText draws every other pair
@@ -232,8 +231,8 @@ and the wallet's secure text field will draw through the same path.
   meets both rules. The cmap, advance and kerning lookups of layout allocate nothing, and the
   only allocation of layout is the run's own `Secret`. Drawing blends cached masks into the
   surface, and builds no mask. The same scan, with the same limit, fails on the mask and outline
-  builders in its `MASK_MAKERS` list, such as `draw_glyph`, `from_path`, `Mask`, `GlyphCache`,
-  `outline` and `Path`.
+  builders in its `MASK_MAKERS` list. They include `draw_glyph`, `from_path`, `Mask`,
+  `GlyphCache`, `outline` and `Path`.
 - **Run.** `SecretGlyphCache::layout` places each byte with the same pen as `layout_line`, so the
   positions and the width agree to the bit. A `SecretRun` allocates its `Secret` before placing
   the first glyph. That buffer stores each glyph's alphabet index and pen position, followed by
