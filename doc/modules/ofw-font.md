@@ -172,8 +172,9 @@ license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two 
   and add the private-use areas, U+0149, the blocked mark classes, U+2DE0 to U+2DFF and U+A69E to
   U+A69F.
 - An audit checks every mapped character in both bundled faces whose advance is under 1/16 em.
-  Inkless narrow glyphs become `◊`, and inked marks never lead or stack. Kept marks draw at most
-  half an em wide and centre over `i`.
+  Inkless narrow glyphs become `◊`, and inked marks never lead or stack. The audit lays out each
+  kept mark after the letter i, and checks that the mark draws at most half an em wide and centres
+  over that letter.
 - Inter lacks two characters of Latin-1 and Latin Extended-A, and `display_safe` shows both as
   `◊`. The soft hyphen (U+00AD) is a hidden character. Unicode deprecates U+0149 in favour of
   U+02BC followed by "n". One `◊` keeps one output character per input character, so the length
