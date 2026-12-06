@@ -4,9 +4,12 @@ use super::Table;
 use crate::event::{Handled, Key, Mods};
 use crate::widget::EventCx;
 
+const MAX_ROW_COORD: f64 = 1.0e12;
+
 impl Table {
     pub(super) fn row_local_y(&self, row: usize) -> f32 {
-        let offset = f64::from(self.row_height) * row as f64 - f64::from(self.scroll_y);
+        let offset = (f64::from(self.row_height) * row as f64 - f64::from(self.scroll_y))
+            .clamp(-MAX_ROW_COORD, MAX_ROW_COORD);
         self.header_height + offset as f32
     }
 

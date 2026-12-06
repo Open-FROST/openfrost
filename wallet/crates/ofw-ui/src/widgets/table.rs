@@ -1,17 +1,18 @@
 //! This module provides [`Table`], a virtualized, sortable and keyboard-driven data table widget.
 
+mod a11y;
+mod a11y_actions;
 mod input;
 mod nav;
 mod paint;
 
-use std::collections::BTreeSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
+use self::a11y_actions::A11yTarget;
 use self::input::ResizeDrag;
-use crate::access::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, NodeId, Role, SortDirection, States,
-    TableInfo,
-};
+use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId, SortDirection};
 use crate::event::{Cursor, Event, Handled};
 use crate::geometry::{non_neg, Point, Size};
 use crate::render::PaintCx;
@@ -92,6 +93,8 @@ pub struct Table {
     row_height: f32,
     resize_drag: Option<ResizeDrag>,
     hover_cursor: Cursor,
+    a11y_targets: RefCell<BTreeMap<NodeId, A11yTarget>>,
+    window_origin: Cell<Point>,
     on_activate: Option<ActivateFn>,
     on_context_menu: Option<ContextMenuFn>,
 }
@@ -115,6 +118,8 @@ impl Table {
             row_height: MIN_TARGET_SIZE,
             resize_drag: None,
             hover_cursor: Cursor::Default,
+            a11y_targets: RefCell::new(BTreeMap::new()),
+            window_origin: Cell::new(Point::ZERO),
             on_activate: None,
             on_context_menu: None,
         }
@@ -255,33 +260,16 @@ impl Widget for Table {
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
-        let mut node = A11yNode::new(self.id, Role::Table, &self.name, builder.bounds(self.size));
-        node.states = States::FOCUSABLE | States::MULTISELECTABLE;
-        if self.model.rows() == 0 {
-            node.description = Some(EMPTY_TABLE_STATUS.to_string());
-        }
-        node.table_info = Some(TableInfo {
-            rows: self.model.rows(),
-            cols: self.columns.len(),
-            row: None,
-            col: None,
-            row_span: 1,
-            col_span: 1,
-            sort: None,
-        });
-        Some(builder.add_leaf(node))
+        self.build_table_a11y(builder)
     }
 
     fn perform_a11y(
         &mut self,
         id: NodeId,
         action: A11yAction,
-        _v: Option<A11yValue>,
+        value: Option<A11yValue>,
     ) -> A11yResult {
-        if id == self.id && action == A11yAction::Focus {
-            return A11yResult::Handled;
-        }
-        A11yResult::Unsupported
+        self.perform_table_a11y(id, action, value)
     }
 
     fn children(&self) -> Vec<&dyn Widget> {

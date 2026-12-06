@@ -4,11 +4,15 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ofw_ui::widgets::table::Table;
-use ofw_ui::{App, AppEffect, Cursor, Event, Key, Mods, MouseButton, Point, SortDirection};
+use ofw_ui::{
+    A11yAction, A11yResult, App, AppEffect, Cursor, Event, Key, Mods, MouseButton, Point,
+    SortDirection,
+};
 use table_support::{
-    assert_hostile_cell_isolated, build_action_app, click_header, header_pixels, key_press,
-    make_app, mouse_down, mouse_up, move_pointer, sample_columns, TestModel, AMOUNT_WIDTH,
-    CMD_MODS, DATE_MIN_WIDTH, DATE_WIDTH, LABEL_WIDTH, SHIFT_MODS, VIEWPORT,
+    assert_headers_and_cells, assert_hostile_cell_isolated, assert_sort_and_selection_a11y,
+    build_action_app, click_header, header_pixels, key_press, make_app, mouse_down, mouse_up,
+    move_pointer, release_pending_destroyed, row_node_at, sample_columns, table_node, TestModel,
+    AMOUNT_WIDTH, CMD_MODS, DATE_MIN_WIDTH, DATE_WIDTH, LABEL_WIDTH, SHIFT_MODS, VIEWPORT,
 };
 
 #[test]
@@ -27,6 +31,7 @@ fn ten_thousand_row_table_paints_at_most_visible_plus_two_rows() {
     );
     let visible =
         ((VIEWPORT.h - tbl.borrow().header_height()) / tbl.borrow().row_height()).floor() as usize;
+    assert!(calls.get() <= 4 * (visible + 2) * col_count);
 
     calls.set(0);
     let _ = app.render();
@@ -160,6 +165,8 @@ fn keyboard_moves_extends_selection_activates_and_opens_menu() {
     assert_eq!((log[0].0, log[1].0), (18, 18));
     assert!(log[0].1.x >= 10.0 && log[0].1.y >= 10.0 + tbl.borrow().header_height());
     assert_eq!(log[2].1, Point::new(50.0, 55.0));
+    drop(log);
+    table_support::assert_row_a11y_callbacks(&mut app, &activated, &menus);
 }
 
 fn assert_keyboard_selection(app: &mut App, tbl: &Rc<RefCell<Table>>) {
@@ -181,4 +188,76 @@ fn assert_keyboard_selection(app: &mut App, tbl: &Rc<RefCell<Table>>) {
     app.handle(key_press(Key::End, Mods::NONE));
     app.handle(key_press(Key::Up, Mods::NONE));
     assert_eq!(tbl.borrow().selected(), vec![18]);
+}
+
+#[test]
+fn accessibility_snapshot_covers_metadata_relations_active_descendant_and_scroll_to() {
+    let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
+    let table = Table::new(
+        sample_columns(),
+        Box::new(TestModel::generated(20, calls, sorts)),
+    )
+    .with_name("Transactions");
+    let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
+    app.handle(key_press(Key::Tab, Mods::NONE));
+
+    let s0 = app.a11y_snapshot();
+    s0.validate().expect("initial table snapshot valid");
+    assert_headers_and_cells(&s0, 20, 3);
+    assert_eq!(s0.active_descendant, Some(row_node_at(&s0, 0).id));
+
+    app.handle(key_press(Key::Down, Mods::NONE));
+    assert_eq!(
+        app.a11y_snapshot().active_descendant,
+        Some(row_node_at(&app.a11y_snapshot(), 1).id)
+    );
+    assert_offscreen_scroll_to(&mut app);
+    assert_sort_and_selection_a11y(&mut app, &tbl);
+}
+
+#[test]
+fn row_node_ids_stay_stable_across_distant_scrolling_and_empty_tables_validate() {
+    let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
+    let table = Table::new(
+        sample_columns(),
+        Box::new(TestModel::generated(10_000, calls, sorts)),
+    );
+    let (mut app, _) = make_app(table, VIEWPORT, 1.0);
+    app.handle(key_press(Key::Tab, Mods::NONE));
+    let first_id = row_node_at(&app.a11y_snapshot(), 0).id;
+
+    app.handle(key_press(Key::End, Mods::NONE));
+    release_pending_destroyed(&mut app);
+    app.handle(key_press(Key::Home, Mods::NONE));
+    release_pending_destroyed(&mut app);
+    let snap = app.a11y_snapshot();
+    snap.validate().expect("valid after round-trip scroll");
+    assert_eq!(row_node_at(&snap, 0).id, first_id);
+
+    let (ec, es) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
+    let empty = Table::new(sample_columns(), Box::new(TestModel::generated(0, ec, es)));
+    let (empty_app, _) = make_app(empty, VIEWPORT, 1.0);
+    let empty_snap = empty_app.a11y_snapshot();
+    empty_snap.validate().expect("empty table valid");
+    assert_eq!(
+        table_node(&empty_snap).description.as_deref(),
+        Some("No rows")
+    );
+}
+
+fn assert_offscreen_scroll_to(app: &mut App) {
+    let before = app.a11y_snapshot();
+    let off = row_node_at(&before, 17);
+    let off_id = off.id;
+    let clip = off.clip.expect("row clipped to body");
+    assert!(off.bounds.y >= clip.bottom());
+    assert!(off.actions.scroll_to);
+
+    let (res, _) = app.perform_a11y(off_id, A11yAction::ScrollTo, None);
+    assert_eq!(res, A11yResult::Handled);
+    let after = app.a11y_snapshot();
+    after.validate().expect("valid after scroll_to");
+    let now = after.node(off_id).expect("same row id after scroll_to");
+    assert!(now.bounds.y >= clip.y && now.bounds.bottom() <= clip.bottom());
+    assert_eq!(now.children.len(), 3);
 }

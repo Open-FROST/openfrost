@@ -2,9 +2,15 @@
 
 #![allow(dead_code)]
 
+pub mod a11y;
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+pub use a11y::{
+    assert_headers_and_cells, assert_row_a11y_callbacks, assert_sort_and_selection_a11y,
+    release_pending_destroyed, row_node_at, table_node,
+};
 use ofw_ui::widgets::table::{Align, Column, Table, TableModel};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yResult, A11yValue, App, AppEffect, Column as FlexColumn, Event,
