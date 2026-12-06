@@ -80,8 +80,8 @@ of plain strings through `ofw-secret` and parses responses strictly within limit
 - `wallet/crates/ofw-http/tests/exchange.rs` runs exchanges over an in-memory stream at 1-byte,
   7-byte and 1 MiB steps with injected interrupts. Auth and redaction tests cover RFC 7617 Basic
   auth, a split `.cookie` value, colons, plain headers, stripped stream errors and response
-  `Debug`. `a_trace_request_with_credentials_is_refused` checks `TRACE` requests carrying
-  credentials, set either before or after `basic_auth`.
+  `Debug`. `a_trace_request_with_credentials_is_refused` sets the method to `TRACE`, `trace` or
+  `Trace` before or after `basic_auth` and checks that `exchange` refuses each request.
   `a_failed_read_drops_its_custom_payload_and_keeps_its_kind` and
   `a_read_unexpected_eof_with_a_payload_gives_unexpected_eof` check read-side stream errors.
   Protocol tests cover framing validation, interim responses, chunked framing budgets, memory caps
@@ -93,5 +93,7 @@ of plain strings through `ofw-secret` and parses responses strictly within limit
 - No test here sees the head `Secret` or the joined credentials wiped. Both are `Secret`s, whose
   wipe on drop `ofw-secret` tests. The head is dropped before `write_head` returns, and the
   joined credentials before `basic_auth` returns.
+- No test makes the allocator fail, so the `HttpError::InvalidRequest` branches for a failed
+  allocation have no test.
 - `wallet-tools/fuzz` holds the `http_response` fuzz target in a separate workspace. Run that
   target from `wallet-tools/fuzz` with `cargo +nightly fuzz run --fuzz-dir . http_response`.

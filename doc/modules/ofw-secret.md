@@ -72,3 +72,5 @@ though never its bytes.
   `PartialEq`.
 - `wallet/crates/ofw-secret/tests/secret.rs` exercises the public API, including `from_bytes` on
   empty and non-empty inputs, and checks that `Secret` is `Send` and `Sync`.
+- No test makes the allocator fail, so the failed-allocation branches for `Secret`'s
+  `CapacityError` and `encode_into`'s `ErrorKind::OutOfMemory` have no test.

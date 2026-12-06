@@ -78,8 +78,10 @@ pub fn encode(bytes: &[u8]) -> String {
 /// # Errors
 ///
 /// On a write failure from `out`, `encode_into` keeps only the error's kind and OS error code.
-/// Rebuilding the error drops any custom payload, so a writer error leaks no base64 symbols. A
-/// failed allocation of the four-byte [`Secret`] gives [`io::ErrorKind::OutOfMemory`].
+/// Rebuilding the error drops any custom payload, so the returned error holds no base64 symbols.
+/// A writer must still keep written bytes out of its errors, because nothing wipes a dropped
+/// error payload. A failed allocation of the four-byte [`Secret`] gives
+/// [`io::ErrorKind::OutOfMemory`].
 pub fn encode_into<W: io::Write + ?Sized>(bytes: &[u8], out: &mut W) -> io::Result<()> {
     let mut block = Secret::try_with_capacity(GROUP_SYMBOLS)
         .map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
