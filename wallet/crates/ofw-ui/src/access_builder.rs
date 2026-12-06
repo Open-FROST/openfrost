@@ -1,13 +1,19 @@
 //! This module defines [`A11yBuilder`]. It collects the semantic nodes of one tree build and
 //! records which widget published each node.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use crate::access::{A11yNode, Role};
+use crate::access::A11yNode;
 use crate::access_contest::Contests;
 use crate::access_id::{A11yKey, NodeId, NodeIdMap};
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
+
+#[path = "access_builder_finish.rs"]
+mod finish;
+
+use self::finish::Added;
+pub(crate) use self::finish::FinishedBuild;
 
 /// `Publication` records that a widget published a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,16 +26,6 @@ pub(crate) struct Publication {
     pub(crate) widget: NodeId,
 }
 
-/// `FinishedBuild` is what a build hands the snapshot.
-pub(crate) struct FinishedBuild {
-    /// These are the nodes in reading order, with their final ids, links and roles.
-    pub(crate) nodes: Vec<A11yNode>,
-    /// This list holds the publication of each node in `nodes`, at the same index.
-    pub(crate) publications: Vec<Publication>,
-    /// These are the final ids of the nodes in each contest that touches a secure field.
-    pub(crate) contested: BTreeSet<NodeId>,
-}
-
 /// `A11yBuilder` collects semantic nodes in reading order during a tree build. It tracks the
 /// widget it builds now and records that widget as the publisher of each node it adds. It alone
 /// sets each node's id, parent and children.
@@ -38,14 +34,12 @@ pub struct A11yBuilder<'a> {
     nodes: Vec<A11yNode>,
     /// This list holds the publication of each node in `nodes`, at the same index.
     publications: Vec<Publication>,
-    /// This list holds the parent `add_leaf` attached each node in `nodes` to, at the same index.
-    parents: Vec<Option<NodeId>>,
+    /// This list holds what `add_leaf` gave each node in `nodes`, at the same index.
+    added: Vec<Added>,
     /// This map holds each id the build assigned, with the index of its node in `nodes`.
     assigned: BTreeMap<NodeId, usize>,
     /// This record holds each id that more than one node resolved to, with those nodes.
     contests: Contests,
-    /// This list holds the index of each node `add_leaf` added as a secure field.
-    fields: Vec<usize>,
     parent_stack: Vec<NodeId>,
     origin: Point,
     clip_stack: Vec<Rect>,
@@ -59,10 +53,9 @@ impl<'a> A11yBuilder<'a> {
             id_map,
             nodes: Vec::new(),
             publications: Vec::new(),
-            parents: Vec::new(),
+            added: Vec::new(),
             assigned: BTreeMap::new(),
             contests: Contests::default(),
-            fields: Vec::new(),
             parent_stack: Vec::new(),
             origin: Point::ZERO,
             clip_stack: Vec::new(),
@@ -149,11 +142,8 @@ impl<'a> A11yBuilder<'a> {
             (Some(own), Some(around)) => Some(own.intersect(around).unwrap_or(Rect::ZERO)),
             (own, around) => own.or(around),
         };
-        if node.role == Role::SecureTextField {
-            self.fields.push(self.nodes.len());
-        }
+        self.added.push(Added::of(&node, parent));
         self.nodes.push(node);
-        self.parents.push(parent);
         self.publications.push(Publication {
             given,
             live: id,
@@ -175,41 +165,15 @@ impl<'a> A11yBuilder<'a> {
     /// updates. It returns `None` for another widget's node. The caller can change any field but
     /// the id, the parent and the children. Changes to those have no effect, because `finish` puts
     /// back the tree the builder made. A node added as a secure field stays one, because `finish`
-    /// gives it that role back. A plain node can still turn secure, which only hides more.
+    /// gives it that role back. A plain node can still turn secure, which only hides more. Each
+    /// `owns` entry a node was added with stays too, because `finish` puts it back. The caller can
+    /// add `owns` entries, and those stay after the ones the node was added with.
     pub fn node_mut(&mut self, id: NodeId) -> Option<&mut A11yNode> {
         let index = *self.assigned.get(&self.id_map.resolve_live(id))?;
         if self.publications.get(index)?.widget != self.widget {
             return None;
         }
         self.nodes.get_mut(index)
-    }
-
-    /// `finish` returns the nodes in reading order, the record of who published each one, and the
-    /// ids of every node in a secure contest. Each node gets back the id and parent `add_leaf`
-    /// assigned, and its relations name live ids. A node added as a secure field gets that role
-    /// back. Each node's children are the nodes attached to it, in the order they were added. A
-    /// widget therefore can't change the tree's shape, and every publication names its node's
-    /// final id.
-    pub(crate) fn finish(mut self) -> FinishedBuild {
-        for &index in &self.fields {
-            if let Some(node) = self.nodes.get_mut(index) {
-                node.role = Role::SecureTextField;
-            }
-        }
-        let mut children = self.children_by_parent();
-        let id_map = &*self.id_map;
-        let placed = self.publications.iter().zip(&self.parents);
-        for (node, (publication, parent)) in self.nodes.iter_mut().zip(placed) {
-            (node.id, node.parent) = (publication.live, *parent);
-            node.children = children.remove(&publication.live).unwrap_or_default();
-            node.relations.remap(|id| id_map.resolve_live(id));
-        }
-        let contested = self.contests.secure_ids(&self.nodes);
-        FinishedBuild {
-            nodes: self.nodes,
-            publications: self.publications,
-            contested,
-        }
     }
 
     /// `assign_id` gives the next node its id. When the build already assigned `given`, or the id
@@ -228,16 +192,6 @@ impl<'a> A11yBuilder<'a> {
         };
         self.assigned.insert(id, index);
         id
-    }
-
-    fn children_by_parent(&self) -> BTreeMap<NodeId, Vec<NodeId>> {
-        let mut children: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
-        for (publication, parent) in self.publications.iter().zip(&self.parents) {
-            if let Some(parent) = parent {
-                children.entry(*parent).or_default().push(publication.live);
-            }
-        }
-        children
     }
 }
 
