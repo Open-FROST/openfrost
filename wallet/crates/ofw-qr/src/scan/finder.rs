@@ -16,6 +16,9 @@ mod tests;
 const CROSS_CHECK_BUDGET_FACTOR: usize = 2;
 const MIN_CROSS_CHECK_BUDGET: usize = 4_096;
 const RETIRE_INTERVAL: usize = 8;
+// At small module sizes, a sqrt(2)-pixel diagonal step can skip across a 1-module ring on a
+// rotated finder, so require diagonal cross-checks only once H/V span reaches two pixels/module.
+const MIN_DIAG_HV_SPAN: usize = 14;
 
 #[cfg(test)]
 thread_local! {
@@ -85,18 +88,18 @@ fn matches_ratio(runs: &[usize; 5]) -> bool {
 
 fn matches_diagonal_ratio(runs: &[usize; 5]) -> bool {
     let total: usize = runs.iter().sum();
-    if total < 7 {
+    if total < 6 {
         return false;
     }
-    // Diagonal ratios allow 0.75-module variance like ZXing so rotated finders still pass.
+    // Allow 0.75-module variance (ZXing) with a 1-pixel quantization floor for small scales.
+    let unit_tol = (3 * total).max(28);
     for &idx in &[0usize, 1, 3, 4] {
-        let scaled = runs[idx] * 28;
-        if scaled <= total || scaled >= 7 * total {
+        if 4 * (7 * runs[idx]).abs_diff(total) > unit_tol {
             return false;
         }
     }
-    let mid = runs[2] * 14;
-    mid > 3 * total && mid < 9 * total
+    let mid_tol = (6 * total).max(42);
+    4 * (7 * runs[2]).abs_diff(3 * total) <= mid_tol
 }
 
 fn centre_from_end(end: usize, runs: &[usize; 5]) -> f64 {
@@ -207,8 +210,9 @@ fn refine_hit(
     let (cx, h2_tot) = cross_check_axis(img, cx_int, cy_int, 1, 0, max_c, v_tot, budget)?;
     let cx2_int = to_index(cx, img.width)?;
     let hv_avg = (h2_tot + v_tot) / 2;
-    if !cross_check_diag(img, cx2_int, cy_int, 1, 1, hv_avg, budget)
-        || !cross_check_diag(img, cx2_int, cy_int, 1, -1, hv_avg, budget)
+    if hv_avg >= MIN_DIAG_HV_SPAN
+        && (!cross_check_diag(img, cx2_int, cy_int, 1, 1, hv_avg, budget)
+            || !cross_check_diag(img, cx2_int, cy_int, 1, -1, hv_avg, budget))
     {
         return None;
     }

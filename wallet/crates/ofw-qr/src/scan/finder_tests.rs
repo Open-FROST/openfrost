@@ -91,3 +91,20 @@ fn decoy_flood_stays_within_budget_and_keeps_stronger_bottom_finder() {
         .iter()
         .any(|c| (c.x - 474.0).abs() < 3.0 && (c.y - 494.0).abs() < 3.0 && c.count >= 10));
 }
+
+#[test]
+fn diagonal_ratio_allows_small_scale_quantization_and_rejects_skew() {
+    for quantized in [
+        [1, 1, 3, 1, 1],
+        [2, 1, 3, 1, 1],
+        [1, 2, 3, 1, 1],
+        [1, 1, 3, 2, 1],
+        [1, 1, 3, 1, 2],
+        [2, 2, 6, 2, 2],
+    ] {
+        assert!(matches_diagonal_ratio(&quantized), "{quantized:?}");
+    }
+    for skewed in [[3, 1, 3, 1, 1], [1, 1, 8, 1, 1], [1, 1, 1, 1, 1]] {
+        assert!(!matches_diagonal_ratio(&skewed), "{skewed:?}");
+    }
+}

@@ -8,9 +8,9 @@
 //!    bounded working image.
 //! 3. Binarize with an adaptive local-mean threshold computed from an integer integral image over
 //!    a clamped window around an eighth of the shorter side.
-//! 4. Scan every row for 1:1:3:1:1 finder runs, cross-check along vertical, horizontal and both
-//!    diagonal axes within a per-frame pixel budget and retain up to 256 strongest candidates via
-//!    an x-bucketed active band.
+//! 4. Scan every row for 1:1:3:1:1 finder runs and cross-check vertically and horizontally. Add
+//!    both diagonal checks once the H/V span reaches 14 pixels. Retain up to 256 strongest
+//!    candidates inside a pixel budget via an x-bucketed active band.
 //! 5. Take the top 48 candidates seen at least twice. Pick up to 48 near-right triples whose
 //!    module sizes agree within 50 percent, then order corners by cross product.
 //! 6. Snap the estimated dimension to `4v + 17`, then locate the bottom-right alignment pattern

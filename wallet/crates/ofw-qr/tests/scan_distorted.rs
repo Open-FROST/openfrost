@@ -7,9 +7,9 @@ mod common_qr;
 
 use common_qr::{
     add_noise_and_flips, apply_gradient, apply_keystone, box_blur_3x3, mirror_horizontal,
-    render_luma, render_luma_levels, rotate_90, rotate_bilinear,
+    render_luma, render_luma_levels, render_nearest_rotated, rotate_90, rotate_bilinear,
 };
-use ofw_qr::qr::{EcLevel, QrCode};
+use ofw_qr::qr::{EcLevel, QrCode, QUIET_ZONE};
 use ofw_qr::scan::{read, Frame};
 
 fn ur_like_payload(len: usize) -> Vec<u8> {
@@ -116,4 +116,72 @@ fn reads_mild_keystone_and_mirrored_frames() {
         let frame = Frame::new(&mirrored, side, side, side).unwrap();
         assert_eq!(read(&frame), vec![payload], "mirrored");
     }
+}
+
+fn rotated_frame_side(code: &QrCode, module_size: f64) -> usize {
+    let total = (code.size() + 2 * QUIET_ZONE) as f64 * module_size;
+    (total * std::f64::consts::SQRT_2).ceil() as usize + 12
+}
+
+#[test]
+fn reads_small_rotated_hello_at_fractional_scale() {
+    let code = QrCode::encode(b"HELLO", EcLevel::H, 1).unwrap();
+    assert_eq!(code.version(), 1);
+    assert_eq!(code.mask(), 5);
+    let side = 74usize;
+    let pixels = render_nearest_rotated(&code, 1.5, 23.0, side);
+    let frame = Frame::new(&pixels, side, side, side).unwrap();
+    assert_eq!(read(&frame), vec![b"HELLO".to_vec()]);
+}
+
+fn baseline_78913ef_read(case_idx: usize, module_size: f64, degrees: f64) -> bool {
+    match case_idx {
+        0 => module_size >= 1.5 || degrees == 45.0,
+        1 => module_size >= 1.5,
+        2 => module_size >= 1.75 || (module_size == 1.5 && degrees != 45.0),
+        _ => false,
+    }
+}
+
+fn check_sweep_case(
+    idx: usize,
+    name: &str,
+    payload: &[u8],
+    ec: EcLevel,
+    missing: &mut Vec<String>,
+) {
+    let code = QrCode::encode(payload, ec, 1).unwrap();
+    for m in [1.25f64, 1.5, 1.75, 2.0, 2.25, 2.5] {
+        let side = rotated_frame_side(&code, m);
+        for deg in [0.0f64, 7.0, 23.0, 45.0] {
+            let px = render_nearest_rotated(&code, m, deg, side);
+            let frame = Frame::new(&px, side, side, side).unwrap();
+            let ok = read(&frame) == vec![payload.to_vec()];
+            if baseline_78913ef_read(idx, m, deg) && !ok {
+                missing.push(format!("{name} m={m:.2} deg={deg}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn reads_fractional_scale_rotation_sweep_matching_baseline() {
+    let cases: &[(&str, &[u8], EcLevel)] = &[
+        ("hello_v1_h", b"HELLO", EcLevel::H),
+        (
+            "alnum_v2_m",
+            b"OPENFROST SIGNING TEST 0123456789",
+            EcLevel::M,
+        ),
+        (
+            "ur_v3_l",
+            b"UR:FROST-ENVELOPE/1-4/LPADADCYOXUEPLCAFPFZAYDYIOGUBRAVCW",
+            EcLevel::L,
+        ),
+    ];
+    let mut missing = Vec::new();
+    for (idx, &(name, payload, ec)) in cases.iter().enumerate() {
+        check_sweep_case(idx, name, payload, ec, &mut missing);
+    }
+    assert!(missing.is_empty(), "regressions vs 78913ef: {missing:?}");
 }

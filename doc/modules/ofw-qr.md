@@ -136,10 +136,11 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    computes a local mean over half-width `(min(width, height) / 16).clamp(4, 120)`. A pixel is dark
    when `px < min(mean * 86 / 100, mean.saturating_sub(8))`. Flat frames produce zero dark pixels.
 4. **Finder search (`finder.rs`, `finder_store.rs`).** Every row scans for 1:1:3:1:1 runs spanning
-   at least 7 pixels. Hits cross-check vertically, horizontally and along both diagonals under a
-   per-frame budget of `max(width * height * 2, 4,096)` pixels. Active candidates merge inside an
-   x-bucketed band and retire once scan rows pass below each centre, keeping up to 256 strongest
-   candidates by replacing weaker entries once the store fills.
+   at least 7 pixels. Hits cross-check vertically and horizontally under a per-pass budget of
+   `max(width * height * 2, 4,096)` pixels. Once the average H/V span reaches 14 pixels, hits also
+   cross-check both diagonals with a 1-pixel quantization floor. Active candidates merge inside an
+   x-bucketed band and retire once scan rows pass below each centre. The store keeps up to 256
+   strongest candidates by replacing weaker entries once full.
 5. **Triples and version (`triples.rs`).** The reader keeps the top 48 candidates seen at least
    twice, breaking equal-strength ties by Chebyshev distance `max(x, y)` so top and bottom-left
    corners stay grouped. It filters compatible pairs, tests triples and keeps the best 48

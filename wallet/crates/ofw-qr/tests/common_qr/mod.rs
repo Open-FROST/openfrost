@@ -247,3 +247,31 @@ pub fn draw_finder_decoy(buf: &mut [u8], width: usize, ox: usize, oy: usize, sca
         }
     }
 }
+
+/// Renders `code` centred in a `side x side` white frame at `module_size` px/module rotated by
+/// `degrees` using nearest-module sampling at each pixel centre.
+pub fn render_nearest_rotated(
+    code: &QrCode,
+    module_size: f64,
+    degrees: f64,
+    side: usize,
+) -> Vec<u8> {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let center = side as f64 * 0.5;
+    let mod_center = code.size() as f64 * 0.5;
+    let mut pixels = vec![255u8; side * side];
+    for y in 0..side {
+        for x in 0..side {
+            let (dx, dy) = (x as f64 + 0.5 - center, y as f64 + 0.5 - center);
+            let mx = (dx * cos + dy * sin) / module_size + mod_center;
+            let my = (-dx * sin + dy * cos) / module_size + mod_center;
+            if mx >= 0.0 && my >= 0.0 {
+                let (c, r) = (mx.floor() as usize, my.floor() as usize);
+                if c < code.size() && r < code.size() && code.is_dark(c, r) {
+                    pixels[y * side + x] = 0;
+                }
+            }
+        }
+    }
+    pixels
+}
