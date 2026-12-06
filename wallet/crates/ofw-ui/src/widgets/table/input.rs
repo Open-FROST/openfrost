@@ -195,8 +195,9 @@ impl Table {
         if next.to_bits() != self.scroll_y.to_bits() {
             self.scroll_y = next;
             cx.request_redraw();
+            return Handled::Yes;
         }
-        Handled::Yes
+        Handled::No
     }
 
     fn apply_cursor(&mut self, cx: &mut EventCx, cursor: Cursor) {

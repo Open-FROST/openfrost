@@ -48,31 +48,33 @@ impl Table {
             return Vec::new();
         }
         let header_h = self.header_height.min(self.size.h);
-        let header_clip = Rect::new(0.0, 0.0, self.size.w, header_h);
-        let mut header_row = A11yNode::new(
+        let clip = Rect::new(0.0, 0.0, self.size.w, header_h);
+        let mut row = A11yNode::new(
             self.header_row_id,
             Role::Row,
             HEADER_ROW_NAME,
-            header_clip.translate(b.origin()),
+            clip.translate(b.origin()),
         );
-        header_row.states = States::FOCUSABLE;
+        row.states = States::FOCUSABLE;
         let mut ids = Vec::with_capacity(self.columns.len());
-        let row_id = b.with_node(header_row, |b| {
-            b.with_clip(header_clip, |b| {
-                let mut x = 0.0_f64;
-                for (col_idx, col) in self.columns.iter().enumerate() {
-                    let rect =
-                        Rect::new(self.column_x(x), 0.0, col.width, header_h).translate(b.origin());
-                    ids.push(self.emit_one_header(b, col_idx, rect));
-                    x += f64::from(col.width);
-                }
-            });
-        });
+        let row_id = b.with_node(row, |b| self.emit_header_cells(b, clip, &mut ids));
         let active_hdr = ids.get(self.active_header.min(ids.len() - 1)).copied();
         if let Some(node) = b.node_mut(row_id) {
             node.relations.active_descendant = active_hdr;
         }
         ids
+    }
+
+    fn emit_header_cells(&self, b: &mut A11yBuilder, clip: Rect, ids: &mut Vec<NodeId>) {
+        b.with_clip(clip, |b| {
+            let mut x = 0.0_f64;
+            for (col_idx, col) in self.columns.iter().enumerate() {
+                let rect =
+                    Rect::new(self.column_x(x), 0.0, col.width, clip.h).translate(b.origin());
+                ids.push(self.emit_one_header(b, col_idx, rect));
+                x += f64::from(col.width);
+            }
+        });
     }
 
     fn emit_one_header(&self, b: &mut A11yBuilder, col_idx: usize, bounds: Rect) -> NodeId {

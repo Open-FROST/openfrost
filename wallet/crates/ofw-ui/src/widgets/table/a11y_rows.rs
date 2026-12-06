@@ -129,7 +129,7 @@ impl Table {
         key: u64,
         row_y: f32,
     ) -> A11yNode {
-        let total_rows = self.model.rows();
+        let total = self.model.rows();
         let bounds = Rect::new(0.0, row_y, self.size.w, self.row_height).translate(b.origin());
         let mut node = A11yNode::new(id, Role::Row, format!("Row {}", row + 1), bounds);
         node.states
@@ -141,15 +141,10 @@ impl Table {
         node.actions.show_menu = self.on_context_menu.is_some();
         node.set_info = Some(SetInfo {
             position: row + 1,
-            size: total_rows,
+            size: total,
         });
-        node.table_info = Some(make_table_info(
-            total_rows,
-            self.columns.len(),
-            Some(row),
-            None,
-            None,
-        ));
+        let info = make_table_info(total, self.columns.len(), Some(row), None, None);
+        node.table_info = Some(info);
         node
     }
 

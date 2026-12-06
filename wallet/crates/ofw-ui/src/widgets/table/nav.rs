@@ -181,9 +181,9 @@ impl Table {
             (Key::Home, false) | (Key::Up, true) => Some(0),
             (Key::End, false) | (Key::Down, true) => Some(last),
             (Key::Up, false) => Some(cur.map_or(0, |r| r.saturating_sub(1).min(last))),
-            (Key::Down, false) => Some(cur.map_or(0, |r| (r + 1).min(last))),
+            (Key::Down, false) => Some(cur.map_or(0, |r| r.saturating_add(1).min(last))),
             (Key::PageUp, false) => Some(cur.map_or(0, |r| r.saturating_sub(page).min(last))),
-            (Key::PageDown, false) => Some(cur.map_or(0, |r| (r + page).min(last))),
+            (Key::PageDown, false) => Some(cur.map_or(0, |r| r.saturating_add(page).min(last))),
             _ => None,
         }
     }

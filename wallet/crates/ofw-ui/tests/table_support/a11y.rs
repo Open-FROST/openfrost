@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use ofw_ui::widgets::table::Table;
 use ofw_ui::{
-    A11yAction, A11yEvent, A11yNode, A11yResult, A11ySnapshot, App, NodeId, Point, Role, SetInfo,
-    SortDirection, States, TableInfo,
+    A11yAction, A11yEvent, A11yNode, A11yResult, A11ySnapshot, A11yValue, App, NodeId, Point, Role,
+    SetInfo, SortDirection, States, TableInfo,
 };
 
 pub fn table_node(snap: &A11ySnapshot) -> &A11yNode {
@@ -43,8 +43,20 @@ pub fn assert_headers_and_cells(snap: &A11ySnapshot, rows: usize, cols: usize) {
         (rows, cols)
     );
     let headers = header_nodes(snap);
+    assert_header_sort_states(snap, rows, cols, None);
+    assert_row_zero_cells(snap, rows, cols, &headers);
+}
+
+pub fn assert_header_sort_states(
+    snap: &A11ySnapshot,
+    rows: usize,
+    cols: usize,
+    expected_sort: Option<(usize, SortDirection)>,
+) {
+    let headers = header_nodes(snap);
     assert_eq!(headers.len(), cols);
     for (col, hdr) in headers.iter().enumerate() {
+        let col_sort = expected_sort.and_then(|(sc, dir)| (sc == col).then_some(dir));
         assert_eq!(
             hdr.table_info,
             Some(TableInfo {
@@ -54,11 +66,16 @@ pub fn assert_headers_and_cells(snap: &A11ySnapshot, rows: usize, cols: usize) {
                 col: Some(col),
                 row_span: 1,
                 col_span: 1,
-                sort: hdr.table_info.and_then(|t| t.sort),
+                sort: col_sort,
             })
         );
+        let expected_value = match col_sort {
+            Some(SortDirection::Ascending) => Some(A11yValue::Text("sort_ascending".to_string())),
+            Some(SortDirection::Descending) => Some(A11yValue::Text("sort_descending".to_string())),
+            None => None,
+        };
+        assert_eq!(hdr.value, expected_value);
     }
-    assert_row_zero_cells(snap, rows, cols, &headers);
 }
 
 fn assert_row_zero_cells(snap: &A11ySnapshot, rows: usize, cols: usize, headers: &[&A11yNode]) {
@@ -111,9 +128,11 @@ pub fn assert_sort_and_selection_a11y(app: &mut App, tbl: &Rc<RefCell<Table>>) {
     let (desc_res, _) = app.perform_a11y(hdr0, A11yAction::Press, None);
     assert_eq!(desc_res, A11yResult::Handled);
     let s_desc = app.a11y_snapshot();
-    assert_eq!(
-        s_desc.node(hdr0).unwrap().table_info.unwrap().sort,
-        Some(SortDirection::Descending)
+    assert_header_sort_states(
+        &s_desc,
+        tbl.borrow().model().rows(),
+        3,
+        Some((0, SortDirection::Descending)),
     );
 }
 
@@ -130,6 +149,12 @@ fn assert_post_sort_identity(
 ) {
     let snap = app.a11y_snapshot();
     snap.validate().expect("valid after ascending sort");
+    assert_header_sort_states(
+        &snap,
+        tbl.borrow().model().rows(),
+        3,
+        Some((0, SortDirection::Ascending)),
+    );
     assert_eq!(
         snap.node(hdr0).unwrap().table_info.unwrap().sort,
         Some(SortDirection::Ascending)

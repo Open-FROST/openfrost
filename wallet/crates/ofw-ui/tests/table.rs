@@ -38,14 +38,16 @@ fn ten_thousand_row_table_paints_at_most_visible_plus_two_rows() {
     let _ = app.render();
     assert!(calls.get() > 0 && calls.get() <= (visible + 2) * col_count);
 
+    let before_scroll = tbl.borrow().scroll_offset();
     app.handle(Event::Scroll {
         dx: 0.0,
         dy: 13.0,
         at: Point::new(40.0, 80.0),
     });
+    assert!(tbl.borrow().scroll_offset() > before_scroll);
     calls.set(0);
     let _ = app.render();
-    assert!(calls.get() <= (visible + 2) * col_count);
+    assert!(calls.get() > 0 && calls.get() <= (visible + 2) * col_count);
 }
 
 #[test]

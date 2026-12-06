@@ -36,33 +36,31 @@ impl Table {
         if header_rect.is_empty() {
             return;
         }
-        let header_focused = cx.is_focused(self.header_row_id);
-        let active_hdr =
-            (!self.columns.is_empty()).then(|| self.active_header.min(self.columns.len() - 1));
+        let focused = cx.is_focused(self.header_row_id);
         cx.push_clip(header_rect);
         cx.fill_rect(header_rect, cx.theme().surface_alt);
-        let mut x = 0.0_f64;
-        for (idx, col) in self.columns.iter().enumerate() {
-            let cell = Rect::new(self.column_x(x), 0.0, col.width, header_h);
-            let sort = self.sort.and_then(|(sc, dir)| (sc == idx).then_some(dir));
-            paint_header_cell(
-                cx,
-                cell,
-                col,
-                sort,
-                header_focused && active_hdr == Some(idx),
-            );
-            x += f64::from(col.width);
-        }
+        self.paint_header_cells(cx, header_h, focused);
         let line_y = (header_h - DIVIDER_WIDTH).max(0.0);
         cx.fill_rect(
             Rect::new(0.0, line_y, self.size.w, DIVIDER_WIDTH),
             cx.theme().line,
         );
-        if header_focused {
+        if focused {
             cx.record_focus_rect(Rect::ZERO, FocusRingStyle::Default);
         }
         cx.pop_clip();
+    }
+
+    fn paint_header_cells(&self, cx: &mut PaintCx, header_h: f32, header_focused: bool) {
+        let active =
+            (!self.columns.is_empty()).then(|| self.active_header.min(self.columns.len() - 1));
+        let mut x = 0.0_f64;
+        for (idx, col) in self.columns.iter().enumerate() {
+            let cell = Rect::new(self.column_x(x), 0.0, col.width, header_h);
+            let sort = self.sort.and_then(|(sc, dir)| (sc == idx).then_some(dir));
+            paint_header_cell(cx, cell, col, sort, header_focused && active == Some(idx));
+            x += f64::from(col.width);
+        }
     }
 
     fn paint_body(&self, cx: &mut PaintCx) {
@@ -169,22 +167,15 @@ fn paint_header_cell(
     cx.push_clip(rect);
     let reserve = if sort.is_some() { ARROW_RESERVE } else { 0.0 };
     let text_w = (rect.w - CELL_PAD_X * 2.0 - reserve).max(0.0);
+    let inner = Rect::new(rect.x + CELL_PAD_X, rect.y, text_w, rect.h);
     let safe = display_safe(&col.title, MAX_CELL_CHARS);
-    draw_aligned_text(
-        cx,
-        Rect::new(rect.x + CELL_PAD_X, rect.y, text_w, rect.h),
-        col.align,
-        TextStyle::Strong,
-        &safe,
-    );
+    draw_aligned_text(cx, inner, col.align, TextStyle::Strong, &safe);
     if let Some(dir) = sort {
         paint_sort_arrow(cx, rect, dir);
     }
     let divider_x = (rect.right() - DIVIDER_WIDTH).max(rect.x);
-    cx.fill_rect(
-        Rect::new(divider_x, rect.y, DIVIDER_WIDTH, rect.h),
-        cx.theme().line,
-    );
+    let divider = Rect::new(divider_x, rect.y, DIVIDER_WIDTH, rect.h);
+    cx.fill_rect(divider, cx.theme().line);
     if focused {
         paint_focus_mark(cx, rect);
     }

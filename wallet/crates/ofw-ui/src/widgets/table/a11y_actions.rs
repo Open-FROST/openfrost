@@ -18,17 +18,12 @@ impl Table {
     ) -> A11yResult {
         self.sync_row_refs();
         if id == self.id {
-            return match action {
-                A11yAction::Focus => A11yResult::Handled,
-                A11yAction::ScrollToRow(row) => self.perform_scroll_to_row(row),
-                _ => A11yResult::Unsupported,
-            };
+            return self.perform_root_a11y(action);
         }
         if id == self.header_row_id {
-            return if action == A11yAction::Focus {
-                A11yResult::Handled
-            } else {
-                A11yResult::Unsupported
+            return match action {
+                A11yAction::Focus => A11yResult::Handled,
+                _ => A11yResult::Unsupported,
             };
         }
         let target = self.a11y_targets.borrow().get(&id).copied();
@@ -38,6 +33,14 @@ impl Table {
                 Some(row) if row < self.model.rows() => self.perform_row_a11y(row, action),
                 _ => A11yResult::Unsupported,
             },
+            _ => A11yResult::Unsupported,
+        }
+    }
+
+    fn perform_root_a11y(&mut self, action: A11yAction) -> A11yResult {
+        match action {
+            A11yAction::Focus => A11yResult::Handled,
+            A11yAction::ScrollToRow(row) => self.perform_scroll_to_row(row),
             _ => A11yResult::Unsupported,
         }
     }
