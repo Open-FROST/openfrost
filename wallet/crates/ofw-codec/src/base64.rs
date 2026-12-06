@@ -1,5 +1,5 @@
-//! This module encodes and decodes base64 with the standard alphabet and `=` padding, as RFC 4648
-//! section 4 defines them.
+//! This module encodes and decodes RFC 4648 section 4 base64 with the standard alphabet and `=`
+//! padding.
 
 use std::io;
 
@@ -31,7 +31,7 @@ const GROUP_SYMBOLS: usize = 4;
 /// This is how many bytes one group of symbols holds.
 const GROUP_BYTES: usize = 3;
 
-/// This is the most padding a group takes. A group that holds one byte takes this much.
+/// This is the most padding a group takes. A one-byte group needs two `=` bytes.
 const MAX_PADDING: usize = 2;
 
 /// This marks a character outside the alphabet in [`VALUES`].

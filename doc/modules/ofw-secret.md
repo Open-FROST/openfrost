@@ -33,8 +33,8 @@ length.
 - **Clearing.** `Secret::clear` wipes every byte of the backing slice with `wipe` and resets the
   length to zero. `Drop` calls `clear` before Rust deallocates the boxed slice.
 - **Redaction.** `Secret` implements no `Clone`, `Copy` or `Display`, so the type formats no
-  secret text into a log. A caller who copies the bytes from `as_bytes` must wipe the copy. Its
-  `Debug` implementation prints only `Secret(..)`.
+  secret text into a log. `Secret`'s `Debug` implementation prints only `Secret(..)`. A caller who
+  copies the bytes from `as_bytes` must wipe the copy.
 - **Comparison.** `Secret` implements no `PartialEq`, so the type offers no comparison. A caller
   that compares the bytes from `Secret::as_bytes` chooses the comparison. No production wallet
   code compares secrets yet, and the crate has no constant-time comparison.

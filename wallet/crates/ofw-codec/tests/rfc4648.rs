@@ -1,6 +1,6 @@
-//! These tests check both codecs against the test vectors in RFC 4648 section 10, and check that
-//! decoding refuses every form the RFC doesn't allow, because the wallet decodes cookies and keys
-//! with these codecs.
+//! These tests check both codecs against the RFC 4648 section 10 test vectors. The wallet decodes
+//! cookies and keys with these codecs, so the tests also check that decoding refuses every form
+//! the RFC forbids.
 
 #![forbid(unsafe_code)]
 

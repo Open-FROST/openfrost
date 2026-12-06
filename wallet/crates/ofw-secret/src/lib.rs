@@ -122,7 +122,7 @@ impl Secret {
     ///
     /// # Panics
     ///
-    /// `from_bytes` panics with a fixed message when the allocation fails, just like
+    /// `from_bytes` panics with a fixed message when the allocation fails, like
     /// [`Secret::with_capacity`]. The panic message holds no byte count.
     pub fn from_bytes(bytes: &[u8]) -> Self {
         let mut secret = Self::with_capacity(bytes.len());

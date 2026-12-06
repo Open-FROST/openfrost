@@ -93,5 +93,5 @@ of plain strings through `ofw-secret` and parses responses strictly within limit
 - No test here sees the head `Secret` or the joined credentials wiped. Both are `Secret`s, whose
   wipe on drop `ofw-secret` tests. The head is dropped before `write_head` returns, and the
   joined credentials before `basic_auth` returns.
-- `wallet-tools/fuzz` holds the `http_response` fuzz target, in a workspace of its own. Run that
+- `wallet-tools/fuzz` holds the `http_response` fuzz target in a separate workspace. Run that
   target from `wallet-tools/fuzz` with `cargo +nightly fuzz run --fuzz-dir . http_response`.
