@@ -1,6 +1,8 @@
 //! These tests lay out and draw secret text, check it pixel by pixel against the plain text path,
 //! and check what the secret path refuses.
 
+#![forbid(unsafe_code)]
+
 use ofw_font::{
     layout_line, Font, GlyphCache, SecretGlyphCache, SecretTextError, MAX_SECRET_BYTES,
     MAX_SECRET_PX, REGULAR,
@@ -230,9 +232,10 @@ fn a_position_that_isnt_a_number_draws_nothing() {
     }
 }
 
-/// These identifiers name the plain path's string helpers, or build strings and vectors that
-/// nothing wipes.
-const UNWIPED: [&str; 11] = [
+/// These identifiers name the plain path's text helpers, unwiped heap containers, allocating
+/// helpers or printing macros. `Box` and `clone` stay off the list because `secret.rs` uses
+/// `Box<[Glyph]>` for the public cache and `font.clone()` for the public font.
+const UNWIPED: [&str; 36] = [
     "ellipsize",
     "wrap",
     "display_safe",
@@ -240,25 +243,50 @@ const UNWIPED: [&str; 11] = [
     "String",
     "format",
     "to_string",
+    "to_string_lossy",
     "to_owned",
     "to_vec",
     "Vec",
     "vec",
+    "collect",
+    "to_ascii_lowercase",
+    "to_ascii_uppercase",
+    "to_lowercase",
+    "to_uppercase",
+    "repeat",
+    "concat",
+    "join",
+    "into_vec",
+    "into_boxed_slice",
+    "into_boxed_str",
+    "Rc",
+    "Arc",
+    "Cow",
+    "HashMap",
+    "HashSet",
+    "BTreeMap",
+    "BTreeSet",
+    "VecDeque",
+    "println",
+    "eprintln",
+    "print",
+    "eprint",
+    "dbg",
 ];
 
-/// The secret path must never reach the plain path's string helpers, which build `String`s that
-/// nothing wipes.
+/// The secret path must never reach the plain path's text helpers or unwiped containers. The scan
+/// checks direct names in `secret.rs` only, so a review still has to catch an indirect copy.
 #[test]
 fn the_secret_path_never_names_a_string_helper() {
     let source = include_str!("../src/secret.rs");
-    let code = source.split("#[cfg(test)]\nmod tests").next().unwrap();
     for name in UNWIPED {
-        assert!(!names(code, name), "secret.rs names {name}");
+        assert!(!names(source, name), "secret.rs names {name}");
     }
 }
 
-/// These identifiers build a `Mask`, whose coverage sits in a `Vec` that nothing wipes.
-const MASK_MAKERS: [&str; 7] = [
+/// These identifiers build a `Mask` or per-glyph outline, whose buffers sit in plain memory that
+/// nothing wipes.
+const MASK_MAKERS: [&str; 12] = [
     "draw_glyph",
     "from_path",
     "into_mask",
@@ -266,19 +294,23 @@ const MASK_MAKERS: [&str; 7] = [
     "Mask",
     "Coverage",
     "GlyphCache",
+    "outline",
+    "decode",
+    "to_path",
+    "Outline",
+    "Path",
 ];
 
 /// The secret path gets its masks only from `draw_printable_ascii`, which takes a font and a size
-/// and no text. The scan checks direct names only, so a mask built through another function
-/// needs a review to catch.
+/// and no text. The scan checks direct names in `secret.rs` only, so a review still has to catch
+/// an indirect copy.
 #[test]
 fn the_secret_path_never_builds_a_mask_from_its_text() {
     let source = include_str!("../src/secret.rs");
-    let code = source.split("#[cfg(test)]\nmod tests").next().unwrap();
     for name in MASK_MAKERS {
-        assert!(!names(code, name), "secret.rs names {name}");
+        assert!(!names(source, name), "secret.rs names {name}");
     }
-    assert!(names(code, "draw_printable_ascii"));
+    assert!(names(source, "draw_printable_ascii"));
 }
 
 #[test]
@@ -286,17 +318,152 @@ fn the_name_scan_finds_whole_identifiers_in_code_only() {
     assert!(names("wrap (x)", "wrap"));
     assert!(names("let v = Vec::<u8>::new();", "Vec"));
     assert!(names("format!(\"{x}\")", "format"));
+    assert!(names("/* ok */ Vec::new()", "Vec"));
+    assert!(names("Vec::new() // ok", "Vec"));
+    assert!(names("let c = '\"'; let v = Vec::new();", "Vec"));
+    assert!(names("fn f<'a>(_: &'a Vec<u8>) {}", "Vec"));
+    assert!(names("// ok\r\nlet v = Vec::new();\r\n", "Vec"));
     assert!(!names("x.unwrap()", "wrap"));
     assert!(!names("StringBuilder::new()", "String"));
     assert!(!names("path.to_string_lossy()", "to_string"));
     assert!(!names("/// See layout_line.\nlet a = 1;", "layout_line"));
+    assert!(!names("let a = 1; // Vec", "Vec"));
+    assert!(!names("/* Vec */ let a = 1;", "Vec"));
+    assert!(!names("/* outer /* inner */ Vec */ let a = 1;", "Vec"));
+    assert!(!names("let s = \"Vec\";", "Vec"));
+    assert!(!names("let s = \"\\\"Vec\\\"\";", "Vec"));
+    assert!(!names("let s = r#\"Vec \"String\"\"#;", "Vec"));
+    assert!(!names("let c = 'x';", "x"));
+    assert!(!names("// Vec\r\nlet a = 1;\r\n", "Vec"));
 }
 
-/// `names` says whether a line of `code` outside a comment holds `name` as a whole identifier.
+/// `names` says whether `code` holds `name` as a whole identifier outside comments and literals.
 fn names(code: &str, name: &str) -> bool {
-    let lines = code
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("//"));
-    let mut words = lines.flat_map(|line| line.split(|c: char| !(c.is_alphanumeric() || c == '_')));
-    words.any(|word| word == name)
+    let stripped = strip_comments_and_literals(code);
+    stripped
+        .split(|c: char| !is_ident_char(c))
+        .any(|word| word == name)
+}
+
+fn is_ident_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// `strip_comments_and_literals` replaces comments, string literals and char literals with spaces
+/// so identifier tokens on either side never merge.
+fn strip_comments_and_literals(code: &str) -> String {
+    let normalized = code.replace("\r\n", "\n");
+    let chars: Vec<char> = normalized.chars().collect();
+    let mut out = String::with_capacity(normalized.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if let Some(next) = skip_comment(&chars, i) {
+            out.push(' ');
+            i = next;
+        } else if let Some(next) = skip_literal(&chars, i) {
+            out.push(' ');
+            i = next;
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn skip_comment(chars: &[char], i: usize) -> Option<usize> {
+    if chars[i] == '/' && chars.get(i + 1) == Some(&'/') {
+        let mut j = i + 2;
+        while j < chars.len() && chars[j] != '\n' {
+            j += 1;
+        }
+        return Some(j);
+    }
+    if chars[i] == '/' && chars.get(i + 1) == Some(&'*') {
+        return Some(skip_block_comment(chars, i));
+    }
+    None
+}
+
+fn skip_block_comment(chars: &[char], mut i: usize) -> usize {
+    let mut depth = 0usize;
+    while i < chars.len() {
+        if chars[i] == '/' && chars.get(i + 1) == Some(&'*') {
+            depth += 1;
+            i += 2;
+        } else if chars[i] == '*' && chars.get(i + 1) == Some(&'/') {
+            depth -= 1;
+            i += 2;
+            if depth == 0 {
+                return i;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    i
+}
+
+fn skip_literal(chars: &[char], i: usize) -> Option<usize> {
+    if let Some(next) = skip_raw_string(chars, i) {
+        return Some(next);
+    }
+    if chars[i] == '"' {
+        return Some(skip_quoted(chars, i + 1, '"'));
+    }
+    skip_char_literal(chars, i)
+}
+
+fn skip_quoted(chars: &[char], mut i: usize, quote: char) -> usize {
+    while i < chars.len() {
+        if chars[i] == '\\' {
+            i = (i + 2).min(chars.len());
+        } else if chars[i] == quote {
+            return i + 1;
+        } else {
+            i += 1;
+        }
+    }
+    i
+}
+
+fn skip_raw_string(chars: &[char], i: usize) -> Option<usize> {
+    if i > 0 && is_ident_char(chars[i - 1]) {
+        return None;
+    }
+    let mut j = match (chars[i], chars.get(i + 1)) {
+        ('r', _) => i + 1,
+        ('b' | 'c', Some('r')) => i + 2,
+        _ => return None,
+    };
+    let mut hashes = 0usize;
+    while chars.get(j) == Some(&'#') {
+        hashes += 1;
+        j += 1;
+    }
+    if chars.get(j) != Some(&'"') {
+        return None;
+    }
+    j += 1;
+    while j < chars.len() {
+        if chars[j] == '"'
+            && chars.len() - (j + 1) >= hashes
+            && chars[j + 1..j + 1 + hashes].iter().all(|&c| c == '#')
+        {
+            return Some(j + 1 + hashes);
+        }
+        j += 1;
+    }
+    Some(chars.len())
+}
+
+fn skip_char_literal(chars: &[char], i: usize) -> Option<usize> {
+    if chars[i] != '\'' {
+        return None;
+    }
+    match chars.get(i + 1) {
+        Some('\\') => Some(skip_quoted(chars, i + 1, '\'')),
+        Some(&c) if c != '\'' && c != '\n' && chars.get(i + 2) == Some(&'\'') => Some(i + 3),
+        _ => None,
+    }
 }

@@ -152,8 +152,15 @@ the pixels that show the secrets. An app that shows these secrets draws them thr
 and the wallet's secure text field will draw through the same path.
 
 - **Isolation.** The path never calls `display_safe`, `ellipsize`, `wrap` or `layout_line`,
-  because their strings and vectors aren't wiped. A test reads `secret.rs` and fails when its
-  code names one of them, or names `String`, `format!`, `Vec` or `vec!`.
+  because their strings and vectors aren't wiped. A test scans all of `secret.rs`, skipping
+  comments and literals. It refuses those four helpers, `String`, `format`, `to_string`,
+  `to_string_lossy`, `to_owned`, `to_vec`, `Vec`, `vec` and `collect`. It also refuses
+  `to_ascii_lowercase`, `to_ascii_uppercase`, `to_lowercase`, `to_uppercase`, `repeat`, `concat`,
+  `join`, `into_vec`, `into_boxed_slice` and `into_boxed_str`. It refuses `Rc`, `Arc`, `Cow`,
+  `HashMap`, `HashSet`, `BTreeMap`, `BTreeSet` and `VecDeque`, plus `println`, `eprintln`, `print`,
+  `eprint` and `dbg`. `Box` and `clone` stay off the list because `secret.rs` uses `Box<[Glyph]>`
+  for the public cache and `font.clone()` for the public font. The scan checks direct names only,
+  so a review still has to catch an indirect copy.
 - **Alphabet.** The text is ASCII bytes in an `ofw_secret::Secret`. ASCII covers BIP-39 words,
   digits and the symbols of a full keypad. Layout refuses every byte outside printable ASCII,
   from the space (0x20) to the tilde (0x7E). That includes control characters and each byte of a
@@ -168,9 +175,10 @@ and the wallet's secure text field will draw through the same path.
   must be public, and the size must not depend on a secret. The size from the user's font scale
   meets both rules. The cmap, advance and kerning lookups of layout allocate nothing, and the
   only allocation of layout is the run's own `Secret`. Drawing copies cached masks into the
-  surface, and builds no mask. A test fails when the code of `secret.rs` names `draw_glyph`,
-  `from_path`, `into_mask`, `fill_path`, `Mask` or `Coverage`. The test checks direct names only,
-  so a mask built through another function needs a review to catch.
+  surface, and builds no mask. A test scans all of `secret.rs` and refuses `draw_glyph`,
+  `from_path`, `into_mask`, `fill_path`, `Mask`, `Coverage` and `GlyphCache`. It also refuses
+  per-glyph outline builders and types (`outline`, `decode`, `to_path`, `Outline` and `Path`). The
+  scan checks direct names only, so a review still has to catch an indirect copy.
 - **Run.** `SecretGlyphCache::layout` places each byte with the same pen as `layout_line`, so the
   positions and the width agree to the bit. A `SecretRun` keeps each glyph's place in the
   alphabet and its pen position, then the line's width, in a `Secret` sized for the text before
@@ -202,8 +210,8 @@ and the wallet's secure text field will draw through the same path.
   checks those pixels against a canvas too. It also checks the width, the refusals, the clip,
   `Debug` and the names in `secret.rs`. A `compile_fail` example on `SecretRun::draw` shows that a
   run can't draw into a `Canvas`.
-- Unit tests in `src/secret.rs` copy each run's bytes before its drop. After the drop, they read
-  the `Secret`'s own drop hook, on a plain drop and on a refused layout. They also check that
+- Unit tests in `src/secret/tests.rs` copy each run's bytes before its drop. After the drop, they
+  read the `Secret`'s own drop hook, on a plain drop and on a refused layout. They also check that
   drawing two different secrets leaves the cache unchanged.
 - `tests/regressions.rs` covers six areas, and each regression failed before its fix.
   - Offset scaling
