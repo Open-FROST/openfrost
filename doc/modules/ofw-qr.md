@@ -240,7 +240,8 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   frames. Integration suites test scales 1 through 8, 900-character UR codes, non-tight strides,
   1080p and 4K frames and version 40 at scale 2. They also test noise with pixel flips, low
   contrast, gradients, 3x3 blur, rotations, mild keystone, mirroring, blank frames, decoy floods,
-  zero-heavy mask-0 look-alike payloads, multi-code horizontal rows and the 4-payload cap.
+  zero-heavy mask-0 look-alike payloads, multi-code horizontal rows, duplicate-symbol deduplication
+  and the exact 4-payload cap.
 - **End-to-end tests (`tests/end_to_end.rs`).** These tests encode 5,000-byte `ur:frost-envelope`
   (fragment cap 200) and `ur:crypto-psbt` (fragment cap 400) payloads as level-L QR animations with
   one `min_version`. They render each frame at scale 3 with deterministic noise, drop every fourth

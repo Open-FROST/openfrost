@@ -68,30 +68,50 @@ fn tiled_finder_flood_stays_within_caps_and_returns_nothing_wrong() {
     assert!(found.is_empty(), "decoy flood must decode no fake payload");
 }
 
+fn blit_code(canvas: &mut [u8], width: usize, text: &str, ox: usize, oy: usize) {
+    let code = QrCode::encode(text.as_bytes(), EcLevel::M, 1).unwrap();
+    let (side, qr) = render_luma(&code, 4);
+    let sub = embed_in_canvas(side, &qr, side, side, 0, 0);
+    for y in 0..side {
+        let dst = (oy + y) * width + ox;
+        canvas[dst..dst + side].copy_from_slice(&sub[y * side..(y + 1) * side]);
+    }
+}
+
+fn assert_unique(items: &[Vec<u8>]) {
+    for i in 0..items.len() {
+        for j in (i + 1)..items.len() {
+            assert_ne!(items[i], items[j], "duplicate payload at {i} and {j}");
+        }
+    }
+}
+
 #[test]
 fn deduplicates_and_caps_payloads_per_frame() {
-    // Place 5 distinct QR codes in one frame: `read` returns at most MAX_CODES_PER_FRAME (4).
-    let width = 1_100usize;
-    let height = 240usize;
+    // Two copies of one QR code must collapse to a single payload.
+    let (dup_w, dup_h) = (460usize, 240usize);
+    let mut dup_canvas = vec![255u8; dup_w * dup_h];
+    let dup_text = "UR:MULTI/SAME";
+    blit_code(&mut dup_canvas, dup_w, dup_text, 20, 20);
+    blit_code(&mut dup_canvas, dup_w, dup_text, 230, 20);
+    let dup_frame = Frame::new(&dup_canvas, dup_w, dup_h, dup_w).unwrap();
+    let dup_found = read(&dup_frame);
+    assert_eq!(dup_found, vec![dup_text.as_bytes().to_vec()]);
+    assert_unique(&dup_found);
+
+    // Five distinct QR codes must return exactly MAX_CODES_PER_FRAME (4) unique payloads.
+    let (width, height) = (1_100usize, 240usize);
     let mut canvas = vec![255u8; width * height];
     let mut payloads = Vec::new();
     for idx in 0..5usize {
         let text = format!("UR:MULTI/ITEM-{idx}");
-        let code = QrCode::encode(text.as_bytes(), EcLevel::M, 1).unwrap();
-        let (side, qr) = render_luma(&code, 4);
-        let sub = embed_in_canvas(side, &qr, side, side, 0, 0);
-        let ox = 20 + idx * 210;
-        let oy = 20;
-        for y in 0..side {
-            let dst = (oy + y) * width + ox;
-            canvas[dst..dst + side].copy_from_slice(&sub[y * side..(y + 1) * side]);
-        }
+        blit_code(&mut canvas, width, &text, 20 + idx * 210, 20);
         payloads.push(text.into_bytes());
     }
     let frame = Frame::new(&canvas, width, height, width).unwrap();
     let found = read(&frame);
-    assert!(found.len() <= MAX_CODES_PER_FRAME);
-    assert!(!found.is_empty());
+    assert_eq!(found.len(), MAX_CODES_PER_FRAME);
+    assert_unique(&found);
     for item in &found {
         assert!(payloads.contains(item));
     }
