@@ -18,6 +18,9 @@ pub(super) struct ResizeDrag {
 impl Table {
     pub(super) fn handle_event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         let _ = self.reconcile_model();
+        if is_pointer_event(ev) {
+            self.sync_drag_capture(cx);
+        }
         match *ev {
             Event::MouseMove { at, .. } => self.on_mouse_move(cx, at),
             Event::MouseDown {
@@ -40,7 +43,8 @@ impl Table {
 
     fn on_window_blur(&mut self, cx: &mut EventCx) -> Handled {
         let dragging = self.resize_drag.take().is_some();
-        if dragging || std::mem::take(&mut self.owns_cursor) {
+        let owned = std::mem::take(&mut self.owns_cursor);
+        if dragging || owned {
             cx.set_cursor(Cursor::Default);
         }
         Handled::No
@@ -76,25 +80,22 @@ impl Table {
         true
     }
 
-    fn ensure_drag_active(&mut self, cx: &mut EventCx) -> Option<ResizeDrag> {
-        let drag = self.resize_drag?;
-        let holding_capture = cx.has_pointer_capture(self.id);
-        let holding_focus = cx.is_focused(self.header_row_id);
-        if holding_capture && holding_focus {
-            return Some(drag);
-        }
-        self.resize_drag = None;
-        if holding_capture {
+    fn sync_drag_capture(&mut self, cx: &mut EventCx) {
+        let holding = cx.has_pointer_capture(self.id);
+        if self.resize_drag.is_some() && !holding {
+            self.resize_drag = None;
+            self.owns_cursor = false;
+        } else if self.resize_drag.is_none() && holding {
             cx.release_pointer();
+            cx.set_cursor(Cursor::Default);
         }
-        None
     }
 
     fn on_mouse_move(&mut self, cx: &mut EventCx, at: Point) -> Handled {
-        if let Some(drag) = self.ensure_drag_active(cx) {
+        if let Some(drag) = self.resize_drag {
             let delta = f64::from(at.x) - f64::from(drag.start_x);
             let candidate = f64::from(drag.start_width) + delta;
-            self.columns[drag.col].width = self.clamp_column_width(drag.col, candidate);
+            let _ = self.set_column_width(drag.col, candidate);
             self.apply_cursor(cx, Cursor::ResizeCol);
             cx.request_redraw();
             return Handled::Yes;
@@ -276,4 +277,14 @@ impl Table {
         }
         None
     }
+}
+
+fn is_pointer_event(ev: &Event) -> bool {
+    matches!(
+        ev,
+        Event::MouseMove { .. }
+            | Event::MouseDown { .. }
+            | Event::MouseUp { .. }
+            | Event::Scroll { .. }
+    )
 }

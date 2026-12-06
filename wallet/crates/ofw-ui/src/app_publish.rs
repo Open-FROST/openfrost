@@ -27,6 +27,7 @@ impl App {
         result: A11yResult,
         origin: Point,
     ) -> (A11yResult, Vec<AppEffect>) {
+        let prev_focus = self.focus.current();
         let mut effects = Vec::new();
         let mut a11y_events = Vec::new();
         let mut focus_request = None;
@@ -37,6 +38,7 @@ impl App {
             &mut focus_request,
         );
         translate_menu_effects(&mut effects, origin);
+        self.note_cursor_effects(&effects);
         self.layout_tree();
         let next = self.build_raw_next();
         let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
@@ -57,7 +59,8 @@ impl App {
             ..Change::default()
         };
         let changed = self.apply_focus_and_publish(next, &order, change);
-        self.settle_capture();
+        self.sync_capture_state(false, prev_focus);
+        self.flush_cursor_reset(&mut effects);
         if outcome != A11yResult::Unsupported || changed {
             push_redraw(&mut effects);
         }

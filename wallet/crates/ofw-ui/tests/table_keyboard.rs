@@ -113,11 +113,11 @@ fn header_arrows_enter_space_and_option_resize_columns() {
     app.handle(key_press(Key::Left, ALT_MODS));
     assert_eq!(tbl.borrow().column_widths()[1], 120.0);
 
-    // Option+Right respects the table right-edge clamp.
+    // Option+Right shrinks later columns toward their minimums and stops at the table edge.
     for _ in 0..30 {
         app.handle(key_press(Key::Right, ALT_MODS));
     }
-    assert_eq!(tbl.borrow().column_widths()[1], VIEWPORT.w - 100.0);
+    assert_eq!(tbl.borrow().column_widths(), vec![100.0, 212.0, 48.0]);
 }
 
 #[test]

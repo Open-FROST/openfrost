@@ -50,9 +50,11 @@ and draw nothing.
   release of the same button. A capture that starts on another event, such as a move, ends at the
   release of the earliest button still held. With no button held, it ends at the next release. If
   the widget leaves the tree, even for one layout, the rest of the drag reaches no widget. When the
-  window loses focus, the capture ends and `App` forgets the held buttons. The widget gets no
+  window loses focus, keyboard focus moves away from the stop active at capture time, a modal
+  blocks the capturing widget or the root changes, `App` ends the capture, forgets held buttons on
+  window blur and emits `SetCursor(Default)` when a non-default cursor was set. The widget gets no
   release. `EventCx::has_pointer_capture` reports whether a widget still holds the capture, so a
-  drag ends when a modal or resize clears the capture.
+  drag ends when focus loss, a modal or a resize clears the capture.
 
 ## Layout
 
@@ -193,9 +195,10 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 ## Rendering
 
 `render.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`) and
-`PaintCx`. `app.rs`, `app_publish.rs`, `app_a11y.rs`, `app_secure.rs`, `app_dispatch.rs` and
-`viewport.rs` implement `App`, the retained-mode core that owns the root widget, viewport size,
-display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
+`PaintCx`. `app.rs`, `app_capture.rs`, `app_publish.rs`, `app_a11y.rs`, `app_secure.rs`,
+`app_dispatch.rs` and `viewport.rs` implement `App`, the retained-mode core that owns the root
+widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and published
+`A11ySnapshot`.
 
 - `App::resize` clamps oversized logical bounds to the rasterizer's pixel limits, updates logical
   bounds and reallocates the pixel buffer at `size * scale`, then re-lays out the widget tree and
@@ -240,10 +243,13 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   whole body or header row. The table never records a zero focus rectangle without painting a mark.
   Selected rows draw a glacier fill, a 2-point navy border and a navy check mark.
 - **Sorting and resizing.** Clicking a sortable header toggles ascending and descending order.
-  Dragging a header edge clamps column widths between `MIN_COLUMN_WIDTH` (16 points) and
-  `MAX_COLUMN_WIDTH` (4096 points) and stops at the table right edge. Column offsets accumulate in
-  `f64`, so extreme widths stay finite. A drag ends on release, window blur, focus loss or lost
-  pointer capture, and hover moves emit cursor changes without caching.
+  Dragging or keyboard-resizing a column clamps its width between `MIN_COLUMN_WIDTH` (16 points)
+  and `MAX_COLUMN_WIDTH` (4096 points), shrinks later columns toward their minimum widths (last
+  column first) so every edge stays inside the table and stops when every later column reaches its
+  minimum width. Layout shrinks excess column widths the same way. Column offsets accumulate in
+  `f64`, so extreme widths stay finite. A drag ends on release or whenever `App` drops the pointer
+  capture, a table holding a capture without an active drag releases the capture on its next
+  pointer event and hover moves emit cursor changes without caching.
 - **Keyboard and scroll.** The header row is a `Tab` stop before the body, and `Table::with_id`
   derives the header row identifier from the table identifier so rebuilds with the same identifier
   keep header focus. `focus_stops` leaves out the body when the body height is zero and leaves out
@@ -299,9 +305,10 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   held button of a drag, at an explicit release, when the window loses focus or when a resize
   drops its widget.
 - `tests/table.rs`, `tests/table_selection.rs`, `tests/table_revision.rs`, `tests/table_visual.rs`,
-  `tests/table_focus.rs` and `tests/table_resize.rs` cover 10,000-row virtualization, hostile text
-  isolation, key-based selection, revision-cached O(1) reconciliation, active-row visibility, focus
-  and check marks, empty-size focus stops, persistent header focus and bounded cancelable resizing. `tests/table_keyboard.rs`, `tests/table_a11y.rs`,
+  `tests/table_focus.rs`, `tests/table_resize.rs` and `tests/table_resize_bounds.rs` cover
+  10,000-row virtualization, hostile text isolation, key-based selection, revision-cached O(1)
+  reconciliation, active-row visibility, focus and check marks, empty-size focus stops, persistent
+  header focus, bounded column shrinking and cancelable resizing. `tests/table_keyboard.rs`, `tests/table_a11y.rs`,
   `tests/table_a11y_actions.rs`, `tests/table_status.rs`, `tests/table_scroll.rs` and
   `tests/table_scroll_keep.rs` cover header Tab navigation, keyboard sorting and resizing,
   `ScrollToRow`, row and root accessibility actions, row toggling, status rows and status command

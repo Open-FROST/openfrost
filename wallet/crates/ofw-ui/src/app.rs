@@ -1,6 +1,8 @@
 //! This module holds [`App`], the headless retained-mode core driving layout, focus, events,
 //! rendering and accessibility snapshots.
 
+#[path = "app_capture.rs"]
+mod capture;
 #[path = "app_publish.rs"]
 mod publish;
 
@@ -12,11 +14,8 @@ use crate::access::{
     A11yAction, A11yEvent, A11yKey, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
 };
 use crate::app_a11y::{apply_focus_to_snapshot, build_raw_snapshot, check_a11y_gate};
-use crate::app_dispatch::{
-    drain_widget_queues, holds_widget, push_redraw, reserve_widget_ids, route_event,
-    track_held_buttons,
-};
-use crate::event::{AppEffect, Event, MouseButton};
+use crate::app_dispatch::{drain_widget_queues, push_redraw, reserve_widget_ids, route_event};
+use crate::event::{AppEffect, Cursor, Event, MouseButton};
 use crate::focus::{collect_focus_order, modal_reach, paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
 use crate::render::{Fonts, PaintCx};
@@ -45,6 +44,8 @@ pub struct App {
     snapshot: A11ySnapshot,
     pointer_capture: Option<PointerCapture>,
     held_buttons: Vec<MouseButton>,
+    cursor: Cursor,
+    pending_cursor_reset: bool,
 }
 
 impl App {
@@ -87,6 +88,8 @@ impl App {
             snapshot,
             pointer_capture: None,
             held_buttons: Vec::new(),
+            cursor: Cursor::Default,
+            pending_cursor_reset: false,
         }
     }
 
@@ -114,7 +117,8 @@ impl App {
 
     /// `handle` routes one input event through focus and widgets, returning platform effects.
     pub fn handle(&mut self, ev: Event) -> Vec<AppEffect> {
-        let focused_live = self.focus.current();
+        let prev_focus = self.focus.current();
+        let focused_live = prev_focus;
         let focused_raw = focused_live.map(|id| self.id_map.raw_widget_id(id));
         let active_capture = self.pointer_capture.filter(|c| c.live).map(|c| c.target);
         let modal = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map);
@@ -136,6 +140,16 @@ impl App {
             &ev,
         );
         let mut out = cx.into_outcome();
+        self.finish_handle_event(&ev, &mut out, prev_focus);
+        out.effects
+    }
+
+    fn finish_handle_event(
+        &mut self,
+        ev: &Event,
+        out: &mut EventOutcome,
+        prev_focus: Option<NodeId>,
+    ) {
         let mut widget_focus = None;
         drain_widget_queues(
             self.root.as_mut(),
@@ -143,17 +157,20 @@ impl App {
             &mut out.a11y_events,
             &mut widget_focus,
         );
-        self.apply_post_event(&ev, &out);
+        self.note_cursor_effects(&out.effects);
+        let started_capture = matches!(out.pointer_capture, Some(Some(_)));
+        self.apply_post_event(ev, out);
         self.settle_capture();
         let change = Change {
-            explicit: out.a11y_events,
+            explicit: std::mem::take(&mut out.a11y_events),
             focus_request: out.focus_request.or(widget_focus),
             ime_commit: matches!(ev, Event::ImeCommit(_)),
         };
         if self.publish(change) {
             push_redraw(&mut out.effects);
         }
-        out.effects
+        self.sync_capture_state(started_capture, prev_focus);
+        self.flush_cursor_reset(&mut out.effects);
     }
 
     /// `render` paints the retained widget tree and active focus ring into the pixel buffer.
@@ -223,10 +240,12 @@ impl App {
 
     /// `set_focus` moves focus to `target` when valid, returning true when focus changed.
     pub fn set_focus(&mut self, target: Option<NodeId>) -> bool {
+        let prev_focus = self.focus.current();
         let resolved = target.map(|id| self.id_map.resolve_live(id));
         let order = collect_focus_order(self.root.as_ref(), Some(&self.snapshot), &self.id_map);
         let changed = self.focus.set(resolved, &order);
         if changed {
+            self.sync_capture_state(false, prev_focus);
             self.publish_a11y(Vec::new());
         }
         changed
@@ -284,9 +303,7 @@ impl App {
     pub fn set_root(&mut self, root: Box<dyn Widget>) -> Vec<AppEffect> {
         self.root = root;
         // The capturing widget left with the old tree, even if a new widget reuses its id.
-        if let Some(capture) = &mut self.pointer_capture {
-            capture.live = false;
-        }
+        self.drop_live_capture();
         self.sync_tree()
     }
 
@@ -302,6 +319,7 @@ impl App {
     }
 
     fn sync_tree(&mut self) -> Vec<AppEffect> {
+        let prev_focus = self.focus.current();
         reserve_widget_ids(self.root.as_ref(), &mut self.id_map);
         self.settle_capture();
         let mut effects = Vec::new();
@@ -313,38 +331,17 @@ impl App {
             &mut a11y_events,
             &mut focus_request,
         );
+        self.note_cursor_effects(&effects);
         self.layout_tree();
         let _ = self.publish(Change {
             explicit: a11y_events,
             focus_request,
             ..Change::default()
         });
+        self.sync_capture_state(false, prev_focus);
+        self.flush_cursor_reset(&mut effects);
         push_redraw(&mut effects);
         effects
-    }
-
-    fn apply_post_event(&mut self, ev: &Event, out: &EventOutcome) {
-        track_held_buttons(&mut self.held_buttons, ev);
-        if *ev == Event::FocusWindow(false) {
-            // The release goes to another window, so the capture ends here with no release.
-            self.pointer_capture = None;
-        } else if let Some(capture) = out.pointer_capture {
-            self.pointer_capture = capture.map(|c| c.started_by(ev, &self.held_buttons));
-        } else if let Event::MouseUp { button, .. } = *ev {
-            if self.pointer_capture.is_some_and(|c| c.ends_at(button)) {
-                self.pointer_capture = None;
-            }
-        }
-        if out.needs_layout {
-            self.layout_tree();
-        }
-    }
-
-    /// `settle_capture` stops a capture's delivery once its widget left the tree.
-    fn settle_capture(&mut self) {
-        if let Some(capture) = &mut self.pointer_capture {
-            capture.live = capture.live && holds_widget(self.root.as_ref(), capture.target);
-        }
     }
 
     /// `layout_tree` lays out the tree and settles the capture, because a layout can drop the

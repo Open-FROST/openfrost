@@ -102,15 +102,26 @@ impl Table {
         raw_x.clamp(0.0, MAX_COL_COORD) as f32
     }
 
-    pub(super) fn clamp_column_width(&self, col: usize, candidate: f64) -> f32 {
-        let min_w = f64::from(
+    fn column_min_width(&self, col: usize) -> f64 {
+        f64::from(
             self.columns[col]
                 .min_width
                 .clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH),
-        );
+        )
+    }
+
+    fn later_min_width_f64(&self, col: usize) -> f64 {
+        (col + 1..self.columns.len())
+            .map(|idx| self.column_min_width(idx))
+            .sum()
+    }
+
+    pub(super) fn clamp_column_width(&self, col: usize, candidate: f64) -> f32 {
+        let min_w = self.column_min_width(col);
         let left_x = self.column_left_f64(col);
-        // Keep the dragged right edge inside the table so the edge remains grabbable.
-        let table_limit = (f64::from(self.size.w) - left_x).max(min_w);
+        let later_min = self.later_min_width_f64(col);
+        // Reserve minimum widths for later columns so every edge stays inside the table.
+        let table_limit = (f64::from(self.size.w) - left_x - later_min).max(min_w);
         let max_w = f64::from(MAX_COLUMN_WIDTH).min(table_limit);
         if !candidate.is_finite() {
             return self.columns[col].width.clamp(min_w as f32, max_w as f32);
@@ -118,14 +129,55 @@ impl Table {
         candidate.clamp(min_w, max_w) as f32
     }
 
+    pub(super) fn shrink_columns_to_fit(&mut self) {
+        let _ = self.shrink_range_to_fit(0);
+    }
+
+    fn shrink_range_to_fit(&mut self, first: usize) -> bool {
+        if self.size.w <= 0.0 || first >= self.columns.len() {
+            return false;
+        }
+        let total: f64 = self.columns.iter().map(|c| f64::from(c.width)).sum();
+        let mut excess = total - f64::from(self.size.w);
+        let mut changed = false;
+        for idx in (first..self.columns.len()).rev() {
+            if excess <= 0.0 {
+                break;
+            }
+            let min_w = self.column_min_width(idx);
+            let cur = f64::from(self.columns[idx].width);
+            let take = (cur - min_w).max(0.0).min(excess);
+            if take > 0.0 {
+                let next = (cur - take).max(min_w) as f32;
+                changed |= next.to_bits() != self.columns[idx].width.to_bits();
+                self.columns[idx].width = next;
+                excess -= cur - f64::from(next);
+            }
+        }
+        changed
+    }
+
+    pub(super) fn set_column_width(&mut self, col: usize, candidate: f64) -> bool {
+        if col >= self.columns.len() {
+            return false;
+        }
+        let old = self.columns[col].width;
+        let next = self.clamp_column_width(col, candidate);
+        let changed = next.to_bits() != old.to_bits();
+        self.columns[col].width = next;
+        let shrunk = if next > old {
+            self.shrink_range_to_fit(col + 1)
+        } else {
+            false
+        };
+        changed || shrunk
+    }
+
     pub(super) fn resize_column_by(&mut self, col: usize, delta: f32) -> bool {
         if col >= self.columns.len() {
             return false;
         }
         let candidate = f64::from(self.columns[col].width) + f64::from(delta);
-        let next = self.clamp_column_width(col, candidate);
-        let changed = next.to_bits() != self.columns[col].width.to_bits();
-        self.columns[col].width = next;
-        changed
+        self.set_column_width(col, candidate)
     }
 }

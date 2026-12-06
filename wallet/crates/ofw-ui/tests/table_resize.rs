@@ -16,42 +16,39 @@ use table_support::{
     DATE_WIDTH, VIEWPORT,
 };
 
-#[test]
-fn modal_swallowing_release_ends_resize_drag_before_next_move() {
+fn sample_table() -> Table {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
-    let table = Table::new(
+    Table::new(
         sample_columns(),
         Box::new(TestModel::generated(5, calls, sorts)),
-    );
-    let tbl = Rc::new(RefCell::new(table));
+    )
+}
+
+#[test]
+fn modal_swallowing_release_ends_resize_drag_before_next_move() {
+    let tbl = Rc::new(RefCell::new(sample_table()));
     let modal_open = Rc::new(RefCell::new(false));
+    let modal = ModalCard::new(NodeId::next(), modal_open.clone(), Rc::new(RefCell::new(0)));
     let root = FlexColumn::new()
         .push_flex(1.0, SharedTable(tbl.clone()))
-        .push(ModalCard::new(
-            NodeId::next(),
-            modal_open.clone(),
-            Rc::new(RefCell::new(0)),
-        ));
+        .push(modal);
     let mut app = App::new(Box::new(root), Theme::light());
     app.resize(Size::new(360.0, 220.0), 1.0);
 
-    // Start dragging column 0 right edge and resize it from 100 to 130.
-    app.handle(mouse_down(
-        Point::new(DATE_WIDTH, 12.0),
-        MouseButton::Left,
-        Mods::NONE,
-    ));
+    let edge = Point::new(DATE_WIDTH, 12.0);
+    app.handle(mouse_down(edge, MouseButton::Left, Mods::NONE));
+    let hdr = app.focus().expect("header focused");
     move_pointer(&mut app, 130.0, 12.0);
     assert_eq!(tbl.borrow().column_widths()[0], 130.0);
 
-    // Open a modal that swallows the release, then close the modal.
     *modal_open.borrow_mut() = true;
     let _ = app.update_root(|_, _| ());
     app.handle(mouse_up(Point::new(130.0, 12.0), MouseButton::Left));
     *modal_open.borrow_mut() = false;
     let _ = app.update_root(|_, _| ());
 
-    // A plain pointer move after the modal closes must not continue resizing.
+    // Restore header focus so capture loss alone decides whether the drag stopped.
+    assert!(app.set_focus(Some(hdr)));
     move_pointer(&mut app, 210.0, 12.0);
     assert_eq!(tbl.borrow().column_widths()[0], 130.0);
 }
@@ -261,12 +258,7 @@ impl Widget for HideableHost {
 
 #[test]
 fn hiding_table_during_drag_ends_resize() {
-    let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
-    let table = Table::new(
-        sample_columns(),
-        Box::new(TestModel::generated(5, calls, sorts)),
-    );
-    let tbl = Rc::new(RefCell::new(table));
+    let tbl = Rc::new(RefCell::new(sample_table()));
     let visible = Rc::new(RefCell::new(true));
     let host = HideableHost {
         id: NodeId::next(),
@@ -276,21 +268,20 @@ fn hiding_table_during_drag_ends_resize() {
     let mut app = App::new(Box::new(host), Theme::light());
     app.resize(VIEWPORT, 1.0);
 
-    app.handle(mouse_down(
-        Point::new(DATE_WIDTH, 12.0),
-        MouseButton::Left,
-        Mods::NONE,
-    ));
+    let edge = Point::new(DATE_WIDTH, 12.0);
+    app.handle(mouse_down(edge, MouseButton::Left, Mods::NONE));
+    let hdr = app.focus().expect("header focused");
     move_pointer(&mut app, 135.0, 12.0);
     assert_eq!(tbl.borrow().column_widths()[0], 135.0);
 
-    // Drop the table from the tree during the drag, release, then show the table again.
     *visible.borrow_mut() = false;
     let _ = app.update_root(|_, _| ());
     app.handle(mouse_up(Point::new(135.0, 12.0), MouseButton::Left));
     *visible.borrow_mut() = true;
     let _ = app.update_root(|_, _| ());
 
+    // Restore header focus so capture loss alone decides whether the drag stopped.
+    assert!(app.set_focus(Some(hdr)));
     move_pointer(&mut app, 210.0, 12.0);
     assert_eq!(tbl.borrow().column_widths()[0], 135.0);
 }

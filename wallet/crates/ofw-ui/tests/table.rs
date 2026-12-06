@@ -103,17 +103,14 @@ fn dragging_header_edge_resizes_column_and_clamps_to_min_width() {
         Mods::NONE,
     ));
     move_pointer(&mut app, 155.0, 60.0);
-    assert_eq!(
-        tbl.borrow().column_widths(),
-        vec![155.0, LABEL_WIDTH, AMOUNT_WIDTH]
-    );
+    assert_eq!(tbl.borrow().column_widths(), vec![155.0, LABEL_WIDTH, 65.0]);
 
     move_pointer(&mut app, 8.0, 60.0);
     app.handle(mouse_up(Point::new(8.0, 60.0), MouseButton::Left));
     move_pointer(&mut app, 200.0, 12.0);
     assert_eq!(
         tbl.borrow().column_widths(),
-        vec![DATE_MIN_WIDTH, LABEL_WIDTH, AMOUNT_WIDTH]
+        vec![DATE_MIN_WIDTH, LABEL_WIDTH, 65.0]
     );
     assert!(sorts.borrow().is_empty());
 }

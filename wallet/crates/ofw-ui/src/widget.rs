@@ -141,6 +141,9 @@ pub(crate) struct PointerCapture {
     /// This field names the button whose press started the capture. A capture that another
     /// event started takes the earliest button still held, or `None` when no button is down.
     pub(crate) button: Option<MouseButton>,
+    /// This field records the keyboard focus node active when the capture settled, so moving
+    /// focus away ends the capture.
+    pub(crate) focus_stop: Option<NodeId>,
 }
 
 impl PointerCapture {
@@ -307,6 +310,7 @@ impl<'a> EventCx<'a> {
             origin: self.origin,
             live: true,
             button: None,
+            focus_stop: None,
         }));
     }
 
