@@ -67,6 +67,32 @@ pub fn build(cmap: Vec<u8>, extra: Vec<(&'static [u8; 4], Vec<u8>)>) -> Vec<u8> 
     sfnt(&tables)
 }
 
+/// `build_with_zero_advance_bearing` gives [`BEARING`] a zero advance in hmtx while keeping its
+/// 100-unit left side bearing and zero xMin.
+pub fn build_with_zero_advance_bearing(cmap: Vec<u8>) -> Vec<u8> {
+    let mut hhea = hhea_table();
+    hhea[34..36].copy_from_slice(&GLYPHS.to_be_bytes());
+    let mut hmtx = words(&[0, 0]);
+    for id in 1..GLYPHS {
+        let advance = if id == BEARING.0 { 0 } else { ADVANCE };
+        let bearing = match GlyphId(id) {
+            MOVED => MOVED_X,
+            BEARING => BEARING_LSB,
+            _ => 0,
+        };
+        hmtx.extend(words(&[advance, bearing]));
+    }
+    let mut tables = vec![
+        (b"head", head_table()),
+        (b"hhea", hhea),
+        (b"maxp", maxp_table()),
+        (b"hmtx", hmtx),
+        (b"cmap", cmap),
+    ];
+    tables.extend(glyph_tables());
+    sfnt(&tables)
+}
+
 /// `sfnt` writes a table directory and the tables after it, each padded to four bytes.
 fn sfnt(tables: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     let mut head = words(&[1, 0, tables.len() as u16, 0, 0, 0]);

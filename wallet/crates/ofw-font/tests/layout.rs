@@ -4,6 +4,7 @@
 use ofw_font::{display_safe, ellipsize, layout_line, wrap, Font, GlyphCache, REGULAR, SEMIBOLD};
 
 const BODY: f32 = 13.0;
+const HALF_PIXEL: f32 = 0.5;
 /// These are the widths of "Rent, December" at 13 px in Regular and SemiBold, recorded once from
 /// this layout. The test allows 0.01 px either way, so a lost kerning pair fails the test.
 /// CoreText gives 98.8774 px in Inter Regular and 100.6992 px in Inter SemiBold at 13 px.
@@ -68,19 +69,53 @@ fn a_combining_mark_centres_over_its_base_and_stays_at_zero_when_leading() {
         let ink_left = mark.x + drawn.left as f32;
         let ink_right = ink_left + drawn.mask.width as f32;
         let ink_centre = ink_left + drawn.mask.width as f32 / 2.0;
-        let base_centre = base.x + font.advance(base.id) / 2.0;
+        let base_advance = font.advance(base.id);
+        let base_centre = base.x + base_advance / 2.0;
         assert!(
             (ink_centre - base_centre).abs() <= 1.0,
             "{name} mark ink centre {ink_centre} vs base centre {base_centre}"
         );
-        assert!(
-            ink_right < next.x,
-            "{name} mark ink ends at {ink_right}, at or past next pen {}",
-            next.x
-        );
+        assert!(font.kerning(base.id, next.id) < 0.0, "{name}");
+        assert_eq!(next.x, base_advance, "{name}");
+        assert!(ink_right < next.x, "{name} mark ink ends at {ink_right}");
         let leading = layout_line(&font, "\u{301}x", em);
         assert_eq!(leading.glyphs[0].x, 0.0, "{name}");
         assert_eq!(leading.glyphs[1].x, 0.0, "{name}");
+    }
+}
+
+#[test]
+fn a_mark_centres_on_a_later_glyph_at_body_size() {
+    for (name, bytes) in [("Regular", REGULAR), ("SemiBold", SEMIBOLD)] {
+        let font = Font::parse(bytes).unwrap();
+        let scale = BODY / f32::from(font.units_per_em());
+        let mut cache = GlyphCache::new();
+        let line = layout_line(&font, "ae\u{301}x", BODY);
+        let [e, mark] = [line.glyphs[1], line.glyphs[2]];
+        let drawn = cache.glyph(&font, mark.id, BODY);
+        let ink_centre = mark.x + drawn.left as f32 + drawn.mask.width as f32 / 2.0;
+        let e_centre = e.x + font.advance(e.id) * scale / 2.0;
+        assert!(
+            (ink_centre - e_centre).abs() <= HALF_PIXEL,
+            "{name} mark ink centre {ink_centre} vs e centre {e_centre}"
+        );
+    }
+}
+
+#[test]
+fn a_mark_skips_pair_kerning_over_a_comma() {
+    for (name, bytes) in [("Regular", REGULAR), ("SemiBold", SEMIBOLD)] {
+        let font = Font::parse(bytes).unwrap();
+        let em = f32::from(font.units_per_em());
+        let mut cache = GlyphCache::new();
+        let line = layout_line(&font, ",\u{300}x", em);
+        let [comma, grave, next] = [line.glyphs[0], line.glyphs[1], line.glyphs[2]];
+        assert_eq!(font.kerning(comma.id, grave.id), -279.0, "{name}");
+        let drawn = cache.glyph(&font, grave.id, em);
+        let grave_centre = grave.x + drawn.left as f32 + drawn.mask.width as f32 / 2.0;
+        let comma_advance = font.advance(comma.id);
+        assert!((grave_centre - comma_advance / 2.0).abs() <= 1.0, "{name}");
+        assert_eq!(next.x, comma_advance, "{name}");
     }
 }
 

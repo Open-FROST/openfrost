@@ -1,32 +1,34 @@
 //! These tests read the bundled Inter faces, and check that a broken font gives an error and
 //! never a panic.
 
-use ofw_font::{display_safe, Font, GlyphCache, GlyphId, Mask, REGULAR, SEMIBOLD};
+use ofw_font::{display_safe, layout_line, Font, GlyphCache, GlyphId, Mask, REGULAR, SEMIBOLD};
 
 /// This is the size the outline test draws at, big enough that the counter of an O spans many
 /// pixels.
 const BIG: f32 = 200.0;
 const HALF_INK: u8 = 128;
 const INTER_GLYPHS: u16 = 2937;
-const REGULAR_KERN_SAMPLES: [(char, char, f32); 8] = [
-    ('A', 'V', -140.0),
-    ('T', 'e', -160.0),
-    ('T', 'o', -160.0),
-    ('Y', 'o', -157.0),
-    ('&', 'V', -128.0),
-    ('&', '"', -69.0),
-    ('7', '.', -256.0),
-    ('"', ',', -168.0),
+const REGULAR_KERN_SAMPLES: [(char, char, f32); 9] = [
+    ('A', 'V', -140.0),        // lookup 1, subtable 1
+    ('T', 'e', -160.0),        // lookup 1, subtable 1
+    ('T', 'o', -160.0),        // lookup 1, subtable 1
+    ('Y', 'o', -157.0),        // lookup 1, subtable 1
+    ('&', 'V', -128.0),        // lookup 1, subtable 0
+    ('&', '"', -69.0),         // lookup 2, subtable 0
+    ('7', '.', -256.0),        // lookup 2, subtable 1
+    ('"', ',', -168.0),        // lookup 2, subtable 1
+    (',', '\u{0300}', -279.0), // lookup 3, subtable 0
 ];
-const SEMIBOLD_KERN_SAMPLES: [(char, char, f32); 8] = [
-    ('A', 'V', -154.0),
-    ('T', 'e', -160.0),
-    ('T', 'o', -160.0),
-    ('Y', 'o', -202.0),
-    ('&', 'V', -128.0),
-    ('&', '"', -69.0),
-    ('7', '.', -256.0),
-    ('"', ',', -178.0),
+const SEMIBOLD_KERN_SAMPLES: [(char, char, f32); 9] = [
+    ('A', 'V', -154.0),        // lookup 1, subtable 1
+    ('T', 'e', -160.0),        // lookup 1, subtable 1
+    ('T', 'o', -160.0),        // lookup 1, subtable 1
+    ('Y', 'o', -202.0),        // lookup 1, subtable 1
+    ('&', 'V', -128.0),        // lookup 1, subtable 0
+    ('&', '"', -69.0),         // lookup 2, subtable 0
+    ('7', '.', -256.0),        // lookup 2, subtable 1
+    ('"', ',', -178.0),        // lookup 2, subtable 1
+    (',', '\u{0300}', -279.0), // lookup 3, subtable 0
 ];
 
 fn faces() -> [Font<'static>; 2] {
@@ -211,6 +213,7 @@ fn corrupt_bytes_never_panic() {
 /// `exercise` reads every part of a font that parsed, so a corrupt table shows up as a panic.
 fn exercise(font: &Font) {
     let mut cache = GlyphCache::new();
+    layout_line(font, "e\u{301}x", 16.0);
     for c in ['A', 'V', 'O', 'é', '₿', '◊', '\u{10000}'] {
         let id = font.glyph(c);
         font.advance(id);

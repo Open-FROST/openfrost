@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use ofw_font::{Font, GlyphCache, GlyphId};
+use ofw_font::{layout_line, Font, GlyphCache, GlyphId};
 
 /// At 100 px and 1000 units to the em, one pixel holds ten font units.
 const PX: f32 = 100.0;
@@ -60,6 +60,22 @@ fn an_empty_component_leaves_the_others_drawn() {
 fn the_left_side_bearing_places_the_outline() {
     // The outline starts at x = 0, but hmtx puts its left edge 100 units right of the pen.
     assert_eq!(placed(BEARING), (10, -50, 50, 50));
+}
+
+#[test]
+fn a_zero_advance_mark_with_a_shifted_bearing_centres_over_its_base() {
+    let bytes = build_with_zero_advance_bearing(cmap(&[(3, 1, format_4([SQUARE.0, BEARING.0]))]));
+    let font = Font::parse(&bytes).unwrap();
+    let scale = PX / f32::from(font.units_per_em());
+    let mut cache = GlyphCache::new();
+    let line = layout_line(&font, "AB", PX);
+    let [base, mark] = [line.glyphs[0], line.glyphs[1]];
+    assert_eq!((base.id, mark.id), (SQUARE, BEARING));
+    assert_eq!(font.advance(mark.id), 0.0);
+    let drawn = cache.glyph(&font, mark.id, PX);
+    let ink_centre = mark.x + drawn.left as f32 + drawn.mask.width as f32 / 2.0;
+    let base_centre = base.x + font.advance(base.id) * scale / 2.0;
+    assert_eq!(ink_centre, base_centre);
 }
 
 #[test]
