@@ -1,15 +1,14 @@
-//! This module normalizes accessibility snapshots, enforces modal isolation and checks action
-//! eligibility for [`crate::App`].
+//! This module builds and normalizes accessibility snapshots and enforces modal isolation for
+//! [`crate::App`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::access::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap, Role, States,
-};
+use crate::access::{A11yBuilder, A11yNode, A11ySnapshot, NodeId, NodeIdMap, Role, States};
 use crate::access_builder::FinishedBuild;
-use crate::access_relations::{ancestors, eligible_active, is_descendant_or_owned, owned_subtree};
-use crate::app_secure::{seal_secure_fields, secure_widgets};
-use crate::focus::modal_scope;
+use crate::access_relations::{ancestors, is_descendant_or_owned, owned_subtree};
+use crate::access_shell::published_root;
+use crate::app_seal::seal_secure_fields;
+use crate::app_secure::secure_widgets;
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
 
@@ -28,12 +27,10 @@ pub(crate) fn build_raw_snapshot(
     let FinishedBuild {
         mut nodes,
         publications,
-        mut contested,
+        contested,
     } = builder.finish();
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
-    // The root stays, so the snapshot keeps a tree. Every other node in its contest still leaves.
-    contested.remove(&root_id);
-    let secure_nodes = normalize_snapshot_nodes(&mut nodes, &contested);
+    let secure_nodes = normalize_snapshot_nodes(&mut nodes, &contested, root_id);
     let snapshot = A11ySnapshot {
         revision,
         root: root_id,
@@ -51,9 +48,10 @@ pub(crate) fn build_raw_snapshot(
 fn normalize_snapshot_nodes(
     nodes: &mut Vec<A11yNode>,
     contested: &BTreeSet<NodeId>,
+    root: NodeId,
 ) -> BTreeSet<NodeId> {
     prune_relations(nodes);
-    let secure_nodes = seal_secure_fields(nodes, contested);
+    let secure_nodes = seal_secure_fields(nodes, contested, root);
     expose_focus_actions(nodes);
     apply_modal_isolation(nodes);
     strip_blocked_actions(nodes);
@@ -66,14 +64,14 @@ fn ensure_window_root(
     title: &str,
     size: Size,
 ) -> NodeId {
+    if let Some(id) = published_root(nodes) {
+        return id;
+    }
     let top: Vec<NodeId> = nodes
         .iter()
         .filter(|n| n.parent.is_none())
         .map(|n| n.id)
         .collect();
-    if let Some(id) = single_window_root(nodes, &top) {
-        return id;
-    }
     let used: BTreeSet<NodeId> = nodes.iter().map(|node| node.id).collect();
     let win_id = id_map.window_root_id(&used);
     let bounds = Rect::from_origin_size(Point::ZERO, size);
@@ -84,14 +82,6 @@ fn ensure_window_root(
     }
     nodes.insert(0, window);
     win_id
-}
-
-fn single_window_root(nodes: &[A11yNode], top: &[NodeId]) -> Option<NodeId> {
-    let [only] = top else { return None };
-    nodes
-        .iter()
-        .any(|n| n.id == *only && n.role == Role::Window)
-        .then_some(*only)
 }
 
 /// `prune_relations` drops relation targets a bridge couldn't resolve. These are targets missing
@@ -181,112 +171,4 @@ fn strip_blocked_actions(nodes: &mut [A11yNode]) {
             node.actions.clear();
         }
     }
-}
-
-pub(crate) fn apply_focus_to_snapshot(snapshot: &mut A11ySnapshot, focus: Option<NodeId>) {
-    for node in &mut snapshot.nodes {
-        node.states.remove(States::FOCUSED);
-    }
-    let valid_focus = focus.filter(|&id| {
-        snapshot.node(id).is_some_and(|node| {
-            node.states.contains(States::FOCUSABLE)
-                && !node.states.contains(States::DISABLED)
-                && !node.states.contains(States::INACCESSIBLE)
-        })
-    });
-    snapshot.focus = valid_focus;
-    let index: BTreeMap<NodeId, &A11yNode> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
-    snapshot.active_descendant = valid_focus.and_then(|focus_id| eligible_active(focus_id, &index));
-    if let Some(id) = valid_focus {
-        if let Some(node) = snapshot.nodes.iter_mut().find(|n| n.id == id) {
-            node.states.insert(States::FOCUSED);
-        }
-    }
-}
-
-pub(crate) fn can_deliver_to(snapshot: &A11ySnapshot, id: NodeId) -> bool {
-    let Some(node) = snapshot.node(id) else {
-        return false;
-    };
-    if node.states.contains(States::DISABLED) || node.states.contains(States::INACCESSIBLE) {
-        return false;
-    }
-    modal_scope(snapshot).is_none_or(|scope| scope.contains(&id))
-}
-
-pub(crate) fn check_a11y_gate(
-    snapshot: &A11ySnapshot,
-    id: NodeId,
-    action: &A11yAction,
-) -> Option<A11yResult> {
-    let Some(node) = snapshot.node(id) else {
-        return Some(A11yResult::Unsupported);
-    };
-    if node.states.contains(States::DISABLED) || node.states.contains(States::INACCESSIBLE) {
-        return Some(A11yResult::Rejected);
-    }
-    // A modal's ancestors stay exposed for structure, but no action may run on them, including
-    // the caret and selection moves a text node allows without listing them.
-    if modal_scope(snapshot).is_some_and(|scope| !scope.contains(&id)) {
-        return Some(A11yResult::Rejected);
-    }
-    // A secure field publishes no text, so read-only alone decides.
-    if is_text_mutation(action) && node.states.contains(States::READ_ONLY) {
-        return Some(A11yResult::Rejected);
-    }
-    if matches!(action, A11yAction::ScrollToRow(_)) && node.role != Role::Table {
-        return Some(A11yResult::Unsupported);
-    }
-    if !node.actions.supports(action) && !is_text_selection(node, action) {
-        return Some(A11yResult::Unsupported);
-    }
-    None
-}
-
-/// `is_text_selection` reports whether `action` moves the caret or the selection on a text node. A
-/// secure field counts as a text node even without published text.
-fn is_text_selection(node: &A11yNode, action: &A11yAction) -> bool {
-    (node.text.is_some() || node.role == Role::SecureTextField)
-        && matches!(
-            action,
-            A11yAction::SetCaret(_) | A11yAction::SetSelection(_, _)
-        )
-}
-
-fn is_text_mutation(action: &A11yAction) -> bool {
-    matches!(
-        action,
-        A11yAction::SetText
-            | A11yAction::InsertText { .. }
-            | A11yAction::ReplaceText { .. }
-            | A11yAction::DeleteText { .. }
-    )
-}
-
-pub(crate) fn resolve_a11y_focus_target(
-    id: NodeId,
-    result: A11yResult,
-    focus_request: Option<Option<NodeId>>,
-    next: &A11ySnapshot,
-    order: &[NodeId],
-) -> Option<Option<NodeId>> {
-    if order.contains(&id) {
-        return Some(Some(id));
-    }
-    if result != A11yResult::Handled {
-        return None;
-    }
-    if let Some(Some(target)) = focus_request {
-        if order.contains(&target) {
-            return Some(Some(target));
-        }
-    }
-    order
-        .iter()
-        .copied()
-        .find(|&anc| {
-            next.node(anc)
-                .is_some_and(|n| n.relations.active_descendant == Some(id))
-        })
-        .map(Some)
 }

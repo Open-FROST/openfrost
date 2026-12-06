@@ -1,11 +1,10 @@
 //! This module keeps what the user types into a secure field out of every snapshot and pending
 //! event that [`crate::App`] publishes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use crate::access::{A11yEvent, A11yNode, A11ySnapshot, NodeId, NodeIdMap, Role};
+use crate::access::{A11yEvent, A11ySnapshot, NodeId, NodeIdMap, Role};
 use crate::access_builder::Publication;
-use crate::access_relations::owned_subtree;
 use crate::event::{AppEffect, Event, Key};
 use crate::widget::Widget;
 
@@ -104,33 +103,6 @@ fn resolve_effect_opener(mut effect: AppEffect, id_map: &NodeIdMap) -> AppEffect
     effect
 }
 
-/// `seal_secure_fields` publishes every secure text field as a leaf without value or text. A
-/// widget could put the typed text into another node's name or text, so the nodes below the field
-/// and the nodes it owns leave the tree with every link to them. The field keeps its other
-/// relations, such as a visible label. The nodes in `contested` leave the tree too, with the nodes
-/// below them and the nodes they own. It returns the ids of the secure fields and of the nodes it
-/// removed.
-pub(crate) fn seal_secure_fields(
-    nodes: &mut Vec<A11yNode>,
-    contested: &BTreeSet<NodeId>,
-) -> BTreeSet<NodeId> {
-    let mut secure = sealed_nodes(nodes, contested);
-    nodes.retain(|n| !secure.contains(&n.id));
-    for node in nodes.iter_mut() {
-        node.children.retain(|id| !secure.contains(id));
-        node.relations.retain(|id| !secure.contains(&id));
-        if node.role == Role::SecureTextField {
-            node.value = None;
-            node.text = None;
-            node.relations.owns.clear();
-            node.relations.active_descendant = None;
-        }
-    }
-    let fields = nodes.iter().filter(|n| n.role == Role::SecureTextField);
-    secure.extend(fields.map(|n| n.id));
-    secure
-}
-
 /// `secure_widgets` lists the ids that tie a widget to one of `secure_nodes`. For each such node,
 /// it lists the raw id of every widget that published the node and that id's live alias. It also
 /// lists the raw id the node was given and its live id, because a widget rebuilt through the
@@ -172,23 +144,6 @@ fn add_stop_owners(
     for child in widget.children() {
         add_stop_owners(child, id_map, secure_nodes, ids);
     }
-}
-
-/// `sealed_nodes` lists the nodes the seal hides. These are the nodes below each secure field and
-/// the nodes it owns, and the nodes below and owned by those in turn. They are also the nodes in
-/// `contested`, with the nodes below them and the nodes they own.
-fn sealed_nodes(nodes: &[A11yNode], contested: &BTreeSet<NodeId>) -> BTreeSet<NodeId> {
-    let index: BTreeMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
-    let mut sealed = BTreeSet::new();
-    for field in nodes.iter().filter(|n| n.role == Role::SecureTextField) {
-        let mut hidden = owned_subtree(&index, field.id);
-        hidden.remove(&field.id);
-        sealed.extend(hidden);
-    }
-    for &id in contested {
-        sealed.extend(owned_subtree(&index, id));
-    }
-    sealed
 }
 
 /// `scrub_text_events` keeps a pending text or composition event only while its node is published

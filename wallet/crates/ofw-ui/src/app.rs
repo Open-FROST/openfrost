@@ -17,7 +17,7 @@ use self::publish::initial_focus_and_snapshot;
 use crate::access::{
     A11yAction, A11yEvent, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
 };
-use crate::app_a11y::{can_deliver_to, check_a11y_gate};
+use crate::app_a11y_gate::{can_deliver_to, check_a11y_gate};
 use crate::app_dispatch::route_event;
 use crate::app_keyboard::dispatch_targeted;
 use crate::event::{AppEffect, Cursor, Event, Handled, MouseButton};

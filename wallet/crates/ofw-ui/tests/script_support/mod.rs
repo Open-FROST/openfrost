@@ -64,6 +64,69 @@ impl Widget for Script {
     }
 }
 
+/// `Wrap` publishes the node `node` builds and builds each of `children` inside it. It declares
+/// `stops` as its focus stops, writes `SECRET` on every event it gets and drains its queue.
+pub struct Wrap {
+    pub id: NodeId,
+    pub stops: Vec<NodeId>,
+    pub queued: Shared<Vec<AppEffect>>,
+    pub node: Box<dyn Fn(&A11yBuilder) -> A11yNode>,
+    pub children: Vec<Box<dyn Widget>>,
+}
+
+pub fn wrap(
+    node: impl Fn(&A11yBuilder) -> A11yNode + 'static,
+    children: Vec<Box<dyn Widget>>,
+) -> Wrap {
+    Wrap {
+        id: NodeId::next(),
+        stops: Vec::new(),
+        queued: shared(Vec::new()),
+        node: Box::new(node),
+        children,
+    }
+}
+
+impl Widget for Wrap {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        PART_SIZE
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, cx: &mut EventCx, _ev: &Event) -> Handled {
+        cx.set_clipboard(SECRET.into());
+        Handled::Yes
+    }
+    fn focus_stops(&self) -> Vec<NodeId> {
+        self.stops.clone()
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let node = (self.node)(b);
+        Some(b.with_node(node, |b| {
+            for child in &self.children {
+                let _ = b.build_child(child.as_ref());
+            }
+        }))
+    }
+    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn take_effects(&mut self) -> Vec<AppEffect> {
+        std::mem::take(&mut self.queued.borrow_mut())
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        self.children.iter().map(|c| c.as_ref()).collect()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        self.children
+            .iter_mut()
+            .map(|c| c.as_mut() as &mut dyn Widget)
+            .collect()
+    }
+}
+
 /// `secure` builds a focusable secure field node under `id` that owns `owns`.
 pub fn secure(id: NodeId, owns: &[NodeId], b: &A11yBuilder) -> A11yNode {
     let mut field = node(id, Role::SecureTextField, b);

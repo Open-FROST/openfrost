@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::access::{A11yNode, Role};
 use crate::access_id::NodeId;
 use crate::access_relations::owned_subtree;
+use crate::access_shell::{published_root, shell_ids};
 
 /// `Contests` records each contested id of a build, with the indexes of the node that holds it
 /// and of every later node that resolved to it.
@@ -27,9 +28,12 @@ impl Contests {
     /// The seal names nodes by id, so it can't tell the nodes in a contest apart. A contest is
     /// therefore secure when the seal reaches any of its nodes. The seal reaches each secure field,
     /// each node below a node it reaches or owned by one, and each id such a node owns. It also
-    /// reaches each node of a secure contest, so one contest can make the next one secure.
+    /// reaches each node of a secure contest, so one contest can make the next one secure. The
+    /// reach never starts from a shell, so the contest of the root or of a modal node reaches
+    /// nothing below it.
     pub(crate) fn secure_ids(&self, nodes: &[A11yNode]) -> BTreeSet<NodeId> {
         let index: BTreeMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
+        let shells = shell_ids(nodes, published_root(nodes));
         let fields = nodes.iter().filter(|n| n.role == Role::SecureTextField);
         let mut roots: Vec<NodeId> = fields.map(|n| n.id).collect();
         let mut pending = self.final_ids(nodes);
@@ -43,8 +47,9 @@ impl Contests {
             if hit.is_empty() {
                 return secure;
             }
-            roots = hit.into_iter().flatten().collect();
-            secure.extend(roots.iter().copied());
+            let ids = hit.into_iter().flatten();
+            secure.extend(ids.clone());
+            roots = ids.filter(|id| !shells.contains(id)).collect();
             pending = rest;
         }
     }
