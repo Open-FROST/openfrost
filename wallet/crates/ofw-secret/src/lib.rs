@@ -256,31 +256,39 @@ mod tests {
 
     #[test]
     fn clear_wipes_every_byte_of_the_backing_buffer() {
-        let mut secret = Secret::with_capacity(16);
+        const CAPACITY: usize = 16;
+        const FIXTURE: &[u8] = b"open sesame";
+
+        let mut secret = Secret::with_capacity(CAPACITY);
         secret
-            .push_bytes(b"open sesame")
+            .push_bytes(FIXTURE)
             .expect("the secret fits in capacity");
-        assert_eq!(&secret.backing_bytes()[..11], b"open sesame");
-        secret.bytes[11..].fill(STALE);
+        let stored = secret.len();
+        assert_eq!(&secret.backing_bytes()[..stored], FIXTURE);
+        secret.bytes[stored..].fill(STALE);
 
         let addr = secret.backing_bytes().as_ptr();
         secret.clear();
 
         assert!(secret.is_empty());
         assert_eq!(secret.len(), 0);
-        assert_eq!(secret.capacity(), 16);
+        assert_eq!(secret.capacity(), CAPACITY);
         assert_eq!(secret.backing_bytes().as_ptr(), addr);
-        assert_eq!(secret.backing_bytes(), &[0; 16]);
+        assert_eq!(secret.backing_bytes(), &[0; CAPACITY]);
     }
 
     #[test]
     fn drop_wipes_every_byte_of_the_backing_buffer() {
-        let mut secret = Secret::with_capacity(16);
+        const CAPACITY: usize = 16;
+        const FIXTURE: &[u8] = b"open sesame";
+
+        let mut secret = Secret::with_capacity(CAPACITY);
         secret
-            .push_bytes(b"open sesame")
+            .push_bytes(FIXTURE)
             .expect("the secret fits in capacity");
-        assert_eq!(&secret.backing_bytes()[..11], b"open sesame");
-        secret.bytes[11..].fill(STALE);
+        let stored = secret.len();
+        assert_eq!(&secret.backing_bytes()[..stored], FIXTURE);
+        secret.bytes[stored..].fill(STALE);
 
         let hook = secret.record_on_drop();
         drop(secret);
@@ -294,18 +302,23 @@ mod tests {
             recorded,
             DropSnapshot {
                 len: 0,
-                bytes: vec![0; 16],
+                bytes: vec![0; CAPACITY],
             }
         );
     }
 
     #[test]
     fn drop_wipes_during_panic_unwind() {
-        let mut secret = Secret::with_capacity(16);
+        const CAPACITY: usize = 16;
+        const FIXTURE: &[u8] = b"unwind-token";
+
+        let mut secret = Secret::with_capacity(CAPACITY);
         secret
-            .push_bytes(b"unwind-token")
+            .push_bytes(FIXTURE)
             .expect("the secret fits in capacity");
-        secret.bytes[12..].fill(STALE);
+        let stored = secret.len();
+        assert_eq!(&secret.backing_bytes()[..stored], FIXTURE);
+        secret.bytes[stored..].fill(STALE);
         let hook = secret.record_on_drop();
 
         let result = catch_unwind(AssertUnwindSafe(move || {
@@ -323,7 +336,7 @@ mod tests {
             recorded,
             DropSnapshot {
                 len: 0,
-                bytes: vec![0; 16],
+                bytes: vec![0; CAPACITY],
             }
         );
     }
