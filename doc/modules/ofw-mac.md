@@ -10,9 +10,9 @@ and secure-input state without a window. AppKit, CoreGraphics and Carbon modules
 macOS. Every Objective-C callback and the CoreGraphics release callback wrap their body in
 `std::panic::catch_unwind` and return a fallback value on an unwinding panic. After catching a
 panic in a callback that touches `App`, `catch_app_panic` republishes the snapshot through
-`App::republish`, clears `ImeState`, reconciles Carbon secure input, discards the native input
-context, and aborts the process if recovery itself panics. Aborting panics still terminate the
-process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
+`App::republish`, drops the composition in `ImeState`, reconciles Carbon secure input, discards the
+native input context, and aborts the process if recovery itself panics. Aborting panics still
+terminate the process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
 
 ## Runtime
 
@@ -87,6 +87,9 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
 - `keyDown:` routes `⌘X`, `⌘C`, `⌘V` and `⌘A` through the Edit menu path and calls
   `interpretKeyEvents:` without holding a state borrow. Only `begin_key_down` and the end of
   `keyDown:` reset key-down tracking.
+- A panic caught during a `keyDown:` aborts that key press and keeps its origin, so its later
+  callbacks and its finish deliver nothing. A panic caught outside a key press resets key-down
+  tracking.
 - `begin_key_down` records the focused node as the batch origin for every callback and
   `finish_key_down` in that key press. When focus leaves that node or its role turns
   `SecureTextField`, `ofw-mac` drops every later event of that `keyDown:`. `EventBatch` also skips
@@ -202,11 +205,12 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
   level-triggered `SecureInputState` reconciliation, Carbon `OSStatus` retries, nested reconciles,
   panic recovery, direct key routing on secure fields, the space bar under an ancestor that handles
   `Key::Space`, `ImeState` debug redaction and frame event draining.
-- `tests/event_batch.rs`, `tests/key_down_batch.rs`, `tests/key_down_sync.rs` and
-  `tests/batch_focus_return.rs` verify focus-pinned `keyDown:` batches across callbacks and
-  `sync_focus_state`, role transitions to `SecureTextField`, stale compositions at the start of a
-  key press, batches that stop when focus leaves and returns, and `Key` suppression of trailing
-  `Text`. `tests/common` holds the shared `Probe` widget and `ProbeHost`.
+- `tests/event_batch.rs`, `tests/key_down_batch.rs`, `tests/key_down_sync.rs`,
+  `tests/batch_focus_return.rs` and `tests/key_down_recovery.rs` verify focus-pinned `keyDown:`
+  batches across callbacks and `sync_focus_state`, role transitions to `SecureTextField`, stale
+  compositions at the start of a key press, batches that stop when focus leaves and returns, panic
+  recovery inside a key press, and `Key` suppression of trailing `Text`. `tests/common` holds the
+  shared `Probe` widget and `ProbeHost`.
 - `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs` and `tests/ime_ranges.rs` verify
   composition ownership, preedit cancellation, Edit-menu commits, UTF-16 scalar expansion, range
   queries, hit-testing, NUL preservation and `U+F700` filtering.

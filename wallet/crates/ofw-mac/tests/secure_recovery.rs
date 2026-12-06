@@ -172,8 +172,7 @@ impl CarbonHost for FakeRecoveryHost {
 impl RecoveryHost for FakeRecoveryHost {
     fn republish_and_clear_ime(&mut self) {
         self.app.republish();
-        let _ = self.ime.clear_composition();
-        self.ime.reset_key_down();
+        self.ime.clear_after_panic();
         let sec = is_secure_focus(&self.app.a11y_snapshot());
         self.secure.set_secure_focus(sec);
     }

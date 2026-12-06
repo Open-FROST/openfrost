@@ -134,7 +134,8 @@ where
 
 /// `RecoveryHost` connects panic recovery to `App`, `ImeState`, input context and Carbon.
 pub trait RecoveryHost: CarbonHost {
-    /// `republish_and_clear_ime` republishes `App` and resets `ImeState`.
+    /// `republish_and_clear_ime` republishes `App` and clears `ImeState` through
+    /// [`crate::text_input::ImeState::clear_after_panic`].
     fn republish_and_clear_ime(&mut self);
     /// `with_secure_state` borrows the host's [`SecureInputState`] briefly.
     fn with_secure_state(&mut self, f: &mut dyn FnMut(&mut SecureInputState));

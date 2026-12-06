@@ -173,6 +173,18 @@ impl ImeState {
         self.epoch = self.epoch.wrapping_add(1);
     }
 
+    /// `clear_after_panic` drops the composition after a caught panic. A `keyDown:` in progress
+    /// keeps its origin and turns aborted, so its later callbacks and its finish deliver nothing.
+    /// Outside a `keyDown:`, key-down tracking resets.
+    pub fn clear_after_panic(&mut self) {
+        let _ = self.clear_composition();
+        if self.in_key_down {
+            self.abort_key_down();
+        } else {
+            self.reset_key_down();
+        }
+    }
+
     pub(crate) fn is_key_down_aborted(&self) -> bool {
         self.key_down_aborted
     }

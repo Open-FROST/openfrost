@@ -1,7 +1,9 @@
 //! `ProbeHost` drives an `App` of probes the way the AppKit host does. Each dispatch syncs
-//! `ImeState` and runs every context menu the dispatch opened.
+//! `ImeState` and runs every context menu the dispatch opened, and panic recovery clears
+//! `ImeState` the way `catch_app_panic` does.
 
-use ofw_mac::secure::SecureInputState;
+use ofw_mac::effects::is_secure_focus;
+use ofw_mac::secure::{CarbonHost, RecoveryHost, SecureInputState, CARBON_NO_ERR};
 use ofw_mac::text_input::{sync_focus_state, ImeDriverHost, ImeState, TextInputHost};
 use ofw_ui::{A11ySnapshot, App, AppEffect, Column, Event, Handled, NodeId, Theme};
 
@@ -84,4 +86,26 @@ impl ImeDriverHost for ProbeHost {
     fn with_ime<R>(&mut self, f: impl FnOnce(&mut ImeState) -> R) -> R {
         f(&mut self.ime)
     }
+}
+
+impl CarbonHost for ProbeHost {
+    fn enable_secure_input(&mut self) -> i32 {
+        CARBON_NO_ERR
+    }
+    fn disable_secure_input(&mut self) -> i32 {
+        CARBON_NO_ERR
+    }
+}
+
+impl RecoveryHost for ProbeHost {
+    fn republish_and_clear_ime(&mut self) {
+        self.app.republish();
+        self.ime.clear_after_panic();
+        let secure = is_secure_focus(&self.app.a11y_snapshot());
+        self.secure.set_secure_focus(secure);
+    }
+    fn with_secure_state(&mut self, f: &mut dyn FnMut(&mut SecureInputState)) {
+        f(&mut self.secure);
+    }
+    fn discard_input_context(&mut self) {}
 }
