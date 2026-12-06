@@ -35,6 +35,50 @@ fn hidden_characters_become_lozenges() {
     }
 }
 
+/// These are the first and last characters of each range of hidden and enclosing characters, so
+/// a range that leaves the table, or shrinks at either end, fails the test.
+const HIDDEN_ENDS: [(u32, u32); 30] = [
+    (0x00AD, 0x00AD),
+    (0x034F, 0x034F),
+    (0x0600, 0x0605),
+    (0x061C, 0x061C),
+    (0x06DD, 0x06DD),
+    (0x070F, 0x070F),
+    (0x0890, 0x0891),
+    (0x08E2, 0x08E2),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x200B, 0x200F),
+    (0x2028, 0x202E),
+    (0x2060, 0x206F),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0),
+    (0xFFF9, 0xFFFB),
+    (0x110BD, 0x110BD),
+    (0x110CD, 0x110CD),
+    (0x13430, 0x1343F),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+    (0x0488, 0x0489),
+    (0x1ABE, 0x1ABE),
+    (0x20DD, 0x20E0),
+    (0x20E2, 0x20E4),
+    (0xA670, 0xA672),
+];
+
+#[test]
+fn both_ends_of_every_hidden_range_become_lozenges() {
+    for code in HIDDEN_ENDS.iter().flat_map(|&(first, last)| [first, last]) {
+        let c = char::from_u32(code).unwrap();
+        let shown = display_safe(&format!("a{c}b"), 10);
+        assert_eq!(shown, "a◊b", "U+{code:04X} shows");
+    }
+}
+
 #[test]
 fn private_use_characters_from_every_area_become_lozenges() {
     let samples = [
