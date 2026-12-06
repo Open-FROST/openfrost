@@ -97,6 +97,8 @@ These docs are for developers who work on this repository's code.
   [modules/signer-laptop.md](modules/signer-laptop.md) describe each crate's internals.
 - [modules/ofw-font.md](modules/ofw-font.md) describes how the wallet reads its font, draws glyphs
   and lays out text, and gives the bundled font's source.
+- [modules/ofw-ui.md](modules/ofw-ui.md) describes the wallet's headless widget core, layout,
+  events, focus, theme and accessibility tree.
 
 ## Repository
 

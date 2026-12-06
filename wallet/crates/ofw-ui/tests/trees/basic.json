@@ -1,0 +1,112 @@
+{
+  "revision": 4,
+  "root": 6,
+  "focus": 2,
+  "active_descendant": null,
+  "nodes": [
+    {
+      "id": 6,
+      "parent": null,
+      "children": [1],
+      "role": "Window",
+      "name": "Wallet",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 200
+      }
+    },
+    {
+      "id": 1,
+      "parent": 6,
+      "children": [2, 3, 4],
+      "role": "Main",
+      "name": "Workspace",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "w": 224,
+        "h": 148
+      }
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "children": [],
+      "role": "Button",
+      "name": "Sign",
+      "states": ["focusable", "focused"],
+      "actions": {
+        "standard": ["press", "focus"]
+      },
+      "bounds": {
+        "x": 12,
+        "y": 12,
+        "w": 120,
+        "h": 32
+      }
+    },
+    {
+      "id": 3,
+      "parent": 1,
+      "children": [],
+      "role": "Button",
+      "name": "Cancel",
+      "states": ["focusable"],
+      "actions": {
+        "standard": ["press", "focus"]
+      },
+      "bounds": {
+        "x": 12,
+        "y": 64,
+        "w": 120,
+        "h": 32
+      }
+    },
+    {
+      "id": 4,
+      "parent": 1,
+      "children": [],
+      "role": "TextField",
+      "name": "Memo",
+      "value": {
+        "kind": "text",
+        "text": ""
+      },
+      "states": ["focusable", "editable"],
+      "actions": {
+        "standard": ["focus", "set_text"]
+      },
+      "bounds": {
+        "x": 12,
+        "y": 104,
+        "w": 200,
+        "h": 32
+      },
+      "text": {
+        "value": "",
+        "selection": [0, 0],
+        "caret": 0
+      }
+    }
+  ],
+  "events": [
+    {
+      "kind": "name_changed",
+      "id": 6
+    },
+    {
+      "kind": "focus_changed",
+      "id": 2
+    }
+  ]
+}

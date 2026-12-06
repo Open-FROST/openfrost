@@ -1,0 +1,224 @@
+# ofw-ui
+
+This page covers the core of the wallet's GUI toolkit in `wallet/crates/ofw-ui`. The crate lays
+out widgets in logical points, routes keyboard and pointer input, manages focus, paints frames
+through `ofw-raster` and `ofw-font`, and publishes an immutable accessibility tree snapshot for
+screen readers and tests. It depends only on `ofw-raster` and `ofw-font`, forbids unsafe code, and
+runs without a platform window.
+
+The design lives in [../design/wallet.md](../design/wallet.md) and section 2 of
+[../design/wallet-accessibility.md](../design/wallet-accessibility.md).
+
+## Geometry
+
+`geometry.rs` defines `Point`, `Size`, `Rect` and `Padding` in logical points (`f32`).
+`Rect::to_device` scales edges in `f64` before rounding into `ofw_raster::Rect`, so borders and
+clips land on crisp device pixels at 1x, 2x and fractional display scales. An edge on half a device
+pixel always rounds up, even when float noise puts it a little below the half, so neighbours that
+share an edge in points also share it in pixels. The bias moves the rounding point to 63/128 of a
+pixel, where layout fractions such as halves, thirds and sixths never land. An edge built to sit
+exactly there can still split by float noise, and only layout in whole device pixels would end
+that. Non-finite or negative dimensions clamp cleanly
+and draw nothing.
+
+## Events
+
+`event.rs` holds `Event`, `MouseButton`, `Mods`, `Key`, `Handled`, `Cursor`, `MenuSpec`,
+`MenuEntry` and `AppEffect`.
+
+- `Key` covers letters, digits and punctuation through `Key::Char`, plus `Tab`, `Enter`, `Escape`,
+  `Space`, the four arrow keys, `Home`, `End`, `PageUp`, `PageDown`, `Backspace`, `Delete`, `Menu`
+  and `F1` through `F12`.
+- `MenuSpec` describes menus, check items, radio items, separators and nested submenus in a
+  platform-free structure for later drawn menus and native macOS `NSMenu` bars.
+- `AppEffect` carries `Redraw`, `SetCursor`, `Clipboard`, `Announce` and `ShowMenu` instructions
+  back to the platform shell.
+- `redact.rs` gives `Event`, `Key`, `A11yAction`, `A11yValue`, `A11yEvent` and `AppEffect` debug
+  forms that print `..` in place of typed text, typed characters and clipboard text. The debug forms
+  of `TextInfo` and of a snapshot still show a plain field's text, as `to_json` does. Announcements
+  keep their text in debug output too. A widget therefore never puts typed text into an
+  announcement.
+- After a widget calls `EventCx::capture_pointer`, it gets each later move and the release in its
+  own coordinates. `App` measures them from the widget's window origin at capture time, so a widget
+  without an accessibility node gets the same points. A capture that starts on a press ends at the
+  release of the same button. A capture that starts on another event, such as a move, ends at the
+  release of the earliest button still held. With no button held, it ends at the next release. If
+  the widget leaves the tree, even for one layout, the rest of the drag reaches no widget. When the
+  window loses focus, the capture ends and `App` forgets the held buttons. The widget gets no
+  release.
+
+## Layout
+
+`widget.rs` defines the `Widget` trait together with `LayoutCx` and `EventCx`. `layout.rs`,
+`flex.rs` and `flex_axis.rs` provide `Row` and `Column` containers with `gap`, `padding`,
+`CrossAlign` and per-child `flex` weights.
+
+- Fixed children (`flex == 0.0`) measure first against the remaining main-axis space.
+- Flex children (`flex > 0.0`) divide the leftover main-axis space in proportion to their weights.
+  Each edge between two flex children snaps to a device pixel. The last flex child takes the rest
+  of the space, so rounding never leaves a gap at the end of the row or column.
+- `Row` and `Column` stay transparent in the accessibility tree unless a caller assigns a role and
+  name through `with_a11y`.
+
+## Focus
+
+`focus.rs` holds `FocusManager`, tree-order focus collection and focus-ring rendering.
+
+- `Tab` and `Shift+Tab` walk focusable widgets in tree order with wraparound, skipping disabled
+  and inaccessible nodes. A focusable widget publishes its node under its own id with
+  `States::FOCUSABLE`. When a modal node carries `States::MODAL`, traversal stays inside that
+  modal subtree and the nodes it owns.
+- The focused widget receives keyboard, text, IME and window focus events first, and unhandled
+  events bubble up its ancestor chain with each widget's window origin. `Escape` always runs
+  deepest-first, so inner overlays close before outer dialogs. A widget therefore consumes
+  `Escape` only to close an overlay it owns or while it holds focus.
+- While a node carries `States::MODAL`, keys reach only the widgets inside the modal. A widget is
+  inside when its own node lies in the modal or when it sits below such a widget. No ancestor gets
+  a key the modal declines, `Escape` included. Pointer events, through `EventCx::dispatch_child`
+  or a capture, also pass through the ancestors that route to the modal, but never reach a
+  background sibling.
+- The widget that owns a modal publishes the modal node under its own id and handles `Escape`
+  itself. A modal node that matches no widget blocks this input, so it never leaks to the
+  background. The modal's ancestors stay in the accessibility tree without their actions.
+- A widget that queues work through `take_effects`, `take_a11y_events` or `take_focus_request`
+  stays reachable through `children_mut` until `App` drains its queues. A closed dialog that
+  queues the focus return to its opener therefore stays among its host's children.
+- Composite widgets keep keyboard focus on the container and name the active child through
+  `relations.active_descendant`.
+- `paint_focus_ring` draws a 2-point outer ring and 1-point inner separation ring on top of the
+  painted tree, using navy and white on light surfaces or glacier and navy on the side rail.
+
+## Theme
+
+`theme.rs` holds the light palette tokens, typography sizes (`TextStyle`), corner radius, target
+metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`).
+
+- Status colours follow the accessible palette from
+  [../design/wallet-accessibility.md](../design/wallet-accessibility.md), with muted green at
+  `#2F6B4F` (`6.29:1` on white) and amber at `#8A5200` (`6.39:1` on white).
+- `Theme::text_scale` scales every logical font size cleanly so text reflows instead of blurring a
+  magnified buffer, and `Theme::reduced_motion` records the motion preference.
+
+## Accessibility
+
+`access.rs` and its private submodules (`access_id.rs`, `access_role.rs`, `access_meta.rs`,
+`access_state.rs`, `access_action.rs`, `access_text.rs`, `access_tree.rs`, `access_validate.rs`,
+`access_relations.rs`, `access_diff.rs`, `access_diff_text.rs`, `access_json.rs`,
+`access_json_event.rs` and `json_writer.rs`) implement the schema from section 2 of
+[../design/wallet-accessibility.md](../design/wallet-accessibility.md).
+
+- **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
+  stable `NodeId` values starting at `1`. When a node leaves the tree, `App` emits
+  `A11yEvent::Destroyed` and reserves the retired identifier until `App::release_destroyed_a11y`
+  confirms bridge cleanup. Once released, returning the same key reclaims the same `NodeId`, while
+  reappearing cached widgets before release receive a fresh alias so retired numbers are never
+  published again. `NodeId::next` allocates monotonic dynamic IDs from a separate high range so
+  dynamic IDs never collide with persistent map IDs. `App::id_for_key`, `EventCx::id_for_key`,
+  `App::set_root` and `App::update_root` keep widget rebuilds synchronized with the identifier map.
+- **Schema.** `A11yNode` exposes all 34 `Role` variants, the 18-bit `States` set, 13 standard
+  actions plus `CustomAction`, all nine `Relations` links, `A11yValue` (using exact `i64` units
+  for Bitcoin amounts and `"Unknown"` for unknown numbers), `TextInfo` with Unicode scalar offsets
+  and `range_bounds`, `TableInfo`, `SetInfo` and `LiveRegion`.
+- **Snapshots.** `App::a11y_snapshot` returns the latest immutable `A11ySnapshot` with a
+  monotonic `revision` that advances on any semantic change and stays unchanged on no-op events.
+  `App::set_title` names the synthetic window root. When the root widget publishes its own
+  `Window` node, that node's name stands. `A11ySnapshot::to_json` writes canonical indented JSON,
+  and `A11ySnapshot::dump` prints a concise indented tree.
+- **Events.** Pending events accumulate across snapshot revisions until `App::take_a11y_events`
+  drains them. Every focus change emits `StateChanged` on the node that lost focus and
+  `FocusChanged` on the node that gained it, or on the window when focus clears. Reparenting a
+  surviving node emits `Reordered` on both containers. A table whose logical row or column count
+  changes also emits `Reordered`, so a bridge can post its row-count notification. `App` derives
+  `CompositionCommitted` only while it handles `Event::ImeCommit`, because a cleared marked range
+  alone can't tell a commit from a cancel that restores the replaced text. Only the core emits
+  `Created`, `Destroyed`, `FocusChanged` and `ActiveDescendantChanged`, so `App` drops those
+  events when a widget emits them. A change to a description, the actions, the relations or the
+  geometry advances the revision without an event, and a bridge reads those from the snapshot.
+- **Validation.** `A11ySnapshot::validate` checks links, cycles, relations, custom action names,
+  disabled and inaccessible action stripping, focus consistency, table coordinates and range
+  bounds. The snapshot's `active_descendant` must equal the focused node's relation whenever that
+  relation is eligible. Before it publishes, `App` drops relation targets missing from the tree, a
+  node's own ancestors in `owns` and an active descendant outside its container.
+- **Bridges.** After each frame a bridge reads `App::a11y_snapshot`, posts one notification per
+  pending event and calls `App::take_a11y_events`. It calls `App::release_destroyed_a11y` for
+  each `Destroyed` id, even one whose element it never created. It does both every frame, even
+  with no screen reader running, because pending events and retired ids pile up between drains.
+  A pending event can name a node that a later revision removed, such as `Created` and
+  `Destroyed` for the same node within one frame. The bridge skips such an event, except
+  `Destroyed`. `EventCx::announce` queues an `AppEffect::Announce`, which the platform speaks,
+  and an `A11yEvent::Announcement`, which records the speech. The bridge posts no notification
+  for the event, so each announcement is spoken once. Opening or closing a modal changes the
+  inaccessible state of every background node, and the bridge may post one layout change for
+  that whole batch of `StateChanged` events.
+- **Limits.** `NodeIdMap` remembers each released key until it returns, so model keys come from
+  durable records and memory grows with their number. A cached widget that holds its id keeps its
+  key across one alias. If the bridge releases two generations of the key before the widget
+  returns, or the widget replaces a newer widget that holds the key, the widget publishes under
+  its own id and a rebuild through the key makes a new node. A key both rebuilt through
+  `id_for_key` and held by such a cached widget leaves one small record per alias behind.
+  Keyboard handlers get their window origin from their accessibility node. A widget without one
+  gets the window origin, so it doesn't place a menu it opens from a key.
+- **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
+  It drops the nodes below the field, the nodes the field owns, and the nodes below or owned by
+  those. It also clears the field's `owns` and `active_descendant`, but keeps links such as
+  `labelled_by`. The widget keeps the typed text out of the field's name and description and out
+  of every other node. `App` can't enforce this rule, because it can't tell typed text from other
+  text. A pending text or composition event stays only while its node is a plain text node in the
+  published tree, so text typed into a shown password leaves the queue when the field turns secure
+  or leaves the tree. Caret and selection events stay, because they carry only offsets. `App`
+  derives none of them for a secure field, so the widget emits its caret and selection events
+  itself. A read-only secure field still takes caret and selection moves from an assistive tool.
+  `A11ySnapshot::validate` checks only that a secure field has no `value`, `text`, children,
+  `owns` or `active_descendant`.
+- **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus
+  each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
+  nodes and on nodes outside an open modal, blocks
+  unsupported actions, rejects text writes on read-only nodes while keeping caret and selection
+  navigation available, and routes valid actions into `Widget::perform_a11y`. Whatever the widget
+  answers, `App` drains its queues and publishes the state it changed. A rejected value can
+  therefore still mark a field invalid and announce the reason.
+
+## Rendering
+
+`render.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`) and
+`PaintCx`. `app.rs`, `app_publish.rs`, `app_a11y.rs`, `app_secure.rs`, `app_dispatch.rs` and
+`viewport.rs` implement `App`, the retained-mode core that owns the root widget, viewport size,
+display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
+
+- `App::resize` clamps oversized logical bounds to the rasterizer's pixel limits, updates logical
+  bounds and reallocates the pixel buffer at `size * scale`, then re-lays out the widget tree and
+  refreshes the accessibility snapshot.
+- `App::render` clears the canvas, paints the widget tree and draws the active focus indicator on
+  top of the frame.
+- `App::set_root` and `App::update_root` lay out and publish the rebuilt tree, and return the
+  effects its widgets queued. `App::handle` and `App::perform_a11y` return effects the same way.
+
+## Tests
+
+- `theme.rs` verifies every documented relative luminance and all ten WCAG contrast ratios.
+- `tests/focus.rs` and `tests/focus_more.rs` cover `Tab` and `Shift+Tab` cycling, `Enter` and
+  `Space` press activation, innermost-first `Escape` handling across modals and overlays, keyboard
+  and accessibility menu origin translation, toolkit disabled gating, composite
+  `active_descendant`, modal focus restoration and pixel-exact focus rings including window edges.
+- `tests/layout.rs` and `tests/layout_more.rs` cover `Row` and `Column` flex weights, padding,
+  gaps, cross-axis alignment, pixel-snapped 2x boundaries and borders, resizing at 1x, 2x and 1.5x
+  scales, viewport clamping, pointer coordinate translation, capture release, clipping, rounded
+  fills, text painting and hostile or extreme finite dimensions.
+- `tests/access.rs`, `tests/access_more.rs`, `tests/access_events.rs`, `tests/access_lifecycle.rs`
+  and `tests/access_validate.rs` cover revision increments, pending event accumulation, all
+  semantic diff events, `perform_a11y` dispatch, read-only text selection, IME composition and
+  cancellation, persistent `NodeId` identity across disappearance and delayed retirement, focus
+  survival across tree rebuilds, structural invariant and cycle rejection, Unicode scalar
+  `range_bounds`, sanitized live arguments and the golden JSON snapshot in `tests/trees/basic.json`.
+- `tests/access_contract.rs` holds the bridge contract. Every pending event names a live node,
+  except `Destroyed`, and every published tree validates, through aliasing, nested modals, table
+  growth, clips and widget-claimed events. `tests/access_actions.rs` and `tests/access_secure.rs`
+  cover rejected actions and secure fields.
+- `tests/modal_input.rs`, `tests/focus_ring.rs`, `tests/layout_snap.rs` and `tests/app_sync.rs`
+  cover modal input isolation, focus rings and flex edges at 1.5x, and the effects and layout of
+  rebuilt trees. Unit tests in `viewport.rs` and `access_id_tests.rs` cover viewport clamping and
+  the released-key bookkeeping.
+- `tests/debug_redact.rs` checks that no debug form shows typed text.
+- `tests/pointer_capture.rs` covers how a capture ends, at the release of its own button or the
+  held button of a drag, at an explicit release, when the window loses focus or when a resize
+  drops its widget.

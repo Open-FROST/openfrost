@@ -74,6 +74,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-ws` | It is a WebSocket client (RFC 6455) over any stream. |
 | `ofw-raster` | It draws rectangles, paths and coverage masks into a pixel buffer on the CPU. |
 | `ofw-font` | It reads the bundled TrueType font, draws glyphs and lays out text. |
+| `ofw-ui` | It is the headless retained-mode core of the GUI toolkit, above `ofw-raster` and `ofw-font`. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
   so each byte string has one text.
@@ -90,10 +91,14 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   and base64 from `ofw-codec`.
 - **Raster.** `ofw-raster` is the bottom of the wallet's GUI toolkit. It writes the pixel buffer
   as a PNG for the snapshot tests.
+- **UI.** `ofw-ui` lays out `Row` and `Column` widget trees in logical points. It routes keyboard
+  and pointer events, tracks focus and draws focus rings. It holds the accessible light theme. It
+  publishes an immutable snapshot of the accessibility tree for screen readers and golden JSON
+  tests.
 
 `wallet/supply-chain/` records an audit, a trusted publisher or an exemption for each vendored
-crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-font.md) describes
-the font crate.
+crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-font.md) and
+[modules/ofw-ui.md](modules/ofw-ui.md) describe the font crate and the UI core.
 
 The wallet's fuzz targets live in a separate workspace in `wallet-tools/fuzz/`. That workspace
 keeps `libfuzzer-sys` in its own `Cargo.lock`, so fuzz dependencies never enter
