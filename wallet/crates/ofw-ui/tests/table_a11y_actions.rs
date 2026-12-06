@@ -4,10 +4,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ofw_ui::widgets::table::{Table, TableModel};
-use ofw_ui::{A11yAction, A11yResult, A11ySnapshot, A11yValue, Event, Key, Mods, Point, States};
+use ofw_ui::{
+    A11yAction, A11yResult, A11ySnapshot, A11yValue, Event, Key, Mods, MouseButton, Point, States,
+};
 use table_support::{
-    build_action_app, focus_table_body, key_press, make_app, move_pointer, row_node_at,
-    sample_columns, table_node, TestModel, SHIFT_MODS, VIEWPORT,
+    build_action_app, focus_table_body, key_press, make_app, mouse_down, mouse_up, move_pointer,
+    row_node_at, sample_columns, table_node, TestModel, CMD_MODS, SHIFT_MODS, VIEWPORT,
 };
 
 struct DuplicateKeyModel {
@@ -243,5 +245,46 @@ fn duplicate_key_publish_priority_prefers_active_visible_selected_then_margin() 
         assert_dup_published_only(&app.a11y_snapshot(), 0, dup_row, false);
         run_handled(&mut app, tid, A11yAction::ScrollToRow(10));
         assert_dup_published_only(&app.a11y_snapshot(), dup_row, 0, true);
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ToggleBy {
+    CmdClick,
+    CmdSpace,
+    Action,
+}
+
+fn toggle_row(app: &mut ofw_ui::App, row: usize, by: ToggleBy) {
+    let node = row_node_at(&app.a11y_snapshot(), row).clone();
+    let at = Point::new(40.0, node.bounds.y + node.bounds.h * 0.5);
+    match by {
+        ToggleBy::CmdClick => {
+            app.handle(mouse_down(at, MouseButton::Left, CMD_MODS));
+            app.handle(mouse_up(at, MouseButton::Left));
+        }
+        ToggleBy::CmdSpace => {
+            app.handle(key_press(Key::Space, CMD_MODS));
+        }
+        ToggleBy::Action => run_handled(app, node.id, A11yAction::Toggle),
+    }
+}
+
+#[test]
+fn toggling_a_duplicate_key_row_moves_the_selection_to_that_row() {
+    for by in [ToggleBy::CmdClick, ToggleBy::CmdSpace, ToggleBy::Action] {
+        let model = DuplicateKeyModel::new(30, Rc::new(Cell::new(0)));
+        let (mut app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+        let tid = table_node(&app.a11y_snapshot()).id;
+        focus_table_body(&mut app);
+        app.handle(key_press(Key::Home, Mods::NONE));
+        assert_eq!(tbl.borrow().selected(), vec![0]);
+
+        run_handled(&mut app, tid, A11yAction::ScrollToRow(30));
+        toggle_row(&mut app, 30, by);
+        assert_eq!(tbl.borrow().selected(), vec![30], "{by:?}");
+        assert_dup_published_only(&app.a11y_snapshot(), 30, 0, true);
+        toggle_row(&mut app, 30, by);
+        assert!(tbl.borrow().selected().is_empty(), "{by:?}");
     }
 }

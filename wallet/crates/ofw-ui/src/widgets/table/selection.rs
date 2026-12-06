@@ -265,8 +265,10 @@ impl Table {
             return;
         };
         let mut state = self.selection.borrow_mut();
-        if let Some(old_row) = state.selected.remove(&rr.key) {
-            state.selected_rows.remove(&old_row);
+        // Toggle deselects only this row. A key selected on another row moves here, the same as
+        // any other key reuse.
+        if state.selected.get(&rr.key) == Some(&rr.row) {
+            state.remove_row(rr.key, rr.row);
             if state.anchor.is_some_and(|a| a.key == rr.key) {
                 let last = state.selected_rows.iter().next_back().copied();
                 state.anchor = last.and_then(|r| self.row_ref_at(r));
