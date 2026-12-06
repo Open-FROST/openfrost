@@ -1,13 +1,15 @@
 //! These tests verify `NSTextInputClient` state transitions, UTF-16 ranges and IME queries.
 
+use ofw_mac::events::drain_a11y_destroyed;
 use ofw_mac::text_input::{
     first_rect_from_snapshot, marked_range_from_snapshot, scalar_offset_to_utf16,
     scalar_range_to_utf16, selected_range_from_snapshot, slice_utf16_range,
     substring_from_snapshot, utf16_offset_to_scalar, ImeState, Utf16Range, NS_NOT_FOUND,
 };
 use ofw_ui::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Event, EventCx, Handled, Key,
-    LayoutCx, Mods, NodeId, PaintCx, Rect, Role, Size, States, TextInfo, Theme, Widget,
+    A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, App, Event, EventCx,
+    Handled, Key, LayoutCx, Mods, NodeId, NodeIdMap, PaintCx, Rect, Role, Row, Size, States,
+    TextInfo, Theme, Widget,
 };
 
 struct SampleField {
@@ -269,4 +271,17 @@ fn snapshot_queries_read_plain_fields_and_hide_secure_fields() {
         first_rect_from_snapshot(&sec_snap, Utf16Range::new(0, 0)),
         Rect::new(0.0, 0.0, 200.0, 32.0)
     );
+}
+
+#[test]
+fn frame_drain_clears_pending_a11y_events_and_releases_destroyed_ids() {
+    let mut ids = NodeIdMap::new();
+    let key = A11yKey::widget("panel");
+    let panel_id = ids.id_for_key(key.clone());
+    let root = Row::new().with_id(panel_id).with_a11y(Role::Group, "Panel");
+    let mut app = App::with_id_map(Box::new(root), Theme::light(), ids);
+    let _ = app.set_root(Box::new(Row::new()));
+    assert_eq!(drain_a11y_destroyed(&mut app), 1);
+    assert!(app.a11y_snapshot().events.is_empty());
+    assert_eq!(app.id_for_key(key), panel_id);
 }

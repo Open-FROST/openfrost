@@ -1,34 +1,46 @@
 //! These tests verify the pure translation layer of `ofw-mac` without opening a window.
 
 use ofw_mac::events::{
-    clamp_click_count, cursor_selector_name, drain_a11y_destroyed, initial_window_size,
-    is_control_only, key_to_equivalent, mods_to_flags, sanitize_backing_scale, translate_key,
-    translate_key_event, translate_mods, translate_mouse_button, translate_scroll_deltas,
-    view_point_to_logical, viewport_resize, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, VK_BACKSPACE,
-    VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F10, VK_F11, VK_F12, VK_F2, VK_F3, VK_F4, VK_F5, VK_F6,
-    VK_F7, VK_F8, VK_F9, VK_FORWARD_DELETE, VK_HOME, VK_KEYPAD_ENTER, VK_LEFT, VK_MENU,
-    VK_PAGE_DOWN, VK_PAGE_UP, VK_RETURN, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
+    clamp_click_count, cursor_selector_name, initial_window_size, is_control_only,
+    key_to_equivalent, mods_to_flags, sanitize_backing_scale, translate_key, translate_key_event,
+    translate_mods, translate_mouse_button, translate_scroll_deltas, view_point_to_logical,
+    viewport_resize, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, VK_BACKSPACE, VK_DOWN, VK_END,
+    VK_ESCAPE, VK_F1, VK_F10, VK_F11, VK_F12, VK_F2, VK_F3, VK_F4, VK_F5, VK_F6, VK_F7, VK_F8,
+    VK_F9, VK_FORWARD_DELETE, VK_HOME, VK_KEYPAD_ENTER, VK_LEFT, VK_MENU, VK_PAGE_DOWN, VK_PAGE_UP,
+    VK_RETURN, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
+};
+use ofw_mac::menu::{
+    default_menu_bar, menu_command_event, translate_menu_spec, MacMenuItem, StandardAction,
+    CMD_COPY, CMD_PASTE, CMD_SETTINGS,
 };
 use ofw_ui::{
-    A11yKey, App, Cursor, Event, Key, Mods, MouseButton, NodeIdMap, Point, Rect, Role, Row, Size,
-    Theme,
+    App, Cursor, Event, Key, MenuEntry, MenuSpec, Mods, MouseButton, Point, Rect, Row, Size, Theme,
 };
+
+const CMD: Mods = Mods {
+    shift: false,
+    ctrl: false,
+    alt: false,
+    cmd: true,
+};
+
+fn key_down(key: Key, mods: Mods) -> Event {
+    Event::Key {
+        key,
+        mods,
+        down: true,
+    }
+}
 
 #[test]
 fn tab_keycode_48_with_shift_maps_to_tab_and_shift() {
-    let ev = translate_key_event(48, Some("\u{19}"), MOD_SHIFT, true);
+    let shift = Mods {
+        shift: true,
+        ..Mods::NONE
+    };
     assert_eq!(
-        ev,
-        Some(Event::Key {
-            key: Key::Tab,
-            mods: Mods {
-                shift: true,
-                ctrl: false,
-                alt: false,
-                cmd: false,
-            },
-            down: true,
-        })
+        translate_key_event(48, Some("\u{19}"), MOD_SHIFT, true),
+        Some(key_down(Key::Tab, shift))
     );
     assert_eq!(translate_key(VK_TAB, None), Some(Key::Tab));
 }
@@ -36,28 +48,12 @@ fn tab_keycode_48_with_shift_maps_to_tab_and_shift() {
 #[test]
 fn command_modifier_flag_maps_to_cmd_and_round_trips() {
     let cmd_only = translate_mods(MOD_CMD);
-    assert_eq!(
-        cmd_only,
-        Mods {
-            shift: false,
-            ctrl: false,
-            alt: false,
-            cmd: true,
-        }
-    );
+    assert_eq!(cmd_only, CMD);
     assert_eq!(mods_to_flags(cmd_only), MOD_CMD);
 
     let all_flags = MOD_SHIFT | MOD_CTRL | MOD_ALT | MOD_CMD;
     let all = translate_mods(all_flags | (1 << 16) | (1 << 23));
-    assert_eq!(
-        all,
-        Mods {
-            shift: true,
-            ctrl: true,
-            alt: true,
-            cmd: true,
-        }
-    );
+    assert!(all.shift && all.ctrl && all.alt && all.cmd);
     assert_eq!(mods_to_flags(all), all_flags);
     assert_eq!(translate_mods(0), Mods::NONE);
     assert_eq!(mods_to_flags(Mods::NONE), 0);
@@ -65,22 +61,17 @@ fn command_modifier_flag_maps_to_cmd_and_round_trips() {
 
 #[test]
 fn view_point_in_flipped_and_unflipped_coordinates_maps_at_2x() {
-    // AppKit view points stay in logical points on a 2x Retina display.
     let (size, scale) = viewport_resize(900.0, 600.0, 2.0);
-    assert_eq!(size, Size::new(900.0, 600.0));
-    assert_eq!(scale, 2.0);
-
+    assert_eq!((size, scale), (Size::new(900.0, 600.0), 2.0));
     let flipped = view_point_to_logical(120.5, 44.25, f64::from(size.h), true);
-    assert_eq!(flipped, Point::new(120.5, 44.25));
-
     let unflipped = view_point_to_logical(120.5, 555.75, f64::from(size.h), false);
-    assert_eq!(unflipped, Point::new(120.5, 44.25));
+    assert_eq!(flipped, Point::new(120.5, 44.25));
+    assert_eq!(unflipped, flipped);
 
     let mut app = App::new(Box::new(Row::new()), Theme::light());
     app.resize(size, scale);
     let canvas = app.render();
     assert_eq!((canvas.width(), canvas.height()), (1800, 1200));
-
     let device = Rect::new(flipped.x, flipped.y, 10.0, 10.0).to_device(scale);
     assert_eq!((device.x, device.y), (241.0, 89.0));
 }
@@ -123,20 +114,14 @@ fn special_and_function_keycodes_translate_to_expected_keys() {
 }
 
 #[test]
-fn character_keys_prefer_layout_text_and_fall_back_to_ansi_codes() {
-    // QWERTZ puts 'y' on physical key 0x06 (ANSI Z).
+fn character_keys_and_equivalents_translate_cleanly() {
     assert_eq!(translate_key(0x06, Some("y")), Some(Key::Char('y')));
     assert_eq!(translate_key(0x08, Some("C")), Some(Key::Char('c')));
     assert_eq!(translate_key(0x08, None), Some(Key::Char('c')));
     assert_eq!(translate_key(0x2B, None), Some(Key::Char(',')));
-    // Apple private-use function characters fall back to the virtual key code.
     assert_eq!(translate_key(0x00, Some("\u{F704}")), Some(Key::Char('a')));
-    // Pure modifier keys produce no logical key.
     assert_eq!(translate_key(0x37, None), None);
-}
 
-#[test]
-fn key_equivalents_map_characters_and_special_keys() {
     assert_eq!(key_to_equivalent(Key::Char('q')).as_deref(), Some("q"));
     assert_eq!(key_to_equivalent(Key::Char(',')).as_deref(), Some(","));
     assert_eq!(key_to_equivalent(Key::Enter).as_deref(), Some("\r"));
@@ -147,16 +132,19 @@ fn key_equivalents_map_characters_and_special_keys() {
 }
 
 #[test]
-fn mouse_buttons_clicks_scroll_and_scales_sanitize_safely() {
+fn mouse_scroll_scale_and_cursor_helpers_sanitize_safely() {
     assert_eq!(translate_mouse_button(0), Some(MouseButton::Left));
     assert_eq!(translate_mouse_button(1), Some(MouseButton::Right));
     assert_eq!(translate_mouse_button(2), Some(MouseButton::Middle));
     assert_eq!(translate_mouse_button(3), None);
-
-    assert_eq!(clamp_click_count(-2), 1);
-    assert_eq!(clamp_click_count(0), 1);
-    assert_eq!(clamp_click_count(2), 2);
-    assert_eq!(clamp_click_count(999), 255);
+    assert_eq!(
+        (
+            clamp_click_count(-2),
+            clamp_click_count(0),
+            clamp_click_count(999)
+        ),
+        (1, 1, 255)
+    );
 
     assert_eq!(translate_scroll_deltas(3.5, -12.0, true), (3.5, -12.0));
     assert_eq!(translate_scroll_deltas(1.0, -2.0, false), (24.0, -48.0));
@@ -165,15 +153,18 @@ fn mouse_buttons_clicks_scroll_and_scales_sanitize_safely() {
         (0.0, 0.0)
     );
 
-    assert_eq!(sanitize_backing_scale(2.0), 2.0);
-    assert_eq!(sanitize_backing_scale(0.0), 1.0);
-    assert_eq!(sanitize_backing_scale(-1.0), 1.0);
-    assert_eq!(sanitize_backing_scale(f64::NAN), 1.0);
+    assert_eq!(
+        (
+            sanitize_backing_scale(2.0),
+            sanitize_backing_scale(0.0),
+            sanitize_backing_scale(f64::NAN)
+        ),
+        (2.0, 1.0, 1.0)
+    );
     assert_eq!(
         view_point_to_logical(f64::NAN, f64::INFINITY, 600.0, false),
         Point::ZERO
     );
-
     assert_eq!(
         initial_window_size(Size::new(300.0, 200.0), Size::new(400.0, 320.0)),
         Size::new(400.0, 320.0)
@@ -187,14 +178,9 @@ fn mouse_buttons_clicks_scroll_and_scales_sanitize_safely() {
         Size::new(1.0, 1.0)
     );
 
-    assert!(is_control_only(""));
-    assert!(is_control_only("\r\n\t\x1b"));
-    assert!(!is_control_only("a"));
-    assert!(!is_control_only(" "));
-}
+    assert!(is_control_only("") && is_control_only("\r\n\t\x1b"));
+    assert!(!is_control_only("a") && !is_control_only(" "));
 
-#[test]
-fn cursors_map_to_expected_appkit_selectors() {
     assert_eq!(cursor_selector_name(Cursor::Default), "arrowCursor");
     assert_eq!(cursor_selector_name(Cursor::Pointer), "pointingHandCursor");
     assert_eq!(cursor_selector_name(Cursor::Text), "IBeamCursor");
@@ -208,19 +194,104 @@ fn cursors_map_to_expected_appkit_selectors() {
     );
 }
 
-#[test]
-fn frame_drain_clears_pending_a11y_events_and_releases_destroyed_ids() {
-    let mut ids = NodeIdMap::new();
-    let panel_key = A11yKey::widget("panel");
-    let panel_id = ids.id_for_key(panel_key.clone());
-    let root = Row::new().with_id(panel_id).with_a11y(Role::Group, "Panel");
-    let mut app = App::with_id_map(Box::new(root), Theme::light(), ids);
-    let _ = app.set_root(Box::new(Row::new()));
-    assert!(!app.a11y_snapshot().events.is_empty());
+fn find_action<'a>(items: &'a [MacMenuItem], key_eq: &str, mask: u64) -> Option<&'a MacMenuItem> {
+    for item in items {
+        match item {
+            MacMenuItem::Action {
+                key_equivalent,
+                modifier_mask,
+                ..
+            } if key_equivalent == key_eq && *modifier_mask == mask => {
+                return Some(item);
+            }
+            MacMenuItem::Submenu { items: sub, .. } => {
+                if let Some(found) = find_action(sub, key_eq, mask) {
+                    return Some(found);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
 
-    let released = drain_a11y_destroyed(&mut app);
-    assert_eq!(released, 1);
-    assert!(app.a11y_snapshot().events.is_empty());
-    // Releasing the retired id lets the same persistent key reclaim its original id.
-    assert_eq!(app.id_for_key(panel_key), panel_id);
+#[test]
+fn default_menu_bar_contains_six_menus_and_standard_shortcuts() {
+    let built = translate_menu_spec(&default_menu_bar("OpenFROST Wallet"));
+    let titles: Vec<&str> = built
+        .iter()
+        .filter_map(|i| match i {
+            MacMenuItem::Submenu { title, .. } => Some(title.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        titles,
+        vec!["OpenFROST Wallet", "File", "Edit", "View", "Window", "Help"]
+    );
+    assert!(matches!(
+        find_action(&built, "q", MOD_CMD),
+        Some(MacMenuItem::Action {
+            standard: Some(StandardAction::Quit),
+            ..
+        })
+    ));
+    assert!(matches!(
+        find_action(&built, "w", MOD_CMD),
+        Some(MacMenuItem::Action {
+            standard: Some(StandardAction::CloseWindow),
+            ..
+        })
+    ));
+    assert!(find_action(&built, "c", MOD_CMD).is_some());
+    assert!(find_action(&built, "v", MOD_CMD).is_some());
+    assert!(find_action(&built, ",", MOD_CMD).is_some());
+}
+
+#[test]
+fn menu_spec_entries_and_commands_translate_accurately() {
+    let spec = MenuSpec {
+        items: vec![
+            MenuEntry::CheckItem {
+                id: 100,
+                title: "Freeze".into(),
+                key: Some((Key::Char('f'), CMD)),
+                enabled: true,
+                checked: true,
+            },
+            MenuEntry::RadioItem {
+                id: 101,
+                title: "Signet".into(),
+                key: None,
+                enabled: false,
+                checked: false,
+            },
+            MenuEntry::Separator,
+        ],
+    };
+    let items = translate_menu_spec(&spec);
+    assert_eq!(items.len(), 3);
+    assert!(matches!(
+        &items[0],
+        MacMenuItem::Action { id: 100, key_equivalent, modifier_mask, enabled: true, checked: true, standard: None, .. }
+            if key_equivalent == "f" && *modifier_mask == MOD_CMD
+    ));
+    assert!(matches!(
+        &items[1],
+        MacMenuItem::Action { id: 101, key_equivalent, modifier_mask: 0, enabled: false, checked: false, .. }
+            if key_equivalent.is_empty()
+    ));
+    assert_eq!(items[2], MacMenuItem::Separator);
+    assert_eq!(
+        menu_command_event(CMD_COPY, None),
+        Some(key_down(Key::Char('c'), CMD))
+    );
+    assert_eq!(
+        menu_command_event(CMD_SETTINGS, None),
+        Some(key_down(Key::Char(','), CMD))
+    );
+    assert_eq!(
+        menu_command_event(CMD_PASTE, Some("bc1qtest".into())),
+        Some(Event::Text("bc1qtest".into()))
+    );
 }

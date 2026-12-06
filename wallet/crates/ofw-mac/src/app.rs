@@ -8,13 +8,14 @@ use ofw_ui::{App, AppEffect, Cursor, Event, Size};
 
 use crate::cg::PixelFrame;
 use crate::events::{drain_a11y_destroyed, initial_window_size, viewport_resize};
+use crate::menu::{menu_command_event, CMD_PASTE};
 use crate::objc::{
     add_method, catch_panic, class, objc_allocateClassPair, objc_registerClassPair, sel, send_id_0,
     send_void_0, AutoreleasePool, Bool, Class, Id, OwnedObj, Sel, ENC_BOOL_1, YES,
 };
 use crate::objc_msg::{send_bool_0, send_bool_1_isize, send_void_1_bool, send_void_1_id};
 use crate::text_input::ImeState;
-use crate::{view, window};
+use crate::{clipboard, menu_mac, view, window};
 
 /// `NSApplicationActivationPolicyRegular` gives an unbundled binary a Dock icon and menu bar.
 const ACTIVATION_POLICY_REGULAR: isize = 0;
@@ -26,12 +27,10 @@ pub(crate) struct AppState {
     pub(crate) ime: ImeState,
     view: Id,
     window: Id,
+    menu_target: Id,
     cursor: Cursor,
     window_open: bool,
-    _owned_window: OwnedObj,
-    _owned_view: OwnedObj,
-    _owned_win_delegate: OwnedObj,
-    _owned_app_delegate: OwnedObj,
+    _owned: [OwnedObj; 5],
 }
 
 thread_local! {
@@ -60,16 +59,24 @@ fn setup_application(app: App, title: &str, min_size: Size) -> Id {
         )
     };
     let app_delegate = create_app_delegate();
+    let menu_target = menu_mac::create_menu_target();
     // SAFETY: `ns_app` accepts `setDelegate:` with an `OFWAppDelegate` instance.
     unsafe { send_void_1_id(ns_app, sel(c"setDelegate:"), app_delegate.as_ptr()) };
+    menu_mac::install_menu_bar(ns_app, title, menu_target.as_ptr());
 
-    let window_ptr = install_window_state(app, title, min_size, app_delegate);
+    let window_ptr = install_window_state(app, title, min_size, app_delegate, menu_target);
     window::order_front(window_ptr);
     activate_app(ns_app);
     ns_app
 }
 
-fn install_window_state(mut app: App, title: &str, min_size: Size, app_delegate: OwnedObj) -> Id {
+fn install_window_state(
+    mut app: App,
+    title: &str,
+    min_size: Size,
+    app_delegate: OwnedObj,
+    menu_target: OwnedObj,
+) -> Id {
     app.set_title(title);
     let start_size = initial_window_size(app.size(), min_size);
     let owned_view = view::create_view(start_size);
@@ -81,7 +88,11 @@ fn install_window_state(mut app: App, title: &str, min_size: Size, app_delegate:
         owned_view.as_ptr(),
         win_delegate.as_ptr(),
     );
-    let (view_ptr, window_ptr) = (owned_view.as_ptr(), owned_window.as_ptr());
+    let (view_ptr, window_ptr, target_ptr) = (
+        owned_view.as_ptr(),
+        owned_window.as_ptr(),
+        menu_target.as_ptr(),
+    );
     let bounds = view::view_bounds(view_ptr);
     let scale = window::backing_scale_factor(window_ptr);
     let (logical, factor) = viewport_resize(bounds.size.width, bounds.size.height, scale);
@@ -92,12 +103,16 @@ fn install_window_state(mut app: App, title: &str, min_size: Size, app_delegate:
             ime: ImeState::new(),
             view: view_ptr,
             window: window_ptr,
+            menu_target: target_ptr,
             cursor: Cursor::Default,
             window_open: true,
-            _owned_window: owned_window,
-            _owned_view: owned_view,
-            _owned_win_delegate: win_delegate,
-            _owned_app_delegate: app_delegate,
+            _owned: [
+                owned_window,
+                owned_view,
+                win_delegate,
+                app_delegate,
+                menu_target,
+            ],
         });
     });
     window_ptr
@@ -119,16 +134,21 @@ fn activate_app(ns_app: Id) {
 
 /// `dispatch_event` delivers `ev` to `App` and applies every resulting platform effect.
 pub fn dispatch_event(ev: Event) {
-    let effects = STATE.with(|slot| {
-        let mut guard = slot.borrow_mut();
-        let state = guard.as_mut()?;
-        if !state.window_open {
-            return None;
-        }
-        Some(state.app.handle(ev))
-    });
+    let effects = with_state_mut(|state| state.window_open.then(|| state.app.handle(ev))).flatten();
     if let Some(effects) = effects {
         apply_effects(effects);
+    }
+}
+
+/// `handle_menu_command` translates a menu item tag into a toolkit event and dispatches it.
+pub fn handle_menu_command(id: u32) {
+    let clip = if id == CMD_PASTE {
+        clipboard::read_text()
+    } else {
+        None
+    };
+    if let Some(ev) = menu_command_event(id, clip) {
+        dispatch_event(ev);
     }
 }
 
@@ -139,19 +159,20 @@ pub fn apply_effects(effects: Vec<AppEffect>) {
         match effect {
             AppEffect::Redraw => needs_redraw = true,
             AppEffect::SetCursor(cursor) => {
-                STATE.with(|slot| {
-                    if let Some(state) = slot.borrow_mut().as_mut() {
-                        state.cursor = cursor;
-                    }
-                });
+                with_state_mut(|state| state.cursor = cursor);
                 view::apply_cursor(cursor);
             }
-            AppEffect::Clipboard(_) | AppEffect::ShowMenu(_, _) | AppEffect::Announce(_) => {}
+            AppEffect::Clipboard(text) => clipboard::write_text(&text),
+            AppEffect::ShowMenu(spec, at) => {
+                if let Some((view_ptr, target_ptr)) = active_menu_handles() {
+                    menu_mac::popup_context_menu(&spec, at, view_ptr, target_ptr);
+                }
+            }
+            AppEffect::Announce(_) => {}
         }
     }
     if needs_redraw {
-        let view_ptr = active_view();
-        view::request_redraw(view_ptr);
+        view::request_redraw(active_view());
     }
 }
 
@@ -163,17 +184,14 @@ pub fn sync_viewport() {
     let bounds = view::view_bounds(view_ptr);
     let scale = window::backing_scale_factor(window_ptr);
     let (size, factor) = viewport_resize(bounds.size.width, bounds.size.height, scale);
-    let changed = STATE.with(|slot| {
-        let mut guard = slot.borrow_mut();
-        let Some(state) = guard.as_mut() else {
-            return false;
-        };
+    let changed = with_state_mut(|state| {
         if state.app.size() == size && state.app.scale() == factor {
             return false;
         }
         state.app.resize(size, factor);
         true
-    });
+    })
+    .unwrap_or(false);
     if changed {
         view::request_redraw(view_ptr);
     }
@@ -181,19 +199,16 @@ pub fn sync_viewport() {
 
 /// `render_frame` paints the current widget tree into a detached [`PixelFrame`].
 pub fn render_frame() -> Option<PixelFrame> {
-    STATE.with(|slot| {
-        let mut guard = slot.borrow_mut();
-        let state = guard.as_mut()?;
+    with_state_mut(|state| {
         let frame = PixelFrame::from_canvas(state.app.render());
         let _ = drain_a11y_destroyed(&mut state.app);
-        Some(frame)
+        frame
     })
 }
 
 /// `reapply_cursor` restores the active widget cursor shape when AppKit resets cursor rects.
 pub fn reapply_cursor() {
-    let cursor = STATE.with(|slot| slot.borrow().as_ref().map(|s| s.cursor));
-    if let Some(cursor) = cursor {
+    if let Some(cursor) = with_state(|state| state.cursor) {
         view::apply_cursor(cursor);
     }
 }
@@ -210,28 +225,21 @@ pub(crate) fn with_state_mut<R>(f: impl FnOnce(&mut AppState) -> R) -> Option<R>
 
 /// `mark_window_closed` stops further event delivery after the native window closes.
 pub fn mark_window_closed() {
-    STATE.with(|slot| {
-        if let Some(state) = slot.borrow_mut().as_mut() {
-            state.window_open = false;
-        }
-    });
+    with_state_mut(|state| state.window_open = false);
 }
 
 fn active_view() -> Id {
-    STATE.with(|slot| {
-        slot.borrow()
-            .as_ref()
-            .filter(|s| s.window_open)
-            .map_or(crate::objc::NIL, |s| s.view)
-    })
+    with_state(|s| s.window_open.then_some(s.view))
+        .flatten()
+        .unwrap_or(crate::objc::NIL)
 }
 
 fn active_handles() -> Option<(Id, Id)> {
-    STATE.with(|slot| {
-        let guard = slot.borrow();
-        let state = guard.as_ref()?;
-        state.window_open.then_some((state.view, state.window))
-    })
+    with_state(|s| s.window_open.then_some((s.view, s.window))).flatten()
+}
+
+fn active_menu_handles() -> Option<(Id, Id)> {
+    with_state(|s| s.window_open.then_some((s.view, s.menu_target))).flatten()
 }
 
 fn create_app_delegate() -> OwnedObj {
