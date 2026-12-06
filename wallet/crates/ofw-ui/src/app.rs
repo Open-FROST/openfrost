@@ -9,24 +9,24 @@ mod publish;
 use ofw_font::GlyphCache;
 use ofw_raster::Canvas;
 
-use self::publish::Change;
+use self::publish::{initial_focus_and_snapshot, Change};
 use crate::access::{
     A11yAction, A11yEvent, A11yKey, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
 };
-use crate::app_a11y::{apply_focus_to_snapshot, build_raw_snapshot, check_a11y_gate};
-use crate::app_dispatch::{drain_widget_queues, push_redraw, reserve_widget_ids, route_event};
+use crate::app_a11y::check_a11y_gate;
+use crate::app_dispatch::route_event;
 use crate::event::{AppEffect, Cursor, Event, MouseButton};
 use crate::focus::{collect_focus_order, modal_reach, paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
 use crate::render::{Fonts, PaintCx};
 use crate::theme::{FocusRingStyle, Theme};
 use crate::viewport::{allocate_canvas, clamp_viewport, sanitize_scale, DEFAULT_SCALE};
-use crate::widget::{EventCx, EventOutcome, LayoutCx, PointerCapture, Widget};
+use crate::widget::{EventCx, PointerCapture, Widget};
 
 const DEFAULT_WIDTH: f32 = 900.0;
 const DEFAULT_HEIGHT: f32 = 600.0;
-const INITIAL_REVISION: u64 = 1;
-const DEFAULT_TITLE: &str = "OpenFROST Wallet";
+pub(super) const INITIAL_REVISION: u64 = 1;
+pub(super) const DEFAULT_TITLE: &str = "OpenFROST Wallet";
 
 /// `App` owns the root widget tree, layout state, focus state, pixel buffer and accessibility
 /// snapshot.
@@ -58,22 +58,10 @@ impl App {
     /// `with_id_map` builds an application reusing pre-allocated persistent identifiers in
     /// `id_map`.
     pub fn with_id_map(mut root: Box<dyn Widget>, theme: Theme, mut id_map: NodeIdMap) -> App {
-        reserve_widget_ids(root.as_ref(), &mut id_map);
         let size = Size::new(DEFAULT_WIDTH, DEFAULT_HEIGHT);
         let fonts = Fonts::bundled();
-        let mut layout_cx = LayoutCx::new(&theme, &fonts, DEFAULT_SCALE);
-        let _ = root.layout(&mut layout_cx, size);
-        let mut snapshot = build_raw_snapshot(
-            root.as_ref(),
-            &mut id_map,
-            DEFAULT_TITLE,
-            size,
-            INITIAL_REVISION,
-        );
-        let mut focus = FocusManager::new();
-        let order = collect_focus_order(root.as_ref(), Some(&snapshot), &id_map);
-        let _ = focus.reconcile(&order);
-        apply_focus_to_snapshot(&mut snapshot, focus.current());
+        let (focus, snapshot) =
+            initial_focus_and_snapshot(root.as_mut(), &theme, &fonts, &mut id_map, size);
         App {
             root,
             theme,
@@ -142,35 +130,6 @@ impl App {
         let mut out = cx.into_outcome();
         self.finish_handle_event(&ev, &mut out, prev_focus);
         out.effects
-    }
-
-    fn finish_handle_event(
-        &mut self,
-        ev: &Event,
-        out: &mut EventOutcome,
-        prev_focus: Option<NodeId>,
-    ) {
-        let mut widget_focus = None;
-        drain_widget_queues(
-            self.root.as_mut(),
-            &mut out.effects,
-            &mut out.a11y_events,
-            &mut widget_focus,
-        );
-        self.note_cursor_effects(&out.effects);
-        let started_capture = matches!(out.pointer_capture, Some(Some(_)));
-        self.apply_post_event(ev, out);
-        self.settle_capture();
-        let change = Change {
-            explicit: std::mem::take(&mut out.a11y_events),
-            focus_request: out.focus_request.or(widget_focus),
-            ime_commit: matches!(ev, Event::ImeCommit(_)),
-        };
-        if self.publish(change) {
-            push_redraw(&mut out.effects);
-        }
-        self.sync_capture_state(started_capture, prev_focus);
-        self.flush_cursor_reset(&mut out.effects);
     }
 
     /// `render` paints the retained widget tree and active focus ring into the pixel buffer.
@@ -245,8 +204,10 @@ impl App {
         let order = collect_focus_order(self.root.as_ref(), Some(&self.snapshot), &self.id_map);
         let changed = self.focus.set(resolved, &order);
         if changed {
-            self.sync_capture_state(false, prev_focus);
-            self.publish_a11y(Vec::new());
+            let _ = self.publish(Change {
+                prev_focus: Some(prev_focus),
+                ..Change::default()
+            });
         }
         changed
     }
@@ -316,39 +277,5 @@ impl App {
     ) -> Vec<AppEffect> {
         f(self.root.as_mut(), &mut self.id_map);
         self.sync_tree()
-    }
-
-    fn sync_tree(&mut self) -> Vec<AppEffect> {
-        let prev_focus = self.focus.current();
-        reserve_widget_ids(self.root.as_ref(), &mut self.id_map);
-        self.settle_capture();
-        let mut effects = Vec::new();
-        let mut a11y_events = Vec::new();
-        let mut focus_request = None;
-        drain_widget_queues(
-            self.root.as_mut(),
-            &mut effects,
-            &mut a11y_events,
-            &mut focus_request,
-        );
-        self.note_cursor_effects(&effects);
-        self.layout_tree();
-        let _ = self.publish(Change {
-            explicit: a11y_events,
-            focus_request,
-            ..Change::default()
-        });
-        self.sync_capture_state(false, prev_focus);
-        self.flush_cursor_reset(&mut effects);
-        push_redraw(&mut effects);
-        effects
-    }
-
-    /// `layout_tree` lays out the tree and settles the capture, because a layout can drop the
-    /// capturing widget, such as a panel that a narrow window hides.
-    fn layout_tree(&mut self) {
-        let mut cx = LayoutCx::new(&self.theme, &self.fonts, self.scale);
-        let _ = self.root.layout(&mut cx, self.size);
-        self.settle_capture();
     }
 }

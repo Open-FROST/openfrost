@@ -157,3 +157,22 @@ fn replaced_table_with_same_id_releases_stale_capture_on_next_pointer_event() {
     move_pointer(&mut app, 60.0, 200.0);
     assert_eq!(probe_pts.borrow().len(), 1);
 }
+
+#[test]
+fn resize_to_zero_during_drag_ends_capture_before_restored_move() {
+    let (mut app, tbl) = make_app(build_sample_table(None), VIEWPORT, 1.0);
+    app.handle(mouse_down(
+        Point::new(DATE_WIDTH, 12.0),
+        MouseButton::Left,
+        Mods::NONE,
+    ));
+    move_pointer(&mut app, 125.0, 12.0);
+    assert_eq!(tbl.borrow().column_widths()[0], 125.0);
+
+    app.resize(Size::ZERO, 1.0);
+    assert_eq!(app.focus(), None);
+    app.resize(VIEWPORT, 1.0);
+
+    move_pointer(&mut app, 220.0, 12.0);
+    assert_eq!(tbl.borrow().column_widths()[0], 125.0);
+}
