@@ -35,7 +35,6 @@ pub(crate) fn alnum_code(byte: u8) -> Option<u16> {
 }
 
 /// Maps a QR alphanumeric value `0..=44` back to its ASCII byte.
-#[allow(dead_code)] // Used by the segment parser in `scan`.
 pub(crate) fn alnum_char(code: u16) -> Option<u8> {
     ALNUM_TABLE.get(usize::from(code)).copied()
 }

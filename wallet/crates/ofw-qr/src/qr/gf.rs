@@ -40,7 +40,6 @@ pub(crate) fn mul(a: u8, b: u8) -> u8 {
 }
 
 /// Divides `a` by `b` in GF(256), returning `None` when `b` is zero.
-#[allow(dead_code)] // Used by the Reed-Solomon decoder in `scan`.
 pub(crate) fn div(a: u8, b: u8) -> Option<u8> {
     if b == 0 {
         return None;
@@ -53,7 +52,6 @@ pub(crate) fn div(a: u8, b: u8) -> Option<u8> {
 }
 
 /// Returns the multiplicative inverse of `a` in GF(256), or `None` for zero.
-#[allow(dead_code)] // Used by the Reed-Solomon decoder in `scan`.
 pub(crate) fn inv(a: u8) -> Option<u8> {
     if a == 0 {
         return None;

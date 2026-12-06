@@ -7,6 +7,7 @@ const FORMAT_MASK: u16 = 0x5412;
 const FORMAT_GEN: u16 = 0x537;
 const VERSION_GEN: u32 = 0x1F25;
 const FIRST_VERSION_INFO: u8 = 7;
+const MAX_BCH_DISTANCE: u32 = 3;
 
 /// Returns the 15 coordinates of format copy 1, from bit 14 (MSB) to bit 0 (LSB).
 pub(crate) fn format_coords_primary() -> [(usize, usize); 15] {
@@ -99,19 +100,58 @@ pub(crate) fn version_bits(version: u8) -> Option<u32> {
     Some((data << 12) | rem)
 }
 
-/// Maps a 2-bit format EC indicator back to [`EcLevel`].
-#[allow(dead_code)] // Used by the grid decoder in `scan`.
-pub(crate) fn ec_from_indicator(bits: u8) -> EcLevel {
-    match bits & 0b11 {
-        0b01 => EcLevel::L,
-        0b00 => EcLevel::M,
-        0b11 => EcLevel::Q,
-        _ => EcLevel::H,
+/// Decodes `(ec_level, mask)` from the two 15-bit format copies within Hamming distance 3.
+pub(crate) fn decode_format_bits(copy1: u16, copy2: u16) -> Option<(EcLevel, u8)> {
+    let levels = [EcLevel::L, EcLevel::M, EcLevel::Q, EcLevel::H];
+    let mut best_dist = MAX_BCH_DISTANCE + 1;
+    let mut best: Option<(EcLevel, u8)> = None;
+    let mut tied = false;
+    for level in levels {
+        for mask in 0..8u8 {
+            let word = format_bits(level, mask);
+            let dist = (copy1 ^ word).count_ones().min((copy2 ^ word).count_ones());
+            if dist < best_dist {
+                best_dist = dist;
+                best = Some((level, mask));
+                tied = false;
+            } else if dist == best_dist {
+                tied = true;
+            }
+        }
+    }
+    if tied {
+        None
+    } else {
+        best
+    }
+}
+
+/// Decodes the QR version `7..=40` from the two 18-bit version copies within Hamming distance 3.
+pub(crate) fn decode_version_bits(copy1: u32, copy2: u32) -> Option<u8> {
+    let mut best_dist = MAX_BCH_DISTANCE + 1;
+    let mut best: Option<u8> = None;
+    let mut tied = false;
+    for version in FIRST_VERSION_INFO..=MAX_VERSION {
+        let Some(word) = version_bits(version) else {
+            continue;
+        };
+        let dist = (copy1 ^ word).count_ones().min((copy2 ^ word).count_ones());
+        if dist < best_dist {
+            best_dist = dist;
+            best = Some(version);
+            tied = false;
+        } else if dist == best_dist {
+            tied = true;
+        }
+    }
+    if tied {
+        None
+    } else {
+        best
     }
 }
 
 /// Reports whether `version` sits inside the valid QR range `1..=40`.
-#[allow(dead_code)] // Used by the grid decoder in `scan`.
 pub(crate) fn is_valid_version(version: u8) -> bool {
     (MIN_VERSION..=MAX_VERSION).contains(&version)
 }
