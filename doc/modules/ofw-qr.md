@@ -180,11 +180,13 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    refuses bad digit groups, alphanumeric pairs over 2,024, single codes over 44 and truncated
    counts. It also refuses unsupported mode nibbles (ECI, Kanji, structured append, FNC1 and
    reserved values).
-8. **Retries and caps (`mod.rs`).** When centre sampling fails at module size `1.8` pixels or
-   larger, the reader retries once with a 5-point inner majority sample. Every sampled grid also
-   retries once transposed so mirrored frames decode. When the primary pass finds nothing on a
-   frame with dark pixels, `scan::read` runs one 3x3 despeckle pass (`sum >= 5`) and rescans.
-   Output deduplicates payloads and caps at `MAX_CODES_PER_FRAME` (4).
+8. **Retries and caps (`mod.rs`).** When centre-sampled header or grid decoding fails at module
+   size `1.8` pixels or larger, the reader retries with a 5-point inner majority sample. When
+   sampling refuses an out-of-frame point or exhausts the budget, no majority retry runs. The
+   reader decodes each orientation whose header pre-check passed, transposing the grid for mirrored
+   frames. When the primary pass finds nothing on a dark frame and budget remains, `scan::read`
+   runs one 3x3 despeckle pass (`sum >= 5`) and rescans. Output deduplicates payloads and caps
+   results at `MAX_CODES_PER_FRAME` (4).
 
 ## Limits
 
@@ -204,9 +206,9 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 | `scan::MAX_FRAME_SIDE` | 4,096 pixels | This cap bounds input frame width and height before downsampling. |
 | Scan working image | 1,920 side, 2,073,600 px | This cap bounds per-frame work, memory and `u32` integral sums. |
 | Binarize half-window | 4 to 120 pixels | This clamp adapts to lighting gradients without extreme window sizes. |
-| Finder cross-check budget | `max(2 * w * h, 4,096)` px / pass | This per-pass budget stops striped hostile frames from consuming unbounded time. |
-| Finder, pool and triple caps | 256, 48 (`count >= 2`), 48 / 24 per pass | These per-pass caps bound candidate storage, triple pairing and decode attempts. |
-| Scan grid and point budgets | 24 full grids, 1,000,000 points | These per-call budgets apply across both passes of `scan::read` and stop work once reached. |
+| Finder cross-check budget | `max(2 * w * h, 4,096)` px / pass | Each `scan_binary` pass gets its own pixel budget, stopping striped hostile frames from consuming unbounded time. |
+| Finder, pool and triple caps | 128 active, 256 stored, 48 pool, 48 / 24 triples per pass | Each `scan_binary` pass caps active candidates, retained candidates, triple pairing and decode attempts separately. |
+| Scan grid and point budgets | 24 full grids, 1,000,000 points per `scan::read` | One shared budget spans both primary and despeckle passes of `scan::read` and returns decoded payloads once reached. |
 | Alignment search radius | 4 to 128 pixels | This clamp bounds local windows across three module multiples (`3`, `7`, `14`). |
 | `scan::MAX_CODES_PER_FRAME` | 4 payloads | This cap bounds distinct decoded payloads returned from one frame. |
 

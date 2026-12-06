@@ -10,17 +10,21 @@
 //!    a clamped window around an eighth of the shorter side.
 //! 4. Scan every row for 1:1:3:1:1 finder runs and cross-check vertically and horizontally. Add
 //!    both diagonal checks once the H/V span reaches 14 pixels. Retain up to 256 strongest
-//!    candidates inside a pixel budget via an x-bucketed active band.
-//! 5. Take the top 48 candidates seen at least twice. Pick up to 48 near-right triples whose
-//!    module sizes agree within 50 percent, then order corners by cross product.
+//!    candidates per pass inside a per-pass pixel budget via a 128-entry active band.
+//! 5. Take the top 48 candidates seen at least twice per pass. Pick up to 48 near-right triples
+//!    whose module sizes agree within 50 percent and try at most 24 per pass. Order corners by
+//!    cross product.
 //! 6. Snap the estimated dimension to `4v + 17`, then locate the bottom-right alignment pattern
 //!    with parallelogram fallback. Build an `f64` homography and pre-check the 30 format modules
 //!    (plus 36 version modules for versions 7+) in both orientations before sampling a full grid.
-//!    Enforce per-call full-grid and sample-point budgets across both passes. Remove a decoded
-//!    triple's three finders from the pool so later attempts skip consumed corners.
+//!    Enforce per-call caps of 24 full grids and 1,000,000 projected points across both passes.
+//!    Remove a decoded triple's three finders from the pool so later attempts skip consumed
+//!    corners.
 //! 7. Decode format and version BCH words, unmask and de-interleave codewords. Correct blocks
 //!    with Berlekamp-Massey, Chien and Forney, then parse numeric, alphanumeric and byte segments.
-//! 8. Transpose the sampled grid and retry once on failure so mirrored symbols still decode.
+//! 8. Decode each orientation whose header pre-check passed, transposing the grid for mirrored
+//!    symbols. Retry with 5-point majority sampling when centre-sampled decoding fails at module
+//!    size 1.8 or larger, skipping retries on out-of-frame refusals.
 //! 9. Return each distinct payload once, capped at [`MAX_CODES_PER_FRAME`].
 //!
 //! # Limits
