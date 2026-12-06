@@ -57,6 +57,10 @@ impl Column {
 /// order changes, when any row key changes or when cell text changes. [`Table`] caches selection,
 /// active, anchor, proxy-row state and sanitized accessibility cell values per revision so
 /// unchanged events, layouts and publishes avoid scanning or re-sanitizing the model.
+///
+/// Models hold finite in-memory collections bounded by the wallet's parser limits. `Cmd+A` costs
+/// O(rows) once per user action, and a revision change with more than 64 selected keys costs one
+/// model scan. A `usize::MAX`-row model is supported for scrolling and painting only.
 pub trait TableModel {
     /// `rows` returns the total number of logical rows in the data source.
     fn rows(&self) -> usize;

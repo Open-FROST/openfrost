@@ -13,6 +13,7 @@ mod paint;
 mod paint_marks;
 mod scroll;
 mod selection;
+mod selection_range;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;

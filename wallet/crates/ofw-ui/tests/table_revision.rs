@@ -4,10 +4,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ofw_ui::widgets::table::{Table, TableModel};
-use ofw_ui::{A11yAction, A11yResult, Key, Mods};
+use ofw_ui::{A11yAction, A11yResult, Key, Mods, MouseButton, Point};
 use table_support::{
-    focus_table_body, key_press, make_app, move_pointer, sample_columns, table_node, SHIFT_MODS,
-    VIEWPORT,
+    focus_table_body, key_press, make_app, mouse_down, move_pointer, sample_columns, table_node,
+    CMD_MODS, SHIFT_MODS, VIEWPORT,
 };
 
 const MILLION: usize = 1_000_000;
@@ -180,4 +180,69 @@ fn revision_bump_with_small_selection_uses_row_for_key_without_scanning() {
     move_pointer(&mut app, 45.0, 80.0);
     assert_eq!(counters.row_for_key.get(), 0);
     assert!(counters.row_key.get() <= VISIBLE_CALL_BUDGET);
+}
+
+fn counting_app(count: usize) -> (ofw_ui::App, Rc<RefCell<Table>>, Counters) {
+    let counters = Counters::new();
+    let model = CountingModel {
+        count,
+        counters: counters.clone(),
+    };
+    let (app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+    (app, tbl, counters)
+}
+
+#[test]
+fn shift_range_over_million_rows_costs_o_rows_changed_per_event() {
+    let (mut app, tbl, counters) = counting_app(MILLION);
+    focus_table_body(&mut app);
+    app.handle(key_press(Key::Home, Mods::NONE));
+    app.handle(key_press(Key::End, SHIFT_MODS));
+    assert_eq!(tbl.borrow().selected().len(), MILLION);
+
+    for _ in 0..5 {
+        counters.reset();
+        app.handle(key_press(Key::Up, SHIFT_MODS));
+        assert_o_visible(&counters);
+    }
+    assert_eq!(tbl.borrow().selected().len(), MILLION - 5);
+
+    for key in [Key::PageUp, Key::Down] {
+        counters.reset();
+        app.handle(key_press(key, SHIFT_MODS));
+        assert_o_visible(&counters);
+    }
+    let (hh, rh) = (tbl.borrow().header_height(), tbl.borrow().row_height());
+    counters.reset();
+    app.handle(mouse_down(
+        Point::new(40.0, hh + rh * 0.5),
+        MouseButton::Left,
+        SHIFT_MODS,
+    ));
+    assert_o_visible(&counters);
+}
+
+#[test]
+fn incremental_shift_range_handles_anchor_crossing_and_additive_clicks() {
+    let (mut app, tbl, _) = counting_app(20);
+    let tid = table_node(&app.a11y_snapshot()).id;
+    let _ = app.perform_a11y(tid, A11yAction::ScrollToRow(10), None);
+    focus_table_body(&mut app);
+    app.handle(key_press(Key::Space, Mods::NONE));
+    app.handle(key_press(Key::Down, SHIFT_MODS));
+    app.handle(key_press(Key::Down, SHIFT_MODS));
+    assert_eq!(tbl.borrow().selected(), vec![10, 11, 12]);
+
+    // Cross the anchor upwards: 11 and 12 drop while 9 joins.
+    for _ in 0..3 {
+        app.handle(key_press(Key::Up, SHIFT_MODS));
+    }
+    assert_eq!(tbl.borrow().selected(), vec![9, 10]);
+
+    // Cmd+click row 14 then Shift+Down replaces non-contiguous selection cleanly.
+    let _ = app.perform_a11y(tid, A11yAction::ScrollToRow(14), None);
+    app.handle(key_press(Key::Space, CMD_MODS));
+    assert_eq!(tbl.borrow().selected(), vec![9, 10, 14]);
+    app.handle(key_press(Key::Down, SHIFT_MODS));
+    assert_eq!(tbl.borrow().selected(), vec![14, 15]);
 }

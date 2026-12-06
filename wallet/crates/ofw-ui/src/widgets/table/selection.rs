@@ -1,10 +1,10 @@
 //! This module caches durable-key selection, active and anchor row references and selected
 //! accessibility proxy rows per [`super::TableModel::revision`].
 
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::model::{RowRef, TableModel};
+use super::selection_range::SelectionRange;
 use super::Table;
 
 pub(super) const MAX_SELECTED_PROXIES: usize = 64;
@@ -17,8 +17,9 @@ pub(super) struct SelectionState {
     selected: BTreeMap<u64, usize>,
     selected_rows: BTreeSet<usize>,
     selected_proxies: Vec<usize>,
-    active: Option<RowRef>,
-    anchor: Option<RowRef>,
+    pub(super) active: Option<RowRef>,
+    pub(super) anchor: Option<RowRef>,
+    pub(super) range: Option<SelectionRange>,
 }
 
 impl SelectionState {
@@ -34,9 +35,10 @@ impl SelectionState {
         }
     }
 
-    fn clear_selected(&mut self) {
+    pub(super) fn clear_selected(&mut self) {
         self.selected.clear();
         self.selected_rows.clear();
+        self.range = None;
     }
 
     fn clear_all(&mut self) {
@@ -46,17 +48,44 @@ impl SelectionState {
         self.anchor = None;
     }
 
-    fn refresh_proxies(&mut self) {
+    pub(super) fn selected_len(&self) -> usize {
+        self.selected_rows.len()
+    }
+
+    pub(super) fn refresh_proxies(&mut self) {
         self.selected_proxies.clear();
         let rows = self.selected_rows.iter().take(MAX_SELECTED_PROXIES);
         self.selected_proxies.extend(rows.copied());
     }
 
-    fn insert_row(&mut self, key: u64, row: usize) {
+    pub(super) fn insert_row(&mut self, key: u64, row: usize) {
+        let _ = self.insert_row_unique(key, row);
+    }
+
+    pub(super) fn insert_row_unique(&mut self, key: u64, row: usize) -> bool {
+        let mut unique = true;
         if let Some(old_row) = self.selected.insert(key, row) {
-            self.selected_rows.remove(&old_row);
+            if old_row != row {
+                self.selected_rows.remove(&old_row);
+                unique = false;
+            }
         }
         self.selected_rows.insert(row);
+        unique
+    }
+
+    pub(super) fn insert_if_vacant(&mut self, key: u64, row: usize) {
+        if let std::collections::btree_map::Entry::Vacant(slot) = self.selected.entry(key) {
+            slot.insert(row);
+            self.selected_rows.insert(row);
+        }
+    }
+
+    pub(super) fn remove_row(&mut self, key: u64, row: usize) {
+        if self.selected.get(&key) == Some(&row) {
+            self.selected.remove(&key);
+        }
+        self.selected_rows.remove(&row);
     }
 }
 
@@ -93,6 +122,7 @@ impl Table {
         }
         let mut state = self.selection.borrow_mut();
         state.reconciled_rev = rev;
+        state.range = None;
         let total = self.model.rows();
         if total == 0 {
             state.clear_all();
@@ -223,6 +253,7 @@ impl Table {
         let mut state = self.selection.borrow_mut();
         state.clear_selected();
         state.insert_row(rr.key, rr.row);
+        state.range = Some(SelectionRange::exact((rr.row, rr.row)));
         state.refresh_proxies();
         state.active = Some(rr);
         state.anchor = Some(rr);
@@ -244,54 +275,15 @@ impl Table {
             state.insert_row(rr.key, rr.row);
             state.anchor = Some(rr);
         }
+        state.range = None;
         state.active = Some(rr);
         state.refresh_proxies();
         self.rev_active_in_view.set(None);
     }
 
-    pub(super) fn extend_selection_to(&mut self, row: usize, additive: bool) {
-        let total = self.model.rows();
-        if total == 0 {
-            return;
-        }
-        let last = total - 1;
-        let target = row.min(last);
-        let anchor_row = self.current_anchor_row(target, last);
-        let (anchor_ref, active_ref) = (self.row_ref_at(anchor_row), self.row_ref_at(target));
-        let mut state = self.selection.borrow_mut();
-        if !additive {
-            state.clear_selected();
-        }
-        for idx in anchor_row.min(target)..=anchor_row.max(target) {
-            state.insert_row(self.model.row_key(idx), idx);
-        }
-        state.anchor = anchor_ref;
-        state.active = active_ref;
-        state.refresh_proxies();
-        self.rev_active_in_view.set(None);
-    }
-
-    fn current_anchor_row(&self, fallback: usize, last: usize) -> usize {
+    pub(super) fn current_anchor_row(&self, fallback: usize, last: usize) -> usize {
         let state = self.selection.borrow();
         let row = state.anchor.or(state.active).map_or(fallback, |r| r.row);
         row.min(last)
-    }
-
-    pub(super) fn select_all_live(&mut self) -> bool {
-        let total = self.model.rows();
-        if total == 0 {
-            return false;
-        }
-        let mut state = self.selection.borrow_mut();
-        state.clear_selected();
-        for row in 0..total {
-            let key = self.model.row_key(row);
-            if let Entry::Vacant(slot) = state.selected.entry(key) {
-                slot.insert(row);
-                state.selected_rows.insert(row);
-            }
-        }
-        state.refresh_proxies();
-        true
     }
 }
