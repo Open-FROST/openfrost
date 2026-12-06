@@ -18,7 +18,7 @@ pub(crate) struct TaggedEffect {
 /// `SecureView` records what one published snapshot says about secure input. `focus` tells
 /// whether a secure field held focus. `widgets` holds the raw ids of the widgets that published
 /// a secure field or a node the seal removed. Such a node sits under the widget's own id or one of
-/// its focus stops.
+/// its focus stops. `widgets` also holds the live alias of each such widget's own id.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SecureView {
     pub(crate) focus: bool,
@@ -126,8 +126,8 @@ pub(crate) fn seal_secure_fields(nodes: &mut Vec<A11yNode>) -> BTreeSet<NodeId> 
 }
 
 /// `secure_widgets` lists the raw ids of the widgets that published one of `secure_nodes`, under
-/// their own id or one of their focus stops. `id_map` must hold the ids of the build that
-/// produced `secure_nodes`.
+/// their own id or one of their focus stops. It lists the live alias of each such widget's own id
+/// too. `id_map` must hold the ids of the build that produced `secure_nodes`.
 pub(crate) fn secure_widgets(
     root: &dyn Widget,
     id_map: &NodeIdMap,
@@ -152,7 +152,10 @@ fn collect_secure_widgets(
         .iter()
         .any(|&id| secure_nodes.contains(&id_map.resolve_live(id)))
     {
+        // A widget rebuilt through the key that moved onto the alias holds the alias as its raw
+        // id, so the alias counts as secure too.
         widgets.insert(widget.id());
+        widgets.insert(id_map.resolve_live(widget.id()));
     }
     for child in widget.children() {
         collect_secure_widgets(child, id_map, secure_nodes, widgets);

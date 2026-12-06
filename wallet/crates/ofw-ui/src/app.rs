@@ -47,8 +47,9 @@ pub struct App {
     focus: FocusManager,
     id_map: NodeIdMap,
     snapshot: A11ySnapshot,
-    /// This set holds the raw ids of the widgets that the latest build found secure. It goes with
-    /// `snapshot`, so the clipboard guard and the keyboard gate read the same publish.
+    /// This set holds the raw ids of the widgets that the latest build found secure, and their
+    /// live aliases. It goes with `snapshot`, so the clipboard guard and the keyboard gate read
+    /// the same publish.
     secure_widgets: BTreeSet<NodeId>,
     pointer_capture: Option<PointerCapture>,
     held_buttons: Vec<MouseButton>,

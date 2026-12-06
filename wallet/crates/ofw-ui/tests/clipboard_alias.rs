@@ -1,12 +1,14 @@
 //! These tests verify that a clipboard write from a widget that was secure before an update stays
-//! blocked when the update retires the widget's id and publishes it under an alias.
+//! blocked when the update retires the widget's id and publishes it under an alias. A widget
+//! rebuilt through the key that moved onto that alias stays blocked too.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use ofw_ui::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, AppEffect, Column, Event,
-    EventCx, Handled, LayoutCx, NodeId, PaintCx, Role, Size, States, Theme, Widget,
+    A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, App, AppEffect, Column,
+    Event, EventCx, Handled, LayoutCx, NodeId, NodeIdMap, PaintCx, Role, Size, States, Theme,
+    Widget,
 };
 
 const SECRET: &str = "correct horse battery staple";
@@ -22,8 +24,12 @@ struct RoleField {
 
 impl RoleField {
     fn new(role: Role) -> (RoleField, SharedRole, SharedFx) {
+        RoleField::at(NodeId::next(), role)
+    }
+
+    fn at(id: NodeId, role: Role) -> (RoleField, SharedRole, SharedFx) {
         let field = RoleField {
-            id: NodeId::next(),
+            id,
             role: Rc::new(RefCell::new(role)),
             queued: Rc::new(RefCell::new(Vec::new())),
         };
@@ -90,5 +96,43 @@ fn secure_field_retired_and_aliased_in_one_update_cannot_queue_clipboard() {
     });
     assert_eq!(app.focus(), Some(plain_id));
     assert!(app.a11y_snapshot().node(raw).is_none());
+    assert!(!fx.iter().any(|e| matches!(e, AppEffect::Clipboard(_))));
+}
+
+fn root_of(fields: Vec<RoleField>) -> Box<dyn Widget> {
+    Box::new(fields.into_iter().fold(Column::new(), Column::push))
+}
+
+#[test]
+fn keyed_secure_field_rebuilt_plain_on_its_alias_cannot_queue_clipboard() {
+    let key = A11yKey::widget("pw");
+    let mut id_map = NodeIdMap::new();
+    let raw = id_map.id_for_key(key.clone());
+    let plain_id = NodeId::next();
+    let plain = || RoleField::at(plain_id, Role::TextField).0;
+    let secure = || RoleField::at(raw, Role::SecureTextField).0;
+    let mut app = App::with_id_map(root_of(vec![plain(), secure()]), Theme::light(), id_map);
+    assert!(app.set_focus(Some(plain_id)).0);
+
+    // The field hides, so its id retires, and then the cached field returns under an alias.
+    let _ = app.set_root(root_of(vec![plain()]));
+    let _ = app.set_root(root_of(vec![plain(), secure()]));
+    let alias = app.id_for_key(key);
+    assert_ne!(alias, raw);
+    assert!(app
+        .a11y_snapshot()
+        .node(alias)
+        .is_some_and(|n| n.role == Role::SecureTextField));
+
+    // A rebuild through the key gives a plain field the alias as its own id.
+    let (rebuilt, _, queued) = RoleField::at(alias, Role::TextField);
+    queued
+        .borrow_mut()
+        .push(AppEffect::Clipboard(SECRET.into()));
+    let fx = app.set_root(root_of(vec![plain(), rebuilt]));
+    assert!(app
+        .a11y_snapshot()
+        .node(alias)
+        .is_some_and(|n| n.role == Role::TextField));
     assert!(!fx.iter().any(|e| matches!(e, AppEffect::Clipboard(_))));
 }

@@ -225,7 +225,9 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
   dispatch path tags an effect with the raw ids of the widgets from the root to the emitter. A
   widget is secure in a snapshot when its own id or a focus stop names a `SecureTextField` or a
   node the seal removed. Each publish records its secure widgets by raw id, so no alias hides an
-  emitter, not even one retired during the same update.
+  emitter, not even one retired during the same update. Each publish also records the live alias
+  of a secure widget's own id. A widget rebuilt through the key that moved onto that alias holds
+  the alias as its raw id, so its writes drop too.
 - **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus
   each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
   nodes and on nodes outside an open modal, blocks
@@ -393,7 +395,7 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   cover `MenuCommand` bubbling from the focused widget to its ancestors and targeted non-bubbling
   delivery through `App::deliver_to`. They also cover event-time `AppEffect::Clipboard` filtering
   on secure fields. The filter covers aliased secure fields, widgets below a secure field and
-  secure focus stops.
+  secure focus stops. It also covers a plain widget rebuilt on a secure field's alias.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs`, `tests/cursor_reset.rs` and `tests/cursor_recovery.rs` cover pointer
