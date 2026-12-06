@@ -45,6 +45,14 @@ const MAX_DEPTH_CEILING: usize = 256;
 
 /// These are the limits [`parse`] enforces on its input. The default allows 16 MiB, 2^20 values
 /// and 64 levels.
+///
+/// Together, the limits bound the memory `parse` needs. On a 64-bit target, with every
+/// reallocation counted as a copy, parsing needs at most about `max_bytes` for text, plus
+/// `max_values` times 240 bytes, plus `max_depth` times 560 bytes, with `max_depth` taken as at
+/// most 256. That is about 256 MiB at the defaults. The worst input measured at the defaults
+/// peaked at about 130 MiB. It was one object with 2^20 - 1 members, because the object itself
+/// counts as a value. The allocator's rounding of each number, string and key comes on top. A
+/// caller that expects small replies should set smaller limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// This is the longest input `parse` accepts, in bytes. A longer input fails with
@@ -52,8 +60,8 @@ pub struct Limits {
     ///
     /// This limit bounds the text of the strings, keys and numbers that parsing keeps. Each one
     /// takes at most the length of its raw text, and the parser keeps one copy of each key, so
-    /// text takes at most about `max_bytes`. [`Limits::max_values`] bounds the rest of the
-    /// memory.
+    /// text takes at most about `max_bytes`. [`Limits::max_values`] and [`Limits::max_depth`]
+    /// bound the rest of the memory.
     pub max_bytes: usize,
     /// This is the most values `parse` accepts. Each number, string, `true`, `false`, `null`,
     /// array and object counts as one value, and an object's keys don't count. Input with more
@@ -66,13 +74,7 @@ pub struct Limits {
     /// buffer, so the old and new buffers can briefly hold three slots per value. An open object
     /// also keeps its keys in a B-tree, with each member's place. Measured with every
     /// reallocation as a copy, each value costs at most about 96 bytes in an array and 240 bytes
-    /// in an object while parsing runs, and 32 or 56 bytes after it. The allocator's rounding of
-    /// each number, string and key comes on top.
-    ///
-    /// In all, parsing needs at most about `max_bytes` for text plus `max_values` times 240
-    /// bytes, about 256 MiB at the defaults. The worst input measured at the defaults peaked at
-    /// about 130 MiB. It was one object with 2^20 - 1 members, because the object itself counts
-    /// as a value. A caller that expects small replies should set smaller limits.
+    /// in an object while parsing runs, and 32 or 56 bytes after it.
     pub max_values: usize,
     /// This is the deepest nesting of arrays and objects `parse` accepts. A lone number or
     /// string has depth 0, and `[]` has depth 1. Deeper input fails with [`ErrorKind::TooDeep`].
@@ -81,10 +83,14 @@ pub struct Limits {
     /// Reading the input never recurses, but printing, comparing, cloning and dropping a
     /// [`Value`] recurse once per level. `parse` drops the part of the value it has built when it
     /// fails, so even inside `parse`, a depth in the thousands could overflow the stack. The
-    /// ceiling of 256 keeps that from happening on a thread with a normal stack. Each open level
-    /// also costs the parser about 100 bytes for an array and about 200 bytes for an object,
-    /// before key text, members or stack growth. A thread with a small stack should set a smaller
-    /// limit.
+    /// ceiling of 256 keeps that from happening on a thread with a normal stack. A thread with a
+    /// small stack should set a smaller limit.
+    ///
+    /// Each open level also costs the parser memory that its members can't share. On a 64-bit
+    /// target, an open array holds a 48-byte frame on the parser's stack, and an open object holds
+    /// a frame and a 368-byte B-tree node from its first key, 416 bytes in all. While the stack
+    /// grows, it can briefly hold three frames per level, or four at the first level, so a level
+    /// costs at most about 560 bytes.
     pub max_depth: usize,
 }
 
