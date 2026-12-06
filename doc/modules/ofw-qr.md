@@ -234,8 +234,10 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   `kennytm/qrcode-rust` (commit `6f45f7ed65a8be7bd8fd78f4d4a4db75cb0e0bac`) and ISO/IEC 18004:2015
   Annex I, Annex C, Annex D and Table 7. For `"01234567"` at version 1-M, section 7.8.3 with
   quiet-zone rule 3 gives mask 2 penalty 1,037 and mask 0 penalty 1,057, so the encoder reproduces
-  Annex I's mask 2 directly. The two ZXing `f9e9b43` mask-0 vectors re-mask to verify every module
-  because that ZXing revision treats out-of-bounds rule-3 checks as non-light.
+  Annex I's mask 2 directly. The two ZXing `f9e9b43` mask-0 vectors first check both Annex C format
+  copies for the selected mask (`0x0762` for H mask 4, `0x5E7C` for M mask 2). They then re-mask
+  only the data modules to mask 0 because that ZXing revision treats out-of-bounds rule-3 checks as
+  non-light.
 - **UR integration tests (`tests/ur_*.rs`, `tests/common_ur/mod.rs`).** These tests run round trips
   across all three types, sizes up to `MAX_PAYLOAD_LEN` and fragment lengths `10`, `100`, `200` and
   `400`. They check dropped parts, mixed-only recovery, reversed and permuted streams, duplicates,

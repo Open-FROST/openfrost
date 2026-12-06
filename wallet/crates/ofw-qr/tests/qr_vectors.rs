@@ -37,6 +37,63 @@ fn mask_bit(mask: u8, x: usize, y: usize) -> bool {
     }
 }
 
+const V1_FORMAT_PRIMARY: [(usize, usize); 15] = [
+    (0, 8),
+    (1, 8),
+    (2, 8),
+    (3, 8),
+    (4, 8),
+    (5, 8),
+    (7, 8),
+    (8, 8),
+    (8, 7),
+    (8, 5),
+    (8, 4),
+    (8, 3),
+    (8, 2),
+    (8, 1),
+    (8, 0),
+];
+
+const V1_FORMAT_SECONDARY: [(usize, usize); 15] = [
+    (8, 20),
+    (8, 19),
+    (8, 18),
+    (8, 17),
+    (8, 16),
+    (8, 15),
+    (8, 14),
+    (13, 8),
+    (14, 8),
+    (15, 8),
+    (16, 8),
+    (17, 8),
+    (18, 8),
+    (19, 8),
+    (20, 8),
+];
+
+fn read_format_word(code: &QrCode, coords: &[(usize, usize); 15]) -> u16 {
+    let mut word = 0u16;
+    for &(x, y) in coords {
+        word = (word << 1) | u16::from(code.is_dark(x, y));
+    }
+    word
+}
+
+fn assert_v1_format_copies(code: &QrCode, expected_word: u16) {
+    assert_eq!(
+        read_format_word(code, &V1_FORMAT_PRIMARY),
+        expected_word,
+        "primary format copy mismatch"
+    );
+    assert_eq!(
+        read_format_word(code, &V1_FORMAT_SECONDARY),
+        expected_word,
+        "secondary format copy mismatch"
+    );
+}
+
 fn remask_v1(code: &QrCode, target_mask: u8, target_format: u16) -> String {
     let size = code.size();
     let src_mask = code.mask();
@@ -50,41 +107,7 @@ fn remask_v1(code: &QrCode, target_mask: u8, target_format: u16) -> String {
             grid[y * size + x] = dark;
         }
     }
-    let f1 = [
-        (0, 8),
-        (1, 8),
-        (2, 8),
-        (3, 8),
-        (4, 8),
-        (5, 8),
-        (7, 8),
-        (8, 8),
-        (8, 7),
-        (8, 5),
-        (8, 4),
-        (8, 3),
-        (8, 2),
-        (8, 1),
-        (8, 0),
-    ];
-    let f2 = [
-        (8, 20),
-        (8, 19),
-        (8, 18),
-        (8, 17),
-        (8, 16),
-        (8, 15),
-        (8, 14),
-        (13, 8),
-        (14, 8),
-        (15, 8),
-        (16, 8),
-        (17, 8),
-        (18, 8),
-        (19, 8),
-        (20, 8),
-    ];
-    for coords in [f1, f2] {
+    for coords in [V1_FORMAT_PRIMARY, V1_FORMAT_SECONDARY] {
         for (i, (x, y)) in coords.into_iter().enumerate() {
             grid[y * size + x] = ((target_format >> (14 - i)) & 1) != 0;
         }
@@ -139,9 +162,10 @@ fn zxing_abcdef_1h_mask_0_matches_exact_modules() {
     assert_eq!(code.version(), 1);
     assert_eq!(code.ec_level(), EcLevel::H);
     // With light quiet-zone rule 3, mask 4 scores 1,055 vs mask 0's 1,110 (ZXing commit f9e9b43
-    // returns false for out-of-bounds rule-3 slices and picks mask 0). Re-masking to mask 0
-    // (format word 0x1689) verifies every data, EC and functional module against the vector.
+    // returns false for out-of-bounds rule-3 slices and picks mask 0). Verify both Annex C format
+    // copies for H/mask 4 (0x0762) before re-masking data modules to mask 0 (0x1689).
     assert_eq!(code.mask(), 4);
+    assert_v1_format_copies(&code, 0x0762);
     let expected = "\
 #######.####..#######
 #.....#..###..#.....#
@@ -172,9 +196,10 @@ fn zxing_0123_1m_mask_0_matches_exact_modules() {
     let code = QrCode::encode(b"0123", EcLevel::M, 1).unwrap();
     assert_eq!(code.version(), 1);
     assert_eq!(code.ec_level(), EcLevel::M);
-    // With light quiet-zone rule 3, mask 2 scores 1,000 vs mask 0's 1,034. Re-masking to mask 0
-    // (format word 0x5412) verifies every module against ZXing commit f9e9b43's vector.
+    // With light quiet-zone rule 3, mask 2 scores 1,000 vs mask 0's 1,034. Verify both Annex C
+    // format copies for M/mask 2 (0x5E7C) before re-masking data modules to mask 0 (0x5412).
     assert_eq!(code.mask(), 2);
+    assert_v1_format_copies(&code, 0x5E7C);
     let expected = "\
 #######.....#.#######
 #.....#.##.#..#.....#
