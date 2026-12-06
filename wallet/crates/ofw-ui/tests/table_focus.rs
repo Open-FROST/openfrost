@@ -1,12 +1,15 @@
+mod common;
 mod table_support;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use common::TestButton;
 use ofw_ui::widgets::table::Table;
 use ofw_ui::{
-    A11yAction, A11yBuilder, A11yKey, A11yResult, A11yValue, App, Event, EventCx, Handled, Key,
-    LayoutCx, Mods, NodeId, NodeIdMap, PaintCx, Point, Rect, Size, Theme, Widget,
+    A11yAction, A11yBuilder, A11yKey, A11yResult, A11yValue, App, Column as FlexColumn, Event,
+    EventCx, Handled, Key, LayoutCx, Mods, NodeId, NodeIdMap, PaintCx, Point, Rect, Size, Theme,
+    Widget,
 };
 use table_support::{
     focus_table_body, key_press, make_app, sample_columns, SharedTable, TestModel, VIEWPORT,
@@ -143,4 +146,29 @@ fn off_right_active_header_paints_right_edge_focus_mark() {
     assert_eq!(canvas.pixel(23, 10), NAVY);
     assert_eq!(canvas.pixel(22, 10), NAVY);
     assert_ne!(canvas.pixel(4, 0), NAVY);
+}
+
+#[test]
+fn application_model_keys_never_take_table_node_ids() {
+    let app_keys = [
+        A11yKey::model("table-status", 1),
+        A11yKey::model("table-header", 1).part("col-0"),
+    ];
+    for app_key in app_keys {
+        let mut ids = NodeIdMap::new();
+        let table_id = ids.id_for_key(A11yKey::widget("tx-table"));
+        assert_eq!(table_id.raw(), 1);
+        let other = ids.id_for_key(app_key);
+        let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
+        let empty = TestModel::generated(0, calls, sorts);
+        let table = Table::new(sample_columns(), Box::new(empty)).with_id(table_id);
+        let presses = Rc::new(RefCell::new(0));
+        let button = TestButton::new(other, "Other", Size::new(80.0, 32.0), presses);
+        let root = FlexColumn::new().push_flex(1.0, table).push(button);
+        let mut app = App::with_id_map(Box::new(root), Theme::light(), ids);
+        app.resize(VIEWPORT, 1.0);
+        let snap = app.a11y_snapshot();
+        snap.validate()
+            .expect("application key keeps its own node id");
+    }
 }

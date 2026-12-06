@@ -248,10 +248,6 @@ impl Table {
         set.extend(proxies.iter().copied().filter(|&row| row < total));
         set.into_iter().collect()
     }
-
-    fn row_a11y_key(&self, row_key: u64) -> A11yKey {
-        A11yKey::model(format!("table-{}-row", self.id.raw()), row_key)
-    }
 }
 
 fn row_publish_priority(row: usize, emit: &RowEmitCx<'_>, proxies: &BTreeSet<usize>) -> u8 {

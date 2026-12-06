@@ -38,6 +38,9 @@ impl NodeId {
 }
 
 /// `A11yKey` is a persistent widget or wallet-model key that maps onto a stable [`NodeId`].
+///
+/// Kinds and names that start with `ofw-ui:` belong to the toolkit, and no application key uses
+/// that prefix.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum A11yKey {
     /// This key belongs to a named widget or landmark container.

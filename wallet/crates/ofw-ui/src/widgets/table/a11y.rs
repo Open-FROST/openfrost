@@ -10,8 +10,8 @@ use crate::access::{
 use crate::geometry::Rect;
 
 const HEADER_ROW_NAME: &str = "Column headers";
-const HEADER_KEY_KIND: &str = "table-header";
-const STATUS_KEY_KIND: &str = "table-status";
+/// Key kinds that start with this prefix belong to the toolkit, so no application key matches.
+const TOOLKIT_KEY_PREFIX: &str = "ofw-ui:";
 
 impl Table {
     pub(super) fn build_table_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
@@ -110,11 +110,17 @@ impl Table {
     // A table built without `with_id` gets a new id each time, so its keys are model keys and
     // the released-record cap covers them.
     fn header_a11y_key(&self, col: usize) -> A11yKey {
-        A11yKey::model(HEADER_KEY_KIND, self.id.raw()).part(format!("col-{col}"))
+        let kind = format!("{TOOLKIT_KEY_PREFIX}table-header");
+        A11yKey::model(kind, self.id.raw()).part(format!("col-{col}"))
     }
 
     pub(super) fn status_a11y_key(&self) -> A11yKey {
-        A11yKey::model(STATUS_KEY_KIND, self.id.raw())
+        A11yKey::model(format!("{TOOLKIT_KEY_PREFIX}table-status"), self.id.raw())
+    }
+
+    pub(super) fn row_a11y_key(&self, row_key: u64) -> A11yKey {
+        let kind = format!("{TOOLKIT_KEY_PREFIX}table-{}-row", self.id.raw());
+        A11yKey::model(kind, row_key)
     }
 }
 
