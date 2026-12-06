@@ -211,3 +211,88 @@ fn secure_field_show_menu_and_clipboard_combo_drops_clipboard_effect() {
     assert!(!has_clipboard(&fx));
     assert!(fx.iter().any(|e| matches!(e, AppEffect::ShowMenu { .. })));
 }
+
+struct CachedSecure {
+    id: NodeId,
+    shown: std::rc::Rc<std::cell::RefCell<bool>>,
+    queued: std::rc::Rc<std::cell::RefCell<Vec<AppEffect>>>,
+}
+
+impl Widget for CachedSecure {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(120.0, 32.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        if !*self.shown.borrow() {
+            return None;
+        }
+        let node = A11yNode::new(
+            self.id,
+            Role::SecureTextField,
+            "Cached",
+            b.bounds(Size::new(120.0, 32.0)),
+        );
+        Some(b.add_leaf(node))
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn take_effects(&mut self) -> Vec<AppEffect> {
+        std::mem::take(&mut self.queued.borrow_mut())
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+type SharedFlag = std::rc::Rc<std::cell::RefCell<bool>>;
+type SharedFx = std::rc::Rc<std::cell::RefCell<Vec<AppEffect>>>;
+
+fn cached_secure_rig() -> (App, NodeId, NodeId, SharedFlag, SharedFx) {
+    let (plain_id, raw_sec) = (NodeId::next(), NodeId::next());
+    let shown = std::rc::Rc::new(std::cell::RefCell::new(true));
+    let queued = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let plain = ClipField {
+        id: plain_id,
+        role: Role::TextField,
+        bounds: Rect::new(0.0, 0.0, 120.0, 32.0),
+        mode: Mode::CopyAndFocus(None),
+    };
+    let sec = CachedSecure {
+        id: raw_sec,
+        shown: shown.clone(),
+        queued: queued.clone(),
+    };
+    let mut app = App::new(
+        Box::new(Column::new().push(plain).push(sec)),
+        Theme::light(),
+    );
+    assert!(app.set_focus(Some(plain_id)).0);
+    (app, plain_id, raw_sec, shown, queued)
+}
+
+#[test]
+fn cached_secure_field_returning_under_retired_alias_drops_queued_clipboard() {
+    let (mut app, plain_id, raw_sec, shown, queued) = cached_secure_rig();
+    *shown.borrow_mut() = false;
+    let _ = app.update_root(|_, _| ());
+
+    queued
+        .borrow_mut()
+        .push(AppEffect::Clipboard(SECRET.into()));
+    *shown.borrow_mut() = true;
+    let fx = app.update_root(|_, _| ());
+    assert_eq!(app.focus(), Some(plain_id));
+    assert!(app.a11y_snapshot().node(raw_sec).is_none());
+    assert!(!has_clipboard(&fx));
+}

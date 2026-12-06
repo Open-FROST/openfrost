@@ -60,7 +60,7 @@ pub(crate) fn filter_clipboard_effects(
     let sec_focus = is_secure_focus(before) || is_secure_focus(after);
     tagged
         .into_iter()
-        .filter(|item| allows_effect(item, sec_focus, before, after))
+        .filter(|item| allows_effect(item, sec_focus, id_map, before, after))
         .map(|item| resolve_effect_opener(item.effect, id_map))
         .collect()
 }
@@ -68,16 +68,17 @@ pub(crate) fn filter_clipboard_effects(
 fn allows_effect(
     item: &TaggedEffect,
     sec_focus: bool,
+    id_map: &NodeIdMap,
     before: &A11ySnapshot,
     after: &A11ySnapshot,
 ) -> bool {
     match item.effect {
         AppEffect::Clipboard(_) => {
             !sec_focus
-                && !item
-                    .stack
-                    .iter()
-                    .any(|&id| is_secure_node(before, id) || is_secure_node(after, id))
+                && !item.stack.iter().any(|&id| {
+                    let live = id_map.resolve_live(id);
+                    is_secure_node(before, live) || is_secure_node(after, live)
+                })
         }
         _ => true,
     }
