@@ -84,7 +84,6 @@ fn payload_bits(mode: Mode, len: usize) -> Option<usize> {
 }
 
 /// Selects the smallest version from `min_version` through 40 that holds `data`.
-#[allow(dead_code)] // Wired into `QrCode::encode` in the next commit.
 pub(crate) fn pick_version(
     data: &[u8],
     ec_level: EcLevel,
@@ -182,7 +181,6 @@ fn finish_padding(writer: &mut BitWriter, data_cap: usize) {
 }
 
 /// Encodes `data` into the exact padded data codeword stream for `(version, ec_level)`.
-#[allow(dead_code)] // Wired into `QrCode::encode` in the next commit.
 pub(crate) fn encode_data_codewords(
     data: &[u8],
     version: u8,

@@ -5,7 +5,6 @@ use super::rs;
 use super::tables::BlockLayout;
 
 /// Splits `data` according to `layout`, computes RS parity per block and interleaves all bytes.
-#[allow(dead_code)] // Wired into `QrCode::encode` in the next commit.
 pub(crate) fn interleave(data: &[u8], layout: BlockLayout) -> Vec<u8> {
     let block_count = layout.total_blocks();
     let mut data_blocks: Vec<&[u8]> = Vec::with_capacity(block_count);
