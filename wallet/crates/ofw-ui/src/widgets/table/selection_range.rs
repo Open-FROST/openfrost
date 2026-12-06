@@ -13,23 +13,26 @@ pub(super) struct SelectionRange {
 
 impl SelectionRange {
     pub(super) fn exact(bounds: (usize, usize)) -> SelectionRange {
-        SelectionRange {
-            lo: bounds.0,
-            hi: bounds.1,
-            exact: true,
-        }
+        SelectionRange::new(bounds, true)
     }
 
-    pub(super) fn inexact(bounds: (usize, usize)) -> SelectionRange {
+    /// `new` records a range that the selection holds. An `exact` range holds every selected row.
+    pub(super) fn new(bounds: (usize, usize), exact: bool) -> SelectionRange {
         SelectionRange {
             lo: bounds.0,
             hi: bounds.1,
-            exact: false,
+            exact,
         }
     }
 }
 
 impl Table {
+    /// `extend_selection_to` selects the range from the anchor to `row`, adding it to the current
+    /// selection when `additive` is set.
+    ///
+    /// While the stored range matches the selection exactly, a Shift move adds or removes only
+    /// the rows between the old and new range ends. A new model revision clears the stored range,
+    /// so the first Shift move after a revision change rebuilds the range once.
     pub(super) fn extend_selection_to(&mut self, row: usize, additive: bool) {
         let total = self.model.rows();
         if total == 0 {
@@ -78,7 +81,9 @@ impl Table {
             }
             None => unique = self.insert_closed_range(state, new_range),
         }
-        state.range = unique.then_some(SelectionRange::inexact(new_range));
+        // The selection holds the whole range, so equal lengths mean it holds nothing else.
+        let exact = unique && state.selected_len() == closed_len(new_range);
+        state.range = unique.then_some(SelectionRange::new(new_range, exact));
     }
 
     fn diff_or_rebuild(

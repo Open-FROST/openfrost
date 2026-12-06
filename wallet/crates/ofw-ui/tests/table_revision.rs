@@ -6,13 +6,20 @@ use std::rc::Rc;
 use ofw_ui::widgets::table::{Table, TableModel};
 use ofw_ui::{A11yAction, A11yResult, Key, Mods, MouseButton, Point};
 use table_support::{
-    focus_table_body, key_press, make_app, mouse_down, move_pointer, sample_columns, table_node,
-    CMD_MODS, SHIFT_MODS, VIEWPORT,
+    focus_table_body, key_press, make_app, mouse_down, mouse_up, move_pointer, row_node_at,
+    sample_columns, table_node, CMD_MODS, SHIFT_MODS, VIEWPORT,
 };
 
 const MILLION: usize = 1_000_000;
 const KEY_OFFSET: u64 = 10_000;
 const VISIBLE_CALL_BUDGET: usize = 300;
+/// A Shift move resolves its anchor and target rows and removes or adds one row.
+const SHIFT_MOVE_CALLS: usize = 3;
+const CMD_SHIFT_MODS: Mods = Mods {
+    cmd: true,
+    shift: true,
+    ..Mods::NONE
+};
 
 #[derive(Clone)]
 struct Counters {
@@ -243,4 +250,30 @@ fn incremental_shift_range_handles_anchor_crossing_and_additive_clicks() {
     assert_eq!(tbl.borrow().selected(), vec![9, 10, 14]);
     app.handle(key_press(Key::Down, SHIFT_MODS));
     assert_eq!(tbl.borrow().selected(), vec![14, 15]);
+}
+
+#[test]
+fn additive_click_that_changes_nothing_keeps_the_next_shift_move_incremental() {
+    let (mut app, tbl, counters) = counting_app(MILLION);
+    focus_table_body(&mut app);
+    app.handle(key_press(Key::Home, Mods::NONE));
+    app.handle(key_press(Key::End, SHIFT_MODS));
+    let last = row_node_at(&app.a11y_snapshot(), MILLION - 1).bounds;
+    let at = Point::new(40.0, last.y + last.h * 0.5);
+    app.handle(mouse_down(at, MouseButton::Left, CMD_SHIFT_MODS));
+    app.handle(mouse_up(at, MouseButton::Left));
+    assert_eq!(tbl.borrow().selected().len(), MILLION);
+
+    counters.reset();
+    app.handle(key_press(Key::Up, SHIFT_MODS));
+    let shift_up = counters.row_key.get();
+    // A publish with no change gives the publish's own share of the calls.
+    counters.reset();
+    let _ = app.update_root(|_, _| ());
+    let publish = counters.row_key.get();
+    assert!(
+        shift_up <= publish + SHIFT_MOVE_CALLS,
+        "Shift+Up made {shift_up} calls beside a {publish}-call publish"
+    );
+    assert_eq!(tbl.borrow().selected().len(), MILLION - 1);
 }
