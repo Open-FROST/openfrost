@@ -145,8 +145,8 @@ fn header_precheck_skips_full_grids_on_decoy_frames() {
 
 #[test]
 fn clean_code_after_damaged_codes_still_reads() {
-    // Twelve damaged codes keep valid format words but fail Reed-Solomon correction. Their retries
-    // must not spend the budget before the clean thirteenth code gets its first grid.
+    // Twelve damaged codes keep valid format words but fail Reed-Solomon correction. Their
+    // grids must not use up a grid allowance before the clean thirteenth code gets its turn.
     let code = QrCode::encode(b"BUDGET-V1", EcLevel::L, 1).unwrap();
     let (tile, damaged) = render_corrupted_qr(&code, 2);
     let (clean_side, clean) = render_qr(&code, 2);
@@ -159,6 +159,28 @@ fn clean_code_after_damaged_codes_still_reads() {
     }
     let frame = Frame::new(&canvas, width, height, width).unwrap();
     assert_eq!(read(&frame), vec![b"BUDGET-V1".to_vec()]);
+}
+
+#[test]
+fn clean_code_reads_before_majority_retries_of_damaged_codes() {
+    // Each damaged version-40 triple costs about 63,000 points of centre grids and 314,000 of
+    // majority grids. Retrying each triple right after its centre grids would spend the
+    // 1,000,000-point budget on three damaged codes before the clean code's turn.
+    let payload = vec![0x5Au8; 2_000];
+    let code = QrCode::encode(&payload, EcLevel::L, 40).unwrap();
+    let (tile, damaged) = render_corrupted_qr(&code, 2);
+    let (_, clean) = render_qr(&code, 2);
+    let side = tile * 2 + 16;
+    let mut canvas = vec![255u8; side * side];
+    for r in 0..2usize {
+        for c in 0..2usize {
+            // The clean code sits farthest from the origin, so its triple comes last.
+            let src = if (r, c) == (1, 1) { &clean } else { &damaged };
+            blit(&mut canvas, side, 8 + c * tile, 8 + r * tile, tile, src);
+        }
+    }
+    let frame = Frame::new(&canvas, side, side, side).unwrap();
+    assert_eq!(read(&frame), vec![payload]);
 }
 
 #[test]
