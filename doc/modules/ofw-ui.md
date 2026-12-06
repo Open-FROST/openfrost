@@ -86,15 +86,16 @@ and draw nothing.
 ## Focus
 
 `focus.rs` holds `FocusManager`, tree-order focus collection and focus-ring rendering.
+`modal_reach.rs` decides which widgets input may reach while a modal is open.
 
 - `Tab` and `Shift+Tab` walk focusable widgets in tree order with wraparound, skipping disabled and
   inaccessible nodes. `Widget::focus_stops` lets one widget expose ordered stops, such as a table
   header row before its body. Each stop publishes a node with `States::FOCUSABLE`, and `focus_stops`
   returns only identifiers that the widget publishes in `build_a11y`, itself or through a child it
   builds with `A11yBuilder::build_child`. A widget that returns stops also publishes its own node
-  under `Widget::id`, and every stop sits inside that node. Menu openers, dispatch origins and modal
-  reach key off that node. A widget's stops therefore take focus only while its own node is
-  published, neither disabled nor inaccessible, and inside any open modal. Keys skip a widget whose
+  under `Widget::id`, and every stop sits inside that node. Menu openers and dispatch origins key
+  off that node. A widget's stops therefore take focus only while its own node is published,
+  neither disabled nor inaccessible, and inside any open modal. Keys skip a widget whose
   node is disabled or inaccessible, so a stop there would hold focus but take no keys. When a modal
   node carries `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
 - The focused widget receives keyboard, text, paste, menu-command, IME and window-focus events
@@ -110,13 +111,16 @@ and draw nothing.
   deepest-first, so inner overlays close before outer dialogs. A widget therefore consumes
   `Escape` only to close an overlay it owns or while it holds focus.
 - While a node carries `States::MODAL`, keys reach only the widgets inside the modal. A widget is
-  inside when its own node lies in the modal or when it sits below such a widget. No ancestor gets
-  a key the modal declines, `Escape` included. Pointer events, through `EventCx::dispatch_child`
-  or a capture, also pass through the ancestors that route to the modal, but never reach a
-  background sibling.
-- The widget that owns a modal publishes the modal node under its own id and handles `Escape`
-  itself. A modal node that matches no widget blocks this input, so it never leaks to the
-  background. The modal's ancestors stay in the accessibility tree without their actions.
+  inside when it published a node in the modal's scope, or when it sits below such a widget in the
+  widget tree. An id a widget holds never puts it inside, even when that id resolves to a modal
+  node. A widget whose own node the modal hides stays outside, with the widgets below it. No
+  ancestor gets a key the modal declines, `Escape` included. Pointer events, through
+  `EventCx::dispatch_child` or a capture, also pass through the ancestors that route to the modal,
+  but never reach a background sibling. A capture reaches the first widget in tree order whose id
+  resolves to its target, and the modal decides by that widget's publications.
+- The widget that owns a modal publishes the modal node and handles `Escape` itself. It sits inside
+  the modal whatever id it gives the node. The modal's ancestors stay in the accessibility tree
+  without their actions.
 - A widget that queues work through `take_effects`, `take_a11y_events` or `take_focus_request`
   stays reachable through `children_mut` until `App` drains its queues. A closed dialog that
   queues the focus return to its opener therefore stays among its host's children.
@@ -146,64 +150,56 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 `access.rs` and its private submodules (`access_id.rs`, `access_id_alias.rs`,
 `access_released.rs`, `access_role.rs`, `access_meta.rs`, `access_state.rs`, `access_action.rs`,
 `access_text.rs`, `access_tree.rs`, `access_builder.rs`, `access_builder_finish.rs`,
-`access_contest.rs`, `access_reach.rs`, `access_shell.rs`, `access_validate.rs`,
-`access_relations.rs`, `access_diff.rs`, `access_diff_text.rs`, `access_json.rs`,
-`access_json_event.rs` and `json_writer.rs`) implement the schema from section 2 of
-[../design/wallet-accessibility.md](../design/wallet-accessibility.md). `access_builder.rs` holds
-`A11yBuilder`, which also records the widget that publishes each node. `access_builder_finish.rs`
-puts back what `add_leaf` gave each node when the build ends. `access_contest.rs` records the ids
-that two nodes of one build share. `access_reach.rs` plans the seal, and `access_shell.rs` names
-the nodes the seal keeps as a shell. `access_id_alias.rs` moves a retired id onto its alias.
+`access_reach.rs`, `access_validate.rs`, `access_relations.rs`, `access_diff.rs`,
+`access_diff_text.rs`, `access_json.rs`, `access_json_event.rs` and `json_writer.rs`) implement
+the schema from section 2 of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
+`access_builder.rs` holds `A11yBuilder`, which also records the widget that publishes each node.
+`access_builder_finish.rs` puts back what `add_leaf` gave each node when the build ends.
+`access_reach.rs` plans the seal. `access_id_alias.rs` resolves an id a widget holds to the id its
+node carries now.
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. Kinds and names that start with `ofw-ui:` belong to the
   toolkit, and no application key uses that prefix. When a node leaves the tree, `App` emits
   `A11yEvent::Destroyed` and reserves the retired identifier until `App::release_destroyed_a11y`
-  confirms bridge cleanup. Once released, a returning widget key or one of the 4096 newest released
-  model keys reclaims the same `NodeId`. An older forgotten model key gets a fresh id. Cached
-  widgets that reappear before release receive a fresh alias, so retired numbers are never published
-  again. A key whose id retired moves onto that same alias, whether `id_for_key` or the cached
-  widget comes first. A widget that holds the old id in a focus stop or in `owns` therefore still
-  names the key's node. A widget rebuilt through the key holds the alias as its own id, so actions
-  on the alias reach it. The old id still resolves to the alias. The map keeps one released record
-  per key, for the newest cached widget that may return. `NodeId::next` allocates monotonic dynamic
-  IDs from a separate high range so dynamic IDs never collide with persistent map IDs. The map
-  reserves every id a build passes through, even one from another map. It therefore never hands
-  that number to a later node of the build. `App::id_for_key`, `EventCx::id_for_key`,
+  confirms bridge cleanup. A retired number is never published again before its release. A key
+  has at most one live id. Every unreleased retired id of a key resolves to that live id. So does
+  each released id of the key that the map still records. A widget that caches any id of its key
+  therefore matches the key's node. A focus stop or an `owns` entry that names such an id names
+  that node too. A widget matches a node when its own id resolves to the node's id. Focus, actions
+  and the pointer capture all use that rule. When a key has no live id, `id_for_key` takes back a
+  released id of the key, and else gives the key a fresh id. A widget built on a retired id of a
+  key gives the key a live id the same way. A released id of a key that has no live id becomes the
+  key's live id when a widget builds on it. A retired id without a key moves onto its own alias.
+  Once released, a returning widget key or one of the 4096 newest released model keys reclaims a
+  `NodeId` it held. An older forgotten model key gets a fresh id. `NodeId::next` allocates
+  monotonic dynamic IDs from a separate high range so dynamic IDs never collide with persistent map
+  IDs. The map reserves every id a build passes through, even one from another map. It therefore
+  never hands that number to a later node of the build. `App::id_for_key`, `EventCx::id_for_key`,
   `App::set_root` and `App::update_root` keep widget rebuilds synchronized with the identifier map.
-- **Contests.** Each node in one build gets its own id, so a widget that reuses another node's id
-  can't make two views of the tree name different nodes. When a node resolves to an id the build
-  already assigned, the first node keeps the id and the later node takes a fresh dynamic id. That
-  check reads the identifier map without changing it, so a duplicate on an alias moves no alias.
-  The builder also checks the id the map returns. A relation names a node by its id, so it can't
-  tell the nodes of such a contest apart. A contest is secure when one of its nodes is a
-  `SecureTextField`. It is also secure when the seal reaches one of its ids from a secure field or
-  from another secure contest. The builder decides when the build ends, after every `node_mut`
-  call. Every node of a secure contest leaves the tree, with the nodes below it and the nodes it
-  owns. Their publishers turn secure. A secure field whose id another node reuses therefore leaves
-  the tree, and its focus stop takes no focus. A contest between plain nodes keeps both nodes. Once
-  the secure contests are decided, no node owns a contested id, because `owns` can't tell which
-  node it meant. A duplicate that lasts gives the later node a new dynamic id in each build, so each
-  publish destroys and creates that node again.
+- **Lock.** Each node in one build gets its own id. A relation, a focus stop and a widget id name a
+  node by its id, so they can't tell two nodes on one id apart. A build is ambiguous when it
+  assigns an id that it already assigned, either the given id or the id that one resolves to. It
+  is also ambiguous when its seal would remove the snapshot root or a `MODAL` node. The duplicate
+  node gets a fresh id, so the build stays a valid tree. That check reads the identifier map
+  without changing it. `App` publishes no node of an ambiguous build. The locked snapshot holds
+  only the synthetic window root, with the window title, no children and no actions. Focus clears,
+  so a platform layer that keys secure input off the focused node turns it off. Every clipboard
+  write drops while the snapshot before or after an event or update is locked. A pending text or
+  composition event leaves the queue. No key, text, IME, paste, pointer, scroll or menu event
+  reaches a widget. `App::deliver_to` and `App::perform_a11y` refuse. `App` still handles window
+  events itself, such as resize, scale and window focus, and `App::update_root` still runs. The
+  first build that is not ambiguous publishes normally and ends the lock. `App::is_locked` tells
+  whether the window is locked. Two widgets on one key always lock it, so the bug shows at once. A
+  duplicate that lasts keeps the window locked.
 - **Seal.** `access_reach.rs` plans the seal once per build. The seal reaches the nodes below a
-  secure field, the nodes it owns, and the nodes below and owned by those in turn. It also reaches
-  each node of a secure contest, and each id a reached node owns decides contests too. A walk never
-  enters an ancestor of its start. It never follows an `owns` entry that names the owner's own
-  ancestor, as `prune_relations` drops that entry. Every walk shares one visited set, so the plan
-  walks each node once. A walk that runs back into its own start or above it marks an ownership
-  cycle. The plan then walks from each start alone, which keeps the result exact at a higher cost.
-  A build without a secure field builds no index for the seal. A build without a contest runs no
-  contest round.
-- **Shells.** The seal never removes the snapshot root or a `MODAL` node. It keeps such a node as a
-  shell. A shell keeps its id, role, parent, children, relations and modal state. Its name becomes
-  `Unavailable`, because a window or dialog must have a name. It loses its value, text,
-  description and actions, and its `FOCUSABLE` and `EDITABLE` states. Its id is secure, so the
-  widget that published it and every widget whose stop names it turn secure. A shell's own contest
-  hides nothing below it or owned by it, and no walk starts from a shell. A child hidden for another
-  reason still leaves. A shell whose parent leaves, or whose parent is a secure field, moves under
-  the root. A modal shell keeps the background inaccessible. A secure contest on a root that a
-  widget built makes that widget secure. Every clipboard write in the window then drops while the
-  bug lasts, which fails closed.
+  secure field, the nodes it owns, and the nodes below and owned by those in turn. An owned id
+  missing from the tree ends no walk. A walk never enters an ancestor of its start. It never
+  follows an `owns` entry that names the owner's own ancestor, as `prune_relations` drops that
+  entry. Every walk shares one visited set, so the plan walks each node once. A walk that runs back
+  into its own start or above it marks an ownership cycle. The plan then walks from each start
+  alone, which keeps the result exact at a higher cost. A build without a secure field builds no
+  index for the seal.
 - **Schema.** `A11yNode` exposes all 34 `Role` variants, the 18-bit `States` set, 13 standard
   actions plus `CustomAction`, all nine `Relations` links, `A11yValue` (using exact `i64` units
   for Bitcoin amounts and `"Unknown"` for unknown numbers), `TextInfo` with Unicode scalar offsets
@@ -242,21 +238,16 @@ the nodes the seal keeps as a shell. `access_id_alias.rs` moves a retired id ont
 - **Limits.** `NodeIdMap` keeps at most the 4096 newest released records of keys rooted in
   `A11yKey::model` and drops older ones. Scrolling through large models bounds memory, and retired
   ids are never reused. A model key that returns after its record was dropped gets a fresh id. A
-  record of a key rooted in `A11yKey::widget` stays until its key or its widget returns, so a
-  hidden retained widget gets its key back. Widget keys come from a fixed set of names in code. A
-  key built from data, such as one per record, uses `A11yKey::model`. A cached widget that holds
-  its id keeps its key across one alias. If the bridge releases two generations of the key before
-  the widget returns, or the widget replaces a newer widget that holds the key, the widget
-  publishes under its own id and a rebuild through the key makes a new node. A model key both
-  rebuilt through `id_for_key` and held by such a cached widget leaves one small record per alias
-  behind. The 4096-record cap bounds these records. A widget key keeps at most one such record.
-  When `id_for_key` gives the widget key a new or reclaimed id, the record goes, and the older
-  cached widget then publishes under its own id. Keyboard handlers get their window origin from
-  their accessibility node. A widget without one gets the window origin, so it doesn't place a menu
-  it opens from a key.
+  widget that caches a dropped id of such a key no longer matches the key's node. A record of a key
+  rooted in `A11yKey::widget` stays until the key takes that id back. Widget keys come from a fixed
+  set of names in code. A key built from data, such as one per record, uses `A11yKey::model`. A key
+  takes back a released id before it gets a fresh one. A key therefore keeps no more records than
+  the ids it held at once. Keyboard handlers get their window origin from their accessibility
+  node. A widget without one gets the window origin, so it doesn't place a menu it opens from a
+  key.
 - **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
   It drops the nodes below the field, the nodes the field owns, and the nodes below or owned by
-  those. It drops every node of a contest that touches a secure field too, as **Identifiers**
+  those. A build that gives a secure field's id to a second node locks the window, as **Lock**
   describes. It also clears the field's `owns` and `active_descendant`, while keeping links such as
   `labelled_by`. A secure node's `name` and `description` are the widget's labels. The toolkit can't
   tell a label from a secret, so the widget contract forbids putting field contents into `name`,
@@ -274,8 +265,8 @@ the nodes the seal keeps as a shell. `access_id_alias.rs` moves a retired id ont
   widget on the emitter chain was secure before the event or is secure after it. Every dispatch path
   tags an effect with the raw ids of the widgets from the root to the emitter. A widget is secure in
   a publish when it published a secure or sealed node, or declares a focus stop that is one. Each
-  publish records each secure widget's raw id and live alias, so no alias hides an emitter, not even
-  one retired during the same update.
+  publish records each secure widget's raw id and live id, so no id hides an emitter, not even one
+  retired during the same update. A locked publish counts every widget as secure.
 - **Secure publishers.** `A11yBuilder` tracks the widget it builds now. It records that widget as
   the publisher of each node it adds. Only the builder sets a node's id, parent and children.
   `finish` puts back the id and parent `add_leaf` assigned and rebuilds each node's children, so no
@@ -293,17 +284,18 @@ the nodes the seal keeps as a shell. `access_id_alias.rs` moves a retired id ont
   panic only there. `with_origin`, `with_clip` and `with_node` put back their state only when their
   closure returns. A panic caught around one of them, or around a direct `build_a11y` call, leaves
   that state behind. A panic caught inside their closure, around `build_child`, leaves nothing
-  behind. For each secure or sealed node, a publish records each publisher's raw id and
-  that id's live alias. It also records the id the node was given and its live id. A widget rebuilt
-  on a secure node's id, or on the alias its key moved onto, therefore stays secure. A widget whose
-  focus stop is a secure or sealed node is secure too, with its raw id and live alias, even when a
-  child published that node. Keys for a stop go to the widget that declares it, so that widget holds
+  behind. For each secure or sealed node, a publish records each publisher's raw id and that id's
+  live id. It also records the id the node was given and its live id. A widget rebuilt on a secure
+  node's id, or on the key's live id, therefore stays secure. A widget whose focus stop is a secure
+  or sealed node is secure too, with its raw id and live id, even when a child published that
+  node. Keys for a stop go to the widget that declares it, so that widget holds
   what the user types there. This rule only adds ids. No id a widget picks, and no focus stop it
   names, hides the widget that built a secure field. A container that calls a child's `build_a11y`
   directly publishes the child's nodes itself. A secure child then makes the container secure.
   Clipboard writes from the container and all its children then drop, and its children without a
   node take no keys. The container and the child it calls directly share one publisher, so each can
-  reach the other's nodes through `node_mut`. Neither can turn a secure field plain.
+  reach the other's nodes through `node_mut`. Neither can turn a secure field plain or drop an
+  `owns` entry a node had during the build.
 - **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus
   each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
   nodes and on nodes outside an open modal, blocks
@@ -466,37 +458,41 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   except `Destroyed`, and every published tree validates, through aliasing, nested modals, table
   growth, clips and widget-claimed events. `tests/access_actions.rs` and `tests/access_secure.rs`
   cover rejected actions and secure fields.
-- `tests/modal_input.rs`, `tests/focus_ring.rs`, `tests/layout_snap.rs` and `tests/app_sync.rs`
-  cover modal input isolation, focus rings and flex edges at 1.5x, and the effects and layout of
-  rebuilt trees. Unit tests in `viewport.rs`, `access_id_tests.rs` and `access_reach_tests.rs`
-  cover viewport clamping, the released-key and alias bookkeeping, and how often the seal indexes
-  a build.
+- `tests/modal_input.rs`, `tests/modal_attribution.rs`, `tests/focus_ring.rs`,
+  `tests/layout_snap.rs` and `tests/app_sync.rs` cover modal input isolation, focus rings and flex
+  edges at 1.5x, and the effects and layout of rebuilt trees. A background widget on a modal node's
+  key, or on a retired id of that key, gets no input. Unit tests in `viewport.rs`,
+  `access_id_tests.rs` and `access_reach_tests.rs` cover viewport clamping, the key-centric id map
+  and how often the seal indexes a build.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
 - `tests/paste_and_menu.rs`, `tests/deliver_to.rs`, `tests/clipboard_security.rs`,
   `tests/clipboard_alias.rs`, `tests/clipboard_emitters.rs`, `tests/clipboard_publishers.rs`,
   `tests/clipboard_rebuilds.rs`, `tests/clipboard_reid.rs`, `tests/clipboard_stop_owner.rs`,
   `tests/clipboard_caught_panic.rs`, `tests/builder_structure.rs`, `tests/duplicate_ids.rs`,
-  `tests/secure_contests.rs`, `tests/owns_restore.rs`, `tests/retired_ids.rs`,
-  `tests/seal_shells.rs`, `tests/contested_owns.rs` and `tests/seal_cycles.rs` cover paste, menu
-  and clipboard routing. They cover queued `Paste` and
-  `ImeReplace` scrubbing when a field turns secure. They cover `MenuCommand` bubbling from the
-  focused widget to its ancestors and targeted non-bubbling delivery through `App::deliver_to`. They
-  also cover event-time `AppEffect::Clipboard` filtering on secure fields. The filter covers aliased
-  secure fields, widgets below a secure field and secure focus stops. It covers secure fields
-  published under a key, and plain widgets rebuilt on a secure field's id or alias. It covers a root
-  swap that removes a secure field, and widgets whose id or stops name another widget's secure
-  field. It covers a secure field whose id a widget changes through `node_mut`, a field that
-  detaches its sealed child, a widget that tries to change another widget's node, and a node that
-  reuses a secure field's id. No sibling that shares the owner's id, and no container that builds a
-  field directly, turns the field plain. Every node of a contest that touches a secure field leaves
-  the tree, through an owned echo, a modal popup, a table header and chained contests. A contest
-  between plain nodes keeps both nodes, even beside a hint that owns its own group. A container
-  that replaces a field's relations keeps the owned echo sealed. An id from another map, or a key
-  whose id retired, never splits a field from its echo or its stop's owner. A contested root or
-  modal node stays as a hollow shell, and no owner takes in a contested id. An ownership cycle that
-  a second field owns into stays sealed. A sibling that reuses a cached stop's alias moves no alias.
-  It covers a widget whose secure focus stop a child publishes, and a container that catches a
-  child's build panic, with the siblings after it. A plain sibling of a secure field keeps writing.
+  `tests/secure_duplicates.rs`, `tests/owns_restore.rs`, `tests/retired_ids.rs`,
+  `tests/key_ids.rs`, `tests/keyed_widget.rs`, `tests/lock.rs`, `tests/seal_lock.rs`,
+  `tests/seal_walk.rs` and `tests/seal_cycles.rs` cover paste, menu and clipboard routing. They
+  cover queued `Paste` and `ImeReplace` scrubbing when a field turns secure. They cover
+  `MenuCommand` bubbling from the focused widget to its ancestors and targeted non-bubbling delivery
+  through `App::deliver_to`. They also cover event-time `AppEffect::Clipboard` filtering on secure
+  fields. The filter covers aliased secure fields, widgets below a secure field and secure focus
+  stops. It covers secure fields published under a key, and plain widgets rebuilt on a secure
+  field's id or on its key's live id. It covers a root swap that removes a secure field, and
+  widgets whose id or stops name another widget's secure field. It covers a secure field whose id a
+  widget changes through `node_mut`, a field that detaches its sealed child, a widget that tries to
+  change another widget's node, and a node that reuses a secure field's id. No sibling that shares
+  the owner's id, and no container that builds a field directly, turns the field plain. A node
+  that reuses an id the build already assigned locks the window. The tests reach the lock through
+  an owned echo, a modal popup, a table header, chained duplicates, the window root and a modal
+  node. A locked window publishes no secret and passes no clipboard write. No input reaches a
+  widget while it lasts, and the next build without a duplicate ends it. A container that replaces
+  a field's relations, or adds `owns` entries through `node_mut`, keeps the owned echo sealed. An
+  id from another map, or a key whose id retired once or twice, never splits a field from its echo
+  or its stop's owner. A widget that caches its key's first id matches its node after each hide. A
+  field that owns a missing id still seals what it owns. An ownership cycle that a second field
+  owns into stays sealed and doesn't lock the window. It covers a widget whose secure focus stop a
+  child publishes, and a container that catches a child's build panic, with the siblings after it.
+  A plain sibling of a secure field keeps writing.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs`, `tests/cursor_reset.rs`, `tests/cursor_in_event.rs` and

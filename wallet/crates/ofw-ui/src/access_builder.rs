@@ -69,7 +69,7 @@ impl<'a> A11yBuilder<'a> {
     /// child then makes the container secure. Clipboard writes from the container and from all its
     /// children then drop, and its children without a node take no keys. The container and that
     /// child share one publisher, so each can reach the other's nodes through `node_mut`. Neither
-    /// can turn a secure field plain.
+    /// can turn a secure field plain or drop an `owns` entry a node had during the build.
     ///
     /// The builder returns to the current widget, origin, parent and clip when the child's build
     /// returns or unwinds. A container that catches a child's panic around this call therefore

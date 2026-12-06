@@ -17,11 +17,14 @@ use crate::widget::Widget;
 pub(crate) struct BuildRecord {
     /// These are the ids that tie a widget to a secure field or to a node the seal removed. They
     /// come from the builder's record of who published each node and from the focus stops each
-    /// widget declares.
+    /// widget declares. A locked record holds none, because `locked` counts every widget as
+    /// secure.
     pub(crate) secure_widgets: BTreeSet<NodeId>,
-    /// This list records which widget published each node of the snapshot.
+    /// This list records which widget published each node of the snapshot. The modal reach and
+    /// `action_target` read it. A locked record holds none.
     pub(crate) publications: Vec<Publication>,
-    /// This flag tells that the build was ambiguous, so the snapshot is locked.
+    /// This flag tells that the build was ambiguous, so the snapshot is locked. No input reaches
+    /// a widget and no clipboard write passes while it holds.
     pub(crate) locked: bool,
 }
 

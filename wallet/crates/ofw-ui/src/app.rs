@@ -46,8 +46,9 @@ pub struct App {
     focus: FocusManager,
     id_map: NodeIdMap,
     snapshot: A11ySnapshot,
-    /// This record holds the secure widgets and the publications of the build of `snapshot`. It
-    /// goes with `snapshot`, so the clipboard guard and the keyboard gate read the same publish.
+    /// This record holds the secure widgets, the publications and the lock of the build of
+    /// `snapshot`. It goes with `snapshot`, so the clipboard guard, the keyboard gate and the modal
+    /// reach read the same publish.
     build: BuildRecord,
     pointer_capture: Option<PointerCapture>,
     held_buttons: Vec<MouseButton>,

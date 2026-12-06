@@ -110,10 +110,10 @@ fn resolve_effect_opener(mut effect: AppEffect, id_map: &NodeIdMap) -> AppEffect
 }
 
 /// `secure_widgets` lists the ids that tie a widget to one of `secure_nodes`. For each such node,
-/// it lists the raw id of every widget that published the node and that id's live alias. It also
+/// it lists the raw id of every widget that published the node and that id's live id. It also
 /// lists the raw id the node was given and its live id, because a widget rebuilt through the
 /// node's key holds one of them as its own id. Then it adds every widget under `root` whose focus
-/// stop is one of `secure_nodes`, by raw id and live alias. An added id can only block more, so a
+/// stop is one of `secure_nodes`, by raw id and live id. An added id can only block more, so a
 /// widget that names another widget's node as its stop hides no publisher. `id_map` must hold the
 /// ids of the build that produced `publications`.
 pub(crate) fn secure_widgets(
