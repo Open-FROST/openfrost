@@ -4,6 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "access_id_alias.rs"]
+mod alias;
 #[path = "access_released.rs"]
 mod released;
 
@@ -32,7 +34,8 @@ impl NodeId {
     }
 
     pub(crate) const fn derived_part(self) -> NodeId {
-        // Bit 63 sits above both persistent map ids and dynamic ids, so derived stops never collide.
+        // Bit 63 sits above both persistent map ids and dynamic ids. Derived stops therefore never
+        // collide with either.
         NodeId(self.0 | (1 << 63))
     }
 }
@@ -94,9 +97,13 @@ pub struct NodeIdMap {
     active: BTreeMap<A11yKey, NodeId>,
     reverse: BTreeMap<NodeId, A11yKey>,
     retired: BTreeMap<NodeId, Option<A11yKey>>,
+    /// This map holds the newest retired id of each key that awaits release.
+    retired_keys: BTreeMap<A11yKey, NodeId>,
     released: ReleasedCache,
     retired_aliases: BTreeMap<NodeId, NodeId>,
     alias_reverse: BTreeMap<NodeId, NodeId>,
+    /// These aliases belong to the widget that built on the alias itself, so actions reach it.
+    claimed: BTreeSet<NodeId>,
     synthetic_window: Option<NodeId>,
     next_id: u64,
 }
@@ -114,22 +121,29 @@ impl NodeIdMap {
             active: BTreeMap::new(),
             reverse: BTreeMap::new(),
             retired: BTreeMap::new(),
+            retired_keys: BTreeMap::new(),
             released: ReleasedCache::default(),
             retired_aliases: BTreeMap::new(),
             alias_reverse: BTreeMap::new(),
+            claimed: BTreeSet::new(),
             synthetic_window: None,
             next_id: FIRST_MAP_ID,
         }
     }
 
     /// `id_for_key` returns the stable [`NodeId`] for `key`, reclaiming its released identifier
-    /// when available or allocating a fresh identifier while an older one awaits release.
+    /// when available. While the key's id awaits release, the key moves onto that id's alias, as
+    /// it does when a widget that holds the old id builds again. A widget that holds the old id
+    /// therefore still reaches the key's node.
     pub fn id_for_key(&mut self, key: A11yKey) -> NodeId {
         if let Some(&id) = self.active.get(&key) {
             return id;
         }
         if let Some(id) = self.reclaim_released(&key) {
             return id;
+        }
+        if let Some(&raw) = self.retired_keys.get(&key) {
+            return self.alias_retired(raw);
         }
         let id = self.allocate_fresh();
         self.active.insert(key.clone(), id);
@@ -148,6 +162,7 @@ impl NodeIdMap {
         if let Some(raw) = self.alias_reverse.remove(&id) {
             self.retired_aliases.remove(&raw);
         }
+        self.claimed.remove(&id);
         let key = self.reverse.remove(&id);
         let was_active = key
             .as_ref()
@@ -165,6 +180,9 @@ impl NodeIdMap {
                 true
             }
         };
+        if let Some(Some(key)) = self.retired.get(&id) {
+            self.retired_keys.insert(key.clone(), id);
+        }
         was_active || newly_retired
     }
 
@@ -173,6 +191,12 @@ impl NodeIdMap {
         let Some(key) = self.retired.remove(&id) else {
             return false;
         };
+        if let Some(k) = key
+            .as_ref()
+            .filter(|k| self.retired_keys.get(*k) == Some(&id))
+        {
+            self.retired_keys.remove(k);
+        }
         let Some(k) = key.filter(|_| !self.reverse.contains_key(&id)) else {
             return true;
         };
@@ -202,44 +226,6 @@ impl NodeIdMap {
         if id.0 < DYNAMIC_ID_BASE && id.0 >= self.next_id {
             self.next_id = id.0.saturating_add(1);
         }
-    }
-
-    pub(crate) fn resolve_for_build(&mut self, raw: NodeId) -> NodeId {
-        // A widget rebuilt through a key that moved onto an alias holds the alias as its own id.
-        // It owns that id from now on, so actions on it reach this widget.
-        if let Some(cached) = self.alias_reverse.remove(&raw) {
-            self.retired_aliases.remove(&cached);
-        }
-        if let Some(&alias) = self.retired_aliases.get(&raw) {
-            return alias;
-        }
-        if let Some(key) = self.retired.get(&raw).cloned() {
-            let fresh = self.allocate_fresh();
-            self.retired_aliases.insert(raw, fresh);
-            self.alias_reverse.insert(fresh, raw);
-            // The key follows its widget onto the alias, so a rebuild through the key keeps the
-            // identity the bridge already holds.
-            if let Some(key) = key.filter(|k| !self.active.contains_key(k)) {
-                self.active.insert(key.clone(), fresh);
-                self.reverse.insert(fresh, key);
-            }
-            return fresh;
-        }
-        if let Some(key) = self.released.remove_id(raw) {
-            if !self.active.contains_key(&key) {
-                self.active.insert(key.clone(), raw);
-                self.reverse.insert(raw, key);
-            }
-        }
-        raw
-    }
-
-    pub(crate) fn resolve_live(&self, id: NodeId) -> NodeId {
-        self.retired_aliases.get(&id).copied().unwrap_or(id)
-    }
-
-    pub(crate) fn raw_widget_id(&self, live: NodeId) -> NodeId {
-        self.alias_reverse.get(&live).copied().unwrap_or(live)
     }
 
     /// `window_root_id` gives the synthetic window root its id. The id belongs to no key, so an

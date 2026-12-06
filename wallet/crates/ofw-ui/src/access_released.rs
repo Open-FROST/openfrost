@@ -17,7 +17,7 @@ struct Record {
 #[derive(Clone, Debug, Default)]
 pub(super) struct ReleasedCache {
     by_key: BTreeMap<A11yKey, NodeId>,
-    widget_holders: BTreeMap<A11yKey, NodeId>,
+    holders: BTreeMap<A11yKey, NodeId>,
     by_id: BTreeMap<NodeId, Record>,
     by_seq: BTreeMap<u64, NodeId>,
     next_seq: u64,
@@ -34,11 +34,10 @@ impl ReleasedCache {
 
     pub(super) fn insert_id_only(&mut self, id: NodeId, key: A11yKey) {
         let _ = self.remove_id(id);
-        if !is_model_rooted(&key) {
-            // Widget records never expire, so only the newest cached holder of a widget key stays.
-            if let Some(older) = self.widget_holders.insert(key.clone(), id) {
-                let _ = self.remove_id(older);
-            }
+        // A key moves onto the alias of each id it retires, so every generation leaves a holder.
+        // Only the newest cached holder of a key stays, which keeps one record per key.
+        if let Some(older) = self.holders.insert(key.clone(), id) {
+            let _ = self.remove_id(older);
         }
         self.insert_id_entry(id, key);
     }
@@ -48,7 +47,7 @@ impl ReleasedCache {
         if let Some(seq) = record.seq {
             self.by_seq.remove(&seq);
         }
-        for index in [&mut self.by_key, &mut self.widget_holders] {
+        for index in [&mut self.by_key, &mut self.holders] {
             if index.get(&record.key) == Some(&id) {
                 index.remove(&record.key);
             }
@@ -59,7 +58,7 @@ impl ReleasedCache {
     /// `take_for_rebuild` hands out the key's released id for a rebuild through the key. The key
     /// also drops its holder record, so an older cached widget can no longer take the key back.
     pub(super) fn take_for_rebuild(&mut self, key: &A11yKey) -> Option<NodeId> {
-        if let Some(holder) = self.widget_holders.remove(key) {
+        if let Some(holder) = self.holders.remove(key) {
             let _ = self.remove_id(holder);
         }
         let id = self.by_key.remove(key)?;

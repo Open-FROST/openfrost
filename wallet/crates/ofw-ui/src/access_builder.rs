@@ -178,20 +178,28 @@ impl<'a> A11yBuilder<'a> {
 
     /// `assign_id` gives the next node its id. When the build already assigned `given`, or the id
     /// it resolves to now, the node gets a fresh id and the id map stays as it was. Only a node
-    /// that passes this check resolves `given` for the build, which can move an alias.
+    /// that passes this check resolves `given` for the build, which can move an alias. The id that
+    /// resolve returns gets the same check, so no two nodes of a build ever share an id.
     fn assign_id(&mut self, given: NodeId) -> NodeId {
-        let index = self.nodes.len();
         let held = [given, self.id_map.resolve_live(given)];
         let held = held.into_iter().find(|id| self.assigned.contains_key(id));
         let id = match held {
-            Some(held) => {
-                self.contests.record(held, self.assigned[&held], index);
-                NodeId::next()
-            }
-            None => self.id_map.resolve_for_build(given),
+            Some(held) => self.contest(held),
+            None => match self.id_map.resolve_for_build(given) {
+                id if self.assigned.contains_key(&id) => self.contest(id),
+                id => id,
+            },
         };
-        self.assigned.insert(id, index);
+        self.assigned.insert(id, self.nodes.len());
         id
+    }
+
+    /// `contest` records that the next node asked for `held`, which the build already assigned,
+    /// and returns the fresh id the node gets instead.
+    fn contest(&mut self, held: NodeId) -> NodeId {
+        self.contests
+            .record(held, self.assigned[&held], self.nodes.len());
+        NodeId::next()
     }
 }
 

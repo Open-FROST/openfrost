@@ -19,17 +19,46 @@ fn releasing_two_generations_of_one_key_keeps_one_record() {
 }
 
 #[test]
-fn a_key_rebuilt_before_each_release_keeps_no_old_records() {
+fn a_key_rebuilt_before_each_release_keeps_one_holder_record() {
     let mut map = NodeIdMap::new();
     let key = A11yKey::model("row", 7);
     let mut current = map.id_for_key(key.clone());
     for _ in 0..100 {
         map.retire(current);
         let next = map.id_for_key(key.clone());
+        // The key moves onto the retired id's alias, so a widget that holds the old id follows.
+        assert_eq!(map.resolve_live(current), next);
         map.release(current);
         current = next;
     }
-    assert_eq!(map.released.counts(), (0, 0, 0));
+    assert_eq!(map.released.counts(), (0, 1, 1));
+}
+
+#[test]
+fn a_retired_key_and_its_cached_widget_meet_on_one_alias_in_either_order() {
+    let key = A11yKey::widget("send");
+    for key_first in [true, false] {
+        let mut map = NodeIdMap::new();
+        let raw = map.id_for_key(key.clone());
+        map.retire(raw);
+        let (alias, built) = if key_first {
+            let alias = map.id_for_key(key.clone());
+            (alias, map.resolve_for_build(raw))
+        } else {
+            let built = map.resolve_for_build(raw);
+            (map.id_for_key(key.clone()), built)
+        };
+        assert_ne!(alias, raw);
+        assert_eq!((built, map.resolve_live(raw)), (alias, alias));
+    }
+}
+
+#[test]
+fn an_id_a_build_passes_through_is_never_handed_out_again() {
+    let mut map = NodeIdMap::new();
+    let foreign = map.clone().id_for_key(A11yKey::widget("other"));
+    assert_eq!(map.resolve_for_build(foreign), foreign);
+    assert_ne!(map.id_for_key(A11yKey::widget("mine")), foreign);
 }
 
 #[test]
