@@ -1,0 +1,69 @@
+//! Unit tests for finder-pattern scanning and the cross-check pixel budget.
+
+use super::*;
+
+fn draw_finder(buf: &mut [u8], w: usize, ox: usize, oy: usize, scale: usize) {
+    for r in 0..7usize {
+        for c in 0..7usize {
+            if r.abs_diff(3).max(c.abs_diff(3)) == 2 {
+                continue;
+            }
+            for dy in 0..scale {
+                let row = (oy + r * scale + dy) * w + ox + c * scale;
+                buf[row..row + scale].fill(1);
+            }
+        }
+    }
+}
+
+#[test]
+fn finds_three_finders_at_scale_1_and_scale_4() {
+    for scale in [1usize, 4] {
+        let side = 29 * scale;
+        let mut dark = vec![0u8; side * side];
+        draw_finder(&mut dark, side, 4 * scale, 4 * scale, scale);
+        draw_finder(&mut dark, side, 18 * scale, 4 * scale, scale);
+        draw_finder(&mut dark, side, 4 * scale, 18 * scale, scale);
+        let bin = BinaryImage {
+            width: side,
+            height: side,
+            dark,
+        };
+        let found = find_candidates(&bin);
+        assert_eq!(found.len(), 3, "scale {scale}");
+        for cand in &found {
+            assert!(cand.count >= 2);
+            assert!((cand.module_size - scale as f64).abs() < 0.5);
+        }
+    }
+}
+
+#[test]
+fn cross_check_budget_caps_hostile_striped_frame() {
+    // Overlapping 1:1:3:1:1 horizontal runs (period 6) with 5-dark / 1-light vertical stripes
+    // force long vertical cross-checks that never produce a valid finder, proving the pixel budget
+    // stops work independently of the candidate cap.
+    let (w, h) = (240usize, 240usize);
+    let pat = [1u8, 0, 1, 1, 1, 0];
+    let mut dark = vec![0u8; w * h];
+    for y in 0..h {
+        if y % 6 == 5 {
+            continue;
+        }
+        for x in 0..w {
+            dark[y * w + x] = pat[x % pat.len()];
+        }
+    }
+    let bin = BinaryImage {
+        width: w,
+        height: h,
+        dark,
+    };
+    let found = find_candidates(&bin);
+    assert!(found.len() <= MAX_FINDER_CANDIDATES);
+    assert!(LAST_BUDGET_HIT.with(Cell::get));
+    assert_eq!(
+        LAST_CROSS_CHECK_PIXELS.with(Cell::get),
+        w * h * CROSS_CHECK_BUDGET_FACTOR
+    );
+}
