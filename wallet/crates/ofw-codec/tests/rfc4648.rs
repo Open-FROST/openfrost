@@ -49,6 +49,9 @@ fn base64_encodes_the_rfc_vectors() {
 
 #[test]
 fn base64_encoded_len_matches_encode_and_checks_overflow() {
+    const GROUP_BYTES: usize = 3;
+    const GROUP_SYMBOLS: usize = 4;
+
     let bytes = every_byte();
     for len in 0..=bytes.len() {
         assert_eq!(
@@ -57,6 +60,16 @@ fn base64_encoded_len_matches_encode_and_checks_overflow() {
             "length {len}"
         );
     }
+    // Each group of up to three input bytes encodes to four symbols. At most `usize::MAX / 4`
+    // groups fit in `usize`, holding three bytes per group. One more input byte starts an extra
+    // group whose four symbols overflow `usize`.
+    let max_groups = usize::MAX / GROUP_SYMBOLS;
+    let max_input = max_groups * GROUP_BYTES;
+    assert_eq!(
+        base64::encoded_len(max_input),
+        Some(max_groups * GROUP_SYMBOLS)
+    );
+    assert_eq!(base64::encoded_len(max_input + 1), None);
     assert_eq!(base64::encoded_len(usize::MAX), None);
     assert_eq!(base64::encoded_len(usize::MAX - 2), None);
 }
