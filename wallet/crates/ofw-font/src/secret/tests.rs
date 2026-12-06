@@ -99,7 +99,8 @@ fn the_cache_is_the_same_after_drawing_two_different_secrets() {
     }
 }
 
-/// Destructuring `SecretGlyphCache` without `..` proves that `glyphs` is its only glyph storage.
+/// Destructuring `SecretGlyphCache` and `Glyph` without `..` proves that `glyphs` and each
+/// glyph's mask and offsets are the cache's only storage.
 fn snapshot(cache: &SecretGlyphCache, px: f32) -> Snapshot {
     let SecretGlyphCache {
         font: _,
@@ -110,7 +111,7 @@ fn snapshot(cache: &SecretGlyphCache, px: f32) -> Snapshot {
     assert_eq!(glyphs.len(), ALPHABET_LEN);
     glyphs
         .iter()
-        .map(|glyph| (glyph.mask.clone(), glyph.left, glyph.top))
+        .map(|Glyph { mask, left, top }| (mask.clone(), *left, *top))
         .collect()
 }
 
@@ -176,19 +177,18 @@ fn secret_cache_holds_only_the_fixed_alphabet_across_weights_and_sizes() {
         let font = Font::parse(bytes).unwrap();
         for px in SIZES {
             let expected = reference_alphabet(&font, px);
+            crate::cache::take_draw_glyph_calls();
             let cache = SecretGlyphCache::new(&font, px).unwrap();
+            assert_eq!(crate::cache::take_draw_glyph_calls(), ALPHABET_LEN);
             let before = snapshot(&cache, px);
             assert_eq!(before, expected, "alphabet mismatch at {px} px");
             exercise_secrets(&cache);
             exercise_refusals(&cache);
+            assert_eq!(crate::cache::take_draw_glyph_calls(), 0, "drew at {px} px");
             watch::take();
             assert_eq!(snapshot(&cache, px), before, "cache changed at {px} px");
             let second = SecretGlyphCache::new(&font, px).unwrap();
-            assert_eq!(
-                snapshot(&second, px),
-                before,
-                "second cache differed at {px} px"
-            );
+            assert_eq!(snapshot(&second, px), before, "second differed at {px} px");
         }
     }
 }

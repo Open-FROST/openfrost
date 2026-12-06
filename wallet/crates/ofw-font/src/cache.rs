@@ -4,8 +4,19 @@
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
+use crate::outline::Outline;
 use crate::parse::{Font, GlyphId};
 use ofw_raster::Mask;
+
+#[cfg(test)]
+thread_local! {
+    static DRAW_GLYPH_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_draw_glyph_calls() -> usize {
+    DRAW_GLYPH_CALLS.with(|calls| calls.replace(0))
+}
 
 /// These bytes are printable ASCII, from the space to the tilde. The secret path draws the glyphs
 /// of exactly these bytes, before any secret exists.
@@ -96,10 +107,8 @@ pub(crate) fn draw_printable_ascii(font: &Font, px: f32) -> Box<[Glyph]> {
     PRINTABLE_ASCII.map(glyph).collect()
 }
 
-/// `draw_glyph` scales a glyph's outline to pixels, with y pointing down, and fills the smallest
-/// mask of whole pixels around the outline.
-fn draw_glyph(font: &Font, glyph: GlyphId, px: f32) -> Glyph {
-    let empty = Glyph {
+fn empty_glyph() -> Glyph {
+    Glyph {
         mask: Mask {
             width: 0,
             height: 0,
@@ -107,27 +116,41 @@ fn draw_glyph(font: &Font, glyph: GlyphId, px: f32) -> Glyph {
         },
         left: 0,
         top: 0,
-    };
-    if !(px.is_finite() && px > 0.0) {
-        return empty;
     }
-    let outline = font.decode(glyph);
-    let Some([left, bottom, right, top]) = outline.bounds() else {
-        return empty;
-    };
-    let scale = font.scale(px);
+}
+
+/// `pixel_box` gives the mask's top-left pixel and whole-pixel size when the scaled outline fits
+/// the side and edge-travel limits.
+fn pixel_box(outline: &Outline, scale: f32) -> Option<(f32, f32, u32, u32)> {
+    let [left, bottom, right, top] = outline.bounds()?;
     let (x0, y0) = ((left * scale).floor(), (-top * scale).floor());
     let (width, height) = ((right * scale).ceil() - x0, (-bottom * scale).ceil() - y0);
     let sides = (1.0..=MAX_SIDE).contains(&width) && (1.0..=MAX_SIDE).contains(&height);
     let cheap = outline.travel() * scale <= MAX_TRAVEL;
-    if !sides || !cheap {
-        return empty;
+    match sides && cheap {
+        true => Some((x0, y0, width as u32, height as u32)),
+        false => None,
     }
+}
+
+/// `draw_glyph` scales a glyph's outline to pixels, with y pointing down, and fills the smallest
+/// mask of whole pixels around the outline.
+fn draw_glyph(font: &Font, glyph: GlyphId, px: f32) -> Glyph {
+    #[cfg(test)]
+    DRAW_GLYPH_CALLS.with(|calls| calls.set(calls.get() + 1));
+    if !(px.is_finite() && px > 0.0) {
+        return empty_glyph();
+    }
+    let outline = font.decode(glyph);
+    let scale = font.scale(px);
+    let Some((x0, y0, width, height)) = pixel_box(&outline, scale) else {
+        return empty_glyph();
+    };
     let path = outline.to_path(|x, y| (x * scale - x0, -y * scale - y0));
-    let Some(mask) = Mask::from_path(&path, width as u32, height as u32) else {
-        // The 2048 px side cap fits within the raster limits of 16384 px and 2^26 pixels.
-        // A rejected allocation still draws an empty glyph if those limits change.
-        return empty;
+    // The 2048 px side cap fits within the raster limits of 16384 px and 2^26 pixels.
+    // A rejected allocation still draws an empty glyph if those limits change.
+    let Some(mask) = Mask::from_path(&path, width, height) else {
+        return empty_glyph();
     };
     Glyph {
         mask,

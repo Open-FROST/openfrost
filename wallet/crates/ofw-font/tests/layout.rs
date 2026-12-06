@@ -4,10 +4,11 @@
 use ofw_font::{display_safe, ellipsize, layout_line, wrap, Font, GlyphCache, REGULAR, SEMIBOLD};
 
 const BODY: f32 = 13.0;
-/// This is the width of "Rent, December" at 13 px, recorded once from this layout. The test
-/// allows 0.01 px either way, so a lost kerning pair fails the test. CoreText gives 98.8774 px
-/// for Inter Regular at 13 px.
-const RENT_DECEMBER: f32 = 98.877;
+/// These are the widths of "Rent, December" at 13 px in Regular and SemiBold, recorded once from
+/// this layout. The test allows 0.01 px either way, so a lost kerning pair fails the test.
+/// CoreText gives 98.8774 px in Inter Regular and 100.6992 px in Inter SemiBold at 13 px.
+const RENT_DECEMBER_REGULAR: f32 = 98.877;
+const RENT_DECEMBER_SEMIBOLD: f32 = 100.699;
 const ELLIPSIS: char = '…';
 
 fn font() -> Font<'static> {
@@ -20,13 +21,20 @@ fn width(font: &Font, text: &str) -> f32 {
 
 #[test]
 fn rent_december_keeps_its_recorded_width() {
-    let line = layout_line(&font(), "Rent, December", BODY);
-    assert_eq!(line.glyphs.len(), "Rent, December".len());
-    assert!(
-        (line.width - RENT_DECEMBER).abs() <= 0.01,
-        "the line is {} px wide",
-        line.width
-    );
+    let cases = [
+        ("Regular", REGULAR, RENT_DECEMBER_REGULAR),
+        ("SemiBold", SEMIBOLD, RENT_DECEMBER_SEMIBOLD),
+    ];
+    for (name, bytes, expected) in cases {
+        let font = Font::parse(bytes).unwrap();
+        let line = layout_line(&font, "Rent, December", BODY);
+        assert_eq!(line.glyphs.len(), "Rent, December".len());
+        assert!(
+            (line.width - expected).abs() <= 0.01,
+            "{name} line is {} px wide",
+            line.width
+        );
+    }
 }
 
 #[test]

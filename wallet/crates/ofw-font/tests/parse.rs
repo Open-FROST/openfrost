@@ -7,6 +7,27 @@ use ofw_font::{display_safe, Font, GlyphCache, GlyphId, Mask, REGULAR, SEMIBOLD}
 /// pixels.
 const BIG: f32 = 200.0;
 const HALF_INK: u8 = 128;
+const INTER_GLYPHS: u16 = 2937;
+const REGULAR_KERN_SAMPLES: [(char, char, f32); 8] = [
+    ('A', 'V', -140.0),
+    ('T', 'e', -160.0),
+    ('T', 'o', -160.0),
+    ('Y', 'o', -157.0),
+    ('&', 'V', -128.0),
+    ('&', '"', -69.0),
+    ('7', '.', -256.0),
+    ('"', ',', -168.0),
+];
+const SEMIBOLD_KERN_SAMPLES: [(char, char, f32); 8] = [
+    ('A', 'V', -154.0),
+    ('T', 'e', -160.0),
+    ('T', 'o', -160.0),
+    ('Y', 'o', -202.0),
+    ('&', 'V', -128.0),
+    ('&', '"', -69.0),
+    ('7', '.', -256.0),
+    ('"', ',', -178.0),
+];
 
 fn faces() -> [Font<'static>; 2] {
     [
@@ -35,7 +56,8 @@ fn ink_runs(mask: &Mask, row: u32) -> usize {
 fn the_bundled_faces_parse() {
     for font in faces() {
         assert_eq!(font.units_per_em(), 2048);
-        assert!(font.glyph_count() > 900, "{} glyphs", font.glyph_count());
+        assert_eq!(font.glyph_count(), INTER_GLYPHS);
+        assert!(font.advance(GlyphId::NOTDEF) > 0.0);
         let metrics = font.line_metrics(13.0);
         assert!(metrics.ascent > 0.0 && metrics.descent > 0.0, "{metrics:?}");
     }
@@ -86,19 +108,11 @@ fn display_safe_gives_glyphs_for_latin_1_and_latin_extended_a() {
 #[test]
 fn kerning_matches_coretext_samples_in_both_faces() {
     let [regular, semibold] = faces();
-    let regular_samples = [
-        ('A', 'V', -140.0),
-        ('T', 'e', -160.0),
-        ('T', 'o', -160.0),
-        ('Y', 'o', -157.0),
+    let cases = [
+        (&regular, REGULAR_KERN_SAMPLES),
+        (&semibold, SEMIBOLD_KERN_SAMPLES),
     ];
-    let semibold_samples = [
-        ('A', 'V', -154.0),
-        ('T', 'e', -160.0),
-        ('T', 'o', -160.0),
-        ('Y', 'o', -202.0),
-    ];
-    for (font, samples) in [(&regular, regular_samples), (&semibold, semibold_samples)] {
+    for (font, samples) in cases {
         for (left, right, expected) in samples {
             let actual = font.kerning(font.glyph(left), font.glyph(right));
             assert_eq!(actual, expected, "{left}{right}");

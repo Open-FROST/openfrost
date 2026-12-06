@@ -14,6 +14,7 @@ const USE_MY_METRICS: u16 = 0x0200;
 const PAIR_ADJUSTMENT: u16 = 2;
 const EXTENSION: u16 = 9;
 const EXTENSION_FORMAT: u16 = 1;
+const USE_MARK_FILTERING_SET: u16 = 0x0010;
 const X_ADVANCE_ONLY: u16 = 0x0004;
 const MAX_LOOKUP_INDICES: usize = 256;
 
@@ -143,6 +144,12 @@ fn audit_pair_lookup(bytes: &[u8], lookups: usize, index: u16) -> (bool, usize) 
     let lookup = lookups + usize::from(u16_at(bytes, lookups + 2 + 2 * usize::from(index)));
     let kind = u16_at(bytes, lookup);
     assert!(matches!(kind, PAIR_ADJUSTMENT | EXTENSION));
+    let flag = u16_at(bytes, lookup + 2);
+    assert_eq!(
+        flag & !USE_MARK_FILTERING_SET,
+        0,
+        "lookup {index} flag {flag:#06x}"
+    );
     let count = usize::from(u16_at(bytes, lookup + 4));
     for i in 0..count {
         let subtable = lookup + usize::from(u16_at(bytes, lookup + 6 + 2 * i));
@@ -173,6 +180,7 @@ fn inter_gpos_kerning_fits_the_parser_limits() {
         let mut subtables = 0;
         for index in [1, 2, 3] {
             let (is_extension, count) = audit_pair_lookup(bytes, lookups, index);
+            assert_eq!(is_extension, index == 1);
             extensions += usize::from(is_extension);
             subtables += count;
         }

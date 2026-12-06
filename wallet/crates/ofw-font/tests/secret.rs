@@ -5,7 +5,7 @@
 
 use ofw_font::{
     layout_line, Font, GlyphCache, SecretGlyphCache, SecretTextError, MAX_SECRET_BYTES,
-    MAX_SECRET_PX, REGULAR,
+    MAX_SECRET_PX, REGULAR, SEMIBOLD,
 };
 use ofw_raster::{draw_mask, Canvas, Color, PixelFormat, PixelLayout, Rect, Surface};
 use ofw_secret::Secret;
@@ -34,13 +34,12 @@ fn font() -> Font<'static> {
 
 /// `plain` draws `text` on a canvas through the plain path, one glyph per character, each glyph
 /// on the whole pixel nearest its pen position.
-fn plain(text: &str) -> Canvas {
-    let font = font();
+fn plain(font: &Font, text: &str) -> Canvas {
     let mut canvas = Canvas::new(WIDTH, HEIGHT).unwrap();
     canvas.clear(PAPER);
     let mut cache = GlyphCache::new();
-    for placed in layout_line(&font, text, PX).glyphs {
-        let glyph = cache.glyph(&font, placed.id, PX);
+    for placed in layout_line(font, text, PX).glyphs {
+        let glyph = cache.glyph(font, placed.id, PX);
         let left = (X + placed.x).round() as i32 + glyph.left;
         let top = BASELINE.round() as i32 + glyph.top;
         draw_mask(&mut canvas, &glyph.mask, left, top, INK);
@@ -95,15 +94,17 @@ fn layout(stride: usize, format: PixelFormat) -> PixelLayout {
 
 #[test]
 fn secret_text_on_a_surface_matches_plain_text_on_a_canvas() {
-    let expected = plain(WORDS);
-    let font = font();
-    let cache = SecretGlyphCache::new(&font, PX).unwrap();
     let row = WIDTH as usize * 4;
-    for format in [PixelFormat::Rgba8888, PixelFormat::Bgra8888] {
-        for stride in [row, row + 1, row + 5] {
-            let layout = layout(stride, format);
-            let bytes = secret(&cache, WORDS.as_bytes(), layout);
-            assert_matches(&bytes, layout, &expected, WORDS);
+    for bytes in [REGULAR, SEMIBOLD] {
+        let font = Font::parse(bytes).unwrap();
+        let expected = plain(&font, WORDS);
+        let cache = SecretGlyphCache::new(&font, PX).unwrap();
+        for format in [PixelFormat::Rgba8888, PixelFormat::Bgra8888] {
+            for stride in [row, row + 1, row + 5] {
+                let layout = layout(stride, format);
+                let drawn = secret(&cache, WORDS.as_bytes(), layout);
+                assert_matches(&drawn, layout, &expected, WORDS);
+            }
         }
     }
 }
@@ -117,7 +118,7 @@ fn every_byte_of_the_alphabet_draws_its_own_glyph() {
     for byte in b' '..=b'~' {
         let text = char::from(byte).to_string();
         let bytes = secret(&cache, &[byte], layout);
-        assert_matches(&bytes, layout, &plain(&text), &text);
+        assert_matches(&bytes, layout, &plain(&font, &text), &text);
     }
 }
 
