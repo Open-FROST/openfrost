@@ -10,22 +10,22 @@
 //!    a clamped window around an eighth of the shorter side.
 //! 4. Scan every row for 1:1:3:1:1 finder runs, cross-check vertically and horizontally within a
 //!    per-frame pixel budget and merge up to 32 candidates.
-//! 5. Rank up to 12 candidates seen at least twice, pick up to 8 near-right triples whose module
-//!    sizes agree within 50 percent and order corners by cross product.
-//! 6. Snap the estimated dimension to `4v + 17`, search for the bottom-right alignment pattern on
-//!    version 2 and up with parallelogram fallback, build an `f64` homography and sample module
-//!    centres.
-//! 7. Decode format and version BCH words, unmask, de-interleave, run Berlekamp-Massey, Chien and
-//!    Forney error correction and parse numeric, alphanumeric and byte segments.
+//! 5. Take the top 12 candidates seen at least twice. Pick up to 8 near-right triples whose
+//!    module sizes agree within 50 percent, then order corners by cross product.
+//! 6. Snap the estimated dimension to `4v + 17`, then locate the bottom-right alignment pattern
+//!    with parallelogram fallback. Build an `f64` homography and sample module centres.
+//! 7. Decode format and version BCH words, unmask and de-interleave codewords. Correct blocks
+//!    with Berlekamp-Massey, Chien and Forney, then parse numeric, alphanumeric and byte segments.
 //! 8. Transpose the sampled grid and retry once on failure so mirrored symbols still decode.
 //! 9. Return each distinct payload once, capped at [`MAX_CODES_PER_FRAME`].
 //!
 //! # Limits
 //!
-//! [`Frame::new`] refuses zero dimensions, sides above [`MAX_FRAME_SIDE`], strides smaller than
-//! the width and buffers shorter than `stride * (height - 1) + width`. The decoder refuses
-//! non-finite transforms, out-of-frame samples, mismatched version words, uncorrectable blocks,
-//! out-of-range digit or alphanumeric groups and ECI, Kanji, structured append or FNC1 modes.
+//! [`Frame::new`] refuses zero sides, sides above [`MAX_FRAME_SIDE`], strides smaller than the
+//! width and buffers shorter than `stride * (height - 1) + width`. The decoder refuses non-finite
+//! transforms, out-of-frame samples, mismatched version words and uncorrectable blocks. It also
+//! refuses out-of-range digit or alphanumeric groups and ECI, Kanji, structured append or FNC1
+//! modes.
 
 mod align;
 mod binarize;

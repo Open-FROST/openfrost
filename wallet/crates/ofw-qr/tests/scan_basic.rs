@@ -77,3 +77,25 @@ fn reads_off_centre_in_1080p_and_4k_frames() {
     let frame_4k = Frame::new(&canvas_4k, 4_096, 2_160, 4_096).unwrap();
     assert_eq!(read(&frame_4k), vec![payload.to_vec()]);
 }
+
+#[test]
+fn reads_scale_2_edge_payloads_including_empty_and_version_40() {
+    let cases: &[(&[u8], EcLevel, u8)] = &[
+        (b"", EcLevel::L, 1),
+        (b"\x00\xFF\x01\xFE", EcLevel::H, 1),
+        (&[b'A'; 4_296], EcLevel::L, 40),
+        (&[b'a'; 2_953], EcLevel::L, 40),
+    ];
+    for &(payload, ec, expected_ver) in cases {
+        let code = QrCode::encode(payload, ec, 1).unwrap();
+        assert_eq!(code.version(), expected_ver);
+        let (side, pixels) = render_luma(&code, 2);
+        let frame = Frame::new(&pixels, side, side, side).unwrap();
+        assert_eq!(
+            read(&frame),
+            vec![payload.to_vec()],
+            "v{expected_ver} len {}",
+            payload.len()
+        );
+    }
+}

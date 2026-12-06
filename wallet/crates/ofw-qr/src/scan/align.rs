@@ -91,8 +91,8 @@ fn cross_check_align(
     Some(end as f64 - r3 as f64 - r2 as f64 * 0.5)
 }
 
-/// Checks all 25 modules of a 5x5 alignment pattern along the estimated QR grid axes so random
-/// data modules inside wide keystone windows do not masquerade as the alignment pattern.
+/// Checks all 25 modules of a 5x5 alignment pattern along the estimated QR grid axes.
+/// This stops random data modules inside wide keystone windows from matching as alignments.
 fn verify_5x5(img: &BinaryImage, pt: Point, basis: AlignBasis) -> bool {
     let mut matches = 0u8;
     for dy in -2i32..=2 {

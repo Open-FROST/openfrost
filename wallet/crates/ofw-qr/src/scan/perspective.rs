@@ -143,7 +143,7 @@ impl Perspective {
         Some(img.is_dark(pt.x as usize, pt.y as usize))
     }
 
-    /// Samples every module centre of a `dim x dim` QR grid; any out-of-frame sample fails.
+    /// Samples every module centre of a `dim x dim` QR grid, failing on any out-of-frame sample.
     pub(crate) fn sample_grid(&self, img: &BinaryImage, dim: usize) -> Option<Vec<bool>> {
         let mut grid = Vec::with_capacity(dim.checked_mul(dim)?);
         for my in 0..dim {
@@ -156,8 +156,8 @@ impl Perspective {
         Some(grid)
     }
 
-    /// Samples five points inside each module (`centre` and four inner offsets) and takes the
-    /// majority vote, suppressing isolated salt-and-pepper pixel flips at scales of 2 and up.
+    /// Samples five inner points per module and takes the majority vote.
+    /// This suppresses isolated salt-and-pepper pixel flips at scales of two pixels or larger.
     pub(crate) fn sample_grid_majority(&self, img: &BinaryImage, dim: usize) -> Option<Vec<bool>> {
         const OFFSETS: [(f64, f64); 5] = [
             (0.0, 0.0),

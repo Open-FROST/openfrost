@@ -80,3 +80,10 @@ path = "fuzz_targets/ur_decode.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "qr_scan"
+path = "fuzz_targets/qr_scan.rs"
+test = false
+doc = false
+bench = false
