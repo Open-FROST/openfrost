@@ -175,6 +175,7 @@ impl ImeState {
     }
 
     fn store_marked(&mut self, text: &str, sel_loc: usize, focus: Option<NodeId>) -> usize {
+        self.advance_epoch();
         if text.is_empty() {
             self.marked = None;
             self.composing_node = None;
@@ -194,6 +195,7 @@ impl ImeState {
         let mut out = Vec::new();
         self.flush_pending_insert(&mut out);
         if let Some(marked) = self.marked.take() {
+            self.advance_epoch();
             self.composing_node = None;
             self.handled_by_ime = true;
             out.push(Event::ImeCommit(marked));
@@ -233,6 +235,7 @@ impl ImeState {
     }
 
     fn commit_marked(&mut self, text: String) -> Vec<Event> {
+        self.advance_epoch();
         let mut out = Vec::new();
         self.flush_pending_insert(&mut out);
         self.composing_node = None;
@@ -264,6 +267,7 @@ impl ImeState {
     ) -> Vec<Event> {
         let mut out = Vec::new();
         self.flush_pending_insert(&mut out);
+        self.advance_epoch();
         self.marked = None;
         self.composing_node = None;
         self.handled_by_ime = true;

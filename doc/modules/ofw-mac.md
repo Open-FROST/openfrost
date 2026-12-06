@@ -102,9 +102,12 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `Event::Text` after a handled `Event::Key`. `ImeState::insert_text` emits nothing while focus
   rests on a `SecureTextField`.
 - An `EventBatch` stops after any dispatch that changes `App::focus_changes`, aborts the key press,
-  discards a composition or runs a nested `keyDown:`. Focus that leaves the origin and comes back
+  changes marked text or runs a nested `keyDown:`. Focus that leaves the origin and comes back
   within one dispatch therefore still ends the batch. IME batches and secure direct batches follow
   the same rule.
+- The `ImeState` epoch advances each time `ImeState` commits, replaces, overwrites or clears marked
+  text. A batch reads the epoch after its own `ImeState` step, so only a nested change stops it. A
+  nested commit during an `ImeReplace` therefore drops the stale `ImePreedit` that followed.
 - Before `begin_key_down` records the origin, `drive_ime_begin_key_down` syncs `ImeState` with the
   published snapshot. A composition that focus left behind ends first, and its owner gets an empty
   `Event::ImePreedit`.
@@ -212,12 +215,14 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   level-triggered `SecureInputState` reconciliation, Carbon `OSStatus` retries, nested reconciles,
   panic recovery, direct key routing on secure fields, the space bar under an ancestor that handles
   `Key::Space`, `ImeState` debug redaction and frame event draining.
-- `tests/event_batch.rs`, `tests/key_down_batch.rs`, `tests/key_down_sync.rs`,
-  `tests/batch_focus_return.rs`, `tests/key_down_recovery.rs` and `tests/key_down_nesting.rs`
-  verify focus-pinned `keyDown:` batches across callbacks and `sync_focus_state`, role transitions
-  to `SecureTextField`, stale compositions at the start of a key press, batches that stop when focus
-  leaves and returns, panic recovery inside a key press, nested key presses, and `Key` suppression
-  of trailing `Text`. `tests/common` holds the shared `Probe` widget and `ProbeHost`.
+- The key press tests live in `tests/event_batch.rs`, `tests/key_down_batch.rs`,
+  `tests/key_down_sync.rs`, `tests/batch_focus_return.rs`, `tests/key_down_recovery.rs`,
+  `tests/key_down_nesting.rs` and `tests/marked_text_epoch.rs`. They pin `keyDown:` batches to
+  their focus across callbacks and `sync_focus_state`. They cover role transitions to
+  `SecureTextField` and stale compositions at the start of a key press. They also cover batches
+  that stop when focus leaves and returns or when marked text changes. Further cases cover panic
+  recovery inside a key press, nested key presses and `Key` suppression of trailing `Text`.
+  `tests/common` holds the shared `Probe` widget and `ProbeHost`.
 - `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs` and `tests/ime_ranges.rs` verify
   composition ownership, preedit cancellation, Edit-menu commits, UTF-16 scalar expansion, range
   queries, hit-testing, NUL preservation and `U+F700` filtering.
