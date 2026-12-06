@@ -187,24 +187,28 @@ fn secure_focus_suppresses_text_on_command_shortcuts() {
 #[test]
 fn ime_state_debug_redacts_marked_and_pending_text() {
     let snap = focused_snapshot(Role::TextField);
-    let mut ime = ImeState::new();
-    let _ = ime.set_marked_text(
+    let mut marked_ime = ImeState::new();
+    let _ = marked_ime.set_marked_text(
         &snap,
         SECRET.into(),
         Utf16Range::new(7, 0),
         Utf16Range::NOT_FOUND,
     );
-    let dbg_marked = format!("{ime:?}");
-    let pretty_marked = format!("{ime:#?}");
+    let dbg_marked = format!("{marked_ime:?}");
     assert!(!dbg_marked.contains(SECRET));
-    assert!(!pretty_marked.contains(SECRET));
-    assert!(dbg_marked.contains(".."));
+    assert!(!format!("{marked_ime:#?}").contains(SECRET));
+    assert!(dbg_marked.contains("marked: Some(..)"));
+    assert!(dbg_marked.contains("pending_insert: None"));
 
-    ime.begin_key_down();
-    let _ = ime.insert_text(&snap, PENDING.into(), Utf16Range::NOT_FOUND);
-    let dbg_pending = format!("{ime:?}");
+    let mut pending_ime = ImeState::new();
+    pending_ime.begin_key_down();
+    let immediate = pending_ime.insert_text(&snap, PENDING.into(), Utf16Range::NOT_FOUND);
+    assert!(immediate.is_empty());
+    let dbg_pending = format!("{pending_ime:?}");
     assert!(!dbg_pending.contains(PENDING));
-    assert!(dbg_pending.contains(".."));
+    assert!(!format!("{pending_ime:#?}").contains(PENDING));
+    assert!(dbg_pending.contains("marked: None"));
+    assert!(dbg_pending.contains("pending_insert: Some(..)"));
 }
 
 #[test]

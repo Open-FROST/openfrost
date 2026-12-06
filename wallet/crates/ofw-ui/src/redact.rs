@@ -1,11 +1,12 @@
 //! This module holds the debug forms of [`Event`], [`Key`], [`A11yAction`], [`A11yValue`],
-//! [`A11yEvent`] and [`AppEffect`]. Each form prints `..` in place of typed text, because a debug
-//! line can reach a log or a panic message, and the text can be a password.
+//! [`Announcement`], [`A11yEvent`] and [`AppEffect`]. Each form redacts typed text or prints only
+//! its byte length, because a debug line can reach a log or a panic message.
 
 use std::fmt;
 
 use crate::access_action::A11yAction;
 use crate::access_id::NodeId;
+use crate::access_meta::Announcement;
 use crate::access_role::A11yValue;
 use crate::access_tree::A11yEvent;
 use crate::event::{AppEffect, Event, Key, Mods, MouseButton};
@@ -183,6 +184,16 @@ fn key_name(key: Key) -> &'static str {
         Char, Tab, Enter, Escape, Space, Left, Right, Up, Down, Home, End, PageUp, PageDown,
         Backspace, Delete, Menu, F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
     )
+}
+
+impl fmt::Debug for Announcement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt_struct(
+            f,
+            "Announcement",
+            &[("text_len", &self.text.len()), ("priority", &self.priority)],
+        )
+    }
 }
 
 impl fmt::Debug for AppEffect {

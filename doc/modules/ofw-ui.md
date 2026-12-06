@@ -46,10 +46,10 @@ and draw nothing.
 - `AppEffect` carries `Redraw`, `SetCursor`, `Clipboard`, `Announce` and `ShowMenu` instructions
   back to the platform shell, and `ShowMenu` records the opening widget's `NodeId`.
 - `redact.rs` gives `Event`, `Key`, `A11yAction`, `A11yValue`, `A11yEvent` and `AppEffect` debug
-  forms that print `..` in place of typed, pasted, replacement and clipboard text. The debug forms
-  of `TextInfo` and of a snapshot still show a plain field's text, as `to_json` does. Announcements
-  keep their text in debug output too. A widget therefore never puts typed text into an
-  announcement.
+  forms that print `..` in place of typed, pasted, replacement and clipboard text. `Announcement`'s
+  `Debug` prints `text_len` and `priority` instead of the spoken string. The debug forms of
+  `TextInfo` and of a snapshot still show a plain field's text, matching `to_json`. A secure
+  field's announcements must never contain the field's contents.
 - After a widget calls `EventCx::capture_pointer`, it gets each later move and the release in its
   own coordinates. `App` measures them from the widget's window origin at capture time, so a widget
   without an accessibility node gets the same points. A capture that starts on a press ends at the
@@ -193,15 +193,17 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
   it opens from a key.
 - **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
   It drops the nodes below the field, the nodes the field owns, and the nodes below or owned by
-  those. It also clears the field's `owns` and `active_descendant`, but keeps links such as
-  `labelled_by`. The widget keeps the typed text out of the field's name and description and out
-  of every other node. `App` can't enforce this rule, because it can't tell typed text from other
-  text. A pending text or composition event stays only while its node is a plain text node in the
-  published tree, so text typed into a shown password leaves the queue when the field turns secure
-  or leaves the tree. Edits from `Event::Paste` and `Event::ImeReplace` queue the same text events,
-  so turning a field secure scrubs pasted and replaced text too. Caret and selection events stay, because they carry only offsets. `App`
-  derives none of them for a secure field, so the widget emits its caret and selection events
-  itself. A read-only secure field still takes caret and selection moves from an assistive tool.
+  those. It also clears the field's `owns` and `active_descendant`, while keeping links such as
+  `labelled_by`. A secure node's `name` and `description` are the widget's labels. The toolkit
+  can't tell a label from a secret, so the widget contract forbids putting field contents into
+  `name`, `description`, announcements or any other node. A pending text or composition event stays
+  only while its node is a plain text node in the published tree. Text typed into a shown password
+  leaves the queue when the field turns secure or leaves the tree. Edits from `Event::Paste` and
+  `Event::ImeReplace` queue the same text events, so turning a field secure scrubs pasted and
+  replaced text too. `CaretChanged` and selection offsets for secure fields stay so assistive tools
+  can follow the caret. Those offsets reveal length, like every platform's secure field. `App`
+  derives no offset events for a secure field, so the widget emits its own caret and selection
+  events. A read-only secure field still takes caret and selection moves from an assistive tool.
   `A11ySnapshot::validate` checks only that a secure field has no `value`, `text`, children,
   `owns` or `active_descendant`. `App` also drops every `AppEffect::Clipboard` produced during an
   event or update when a `SecureTextField` held focus at the start or the end, or when an emitting

@@ -2,8 +2,8 @@
 //! keys, accessibility actions, values and events, and the effects that go back to the platform.
 
 use ofw_ui::{
-    A11yAction, A11yEvent, A11yValue, AppEffect, Cursor, Event, Key, Mods, MouseButton, NodeId,
-    Point,
+    A11yAction, A11yEvent, A11yValue, Announcement, AppEffect, Cursor, Event, Key, Mods,
+    MouseButton, NodeId, Point,
 };
 
 const SECRET: &str = "hunter2";
@@ -134,4 +134,20 @@ fn keys_events_and_effects_without_text_print_their_fields() {
     assert_eq!(format!("{:?}", AppEffect::Redraw), "Redraw");
     let cursor = AppEffect::SetCursor(Cursor::Text);
     assert_eq!(format!("{cursor:?}"), "SetCursor(Text)");
+}
+
+#[test]
+fn announcement_debug_prints_length_and_priority_without_text() {
+    let ann = Announcement::polite(SECRET);
+    let expected = format!(
+        "Announcement {{ text_len: {}, priority: Polite }}",
+        SECRET.len()
+    );
+    assert_eq!(format!("{ann:?}"), expected);
+    assert!(!format!("{ann:#?}").contains(SECRET));
+
+    let fx = AppEffect::Announce(ann.clone());
+    assert_eq!(format!("{fx:?}"), format!("Announce({expected})"));
+    let ev = A11yEvent::Announcement(ann);
+    assert_eq!(format!("{ev:?}"), format!("Announcement({expected})"));
 }

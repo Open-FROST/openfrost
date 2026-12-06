@@ -37,8 +37,8 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
 - Main-thread `AppState` lives in a `RefCell`. Callbacks drop every borrow before calling AppKit,
   so nested callbacks never alias.
 - `window.rs` builds a resizable `NSWindow` with `setContentMinSize:` sanitized through
-  `sanitize_min_window_size` to match the initial frame rule, sets `OFWWindowDelegate` and checks
-  the `BOOL` return of `makeFirstResponder:`.
+  `sanitize_min_window_size` to match the initial frame rule, sets `OFWWindowDelegate`, and calls
+  `makeFirstResponder:` through a `BOOL`-returning wrapper while discarding the returned `BOOL`.
 - Window resize and `windowDidChangeBackingProperties:` calls update `App::resize` with the logical
   view size and active `backingScaleFactor`.
 - `windowDidBecomeKey:` and `windowDidResignKey:` deliver `Event::FocusWindow` and update the
@@ -143,13 +143,13 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
   menus.
 - Only the built-in menu bar carries `MenuAction::Standard` and `MenuAction::MenuBar` actions.
 - Standard macOS actions target `NSApp` or the responder chain, while `MenuBar` items invoke
-  `onMenuBarItem:` on `OFWMenuTarget`.
+  `menuBarItemChosen:` on `OFWMenuTarget`.
 - Cut, Copy, Select All and Settings send `⌘X`, `⌘C`, `⌘A` and `⌘,` as `Event::Key`, while Edit
   Paste sends `Event::Paste` when the pasteboard holds text. Every Edit menu command commits active
   marked text first, matching `unmarkText`.
 - `translate_menu_spec` maps every caller `MenuSpec` entry in `AppEffect::ShowMenu` to
   `MenuAction::Context(id)`, never to Quit, Hide or any other `StandardAction`.
-- Choosing a context menu item invokes `onContextMenuItem:` on `OFWMenuTarget`, delivers
+- Choosing a context menu item invokes `contextMenuItemChosen:` on `OFWMenuTarget`, delivers
   `Event::MenuCommand(id)` through `App::deliver_to` to the opener recorded in
   `AppEffect::ShowMenu`, and drops the command when that opener is missing or ineligible.
 - `menu_mac.rs` disables `autoenablesItems` so `MenuSpec` enabled flags apply, checks context menu
