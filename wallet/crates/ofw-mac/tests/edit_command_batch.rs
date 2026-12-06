@@ -1,5 +1,6 @@
 //! These tests verify that an Edit command press delivers its command only after an undisturbed
 //! commit. The commit must leave focus, its secure state, the key press and the composition alone.
+//! A commit that the press refuses delivers nothing.
 
 mod common;
 
@@ -7,10 +8,10 @@ use common::host::ProbeHost;
 use common::probe::Probe;
 use ofw_mac::menu::CMD_PASTE;
 use ofw_mac::text_input::{
-    drive_ime_begin_key_down, drive_ime_finish_key_down, drive_ime_key_down,
+    drive_ime_begin_key_down, drive_ime_finish_key_down, drive_ime_insert_text, drive_ime_key_down,
     drive_ime_menu_bar_command, drive_ime_set_marked_text, Utf16Range,
 };
-use ofw_ui::{Event, Role};
+use ofw_ui::{Event, Key, Mods, Role};
 
 const CLIP: &str = "clip";
 
@@ -120,4 +121,34 @@ fn composition_that_focus_left_behind_ends_the_press_without_the_paste() {
     assert_eq!(*a.text.borrow(), "");
     assert!(!pasted(&b.events.borrow()));
     assert_eq!(host.discards, 1);
+}
+
+#[test]
+fn paste_whose_commit_an_aborted_outer_press_refuses_delivers_nothing() {
+    let (a_widget, a) = Probe::new(Role::TextField, "");
+    let mut host = ProbeHost::new(vec![a_widget], a.id);
+    // A nested press starts a composition, and a menu bar Paste runs before the outer press ends.
+    host.nested = Some(Box::new(|h: &mut ProbeHost| {
+        drive_ime_key_down(h, |h| {
+            drive_ime_begin_key_down(h);
+            mark(h, "ha");
+            drive_ime_finish_key_down(h, None);
+        });
+        drive_ime_menu_bar_command(h, CMD_PASTE, Some(CLIP.into()));
+    }));
+
+    drive_ime_key_down(&mut host, |h| {
+        drive_ime_begin_key_down(h);
+        drive_ime_insert_text(h, "x".into(), Utf16Range::new(0, 0));
+        let press = Event::Key {
+            key: Key::Char('x'),
+            mods: Mods::NONE,
+            down: true,
+        };
+        drive_ime_finish_key_down(h, Some(press));
+    });
+    assert!(!pasted(&a.events.borrow()));
+    assert_eq!(host.ime.marked_text(), Some("ha"));
+    assert_eq!(*a.preedit.borrow(), "ha");
+    assert_eq!(host.discards, 0);
 }

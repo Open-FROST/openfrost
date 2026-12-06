@@ -172,7 +172,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `menuBarItemChosen:` on `OFWMenuTarget`.
 - Cut, Copy, Select All and Settings send `⌘X`, `⌘C`, `⌘A` and `⌘,` as `Event::Key`, while Edit
   Paste sends `Event::Paste` when the pasteboard holds text. Every Edit menu command commits active
-  marked text first, matching `unmarkText`.
+  marked text first, matching `unmarkText`. A press can refuse that commit, as during an aborted
+  outer `keyDown:`. Marked text then stays, and the command delivers nothing.
 - The commit and the Edit command go out as one `EventBatch` from the focused node. A commit that
   moves focus, turns the field secure, changes marked text or runs a nested `keyDown:` stops the
   command, even when focus comes back. A composition that focus left behind ends the press, and
@@ -234,6 +235,7 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   queries, hit-testing, NUL preservation and `U+F700` filtering.
 - `tests/edit_command_batch.rs` verifies that a commit which turns the field secure, moves focus
   away and back or starts a nested composition stops the Edit command. It also covers the input
-  context discard and a stale composition at the press.
+  context discard and a stale composition at the press. A commit that an aborted outer press
+  refuses delivers no command.
 - Unit tests in `objc.rs`, `cg.rs` and `view.rs` verify `NSString` embedded NUL round-trips, panic
   catching, sRGB blitting and `acceptsFirstMouse:` returning `NO`.

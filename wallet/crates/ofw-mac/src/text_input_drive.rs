@@ -192,14 +192,19 @@ pub fn drive_ime_menu_bar_command(
 
 /// `drive_edit_command` delivers the commit of any marked text and then `command` as one batch, so
 /// a commit that changes the batch mark stops the command. A composition that focus left behind
-/// ends the press instead. The native input context drops its marked text only for the composition
-/// this press committed, and never while a newer composition is active.
+/// ends the press instead. Marked text that stays after the commit step was refused, for example
+/// during an aborted outer `keyDown:`, so the press delivers nothing. The native input context
+/// drops its marked text only for the composition this press committed, and never while a newer
+/// composition is active.
 fn drive_edit_command(host: &mut impl ImeDriverHost, command: Option<Event>) {
     if drive_ime_sync_focus(host) {
         return;
     }
     let snap = host.snapshot();
     let mut events = host.with_ime(|ime| ime.unmark_text(&snap));
+    if host.with_ime(|ime| ime.has_marked_text()) {
+        return;
+    }
     let committed = events.iter().any(|ev| matches!(ev, Event::ImeCommit(_)));
     events.extend(command);
     drive_ime_batch(host, EventBatch::new(snap.focus, events));
