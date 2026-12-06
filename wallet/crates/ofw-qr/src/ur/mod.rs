@@ -7,9 +7,9 @@
 //!
 //! # Types
 //!
-//! The codec supports three UR types. `ur:frost-envelope` carries an OpenFROST offline signing
-//! envelope. `ur:crypto-psbt` carries a Bitcoin PSBT under the version 1 registry name. `ur:psbt`
-//! carries a Bitcoin PSBT under the version 2 registry name.
+//! The codec supports three UR types. `ur:frost-envelope` carries an OpenFROST offline envelope.
+//! `ur:crypto-psbt` carries a Bitcoin PSBT under the older name, which BCR-2020-006 deprecates and
+//! readers still accept. `ur:psbt` carries a Bitcoin PSBT under the current name in BCR-2020-006.
 //!
 //! # Limits
 //!
@@ -53,7 +53,7 @@
 //! # Determinism
 //!
 //! SHA-256 hashes public `(seqNum, checksum)` bytes to seed `Xoshiro256**` for the BCR-2024-001
-//! part chooser. This deterministic seed is part of the wire format and provides no cryptographic
+//! part chooser. This deterministic seed is part of the wire format and is no source of
 //! randomness.
 
 mod bitset;
@@ -98,11 +98,12 @@ pub const MIN_FRAGMENT_LEN: usize = 10;
 /// A `UrType` identifies the payload format inside a uniform resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UrType {
-    /// An OpenFROST offline signing envelope (`ur:frost-envelope`).
+    /// An OpenFROST offline envelope (`ur:frost-envelope`).
     FrostEnvelope,
-    /// A Bitcoin PSBT under the version 1 registry name (`ur:crypto-psbt`).
+    /// A Bitcoin PSBT under the older name, which BCR-2020-006 deprecates and readers still
+    /// accept (`ur:crypto-psbt`).
     CryptoPsbt,
-    /// A Bitcoin PSBT under the version 2 registry name (`ur:psbt`).
+    /// A Bitcoin PSBT under the current name in BCR-2020-006 (`ur:psbt`).
     Psbt,
 }
 
