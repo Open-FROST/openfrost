@@ -124,26 +124,24 @@ fn unchanged_million_row_table_with_65_selected_stays_o_visible() {
 
 #[test]
 fn revision_bump_reconciles_once_and_next_unchanged_event_makes_none() {
-    let counters = Counters::new();
-    let model = CountingModel {
-        count: MILLION,
-        counters: counters.clone(),
-    };
-    let (mut app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+    let (mut app, tbl, counters) = counting_app(MILLION);
     select_65_rows(&mut app, &tbl);
 
     // Bumping the revision triggers one scan reconcile for >64 selected rows.
     counters.bump_rev();
     counters.reset();
     move_pointer(&mut app, 40.0, 80.0);
-    assert!(counters.row_key.get() >= MILLION);
+    let calls = counters.row_key.get();
+    assert!(
+        (MILLION..=MILLION + VISIBLE_CALL_BUDGET).contains(&calls),
+        "expected one scan plus visible lookups, got {calls}"
+    );
     assert_eq!(counters.row_for_key.get(), 0);
 
     // The next unchanged event and queries do not reconcile again.
     counters.reset();
     move_pointer(&mut app, 45.0, 80.0);
-    assert_eq!(counters.row_for_key.get(), 0);
-    assert!(counters.row_key.get() <= VISIBLE_CALL_BUDGET);
+    assert_o_visible(&counters);
 
     counters.reset();
     assert_eq!(tbl.borrow().selected().len(), 65);

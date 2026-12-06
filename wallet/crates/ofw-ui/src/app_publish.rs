@@ -92,16 +92,14 @@ impl App {
         origin: Point,
     ) -> (A11yResult, Vec<AppEffect>) {
         let prev_focus = self.focus.current();
-        let (mut effects, a11y_events, mut focus_request) = self.drain_root_queues();
-        translate_menu_effects(&mut effects, origin);
-        self.note_cursor_effects(&effects);
+        let (mut effects, explicit, mut focus_request) = self.drain_action_queues(origin);
         self.layout_tree();
         let next = self.build_raw_next();
         let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
         let outcome =
             self.resolve_a11y_focus(id, &action, result, &next, &order, &mut focus_request);
         let change = Change {
-            explicit: a11y_events,
+            explicit,
             focus_request,
             prev_focus: Some(prev_focus),
             ..Change::default()
@@ -112,6 +110,16 @@ impl App {
             push_redraw(&mut effects);
         }
         (outcome, effects)
+    }
+
+    fn drain_action_queues(
+        &mut self,
+        origin: Point,
+    ) -> (Vec<AppEffect>, Vec<A11yEvent>, Option<Option<NodeId>>) {
+        let (mut effects, a11y_events, focus_request) = self.drain_root_queues();
+        translate_menu_effects(&mut effects, origin);
+        self.note_cursor_effects(&effects);
+        (effects, a11y_events, focus_request)
     }
 
     fn drain_root_queues(&mut self) -> (Vec<AppEffect>, Vec<A11yEvent>, Option<Option<NodeId>>) {
