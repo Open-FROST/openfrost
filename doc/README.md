@@ -99,6 +99,8 @@ These docs are for developers who work on this repository's code.
   and lays out text, and gives the bundled font's source.
 - [modules/ofw-http.md](modules/ofw-http.md) describes the HTTP client and how it keeps Basic auth
   credentials out of plain strings.
+- [modules/ofw-qr.md](modules/ofw-qr.md) describes the shared UR codec, QR encoder and camera-frame
+  QR reader with their limits and fuzz targets.
 - [modules/ofw-secret.md](modules/ofw-secret.md) describes the wallet's buffer for secrets and its
   limits.
 - [modules/ofw-ui.md](modules/ofw-ui.md) describes the wallet's headless widget core, layout,
@@ -121,5 +123,6 @@ The vendored crates keep their upstream docs.
 - The `generic-array` crate has [CHANGELOG.md](../wallet/vendor/generic-array/CHANGELOG.md) and [README.md](../wallet/vendor/generic-array/README.md).
 - The `libc` crate has [CHANGELOG.md](../wallet/vendor/libc/CHANGELOG.md) and [README.md](../wallet/vendor/libc/README.md).
 - The `sha1` crate has [CHANGELOG.md](../wallet/vendor/sha1/CHANGELOG.md) and [README.md](../wallet/vendor/sha1/README.md).
+- The `sha2` crate has [CHANGELOG.md](../wallet/vendor/sha2/CHANGELOG.md) and [README.md](../wallet/vendor/sha2/README.md).
 - The `typenum` crate has [CHANGELOG.md](../wallet/vendor/typenum/CHANGELOG.md) and [README.md](../wallet/vendor/typenum/README.md).
 - The `version_check` crate has [README.md](../wallet/vendor/version_check/README.md).

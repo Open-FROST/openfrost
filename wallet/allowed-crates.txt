@@ -20,3 +20,7 @@ typenum 1.20.1  # generic-array's lengths, as types
 version_check 0.9.5  # generic-array's build script reads the compiler's version
 cfg-if 1.0.5  # sha1 picks its code for each target
 libc 0.2.191  # cpufeatures reads the CPU's features through the OS on aarch64
+
+# SHA-256 seeds the part chooser of the UR fountain code (BCR-2024-001) in ofw-qr. It comes from
+# RustCrypto's sha2, which is in frostsnap's closure. It brings no crate the list above lacks.
+sha2 0.10.9  # SHA-256 for the UR fountain code's part chooser in ofw-qr, RustCrypto

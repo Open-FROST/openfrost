@@ -1,0 +1,7 @@
+# The phone signer links this crate, so its maps never seed a hasher from the OS (design 21,
+# "Randomness"). BTreeMap and BTreeSet take their place.
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "seeds its hasher from the OS, outside the signer's entropy path" },
+    { path = "std::collections::HashSet", reason = "seeds its hasher from the OS, outside the signer's entropy path" },
+    { path = "std::collections::hash_map::RandomState", reason = "seeds itself from the OS, outside the signer's entropy path" },
+]

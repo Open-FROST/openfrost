@@ -32,6 +32,8 @@ cargo +nightly fuzz run --fuzz-dir . http_response -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . ws_frames -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . ws_handshake -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . font_parse -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . ur_decode -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . qr_scan -- -max_total_time=60
 ```
 
 `cargo-fuzz` writes its build files, corpora and crash artifacts into `target/`, `corpus/` and
@@ -74,3 +76,5 @@ cargo +nightly fuzz check --fuzz-dir .
 | [`ws_frames`](fuzz_targets/ws_frames.rs) | `ofw-ws` | The target feeds arbitrary bytes as server frames after a valid handshake through `ofw_ws::WebSocket`, once with default limits and once with small limits that the first five bytes choose. Each run reads messages until an error. It checks that reading never panics, stops reading once its input ends, keeps every message within the limits and never takes more than `max_frames` frames in one read. |
 | [`ws_handshake`](fuzz_targets/ws_handshake.rs) | `ofw-ws` | The target feeds arbitrary bytes as the server's reply to `ofw_ws::connect`, with the accept for the client's key in place of each `@ACCEPT@`. It then reads frames until an error or a close. It checks that a handshake succeeds only on a 101 status with the right accept and no extension or subprotocol header, that `connect` never reads past the head's blank line, and that an error quotes at most one line of the head. |
 | [`font_parse`](fuzz_targets/font_parse.rs) | `ofw-font` | The target feeds arbitrary bytes to the font parser and exercises glyph lookup, outlines, kerning, drawing and text layout for accepted fonts. |
+| [`ur_decode`](fuzz_targets/ur_decode.rs) | `ofw-qr` | The target selects one of two modes from the first byte. Mode 0 splits raw bytes on newlines into `UrDecoder` and checks completed payload bounds. Mode 1 encodes a payload of 1 to 4,096 bytes with a maximum fragment length of 10 to 255 bytes. It drops, repeats, reorders and optionally alters one byte of one part. It can also interleave parts of a second message, so the switch rule runs. It asserts every completed payload matches one of the two inputs. |
+| [`qr_scan`](fuzz_targets/qr_scan.rs) | `ofw-qr` | The target selects one of three modes from the first byte. Mode 0 builds grayscale frames up to `MAX_FRAME_SIDE` (4,096) pixels a side. Most raw inputs derive valid strides to reach QR-sized frames and downsampling. One eighth pass raw dimensions and stride so `Frame::new` refusals stay reachable. Mode 0 calls `scan::read` and checks payload count and 7,089-byte bounds. Mode 1 encodes fuzz bytes as a `QrCode`, renders at scale 2 and checks an exact round-trip. Mode 2 encodes fuzz bytes, flips up to 64 modules, renders at scale 2 and checks bounds. With zero flips, mode 2 also checks an exact round-trip. |

@@ -30,7 +30,8 @@ in place.
    on one Rust core. Android uses StrongBox for Strong assurance, or TrustZone alone for Standard
    assurance. Warn against a second Standard signer in one wallet. iPhone and iPad use the Secure
    Enclave. Review Secrets in memory before any code. Land the offline envelope (phase 8b) before
-   the phone integration. Move the QR codec (phase 8c) into `signer-qr` for every app.
+   the phone integration. The QR codec (phase 8c) now lives in `ofw-qr`, which the apps share with
+   the wallet.
 3. **PSBT-style signing.** Give every offline signer one round trip for each signature, by
    animated UR `crypto-psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
    from pre-committed nonce streams, so a signature needs no separate nonce exchange. The FROST data
