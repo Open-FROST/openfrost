@@ -137,8 +137,8 @@ impl Table {
     /// columns.
     fn column_floor_and_reserve(&self, col: usize) -> (f64, f64) {
         let configured = (self.column_min_width(col), self.later_min_width_f64(col));
-        // Earlier columns can sit below their minimums after a narrow layout. The configured
-        // minimums apply only when they fit right of this column's left edge.
+        // The configured minimums fail to fit when earlier columns sit above their minimums and
+        // push the left edge right. This column and the reserve then use `MIN_COLUMN_WIDTH`.
         if self.column_left_f64(col) + configured.0 + configured.1 <= f64::from(self.size.w) {
             return configured;
         }

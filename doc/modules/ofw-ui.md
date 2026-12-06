@@ -128,8 +128,8 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
   toolkit, and no application key uses that prefix. When a node leaves the tree, `App` emits
   `A11yEvent::Destroyed` and reserves the retired identifier until `App::release_destroyed_a11y`
   confirms bridge cleanup. Once released, a returning widget key or one of the 4096 newest released
-  model keys reclaims the same `NodeId`. An older forgotten model key gets a fresh id, while
-  reappearing cached widgets before release receive a fresh alias so retired numbers are never
+  model keys reclaims the same `NodeId`. An older forgotten model key gets a fresh id. Cached
+  widgets that reappear before release receive a fresh alias, so retired numbers are never
   published again. `NodeId::next` allocates monotonic dynamic IDs from a separate high range so
   dynamic IDs never collide with persistent map IDs. `App::id_for_key`, `EventCx::id_for_key`,
   `App::set_root` and `App::update_root` keep widget rebuilds synchronized with the identifier map.
@@ -178,11 +178,11 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
   the widget returns, or the widget replaces a newer widget that holds the key, the widget
   publishes under its own id and a rebuild through the key makes a new node. A model key both
   rebuilt through `id_for_key` and held by such a cached widget leaves one small record per alias
-  behind until the cap drops it. A widget key keeps at most one such record. When `id_for_key`
-  gives the widget key a new or reclaimed id, the record goes, and the older cached widget then
-  publishes under its own id. Keyboard handlers get their window origin from their accessibility
-  node. A widget without one gets the window origin, so it doesn't place a menu it opens from a
-  key.
+  behind. The 4096-record cap bounds these records. A widget key keeps at most one such record.
+  When `id_for_key` gives the widget key a new or reclaimed id, the record goes, and the older
+  cached widget then publishes under its own id. Keyboard handlers get their window origin from
+  their accessibility node. A widget without one gets the window origin, so it doesn't place a menu
+  it opens from a key.
 - **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
   It drops the nodes below the field, the nodes the field owns, and the nodes below or owned by
   those. It also clears the field's `owns` and `active_descendant`, but keeps links such as
@@ -237,7 +237,7 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   is selected on that row. Otherwise the toggle moves the key's selection to the row. `Table`
   caches its last reconciled revision together with live selected keys, row indices, up to 64
   selected accessibility proxy rows in row order and active and anchor references. When the
-  revision changes, the next event, layout, publish or selection query reconciles once and prunes
+  revision changes, the next event, layout, publish or selection query reconciles once. It prunes
   removed keys before a later reinsertion can match them again. Reconciling checks each stored row
   first. With up to 64 selected keys, it then makes up to 66 `row_for_key` calls, which include the
   anchor and the active row. Above 64 selected keys, one model scan finds the selected keys, the
@@ -296,26 +296,26 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   `Unsupported`, while header sorting and resizing stay active.
 - **Accessibility.** `Table::build_a11y` sanitizes the table name and publishes logical counts,
   table and header sort directions, `Cell` header links, `SetInfo`, `active_descendant` and durable
-  row ids. When two rows in the publish band share a key, `Table` keeps the higher-priority row
-  (active, then visible, then selected proxy, then margin) so every snapshot validates, and each
-  row target remembers both its published index and its key, using that row when its key still
-  matches before falling back to `row_for_key`. Header, status and row keys are model keys built
-  from the table id, and their kinds start with `ofw-ui:`. The released-record cap covers tables
-  rebuilt with new ids. Data rows avoid cell-joined names. Visible rows and the active row carry
-  full `display_safe` cell values capped at 64 KiB bytes with no spare capacity, off-screen
-  selected proxy rows carry the painted form capped at 512 characters and unselected off-screen
-  margin rows stay leaf proxies. Sanitized cell values cache by row index, row key, column and
-  detail level for the current revision, so duplicate keys never share text and an unchanged
-  publish skips re-sanitizing cells. `Table::status` or `"No rows"` for an empty model publishes a
-  named status row. When the table's size is empty or its body height is zero, the table publishes
-  only its root and header row, with no data rows and no status row. The root then offers no
-  `ScrollTo`. Root `ScrollTo`, root `ScrollToRow` and every row action return `Unsupported`, even
-  before the next publish. `Table::perform_a11y` handles `ScrollTo` (scrolling the active row into
-  view) and `ScrollToRow` (moving active and anchor to that row) on the table, `Press`, `Increment`
-  and `Decrement` on headers, and `Select`, `Toggle`, `ScrollTo`, `Press` and `ShowMenu` on rows.
-  Row `ScrollTo` moves active and anchor without changing selection, `Press` makes the row active
-  before calling `on_activate` and `ShowMenu` selects an unselected row and makes the target row
-  active, mirroring pointer right-click.
+  row ids. A model with duplicate keys breaks the `row_key` contract. The table then publishes one
+  row per key (active, then visible, then selected, then margin), so screen readers reach only that
+  row. Every snapshot still validates. Each row target remembers its published index and its key.
+  It uses that row while the key still matches, and otherwise falls back to `row_for_key`. Header,
+  status and row keys are model keys built from the table id, and their kinds start with `ofw-ui:`.
+  The released-record cap covers tables rebuilt with new ids. Data rows avoid cell-joined names.
+  Visible rows and the active row carry full `display_safe` cell values capped at 64 KiB bytes with
+  no spare capacity, off-screen selected proxy rows carry the painted form capped at 512 characters
+  and unselected off-screen margin rows stay leaf proxies. Sanitized cell values cache by row
+  index, row key, column and detail level for the current revision, so duplicate keys never share
+  text and an unchanged publish skips re-sanitizing cells. `Table::status` or `"No rows"` for an
+  empty model publishes a named status row. When the table's size is empty or its body height is
+  zero, the table publishes only its root and header row. Data rows and the status row stay out of
+  the snapshot. The root then offers no `ScrollTo`. Root `ScrollTo`, root `ScrollToRow` and every
+  row action return `Unsupported`, even before the next publish. `Table::perform_a11y` handles
+  `ScrollTo` (scrolling the active row into view) and `ScrollToRow` (moving active and anchor to
+  that row) on the table, `Press`, `Increment` and `Decrement` on headers, and `Select`, `Toggle`,
+  `ScrollTo`, `Press` and `ShowMenu` on rows. Row `ScrollTo` moves active and anchor without
+  changing selection, `Press` makes the row active before calling `on_activate` and `ShowMenu`
+  selects an unselected row and makes the target row active, mirroring pointer right-click.
 
 ## Tests
 

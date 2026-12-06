@@ -204,6 +204,13 @@ fn row_names(app: &App) -> Vec<String> {
     rows.map(|n| n.name.clone()).collect()
 }
 
+fn assert_only_header_row(app: &App) {
+    app.a11y_snapshot()
+        .validate()
+        .expect("hidden table snapshot valid");
+    assert_eq!(row_names(app), vec!["Column headers"]);
+}
+
 #[test]
 fn hidden_table_body_publishes_no_rows_and_old_row_ids_do_nothing() {
     let activated = Rc::new(RefCell::new(Vec::new()));
@@ -218,7 +225,7 @@ fn hidden_table_body_publishes_no_rows_and_old_row_ids_do_nothing() {
 
     for size in [Size::ZERO, header_only] {
         app.resize(size, 1.0);
-        assert_eq!(row_names(&app), vec!["Column headers"]);
+        assert_only_header_row(&app);
         let via_app = app.perform_a11y(old_row, A11yAction::Press, None).0;
         let direct = tbl
             .borrow_mut()
@@ -226,5 +233,23 @@ fn hidden_table_body_publishes_no_rows_and_old_row_ids_do_nothing() {
         assert_eq!(via_app, A11yResult::Unsupported);
         assert_eq!(direct, A11yResult::Unsupported);
         assert!(activated.borrow().is_empty());
+    }
+}
+
+#[test]
+fn hidden_status_and_empty_tables_publish_no_status_row() {
+    for (rows, status) in [(20, Some("Loading")), (0, None)] {
+        let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
+        let model = TestModel::generated(rows, calls, sorts);
+        let table = Table::new(sample_columns(), Box::new(model)).status(status.map(String::from));
+        let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
+        let shown = status.unwrap_or("No rows");
+        assert_eq!(row_names(&app), vec!["Column headers", shown]);
+
+        let header_only = Size::new(VIEWPORT.w, tbl.borrow().header_height());
+        for size in [Size::ZERO, header_only] {
+            app.resize(size, 1.0);
+            assert_only_header_row(&app);
+        }
     }
 }
