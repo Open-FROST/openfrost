@@ -1,7 +1,7 @@
 //! This module encodes and decodes base64 with the standard alphabet and `=` padding, as RFC 4648
 //! section 4 defines them.
 
-use std::{io, iter};
+use std::io;
 
 use ofw_secret::Secret;
 
@@ -60,7 +60,7 @@ pub fn encode(bytes: &[u8]) -> String {
     let capacity = encoded_len(bytes.len()).expect("base64 length overflows usize");
     let mut text = String::with_capacity(capacity);
     for group in bytes.chunks(GROUP_BYTES) {
-        text.extend(group_symbols(group).map(char::from));
+        encode_group(group, |symbol| text.push(char::from(symbol)));
     }
     text
 }
@@ -70,8 +70,8 @@ pub fn encode(bytes: &[u8]) -> String {
 ///
 /// Each group of four symbols passes through a [`Secret`], which is wiped before the next group
 /// and on every way out, an unwinding panic included. So the base64 of a secret leaves no copy
-/// behind in a buffer of `encode_into`. The integer built from each group of three input bytes
-/// lives in a register or on the stack for a moment, and nothing wipes the integer.
+/// behind in a buffer of `encode_into`. The word built from each group of three input bytes lives
+/// only inside the encoder's own frame, in a register or a stack slot. Nothing wipes that word.
 ///
 /// # Errors
 ///
@@ -80,26 +80,29 @@ pub fn encode_into<W: io::Write + ?Sized>(bytes: &[u8], out: &mut W) -> io::Resu
     let mut block = Secret::with_capacity(GROUP_SYMBOLS);
     for group in bytes.chunks(GROUP_BYTES) {
         block.clear();
-        for symbol in group_symbols(group) {
-            block.push(symbol).map_err(io::Error::other)?;
-        }
+        let mut pushed = Ok(());
+        encode_group(group, |symbol| {
+            pushed = pushed.and_then(|()| block.push(symbol));
+        });
+        pushed.map_err(io::Error::other)?;
         out.write_all(block.as_bytes())?;
     }
     Ok(())
 }
 
-/// This gives the four base64 symbols of one group of one to three bytes, padded with `=`. The
-/// symbols come one at a time, so no array of them is built.
-fn group_symbols(group: &[u8]) -> impl Iterator<Item = u8> {
+/// This emits four base64 symbols for one group of one to three bytes, including any `=` padding.
+/// Passing each symbol to a callback keeps the joined word out of the caller's return object.
+#[inline]
+fn encode_group(group: &[u8], mut emit: impl FnMut(u8)) {
     let symbols = (group.len() * BYTE_BITS).div_ceil(SYMBOL_BITS);
     let spare = symbols * SYMBOL_BITS - group.len() * BYTE_BITS;
     let bits = join(group.iter().copied(), BYTE_BITS) << spare;
-    let symbol =
-        move |index: usize| ALPHABET[((bits >> (index * SYMBOL_BITS)) & SYMBOL_MASK) as usize];
-    (0..symbols)
-        .rev()
-        .map(symbol)
-        .chain(iter::repeat_n(PAD, GROUP_SYMBOLS - symbols))
+    for index in (0..symbols).rev() {
+        emit(ALPHABET[((bits >> (index * SYMBOL_BITS)) & SYMBOL_MASK) as usize]);
+    }
+    for _ in symbols..GROUP_SYMBOLS {
+        emit(PAD);
+    }
 }
 
 /// `decode` reads base64 with the standard alphabet and `=` padding, and refuses any other form.
