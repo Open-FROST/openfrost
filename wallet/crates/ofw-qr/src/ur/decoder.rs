@@ -127,8 +127,8 @@ impl UrDecoder {
     /// distinct parts arrive without an active part, the decoder switches messages. The parts that
     /// count toward a switch are dropped before the eighth part starts the new message. The new
     /// message then completes from the parts that follow, which a looping animation repeats. A
-    /// valid single-part UR or `1-1` single-fragment multipart completes immediately and leaves
-    /// any active scan untouched.
+    /// valid single-part UR, or a valid multipart part whose `seqLen` is 1 such as `1-1`, completes
+    /// immediately and leaves any active scan untouched.
     pub fn receive(&mut self, part: &[u8]) -> Result<Received, UrError> {
         self.receive_inner(part, false)
     }
@@ -181,8 +181,8 @@ impl UrDecoder {
         body: &[u8],
     ) -> Result<Received, UrError> {
         let (part, meta) = parse_multipart_body(seq_bytes, body)?;
-        // A valid 1-1 multipart holds a complete message, so validate and return it like a
-        // single-part UR without disturbing any active multipart scan.
+        // With seqLen 1, every part (1-1, 2-1 and so on) holds the one fragment of a complete
+        // message, so validate and return it like a single-part UR without disturbing any scan.
         if meta.seq_len == 1 {
             let payload = validate_single_fragment(&part, meta)?;
             return Ok(Received::Complete(UrMessage {

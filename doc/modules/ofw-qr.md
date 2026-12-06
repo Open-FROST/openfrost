@@ -77,8 +77,9 @@ fountain-coded multipart streams (BCR-2024-001).
   static parts never trigger a switch. Any active part clears the pending switch. The earlier
   foreign parts that counted toward a switch are dropped, while the eighth distinct part starts the
   new scan. The new message then completes from the parts that follow, which a looping animation
-  repeats. A valid single-part UR or `1-1` single-fragment multipart completes immediately and
-  leaves any active scan untouched. Multipart completion, any reassembly failure or a call to
+  repeats. A valid single-part UR, or a valid multipart part whose `seqLen` is 1 such as `1-1`,
+  completes immediately and leaves any active scan untouched. Multipart completion, any reassembly
+  failure or a call to
   `UrDecoder::reset` clears the decoder for the following scan. Repeating the previous `seqNum`
   returns current progress without running the part chooser.
 - **Memory and mixed-part store (`fountain_decoder.rs`).** The peeling decoder holds solved
@@ -172,8 +173,9 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    checks, V/H cross-checks and a 5x5 grid-axis template check matching at least 20 of 25 modules.
    Alignment searches in one `scan::read` call share a budget of 2,000,000 pixel reads. Each
    window row and each candidate hit draws on that budget before any read. Once the budget runs
-   out, later triples use the parallelogram corner. `Perspective::quad_to_quad` builds one 3x3 `f64` homography and falls back to a parallelogram
-   corner when alignment misses or fails. It refuses singular (`|det| < 1e-12`) or non-finite
+   out, later triples use the parallelogram corner. `Perspective::quad_to_quad` builds one 3x3
+   `f64` homography and falls back to a parallelogram corner when alignment misses or fails. It
+   refuses singular (`|det| < 1e-12`) or non-finite
    transforms and any out-of-frame sample. Before sampling a full grid, the reader checks the 30
    format modules in both orientations. For versions 7 and up, it also checks the 36 version
    modules. It skips full-grid sampling when neither orientation decodes. Across both scan passes,
@@ -192,8 +194,9 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    first. It then retries each failed triple with a 5-point inner majority sample when the module
    size is `1.8` pixels or larger. This order lets a clean code decode before damaged codes spend
    the budget on retries. A retry stops at its first out-of-frame sample. The reader decodes each
-   orientation whose header pre-check passed, transposing the grid for mirrored frames. When the primary pass finds nothing on a dark frame and budget remains, `scan::read`
-   runs one 3x3 despeckle pass (`sum >= 5`) and rescans. Output deduplicates payloads and caps
+   orientation whose header pre-check passed, transposing the grid for mirrored frames. When the
+   primary pass finds nothing on a dark frame and budget remains, `scan::read` runs one 3x3
+   despeckle pass (`sum >= 5`) and rescans. Output deduplicates payloads and caps
    results at `MAX_CODES_PER_FRAME` (4).
 
 ## Limits
@@ -244,6 +247,11 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   shapes that outrank a code's own finders fill the pool, and the code then fails to read. Shapes
   with more hits or larger modules outrank smaller ones, so 48 of them can hide a code at any
   scale. A hostile screen gains nothing from this beyond omitting the code.
+- **Forged parts of the active message.** A part can copy the active message's type, `seqLen`,
+  message length, checksum and fragment length but carry other bytes. The decoder then counts it as
+  an active part. The message checksum fails only once every fragment resolves, and that failure
+  clears the scan. A screen that shows the active animation can wipe the scan this way. UR parts
+  carry no authentication, and `bc-ur` behaves the same way.
 - **Damaged codes.** A damaged code with valid format words spends points on its grids before
   Reed-Solomon correction fails. About 15 damaged version-40 codes in one frame use up the point
   budget, and a later clean code in that frame then fails to read. The despeckle pass also needs

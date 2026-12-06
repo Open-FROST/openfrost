@@ -45,9 +45,9 @@
 //! of a few static parts never trigger a switch. Any active part clears the pending switch. The
 //! earlier foreign parts that counted toward a switch are dropped, while the eighth distinct part
 //! starts the new scan. The new message then completes from the parts that follow, which a looping
-//! animation repeats. A valid single-part UR or `1-1` single-fragment multipart completes
-//! immediately and leaves any active scan untouched. Multipart completion or reassembly failure
-//! resets the decoder for the following scan.
+//! animation repeats. A valid single-part UR, or a valid multipart part whose `seqLen` is 1,
+//! completes immediately and leaves any active scan untouched. Multipart completion or reassembly
+//! failure resets the decoder for the following scan.
 //!
 //! # Bounds
 //!
@@ -238,7 +238,7 @@ pub enum Received {
     /// The multipart decoder needs more parts to finish the active message.
     Partial(Progress),
     /// The decoder finished a message. Multipart completion resets the active multipart state,
-    /// while single-part and `1-1` completions leave any active scan untouched.
+    /// while single-part and `seqLen` 1 completions leave any active scan untouched.
     Complete(UrMessage),
 }
 
