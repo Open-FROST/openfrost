@@ -2,9 +2,29 @@
 
 use std::cmp::Ordering;
 
-use super::finder::FinderCandidate;
+/// One merged finder-pattern centre candidate.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FinderCandidate {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) mod_x: f64,
+    pub(crate) mod_y: f64,
+    pub(crate) module_size: f64,
+    pub(crate) count: usize,
+    /// True once any merged hit passed both diagonal checks.
+    pub(crate) diag_ok: bool,
+}
 
-/// Maximum distinct finder candidates retained per frame.
+/// One cross-checked finder hit, before the store merges it into a candidate.
+pub(crate) struct Hit {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) mod_x: f64,
+    pub(crate) mod_y: f64,
+    pub(crate) diag_ok: bool,
+}
+
+/// Maximum distinct finder candidates retained per scan pass.
 pub(crate) const MAX_FINDER_CANDIDATES: usize = 256;
 
 const MAX_ACTIVE_CANDIDATES: usize = 128;
@@ -14,11 +34,14 @@ const EMPTY_SLOT: u16 = u16::MAX;
 
 /// Compares two finder candidates from strongest to weakest.
 ///
-/// Ties break by Chebyshev distance `max(x, y)` so all three corners of an upright or rotated
-/// symbol stay grouped. Top corners then cannot crowd out bottom-left corners.
+/// A candidate that passed the diagonal checks ranks above one that passed only the horizontal
+/// and vertical checks. Then more hits and a larger module size rank higher. Ties break by
+/// Chebyshev distance `max(x, y)` so all three corners of an upright or rotated symbol stay
+/// grouped. Top corners then cannot crowd out bottom-left corners.
 pub(crate) fn compare_candidates(a: &FinderCandidate, b: &FinderCandidate) -> Ordering {
-    b.count
-        .cmp(&a.count)
+    b.diag_ok
+        .cmp(&a.diag_ok)
+        .then_with(|| b.count.cmp(&a.count))
         .then_with(|| b.module_size.total_cmp(&a.module_size))
         .then_with(|| a.x.max(a.y).total_cmp(&b.x.max(b.y)))
         .then_with(|| a.y.total_cmp(&b.y))
@@ -31,14 +54,15 @@ fn candidates_match(cand: &FinderCandidate, cx: f64, cy: f64, est_mod: f64) -> b
     (cx - cand.x).abs() <= tol && (cy - cand.y).abs() <= tol && mod_ok
 }
 
-fn merge_into(cand: &mut FinderCandidate, cx: f64, cy: f64, mod_x: f64, mod_y: f64) {
+fn merge_into(cand: &mut FinderCandidate, hit: &Hit) {
     let n = cand.count as f64;
-    cand.x = (cand.x * n + cx) / (n + 1.0);
-    cand.y = (cand.y * n + cy) / (n + 1.0);
-    cand.mod_x = (cand.mod_x * n + mod_x) / (n + 1.0);
-    cand.mod_y = (cand.mod_y * n + mod_y) / (n + 1.0);
+    cand.x = (cand.x * n + hit.x) / (n + 1.0);
+    cand.y = (cand.y * n + hit.y) / (n + 1.0);
+    cand.mod_x = (cand.mod_x * n + hit.mod_x) / (n + 1.0);
+    cand.mod_y = (cand.mod_y * n + hit.mod_y) / (n + 1.0);
     cand.module_size = 0.5 * (cand.mod_x + cand.mod_y);
     cand.count += 1;
+    cand.diag_ok |= hit.diag_ok;
 }
 
 fn is_stale(cand: &FinderCandidate, current_y: usize) -> bool {
@@ -67,14 +91,14 @@ impl FinderStore {
         }
     }
 
-    pub(crate) fn push(&mut self, cx: f64, cy: f64, mod_x: f64, mod_y: f64, current_y: usize) {
-        let est_mod = 0.5 * (mod_x + mod_y);
-        if !cx.is_finite() || !cy.is_finite() || !est_mod.is_finite() || est_mod <= 0.0 {
+    pub(crate) fn push(&mut self, hit: &Hit, current_y: usize) {
+        let est_mod = 0.5 * (hit.mod_x + hit.mod_y);
+        if !hit.x.is_finite() || !hit.y.is_finite() || !est_mod.is_finite() || est_mod <= 0.0 {
             return;
         }
-        if let Some(idx) = self.find_match(cx, cy, est_mod) {
+        if let Some(idx) = self.find_match(hit.x, hit.y, est_mod) {
             if let Some(cand) = self.active.get_mut(idx) {
-                merge_into(cand, cx, cy, mod_x, mod_y);
+                merge_into(cand, hit);
             }
             return;
         }
@@ -85,12 +109,13 @@ impl FinderStore {
             self.evict_weakest_active();
         }
         self.insert_active(FinderCandidate {
-            x: cx,
-            y: cy,
-            mod_x,
-            mod_y,
+            x: hit.x,
+            y: hit.y,
+            mod_x: hit.mod_x,
+            mod_y: hit.mod_y,
             module_size: est_mod,
             count: 1,
+            diag_ok: hit.diag_ok,
         });
     }
 

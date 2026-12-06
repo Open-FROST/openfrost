@@ -1,7 +1,7 @@
 //! Finder triple selection, corner ordering and rotation-corrected QR version estimation.
 
-use super::finder::FinderCandidate;
 use super::finder_store::compare_candidates;
+use super::finder_store::FinderCandidate;
 use super::perspective::Point;
 
 const MIN_CANDIDATE_COUNT: usize = 2;

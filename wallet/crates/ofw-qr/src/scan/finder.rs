@@ -4,7 +4,7 @@
 use std::cell::Cell;
 
 use super::binarize::BinaryImage;
-use super::finder_store::FinderStore;
+use super::finder_store::{FinderCandidate, FinderStore, Hit};
 
 #[cfg(test)]
 pub(crate) use super::finder_store::MAX_FINDER_CANDIDATES;
@@ -17,24 +17,14 @@ const CROSS_CHECK_BUDGET_FACTOR: usize = 2;
 const MIN_CROSS_CHECK_BUDGET: usize = 4_096;
 const RETIRE_INTERVAL: usize = 8;
 // At small module sizes, a sqrt(2)-pixel diagonal step can skip across a 1-module ring on a
-// rotated finder, so require diagonal cross-checks only once H/V span reaches two pixels/module.
+// rotated finder. Below two pixels a module, a failed diagonal check only lowers a hit's rank, so
+// small rotated finders still read while shapes that pass every check outrank look-alikes.
 const MIN_DIAG_HV_SPAN: usize = 14;
 
 #[cfg(test)]
 thread_local! {
     static LAST_CROSS_CHECK_PIXELS: Cell<usize> = const { Cell::new(0) };
     static LAST_BUDGET_HIT: Cell<bool> = const { Cell::new(false) };
-}
-
-/// One merged finder-pattern centre candidate.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct FinderCandidate {
-    pub(crate) x: f64,
-    pub(crate) y: f64,
-    pub(crate) mod_x: f64,
-    pub(crate) mod_y: f64,
-    pub(crate) module_size: f64,
-    pub(crate) count: usize,
 }
 
 struct Budget {
@@ -201,7 +191,7 @@ fn refine_hit(
     y: usize,
     runs: &[usize; 5],
     budget: &mut Budget,
-) -> Option<(f64, f64, f64, f64)> {
+) -> Option<Hit> {
     let h_total: usize = runs.iter().sum();
     let cx_int = to_index(cx_est, img.width)?;
     let max_c = runs[2].saturating_mul(2).max(2);
@@ -210,13 +200,18 @@ fn refine_hit(
     let (cx, h2_tot) = cross_check_axis(img, cx_int, cy_int, 1, 0, max_c, v_tot, budget)?;
     let cx2_int = to_index(cx, img.width)?;
     let hv_avg = (h2_tot + v_tot) / 2;
-    if hv_avg >= MIN_DIAG_HV_SPAN
-        && (!cross_check_diag(img, cx2_int, cy_int, 1, 1, hv_avg, budget)
-            || !cross_check_diag(img, cx2_int, cy_int, 1, -1, hv_avg, budget))
-    {
+    let diag_ok = cross_check_diag(img, cx2_int, cy_int, 1, 1, hv_avg, budget)
+        && cross_check_diag(img, cx2_int, cy_int, 1, -1, hv_avg, budget);
+    if !diag_ok && hv_avg >= MIN_DIAG_HV_SPAN {
         return None;
     }
-    Some((cx, cy, h2_tot as f64 / 7.0, v_tot as f64 / 7.0))
+    Some(Hit {
+        x: cx,
+        y: cy,
+        mod_x: h2_tot as f64 / 7.0,
+        mod_y: v_tot as f64 / 7.0,
+        diag_ok,
+    })
 }
 
 fn check_hit(
@@ -228,8 +223,8 @@ fn check_hit(
     budget: &mut Budget,
 ) {
     let cx_est = centre_from_end(end_x, runs);
-    if let Some((cx, cy, mod_x, mod_y)) = refine_hit(img, cx_est, y, runs, budget) {
-        store.push(cx, cy, mod_x, mod_y, y);
+    if let Some(hit) = refine_hit(img, cx_est, y, runs, budget) {
+        store.push(&hit, y);
     }
 }
 

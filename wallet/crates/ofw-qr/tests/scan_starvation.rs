@@ -139,6 +139,35 @@ fn reads_row_of_five_and_six_codes_up_to_cap() {
     }
 }
 
+/// A 7x7 shape whose horizontal and vertical runs read 1:1:3:1:1 but whose corners are open, so
+/// a diagonal through its centre never meets an outer ring.
+const OPEN_CORNER_DECOY: [&[u8; 7]; 7] = [
+    b"..###..", b".......", b"#.###.#", b"#.###.#", b"#.###.#", b".......", b"..###..",
+];
+
+#[test]
+fn reads_scale_1_code_beside_open_corner_decoys() {
+    // 48 decoys fill the 48-candidate pool unless the reader ranks shapes that pass the diagonal
+    // checks above shapes that pass only the horizontal and vertical checks.
+    let side = 140usize;
+    let mut canvas = vec![255u8; side * side];
+    for i in 0..48usize {
+        let (ox, oy) = (4 + 12 * (i % 8), 4 + 12 * (i / 8));
+        for (dy, row) in OPEN_CORNER_DECOY.iter().enumerate() {
+            for (dx, &cell) in row.iter().enumerate() {
+                if cell == b'#' {
+                    canvas[(oy + dy) * side + ox + dx] = 0;
+                }
+            }
+        }
+    }
+    let code = QrCode::encode(b"HELLO", EcLevel::H, 1).unwrap();
+    let (qr_side, qr) = render_luma(&code, 1);
+    blit_square(&mut canvas, side, 100, 100, qr_side, &qr);
+    let frame = Frame::new(&canvas, side, side, side).unwrap();
+    assert_eq!(read(&frame), vec![b"HELLO".to_vec()]);
+}
+
 #[test]
 fn reads_real_code_below_decoy_flood_and_stays_bounded() {
     let (width, height) = (1_280usize, 720usize);

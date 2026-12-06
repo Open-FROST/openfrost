@@ -8,9 +8,10 @@
 //!    bounded working image.
 //! 3. Binarize with an adaptive local-mean threshold computed from an integer integral image over
 //!    a clamped window around an eighth of the shorter side.
-//! 4. Scan every row for 1:1:3:1:1 finder runs and cross-check vertically and horizontally. Add
-//!    both diagonal checks once the H/V span reaches 14 pixels. Retain up to 256 strongest
-//!    candidates per pass inside a per-pass pixel budget via a 128-entry active band.
+//! 4. Scan every row for 1:1:3:1:1 finder runs and cross-check vertically, horizontally and along
+//!    both diagonals. From an H/V span of 14 pixels, a failed diagonal check drops the hit. Below
+//!    that span, the hit stays but ranks lower. Retain up to 256 strongest candidates per pass
+//!    inside a per-pass pixel budget via a 128-entry active band.
 //! 5. Take the top 48 candidates seen at least twice per pass. Pick up to 48 near-right triples
 //!    whose module sizes agree within 50 percent and try at most 24 per pass. Order corners by
 //!    cross product.

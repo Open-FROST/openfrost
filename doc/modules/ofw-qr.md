@@ -147,13 +147,16 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    dark pixels.
 4. **Finder search (`finder.rs`, `finder_store.rs`).** Every row scans for 1:1:3:1:1 runs spanning
    at least 7 pixels. Hits cross-check vertically and horizontally under a per-pass budget of
-   `max(width * height * 2, 4,096)` pixels. Once the average H/V span reaches 14 pixels, hits also
-   cross-check both diagonals with a 1-pixel quantization floor. Active candidates merge inside an
-   x-bucketed band and retire once scan rows pass below each centre. The store keeps up to 256
-   strongest candidates by replacing weaker entries once full.
+   `max(width * height * 2, 4,096)` pixels. Hits also cross-check both diagonals with a 1-pixel
+   quantization floor. Once the average H/V span reaches 14 pixels, a hit that fails a diagonal
+   check is dropped. Below 14 pixels, a diagonal step can skip a thin ring on a rotated finder, so
+   such a hit stays but ranks lower. Active candidates merge inside an x-bucketed band and retire
+   once scan rows pass below each centre. The store keeps up to 256 strongest candidates by
+   replacing weaker entries once full.
 5. **Triples and version (`triples.rs`).** The reader keeps the top 48 candidates seen at least
-   twice. Equal-strength ties break by Chebyshev distance `max(x, y)` so top and bottom-left
-   corners stay grouped. It filters compatible pairs, tests triples and keeps the best 48
+   twice. Candidates that passed the diagonal checks rank first. More hits and larger modules rank
+   next. Ties break by Chebyshev distance `max(x, y)` so top and bottom-left corners stay grouped.
+   The reader filters compatible pairs, tests triples and keeps the best 48
    near-right triples. It refuses module-size or leg ratios above `1.5` and `|cos(angle)| > 0.45`.
    It also refuses cross-product area below `1e-6` and dimension estimates outside `17.0..=185.0`.
    It orders top-left, top-right and bottom-left corners and estimates projective module size along
@@ -231,6 +234,10 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   With 128 or more finder-like shapes alive in one band of rows, later hits can evict a real
   finder before its count reaches 2. A QR code in those rows then fails to read. A hostile screen
   can hide a code this way, much like omitting the code completely.
+- **Candidate pool cap.** Triple selection takes only the 48 strongest candidates. Real finder
+  shapes that outrank a code's own finders fill the pool, and the code then fails to read. Shapes
+  with more hits or larger modules outrank smaller ones, so 48 of them can hide a code at any
+  scale. A hostile screen gains nothing from this beyond omitting the code.
 - **No wiping or randomness.** The crate holds no secret and wipes no buffers. Callers never place
   backup words or private keys into QR codes.
 
