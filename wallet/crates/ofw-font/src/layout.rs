@@ -13,7 +13,7 @@
 use crate::parse::{Font, GlyphId};
 
 const ELLIPSIS: char = '…';
-/// Above this size every glyph exceeds the glyph cache's 2048 px side cap, so nothing draws.
+/// This size is eight times the glyph cache's 2048 px side cap, far beyond any text on a screen.
 /// With at most 65,535 units per glyph at 16 units per em, positions stay finite for any text
 /// that fits in memory.
 const MAX_LAYOUT_PX: f32 = 16384.0;
