@@ -1,0 +1,137 @@
+//! Unit tests verifying header pre-checks and per-call full-grid and sample-point budgets.
+
+use super::perspective::{MAX_FULL_GRIDS_PER_READ, MAX_SAMPLE_POINTS_PER_READ};
+use super::{read, Frame, LAST_FULL_GRIDS, LAST_READ_BUDGET_HIT, LAST_SAMPLE_POINTS};
+use crate::qr::{EcLevel, QrCode, QUIET_ZONE};
+use std::cell::Cell;
+
+fn draw_finder(buf: &mut [u8], width: usize, ox: usize, oy: usize, scale: usize) {
+    for r in 0..7usize {
+        for c in 0..7usize {
+            if r.abs_diff(3).max(c.abs_diff(3)) == 2 {
+                continue;
+            }
+            for dy in 0..scale {
+                let row = (oy + r * scale + dy) * width + ox + c * scale;
+                buf[row..row + scale].fill(0);
+            }
+        }
+    }
+}
+
+fn draw_alignment(buf: &mut [u8], width: usize, ox: usize, oy: usize, scale: usize) {
+    for r in 0..5usize {
+        for c in 0..5usize {
+            if r.abs_diff(2).max(c.abs_diff(2)) == 1 {
+                continue;
+            }
+            for dy in 0..scale {
+                let row = (oy + r * scale + dy) * width + ox + c * scale;
+                buf[row..row + scale].fill(0);
+            }
+        }
+    }
+}
+
+fn render_corrupted_qr(code: &QrCode, scale: usize) -> (usize, Vec<u8>) {
+    let side = (code.size() + 2 * QUIET_ZONE) * scale;
+    let mut buf = vec![255u8; side * side];
+    for my in 0..code.size() {
+        for mx in 0..code.size() {
+            let mut dark = code.is_dark(mx, my);
+            // Flip data modules while preserving finders, alignment, format and version modules
+            // so header pre-checks pass and Reed-Solomon decoding fails.
+            let in_corrupt_box = if code.size() == 21 {
+                mx >= 9 && my >= 9
+            } else {
+                mx >= 9 && my >= 9 && mx + 9 < code.size() && my + 9 < code.size()
+            };
+            if in_corrupt_box {
+                dark = !dark;
+            }
+            if dark {
+                let (x0, y0) = ((mx + QUIET_ZONE) * scale, (my + QUIET_ZONE) * scale);
+                for dy in 0..scale {
+                    let row = (y0 + dy) * side + x0;
+                    buf[row..row + scale].fill(0);
+                }
+            }
+        }
+    }
+    (side, buf)
+}
+
+fn blit(canvas: &mut [u8], width: usize, ox: usize, oy: usize, side: usize, src: &[u8]) {
+    for y in 0..side {
+        let dst = (oy + y) * width + ox;
+        canvas[dst..dst + side].copy_from_slice(&src[y * side..(y + 1) * side]);
+    }
+}
+
+#[test]
+fn header_precheck_skips_full_grids_on_decoy_frames() {
+    let side = 640usize;
+    let mut carbon = vec![255u8; side * side];
+    for d in [-24isize, 0, 24] {
+        draw_finder(&mut carbon, side, 40, (40 + d) as usize, 3);
+        draw_finder(&mut carbon, side, 544, (40 + d) as usize, 3);
+        draw_finder(&mut carbon, side, (40 + d) as usize, 544, 3);
+    }
+    draw_alignment(&mut carbon, side, 535, 535, 3);
+    let frame = Frame::new(&carbon, side, side, side).unwrap();
+    assert!(read(&frame).is_empty());
+    assert_eq!(LAST_FULL_GRIDS.with(Cell::get), 0);
+    assert!(LAST_SAMPLE_POINTS.with(Cell::get) < 100_000);
+
+    let xside = 1_100usize;
+    let mut codex = vec![255u8; xside * xside];
+    for y in [20usize, 360, 700, 1_040] {
+        for x in [20usize, 360, 700, 1_040] {
+            draw_finder(&mut codex, xside, x, y, 2);
+        }
+    }
+    let frame = Frame::new(&codex, xside, xside, xside).unwrap();
+    assert!(read(&frame).is_empty());
+    assert_eq!(LAST_FULL_GRIDS.with(Cell::get), 0);
+    assert!(LAST_SAMPLE_POINTS.with(Cell::get) < 100_000);
+}
+
+#[test]
+fn full_grid_budget_stops_corrupted_valid_header_codes() {
+    let code = QrCode::encode(b"BUDGET-V1", EcLevel::L, 1).unwrap();
+    let (tile, qr) = render_corrupted_qr(&code, 2);
+    let (cols, rows) = (5usize, 2usize);
+    let (width, height) = (cols * tile + 16, rows * tile + 16);
+    let mut canvas = vec![255u8; width * height];
+    for r in 0..rows {
+        for c in 0..cols {
+            blit(&mut canvas, width, 8 + c * tile, 8 + r * tile, tile, &qr);
+        }
+    }
+    let frame = Frame::new(&canvas, width, height, width).unwrap();
+    assert!(read(&frame).is_empty());
+    assert!(LAST_READ_BUDGET_HIT.with(Cell::get));
+    assert_eq!(LAST_FULL_GRIDS.with(Cell::get), MAX_FULL_GRIDS_PER_READ);
+}
+
+#[test]
+fn sample_point_budget_stops_corrupted_v40_codes() {
+    let payload = vec![0x5Au8; 2_000];
+    let code = QrCode::encode(&payload, EcLevel::L, 40).unwrap();
+    let (tile, qr) = render_corrupted_qr(&code, 2);
+    let side = tile * 2 + 16;
+    let mut canvas = vec![255u8; side * side];
+    for r in 0..2usize {
+        for c in 0..2usize {
+            blit(&mut canvas, side, 8 + c * tile, 8 + r * tile, tile, &qr);
+        }
+    }
+    let frame = Frame::new(&canvas, side, side, side).unwrap();
+    assert!(read(&frame).is_empty());
+    assert!(LAST_READ_BUDGET_HIT.with(Cell::get));
+    assert_eq!(
+        LAST_SAMPLE_POINTS.with(Cell::get),
+        MAX_SAMPLE_POINTS_PER_READ
+    );
+    assert!(LAST_FULL_GRIDS.with(Cell::get) < MAX_FULL_GRIDS_PER_READ);
+}

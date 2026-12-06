@@ -147,17 +147,21 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    near-right triples. It refuses module-size ratios above `1.5`, leg ratios above `1.5`,
    `|cos(angle)| > 0.45`, cross-product area below `1e-6` and dimension estimates outside
    `17.0..=185.0`. It orders top-left, top-right and bottom-left corners and estimates projective
-   module size along each leg. Decoding tries at most 24 triples and removes a decoded triple's
-   three finders from the pool so consumed corners never block later codes. Each estimate snaps to
-   `4v + 17` (`v` in `1..=40`). When the float estimate sits over `0.2` from an integer, the
-   reader also checks the neighbor version.
+   module size along each leg. Decoding tries at most 24 triples per pass and removes a decoded
+   triple's three finders from the pool so consumed corners never block later codes. Each estimate
+   snaps to `4v + 17` (`v` in `1..=40`). When the float estimate sits over `0.2` from an integer,
+   the reader also checks the neighbor version.
 6. **Alignment and sampling (`align.rs`, `perspective.rs`, `mod.rs`).** For versions 2 through 40,
    the reader searches windows around the predicted bottom-right alignment at radii `3`, `7` and
    `14` modules, clamped to `4..=128` pixels. Alignment hits pass 1:1:1 bordered run checks, V/H
    cross-checks and a 5x5 grid-axis template check matching at least 20 of 25 modules.
    `Perspective::quad_to_quad` builds one 3x3 `f64` homography and falls back to a parallelogram
    corner when alignment misses or fails. It refuses singular (`|det| < 1e-12`) or non-finite
-   transforms and any out-of-frame sample.
+   transforms and any out-of-frame sample. Before sampling a full grid, the reader checks the 30
+   format modules in both orientations. For versions 7 and up, it also checks the 36 version
+   modules. It skips full-grid sampling when neither orientation decodes. Across both scan passes,
+   one `scan::read` call caps sampling at 24 full grids and 1,000,000 projected points. Once either
+   cap runs out, `scan::read` returns every payload already decoded.
 7. **Grid decoding (`grid_decode.rs`, `rs_decode.rs`, `parse.rs`).** Format BCH(15, 5) and version
    BCH(18, 6) words decode across both copies within Hamming distance 3, refusing distance ties and
    version mismatches. Unmasked codewords de-interleave into blocks. Berlekamp-Massey, Chien search
@@ -190,8 +194,9 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 | `scan::MAX_FRAME_SIDE` | 4,096 pixels | This cap bounds input frame width and height before downsampling. |
 | Scan working image | 1,920 side, 2,073,600 px | This cap bounds per-frame work, memory and `u32` integral sums. |
 | Binarize half-window | 4 to 120 pixels | This clamp adapts to lighting gradients without extreme window sizes. |
-| Finder cross-check budget | `max(2 * w * h, 4,096)` px | This budget stops striped hostile frames from consuming unbounded time. |
-| Finder, pool and triple caps | 256, 48 (`count >= 2`), 48 / 24 | These caps bound candidate storage, triple pairing and per-frame decode attempts. |
+| Finder cross-check budget | `max(2 * w * h, 4,096)` px / pass | This per-pass budget stops striped hostile frames from consuming unbounded time. |
+| Finder, pool and triple caps | 256, 48 (`count >= 2`), 48 / 24 per pass | These per-pass caps bound candidate storage, triple pairing and decode attempts. |
+| Scan grid and point budgets | 24 full grids, 1,000,000 points | These per-call budgets apply across both passes of `scan::read` and stop work once reached. |
 | Alignment search radius | 4 to 128 pixels | This clamp bounds local windows across three module multiples (`3`, `7`, `14`). |
 | `scan::MAX_CODES_PER_FRAME` | 4 payloads | This cap bounds distinct decoded payloads returned from one frame. |
 

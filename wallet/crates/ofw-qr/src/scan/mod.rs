@@ -14,8 +14,10 @@
 //! 5. Take the top 48 candidates seen at least twice. Pick up to 48 near-right triples whose
 //!    module sizes agree within 50 percent, then order corners by cross product.
 //! 6. Snap the estimated dimension to `4v + 17`, then locate the bottom-right alignment pattern
-//!    with parallelogram fallback. Build an `f64` homography and sample module centres. Remove a
-//!    decoded triple's three finders from the pool so later attempts skip consumed corners.
+//!    with parallelogram fallback. Build an `f64` homography and pre-check the 30 format modules
+//!    (plus 36 version modules for versions 7+) in both orientations before sampling a full grid.
+//!    Enforce per-call full-grid and sample-point budgets across both passes. Remove a decoded
+//!    triple's three finders from the pool so later attempts skip consumed corners.
 //! 7. Decode format and version BCH words, unmask and de-interleave codewords. Correct blocks
 //!    with Berlekamp-Massey, Chien and Forney, then parse numeric, alphanumeric and byte segments.
 //! 8. Transpose the sampled grid and retry once on failure so mirrored symbols still decode.
@@ -40,10 +42,18 @@ mod perspective;
 mod rs_decode;
 mod triples;
 
+#[cfg(test)]
+use std::cell::Cell;
+
 use crate::qr::tables::symbol_size;
 use binarize::BinaryImage;
-use perspective::{Perspective, Point};
+use grid_decode::HeaderCheck;
+use perspective::{Perspective, Point, ReadBudget};
 use triples::FinderTriple;
+
+#[cfg(test)]
+#[path = "read_budget_tests.rs"]
+mod read_budget_tests;
 
 pub use frame::{Frame, FrameError, MAX_FRAME_SIDE};
 
@@ -52,6 +62,27 @@ pub const MAX_CODES_PER_FRAME: usize = 4;
 
 const MIN_MAJORITY_MODULE_SIZE: f64 = 1.8;
 const MAX_DECODE_ATTEMPTS: usize = 24;
+
+#[cfg(test)]
+thread_local! {
+    static LAST_FULL_GRIDS: Cell<usize> = const { Cell::new(0) };
+    static LAST_SAMPLE_POINTS: Cell<usize> = const { Cell::new(0) };
+    static LAST_READ_BUDGET_HIT: Cell<bool> = const { Cell::new(false) };
+}
+
+#[cfg(test)]
+fn record_read_stats(budget: &ReadBudget) {
+    let (grids, points, hit) = budget.stats();
+    LAST_FULL_GRIDS.with(|c| c.set(grids));
+    LAST_SAMPLE_POINTS.with(|c| c.set(points));
+    LAST_READ_BUDGET_HIT.with(|c| c.set(hit));
+}
+
+enum ModeOutcome {
+    Decoded(Vec<u8>),
+    FailedDecode,
+    Aborted,
+}
 
 fn transpose_grid(dim: usize, grid: &[bool]) -> Vec<bool> {
     let mut out = vec![false; grid.len()];
@@ -63,14 +94,6 @@ fn transpose_grid(dim: usize, grid: &[bool]) -> Vec<bool> {
         }
     }
     out
-}
-
-fn decode_with_mirror(dim: usize, grid: &[bool]) -> Option<Vec<u8>> {
-    if let Some(payload) = grid_decode::decode_grid(dim, grid) {
-        return Some(payload);
-    }
-    let mirrored = transpose_grid(dim, grid);
-    grid_decode::decode_grid(dim, &mirrored)
 }
 
 fn build_transform(triple: &FinderTriple, dim: usize, align: Option<Point>) -> Option<Perspective> {
@@ -94,35 +117,94 @@ fn build_transform(triple: &FinderTriple, dim: usize, align: Option<Point>) -> O
     )
 }
 
-fn try_decode_transform(
-    img: &BinaryImage,
-    xf: &Perspective,
-    dim: usize,
-    raw_mod: f64,
-) -> Option<Vec<u8>> {
-    let grid = xf.sample_grid(img, dim)?;
-    if let Some(payload) = decode_with_mirror(dim, &grid) {
-        return Some(payload);
+fn decode_checked_grid(dim: usize, grid: &[bool], headers: HeaderCheck) -> Option<Vec<u8>> {
+    if headers.normal {
+        if let Some(payload) = grid_decode::decode_grid(dim, grid) {
+            return Some(payload);
+        }
     }
-    if raw_mod >= MIN_MAJORITY_MODULE_SIZE {
-        let voted = xf.sample_grid_majority(img, dim)?;
-        return decode_with_mirror(dim, &voted);
+    if headers.mirrored {
+        let mirrored = transpose_grid(dim, grid);
+        if let Some(payload) = grid_decode::decode_grid(dim, &mirrored) {
+            return Some(payload);
+        }
     }
     None
 }
 
-fn try_triple(img: &BinaryImage, triple: &FinderTriple) -> Option<Vec<u8>> {
+fn try_decode_mode(
+    img: &BinaryImage,
+    xf: &Perspective,
+    dim: usize,
+    version: u8,
+    majority: bool,
+    budget: &mut ReadBudget,
+) -> ModeOutcome {
+    let Some(headers) = grid_decode::check_headers(dim, version, |mx, my| {
+        xf.sample_module(img, mx, my, majority, budget)
+    }) else {
+        return ModeOutcome::Aborted;
+    };
+    if !headers.any() {
+        return ModeOutcome::FailedDecode;
+    }
+    let Some(grid) = xf.sample_grid(img, dim, majority, budget) else {
+        return ModeOutcome::Aborted;
+    };
+    match decode_checked_grid(dim, &grid, headers) {
+        Some(payload) => ModeOutcome::Decoded(payload),
+        None => ModeOutcome::FailedDecode,
+    }
+}
+
+fn try_decode_transform(
+    img: &BinaryImage,
+    xf: &Perspective,
+    dim: usize,
+    version: u8,
+    raw_mod: f64,
+    budget: &mut ReadBudget,
+) -> Option<Vec<u8>> {
+    match try_decode_mode(img, xf, dim, version, false, budget) {
+        ModeOutcome::Decoded(payload) => return Some(payload),
+        ModeOutcome::Aborted => return None,
+        ModeOutcome::FailedDecode => {}
+    }
+    if raw_mod >= MIN_MAJORITY_MODULE_SIZE && !budget.exhausted() {
+        if let ModeOutcome::Decoded(payload) = try_decode_mode(img, xf, dim, version, true, budget)
+        {
+            return Some(payload);
+        }
+    }
+    None
+}
+
+fn try_triple(
+    img: &BinaryImage,
+    triple: &FinderTriple,
+    budget: &mut ReadBudget,
+) -> Option<Vec<u8>> {
     for version in triples::candidate_versions(triple) {
+        if budget.exhausted() {
+            return None;
+        }
         let dim = symbol_size(version);
         if let Some(aligned) = align::find_alignment(img, triple, dim) {
             if let Some(xf) = build_transform(triple, dim, Some(aligned)) {
-                if let Some(payload) = try_decode_transform(img, &xf, dim, triple.raw_mod) {
+                if let Some(payload) =
+                    try_decode_transform(img, &xf, dim, version, triple.raw_mod, budget)
+                {
                     return Some(payload);
                 }
             }
         }
+        if budget.exhausted() {
+            return None;
+        }
         if let Some(xf) = build_transform(triple, dim, None) {
-            if let Some(payload) = try_decode_transform(img, &xf, dim, triple.raw_mod) {
+            if let Some(payload) =
+                try_decode_transform(img, &xf, dim, version, triple.raw_mod, budget)
+            {
                 return Some(payload);
             }
         }
@@ -144,21 +226,24 @@ fn mark_used(used: &mut [bool], indices: [usize; 3]) {
     }
 }
 
-fn scan_binary(binary: &BinaryImage) -> Vec<Vec<u8>> {
+fn scan_binary(binary: &BinaryImage, budget: &mut ReadBudget) -> Vec<Vec<u8>> {
     let candidates = finder::find_candidates(binary);
     let (pool_len, triples) = triples::select_triples(&candidates);
     let mut used = vec![false; pool_len];
     let mut results: Vec<Vec<u8>> = Vec::new();
     let mut attempts = 0usize;
     for triple in &triples {
-        if results.len() >= MAX_CODES_PER_FRAME || attempts >= MAX_DECODE_ATTEMPTS {
+        if results.len() >= MAX_CODES_PER_FRAME
+            || attempts >= MAX_DECODE_ATTEMPTS
+            || budget.exhausted()
+        {
             break;
         }
         if any_used(&used, triple.indices) {
             continue;
         }
         attempts += 1;
-        if let Some(payload) = try_triple(binary, triple) {
+        if let Some(payload) = try_triple(binary, triple, budget) {
             mark_used(&mut used, triple.indices);
             if !results.contains(&payload) {
                 results.push(payload);
@@ -172,12 +257,15 @@ fn scan_binary(binary: &BinaryImage) -> Vec<Vec<u8>> {
 pub fn read(frame: &Frame<'_>) -> Vec<Vec<u8>> {
     let work = frame::WorkImage::from_frame(frame);
     let binary = binarize::binarize(&work);
-    let results = scan_binary(&binary);
-    if !results.is_empty() || !binary.has_any_dark() {
-        return results;
+    let mut budget = ReadBudget::new();
+    let mut results = scan_binary(&binary, &mut budget);
+    if results.is_empty() && binary.has_any_dark() && !budget.exhausted() {
+        // Retry once after a 3x3 majority despeckle so isolated salt-and-pepper flips at scale >= 2
+        // do not break finder runs while scale-1 symbols stay untouched on the primary pass.
+        let cleaned = binary.despeckle_3x3();
+        results = scan_binary(&cleaned, &mut budget);
     }
-    // Retry once after a 3x3 majority despeckle so isolated salt-and-pepper flips at scale >= 2
-    // do not break finder runs while scale-1 symbols stay untouched on the primary pass.
-    let cleaned = binary.despeckle_3x3();
-    scan_binary(&cleaned)
+    #[cfg(test)]
+    record_read_stats(&budget);
+    results
 }

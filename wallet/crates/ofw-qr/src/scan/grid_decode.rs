@@ -123,6 +123,88 @@ fn correct_and_join(mut blocks: Vec<Vec<u8>>, layout: BlockLayout) -> Option<Vec
     Some(data)
 }
 
+/// Reports which grid orientations pass format and version BCH checks before full sampling.
+#[derive(Clone, Copy)]
+pub(crate) struct HeaderCheck {
+    pub(crate) normal: bool,
+    pub(crate) mirrored: bool,
+}
+
+impl HeaderCheck {
+    pub(crate) fn any(self) -> bool {
+        self.normal || self.mirrored
+    }
+}
+
+fn read_format_word<F>(coords: [(usize, usize); 15], mirrored: bool, sample: &mut F) -> Option<u16>
+where
+    F: FnMut(usize, usize) -> Option<bool>,
+{
+    let mut word = 0u16;
+    for (x, y) in coords {
+        let dark = if mirrored {
+            sample(y, x)?
+        } else {
+            sample(x, y)?
+        };
+        word = (word << 1) | u16::from(dark);
+    }
+    Some(word)
+}
+
+fn check_version_headers<F>(dim: usize, version: u8, mirrored: bool, sample: &mut F) -> Option<bool>
+where
+    F: FnMut(usize, usize) -> Option<bool>,
+{
+    if version < 7 {
+        return Some(true);
+    }
+    let (mut top_right, mut bottom_left) = (0u32, 0u32);
+    for i in 0..18usize {
+        let (row, col) = (i / 3, dim - 11 + (i % 3));
+        let tr = if mirrored {
+            sample(row, col)?
+        } else {
+            sample(col, row)?
+        };
+        let bl = if mirrored {
+            sample(col, row)?
+        } else {
+            sample(row, col)?
+        };
+        if tr {
+            top_right |= 1 << i;
+        }
+        if bl {
+            bottom_left |= 1 << i;
+        }
+    }
+    Some(decode_version_bits(top_right, bottom_left) == Some(version))
+}
+
+fn check_orientation<F>(dim: usize, version: u8, mirrored: bool, sample: &mut F) -> Option<bool>
+where
+    F: FnMut(usize, usize) -> Option<bool>,
+{
+    let copy1 = read_format_word(format_coords_primary(), mirrored, sample)?;
+    let copy2 = read_format_word(format_coords_secondary(dim), mirrored, sample)?;
+    if decode_format_bits(copy1, copy2).is_none() {
+        return Some(false);
+    }
+    check_version_headers(dim, version, mirrored, sample)
+}
+
+/// Samples only the 30 format modules (and 36 version modules for versions 7+) in both
+/// orientations so failing transforms skip full-grid sampling.
+pub(crate) fn check_headers<F>(dim: usize, version: u8, mut sample: F) -> Option<HeaderCheck>
+where
+    F: FnMut(usize, usize) -> Option<bool>,
+{
+    let normal = check_orientation(dim, version, false, &mut sample)?;
+    let mirrored = check_orientation(dim, version, true, &mut sample)?;
+    Some(HeaderCheck { normal, mirrored })
+}
+
 /// Decodes a `size x size` row-major boolean module grid (`true` = dark).
 pub(crate) fn decode_grid(size: usize, modules: &[bool]) -> Option<Vec<u8>> {
     let version = version_from_size(size, modules.len())?;

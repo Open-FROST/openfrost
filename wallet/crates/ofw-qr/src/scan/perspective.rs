@@ -4,6 +4,63 @@ use super::binarize::BinaryImage;
 
 const MIN_DET: f64 = 1e-12;
 
+/// Maximum full grids sampled during one `scan::read` call across both passes.
+pub(crate) const MAX_FULL_GRIDS_PER_READ: usize = 24;
+/// Maximum homography point projections during one `scan::read` call across both passes.
+pub(crate) const MAX_SAMPLE_POINTS_PER_READ: usize = 1_000_000;
+
+const MAJORITY_OFFSETS: [(f64, f64); 5] = [
+    (0.0, 0.0),
+    (-0.22, -0.22),
+    (0.22, -0.22),
+    (-0.22, 0.22),
+    (0.22, 0.22),
+];
+
+/// Shared per-call sampling budget enforced across both primary and despeckle passes.
+pub(crate) struct ReadBudget {
+    full_grids: usize,
+    sample_points: usize,
+    exhausted: bool,
+}
+
+impl ReadBudget {
+    pub(crate) fn new() -> Self {
+        Self {
+            full_grids: 0,
+            sample_points: 0,
+            exhausted: false,
+        }
+    }
+
+    pub(crate) fn exhausted(&self) -> bool {
+        self.exhausted
+    }
+
+    pub(crate) fn take_point(&mut self) -> bool {
+        if self.sample_points >= MAX_SAMPLE_POINTS_PER_READ {
+            self.exhausted = true;
+            return false;
+        }
+        self.sample_points += 1;
+        true
+    }
+
+    pub(crate) fn take_grid(&mut self) -> bool {
+        if self.full_grids >= MAX_FULL_GRIDS_PER_READ {
+            self.exhausted = true;
+            return false;
+        }
+        self.full_grids += 1;
+        true
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stats(&self) -> (usize, usize, bool) {
+        (self.full_grids, self.sample_points, self.exhausted)
+    }
+}
+
 /// A 2D point in continuous module or pixel coordinates.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Point {
@@ -135,7 +192,16 @@ impl Perspective {
         pt.is_finite().then_some(pt)
     }
 
-    pub(crate) fn sample_point(&self, img: &BinaryImage, u: f64, v: f64) -> Option<bool> {
+    pub(crate) fn sample_point(
+        &self,
+        img: &BinaryImage,
+        u: f64,
+        v: f64,
+        budget: &mut ReadBudget,
+    ) -> Option<bool> {
+        if !budget.take_point() {
+            return None;
+        }
         let pt = self.map(u, v)?;
         if pt.x < 0.0 || pt.y < 0.0 || pt.x >= img.width as f64 || pt.y >= img.height as f64 {
             return None;
@@ -143,39 +209,41 @@ impl Perspective {
         Some(img.is_dark(pt.x as usize, pt.y as usize))
     }
 
-    /// Samples every module centre of a `dim x dim` QR grid, failing on any out-of-frame sample.
-    pub(crate) fn sample_grid(&self, img: &BinaryImage, dim: usize) -> Option<Vec<bool>> {
-        let mut grid = Vec::with_capacity(dim.checked_mul(dim)?);
-        for my in 0..dim {
-            let v = my as f64 + 0.5;
-            for mx in 0..dim {
-                let u = mx as f64 + 0.5;
-                grid.push(self.sample_point(img, u, v)?);
-            }
+    /// Samples one QR module at `(mx, my)` using either its centre or a 5-point inner majority.
+    pub(crate) fn sample_module(
+        &self,
+        img: &BinaryImage,
+        mx: usize,
+        my: usize,
+        majority: bool,
+        budget: &mut ReadBudget,
+    ) -> Option<bool> {
+        let (cx, cy) = (mx as f64 + 0.5, my as f64 + 0.5);
+        if !majority {
+            return self.sample_point(img, cx, cy, budget);
         }
-        Some(grid)
+        let mut dark_votes = 0u8;
+        for (du, dv) in MAJORITY_OFFSETS {
+            dark_votes += u8::from(self.sample_point(img, cx + du, cy + dv, budget)?);
+        }
+        Some(dark_votes >= 3)
     }
 
-    /// Samples five inner points per module and takes the majority vote.
-    /// This suppresses isolated salt-and-pepper pixel flips at scales of two pixels or larger.
-    pub(crate) fn sample_grid_majority(&self, img: &BinaryImage, dim: usize) -> Option<Vec<bool>> {
-        const OFFSETS: [(f64, f64); 5] = [
-            (0.0, 0.0),
-            (-0.22, -0.22),
-            (0.22, -0.22),
-            (-0.22, 0.22),
-            (0.22, 0.22),
-        ];
+    /// Samples a `dim x dim` QR grid within `budget`, failing on any out-of-frame sample.
+    pub(crate) fn sample_grid(
+        &self,
+        img: &BinaryImage,
+        dim: usize,
+        majority: bool,
+        budget: &mut ReadBudget,
+    ) -> Option<Vec<bool>> {
+        if !budget.take_grid() {
+            return None;
+        }
         let mut grid = Vec::with_capacity(dim.checked_mul(dim)?);
         for my in 0..dim {
-            let cy = my as f64 + 0.5;
             for mx in 0..dim {
-                let cx = mx as f64 + 0.5;
-                let mut dark_votes = 0u8;
-                for (du, dv) in OFFSETS {
-                    dark_votes += u8::from(self.sample_point(img, cx + du, cy + dv)?);
-                }
-                grid.push(dark_votes >= 3);
+                grid.push(self.sample_module(img, mx, my, majority, budget)?);
             }
         }
         Some(grid)

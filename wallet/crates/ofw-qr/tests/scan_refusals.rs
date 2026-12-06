@@ -116,3 +116,53 @@ fn deduplicates_and_caps_payloads_per_frame() {
         assert!(payloads.contains(item));
     }
 }
+
+fn draw_alignment_decoy(buf: &mut [u8], width: usize, ox: usize, oy: usize, scale: usize) {
+    for r in 0..5usize {
+        for c in 0..5usize {
+            if r.abs_diff(2).max(c.abs_diff(2)) == 1 {
+                continue;
+            }
+            for dy in 0..scale {
+                let row = (oy + r * scale + dy) * width + ox + c * scale;
+                buf[row..row + scale].fill(0);
+            }
+        }
+    }
+}
+
+fn carbon_frame(step: isize) -> (usize, Vec<u8>) {
+    let side = 640usize;
+    let mut canvas = vec![255u8; side * side];
+    for d in [-step, 0, step] {
+        draw_finder_decoy(&mut canvas, side, 40, (40isize + d) as usize, 3);
+        draw_finder_decoy(&mut canvas, side, 544, (40isize + d) as usize, 3);
+        draw_finder_decoy(&mut canvas, side, (40isize + d) as usize, 544, 3);
+    }
+    draw_alignment_decoy(&mut canvas, side, 535, 535, 3);
+    (side, canvas)
+}
+
+fn codex_frame() -> (usize, Vec<u8>) {
+    let side = 1_100usize;
+    let mut canvas = vec![255u8; side * side];
+    let coords = [20usize, 360, 700, 1_040];
+    for &y in &coords {
+        for &x in &coords {
+            draw_finder_decoy(&mut canvas, side, x, y, 2);
+        }
+    }
+    (side, canvas)
+}
+
+#[test]
+fn hostile_v40_decoy_frames_finish_empty() {
+    for step in [7isize, 24] {
+        let (side, buf) = carbon_frame(step);
+        let frame = Frame::new(&buf, side, side, side).unwrap();
+        assert!(read(&frame).is_empty(), "carbon decoy frame step {step}");
+    }
+    let (side, buf) = codex_frame();
+    let frame = Frame::new(&buf, side, side, side).unwrap();
+    assert!(read(&frame).is_empty(), "codex 16-finder decoy frame");
+}
