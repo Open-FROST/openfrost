@@ -9,8 +9,8 @@ use ofw_ui::{
     Mods, NodeId, PaintCx, Size, Theme, Widget,
 };
 use table_support::{
-    focus_table_body, key_press, row_node_at, sample_columns, table_node, TestModel, SHIFT_MODS,
-    VIEWPORT,
+    a11y::header_nodes, focus_table_body, key_press, row_node_at, sample_columns, table_node,
+    TestModel, SHIFT_MODS, VIEWPORT,
 };
 
 const ROW_ACTIONS: [A11yAction; 5] = [
@@ -146,4 +146,39 @@ fn row_actions_on_a_hidden_body_do_nothing_before_the_next_publish() {
         fx.app.handle(key_press(Key::Enter, Mods::NONE));
         assert_eq!(*fx.calls.borrow(), vec![0]);
     }
+}
+
+const HEADER_ACTIONS: [A11yAction; 3] = [
+    A11yAction::Press,
+    A11yAction::Increment,
+    A11yAction::Decrement,
+];
+
+#[test]
+fn a_table_of_zero_size_offers_and_runs_no_header_action() {
+    let mut fx = fixture();
+    let header = header_nodes(&fx.app.a11y_snapshot())[0].id;
+    let widths = fx.tbl.borrow().column_widths();
+    fx.app.resize(Size::ZERO, 1.0);
+    let snap = fx.app.a11y_snapshot();
+    assert!(header_nodes(&snap)
+        .iter()
+        .all(|h| { !h.actions.press && !h.actions.increment && !h.actions.decrement }));
+    for action in HEADER_ACTIONS {
+        let via_app = fx.app.perform_a11y(header, action.clone(), None).0;
+        let direct = fx.tbl.borrow_mut().perform_a11y(header, action, None);
+        assert_eq!(
+            (via_app, direct),
+            (A11yResult::Unsupported, A11yResult::Unsupported)
+        );
+    }
+    assert_eq!(fx.tbl.borrow().sort_state(), None);
+    assert_eq!(fx.tbl.borrow().column_widths(), widths);
+
+    // A header-only strip still shows its headers, so they still sort.
+    fx.app.resize(hidden_sizes(&fx.tbl)[1], 1.0);
+    let header = header_nodes(&fx.app.a11y_snapshot())[0].id;
+    let result = fx.app.perform_a11y(header, A11yAction::Press, None).0;
+    assert_eq!(result, A11yResult::Handled);
+    assert!(fx.tbl.borrow().sort_state().is_some());
 }

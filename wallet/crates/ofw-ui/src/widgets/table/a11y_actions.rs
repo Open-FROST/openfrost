@@ -72,6 +72,9 @@ impl Table {
     }
 
     fn perform_header_a11y(&mut self, col: usize, action: A11yAction) -> A11yResult {
+        if !self.headers_visible() {
+            return A11yResult::Unsupported;
+        }
         match action {
             A11yAction::Press => self.perform_header_press(col),
             A11yAction::Increment => self.perform_header_resize(col, KEYBOARD_RESIZE_STEP),

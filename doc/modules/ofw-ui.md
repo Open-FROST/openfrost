@@ -299,19 +299,20 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   table and header sort directions, `Cell` header links, `SetInfo`, `active_descendant` and durable
   row ids. A model with duplicate keys breaks the `row_key` contract. The table then publishes one
   row per key (active, then visible, then selected, then margin), so screen readers reach only that
-  row. Every snapshot still validates. Each row target remembers its published index and its key.
-  It uses that row while the key still matches, and otherwise falls back to `row_for_key`. Header,
+  row. Every snapshot still validates. Each row target remembers its published index and its key. It
+  uses that row while the key still matches, and otherwise falls back to `row_for_key`. Header,
   status and row keys are model keys built from the table id, and their kinds start with `ofw-ui:`.
   The released-record cap covers tables rebuilt with new ids. Data rows avoid cell-joined names.
   Visible rows and the active row carry full `display_safe` cell values capped at 64 KiB bytes with
   no spare capacity, off-screen selected proxy rows carry the painted form capped at 512 characters
-  and unselected off-screen margin rows stay leaf proxies. Sanitized cell values cache by row
-  index, row key, column and detail level for the current revision, so duplicate keys never share
-  text and an unchanged publish skips re-sanitizing cells. `Table::status` or `"No rows"` for an
-  empty model publishes a named status row. When the table's size is empty or its body height is
-  zero, the table publishes only its root and header row. Data rows and the status row stay out of
-  the snapshot. The root then offers no `ScrollTo`. Root `ScrollTo`, root `ScrollToRow` and every
-  row action return `Unsupported`, even before the next publish. `Table::perform_a11y` handles
+  and unselected off-screen margin rows stay leaf proxies. Sanitized cell values cache by row index,
+  row key, column and detail level for the current revision, so duplicate keys never share text and
+  an unchanged publish skips re-sanitizing cells. `Table::status` or `"No rows"` for an empty model
+  publishes a named status row. When the table's size is empty or its body height is zero, the table
+  publishes only its root and header row. Data rows and the status row stay out of the snapshot. The
+  root then offers no `ScrollTo`. Root `ScrollTo`, root `ScrollToRow` and every row action return
+  `Unsupported`, even before the next publish. A table of zero size also shows no header, so its
+  headers offer and run no `Press`, `Increment` or `Decrement`. `Table::perform_a11y` handles
   `ScrollTo` (scrolling the active row into view) and `ScrollToRow` (moving active and anchor to
   that row) on the table, `Press`, `Increment` and `Decrement` on headers, and `Select`, `Toggle`,
   `ScrollTo`, `Press` and `ShowMenu` on rows. Row `ScrollTo` moves active and anchor without
@@ -354,8 +355,9 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   key-based selection, revision-cached O(1) reconciliation, active-row visibility, focus and check
   marks, empty-size focus stops, persistent header focus, bounded column shrinking and cancelable
   resizing. `tests/table_keyboard.rs`, `tests/table_a11y.rs`, `tests/table_a11y_actions.rs`,
-  `tests/table_a11y_budget.rs`, `tests/table_status.rs`, `tests/table_scroll.rs` and
-  `tests/table_scroll_keep.rs` cover header Tab navigation, keyboard sorting and resizing,
-  `ScrollToRow`, row and root accessibility actions, accessibility publish byte budgets and cell
-  caching, row toggling, status rows and status command disabling, saturating `PageDown`,
-  wheel-scroll preservation, `f64` precision at extreme row counts and scroll bubbling.
+  `tests/table_a11y_budget.rs`, `tests/table_status.rs`, `tests/table_scroll.rs`,
+  `tests/table_scroll_keep.rs` and `tests/table_hidden.rs` cover header Tab navigation, keyboard
+  sorting and resizing, `ScrollToRow`, row and root accessibility actions, accessibility publish
+  byte budgets and cell caching, row toggling, status rows and status command disabling, actions
+  refused while the table is hidden, saturating `PageDown`, wheel-scroll preservation, `f64`
+  precision at extreme row counts and scroll bubbling.

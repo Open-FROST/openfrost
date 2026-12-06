@@ -187,6 +187,12 @@ impl Table {
         !self.size.is_empty() && self.body_height() > 0.0
     }
 
+    /// `headers_visible` reports whether the header strip shows. A table of zero size paints no
+    /// header, so its headers take no action.
+    pub(super) fn headers_visible(&self) -> bool {
+        !self.size.is_empty() && self.header_height.min(self.size.h) > 0.0
+    }
+
     /// `rows_actionable` reports whether row commands may run. A status message or a hidden body
     /// leaves no row to act on, even before the next publish removes the rows.
     pub(super) fn rows_actionable(&self) -> bool {

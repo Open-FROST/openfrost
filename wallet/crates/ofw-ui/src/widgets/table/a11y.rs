@@ -60,7 +60,7 @@ impl Table {
             HEADER_ROW_NAME,
             clip.translate(b.origin()),
         );
-        if !self.size.is_empty() && header_h > 0.0 {
+        if self.headers_visible() {
             row.states = States::FOCUSABLE;
         }
         let mut ids = Vec::with_capacity(self.columns.len());
@@ -90,9 +90,10 @@ impl Table {
         let title = header_label(&col.title, col_idx);
         let sort_dir = self.sort.and_then(|(sc, d)| (sc == col_idx).then_some(d));
         let mut node = A11yNode::new(raw_id, Role::ColumnHeader, title, bounds);
-        node.actions.press = col.sortable;
-        node.actions.increment = true;
-        node.actions.decrement = true;
+        let visible = self.headers_visible();
+        node.actions.press = visible && col.sortable;
+        node.actions.increment = visible;
+        node.actions.decrement = visible;
         node.value = col.sortable.then(|| sort_value(sort_dir)).flatten();
         node.table_info = Some(make_table_info(
             self.model.rows(),
