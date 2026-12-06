@@ -3,6 +3,7 @@
 mod a11y;
 mod a11y_actions;
 mod input;
+mod model;
 mod nav;
 mod paint;
 
@@ -12,6 +13,8 @@ use std::ops::Range;
 
 use self::a11y_actions::A11yTarget;
 use self::input::ResizeDrag;
+use self::model::RowRef;
+pub use self::model::{Align, Column, TableModel};
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId, SortDirection};
 use crate::event::{Cursor, Event, Handled};
 use crate::geometry::{non_neg, Point, Size};
@@ -23,59 +26,10 @@ const DEFAULT_TABLE_NAME: &str = "Table";
 const EMPTY_TABLE_STATUS: &str = "No rows";
 const HEADER_VERTICAL_PAD: f32 = 14.0;
 const ROW_VERTICAL_PAD: f32 = 12.0;
+const LINEAR_SCAN_THRESHOLD: usize = 64;
 
 type ActivateFn = Box<dyn FnMut(usize)>;
 type ContextMenuFn = Box<dyn FnMut(usize, Point)>;
-
-/// `Align` sets horizontal text alignment inside a table [`Column`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Align {
-    /// Text aligns against the leading left edge of the cell.
-    #[default]
-    Left,
-    /// Text centers horizontally across the cell width.
-    Center,
-    /// Text aligns against the trailing right edge of the cell.
-    Right,
-}
-
-/// `Column` configures the title, width bounds, alignment and sort support of one table column.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Column {
-    /// This string gives the visible header label and accessible header name.
-    pub title: String,
-    /// This measurement gives the current column width in logical points.
-    pub width: f32,
-    /// This measurement sets the smallest width allowed during column resizing.
-    pub min_width: f32,
-    /// This setting controls horizontal alignment of header and body text.
-    pub align: Align,
-    /// This flag enables sorting when the user activates the column header.
-    pub sortable: bool,
-}
-
-impl Column {
-    fn sanitized(mut self) -> Column {
-        self.min_width = non_neg(self.min_width);
-        self.width = non_neg(self.width).max(self.min_width);
-        self
-    }
-}
-
-/// `TableModel` supplies logical row counts, durable row keys, cell text and sorting for [`Table`].
-pub trait TableModel {
-    /// `rows` returns the total number of logical rows in the data source.
-    fn rows(&self) -> usize;
-
-    /// `row_key` returns the durable record identifier for logical `row`.
-    fn row_key(&self, row: usize) -> u64;
-
-    /// `cell` returns the complete unformatted text for logical `row` and `col`.
-    fn cell(&self, row: usize, col: usize) -> String;
-
-    /// `sort` reorders the model by `col` in ascending or descending order.
-    fn sort(&mut self, col: usize, ascending: bool);
-}
 
 /// `Table` renders a sticky header row above virtualized, selectable data rows.
 pub struct Table {
@@ -84,9 +38,9 @@ pub struct Table {
     columns: Vec<Column>,
     model: Box<dyn TableModel>,
     sort: Option<(usize, SortDirection)>,
-    selected: BTreeSet<usize>,
-    active: Option<usize>,
-    anchor: Option<usize>,
+    selected: BTreeSet<u64>,
+    active: Option<RowRef>,
+    anchor: Option<RowRef>,
     scroll_y: f32,
     size: Size,
     header_height: f32,
@@ -102,7 +56,10 @@ pub struct Table {
 impl Table {
     /// `new` constructs a table over `columns` and `model`.
     pub fn new(columns: Vec<Column>, model: Box<dyn TableModel>) -> Table {
-        let active = (model.rows() > 0).then_some(0);
+        let active = (model.rows() > 0).then(|| RowRef {
+            row: 0,
+            key: model.row_key(0),
+        });
         Table {
             id: NodeId::next(),
             name: DEFAULT_TABLE_NAME.to_string(),
@@ -154,7 +111,37 @@ impl Table {
 
     /// `selected` returns the currently selected zero-based row indices in ascending order.
     pub fn selected(&self) -> Vec<usize> {
-        self.selected.iter().copied().collect()
+        if self.selected.is_empty() || self.model.rows() == 0 {
+            return Vec::new();
+        }
+        if self.selected.len() <= LINEAR_SCAN_THRESHOLD {
+            let mut rows: Vec<usize> = self
+                .selected
+                .iter()
+                .filter_map(|&key| self.model.row_for_key(key))
+                .filter(|&row| row < self.model.rows())
+                .collect();
+            rows.sort_unstable();
+            rows.dedup();
+            return rows;
+        }
+        self.scan_selected_rows().0
+    }
+
+    /// `selected_keys` returns the durable row keys currently selected in the model.
+    pub fn selected_keys(&self) -> Vec<u64> {
+        if self.selected.is_empty() || self.model.rows() == 0 {
+            return Vec::new();
+        }
+        if self.selected.len() <= LINEAR_SCAN_THRESHOLD {
+            return self
+                .selected
+                .iter()
+                .copied()
+                .filter(|&key| self.model.row_for_key(key).is_some())
+                .collect();
+        }
+        self.scan_selected_rows().1.into_iter().collect()
     }
 
     /// `column_widths` returns the current width of every column in logical points.
@@ -217,15 +204,37 @@ impl Table {
         start.min(total)..end.min(total)
     }
 
+    fn scan_selected_rows(&self) -> (Vec<usize>, BTreeSet<u64>) {
+        let mut rows = Vec::new();
+        let mut live_keys = BTreeSet::new();
+        for row in 0..self.model.rows() {
+            let key = self.model.row_key(row);
+            if self.selected.contains(&key) && live_keys.insert(key) {
+                rows.push(row);
+            }
+        }
+        (rows, live_keys)
+    }
+
+    fn prune_selected(&mut self) {
+        if self.selected.is_empty() {
+            return;
+        }
+        if self.model.rows() == 0 {
+            self.selected.clear();
+            return;
+        }
+        if self.selected.len() <= LINEAR_SCAN_THRESHOLD {
+            self.selected
+                .retain(|&key| self.model.row_for_key(key).is_some());
+        } else {
+            self.selected = self.scan_selected_rows().1;
+        }
+    }
+
     fn reconcile_bounds(&mut self) {
-        let total = self.model.rows();
-        self.selected.retain(|&row| row < total);
-        self.anchor = self.anchor.filter(|&row| row < total);
-        self.active = match (self.active, total) {
-            (_, 0) => None,
-            (Some(row), _) => Some(row.min(total - 1)),
-            (None, _) => Some(0),
-        };
+        self.sync_row_refs();
+        self.prune_selected();
         self.scroll_y = non_neg(self.scroll_y).min(self.max_scroll_y());
     }
 }

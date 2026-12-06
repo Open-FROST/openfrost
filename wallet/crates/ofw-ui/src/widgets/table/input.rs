@@ -1,7 +1,5 @@
 //! This module handles pointer events, header sorting, column resizing and scroll input on [`Table`].
 
-use std::collections::BTreeSet;
-
 use super::Table;
 use crate::access::SortDirection;
 use crate::event::{Cursor, Event, Handled, Mods, MouseButton};
@@ -19,6 +17,7 @@ pub(super) struct ResizeDrag {
 
 impl Table {
     pub(super) fn handle_event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        self.sync_row_refs();
         match *ev {
             Event::MouseMove { at, .. } => self.on_mouse_move(cx, at),
             Event::MouseDown {
@@ -64,55 +63,11 @@ impl Table {
             Some((sc, SortDirection::Ascending)) if sc == col => SortDirection::Descending,
             _ => SortDirection::Ascending,
         };
-        self.sort_preserving_keys(col, next_dir);
+        self.sort = Some((col, next_dir));
+        self.model.sort(col, next_dir == SortDirection::Ascending);
+        // Selection holds durable keys, so sorting only revalidates row indices.
+        self.sync_row_refs();
         true
-    }
-
-    fn sort_preserving_keys(&mut self, col: usize, dir: SortDirection) {
-        let total = self.model.rows();
-        let sel_keys: BTreeSet<u64> = self
-            .selected
-            .iter()
-            .filter(|&&r| r < total)
-            .map(|&r| self.model.row_key(r))
-            .collect();
-        let active_key = self
-            .active
-            .filter(|&r| r < total)
-            .map(|r| self.model.row_key(r));
-        let anchor_key = self
-            .anchor
-            .filter(|&r| r < total)
-            .map(|r| self.model.row_key(r));
-        self.sort = Some((col, dir));
-        self.model.sort(col, dir == SortDirection::Ascending);
-        self.restore_keys(&sel_keys, active_key, anchor_key);
-    }
-
-    fn restore_keys(
-        &mut self,
-        sel_keys: &BTreeSet<u64>,
-        active_key: Option<u64>,
-        anchor_key: Option<u64>,
-    ) {
-        self.selected.clear();
-        self.active = None;
-        self.anchor = None;
-        for row in 0..self.model.rows() {
-            let key = self.model.row_key(row);
-            if sel_keys.contains(&key) {
-                self.selected.insert(row);
-            }
-            if active_key == Some(key) && self.active.is_none() {
-                self.active = Some(row);
-            }
-            if anchor_key == Some(key) && self.anchor.is_none() {
-                self.anchor = Some(row);
-            }
-        }
-        if self.active.is_none() && self.model.rows() > 0 {
-            self.active = Some(0);
-        }
     }
 
     fn on_mouse_move(&mut self, cx: &mut EventCx, at: Point) -> Handled {
@@ -164,10 +119,11 @@ impl Table {
         }
         cx.request_focus(Some(self.id));
         if let Some(row) = self.hit_body_row(at.y) {
-            if !self.selected.contains(&row) {
+            let key = self.model.row_key(row);
+            if !self.selected.contains(&key) {
                 self.select_only(row);
             } else {
-                self.active = Some(row);
+                self.active = self.row_ref_at(row);
             }
             let win_pt = cx.origin().offset(at.x, at.y);
             if let Some(cb) = &mut self.on_context_menu {

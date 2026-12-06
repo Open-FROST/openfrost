@@ -75,7 +75,8 @@ impl Table {
         let row_y = self.header_height
             + (f64::from(self.row_height) * row as f64 - f64::from(self.scroll_y)) as f32;
         let row_rect = Rect::new(0.0, row_y, self.size.w, self.row_height);
-        paint_row_background(cx, row_rect, row, self.selected.contains(&row));
+        let selected = self.selected.contains(&self.model.row_key(row));
+        paint_row_background(cx, row_rect, row, selected);
         let mut x = 0.0_f32;
         for (col_idx, col) in self.columns.iter().enumerate() {
             let cell_rect = Rect::new(x, row_y, col.width, self.row_height);

@@ -1,5 +1,6 @@
 //! This module manages row selection, scroll clamping, keyboard navigation and row callbacks.
 
+use super::model::RowRef;
 use super::Table;
 use crate::event::{Handled, Key, Mods};
 use crate::widget::EventCx;
@@ -7,6 +8,57 @@ use crate::widget::EventCx;
 const MAX_ROW_COORD: f64 = 1.0e12;
 
 impl Table {
+    pub(super) fn row_ref_at(&self, row: usize) -> Option<RowRef> {
+        (row < self.model.rows()).then(|| RowRef {
+            row,
+            key: self.model.row_key(row),
+        })
+    }
+
+    pub(super) fn resolve_row_ref(&self, rr: RowRef) -> Option<RowRef> {
+        let total = self.model.rows();
+        if rr.row < total && self.model.row_key(rr.row) == rr.key {
+            return Some(rr);
+        }
+        self.model
+            .row_for_key(rr.key)
+            .filter(|&row| row < total)
+            .map(|row| RowRef { row, key: rr.key })
+    }
+
+    pub(super) fn resolved_active_row(&self) -> Option<usize> {
+        let total = self.model.rows();
+        if total == 0 {
+            return None;
+        }
+        match self.active {
+            Some(prev) => Some(
+                self.resolve_row_ref(prev)
+                    .map_or_else(|| prev.row.min(total - 1), |rr| rr.row),
+            ),
+            None => Some(0),
+        }
+    }
+
+    pub(super) fn sync_row_refs(&mut self) {
+        let total = self.model.rows();
+        self.anchor = self.anchor.and_then(|rr| self.resolve_row_ref(rr));
+        if total == 0 {
+            self.active = None;
+            return;
+        }
+        self.active = match self.active {
+            Some(prev) => self.resolve_row_ref(prev).or_else(|| {
+                let row = prev.row.min(total - 1);
+                Some(RowRef {
+                    row,
+                    key: self.model.row_key(row),
+                })
+            }),
+            None => self.row_ref_at(0),
+        };
+    }
+
     pub(super) fn row_local_y(&self, row: usize) -> f32 {
         let offset = (f64::from(self.row_height) * row as f64 - f64::from(self.scroll_y))
             .clamp(-MAX_ROW_COORD, MAX_ROW_COORD);
@@ -14,22 +66,38 @@ impl Table {
     }
 
     pub(super) fn select_only(&mut self, row: usize) {
+        let Some(rr) = self.row_ref_at(row) else {
+            return;
+        };
         self.selected.clear();
-        self.selected.insert(row);
-        self.active = Some(row);
-        self.anchor = Some(row);
+        self.selected.insert(rr.key);
+        self.active = Some(rr);
+        self.anchor = Some(rr);
     }
 
     pub(super) fn toggle_row_selection(&mut self, row: usize) {
-        if self.selected.remove(&row) {
-            if self.anchor == Some(row) {
-                self.anchor = self.selected.iter().next_back().copied();
+        let Some(rr) = self.row_ref_at(row) else {
+            return;
+        };
+        if self.selected.remove(&rr.key) {
+            if self.anchor.is_some_and(|a| a.key == rr.key) {
+                self.anchor = self.last_selected_row_ref();
             }
         } else {
-            self.selected.insert(row);
-            self.anchor = Some(row);
+            self.selected.insert(rr.key);
+            self.anchor = Some(rr);
         }
-        self.active = Some(row);
+        self.active = Some(rr);
+    }
+
+    fn last_selected_row_ref(&self) -> Option<RowRef> {
+        let total = self.model.rows();
+        self.selected.iter().rev().find_map(|&key| {
+            self.model
+                .row_for_key(key)
+                .filter(|&row| row < total)
+                .map(|row| RowRef { row, key })
+        })
     }
 
     pub(super) fn extend_selection_to(&mut self, row: usize, additive: bool) {
@@ -37,15 +105,21 @@ impl Table {
         if total == 0 {
             return;
         }
-        let anchor = self.anchor.or(self.active).unwrap_or(row).min(total - 1);
-        self.anchor = Some(anchor);
+        let last = total - 1;
+        let target = row.min(last);
+        let anchor_row = self
+            .anchor
+            .or(self.active)
+            .map_or(target, |r| r.row)
+            .min(last);
+        self.anchor = self.row_ref_at(anchor_row);
         if !additive {
             self.selected.clear();
         }
-        for idx in anchor.min(row)..=anchor.max(row) {
-            self.selected.insert(idx);
+        for idx in anchor_row.min(target)..=anchor_row.max(target) {
+            self.selected.insert(self.model.row_key(idx));
         }
-        self.active = Some(row);
+        self.active = self.row_ref_at(target);
     }
 
     pub(super) fn scroll_row_into_view(&mut self, row: usize) {
@@ -83,10 +157,7 @@ impl Table {
     }
 
     fn current_action_row(&self) -> Option<usize> {
-        let total = self.model.rows();
-        self.active
-            .or_else(|| self.selected.first().copied())
-            .filter(|&r| r < total)
+        self.resolved_active_row()
     }
 
     fn activate_current_row(&mut self, cx: &mut EventCx) -> Handled {
@@ -119,7 +190,7 @@ impl Table {
         if total == 0 {
             return Handled::No;
         }
-        self.selected = (0..total).collect();
+        self.selected = (0..total).map(|row| self.model.row_key(row)).collect();
         cx.request_redraw();
         Handled::Yes
     }
@@ -162,13 +233,13 @@ impl Table {
         }
         let last = total - 1;
         let page = ((self.body_height() / self.row_height).floor() as usize).max(1);
-        let cur = self.active;
+        let cur = self.active.map(|r| r.row.min(last));
         match (key, cmd) {
             (Key::Home, false) | (Key::Up, true) => Some(0),
             (Key::End, false) | (Key::Down, true) => Some(last),
-            (Key::Up, false) => Some(cur.map_or(0, |r| r.saturating_sub(1))),
+            (Key::Up, false) => Some(cur.map_or(0, |r| r.saturating_sub(1).min(last))),
             (Key::Down, false) => Some(cur.map_or(0, |r| (r + 1).min(last))),
-            (Key::PageUp, false) => Some(cur.map_or(0, |r| r.saturating_sub(page))),
+            (Key::PageUp, false) => Some(cur.map_or(0, |r| r.saturating_sub(page).min(last))),
             (Key::PageDown, false) => Some(cur.map_or(0, |r| (r + page).min(last))),
             _ => None,
         }

@@ -1,6 +1,6 @@
 //! Shared table test model and wrapper helpers for `tests/table.rs`.
 
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 pub mod a11y;
 

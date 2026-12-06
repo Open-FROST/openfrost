@@ -92,15 +92,22 @@ impl Table {
         let body_clip = Rect::new(0.0, self.header_height, self.size.w, self.body_height());
         let vis = self.visible_row_range();
         let rows = self.a11y_row_indices(&vis);
+        let active_row = self.resolved_active_row();
+        let mut seen_keys = BTreeSet::new();
         let mut active_id = None;
         b.with_clip(body_clip, |b| {
             for row in rows {
+                let key = self.model.row_key(row);
+                // Duplicate keys break the model contract. Keep only the first so ids stay unique.
+                if !seen_keys.insert(key) {
+                    continue;
+                }
                 let id = if vis.contains(&row) {
-                    self.emit_materialized_row(b, row, header_ids)
+                    self.emit_materialized_row(b, row, key, header_ids)
                 } else {
-                    self.emit_proxy_row(b, row)
+                    self.emit_proxy_row(b, row, key)
                 };
-                if self.active == Some(row) {
+                if active_row == Some(row) {
                     active_id = Some(id);
                 }
             }
@@ -112,19 +119,20 @@ impl Table {
         &self,
         b: &mut A11yBuilder,
         row: usize,
+        key: u64,
         header_ids: &[NodeId],
     ) -> NodeId {
         let cells: Vec<String> = (0..self.columns.len())
             .map(|col| display_safe(&self.model.cell(row, col), MAX_CELL_CHARS))
             .collect();
-        let row_key = self.row_a11y_key(self.model.row_key(row));
+        let row_key = self.row_a11y_key(key);
         let raw_id = b.id_for_key(row_key.clone());
         let row_y = self.row_local_y(row);
-        let node = self.base_row_node(b, raw_id, row, format_row_name(&cells, row), row_y);
+        let node = self.base_row_node(b, raw_id, row, key, format_row_name(&cells, row), row_y);
         let live_id = b.with_node(node, |b| {
             self.emit_row_cells(b, row, row_y, &row_key, &cells, header_ids);
         });
-        self.record_target(raw_id, live_id, A11yTarget::Row(row));
+        self.record_target(raw_id, live_id, A11yTarget::Row(key));
         live_id
     }
 
@@ -152,12 +160,12 @@ impl Table {
         }
     }
 
-    fn emit_proxy_row(&self, b: &mut A11yBuilder, row: usize) -> NodeId {
-        let raw_id = b.id_for_key(self.row_a11y_key(self.model.row_key(row)));
+    fn emit_proxy_row(&self, b: &mut A11yBuilder, row: usize, key: u64) -> NodeId {
+        let raw_id = b.id_for_key(self.row_a11y_key(key));
         let row_y = self.row_local_y(row);
-        let node = self.base_row_node(b, raw_id, row, format!("Row {}", row + 1), row_y);
+        let node = self.base_row_node(b, raw_id, row, key, format!("Row {}", row + 1), row_y);
         let live_id = b.add_leaf(node);
-        self.record_target(raw_id, live_id, A11yTarget::Row(row));
+        self.record_target(raw_id, live_id, A11yTarget::Row(key));
         live_id
     }
 
@@ -166,6 +174,7 @@ impl Table {
         b: &A11yBuilder,
         id: NodeId,
         row: usize,
+        key: u64,
         name: String,
         row_y: f32,
     ) -> A11yNode {
@@ -173,7 +182,7 @@ impl Table {
         let bounds = Rect::new(0.0, row_y, self.size.w, self.row_height).translate(b.origin());
         let mut node = A11yNode::new(id, Role::Row, name, bounds);
         node.states
-            .set(States::SELECTED, self.selected.contains(&row));
+            .set(States::SELECTED, self.selected.contains(&key));
         node.actions.select = true;
         node.actions.scroll_to = true;
         node.actions.press = self.on_activate.is_some();
@@ -194,16 +203,18 @@ impl Table {
         let start = vis.start.saturating_sub(A11Y_PROXY_MARGIN);
         let end = vis.end.saturating_add(A11Y_PROXY_MARGIN).min(total);
         let mut set: BTreeSet<usize> = (start..end).collect();
-        if let Some(active) = self.active.filter(|&r| r < total) {
+        if let Some(active) = self.resolved_active_row() {
             set.insert(active);
         }
-        for &sel in self
-            .selected
-            .iter()
-            .filter(|&&r| r < total)
-            .take(MAX_SELECTED_PROXIES)
-        {
-            set.insert(sel);
+        let mut added = 0;
+        for &key in &self.selected {
+            if added >= MAX_SELECTED_PROXIES {
+                break;
+            }
+            if let Some(row) = self.model.row_for_key(key).filter(|&r| r < total) {
+                set.insert(row);
+                added += 1;
+            }
         }
         set.into_iter().collect()
     }

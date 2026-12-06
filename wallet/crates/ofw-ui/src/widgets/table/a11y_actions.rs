@@ -6,7 +6,7 @@ use crate::access::{A11yAction, A11yResult, A11yValue, NodeId};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum A11yTarget {
     Header(usize),
-    Row(usize),
+    Row(u64),
 }
 
 impl Table {
@@ -16,6 +16,7 @@ impl Table {
         action: A11yAction,
         _value: Option<A11yValue>,
     ) -> A11yResult {
+        self.sync_row_refs();
         if id == self.id {
             return if action == A11yAction::Focus {
                 A11yResult::Handled
@@ -28,9 +29,10 @@ impl Table {
             Some(A11yTarget::Header(col)) if action == A11yAction::Press => {
                 self.perform_header_press(col)
             }
-            Some(A11yTarget::Row(row)) if row < self.model.rows() => {
-                self.perform_row_a11y(row, action)
-            }
+            Some(A11yTarget::Row(key)) => match self.model.row_for_key(key) {
+                Some(row) if row < self.model.rows() => self.perform_row_a11y(row, action),
+                _ => A11yResult::Unsupported,
+            },
             _ => A11yResult::Unsupported,
         }
     }
