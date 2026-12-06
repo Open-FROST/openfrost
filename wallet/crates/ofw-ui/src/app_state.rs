@@ -17,8 +17,8 @@ impl App {
     /// widget effect queues, recovering consistent focus and node state after a caught panic.
     ///
     /// The panic may have dropped a cursor change before the host saw it, so `App` takes the
-    /// default cursor as current. The next effects carry `SetCursor(Cursor::Default)`, unless
-    /// they set another cursor.
+    /// default cursor as current. The next effects always carry a `SetCursor`. It names the cursor
+    /// a widget chose during that event, or else `Cursor::Default`.
     pub fn republish(&mut self) {
         self.drop_live_capture();
         self.pointer_capture = None;

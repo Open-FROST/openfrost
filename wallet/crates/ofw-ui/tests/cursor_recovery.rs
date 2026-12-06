@@ -1,5 +1,6 @@
 //! These tests verify that `App::republish` after a caught panic takes the default cursor as
-//! current. The next effects then tell the host which cursor to show.
+//! current. The next effects then tell the host which cursor to show, even when a widget sets the
+//! default cursor itself.
 
 mod table_support;
 
@@ -46,6 +47,66 @@ impl Widget for PanicOnBuild {
     }
 }
 
+/// `Hover` sets the cursor in `shape` on every pointer move it gets.
+struct Hover {
+    id: NodeId,
+    shape: Rc<Cell<Cursor>>,
+}
+
+impl Widget for Hover {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(360.0, 40.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        if !matches!(ev, Event::MouseMove { .. }) {
+            return Handled::No;
+        }
+        cx.set_cursor(self.shape.get());
+        Handled::Yes
+    }
+    fn build_a11y(&self, _b: &mut A11yBuilder) -> Option<NodeId> {
+        None
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+/// `recovered_hover` shows the column resize cursor through a hover, then republishes the way
+/// recovery from a caught panic does.
+fn recovered_hover() -> (App, Rc<Cell<Cursor>>) {
+    let shape = Rc::new(Cell::new(Cursor::ResizeCol));
+    let hover = Hover {
+        id: NodeId::next(),
+        shape: shape.clone(),
+    };
+    let mut app = App::new(Box::new(hover), Theme::light());
+    let fx = move_pointer(&mut app, 10.0, 10.0);
+    assert!(fx.contains(&AppEffect::SetCursor(Cursor::ResizeCol)));
+    app.republish();
+    (app, shape)
+}
+
+fn cursors(effects: &[AppEffect]) -> Vec<Cursor> {
+    effects
+        .iter()
+        .filter_map(|fx| match fx {
+            AppEffect::SetCursor(cursor) => Some(*cursor),
+            _ => None,
+        })
+        .collect()
+}
+
 /// `recovered_app` hovers a sortable header while the sibling's build panics, then catches the
 /// panic and republishes. `App` took the header's cursor, but the host never got it.
 fn recovered_app() -> App {
@@ -86,4 +147,19 @@ fn next_event_after_recovery_resets_the_host_cursor() {
     };
     let fx = app.handle(key);
     assert!(fx.contains(&AppEffect::SetCursor(Cursor::Default)));
+}
+
+#[test]
+fn widget_that_sets_the_default_cursor_after_recovery_still_resets_the_host() {
+    let (mut app, shape) = recovered_hover();
+    shape.set(Cursor::Default);
+    let fx = move_pointer(&mut app, 12.0, 10.0);
+    assert_eq!(cursors(&fx), vec![Cursor::Default]);
+}
+
+#[test]
+fn widget_cursor_after_recovery_reaches_the_host_without_a_reset_after_it() {
+    let (mut app, _) = recovered_hover();
+    let fx = move_pointer(&mut app, 12.0, 10.0);
+    assert_eq!(cursors(&fx), vec![Cursor::ResizeCol]);
 }

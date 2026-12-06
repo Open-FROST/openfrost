@@ -268,7 +268,8 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   or as a focus stop. The node must stay present, enabled, accessible and inside any open modal.
   `App::republish` refreshes layout and the snapshot after a caught panic. It also takes the
   default cursor as current, because the panic may have dropped a cursor change. The next effects
-  then carry `SetCursor(Cursor::Default)`, unless they set another cursor.
+  always carry a `SetCursor`. It names the cursor a widget chose during that event, or else
+  `Cursor::Default`. A widget that chooses `Cursor::Default` itself still sends the reset.
 
 ## Widgets
 

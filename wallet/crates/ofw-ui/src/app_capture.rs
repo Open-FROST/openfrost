@@ -83,6 +83,8 @@ impl App {
         }
     }
 
+    /// `take_widget_cursor` takes the cursor a widget chose during the event out of `effects`. A
+    /// pending reset stays pending, so `resolve_event_cursor` still tells the host.
     pub(super) fn take_widget_cursor(&mut self, effects: &mut Vec<TaggedEffect>) -> Option<Cursor> {
         let mut chosen = None;
         effects.retain(|fx| match fx.effect {
@@ -94,11 +96,13 @@ impl App {
         });
         if let Some(cursor) = chosen {
             self.cursor = cursor;
-            self.pending_cursor_reset = false;
         }
         chosen
     }
 
+    /// `resolve_event_cursor` pushes the cursor the event leaves. A pending reset always reaches
+    /// the host, even when `App` already holds that cursor, because after a caught panic the host
+    /// may show another one. The reset goes to the default cursor unless a widget chose one.
     pub(super) fn resolve_event_cursor(
         &mut self,
         ev: &Event,
@@ -106,13 +110,9 @@ impl App {
         widget_cursor: Option<Cursor>,
         effects: &mut Vec<AppEffect>,
     ) {
-        // A pending reset always reaches the host, even when `App` already holds the default
-        // cursor. After a caught panic, the host may show another cursor.
         let flush = std::mem::take(&mut self.pending_cursor_reset);
-        let reset = flush
-            || (matches!(ev, Event::MouseMove { .. })
-                && widget_cursor.is_none()
-                && !self.has_live_capture());
+        let hover_left = matches!(ev, Event::MouseMove { .. }) && !self.has_live_capture();
+        let reset = widget_cursor.is_none() && (flush || hover_left);
         if reset {
             self.cursor = Cursor::Default;
         }
