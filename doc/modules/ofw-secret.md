@@ -25,15 +25,16 @@ length.
   allocate the backing slice once and never reallocate, so stale copies aren't left behind in
   freed heap blocks.
 - **Writes.** `Secret::push`, `Secret::push_bytes` and `std::io::Write` append bytes up to the
-  fixed capacity. A write past the remaining room fails with `CapacityError` (or
-  `ErrorKind::WriteZero` through `Write`) without writing partial bytes. `CapacityError` carries no
-  byte counts, so printing an error leaks no secret length.
+  fixed capacity. `push_bytes`, `write` and `write_all` refuse an input larger than the remaining
+  room without writing partial bytes, returning `CapacityError` or `ErrorKind::WriteZero`.
+  `write_fmt` writes each piece in turn, so a refused piece leaves the earlier pieces in the
+  buffer. `CapacityError` carries no byte counts, so printing the error leaks no secret length.
 - **Reading.** `Secret::as_bytes` exposes the populated prefix as `&[u8]` for encoders and streams.
 - **Clearing.** `Secret::clear` wipes every byte of the backing slice with `wipe` and resets the
   length to zero. `Drop` calls `clear` before Rust deallocates the boxed slice.
-- **Redaction.** `Secret` implements no `Clone`, `Copy` or `Display`, so callers can't duplicate a
-  secret or format a secret into a log through the type. Its `Debug` implementation prints
-  `Secret(..)` only.
+- **Redaction.** `Secret` implements no `Clone`, `Copy` or `Display`. The type offers no way to
+  copy itself and formats no secret text into a log. Its `Debug` implementation prints only
+  `Secret(..)`.
 - **Comparison.** `Secret` implements no `PartialEq`, so the type offers no comparison. A caller
   that compares the bytes from `Secret::as_bytes` chooses the comparison. No production wallet
   code compares secrets yet, and the crate has no constant-time comparison for the first caller
@@ -43,8 +44,8 @@ length.
 
 Volatile zeroing wipes the heap buffer owned by `Secret`, and doesn't control bytes the caller
 already placed in a plain `String`, copies left in CPU registers, stack frames or kernel socket
-buffers, or pages swapped to disk. `Secret::push` writes its byte straight into the buffer, so
-the crate itself builds no stack copy of a secret. `ofw_codec::base64::encode_into` passes each
+buffers, or pages swapped to disk. `Secret::push` builds no array of its own, though the compiler
+may still keep the byte in a register or a stack slot. `ofw_codec::base64::encode_into` passes each
 group of symbols through a `Secret`. The word built from each group of three input bytes lives
 only inside the encoder's own frame, in a register or a stack slot. Nothing wipes that word.
 
@@ -56,15 +57,16 @@ A heap trace still shows a secret's length, though never its bytes.
 
 - `wallet/crates/ofw-os/tests/wipe.rs` checks that `wipe` zeroes slices of varied lengths, empty
   slices and subslices without disturbing surrounding bytes.
+- The wipe tests check which bytes become zero. A safe test can't see whether the compiler drops a
+  store before a free, so `wipe` uses volatile writes and a compiler fence.
 - Unit tests in `wallet/crates/ofw-secret/src/lib.rs` check that `Debug` prints `Secret(..)` only,
   that `clear` wipes the whole backing slice, and that `Drop` wipes the whole backing slice both on
   normal drop and during panic unwinding, observed through a `#[cfg(test)]` hook before Rust frees
   the boxed slice. The tests fill the bytes past the stored length with a marker first, so a wipe
-  of the stored bytes alone fails them. They also check that the buffer's address never moves on
-  writes or after `clear`, that overflowing writes fail without partial writes, that
-  zero-capacity buffers behave cleanly, and that overflowing capacities fail or panic without
-  reporting a byte count.
-- `compile_fail` doctests on `Secret` fail the build if `Secret` gains `Clone`, `Display` or
+  of the stored bytes alone fails them. They also check that the buffer's address never moves and
+  that zero-capacity buffers reject writes. Other unit tests check that overflowing writes leave
+  the backing buffer intact and overflowing capacities report no byte count.
+- `compile_fail` doctests on `Secret` fail `cargo test` if `Secret` gains `Clone`, `Display` or
   `PartialEq`.
-- `wallet/crates/ofw-secret/tests/secret.rs` exercises the public API and checks that `Secret` is
-  `Send` and `Sync`.
+- `wallet/crates/ofw-secret/tests/secret.rs` exercises the public API, including `from_bytes` on
+  empty and non-empty inputs, and checks that `Secret` is `Send` and `Sync`.

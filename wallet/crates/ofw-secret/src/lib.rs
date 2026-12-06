@@ -125,7 +125,8 @@ impl Secret {
 
     /// `push` appends one byte, or gives [`CapacityError`] when the buffer is full.
     ///
-    /// The byte goes straight into the buffer, with no one-byte slice built on the stack.
+    /// `push` builds no array of its own, though the compiler may still keep `byte` in a register
+    /// or a stack slot.
     pub fn push(&mut self, byte: u8) -> Result<(), CapacityError> {
         let slot = self.bytes.get_mut(self.len).ok_or(CapacityError)?;
         *slot = byte;

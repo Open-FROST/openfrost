@@ -15,8 +15,8 @@
 //!   `Transfer-Encoding: chunked`, or end the body by closing the connection. A response that
 //!   gives both, or two lengths, fails with [`HttpError::ConflictingLength`], and the client never
 //!   guesses which one the server meant.
-//! - A header with a folded line, a length that isn't a plain number, or a transfer coding other
-//!   than `chunked` fails with [`HttpError::BadHeader`].
+//! - Folded header lines, malformed lengths, and non-chunked transfer codings outside HTTP/1.1
+//!   `HEAD` and 304 responses fail with [`HttpError::BadHeader`].
 //! - A stream that ends before the response does fails with [`HttpError::UnexpectedEof`], and no
 //!   partial response is returned.
 //! - The header section and the body each have a limit, which is checked before the bytes are
@@ -78,9 +78,9 @@ pub enum HttpError {
     /// The response doesn't start with an HTTP/1.1 or HTTP/1.0 status line, uses HTTP/1.0 for a
     /// 1xx status, or gives 101 Switching Protocols. The client never asks to switch protocols.
     BadStatusLine,
-    /// A header isn't valid. A folded line, a length that isn't a plain number, a transfer coding
-    /// other than `chunked`, and forbidden framing headers on a 1xx or 204 response all count as
-    /// invalid headers.
+    /// A header isn't valid. Folded lines, malformed lengths and forbidden framing headers on 1xx
+    /// or 204 responses give this error. Non-chunked transfer codings also give this error, except
+    /// on HTTP/1.1 `HEAD` and 304 responses.
     BadHeader,
     /// The response gives its body's length more than once, such as with both `Content-Length`
     /// and `Transfer-Encoding`.

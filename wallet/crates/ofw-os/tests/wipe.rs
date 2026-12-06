@@ -1,4 +1,5 @@
-//! These tests check that `wipe` overwrites every byte of a slice with zero.
+//! These tests check that `wipe` overwrites every byte of a slice with zero. A safe test can't
+//! see whether the compiler drops a store before a free, so `wipe` uses volatile writes.
 
 #![forbid(unsafe_code)]
 

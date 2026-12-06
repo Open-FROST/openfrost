@@ -43,19 +43,21 @@ const MAX_USIZE_DIGITS: usize = 40;
 /// This is one HTTP/1.1 request.
 ///
 /// Credentials added through [`Request::basic_auth`] stay in a [`Secret`], apart from
-/// [`Request::headers`], and dropping the request wipes their memory. `basic_auth` is the one way
-/// a secret goes into a request, because nothing wipes the path, the plain headers or the body.
-/// `Request` has no `Clone`, because duplicating a request would copy its secret. This code
-/// doesn't compile.
+/// [`Request::headers`], and dropping the request wipes their memory. `basic_auth` is the only
+/// field that keeps its value in a [`Secret`], because nothing wipes the path, host, plain
+/// headers or body. Every other field must hold no secret.
+///
+/// `Request` has no `Clone` and no getter for the credentials. This code doesn't compile.
 ///
 /// ```compile_fail
 /// let request = ofw_http::Request::new("GET", "127.0.0.1:8332", "/");
 /// let _ = request.clone();
 /// ```
 ///
-/// `Request` has no `Debug` either, so a whole request can't be formatted into a log. Its path,
-/// headers and body may hold private data, such as the descriptors in an `importdescriptors`
-/// call, and callers keep those fields out of logs too. This code doesn't compile.
+/// `Request` has no `Debug` either, so callers can't format a whole request into a log. Its path,
+/// host, headers and body may hold private data, such as the descriptors in an
+/// `importdescriptors` call. Callers also keep those fields out of logs. This code doesn't
+/// compile.
 ///
 /// ```compile_fail
 /// let request = ofw_http::Request::new("GET", "127.0.0.1:8332", "/");
@@ -65,10 +67,12 @@ pub struct Request {
     /// This is the method, such as `GET` or `POST`.
     pub method: &'static str,
     /// This is the target in origin form, such as `/` or `/wallet/name`, already percent-encoded.
-    /// `OPTIONS` also accepts `*`. Fragments (`#`) are refused.
+    /// `OPTIONS` also accepts `*`. Fragments (`#`) are refused. Nothing wipes this `String`, so
+    /// the path must hold no secret.
     pub path: String,
     /// This is the `Host` header's value, such as `127.0.0.1:8332`. Userinfo (`@`) and path,
-    /// query or fragment marks (`/`, `?`, `#`) are refused.
+    /// query or fragment marks (`/`, `?`, `#`) are refused. Nothing wipes this `String`, so the
+    /// host must hold no secret.
     pub host: String,
     /// These are the plain headers sent after `Host`, in order. The client adds `Content-Length`
     /// when the request carries or expects a body, `Connection: close`, and `Authorization` from
@@ -104,6 +108,9 @@ impl Request {
     /// wipes itself before `basic_auth` returns. The header's value stays in a [`Secret`] apart
     /// from [`Request::headers`], and a plain `Authorization` header there is refused when the
     /// request is sent.
+    ///
+    /// Bitcoin Core's `.cookie` file holds `__cookie__:` followed by the password. Split the file
+    /// at the first colon, then pass the part before as `user` and the part after as `password`.
     ///
     /// # Errors
     ///

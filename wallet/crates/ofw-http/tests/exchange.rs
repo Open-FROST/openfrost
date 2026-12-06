@@ -8,7 +8,8 @@ use std::io::{self, Read, Write};
 use ofw_http::{exchange, HttpError, Limits, Request, Response};
 use ofw_secret::Secret;
 
-/// Each response is read at each of these sizes, one byte at a time, in odd splits and whole.
+/// The `send` helper and the `STEPS` loops run at each of these sizes, from one byte to a whole
+/// buffer.
 const STEPS: [usize; 3] = [1, 7, 1 << 20];
 
 /// This is a stream that serves a canned response and records every byte the client writes.
@@ -1291,4 +1292,32 @@ fn a_stream_error_keeps_its_raw_os_code() {
         }
         other => panic!("expected HttpError::Io, got {other:?}"),
     }
+}
+
+#[test]
+fn basic_auth_accepts_a_split_bitcoin_core_cookie() {
+    const SEPARATOR: u8 = b':';
+    let cookie = Secret::from_bytes(b"__cookie__:deadbeef01234567");
+    let bytes = cookie.as_bytes();
+    let colon = bytes
+        .iter()
+        .position(|&byte| byte == SEPARATOR)
+        .expect("the cookie holds a colon");
+    let (user, rest) = bytes.split_at(colon);
+    let password = rest
+        .strip_prefix(&[SEPARATOR])
+        .expect("the rest starts with the colon");
+    assert_eq!(user, b"__cookie__");
+
+    let mut request = Request::new("POST", "127.0.0.1:8332", "/");
+    request
+        .basic_auth(user, password)
+        .expect("the split cookie passes");
+    let mut stream = Canned::new(LENGTH, 1 << 20);
+    exchange(&mut stream, &request, Limits::default()).expect("the exchange succeeds");
+    let sent = String::from_utf8(stream.written).expect("the request is UTF-8");
+    assert!(
+        sent.ends_with("\r\nAuthorization: Basic X19jb29raWVfXzpkZWFkYmVlZjAxMjM0NTY3\r\n\r\n"),
+        "sent request was {sent:?}"
+    );
 }
