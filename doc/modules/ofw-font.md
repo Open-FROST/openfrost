@@ -9,13 +9,14 @@ text. It depends on the wallet's `ofw-raster` and `ofw-secret` crates and has no
 The wallet bundles Inter 4.1 in `wallet/assets/fonts/`, as Regular and SemiBold, with its
 license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two faces.
 
-- **Why.** OpenFROST draws its own screens in a face in the style of SF, Apple's system font,
-  which the owner chose for every screen. Apple's license keeps SF to Apple's system text and
-  forbids bundling SF. Inter is drawn in SF's style, and the SIL Open Font License 1.1 lets the
-  MIT-licensed wallet and signer bundle Inter. Inter covers Latin-1, Latin Extended-A, the
-  bitcoin sign (U+20BF), the lozenge (U+25CA), the ellipsis (U+2026) and U+02BC. From Latin-1 and
-  Latin Extended-A, Inter lacks only the soft hyphen (U+00AD) and the deprecated U+0149. See
-  [Untrusted text](#untrusted-text-safers) for how the crate handles those two characters.
+- **Why.** The project's maintainer chose a face in the style of SF, Apple's system font, for
+  every screen that OpenFROST's own code draws. Apple's license allows SF only as the system font
+  on Apple platforms, and it forbids bundling SF. Inter is drawn in SF's style. Its SIL Open Font
+  License 1.1 lets the MIT-licensed wallet and signers bundle Inter.
+- **Coverage.** Inter has every character of Latin-1 and Latin Extended-A except the soft hyphen
+  (U+00AD) and the deprecated U+0149. [Untrusted text](#untrusted-text-safers) gives the handling
+  of those two characters. Inter also has the bitcoin sign (U+20BF), the lozenge (U+25CA) and the
+  ellipsis (U+2026). The Frostsnap app uses Noto Sans, so the two apps don't share a face.
 - **Source.** The files come unchanged from the `rsms/inter` GitHub release `v4.1`, in
   `Inter-4.1.zip`. The zip's SHA-256 is
   `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e`. GitHub publishes no
@@ -101,11 +102,12 @@ license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two 
   the parser's limits. Those three lookups hold five pair subtables, with lookup 1 behind an
   extension. Each subtable sets value format 1 to `0x0004` and value format 2 to `0`, so ignoring
   the second glyph's value record loses no adjustment.
-- Inter's `calt` feature substitutes glyphs in pairs such as `:` or `(` before capitals and `->`.
-  On every printable ASCII pair drawn without a contextual substitution, CoreText gives the same
-  kerning as the crate. That covers 927 kerned pairs in Regular and 1,055 in SemiBold. CoreText
-  also gives the same width as the crate for "Rent, December" at 13 px, 98.8774 px in Regular and
-  100.6992 px in SemiBold.
+- The crate draws no contextual alternates. CoreText applies Inter's `calt` feature, which swaps
+  glyphs such as `:` and `(` before a capital, and the pair `->`. CoreText draws every other pair
+  of printable ASCII characters with the default glyphs, and gives each such pair the same kerning
+  as the crate. That covers 927 kerned pairs in Regular and 1,055 in SemiBold. CoreText also gives
+  the crate's width for "Rent, December" at 13 px, 98.8774 px in Regular and 100.6992 px in
+  SemiBold.
 
 ## Glyph masks (`cache.rs`)
 
@@ -155,10 +157,11 @@ license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two 
   ([decision 23](../decisions.md#23-the-laptop-window-uses-glow-has-no-clipboard-and-marks-hidden-characters-with-a-lozenge))
   and add the three private-use areas, U+0149, Cyrillic Extended-A (U+2DE0 to U+2DFF) and U+A69E
   to U+A69F.
-- `display_safe` shows both characters that Inter lacks from Latin-1 and Latin Extended-A, U+00AD
-  and U+0149, as `◊`. That keeps one output character per input character, so length limits still
-  hold. Layout of the wallet's own text draws a missing character as `.notdef`, so the wallet's
-  own strings must use neither U+00AD nor U+0149.
+- Inter lacks two characters of Latin-1 and Latin Extended-A, and `display_safe` shows both as
+  `◊`. The soft hyphen (U+00AD) is a hidden character. Unicode deprecates U+0149 in favour of
+  U+02BC followed by "n". One `◊` keeps one output character per input character, so the length
+  limit still holds. Layout draws a character that the font lacks as `.notdef`, so the wallet's
+  own strings must use neither character.
 - `display_safe` cuts text longer than `max_chars` characters to `max_chars` characters, and makes
   the last character "…". It reads at most `max_chars + 1` characters, so a huge label costs no
   more than a short label.
@@ -237,10 +240,11 @@ and the wallet's secure text field will draw through the same path.
   run can't draw into a `Canvas`. Another `compile_fail` example on `SecretRun` shows that a run
   has no `Clone`.
 - Unit tests in `src/secret/tests.rs` copy each run's bytes before its drop. After the drop, they
-  read the `Secret`'s own drop hook, on a plain drop and on a refused layout. They also check
-  Regular and SemiBold across 15 sizes from 1 px to 512 px. Each check proves that
-  `SecretGlyphCache` draws and stores only printable ASCII, and stays unchanged across secret
-  layouts, draws and refusals.
+  read the `Secret`'s own drop hook, on a plain drop and on a refused layout. Another unit test
+  builds caches of Regular and SemiBold at 15 sizes from 1 px to 512 px. At each size the cache
+  holds the 95 glyphs of printable ASCII, each equal to the plain path's glyph, and nothing else.
+  The cache stays unchanged after every single byte, every byte pair, words and refused texts.
+  A second cache built after that drawing equals the first.
 - `tests/regressions.rs` covers six areas, and each regression failed before its fix.
   - Offset scaling
   - Zero-advance characters
