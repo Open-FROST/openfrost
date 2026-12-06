@@ -92,14 +92,16 @@ const MAX_MARKS: usize = 1;
 /// `display_safe` prepares untrusted text for the screen. It replaces every control character,
 /// every hidden or reordering character, U+0149, and every private-use character with `◊`.
 /// Controls cover C0, C1 and newlines, and reordering characters cover U+202A to U+202E, U+2066
-/// to U+2069, U+200E, U+200F and U+061C. It also replaces U+0313, U+0315, U+0347, overlays, wide
-/// single marks, double diacritics, symbol marks and half marks with `◊`. A non-whitespace
-/// character takes at most one mark from the combining ranges, at most half an em wide in Inter.
-/// A blocked mark in those ranges also uses its character's one mark. Extra marks on a character,
-/// a mark at the start, and a mark right after whitespace become `◊`. The text then shows on one
-/// line in character order, with nothing hidden. `display_safe` cuts text longer than `max_chars`
-/// characters to `max_chars` characters, with `…` as the last character. `display_safe` reads at
-/// most `max_chars + 1` characters of the text.
+/// to U+2069, U+200E, U+200F and U+061C. It also replaces U+0313, U+0315, U+0323, U+0343, U+0347,
+/// overlays, wide single marks, double diacritics, symbol marks and half marks with `◊`. In Inter,
+/// U+0323 advances the pen, U+0313, U+0315 and U+0343 cross letter bodies, and U+0347 leaves the
+/// line box. A non-whitespace character takes at most one mark from the combining ranges, with
+/// zero advance and width at most half an em in Inter. A blocked mark in those ranges also uses
+/// its character's one mark. Extra marks on a character, a mark at the start, and a mark right
+/// after whitespace become `◊`. The text then shows on one line in character order, with nothing
+/// hidden. `display_safe` cuts text longer than `max_chars` characters to `max_chars` characters,
+/// with `…` as the last character. `display_safe` reads at most `max_chars + 1` characters of the
+/// text.
 pub fn display_safe(text: &str, max_chars: usize) -> String {
     let mut shown = String::new();
     // A mark at the start or after whitespace has no character to sit on, so it counts as one

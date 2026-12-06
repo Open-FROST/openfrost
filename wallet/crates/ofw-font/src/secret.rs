@@ -1,9 +1,9 @@
 //! This module lays out and draws secret text, such as backup words, a typed prefix, the
 //! completions of a prefix and dice rolls.
 //!
-//! The text comes in a [`Secret`], and its glyph run lives in a [`Secret`] that is wiped when the
-//! run is dropped. The glyphs come from a cache drawn once from a fixed alphabet, so nothing in
-//! the cache depends on a secret. Both paths place glyphs with the same pen. Tests check that a
+//! The text comes in a [`Secret`], and its glyph run lives in a [`Secret`] that wipes its bytes
+//! on drop. The glyphs come from a cache drawn once from a fixed alphabet, so nothing in the cache
+//! depends on a secret. Both paths place glyphs with the same pen. Tests check that a
 //! run matches [`layout_line`](crate::layout_line) and [`GlyphCache`](crate::GlyphCache) masks
 //! drawn with [`draw_mask`] at the same rounded position.
 

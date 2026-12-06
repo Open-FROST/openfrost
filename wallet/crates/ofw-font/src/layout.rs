@@ -2,10 +2,13 @@
 //! width by cutting with an ellipsis or wrapping at spaces.
 //!
 //! Layout maps each character to one glyph and doesn't shape text, so a script that needs
-//! shaping shows each character separately. A glyph with zero advance and ink centres its ink
-//! over the advance box of the last glyph with a nonzero advance. That mark takes no kerning,
-//! leaves the pen in place, and becomes the previous glyph. A mark between two letters therefore
-//! blocks their pair kerning.
+//! shaping shows each character separately. A size outside `f32::MIN_POSITIVE..=16384.0` lays out
+//! with a scale of zero, so positions and widths stay finite. A glyph with zero advance and ink
+//! centres its ink over the advance box of the last glyph with a nonzero advance. That mark takes
+//! no kerning, leaves the pen in place, and becomes the previous glyph. A mark between two
+//! letters therefore blocks their pair kerning. Layout places marks horizontally only, without
+//! vertical mark attachment, so a mark above a capital can touch the top of the capital.
+//! Precomposed letters such as É draw their accent above the capital.
 
 use crate::parse::{Font, GlyphId};
 
@@ -166,8 +169,8 @@ pub fn ellipsize(font: &Font, text: &str, px: f32, max_width: f32) -> String {
 /// inside a word only when the word is wider than a whole line. Each newline starts a new line,
 /// and a line never starts or ends with a space. Empty paragraphs produce empty lines. `wrap`
 /// splits an overflowing word at the first overflowing prefix, and keeps at least one character
-/// per fragment even when that character exceeds `width`. `wrap` never starts a new line before a
-/// zero-advance glyph, so a mark stays on its base's line. A size outside
+/// per fragment even when that character exceeds `width`. `wrap` never splits a word before a
+/// zero-advance glyph, so a mark in a split word stays with its base. A size outside
 /// `f32::MIN_POSITIVE..=16384.0` lays out with a scale of zero.
 pub fn wrap(font: &Font, text: &str, px: f32, width: f32) -> Vec<String> {
     let start = Pen::new(font, px);

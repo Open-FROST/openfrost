@@ -21,7 +21,7 @@
 //!
 //! Backup words, a typed prefix, the completions of a prefix and dice rolls take a separate path.
 //! That path never calls [`display_safe`], [`ellipsize`], [`wrap`] or [`layout_line`], because
-//! their strings and vectors aren't wiped.
+//! nothing wipes their strings and vectors.
 //!
 //! - [`SecretGlyphCache::new`] draws every glyph of printable ASCII once, at one size of at most
 //!   [`MAX_SECRET_PX`]. The cache never draws another glyph, so its contents don't depend on a

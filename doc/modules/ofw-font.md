@@ -139,38 +139,45 @@ license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two 
 
 - Text runs left to right with kerning, one glyph per character. The crate does no shaping and no
   bidirectional reordering, so scripts that need either show each character separately.
-- `layout_line` gives each glyph's pen position in pixels and the byte offset of its character.
+- `layout_line` gives each glyph's pen position in pixels and the byte offset of its character. A
+  size outside `f32::MIN_POSITIVE..=16384.0` lays out with a scale of zero, so positions and widths
+  stay finite.
 - When a glyph has zero advance and ink after a base glyph, layout centres the mark's ink over the
   base's advance box. Layout reads the ink bounds from the `glyf` header and `hmtx` bearing,
   without decoding an outline or allocating memory. The mark takes no kerning, leaves the pen in
   place, and becomes the previous glyph. A mark between two letters therefore blocks their pair
   kerning. A zero-advance glyph without ink, or one before any base glyph, stays at the pen. Each
-  kept zero-advance mark centres over its base, so its ink reaches at most a quarter em from the
-  base's middle. U+0323 has its own advance in Inter, so it draws beside its base. A kept mark can
-  touch the mark on a neighbouring narrow letter, like Inter's own `ï`. Each kept mark's ink stays
-  within 1/16 em of the line box and within 1/8 em of a narrow base's edges.
+  kept mark centres over its base, so its ink reaches at most a quarter em from the base's middle.
+  In font units, each kept mark's ink stays within 1/16 em of the line box and within 1/8 em past
+  the edges of `i`. Whole-pixel mask rounding adds at most one pixel per edge. A base narrower than
+  `i` gives a larger overhang, up to a quarter em from the base's middle. A kept mark can touch the
+  mark on a neighbouring narrow letter, like Inter's own `ï`. Layout places marks horizontally
+  only, because the crate has no vertical mark attachment. A mark above a capital can therefore
+  touch the top of the capital. Precomposed letters such as É draw their accent above the capital.
 - `ellipsize` reads the text only up to the first character that takes the line past the width.
   It measures the exact text that it returns, including the kerning against "…", so the text
   always fits. The text before "…" never ends in a space. It gives an empty string when even "…"
   is too wide, and a width that isn't a number fits nothing.
 - `wrap` breaks lines at spaces, and inside a word only when the word is wider than a line. Each
   newline starts a new line, and empty paragraphs produce empty lines. `wrap` splits a word that
-  doesn't fit at the first prefix that overflows, and never starts a new line before a
-  zero-advance glyph. Each fragment keeps at least one character, even when that character exceeds
-  the width. `wrap` measures whole words before it splits them, so negative kerning can make a
-  word fit even when an earlier prefix is too wide.
+  doesn't fit at the first prefix that overflows, and never splits a word before a zero-advance
+  glyph. Each fragment keeps at least one character, even when that character exceeds the width.
+  `wrap` measures whole words before it splits them, so negative kerning can make a word fit even
+  when an earlier prefix is too wide.
 
 ## Untrusted text (`safe.rs`)
 
 - `display_safe` replaces every control character, every hidden or reordering character, U+0149
   and every private-use character with `◊`. Private-use characters have no agreed meaning, and a
   bundled font can draw them as marks with zero advance.
-- `display_safe` also replaces marks that cross a letter's body, leave the line box, span two
-  characters, or exceed half an em with `◊`. U+0313 and U+0315 draw through the middle of their
-  base in Inter, and U+0347 reaches more than 1/16 em below the line box. The remaining blocked
-  marks are overlays (U+0334 to U+0338), wide single marks (U+0356, U+1DCB, U+1DCC, U+1DFF), and
-  double diacritics (U+035C to U+0362, U+1DCD, U+1DFC). The combining marks for symbols (U+20D0
-  to U+20FF) and the half marks (U+FE20 to U+FE2F) become `◊` too.
+- `display_safe` also turns marks that advance, cross a base, leave the line box, span two
+  characters, or exceed half an em into `◊`. U+0313 and U+0315 draw through the middle of their
+  base in Inter. U+0343 is the canonical equivalent of U+0313 and draws into capitals and digits.
+  U+0323 has a positive advance in Inter, so it draws beside its base. U+0347 reaches more than
+  1/16 em below the line box. The remaining blocked marks are overlays (U+0334 to U+0338), wide
+  single marks (U+0356, U+1DCB, U+1DCC, U+1DFF), and double diacritics (U+035C to U+0362, U+1DCD,
+  U+1DFC). The combining marks for symbols (U+20D0 to U+20FF) and the half marks (U+FE20 to U+FE2F)
+  become `◊` too.
 - A non-whitespace character takes at most one mark from the combining ranges, and extra marks
   become `◊`. A blocked mark in those ranges also uses its character's one mark. A mark at the
   start of the text or right after whitespace has no base character and becomes `◊`. The text then
@@ -178,12 +185,13 @@ license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two 
   [decision 23](../decisions.md#23-the-laptop-window-uses-glow-has-no-clipboard-and-marks-hidden-characters-with-a-lozenge)
   and add the private-use areas, U+0149, the blocked mark classes, U+2DE0 to U+2DFF and U+A69E to
   U+A69F.
-- An audit checks every mapped character in both bundled faces whose advance is under 1/16 em.
-  Inkless narrow glyphs become `◊`, and inked marks never lead or stack. Each kept mark draws at
-  most half an em wide and stays within 1/16 em of the line box. Its ink never enters the body
-  band from 0.1 em to 0.4 em above the baseline. The audit lays out each kept mark after the
-  letter i. It checks that the mark centres over i and reaches at most 1/8 em past either edge of
-  i's advance box.
+- An audit checks every mapped character in both bundled faces whose advance is under 1/16 em. It
+  also checks that every mapped combining mark that `display_safe` keeps has zero advance. Inkless
+  narrow glyphs become `◊`, and inked marks never lead or stack. Each kept mark draws at most half
+  an em wide and stays within 1/16 em of the line box. Its ink never enters the body band from
+  0.1 em to 0.4 em above the baseline. The audit lays out each kept mark after the letter i. It
+  checks that the mark centres over i and reaches at most 1/8 em past either edge of i's advance
+  box.
 - Inter lacks two characters of Latin-1 and Latin Extended-A, and `display_safe` shows both as
   `◊`. The soft hyphen (U+00AD) is a hidden character. Unicode deprecates U+0149 in favour of
   U+02BC followed by "n". One `◊` keeps one output character per input character, so the length
@@ -200,12 +208,13 @@ the pixels that show the secrets. An app that shows these secrets draws them thr
 and the wallet's secure text field will draw through the same path.
 
 - **Isolation.** The path never calls `display_safe`, `ellipsize`, `wrap` or `layout_line`,
-  because their strings and vectors aren't wiped. A test scans `src/secret.rs` and the non-test
+  because nothing wipes their strings and vectors. A test scans `src/secret.rs` and the non-test
   files under `src/secret/`, skipping comments, lifetimes and literals. Each scanned file must
   hold ASCII bytes only and no leading `#!`. The scan fails on those four helpers and on the
-  string, vector, container, allocating, printing and panicking names in its `UNWIPED` list. `Box` and `clone` stay off the list, because `secret.rs` uses `Box<[Glyph]>`
-  for the public cache and `font.clone()` for the public font. The scan checks direct names only,
-  so a review still has to catch an indirect copy.
+  string, vector, container, allocating, printing and panicking names in its `UNWIPED` list.
+  `Box` and `clone` stay off the list, because `secret.rs` uses `Box<[Glyph]>` for the public
+  cache and `font.clone()` for the public font. The scan checks direct names only, so a review
+  still has to catch an indirect copy.
 - **Alphabet.** The text is ASCII bytes in an `ofw_secret::Secret`. ASCII covers BIP-39 words,
   digits and the symbols of a full keypad. Layout refuses every byte outside printable ASCII,
   from the space (0x20) to the tilde (0x7E). That includes control characters and each byte of a
