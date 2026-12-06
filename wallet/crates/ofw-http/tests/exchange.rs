@@ -1234,7 +1234,8 @@ impl Write for EchoingReadFail {
     }
 }
 
-/// This checks that `HttpError::Io` keeps `expected_kind` and leaks no forbidden text.
+/// This checks that `HttpError::Io` keeps `expected_kind`, drops any payload and leaks no
+/// forbidden text.
 fn assert_stripped_io_error(
     answer: Result<Response, HttpError>,
     expected_kind: io::ErrorKind,
@@ -1247,6 +1248,7 @@ fn assert_stripped_io_error(
         panic!("expected HttpError::Io, got {error:?}");
     };
     assert_eq!(io_error.kind(), expected_kind);
+    assert!(io_error.get_ref().is_none(), "error kept a custom payload");
 
     let mut texts = vec![
         format!("{error:?}"),
