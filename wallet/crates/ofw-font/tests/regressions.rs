@@ -15,6 +15,14 @@ const MAX_MARK_WIDTH_EM: f32 = 0.5;
 const LINE_BOX_MARGIN_EM: f32 = 1.0 / 16.0;
 const BODY_BAND_EM: RangeInclusive<f32> = 0.1..=0.4;
 const MAX_BASE_OVERHANG_EM: f32 = 1.0 / 8.0;
+const COMBINING: &[RangeInclusive<char>] = &[
+    '\u{0300}'..='\u{036F}',
+    '\u{0483}'..='\u{0487}',
+    '\u{1AB0}'..='\u{1AFF}',
+    '\u{1DC0}'..='\u{1DFF}',
+    '\u{2DE0}'..='\u{2DFF}',
+    '\u{A69E}'..='\u{A69F}',
+];
 
 #[test]
 fn scaled_offsets_use_axis_lengths() {
@@ -122,10 +130,26 @@ fn audit_narrow_glyph(font: &Font, cache: &mut GlyphCache, c: char, id: GlyphId,
     }
 }
 
+fn audit_combining_advances(font: &Font) {
+    for c in COMBINING.iter().cloned().flatten() {
+        let id = font.glyph(c);
+        if id != GlyphId::NOTDEF && display_safe(&format!("a{c}"), 16) == format!("a{c}") {
+            assert_eq!(
+                font.advance(id),
+                0.0,
+                "U+{:04X} has advance {}",
+                u32::from(c),
+                font.advance(id)
+            );
+        }
+    }
+}
+
 #[test]
 fn narrow_advance_characters_stay_visible_bounded_and_centred() {
     for bytes in [ofw_font::REGULAR, ofw_font::SEMIBOLD] {
         let font = Font::parse(bytes).unwrap();
+        audit_combining_advances(&font);
         let em = f32::from(font.units_per_em());
         let mut cache = GlyphCache::new();
         let mut narrow = 0;

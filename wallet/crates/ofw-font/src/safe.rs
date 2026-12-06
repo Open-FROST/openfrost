@@ -58,9 +58,13 @@ const UNSHOWN: &[RangeInclusive<char>] = &[
     // U+0313 and U+0315 draw through the middle of their base in Inter.
     '\u{0313}'..='\u{0313}',
     '\u{0315}'..='\u{0315}',
+    // U+0323 has a positive advance in Inter, so it draws beside its base.
+    '\u{0323}'..='\u{0323}',
     // These marks span two characters, strike through their base, or draw wider than half an em
     // in Inter.
     '\u{0334}'..='\u{0338}',
+    // U+0343 is the canonical equivalent of U+0313 and draws into capitals and digits.
+    '\u{0343}'..='\u{0343}',
     // U+0347 reaches more than 1/16 em below Inter's line box.
     '\u{0347}'..='\u{0347}',
     '\u{0356}'..='\u{0356}',

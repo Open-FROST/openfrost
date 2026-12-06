@@ -59,10 +59,10 @@ fn deprecated_apostrophe_n_becomes_a_lozenge() {
 
 #[test]
 fn overlay_wide_spanning_symbol_and_half_marks_become_lozenges() {
-    let blocked = ['\u{0313}', '\u{0315}']
+    let blocked = ['\u{0313}', '\u{0315}', '\u{0323}']
         .into_iter()
         .chain('\u{0334}'..='\u{0338}')
-        .chain(['\u{0347}', '\u{0356}'])
+        .chain(['\u{0343}', '\u{0347}', '\u{0356}'])
         .chain('\u{035C}'..='\u{0362}')
         .chain('\u{1DCB}'..='\u{1DCD}')
         .chain(['\u{1DFC}', '\u{1DFF}'])
@@ -100,6 +100,11 @@ fn cyrillic_combining_marks_keep_one_mark_per_character() {
 fn a_pile_of_combining_marks_keeps_one_mark() {
     assert_eq!(display_safe("e\u{301}\u{301}\u{301}x", 10), "e\u{301}◊◊x");
     assert_eq!(display_safe("e\u{301}a\u{301}", 10), "e\u{301}a\u{301}");
+}
+
+#[test]
+fn a_blocked_mark_uses_its_characters_one_mark() {
+    assert_eq!(display_safe("a\u{0338}\u{0301}", 10), "a◊◊");
 }
 
 #[test]
