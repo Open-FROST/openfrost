@@ -25,7 +25,6 @@ fn generator(ec_count: usize) -> Vec<u8> {
 }
 
 /// Computes `ec_count` Reed-Solomon error-correction bytes for `data`.
-#[allow(dead_code)] // Wired into block interleaving in the next commit.
 pub(crate) fn encode(data: &[u8], ec_count: usize) -> Vec<u8> {
     let gen = generator(ec_count);
     let mut rem = vec![0u8; ec_count];
