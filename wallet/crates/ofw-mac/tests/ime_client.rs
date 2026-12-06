@@ -79,21 +79,36 @@ fn text_snap(
     .0
 }
 
-#[test]
-fn focus_change_drops_composition_and_sends_nothing_to_new_node() {
-    let (snap_a, _id_a) = snap_with(Some(TextInfo::default()));
-    let (snap_b, id_b) = snap_with(Some(TextInfo::default()));
-    let mut ime = ImeState::new();
+fn mark_ni(ime: &mut ImeState, snap: &A11ySnapshot) {
     let _ = ime.set_marked_text(
-        &snap_a,
+        snap,
         "ni".into(),
         Utf16Range::new(2, 0),
         Utf16Range::NOT_FOUND,
     );
-    assert!(ime.has_marked_text());
-    assert!(ime.sync_focus(Some(id_b)));
+}
+
+#[test]
+fn focus_change_drops_composition_and_sends_nothing_to_new_node() {
+    let (snap_a, _id_a) = snap_with(Some(TextInfo::default()));
+    let (snap_b, _id_b) = snap_with(Some(TextInfo::default()));
+    let mut ime = ImeState::new();
+    mark_ni(&mut ime, &snap_a);
+    assert!(ime
+        .insert_text(&snap_b, "你".into(), Utf16Range::NOT_FOUND)
+        .is_empty());
     assert!(!ime.has_marked_text());
-    assert!(!ime.sync_focus(Some(id_b)));
+
+    mark_ni(&mut ime, &snap_a);
+    let hao = ime.set_marked_text(
+        &snap_b,
+        "hao".into(),
+        Utf16Range::new(3, 0),
+        Utf16Range::NOT_FOUND,
+    );
+    assert!(hao.is_empty() && !ime.has_marked_text());
+
+    mark_ni(&mut ime, &snap_a);
     assert!(ime.unmark_text(&snap_b).is_empty());
 }
 
@@ -224,42 +239,32 @@ fn character_index_hit_tests_bounds_in_utf16_or_returns_not_found() {
         Rect::new(32.0, 20.0, 14.0, 16.0),
     ];
     let snap = text_snap("a😀你", 2, Some((2, 3)), bounds);
-    assert_eq!(
-        character_index_from_snapshot(&snap, Point::new(12.0, 24.0)),
-        0
-    );
-    assert_eq!(
-        character_index_from_snapshot(&snap, Point::new(20.0, 24.0)),
-        1
-    );
-    assert_eq!(
-        character_index_from_snapshot(&snap, Point::new(35.0, 24.0)),
-        3
-    );
-    assert_eq!(
-        character_index_from_snapshot(&snap, Point::new(4.0, 24.0)),
-        NS_NOT_FOUND
-    );
+    for (x, want) in [(12.0, 0), (20.0, 1), (35.0, 3), (4.0, NS_NOT_FOUND)] {
+        assert_eq!(
+            character_index_from_snapshot(&snap, Point::new(x, 24.0)),
+            want
+        );
+    }
     assert_eq!(selected_range_from_snapshot(&snap), Utf16Range::new(3, 0));
 }
 
 #[test]
-fn selected_and_marked_ranges_return_not_found_without_published_text() {
+fn without_published_text_selected_is_not_found_and_marked_falls_back_to_zero() {
     let (no_text, _) = snap_with(None);
     let mut ime = ImeState::new();
-    let _ = ime.set_marked_text(
-        &no_text,
-        "ni".into(),
-        Utf16Range::new(2, 0),
-        Utf16Range::NOT_FOUND,
+    assert_eq!(
+        marked_range_from_snapshot(&no_text, &ime),
+        Utf16Range::NOT_FOUND
     );
+    mark_ni(&mut ime, &no_text);
+    assert!(ime.has_marked_text());
     assert_eq!(
         selected_range_from_snapshot(&no_text),
         Utf16Range::NOT_FOUND
     );
     assert_eq!(
         marked_range_from_snapshot(&no_text, &ime),
-        Utf16Range::NOT_FOUND
+        Utf16Range::new(0, 2)
     );
 }
 

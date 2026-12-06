@@ -4,7 +4,7 @@
 use super::publish::Change;
 use super::App;
 use crate::access::{A11yKey, NodeId, NodeIdMap};
-use crate::app_dispatch::push_redraw;
+use crate::app_queues::push_redraw;
 use crate::event::AppEffect;
 use crate::focus::collect_focus_order;
 use crate::geometry::Size;

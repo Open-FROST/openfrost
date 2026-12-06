@@ -77,13 +77,16 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - `text_input.rs`, `text_input_drive.rs`, `text_input_query.rs` and `text_input_utf16.rs` hold the
   platform-free `ImeState` machine, batch delivery, snapshot queries and UTF-16 converters.
 - `text_input_mac.rs` and `text_input_ns.rs` attach the `NSTextInputClient` protocol to `OFWView`.
-- `keyDown:` resets per-keystroke tracking on entry, handles `⌘V` as paste, and calls
-  `interpretKeyEvents:` with no state borrow held.
+- `keyDown:` resets per-keystroke tracking on entry, routes `⌘X`, `⌘C`, `⌘V` and `⌘A` through the
+  Edit menu path, and calls `interpretKeyEvents:` with no state borrow held.
 - Each callback records the focused node when building an `EventBatch`, drops any remaining events
   once focus leaves that node, and skips `Event::Text` when a widget handles its preceding
   `Event::Key`.
 - A composition belongs to the node that held focus when the composition started. When focus moves,
-  `ofw-mac` calls `discardMarkedText`, clears `ImeState` and sends nothing to the new node.
+  the window resigns key status, focus rests on a secure field, or the focused node's role changes
+  to `SecureTextField`, `ofw-mac` cancels the owner's preedit with an empty `Event::ImePreedit`
+  through `App::deliver_to`, clears `ImeState`, calls `discardMarkedText` and emits nothing to any
+  new focus.
 - Active preedit updates emit `Event::ImePreedit` and suppress raw `Event::Key` events.
   `unmarkText` accepts the marked text as `Event::ImeCommit`.
 - Callback order stays intact when one `keyDown:` starts and commits a composition, delivering
@@ -91,7 +94,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - Replacement ranges clamp to the focused field's published text and emit `Event::ImeReplace`, and
   `setMarkedText:` with a range sends an empty `ImeReplace` before `ImePreedit`.
 - Fields without published text receive no `ImeReplace` and report `{NSNotFound, 0}` from
-  `selectedRange` and `markedRange`.
+  `selectedRange`. `markedRange` always agrees with `hasMarkedText`, falling back to the caret
+  offset or `0` with the marked text's UTF-16 length when a composition exists without a published
+  `marked_range`.
 - With published text, `selectedRange` and `markedRange` return UTF-16 document offsets, and
   `attributedSubstringForProposedRange:actualRange:` slices UTF-16 character boundaries.
 - `firstRectForCharacterRange:actualRange:` accepts a zero-width caret, writes the clamped
@@ -125,7 +130,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - Standard macOS actions target `NSApp` or the responder chain, while `MenuBar` items invoke
   `onMenuBarItem:` on `OFWMenuTarget`.
 - Cut, Copy, Select All and Settings send `⌘X`, `⌘C`, `⌘A` and `⌘,` as `Event::Key`, while Edit
-  Paste sends `Event::Paste` when the pasteboard holds text.
+  Paste sends `Event::Paste` when the pasteboard holds text. Every Edit menu command commits active
+  marked text first, matching `unmarkText`.
 - `translate_menu_spec` maps every caller `MenuSpec` entry in `AppEffect::ShowMenu` to
   `MenuAction::Context(id)`, never to Quit, Hide or any other `StandardAction`.
 - Choosing a context menu item invokes `onContextMenuItem:` on `OFWMenuTarget` and delivers
@@ -159,8 +165,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   menus, paste commands and clipboard blocking on secure focus.
 - `tests/secure_input.rs` verifies balanced `SecureInputState` transitions, direct key routing on
   secure fields, `ImeState` debug redaction and frame event draining.
-- `tests/ime.rs`, `tests/ime_client.rs` and `tests/event_batch.rs` verify focus-owned compositions
-  and event batches, `Key` suppression of trailing `Text`, `unmarkText` commits, `ImeReplace`
-  clamping, caret and multi-line rectangles, hit-testing, NUL preservation and `U+F700` filtering.
+- `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs` and `tests/event_batch.rs` verify
+  focus-owned compositions and event batches, preedit cancellation on owner nodes, role-change
+  clearing, Edit-menu commits, `Key` suppression of trailing `Text`, `unmarkText` commits,
+  `ImeReplace` clamping, caret and multi-line rectangles, hit-testing, NUL preservation and
+  `U+F700` filtering.
 - Unit tests in `objc.rs`, `cg.rs` and `view.rs` verify `NSString` embedded NUL round-trips, panic
   catching, sRGB blitting and `acceptsFirstMouse:` returning `NO`.

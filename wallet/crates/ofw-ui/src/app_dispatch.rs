@@ -1,9 +1,9 @@
 //! This module routes keyboard, pointer and focus events across the retained widget tree.
 
-use crate::access::{A11yEvent, A11ySnapshot, NodeId, NodeIdMap};
-use crate::event::{AppEffect, Event, Handled, Key, MouseButton};
+use crate::access::{A11ySnapshot, NodeId};
+use crate::event::{Event, Handled, Key, MouseButton};
 use crate::focus::{collect_focus_order, FocusManager};
-use crate::geometry::{Point, Rect, Size};
+use crate::geometry::{Rect, Size};
 use crate::widget::{EventCx, PointerCapture, Widget};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -11,32 +11,6 @@ enum Dispatch {
     NotFound,
     Handled,
     Unhandled,
-}
-
-pub(crate) fn reserve_widget_ids(widget: &dyn Widget, id_map: &mut NodeIdMap) {
-    id_map.reserve_existing(widget.id());
-    for stop in widget.focus_stops() {
-        id_map.reserve_existing(stop);
-    }
-    for child in widget.children() {
-        reserve_widget_ids(child, id_map);
-    }
-}
-
-pub(crate) fn drain_widget_queues(
-    widget: &mut dyn Widget,
-    effects: &mut Vec<AppEffect>,
-    events: &mut Vec<A11yEvent>,
-    focus_request: &mut Option<Option<NodeId>>,
-) {
-    effects.extend(widget.take_effects());
-    events.extend(widget.take_a11y_events());
-    if let Some(req) = widget.take_focus_request() {
-        *focus_request = Some(req);
-    }
-    for child in widget.children_mut() {
-        drain_widget_queues(child, effects, events, focus_request);
-    }
 }
 
 /// `track_held_buttons` keeps `held` in press order, so a capture that starts during a drag knows
@@ -47,14 +21,6 @@ pub(crate) fn track_held_buttons(held: &mut Vec<MouseButton>, ev: &Event) {
         Event::MouseUp { button, .. } => held.retain(|&down| down != button),
         Event::FocusWindow(false) => held.clear(),
         _ => {}
-    }
-}
-
-pub(crate) fn translate_menu_effects(effects: &mut [AppEffect], origin: Point) {
-    for effect in effects {
-        if let AppEffect::ShowMenu(_, point) = effect {
-            *point = point.offset(origin.x, origin.y);
-        }
     }
 }
 
@@ -282,8 +248,27 @@ fn dispatch_captured(
     None
 }
 
-pub(crate) fn push_redraw(effects: &mut Vec<AppEffect>) {
-    if !effects.contains(&AppEffect::Redraw) {
-        effects.push(AppEffect::Redraw);
+pub(crate) fn dispatch_targeted(
+    widget: &mut dyn Widget,
+    target: NodeId,
+    snapshot: &A11ySnapshot,
+    cx: &mut EventCx,
+    ev: &Event,
+) -> Option<Handled> {
+    if publishes_target(widget, target, cx) {
+        return Some(dispatch_with_origin(widget, snapshot, cx, ev));
     }
+    for child in widget.children_mut() {
+        if let Some(handled) = dispatch_targeted(child, target, snapshot, cx, ev) {
+            return Some(handled);
+        }
+    }
+    None
+}
+
+/// `publishes_target` reports whether `widget` publishes `target`, either as its own node or as one
+/// of its focus stops, such as a table header.
+fn publishes_target(widget: &dyn Widget, target: NodeId, cx: &EventCx) -> bool {
+    let is_target = |id| cx.id_map().resolve_live(id) == target;
+    is_target(widget.id()) || widget.focus_stops().into_iter().any(is_target)
 }

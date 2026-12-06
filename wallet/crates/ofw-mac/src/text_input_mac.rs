@@ -5,7 +5,7 @@ use std::ffi::{c_void, CStr};
 
 use crate::app;
 use crate::app_ime;
-use crate::menu::{is_paste_shortcut, CMD_PASTE};
+use crate::menu::edit_shortcut_command;
 use crate::objc::{
     add_method, catch_panic, class, class_addProtocol, ns_string, protocol, sel, send_id_0, Bool,
     Class, Id, NSPoint, NSRange, NSRect, Sel, ENC_BOOL_0, NIL, NO, YES,
@@ -137,14 +137,13 @@ extern "C" fn on_key_down(this: Id, _cmd: Sel, event: Id) {
         app_ime::reset_key_down();
         // SAFETY: AppKit passes a valid key `NSEvent` to `keyDown:`.
         let (key_ev, chars) = unsafe { (translate_ns_key(event, true), event_characters(event)) };
-        if is_paste_shortcut(key_ev.as_ref()) {
-            app::handle_menu_bar_command(CMD_PASTE);
+        if let Some(cmd_id) = edit_shortcut_command(key_ev.as_ref()) {
+            app::handle_menu_bar_command(cmd_id);
             return;
         }
         if let KeyDownPlan::Direct(batch) = app_ime::key_down_plan(key_ev.clone(), chars.as_deref())
         {
-            // SAFETY: `this` is the live receiving `OFWView`.
-            unsafe { app_ime::discard_composition(this) };
+            app_ime::discard_composition();
             app_ime::deliver_batch(batch);
             return;
         }

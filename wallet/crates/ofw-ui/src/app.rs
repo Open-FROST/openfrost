@@ -15,8 +15,8 @@ use self::publish::initial_focus_and_snapshot;
 use crate::access::{
     A11yAction, A11yEvent, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
 };
-use crate::app_a11y::check_a11y_gate;
-use crate::app_dispatch::route_event;
+use crate::app_a11y::{can_deliver_to, check_a11y_gate};
+use crate::app_dispatch::{dispatch_targeted, route_event};
 use crate::event::{AppEffect, Cursor, Event, Handled, MouseButton};
 use crate::focus::{modal_reach, paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
@@ -116,6 +116,37 @@ impl App {
         let (handled, mut out) = self.dispatch_input(&ev);
         self.finish_handle_event(&ev, &mut out, prev_focus);
         (handled, out.effects)
+    }
+
+    /// `deliver_to` sends `ev` only to `id`'s widget when `id` is present, enabled, accessible
+    /// and inside any open modal.
+    pub fn deliver_to(&mut self, id: NodeId, ev: Event) -> (Handled, Vec<AppEffect>) {
+        if !can_deliver_to(&self.snapshot, id) {
+            return (Handled::No, Vec::new());
+        }
+        let prev_focus = self.focus.current();
+        let (handled, mut out) = self.dispatch_targeted_input(id, &ev);
+        self.finish_handle_event(&ev, &mut out, prev_focus);
+        (handled, out.effects)
+    }
+
+    fn dispatch_targeted_input(&mut self, id: NodeId, ev: &Event) -> (Handled, EventOutcome) {
+        let focused_live = self.focus.current();
+        let focused_raw = focused_live.map(|fid| self.id_map.raw_widget_id(fid));
+        let active_capture = self.pointer_capture.filter(|c| c.live).map(|c| c.target);
+        let modal = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map);
+        let mut cx = EventCx::new(
+            &self.theme,
+            &self.fonts,
+            &mut self.id_map,
+            focused_live,
+            focused_raw,
+            active_capture,
+            modal,
+        );
+        let handled = dispatch_targeted(self.root.as_mut(), id, &self.snapshot, &mut cx, ev)
+            .unwrap_or(Handled::No);
+        (handled, cx.into_outcome())
     }
 
     fn dispatch_input(&mut self, ev: &Event) -> (Handled, EventOutcome) {

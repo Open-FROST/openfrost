@@ -218,9 +218,9 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
 
 `render.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`) and
 `PaintCx`. `app.rs`, `app_capture.rs`, `app_publish.rs`, `app_state.rs`, `app_a11y.rs`,
-`app_secure.rs`, `app_dispatch.rs` and `viewport.rs` implement `App`, the retained-mode core that
-owns the root widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and
-published `A11ySnapshot`.
+`app_queues.rs`, `app_secure.rs`, `app_dispatch.rs` and `viewport.rs` implement `App`. `App` is
+the retained-mode core that owns the root widget, viewport size, display scale, focus state,
+`GlyphCache`, `Canvas` and published `A11ySnapshot`.
 
 - `App::resize` clamps oversized logical bounds to the rasterizer's pixel limits, updates logical
   bounds and reallocates the pixel buffer at `size * scale`, then re-lays out the widget tree and
@@ -230,6 +230,8 @@ published `A11ySnapshot`.
 - `App::set_root` and `App::update_root` lay out and publish the rebuilt tree, and return the
   effects its widgets queued. `App::handle`, `App::perform_a11y` and `App::set_focus` return
   effects the same way, and `App::handle_event` also reports whether a widget handled the event.
+  `App::deliver_to` sends an event directly to the widget that publishes one node, as its own node
+  or as a focus stop. The node must stay present, enabled, accessible and inside any open modal.
 
 ## Widgets
 
@@ -353,8 +355,9 @@ published `A11ySnapshot`.
   rebuilt trees. Unit tests in `viewport.rs` and `access_id_tests.rs` cover viewport clamping and
   the released-key bookkeeping.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
-- `tests/paste_and_menu.rs` covers queued `Paste` and `ImeReplace` scrubbing when a field turns
-  secure, plus `MenuCommand` bubbling from the focused widget to its ancestors.
+- `tests/paste_and_menu.rs` and `tests/deliver_to.rs` cover queued `Paste` and `ImeReplace`
+  scrubbing when a field turns secure, `MenuCommand` bubbling from the focused widget to its
+  ancestors, and targeted non-bubbling delivery through `App::deliver_to`.
 - `tests/pointer_capture.rs` and `tests/cursor_reset.rs` cover how a capture ends, at the release
   of its own button or the held button of a drag, at an explicit release, when the window loses
   focus or when a resize drops its widget, together with cursor resets after `set_focus`, release

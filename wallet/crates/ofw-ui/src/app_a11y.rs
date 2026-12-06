@@ -26,14 +26,7 @@ pub(crate) fn build_raw_snapshot(
         node.relations.remap(|id| id_map.resolve_live(id));
     }
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
-    prune_relations(&mut nodes);
-    // Sealing follows pruning, so an `owns` link to a node's own ancestor can't widen what a
-    // secure field hides.
-    seal_secure_fields(&mut nodes);
-    // Focus actions go on before isolation, so a modal's ancestors lose them with the rest.
-    expose_focus_actions(&mut nodes);
-    apply_modal_isolation(&mut nodes);
-    strip_blocked_actions(&mut nodes);
+    normalize_snapshot_nodes(&mut nodes);
     A11ySnapshot {
         revision,
         root: root_id,
@@ -44,39 +37,46 @@ pub(crate) fn build_raw_snapshot(
     }
 }
 
+fn normalize_snapshot_nodes(nodes: &mut Vec<A11yNode>) {
+    prune_relations(nodes);
+    seal_secure_fields(nodes);
+    expose_focus_actions(nodes);
+    apply_modal_isolation(nodes);
+    strip_blocked_actions(nodes);
+}
+
 fn ensure_window_root(
     nodes: &mut Vec<A11yNode>,
     id_map: &mut NodeIdMap,
     title: &str,
     size: Size,
 ) -> NodeId {
-    let top_level: Vec<NodeId> = nodes
+    let top: Vec<NodeId> = nodes
         .iter()
-        .filter(|node| node.parent.is_none())
-        .map(|node| node.id)
+        .filter(|n| n.parent.is_none())
+        .map(|n| n.id)
         .collect();
-    if top_level.len() == 1
-        && nodes
-            .iter()
-            .find(|n| n.id == top_level[0])
-            .is_some_and(|n| n.role == Role::Window)
-    {
-        return top_level[0];
+    if let Some(id) = single_window_root(nodes, &top) {
+        return id;
     }
     let used: BTreeSet<NodeId> = nodes.iter().map(|node| node.id).collect();
     let win_id = id_map.window_root_id(&used);
-    let mut window = A11yNode::new(
-        win_id,
-        Role::Window,
-        title,
-        Rect::from_origin_size(Point::ZERO, size),
-    );
-    window.children = top_level;
+    let bounds = Rect::from_origin_size(Point::ZERO, size);
+    let mut window = A11yNode::new(win_id, Role::Window, title, bounds);
+    window.children = top;
     for node in nodes.iter_mut().filter(|node| node.parent.is_none()) {
         node.parent = Some(win_id);
     }
     nodes.insert(0, window);
     win_id
+}
+
+fn single_window_root(nodes: &[A11yNode], top: &[NodeId]) -> Option<NodeId> {
+    let [only] = top else { return None };
+    nodes
+        .iter()
+        .any(|n| n.id == *only && n.role == Role::Window)
+        .then_some(*only)
 }
 
 /// `prune_relations` drops relation targets a bridge couldn't resolve. These are targets missing
@@ -124,19 +124,20 @@ fn apply_modal_isolation(nodes: &mut [A11yNode]) {
     };
     for node in nodes.iter_mut() {
         if above.contains(&node.id) {
-            // An ancestor stays exposed to hold the tree together, but an outer dialog's Cancel
-            // must not run while an inner modal is open.
             node.actions.clear();
         } else if !inside.contains(&node.id) {
             node.states.insert(States::INACCESSIBLE);
         }
     }
+    clear_hidden_active_descendants(nodes);
+}
+
+fn clear_hidden_active_descendants(nodes: &mut [A11yNode]) {
     let hidden: BTreeSet<NodeId> = nodes
         .iter()
         .filter(|n| n.states.contains(States::INACCESSIBLE))
         .map(|n| n.id)
         .collect();
-    // An exposed ancestor must not point a bridge at a node the modal hides.
     for node in nodes.iter_mut().filter(|n| !hidden.contains(&n.id)) {
         if node
             .relations
@@ -186,6 +187,16 @@ pub(crate) fn apply_focus_to_snapshot(snapshot: &mut A11ySnapshot, focus: Option
             node.states.insert(States::FOCUSED);
         }
     }
+}
+
+pub(crate) fn can_deliver_to(snapshot: &A11ySnapshot, id: NodeId) -> bool {
+    let Some(node) = snapshot.node(id) else {
+        return false;
+    };
+    if node.states.contains(States::DISABLED) || node.states.contains(States::INACCESSIBLE) {
+        return false;
+    }
+    modal_scope(snapshot).is_none_or(|scope| scope.contains(&id))
 }
 
 pub(crate) fn check_a11y_gate(

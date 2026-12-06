@@ -5,10 +5,14 @@ use std::fmt;
 
 use ofw_ui::{A11ySnapshot, Event, NodeId};
 
+use crate::effects::is_secure_focus;
 use crate::events::clean_typed_text;
 pub use crate::text_input_drive::{
-    drive_batch, drive_finish_key_down, drive_insert_text, drive_set_marked_text,
-    drive_unmark_text, EventBatch, TextInputHost,
+    drive_batch, drive_discard_composition, drive_finish_key_down, drive_ime_discard,
+    drive_ime_finish_key_down, drive_ime_insert_text, drive_ime_menu_bar_command,
+    drive_ime_set_marked_text, drive_ime_unmark_text, drive_insert_text, drive_menu_bar_command,
+    drive_set_marked_text, drive_sync_focus, drive_unmark_text, EventBatch, ImeDriverHost,
+    TextInputHost,
 };
 use crate::text_input_query::clamp_replacement_range;
 pub use crate::text_input_query::{
@@ -26,6 +30,13 @@ impl fmt::Debug for Redacted {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("..")
     }
+}
+
+/// `DiscardedComposition` records the node whose composition was just abandoned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiscardedComposition {
+    /// This optional identifier names the node that owned the discarded composition.
+    pub owner: Option<NodeId>,
 }
 
 /// `ImeState` tracks active `NSTextInputClient` composition and keystroke dispatch state.
@@ -63,6 +74,15 @@ impl ImeState {
         self.marked.is_some()
     }
 
+    /// `marked_text` borrows the active marked composition string, when present.
+    pub fn marked_text(&self) -> Option<&str> {
+        self.marked.as_deref()
+    }
+
+    pub(crate) fn mark_handled(&mut self) {
+        self.handled_by_ime = true;
+    }
+
     /// `reset_key_down` clears per-keystroke tracking at the start of every `keyDown:`.
     pub fn reset_key_down(&mut self) {
         self.in_key_down = false;
@@ -72,21 +92,35 @@ impl ImeState {
         self.pending_insert = None;
     }
 
+    /// `take_composition` drops any active composition and returns its previous owner.
+    pub fn take_composition(&mut self) -> Option<DiscardedComposition> {
+        let had = self.marked.take().is_some();
+        let owner = self.composing_node.take();
+        self.reset_key_down();
+        had.then_some(DiscardedComposition { owner })
+    }
+
     /// `clear_composition` drops any active or pending composition text without emitting an event.
     pub fn clear_composition(&mut self) -> bool {
-        let had = self.marked.take().is_some();
-        self.composing_node = None;
-        self.reset_key_down();
-        had
+        self.take_composition().is_some()
     }
 
     /// `sync_focus` drops any active composition when focus moves away from its owning node.
     pub fn sync_focus(&mut self, current_focus: Option<NodeId>) -> bool {
         if self.marked.is_some() && self.composing_node != current_focus {
-            let _ = self.clear_composition();
-            true
+            self.clear_composition()
         } else {
             false
+        }
+    }
+
+    /// `sync_snapshot` drops any active composition when focus moves or turns secure.
+    pub fn sync_snapshot(&mut self, snapshot: &A11ySnapshot) -> Option<DiscardedComposition> {
+        let wrong_node = self.composing_node != snapshot.focus;
+        if self.marked.is_some() && (wrong_node || is_secure_focus(snapshot)) {
+            self.take_composition()
+        } else {
+            None
         }
     }
 
@@ -106,7 +140,10 @@ impl ImeState {
         selected: Utf16Range,
         replacement: Utf16Range,
     ) -> Vec<Event> {
-        let _ = self.sync_focus(snapshot.focus);
+        if self.sync_snapshot(snapshot).is_some() || is_secure_focus(snapshot) {
+            self.handled_by_ime = true;
+            return Vec::new();
+        }
         let mut out = Vec::new();
         self.flush_pending_insert(&mut out);
         self.handled_by_ime = true;
@@ -135,7 +172,10 @@ impl ImeState {
 
     /// `unmark_text` commits active marked text when present.
     pub fn unmark_text(&mut self, snapshot: &A11ySnapshot) -> Vec<Event> {
-        let _ = self.sync_focus(snapshot.focus);
+        if self.sync_snapshot(snapshot).is_some() {
+            self.handled_by_ime = true;
+            return Vec::new();
+        }
         let mut out = Vec::new();
         self.flush_pending_insert(&mut out);
         if let Some(marked) = self.marked.take() {
@@ -158,17 +198,15 @@ impl ImeState {
         text: String,
         replacement: Utf16Range,
     ) -> Vec<Event> {
-        let _ = self.sync_focus(snapshot.focus);
+        if self.sync_snapshot(snapshot).is_some() {
+            self.handled_by_ime = true;
+            return Vec::new();
+        }
         if replacement.location != NS_NOT_FOUND {
             return self.insert_replacement(snapshot, text, replacement);
         }
         if self.marked.take().is_some() {
-            let mut out = Vec::new();
-            self.flush_pending_insert(&mut out);
-            self.composing_node = None;
-            self.handled_by_ime = true;
-            out.push(Event::ImeCommit(text));
-            return out;
+            return self.commit_marked(text);
         }
         if self.in_key_down && !self.handled_by_ime && !self.had_marked_before_key {
             self.buffer_pending_insert(text);
@@ -178,6 +216,15 @@ impl ImeState {
             .map(Event::Text)
             .into_iter()
             .collect()
+    }
+
+    fn commit_marked(&mut self, text: String) -> Vec<Event> {
+        let mut out = Vec::new();
+        self.flush_pending_insert(&mut out);
+        self.composing_node = None;
+        self.handled_by_ime = true;
+        out.push(Event::ImeCommit(text));
+        out
     }
 
     /// `finish_key_down` returns any buffered plain key and text events for one `keyDown:`.

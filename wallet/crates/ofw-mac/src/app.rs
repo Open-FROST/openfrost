@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use ofw_ui::{App, Cursor, Event, Handled, Point, Size};
 
 use crate::app_delegate::create_app_delegate;
-pub use crate::app_host::{apply_effects, handle_context_menu_command, handle_menu_bar_command};
+pub use crate::app_host::{deliver_to_node, handle_context_menu_command, handle_menu_bar_command};
 use crate::cg::PixelFrame;
 use crate::effects::{is_secure_focus, track_right_down};
 use crate::events::{drain_a11y_destroyed, initial_window_size, viewport_resize};
@@ -28,7 +28,7 @@ pub(crate) struct AppState {
     menu_target: Id,
     pub(crate) cursor: Cursor,
     pub(crate) right_down: Option<Point>,
-    window_open: bool,
+    pub(crate) window_open: bool,
     _owned: [OwnedObj; 5],
 }
 
@@ -145,11 +145,23 @@ fn read_viewport(view_ptr: Id, window_ptr: Id) -> (Size, f32) {
 }
 
 impl AppState {
-    fn sync_focus_state(&mut self) -> (SecureInputTransition, Option<Id>) {
-        let snap = self.app.a11y_snapshot();
-        let discard = self.ime.sync_focus(snap.focus).then_some(self.view);
+    pub(crate) fn sync_focus_state(
+        &mut self,
+        effects: &mut Vec<ofw_ui::AppEffect>,
+    ) -> (SecureInputTransition, Option<Id>) {
+        let mut snap = self.app.a11y_snapshot();
+        let discarded = self.ime.sync_snapshot(&snap);
+        if let Some(owner) = discarded.and_then(|d| d.owner) {
+            let cancel = Event::ImePreedit {
+                text: String::new(),
+                caret: 0,
+            };
+            let (_, cancel_fx) = self.app.deliver_to(owner, cancel);
+            effects.extend(cancel_fx);
+            snap = self.app.a11y_snapshot();
+        }
         let sec_step = self.secure_input.set_secure_focus(is_secure_focus(&snap));
-        (sec_step, discard)
+        (sec_step, discarded.map(|_| self.view))
     }
 }
 
@@ -177,21 +189,12 @@ pub fn dispatch_event(ev: Event) -> Handled {
             return None;
         }
         track_right_down(&mut state.right_down, &ev);
-        let (handled, effects) = state.app.handle_event(ev);
-        let (sec_step, discard) = state.sync_focus_state();
+        let (handled, mut effects) = state.app.handle_event(ev);
+        let (sec_step, discard) = state.sync_focus_state(&mut effects);
         Some((handled, effects, sec_step, discard))
     })
     .flatten();
-    let Some((handled, effects, sec_step, discard)) = step else {
-        return Handled::No;
-    };
-    if let Some(view_ptr) = discard {
-        // SAFETY: `view_ptr` came from `STATE`'s live owned `OFWView`.
-        unsafe { view::discard_input_context(view_ptr) };
-    }
-    apply_secure_input(sec_step);
-    apply_effects(effects);
-    handled
+    crate::app_host::finish_host_step(step)
 }
 
 /// `sync_viewport` updates `App` with the current logical view size and display scale factor.
@@ -200,21 +203,18 @@ pub fn sync_viewport() {
         return;
     };
     let (size, factor) = read_viewport(view_ptr, window_ptr);
-    let (changed, sec_step, discard) = with_state_mut(|state| {
+    let step = with_state_mut(|state| {
         if state.app.size() == size && state.app.scale() == factor {
-            return (false, SecureInputTransition::None, None);
+            return None;
         }
         state.app.resize(size, factor);
-        let (sec, disc) = state.sync_focus_state();
-        (true, sec, disc)
+        let mut effects = Vec::new();
+        let (sec, disc) = state.sync_focus_state(&mut effects);
+        Some((effects, sec, disc))
     })
-    .unwrap_or((false, SecureInputTransition::None, None));
-    if let Some(v) = discard {
-        // SAFETY: `v` is the live `OFWView` owned by `STATE`.
-        unsafe { view::discard_input_context(v) };
-    }
-    apply_secure_input(sec_step);
-    if changed {
+    .flatten();
+    if let Some((effects, sec_step, discard)) = step {
+        let _ = crate::app_host::finish_host_step(Some((Handled::No, effects, sec_step, discard)));
         // SAFETY: `view_ptr` is the live `OFWView` owned by `STATE`.
         unsafe { view::request_redraw(view_ptr) };
     }
@@ -252,10 +252,7 @@ pub fn set_app_active(active: bool) {
 
 /// `discard_active_composition` abandons any active IME composition on the live view.
 pub fn discard_active_composition() {
-    if let Some((view_ptr, _)) = active_handles() {
-        // SAFETY: `active_handles` returns the live `OFWView` owned by `STATE`.
-        unsafe { app_ime::discard_composition(view_ptr) };
-    }
+    app_ime::discard_composition();
 }
 
 /// `mark_window_closed` stops further event delivery and disables secure input on close.

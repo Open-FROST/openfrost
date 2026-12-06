@@ -6,6 +6,7 @@ use crate::text_input::{
     scalar_offset_to_utf16, scalar_range_to_utf16, slice_utf16_range, utf16_offset_to_scalar,
     ImeState, Utf16Range, NS_NOT_FOUND,
 };
+use crate::text_input_utf16::utf16_len;
 
 const FALLBACK_CARET_HEIGHT: f32 = 20.0;
 
@@ -45,16 +46,18 @@ pub fn selected_range_from_snapshot(snapshot: &A11ySnapshot) -> Utf16Range {
 
 /// `marked_range_from_snapshot` reads the active marked range in UTF-16 document offsets.
 pub fn marked_range_from_snapshot(snapshot: &A11ySnapshot, ime: &ImeState) -> Utf16Range {
-    if !ime.has_marked_text() {
+    let Some(marked) = ime.marked_text() else {
         return Utf16Range::NOT_FOUND;
+    };
+    let len = utf16_len(marked);
+    let Some(info) = focused_node(snapshot).and_then(|n| n.text.as_ref()) else {
+        return Utf16Range::new(0, len);
+    };
+    if let Some(range) = info.marked_range {
+        return scalar_range_to_utf16(&info.value, range);
     }
-    focused_node(snapshot)
-        .and_then(|n| n.text.as_ref())
-        .and_then(|info| {
-            info.marked_range
-                .map(|r| scalar_range_to_utf16(&info.value, r))
-        })
-        .unwrap_or(Utf16Range::NOT_FOUND)
+    let caret = scalar_offset_to_utf16(&info.value, info.caret.min(info.scalar_len()));
+    Utf16Range::new(caret, len)
 }
 
 /// `substring_from_snapshot` returns the focused plain text field substring for `proposed`.

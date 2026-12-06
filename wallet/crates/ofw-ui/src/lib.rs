@@ -26,6 +26,7 @@ mod access_validate;
 mod app;
 mod app_a11y;
 mod app_dispatch;
+mod app_queues;
 mod app_secure;
 mod event;
 mod flex;

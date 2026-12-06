@@ -1,15 +1,35 @@
 //! This module connects `NSTextInputClient` callbacks to the main-thread `App` and `ImeState`.
 
+use std::cell::Cell;
+
 use ofw_ui::{A11ySnapshot, Event, Handled, NodeId, Rect};
 
-use crate::app::{self, with_state, with_state_mut};
+use crate::app::{self, active_handles, with_state, with_state_mut};
 use crate::objc::Id;
 use crate::secure::{plan_key_down, KeyDownPlan};
 use crate::text_input::{
-    drive_batch, first_rect_from_snapshot, marked_range_from_snapshot,
-    selected_range_from_snapshot, substring_from_snapshot, EventBatch, TextInputHost, Utf16Range,
+    character_index_from_snapshot, drive_batch, drive_ime_discard, drive_ime_finish_key_down,
+    drive_ime_insert_text, drive_ime_menu_bar_command, drive_ime_set_marked_text,
+    drive_ime_unmark_text, first_rect_from_snapshot, marked_range_from_snapshot,
+    selected_range_from_snapshot, substring_from_snapshot, EventBatch, ImeDriverHost, ImeState,
+    TextInputHost, Utf16Range, NS_NOT_FOUND,
 };
 use crate::view;
+
+thread_local! {
+    static DISCARDING: Cell<bool> = const { Cell::new(false) };
+}
+
+fn is_discarding() -> bool {
+    DISCARDING.with(Cell::get)
+}
+
+pub(crate) fn discard_native_input_context(view_ptr: Id) {
+    let prev = DISCARDING.with(|flag| flag.replace(true));
+    // SAFETY: Caller supplies null or the live `OFWView` owned by `STATE`.
+    unsafe { view::discard_input_context(view_ptr) };
+    DISCARDING.with(|flag| flag.set(prev));
+}
 
 struct MacTextInputHost;
 
@@ -25,6 +45,22 @@ impl TextInputHost for MacTextInputHost {
     fn dispatch(&mut self, ev: Event) -> Handled {
         app::dispatch_event(ev)
     }
+
+    fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled {
+        app::deliver_to_node(id, ev)
+    }
+
+    fn discard_input_context(&mut self) {
+        if let Some((view_ptr, _)) = active_handles() {
+            discard_native_input_context(view_ptr);
+        }
+    }
+}
+
+impl ImeDriverHost for MacTextInputHost {
+    fn with_ime<R>(&mut self, f: impl FnOnce(&mut ImeState) -> R) -> R {
+        with_state_mut(|s| f(&mut s.ime)).expect("AppState exists during callback")
+    }
 }
 
 pub fn deliver_batch(batch: EventBatch) {
@@ -38,14 +74,15 @@ pub fn key_down_plan(key_event: Option<Event>, characters: Option<&str>) -> KeyD
         .unwrap_or(KeyDownPlan::Ime)
 }
 
-/// # Safety
-///
-/// `view_ptr` must be null or a live `OFWView` instance.
-pub unsafe fn discard_composition(view_ptr: Id) {
-    let had = with_state_mut(|state| state.ime.clear_composition()).unwrap_or(false);
-    if had {
-        // SAFETY: `view_ptr` is null or a live `OFWView` by caller contract.
-        unsafe { view::discard_input_context(view_ptr) };
+pub fn discard_composition() {
+    if with_state(|_| ()).is_some() {
+        drive_ime_discard(&mut MacTextInputHost);
+    }
+}
+
+pub fn handle_menu_bar_command(command_id: u32, clipboard_text: Option<String>) {
+    if with_state(|_| ()).is_some() {
+        drive_ime_menu_bar_command(&mut MacTextInputHost, command_id, clipboard_text);
     }
 }
 
@@ -58,21 +95,14 @@ pub fn begin_key_down() {
 }
 
 pub fn finish_key_down(key_event: Option<Event>) {
-    let batch = with_state_mut(|state| {
-        EventBatch::new(state.app.focus(), state.ime.finish_key_down(key_event))
-    });
-    if let Some(batch) = batch {
-        drive_batch(&mut MacTextInputHost, batch);
+    if with_state(|_| ()).is_some() {
+        drive_ime_finish_key_down(&mut MacTextInputHost, key_event);
     }
 }
 
 pub fn insert_text(text: String, replacement: Utf16Range) {
-    let batch = with_state_mut(|state| {
-        let snap = state.app.a11y_snapshot();
-        EventBatch::new(snap.focus, state.ime.insert_text(&snap, text, replacement))
-    });
-    if let Some(batch) = batch {
-        drive_batch(&mut MacTextInputHost, batch);
+    if !is_discarding() && with_state(|_| ()).is_some() {
+        drive_ime_insert_text(&mut MacTextInputHost, text, replacement);
     }
 }
 
@@ -81,25 +111,14 @@ pub fn do_command() {
 }
 
 pub fn set_marked_text(text: String, selected: Utf16Range, replacement: Utf16Range) {
-    let batch = with_state_mut(|state| {
-        let snap = state.app.a11y_snapshot();
-        let events = state
-            .ime
-            .set_marked_text(&snap, text, selected, replacement);
-        EventBatch::new(snap.focus, events)
-    });
-    if let Some(batch) = batch {
-        drive_batch(&mut MacTextInputHost, batch);
+    if !is_discarding() && with_state(|_| ()).is_some() {
+        drive_ime_set_marked_text(&mut MacTextInputHost, text, selected, replacement);
     }
 }
 
 pub fn unmark_text() {
-    let batch = with_state_mut(|state| {
-        let snap = state.app.a11y_snapshot();
-        EventBatch::new(snap.focus, state.ime.unmark_text(&snap))
-    });
-    if let Some(batch) = batch {
-        drive_batch(&mut MacTextInputHost, batch);
+    if !is_discarding() && with_state(|_| ()).is_some() {
+        drive_ime_unmark_text(&mut MacTextInputHost);
     }
 }
 
@@ -127,8 +146,6 @@ pub fn first_rect(proposed: Utf16Range) -> (Rect, Utf16Range) {
 }
 
 pub fn character_index(point: ofw_ui::Point) -> usize {
-    with_state(|state| {
-        crate::text_input::character_index_from_snapshot(&state.app.a11y_snapshot(), point)
-    })
-    .unwrap_or(crate::text_input::NS_NOT_FOUND)
+    with_state(|state| character_index_from_snapshot(&state.app.a11y_snapshot(), point))
+        .unwrap_or(NS_NOT_FOUND)
 }

@@ -150,16 +150,36 @@ fn translate_context_action(
     }
 }
 
+/// `is_edit_menu_command` reports whether `command_id` is Cut, Copy, Paste or Select All.
+pub fn is_edit_menu_command(command_id: u32) -> bool {
+    matches!(command_id, CMD_CUT | CMD_COPY | CMD_PASTE | CMD_SELECT_ALL)
+}
+
+/// `edit_shortcut_command` maps `⌘X`, `⌘C`, `⌘V` and `⌘A` key presses to Edit menu command ids.
+pub fn edit_shortcut_command(ev: Option<&Event>) -> Option<u32> {
+    let Some(Event::Key {
+        key: Key::Char(ch),
+        mods,
+        down: true,
+    }) = ev
+    else {
+        return None;
+    };
+    if *mods != CMD {
+        return None;
+    }
+    match *ch {
+        'x' => Some(CMD_CUT),
+        'c' => Some(CMD_COPY),
+        'v' => Some(CMD_PASTE),
+        'a' => Some(CMD_SELECT_ALL),
+        _ => None,
+    }
+}
+
 /// `is_paste_shortcut` reports whether `ev` is the standard `⌘V` paste key press.
 pub fn is_paste_shortcut(ev: Option<&Event>) -> bool {
-    matches!(
-        ev,
-        Some(Event::Key {
-            key: Key::Char('v'),
-            mods,
-            down: true,
-        }) if *mods == CMD
-    )
+    edit_shortcut_command(ev) == Some(CMD_PASTE)
 }
 
 /// `menu_command_event` maps a built-in menu bar command and pasteboard text to an [`Event`].

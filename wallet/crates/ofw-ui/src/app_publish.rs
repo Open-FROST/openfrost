@@ -5,7 +5,7 @@ use super::{App, DEFAULT_TITLE, INITIAL_REVISION};
 use crate::access::{A11yAction, A11yEvent, A11yResult, A11ySnapshot, NodeId, NodeIdMap};
 use crate::access_diff::{diff_snapshots, DiffResult};
 use crate::app_a11y::{apply_focus_to_snapshot, build_raw_snapshot, resolve_a11y_focus_target};
-use crate::app_dispatch::{
+use crate::app_queues::{
     drain_widget_queues, push_redraw, reserve_widget_ids, translate_menu_effects,
 };
 use crate::app_secure::scrub_text_events;
