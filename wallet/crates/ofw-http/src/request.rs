@@ -221,8 +221,9 @@ impl Request {
             .as_ref()
             .is_none_or(|value| is_field_value(value.as_bytes()));
         is_token(self.method.as_bytes())
-            && self.method != CONNECT
-            && (self.method != TRACE || (self.body.is_empty() && self.authorization.is_none()))
+            && !self.method.eq_ignore_ascii_case(CONNECT)
+            && (!self.method.eq_ignore_ascii_case(TRACE)
+                || (self.body.is_empty() && self.authorization.is_none()))
             && path_is_valid
             && host_is_valid
             && auth_is_valid
