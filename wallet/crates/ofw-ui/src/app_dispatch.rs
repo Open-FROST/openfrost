@@ -15,6 +15,9 @@ enum Dispatch {
 
 pub(crate) fn reserve_widget_ids(widget: &dyn Widget, id_map: &mut NodeIdMap) {
     id_map.reserve_existing(widget.id());
+    for stop in widget.focus_stops() {
+        id_map.reserve_existing(stop);
+    }
     for child in widget.children() {
         reserve_widget_ids(child, id_map);
     }
@@ -174,7 +177,11 @@ fn dispatch_focused(
     cx: &mut EventCx,
     ev: &Event,
 ) -> Dispatch {
-    if cx.id_map().resolve_live(widget.id()) == target {
+    if widget
+        .focus_stops()
+        .into_iter()
+        .any(|id| cx.id_map().resolve_live(id) == target)
+    {
         return from_handled(dispatch_with_origin(widget, snapshot, cx, ev));
     }
     let mut found_unhandled = false;

@@ -6,8 +6,8 @@ use std::rc::Rc;
 use ofw_ui::widgets::table::Table;
 use ofw_ui::{Key, Mods, MouseButton, Point, Size, Theme};
 use table_support::{
-    click_header, key_press, make_app, mouse_down, row_node_at, sample_columns, TestModel,
-    CMD_MODS, VIEWPORT,
+    click_header, focus_table_body, key_press, make_app, mouse_down, row_node_at, sample_columns,
+    TestModel, CMD_MODS, VIEWPORT,
 };
 
 const NAVY: u32 = 0xFF10_2F3B;
@@ -30,7 +30,7 @@ fn sort_moving_active_row_to_end_scrolls_it_into_view() {
     let table = Table::new(sample_columns(), Box::new(model));
     let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
 
-    app.handle(key_press(Key::Tab, Mods::NONE));
+    focus_table_body(&mut app);
     app.handle(key_press(Key::Home, Mods::NONE));
     assert_eq!(tbl.borrow().selected(), vec![0]);
 
@@ -64,7 +64,7 @@ fn text_scale_200_percent_after_end_keeps_active_row_in_view() {
     );
     let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
 
-    app.handle(key_press(Key::Tab, Mods::NONE));
+    focus_table_body(&mut app);
     app.handle(key_press(Key::End, Mods::NONE));
     app.set_theme(Theme::light().with_text_scale(2.0));
 
@@ -94,7 +94,7 @@ fn short_body_aligns_row_top_with_body_top_and_is_idempotent() {
     let (hh, rh) = (tbl.borrow().header_height(), tbl.borrow().row_height());
     assert!(short_view.h - hh < rh, "body must be shorter than one row");
 
-    app.handle(key_press(Key::Tab, Mods::NONE));
+    focus_table_body(&mut app);
     app.handle(key_press(Key::Down, Mods::NONE));
     let first_scroll = tbl.borrow().scroll_offset();
     assert_eq!(first_scroll, rh, "row 1 top must align with body top");
@@ -120,7 +120,7 @@ fn focused_table_paints_focus_mark_on_unselected_active_row() {
     let before = pixel_at(app.render(), 40.0, hh);
     assert_eq!(before, WHITE);
 
-    app.handle(key_press(Key::Tab, Mods::NONE));
+    focus_table_body(&mut app);
     assert!(tbl.borrow().selected().is_empty());
     let canvas = app.render();
     assert_eq!(pixel_at(canvas, 40.0, hh), NAVY);

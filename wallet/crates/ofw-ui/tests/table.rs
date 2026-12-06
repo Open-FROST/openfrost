@@ -10,9 +10,10 @@ use ofw_ui::{
 };
 use table_support::{
     assert_headers_and_cells, assert_hostile_cell_isolated, assert_sort_and_selection_a11y,
-    build_action_app, click_header, header_pixels, key_press, make_app, mouse_down, mouse_up,
-    move_pointer, release_pending_destroyed, row_node_at, sample_columns, table_node, TestModel,
-    AMOUNT_WIDTH, CMD_MODS, DATE_MIN_WIDTH, DATE_WIDTH, LABEL_WIDTH, SHIFT_MODS, VIEWPORT,
+    build_action_app, click_header, focus_table_body, header_pixels, key_press, make_app,
+    mouse_down, mouse_up, move_pointer, release_pending_destroyed, row_node_at, sample_columns,
+    table_node, TestModel, AMOUNT_WIDTH, CMD_MODS, DATE_MIN_WIDTH, DATE_WIDTH, LABEL_WIDTH,
+    SHIFT_MODS, VIEWPORT,
 };
 
 #[test]
@@ -147,7 +148,7 @@ fn keyboard_moves_extends_selection_activates_and_opens_menu() {
     let menus = Rc::new(RefCell::new(Vec::new()));
     let (mut app, tbl) = build_action_app(activated.clone(), menus.clone());
 
-    app.handle(key_press(Key::Tab, Mods::NONE));
+    focus_table_body(&mut app);
     assert_keyboard_selection(&mut app, &tbl);
 
     app.handle(key_press(Key::Enter, Mods::NONE));
@@ -199,7 +200,7 @@ fn accessibility_snapshot_covers_metadata_relations_active_descendant_and_scroll
     )
     .with_name("Transactions");
     let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
-    app.handle(key_press(Key::Tab, Mods::NONE));
+    focus_table_body(&mut app);
 
     let s0 = app.a11y_snapshot();
     s0.validate().expect("initial table snapshot valid");
@@ -223,7 +224,7 @@ fn row_node_ids_stay_stable_across_distant_scrolling_and_empty_tables_validate()
         Box::new(TestModel::generated(10_000, calls, sorts)),
     );
     let (mut app, _) = make_app(table, VIEWPORT, 1.0);
-    app.handle(key_press(Key::Tab, Mods::NONE));
+    focus_table_body(&mut app);
     let first_id = row_node_at(&app.a11y_snapshot(), 0).id;
 
     app.handle(key_press(Key::End, Mods::NONE));

@@ -1,11 +1,16 @@
 //! This module provides [`Table`], a virtualized, sortable and keyboard-driven data table widget.
+//!
+//! Keyboard commands sort columns and resize them in fixed steps. The numeric width dialog waits
+//! for Task 6, which adds dialogs to the toolkit.
 
 mod a11y;
 mod a11y_actions;
+mod a11y_rows;
 mod input;
 mod model;
 mod nav;
 mod paint;
+mod paint_marks;
 mod selection;
 
 use std::cell::{Cell, RefCell};
@@ -15,7 +20,9 @@ use std::ops::Range;
 use self::a11y_actions::A11yTarget;
 use self::input::ResizeDrag;
 use self::model::RowRef;
-pub use self::model::{Align, Column, TableModel, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH};
+pub use self::model::{
+    Align, Column, TableModel, KEYBOARD_RESIZE_STEP, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH,
+};
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId, SortDirection};
 use crate::event::{Event, Handled};
 use crate::geometry::{non_neg, Point, Size};
@@ -35,8 +42,10 @@ type ContextMenuFn = Box<dyn FnMut(usize, Point)>;
 /// `Table` renders a sticky header row above virtualized, selectable data rows.
 pub struct Table {
     id: NodeId,
+    header_row_id: NodeId,
     name: String,
     columns: Vec<Column>,
+    active_header: usize,
     model: Box<dyn TableModel>,
     sort: Option<(usize, SortDirection)>,
     selected: BTreeSet<u64>,
@@ -64,8 +73,10 @@ impl Table {
         });
         Table {
             id: NodeId::next(),
+            header_row_id: NodeId::next(),
             name: DEFAULT_TABLE_NAME.to_string(),
             columns: columns.into_iter().map(Column::sanitized).collect(),
+            active_header: 0,
             model,
             sort: None,
             selected: BTreeSet::new(),
@@ -175,6 +186,17 @@ impl Table {
         candidate.clamp(min_w, max_w) as f32
     }
 
+    pub(super) fn resize_column_by(&mut self, col: usize, delta: f32) -> bool {
+        if col >= self.columns.len() {
+            return false;
+        }
+        let candidate = f64::from(self.columns[col].width) + f64::from(delta);
+        let next = self.clamp_column_width(col, candidate);
+        let changed = next.to_bits() != self.columns[col].width.to_bits();
+        self.columns[col].width = next;
+        changed
+    }
+
     fn max_scroll_y(&self) -> f32 {
         let content = f64::from(self.row_height) * self.model.rows() as f64;
         (content - f64::from(self.body_height()))
@@ -236,6 +258,14 @@ impl Widget for Table {
 
     fn focusable(&self) -> bool {
         true
+    }
+
+    fn focus_stops(&self) -> Vec<NodeId> {
+        if self.columns.is_empty() {
+            vec![self.id]
+        } else {
+            vec![self.header_row_id, self.id]
+        }
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {

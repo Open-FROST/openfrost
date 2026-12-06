@@ -52,6 +52,9 @@ impl Widget for SharedTable {
     fn focusable(&self) -> bool {
         self.0.borrow().focusable()
     }
+    fn focus_stops(&self) -> Vec<NodeId> {
+        self.0.borrow().focus_stops()
+    }
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
         self.0.borrow().build_a11y(builder)
     }
@@ -194,6 +197,11 @@ pub fn key_press(key: Key, mods: Mods) -> Event {
         mods,
         down: true,
     }
+}
+
+pub fn focus_table_body(app: &mut App) {
+    app.handle(key_press(Key::Tab, Mods::NONE));
+    app.handle(key_press(Key::Tab, Mods::NONE));
 }
 
 pub fn header_pixels(app: &mut App, tbl: &Rc<RefCell<Table>>) -> Vec<u32> {

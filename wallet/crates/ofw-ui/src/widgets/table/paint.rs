@@ -1,36 +1,21 @@
 //! This module paints the sticky header row, sort indicator and virtualized body rows of [`Table`].
 
-use ofw_font::{display_safe, ellipsize, layout_line};
+use ofw_font::{display_safe, layout_line};
 
+use super::paint_marks::{
+    draw_aligned_text, paint_check_mark, paint_focus_mark, paint_sort_arrow, CELL_PAD_X, HALF,
+};
 use super::{Align, Column, Table, EMPTY_TABLE_STATUS};
 use crate::access::SortDirection;
 use crate::geometry::{Point, Rect};
 use crate::render::PaintCx;
-use crate::theme::{FocusRingStyle, TextStyle, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH};
+use crate::theme::{FocusRingStyle, TextStyle};
 
 pub(super) const MAX_CELL_CHARS: usize = 512;
-const CELL_PAD_X: f32 = 8.0;
 const DIVIDER_WIDTH: f32 = 1.0;
 const SELECTION_BORDER_WIDTH: f32 = 2.0;
-const HALF: f32 = 0.5;
 const ARROW_RESERVE: f32 = 14.0;
-const ARROW_STEPS: usize = 5;
-const ARROW_STEP_WIDTH: f32 = 2.0;
-const ARROW_STEP_HEIGHT: f32 = 1.0;
-const ARROW_BASE_WIDTH: f32 = 1.0;
-const CHECK_MARGIN_X: f32 = 5.0;
-const CHECK_STROKE: f32 = 2.0;
-const CHECK_HEIGHT: f32 = 7.0;
 const CHECK_TEXT_RESERVE: f32 = 10.0;
-const CHECK_POINTS: [(f32, f32); 7] = [
-    (0.0, 3.0),
-    (1.0, 4.0),
-    (2.0, 5.0),
-    (3.0, 4.0),
-    (4.0, 3.0),
-    (5.0, 2.0),
-    (6.0, 1.0),
-];
 
 impl Table {
     pub(super) fn paint_table(&self, cx: &mut PaintCx) {
@@ -51,13 +36,22 @@ impl Table {
         if header_rect.is_empty() {
             return;
         }
+        let header_focused = cx.is_focused(self.header_row_id);
+        let active_hdr =
+            (!self.columns.is_empty()).then(|| self.active_header.min(self.columns.len() - 1));
         cx.push_clip(header_rect);
         cx.fill_rect(header_rect, cx.theme().surface_alt);
         let mut x = 0.0_f64;
         for (idx, col) in self.columns.iter().enumerate() {
             let cell = Rect::new(self.column_x(x), 0.0, col.width, header_h);
             let sort = self.sort.and_then(|(sc, dir)| (sc == idx).then_some(dir));
-            paint_header_cell(cx, cell, col, sort);
+            paint_header_cell(
+                cx,
+                cell,
+                col,
+                sort,
+                header_focused && active_hdr == Some(idx),
+            );
             x += f64::from(col.width);
         }
         let line_y = (header_h - DIVIDER_WIDTH).max(0.0);
@@ -65,6 +59,9 @@ impl Table {
             Rect::new(0.0, line_y, self.size.w, DIVIDER_WIDTH),
             cx.theme().line,
         );
+        if header_focused {
+            cx.record_focus_rect(Rect::ZERO, FocusRingStyle::Default);
+        }
         cx.pop_clip();
     }
 
@@ -148,25 +145,6 @@ impl Table {
     }
 }
 
-pub(super) fn paint_focus_mark(cx: &mut PaintCx, rect: Rect) {
-    let (outer, sep) = cx.theme().focus_colors(FocusRingStyle::Default);
-    cx.stroke_rect(rect, FOCUS_RING_WIDTH, outer);
-    let inner = rect.inset(FOCUS_RING_WIDTH);
-    if !inner.is_empty() {
-        cx.stroke_rect(inner, FOCUS_SEPARATION_WIDTH, sep);
-    }
-}
-
-fn paint_check_mark(cx: &mut PaintCx, row_rect: Rect) {
-    let x0 = row_rect.x + CHECK_MARGIN_X;
-    let y0 = row_rect.y + (row_rect.h - CHECK_HEIGHT).max(0.0) * HALF;
-    let ink = cx.theme().ink;
-    for (dx, dy) in CHECK_POINTS {
-        let stroke = Rect::new(x0 + dx, y0 + dy, CHECK_STROKE, CHECK_STROKE);
-        cx.fill_rect(stroke, ink);
-    }
-}
-
 fn paint_row_background(cx: &mut PaintCx, rect: Rect, row: usize, selected: bool) {
     let theme = *cx.theme();
     if selected {
@@ -178,7 +156,13 @@ fn paint_row_background(cx: &mut PaintCx, rect: Rect, row: usize, selected: bool
     }
 }
 
-fn paint_header_cell(cx: &mut PaintCx, rect: Rect, col: &Column, sort: Option<SortDirection>) {
+fn paint_header_cell(
+    cx: &mut PaintCx,
+    rect: Rect,
+    col: &Column,
+    sort: Option<SortDirection>,
+    focused: bool,
+) {
     if rect.is_empty() {
         return;
     }
@@ -201,29 +185,10 @@ fn paint_header_cell(cx: &mut PaintCx, rect: Rect, col: &Column, sort: Option<So
         Rect::new(divider_x, rect.y, DIVIDER_WIDTH, rect.h),
         cx.theme().line,
     );
-    cx.pop_clip();
-}
-
-fn paint_sort_arrow(cx: &mut PaintCx, header_rect: Rect, dir: SortDirection) {
-    let total_h = ARROW_STEPS as f32 * ARROW_STEP_HEIGHT;
-    let max_w = ARROW_BASE_WIDTH + (ARROW_STEPS.saturating_sub(1) as f32) * ARROW_STEP_WIDTH;
-    let center_x = header_rect.right() - CELL_PAD_X - max_w * HALF;
-    let start_y = header_rect.y + (header_rect.h - total_h).max(0.0) * HALF;
-    let ink = cx.theme().ink;
-    for step in 0..ARROW_STEPS {
-        let rank = match dir {
-            SortDirection::Ascending => step,
-            SortDirection::Descending => ARROW_STEPS - 1 - step,
-        };
-        let w = ARROW_BASE_WIDTH + (rank as f32) * ARROW_STEP_WIDTH;
-        let bar = Rect::new(
-            center_x - w * HALF,
-            start_y + (step as f32) * ARROW_STEP_HEIGHT,
-            w,
-            ARROW_STEP_HEIGHT,
-        );
-        cx.fill_rect(bar, ink);
+    if focused {
+        paint_focus_mark(cx, rect);
     }
+    cx.pop_clip();
 }
 
 fn paint_body_cell(cx: &mut PaintCx, rect: Rect, align: Align, extra_left: f32, raw: &str) {
@@ -243,33 +208,6 @@ fn paint_body_cell(cx: &mut PaintCx, rect: Rect, align: Align, extra_left: f32, 
         &safe,
     );
     cx.pop_clip();
-}
-
-fn draw_aligned_text(
-    cx: &mut PaintCx,
-    inner: Rect,
-    align: Align,
-    style: TextStyle,
-    safe_text: &str,
-) {
-    if inner.is_empty() {
-        return;
-    }
-    let pt = cx.theme().font_size(style);
-    let font = cx.fonts().for_style(style);
-    let shown = ellipsize(font, safe_text, pt, inner.w);
-    if shown.is_empty() {
-        return;
-    }
-    let line_w = layout_line(font, &shown, pt).width;
-    let line_h = font.line_metrics(pt).height();
-    let x = match align {
-        Align::Left => inner.x,
-        Align::Center => inner.x + (inner.w - line_w).max(0.0) * HALF,
-        Align::Right => inner.x + (inner.w - line_w).max(0.0),
-    };
-    let y = inner.y + (inner.h - line_h).max(0.0) * HALF;
-    cx.draw_text(&shown, Point::new(x, y), style, cx.theme().ink);
 }
 
 fn paint_empty_status(cx: &mut PaintCx, body_rect: Rect) {

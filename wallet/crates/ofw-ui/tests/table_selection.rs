@@ -5,7 +5,9 @@ use std::rc::Rc;
 
 use ofw_ui::widgets::table::{Table, TableModel};
 use ofw_ui::{A11yAction, A11yResult, Key, Mods};
-use table_support::{key_press, make_app, row_node_at, sample_columns, SHIFT_MODS, VIEWPORT};
+use table_support::{
+    focus_table_body, key_press, make_app, row_node_at, sample_columns, SHIFT_MODS, VIEWPORT,
+};
 
 type Records = Rc<RefCell<Vec<(u64, [String; 3])>>>;
 
@@ -68,7 +70,7 @@ fn selection_and_active_follow_record_across_remove_and_insert() {
         .on_activate(move |row| act_cb.borrow_mut().push(row));
     let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
 
-    app.handle(key_press(Key::Tab, Mods::NONE));
+    focus_table_body(&mut app);
     app.handle(key_press(Key::Home, Mods::NONE));
     app.handle(key_press(Key::Down, Mods::NONE));
     assert_eq!(tbl.borrow().selected(), vec![1]);
@@ -116,7 +118,7 @@ fn shrinking_model_before_layout_clamps_up_shift_up_and_page_up() {
         let table = Table::new(sample_columns(), Box::new(LiveModel::new(records.clone())));
         let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
 
-        app.handle(key_press(Key::Tab, Mods::NONE));
+        focus_table_body(&mut app);
         app.handle(key_press(Key::End, Mods::NONE));
         assert_eq!(tbl.borrow().selected(), vec![19]);
 

@@ -79,7 +79,7 @@ impl Table {
     fn ensure_drag_active(&mut self, cx: &mut EventCx) -> Option<ResizeDrag> {
         let drag = self.resize_drag?;
         let holding_capture = cx.has_pointer_capture(self.id);
-        let holding_focus = cx.is_focused(self.id);
+        let holding_focus = cx.is_focused(self.header_row_id);
         if holding_capture && holding_focus {
             return Some(drag);
         }
@@ -109,10 +109,16 @@ impl Table {
         if !bounds.contains(at) {
             return Handled::No;
         }
-        cx.request_focus(Some(self.id));
         if at.y < self.header_height {
+            let target = if self.columns.is_empty() {
+                self.id
+            } else {
+                self.header_row_id
+            };
+            cx.request_focus(Some(target));
             return self.on_header_press(cx, at);
         }
+        cx.request_focus(Some(self.id));
         if let Some(row) = self.hit_body_row(at.y) {
             if mods.shift {
                 self.extend_selection_to(row, mods.cmd);
@@ -151,6 +157,7 @@ impl Table {
 
     fn on_header_press(&mut self, cx: &mut EventCx, at: Point) -> Handled {
         if let Some(col) = self.hit_resize_edge(at) {
+            self.active_header = col;
             self.resize_drag = Some(ResizeDrag {
                 col,
                 start_x: at.x,
@@ -161,9 +168,9 @@ impl Table {
             return Handled::Yes;
         }
         if let Some(col) = self.hit_header_column(at.x) {
-            if self.toggle_sort(col) {
-                cx.request_redraw();
-            }
+            self.active_header = col;
+            let _ = self.toggle_sort(col);
+            cx.request_redraw();
         }
         Handled::Yes
     }

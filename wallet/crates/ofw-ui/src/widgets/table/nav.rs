@@ -1,6 +1,6 @@
 //! This module manages scroll clamping, keyboard navigation and row callbacks.
 
-use super::Table;
+use super::{Table, KEYBOARD_RESIZE_STEP};
 use crate::event::{Handled, Key, Mods};
 use crate::widget::EventCx;
 
@@ -40,6 +40,9 @@ impl Table {
     }
 
     pub(super) fn on_key_down(&mut self, cx: &mut EventCx, key: Key, mods: Mods) -> Handled {
+        if cx.is_focused(self.header_row_id) {
+            return self.on_header_key_down(cx, key, mods);
+        }
         if !cx.is_focused(self.id) {
             return Handled::No;
         }
@@ -56,6 +59,44 @@ impl Table {
             return self.space_select_row(cx, mods.cmd);
         }
         self.navigate_by_key(cx, key, mods)
+    }
+
+    fn on_header_key_down(&mut self, cx: &mut EventCx, key: Key, mods: Mods) -> Handled {
+        if self.columns.is_empty() {
+            return Handled::No;
+        }
+        let last = self.columns.len() - 1;
+        self.active_header = self.active_header.min(last);
+        if mods.alt && !mods.ctrl && !mods.cmd && !mods.shift {
+            let delta = match key {
+                Key::Left => -KEYBOARD_RESIZE_STEP,
+                Key::Right => KEYBOARD_RESIZE_STEP,
+                _ => return Handled::No,
+            };
+            if self.resize_column_by(self.active_header, delta) {
+                cx.request_redraw();
+            }
+            return Handled::Yes;
+        }
+        if mods.any() {
+            return Handled::No;
+        }
+        self.handle_plain_header_key(cx, key, last)
+    }
+
+    fn handle_plain_header_key(&mut self, cx: &mut EventCx, key: Key, last: usize) -> Handled {
+        match key {
+            Key::Left => self.active_header = self.active_header.saturating_sub(1),
+            Key::Right => self.active_header = (self.active_header + 1).min(last),
+            Key::Home => self.active_header = 0,
+            Key::End => self.active_header = last,
+            Key::Enter | Key::Space => {
+                let _ = self.toggle_sort(self.active_header);
+            }
+            _ => return Handled::No,
+        }
+        cx.request_redraw();
+        Handled::Yes
     }
 
     fn current_action_row(&self) -> Option<usize> {

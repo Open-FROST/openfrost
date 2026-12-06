@@ -31,6 +31,15 @@ pub trait Widget {
         false
     }
 
+    /// `focus_stops` returns the ordered [`NodeId`] tab stops owned by this widget.
+    fn focus_stops(&self) -> Vec<NodeId> {
+        if self.focusable() {
+            vec![self.id()]
+        } else {
+            Vec::new()
+        }
+    }
+
     /// `build_a11y` emits semantic nodes into `builder`, returning `None` for paint-only parts.
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId>;
 

@@ -1,6 +1,6 @@
 //! This module dispatches accessibility actions on [`Table`] nodes, headers and rows.
 
-use super::Table;
+use super::{Table, KEYBOARD_RESIZE_STEP};
 use crate::access::{A11yAction, A11yResult, A11yValue, NodeId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,7 +17,7 @@ impl Table {
         _value: Option<A11yValue>,
     ) -> A11yResult {
         self.sync_row_refs();
-        if id == self.id {
+        if id == self.id || id == self.header_row_id {
             return if action == A11yAction::Focus {
                 A11yResult::Handled
             } else {
@@ -26,9 +26,7 @@ impl Table {
         }
         let target = self.a11y_targets.borrow().get(&id).copied();
         match target {
-            Some(A11yTarget::Header(col)) if action == A11yAction::Press => {
-                self.perform_header_press(col)
-            }
+            Some(A11yTarget::Header(col)) => self.perform_header_a11y(col, action),
             Some(A11yTarget::Row(key)) => match self.model.row_for_key(key) {
                 Some(row) if row < self.model.rows() => self.perform_row_a11y(row, action),
                 _ => A11yResult::Unsupported,
@@ -43,12 +41,33 @@ impl Table {
         map.insert(live_id, target);
     }
 
+    fn perform_header_a11y(&mut self, col: usize, action: A11yAction) -> A11yResult {
+        match action {
+            A11yAction::Press => self.perform_header_press(col),
+            A11yAction::Increment => self.perform_header_resize(col, KEYBOARD_RESIZE_STEP),
+            A11yAction::Decrement => self.perform_header_resize(col, -KEYBOARD_RESIZE_STEP),
+            _ => A11yResult::Unsupported,
+        }
+    }
+
     fn perform_header_press(&mut self, col: usize) -> A11yResult {
+        if col < self.columns.len() {
+            self.active_header = col;
+        }
         if self.toggle_sort(col) {
             A11yResult::Handled
         } else {
             A11yResult::Unsupported
         }
+    }
+
+    fn perform_header_resize(&mut self, col: usize, delta: f32) -> A11yResult {
+        if col >= self.columns.len() {
+            return A11yResult::Unsupported;
+        }
+        self.active_header = col;
+        let _ = self.resize_column_by(col, delta);
+        A11yResult::Handled
     }
 
     fn perform_row_a11y(&mut self, row: usize, action: A11yAction) -> A11yResult {

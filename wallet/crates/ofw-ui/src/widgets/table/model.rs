@@ -6,6 +6,8 @@ use crate::geometry::non_neg;
 pub const MIN_COLUMN_WIDTH: f32 = 16.0;
 /// This width is the widest allowed column width in logical points.
 pub const MAX_COLUMN_WIDTH: f32 = 4096.0;
+/// This step widens or narrows one column during keyboard or accessibility resizing.
+pub const KEYBOARD_RESIZE_STEP: f32 = 16.0;
 
 /// `Align` sets horizontal text alignment inside a table [`Column`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
