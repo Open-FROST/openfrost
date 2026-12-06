@@ -10,6 +10,8 @@ use crate::access::{
 use crate::geometry::Rect;
 
 const HEADER_ROW_NAME: &str = "Column headers";
+const HEADER_KEY_KIND: &str = "table-header";
+const STATUS_KEY_KIND: &str = "table-status";
 
 impl Table {
     pub(super) fn build_table_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
@@ -105,8 +107,14 @@ impl Table {
         live_id
     }
 
+    // A table built without `with_id` gets a new id each time, so its keys are model keys and
+    // the released-record cap covers them.
     fn header_a11y_key(&self, col: usize) -> A11yKey {
-        A11yKey::widget(format!("table-{}-header-{col}", self.id.raw()))
+        A11yKey::model(HEADER_KEY_KIND, self.id.raw()).part(format!("col-{col}"))
+    }
+
+    pub(super) fn status_a11y_key(&self) -> A11yKey {
+        A11yKey::model(STATUS_KEY_KIND, self.id.raw())
     }
 }
 

@@ -126,11 +126,11 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. When a node leaves the tree, `App` emits
   `A11yEvent::Destroyed` and reserves the retired identifier until `App::release_destroyed_a11y`
-  confirms bridge cleanup. Once released, returning one of the 4096 newest released keys reclaims
-  the same `NodeId`. An older forgotten key gets a fresh id, while
-  reappearing cached widgets before release receive a fresh alias so retired numbers are never
-  published again. `NodeId::next` allocates monotonic dynamic IDs from a separate high range so
-  dynamic IDs never collide with persistent map IDs. `App::id_for_key`, `EventCx::id_for_key`,
+  confirms bridge cleanup. Once released, a returning widget key or one of the 4096 newest
+  released model keys reclaims the same `NodeId`. An older forgotten model key gets a fresh id,
+  while reappearing cached widgets before release receive a fresh alias so retired numbers are
+  never published again. `NodeId::next` allocates monotonic dynamic IDs from a separate high range
+  so dynamic IDs never collide with persistent map IDs. `App::id_for_key`, `EventCx::id_for_key`,
   `App::set_root` and `App::update_root` keep widget rebuilds synchronized with the identifier map.
 - **Schema.** `A11yNode` exposes all 34 `Role` variants, the 18-bit `States` set, 13 standard
   actions plus `CustomAction`, all nine `Relations` links, `A11yValue` (using exact `i64` units
@@ -167,13 +167,17 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
   for the event, so each announcement is spoken once. Opening or closing a modal changes the
   inaccessible state of every background node, and the bridge may post one layout change for
   that whole batch of `StateChanged` events.
-- **Limits.** `NodeIdMap` keeps at most the 4096 newest released records and drops older ones, so
-  scrolling through large models bounds memory while retired ids are never reused. A key that
-  returns after its record was dropped gets a fresh id. A cached widget that holds its id keeps its
-  key across one alias. If the bridge releases two generations of the key before the widget
-  returns, or the widget replaces a newer widget that holds the key, the widget publishes under
-  its own id and a rebuild through the key makes a new node. A key both rebuilt through
-  `id_for_key` and held by such a cached widget leaves one small record per alias behind.
+- **Limits.** `NodeIdMap` keeps at most the 4096 newest released records of keys rooted in
+  `A11yKey::model` and drops older ones. Scrolling through large models bounds memory, and retired
+  ids are never reused. A model key that returns after its record was dropped gets a fresh id. A
+  record of a key rooted in `A11yKey::widget` stays until its key or its widget returns, so a
+  hidden retained widget gets its key back. Widget keys come from a fixed set of names in code. A
+  key built from data, such as one per record, uses `A11yKey::model`. A cached widget that holds
+  its id keeps its key across one alias. If the bridge releases two generations of the key before
+  the widget returns, or the widget replaces a newer widget that holds the key, the widget
+  publishes under its own id and a rebuild through the key makes a new node. A key both rebuilt
+  through `id_for_key` and held by such a cached widget leaves one small record per alias behind.
+  For a widget key, only the newest of these records stays.
   Keyboard handlers get their window origin from their accessibility node. A widget without one
   gets the window origin, so it doesn't place a menu it opens from a key.
 - **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
@@ -264,12 +268,13 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   shrinks excess column widths the same way. A resized column keeps its configured minimum only
   when that minimum and the later columns' minimums fit right of its left edge. Otherwise the
   column and the space kept for later columns use `MIN_COLUMN_WIDTH`. Every edge stays inside the
-  table after any resize while the columns' `MIN_COLUMN_WIDTH` floors fit. When even the floors exceed the table width, the last columns clip
-  at the right edge while keyboard navigation and `Option+Left` or `Option+Right` still reach and
-  resize every column. Column offsets accumulate in `f64`, so extreme widths stay finite. A drag
-  ends on release or whenever `App` drops the pointer capture, a table holding a capture without an
-  active drag releases the capture on its next pointer event and hover moves set the desired header
-  cursor on each move while `App` deduplicates and resets the cursor on leave.
+  table after any resize while the columns' `MIN_COLUMN_WIDTH` floors fit. When even the floors
+  exceed the table width, the last columns clip at the right edge while keyboard navigation and
+  `Option+Left` or `Option+Right` still reach and resize every column. Column offsets accumulate in
+  `f64`, so extreme widths stay finite. A drag ends on release or whenever `App` drops the pointer
+  capture, a table holding a capture without an active drag releases the capture on its next
+  pointer event and hover moves set the desired header cursor on each move while `App` deduplicates
+  and resets the cursor on leave.
 - **Keyboard and scroll.** The header row is a `Tab` stop before the body, and `Table::with_id`
   derives the header row identifier from the table identifier so rebuilds with the same identifier
   keep header focus. `focus_stops` leaves out the body when the body height is zero and leaves out
@@ -287,18 +292,20 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   row ids. When two rows in the publish band share a key, `Table` keeps the higher-priority row
   (active, then visible, then selected proxy, then margin) so every snapshot validates, and each
   row target remembers both its published index and its key, using that row when its key still
-  matches before falling back to `row_for_key`. Data rows avoid cell-joined names. Visible rows
-  and the active row carry full `display_safe` cell values capped at 64 KiB bytes with no spare
-  capacity, off-screen selected proxy rows carry the painted form capped at 512 characters and
-  unselected off-screen margin rows stay leaf proxies. Sanitized cell values cache by row index,
-  row key, column and detail level for the current revision, so duplicate keys never share text and
-  an unchanged publish skips re-sanitizing cells. `Table::status` or `"No rows"` for an empty model
-  publishes a named status row. `Table::perform_a11y` handles `ScrollTo` (scrolling the active row
-  into view) and `ScrollToRow` (moving active and anchor to that row) on the table, `Press`,
-  `Increment` and `Decrement` on headers, and `Select`, `Toggle`, `ScrollTo`, `Press` and
-  `ShowMenu` on rows. Row `ScrollTo` moves active and anchor without changing selection, `Press`
-  makes the row active before calling `on_activate` and `ShowMenu` selects an unselected row and
-  makes the target row active, mirroring pointer right-click.
+  matches before falling back to `row_for_key`. Header, status and row keys are model keys built
+  from the table id, so the released-record cap covers tables rebuilt with new ids. Data rows avoid
+  cell-joined names. Visible rows and the active row carry full `display_safe` cell values capped
+  at 64 KiB bytes with no spare capacity, off-screen selected proxy rows carry the painted form
+  capped at 512 characters and unselected off-screen margin rows stay leaf proxies. Sanitized cell
+  values cache by row index, row key, column and detail level for the current revision, so
+  duplicate keys never share text and an unchanged publish skips re-sanitizing cells.
+  `Table::status` or `"No rows"` for an empty model publishes a named status row.
+  `Table::perform_a11y` handles `ScrollTo` (scrolling the active row into view) and `ScrollToRow`
+  (moving active and anchor to that row) on the table, `Press`, `Increment` and `Decrement` on
+  headers, and `Select`, `Toggle`, `ScrollTo`, `Press` and `ShowMenu` on rows. Row `ScrollTo` moves
+  active and anchor without changing selection, `Press` makes the row active before calling
+  `on_activate` and `ShowMenu` selects an unselected row and makes the target row active, mirroring
+  pointer right-click.
 
 ## Tests
 

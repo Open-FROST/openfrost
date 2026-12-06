@@ -247,10 +247,6 @@ impl Table {
     fn row_a11y_key(&self, row_key: u64) -> A11yKey {
         A11yKey::model(format!("table-{}-row", self.id.raw()), row_key)
     }
-
-    fn status_a11y_key(&self) -> A11yKey {
-        A11yKey::widget(format!("table-{}-status", self.id.raw()))
-    }
 }
 
 fn row_publish_priority(row: usize, emit: &RowEmitCx<'_>, proxies: &BTreeSet<usize>) -> u8 {

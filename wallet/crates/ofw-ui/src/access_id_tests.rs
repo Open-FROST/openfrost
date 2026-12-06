@@ -95,3 +95,61 @@ fn a_million_released_keys_stay_capped_and_forgotten_keys_get_fresh_ids() {
         last_id.unwrap()
     );
 }
+
+fn release_once(map: &mut NodeIdMap, key: A11yKey) -> NodeId {
+    let id = map.id_for_key(key);
+    map.retire(id);
+    map.release(id);
+    id
+}
+
+#[test]
+fn a_retained_widget_gets_its_key_back_after_4096_model_releases() {
+    for key in [
+        A11yKey::widget("send"),
+        A11yKey::widget("dialog").part("ok"),
+    ] {
+        let mut map = NodeIdMap::new();
+        let held = release_once(&mut map, key.clone());
+        for row in 0..released::MAX_RELEASED_RECORDS as u64 {
+            let _ = release_once(&mut map, A11yKey::model("row", row));
+        }
+        assert_eq!(map.resolve_for_build(held), held);
+        assert_eq!(map.id_for_key(key), held);
+    }
+}
+
+#[test]
+fn ten_thousand_model_releases_keep_4096_model_records_beside_widget_records() {
+    let mut map = NodeIdMap::new();
+    let widget = A11yKey::widget("send");
+    let held = release_once(&mut map, widget.clone());
+    for row in 0..10_000_u64 {
+        let record = A11yKey::model("row", row);
+        let key = if row % 2 == 0 {
+            record
+        } else {
+            record.part("cell-0")
+        };
+        let _ = release_once(&mut map, key);
+    }
+    let cap = released::MAX_RELEASED_RECORDS;
+    assert_eq!(map.released.counts(), (cap + 1, cap + 1, cap));
+    assert_eq!(map.id_for_key(widget), held);
+}
+
+#[test]
+fn alias_generations_of_one_widget_key_keep_one_holder_record() {
+    let mut map = NodeIdMap::new();
+    let key = A11yKey::widget("send");
+    let mut raw = map.id_for_key(key.clone());
+    for _ in 0..100 {
+        map.retire(raw);
+        let alias = map.resolve_for_build(raw);
+        map.release(raw);
+        assert_eq!(map.id_for_key(key.clone()), alias);
+        // A widget rebuilt through the key owns the alias, which starts the next generation.
+        raw = map.resolve_for_build(alias);
+    }
+    assert_eq!(map.released.counts(), (0, 1, 0));
+}

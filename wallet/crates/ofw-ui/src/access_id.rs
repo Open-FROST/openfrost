@@ -60,6 +60,9 @@ pub enum A11yKey {
 
 impl A11yKey {
     /// `widget` creates a persistent widget key.
+    ///
+    /// Widget keys come from a fixed set of names in code, and their released records never
+    /// expire. A key built from data, such as one per record, uses [`A11yKey::model`].
     pub fn widget(name: impl Into<String>) -> A11yKey {
         A11yKey::Widget(name.into())
     }
