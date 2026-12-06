@@ -16,7 +16,7 @@ pub struct Fonts {
 }
 
 impl Fonts {
-    /// `bundled` parses the bundled Regular and SemiBold IBM Plex Sans faces.
+    /// `bundled` parses the bundled Regular and SemiBold Inter faces.
     pub fn bundled() -> Fonts {
         let regular = Font::parse(REGULAR).expect("bundled regular font parses");
         let semibold = Font::parse(SEMIBOLD).expect("bundled semibold font parses");

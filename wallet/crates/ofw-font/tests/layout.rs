@@ -4,10 +4,10 @@
 use ofw_font::{display_safe, ellipsize, layout_line, wrap, Font, REGULAR};
 
 const BODY: f32 = 13.0;
-/// This is the width of "Rent, December" at 13 px, recorded once from this layout, and the test
-/// allows 0.01 px either way, so a lost kerning pair fails the test. CoreText
-/// gives the same width for the same face, size and text, kerning included.
-const RENT_DECEMBER: f32 = 94.068;
+/// This is the width of "Rent, December" at 13 px, recorded once from this layout. The test
+/// allows 0.01 px either way, so a lost kerning pair fails the test. CoreText gives 98.8774 px
+/// for Inter Regular at 13 px.
+const RENT_DECEMBER: f32 = 98.877;
 const ELLIPSIS: char = '…';
 
 fn font() -> Font<'static> {

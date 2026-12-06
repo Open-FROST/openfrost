@@ -22,9 +22,9 @@ const FIRST: u8 = *PRINTABLE_ASCII.start();
 const LAST: u8 = *PRINTABLE_ASCII.end();
 
 /// This is the largest size, in pixels to the em, that a [`SecretGlyphCache`] draws. Backup words
-/// at a phone's largest font scale stay far below this size. At this size the 95 masks of IBM
-/// Plex Sans take 6.8 MB for Regular and 7.5 MB for SemiBold. A release build draws them in about
-/// 20 ms.
+/// at a phone's largest font scale stay far below this size. At this size the cache's 95 masks
+/// of Inter take 7.4 MB in Regular and 8.0 MB in SemiBold. A release build draws one cache in
+/// about 14 ms.
 pub const MAX_SECRET_PX: f32 = 512.0;
 
 /// This is the most input bytes that one [`SecretRun`] accepts. A full run holds `1024 * 5 + 4`

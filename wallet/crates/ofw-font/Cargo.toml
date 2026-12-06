@@ -3,7 +3,7 @@ name = "ofw-font"
 description = "Reads a TrueType font, draws its glyphs and lays out text, showing hostile text safely"
 version.workspace = true
 edition.workspace = true
-# The crate embeds IBM Plex Sans, under the SIL Open Font License.
+# The crate embeds Inter, under the SIL Open Font License 1.1.
 license = "MIT AND OFL-1.1"
 repository.workspace = true
 

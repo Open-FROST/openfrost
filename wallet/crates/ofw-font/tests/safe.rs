@@ -53,6 +53,11 @@ fn private_use_characters_from_every_area_become_lozenges() {
 }
 
 #[test]
+fn deprecated_apostrophe_n_becomes_a_lozenge() {
+    assert_eq!(display_safe("a\u{0149}b", 10), "a◊b");
+}
+
+#[test]
 fn cyrillic_combining_marks_keep_one_mark_per_character() {
     for mark in ['\u{2DE0}', '\u{2DFF}', '\u{A69E}', '\u{A69F}'] {
         let code = u32::from(mark);

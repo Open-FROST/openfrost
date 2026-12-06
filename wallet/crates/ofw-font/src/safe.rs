@@ -1,7 +1,7 @@
 //! This module makes untrusted text safe for the screen. A label from a user, a file or the
 //! network can hold any character. Nothing in the label may start a new line, hide characters or
 //! change their order. The rule follows the laptop signer's decision 23 in `doc/decisions.md`,
-//! and adds the private-use areas and Cyrillic combining marks.
+//! and adds U+0149, the private-use areas and Cyrillic combining marks.
 
 use std::ops::RangeInclusive;
 
@@ -47,9 +47,11 @@ const HIDDEN: &[RangeInclusive<char>] = &[
     '\u{A670}'..='\u{A672}',
 ];
 
-/// These characters cannot be shown faithfully. Private-use characters have no agreed meaning,
-/// and a bundled font can draw them as marks with no advance.
+/// These characters cannot be shown faithfully. Unicode deprecates U+0149, and Inter has no
+/// glyph for U+0149. Private-use characters have no agreed meaning, and a bundled font can draw
+/// them as marks with no advance.
 const UNSHOWN: &[RangeInclusive<char>] = &[
+    '\u{0149}'..='\u{0149}',
     '\u{E000}'..='\u{F8FF}',
     '\u{F0000}'..='\u{FFFFD}',
     '\u{100000}'..='\u{10FFFD}',
@@ -71,13 +73,13 @@ const COMBINING: &[RangeInclusive<char>] = &[
 const MAX_MARKS: usize = 1;
 
 /// `display_safe` prepares untrusted text for the screen. It replaces every control character,
-/// every hidden or reordering character, and every private-use character with `◊`. Controls cover
-/// C0, C1 and newlines, and reordering characters cover U+202A to U+202E, U+2066 to U+2069,
-/// U+200E, U+200F and U+061C. A character keeps one mark from the table of combining marks. Extra
-/// marks on that character and any mark at the start become `◊`. The text then shows on one line
-/// in character order, with nothing hidden. Text longer than `max_chars` characters is cut to
-/// `max_chars` characters, with `…` as the last character. `display_safe` reads at most
-/// `max_chars + 1` characters of the text.
+/// every hidden or reordering character, U+0149, and every private-use character with `◊`.
+/// Controls cover C0, C1 and newlines, and reordering characters cover U+202A to U+202E,
+/// U+2066 to U+2069, U+200E, U+200F and U+061C. A character keeps one mark from the table of
+/// combining marks. Extra marks on that character and any mark at the start become `◊`. The text
+/// then shows on one line in character order, with nothing hidden. Text longer than `max_chars`
+/// characters is cut to `max_chars` characters, with `…` as the last character. `display_safe`
+/// reads at most `max_chars + 1` characters of the text.
 pub fn display_safe(text: &str, max_chars: usize) -> String {
     let mut shown = String::new();
     // A mark at the start has no character to sit on, so it counts as one mark too many.

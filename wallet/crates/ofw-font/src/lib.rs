@@ -10,8 +10,11 @@
 //! Text from users, files or the network goes through [`display_safe`] before layout, so it
 //! shows on one line with nothing hidden or reordered.
 //!
-//! The wallet bundles one face family, IBM Plex Sans, as [`REGULAR`] and [`SEMIBOLD`].
-//! `wallet/assets/fonts/OFL.txt` holds its license.
+//! The wallet bundles one face family, Inter, as [`REGULAR`] and [`SEMIBOLD`].
+//! `wallet/assets/fonts/OFL.txt` holds its license. Inter lacks glyphs for the soft hyphen
+//! (U+00AD) and the deprecated U+0149. [`display_safe`] replaces both characters with `◊`.
+//! Layout of the wallet's own text draws a missing character as `.notdef`, so the wallet's own
+//! strings must use neither character.
 //!
 //! # Secret text
 //!
@@ -58,8 +61,8 @@ pub use parse::{Font, FontError, GlyphId, LineMetrics};
 pub use safe::display_safe;
 pub use secret::{SecretGlyphCache, SecretRun, SecretTextError, MAX_SECRET_BYTES, MAX_SECRET_PX};
 
-/// This is IBM Plex Sans Regular 1.3.6, the face for body text.
-pub static REGULAR: &[u8] = include_bytes!("../../../assets/fonts/IBMPlexSans-Regular.ttf");
+/// This is Inter Regular 4.1, the face for body text.
+pub static REGULAR: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
 
-/// This is IBM Plex Sans SemiBold 1.3.6, the face for strong text and headings.
-pub static SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/IBMPlexSans-SemiBold.ttf");
+/// This is Inter SemiBold 4.1, the face for strong text and headings.
+pub static SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf");

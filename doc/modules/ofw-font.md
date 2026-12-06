@@ -6,26 +6,29 @@ text. It depends on the wallet's `ofw-raster` and `ofw-secret` crates and has no
 
 ## Font
 
-The wallet bundles IBM Plex Sans 1.3.6 in `wallet/assets/fonts/`, as Regular and SemiBold, with
-its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two faces.
+The wallet bundles Inter 4.1 in `wallet/assets/fonts/`, as Regular and SemiBold, with its
+license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two faces.
 
-- **Why.** Plex Sans covers every character the wallet needs, which are Latin-1, Latin Extended-A,
-  the bitcoin sign (U+20BF) and the lozenge (U+25CA). Inter 4.1 was the other candidate, and it
-  lacks U+0149 and the soft hyphen (U+00AD). Plex's TrueType files are half the size of Inter's.
-  The Frostsnap app uses Noto Sans, so the two apps don't share a face.
-- **Source.** The files come unchanged from IBM's GitHub release `@ibm/plex-sans@1.3.6`, in
-  `ibm-plex-sans.zip`. The zip's SHA-256 is
-  `a52bd405930040a6bfdb5c8aff67f1b7205538999986e2186d8f8895ca6a5de1`, the same digest GitHub
-  publishes for the release.
-- **License.** The SIL Open Font License 1.1 covers the font, with "Plex" as a Reserved Font Name.
-  The files ship unmodified, so they keep their name. A subset or any other change to the files
-  needs a new name. A release ships `OFL.txt` with the app.
+- **Why.** OpenFROST draws its own screens in a face in the style of SF, Apple's system font,
+  which the owner chose for every screen. Apple's license keeps SF to Apple's system text and
+  forbids bundling SF. Inter is drawn in SF's style, and the SIL Open Font License 1.1 lets the
+  MIT-licensed wallet and signer bundle Inter. Inter covers Latin-1, Latin Extended-A, the
+  bitcoin sign (U+20BF), the lozenge (U+25CA), the ellipsis (U+2026) and U+02BC. From Latin-1 and
+  Latin Extended-A, Inter lacks only the soft hyphen (U+00AD) and the deprecated U+0149. See
+  [Untrusted text](#untrusted-text-safers) for how the crate handles those two characters.
+- **Source.** The files come unchanged from the `rsms/inter` GitHub release `v4.1`, in
+  `Inter-4.1.zip`. The zip's SHA-256 is
+  `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e`. GitHub publishes no
+  digest for that release asset. The two static TrueType faces sit at `extras/ttf/` in the zip.
+- **License.** The SIL Open Font License 1.1 covers Inter, with no Reserved Font Name. The face
+  files ship unmodified under their upstream names alongside `OFL.txt`, which is Inter's
+  `LICENSE.txt` byte for byte. A release ships `OFL.txt` with the app.
 
 | File | SHA-256 |
 | --- | --- |
-| `IBMPlexSans-Regular.ttf` | `b47ebd72b5ce53b60f909033ff84d6fc12358cc147e2981f8c321ad3f36246b6` |
-| `IBMPlexSans-SemiBold.ttf` | `c51119b25f4a296da2b66edf3201b9aa1735091ed7efc1fca0313346f3851a4d` |
-| `OFL.txt` | `7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da` |
+| `Inter-Regular.ttf` | `40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82` |
+| `Inter-SemiBold.ttf` | `78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3` |
+| `OFL.txt` | `262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a` |
 
 ## Parsing (`parse.rs`, `directory.rs`, `bytes.rs`)
 
@@ -62,17 +65,17 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
   as in FreeType, without rotating or shearing the offset vector. Missing or conflicting
   offset flags leave the offset unscaled, as OpenType recommends.
 - TrueType puts the pen `lsb` units left of a glyph's xMin, where hmtx gives the left side
-  bearing `lsb`. The outline moves by the difference, which is zero in IBM Plex Sans.
+  bearing `lsb`. The outline moves by the difference, which is zero for every glyph in Inter.
 - The parser doesn't read two corners of TrueType.
   - A component with the `USE_MY_METRICS` flag doesn't lend the composite its metrics. The
-    composite's own hmtx entry places the composite and gives its advance. IBM Plex Sans Regular
-    sets the flag on 454 components, and SemiBold sets the flag on 455. Each face has three such
-    components with nonzero Y offsets. The component and composite have different left side
-    bearings in 32 cases in Regular and 28 in SemiBold. Horizontal placement and advance still
-    agree, because the X offsets are zero, the advances match, and each glyph's left side bearing
-    equals its xMin.
+    composite's own hmtx entry places the composite and gives its advance. Inter Regular sets the
+    flag on 1,475 components, and SemiBold sets the flag on 1,472. Nonzero Y offsets appear in
+    157 such components in Regular and 156 in SemiBold. The component and composite have different
+    left side bearings in 142 cases in Regular and 137 in SemiBold. Horizontal placement and
+    advance still agree. In Inter, the X offsets are zero, the advances match, no component
+    scales, and every glyph's left side bearing equals its xMin.
   - The parser doesn't read an anchor on a phantom point, past a glyph's own points, and the
-    composite then draws nothing. IBM Plex Sans places no component by its points.
+    composite then draws nothing. Inter places no component by its points.
 - Composites nest at most 8 deep, which also stops a glyph that contains itself. One outline
   holds at most 65,536 points and 1,024 components. A glyph past a limit draws nothing.
 - `Font::outline` gives a `Path` in font units, with y pointing down from the baseline, as on a
@@ -94,8 +97,15 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
   subtables. Only subtables of retained GPOS lookups count toward that budget. At the budget, the
   parser stops reading and keeps the subtables that it already retained, including those from
   the current lookup.
-- CoreText gives the same kerning as the crate for every pair the tests check, and the same width
-  for "Rent, December" at 13 px.
+- Inter has no `kern` table, and both `kern` features in GPOS name lookups 1, 2 and 3, well within
+  the parser's limits. Those three lookups hold five pair subtables, with lookup 1 behind an
+  extension. Each subtable sets value format 1 to `0x0004` and value format 2 to `0`, so ignoring
+  the second glyph's value record loses no adjustment.
+- Inter's `calt` feature substitutes glyphs in pairs such as `:` or `(` before capitals and `->`.
+  On every printable ASCII pair drawn without a contextual substitution, CoreText gives the same
+  kerning as the crate. That covers 927 kerned pairs in Regular and 1,055 in SemiBold. CoreText
+  also gives the same width as the crate for "Rent, December" at 13 px, 98.8774 px in Regular and
+  100.6992 px in SemiBold.
 
 ## Glyph masks (`cache.rs`)
 
@@ -134,13 +144,19 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
 
 ## Untrusted text (`safe.rs`)
 
-- `display_safe` replaces every control character and every hidden or reordering character with
-  `◊`. A character keeps one combining mark from the table of marks, and its other marks become
-  `◊`. A mark at the start of the text becomes `◊` too. The text then shows on one line, in the
-  order it came. The tables follow the laptop signer's tables
+- `display_safe` replaces every control character, every hidden or reordering character, U+0149
+  and every private-use character with `◊`. Private-use characters have no agreed meaning, and a
+  bundled font can draw them as marks with zero advance.
+- A character keeps one combining mark from the table of marks, and extra marks become `◊`. A
+  mark at the start of the text also becomes `◊`. The text then shows on one line in character
+  order. The tables follow the laptop signer's tables
   ([decision 23](../decisions.md#23-the-laptop-window-uses-glow-has-no-clipboard-and-marks-hidden-characters-with-a-lozenge))
-  and add U+F6D7 and U+F6D8 for the bundled font's private stacked Vietnamese accents. These two
-  marks have zero advance and obey the same limit as the listed Unicode combining marks.
+  and add the three private-use areas, U+0149, Cyrillic Extended-A (U+2DE0 to U+2DFF) and U+A69E
+  to U+A69F.
+- `display_safe` shows both characters that Inter lacks from Latin-1 and Latin Extended-A, U+00AD
+  and U+0149, as `◊`. That keeps one output character per input character, so length limits still
+  hold. Layout of the wallet's own text draws a missing character as `.notdef`, so the wallet's
+  own strings must use neither U+00AD nor U+0149.
 - `display_safe` cuts text longer than `max_chars` characters to `max_chars` characters, and makes
   the last character "…". It reads at most `max_chars + 1` characters, so a huge label costs no
   more than a short label.
@@ -170,9 +186,9 @@ and the wallet's secure text field will draw through the same path.
   character beyond ASCII.
 - **Cache.** `SecretGlyphCache::new` draws all 95 glyphs of the alphabet at one size, and then
   never draws again. So the cache holds the same masks whatever secret it shows. It refuses a
-  size that isn't above zero and at most 512 px. At 512 px the 95 masks of IBM Plex Sans take
-  6.8 MB for Regular and 7.5 MB for SemiBold. The masks aren't secret, so the cache leaves its
-  masks unwiped.
+  size that isn't above zero and at most 512 px. At 512 px the 95 masks of Inter take 7.4 MB in
+  Regular and 8.0 MB in SemiBold. A release build draws one cache in about 14 ms. The masks aren't
+  secret, so the cache leaves its masks unwiped.
 - **Masks.** A `Mask` from `Mask::from_path` keeps its coverage in a plain `Vec` that nothing
   wipes, so only public shapes may reach a mask. On this path the only source of masks is
   `draw_printable_ascii` in `cache.rs`, which takes a font and a size and no text. So the font
@@ -203,8 +219,9 @@ and the wallet's secure text field will draw through the same path.
 
 ## Tests
 
-- `tests/parse.rs` reads the bundled faces and checks their coverage. It draws an O and checks
-  its two contours. It checks that truncated and corrupted fonts never panic.
+- `tests/parse.rs` reads the bundled faces, checks their coverage and pins CoreText kerning
+  samples. It draws an O and checks its two contours. It checks that truncated and corrupted fonts
+  never panic.
 - `tests/common/mod.rs` builds tiny fonts byte by byte. `tests/tables.rs` uses these fonts to test
   cmap formats 4 and 12, the kern table and GPOS. `tests/glyphs.rs` uses them to test composites,
   the TrueType curve rule and the limits on hostile glyphs.
@@ -221,7 +238,7 @@ and the wallet's secure text field will draw through the same path.
   drawing two different secrets leaves the cache unchanged.
 - `tests/regressions.rs` covers six areas, and each regression failed before its fix.
   - Offset scaling
-  - Private marks
+  - Zero-advance characters
   - Complete horizontal metrics
   - Retained GPOS lookups
   - Flag repeat bounds
@@ -233,7 +250,8 @@ and the wallet's secure text field will draw through the same path.
   - Coverage flags
   - cmap array deltas
   - Contours that start off the curve
-- `tests/plex_metrics.rs` audits both bundled faces against the metrics assumptions above.
+- `tests/inter_metrics.rs` audits both bundled faces against the outline metrics and GPOS kerning
+  assumptions above, with a byte reader independent of the parser.
 - The table rules follow OpenType's [glyf](https://learn.microsoft.com/en-us/typography/opentype/spec/glyf),
   [hmtx](https://learn.microsoft.com/en-us/typography/opentype/spec/hmtx),
   [cmap](https://learn.microsoft.com/en-us/typography/opentype/spec/cmap),
