@@ -13,8 +13,8 @@ use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
 
 /// `build_raw_snapshot` builds the next snapshot without focus. It also returns the ids that tie
-/// a widget to a secure field or to a node the seal removed, from the builder's record of who
-/// published each node.
+/// a widget to a secure field or to a node the seal removed. They come from the builder's record
+/// of who published each node and from the focus stops each widget declares.
 pub(crate) fn build_raw_snapshot(
     root: &dyn Widget,
     id_map: &mut NodeIdMap,
@@ -40,7 +40,7 @@ pub(crate) fn build_raw_snapshot(
     };
     (
         snapshot,
-        secure_widgets(&publications, id_map, &secure_nodes),
+        secure_widgets(root, &publications, id_map, &secure_nodes),
     )
 }
 

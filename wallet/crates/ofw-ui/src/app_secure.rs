@@ -7,6 +7,7 @@ use crate::access::{A11yEvent, A11yNode, A11ySnapshot, NodeId, NodeIdMap, Role};
 use crate::access_builder::Publication;
 use crate::access_relations::owned_subtree;
 use crate::event::{AppEffect, Event, Key};
+use crate::widget::Widget;
 
 /// `TaggedEffect` carries an effect with its emitter chain: the raw ids of the widgets from the
 /// root to the widget that queued it.
@@ -17,8 +18,8 @@ pub(crate) struct TaggedEffect {
 
 /// `SecureView` records what one published snapshot says about secure input. `focus` tells
 /// whether a secure field held focus. `widgets` holds the ids that tie a widget to a secure field
-/// or to a node the seal removed: each publisher's raw id and its live alias, and the node's own
-/// raw and live ids.
+/// or to a node the seal removed: each publisher's raw id and its live alias, the node's own raw
+/// and live ids, and the raw id and live alias of each widget whose focus stop is such a node.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SecureView {
     pub(crate) focus: bool,
@@ -128,9 +129,12 @@ pub(crate) fn seal_secure_fields(nodes: &mut Vec<A11yNode>) -> BTreeSet<NodeId> 
 /// `secure_widgets` lists the ids that tie a widget to one of `secure_nodes`. For each such node,
 /// it lists the raw id of every widget that published the node and that id's live alias. It also
 /// lists the raw id the node was given and its live id, because a widget rebuilt through the
-/// node's key holds one of them as its own id. `id_map` must hold the ids of the build that
-/// produced `publications`.
+/// node's key holds one of them as its own id. Then it adds every widget under `root` whose focus
+/// stop is one of `secure_nodes`, by raw id and live alias. An added id can only block more, so a
+/// widget that names another widget's node as its stop hides no publisher. `id_map` must hold the
+/// ids of the build that produced `publications`.
 pub(crate) fn secure_widgets(
+    root: &dyn Widget,
     publications: &[Publication],
     id_map: &NodeIdMap,
     secure_nodes: &BTreeSet<NodeId>,
@@ -138,11 +142,31 @@ pub(crate) fn secure_widgets(
     if secure_nodes.is_empty() {
         return BTreeSet::new();
     }
-    publications
+    let mut ids: BTreeSet<NodeId> = publications
         .iter()
         .filter(|p| secure_nodes.contains(&p.live))
         .flat_map(|p| [p.widget, id_map.resolve_live(p.widget), p.given, p.live])
-        .collect()
+        .collect();
+    add_stop_owners(root, id_map, secure_nodes, &mut ids);
+    ids
+}
+
+/// `add_stop_owners` adds `widget` and each widget below it whose focus stop is one of
+/// `secure_nodes`. Keys for a stop go to the widget that declares it, so that widget holds what
+/// the user types there, even when a child published the stop's node.
+fn add_stop_owners(
+    widget: &dyn Widget,
+    id_map: &NodeIdMap,
+    secure_nodes: &BTreeSet<NodeId>,
+    ids: &mut BTreeSet<NodeId>,
+) {
+    let mut stops = widget.focus_stops().into_iter();
+    if stops.any(|stop| secure_nodes.contains(&id_map.resolve_live(stop))) {
+        ids.extend([widget.id(), id_map.resolve_live(widget.id())]);
+    }
+    for child in widget.children() {
+        add_stop_owners(child, id_map, secure_nodes, ids);
+    }
 }
 
 /// `sealed_nodes` lists the nodes the secure fields hide. These are the nodes below each field,
