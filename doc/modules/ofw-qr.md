@@ -250,8 +250,13 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   can hide a code this way, much like omitting the code completely.
 - **Candidate pool cap.** Triple selection takes only the 48 strongest candidates. Real finder
   shapes that outrank a code's own finders fill the pool, and the code then fails to read. Shapes
-  with more hits or larger modules outrank smaller ones, so 48 of them can hide a code at any
-  scale. A hostile screen gains nothing from this beyond omitting the code.
+  that pass the diagonal checks outrank shapes that fail them. Shapes with more hits or larger
+  modules rank next, so 48 of them can hide a code at any scale. A hostile screen gains nothing
+  from this beyond omitting the code.
+- **Decode attempt cap.** Each pass tries at most 24 triples, best geometry first. Ties go to the
+  triple with more hits. Twelve finder shapes in a 4 by 3 lattice give 24 exact right-angle
+  triples. When those shapes are larger than a code's own finders, they take every attempt, and
+  the code fails to read. A hostile screen gains nothing from this beyond omitting the code.
 - **Forged parts of the active message.** A part can copy the active message's type, `seqLen`,
   message length, checksum and fragment length but carry other bytes. The decoder then counts it as
   an active part. The message checksum fails only once every fragment resolves, and that failure

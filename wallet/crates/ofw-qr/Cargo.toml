@@ -1,6 +1,6 @@
 [package]
 name = "ofw-qr"
-description = "Encodes and decodes UR codes with fountain parts, draws QR codes and reads them from camera frames"
+description = "Encodes and decodes UR codes with fountain parts, encodes QR codes and reads them from camera frames"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
