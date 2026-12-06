@@ -55,7 +55,7 @@ impl Table {
     }
 
     fn perform_root_scroll_to(&mut self) -> A11yResult {
-        if self.active_status().is_some() {
+        if !self.rows_actionable() {
             return A11yResult::Unsupported;
         }
         let Some(row) = self.resolved_active_row() else {
@@ -101,7 +101,7 @@ impl Table {
     }
 
     fn perform_scroll_to_row(&mut self, row: usize) -> A11yResult {
-        if self.active_status().is_some() {
+        if !self.rows_actionable() {
             return A11yResult::Unsupported;
         }
         if row >= self.model.rows() {
@@ -113,7 +113,7 @@ impl Table {
     }
 
     fn perform_row_a11y(&mut self, row: usize, action: A11yAction) -> A11yResult {
-        if self.active_status().is_some() {
+        if !self.rows_actionable() {
             return A11yResult::Unsupported;
         }
         match action {

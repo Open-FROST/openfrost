@@ -36,9 +36,8 @@ impl Table {
         if self.body_visible() {
             node.states.insert(States::FOCUSABLE);
         }
-        let status = self.active_status();
-        node.actions.scroll_to = status.is_none() && self.model.rows() > 0;
-        node.description = status.map(str::to_string);
+        node.actions.scroll_to = self.rows_actionable();
+        node.description = self.active_status().map(str::to_string);
         node.table_info = Some(make_table_info(
             self.model.rows(),
             self.columns.len(),

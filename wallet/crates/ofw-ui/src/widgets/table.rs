@@ -187,6 +187,12 @@ impl Table {
         !self.size.is_empty() && self.body_height() > 0.0
     }
 
+    /// `rows_actionable` reports whether row commands may run. A status message or a hidden body
+    /// leaves no row to act on, even before the next publish removes the rows.
+    pub(super) fn rows_actionable(&self) -> bool {
+        self.active_status().is_none() && self.body_visible()
+    }
+
     pub(super) fn active_status(&self) -> Option<&str> {
         if let Some(status) = self.status.as_deref() {
             Some(status)
