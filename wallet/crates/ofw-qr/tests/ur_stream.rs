@@ -199,6 +199,13 @@ fn eight_consecutive_foreign_parts_switch_and_complete_new_message() {
     // Seven foreign parts keep A active, and an active part resets the switch streak.
     feed_foreign(&mut decoder, &mut enc_b, SWITCH_AFTER_PARTS - 1);
     assert_eq!(decoder.receive(a1.as_bytes()), partial(1, total_a));
+    // A fresh eighth part after the active part starts a new streak. A stale streak would switch.
+    let fresh = enc_b.next_part();
+    assert_eq!(
+        decoder.receive(fresh.as_bytes()),
+        Err(UrError::OtherMessage)
+    );
+    assert_eq!(decoder.receive(a1.as_bytes()), partial(1, total_a));
 
     let mut enc_b2 = UrEncoder::new(UrType::CryptoPsbt, &second, 100).unwrap();
     feed_foreign(&mut decoder, &mut enc_b2, SWITCH_AFTER_PARTS - 1);
