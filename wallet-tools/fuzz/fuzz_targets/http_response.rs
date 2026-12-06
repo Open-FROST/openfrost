@@ -9,7 +9,7 @@
 use std::io::{self, Read, Write};
 
 use libfuzzer_sys::fuzz_target;
-use ofw_http::{exchange, HttpError, Limits, Request};
+use ofw_http::{exchange, HttpError, Limits, Request, Response};
 
 /// This in-memory stream serves a fixed response slice, records how many bytes the client reads
 /// and counts reads after the end of the slice.
@@ -74,6 +74,36 @@ fn method(choice: u8) -> &'static str {
     }
 }
 
+/// `check_response` checks that an accepted response stays within the limits and within the bytes
+/// the client read.
+fn check_response(response: &Response, method: &str, read: usize, limits: Limits) {
+    assert!((200..=599).contains(&response.status));
+    assert!(response.headers.len() <= 100);
+    assert!(response.body.len() <= limits.max_body_bytes);
+    assert!(response.body.len() <= read);
+    assert!(response.body.capacity() <= limits.max_body_bytes);
+    // A response to HEAD has no body, whatever its headers say.
+    assert!(method != "HEAD" || response.body.is_empty());
+}
+
+/// `check_error` checks that an error comes from the response, not from the request or the
+/// stream.
+fn check_error(error: &HttpError, method: &str) {
+    match error {
+        HttpError::UnexpectedEof
+        | HttpError::HeaderTooLarge
+        | HttpError::BodyTooLarge
+        | HttpError::BadStatusLine
+        | HttpError::BadHeader
+        | HttpError::ConflictingLength
+        | HttpError::BadChunk => {}
+        HttpError::InvalidRequest => panic!("exchange refused the fixed {method} request"),
+        HttpError::Io(error) => {
+            panic!("exchange returned an I/O error on an infallible stream: {error}")
+        }
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     let Some((&choice, data)) = data.split_first() else {
         return;
@@ -85,31 +115,8 @@ fuzz_target!(|data: &[u8]| {
     let result = exchange(&mut stream, &request, limits);
     assert!(stream.written > 0);
     assert!(stream.eof_reads <= 1);
-
     match result {
-        Ok(response) => {
-            assert!((200..=599).contains(&response.status));
-            assert!(response.headers.len() <= 100);
-            assert!(response.body.len() <= limits.max_body_bytes);
-            assert!(response.body.len() <= stream.read_pos);
-            assert!(response.body.capacity() <= limits.max_body_bytes);
-            // A response to HEAD has no body, whatever its headers say.
-            assert!(request.method != "HEAD" || response.body.is_empty());
-        }
-        Err(
-            HttpError::UnexpectedEof
-            | HttpError::HeaderTooLarge
-            | HttpError::BodyTooLarge
-            | HttpError::BadStatusLine
-            | HttpError::BadHeader
-            | HttpError::ConflictingLength
-            | HttpError::BadChunk,
-        ) => {}
-        Err(HttpError::InvalidRequest) => {
-            panic!("exchange refused the fixed {} request", request.method);
-        }
-        Err(HttpError::Io(error)) => {
-            panic!("exchange returned an I/O error on an infallible stream: {error}");
-        }
+        Ok(response) => check_response(&response, request.method, stream.read_pos, limits),
+        Err(error) => check_error(&error, request.method),
     }
 });

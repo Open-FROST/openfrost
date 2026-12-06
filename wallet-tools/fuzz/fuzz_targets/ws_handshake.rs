@@ -2,8 +2,9 @@
 //! puts the accept for the client's key in place of every `@ACCEPT@` in the input, so the fuzzer
 //! can pass the accept check. After a handshake that succeeds, the target reads frames from the
 //! rest of the input until an error or a close. It checks that a handshake succeeds only on a 101
-//! status line with the right accept, that `connect` never reads past the blank line that ends
-//! the head, and that an error quotes at most one line of the head.
+//! status line with the right accept and no extension or subprotocol header, that `connect` never
+//! reads past the blank line that ends the head, and that an error quotes at most one line of the
+//! head.
 
 #![no_main]
 #![forbid(unsafe_code)]
@@ -23,6 +24,8 @@ const MAX_HEAD: usize = 64 * 1024;
 const END_OF_HEAD: &[u8] = b"\r\n\r\n";
 /// A status line that switches protocols starts with this.
 const SWITCHING: &[u8] = b"HTTP/1.1 101";
+/// The client offers no extension and no subprotocol, so a head that names either must fail.
+const UNOFFERED: [&[u8]; 2] = [b"sec-websocket-extensions", b"sec-websocket-protocol"];
 /// Debug formatting writes one byte of the head as at most this many bytes, as `\u{1f}` does.
 const MAX_ESCAPED_BYTE: usize = 6;
 /// An error's own words, around the server text it quotes, take at most this many bytes.
@@ -132,13 +135,27 @@ fn lines(head: &[u8]) -> Vec<&[u8]> {
     lines
 }
 
+/// `header` splits a header line into its name and its value, trimmed of whitespace.
+fn header(line: &[u8]) -> Option<(&[u8], &[u8])> {
+    let colon = line.iter().position(|&byte| byte == b':')?;
+    Some((&line[..colon], line[colon + 1..].trim_ascii()))
+}
+
 /// `is_accept` says whether `line` is a `Sec-WebSocket-Accept` header with `accept` as its value.
 fn is_accept(line: &[u8], accept: &str) -> bool {
-    let Some(colon) = line.iter().position(|&byte| byte == b':') else {
-        return false;
-    };
-    let (name, value) = (&line[..colon], &line[colon + 1..]);
-    name.eq_ignore_ascii_case(b"sec-websocket-accept") && value.trim_ascii() == accept.as_bytes()
+    header(line).is_some_and(|(name, value)| {
+        name.eq_ignore_ascii_case(b"sec-websocket-accept") && value == accept.as_bytes()
+    })
+}
+
+/// `is_unoffered` says whether `line` names an extension or a subprotocol, which the client
+/// never offers.
+fn is_unoffered(line: &[u8]) -> bool {
+    header(line).is_some_and(|(name, _)| {
+        UNOFFERED
+            .iter()
+            .any(|unoffered| name.eq_ignore_ascii_case(unoffered))
+    })
 }
 
 /// `check_upgrade` checks a handshake that succeeded: the head ends where `connect` stopped
@@ -154,6 +171,8 @@ fn check_upgrade(stream: &HandshakeStream) {
     assert!(status.starts_with(SWITCHING) && matches!(after, None | Some(b' ')));
     let accept = accept_key(request_key(&stream.written));
     assert!(lines[1..].iter().any(|line| is_accept(line, &accept)));
+    let unoffered = lines[1..].iter().find(|line| is_unoffered(line));
+    assert!(unoffered.is_none(), "connect accepted {unoffered:?}");
 }
 
 /// `check_failure` checks a handshake that failed: `connect` stopped at or before the end of the
