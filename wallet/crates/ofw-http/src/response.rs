@@ -1,5 +1,6 @@
 //! This module reads a response strictly, within the limits in [`Limits`].
 
+use std::fmt;
 use std::io::{BufRead, BufReader, Read};
 
 use crate::body::{read_body, read_chunked};
@@ -20,7 +21,11 @@ const NO_CONTENT: u16 = 204;
 const NOT_MODIFIED: u16 = 304;
 
 /// This is one HTTP/1.1 response.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Its [`Debug`](fmt::Debug) shows the status, the header names and the body's length. The header
+/// values and the body may hold private data, such as the descriptors that `listdescriptors`
+/// gives, so `Debug` leaves them out of any log.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Response {
     /// This is the status code, from 200 to 599. Interim 1xx responses are skipped.
     pub status: u16,
@@ -29,6 +34,17 @@ pub struct Response {
     pub headers: Vec<(String, String)>,
     /// This is the body, with any chunked framing removed.
     pub body: Vec<u8>,
+}
+
+impl fmt::Debug for Response {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("Response")
+            .field("status", &self.status)
+            .field("header_names", &names)
+            .field("body_len", &self.body.len())
+            .finish()
+    }
 }
 
 /// This is a status line and its headers.

@@ -70,23 +70,30 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-codec` | It encodes and decodes hex and base64 strictly. |
 | `ofw-json` | It parses and prints JSON within limits on size and depth. |
 | `ofw-http` | It speaks HTTP/1.1 over any stream, one request per connection. |
-| `ofw-os` | It holds the wallet's calls into the OS, declared by hand. |
+| `ofw-os` | It holds the wallet's calls into the OS, declared by hand, and the volatile memory wipe. |
+| `ofw-secret` | It holds secrets in fixed-capacity buffers that wipe memory on clear and drop. |
 | `ofw-ws` | It is a WebSocket client (RFC 6455) over any stream. |
 | `ofw-raster` | It draws rectangles, paths and coverage masks into a pixel buffer on the CPU. |
 | `ofw-font` | It reads the bundled TrueType font, draws glyphs and lays out text. |
 | `ofw-ui` | It is the headless retained-mode core of the GUI toolkit, above `ofw-raster` and `ofw-font`. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
-  so each byte string has one text.
+  so each byte string has one text. `encode_into` writes base64 into a caller's writer and passes
+  each group of symbols through a `Secret`. No buffer of the encoder keeps a secret's base64.
 - **JSON.** `ofw-json` checks the input's length before it parses. It keeps open arrays and objects
   on its own stack, so input nested too deep fails with an error and never overflows the thread's
   stack. It refuses duplicate keys, lone surrogates and invalid UTF-8. It keeps each number's text,
   so amounts keep every digit.
 - **HTTP.** `ofw-http` refuses a response whose framing two parsers could read in two ways, such
   as a response with both `Content-Length` and `Transfer-Encoding`. It limits the header section
-  and the body, chunk framing included.
+  and the body, chunk framing included. It keeps Basic auth credentials in a `Secret` apart from
+  plain headers and puts those credentials last in the request head. It builds the head in a
+  fixed-capacity `Secret` and wipes that buffer before writing the body or reading the response.
 - **OS.** `ofw-os` is the one wallet crate that may use `unsafe` code. It reads random bytes
-  through `getentropy(2)`.
+  through `getentropy(2)` and provides `wipe`, the volatile memory wipe.
+- **Secrets.** `ofw-secret` builds on `ofw-os::wipe` with no unsafe code. Its `Secret` is a
+  fixed-capacity byte buffer that never reallocates, prints `Secret(..)` under `Debug` and wipes its
+  memory on clear and drop.
 - **WebSocket.** `ofw-ws` limits every frame and message. It takes SHA-1 from RustCrypto's `sha1`
   and base64 from `ofw-codec`.
 - **Raster.** `ofw-raster` is the bottom of the wallet's GUI toolkit. It writes the pixel buffer
@@ -99,6 +106,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 `wallet/supply-chain/` records an audit, a trusted publisher or an exemption for each vendored
 crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-font.md) and
 [modules/ofw-ui.md](modules/ofw-ui.md) describe the font crate and the UI core.
+[modules/ofw-http.md](modules/ofw-http.md) and [modules/ofw-secret.md](modules/ofw-secret.md)
+describe the HTTP client and the secret buffer.
 
 The wallet's fuzz targets live in a separate workspace in `wallet-tools/fuzz/`. That workspace
 keeps `libfuzzer-sys` in its own `Cargo.lock`, so fuzz dependencies never enter

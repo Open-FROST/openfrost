@@ -1,5 +1,9 @@
-//! This module encodes and decodes base64 with the standard alphabet and `=` padding, as RFC 4648
-//! section 4 defines them.
+//! This module encodes and decodes RFC 4648 section 4 base64 with the standard alphabet and `=`
+//! padding.
+
+use std::io;
+
+use ofw_secret::Secret;
 
 use crate::CodecError;
 
@@ -27,7 +31,7 @@ const GROUP_SYMBOLS: usize = 4;
 /// This is how many bytes one group of symbols holds.
 const GROUP_BYTES: usize = 3;
 
-/// This is the most padding a group takes. A group that holds one byte takes this much.
+/// This is the most padding a group takes. A one-byte group needs two `=` bytes.
 const MAX_PADDING: usize = 2;
 
 /// This marks a character outside the alphabet in [`VALUES`].
@@ -36,28 +40,86 @@ const NOT_A_SYMBOL: u8 = u8::MAX;
 /// This gives each character's value as a symbol, or [`NOT_A_SYMBOL`].
 const VALUES: [u8; BYTE_VALUES] = symbol_values();
 
+/// `encoded_len` gives the exact base64 length in bytes for `byte_len` input bytes, or `None` when
+/// the encoded length would overflow `usize`.
+pub fn encoded_len(byte_len: usize) -> Option<usize> {
+    byte_len.div_ceil(GROUP_BYTES).checked_mul(GROUP_SYMBOLS)
+}
+
 /// `encode` writes bytes as base64 with the standard alphabet. A last group of one or two bytes
 /// gets `=` padding.
+///
+/// The text is a plain `String`, so `encode` must never get a secret. For secret input, use
+/// [`encode_into`] with a [`Secret`] or a writer that wipes its own buffer.
 ///
 /// # Panics
 ///
 /// `encode` panics when the text would need more than `isize::MAX` bytes, the most a `String`
 /// holds. That takes a slice of roughly three quarters of `isize::MAX` bytes.
 pub fn encode(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(bytes.len().div_ceil(GROUP_BYTES) * GROUP_SYMBOLS);
+    let capacity = encoded_len(bytes.len()).expect("base64 length overflows usize");
+    let mut text = String::with_capacity(capacity);
     for group in bytes.chunks(GROUP_BYTES) {
-        let symbols = (group.len() * BYTE_BITS).div_ceil(SYMBOL_BITS);
-        let spare = symbols * SYMBOL_BITS - group.len() * BYTE_BITS;
-        let bits = join(group.iter().copied(), BYTE_BITS) << spare;
-        for index in (0..symbols).rev() {
-            let value = (bits >> (index * SYMBOL_BITS)) & SYMBOL_MASK;
-            text.push(char::from(ALPHABET[value as usize]));
-        }
-        for _ in symbols..GROUP_SYMBOLS {
-            text.push(char::from(PAD));
-        }
+        encode_group(group, |symbol| text.push(char::from(symbol)));
     }
     text
+}
+
+/// `encode_into` writes `bytes` as padded standard base64 straight into `out` without allocating
+/// an intermediate string. For secret input, `out` must be a [`Secret`] or a writer that wipes
+/// its own buffer.
+///
+/// Each group of four symbols passes through a [`Secret`]. `encode_into` wipes that buffer before
+/// the next group and on every exit, including an unwinding panic. So the base64 of a secret
+/// leaves no copy in a buffer of `encode_into`. No value the encoder returns holds the word built
+/// from each group of three input bytes. The compiler may still keep that word in a register or a
+/// stack slot, which nothing wipes.
+///
+/// # Errors
+///
+/// On a write failure from `out`, `encode_into` keeps only the error's kind and OS error code.
+/// Rebuilding the error drops any custom payload, so the returned error holds no base64 symbols.
+/// A writer must still keep written bytes out of its errors, because nothing wipes a dropped
+/// error payload. A failed allocation of the four-byte [`Secret`] gives
+/// [`io::ErrorKind::OutOfMemory`].
+pub fn encode_into<W: io::Write + ?Sized>(bytes: &[u8], out: &mut W) -> io::Result<()> {
+    let mut block = Secret::try_with_capacity(GROUP_SYMBOLS)
+        .map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+    for group in bytes.chunks(GROUP_BYTES) {
+        block.clear();
+        let mut pushed = Ok(());
+        encode_group(group, |symbol| {
+            pushed = pushed.and_then(|()| block.push(symbol));
+        });
+        pushed.map_err(io::Error::other)?;
+        out.write_all(block.as_bytes()).map_err(strip_io_error)?;
+    }
+    Ok(())
+}
+
+/// This rebuilds an IO error from its OS error code or its kind, dropping any custom payload.
+fn strip_io_error(error: io::Error) -> io::Error {
+    let rebuilt = match error.raw_os_error() {
+        Some(code) => io::Error::from_raw_os_error(code),
+        None => io::Error::from(error.kind()),
+    };
+    drop(error);
+    rebuilt
+}
+
+/// This emits four base64 symbols for one group of one to three bytes, including any `=` padding.
+/// Passing each symbol to a callback keeps the joined word out of the caller's return object.
+#[inline]
+fn encode_group(group: &[u8], mut emit: impl FnMut(u8)) {
+    let symbols = (group.len() * BYTE_BITS).div_ceil(SYMBOL_BITS);
+    let spare = symbols * SYMBOL_BITS - group.len() * BYTE_BITS;
+    let bits = join(group.iter().copied(), BYTE_BITS) << spare;
+    for index in (0..symbols).rev() {
+        emit(ALPHABET[((bits >> (index * SYMBOL_BITS)) & SYMBOL_MASK) as usize]);
+    }
+    for _ in symbols..GROUP_SYMBOLS {
+        emit(PAD);
+    }
 }
 
 /// `decode` reads base64 with the standard alphabet and `=` padding, and refuses any other form.

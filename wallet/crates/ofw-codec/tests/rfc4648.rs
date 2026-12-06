@@ -1,8 +1,10 @@
-//! These tests check both codecs against the test vectors in RFC 4648 section 10, and check that
-//! decoding refuses every form the RFC doesn't allow, because the wallet decodes cookies and keys
-//! with these codecs.
+//! These tests check both codecs against the RFC 4648 section 10 test vectors. The wallet decodes
+//! cookies and keys with these codecs, so the tests also check that decoding refuses every form
+//! the RFC forbids.
 
 #![forbid(unsafe_code)]
+
+use std::io;
 
 use ofw_codec::{base64, hex, CodecError};
 
@@ -45,6 +47,163 @@ fn base64_encodes_the_rfc_vectors() {
             "encoding {plain:?}"
         );
     }
+}
+
+#[test]
+fn base64_encoded_len_matches_encode_and_checks_overflow() {
+    const GROUP_BYTES: usize = 3;
+    const GROUP_SYMBOLS: usize = 4;
+
+    let bytes = every_byte();
+    for len in 0..=bytes.len() {
+        assert_eq!(
+            base64::encoded_len(len),
+            Some(base64::encode(&bytes[..len]).len()),
+            "length {len}"
+        );
+    }
+    // Each group of up to three input bytes encodes to four symbols. At most `usize::MAX / 4`
+    // groups fit in `usize`, holding three bytes per group. One more input byte starts an extra
+    // group whose four symbols overflow `usize`.
+    let max_groups = usize::MAX / GROUP_SYMBOLS;
+    let max_input = max_groups * GROUP_BYTES;
+    assert_eq!(
+        base64::encoded_len(max_input),
+        Some(max_groups * GROUP_SYMBOLS)
+    );
+    assert_eq!(base64::encoded_len(max_input + 1), None);
+    assert_eq!(base64::encoded_len(usize::MAX), None);
+    assert_eq!(base64::encoded_len(usize::MAX - 2), None);
+}
+
+#[test]
+fn base64_encode_into_matches_rfc_vectors_and_appends() {
+    for (plain, encoded) in BASE64_VECTORS {
+        let mut out = Vec::new();
+        base64::encode_into(plain.as_bytes(), &mut out).expect("encoding into Vec succeeds");
+        assert_eq!(out, encoded.as_bytes(), "encoding {plain:?}");
+    }
+
+    let mut header = b"Basic ".to_vec();
+    base64::encode_into(b"Aladdin:open sesame", &mut header).expect("encoding appends");
+    assert_eq!(header, b"Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+}
+
+#[test]
+fn base64_encode_into_fills_exact_fixed_slices_and_reports_short_buffers() {
+    let bytes = every_byte();
+    for end in 0..=bytes.len() {
+        let plain = &bytes[..end];
+        let needed = base64::encoded_len(plain.len()).expect("length fits usize");
+        let mut storage = vec![0u8; needed];
+        let mut slice = storage.as_mut_slice();
+        base64::encode_into(plain, &mut slice).expect("exact slice holds the output");
+        assert!(slice.is_empty(), "every byte of the slice was filled");
+        assert_eq!(storage, base64::encode(plain).as_bytes());
+    }
+
+    let mut too_short = [0u8; 3];
+    let mut slice = too_short.as_mut_slice();
+    let error = base64::encode_into(b"f", &mut slice).expect_err("short slice fails");
+    assert_eq!(error.kind(), io::ErrorKind::WriteZero);
+}
+
+/// This writer fails on one chosen write by echoing the written bytes into a custom error.
+struct EchoingFail {
+    fail_on_call: usize,
+    calls: usize,
+    kind: io::ErrorKind,
+}
+
+impl io::Write for EchoingFail {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let call = self.calls;
+        self.calls += 1;
+        if call == self.fail_on_call {
+            return Err(io::Error::new(
+                self.kind,
+                String::from_utf8_lossy(buf).into_owned(),
+            ));
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// This writer fails on write with a fixed OS error code.
+struct RawOsFail(i32);
+
+impl io::Write for RawOsFail {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::Error::from_raw_os_error(self.0))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// This checks that `error` keeps `expected_kind` and leaks no forbidden text.
+fn assert_stripped_io_error(error: &io::Error, expected_kind: io::ErrorKind, forbidden: &[&str]) {
+    assert_eq!(error.kind(), expected_kind);
+    let mut texts = vec![
+        format!("{error:?}"),
+        format!("{error:#?}"),
+        error.to_string(),
+    ];
+    let mut source = std::error::Error::source(error);
+    while let Some(inner) = source {
+        texts.push(format!("{inner:?}"));
+        texts.push(format!("{inner:#?}"));
+        texts.push(inner.to_string());
+        source = inner.source();
+    }
+    for text in &texts {
+        for needle in forbidden {
+            assert!(
+                !text.contains(needle),
+                "error text leaked {needle:?}: {text:?}"
+            );
+        }
+    }
+    assert!(error.get_ref().is_none(), "error kept a custom payload");
+}
+
+#[test]
+fn base64_encode_into_drops_writer_error_payload_and_keeps_kind() {
+    const FIRST_WRITE: usize = 0;
+    const SECOND_WRITE: usize = 1;
+    const INPUT: &[u8] = b"foobar";
+    const SYMBOLS: [&str; 2] = ["Zm9v", "YmFy"];
+
+    let cases = [
+        (FIRST_WRITE, io::ErrorKind::BrokenPipe),
+        (SECOND_WRITE, io::ErrorKind::Other),
+    ];
+    for (fail_on_call, kind) in cases {
+        let mut writer = EchoingFail {
+            fail_on_call,
+            calls: 0,
+            kind,
+        };
+        let error =
+            base64::encode_into(INPUT, &mut writer).expect_err("echoing writer fails the write");
+        assert_stripped_io_error(&error, kind, &SYMBOLS);
+    }
+}
+
+#[test]
+fn base64_encode_into_keeps_raw_os_error_code() {
+    // EPERM is 1 on both macOS and Linux.
+    const RAW_OS_CODE: i32 = 1;
+    let expected = io::Error::from_raw_os_error(RAW_OS_CODE);
+    let error = base64::encode_into(b"foo", &mut RawOsFail(RAW_OS_CODE))
+        .expect_err("raw OS writer fails the write");
+    assert_eq!(error.raw_os_error(), Some(RAW_OS_CODE));
+    assert_eq!(error.kind(), expected.kind());
 }
 
 #[test]

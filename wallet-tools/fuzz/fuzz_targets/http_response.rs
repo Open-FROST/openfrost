@@ -64,13 +64,7 @@ impl Write for ResponseStream<'_> {
 }
 
 fuzz_target!(|data: &[u8]| {
-    let request = Request {
-        method: "GET",
-        path: "/".to_owned(),
-        host: "example.com".to_owned(),
-        headers: Vec::new(),
-        body: Vec::new(),
-    };
+    let request = Request::new("GET", "example.com", "/");
     let limits = Limits::default();
     let mut stream = ResponseStream::new(data);
 
