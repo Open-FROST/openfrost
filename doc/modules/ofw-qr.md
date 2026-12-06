@@ -155,7 +155,9 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    check is dropped. Below 14 pixels, a diagonal step can skip a thin ring on a rotated finder, so
    such a hit stays but ranks lower. Active candidates merge inside an x-bucketed band and retire
    once scan rows pass below each centre. The store keeps up to 256 strongest candidates by
-   replacing weaker entries once full.
+   replacing weaker entries once full. When 128 active candidates fill the band, each new hit
+   evicts the weakest. Every eviction draws 512 units from the pass budget, so store work stays
+   bounded too.
 5. **Triples and version (`triples.rs`).** The reader keeps the top 48 candidates seen at least
    twice. Candidates that passed the diagonal checks rank first. More hits and larger modules rank
    next. Ties break by Chebyshev distance `max(x, y)` so top and bottom-left corners stay grouped.
@@ -217,7 +219,7 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 | `scan::MAX_FRAME_SIDE` | 4,096 pixels | This cap bounds input frame width and height before downsampling. |
 | Scan working image | 1,920 side, 2,073,600 px | This cap bounds per-frame work, memory and `u32` integral sums. |
 | Binarize half-window | 4 to 120 pixels | This clamp adapts to lighting gradients without extreme window sizes. |
-| Finder cross-check budget | `max(2 * w * h, 4,096)` px / pass | Each `scan_binary` pass gets its own pixel budget, stopping striped hostile frames from consuming unbounded time. |
+| Finder cross-check budget | `max(2 * w * h, 4,096)` units / pass | Each pass gets its own budget. A cross-checked pixel costs 1 unit and an eviction from a full active band costs 512, so striped frames and look-alike floods both stop. |
 | Finder, pool and triple caps | 128 active, 256 stored, 48 pool, 48 / 24 triples per pass | Each `scan_binary` pass caps active candidates, retained candidates, triple pairing and decode attempts separately. |
 | Scan point budget | 1,000,000 points per `scan::read` | One shared budget spans both passes. It bounds grid sampling and decoding, which scale with the modules sampled. |
 | Alignment search radius | 4 to 128 pixels | This clamp bounds local windows across three module multiples (`3`, `7`, `14`). |
@@ -290,7 +292,7 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   Unit tests check Reed-Solomon correction up to `t` errors and refusal beyond `t`, segment
   parsing, BCH damage, version mismatch and reference matrices. They also check frame validation,
   4K downsampling, flat and gradient binarizing and the cross-check budget on hostile striped
-  frames. Integration suites test scales 1 through 8, 900-character UR codes, non-tight strides,
+  frames and on eviction floods. Integration suites test scales 1 through 8, 900-character UR codes, non-tight strides,
   1080p and 4K frames and version 40 at scale 2. They also test noise with pixel flips, low
   contrast, gradients, 3x3 blur, rotations, fractional-scale rotated renders, mild keystone and
   mirroring. Refusal and starvation suites test blank frames, decoy floods, open-corner

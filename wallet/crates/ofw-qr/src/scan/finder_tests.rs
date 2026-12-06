@@ -108,3 +108,30 @@ fn diagonal_ratio_allows_small_scale_quantization_and_rejects_skew() {
         assert!(!matches_diagonal_ratio(&skewed), "{skewed:?}");
     }
 }
+
+#[test]
+fn evictions_draw_on_the_cross_check_budget() {
+    // 150 scale-1 finders in each band of rows overflow the 128-entry active band, so most new
+    // hits evict. Each eviction draws on the pass budget, so store work stays bounded too.
+    let (w, h) = (1_200usize, 200usize);
+    let mut dark = vec![0u8; w * h];
+    for y in (0..h - 7).step_by(8) {
+        for x in (0..w - 7).step_by(8) {
+            draw_finder(&mut dark, w, x, y, 1);
+        }
+    }
+    let bin = BinaryImage {
+        width: w,
+        height: h,
+        dark,
+    };
+    find_candidates(&bin);
+    let evictions = LAST_EVICTIONS.with(Cell::get);
+    assert!(evictions > 0);
+    // The last eviction may find less budget left than its cost.
+    let limit = w * h * CROSS_CHECK_BUDGET_FACTOR;
+    assert!(
+        (evictions - 1) * EVICTION_COST < limit,
+        "{evictions} evictions"
+    );
+}

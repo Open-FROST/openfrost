@@ -6,6 +6,7 @@ use std::cell::Cell;
 use super::binarize::BinaryImage;
 use super::finder_store::{FinderCandidate, FinderStore, Hit};
 
+use super::finder_store::EVICTION_COST;
 #[cfg(test)]
 pub(crate) use super::finder_store::MAX_FINDER_CANDIDATES;
 
@@ -25,6 +26,7 @@ const MIN_DIAG_HV_SPAN: usize = 14;
 thread_local! {
     static LAST_CROSS_CHECK_PIXELS: Cell<usize> = const { Cell::new(0) };
     static LAST_BUDGET_HIT: Cell<bool> = const { Cell::new(false) };
+    static LAST_EVICTIONS: Cell<usize> = const { Cell::new(0) };
 }
 
 struct Budget {
@@ -51,6 +53,11 @@ impl Budget {
 
     fn exhausted(&self) -> bool {
         self.used >= self.limit
+    }
+
+    /// Charges store work that reads no pixel, stopping at the limit.
+    fn charge(&mut self, units: usize) {
+        self.used = self.used.saturating_add(units).min(self.limit);
     }
 }
 
@@ -224,7 +231,11 @@ fn check_hit(
 ) {
     let cx_est = centre_from_end(end_x, runs);
     if let Some(hit) = refine_hit(img, cx_est, y, runs, budget) {
-        store.push(&hit, y);
+        if store.push(&hit, y) {
+            budget.charge(EVICTION_COST);
+            #[cfg(test)]
+            LAST_EVICTIONS.with(|c| c.set(c.get() + 1));
+        }
     }
 }
 
@@ -267,6 +278,8 @@ pub(crate) fn find_candidates(img: &BinaryImage) -> Vec<FinderCandidate> {
     }
     let mut store = FinderStore::new(img.width);
     let mut budget = Budget::new(img.width, img.height);
+    #[cfg(test)]
+    LAST_EVICTIONS.with(|c| c.set(0));
     for y in 0..img.height {
         if budget.exhausted() {
             break;

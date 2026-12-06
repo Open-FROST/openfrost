@@ -28,6 +28,11 @@ pub(crate) struct Hit {
 pub(crate) const MAX_FINDER_CANDIDATES: usize = 256;
 
 const MAX_ACTIVE_CANDIDATES: usize = 128;
+
+/// Upper bound on the entries one eviction touches: the active scan, the retained scan and the
+/// bucket rebuild. The finder budget charges this much per eviction, so a flood of look-alikes
+/// spends the budget on store work as well as on pixels.
+pub(crate) const EVICTION_COST: usize = 2 * MAX_ACTIVE_CANDIDATES + MAX_FINDER_CANDIDATES;
 const BUCKET_WIDTH: usize = 32;
 const MIN_RETAINED_COUNT: usize = 2;
 const EMPTY_SLOT: u16 = u16::MAX;
@@ -91,21 +96,24 @@ impl FinderStore {
         }
     }
 
-    pub(crate) fn push(&mut self, hit: &Hit, current_y: usize) {
+    /// Merges `hit` into a matching active candidate or inserts it. Returns true when the insert
+    /// had to evict the weakest active candidate.
+    pub(crate) fn push(&mut self, hit: &Hit, current_y: usize) -> bool {
         let est_mod = 0.5 * (hit.mod_x + hit.mod_y);
         if !hit.x.is_finite() || !hit.y.is_finite() || !est_mod.is_finite() || est_mod <= 0.0 {
-            return;
+            return false;
         }
         if let Some(idx) = self.find_match(hit.x, hit.y, est_mod) {
             if let Some(cand) = self.active.get_mut(idx) {
                 merge_into(cand, hit);
             }
-            return;
+            return false;
         }
         if self.active.len() >= MAX_ACTIVE_CANDIDATES {
             self.retire_stale(current_y);
         }
-        if self.active.len() >= MAX_ACTIVE_CANDIDATES {
+        let evicts = self.active.len() >= MAX_ACTIVE_CANDIDATES;
+        if evicts {
             self.evict_weakest_active();
         }
         self.insert_active(FinderCandidate {
@@ -117,6 +125,7 @@ impl FinderStore {
             count: 1,
             diag_ok: hit.diag_ok,
         });
+        evicts
     }
 
     pub(crate) fn retire_stale(&mut self, current_y: usize) {
