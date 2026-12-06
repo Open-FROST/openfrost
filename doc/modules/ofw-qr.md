@@ -68,11 +68,14 @@ fountain-coded multipart streams (BCR-2024-001).
   payloads and trailing bytes.
 - **Reset rules (`decoder.rs`, `fountain_decoder.rs`).** An invalid part leaves decoder state
   unchanged before fountain ingestion. Message identity is the tuple
-  `(ur_type, seq_len, message_len, checksum, fragment_len)`. A valid multipart from another message
-  drops the active message so a user can switch QR codes mid-scan. A valid single part completes
-  immediately and clears any active multipart state. Completion, any reassembly failure or a call
-  to `UrDecoder::reset` clears the decoder for the following scan. Repeating the previous `seqNum`
-  returns current progress without running the part chooser.
+  `(ur_type, seq_len, message_len, checksum, fragment_len)`. A valid multipart part from another
+  message returns `UrError::OtherMessage` and keeps the active scan. After `SWITCH_AFTER_PARTS` (8)
+  consecutive valid parts of one other message arrive with no active part between those parts, the
+  decoder switches to that new message so a user can change codes mid-scan. Any active part resets
+  the switch count. A valid single part completes on its own and leaves any active multipart scan
+  untouched. Multipart completion, any reassembly failure or a call to `UrDecoder::reset` clears
+  the decoder for the following scan. Repeating the previous `seqNum` returns current progress
+  without running the part chooser.
 - **Mixed-part store (`fountain_decoder.rs`).** The peeling decoder holds solved fragments in a
   `BTreeMap<usize, Vec<u8>>` and mixed parts in a `BTreeMap<FragmentSet, Vec<u8>>`. It caps the
   mixed store at `4 * seq_len` entries and drops new mixed entries once full, keeping memory near
@@ -172,6 +175,7 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 | `ur::MAX_PART_LEN` | 4,296 bytes | This cap matches a version 40-L alphanumeric QR code and bounds the stack buffer. |
 | `ur::MIN_FRAGMENT_LEN` | 10 bytes | This floor matches `bc-ur` and stops tiny fragments from multiplying parts. |
 | Mixed-part store cap | `4 * seq_len` | This cap bounds fountain decoder memory near four message sizes. |
+| `ur::SWITCH_AFTER_PARTS` | 8 parts | Consecutive valid parts of one other message allow mid-scan switching without letting stray foreign parts wipe progress. |
 | `UrEncoder` `seqNum` restart | 65,535 | This restart keeps `u16`-limited readers decoding during long animations. |
 | QR versions and `qr::QUIET_ZONE` | 1 to 40, 4 modules | ISO/IEC 18004 Model 2 defines these symbol sizes and border widths. |
 | QR payload cap (40-L) | 7,089 / 4,296 / 2,953 | ISO/IEC 18004 Table 7 defines these numeric, alphanumeric and byte maximums. |
@@ -221,7 +225,8 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 - **UR integration tests (`tests/ur_*.rs`, `tests/common_ur/mod.rs`).** These tests run round trips
   across all three types, sizes up to `MAX_PAYLOAD_LEN` and fragment lengths `10`, `100`, `200` and
   `400`. They check dropped parts, mixed-only recovery, reversed and permuted streams, duplicates,
-  case folding, message switching, fragment-length changes and single-part preemption. They also
+  case folding, foreign-part rejection, 8-part switching, changed fragment lengths, forged
+  single-fragment triggers and single-part scans leaving multipart state intact. They also
   check strict error precedence, non-canonical CBOR, bad padding, bad checksums and `Debug`
   redaction.
 - **Scan unit and integration tests (`src/scan/*.rs`, `tests/scan_*.rs`, `tests/common_qr/mod.rs`).**

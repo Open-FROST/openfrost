@@ -1,10 +1,12 @@
 //! Integration tests covering lost parts, pure-part drop, reordered and duplicated streams,
-//! case folding, message switching, single-part preemption and decoder reset behavior.
+//! case folding, foreign-part rejection, delayed switching, single-part scans and reset behavior.
 
 mod common_ur;
 
 use common_ur::{cbor_bytes, crc32, forge_multipart_cbor, forge_multipart_ur, make_payload};
-use ofw_qr::ur::{Progress, Received, UrDecoder, UrEncoder, UrMessage, UrType};
+use ofw_qr::ur::{
+    Progress, Received, UrDecoder, UrEncoder, UrError, UrMessage, UrType, SWITCH_AFTER_PARTS,
+};
 
 fn decode_until_complete(decoder: &mut UrDecoder, parts: &[String]) -> Option<UrMessage> {
     for part in parts {
@@ -143,138 +145,133 @@ fn duplicated_parts_and_case_variations_decode_cleanly() {
     }
 }
 
-#[test]
-fn switching_to_another_message_resets_progress() {
-    let first = make_payload(600, 51);
-    let second = make_payload(750, 52);
-    let mut enc1 = UrEncoder::new(UrType::FrostEnvelope, &first, 100).unwrap();
-    let mut enc2 = UrEncoder::new(UrType::CryptoPsbt, &second, 100).unwrap();
-
-    let mut decoder = UrDecoder::new();
-    assert_eq!(
-        decoder.receive(enc1.next_part().as_bytes()),
-        Ok(Received::Partial(Progress {
-            fragments_known: 1,
-            fragments_total: enc1.fragment_count(),
-        }))
-    );
-    assert_eq!(
-        decoder.receive(enc1.next_part().as_bytes()),
-        Ok(Received::Partial(Progress {
-            fragments_known: 2,
-            fragments_total: enc1.fragment_count(),
-        }))
-    );
-
-    // Switching to another message drops the previous progress and starts at 1 known fragment.
-    assert_eq!(
-        decoder.receive(enc2.next_part().as_bytes()),
-        Ok(Received::Partial(Progress {
-            fragments_known: 1,
-            fragments_total: enc2.fragment_count(),
-        }))
-    );
-    let rest: Vec<String> = (1..enc2.fragment_count())
-        .map(|_| enc2.next_part())
-        .collect();
-    assert_eq!(
-        decode_until_complete(&mut decoder, &rest),
-        Some(UrMessage {
-            ur_type: UrType::CryptoPsbt,
-            payload: second,
-        })
-    );
+fn partial(known: usize, total: usize) -> Result<Received, UrError> {
+    Ok(Received::Partial(Progress {
+        fragments_known: known,
+        fragments_total: total,
+    }))
 }
 
-#[test]
-fn changing_fragment_length_within_same_message_starts_new_message() {
-    // 98-byte payload -> 100-byte CBOR. Both fragment_len=50 and fragment_len=60 satisfy
-    // seqLen == ceil(100 / fragment_len) == 2 with identical type, seqLen, messageLen, checksum.
-    let payload = make_payload(98, 61);
-    let message = cbor_bytes(&payload);
-    assert_eq!(message.len(), 100);
-    let checksum = crc32(&message);
-
-    let frag_a1 = forge_multipart_cbor(1, 2, 100, checksum, &message[..50]);
-    let mut frag_b2_bytes = message[60..].to_vec();
-    frag_b2_bytes.resize(60, 0);
-    let frag_b2 = forge_multipart_cbor(2, 2, 100, checksum, &frag_b2_bytes);
-    let frag_b1 = forge_multipart_cbor(1, 2, 100, checksum, &message[..60]);
-
-    let ur_a1 = forge_multipart_ur(UrType::Psbt, "1-2", &frag_a1);
-    let ur_b2 = forge_multipart_ur(UrType::Psbt, "2-2", &frag_b2);
-    let ur_b1 = forge_multipart_ur(UrType::Psbt, "1-2", &frag_b1);
-
-    let mut decoder = UrDecoder::new();
-    assert_eq!(
-        decoder.receive(ur_a1.as_bytes()),
-        Ok(Received::Partial(Progress {
-            fragments_known: 1,
-            fragments_total: 2,
-        }))
-    );
-    // Changing data.len() from 50 to 60 changes message identity, resetting fragments_known to 1.
-    assert_eq!(
-        decoder.receive(ur_b2.as_bytes()),
-        Ok(Received::Partial(Progress {
-            fragments_known: 1,
-            fragments_total: 2,
-        }))
-    );
-    assert_eq!(
-        decoder.receive(ur_b1.as_bytes()),
-        Ok(Received::Complete(UrMessage {
-            ur_type: UrType::Psbt,
-            payload,
-        }))
-    );
+fn msg(ur_type: UrType, payload: Vec<u8>) -> UrMessage {
+    UrMessage { ur_type, payload }
 }
 
-#[test]
-fn single_part_completes_immediately_and_clears_multipart_state() {
-    let multi = make_payload(400, 71);
-    let single = make_payload(25, 72);
-    let mut enc_multi = UrEncoder::new(UrType::FrostEnvelope, &multi, 100).unwrap();
-    let multi_parts: Vec<String> = (0..enc_multi.fragment_count())
-        .map(|_| enc_multi.next_part())
-        .collect();
-    let mut enc_single = UrEncoder::new(UrType::Psbt, &single, 100).unwrap();
-    assert!(enc_single.is_single_part());
-
-    let mut decoder = UrDecoder::new();
-    assert_eq!(
-        decoder.receive(multi_parts[0].as_bytes()),
-        Ok(Received::Partial(Progress {
-            fragments_known: 1,
-            fragments_total: multi_parts.len(),
-        }))
-    );
-    // Single part completes immediately and clears the buffered multipart fragment 0.
-    assert_eq!(
-        decoder.receive(enc_single.next_part().as_bytes()),
-        Ok(Received::Complete(UrMessage {
-            ur_type: UrType::Psbt,
-            payload: single,
-        }))
-    );
-    // Feeding the remaining multipart parts without part 0 cannot complete from stale state.
-    for (idx, part) in multi_parts[1..].iter().enumerate() {
+fn feed_foreign(decoder: &mut UrDecoder, enc: &mut UrEncoder, count: usize) {
+    for _ in 0..count {
         assert_eq!(
-            decoder.receive(part.as_bytes()),
-            Ok(Received::Partial(Progress {
-                fragments_known: idx + 1,
-                fragments_total: multi_parts.len(),
-            }))
+            decoder.receive(enc.next_part().as_bytes()),
+            Err(UrError::OtherMessage)
         );
     }
+}
 
-    // Manual reset also drops in-progress parts.
-    decoder.reset();
+#[test]
+fn alternating_foreign_parts_return_other_message_and_complete_active() {
+    let (first, second) = (make_payload(600, 51), make_payload(750, 52));
+    let mut enc_a = UrEncoder::new(UrType::FrostEnvelope, &first, 100).unwrap();
+    let mut enc_b = UrEncoder::new(UrType::CryptoPsbt, &second, 100).unwrap();
+    let mut decoder = UrDecoder::new();
+    let mut completed = None;
+    for step in 0..enc_a.fragment_count() {
+        match decoder.receive(enc_a.next_part().as_bytes()).unwrap() {
+            Received::Complete(done) => {
+                completed = Some(done);
+                break;
+            }
+            Received::Partial(p) => assert_eq!(p.fragments_known, step + 1),
+        }
+        feed_foreign(&mut decoder, &mut enc_b, 1);
+    }
+    assert_eq!(completed, Some(msg(UrType::FrostEnvelope, first)));
+}
+
+#[test]
+fn eight_consecutive_foreign_parts_switch_and_complete_new_message() {
+    let (first, second) = (make_payload(600, 53), make_payload(950, 54));
+    let mut enc_a = UrEncoder::new(UrType::FrostEnvelope, &first, 100).unwrap();
+    let mut enc_b = UrEncoder::new(UrType::CryptoPsbt, &second, 100).unwrap();
+    let (total_a, total_b) = (enc_a.fragment_count(), enc_b.fragment_count());
+    assert!(total_b >= SWITCH_AFTER_PARTS);
+
+    let mut decoder = UrDecoder::new();
+    let a1 = enc_a.next_part();
+    assert_eq!(decoder.receive(a1.as_bytes()), partial(1, total_a));
+    // Seven foreign parts keep A active, and an active part resets the switch streak.
+    feed_foreign(&mut decoder, &mut enc_b, SWITCH_AFTER_PARTS - 1);
+    assert_eq!(decoder.receive(a1.as_bytes()), partial(1, total_a));
+
+    let mut enc_b2 = UrEncoder::new(UrType::CryptoPsbt, &second, 100).unwrap();
+    feed_foreign(&mut decoder, &mut enc_b2, SWITCH_AFTER_PARTS - 1);
+    let eighth = enc_b2.next_part();
+    assert_eq!(decoder.receive(eighth.as_bytes()), partial(1, total_b));
+    let rest: Vec<String> = (0..total_b * 3).map(|_| enc_b2.next_part()).collect();
     assert_eq!(
-        decoder.receive(multi_parts[0].as_bytes()),
-        Ok(Received::Partial(Progress {
-            fragments_known: 1,
-            fragments_total: multi_parts.len(),
-        }))
+        decode_until_complete(&mut decoder, &rest),
+        Some(msg(UrType::CryptoPsbt, second))
     );
+}
+
+#[test]
+fn changed_fragment_length_returns_other_message_and_keeps_progress() {
+    // 98-byte payload -> 100-byte CBOR. Both fragment lengths 50 and 60 satisfy seqLen == 2.
+    let payload = make_payload(98, 61);
+    let message = cbor_bytes(&payload);
+    let crc = crc32(&message);
+    let cbor_a1 = forge_multipart_cbor(1, 2, 100, crc, &message[..50]);
+    let cbor_a2 = forge_multipart_cbor(2, 2, 100, crc, &message[50..]);
+    let mut frag_b2 = message[60..].to_vec();
+    frag_b2.resize(60, 0);
+    let cbor_b2 = forge_multipart_cbor(2, 2, 100, crc, &frag_b2);
+
+    let mut decoder = UrDecoder::new();
+    let ur_a1 = forge_multipart_ur(UrType::Psbt, "1-2", &cbor_a1);
+    let ur_a2 = forge_multipart_ur(UrType::Psbt, "2-2", &cbor_a2);
+    let ur_b2 = forge_multipart_ur(UrType::Psbt, "2-2", &cbor_b2);
+    assert_eq!(decoder.receive(ur_a1.as_bytes()), partial(1, 2));
+    assert_eq!(
+        decoder.receive(ur_b2.as_bytes()),
+        Err(UrError::OtherMessage)
+    );
+    let done = Ok(Received::Complete(msg(UrType::Psbt, payload)));
+    assert_eq!(decoder.receive(ur_a2.as_bytes()), done);
+}
+
+#[test]
+fn forged_single_fragment_multipart_keeps_active_scan() {
+    let payload = vec![0xaa; 30];
+    let mut enc = UrEncoder::new(UrType::Psbt, &payload, 20).unwrap();
+    let (part1, part2) = (enc.next_part(), enc.next_part());
+    let forged = b"UR:PSBT/1-1/LPADADADCYOXUEPLCAFPFZAYDYIOGU";
+
+    let mut decoder = UrDecoder::new();
+    assert_eq!(decoder.receive(part1.as_bytes()), partial(1, 2));
+    for _ in 0..SWITCH_AFTER_PARTS {
+        assert_eq!(decoder.receive(forged), Err(UrError::Malformed));
+    }
+    let done = Ok(Received::Complete(msg(UrType::Psbt, payload)));
+    assert_eq!(decoder.receive(part2.as_bytes()), done);
+}
+
+#[test]
+fn single_part_completes_without_clearing_multipart_state() {
+    let (multi, single) = (make_payload(400, 71), make_payload(25, 72));
+    let mut enc_m = UrEncoder::new(UrType::FrostEnvelope, &multi, 100).unwrap();
+    let parts: Vec<String> = (0..enc_m.fragment_count())
+        .map(|_| enc_m.next_part())
+        .collect();
+    let mut enc_s = UrEncoder::new(UrType::Psbt, &single, 100).unwrap();
+    assert!(enc_s.is_single_part());
+
+    let mut decoder = UrDecoder::new();
+    let one = partial(1, parts.len());
+    assert_eq!(decoder.receive(parts[0].as_bytes()), one);
+    let done_s = Ok(Received::Complete(msg(UrType::Psbt, single)));
+    assert_eq!(decoder.receive(enc_s.next_part().as_bytes()), done_s);
+    assert_eq!(
+        decode_until_complete(&mut decoder, &parts[1..]),
+        Some(msg(UrType::FrostEnvelope, multi))
+    );
+    assert_eq!(decoder.receive(parts[0].as_bytes()), one);
+    decoder.reset();
+    assert_eq!(decoder.receive(parts[1].as_bytes()), one);
 }

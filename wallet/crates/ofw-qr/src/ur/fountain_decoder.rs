@@ -55,10 +55,6 @@ impl FountainDecoder {
         }
     }
 
-    pub(super) fn meta(&self) -> MessageMeta {
-        self.meta
-    }
-
     pub(super) fn progress(&self) -> Progress {
         Progress {
             fragments_known: self.simple_parts.len(),

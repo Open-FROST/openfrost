@@ -152,6 +152,7 @@ fn encoder_errors_and_trait_impls() {
         UrError::UnknownType,
         UrError::Malformed,
         UrError::BadChecksum,
+        UrError::OtherMessage,
     ];
     for err in decode_errors {
         let dyn_err: &dyn std::error::Error = &err;

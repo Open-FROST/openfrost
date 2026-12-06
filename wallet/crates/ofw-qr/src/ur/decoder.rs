@@ -4,14 +4,28 @@ use std::fmt;
 
 use super::bytewords::decode_minimal;
 use super::cbor::decode_message_bytes;
+use super::crc32::crc32;
 use super::fountain_decoder::{FountainDecoder, FountainOutcome, MessageMeta};
+use super::fountain_encoder::{join_fragments, FountainPart};
 use super::parse::{
     check_ascii_ur_scheme, parse_multipart_body, parse_ur_type, split_path, ActiveType, PathBody,
 };
-use super::{Received, UrError, UrMessage, MAX_PART_LEN};
+use super::{Received, UrError, UrMessage, MAX_PART_LEN, SWITCH_AFTER_PARTS};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MessageIdentity {
+    ur_type: ActiveType,
+    meta: MessageMeta,
+}
+
+#[derive(Clone, Copy)]
+struct PendingSwitch {
+    identity: MessageIdentity,
+    seen: usize,
+}
 
 struct ActiveMessage {
-    ur_type: ActiveType,
+    identity: MessageIdentity,
     fountain: FountainDecoder,
 }
 
@@ -19,6 +33,7 @@ struct ActiveMessage {
 #[derive(Default)]
 pub struct UrDecoder {
     active: Option<ActiveMessage>,
+    pending_switch: Option<PendingSwitch>,
 }
 
 impl fmt::Debug for UrDecoder {
@@ -27,7 +42,7 @@ impl fmt::Debug for UrDecoder {
             Some(active) => {
                 let p = active.fountain.progress();
                 (
-                    active.ur_type.public_type(),
+                    active.identity.ur_type.public_type(),
                     p.fragments_known,
                     p.fragments_total,
                 )
@@ -42,22 +57,43 @@ impl fmt::Debug for UrDecoder {
     }
 }
 
+fn receive_single(active_type: ActiveType, body: &[u8]) -> Result<Received, UrError> {
+    let message = decode_minimal(body)?;
+    let payload = decode_message_bytes(&message)?;
+    Ok(Received::Complete(UrMessage {
+        ur_type: active_type.into_public_or_default(),
+        payload,
+    }))
+}
+
+fn validate_single_fragment(part: &FountainPart, meta: MessageMeta) -> Result<Vec<u8>, UrError> {
+    let message = join_fragments(&[part.data.as_slice()], meta.message_len)?;
+    if crc32(&message) != meta.checksum {
+        return Err(UrError::BadChecksum);
+    }
+    decode_message_bytes(&message)
+}
+
 impl UrDecoder {
     /// Creates an empty decoder with no active message.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Clears any multipart message in progress.
+    /// Clears any multipart message in progress and any pending switch count.
     pub fn reset(&mut self) {
         self.active = None;
+        self.pending_switch = None;
     }
 
     /// Feeds one scanned UR part into the decoder.
     ///
     /// Validation checks length, ASCII scheme, path count, UR type, Bytewords checksum and CBOR
-    /// structure in strict order. Invalid parts leave the decoder state unchanged. A valid part
-    /// from another message drops the active message and starts the new message.
+    /// structure in strict order. Invalid parts leave the decoder state unchanged. A valid
+    /// multipart part from another message returns [`UrError::OtherMessage`] and keeps the active
+    /// scan until [`SWITCH_AFTER_PARTS`] consecutive parts of that same other message arrive with
+    /// no active part between those parts. A valid single-part UR completes on its own and leaves any
+    /// active multipart scan untouched.
     pub fn receive(&mut self, part: &[u8]) -> Result<Received, UrError> {
         self.receive_inner(part, false)
     }
@@ -98,23 +134,9 @@ impl UrDecoder {
         let active_type = parse_ur_type(path.ur_type, allow_bytes)?;
 
         match path.body {
-            PathBody::Single(body) => self.receive_single(active_type, body),
+            PathBody::Single(body) => receive_single(active_type, body),
             PathBody::Multi(seq, body) => self.receive_multi(active_type, seq, body),
         }
-    }
-
-    fn receive_single(
-        &mut self,
-        active_type: ActiveType,
-        body: &[u8],
-    ) -> Result<Received, UrError> {
-        let message = decode_minimal(body)?;
-        let payload = decode_message_bytes(&message)?;
-        self.reset();
-        Ok(Received::Complete(UrMessage {
-            ur_type: active_type.into_public_or_default(),
-            payload,
-        }))
     }
 
     fn receive_multi(
@@ -124,8 +146,62 @@ impl UrDecoder {
         body: &[u8],
     ) -> Result<Received, UrError> {
         let (part, meta) = parse_multipart_body(seq_bytes, body)?;
-        let outcome = self.active_fountain(active_type, meta).receive_part(&part);
-        match outcome {
+        // Validate 1-1 multiparts before touching active or switch state so a malformed part fails
+        // without disturbing an active scan.
+        let single_payload = if meta.seq_len == 1 {
+            Some(validate_single_fragment(&part, meta)?)
+        } else {
+            None
+        };
+        let identity = MessageIdentity {
+            ur_type: active_type,
+            meta,
+        };
+        if !self.accept_or_switch(identity) {
+            return Err(UrError::OtherMessage);
+        }
+        if let Some(payload) = single_payload {
+            self.reset();
+            return Ok(Received::Complete(UrMessage {
+                ur_type: active_type.into_public_or_default(),
+                payload,
+            }));
+        }
+        self.ingest_active(active_type, identity, &part)
+    }
+
+    fn accept_or_switch(&mut self, identity: MessageIdentity) -> bool {
+        let Some(active) = &self.active else {
+            self.pending_switch = None;
+            return true;
+        };
+        if active.identity == identity {
+            self.pending_switch = None;
+            return true;
+        }
+        let seen = match self.pending_switch {
+            Some(prev) if prev.identity == identity => prev.seen.saturating_add(1),
+            _ => 1,
+        };
+        if seen < SWITCH_AFTER_PARTS {
+            self.pending_switch = Some(PendingSwitch { identity, seen });
+            return false;
+        }
+        self.reset();
+        true
+    }
+
+    fn ingest_active(
+        &mut self,
+        active_type: ActiveType,
+        identity: MessageIdentity,
+        part: &FountainPart,
+    ) -> Result<Received, UrError> {
+        let active = self.active.get_or_insert_with(|| ActiveMessage {
+            identity,
+            fountain: FountainDecoder::new(identity.meta),
+        });
+        match active.fountain.receive_part(part) {
             Ok(FountainOutcome::Partial(progress)) => Ok(Received::Partial(progress)),
             Ok(FountainOutcome::Complete(message)) => {
                 self.reset();
@@ -140,28 +216,5 @@ impl UrDecoder {
                 Err(err)
             }
         }
-    }
-
-    fn active_fountain(
-        &mut self,
-        active_type: ActiveType,
-        meta: MessageMeta,
-    ) -> &mut FountainDecoder {
-        // Switch cleanly when a valid part belongs to a different message.
-        let needs_switch = self
-            .active
-            .as_ref()
-            .is_none_or(|a| a.ur_type != active_type || a.fountain.meta() != meta);
-        if needs_switch {
-            self.active = Some(ActiveMessage {
-                ur_type: active_type,
-                fountain: FountainDecoder::new(meta),
-            });
-        }
-        let active = self.active.get_or_insert_with(|| ActiveMessage {
-            ur_type: active_type,
-            fountain: FountainDecoder::new(meta),
-        });
-        &mut active.fountain
     }
 }

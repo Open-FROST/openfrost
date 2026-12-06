@@ -33,10 +33,13 @@
 //! # State
 //!
 //! An invalid part leaves decoder state unchanged. Message identity is the tuple of type,
-//! fragment count, message length, checksum and fragment length. A valid part from a different
-//! message drops the message in progress so a user can switch QR codes mid-scan. A valid single
-//! part completes immediately and clears any multipart message in progress. Completion or
-//! reassembly failure resets the decoder for the following scan.
+//! fragment count, message length, checksum and fragment length. A valid multipart part from
+//! another message returns [`UrError::OtherMessage`] and keeps the active message. After
+//! [`SWITCH_AFTER_PARTS`] consecutive valid parts of the same other message arrive with no active
+//! part between those parts, the decoder switches to the new message so a user can change codes
+//! mid-scan. Any active part resets that switch count. A valid single-part UR completes on its own
+//! and leaves any multipart message in progress untouched. Multipart completion or reassembly
+//! failure resets the decoder for the following scan.
 //!
 //! # Bounds
 //!
@@ -94,6 +97,9 @@ pub const MAX_PART_LEN: usize = 4_296;
 
 /// This is the shortest maximum fragment length the encoder accepts, matching the reference code.
 pub const MIN_FRAGMENT_LEN: usize = 10;
+
+/// Consecutive valid parts of one other multipart message required to switch mid-scan.
+pub const SWITCH_AFTER_PARTS: usize = 8;
 
 /// A `UrType` identifies the payload format inside a uniform resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,6 +163,8 @@ pub enum UrError {
     Malformed,
     /// A Bytewords CRC-32 or a reassembled message CRC-32 failed verification.
     BadChecksum,
+    /// A valid multipart part belongs to another message while a scan is in progress.
+    OtherMessage,
 }
 
 impl fmt::Display for UrError {
@@ -167,6 +175,7 @@ impl fmt::Display for UrError {
             Self::UnknownType => f.write_str("UR type isn't supported"),
             Self::Malformed => f.write_str("UR part is malformed"),
             Self::BadChecksum => f.write_str("UR checksum mismatch"),
+            Self::OtherMessage => f.write_str("UR part belongs to another message"),
         }
     }
 }
@@ -205,7 +214,8 @@ impl fmt::Debug for UrMessage {
 pub enum Received {
     /// The multipart decoder needs more parts to finish the active message.
     Partial(Progress),
-    /// The decoder finished a message and reset its internal state.
+    /// The decoder finished a message. Multipart completion resets the active multipart state,
+    /// while single-part completion leaves any active multipart scan untouched.
     Complete(UrMessage),
 }
 

@@ -42,6 +42,7 @@ fn reassembly_rejects_nonzero_padding_and_bad_checksum_and_resets() {
     );
     // Re-feeding part 1 starts fresh at 1/2, proving the padding failure reset state.
     assert_eq!(decoder.receive(ur1.as_bytes()), one_of_two);
+    decoder.reset();
 
     // Forged message checksum returns BadChecksum and resets the decoder.
     let forged_crc = checksum ^ 1;
