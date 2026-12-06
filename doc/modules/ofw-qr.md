@@ -109,8 +109,9 @@ versions 1 (`21x21`) through 40 (`177x177`) and all four error-correction levels
   `0x1F25`. Codewords fill non-functional modules in two-column zigzag order, skipping column 6.
   `pick_best_mask` tries all 8 masks (ISO/IEC 18004 Table 10) and writes both 15-bit BCH(15, 5)
   format copies (generator `0x537`, mask `0x5412`). It scores ISO/IEC 18004:2015 section 7.8.3
-  penalties (`N1=3`, `N2=3`, `N3=40`, `N4=10`). It picks the lowest score and breaks ties toward
-  the lower mask index.
+  penalties (`N1=3`, `N2=3`, `N3=40`, `N4=10`). Rule 3 treats modules outside the symbol as light
+  to reflect the quiet zone and counts each `1011101` core bordered by four light modules on either
+  side once. It picks the lowest score and breaks ties toward the lower mask index.
 - **Output and refusals (`mod.rs`).** `QrCode` omits the quiet zone and exports `QUIET_ZONE = 4`
   for the renderer. `QrCode::is_dark` returns `false` outside the symbol, and `Debug` prints only
   `version`, `ec_level`, `mask` and `size`. The encoder refuses bad versions and oversized inputs,
@@ -221,9 +222,10 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   edges, `min_version` pinning, out-of-bounds `is_dark` and redacted `Debug`. Vectors come from
   ZXing `EncoderTestCase` (commit `f9e9b43b48aeccadda7be770bacba2a9e2d247ca`),
   `kennytm/qrcode-rust` (commit `6f45f7ed65a8be7bd8fd78f4d4a4db75cb0e0bac`) and ISO/IEC 18004:2015
-  Annex I, Annex C, Annex D and Table 7. For `"01234567"` at version 1-M, ISO/IEC 18004:2015
-  section 7.8.3 gives mask 0 penalty 297 and mask 2 penalty 397. The standard lets an encoder pick
-  any mask, so `tests/qr_vectors.rs` re-masks to Annex I's mask 2 and verifies every module.
+  Annex I, Annex C, Annex D and Table 7. For `"01234567"` at version 1-M, section 7.8.3 with
+  quiet-zone rule 3 gives mask 2 penalty 1,037 and mask 0 penalty 1,057, so the encoder reproduces
+  Annex I's mask 2 directly. The two ZXing `f9e9b43` mask-0 vectors re-mask to verify every module
+  because that ZXing revision treats out-of-bounds rule-3 checks as non-light.
 - **UR integration tests (`tests/ur_*.rs`, `tests/common_ur/mod.rs`).** These tests run round trips
   across all three types, sizes up to `MAX_PAYLOAD_LEN` and fragment lengths `10`, `100`, `200` and
   `400`. They check dropped parts, mixed-only recovery, reversed and permuted streams, duplicates,

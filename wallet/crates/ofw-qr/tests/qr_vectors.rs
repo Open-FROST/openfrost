@@ -24,20 +24,28 @@ fn is_v1_functional(x: usize, y: usize) -> bool {
     (!(9..13).contains(&x) && y < 9) || (x < 9 && y >= 13) || x == 6 || y == 6
 }
 
-fn remask_v1_to_mask_2(code: &QrCode, target_format: u16) -> String {
+fn mask_bit(mask: u8, x: usize, y: usize) -> bool {
+    match mask {
+        0 => (x + y).is_multiple_of(2),
+        1 => y.is_multiple_of(2),
+        2 => x.is_multiple_of(3),
+        3 => (x + y).is_multiple_of(3),
+        4 => ((y / 2) + (x / 3)).is_multiple_of(2),
+        5 => ((x * y) % 2) + ((x * y) % 3) == 0,
+        6 => (((x * y) % 2) + ((x * y) % 3)).is_multiple_of(2),
+        _ => (((x + y) % 2) + ((x * y) % 3)).is_multiple_of(2),
+    }
+}
+
+fn remask_v1(code: &QrCode, target_mask: u8, target_format: u16) -> String {
     let size = code.size();
+    let src_mask = code.mask();
     let mut grid = vec![false; size * size];
     for y in 0..size {
         for x in 0..size {
             let mut dark = code.is_dark(x, y);
-            if !is_v1_functional(x, y) {
-                // Undo mask 0 (`(x + y) % 2 == 0`) and apply mask 2 (`x % 3 == 0`).
-                if (x + y) % 2 == 0 {
-                    dark = !dark;
-                }
-                if x % 3 == 0 {
-                    dark = !dark;
-                }
+            if !is_v1_functional(x, y) && mask_bit(src_mask, x, y) != mask_bit(target_mask, x, y) {
+                dark = !dark;
             }
             grid[y * size + x] = dark;
         }
@@ -97,10 +105,9 @@ fn iso_annex_i_matrix_matches_exact_modules() {
     assert_eq!(code.version(), 1);
     assert_eq!(code.ec_level(), EcLevel::M);
     assert_eq!(code.size(), 21);
-    // ISO/IEC 18004:2015 section 7.8.3 gives mask 0 penalty 297 and mask 2 penalty 397.
-    // The standard lets an encoder pick any mask, so this test re-masks to Annex I's mask 2
-    // (format word 0x5E7C).
-    assert_eq!(code.mask(), 0);
+    // Under ISO/IEC 18004:2015 section 7.8.3 with light quiet-zone rule 3, mask 2 scores 1,037
+    // and mask 0 scores 1,057, so QrCode::encode selects Annex I's mask 2 directly.
+    assert_eq!(code.mask(), 2);
     let expected = "\
 #######..#.##.#######
 #.....#..####.#.....#
@@ -123,7 +130,7 @@ fn iso_annex_i_matrix_matches_exact_modules() {
 #.###.#.#.##.#..#.#..
 #.....#........##.##.
 #######.####.#..#.#..";
-    assert_eq!(remask_v1_to_mask_2(&code, 0x5E7C), expected);
+    assert_eq!(render_ascii(&code), expected);
 }
 
 #[test]
@@ -131,7 +138,10 @@ fn zxing_abcdef_1h_mask_0_matches_exact_modules() {
     let code = QrCode::encode(b"ABCDEF", EcLevel::H, 1).unwrap();
     assert_eq!(code.version(), 1);
     assert_eq!(code.ec_level(), EcLevel::H);
-    assert_eq!(code.mask(), 0);
+    // With light quiet-zone rule 3, mask 4 scores 1,055 vs mask 0's 1,110 (ZXing commit f9e9b43
+    // returns false for out-of-bounds rule-3 slices and picks mask 0). Re-masking to mask 0
+    // (format word 0x1689) verifies every data, EC and functional module against the vector.
+    assert_eq!(code.mask(), 4);
     let expected = "\
 #######.####..#######
 #.....#..###..#.....#
@@ -154,14 +164,17 @@ fn zxing_abcdef_1h_mask_0_matches_exact_modules() {
 #.###.#.#...#.#.###.#
 #.....#..##.##.#...##
 #######.........#.#.#";
-    assert_eq!(render_ascii(&code), expected);
+    assert_eq!(remask_v1(&code, 0, 0x1689), expected);
 }
 
 #[test]
 fn zxing_0123_1m_mask_0_matches_exact_modules() {
     let code = QrCode::encode(b"0123", EcLevel::M, 1).unwrap();
     assert_eq!(code.version(), 1);
-    assert_eq!(code.mask(), 0);
+    assert_eq!(code.ec_level(), EcLevel::M);
+    // With light quiet-zone rule 3, mask 2 scores 1,000 vs mask 0's 1,034. Re-masking to mask 0
+    // (format word 0x5412) verifies every module against ZXing commit f9e9b43's vector.
+    assert_eq!(code.mask(), 2);
     let expected = "\
 #######.....#.#######
 #.....#.##.#..#.....#
@@ -184,5 +197,5 @@ fn zxing_0123_1m_mask_0_matches_exact_modules() {
 #.###.#.#.##.###.##.#
 #.....#...####.###...
 #######.#.##.###.##.#";
-    assert_eq!(render_ascii(&code), expected);
+    assert_eq!(remask_v1(&code, 0, 0x5412), expected);
 }

@@ -11,7 +11,8 @@
 //! 4. Place finder, separator, alignment, timing, dark, format and version patterns, then fill
 //!    remaining modules in zigzag order.
 //! 5. Score all eight data masks under ISO/IEC 18004 section 7.8.3 and keep the lowest penalty,
-//!    breaking ties toward the lower mask number.
+//!    breaking ties toward the lower mask number. Rule 3 treats modules outside the symbol as
+//!    light and counts each `1011101` core bordered by four light modules on either side once.
 //!
 //! # Limits
 //!

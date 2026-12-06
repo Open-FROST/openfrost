@@ -10,12 +10,8 @@ const PENALTY_N2: u32 = 3;
 const PENALTY_N3: u32 = 40;
 const PENALTY_N4: u32 = 10;
 
-const FINDER_TAIL: [bool; 11] = [
-    true, false, true, true, true, false, true, false, false, false, false,
-];
-const FINDER_HEAD: [bool; 11] = [
-    false, false, false, false, true, false, true, true, true, false, true,
-];
+const FINDER_CORE: [bool; 7] = [true, false, true, true, true, false, true];
+const QUIET_LIGHT_RUN: usize = 4;
 
 /// Evaluates the ISO/IEC 18004 Table 10 mask condition for `mask` (`0..=7`) at `(x, y)`.
 pub(crate) fn mask_bit(mask: u8, x: usize, y: usize) -> bool {
@@ -103,33 +99,52 @@ fn penalty_rule_2(size: usize, modules: &[bool]) -> u32 {
     score
 }
 
-fn matches_finder_window(line: &[bool]) -> bool {
-    line == FINDER_TAIL || line == FINDER_HEAD
+fn is_light_range(line: &[bool], start: isize, end: isize) -> bool {
+    let lo = start.max(0) as usize;
+    let hi = (end.max(0) as usize).min(line.len());
+    // Out-of-bounds indices sit in the light quiet zone, matching ZXing's MaskUtil rule 3.
+    line.get(lo..hi).is_none_or(|slice| !slice.contains(&true))
+}
+
+fn rule_3_line(line: &[bool]) -> u32 {
+    let core_len = FINDER_CORE.len();
+    if line.len() < core_len {
+        return 0;
+    }
+    let mut score = 0u32;
+    for i in 0..=(line.len() - core_len) {
+        if line.get(i..i + core_len) != Some(FINDER_CORE.as_slice()) {
+            continue;
+        }
+        let pos = i as isize;
+        let left = is_light_range(line, pos - QUIET_LIGHT_RUN as isize, pos);
+        let right = is_light_range(
+            line,
+            pos + core_len as isize,
+            pos + (core_len + QUIET_LIGHT_RUN) as isize,
+        );
+        if left || right {
+            score += PENALTY_N3;
+        }
+    }
+    score
 }
 
 fn penalty_rule_3(size: usize, modules: &[bool]) -> u32 {
-    if size < 11 {
+    if size < FINDER_CORE.len() {
         return 0;
     }
     let mut score = 0u32;
     let mut col_buf = vec![false; size];
     for y in 0..size {
         let row = modules.get(y * size..(y + 1) * size).unwrap_or(&[]);
-        for win in row.windows(11) {
-            if matches_finder_window(win) {
-                score += PENALTY_N3;
-            }
-        }
+        score += rule_3_line(row);
     }
     for x in 0..size {
         for (y, slot) in col_buf.iter_mut().enumerate() {
             *slot = modules.get(y * size + x).copied().unwrap_or(false);
         }
-        for win in col_buf.windows(11) {
-            if matches_finder_window(win) {
-                score += PENALTY_N3;
-            }
-        }
+        score += rule_3_line(&col_buf);
     }
     score
 }
@@ -185,9 +200,8 @@ mod tests {
             .join("\n")
     }
 
-    // ISO/IEC 18004 Annex I ("01234567", 1-M) was drawn with mask 2 under the 2000 edition's Rule
-    // 3 (which omitted the 4-module light quiet check). Under ISO/IEC 18004:2015 section 7.8.3,
-    // mask 0 scores 297 versus mask 2's 397; applying mask 2 directly reproduces Annex I exactly.
+    // Under ISO/IEC 18004:2015 section 7.8.3 with light quiet-zone rule 3, mask 2 scores 1,037
+    // versus mask 0's 1,057, so "01234567" at 1-M reproduces Annex I directly.
     #[test]
     fn annex_i_mask_2_exact_and_2015_penalty_breakdown() {
         let data = bits::encode_data_codewords(b"01234567", 1, EcLevel::M, bits::Mode::Numeric);
@@ -204,7 +218,7 @@ mod tests {
                 penalty_rule_3(21, &m0),
                 penalty_rule_4(&m0)
             ),
-            (155, 102, 40, 0)
+            (155, 102, 800, 0)
         );
         assert_eq!(
             (
@@ -213,7 +227,7 @@ mod tests {
                 penalty_rule_3(21, &m2),
                 penalty_rule_4(&m2)
             ),
-            (206, 111, 80, 0)
+            (206, 111, 720, 0)
         );
         let expected_annex_i = "\
 #######..#.##.#######
@@ -238,5 +252,36 @@ mod tests {
 #.....#........##.##.
 #######.####.#..#.#..";
         assert_eq!(render_ascii(21, &m2), expected_annex_i);
+    }
+
+    #[test]
+    fn rule_3_counts_quiet_zone_at_edges_and_double_sided_core_once() {
+        let size = 15usize;
+        let core = [true, false, true, true, true, false, true];
+
+        // Left-edge core followed by dark modules relies on the light quiet zone to the left.
+        let mut left_edge = vec![false; size * size];
+        left_edge[..7].copy_from_slice(&core);
+        left_edge[7] = true;
+        assert_eq!(penalty_rule_3(size, &left_edge), PENALTY_N3);
+
+        // Right-edge core preceded by dark modules relies on the light quiet zone to the right.
+        let mut right_edge = vec![false; size * size];
+        right_edge[size - 7..size].copy_from_slice(&core);
+        right_edge[size - 8] = true;
+        assert_eq!(penalty_rule_3(size, &right_edge), PENALTY_N3);
+
+        // Top-edge vertical core followed by a dark module relies on the top quiet zone.
+        let mut top_edge = vec![false; size * size];
+        for (y, &dark) in core.iter().enumerate() {
+            top_edge[y * size] = dark;
+        }
+        top_edge[7 * size] = true;
+        assert_eq!(penalty_rule_3(size, &top_edge), PENALTY_N3);
+
+        // Interior core bordered by 4 light modules on both sides counts once, matching ZXing.
+        let mut both_sides = vec![false; size * size];
+        both_sides[4..11].copy_from_slice(&core);
+        assert_eq!(penalty_rule_3(size, &both_sides), PENALTY_N3);
     }
 }
