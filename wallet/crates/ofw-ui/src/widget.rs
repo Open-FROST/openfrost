@@ -53,9 +53,11 @@ pub trait Widget {
     /// [`Role::SecureTextField`](crate::access::Role::SecureTextField) node, or a node the seal
     /// removes, is secure for that publish, whatever id it gives the node. A widget that declares
     /// such a node as a focus stop is secure too, because the keys for the stop go to it. A
-    /// container that calls a child's `build_a11y` directly publishes the child's nodes itself.
-    /// That is safe, but a secure child then makes the container secure. Clipboard writes from the
-    /// container and all its children then drop, and its children without a node take no keys.
+    /// container that calls a child's `build_a11y` directly publishes the child's nodes itself. A
+    /// secure child then makes the container secure. Clipboard writes from the container and all
+    /// its children then drop, and its children without a node take no keys. No `node_mut` call
+    /// turns a node added as a secure field plain. A container may catch a child's panic only
+    /// around [`A11yBuilder::build_child`], which puts back the builder's state on unwind.
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId>;
 
     /// `perform_a11y` runs an accessibility action through the same command path as user input.

@@ -41,7 +41,7 @@ pub struct EventCx<'a> {
 
 impl<'a> EventCx<'a> {
     /// `new` builds the context for one event. `secure_widgets` holds the ids that tie a widget to
-    /// a secure field in the published snapshot's build.
+    /// a secure field, or to a node the seal removed, in the published snapshot's build.
     pub(crate) fn new(
         theme: &'a Theme,
         fonts: &'a Fonts,

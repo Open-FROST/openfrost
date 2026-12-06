@@ -145,10 +145,12 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 
 `access.rs` and its private submodules (`access_id.rs`, `access_released.rs`, `access_role.rs`,
 `access_meta.rs`, `access_state.rs`, `access_action.rs`, `access_text.rs`, `access_tree.rs`,
-`access_builder.rs`, `access_validate.rs`, `access_relations.rs`, `access_diff.rs`,
-`access_diff_text.rs`, `access_json.rs`, `access_json_event.rs` and `json_writer.rs`) implement the
-schema from section 2 of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
-`access_builder.rs` holds `A11yBuilder`, which also records the widget that publishes each node.
+`access_builder.rs`, `access_contest.rs`, `access_validate.rs`, `access_relations.rs`,
+`access_diff.rs`, `access_diff_text.rs`, `access_json.rs`, `access_json_event.rs` and
+`json_writer.rs`) implement the schema from section 2 of
+[../design/wallet-accessibility.md](../design/wallet-accessibility.md). `access_builder.rs` holds
+`A11yBuilder`, which also records the widget that publishes each node. `access_contest.rs` records
+the ids that two nodes of one build share.
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. Kinds and names that start with `ofw-ui:` belong to the
@@ -159,12 +161,19 @@ schema from section 2 of [../design/wallet-accessibility.md](../design/wallet-ac
   widgets that reappear before release receive a fresh alias, so retired numbers are never published
   again. `NodeId::next` allocates monotonic dynamic IDs from a separate high range so dynamic IDs
   never collide with persistent map IDs. Each node in one build gets its own id, so a widget that
-  reuses another node's id can't make two views of the tree name different nodes. When two nodes
-  resolve to one id, one of them takes a fresh dynamic id. A `SecureTextField` holds the id over a
-  plain node, and the plain node takes the fresh id. When both nodes are secure, or neither is, the
-  first node keeps the id. The builder decides when the build ends, after every `node_mut` call, and
-  each node's children and publication follow it. A secure widget's focus stop therefore names its
-  secure field, even when a plain node came first under that id. `App::id_for_key`,
+  reuses another node's id can't make two views of the tree name different nodes. When a node
+  resolves to an id the build already assigned, the first node keeps the id and the later node
+  takes a fresh dynamic id. That check reads the identifier map without changing it, so a duplicate
+  on an alias moves no alias. A relation names a node by its id, so it can't tell the nodes of such
+  a contest apart. A contest is secure when one of its nodes is a `SecureTextField`. It is also
+  secure when the seal reaches one of its ids from a secure field or from another secure contest.
+  The seal reaches the nodes below a secure field, the nodes it owns, and each id that one of those
+  nodes owns. The builder decides when the build ends, after every `node_mut` call. Every node of a
+  secure contest leaves the tree, with the nodes below it and the nodes it owns. Their publishers
+  turn secure. Only the snapshot root stays, so the snapshot keeps a tree. A secure field whose id
+  another node reuses therefore leaves the tree, and its focus stop takes no focus. A contest
+  between plain nodes keeps both nodes. A duplicate that lasts gives the later node a new dynamic id
+  in each build, so each publish destroys and creates that node again. `App::id_for_key`,
   `EventCx::id_for_key`, `App::set_root` and `App::update_root` keep widget rebuilds synchronized
   with the identifier map.
 - **Schema.** `A11yNode` exposes all 34 `Role` variants, the 18-bit `States` set, 13 standard
@@ -219,7 +228,8 @@ schema from section 2 of [../design/wallet-accessibility.md](../design/wallet-ac
   it opens from a key.
 - **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
   It drops the nodes below the field, the nodes the field owns, and the nodes below or owned by
-  those. It also clears the field's `owns` and `active_descendant`, while keeping links such as
+  those. It drops every node of a contest that touches a secure field too, as **Identifiers**
+  describes. It also clears the field's `owns` and `active_descendant`, while keeping links such as
   `labelled_by`. A secure node's `name` and `description` are the widget's labels. The toolkit can't
   tell a label from a secret, so the widget contract forbids putting field contents into `name`,
   `description`, announcements or any other node. A pending text or composition event stays only
@@ -242,20 +252,27 @@ schema from section 2 of [../design/wallet-accessibility.md](../design/wallet-ac
   the publisher of each node it adds. Only the builder sets a node's id, parent and children.
   `finish` puts back the id and parent `add_leaf` assigned and rebuilds each node's children, so no
   widget can change the tree's shape. `node_mut` reaches only the nodes that the widget built now
-  published. It returns `None` for another widget's node. A container builds each child through
+  published. It returns `None` for another widget's node. That check compares raw widget ids, so a
+  widget that answers another widget's id reaches that widget's nodes. `finish` therefore gives each
+  node added as a `SecureTextField` that role back, and no `node_mut` call turns a field plain. A
+  plain node can still turn secure, which only hides more. A container builds each child through
   `A11yBuilder::build_child`, so the child publishes its own nodes. When the child's build returns
   or unwinds, the builder puts back the current widget, origin, parent and clip from before the
-  child. A container that catches a child's panic therefore still publishes its own later nodes, and
-  its later siblings keep their own place. For each secure or sealed node, a publish records each
-  publisher's raw id and that id's live alias. It also records the id the node was given and its
-  live id. A widget rebuilt on a secure node's id, or on the alias its key moved onto, therefore
-  stays secure. A widget whose focus stop is a secure or sealed node is secure too, with its raw id
-  and live alias, even when a child published that node. Keys for a stop go to the widget that
-  declares it, so that widget holds what the user types there. This rule only adds ids. No id a
-  widget picks, and no focus stop it names, hides the widget that built a secure field. A container
-  that calls a child's `build_a11y` directly publishes the child's nodes itself. That is safe, but a
-  secure child then makes the container secure. Clipboard writes from the container and all its
-  children then drop, and its children without a node take no keys.
+  child. A container that catches a child's panic around `build_child` therefore still publishes its
+  own later nodes, and its later siblings keep their own place. A container may catch a child's
+  panic only there. `with_origin`, `with_clip` and `with_node` put back their state only when their
+  closure returns. A panic caught inside one of them, or around a direct `build_a11y` call, leaves
+  that state behind. For each secure or sealed node, a publish records each publisher's raw id and
+  that id's live alias. It also records the id the node was given and its live id. A widget rebuilt
+  on a secure node's id, or on the alias its key moved onto, therefore stays secure. A widget whose
+  focus stop is a secure or sealed node is secure too, with its raw id and live alias, even when a
+  child published that node. Keys for a stop go to the widget that declares it, so that widget holds
+  what the user types there. This rule only adds ids. No id a widget picks, and no focus stop it
+  names, hides the widget that built a secure field. A container that calls a child's `build_a11y`
+  directly publishes the child's nodes itself. A secure child then makes the container secure.
+  Clipboard writes from the container and all its children then drop, and its children without a
+  node take no keys. The container and the child it calls directly share one publisher, so each can
+  reach the other's nodes through `node_mut`. Neither can turn a secure field plain.
 - **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus
   each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
   nodes and on nodes outside an open modal, blocks
@@ -424,19 +441,22 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `tests/paste_and_menu.rs`, `tests/deliver_to.rs`, `tests/clipboard_security.rs`,
   `tests/clipboard_alias.rs`, `tests/clipboard_emitters.rs`, `tests/clipboard_publishers.rs`,
   `tests/clipboard_rebuilds.rs`, `tests/clipboard_reid.rs`, `tests/clipboard_stop_owner.rs`,
-  `tests/clipboard_caught_panic.rs`, `tests/builder_structure.rs` and `tests/duplicate_ids.rs` cover
-  paste, menu and clipboard routing. They cover queued `Paste` and `ImeReplace` scrubbing when a
-  field turns secure. They cover `MenuCommand` bubbling from the focused widget to its ancestors and
-  targeted non-bubbling delivery through `App::deliver_to`. They also cover event-time
-  `AppEffect::Clipboard` filtering on secure fields. The filter covers aliased secure fields,
-  widgets below a secure field and secure focus stops. It covers secure fields published under a
-  key, and plain widgets rebuilt on a secure field's id or alias. It covers a root swap that removes
-  a secure field, and widgets whose id or stops name another widget's secure field. It covers a
-  secure field whose id a widget changes through `node_mut`, a field that detaches its sealed child,
-  a widget that tries to change another widget's node, and a node that reuses a secure field's id. A
-  secure field keeps an id it contests with a plain node. It covers a widget whose secure focus stop
-  a child publishes, and a container that catches a child's build panic, with the siblings after it.
-  A plain sibling of a secure field keeps writing.
+  `tests/clipboard_caught_panic.rs`, `tests/builder_structure.rs`, `tests/duplicate_ids.rs` and
+  `tests/secure_contests.rs` cover paste, menu and clipboard routing. They cover queued `Paste` and
+  `ImeReplace` scrubbing when a field turns secure. They cover `MenuCommand` bubbling from the
+  focused widget to its ancestors and targeted non-bubbling delivery through `App::deliver_to`. They
+  also cover event-time `AppEffect::Clipboard` filtering on secure fields. The filter covers aliased
+  secure fields, widgets below a secure field and secure focus stops. It covers secure fields
+  published under a key, and plain widgets rebuilt on a secure field's id or alias. It covers a root
+  swap that removes a secure field, and widgets whose id or stops name another widget's secure
+  field. It covers a secure field whose id a widget changes through `node_mut`, a field that
+  detaches its sealed child, a widget that tries to change another widget's node, and a node that
+  reuses a secure field's id. No sibling that shares the owner's id, and no container that builds a
+  field directly, turns the field plain. Every node of a contest that touches a secure field leaves
+  the tree, through an owned echo, a modal popup, a table header and chained contests. A contest
+  between plain nodes keeps both nodes. A sibling that reuses a cached stop's alias moves no alias.
+  It covers a widget whose secure focus stop a child publishes, and a container that catches a
+  child's build panic, with the siblings after it. A plain sibling of a secure field keeps writing.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs`, `tests/cursor_reset.rs`, `tests/cursor_in_event.rs` and

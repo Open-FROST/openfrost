@@ -73,14 +73,17 @@ impl<'a> A11yBuilder<'a> {
     /// `build_child` builds `child`'s nodes and records `child` as their publisher.
     ///
     /// A container builds each child through this call. A container that calls
-    /// [`Widget::build_a11y`] on a child directly publishes the child's nodes itself. That is
-    /// safe, but a secure child then makes the container secure. Clipboard writes from the
-    /// container and from all its children then drop, and its children without a node take no
-    /// keys.
+    /// [`Widget::build_a11y`] on a child directly publishes the child's nodes itself. A secure
+    /// child then makes the container secure. Clipboard writes from the container and from all its
+    /// children then drop, and its children without a node take no keys. The container and that
+    /// child share one publisher, so each can reach the other's nodes through `node_mut`. Neither
+    /// can turn a secure field plain.
     ///
     /// The builder returns to the current widget, origin, parent and clip when the child's build
-    /// returns or unwinds. A container that catches a child's panic therefore still publishes its
-    /// own later nodes, in their own place.
+    /// returns or unwinds. A container that catches a child's panic around this call therefore
+    /// still publishes its own later nodes, in their own place. A container may catch a child's
+    /// panic only around this call. `with_origin`, `with_clip` and `with_node` put back their state
+    /// only when `f` returns, so a panic caught inside one of them leaves that state behind.
     pub fn build_child(&mut self, child: &dyn Widget) -> Option<NodeId> {
         let scope = ChildScope::enter(self, child.id());
         child.build_a11y(scope.builder)
