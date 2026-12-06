@@ -1,6 +1,8 @@
-//! This fuzz target feeds arbitrary grayscale frames to `ofw_qr::scan::read` and checks that every
-//! decoded payload fits QR version 40-L capacity without panicking. A second mode encodes fuzz
-//! bytes as a `QrCode`, renders at scale 2, reads back and asserts the payload matches.
+//! This fuzz target drives `ofw_qr::scan::read` in three modes chosen by the first input byte.
+//! Mode 0 feeds raw grayscale frames and checks payload count and length bounds.
+//! Mode 1 encodes fuzz bytes as a `QrCode`, renders at scale 2 and asserts an exact round-trip.
+//! Mode 2 encodes fuzz bytes, flips up to 64 modules, renders at scale 2 and checks bounds.
+//! With no flipped modules, mode 2 also asserts the decoded payload equals the input.
 
 #![no_main]
 #![forbid(unsafe_code)]
@@ -12,14 +14,35 @@ use ofw_qr::scan::{read, Frame, MAX_CODES_PER_FRAME};
 const MAX_FUZZ_SIDE: usize = 512;
 const MAX_QR_PAYLOAD: usize = 7_089;
 const ROUND_TRIP_SCALE: usize = 2;
+const MAX_MODULE_FLIPS: usize = 64;
 
-fn render_scale_2(code: &QrCode) -> (usize, Vec<u8>) {
-    let total = code.size() + 2 * QUIET_ZONE;
+fn ec_level_from_bits(bits: u8) -> EcLevel {
+    match bits & 3 {
+        0 => EcLevel::L,
+        1 => EcLevel::M,
+        2 => EcLevel::Q,
+        _ => EcLevel::H,
+    }
+}
+
+fn qr_to_grid(code: &QrCode) -> Vec<bool> {
+    let size = code.size();
+    let mut modules = Vec::with_capacity(size * size);
+    for my in 0..size {
+        for mx in 0..size {
+            modules.push(code.is_dark(mx, my));
+        }
+    }
+    modules
+}
+
+fn render_grid_scale_2(size: usize, modules: &[bool]) -> (usize, Vec<u8>) {
+    let total = size + 2 * QUIET_ZONE;
     let side = total * ROUND_TRIP_SCALE;
     let mut pixels = vec![255u8; side * side];
-    for my in 0..code.size() {
-        for mx in 0..code.size() {
-            if !code.is_dark(mx, my) {
+    for my in 0..size {
+        for mx in 0..size {
+            if !modules[my * size + mx] {
                 continue;
             }
             let y0 = (my + QUIET_ZONE) * ROUND_TRIP_SCALE;
@@ -51,16 +74,12 @@ fn fuzz_raw_frame(data: &[u8]) {
 }
 
 fn fuzz_round_trip(selector: u8, payload: &[u8]) {
-    let ec_level = match (selector >> 1) & 3 {
-        0 => EcLevel::L,
-        1 => EcLevel::M,
-        2 => EcLevel::Q,
-        _ => EcLevel::H,
-    };
+    let ec_level = ec_level_from_bits(selector);
     let Ok(code) = QrCode::encode(payload, ec_level, 1) else {
         return;
     };
-    let (side, pixels) = render_scale_2(&code);
+    let modules = qr_to_grid(&code);
+    let (side, pixels) = render_grid_scale_2(code.size(), &modules);
     let Ok(frame) = Frame::new(&pixels, side, side, side) else {
         panic!("rendered scale-2 QR frame exceeded Frame::new bounds");
     };
@@ -68,13 +87,55 @@ fn fuzz_round_trip(selector: u8, payload: &[u8]) {
     assert_eq!(decoded, vec![payload.to_vec()]);
 }
 
+fn fuzz_flipped_modules(selector: u8, data: &[u8]) {
+    let ec_level = ec_level_from_bits(selector);
+    let (payload, flips_input) = if let Some((head, body)) = data.split_at_checked(2) {
+        let len_raw = usize::from(u16::from_le_bytes([head[0], head[1]]));
+        let max_payload = body.len().min(MAX_QR_PAYLOAD);
+        let payload_len = len_raw % (max_payload + 1);
+        body.split_at(payload_len)
+    } else {
+        (data, &[][..])
+    };
+    let Ok(code) = QrCode::encode(payload, ec_level, 1) else {
+        return;
+    };
+    let size = code.size();
+    let mut modules = qr_to_grid(&code);
+    let mut flipped_mask = vec![false; size * size];
+    if let Some((&count_raw, coords)) = flips_input.split_first() {
+        let wanted = usize::from(count_raw) % (MAX_MODULE_FLIPS + 1);
+        for pair in coords.chunks_exact(2).take(wanted) {
+            let mx = usize::from(pair[0]) % size;
+            let my = usize::from(pair[1]) % size;
+            let idx = my * size + mx;
+            modules[idx] = !modules[idx];
+            flipped_mask[idx] = !flipped_mask[idx];
+        }
+    }
+    let any_flipped = flipped_mask.iter().any(|&flag| flag);
+
+    let (side, pixels) = render_grid_scale_2(size, &modules);
+    let Ok(frame) = Frame::new(&pixels, side, side, side) else {
+        panic!("rendered scale-2 QR frame exceeded Frame::new bounds");
+    };
+    let decoded = read(&frame);
+    assert!(decoded.len() <= MAX_CODES_PER_FRAME);
+    for item in &decoded {
+        assert!(item.len() <= MAX_QR_PAYLOAD);
+    }
+    if !any_flipped {
+        assert_eq!(decoded, vec![payload.to_vec()]);
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     let Some((&mode, rest)) = data.split_first() else {
         return;
     };
-    if mode & 1 == 0 {
-        fuzz_raw_frame(rest);
-    } else {
-        fuzz_round_trip(mode, rest);
+    match mode % 3 {
+        0 => fuzz_raw_frame(rest),
+        1 => fuzz_round_trip(mode / 3, rest),
+        _ => fuzz_flipped_modules(mode / 3, rest),
     }
 });
