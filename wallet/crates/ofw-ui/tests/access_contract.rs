@@ -449,3 +449,57 @@ fn destroying_a_focused_composite_names_it_only_in_destroyed() {
     assert!(snap.events.contains(&A11yEvent::Destroyed(list_id)));
     assert_bridge_contract(&snap);
 }
+
+struct SingleRowModel;
+
+impl ofw_ui::widgets::table::TableModel for SingleRowModel {
+    fn rows(&self) -> usize {
+        1
+    }
+    fn revision(&self) -> u64 {
+        0
+    }
+    fn row_key(&self, _row: usize) -> u64 {
+        1
+    }
+    fn cell(&self, _row: usize, _col: usize) -> String {
+        "Signer 1".into()
+    }
+    fn sort(&mut self, _col: usize, _ascending: bool) {}
+}
+
+#[test]
+fn scroll_to_row_only_runs_on_tables_and_keeps_the_bridge_contract() {
+    let cols = vec![ofw_ui::widgets::table::Column {
+        title: "Name".into(),
+        width: 120.0,
+        min_width: 40.0,
+        align: ofw_ui::widgets::table::Align::Left,
+        sortable: false,
+    }];
+    let table = ofw_ui::widgets::table::Table::new(cols, Box::new(SingleRowModel));
+    let mut app = App::new(Box::new(table), Theme::light());
+    app.resize(Size::new(200.0, 120.0), 1.0);
+    let snap = app.a11y_snapshot();
+    let row = snap
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::Row && n.table_info.is_some())
+        .expect("data row");
+    assert!(row.actions.scroll_to);
+    assert_eq!(
+        app.perform_a11y(row.id, A11yAction::ScrollToRow(0), None).0,
+        A11yResult::Unsupported
+    );
+    let tid = snap
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::Table)
+        .expect("table")
+        .id;
+    assert_eq!(
+        app.perform_a11y(tid, A11yAction::ScrollToRow(0), None).0,
+        A11yResult::Handled
+    );
+    assert_bridge_contract(&app.a11y_snapshot());
+}

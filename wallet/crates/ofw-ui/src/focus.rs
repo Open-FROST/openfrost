@@ -86,9 +86,11 @@ fn walk_focus(
     id_map: &NodeIdMap,
     order: &mut Vec<NodeId>,
 ) {
-    let id = id_map.resolve_live(widget.id());
-    if widget.focusable() && is_focus_allowed(id, snapshot, scope) && !order.contains(&id) {
-        order.push(id);
+    for raw_id in widget.focus_stops() {
+        let id = id_map.resolve_live(raw_id);
+        if is_focus_allowed(id, snapshot, scope) && !order.contains(&id) {
+            order.push(id);
+        }
     }
     for child in widget.children() {
         walk_focus(child, snapshot, scope, id_map, order);

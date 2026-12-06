@@ -208,6 +208,9 @@ pub(crate) fn check_a11y_gate(
     if is_text_mutation(action) && node.states.contains(States::READ_ONLY) {
         return Some(A11yResult::Rejected);
     }
+    if matches!(action, A11yAction::ScrollToRow(_)) && node.role != Role::Table {
+        return Some(A11yResult::Unsupported);
+    }
     if !node.actions.supports(action) && !is_text_selection(node, action) {
         return Some(A11yResult::Unsupported);
     }

@@ -1,15 +1,21 @@
 //! This module publishes accessibility snapshots for [`App`]: it builds the next tree, applies
 //! focus, cleans the explicit events and diffs the result against the published snapshot.
 
-use super::App;
-use crate::access::{A11yAction, A11yEvent, A11yResult, A11ySnapshot, NodeId};
-use crate::access_diff::diff_snapshots;
+use super::{App, DEFAULT_TITLE, INITIAL_REVISION};
+use crate::access::{A11yAction, A11yEvent, A11yResult, A11ySnapshot, NodeId, NodeIdMap};
+use crate::access_diff::{diff_snapshots, DiffResult};
 use crate::app_a11y::{apply_focus_to_snapshot, build_raw_snapshot, resolve_a11y_focus_target};
-use crate::app_dispatch::{drain_widget_queues, push_redraw, translate_menu_effects};
+use crate::app_dispatch::{
+    drain_widget_queues, push_redraw, reserve_widget_ids, translate_menu_effects,
+};
 use crate::app_secure::scrub_text_events;
-use crate::event::AppEffect;
-use crate::focus::collect_focus_order;
-use crate::geometry::Point;
+use crate::event::{AppEffect, Event};
+use crate::focus::{collect_focus_order, FocusManager};
+use crate::geometry::{Point, Size};
+use crate::render::Fonts;
+use crate::theme::Theme;
+use crate::viewport::DEFAULT_SCALE;
+use crate::widget::{EventOutcome, LayoutCx, Widget};
 
 /// `Change` carries what one event or update hands to the next published snapshot.
 #[derive(Default)]
@@ -17,9 +23,67 @@ pub(super) struct Change {
     pub(super) explicit: Vec<A11yEvent>,
     pub(super) focus_request: Option<Option<NodeId>>,
     pub(super) ime_commit: bool,
+    pub(super) started_capture: bool,
+    pub(super) prev_focus: Option<Option<NodeId>>,
 }
 
 impl App {
+    pub(super) fn finish_handle_event(
+        &mut self,
+        ev: &Event,
+        out: &mut EventOutcome,
+        prev_focus: Option<NodeId>,
+    ) {
+        let mut widget_focus = None;
+        drain_widget_queues(
+            self.root.as_mut(),
+            &mut out.effects,
+            &mut out.a11y_events,
+            &mut widget_focus,
+        );
+        let prev_cursor = self.cursor;
+        let widget_cursor = self.take_widget_cursor(&mut out.effects);
+        let started_capture = matches!(out.pointer_capture, Some(Some(_)));
+        self.apply_post_event(ev, out);
+        self.settle_capture();
+        if self.publish(Change {
+            explicit: std::mem::take(&mut out.a11y_events),
+            focus_request: out.focus_request.or(widget_focus),
+            ime_commit: matches!(ev, Event::ImeCommit(_)),
+            started_capture,
+            prev_focus: Some(prev_focus),
+        }) {
+            push_redraw(&mut out.effects);
+        }
+        self.resolve_event_cursor(ev, prev_cursor, widget_cursor, &mut out.effects);
+    }
+
+    pub(super) fn sync_tree(&mut self) -> Vec<AppEffect> {
+        let prev_focus = self.focus.current();
+        reserve_widget_ids(self.root.as_ref(), &mut self.id_map);
+        self.settle_capture();
+        let (mut effects, a11y_events, focus_request) = self.drain_root_queues();
+        self.note_cursor_effects(&effects);
+        self.layout_tree();
+        let _ = self.publish(Change {
+            explicit: a11y_events,
+            focus_request,
+            prev_focus: Some(prev_focus),
+            ..Change::default()
+        });
+        self.flush_cursor_reset(&mut effects);
+        push_redraw(&mut effects);
+        effects
+    }
+
+    /// `layout_tree` lays out the tree and settles the capture, because a layout can drop the
+    /// capturing widget, such as a panel that a narrow window hides.
+    pub(super) fn layout_tree(&mut self) {
+        let mut cx = LayoutCx::new(&self.theme, &self.fonts, self.scale);
+        let _ = self.root.layout(&mut cx, self.size);
+        self.settle_capture();
+    }
+
     pub(super) fn finish_a11y_action(
         &mut self,
         id: NodeId,
@@ -27,6 +91,38 @@ impl App {
         result: A11yResult,
         origin: Point,
     ) -> (A11yResult, Vec<AppEffect>) {
+        let prev_focus = self.focus.current();
+        let (mut effects, explicit, mut focus_request) = self.drain_action_queues(origin);
+        self.layout_tree();
+        let next = self.build_raw_next();
+        let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
+        let outcome =
+            self.resolve_a11y_focus(id, &action, result, &next, &order, &mut focus_request);
+        let change = Change {
+            explicit,
+            focus_request,
+            prev_focus: Some(prev_focus),
+            ..Change::default()
+        };
+        let changed = self.apply_focus_and_publish(next, &order, change);
+        self.flush_cursor_reset(&mut effects);
+        if outcome != A11yResult::Unsupported || changed {
+            push_redraw(&mut effects);
+        }
+        (outcome, effects)
+    }
+
+    fn drain_action_queues(
+        &mut self,
+        origin: Point,
+    ) -> (Vec<AppEffect>, Vec<A11yEvent>, Option<Option<NodeId>>) {
+        let (mut effects, a11y_events, focus_request) = self.drain_root_queues();
+        translate_menu_effects(&mut effects, origin);
+        self.note_cursor_effects(&effects);
+        (effects, a11y_events, focus_request)
+    }
+
+    fn drain_root_queues(&mut self) -> (Vec<AppEffect>, Vec<A11yEvent>, Option<Option<NodeId>>) {
         let mut effects = Vec::new();
         let mut a11y_events = Vec::new();
         let mut focus_request = None;
@@ -36,32 +132,29 @@ impl App {
             &mut a11y_events,
             &mut focus_request,
         );
-        translate_menu_effects(&mut effects, origin);
-        self.layout_tree();
-        let next = self.build_raw_next();
-        let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
-        let mut outcome = result;
-        if action == A11yAction::Focus && result != A11yResult::Rejected {
-            let resolved_req = focus_request.map(|t| t.map(|x| self.id_map.resolve_live(x)));
-            match resolve_a11y_focus_target(id, result, resolved_req, &next, &order) {
-                Some(target) => {
-                    focus_request = Some(target);
-                    outcome = A11yResult::Handled;
-                }
-                None => outcome = A11yResult::Rejected,
+        (effects, a11y_events, focus_request)
+    }
+
+    fn resolve_a11y_focus(
+        &self,
+        id: NodeId,
+        action: &A11yAction,
+        result: A11yResult,
+        next: &A11ySnapshot,
+        order: &[NodeId],
+        focus_request: &mut Option<Option<NodeId>>,
+    ) -> A11yResult {
+        if *action != A11yAction::Focus || result == A11yResult::Rejected {
+            return result;
+        }
+        let resolved_req = focus_request.map(|t| t.map(|x| self.id_map.resolve_live(x)));
+        match resolve_a11y_focus_target(id, result, resolved_req, next, order) {
+            Some(target) => {
+                *focus_request = Some(target);
+                A11yResult::Handled
             }
+            None => A11yResult::Rejected,
         }
-        let change = Change {
-            explicit: a11y_events,
-            focus_request,
-            ..Change::default()
-        };
-        let changed = self.apply_focus_and_publish(next, &order, change);
-        self.settle_capture();
-        if outcome != A11yResult::Unsupported || changed {
-            push_redraw(&mut effects);
-        }
-        (outcome, effects)
     }
 
     pub(super) fn publish_a11y(&mut self, explicit: Vec<A11yEvent>) {
@@ -96,17 +189,26 @@ impl App {
         order: &[NodeId],
         change: Change,
     ) -> bool {
+        let prev_focus = change.prev_focus.unwrap_or_else(|| self.focus.current());
         let explicit = self.clean_explicit(change.explicit);
-        let resolved_req = change
-            .focus_request
-            .map(|t| t.map(|id| self.id_map.resolve_live(id)));
-        let moved = resolved_req.is_some_and(|target| self.focus.set(target, order));
-        let focus_changed = self.focus.reconcile(order) || moved;
+        let focus_changed = self.apply_focus_change(order, change.focus_request);
         apply_focus_to_snapshot(&mut next, self.focus.current());
         let diff = diff_snapshots(&self.snapshot, &next, explicit, change.ime_commit);
-        if !diff.changed {
-            return focus_changed;
+        let tree_changed = diff.changed;
+        if tree_changed {
+            self.commit_snapshot(next, diff);
         }
+        self.sync_capture_state(change.started_capture, prev_focus);
+        tree_changed || focus_changed
+    }
+
+    fn apply_focus_change(&mut self, order: &[NodeId], request: Option<Option<NodeId>>) -> bool {
+        let resolved = request.map(|t| t.map(|id| self.id_map.resolve_live(id)));
+        let moved = resolved.is_some_and(|target| self.focus.set(target, order));
+        self.focus.reconcile(order) || moved
+    }
+
+    fn commit_snapshot(&mut self, mut next: A11ySnapshot, diff: DiffResult) {
         for id in diff.destroyed {
             self.id_map.retire(id);
         }
@@ -116,7 +218,6 @@ impl App {
         scrub_text_events(&mut pending, &next);
         next.events = pending;
         self.snapshot = next;
-        true
     }
 
     /// `clean_explicit` drops the events only the core may emit and maps each widget id onto the
@@ -128,4 +229,22 @@ impl App {
         }
         explicit
     }
+}
+
+pub(super) fn initial_focus_and_snapshot(
+    root: &mut dyn Widget,
+    theme: &Theme,
+    fonts: &Fonts,
+    id_map: &mut NodeIdMap,
+    size: Size,
+) -> (FocusManager, A11ySnapshot) {
+    reserve_widget_ids(root, id_map);
+    let mut layout_cx = LayoutCx::new(theme, fonts, DEFAULT_SCALE);
+    let _ = root.layout(&mut layout_cx, size);
+    let mut snapshot = build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION);
+    let mut focus = FocusManager::new();
+    let order = collect_focus_order(root, Some(&snapshot), id_map);
+    let _ = focus.reconcile(&order);
+    apply_focus_to_snapshot(&mut snapshot, focus.current());
+    (focus, snapshot)
 }

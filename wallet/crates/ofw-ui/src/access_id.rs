@@ -4,6 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "access_released.rs"]
+mod released;
+
+use self::released::ReleasedCache;
+
 /// Dynamic widget identifiers start at bit 48 so they never collide with per-map persistent IDs.
 const DYNAMIC_ID_BASE: u64 = 1 << 48;
 /// Persistent map identifiers start at one so zero is never a valid node identifier.
@@ -25,9 +30,17 @@ impl NodeId {
     pub const fn raw(self) -> u64 {
         self.0
     }
+
+    pub(crate) const fn derived_part(self) -> NodeId {
+        // Bit 63 sits above both persistent map ids and dynamic ids, so derived stops never collide.
+        NodeId(self.0 | (1 << 63))
+    }
 }
 
 /// `A11yKey` is a persistent widget or wallet-model key that maps onto a stable [`NodeId`].
+///
+/// Kinds and names that start with `ofw-ui:` belong to the toolkit, and no application key uses
+/// that prefix.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum A11yKey {
     /// This key belongs to a named widget or landmark container.
@@ -50,6 +63,9 @@ pub enum A11yKey {
 
 impl A11yKey {
     /// `widget` creates a persistent widget key.
+    ///
+    /// Widget keys come from a fixed set of names in code, and their released records never
+    /// expire. A key built from data, such as one per record, uses [`A11yKey::model`].
     pub fn widget(name: impl Into<String>) -> A11yKey {
         A11yKey::Widget(name.into())
     }
@@ -78,8 +94,7 @@ pub struct NodeIdMap {
     active: BTreeMap<A11yKey, NodeId>,
     reverse: BTreeMap<NodeId, A11yKey>,
     retired: BTreeMap<NodeId, Option<A11yKey>>,
-    released: BTreeMap<A11yKey, NodeId>,
-    released_reverse: BTreeMap<NodeId, A11yKey>,
+    released: ReleasedCache,
     retired_aliases: BTreeMap<NodeId, NodeId>,
     alias_reverse: BTreeMap<NodeId, NodeId>,
     synthetic_window: Option<NodeId>,
@@ -99,8 +114,7 @@ impl NodeIdMap {
             active: BTreeMap::new(),
             reverse: BTreeMap::new(),
             retired: BTreeMap::new(),
-            released: BTreeMap::new(),
-            released_reverse: BTreeMap::new(),
+            released: ReleasedCache::default(),
             retired_aliases: BTreeMap::new(),
             alias_reverse: BTreeMap::new(),
             synthetic_window: None,
@@ -138,9 +152,7 @@ impl NodeIdMap {
         let was_active = key
             .as_ref()
             .is_some_and(|k| self.active.remove(k).is_some());
-        if let Some(rel_key) = self.released_reverse.remove(&id) {
-            self.released.remove(&rel_key);
-        }
+        let _ = self.released.remove_id(id);
         let newly_retired = match self.retired.get_mut(&id) {
             Some(slot) => {
                 if slot.is_none() {
@@ -166,15 +178,12 @@ impl NodeIdMap {
         };
         if !self.active.contains_key(&k) {
             // Only the newest released id can return through the key, so an older record goes.
-            if let Some(older) = self.released.insert(k.clone(), id) {
-                self.released_reverse.remove(&older);
-            }
-            self.released_reverse.insert(id, k);
+            self.released.insert_key_and_id(k, id);
         } else if self.retired_aliases.get(&id) == self.active.get(&k) {
             // The key lives on this id's alias, so the cached widget holding this id can still
             // return and take the key back. A key already rebuilt under an unrelated id needs no
             // record, which keeps the records bounded.
-            self.released_reverse.insert(id, k);
+            self.released.insert_id_only(id, k);
         }
         true
     }
@@ -216,10 +225,7 @@ impl NodeIdMap {
             }
             return fresh;
         }
-        if let Some(key) = self.released_reverse.remove(&raw) {
-            if self.released.get(&key) == Some(&raw) {
-                self.released.remove(&key);
-            }
+        if let Some(key) = self.released.remove_id(raw) {
             if !self.active.contains_key(&key) {
                 self.active.insert(key.clone(), raw);
                 self.reverse.insert(raw, key);
@@ -250,8 +256,7 @@ impl NodeIdMap {
     }
 
     fn reclaim_released(&mut self, key: &A11yKey) -> Option<NodeId> {
-        let id = self.released.remove(key)?;
-        self.released_reverse.remove(&id);
+        let id = self.released.take_for_rebuild(key)?;
         if self.retired.contains_key(&id) || self.reverse.contains_key(&id) {
             return None;
         }
@@ -282,7 +287,7 @@ impl NodeIdMap {
     fn is_reserved(&self, id: NodeId) -> bool {
         self.reverse.contains_key(&id)
             || self.retired.contains_key(&id)
-            || self.released_reverse.contains_key(&id)
+            || self.released.contains_id(id)
             || self.alias_reverse.contains_key(&id)
             || self.synthetic_window == Some(id)
     }

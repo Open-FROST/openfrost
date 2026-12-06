@@ -113,9 +113,9 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   display. It lays out secret text from a `Secret` with a glyph cache that it fills once from
   printable ASCII.
 - **UI.** `ofw-ui` lays out `Row` and `Column` widget trees in logical points. It routes keyboard
-  and pointer events, tracks focus and draws focus rings. It holds the accessible light theme. It
-  publishes an immutable snapshot of the accessibility tree for screen readers and golden JSON
-  tests.
+  and pointer events, tracks focus and draws focus rings. It holds the accessible light theme and a
+  virtualized, sortable `Table` widget. It publishes an immutable snapshot of the accessibility tree
+  for screen readers and golden JSON tests.
 - **QR.** `ofw-qr` encodes and decodes single-part and fountain-coded UR codes for
   `ur:frost-envelope`, `ur:psbt` and `ur:crypto-psbt`. It encodes QR Code Model 2 symbols for
   `ofw-raster` to draw and reads QR codes from borrowed grayscale camera frames within fixed caps.

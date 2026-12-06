@@ -39,6 +39,7 @@ mod render;
 mod theme;
 mod viewport;
 mod widget;
+pub mod widgets;
 
 pub use access::{
     sanitize_live_arg, A11yAction, A11yBuilder, A11yError, A11yEvent, A11yKey, A11yNode,

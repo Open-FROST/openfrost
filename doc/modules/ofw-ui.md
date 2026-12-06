@@ -49,9 +49,17 @@ and draw nothing.
   without an accessibility node gets the same points. A capture that starts on a press ends at the
   release of the same button. A capture that starts on another event, such as a move, ends at the
   release of the earliest button still held. With no button held, it ends at the next release. If
-  the widget leaves the tree, even for one layout, the rest of the drag reaches no widget. When the
-  window loses focus, the capture ends and `App` forgets the held buttons. The widget gets no
-  release.
+  the widget leaves the tree, even for one layout, the rest of the drag reaches no widget. When a
+  capture ends on a matching-button release, an explicit release, window blur, keyboard focus
+  moving away from the capture's focus stop, a modal blocking the widget or a root change, `App`
+  forgets held buttons on window blur and emits `SetCursor(Default)` when a non-default cursor was
+  set. On window blur, modal block, focus move or root change, the widget gets no release.
+  `EventCx::has_pointer_capture` reports whether a widget still holds the capture, so a drag ends
+  when focus loss, a modal or a resize clears the capture.
+- `App` resolves the cursor on every `Event::MouseMove`. Widgets that want a hover cursor set that
+  cursor on each move. When no widget sets a cursor during a move outside a live capture and the
+  current cursor isn't `Default`, `App` emits `SetCursor(Default)`. `App` emits `SetCursor` only
+  when the resolved cursor differs from the current cursor, so repeated moves never flicker.
 
 ## Layout
 
@@ -71,9 +79,11 @@ and draw nothing.
 `focus.rs` holds `FocusManager`, tree-order focus collection and focus-ring rendering.
 
 - `Tab` and `Shift+Tab` walk focusable widgets in tree order with wraparound, skipping disabled
-  and inaccessible nodes. A focusable widget publishes its node under its own id with
-  `States::FOCUSABLE`. When a modal node carries `States::MODAL`, traversal stays inside that
-  modal subtree and the nodes it owns.
+  and inaccessible nodes. `Widget::focus_stops` lets one widget expose ordered stops, such as a
+  table header row before its body. Each stop publishes a node with `States::FOCUSABLE`, and
+  `focus_stops` must return only identifiers that the widget itself publishes in `build_a11y`. When
+  a modal node carries `States::MODAL`, traversal stays inside that modal subtree and the nodes it
+  owns.
 - The focused widget receives keyboard, text, IME and window focus events first, and unhandled
   events bubble up its ancestor chain with each widget's window origin. `Escape` always runs
   deepest-first, so inner overlays close before outer dialogs. A widget therefore consumes
@@ -107,17 +117,19 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 
 ## Accessibility
 
-`access.rs` and its private submodules (`access_id.rs`, `access_role.rs`, `access_meta.rs`,
-`access_state.rs`, `access_action.rs`, `access_text.rs`, `access_tree.rs`, `access_validate.rs`,
-`access_relations.rs`, `access_diff.rs`, `access_diff_text.rs`, `access_json.rs`,
-`access_json_event.rs` and `json_writer.rs`) implement the schema from section 2 of
-[../design/wallet-accessibility.md](../design/wallet-accessibility.md).
+`access.rs` and its private submodules (`access_id.rs`, `access_released.rs`, `access_role.rs`,
+`access_meta.rs`, `access_state.rs`, `access_action.rs`, `access_text.rs`, `access_tree.rs`,
+`access_validate.rs`, `access_relations.rs`, `access_diff.rs`, `access_diff_text.rs`,
+`access_json.rs`, `access_json_event.rs` and `json_writer.rs`) implement the schema from section 2
+of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
-  stable `NodeId` values starting at `1`. When a node leaves the tree, `App` emits
+  stable `NodeId` values starting at `1`. Kinds and names that start with `ofw-ui:` belong to the
+  toolkit, and no application key uses that prefix. When a node leaves the tree, `App` emits
   `A11yEvent::Destroyed` and reserves the retired identifier until `App::release_destroyed_a11y`
-  confirms bridge cleanup. Once released, returning the same key reclaims the same `NodeId`, while
-  reappearing cached widgets before release receive a fresh alias so retired numbers are never
+  confirms bridge cleanup. Once released, a returning widget key or one of the 4096 newest released
+  model keys reclaims the same `NodeId`. An older forgotten model key gets a fresh id. Cached
+  widgets that reappear before release receive a fresh alias, so retired numbers are never
   published again. `NodeId::next` allocates monotonic dynamic IDs from a separate high range so
   dynamic IDs never collide with persistent map IDs. `App::id_for_key`, `EventCx::id_for_key`,
   `App::set_root` and `App::update_root` keep widget rebuilds synchronized with the identifier map.
@@ -156,14 +168,21 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   for the event, so each announcement is spoken once. Opening or closing a modal changes the
   inaccessible state of every background node, and the bridge may post one layout change for
   that whole batch of `StateChanged` events.
-- **Limits.** `NodeIdMap` remembers each released key until it returns, so model keys come from
-  durable records and memory grows with their number. A cached widget that holds its id keeps its
-  key across one alias. If the bridge releases two generations of the key before the widget
-  returns, or the widget replaces a newer widget that holds the key, the widget publishes under
-  its own id and a rebuild through the key makes a new node. A key both rebuilt through
-  `id_for_key` and held by such a cached widget leaves one small record per alias behind.
-  Keyboard handlers get their window origin from their accessibility node. A widget without one
-  gets the window origin, so it doesn't place a menu it opens from a key.
+- **Limits.** `NodeIdMap` keeps at most the 4096 newest released records of keys rooted in
+  `A11yKey::model` and drops older ones. Scrolling through large models bounds memory, and retired
+  ids are never reused. A model key that returns after its record was dropped gets a fresh id. A
+  record of a key rooted in `A11yKey::widget` stays until its key or its widget returns, so a
+  hidden retained widget gets its key back. Widget keys come from a fixed set of names in code. A
+  key built from data, such as one per record, uses `A11yKey::model`. A cached widget that holds
+  its id keeps its key across one alias. If the bridge releases two generations of the key before
+  the widget returns, or the widget replaces a newer widget that holds the key, the widget
+  publishes under its own id and a rebuild through the key makes a new node. A model key both
+  rebuilt through `id_for_key` and held by such a cached widget leaves one small record per alias
+  behind. The 4096-record cap bounds these records. A widget key keeps at most one such record.
+  When `id_for_key` gives the widget key a new or reclaimed id, the record goes, and the older
+  cached widget then publishes under its own id. Keyboard handlers get their window origin from
+  their accessibility node. A widget without one gets the window origin, so it doesn't place a menu
+  it opens from a key.
 - **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
   It drops the nodes below the field, the nodes the field owns, and the nodes below or owned by
   those. It also clears the field's `owns` and `active_descendant`, but keeps links such as
@@ -182,14 +201,18 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   unsupported actions, rejects text writes on read-only nodes while keeping caret and selection
   navigation available, and routes valid actions into `Widget::perform_a11y`. Whatever the widget
   answers, `App` drains its queues and publishes the state it changed. A rejected value can
-  therefore still mark a field invalid and announce the reason.
+  therefore still mark a field invalid and announce the reason. A platform bridge discovers
+  `A11yAction::ScrollToRow` on any `Role::Table` node whose `actions.scroll_to` flag is true, with
+  the logical row count in `table_info.rows`. `ScrollToRow` stays index-based because accessibility
+  protocols address rows by index, and the table checks bounds when the action arrives.
 
 ## Rendering
 
 `render.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`) and
-`PaintCx`. `app.rs`, `app_publish.rs`, `app_a11y.rs`, `app_secure.rs`, `app_dispatch.rs` and
-`viewport.rs` implement `App`, the retained-mode core that owns the root widget, viewport size,
-display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
+`PaintCx`. `app.rs`, `app_capture.rs`, `app_publish.rs`, `app_a11y.rs`, `app_secure.rs`,
+`app_dispatch.rs` and `viewport.rs` implement `App`, the retained-mode core that owns the root
+widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and published
+`A11ySnapshot`.
 
 - `App::resize` clamps oversized logical bounds to the rasterizer's pixel limits, updates logical
   bounds and reallocates the pixel buffer at `size * scale`, then re-lays out the widget tree and
@@ -197,7 +220,104 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `App::render` clears the canvas, paints the widget tree and draws the active focus indicator on
   top of the frame.
 - `App::set_root` and `App::update_root` lay out and publish the rebuilt tree, and return the
-  effects its widgets queued. `App::handle` and `App::perform_a11y` return effects the same way.
+  effects its widgets queued. `App::handle`, `App::perform_a11y` and `App::set_focus` return
+  effects the same way.
+
+## Widgets
+
+`widgets/table.rs` and its private submodules (`model.rs`, `selection.rs`, `selection_range.rs`,
+`selection_scan.rs`, `scroll.rs`, `paint.rs`, `paint_marks.rs`, `input.rs`, `nav.rs`, `a11y.rs`,
+`a11y_rows.rs` and `a11y_actions.rs`) implement `Table` over `TableModel`.
+
+- **Model and selection.** `TableModel::row_key` returns a unique durable `u64` key per row,
+  `TableModel::row_for_key` maps a key back to its current row and `TableModel::revision` returns a
+  version number that changes whenever the model's rows, their order, their keys or their cell text
+  change. Each key names one record for the table's life, and reusing an earlier key for a new
+  record transfers selection to the new record. Toggling a row deselects the row only when its key
+  is selected on that row. Otherwise the toggle moves the key's selection to the row. `Table`
+  caches its last reconciled revision together with live selected keys, row indices, up to 64
+  selected accessibility proxy rows in row order and active and anchor references. When the
+  revision changes, the next event, layout, publish or selection query reconciles once. It prunes
+  removed keys before a later reinsertion can match them again. Reconciling checks each stored row
+  first. With up to 64 selected keys, it then makes up to 66 `row_for_key` calls, which include the
+  anchor and the active row. Above 64 selected keys, one model scan finds the selected keys, the
+  anchor and the active row. When the active key disappears, the active row stays at the same
+  clamped index so the focus mark shows the new row before any `Enter`. When the revision stays
+  unchanged, `Table::selected` and `Table::selected_keys` run in O(selected) time with no model
+  lookups, and publishing uses the cached proxy rows without calling `row_for_key`. Shift+arrow and
+  Shift+click range extension adds or removes only the rows between the old and new range ends,
+  costing O(rows changed) per event. After a Cmd+Shift-click that leaves only the range selected,
+  the next Shift move keeps that cost. The first Shift move after a revision change rebuilds the
+  range once. `Cmd+A` costs O(rows) once per user action, and a revision change with more than 64
+  selected keys costs one model scan. Models hold finite in-memory collections bounded by the
+  wallet's parser limits. A `usize::MAX`-row model is supported for scrolling and painting only.
+- **Layout and painting.** `Table` paints a sticky header row with a sort arrow and only the body
+  rows inside the viewport clip. Header titles, cells and status text pass through `display_safe`
+  and `ellipsize` inside device-pixel clips, with a 512-character paint cap. Scroll position stays
+  exact as a row index plus an `f64` sub-row offset, so million-row tables avoid rounding rows
+  under the header and `usize::MAX` rows still paint at `End`. Layout keeps the user's wheel
+  scroll unless the sort changed (scrolling the active row into view), the row height or table
+  size changed (keeping the top visible row at the top, or keeping the active row in view when
+  the active row was visible before the change) or the model revision changed while the active row
+  was visible. Keyboard moves, clicks and accessibility actions still scroll their target row into
+  view. When the body is shorter than one row, scrolling aligns the row top with the body top
+  without flipping on repeat calls. Focused headers and active rows draw an inset navy and white
+  focus mark, even when unselected. When the body holds focus while the active row is off-screen,
+  the focus mark paints around the whole body. When the active header is clipped past the table's
+  right edge, the table paints its focus mark at the table's right edge. The table never records a
+  zero focus rectangle without painting a mark. Selected rows draw a glacier fill, a 2-point navy
+  border and a navy check mark.
+- **Sorting and resizing.** Clicking a sortable header toggles ascending and descending order.
+  Dragging or keyboard-resizing a column clamps its width between `MIN_COLUMN_WIDTH` (16 points)
+  and `MAX_COLUMN_WIDTH` (4096 points), shrinking later columns last-first toward their minimum
+  widths and, when those minimums exceed the table width, down to `MIN_COLUMN_WIDTH`. Layout
+  shrinks excess column widths the same way. A resized column keeps its configured minimum only
+  when that minimum and the later columns' minimums fit right of its left edge. Otherwise the
+  column and the space kept for later columns use `MIN_COLUMN_WIDTH`. When that clamp would narrow
+  a growing column or widen a shrinking one, the column keeps its width. A zero or non-finite
+  request, such as a drag that has not moved sideways yet, also keeps every width. Every edge stays
+  inside the table after any resize while the columns' `MIN_COLUMN_WIDTH` floors fit. When even the
+  floors exceed the table width, the last columns clip at the right edge while keyboard navigation
+  and `Option+Left` or `Option+Right` still reach and resize every column. Column offsets accumulate
+  in `f64`, so extreme widths stay finite. A drag ends on release or whenever `App` drops the
+  pointer capture, a table holding a capture without an active drag releases the capture on its next
+  pointer event and hover moves set the desired header cursor on each move while `App` deduplicates
+  and resets the cursor on leave.
+- **Keyboard and scroll.** The header row is a `Tab` stop before the body, and `Table::with_id`
+  derives the header row identifier from the table identifier so rebuilds with the same identifier
+  keep header focus. `focus_stops` leaves out the body when the body height is zero and leaves out
+  both stops when the table's size is empty. `Left` and `Right` move
+  between headers, `Enter` and `Space` sort, and `Option+Left` and `Option+Right` resize by
+  `KEYBOARD_RESIZE_STEP` (16 points). Task 6 adds the numeric width dialog. In the body, arrow
+  keys, `PageUp`, saturating `PageDown`, `Home` and `End` move or extend the selection. `Enter`
+  activates the active row, and `Menu` or `Shift+F10` opens the context menu. Wheel scroll returns
+  `Handled::No` when the scroll offset stays unchanged, so an enclosing scroller receives the event.
+  While a status message or empty-table message hides the body rows, body keys, body clicks,
+  right-clicks, body scroll and row accessibility actions do nothing and return `Handled::No` or
+  `Unsupported`, while header sorting and resizing stay active.
+- **Accessibility.** `Table::build_a11y` sanitizes the table name and publishes logical counts,
+  table and header sort directions, `Cell` header links, `SetInfo`, `active_descendant` and durable
+  row ids. A model with duplicate keys breaks the `row_key` contract. The table then publishes one
+  row per key (active, then visible, then selected, then margin), so screen readers reach only that
+  row. Every snapshot still validates. Each row target remembers its published index and its key. It
+  uses that row while the key still matches, and otherwise falls back to `row_for_key`. Header,
+  status and row keys are model keys built from the table id, and their kinds start with `ofw-ui:`.
+  The released-record cap covers tables rebuilt with new ids. Data rows avoid cell-joined names.
+  Visible rows and the active row carry full `display_safe` cell values capped at 64 KiB bytes with
+  no spare capacity, off-screen selected proxy rows carry the painted form capped at 512 characters
+  and unselected off-screen margin rows stay leaf proxies. Sanitized cell values cache by row index,
+  row key, column and detail level for the current revision, so duplicate keys never share text and
+  an unchanged publish skips re-sanitizing cells. `Table::status` or `"No rows"` for an empty model
+  publishes a named status row. When the table's size is empty or its body height is zero, the table
+  publishes only its root and header row. Data rows and the status row stay out of the snapshot. The
+  root then offers no `ScrollTo`. Root `ScrollTo`, root `ScrollToRow` and every row action return
+  `Unsupported`, even before the next publish. A table of zero size also shows no header, so its
+  headers offer and run no `Press`, `Increment` or `Decrement`. `Table::perform_a11y` handles
+  `ScrollTo` (scrolling the active row into view) and `ScrollToRow` (moving active and anchor to
+  that row) on the table, `Press`, `Increment` and `Decrement` on headers, and `Select`, `Toggle`,
+  `ScrollTo`, `Press` and `ShowMenu` on rows. Row `ScrollTo` moves active and anchor without
+  changing selection, `Press` makes the row active before calling `on_activate` and `ShowMenu`
+  selects an unselected row and makes the target row active, mirroring pointer right-click.
 
 ## Tests
 
@@ -225,6 +345,19 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   rebuilt trees. Unit tests in `viewport.rs` and `access_id_tests.rs` cover viewport clamping and
   the released-key bookkeeping.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
-- `tests/pointer_capture.rs` covers how a capture ends, at the release of its own button or the
-  held button of a drag, at an explicit release, when the window loses focus or when a resize
-  drops its widget.
+- `tests/pointer_capture.rs` and `tests/cursor_reset.rs` cover how a capture ends, at the release
+  of its own button or the held button of a drag, at an explicit release, when the window loses
+  focus or when a resize drops its widget, together with cursor resets after `set_focus`, release
+  outside a capturing widget and hover exit onto a sibling.
+- `tests/table.rs`, `tests/table_selection.rs`, `tests/table_revision.rs`, `tests/table_visual.rs`,
+  `tests/table_focus.rs`, `tests/table_resize.rs`, `tests/table_resize_bounds.rs` and
+  `tests/table_resize_requests.rs` cover 10,000-row virtualization, hostile text isolation,
+  key-based selection, revision-cached O(1) reconciliation, active-row visibility, focus and check
+  marks, empty-size focus stops, persistent header focus, bounded column shrinking and cancelable
+  resizing. `tests/table_keyboard.rs`, `tests/table_a11y.rs`, `tests/table_a11y_actions.rs`,
+  `tests/table_a11y_budget.rs`, `tests/table_status.rs`, `tests/table_scroll.rs`,
+  `tests/table_scroll_keep.rs` and `tests/table_hidden.rs` cover header Tab navigation, keyboard
+  sorting and resizing, `ScrollToRow`, row and root accessibility actions, accessibility publish
+  byte budgets and cell caching, row toggling, status rows and status command disabling, actions
+  refused while the table is hidden, saturating `PageDown`, wheel-scroll preservation, `f64`
+  precision at extreme row counts and scroll bubbling.

@@ -58,6 +58,10 @@ fn events_actions_and_values_without_text_print_their_fields() {
         format!("{:?}", A11yAction::SetSelection(1, 3)),
         "SetSelection(1, 3)"
     );
+    assert_eq!(
+        format!("{:?}", A11yAction::ScrollToRow(5_000)),
+        "ScrollToRow(5000)"
+    );
     assert_eq!(format!("{:?}", A11yAction::Press), "Press");
     let amount = A11yValue::int(1_000, "1,000 sats");
     assert_eq!(
