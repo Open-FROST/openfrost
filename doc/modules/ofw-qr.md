@@ -112,9 +112,9 @@ versions 1 (`21x21`) through 40 (`177x177`) and all four error-correction levels
 - **Error correction (`gf.rs`, `rs.rs`, `interleave.rs`, `tables.rs`).** Field arithmetic runs over
   GF(256) with primitive polynomial `0x11D` using compile-time log and doubled antilog tables.
   `tables.rs` holds ISO/IEC 18004:2015 Table 9 block splits and Annex E Table E.1 alignment
-  coordinates. `interleave` splits data into short and long blocks, computes systematic
-  Reed-Solomon parity with roots `alpha^0` through `alpha^(ec_count - 1)` and interleaves data then
-  parity bytes.
+  coordinates. `interleave` splits data into short and long blocks and computes systematic
+  Reed-Solomon parity with roots `alpha^0` through `alpha^(ec_count - 1)`. It then interleaves data
+  bytes before parity bytes.
 - **Matrix and masking (`matrix.rs`, `format.rs`, `mask.rs`).** `Matrix::new` places the three 7x7
   finder patterns with separators, alignment patterns (versions 2 through 40) and timing patterns
   on row 6 and column 6. It also places the dark module at `(8, size - 8)` and reserves format
@@ -123,7 +123,7 @@ versions 1 (`21x21`) through 40 (`177x177`) and all four error-correction levels
   `pick_best_mask` tries all 8 masks (ISO/IEC 18004 Table 10) and writes both 15-bit BCH(15, 5)
   format copies (generator `0x537`, mask `0x5412`). It scores ISO/IEC 18004:2015 section 7.8.3
   penalties (`N1=3`, `N2=3`, `N3=40`, `N4=10`). Rule 3 treats modules outside the symbol as light
-  to reflect the quiet zone and counts each `1011101` core bordered by four light modules on either
+  to reflect the quiet zone. It counts each `1011101` core bordered by four light modules on either
   side once. It picks the lowest score and breaks ties toward the lower mask index.
 - **Output and refusals (`mod.rs`).** `QrCode` omits the quiet zone and exports `QUIET_ZONE = 4`
   for the renderer. `QrCode::is_dark` returns `false` outside the symbol, and `Debug` prints only
@@ -142,8 +142,9 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    (2,073,600) total pixels stay borrowed without copying. Larger frames box-average down by the
    smallest integer step that fits both limits.
 3. **Binarizing (`binarize.rs`).** An integer summed-area table (`u32`, max sum `528,768,000`)
-   computes a local mean over half-width `(min(width, height) / 16).clamp(4, 120)`. A pixel is dark
-   when `px < min(mean * 86 / 100, mean.saturating_sub(8))`. Flat frames produce zero dark pixels.
+   computes each local mean. The window half-width is `(min(width, height) / 16).clamp(4, 120)`. A
+   pixel is dark when `px < min(mean * 86 / 100, mean.saturating_sub(8))`. Flat frames produce zero
+   dark pixels.
 4. **Finder search (`finder.rs`, `finder_store.rs`).** Every row scans for 1:1:3:1:1 runs spanning
    at least 7 pixels. Hits cross-check vertically and horizontally under a per-pass budget of
    `max(width * height * 2, 4,096)` pixels. Once the average H/V span reaches 14 pixels, hits also
@@ -151,18 +152,18 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    x-bucketed band and retire once scan rows pass below each centre. The store keeps up to 256
    strongest candidates by replacing weaker entries once full.
 5. **Triples and version (`triples.rs`).** The reader keeps the top 48 candidates seen at least
-   twice, breaking equal-strength ties by Chebyshev distance `max(x, y)` so top and bottom-left
+   twice. Equal-strength ties break by Chebyshev distance `max(x, y)` so top and bottom-left
    corners stay grouped. It filters compatible pairs, tests triples and keeps the best 48
-   near-right triples. It refuses module-size ratios above `1.5`, leg ratios above `1.5`,
-   `|cos(angle)| > 0.45`, cross-product area below `1e-6` and dimension estimates outside
-   `17.0..=185.0`. It orders top-left, top-right and bottom-left corners and estimates projective
-   module size along each leg. Decoding tries at most 24 triples per pass and removes a decoded
-   triple's three finders from the pool so consumed corners never block later codes. Each estimate
-   snaps to `4v + 17` (`v` in `1..=40`). When the float estimate sits over `0.2` from an integer,
-   the reader also checks the neighbor version.
+   near-right triples. It refuses module-size or leg ratios above `1.5` and `|cos(angle)| > 0.45`.
+   It also refuses cross-product area below `1e-6` and dimension estimates outside `17.0..=185.0`.
+   It orders top-left, top-right and bottom-left corners and estimates projective module size along
+   each leg. Decoding tries at most 24 triples per pass and removes a decoded triple's three
+   finders from the pool so consumed corners never block later codes. Each estimate snaps to
+   `4v + 17` (`v` in `1..=40`). When the float estimate sits over `0.2` from an integer, the reader
+   also checks the neighbor version.
 6. **Alignment and sampling (`align.rs`, `perspective.rs`, `mod.rs`).** For versions 2 through 40,
-   the reader searches windows around the predicted bottom-right alignment at radii `3`, `7` and
-   `14` modules, clamped to `4..=128` pixels. Alignment hits pass 1:1:1 bordered run checks, V/H
+   the reader searches around the predicted bottom-right alignment at radii `3`, `7` and `14`
+   modules. Each window radius clamps to `4..=128` pixels. Alignment hits pass 1:1:1 bordered run checks, V/H
    cross-checks and a 5x5 grid-axis template check matching at least 20 of 25 modules.
    `Perspective::quad_to_quad` builds one 3x3 `f64` homography and falls back to a parallelogram
    corner when alignment misses or fails. It refuses singular (`|det| < 1e-12`) or non-finite
@@ -245,10 +246,10 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   edges, `min_version` pinning, out-of-bounds `is_dark` and redacted `Debug`. Vectors come from
   ZXing `EncoderTestCase` (commit `f9e9b43b48aeccadda7be770bacba2a9e2d247ca`),
   `kennytm/qrcode-rust` (commit `6f45f7ed65a8be7bd8fd78f4d4a4db75cb0e0bac`) and ISO/IEC 18004:2015
-  Annex I, Annex C, Annex D and Table 7. For `"01234567"` at version 1-M, section 7.8.3 with
-  quiet-zone rule 3 gives mask 2 penalty 1,037 and mask 0 penalty 1,057, so the encoder reproduces
-  Annex I's mask 2 directly. The two ZXing `f9e9b43` mask-0 vectors first check both Annex C format
-  copies for the selected mask (`0x0762` for H mask 4, `0x5E7C` for M mask 2). They then re-mask
+  Annex I, Annex C, Annex D and Table 7. For `"01234567"` at version 1-M, quiet-zone rule 3 gives
+  mask 2 penalty 1,037 and mask 0 penalty 1,057. The encoder therefore reproduces Annex I's mask 2
+  directly. The two ZXing `f9e9b43` mask-0 vectors first verify both Annex C format copies for the
+  chosen mask. Those words are `0x0762` for H mask 4 and `0x5E7C` for M mask 2. They then re-mask
   only the data modules to mask 0 because that ZXing revision treats out-of-bounds rule-3 checks as
   non-light.
 - **UR integration tests (`tests/ur_*.rs`, `tests/common_ur/mod.rs`).** These tests run round trips
@@ -264,9 +265,9 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   4K downsampling, flat and gradient binarizing and the cross-check budget on hostile striped
   frames. Integration suites test scales 1 through 8, 900-character UR codes, non-tight strides,
   1080p and 4K frames and version 40 at scale 2. They also test noise with pixel flips, low
-  contrast, gradients, 3x3 blur, rotations, mild keystone, mirroring, blank frames, decoy floods,
-  zero-heavy mask-0 look-alike payloads, multi-code horizontal rows, duplicate-symbol deduplication
-  and the exact 4-payload cap.
+  contrast, gradients, 3x3 blur, rotations, fractional-scale rotated renders, mild keystone and
+  mirroring. Refusal and starvation suites test blank frames, decoy floods, zero-heavy look-alikes,
+  multi-code rows, deduplication, hostile v40 decoys and the 4-payload cap.
 - **End-to-end tests (`tests/end_to_end.rs`).** These tests encode 5,000-byte `ur:frost-envelope`
   (fragment cap 200) and `ur:crypto-psbt` (fragment cap 400) payloads as level-L QR animations with
   one `min_version`. They render each frame at scale 3 with deterministic noise, drop every fourth
@@ -289,9 +290,9 @@ stays out of `wallet/Cargo.lock`.
   payload and type.
 - **`qr_scan` (`wallet-tools/fuzz/fuzz_targets/qr_scan.rs`).** The first byte picks one of three
   modes (`mode % 3`). Mode 0 builds grayscale frames up to `MAX_FRAME_SIDE` (4,096) pixels a side.
-  Most raw inputs derive valid strides so inputs reach both downsampling and QR-sized frames, while
-  one eighth pass raw input dimensions and stride to keep `Frame::new` refusals reachable. Mode 0
-  calls `scan::read` and checks payload count and 7,089-byte bounds. Mode 1 encodes fuzz bytes at a
+  Most raw inputs derive valid strides to reach both downsampling and QR-sized frames. One eighth
+  pass raw input dimensions and stride so `Frame::new` refusals stay reachable. Mode 0 calls
+  `scan::read` and checks payload count and 7,089-byte bounds. Mode 1 encodes fuzz bytes at a
   chosen error-correction level, renders at scale 2, calls `scan::read` and asserts an exact
   round-trip. Mode 2 encodes fuzz bytes at a chosen level, flips up to 64 modules across the symbol
   and renders at scale 2. It checks payload count and 7,089-byte bounds, and asserts an exact

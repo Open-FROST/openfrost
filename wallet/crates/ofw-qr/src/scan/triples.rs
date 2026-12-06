@@ -164,8 +164,8 @@ fn rank_candidates(candidates: &[FinderCandidate]) -> Vec<FinderCandidate> {
     best
 }
 
-/// Filters the top 48 candidates seen at least twice and returns the best 48 near-right triples
-/// along with the pool length for tracking decoded finder indices.
+/// Filters the top 48 candidates seen at least twice and returns the best 48 near-right triples.
+/// Also returns the pool length so callers can track decoded finder indices.
 pub(crate) fn select_triples(candidates: &[FinderCandidate]) -> (usize, Vec<FinderTriple>) {
     let best = rank_candidates(candidates);
     let mut triples = Vec::new();
@@ -194,8 +194,8 @@ pub(crate) fn select_triples(candidates: &[FinderCandidate]) -> (usize, Vec<Find
     (best.len(), triples)
 }
 
-/// Snaps `triple.dim_est` to valid `4v + 17` QR dimensions (`v` in `1..=40`), adding the second
-/// closest version when the estimate sits close to a midpoint.
+/// Snaps `triple.dim_est` to valid `4v + 17` QR dimensions (`v` in `1..=40`). Adds the second
+/// closest version when the estimate sits near a midpoint.
 pub(crate) fn candidate_versions(triple: &FinderTriple) -> Vec<u8> {
     let v_float = (triple.dim_est - 17.0) / 4.0;
     if !v_float.is_finite() {

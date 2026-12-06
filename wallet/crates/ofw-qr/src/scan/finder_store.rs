@@ -14,8 +14,8 @@ const EMPTY_SLOT: u16 = u16::MAX;
 
 /// Compares two finder candidates from strongest to weakest.
 ///
-/// Ties break by Chebyshev distance `max(x, y)` so the three corners of an upright or rotated
-/// symbol stay grouped together rather than letting top corners crowd out bottom-left corners.
+/// Ties break by Chebyshev distance `max(x, y)` so all three corners of an upright or rotated
+/// symbol stay grouped. Top corners then cannot crowd out bottom-left corners.
 pub(crate) fn compare_candidates(a: &FinderCandidate, b: &FinderCandidate) -> Ordering {
     b.count
         .cmp(&a.count)
@@ -45,8 +45,8 @@ fn is_stale(cand: &FinderCandidate, current_y: usize) -> bool {
     current_y as f64 > cand.y + cand.mod_y * 3.0 + 4.0
 }
 
-/// Accumulates finder hits row by row in an x-bucketed active band and retires finished finders
-/// into a bounded store that evicts the weakest candidate when full.
+/// Accumulates finder hits row by row in an x-bucketed active band. Finished finders retire into
+/// a bounded store that evicts the weakest candidate when full.
 pub(crate) struct FinderStore {
     bucket_count: usize,
     heads: Vec<u16>,
