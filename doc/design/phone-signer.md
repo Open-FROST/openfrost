@@ -59,9 +59,9 @@ shares on one phone do not provide independent protection.
 - A planned iOS bridge exposes the same core through a narrow C interface. Swift draws native
   screens, while custom input and drawing keep secrets out of ordinary text fields and strings.
   The system camera API supplies frames to the shared decoder.
-- A planned `signer-qr` crate will hold phase 8c's UR codec and QR decoder, moved from
-  `signer-laptop` with their size limits and fuzz targets. Both apps use the same codec and test
-  vectors.
+- `ofw-qr` in the wallet workspace holds the UR codec, QR encoder and QR reader. OpenFROST wrote
+  the crate from scratch under the wallet's dependency rule, using phase 8c's limits and tests as
+  the model. Both apps and the wallet share the crate, its fuzz targets and its test vectors.
 
 Pairing, keygen, backups, restore and nonce top-ups use phase 8b's offline envelope, carried by
 animated `ur:frost-envelope` QR codes. Pairing uses the envelope's Hello and signer name. Envelope
@@ -283,9 +283,11 @@ these apps is in a release yet.
    shell, the hardware checks and the Strong and Standard paths. Add sealing, the secure keypad and
    lifecycle wiping. Rust tests and bridge tests run on the host. Emulator tests cover refusal and
    emulated paths, and physical phones verify hardware authentication and assurance.
-2. **QR.** Extract phase 8c into `signer-qr`. Add CameraX input and animated display. Test against
-   the core's coordinator. Tests cover oversized input, dropped and reordered frames, wrong
-   requests, stale replies and allocation limits. Fuzz the envelope and QR decoders.
+2. **QR.** Link `ofw-qr` from the wallet workspace. OpenFROST wrote `ofw-qr` from scratch under
+   the wallet's dependency rule, using phase 8c's limits and tests as the model. Add CameraX input
+   and animated display. Test against the core's coordinator. Tests cover oversized input, dropped
+   and reordered frames, wrong requests, stale replies and allocation limits. Fuzz the envelope and
+   QR decoders.
 3. **Android flows.** Complete keygen, signing, backup and restore against a scripted coordinator.
    Then complete the flows against OpenFROST Wallet as the wallet's envelope and PSBT support
    lands. Test TalkBack, large text, background and lock events, erase, crash recovery and nonce

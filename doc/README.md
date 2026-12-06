@@ -99,6 +99,8 @@ These docs are for developers who work on this repository's code.
   and lays out text, and gives the bundled font's source.
 - [modules/ofw-http.md](modules/ofw-http.md) describes the HTTP client and how it keeps Basic auth
   credentials out of plain strings.
+- [modules/ofw-qr.md](modules/ofw-qr.md) describes the shared UR codec, QR encoder and camera-frame
+  QR reader with their limits and fuzz targets.
 - [modules/ofw-secret.md](modules/ofw-secret.md) describes the wallet's buffer for secrets and its
   limits.
 - [modules/ofw-ui.md](modules/ofw-ui.md) describes the wallet's headless widget core, layout,

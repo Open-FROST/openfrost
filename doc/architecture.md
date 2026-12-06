@@ -14,8 +14,9 @@ The root workspace holds the signer crates.
 | `signer-laptop` | library and binary | It is the parked laptop signer, in a window, over a serial cable. |
 
 Each signer's binary is a thin `main.rs` over its library, so the tests can reach every part. The
-phone apps will add `signer-mobile`, their shared Rust core, a shared QR crate named `signer-qr`,
-and bridges for Android and iOS. These crates don't exist yet.
+phone apps will add `signer-mobile`, their shared Rust core, and bridges for Android and iOS.
+Those phone crates don't exist yet. They will take the shared QR crate, `ofw-qr`, by path from the
+wallet workspace.
 
 ## Flow
 
@@ -76,6 +77,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-raster` | It draws rectangles, paths and coverage masks into a pixel buffer on the CPU. |
 | `ofw-font` | It reads the bundled TrueType font, draws glyphs and lays out text. |
 | `ofw-ui` | It is the headless retained-mode core of the GUI toolkit, above `ofw-raster` and `ofw-font`. |
+| `ofw-qr` | It encodes and decodes UR codes with fountain parts, encodes QR codes and reads QR codes from grayscale camera frames. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
   so each byte string has one text. `encode_into` writes base64 into a caller's writer and passes
@@ -114,12 +116,18 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   and pointer events, tracks focus and draws focus rings. It holds the accessible light theme. It
   publishes an immutable snapshot of the accessibility tree for screen readers and golden JSON
   tests.
+- **QR.** `ofw-qr` encodes and decodes single-part and fountain-coded UR codes for
+  `ur:frost-envelope`, `ur:psbt` and `ur:crypto-psbt`. It encodes QR Code Model 2 symbols for
+  `ofw-raster` to draw and reads QR codes from borrowed grayscale camera frames within fixed caps.
+  It takes SHA-256 from RustCrypto's `sha2` for the deterministic fountain part chooser and forbids
+  unsafe code.
 
 `wallet/supply-chain/` records an audit, a trusted publisher or an exemption for each vendored
 crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-font.md) and
 [modules/ofw-ui.md](modules/ofw-ui.md) describe the font crate and the UI core.
-[modules/ofw-http.md](modules/ofw-http.md) and [modules/ofw-secret.md](modules/ofw-secret.md)
-describe the HTTP client and the secret buffer.
+[modules/ofw-http.md](modules/ofw-http.md), [modules/ofw-qr.md](modules/ofw-qr.md) and
+[modules/ofw-secret.md](modules/ofw-secret.md) describe the HTTP client, the QR and UR crate and
+the secret buffer.
 
 The wallet's fuzz targets live in a separate workspace in `wallet-tools/fuzz/`. That workspace
 keeps `libfuzzer-sys` in its own `Cargo.lock`, so fuzz dependencies never enter

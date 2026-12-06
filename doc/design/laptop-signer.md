@@ -618,7 +618,7 @@ monitor. They also use the FTDI cable on Linux and macOS with the app from the p
 | --- | --- | --- |
 | 8a | It built the laptop window, setup, unlock and serial cable. | It is merged and the laptop is now parked. The project no longer plans the adapter test. |
 | 8b | It defines the offline envelope, encoding, vectors and core exchange driver. | It continues as the protocol between OpenFROST Wallet and phone signers. Laptop file support is parked. |
-| 8c | It defines the bounded UR codec, QR encoding and decoding, and fuzzing. | The codec moves into the shared `signer-qr` crate for both phone apps. Laptop camera work is parked. |
+| 8c | It defines the bounded UR codec, QR encoding and decoding, and fuzzing. | The codec moves into `ofw-qr`, the shared crate for the wallet and both phone apps. Laptop camera work is parked. |
 | 8d | It proposed offline support in the Frostsnap app upstream. | It is dropped. The project plans no upstream Frostsnap changes. |
 | 8e | It proposed a hands-on signer test with a Frostsnap device on signet. | It is dropped. |
 | 8f | It proposed Windows support and packaging for the laptop signer. | It is dropped. |
