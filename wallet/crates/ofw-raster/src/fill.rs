@@ -12,6 +12,13 @@ use crate::target::{Spot, Target};
 /// This is tan(22.5°), which places the control point of a 45° arc drawn as one quadratic curve.
 const TAN_PI_8: f64 = SQRT_2 - 1.0;
 
+#[cfg(test)]
+std::thread_local! {
+    /// This counts rows entered by `fill_frame` on the current thread so unit tests see whether an
+    /// empty area returns before the row loop.
+    static FRAME_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// `fill_rect` fills `rect`, with the edge pixels covered in part blended in part.
 /// Its edges are computed in `f64` before clipping or measuring coverage.
 pub fn fill_rect(target: &mut impl Target, rect: Rect, color: Color) {
@@ -126,7 +133,12 @@ fn fill_frame(target: &mut impl Target, outer: Rect, width: f64, color: Color) {
     }
     let [left, top, right, bottom] = outer.edges();
     let area = target.clip().around(left, top, right, bottom);
+    if area.is_empty() {
+        return;
+    }
     for y in area.y0..area.y1 {
+        #[cfg(test)]
+        FRAME_ROWS.with(|rows| rows.set(rows.get() + 1));
         let (outer_y, inner_y) = (
             overlap(y, top, bottom),
             overlap(y, top + width, bottom - width),
@@ -272,5 +284,26 @@ mod tests {
             draw_mask(&mut probe, &mask, 0, 0, color);
             assert_eq!(probe.visits(), 0);
         }
+    }
+
+    #[test]
+    fn a_horizontally_empty_frame_area_walks_no_rows() {
+        let mut canvas = Canvas::new(8, 16).unwrap();
+        let ink = Color::hex(0x102F3B);
+
+        FRAME_ROWS.with(|rows| rows.set(0));
+        fill_rect(&mut canvas, Rect::new(0.0, 0.0, 2.0, 4.0), ink);
+        assert_eq!(FRAME_ROWS.with(std::cell::Cell::get), 4);
+
+        canvas.push_clip(Rect::new(0.0, 0.0, 2.0, 16.0));
+        FRAME_ROWS.with(|rows| rows.set(0));
+        fill_rect(&mut canvas, Rect::new(4.0, 0.0, 2.0, 16.0), ink);
+        stroke_rect(&mut canvas, Rect::new(4.0, 0.0, 2.0, 16.0), 1.0, ink);
+        assert_eq!(FRAME_ROWS.with(std::cell::Cell::get), 0);
+
+        canvas.push_clip(Rect::new(4.0, 0.0, 2.0, 16.0));
+        FRAME_ROWS.with(|rows| rows.set(0));
+        fill_rect(&mut canvas, Rect::new(0.0, 0.0, 8.0, 16.0), ink);
+        assert_eq!(FRAME_ROWS.with(std::cell::Cell::get), 0);
     }
 }
