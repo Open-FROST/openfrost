@@ -1,9 +1,11 @@
 //! This fuzz target feeds arbitrary bytes as server frames after a valid handshake through
-//! `ofw_ws::WebSocket`. The first five input bytes choose the limits, small enough for the fuzzer
-//! to reach: one byte for `max_frames`, then two little-endian bytes each for `max_frame` and
-//! `max_message`. The target reads messages until an error. It checks that reading never panics,
-//! stops reading once its input ends, keeps every message within the limits, and never takes
-//! more than `max_frames` frames in one read.
+//! `ofw_ws::WebSocket`, once with the default limits and once with limits that the first five
+//! input bytes choose. The chosen limits are small enough for the fuzzer to reach: one byte for
+//! `max_frames`, then two little-endian bytes each for `max_frame` and `max_message`. The default
+//! limits reach what the small ones can't: a frame with a 64-bit length, a payload read in more
+//! than one step, and the default cap of 1024 frames in one read. Each run reads messages until
+//! an error. It checks that reading never panics, stops reading once its input ends, keeps every
+//! message within the limits, and never takes more than `max_frames` frames in one read.
 
 #![no_main]
 #![forbid(unsafe_code)]
@@ -13,7 +15,7 @@ use std::io::{self, Read, Write};
 use libfuzzer_sys::fuzz_target;
 use ofw_ws::{Limits, Message, WebSocket, WsError};
 
-/// The first input bytes choose the limits.
+/// The first input bytes choose the limits for the second run.
 const LIMIT_BYTES: usize = 5;
 /// This bit of a frame's second byte marks a masked payload.
 const MASKED: u8 = 0x80;
@@ -220,6 +222,7 @@ fn run(limits: Limits, data: &[u8]) {
 
 fuzz_target!(|data: &[u8]| {
     if let Some((limit_bytes, frames)) = data.split_first_chunk::<LIMIT_BYTES>() {
+        run(Limits::default(), frames);
         run(limits(limit_bytes), frames);
     }
 });
