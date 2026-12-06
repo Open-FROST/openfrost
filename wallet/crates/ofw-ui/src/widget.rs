@@ -5,8 +5,9 @@ use ofw_font::layout_line;
 use crate::access::{A11yAction, A11yBuilder, A11yEvent, A11yResult, A11yValue, NodeId};
 use crate::event::{AppEffect, Event, Handled};
 pub use crate::event_cx::EventCx;
-pub(crate) use crate::event_cx::{EventOutcome, PointerCapture};
+pub(crate) use crate::event_cx::EventOutcome;
 use crate::geometry::Size;
+pub(crate) use crate::pointer_capture::PointerCapture;
 use crate::render::{Fonts, PaintCx};
 use crate::theme::{TextStyle, Theme};
 

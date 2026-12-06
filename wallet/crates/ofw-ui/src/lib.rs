@@ -38,6 +38,7 @@ mod geometry;
 mod json_writer;
 mod layout;
 mod menu_spec;
+mod pointer_capture;
 mod redact;
 mod render;
 mod theme;

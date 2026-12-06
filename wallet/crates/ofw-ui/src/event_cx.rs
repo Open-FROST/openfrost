@@ -1,10 +1,11 @@
-//! This module defines [`EventCx`], [`PointerCapture`] and pointer coordinate translation.
+//! This module defines [`EventCx`] and the [`EventOutcome`] it hands back to [`crate::App`].
 
 use crate::access::{A11yEvent, A11yKey, A11ySnapshot, Announcement, NodeId, NodeIdMap, States};
 use crate::app_secure::TaggedEffect;
-use crate::event::{AppEffect, Cursor, Event, Handled, MenuSpec, MouseButton};
+use crate::event::{AppEffect, Cursor, Event, Handled, MenuSpec};
 use crate::focus::ModalReach;
 use crate::geometry::{Point, Rect};
+use crate::pointer_capture::{translate_event, PointerCapture};
 use crate::render::Fonts;
 use crate::theme::Theme;
 use crate::widget::Widget;
@@ -15,33 +16,6 @@ pub(crate) struct EventOutcome {
     pub(crate) focus_request: Option<Option<NodeId>>,
     pub(crate) pointer_capture: Option<Option<PointerCapture>>,
     pub(crate) needs_layout: bool,
-}
-
-/// `PointerCapture` names the widget that holds the pointer and its window origin at capture time,
-/// so captured points translate without help from the accessibility tree.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct PointerCapture {
-    pub(crate) target: NodeId,
-    pub(crate) origin: Point,
-    pub(crate) live: bool,
-    pub(crate) button: Option<MouseButton>,
-    /// This field records the keyboard focus node active when the capture settled, so moving
-    /// focus away ends the capture.
-    pub(crate) focus_stop: Option<NodeId>,
-}
-
-impl PointerCapture {
-    pub(crate) fn started_by(self, ev: &Event, held: &[MouseButton]) -> PointerCapture {
-        let button = match *ev {
-            Event::MouseDown { button, .. } => Some(button),
-            _ => held.first().copied(),
-        };
-        PointerCapture { button, ..self }
-    }
-
-    pub(crate) fn ends_at(&self, button: MouseButton) -> bool {
-        self.button.is_none_or(|own| own == button)
-    }
 }
 
 /// `EventCx` collects side effects, focus requests and accessibility events during input handling.
@@ -259,30 +233,5 @@ impl<'a> EventCx<'a> {
             pointer_capture: self.pointer_capture,
             needs_layout: self.needs_layout,
         }
-    }
-}
-
-fn translate_event(ev: &Event, origin: Point) -> Event {
-    let p = |at: Point| Point::new(at.x - origin.x, at.y - origin.y);
-    match *ev {
-        Event::MouseDown {
-            at,
-            button,
-            mods,
-            clicks,
-        } => Event::MouseDown {
-            at: p(at),
-            button,
-            mods,
-            clicks,
-        },
-        Event::MouseUp { at, button, mods } => Event::MouseUp {
-            at: p(at),
-            button,
-            mods,
-        },
-        Event::MouseMove { at, mods } => Event::MouseMove { at: p(at), mods },
-        Event::Scroll { dx, dy, at } => Event::Scroll { dx, dy, at: p(at) },
-        _ => ev.clone(),
     }
 }

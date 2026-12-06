@@ -70,6 +70,7 @@ and draw nothing.
 ## Layout
 
 `widget.rs` and `event_cx.rs` define the `Widget` trait together with `LayoutCx` and `EventCx`.
+`pointer_capture.rs` records a pointer capture and moves pointer points into a widget's space.
 `layout.rs`, `flex.rs` and `flex_axis.rs` provide `Row` and `Column` containers with `gap`,
 `padding`, `CrossAlign` and per-child `flex` weights.
 
