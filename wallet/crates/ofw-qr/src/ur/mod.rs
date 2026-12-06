@@ -39,12 +39,15 @@
 //!
 //! An invalid part leaves decoder state unchanged. Message identity is the tuple of type,
 //! fragment count, message length, checksum and fragment length. A valid multipart part from
-//! another message returns [`UrError::OtherMessage`] and keeps the active message. After
-//! [`SWITCH_AFTER_PARTS`] consecutive valid parts of the same other message arrive with no active
-//! part between those parts, the decoder switches to the new message so a user can change codes
-//! mid-scan. Any active part resets that switch count. A valid single-part UR completes on its own
-//! and leaves any multipart message in progress untouched. Multipart completion or reassembly
-//! failure resets the decoder for the following scan.
+//! another message returns [`UrError::OtherMessage`] and keeps the active message. The decoder
+//! tracks distinct `seqNum` values for one other message. Once [`SWITCH_AFTER_PARTS`] distinct
+//! parts arrive without an active part, the decoder switches to the new message. Repeated copies
+//! of a few static parts never trigger a switch. Any active part clears the pending switch. The
+//! earlier foreign parts that counted toward a switch are dropped, while the eighth distinct part
+//! starts the new scan. The new message then completes from the parts that follow, which a looping
+//! animation repeats. A valid single-part UR or `1-1` single-fragment multipart completes
+//! immediately and leaves any active scan untouched. Multipart completion or reassembly failure
+//! resets the decoder for the following scan.
 //!
 //! # Bounds
 //!
@@ -107,7 +110,7 @@ pub const MIN_FRAGMENT_LEN: usize = 10;
 /// inside [`MAX_PART_LEN`].
 pub const MAX_FRAGMENT_LEN: usize = 2_048;
 
-/// Consecutive valid parts of one other multipart message required to switch mid-scan.
+/// Distinct valid parts of one other multipart message required to switch mid-scan.
 pub const SWITCH_AFTER_PARTS: usize = 8;
 
 /// A `UrType` identifies the payload format inside a uniform resource.
@@ -227,7 +230,7 @@ pub enum Received {
     /// The multipart decoder needs more parts to finish the active message.
     Partial(Progress),
     /// The decoder finished a message. Multipart completion resets the active multipart state,
-    /// while single-part completion leaves any active multipart scan untouched.
+    /// while single-part and `1-1` completions leave any active scan untouched.
     Complete(UrMessage),
 }
 

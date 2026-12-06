@@ -71,13 +71,16 @@ fountain-coded multipart streams (BCR-2024-001).
 - **Reset rules (`decoder.rs`, `fountain_decoder.rs`).** An invalid part leaves decoder state
   unchanged before fountain ingestion. Message identity is the tuple
   `(ur_type, seq_len, message_len, checksum, fragment_len)`. A valid multipart part from another
-  message returns `UrError::OtherMessage` and keeps the active scan. After `SWITCH_AFTER_PARTS` (8)
-  consecutive valid parts of one other message arrive with no active part between those parts, the
-  decoder switches to that new message so a user can change codes mid-scan. Any active part resets
-  the switch count. A valid single part completes on its own and leaves any active multipart scan
-  untouched. Multipart completion, any reassembly failure or a call to `UrDecoder::reset` clears
-  the decoder for the following scan. Repeating the previous `seqNum` returns current progress
-  without running the part chooser.
+  message returns `UrError::OtherMessage` and keeps the active scan. The decoder records distinct
+  `seqNum` values for one other message. Once `SWITCH_AFTER_PARTS` (8) distinct parts arrive
+  without an active part, the decoder switches to the new message. Repeated captures of one or two
+  static parts never trigger a switch. Any active part clears the pending switch. The earlier
+  foreign parts that counted toward a switch are dropped, while the eighth distinct part starts the
+  new scan. The new message then completes from the parts that follow, which a looping animation
+  repeats. A valid single-part UR or `1-1` single-fragment multipart completes immediately and
+  leaves any active scan untouched. Multipart completion, any reassembly failure or a call to
+  `UrDecoder::reset` clears the decoder for the following scan. Repeating the previous `seqNum`
+  returns current progress without running the part chooser.
 - **Mixed-part store (`fountain_decoder.rs`).** The peeling decoder holds solved fragments in a
   `BTreeMap<usize, Vec<u8>>` and mixed parts in a `BTreeMap<FragmentSet, Vec<u8>>`. It caps the
   mixed store at `4 * seq_len` entries and drops new mixed entries once full, keeping memory near
@@ -179,7 +182,7 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 | `ur::MIN_FRAGMENT_LEN` | 10 bytes | This floor matches `bc-ur` and stops tiny fragments from multiplying parts. |
 | `ur::MAX_FRAGMENT_LEN` | 2,048 bytes | This cap guarantees every emitted UR part fits inside `MAX_PART_LEN` (4,296 bytes). |
 | Mixed-part store cap | `4 * seq_len` | This cap bounds fountain decoder memory near four message sizes. |
-| `ur::SWITCH_AFTER_PARTS` | 8 parts | Consecutive valid parts of one other message allow mid-scan switching without letting stray foreign parts wipe progress. |
+| `ur::SWITCH_AFTER_PARTS` | 8 distinct parts | Distinct valid parts of one other message allow mid-scan switching without letting static foreign parts wipe progress. |
 | `UrEncoder` `seqNum` restart | 65,535 | This restart keeps `u16`-limited readers decoding during long animations. |
 | QR versions and `qr::QUIET_ZONE` | 1 to 40, 4 modules | ISO/IEC 18004 Model 2 defines these symbol sizes and border widths. |
 | QR payload cap (40-L) | 7,089 / 4,296 / 2,953 | ISO/IEC 18004 Table 7 defines these numeric, alphanumeric and byte maximums. |
@@ -230,10 +233,10 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 - **UR integration tests (`tests/ur_*.rs`, `tests/common_ur/mod.rs`).** These tests run round trips
   across all three types, sizes up to `MAX_PAYLOAD_LEN` and fragment lengths `10`, `100`, `200` and
   `400`. They check dropped parts, mixed-only recovery, reversed and permuted streams, duplicates,
-  case folding, foreign-part rejection, 8-part switching, changed fragment lengths, forged
-  single-fragment triggers and single-part scans leaving multipart state intact. They also
-  check strict error precedence, non-canonical CBOR, bad padding, bad checksums and `Debug`
-  redaction.
+  case folding, foreign-part rejection and changed fragment lengths. They also check distinct
+  8-part switching, repeated or alternating static foreign parts, forged and valid `1-1`
+  multiparts and single-part scans leaving multipart state intact. Further tests check strict error
+  precedence, non-canonical CBOR, bad padding, bad checksums and `Debug` redaction.
 - **Scan unit and integration tests (`src/scan/*.rs`, `tests/scan_*.rs`, `tests/common_qr/mod.rs`).**
   Unit tests check Reed-Solomon correction up to `t` errors and refusal beyond `t`, segment
   parsing, BCH damage, version mismatch and reference matrices. They also check frame validation,

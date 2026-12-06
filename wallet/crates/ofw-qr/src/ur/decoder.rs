@@ -21,7 +21,39 @@ struct MessageIdentity {
 #[derive(Clone, Copy)]
 struct PendingSwitch {
     identity: MessageIdentity,
+    seen_seq_nums: [u32; SWITCH_AFTER_PARTS],
     seen: usize,
+}
+
+impl PendingSwitch {
+    fn new(identity: MessageIdentity, seq_num: u32) -> Self {
+        let mut seen_seq_nums = [0u32; SWITCH_AFTER_PARTS];
+        if let Some(first) = seen_seq_nums.first_mut() {
+            *first = seq_num;
+        }
+        Self {
+            identity,
+            seen_seq_nums,
+            seen: 1,
+        }
+    }
+
+    /// Records `seq_num` if distinct and returns whether the switch threshold was reached.
+    fn record(&mut self, seq_num: u32) -> bool {
+        if self
+            .seen_seq_nums
+            .iter()
+            .take(self.seen)
+            .any(|&seen| seen == seq_num)
+        {
+            return false;
+        }
+        if let Some(slot) = self.seen_seq_nums.get_mut(self.seen) {
+            *slot = seq_num;
+            self.seen += 1;
+        }
+        self.seen >= SWITCH_AFTER_PARTS
+    }
 }
 
 struct ActiveMessage {
@@ -89,11 +121,14 @@ impl UrDecoder {
     /// Feeds one scanned UR part into the decoder.
     ///
     /// Validation checks length, ASCII scheme, path count, UR type, Bytewords checksum and CBOR
-    /// structure in strict order. Invalid parts leave the decoder state unchanged. A valid
-    /// multipart part from another message returns [`UrError::OtherMessage`] and keeps the active
-    /// scan until [`SWITCH_AFTER_PARTS`] consecutive parts of that same other message arrive with
-    /// no active part between those parts. A valid single-part UR completes on its own and leaves any
-    /// active multipart scan untouched.
+    /// structure in strict order. Invalid parts leave decoder state unchanged. A valid multipart
+    /// part from another message returns [`UrError::OtherMessage`] and keeps the active scan. The
+    /// decoder tracks distinct sequence numbers of one other message. Once [`SWITCH_AFTER_PARTS`]
+    /// distinct parts arrive without an active part, the decoder switches messages. The parts that
+    /// count toward a switch are dropped before the eighth part starts the new message. The new
+    /// message then completes from the parts that follow, which a looping animation repeats. A
+    /// valid single-part UR or `1-1` single-fragment multipart completes immediately and leaves
+    /// any active scan untouched.
     pub fn receive(&mut self, part: &[u8]) -> Result<Received, UrError> {
         self.receive_inner(part, false)
     }
@@ -146,31 +181,26 @@ impl UrDecoder {
         body: &[u8],
     ) -> Result<Received, UrError> {
         let (part, meta) = parse_multipart_body(seq_bytes, body)?;
-        // Validate 1-1 multiparts before touching active or switch state so a malformed part fails
-        // without disturbing an active scan.
-        let single_payload = if meta.seq_len == 1 {
-            Some(validate_single_fragment(&part, meta)?)
-        } else {
-            None
-        };
-        let identity = MessageIdentity {
-            ur_type: active_type,
-            meta,
-        };
-        if !self.accept_or_switch(identity) {
-            return Err(UrError::OtherMessage);
-        }
-        if let Some(payload) = single_payload {
-            self.reset();
+        // A valid 1-1 multipart holds a complete message, so validate and return it like a
+        // single-part UR without disturbing any active multipart scan.
+        if meta.seq_len == 1 {
+            let payload = validate_single_fragment(&part, meta)?;
             return Ok(Received::Complete(UrMessage {
                 ur_type: active_type.into_public_or_default(),
                 payload,
             }));
         }
+        let identity = MessageIdentity {
+            ur_type: active_type,
+            meta,
+        };
+        if !self.accept_or_switch(identity, part.seq_num) {
+            return Err(UrError::OtherMessage);
+        }
         self.ingest_active(active_type, identity, &part)
     }
 
-    fn accept_or_switch(&mut self, identity: MessageIdentity) -> bool {
+    fn accept_or_switch(&mut self, identity: MessageIdentity, seq_num: u32) -> bool {
         let Some(active) = &self.active else {
             self.pending_switch = None;
             return true;
@@ -179,16 +209,23 @@ impl UrDecoder {
             self.pending_switch = None;
             return true;
         }
-        let seen = match self.pending_switch {
-            Some(prev) if prev.identity == identity => prev.seen.saturating_add(1),
-            _ => 1,
-        };
-        if seen < SWITCH_AFTER_PARTS {
-            self.pending_switch = Some(PendingSwitch { identity, seen });
-            return false;
+        match &mut self.pending_switch {
+            Some(prev) if prev.identity == identity => {
+                if prev.record(seq_num) {
+                    self.reset();
+                    return true;
+                }
+                return false;
+            }
+            _ => {}
         }
-        self.reset();
-        true
+        let pending = PendingSwitch::new(identity, seq_num);
+        if pending.seen >= SWITCH_AFTER_PARTS {
+            self.reset();
+            return true;
+        }
+        self.pending_switch = Some(pending);
+        false
     }
 
     fn ingest_active(
