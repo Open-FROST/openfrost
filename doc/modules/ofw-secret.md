@@ -21,8 +21,9 @@ function as `ofw_secret::wipe`.
 `Secret` holds a boxed byte slice allocated once at creation, with a fixed capacity and a current
 length.
 
-- **Allocation.** `Secret::with_capacity` and `Secret::from_bytes` allocate the backing slice once
-  and never reallocate, so stale copies aren't left behind in freed heap blocks.
+- **Allocation.** `Secret::try_with_capacity`, `Secret::with_capacity` and `Secret::from_bytes`
+  allocate the backing slice once and never reallocate, so stale copies aren't left behind in
+  freed heap blocks.
 - **Writes.** `Secret::push`, `Secret::push_bytes` and `std::io::Write` append bytes up to the
   fixed capacity. A write past the remaining room fails with `CapacityError` (or
   `ErrorKind::WriteZero` through `Write`) without writing partial bytes. `CapacityError` carries no
@@ -47,8 +48,9 @@ the crate itself builds no stack copy of a secret. `ofw_codec::base64::encode_in
 group of symbols through a `Secret`. The word built from each group of three input bytes lives
 only inside the encoder's own frame, in a register or a stack slot. Nothing wipes that word.
 
-A buffer's capacity is the secret's length in most uses. So an allocator's out-of-memory report
-or a heap trace shows the length of a secret, though never its bytes.
+A buffer's capacity is the secret's length in most uses. A failed allocation gives `CapacityError`
+from `try_with_capacity` or panics with a fixed message from `with_capacity`, with no size report.
+A heap trace still shows a secret's length, though never its bytes.
 
 ## Tests
 
@@ -59,8 +61,9 @@ or a heap trace shows the length of a secret, though never its bytes.
   normal drop and during panic unwinding, observed through a `#[cfg(test)]` hook before Rust frees
   the boxed slice. The tests fill the bytes past the stored length with a marker first, so a wipe
   of the stored bytes alone fails them. They also check that the buffer's address never moves on
-  writes or after `clear`, that overflowing writes fail without partial writes, and that
-  zero-capacity buffers behave cleanly.
+  writes or after `clear`, that overflowing writes fail without partial writes, that
+  zero-capacity buffers behave cleanly, and that overflowing capacities fail or panic without
+  reporting a byte count.
 - `compile_fail` doctests on `Secret` fail the build if `Secret` gains `Clone` or `PartialEq`.
 - `wallet/crates/ofw-secret/tests/secret.rs` exercises the public API and checks that `Secret` is
   `Send` and `Sync`.

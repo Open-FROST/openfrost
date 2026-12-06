@@ -102,16 +102,18 @@ impl Request {
     /// # Errors
     ///
     /// The server splits the credentials at the first colon, so a colon in `user` gives
-    /// [`HttpError::InvalidRequest`]. The earlier credentials then stay in place.
+    /// [`HttpError::InvalidRequest`]. Overflowing lengths or a failed allocation also give
+    /// [`HttpError::InvalidRequest`]. In every failure case, earlier credentials stay in place.
     pub fn basic_auth(&mut self, user: &[u8], password: &[u8]) -> Result<(), HttpError> {
         if user.iter().any(|byte| SEPARATOR.contains(byte)) {
             return Err(HttpError::InvalidRequest);
         }
-        let joined = join_credentials(user, password).ok_or(HttpError::InvalidRequest)?;
+        let joined = join_credentials(user, password)?;
         let value_len = base64::encoded_len(joined.len())
             .and_then(|len| len.checked_add(BASIC_PREFIX.len()))
             .ok_or(HttpError::InvalidRequest)?;
-        let mut value = Secret::with_capacity(value_len);
+        let mut value =
+            Secret::try_with_capacity(value_len).map_err(|_| HttpError::InvalidRequest)?;
         value
             .push_bytes(BASIC_PREFIX)
             .map_err(|_| HttpError::InvalidRequest)?;
@@ -148,7 +150,8 @@ impl Request {
         self.head_parts(content_length, |part| {
             total = total.and_then(|sum| sum.checked_add(part.len()));
         });
-        let mut head = Secret::with_capacity(total.ok_or(HttpError::InvalidRequest)?);
+        let total = total.ok_or(HttpError::InvalidRequest)?;
+        let mut head = Secret::try_with_capacity(total).map_err(|_| HttpError::InvalidRequest)?;
         let mut fits = true;
         self.head_parts(content_length, |part| {
             fits = fits && head.push_bytes(part).is_ok();
@@ -216,17 +219,20 @@ impl Request {
 }
 
 /// This joins `user` and `password` with [`SEPARATOR`] in a [`Secret`] of the exact length, or
-/// gives `None` when the length overflows `usize`.
-fn join_credentials(user: &[u8], password: &[u8]) -> Option<Secret> {
+/// gives [`HttpError::InvalidRequest`] when the length overflows or allocation fails.
+fn join_credentials(user: &[u8], password: &[u8]) -> Result<Secret, HttpError> {
     let len = user
         .len()
-        .checked_add(SEPARATOR.len())?
-        .checked_add(password.len())?;
-    let mut joined = Secret::with_capacity(len);
+        .checked_add(SEPARATOR.len())
+        .and_then(|len| len.checked_add(password.len()))
+        .ok_or(HttpError::InvalidRequest)?;
+    let mut joined = Secret::try_with_capacity(len).map_err(|_| HttpError::InvalidRequest)?;
     for part in [user, SEPARATOR, password] {
-        joined.push_bytes(part).ok()?;
+        joined
+            .push_bytes(part)
+            .map_err(|_| HttpError::InvalidRequest)?;
     }
-    Some(joined)
+    Ok(joined)
 }
 
 /// This writes `value` as ASCII decimal digits into `buf` and gives the written slice.

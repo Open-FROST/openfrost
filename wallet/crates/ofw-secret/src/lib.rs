@@ -14,7 +14,11 @@ use std::io;
 
 pub use ofw_os::wipe;
 
-/// This is returned when a write would pass a [`Secret`]'s fixed capacity.
+/// This panic message carries no byte count, so a failed allocation never leaks a secret's length.
+const ALLOC_PANIC: &str = "could not allocate the secret buffer";
+
+/// This is returned when a [`Secret`] can't allocate its capacity or a write would pass that
+/// capacity.
 ///
 /// The error carries no byte counts, so printing the error never leaks a secret's length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,14 +72,38 @@ pub struct Secret {
 }
 
 impl Secret {
-    /// `with_capacity` allocates a zeroed buffer that holds at most `capacity` bytes and never
-    /// reallocates.
-    pub fn with_capacity(capacity: usize) -> Self {
-        Self {
-            bytes: vec![0; capacity].into_boxed_slice(),
+    /// `try_with_capacity` allocates a zeroed buffer that holds at most `capacity` bytes and
+    /// never reallocates.
+    ///
+    /// # Errors
+    ///
+    /// A failed allocation or a `capacity` past what the allocator accepts gives
+    /// [`CapacityError`], without reporting the requested size.
+    pub fn try_with_capacity(capacity: usize) -> Result<Self, CapacityError> {
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(capacity)
+            .map_err(|_| CapacityError)?;
+        bytes.resize(capacity, 0);
+        Ok(Self {
+            bytes: bytes.into_boxed_slice(),
             len: 0,
             #[cfg(test)]
             on_drop: None,
+        })
+    }
+
+    /// `with_capacity` allocates a zeroed buffer that holds at most `capacity` bytes and never
+    /// reallocates.
+    ///
+    /// # Panics
+    ///
+    /// `with_capacity` panics with a fixed message when the allocation fails or `capacity`
+    /// exceeds what the allocator accepts. The panic message holds no byte count.
+    pub fn with_capacity(capacity: usize) -> Self {
+        match Self::try_with_capacity(capacity) {
+            Ok(secret) => secret,
+            Err(CapacityError) => panic!("{ALLOC_PANIC}"),
         }
     }
 
@@ -354,5 +382,28 @@ mod tests {
                 bytes: Vec::new(),
             }
         );
+    }
+
+    #[test]
+    fn try_with_capacity_refuses_overflowing_sizes() {
+        const PAST_ISIZE_MAX: usize = isize::MAX as usize + 1;
+        assert_eq!(
+            Secret::try_with_capacity(usize::MAX).unwrap_err(),
+            CapacityError
+        );
+        assert_eq!(
+            Secret::try_with_capacity(PAST_ISIZE_MAX).unwrap_err(),
+            CapacityError
+        );
+        let secret = Secret::try_with_capacity(4).expect("small allocation succeeds");
+        assert_eq!(secret.capacity(), 4);
+        assert!(secret.is_empty());
+        assert_eq!(secret.backing_bytes(), &[0; 4]);
+    }
+
+    #[test]
+    #[should_panic(expected = "could not allocate the secret buffer")]
+    fn with_capacity_panics_with_a_fixed_message_on_overflow() {
+        let _ = Secret::with_capacity(usize::MAX);
     }
 }
