@@ -99,10 +99,11 @@ fn dispatch_captured(
     if cx.id_map().resolve_live(widget.id()) == target {
         return Some(cx.dispatch_child(rect, widget, ev));
     }
-    for child in widget.children_mut() {
-        if let Some(handled) = dispatch_captured(child, target, rect, cx, ev) {
-            return Some(handled);
-        }
-    }
-    None
+    let live = cx.id_map().resolve_live(widget.id());
+    cx.within(live, |cx| {
+        widget
+            .children_mut()
+            .into_iter()
+            .find_map(|child| dispatch_captured(child, target, rect, cx, ev))
+    })
 }

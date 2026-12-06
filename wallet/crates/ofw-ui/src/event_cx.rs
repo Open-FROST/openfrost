@@ -227,6 +227,17 @@ impl<'a> EventCx<'a> {
         self.with_widget_origin(live, next_origin, |cx| child.event(cx, &local))
     }
 
+    /// `within` runs `f` with `live_id` on the emitter chain and the origin unchanged. A walk that
+    /// passes through a widget on the way to its target thus tags the target's effects with it.
+    pub(crate) fn within<R>(
+        &mut self,
+        live_id: NodeId,
+        f: impl FnOnce(&mut EventCx<'_>) -> R,
+    ) -> R {
+        let origin = self.origin;
+        self.with_widget_origin(live_id, origin, f)
+    }
+
     pub(crate) fn with_widget_origin<R>(
         &mut self,
         live_id: NodeId,

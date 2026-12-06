@@ -106,20 +106,30 @@ fn dispatch_focused(
     if owns_focus_stop(widget, target, cx) {
         return dispatch_focused_target(widget, target, snapshot, cx, ev);
     }
-    let mut found_unhandled = false;
+    let live = cx.id_map().resolve_live(widget.id());
+    let outcome = cx.within(live, |cx| {
+        dispatch_focused_children(widget, target, snapshot, cx, ev)
+    });
+    match outcome {
+        Dispatch::Unhandled => from_handled(dispatch_with_origin(widget, snapshot, cx, ev)),
+        outcome => outcome,
+    }
+}
+
+/// `dispatch_focused_children` gives the first outcome from a child that holds `target`. An
+/// unhandled outcome there bubbles the event to `widget`.
+fn dispatch_focused_children(
+    widget: &mut dyn Widget,
+    target: NodeId,
+    snapshot: &A11ySnapshot,
+    cx: &mut EventCx,
+    ev: &Event,
+) -> Dispatch {
     for child in widget.children_mut() {
         match dispatch_focused(child, target, snapshot, cx, ev) {
             Dispatch::NotFound => {}
-            Dispatch::Handled => return Dispatch::Handled,
-            Dispatch::Stopped => return Dispatch::Stopped,
-            Dispatch::Unhandled => {
-                found_unhandled = true;
-                break;
-            }
+            outcome => return outcome,
         }
-    }
-    if found_unhandled {
-        return from_handled(dispatch_with_origin(widget, snapshot, cx, ev));
     }
     Dispatch::NotFound
 }
@@ -159,12 +169,19 @@ fn dispatch_innermost(
     if !cx.routes_pointer(widget) {
         return Handled::No;
     }
-    for child in widget.children_mut().into_iter().rev() {
-        if dispatch_innermost(child, snapshot, cx, ev).is_handled() {
-            return Handled::Yes;
-        }
+    let live = cx.id_map().resolve_live(widget.id());
+    let inner = cx.within(live, |cx| {
+        widget
+            .children_mut()
+            .into_iter()
+            .rev()
+            .any(|child| dispatch_innermost(child, snapshot, cx, ev).is_handled())
+    });
+    if inner {
+        Handled::Yes
+    } else {
+        dispatch_with_origin(widget, snapshot, cx, ev)
     }
-    dispatch_with_origin(widget, snapshot, cx, ev)
 }
 
 pub(crate) fn dispatch_targeted(
@@ -177,12 +194,13 @@ pub(crate) fn dispatch_targeted(
     if publishes_target(widget, target, cx) {
         return Some(dispatch_with_origin(widget, snapshot, cx, ev));
     }
-    for child in widget.children_mut() {
-        if let Some(handled) = dispatch_targeted(child, target, snapshot, cx, ev) {
-            return Some(handled);
-        }
-    }
-    None
+    let live = cx.id_map().resolve_live(widget.id());
+    cx.within(live, |cx| {
+        widget
+            .children_mut()
+            .into_iter()
+            .find_map(|child| dispatch_targeted(child, target, snapshot, cx, ev))
+    })
 }
 
 /// `publishes_target` reports whether `widget` publishes `target`, either as its own node or as one

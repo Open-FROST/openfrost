@@ -215,10 +215,11 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
   events. A read-only secure field still takes caret and selection moves from an assistive tool.
   `A11ySnapshot::validate` checks only that a secure field has no `value`, `text`, children,
   `owns` or `active_descendant`. `App` also drops every `AppEffect::Clipboard` produced during an
-  event or update when a `SecureTextField` held focus at the start or the end, or when an emitting
-  widget's node is a `SecureTextField`. `App` checks each emitting widget under its raw id and its
-  live alias. A secure widget that the same update retires and aliases therefore still blocks the
-  write.
+  event or update when a `SecureTextField` held focus at the start or the end. It drops the write
+  too when a widget on the emitter chain publishes a `SecureTextField`. Every dispatch path tags an
+  effect with the chain of widgets from the root to the emitter. `App` checks each widget on the
+  chain under its raw id and its live alias. A secure widget that the same update retires and
+  aliases therefore still blocks the write.
 - **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus
   each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
   nodes and on nodes outside an open modal, blocks
@@ -377,11 +378,12 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   rebuilt trees. Unit tests in `viewport.rs` and `access_id_tests.rs` cover viewport clamping and
   the released-key bookkeeping.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
-- `tests/paste_and_menu.rs`, `tests/deliver_to.rs`, `tests/clipboard_security.rs` and
-  `tests/clipboard_alias.rs` cover queued `Paste` and `ImeReplace` scrubbing when a field turns
-  secure, `MenuCommand` bubbling from the focused widget to its ancestors, targeted non-bubbling
-  delivery through `App::deliver_to`, and event-time `AppEffect::Clipboard` filtering on secure
-  fields, aliased secure fields included.
+- `tests/paste_and_menu.rs`, `tests/deliver_to.rs`, `tests/clipboard_security.rs`,
+  `tests/clipboard_alias.rs` and `tests/clipboard_emitters.rs` cover queued `Paste` and
+  `ImeReplace` scrubbing when a field turns secure, `MenuCommand` bubbling from the focused widget
+  to its ancestors, targeted non-bubbling delivery through `App::deliver_to`, and event-time
+  `AppEffect::Clipboard` filtering on secure fields. The filter covers aliased secure fields and
+  widgets below a secure field.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs` and `tests/cursor_reset.rs` cover how a capture ends, at the release
