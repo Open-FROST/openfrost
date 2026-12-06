@@ -243,7 +243,7 @@ impl Linear {
         let build_children = |b: &mut A11yBuilder<'_>| {
             for (child, &rect) in self.children.iter().zip(&self.rects) {
                 b.with_origin(rect.origin(), |b| {
-                    child.widget.build_a11y(b);
+                    b.build_child(child.widget.as_ref());
                 });
             }
         };

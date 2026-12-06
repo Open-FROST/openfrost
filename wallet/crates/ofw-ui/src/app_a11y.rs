@@ -12,8 +12,9 @@ use crate::focus::modal_scope;
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
 
-/// `build_raw_snapshot` builds the next snapshot without focus. It also returns the raw ids of
-/// the widgets that published a secure field or a node the seal removed.
+/// `build_raw_snapshot` builds the next snapshot without focus. It also returns the ids that tie
+/// a widget to a secure field or to a node the seal removed, from the builder's record of who
+/// published each node.
 pub(crate) fn build_raw_snapshot(
     root: &dyn Widget,
     id_map: &mut NodeIdMap,
@@ -21,9 +22,9 @@ pub(crate) fn build_raw_snapshot(
     size: Size,
     revision: u64,
 ) -> (A11ySnapshot, BTreeSet<NodeId>) {
-    let mut builder = A11yBuilder::new(id_map);
+    let mut builder = A11yBuilder::new(id_map, root.id());
     let _ = root.build_a11y(&mut builder);
-    let mut nodes = builder.finish();
+    let (mut nodes, publications) = builder.finish();
     for node in &mut nodes {
         node.relations.remap(|id| id_map.resolve_live(id));
     }
@@ -37,7 +38,10 @@ pub(crate) fn build_raw_snapshot(
         active_descendant: None,
         events: Vec::new(),
     };
-    (snapshot, secure_widgets(root, id_map, &secure_nodes))
+    (
+        snapshot,
+        secure_widgets(&publications, id_map, &secure_nodes),
+    )
 }
 
 fn normalize_snapshot_nodes(nodes: &mut Vec<A11yNode>) -> BTreeSet<NodeId> {

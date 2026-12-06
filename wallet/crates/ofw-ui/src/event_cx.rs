@@ -40,8 +40,8 @@ pub struct EventCx<'a> {
 }
 
 impl<'a> EventCx<'a> {
-    /// `new` builds the context for one event. `secure_widgets` holds the raw ids of the widgets
-    /// the published snapshot's build found secure.
+    /// `new` builds the context for one event. `secure_widgets` holds the ids that tie a widget to
+    /// a secure field in the published snapshot's build.
     pub(crate) fn new(
         theme: &'a Theme,
         fonts: &'a Fonts,
@@ -117,8 +117,7 @@ impl<'a> EventCx<'a> {
 
     /// `takes_keys` reports whether keyboard input may reach `widget`. A widget without a node in
     /// `snapshot` takes keys only when neither it nor an ancestor on this dispatch is secure. A
-    /// paint-only widget beside a secure field still does. A secure node that no widget claims
-    /// makes the root secure, so then no widget without a node takes keys.
+    /// paint-only widget beside a secure field still does.
     pub(crate) fn takes_keys(&self, widget: &dyn Widget, snapshot: &A11ySnapshot) -> bool {
         let id = self.id_map.resolve_live(widget.id());
         if !self.modal.as_ref().is_none_or(|m| m.takes_keys(id)) {

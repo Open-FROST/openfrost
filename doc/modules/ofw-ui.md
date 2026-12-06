@@ -102,9 +102,9 @@ and draw nothing.
   Shortcuts with `Cmd` or `Ctrl` and keys that type nothing, such as `Enter`, `Tab`, arrows and
   `Backspace`, still bubble, so shortcuts and focus moves work. Keyboard-routed events skip every
   widget whose published node is disabled or inaccessible, across focus delivery, ancestor bubbling
-  and the root fallback. They also skip every widget whose node the secure field seal removed, on
-  every path. A widget without a node also takes no keys while an ancestor on its dispatch path is
-  secure. A paint-only widget beside a secure field still takes keys. `Escape` always runs
+  and the root fallback. They also skip every widget without a node while it or an ancestor on its
+  dispatch path is secure, on every path. A widget whose node the secure field seal removed thus
+  takes no keys. A paint-only widget beside a secure field still takes keys. `Escape` always runs
   deepest-first, so inner overlays close before outer dialogs. A widget therefore consumes
   `Escape` only to close an overlay it owns or while it holds focus.
 - While a node carries `States::MODAL`, keys reach only the widgets inside the modal. A widget is
@@ -143,9 +143,10 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 
 `access.rs` and its private submodules (`access_id.rs`, `access_released.rs`, `access_role.rs`,
 `access_meta.rs`, `access_state.rs`, `access_action.rs`, `access_text.rs`, `access_tree.rs`,
-`access_validate.rs`, `access_relations.rs`, `access_diff.rs`, `access_diff_text.rs`,
-`access_json.rs`, `access_json_event.rs` and `json_writer.rs`) implement the schema from section 2
-of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
+`access_builder.rs`, `access_validate.rs`, `access_relations.rs`, `access_diff.rs`,
+`access_diff_text.rs`, `access_json.rs`, `access_json_event.rs` and `json_writer.rs`) implement the
+schema from section 2 of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
+`access_builder.rs` holds `A11yBuilder`, which also records the widget that publishes each node.
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. Kinds and names that start with `ofw-ui:` belong to the
@@ -225,18 +226,19 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
   event or update when a `SecureTextField` held focus at the start or the end. It drops the write
   too when a widget on the emitter chain was secure before the event or is secure after it. Every
   dispatch path tags an effect with the raw ids of the widgets from the root to the emitter. A
-  widget is secure in a snapshot when its own id or a focus stop names a `SecureTextField` or a
-  node the seal removed. Each publish records its secure widgets by raw id, so no alias hides an
-  emitter, not even one retired during the same update. Each publish also records the live alias
-  of a secure widget's own id. A widget rebuilt through the key that moved onto that alias holds
-  the alias as its raw id, so its writes drop too.
-- **Secure node contract.** A widget publishes a `SecureTextField` node under its own id or one of
-  its focus stops. Every node below the field or owned by it follows the same rule. Containers
-  call `build_a11y` on their children directly, so `App` can't tell which widget published a node
-  under any other id. A secure or sealed node that no widget claims makes `App` treat the root
-  widget as secure. Every emitter chain starts at the root. While that node is published, every
-  clipboard write drops and no widget without a node takes keys. The first event or update after
-  the one in which the node left the tree runs under the normal rules again.
+  widget is secure in a snapshot when it published a `SecureTextField` or a node the seal removed.
+  Each publish records its secure widgets by raw id, so no alias hides an emitter, not even one
+  retired during the same update.
+- **Secure publishers.** `A11yBuilder` tracks the widget it builds now. It records that widget as
+  the publisher of each node it adds and of each node `node_mut` returns. A container builds each
+  child through `A11yBuilder::build_child`, so the child publishes its own nodes. For each secure
+  or sealed node, a publish records each publisher's raw id and that id's live alias. It also
+  records the id the node was given and its live id. A widget rebuilt on a secure node's id, or
+  on the alias its key moved onto, therefore stays secure. No id a widget picks, and no focus
+  stop it names, hides the widget that built a secure field. A container that calls a child's
+  `build_a11y` directly publishes the child's nodes itself. That is safe, but a secure child then
+  makes the container secure. Clipboard writes from the container and all its children then drop,
+  and its children without a node take no keys.
 - **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus
   each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
   nodes and on nodes outside an open modal, blocks
@@ -401,14 +403,15 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   the released-key bookkeeping.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
 - `tests/paste_and_menu.rs`, `tests/deliver_to.rs`, `tests/clipboard_security.rs`,
-  `tests/clipboard_alias.rs`, `tests/clipboard_emitters.rs` and `tests/clipboard_unclaimed.rs`
-  cover paste, menu and clipboard routing. They cover queued `Paste` and `ImeReplace` scrubbing
-  when a field turns secure. They cover `MenuCommand` bubbling from the focused widget to its
-  ancestors and targeted non-bubbling delivery through `App::deliver_to`. They also cover
-  event-time `AppEffect::Clipboard` filtering on secure fields. The filter covers aliased secure
-  fields, widgets below a secure field and secure focus stops. It also covers a plain widget
-  rebuilt on a secure field's alias. A secure or sealed node that no widget claims blocks every
-  write and keeps keys from widgets without a node.
+  `tests/clipboard_alias.rs`, `tests/clipboard_emitters.rs`, `tests/clipboard_publishers.rs` and
+  `tests/clipboard_rebuilds.rs` cover paste, menu and clipboard routing. They cover queued `Paste`
+  and `ImeReplace` scrubbing when a field turns secure. They cover `MenuCommand` bubbling from the
+  focused widget to its ancestors and targeted non-bubbling delivery through `App::deliver_to`.
+  They also cover event-time `AppEffect::Clipboard` filtering on secure fields. The filter covers
+  aliased secure fields, widgets below a secure field and secure focus stops. It covers secure
+  fields published under a key, and plain widgets rebuilt on a secure field's id or alias. It
+  covers a root swap that removes a secure field, and widgets whose id or stops name another
+  widget's secure field. A plain sibling of a secure field keeps writing.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs`, `tests/cursor_reset.rs` and `tests/cursor_recovery.rs` cover pointer

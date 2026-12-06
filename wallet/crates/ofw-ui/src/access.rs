@@ -7,6 +7,7 @@ use crate::access_validate::validate_snapshot;
 use crate::geometry::Rect;
 
 pub use crate::access_action::{A11yAction, A11yResult, Actions, CustomAction};
+pub use crate::access_builder::A11yBuilder;
 pub use crate::access_id::{A11yKey, NodeId, NodeIdMap};
 pub use crate::access_meta::{
     sanitize_live_arg, Announcement, LiveRegion, LiveRelevant, Politeness, Priority, SetInfo,
@@ -15,7 +16,7 @@ pub use crate::access_meta::{
 pub use crate::access_role::{A11yValue, Role};
 pub use crate::access_state::States;
 pub use crate::access_text::{Relations, TextAttributeRun, TextInfo};
-pub use crate::access_tree::{A11yBuilder, A11yError, A11yEvent};
+pub use crate::access_tree::{A11yError, A11yEvent};
 
 /// `A11yNode` is one semantic node inside an [`A11ySnapshot`].
 #[derive(Clone, Debug, PartialEq)]

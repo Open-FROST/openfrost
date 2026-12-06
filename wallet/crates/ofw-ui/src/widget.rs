@@ -47,12 +47,13 @@ pub trait Widget {
 
     /// `build_a11y` emits semantic nodes into `builder`, returning `None` for paint-only parts.
     ///
-    /// A widget publishes a [`Role::SecureTextField`](crate::access::Role::SecureTextField) node
-    /// under its own id or one of its focus stops. Every node below the field or owned by it
-    /// follows the same rule. `App` can't tell which widget published a node under any other id.
-    /// A secure or sealed node that no widget claims makes `App` treat the root widget as secure.
-    /// While that node is published, every clipboard write drops and no widget without a node
-    /// takes keys.
+    /// A container builds each child through [`A11yBuilder::build_child`], so the builder records
+    /// the child as the publisher of the child's nodes. A widget that publishes a
+    /// [`Role::SecureTextField`](crate::access::Role::SecureTextField) node, or a node the seal
+    /// removes, is secure for that publish, whatever id it gives the node. A container that calls
+    /// a child's `build_a11y` directly publishes the child's nodes itself. That is safe, but a
+    /// secure child then makes the container secure. Clipboard writes from the container and all
+    /// its children then drop, and its children without a node take no keys.
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId>;
 
     /// `perform_a11y` runs an accessibility action through the same command path as user input.
