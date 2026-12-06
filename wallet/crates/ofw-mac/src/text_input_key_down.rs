@@ -36,11 +36,26 @@ impl ImeState {
     }
 }
 
+/// `KeyDownBracket` ends a `keyDown:` when it drops. It drops on return and on unwind alike, so a
+/// panic caught outside the bracket still hands an interrupted outer `keyDown:` its origin back.
+struct KeyDownBracket<'a, H: ImeDriverHost> {
+    host: &'a mut H,
+    outer: Option<OuterKeyDown>,
+}
+
+impl<H: ImeDriverHost> Drop for KeyDownBracket<'_, H> {
+    fn drop(&mut self) {
+        let outer = self.outer;
+        self.host.with_ime(|ime| ime.leave_key_down(outer));
+    }
+}
+
 /// `drive_ime_key_down` runs one `keyDown:` through `run`. A `keyDown:` that starts while another
-/// one runs pins its own focus. When it ends, the outer one keeps its origin and turns aborted, so
-/// the rest of the outer press delivers nothing. Only the outermost `keyDown:` resets tracking.
+/// one runs pins its own focus. When it ends, on return or on unwind, the outer one keeps its
+/// origin and turns aborted, so the rest of the outer press delivers nothing. Only the outermost
+/// `keyDown:` resets tracking.
 pub fn drive_ime_key_down<H: ImeDriverHost>(host: &mut H, run: impl FnOnce(&mut H)) {
     let outer = host.with_ime(ImeState::enter_key_down);
-    run(host);
-    host.with_ime(|ime| ime.leave_key_down(outer));
+    let bracket = KeyDownBracket { host, outer };
+    run(&mut *bracket.host);
 }

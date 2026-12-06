@@ -91,8 +91,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - `drive_ime_key_down` brackets each `keyDown:`. A `keyDown:` that starts inside another one, such
   as from a nested run loop, pins its own focus. When it ends, the outer `keyDown:` keeps its origin
   and turns aborted, so its later callbacks, batches and finish deliver nothing. The bracket keeps
-  the outer origin on the stack, and the key press runs inside its own panic catcher, so a caught
-  panic still restores that origin.
+  the outer origin on the stack and restores it when the bracket drops, on return or on unwind. A
+  panic caught outside the bracket therefore still restores that origin.
 - A panic caught during a `keyDown:` aborts that key press and keeps its origin, so its later
   callbacks and its finish deliver nothing. A panic caught outside a key press resets key-down
   tracking. Either way, recovery advances the `ImeState` epoch, so the event batch in flight stops.
