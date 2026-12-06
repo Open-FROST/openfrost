@@ -49,8 +49,8 @@ impl fmt::Display for CapacityError {
 impl std::error::Error for CapacityError {}
 
 /// `DropSnapshot` holds a copy of a [`Secret`]'s backing buffer, made after the drop has wiped the
-/// buffer. Dropping a `DropSnapshot` wipes `bytes` with [`wipe`], so a broken wipe leaves no
-/// observed bytes in freed memory.
+/// buffer. Dropping a `DropSnapshot` wipes only the snapshot's own `bytes` copy with [`wipe`]. The
+/// snapshot can't repair a [`Secret`] that drops without a wipe.
 ///
 /// It exists in this crate's tests, and in a build with the `drop-hook` feature, which only tests
 /// enable.

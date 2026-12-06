@@ -52,8 +52,9 @@ hold. `ofw-codec` checks the base64 encoder block. `ofw-http` checks joined cred
 checks glyph runs.
 
 - **Snapshot.** The drop wipes the buffer first, then saves the whole backing slice in a
-  `DropSnapshot`. Dropping a `DropSnapshot` wipes its bytes, so a broken wipe leaves nothing in
-  freed memory. Only in unit tests, `watch` keeps a copy from before the drop in a `Secret`.
+  `DropSnapshot`. Dropping a `DropSnapshot` wipes only the snapshot's own copy. The snapshot
+  can't repair a `Secret` that drops without a wipe. Only in unit tests, `watch` keeps a copy
+  from before the drop in a `Secret`.
 - **Scope.** A crate enables the feature in `[dev-dependencies]` only. The wallet's workspace
   uses resolver 2, so a normal build resolves its features apart from the features of
   dev-dependencies. `wallet/check.sh` checks feature names (`-f '{f}'`) over normal and build
