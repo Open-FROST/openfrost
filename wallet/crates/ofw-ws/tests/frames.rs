@@ -12,10 +12,13 @@ use peer::{
 const MIB: usize = 1024 * 1024;
 
 /// These limits let a test reach the message limit with small frames.
-const SMALL: Limits = Limits {
-    max_frame: 10,
-    max_message: 15,
-};
+fn small() -> Limits {
+    Limits {
+        max_frame: 10,
+        max_message: 15,
+        ..Limits::default()
+    }
+}
 
 #[test]
 fn client_frames_are_masked() {
@@ -164,7 +167,7 @@ fn the_default_limit_takes_a_1_mib_frame() {
 #[test]
 fn a_message_at_the_limit_is_read() {
     let bytes = frames(&[frame(BINARY, &[1; 10]), frame(FIN | CONTINUATION, &[2; 5])]);
-    let mut socket = serving_with(bytes, SMALL);
+    let mut socket = serving_with(bytes, small());
     let message = [[1; 10].as_slice(), &[2; 5]].concat();
     assert_eq!(socket.read().unwrap(), Message::Binary(message));
 }
@@ -173,7 +176,7 @@ fn a_message_at_the_limit_is_read() {
 fn a_message_over_the_limit_fails_before_its_payload_arrives() {
     // The last header says 6 more bytes, one past the limit, and its payload never arrives.
     let bytes = frames(&[frame(BINARY, &[1; 10]), vec![FIN | CONTINUATION, 6]]);
-    let mut socket = serving_with(bytes, SMALL);
+    let mut socket = serving_with(bytes, small());
     assert!(matches!(failure(&mut socket), WsError::TooLarge));
     assert_closed_with(&socket, TOO_BIG);
 }
@@ -183,6 +186,7 @@ fn a_huge_length_is_not_allocated_before_its_payload_arrives() {
     let unlimited = Limits {
         max_frame: usize::MAX,
         max_message: usize::MAX,
+        max_frames: usize::MAX,
     };
     let mut header = vec![FIN | BINARY, 127];
     // The largest buffer a Vec may hold, on 32-bit and 64-bit targets.
@@ -251,6 +255,7 @@ fn a_fragment_out_of_place_fails_before_its_payload_arrives() {
     let full = Limits {
         max_frame: 10,
         max_message: 1,
+        ..Limits::default()
     };
     let mut socket = serving_with(frames(&[frame(TEXT, b"a"), frame(FIN | TEXT, b"b")]), full);
     assert!(matches!(failure(&mut socket), WsError::BadFragment));

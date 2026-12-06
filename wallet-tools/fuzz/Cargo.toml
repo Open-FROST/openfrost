@@ -60,6 +60,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "ws_handshake"
+path = "fuzz_targets/ws_handshake.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "font_parse"
 path = "fuzz_targets/font_parse.rs"
 test = false

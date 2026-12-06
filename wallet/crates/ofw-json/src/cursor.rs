@@ -16,6 +16,8 @@ const SUPPLEMENTARY_FIRST: u32 = 0x1_0000;
 const SURROGATE_BITS: u32 = 10;
 /// Bytes below this value are control characters, which a string must escape.
 const FIRST_PRINTABLE: u8 = 0x20;
+/// An escape takes at least its backslash and one more byte.
+const ESCAPE_MIN_LEN: usize = 2;
 
 /// This is a position in the input, which only moves forward.
 pub(crate) struct Cursor<'a> {
@@ -81,10 +83,11 @@ impl<'a> Cursor<'a> {
         }
     }
 
-    /// This reads a string from its opening quote, and decodes its escapes.
+    /// This reads a string from its opening quote, and decodes its escapes. The string's buffer
+    /// takes the raw text's length once, which bounds the decoded text, so it never grows.
     pub(crate) fn string(&mut self) -> Result<String, JsonError> {
         self.pos += 1;
-        let mut decoded = String::new();
+        let mut decoded = String::with_capacity(self.raw_string_len());
         loop {
             let start = self.pos;
             while self.peek().is_some_and(plain) {
@@ -100,6 +103,22 @@ impl<'a> Cursor<'a> {
                 _ => return Err(self.error(ErrorKind::Syntax)),
             }
         }
+    }
+
+    /// This gives the length of a string's raw text, from the cursor to the closing quote or to
+    /// the first byte that ends the string early. Every escape decodes to fewer bytes than it
+    /// takes, so the decoded text is never longer.
+    fn raw_string_len(&self) -> usize {
+        let rest = self.rest();
+        let mut len = 0;
+        while let Some(&byte) = rest.get(len) {
+            match byte {
+                b'\\' => len += ESCAPE_MIN_LEN,
+                _ if plain(byte) => len += 1,
+                _ => break,
+            }
+        }
+        len.min(rest.len())
     }
 
     /// This decodes one escape, from its backslash.

@@ -5,13 +5,16 @@
 
 use ofw_json::{parse, Limits, Value};
 
+/// This is how many times a long input repeats its character.
+const LONG: usize = 4096;
+
 fn parsed(json: &str) -> Value {
     parse(json.as_bytes(), Limits::default())
         .unwrap_or_else(|error| panic!("{json} must parse, but {error}"))
 }
 
 /// Only input in the printer's own spelling comes back byte for byte. Other escapes, such as
-/// `\n`, print in the printer's spelling.
+/// `\u000a`, print in the printer's spelling.
 #[test]
 fn compact_json_prints_unchanged() {
     for json in [
@@ -27,30 +30,62 @@ fn compact_json_prints_unchanged() {
         "{}",
         r#"{"a":[1,-0,2.5e3,"é😀"]}"#,
         r#"{"z":{"y":[true,false,null]},"a":[[],{}],"m":"x"}"#,
-        r#""q\"b\\s\u0001\u001f\u007f""#,
+        "\"q\\\"b\\\\s\\u0001\\u001f\\b\\f\\n\\r\\t\u{7f}\u{80}\u{2028}\"",
     ] {
         assert_eq!(parsed(json).to_string(), json);
     }
 }
 
 #[test]
-fn control_characters_print_as_unicode_escapes() {
+fn control_characters_print_with_the_shortest_escape() {
     let value = Value::String("\u{0}\u{8}\t\n\u{b}\u{c}\r\u{1f} \u{7f}\u{80}\u{9f}".into());
     assert_eq!(
         value.to_string(),
-        r#""\u0000\u0008\u0009\u000a\u000b\u000c\u000d\u001f \u007f\u0080\u009f""#
+        "\"\\u0000\\b\\t\\n\\u000b\\f\\r\\u001f \u{7f}\u{80}\u{9f}\""
     );
-    assert_eq!(parsed("\"\u{7f}\u{80}\"").to_string(), r#""\u007f\u0080""#);
-    assert_eq!(parsed(r#""\u001F\u007F""#).to_string(), r#""\u001f\u007f""#);
+    assert_eq!(
+        parsed(r#""\u001F\u007F\u000A""#).to_string(),
+        "\"\\u001f\u{7f}\\n\""
+    );
 }
 
 #[test]
-fn line_separators_print_escaped() {
-    assert_eq!(parsed("\"\u{2028}\"").to_string(), "\"\\u2028\"");
-    assert_eq!(
-        Value::String("a\u{2029}b".into()).to_string(),
-        "\"a\\u2029b\""
-    );
+fn characters_json_allows_raw_print_as_themselves() {
+    for raw in ["\u{7f}", "\u{80}", "\u{9f}", "\u{2028}", "\u{2029}", "/"] {
+        let json = format!("\"{raw}\"");
+        assert_eq!(parsed(&json).to_string(), json);
+    }
+}
+
+#[test]
+fn a_printed_value_is_never_longer_than_its_input() {
+    let long = |unit: &str| {
+        format!(
+            "[\"{}\",{{\"{}\":0}}]",
+            unit.repeat(LONG),
+            unit.repeat(LONG)
+        )
+    };
+    for unit in [
+        "\u{7f}",
+        r"\u007f",
+        r"\u0001",
+        r"\u000a",
+        r"\n",
+        "\u{2028}",
+        r"\ud83d\ude00",
+    ] {
+        let input = long(unit);
+        // The input just fits these limits, so the printed text must fit them too.
+        let limits = Limits {
+            max_bytes: input.len(),
+            ..Limits::default()
+        };
+        let value = parse(input.as_bytes(), limits).expect("the input parses");
+        let printed = value.to_string();
+        assert!(printed.len() <= input.len(), "{unit}: {}", printed.len());
+        assert_eq!(parse(printed.as_bytes(), limits), Ok(value), "{unit}");
+    }
 }
 
 #[test]

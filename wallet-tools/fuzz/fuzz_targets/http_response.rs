@@ -1,6 +1,7 @@
-//! This fuzz target feeds arbitrary bytes as a server's response to a fixed `GET` request through
-//! `ofw_http::exchange` with default limits and checks that parsing never panics, stops reading once
-//! its input ends and keeps every accepted response within the limits.
+//! This fuzz target feeds arbitrary bytes as a server's response to a `GET` or a `HEAD` request
+//! through `ofw_http::exchange` with default limits. The first input byte chooses the method, and
+//! the rest is the response. It checks that parsing never panics, stops reading once its input
+//! ends and keeps every accepted response within the limits.
 
 #![no_main]
 #![forbid(unsafe_code)]
@@ -8,7 +9,7 @@
 use std::io::{self, Read, Write};
 
 use libfuzzer_sys::fuzz_target;
-use ofw_http::{exchange, HttpError, Limits, Request};
+use ofw_http::{exchange, HttpError, Limits, Request, Response};
 
 /// This in-memory stream serves a fixed response slice, records how many bytes the client reads
 /// and counts reads after the end of the slice.
@@ -63,37 +64,59 @@ impl Write for ResponseStream<'_> {
     }
 }
 
+/// `method` is `GET` for an even first byte and `HEAD` for an odd one, so the fuzzer reaches the
+/// framing of a response that has no body.
+fn method(choice: u8) -> &'static str {
+    if choice.is_multiple_of(2) {
+        "GET"
+    } else {
+        "HEAD"
+    }
+}
+
+/// `check_response` checks that an accepted response stays within the limits and within the bytes
+/// the client read.
+fn check_response(response: &Response, method: &str, read: usize, limits: Limits) {
+    assert!((200..=599).contains(&response.status));
+    assert!(response.headers.len() <= 100);
+    assert!(response.body.len() <= limits.max_body_bytes);
+    assert!(response.body.len() <= read);
+    assert!(response.body.capacity() <= limits.max_body_bytes);
+    // A response to HEAD has no body, whatever its headers say.
+    assert!(method != "HEAD" || response.body.is_empty());
+}
+
+/// `check_error` checks that an error comes from the response, not from the request or the
+/// stream.
+fn check_error(error: &HttpError, method: &str) {
+    match error {
+        HttpError::UnexpectedEof
+        | HttpError::HeaderTooLarge
+        | HttpError::BodyTooLarge
+        | HttpError::BadStatusLine
+        | HttpError::BadHeader
+        | HttpError::ConflictingLength
+        | HttpError::BadChunk => {}
+        HttpError::InvalidRequest => panic!("exchange refused the fixed {method} request"),
+        HttpError::Io(error) => {
+            panic!("exchange returned an I/O error on an infallible stream: {error}")
+        }
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
-    let request = Request::new("GET", "example.com", "/");
+    let Some((&choice, data)) = data.split_first() else {
+        return;
+    };
+    let request = Request::new(method(choice), "example.com", "/");
     let limits = Limits::default();
     let mut stream = ResponseStream::new(data);
 
     let result = exchange(&mut stream, &request, limits);
     assert!(stream.written > 0);
     assert!(stream.eof_reads <= 1);
-
     match result {
-        Ok(response) => {
-            assert!((200..=599).contains(&response.status));
-            assert!(response.headers.len() <= 100);
-            assert!(response.body.len() <= limits.max_body_bytes);
-            assert!(response.body.len() <= stream.read_pos);
-            assert!(response.body.capacity() <= limits.max_body_bytes);
-        }
-        Err(
-            HttpError::UnexpectedEof
-            | HttpError::HeaderTooLarge
-            | HttpError::BodyTooLarge
-            | HttpError::BadStatusLine
-            | HttpError::BadHeader
-            | HttpError::ConflictingLength
-            | HttpError::BadChunk,
-        ) => {}
-        Err(HttpError::InvalidRequest) => {
-            panic!("exchange refused the fixed GET request");
-        }
-        Err(HttpError::Io(error)) => {
-            panic!("exchange returned an I/O error on an infallible stream: {error}");
-        }
+        Ok(response) => check_response(&response, request.method, stream.read_pos, limits),
+        Err(error) => check_error(&error, request.method),
     }
 });

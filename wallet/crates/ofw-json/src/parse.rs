@@ -2,20 +2,20 @@
 //! and objects. Nesting costs heap memory, bounded by the depth limit, and never a recursive
 //! call.
 
-use std::collections::HashSet;
-use std::mem;
+use std::collections::btree_map::{BTreeMap, Entry};
 
 use crate::cursor::Cursor;
 use crate::value::Value;
-use crate::{ErrorKind, JsonError, Limits};
+use crate::{ErrorKind, JsonError, Limits, MAX_DEPTH_CEILING};
 
 /// `parse` reads one JSON value from the input, which must hold that value and nothing else but
 /// whitespace.
 ///
 /// The input must be UTF-8 with no byte order mark. The length is checked against
-/// [`Limits::max_bytes`] before anything else, and nesting is checked against
-/// [`Limits::max_depth`] as each array or object opens. The error says what went wrong and at
-/// which byte.
+/// [`Limits::max_bytes`] before anything else. Each value is counted against
+/// [`Limits::max_values`] before the parser reads it. Nesting is checked against
+/// [`Limits::max_depth`], capped at 256, as each array or object opens. The error says what went
+/// wrong and at which byte.
 pub fn parse(input: &[u8], limits: Limits) -> Result<Value, JsonError> {
     if input.len() > limits.max_bytes {
         return Err(JsonError {
@@ -29,7 +29,8 @@ pub fn parse(input: &[u8], limits: Limits) -> Result<Value, JsonError> {
     })?;
     let mut parser = Parser {
         cursor: Cursor::new(text),
-        max_depth: limits.max_depth,
+        max_depth: limits.max_depth.min(MAX_DEPTH_CEILING),
+        values_left: limits.max_values,
         stack: Vec::new(),
     };
     let value = parser.value()?;
@@ -44,6 +45,8 @@ pub fn parse(input: &[u8], limits: Limits) -> Result<Value, JsonError> {
 struct Parser<'a> {
     cursor: Cursor<'a>,
     max_depth: usize,
+    /// This is how many more values the value limit allows.
+    values_left: usize,
     /// These are the arrays and objects that are open, innermost last.
     stack: Vec<Frame>,
 }
@@ -54,12 +57,13 @@ enum Frame {
     Object(Members),
 }
 
-/// This is an open object's members, with the key that waits for its value.
+/// This is an open object's members. Each key waits in `keys` until the object closes, so a
+/// repeated key is caught as it arrives, and the parser keeps one copy of each key.
 struct Members {
+    /// These are the members so far, each with an empty key until the object closes.
     entries: Vec<(String, Value)>,
-    /// These are the keys so far, so a repeated key is caught as it arrives.
-    keys: HashSet<String>,
-    pending: String,
+    /// These are the keys so far, each with the index of its member in `entries`.
+    keys: BTreeMap<String, usize>,
 }
 
 /// This is what follows a complete value.
@@ -76,10 +80,7 @@ impl Frame {
     fn push(&mut self, value: Value) {
         match self {
             Self::Array(items) => items.push(value),
-            Self::Object(members) => {
-                let key = mem::take(&mut members.pending);
-                members.entries.push((key, value));
-            }
+            Self::Object(members) => members.entries.push((String::new(), value)),
         }
     }
 
@@ -92,7 +93,7 @@ impl Frame {
 
     /// This closes the container. A `Vec`'s first allocation holds four members, so an input of
     /// many one-member arrays would take far more memory than its length suggests. A closed
-    /// container gives back the room it didn't fill.
+    /// container gives back the room it didn't fill. An object's keys move into their members.
     fn into_value(self) -> Value {
         match self {
             Self::Array(mut items) => {
@@ -100,6 +101,11 @@ impl Frame {
                 Value::Array(items)
             }
             Self::Object(mut members) => {
+                for (key, index) in members.keys {
+                    if let Some(entry) = members.entries.get_mut(index) {
+                        entry.0 = key;
+                    }
+                }
                 members.entries.shrink_to_fit();
                 Value::Object(members.entries)
             }
@@ -129,11 +135,22 @@ impl Parser<'_> {
     /// the container and gives `None`, so the next pass reads the first member.
     fn start_value(&mut self) -> Result<Option<Value>, JsonError> {
         self.cursor.skip_whitespace();
+        self.count_value()?;
         match self.cursor.peek() {
             Some(b'[') => self.open_array(),
             Some(b'{') => self.open_object(),
             _ => self.cursor.scalar().map(Some),
         }
+    }
+
+    /// This counts the value that starts at the cursor, and refuses it when the value limit
+    /// allows no more, before the parser allocates anything for it.
+    fn count_value(&mut self) -> Result<(), JsonError> {
+        if self.values_left == 0 {
+            return Err(self.cursor.error(ErrorKind::TooLarge));
+        }
+        self.values_left -= 1;
+        Ok(())
     }
 
     /// This gives a complete value to the innermost open container, then reads the comma or
@@ -173,8 +190,7 @@ impl Parser<'_> {
         }
         let mut members = Members {
             entries: Vec::new(),
-            keys: HashSet::new(),
-            pending: String::new(),
+            keys: BTreeMap::new(),
         };
         self.key(&mut members)?;
         self.stack.push(Frame::Object(members));
@@ -200,10 +216,10 @@ impl Parser<'_> {
         }
         let repeated = self.cursor.error(ErrorKind::DuplicateKey);
         let key = self.cursor.string()?;
-        if !members.keys.insert(key.clone()) {
+        let Entry::Vacant(slot) = members.keys.entry(key) else {
             return Err(repeated);
-        }
-        members.pending = key;
+        };
+        slot.insert(members.entries.len());
         self.cursor.skip_whitespace();
         if !self.cursor.eat(b':') {
             return Err(self.cursor.error(ErrorKind::Syntax));

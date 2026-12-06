@@ -98,6 +98,7 @@ fn connect_keeps_the_limits() {
     let limits = Limits {
         max_frame: 10,
         max_message: 10,
+        ..Limits::default()
     };
     let mut socket = connect(peer, HOST, PATH, limits).unwrap();
     assert!(matches!(socket.read(), Err(WsError::TooLarge)));

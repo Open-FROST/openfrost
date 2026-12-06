@@ -51,8 +51,24 @@ impl<S: Read + Write> WebSocket<S> {
 
     /// `read` reads the next message, and answers any ping that comes before the message.
     ///
+    /// It takes at most [`Limits::max_frames`] frames, control frames included. When those frames
+    /// hold neither a whole message nor a close, `read` fails with [`WsError::TooManyFrames`].
+    ///
     /// A [`Message::Close`] ends the connection, after the client sends its own close frame if it
     /// hasn't yet. The server's close reason is checked and dropped.
+    ///
+    /// `read` keeps no clock. It reads frames and writes pongs and close frames, so the stream
+    /// must bound each read, write and flush by the time left until one deadline from the caller,
+    /// as the [crate docs](crate) explain. A check of the deadline before each call isn't enough,
+    /// because a pong's write can start just before the deadline and block long past it. Without
+    /// a deadline, a server that stops sending or stops reading holds `read` for as long as it
+    /// likes.
+    ///
+    /// A timeout error from the stream usually ends `read` with [`WsError::Io`] and fails the
+    /// connection, because a frame cut short leaves the stream out of step. A failed write of the
+    /// client's answer to the server's close is ignored, and `read` gives the close. A failed
+    /// write of the close frame for a protocol error is ignored too, and `read` gives the
+    /// protocol error.
     pub fn read(&mut self) -> Result<Message, WsError> {
         if self.closed {
             return Err(WsError::Closed);
@@ -107,9 +123,11 @@ impl<S: Read + Write> WebSocket<S> {
         written
     }
 
+    /// `read_message` takes frames until a whole message or a close arrives, and fails after
+    /// `max_frames` frames with neither.
     fn read_message(&mut self) -> Result<Message, WsError> {
         let mut started: Option<(Opcode, Vec<u8>)> = None;
-        loop {
+        for _ in 0..self.limits.max_frames {
             let header = read_header(&mut self.stream)?;
             let limit = payload_limit(&header, started.as_ref(), self.limits)?;
             let payload = read_payload(&mut self.stream, header.length, limit)?;
@@ -131,6 +149,7 @@ impl<S: Read + Write> WebSocket<S> {
             }
             started = Some((kind, data));
         }
+        Err(WsError::TooManyFrames)
     }
 
     fn receive_close(&mut self, payload: &[u8]) -> Result<Message, WsError> {

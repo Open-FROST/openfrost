@@ -21,6 +21,7 @@ pub const NORMAL: u16 = 1000;
 pub const PROTOCOL_ERROR: u16 = 1002;
 pub const NO_STATUS: u16 = 1005;
 pub const INVALID_DATA: u16 = 1007;
+pub const POLICY_VIOLATION: u16 = 1008;
 pub const TOO_BIG: u16 = 1009;
 
 /// The answer to a request, built once the client has written the request.
@@ -50,6 +51,11 @@ impl Peer {
             answer: Some(Box::new(answer)),
             ..Self::serving(Vec::new())
         }
+    }
+
+    /// This is how many bytes the client has read so far.
+    pub fn read_position(&self) -> u64 {
+        self.incoming.position()
     }
 }
 

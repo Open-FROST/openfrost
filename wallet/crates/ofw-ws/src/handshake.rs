@@ -40,10 +40,18 @@ pub fn accept_key(key: &str) -> String {
 /// `Sec-WebSocket-Extensions` or `Sec-WebSocket-Protocol` header fails the handshake, even with
 /// an empty value, and so does a second `Upgrade` or `Sec-WebSocket-Accept` header.
 ///
+/// `connect` keeps no clock. It writes the request and then reads the head, so the stream must
+/// bound each write, flush and read by the time left until one deadline from the caller, as the
+/// [crate docs](crate) explain. The head is read a byte at a time, so a fixed read timeout bounds
+/// the wait for each byte, not for the whole head. Without a deadline, a server that sends its
+/// head one byte a minute holds `connect` for as long as it likes. A timeout error from the
+/// stream ends `connect` with [`WsError::Io`].
+///
 /// # Errors
 ///
 /// A host or path a request can't carry, or a response that isn't a WebSocket upgrade, gives
-/// [`WsError::Handshake`]. A missing or wrong accept gives [`WsError::BadAccept`].
+/// [`WsError::Handshake`]. A missing or wrong accept gives [`WsError::BadAccept`]. A failed read
+/// or write, a timeout included, gives [`WsError::Io`].
 pub fn connect<S: Read + Write>(
     mut stream: S,
     host: &str,
