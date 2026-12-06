@@ -105,8 +105,9 @@ fn render_corrupted_qr(code: &QrCode, scale: usize) -> (usize, Vec<u8>) {
     for my in 0..code.size() {
         for mx in 0..code.size() {
             let mut dark = code.is_dark(mx, my);
-            // Flip data modules while preserving finders, alignment, format and version modules
-            // so header pre-checks pass and Reed-Solomon decoding fails.
+            // Flip the modules inside a box that leaves the finders, timing, format and version
+            // modules and the bottom-right alignment pattern intact. Header pre-checks then pass
+            // and Reed-Solomon decoding fails. The box flips inner alignment patterns too.
             let in_corrupt_box = if code.size() == 21 {
                 mx >= 9 && my >= 9
             } else {

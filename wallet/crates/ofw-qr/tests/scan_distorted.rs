@@ -136,7 +136,7 @@ fn reads_small_rotated_hello_at_fractional_scale() {
 
 fn baseline_78913ef_read(case_idx: usize, module_size: f64, degrees: f64) -> bool {
     match case_idx {
-        0 => module_size >= 1.5 || degrees == 45.0,
+        0 => module_size >= 1.5 || (module_size >= 1.25 && degrees == 45.0),
         1 => module_size >= 1.5,
         2 => module_size >= 1.75 || (module_size == 1.5 && degrees != 45.0),
         _ => false,

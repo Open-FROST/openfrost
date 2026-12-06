@@ -169,7 +169,7 @@ fn reads_scale_1_code_beside_open_corner_decoys() {
 }
 
 #[test]
-fn reads_real_code_below_decoy_flood_and_stays_bounded() {
+fn reads_real_code_below_decoy_flood() {
     let (width, height) = (1_280usize, 720usize);
     let mut canvas = vec![255u8; width * height];
     for y in (4..460).step_by(28) {

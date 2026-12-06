@@ -54,7 +54,7 @@ fn blank_and_random_frames_return_empty() {
 }
 
 #[test]
-fn tiled_finder_flood_stays_within_caps_and_returns_nothing_wrong() {
+fn tiled_finder_flood_returns_nothing_wrong() {
     // Tile a 1,280x720 frame with over 800 crisp 7x7 finder-like squares at scale 2.
     let (width, height, tile) = (1_280usize, 720usize, 32usize);
     let mut canvas = vec![255u8; width * height];
