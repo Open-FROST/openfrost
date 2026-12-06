@@ -1,10 +1,10 @@
-//! This module handles header sorting, column edge resizing and scroll input on [`Table`].
+//! This module handles pointer events, header sorting, column resizing and scroll input on [`Table`].
 
 use std::collections::BTreeSet;
 
 use super::Table;
 use crate::access::SortDirection;
-use crate::event::{Cursor, Event, Handled, MouseButton};
+use crate::event::{Cursor, Event, Handled, Mods, MouseButton};
 use crate::geometry::{non_neg, Point, Rect};
 use crate::widget::EventCx;
 
@@ -22,20 +22,37 @@ impl Table {
         match *ev {
             Event::MouseMove { at, .. } => self.on_mouse_move(cx, at),
             Event::MouseDown {
-                at,
-                button: MouseButton::Left,
-                ..
-            } => self.on_left_down(cx, at),
+                at, button, mods, ..
+            } => self.on_mouse_down(cx, at, button, mods),
             Event::MouseUp {
                 button: MouseButton::Left,
                 ..
             } => self.on_left_up(cx),
             Event::Scroll { dy, at, .. } => self.on_scroll(cx, at, dy),
+            Event::Key {
+                key,
+                mods,
+                down: true,
+            } => self.on_key_down(cx, key, mods),
             Event::FocusWindow(false) => {
                 self.resize_drag = None;
                 Handled::No
             }
             _ => Handled::No,
+        }
+    }
+
+    fn on_mouse_down(
+        &mut self,
+        cx: &mut EventCx,
+        at: Point,
+        button: MouseButton,
+        mods: Mods,
+    ) -> Handled {
+        match button {
+            MouseButton::Left => self.on_left_down(cx, at, mods),
+            MouseButton::Right => self.on_right_down(cx, at),
+            MouseButton::Middle => Handled::No,
         }
     }
 
@@ -117,15 +134,48 @@ impl Table {
         Handled::No
     }
 
-    fn on_left_down(&mut self, cx: &mut EventCx, at: Point) -> Handled {
+    fn on_left_down(&mut self, cx: &mut EventCx, at: Point, mods: Mods) -> Handled {
         let bounds = Rect::from_origin_size(Point::ZERO, self.size);
         if !bounds.contains(at) {
             return Handled::No;
         }
+        cx.request_focus(Some(self.id));
         if at.y < self.header_height {
             return self.on_header_press(cx, at);
         }
-        Handled::No
+        if let Some(row) = self.hit_body_row(at.y) {
+            if mods.shift {
+                self.extend_selection_to(row, mods.cmd);
+            } else if mods.cmd {
+                self.toggle_row_selection(row);
+            } else {
+                self.select_only(row);
+            }
+            self.scroll_row_into_view(row);
+            cx.request_redraw();
+        }
+        Handled::Yes
+    }
+
+    fn on_right_down(&mut self, cx: &mut EventCx, at: Point) -> Handled {
+        let bounds = Rect::from_origin_size(Point::ZERO, self.size);
+        if !bounds.contains(at) || at.y < self.header_height {
+            return Handled::No;
+        }
+        cx.request_focus(Some(self.id));
+        if let Some(row) = self.hit_body_row(at.y) {
+            if !self.selected.contains(&row) {
+                self.select_only(row);
+            } else {
+                self.active = Some(row);
+            }
+            let win_pt = cx.origin().offset(at.x, at.y);
+            if let Some(cb) = &mut self.on_context_menu {
+                cb(row, win_pt);
+            }
+            cx.request_redraw();
+        }
+        Handled::Yes
     }
 
     fn on_header_press(&mut self, cx: &mut EventCx, at: Point) -> Handled {
@@ -143,7 +193,6 @@ impl Table {
             if self.toggle_sort(col) {
                 cx.request_redraw();
             }
-            return Handled::Yes;
         }
         Handled::Yes
     }
@@ -190,6 +239,18 @@ impl Table {
             Some(col) if self.columns[col].sortable => Cursor::Pointer,
             _ => Cursor::Default,
         }
+    }
+
+    fn hit_body_row(&self, y: f32) -> Option<usize> {
+        if !y.is_finite() || y < self.header_height || self.row_height <= 0.0 {
+            return None;
+        }
+        let content_y = f64::from(y - self.header_height) + f64::from(self.scroll_y);
+        if content_y < 0.0 {
+            return None;
+        }
+        let row = (content_y / f64::from(self.row_height)).floor() as usize;
+        (row < self.model.rows()).then_some(row)
     }
 
     fn hit_resize_edge(&self, at: Point) -> Option<usize> {

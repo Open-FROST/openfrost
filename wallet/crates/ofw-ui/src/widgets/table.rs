@@ -1,6 +1,7 @@
 //! This module provides [`Table`], a virtualized, sortable and keyboard-driven data table widget.
 
 mod input;
+mod nav;
 mod paint;
 
 use std::collections::BTreeSet;

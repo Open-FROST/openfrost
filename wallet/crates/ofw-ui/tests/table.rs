@@ -4,10 +4,11 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ofw_ui::widgets::table::Table;
-use ofw_ui::{App, AppEffect, Cursor, Event, Mods, MouseButton, Point, Rect, SortDirection};
+use ofw_ui::{App, AppEffect, Cursor, Event, Key, Mods, MouseButton, Point, SortDirection};
 use table_support::{
-    make_app, mouse_down, mouse_up, sample_columns, TestModel, AMOUNT_WIDTH, DATE_MIN_WIDTH,
-    DATE_WIDTH, LABEL_WIDTH, VIEWPORT,
+    assert_hostile_cell_isolated, build_action_app, click_header, header_pixels, key_press,
+    make_app, mouse_down, mouse_up, move_pointer, sample_columns, TestModel, AMOUNT_WIDTH,
+    CMD_MODS, DATE_MIN_WIDTH, DATE_WIDTH, LABEL_WIDTH, SHIFT_MODS, VIEWPORT,
 };
 
 #[test]
@@ -109,63 +110,75 @@ fn dragging_header_edge_resizes_column_and_clamps_to_min_width() {
     assert!(sorts.borrow().is_empty());
 }
 
-fn move_pointer(app: &mut App, x: f32, y: f32) -> Vec<AppEffect> {
-    app.handle(Event::MouseMove {
-        at: Point::new(x, y),
-        mods: Mods::NONE,
-    })
-}
-
-fn click_header(app: &mut App, x: f32) {
-    let at = Point::new(x, 12.0);
-    app.handle(mouse_down(at, MouseButton::Left, Mods::NONE));
-    app.handle(mouse_up(at, MouseButton::Left));
-}
-
-fn header_pixels(app: &mut App, tbl: &Rc<RefCell<Table>>) -> Vec<u32> {
-    let h = tbl.borrow().header_height() as u32;
-    let c = app.render();
-    let mut out = Vec::new();
-    for y in 0..h.min(c.height()) {
-        for x in 0..c.width() {
-            out.push(c.pixel(x, y));
-        }
-    }
-    out
-}
-
-fn assert_hostile_cell_isolated(hostile: &str, scale: f32) {
-    let (mut short_app, tbl) = build_label_app("Coffee", scale);
-    let (mut hostile_app, _) = build_label_app(hostile, scale);
-    let (header_h, row_h) = (tbl.borrow().header_height(), tbl.borrow().row_height());
-    let cell_dev = Rect::new(DATE_WIDTH, header_h, LABEL_WIDTH, row_h).to_device(scale);
-    let short_px = short_app.render();
-    let hostile_px = hostile_app.render();
-    let mut changed_inside = 0usize;
-    for y in 0..short_px.height() {
-        for x in 0..short_px.width() {
-            let inside = (x as f32) >= cell_dev.x
-                && (x as f32) < cell_dev.x + cell_dev.w
-                && (y as f32) >= cell_dev.y
-                && (y as f32) < cell_dev.y + cell_dev.h;
-            if inside {
-                changed_inside += usize::from(short_px.pixel(x, y) != hostile_px.pixel(x, y));
-            } else {
-                assert_eq!(
-                    short_px.pixel(x, y),
-                    hostile_px.pixel(x, y),
-                    "at ({x}, {y})"
-                );
-            }
-        }
-    }
-    assert!(changed_inside > 0);
-}
-
-fn build_label_app(label: &str, scale: f32) -> (App, Rc<RefCell<Table>>) {
+#[test]
+fn pointer_clicks_select_cmd_toggle_and_shift_range() {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
-    let mut model = TestModel::generated(6, calls, sorts);
-    model.set_cell(0, 1, label.to_string());
-    let table = Table::new(sample_columns(), Box::new(model));
-    make_app(table, VIEWPORT, scale)
+    let table = Table::new(
+        sample_columns(),
+        Box::new(TestModel::generated(8, calls, sorts)),
+    );
+    let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
+    let (hh, rh) = (tbl.borrow().header_height(), tbl.borrow().row_height());
+    let row_pt = |r: usize| Point::new(40.0, hh + (r as f32 + 0.5) * rh);
+
+    app.handle(mouse_down(row_pt(1), MouseButton::Left, Mods::NONE));
+    assert_eq!(tbl.borrow().selected(), vec![1]);
+
+    app.handle(mouse_down(row_pt(3), MouseButton::Left, CMD_MODS));
+    assert_eq!(tbl.borrow().selected(), vec![1, 3]);
+    app.handle(mouse_down(row_pt(1), MouseButton::Left, CMD_MODS));
+    assert_eq!(tbl.borrow().selected(), vec![3]);
+
+    app.handle(mouse_down(row_pt(0), MouseButton::Left, SHIFT_MODS));
+    assert_eq!(tbl.borrow().selected(), vec![0, 1, 2, 3]);
+
+    app.handle(mouse_down(row_pt(2), MouseButton::Left, Mods::NONE));
+    assert_eq!(tbl.borrow().selected(), vec![2]);
+}
+
+#[test]
+fn keyboard_moves_extends_selection_activates_and_opens_menu() {
+    let activated = Rc::new(RefCell::new(Vec::new()));
+    let menus = Rc::new(RefCell::new(Vec::new()));
+    let (mut app, tbl) = build_action_app(activated.clone(), menus.clone());
+
+    app.handle(key_press(Key::Tab, Mods::NONE));
+    assert_keyboard_selection(&mut app, &tbl);
+
+    app.handle(key_press(Key::Enter, Mods::NONE));
+    assert_eq!(*activated.borrow(), vec![18]);
+
+    app.handle(key_press(Key::Menu, Mods::NONE));
+    app.handle(key_press(Key::F10, SHIFT_MODS));
+    app.handle(mouse_down(
+        Point::new(50.0, 55.0),
+        MouseButton::Right,
+        Mods::NONE,
+    ));
+    let log = menus.borrow();
+    assert_eq!(log.len(), 3);
+    assert_eq!((log[0].0, log[1].0), (18, 18));
+    assert!(log[0].1.x >= 10.0 && log[0].1.y >= 10.0 + tbl.borrow().header_height());
+    assert_eq!(log[2].1, Point::new(50.0, 55.0));
+}
+
+fn assert_keyboard_selection(app: &mut App, tbl: &Rc<RefCell<Table>>) {
+    app.handle(key_press(Key::Home, Mods::NONE));
+    assert_eq!(tbl.borrow().selected(), vec![0]);
+    app.handle(key_press(Key::Down, Mods::NONE));
+    assert_eq!(tbl.borrow().selected(), vec![1]);
+    app.handle(key_press(Key::Down, SHIFT_MODS));
+    app.handle(key_press(Key::Down, SHIFT_MODS));
+    assert_eq!(tbl.borrow().selected(), vec![1, 2, 3]);
+    app.handle(key_press(Key::Up, SHIFT_MODS));
+    assert_eq!(tbl.borrow().selected(), vec![1, 2]);
+    app.handle(key_press(Key::PageDown, Mods::NONE));
+    assert!(tbl.borrow().selected()[0] > 2);
+    app.handle(key_press(Key::End, Mods::NONE));
+    assert_eq!(tbl.borrow().selected(), vec![19]);
+    app.handle(key_press(Key::PageUp, SHIFT_MODS));
+    assert!(tbl.borrow().selected().len() > 1 && tbl.borrow().selected().contains(&19));
+    app.handle(key_press(Key::End, Mods::NONE));
+    app.handle(key_press(Key::Up, Mods::NONE));
+    assert_eq!(tbl.borrow().selected(), vec![18]);
 }
