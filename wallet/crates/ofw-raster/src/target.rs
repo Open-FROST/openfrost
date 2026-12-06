@@ -11,8 +11,9 @@ const FULL_WEIGHT: u32 = 255 * 255;
 /// [`Canvas`](crate::Canvas) owns its pixels, and a [`Surface`](crate::Surface) borrows a
 /// caller's pixels.
 ///
-/// Only this crate implements `Target`, so every target clips and blends with the same code. This
-/// implementation fails to compile.
+/// Only this crate implements `Target`, so every target clips and blends with the same code.
+/// Outside code cannot name or implement the private supertrait `Pixels`. These examples fail to
+/// compile.
 ///
 /// ```compile_fail
 /// struct Outside;
@@ -20,9 +21,30 @@ const FULL_WEIGHT: u32 = 255 * 255;
 /// impl ofw_raster::Target for Outside {}
 /// ```
 ///
+/// ```compile_fail
+/// fn f(_: &dyn ofw_raster::Pixels) {}
+/// ```
+///
+/// ```compile_fail
+/// struct Outside;
+///
+/// impl ofw_raster::Pixels for Outside {}
+/// ```
+///
 /// Code outside the crate can't reach a target's pixels through a `Target` bound either, so it
-/// can't write past the clip or into a surface's padding. Each pixel call takes a position that
-/// only this crate can make, so these calls fail to compile.
+/// can't write past the clip or into a surface's padding. Each pixel call takes a private `Spot`
+/// position rather than raw coordinates. Neither constructing `Spot` nor passing raw coordinates
+/// compiles outside this crate.
+///
+/// ```compile_fail
+/// let _ = ofw_raster::Spot { x: 0, y: 0 };
+/// ```
+///
+/// ```compile_fail
+/// fn poke(target: &mut impl ofw_raster::Target) {
+///     target.set(0, 0, 0);
+/// }
+/// ```
 ///
 /// ```compile_fail
 /// fn poke(target: &mut impl ofw_raster::Target) {
