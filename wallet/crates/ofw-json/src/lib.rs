@@ -48,27 +48,29 @@ pub struct Limits {
     /// This is the longest input `parse` accepts, in bytes. A longer input fails with
     /// [`ErrorKind::TooLarge`] before parsing starts.
     ///
-    /// This limit bounds the text of the strings, keys and numbers that parsing keeps. The parser
-    /// also copies each key of an open object to catch a repeated key, so text takes at most
-    /// about twice `max_bytes`. [`Limits::max_values`] bounds the rest of the memory.
+    /// This limit bounds the text of the strings, keys and numbers that parsing keeps. Each one
+    /// takes at most the length of its raw text, and the parser keeps one copy of each key, so
+    /// text takes at most about `max_bytes`. [`Limits::max_values`] bounds the rest of the
+    /// memory.
     pub max_bytes: usize,
     /// This is the most values `parse` accepts. Each number, string, `true`, `false`, `null`,
     /// array and object counts as one value, and an object's keys don't count. Input with more
     /// values fails with [`ErrorKind::TooLarge`] at the first value past the limit, before the
-    /// parser allocates for that value.
+    /// parser allocates for that value. A member's key comes before its value, so the parser has
+    /// already decoded and stored the key when it refuses the value.
     ///
     /// On a 64-bit target, a [`Value`] takes 32 bytes, and an object's member, its key and value,
     /// takes 56. A growing array or object doubles its buffer, and the allocator may copy the
     /// buffer, so the old and new buffers can briefly hold three slots per value. An open object
-    /// also keeps a set of its keys. Measured with every reallocation as a copy, each value costs
-    /// at most about 96 bytes in an array and 240 bytes in an object while parsing runs, and 32
-    /// or 56 bytes after it. The allocator's rounding of each number, string and key comes on
-    /// top.
+    /// also keeps its keys in a B-tree, with each member's place. Measured with every
+    /// reallocation as a copy, each value costs at most about 96 bytes in an array and 240 bytes
+    /// in an object while parsing runs, and 32 or 56 bytes after it. The allocator's rounding of
+    /// each number, string and key comes on top.
     ///
-    /// In all, parsing needs at most about twice `max_bytes` for text plus `max_values` times 240
-    /// bytes, about 270 MiB at the defaults. The worst input measured at the defaults, one object
-    /// with 2^20 members, peaked at about 180 MiB. A caller that expects small replies should set
-    /// smaller limits.
+    /// In all, parsing needs at most about `max_bytes` for text plus `max_values` times 240
+    /// bytes, about 256 MiB at the defaults. The worst input measured at the defaults peaked at
+    /// about 130 MiB. It was one object with 2^20 - 1 members, because the object itself counts
+    /// as a value. A caller that expects small replies should set smaller limits.
     pub max_values: usize,
     /// This is the deepest nesting of arrays and objects `parse` accepts. A lone number or
     /// string has depth 0, and `[]` has depth 1. Deeper input fails with [`ErrorKind::TooDeep`].

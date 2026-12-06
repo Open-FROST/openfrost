@@ -142,7 +142,7 @@ fn every_level_of_nesting_counts_and_keys_do_not() {
         parse(b"[[[]]]", values(2)),
         Err(error(ErrorKind::TooLarge, 2))
     );
-    // Two objects, an array, 1 and null make six values. The keys add none.
+    // Three objects, an array, 1 and null make six values. The keys add none.
     let nested = br#"{"a":{"b":[1,{"c":null}]}}"#;
     assert!(parse(nested, values(6)).is_ok());
     assert_eq!(
@@ -187,6 +187,23 @@ fn the_default_limits_are_16_mib_2_to_the_20_values_and_64_levels() {
         refused.map(drop).map_err(|error| error.kind),
         Err(ErrorKind::TooLarge)
     );
+}
+
+#[test]
+fn decoded_text_takes_no_more_room_than_its_raw_text() {
+    // A plain run, then an escape. Growing the run's buffer for the escape would double it.
+    let raw = format!(r"{}\n", "a".repeat(64));
+    let input = format!(r#"{{"{raw}":"{raw}"}}"#);
+    let Ok(Value::Object(members)) = parse(input.as_bytes(), Limits::default()) else {
+        panic!("{input} must parse as an object");
+    };
+    let Some((key, Value::String(text))) = members.first() else {
+        panic!("{input} must hold one string member");
+    };
+    for decoded in [key, text] {
+        assert_eq!(decoded.len(), raw.len() - 1);
+        assert!(decoded.capacity() <= raw.len(), "{}", decoded.capacity());
+    }
 }
 
 #[test]

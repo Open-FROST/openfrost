@@ -2,8 +2,7 @@
 //! and objects. Nesting costs heap memory, bounded by the depth limit, and never a recursive
 //! call.
 
-use std::collections::BTreeSet;
-use std::mem;
+use std::collections::btree_map::{BTreeMap, Entry};
 
 use crate::cursor::Cursor;
 use crate::value::Value;
@@ -58,12 +57,13 @@ enum Frame {
     Object(Members),
 }
 
-/// This is an open object's members, with the key that waits for its value.
+/// This is an open object's members. Each key waits in `keys` until the object closes, so a
+/// repeated key is caught as it arrives, and the parser keeps one copy of each key.
 struct Members {
+    /// These are the members so far, each with an empty key until the object closes.
     entries: Vec<(String, Value)>,
-    /// These are the keys so far, so a repeated key is caught as it arrives.
-    keys: BTreeSet<String>,
-    pending: String,
+    /// These are the keys so far, each with the index of its member in `entries`.
+    keys: BTreeMap<String, usize>,
 }
 
 /// This is what follows a complete value.
@@ -80,10 +80,7 @@ impl Frame {
     fn push(&mut self, value: Value) {
         match self {
             Self::Array(items) => items.push(value),
-            Self::Object(members) => {
-                let key = mem::take(&mut members.pending);
-                members.entries.push((key, value));
-            }
+            Self::Object(members) => members.entries.push((String::new(), value)),
         }
     }
 
@@ -96,7 +93,7 @@ impl Frame {
 
     /// This closes the container. A `Vec`'s first allocation holds four members, so an input of
     /// many one-member arrays would take far more memory than its length suggests. A closed
-    /// container gives back the room it didn't fill.
+    /// container gives back the room it didn't fill. An object's keys move into their members.
     fn into_value(self) -> Value {
         match self {
             Self::Array(mut items) => {
@@ -104,6 +101,11 @@ impl Frame {
                 Value::Array(items)
             }
             Self::Object(mut members) => {
+                for (key, index) in members.keys {
+                    if let Some(entry) = members.entries.get_mut(index) {
+                        entry.0 = key;
+                    }
+                }
                 members.entries.shrink_to_fit();
                 Value::Object(members.entries)
             }
@@ -188,8 +190,7 @@ impl Parser<'_> {
         }
         let mut members = Members {
             entries: Vec::new(),
-            keys: BTreeSet::new(),
-            pending: String::new(),
+            keys: BTreeMap::new(),
         };
         self.key(&mut members)?;
         self.stack.push(Frame::Object(members));
@@ -215,10 +216,10 @@ impl Parser<'_> {
         }
         let repeated = self.cursor.error(ErrorKind::DuplicateKey);
         let key = self.cursor.string()?;
-        if !members.keys.insert(key.clone()) {
+        let Entry::Vacant(slot) = members.keys.entry(key) else {
             return Err(repeated);
-        }
-        members.pending = key;
+        };
+        slot.insert(members.entries.len());
         self.cursor.skip_whitespace();
         if !self.cursor.eat(b':') {
             return Err(self.cursor.error(ErrorKind::Syntax));
