@@ -5,6 +5,7 @@ use std::{error, fmt, io};
 /// RFC 6455 section 7.4.1 gives these status codes for a client that fails the connection.
 const PROTOCOL_ERROR: u16 = 1002;
 const INVALID_DATA: u16 = 1007;
+const POLICY_VIOLATION: u16 = 1008;
 const TOO_BIG: u16 = 1009;
 
 /// This is why the handshake or the connection failed.
@@ -33,6 +34,9 @@ pub enum WsError {
     ControlTooLong,
     /// A frame or a message is over its limit in [`Limits`](crate::Limits).
     TooLarge,
+    /// One read took [`Limits::max_frames`](crate::Limits::max_frames) frames and has neither a
+    /// whole message nor a close, as when a server sends only pings or empty fragments.
+    TooManyFrames,
     /// A text message or a close reason isn't valid UTF-8.
     InvalidUtf8,
     /// A close frame has a one-byte payload, or a status code that RFC 6455 doesn't let an
@@ -54,6 +58,9 @@ impl WsError {
     pub(crate) fn close_code(&self) -> Option<u16> {
         match self {
             Self::TooLarge => Some(TOO_BIG),
+            // No rule of RFC 6455 caps the frames in a message, so this limit is the client's
+            // own policy.
+            Self::TooManyFrames => Some(POLICY_VIOLATION),
             Self::InvalidUtf8 => Some(INVALID_DATA),
             Self::MaskedFromServer
             | Self::ReservedBits
@@ -85,6 +92,7 @@ impl fmt::Display for WsError {
             Self::BadFragment => f.write_str("the server sent a fragment out of place"),
             Self::ControlTooLong => f.write_str("the server sent a control frame over 125 bytes"),
             Self::TooLarge => f.write_str("the server sent a frame or message over the limit"),
+            Self::TooManyFrames => f.write_str("the server sent too many frames with no message"),
             Self::InvalidUtf8 => f.write_str("a text message or close reason isn't valid UTF-8"),
             Self::BadClose => f.write_str("a close frame is malformed or has a reserved code"),
             Self::Closed => f.write_str("the WebSocket connection is closed"),

@@ -51,6 +51,9 @@ impl<S: Read + Write> WebSocket<S> {
 
     /// `read` reads the next message, and answers any ping that comes before the message.
     ///
+    /// It takes at most [`Limits::max_frames`] frames, control frames included. When those frames
+    /// hold neither a whole message nor a close, `read` fails with [`WsError::TooManyFrames`].
+    ///
     /// A [`Message::Close`] ends the connection, after the client sends its own close frame if it
     /// hasn't yet. The server's close reason is checked and dropped.
     pub fn read(&mut self) -> Result<Message, WsError> {
@@ -107,9 +110,11 @@ impl<S: Read + Write> WebSocket<S> {
         written
     }
 
+    /// `read_message` takes frames until a whole message or a close arrives, and fails after
+    /// `max_frames` frames with neither.
     fn read_message(&mut self) -> Result<Message, WsError> {
         let mut started: Option<(Opcode, Vec<u8>)> = None;
-        loop {
+        for _ in 0..self.limits.max_frames {
             let header = read_header(&mut self.stream)?;
             let limit = payload_limit(&header, started.as_ref(), self.limits)?;
             let payload = read_payload(&mut self.stream, header.length, limit)?;
@@ -131,6 +136,7 @@ impl<S: Read + Write> WebSocket<S> {
             }
             started = Some((kind, data));
         }
+        Err(WsError::TooManyFrames)
     }
 
     fn receive_close(&mut self, payload: &[u8]) -> Result<Message, WsError> {

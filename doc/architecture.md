@@ -94,8 +94,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **Secrets.** `ofw-secret` builds on `ofw-os::wipe` with no unsafe code. Its `Secret` is a
   fixed-capacity byte buffer that never reallocates, prints `Secret(..)` under `Debug` and wipes its
   memory on clear and drop.
-- **WebSocket.** `ofw-ws` limits every frame and message. It takes SHA-1 from RustCrypto's `sha1`
-  and base64 from `ofw-codec`.
+- **WebSocket.** `ofw-ws` limits every frame and message, and the frames one read takes. It takes
+  SHA-1 from RustCrypto's `sha1` and base64 from `ofw-codec`.
 - **Raster.** `ofw-raster` is the bottom of the wallet's GUI toolkit. It writes the pixel buffer
   as a PNG for the snapshot tests.
 - **UI.** `ofw-ui` lays out `Row` and `Column` widget trees in logical points. It routes keyboard

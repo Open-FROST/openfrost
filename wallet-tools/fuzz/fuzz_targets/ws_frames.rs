@@ -99,6 +99,7 @@ fuzz_target!(|data: &[u8]| {
                 | WsError::BadFragment
                 | WsError::ControlTooLong
                 | WsError::TooLarge
+                | WsError::TooManyFrames
                 | WsError::InvalidUtf8
                 | WsError::BadClose
                 | WsError::UnexpectedEof,
