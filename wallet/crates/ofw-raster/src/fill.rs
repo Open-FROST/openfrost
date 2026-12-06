@@ -1,19 +1,28 @@
 //! This module fills rectangles, rounded rectangles and paths, and draws colours through coverage
-//! masks.
+//! masks, into any [`Target`].
 
 use std::f64::consts::{FRAC_1_SQRT_2, SQRT_2};
 
-use crate::canvas::{Bounds, Canvas, Color, Rect};
+use crate::canvas::{Color, Rect};
+use crate::clip::Bounds;
 use crate::coverage::{to_alpha, Coverage, Mask};
 use crate::path::{Path, Vertex};
+use crate::target::{Spot, Target};
 
 /// This is tan(22.5°), which places the control point of a 45° arc drawn as one quadratic curve.
 const TAN_PI_8: f64 = SQRT_2 - 1.0;
 
+#[cfg(test)]
+std::thread_local! {
+    /// This counts rows entered by `fill_frame` on the current thread so unit tests see whether an
+    /// empty area returns before the row loop.
+    static FRAME_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// `fill_rect` fills `rect`, with the edge pixels covered in part blended in part.
 /// Its edges are computed in `f64` before clipping or measuring coverage.
-pub fn fill_rect(canvas: &mut Canvas, rect: Rect, color: Color) {
-    fill_frame(canvas, rect, f64::INFINITY, color);
+pub fn fill_rect(target: &mut impl Target, rect: Rect, color: Color) {
+    fill_frame(target, rect, f64::INFINITY, color);
 }
 
 /// `stroke_rect` draws a border `width` pixels wide inside `rect`, like a CSS border.
@@ -21,11 +30,11 @@ pub fn fill_rect(canvas: &mut Canvas, rect: Rect, color: Color) {
 /// The border lies inside the rectangle, so a rectangle on whole pixels with a border of whole
 /// pixels stays sharp. A border too wide for the rectangle fills the rectangle.
 /// Both the outer edges and their insets are computed in `f64`.
-pub fn stroke_rect(canvas: &mut Canvas, rect: Rect, width: f32, color: Color) {
+pub fn stroke_rect(target: &mut impl Target, rect: Rect, width: f32, color: Color) {
     if !width.is_finite() || width <= 0.0 {
         return;
     }
-    fill_frame(canvas, rect, width.into(), color);
+    fill_frame(target, rect, width.into(), color);
 }
 
 /// `fill_rounded_rect` fills `rect` with each corner rounded to a quarter circle of `radius`.
@@ -33,15 +42,15 @@ pub fn stroke_rect(canvas: &mut Canvas, rect: Rect, width: f32, color: Color) {
 /// The radius shrinks to half the shorter side where it would not fit.
 /// Edges are computed in `f64` and cut to the current clip widened by the radius plus one
 /// pixel before the outline is stored in `f32`, preserving visible edges of scrolled rectangles.
-pub fn fill_rounded_rect(canvas: &mut Canvas, rect: Rect, radius: f32, color: Color) {
+pub fn fill_rounded_rect(target: &mut impl Target, rect: Rect, radius: f32, color: Color) {
     if !radius.is_finite() || !rect.is_drawable() || color.a == 0 {
         return;
     }
     if radius <= 0.0 {
-        return fill_rect(canvas, rect, color);
+        return fill_rect(target, rect, color);
     }
     let [left, top, right, bottom] = rect.edges();
-    let clip = canvas.clip();
+    let clip = target.clip();
     if clip.around(left, top, right, bottom).is_empty() {
         return;
     }
@@ -51,16 +60,16 @@ pub fn fill_rounded_rect(canvas: &mut Canvas, rect: Rect, radius: f32, color: Co
         .min(f64::from(crate::MAX_SIDE))
         .min(f64::from(rect.w) / 2.0)
         .min(f64::from(rect.h) / 2.0);
-    fill_path(canvas, &rounded(rect.edges(), radius, clip), color);
+    fill_path(target, &rounded(rect.edges(), radius, clip), color);
 }
 
 /// `fill_path` fills `path` by the non-zero rule as the crate docs describe, with anti-aliased
 /// edges.
-pub fn fill_path(canvas: &mut Canvas, path: &Path, color: Color) {
+pub fn fill_path(target: &mut impl Target, path: &Path, color: Color) {
     let Some((min, max)) = path.extent() else {
         return;
     };
-    let area = canvas
+    let area = target
         .clip()
         .around(min.x.into(), min.y.into(), max.x.into(), max.y.into());
     if area.is_empty() || color.a == 0 {
@@ -74,22 +83,24 @@ pub fn fill_path(canvas: &mut Canvas, path: &Path, color: Color) {
         return;
     };
     path.lines(|a, b| coverage.add_line(a - origin, b - origin));
-    let mask = coverage.into_mask();
-    draw_mask_at(canvas, &mask, area.x0.into(), area.y0.into(), color);
+    coverage.for_each(|x, y, alpha| {
+        let at = Spot {
+            x: area.x0 + x,
+            y: area.y0 + y,
+        };
+        target.blend(at, color, alpha);
+    });
 }
 
-/// `draw_mask` blends `color` into the canvas through `mask`, with the mask's top-left pixel at
+/// `draw_mask` blends `color` into the target through `mask`, with the mask's top-left pixel at
 /// (`x`, `y`). Rows missing from the mask's `alpha` draw nothing.
 /// A transparent colour returns without visiting any pixels.
-pub fn draw_mask(canvas: &mut Canvas, mask: &Mask, x: i32, y: i32, color: Color) {
-    draw_mask_at(canvas, mask, x.into(), y.into(), color);
-}
-
-fn draw_mask_at(canvas: &mut Canvas, mask: &Mask, x: i64, y: i64, color: Color) {
+pub fn draw_mask(target: &mut impl Target, mask: &Mask, x: i32, y: i32, color: Color) {
     if color.a == 0 {
         return;
     }
-    let clip = canvas.clip();
+    let (x, y) = (i64::from(x), i64::from(y));
+    let clip = target.clip();
     let width = mask.width as usize;
     let Some(rows) = mask.alpha.len().checked_div(width) else {
         return;
@@ -103,7 +114,11 @@ fn draw_mask_at(canvas: &mut Canvas, mask: &Mask, x: i64, y: i64, color: Color) 
     for cy in y0..y1 {
         let row = &mask.alpha[(cy - y) as usize * width..];
         for cx in x0..x1 {
-            canvas.blend(cx as u32, cy as u32, color, row[(cx - x) as usize]);
+            let at = Spot {
+                x: cx as u32,
+                y: cy as u32,
+            };
+            target.blend(at, color, row[(cx - x) as usize]);
         }
     }
 }
@@ -112,30 +127,29 @@ fn draw_mask_at(canvas: &mut Canvas, mask: &Mask, x: i64, y: i64, color: Color) 
 ///
 /// Each pixel takes the exact area it shares with the frame, so the corners of a frame on
 /// fractional pixels show no seam where the sides meet.
-fn fill_frame(canvas: &mut Canvas, outer: Rect, width: f64, color: Color) {
+fn fill_frame(target: &mut impl Target, outer: Rect, width: f64, color: Color) {
     if !outer.is_drawable() || color.a == 0 {
         return;
     }
     let [left, top, right, bottom] = outer.edges();
-    let area = canvas.clip().around(left, top, right, bottom);
+    let area = target.clip().around(left, top, right, bottom);
     if area.is_empty() {
         return;
     }
-    let column = |x| {
-        (
-            overlap(x, left, right),
-            overlap(x, left + width, right - width),
-        )
-    };
-    let columns: Vec<(f64, f64)> = (area.x0..area.x1).map(column).collect();
     for y in area.y0..area.y1 {
+        #[cfg(test)]
+        FRAME_ROWS.with(|rows| rows.set(rows.get() + 1));
         let (outer_y, inner_y) = (
             overlap(y, top, bottom),
             overlap(y, top + width, bottom - width),
         );
-        for (x, (outer_x, inner_x)) in (area.x0..).zip(&columns) {
+        for x in area.x0..area.x1 {
+            let (outer_x, inner_x) = (
+                overlap(x, left, right),
+                overlap(x, left + width, right - width),
+            );
             let shared = outer_x * outer_y - inner_x * inner_y;
-            canvas.blend(x, y, color, to_alpha(shared));
+            target.blend(Spot { x, y }, color, to_alpha(shared));
         }
     }
 }
@@ -191,6 +205,8 @@ fn corner(path: &mut Path, center: (f64, f64), r: f64, from: (f64, f64), to: (f6
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::canvas::Canvas;
+    use crate::test_target::Probe;
 
     #[test]
     fn a_huge_radius_matches_an_unclipped_outline_with_the_capped_radius() {
@@ -250,8 +266,7 @@ mod tests {
 
     #[test]
     fn a_transparent_mask_never_visits_pixels() {
-        let mut canvas = Canvas::new(2, 2).unwrap();
-        canvas.clear(Color::hex(0x102F3B));
+        let mut probe = Probe::new(2, 2);
         let mask = Mask {
             width: 2,
             height: 2,
@@ -266,9 +281,29 @@ mod tests {
                 a: 0,
             },
         ] {
-            draw_mask(&mut canvas, &mask, 0, 0, color);
-            assert_eq!(canvas.blend_calls, 0);
-            assert_eq!(canvas.pixels(), &[0xFF10_2F3B; 4]);
+            draw_mask(&mut probe, &mask, 0, 0, color);
+            assert_eq!(probe.visits(), 0);
         }
+    }
+
+    #[test]
+    fn a_horizontally_empty_frame_area_walks_no_rows() {
+        let mut canvas = Canvas::new(8, 16).unwrap();
+        let ink = Color::hex(0x102F3B);
+
+        FRAME_ROWS.with(|rows| rows.set(0));
+        fill_rect(&mut canvas, Rect::new(0.0, 0.0, 2.0, 4.0), ink);
+        assert_eq!(FRAME_ROWS.with(std::cell::Cell::get), 4);
+
+        canvas.push_clip(Rect::new(0.0, 0.0, 2.0, 16.0));
+        FRAME_ROWS.with(|rows| rows.set(0));
+        fill_rect(&mut canvas, Rect::new(4.0, 0.0, 2.0, 16.0), ink);
+        stroke_rect(&mut canvas, Rect::new(4.0, 0.0, 2.0, 16.0), 1.0, ink);
+        assert_eq!(FRAME_ROWS.with(std::cell::Cell::get), 0);
+
+        canvas.push_clip(Rect::new(4.0, 0.0, 2.0, 16.0));
+        FRAME_ROWS.with(|rows| rows.set(0));
+        fill_rect(&mut canvas, Rect::new(0.0, 0.0, 8.0, 16.0), ink);
+        assert_eq!(FRAME_ROWS.with(std::cell::Cell::get), 0);
     }
 }

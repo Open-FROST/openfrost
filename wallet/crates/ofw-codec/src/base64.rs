@@ -73,7 +73,8 @@ pub fn encode(bytes: &[u8]) -> String {
 /// the next group and on every exit, including an unwinding panic. So the base64 of a secret
 /// leaves no copy in a buffer of `encode_into`. No value the encoder returns holds the word built
 /// from each group of three input bytes. The compiler may still keep that word in a register or a
-/// stack slot, which nothing wipes.
+/// stack slot, which nothing wipes. Unit tests watch the `Secret` block through `ofw-secret`'s
+/// drop hook, on both a normal return and a writer failure.
 ///
 /// # Errors
 ///
@@ -83,8 +84,12 @@ pub fn encode(bytes: &[u8]) -> String {
 /// error payload. A failed allocation of the four-byte [`Secret`] gives
 /// [`io::ErrorKind::OutOfMemory`].
 pub fn encode_into<W: io::Write + ?Sized>(bytes: &[u8], out: &mut W) -> io::Result<()> {
-    let mut block = Secret::try_with_capacity(GROUP_SYMBOLS)
+    let block = Secret::try_with_capacity(GROUP_SYMBOLS)
         .map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+    #[cfg(not(test))]
+    let mut block = block;
+    #[cfg(test)]
+    let mut block = Watched(block);
     for group in bytes.chunks(GROUP_BYTES) {
         block.clear();
         let mut pushed = Ok(());
@@ -105,6 +110,34 @@ fn strip_io_error(error: io::Error) -> io::Error {
     };
     drop(error);
     rebuilt
+}
+
+/// In unit tests, this wrapper records the block's bytes right before its `Secret` drops and
+/// wipes them, on every exit path.
+#[cfg(test)]
+struct Watched(Secret);
+
+#[cfg(test)]
+impl std::ops::Deref for Watched {
+    type Target = Secret;
+
+    fn deref(&self) -> &Secret {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl std::ops::DerefMut for Watched {
+    fn deref_mut(&mut self) -> &mut Secret {
+        &mut self.0
+    }
+}
+
+#[cfg(test)]
+impl Drop for Watched {
+    fn drop(&mut self) {
+        ofw_secret::watch::watch(&mut self.0);
+    }
 }
 
 /// This emits four base64 symbols for one group of one to three bytes, including any `=` padding.
@@ -194,4 +227,68 @@ const fn symbol_values() -> [u8; BYTE_VALUES] {
         index += 1;
     }
     values
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use ofw_secret::watch::{self, Wiped};
+    use ofw_secret::DropSnapshot;
+
+    use super::{encode_into, GROUP_SYMBOLS};
+
+    /// This writer accepts a fixed number of bytes and then fails, so a test can interrupt
+    /// [`encode_into`] while its block holds encoded symbols.
+    struct FailingWriter {
+        remaining: usize,
+    }
+
+    impl io::Write for FailingWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.remaining == 0 {
+                return Err(io::Error::new(io::ErrorKind::WriteZero, "writer full"));
+            }
+            let take = buf.len().min(self.remaining);
+            self.remaining -= take;
+            Ok(take)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn assert_wiped_block(record: &[Wiped], expected_before: &[u8]) {
+        assert_eq!(record.len(), 1, "one block was watched");
+        assert_eq!(record[0].before(), expected_before);
+        assert_eq!(
+            record[0].after(),
+            DropSnapshot {
+                len: 0,
+                bytes: vec![0; GROUP_SYMBOLS],
+            }
+        );
+    }
+
+    #[test]
+    fn encode_into_wipes_its_block_on_drop() {
+        watch::take();
+        let mut out = Vec::new();
+        encode_into(b"open sesame", &mut out).expect("encoding succeeds");
+        assert_eq!(out, b"b3BlbiBzZXNhbWU=");
+        assert_wiped_block(&watch::take(), b"bWU=");
+    }
+
+    #[test]
+    fn encode_into_wipes_its_block_when_the_writer_fails() {
+        const BYTES_BEFORE_FAIL: usize = 2;
+        watch::take();
+        let mut out = FailingWriter {
+            remaining: BYTES_BEFORE_FAIL,
+        };
+        let err = encode_into(b"open sesame", &mut out).expect_err("writer fails partway");
+        assert_eq!(err.kind(), io::ErrorKind::WriteZero);
+        assert_wiped_block(&watch::take(), b"b3Bl");
+    }
 }

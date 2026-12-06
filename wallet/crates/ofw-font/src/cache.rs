@@ -2,9 +2,14 @@
 //! face and size.
 
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 
 use crate::parse::{Font, GlyphId};
 use ofw_raster::Mask;
+
+/// These bytes are printable ASCII, from the space to the tilde. The secret path draws the glyphs
+/// of exactly these bytes, before any secret exists.
+pub(crate) const PRINTABLE_ASCII: RangeInclusive<u8> = b' '..=b'~';
 
 /// The cache empties when it holds this many masks, or when its masks would pass this many
 /// bytes. A screen of text uses a few hundred masks and well under a megabyte.
@@ -64,7 +69,7 @@ impl GlyphCache {
             px: px.to_bits(),
         };
         if !self.glyphs.contains_key(&key) {
-            let drawn = draw(font, glyph, px);
+            let drawn = draw_glyph(font, glyph, px);
             self.make_room(drawn.mask.alpha.len());
             self.glyphs.insert(key, drawn);
         }
@@ -81,9 +86,18 @@ impl GlyphCache {
     }
 }
 
-/// `draw` scales a glyph's outline to pixels, with y pointing down, and fills the smallest
+/// `draw_printable_ascii` draws the glyph of each byte of [`PRINTABLE_ASCII`] in order, at `px`
+/// pixels to the em. It takes no text, so its masks depend only on `font` and `px`. A mask keeps
+/// its coverage in an unwiped `Vec`, so only this function builds masks for the secret path. The
+/// caller must pass a public font and a size that doesn't depend on a secret.
+pub(crate) fn draw_printable_ascii(font: &Font, px: f32) -> Box<[Glyph]> {
+    let glyph = |byte: u8| draw_glyph(font, font.glyph(char::from(byte)), px);
+    PRINTABLE_ASCII.map(glyph).collect()
+}
+
+/// `draw_glyph` scales a glyph's outline to pixels, with y pointing down, and fills the smallest
 /// mask of whole pixels around the outline.
-fn draw(font: &Font, glyph: GlyphId, px: f32) -> Glyph {
+fn draw_glyph(font: &Font, glyph: GlyphId, px: f32) -> Glyph {
     let empty = Glyph {
         mask: Mask {
             width: 0,

@@ -8,3 +8,11 @@ repository.workspace = true
 
 [dependencies]
 ofw-os = { path = "../ofw-os" }
+
+[features]
+# drop-hook lets other wallet crates' tests read what a Secret holds once its drop has wiped the
+# buffer. Only a [dev-dependencies] entry may enable the feature, and check.sh fails when a normal
+# build, with any member feature, has the feature. The drop snapshot holds the buffer after the
+# wipe, and its drop wipes those bytes. In unit tests only, watch keeps a copy from before the drop
+# in a Secret.
+drop-hook = []

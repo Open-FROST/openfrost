@@ -21,6 +21,44 @@
 //!   [`Mask::from_path`] makes a mask from a path.
 //! - [`Canvas::push_clip`] and [`Canvas::pop_clip`] limit drawing to a rectangle of whole pixels.
 //!
+//! Every drawing call takes any [`Target`]. Only this crate implements the trait, so each target
+//! clips and blends through the same code.
+//!
+//! # Surfaces
+//!
+//! A [`Surface`] draws into bytes that the caller lends, such as the pixels of a locked Android
+//! bitmap, and allocates no pixel buffer. [`PixelLayout`] gives its width, height, stride in bytes
+//! and [`PixelFormat`]. `Rgba8888` keeps each pixel's bytes as red, green, blue and alpha in
+//! memory, matching an Android `ARGB_8888` bitmap locked through the NDK
+//! (`AndroidBitmap_lockPixels`). A Java `int` colour uses another layout. `Bgra8888` keeps bytes
+//! as blue, green, red and alpha. Both hold premultiplied alpha.
+//!
+//! - [`Surface::new`] refuses a size outside the limits below, a stride shorter than `width × 4`,
+//!   and bytes that don't number exactly `stride × height`.
+//! - Drawing and [`Surface::clear`] touch only the first `width × 4` bytes of each row. The rest of
+//!   each row is padding, and keeps the bytes the caller gave.
+//! - [`Surface::wipe`] writes zero to every byte the surface borrows, padding included, with
+//!   volatile writes.
+//! - A surface has no `Clone`, and its `Debug` shows the layout and no pixels.
+//!
+//! # Secrets
+//!
+//! A fill keeps its coverage cells in an `ofw_secret::Secret`, whose drop wipes those cells when
+//! the fill ends, even during a panic. [`fill_rect`], [`stroke_rect`] and [`draw_mask`] allocate
+//! no coverage cells. Only a fill's coverage cells are wiped. A [`Path`], a [`Mask`], a clip
+//! rectangle and the outline of a rounded rectangle keep their geometry in plain memory that
+//! nothing wipes. Callers must therefore pass only public geometry to a path, a mask, a clip or a
+//! rounded rectangle. Geometry that depends on a secret, such as a secret run's width, isn't
+//! public.
+//!
+//! The pixels of a secret are secret too. A [`Surface`] lends the caller's pixels, and the caller
+//! wipes them after use, with [`Surface::wipe`] or on its own. A [`Canvas`] keeps its pixels in a
+//! buffer that can be cloned and is freed without a wipe.
+//!
+//! [`Mask::from_path`] wipes its accumulation buffer too, but the [`Mask`] it gives keeps its
+//! coverage in a plain `Vec` with no wipe. So a mask suits public shapes, such as the glyphs of a
+//! fixed alphabet, and never the shape of a secret.
+//!
 //! # Limits
 //!
 //! - **Allocation.** [`Canvas::new`] and [`Mask::from_path`] return `None` for a zero side, a
@@ -38,8 +76,9 @@
 //!   the curve's bend, `|p0 − 2c + p1|`, stays within 2^20 pixels, which holds for any curve on
 //!   a screen. A curve bent further strays further.
 //! - **Numbers.** A NaN or an infinity in a rectangle, a border width, a radius or a path point
-//!   draws nothing. Path coordinates keep their precision up to about 10^12 pixels. Further out,
-//!   edges near the canvas can land a pixel or more off, but nothing draws outside the clip.
+//!   draws nothing. A [`Path`] stores coordinates in `f32`, which keeps whole-pixel precision up to
+//!   2^24 pixels. Further out, coordinates lose whole pixels and edges near the canvas can drift,
+//!   while nothing draws outside the clip.
 //!
 //! # PNG
 //!
@@ -50,11 +89,17 @@
 #![warn(missing_docs)]
 
 mod canvas;
+mod cells;
+mod clip;
 mod coverage;
 mod fill;
 mod path;
 mod png;
 mod size;
+mod surface;
+mod target;
+#[cfg(test)]
+mod test_target;
 
 pub use canvas::{Canvas, Color, Rect};
 pub use coverage::Mask;
@@ -62,3 +107,5 @@ pub use fill::{draw_mask, fill_path, fill_rect, fill_rounded_rect, stroke_rect};
 pub use path::Path;
 pub use png::encode_png;
 pub use size::{MAX_PIXELS, MAX_SIDE};
+pub use surface::{PixelFormat, PixelLayout, Surface, SurfaceError};
+pub use target::Target;

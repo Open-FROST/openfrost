@@ -12,6 +12,27 @@
 //!
 //! The wallet bundles one face family, IBM Plex Sans, as [`REGULAR`] and [`SEMIBOLD`].
 //! `wallet/assets/fonts/OFL.txt` holds its license.
+//!
+//! # Secret text
+//!
+//! Backup words, a typed prefix, the completions of a prefix and dice rolls take a separate path.
+//! That path never calls [`display_safe`], [`ellipsize`], [`wrap`] or [`layout_line`], because
+//! their strings and vectors aren't wiped.
+//!
+//! - [`SecretGlyphCache::new`] draws every glyph of printable ASCII once, at one size of at most
+//!   [`MAX_SECRET_PX`]. The cache never draws another glyph, so its contents don't depend on a
+//!   secret.
+//! - [`SecretGlyphCache::layout`] reads the text from an `ofw_secret::Secret`, as ASCII bytes. It
+//!   refuses a byte outside printable ASCII, and text over [`MAX_SECRET_BYTES`] bytes. ASCII
+//!   covers BIP-39 words, digits and a keypad's symbols.
+//! - A [`SecretRun`] keeps its glyphs in a `Secret` and wipes them when dropped, a refused layout
+//!   included. It has no `Clone`, and its `Debug` shows `SecretRun(..)` only.
+//! - [`SecretRun::draw`] draws only into an `ofw_raster::Surface`, such as one over a locked
+//!   Android bitmap, and allocates nothing. The pixels are secret too, and the caller wipes the
+//!   surface after use. A `Canvas` frees its pixels without a wipe, so a run can't draw into a
+//!   canvas. Each glyph lands on the whole pixel nearest its pen position. Tests check that a run
+//!   matches [`layout_line`] and [`GlyphCache`] masks drawn with [`ofw_raster::draw_mask`] at the
+//!   same rounded position.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -28,12 +49,14 @@ mod layout;
 mod outline;
 mod parse;
 mod safe;
+mod secret;
 
 pub use cache::{Glyph, GlyphCache};
 pub use layout::{ellipsize, layout_line, wrap, Line, PositionedGlyph};
 pub use ofw_raster::{Mask, Path};
 pub use parse::{Font, FontError, GlyphId, LineMetrics};
 pub use safe::display_safe;
+pub use secret::{SecretGlyphCache, SecretRun, SecretTextError, MAX_SECRET_BYTES, MAX_SECRET_PX};
 
 /// This is IBM Plex Sans Regular 1.3.6, the face for body text.
 pub static REGULAR: &[u8] = include_bytes!("../../../assets/fonts/IBMPlexSans-Regular.ttf");

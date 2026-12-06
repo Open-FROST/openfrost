@@ -29,17 +29,21 @@ pub struct Line {
 }
 
 /// `Pen` moves along a line a character at a time, and kerns each glyph against the previous
-/// glyph.
-#[derive(Clone, Copy)]
-struct Pen<'f, 'a> {
+/// glyph. Plain text and secret text both place glyphs with a pen, so both put each glyph in the
+/// same place. `Pen` stays out of `Copy` because the secret path holds a pen over secret text.
+/// Only the plain path clones a pen. The secret path never clones a pen or puts one on the heap.
+/// The compiler may still keep pen state in registers or stack slots.
+#[derive(Clone)]
+pub(crate) struct Pen<'f, 'a> {
     font: &'f Font<'a>,
     scale: f32,
     previous: Option<GlyphId>,
-    x: f32,
+    /// This is the pen position, which is the width of the line so far.
+    pub(crate) x: f32,
 }
 
 impl<'f, 'a> Pen<'f, 'a> {
-    fn new(font: &'f Font<'a>, px: f32) -> Pen<'f, 'a> {
+    pub(crate) fn new(font: &'f Font<'a>, px: f32) -> Pen<'f, 'a> {
         let scale = font.scale(px);
         Pen {
             font,
@@ -50,7 +54,7 @@ impl<'f, 'a> Pen<'f, 'a> {
     }
 
     /// `place` places a character's glyph, and gives the glyph and its pen position.
-    fn place(&mut self, c: char) -> (GlyphId, f32) {
+    pub(crate) fn place(&mut self, c: char) -> (GlyphId, f32) {
         let id = self.font.glyph(c);
         if let Some(previous) = self.previous {
             self.x += self.font.kerning(previous, id) * self.scale;
@@ -63,7 +67,7 @@ impl<'f, 'a> Pen<'f, 'a> {
 
     /// `width_with` gives the line's width with one more character.
     fn width_with(&self, c: char) -> f32 {
-        let mut next = *self;
+        let mut next = self.clone();
         next.place(c);
         next.x
     }
@@ -124,8 +128,8 @@ pub fn ellipsize(font: &Font, text: &str, px: f32, max_width: f32) -> String {
 pub fn wrap(font: &Font, text: &str, px: f32, width: f32) -> Vec<String> {
     let start = Pen::new(font, px);
     let mut wrapper = Wrapper {
+        pen: start.clone(),
         start,
-        pen: start,
         width,
         line: String::new(),
         lines: Vec::new(),
@@ -153,7 +157,7 @@ impl Wrapper<'_, '_> {
     /// no room left.
     fn word(&mut self, word: &str) {
         if !self.line.is_empty() {
-            let mut trial = self.pen;
+            let mut trial = self.pen.clone();
             for c in std::iter::once(' ').chain(word.chars()) {
                 trial.place(c);
             }
@@ -165,7 +169,7 @@ impl Wrapper<'_, '_> {
             }
             self.end_line();
         }
-        let mut trial = self.start;
+        let mut trial = self.start.clone();
         for c in word.chars() {
             trial.place(c);
         }
@@ -189,6 +193,29 @@ impl Wrapper<'_, '_> {
 
     fn end_line(&mut self) {
         self.lines.push(std::mem::take(&mut self.line));
-        self.pen = self.start;
+        self.pen = self.start.clone();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::marker::PhantomData;
+
+    use super::Pen;
+
+    #[test]
+    fn pen_is_not_copy() {
+        trait NotCopy {
+            const IS_COPY: bool = false;
+        }
+        impl<T> NotCopy for T {}
+
+        struct Probe<T>(PhantomData<T>);
+        impl<T: Copy> Probe<T> {
+            const IS_COPY: bool = true;
+        }
+
+        const { assert!(Probe::<u32>::IS_COPY) };
+        const { assert!(!Probe::<Pen<'_, '_>>::IS_COPY) };
     }
 }

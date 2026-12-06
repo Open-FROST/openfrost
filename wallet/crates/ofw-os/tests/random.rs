@@ -1,4 +1,6 @@
-//! These tests read the OS's randomness through `random_bytes`.
+//! These tests read the OS's randomness through `random_bytes`, which exists on macOS and Linux.
+
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 use ofw_os::random_bytes;
 

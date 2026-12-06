@@ -5,6 +5,16 @@
 //! capacity, implements no `Clone` and formats as `Secret(..)` under [`std::fmt::Debug`]. The
 //! volatile memory wipe lives in `ofw-os` and is re-exported here as [`wipe`], so this crate stays
 //! free of `unsafe` code.
+//!
+//! # Test hook
+//!
+//! The `drop-hook` feature is for tests only. It adds `Secret::record_on_drop` and the `watch`
+//! module. Other wallet crates use those items in unit tests to verify that a `Secret`'s own drop
+//! wipes its buffer. The drop snapshot holds the buffer after the wipe, and dropping a snapshot
+//! wipes its own bytes. `watch` keeps a copy from before the drop in a `Secret`, only in unit
+//! tests. A crate enables the feature in `[dev-dependencies]` only, and `wallet/check.sh` fails
+//! when a normal build has the feature. A build that asks for the feature by hand, such as one
+//! with `--all-features`, includes the hook. A shipped build must never enable the feature.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -13,6 +23,9 @@ use std::fmt;
 use std::io;
 
 pub use ofw_os::wipe;
+
+#[cfg(any(test, feature = "drop-hook"))]
+pub mod watch;
 
 /// This panic message carries no byte count, so a failed allocation never leaks a secret's length.
 const ALLOC_PANIC: &str = "could not allocate the secret buffer";
@@ -35,15 +48,46 @@ impl fmt::Display for CapacityError {
 
 impl std::error::Error for CapacityError {}
 
-#[cfg(test)]
+/// `DropSnapshot` holds a copy of a [`Secret`]'s backing buffer, made after the drop has wiped the
+/// buffer. Dropping a `DropSnapshot` wipes only the snapshot's own `bytes` copy with [`wipe`]. The
+/// snapshot can't repair a [`Secret`] that drops without a wipe.
+///
+/// It exists in this crate's tests, and in a build with the `drop-hook` feature, which only tests
+/// enable.
+#[cfg(any(test, feature = "drop-hook"))]
 #[derive(Debug, PartialEq, Eq)]
-struct DropSnapshot {
-    len: usize,
-    bytes: Vec<u8>,
+pub struct DropSnapshot {
+    /// This is the stored length after the wipe.
+    pub len: usize,
+    /// These are all the bytes of the backing buffer after the wipe.
+    pub bytes: Vec<u8>,
 }
 
 #[cfg(test)]
-type DropHook = std::sync::Arc<std::sync::Mutex<Option<DropSnapshot>>>;
+std::thread_local! {
+    /// This records the length and all-zero check observed when a `DropSnapshot` drops.
+    static SNAPSHOT_WIPE: std::cell::Cell<Option<(usize, bool)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(any(test, feature = "drop-hook"))]
+impl Drop for DropSnapshot {
+    fn drop(&mut self) {
+        wipe(&mut self.bytes);
+        #[cfg(test)]
+        SNAPSHOT_WIPE.with(|slot| {
+            slot.set(Some((
+                self.bytes.len(),
+                self.bytes.iter().all(|&byte| byte == 0),
+            )));
+        });
+    }
+}
+
+/// `DropHook` is where a [`Secret`]'s drop puts its [`DropSnapshot`], after the wipe and before
+/// the buffer is freed.
+#[cfg(any(test, feature = "drop-hook"))]
+pub type DropHook = std::sync::Arc<std::sync::Mutex<Option<DropSnapshot>>>;
 
 /// This is a fixed-capacity byte buffer for secrets such as passwords, cookies and keys.
 ///
@@ -78,7 +122,7 @@ type DropHook = std::sync::Arc<std::sync::Mutex<Option<DropSnapshot>>>;
 pub struct Secret {
     bytes: Box<[u8]>,
     len: usize,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "drop-hook"))]
     on_drop: Option<DropHook>,
 }
 
@@ -99,7 +143,7 @@ impl Secret {
         Ok(Self {
             bytes: bytes.into_boxed_slice(),
             len: 0,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "drop-hook"))]
             on_drop: None,
         })
     }
@@ -118,7 +162,8 @@ impl Secret {
         }
     }
 
-    /// `from_bytes` allocates a buffer sized to `bytes` and copies `bytes` into the buffer.
+    /// `from_bytes` allocates a buffer sized to `bytes` and copies `bytes` into the buffer. A
+    /// caller who passes secret bytes must wipe the source, or lend the bytes from a [`Secret`].
     ///
     /// # Panics
     ///
@@ -128,6 +173,19 @@ impl Secret {
         let mut secret = Self::with_capacity(bytes.len());
         secret.bytes.copy_from_slice(bytes);
         secret.len = bytes.len();
+        secret
+    }
+
+    /// `zeroed` allocates a buffer that holds `len` zero bytes and has no room for more. Callers
+    /// write its bytes in place through [`Secret::as_mut_bytes`].
+    ///
+    /// # Panics
+    ///
+    /// `zeroed` panics with a fixed message when the allocation fails or `len` exceeds what the
+    /// allocator accepts, like [`Secret::with_capacity`]. The panic message holds no byte count.
+    pub fn zeroed(len: usize) -> Self {
+        let mut secret = Self::with_capacity(len);
+        secret.len = len;
         secret
     }
 
@@ -143,7 +201,8 @@ impl Secret {
     }
 
     /// `push_bytes` appends `bytes`, or gives [`CapacityError`] without writing any byte when the
-    /// remaining capacity is smaller than `bytes`.
+    /// remaining capacity is smaller than `bytes`. A caller who passes secret bytes must wipe the
+    /// source, or lend the bytes from a [`Secret`].
     pub fn push_bytes(&mut self, bytes: &[u8]) -> Result<(), CapacityError> {
         let end = self.len.checked_add(bytes.len()).ok_or(CapacityError)?;
         if end > self.bytes.len() {
@@ -157,6 +216,12 @@ impl Secret {
     /// `as_bytes` exposes the bytes currently stored, for writing to a stream or encoder.
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes[..self.len]
+    }
+
+    /// `as_mut_bytes` lends the bytes currently stored, to change them in place. The buffer
+    /// doesn't move, so the wipe on clear and drop still covers every byte written in place.
+    pub fn as_mut_bytes(&mut self) -> &mut [u8] {
+        &mut self.bytes[..self.len]
     }
 
     /// `len` gives how many bytes are currently stored.
@@ -185,8 +250,14 @@ impl Secret {
         &self.bytes
     }
 
-    #[cfg(test)]
-    fn record_on_drop(&mut self) -> DropHook {
+    /// `record_on_drop` asks the drop of this `Secret` to put a [`DropSnapshot`] of the wiped
+    /// buffer in the hook it gives. A test calls `record_on_drop` before the drop, and reads the
+    /// hook when the drop ends.
+    ///
+    /// It exists in this crate's tests, and with the `drop-hook` feature, which only tests
+    /// enable. The snapshot copies the buffer after the wipe, so a working wipe gives only zeros.
+    #[cfg(any(test, feature = "drop-hook"))]
+    pub fn record_on_drop(&mut self) -> DropHook {
         let hook = std::sync::Arc::new(std::sync::Mutex::new(None));
         self.on_drop = Some(std::sync::Arc::clone(&hook));
         hook
@@ -214,7 +285,7 @@ impl fmt::Debug for Secret {
 impl Drop for Secret {
     fn drop(&mut self) {
         self.clear();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "drop-hook"))]
         // A panic here during an unwind would abort the test run, so a poisoned lock skips the
         // snapshot, and the test then fails on the missing snapshot.
         if let Some(hook) = self.on_drop.take() {
@@ -406,6 +477,43 @@ mod tests {
     }
 
     #[test]
+    fn zeroed_starts_full_of_zero_bytes() {
+        let mut secret = Secret::zeroed(6);
+        assert_eq!(secret.len(), 6);
+        assert_eq!(secret.capacity(), 6);
+        assert_eq!(secret.as_bytes(), &[0; 6]);
+        assert_eq!(secret.push(b'x'), Err(CapacityError));
+    }
+
+    #[test]
+    fn as_mut_bytes_changes_the_stored_bytes_in_place() {
+        let mut secret = Secret::with_capacity(8);
+        secret.push_bytes(b"abc").expect("fits");
+        let start = secret.backing_bytes().as_ptr();
+
+        let lent = secret.as_mut_bytes();
+        assert_eq!(lent.len(), 3);
+        lent.copy_from_slice(b"xyz");
+
+        assert_eq!(secret.as_bytes(), b"xyz");
+        assert_eq!(secret.backing_bytes().as_ptr(), start);
+        let hook = secret.record_on_drop();
+        drop(secret);
+        let recorded = hook
+            .lock()
+            .expect("test lock isn't poisoned")
+            .take()
+            .expect("Drop ran");
+        assert_eq!(
+            recorded,
+            DropSnapshot {
+                len: 0,
+                bytes: vec![0; 8],
+            }
+        );
+    }
+
+    #[test]
     fn zero_capacity_buffer_holds_nothing() {
         let mut secret = Secret::with_capacity(0);
         assert!(secret.is_empty());
@@ -447,16 +555,34 @@ mod tests {
     }
 
     #[test]
-    fn with_capacity_panics_with_a_fixed_message_on_overflow() {
-        let payload = catch_unwind(|| {
-            let _ = Secret::with_capacity(usize::MAX);
-        })
-        .expect_err("overflowing capacity panics");
-        let message = payload
-            .downcast_ref::<&str>()
-            .copied()
-            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-            .expect("panic payload is text");
-        assert_eq!(message, ALLOC_PANIC);
+    fn dropping_a_drop_snapshot_wipes_its_bytes() {
+        const LEN: usize = 6;
+        let snapshot = DropSnapshot {
+            len: LEN,
+            bytes: vec![STALE; LEN],
+        };
+        super::SNAPSHOT_WIPE.with(|slot| slot.set(None));
+        drop(snapshot);
+        assert_eq!(
+            super::SNAPSHOT_WIPE.with(std::cell::Cell::get),
+            Some((LEN, true))
+        );
+    }
+
+    #[test]
+    fn with_capacity_and_zeroed_panic_with_a_fixed_message_on_overflow() {
+        let cases: [fn(usize) -> Secret; 2] = [Secret::with_capacity, Secret::zeroed];
+        for make in cases {
+            let payload = catch_unwind(|| {
+                let _ = make(usize::MAX);
+            })
+            .expect_err("overflowing capacity panics");
+            let message = payload
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                .expect("panic payload is text");
+            assert_eq!(message, ALLOC_PANIC);
+        }
     }
 }

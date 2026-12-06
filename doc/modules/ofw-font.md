@@ -1,8 +1,8 @@
 # ofw-font
 
 This page covers the wallet's font crate in `wallet/crates/ofw-font`. The crate reads a TrueType
-font, draws its glyphs into coverage masks and lays out text. It depends on the wallet's
-`ofw-raster` crate and has no unsafe code.
+font, draws its glyphs into coverage masks and lays out text. It also lays out and draws secret
+text. It depends on the wallet's `ofw-raster` and `ofw-secret` crates and has no unsafe code.
 
 ## Font
 
@@ -145,6 +145,62 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
   the last character "…". It reads at most `max_chars + 1` characters, so a huge label costs no
   more than a short label.
 
+## Secret text (`secret.rs`)
+
+Backup words, a typed prefix, the completions of a prefix and dice rolls are secret, and so are
+the pixels that show the secrets. An app that shows these secrets draws them through this path,
+and the wallet's secure text field will draw through the same path.
+
+- **Isolation.** The path never calls `display_safe`, `ellipsize`, `wrap` or `layout_line`,
+  because their strings and vectors aren't wiped. A test scans all of `secret.rs`, skipping
+  comments, lifetimes and literals. Another test requires ASCII bytes only in `secret.rs` and
+  rejects any leading `#!` prefix. The name scan refuses those four helpers, `String`, `format`,
+  `format_args`, `write`, `writeln`, `to_string`, `to_string_lossy`, `to_owned`, `to_vec`, `Vec`,
+  `vec` and `collect`. It also refuses `to_ascii_lowercase`, `to_ascii_uppercase`, `to_lowercase`,
+  `to_uppercase`, `repeat`, `concat`, `join`, `into_vec`, `into_boxed_slice` and `into_boxed_str`.
+  It refuses `Rc`, `Arc`, `Cow`, `HashMap`, `HashSet`, `BTreeMap`, `BTreeSet` and `VecDeque`. It
+  refuses `println`, `eprintln`, `print`, `eprint`, `dbg`, `panic`, `assert`, `assert_eq`,
+  `assert_ne`, `debug_assert`, `debug_assert_eq`, `debug_assert_ne`, `todo`, `unimplemented` and
+  `unreachable`. `Box` and `clone` stay off the list because `secret.rs` uses `Box<[Glyph]>` for
+  the public cache and `font.clone()` for the public font. The scan checks direct names only, so a
+  review still has to catch an indirect copy.
+- **Alphabet.** The text is ASCII bytes in an `ofw_secret::Secret`. ASCII covers BIP-39 words,
+  digits and the symbols of a full keypad. Layout refuses every byte outside printable ASCII,
+  from the space (0x20) to the tilde (0x7E). That includes control characters and each byte of a
+  character beyond ASCII.
+- **Cache.** `SecretGlyphCache::new` draws all 95 glyphs of the alphabet at one size, and then
+  never draws again. So the cache holds the same masks whatever secret it shows. It refuses a
+  size that isn't above zero and at most 512 px. At 512 px the 95 masks of IBM Plex Sans take
+  6.8 MB for Regular and 7.5 MB for SemiBold. The masks aren't secret, so the cache leaves its
+  masks unwiped.
+- **Masks.** A `Mask` from `Mask::from_path` keeps its coverage in a plain `Vec` that nothing
+  wipes, so only public shapes may reach a mask. On this path the only source of masks is
+  `draw_printable_ascii` in `cache.rs`, which takes a font and a size and no text. So the font
+  must be public, and the size must not depend on a secret. The size from the user's font scale
+  meets both rules. The cmap, advance and kerning lookups of layout allocate nothing, and the
+  only allocation of layout is the run's own `Secret`. Drawing blends cached masks into the
+  surface, and builds no mask. A test scans all of `secret.rs` and refuses `draw_glyph`,
+  `from_path`, `into_mask`, `fill_path`, `Mask`, `Coverage` and `GlyphCache`. It also refuses
+  per-glyph outline builders and types (`outline`, `decode`, `to_path`, `Outline` and `Path`). The
+  scan checks direct names only, so a review still has to catch an indirect copy.
+- **Run.** `SecretGlyphCache::layout` places each byte with the same pen as `layout_line`, so the
+  positions and the width agree to the bit. A `SecretRun` allocates its `Secret` before placing
+  the first glyph. That buffer stores each glyph's alphabet index and pen position, followed by
+  the line's width. Dropping the run wipes those bytes. A refused text drops its run at the
+  refusal, wiping every glyph placed before the bad byte. A run accepts at most 1,024 input bytes,
+  which takes up to `1024 × 5 + 4` bytes in its `Secret`.
+- **Drawing.** `SecretRun::draw` draws only into an `ofw_raster::Surface`, such as one over a
+  locked Android bitmap. The pixels are secret too, and the surface's owner wipes them after
+  use. A `Canvas` keeps its pixels in a plain buffer that callers can clone and drop without a
+  wipe. The type of `draw` therefore excludes a canvas. Each glyph lands on the whole pixel
+  nearest its pen position, and drawing allocates nothing. A start position that isn't finite
+  draws nothing.
+- **Redaction.** `SecretRun` has no `Clone`, and its `Debug` prints `SecretRun(..)`.
+  `SecretTextError` names the rule that failed and holds no part of the text.
+- **Limits.** Layout reads cmap and kerning tables at offsets that depend on the text. The pen
+  keeps the last glyph and its position on the stack. Volatile wipes don't reach copies in
+  registers or stack frames.
+
 ## Tests
 
 - `tests/parse.rs` reads the bundled faces and checks their coverage. It draws an O and checks
@@ -154,6 +210,15 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
   the TrueType curve rule and the limits on hostile glyphs.
 - `tests/layout.rs`, `tests/cache.rs` and `tests/safe.rs` cover layout, the cache and
   `display_safe`, including a hostile label of 10,000 characters.
+- `tests/secret.rs` draws secret text into surfaces of both pixel formats with odd strides. It
+  checks every pixel against plain text on a canvas. It draws each byte of the alphabet alone and
+  checks those pixels against a canvas too. It also checks the width, the refusals, the clip,
+  `Debug` and the names in `secret.rs`. A `compile_fail` example on `SecretRun::draw` shows that a
+  run can't draw into a `Canvas`. Another `compile_fail` example on `SecretRun` shows that a run
+  has no `Clone`.
+- Unit tests in `src/secret/tests.rs` copy each run's bytes before its drop. After the drop, they
+  read the `Secret`'s own drop hook, on a plain drop and on a refused layout. They also check that
+  drawing two different secrets leaves the cache unchanged.
 - `tests/regressions.rs` covers six areas, and each regression failed before its fix.
   - Offset scaling
   - Private marks
