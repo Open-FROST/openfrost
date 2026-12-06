@@ -4,20 +4,20 @@ use std::fmt::{self, Display, Formatter, Write};
 
 use crate::Value;
 
-/// U+2028 and U+2029 can't stand unescaped in a JavaScript string before ES2019, and some tools
-/// split lines at them, so they print escaped.
-const LINE_SEPARATOR: char = '\u{2028}';
-const PARAGRAPH_SEPARATOR: char = '\u{2029}';
+/// Characters below this one are the control characters JSON requires a string to escape.
+const FIRST_UNESCAPED: char = '\u{20}';
 
 /// A value prints as compact JSON, with no whitespace between tokens and an object's members in
-/// their order. A string escapes `"` and `\`, every control character as lowercase `\u00xx`, and
-/// U+2028 and U+2029 as `\u2028` and `\u2029`. Every other character prints as itself.
+/// their order. A string escapes only what JSON requires: `"`, `\` and U+0000 to U+001F. Those
+/// with a short escape, such as `\n`, take it, and the rest take lowercase `\u00xx`. Every other
+/// character prints as itself, DEL, U+0080 to U+009F, U+2028 and U+2029 included.
 ///
-/// A value with no repeated key prints as text that parses back to an equal value, within the
-/// limits. The text matches the parsed input when the input was already in the printer's own
-/// spelling. Extra whitespace, other escapes, uppercase hex, raw control characters, U+2028 and
-/// U+2029 print in the printer's spelling instead. A built object that repeats a key prints both
-/// members, and `parse` refuses the result.
+/// So a parsed value never prints longer than its input. Each character prints in no more bytes
+/// than the input spent on it, and the printer adds no whitespace. A value with no repeated key
+/// prints as text that parses back to an equal value, within the same limits. The text matches
+/// the parsed input when the input was already in the printer's own spelling. Extra whitespace,
+/// other escapes and uppercase hex print in the printer's spelling instead. A built object that
+/// repeats a key prints both members, and `parse` refuses the result.
 impl Display for Value {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
@@ -57,13 +57,25 @@ fn write_list<T>(
 fn write_string(f: &mut Formatter<'_>, text: &str) -> fmt::Result {
     f.write_char('"')?;
     for character in text.chars() {
-        match character {
-            '"' => f.write_str("\\\"")?,
-            '\\' => f.write_str("\\\\")?,
-            LINE_SEPARATOR | PARAGRAPH_SEPARATOR => write!(f, "\\u{:04x}", u32::from(character))?,
-            _ if character.is_control() => write!(f, "\\u{:04x}", u32::from(character))?,
-            _ => f.write_char(character)?,
+        match short_escape(character) {
+            Some(escape) => f.write_str(escape)?,
+            None if character < FIRST_UNESCAPED => write!(f, "\\u{:04x}", u32::from(character))?,
+            None => f.write_char(character)?,
         }
     }
     f.write_char('"')
+}
+
+/// This gives the two-character escape JSON has for `character`, if it has one.
+fn short_escape(character: char) -> Option<&'static str> {
+    match character {
+        '"' => Some("\\\""),
+        '\\' => Some("\\\\"),
+        '\u{8}' => Some("\\b"),
+        '\t' => Some("\\t"),
+        '\n' => Some("\\n"),
+        '\u{c}' => Some("\\f"),
+        '\r' => Some("\\r"),
+        _ => None,
+    }
 }

@@ -13,7 +13,9 @@
 //!
 //! [`Value`] keeps an object's members in their order, and [`Number`] keeps a number's text, so
 //! an amount such as `0.00012345` reaches the caller with every digit. A value prints as compact
-//! JSON through [`Display`](std::fmt::Display), so `value.to_string()` gives the JSON text.
+//! JSON through [`Display`](std::fmt::Display), so `value.to_string()` gives the JSON text. A
+//! parsed value never prints longer than its input, so the text parses back within the same
+//! limits.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
