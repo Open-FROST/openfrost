@@ -83,8 +83,9 @@ pub(crate) fn filter_clipboard_effects(
         .collect()
 }
 
-/// `allows_effect` checks the chain by raw widget id. Each publish records its secure widgets by
-/// raw id, so no alias, even one retired during the update, hides a secure emitter.
+/// `allows_effect` checks each raw widget id on the chain against the secure ids of both
+/// publishes. Those hold each secure widget's raw id and live alias, and each secure or sealed
+/// node's raw and live ids. No alias, even one retired during the update, hides a secure emitter.
 fn allows_effect(item: &TaggedEffect, before: &SecureView, after: &SecureView) -> bool {
     if !matches!(item.effect, AppEffect::Clipboard(_)) {
         return true;

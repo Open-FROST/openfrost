@@ -87,16 +87,16 @@ and draw nothing.
 
 `focus.rs` holds `FocusManager`, tree-order focus collection and focus-ring rendering.
 
-- `Tab` and `Shift+Tab` walk focusable widgets in tree order with wraparound, skipping disabled
-  and inaccessible nodes. `Widget::focus_stops` lets one widget expose ordered stops, such as a
-  table header row before its body. Each stop publishes a node with `States::FOCUSABLE`, and
-  `focus_stops` must return only identifiers that the widget itself publishes in `build_a11y`. A
-  widget that returns stops also publishes its own node under `Widget::id`, and every stop sits
-  inside that node. Menu openers, dispatch origins and modal reach key off that node. A widget's
-  stops therefore take focus only while its own node is published, neither disabled nor
-  inaccessible, and inside any open modal. Keys skip a widget whose node is disabled or
-  inaccessible, so a stop there would hold focus but take no keys. When a modal node carries
-  `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
+- `Tab` and `Shift+Tab` walk focusable widgets in tree order with wraparound, skipping disabled and
+  inaccessible nodes. `Widget::focus_stops` lets one widget expose ordered stops, such as a table
+  header row before its body. Each stop publishes a node with `States::FOCUSABLE`, and `focus_stops`
+  returns only identifiers that the widget publishes in `build_a11y`, itself or through a child it
+  builds with `A11yBuilder::build_child`. A widget that returns stops also publishes its own node
+  under `Widget::id`, and every stop sits inside that node. Menu openers, dispatch origins and modal
+  reach key off that node. A widget's stops therefore take focus only while its own node is
+  published, neither disabled nor inaccessible, and inside any open modal. Keys skip a widget whose
+  node is disabled or inaccessible, so a stop there would hold focus but take no keys. When a modal
+  node carries `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
 - The focused widget receives keyboard, text, paste, menu-command, IME and window-focus events
   first, and unhandled events bubble up its ancestor chain. Each ancestor receives its own window
   origin. A focused `SecureTextField`'s character keys and space bar without `Cmd` or `Ctrl`,
@@ -216,24 +216,24 @@ schema from section 2 of [../design/wallet-accessibility.md](../design/wallet-ac
 - **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
   It drops the nodes below the field, the nodes the field owns, and the nodes below or owned by
   those. It also clears the field's `owns` and `active_descendant`, while keeping links such as
-  `labelled_by`. A secure node's `name` and `description` are the widget's labels. The toolkit
-  can't tell a label from a secret, so the widget contract forbids putting field contents into
-  `name`, `description`, announcements or any other node. A pending text or composition event stays
-  only while its node is a plain text node in the published tree. Text typed into a shown password
-  leaves the queue when the field turns secure or leaves the tree. Edits from `Event::Paste` and
+  `labelled_by`. A secure node's `name` and `description` are the widget's labels. The toolkit can't
+  tell a label from a secret, so the widget contract forbids putting field contents into `name`,
+  `description`, announcements or any other node. A pending text or composition event stays only
+  while its node is a plain text node in the published tree. Text typed into a shown password leaves
+  the queue when the field turns secure or leaves the tree. Edits from `Event::Paste` and
   `Event::ImeReplace` queue the same text events, so turning a field secure scrubs pasted and
   replaced text too. `CaretChanged` and selection offsets for secure fields stay so assistive tools
   can follow the caret. Those offsets reveal length, like every platform's secure field. `App`
   derives no offset events for a secure field, so the widget emits its own caret and selection
   events. A read-only secure field still takes caret and selection moves from an assistive tool.
-  `A11ySnapshot::validate` checks only that a secure field has no `value`, `text`, children,
-  `owns` or `active_descendant`. `App` also drops every `AppEffect::Clipboard` produced during an
-  event or update when a `SecureTextField` held focus at the start or the end. It drops the write
-  too when a widget on the emitter chain was secure before the event or is secure after it. Every
-  dispatch path tags an effect with the raw ids of the widgets from the root to the emitter. A
-  widget is secure in a snapshot when it published a `SecureTextField` or a node the seal removed.
-  Each publish records its secure widgets by raw id, so no alias hides an emitter, not even one
-  retired during the same update.
+  `A11ySnapshot::validate` checks only that a secure field has no `value`, `text`, children, `owns`
+  or `active_descendant`. `App` also drops every `AppEffect::Clipboard` produced during an event or
+  update when a `SecureTextField` held focus at the start or the end. It drops the write too when a
+  widget on the emitter chain was secure before the event or is secure after it. Every dispatch path
+  tags an effect with the raw ids of the widgets from the root to the emitter. A widget is secure in
+  a publish when it published a secure or sealed node, or declares a focus stop that is one. Each
+  publish records each secure widget's raw id and live alias, so no alias hides an emitter, not even
+  one retired during the same update.
 - **Secure publishers.** `A11yBuilder` tracks the widget it builds now. It records that widget as
   the publisher of each node it adds. Only the builder sets a node's id, parent and children.
   `finish` puts back the id and parent `add_leaf` assigned and rebuilds each node's children, so no

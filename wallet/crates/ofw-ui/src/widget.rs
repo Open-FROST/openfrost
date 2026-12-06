@@ -32,11 +32,12 @@ pub trait Widget {
 
     /// `focus_stops` returns the ordered [`NodeId`] tab stops owned by this widget.
     ///
-    /// A widget must return only identifiers that it publishes itself in [`Widget::build_a11y`].
-    /// A widget that returns stops also publishes its own node under [`Widget::id`], and every
-    /// stop sits inside that node. Menu openers, dispatch origins and modal reach all key off the
-    /// widget's own node. The stops therefore take focus only while that node is published,
-    /// neither disabled nor inaccessible, and, under a modal, inside the modal.
+    /// A widget returns only identifiers that it publishes in [`Widget::build_a11y`], itself or
+    /// through a child it builds with [`A11yBuilder::build_child`]. A widget that returns stops
+    /// also publishes its own node under [`Widget::id`], and every stop sits inside that node.
+    /// Menu openers, dispatch origins and modal reach all key off the widget's own node. The stops
+    /// therefore take focus only while that node is published, neither disabled nor inaccessible,
+    /// and, under a modal, inside the modal.
     fn focus_stops(&self) -> Vec<NodeId> {
         if self.focusable() {
             vec![self.id()]
@@ -50,10 +51,11 @@ pub trait Widget {
     /// A container builds each child through [`A11yBuilder::build_child`], so the builder records
     /// the child as the publisher of the child's nodes. A widget that publishes a
     /// [`Role::SecureTextField`](crate::access::Role::SecureTextField) node, or a node the seal
-    /// removes, is secure for that publish, whatever id it gives the node. A container that calls
-    /// a child's `build_a11y` directly publishes the child's nodes itself. That is safe, but a
-    /// secure child then makes the container secure. Clipboard writes from the container and all
-    /// its children then drop, and its children without a node take no keys.
+    /// removes, is secure for that publish, whatever id it gives the node. A widget that declares
+    /// such a node as a focus stop is secure too, because the keys for the stop go to it. A
+    /// container that calls a child's `build_a11y` directly publishes the child's nodes itself.
+    /// That is safe, but a secure child then makes the container secure. Clipboard writes from the
+    /// container and all its children then drop, and its children without a node take no keys.
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId>;
 
     /// `perform_a11y` runs an accessibility action through the same command path as user input.

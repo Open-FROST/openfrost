@@ -47,10 +47,11 @@ pub struct App {
     focus: FocusManager,
     id_map: NodeIdMap,
     snapshot: A11ySnapshot,
-    /// This set holds the ids that tie a widget to a secure field in the latest build: each
-    /// publisher's raw id and live alias, each secure node's raw and live ids, and the raw id and
-    /// live alias of each widget whose focus stop is a secure node. It goes with `snapshot`, so
-    /// the clipboard guard and the keyboard gate read the same publish.
+    /// This set holds the ids that tie a widget to a secure field or to a node the seal removed, in
+    /// the latest build. It holds each publisher's raw id and live alias, and each such node's raw
+    /// and live ids. It also holds the raw id and live alias of each widget whose focus stop is
+    /// such a node. It goes with `snapshot`, so the clipboard guard and the keyboard gate read the
+    /// same publish.
     secure_widgets: BTreeSet<NodeId>,
     pointer_capture: Option<PointerCapture>,
     held_buttons: Vec<MouseButton>,
