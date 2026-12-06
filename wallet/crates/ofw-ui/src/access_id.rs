@@ -1,7 +1,7 @@
 //! This module allocates persistent accessibility node identifiers and manages delayed
 //! retirement until platform bridges release destroyed elements.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Dynamic widget identifiers start at bit 48 so they never collide with per-map persistent IDs.
@@ -75,13 +75,13 @@ impl A11yKey {
 /// identifiers reserved until the platform bridge releases them after destruction.
 #[derive(Clone, Debug)]
 pub struct NodeIdMap {
-    active: HashMap<A11yKey, NodeId>,
-    reverse: HashMap<NodeId, A11yKey>,
-    retired: HashMap<NodeId, Option<A11yKey>>,
-    released: HashMap<A11yKey, NodeId>,
-    released_reverse: HashMap<NodeId, A11yKey>,
-    retired_aliases: HashMap<NodeId, NodeId>,
-    alias_reverse: HashMap<NodeId, NodeId>,
+    active: BTreeMap<A11yKey, NodeId>,
+    reverse: BTreeMap<NodeId, A11yKey>,
+    retired: BTreeMap<NodeId, Option<A11yKey>>,
+    released: BTreeMap<A11yKey, NodeId>,
+    released_reverse: BTreeMap<NodeId, A11yKey>,
+    retired_aliases: BTreeMap<NodeId, NodeId>,
+    alias_reverse: BTreeMap<NodeId, NodeId>,
     synthetic_window: Option<NodeId>,
     next_id: u64,
 }
@@ -96,13 +96,13 @@ impl NodeIdMap {
     /// `new` creates an empty identifier map starting at identifier `1`.
     pub fn new() -> NodeIdMap {
         NodeIdMap {
-            active: HashMap::new(),
-            reverse: HashMap::new(),
-            retired: HashMap::new(),
-            released: HashMap::new(),
-            released_reverse: HashMap::new(),
-            retired_aliases: HashMap::new(),
-            alias_reverse: HashMap::new(),
+            active: BTreeMap::new(),
+            reverse: BTreeMap::new(),
+            retired: BTreeMap::new(),
+            released: BTreeMap::new(),
+            released_reverse: BTreeMap::new(),
+            retired_aliases: BTreeMap::new(),
+            alias_reverse: BTreeMap::new(),
             synthetic_window: None,
             next_id: FIRST_MAP_ID,
         }
@@ -186,9 +186,7 @@ impl NodeIdMap {
 
     /// `pending_release` returns every retired identifier awaiting bridge release, sorted by id.
     pub fn pending_release(&self) -> Vec<NodeId> {
-        let mut ids: Vec<NodeId> = self.retired.keys().copied().collect();
-        ids.sort_unstable();
-        ids
+        self.retired.keys().copied().collect()
     }
 
     pub(crate) fn reserve_existing(&mut self, id: NodeId) {
@@ -240,7 +238,7 @@ impl NodeIdMap {
 
     /// `window_root_id` gives the synthetic window root its id. The id belongs to no key, so an
     /// application key can never turn the window into another node.
-    pub(crate) fn window_root_id(&mut self, used: &HashSet<NodeId>) -> NodeId {
+    pub(crate) fn window_root_id(&mut self, used: &BTreeSet<NodeId>) -> NodeId {
         if let Some(id) = self.synthetic_window {
             if !used.contains(&id) && !self.retired.contains_key(&id) {
                 return id;
@@ -262,7 +260,7 @@ impl NodeIdMap {
         Some(id)
     }
 
-    fn allocate_uncolliding(&mut self, used: &HashSet<NodeId>) -> NodeId {
+    fn allocate_uncolliding(&mut self, used: &BTreeSet<NodeId>) -> NodeId {
         loop {
             let candidate = self.allocate_fresh();
             if !used.contains(&candidate) {

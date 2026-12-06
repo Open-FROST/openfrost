@@ -1,6 +1,6 @@
 //! This module manages Tab focus order, focus movement and focus ring rendering.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use ofw_raster::{fill_rect, Canvas, Color, Rect as DeviceRect};
 
@@ -82,7 +82,7 @@ pub(crate) fn collect_focus_order(
 fn walk_focus(
     widget: &dyn Widget,
     snapshot: Option<&A11ySnapshot>,
-    scope: Option<&HashSet<NodeId>>,
+    scope: Option<&BTreeSet<NodeId>>,
     id_map: &NodeIdMap,
     order: &mut Vec<NodeId>,
 ) {
@@ -98,7 +98,7 @@ fn walk_focus(
 fn is_focus_allowed(
     id: NodeId,
     snapshot: Option<&A11ySnapshot>,
-    scope: Option<&HashSet<NodeId>>,
+    scope: Option<&BTreeSet<NodeId>>,
 ) -> bool {
     if let Some(allowed) = scope {
         if !allowed.contains(&id) {
@@ -117,13 +117,13 @@ fn is_focus_allowed(
 }
 
 /// `modal_scope` lists the node ids inside the open modal, or gives `None` when none is open.
-pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<HashSet<NodeId>> {
+pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<BTreeSet<NodeId>> {
     let modal = snapshot
         .nodes
         .iter()
         .rev()
         .find(|node| node.states.contains(States::MODAL))?;
-    let index: HashMap<NodeId, &A11yNode> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
+    let index: BTreeMap<NodeId, &A11yNode> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
     Some(owned_subtree(&index, modal.id))
 }
 
@@ -134,8 +134,8 @@ pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<HashSet<NodeId>> {
 /// widget id matches leaves both sets empty, so input fails closed instead of reaching the
 /// background.
 pub(crate) struct ModalReach {
-    inside: HashSet<NodeId>,
-    around: HashSet<NodeId>,
+    inside: BTreeSet<NodeId>,
+    around: BTreeSet<NodeId>,
 }
 
 impl ModalReach {
@@ -167,16 +167,16 @@ pub(crate) fn modal_reach(
         id_map,
     };
     let mut reach = ModalReach {
-        inside: HashSet::new(),
-        around: HashSet::new(),
+        inside: BTreeSet::new(),
+        around: BTreeSet::new(),
     };
     let _ = collect_reach(root, &scan, false, &mut reach);
     Some(reach)
 }
 
 struct ReachScan<'a> {
-    modal: HashSet<NodeId>,
-    hidden: HashSet<NodeId>,
+    modal: BTreeSet<NodeId>,
+    hidden: BTreeSet<NodeId>,
     id_map: &'a NodeIdMap,
 }
 

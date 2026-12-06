@@ -1,6 +1,6 @@
 //! This module defines [`A11yEvent`], [`A11yError`], [`A11yBuilder`] and readable snapshot dumps.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::fmt::{self, Write};
 
 use crate::access::{A11yNode, A11ySnapshot};
@@ -265,7 +265,7 @@ pub(crate) fn dump_snapshot(snapshot: &A11ySnapshot) -> String {
         let _ = write!(out, " active=#{}", active.raw());
     }
     out.push('\n');
-    let mut visited = HashSet::new();
+    let mut visited = BTreeSet::new();
     dump_node(snapshot, snapshot.root, 0, &mut visited, &mut out);
     out
 }
@@ -274,7 +274,7 @@ fn dump_node(
     snapshot: &A11ySnapshot,
     id: NodeId,
     depth: usize,
-    visited: &mut HashSet<NodeId>,
+    visited: &mut BTreeSet<NodeId>,
     out: &mut String,
 ) {
     if !visited.insert(id) {

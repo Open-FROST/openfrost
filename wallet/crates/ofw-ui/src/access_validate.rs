@@ -1,6 +1,6 @@
 //! This module verifies structural, relational, focus and range invariants on [`A11ySnapshot`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access::{A11yNode, A11ySnapshot};
 use crate::access_id::NodeId;
@@ -21,8 +21,8 @@ pub(crate) fn validate_snapshot(snapshot: &A11ySnapshot) -> Result<(), A11yError
     check_focus_and_active(snapshot, &index)
 }
 
-fn index_nodes(snapshot: &A11ySnapshot) -> Result<HashMap<NodeId, &A11yNode>, A11yError> {
-    let mut index = HashMap::with_capacity(snapshot.nodes.len());
+fn index_nodes(snapshot: &A11ySnapshot) -> Result<BTreeMap<NodeId, &A11yNode>, A11yError> {
+    let mut index = BTreeMap::new();
     for node in &snapshot.nodes {
         if index.insert(node.id, node).is_some() {
             return Err(A11yError::new(format!(
@@ -42,13 +42,13 @@ fn index_nodes(snapshot: &A11ySnapshot) -> Result<HashMap<NodeId, &A11yNode>, A1
 
 fn check_tree_links(
     snapshot: &A11ySnapshot,
-    index: &HashMap<NodeId, &A11yNode>,
+    index: &BTreeMap<NodeId, &A11yNode>,
 ) -> Result<(), A11yError> {
     for node in &snapshot.nodes {
         check_parent_link(snapshot.root, node, index)?;
         check_child_links(node, index)?;
     }
-    let mut visited = HashSet::with_capacity(snapshot.nodes.len());
+    let mut visited = BTreeSet::new();
     walk_acyclic(snapshot.root, index, &mut visited)?;
     if visited.len() != snapshot.nodes.len() {
         for node in &snapshot.nodes {
@@ -64,7 +64,7 @@ fn check_tree_links(
 fn check_parent_link(
     root: NodeId,
     node: &A11yNode,
-    index: &HashMap<NodeId, &A11yNode>,
+    index: &BTreeMap<NodeId, &A11yNode>,
 ) -> Result<(), A11yError> {
     if node.id == root {
         return Ok(());
@@ -85,8 +85,11 @@ fn check_parent_link(
     Ok(())
 }
 
-fn check_child_links(node: &A11yNode, index: &HashMap<NodeId, &A11yNode>) -> Result<(), A11yError> {
-    let mut seen = HashSet::with_capacity(node.children.len());
+fn check_child_links(
+    node: &A11yNode,
+    index: &BTreeMap<NodeId, &A11yNode>,
+) -> Result<(), A11yError> {
+    let mut seen = BTreeSet::new();
     for &child_id in &node.children {
         if !seen.insert(child_id) {
             return Err(A11yError::new(format!(
@@ -111,8 +114,8 @@ fn check_child_links(node: &A11yNode, index: &HashMap<NodeId, &A11yNode>) -> Res
 
 fn walk_acyclic(
     id: NodeId,
-    index: &HashMap<NodeId, &A11yNode>,
-    visited: &mut HashSet<NodeId>,
+    index: &BTreeMap<NodeId, &A11yNode>,
+    visited: &mut BTreeSet<NodeId>,
 ) -> Result<(), A11yError> {
     if !visited.insert(id) {
         return Err(A11yError::new(format!(
@@ -130,7 +133,7 @@ fn walk_acyclic(
 
 fn check_node_semantics(
     node: &A11yNode,
-    index: &HashMap<NodeId, &A11yNode>,
+    index: &BTreeMap<NodeId, &A11yNode>,
 ) -> Result<(), A11yError> {
     check_name_and_states(node)?;
     check_geometry(node)?;

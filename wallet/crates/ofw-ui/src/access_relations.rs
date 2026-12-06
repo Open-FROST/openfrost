@@ -1,7 +1,7 @@
 //! This module checks relations, focus and the active descendant on an [`A11ySnapshot`], and
 //! holds the tree walks that [`crate::App`] shares with the validator.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access::{A11yNode, A11ySnapshot};
 use crate::access_id::NodeId;
@@ -14,7 +14,7 @@ use crate::access_tree::A11yError;
 pub(crate) fn is_descendant_or_owned(
     container_id: NodeId,
     target_id: NodeId,
-    index: &HashMap<NodeId, &A11yNode>,
+    index: &BTreeMap<NodeId, &A11yNode>,
 ) -> bool {
     let Some(container) = index.get(&container_id) else {
         return false;
@@ -23,7 +23,7 @@ pub(crate) fn is_descendant_or_owned(
     if container_id == target_id || above.contains(&target_id) {
         return false;
     }
-    let mut visited = HashSet::new();
+    let mut visited = BTreeSet::new();
     let mut cursor = Some(target_id);
     while let Some(id) = cursor {
         if !visited.insert(id) {
@@ -38,8 +38,8 @@ pub(crate) fn is_descendant_or_owned(
     false
 }
 
-pub(crate) fn ancestors(id: NodeId, index: &HashMap<NodeId, &A11yNode>) -> HashSet<NodeId> {
-    let mut found = HashSet::new();
+pub(crate) fn ancestors(id: NodeId, index: &BTreeMap<NodeId, &A11yNode>) -> BTreeSet<NodeId> {
+    let mut found = BTreeSet::new();
     let mut cursor = index.get(&id).and_then(|node| node.parent);
     while let Some(parent) = cursor {
         if !found.insert(parent) {
@@ -54,9 +54,9 @@ pub(crate) fn ancestors(id: NodeId, index: &HashMap<NodeId, &A11yNode>) -> HashS
 /// below and owned by those in turn. A popup that a dialog owns therefore stays inside the dialog.
 /// Owning one of the node's own ancestors confers nothing, since that would make the whole tree
 /// the node's.
-pub(crate) fn owned_subtree(index: &HashMap<NodeId, &A11yNode>, id: NodeId) -> HashSet<NodeId> {
+pub(crate) fn owned_subtree(index: &BTreeMap<NodeId, &A11yNode>, id: NodeId) -> BTreeSet<NodeId> {
     let above = ancestors(id, index);
-    let mut visited = HashSet::new();
+    let mut visited = BTreeSet::new();
     let mut stack = vec![id];
     while let Some(id) = stack.pop() {
         if !above.contains(&id) && visited.insert(id) {
@@ -72,7 +72,7 @@ pub(crate) fn owned_subtree(index: &HashMap<NodeId, &A11yNode>, id: NodeId) -> H
 /// target, when that target exists, stays accessible and sits below the container.
 pub(crate) fn eligible_active(
     container_id: NodeId,
-    index: &HashMap<NodeId, &A11yNode>,
+    index: &BTreeMap<NodeId, &A11yNode>,
 ) -> Option<NodeId> {
     let active_id = index.get(&container_id)?.relations.active_descendant?;
     let active = index.get(&active_id)?;
@@ -83,7 +83,7 @@ pub(crate) fn eligible_active(
 
 pub(crate) fn check_relations(
     node: &A11yNode,
-    index: &HashMap<NodeId, &A11yNode>,
+    index: &BTreeMap<NodeId, &A11yNode>,
 ) -> Result<(), A11yError> {
     for target in node.relations.targets() {
         if !index.contains_key(&target) {
@@ -120,7 +120,7 @@ pub(crate) fn check_relations(
 
 pub(crate) fn check_focus_and_active(
     snapshot: &A11ySnapshot,
-    index: &HashMap<NodeId, &A11yNode>,
+    index: &BTreeMap<NodeId, &A11yNode>,
 ) -> Result<(), A11yError> {
     check_focus(snapshot, index)?;
     let expected = snapshot.focus.and_then(|id| eligible_active(id, index));
@@ -134,7 +134,7 @@ pub(crate) fn check_focus_and_active(
 
 fn check_focus(
     snapshot: &A11ySnapshot,
-    index: &HashMap<NodeId, &A11yNode>,
+    index: &BTreeMap<NodeId, &A11yNode>,
 ) -> Result<(), A11yError> {
     let focused_nodes: Vec<NodeId> = snapshot
         .nodes
