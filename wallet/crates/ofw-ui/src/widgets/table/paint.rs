@@ -40,28 +40,42 @@ impl Table {
         let focused = cx.is_focused(self.header_row_id);
         cx.push_clip(header_rect);
         cx.fill_rect(header_rect, cx.theme().surface_alt);
-        self.paint_header_cells(cx, header_h, focused);
+        let painted_focus = self.paint_header_cells(cx, header_rect, focused);
         let line_y = (header_h - DIVIDER_WIDTH).max(0.0);
         cx.fill_rect(
             Rect::new(0.0, line_y, self.size.w, DIVIDER_WIDTH),
             cx.theme().line,
         );
         if focused {
+            if !painted_focus {
+                paint_focus_mark(cx, header_rect);
+            }
             cx.record_focus_rect(Rect::ZERO, FocusRingStyle::Default);
         }
         cx.pop_clip();
     }
 
-    fn paint_header_cells(&self, cx: &mut PaintCx, header_h: f32, header_focused: bool) {
+    fn paint_header_cells(
+        &self,
+        cx: &mut PaintCx,
+        header_rect: Rect,
+        header_focused: bool,
+    ) -> bool {
         let active =
             (!self.columns.is_empty()).then(|| self.active_header.min(self.columns.len() - 1));
         let mut x = 0.0_f64;
+        let mut painted_focus = false;
         for (idx, col) in self.columns.iter().enumerate() {
-            let cell = Rect::new(self.column_x(x), 0.0, col.width, header_h);
+            let cell = Rect::new(self.column_x(x), 0.0, col.width, header_rect.h);
             let sort = self.sort.and_then(|(sc, dir)| (sc == idx).then_some(dir));
-            paint_header_cell(cx, cell, col, sort, header_focused && active == Some(idx));
+            let cell_focused = header_focused && active == Some(idx);
+            paint_header_cell(cx, cell, col, sort, cell_focused);
+            if cell_focused && cell.intersect(header_rect).is_some() {
+                painted_focus = true;
+            }
             x += f64::from(col.width);
         }
+        painted_focus
     }
 
     fn paint_body(&self, cx: &mut PaintCx) {
@@ -72,18 +86,20 @@ impl Table {
         let body_focused = cx.is_focused(self.id);
         let active_row = self.resolved_active_row();
         cx.push_clip(body_rect);
+        let mut painted_focus = false;
         if let Some(status) = self.active_status() {
             paint_status(cx, body_rect, status);
-            if body_focused {
-                paint_focus_mark(cx, body_rect);
-            }
         } else {
             for row in self.visible_row_range() {
                 let row_focused = body_focused && active_row == Some(row);
                 self.paint_row(cx, row, body_rect, row_focused);
+                painted_focus |= row_focused;
             }
         }
         if body_focused {
+            if !painted_focus {
+                paint_focus_mark(cx, body_rect);
+            }
             // The table draws its own inset focus mark so sticky headers never cover the mark.
             cx.record_focus_rect(Rect::ZERO, FocusRingStyle::Default);
         }

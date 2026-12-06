@@ -32,6 +32,8 @@ pub trait Widget {
     }
 
     /// `focus_stops` returns the ordered [`NodeId`] tab stops owned by this widget.
+    ///
+    /// A widget must return only identifiers that it publishes itself in [`Widget::build_a11y`].
     fn focus_stops(&self) -> Vec<NodeId> {
         if self.focusable() {
             vec![self.id()]

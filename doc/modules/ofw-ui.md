@@ -73,8 +73,9 @@ and draw nothing.
 
 - `Tab` and `Shift+Tab` walk focusable widgets in tree order with wraparound, skipping disabled
   and inaccessible nodes. `Widget::focus_stops` lets one widget expose ordered stops, such as a
-  table header row before its body. Each stop publishes a node with `States::FOCUSABLE`. When a
-  modal node carries `States::MODAL`, traversal stays inside that modal subtree and the nodes it
+  table header row before its body. Each stop publishes a node with `States::FOCUSABLE`, and
+  `focus_stops` must return only identifiers that the widget itself publishes in `build_a11y`. When
+  a modal node carries `States::MODAL`, traversal stays inside that modal subtree and the nodes it
   owns.
 - The focused widget receives keyboard, text, IME and window focus events first, and unhandled
   events bubble up its ancestor chain with each widget's window origin. `Escape` always runs
@@ -234,14 +235,19 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   was visible. Keyboard moves, clicks and accessibility actions still scroll their target row into
   view. When the body is shorter than one row, scrolling aligns the row top with the body top
   without flipping on repeat calls. Focused headers and active rows draw an inset navy and white
-  focus mark, even when unselected. Selected rows draw a glacier fill, a 2-point navy border and a
-  navy check mark.
+  focus mark, even when unselected. When the body holds focus while the active row is off-screen,
+  or when the active header cell sits outside the header clip, the focus mark paints around the
+  whole body or header row. The table never records a zero focus rectangle without painting a mark.
+  Selected rows draw a glacier fill, a 2-point navy border and a navy check mark.
 - **Sorting and resizing.** Clicking a sortable header toggles ascending and descending order.
   Dragging a header edge clamps column widths between `MIN_COLUMN_WIDTH` (16 points) and
   `MAX_COLUMN_WIDTH` (4096 points) and stops at the table right edge. Column offsets accumulate in
   `f64`, so extreme widths stay finite. A drag ends on release, window blur, focus loss or lost
   pointer capture, and hover moves emit cursor changes without caching.
-- **Keyboard and scroll.** The header row is a `Tab` stop before the body. `Left` and `Right` move
+- **Keyboard and scroll.** The header row is a `Tab` stop before the body, and `Table::with_id`
+  derives the header row identifier from the table identifier so rebuilds with the same identifier
+  keep header focus. `focus_stops` leaves out the body when the body height is zero and leaves out
+  both stops when the table's size is empty. `Left` and `Right` move
   between headers, `Enter` and `Space` sort, and `Option+Left` and `Option+Right` resize by
   `KEYBOARD_RESIZE_STEP` (16 points). Task 6 adds the numeric width dialog. In the body, arrow
   keys, `PageUp`, saturating `PageDown`, `Home` and `End` move or extend the selection. `Enter`
@@ -289,10 +295,10 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `tests/pointer_capture.rs` covers how a capture ends, at the release of its own button or the
   held button of a drag, at an explicit release, when the window loses focus or when a resize
   drops its widget.
-- `tests/table.rs`, `tests/table_selection.rs`, `tests/table_revision.rs`, `tests/table_visual.rs`
-  and `tests/table_resize.rs` cover 10,000-row virtualization, hostile text isolation, key-based
-  selection, revision-cached O(1) reconciliation, active-row visibility, focus and check marks and
-  bounded cancelable resizing. `tests/table_keyboard.rs`, `tests/table_a11y.rs`,
+- `tests/table.rs`, `tests/table_selection.rs`, `tests/table_revision.rs`, `tests/table_visual.rs`,
+  `tests/table_focus.rs` and `tests/table_resize.rs` cover 10,000-row virtualization, hostile text
+  isolation, key-based selection, revision-cached O(1) reconciliation, active-row visibility, focus
+  and check marks, empty-size focus stops, persistent header focus and bounded cancelable resizing. `tests/table_keyboard.rs`, `tests/table_a11y.rs`,
   `tests/table_a11y_actions.rs`, `tests/table_scroll.rs` and `tests/table_scroll_keep.rs` cover
   header Tab navigation, keyboard sorting and resizing, `ScrollToRow`, row and root accessibility
   actions, row toggling, status rows, saturating `PageDown`, wheel-scroll preservation, `f64`

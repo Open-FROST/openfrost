@@ -30,7 +30,10 @@ impl Table {
 
     fn table_root_node(&self, builder: &A11yBuilder) -> A11yNode {
         let mut node = A11yNode::new(self.id, Role::Table, &self.name, builder.bounds(self.size));
-        node.states = States::FOCUSABLE | States::MULTISELECTABLE;
+        node.states = States::MULTISELECTABLE;
+        if !self.size.is_empty() && self.body_height() > 0.0 {
+            node.states.insert(States::FOCUSABLE);
+        }
         let status = self.active_status();
         node.actions.scroll_to = status.is_none() && self.model.rows() > 0;
         node.description = status.map(str::to_string);
@@ -56,7 +59,9 @@ impl Table {
             HEADER_ROW_NAME,
             clip.translate(b.origin()),
         );
-        row.states = States::FOCUSABLE;
+        if !self.size.is_empty() && header_h > 0.0 {
+            row.states = States::FOCUSABLE;
+        }
         let mut ids = Vec::with_capacity(self.columns.len());
         let row_id = b.with_node(row, |b| self.emit_header_cells(b, clip, &mut ids));
         let active_hdr = ids.get(self.active_header.min(ids.len() - 1)).copied();

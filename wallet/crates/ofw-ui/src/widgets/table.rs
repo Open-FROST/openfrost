@@ -71,11 +71,12 @@ pub struct Table {
 impl Table {
     /// `new` constructs a table over `columns` and `model`.
     pub fn new(columns: Vec<Column>, model: Box<dyn TableModel>) -> Table {
+        let id = NodeId::next();
         let initial_rev = model.revision();
         let selection = SelectionState::new(model.as_ref());
         Table {
-            id: NodeId::next(),
-            header_row_id: NodeId::next(),
+            id,
+            header_row_id: id.derived_part(),
             name: DEFAULT_TABLE_NAME.to_string(),
             status: None,
             columns: columns.into_iter().map(Column::sanitized).collect(),
@@ -99,9 +100,11 @@ impl Table {
         }
     }
 
-    /// `with_id` assigns a persistent [`NodeId`] to this table widget.
+    /// `with_id` assigns a persistent [`NodeId`] to this table widget and derives its header stop
+    /// identifier from `id` so rebuilds with the same identifier keep header focus.
     pub fn with_id(mut self, id: NodeId) -> Table {
         self.id = id;
+        self.header_row_id = id.derived_part();
         self
     }
 
@@ -223,15 +226,21 @@ impl Widget for Table {
     }
 
     fn focusable(&self) -> bool {
-        true
+        !self.size.is_empty() && self.body_height() > 0.0
     }
 
     fn focus_stops(&self) -> Vec<NodeId> {
-        if self.columns.is_empty() {
-            vec![self.id]
-        } else {
-            vec![self.header_row_id, self.id]
+        if self.size.is_empty() {
+            return Vec::new();
         }
+        let mut stops = Vec::new();
+        if !self.columns.is_empty() && self.header_height.min(self.size.h) > 0.0 {
+            stops.push(self.header_row_id);
+        }
+        if self.body_height() > 0.0 {
+            stops.push(self.id);
+        }
+        stops
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {

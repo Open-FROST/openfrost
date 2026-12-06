@@ -25,6 +25,11 @@ impl NodeId {
     pub const fn raw(self) -> u64 {
         self.0
     }
+
+    pub(crate) const fn derived_part(self) -> NodeId {
+        // Bit 63 sits above both persistent map ids and dynamic ids, so derived stops never collide.
+        NodeId(self.0 | (1 << 63))
+    }
 }
 
 /// `A11yKey` is a persistent widget or wallet-model key that maps onto a stable [`NodeId`].
