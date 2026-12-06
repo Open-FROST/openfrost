@@ -3,7 +3,7 @@ mod table_support;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use ofw_ui::widgets::table::{Align, Column, Table};
+use ofw_ui::widgets::table::Table;
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yKey, A11yResult, A11yValue, App, Event, EventCx, Handled, Key,
     LayoutCx, Mods, NodeId, NodeIdMap, PaintCx, Point, Rect, Size, Theme, Widget,
@@ -130,30 +130,17 @@ fn rebuilding_table_with_same_id_keeps_header_focus() {
 }
 
 #[test]
-fn off_right_active_header_paints_header_focus_mark() {
-    let cols = vec![
-        Column {
-            title: "Wide".into(),
-            width: 140.0,
-            min_width: 140.0,
-            align: Align::Left,
-            sortable: false,
-        },
-        Column {
-            title: "Hidden".into(),
-            width: 140.0,
-            min_width: 140.0,
-            align: Align::Left,
-            sortable: false,
-        },
-    ];
+fn off_right_active_header_paints_right_edge_focus_mark() {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
-    let table = Table::new(cols, Box::new(TestModel::generated(3, calls, sorts)));
-    let (mut app, _) = make_app(table, Size::new(100.0, 180.0), 1.0);
+    let model = TestModel::generated(3, calls, sorts);
+    let table = Table::new(sample_columns(), Box::new(model));
+    let (mut app, _) = make_app(table, Size::new(24.0, 180.0), 1.0);
 
     app.handle(key_press(Key::Tab, Mods::NONE));
     app.handle(key_press(Key::Right, Mods::NONE));
+    app.handle(key_press(Key::Right, Mods::NONE));
     let canvas = app.render();
-    assert_eq!(canvas.pixel(20, 0), NAVY);
-    assert_eq!(canvas.pixel(20, 1), NAVY);
+    assert_eq!(canvas.pixel(23, 10), NAVY);
+    assert_eq!(canvas.pixel(22, 10), NAVY);
+    assert_ne!(canvas.pixel(4, 0), NAVY);
 }

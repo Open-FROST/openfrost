@@ -19,6 +19,8 @@ const ALT_MODS: Mods = Mods {
     alt: true,
     ..Mods::NONE
 };
+const NAVY: u32 = 0xFF10_2F3B;
+const WHITE: u32 = 0xFFFF_FFFF;
 
 fn build_sample_table(id: Option<NodeId>) -> Table {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
@@ -175,4 +177,51 @@ fn resize_to_zero_during_drag_ends_capture_before_restored_move() {
 
     move_pointer(&mut app, 220.0, 12.0);
     assert_eq!(tbl.borrow().column_widths()[0], 125.0);
+}
+
+#[test]
+fn width_100_sample_shrinks_below_minimums_to_keep_edges_inside() {
+    let (mut app, tbl) = make_app(build_sample_table(None), Size::new(100.0, 180.0), 1.0);
+    assert_eq!(tbl.borrow().column_widths(), vec![48.0, 36.0, 16.0]);
+
+    app.handle(key_press(Key::Tab, Mods::NONE));
+    app.handle(key_press(Key::Right, ALT_MODS));
+    assert_eq!(tbl.borrow().column_widths(), vec![64.0, 20.0, 16.0]);
+    app.handle(key_press(Key::Right, ALT_MODS));
+    assert_eq!(tbl.borrow().column_widths(), vec![68.0, 16.0, 16.0]);
+    app.handle(key_press(Key::Left, ALT_MODS));
+    assert_eq!(tbl.borrow().column_widths(), vec![52.0, 16.0, 16.0]);
+
+    let hover = move_pointer(&mut app, 84.0, 12.0);
+    assert!(hover.contains(&AppEffect::SetCursor(Cursor::ResizeCol)));
+}
+
+#[test]
+fn table_narrower_than_floors_clips_and_keeps_keyboard_resize_and_edge_focus() {
+    let (mut app, tbl) = make_app(build_sample_table(None), Size::new(30.0, 180.0), 1.0);
+    assert_eq!(tbl.borrow().column_widths(), vec![16.0, 16.0, 16.0]);
+
+    // Navigate to clipped third column and verify right-edge focus mark and resize.
+    app.handle(key_press(Key::Tab, Mods::NONE));
+    app.handle(key_press(Key::Right, Mods::NONE));
+    app.handle(key_press(Key::Right, Mods::NONE));
+    app.a11y_snapshot().validate().expect("valid narrow table");
+    let canvas = app.render();
+    assert_eq!(canvas.pixel(29, 10), NAVY);
+    assert_eq!(canvas.pixel(28, 10), NAVY);
+    assert_eq!(canvas.pixel(27, 10), WHITE);
+    assert_ne!(canvas.pixel(4, 0), NAVY);
+
+    app.handle(key_press(Key::Right, ALT_MODS));
+    assert_eq!(tbl.borrow().column_widths()[2], 32.0);
+    app.handle(key_press(Key::Left, ALT_MODS));
+    assert_eq!(tbl.borrow().column_widths()[2], 16.0);
+
+    // Partially clipped second column also paints right-edge focus and resizes.
+    app.handle(key_press(Key::Left, Mods::NONE));
+    assert_eq!(app.render().pixel(29, 10), NAVY);
+    app.handle(key_press(Key::Right, ALT_MODS));
+    assert_eq!(tbl.borrow().column_widths()[1], 32.0);
+    app.handle(key_press(Key::Left, ALT_MODS));
+    assert_eq!(tbl.borrow().column_widths()[1], 16.0);
 }

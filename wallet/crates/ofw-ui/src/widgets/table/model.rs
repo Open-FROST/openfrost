@@ -117,13 +117,51 @@ impl Table {
             .sum()
     }
 
+    fn columns_total_f64(&self) -> f64 {
+        self.columns.iter().map(|c| f64::from(c.width)).sum()
+    }
+
+    fn all_min_widths_f64(&self) -> f64 {
+        (0..self.columns.len())
+            .map(|idx| self.column_min_width(idx))
+            .sum()
+    }
+
+    fn all_floors_f64(&self) -> f64 {
+        self.columns.len() as f64 * f64::from(MIN_COLUMN_WIDTH)
+    }
+
+    fn mins_fit(&self) -> bool {
+        self.size.w > 0.0 && f64::from(self.size.w) >= self.all_min_widths_f64()
+    }
+
+    pub(super) fn floors_fit(&self) -> bool {
+        self.size.w > 0.0 && f64::from(self.size.w) >= self.all_floors_f64()
+    }
+
+    fn later_reserve_f64(&self, col: usize) -> f64 {
+        if self.mins_fit() {
+            self.later_min_width_f64(col)
+        } else {
+            (self.columns.len() - 1 - col) as f64 * f64::from(MIN_COLUMN_WIDTH)
+        }
+    }
+
     pub(super) fn clamp_column_width(&self, col: usize, candidate: f64) -> f32 {
-        let min_w = self.column_min_width(col);
-        let left_x = self.column_left_f64(col);
-        let later_min = self.later_min_width_f64(col);
-        // Reserve minimum widths for later columns so every edge stays inside the table.
-        let table_limit = (f64::from(self.size.w) - left_x - later_min).max(min_w);
-        let max_w = f64::from(MAX_COLUMN_WIDTH).min(table_limit);
+        let min_w = if self.mins_fit() {
+            self.column_min_width(col)
+        } else {
+            f64::from(MIN_COLUMN_WIDTH)
+        };
+        let max_w = if self.floors_fit() {
+            let left_x = self.column_left_f64(col);
+            let later = self.later_reserve_f64(col);
+            // Reserve space for later columns so every edge stays inside while floors fit.
+            let table_limit = (f64::from(self.size.w) - left_x - later).max(min_w);
+            f64::from(MAX_COLUMN_WIDTH).min(table_limit)
+        } else {
+            f64::from(MAX_COLUMN_WIDTH)
+        };
         if !candidate.is_finite() {
             return self.columns[col].width.clamp(min_w as f32, max_w as f32);
         }
@@ -138,18 +176,29 @@ impl Table {
         if self.size.w <= 0.0 || first >= self.columns.len() {
             return false;
         }
-        let total: f64 = self.columns.iter().map(|c| f64::from(c.width)).sum();
-        let mut excess = total - f64::from(self.size.w);
+        let mut changed = self.shrink_pass(first, false);
+        if self.columns_total_f64() > f64::from(self.size.w) {
+            changed |= self.shrink_pass(first, true);
+        }
+        changed
+    }
+
+    fn shrink_pass(&mut self, first: usize, to_floor: bool) -> bool {
+        let mut excess = self.columns_total_f64() - f64::from(self.size.w);
         let mut changed = false;
         for idx in (first..self.columns.len()).rev() {
             if excess <= 0.0 {
                 break;
             }
-            let min_w = self.column_min_width(idx);
+            let floor = if to_floor {
+                f64::from(MIN_COLUMN_WIDTH)
+            } else {
+                self.column_min_width(idx)
+            };
             let cur = f64::from(self.columns[idx].width);
-            let take = (cur - min_w).max(0.0).min(excess);
+            let take = (cur - floor).max(0.0).min(excess);
             if take > 0.0 {
-                let next = (cur - take).max(min_w) as f32;
+                let next = (cur - take).max(floor) as f32;
                 changed |= next.to_bits() != self.columns[idx].width.to_bits();
                 self.columns[idx].width = next;
                 excess -= cur - f64::from(next);
@@ -166,7 +215,7 @@ impl Table {
         let next = self.clamp_column_width(col, candidate);
         let changed = next.to_bits() != old.to_bits();
         self.columns[col].width = next;
-        let shrunk = if next > old {
+        let shrunk = if next > old && self.floors_fit() {
             self.shrink_range_to_fit(col + 1)
         } else {
             false

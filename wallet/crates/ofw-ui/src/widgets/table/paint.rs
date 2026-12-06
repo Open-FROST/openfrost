@@ -16,6 +16,7 @@ const DIVIDER_WIDTH: f32 = 1.0;
 const SELECTION_BORDER_WIDTH: f32 = 2.0;
 const ARROW_RESERVE: f32 = 14.0;
 const CHECK_TEXT_RESERVE: f32 = 10.0;
+const CLIPPED_HEADER_MARK_WIDTH: f32 = 6.0;
 
 impl Table {
     pub(super) fn paint_table(&self, cx: &mut PaintCx) {
@@ -40,16 +41,15 @@ impl Table {
         let focused = cx.is_focused(self.header_row_id);
         cx.push_clip(header_rect);
         cx.fill_rect(header_rect, cx.theme().surface_alt);
-        let painted_focus = self.paint_header_cells(cx, header_rect, focused);
+        let focus_mark = self.paint_header_cells(cx, header_rect, focused);
         let line_y = (header_h - DIVIDER_WIDTH).max(0.0);
         cx.fill_rect(
             Rect::new(0.0, line_y, self.size.w, DIVIDER_WIDTH),
             cx.theme().line,
         );
         if focused {
-            if !painted_focus {
-                paint_focus_mark(cx, header_rect);
-            }
+            let mark = focus_mark.unwrap_or_else(|| right_edge_focus_rect(header_rect));
+            paint_focus_mark(cx, mark);
             cx.record_focus_rect(Rect::ZERO, FocusRingStyle::Default);
         }
         cx.pop_clip();
@@ -60,22 +60,21 @@ impl Table {
         cx: &mut PaintCx,
         header_rect: Rect,
         header_focused: bool,
-    ) -> bool {
+    ) -> Option<Rect> {
         let active =
             (!self.columns.is_empty()).then(|| self.active_header.min(self.columns.len() - 1));
         let mut x = 0.0_f64;
-        let mut painted_focus = false;
+        let mut focus_mark = None;
         for (idx, col) in self.columns.iter().enumerate() {
             let cell = Rect::new(self.column_x(x), 0.0, col.width, header_rect.h);
             let sort = self.sort.and_then(|(sc, dir)| (sc == idx).then_some(dir));
-            let cell_focused = header_focused && active == Some(idx);
-            paint_header_cell(cx, cell, col, sort, cell_focused);
-            if cell_focused && cell.intersect(header_rect).is_some() {
-                painted_focus = true;
+            paint_header_cell(cx, cell, col, sort);
+            if header_focused && active == Some(idx) {
+                focus_mark = Some(header_focus_mark_rect(cell, header_rect));
             }
             x += f64::from(col.width);
         }
-        painted_focus
+        focus_mark
     }
 
     fn paint_body(&self, cx: &mut PaintCx) {
@@ -170,13 +169,22 @@ fn paint_row_background(cx: &mut PaintCx, rect: Rect, row: usize, selected: bool
     }
 }
 
-fn paint_header_cell(
-    cx: &mut PaintCx,
-    rect: Rect,
-    col: &Column,
-    sort: Option<SortDirection>,
-    focused: bool,
-) {
+fn header_focus_mark_rect(cell: Rect, header_rect: Rect) -> Rect {
+    if cell.x >= header_rect.x && cell.right() <= header_rect.right() {
+        return cell;
+    }
+    match cell.intersect(header_rect) {
+        Some(visible) if visible.w >= CLIPPED_HEADER_MARK_WIDTH => visible,
+        _ => right_edge_focus_rect(header_rect),
+    }
+}
+
+fn right_edge_focus_rect(header_rect: Rect) -> Rect {
+    let w = CLIPPED_HEADER_MARK_WIDTH.min(header_rect.w);
+    Rect::new(header_rect.right() - w, header_rect.y, w, header_rect.h)
+}
+
+fn paint_header_cell(cx: &mut PaintCx, rect: Rect, col: &Column, sort: Option<SortDirection>) {
     if rect.is_empty() {
         return;
     }
@@ -192,9 +200,6 @@ fn paint_header_cell(
     let divider_x = (rect.right() - DIVIDER_WIDTH).max(rect.x);
     let divider = Rect::new(divider_x, rect.y, DIVIDER_WIDTH, rect.h);
     cx.fill_rect(divider, cx.theme().line);
-    if focused {
-        paint_focus_mark(cx, rect);
-    }
     cx.pop_clip();
 }
 

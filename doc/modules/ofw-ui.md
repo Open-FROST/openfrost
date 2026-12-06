@@ -240,17 +240,21 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   view. When the body is shorter than one row, scrolling aligns the row top with the body top
   without flipping on repeat calls. Focused headers and active rows draw an inset navy and white
   focus mark, even when unselected. When the body holds focus while the active row is off-screen,
-  or when the active header cell sits outside the header clip, the focus mark paints around the
-  whole body or header row. The table never records a zero focus rectangle without painting a mark.
-  Selected rows draw a glacier fill, a 2-point navy border and a navy check mark.
+  the focus mark paints around the whole body. When the active header is clipped past the table's
+  right edge, the table paints its focus mark at the table's right edge. The table never records a
+  zero focus rectangle without painting a mark. Selected rows draw a glacier fill, a 2-point navy
+  border and a navy check mark.
 - **Sorting and resizing.** Clicking a sortable header toggles ascending and descending order.
   Dragging or keyboard-resizing a column clamps its width between `MIN_COLUMN_WIDTH` (16 points)
-  and `MAX_COLUMN_WIDTH` (4096 points), shrinks later columns toward their minimum widths (last
-  column first) so every edge stays inside the table and stops when every later column reaches its
-  minimum width. Layout shrinks excess column widths the same way. Column offsets accumulate in
-  `f64`, so extreme widths stay finite. A drag ends on release or whenever `App` drops the pointer
-  capture, a table holding a capture without an active drag releases the capture on its next
-  pointer event and hover moves emit cursor changes without caching.
+  and `MAX_COLUMN_WIDTH` (4096 points), shrinking later columns last-first toward their minimum
+  widths and, when those minimums exceed the table width, down to `MIN_COLUMN_WIDTH`. Layout
+  shrinks excess column widths the same way. Every edge stays inside the table while the columns'
+  `MIN_COLUMN_WIDTH` floors fit. When even the floors exceed the table width, the last columns clip
+  at the right edge while keyboard navigation and `Option+Left` or `Option+Right` still reach and
+  resize every column. Column offsets accumulate in `f64`, so extreme widths stay finite. A drag
+  ends on release or whenever `App` drops the pointer capture, a table holding a capture without an
+  active drag releases the capture on its next pointer event and hover moves emit cursor changes
+  without caching.
 - **Keyboard and scroll.** The header row is a `Tab` stop before the body, and `Table::with_id`
   derives the header row identifier from the table identifier so rebuilds with the same identifier
   keep header focus. `focus_stops` leaves out the body when the body height is zero and leaves out

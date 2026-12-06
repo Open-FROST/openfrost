@@ -210,7 +210,9 @@ impl Widget for Table {
             .ceil()
             .max(MIN_TARGET_SIZE);
         self.size = Size::new(non_neg(max.w), non_neg(max.h));
-        self.shrink_columns_to_fit();
+        if self.floors_fit() || prev_geom.0.w.to_bits() != self.size.w.to_bits() {
+            self.shrink_columns_to_fit();
+        }
         self.apply_layout_scroll(prev_geom, active_in_view, top_row);
         self.last_layout_sort = self.sort;
         self.last_layout_rev = self.model.revision();
