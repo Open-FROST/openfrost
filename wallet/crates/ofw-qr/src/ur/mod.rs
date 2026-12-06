@@ -1,21 +1,71 @@
 //! This module encodes and decodes uniform resources (BCR-2020-005) with fountain-coded parts
 //! (BCR-2024-001).
 //!
-//! Each message wraps its payload as one canonical CBOR byte string and carries a UR type. The
-//! codec supports `ur:frost-envelope` for offline signing envelopes, and `ur:crypto-psbt` and
-//! `ur:psbt` for Bitcoin PSBTs.
+//! Each UR wraps a raw payload inside one canonical CBOR byte string. The encoder outputs
+//! uppercase text so QR codes use alphanumeric mode. The decoder accepts uppercase, lowercase and
+//! mixed case input.
+//!
+//! # Types
+//!
+//! The codec supports three UR types. `ur:frost-envelope` carries an OpenFROST offline signing
+//! envelope. `ur:crypto-psbt` carries a Bitcoin PSBT under the version 1 registry name. `ur:psbt`
+//! carries a Bitcoin PSBT under the version 2 registry name.
+//!
+//! # Limits
+//!
+//! [`MAX_PAYLOAD_LEN`] caps payloads at 65,536 bytes to match the offline envelope protocol limit.
+//! [`MAX_FRAGMENTS`] caps multipart messages at 1,024 fragments so fixed bitsets track every part.
+//! [`MAX_PART_LEN`] caps scanned part text at 4,296 bytes, matching a version 40-L alphanumeric QR
+//! code. [`MIN_FRAGMENT_LEN`] keeps encoder fragments at 10 bytes or longer, matching `bc-ur`.
+//!
+//! # Validation
+//!
+//! [`UrDecoder::receive`] checks each part in strict order and stops before doing extra work.
+//!
+//! 1. Refuse input longer than [`MAX_PART_LEN`] bytes with [`UrError::TooLong`].
+//! 2. Refuse non-ASCII bytes or missing `ur:` scheme with [`UrError::NotUr`].
+//! 3. Lower-case into one bounded buffer and require two or three non-empty slash components.
+//! 4. Require type characters in `[a-z0-9-]`, then require one of the three supported types.
+//! 5. Decode single parts from minimal Bytewords with CRC-32 and one canonical CBOR byte string.
+//! 6. Decode multiparts from strict `<seqNum>-<seqLen>`, minimal Bytewords and 5-element CBOR.
+//! 7. Verify zero padding, message CRC-32 and canonical CBOR byte-string unwrapping on completion.
+//!
+//! # State
+//!
+//! An invalid part leaves decoder state unchanged. Message identity is the tuple of type,
+//! fragment count, message length, checksum and fragment length. A valid part from a different
+//! message drops the message in progress so a user can switch QR codes mid-scan. A valid single
+//! part completes immediately and clears any multipart message in progress. Completion or
+//! reassembly failure resets the decoder for the following scan.
+//!
+//! # Bounds
+//!
+//! The fountain decoder stores mixed parts in a `BTreeMap` keyed by a 1,024-bit fixed index set.
+//! The store caps mixed parts at `4 * seqLen` and drops new entries once full, keeping memory near
+//! four message sizes.
+//!
+//! # Sequence
+//!
+//! [`UrEncoder::next_part`] starts `seqNum` at 1 and restarts at 1 after 65,535 because some
+//! readers parse `seqNum` as a `u16`. Pure parts repeat after the restart, which every decoder
+//! accepts.
+//!
+//! # Determinism
+//!
+//! SHA-256 hashes public `(seqNum, checksum)` bytes to seed `Xoshiro256**` for the BCR-2024-001
+//! part chooser. This deterministic seed is part of the wire format and provides no cryptographic
+//! randomness.
 
-#[allow(dead_code)]
 mod bitset;
-#[allow(dead_code)]
 mod bytewords;
-#[allow(dead_code)]
 mod cbor;
 mod chooser;
 mod crc32;
+mod decoder;
 mod encoder;
-#[allow(dead_code)]
+mod fountain_decoder;
 mod fountain_encoder;
+mod parse;
 mod sampler;
 mod xoshiro256;
 
@@ -28,6 +78,7 @@ mod tests_primitives;
 #[cfg(test)]
 mod tests_ur_vectors;
 
+pub use decoder::UrDecoder;
 pub use encoder::UrEncoder;
 
 use std::fmt;
@@ -101,9 +152,9 @@ pub enum UrError {
     NotUr,
     /// The UR type uses valid characters outside the three supported types.
     UnknownType,
-    /// The UR structure, sequence header, bytewords, padding or CBOR payload failed validation.
+    /// The UR structure, sequence header, Bytewords, padding or CBOR payload failed validation.
     Malformed,
-    /// A bytewords CRC-32 or a reassembled message CRC-32 failed verification.
+    /// A Bytewords CRC-32 or a reassembled message CRC-32 failed verification.
     BadChecksum,
 }
 

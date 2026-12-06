@@ -25,6 +25,20 @@ pub(super) struct FountainPart {
 }
 
 impl FountainPart {
+    pub(super) fn from_meta(
+        seq_num: u32,
+        meta: super::fountain_decoder::MessageMeta,
+        data: Vec<u8>,
+    ) -> Self {
+        Self {
+            seq_num,
+            seq_len: meta.seq_len,
+            message_len: meta.message_len,
+            checksum: meta.checksum,
+            data,
+        }
+    }
+
     /// Serializes this part as a canonical 5-element CBOR array.
     pub(super) fn to_cbor(&self) -> Vec<u8> {
         encode_part(&RawPart {
@@ -98,20 +112,20 @@ pub(super) fn partition_message(message: &[u8], fragment_len: usize) -> Vec<Vec<
 }
 
 /// Joins ordered fragments, verifies zero padding after `message_len`, and trims the message.
-pub(super) fn join_fragments(
-    fragments: &[Vec<u8>],
+pub(super) fn join_fragments<T: AsRef<[u8]>>(
+    fragments: &[T],
     message_len: usize,
 ) -> Result<Vec<u8>, UrError> {
     let total_len = fragments
         .iter()
-        .try_fold(0usize, |acc, frag| acc.checked_add(frag.len()))
+        .try_fold(0usize, |acc, frag| acc.checked_add(frag.as_ref().len()))
         .ok_or(UrError::Malformed)?;
     if message_len > total_len {
         return Err(UrError::Malformed);
     }
     let mut joined = Vec::with_capacity(total_len);
     for frag in fragments {
-        joined.extend_from_slice(frag);
+        joined.extend_from_slice(frag.as_ref());
     }
     if joined[message_len..].iter().any(|&b| b != 0) {
         return Err(UrError::Malformed);

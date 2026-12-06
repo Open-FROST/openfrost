@@ -3,6 +3,8 @@
 //! Vectors from Blockchain Commons' bc-ur, test/test.cpp, commit
 //! 4479fb81b2350ae8bafa042a5572b9c64c2c32ca.
 
+use super::crc32::crc32;
+use super::fountain_decoder::{FountainDecoder, FountainOutcome, MessageMeta};
 use super::fountain_encoder::{
     find_nominal_fragment_length, join_fragments, partition_message, FountainEncoder, FountainPart,
 };
@@ -126,4 +128,32 @@ fn test_fountain_cbor() {
     let part2 = FountainPart::from_cbor(&cbor).unwrap();
     let cbor2 = part2.to_cbor();
     assert_eq!(cbor, cbor2);
+}
+
+#[test]
+fn test_fountain_decoder() {
+    let message = make_message(32_767, "Wolf");
+    let checksum = crc32(&message);
+    let mut encoder = FountainEncoder::new(&message, 1_000, 100);
+    let first = encoder.next_part();
+    let meta = MessageMeta {
+        seq_len: first.seq_len,
+        message_len: first.message_len,
+        checksum,
+        fragment_len: first.data.len(),
+    };
+    let mut decoder = FountainDecoder::new(meta);
+    let mut outcome = decoder.receive_part(&first).unwrap();
+    loop {
+        match outcome {
+            FountainOutcome::Complete(result) => {
+                assert_eq!(result, message);
+                break;
+            }
+            FountainOutcome::Partial(_) => {
+                let part = encoder.next_part();
+                outcome = decoder.receive_part(&part).unwrap();
+            }
+        }
+    }
 }

@@ -73,8 +73,8 @@ impl UrEncoder {
     /// Returns the next uppercase UR part string.
     ///
     /// A single-part encoder returns the same UR text on every call. A multipart encoder starts
-    /// `seqNum` at 1 and restarts at 1 after 65,535 so readers that parse `seqNum` as a `u16` keep
-    /// decoding the stream. Pure parts repeat after the restart, which every decoder accepts.
+    /// `seqNum` at 1 and restarts at 1 after 65,535 so `u16` readers keep decoding. Pure parts
+    /// repeat after the restart, which every decoder accepts.
     pub fn next_part(&mut self) -> String {
         match &mut self.mode {
             EncoderMode::Single(text) => text.clone(),

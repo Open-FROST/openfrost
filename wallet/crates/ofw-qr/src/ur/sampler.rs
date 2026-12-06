@@ -58,7 +58,7 @@ fn partition_indices(scaled: &[f64]) -> (Vec<usize>, Vec<usize>) {
     let n = scaled.len();
     let mut small = Vec::with_capacity(n);
     let mut large = Vec::with_capacity(n);
-    // Reverse order matches bc-ur's `for (int i = n - 1; i >= 0; i--)`.
+    // Reverse order matches bc-ur's descending index scan from n - 1 down to 0.
     for i in (0..n).rev() {
         if scaled[i] < 1.0 {
             small.push(i);
