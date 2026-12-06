@@ -1,6 +1,6 @@
 //! This module translates macOS AppKit input values into platform-free `ofw-ui` types.
 
-use ofw_ui::{Event, Key, Mods, MouseButton, Point, Size};
+use ofw_ui::{A11yEvent, App, Cursor, Event, Key, Mods, MouseButton, Point, Size};
 
 use crate::keycodes::{ANSI_CHARS, KEY_EQUIVALENTS, SPECIAL_KEYS};
 pub use crate::keycodes::{
@@ -184,4 +184,32 @@ pub fn initial_window_size(app_size: Size, min_size: Size) -> Size {
 /// `is_control_only` reports whether `text` holds only ASCII control characters.
 pub fn is_control_only(text: &str) -> bool {
     text.chars().all(|ch| ch.is_ascii_control())
+}
+
+/// `cursor_selector_name` maps a toolkit [`Cursor`] to an AppKit `NSCursor` class selector name.
+pub fn cursor_selector_name(cursor: Cursor) -> &'static str {
+    match cursor {
+        Cursor::Default => "arrowCursor",
+        Cursor::Pointer => "pointingHandCursor",
+        Cursor::Text => "IBeamCursor",
+        Cursor::ResizeCol => "resizeLeftRightCursor",
+        Cursor::NotAllowed => "operationNotAllowedCursor",
+    }
+}
+
+/// `drain_a11y_destroyed` drains pending accessibility events and releases retired node ids.
+pub fn drain_a11y_destroyed(app: &mut App) -> usize {
+    let events = app.take_a11y_events();
+    let destroyed: Vec<_> = events
+        .into_iter()
+        .filter_map(|ev| match ev {
+            A11yEvent::Destroyed(id) => Some(id),
+            _ => None,
+        })
+        .collect();
+    let count = destroyed.len();
+    if count > 0 {
+        app.release_destroyed_a11y(&destroyed);
+    }
+    count
 }

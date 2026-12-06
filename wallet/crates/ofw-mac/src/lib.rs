@@ -8,10 +8,38 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 #![warn(missing_docs)]
 
+use ofw_ui::{App, Size};
+
 pub mod events;
 mod keycodes;
 
 #[cfg(target_os = "macos")]
-pub(crate) mod cg;
+mod app;
 #[cfg(target_os = "macos")]
-pub(crate) mod objc;
+mod cg;
+#[cfg(target_os = "macos")]
+mod objc;
+#[cfg(target_os = "macos")]
+mod objc_msg;
+#[cfg(target_os = "macos")]
+mod view;
+#[cfg(target_os = "macos")]
+mod window;
+
+/// `run` shows `app` in a native macOS window titled `title` with minimum content size `min_size`.
+///
+/// The function runs on the main thread and never returns. On operating systems other than macOS,
+/// this call panics because AppKit exists only on macOS.
+#[cfg(target_os = "macos")]
+pub fn run(app: App, title: &str, min_size: Size) -> ! {
+    app::run(app, title, min_size)
+}
+
+/// `run` shows `app` in a native macOS window titled `title` with minimum content size `min_size`.
+///
+/// The function runs on the main thread and never returns. On operating systems other than macOS,
+/// this call panics because AppKit exists only on macOS.
+#[cfg(not(target_os = "macos"))]
+pub fn run(_app: App, _title: &str, _min_size: Size) -> ! {
+    panic!("ofw-mac runs only on macOS")
+}

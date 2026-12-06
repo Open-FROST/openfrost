@@ -1,8 +1,5 @@
 //! This module declares the macOS Objective-C runtime FFI and framework links by hand.
 
-// Foundation and runtime helpers become live in the next commit when window and view arrive.
-#![allow(dead_code)]
-
 use std::ffi::{c_char, c_void, CStr};
 use std::mem::transmute;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -72,11 +69,18 @@ impl NSRect {
     }
 }
 
+#[allow(dead_code)] // Used by NSTextInputClient in the next commit.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NSRange {
     pub location: usize,
     pub length: usize,
+}
+
+#[repr(C)]
+pub struct ObjcSuper {
+    pub receiver: Id,
+    pub super_class: Class,
 }
 
 #[link(name = "Foundation", kind = "framework")]
@@ -90,11 +94,14 @@ extern "C" {
     pub fn objc_getClass(name: *const c_char) -> Class;
     pub fn sel_registerName(name: *const c_char) -> Sel;
     pub fn objc_msgSend();
+    pub fn objc_msgSendSuper();
     #[cfg(target_arch = "x86_64")]
     pub fn objc_msgSend_stret();
     pub fn objc_allocateClassPair(superclass: Class, name: *const c_char, extra: usize) -> Class;
     pub fn class_addMethod(cls: Class, name: Sel, imp: Imp, types: *const c_char) -> Bool;
+    #[allow(dead_code)] // Used by NSTextInputClient in the next commit.
     pub fn objc_getProtocol(name: *const c_char) -> Protocol;
+    #[allow(dead_code)] // Used by NSTextInputClient in the next commit.
     pub fn class_addProtocol(cls: Class, protocol: Protocol) -> Bool;
     pub fn objc_registerClassPair(cls: Class);
     pub fn objc_autoreleasePoolPush() -> *mut c_void;
@@ -132,12 +139,6 @@ impl OwnedObj {
     pub fn as_ptr(&self) -> Id {
         self.0
     }
-
-    pub fn into_raw(self) -> Id {
-        let ptr = self.0;
-        std::mem::forget(self);
-        ptr
-    }
 }
 
 impl Drop for OwnedObj {
@@ -164,6 +165,7 @@ pub fn sel(name: &CStr) -> Sel {
     unsafe { sel_registerName(name.as_ptr()) }
 }
 
+#[allow(dead_code)] // Used by NSTextInputClient in the next commit.
 pub fn protocol(name: &CStr) -> Protocol {
     // SAFETY: `name` is a valid nul-terminated C string.
     unsafe { objc_getProtocol(name.as_ptr()) }
@@ -198,6 +200,7 @@ pub unsafe fn send_id_0(obj: Id, selector: Sel) -> Id {
 /// # Safety
 ///
 /// `obj` must accept `selector` with signature `const char * (id, SEL)`.
+#[allow(dead_code)] // Used by event and text input conversion in the next commit.
 pub unsafe fn send_cstr_0(obj: Id, selector: Sel) -> *const c_char {
     // SAFETY: `objc_msgSend` is cast to the exact non-variadic signature matching `selector`.
     let f: extern "C" fn(Id, Sel) -> *const c_char =
@@ -226,6 +229,7 @@ pub fn ns_string(text: &str) -> OwnedObj {
 /// # Safety
 ///
 /// `obj` must be null or a valid `NSString` instance.
+#[allow(dead_code)] // Used by event and text input conversion in the next commit.
 pub unsafe fn from_ns_string(obj: Id) -> Option<String> {
     if obj.is_null() {
         return None;

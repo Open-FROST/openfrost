@@ -1,15 +1,18 @@
 //! These tests verify the pure translation layer of `ofw-mac` without opening a window.
 
 use ofw_mac::events::{
-    clamp_click_count, initial_window_size, is_control_only, key_to_equivalent, mods_to_flags,
-    sanitize_backing_scale, translate_key, translate_key_event, translate_mods,
-    translate_mouse_button, translate_scroll_deltas, view_point_to_logical, viewport_resize,
-    MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, VK_BACKSPACE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F10,
-    VK_F11, VK_F12, VK_F2, VK_F3, VK_F4, VK_F5, VK_F6, VK_F7, VK_F8, VK_F9, VK_FORWARD_DELETE,
-    VK_HOME, VK_KEYPAD_ENTER, VK_LEFT, VK_MENU, VK_PAGE_DOWN, VK_PAGE_UP, VK_RETURN, VK_RIGHT,
-    VK_SPACE, VK_TAB, VK_UP,
+    clamp_click_count, cursor_selector_name, drain_a11y_destroyed, initial_window_size,
+    is_control_only, key_to_equivalent, mods_to_flags, sanitize_backing_scale, translate_key,
+    translate_key_event, translate_mods, translate_mouse_button, translate_scroll_deltas,
+    view_point_to_logical, viewport_resize, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, VK_BACKSPACE,
+    VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F10, VK_F11, VK_F12, VK_F2, VK_F3, VK_F4, VK_F5, VK_F6,
+    VK_F7, VK_F8, VK_F9, VK_FORWARD_DELETE, VK_HOME, VK_KEYPAD_ENTER, VK_LEFT, VK_MENU,
+    VK_PAGE_DOWN, VK_PAGE_UP, VK_RETURN, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
 };
-use ofw_ui::{App, Event, Key, Mods, MouseButton, Point, Rect, Row, Size, Theme};
+use ofw_ui::{
+    A11yKey, App, Cursor, Event, Key, Mods, MouseButton, NodeIdMap, Point, Rect, Role, Row, Size,
+    Theme,
+};
 
 #[test]
 fn tab_keycode_48_with_shift_maps_to_tab_and_shift() {
@@ -188,4 +191,36 @@ fn mouse_buttons_clicks_scroll_and_scales_sanitize_safely() {
     assert!(is_control_only("\r\n\t\x1b"));
     assert!(!is_control_only("a"));
     assert!(!is_control_only(" "));
+}
+
+#[test]
+fn cursors_map_to_expected_appkit_selectors() {
+    assert_eq!(cursor_selector_name(Cursor::Default), "arrowCursor");
+    assert_eq!(cursor_selector_name(Cursor::Pointer), "pointingHandCursor");
+    assert_eq!(cursor_selector_name(Cursor::Text), "IBeamCursor");
+    assert_eq!(
+        cursor_selector_name(Cursor::ResizeCol),
+        "resizeLeftRightCursor"
+    );
+    assert_eq!(
+        cursor_selector_name(Cursor::NotAllowed),
+        "operationNotAllowedCursor"
+    );
+}
+
+#[test]
+fn frame_drain_clears_pending_a11y_events_and_releases_destroyed_ids() {
+    let mut ids = NodeIdMap::new();
+    let panel_key = A11yKey::widget("panel");
+    let panel_id = ids.id_for_key(panel_key.clone());
+    let root = Row::new().with_id(panel_id).with_a11y(Role::Group, "Panel");
+    let mut app = App::with_id_map(Box::new(root), Theme::light(), ids);
+    let _ = app.set_root(Box::new(Row::new()));
+    assert!(!app.a11y_snapshot().events.is_empty());
+
+    let released = drain_a11y_destroyed(&mut app);
+    assert_eq!(released, 1);
+    assert!(app.a11y_snapshot().events.is_empty());
+    // Releasing the retired id lets the same persistent key reclaim its original id.
+    assert_eq!(app.id_for_key(panel_key), panel_id);
 }

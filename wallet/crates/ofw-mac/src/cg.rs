@@ -1,8 +1,5 @@
 //! This module blits an [`ofw_ui::Canvas`] into a macOS CoreGraphics context.
 
-// The view layer calls `blit_frame` starting in the next commit.
-#![allow(dead_code)]
-
 use std::ffi::c_void;
 
 use ofw_ui::Canvas;

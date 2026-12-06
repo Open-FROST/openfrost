@@ -1,0 +1,144 @@
+//! This module holds typed non-variadic `objc_msgSend` call shapes for AppKit and Foundation.
+
+use std::mem::transmute;
+
+#[cfg(target_arch = "x86_64")]
+use crate::objc::objc_msgSend_stret;
+use crate::objc::{
+    objc_msgSend, objc_msgSendSuper, Bool, Class, Id, NSRect, NSSize, ObjcSuper, Sel,
+};
+
+/// # Safety
+///
+/// `obj` must accept `selector` with signature `void (id, SEL, id)`.
+pub unsafe fn send_void_1_id(obj: Id, selector: Sel, arg: Id) {
+    // SAFETY: `objc_msgSend` is cast to the exact non-variadic call shape for `selector`.
+    let f: extern "C" fn(Id, Sel, Id) = unsafe { transmute(objc_msgSend as *const ()) };
+    f(obj, selector, arg);
+}
+
+/// # Safety
+///
+/// `obj` must accept `selector` with signature `void (id, SEL, BOOL)`.
+pub unsafe fn send_void_1_bool(obj: Id, selector: Sel, arg: Bool) {
+    // SAFETY: `objc_msgSend` is cast to the exact non-variadic call shape for `selector`.
+    let f: extern "C" fn(Id, Sel, Bool) = unsafe { transmute(objc_msgSend as *const ()) };
+    f(obj, selector, arg);
+}
+
+/// # Safety
+///
+/// `obj` must accept `selector` with signature `void (id, SEL, NSSize)`.
+pub unsafe fn send_void_1_size(obj: Id, selector: Sel, arg: NSSize) {
+    // SAFETY: `objc_msgSend` is cast to the exact non-variadic call shape for `selector`.
+    let f: extern "C" fn(Id, Sel, NSSize) = unsafe { transmute(objc_msgSend as *const ()) };
+    f(obj, selector, arg);
+}
+
+/// # Safety
+///
+/// `obj` must accept `selector` with signature `BOOL (id, SEL)`.
+pub unsafe fn send_bool_0(obj: Id, selector: Sel) -> Bool {
+    // SAFETY: `objc_msgSend` is cast to the exact non-variadic call shape for `selector`.
+    let f: extern "C" fn(Id, Sel) -> Bool = unsafe { transmute(objc_msgSend as *const ()) };
+    f(obj, selector)
+}
+
+/// # Safety
+///
+/// `obj` must accept `selector` with signature `BOOL (id, SEL, NSInteger)`.
+pub unsafe fn send_bool_1_isize(obj: Id, selector: Sel, arg: isize) -> Bool {
+    // SAFETY: `objc_msgSend` is cast to the exact non-variadic call shape for `selector`.
+    let f: extern "C" fn(Id, Sel, isize) -> Bool = unsafe { transmute(objc_msgSend as *const ()) };
+    f(obj, selector, arg)
+}
+
+/// # Safety
+///
+/// `obj` must accept `selector` with signature `CGFloat (id, SEL)`.
+pub unsafe fn send_f64_0(obj: Id, selector: Sel) -> f64 {
+    // SAFETY: `objc_msgSend` is cast to the exact non-variadic call shape for `selector`.
+    let f: extern "C" fn(Id, Sel) -> f64 = unsafe { transmute(objc_msgSend as *const ()) };
+    f(obj, selector)
+}
+
+/// # Safety
+///
+/// `obj` must accept `selector` with signature `id (id, SEL, NSRect)`.
+pub unsafe fn send_id_1_rect(obj: Id, selector: Sel, rect: NSRect) -> Id {
+    // SAFETY: `objc_msgSend` is cast to the exact non-variadic call shape for `selector`.
+    let f: extern "C" fn(Id, Sel, NSRect) -> Id = unsafe { transmute(objc_msgSend as *const ()) };
+    f(obj, selector, rect)
+}
+
+/// # Safety
+///
+/// `obj` must accept `selector` with signature `NSRect (id, SEL)`.
+#[cfg(target_arch = "aarch64")]
+pub unsafe fn send_rect_0(obj: Id, selector: Sel) -> NSRect {
+    // SAFETY: On arm64, `objc_msgSend` returns structs directly in registers or indirect result.
+    let f: extern "C" fn(Id, Sel) -> NSRect = unsafe { transmute(objc_msgSend as *const ()) };
+    f(obj, selector)
+}
+
+/// # Safety
+///
+/// `obj` must accept `selector` with signature `NSRect (id, SEL)`.
+#[cfg(target_arch = "x86_64")]
+pub unsafe fn send_rect_0(obj: Id, selector: Sel) -> NSRect {
+    let mut out = std::mem::MaybeUninit::<NSRect>::uninit();
+    // SAFETY: On x86_64, 32-byte `NSRect` returns use `objc_msgSend_stret` with an out pointer.
+    let f: extern "C" fn(*mut NSRect, Id, Sel) =
+        unsafe { transmute(objc_msgSend_stret as *const ()) };
+    f(out.as_mut_ptr(), obj, selector);
+    // SAFETY: `objc_msgSend_stret` initialized `out`.
+    unsafe { out.assume_init() }
+}
+
+/// # Safety
+///
+/// `obj` must be an allocated `NSWindow` accepting `initWithContentRect:styleMask:backing:defer:`.
+pub unsafe fn send_init_window(
+    obj: Id,
+    selector: Sel,
+    rect: NSRect,
+    style: usize,
+    backing: usize,
+    defer: Bool,
+) -> Id {
+    // SAFETY: `objc_msgSend` matches `NSWindow`'s initializer parameter ABI.
+    let f: extern "C" fn(Id, Sel, NSRect, usize, usize, Bool) -> Id =
+        unsafe { transmute(objc_msgSend as *const ()) };
+    f(obj, selector, rect, style, backing, defer)
+}
+
+/// # Safety
+///
+/// `obj` must be an allocated `NSTrackingArea` accepting `initWithRect:options:owner:userInfo:`.
+pub unsafe fn send_init_tracking_area(
+    obj: Id,
+    selector: Sel,
+    rect: NSRect,
+    options: usize,
+    owner: Id,
+    info: Id,
+) -> Id {
+    // SAFETY: `objc_msgSend` matches `NSTrackingArea`'s initializer parameter ABI.
+    let f: extern "C" fn(Id, Sel, NSRect, usize, Id, Id) -> Id =
+        unsafe { transmute(objc_msgSend as *const ()) };
+    f(obj, selector, rect, options, owner, info)
+}
+
+/// # Safety
+///
+/// `obj` must inherit from `super_class`, which must accept `selector` with signature `void (id, SEL)`.
+pub unsafe fn send_super_void_0(obj: Id, super_class: Class, selector: Sel) {
+    let mut sup = ObjcSuper {
+        receiver: obj,
+        super_class,
+    };
+    // SAFETY: `objc_msgSendSuper` is cast to the exact non-variadic signature for `selector`.
+    let f: extern "C" fn(*mut ObjcSuper, Sel) =
+        unsafe { transmute(objc_msgSendSuper as *const ()) };
+    f(&mut sup, selector);
+}
