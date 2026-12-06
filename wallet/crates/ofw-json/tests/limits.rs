@@ -1,5 +1,5 @@
-//! These tests check that `parse` holds its input to the limits on size and depth, and never
-//! recurses while it reads deep input.
+//! These tests check that `parse` holds its input to the limits on size, values and depth, and
+//! never recurses while it reads deep input.
 
 #![forbid(unsafe_code)]
 
@@ -10,6 +10,9 @@ const SMALL_STACK: usize = 256 * 1024;
 
 /// This is deeper than any stack holds when each level costs a recursive call.
 const DEEP: usize = 100_000;
+
+/// This is the default for `Limits::max_values`.
+const DEFAULT_MAX_VALUES: usize = 1 << 20;
 
 fn error(kind: ErrorKind, offset: usize) -> JsonError {
     JsonError { offset, kind }
@@ -27,6 +30,18 @@ fn depth(max_depth: usize) -> Limits {
         max_depth,
         ..Limits::default()
     }
+}
+
+fn values(max_values: usize) -> Limits {
+    Limits {
+        max_values,
+        ..Limits::default()
+    }
+}
+
+/// This is an array of `count` zeros, which holds `count + 1` values.
+fn zeros(count: usize) -> String {
+    format!("[{}]", vec!["0"; count].join(","))
 }
 
 #[test]
@@ -103,18 +118,71 @@ fn input_over_the_size_limit_is_refused_before_parsing() {
     let tiny = Limits {
         max_bytes: 4,
         max_depth: 1,
+        ..Limits::default()
     };
     assert_eq!(parse(b"[[[[[", tiny), Err(error(ErrorKind::TooLarge, 4)));
 }
 
 #[test]
-fn the_default_limits_are_16_mib_and_64_levels() {
+fn values_at_the_limit_parse() {
+    // The array and its nine zeros make ten values.
+    assert!(parse(zeros(9).as_bytes(), values(10)).is_ok());
+    // The tenth zero, at byte 19, is the eleventh value.
+    let over = parse(zeros(10).as_bytes(), values(10));
+    assert_eq!(over, Err(error(ErrorKind::TooLarge, 19)));
+}
+
+#[test]
+fn every_level_of_nesting_counts_and_keys_do_not() {
+    assert!(parse(b"[[[]]]", values(3)).is_ok());
+    assert_eq!(
+        parse(b"[[[]]]", values(2)),
+        Err(error(ErrorKind::TooLarge, 2))
+    );
+    // Two objects, an array, 1 and null make six values. The keys add none.
+    let nested = br#"{"a":{"b":[1,{"c":null}]}}"#;
+    assert!(parse(nested, values(6)).is_ok());
+    assert_eq!(
+        parse(nested, values(5)),
+        Err(error(ErrorKind::TooLarge, 18))
+    );
+    let flat = br#"{"a":1,"b":2}"#;
+    assert!(parse(flat, values(3)).is_ok());
+    assert_eq!(parse(flat, values(2)), Err(error(ErrorKind::TooLarge, 11)));
+}
+
+#[test]
+fn the_value_past_the_limit_fails_before_it_is_read() {
+    // The fourth value isn't JSON, but the count refuses the value before the parser reads it.
+    assert_eq!(
+        parse(b"[0,0,x", values(3)),
+        Err(error(ErrorKind::TooLarge, 5))
+    );
+    assert_eq!(
+        parse(b"[0,0,x", values(4)),
+        Err(error(ErrorKind::Syntax, 5))
+    );
+    // The value past the limit may start at the input's end.
+    assert_eq!(parse(b"[", values(1)), Err(error(ErrorKind::TooLarge, 1)));
+}
+
+#[test]
+fn the_default_limits_are_16_mib_2_to_the_20_values_and_64_levels() {
     assert_eq!(
         Limits::default(),
         Limits {
             max_bytes: 16 * 1024 * 1024,
+            max_values: DEFAULT_MAX_VALUES,
             max_depth: 64,
         }
+    );
+    let at_limit = zeros(DEFAULT_MAX_VALUES - 1);
+    assert!(parse(at_limit.as_bytes(), Limits::default()).is_ok());
+    let over = zeros(DEFAULT_MAX_VALUES);
+    let refused = parse(over.as_bytes(), Limits::default());
+    assert_eq!(
+        refused.map(drop).map_err(|error| error.kind),
+        Err(ErrorKind::TooLarge)
     );
 }
 

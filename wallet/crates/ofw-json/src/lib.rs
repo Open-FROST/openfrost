@@ -1,12 +1,15 @@
-//! This crate parses and prints JSON (RFC 8259), with limits on the input's size and nesting.
+//! This crate parses and prints JSON (RFC 8259), with limits on the input's size, values and
+//! nesting.
 //!
 //! The wallet reads JSON from Electrum servers, Bitcoin Core and files, and trusts none of those
 //! sources. [`parse`] checks the input's length against [`Limits::max_bytes`] before it parses a
-//! single byte. It keeps open arrays and objects on an explicit stack in place of recursion, so
-//! under the default limits, input nested 100,000 deep fails with [`ErrorKind::TooDeep`] and
-//! never overflows the stack. [`Limits::max_depth`] explains why the depth limit must stay small.
-//! It refuses duplicate keys and lone surrogates, which RFC 8259 permits but which parsers read
-//! in different ways, along with invalid UTF-8 and data after the value.
+//! single byte. It counts each value against [`Limits::max_values`] before it reads the value,
+//! so a long run of small values can't make memory grow past that limit. It keeps open arrays
+//! and objects on an explicit stack in place of recursion, so under the default limits, input
+//! nested 100,000 deep fails with [`ErrorKind::TooDeep`] and never overflows the stack.
+//! [`Limits::max_depth`] explains why the depth limit must stay small. It refuses duplicate keys
+//! and lone surrogates, which RFC 8259 permits but which parsers read in different ways, along
+//! with invalid UTF-8 and data after the value.
 //!
 //! [`Value`] keeps an object's members in their order, and [`Number`] keeps a number's text, so
 //! an amount such as `0.00012345` reaches the caller with every digit. A value prints as compact
@@ -28,23 +31,41 @@ pub use value::{Number, Value};
 /// This is the default for [`Limits::max_bytes`], 16 MiB.
 const DEFAULT_MAX_BYTES: usize = 16 * 1024 * 1024;
 
+/// This is the default for [`Limits::max_values`], 2^20.
+const DEFAULT_MAX_VALUES: usize = 1 << 20;
+
 /// This is the default for [`Limits::max_depth`].
 const DEFAULT_MAX_DEPTH: usize = 64;
 
-/// These are the limits [`parse`] enforces on its input. The default allows 16 MiB and 64
-/// levels.
+/// These are the limits [`parse`] enforces on its input. The default allows 16 MiB, 2^20 values
+/// and 64 levels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// This is the longest input `parse` accepts, in bytes. A longer input fails with
     /// [`ErrorKind::TooLarge`] before parsing starts.
     ///
-    /// Memory grows in step with the input's length, but a two-byte element such as `0,` becomes
-    /// a [`Value`] of its own. In the worst case, such as a long array of one-digit numbers, the
-    /// parsed value takes about 24 times the input's length. While such an array grows, parsing
-    /// can briefly need up to about 56 times the input's length, when the allocator copies the
-    /// array on each reallocation. A hostile input at the default limit can make parsing use
-    /// hundreds of MiB, so a caller that expects small replies should set a smaller limit.
+    /// This limit bounds the text of the strings, keys and numbers that parsing keeps. The parser
+    /// also copies each key of an open object to catch a repeated key, so text takes at most
+    /// about twice `max_bytes`. [`Limits::max_values`] bounds the rest of the memory.
     pub max_bytes: usize,
+    /// This is the most values `parse` accepts. Each number, string, `true`, `false`, `null`,
+    /// array and object counts as one value, and an object's keys don't count. Input with more
+    /// values fails with [`ErrorKind::TooLarge`] at the first value past the limit, before the
+    /// parser allocates for that value.
+    ///
+    /// On a 64-bit target, a [`Value`] takes 32 bytes, and an object's member, its key and value,
+    /// takes 56. A growing array or object doubles its buffer, and the allocator may copy the
+    /// buffer, so the old and new buffers can briefly hold three slots per value. An open object
+    /// also keeps a set of its keys. Measured with every reallocation as a copy, each value costs
+    /// at most about 96 bytes in an array and 240 bytes in an object while parsing runs, and 32
+    /// or 56 bytes after it. The allocator's rounding of each number, string and key comes on
+    /// top.
+    ///
+    /// In all, parsing needs at most about twice `max_bytes` for text plus `max_values` times 240
+    /// bytes, about 270 MiB at the defaults. The worst input measured at the defaults, one object
+    /// with 2^20 members, peaked at about 180 MiB. A caller that expects small replies should set
+    /// smaller limits.
+    pub max_values: usize,
     /// This is the deepest nesting of arrays and objects `parse` accepts. A lone number or
     /// string has depth 0, and `[]` has depth 1. Deeper input fails with [`ErrorKind::TooDeep`].
     ///
@@ -60,6 +81,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             max_bytes: DEFAULT_MAX_BYTES,
+            max_values: DEFAULT_MAX_VALUES,
             max_depth: DEFAULT_MAX_DEPTH,
         }
     }
@@ -80,7 +102,9 @@ pub enum ErrorKind {
     /// Arrays and objects nest deeper than [`Limits::max_depth`]. The offset points at the
     /// bracket or brace that goes too deep.
     TooDeep,
-    /// The input is longer than [`Limits::max_bytes`]. The offset is the limit.
+    /// The input is longer than [`Limits::max_bytes`], and the offset is that limit. Or the
+    /// input holds more values than [`Limits::max_values`], and the offset points where the first
+    /// value past the limit starts, which may be the input's end.
     TooLarge,
     /// An object repeats a key, compared after escapes are decoded. The offset points at the
     /// repeated key's opening quote.
@@ -102,7 +126,7 @@ impl ErrorKind {
     fn describe(self) -> &'static str {
         match self {
             Self::TooDeep => "the JSON nests deeper than the limit",
-            Self::TooLarge => "the JSON is longer than the limit",
+            Self::TooLarge => "the JSON is over the size or value limit",
             Self::DuplicateKey => "an object repeats a key",
             Self::InvalidUtf8 => "the JSON isn't valid UTF-8",
             Self::LoneSurrogate => "a string holds a lone surrogate",

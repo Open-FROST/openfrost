@@ -68,7 +68,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | --- | --- |
 | `ofw-lockcheck` | It fails the checks when `wallet/Cargo.lock` holds a crate that `wallet/allowed-crates.txt` doesn't list. |
 | `ofw-codec` | It encodes and decodes hex and base64 strictly. |
-| `ofw-json` | It parses and prints JSON within limits on size and depth. |
+| `ofw-json` | It parses and prints JSON within limits on size, values and depth. |
 | `ofw-http` | It speaks HTTP/1.1 over any stream, one request per connection. |
 | `ofw-os` | It holds the wallet's calls into the OS, declared by hand, and the volatile memory wipe. |
 | `ofw-secret` | It holds secrets in fixed-capacity buffers that wipe memory on clear and drop. |
@@ -80,10 +80,11 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
   so each byte string has one text. `encode_into` writes base64 into a caller's writer and passes
   each group of symbols through a `Secret`. No buffer of the encoder keeps a secret's base64.
-- **JSON.** `ofw-json` checks the input's length before it parses. It keeps open arrays and objects
-  on its own stack, so input nested too deep fails with an error and never overflows the thread's
-  stack. It refuses duplicate keys, lone surrogates and invalid UTF-8. It keeps each number's text,
-  so amounts keep every digit.
+- **JSON.** `ofw-json` checks the input's length before it parses, and counts values as it reads
+  them, so a long array of small values can't grow memory past its limit. It keeps open arrays and
+  objects on its own stack, so input nested too deep fails with an error and never overflows the
+  thread's stack. It refuses duplicate keys, lone surrogates and invalid UTF-8. It keeps each
+  number's text, so amounts keep every digit.
 - **HTTP.** `ofw-http` refuses a response whose framing two parsers could read in two ways, such
   as a response with both `Content-Length` and `Transfer-Encoding`. It limits the header section
   and the body, chunk framing included. It keeps Basic auth credentials in a `Secret` apart from

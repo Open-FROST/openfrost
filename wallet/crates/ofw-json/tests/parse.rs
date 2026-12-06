@@ -55,7 +55,7 @@ const ERROR_MESSAGES: &[(ErrorKind, usize, &str)] = &[
     (
         ErrorKind::TooLarge,
         16,
-        "the JSON is longer than the limit, at byte 16",
+        "the JSON is over the size or value limit, at byte 16",
     ),
     (
         ErrorKind::DuplicateKey,

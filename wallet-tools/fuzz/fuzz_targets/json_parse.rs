@@ -24,9 +24,15 @@ fuzz_target!(|data: &[u8]| {
             assert_eq!(reparsed, value);
         }
         Err(error) => match error.kind {
-            ErrorKind::TooLarge => {
-                assert!(data.len() > limits.max_bytes);
+            ErrorKind::TooLarge if data.len() > limits.max_bytes => {
                 assert_eq!(error.offset, limits.max_bytes);
+            }
+            // Input within the size limit is too large only when it holds too many values. Each
+            // value within the limit takes at least one byte, and the value past the limit may
+            // start at the input's end.
+            ErrorKind::TooLarge => {
+                assert!(data.len() >= limits.max_values);
+                assert!(error.offset <= data.len());
             }
             ErrorKind::InvalidUtf8 => {
                 assert!(data.len() <= limits.max_bytes);

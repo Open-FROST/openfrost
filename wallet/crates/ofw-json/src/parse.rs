@@ -13,7 +13,8 @@ use crate::{ErrorKind, JsonError, Limits};
 /// whitespace.
 ///
 /// The input must be UTF-8 with no byte order mark. The length is checked against
-/// [`Limits::max_bytes`] before anything else, and nesting is checked against
+/// [`Limits::max_bytes`] before anything else. Each value is counted against
+/// [`Limits::max_values`] before the parser reads it, and nesting is checked against
 /// [`Limits::max_depth`] as each array or object opens. The error says what went wrong and at
 /// which byte.
 pub fn parse(input: &[u8], limits: Limits) -> Result<Value, JsonError> {
@@ -30,6 +31,7 @@ pub fn parse(input: &[u8], limits: Limits) -> Result<Value, JsonError> {
     let mut parser = Parser {
         cursor: Cursor::new(text),
         max_depth: limits.max_depth,
+        values_left: limits.max_values,
         stack: Vec::new(),
     };
     let value = parser.value()?;
@@ -44,6 +46,8 @@ pub fn parse(input: &[u8], limits: Limits) -> Result<Value, JsonError> {
 struct Parser<'a> {
     cursor: Cursor<'a>,
     max_depth: usize,
+    /// This is how many more values the value limit allows.
+    values_left: usize,
     /// These are the arrays and objects that are open, innermost last.
     stack: Vec<Frame>,
 }
@@ -129,11 +133,22 @@ impl Parser<'_> {
     /// the container and gives `None`, so the next pass reads the first member.
     fn start_value(&mut self) -> Result<Option<Value>, JsonError> {
         self.cursor.skip_whitespace();
+        self.count_value()?;
         match self.cursor.peek() {
             Some(b'[') => self.open_array(),
             Some(b'{') => self.open_object(),
             _ => self.cursor.scalar().map(Some),
         }
+    }
+
+    /// This counts the value that starts at the cursor, and refuses it when the value limit
+    /// allows no more, before the parser allocates anything for it.
+    fn count_value(&mut self) -> Result<(), JsonError> {
+        if self.values_left == 0 {
+            return Err(self.cursor.error(ErrorKind::TooLarge));
+        }
+        self.values_left -= 1;
+        Ok(())
     }
 
     /// This gives a complete value to the innermost open container, then reads the comma or
