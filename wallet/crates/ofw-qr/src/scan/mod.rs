@@ -8,12 +8,14 @@
 //!    bounded working image.
 //! 3. Binarize with an adaptive local-mean threshold computed from an integer integral image over
 //!    a clamped window around an eighth of the shorter side.
-//! 4. Scan every row for 1:1:3:1:1 finder runs, cross-check vertically and horizontally within a
-//!    per-frame pixel budget and merge up to 32 candidates.
-//! 5. Take the top 12 candidates seen at least twice. Pick up to 8 near-right triples whose
+//! 4. Scan every row for 1:1:3:1:1 finder runs, cross-check along vertical, horizontal and both
+//!    diagonal axes within a per-frame pixel budget and retain up to 256 strongest candidates via
+//!    an x-bucketed active band.
+//! 5. Take the top 48 candidates seen at least twice. Pick up to 48 near-right triples whose
 //!    module sizes agree within 50 percent, then order corners by cross product.
 //! 6. Snap the estimated dimension to `4v + 17`, then locate the bottom-right alignment pattern
-//!    with parallelogram fallback. Build an `f64` homography and sample module centres.
+//!    with parallelogram fallback. Build an `f64` homography and sample module centres. Remove a
+//!    decoded triple's three finders from the pool so later attempts skip consumed corners.
 //! 7. Decode format and version BCH words, unmask and de-interleave codewords. Correct blocks
 //!    with Berlekamp-Massey, Chien and Forney, then parse numeric, alphanumeric and byte segments.
 //! 8. Transpose the sampled grid and retry once on failure so mirrored symbols still decode.
@@ -30,6 +32,7 @@
 mod align;
 mod binarize;
 mod finder;
+mod finder_store;
 mod frame;
 mod grid_decode;
 mod parse;
@@ -48,6 +51,7 @@ pub use frame::{Frame, FrameError, MAX_FRAME_SIDE};
 pub const MAX_CODES_PER_FRAME: usize = 4;
 
 const MIN_MAJORITY_MODULE_SIZE: f64 = 1.8;
+const MAX_DECODE_ATTEMPTS: usize = 24;
 
 fn transpose_grid(dim: usize, grid: &[bool]) -> Vec<bool> {
     let mut out = vec![false; grid.len()];
@@ -126,15 +130,36 @@ fn try_triple(img: &BinaryImage, triple: &FinderTriple) -> Option<Vec<u8>> {
     None
 }
 
+fn any_used(used: &[bool], indices: [usize; 3]) -> bool {
+    indices
+        .iter()
+        .any(|&i| used.get(i).copied().unwrap_or(false))
+}
+
+fn mark_used(used: &mut [bool], indices: [usize; 3]) {
+    for idx in indices {
+        if let Some(slot) = used.get_mut(idx) {
+            *slot = true;
+        }
+    }
+}
+
 fn scan_binary(binary: &BinaryImage) -> Vec<Vec<u8>> {
     let candidates = finder::find_candidates(binary);
-    let triples = triples::select_triples(&candidates);
+    let (pool_len, triples) = triples::select_triples(&candidates);
+    let mut used = vec![false; pool_len];
     let mut results: Vec<Vec<u8>> = Vec::new();
+    let mut attempts = 0usize;
     for triple in &triples {
-        if results.len() >= MAX_CODES_PER_FRAME {
+        if results.len() >= MAX_CODES_PER_FRAME || attempts >= MAX_DECODE_ATTEMPTS {
             break;
         }
+        if any_used(&used, triple.indices) {
+            continue;
+        }
+        attempts += 1;
         if let Some(payload) = try_triple(binary, triple) {
+            mark_used(&mut used, triple.indices);
             if !results.contains(&payload) {
                 results.push(payload);
             }

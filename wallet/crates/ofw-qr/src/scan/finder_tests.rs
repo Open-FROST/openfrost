@@ -67,3 +67,27 @@ fn cross_check_budget_caps_hostile_striped_frame() {
         w * h * CROSS_CHECK_BUDGET_FACTOR
     );
 }
+
+#[test]
+fn decoy_flood_stays_within_budget_and_keeps_stronger_bottom_finder() {
+    let (w, h) = (960usize, 560usize);
+    let mut dark = vec![0u8; w * h];
+    for y in (4..420).step_by(24) {
+        for x in (4..w - 20).step_by(24) {
+            draw_finder(&mut dark, w, x, y, 2);
+        }
+    }
+    // Place one scale-4 finder below >600 scale-2 decoys.
+    draw_finder(&mut dark, w, 460, 480, 4);
+    let bin = BinaryImage {
+        width: w,
+        height: h,
+        dark,
+    };
+    let found = find_candidates(&bin);
+    assert!(found.len() <= MAX_FINDER_CANDIDATES);
+    assert!(LAST_CROSS_CHECK_PIXELS.with(Cell::get) <= w * h * CROSS_CHECK_BUDGET_FACTOR);
+    assert!(found
+        .iter()
+        .any(|c| (c.x - 474.0).abs() < 3.0 && (c.y - 494.0).abs() < 3.0 && c.count >= 10));
+}

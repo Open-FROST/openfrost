@@ -1,17 +1,19 @@
 //! Finder triple selection, corner ordering and rotation-corrected QR version estimation.
 
 use super::finder::FinderCandidate;
+use super::finder_store::compare_candidates;
 use super::perspective::Point;
 
 const MIN_CANDIDATE_COUNT: usize = 2;
-const MAX_TRIPLE_CANDIDATES: usize = 12;
-const MAX_TRIPLES: usize = 8;
+const MAX_TRIPLE_CANDIDATES: usize = 48;
+const MAX_TRIPLES: usize = 48;
 const MAX_MODULE_RATIO: f64 = 1.5;
 const MAX_LEG_RATIO: f64 = 1.5;
 const MAX_COS_ANGLE: f64 = 0.45;
 const MIN_CROSS_AREA: f64 = 1e-6;
 const MIN_DIM_EST: f64 = 17.0;
 const MAX_DIM_EST: f64 = 185.0;
+const VERSION_FIT_WEIGHT: f64 = 0.05;
 
 /// Three ordered finder patterns forming the top-left, top-right and bottom-left corners.
 #[derive(Debug, Clone, Copy)]
@@ -21,6 +23,8 @@ pub(crate) struct FinderTriple {
     pub(crate) bl: Point,
     pub(crate) raw_mod: f64,
     pub(crate) dim_est: f64,
+    pub(crate) indices: [usize; 3],
+    count_sum: usize,
     score: f64,
 }
 
@@ -76,11 +80,49 @@ fn check_right_angle(tl: Point, tr: Point, bl: Point) -> Option<(f64, f64, f64)>
     Some((lu, lv, cos_angle.abs()))
 }
 
-fn build_triple(
-    a: FinderCandidate,
-    b: FinderCandidate,
-    c: FinderCandidate,
-) -> Option<FinderTriple> {
+fn pair_compatible(a: FinderCandidate, b: FinderCandidate) -> bool {
+    let min_m = a.module_size.min(b.module_size);
+    let max_m = a.module_size.max(b.module_size);
+    if min_m <= 0.0 || max_m > min_m * MAX_MODULE_RATIO {
+        return false;
+    }
+    let avg_m = 0.5 * (a.module_size + b.module_size);
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let dist_sq = dx * dx + dy * dy;
+    let min_d = (MIN_DIM_EST - 7.0) * avg_m * 0.6;
+    let max_d = MAX_DIM_EST * 1.5 * avg_m;
+    dist_sq >= min_d * min_d && dist_sq <= max_d * max_d
+}
+
+fn triple_score(
+    abs_cos: f64,
+    lu: f64,
+    lv: f64,
+    min_m: f64,
+    max_m: f64,
+    raw_mod: f64,
+    dim_est: f64,
+) -> f64 {
+    let v_float = (dim_est - 17.0) / 4.0;
+    let v_err = (v_float - v_float.round().clamp(1.0, 40.0)).abs();
+    abs_cos + (lu - lv).abs() / (lu + lv) + (max_m - min_m) / raw_mod + VERSION_FIT_WEIGHT * v_err
+}
+
+fn estimate_dim(
+    tl_c: FinderCandidate,
+    tr_c: FinderCandidate,
+    bl_c: FinderCandidate,
+    lu: f64,
+    lv: f64,
+) -> Option<f64> {
+    let dim = 0.5
+        * (lu / axis_corrected_mod(tl_c, tr_c, lu) + lv / axis_corrected_mod(tl_c, bl_c, lv))
+        + 7.0;
+    (dim.is_finite() && (MIN_DIM_EST..=MAX_DIM_EST).contains(&dim)).then_some(dim)
+}
+
+fn build_triple(cands: [FinderCandidate; 3], indices: [usize; 3]) -> Option<FinderTriple> {
+    let [a, b, c] = cands;
     let min_m = a.module_size.min(b.module_size).min(c.module_size);
     let max_m = a.module_size.max(b.module_size).max(c.module_size);
     if min_m <= 0.0 || max_m > min_m * MAX_MODULE_RATIO {
@@ -93,20 +135,18 @@ fn build_triple(
         Point::new(bl_c.x, bl_c.y),
     );
     let (lu, lv, abs_cos) = check_right_angle(tl, tr, bl)?;
-    let dim_est = 0.5
-        * (lu / axis_corrected_mod(tl_c, tr_c, lu) + lv / axis_corrected_mod(tl_c, bl_c, lv))
-        + 7.0;
-    if !dim_est.is_finite() || !(MIN_DIM_EST..=MAX_DIM_EST).contains(&dim_est) {
-        return None;
-    }
+    let dim_est = estimate_dim(tl_c, tr_c, bl_c, lu, lv)?;
     let raw_mod = (tl_c.module_size + tr_c.module_size + bl_c.module_size) / 3.0;
-    let score = abs_cos + (lu - lv).abs() / (lu + lv) + (max_m - min_m) / raw_mod;
+    let score = triple_score(abs_cos, lu, lv, min_m, max_m, raw_mod, dim_est);
+    let count_sum = a.count.saturating_add(b.count).saturating_add(c.count);
     Some(FinderTriple {
         tl,
         tr,
         bl,
         raw_mod,
         dim_est,
+        indices,
+        count_sum,
         score,
     })
 }
@@ -119,33 +159,39 @@ fn rank_candidates(candidates: &[FinderCandidate]) -> Vec<FinderCandidate> {
             c.count >= MIN_CANDIDATE_COUNT && c.module_size.is_finite() && c.module_size > 0.0
         })
         .collect();
-    best.sort_by(|a, b| {
-        b.count
-            .cmp(&a.count)
-            .then_with(|| b.module_size.total_cmp(&a.module_size))
-            .then_with(|| a.y.total_cmp(&b.y))
-            .then_with(|| a.x.total_cmp(&b.x))
-    });
+    best.sort_by(compare_candidates);
     best.truncate(MAX_TRIPLE_CANDIDATES);
     best
 }
 
-/// Filters the top 12 candidates seen at least twice and returns the best 8 near-right triples.
-pub(crate) fn select_triples(candidates: &[FinderCandidate]) -> Vec<FinderTriple> {
+/// Filters the top 48 candidates seen at least twice and returns the best 48 near-right triples
+/// along with the pool length for tracking decoded finder indices.
+pub(crate) fn select_triples(candidates: &[FinderCandidate]) -> (usize, Vec<FinderTriple>) {
     let best = rank_candidates(candidates);
     let mut triples = Vec::new();
     for i in 0..best.len() {
         for j in (i + 1)..best.len() {
+            if !pair_compatible(best[i], best[j]) {
+                continue;
+            }
             for k in (j + 1)..best.len() {
-                if let Some(triple) = build_triple(best[i], best[j], best[k]) {
+                if !pair_compatible(best[i], best[k]) || !pair_compatible(best[j], best[k]) {
+                    continue;
+                }
+                if let Some(triple) = build_triple([best[i], best[j], best[k]], [i, j, k]) {
                     triples.push(triple);
                 }
             }
         }
     }
-    triples.sort_by(|a, b| a.score.total_cmp(&b.score));
+    triples.sort_by(|a, b| {
+        a.score
+            .total_cmp(&b.score)
+            .then_with(|| b.count_sum.cmp(&a.count_sum))
+            .then_with(|| a.dim_est.total_cmp(&b.dim_est))
+    });
     triples.truncate(MAX_TRIPLES);
-    triples
+    (best.len(), triples)
 }
 
 /// Snaps `triple.dim_est` to valid `4v + 17` QR dimensions (`v` in `1..=40`), adding the second

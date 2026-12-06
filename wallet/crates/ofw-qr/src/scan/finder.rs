@@ -1,19 +1,21 @@
-//! Bounded QR finder-pattern search using 1:1:3:1:1 horizontal scans and V/H cross-checks.
+//! Bounded QR finder-pattern search using 1:1:3:1:1 horizontal scans and four-axis cross-checks.
 
 #[cfg(test)]
 use std::cell::Cell;
 
 use super::binarize::BinaryImage;
+use super::finder_store::FinderStore;
+
+#[cfg(test)]
+pub(crate) use super::finder_store::MAX_FINDER_CANDIDATES;
 
 #[cfg(test)]
 #[path = "finder_tests.rs"]
 mod tests;
 
-/// Maximum distinct finder candidates retained per frame.
-pub(crate) const MAX_FINDER_CANDIDATES: usize = 32;
-
 const CROSS_CHECK_BUDGET_FACTOR: usize = 2;
 const MIN_CROSS_CHECK_BUDGET: usize = 4_096;
+const RETIRE_INTERVAL: usize = 8;
 
 #[cfg(test)]
 thread_local! {
@@ -30,26 +32,6 @@ pub(crate) struct FinderCandidate {
     pub(crate) mod_y: f64,
     pub(crate) module_size: f64,
     pub(crate) count: usize,
-}
-
-#[derive(Clone, Copy)]
-struct ScanAxis {
-    fixed: usize,
-    vertical: bool,
-}
-
-impl ScanAxis {
-    fn limit(self, img: &BinaryImage) -> isize {
-        (if self.vertical { img.height } else { img.width }) as isize
-    }
-
-    fn is_dark(self, img: &BinaryImage, pos: usize) -> bool {
-        if self.vertical {
-            img.is_dark(self.fixed, pos)
-        } else {
-            img.is_dark(pos, self.fixed)
-        }
-    }
 }
 
 struct Budget {
@@ -101,97 +83,113 @@ fn matches_ratio(runs: &[usize; 5]) -> bool {
     mid > 4 * total && mid < 8 * total
 }
 
+fn matches_diagonal_ratio(runs: &[usize; 5]) -> bool {
+    let total: usize = runs.iter().sum();
+    if total < 7 {
+        return false;
+    }
+    // Diagonal ratios allow 0.75-module variance like ZXing so rotated finders still pass.
+    for &idx in &[0usize, 1, 3, 4] {
+        let scaled = runs[idx] * 28;
+        if scaled <= total || scaled >= 7 * total {
+            return false;
+        }
+    }
+    let mid = runs[2] * 14;
+    mid > 3 * total && mid < 9 * total
+}
+
 fn centre_from_end(end: usize, runs: &[usize; 5]) -> f64 {
     end as f64 - (runs[4] + runs[3]) as f64 - runs[2] as f64 * 0.5
 }
 
-fn walk_run(
+#[allow(clippy::too_many_arguments)]
+fn walk_ray(
     img: &BinaryImage,
-    axis: ScanAxis,
-    mut pos: isize,
-    step: isize,
+    mut x: isize,
+    mut y: isize,
+    dx: isize,
+    dy: isize,
     want_dark: bool,
     max_len: usize,
     budget: &mut Budget,
-) -> Option<(usize, isize)> {
-    let limit = axis.limit(img);
+) -> Option<(usize, isize, isize)> {
+    let (w, h) = (img.width as isize, img.height as isize);
     let mut len = 0usize;
-    while pos >= 0 && pos < limit && len <= max_len {
+    while x >= 0 && x < w && y >= 0 && y < h && len <= max_len {
         if !budget.take() {
             return None;
         }
-        if axis.is_dark(img, pos as usize) != want_dark {
+        if img.is_dark(x as usize, y as usize) != want_dark {
             break;
         }
         len += 1;
-        pos += step;
+        x += dx;
+        y += dy;
     }
-    (len > 0 && len <= max_len).then_some((len, pos))
+    (len > 0 && len <= max_len).then_some((len, x, y))
 }
 
-fn cross_check(
+fn measure_runs(
     img: &BinaryImage,
-    axis: ScanAxis,
-    start: usize,
+    x: usize,
+    y: usize,
+    dx: isize,
+    dy: isize,
     max_center: usize,
-    orig_total: usize,
     budget: &mut Budget,
-) -> Option<(f64, usize)> {
-    let s = start as isize;
-    let (up_mid, p) = walk_run(img, axis, s, -1, true, max_center, budget)?;
-    let (r1, p) = walk_run(img, axis, p, -1, false, max_center, budget)?;
-    let (r0, _) = walk_run(img, axis, p, -1, true, max_center, budget)?;
-    let (dn_mid, q) = walk_run(img, axis, s + 1, 1, true, max_center, budget).unwrap_or((0, s + 1));
+) -> Option<([usize; 5], isize, isize)> {
+    let (sx, sy) = (x as isize, y as isize);
+    let (up_mid, px, py) = walk_ray(img, sx, sy, -dx, -dy, true, max_center, budget)?;
+    let (r1, px, py) = walk_ray(img, px, py, -dx, -dy, false, max_center, budget)?;
+    let (r0, _, _) = walk_ray(img, px, py, -dx, -dy, true, max_center, budget)?;
+    let (dn_mid, qx, qy) = walk_ray(img, sx + dx, sy + dy, dx, dy, true, max_center, budget)
+        .unwrap_or((0, sx + dx, sy + dy));
     let r2 = up_mid + dn_mid;
     if r2 > max_center * 2 {
         return None;
     }
-    let (r3, q) = walk_run(img, axis, q, 1, false, max_center, budget)?;
-    let (r4, end) = walk_run(img, axis, q, 1, true, max_center, budget)?;
-    let runs = [r0, r1, r2, r3, r4];
+    let (r3, qx, qy) = walk_ray(img, qx, qy, dx, dy, false, max_center, budget)?;
+    let (r4, ex, ey) = walk_ray(img, qx, qy, dx, dy, true, max_center, budget)?;
+    Some(([r0, r1, r2, r3, r4], ex, ey))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cross_check_axis(
+    img: &BinaryImage,
+    x: usize,
+    y: usize,
+    dx: isize,
+    dy: isize,
+    max_center: usize,
+    orig_total: usize,
+    budget: &mut Budget,
+) -> Option<(f64, usize)> {
+    let (runs, ex, ey) = measure_runs(img, x, y, dx, dy, max_center, budget)?;
     let total: usize = runs.iter().sum();
     if !matches_ratio(&runs) || 5 * total.abs_diff(orig_total) > 2 * orig_total {
         return None;
     }
-    Some((centre_from_end(end as usize, &runs), total))
+    let end = if dy != 0 { ey } else { ex } as usize;
+    Some((centre_from_end(end, &runs), total))
 }
 
-fn skip_when_capped(candidates: &[FinderCandidate], cx: f64, cy: f64, est_mod: f64) -> bool {
-    if candidates.len() < MAX_FINDER_CANDIDATES {
+fn cross_check_diag(
+    img: &BinaryImage,
+    cx: usize,
+    cy: usize,
+    dx: isize,
+    dy: isize,
+    hv_total: usize,
+    budget: &mut Budget,
+) -> bool {
+    let max_c = (hv_total / 2).max(3);
+    let Some((runs, _, _)) = measure_runs(img, cx, cy, dx, dy, max_c, budget) else {
         return false;
-    }
-    !candidates.iter().any(|c| {
-        let tol = (c.module_size.max(est_mod) * 2.0).max(2.0);
-        (cx - c.x).abs() <= tol && (cy - c.y).abs() <= tol
-    })
-}
-
-fn merge_or_push(candidates: &mut Vec<FinderCandidate>, cx: f64, cy: f64, mod_x: f64, mod_y: f64) {
-    let est_mod = 0.5 * (mod_x + mod_y);
-    for cand in candidates.iter_mut() {
-        let tol = cand.module_size.max(est_mod).max(1.0);
-        let mod_ok = (est_mod - cand.module_size).abs() <= tol * 0.5;
-        if (cx - cand.x).abs() <= tol && (cy - cand.y).abs() <= tol && mod_ok {
-            let n = cand.count as f64;
-            cand.x = (cand.x * n + cx) / (n + 1.0);
-            cand.y = (cand.y * n + cy) / (n + 1.0);
-            cand.mod_x = (cand.mod_x * n + mod_x) / (n + 1.0);
-            cand.mod_y = (cand.mod_y * n + mod_y) / (n + 1.0);
-            cand.module_size = 0.5 * (cand.mod_x + cand.mod_y);
-            cand.count += 1;
-            return;
-        }
-    }
-    if candidates.len() < MAX_FINDER_CANDIDATES {
-        candidates.push(FinderCandidate {
-            x: cx,
-            y: cy,
-            mod_x,
-            mod_y,
-            module_size: est_mod,
-            count: 1,
-        });
-    }
+    };
+    let total: usize = runs.iter().sum();
+    // Diagonal step count sits between 0.5x (45-degree turn) and 1.0x (upright) of H/V span.
+    matches_diagonal_ratio(&runs) && total * 5 >= hv_total * 2 && total * 2 <= hv_total * 3
 }
 
 fn refine_hit(
@@ -204,17 +202,16 @@ fn refine_hit(
     let h_total: usize = runs.iter().sum();
     let cx_int = to_index(cx_est, img.width)?;
     let max_c = runs[2].saturating_mul(2).max(2);
-    let v_axis = ScanAxis {
-        fixed: cx_int,
-        vertical: true,
-    };
-    let (cy, v_tot) = cross_check(img, v_axis, y, max_c, h_total, budget)?;
+    let (cy, v_tot) = cross_check_axis(img, cx_int, y, 0, 1, max_c, h_total, budget)?;
     let cy_int = to_index(cy, img.height)?;
-    let h_axis = ScanAxis {
-        fixed: cy_int,
-        vertical: false,
-    };
-    let (cx, h2_tot) = cross_check(img, h_axis, cx_int, max_c, v_tot, budget)?;
+    let (cx, h2_tot) = cross_check_axis(img, cx_int, cy_int, 1, 0, max_c, v_tot, budget)?;
+    let cx2_int = to_index(cx, img.width)?;
+    let hv_avg = (h2_tot + v_tot) / 2;
+    if !cross_check_diag(img, cx2_int, cy_int, 1, 1, hv_avg, budget)
+        || !cross_check_diag(img, cx2_int, cy_int, 1, -1, hv_avg, budget)
+    {
+        return None;
+    }
     Some((cx, cy, h2_tot as f64 / 7.0, v_tot as f64 / 7.0))
 }
 
@@ -223,16 +220,12 @@ fn check_hit(
     end_x: usize,
     y: usize,
     runs: &[usize; 5],
-    candidates: &mut Vec<FinderCandidate>,
+    store: &mut FinderStore,
     budget: &mut Budget,
 ) {
-    let h_total: usize = runs.iter().sum();
     let cx_est = centre_from_end(end_x, runs);
-    if skip_when_capped(candidates, cx_est, y as f64, h_total as f64 / 7.0) {
-        return;
-    }
     if let Some((cx, cy, mod_x, mod_y)) = refine_hit(img, cx_est, y, runs, budget) {
-        merge_or_push(candidates, cx, cy, mod_x, mod_y);
+        store.push(cx, cy, mod_x, mod_y, y);
     }
 }
 
@@ -243,12 +236,7 @@ fn finish_run(runs: &mut [usize; 5], len: usize, done: &mut usize, was_dark: boo
     was_dark && *done >= 5 && matches_ratio(runs)
 }
 
-fn scan_row(
-    img: &BinaryImage,
-    y: usize,
-    candidates: &mut Vec<FinderCandidate>,
-    budget: &mut Budget,
-) {
+fn scan_row(img: &BinaryImage, y: usize, store: &mut FinderStore, budget: &mut Budget) {
     let Some(row) = img.dark.get(y * img.width..(y + 1) * img.width) else {
         return;
     };
@@ -261,7 +249,7 @@ fn scan_row(
             continue;
         }
         if finish_run(&mut runs, cur_len, &mut done, cur_dark) {
-            check_hit(img, x, y, &runs, candidates, budget);
+            check_hit(img, x, y, &runs, store, budget);
             if budget.exhausted() {
                 return;
             }
@@ -269,27 +257,30 @@ fn scan_row(
         (cur_dark, cur_len) = (dark, 1);
     }
     if finish_run(&mut runs, cur_len, &mut done, cur_dark) {
-        check_hit(img, img.width, y, &runs, candidates, budget);
+        check_hit(img, img.width, y, &runs, store, budget);
     }
 }
 
 /// Scans `img` for finder patterns within the pixel budget and candidate cap.
 pub(crate) fn find_candidates(img: &BinaryImage) -> Vec<FinderCandidate> {
-    let mut candidates = Vec::new();
     if img.width < 7 || img.height < 7 {
-        return candidates;
+        return Vec::new();
     }
+    let mut store = FinderStore::new(img.width);
     let mut budget = Budget::new(img.width, img.height);
     for y in 0..img.height {
         if budget.exhausted() {
             break;
         }
-        scan_row(img, y, &mut candidates, &mut budget);
+        scan_row(img, y, &mut store, &mut budget);
+        if y % RETIRE_INTERVAL == RETIRE_INTERVAL - 1 {
+            store.retire_stale(y);
+        }
     }
     #[cfg(test)]
     {
         LAST_CROSS_CHECK_PIXELS.with(|c| c.set(budget.used));
         LAST_BUDGET_HIT.with(|c| c.set(budget.exhausted()));
     }
-    candidates
+    store.finish()
 }

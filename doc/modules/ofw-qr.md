@@ -126,17 +126,21 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 3. **Binarizing (`binarize.rs`).** An integer summed-area table (`u32`, max sum `528,768,000`)
    computes a local mean over half-width `(min(width, height) / 16).clamp(4, 120)`. A pixel is dark
    when `px < min(mean * 86 / 100, mean.saturating_sub(8))`. Flat frames produce zero dark pixels.
-4. **Finder search (`finder.rs`).** Every row scans for 1:1:3:1:1 runs spanning at least 7 pixels.
-   Hits run vertical then horizontal cross-checks under a per-frame budget of
-   `max(width * height * 2, 4,096)` pixels and merge into at most 32 candidates. Once 32 candidates
-   exist, distant hits skip cross-checks.
-5. **Triples and version (`triples.rs`).** The reader keeps the top 12 candidates seen at least
-   twice, then tests all triples among them (at most 220). It refuses module-size ratios above
-   `1.5`, leg ratios above `1.5`, `|cos(angle)| > 0.45`, cross-product area below `1e-6` and
-   dimension estimates outside `17.0..=185.0`. It orders top-left, top-right and bottom-left
-   corners, estimates projective module size along each leg and keeps the best 8 triples. Each
-   estimate snaps to `4v + 17` (`v` in `1..=40`). When the float estimate sits over `0.2` from an
-   integer, the reader also checks the neighbor version.
+4. **Finder search (`finder.rs`, `finder_store.rs`).** Every row scans for 1:1:3:1:1 runs spanning
+   at least 7 pixels. Hits cross-check vertically, horizontally and along both diagonals under a
+   per-frame budget of `max(width * height * 2, 4,096)` pixels. Active candidates merge inside an
+   x-bucketed band and retire once scan rows pass below each centre, keeping up to 256 strongest
+   candidates by replacing weaker entries once the store fills.
+5. **Triples and version (`triples.rs`).** The reader keeps the top 48 candidates seen at least
+   twice, breaking equal-strength ties by Chebyshev distance `max(x, y)` so top and bottom-left
+   corners stay grouped. It filters compatible pairs, tests triples and keeps the best 48
+   near-right triples. It refuses module-size ratios above `1.5`, leg ratios above `1.5`,
+   `|cos(angle)| > 0.45`, cross-product area below `1e-6` and dimension estimates outside
+   `17.0..=185.0`. It orders top-left, top-right and bottom-left corners and estimates projective
+   module size along each leg. Decoding tries at most 24 triples and removes a decoded triple's
+   three finders from the pool so consumed corners never block later codes. Each estimate snaps to
+   `4v + 17` (`v` in `1..=40`). When the float estimate sits over `0.2` from an integer, the
+   reader also checks the neighbor version.
 6. **Alignment and sampling (`align.rs`, `perspective.rs`, `mod.rs`).** For versions 2 through 40,
    the reader searches windows around the predicted bottom-right alignment at radii `3`, `7` and
    `14` modules, clamped to `4..=128` pixels. Alignment hits pass 1:1:1 bordered run checks, V/H
@@ -175,7 +179,7 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 | Scan working image | 1,920 side, 2,073,600 px | This cap bounds per-frame work, memory and `u32` integral sums. |
 | Binarize half-window | 4 to 120 pixels | This clamp adapts to lighting gradients without extreme window sizes. |
 | Finder cross-check budget | `max(2 * w * h, 4,096)` px | This budget stops striped hostile frames from consuming unbounded time. |
-| Finder, pool and triple caps | 32, 12 (`count >= 2`), 8 | These caps bound candidate storage, pairing (`<= 220` triples) and decode tries. |
+| Finder, pool and triple caps | 256, 48 (`count >= 2`), 48 / 24 | These caps bound candidate storage, triple pairing and per-frame decode attempts. |
 | Alignment search radius | 4 to 128 pixels | This clamp bounds local windows across three module multiples (`3`, `7`, `14`). |
 | `scan::MAX_CODES_PER_FRAME` | 4 payloads | This cap bounds distinct decoded payloads returned from one frame. |
 
@@ -226,8 +230,8 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   4K downsampling, flat and gradient binarizing and the cross-check budget on hostile striped
   frames. Integration suites test scales 1 through 8, 900-character UR codes, non-tight strides,
   1080p and 4K frames and version 40 at scale 2. They also test noise with pixel flips, low
-  contrast, gradients, 3x3 blur, rotations, mild keystone, mirroring, blank frames, 800-decoy
-  floods and the 4-payload cap.
+  contrast, gradients, 3x3 blur, rotations, mild keystone, mirroring, blank frames, decoy floods,
+  zero-heavy mask-0 look-alike payloads, multi-code horizontal rows and the 4-payload cap.
 - **End-to-end tests (`tests/end_to_end.rs`).** These tests encode 5,000-byte `ur:frost-envelope`
   (fragment cap 200) and `ur:crypto-psbt` (fragment cap 400) payloads as level-L QR animations with
   one `min_version`. They render each frame at scale 3 with deterministic noise, drop every fourth
