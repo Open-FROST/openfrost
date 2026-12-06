@@ -26,10 +26,10 @@ of plain strings through `ofw-secret` and parses responses strictly within limit
   `importdescriptors` call. Two `compile_fail` doctests on `Request` guard the missing `Clone` and
   `Debug` traits.
 - Before a byte reaches the stream, the request checks its method, path, host, plain headers and
-  authorization value. It refuses `CONNECT`, a `TRACE` with a body, and line breaks or control
-  bytes in headers. A horizontal tab is the one control byte allowed in a header value. It also
-  refuses fragments (`#`) in the path and userinfo (`@`) or path marks (`/`, `?`, `#`) in the
-  host. Client-owned headers (`Host`, `Content-Length`, `Connection`, `Transfer-Encoding` or
+  authorization value. It refuses `CONNECT`, a `TRACE` with a body or credentials, and line breaks
+  or control bytes in headers. A horizontal tab is the one control byte allowed in a header value.
+  It also refuses fragments (`#`) in the path and userinfo (`@`) or path marks (`/`, `?`, `#`) in
+  the host. Client-owned headers (`Host`, `Content-Length`, `Connection`, `Transfer-Encoding` or
   `Authorization`) placed in `Request::headers` fail the check.
 - `exchange` writes the start line and headers into a fixed-capacity `Secret` sized to the exact
   head length, and sends those bytes with `write_all`. Outside tests, only `Request::write_head`

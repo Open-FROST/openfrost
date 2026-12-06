@@ -1321,3 +1321,29 @@ fn basic_auth_accepts_a_split_bitcoin_core_cookie() {
         "sent request was {sent:?}"
     );
 }
+
+#[test]
+fn a_trace_request_with_credentials_is_refused() {
+    const ONE_MIB: usize = 1 << 20;
+
+    let mut trace_first = Request::new("TRACE", "example.com", "/");
+    trace_first
+        .basic_auth(b"Aladdin", b"open sesame")
+        .expect("the user holds no colon");
+
+    let mut changed_after = Request::new("POST", "example.com", "/");
+    changed_after
+        .basic_auth(b"Aladdin", b"open sesame")
+        .expect("the user holds no colon");
+    changed_after.method = "TRACE";
+
+    for request in [trace_first, changed_after] {
+        let mut stream = Canned::new(LENGTH, ONE_MIB);
+        let answer = exchange(&mut stream, &request, Limits::default());
+        assert!(
+            matches!(answer, Err(HttpError::InvalidRequest)),
+            "TRACE with credentials gave {answer:?}"
+        );
+        assert!(stream.written.is_empty(), "a refused request wrote bytes");
+    }
+}

@@ -30,7 +30,7 @@ const SEPARATOR: &[u8] = b":";
 /// method is refused.
 const CONNECT: &str = "CONNECT";
 
-/// A `TRACE` request must carry no body (RFC 9110 section 9.3.8).
+/// A `TRACE` request must carry no body and no credentials (RFC 9110 section 9.3.8).
 const TRACE: &str = "TRACE";
 
 /// These methods don't expect a request body, so an empty request leaves out `Content-Length`
@@ -223,7 +223,7 @@ impl Request {
             .is_none_or(|value| is_field_value(value.as_bytes()));
         is_token(self.method.as_bytes())
             && self.method != CONNECT
-            && (self.method != TRACE || self.body.is_empty())
+            && (self.method != TRACE || (self.body.is_empty() && self.authorization.is_none()))
             && path_is_valid
             && host_is_valid
             && auth_is_valid
