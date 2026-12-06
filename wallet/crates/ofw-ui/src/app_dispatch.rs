@@ -194,7 +194,7 @@ fn dispatch_with_origin(
     cx: &mut EventCx,
     ev: &Event,
 ) -> Handled {
-    if !cx.takes_keys(widget) {
+    if !cx.takes_keys(widget, snapshot) {
         return Handled::No;
     }
     let live = cx.id_map().resolve_live(widget.id());

@@ -1,6 +1,6 @@
 //! This module defines [`EventCx`], [`PointerCapture`] and pointer coordinate translation.
 
-use crate::access::{A11yEvent, A11yKey, Announcement, NodeId, NodeIdMap};
+use crate::access::{A11yEvent, A11yKey, A11ySnapshot, Announcement, NodeId, NodeIdMap, States};
 use crate::app_secure::TaggedEffect;
 use crate::event::{AppEffect, Cursor, Event, Handled, MenuSpec, MouseButton};
 use crate::focus::ModalReach;
@@ -134,9 +134,14 @@ impl<'a> EventCx<'a> {
         self.modal.as_ref().is_none_or(|m| m.routes_pointer(id))
     }
 
-    pub(crate) fn takes_keys(&self, widget: &dyn Widget) -> bool {
+    pub(crate) fn takes_keys(&self, widget: &dyn Widget, snapshot: &A11ySnapshot) -> bool {
         let id = self.id_map.resolve_live(widget.id());
-        self.modal.as_ref().is_none_or(|m| m.takes_keys(id))
+        if !self.modal.as_ref().is_none_or(|m| m.takes_keys(id)) {
+            return false;
+        }
+        snapshot.node(id).is_none_or(|node| {
+            !node.states.contains(States::DISABLED) && !node.states.contains(States::INACCESSIBLE)
+        })
     }
 
     fn push_effect(&mut self, effect: AppEffect) {

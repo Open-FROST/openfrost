@@ -92,7 +92,8 @@ and draw nothing.
   owns.
 - The focused widget receives keyboard, text, paste, menu-command, IME and window-focus events
   first, and unhandled events bubble up its ancestor chain. Each ancestor receives its own window
-  origin. `Escape` always runs
+  origin. Keyboard-routed events skip every widget whose published node is disabled or
+  inaccessible, across focus delivery, ancestor bubbling and the root fallback. `Escape` always runs
   deepest-first, so inner overlays close before outer dialogs. A widget therefore consumes
   `Escape` only to close an overlay it owns or while it holds focus.
 - While a node carries `States::MODAL`, keys reach only the widgets inside the modal. A widget is
@@ -335,10 +336,11 @@ the retained-mode core that owns the root widget, viewport size, display scale, 
 ## Tests
 
 - `theme.rs` verifies every documented relative luminance and all ten WCAG contrast ratios.
-- `tests/focus.rs` and `tests/focus_more.rs` cover `Tab` and `Shift+Tab` cycling, `Enter` and
-  `Space` press activation, innermost-first `Escape` handling across modals and overlays, keyboard
-  and accessibility menu origin translation, toolkit disabled gating, composite
-  `active_descendant`, modal focus restoration and pixel-exact focus rings including window edges.
+- `tests/focus.rs`, `tests/focus_more.rs` and `tests/keyboard_eligibility.rs` cover `Tab` and
+  `Shift+Tab` cycling, `Enter` and `Space` press activation, innermost-first `Escape` handling
+  across modals and overlays, keyboard and accessibility menu origin translation, toolkit disabled
+  and inaccessible gating on keyboard-routed events, composite `active_descendant`, modal focus
+  restoration and pixel-exact focus rings including window edges.
 - `tests/layout.rs` and `tests/layout_more.rs` cover `Row` and `Column` flex weights, padding,
   gaps, cross-axis alignment, pixel-snapped 2x boundaries and borders, resizing at 1x, 2x and 1.5x
   scales, viewport clamping, pointer coordinate translation, capture release, clipping, rounded
