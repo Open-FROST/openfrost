@@ -7,18 +7,20 @@ use crate::access::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap, Role, States,
 };
 use crate::access_relations::{ancestors, eligible_active, is_descendant_or_owned, owned_subtree};
-use crate::app_secure::seal_secure_fields;
+use crate::app_secure::{seal_secure_fields, secure_widgets};
 use crate::focus::modal_scope;
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
 
+/// `build_raw_snapshot` builds the next snapshot without focus. It also returns the raw ids of
+/// the widgets that published a secure field or a node the seal removed.
 pub(crate) fn build_raw_snapshot(
     root: &dyn Widget,
     id_map: &mut NodeIdMap,
     title: &str,
     size: Size,
     revision: u64,
-) -> A11ySnapshot {
+) -> (A11ySnapshot, BTreeSet<NodeId>) {
     let mut builder = A11yBuilder::new(id_map);
     let _ = root.build_a11y(&mut builder);
     let mut nodes = builder.finish();
@@ -26,23 +28,25 @@ pub(crate) fn build_raw_snapshot(
         node.relations.remap(|id| id_map.resolve_live(id));
     }
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
-    normalize_snapshot_nodes(&mut nodes);
-    A11ySnapshot {
+    let secure_nodes = normalize_snapshot_nodes(&mut nodes);
+    let snapshot = A11ySnapshot {
         revision,
         root: root_id,
         nodes,
         focus: None,
         active_descendant: None,
         events: Vec::new(),
-    }
+    };
+    (snapshot, secure_widgets(root, id_map, &secure_nodes))
 }
 
-fn normalize_snapshot_nodes(nodes: &mut Vec<A11yNode>) {
+fn normalize_snapshot_nodes(nodes: &mut Vec<A11yNode>) -> BTreeSet<NodeId> {
     prune_relations(nodes);
-    seal_secure_fields(nodes);
+    let secure_nodes = seal_secure_fields(nodes);
     expose_focus_actions(nodes);
     apply_modal_isolation(nodes);
     strip_blocked_actions(nodes);
+    secure_nodes
 }
 
 fn ensure_window_root(

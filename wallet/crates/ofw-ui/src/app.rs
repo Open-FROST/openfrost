@@ -8,6 +8,8 @@ mod publish;
 #[path = "app_state.rs"]
 mod state;
 
+use std::collections::BTreeSet;
+
 use ofw_font::GlyphCache;
 use ofw_raster::Canvas;
 
@@ -45,6 +47,9 @@ pub struct App {
     focus: FocusManager,
     id_map: NodeIdMap,
     snapshot: A11ySnapshot,
+    /// This set holds the raw ids of the widgets that the latest build found secure. It goes with
+    /// `snapshot`, so the clipboard guard and the keyboard gate read the same publish.
+    secure_widgets: BTreeSet<NodeId>,
     pointer_capture: Option<PointerCapture>,
     held_buttons: Vec<MouseButton>,
     cursor: Cursor,
@@ -63,7 +68,7 @@ impl App {
     pub fn with_id_map(mut root: Box<dyn Widget>, theme: Theme, mut id_map: NodeIdMap) -> App {
         let size = Size::new(DEFAULT_WIDTH, DEFAULT_HEIGHT);
         let fonts = Fonts::bundled();
-        let (focus, snapshot) =
+        let (focus, snapshot, secure_widgets) =
             initial_focus_and_snapshot(root.as_mut(), &theme, &fonts, &mut id_map, size);
         App {
             root,
@@ -77,6 +82,7 @@ impl App {
             focus,
             id_map,
             snapshot,
+            secure_widgets,
             pointer_capture: None,
             held_buttons: Vec::new(),
             cursor: Cursor::Default,

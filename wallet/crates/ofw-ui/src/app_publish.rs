@@ -1,6 +1,8 @@
 //! This module publishes accessibility snapshots for [`App`]: it builds the next tree, applies
 //! focus, cleans the explicit events and diffs the result against the published snapshot.
 
+use std::collections::BTreeSet;
+
 use super::{App, DEFAULT_TITLE, INITIAL_REVISION};
 use crate::access::{A11yAction, A11yEvent, A11yResult, A11ySnapshot, NodeId, NodeIdMap};
 use crate::access_diff::{diff_snapshots, DiffResult};
@@ -9,7 +11,7 @@ use crate::app_queues::{
     drain_widget_queues, push_redraw, reserve_widget_ids, translate_menu_effects,
 };
 use crate::app_secure::{
-    filter_clipboard_effects, is_secure_focus, scrub_text_events, TaggedEffect,
+    filter_clipboard_effects, is_secure_focus, scrub_text_events, SecureView, TaggedEffect,
 };
 use crate::event::{AppEffect, Event};
 use crate::focus::{collect_focus_order, FocusManager};
@@ -38,7 +40,7 @@ impl App {
         mut out: EventOutcome,
         prev_focus: Option<NodeId>,
     ) -> Vec<AppEffect> {
-        let before = self.snapshot.clone();
+        let before = self.secure_view();
         let focus_request = self.drain_event_queues(&mut out);
         let prev_cursor = self.cursor;
         let widget_cursor = self.take_widget_cursor(&mut out.effects);
@@ -52,13 +54,17 @@ impl App {
             started_capture,
             prev_focus: Some(prev_focus),
         });
-        let mut effects =
-            filter_clipboard_effects(out.effects, &self.id_map, &before, &self.snapshot);
+        let mut effects = self.filter_effects(out.effects, &before);
         if changed {
             push_redraw(&mut effects);
         }
         self.resolve_event_cursor(ev, prev_cursor, widget_cursor, &mut effects);
         effects
+    }
+
+    /// `filter_effects` filters `tagged` against `before` and the snapshot just published.
+    fn filter_effects(&self, tagged: Vec<TaggedEffect>, before: &SecureView) -> Vec<AppEffect> {
+        filter_clipboard_effects(tagged, &self.id_map, before, &self.secure_view())
     }
 
     /// `drain_event_queues` moves the widget queues into `out` and returns the focus request,
@@ -67,7 +73,6 @@ impl App {
         let mut widget_focus = None;
         drain_widget_queues(
             self.root.as_mut(),
-            &self.id_map,
             &mut out.effects,
             &mut out.a11y_events,
             &mut widget_focus,
@@ -76,7 +81,7 @@ impl App {
     }
 
     pub(super) fn sync_tree(&mut self) -> Vec<AppEffect> {
-        let before = self.snapshot.clone();
+        let before = self.secure_view();
         let prev_focus = self.focus.current();
         reserve_widget_ids(self.root.as_ref(), &mut self.id_map);
         self.settle_capture();
@@ -89,7 +94,7 @@ impl App {
             prev_focus: Some(prev_focus),
             ..Change::default()
         });
-        let mut effects = filter_clipboard_effects(tagged, &self.id_map, &before, &self.snapshot);
+        let mut effects = self.filter_effects(tagged, &before);
         self.flush_cursor_reset(&mut effects);
         push_redraw(&mut effects);
         effects
@@ -110,7 +115,7 @@ impl App {
         result: A11yResult,
         origin: Point,
     ) -> (A11yResult, Vec<AppEffect>) {
-        let before = self.snapshot.clone();
+        let before = self.secure_view();
         let prev_focus = self.focus.current();
         let (tagged, explicit, mut focus_request) = self.drain_action_queues(origin);
         self.layout_tree();
@@ -125,7 +130,7 @@ impl App {
             ..Change::default()
         };
         let changed = self.apply_focus_and_publish(next, &order, change);
-        let mut effects = filter_clipboard_effects(tagged, &self.id_map, &before, &self.snapshot);
+        let mut effects = self.filter_effects(tagged, &before);
         self.flush_cursor_reset(&mut effects);
         if outcome != A11yResult::Unsupported || changed {
             push_redraw(&mut effects);
@@ -149,7 +154,6 @@ impl App {
         let mut focus_request = None;
         drain_widget_queues(
             self.root.as_mut(),
-            &self.id_map,
             &mut effects,
             &mut a11y_events,
             &mut focus_request,
@@ -194,15 +198,18 @@ impl App {
         self.apply_focus_and_publish(next, &order, change)
     }
 
+    /// `build_raw_next` builds the next snapshot and records the widgets that build found secure.
     fn build_raw_next(&mut self) -> A11ySnapshot {
         let revision = self.snapshot.revision.saturating_add(1);
-        build_raw_snapshot(
+        let (next, secure_widgets) = build_raw_snapshot(
             self.root.as_ref(),
             &mut self.id_map,
             &self.title,
             self.size,
             revision,
-        )
+        );
+        self.secure_widgets = secure_widgets;
+        next
     }
 
     fn apply_focus_and_publish(
@@ -268,14 +275,15 @@ pub(super) fn initial_focus_and_snapshot(
     fonts: &Fonts,
     id_map: &mut NodeIdMap,
     size: Size,
-) -> (FocusManager, A11ySnapshot) {
+) -> (FocusManager, A11ySnapshot, BTreeSet<NodeId>) {
     reserve_widget_ids(root, id_map);
     let mut layout_cx = LayoutCx::new(theme, fonts, DEFAULT_SCALE);
     let _ = root.layout(&mut layout_cx, size);
-    let mut snapshot = build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION);
+    let (mut snapshot, secure_widgets) =
+        build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION);
     let mut focus = FocusManager::new();
     let order = collect_focus_order(root, Some(&snapshot), id_map);
     let _ = focus.reconcile(&order);
     apply_focus_to_snapshot(&mut snapshot, focus.current());
-    (focus, snapshot)
+    (focus, snapshot, secure_widgets)
 }

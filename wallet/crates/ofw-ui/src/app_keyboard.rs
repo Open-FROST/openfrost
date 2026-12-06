@@ -106,8 +106,7 @@ fn dispatch_focused(
     if owns_focus_stop(widget, target, cx) {
         return dispatch_focused_target(widget, target, snapshot, cx, ev);
     }
-    let live = cx.id_map().resolve_live(widget.id());
-    let outcome = cx.within(live, |cx| {
+    let outcome = cx.within(widget.id(), |cx| {
         dispatch_focused_children(widget, target, snapshot, cx, ev)
     });
     match outcome {
@@ -147,7 +146,7 @@ fn dispatch_with_origin(
     let origin = snapshot
         .node(live)
         .map_or(cx.origin(), |node| node.bounds.origin());
-    cx.with_widget_origin(live, origin, |cx| widget.event(cx, ev))
+    cx.with_widget_origin(widget.id(), origin, |cx| widget.event(cx, ev))
 }
 
 fn from_handled(handled: Handled) -> Dispatch {
@@ -169,8 +168,7 @@ fn dispatch_innermost(
     if !cx.routes_pointer(widget) {
         return Handled::No;
     }
-    let live = cx.id_map().resolve_live(widget.id());
-    let inner = cx.within(live, |cx| {
+    let inner = cx.within(widget.id(), |cx| {
         widget
             .children_mut()
             .into_iter()
@@ -194,8 +192,7 @@ pub(crate) fn dispatch_targeted(
     if publishes_target(widget, target, cx) {
         return Some(dispatch_with_origin(widget, snapshot, cx, ev));
     }
-    let live = cx.id_map().resolve_live(widget.id());
-    cx.within(live, |cx| {
+    cx.within(widget.id(), |cx| {
         widget
             .children_mut()
             .into_iter()

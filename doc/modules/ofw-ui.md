@@ -216,10 +216,11 @@ of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
   `A11ySnapshot::validate` checks only that a secure field has no `value`, `text`, children,
   `owns` or `active_descendant`. `App` also drops every `AppEffect::Clipboard` produced during an
   event or update when a `SecureTextField` held focus at the start or the end. It drops the write
-  too when a widget on the emitter chain publishes a `SecureTextField`. Every dispatch path tags an
-  effect with the chain of widgets from the root to the emitter. `App` checks each widget on the
-  chain under its raw id and its live alias. A secure widget that the same update retires and
-  aliases therefore still blocks the write.
+  too when a widget on the emitter chain was secure before the event or is secure after it. Every
+  dispatch path tags an effect with the raw ids of the widgets from the root to the emitter. A
+  widget is secure in a snapshot when its own id or a focus stop names a `SecureTextField` or a
+  node the seal removed. Each publish records its secure widgets by raw id, so no alias hides an
+  emitter, not even one retired during the same update.
 - **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus
   each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
   nodes and on nodes outside an open modal, blocks
@@ -382,8 +383,8 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   `tests/clipboard_alias.rs` and `tests/clipboard_emitters.rs` cover queued `Paste` and
   `ImeReplace` scrubbing when a field turns secure, `MenuCommand` bubbling from the focused widget
   to its ancestors, targeted non-bubbling delivery through `App::deliver_to`, and event-time
-  `AppEffect::Clipboard` filtering on secure fields. The filter covers aliased secure fields and
-  widgets below a secure field.
+  `AppEffect::Clipboard` filtering on secure fields. The filter covers aliased secure fields,
+  widgets below a secure field and secure focus stops.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs` and `tests/cursor_reset.rs` cover how a capture ends, at the release

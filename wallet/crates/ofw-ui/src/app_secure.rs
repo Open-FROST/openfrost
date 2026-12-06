@@ -6,10 +6,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::access::{A11yEvent, A11yNode, A11ySnapshot, NodeId, NodeIdMap, Role};
 use crate::access_relations::owned_subtree;
 use crate::event::{AppEffect, Event, Key};
+use crate::widget::Widget;
 
+/// `TaggedEffect` carries an effect with its emitter chain: the raw ids of the widgets from the
+/// root to the widget that queued it.
 pub(crate) struct TaggedEffect {
     pub(crate) stack: Vec<NodeId>,
     pub(crate) effect: AppEffect,
+}
+
+/// `SecureView` records what one published snapshot says about secure input. `focus` tells
+/// whether a secure field held focus. `widgets` holds the raw ids of the widgets that published
+/// a secure field or a node the seal removed, under their own id or one of their focus stops.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SecureView {
+    pub(crate) focus: bool,
+    pub(crate) widgets: BTreeSet<NodeId>,
 }
 
 pub(crate) fn is_secure_node(snapshot: &A11ySnapshot, id: NodeId) -> bool {
@@ -52,53 +64,30 @@ pub(crate) fn is_secure_focus(snapshot: &A11ySnapshot) -> bool {
         .is_some_and(|id| is_secure_node(snapshot, id))
 }
 
-/// `filter_clipboard_effects` drops every clipboard write produced during an event when a secure
-/// field held focus at the start or the end of that event, or when an emitting widget is secure,
-/// and resolves `ShowMenu` openers against `id_map`.
+/// `filter_clipboard_effects` drops every clipboard write produced during an event or update when
+/// a secure field held focus at its start or its end, or when a widget on the emitter chain was
+/// secure in either snapshot. It then resolves `ShowMenu` openers against `id_map`.
 pub(crate) fn filter_clipboard_effects(
     tagged: Vec<TaggedEffect>,
     id_map: &NodeIdMap,
-    before: &A11ySnapshot,
-    after: &A11ySnapshot,
+    before: &SecureView,
+    after: &SecureView,
 ) -> Vec<AppEffect> {
-    let sec_focus = is_secure_focus(before) || is_secure_focus(after);
     tagged
         .into_iter()
-        .filter(|item| allows_effect(item, sec_focus, id_map, before, after))
+        .filter(|item| allows_effect(item, before, after))
         .map(|item| resolve_effect_opener(item.effect, id_map))
         .collect()
 }
 
-fn allows_effect(
-    item: &TaggedEffect,
-    sec_focus: bool,
-    id_map: &NodeIdMap,
-    before: &A11ySnapshot,
-    after: &A11ySnapshot,
-) -> bool {
-    match item.effect {
-        AppEffect::Clipboard(_) => {
-            !sec_focus
-                && !item
-                    .stack
-                    .iter()
-                    .any(|&id| was_or_is_secure(id, id_map, before, after))
-        }
-        _ => true,
+/// `allows_effect` checks the chain by raw widget id. Each publish records its secure widgets by
+/// raw id, so no alias, even one retired during the update, hides a secure emitter.
+fn allows_effect(item: &TaggedEffect, before: &SecureView, after: &SecureView) -> bool {
+    if !matches!(item.effect, AppEffect::Clipboard(_)) {
+        return true;
     }
-}
-
-/// `was_or_is_secure` checks a stack id under every name it carries. The update that produced the
-/// effect may retire the id and publish its widget under an alias, so `before` holds the raw id
-/// while `after` holds the alias.
-fn was_or_is_secure(
-    id: NodeId,
-    id_map: &NodeIdMap,
-    before: &A11ySnapshot,
-    after: &A11ySnapshot,
-) -> bool {
-    let live = id_map.resolve_live(id);
-    is_secure_node(before, id) || is_secure_node(before, live) || is_secure_node(after, live)
+    let secure = |id: &NodeId| before.widgets.contains(id) || after.widgets.contains(id);
+    !before.focus && !after.focus && !item.stack.iter().any(secure)
 }
 
 fn resolve_effect_opener(mut effect: AppEffect, id_map: &NodeIdMap) -> AppEffect {
@@ -114,19 +103,57 @@ fn resolve_effect_opener(mut effect: AppEffect, id_map: &NodeIdMap) -> AppEffect
 /// `seal_secure_fields` publishes every secure text field as a leaf without value or text. A
 /// widget could put the typed text into another node's name or text, so the nodes below the field
 /// and the nodes it owns leave the tree with every link to them. The field keeps its other
-/// relations, such as a visible label.
-pub(crate) fn seal_secure_fields(nodes: &mut Vec<A11yNode>) {
-    let sealed = sealed_nodes(nodes);
-    nodes.retain(|n| !sealed.contains(&n.id));
+/// relations, such as a visible label. It returns the ids of the secure fields and of the nodes
+/// it removed.
+pub(crate) fn seal_secure_fields(nodes: &mut Vec<A11yNode>) -> BTreeSet<NodeId> {
+    let mut secure = sealed_nodes(nodes);
+    nodes.retain(|n| !secure.contains(&n.id));
     for node in nodes.iter_mut() {
-        node.children.retain(|id| !sealed.contains(id));
-        node.relations.retain(|id| !sealed.contains(&id));
+        node.children.retain(|id| !secure.contains(id));
+        node.relations.retain(|id| !secure.contains(&id));
         if node.role == Role::SecureTextField {
             node.value = None;
             node.text = None;
             node.relations.owns.clear();
             node.relations.active_descendant = None;
         }
+    }
+    let fields = nodes.iter().filter(|n| n.role == Role::SecureTextField);
+    secure.extend(fields.map(|n| n.id));
+    secure
+}
+
+/// `secure_widgets` lists the raw ids of the widgets that published one of `secure_nodes`, under
+/// their own id or one of their focus stops. `id_map` must hold the ids of the build that
+/// produced `secure_nodes`.
+pub(crate) fn secure_widgets(
+    root: &dyn Widget,
+    id_map: &NodeIdMap,
+    secure_nodes: &BTreeSet<NodeId>,
+) -> BTreeSet<NodeId> {
+    let mut widgets = BTreeSet::new();
+    if !secure_nodes.is_empty() {
+        collect_secure_widgets(root, id_map, secure_nodes, &mut widgets);
+    }
+    widgets
+}
+
+fn collect_secure_widgets(
+    widget: &dyn Widget,
+    id_map: &NodeIdMap,
+    secure_nodes: &BTreeSet<NodeId>,
+    widgets: &mut BTreeSet<NodeId>,
+) {
+    let mut published = widget.focus_stops();
+    published.push(widget.id());
+    if published
+        .iter()
+        .any(|&id| secure_nodes.contains(&id_map.resolve_live(id)))
+    {
+        widgets.insert(widget.id());
+    }
+    for child in widget.children() {
+        collect_secure_widgets(child, id_map, secure_nodes, widgets);
     }
 }
 

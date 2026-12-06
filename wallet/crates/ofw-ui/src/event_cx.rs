@@ -221,32 +221,30 @@ impl<'a> EventCx<'a> {
         if !self.routes_pointer(child) {
             return Handled::No;
         }
-        let live = self.id_map.resolve_live(child.id());
         let next_origin = self.origin.offset(rect.x, rect.y);
         let local = translate_event(ev, rect.origin());
-        self.with_widget_origin(live, next_origin, |cx| child.event(cx, &local))
+        self.with_widget_origin(child.id(), next_origin, |cx| child.event(cx, &local))
     }
 
-    /// `within` runs `f` with `live_id` on the emitter chain and the origin unchanged. A walk that
-    /// passes through a widget on the way to its target thus tags the target's effects with it.
-    pub(crate) fn within<R>(
-        &mut self,
-        live_id: NodeId,
-        f: impl FnOnce(&mut EventCx<'_>) -> R,
-    ) -> R {
+    /// `within` runs `f` with the widget `raw_id` on the emitter chain and the origin unchanged. A
+    /// walk that passes through a widget on the way to its target thus tags the target's effects
+    /// with it.
+    pub(crate) fn within<R>(&mut self, raw_id: NodeId, f: impl FnOnce(&mut EventCx<'_>) -> R) -> R {
         let origin = self.origin;
-        self.with_widget_origin(live_id, origin, f)
+        self.with_widget_origin(raw_id, origin, f)
     }
 
+    /// `with_widget_origin` runs `f` for the widget `raw_id` at `origin`. The emitter chain holds
+    /// raw widget ids, so the clipboard guard matches them against each publish's secure widgets.
     pub(crate) fn with_widget_origin<R>(
         &mut self,
-        live_id: NodeId,
+        raw_id: NodeId,
         origin: Point,
         f: impl FnOnce(&mut EventCx<'_>) -> R,
     ) -> R {
         let saved = self.origin;
         self.origin = origin;
-        self.widget_stack.push(live_id);
+        self.widget_stack.push(raw_id);
         let out = f(self);
         let _ = self.widget_stack.pop();
         self.origin = saved;

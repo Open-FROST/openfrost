@@ -5,6 +5,7 @@ use super::publish::Change;
 use super::App;
 use crate::access::{A11yKey, NodeId, NodeIdMap};
 use crate::app_queues::push_redraw;
+use crate::app_secure::{is_secure_focus, SecureView};
 use crate::event::AppEffect;
 use crate::focus::collect_focus_order;
 use crate::geometry::Size;
@@ -20,6 +21,14 @@ impl App {
         self.held_buttons.clear();
         self.layout_tree();
         self.publish_a11y(Vec::new());
+    }
+
+    /// `secure_view` records what the published snapshot says about secure input.
+    pub(super) fn secure_view(&self) -> SecureView {
+        SecureView {
+            focus: is_secure_focus(&self.snapshot),
+            widgets: self.secure_widgets.clone(),
+        }
     }
 
     /// `focus` returns the currently focused [`NodeId`], if any.

@@ -18,29 +18,26 @@ pub(crate) fn reserve_widget_ids(widget: &dyn Widget, id_map: &mut NodeIdMap) {
 
 pub(crate) fn drain_widget_queues(
     widget: &mut dyn Widget,
-    id_map: &NodeIdMap,
     effects: &mut Vec<TaggedEffect>,
     events: &mut Vec<A11yEvent>,
     focus_request: &mut Option<Option<NodeId>>,
 ) {
     let mut stack = Vec::new();
-    drain_walk(widget, id_map, &mut stack, effects, events, focus_request);
+    drain_walk(widget, &mut stack, effects, events, focus_request);
 }
 
 fn drain_walk(
     widget: &mut dyn Widget,
-    id_map: &NodeIdMap,
     stack: &mut Vec<NodeId>,
     effects: &mut Vec<TaggedEffect>,
     events: &mut Vec<A11yEvent>,
     focus_request: &mut Option<Option<NodeId>>,
 ) {
-    let live = id_map.resolve_live(widget.id());
-    stack.push(live);
+    stack.push(widget.id());
     for effect in widget.take_effects() {
         effects.push(TaggedEffect {
             stack: stack.clone(),
-            effect: stamp_menu_opener(effect, live),
+            effect: stamp_menu_opener(effect, widget.id()),
         });
     }
     events.extend(widget.take_a11y_events());
@@ -48,14 +45,16 @@ fn drain_walk(
         *focus_request = Some(req);
     }
     for child in widget.children_mut() {
-        drain_walk(child, id_map, stack, effects, events, focus_request);
+        drain_walk(child, stack, effects, events, focus_request);
     }
     let _ = stack.pop();
 }
 
-fn stamp_menu_opener(mut effect: AppEffect, live: NodeId) -> AppEffect {
+/// `stamp_menu_opener` names the widget `raw` as a menu's opener. The clipboard filter later
+/// resolves the opener to the id its node carries in the published snapshot.
+fn stamp_menu_opener(mut effect: AppEffect, raw: NodeId) -> AppEffect {
     if let AppEffect::ShowMenu { opener, .. } = &mut effect {
-        let _ = opener.get_or_insert(live);
+        let _ = opener.get_or_insert(raw);
     }
     effect
 }

@@ -59,8 +59,7 @@ fn is_focus_routed(ev: &Event) -> bool {
 
 fn dispatch_pointer(root: &mut dyn Widget, cx: &mut EventCx, ev: &Event) -> Handled {
     if cx.routes_pointer(root) {
-        let live = cx.id_map().resolve_live(root.id());
-        cx.with_widget_origin(live, cx.origin(), |cx| root.event(cx, ev))
+        cx.with_widget_origin(root.id(), cx.origin(), |cx| root.event(cx, ev))
     } else {
         Handled::No
     }
@@ -99,8 +98,7 @@ fn dispatch_captured(
     if cx.id_map().resolve_live(widget.id()) == target {
         return Some(cx.dispatch_child(rect, widget, ev));
     }
-    let live = cx.id_map().resolve_live(widget.id());
-    cx.within(live, |cx| {
+    cx.within(widget.id(), |cx| {
         widget
             .children_mut()
             .into_iter()

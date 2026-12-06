@@ -45,10 +45,23 @@ impl Part {
         }
     }
 
+    fn with_stop(self, stop: NodeId, role: Role) -> Part {
+        Part {
+            stop: Some((stop, role)),
+            ..self
+        }
+    }
+
     fn with_child(mut self, child: Part) -> Part {
         self.children.push(child);
         self
     }
+}
+
+fn queue_secret(queued: &Shared<Vec<AppEffect>>) {
+    queued
+        .borrow_mut()
+        .push(AppEffect::Clipboard(SECRET.into()));
 }
 
 fn is_field(role: Role) -> bool {
@@ -147,4 +160,82 @@ fn escape_walk_from_a_sealed_child_cannot_write_the_clipboard() {
 
     let fx = app.handle(escape());
     assert!(!writes_clipboard(&fx));
+}
+
+/// `stop_widget` builds C1's widget: a plain group node holding one secure focus stop.
+fn stop_widget() -> (Part, NodeId) {
+    let stop = NodeId::next();
+    let group = Part::new(Role::Group)
+        .with_stop(stop, Role::SecureTextField)
+        .leaking();
+    (group, stop)
+}
+
+#[test]
+fn secure_focus_stop_under_a_plain_node_cannot_write_through_deliver_to() {
+    let plain = Part::new(Role::TextField);
+    let (group, stop) = stop_widget();
+    let plain_id = plain.id;
+    let mut app = focused_app(vec![plain, group], plain_id);
+
+    let (handled, fx) = app.deliver_to(stop, Event::MenuCommand(1));
+    assert_eq!(handled, Handled::Yes);
+    assert!(!writes_clipboard(&fx));
+}
+
+#[test]
+fn secure_focus_stop_under_a_plain_node_cannot_write_from_its_queue() {
+    let plain = Part::new(Role::TextField);
+    let (group, _) = stop_widget();
+    let queued = group.queued.clone();
+    let plain_id = plain.id;
+    let mut app = focused_app(vec![plain, group], plain_id);
+
+    queue_secret(&queued);
+    let fx = app.update_root(|_, _| ());
+    assert!(!writes_clipboard(&fx));
+}
+
+#[test]
+fn aliased_secure_field_whose_alias_retires_in_the_update_cannot_write() {
+    let plain = Part::new(Role::TextField);
+    let secure = Part::new(Role::SecureTextField);
+    let (plain_id, raw, role, queued) = (
+        plain.id,
+        secure.id,
+        secure.role.clone(),
+        secure.queued.clone(),
+    );
+    let mut app = focused_app(vec![plain, secure], plain_id);
+    let _ = app.update_root(|_, id_map| assert!(id_map.retire(raw)));
+    let alias = app
+        .a11y_snapshot()
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::SecureTextField)
+        .map(|n| n.id)
+        .expect("the secure field returns under an alias");
+    assert_ne!(alias, raw);
+
+    let fx = app.update_root(|_, id_map| {
+        assert!(id_map.retire(alias));
+        *role.borrow_mut() = Role::TextField;
+        queue_secret(&queued);
+    });
+    assert!(!writes_clipboard(&fx));
+}
+
+#[test]
+fn plain_widget_beside_a_secure_field_still_writes() {
+    let plain = Part::new(Role::TextField).leaking();
+    let secure = Part::new(Role::SecureTextField);
+    let (plain_id, queued) = (plain.id, plain.queued.clone());
+    let mut app = focused_app(vec![plain, secure], plain_id);
+
+    queue_secret(&queued);
+    assert!(writes_clipboard(&app.update_root(|_, _| ())));
+    let (handled, fx) = app.deliver_to(plain_id, Event::MenuCommand(1));
+    assert_eq!(handled, Handled::Yes);
+    assert!(writes_clipboard(&fx));
+    assert!(writes_clipboard(&app.handle(Event::Paste("x".into()))));
 }
