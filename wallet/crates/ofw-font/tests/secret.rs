@@ -302,16 +302,19 @@ fn secret_text_errors_explain_themselves_without_leaking_input() {
     assert!(!outside.contains('\x1f'));
 }
 
-/// These identifiers name the plain path's text helpers, unwiped heap containers, allocating
-/// helpers or printing macros. `Box` and `clone` stay off the list because `secret.rs` uses
-/// `Box<[Glyph]>` for the public cache and `font.clone()` for the public font.
-const UNWIPED: [&str; 36] = [
+/// These identifiers name plain text helpers, unwiped containers, allocating helpers and
+/// formatting, printing or panicking macros. `Box` and `clone` stay off the list because
+/// `secret.rs` uses `Box<[Glyph]>` for the public cache and `font.clone()` for the public font.
+const UNWIPED: [&str; 44] = [
     "ellipsize",
     "wrap",
     "display_safe",
     "layout_line",
     "String",
     "format",
+    "format_args",
+    "write",
+    "writeln",
     "to_string",
     "to_string_lossy",
     "to_owned",
@@ -342,6 +345,11 @@ const UNWIPED: [&str; 36] = [
     "print",
     "eprint",
     "dbg",
+    "panic",
+    "assert",
+    "assert_eq",
+    "assert_ne",
+    "debug_assert",
 ];
 
 /// The secret path must never reach the plain path's text helpers or unwiped containers. The scan
@@ -383,28 +391,64 @@ fn the_secret_path_never_builds_a_mask_from_its_text() {
     assert!(names(source, "draw_printable_ascii"));
 }
 
+/// Each pair holds Rust source that exposes the named identifier outside comments and literals.
+const FOUND_IN_CODE: &[(&str, &str)] = &[
+    ("wrap (x)", "wrap"),
+    ("let v = Vec::<u8>::new();", "Vec"),
+    ("format!(\"{x}\")", "format"),
+    ("/* ok */ Vec::new()", "Vec"),
+    ("Vec::new() // ok", "Vec"),
+    ("let c = '\"'; let v = Vec::new();", "Vec"),
+    ("fn f<'a>(_: &'a Vec<u8>) {}", "Vec"),
+    ("// ok\r\nlet v = Vec::new();\r\n", "Vec"),
+    ("// ok\rlet v = Vec::new();\r", "Vec"),
+    (
+        "discard!('r\"\\\"\");\nlet _copy = text.as_bytes().to_vec();\ndiscard!('\"');",
+        "to_vec",
+    ),
+    ("let _ = stringify!(r#r#\"\"); let v = Vec::new();", "Vec"),
+    ("discard!('r#r#\"\"); let v = Vec::new();", "Vec"),
+    (
+        "discard!(0r\"\\\"\");\nlet _copy = text.as_bytes().to_vec();\ndiscard!('\"');",
+        "to_vec",
+    ),
+    ("let v = r#Vec::new();", "Vec"),
+    ("let _ = stringify!(br#Vec);", "Vec"),
+];
+
+/// Each pair holds Rust source where the named identifier appears only inside another identifier,
+/// a comment, a lifetime or a literal.
+const ABSENT_FROM_CODE: &[(&str, &str)] = &[
+    ("let Vec\u{301} = 1;", "Vec"),
+    ("x.unwrap()", "wrap"),
+    ("StringBuilder::new()", "String"),
+    ("path.to_string_lossy()", "to_string"),
+    ("/// See layout_line.\nlet a = 1;", "layout_line"),
+    ("let a = 1; // Vec", "Vec"),
+    ("/* Vec */ let a = 1;", "Vec"),
+    ("/* outer /* inner */ Vec */ let a = 1;", "Vec"),
+    ("let s = \"Vec\";", "Vec"),
+    ("let s = \"\\\"Vec\\\"\";", "Vec"),
+    ("let s = r#\"Vec \"String\"\"#;", "Vec"),
+    ("let s = br#\"Vec\"#;", "Vec"),
+    ("let s = cr#\"Vec\"#;", "Vec"),
+    ("let s = b\"Vec\";", "Vec"),
+    ("let s = c\"Vec\";", "Vec"),
+    ("let c = 'x';", "x"),
+    ("let c = b'x';", "x"),
+    ("fn f<'Vec>(_: &'Vec u8) {}", "Vec"),
+    ("// Vec\r\nlet a = 1;\r\n", "Vec"),
+    ("// Vec\rlet a = 1;\r", "Vec"),
+];
+
 #[test]
 fn the_name_scan_finds_whole_identifiers_in_code_only() {
-    assert!(names("wrap (x)", "wrap"));
-    assert!(names("let v = Vec::<u8>::new();", "Vec"));
-    assert!(names("format!(\"{x}\")", "format"));
-    assert!(names("/* ok */ Vec::new()", "Vec"));
-    assert!(names("Vec::new() // ok", "Vec"));
-    assert!(names("let c = '\"'; let v = Vec::new();", "Vec"));
-    assert!(names("fn f<'a>(_: &'a Vec<u8>) {}", "Vec"));
-    assert!(names("// ok\r\nlet v = Vec::new();\r\n", "Vec"));
-    assert!(!names("x.unwrap()", "wrap"));
-    assert!(!names("StringBuilder::new()", "String"));
-    assert!(!names("path.to_string_lossy()", "to_string"));
-    assert!(!names("/// See layout_line.\nlet a = 1;", "layout_line"));
-    assert!(!names("let a = 1; // Vec", "Vec"));
-    assert!(!names("/* Vec */ let a = 1;", "Vec"));
-    assert!(!names("/* outer /* inner */ Vec */ let a = 1;", "Vec"));
-    assert!(!names("let s = \"Vec\";", "Vec"));
-    assert!(!names("let s = \"\\\"Vec\\\"\";", "Vec"));
-    assert!(!names("let s = r#\"Vec \"String\"\"#;", "Vec"));
-    assert!(!names("let c = 'x';", "x"));
-    assert!(!names("// Vec\r\nlet a = 1;\r\n", "Vec"));
+    for &(code, name) in FOUND_IN_CODE {
+        assert!(names(code, name), "{name} missing from {code:?}");
+    }
+    for &(code, name) in ABSENT_FROM_CODE {
+        assert!(!names(code, name), "{name} matched in {code:?}");
+    }
 }
 
 /// `names` says whether `code` holds `name` as a whole identifier outside comments and literals.
@@ -415,14 +459,25 @@ fn names(code: &str, name: &str) -> bool {
         .any(|word| word == name)
 }
 
-fn is_ident_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+fn is_ident_start(c: char) -> bool {
+    c.is_ascii_alphabetic() || c == '_' || !c.is_ascii()
 }
 
-/// `strip_comments_and_literals` replaces comments, string literals and char literals with spaces
-/// so identifier tokens on either side never merge.
+fn is_ident_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || !c.is_ascii()
+}
+
+fn ident_end(chars: &[char], mut i: usize) -> usize {
+    while i < chars.len() && is_ident_char(chars[i]) {
+        i += 1;
+    }
+    i
+}
+
+/// `strip_comments_and_literals` replaces comments, lifetimes and literals with spaces so
+/// identifier tokens on either side never merge.
 fn strip_comments_and_literals(code: &str) -> String {
-    let normalized = code.replace("\r\n", "\n");
+    let normalized = code.replace("\r\n", "\n").replace('\r', "\n");
     let chars: Vec<char> = normalized.chars().collect();
     let mut out = String::with_capacity(normalized.len());
     let mut i = 0;
@@ -430,8 +485,10 @@ fn strip_comments_and_literals(code: &str) -> String {
         if let Some(next) = skip_comment(&chars, i) {
             out.push(' ');
             i = next;
-        } else if let Some(next) = skip_literal(&chars, i) {
+        } else if let Some(next) = skip_quote_token(&chars, i) {
             out.push(' ');
+            i = next;
+        } else if let Some(next) = take_word_or_prefixed_literal(&chars, i, &mut out) {
             i = next;
         } else {
             out.push(chars[i]);
@@ -474,14 +531,69 @@ fn skip_block_comment(chars: &[char], mut i: usize) -> usize {
     i
 }
 
-fn skip_literal(chars: &[char], i: usize) -> Option<usize> {
-    if let Some(next) = skip_raw_string(chars, i) {
-        return Some(next);
-    }
+fn skip_quote_token(chars: &[char], i: usize) -> Option<usize> {
     if chars[i] == '"' {
         return Some(skip_quoted(chars, i + 1, '"'));
     }
-    skip_char_literal(chars, i)
+    if chars[i] != '\'' {
+        return None;
+    }
+    skip_char_literal(chars, i).or_else(|| skip_lifetime(chars, i))
+}
+
+/// The `r#` prefix on a raw identifier takes two characters.
+const RAW_IDENT_PREFIX: usize = 2;
+
+fn raw_ident_end(chars: &[char], i: usize) -> Option<usize> {
+    if chars.get(i) == Some(&'r')
+        && chars.get(i + 1) == Some(&'#')
+        && chars
+            .get(i + RAW_IDENT_PREFIX)
+            .is_some_and(|&c| is_ident_start(c))
+    {
+        Some(ident_end(chars, i + RAW_IDENT_PREFIX))
+    } else {
+        None
+    }
+}
+
+fn skip_lifetime(chars: &[char], i: usize) -> Option<usize> {
+    if let Some(end) = raw_ident_end(chars, i + 1) {
+        return Some(end);
+    }
+    if chars.get(i + 1).is_some_and(|&c| is_ident_start(c)) {
+        return Some(ident_end(chars, i + 1));
+    }
+    None
+}
+
+fn take_word_or_prefixed_literal(chars: &[char], i: usize, out: &mut String) -> Option<usize> {
+    if let Some(end) = raw_ident_end(chars, i) {
+        out.push(' ');
+        out.extend(&chars[i + RAW_IDENT_PREFIX..end]);
+        out.push(' ');
+        return Some(end);
+    }
+    if !is_ident_char(chars[i]) {
+        return None;
+    }
+    let end = ident_end(chars, i);
+    if let Some(next) = skip_prefixed_literal(chars, i, end) {
+        out.push(' ');
+        return Some(next);
+    }
+    out.extend(&chars[i..end]);
+    Some(end)
+}
+
+fn skip_prefixed_literal(chars: &[char], start: usize, end: usize) -> Option<usize> {
+    match &chars[start..end] {
+        ['r'] | ['b', 'r'] | ['c', 'r'] => skip_raw_string_body(chars, end),
+        ['b'] if chars.get(end) == Some(&'"') => Some(skip_quoted(chars, end + 1, '"')),
+        ['b'] if chars.get(end) == Some(&'\'') => skip_char_literal(chars, end),
+        ['c'] if chars.get(end) == Some(&'"') => Some(skip_quoted(chars, end + 1, '"')),
+        _ => None,
+    }
 }
 
 fn skip_quoted(chars: &[char], mut i: usize, quote: char) -> usize {
@@ -497,15 +609,7 @@ fn skip_quoted(chars: &[char], mut i: usize, quote: char) -> usize {
     i
 }
 
-fn skip_raw_string(chars: &[char], i: usize) -> Option<usize> {
-    if i > 0 && is_ident_char(chars[i - 1]) {
-        return None;
-    }
-    let mut j = match (chars[i], chars.get(i + 1)) {
-        ('r', _) => i + 1,
-        ('b' | 'c', Some('r')) => i + 2,
-        _ => return None,
-    };
+fn skip_raw_string_body(chars: &[char], mut j: usize) -> Option<usize> {
     let mut hashes = 0usize;
     while chars.get(j) == Some(&'#') {
         hashes += 1;
