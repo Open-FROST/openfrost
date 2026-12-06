@@ -373,6 +373,21 @@ mod tests {
     }
 
     #[test]
+    fn write_fmt_keeps_earlier_pieces_when_a_later_piece_overflows() {
+        const CAPACITY: usize = 5;
+        const FIRST: &str = "abc";
+        const SECOND: &str = "def";
+
+        let mut secret = Secret::with_capacity(CAPACITY);
+        let err = write!(&mut secret, "{FIRST}{SECOND}")
+            .expect_err("second formatted piece overflows capacity");
+        assert_eq!(err.kind(), std::io::ErrorKind::WriteZero);
+        assert_eq!(err.to_string(), CAPACITY_ERROR_MSG);
+        assert_eq!(secret.as_bytes(), FIRST.as_bytes());
+        assert_eq!(secret.backing_bytes(), b"abc\0\0");
+    }
+
+    #[test]
     fn zero_capacity_buffer_holds_nothing() {
         let mut secret = Secret::with_capacity(0);
         assert!(secret.is_empty());
