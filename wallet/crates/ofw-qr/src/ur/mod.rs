@@ -51,9 +51,17 @@
 //!
 //! # Bounds
 //!
-//! The fountain decoder stores mixed parts in a `BTreeMap` keyed by a 1,024-bit fixed index set.
-//! The store caps mixed parts at `4 * seqLen` and drops new entries once full, keeping memory near
-//! four message sizes.
+//! The fountain decoder stores solved parts in a `BTreeMap<usize, Vec<u8>>` and mixed parts in a
+//! `BTreeMap<FragmentSet, Vec<u8>>`. Each [`UrDecoder`] caps mixed parts at `4 * seqLen` (at most
+//! 4,096 entries) and drops new entries once full. That cap bounds mixed fragment bytes near four
+//! message sizes, up to 264 KiB. Solved fragments add up to one message size, around 66 KiB. Fixed
+//! metadata adds substantial overhead at `seqLen = 1,024` on 64-bit targets, even for 1-byte
+//! fragments. The alias sampler allocates 16 KiB (1,024 `f64` probabilities and 1,024 `usize`
+//! aliases) on the first valid part. Up to 4,096 mixed entries hold 512 KiB of 128-byte
+//! `FragmentSet` keys and 96 KiB of 24-byte `Vec` headers. Up to 1,024 solved entries hold 32 KiB
+//! of keys and headers. With `BTreeMap` node slack (up to 2x at half occupancy), steady-state
+//! memory reaches roughly 1.1 to 2.1 MiB. Rebuilding `mixed_parts` during peeling, the peeling
+//! queue and final message reassembly can push peak memory to roughly 3 to 4 MiB before reset.
 //!
 //! # Sequence
 //!

@@ -9,7 +9,7 @@ use super::fountain_encoder::{join_fragments, FountainPart};
 use super::sampler::RandomSampler;
 use super::{Progress, UrError};
 
-/// Multiplier capping stored mixed parts at `4 * seq_len`, bounding memory near four message sizes.
+/// Multiplier capping stored mixed parts at `4 * seq_len` (at most 4,096 entries).
 const MAX_MIXED_FACTOR: usize = 4;
 
 /// Identity fields shared by all valid fountain parts of one multipart message.

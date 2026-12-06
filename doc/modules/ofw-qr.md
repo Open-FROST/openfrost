@@ -81,10 +81,18 @@ fountain-coded multipart streams (BCR-2024-001).
   leaves any active scan untouched. Multipart completion, any reassembly failure or a call to
   `UrDecoder::reset` clears the decoder for the following scan. Repeating the previous `seqNum`
   returns current progress without running the part chooser.
-- **Mixed-part store (`fountain_decoder.rs`).** The peeling decoder holds solved fragments in a
-  `BTreeMap<usize, Vec<u8>>` and mixed parts in a `BTreeMap<FragmentSet, Vec<u8>>`. It caps the
-  mixed store at `4 * seq_len` entries and drops new mixed entries once full, keeping memory near
-  four message sizes.
+- **Memory and mixed-part store (`fountain_decoder.rs`).** The peeling decoder holds solved
+  fragments in a `BTreeMap<usize, Vec<u8>>` and mixed parts in a `BTreeMap<FragmentSet, Vec<u8>>`.
+  It caps the mixed store at `4 * seq_len` (at most 4,096 entries) and drops new mixed entries once
+  full. Mixed fragment bytes stay near four message sizes, up to 264 KiB. Solved fragments add up
+  to one message size, up to 66 KiB. Fixed metadata adds a larger share at `seq_len = 1,024` on
+  64-bit targets, even with 1-byte fragments. On the first valid part, `RandomSampler` allocates
+  16 KiB for 1,024 `f64` probabilities and 1,024 `usize` aliases. Up to 4,096 mixed entries add
+  512 KiB in 128-byte `FragmentSet` keys and 96 KiB in 24-byte `Vec` headers. Up to 1,024 solved
+  entries add 32 KiB of keys and headers. Including `BTreeMap` node slack (up to 2x at half
+  occupancy), steady-state decoder memory reaches roughly 1.1 to 2.1 MiB. Rebuilding `mixed_parts`
+  during peeling, queuing reduced parts and reassembling the final message can briefly push peak
+  memory to roughly 3 to 4 MiB.
 - **Redaction.** `UrEncoder`, `UrDecoder`, `UrMessage`, `Received` and internal multipart structs
   (`RawPart`, `FountainPart`) omit payload and fragment bytes from their `Debug` output.
 
@@ -187,7 +195,7 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 | `ur::MAX_PART_LEN` | 4,296 bytes | This cap matches a version 40-L alphanumeric QR code and bounds the stack buffer. |
 | `ur::MIN_FRAGMENT_LEN` | 10 bytes | This floor matches `bc-ur` and stops tiny fragments from multiplying parts. |
 | `ur::MAX_FRAGMENT_LEN` | 2,048 bytes | This cap guarantees every emitted UR part fits inside `MAX_PART_LEN` (4,296 bytes). |
-| Mixed-part store cap | `4 * seq_len` | This cap bounds fountain decoder memory near four message sizes. |
+| Mixed-part store cap | `4 * seq_len` (max 4,096) | This cap bounds mixed fragment bytes to 264 KiB and total steady-state decoder memory to roughly 1.1 to 2.1 MiB on 64-bit targets. |
 | `ur::SWITCH_AFTER_PARTS` | 8 distinct parts | Distinct valid parts of one other message allow mid-scan switching without letting static foreign parts wipe progress. |
 | `UrEncoder` `seqNum` restart | 65,535 | This restart keeps `u16`-limited readers decoding during long animations. |
 | QR versions and `qr::QUIET_ZONE` | 1 to 40, 4 modules | ISO/IEC 18004 Model 2 defines these symbol sizes and border widths. |
