@@ -1,9 +1,9 @@
 //! This module lays out and draws secret text, such as backup words, a typed prefix, the
 //! completions of a prefix and dice rolls.
 //!
-//! The text comes in a [`Secret`], and its glyph run lives in a [`Secret`] that is wiped when the
-//! run is dropped. The glyphs come from a cache drawn once from a fixed alphabet, so nothing in
-//! the cache depends on a secret. Both paths place glyphs with the same pen. Tests check that a
+//! The text comes in a [`Secret`], and its glyph run lives in a [`Secret`] that wipes its bytes
+//! on drop. The glyphs come from a cache drawn once from a fixed alphabet, so nothing in the cache
+//! depends on a secret. Both paths place glyphs with the same pen. Tests check that a
 //! run matches [`layout_line`](crate::layout_line) and [`GlyphCache`](crate::GlyphCache) masks
 //! drawn with [`draw_mask`] at the same rounded position.
 
@@ -22,9 +22,9 @@ const FIRST: u8 = *PRINTABLE_ASCII.start();
 const LAST: u8 = *PRINTABLE_ASCII.end();
 
 /// This is the largest size, in pixels to the em, that a [`SecretGlyphCache`] draws. Backup words
-/// at a phone's largest font scale stay far below this size. At this size the 95 masks of IBM
-/// Plex Sans take 6.8 MB for Regular and 7.5 MB for SemiBold. A release build draws them in about
-/// 20 ms.
+/// at a phone's largest font scale stay far below this size. At this size the cache's 95 masks
+/// of Inter take 7.4 MB in Regular and 8.0 MB in SemiBold. A release build draws one cache in
+/// about 14 ms.
 pub const MAX_SECRET_PX: f32 = 512.0;
 
 /// This is the most input bytes that one [`SecretRun`] accepts. A full run holds `1024 * 5 + 4`
@@ -70,8 +70,8 @@ impl std::error::Error for SecretTextError {}
 ///
 /// Each glyph's mask keeps its coverage in a `Vec` that nothing wipes. That is safe only because
 /// the masks show the public alphabet of a public font, at a size that doesn't depend on a secret.
-/// Layout and drawing build no mask. A test fails if the code of this module names a function
-/// that builds a mask, though the test checks direct names only.
+/// Layout and drawing build no mask. Tests check that `draw_glyph` never runs after cache setup,
+/// and that this module never names a mask-building item.
 pub struct SecretGlyphCache<'a> {
     font: Font<'a>,
     px: f32,

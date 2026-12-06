@@ -203,6 +203,13 @@ impl<'a> Font<'a> {
         outline
     }
 
+    /// `ink_centre` gives the horizontal centre of a glyph's ink box, in font units from its pen.
+    pub(crate) fn ink_centre(&self, id: GlyphId) -> Option<f32> {
+        let (x_min, x_max) = self.glyphs.x_bounds(id.0)?;
+        let bearing = f32::from(self.left_side_bearing(id)?);
+        Some(bearing + (f32::from(x_max) - f32::from(x_min)) / 2.0)
+    }
+
     fn left_side_bearing(&self, id: GlyphId) -> Option<i16> {
         let long = usize::from(self.long_metrics);
         match usize::from(id.0) {

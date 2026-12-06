@@ -1,13 +1,15 @@
-//! These tests lay out text in the bundled Regular face, on one line and wrapped, and cut a
-//! hostile label down to one safe line.
+//! These tests lay out text in the bundled faces, on one line and wrapped, and centre combining
+//! marks over their base glyphs. They also cut a hostile label down to one safe line.
 
-use ofw_font::{display_safe, ellipsize, layout_line, wrap, Font, REGULAR};
+use ofw_font::{display_safe, ellipsize, layout_line, wrap, Font, GlyphCache, REGULAR, SEMIBOLD};
 
 const BODY: f32 = 13.0;
-/// This is the width of "Rent, December" at 13 px, recorded once from this layout, and the test
-/// allows 0.01 px either way, so a lost kerning pair fails the test. CoreText
-/// gives the same width for the same face, size and text, kerning included.
-const RENT_DECEMBER: f32 = 94.068;
+const HALF_PIXEL: f32 = 0.5;
+/// These are the widths of "Rent, December" at 13 px in Regular and SemiBold, recorded once from
+/// this layout. The test allows 0.01 px either way, so a lost kerning pair fails the test.
+/// CoreText gives 98.8774 px in Inter Regular and 100.6992 px in Inter SemiBold at 13 px.
+const RENT_DECEMBER_REGULAR: f32 = 98.877;
+const RENT_DECEMBER_SEMIBOLD: f32 = 100.699;
 const ELLIPSIS: char = '…';
 
 fn font() -> Font<'static> {
@@ -20,13 +22,20 @@ fn width(font: &Font, text: &str) -> f32 {
 
 #[test]
 fn rent_december_keeps_its_recorded_width() {
-    let line = layout_line(&font(), "Rent, December", BODY);
-    assert_eq!(line.glyphs.len(), "Rent, December".len());
-    assert!(
-        (line.width - RENT_DECEMBER).abs() <= 0.01,
-        "the line is {} px wide",
-        line.width
-    );
+    let cases = [
+        ("Regular", REGULAR, RENT_DECEMBER_REGULAR),
+        ("SemiBold", SEMIBOLD, RENT_DECEMBER_SEMIBOLD),
+    ];
+    for (name, bytes, expected) in cases {
+        let font = Font::parse(bytes).unwrap();
+        let line = layout_line(&font, "Rent, December", BODY);
+        assert_eq!(line.glyphs.len(), "Rent, December".len());
+        assert!(
+            (line.width - expected).abs() <= 0.01,
+            "{name} line is {} px wide",
+            line.width
+        );
+    }
 }
 
 #[test]
@@ -46,6 +55,81 @@ fn each_glyph_names_its_character() {
     let line = layout_line(&font(), "a₿c", BODY);
     let indices: Vec<usize> = line.glyphs.iter().map(|glyph| glyph.index).collect();
     assert_eq!(indices, [0, 1, 4]);
+}
+
+#[test]
+fn a_combining_mark_centres_over_its_base_and_stays_at_zero_when_leading() {
+    for (name, bytes) in [("Regular", REGULAR), ("SemiBold", SEMIBOLD)] {
+        let font = Font::parse(bytes).unwrap();
+        let em = f32::from(font.units_per_em());
+        let mut cache = GlyphCache::new();
+        let line = layout_line(&font, "e\u{301}x", em);
+        let [base, mark, next] = [line.glyphs[0], line.glyphs[1], line.glyphs[2]];
+        let drawn = cache.glyph(&font, mark.id, em);
+        let ink_left = mark.x + drawn.left as f32;
+        let ink_right = ink_left + drawn.mask.width as f32;
+        let ink_centre = ink_left + drawn.mask.width as f32 / 2.0;
+        let base_advance = font.advance(base.id);
+        let base_centre = base.x + base_advance / 2.0;
+        assert!(
+            (ink_centre - base_centre).abs() <= 1.0,
+            "{name} mark ink centre {ink_centre} vs base centre {base_centre}"
+        );
+        assert!(font.kerning(base.id, next.id) < 0.0, "{name}");
+        assert_eq!(next.x, base_advance, "{name}");
+        assert!(ink_right < next.x, "{name} mark ink ends at {ink_right}");
+        let leading = layout_line(&font, "\u{301}x", em);
+        assert_eq!(leading.glyphs[0].x, 0.0, "{name}");
+        assert_eq!(leading.glyphs[1].x, 0.0, "{name}");
+    }
+}
+
+#[test]
+fn a_mark_centres_on_a_later_glyph_at_body_size() {
+    for (name, bytes) in [("Regular", REGULAR), ("SemiBold", SEMIBOLD)] {
+        let font = Font::parse(bytes).unwrap();
+        let scale = BODY / f32::from(font.units_per_em());
+        let mut cache = GlyphCache::new();
+        let line = layout_line(&font, "ae\u{301}x", BODY);
+        let [e, mark] = [line.glyphs[1], line.glyphs[2]];
+        let drawn = cache.glyph(&font, mark.id, BODY);
+        let ink_centre = mark.x + drawn.left as f32 + drawn.mask.width as f32 / 2.0;
+        let e_centre = e.x + font.advance(e.id) * scale / 2.0;
+        assert!(
+            (ink_centre - e_centre).abs() <= HALF_PIXEL,
+            "{name} mark ink centre {ink_centre} vs e centre {e_centre}"
+        );
+    }
+}
+
+#[test]
+fn a_mark_skips_pair_kerning_over_a_comma() {
+    for (name, bytes) in [("Regular", REGULAR), ("SemiBold", SEMIBOLD)] {
+        let font = Font::parse(bytes).unwrap();
+        let em = f32::from(font.units_per_em());
+        let mut cache = GlyphCache::new();
+        let line = layout_line(&font, ",\u{300}x", em);
+        let [comma, grave, next] = [line.glyphs[0], line.glyphs[1], line.glyphs[2]];
+        assert_eq!(font.kerning(comma.id, grave.id), -279.0, "{name}");
+        let drawn = cache.glyph(&font, grave.id, em);
+        let grave_centre = grave.x + drawn.left as f32 + drawn.mask.width as f32 / 2.0;
+        let comma_advance = font.advance(comma.id);
+        assert!((grave_centre - comma_advance / 2.0).abs() <= 1.0, "{name}");
+        assert_eq!(next.x, comma_advance, "{name}");
+    }
+}
+
+#[test]
+fn an_inkless_zero_advance_glyph_stays_at_the_pen() {
+    for bytes in [REGULAR, SEMIBOLD] {
+        let font = Font::parse(bytes).unwrap();
+        let em = f32::from(font.units_per_em());
+        let line = layout_line(&font, "e\u{200B}x", em);
+        let e_advance = font.advance(font.glyph('e'));
+        assert_eq!(font.advance(line.glyphs[1].id), 0.0);
+        assert_eq!(line.glyphs[1].x, e_advance);
+        assert_eq!(line.glyphs[2].x, e_advance);
+    }
 }
 
 #[test]
@@ -118,4 +202,43 @@ fn wrap_splits_a_word_wider_than_the_line() {
 fn wrap_keeps_line_breaks() {
     let font = font();
     assert_eq!(wrap(&font, "One\n\nTwo", BODY, 500.0), ["One", "", "Two"]);
+}
+
+#[test]
+fn wrap_never_starts_a_line_with_a_combining_mark() {
+    for bytes in [REGULAR, SEMIBOLD] {
+        let font = Font::parse(bytes).unwrap();
+        let em = f32::from(font.units_per_em());
+        let safe = display_safe("i \u{301}i", 16);
+        let lines = wrap(&font, &safe, em, 600.0);
+        for line in &lines {
+            let first = line.chars().next().expect("each wrapped line holds text");
+            assert_ne!(first, '\u{301}', "{lines:?}");
+            assert!(font.advance(font.glyph(first)) > 0.0, "{lines:?}");
+        }
+        let w_width = font.advance(font.glyph('W'));
+        assert_eq!(wrap(&font, "W\u{301}", em, w_width / 2.0), ["W\u{301}"]);
+    }
+}
+
+#[test]
+fn extreme_and_invalid_sizes_keep_positions_and_widths_finite() {
+    for (name, bytes) in [("Regular", REGULAR), ("SemiBold", SEMIBOLD)] {
+        let font = Font::parse(bytes).unwrap();
+        for px in [f32::MAX, f32::INFINITY, f32::NAN, -BODY] {
+            let line = layout_line(&font, "WWWWW", px);
+            assert!(
+                line.width.is_finite(),
+                "{name} width at {px} is {}",
+                line.width
+            );
+            assert!(
+                line.glyphs.iter().all(|glyph| glyph.x.is_finite()),
+                "{name} glyphs at {px}: {:?}",
+                line.glyphs
+            );
+            let _ = ellipsize(&font, "WWWWW", px, 100.0);
+            let _ = wrap(&font, "WWWWW", px, 100.0);
+        }
+    }
 }

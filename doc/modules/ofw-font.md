@@ -6,26 +6,30 @@ text. It depends on the wallet's `ofw-raster` and `ofw-secret` crates and has no
 
 ## Font
 
-The wallet bundles IBM Plex Sans 1.3.6 in `wallet/assets/fonts/`, as Regular and SemiBold, with
-its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two faces.
+The wallet bundles Inter 4.1 in `wallet/assets/fonts/`, as Regular and SemiBold, with its
+license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two faces.
 
-- **Why.** Plex Sans covers every character the wallet needs, which are Latin-1, Latin Extended-A,
-  the bitcoin sign (U+20BF) and the lozenge (U+25CA). Inter 4.1 was the other candidate, and it
-  lacks U+0149 and the soft hyphen (U+00AD). Plex's TrueType files are half the size of Inter's.
-  The Frostsnap app uses Noto Sans, so the two apps don't share a face.
-- **Source.** The files come unchanged from IBM's GitHub release `@ibm/plex-sans@1.3.6`, in
-  `ibm-plex-sans.zip`. The zip's SHA-256 is
-  `a52bd405930040a6bfdb5c8aff67f1b7205538999986e2186d8f8895ca6a5de1`, the same digest GitHub
-  publishes for the release.
-- **License.** The SIL Open Font License 1.1 covers the font, with "Plex" as a Reserved Font Name.
-  The files ship unmodified, so they keep their name. A subset or any other change to the files
-  needs a new name. A release ships `OFL.txt` with the app.
+- **Why.** The project's maintainer chose a face in the style of SF, Apple's system font, for
+  every screen that OpenFROST's own code draws. Apple's license allows SF only as the system font
+  on Apple platforms, and it forbids bundling SF. Inter follows SF's style. Its SIL Open Font
+  License 1.1 lets the MIT-licensed wallet and signers bundle Inter.
+- **Coverage.** Inter has every character of Latin-1 and Latin Extended-A except the soft hyphen
+  (U+00AD) and the deprecated U+0149. [Untrusted text](#untrusted-text-safers) gives the handling
+  of those two characters. Inter also has the bitcoin sign (U+20BF), the lozenge (U+25CA) and the
+  ellipsis (U+2026). The Frostsnap app uses Noto Sans, so the two apps don't share a face.
+- **Source.** The files come unchanged from the `rsms/inter` GitHub release `v4.1`, in
+  `Inter-4.1.zip`. The zip's SHA-256 is
+  `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e`. GitHub publishes no
+  digest for that release asset. The two static TrueType faces sit at `extras/ttf/` in the zip.
+- **License.** The SIL Open Font License 1.1 covers Inter, with no Reserved Font Name. The face
+  files ship unmodified under their upstream names alongside `OFL.txt`, which is Inter's
+  `LICENSE.txt` byte for byte. A release ships `OFL.txt` with the app.
 
 | File | SHA-256 |
 | --- | --- |
-| `IBMPlexSans-Regular.ttf` | `b47ebd72b5ce53b60f909033ff84d6fc12358cc147e2981f8c321ad3f36246b6` |
-| `IBMPlexSans-SemiBold.ttf` | `c51119b25f4a296da2b66edf3201b9aa1735091ed7efc1fca0313346f3851a4d` |
-| `OFL.txt` | `7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da` |
+| `Inter-Regular.ttf` | `40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82` |
+| `Inter-SemiBold.ttf` | `78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3` |
+| `OFL.txt` | `262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a` |
 
 ## Parsing (`parse.rs`, `directory.rs`, `bytes.rs`)
 
@@ -62,17 +66,17 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
   as in FreeType, without rotating or shearing the offset vector. Missing or conflicting
   offset flags leave the offset unscaled, as OpenType recommends.
 - TrueType puts the pen `lsb` units left of a glyph's xMin, where hmtx gives the left side
-  bearing `lsb`. The outline moves by the difference, which is zero in IBM Plex Sans.
+  bearing `lsb`. The outline moves by the difference, which is zero for every glyph in Inter.
 - The parser doesn't read two corners of TrueType.
   - A component with the `USE_MY_METRICS` flag doesn't lend the composite its metrics. The
-    composite's own hmtx entry places the composite and gives its advance. IBM Plex Sans Regular
-    sets the flag on 454 components, and SemiBold sets the flag on 455. Each face has three such
-    components with nonzero Y offsets. The component and composite have different left side
-    bearings in 32 cases in Regular and 28 in SemiBold. Horizontal placement and advance still
-    agree, because the X offsets are zero, the advances match, and each glyph's left side bearing
-    equals its xMin.
+    composite's own hmtx entry places the composite and gives its advance. Inter Regular sets the
+    flag on 1,475 components, and SemiBold sets the flag on 1,472. Nonzero Y offsets appear in
+    157 such components in Regular and 156 in SemiBold. The component and composite have different
+    left side bearings in 142 cases in Regular and 137 in SemiBold. Horizontal placement and
+    advance still agree. Those components have zero X offsets and matching advances. No component
+    in Inter scales, and every glyph's left side bearing equals its xMin.
   - The parser doesn't read an anchor on a phantom point, past a glyph's own points, and the
-    composite then draws nothing. IBM Plex Sans places no component by its points.
+    composite then draws nothing. Inter places no component by its points.
 - Composites nest at most 8 deep, which also stops a glyph that contains itself. One outline
   holds at most 65,536 points and 1,024 components. A glyph past a limit draws nothing.
 - `Font::outline` gives a `Path` in font units, with y pointing down from the baseline, as on a
@@ -94,13 +98,26 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
   subtables. Only subtables of retained GPOS lookups count toward that budget. At the budget, the
   parser stops reading and keeps the subtables that it already retained, including those from
   the current lookup.
-- CoreText gives the same kerning as the crate for every pair the tests check, and the same width
-  for "Rent, December" at 13 px.
+- Inter has no `kern` table, and both `kern` features in GPOS name lookups 1, 2 and 3, well within
+  the parser's limits. Those three lookups hold five pair subtables, with lookup 1 behind an
+  extension. Inter's kern lookups set only the mark filtering flag (`0x0010`), which the parser
+  ignores. Each subtable sets value format 1 to `0x0004` and value format 2 to `0`, so
+  ignoring the second glyph's value record loses no adjustment.
+- The crate draws no contextual alternates. CoreText applies Inter's `calt` feature, which swaps
+  glyphs such as `:` and `(` before a capital, and the pair `->`. CoreText draws every other pair
+  of printable ASCII characters with the default glyphs, and gives each such pair the same kerning
+  as the crate. That covers 927 kerned pairs in Regular and 1,055 in SemiBold. CoreText also gives
+  the crate's width for "Rent, December" at 13 px, 98.8774 px in Regular and 100.6992 px in
+  SemiBold.
 
 ## Glyph masks (`cache.rs`)
 
 - `GlyphCache` draws each glyph once per face and size. Each mask's `left` and `top` place its
   top-left pixel relative to the pen on the baseline.
+- `GlyphCache` stores its entries in a `BTreeMap`. Rust's default `HashMap` seeds its hasher from
+  operating-system randomness, outside an app's single entropy path. Clippy's
+  `disallowed-types` rule in `clippy.toml` bans `HashMap`, `HashSet`, `RandomState` and
+  `DefaultHasher` across the crate.
 - The crate does no hinting, and masks start on whole pixels. A stem at 1x can straddle two
   pixels, so 1x text looks softer than 2x text.
 - A glyph wider or taller than 2048 px draws nothing. The time to fill an outline grows in
@@ -121,26 +138,64 @@ its license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the 
 
 - Text runs left to right with kerning, one glyph per character. The crate does no shaping and no
   bidirectional reordering, so scripts that need either show each character separately.
-- `layout_line` gives each glyph's pen position in pixels and the byte offset of its character.
+- `layout_line` gives each glyph's pen position in pixels and the byte offset of its character. A
+  size outside `f32::MIN_POSITIVE..=16384.0` lays out with a scale of zero, so positions and widths
+  stay finite.
+- When a glyph has zero advance and ink after a base glyph, layout centres the mark's ink over the
+  base's advance box. Layout reads the ink bounds from the `glyf` header and `hmtx` bearing,
+  without decoding an outline or allocating memory. The mark takes no kerning, leaves the pen in
+  place, and becomes the previous glyph. A mark between two letters therefore blocks their pair
+  kerning. A zero-advance glyph without ink, or one before any base glyph, stays at the pen. Each
+  kept mark centres over its base, so its ink reaches at most a quarter em from the base's middle.
+  In font units, each kept mark's ink stays within 1/16 em of the line box and within 1/8 em past
+  the edges of `i`. Whole-pixel mask rounding adds at most one pixel per edge. A base narrower than
+  `i` gives a larger overhang, up to a quarter em from the base's middle. A kept mark can touch the
+  mark on a neighbouring narrow letter, like Inter's own `ï`. Layout places marks horizontally
+  only, because the crate has no vertical mark attachment. A mark above a capital can therefore
+  touch the top of the capital. Precomposed letters such as É draw their accent above the capital.
 - `ellipsize` reads the text only up to the first character that takes the line past the width.
   It measures the exact text that it returns, including the kerning against "…", so the text
   always fits. The text before "…" never ends in a space. It gives an empty string when even "…"
   is too wide, and a width that isn't a number fits nothing.
 - `wrap` breaks lines at spaces, and inside a word only when the word is wider than a line. Each
   newline starts a new line, and empty paragraphs produce empty lines. `wrap` splits a word that
-  doesn't fit at the first prefix that overflows. Each fragment keeps at least one character,
-  even when that character exceeds the width. `wrap` measures whole words before it splits them,
-  so negative kerning can make a word fit even when an earlier prefix is too wide.
+  doesn't fit at the first prefix that overflows, and never splits a word before a zero-advance
+  glyph. Each fragment keeps at least one character, even when that character exceeds the width.
+  `wrap` measures whole words before it splits them, so negative kerning can make a word fit even
+  when an earlier prefix is too wide.
 
 ## Untrusted text (`safe.rs`)
 
-- `display_safe` replaces every control character and every hidden or reordering character with
-  `◊`. A character keeps one combining mark from the table of marks, and its other marks become
-  `◊`. A mark at the start of the text becomes `◊` too. The text then shows on one line, in the
-  order it came. The tables follow the laptop signer's tables
-  ([decision 23](../decisions.md#23-the-laptop-window-uses-glow-has-no-clipboard-and-marks-hidden-characters-with-a-lozenge))
-  and add U+F6D7 and U+F6D8 for the bundled font's private stacked Vietnamese accents. These two
-  marks have zero advance and obey the same limit as the listed Unicode combining marks.
+- `display_safe` replaces every control character, every hidden or reordering character, U+0149
+  and every private-use character with `◊`. Private-use characters have no agreed meaning, and a
+  bundled font can draw them as marks with zero advance.
+- `display_safe` also turns marks that advance, cross a base, leave the line box, span two
+  characters, or exceed half an em into `◊`. U+0313 and U+0315 draw through the middle of their
+  base in Inter. U+0343 is the canonical equivalent of U+0313 and draws into capitals and digits.
+  U+0323 has a positive advance in Inter, so it draws beside its base. U+0347 reaches more than
+  1/16 em below the line box. The remaining blocked marks are overlays (U+0334 to U+0338), wide
+  single marks (U+0356, U+1DCB, U+1DCC, U+1DFF), and double diacritics (U+035C to U+0362, U+1DCD,
+  U+1DFC). The combining marks for symbols (U+20D0 to U+20FF) and the half marks (U+FE20 to U+FE2F)
+  become `◊` too.
+- A non-whitespace character takes at most one mark from the combining ranges, and extra marks
+  become `◊`. A blocked mark in those ranges also uses its character's one mark. A mark at the
+  start of the text or right after whitespace has no base character and becomes `◊`. The text then
+  shows on one line in character order. The tables follow
+  [decision 23](../decisions.md#23-the-laptop-window-uses-glow-has-no-clipboard-and-marks-hidden-characters-with-a-lozenge)
+  and add the private-use areas, U+0149, the blocked mark classes, U+2DE0 to U+2DFF and U+A69E to
+  U+A69F.
+- An audit checks every mapped character in both bundled faces whose advance is under 1/16 em. It
+  also checks that every mapped combining mark that `display_safe` keeps has zero advance. Inkless
+  narrow glyphs become `◊`, and inked marks never lead or stack. Each kept mark draws at most half
+  an em wide and stays within 1/16 em of the line box. Its ink never enters the body band from
+  0.1 em to 0.4 em above the baseline. The audit lays out each kept mark after the letter i. It
+  checks that the mark centres over i and reaches at most 1/8 em past either edge of i's advance
+  box.
+- Inter lacks two characters of Latin-1 and Latin Extended-A, and `display_safe` shows both as
+  `◊`. The soft hyphen (U+00AD) is a hidden character. Unicode deprecates U+0149 in favour of
+  U+02BC followed by "n". One `◊` keeps one output character per input character, so the length
+  limit still holds. Layout draws a character that the font lacks as `.notdef`, so the wallet's
+  own strings must use neither character.
 - `display_safe` cuts text longer than `max_chars` characters to `max_chars` characters, and makes
   the last character "…". It reads at most `max_chars + 1` characters, so a huge label costs no
   more than a short label.
@@ -152,37 +207,32 @@ the pixels that show the secrets. An app that shows these secrets draws them thr
 and the wallet's secure text field will draw through the same path.
 
 - **Isolation.** The path never calls `display_safe`, `ellipsize`, `wrap` or `layout_line`,
-  because their strings and vectors aren't wiped. A test scans all of `secret.rs`, skipping
-  comments, lifetimes and literals. Another test requires ASCII bytes only in `secret.rs` and
-  rejects any leading `#!` prefix. The name scan refuses those four helpers, `String`, `format`,
-  `format_args`, `write`, `writeln`, `to_string`, `to_string_lossy`, `to_owned`, `to_vec`, `Vec`,
-  `vec` and `collect`. It also refuses `to_ascii_lowercase`, `to_ascii_uppercase`, `to_lowercase`,
-  `to_uppercase`, `repeat`, `concat`, `join`, `into_vec`, `into_boxed_slice` and `into_boxed_str`.
-  It refuses `Rc`, `Arc`, `Cow`, `HashMap`, `HashSet`, `BTreeMap`, `BTreeSet` and `VecDeque`. It
-  refuses `println`, `eprintln`, `print`, `eprint`, `dbg`, `panic`, `assert`, `assert_eq`,
-  `assert_ne`, `debug_assert`, `debug_assert_eq`, `debug_assert_ne`, `todo`, `unimplemented` and
-  `unreachable`. `Box` and `clone` stay off the list because `secret.rs` uses `Box<[Glyph]>` for
-  the public cache and `font.clone()` for the public font. The scan checks direct names only, so a
-  review still has to catch an indirect copy.
+  because nothing wipes their strings and vectors. A test scans `src/secret.rs` and the non-test
+  files under `src/secret/`, skipping comments, lifetimes and literals. Each scanned file must
+  hold ASCII bytes only and no leading `#!`. The scan fails on those four helpers and on the
+  string, vector, container, allocating, formatting, printing and panicking names in its
+  `UNWIPED` list.
+  `Box` and `clone` stay off the list, because `secret.rs` uses `Box<[Glyph]>` for the public
+  cache and `font.clone()` for the public font. The scan checks direct names only, so a review
+  still has to catch an indirect copy.
 - **Alphabet.** The text is ASCII bytes in an `ofw_secret::Secret`. ASCII covers BIP-39 words,
   digits and the symbols of a full keypad. Layout refuses every byte outside printable ASCII,
   from the space (0x20) to the tilde (0x7E). That includes control characters and each byte of a
   character beyond ASCII.
 - **Cache.** `SecretGlyphCache::new` draws all 95 glyphs of the alphabet at one size, and then
   never draws again. So the cache holds the same masks whatever secret it shows. It refuses a
-  size that isn't above zero and at most 512 px. At 512 px the 95 masks of IBM Plex Sans take
-  6.8 MB for Regular and 7.5 MB for SemiBold. The masks aren't secret, so the cache leaves its
-  masks unwiped.
+  size that isn't above zero and at most 512 px. At 512 px the 95 masks of Inter take 7.4 MB in
+  Regular and 8.0 MB in SemiBold. A release build draws one cache in about 14 ms. The masks aren't
+  secret, so the cache leaves its masks unwiped.
 - **Masks.** A `Mask` from `Mask::from_path` keeps its coverage in a plain `Vec` that nothing
   wipes, so only public shapes may reach a mask. On this path the only source of masks is
   `draw_printable_ascii` in `cache.rs`, which takes a font and a size and no text. So the font
   must be public, and the size must not depend on a secret. The size from the user's font scale
   meets both rules. The cmap, advance and kerning lookups of layout allocate nothing, and the
   only allocation of layout is the run's own `Secret`. Drawing blends cached masks into the
-  surface, and builds no mask. A test scans all of `secret.rs` and refuses `draw_glyph`,
-  `from_path`, `into_mask`, `fill_path`, `Mask`, `Coverage` and `GlyphCache`. It also refuses
-  per-glyph outline builders and types (`outline`, `decode`, `to_path`, `Outline` and `Path`). The
-  scan checks direct names only, so a review still has to catch an indirect copy.
+  surface, and builds no mask. The same scan, with the same limit, fails on the mask and outline
+  builders in its `MASK_MAKERS` list. They include `draw_glyph`, `from_path`, `Mask`,
+  `GlyphCache`, `outline` and `Path`.
 - **Run.** `SecretGlyphCache::layout` places each byte with the same pen as `layout_line`, so the
   positions and the width agree to the bit. A `SecretRun` allocates its `Secret` before placing
   the first glyph. That buffer stores each glyph's alphabet index and pen position, followed by
@@ -198,30 +248,45 @@ and the wallet's secure text field will draw through the same path.
 - **Redaction.** `SecretRun` has no `Clone`, and its `Debug` prints `SecretRun(..)`.
   `SecretTextError` names the rule that failed and holds no part of the text.
 - **Limits.** Layout reads cmap and kerning tables at offsets that depend on the text. The pen
-  keeps the last glyph and its position on the stack. Volatile wipes don't reach copies in
-  registers or stack frames.
+  keeps the last glyph, base box and pen position in plain locals, which the compiler may hold in
+  registers or stack slots. Volatile wipes don't reach those copies.
 
 ## Tests
 
-- `tests/parse.rs` reads the bundled faces and checks their coverage. It draws an O and checks
-  its two contours. It checks that truncated and corrupted fonts never panic.
+- `tests/parse.rs` reads both bundled faces, pins their 2,937 glyphs and positive `.notdef`
+  advance, and checks coverage. It also pins kerning samples from all five pair subtables. It
+  draws an O and checks its two contours. It checks that truncated and corrupted fonts never
+  panic, including mark layout.
 - `tests/common/mod.rs` builds tiny fonts byte by byte. `tests/tables.rs` uses these fonts to test
   cmap formats 4 and 12, the kern table and GPOS. `tests/glyphs.rs` uses them to test composites,
-  the TrueType curve rule and the limits on hostile glyphs.
-- `tests/layout.rs`, `tests/cache.rs` and `tests/safe.rs` cover layout, the cache and
-  `display_safe`, including a hostile label of 10,000 characters.
-- `tests/secret.rs` draws secret text into surfaces of both pixel formats with odd strides. It
-  checks every pixel against plain text on a canvas. It draws each byte of the alphabet alone and
-  checks those pixels against a canvas too. It also checks the width, the refusals, the clip,
-  `Debug` and the names in `secret.rs`. A `compile_fail` example on `SecretRun::draw` shows that a
-  run can't draw into a `Canvas`. Another `compile_fail` example on `SecretRun` shows that a run
-  has no `Clone`.
+  shifted mark bearings, the TrueType curve rule and the limits on hostile glyphs.
+- `tests/layout.rs`, `tests/cache.rs` and `tests/safe.rs` cover layout, mark centring, recorded
+  line widths in both faces, the cache and `display_safe`, including a 10,000-character hostile
+  label.
+- `tests/names.rs` scans `src/secret.rs` and non-test files under `src/secret/` for string,
+  vector and mask-building identifiers. It also scans every `.rs` file under `src/` to reject
+  OS-seeded hashers, alongside Clippy's `disallowed-types` ban in `clippy.toml`. A shebang line
+  could hide a name from the lexer. So a file that starts with `#!` but not `#![` fails that
+  scan, even after a byte order mark. Clippy's ban also covers code that `include!` or a
+  `#[path]` module brings in from other files.
+  `tests/lexer/tests.rs` checks the lexer against names in code, comments, lifetimes and
+  literals.
+- `tests/secret.rs` draws secret text in both faces into surfaces of both formats and odd strides,
+  and checks every pixel against a canvas. It draws each byte of the alphabet alone and checks
+  those pixels against a canvas too. It also checks the width, the refusals, the clip and `Debug`.
+  A `compile_fail` example on `SecretRun::draw` shows that a run can't draw into a `Canvas`.
+  Another `compile_fail` example on `SecretRun` shows that a run has no `Clone`.
 - Unit tests in `src/secret/tests.rs` copy each run's bytes before its drop. After the drop, they
-  read the `Secret`'s own drop hook, on a plain drop and on a refused layout. They also check that
-  drawing two different secrets leaves the cache unchanged.
+  read the `Secret`'s own drop hook, on a plain drop and on a refused layout. Another unit test
+  builds caches of Regular and SemiBold at 15 sizes from 1 px to 512 px, destructuring both
+  `SecretGlyphCache` and `Glyph`. At each size the cache holds the 95 glyphs of printable ASCII,
+  each equal to the plain path's glyph, and nothing else. The cache stays unchanged and calls
+  `draw_glyph` zero times across every single byte, every byte pair, words and refused texts.
+  Each run, laid out or refused after it allocated, leaves its whole buffer and its stored length
+  zero. A second cache built after that drawing equals the first cache.
 - `tests/regressions.rs` covers six areas, and each regression failed before its fix.
   - Offset scaling
-  - Private marks
+  - Narrow-advance characters
   - Complete horizontal metrics
   - Retained GPOS lookups
   - Flag repeat bounds
@@ -233,7 +298,8 @@ and the wallet's secure text field will draw through the same path.
   - Coverage flags
   - cmap array deltas
   - Contours that start off the curve
-- `tests/plex_metrics.rs` audits both bundled faces against the metrics assumptions above.
+- `tests/inter_metrics.rs` audits both bundled faces against the outline metrics, lookup flags,
+  extension index and GPOS assumptions above, with an independent byte reader.
 - The table rules follow OpenType's [glyf](https://learn.microsoft.com/en-us/typography/opentype/spec/glyf),
   [hmtx](https://learn.microsoft.com/en-us/typography/opentype/spec/hmtx),
   [cmap](https://learn.microsoft.com/en-us/typography/opentype/spec/cmap),

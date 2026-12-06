@@ -1,12 +1,35 @@
-//! These tests read the bundled IBM Plex Sans faces, and check that a broken font gives an error
-//! and never a panic.
+//! These tests read the bundled Inter faces, and check that a broken font gives an error and
+//! never a panic.
 
-use ofw_font::{Font, GlyphCache, GlyphId, Mask, REGULAR, SEMIBOLD};
+use ofw_font::{display_safe, layout_line, Font, GlyphCache, GlyphId, Mask, REGULAR, SEMIBOLD};
 
 /// This is the size the outline test draws at, big enough that the counter of an O spans many
 /// pixels.
 const BIG: f32 = 200.0;
 const HALF_INK: u8 = 128;
+const INTER_GLYPHS: u16 = 2937;
+const REGULAR_KERN_SAMPLES: [(char, char, f32); 9] = [
+    ('A', 'V', -140.0),        // lookup 1, subtable 1
+    ('T', 'e', -160.0),        // lookup 1, subtable 1
+    ('T', 'o', -160.0),        // lookup 1, subtable 1
+    ('Y', 'o', -157.0),        // lookup 1, subtable 1
+    ('&', 'V', -128.0),        // lookup 1, subtable 0
+    ('&', '"', -69.0),         // lookup 2, subtable 0
+    ('7', '.', -256.0),        // lookup 2, subtable 1
+    ('"', ',', -168.0),        // lookup 2, subtable 1
+    (',', '\u{0300}', -279.0), // lookup 3, subtable 0
+];
+const SEMIBOLD_KERN_SAMPLES: [(char, char, f32); 9] = [
+    ('A', 'V', -154.0),        // lookup 1, subtable 1
+    ('T', 'e', -160.0),        // lookup 1, subtable 1
+    ('T', 'o', -160.0),        // lookup 1, subtable 1
+    ('Y', 'o', -202.0),        // lookup 1, subtable 1
+    ('&', 'V', -128.0),        // lookup 1, subtable 0
+    ('&', '"', -69.0),         // lookup 2, subtable 0
+    ('7', '.', -256.0),        // lookup 2, subtable 1
+    ('"', ',', -178.0),        // lookup 2, subtable 1
+    (',', '\u{0300}', -279.0), // lookup 3, subtable 0
+];
 
 fn faces() -> [Font<'static>; 2] {
     [
@@ -34,8 +57,9 @@ fn ink_runs(mask: &Mask, row: u32) -> usize {
 #[test]
 fn the_bundled_faces_parse() {
     for font in faces() {
-        assert_eq!(font.units_per_em(), 1000);
-        assert!(font.glyph_count() > 900, "{} glyphs", font.glyph_count());
+        assert_eq!(font.units_per_em(), 2048);
+        assert_eq!(font.glyph_count(), INTER_GLYPHS);
+        assert!(font.advance(GlyphId::NOTDEF) > 0.0);
         let metrics = font.line_metrics(13.0);
         assert!(metrics.ascent > 0.0 && metrics.descent > 0.0, "{metrics:?}");
     }
@@ -50,15 +74,51 @@ fn bitcoin_accents_and_the_lozenge_have_glyphs() {
     }
 }
 
+fn latin_1_and_extended_a() -> impl Iterator<Item = char> {
+    ('\u{20}'..='\u{7E}').chain('\u{A0}'..='\u{17F}')
+}
+
 #[test]
-fn latin_1_and_latin_extended_a_have_glyphs() {
-    let wanted = ('\u{20}'..='\u{7E}').chain('\u{A0}'..='\u{17F}');
+fn latin_1_and_latin_extended_a_lack_only_soft_hyphen_and_deprecated_n() {
     for font in faces() {
-        let missing: Vec<char> = wanted
-            .clone()
+        let missing: Vec<char> = latin_1_and_extended_a()
             .filter(|&c| font.glyph(c) == GlyphId::NOTDEF)
             .collect();
-        assert!(missing.is_empty(), "no glyph for {missing:?}");
+        assert_eq!(missing, ['\u{00AD}', '\u{0149}']);
+    }
+}
+
+#[test]
+fn display_safe_gives_glyphs_for_latin_1_and_latin_extended_a() {
+    for font in faces() {
+        for c in latin_1_and_extended_a() {
+            let safe = display_safe(&c.to_string(), 16);
+            assert!(!safe.is_empty());
+            for shown in safe.chars() {
+                assert_ne!(
+                    font.glyph(shown),
+                    GlyphId::NOTDEF,
+                    "U+{:04X} shows U+{:04X} without a glyph",
+                    u32::from(c),
+                    u32::from(shown)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn kerning_matches_coretext_samples_in_both_faces() {
+    let [regular, semibold] = faces();
+    let cases = [
+        (&regular, REGULAR_KERN_SAMPLES),
+        (&semibold, SEMIBOLD_KERN_SAMPLES),
+    ];
+    for (font, samples) in cases {
+        for (left, right, expected) in samples {
+            let actual = font.kerning(font.glyph(left), font.glyph(right));
+            assert_eq!(actual, expected, "{left}{right}");
+        }
     }
 }
 
@@ -153,6 +213,7 @@ fn corrupt_bytes_never_panic() {
 /// `exercise` reads every part of a font that parsed, so a corrupt table shows up as a panic.
 fn exercise(font: &Font) {
     let mut cache = GlyphCache::new();
+    layout_line(font, "e\u{301}x", 16.0);
     for c in ['A', 'V', 'O', 'é', '₿', '◊', '\u{10000}'] {
         let id = font.glyph(c);
         font.advance(id);

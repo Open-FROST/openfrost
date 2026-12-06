@@ -1,5 +1,6 @@
 //! This module reads GPOS pair adjustments (lookup type 2, formats 1 and 2), the kerning of most
-//! current fonts. Extension lookups (type 9) that wrap pair adjustments count too.
+//! current fonts. Extension lookups (type 9) that wrap pair adjustments count too. The parser
+//! ignores lookup flags such as mark filtering.
 
 use std::cmp::Ordering;
 
