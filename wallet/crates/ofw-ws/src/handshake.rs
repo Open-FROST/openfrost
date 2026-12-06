@@ -40,10 +40,11 @@ pub fn accept_key(key: &str) -> String {
 /// `Sec-WebSocket-Extensions` or `Sec-WebSocket-Protocol` header fails the handshake, even with
 /// an empty value, and so does a second `Upgrade` or `Sec-WebSocket-Accept` header.
 ///
-/// `connect` keeps no clock. The caller sets the stream's read and write timeouts first, and a
-/// timeout error from the stream ends `connect`. Without a read timeout, a server that sends its
-/// head one byte a minute holds `connect` for as long as it likes. The head is read a byte at a
-/// time, so a read timeout bounds the wait for each byte, not for the whole head.
+/// `connect` keeps no clock. It writes the request and then reads the head, so one deadline from
+/// the caller must cover the stream's writes, flushes and reads. The head is read a byte at a
+/// time, so a read timeout bounds the wait for each byte, not for the whole head. Without a
+/// deadline, a server that sends its head one byte a minute holds `connect` for as long as it
+/// likes. A timeout error from the stream ends `connect` with [`WsError::Io`].
 ///
 /// # Errors
 ///

@@ -3,7 +3,7 @@
 
 mod peer;
 
-use std::io::{self, Read, Write};
+use std::io::{self, Cursor, Read, Write};
 
 use ofw_ws::{Limits, Message, WebSocket, WsError};
 use peer::{
@@ -28,6 +28,51 @@ impl Write for Broken {
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
+}
+
+/// `TimedOut` serves its bytes, and fails every write as a stream whose write timeout passed.
+struct TimedOut(Cursor<Vec<u8>>);
+
+impl Read for TimedOut {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+impl Write for TimedOut {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::ErrorKind::TimedOut.into())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn timed_out(bytes: Vec<u8>) -> WebSocket<TimedOut> {
+    WebSocket::from_upgraded(TimedOut(Cursor::new(bytes)), Limits::default())
+}
+
+#[test]
+fn a_failed_answer_to_a_close_still_gives_the_close() {
+    let mut socket = timed_out(frame(FIN | CLOSE, &close_payload(NORMAL, "")));
+    assert_eq!(socket.read().unwrap(), Message::Close(Some(NORMAL)));
+    assert!(matches!(socket.read(), Err(WsError::Closed)));
+}
+
+#[test]
+fn a_failed_close_after_a_protocol_error_keeps_the_error() {
+    let mut socket = timed_out(frame(FIN | 3, b""));
+    assert!(matches!(socket.read(), Err(WsError::ReservedOpcode)));
+    assert!(matches!(socket.read(), Err(WsError::Closed)));
+}
+
+#[test]
+fn a_failed_pong_gives_the_write_error() {
+    let mut socket = timed_out(frame(FIN | PING, b""));
+    let error = socket.read().expect_err("the pong can't be sent");
+    assert!(matches!(error, WsError::Io(error) if error.kind() == io::ErrorKind::TimedOut));
+    assert!(matches!(socket.read(), Err(WsError::Closed)));
 }
 
 #[test]

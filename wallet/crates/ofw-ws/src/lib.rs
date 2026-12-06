@@ -12,12 +12,19 @@
 //! `sha1` crate, under the wallet's exception for widely used crypto libraries (decisions 25 and
 //! 27 in `doc/decisions.md`).
 //!
-//! The client keeps no clock, so the caller owns every deadline. The stream must block, and the
-//! caller sets its read and write timeouts. A timeout error from the stream ends the call with
-//! [`WsError::Io`] and fails the connection. Without a timeout, a server that stops sending, or
-//! sends one byte a minute, holds [`connect`] or [`WebSocket::read`] for as long as it likes. A
-//! stream's timeout bounds each read from the stream, not a whole call. A caller that needs a
-//! deadline for a whole call gives a stream that fails every read once the deadline passes.
+//! The client keeps no clock, so the caller owns every deadline. The stream must block, and one
+//! deadline must cover its reads, writes and flushes. [`connect`] writes its request, and
+//! [`WebSocket::read`] writes pongs and close frames, so a stream that bounds only its reads
+//! leaves a write blocked for as long as the server doesn't read. A stream's timeout bounds each
+//! read or write, not a whole call, so a server that sends one byte a minute still holds a call
+//! for as long as it likes. A caller that needs a deadline for a whole call gives a stream that
+//! checks one absolute deadline before each read, write and flush, and fails once it passes.
+//!
+//! A timeout from the stream usually ends the call with [`WsError::Io`] and fails the
+//! connection. Two writes are the exception, because the call already has its result. When the
+//! client answers the server's close frame, a failed write is ignored, and `read` gives the
+//! close. When the client sends a close frame for a protocol error, a failed write is ignored,
+//! and `read` gives the protocol error.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

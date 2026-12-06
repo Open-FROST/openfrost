@@ -57,11 +57,13 @@ impl<S: Read + Write> WebSocket<S> {
     /// A [`Message::Close`] ends the connection, after the client sends its own close frame if it
     /// hasn't yet. The server's close reason is checked and dropped.
     ///
-    /// `read` keeps no clock. The caller sets the stream's read timeout, and its write timeout
-    /// too, because `read` sends pongs. A timeout error from the stream ends `read` with
-    /// [`WsError::Io`] and fails the connection, because a frame cut short leaves the stream out
-    /// of step. Without a read timeout, a server that stops sending holds `read` for as long as
-    /// it likes.
+    /// `read` keeps no clock. It reads frames and writes pongs and close frames, so one deadline
+    /// from the caller must cover the stream's reads, writes and flushes. Without one, a server
+    /// that stops sending or stops reading holds `read` for as long as it likes. A timeout error
+    /// from the stream usually ends `read` with [`WsError::Io`] and fails the connection, because
+    /// a frame cut short leaves the stream out of step. A failed write of the client's answer to
+    /// the server's close is ignored, and `read` gives the close. A failed write of the close
+    /// frame for a protocol error is ignored too, and `read` gives the protocol error.
     pub fn read(&mut self) -> Result<Message, WsError> {
         if self.closed {
             return Err(WsError::Closed);
