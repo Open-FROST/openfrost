@@ -1,0 +1,82 @@
+//! This module runs platform-independent [`AppEffect`] routing and secure clipboard filtering.
+
+use ofw_ui::{A11ySnapshot, AppEffect, Cursor, Event, Mods, MouseButton, Point, Role};
+
+use crate::menu::{translate_menu_spec, MacMenuItem};
+
+/// `is_secure_focus` reports whether the snapshot's focused node is a [`Role::SecureTextField`].
+pub fn is_secure_focus(snapshot: &A11ySnapshot) -> bool {
+    snapshot
+        .focus
+        .and_then(|id| snapshot.node(id))
+        .is_some_and(|node| node.role == Role::SecureTextField)
+}
+
+/// `track_right_down` records the click location of the latest held right-button press.
+pub fn track_right_down(right_down: &mut Option<Point>, ev: &Event) {
+    match *ev {
+        Event::MouseDown {
+            at,
+            button: MouseButton::Right,
+            ..
+        } => *right_down = Some(at),
+        Event::MouseUp {
+            button: MouseButton::Right,
+            ..
+        }
+        | Event::FocusWindow(false) => *right_down = None,
+        _ => {}
+    }
+}
+
+/// `EffectHost` connects the pure effect loop to native window, clipboard and menu calls.
+pub trait EffectHost {
+    /// `is_secure_focus` reports whether keyboard focus rests on a secure text field.
+    fn is_secure_focus(&self) -> bool;
+    /// `set_cursor` sets the native window cursor shape.
+    fn set_cursor(&mut self, cursor: Cursor);
+    /// `write_clipboard` writes plain UTF-8 text to the system pasteboard.
+    fn write_clipboard(&mut self, text: &str);
+    /// `popup_context_menu` opens a modal context menu and reports whether the menu loop ran.
+    fn popup_context_menu(&mut self, items: &[MacMenuItem], at: Point) -> bool;
+    /// `take_right_down_point` takes the stored right-button press point, when present.
+    fn take_right_down_point(&mut self) -> Option<Point>;
+    /// `dispatch_event` sends a follow-up toolkit event into `App`.
+    fn dispatch_event(&mut self, ev: Event);
+    /// `request_redraw` marks the native view dirty for the next frame.
+    fn request_redraw(&mut self);
+}
+
+/// `run_effects` applies [`AppEffect`]s through `host`, dropping clipboard writes on secure focus
+/// and releasing the swallowed right mouse button after a context menu closes.
+pub fn run_effects(host: &mut impl EffectHost, effects: Vec<AppEffect>) {
+    let mut needs_redraw = false;
+    for effect in effects {
+        match effect {
+            AppEffect::Redraw => needs_redraw = true,
+            AppEffect::SetCursor(cursor) => host.set_cursor(cursor),
+            AppEffect::Clipboard(text) => {
+                if !host.is_secure_focus() {
+                    host.write_clipboard(&text);
+                }
+            }
+            AppEffect::ShowMenu(spec, at) => show_context_menu(host, &spec, at),
+            AppEffect::Announce(_) => {}
+        }
+    }
+    if needs_redraw {
+        host.request_redraw();
+    }
+}
+
+fn show_context_menu(host: &mut impl EffectHost, spec: &ofw_ui::MenuSpec, at: Point) {
+    let items = translate_menu_spec(spec);
+    if host.popup_context_menu(&items, at) {
+        let release_at = host.take_right_down_point().unwrap_or(at);
+        host.dispatch_event(Event::MouseUp {
+            at: release_at,
+            button: MouseButton::Right,
+            mods: Mods::NONE,
+        });
+    }
+}

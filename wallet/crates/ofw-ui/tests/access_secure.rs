@@ -27,7 +27,7 @@ impl Widget for ShowablePassword {
     }
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, _cx: &mut EventCx, ev: &Event) -> Handled {
-        let Event::Text(typed) = ev else {
+        let (Event::Text(typed) | Event::Paste(typed)) = ev else {
             return Handled::No;
         };
         self.text.push_str(typed);
@@ -123,7 +123,7 @@ impl Widget for LeakyPasswordField {
     }
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        let Event::Text(typed) = ev else {
+        let (Event::Text(typed) | Event::Paste(typed)) = ev else {
             return Handled::No;
         };
         let at = self.text.chars().count();
@@ -259,7 +259,7 @@ impl Widget for EchoingPassword {
     }
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        let Event::Text(typed) = ev else {
+        let (Event::Text(typed) | Event::Paste(typed)) = ev else {
             return Handled::No;
         };
         self.text.push_str(typed);

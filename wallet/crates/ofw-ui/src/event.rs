@@ -2,6 +2,7 @@
 
 use crate::access::Announcement;
 use crate::geometry::Point;
+pub use crate::menu_spec::{MenuEntry, MenuSpec};
 
 /// `MouseButton` identifies a pointer button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -112,7 +113,7 @@ impl Key {
 }
 
 /// `Event` is one platform-independent input event delivered to [`crate::App::handle`]. Its debug
-/// form prints `..` in place of typed and composed text.
+/// form prints `..` in place of typed, pasted and composed text.
 #[derive(Clone, PartialEq)]
 pub enum Event {
     /// A pointer button was pressed at a point in logical coordinates.
@@ -162,6 +163,10 @@ pub enum Event {
     },
     /// Plain typed text arrived from the keyboard.
     Text(String),
+    /// Plain text arrived from a paste command.
+    Paste(String),
+    /// A caller-defined context menu item was chosen by identifier.
+    MenuCommand(u32),
     /// An input method updated its active composition string.
     ImePreedit {
         /// This field holds the provisional composition string.
@@ -205,64 +210,6 @@ pub enum Cursor {
     ResizeCol,
     /// This cursor shows a blocked pointer for unavailable actions.
     NotAllowed,
-}
-
-/// `MenuSpec` describes a menu or submenu independent of how a platform renders the menu.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MenuSpec {
-    /// This list holds the menu entries in display order.
-    pub items: Vec<MenuEntry>,
-}
-
-/// `MenuEntry` is one entry inside a [`MenuSpec`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum MenuEntry {
-    /// This entry invokes a command when chosen.
-    Item {
-        /// This identifier names the command when chosen.
-        id: u32,
-        /// This text gives the visible entry label.
-        title: String,
-        /// This optional shortcut pairs a key with modifiers.
-        key: Option<(Key, Mods)>,
-        /// This flag reports whether the entry accepts activation.
-        enabled: bool,
-    },
-    /// This entry toggles a boolean option when chosen.
-    CheckItem {
-        /// This identifier names the command when toggled.
-        id: u32,
-        /// This text gives the visible entry label.
-        title: String,
-        /// This optional shortcut pairs a key with modifiers.
-        key: Option<(Key, Mods)>,
-        /// This flag reports whether the entry accepts activation.
-        enabled: bool,
-        /// This flag reports whether the entry shows a check mark.
-        checked: bool,
-    },
-    /// This entry selects one choice inside a mutually exclusive group.
-    RadioItem {
-        /// This identifier names the command when selected.
-        id: u32,
-        /// This text gives the visible entry label.
-        title: String,
-        /// This optional shortcut pairs a key with modifiers.
-        key: Option<(Key, Mods)>,
-        /// This flag reports whether the entry accepts activation.
-        enabled: bool,
-        /// This flag reports whether the entry is selected.
-        checked: bool,
-    },
-    /// This entry draws a visual separator between menu groups.
-    Separator,
-    /// This entry opens a nested submenu.
-    Submenu {
-        /// This text gives the submenu title.
-        title: String,
-        /// This specification describes the nested entries.
-        spec: MenuSpec,
-    },
 }
 
 /// `AppEffect` is an instruction returned from [`crate::App`] to the platform shell. Its debug form

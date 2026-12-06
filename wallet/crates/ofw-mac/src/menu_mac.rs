@@ -4,10 +4,10 @@ use std::ffi::c_void;
 use std::mem::transmute;
 use std::sync::OnceLock;
 
-use ofw_ui::{MenuSpec, Point};
+use ofw_ui::Point;
 
 use crate::app;
-use crate::menu::{default_menu_bar, translate_menu_spec, MacMenuItem, StandardAction};
+use crate::menu::{default_menu_bar, MacMenuItem, MenuAction, StandardAction};
 use crate::objc::{
     add_method, catch_panic, class, ns_string, objc_allocateClassPair, objc_msgSend,
     objc_registerClassPair, sel, send_id_0, AutoreleasePool, Bool, Class, Id, NSPoint, OwnedObj,
@@ -30,26 +30,24 @@ pub fn create_menu_target() -> OwnedObj {
     }
 }
 
-/// `install_menu_bar` builds the default macOS menu bar from `MenuSpec` and attaches it to `ns_app`.
+/// `install_menu_bar` builds the default macOS menu bar and attaches it to `ns_app`.
 pub fn install_menu_bar(ns_app: Id, app_name: &str, target: Id) {
-    let spec = default_menu_bar(app_name);
-    let items = translate_menu_spec(&spec);
+    let items = default_menu_bar(app_name);
     let root = build_ns_menu("", &items, ns_app, target);
     // SAFETY: `ns_app` retains the menu passed to `setMainMenu:`.
     unsafe { send_void_1_id(ns_app, sel(c"setMainMenu:"), root.as_ptr()) };
     attach_system_submenus(ns_app, root.as_ptr());
 }
 
-/// `popup_context_menu` presents `spec` as a native AppKit context menu at `at` inside `view`.
-pub fn popup_context_menu(spec: &MenuSpec, at: Point, view: Id, target: Id) {
+/// `popup_context_menu` presents `items` as a native AppKit context menu at `at` inside `view`.
+pub fn popup_context_menu(items: &[MacMenuItem], at: Point, view: Id, target: Id) -> bool {
     if view.is_null() {
-        return;
+        return false;
     }
     let _pool = AutoreleasePool::new();
-    let items = translate_menu_spec(spec);
     // SAFETY: `NSApplication.sharedApplication` returns the live shared application.
     let ns_app = unsafe { send_id_0(class(c"NSApplication"), sel(c"sharedApplication")) };
-    let menu = build_ns_menu("", &items, ns_app, target);
+    let menu = build_ns_menu("", items, ns_app, target);
     let loc = NSPoint {
         x: f64::from(at.x),
         y: f64::from(at.y),
@@ -66,6 +64,7 @@ pub fn popup_context_menu(spec: &MenuSpec, at: Point, view: Id, target: Id) {
             view,
         );
     }
+    true
 }
 
 fn attach_system_submenus(ns_app: Id, root: Id) {
@@ -130,22 +129,21 @@ fn append_submenu(menu: Id, title: &str, items: &[MacMenuItem], ns_app: Id, targ
 
 fn append_action_item(menu: Id, entry: &MacMenuItem, ns_app: Id, target: Id) {
     let MacMenuItem::Action {
-        id,
         title,
         key_equivalent,
         modifier_mask,
         enabled,
         checked,
-        standard,
+        action,
     } = entry
     else {
         return;
     };
-    let (action_sel, item_target) = resolve_action(*standard, ns_app, target);
+    let (action_sel, item_target, tag) = resolve_action(*action, ns_app, target);
     let item = alloc_menu_item(title, action_sel, key_equivalent);
     configure_action_item(
         item.as_ptr(),
-        *id,
+        tag,
         *modifier_mask,
         *enabled,
         *checked,
@@ -175,7 +173,7 @@ fn alloc_menu_item(title: &str, action: Sel, key_eq: &str) -> OwnedObj {
 
 fn configure_action_item(
     item: Id,
-    id: u32,
+    tag: isize,
     modifier_mask: u64,
     enabled: bool,
     checked: bool,
@@ -191,25 +189,32 @@ fn configure_action_item(
         let set_mask: extern "C" fn(Id, Sel, u64) = transmute(objc_msgSend as *const ());
         let set_isize: extern "C" fn(Id, Sel, isize) = transmute(objc_msgSend as *const ());
         set_mask(item, sel(c"setKeyEquivalentModifierMask:"), modifier_mask);
-        set_isize(item, sel(c"setTag:"), id as isize);
+        set_isize(item, sel(c"setTag:"), tag);
         set_isize(item, sel(c"setState:"), state);
         send_void_1_bool(item, sel(c"setEnabled:"), if enabled { YES } else { NO });
         send_void_1_id(item, sel(c"setTarget:"), target);
     }
 }
 
-fn resolve_action(standard: Option<StandardAction>, ns_app: Id, target: Id) -> (Sel, Id) {
-    match standard {
-        Some(StandardAction::About) => (sel(c"orderFrontStandardAboutPanel:"), ns_app),
-        Some(StandardAction::Hide) => (sel(c"hide:"), ns_app),
-        Some(StandardAction::HideOthers) => (sel(c"hideOtherApplications:"), ns_app),
-        Some(StandardAction::ShowAll) => (sel(c"unhideAllApplications:"), ns_app),
-        Some(StandardAction::Quit) => (sel(c"terminate:"), ns_app),
-        Some(StandardAction::CloseWindow) => (sel(c"performClose:"), NIL),
-        Some(StandardAction::FullScreen) => (sel(c"toggleFullScreen:"), NIL),
-        Some(StandardAction::Minimize) => (sel(c"performMiniaturize:"), NIL),
-        Some(StandardAction::Zoom) => (sel(c"performZoom:"), NIL),
-        None => (sel(c"menuItemChosen:"), target),
+fn resolve_action(action: MenuAction, ns_app: Id, target: Id) -> (Sel, Id, isize) {
+    match action {
+        MenuAction::Standard(StandardAction::About) => {
+            (sel(c"orderFrontStandardAboutPanel:"), ns_app, 0)
+        }
+        MenuAction::Standard(StandardAction::Hide) => (sel(c"hide:"), ns_app, 0),
+        MenuAction::Standard(StandardAction::HideOthers) => {
+            (sel(c"hideOtherApplications:"), ns_app, 0)
+        }
+        MenuAction::Standard(StandardAction::ShowAll) => {
+            (sel(c"unhideAllApplications:"), ns_app, 0)
+        }
+        MenuAction::Standard(StandardAction::Quit) => (sel(c"terminate:"), ns_app, 0),
+        MenuAction::Standard(StandardAction::CloseWindow) => (sel(c"performClose:"), NIL, 0),
+        MenuAction::Standard(StandardAction::FullScreen) => (sel(c"toggleFullScreen:"), NIL, 0),
+        MenuAction::Standard(StandardAction::Minimize) => (sel(c"performMiniaturize:"), NIL, 0),
+        MenuAction::Standard(StandardAction::Zoom) => (sel(c"performZoom:"), NIL, 0),
+        MenuAction::MenuBar(id) => (sel(c"menuBarItemChosen:"), target, id as isize),
+        MenuAction::Context(id) => (sel(c"contextMenuItemChosen:"), target, id as isize),
     }
 }
 
@@ -219,12 +224,18 @@ fn menu_target_class() -> Class {
         let cls =
             unsafe { objc_allocateClassPair(class(c"NSObject"), c"OFWMenuTarget".as_ptr(), 0) };
         assert!(!cls.is_null(), "OFWMenuTarget class pair allocates");
-        // SAFETY: `cls` is un-registered and `on_menu_item_chosen` matches `void (id, SEL, id)`.
+        // SAFETY: `cls` is un-registered and both IMPs match `void (id, SEL, id)`.
         unsafe {
             assert!(add_method(
                 cls,
-                c"menuItemChosen:",
-                on_menu_item_chosen as *const c_void,
+                c"menuBarItemChosen:",
+                on_menu_bar_item_chosen as *const c_void,
+                c"v@:@",
+            ));
+            assert!(add_method(
+                cls,
+                c"contextMenuItemChosen:",
+                on_context_menu_item_chosen as *const c_void,
                 c"v@:@",
             ));
             objc_registerClassPair(cls);
@@ -234,15 +245,26 @@ fn menu_target_class() -> Class {
     raw as Class
 }
 
-extern "C" fn on_menu_item_chosen(_this: Id, _cmd: Sel, sender: Id) {
+fn sender_tag(sender: Id) -> Option<u32> {
+    if sender.is_null() {
+        return None;
+    }
+    // SAFETY: `sender` is the clicked `NSMenuItem` responding to `tag`.
+    u32::try_from(unsafe { send_isize_0(sender, sel(c"tag")) }).ok()
+}
+
+extern "C" fn on_menu_bar_item_chosen(_this: Id, _cmd: Sel, sender: Id) {
     catch_panic((), || {
-        if sender.is_null() {
-            return;
+        if let Some(id) = sender_tag(sender) {
+            app::handle_menu_bar_command(id);
         }
-        // SAFETY: `sender` is the clicked `NSMenuItem` responding to `tag`.
-        let tag = unsafe { send_isize_0(sender, sel(c"tag")) };
-        if let Ok(id) = u32::try_from(tag) {
-            app::handle_menu_command(id);
+    });
+}
+
+extern "C" fn on_context_menu_item_chosen(_this: Id, _cmd: Sel, sender: Id) {
+    catch_panic((), || {
+        if let Some(id) = sender_tag(sender) {
+            app::handle_context_menu_command(id);
         }
     });
 }

@@ -11,6 +11,9 @@ const MIN_HEIGHT: f32 = 240.0;
 const BOX_SIDE: f32 = 88.0;
 const FIELD_WIDTH: f32 = 240.0;
 const FIELD_HEIGHT: f32 = 48.0;
+const CTX_COPY: u32 = 1;
+const CTX_CLEAR: u32 = 2;
+
 const RADIUS: f32 = 4.0;
 
 struct Swatch {
@@ -123,7 +126,9 @@ impl FocusBox {
 
     fn handle_text(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         match ev {
-            Event::Text(text) => self.text.push_str(text),
+            Event::Text(text) | Event::Paste(text) => self.text.push_str(text),
+            Event::MenuCommand(CTX_COPY) => cx.set_clipboard(self.display_text()),
+            Event::MenuCommand(CTX_CLEAR) => self.text.clear(),
             Event::ImePreedit { text, .. } => self.preedit = text.clone(),
             Event::ImeCommit(text) => {
                 self.preedit.clear();
@@ -140,14 +145,14 @@ fn context_menu() -> MenuSpec {
     MenuSpec {
         items: vec![
             MenuEntry::Item {
-                id: ofw_mac::menu::CMD_COPY,
+                id: CTX_COPY,
                 title: "Copy".into(),
                 key: None,
                 enabled: true,
             },
             MenuEntry::Item {
-                id: ofw_mac::menu::CMD_PASTE,
-                title: "Paste".into(),
+                id: CTX_CLEAR,
+                title: "Clear".into(),
                 key: None,
                 enabled: true,
             },

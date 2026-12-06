@@ -16,6 +16,7 @@ fn text_events_print_no_text() {
         caret: SECRET.len(),
     };
     assert_eq!(format!("{:?}", Event::Text(SECRET.into())), "Text(..)");
+    assert_eq!(format!("{:?}", Event::Paste(SECRET.into())), "Paste(..)");
     assert_eq!(format!("{preedit:?}"), "ImePreedit { .. }");
     assert_eq!(
         format!("{:?}", Event::ImeCommit(SECRET.into())),
@@ -63,6 +64,7 @@ fn events_actions_and_values_without_text_print_their_fields() {
         "ScrollToRow(5000)"
     );
     assert_eq!(format!("{:?}", A11yAction::Press), "Press");
+    assert_eq!(format!("{:?}", Event::MenuCommand(6)), "MenuCommand(6)");
     let amount = A11yValue::int(1_000, "1,000 sats");
     assert_eq!(
         format!("{amount:?}"),

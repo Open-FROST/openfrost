@@ -1,26 +1,21 @@
 //! This module drives the macOS `NSApplication` main run loop and owns the live `App` state.
 
 use std::cell::RefCell;
-use std::ffi::c_void;
-use std::sync::OnceLock;
 
-use ofw_ui::{App, AppEffect, Cursor, Event, Size};
+use ofw_ui::{App, AppEffect, Cursor, Event, Point, Size};
 
+use crate::app_delegate::create_app_delegate;
 use crate::cg::PixelFrame;
+use crate::effects::{is_secure_focus, run_effects, track_right_down, EffectHost};
 use crate::events::{drain_a11y_destroyed, initial_window_size, viewport_resize};
-use crate::menu::{menu_command_event, CMD_PASTE};
-use crate::objc::{
-    add_method, catch_panic, class, objc_allocateClassPair, objc_registerClassPair, sel, send_id_0,
-    send_void_0, AutoreleasePool, Bool, Class, Id, OwnedObj, Sel, ENC_BOOL_1, YES,
-};
+use crate::menu::{menu_command_event, MacMenuItem, CMD_PASTE};
+use crate::objc::{class, sel, send_id_0, send_void_0, AutoreleasePool, Id, OwnedObj, YES};
 use crate::objc_msg::{send_bool_0, send_bool_1_isize, send_void_1_bool, send_void_1_id};
 use crate::text_input::ImeState;
 use crate::{clipboard, menu_mac, view, window};
 
 /// `NSApplicationActivationPolicyRegular` gives an unbundled binary a Dock icon and menu bar.
 const ACTIVATION_POLICY_REGULAR: isize = 0;
-
-static APP_DELEGATE_CLASS: OnceLock<usize> = OnceLock::new();
 
 pub(crate) struct AppState {
     pub(crate) app: App,
@@ -29,6 +24,7 @@ pub(crate) struct AppState {
     window: Id,
     menu_target: Id,
     cursor: Cursor,
+    right_down: Option<Point>,
     window_open: bool,
     _owned: [OwnedObj; 5],
 }
@@ -111,6 +107,7 @@ fn store_app_state(app: App, view: Id, window: Id, owned: [OwnedObj; 5]) {
             window,
             menu_target,
             cursor: Cursor::Default,
+            right_down: None,
             window_open: true,
             _owned: owned,
         });
@@ -133,21 +130,28 @@ fn assert_main_thread() {
     );
 }
 
-fn activate_app(ns_app: Id) {
+pub(crate) fn activate_app(ns_app: Id) {
     // SAFETY: `ns_app` is the shared `NSApplication` instance accepting `activateIgnoringOtherApps:`.
     unsafe { send_void_1_bool(ns_app, sel(c"activateIgnoringOtherApps:"), YES) };
 }
 
 /// `dispatch_event` delivers `ev` to `App` and applies every resulting platform effect.
 pub fn dispatch_event(ev: Event) {
-    let effects = with_state_mut(|state| state.window_open.then(|| state.app.handle(ev))).flatten();
+    let effects = with_state_mut(|state| {
+        if !state.window_open {
+            return None;
+        }
+        track_right_down(&mut state.right_down, &ev);
+        Some(state.app.handle(ev))
+    })
+    .flatten();
     if let Some(effects) = effects {
         apply_effects(effects);
     }
 }
 
-/// `handle_menu_command` translates a menu item tag into a toolkit event and dispatches the event.
-pub fn handle_menu_command(id: u32) {
+/// `handle_menu_bar_command` translates a menu bar item tag into a toolkit event.
+pub fn handle_menu_bar_command(id: u32) {
     let clip = if id == CMD_PASTE {
         clipboard::read_text()
     } else {
@@ -158,30 +162,52 @@ pub fn handle_menu_command(id: u32) {
     }
 }
 
-/// `apply_effects` executes platform effects with no `STATE` borrow held to keep callbacks re-entrant.
-pub fn apply_effects(effects: Vec<AppEffect>) {
-    let mut needs_redraw = false;
-    for effect in effects {
-        match effect {
-            AppEffect::Redraw => needs_redraw = true,
-            AppEffect::SetCursor(cursor) => {
-                with_state_mut(|state| state.cursor = cursor);
-                view::apply_cursor(cursor);
-            }
-            AppEffect::Clipboard(text) => clipboard::write_text(&text),
-            AppEffect::ShowMenu(spec, at) => {
-                if let Some((view_ptr, target_ptr)) = active_menu_handles() {
-                    menu_mac::popup_context_menu(&spec, at, view_ptr, target_ptr);
-                }
-            }
-            AppEffect::Announce(_) => {}
-        }
+/// `handle_context_menu_command` delivers a context menu item id as [`Event::MenuCommand`].
+pub fn handle_context_menu_command(id: u32) {
+    dispatch_event(Event::MenuCommand(id));
+}
+
+struct MacEffectHost;
+
+impl EffectHost for MacEffectHost {
+    fn is_secure_focus(&self) -> bool {
+        with_state(|s| is_secure_focus(&s.app.a11y_snapshot())).unwrap_or(true)
     }
-    if needs_redraw {
+
+    fn set_cursor(&mut self, cursor: Cursor) {
+        with_state_mut(|s| s.cursor = cursor);
+        view::apply_cursor(cursor);
+    }
+
+    fn write_clipboard(&mut self, text: &str) {
+        clipboard::write_text(text);
+    }
+
+    fn popup_context_menu(&mut self, items: &[MacMenuItem], at: Point) -> bool {
+        let Some((view_ptr, target_ptr)) = active_menu_handles() else {
+            return false;
+        };
+        menu_mac::popup_context_menu(items, at, view_ptr, target_ptr)
+    }
+
+    fn take_right_down_point(&mut self) -> Option<Point> {
+        with_state_mut(|s| s.right_down.take()).flatten()
+    }
+
+    fn dispatch_event(&mut self, ev: Event) {
+        dispatch_event(ev);
+    }
+
+    fn request_redraw(&mut self) {
         if let Some((view_ptr, _)) = active_handles() {
             view::request_redraw(view_ptr);
         }
     }
+}
+
+/// `apply_effects` executes platform effects with no `STATE` borrow held to keep callbacks re-entrant.
+pub fn apply_effects(effects: Vec<AppEffect>) {
+    run_effects(&mut MacEffectHost, effects);
 }
 
 /// `sync_viewport` updates `App` with the current logical view size and display scale factor.
@@ -236,64 +262,10 @@ pub fn mark_window_closed() {
     with_state_mut(|state| state.window_open = false);
 }
 
-fn active_handles() -> Option<(Id, Id)> {
+pub(crate) fn active_handles() -> Option<(Id, Id)> {
     with_state(|s| s.window_open.then_some((s.view, s.window))).flatten()
 }
 
 fn active_menu_handles() -> Option<(Id, Id)> {
     with_state(|s| s.window_open.then_some((s.view, s.menu_target))).flatten()
-}
-
-fn create_app_delegate() -> OwnedObj {
-    // SAFETY: `OFWAppDelegate` subclasses `NSObject` and responds to `alloc` and `init`.
-    unsafe {
-        let alloc = send_id_0(app_delegate_class(), sel(c"alloc"));
-        OwnedObj::from_retained(send_id_0(alloc, sel(c"init")))
-    }
-}
-
-fn app_delegate_class() -> Class {
-    let raw = *APP_DELEGATE_CLASS.get_or_init(|| {
-        // SAFETY: `NSObject` is a valid superclass and `OFWAppDelegate` registers once.
-        let cls =
-            unsafe { objc_allocateClassPair(class(c"NSObject"), c"OFWAppDelegate".as_ptr(), 0) };
-        assert!(!cls.is_null(), "OFWAppDelegate class pair allocates");
-        // SAFETY: `cls` is un-registered and each IMP matches its ObjC type encoding.
-        unsafe {
-            assert!(add_method(
-                cls,
-                c"applicationDidFinishLaunching:",
-                on_did_finish_launching as *const c_void,
-                c"v@:@",
-            ));
-            assert!(add_method(
-                cls,
-                c"applicationShouldTerminateAfterLastWindowClosed:",
-                on_should_terminate_after_last_window_closed as *const c_void,
-                ENC_BOOL_1,
-            ));
-            objc_registerClassPair(cls);
-        }
-        cls as usize
-    });
-    raw as Class
-}
-
-extern "C" fn on_did_finish_launching(_this: Id, _cmd: Sel, _notif: Id) {
-    catch_panic((), || {
-        // SAFETY: `NSApplication.sharedApplication` returns the live main application.
-        let ns_app = unsafe { send_id_0(class(c"NSApplication"), sel(c"sharedApplication")) };
-        if let Some((_, win)) = active_handles() {
-            window::order_front(win);
-        }
-        activate_app(ns_app);
-    });
-}
-
-extern "C" fn on_should_terminate_after_last_window_closed(
-    _this: Id,
-    _cmd: Sel,
-    _sender: Id,
-) -> Bool {
-    YES
 }

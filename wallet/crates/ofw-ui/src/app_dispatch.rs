@@ -71,6 +71,8 @@ pub(crate) fn route_event(
         // commit an edit when the window loses focus.
         Event::Key { .. }
         | Event::Text(_)
+        | Event::Paste(_)
+        | Event::MenuCommand(_)
         | Event::ImePreedit { .. }
         | Event::ImeCommit(_)
         | Event::FocusWindow(_) => {

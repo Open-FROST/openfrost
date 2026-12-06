@@ -5,6 +5,7 @@ use std::ffi::{c_void, CStr};
 use ofw_ui::{Event, Rect};
 
 use crate::events::translate_key_event;
+use crate::menu::{is_paste_shortcut, CMD_PASTE};
 use crate::objc::{
     add_method, catch_panic, class, class_addProtocol, from_ns_string, ns_string, protocol, sel,
     send_id_0, Bool, Class, Id, NSPoint, NSRange, NSRect, Sel, ENC_BOOL_0, NIL, NO, YES,
@@ -177,6 +178,10 @@ fn view_rect_to_screen(view: Id, rect: Rect) -> NSRect {
 extern "C" fn on_key_down(this: Id, _cmd: Sel, event: Id) {
     catch_panic((), || {
         let key_ev = translate_ns_key(event, true);
+        if is_paste_shortcut(key_ev.as_ref()) {
+            app::handle_menu_bar_command(CMD_PASTE);
+            return;
+        }
         app_ime::begin_key_down();
         // SAFETY: `NSArray.arrayWithObject:` wraps `event` for `NSView.interpretKeyEvents:`.
         // No `STATE` borrow is held here because AppKit re-enters `NSTextInputClient` callbacks.

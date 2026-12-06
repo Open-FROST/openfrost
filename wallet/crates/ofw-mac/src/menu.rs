@@ -1,38 +1,21 @@
-//! This module builds and translates [`MenuSpec`] trees for the native macOS `NSMenu` bar.
+//! This module translates [`MenuSpec`] context menus and built-in macOS menu bar commands.
 
 use ofw_ui::{Event, Key, MenuEntry, MenuSpec, Mods};
 
 use crate::events::{key_to_equivalent, mods_to_flags};
+use crate::menu_bar::build_default_menu_bar;
 
-/// Command id for the About item in the App menu.
-pub const CMD_ABOUT: u32 = 1;
-/// Command id for the Settings item (`⌘,`) in the App menu.
+/// This constant identifies the Settings item (`⌘,`) in the App menu.
 pub const CMD_SETTINGS: u32 = 2;
-/// Command id for the Hide item (`⌘H`) in the App menu.
-pub const CMD_HIDE: u32 = 3;
-/// Command id for the Hide Others item (`⌥⌘H`) in the App menu.
-pub const CMD_HIDE_OTHERS: u32 = 4;
-/// Command id for the Show All item in the App menu.
-pub const CMD_SHOW_ALL: u32 = 5;
-/// Command id for the Quit item (`⌘Q`) in the App menu.
-pub const CMD_QUIT: u32 = 6;
-/// Command id for the Close Window item (`⌘W`) in the File menu.
-pub const CMD_CLOSE_WINDOW: u32 = 7;
-/// Command id for the Cut item (`⌘X`) in the Edit menu.
+/// This constant identifies the Cut item (`⌘X`) in the Edit menu.
 pub const CMD_CUT: u32 = 8;
-/// Command id for the Copy item (`⌘C`) in the Edit menu.
+/// This constant identifies the Copy item (`⌘C`) in the Edit menu.
 pub const CMD_COPY: u32 = 9;
-/// Command id for the Paste item (`⌘V`) in the Edit menu.
+/// This constant identifies the Paste item (`⌘V`) in the Edit menu.
 pub const CMD_PASTE: u32 = 10;
-/// Command id for the Select All item (`⌘A`) in the Edit menu.
+/// This constant identifies the Select All item (`⌘A`) in the Edit menu.
 pub const CMD_SELECT_ALL: u32 = 11;
-/// Command id for the Full Screen item (`⌃⌘F`) in the View menu.
-pub const CMD_FULL_SCREEN: u32 = 12;
-/// Command id for the Minimize item (`⌘M`) in the Window menu.
-pub const CMD_MINIMIZE: u32 = 13;
-/// Command id for the Zoom item in the Window menu.
-pub const CMD_ZOOM: u32 = 14;
-/// Command id for the Help item in the Help menu.
+/// This constant identifies the Help item in the Help menu.
 pub const CMD_HELP: u32 = 15;
 
 const CMD: Mods = Mods {
@@ -41,58 +24,55 @@ const CMD: Mods = Mods {
     alt: false,
     cmd: true,
 };
-const ALT_CMD: Mods = Mods {
-    shift: false,
-    ctrl: false,
-    alt: true,
-    cmd: true,
-};
-const CTRL_CMD: Mods = Mods {
-    shift: false,
-    ctrl: true,
-    alt: false,
-    cmd: true,
-};
 
 /// `StandardAction` names a built-in AppKit application or responder-chain menu selector.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StandardAction {
-    /// Invokes `orderFrontStandardAboutPanel:` on `NSApp`.
+    /// This action invokes `orderFrontStandardAboutPanel:` on `NSApp`.
     About,
-    /// Invokes `hide:` on `NSApp`.
+    /// This action invokes `hide:` on `NSApp`.
     Hide,
-    /// Invokes `hideOtherApplications:` on `NSApp`.
+    /// This action invokes `hideOtherApplications:` on `NSApp`.
     HideOthers,
-    /// Invokes `unhideAllApplications:` on `NSApp`.
+    /// This action invokes `unhideAllApplications:` on `NSApp`.
     ShowAll,
-    /// Invokes `terminate:` on `NSApp`.
+    /// This action invokes `terminate:` on `NSApp`.
     Quit,
-    /// Invokes `performClose:` on the responder chain.
+    /// This action invokes `performClose:` on the responder chain.
     CloseWindow,
-    /// Invokes `toggleFullScreen:` on the responder chain.
+    /// This action invokes `toggleFullScreen:` on the responder chain.
     FullScreen,
-    /// Invokes `performMiniaturize:` on the responder chain.
+    /// This action invokes `performMiniaturize:` on the responder chain.
     Minimize,
-    /// Invokes `performZoom:` on the responder chain.
+    /// This action invokes `performZoom:` on the responder chain.
     Zoom,
+}
+
+/// `MenuAction` separates native AppKit selectors, menu-bar commands and caller context ids.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuAction {
+    /// This variant invokes a built-in AppKit selector on `NSApp` or the responder chain.
+    Standard(StandardAction),
+    /// This variant dispatches a built-in menu bar command through [`menu_command_event`].
+    MenuBar(u32),
+    /// This variant delivers [`Event::MenuCommand`] for an entry in a caller's [`MenuSpec`].
+    Context(u32),
 }
 
 /// `MacMenuItem` is the platform-free descriptor used to build an `NSMenuItem`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MacMenuItem {
-    /// A menu separator line.
+    /// This variant draws a menu separator line.
     Separator,
-    /// A nested submenu entry with its translated child items.
+    /// This variant holds a nested submenu entry and its translated child items.
     Submenu {
         /// This field holds the submenu label.
         title: String,
         /// This list holds the translated child items.
         items: Vec<MacMenuItem>,
     },
-    /// An actionable menu item with shortcut, state and optional AppKit selector.
+    /// This variant holds an actionable menu item with shortcut, state and action kind.
     Action {
-        /// This identifier tags the menu item.
-        id: u32,
         /// This field holds the visible item label.
         title: String,
         /// This field holds the AppKit `keyEquivalent` string.
@@ -103,103 +83,17 @@ pub enum MacMenuItem {
         enabled: bool,
         /// This flag controls whether the item shows a check mark.
         checked: bool,
-        /// This field selects a built-in AppKit action when present.
-        standard: Option<StandardAction>,
+        /// This field names the action triggered when the item is chosen.
+        action: MenuAction,
     },
 }
 
-/// `default_menu_bar` builds the standard macOS menu bar [`MenuSpec`] for `app_name`.
-pub fn default_menu_bar(app_name: &str) -> MenuSpec {
-    MenuSpec {
-        items: vec![
-            submenu(app_name, app_menu_items(app_name)),
-            submenu("File", file_menu_items()),
-            submenu("Edit", edit_menu_items()),
-            submenu("View", view_menu_items()),
-            submenu("Window", window_menu_items()),
-            submenu(
-                "Help",
-                vec![item(CMD_HELP, &format!("{app_name} Help"), None)],
-            ),
-        ],
-    }
+/// `default_menu_bar` builds the standard macOS menu bar items for `app_name`.
+pub fn default_menu_bar(app_name: &str) -> Vec<MacMenuItem> {
+    build_default_menu_bar(app_name)
 }
 
-fn file_menu_items() -> Vec<MenuEntry> {
-    vec![item(
-        CMD_CLOSE_WINDOW,
-        "Close Window",
-        Some((Key::Char('w'), CMD)),
-    )]
-}
-
-fn view_menu_items() -> Vec<MenuEntry> {
-    vec![item(
-        CMD_FULL_SCREEN,
-        "Enter Full Screen",
-        Some((Key::Char('f'), CTRL_CMD)),
-    )]
-}
-
-fn window_menu_items() -> Vec<MenuEntry> {
-    vec![
-        item(CMD_MINIMIZE, "Minimize", Some((Key::Char('m'), CMD))),
-        item(CMD_ZOOM, "Zoom", None),
-    ]
-}
-
-fn app_menu_items(app_name: &str) -> Vec<MenuEntry> {
-    vec![
-        item(CMD_ABOUT, &format!("About {app_name}"), None),
-        MenuEntry::Separator,
-        item(CMD_SETTINGS, "Settings…", Some((Key::Char(','), CMD))),
-        MenuEntry::Separator,
-        item(
-            CMD_HIDE,
-            &format!("Hide {app_name}"),
-            Some((Key::Char('h'), CMD)),
-        ),
-        item(
-            CMD_HIDE_OTHERS,
-            "Hide Others",
-            Some((Key::Char('h'), ALT_CMD)),
-        ),
-        item(CMD_SHOW_ALL, "Show All", None),
-        MenuEntry::Separator,
-        item(
-            CMD_QUIT,
-            &format!("Quit {app_name}"),
-            Some((Key::Char('q'), CMD)),
-        ),
-    ]
-}
-
-fn edit_menu_items() -> Vec<MenuEntry> {
-    vec![
-        item(CMD_CUT, "Cut", Some((Key::Char('x'), CMD))),
-        item(CMD_COPY, "Copy", Some((Key::Char('c'), CMD))),
-        item(CMD_PASTE, "Paste", Some((Key::Char('v'), CMD))),
-        item(CMD_SELECT_ALL, "Select All", Some((Key::Char('a'), CMD))),
-    ]
-}
-
-fn item(id: u32, title: &str, key: Option<(Key, Mods)>) -> MenuEntry {
-    MenuEntry::Item {
-        id,
-        title: title.to_string(),
-        key,
-        enabled: true,
-    }
-}
-
-fn submenu(title: &str, items: Vec<MenuEntry>) -> MenuEntry {
-    MenuEntry::Submenu {
-        title: title.to_string(),
-        spec: MenuSpec { items },
-    }
-}
-
-/// `translate_menu_spec` converts a [`MenuSpec`] into [`MacMenuItem`] descriptors.
+/// `translate_menu_spec` converts a caller's [`MenuSpec`] into context [`MacMenuItem`]s.
 pub fn translate_menu_spec(spec: &MenuSpec) -> Vec<MacMenuItem> {
     spec.items.iter().map(translate_entry).collect()
 }
@@ -216,7 +110,7 @@ fn translate_entry(entry: &MenuEntry) -> MacMenuItem {
             title,
             key,
             enabled,
-        } => translate_action(*id, title, *key, *enabled, false),
+        } => translate_context_action(*id, title, *key, *enabled, false),
         MenuEntry::CheckItem {
             id,
             title,
@@ -230,11 +124,11 @@ fn translate_entry(entry: &MenuEntry) -> MacMenuItem {
             key,
             enabled,
             checked,
-        } => translate_action(*id, title, *key, *enabled, *checked),
+        } => translate_context_action(*id, title, *key, *enabled, *checked),
     }
 }
 
-fn translate_action(
+fn translate_context_action(
     id: u32,
     title: &str,
     key: Option<(Key, Mods)>,
@@ -247,32 +141,28 @@ fn translate_action(
             None => (String::new(), 0),
         };
     MacMenuItem::Action {
-        id,
         title: title.to_string(),
         key_equivalent,
         modifier_mask,
         enabled,
         checked,
-        standard: standard_action(id),
+        action: MenuAction::Context(id),
     }
 }
 
-fn standard_action(id: u32) -> Option<StandardAction> {
-    match id {
-        CMD_ABOUT => Some(StandardAction::About),
-        CMD_HIDE => Some(StandardAction::Hide),
-        CMD_HIDE_OTHERS => Some(StandardAction::HideOthers),
-        CMD_SHOW_ALL => Some(StandardAction::ShowAll),
-        CMD_QUIT => Some(StandardAction::Quit),
-        CMD_CLOSE_WINDOW => Some(StandardAction::CloseWindow),
-        CMD_FULL_SCREEN => Some(StandardAction::FullScreen),
-        CMD_MINIMIZE => Some(StandardAction::Minimize),
-        CMD_ZOOM => Some(StandardAction::Zoom),
-        _ => None,
-    }
+/// `is_paste_shortcut` reports whether `ev` is the standard `⌘V` paste key press.
+pub fn is_paste_shortcut(ev: Option<&Event>) -> bool {
+    matches!(
+        ev,
+        Some(Event::Key {
+            key: Key::Char('v'),
+            mods,
+            down: true,
+        }) if *mods == CMD
+    )
 }
 
-/// `menu_command_event` maps a custom menu command id and optional clipboard text to an [`Event`].
+/// `menu_command_event` maps a built-in menu bar command and pasteboard text to an [`Event`].
 pub fn menu_command_event(command_id: u32, clipboard_text: Option<String>) -> Option<Event> {
     let cmd_key = |c: char| Event::Key {
         key: Key::char(c),
@@ -284,10 +174,18 @@ pub fn menu_command_event(command_id: u32, clipboard_text: Option<String>) -> Op
         CMD_COPY => Some(cmd_key('c')),
         CMD_SELECT_ALL => Some(cmd_key('a')),
         CMD_SETTINGS => Some(cmd_key(',')),
-        CMD_PASTE => match clipboard_text {
-            Some(text) if !text.is_empty() => Some(Event::Text(text)),
-            _ => Some(cmd_key('v')),
-        },
+        CMD_PASTE => clipboard_text
+            .filter(|text| !text.is_empty())
+            .map(Event::Paste),
         _ => None,
+    }
+}
+
+/// `menu_action_event` maps a chosen [`MenuAction`] and optional pasteboard text to an [`Event`].
+pub fn menu_action_event(action: MenuAction, clipboard_text: Option<String>) -> Option<Event> {
+    match action {
+        MenuAction::Standard(_) => None,
+        MenuAction::MenuBar(id) => menu_command_event(id, clipboard_text),
+        MenuAction::Context(id) => Some(Event::MenuCommand(id)),
     }
 }

@@ -10,8 +10,8 @@ use ofw_mac::events::{
     VK_RETURN, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
 };
 use ofw_mac::menu::{
-    default_menu_bar, menu_command_event, translate_menu_spec, MacMenuItem, StandardAction,
-    CMD_COPY, CMD_PASTE, CMD_SETTINGS,
+    default_menu_bar, menu_command_event, translate_menu_spec, MacMenuItem, MenuAction,
+    StandardAction, CMD_COPY, CMD_PASTE, CMD_SETTINGS,
 };
 use ofw_ui::{
     App, Cursor, Event, Key, MenuEntry, MenuSpec, Mods, MouseButton, Point, Rect, Row, Size, Theme,
@@ -192,7 +192,7 @@ fn find_action<'a>(items: &'a [MacMenuItem], key_eq: &str, mask: u64) -> Option<
 
 #[test]
 fn default_menu_bar_contains_six_menus_and_standard_shortcuts() {
-    let built = translate_menu_spec(&default_menu_bar("OpenFROST Wallet"));
+    let built = default_menu_bar("OpenFROST Wallet");
     let titles: Vec<&str> = built
         .iter()
         .filter_map(|i| match i {
@@ -207,14 +207,14 @@ fn default_menu_bar_contains_six_menus_and_standard_shortcuts() {
     assert!(matches!(
         find_action(&built, "q", MOD_CMD),
         Some(MacMenuItem::Action {
-            standard: Some(StandardAction::Quit),
+            action: MenuAction::Standard(StandardAction::Quit),
             ..
         })
     ));
     assert!(matches!(
         find_action(&built, "w", MOD_CMD),
         Some(MacMenuItem::Action {
-            standard: Some(StandardAction::CloseWindow),
+            action: MenuAction::Standard(StandardAction::CloseWindow),
             ..
         })
     ));
@@ -248,12 +248,12 @@ fn menu_spec_entries_and_commands_translate_accurately() {
     assert_eq!(items.len(), 3);
     assert!(matches!(
         &items[0],
-        MacMenuItem::Action { id: 100, key_equivalent, modifier_mask, enabled: true, checked: true, standard: None, .. }
+        MacMenuItem::Action { action: MenuAction::Context(100), key_equivalent, modifier_mask, enabled: true, checked: true, .. }
             if key_equivalent == "f" && *modifier_mask == MOD_CMD
     ));
     assert!(matches!(
         &items[1],
-        MacMenuItem::Action { id: 101, key_equivalent, modifier_mask: 0, enabled: false, checked: false, .. }
+        MacMenuItem::Action { action: MenuAction::Context(101), key_equivalent, modifier_mask: 0, enabled: false, checked: false, .. }
             if key_equivalent.is_empty()
     ));
     assert_eq!(items[2], MacMenuItem::Separator);
@@ -267,8 +267,10 @@ fn menu_spec_entries_and_commands_translate_accurately() {
     );
     assert_eq!(
         menu_command_event(CMD_PASTE, Some("bc1qtest".into())),
-        Some(Event::Text("bc1qtest".into()))
+        Some(Event::Paste("bc1qtest".into()))
     );
+    assert_eq!(menu_command_event(CMD_PASTE, None), None);
+    assert_eq!(menu_command_event(CMD_PASTE, Some(String::new())), None);
 }
 
 #[test]
