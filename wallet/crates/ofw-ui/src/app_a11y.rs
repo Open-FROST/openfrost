@@ -27,10 +27,10 @@ pub(crate) fn build_raw_snapshot(
     let FinishedBuild {
         mut nodes,
         publications,
-        contested,
+        sealed,
     } = builder.finish();
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
-    let secure_nodes = normalize_snapshot_nodes(&mut nodes, &contested, root_id);
+    let secure_nodes = normalize_snapshot_nodes(&mut nodes, &sealed, root_id);
     let snapshot = A11ySnapshot {
         revision,
         root: root_id,
@@ -47,11 +47,11 @@ pub(crate) fn build_raw_snapshot(
 
 fn normalize_snapshot_nodes(
     nodes: &mut Vec<A11yNode>,
-    contested: &BTreeSet<NodeId>,
+    sealed: &BTreeSet<NodeId>,
     root: NodeId,
 ) -> BTreeSet<NodeId> {
     prune_relations(nodes);
-    let secure_nodes = seal_secure_fields(nodes, contested, root);
+    let secure_nodes = seal_secure_fields(nodes, sealed, root);
     expose_focus_actions(nodes);
     apply_modal_isolation(nodes);
     strip_blocked_actions(nodes);

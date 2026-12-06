@@ -206,3 +206,34 @@ fn secure_stop_after_a_plain_node_with_its_id_takes_no_focus() {
     assert!(!app.set_focus(Some(taken)).0);
     assert_sealed(&mut app, &queues);
 }
+
+#[test]
+fn plain_contest_beside_a_hint_that_owns_its_own_group_keeps_both_nodes() {
+    let [field, field_group, hint, hint_group, shared] = [(); 5].map(|_| NodeId::next());
+    let tangled = script(move |b| {
+        let owner = secure(field, &[hint], b);
+        let mut tangle = node(hint, Role::Text, b);
+        tangle.relations.owns = vec![field_group, hint_group];
+        b.with_node(node(field_group, Role::Group, b), |b| {
+            b.add_leaf(owner);
+        });
+        b.with_node(node(hint_group, Role::Group, b), |b| {
+            b.add_leaf(tangle);
+            b.add_leaf(node(shared, Role::Button, b));
+            b.add_leaf(node(shared, Role::Button, b));
+        });
+        None
+    });
+    let (app, _) = mount(vec![tangled]);
+    let snap = app.a11y_snapshot();
+    snap.validate().expect("the sealed tree is valid");
+    let kept = [field, field_group, hint_group].map(|id| snap.node(id).is_some());
+    assert_eq!(kept, [true; 3]);
+    assert!(snap.node(hint).is_none(), "the owned hint stayed");
+    let buttons = snap.nodes.iter().filter(|n| n.role == Role::Button);
+    assert_eq!(
+        buttons.count(),
+        2,
+        "the seal took an unrelated plain contest"
+    );
+}

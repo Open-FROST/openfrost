@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{A11yBuilder, Publication};
 use crate::access::{A11yNode, Role};
 use crate::access_id::NodeId;
+use crate::access_reach::seal_plan;
 
 /// `FinishedBuild` is what a build hands the snapshot.
 pub(crate) struct FinishedBuild {
@@ -13,8 +14,8 @@ pub(crate) struct FinishedBuild {
     pub(crate) nodes: Vec<A11yNode>,
     /// This list holds the publication of each node in `nodes`, at the same index.
     pub(crate) publications: Vec<Publication>,
-    /// These are the final ids of the nodes in each contest that touches a secure field.
-    pub(crate) contested: BTreeSet<NodeId>,
+    /// These are the ids of the nodes the seal hides, as [`seal_plan`] finds them.
+    pub(crate) sealed: BTreeSet<NodeId>,
 }
 
 /// `Added` records what `add_leaf` gave a node, so `finish` can put it back.
@@ -48,7 +49,7 @@ impl Added {
 
 impl A11yBuilder<'_> {
     /// `finish` returns the nodes in reading order, the record of who published each one, and the
-    /// ids of every node in a secure contest. Each node gets back the id and parent `add_leaf`
+    /// ids of every node the seal hides. Each node gets back the id and parent `add_leaf`
     /// assigned, and its relations name live ids. A node added as a secure field gets that role
     /// back, and each node gets back the `owns` entries it was added with. Each node's children are
     /// the nodes attached to it, in the order they were added. A widget therefore can't change the
@@ -65,12 +66,12 @@ impl A11yBuilder<'_> {
             node.relations.remap(|id| id_map.resolve_live(id));
         }
         // The secure contests are decided first, so they still see the owns that named them.
-        let contested = self.contests.secure_ids(&self.nodes);
+        let sealed = seal_plan(&self.nodes, &self.contests);
         self.contests.drop_owned(&mut self.nodes);
         FinishedBuild {
             nodes: self.nodes,
             publications: self.publications,
-            contested,
+            sealed,
         }
     }
 
