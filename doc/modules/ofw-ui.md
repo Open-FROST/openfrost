@@ -273,8 +273,9 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   widths and, when those minimums exceed the table width, down to `MIN_COLUMN_WIDTH`. Layout
   shrinks excess column widths the same way. A resized column keeps its configured minimum only
   when that minimum and the later columns' minimums fit right of its left edge. Otherwise the
-  column and the space kept for later columns use `MIN_COLUMN_WIDTH`. Every edge stays inside the
-  table after any resize while the columns' `MIN_COLUMN_WIDTH` floors fit. When even the floors
+  column and the space kept for later columns use `MIN_COLUMN_WIDTH`. When that clamp would narrow
+  a growing column or widen a shrinking one, the column keeps its width. Every edge stays inside
+  the table after any resize while the columns' `MIN_COLUMN_WIDTH` floors fit. When even the floors
   exceed the table width, the last columns clip at the right edge while keyboard navigation and
   `Option+Left` or `Option+Right` still reach and resize every column. Column offsets accumulate in
   `f64`, so extreme widths stay finite. A drag ends on release or whenever `App` drops the pointer

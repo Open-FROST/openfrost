@@ -209,7 +209,12 @@ impl Table {
             return false;
         }
         let old = self.columns[col].width;
-        let next = self.clamp_column_width(col, candidate);
+        let clamped = self.clamp_column_width(col, candidate);
+        // A grow never narrows and a shrink never widens, so a clamp against the request keeps
+        // the current width, which already sits inside the table.
+        let against = (candidate > f64::from(old) && clamped < old)
+            || (candidate < f64::from(old) && clamped > old);
+        let next = if against { old } else { clamped };
         let changed = next.to_bits() != old.to_bits();
         self.columns[col].width = next;
         let shrunk = if next > old && self.floors_fit() {
