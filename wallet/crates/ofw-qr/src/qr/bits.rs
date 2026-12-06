@@ -11,6 +11,12 @@ const TERMINATOR_MAX_BITS: usize = 4;
 /// check runs first, so oversized input fails without a per-byte mode scan.
 const MAX_INPUT_LEN: usize = 7_089;
 
+#[cfg(test)]
+thread_local! {
+    /// Counts mode scans, so a test can see oversized input fail before one starts.
+    static MODE_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Encoding mode for one QR data segment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -58,6 +64,8 @@ pub(crate) fn char_count_bits(mode: Mode, version: u8) -> usize {
 
 /// Picks the narrowest single-segment mode that represents every byte in `data`.
 pub(crate) fn choose_mode(data: &[u8]) -> Mode {
+    #[cfg(test)]
+    MODE_SCANS.with(|c| c.set(c.get() + 1));
     if data.is_empty() {
         return Mode::Byte;
     }
@@ -278,6 +286,21 @@ mod tests {
             pick_version(&vec![b'9'; 7_090], EcLevel::L, 1),
             Err(QrEncodeError::TooLong)
         );
+    }
+
+    #[test]
+    fn oversized_input_fails_before_the_mode_scan() {
+        MODE_SCANS.with(|c| c.set(0));
+        assert_eq!(
+            pick_version(&vec![b'Z'; 16 << 20], EcLevel::L, 1),
+            Err(QrEncodeError::TooLong)
+        );
+        assert_eq!(MODE_SCANS.with(std::cell::Cell::get), 0);
+        assert_eq!(
+            pick_version(&vec![b'9'; 7_089], EcLevel::L, 1),
+            Ok((40, Mode::Numeric))
+        );
+        assert_eq!(MODE_SCANS.with(std::cell::Cell::get), 1);
     }
 
     // ISO/IEC 18004 Annex I data codewords for "01234567" at 1-M.
