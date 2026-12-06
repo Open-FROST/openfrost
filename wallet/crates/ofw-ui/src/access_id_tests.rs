@@ -15,8 +15,7 @@ fn releasing_two_generations_of_one_key_keeps_one_record() {
         map.release(second);
         assert_eq!(map.id_for_key(key.clone()), second);
     }
-    assert!(map.released.is_empty());
-    assert!(map.released_reverse.is_empty());
+    assert_eq!(map.released.counts(), (0, 0, 0));
 }
 
 #[test]
@@ -30,7 +29,7 @@ fn a_key_rebuilt_before_each_release_keeps_no_old_records() {
         map.release(current);
         current = next;
     }
-    assert!(map.released_reverse.is_empty());
+    assert_eq!(map.released.counts(), (0, 0, 0));
 }
 
 #[test]
@@ -72,4 +71,27 @@ fn a_cached_widget_keeps_its_key_after_its_alias_is_released_too() {
     map.release(alias);
     assert_eq!(map.resolve_for_build(first), first);
     assert_eq!(map.id_for_key(key), first);
+}
+
+#[test]
+fn a_million_released_keys_stay_capped_and_forgotten_keys_get_fresh_ids() {
+    let mut map = NodeIdMap::new();
+    let (mut first_id, mut last_id) = (None, None);
+    for row in 0..1_000_000_u64 {
+        let id = map.id_for_key(A11yKey::model("row", row));
+        first_id.get_or_insert(id);
+        last_id = Some(id);
+        map.retire(id);
+        map.release(id);
+    }
+    let cap = released::MAX_RELEASED_RECORDS;
+    assert_eq!(map.released.counts(), (cap, cap, cap));
+
+    let returning_old = map.id_for_key(A11yKey::model("row", 0));
+    assert_ne!(Some(returning_old), first_id);
+    assert!(returning_old > last_id.unwrap());
+    assert_eq!(
+        map.id_for_key(A11yKey::model("row", 999_999)),
+        last_id.unwrap()
+    );
 }

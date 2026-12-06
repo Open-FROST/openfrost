@@ -117,16 +117,17 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 
 ## Accessibility
 
-`access.rs` and its private submodules (`access_id.rs`, `access_role.rs`, `access_meta.rs`,
-`access_state.rs`, `access_action.rs`, `access_text.rs`, `access_tree.rs`, `access_validate.rs`,
-`access_relations.rs`, `access_diff.rs`, `access_diff_text.rs`, `access_json.rs`,
-`access_json_event.rs` and `json_writer.rs`) implement the schema from section 2 of
-[../design/wallet-accessibility.md](../design/wallet-accessibility.md).
+`access.rs` and its private submodules (`access_id.rs`, `access_released.rs`, `access_role.rs`,
+`access_meta.rs`, `access_state.rs`, `access_action.rs`, `access_text.rs`, `access_tree.rs`,
+`access_validate.rs`, `access_relations.rs`, `access_diff.rs`, `access_diff_text.rs`,
+`access_json.rs`, `access_json_event.rs` and `json_writer.rs`) implement the schema from section 2
+of [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. When a node leaves the tree, `App` emits
   `A11yEvent::Destroyed` and reserves the retired identifier until `App::release_destroyed_a11y`
-  confirms bridge cleanup. Once released, returning the same key reclaims the same `NodeId`, while
+  confirms bridge cleanup. Once released, returning one of the 4096 newest released keys reclaims
+  the same `NodeId`. An older forgotten key gets a fresh id, while
   reappearing cached widgets before release receive a fresh alias so retired numbers are never
   published again. `NodeId::next` allocates monotonic dynamic IDs from a separate high range so
   dynamic IDs never collide with persistent map IDs. `App::id_for_key`, `EventCx::id_for_key`,
@@ -166,8 +167,9 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   for the event, so each announcement is spoken once. Opening or closing a modal changes the
   inaccessible state of every background node, and the bridge may post one layout change for
   that whole batch of `StateChanged` events.
-- **Limits.** `NodeIdMap` remembers each released key until it returns, so model keys come from
-  durable records and memory grows with their number. A cached widget that holds its id keeps its
+- **Limits.** `NodeIdMap` keeps at most the 4096 newest released records and drops older ones, so
+  scrolling through large models bounds memory while retired ids are never reused. A key that
+  returns after its record was dropped gets a fresh id. A cached widget that holds its id keeps its
   key across one alias. If the bridge releases two generations of the key before the widget
   returns, or the widget replaces a newer widget that holds the key, the widget publishes under
   its own id and a rebuild through the key makes a new node. A key both rebuilt through
@@ -280,11 +282,11 @@ widget, viewport size, display scale, focus state, `GlyphCache`, `Canvas` and pu
   (active, then visible, then selected proxy, then margin) so every snapshot validates, and each
   row target remembers both its published index and its key, using that row when its key still
   matches before falling back to `row_for_key`. Data rows avoid cell-joined names. Visible rows
-  and the active row carry full `display_safe` cell values up to 64 KiB, off-screen selected proxy
-  rows carry the painted form capped at 512 characters and unselected off-screen margin rows stay
-  leaf proxies. Sanitized cell values cache by row index, row key, column and detail level for the
-  current revision, so duplicate keys never share text and an unchanged publish skips re-sanitizing
-  cells. `Table::status` or `"No rows"` for an empty model
+  and the active row carry full `display_safe` cell values capped at 64 KiB bytes with no spare
+  capacity, off-screen selected proxy rows carry the painted form capped at 512 characters and
+  unselected off-screen margin rows stay leaf proxies. Sanitized cell values cache by row index,
+  row key, column and detail level for the current revision, so duplicate keys never share text and
+  an unchanged publish skips re-sanitizing cells. `Table::status` or `"No rows"` for an empty model
   publishes a named status row. `Table::perform_a11y` handles `ScrollTo` (scrolling the active row
   into view) and `ScrollToRow` (moving active and anchor to that row) on the table, `Press`,
   `Increment` and `Decrement` on headers, and `Select`, `Toggle`, `ScrollTo`, `Press` and

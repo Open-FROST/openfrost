@@ -101,7 +101,7 @@ impl Table {
         let mut best_by_key: BTreeMap<u64, (u8, usize)> = BTreeMap::new();
         for row in self.a11y_row_indices(emit.vis, &proxies) {
             let key = self.model.row_key(row);
-            let rank = row_publish_priority(row, emit.active_row, emit.vis, &proxies);
+            let rank = row_publish_priority(row, emit, &proxies);
             // Duplicate keys break the model contract. Keep the highest-priority row per key.
             if best_by_key.get(&key).is_none_or(|&(best, _)| best > rank) {
                 best_by_key.insert(key, (rank, row));
@@ -168,7 +168,9 @@ impl Table {
         let safe = if full {
             safe_a11y_cell_text(&raw)
         } else {
-            display_safe(&raw, MAX_CELL_CHARS)
+            let mut text = display_safe(&raw, MAX_CELL_CHARS);
+            text.shrink_to_fit();
+            text
         };
         emit.next.insert(cache_key, safe.clone());
         safe
@@ -238,11 +240,7 @@ impl Table {
         if let Some(active) = self.resolved_active_row() {
             set.insert(active);
         }
-        for &row in proxies {
-            if row < total {
-                set.insert(row);
-            }
-        }
+        set.extend(proxies.iter().copied().filter(|&row| row < total));
         set.into_iter().collect()
     }
 
@@ -255,15 +253,10 @@ impl Table {
     }
 }
 
-fn row_publish_priority(
-    row: usize,
-    active_row: Option<usize>,
-    vis: &Range<usize>,
-    proxies: &BTreeSet<usize>,
-) -> u8 {
-    if active_row == Some(row) {
+fn row_publish_priority(row: usize, emit: &RowEmitCx<'_>, proxies: &BTreeSet<usize>) -> u8 {
+    if emit.active_row == Some(row) {
         0
-    } else if vis.contains(&row) {
+    } else if emit.vis.contains(&row) {
         1
     } else if proxies.contains(&row) {
         2
@@ -273,16 +266,28 @@ fn row_publish_priority(
 }
 
 fn safe_a11y_cell_text(raw: &str) -> String {
-    let mut safe = display_safe(raw, MAX_A11Y_CELL_BYTES);
-    if safe.len() <= MAX_A11Y_CELL_BYTES {
-        return safe;
+    let clipped = raw.len() > MAX_A11Y_CELL_BYTES;
+    let head = &raw[..floor_char_boundary(raw, MAX_A11Y_CELL_BYTES)];
+    let mut safe = display_safe(head, MAX_A11Y_CELL_BYTES);
+    if safe.len() > MAX_A11Y_CELL_BYTES || clipped {
+        let max_prefix = MAX_A11Y_CELL_BYTES - ELLIPSIS.len_utf8();
+        if safe.len() > max_prefix {
+            safe.truncate(floor_char_boundary(&safe, max_prefix));
+        }
+        safe.push(ELLIPSIS);
     }
-    let limit = MAX_A11Y_CELL_BYTES - ELLIPSIS.len_utf8();
-    let mut end = limit;
-    while end > 0 && !safe.is_char_boundary(end) {
-        end -= 1;
-    }
-    safe.truncate(end);
-    safe.push(ELLIPSIS);
+    safe.shrink_to_fit();
     safe
 }
+
+fn floor_char_boundary(text: &str, limit: usize) -> usize {
+    let mut end = limit.min(text.len());
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
+}
+
+#[cfg(test)]
+#[path = "a11y_rows_tests.rs"]
+mod tests;
