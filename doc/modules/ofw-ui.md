@@ -235,16 +235,18 @@ schema from section 2 of [../design/wallet-accessibility.md](../design/wallet-ac
   the publisher of each node it adds and of each node `node_mut` returns. Only the builder assigns
   node ids. A caller of `node_mut` can change any field but the id, because `finish` puts back the
   id the builder assigned. A container builds each child through `A11yBuilder::build_child`, so the
-  child publishes its own nodes. For each secure or sealed node, a publish records each publisher's
-  raw id and that id's live alias. It also records the id the node was given and its live id. A
-  widget rebuilt on a secure node's id, or on the alias its key moved onto, therefore stays secure.
-  A widget whose focus stop is a secure or sealed node is secure too, with its raw id and live
-  alias, even when a child published that node. Keys for a stop go to the widget that declares it,
-  so that widget holds what the user types there. This rule only adds ids. No id a widget picks, and
-  no focus stop it names, hides the widget that built a secure field. A container that calls a
-  child's `build_a11y` directly publishes the child's nodes itself. That is safe, but a secure child
-  then makes the container secure. Clipboard writes from the container and all its children then
-  drop, and its children without a node take no keys.
+  child publishes its own nodes. When the child's build returns or unwinds, the container is the
+  current widget again, so a container that catches a child's panic still publishes its own later
+  nodes. For each secure or sealed node, a publish records each publisher's raw id and that id's
+  live alias. It also records the id the node was given and its live id. A widget rebuilt on a
+  secure node's id, or on the alias its key moved onto, therefore stays secure. A widget whose focus
+  stop is a secure or sealed node is secure too, with its raw id and live alias, even when a child
+  published that node. Keys for a stop go to the widget that declares it, so that widget holds what
+  the user types there. This rule only adds ids. No id a widget picks, and no focus stop it names,
+  hides the widget that built a secure field. A container that calls a child's `build_a11y` directly
+  publishes the child's nodes itself. That is safe, but a secure child then makes the container
+  secure. Clipboard writes from the container and all its children then drop, and its children
+  without a node take no keys.
 - **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus
   each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
   nodes and on nodes outside an open modal, blocks
@@ -412,16 +414,17 @@ display scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
 - `tests/paste_and_menu.rs`, `tests/deliver_to.rs`, `tests/clipboard_security.rs`,
   `tests/clipboard_alias.rs`, `tests/clipboard_emitters.rs`, `tests/clipboard_publishers.rs`,
-  `tests/clipboard_rebuilds.rs`, `tests/clipboard_reid.rs` and `tests/clipboard_stop_owner.rs` cover
-  paste, menu and clipboard routing. They cover queued `Paste` and `ImeReplace` scrubbing when a
-  field turns secure. They cover `MenuCommand` bubbling from the focused widget to its ancestors and
-  targeted non-bubbling delivery through `App::deliver_to`. They also cover event-time
-  `AppEffect::Clipboard` filtering on secure fields. The filter covers aliased secure fields,
-  widgets below a secure field and secure focus stops. It covers secure fields published under a
-  key, and plain widgets rebuilt on a secure field's id or alias. It covers a root swap that removes
-  a secure field, and widgets whose id or stops name another widget's secure field. It covers a
-  secure field whose id a widget changes through `node_mut`. It covers a widget whose secure focus
-  stop a child publishes. A plain sibling of a secure field keeps writing.
+  `tests/clipboard_rebuilds.rs`, `tests/clipboard_reid.rs`, `tests/clipboard_stop_owner.rs` and
+  `tests/clipboard_caught_panic.rs` cover paste, menu and clipboard routing. They cover queued
+  `Paste` and `ImeReplace` scrubbing when a field turns secure. They cover `MenuCommand` bubbling
+  from the focused widget to its ancestors and targeted non-bubbling delivery through
+  `App::deliver_to`. They also cover event-time `AppEffect::Clipboard` filtering on secure fields.
+  The filter covers aliased secure fields, widgets below a secure field and secure focus stops. It
+  covers secure fields published under a key, and plain widgets rebuilt on a secure field's id or
+  alias. It covers a root swap that removes a secure field, and widgets whose id or stops name
+  another widget's secure field. It covers a secure field whose id a widget changes through
+  `node_mut`. It covers a widget whose secure focus stop a child publishes, and a container that
+  catches a child's build panic. A plain sibling of a secure field keeps writing.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs`, `tests/cursor_reset.rs`, `tests/cursor_in_event.rs` and

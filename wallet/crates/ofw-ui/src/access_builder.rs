@@ -55,11 +55,12 @@ impl<'a> A11yBuilder<'a> {
     /// safe, but a secure child then makes the container secure. Clipboard writes from the
     /// container and from all its children then drop, and its children without a node take no
     /// keys.
+    ///
+    /// The builder returns to the current widget when the child's build returns or unwinds, so a
+    /// container that catches a child's panic still publishes its own later nodes.
     pub fn build_child(&mut self, child: &dyn Widget) -> Option<NodeId> {
-        let parent = std::mem::replace(&mut self.widget, child.id());
-        let id = child.build_a11y(self);
-        self.widget = parent;
-        id
+        let scope = ChildScope::enter(self, child.id());
+        child.build_a11y(scope.builder)
     }
 
     /// `id_for_key` returns the persistent [`NodeId`] mapped to `key`.
@@ -168,5 +169,25 @@ impl<'a> A11yBuilder<'a> {
             node.id = id;
         }
         (self.nodes, self.publications)
+    }
+}
+
+/// `ChildScope` makes a child the widget a builder builds now. Dropping it, on return or on
+/// unwind, makes the previous widget current again.
+struct ChildScope<'b, 'a> {
+    builder: &'b mut A11yBuilder<'a>,
+    parent: NodeId,
+}
+
+impl<'b, 'a> ChildScope<'b, 'a> {
+    fn enter(builder: &'b mut A11yBuilder<'a>, child: NodeId) -> ChildScope<'b, 'a> {
+        let parent = std::mem::replace(&mut builder.widget, child);
+        ChildScope { builder, parent }
+    }
+}
+
+impl Drop for ChildScope<'_, '_> {
+    fn drop(&mut self) {
+        self.builder.widget = self.parent;
     }
 }
