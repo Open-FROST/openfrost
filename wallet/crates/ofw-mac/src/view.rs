@@ -219,4 +219,13 @@ mod tests {
         let accepts = unsafe { send_bool_1_id(view.as_ptr(), sel(c"acceptsFirstMouse:"), NIL) };
         assert_eq!(accepts, NO);
     }
+
+    #[test]
+    fn key_down_returns_early_on_nil_event_or_nil_view() {
+        let _pool = AutoreleasePool::new();
+        let view = create_view(Size::new(120.0, 80.0));
+        let dummy = crate::objc::ns_string("k");
+        text_input_mac::invoke_key_down_raw(view.as_ptr(), NIL);
+        text_input_mac::invoke_key_down_raw(NIL, dummy.as_ptr());
+    }
 }

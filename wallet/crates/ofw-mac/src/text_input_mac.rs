@@ -134,13 +134,16 @@ fn register_geometry_methods(cls: Class) {
 
 extern "C" fn on_key_down(this: Id, _cmd: Sel, event: Id) {
     catch_app_panic((), || {
+        if this.is_null() || event.is_null() {
+            return;
+        }
         run_key_down(this, event);
         app_ime::reset_key_down();
     });
 }
 
 fn run_key_down(this: Id, event: Id) {
-    // SAFETY: AppKit passes a valid key `NSEvent` to `keyDown:`.
+    // SAFETY: `event` is non-null and AppKit passes a valid key `NSEvent` to `keyDown:`.
     let (key_ev, chars) = unsafe { (translate_ns_key(event, true), event_characters(event)) };
     if let Some(cmd_id) = edit_shortcut_command(key_ev.as_ref()) {
         app::handle_menu_bar_command(cmd_id);
@@ -151,9 +154,10 @@ fn run_key_down(this: Id, event: Id) {
         app_ime::deliver_batch(batch);
         return;
     }
+    crate::app_host::reconcile_secure_input();
     app_ime::begin_key_down();
-    // SAFETY: `NSArray.arrayWithObject:` wraps `event` for `NSView.interpretKeyEvents:`.
-    // No `STATE` borrow is held here because AppKit re-enters `NSTextInputClient` callbacks.
+    // SAFETY: `this` and `event` are non-null, and `NSArray.arrayWithObject:` wraps `event` for
+    // `NSView.interpretKeyEvents:` with no `STATE` borrow held across re-entrant callbacks.
     unsafe {
         let array = send_id_1_id(class(c"NSArray"), sel(c"arrayWithObject:"), event);
         send_void_1_id(this, sel(c"interpretKeyEvents:"), array);
@@ -272,4 +276,9 @@ extern "C" fn on_char_index(this: Id, _cmd: Sel, point: NSPoint) -> usize {
         let local = unsafe { screen_point_to_view(this, point) };
         local.map(app_ime::character_index).unwrap_or(NS_NOT_FOUND)
     })
+}
+
+#[cfg(test)]
+pub(crate) fn invoke_key_down_raw(this: Id, event: Id) {
+    on_key_down(this, sel(c"keyDown:"), event);
 }

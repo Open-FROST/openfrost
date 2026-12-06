@@ -48,7 +48,10 @@ pub fn marked_range_from_snapshot(snapshot: &A11ySnapshot, ime: &ImeState) -> Ut
         return Utf16Range::new(0, len);
     };
     if let Some(range) = info.marked_range {
-        return scalar_range_to_utf16(&info.value, range);
+        let utf16 = scalar_range_to_utf16(&info.value, range);
+        if utf16.length > 0 {
+            return utf16;
+        }
     }
     let caret = scalar_offset_to_utf16(&info.value, info.caret.min(info.scalar_len()));
     Utf16Range::new(caret, len)

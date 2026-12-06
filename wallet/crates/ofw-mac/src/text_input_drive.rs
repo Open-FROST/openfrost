@@ -31,6 +31,10 @@ impl<H: TextInputHost> TextInputHost for PairHost<'_, H> {
     fn discard_input_context(&mut self) {
         self.0.discard_input_context();
     }
+
+    fn reconcile_secure_input(&mut self) {
+        self.0.reconcile_secure_input();
+    }
 }
 
 impl<H: TextInputHost> ImeDriverHost for PairHost<'_, H> {
@@ -47,6 +51,7 @@ fn cancel_discarded(host: &mut impl TextInputHost, discarded: DiscardedCompositi
         };
         let _ = host.deliver_to(id, cancel);
     }
+    host.reconcile_secure_input();
     host.discard_input_context();
 }
 
@@ -69,6 +74,7 @@ pub fn drive_ime_sync_focus(host: &mut impl ImeDriverHost) -> bool {
 
 /// `drive_ime_begin_key_down` records the focused node and starts per-keystroke tracking.
 pub fn drive_ime_begin_key_down(host: &mut impl ImeDriverHost) {
+    host.reconcile_secure_input();
     let snap = host.snapshot();
     host.with_ime(|ime| {
         ime.begin_key_down(snap.focus);
@@ -171,6 +177,7 @@ pub fn drive_ime_menu_bar_command(
         let had_marked = host.with_ime(|ime| ime.has_marked_text());
         drive_ime_unmark_text(host);
         if had_marked {
+            host.reconcile_secure_input();
             host.discard_input_context();
         }
     }

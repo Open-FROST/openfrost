@@ -7,12 +7,15 @@ use ofw_mac::effects::is_secure_focus;
 use ofw_mac::secure::{
     catch_host_panic, reconcile_loop, CarbonHost, RecoveryHost, SecureInputState, CARBON_NO_ERR,
 };
-use ofw_mac::text_input::{ImeState, Utf16Range};
+use ofw_mac::text_input::{
+    drive_ime_begin_key_down, drive_ime_discard, ImeDriverHost, ImeState, TextInputHost, Utf16Range,
+};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, AppEffect, Column, Event,
     EventCx, Handled, Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, Theme, Widget,
 };
 
+#[derive(Default)]
 struct FlakyCarbon {
     count: i32,
     next_enable_status: i32,
@@ -20,39 +23,32 @@ struct FlakyCarbon {
 }
 
 impl FlakyCarbon {
-    fn new() -> FlakyCarbon {
-        FlakyCarbon {
-            count: 0,
-            next_enable_status: CARBON_NO_ERR,
-            next_disable_status: CARBON_NO_ERR,
+    fn step(&mut self, slot: &mut i32, delta: i32) -> i32 {
+        let status = std::mem::replace(slot, CARBON_NO_ERR);
+        if status == CARBON_NO_ERR {
+            self.count += delta;
+            assert!((0..=1).contains(&self.count));
         }
+        status
     }
 }
 
 impl CarbonHost for FlakyCarbon {
     fn enable_secure_input(&mut self) -> i32 {
-        let status = std::mem::replace(&mut self.next_enable_status, CARBON_NO_ERR);
-        if status == CARBON_NO_ERR {
-            self.count += 1;
-            assert!((0..=1).contains(&self.count));
-        }
-        status
+        let mut status = std::mem::replace(&mut self.next_enable_status, CARBON_NO_ERR);
+        self.step(&mut status, 1)
     }
 
     fn disable_secure_input(&mut self) -> i32 {
-        let status = std::mem::replace(&mut self.next_disable_status, CARBON_NO_ERR);
-        if status == CARBON_NO_ERR {
-            self.count -= 1;
-            assert!((0..=1).contains(&self.count));
-        }
-        status
+        let mut status = std::mem::replace(&mut self.next_disable_status, CARBON_NO_ERR);
+        self.step(&mut status, -1)
     }
 }
 
 #[test]
 fn failed_carbon_enable_and_disable_are_retried_on_next_event() {
     let mut state = SecureInputState::new();
-    let mut carbon = FlakyCarbon::new();
+    let mut carbon = FlakyCarbon::default();
     state.set_window_key(true);
     state.set_secure_focus(true);
 
@@ -83,7 +79,7 @@ impl CarbonHost for ReentrantCarbon {
         self.count += 1;
         if std::mem::take(&mut self.flip_focus_on_enable) {
             self.shared.borrow_mut().set_secure_focus(false);
-            let mut inner = FlakyCarbon::new();
+            let mut inner = FlakyCarbon::default();
             reconcile_loop(|f| f(&mut self.shared.borrow_mut()), &mut inner);
             assert_eq!(inner.count, 0);
         }
@@ -192,16 +188,13 @@ impl RecoveryHost for FakeRecoveryHost {
 fn build_panic_host() -> (FakeRecoveryHost, NodeId, NodeId, Rc<RefCell<bool>>) {
     let (plain_id, sec_id) = (NodeId::next(), NodeId::next());
     let panic_next = Rc::new(RefCell::new(false));
-    let plain = PanicField {
-        id: plain_id,
-        role: Role::TextField,
-        panic_next: panic_next.clone(),
+    let field = |id, role, flag| PanicField {
+        id,
+        role,
+        panic_next: flag,
     };
-    let sec = PanicField {
-        id: sec_id,
-        role: Role::SecureTextField,
-        panic_next: Rc::new(RefCell::new(false)),
-    };
+    let plain = field(plain_id, Role::TextField, panic_next.clone());
+    let sec = field(sec_id, Role::SecureTextField, Rc::new(RefCell::new(false)));
     let app = App::new(
         Box::new(Column::new().push(plain).push(sec)),
         Theme::light(),
@@ -212,7 +205,7 @@ fn build_panic_host() -> (FakeRecoveryHost, NodeId, NodeId, Rc<RefCell<bool>>) {
         app,
         ime: ImeState::new(),
         secure,
-        carbon: FlakyCarbon::new(),
+        carbon: FlakyCarbon::default(),
         discards: 0,
     };
     (host, plain_id, sec_id, panic_next)
@@ -225,22 +218,23 @@ fn press_tab_panicking(host: &mut FakeRecoveryHost, panic_next: &Rc<RefCell<bool
         mods: Mods::NONE,
         down: true,
     };
-    catch_host_panic((), host, |h| {
-        let _ = h.app.handle(tab);
-    });
+    catch_host_panic((), host, |h| drop(h.app.handle(tab)));
+}
+
+fn mark_ni(ime: &mut ImeState, snap: &ofw_ui::A11ySnapshot) {
+    let _ = ime.set_marked_text(
+        snap,
+        "ni".into(),
+        Utf16Range::new(2, 0),
+        Utf16Range::NOT_FOUND,
+    );
 }
 
 #[test]
 fn panic_during_focus_change_recovers_snapshot_ime_and_secure_input() {
     let (mut host, plain_id, sec_id, panic_next) = build_panic_host();
     assert!(host.app.set_focus(Some(plain_id)).0);
-    let snap = host.app.a11y_snapshot();
-    let _ = host.ime.set_marked_text(
-        &snap,
-        "ni".into(),
-        Utf16Range::new(2, 0),
-        Utf16Range::NOT_FOUND,
-    );
+    mark_ni(&mut host.ime, &host.app.a11y_snapshot());
 
     press_tab_panicking(&mut host, &panic_next);
     assert_eq!(host.app.a11y_snapshot().focus, Some(sec_id));
@@ -249,5 +243,54 @@ fn panic_during_focus_change_recovers_snapshot_ime_and_secure_input() {
 
     press_tab_panicking(&mut host, &panic_next);
     assert_eq!(host.app.a11y_snapshot().focus, Some(plain_id));
+    assert!(!host.secure.is_enabled() && host.carbon.count == 0);
+}
+
+impl TextInputHost for FakeRecoveryHost {
+    fn snapshot(&self) -> ofw_ui::A11ySnapshot {
+        self.app.a11y_snapshot()
+    }
+    fn focus(&self) -> Option<NodeId> {
+        self.app.focus()
+    }
+    fn dispatch(&mut self, ev: Event) -> Handled {
+        self.app.handle_event(ev).0
+    }
+    fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled {
+        self.app.deliver_to(id, ev).0
+    }
+    fn discard_input_context(&mut self) {
+        assert_eq!(self.secure.is_enabled(), self.secure.should_enable());
+        self.discards += 1;
+    }
+    fn reconcile_secure_input(&mut self) {
+        let sec = is_secure_focus(&self.app.a11y_snapshot());
+        self.secure.set_secure_focus(sec);
+        self.secure.reconcile(&mut self.carbon);
+    }
+}
+
+impl ImeDriverHost for FakeRecoveryHost {
+    fn with_ime<R>(&mut self, f: impl FnOnce(&mut ImeState) -> R) -> R {
+        f(&mut self.ime)
+    }
+}
+
+#[test]
+fn key_down_and_discard_retry_failed_reconcile_before_appkit_reentry() {
+    let (mut host, plain_id, sec_id, _) = build_panic_host();
+    mark_ni(&mut host.ime, &host.app.a11y_snapshot());
+    assert!(host.app.set_focus(Some(sec_id)).0);
+    host.carbon.next_enable_status = -50;
+    host.reconcile_secure_input();
+    assert!(!host.secure.is_enabled());
+    drive_ime_discard(&mut host);
+    assert!(host.secure.is_enabled() && host.discards == 1);
+
+    assert!(host.app.set_focus(Some(plain_id)).0);
+    host.carbon.next_disable_status = -50;
+    host.reconcile_secure_input();
+    assert!(host.secure.is_enabled());
+    drive_ime_begin_key_down(&mut host);
     assert!(!host.secure.is_enabled() && host.carbon.count == 0);
 }

@@ -78,6 +78,8 @@ pub trait TextInputHost {
     fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled;
     /// `discard_input_context` tells the native input context to abandon marked text.
     fn discard_input_context(&mut self) {}
+    /// `reconcile_secure_input` syncs Carbon secure event input before AppKit re-entry.
+    fn reconcile_secure_input(&mut self) {}
 }
 
 impl TextInputHost for App {

@@ -110,9 +110,8 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
   `attributedSubstringForProposedRange:`, expanding nonempty ranges outward to scalar boundaries
   while keeping empty ranges empty.
 - Fields without published text receive no `ImeReplace` and report `{NSNotFound, 0}` from
-  `selectedRange`. `markedRange` always agrees with `hasMarkedText`, falling back to the caret
-  offset or `0` with the marked text's UTF-16 length when a composition exists without a published
-  `marked_range`.
+  `selectedRange`. `markedRange` always agrees with `hasMarkedText`, falling back to the caret or
+  `0` with the composition's UTF-16 length when the snapshot lacks a nonempty `marked_range`.
 - With published text, `selectedRange` and `markedRange` return UTF-16 document offsets, and
   `attributedSubstringForProposedRange:actualRange:` slices UTF-16 character boundaries.
 - `firstRectForCharacterRange:actualRange:` accepts a zero-width caret, writes the clamped
@@ -132,7 +131,7 @@ process, and Objective-C exceptions inside AppKit stay outside `catch_unwind`.
   focus, key-window, app-active and open flags against the last confirmed Carbon state in
   `secure_mac.rs`.
 - Carbon `EnableSecureEventInput` and `DisableSecureEventInput` run only on a mismatch, before
-  calls such as `discardMarkedText` that can re-enter AppKit.
+  calls such as `interpretKeyEvents:` and `discardMarkedText` that can re-enter AppKit.
 - `SecureInputState` checks each Carbon `OSStatus`, records the state only after `noErr`, and
   retries any failed call at the next event.
 - `effects.rs` records whether a `SecureTextField` held focus before or after `App` produced an

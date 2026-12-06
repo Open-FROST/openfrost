@@ -251,3 +251,32 @@ fn marked_range_agrees_with_has_marked_text_when_widget_omits_marked_range() {
         Utf16Range::new(3, 3)
     );
 }
+
+#[test]
+fn marked_range_falls_back_to_caret_when_published_marked_range_is_empty() {
+    let id = NodeId::next();
+    let mut base = App::new(Box::new(Column::new()), Theme::light()).a11y_snapshot();
+    let mut ime = ImeState::new();
+    let _ = ime.set_marked_text(
+        &base,
+        "你😀".into(),
+        Utf16Range::new(3, 0),
+        Utf16Range::NOT_FOUND,
+    );
+    for empty_range in [Some((2, 2)), Some((9, 9))] {
+        let mut node = A11yNode::new(id, Role::TextField, "Input", ofw_ui::Rect::ZERO);
+        node.text = Some(TextInfo {
+            value: "a😀".into(),
+            caret: 2,
+            marked_range: empty_range,
+            ..TextInfo::default()
+        });
+        base.focus = Some(id);
+        base.nodes = vec![node];
+        assert!(ime.has_marked_text());
+        assert_eq!(
+            marked_range_from_snapshot(&base, &ime),
+            Utf16Range::new(3, 3)
+        );
+    }
+}

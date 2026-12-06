@@ -25,10 +25,12 @@ fn is_discarding() -> bool {
 }
 
 pub(crate) fn discard_native_input_context(view_ptr: Id) {
+    crate::app_host::reconcile_secure_input();
     let prev = DISCARDING.with(|flag| flag.replace(true));
     // SAFETY: Caller supplies null or the live `OFWView` owned by `STATE`.
     unsafe { view::discard_input_context(view_ptr) };
     DISCARDING.with(|flag| flag.set(prev));
+    crate::app_host::reconcile_secure_input();
 }
 
 struct MacTextInputHost;
@@ -51,9 +53,14 @@ impl TextInputHost for MacTextInputHost {
     }
 
     fn discard_input_context(&mut self) {
+        crate::app_host::reconcile_secure_input();
         if let Some((view_ptr, _)) = active_handles() {
             discard_native_input_context(view_ptr);
         }
+    }
+
+    fn reconcile_secure_input(&mut self) {
+        crate::app_host::reconcile_secure_input();
     }
 }
 
