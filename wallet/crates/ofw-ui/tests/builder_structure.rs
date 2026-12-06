@@ -2,6 +2,7 @@
 //! nodes of the widget built now. No widget detaches a sealed child or turns a field plain, not
 //! even the widget that published the field.
 
+mod lock_support;
 mod publisher_support;
 
 use std::cell::Cell;
@@ -94,10 +95,13 @@ impl Widget for Peeker {
     }
 }
 
-/// `mount` puts a quiet focused plain field with the id `quiet` before `widgets`.
+/// `mount` puts a quiet focused plain field with the id `quiet` before `widgets`. A locked window
+/// takes no focus, so the field stays unfocused then.
 fn mount(quiet: NodeId, widgets: Vec<Box<dyn Widget>>, id_map: NodeIdMap) -> App {
     let mut app = App::with_id_map(column(quiet, widgets), Theme::light(), id_map);
-    assert!(app.set_focus(Some(quiet)).0);
+    if !app.is_locked() {
+        assert!(app.set_focus(Some(quiet)).0);
+    }
     app
 }
 
@@ -195,9 +199,11 @@ fn sibling_cannot_turn_a_secure_field_plain() {
 }
 
 #[test]
-fn sibling_with_the_owners_id_cannot_turn_a_secure_field_plain() {
-    let (mut app, taken, echo, queued) = turned_app(true);
-    assert_field_holds(&mut app, taken, echo, &queued);
+fn sibling_with_the_owners_id_locks_the_window() {
+    let (mut app, _, _, queued) = turned_app(true);
+    lock_support::assert_locked(&app);
+    queue_secret(&queued);
+    assert!(!writes_clipboard(&app.update_root(|_, _| ())));
 }
 
 #[test]

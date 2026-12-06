@@ -14,10 +14,11 @@ use ofw_ui::{
 
 const FIELD_SIZE: Size = Size::new(140.0, 32.0);
 
-/// `Field` is a focusable text field with `role` under `id`. It publishes nothing while `shown`
-/// is false.
+/// `Field` is a focusable widget under `id` that publishes a text field with `role` under `node`.
+/// It publishes nothing while `shown` is false.
 struct Field {
     id: NodeId,
+    node: NodeId,
     role: Role,
     shown: Rc<Cell<bool>>,
 }
@@ -40,7 +41,7 @@ impl Widget for Field {
         if !self.shown.get() {
             return None;
         }
-        let mut node = A11yNode::new(self.id, self.role, "Field", b.bounds(FIELD_SIZE));
+        let mut node = A11yNode::new(self.node, self.role, "Field", b.bounds(FIELD_SIZE));
         node.states = States::FOCUSABLE | States::EDITABLE;
         Some(b.add_leaf(node))
     }
@@ -73,8 +74,8 @@ impl CarbonHost for Carbon {
     }
 }
 
-/// `Host` holds an app with a secure field, a plain field, and a copy of the secure field's id
-/// that shows while `copy` holds. It syncs secure input the way the AppKit host does.
+/// `Host` holds an app with a secure field, a plain field, and another widget's node on the secure
+/// field's id that shows while `copy` holds. It syncs secure input the way the AppKit host does.
 struct Host {
     app: App,
     ime: ImeState,
@@ -87,15 +88,16 @@ impl Host {
     fn new(secure_id: NodeId, plain_id: NodeId) -> Host {
         let copy = Rc::new(Cell::new(false));
         let shown = Rc::new(Cell::new(true));
-        let field = |id, role, shown: &Rc<Cell<bool>>| Field {
+        let field = |id, node, role, shown: &Rc<Cell<bool>>| Field {
             id,
+            node,
             role,
             shown: shown.clone(),
         };
         let root = Column::new()
-            .push(field(secure_id, Role::SecureTextField, &shown))
-            .push(field(plain_id, Role::TextField, &shown))
-            .push(field(secure_id, Role::Text, &copy));
+            .push(field(secure_id, secure_id, Role::SecureTextField, &shown))
+            .push(field(plain_id, plain_id, Role::TextField, &shown))
+            .push(field(NodeId::next(), secure_id, Role::Text, &copy));
         let mut secure = SecureInputState::new();
         secure.set_window_key(true);
         let app = App::new(Box::new(root), Theme::light());

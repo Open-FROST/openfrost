@@ -13,7 +13,10 @@ use crate::theme::{TextStyle, Theme};
 
 /// `Widget` is the retained-mode building block for layout, painting, input and accessibility.
 pub trait Widget {
-    /// `id` returns this widget's stable [`NodeId`].
+    /// `id` returns this widget's stable [`NodeId`]. Each widget in the tree needs an id that no
+    /// other widget's id resolves to, so focus, actions, a modal and `App::deliver_to` can tell
+    /// them apart. Two widgets on one key break that and lock the window, as
+    /// [`crate::App::is_locked`] describes.
     fn id(&self) -> NodeId;
 
     /// `layout` measures and arranges this widget within `max` logical points.

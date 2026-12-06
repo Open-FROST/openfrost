@@ -54,9 +54,10 @@ impl App {
     }
 
     /// `is_locked` reports whether the published snapshot is locked. A build that gives one id to
-    /// two nodes, or whose seal would take the root it publishes or a modal node, is ambiguous. Its
-    /// snapshot holds only a window root, every clipboard write drops, and no input reaches a
-    /// widget. The next build that is not ambiguous ends the lock.
+    /// two nodes, or whose seal would take the root it publishes or a modal node, is ambiguous. So
+    /// is a build after which two widgets in the tree have ids that resolve to one live id. The
+    /// snapshot of an ambiguous build holds only a window root, every clipboard write drops, and no
+    /// input reaches a widget. The next build that is not ambiguous ends the lock.
     pub fn is_locked(&self) -> bool {
         self.snapshot.locked
     }

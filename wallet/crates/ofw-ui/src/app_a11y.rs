@@ -38,7 +38,8 @@ impl BuildRecord {
 }
 
 /// `build_raw_snapshot` builds the next snapshot without focus, and the record of its build. An
-/// ambiguous build gives a locked snapshot.
+/// ambiguous build gives a locked snapshot. So does a widget tree in which two widgets have ids
+/// that resolve to one live id after the build.
 pub(crate) fn build_raw_snapshot(
     root: &dyn Widget,
     id_map: &mut NodeIdMap,
@@ -59,7 +60,9 @@ pub(crate) fn build_raw_snapshot(
     }
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
     let secure_nodes = normalize_snapshot_nodes(&mut nodes, &sealed);
-    let secure_widgets = secure_widgets(root, &publications, id_map, &secure_nodes);
+    let Some(secure_widgets) = secure_widgets(root, &publications, id_map, &secure_nodes) else {
+        return locked_snapshot(id_map, title, size, revision);
+    };
     let record = BuildRecord {
         secure_widgets,
         publications,

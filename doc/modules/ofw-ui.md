@@ -116,8 +116,9 @@ and draw nothing.
   node. A widget whose own node the modal hides stays outside, with the widgets below it. No
   ancestor gets a key the modal declines, `Escape` included. Pointer events, through
   `EventCx::dispatch_child` or a capture, also pass through the ancestors that route to the modal,
-  but never reach a background sibling. A capture reaches the first widget in tree order whose id
-  resolves to its target, and the modal decides by that widget's publications.
+  but never reach a background sibling. A capture reaches the widget whose id resolves to its
+  target, and the modal decides by that widget's publications. No other widget resolves to that
+  id, because such a tree locks the window, as **Lock** describes.
 - The widget that owns a modal publishes the modal node and handles `Escape` itself. It sits inside
   the modal whatever id it gives the node. The modal's ancestors stay in the accessibility tree
   without their actions.
@@ -183,8 +184,12 @@ puts back what `add_leaf` gave each node when the build ends. `access_reach.rs` 
   assigns an id that it already assigned, either the given id or the id that one resolves to. It
   is also ambiguous when its seal would remove the snapshot root or a `MODAL` node. The duplicate
   node gets a fresh id, so the build stays a valid tree. That check reads the identifier map
-  without changing it. `App` publishes no node of an ambiguous build. The locked snapshot holds
-  only the synthetic window root, with the window title, no children and no actions. Focus clears.
+  without changing it. A build is ambiguous too when two widgets in the widget tree have ids that
+  resolve to one live id after the build. Focus, actions, a modal and `App::deliver_to` couldn't
+  tell those widgets apart. Focus stops are not widget ids, and that check doesn't compare them.
+  The walk that finds secure focus stops makes the check, so that walk now runs in every build.
+  `App` publishes no node of an ambiguous build. The locked snapshot holds only the synthetic
+  window root, with the window title, no children and no actions. Focus clears.
   `A11ySnapshot::locked` is set, so a platform layer keeps secure input on while the lock lasts. A
   change of that flag alone still publishes a new revision. `A11ySnapshot::to_json` writes
   `locked` only for a locked snapshot. Every clipboard write drops while the snapshot before or
@@ -464,7 +469,8 @@ is the retained-mode core that owns the root widget, viewport size, display scal
 - `tests/modal_input.rs`, `tests/modal_attribution.rs`, `tests/focus_ring.rs`,
   `tests/layout_snap.rs` and `tests/app_sync.rs` cover modal input isolation, focus rings and flex
   edges at 1.5x, and the effects and layout of rebuilt trees. A background widget on a modal node's
-  key, or on a retired id of that key, gets no input. Unit tests in `viewport.rs`,
+  key gets no input. Two widgets whose ids resolve to one live id lock the window, also when the
+  build gives their key that id. Widgets on two keys don't. Unit tests in `viewport.rs`,
   `access_id_tests.rs` and `access_reach_tests.rs` cover viewport clamping, the key-centric id map
   and how often the seal indexes a build.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
@@ -483,9 +489,10 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   field's id or on its key's live id. It covers a root swap that removes a secure field, and
   widgets whose id or stops name another widget's secure field. It covers a secure field whose id a
   widget changes through `node_mut`, a field that detaches its sealed child, a widget that tries to
-  change another widget's node, and a node that reuses a secure field's id. No sibling that shares
-  the owner's id, and no container that builds a field directly, turns the field plain. A node
-  that reuses an id the build already assigned locks the window. The tests reach the lock through
+  change another widget's node, and a node that reuses a secure field's id. No sibling turns the
+  field plain, and no container that builds a field directly does either. A sibling that shares
+  the owner's id locks the window. A node that reuses an id the build already assigned locks it
+  too. The tests reach the lock through
   an owned echo, a modal popup, a table header, chained duplicates, the window root and a modal
   node. A locked window publishes no secret and passes no clipboard write. No input reaches a
   widget while it lasts, and the next build without a duplicate ends it. A container that replaces
