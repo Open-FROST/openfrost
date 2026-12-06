@@ -77,8 +77,9 @@ pub fn encode(bytes: &[u8]) -> String {
 ///
 /// # Errors
 ///
-/// `encode_into` returns any write failure from `out` directly. A failed allocation of the
-/// four-byte [`Secret`] gives [`io::ErrorKind::OutOfMemory`].
+/// On a write failure from `out`, `encode_into` keeps only the error's kind and OS error code.
+/// Rebuilding the error drops any custom payload, so a writer error leaks no base64 symbols. A
+/// failed allocation of the four-byte [`Secret`] gives [`io::ErrorKind::OutOfMemory`].
 pub fn encode_into<W: io::Write + ?Sized>(bytes: &[u8], out: &mut W) -> io::Result<()> {
     let mut block = Secret::try_with_capacity(GROUP_SYMBOLS)
         .map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
@@ -89,9 +90,19 @@ pub fn encode_into<W: io::Write + ?Sized>(bytes: &[u8], out: &mut W) -> io::Resu
             pushed = pushed.and_then(|()| block.push(symbol));
         });
         pushed.map_err(io::Error::other)?;
-        out.write_all(block.as_bytes())?;
+        out.write_all(block.as_bytes()).map_err(strip_io_error)?;
     }
     Ok(())
+}
+
+/// This rebuilds an IO error from its OS error code or its kind, dropping any custom payload.
+fn strip_io_error(error: io::Error) -> io::Error {
+    let rebuilt = match error.raw_os_error() {
+        Some(code) => io::Error::from_raw_os_error(code),
+        None => io::Error::from(error.kind()),
+    };
+    drop(error);
+    rebuilt
 }
 
 /// This emits four base64 symbols for one group of one to three bytes, including any `=` padding.

@@ -4,6 +4,8 @@
 
 #![forbid(unsafe_code)]
 
+use std::io;
+
 use ofw_codec::{base64, hex, CodecError};
 
 /// These are the base64 vectors from RFC 4648 section 10, as plain text and encoded.
@@ -103,7 +105,105 @@ fn base64_encode_into_fills_exact_fixed_slices_and_reports_short_buffers() {
     let mut too_short = [0u8; 3];
     let mut slice = too_short.as_mut_slice();
     let error = base64::encode_into(b"f", &mut slice).expect_err("short slice fails");
-    assert_eq!(error.kind(), std::io::ErrorKind::WriteZero);
+    assert_eq!(error.kind(), io::ErrorKind::WriteZero);
+}
+
+/// This writer fails on one chosen write by echoing the written bytes into a custom error.
+struct EchoingFail {
+    fail_on_call: usize,
+    calls: usize,
+    kind: io::ErrorKind,
+}
+
+impl io::Write for EchoingFail {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let call = self.calls;
+        self.calls += 1;
+        if call == self.fail_on_call {
+            return Err(io::Error::new(
+                self.kind,
+                String::from_utf8_lossy(buf).into_owned(),
+            ));
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// This writer fails on write with a fixed OS error code.
+struct RawOsFail(i32);
+
+impl io::Write for RawOsFail {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::Error::from_raw_os_error(self.0))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// This checks that `error` keeps `expected_kind` and leaks no forbidden text.
+fn assert_stripped_io_error(error: &io::Error, expected_kind: io::ErrorKind, forbidden: &[&str]) {
+    assert_eq!(error.kind(), expected_kind);
+    let mut texts = vec![
+        format!("{error:?}"),
+        format!("{error:#?}"),
+        error.to_string(),
+    ];
+    let mut source = std::error::Error::source(error);
+    while let Some(inner) = source {
+        texts.push(format!("{inner:?}"));
+        texts.push(format!("{inner:#?}"));
+        texts.push(inner.to_string());
+        source = inner.source();
+    }
+    for text in &texts {
+        for needle in forbidden {
+            assert!(
+                !text.contains(needle),
+                "error text leaked {needle:?}: {text:?}"
+            );
+        }
+    }
+    assert!(error.get_ref().is_none(), "error kept a custom payload");
+}
+
+#[test]
+fn base64_encode_into_drops_writer_error_payload_and_keeps_kind() {
+    const FIRST_WRITE: usize = 0;
+    const SECOND_WRITE: usize = 1;
+    const INPUT: &[u8] = b"foobar";
+    const SYMBOLS: [&str; 2] = ["Zm9v", "YmFy"];
+
+    let cases = [
+        (FIRST_WRITE, io::ErrorKind::BrokenPipe),
+        (SECOND_WRITE, io::ErrorKind::Other),
+    ];
+    for (fail_on_call, kind) in cases {
+        let mut writer = EchoingFail {
+            fail_on_call,
+            calls: 0,
+            kind,
+        };
+        let error =
+            base64::encode_into(INPUT, &mut writer).expect_err("echoing writer fails the write");
+        assert_stripped_io_error(&error, kind, &SYMBOLS);
+    }
+}
+
+#[test]
+fn base64_encode_into_keeps_raw_os_error_code() {
+    // EPERM is 1 on both macOS and Linux.
+    const RAW_OS_CODE: i32 = 1;
+    let expected = io::Error::from_raw_os_error(RAW_OS_CODE);
+    let error = base64::encode_into(b"foo", &mut RawOsFail(RAW_OS_CODE))
+        .expect_err("raw OS writer fails the write");
+    assert_eq!(error.raw_os_error(), Some(RAW_OS_CODE));
+    assert_eq!(error.kind(), expected.kind());
 }
 
 #[test]
