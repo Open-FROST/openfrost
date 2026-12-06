@@ -33,6 +33,8 @@ pub struct A11yBuilder<'a> {
     assigned: BTreeMap<NodeId, usize>,
     /// This map holds each contested id, with the indexes of the later nodes that resolved to it.
     contests: BTreeMap<NodeId, Vec<usize>>,
+    /// This list holds the index of each node `add_leaf` added as a secure field.
+    fields: Vec<usize>,
     parent_stack: Vec<NodeId>,
     origin: Point,
     clip_stack: Vec<Rect>,
@@ -49,6 +51,7 @@ impl<'a> A11yBuilder<'a> {
             parents: Vec::new(),
             assigned: BTreeMap::new(),
             contests: BTreeMap::new(),
+            fields: Vec::new(),
             parent_stack: Vec::new(),
             origin: Point::ZERO,
             clip_stack: Vec::new(),
@@ -130,6 +133,9 @@ impl<'a> A11yBuilder<'a> {
             (Some(own), Some(around)) => Some(own.intersect(around).unwrap_or(Rect::ZERO)),
             (own, around) => own.or(around),
         };
+        if node.role == Role::SecureTextField {
+            self.fields.push(self.nodes.len());
+        }
         self.nodes.push(node);
         self.parents.push(parent);
         self.publications.push(Publication {
@@ -152,7 +158,8 @@ impl<'a> A11yBuilder<'a> {
     /// `node_mut` looks up a node that the widget built now published, for relation and state
     /// updates. It returns `None` for another widget's node. The caller can change any field but
     /// the id, the parent and the children. Changes to those have no effect, because `finish` puts
-    /// back the tree the builder made.
+    /// back the tree the builder made. A node added as a secure field stays one, because `finish`
+    /// gives it that role back. A plain node can still turn secure, which only hides more.
     pub fn node_mut(&mut self, id: NodeId) -> Option<&mut A11yNode> {
         let index = *self.assigned.get(&self.id_map.resolve_live(id))?;
         if self.publications.get(index)?.widget != self.widget {
@@ -162,10 +169,16 @@ impl<'a> A11yBuilder<'a> {
     }
 
     /// `finish` returns the nodes in reading order and the record of who published each one. Each
-    /// node gets back the id and parent `add_leaf` assigned. Each node's children are the nodes
-    /// attached to it, in the order they were added. A widget therefore can't change the tree's
-    /// shape, and every publication names its node's final id.
+    /// node gets back the id and parent `add_leaf` assigned. A node added as a secure field gets
+    /// that role back. Each node's children are the nodes attached to it, in the order they were
+    /// added. A widget therefore can't change the tree's shape, and every publication names its
+    /// node's final id.
     pub(crate) fn finish(mut self) -> (Vec<A11yNode>, Vec<Publication>) {
+        for &index in &self.fields {
+            if let Some(node) = self.nodes.get_mut(index) {
+                node.role = Role::SecureTextField;
+            }
+        }
         self.settle_contests();
         let mut children = self.children_by_parent();
         let placed = self.publications.iter().zip(&self.parents);
@@ -217,8 +230,7 @@ impl<'a> A11yBuilder<'a> {
         role == Some(Role::SecureTextField)
     }
 
-    /// `swap_ids` trades the ids of the nodes at `a` and `b`. Their publications, the parent
-    /// records of their children and `assigned` follow, so every link follows its node.
+    /// `swap_ids` trades the ids of the nodes at `a` and `b`, with their publications and children.
     fn swap_ids(&mut self, a: usize, b: usize) {
         let (Some(id_a), Some(id_b)) = (self.live_at(a), self.live_at(b)) else {
             return;
