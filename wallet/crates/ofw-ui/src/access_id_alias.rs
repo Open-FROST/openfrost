@@ -1,6 +1,6 @@
 //! This module resolves an id a widget holds to the id its node carries now. An id of a key
-//! resolves through the key to the key's one live id. An id without a key that retired moves onto
-//! its own alias.
+//! resolves through the key to the key's one live id. An id without a key gets the toolkit's key
+//! when it retires, so it follows the same rule.
 
 use super::{A11yKey, NodeId, NodeIdMap};
 
@@ -9,14 +9,12 @@ impl NodeIdMap {
     /// `raw`, so it never hands out that number to another node. A retired id of a key, or a
     /// released id the map still knows, resolves to the key's live id. The key gets a live id
     /// first when it has none: a released id takes its key back, and a retired id gets the key a
-    /// new one. A retired id without a key moves onto its alias.
+    /// new one. A retired id without a key of its own has the toolkit's key, so it moves onto one
+    /// live id, which every earlier id of its node then resolves to.
     pub(crate) fn resolve_for_build(&mut self, raw: NodeId) -> NodeId {
         self.reserve_existing(raw);
-        if let Some(Some(key)) = self.retired.get(&raw) {
+        if let Some(key) = self.retired.get(&raw) {
             return self.id_for_key(key.clone());
-        }
-        if self.retired.contains_key(&raw) || self.retired_aliases.contains_key(&raw) {
-            return self.alias_retired(raw);
         }
         if let Some(key) = self.released.key_of(raw).cloned() {
             if !self.active.contains_key(&key) {
@@ -26,18 +24,6 @@ impl NodeIdMap {
             return self.id_for_key(key);
         }
         raw
-    }
-
-    /// `alias_retired` returns the alias of the retired id `raw`, which has no key, and gives it
-    /// one when it has none.
-    fn alias_retired(&mut self, raw: NodeId) -> NodeId {
-        if let Some(&alias) = self.retired_aliases.get(&raw) {
-            return alias;
-        }
-        let fresh = self.allocate_fresh();
-        self.retired_aliases.insert(raw, fresh);
-        self.alias_reverse.insert(fresh, raw);
-        fresh
     }
 
     /// `bind` makes `id` the live id of `key`.
@@ -50,13 +36,8 @@ impl NodeIdMap {
     /// node when this gives the node's id for the widget's own id. An id of a key whose key has
     /// no live id resolves to itself.
     pub(crate) fn resolve_live(&self, id: NodeId) -> NodeId {
-        let key = match self.retired.get(&id) {
-            Some(key) => key.as_ref(),
-            None => self.released.key_of(id),
-        };
-        match key {
-            Some(key) => self.active.get(key).copied().unwrap_or(id),
-            None => self.retired_aliases.get(&id).copied().unwrap_or(id),
-        }
+        let key = self.retired.get(&id).or_else(|| self.released.key_of(id));
+        key.and_then(|key| self.active.get(key).copied())
+            .unwrap_or(id)
     }
 }

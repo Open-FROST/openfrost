@@ -175,14 +175,15 @@ node when the build ends. `access_reach.rs` plans the seal.
   node too. A widget's id never decides which nodes it owns. When a key has no live id, `id_for_key`
   takes back a released id of the key, and else gives the key a fresh id. A widget built on a
   retired id of a key gives the key a live id the same way. A released id of a key that has no live
-  id becomes the key's live id when a widget builds on it. A retired id without a key moves onto its
-  own alias. Once released, a returning widget key or one of the 4096 newest released model keys
-  reclaims a `NodeId` it held. An older forgotten model key gets a fresh id. `NodeId::next`
-  allocates monotonic dynamic IDs from a separate high range so dynamic IDs never collide with
-  persistent map IDs. The map reserves every id a build passes through, even one from another map.
-  It therefore never hands that number to a later node of the build. `App::id_for_key`,
-  `EventCx::id_for_key`, `App::set_root` and `App::update_root` keep widget rebuilds synchronized
-  with the identifier map.
+  id becomes the key's live id when a widget builds on it. An id without a key gets the toolkit's
+  model key `ofw-ui:keyless` for it when it retires, so it follows the same rule. An id retired
+  twice keeps one live id, and every earlier id of its node resolves there. Once released, a
+  returning widget key or one of the 4096 newest released model keys reclaims a `NodeId` it held. An
+  older forgotten model key gets a fresh id. `NodeId::next` allocates monotonic dynamic IDs from a
+  separate high range so dynamic IDs never collide with persistent map IDs. The map reserves every
+  id a build passes through, even one from another map. It therefore never hands that number to a
+  later node of the build. `App::id_for_key`, `EventCx::id_for_key`, `App::set_root` and
+  `App::update_root` keep widget rebuilds synchronized with the identifier map.
 - **Lock.** Each node in one build gets its own id. A relation, a focus stop and a widget id name a
   node by its id, so they can't tell two nodes on one id apart. A build is ambiguous when it assigns
   an id that it already assigned, either the given id or the id that one resolves to. It is also
@@ -255,18 +256,13 @@ node when the build ends. `access_reach.rs` plans the seal.
   `A11yKey::model` and drops older ones. Scrolling through large models bounds memory, and retired
   ids are never reused. A model key that returns after its record was dropped gets a fresh id. A
   widget that caches a dropped id of such a key no longer matches the key's node. A record of a key
-  rooted in `A11yKey::widget` stays until the key takes that id back. Widget keys come from a fixed
+  rooted in `A11yKey::widget` stays until the key takes that id back. The record of an id that
+  retired without a key counts among the model records. Widget keys come from a fixed
   set of names in code. A key built from data, such as one per record, uses `A11yKey::model`. A key
   takes back a released id before it gets a fresh one. A key therefore keeps no more records than
   the ids it held at once. Keyboard handlers get their window origin from their accessibility
   node. A widget without one gets the window origin, so it doesn't place a menu it opens from a
   key.
-- **Limits until Task 7b.** Task 7b redesigns how widgets own nodes. `App` matches each node to
-  the widget that published it, or that declares it as a focus stop. One kind of tree still
-  defeats the rules above, and Task 7b owns it.
-  - A keyless id retired twice. Its alias retires with the second hide, so the first id and that
-    alias each move onto a new alias. A widget that caches the first id and one that holds the
-    alias then match two different nodes, and nothing locks.
 - **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
   It drops the nodes below the field, the nodes the field owns, and the nodes below or owned by
   those. A build that gives a secure field's id to a second node locks the window, as **Lock**
@@ -497,17 +493,18 @@ is the retained-mode core that owns the root widget, viewport size, display scal
 - `tests/modal_input.rs`, `tests/modal_attribution.rs`, `tests/modal_regions.rs`,
   `tests/focus_ring.rs`, `tests/layout_snap.rs` and `tests/app_sync.rs` cover modal input isolation,
   focus rings and flex edges at 1.5x, and the effects and layout of rebuilt trees. The widget right
-  above a modal gets no key the modal declines. A background pane beside a modal gets no input,
-  with or without a node. A widget with nodes both inside and outside a modal gets clicks but no
-  keys. Two widgets whose ids resolve to one live id
-  lock the window, also when the build gives their key that id. Widgets on two keys don't. Unit
-  tests in `viewport.rs`, `access_id_tests.rs`, `access_reach_tests.rs`,
-  `access_record_tests.rs` and `app_reach_tests.rs` cover viewport clamping, the key-centric id
-  map, how often the seal indexes a build, the records a build keeps and the reach of each widget.
-  A widget without nodes takes the region of its anchor, and one placed under a sealed node is
-  secure. A container that answers its child's id still
-  misses the child's nodes through `node_mut`.
+  above a modal gets no key the modal declines. A background pane beside a modal gets no input, with
+  or without a node. A widget with nodes both inside and outside a modal gets clicks but no keys.
+  Two widgets whose ids resolve to one live id lock the window, also when the build gives their key
+  that id. Widgets on two keys don't. Unit tests in `viewport.rs`, `access_id_tests.rs`,
+  `access_id_keyless_tests.rs`, `access_reach_tests.rs`, `access_record_tests.rs` and
+  `app_reach_tests.rs` cover viewport clamping, the key-centric id map, ids without a key, how often
+  the seal indexes a build, the records a build keeps and the reach of each widget. A widget without
+  nodes takes the region of its anchor, and one placed under a sealed node is secure. A container
+  that answers its child's id still misses the child's nodes through `node_mut`.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
+- `tests/keyless_ids.rs` checks that every id a node without a key published still names the
+  node after its second hide.
 - `tests/publisher_routing.rs` checks that keys, targeted events, actions, focus and the pointer
   capture for a node reach its publisher, and never a widget whose id names the node.
   `tests/stop_lock.rs` checks that keys for a stop go to the widget that declares it. A stop on an

@@ -60,9 +60,8 @@ impl States {
     pub const BUSY: States = States(1 << 13);
     /// A toggle button is pressed.
     pub const PRESSED: States = States(1 << 14);
-    /// A dialog blocks background interaction while open. Until Task 7b, publish a modal node from
-    /// a widget whose subtree holds only the modal's content, never from a host that also holds
-    /// the background pane.
+    /// A dialog blocks background interaction while open. Only the widgets whose nodes lie inside
+    /// it take keys.
     pub const MODAL: States = States(1 << 15);
     /// A table or list allows selecting more than one item.
     pub const MULTISELECTABLE: States = States(1 << 16);
