@@ -85,7 +85,8 @@ and draw nothing.
   Each edge between two flex children snaps to a device pixel. The last flex child takes the rest
   of the space, so rounding never leaves a gap at the end of the row or column.
 - `Row` and `Column` stay transparent in the accessibility tree unless a caller assigns a role and
-  name through `with_a11y`.
+  name through `with_a11y`. They act on no action, and never hand an action on their own node to a
+  child.
 
 ## Focus
 
@@ -501,6 +502,8 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   and pixel-exact focus rings including window edges.
 - `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
   header and body stops. It also checks a focused body stop that leaves the focus order.
+- `tests/linear_actions.rs` checks that a `Row` or `Column` with a node of its own never hands an
+  action on that node to a child.
 - `tests/layout.rs` and `tests/layout_more.rs` cover `Row` and `Column` flex weights, padding,
   gaps, cross-axis alignment, pixel-snapped 2x boundaries and borders, resizing at 1x, 2x and 1.5x
   scales, viewport clamping, pointer coordinate translation, capture release, clipping, rounded
