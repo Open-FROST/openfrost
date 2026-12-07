@@ -45,7 +45,8 @@ pub trait EffectHost {
     fn replace_menu_opener(&mut self, opener: Option<NodeId>) -> Option<NodeId>;
     /// `menu_opener` returns the opener recorded for the currently open context menu, if any.
     fn menu_opener(&self) -> Option<NodeId>;
-    /// `deliver_to_opener` sends `ev` directly to `id` through [`ofw_ui::App::deliver_to`].
+    /// `deliver_to_opener` sends `ev` to the widget that opened a menu, which `id` names, through
+    /// [`ofw_ui::App::deliver_to_opener`].
     fn deliver_to_opener(&mut self, id: NodeId, ev: Event);
     /// `take_right_down_point` takes the stored right-button press point, when present.
     fn take_right_down_point(&mut self) -> Option<Point>;
@@ -116,7 +117,7 @@ pub fn run_effects(host: &mut impl EffectHost, effects: Vec<AppEffect>) {
 }
 
 /// `route_context_menu_command` delivers a chosen context menu item id to its menu opener through
-/// [`ofw_ui::App::deliver_to`], dropping the command when no eligible opener exists.
+/// [`ofw_ui::App::deliver_to_opener`], dropping the command when no eligible opener exists.
 pub fn route_context_menu_command(host: &mut impl EffectHost, id: u32) {
     if let Some(opener) = host.menu_opener() {
         host.deliver_to_opener(opener, Event::MenuCommand(id));

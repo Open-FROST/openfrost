@@ -47,7 +47,9 @@ impl ProbeHost {
         let openers: Vec<NodeId> = effects.iter().filter_map(menu_opener).collect();
         for opener in openers {
             // The user picks the menu's item while the menu's run loop holds this dispatch.
-            let (_, more) = self.app.deliver_to(opener, Event::MenuCommand(MENU_ITEM));
+            let (_, more) = self
+                .app
+                .deliver_to_opener(opener, Event::MenuCommand(MENU_ITEM));
             self.settle(more);
         }
     }

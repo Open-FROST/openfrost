@@ -221,7 +221,21 @@ pub(crate) fn dispatch_targeted(
     cx: &mut EventCx,
     ev: &Event,
 ) -> Option<Handled> {
-    along_to_owner(root, target, cx, &mut |widget, index, cx| {
+    let owner = cx.records().owner(target)?;
+    dispatch_to_record(root, owner, snapshot, cx, ev)
+}
+
+/// `dispatch_to_record` sends `ev` to the widget the record `index` names, without bubbling, when
+/// it takes keys.
+pub(crate) fn dispatch_to_record(
+    root: &mut dyn Widget,
+    index: usize,
+    snapshot: &A11ySnapshot,
+    cx: &mut EventCx,
+    ev: &Event,
+) -> Option<Handled> {
+    let path = cx.records().path(index);
+    along(root, &path, cx, &mut |widget, index, cx| {
         dispatch_with_origin(widget, index, snapshot, cx, ev)
     })
 }
@@ -236,20 +250,8 @@ pub(crate) fn dispatch_cancel(
     cx: &mut EventCx,
     cancel: &Event,
 ) -> Option<Handled> {
-    along_to_owner(root, owner, cx, &mut |widget, index, cx| {
+    let path = cx.records().path(cx.records().owner(owner)?);
+    along(root, &path, cx, &mut |widget, index, cx| {
         deliver_at_origin(widget, index, snapshot, cx, cancel)
     })
-}
-
-/// `along_to_owner` walks to the widget that owns the node `target` in the published build and
-/// runs `last` on it.
-fn along_to_owner(
-    root: &mut dyn Widget,
-    target: NodeId,
-    cx: &mut EventCx,
-    last: &mut dyn FnMut(&mut dyn Widget, usize, &mut EventCx) -> Handled,
-) -> Option<Handled> {
-    let owner = cx.records().owner(target)?;
-    let path = cx.records().path(owner);
-    along(root, &path, cx, last)
 }

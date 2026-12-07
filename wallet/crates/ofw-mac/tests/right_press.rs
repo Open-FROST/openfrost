@@ -70,7 +70,7 @@ impl EffectHost for PressHost {
             return;
         }
         let before = self.app.a11y_snapshot();
-        let (_, effects) = self.app.deliver_to(id, ev);
+        let (_, effects) = self.app.deliver_to_opener(id, ev);
         let after = self.app.a11y_snapshot();
         run_effect_batch(self, EffectBatch::from_snapshots(&before, &after, effects));
     }

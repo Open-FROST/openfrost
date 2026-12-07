@@ -44,7 +44,9 @@ and draw nothing.
 - `MenuSpec` describes menus, check items, radio items, separators and nested submenus in a
   platform-free structure for later drawn menus and native macOS `NSMenu` context menus.
 - `AppEffect` carries `Redraw`, `SetCursor`, `Clipboard`, `Announce` and `ShowMenu` instructions
-  back to the platform shell, and `ShowMenu` records the opening widget's `NodeId`.
+  back to the platform shell, and `ShowMenu` records the opening widget's `NodeId`. That id names
+  the widget, not a node. `App::deliver_to_opener` sends the menu's commands to that widget alone,
+  while it takes keys and the window isn't locked.
 - `redact.rs` gives `Event`, `Key`, `A11yAction`, `A11yValue`, `A11yEvent` and `AppEffect` debug
   forms that print `..` in place of typed, pasted, replacement and clipboard text. `Announcement`'s
   `Debug` prints `text_len` and `priority` instead of the spoken string. The debug forms of
@@ -501,6 +503,9 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   except `Destroyed`, and every published tree validates, through aliasing, nested modals, table
   growth, clips and widget-claimed events. `tests/access_actions.rs` and `tests/access_secure.rs`
   cover rejected actions and secure fields.
+- `tests/menu_openers.rs` checks that a context menu command reaches the widget that opened the
+  menu, also when its id differs from its node's id, and never a widget that publishes a node
+  under the opener's id.
 - `tests/placement_identity.rs` checks that zero-sized siblings each build once, and that placing
   the first field of a listed wrapper locks the window.
 - `tests/modal_hosts.rs` checks that a modal host that leaves a child to the toolkit locks the

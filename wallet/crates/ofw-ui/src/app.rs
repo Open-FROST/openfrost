@@ -3,6 +3,8 @@
 
 #[path = "app_capture.rs"]
 mod capture;
+#[path = "app_menu.rs"]
+mod menu;
 #[path = "app_publish.rs"]
 mod publish;
 #[path = "app_state.rs"]

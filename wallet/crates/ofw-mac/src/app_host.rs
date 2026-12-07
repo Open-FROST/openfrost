@@ -171,7 +171,7 @@ impl EffectHost for MacEffectHost {
     }
 
     fn deliver_to_opener(&mut self, id: NodeId, ev: Event) {
-        let _ = deliver_to_node(id, ev);
+        let _ = run_app_step(|app| app.deliver_to_opener(id, ev));
     }
 
     fn take_right_down_point(&mut self) -> Option<Point> {

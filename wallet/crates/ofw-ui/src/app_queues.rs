@@ -51,7 +51,8 @@ fn drain_walk(
 }
 
 /// `stamp_menu_opener` names the widget `raw` as a menu's opener. The clipboard filter later
-/// resolves the opener to the id its node carries in the published snapshot.
+/// resolves the opener to the widget's live id, which `App::deliver_to_opener` matches against
+/// the ids of the widgets in the published build.
 fn stamp_menu_opener(mut effect: AppEffect, raw: NodeId) -> AppEffect {
     if let AppEffect::ShowMenu { opener, .. } = &mut effect {
         let _ = opener.get_or_insert(raw);

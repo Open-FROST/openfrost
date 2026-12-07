@@ -192,8 +192,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - `translate_menu_spec` maps every caller `MenuSpec` entry in `AppEffect::ShowMenu` to
   `MenuAction::Context(id)`, never to Quit, Hide or any other `StandardAction`.
 - Choosing a context menu item invokes `contextMenuItemChosen:` on `OFWMenuTarget`, delivers
-  `Event::MenuCommand(id)` through `App::deliver_to` to the opener recorded in
-  `AppEffect::ShowMenu`, and drops the command when that opener is missing or ineligible.
+  `Event::MenuCommand(id)` through `App::deliver_to_opener` to the widget recorded as the opener in
+  `AppEffect::ShowMenu`, and drops the command when that widget is missing or ineligible.
 - `menu_mac.rs` disables `autoenablesItems` so `MenuSpec` enabled flags apply, checks context menu
   points for finiteness, and opens menus through `popUpMenuPositioningItem:atLocation:inView:`.
   Menus with only separators or no items skip the popup and leave any stored right press untouched.

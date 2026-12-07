@@ -444,5 +444,8 @@ must not keep stale marked text. The cancel carries no text, so it hands its own
 keep. Its effects still pass the clipboard guard.
 
 Widget ids stay. They name widgets for the id map, menu openers and the emitter chain of the
-clipboard guard. They never decide who owns a node. The threat model is an honest widget with a
-bug. A widget that answers its accessors differently within one frame stays out of scope.
+clipboard guard. They never decide who owns a node. A menu opener names the widget that opened the
+menu, not a node. `App::deliver_to_opener` finds that widget among the build's records, so a context
+menu command reaches the widget that opened the menu, and no other. The threat model is an honest
+widget with a bug. A widget that answers its accessors differently within one frame stays out of
+scope.

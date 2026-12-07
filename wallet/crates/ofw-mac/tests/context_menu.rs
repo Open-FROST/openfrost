@@ -75,7 +75,7 @@ impl EffectHost for FakeHost {
         self.opener
     }
     fn deliver_to_opener(&mut self, id: NodeId, ev: Event) {
-        let (_, effects) = self.app.deliver_to(id, ev);
+        let (_, effects) = self.app.deliver_to_opener(id, ev);
         run_effects(self, effects);
     }
     fn take_right_down_point(&mut self) -> Option<Point> {

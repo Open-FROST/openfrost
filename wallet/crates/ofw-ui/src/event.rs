@@ -231,9 +231,10 @@ pub enum AppEffect {
     Clipboard(String),
     /// The accessibility bridge should speak this live announcement.
     Announce(Announcement),
-    /// The shell should display a context menu at a window point for an optional opener node.
+    /// The shell should display a context menu at a window point for an optional opener widget.
     ShowMenu {
-        /// This optional identifier names the node whose widget opened the menu.
+        /// This optional identifier names the widget that opened the menu, by its live id. The
+        /// shell sends the menu's commands there through [`crate::App::deliver_to_opener`].
         opener: Option<NodeId>,
         /// This specification describes the menu entries to display.
         spec: MenuSpec,
