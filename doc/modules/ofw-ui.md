@@ -326,10 +326,11 @@ node when the build ends. `access_reach.rs` plans the seal.
   container's own. Input for them goes to the container and never to the child, and the container is
   secure when they are, so the miss fails safe. Placing a widget that isn't in `children()`, or
   placing one child twice, locks it too. So does a widget that publishes a modal node and leaves a
-  child to the toolkit. `build_child` finds the child among `children()` by its address and its id
-  together. Zero-sized siblings share an address, and so do a wrapper and its first field. Their ids
-  differ, because two widgets on one id lock the window. A field placed in its wrapper's slot by
-  mistake therefore locks it, whatever id the wrapper answers.
+  child to the toolkit. `build_child` uses the reference it gets only to pick a slot of
+  `children()`, by its address and its id together. Zero-sized siblings share an address, and so do
+  a wrapper and its first field. The toolkit then builds the widget that `children()` lists in that
+  slot, never the reference. A wrapper's field passed by mistake in the wrapper's place therefore
+  builds the wrapper. A reference that matches no unplaced slot locks the window.
 - **Records.** Each build keeps a record of each widget it placed, in `access_record.rs`. A record
   holds the widget's raw id, its parent's record, its children's records in the order of
   `children()`, and the live ids of the nodes the widget published itself. The first of those the
@@ -524,7 +525,10 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   build reaches it. An unbuilt widget on a built sibling's id locks the window, and its write and
   its menu drop.
 - `tests/distinct_ids.rs` checks that a wrapper and its first field on one id lock the window
-  when a container places the field in the wrapper's slot, and that the wrapper hears no key.
+  when a container places the field in the wrapper's slot, and that the wrapper hears no key. The
+  cancel of a composition under that lock reaches the field, not the wrapper. A closed wrapper
+  whose hidden field a container places builds itself, its field publishes nothing, and neither
+  hears a key.
 - `tests/linear_actions.rs` checks that a `Row` or `Column` with a node of its own never hands an
   action on that node to a child.
 - `tests/layout.rs` and `tests/layout_more.rs` cover `Row` and `Column` flex weights, padding,

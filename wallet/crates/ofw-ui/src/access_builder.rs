@@ -33,7 +33,8 @@ pub(crate) struct Publication {
 
 /// `A11yBuilder` collects semantic nodes in reading order during a tree build. It tracks the
 /// widget it builds now and records that widget as the publisher of each node it adds. It alone
-/// sets each node's id, parent and children.
+/// sets each node's id, parent and children. It borrows the widget tree for `'a`, so it builds
+/// each child from the list the child's parent gave.
 pub struct A11yBuilder<'a> {
     id_map: &'a mut NodeIdMap,
     nodes: Vec<A11yNode>,
@@ -54,7 +55,7 @@ pub struct A11yBuilder<'a> {
     widget: NodeId,
     /// This stack holds a frame for each widget whose build is under way, the widget built now
     /// last.
-    frames: Vec<Frame>,
+    frames: Vec<Frame<'a>>,
     records: Records,
 }
 
