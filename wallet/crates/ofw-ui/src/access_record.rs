@@ -66,13 +66,16 @@ impl Records {
     /// `seal_stops` turns each widget's focus stops into live ids of the build, and records the
     /// widget that keys for each stop go to. That is the first widget in tree order that declares
     /// it, so a container that declares a stop of its child takes the keys before the child. A
-    /// stop on a node no widget published names nothing, so no input for that id goes to it.
+    /// widget declares a stop only when it holds the stop's publisher. A stray stop on another
+    /// widget's node, or on a node no widget published, names nothing, so no input for that id goes
+    /// to it. `stops_stay_below` still locks the window on the stray stop.
     pub(crate) fn seal_stops(&mut self, id_map: &NodeIdMap) {
         for index in self.preorder() {
-            for stop in &mut self.widgets[index].stops {
-                *stop = id_map.resolve_live(*stop);
-                if self.publisher.contains_key(stop) {
-                    let _ = self.declarer.entry(*stop).or_insert(index);
+            for slot in 0..self.widgets[index].stops.len() {
+                let stop = id_map.resolve_live(self.widgets[index].stops[slot]);
+                self.widgets[index].stops[slot] = stop;
+                if self.publisher(stop).is_some_and(|p| self.holds(index, p)) {
+                    let _ = self.declarer.entry(stop).or_insert(index);
                 }
             }
         }

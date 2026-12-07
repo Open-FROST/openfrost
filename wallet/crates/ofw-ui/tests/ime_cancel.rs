@@ -84,3 +84,16 @@ fn a_stray_stop_on_a_node_nobody_publishes_takes_no_cancel() {
         "the stray stop took the cancel"
     );
 }
+
+#[test]
+fn a_cancel_under_a_lock_from_a_stray_stop_on_the_field_reaches_the_composer() {
+    let mut s = scene();
+    s.turn(Cover::Stray(s.id));
+    assert!(s.app.is_locked(), "the stray stop published");
+    let _ = s.app.cancel_composition(s.id);
+    assert!(
+        s.decoy.borrow().is_empty(),
+        "the stray stop took the cancel"
+    );
+    assert!(s.heard_one_cancel(), "the owner missed the cancel");
+}

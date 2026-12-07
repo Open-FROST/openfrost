@@ -97,10 +97,12 @@ and draw nothing.
   header row before its body. Each stop publishes a node with `States::FOCUSABLE`. A stop must name
   a node that its widget, or a widget below it, published. A stop on a node any other widget
   published locks the window, and a stop on a node no widget published takes no focus and no input.
-  Keys for a focused stop go to the widget that declares it. When two widgets declare one stop, the
-  one higher in the tree takes its keys. A widget's stops take focus only while the widget takes
-  keys, as the next bullets describe, so a stop never holds focus that takes no keys. When a modal
-  node carries `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
+  A widget declares a stop only when it holds the stop's publisher, so a stray stop never takes the
+  input of the node it names, not even the composition cancel that passes the lock. Keys for a
+  focused stop go to the widget that declares it. When two widgets declare one stop, the one higher
+  in the tree takes its keys. A widget's stops take focus only while the widget takes keys, as the
+  next bullets describe, so a stop never holds focus that takes no keys. When a modal node carries
+  `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
 - The widget that owns the focused node receives keyboard, text, paste, menu-command, IME and
   window-focus events first, and unhandled events bubble up its ancestor chain. Each widget receives
   the window origin of its first published node. A focused `SecureTextField`'s character keys and
@@ -566,7 +568,7 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `tests/ime_cancel.rs` checks that a composition cancel reaches its owner behind a modal and
   while locked, also after another publish under the lock and after the field returned on a new
   id. A write the owner makes during the lock drops. A twin that answers the owner's id gets no
-  cancel, and neither does a stray stop on a node nobody publishes.
+  cancel, and neither does a stray stop, on the field or on a node nobody publishes.
 - `tests/publisher_routing.rs` checks that keys, targeted events, actions, focus, the focus ring
   and the pointer capture for a node reach its publisher, and never a widget whose id names the
   node.
