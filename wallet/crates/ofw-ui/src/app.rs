@@ -146,10 +146,13 @@ impl App {
 
     /// `cancel_composition` ends the composition the input method discarded on the node `owner`.
     /// It sends an empty `Event::ImePreedit` to the widget that owns the node in the published
-    /// build. The cancel reaches that widget behind a modal, on a disabled node and while the
-    /// window is locked, so no field keeps stale marked text. It carries no text, and its effects
-    /// pass the clipboard guard like those of any event.
+    /// build. `owner` resolves to its live id first, so a field that returned on a new id since
+    /// the composition, or rebuilt under the lock, still gets the cancel. The cancel reaches that
+    /// widget behind a modal, on a disabled node and while the window is locked, so no field keeps
+    /// stale marked text. It carries no text, and its effects pass the clipboard guard like those
+    /// of any event.
     pub fn cancel_composition(&mut self, owner: NodeId) -> Vec<AppEffect> {
+        let owner = self.id_map.resolve_live(owner);
         let cancel = Event::ImePreedit {
             text: String::new(),
             caret: 0,

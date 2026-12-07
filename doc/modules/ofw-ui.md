@@ -95,7 +95,8 @@ and draw nothing.
   inaccessible nodes. `Widget::focus_stops` lets one widget expose ordered stops, such as a table
   header row before its body. Each stop publishes a node with `States::FOCUSABLE`. A stop must name
   a node that its widget, or a widget below it, published. A stop on a node any other widget
-  published locks the window, and a stop on a node no widget published takes no focus. Keys for a
+  published locks the window, and a stop on a node no widget published takes no focus and no
+  input. Keys for a
   focused stop go to the widget that declares it. When two widgets declare one stop, the one higher
   in the tree takes its keys. A widget's stops take focus only while the widget takes keys, as the
   next bullets describe, so a stop never holds focus that takes no keys. When a modal node carries
@@ -354,14 +355,16 @@ node when the build ends. `access_reach.rs` plans the seal.
 
 `render.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`) and
 `PaintCx`. `app.rs`, `app_capture.rs`, `app_publish.rs`, `app_state.rs`, `app_a11y.rs`,
-`app_a11y_gate.rs`, `app_queues.rs`, `app_reach.rs`, `app_route.rs`, `app_seal.rs`,
-`app_secure.rs`, `app_dispatch.rs`, `app_keyboard.rs` and `viewport.rs` implement `App`.
-`app_seal.rs` applies the seal plan, and `app_a11y_gate.rs` decides which actions and deliveries a
-snapshot allows. `app_reach.rs` decides which widgets input may reach in each publish.
-`app_dispatch.rs` routes pointer events, and `app_keyboard.rs` routes keyboard events and
-targeted deliveries. Both walk the tree along the build's records through `app_route.rs`. `App`
-is the retained-mode core that owns the root widget, viewport size, display scale, focus state,
-`GlyphCache`, `Canvas` and published `A11ySnapshot`.
+`app_a11y_gate.rs`, `app_queues.rs`, `app_reach.rs`, `app_route.rs`, `app_seal.rs`, `app_secure.rs`,
+`app_dispatch.rs`, `app_keyboard.rs`, `app_menu.rs` and `viewport.rs` implement `App`. `app_menu.rs`
+sends a context menu's commands to the widget that opened the menu. `app_seal.rs` applies the seal
+plan, and `app_a11y_gate.rs` decides which actions and deliveries a snapshot allows. `app_reach.rs`
+decides which widgets input may reach in each publish. `app_dispatch.rs` routes pointer events, and
+`app_keyboard.rs` routes keyboard events and targeted deliveries. Both walk the tree along the
+build's records through `app_route.rs`. Each step takes the child in the slot of `children_mut`
+where the build placed it, and checks its raw id there, so a sibling that answers the same id never
+stands in for it. `App` is the retained-mode core that owns the root widget, viewport size, display
+scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 
 - `App::resize` clamps oversized logical bounds to the rasterizer's pixel limits, updates logical
   bounds and reallocates the pixel buffer at `size * scale`, then re-lays out the widget tree and
@@ -374,11 +377,13 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   `App::deliver_to` sends an event directly to the widget that owns one node: the widget that
   declares the node as a focus stop, or else the widget that published it. The node must stay
   present, enabled, accessible and inside any open modal.
-- **Composition cancel.** `App::cancel_composition` ends a composition the input method
-  discarded. It sends an empty `Event::ImePreedit` to the widget that owns the composing node in
-  the published build. The cancel passes a modal, a disabled node and the lock, so no field keeps
-  stale marked text. It carries no text, so it hands no widget anything to keep. Its effects pass
-  the clipboard guard like those of any event, so a write during a lock still drops.
+- **Composition cancel.** `App::cancel_composition` ends a composition the input method discarded.
+  It sends an empty `Event::ImePreedit` to the widget that owns the composing node in the published
+  build. The node's id resolves to its live id first, so a field that returned on a new id, or
+  rebuilt under the lock, still gets the cancel. The cancel passes a modal, a disabled node and the
+  lock, so no field keeps stale marked text. It carries no text, so it hands no widget anything to
+  keep. Its effects pass the clipboard guard like those of any event, so a write during a lock still
+  drops.
 - `App::republish` refreshes layout and the snapshot after a caught panic. It also takes the default
   cursor as current, because the panic may have dropped a cursor change. It marks the host's cursor
   stale, apart from any reset raised during an event. The next effects therefore always carry a
@@ -533,7 +538,9 @@ is the retained-mode core that owns the root widget, viewport size, display scal
 - `tests/keyless_ids.rs` checks that every id a node without a key published still names the
   node after its second hide.
 - `tests/ime_cancel.rs` checks that a composition cancel reaches its owner behind a modal and
-  while locked. A write the owner makes during the lock drops.
+  while locked, also after another publish under the lock and after the field returned on a new
+  id. A write the owner makes during the lock drops. A twin that answers the owner's id gets no
+  cancel, and neither does a stray stop on a node nobody publishes.
 - `tests/publisher_routing.rs` checks that keys, targeted events, actions, focus, the focus ring
   and the pointer capture for a node reach its publisher, and never a widget whose id names the
   node.

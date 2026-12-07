@@ -64,12 +64,15 @@ impl Records {
 
     /// `seal_stops` turns each widget's focus stops into live ids of the build, and records the
     /// widget that keys for each stop go to. That is the first widget in tree order that declares
-    /// it, so a container that declares a stop of its child takes the keys before the child.
+    /// it, so a container that declares a stop of its child takes the keys before the child. A
+    /// stop on a node no widget published names nothing, so no input for that id goes to it.
     pub(crate) fn seal_stops(&mut self, id_map: &NodeIdMap) {
         for index in self.preorder() {
             for stop in &mut self.widgets[index].stops {
                 *stop = id_map.resolve_live(*stop);
-                let _ = self.declarer.entry(*stop).or_insert(index);
+                if self.publisher.contains_key(stop) {
+                    let _ = self.declarer.entry(*stop).or_insert(index);
+                }
             }
         }
     }
@@ -143,6 +146,17 @@ impl Records {
         let hit = |id: &NodeId| nodes.contains(id);
         let anchored = record.anchor.as_ref().is_some_and(hit);
         record.own.iter().any(hit) || record.stops.iter().any(hit) || anchored
+    }
+
+    /// `slot` gives the slot of `children` in which the widget `parent` names placed `kid`.
+    pub(crate) fn slot(&self, parent: usize, kid: usize) -> Option<usize> {
+        let kids = &self.widgets.get(parent)?.kids;
+        kids.iter().position(|&placed| placed == Some(kid))
+    }
+
+    /// `at_slot` names the record of the child the widget `parent` names placed in `slot`.
+    pub(crate) fn at_slot(&self, parent: usize, slot: usize) -> Option<usize> {
+        self.widgets.get(parent)?.kids.get(slot).copied().flatten()
     }
 
     /// `kid` names the record of the child of `parent` whose raw id is `raw`.

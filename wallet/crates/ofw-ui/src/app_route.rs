@@ -5,12 +5,18 @@ use crate::access::{A11yAction, A11yResult, A11yValue, NodeId};
 use crate::access_record::Records;
 use crate::widget::{EventCx, Widget};
 
-/// `find_child` gives the child of `widget` whose raw id is `raw`.
-pub(crate) fn find_child(widget: &mut dyn Widget, raw: NodeId) -> Option<&mut dyn Widget> {
-    widget
-        .children_mut()
-        .into_iter()
-        .find(|child| child.id() == raw)
+/// `child_of` gives the child of `widget`, which the record `parent` names, that the record `kid`
+/// names. It takes the child in the slot of `children_mut` where the build placed it, and checks
+/// its raw id there. A sibling that answers the same id therefore never stands in for it.
+pub(crate) fn child_of<'w>(
+    widget: &'w mut dyn Widget,
+    records: &Records,
+    parent: usize,
+    kid: usize,
+) -> Option<&'w mut dyn Widget> {
+    let slot = records.slot(parent, kid)?;
+    let child = widget.children_mut().into_iter().nth(slot)?;
+    (records.raw(kid) == Some(child.id())).then_some(child)
 }
 
 /// `root_record` names the record of `root` in the published build, which is the first.
@@ -34,9 +40,9 @@ pub(crate) fn along<R>(
     let Some(&next) = rest.first() else {
         return Some(last(widget, index, cx));
     };
-    let raw = cx.records().raw(next)?;
+    let records = cx.records();
     cx.within(index, widget.id(), |cx| {
-        let child = find_child(widget, raw)?;
+        let child = child_of(widget, records, index, next)?;
         along(child, rest, cx, last)
     })
 }
@@ -59,7 +65,7 @@ pub(crate) fn perform_along(
     let Some(&next) = rest.first() else {
         return widget.perform_a11y(target, action.0, action.1);
     };
-    let child = records.raw(next).and_then(|raw| find_child(widget, raw));
+    let child = child_of(widget, records, index, next);
     child.map_or(A11yResult::Unsupported, |child| {
         perform_along(child, records, rest, target, action)
     })

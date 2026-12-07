@@ -3,7 +3,7 @@
 //! the published build, so input for a node goes to the widget that owns it there.
 
 use crate::access::{A11ySnapshot, NodeId};
-use crate::app_route::{along, find_child, root_record};
+use crate::app_route::{along, child_of, root_record};
 use crate::app_secure::{is_secure_node, secure_focus_stops, stops_at_secure_field};
 use crate::event::{Event, Handled, Key};
 use crate::focus::FocusManager;
@@ -124,9 +124,9 @@ impl Focused<'_> {
         let Some(&next) = rest.first() else {
             return self.at_owner(widget, index, cx);
         };
-        let raw = cx.records().raw(next);
+        let records = cx.records();
         let outcome = cx.within(index, widget.id(), |cx| {
-            let child = raw.and_then(|raw| find_child(widget, raw));
+            let child = child_of(widget, records, index, next);
             child.map_or(Dispatch::NotFound, |child| self.along(child, rest, cx))
         });
         match outcome {
@@ -201,8 +201,10 @@ fn dispatch_innermost(
     }
     let records = cx.records();
     let inner = cx.within(index, widget.id(), |cx| {
-        widget.children_mut().into_iter().rev().any(|child| {
-            let kid = records.kid(index, child.id());
+        let mut kids = widget.children_mut().into_iter().enumerate().rev();
+        kids.any(|(slot, child)| {
+            let kid = records.at_slot(index, slot);
+            let kid = kid.filter(|&kid| records.raw(kid) == Some(child.id()));
             kid.is_some_and(|kid| dispatch_innermost(child, kid, snapshot, cx, ev).is_handled())
         })
     });
