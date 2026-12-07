@@ -168,6 +168,79 @@ pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<BTreeSet<NodeId>> {
     Some(owned_subtree(&index, modal.id))
 }
 
+/// `ModalReach` records which widgets input may reach while a modal is open. Keys reach only the
+/// widgets inside the modal: each widget whose own node lies in the modal, and the widgets below
+/// it, except a widget whose own node the modal hides. Pointer events also pass through the
+/// ancestors of those widgets, because containers route them by position. A modal node that no
+/// widget id matches leaves both sets empty, so input fails closed instead of reaching the
+/// background.
+pub(crate) struct ModalReach {
+    inside: BTreeSet<NodeId>,
+    around: BTreeSet<NodeId>,
+}
+
+impl ModalReach {
+    /// `takes_keys` reports whether keyboard input may reach the widget with live id `id`.
+    pub(crate) fn takes_keys(&self, id: NodeId) -> bool {
+        self.inside.contains(&id)
+    }
+
+    /// `routes_pointer` reports whether pointer input may reach the widget with live id `id`.
+    pub(crate) fn routes_pointer(&self, id: NodeId) -> bool {
+        self.inside.contains(&id) || self.around.contains(&id)
+    }
+}
+
+/// `modal_reach` gives the reach of the open modal, or `None` when no modal is open.
+pub(crate) fn modal_reach(
+    root: &dyn Widget,
+    snapshot: &A11ySnapshot,
+    id_map: &NodeIdMap,
+) -> Option<ModalReach> {
+    let scan = ReachScan {
+        modal: modal_scope(snapshot)?,
+        hidden: snapshot
+            .nodes
+            .iter()
+            .filter(|n| n.states.contains(States::INACCESSIBLE))
+            .map(|n| n.id)
+            .collect(),
+        id_map,
+    };
+    let mut reach = ModalReach {
+        inside: BTreeSet::new(),
+        around: BTreeSet::new(),
+    };
+    let _ = collect_reach(root, &scan, false, &mut reach);
+    Some(reach)
+}
+
+struct ReachScan<'a> {
+    modal: BTreeSet<NodeId>,
+    hidden: BTreeSet<NodeId>,
+    id_map: &'a NodeIdMap,
+}
+
+fn collect_reach(
+    widget: &dyn Widget,
+    scan: &ReachScan,
+    within: bool,
+    reach: &mut ModalReach,
+) -> bool {
+    let id = scan.id_map.resolve_live(widget.id());
+    let within = (within || scan.modal.contains(&id)) && !scan.hidden.contains(&id);
+    let mut reaches = within;
+    for child in widget.children() {
+        reaches |= collect_reach(child, scan, within, reach);
+    }
+    if within {
+        reach.inside.insert(id);
+    } else if reaches {
+        reach.around.insert(id);
+    }
+    reaches
+}
+
 pub(crate) fn paint_focus_ring(
     canvas: &mut Canvas,
     rect: Rect,

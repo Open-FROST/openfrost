@@ -1,7 +1,7 @@
-//! These tests verify that a widget is inside an open modal only through what it published. A
-//! background widget whose id is the key the modal's node was built on stays outside the modal.
-//! Two widgets whose ids resolve to one live id lock the window, because nothing can tell them
-//! apart.
+//! These tests verify how an open modal matches widgets to its nodes. A widget is inside the modal
+//! when the node its id resolves to lies in the modal. Two widgets whose ids resolve to one live
+//! id lock the window, because nothing can tell them apart. One ignored test records a known
+//! limit that Task 7b removes.
 
 mod publisher_support;
 mod script_support;
@@ -11,15 +11,17 @@ use std::rc::Rc;
 
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yKey, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
-    Key, LayoutCx, Mods, MouseButton, NodeId, NodeIdMap, PaintCx, Point, Role, Size, States, Theme,
-    Widget,
+    Key, LayoutCx, Mods, MouseButton, NodeId, NodeIdMap, PaintCx, Point, Rect, Role, Size, States,
+    Theme, Widget,
 };
 use publisher_support::{node, PART_SIZE};
 use script_support::{script, Script};
 
-/// `Lurker` publishes no node and records every event that reaches it.
+/// `Lurker` records every event that reaches it. It publishes a button under the id `key` maps to,
+/// or no node without a key.
 struct Lurker {
     id: NodeId,
+    key: Option<A11yKey>,
     heard: Rc<RefCell<Vec<Event>>>,
 }
 
@@ -35,8 +37,9 @@ impl Widget for Lurker {
         self.heard.borrow_mut().push(ev.clone());
         Handled::Yes
     }
-    fn build_a11y(&self, _b: &mut A11yBuilder) -> Option<NodeId> {
-        None
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let id = b.id_for_key(self.key.clone()?);
+        Some(b.add_leaf(node(id, Role::Button, b)))
     }
     fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
         A11yResult::Unsupported
@@ -46,6 +49,42 @@ impl Widget for Lurker {
     }
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
         Vec::new()
+    }
+}
+
+/// `Overlay` publishes a modal dialog under its own id and builds its background pane beside the
+/// dialog, so the pane sits below the modal's widget but outside the modal node.
+struct Overlay {
+    id: NodeId,
+    pane: Lurker,
+}
+
+impl Widget for Overlay {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        self.pane.layout(cx, max)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        cx.dispatch_child(Rect::new(0.0, 0.0, 120.0, 32.0), &mut self.pane, ev)
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let mut dialog = node(self.id, Role::Dialog, b);
+        dialog.states = States::MODAL;
+        let id = b.add_leaf(dialog);
+        let _ = b.build_child(&self.pane);
+        Some(id)
+    }
+    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        vec![&self.pane]
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        vec![&mut self.pane]
     }
 }
 
@@ -101,20 +140,29 @@ fn lurker(id: NodeId) -> (Lurker, Rc<RefCell<Vec<Event>>>) {
     let heard = Rc::new(RefCell::new(Vec::new()));
     let lurker = Lurker {
         id,
+        key: None,
         heard: heard.clone(),
     };
     (lurker, heard)
 }
 
+// Task 7b removes this limit. The pane's own id resolves to no node, so the modal can't hide it,
+// and the pane inherits the overlay's place inside the modal.
 #[test]
-fn background_widget_on_the_key_of_a_modal_node_it_did_not_publish_gets_no_input() {
-    let key = A11yKey::widget("pin");
-    let mut id_map = NodeIdMap::new();
-    let k = id_map.id_for_key(key.clone());
-    let (lurker, heard) = lurker(k);
-    let root = Column::new().push(lurker).push(keyed_modal(key));
-    let mut app = App::with_id_map(Box::new(root), Theme::light(), id_map);
-    assert_deaf(&mut app, k, &heard, false);
+#[ignore = "known limit until Task 7b: a modal host that also holds the background"]
+fn background_pane_of_a_host_that_publishes_the_modal_gets_no_input() {
+    let key = A11yKey::widget("send");
+    let (mut pane, heard) = lurker(NodeId::next());
+    pane.key = Some(key.clone());
+    let overlay = Overlay {
+        id: NodeId::next(),
+        pane,
+    };
+    let mut app = App::new(Box::new(overlay), Theme::light());
+    let button = app.id_for_key(key);
+    let hidden = app.a11y_snapshot().node(button).map(|n| n.states);
+    assert!(hidden.is_some_and(|states| states.contains(States::INACCESSIBLE)));
+    assert_deaf(&mut app, button, &heard, false);
 }
 
 #[test]

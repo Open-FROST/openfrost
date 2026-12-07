@@ -43,7 +43,6 @@ mod geometry;
 mod json_writer;
 mod layout;
 mod menu_spec;
-mod modal_reach;
 mod pointer_capture;
 mod redact;
 mod render;

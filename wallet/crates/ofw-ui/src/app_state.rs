@@ -9,7 +9,6 @@ use crate::app_secure::{is_secure_focus, SecureView};
 use crate::event::{AppEffect, Cursor};
 use crate::focus::collect_focus_order;
 use crate::geometry::Size;
-use crate::modal_reach::{modal_reach, ModalReach};
 use crate::theme::Theme;
 use crate::widget::Widget;
 
@@ -39,18 +38,6 @@ impl App {
             widgets: self.build.secure_widgets.clone(),
             locked: self.snapshot.locked,
         }
-    }
-
-    /// `modal_reach` gives the widgets input may reach while the published snapshot holds an open
-    /// modal. The publications of the snapshot's build decide which widgets sit inside it.
-    pub(super) fn modal_reach(&self) -> Option<ModalReach> {
-        let publications = &self.build.publications;
-        modal_reach(
-            self.root.as_ref(),
-            &self.snapshot,
-            publications,
-            &self.id_map,
-        )
     }
 
     /// `is_locked` reports whether the published snapshot is locked. A build that gives one id to

@@ -86,16 +86,15 @@ and draw nothing.
 ## Focus
 
 `focus.rs` holds `FocusManager`, tree-order focus collection and focus-ring rendering.
-`modal_reach.rs` decides which widgets input may reach while a modal is open.
 
 - `Tab` and `Shift+Tab` walk focusable widgets in tree order with wraparound, skipping disabled and
   inaccessible nodes. `Widget::focus_stops` lets one widget expose ordered stops, such as a table
   header row before its body. Each stop publishes a node with `States::FOCUSABLE`, and `focus_stops`
   returns only identifiers that the widget publishes in `build_a11y`, itself or through a child it
   builds with `A11yBuilder::build_child`. A widget that returns stops also publishes its own node
-  under `Widget::id`, and every stop sits inside that node. Menu openers and dispatch origins key
-  off that node. A widget's stops therefore take focus only while its own node is published,
-  neither disabled nor inaccessible, and inside any open modal. Keys skip a widget whose
+  under `Widget::id`, and every stop sits inside that node. Menu openers, dispatch origins and
+  modal reach key off that node. A widget's stops therefore take focus only while its own node is
+  published, neither disabled nor inaccessible, and inside any open modal. Keys skip a widget whose
   node is disabled or inaccessible, so a stop there would hold focus but take no keys. When a modal
   node carries `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
 - The focused widget receives keyboard, text, paste, menu-command, IME and window-focus events
@@ -111,17 +110,14 @@ and draw nothing.
   deepest-first, so inner overlays close before outer dialogs. A widget therefore consumes
   `Escape` only to close an overlay it owns or while it holds focus.
 - While a node carries `States::MODAL`, keys reach only the widgets inside the modal. A widget is
-  inside when it published a node in the modal's scope, or when it sits below such a widget in the
-  widget tree. An id a widget holds never puts it inside, even when that id resolves to a modal
-  node. A widget whose own node the modal hides stays outside, with the widgets below it. No
-  ancestor gets a key the modal declines, `Escape` included. Pointer events, through
-  `EventCx::dispatch_child` or a capture, also pass through the ancestors that route to the modal,
-  but never reach a background sibling. A capture reaches the widget whose id resolves to its
-  target, and the modal decides by that widget's publications. No other widget resolves to that
-  id, because such a tree locks the window, as **Lock** describes.
-- The widget that owns a modal publishes the modal node and handles `Escape` itself. It sits inside
-  the modal whatever id it gives the node. The modal's ancestors stay in the accessibility tree
-  without their actions.
+  inside when its own node lies in the modal or when it sits below such a widget. A widget's own
+  node is the node its id resolves to. No ancestor gets a key the modal declines, `Escape`
+  included. Pointer events, through `EventCx::dispatch_child` or a capture, also pass through the
+  ancestors that route to the modal, but never reach a background sibling. **Limits until Task
+  7b** names the trees where this rule lets input through.
+- The widget that owns a modal publishes the modal node under its own id and handles `Escape`
+  itself. A modal node that matches no widget blocks this input, so it never leaks to the
+  background. The modal's ancestors stay in the accessibility tree without their actions.
 - A widget that queues work through `take_effects`, `take_a11y_events` or `take_focus_request`
   stays reachable through `children_mut` until `App` drains its queues. A closed dialog that
   queues the focus return to its opener therefore stays among its host's children.
@@ -253,6 +249,12 @@ puts back what `add_leaf` gave each node when the build ends. `access_reach.rs` 
   the ids it held at once. Keyboard handlers get their window origin from their accessibility
   node. A widget without one gets the window origin, so it doesn't place a menu it opens from a
   key.
+- **Limits until Task 7b.** Task 7b redesigns how widgets own nodes. Until then, modal reach fails
+  open for a modal host that also holds the background. Such a host publishes the modal node under
+  its own id and builds a background pane beside it. A widget in the pane whose id names no node,
+  such as one that publishes through `A11yBuilder::id_for_key`, sits inside the modal through its
+  host. It takes keys and clicks behind the modal. An ignored test in `tests/modal_attribution.rs`
+  records this case.
 - **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
   It drops the nodes below the field, the nodes the field owns, and the nodes below or owned by
   those. A build that gives a secure field's id to a second node locks the window, as **Lock**
@@ -468,11 +470,11 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   cover rejected actions and secure fields.
 - `tests/modal_input.rs`, `tests/modal_attribution.rs`, `tests/focus_ring.rs`,
   `tests/layout_snap.rs` and `tests/app_sync.rs` cover modal input isolation, focus rings and flex
-  edges at 1.5x, and the effects and layout of rebuilt trees. A background widget on a modal node's
-  key gets no input. Two widgets whose ids resolve to one live id lock the window, also when the
-  build gives their key that id. Widgets on two keys don't. Unit tests in `viewport.rs`,
-  `access_id_tests.rs` and `access_reach_tests.rs` cover viewport clamping, the key-centric id map
-  and how often the seal indexes a build.
+  edges at 1.5x, and the effects and layout of rebuilt trees. A wrapper that calls a modal's
+  `build_a11y` itself gets no key the modal declines. Two widgets whose ids resolve to one live id
+  lock the window, also when the build gives their key that id. Widgets on two keys don't. Unit
+  tests in `viewport.rs`, `access_id_tests.rs` and `access_reach_tests.rs` cover viewport clamping,
+  the key-centric id map and how often the seal indexes a build.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
 - `tests/paste_and_menu.rs`, `tests/deliver_to.rs`, `tests/clipboard_security.rs`,
   `tests/clipboard_alias.rs`, `tests/clipboard_emitters.rs`, `tests/clipboard_publishers.rs`,

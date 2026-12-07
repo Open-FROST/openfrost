@@ -12,7 +12,8 @@ use ofw_ui::{
     LayoutCx, Mods, MouseButton, NodeId, PaintCx, Point, Size, Theme, Widget,
 };
 
-/// `KeySpy` wraps a child and consumes every key that reaches it, like a window-wide shortcut.
+/// `KeySpy` wraps a child and consumes every key that reaches it, like a window-wide shortcut. It
+/// calls the child's `build_a11y` itself, without `A11yBuilder::build_child`.
 struct KeySpy {
     id: NodeId,
     keys: Rc<RefCell<Vec<Key>>>,
@@ -117,8 +118,9 @@ fn a_widget_whose_own_node_is_hidden_by_the_modal_gets_no_input() {
     );
 }
 
-#[test]
-fn keys_a_modal_declines_never_bubble_to_its_ancestors() {
+/// `declined_keys` mounts a `KeySpy` around the open card that `wrap` places, focuses the card and
+/// presses keys the card declines. It returns the keys that reached the spy.
+fn declined_keys(wrap: impl FnOnce(ModalCard) -> Box<dyn Widget>) -> Vec<Key> {
     let keys = Rc::new(RefCell::new(Vec::new()));
     let card = ModalCard::new(
         NodeId::next(),
@@ -128,21 +130,36 @@ fn keys_a_modal_declines_never_bubble_to_its_ancestors() {
     let spy = KeySpy {
         id: NodeId::next(),
         keys: keys.clone(),
-        child: Box::new(Column::new().push(card)),
+        child: wrap(card),
     };
     let mut app = App::new(Box::new(spy), Theme::light());
     app.resize(Size::new(200.0, 120.0), 1.0);
-    let key = |key| Event::Key {
+    app.handle(key_down(Key::Char('b')));
+    app.handle(key_down(Key::Tab));
+    assert!(app.focus().is_some(), "the card takes focus");
+    app.handle(key_down(Key::Char('b')));
+    app.handle(key_down(Key::Escape));
+    keys.take()
+}
+
+#[test]
+fn keys_a_modal_declines_never_bubble_to_its_ancestors() {
+    let keys = declined_keys(|card| Box::new(Column::new().push(card)));
+    assert!(keys.is_empty(), "keys reached {keys:?}");
+}
+
+#[test]
+fn keys_a_modal_declines_never_reach_a_wrapper_that_skips_build_child() {
+    let keys = declined_keys(|card| Box::new(card));
+    assert!(keys.is_empty(), "keys reached {keys:?}");
+}
+
+fn key_down(key: Key) -> Event {
+    Event::Key {
         key,
         mods: Mods::NONE,
         down: true,
-    };
-    app.handle(key(Key::Char('b')));
-    app.handle(key(Key::Tab));
-    assert!(app.focus().is_some(), "the card takes focus");
-    app.handle(key(Key::Char('b')));
-    app.handle(key(Key::Escape));
-    assert!(keys.borrow().is_empty(), "keys reached {:?}", keys.borrow());
+    }
 }
 
 fn press(at: Point) -> Event {
@@ -215,11 +232,7 @@ fn escape_reaches_no_background_handler_when_no_widget_owns_the_modal_node() {
     );
     let mut app = App::new(Box::new(background), Theme::light());
     app.resize(Size::new(240.0, 160.0), 1.0);
-    app.handle(Event::Key {
-        key: Key::Escape,
-        mods: Mods::NONE,
-        down: true,
-    });
+    app.handle(key_down(Key::Escape));
     assert!(log.borrow().is_empty(), "the background handler ran");
 }
 

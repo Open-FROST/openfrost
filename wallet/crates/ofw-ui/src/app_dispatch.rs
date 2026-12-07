@@ -79,20 +79,14 @@ fn dispatch_to_capture(
     dispatch_captured(root, target, rect, cx, ev).unwrap_or(Handled::No)
 }
 
-/// `captured_widget` returns the raw id of the widget a capture on the live id `target` reaches:
-/// the first widget in tree order whose id resolves to `target`, as `dispatch_captured` finds it.
-pub(crate) fn captured_widget(
-    widget: &dyn Widget,
-    target: NodeId,
-    id_map: &NodeIdMap,
-) -> Option<NodeId> {
-    if id_map.resolve_live(widget.id()) == target {
-        return Some(widget.id());
-    }
-    widget
-        .children()
-        .into_iter()
-        .find_map(|child| captured_widget(child, target, id_map))
+/// `holds_widget` reports whether a widget whose id resolves to the live id `target` sits in the
+/// tree.
+pub(crate) fn holds_widget(widget: &dyn Widget, target: NodeId, id_map: &NodeIdMap) -> bool {
+    id_map.resolve_live(widget.id()) == target
+        || widget
+            .children()
+            .into_iter()
+            .any(|child| holds_widget(child, target, id_map))
 }
 
 fn dispatch_captured(
