@@ -115,16 +115,18 @@ and draw nothing.
   dialogs. A widget therefore consumes `Escape` only to close an overlay it owns or while it holds
   focus.
 - While a node carries `States::MODAL`, keys reach only the widgets inside the modal. A widget's
-  region is that of the nodes it published. A widget is inside when the modal's scope holds
-  all its published nodes. A node the widget hides inside the modal still counts as inside, so a
-  hidden leaf inside a modal takes clicks. A widget takes keys only while its first published node
-  is enabled and accessible. A widget that published no node, or whose nodes
-  the seal removed, takes the region of its anchor, the node it was placed under. A sealed
-  anchor, or none, is outside. A widget with nodes both inside and outside the modal routes
-  pointer events but takes no keys. `app_reach.rs` decides this once for each publish, from the
-  build's records. No ancestor gets a key the modal declines, `Escape` included. Pointer events,
-  through `EventCx::dispatch_child` or a capture, also pass through the ancestors that route to
-  the modal, but never reach a background sibling.
+  region is that of the nodes it published. A widget is inside when the modal's scope holds all its
+  published nodes. A node the widget hides inside the modal still counts as inside, so a hidden leaf
+  inside a modal takes clicks. A widget takes keys only while its first published node is enabled
+  and accessible. A widget that published no node, or whose nodes the seal removed, takes the region
+  of its anchor, the node it was placed under. A sealed anchor, or none, is outside. A widget with
+  nodes both inside and outside the modal routes pointer events but takes no keys. `app_reach.rs`
+  decides this once for each publish, from the build's records. No ancestor gets a key the modal
+  declines, `Escape` included. Pointer events, through `EventCx::dispatch_child` or a capture, also
+  pass through the ancestors that route to the modal, but never reach a background sibling.
+  `dispatch_child` hands a pointer event only to a child that routes the pointer, and any other
+  event only to a child that takes keys. A secure field that forwards a key to its sealed child
+  therefore hands it nothing.
 - The widget that owns a modal publishes the modal node and handles `Escape` itself. The modal's
   ancestors stay in the accessibility tree without their actions. A widget that publishes a modal
   node places each of its children itself, with `build_child`. Leaving one to the toolkit locks
@@ -518,6 +520,9 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   under the opener's id.
 - `tests/placement_identity.rs` checks that zero-sized siblings each build once, and that placing
   the first field of a listed wrapper locks the window.
+- `tests/forwarded_keys.rs` checks that a container that forwards a key through `dispatch_child`
+  never hands it to a sealed child, or to a child across an open modal. That child still takes a
+  click.
 - `tests/modal_hosts.rs` checks that a modal host that leaves a child to the toolkit locks the
   window, and that a dialog that places its content inside its modal node takes input. A widget
   that hides one of its nodes inside the modal still takes keys, and a hidden leaf there takes

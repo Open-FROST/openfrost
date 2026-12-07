@@ -5,6 +5,7 @@ use crate::access_record::Records;
 use crate::app_a11y::BuildRecord;
 use crate::app_secure::TaggedEffect;
 use crate::event::{AppEffect, Cursor, Event, Handled, MenuSpec};
+use crate::flex_axis::event_point;
 use crate::geometry::{Point, Rect};
 use crate::pointer_capture::{translate_event, PointerCapture};
 use crate::render::Fonts;
@@ -226,7 +227,9 @@ impl<'a> EventCx<'a> {
         }
     }
 
-    /// `dispatch_record` delivers `ev` to `widget`, which the record `index` names, at `rect`.
+    /// `dispatch_record` delivers `ev` to `widget`, which the record `index` names, at `rect`. A
+    /// pointer event needs a widget that routes the pointer. Any other event needs a widget that
+    /// takes keys, so a container never forwards a key to a child the reach keeps keys from.
     pub(crate) fn dispatch_record(
         &mut self,
         index: usize,
@@ -234,7 +237,11 @@ impl<'a> EventCx<'a> {
         widget: &mut dyn Widget,
         ev: &Event,
     ) -> Handled {
-        if !self.routes_pointer(index) {
+        let reached = match event_point(ev) {
+            Some(_) => self.routes_pointer(index),
+            None => self.takes_keys(index),
+        };
+        if !reached {
             return Handled::No;
         }
         let next_origin = self.origin.offset(rect.x, rect.y);
