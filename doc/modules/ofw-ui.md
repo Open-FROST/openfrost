@@ -141,6 +141,9 @@ and draw nothing.
   `relations.active_descendant`.
 - `paint_focus_ring` draws a 2-point outer ring and 1-point inner separation ring on top of the
   painted tree, using navy and white on light surfaces or glacier and navy on the side rail.
+  `PaintCx::is_focused` agrees with `EventCx::is_focused`: the focused node's keys must go to the
+  widget painted now, or to a widget below it. `PaintCx::paint_child` follows the child's record,
+  so the ring goes to the widget that owns the focused node, never to a widget whose id names it.
 
 ## Theme
 
@@ -527,8 +530,9 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   node after its second hide.
 - `tests/ime_cancel.rs` checks that a composition cancel reaches its owner behind a modal and
   while locked. A write the owner makes during the lock drops.
-- `tests/publisher_routing.rs` checks that keys, targeted events, actions, focus and the pointer
-  capture for a node reach its publisher, and never a widget whose id names the node.
+- `tests/publisher_routing.rs` checks that keys, targeted events, actions, focus, the focus ring
+  and the pointer capture for a node reach its publisher, and never a widget whose id names the
+  node.
   `tests/stop_lock.rs` checks that keys for a stop go to the widget that declares it. A stop on an
   unrelated widget's node locks the window, and a stop on a node nobody published takes no focus.
 - `tests/placement.rs` checks that the toolkit places each child once. A child the container

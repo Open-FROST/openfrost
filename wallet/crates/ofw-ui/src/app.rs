@@ -25,7 +25,7 @@ use crate::app_route::perform_along;
 use crate::event::{AppEffect, Cursor, Event, Handled, MouseButton};
 use crate::focus::{paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
-use crate::render::{Fonts, PaintCx};
+use crate::render::{Fonts, PaintCx, PaintFocus};
 use crate::theme::{FocusRingStyle, Theme};
 use crate::viewport::{allocate_canvas, clamp_viewport, sanitize_scale, DEFAULT_SCALE};
 use crate::widget::{EventCx, EventOutcome, PointerCapture, Widget};
@@ -213,10 +213,13 @@ impl App {
                 &self.fonts,
                 &mut self.glyphs,
                 self.scale,
-                focused_live,
-                &self.id_map,
+                PaintFocus {
+                    focused: focused_live,
+                    id_map: &self.id_map,
+                    records: &self.build.records,
+                },
             );
-            self.root.paint(&mut cx);
+            cx.paint_root(self.root.as_ref());
             cx.focus_ring()
         };
         let fallback = focused_live

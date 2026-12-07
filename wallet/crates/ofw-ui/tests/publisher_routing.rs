@@ -181,3 +181,17 @@ fn a_widget_without_a_node_whose_id_names_a_modal_node_stays_outside_the_modal()
         heard.borrow()
     );
 }
+
+/// This color is the light theme's focus ring.
+const RING: u32 = 0xFF10_2F3B;
+
+#[test]
+fn the_focus_ring_goes_to_the_publisher_and_not_to_a_widget_whose_id_names_its_node() {
+    let mut pair = pair();
+    assert!(pair.app.set_focus(Some(pair.node)).0);
+    let canvas = pair.app.render();
+    // The impostor covers y 0 to 32 and the publisher y 32 to 64. A ring sits outside its control.
+    let below = |y| canvas.pixel(60, y) == RING;
+    assert!(below(65), "the publisher has no ring below it");
+    assert!(!below(33), "the impostor got a ring");
+}

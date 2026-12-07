@@ -4,6 +4,7 @@ use ofw_font::{layout_line, Font, GlyphCache, REGULAR, SEMIBOLD};
 use ofw_raster::{draw_mask, fill_rect, fill_rounded_rect, stroke_rect, Canvas, Color};
 
 use crate::access::{NodeId, NodeIdMap};
+use crate::access_record::Records;
 use crate::geometry::{round_device, Point, Rect};
 use crate::theme::{FocusRingStyle, TextStyle, Theme};
 use crate::widget::Widget;
@@ -43,6 +44,16 @@ impl Fonts {
     }
 }
 
+/// `PaintFocus` tells a paint which node holds focus and which widget its keys go to.
+#[derive(Clone, Copy)]
+pub(crate) struct PaintFocus<'a> {
+    /// This id is the live id of the focused node.
+    pub(crate) focused: Option<NodeId>,
+    pub(crate) id_map: &'a NodeIdMap,
+    /// These are the records of the published build.
+    pub(crate) records: &'a Records,
+}
+
 /// `PaintCx` translates logical point coordinates into device pixels on a [`Canvas`].
 pub struct PaintCx<'a> {
     canvas: &'a mut Canvas,
@@ -51,8 +62,10 @@ pub struct PaintCx<'a> {
     glyphs: &'a mut GlyphCache,
     scale: f32,
     origin: Point,
-    focused: Option<NodeId>,
-    id_map: &'a NodeIdMap,
+    focus: PaintFocus<'a>,
+    /// This stack holds the record of each widget painted through `paint_child`, the widget painted
+    /// now last. A child the published build has no record of gets `None`.
+    record_stack: Vec<Option<usize>>,
     focus_ring: Option<(Rect, FocusRingStyle)>,
 }
 
@@ -63,8 +76,7 @@ impl<'a> PaintCx<'a> {
         fonts: &'a Fonts,
         glyphs: &'a mut GlyphCache,
         scale: f32,
-        focused: Option<NodeId>,
-        id_map: &'a NodeIdMap,
+        focus: PaintFocus<'a>,
     ) -> PaintCx<'a> {
         PaintCx {
             canvas,
@@ -73,10 +85,18 @@ impl<'a> PaintCx<'a> {
             glyphs,
             scale,
             origin: Point::ZERO,
-            focused,
-            id_map,
+            focus,
+            record_stack: Vec::new(),
             focus_ring: None,
         }
+    }
+
+    /// `paint_root` paints `root`, the widget the published build placed first.
+    pub(crate) fn paint_root(&mut self, root: &dyn Widget) {
+        let record = (self.focus.records.raw(0) == Some(root.id())).then_some(0);
+        self.record_stack.push(record);
+        root.paint(self);
+        let _ = self.record_stack.pop();
     }
 
     /// `theme` returns the active [`Theme`].
@@ -99,10 +119,29 @@ impl<'a> PaintCx<'a> {
         self.origin
     }
 
-    /// `is_focused` reports whether `id` holds keyboard focus. Any id of the focused node's key
-    /// counts, because it resolves to the node's live id.
+    /// `is_focused` reports whether `id` holds keyboard focus, as [`crate::EventCx::is_focused`]
+    /// does. Any id of the focused node's key counts, because it resolves to the node's live id.
+    /// The focused node's keys must go to the widget painted now, or to a widget below it, so a
+    /// widget whose id names another widget's node never paints that node's focus.
     pub fn is_focused(&self, id: NodeId) -> bool {
-        self.focused == Some(self.id_map.resolve_live(id))
+        self.holds_focus(self.record_stack.last().copied().flatten(), id)
+    }
+
+    /// `holds_focus` reports whether the focused node resolves from `id` and its keys go to the
+    /// widget `record` names, or to a widget below it.
+    fn holds_focus(&self, record: Option<usize>, id: NodeId) -> bool {
+        let PaintFocus {
+            focused,
+            id_map,
+            records,
+        } = self.focus;
+        let Some(focused) = focused.filter(|&f| f == id_map.resolve_live(id)) else {
+            return false;
+        };
+        let owner = records.owner(focused);
+        record
+            .zip(owner)
+            .is_some_and(|(record, owner)| records.holds(record, owner))
     }
 
     /// `fill_rect` fills a rectangle in local logical coordinates.
@@ -177,8 +216,12 @@ impl<'a> PaintCx<'a> {
     /// `paint_child` paints `child` at `rect` and records its focus ring bounds when focused.
     pub fn paint_child(&mut self, rect: Rect, child: &dyn Widget) {
         let window_rect = rect.translate(self.origin);
+        let parent = self.record_stack.last().copied().flatten();
+        let record = parent.and_then(|parent| self.focus.records.kid(parent, child.id()));
+        self.record_stack.push(record);
         self.with_origin(rect.origin(), |cx| child.paint(cx));
-        if self.is_focused(child.id()) && self.focus_ring.is_none() {
+        let _ = self.record_stack.pop();
+        if self.holds_focus(record, child.id()) && self.focus_ring.is_none() {
             self.focus_ring = Some((window_rect, FocusRingStyle::Default));
         }
     }
