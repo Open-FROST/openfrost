@@ -1,15 +1,22 @@
 //! These tests verify that the focus ring goes around the widget that owns the focused node, and
 //! never around an ancestor whose id names that node. A widget whose id differs from its node gets
-//! the ring from the node's own bounds.
+//! the ring from the node's own bounds. A widget that containers paint through `paint_child` knows
+//! it holds focus.
 
+mod common;
 mod place_support;
 mod publisher_support;
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use common::{ModalOverlay, TestBox};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yResult, A11yValue, App, Column, Event, EventCx, Handled, LayoutCx,
-    NodeId, PaintCx, Point, Rect, Size, Theme, Widget,
+    NodeId, PaintCx, Point, Rect, Role, Size, States, Theme, Widget,
 };
 use place_support::{ear, Ear};
+use publisher_support::node;
 
 /// This color is the light theme's focus ring.
 const RING: u32 = 0xFF10_2F3B;
@@ -96,4 +103,61 @@ fn a_frame_whose_id_names_its_childs_focused_node_gets_no_ring() {
     // The child covers y 40 to 72 and the frame y 0 to 100.
     assert!(ringed(73), "the publisher has no ring below it");
     assert!(!ringed(101), "the frame around it got the ring");
+}
+
+/// `Painter` publishes a focusable button under its id and records, as it paints, whether it holds
+/// focus.
+struct Painter {
+    id: NodeId,
+    focused: Rc<Cell<bool>>,
+}
+
+impl Widget for Painter {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        publisher_support::PART_SIZE
+    }
+    fn paint(&self, cx: &mut PaintCx) {
+        self.focused.set(cx.is_focused(self.id));
+    }
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn focusable(&self) -> bool {
+        true
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let mut button = node(self.id, Role::Button, b);
+        button.states = States::FOCUSABLE;
+        Some(b.add_leaf(button))
+    }
+    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn a_widget_in_a_column_inside_an_open_dialog_paints_as_focused() {
+    let (id, focused) = (NodeId::next(), Rc::new(Cell::new(false)));
+    let painter = Painter {
+        id,
+        focused: focused.clone(),
+    };
+    let background = TestBox::decoration(NodeId::next(), Size::new(40.0, 20.0));
+    let open = Rc::new(RefCell::new(true));
+    let column = Column::new().push(painter);
+    let overlay = ModalOverlay::new(NodeId::next(), NodeId::next(), open, background, column);
+    let mut app = App::new(Box::new(overlay), Theme::light());
+    app.resize(Size::new(220.0, 140.0), 1.0);
+    assert!(app.set_focus(Some(id)).0, "the painter took no focus");
+    let _ = app.render();
+    assert!(focused.get(), "the painter painted as if it held no focus");
 }

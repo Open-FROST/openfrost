@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, Announcement, Event,
-    EventCx, Handled, Key, LayoutCx, NodeId, PaintCx, Rect, Relations, Role, Size, States, Widget,
+    EventCx, Handled, Key, LayoutCx, NodeId, PaintCx, Point, Rect, Relations, Role, Size, States,
+    Widget,
 };
 
 pub struct EscHandler {
@@ -14,6 +15,7 @@ pub struct EscHandler {
     consume: bool,
     log: Rc<RefCell<Vec<&'static str>>>,
     child: Box<dyn Widget>,
+    size: Size,
 }
 
 impl EscHandler {
@@ -30,6 +32,7 @@ impl EscHandler {
             consume,
             log,
             child: Box::new(child),
+            size: Size::ZERO,
         }
     }
 }
@@ -40,11 +43,15 @@ impl Widget for EscHandler {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        self.child.layout(cx, max)
+        self.size = self.child.layout(cx, max);
+        self.size
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        self.child.paint(cx);
+        cx.paint_child(
+            Rect::from_origin_size(Point::ZERO, self.size),
+            self.child.as_ref(),
+        );
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {

@@ -9,7 +9,7 @@ use std::rc::Rc;
 use common::{EscHandler, ModalCard, PointerProbe, TestButton};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yResult, A11yValue, App, Column, Event, EventCx, Handled, Key,
-    LayoutCx, Mods, MouseButton, NodeId, PaintCx, Point, Size, Theme, Widget,
+    LayoutCx, Mods, MouseButton, NodeId, PaintCx, Point, Rect, Size, Theme, Widget,
 };
 
 /// `KeySpy` wraps a child and consumes every key that reaches it, like a window-wide shortcut.
@@ -17,6 +17,7 @@ struct KeySpy {
     id: NodeId,
     keys: Rc<RefCell<Vec<Key>>>,
     child: Box<dyn Widget>,
+    size: Size,
 }
 
 impl Widget for KeySpy {
@@ -24,10 +25,14 @@ impl Widget for KeySpy {
         self.id
     }
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        self.child.layout(cx, max)
+        self.size = self.child.layout(cx, max);
+        self.size
     }
     fn paint(&self, cx: &mut PaintCx) {
-        self.child.paint(cx);
+        cx.paint_child(
+            Rect::from_origin_size(Point::ZERO, self.size),
+            self.child.as_ref(),
+        );
     }
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         match ev {
@@ -130,6 +135,7 @@ fn declined_keys(wrap: impl FnOnce(ModalCard) -> Box<dyn Widget>) -> Vec<Key> {
         id: NodeId::next(),
         keys: keys.clone(),
         child: wrap(card),
+        size: Size::ZERO,
     };
     let mut app = App::new(Box::new(spy), Theme::light());
     app.resize(Size::new(200.0, 120.0), 1.0);

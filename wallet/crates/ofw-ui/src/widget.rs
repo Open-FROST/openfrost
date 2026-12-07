@@ -24,7 +24,11 @@ pub trait Widget {
     /// `layout` measures and arranges this widget within `max` logical points.
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size;
 
-    /// `paint` draws this widget into `cx` in local logical coordinates.
+    /// `paint` draws this widget into `cx` in local logical coordinates. A container paints each
+    /// child it lists in [`Widget::children`] through [`PaintCx::paint_child`]. The focus ring and
+    /// [`PaintCx::is_focused`] follow the build's records only along that path. A child painted
+    /// directly paints as its container, so the children it paints in turn find no record and
+    /// paint as if they held no focus.
     fn paint(&self, cx: &mut PaintCx);
 
     /// `event` handles one input event and reports whether routing should stop.

@@ -56,7 +56,10 @@ impl Widget for ScrollParent {
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        self.child.paint(cx);
+        cx.paint_child(
+            Rect::from_origin_size(Point::ZERO, self.size),
+            self.child.as_ref(),
+        );
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {

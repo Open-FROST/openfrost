@@ -33,7 +33,10 @@ impl Widget for FixedSlot {
         s
     }
     fn paint(&self, cx: &mut PaintCx) {
-        self.child.paint(cx);
+        cx.paint_child(
+            Rect::from_origin_size(Point::ZERO, self.slot.get()),
+            self.child.as_ref(),
+        );
     }
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         cx.dispatch_child(

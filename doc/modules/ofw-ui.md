@@ -161,7 +161,10 @@ and draw nothing.
   its slot among `children()`, matching its address and its id as `build_child` does. It records the
   child's rect as the ring only when the child's id names the focused node and the child's record
   owns that node. An ancestor whose id names a descendant's node never takes the ring. A widget
-  whose id differs from its node gets the ring from the node's bounds.
+  whose id differs from its node gets the ring from the node's bounds. A container therefore paints
+  each child through `paint_child`, because the ring and `is_focused` follow the records only along
+  that path. A child painted directly paints as its container. The children it paints in turn find
+  no record, so they paint as if they held no focus.
 
 ## Theme
 
@@ -541,12 +544,13 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   gaps, cross-axis alignment, pixel-snapped 2x boundaries and borders, resizing at 1x, 2x and 1.5x
   scales, viewport clamping, pointer coordinate translation, capture release, clipping, rounded
   fills, text painting and hostile or extreme finite dimensions.
-- `tests/access.rs`, `tests/access_more.rs`, `tests/access_events.rs`, `tests/access_lifecycle.rs`
-  and `tests/access_validate.rs` cover revision increments, pending event accumulation, all
-  semantic diff events, `perform_a11y` dispatch, read-only text selection, IME composition and
-  cancellation, persistent `NodeId` identity across disappearance and delayed retirement, focus
-  survival across tree rebuilds, structural invariant and cycle rejection, Unicode scalar
-  `range_bounds`, sanitized live arguments and the golden JSON snapshot in `tests/trees/basic.json`.
+- `tests/access.rs`, `tests/access_more.rs`, `tests/access_events.rs`, `tests/access_lifecycle.rs`,
+  `tests/rebuilt_focus.rs` and `tests/access_validate.rs` cover revision increments, pending event
+  accumulation, all semantic diff events, `perform_a11y` dispatch, read-only text selection, IME
+  composition and cancellation, persistent `NodeId` identity across disappearance and delayed
+  retirement, focus survival across tree rebuilds, structural invariant and cycle rejection, Unicode
+  scalar `range_bounds`, sanitized live arguments and the golden JSON snapshot in
+  `tests/trees/basic.json`.
 - `tests/access_contract.rs` holds the bridge contract. Every pending event names a live node,
   except `Destroyed`, and every published tree validates, through aliasing, nested modals, table
   growth, clips and widget-claimed events. `tests/access_actions.rs` and `tests/access_secure.rs`
@@ -593,7 +597,8 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   and the pointer capture for a node reach its publisher, and never a widget whose id names the
   node.
 - `tests/focus_ring_owner.rs` checks that a column or a frame whose id names its child's focused
-  node gets no ring, and that the child gets it.
+  node gets no ring, and that the child gets it. A widget in a column inside the test overlay's
+  open dialog paints as focused, because each container paints its children through `paint_child`.
   `tests/stop_lock.rs` checks that keys for a stop go to the widget that declares it. A stop on an
   unrelated widget's node locks the window, and a stop on a node nobody published takes no focus.
 - `tests/placement.rs` checks that the toolkit places each child once. A child the container
