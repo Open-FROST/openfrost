@@ -117,7 +117,9 @@ and draw nothing.
   7b** names the trees where this rule lets input through.
 - The widget that owns a modal publishes the modal node under its own id and handles `Escape`
   itself. A modal node that matches no widget blocks this input, so it never leaks to the
-  background. The modal's ancestors stay in the accessibility tree without their actions.
+  background. The modal's ancestors stay in the accessibility tree without their actions. Until
+  Task 7b, publish a modal node from a widget whose subtree holds only the modal's content, never
+  from a host that also holds the background pane, as **Limits until Task 7b** explains.
 - A widget that queues work through `take_effects`, `take_a11y_events` or `take_focus_request`
   stays reachable through `children_mut` until `App` drains its queues. A closed dialog that
   queues the focus return to its opener therefore stays among its host's children.
@@ -263,7 +265,9 @@ puts back what `add_leaf` gave each node when the build ends. `access_reach.rs` 
     own id and builds a background pane beside it. A widget in the pane whose id names no node,
     such as one that publishes through `A11yBuilder::id_for_key`, sits inside the modal through its
     host. It takes keys and clicks behind the modal. An ignored test in
-    `tests/modal_attribution.rs` records this case.
+    `tests/modal_attribution.rs` records this case. Until Task 7b lands, an author follows one
+    rule: publish a modal node from a widget whose subtree holds only the modal's content. Never
+    publish it from a host that also holds the background pane.
   - A container that forgets `build_child`. It then publishes its child's nodes itself, so the
     builder can't tell the two apart. **Secure publishers** describes what follows.
   - A keyless id retired twice. Its alias retires with the second hide, so the first id and that
