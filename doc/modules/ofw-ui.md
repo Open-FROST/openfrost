@@ -57,10 +57,11 @@ and draw nothing.
   release of the earliest button still held. With no button held, it ends at the next release. If
   the widget leaves the tree, even for one layout, the rest of the drag reaches no widget. When a
   capture ends on a matching-button release, an explicit release, window blur, keyboard focus
-  moving away from the capture's focus stop, a modal blocking the widget or a root change, `App`
-  forgets held buttons on window blur and emits `SetCursor(Default)` when a non-default cursor was
-  set. That reset wins over a cursor a widget chose during the same event. On window blur, modal
-  block, focus move or root change, the widget gets no release.
+  moving away from the capture's focus stop, a modal blocking the widget, a window lock or a root
+  change, `App` forgets held buttons on window blur and emits `SetCursor(Default)` when a
+  non-default cursor was set. That reset wins over a cursor a widget chose during the same
+  event. On window blur, modal block, focus move, window lock or root change, the widget gets no
+  release.
   `EventCx::has_pointer_capture` reports whether a widget still holds the capture, so a drag ends
   when focus loss, a modal or a resize clears the capture.
 - `App` resolves the cursor on every `Event::MouseMove`. Widgets that want a hover cursor set that

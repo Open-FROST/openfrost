@@ -53,8 +53,9 @@ impl App {
         self.focus.current()
     }
 
-    /// `focus_changes` counts focus changes. The count grows each time focus moves or clears, and
-    /// each time a published snapshot turns the focused node secure or plain.
+    /// `focus_changes` counts focus changes. The count grows each time focus moves or clears, each
+    /// time a published snapshot turns the focused node secure or plain, and each time the window
+    /// locks or unlocks.
     pub fn focus_changes(&self) -> u64 {
         self.focus.changes()
     }

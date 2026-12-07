@@ -108,7 +108,7 @@ fn hiding_a_shown_password_scrubs_queued_ime_replace_events() {
     *hidden.borrow_mut() = true;
     let _ = app.update_root(|_, _| ());
     let snap = app.a11y_snapshot();
-    assert!(!holds_secret(&snap, SECRET), "the pasted secret stayed");
+    assert!(!holds_secret(&snap, SECRET), "the replace text stayed");
     assert!(!snap.to_json().contains(SECRET));
 }
 

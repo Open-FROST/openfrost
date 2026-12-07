@@ -31,8 +31,9 @@ impl FocusManager {
         self.current
     }
 
-    /// `changes` counts focus changes. The count grows each time focus moves or clears, and each
-    /// time `App` publishes the focused node with a role that turns the node secure or plain.
+    /// `changes` counts focus changes. The count grows each time focus moves or clears, each time
+    /// `App` publishes the focused node with a role that turns the node secure or plain, and each
+    /// time the window locks or unlocks.
     pub const fn changes(&self) -> u64 {
         self.changes
     }

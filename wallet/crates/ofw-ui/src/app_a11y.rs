@@ -20,8 +20,8 @@ pub(crate) struct BuildRecord {
     /// widget declares. The record of a locked snapshot holds none, because the lock counts every
     /// widget as secure.
     pub(crate) secure_widgets: BTreeSet<NodeId>,
-    /// This list records which widget published each node of the snapshot. The modal reach and
-    /// `action_target` read it. The record of a locked snapshot holds none.
+    /// This list records which widget published each node of the snapshot. `action_target` reads
+    /// it. The record of a locked snapshot holds none.
     pub(crate) publications: Vec<Publication>,
 }
 
