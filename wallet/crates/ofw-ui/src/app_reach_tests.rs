@@ -56,7 +56,7 @@ fn a_widget_placed_under_a_sealed_node_is_secure_and_takes_no_keys() {
     secure_field.role = Role::SecureTextField;
     let nodes = [secure_field];
     let sealed: BTreeSet<NodeId> = [field].into();
-    let ids = secure_widgets(&records, &[], &NodeIdMap::new(), &sealed).expect("no lock");
+    let ids = secure_widgets(&records, &[], &NodeIdMap::new(), &sealed);
     assert!(ids.contains(&under), "the anchored widget stayed plain");
     let secure = Secure {
         ids: &ids,

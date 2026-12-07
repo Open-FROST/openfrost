@@ -203,29 +203,29 @@ node when the build ends. `access_reach.rs` plans the seal.
   its seal would remove the snapshot root or a `MODAL` node. The duplicate node gets a fresh id, so
   the build stays a valid tree. That check reads the identifier map without changing it. A build is
   ambiguous too when two widgets in the widget tree have ids that resolve to one live id after the
-  build. Where no walk along the build's records reaches a widget, the toolkit names it by its id:
-  as a menu's opener, as the holder of a pointer capture, and as the child a container hands to
-  `dispatch_child` or `paint_child`. Two widgets on one id would make each of those ambiguous. Focus
-  stops are not widget ids, and that check doesn't compare them. The walk over the build's records
-  that finds secure focus stops makes the check. `App` publishes no node of an ambiguous build. The
-  locked snapshot holds only the synthetic window root, with the window title, no children and no
-  actions. Focus clears. `A11ySnapshot::locked` is set, so a platform layer keeps secure input on
-  while the lock lasts. `App::focus_changes` counts the lock and the unlock, so a platform stops a
-  key press at either. A change of that flag alone still publishes a new revision.
-  `A11ySnapshot::to_json` writes `locked` only for a locked snapshot. Every clipboard write drops
-  while the snapshot before or after an event or update is locked. A pending text or composition
-  event leaves the queue. No key, text, IME, paste, pointer, scroll or menu event reaches a widget,
-  and a lock ends a live pointer capture. `App::deliver_to` and `App::perform_a11y` refuse. Only the
-  cancel of a discarded composition still reaches its owner, as **Composition cancel** describes.
-  `App` still handles window events itself, such as resize, scale and window focus, and
-  `App::update_root` still runs. The first build that is not ambiguous publishes normally and ends
-  the lock. `App::is_locked` tells whether the window is locked. Two widgets whose ids are on one
-  key lock it, so the bug shows at once. A widget whose id names a node another widget published
-  does not, because no widget id decides who owns a node. A build is ambiguous too when it places a
-  widget outside `children()`, or one child twice. So is a build in which a widget that published a
-  modal node leaves a child to the toolkit. So is a build in which a focus stop names a node that
-  neither its widget nor a widget below it published. A duplicate that lasts keeps the window
-  locked.
+  build. That check walks the whole tree through `children()`, built or not, so a widget below a
+  caught build panic counts too. Where no walk along the build's records reaches a widget, the
+  toolkit names it by its id: as a menu's opener, as the holder of a pointer capture, and as the
+  child a container hands to `dispatch_child` or `paint_child`. Two widgets on one id would make
+  each of those ambiguous. Focus stops are not widget ids, and that check doesn't compare them.
+  `App` publishes no node of an ambiguous build. The locked snapshot holds only the synthetic window
+  root, with the window title, no children and no actions. Focus clears. `A11ySnapshot::locked` is
+  set, so a platform layer keeps secure input on while the lock lasts. `App::focus_changes` counts
+  the lock and the unlock, so a platform stops a key press at either. A change of that flag alone
+  still publishes a new revision. `A11ySnapshot::to_json` writes `locked` only for a locked
+  snapshot. Every clipboard write drops while the snapshot before or after an event or update is
+  locked. A pending text or composition event leaves the queue. No key, text, IME, paste, pointer,
+  scroll or menu event reaches a widget, and a lock ends a live pointer capture. `App::deliver_to`
+  and `App::perform_a11y` refuse. Only the cancel of a discarded composition still reaches its
+  owner, as **Composition cancel** describes. `App` still handles window events itself, such as
+  resize, scale and window focus, and `App::update_root` still runs. The first build that is not
+  ambiguous publishes normally and ends the lock. `App::is_locked` tells whether the window is
+  locked. Two widgets whose ids are on one key lock it, so the bug shows at once. A widget whose id
+  names a node another widget published does not, because no widget id decides who owns a node. A
+  build is ambiguous too when it places a widget outside `children()`, or one child twice. So is a
+  build in which a widget that published a modal node leaves a child to the toolkit. So is a build
+  in which a focus stop names a node that neither its widget nor a widget below it published. A
+  duplicate that lasts keeps the window locked.
 - **Seal.** `access_reach.rs` plans the seal once per build. The seal reaches the nodes below a
   secure field, the nodes it owns, and the nodes below and owned by those in turn. An owned id
   missing from the tree ends no walk. A walk never enters an ancestor of its start. It never
@@ -320,8 +320,9 @@ node when the build ends. `access_reach.rs` plans the seal.
   secure when they are, so the miss fails safe. Placing a widget that isn't in `children()`, or
   placing one child twice, locks it too. So does a widget that publishes a modal node and leaves a
   child to the toolkit. `build_child` finds the child among `children()` by its address and its id
-  together. Zero-sized siblings share an address, and so do a wrapper and its first field, but their
-  ids differ.
+  together. Zero-sized siblings share an address, and so do a wrapper and its first field. Their ids
+  differ, because two widgets on one id lock the window. A field placed in its wrapper's slot by
+  mistake therefore locks it, whatever id the wrapper answers.
 - **Records.** Each build keeps a record of each widget it placed, in `access_record.rs`. A record
   holds the widget's raw id, its parent's record, its children's records in the order of
   `children()`, and the live ids of the nodes the widget published itself. The first of those the
@@ -512,7 +513,10 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
   header and body stops. It also checks a focused body stop that leaves the focus order.
 - `tests/unreached_widgets.rs` checks that a queued clipboard write from a widget a caught build
-  panic left unbuilt drops, and that the same widget's write passes once the build reaches it.
+  panic left unbuilt drops, and that the same widget's write passes once the build reaches it. An
+  unbuilt widget on a built sibling's id locks the window, and its write drops.
+- `tests/distinct_ids.rs` checks that a wrapper and its first field on one id lock the window
+  when a container places the field in the wrapper's slot, and that the wrapper hears no key.
 - `tests/linear_actions.rs` checks that a `Row` or `Column` with a node of its own never hands an
   action on that node to a child.
 - `tests/layout.rs` and `tests/layout_more.rs` cover `Row` and `Column` flex weights, padding,

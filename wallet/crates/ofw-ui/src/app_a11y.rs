@@ -10,7 +10,7 @@ use crate::access_record::Records;
 use crate::access_relations::{ancestors, is_descendant_or_owned, owned_subtree};
 use crate::app_reach::{reach_of, Reach, Secure};
 use crate::app_seal::seal_secure_fields;
-use crate::app_secure::secure_widgets;
+use crate::app_secure::{secure_widgets, widget_ids_distinct};
 use crate::focus::collect_focus_order;
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
@@ -53,8 +53,8 @@ impl BuildRecord {
 }
 
 /// `build_raw_snapshot` builds the next snapshot without focus, and the record of its build. An
-/// ambiguous build gives a locked snapshot. So does a widget tree in which two widgets have ids
-/// that resolve to one live id after the build.
+/// ambiguous build gives a locked snapshot. So does a widget tree in which two widgets, built or
+/// not, have ids that resolve to one live id after the build.
 pub(crate) fn build_raw_snapshot(
     root: &dyn Widget,
     id_map: &mut NodeIdMap,
@@ -64,7 +64,11 @@ pub(crate) fn build_raw_snapshot(
 ) -> (A11ySnapshot, BuildRecord) {
     let mut builder = A11yBuilder::new(id_map, root.id());
     builder.build_root(root);
-    match settle(builder.finish(), id_map, title, size) {
+    let done = builder.finish();
+    if !widget_ids_distinct(root, id_map) {
+        return locked_snapshot(id_map, title, size, revision, done.records);
+    }
+    match settle(done, id_map, title, size) {
         Ok((root_id, nodes, record)) => (unfocused(revision, root_id, nodes), record),
         Err(records) => locked_snapshot(id_map, title, size, revision, records),
     }
@@ -83,10 +87,7 @@ fn settle(
     }
     let root_id = ensure_window_root(&mut done.nodes, id_map, title, size);
     let secure_nodes = normalize_snapshot_nodes(&mut done.nodes, &done.sealed);
-    let secure = secure_widgets(&done.records, &done.publications, id_map, &secure_nodes);
-    let Some(secure_widgets) = secure else {
-        return Err(done.records);
-    };
+    let secure_widgets = secure_widgets(&done.records, &done.publications, id_map, &secure_nodes);
     let secure = Secure {
         ids: &secure_widgets,
         nodes: &secure_nodes,

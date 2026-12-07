@@ -7,6 +7,7 @@ use crate::access::{A11yEvent, A11ySnapshot, NodeId, NodeIdMap, Role};
 use crate::access_builder::Publication;
 use crate::access_record::Records;
 use crate::event::{AppEffect, Event, Key};
+use crate::widget::Widget;
 
 /// `TaggedEffect` carries an effect with its emitter chain: the raw ids of the widgets from the
 /// root to the widget that queued it. `slots` gives, for an effect a widget queued on itself, the
@@ -124,35 +125,42 @@ fn resolve_effect_opener(mut effect: AppEffect, id_map: &NodeIdMap) -> AppEffect
 /// stop on a node that neither the widget nor a widget below it published locks the window
 /// instead, as `Records::stops_stay_below` decides. `id_map` must hold the ids of the build that
 /// produced `publications` and `records`.
-///
-/// The walk over `records` also checks each widget's id. It gives `None` when two widgets have
-/// ids that resolve to one live id, and the build locks the window. Where no walk along the
-/// records reaches a widget, the toolkit names it by its id: as a menu's opener, as the holder of
-/// a pointer capture, and as the child a container hands to `dispatch_child` or `paint_child`.
-/// Two widgets on one id would make each of those ambiguous. Focus stops are not widget ids, and
-/// the walk doesn't compare them.
 pub(crate) fn secure_widgets(
     records: &Records,
     publications: &[Publication],
     id_map: &NodeIdMap,
     secure_nodes: &BTreeSet<NodeId>,
-) -> Option<BTreeSet<NodeId>> {
+) -> BTreeSet<NodeId> {
     let mut ids: BTreeSet<NodeId> = publications
         .iter()
         .filter(|p| secure_nodes.contains(&p.live))
         .flat_map(|p| [p.given, p.live])
         .collect();
-    let mut seen = BTreeSet::new();
     for (index, record) in records.iter().enumerate() {
-        let live = id_map.resolve_live(record.raw);
-        if !seen.insert(live) {
-            return None;
-        }
         if records.touches(index, secure_nodes) {
-            ids.extend([record.raw, live]);
+            ids.extend([record.raw, id_map.resolve_live(record.raw)]);
         }
     }
-    Some(ids)
+    ids
+}
+
+/// `widget_ids_distinct` reports whether no two widgets under `root` have ids that resolve to one
+/// live id. It walks the whole tree through `children()`, built or not, so a widget the build
+/// never reached, below a caught panic or in a slot another widget took, still counts. Where no
+/// walk along the build's records reaches a widget, the toolkit names it by its id: as a menu's
+/// opener, as the holder of a pointer capture, and as the child a container hands to
+/// `dispatch_child`. Two widgets on one id would make each of those ambiguous, so the build locks
+/// the window. Focus stops are not widget ids, and the walk doesn't compare them.
+pub(crate) fn widget_ids_distinct(root: &dyn Widget, id_map: &NodeIdMap) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![root];
+    while let Some(widget) = stack.pop() {
+        if !seen.insert(id_map.resolve_live(widget.id())) {
+            return false;
+        }
+        stack.extend(widget.children());
+    }
+    true
 }
 
 /// `scrub_text_events` keeps a pending text or composition event only while its node is published
