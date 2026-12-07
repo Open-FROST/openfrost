@@ -539,10 +539,11 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `tests/modal_input.rs`, `tests/modal_attribution.rs`, `tests/modal_regions.rs`,
   `tests/focus_ring.rs`, `tests/layout_snap.rs` and `tests/app_sync.rs` cover modal input isolation,
   focus rings and flex edges at 1.5x, and the effects and layout of rebuilt trees. The widget right
-  above a modal gets no key the modal declines. A background pane beside a modal gets no input, with
-  or without a node. A widget with nodes both inside and outside a modal gets clicks but no keys.
-  Two widgets whose ids resolve to one live id lock the window, also when the build gives their key
-  that id. Widgets on two keys don't. Unit tests in `viewport.rs`, `access_id_tests.rs`,
+  above a modal gets no key the modal declines, and no handler around a modal gets an unfocused
+  `Escape` the modal declines. A background pane beside a modal gets no input, with or without a
+  node. A widget with nodes both inside and outside a modal gets clicks but no keys. Two widgets
+  whose ids resolve to one live id lock the window, also when the build gives their key that id.
+  Widgets on two keys don't. Unit tests in `viewport.rs`, `access_id_tests.rs`,
   `access_id_keyless_tests.rs`, `access_reach_tests.rs`, `access_record_tests.rs` and
   `app_reach_tests.rs` cover viewport clamping, the key-centric id map, ids without a key, how often
   the seal indexes a build, the records a build keeps and the reach of each widget. A widget without
@@ -578,25 +579,29 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   stops. It covers secure fields published under a key, and plain widgets rebuilt on a secure
   field's id or on its key's live id. It covers a root swap that removes a secure field, and widgets
   whose id or stops name another widget's secure field. It covers a secure field whose id a widget
-  changes through `node_mut`, a field that detaches its sealed child, a widget that tries to change
-  another widget's node, and a node that reuses a secure field's id. No sibling turns the field
-  plain, and no container of the field does either. A sibling that shares the
-  owner's id locks the window. A node that reuses an id the build already assigned locks it too. The
-  tests reach the lock through an owned echo, a modal popup, a table header, chained duplicates, the
-  window root and a modal node. A locked window publishes no secret and passes no clipboard write.
-  Every secret check reads each text a snapshot carries, in its nodes and its pending events,
-  through `tests/secret_support`. The `Debug` form of a snapshot hides values and event text, so no
-  check searches it. A text event a widget queues while the window is locked leaves the queue. No
-  input reaches a widget while it lasts, and the next build without a duplicate ends it. A lock and
-  an unlock each count as a focus change, and a lock ends a pointer capture without focus. A build
-  that meets a duplicate again leaves the id map as it was. A container that replaces a field's
-  relations, or adds `owns` entries through `node_mut`, keeps the owned echo sealed. An id from
-  another map, or a key whose id retired once or twice, never splits a field from its echo or its
-  stop's owner. A widget that caches its key's first id matches its node after each hide. A field
-  that owns a missing id still seals what it owns. An ownership cycle that a second field owns into
-  stays sealed and doesn't lock the window. It covers a widget whose secure focus stop a child
-  publishes, and a container that catches a child's build panic, with the siblings after it. A plain
-  sibling of a secure field keeps writing.
+  changes through `node_mut`, a widget that tries to change another widget's node, and a node that
+  reuses a secure field's id. `node_mut` misses a child's nodes, so no container turns its child's
+  field plain, detaches its child's sealed node or relabels its child's field. No sibling turns the
+  field plain either. A sibling that shares the owner's id locks the window. A node that reuses an
+  id the build already assigned locks it too. The tests reach the lock through an owned echo, a
+  modal popup, a table header, chained duplicates, the window root and a modal node. A locked window
+  publishes no secret and passes no clipboard write. Every secret check reads each text a snapshot
+  carries, in its nodes and its pending events, through `tests/secret_support`. The `Debug` form of
+  a snapshot hides values and event text, so no check searches it. A text event a widget queues
+  while the window is locked leaves the queue. No input reaches a widget while it lasts, and the
+  next build without a duplicate ends it. A lock and an unlock each count as a focus change, and a
+  lock ends a pointer capture without focus. A build that meets a duplicate again leaves the id map
+  as it was. A widget that replaces the relations of its own node, or adds `owns` entries through
+  `node_mut`, keeps the owned echo sealed. An `owns` entry a first `node_mut` call adds survives a
+  second call that replaces the relations. An id from another map, or a key whose id retired once or
+  twice, never splits a field from its echo or its stop's owner. A widget that caches its key's
+  first id matches its node after each hide. A field that owns a missing id still seals what it
+  owns. An ownership cycle that a second field owns into stays sealed and doesn't lock the window.
+  It covers a widget whose secure focus stop a child publishes, and a container that catches a
+  child's build panic, with the siblings after it. A plain sibling of a secure field keeps writing.
+- `tests/own_node_edits.rs` checks that a widget's edits to its own nodes never unseal them. A
+  field it turns plain gets its secure role back, a sealed node it detaches from its field stays
+  below it, and a node whose parent it clears gets it back.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs`, `tests/cursor_reset.rs`, `tests/cursor_in_event.rs` and

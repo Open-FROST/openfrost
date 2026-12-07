@@ -1,10 +1,13 @@
-//! These tests verify that a node keeps every `owns` entry it had during the build. A container
-//! that tries to replace the relations of its child's nodes through `node_mut` leaves each owned
-//! echo sealed.
+//! These tests verify that a node keeps every `owns` entry it had during the build. A widget that
+//! replaces the relations of its own nodes through `node_mut` leaves each owned echo sealed, and
+//! `node_mut` misses a child's nodes, so a container can't replace theirs.
 
 mod publisher_support;
 mod script_support;
 mod secret_support;
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, App, Column, Event,
@@ -22,13 +25,13 @@ struct Typist {
     text: String,
 }
 
-/// `Relabel` places `inner` through `build_child`. Then it tries to label `target`, or the child's
-/// first node, by replacing every relation through `node_mut`.
+/// `Relabel` places `inner` through `build_child`. Then it tries to label the child's first node
+/// by replacing every relation through `node_mut`. `reached` tells whether `node_mut` returned it.
 struct Relabel {
     id: NodeId,
     label: NodeId,
-    target: Option<NodeId>,
     inner: Box<dyn Widget>,
+    reached: Rc<Cell<bool>>,
 }
 
 macro_rules! test_widget {
@@ -93,7 +96,8 @@ impl Widget for Relabel {
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
         let label = b.add_leaf(node(self.label, Role::Text, b));
         let field = b.build_child(self.inner.as_ref())?;
-        if let Some(node) = b.node_mut(self.target.unwrap_or(field)) {
+        if let Some(node) = b.node_mut(field) {
+            self.reached.set(true);
             node.relations = Relations {
                 labelled_by: vec![label],
                 ..Relations::default()
@@ -109,12 +113,12 @@ impl Widget for Relabel {
     }
 }
 
-fn relabel(target: Option<NodeId>, inner: Box<dyn Widget>) -> Relabel {
+fn relabel(inner: Box<dyn Widget>) -> Relabel {
     Relabel {
         id: NodeId::next(),
         label: NodeId::next(),
-        target,
         inner,
+        reached: Rc::new(Cell::new(false)),
     }
 }
 
@@ -136,14 +140,17 @@ fn assert_no_secret(app: &App) {
 }
 
 #[test]
-fn container_that_relabels_its_childs_field_keeps_the_owned_echo_sealed() {
+fn node_mut_misses_a_childs_field_so_its_container_cannot_relabel_it() {
     let (id, echo) = (NodeId::next(), NodeId::next());
     let typist = Typist {
         id,
         echo,
         text: String::new(),
     };
-    let mut app = mount(vec![Box::new(relabel(None, Box::new(typist)))]);
+    let relabel = relabel(Box::new(typist));
+    let reached = relabel.reached.clone();
+    let mut app = mount(vec![Box::new(relabel)]);
+    assert!(!reached.get(), "node_mut reached the child's field");
     assert!(app.set_focus(Some(id)).0);
     let _ = app.handle(Event::Text(SECRET.into()));
 
@@ -154,19 +161,20 @@ fn container_that_relabels_its_childs_field_keeps_the_owned_echo_sealed() {
 }
 
 #[test]
-fn container_that_relabels_a_field_keeps_a_helpers_owned_echo_sealed() {
+fn a_field_that_replaces_its_own_relations_keeps_a_helpers_owned_echo_sealed() {
     let (field, echo) = (NodeId::next(), NodeId::next());
-    let owner = script(move |b| Some(b.add_leaf(secure(field, &[echo], b))));
+    let owner = script(move |b| {
+        let id = b.add_leaf(secure(field, &[echo], b));
+        b.node_mut(id)?.relations = Relations::default();
+        Some(id)
+    });
     let owner_queue = owner.queued.clone();
     let helper = Script {
         id: echo,
         ..script(move |b| Some(b.add_leaf(secret(echo, b))))
     };
     let helper_queue = helper.queued.clone();
-    let mut app = mount(vec![
-        Box::new(relabel(None, Box::new(owner))),
-        Box::new(helper),
-    ]);
+    let mut app = mount(vec![Box::new(owner), Box::new(helper)]);
     assert_no_secret(&app);
 
     queue_secret(&owner_queue);
@@ -177,7 +185,7 @@ fn container_that_relabels_a_field_keeps_a_helpers_owned_echo_sealed() {
 }
 
 #[test]
-fn container_that_relabels_a_node_below_a_field_keeps_the_owned_echo_sealed() {
+fn a_widget_that_replaces_the_relations_of_its_node_below_a_field_keeps_the_owned_echo_sealed() {
     let (field, group, echo) = (NodeId::next(), NodeId::next(), NodeId::next());
     let owner = script(move |b| {
         let id = b.with_node(secure(field, &[], b), |b| {
@@ -186,14 +194,15 @@ fn container_that_relabels_a_node_below_a_field_keeps_the_owned_echo_sealed() {
             b.add_leaf(inner);
         });
         b.add_leaf(secret(echo, b));
+        b.node_mut(group)?.relations = Relations::default();
         Some(id)
     });
-    let app = mount(vec![Box::new(relabel(Some(group), Box::new(owner)))]);
+    let app = mount(vec![Box::new(owner)]);
     assert_no_secret(&app);
 }
 
 #[test]
-fn owns_a_container_adds_through_node_mut_stay_beside_the_restored_ones() {
+fn owns_a_widget_adds_through_node_mut_stay_beside_the_restored_ones() {
     let (field, echo, extra) = (NodeId::next(), NodeId::next(), NodeId::next());
     let owner = script(move |b| {
         let id = b.add_leaf(secure(field, &[echo], b));
@@ -209,14 +218,15 @@ fn owns_a_container_adds_through_node_mut_stay_beside_the_restored_ones() {
 }
 
 #[test]
-fn owns_a_child_adds_through_node_mut_stay_when_its_container_relabels_it() {
+fn owns_a_first_node_mut_adds_survive_a_second_that_replaces_the_relations() {
     let (field, echo) = (NodeId::next(), NodeId::next());
     let owner = script(move |b| {
         let id = b.add_leaf(secure(field, &[], b));
         let live = b.add_leaf(secret(echo, b));
         b.node_mut(id)?.relations.owns.push(live);
+        b.node_mut(id)?.relations = Relations::default();
         Some(id)
     });
-    let app = mount(vec![Box::new(relabel(None, Box::new(owner)))]);
+    let app = mount(vec![Box::new(owner)]);
     assert_no_secret(&app);
 }

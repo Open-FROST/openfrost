@@ -208,7 +208,7 @@ fn probe_and_card(open: bool) -> Scene {
 }
 
 #[test]
-fn escape_reaches_no_background_handler_when_no_widget_owns_the_modal_node() {
+fn an_unfocused_escape_the_modal_declines_reaches_no_handler_around_it() {
     let log = Rc::new(RefCell::new(Vec::new()));
     let button = TestButton::new(
         NodeId::next(),
@@ -220,8 +220,7 @@ fn escape_reaches_no_background_handler_when_no_widget_owns_the_modal_node() {
         NodeId::next(),
         Rc::new(RefCell::new(true)),
         Rc::new(RefCell::new(0)),
-    )
-    .orphaned();
+    );
     let background = EscHandler::new(
         NodeId::next(),
         "background",
