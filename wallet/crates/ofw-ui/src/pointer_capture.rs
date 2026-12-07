@@ -4,11 +4,14 @@ use crate::access::NodeId;
 use crate::event::{Event, MouseButton};
 use crate::geometry::Point;
 
-/// `PointerCapture` names the widget that holds the pointer and its window origin at capture time,
-/// so captured points translate without help from the accessibility tree.
+/// `PointerCapture` names the widget that holds the pointer, the id it holds it under, and its
+/// window origin at capture time, so captured points translate without help from the
+/// accessibility tree.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PointerCapture {
     pub(crate) target: NodeId,
+    /// This id is the raw id of the widget that took the capture. Captured events go to it alone.
+    pub(crate) holder: NodeId,
     pub(crate) origin: Point,
     pub(crate) live: bool,
     pub(crate) button: Option<MouseButton>,

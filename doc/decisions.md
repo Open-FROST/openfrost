@@ -411,3 +411,26 @@ The signer shows its level on its home screen and in its pairing reply. OpenFROS
 every signer's level. At keygen, the wallet warns when two or more signers are Standard, and the
 user must confirm to continue. The docs recommend Strong phones, with at most one Standard phone in
 each wallet.
+
+## 32. The toolkit places every widget and routes input by publisher
+
+The `ofw-ui` toolkit used to match a node to a widget by the widget's live id and its focus stops.
+A widget id that named another widget's node took that node's focus, keys, actions and place in a
+modal. A container that called a child's `build_a11y` itself published the child's nodes as its
+own. Nine review rounds found trees that broke that match, so the guess went.
+
+The toolkit now builds every widget's nodes itself. A container places a child with
+`A11yBuilder::build_child`, and the toolkit places every child the container left out. A child
+built twice, or a widget placed from outside `children()`, locks the window. Each widget therefore
+publishes only its own nodes, and the builder knows the publisher of every node.
+
+Each publish keeps a record of each widget: its own nodes and its anchor, the node it was placed
+under. Every site that maps a node to a widget, or a widget to a node, reads those records. Keys for
+a focused node go to the widget that declares the node as a focus stop. Targeted events and focus
+checks follow the same owner. Actions go to the node's publisher. A pointer capture belongs to the
+widget that took it. A focus stop must name a node that its widget, or a widget below it,
+published. A stop on any other node locks the window.
+
+Widget ids stay. They name widgets for the id map, menu openers and the emitter chain of the
+clipboard guard. They never decide who owns a node. The threat model is an honest widget with a
+bug. A widget that answers its accessors differently within one frame stays out of scope.

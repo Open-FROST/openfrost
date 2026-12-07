@@ -1,6 +1,8 @@
 //! This module defines [`Records`], what one build knows of each widget it placed: the nodes the
 //! widget published, the node it was placed under, and the focus stops it declared.
 
+use std::collections::BTreeMap;
+
 use crate::access_id::{NodeId, NodeIdMap};
 
 #[cfg(test)]
@@ -27,10 +29,14 @@ pub(crate) struct WidgetRecord {
     pub(crate) stops: Vec<NodeId>,
 }
 
-/// `Records` holds a [`WidgetRecord`] for each widget one build placed, the root first.
+/// `Records` holds a [`WidgetRecord`] for each widget one build placed, the root first. It maps
+/// each node the build published to its publisher, and each focus stop to the widget that keys
+/// for it go to.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Records {
     widgets: Vec<WidgetRecord>,
+    publisher: BTreeMap<NodeId, usize>,
+    declarer: BTreeMap<NodeId, usize>,
 }
 
 impl Records {
@@ -53,13 +59,32 @@ impl Records {
     /// `publish` records that the widget `index` names published the node `live`.
     pub(crate) fn publish(&mut self, index: usize, live: NodeId) {
         self.widgets[index].own.push(live);
+        let _ = self.publisher.insert(live, index);
     }
 
-    /// `seal_stops` turns each widget's focus stops into live ids of the build.
+    /// `seal_stops` turns each widget's focus stops into live ids of the build, and records the
+    /// widget that keys for each stop go to. That is the first widget in tree order that declares
+    /// it, so a container that declares a stop of its child takes the keys before the child.
     pub(crate) fn seal_stops(&mut self, id_map: &NodeIdMap) {
-        for stop in self.widgets.iter_mut().flat_map(|w| &mut w.stops) {
-            *stop = id_map.resolve_live(*stop);
+        for index in self.preorder() {
+            for stop in &mut self.widgets[index].stops {
+                *stop = id_map.resolve_live(*stop);
+                let _ = self.declarer.entry(*stop).or_insert(index);
+            }
         }
+    }
+
+    /// `stops_stay_below` reports whether each focus stop that names a published node names one
+    /// that its widget, or a widget below it, published. A stop on any other node would hand that
+    /// node's keys to a widget that knows nothing of it, so a build that has one locks the window.
+    /// A stop on a node no widget published names nothing and takes no focus.
+    pub(crate) fn stops_stay_below(&self) -> bool {
+        let below = |index: usize, stop: &NodeId| {
+            self.publisher(*stop)
+                .is_none_or(|publisher| self.holds(index, publisher))
+        };
+        let mut stops = self.widgets.iter().enumerate();
+        stops.all(|(index, record)| record.stops.iter().all(|stop| below(index, stop)))
     }
 
     /// `get` gives the record at `index`.
@@ -70,5 +95,81 @@ impl Records {
     /// `iter` walks the records in the order the build placed their widgets.
     pub(crate) fn iter(&self) -> impl Iterator<Item = &WidgetRecord> {
         self.widgets.iter()
+    }
+
+    /// `len` counts the records.
+    pub(crate) fn len(&self) -> usize {
+        self.widgets.len()
+    }
+
+    /// `raw` gives the raw id the widget `index` names answered during the build.
+    pub(crate) fn raw(&self, index: usize) -> Option<NodeId> {
+        self.get(index).map(|record| record.raw)
+    }
+
+    /// `top` gives the live id of the first node the widget `index` names published.
+    pub(crate) fn top(&self, index: usize) -> Option<NodeId> {
+        self.get(index)?.own.first().copied()
+    }
+
+    /// `find` names the record of the widget whose raw id is `raw`.
+    pub(crate) fn find(&self, raw: NodeId) -> Option<usize> {
+        self.widgets.iter().position(|record| record.raw == raw)
+    }
+
+    /// `publisher` names the record of the widget that published the node `live`.
+    pub(crate) fn publisher(&self, live: NodeId) -> Option<usize> {
+        self.publisher.get(&live).copied()
+    }
+
+    /// `owner` names the record of the widget that input for the node `live` goes to: the widget
+    /// that declares it as a focus stop, or else the widget that published it.
+    pub(crate) fn owner(&self, live: NodeId) -> Option<usize> {
+        let declarer = self.declarer.get(&live).copied();
+        declarer.or_else(|| self.publisher(live))
+    }
+
+    /// `declares` reports whether keys for the stop `live` go to the widget `index` names.
+    pub(crate) fn declares(&self, index: usize, live: NodeId) -> bool {
+        self.declarer.get(&live) == Some(&index)
+    }
+
+    /// `kid` names the record of the child of `parent` whose raw id is `raw`.
+    pub(crate) fn kid(&self, parent: usize, raw: NodeId) -> Option<usize> {
+        let kids = self.widgets.get(parent)?.kids.iter().flatten();
+        kids.copied().find(|&kid| self.widgets[kid].raw == raw)
+    }
+
+    /// `path` lists the records from the root down to `index`, both included.
+    pub(crate) fn path(&self, index: usize) -> Vec<usize> {
+        let mut path: Vec<usize> = self.chain(index).collect();
+        path.reverse();
+        path
+    }
+
+    /// `holds` reports whether `inner` is `outer` or a widget below it.
+    pub(crate) fn holds(&self, outer: usize, inner: usize) -> bool {
+        self.chain(inner).any(|index| index == outer)
+    }
+
+    /// `chain` walks from `index` up to the root, both included.
+    pub(crate) fn chain(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
+        let start = (index < self.widgets.len()).then_some(index);
+        std::iter::successors(start, |&index| self.widgets[index].parent)
+    }
+
+    /// `preorder` lists the records in tree order: each widget before its children, and the
+    /// children in the order `children` listed them.
+    pub(crate) fn preorder(&self) -> Vec<usize> {
+        let mut order = Vec::with_capacity(self.widgets.len());
+        let mut pending: Vec<usize> = (!self.widgets.is_empty())
+            .then_some(0)
+            .into_iter()
+            .collect();
+        while let Some(index) = pending.pop() {
+            order.push(index);
+            pending.extend(self.widgets[index].kids.iter().rev().flatten());
+        }
+        order
     }
 }

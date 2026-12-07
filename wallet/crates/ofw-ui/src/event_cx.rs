@@ -1,11 +1,10 @@
 //! This module defines [`EventCx`] and the [`EventOutcome`] it hands back to [`crate::App`].
 
-use std::collections::BTreeSet;
-
-use crate::access::{A11yEvent, A11yKey, A11ySnapshot, Announcement, NodeId, NodeIdMap, States};
+use crate::access::{A11yEvent, A11yKey, Announcement, NodeId, NodeIdMap};
+use crate::access_record::Records;
+use crate::app_a11y::BuildRecord;
 use crate::app_secure::TaggedEffect;
 use crate::event::{AppEffect, Cursor, Event, Handled, MenuSpec};
-use crate::focus::ModalReach;
 use crate::geometry::{Point, Rect};
 use crate::pointer_capture::{translate_event, PointerCapture};
 use crate::render::Fonts;
@@ -22,16 +21,19 @@ pub(crate) struct EventOutcome {
 }
 
 /// `EventCx` collects side effects, focus requests and accessibility events during input handling.
+/// It knows the widget it runs for by that widget's record in the published build.
 pub struct EventCx<'a> {
     theme: &'a Theme,
     fonts: &'a Fonts,
     id_map: &'a mut NodeIdMap,
     origin: Point,
     focused: Option<NodeId>,
-    active_capture: Option<NodeId>,
-    modal: Option<ModalReach>,
-    secure_widgets: &'a BTreeSet<NodeId>,
+    active_capture: Option<PointerCapture>,
+    build: &'a BuildRecord,
+    /// This stack holds the raw ids of the widgets from the root to the one that runs now.
     widget_stack: Vec<NodeId>,
+    /// This stack holds the records of the same widgets, at the same places.
+    record_stack: Vec<usize>,
     effects: Vec<TaggedEffect>,
     a11y_events: Vec<A11yEvent>,
     focus_request: Option<Option<NodeId>>,
@@ -40,16 +42,15 @@ pub struct EventCx<'a> {
 }
 
 impl<'a> EventCx<'a> {
-    /// `new` builds the context for one event. `secure_widgets` holds the ids that tie a widget to
-    /// a secure field, or to a node the seal removed, in the published snapshot's build.
+    /// `new` builds the context for one event. `build` is the record of the published snapshot's
+    /// build, and `active_capture` the live pointer capture.
     pub(crate) fn new(
         theme: &'a Theme,
         fonts: &'a Fonts,
         id_map: &'a mut NodeIdMap,
         focused: Option<NodeId>,
-        active_capture: Option<NodeId>,
-        modal: Option<ModalReach>,
-        secure_widgets: &'a BTreeSet<NodeId>,
+        active_capture: Option<PointerCapture>,
+        build: &'a BuildRecord,
     ) -> EventCx<'a> {
         EventCx {
             theme,
@@ -58,9 +59,9 @@ impl<'a> EventCx<'a> {
             origin: Point::ZERO,
             focused,
             active_capture,
-            modal,
-            secure_widgets,
+            build,
             widget_stack: Vec::new(),
+            record_stack: Vec::new(),
             effects: Vec::new(),
             a11y_events: Vec::new(),
             focus_request: None,
@@ -90,54 +91,51 @@ impl<'a> EventCx<'a> {
     }
 
     /// `is_focused` reports whether `id` holds keyboard focus. Any id of the focused node's key
-    /// counts, because it resolves to the node's live id.
+    /// counts, because it resolves to the node's live id. The focused node's keys must go to the
+    /// widget that asks, or to a widget below it, so a widget whose id names another widget's
+    /// node never holds that node's focus.
     pub fn is_focused(&self, id: NodeId) -> bool {
-        self.focused == Some(self.id_map.resolve_live(id))
+        let Some(focused) = self.focused.filter(|&f| f == self.id_map.resolve_live(id)) else {
+            return false;
+        };
+        let owner = self.records().owner(focused);
+        let current = self.record_stack.last().copied();
+        current
+            .zip(owner)
+            .is_some_and(|(current, owner)| self.records().holds(current, owner))
     }
 
-    /// `has_pointer_capture` reports whether `id` currently holds the pointer capture. The ids
-    /// match when they resolve to one live id.
+    /// `has_pointer_capture` reports whether the widget that asks holds the pointer capture under
+    /// `id`. The ids match when they resolve to one live id.
     pub fn has_pointer_capture(&self, id: NodeId) -> bool {
         let live = |id: NodeId| self.id_map.resolve_live(id);
-        let target = match self.pointer_capture {
-            Some(Some(capture)) => capture.live.then_some(capture.target),
-            Some(None) => None,
+        let capture = match self.pointer_capture {
+            Some(capture) => capture.filter(|c| c.live),
             None => self.active_capture,
         };
-        target.is_some_and(|target| live(target) == live(id))
+        capture.is_some_and(|c| {
+            Some(&c.holder) == self.widget_stack.last() && live(c.target) == live(id)
+        })
     }
 
-    pub(crate) fn id_map(&self) -> &NodeIdMap {
-        self.id_map
+    /// `records` gives the records of the published snapshot's build.
+    pub(crate) fn records(&self) -> &'a Records {
+        &self.build.records
     }
 
-    pub(crate) fn routes_pointer(&self, widget: &dyn Widget) -> bool {
-        let id = self.id_map.resolve_live(widget.id());
-        self.modal.as_ref().is_none_or(|m| m.routes_pointer(id))
+    /// `focus_order` lists the focus stops of `snapshot`, which the published build produced.
+    pub(crate) fn focus_order(&self, snapshot: &crate::access::A11ySnapshot) -> Vec<NodeId> {
+        self.build.focus_order(snapshot)
     }
 
-    /// `takes_keys` reports whether keyboard input may reach `widget`. A widget without a node in
-    /// `snapshot` takes keys only when neither it nor an ancestor on this dispatch is secure. A
-    /// paint-only widget beside a secure field still does.
-    pub(crate) fn takes_keys(&self, widget: &dyn Widget, snapshot: &A11ySnapshot) -> bool {
-        let id = self.id_map.resolve_live(widget.id());
-        if !self.modal.as_ref().is_none_or(|m| m.takes_keys(id)) {
-            return false;
-        }
-        match snapshot.node(id) {
-            Some(node) => {
-                !node.states.contains(States::DISABLED)
-                    && !node.states.contains(States::INACCESSIBLE)
-            }
-            None => !self.within_secure(widget),
-        }
+    /// `takes_keys` reports whether keyboard input may reach the widget `index` names.
+    pub(crate) fn takes_keys(&self, index: usize) -> bool {
+        self.build.reach.takes_keys(index)
     }
 
-    /// `within_secure` reports whether `widget` or one of its ancestors on the emitter chain is
-    /// secure. `widget` itself is not on the chain yet.
-    fn within_secure(&self, widget: &dyn Widget) -> bool {
-        let secure = |id: &NodeId| self.secure_widgets.contains(id);
-        secure(&widget.id()) || self.widget_stack.iter().any(secure)
+    /// `routes_pointer` reports whether pointer input may reach the widget `index` names.
+    pub(crate) fn routes_pointer(&self, index: usize) -> bool {
+        self.build.reach.routes_pointer(index)
     }
 
     fn push_effect(&mut self, effect: AppEffect) {
@@ -191,10 +189,15 @@ impl<'a> EventCx<'a> {
         self.focus_request = Some(target);
     }
 
-    /// `capture_pointer` routes pointer moves and releases to `target` until released.
+    /// `capture_pointer` routes pointer moves and releases to the widget that calls it, until
+    /// released. That widget then holds the capture under `target`.
     pub fn capture_pointer(&mut self, target: NodeId) {
+        let Some(&holder) = self.widget_stack.last() else {
+            return;
+        };
         self.pointer_capture = Some(Some(PointerCapture {
             target,
+            holder,
             origin: self.origin,
             live: true,
             button: None,
@@ -213,27 +216,53 @@ impl<'a> EventCx<'a> {
     }
 
     /// `dispatch_child` delivers `ev` to `child`, translating pointer points into child space.
+    /// `child` must be one of the children of the widget that calls it, as the published build
+    /// placed them. Any other widget gets nothing.
     pub fn dispatch_child(&mut self, rect: Rect, child: &mut dyn Widget, ev: &Event) -> Handled {
-        if !self.routes_pointer(child) {
+        let current = self.record_stack.last().copied();
+        match current.and_then(|current| self.records().kid(current, child.id())) {
+            Some(index) => self.dispatch_record(index, rect, child, ev),
+            None => Handled::No,
+        }
+    }
+
+    /// `dispatch_record` delivers `ev` to `widget`, which the record `index` names, at `rect`.
+    pub(crate) fn dispatch_record(
+        &mut self,
+        index: usize,
+        rect: Rect,
+        widget: &mut dyn Widget,
+        ev: &Event,
+    ) -> Handled {
+        if !self.routes_pointer(index) {
             return Handled::No;
         }
         let next_origin = self.origin.offset(rect.x, rect.y);
         let local = translate_event(ev, rect.origin());
-        self.with_widget_origin(child.id(), next_origin, |cx| child.event(cx, &local))
+        self.enter(index, widget.id(), next_origin, |cx| {
+            widget.event(cx, &local)
+        })
     }
 
-    /// `within` runs `f` with the widget `raw_id` on the emitter chain and the origin unchanged. A
-    /// walk that passes through a widget on the way to its target thus tags the target's effects
-    /// with it.
-    pub(crate) fn within<R>(&mut self, raw_id: NodeId, f: impl FnOnce(&mut EventCx<'_>) -> R) -> R {
-        let origin = self.origin;
-        self.with_widget_origin(raw_id, origin, f)
-    }
-
-    /// `with_widget_origin` runs `f` for the widget `raw_id` at `origin`. The emitter chain holds
-    /// raw widget ids, so the clipboard guard matches them against each publish's secure widgets.
-    pub(crate) fn with_widget_origin<R>(
+    /// `within` runs `f` with the widget `raw_id`, which the record `index` names, on the emitter
+    /// chain and the origin unchanged. A walk that passes through a widget on the way to its
+    /// target thus tags the target's effects with it.
+    pub(crate) fn within<R>(
         &mut self,
+        index: usize,
+        raw_id: NodeId,
+        f: impl FnOnce(&mut EventCx<'_>) -> R,
+    ) -> R {
+        let origin = self.origin;
+        self.enter(index, raw_id, origin, f)
+    }
+
+    /// `enter` runs `f` for the widget `raw_id`, which the record `index` names, at `origin`. The
+    /// emitter chain holds raw widget ids, so the clipboard guard matches them against each
+    /// publish's secure widgets.
+    pub(crate) fn enter<R>(
+        &mut self,
+        index: usize,
         raw_id: NodeId,
         origin: Point,
         f: impl FnOnce(&mut EventCx<'_>) -> R,
@@ -241,7 +270,9 @@ impl<'a> EventCx<'a> {
         let saved = self.origin;
         self.origin = origin;
         self.widget_stack.push(raw_id);
+        self.record_stack.push(index);
         let out = f(self);
+        let _ = self.record_stack.pop();
         let _ = self.widget_stack.pop();
         self.origin = saved;
         out

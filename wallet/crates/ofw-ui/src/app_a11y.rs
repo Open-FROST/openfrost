@@ -8,8 +8,10 @@ use crate::access_builder::{FinishedBuild, Publication};
 use crate::access_reach::published_root;
 use crate::access_record::Records;
 use crate::access_relations::{ancestors, is_descendant_or_owned, owned_subtree};
+use crate::app_reach::{reach_of, Reach};
 use crate::app_seal::seal_secure_fields;
 use crate::app_secure::secure_widgets;
+use crate::focus::collect_focus_order;
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
 
@@ -24,10 +26,12 @@ pub(crate) struct BuildRecord {
     /// This list records which widget published each node of the snapshot. `action_target` reads
     /// it. The record of a locked snapshot holds none.
     pub(crate) publications: Vec<Publication>,
-    /// These records hold each widget's own nodes, its anchor and its focus stops. The records of
-    /// a locked snapshot stay, so a composition that ends can still reach its owner.
-    #[expect(dead_code, reason = "routing by publisher reads the records")]
+    /// These records hold each widget's own nodes, its anchor and its focus stops. Every site that
+    /// maps a node to a widget, or a widget to a node, reads them. The records of a locked
+    /// snapshot stay, so a composition that ends can still reach its owner.
     pub(crate) records: Records,
+    /// This reach tells which widgets input may reach. The reach of a locked snapshot is empty.
+    pub(crate) reach: Reach,
 }
 
 impl BuildRecord {
@@ -39,6 +43,11 @@ impl BuildRecord {
             Some(p) => p.given,
             None => live,
         }
+    }
+
+    /// `focus_order` lists the focus stops of `snapshot`, which this build produced.
+    pub(crate) fn focus_order(&self, snapshot: &A11ySnapshot) -> Vec<NodeId> {
+        collect_focus_order(&self.records, &self.reach, snapshot)
     }
 }
 
@@ -63,33 +72,27 @@ pub(crate) fn build_raw_snapshot(
 /// `settle` turns a finished build into the root, the nodes and the record of its snapshot. It
 /// gives back only the build's records when the build must lock the window.
 fn settle(
-    done: FinishedBuild,
+    mut done: FinishedBuild,
     id_map: &mut NodeIdMap,
     title: &str,
     size: Size,
 ) -> Result<(NodeId, Vec<A11yNode>, BuildRecord), Records> {
-    let FinishedBuild {
-        mut nodes,
-        publications,
-        sealed,
-        ambiguous,
-        records,
-    } = done;
-    if ambiguous {
-        return Err(records);
+    if done.ambiguous || !done.records.stops_stay_below() {
+        return Err(done.records);
     }
-    let root_id = ensure_window_root(&mut nodes, id_map, title, size);
-    let secure_nodes = normalize_snapshot_nodes(&mut nodes, &sealed);
-    let Some(secure_widgets) = secure_widgets(&records, &publications, id_map, &secure_nodes)
-    else {
-        return Err(records);
+    let root_id = ensure_window_root(&mut done.nodes, id_map, title, size);
+    let secure_nodes = normalize_snapshot_nodes(&mut done.nodes, &done.sealed);
+    let secure = secure_widgets(&done.records, &done.publications, id_map, &secure_nodes);
+    let Some(secure_widgets) = secure else {
+        return Err(done.records);
     };
     let record = BuildRecord {
+        reach: reach_of(&done.records, &done.nodes, &secure_widgets),
         secure_widgets,
-        publications,
-        records,
+        publications: done.publications,
+        records: done.records,
     };
-    Ok((root_id, nodes, record))
+    Ok((root_id, done.nodes, record))
 }
 
 /// `locked_snapshot` builds the snapshot of an ambiguous build. It holds only the synthetic

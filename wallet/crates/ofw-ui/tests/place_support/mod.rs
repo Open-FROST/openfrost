@@ -3,7 +3,7 @@
 
 #![allow(dead_code)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ofw_ui::{
@@ -31,21 +31,29 @@ pub enum Mode {
 }
 
 /// `Holder` publishes a node of `role` under its own id, when it has a role, and builds its
-/// children inside that node as `mode` says. It hands each event to each child in turn.
+/// children inside that node as `mode` says. It declares `stops` as its focus stops. It records
+/// each event it gets and takes each key itself. It hands every other event to each child.
 pub struct Holder {
     pub id: NodeId,
     pub role: Option<Role>,
     pub mode: Mode,
     pub kids: Vec<Box<dyn Widget>>,
     pub stranger: Ear,
+    pub stops: Vec<NodeId>,
+    pub heard: Heard,
 }
 
-/// `Ear` records each event it hears and handles it. It publishes a focusable button under `node`
-/// when it has one.
+/// `Ear` records each event and action it gets and handles it. It publishes a focusable button
+/// under `node` when it has one, and then takes the pointer capture under `node` on a press. On
+/// each event it records whether the app told it that it holds focus and the capture under
+/// `node`, or under its own id without a node.
 pub struct Ear {
     pub id: NodeId,
     pub node: Option<NodeId>,
     pub heard: Heard,
+    pub acts: Rc<Cell<usize>>,
+    pub focused: Rc<Cell<bool>>,
+    pub captured: Rc<Cell<bool>>,
 }
 
 pub fn holder(role: Option<Role>, mode: Mode, kids: Vec<Box<dyn Widget>>) -> Holder {
@@ -55,6 +63,8 @@ pub fn holder(role: Option<Role>, mode: Mode, kids: Vec<Box<dyn Widget>>) -> Hol
         mode,
         kids,
         stranger: ear(Some(NodeId::next())),
+        stops: Vec::new(),
+        heard: Rc::new(RefCell::new(Vec::new())),
     }
 }
 
@@ -64,6 +74,9 @@ pub fn ear(node: Option<NodeId>) -> Ear {
         id: NodeId::next(),
         node,
         heard: Rc::new(RefCell::new(Vec::new())),
+        acts: Rc::new(Cell::new(0)),
+        focused: Rc::new(Cell::new(false)),
+        captured: Rc::new(Cell::new(false)),
     }
 }
 
@@ -104,6 +117,10 @@ impl Widget for Holder {
     }
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        self.heard.borrow_mut().push(ev.clone());
+        if matches!(ev, Event::Key { .. }) {
+            return Handled::Yes;
+        }
         let rect = Rect::new(0.0, 0.0, PART_SIZE.w, PART_SIZE.h);
         let mut handled = Handled::No;
         for kid in &mut self.kids {
@@ -112,6 +129,9 @@ impl Widget for Holder {
             }
         }
         handled
+    }
+    fn focus_stops(&self) -> Vec<NodeId> {
+        self.stops.clone()
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
         let Some(role) = self.role else {
@@ -142,7 +162,13 @@ impl Widget for Ear {
         PART_SIZE
     }
     fn paint(&self, _cx: &mut PaintCx) {}
-    fn event(&mut self, _cx: &mut EventCx, ev: &Event) -> Handled {
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        let own = self.node.unwrap_or(self.id);
+        self.focused.set(cx.is_focused(own));
+        self.captured.set(cx.has_pointer_capture(own));
+        if matches!(ev, Event::MouseDown { .. }) && self.node.is_some() {
+            cx.capture_pointer(own);
+        }
         self.heard.borrow_mut().push(ev.clone());
         Handled::Yes
     }
@@ -152,10 +178,12 @@ impl Widget for Ear {
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
         let mut button = node(self.node?, Role::Button, b);
         button.states = States::FOCUSABLE;
+        button.actions.press = true;
         Some(b.add_leaf(button))
     }
     fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
-        A11yResult::Unsupported
+        self.acts.set(self.acts.get() + 1);
+        A11yResult::Handled
     }
     fn children(&self) -> Vec<&dyn Widget> {
         Vec::new()

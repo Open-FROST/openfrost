@@ -1,6 +1,7 @@
-//! These tests verify that a widget's focus stops count only while the widget publishes its own
-//! node, enabled and accessible. A widget that publishes its stops without its own node, or under a
-//! disabled or inaccessible one, gets no focus.
+//! These tests verify that a widget's focus stops count only while the widget's top node, the
+//! first node it publishes, is enabled and accessible. A widget whose stops are its own nodes
+//! takes focus on them, and one that publishes its stops under a disabled or inaccessible group
+//! gets no focus.
 
 mod common;
 mod table_support;
@@ -114,7 +115,7 @@ fn tab(app: &mut App) {
 }
 
 #[test]
-fn stops_of_a_widget_without_its_own_node_take_no_focus() {
+fn stops_a_widget_publishes_without_a_group_take_focus() {
     let stops = vec![NodeId::next(), NodeId::next()];
     let only = Stops {
         id: NodeId::next(),
@@ -126,12 +127,9 @@ fn stops_of_a_widget_without_its_own_node_take_no_focus() {
     let presses = Rc::new(RefCell::new(0));
     let btn = TestButton::new(btn_id, "Plain", STOP_SIZE, presses);
     let mut app = App::new(Box::new(Column::new().push(btn).push(only)), Theme::light());
-    for stop in stops {
-        assert!(!app.set_focus(Some(stop)).0);
-    }
-    for _ in 0..3 {
+    for expected in [btn_id, stops[0], stops[1], btn_id] {
         tab(&mut app);
-        assert_eq!(app.focus(), Some(btn_id));
+        assert_eq!(app.focus(), Some(expected));
     }
 }
 

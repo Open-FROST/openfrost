@@ -33,6 +33,8 @@ mod app_a11y_gate;
 mod app_dispatch;
 mod app_keyboard;
 mod app_queues;
+mod app_reach;
+mod app_route;
 mod app_seal;
 mod app_secure;
 mod event;

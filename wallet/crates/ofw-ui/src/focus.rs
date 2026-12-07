@@ -4,11 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ofw_raster::{fill_rect, Canvas, Color, Rect as DeviceRect};
 
-use crate::access::{A11yNode, A11ySnapshot, NodeId, NodeIdMap, States};
+use crate::access::{A11yNode, A11ySnapshot, NodeId, States};
+use crate::access_record::Records;
 use crate::access_relations::owned_subtree;
+use crate::app_reach::Reach;
 use crate::geometry::Rect;
 use crate::theme::{FocusRingStyle, Theme, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH};
-use crate::widget::Widget;
 
 /// `FocusManager` tracks the single keyboard-focused widget and advances focus in tree order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -88,158 +89,58 @@ impl FocusManager {
     }
 }
 
+/// `collect_focus_order` lists the focus stops keys may reach, in tree order. A widget's stops
+/// count only while the widget takes keys, as `reach` says, and only the stops whose keys go to
+/// it. A stop counts only while its node is focusable, enabled, accessible and inside any open
+/// modal.
 pub(crate) fn collect_focus_order(
-    root: &dyn Widget,
-    snapshot: Option<&A11ySnapshot>,
-    id_map: &NodeIdMap,
+    records: &Records,
+    reach: &Reach,
+    snapshot: &A11ySnapshot,
 ) -> Vec<NodeId> {
-    let scope = snapshot.and_then(modal_scope);
+    let scope = modal_scope(snapshot);
     let mut order = Vec::new();
-    walk_focus(root, snapshot, scope.as_ref(), id_map, &mut order);
-    order
-}
-
-fn walk_focus(
-    widget: &dyn Widget,
-    snapshot: Option<&A11ySnapshot>,
-    scope: Option<&BTreeSet<NodeId>>,
-    id_map: &NodeIdMap,
-    order: &mut Vec<NodeId>,
-) {
-    let stops = widget.focus_stops();
-    if !stops.is_empty() && holds_its_stops(widget, snapshot, scope, id_map) {
-        for raw_id in stops {
-            let id = id_map.resolve_live(raw_id);
-            if is_focus_allowed(id, snapshot, scope) && !order.contains(&id) {
+    for index in records.preorder() {
+        let Some(record) = records.get(index).filter(|_| reach.takes_keys(index)) else {
+            continue;
+        };
+        for &id in &record.stops {
+            let allowed = records.declares(index, id) && is_focus_allowed(id, snapshot, &scope);
+            if allowed && !order.contains(&id) {
                 order.push(id);
             }
         }
     }
-    for child in widget.children() {
-        walk_focus(child, snapshot, scope, id_map, order);
-    }
-}
-
-/// `holds_its_stops` reports whether `widget`'s stops may take focus. Every stop sits inside the
-/// widget's own node, so the stops count only while that node is published, neither disabled nor
-/// inaccessible, and, under a modal, inside the modal. Keys skip a widget whose node is disabled
-/// or inaccessible, so a stop there would hold focus but take no keys.
-fn holds_its_stops(
-    widget: &dyn Widget,
-    snapshot: Option<&A11ySnapshot>,
-    scope: Option<&BTreeSet<NodeId>>,
-    id_map: &NodeIdMap,
-) -> bool {
-    let own = id_map.resolve_live(widget.id());
-    scope.is_none_or(|inside| inside.contains(&own))
-        && snapshot.is_none_or(|snap| snap.node(own).is_some_and(is_enabled_node))
+    order
 }
 
 fn is_enabled_node(node: &A11yNode) -> bool {
     !node.states.contains(States::DISABLED) && !node.states.contains(States::INACCESSIBLE)
 }
 
-fn is_focus_allowed(
-    id: NodeId,
-    snapshot: Option<&A11ySnapshot>,
-    scope: Option<&BTreeSet<NodeId>>,
-) -> bool {
-    if let Some(allowed) = scope {
-        if !allowed.contains(&id) {
-            return false;
-        }
-    }
-    let Some(snap) = snapshot else {
-        return true;
-    };
-    let Some(node) = snap.node(id) else {
+fn is_focus_allowed(id: NodeId, snapshot: &A11ySnapshot, scope: &Option<BTreeSet<NodeId>>) -> bool {
+    if scope.as_ref().is_some_and(|inside| !inside.contains(&id)) {
         return false;
-    };
-    node.states.contains(States::FOCUSABLE) && is_enabled_node(node)
+    }
+    snapshot
+        .node(id)
+        .is_some_and(|node| node.states.contains(States::FOCUSABLE) && is_enabled_node(node))
 }
 
 /// `modal_scope` lists the node ids inside the open modal, or gives `None` when none is open.
 pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<BTreeSet<NodeId>> {
-    let modal = snapshot
-        .nodes
+    modal_scope_of(&snapshot.nodes)
+}
+
+/// `modal_scope_of` lists the ids of `nodes` inside their open modal, the last `MODAL` node, or
+/// gives `None` when none is open.
+pub(crate) fn modal_scope_of(nodes: &[A11yNode]) -> Option<BTreeSet<NodeId>> {
+    let modal = nodes
         .iter()
         .rev()
         .find(|node| node.states.contains(States::MODAL))?;
-    let index: BTreeMap<NodeId, &A11yNode> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
+    let index: BTreeMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
     Some(owned_subtree(&index, modal.id))
-}
-
-/// `ModalReach` records which widgets input may reach while a modal is open. Keys reach only the
-/// widgets inside the modal: each widget whose own node lies in the modal, and the widgets below
-/// it, except a widget whose own node the modal hides. Pointer events also pass through the
-/// ancestors of those widgets, because containers route them by position. A modal node that no
-/// widget id matches leaves both sets empty, so input fails closed instead of reaching the
-/// background.
-pub(crate) struct ModalReach {
-    inside: BTreeSet<NodeId>,
-    around: BTreeSet<NodeId>,
-}
-
-impl ModalReach {
-    /// `takes_keys` reports whether keyboard input may reach the widget with live id `id`.
-    pub(crate) fn takes_keys(&self, id: NodeId) -> bool {
-        self.inside.contains(&id)
-    }
-
-    /// `routes_pointer` reports whether pointer input may reach the widget with live id `id`.
-    pub(crate) fn routes_pointer(&self, id: NodeId) -> bool {
-        self.inside.contains(&id) || self.around.contains(&id)
-    }
-}
-
-/// `modal_reach` gives the reach of the open modal, or `None` when no modal is open.
-pub(crate) fn modal_reach(
-    root: &dyn Widget,
-    snapshot: &A11ySnapshot,
-    id_map: &NodeIdMap,
-) -> Option<ModalReach> {
-    let scan = ReachScan {
-        modal: modal_scope(snapshot)?,
-        hidden: snapshot
-            .nodes
-            .iter()
-            .filter(|n| n.states.contains(States::INACCESSIBLE))
-            .map(|n| n.id)
-            .collect(),
-        id_map,
-    };
-    let mut reach = ModalReach {
-        inside: BTreeSet::new(),
-        around: BTreeSet::new(),
-    };
-    let _ = collect_reach(root, &scan, false, &mut reach);
-    Some(reach)
-}
-
-struct ReachScan<'a> {
-    modal: BTreeSet<NodeId>,
-    hidden: BTreeSet<NodeId>,
-    id_map: &'a NodeIdMap,
-}
-
-fn collect_reach(
-    widget: &dyn Widget,
-    scan: &ReachScan,
-    within: bool,
-    reach: &mut ModalReach,
-) -> bool {
-    let id = scan.id_map.resolve_live(widget.id());
-    let within = (within || scan.modal.contains(&id)) && !scan.hidden.contains(&id);
-    let mut reaches = within;
-    for child in widget.children() {
-        reaches |= collect_reach(child, scan, within, reach);
-    }
-    if within {
-        reach.inside.insert(id);
-    } else if reaches {
-        reach.around.insert(id);
-    }
-    reaches
 }
 
 pub(crate) fn paint_focus_ring(

@@ -19,8 +19,9 @@ use crate::app_a11y::BuildRecord;
 use crate::app_a11y_gate::{can_deliver_to, check_a11y_gate};
 use crate::app_dispatch::route_event;
 use crate::app_keyboard::dispatch_targeted;
+use crate::app_route::perform_along;
 use crate::event::{AppEffect, Cursor, Event, Handled, MouseButton};
-use crate::focus::{modal_reach, paint_focus_ring, FocusManager};
+use crate::focus::{paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
 use crate::render::{Fonts, PaintCx};
 use crate::theme::{FocusRingStyle, Theme};
@@ -128,8 +129,9 @@ impl App {
         (handled, self.finish_handle_event(&ev, out, prev_focus))
     }
 
-    /// `deliver_to` sends `ev` only to `id`'s widget when `id` is present, enabled, accessible
-    /// and inside any open modal. It refuses while the window is locked.
+    /// `deliver_to` sends `ev` only to the widget that owns the node `id`, when `id` is present,
+    /// enabled, accessible and inside any open modal. That is the widget that declares `id` as a
+    /// focus stop, or else the widget that published it. It refuses while the window is locked.
     pub fn deliver_to(&mut self, id: NodeId, ev: Event) -> (Handled, Vec<AppEffect>) {
         if self.is_locked() || !can_deliver_to(&self.snapshot, id) {
             return (Handled::No, Vec::new());
@@ -140,16 +142,13 @@ impl App {
     }
 
     fn dispatch_targeted_input(&mut self, id: NodeId, ev: &Event) -> (Handled, EventOutcome) {
-        let active_capture = self.pointer_capture.filter(|c| c.live).map(|c| c.target);
-        let modal = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map);
         let mut cx = EventCx::new(
             &self.theme,
             &self.fonts,
             &mut self.id_map,
             self.focus.current(),
-            active_capture,
-            modal,
-            &self.build.secure_widgets,
+            self.pointer_capture.filter(|c| c.live),
+            &self.build,
         );
         let handled = dispatch_targeted(self.root.as_mut(), id, &self.snapshot, &mut cx, ev)
             .unwrap_or(Handled::No);
@@ -162,16 +161,13 @@ impl App {
         if self.is_locked() {
             return (Handled::No, EventOutcome::default());
         }
-        let active_capture = self.pointer_capture.filter(|c| c.live).map(|c| c.target);
-        let modal = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map);
         let mut cx = EventCx::new(
             &self.theme,
             &self.fonts,
             &mut self.id_map,
             self.focus.current(),
-            active_capture,
-            modal,
-            &self.build.secure_widgets,
+            self.pointer_capture.filter(|c| c.live),
+            &self.build,
         );
         let handled = route_event(
             self.root.as_mut(),
@@ -227,8 +223,8 @@ impl App {
         std::mem::take(&mut self.snapshot.events)
     }
 
-    /// `perform_a11y` dispatches an accessibility action through the widget command path. It
-    /// refuses while the window is locked.
+    /// `perform_a11y` hands an accessibility action to the widget that published the node `id`.
+    /// It refuses while the window is locked.
     pub fn perform_a11y(
         &mut self,
         id: NodeId,
@@ -246,7 +242,12 @@ impl App {
             .node(id)
             .map_or(Point::ZERO, |node| node.bounds.origin());
         let target = self.build.action_target(id, &self.id_map);
-        let result = self.root.perform_a11y(target, action.clone(), value);
+        let records = &self.build.records;
+        let path = records.publisher(id).map(|index| records.path(index));
+        let result = path.map_or(A11yResult::Unsupported, |path| {
+            let action = (action.clone(), value);
+            perform_along(self.root.as_mut(), records, &path, target, action)
+        });
         // Whatever the answer, the widget may have changed state or queued work, such as marking
         // itself invalid, so the call always drains and publishes.
         self.finish_a11y_action(id, action, result, origin)

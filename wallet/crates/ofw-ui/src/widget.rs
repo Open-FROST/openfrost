@@ -14,10 +14,11 @@ use crate::theme::{TextStyle, Theme};
 /// `Widget` is the retained-mode building block for layout, painting, input and accessibility.
 pub trait Widget {
     /// `id` returns this widget's stable [`NodeId`]. Each widget in the tree needs an id that no
-    /// other widget's id resolves to, so focus, actions, a modal and `App::deliver_to` can tell
-    /// them apart. Two widgets whose ids are on one key break that and lock the window, as
-    /// [`crate::App::is_locked`] describes. An id that names a node another widget published
-    /// doesn't lock it, but takes that node's focus and keys.
+    /// other widget's id resolves to, so the toolkit can tell them apart. Two widgets whose ids
+    /// are on one key break that and lock the window, as [`crate::App::is_locked`] describes. The
+    /// id names the widget, not its nodes. The toolkit learns which nodes a widget owns from what
+    /// the widget publishes, so an id that names a node another widget published takes nothing
+    /// of that node.
     fn id(&self) -> NodeId;
 
     /// `layout` measures and arranges this widget within `max` logical points.
@@ -34,14 +35,15 @@ pub trait Widget {
         false
     }
 
-    /// `focus_stops` returns the ordered [`NodeId`] tab stops owned by this widget.
+    /// `focus_stops` returns the ordered [`NodeId`] tab stops owned by this widget. Keys for a
+    /// focused stop go to the widget that declares it.
     ///
-    /// A widget returns only identifiers that it publishes in [`Widget::build_a11y`], itself or
-    /// through a child it builds with [`A11yBuilder::build_child`]. A widget that returns stops
-    /// also publishes its own node under [`Widget::id`], and every stop sits inside that node.
-    /// Menu openers, dispatch origins and modal reach all key off the widget's own node. The stops
-    /// therefore take focus only while that node is published, neither disabled nor inaccessible,
-    /// and, under a modal, inside the modal.
+    /// A widget returns only identifiers that it, or a widget below it, publishes in
+    /// [`Widget::build_a11y`]. A stop on a node any other widget published locks the window, as
+    /// [`crate::App::is_locked`] describes. A stop on a node no widget published takes no focus.
+    /// The stops take focus only while the widget takes keys: its top node, the first node it
+    /// publishes, is enabled and accessible, and, under a modal, the widget sits inside the modal.
+    /// When two widgets declare one stop, the one higher in the tree takes its keys.
     fn focus_stops(&self) -> Vec<NodeId> {
         if self.focusable() {
             vec![self.id()]
@@ -72,6 +74,7 @@ pub trait Widget {
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId>;
 
     /// `perform_a11y` runs an accessibility action through the same command path as user input.
+    /// The toolkit calls it on the widget that published the node `id` names, and on no other.
     fn perform_a11y(
         &mut self,
         id: NodeId,
