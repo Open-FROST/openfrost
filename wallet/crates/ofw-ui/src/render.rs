@@ -4,6 +4,7 @@ use ofw_font::{layout_line, Font, GlyphCache, REGULAR, SEMIBOLD};
 use ofw_raster::{draw_mask, fill_rect, fill_rounded_rect, stroke_rect, Canvas, Color};
 
 use crate::access::{NodeId, NodeIdMap};
+use crate::access_builder::Kid;
 use crate::access_record::Records;
 use crate::geometry::{round_device, Point, Rect};
 use crate::theme::{FocusRingStyle, TextStyle, Theme};
@@ -54,6 +55,20 @@ pub(crate) struct PaintFocus<'a> {
     pub(crate) records: &'a Records,
 }
 
+/// `Painting` is a widget a paint is inside: its record in the published build, and its children
+/// as `children()` lists them, so a child it paints is found by its slot.
+struct Painting {
+    record: Option<usize>,
+    kids: Vec<Kid>,
+}
+
+impl Painting {
+    fn of(record: Option<usize>, widget: &dyn Widget) -> Painting {
+        let kids = widget.children().into_iter().map(Kid::of).collect();
+        Painting { record, kids }
+    }
+}
+
 /// `PaintCx` translates logical point coordinates into device pixels on a [`Canvas`].
 pub struct PaintCx<'a> {
     canvas: &'a mut Canvas,
@@ -63,9 +78,8 @@ pub struct PaintCx<'a> {
     scale: f32,
     origin: Point,
     focus: PaintFocus<'a>,
-    /// This stack holds the record of each widget painted through `paint_child`, the widget painted
-    /// now last. A child the published build has no record of gets `None`.
-    record_stack: Vec<Option<usize>>,
+    /// This stack holds each widget painted through `paint_child`, the widget painted now last.
+    painting: Vec<Painting>,
     focus_ring: Option<(Rect, FocusRingStyle)>,
 }
 
@@ -86,7 +100,7 @@ impl<'a> PaintCx<'a> {
             scale,
             origin: Point::ZERO,
             focus,
-            record_stack: Vec::new(),
+            painting: Vec::new(),
             focus_ring: None,
         }
     }
@@ -94,9 +108,9 @@ impl<'a> PaintCx<'a> {
     /// `paint_root` paints `root`, the widget the published build placed first.
     pub(crate) fn paint_root(&mut self, root: &dyn Widget) {
         let record = (self.focus.records.raw(0) == Some(root.id())).then_some(0);
-        self.record_stack.push(record);
+        self.painting.push(Painting::of(record, root));
         root.paint(self);
-        let _ = self.record_stack.pop();
+        let _ = self.painting.pop();
     }
 
     /// `theme` returns the active [`Theme`].
@@ -124,7 +138,7 @@ impl<'a> PaintCx<'a> {
     /// The focused node's keys must go to the widget painted now, or to a widget below it, so a
     /// widget whose id names another widget's node never paints that node's focus.
     pub fn is_focused(&self, id: NodeId) -> bool {
-        self.holds_focus(self.record_stack.last().copied().flatten(), id)
+        self.holds_focus(self.painting.last().and_then(|now| now.record), id)
     }
 
     /// `holds_focus` reports whether the focused node resolves from `id` and its keys go to the
@@ -213,17 +227,41 @@ impl<'a> PaintCx<'a> {
         self.origin = saved;
     }
 
-    /// `paint_child` paints `child` at `rect` and records its focus ring bounds when focused.
+    /// `paint_child` paints `child` at `rect`. It records `rect` as the focus ring only when the
+    /// child's id names the focused node and the child's record is that node's owner. An ancestor
+    /// whose id names a descendant's node therefore never takes the ring.
     pub fn paint_child(&mut self, rect: Rect, child: &dyn Widget) {
         let window_rect = rect.translate(self.origin);
-        let parent = self.record_stack.last().copied().flatten();
-        let record = parent.and_then(|parent| self.focus.records.kid(parent, child.id()));
-        self.record_stack.push(record);
+        let record = self.child_record(child);
+        self.painting.push(Painting::of(record, child));
         self.with_origin(rect.origin(), |cx| child.paint(cx));
-        let _ = self.record_stack.pop();
-        if self.holds_focus(record, child.id()) && self.focus_ring.is_none() {
+        let _ = self.painting.pop();
+        if self.owns_focus(record, child.id()) && self.focus_ring.is_none() {
             self.focus_ring = Some((window_rect, FocusRingStyle::Default));
         }
+    }
+
+    /// `child_record` names the record of `child`, one of the children of the widget painted now.
+    /// It finds the child's slot by its address and its id, as the build placed it, and checks the
+    /// raw id the record in that slot holds. A child the build has no record of gets `None`.
+    fn child_record(&self, child: &dyn Widget) -> Option<usize> {
+        let parent = self.painting.last()?;
+        let slot = parent.kids.iter().position(|&kid| kid == Kid::of(child))?;
+        let records = self.focus.records;
+        let kid = records.at_slot(parent.record?, slot)?;
+        (records.raw(kid) == Some(child.id())).then_some(kid)
+    }
+
+    /// `owns_focus` reports whether `id` resolves to the focused node and the widget `record`
+    /// names owns that node.
+    fn owns_focus(&self, record: Option<usize>, id: NodeId) -> bool {
+        let PaintFocus {
+            focused,
+            id_map,
+            records,
+        } = self.focus;
+        let focused = focused.filter(|&f| f == id_map.resolve_live(id));
+        record.is_some() && focused.and_then(|f| records.owner(f)) == record
     }
 
     /// `record_focus_rect` overrides the focus indicator bounds and style for the focused control.

@@ -106,14 +106,14 @@ impl A11yBuilder<'_> {
 /// `Kid` names a child by its address and its id. Neither alone tells a child apart: zero-sized
 /// siblings share an address, and so do a wrapper and its first field.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Kid {
+pub(crate) struct Kid {
     address: usize,
     id: NodeId,
 }
 
 impl Kid {
     /// `of` names `widget` as a child.
-    fn of(widget: &dyn Widget) -> Kid {
+    pub(crate) fn of(widget: &dyn Widget) -> Kid {
         Kid {
             address: std::ptr::from_ref(widget).cast::<()>().addr(),
             id: widget.id(),

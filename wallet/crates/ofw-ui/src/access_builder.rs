@@ -16,6 +16,7 @@ mod place;
 use self::finish::Added;
 pub(crate) use self::finish::FinishedBuild;
 use self::place::Frame;
+pub(crate) use self::place::Kid;
 
 /// `Publication` records that a widget published a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -152,8 +152,11 @@ and draw nothing.
 - `paint_focus_ring` draws a 2-point outer ring and 1-point inner separation ring on top of the
   painted tree, using navy and white on light surfaces or glacier and navy on the side rail.
   `PaintCx::is_focused` agrees with `EventCx::is_focused`: the focused node's keys must go to the
-  widget painted now, or to a widget below it. `PaintCx::paint_child` follows the child's record,
-  so the ring goes to the widget that owns the focused node, never to a widget whose id names it.
+  widget painted now, or to a widget below it. `PaintCx::paint_child` finds the child's record by
+  its slot among `children()`, matching its address and its id as `build_child` does. It records the
+  child's rect as the ring only when the child's id names the focused node and the child's record
+  owns that node. An ancestor whose id names a descendant's node never takes the ring. A widget
+  whose id differs from its node gets the ring from the node's bounds.
 
 ## Theme
 
@@ -576,6 +579,8 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `tests/publisher_routing.rs` checks that keys, targeted events, actions, focus, the focus ring
   and the pointer capture for a node reach its publisher, and never a widget whose id names the
   node.
+- `tests/focus_ring_owner.rs` checks that a column or a frame whose id names its child's focused
+  node gets no ring, and that the child gets it.
   `tests/stop_lock.rs` checks that keys for a stop go to the widget that declares it. A stop on an
   unrelated widget's node locks the window, and a stop on a node nobody published takes no focus.
 - `tests/placement.rs` checks that the toolkit places each child once. A child the container
