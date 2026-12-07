@@ -192,23 +192,24 @@ node when the build ends. `access_reach.rs` plans the seal.
   it. A build is ambiguous too when two widgets in the widget tree have ids that resolve to one live
   id after the build. Focus, actions, a modal and `App::deliver_to` couldn't tell those widgets
   apart. Focus stops are not widget ids, and that check doesn't compare them. The walk over the
-  build's records that finds secure focus stops makes the check. `App` publishes no node
-  of an ambiguous build. The locked snapshot holds only the synthetic window root, with the window
-  title, no children and no actions. Focus clears. `A11ySnapshot::locked` is set, so a platform
-  layer keeps secure input on while the lock lasts. `App::focus_changes` counts the lock and the
-  unlock, so a platform stops a key press at either. A change of that flag alone still publishes a
-  new revision. `A11ySnapshot::to_json` writes `locked` only for a locked snapshot. Every clipboard
-  write drops while the snapshot before or after an event or update is locked. A pending text or
-  composition event leaves the queue. No key, text, IME, paste, pointer, scroll or menu event
-  reaches a widget, and a lock ends a live pointer capture. `App::deliver_to` and
-  `App::perform_a11y` refuse. `App` still handles window events itself, such as resize, scale and
-  window focus, and `App::update_root` still runs. The first build that is not ambiguous publishes
-  normally and ends the lock. `App::is_locked` tells whether the window is locked. Two widgets whose
-  ids are on one key lock it, so the bug shows at once. A widget whose id names a node another
-  widget published does not, because no widget id decides who owns a node. A build is ambiguous
-  too when it places a widget outside `children()`, or one child twice. So is a build in which a
-  focus stop names a node that neither its widget nor a widget below it published. A duplicate
-  that lasts keeps the window locked.
+  build's records that finds secure focus stops makes the check. `App` publishes no node of an
+  ambiguous build. The locked snapshot holds only the synthetic window root, with the window title,
+  no children and no actions. Focus clears. `A11ySnapshot::locked` is set, so a platform layer keeps
+  secure input on while the lock lasts. `App::focus_changes` counts the lock and the unlock, so a
+  platform stops a key press at either. A change of that flag alone still publishes a new revision.
+  `A11ySnapshot::to_json` writes `locked` only for a locked snapshot. Every clipboard write drops
+  while the snapshot before or after an event or update is locked. A pending text or composition
+  event leaves the queue. No key, text, IME, paste, pointer, scroll or menu event reaches a widget,
+  and a lock ends a live pointer capture. `App::deliver_to` and `App::perform_a11y` refuse. Only the
+  cancel of a discarded composition still reaches its owner, as **Composition cancel** describes.
+  `App` still handles window events itself, such as resize, scale and window focus, and
+  `App::update_root` still runs. The first build that is not ambiguous publishes normally and ends
+  the lock. `App::is_locked` tells whether the window is locked. Two widgets whose ids are on one
+  key lock it, so the bug shows at once. A widget whose id names a node another widget published
+  does not, because no widget id decides who owns a node. A build is ambiguous too when it places a
+  widget outside `children()`, or one child twice. So is a build in which a focus stop names a node
+  that neither its widget nor a widget below it published. A duplicate that lasts keeps the window
+  locked.
 - **Seal.** `access_reach.rs` plans the seal once per build. The seal reaches the nodes below a
   secure field, the nodes it owns, and the nodes below and owned by those in turn. An owned id
   missing from the tree ends no walk. A walk never enters an ancestor of its start. It never
@@ -360,12 +361,17 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   the same way, and `App::handle_event` also reports whether a widget handled the event.
   `App::deliver_to` sends an event directly to the widget that owns one node: the widget that
   declares the node as a focus stop, or else the widget that published it. The node must stay
-  present, enabled, accessible and inside any open modal. `App::republish` refreshes layout and the
-  snapshot after a caught panic. It also takes the default cursor as current, because the panic may
-  have dropped a cursor change. It marks the host's cursor stale, apart from any reset raised during
-  an event. The next effects therefore always carry a `SetCursor`, even when the cursor did not
-  change. It names the cursor a widget chose during that event, or else `Cursor::Default`. A widget
-  that chooses `Cursor::Default` itself still sends it.
+  present, enabled, accessible and inside any open modal.
+- **Composition cancel.** `App::cancel_composition` ends a composition the input method
+  discarded. It sends an empty `Event::ImePreedit` to the widget that owns the composing node in
+  the published build. The cancel passes a modal, a disabled node and the lock, so no field keeps
+  stale marked text. It carries no text, so it hands no widget anything to keep. Its effects pass
+  the clipboard guard like those of any event, so a write during a lock still drops.
+- `App::republish` refreshes layout and the snapshot after a caught panic. It also takes the default
+  cursor as current, because the panic may have dropped a cursor change. It marks the host's cursor
+  stale, apart from any reset raised during an event. The next effects therefore always carry a
+  `SetCursor`, even when the cursor did not change. It names the cursor a widget chose during that
+  event, or else `Cursor::Default`. A widget that chooses `Cursor::Default` itself still sends it.
 
 ## Widgets
 
@@ -505,6 +511,8 @@ is the retained-mode core that owns the root widget, viewport size, display scal
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
 - `tests/keyless_ids.rs` checks that every id a node without a key published still names the
   node after its second hide.
+- `tests/ime_cancel.rs` checks that a composition cancel reaches its owner behind a modal and
+  while locked. A write the owner makes during the lock drops.
 - `tests/publisher_routing.rs` checks that keys, targeted events, actions, focus and the pointer
   capture for a node reach its publisher, and never a widget whose id names the node.
   `tests/stop_lock.rs` checks that keys for a stop go to the widget that declares it. A stop on an

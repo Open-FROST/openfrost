@@ -83,6 +83,10 @@ impl TextInputHost for ProbeHost {
         self.settle(effects);
         handled
     }
+    fn cancel_composition(&mut self, owner: NodeId) {
+        let effects = self.app.cancel_composition(owner);
+        self.settle(effects);
+    }
     fn discard_input_context(&mut self) {
         self.discards += 1;
     }

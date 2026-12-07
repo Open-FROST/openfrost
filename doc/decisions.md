@@ -436,6 +436,13 @@ it published. A widget without nodes takes the region of its anchor. A widget wi
 inside and outside the modal routes pointer events but takes no keys. A widget is secure when it
 published a secure field or a sealed node, declares a stop on one, or has a sealed anchor.
 
+An id that retires without a key gets a toolkit key for it, so it follows the rule of keys. An id
+retired twice keeps one live id, and every earlier id resolves there.
+
+The cancel of a discarded composition is the one input that passes a modal and the lock. A field
+must not keep stale marked text. The cancel carries no text, so it hands its owner nothing to
+keep. Its effects still pass the clipboard guard.
+
 Widget ids stay. They name widgets for the id map, menu openers and the emitter chain of the
 clipboard guard. They never decide who owns a node. The threat model is an honest widget with a
 bug. A widget that answers its accessors differently within one frame stays out of scope.

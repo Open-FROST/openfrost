@@ -162,6 +162,18 @@ fn dispatch_with_origin(
     if !cx.takes_keys(index) {
         return Handled::No;
     }
+    deliver_at_origin(widget, index, snapshot, cx, ev)
+}
+
+/// `deliver_at_origin` sends `ev` to `widget`, which the record `index` names, at the origin of
+/// its top node, or else at the origin it got.
+fn deliver_at_origin(
+    widget: &mut dyn Widget,
+    index: usize,
+    snapshot: &A11ySnapshot,
+    cx: &mut EventCx,
+    ev: &Event,
+) -> Handled {
     let top = cx.records().top(index).and_then(|id| snapshot.node(id));
     let origin = top.map_or(cx.origin(), |node| node.bounds.origin());
     cx.enter(index, widget.id(), origin, |cx| widget.event(cx, ev))
@@ -209,9 +221,35 @@ pub(crate) fn dispatch_targeted(
     cx: &mut EventCx,
     ev: &Event,
 ) -> Option<Handled> {
-    let owner = cx.records().owner(target)?;
-    let path = cx.records().path(owner);
-    along(root, &path, cx, &mut |widget, index, cx| {
+    along_to_owner(root, target, cx, &mut |widget, index, cx| {
         dispatch_with_origin(widget, index, snapshot, cx, ev)
     })
+}
+
+/// `dispatch_cancel` sends `cancel`, the cancel of a discarded composition, to the widget that
+/// owns the node `owner`. It skips the reach check, so it reaches that widget behind a modal or
+/// under the lock. A cancel carries no text, so it hands the widget nothing to keep.
+pub(crate) fn dispatch_cancel(
+    root: &mut dyn Widget,
+    owner: NodeId,
+    snapshot: &A11ySnapshot,
+    cx: &mut EventCx,
+    cancel: &Event,
+) -> Option<Handled> {
+    along_to_owner(root, owner, cx, &mut |widget, index, cx| {
+        deliver_at_origin(widget, index, snapshot, cx, cancel)
+    })
+}
+
+/// `along_to_owner` walks to the widget that owns the node `target` in the published build and
+/// runs `last` on it.
+fn along_to_owner(
+    root: &mut dyn Widget,
+    target: NodeId,
+    cx: &mut EventCx,
+    last: &mut dyn FnMut(&mut dyn Widget, usize, &mut EventCx) -> Handled,
+) -> Option<Handled> {
+    let owner = cx.records().owner(target)?;
+    let path = cx.records().path(owner);
+    along(root, &path, cx, last)
 }

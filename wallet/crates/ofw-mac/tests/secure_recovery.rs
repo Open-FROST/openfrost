@@ -194,10 +194,8 @@ fn build_panic_host() -> (FakeRecoveryHost, NodeId, NodeId, Rc<RefCell<bool>>) {
     };
     let plain = field(plain_id, Role::TextField, panic_next.clone());
     let sec = field(sec_id, Role::SecureTextField, Rc::new(RefCell::new(false)));
-    let app = App::new(
-        Box::new(Column::new().push(plain).push(sec)),
-        Theme::light(),
-    );
+    let root = Column::new().push(plain).push(sec);
+    let app = App::new(Box::new(root), Theme::light());
     let mut secure = SecureInputState::new();
     secure.set_window_key(true);
     let host = FakeRecoveryHost {
@@ -260,6 +258,9 @@ impl TextInputHost for FakeRecoveryHost {
     }
     fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled {
         self.app.deliver_to(id, ev).0
+    }
+    fn cancel_composition(&mut self, owner: NodeId) {
+        let _ = self.app.cancel_composition(owner);
     }
     fn discard_input_context(&mut self) {
         assert_eq!(self.secure.is_enabled(), self.secure.should_enable());

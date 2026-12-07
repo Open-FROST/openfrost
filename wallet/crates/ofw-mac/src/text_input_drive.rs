@@ -32,6 +32,10 @@ impl<H: TextInputHost> TextInputHost for PairHost<'_, H> {
         self.0.deliver_to(id, ev)
     }
 
+    fn cancel_composition(&mut self, owner: NodeId) {
+        self.0.cancel_composition(owner);
+    }
+
     fn discard_input_context(&mut self) {
         self.0.discard_input_context();
     }
@@ -48,12 +52,8 @@ impl<H: TextInputHost> ImeDriverHost for PairHost<'_, H> {
 }
 
 fn cancel_discarded(host: &mut impl TextInputHost, discarded: DiscardedComposition) {
-    if let Some(id) = discarded.owner {
-        let cancel = Event::ImePreedit {
-            text: String::new(),
-            caret: 0,
-        };
-        let _ = host.deliver_to(id, cancel);
+    if let Some(owner) = discarded.owner {
+        host.cancel_composition(owner);
     }
     host.reconcile_secure_input();
     host.discard_input_context();

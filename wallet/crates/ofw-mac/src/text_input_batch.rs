@@ -80,6 +80,9 @@ pub trait TextInputHost {
     fn dispatch(&mut self, ev: Event) -> Handled;
     /// `deliver_to` sends `ev` directly to `id` when eligible.
     fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled;
+    /// `cancel_composition` sends the cancel of a discarded composition to `owner` through
+    /// [`App::cancel_composition`], even behind a modal or while the window is locked.
+    fn cancel_composition(&mut self, owner: NodeId);
     /// `discard_input_context` tells the native input context to abandon marked text.
     fn discard_input_context(&mut self) {}
     /// `reconcile_secure_input` syncs Carbon secure event input before AppKit re-entry.
@@ -105,6 +108,10 @@ impl TextInputHost for App {
 
     fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled {
         App::deliver_to(self, id, ev).0
+    }
+
+    fn cancel_composition(&mut self, owner: NodeId) {
+        let _ = App::cancel_composition(self, owner);
     }
 }
 
@@ -138,12 +145,7 @@ pub fn sync_focus_state(
     let mut snap = app.a11y_snapshot();
     let discarded = ime.sync_snapshot(&snap);
     if let Some(owner) = discarded.and_then(|d| d.owner) {
-        let cancel = Event::ImePreedit {
-            text: String::new(),
-            caret: 0,
-        };
-        let (_, cancel_fx) = app.deliver_to(owner, cancel);
-        effects.extend(cancel_fx);
+        effects.extend(app.cancel_composition(owner));
         snap = app.a11y_snapshot();
     }
     secure_input.set_secure_focus(is_secure_focus(&snap));

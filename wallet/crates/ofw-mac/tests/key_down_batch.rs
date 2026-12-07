@@ -130,10 +130,7 @@ struct KeyHost {
 
 impl KeyHost {
     fn new(a: KeyProbe, b: Option<KeyProbe>, focus: NodeId) -> KeyHost {
-        let mut col = Column::new().push(a);
-        if let Some(second) = b {
-            col = col.push(second);
-        }
+        let col = b.into_iter().fold(Column::new().push(a), Column::push);
         let mut app = App::new(Box::new(col), Theme::light());
         assert!(app.set_focus(Some(focus)).0);
         let mut secure = SecureInputState::new();
@@ -172,6 +169,10 @@ impl TextInputHost for KeyHost {
         let (handled, fx) = self.app.deliver_to(id, ev);
         self.sync_step(fx);
         handled
+    }
+    fn cancel_composition(&mut self, owner: NodeId) {
+        let fx = self.app.cancel_composition(owner);
+        self.sync_step(fx);
     }
     fn discard_input_context(&mut self) {
         self.discards += 1;

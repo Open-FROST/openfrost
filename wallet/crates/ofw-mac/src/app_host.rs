@@ -1,6 +1,6 @@
 //! This module connects [`EffectHost`] to the main-thread `AppState`, view, menu and pasteboard.
 
-use ofw_ui::{Cursor, Event, Handled, NodeId, Point};
+use ofw_ui::{App, AppEffect, Cursor, Event, Handled, NodeId, Point};
 
 use crate::app::{active_handles, active_menu_handles, dispatch_event, with_state, with_state_mut};
 use crate::effects::{
@@ -91,12 +91,24 @@ pub(crate) fn finish_host_step(step: Option<HostStep>) -> Handled {
 
 /// `deliver_to_node` sends `ev` directly to `id` through `App::deliver_to` and applies effects.
 pub fn deliver_to_node(id: NodeId, ev: Event) -> Handled {
+    run_app_step(|app| app.deliver_to(id, ev))
+}
+
+/// `cancel_composition_of` sends the cancel of a discarded composition to `owner` through
+/// `App::cancel_composition` and applies its effects. The cancel passes a modal and the lock.
+pub(crate) fn cancel_composition_of(owner: NodeId) {
+    let _ = run_app_step(|app| (Handled::No, app.cancel_composition(owner)));
+}
+
+/// `run_app_step` runs `step` on the open window's `App`, syncs focus state and applies the
+/// effects. It marks the batch secure when a secure field held focus before or after the step.
+fn run_app_step(step: impl FnOnce(&mut App) -> (Handled, Vec<AppEffect>)) -> Handled {
     let step = with_state_mut(|state| {
         if !state.window_open {
             return None;
         }
         let sec_before = is_secure_focus(&state.app.a11y_snapshot());
-        let (handled, mut effects) = state.app.deliver_to(id, ev);
+        let (handled, mut effects) = step(&mut state.app);
         let discard = state.sync_focus_state(&mut effects);
         let sec_after = is_secure_focus(&state.app.a11y_snapshot());
         let batch = EffectBatch::new(sec_before || sec_after, effects);

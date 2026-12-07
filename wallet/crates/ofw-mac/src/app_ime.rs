@@ -57,6 +57,10 @@ impl TextInputHost for MacTextInputHost {
         app::deliver_to_node(id, ev)
     }
 
+    fn cancel_composition(&mut self, owner: NodeId) {
+        crate::app_host::cancel_composition_of(owner);
+    }
+
     fn discard_input_context(&mut self) {
         crate::app_host::reconcile_secure_input();
         if let Some((view_ptr, _)) = active_handles() {

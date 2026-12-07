@@ -18,7 +18,7 @@ use crate::access::{
 use crate::app_a11y::BuildRecord;
 use crate::app_a11y_gate::{can_deliver_to, check_a11y_gate};
 use crate::app_dispatch::route_event;
-use crate::app_keyboard::dispatch_targeted;
+use crate::app_keyboard::{dispatch_cancel, dispatch_targeted};
 use crate::app_route::perform_along;
 use crate::event::{AppEffect, Cursor, Event, Handled, MouseButton};
 use crate::focus::{paint_focus_ring, FocusManager};
@@ -137,11 +137,32 @@ impl App {
             return (Handled::No, Vec::new());
         }
         let prev_focus = self.focus.current();
-        let (handled, out) = self.dispatch_targeted_input(id, &ev);
+        let (handled, out) =
+            self.dispatch_along(|root, snap, cx| dispatch_targeted(root, id, snap, cx, &ev));
         (handled, self.finish_handle_event(&ev, out, prev_focus))
     }
 
-    fn dispatch_targeted_input(&mut self, id: NodeId, ev: &Event) -> (Handled, EventOutcome) {
+    /// `cancel_composition` ends the composition the input method discarded on the node `owner`.
+    /// It sends an empty `Event::ImePreedit` to the widget that owns the node in the published
+    /// build. The cancel reaches that widget behind a modal, on a disabled node and while the
+    /// window is locked, so no field keeps stale marked text. It carries no text, and its effects
+    /// pass the clipboard guard like those of any event.
+    pub fn cancel_composition(&mut self, owner: NodeId) -> Vec<AppEffect> {
+        let cancel = Event::ImePreedit {
+            text: String::new(),
+            caret: 0,
+        };
+        let prev_focus = self.focus.current();
+        let (_, out) =
+            self.dispatch_along(|root, snap, cx| dispatch_cancel(root, owner, snap, cx, &cancel));
+        self.finish_handle_event(&cancel, out, prev_focus)
+    }
+
+    /// `dispatch_along` runs `send` from the root in a fresh event context and gives its outcome.
+    fn dispatch_along(
+        &mut self,
+        send: impl FnOnce(&mut dyn Widget, &A11ySnapshot, &mut EventCx) -> Option<Handled>,
+    ) -> (Handled, EventOutcome) {
         let mut cx = EventCx::new(
             &self.theme,
             &self.fonts,
@@ -150,8 +171,7 @@ impl App {
             self.pointer_capture.filter(|c| c.live),
             &self.build,
         );
-        let handled = dispatch_targeted(self.root.as_mut(), id, &self.snapshot, &mut cx, ev)
-            .unwrap_or(Handled::No);
+        let handled = send(self.root.as_mut(), &self.snapshot, &mut cx).unwrap_or(Handled::No);
         (handled, cx.into_outcome())
     }
 
