@@ -16,38 +16,56 @@ pub(crate) fn reserve_widget_ids(widget: &dyn Widget, id_map: &mut NodeIdMap) {
     }
 }
 
+/// `drain_widget_queues` takes the effects, accessibility events and focus request each widget
+/// under `widget` queued on itself. It tags each effect with the widget's chain and slots, so the
+/// clipboard guard can tell whether the published build placed that widget.
 pub(crate) fn drain_widget_queues(
     widget: &mut dyn Widget,
     effects: &mut Vec<TaggedEffect>,
     events: &mut Vec<A11yEvent>,
     focus_request: &mut Option<Option<NodeId>>,
 ) {
-    let mut stack = Vec::new();
-    drain_walk(widget, &mut stack, effects, events, focus_request);
+    let mut drain = Drain {
+        chain: Vec::new(),
+        slots: Vec::new(),
+        effects,
+        events,
+        focus_request,
+    };
+    drain.walk(widget);
 }
 
-fn drain_walk(
-    widget: &mut dyn Widget,
-    stack: &mut Vec<NodeId>,
-    effects: &mut Vec<TaggedEffect>,
-    events: &mut Vec<A11yEvent>,
-    focus_request: &mut Option<Option<NodeId>>,
-) {
-    stack.push(widget.id());
-    for effect in widget.take_effects() {
-        effects.push(TaggedEffect {
-            stack: stack.clone(),
-            effect: stamp_menu_opener(effect, widget.id()),
-        });
+/// `Drain` is one walk that takes the widgets' queues. `chain` and `slots` name the widget it is
+/// at: the raw ids from the root down, and each one's slot among its parent's children.
+struct Drain<'q> {
+    chain: Vec<NodeId>,
+    slots: Vec<usize>,
+    effects: &'q mut Vec<TaggedEffect>,
+    events: &'q mut Vec<A11yEvent>,
+    focus_request: &'q mut Option<Option<NodeId>>,
+}
+
+impl Drain<'_> {
+    fn walk(&mut self, widget: &mut dyn Widget) {
+        self.chain.push(widget.id());
+        for effect in widget.take_effects() {
+            self.effects.push(TaggedEffect {
+                stack: self.chain.clone(),
+                slots: Some(self.slots.clone()),
+                effect: stamp_menu_opener(effect, widget.id()),
+            });
+        }
+        self.events.extend(widget.take_a11y_events());
+        if let Some(req) = widget.take_focus_request() {
+            *self.focus_request = Some(req);
+        }
+        for (slot, child) in widget.children_mut().into_iter().enumerate() {
+            self.slots.push(slot);
+            self.walk(child);
+            let _ = self.slots.pop();
+        }
+        let _ = self.chain.pop();
     }
-    events.extend(widget.take_a11y_events());
-    if let Some(req) = widget.take_focus_request() {
-        *focus_request = Some(req);
-    }
-    for child in widget.children_mut() {
-        drain_walk(child, stack, effects, events, focus_request);
-    }
-    let _ = stack.pop();
 }
 
 /// `stamp_menu_opener` names the widget `raw` as a menu's opener. The clipboard filter later

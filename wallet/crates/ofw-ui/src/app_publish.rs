@@ -61,7 +61,8 @@ impl App {
 
     /// `filter_effects` filters `tagged` against `before` and the snapshot just published.
     fn filter_effects(&self, tagged: Vec<TaggedEffect>, before: &SecureView) -> Vec<AppEffect> {
-        filter_clipboard_effects(tagged, &self.id_map, before, &self.secure_view())
+        let after = (&self.secure_view(), &self.build.records);
+        filter_clipboard_effects(tagged, &self.id_map, before, after)
     }
 
     /// `drain_event_queues` moves the widget queues into `out` and returns the focus request,

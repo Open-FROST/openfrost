@@ -142,6 +142,7 @@ impl<'a> EventCx<'a> {
     fn push_effect(&mut self, effect: AppEffect) {
         self.effects.push(TaggedEffect {
             stack: self.widget_stack.clone(),
+            slots: None,
             effect,
         });
     }

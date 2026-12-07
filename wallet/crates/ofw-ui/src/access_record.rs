@@ -155,6 +155,20 @@ impl Records {
         record.own.iter().any(hit) || record.stops.iter().any(hit) || anchored
     }
 
+    /// `placed` reports whether the build placed the widget at the end of `chain`, the raw ids of
+    /// the widgets from the root down. `slots` gives the slot of each widget after the root among
+    /// its parent's children, and each step checks the raw id there.
+    pub(crate) fn placed(&self, chain: &[NodeId], slots: &[usize]) -> bool {
+        let Some((&root, rest)) = chain.split_first() else {
+            return false;
+        };
+        let walk = rest.iter().zip(slots).try_fold(0, |index, (&raw, &slot)| {
+            self.at_slot(index, slot)
+                .filter(|&kid| self.raw(kid) == Some(raw))
+        });
+        self.raw(0) == Some(root) && rest.len() == slots.len() && walk.is_some()
+    }
+
     /// `slot` gives the slot of `children` in which the widget `parent` names placed `kid`.
     pub(crate) fn slot(&self, parent: usize, kid: usize) -> Option<usize> {
         let kids = &self.widgets.get(parent)?.kids;

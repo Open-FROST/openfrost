@@ -298,9 +298,11 @@ node when the build ends. `access_reach.rs` plans the seal.
   widget on the emitter chain was secure before the event or is secure after it. Every dispatch path
   tags an effect with the raw ids of the widgets from the root to the emitter. A widget is secure in
   a publish when it published a secure or sealed node, declares a focus stop that is one, or was
-  placed under one. Each
-  publish records each secure widget's raw id and live id, so no id hides an emitter, not even one
-  retired during the same update. A locked publish counts every widget as secure.
+  placed under one. Each publish records each secure widget's raw id and live id, so no id hides an
+  emitter, not even one retired during the same update. A locked publish counts every widget as
+  secure. A write a widget queues on itself, through `take_effects`, drops when the build just
+  published never placed that widget. A container that catches a child's build panic leaves the
+  widgets below the panic unbuilt, so no lock check and no secure check saw them.
 - **Placement.** The toolkit builds the nodes of every widget in the tree once, through that
   widget's own scope. A widget publishes only its own nodes, so the builder knows the publisher of
   every node. A container places a child with `A11yBuilder::build_child`, which builds the child's
@@ -502,6 +504,8 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   and pixel-exact focus rings including window edges.
 - `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
   header and body stops. It also checks a focused body stop that leaves the focus order.
+- `tests/unreached_widgets.rs` checks that a queued clipboard write from a widget a caught build
+  panic left unbuilt drops, and that the same widget's write passes once the build reaches it.
 - `tests/linear_actions.rs` checks that a `Row` or `Column` with a node of its own never hands an
   action on that node to a child.
 - `tests/layout.rs` and `tests/layout_more.rs` cover `Row` and `Column` flex weights, padding,

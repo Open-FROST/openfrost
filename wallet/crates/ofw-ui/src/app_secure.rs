@@ -9,9 +9,12 @@ use crate::access_record::Records;
 use crate::event::{AppEffect, Event, Key};
 
 /// `TaggedEffect` carries an effect with its emitter chain: the raw ids of the widgets from the
-/// root to the widget that queued it.
+/// root to the widget that queued it. `slots` gives, for an effect a widget queued on itself, the
+/// slot of each widget after the root among its parent's children. An effect a widget made during
+/// a dispatch has none, because the dispatch reached that widget through the build's records.
 pub(crate) struct TaggedEffect {
     pub(crate) stack: Vec<NodeId>,
+    pub(crate) slots: Option<Vec<usize>>,
     pub(crate) effect: AppEffect,
 }
 
@@ -62,17 +65,18 @@ pub(crate) fn secure_focus_stops(
 
 /// `filter_clipboard_effects` drops every clipboard write produced during an event or update when
 /// a secure field held focus at its start or its end, or when either snapshot was locked. It also
-/// drops the write when a widget on the emitter chain was secure in either snapshot. It then
+/// drops the write when a widget on the emitter chain was secure in either snapshot, and a write a
+/// widget queued on itself when the build just published never placed that widget. It then
 /// resolves `ShowMenu` openers against `id_map`.
 pub(crate) fn filter_clipboard_effects(
     tagged: Vec<TaggedEffect>,
     id_map: &NodeIdMap,
     before: &SecureView,
-    after: &SecureView,
+    after: (&SecureView, &Records),
 ) -> Vec<AppEffect> {
     tagged
         .into_iter()
-        .filter(|item| allows_effect(item, before, after))
+        .filter(|item| allows_effect(item, before, after.0) && placed(item, after.1))
         .map(|item| resolve_effect_opener(item.effect, id_map))
         .collect()
 }
@@ -87,6 +91,17 @@ fn allows_effect(item: &TaggedEffect, before: &SecureView, after: &SecureView) -
     }
     let secure = |id: &NodeId| before.widgets.contains(id) || after.widgets.contains(id);
     !before.focus && !after.focus && !item.stack.iter().any(secure)
+}
+
+/// `placed` reports whether the published build placed the widget that queued a clipboard write.
+/// A container that catches a child's build panic leaves the widgets below it unbuilt, so no lock
+/// check and no secure check saw them, and their writes drop.
+fn placed(item: &TaggedEffect, records: &Records) -> bool {
+    let queued = item
+        .slots
+        .as_ref()
+        .filter(|_| matches!(item.effect, AppEffect::Clipboard(_)));
+    queued.is_none_or(|slots| records.placed(&item.stack, slots))
 }
 
 fn resolve_effect_opener(mut effect: AppEffect, id_map: &NodeIdMap) -> AppEffect {
