@@ -96,25 +96,25 @@ and draw nothing.
   inaccessible nodes. `Widget::focus_stops` lets one widget expose ordered stops, such as a table
   header row before its body. Each stop publishes a node with `States::FOCUSABLE`. A stop must name
   a node that its widget, or a widget below it, published. A stop on a node any other widget
-  published locks the window, and a stop on a node no widget published takes no focus and no
-  input. Keys for a
-  focused stop go to the widget that declares it. When two widgets declare one stop, the one higher
-  in the tree takes its keys. A widget's stops take focus only while the widget takes keys, as the
-  next bullets describe, so a stop never holds focus that takes no keys. When a modal node carries
-  `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
+  published locks the window, and a stop on a node no widget published takes no focus and no input.
+  Keys for a focused stop go to the widget that declares it. When two widgets declare one stop, the
+  one higher in the tree takes its keys. A widget's stops take focus only while the widget takes
+  keys, as the next bullets describe, so a stop never holds focus that takes no keys. When a modal
+  node carries `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
 - The widget that owns the focused node receives keyboard, text, paste, menu-command, IME and
   window-focus events first, and unhandled events bubble up its ancestor chain. Each widget receives
-  the window origin of its top node, the first node it publishes. A focused `SecureTextField`'s
-  character keys and space bar without `Cmd` or `Ctrl`, `Text`, `Paste` and IME events never reach
-  another widget. The rule covers presses and releases. Shortcuts with `Cmd` or `Ctrl` and keys that
-  type nothing, such as `Enter`, `Tab`, arrows and `Backspace`, still bubble, so shortcuts and focus
-  moves work. Keyboard-routed events skip every widget whose top node is disabled or inaccessible,
-  across focus delivery, ancestor bubbling and the root fallback. They also skip every widget
-  without a published top node while it or a widget above it is secure, on every path. A widget
-  whose node the secure field seal removed thus takes no keys. A paint-only widget beside a secure
-  field still takes keys. `Escape` always runs deepest-first, so inner overlays close before outer
-  dialogs. A widget therefore consumes `Escape` only to close an overlay it owns or while it holds
-  focus.
+  the window origin of its first published node. A focused `SecureTextField`'s character keys and
+  space bar without `Cmd` or `Ctrl`, `Text`, `Paste` and IME events never reach another widget. The
+  rule covers presses and releases. Shortcuts with `Cmd` or `Ctrl` and keys that type nothing, such
+  as `Enter`, `Tab`, arrows and `Backspace`, still bubble, so shortcuts and focus moves work.
+  Keyboard-routed events skip every widget whose first published node is disabled or inaccessible,
+  across focus delivery, ancestor bubbling and the root fallback. A widget's first published node is
+  the first of its own nodes that the seal left in the snapshot. Keyboard-routed events also skip
+  every widget that has no published node while it or a widget above it is secure, on every path. A
+  widget whose nodes the secure field seal removed thus takes no keys. A paint-only widget beside a
+  secure field still takes keys. `Escape` always runs deepest-first, so inner overlays close before
+  outer dialogs. A widget therefore consumes `Escape` only to close an overlay it owns or while it
+  holds focus.
 - While a node carries `States::MODAL`, keys reach only the widgets inside the modal. A widget's
   region is that of the nodes it published. A widget is inside when the modal's scope holds all its
   published nodes. A node the widget hides inside the modal still counts as inside, so a hidden leaf
@@ -523,6 +523,8 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   under the opener's id.
 - `tests/placement_identity.rs` checks that zero-sized siblings each build once, and that placing
   the first field of a listed wrapper locks the window.
+- `tests/first_node.rs` checks that a widget whose first node the seal removed takes keys at the
+  origin of its first published node.
 - `tests/forwarded_keys.rs` checks that a container that forwards a key through `dispatch_child`
   never hands it to a sealed child, or to a child across an open modal. That child still takes a
   click.

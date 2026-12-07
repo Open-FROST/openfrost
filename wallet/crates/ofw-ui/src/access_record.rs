@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::access::A11yNode;
 use crate::access_id::{NodeId, NodeIdMap};
 
 #[cfg(test)]
@@ -110,9 +111,15 @@ impl Records {
         self.get(index).map(|record| record.raw)
     }
 
-    /// `top` gives the live id of the first node the widget `index` names published.
-    pub(crate) fn top(&self, index: usize) -> Option<NodeId> {
-        self.get(index)?.own.first().copied()
+    /// `first_published` gives the first node of the widget `index` names that `published`
+    /// finds. With the snapshot's lookup, that is the first own node the seal left. The reach and
+    /// the key delivery both read it, so a widget takes keys at the node that decided it may.
+    pub(crate) fn first_published<'n>(
+        &self,
+        index: usize,
+        published: impl Fn(NodeId) -> Option<&'n A11yNode>,
+    ) -> Option<&'n A11yNode> {
+        self.get(index)?.own.iter().find_map(|&id| published(id))
     }
 
     /// `find` names the record of the widget whose raw id is `raw`.

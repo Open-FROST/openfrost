@@ -151,7 +151,7 @@ impl Focused<'_> {
 }
 
 /// `dispatch_with_origin` sends `ev` to `widget`, which the record `index` names, at the origin
-/// of its top node, when it takes keys.
+/// of its first published node, when it takes keys.
 fn dispatch_with_origin(
     widget: &mut dyn Widget,
     index: usize,
@@ -166,7 +166,7 @@ fn dispatch_with_origin(
 }
 
 /// `deliver_at_origin` sends `ev` to `widget`, which the record `index` names, at the origin of
-/// its top node, or else at the origin it got.
+/// its first published node, or else at the origin it got.
 fn deliver_at_origin(
     widget: &mut dyn Widget,
     index: usize,
@@ -174,8 +174,8 @@ fn deliver_at_origin(
     cx: &mut EventCx,
     ev: &Event,
 ) -> Handled {
-    let top = cx.records().top(index).and_then(|id| snapshot.node(id));
-    let origin = top.map_or(cx.origin(), |node| node.bounds.origin());
+    let first = cx.records().first_published(index, |id| snapshot.node(id));
+    let origin = first.map_or(cx.origin(), |node| node.bounds.origin());
     cx.enter(index, widget.id(), origin, |cx| widget.event(cx, ev))
 }
 

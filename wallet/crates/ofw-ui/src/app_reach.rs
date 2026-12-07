@@ -136,7 +136,8 @@ impl Scan<'_> {
 
     fn takes_keys(&self, records: &Records, index: usize, region: Region, shielded: bool) -> bool {
         let reached = self.modal.is_none() || region == Region::Inside;
-        let ready = match self.present(records, index).first() {
+        let first = records.first_published(index, |id| self.nodes.get(&id).copied());
+        let ready = match first {
             Some(node) => !node.states.contains(States::DISABLED) && !is_hidden(node),
             None => !shielded,
         };
