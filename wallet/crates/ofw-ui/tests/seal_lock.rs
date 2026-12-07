@@ -5,6 +5,7 @@
 mod lock_support;
 mod publisher_support;
 mod script_support;
+mod secret_support;
 
 use lock_support::{assert_input_dropped, assert_locked};
 use ofw_ui::{A11yAction, A11yBuilder, A11yNode, App, Column, NodeId, Role, States, Theme};

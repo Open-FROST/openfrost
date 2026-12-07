@@ -1,5 +1,7 @@
 //! These tests verify `Event::Paste` scrubbing on secure fields and `Event::MenuCommand` routing.
 
+mod secret_support;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -7,6 +9,7 @@ use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
     Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, TextInfo, Theme, Widget,
 };
+use secret_support::holds_secret;
 
 const SECRET: &str = "hunter2";
 
@@ -82,7 +85,7 @@ fn hiding_a_shown_password_scrubs_queued_paste_events() {
     *hidden.borrow_mut() = true;
     let _ = app.update_root(|_, _| ());
     let snap = app.a11y_snapshot();
-    assert!(!format!("{snap:?}").contains(SECRET));
+    assert!(!holds_secret(&snap, SECRET), "the pasted secret stayed");
     assert!(!snap.to_json().contains(SECRET));
 }
 
@@ -105,7 +108,7 @@ fn hiding_a_shown_password_scrubs_queued_ime_replace_events() {
     *hidden.borrow_mut() = true;
     let _ = app.update_root(|_, _| ());
     let snap = app.a11y_snapshot();
-    assert!(!format!("{snap:?}").contains(SECRET));
+    assert!(!holds_secret(&snap, SECRET), "the pasted secret stayed");
     assert!(!snap.to_json().contains(SECRET));
 }
 

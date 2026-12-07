@@ -4,6 +4,7 @@
 
 mod publisher_support;
 mod script_support;
+mod secret_support;
 
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, App, Column, Event,
@@ -11,6 +12,7 @@ use ofw_ui::{
 };
 use publisher_support::{node, plain, queue_secret, writes_clipboard, PART_SIZE, SECRET};
 use script_support::{script, secret, secure, Script};
+use secret_support::holds_secret;
 
 /// `Typist` is a focusable secure field under `id` that owns an echo beside it. It echoes what the
 /// user types into the echo's name and emits a text event for each edit.
@@ -130,10 +132,7 @@ fn mount(widgets: Vec<Box<dyn Widget>>) -> App {
 fn assert_no_secret(app: &App) {
     let snap = app.a11y_snapshot();
     snap.validate().expect("the sealed tree is valid");
-    assert!(
-        !format!("{snap:?}").contains(SECRET),
-        "the echo left the seal"
-    );
+    assert!(!holds_secret(&snap, SECRET), "the echo left the seal");
 }
 
 #[test]

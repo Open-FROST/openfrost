@@ -5,6 +5,7 @@
 
 mod publisher_support;
 mod script_support;
+mod secret_support;
 
 use std::cell::RefCell;
 use std::rc::Rc;

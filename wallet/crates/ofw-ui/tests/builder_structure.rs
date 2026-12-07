@@ -4,6 +4,7 @@
 
 mod lock_support;
 mod publisher_support;
+mod secret_support;
 
 use std::cell::Cell;
 use std::rc::Rc;

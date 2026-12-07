@@ -4,6 +4,7 @@
 
 mod publisher_support;
 mod script_support;
+mod secret_support;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -13,6 +14,7 @@ use publisher_support::{
     echo, field, node, plain, queue_secret, writes_clipboard, Field, Plain, Slot, SECRET,
 };
 use script_support::{script, secret, secure, Script};
+use secret_support::holds_secret;
 
 fn column(widgets: Vec<Box<dyn Widget>>) -> Box<dyn Widget> {
     Box::new(widgets.into_iter().fold(Column::new(), Column::push_boxed))
@@ -30,10 +32,7 @@ fn returning(cached: &dyn Fn() -> Box<dyn Widget>, id_map: NodeIdMap) -> (App, N
 fn assert_valid_without_secret(app: &App) {
     let snap = app.a11y_snapshot();
     snap.validate().expect("every node has its own id");
-    assert!(
-        !format!("{snap:?}").contains(SECRET),
-        "the echo left the seal"
-    );
+    assert!(!holds_secret(&snap, SECRET), "the echo left the seal");
 }
 
 #[test]

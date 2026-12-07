@@ -5,6 +5,7 @@
 mod lock_support;
 mod publisher_support;
 mod script_support;
+mod secret_support;
 mod table_support;
 
 use std::cell::{Cell, RefCell};

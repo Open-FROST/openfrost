@@ -11,6 +11,7 @@ use ofw_ui::{
 use crate::publisher_support::{
     node, queue_secret, shared, writes_clipboard, Shared, PART_SIZE, SECRET,
 };
+use crate::secret_support::holds_secret;
 
 pub type Build = Box<dyn Fn(&mut A11yBuilder) -> Option<NodeId>>;
 
@@ -167,8 +168,7 @@ pub fn mount(scripts: Vec<Script>) -> (App, Vec<Shared<Vec<AppEffect>>>) {
 pub fn assert_sealed(app: &mut App, queues: &[Shared<Vec<AppEffect>>]) {
     let snap = app.a11y_snapshot();
     snap.validate().expect("the sealed tree is valid");
-    let published = format!("{snap:?}");
-    assert!(!published.contains(SECRET), "the secret stayed published");
+    assert!(!holds_secret(&snap, SECRET), "the secret stayed published");
     for queued in queues {
         queue_secret(queued);
     }

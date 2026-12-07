@@ -4,6 +4,7 @@
 
 mod publisher_support;
 mod script_support;
+mod secret_support;
 
 use ofw_ui::{NodeId, Role};
 use publisher_support::node;

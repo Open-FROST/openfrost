@@ -5,11 +5,12 @@
 mod lock_support;
 mod publisher_support;
 mod script_support;
+mod secret_support;
 
 use std::cell::Cell;
 use std::rc::Rc;
 
-use lock_support::{assert_input_dropped, assert_locked, assert_no_secret_text};
+use lock_support::{assert_input_dropped, assert_locked};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yEvent, A11yKey, A11yNode, A11yResult, A11yValue, App, Column,
     Event, EventCx, Handled, LayoutCx, NodeId, NodeIdMap, PaintCx, Role, Size, States, Theme,
@@ -17,6 +18,7 @@ use ofw_ui::{
 };
 use publisher_support::{node, queue_secret, writes_clipboard, PART_SIZE, SECRET};
 use script_support::{script, secure, wrap, Script};
+use secret_support::events_hold_secret;
 
 /// `copy_when` publishes a plain group under `id` while `shown` holds.
 fn copy_when(id: NodeId, shown: &Rc<Cell<bool>>) -> Script {
@@ -192,7 +194,11 @@ fn modal_whose_fields_echo_takes_its_id_publishes_no_typed_text() {
     });
     let _ = app.update_root(|_, _| ());
     assert_locked(&app);
-    assert_no_secret_text(&app.take_a11y_events());
+    let events = app.take_a11y_events();
+    assert!(
+        !events_hold_secret(&events, SECRET),
+        "a text event kept the secret"
+    );
 }
 
 /// `Speaker` is a focusable plain text field under `id`. It emits a text event for what the user
@@ -256,7 +262,11 @@ fn text_event_queued_before_a_lock_is_scrubbed() {
     shown.set(true);
     let _ = app.update_root(|_, _| ());
     assert_locked(&app);
-    assert_no_secret_text(&app.take_a11y_events());
+    let events = app.take_a11y_events();
+    assert!(
+        !events_hold_secret(&events, SECRET),
+        "the queued text event survived"
+    );
 }
 
 #[test]
