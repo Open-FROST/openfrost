@@ -100,14 +100,13 @@ fn resolve_effect_opener(mut effect: AppEffect, id_map: &NodeIdMap) -> AppEffect
 }
 
 /// `secure_widgets` lists the ids that tie a widget to one of `secure_nodes`. For each such node,
-/// it lists the raw id of every widget that published the node and that id's live id. It also
-/// lists the raw id the node was given and its live id, because a widget rebuilt through the
-/// node's key holds one of them as its own id. Then it adds every widget in `records` whose focus
-/// stop is one of `secure_nodes`, by raw id and live id. Keys for a stop go to the widget that
-/// declares it, so that widget holds what the user types there, even when a child published the
-/// stop's node. An added id can only block more, so a widget that names another widget's node as
-/// its stop hides no publisher. `id_map` must hold the ids of the build that produced
-/// `publications` and `records`.
+/// it lists the raw id the node was given and its live id, because a widget rebuilt through the
+/// node's key holds one of them as its own id. It then adds the raw id and live id of every widget
+/// in `records` that published such a node, declares a focus stop on one, or was placed under
+/// one. Keys for a stop go to the widget that declares it, so that widget holds what the user
+/// types there, even when a child published the stop's node. An added id can only block more, so
+/// a widget that names another widget's node as its stop hides no publisher. `id_map` must hold
+/// the ids of the build that produced `publications` and `records`.
 ///
 /// The walk over `records` also checks each widget's id. It gives `None` when two widgets have
 /// ids that resolve to one live id. Focus, actions, a modal and `App::deliver_to` then can't tell
@@ -122,15 +121,15 @@ pub(crate) fn secure_widgets(
     let mut ids: BTreeSet<NodeId> = publications
         .iter()
         .filter(|p| secure_nodes.contains(&p.live))
-        .flat_map(|p| [p.widget, id_map.resolve_live(p.widget), p.given, p.live])
+        .flat_map(|p| [p.given, p.live])
         .collect();
     let mut seen = BTreeSet::new();
-    for record in records.iter() {
+    for (index, record) in records.iter().enumerate() {
         let live = id_map.resolve_live(record.raw);
         if !seen.insert(live) {
             return None;
         }
-        if record.stops.iter().any(|stop| secure_nodes.contains(stop)) {
+        if records.touches(index, secure_nodes) {
             ids.extend([record.raw, live]);
         }
     }

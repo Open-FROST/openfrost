@@ -8,7 +8,7 @@ use crate::access_builder::{FinishedBuild, Publication};
 use crate::access_reach::published_root;
 use crate::access_record::Records;
 use crate::access_relations::{ancestors, is_descendant_or_owned, owned_subtree};
-use crate::app_reach::{reach_of, Reach};
+use crate::app_reach::{reach_of, Reach, Secure};
 use crate::app_seal::seal_secure_fields;
 use crate::app_secure::secure_widgets;
 use crate::focus::collect_focus_order;
@@ -86,8 +86,12 @@ fn settle(
     let Some(secure_widgets) = secure else {
         return Err(done.records);
     };
+    let secure = Secure {
+        ids: &secure_widgets,
+        nodes: &secure_nodes,
+    };
     let record = BuildRecord {
-        reach: reach_of(&done.records, &done.nodes, &secure_widgets),
+        reach: reach_of(&done.records, &done.nodes, secure),
         secure_widgets,
         publications: done.publications,
         records: done.records,

@@ -65,7 +65,8 @@ pub trait Widget {
     /// A widget that publishes a
     /// [`Role::SecureTextField`](crate::access::Role::SecureTextField) node, or a node the seal
     /// removes, is secure for that publish, whatever id it gives the node. A widget that declares
-    /// such a node as a focus stop is secure too, because the keys for the stop go to it. No
+    /// such a node as a focus stop is secure too, because the keys for the stop go to it. So is a
+    /// widget placed under such a node. No
     /// `node_mut` call turns a node added as a secure field plain, or drops an `owns` entry a node
     /// had before. Each node needs its own id. A build that gives one id to two nodes locks the
     /// window until a build doesn't, as [`crate::App::is_locked`] describes. A container may catch

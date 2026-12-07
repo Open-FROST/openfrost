@@ -1,7 +1,7 @@
 //! This module defines [`Records`], what one build knows of each widget it placed: the nodes the
 //! widget published, the node it was placed under, and the focus stops it declared.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access_id::{NodeId, NodeIdMap};
 
@@ -132,6 +132,17 @@ impl Records {
     /// `declares` reports whether keys for the stop `live` go to the widget `index` names.
     pub(crate) fn declares(&self, index: usize, live: NodeId) -> bool {
         self.declarer.get(&live) == Some(&index)
+    }
+
+    /// `touches` reports whether the widget `index` names published one of `nodes`, declares a
+    /// focus stop on one, or was placed under one.
+    pub(crate) fn touches(&self, index: usize, nodes: &BTreeSet<NodeId>) -> bool {
+        let Some(record) = self.get(index) else {
+            return false;
+        };
+        let hit = |id: &NodeId| nodes.contains(id);
+        let anchored = record.anchor.as_ref().is_some_and(hit);
+        record.own.iter().any(hit) || record.stops.iter().any(hit) || anchored
     }
 
     /// `kid` names the record of the child of `parent` whose raw id is `raw`.

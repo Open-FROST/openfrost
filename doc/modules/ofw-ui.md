@@ -111,17 +111,19 @@ and draw nothing.
   field still takes keys. `Escape` always runs deepest-first, so inner overlays close before outer
   dialogs. A widget therefore consumes `Escape` only to close an overlay it owns or while it holds
   focus.
-- While a node carries `States::MODAL`, keys reach only the widgets inside the modal. A widget is
-  inside when its top node lies in the modal and the modal doesn't hide it. A widget without a
-  published top node is inside when the widget above it is. `app_reach.rs` decides this once for
-  each publish, from the build's records. No ancestor gets a key the modal declines, `Escape`
-  included. Pointer events, through `EventCx::dispatch_child` or a capture, also pass through the
-  ancestors that route to the modal, but never reach a background sibling. **Limits until Task
-  7b** names the trees where this rule lets input through.
+- While a node carries `States::MODAL`, keys reach only the widgets inside the modal. A widget's
+  region is that of the nodes it published. A widget is inside when all its published nodes lie
+  in the modal, and the modal hides none of them. A widget that published no node, or whose nodes
+  the seal removed, takes the region of its anchor, the node it was placed under. A sealed
+  anchor, or none, is outside. A widget with nodes both inside and outside the modal routes
+  pointer events but takes no keys. `app_reach.rs` decides this once for each publish, from the
+  build's records. No ancestor gets a key the modal declines, `Escape` included. Pointer events,
+  through `EventCx::dispatch_child` or a capture, also pass through the ancestors that route to
+  the modal, but never reach a background sibling.
 - The widget that owns a modal publishes the modal node and handles `Escape` itself. The modal's
-  ancestors stay in the accessibility tree without their actions. Until Task 7b, publish a modal
-  node from a widget whose subtree holds only the modal's content, never from a host that also
-  holds the background pane, as **Limits until Task 7b** explains.
+  ancestors stay in the accessibility tree without their actions. A host may publish the modal
+  node and hold a background pane beside it. A widget in the pane sits outside the modal, with or
+  without a node of its own.
 - A widget that queues work through `take_effects`, `take_a11y_events` or `take_focus_request`
   stays reachable through `children_mut` until `App` drains its queues. A closed dialog that
   queues the focus return to its opener therefore stays among its host's children.
@@ -260,13 +262,8 @@ node when the build ends. `access_reach.rs` plans the seal.
   node. A widget without one gets the window origin, so it doesn't place a menu it opens from a
   key.
 - **Limits until Task 7b.** Task 7b redesigns how widgets own nodes. `App` matches each node to
-  the widget that published it, or that declares it as a focus stop. Two kinds of tree still defeat
-  the rules above, and Task 7b owns each of them.
-  - A modal host that also holds the background. Such a host publishes the modal node and builds a
-    background pane beside it. A widget in the pane that publishes no node sits inside the modal
-    through its host. It takes keys and clicks behind the modal. Until Task 7b lands, an author
-    follows one rule: publish a modal node from a widget whose subtree holds only the modal's
-    content. Never publish it from a host that also holds the background pane.
+  the widget that published it, or that declares it as a focus stop. One kind of tree still
+  defeats the rules above, and Task 7b owns it.
   - A keyless id retired twice. Its alias retires with the second hide, so the first id and that
     alias each move onto a new alias. A widget that caches the first id and one that holds the
     alias then match two different nodes, and nothing locks.
@@ -289,7 +286,8 @@ node when the build ends. `access_reach.rs` plans the seal.
   update when a `SecureTextField` held focus at the start or the end. It drops the write too when a
   widget on the emitter chain was secure before the event or is secure after it. Every dispatch path
   tags an effect with the raw ids of the widgets from the root to the emitter. A widget is secure in
-  a publish when it published a secure or sealed node, or declares a focus stop that is one. Each
+  a publish when it published a secure or sealed node, declares a focus stop that is one, or was
+  placed under one. Each
   publish records each secure widget's raw id and live id, so no id hides an emitter, not even one
   retired during the same update. A locked publish counts every widget as secure.
 - **Placement.** The toolkit builds the nodes of every widget in the tree once, through that
@@ -328,8 +326,9 @@ node when the build ends. `access_reach.rs` plans the seal.
   live id. A widget rebuilt on a secure node's id, or on the key's live id, therefore stays secure.
   A widget whose focus stop is a secure or sealed node is secure too, with its raw id and live id,
   even when a child published that node. Keys for a stop go to the widget that declares it, so
-  that widget holds what the user types there. This rule only adds ids. No id a widget picks, and
-  no focus stop it names, hides the widget that built a secure field.
+  that widget holds what the user types there. A widget placed under a secure or sealed node is
+  secure too. This rule only adds ids. No id a widget picks, and no focus stop it names, hides the
+  widget that built a secure field.
 - **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus
   each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
   nodes and on nodes outside an open modal, blocks
@@ -495,14 +494,18 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   except `Destroyed`, and every published tree validates, through aliasing, nested modals, table
   growth, clips and widget-claimed events. `tests/access_actions.rs` and `tests/access_secure.rs`
   cover rejected actions and secure fields.
-- `tests/modal_input.rs`, `tests/modal_attribution.rs`, `tests/focus_ring.rs`,
-  `tests/layout_snap.rs` and `tests/app_sync.rs` cover modal input isolation, focus rings and flex
-  edges at 1.5x, and the effects and layout of rebuilt trees. The widget right above a modal gets
-  no key the modal declines. Two widgets whose ids resolve to one live id
+- `tests/modal_input.rs`, `tests/modal_attribution.rs`, `tests/modal_regions.rs`,
+  `tests/focus_ring.rs`, `tests/layout_snap.rs` and `tests/app_sync.rs` cover modal input isolation,
+  focus rings and flex edges at 1.5x, and the effects and layout of rebuilt trees. The widget right
+  above a modal gets no key the modal declines. A background pane beside a modal gets no input,
+  with or without a node. A widget with nodes both inside and outside a modal gets clicks but no
+  keys. Two widgets whose ids resolve to one live id
   lock the window, also when the build gives their key that id. Widgets on two keys don't. Unit
-  tests in `viewport.rs`, `access_id_tests.rs`, `access_reach_tests.rs` and
-  `access_record_tests.rs` cover viewport clamping, the key-centric id map, how often the seal
-  indexes a build, and the records a build keeps. A container that answers its child's id still
+  tests in `viewport.rs`, `access_id_tests.rs`, `access_reach_tests.rs`,
+  `access_record_tests.rs` and `app_reach_tests.rs` cover viewport clamping, the key-centric id
+  map, how often the seal indexes a build, the records a build keeps and the reach of each widget.
+  A widget without nodes takes the region of its anchor, and one placed under a sealed node is
+  secure. A container that answers its child's id still
   misses the child's nodes through `node_mut`.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
 - `tests/publisher_routing.rs` checks that keys, targeted events, actions, focus and the pointer

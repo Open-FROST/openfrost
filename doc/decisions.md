@@ -431,6 +431,11 @@ checks follow the same owner. Actions go to the node's publisher. A pointer capt
 widget that took it. A focus stop must name a node that its widget, or a widget below it,
 published. A stop on any other node locks the window.
 
+A widget's place against an open modal follows the same records. Its region is that of the nodes
+it published. A widget without nodes takes the region of its anchor. A widget with nodes both
+inside and outside the modal routes pointer events but takes no keys. A widget is secure when it
+published a secure field or a sealed node, declares a stop on one, or has a sealed anchor.
+
 Widget ids stay. They name widgets for the id map, menu openers and the emitter chain of the
 clipboard guard. They never decide who owns a node. The threat model is an honest widget with a
 bug. A widget that answers its accessors differently within one frame stays out of scope.
