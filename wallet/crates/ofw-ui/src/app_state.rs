@@ -1,0 +1,149 @@
+//! This module holds the [`App`] calls that read its focus, identifiers, size and theme, and the
+//! calls that move focus or replace and update the widget tree.
+
+use super::publish::Change;
+use super::App;
+use crate::access::{A11yKey, NodeId, NodeIdMap};
+use crate::app_queues::push_redraw;
+use crate::app_secure::SecureView;
+use crate::event::{AppEffect, Cursor};
+use crate::focus::collect_focus_order;
+use crate::geometry::Size;
+use crate::theme::Theme;
+use crate::widget::Widget;
+
+impl App {
+    /// `republish` lays out the widget tree and refreshes the published snapshot without draining
+    /// widget effect queues, recovering consistent focus and node state after a caught panic.
+    ///
+    /// The panic may have dropped a cursor change before the host saw it, so `App` takes the
+    /// default cursor as current and marks the host's cursor stale. The next effects always carry
+    /// a `SetCursor`, even when the cursor did not change. It names the cursor a widget chose
+    /// during that event, or else `Cursor::Default`.
+    pub fn republish(&mut self) {
+        self.drop_live_capture();
+        self.pointer_capture = None;
+        self.held_buttons.clear();
+        self.cursor = Cursor::Default;
+        self.pending_cursor_reset = true;
+        self.host_cursor_stale = true;
+        self.layout_tree();
+        self.publish_a11y(Vec::new());
+    }
+
+    /// `secure_view` records what the published snapshot says about secure input.
+    pub(super) fn secure_view(&self) -> SecureView {
+        SecureView {
+            focus: self.snapshot.is_secure_focus(),
+            widgets: self.build.secure_widgets.clone(),
+        }
+    }
+
+    /// `is_locked` reports whether the published snapshot is locked. A build that gives one id to
+    /// two nodes, or whose seal would take the root it publishes or a modal node, is ambiguous. So
+    /// is a build after which two widgets in the tree have ids that resolve to one live id. The
+    /// snapshot of an ambiguous build holds only a window root, every clipboard write drops, and no
+    /// input reaches a widget. The next build that is not ambiguous ends the lock.
+    pub fn is_locked(&self) -> bool {
+        self.snapshot.locked
+    }
+
+    /// `focus` returns the currently focused [`NodeId`], if any.
+    pub fn focus(&self) -> Option<NodeId> {
+        self.focus.current()
+    }
+
+    /// `focus_changes` counts focus changes. The count grows each time focus moves or clears, each
+    /// time a published snapshot turns the focused node secure or plain, and each time the window
+    /// locks or unlocks.
+    pub fn focus_changes(&self) -> u64 {
+        self.focus.changes()
+    }
+
+    /// `set_focus` moves focus to `target` when valid, returning whether focus changed together
+    /// with any effects produced by the focus change.
+    #[must_use = "the platform applies any effects produced by the focus change"]
+    pub fn set_focus(&mut self, target: Option<NodeId>) -> (bool, Vec<AppEffect>) {
+        let prev_focus = self.focus.current();
+        let resolved = target.map(|id| self.id_map.resolve_live(id));
+        let order = collect_focus_order(self.root.as_ref(), Some(&self.snapshot), &self.id_map);
+        let changed = self.focus.set(resolved, &order);
+        let mut effects = Vec::new();
+        if changed {
+            let _ = self.publish(Change {
+                prev_focus: Some(prev_focus),
+                ..Change::default()
+            });
+            self.flush_cursor_reset(&mut effects);
+            push_redraw(&mut effects);
+        }
+        (changed, effects)
+    }
+
+    /// `release_destroyed_a11y` notifies the identifier map that the bridge released `ids`. A
+    /// destroyed id stays reserved until this call, so the bridge acknowledges each `Destroyed`
+    /// event, even one whose element it never created.
+    pub fn release_destroyed_a11y(&mut self, ids: &[NodeId]) {
+        for &id in ids {
+            self.id_map.release(id);
+        }
+    }
+
+    /// `id_for_key` returns the persistent [`NodeId`] mapped to `key` in this application's map.
+    pub fn id_for_key(&mut self, key: A11yKey) -> NodeId {
+        self.id_map.id_for_key(key)
+    }
+
+    /// `id_map` returns a shared reference to the persistent [`NodeIdMap`].
+    pub fn id_map(&self) -> &NodeIdMap {
+        &self.id_map
+    }
+
+    /// `size` returns the current logical viewport size.
+    pub fn size(&self) -> Size {
+        self.size
+    }
+
+    /// `scale` returns the current display scale factor.
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// `theme` returns the active [`Theme`].
+    pub fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
+    /// `set_theme` replaces the active [`Theme`] and re-lays out the widget tree.
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
+        self.layout_tree();
+        self.publish_a11y(Vec::new());
+    }
+
+    /// `root` returns a shared reference to the root widget.
+    pub fn root(&self) -> &dyn Widget {
+        self.root.as_ref()
+    }
+
+    /// `set_root` replaces the root widget, reserves identifiers, lays out and publishes a
+    /// snapshot. It returns the effects the new tree queued, which the platform applies.
+    #[must_use = "the platform applies the effects the new tree queued"]
+    pub fn set_root(&mut self, root: Box<dyn Widget>) -> Vec<AppEffect> {
+        self.root = root;
+        // The capturing widget left with the old tree, even if a new widget reuses its id.
+        self.drop_live_capture();
+        self.sync_tree()
+    }
+
+    /// `update_root` mutates the root widget with access to the identifier map, then lays out and
+    /// publishes. It returns the effects the tree queued, which the platform applies.
+    #[must_use = "the platform applies the effects the tree queued"]
+    pub fn update_root(
+        &mut self,
+        f: impl FnOnce(&mut dyn Widget, &mut NodeIdMap),
+    ) -> Vec<AppEffect> {
+        f(self.root.as_mut(), &mut self.id_map);
+        self.sync_tree()
+    }
+}

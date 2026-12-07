@@ -78,6 +78,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-font` | It reads the bundled TrueType font, draws glyphs and lays out text. |
 | `ofw-ui` | It is the headless retained-mode core of the GUI toolkit, above `ofw-raster` and `ofw-font`. |
 | `ofw-qr` | It encodes and decodes UR codes with fountain parts, encodes QR codes and reads QR codes from grayscale camera frames. |
+| `ofw-mac` | It runs `ofw-ui` inside a native macOS AppKit window with CoreGraphics blitting, IME, menus and clipboard. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
   so each byte string has one text. `encode_into` writes base64 into a caller's writer and passes
@@ -94,10 +95,10 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   and the body, chunk framing included. It keeps Basic auth credentials in a `Secret` apart from
   plain headers and puts those credentials last in the request head. It builds the head in a
   fixed-capacity `Secret` and wipes that buffer before writing the body or reading the response.
-- **OS.** `ofw-os` is the one wallet crate that may use `unsafe` code. It reads random bytes
-  through `getentropy(2)` on macOS and Linux, and provides the volatile wipe on every target with
-  the standard library. On other targets it provides only `wipe`, so an app's own entropy path
-  stays its one source of randomness.
+- **OS.** `ofw-os` and `ofw-mac` are the two wallet crates that may use `unsafe` code. `ofw-os`
+  reads random bytes through `getentropy(2)` on macOS and Linux, and provides the volatile wipe on
+  every target with the standard library. On other targets it provides only `wipe`, so an app's
+  own entropy path stays its one source of randomness.
 - **Secrets.** `ofw-secret` builds on `ofw-os::wipe` with no unsafe code. Its `Secret` is a
   fixed-capacity byte buffer that never reallocates, prints `Secret(..)` under `Debug` and wipes its
   memory on clear and drop.
@@ -121,13 +122,17 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   `ofw-raster` to draw and reads QR codes from borrowed grayscale camera frames within fixed caps.
   It takes SHA-256 from RustCrypto's `sha2` for the deterministic fountain part chooser and forbids
   unsafe code.
+- **macOS.** `ofw-mac` declares the Objective-C runtime and macOS frameworks by hand. It blits the
+  `Canvas` through CoreGraphics, translates pointer and keyboard events, implements
+  `NSTextInputClient` for IME, builds `NSMenu` menus and reaches `NSPasteboard`.
 
 `wallet/supply-chain/` records an audit, a trusted publisher or an exemption for each vendored
 crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-font.md) and
 [modules/ofw-ui.md](modules/ofw-ui.md) describe the font crate and the UI core.
 [modules/ofw-http.md](modules/ofw-http.md), [modules/ofw-qr.md](modules/ofw-qr.md) and
 [modules/ofw-secret.md](modules/ofw-secret.md) describe the HTTP client, the QR and UR crate and
-the secret buffer.
+the secret buffer. [modules/ofw-mac.md](modules/ofw-mac.md)
+describes the macOS platform layer.
 
 The wallet's fuzz targets live in a separate workspace in `wallet-tools/fuzz/`. That workspace
 keeps `libfuzzer-sys` in its own `Cargo.lock`, so fuzz dependencies never enter

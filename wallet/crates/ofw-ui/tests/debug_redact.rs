@@ -2,8 +2,8 @@
 //! keys, accessibility actions, values and events, and the effects that go back to the platform.
 
 use ofw_ui::{
-    A11yAction, A11yEvent, A11yValue, AppEffect, Cursor, Event, Key, Mods, MouseButton, NodeId,
-    Point,
+    A11yAction, A11yEvent, A11yValue, Announcement, AppEffect, Cursor, Event, Key, Mods,
+    MouseButton, NodeId, Point,
 };
 
 const SECRET: &str = "hunter2";
@@ -15,11 +15,20 @@ fn text_events_print_no_text() {
         text: SECRET.into(),
         caret: SECRET.len(),
     };
+    let replace = Event::ImeReplace {
+        range: (0, 3),
+        text: SECRET.into(),
+    };
     assert_eq!(format!("{:?}", Event::Text(SECRET.into())), "Text(..)");
+    assert_eq!(format!("{:?}", Event::Paste(SECRET.into())), "Paste(..)");
     assert_eq!(format!("{preedit:?}"), "ImePreedit { .. }");
     assert_eq!(
         format!("{:?}", Event::ImeCommit(SECRET.into())),
         "ImeCommit(..)"
+    );
+    assert_eq!(
+        format!("{replace:?}"),
+        "ImeReplace { range: (0, 3), text: .. }"
     );
     assert!(!format!("{preedit:#?}").contains(SECRET));
 }
@@ -63,6 +72,7 @@ fn events_actions_and_values_without_text_print_their_fields() {
         "ScrollToRow(5000)"
     );
     assert_eq!(format!("{:?}", A11yAction::Press), "Press");
+    assert_eq!(format!("{:?}", Event::MenuCommand(6)), "MenuCommand(6)");
     let amount = A11yValue::int(1_000, "1,000 sats");
     assert_eq!(
         format!("{amount:?}"),
@@ -71,13 +81,22 @@ fn events_actions_and_values_without_text_print_their_fields() {
 }
 
 #[test]
-fn typed_keys_text_events_and_clipboard_effects_print_no_text() {
-    let id = NodeId::next();
+fn typed_keys_and_clipboard_effects_print_no_text() {
     let key = Event::Key {
         key: Key::Char('h'),
         mods: Mods::NONE,
         down: true,
     };
+    assert_eq!(format!("{:?}", Key::Char('h')), "Char(..)");
+    let typed = format!("Key {{ key: Char(..), mods: {MODS}, down: true }}");
+    assert_eq!(format!("{key:?}"), typed);
+    let copied = AppEffect::Clipboard(SECRET.into());
+    assert_eq!(format!("{copied:?}"), "Clipboard(..)");
+}
+
+#[test]
+fn a11y_text_and_composition_events_print_no_text() {
+    let id = NodeId::next();
     let changed = A11yEvent::TextChanged {
         id,
         range: (0, 0),
@@ -92,17 +111,12 @@ fn typed_keys_text_events_and_clipboard_effects_print_no_text() {
         id,
         text: SECRET.into(),
     };
-    assert_eq!(format!("{:?}", Key::Char('h')), "Char(..)");
-    let typed = format!("Key {{ key: Char(..), mods: {MODS}, down: true }}");
-    assert_eq!(format!("{key:?}"), typed);
     let changed_form = format!("TextChanged {{ id: {id:?}, range: (0, 0), inserted: .. }}");
     assert_eq!(format!("{changed:?}"), changed_form);
     let updated_form = format!("CompositionUpdated {{ id: {id:?}, range: (0, 7), text: .. }}");
     assert_eq!(format!("{updated:?}"), updated_form);
     let committed_form = format!("CompositionCommitted {{ id: {id:?}, text: .. }}");
     assert_eq!(format!("{committed:?}"), committed_form);
-    let copied = AppEffect::Clipboard(SECRET.into());
-    assert_eq!(format!("{copied:?}"), "Clipboard(..)");
 }
 
 #[test]
@@ -120,4 +134,20 @@ fn keys_events_and_effects_without_text_print_their_fields() {
     assert_eq!(format!("{:?}", AppEffect::Redraw), "Redraw");
     let cursor = AppEffect::SetCursor(Cursor::Text);
     assert_eq!(format!("{cursor:?}"), "SetCursor(Text)");
+}
+
+#[test]
+fn announcement_debug_prints_length_and_priority_without_text() {
+    let ann = Announcement::polite(SECRET);
+    let expected = format!(
+        "Announcement {{ text_len: {}, priority: Polite }}",
+        SECRET.len()
+    );
+    assert_eq!(format!("{ann:?}"), expected);
+    assert!(!format!("{ann:#?}").contains(SECRET));
+
+    let fx = AppEffect::Announce(ann.clone());
+    assert_eq!(format!("{fx:?}"), format!("Announce({expected})"));
+    let ev = A11yEvent::Announcement(ann);
+    assert_eq!(format!("{ev:?}"), format!("Announcement({expected})"));
 }

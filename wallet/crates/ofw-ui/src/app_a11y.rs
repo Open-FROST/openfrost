@@ -1,47 +1,125 @@
-//! This module normalizes accessibility snapshots, enforces modal isolation and checks action
-//! eligibility for [`crate::App`].
+//! This module builds and normalizes accessibility snapshots and enforces modal isolation for
+//! [`crate::App`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::access::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, NodeId, NodeIdMap, Role, States,
-};
-use crate::access_relations::{ancestors, eligible_active, is_descendant_or_owned, owned_subtree};
-use crate::app_secure::seal_secure_fields;
-use crate::focus::modal_scope;
+use crate::access::{A11yBuilder, A11yNode, A11ySnapshot, NodeId, NodeIdMap, Role, States};
+use crate::access_builder::{FinishedBuild, Publication};
+use crate::access_reach::published_root;
+use crate::access_relations::{ancestors, is_descendant_or_owned, owned_subtree};
+use crate::app_seal::seal_secure_fields;
+use crate::app_secure::secure_widgets;
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
 
+/// `BuildRecord` is what [`crate::App`] keeps from the build of its snapshot, beside the snapshot.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct BuildRecord {
+    /// These are the ids that tie a widget to a secure field or to a node the seal removed. They
+    /// come from the builder's record of who published each node and from the focus stops each
+    /// widget declares. The record of a locked snapshot holds none, because the lock counts every
+    /// widget as secure.
+    pub(crate) secure_widgets: BTreeSet<NodeId>,
+    /// This list records which widget published each node of the snapshot. `action_target` reads
+    /// it. The record of a locked snapshot holds none.
+    pub(crate) publications: Vec<Publication>,
+}
+
+impl BuildRecord {
+    /// `action_target` gives the id by which the widget tree knows the node `live`. That is the
+    /// publisher's own id when it resolves to `live`, and else the id the publisher gave the node.
+    pub(crate) fn action_target(&self, live: NodeId, id_map: &NodeIdMap) -> NodeId {
+        match self.publications.iter().find(|p| p.live == live) {
+            Some(p) if id_map.resolve_live(p.widget) == live => p.widget,
+            Some(p) => p.given,
+            None => live,
+        }
+    }
+}
+
+/// `build_raw_snapshot` builds the next snapshot without focus, and the record of its build. An
+/// ambiguous build gives a locked snapshot. So does a widget tree in which two widgets have ids
+/// that resolve to one live id after the build.
 pub(crate) fn build_raw_snapshot(
     root: &dyn Widget,
     id_map: &mut NodeIdMap,
     title: &str,
     size: Size,
     revision: u64,
-) -> A11ySnapshot {
-    let mut builder = A11yBuilder::new(id_map);
+) -> (A11ySnapshot, BuildRecord) {
+    let mut builder = A11yBuilder::new(id_map, root.id());
     let _ = root.build_a11y(&mut builder);
-    let mut nodes = builder.finish();
-    for node in &mut nodes {
-        node.relations.remap(|id| id_map.resolve_live(id));
+    let FinishedBuild {
+        mut nodes,
+        publications,
+        sealed,
+        ambiguous,
+    } = builder.finish();
+    if ambiguous {
+        return locked_snapshot(id_map, title, size, revision);
     }
     let root_id = ensure_window_root(&mut nodes, id_map, title, size);
-    prune_relations(&mut nodes);
-    // Sealing follows pruning, so an `owns` link to a node's own ancestor can't widen what a
-    // secure field hides.
-    seal_secure_fields(&mut nodes);
-    // Focus actions go on before isolation, so a modal's ancestors lose them with the rest.
-    expose_focus_actions(&mut nodes);
-    apply_modal_isolation(&mut nodes);
-    strip_blocked_actions(&mut nodes);
+    let secure_nodes = normalize_snapshot_nodes(&mut nodes, &sealed);
+    let Some(secure_widgets) = secure_widgets(root, &publications, id_map, &secure_nodes) else {
+        return locked_snapshot(id_map, title, size, revision);
+    };
+    let record = BuildRecord {
+        secure_widgets,
+        publications,
+    };
+    (unfocused(revision, root_id, nodes), record)
+}
+
+/// `locked_snapshot` builds the snapshot of an ambiguous build. It holds only the synthetic
+/// window root, named `title`, with no children and no actions, and it says it is locked. Its
+/// record is empty, because the lock already counts every widget as secure.
+fn locked_snapshot(
+    id_map: &mut NodeIdMap,
+    title: &str,
+    size: Size,
+    revision: u64,
+) -> (A11ySnapshot, BuildRecord) {
+    let id = id_map.window_root_id(&BTreeSet::new());
+    let snapshot = A11ySnapshot {
+        locked: true,
+        ..unfocused(revision, id, vec![window(id, title, size)])
+    };
+    (snapshot, BuildRecord::default())
+}
+
+/// `window` builds a window root under `id` that covers `size`.
+fn window(id: NodeId, title: &str, size: Size) -> A11yNode {
+    A11yNode::new(
+        id,
+        Role::Window,
+        title,
+        Rect::from_origin_size(Point::ZERO, size),
+    )
+}
+
+/// `unfocused` builds a snapshot of `nodes` under `root` without focus or events.
+fn unfocused(revision: u64, root: NodeId, nodes: Vec<A11yNode>) -> A11ySnapshot {
     A11ySnapshot {
         revision,
-        root: root_id,
+        root,
         nodes,
         focus: None,
         active_descendant: None,
         events: Vec::new(),
+        locked: false,
     }
+}
+
+fn normalize_snapshot_nodes(
+    nodes: &mut Vec<A11yNode>,
+    sealed: &BTreeSet<NodeId>,
+) -> BTreeSet<NodeId> {
+    prune_relations(nodes);
+    let secure_nodes = seal_secure_fields(nodes, sealed);
+    expose_focus_actions(nodes);
+    apply_modal_isolation(nodes);
+    strip_blocked_actions(nodes);
+    secure_nodes
 }
 
 fn ensure_window_root(
@@ -50,28 +128,18 @@ fn ensure_window_root(
     title: &str,
     size: Size,
 ) -> NodeId {
-    let top_level: Vec<NodeId> = nodes
-        .iter()
-        .filter(|node| node.parent.is_none())
-        .map(|node| node.id)
-        .collect();
-    if top_level.len() == 1
-        && nodes
-            .iter()
-            .find(|n| n.id == top_level[0])
-            .is_some_and(|n| n.role == Role::Window)
-    {
-        return top_level[0];
+    if let Some(id) = published_root(nodes) {
+        return id;
     }
+    let top: Vec<NodeId> = nodes
+        .iter()
+        .filter(|n| n.parent.is_none())
+        .map(|n| n.id)
+        .collect();
     let used: BTreeSet<NodeId> = nodes.iter().map(|node| node.id).collect();
     let win_id = id_map.window_root_id(&used);
-    let mut window = A11yNode::new(
-        win_id,
-        Role::Window,
-        title,
-        Rect::from_origin_size(Point::ZERO, size),
-    );
-    window.children = top_level;
+    let mut window = window(win_id, title, size);
+    window.children = top;
     for node in nodes.iter_mut().filter(|node| node.parent.is_none()) {
         node.parent = Some(win_id);
     }
@@ -124,19 +192,20 @@ fn apply_modal_isolation(nodes: &mut [A11yNode]) {
     };
     for node in nodes.iter_mut() {
         if above.contains(&node.id) {
-            // An ancestor stays exposed to hold the tree together, but an outer dialog's Cancel
-            // must not run while an inner modal is open.
             node.actions.clear();
         } else if !inside.contains(&node.id) {
             node.states.insert(States::INACCESSIBLE);
         }
     }
+    clear_hidden_active_descendants(nodes);
+}
+
+fn clear_hidden_active_descendants(nodes: &mut [A11yNode]) {
     let hidden: BTreeSet<NodeId> = nodes
         .iter()
         .filter(|n| n.states.contains(States::INACCESSIBLE))
         .map(|n| n.id)
         .collect();
-    // An exposed ancestor must not point a bridge at a node the modal hides.
     for node in nodes.iter_mut().filter(|n| !hidden.contains(&n.id)) {
         if node
             .relations
@@ -165,102 +234,4 @@ fn strip_blocked_actions(nodes: &mut [A11yNode]) {
             node.actions.clear();
         }
     }
-}
-
-pub(crate) fn apply_focus_to_snapshot(snapshot: &mut A11ySnapshot, focus: Option<NodeId>) {
-    for node in &mut snapshot.nodes {
-        node.states.remove(States::FOCUSED);
-    }
-    let valid_focus = focus.filter(|&id| {
-        snapshot.node(id).is_some_and(|node| {
-            node.states.contains(States::FOCUSABLE)
-                && !node.states.contains(States::DISABLED)
-                && !node.states.contains(States::INACCESSIBLE)
-        })
-    });
-    snapshot.focus = valid_focus;
-    let index: BTreeMap<NodeId, &A11yNode> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
-    snapshot.active_descendant = valid_focus.and_then(|focus_id| eligible_active(focus_id, &index));
-    if let Some(id) = valid_focus {
-        if let Some(node) = snapshot.nodes.iter_mut().find(|n| n.id == id) {
-            node.states.insert(States::FOCUSED);
-        }
-    }
-}
-
-pub(crate) fn check_a11y_gate(
-    snapshot: &A11ySnapshot,
-    id: NodeId,
-    action: &A11yAction,
-) -> Option<A11yResult> {
-    let Some(node) = snapshot.node(id) else {
-        return Some(A11yResult::Unsupported);
-    };
-    if node.states.contains(States::DISABLED) || node.states.contains(States::INACCESSIBLE) {
-        return Some(A11yResult::Rejected);
-    }
-    // A modal's ancestors stay exposed for structure, but no action may run on them, including
-    // the caret and selection moves a text node allows without listing them.
-    if modal_scope(snapshot).is_some_and(|scope| !scope.contains(&id)) {
-        return Some(A11yResult::Rejected);
-    }
-    // A secure field publishes no text, so read-only alone decides.
-    if is_text_mutation(action) && node.states.contains(States::READ_ONLY) {
-        return Some(A11yResult::Rejected);
-    }
-    if matches!(action, A11yAction::ScrollToRow(_)) && node.role != Role::Table {
-        return Some(A11yResult::Unsupported);
-    }
-    if !node.actions.supports(action) && !is_text_selection(node, action) {
-        return Some(A11yResult::Unsupported);
-    }
-    None
-}
-
-/// `is_text_selection` reports whether `action` moves the caret or the selection on a text node. A
-/// secure field counts as a text node even without published text.
-fn is_text_selection(node: &A11yNode, action: &A11yAction) -> bool {
-    (node.text.is_some() || node.role == Role::SecureTextField)
-        && matches!(
-            action,
-            A11yAction::SetCaret(_) | A11yAction::SetSelection(_, _)
-        )
-}
-
-fn is_text_mutation(action: &A11yAction) -> bool {
-    matches!(
-        action,
-        A11yAction::SetText
-            | A11yAction::InsertText { .. }
-            | A11yAction::ReplaceText { .. }
-            | A11yAction::DeleteText { .. }
-    )
-}
-
-pub(crate) fn resolve_a11y_focus_target(
-    id: NodeId,
-    result: A11yResult,
-    focus_request: Option<Option<NodeId>>,
-    next: &A11ySnapshot,
-    order: &[NodeId],
-) -> Option<Option<NodeId>> {
-    if order.contains(&id) {
-        return Some(Some(id));
-    }
-    if result != A11yResult::Handled {
-        return None;
-    }
-    if let Some(Some(target)) = focus_request {
-        if order.contains(&target) {
-            return Some(Some(target));
-        }
-    }
-    order
-        .iter()
-        .copied()
-        .find(|&anc| {
-            next.node(anc)
-                .is_some_and(|n| n.relations.active_descendant == Some(id))
-        })
-        .map(Some)
 }

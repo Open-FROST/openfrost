@@ -92,12 +92,13 @@ fn focused_keyboard_and_a11y_show_menu_use_window_origin() {
     let mut app = App::with_id_map(Box::new(col), Theme::light(), ids);
     app.resize(Size::new(200.0, 120.0), 1.0);
     app.handle(key_down(Key::Tab));
-    let expected = AppEffect::ShowMenu(
-        MenuSpec {
+    let expected = AppEffect::ShowMenu {
+        opener: Some(id),
+        spec: MenuSpec {
             items: vec![MenuEntry::Separator],
         },
-        Point::new(20.0, 20.0),
-    );
+        at: Point::new(20.0, 20.0),
+    };
     let fx = app.handle(key_down(Key::Menu));
     assert!(fx.contains(&expected));
     let (res, a11y_fx) = app.perform_a11y(id, A11yAction::ShowMenu, None);

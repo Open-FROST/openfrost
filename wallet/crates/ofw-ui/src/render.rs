@@ -3,7 +3,7 @@
 use ofw_font::{layout_line, Font, GlyphCache, REGULAR, SEMIBOLD};
 use ofw_raster::{draw_mask, fill_rect, fill_rounded_rect, stroke_rect, Canvas, Color};
 
-use crate::access::NodeId;
+use crate::access::{NodeId, NodeIdMap};
 use crate::geometry::{round_device, Point, Rect};
 use crate::theme::{FocusRingStyle, TextStyle, Theme};
 use crate::widget::Widget;
@@ -52,7 +52,7 @@ pub struct PaintCx<'a> {
     scale: f32,
     origin: Point,
     focused: Option<NodeId>,
-    focused_raw: Option<NodeId>,
+    id_map: &'a NodeIdMap,
     focus_ring: Option<(Rect, FocusRingStyle)>,
 }
 
@@ -64,7 +64,7 @@ impl<'a> PaintCx<'a> {
         glyphs: &'a mut GlyphCache,
         scale: f32,
         focused: Option<NodeId>,
-        focused_raw: Option<NodeId>,
+        id_map: &'a NodeIdMap,
     ) -> PaintCx<'a> {
         PaintCx {
             canvas,
@@ -74,7 +74,7 @@ impl<'a> PaintCx<'a> {
             scale,
             origin: Point::ZERO,
             focused,
-            focused_raw,
+            id_map,
             focus_ring: None,
         }
     }
@@ -99,9 +99,10 @@ impl<'a> PaintCx<'a> {
         self.origin
     }
 
-    /// `is_focused` reports whether `id` holds keyboard focus.
+    /// `is_focused` reports whether `id` holds keyboard focus. Any id of the focused node's key
+    /// counts, because it resolves to the node's live id.
     pub fn is_focused(&self, id: NodeId) -> bool {
-        self.focused == Some(id) || self.focused_raw == Some(id)
+        self.focused == Some(self.id_map.resolve_live(id))
     }
 
     /// `fill_rect` fills a rectangle in local logical coordinates.

@@ -7,6 +7,7 @@ use crate::access_validate::validate_snapshot;
 use crate::geometry::Rect;
 
 pub use crate::access_action::{A11yAction, A11yResult, Actions, CustomAction};
+pub use crate::access_builder::A11yBuilder;
 pub use crate::access_id::{A11yKey, NodeId, NodeIdMap};
 pub use crate::access_meta::{
     sanitize_live_arg, Announcement, LiveRegion, LiveRelevant, Politeness, Priority, SetInfo,
@@ -15,7 +16,7 @@ pub use crate::access_meta::{
 pub use crate::access_role::{A11yValue, Role};
 pub use crate::access_state::States;
 pub use crate::access_text::{Relations, TextAttributeRun, TextInfo};
-pub use crate::access_tree::{A11yBuilder, A11yError, A11yEvent};
+pub use crate::access_tree::{A11yError, A11yEvent};
 
 /// `A11yNode` is one semantic node inside an [`A11ySnapshot`].
 #[derive(Clone, Debug, PartialEq)]
@@ -93,12 +94,24 @@ pub struct A11ySnapshot {
     pub active_descendant: Option<NodeId>,
     /// This list holds pending accessibility events emitted by this revision.
     pub events: Vec<A11yEvent>,
+    /// This flag tells that the build behind this snapshot was ambiguous, so [`crate::App`] locked
+    /// the window. The snapshot then holds only the window root. A platform host treats a locked
+    /// snapshot like secure focus, so keys skip the input method while the lock lasts.
+    pub locked: bool,
 }
 
 impl A11ySnapshot {
     /// `node` looks up a node in the snapshot by its [`NodeId`].
     pub fn node(&self, id: NodeId) -> Option<&A11yNode> {
         self.nodes.iter().find(|node| node.id == id)
+    }
+
+    /// `is_secure_focus` reports whether keys need secure handling: the focused node is a
+    /// [`Role::SecureTextField`], or the snapshot is locked. [`crate::App`] counts each change of
+    /// this answer as a focus change, and a platform host keeps secure input on while it holds.
+    pub fn is_secure_focus(&self) -> bool {
+        let focused = self.focus.and_then(|id| self.node(id));
+        self.locked || focused.is_some_and(|node| node.role == Role::SecureTextField)
     }
 
     /// `validate` checks structural tree invariants, relations, actions, focus and ranges.

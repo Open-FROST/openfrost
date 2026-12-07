@@ -1,0 +1,13 @@
+[package]
+name = "ofw-mac"
+description = "Runs OpenFROST Wallet in a native macOS AppKit window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ofw-ui = { path = "../ofw-ui" }
+
+[dev-dependencies]
+ofw-raster = { path = "../ofw-raster" }

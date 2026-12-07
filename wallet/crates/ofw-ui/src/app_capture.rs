@@ -4,9 +4,10 @@
 use super::App;
 use crate::access::NodeId;
 use crate::app_dispatch::{holds_widget, track_held_buttons};
+use crate::app_secure::TaggedEffect;
 use crate::event::{AppEffect, Cursor, Event};
 use crate::focus::modal_reach;
-use crate::widget::EventOutcome;
+use crate::widget::{EventOutcome, PointerCapture};
 
 impl App {
     pub(super) fn apply_post_event(&mut self, ev: &Event, out: &EventOutcome) {
@@ -40,9 +41,9 @@ impl App {
 
     /// `settle_capture` stops a capture's delivery once its widget left the tree.
     pub(super) fn settle_capture(&mut self) {
-        let missing = self
-            .pointer_capture
-            .is_some_and(|c| c.live && !holds_widget(self.root.as_ref(), c.target));
+        let live = |c: &PointerCapture| self.id_map.resolve_live(c.target);
+        let held = |c: &PointerCapture| holds_widget(self.root.as_ref(), live(c), &self.id_map);
+        let missing = self.pointer_capture.is_some_and(|c| c.live && !held(&c));
         if missing {
             self.drop_live_capture();
         }
@@ -59,6 +60,9 @@ impl App {
         }
     }
 
+    /// `sync_capture_state` drops a live capture after a publish that locks the window, removes
+    /// the capture's widget or puts it behind an open modal. It also drops a capture when focus
+    /// moved away from the focus the capture started with.
     pub(super) fn sync_capture_state(&mut self, started_capture: bool, prev_focus: Option<NodeId>) {
         let Some(capture) = self.pointer_capture.filter(|c| c.live) else {
             return;
@@ -66,7 +70,8 @@ impl App {
         let live_target = self.id_map.resolve_live(capture.target);
         let blocked = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map)
             .is_some_and(|reach| !reach.routes_pointer(live_target));
-        if blocked || !holds_widget(self.root.as_ref(), capture.target) {
+        let held = holds_widget(self.root.as_ref(), live_target, &self.id_map);
+        if self.is_locked() || blocked || !held {
             self.drop_live_capture();
             return;
         }
@@ -82,9 +87,12 @@ impl App {
         }
     }
 
-    pub(super) fn take_widget_cursor(&mut self, effects: &mut Vec<AppEffect>) -> Option<Cursor> {
+    /// `take_widget_cursor` takes the cursor a widget chose during the event out of `effects`. The
+    /// widget's choice is newer than a reset pending from before the event, so that reset drops.
+    /// A reset raised later in the event, such as a capture that ends, still wins over the choice.
+    pub(super) fn take_widget_cursor(&mut self, effects: &mut Vec<TaggedEffect>) -> Option<Cursor> {
         let mut chosen = None;
-        effects.retain(|fx| match *fx {
+        effects.retain(|fx| match fx.effect {
             AppEffect::SetCursor(cursor) => {
                 chosen = Some(cursor);
                 false
@@ -98,6 +106,11 @@ impl App {
         chosen
     }
 
+    /// `resolve_event_cursor` pushes the cursor the event leaves when it differs from the cursor
+    /// the host shows. A reset pending at the end of the event goes to the default cursor, whatever
+    /// a widget chose. A move outside a live capture on which no widget chose a cursor also goes to
+    /// the default cursor. After `republish`, the host may show another cursor, so the cursor
+    /// reaches the host even when it did not change.
     pub(super) fn resolve_event_cursor(
         &mut self,
         ev: &Event,
@@ -105,20 +118,21 @@ impl App {
         widget_cursor: Option<Cursor>,
         effects: &mut Vec<AppEffect>,
     ) {
-        let reset = std::mem::take(&mut self.pending_cursor_reset)
-            || (matches!(ev, Event::MouseMove { .. })
-                && widget_cursor.is_none()
-                && !self.has_live_capture());
-        if reset {
+        let flush = std::mem::take(&mut self.pending_cursor_reset);
+        let stale = std::mem::take(&mut self.host_cursor_stale);
+        let hover_left = matches!(ev, Event::MouseMove { .. })
+            && widget_cursor.is_none()
+            && !self.has_live_capture();
+        if flush || hover_left {
             self.cursor = Cursor::Default;
         }
-        if self.cursor != prev_cursor {
+        if self.cursor != prev_cursor || stale {
             effects.push(AppEffect::SetCursor(self.cursor));
         }
     }
 
-    pub(super) fn note_cursor_effects(&mut self, effects: &[AppEffect]) {
-        if let Some(cursor) = effects.iter().rev().find_map(|fx| match *fx {
+    pub(super) fn note_cursor_effects(&mut self, effects: &[TaggedEffect]) {
+        if let Some(cursor) = effects.iter().rev().find_map(|fx| match fx.effect {
             AppEffect::SetCursor(c) => Some(c),
             _ => None,
         }) {
@@ -127,12 +141,21 @@ impl App {
         }
     }
 
+    /// `flush_cursor_reset` ends a path outside an event. It pushes a pending reset to the default
+    /// cursor. Once these effects carry a `SetCursor`, either a widget's or the reset, the host's
+    /// cursor is no longer stale.
     pub(super) fn flush_cursor_reset(&mut self, effects: &mut Vec<AppEffect>) {
         if std::mem::take(&mut self.pending_cursor_reset) {
             self.cursor = Cursor::Default;
             if effects.last() != Some(&AppEffect::SetCursor(Cursor::Default)) {
                 effects.push(AppEffect::SetCursor(Cursor::Default));
             }
+        }
+        if effects
+            .iter()
+            .any(|fx| matches!(fx, AppEffect::SetCursor(_)))
+        {
+            self.host_cursor_stale = false;
         }
     }
 }

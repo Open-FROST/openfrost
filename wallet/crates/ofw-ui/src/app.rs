@@ -5,23 +5,27 @@
 mod capture;
 #[path = "app_publish.rs"]
 mod publish;
+#[path = "app_state.rs"]
+mod state;
 
 use ofw_font::GlyphCache;
 use ofw_raster::Canvas;
 
-use self::publish::{initial_focus_and_snapshot, Change};
+use self::publish::initial_focus_and_snapshot;
 use crate::access::{
-    A11yAction, A11yEvent, A11yKey, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
+    A11yAction, A11yEvent, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
 };
-use crate::app_a11y::check_a11y_gate;
-use crate::app_dispatch::{push_redraw, route_event};
-use crate::event::{AppEffect, Cursor, Event, MouseButton};
-use crate::focus::{collect_focus_order, modal_reach, paint_focus_ring, FocusManager};
+use crate::app_a11y::BuildRecord;
+use crate::app_a11y_gate::{can_deliver_to, check_a11y_gate};
+use crate::app_dispatch::route_event;
+use crate::app_keyboard::dispatch_targeted;
+use crate::event::{AppEffect, Cursor, Event, Handled, MouseButton};
+use crate::focus::{modal_reach, paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
 use crate::render::{Fonts, PaintCx};
 use crate::theme::{FocusRingStyle, Theme};
 use crate::viewport::{allocate_canvas, clamp_viewport, sanitize_scale, DEFAULT_SCALE};
-use crate::widget::{EventCx, PointerCapture, Widget};
+use crate::widget::{EventCx, EventOutcome, PointerCapture, Widget};
 
 const DEFAULT_WIDTH: f32 = 900.0;
 const DEFAULT_HEIGHT: f32 = 600.0;
@@ -42,10 +46,17 @@ pub struct App {
     focus: FocusManager,
     id_map: NodeIdMap,
     snapshot: A11ySnapshot,
+    /// This record holds the secure widgets and the publications of the build of `snapshot`. It
+    /// goes with `snapshot`, so the clipboard guard, the keyboard gate and accessibility actions
+    /// read the same publish.
+    build: BuildRecord,
     pointer_capture: Option<PointerCapture>,
     held_buttons: Vec<MouseButton>,
     cursor: Cursor,
     pending_cursor_reset: bool,
+    /// This flag tells that the host may show another cursor than `cursor`. Only `republish`
+    /// sets it, and the next `SetCursor` that reaches the host clears it.
+    host_cursor_stale: bool,
 }
 
 impl App {
@@ -60,7 +71,7 @@ impl App {
     pub fn with_id_map(mut root: Box<dyn Widget>, theme: Theme, mut id_map: NodeIdMap) -> App {
         let size = Size::new(DEFAULT_WIDTH, DEFAULT_HEIGHT);
         let fonts = Fonts::bundled();
-        let (focus, snapshot) =
+        let (focus, snapshot, build) =
             initial_focus_and_snapshot(root.as_mut(), &theme, &fonts, &mut id_map, size);
         App {
             root,
@@ -74,10 +85,12 @@ impl App {
             focus,
             id_map,
             snapshot,
+            build,
             pointer_capture: None,
             held_buttons: Vec::new(),
             cursor: Cursor::Default,
             pending_cursor_reset: false,
+            host_cursor_stale: false,
         }
     }
 
@@ -105,38 +118,76 @@ impl App {
 
     /// `handle` routes one input event through focus and widgets, returning platform effects.
     pub fn handle(&mut self, ev: Event) -> Vec<AppEffect> {
+        self.handle_event(ev).1
+    }
+
+    /// `handle_event` routes one input event and reports whether a widget consumed that event.
+    pub fn handle_event(&mut self, ev: Event) -> (Handled, Vec<AppEffect>) {
         let prev_focus = self.focus.current();
-        let focused_live = prev_focus;
-        let focused_raw = focused_live.map(|id| self.id_map.raw_widget_id(id));
+        let (handled, out) = self.dispatch_input(&ev);
+        (handled, self.finish_handle_event(&ev, out, prev_focus))
+    }
+
+    /// `deliver_to` sends `ev` only to `id`'s widget when `id` is present, enabled, accessible
+    /// and inside any open modal. It refuses while the window is locked.
+    pub fn deliver_to(&mut self, id: NodeId, ev: Event) -> (Handled, Vec<AppEffect>) {
+        if self.is_locked() || !can_deliver_to(&self.snapshot, id) {
+            return (Handled::No, Vec::new());
+        }
+        let prev_focus = self.focus.current();
+        let (handled, out) = self.dispatch_targeted_input(id, &ev);
+        (handled, self.finish_handle_event(&ev, out, prev_focus))
+    }
+
+    fn dispatch_targeted_input(&mut self, id: NodeId, ev: &Event) -> (Handled, EventOutcome) {
         let active_capture = self.pointer_capture.filter(|c| c.live).map(|c| c.target);
         let modal = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map);
         let mut cx = EventCx::new(
             &self.theme,
             &self.fonts,
             &mut self.id_map,
-            focused_live,
-            focused_raw,
+            self.focus.current(),
             active_capture,
             modal,
+            &self.build.secure_widgets,
         );
-        route_event(
+        let handled = dispatch_targeted(self.root.as_mut(), id, &self.snapshot, &mut cx, ev)
+            .unwrap_or(Handled::No);
+        (handled, cx.into_outcome())
+    }
+
+    /// `dispatch_input` routes `ev` to the widgets. While the window is locked, no event reaches a
+    /// widget. The app still handles a window event itself after this call.
+    fn dispatch_input(&mut self, ev: &Event) -> (Handled, EventOutcome) {
+        if self.is_locked() {
+            return (Handled::No, EventOutcome::default());
+        }
+        let active_capture = self.pointer_capture.filter(|c| c.live).map(|c| c.target);
+        let modal = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map);
+        let mut cx = EventCx::new(
+            &self.theme,
+            &self.fonts,
+            &mut self.id_map,
+            self.focus.current(),
+            active_capture,
+            modal,
+            &self.build.secure_widgets,
+        );
+        let handled = route_event(
             self.root.as_mut(),
             &mut self.focus,
             &self.snapshot,
             self.pointer_capture,
             &mut cx,
-            &ev,
+            ev,
         );
-        let mut out = cx.into_outcome();
-        self.finish_handle_event(&ev, &mut out, prev_focus);
-        out.effects
+        (handled, cx.into_outcome())
     }
 
     /// `render` paints the retained widget tree and active focus ring into the pixel buffer.
     pub fn render(&mut self) -> &Canvas {
         self.canvas.clear(self.theme.surface);
         let focused_live = self.focus.current();
-        let focused_raw = focused_live.map(|id| self.id_map.raw_widget_id(id));
         let focus_ring = {
             let mut cx = PaintCx::new(
                 &mut self.canvas,
@@ -145,7 +196,7 @@ impl App {
                 &mut self.glyphs,
                 self.scale,
                 focused_live,
-                focused_raw,
+                &self.id_map,
             );
             self.root.paint(&mut cx);
             cx.focus_ring()
@@ -176,13 +227,17 @@ impl App {
         std::mem::take(&mut self.snapshot.events)
     }
 
-    /// `perform_a11y` dispatches an accessibility action through the widget command path.
+    /// `perform_a11y` dispatches an accessibility action through the widget command path. It
+    /// refuses while the window is locked.
     pub fn perform_a11y(
         &mut self,
         id: NodeId,
         action: A11yAction,
         value: Option<A11yValue>,
     ) -> (A11yResult, Vec<AppEffect>) {
+        if self.is_locked() {
+            return (A11yResult::Unsupported, Vec::new());
+        }
         if let Some(blocked) = check_a11y_gate(&self.snapshot, id, &action) {
             return (blocked, Vec::new());
         }
@@ -190,102 +245,10 @@ impl App {
             .snapshot
             .node(id)
             .map_or(Point::ZERO, |node| node.bounds.origin());
-        let raw_id = self.id_map.raw_widget_id(id);
-        let result = self.root.perform_a11y(raw_id, action.clone(), value);
+        let target = self.build.action_target(id, &self.id_map);
+        let result = self.root.perform_a11y(target, action.clone(), value);
         // Whatever the answer, the widget may have changed state or queued work, such as marking
         // itself invalid, so the call always drains and publishes.
         self.finish_a11y_action(id, action, result, origin)
-    }
-
-    /// `focus` returns the currently focused [`NodeId`], if any.
-    pub fn focus(&self) -> Option<NodeId> {
-        self.focus.current()
-    }
-
-    /// `set_focus` moves focus to `target` when valid, returning whether focus changed together
-    /// with any effects produced by the focus change.
-    #[must_use = "the platform applies any effects produced by the focus change"]
-    pub fn set_focus(&mut self, target: Option<NodeId>) -> (bool, Vec<AppEffect>) {
-        let prev_focus = self.focus.current();
-        let resolved = target.map(|id| self.id_map.resolve_live(id));
-        let order = collect_focus_order(self.root.as_ref(), Some(&self.snapshot), &self.id_map);
-        let changed = self.focus.set(resolved, &order);
-        let mut effects = Vec::new();
-        if changed {
-            let _ = self.publish(Change {
-                prev_focus: Some(prev_focus),
-                ..Change::default()
-            });
-            self.flush_cursor_reset(&mut effects);
-            push_redraw(&mut effects);
-        }
-        (changed, effects)
-    }
-
-    /// `release_destroyed_a11y` notifies the identifier map that the bridge released `ids`. A
-    /// destroyed id stays reserved until this call, so the bridge acknowledges each `Destroyed`
-    /// event, even one whose element it never created.
-    pub fn release_destroyed_a11y(&mut self, ids: &[NodeId]) {
-        for &id in ids {
-            self.id_map.release(id);
-        }
-    }
-
-    /// `id_for_key` returns the persistent [`NodeId`] mapped to `key` in this application's map.
-    pub fn id_for_key(&mut self, key: A11yKey) -> NodeId {
-        self.id_map.id_for_key(key)
-    }
-
-    /// `id_map` returns a shared reference to the persistent [`NodeIdMap`].
-    pub fn id_map(&self) -> &NodeIdMap {
-        &self.id_map
-    }
-
-    /// `size` returns the current logical viewport size.
-    pub fn size(&self) -> Size {
-        self.size
-    }
-
-    /// `scale` returns the current display scale factor.
-    pub fn scale(&self) -> f32 {
-        self.scale
-    }
-
-    /// `theme` returns the active [`Theme`].
-    pub fn theme(&self) -> &Theme {
-        &self.theme
-    }
-
-    /// `set_theme` replaces the active [`Theme`] and re-lays out the widget tree.
-    pub fn set_theme(&mut self, theme: Theme) {
-        self.theme = theme;
-        self.layout_tree();
-        self.publish_a11y(Vec::new());
-    }
-
-    /// `root` returns a shared reference to the root widget.
-    pub fn root(&self) -> &dyn Widget {
-        self.root.as_ref()
-    }
-
-    /// `set_root` replaces the root widget, reserves identifiers, lays out and publishes a
-    /// snapshot. It returns the effects the new tree queued, which the platform applies.
-    #[must_use = "the platform applies the effects the new tree queued"]
-    pub fn set_root(&mut self, root: Box<dyn Widget>) -> Vec<AppEffect> {
-        self.root = root;
-        // The capturing widget left with the old tree, even if a new widget reuses its id.
-        self.drop_live_capture();
-        self.sync_tree()
-    }
-
-    /// `update_root` mutates the root widget with access to the identifier map, then lays out and
-    /// publishes. It returns the effects the tree queued, which the platform applies.
-    #[must_use = "the platform applies the effects the tree queued"]
-    pub fn update_root(
-        &mut self,
-        f: impl FnOnce(&mut dyn Widget, &mut NodeIdMap),
-    ) -> Vec<AppEffect> {
-        f(self.root.as_mut(), &mut self.id_map);
-        self.sync_tree()
     }
 }

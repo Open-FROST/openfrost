@@ -143,7 +143,8 @@ impl Priority {
 }
 
 /// `Announcement` is a spoken payload built from fixed wallet templates with sanitized arguments.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A secure field's announcements must never contain the field's contents.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Announcement {
     /// This text is spoken by the platform accessibility bridge.
     pub text: String,

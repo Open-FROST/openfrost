@@ -1,12 +1,11 @@
-//! This module defines [`A11yEvent`], [`A11yError`], [`A11yBuilder`] and readable snapshot dumps.
+//! This module defines [`A11yEvent`], [`A11yError`] and readable snapshot dumps.
 
 use std::collections::BTreeSet;
 use std::fmt::{self, Write};
 
-use crate::access::{A11yNode, A11ySnapshot};
-use crate::access_id::{A11yKey, NodeId, NodeIdMap};
+use crate::access::A11ySnapshot;
+use crate::access_id::NodeId;
 use crate::access_meta::Announcement;
-use crate::geometry::{Point, Rect, Size};
 
 const DUMP_INDENT: usize = 2;
 
@@ -148,107 +147,6 @@ impl fmt::Display for A11yError {
 }
 
 impl std::error::Error for A11yError {}
-
-/// `A11yBuilder` collects semantic nodes in reading order during a tree build.
-pub struct A11yBuilder<'a> {
-    id_map: &'a mut NodeIdMap,
-    nodes: Vec<A11yNode>,
-    parent_stack: Vec<NodeId>,
-    origin: Point,
-    clip_stack: Vec<Rect>,
-}
-
-impl<'a> A11yBuilder<'a> {
-    pub(crate) fn new(id_map: &'a mut NodeIdMap) -> A11yBuilder<'a> {
-        A11yBuilder {
-            id_map,
-            nodes: Vec::new(),
-            parent_stack: Vec::new(),
-            origin: Point::ZERO,
-            clip_stack: Vec::new(),
-        }
-    }
-
-    /// `id_for_key` returns the persistent [`NodeId`] mapped to `key`.
-    pub fn id_for_key(&mut self, key: A11yKey) -> NodeId {
-        self.id_map.id_for_key(key)
-    }
-
-    /// `origin` returns the current window-space origin in logical points.
-    pub fn origin(&self) -> Point {
-        self.origin
-    }
-
-    /// `clip` returns the active window-space clip rectangle, if any.
-    pub fn clip(&self) -> Option<Rect> {
-        self.clip_stack.last().copied()
-    }
-
-    /// `bounds` turns a local `size` into a window-space rectangle at the current origin.
-    pub fn bounds(&self, size: Size) -> Rect {
-        Rect::from_origin_size(self.origin, size)
-    }
-
-    /// `with_origin` shifts the coordinate origin by `offset` while running `f`.
-    pub fn with_origin(&mut self, offset: Point, f: impl FnOnce(&mut A11yBuilder<'_>)) {
-        let saved = self.origin;
-        self.origin = self.origin.offset(offset.x, offset.y);
-        f(self);
-        self.origin = saved;
-    }
-
-    /// `with_clip` intersects `local_clip` with the current clip while running `f`.
-    pub fn with_clip(&mut self, local_clip: Rect, f: impl FnOnce(&mut A11yBuilder<'_>)) {
-        let translated = local_clip.translate(self.origin);
-        let next = match self.clip() {
-            Some(prev) => prev.intersect(translated).unwrap_or(Rect::ZERO),
-            None => translated,
-        };
-        self.clip_stack.push(next);
-        f(self);
-        self.clip_stack.pop();
-    }
-
-    /// `add_leaf` inserts a semantic leaf node attached to the current parent.
-    pub fn add_leaf(&mut self, mut node: A11yNode) -> NodeId {
-        let id = self.id_map.resolve_for_build(node.id);
-        node.id = id;
-        let parent = self.parent_stack.last().copied();
-        node.parent = parent;
-        node.children.clear();
-        // A node's own clip can narrow the clip around it but never widen it.
-        node.clip = match (node.clip, self.clip()) {
-            (Some(own), Some(around)) => Some(own.intersect(around).unwrap_or(Rect::ZERO)),
-            (own, around) => own.or(around),
-        };
-        if let Some(parent_id) = parent {
-            if let Some(parent_node) = self.node_mut(parent_id) {
-                parent_node.children.push(id);
-            }
-        }
-        self.nodes.push(node);
-        id
-    }
-
-    /// `with_node` inserts a semantic container node and builds its descendants inside `f`.
-    pub fn with_node(&mut self, node: A11yNode, f: impl FnOnce(&mut A11yBuilder<'_>)) -> NodeId {
-        let id = self.add_leaf(node);
-        self.parent_stack.push(id);
-        f(self);
-        self.parent_stack.pop();
-        id
-    }
-
-    /// `node_mut` looks up a previously added node by `id` for relation updates.
-    pub fn node_mut(&mut self, id: NodeId) -> Option<&mut A11yNode> {
-        let live = self.id_map.resolve_live(id);
-        self.nodes.iter_mut().find(|node| node.id == live)
-    }
-
-    pub(crate) fn finish(self) -> Vec<A11yNode> {
-        self.nodes
-    }
-}
 
 pub(crate) fn dump_snapshot(snapshot: &A11ySnapshot) -> String {
     let mut out = String::new();

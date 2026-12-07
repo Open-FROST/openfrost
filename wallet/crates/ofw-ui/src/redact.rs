@@ -1,11 +1,12 @@
 //! This module holds the debug forms of [`Event`], [`Key`], [`A11yAction`], [`A11yValue`],
-//! [`A11yEvent`] and [`AppEffect`]. Each form prints `..` in place of typed text, because a debug
-//! line can reach a log or a panic message, and the text can be a password.
+//! [`Announcement`], [`A11yEvent`] and [`AppEffect`]. Each form redacts typed text or prints only
+//! its byte length, because a debug line can reach a log or a panic message.
 
 use std::fmt;
 
 use crate::access_action::A11yAction;
 use crate::access_id::NodeId;
+use crate::access_meta::Announcement;
 use crate::access_role::A11yValue;
 use crate::access_tree::A11yEvent;
 use crate::event::{AppEffect, Event, Key, Mods, MouseButton};
@@ -49,30 +50,42 @@ fn fmt_struct(
 impl fmt::Debug for Event {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Event::MouseDown {
-                at,
-                button,
-                mods,
-                clicks,
-            } => fmt_button(f, "MouseDown", (at, button, mods), Some(clicks)),
-            Event::MouseUp { at, button, mods } => {
-                fmt_button(f, "MouseUp", (at, button, mods), None)
-            }
-            Event::MouseMove { at, mods } => {
-                fmt_struct(f, "MouseMove", &[("at", at), ("mods", mods)])
-            }
-            Event::Scroll { dx, dy, at } => {
-                fmt_struct(f, "Scroll", &[("dx", dx), ("dy", dy), ("at", at)])
-            }
+            Event::MouseDown { .. }
+            | Event::MouseUp { .. }
+            | Event::MouseMove { .. }
+            | Event::Scroll { .. } => fmt_pointer_event(self, f),
             Event::Key { key, mods, down } => {
                 fmt_struct(f, "Key", &[("key", key), ("mods", mods), ("down", down)])
             }
             Event::Text(_) => f.debug_tuple("Text").field(&Redacted).finish(),
+            Event::Paste(_) => f.debug_tuple("Paste").field(&Redacted).finish(),
+            Event::MenuCommand(id) => f.debug_tuple("MenuCommand").field(id).finish(),
             // The caret goes too, because it often gives the length of the text.
             Event::ImePreedit { .. } => f.debug_struct("ImePreedit").finish_non_exhaustive(),
             Event::ImeCommit(_) => f.debug_tuple("ImeCommit").field(&Redacted).finish(),
+            Event::ImeReplace { range, .. } => {
+                fmt_struct(f, "ImeReplace", &[("range", range), ("text", &Redacted)])
+            }
             Event::FocusWindow(focused) => f.debug_tuple("FocusWindow").field(focused).finish(),
         }
+    }
+}
+
+/// `fmt_pointer_event` prints mouse button, move and scroll variants of [`Event`].
+fn fmt_pointer_event(ev: &Event, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match ev {
+        Event::MouseDown {
+            at,
+            button,
+            mods,
+            clicks,
+        } => fmt_button(f, "MouseDown", (at, button, mods), Some(clicks)),
+        Event::MouseUp { at, button, mods } => fmt_button(f, "MouseUp", (at, button, mods), None),
+        Event::MouseMove { at, mods } => fmt_struct(f, "MouseMove", &[("at", at), ("mods", mods)]),
+        Event::Scroll { dx, dy, at } => {
+            fmt_struct(f, "Scroll", &[("dx", dx), ("dy", dy), ("at", at)])
+        }
+        _ => unreachable!(),
     }
 }
 
@@ -173,6 +186,16 @@ fn key_name(key: Key) -> &'static str {
     )
 }
 
+impl fmt::Debug for Announcement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt_struct(
+            f,
+            "Announcement",
+            &[("text_len", &self.text.len()), ("priority", &self.priority)],
+        )
+    }
+}
+
 impl fmt::Debug for AppEffect {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -182,9 +205,11 @@ impl fmt::Debug for AppEffect {
             AppEffect::Announce(announcement) => {
                 f.debug_tuple("Announce").field(announcement).finish()
             }
-            AppEffect::ShowMenu(spec, at) => {
-                f.debug_tuple("ShowMenu").field(spec).field(at).finish()
-            }
+            AppEffect::ShowMenu { opener, spec, at } => fmt_struct(
+                f,
+                "ShowMenu",
+                &[("opener", opener), ("spec", spec), ("at", at)],
+            ),
         }
     }
 }

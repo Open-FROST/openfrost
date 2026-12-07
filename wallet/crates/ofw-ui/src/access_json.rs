@@ -21,6 +21,9 @@ pub(crate) fn snapshot_to_json(snapshot: &A11ySnapshot) -> String {
         });
         w.field("nodes", |w| w.array(&snapshot.nodes, write_node));
         w.field("events", |w| w.array(&snapshot.events, write_event));
+        if snapshot.locked {
+            w.field("locked", |w| w.bool(true));
+        }
     });
     writer.out.push('\n');
     writer.out

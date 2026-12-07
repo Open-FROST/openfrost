@@ -94,6 +94,14 @@ name = "ofw-lockcheck"
 version = "0.1.0"
 
 [[package]]
+name = "ofw-mac"
+version = "0.1.0"
+dependencies = [
+ "ofw-raster",
+ "ofw-ui",
+]
+
+[[package]]
 name = "ofw-os"
 version = "0.1.0"
 

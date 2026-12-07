@@ -88,13 +88,17 @@ impl Widget for TestField {
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         match ev {
-            Event::Text(s) => {
+            Event::Text(s) | Event::Paste(s) => {
                 let _ = self.apply_range_edit((self.caret, self.caret), s);
             }
             Event::ImePreedit { text, caret } => self.handle_ime(text, *caret),
             Event::ImeCommit(text) => {
                 let range = self.marked.take().unwrap_or((self.caret, self.caret));
                 let _ = self.apply_range_edit(range, text);
+            }
+            Event::ImeReplace { range, text } => {
+                self.marked = None;
+                let _ = self.apply_range_edit(*range, text);
             }
             _ => return Handled::No,
         }

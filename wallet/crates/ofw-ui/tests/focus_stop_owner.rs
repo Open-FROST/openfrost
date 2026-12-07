@@ -1,0 +1,195 @@
+//! These tests verify that a widget's focus stops count only while the widget publishes its own
+//! node, enabled and accessible. A widget that publishes its stops without its own node, or under a
+//! disabled or inaccessible one, gets no focus.
+
+mod common;
+mod table_support;
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use common::TestButton;
+use ofw_ui::widgets::table::Table;
+use ofw_ui::{
+    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
+    Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, Theme, Widget,
+};
+use table_support::{key_press, make_app, sample_columns, TestModel, VIEWPORT};
+
+const STOP_SIZE: Size = Size::new(80.0, 32.0);
+
+/// `Stops` publishes focusable stops, inside a node under its own id when `own` is true. That
+/// node carries `own_states`.
+struct Stops {
+    id: NodeId,
+    stops: Vec<NodeId>,
+    own: bool,
+    own_states: States,
+}
+
+/// `OwningModal` publishes a modal dialog that owns `owned`, a node another widget publishes.
+struct OwningModal {
+    id: NodeId,
+    owned: NodeId,
+}
+
+fn stop_node(id: NodeId, role: Role, b: &A11yBuilder) -> A11yNode {
+    let mut node = A11yNode::new(id, role, "Stop", b.bounds(STOP_SIZE));
+    node.states = States::FOCUSABLE;
+    node
+}
+
+impl Stops {
+    fn add_stops(&self, b: &mut A11yBuilder) {
+        for &stop in &self.stops {
+            let _ = b.add_leaf(stop_node(stop, Role::Button, b));
+        }
+    }
+}
+
+impl Widget for Stops {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        STOP_SIZE
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn focus_stops(&self) -> Vec<NodeId> {
+        self.stops.clone()
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        if !self.own {
+            self.add_stops(b);
+            return None;
+        }
+        let mut group = A11yNode::new(self.id, Role::Group, "Stops", b.bounds(STOP_SIZE));
+        group.states = self.own_states;
+        Some(b.with_node(group, |b| self.add_stops(b)))
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+impl Widget for OwningModal {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        STOP_SIZE
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let mut node = A11yNode::new(self.id, Role::Dialog, "Modal", b.bounds(STOP_SIZE));
+        node.states = States::MODAL;
+        node.relations.owns = vec![self.owned];
+        Some(b.add_leaf(node))
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+fn tab(app: &mut App) {
+    let _ = app.handle(key_press(Key::Tab, Mods::NONE));
+}
+
+#[test]
+fn stops_of_a_widget_without_its_own_node_take_no_focus() {
+    let stops = vec![NodeId::next(), NodeId::next()];
+    let only = Stops {
+        id: NodeId::next(),
+        stops: stops.clone(),
+        own: false,
+        own_states: States::EMPTY,
+    };
+    let btn_id = NodeId::next();
+    let presses = Rc::new(RefCell::new(0));
+    let btn = TestButton::new(btn_id, "Plain", STOP_SIZE, presses);
+    let mut app = App::new(Box::new(Column::new().push(btn).push(only)), Theme::light());
+    for stop in stops {
+        assert!(!app.set_focus(Some(stop)).0);
+    }
+    for _ in 0..3 {
+        tab(&mut app);
+        assert_eq!(app.focus(), Some(btn_id));
+    }
+}
+
+#[test]
+fn stops_of_a_widget_whose_own_node_is_disabled_or_inaccessible_take_no_focus() {
+    for blocked in [States::DISABLED, States::INACCESSIBLE] {
+        let stop = NodeId::next();
+        let owner = Stops {
+            id: NodeId::next(),
+            stops: vec![stop],
+            own: true,
+            own_states: blocked,
+        };
+        let btn_id = NodeId::next();
+        let btn = TestButton::new(btn_id, "Plain", STOP_SIZE, Rc::new(RefCell::new(0)));
+        let mut app = App::new(
+            Box::new(Column::new().push(btn).push(owner)),
+            Theme::light(),
+        );
+        assert!(!app.set_focus(Some(stop)).0);
+        for _ in 0..3 {
+            tab(&mut app);
+            assert_eq!(app.focus(), Some(btn_id));
+        }
+    }
+}
+
+#[test]
+fn table_still_offers_its_header_and_body_stops() {
+    let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
+    let model = TestModel::generated(5, calls, sorts);
+    let (mut app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+    let body = tbl.borrow().id();
+    tab(&mut app);
+    let header = app.focus().expect("the header stop takes focus first");
+    assert_ne!(header, body);
+    tab(&mut app);
+    assert_eq!(app.focus(), Some(body));
+}
+
+#[test]
+fn stop_owned_by_a_modal_counts_only_when_its_widget_sits_inside() {
+    let stop = NodeId::next();
+    let outside = Stops {
+        id: NodeId::next(),
+        stops: vec![stop],
+        own: true,
+        own_states: States::EMPTY,
+    };
+    let modal = OwningModal {
+        id: NodeId::next(),
+        owned: stop,
+    };
+    let mut app = App::new(
+        Box::new(Column::new().push(outside).push(modal)),
+        Theme::light(),
+    );
+    assert!(!app.set_focus(Some(stop)).0);
+    tab(&mut app);
+    assert_eq!(app.focus(), None);
+}

@@ -1,11 +1,14 @@
 //! These tests hold the rule that a secure text field's contents never reach the accessibility
 //! tree or its events, even from a widget that tries to publish them.
 
+mod secret_support;
+
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11ySnapshot, A11yValue, App, Event,
     EventCx, Handled, LayoutCx, NodeId, PaintCx, Rect, Relations, Role, Size, States, TextInfo,
     Theme, Widget,
 };
+use secret_support::holds_secret;
 
 const SECRET: &str = "hunter2";
 
@@ -27,7 +30,7 @@ impl Widget for ShowablePassword {
     }
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, _cx: &mut EventCx, ev: &Event) -> Handled {
-        let Event::Text(typed) = ev else {
+        let (Event::Text(typed) | Event::Paste(typed)) = ev else {
             return Handled::No;
         };
         self.text.push_str(typed);
@@ -123,7 +126,7 @@ impl Widget for LeakyPasswordField {
     }
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        let Event::Text(typed) = ev else {
+        let (Event::Text(typed) | Event::Paste(typed)) = ev else {
             return Handled::No;
         };
         let at = self.text.chars().count();
@@ -171,7 +174,7 @@ impl Widget for LeakyPasswordField {
 }
 
 fn leaks(snap: &A11ySnapshot) -> bool {
-    format!("{snap:?}").contains(SECRET) || snap.to_json().contains(SECRET)
+    holds_secret(snap, SECRET) || snap.to_json().contains(SECRET)
 }
 
 #[test]
@@ -207,6 +210,7 @@ fn secure_field_snapshot(id: NodeId) -> A11ySnapshot {
         focus: None,
         active_descendant: None,
         events: Vec::new(),
+        locked: false,
     }
 }
 
@@ -259,7 +263,7 @@ impl Widget for EchoingPassword {
     }
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        let Event::Text(typed) = ev else {
+        let (Event::Text(typed) | Event::Paste(typed)) = ev else {
             return Handled::No;
         };
         self.text.push_str(typed);

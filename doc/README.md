@@ -105,6 +105,8 @@ These docs are for developers who work on this repository's code.
   limits.
 - [modules/ofw-ui.md](modules/ofw-ui.md) describes the wallet's headless widget core, layout,
   events, focus, theme, widgets and accessibility tree.
+- [modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS AppKit window layer, input
+  translation, text input, menu bar and clipboard.
 
 ## Repository
 

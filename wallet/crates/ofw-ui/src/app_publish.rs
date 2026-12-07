@@ -4,11 +4,12 @@
 use super::{App, DEFAULT_TITLE, INITIAL_REVISION};
 use crate::access::{A11yAction, A11yEvent, A11yResult, A11ySnapshot, NodeId, NodeIdMap};
 use crate::access_diff::{diff_snapshots, DiffResult};
-use crate::app_a11y::{apply_focus_to_snapshot, build_raw_snapshot, resolve_a11y_focus_target};
-use crate::app_dispatch::{
+use crate::app_a11y::{build_raw_snapshot, BuildRecord};
+use crate::app_a11y_gate::{apply_focus_to_snapshot, resolve_a11y_focus_target};
+use crate::app_queues::{
     drain_widget_queues, push_redraw, reserve_widget_ids, translate_menu_effects,
 };
-use crate::app_secure::scrub_text_events;
+use crate::app_secure::{filter_clipboard_effects, scrub_text_events, SecureView, TaggedEffect};
 use crate::event::{AppEffect, Event};
 use crate::focus::{collect_focus_order, FocusManager};
 use crate::geometry::{Point, Size};
@@ -28,12 +29,44 @@ pub(super) struct Change {
 }
 
 impl App {
+    /// `finish_handle_event` drains the widget queues after an event and publishes the result. It
+    /// returns the queued effects without any clipboard write from a secure context.
     pub(super) fn finish_handle_event(
         &mut self,
         ev: &Event,
-        out: &mut EventOutcome,
+        mut out: EventOutcome,
         prev_focus: Option<NodeId>,
-    ) {
+    ) -> Vec<AppEffect> {
+        let before = self.secure_view();
+        let focus_request = self.drain_event_queues(&mut out);
+        let prev_cursor = self.cursor;
+        let widget_cursor = self.take_widget_cursor(&mut out.effects);
+        let started_capture = matches!(out.pointer_capture, Some(Some(_)));
+        self.apply_post_event(ev, &out);
+        self.settle_capture();
+        let changed = self.publish(Change {
+            explicit: std::mem::take(&mut out.a11y_events),
+            focus_request,
+            ime_commit: matches!(ev, Event::ImeCommit(_)),
+            started_capture,
+            prev_focus: Some(prev_focus),
+        });
+        let mut effects = self.filter_effects(out.effects, &before);
+        if changed {
+            push_redraw(&mut effects);
+        }
+        self.resolve_event_cursor(ev, prev_cursor, widget_cursor, &mut effects);
+        effects
+    }
+
+    /// `filter_effects` filters `tagged` against `before` and the snapshot just published.
+    fn filter_effects(&self, tagged: Vec<TaggedEffect>, before: &SecureView) -> Vec<AppEffect> {
+        filter_clipboard_effects(tagged, &self.id_map, before, &self.secure_view())
+    }
+
+    /// `drain_event_queues` moves the widget queues into `out` and returns the focus request,
+    /// where a request from the event itself wins.
+    fn drain_event_queues(&mut self, out: &mut EventOutcome) -> Option<Option<NodeId>> {
         let mut widget_focus = None;
         drain_widget_queues(
             self.root.as_mut(),
@@ -41,29 +74,16 @@ impl App {
             &mut out.a11y_events,
             &mut widget_focus,
         );
-        let prev_cursor = self.cursor;
-        let widget_cursor = self.take_widget_cursor(&mut out.effects);
-        let started_capture = matches!(out.pointer_capture, Some(Some(_)));
-        self.apply_post_event(ev, out);
-        self.settle_capture();
-        if self.publish(Change {
-            explicit: std::mem::take(&mut out.a11y_events),
-            focus_request: out.focus_request.or(widget_focus),
-            ime_commit: matches!(ev, Event::ImeCommit(_)),
-            started_capture,
-            prev_focus: Some(prev_focus),
-        }) {
-            push_redraw(&mut out.effects);
-        }
-        self.resolve_event_cursor(ev, prev_cursor, widget_cursor, &mut out.effects);
+        out.focus_request.or(widget_focus)
     }
 
     pub(super) fn sync_tree(&mut self) -> Vec<AppEffect> {
+        let before = self.secure_view();
         let prev_focus = self.focus.current();
         reserve_widget_ids(self.root.as_ref(), &mut self.id_map);
         self.settle_capture();
-        let (mut effects, a11y_events, focus_request) = self.drain_root_queues();
-        self.note_cursor_effects(&effects);
+        let (tagged, a11y_events, focus_request) = self.drain_root_queues();
+        self.note_cursor_effects(&tagged);
         self.layout_tree();
         let _ = self.publish(Change {
             explicit: a11y_events,
@@ -71,6 +91,7 @@ impl App {
             prev_focus: Some(prev_focus),
             ..Change::default()
         });
+        let mut effects = self.filter_effects(tagged, &before);
         self.flush_cursor_reset(&mut effects);
         push_redraw(&mut effects);
         effects
@@ -91,8 +112,9 @@ impl App {
         result: A11yResult,
         origin: Point,
     ) -> (A11yResult, Vec<AppEffect>) {
+        let before = self.secure_view();
         let prev_focus = self.focus.current();
-        let (mut effects, explicit, mut focus_request) = self.drain_action_queues(origin);
+        let (tagged, explicit, mut focus_request) = self.drain_action_queues(origin);
         self.layout_tree();
         let next = self.build_raw_next();
         let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
@@ -105,6 +127,7 @@ impl App {
             ..Change::default()
         };
         let changed = self.apply_focus_and_publish(next, &order, change);
+        let mut effects = self.filter_effects(tagged, &before);
         self.flush_cursor_reset(&mut effects);
         if outcome != A11yResult::Unsupported || changed {
             push_redraw(&mut effects);
@@ -115,14 +138,14 @@ impl App {
     fn drain_action_queues(
         &mut self,
         origin: Point,
-    ) -> (Vec<AppEffect>, Vec<A11yEvent>, Option<Option<NodeId>>) {
+    ) -> (Vec<TaggedEffect>, Vec<A11yEvent>, Option<Option<NodeId>>) {
         let (mut effects, a11y_events, focus_request) = self.drain_root_queues();
         translate_menu_effects(&mut effects, origin);
         self.note_cursor_effects(&effects);
         (effects, a11y_events, focus_request)
     }
 
-    fn drain_root_queues(&mut self) -> (Vec<AppEffect>, Vec<A11yEvent>, Option<Option<NodeId>>) {
+    fn drain_root_queues(&mut self) -> (Vec<TaggedEffect>, Vec<A11yEvent>, Option<Option<NodeId>>) {
         let mut effects = Vec::new();
         let mut a11y_events = Vec::new();
         let mut focus_request = None;
@@ -172,15 +195,18 @@ impl App {
         self.apply_focus_and_publish(next, &order, change)
     }
 
+    /// `build_raw_next` builds the next snapshot and records the widgets that build found secure.
     fn build_raw_next(&mut self) -> A11ySnapshot {
         let revision = self.snapshot.revision.saturating_add(1);
-        build_raw_snapshot(
+        let (next, build) = build_raw_snapshot(
             self.root.as_ref(),
             &mut self.id_map,
             &self.title,
             self.size,
             revision,
-        )
+        );
+        self.build = build;
+        next
     }
 
     fn apply_focus_and_publish(
@@ -193,6 +219,7 @@ impl App {
         let explicit = self.clean_explicit(change.explicit);
         let focus_changed = self.apply_focus_change(order, change.focus_request);
         apply_focus_to_snapshot(&mut next, self.focus.current());
+        self.count_secure_turn(&next);
         let diff = diff_snapshots(&self.snapshot, &next, explicit, change.ime_commit);
         let tree_changed = diff.changed;
         if tree_changed {
@@ -220,6 +247,15 @@ impl App {
         self.snapshot = next;
     }
 
+    /// `count_secure_turn` counts a focus change when `next` turns secure focus on or off: the
+    /// focused node turns secure or plain, or the window locks or unlocks. A platform stops
+    /// routing a key press at that turn.
+    fn count_secure_turn(&mut self, next: &A11ySnapshot) {
+        if self.snapshot.is_secure_focus() != next.is_secure_focus() {
+            self.focus.count_change();
+        }
+    }
+
     /// `clean_explicit` drops the events only the core may emit and maps each widget id onto the
     /// id its node carries.
     fn clean_explicit(&self, mut explicit: Vec<A11yEvent>) -> Vec<A11yEvent> {
@@ -237,14 +273,15 @@ pub(super) fn initial_focus_and_snapshot(
     fonts: &Fonts,
     id_map: &mut NodeIdMap,
     size: Size,
-) -> (FocusManager, A11ySnapshot) {
+) -> (FocusManager, A11ySnapshot, BuildRecord) {
     reserve_widget_ids(root, id_map);
     let mut layout_cx = LayoutCx::new(theme, fonts, DEFAULT_SCALE);
     let _ = root.layout(&mut layout_cx, size);
-    let mut snapshot = build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION);
+    let (mut snapshot, build) =
+        build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION);
     let mut focus = FocusManager::new();
     let order = collect_focus_order(root, Some(&snapshot), id_map);
     let _ = focus.reconcile(&order);
     apply_focus_to_snapshot(&mut snapshot, focus.current());
-    (focus, snapshot)
+    (focus, snapshot, build)
 }

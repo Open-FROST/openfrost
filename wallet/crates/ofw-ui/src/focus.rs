@@ -14,17 +14,33 @@ use crate::widget::Widget;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FocusManager {
     current: Option<NodeId>,
+    changes: u64,
 }
 
 impl FocusManager {
     /// `new` creates a focus manager with no focused widget.
     pub const fn new() -> FocusManager {
-        FocusManager { current: None }
+        FocusManager {
+            current: None,
+            changes: 0,
+        }
     }
 
     /// `current` returns the currently focused [`NodeId`], if any.
     pub const fn current(&self) -> Option<NodeId> {
         self.current
+    }
+
+    /// `changes` counts focus changes. The count grows each time focus moves or clears, each time
+    /// `App` publishes the focused node with a role that turns the node secure or plain, and each
+    /// time the window locks or unlocks.
+    pub const fn changes(&self) -> u64 {
+        self.changes
+    }
+
+    /// `count_change` records a focus change that leaves the focused node in place.
+    pub(crate) fn count_change(&mut self) {
+        self.changes = self.changes.wrapping_add(1);
     }
 
     /// `set` moves focus to `target` when allowed by `order`, reporting whether focus changed.
@@ -36,6 +52,9 @@ impl FocusManager {
         };
         let changed = self.current != next;
         self.current = next;
+        if changed {
+            self.count_change();
+        }
         changed
     }
 
@@ -61,6 +80,7 @@ impl FocusManager {
         match self.current {
             Some(id) if !order.contains(&id) => {
                 self.current = None;
+                self.count_change();
                 true
             }
             _ => false,
@@ -86,15 +106,37 @@ fn walk_focus(
     id_map: &NodeIdMap,
     order: &mut Vec<NodeId>,
 ) {
-    for raw_id in widget.focus_stops() {
-        let id = id_map.resolve_live(raw_id);
-        if is_focus_allowed(id, snapshot, scope) && !order.contains(&id) {
-            order.push(id);
+    let stops = widget.focus_stops();
+    if !stops.is_empty() && holds_its_stops(widget, snapshot, scope, id_map) {
+        for raw_id in stops {
+            let id = id_map.resolve_live(raw_id);
+            if is_focus_allowed(id, snapshot, scope) && !order.contains(&id) {
+                order.push(id);
+            }
         }
     }
     for child in widget.children() {
         walk_focus(child, snapshot, scope, id_map, order);
     }
+}
+
+/// `holds_its_stops` reports whether `widget`'s stops may take focus. Every stop sits inside the
+/// widget's own node, so the stops count only while that node is published, neither disabled nor
+/// inaccessible, and, under a modal, inside the modal. Keys skip a widget whose node is disabled
+/// or inaccessible, so a stop there would hold focus but take no keys.
+fn holds_its_stops(
+    widget: &dyn Widget,
+    snapshot: Option<&A11ySnapshot>,
+    scope: Option<&BTreeSet<NodeId>>,
+    id_map: &NodeIdMap,
+) -> bool {
+    let own = id_map.resolve_live(widget.id());
+    scope.is_none_or(|inside| inside.contains(&own))
+        && snapshot.is_none_or(|snap| snap.node(own).is_some_and(is_enabled_node))
+}
+
+fn is_enabled_node(node: &A11yNode) -> bool {
+    !node.states.contains(States::DISABLED) && !node.states.contains(States::INACCESSIBLE)
 }
 
 fn is_focus_allowed(
@@ -113,9 +155,7 @@ fn is_focus_allowed(
     let Some(node) = snap.node(id) else {
         return false;
     };
-    node.states.contains(States::FOCUSABLE)
-        && !node.states.contains(States::DISABLED)
-        && !node.states.contains(States::INACCESSIBLE)
+    node.states.contains(States::FOCUSABLE) && is_enabled_node(node)
 }
 
 /// `modal_scope` lists the node ids inside the open modal, or gives `None` when none is open.

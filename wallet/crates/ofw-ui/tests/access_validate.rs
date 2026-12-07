@@ -26,14 +26,9 @@ fn two_lists_snapshot() -> (A11ySnapshot, NodeId, NodeId, NodeId, NodeId) {
     let win = Rect::new(0.0, 0.0, 300.0, 200.0);
     let mut root = A11yNode::new(root_id, Role::Window, "Win", win);
     root.children = vec![list_a, list_b];
-    let focused = States::FOCUSABLE | States::FOCUSED;
+    let (focused, plain) = (States::FOCUSABLE | States::FOCUSED, States::FOCUSABLE);
     let (la, ia) = list_and_item((list_a, item_a, root_id), 0.0, ("A", "A1"), focused);
-    let (lb, ib) = list_and_item(
-        (list_b, item_b, root_id),
-        100.0,
-        ("B", "B1"),
-        States::FOCUSABLE,
-    );
+    let (lb, ib) = list_and_item((list_b, item_b, root_id), 100.0, ("B", "B1"), plain);
     let snap = A11ySnapshot {
         revision: 1,
         root: root_id,
@@ -41,6 +36,7 @@ fn two_lists_snapshot() -> (A11ySnapshot, NodeId, NodeId, NodeId, NodeId) {
         focus: Some(list_a),
         active_descendant: None,
         events: Vec::new(),
+        locked: false,
     };
     (snap, root_id, list_a, item_a, item_b)
 }

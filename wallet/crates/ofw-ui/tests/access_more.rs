@@ -33,6 +33,7 @@ fn valid_pair_snapshot() -> (A11ySnapshot, NodeId, NodeId) {
         focus: None,
         active_descendant: None,
         events: Vec::new(),
+        locked: false,
     };
     (snap, root_id, child_id)
 }

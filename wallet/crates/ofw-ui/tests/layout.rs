@@ -176,11 +176,11 @@ fn pointer_translation_capture_effects_and_text_painting_work() {
         mods: Mods::NONE,
         clicks: 1,
     });
-    assert!(menu_fx.contains(&AppEffect::ShowMenu(
-        MenuSpec {
-            items: vec![MenuEntry::Separator]
-        },
-        Point::new(28.0, 30.0),
+    assert!(menu_fx.iter().any(|fx| matches!(
+        fx,
+        AppEffect::ShowMenu { spec, at, .. }
+            if *spec == MenuSpec { items: vec![MenuEntry::Separator] }
+                && *at == Point::new(28.0, 30.0)
     )));
     let canvas = app.render();
     let mut interior_ink = 0usize;
