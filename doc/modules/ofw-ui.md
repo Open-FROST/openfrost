@@ -497,15 +497,17 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   owner's id locks the window. A node that reuses an id the build already assigned locks it too. The
   tests reach the lock through an owned echo, a modal popup, a table header, chained duplicates, the
   window root and a modal node. A locked window publishes no secret and passes no clipboard write.
-  No input reaches a widget while it lasts, and the next build without a duplicate ends it. A lock
-  and an unlock each count as a focus change. A container that replaces a field's relations, or adds
-  `owns` entries through `node_mut`, keeps the owned echo sealed. An id from another map, or a key
-  whose id retired once or twice, never splits a field from its echo or its stop's owner. A widget
-  that caches its key's first id matches its node after each hide. A field that owns a missing id
-  still seals what it owns. An ownership cycle that a second field owns into stays sealed and
-  doesn't lock the window. It covers a widget whose secure focus stop a child publishes, and a
-  container that catches a child's build panic, with the siblings after it. A plain sibling of a
-  secure field keeps writing.
+  The lock tests read the text each event carries, because an event's `Debug` form hides typed text.
+  A text event a widget queues while the window is locked leaves the queue. No input reaches a
+  widget while it lasts, and the next build without a duplicate ends it. A lock and an unlock each
+  count as a focus change. A container that replaces a field's relations, or adds `owns` entries
+  through `node_mut`, keeps the owned echo sealed. An id from another map, or a key whose id retired
+  once or twice, never splits a field from its echo or its stop's owner. A widget that caches its
+  key's first id matches its node after each hide. A field that owns a missing id still seals what
+  it owns. An ownership cycle that a second field owns into stays sealed and doesn't lock the
+  window. It covers a widget whose secure focus stop a child publishes, and a container that catches
+  a child's build panic, with the siblings after it. A plain sibling of a secure field keeps
+  writing.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs`, `tests/cursor_reset.rs`, `tests/cursor_in_event.rs` and

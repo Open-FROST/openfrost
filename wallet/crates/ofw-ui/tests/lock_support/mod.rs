@@ -1,16 +1,18 @@
 //! `assert_locked` checks that an ambiguous build locked the window, and `assert_input_dropped`
-//! checks that no input reaches a widget while the lock lasts.
+//! checks that no input reaches a widget while the lock lasts. `assert_no_secret_text` reads the
+//! text each event carries, because the `Debug` form of an event hides typed text.
 
 #![allow(dead_code)]
 
 use ofw_ui::{
-    A11yAction, A11yResult, App, Event, Handled, Key, Mods, MouseButton, NodeId, Point, Role,
+    A11yAction, A11yEvent, A11yResult, App, Event, Handled, Key, Mods, MouseButton, NodeId, Point,
+    Role,
 };
 
 use crate::publisher_support::{writes_clipboard, SECRET};
 
 /// `assert_locked` checks that the published tree holds only a window root, without children,
-/// actions, focus or the secret.
+/// actions, focus or the secret. It reads each text the root and the pending events carry.
 pub fn assert_locked(app: &App) {
     assert!(app.is_locked(), "the ambiguous build published");
     let snap = app.a11y_snapshot();
@@ -21,7 +23,44 @@ pub fn assert_locked(app: &App) {
     assert_eq!((root.id, root.role), (snap.root, Role::Window));
     assert!(root.children.is_empty() && root.actions.is_empty());
     assert_eq!(snap.focus, None, "a node kept focus");
-    assert!(!format!("{snap:?}").contains(SECRET), "the secret stayed");
+    assert!(
+        !root.name.contains(SECRET),
+        "the root's name holds the secret"
+    );
+    let texts = (&root.description, &root.value, &root.text);
+    assert_eq!(texts, (&None, &None, &None), "the root holds text");
+    assert_no_secret_text(&snap.events);
+}
+
+/// `event_text` gives the text `event` carries, or `None` for an event without text. It names every
+/// kind of event, so a new kind must say whether it carries text.
+pub fn event_text(event: &A11yEvent) -> Option<&str> {
+    match event {
+        A11yEvent::TextChanged { inserted, .. } => Some(inserted),
+        A11yEvent::CompositionUpdated { text, .. } => Some(text),
+        A11yEvent::CompositionCommitted { text, .. } => Some(text),
+        A11yEvent::Announcement(announcement) => Some(&announcement.text),
+        A11yEvent::FocusChanged(_)
+        | A11yEvent::ActiveDescendantChanged { .. }
+        | A11yEvent::NameChanged(_)
+        | A11yEvent::ValueChanged(_)
+        | A11yEvent::StateChanged(_)
+        | A11yEvent::SelectionChanged(_)
+        | A11yEvent::Created(_)
+        | A11yEvent::Destroyed(_)
+        | A11yEvent::Reordered(_)
+        | A11yEvent::CaretChanged { .. }
+        | A11yEvent::SelectionTextChanged { .. }
+        | A11yEvent::RowExpanded(_)
+        | A11yEvent::RowCollapsed(_) => None,
+    }
+}
+
+/// `assert_no_secret_text` checks that no event in `events` carries the secret in its text.
+pub fn assert_no_secret_text(events: &[A11yEvent]) {
+    let texts = events.iter().filter_map(event_text);
+    let leaks = texts.filter(|text| text.contains(SECRET)).count();
+    assert_eq!(leaks, 0, "{leaks} events kept the secret");
 }
 
 /// `inputs` lists one event of each kind that reaches a widget.

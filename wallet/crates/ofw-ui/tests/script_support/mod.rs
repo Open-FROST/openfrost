@@ -4,8 +4,8 @@
 #![allow(dead_code)]
 
 use ofw_ui::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, AppEffect, Column, Event,
-    EventCx, Handled, LayoutCx, NodeId, PaintCx, Role, Size, States, Theme, Widget,
+    A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, App, AppEffect, Column,
+    Event, EventCx, Handled, LayoutCx, NodeId, PaintCx, Role, Size, States, Theme, Widget,
 };
 
 use crate::publisher_support::{
@@ -15,11 +15,12 @@ use crate::publisher_support::{
 pub type Build = Box<dyn Fn(&mut A11yBuilder) -> Option<NodeId>>;
 
 /// `Script` publishes what `build` adds and declares `stops` as its focus stops. It writes
-/// `SECRET` on every event it gets and drains its queue.
+/// `SECRET` on every event it gets and drains its queues of effects and accessibility events.
 pub struct Script {
     pub id: NodeId,
     pub stops: Vec<NodeId>,
     pub queued: Shared<Vec<AppEffect>>,
+    pub events: Shared<Vec<A11yEvent>>,
     pub build: Build,
 }
 
@@ -28,6 +29,7 @@ pub fn script(build: impl Fn(&mut A11yBuilder) -> Option<NodeId> + 'static) -> S
         id: NodeId::next(),
         stops: Vec::new(),
         queued: shared(Vec::new()),
+        events: shared(Vec::new()),
         build: Box::new(build),
     }
 }
@@ -55,6 +57,9 @@ impl Widget for Script {
     }
     fn take_effects(&mut self) -> Vec<AppEffect> {
         std::mem::take(&mut self.queued.borrow_mut())
+    }
+    fn take_a11y_events(&mut self) -> Vec<A11yEvent> {
+        std::mem::take(&mut self.events.borrow_mut())
     }
     fn children(&self) -> Vec<&dyn Widget> {
         Vec::new()

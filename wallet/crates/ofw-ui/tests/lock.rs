@@ -9,7 +9,7 @@ mod script_support;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use lock_support::{assert_input_dropped, assert_locked};
+use lock_support::{assert_input_dropped, assert_locked, assert_no_secret_text};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yEvent, A11yKey, A11yNode, A11yResult, A11yValue, App, Column,
     Event, EventCx, Handled, LayoutCx, NodeId, NodeIdMap, PaintCx, Role, Size, States, Theme,
@@ -156,8 +156,8 @@ fn modal_pin_and_background_button_on_one_key_get_no_input() {
     assert_input_dropped(&mut app, &[k]);
 }
 
-/// `typist` is a focusable secure field under `id` that owns an echo under `echo`. It echoes what
-/// the user types into a text event on the echo.
+/// `typist` is a focusable secure field under `id` that owns an echo under `echo`. The echo's name
+/// shows the secret while `text` holds. A test queues the echo's text event on its `events`.
 fn typist(id: NodeId, echo: NodeId, text: &Rc<Cell<bool>>) -> Script {
     let typed = text.clone();
     Script {
@@ -177,13 +177,22 @@ fn modal_whose_fields_echo_takes_its_id_publishes_no_typed_text() {
     let (shared, field) = (NodeId::next(), NodeId::next());
     let typed = Rc::new(Cell::new(true));
     let inner = typist(field, shared, &typed);
+    let echoed = inner.events.clone();
     let host = wrap(move |b| dialog(shared, b), vec![Box::new(inner)]);
     let mut app = App::new(Box::new(host), Theme::light());
     assert_locked(&app);
     assert!(!app.set_focus(Some(field)).0, "the field took focus");
     assert_input_dropped(&mut app, &[field, shared]);
-    let events = format!("{:?}", app.take_a11y_events());
-    assert!(!events.contains(SECRET), "a text event kept the secret");
+    let inserted = SECRET.into();
+    let (id, range) = (shared, (0, 0));
+    echoed.borrow_mut().push(A11yEvent::TextChanged {
+        id,
+        range,
+        inserted,
+    });
+    let _ = app.update_root(|_, _| ());
+    assert_locked(&app);
+    assert_no_secret_text(&app.take_a11y_events());
 }
 
 /// `Speaker` is a focusable plain text field under `id`. It emits a text event for what the user
@@ -247,8 +256,7 @@ fn text_event_queued_before_a_lock_is_scrubbed() {
     shown.set(true);
     let _ = app.update_root(|_, _| ());
     assert_locked(&app);
-    let events = format!("{:?}", app.take_a11y_events());
-    assert!(!events.contains(SECRET), "the queued text event survived");
+    assert_no_secret_text(&app.take_a11y_events());
 }
 
 #[test]
