@@ -19,9 +19,10 @@ use crate::widget::Widget;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct BuildRecord {
     /// These are the ids that tie a widget to a secure field or to a node the seal removed. They
-    /// come from the builder's record of who published each node and from the focus stops each
-    /// widget declares. The record of a locked snapshot holds none, because the lock counts every
-    /// widget as secure.
+    /// come from the build's records: who published each node, the focus stops each widget
+    /// declares, and each widget's anchor, the node it was placed under. A widget placed under a
+    /// sealed node is secure too. The record of a locked snapshot holds none, because the lock
+    /// counts every widget as secure.
     pub(crate) secure_widgets: BTreeSet<NodeId>,
     /// This list records which widget published each node of the snapshot. `action_target` reads
     /// it. The record of a locked snapshot holds none.

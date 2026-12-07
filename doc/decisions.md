@@ -421,8 +421,17 @@ own. Nine review rounds found trees that broke that match, so the guess went.
 
 The toolkit now builds every widget's nodes itself. A container places a child with
 `A11yBuilder::build_child`, and the toolkit places every child the container left out. A child
-built twice, or a widget placed from outside `children()`, locks the window. Each widget therefore
-publishes only its own nodes, and the builder knows the publisher of every node.
+built twice, or a widget placed from outside `children()`, locks the window. So does a widget that
+publishes a modal node and leaves a child to the toolkit, which would place that child inside the
+modal. Each widget therefore publishes only its own nodes, and the builder knows the publisher of
+every node.
+
+A container that calls a child's `build_a11y` itself builds that child twice, and the duplicate
+ids lock the window. That lock catches a child listed in `children()` that keeps its ids between
+builds. It misses a child left out of `children()`, which the toolkit never builds again, and a
+child that takes fresh ids each build. The nodes of such a call count as the container's own. Input
+for them goes to the container and never to the child, and the container is secure when they are.
+The miss therefore fails safe. Closing it would need every add call to name its widget.
 
 Each publish keeps a record of each widget: its own nodes and its anchor, the node it was placed
 under. Every site that maps a node to a widget, or a widget to a node, reads those records. Keys for

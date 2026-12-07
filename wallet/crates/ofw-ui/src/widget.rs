@@ -41,8 +41,9 @@ pub trait Widget {
     /// A widget returns only identifiers that it, or a widget below it, publishes in
     /// [`Widget::build_a11y`]. A stop on a node any other widget published locks the window, as
     /// [`crate::App::is_locked`] describes. A stop on a node no widget published takes no focus.
-    /// The stops take focus only while the widget takes keys: its top node, the first node it
-    /// publishes, is enabled and accessible, and, under a modal, the widget sits inside the modal.
+    /// The stops take focus only while the widget takes keys: its first published node, the first
+    /// of its nodes the seal left, is enabled and accessible, and, under a modal, the widget sits
+    /// inside the modal.
     /// When two widgets declare one stop, the one higher in the tree takes its keys.
     fn focus_stops(&self) -> Vec<NodeId> {
         if self.focusable() {

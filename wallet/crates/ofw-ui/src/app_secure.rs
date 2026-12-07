@@ -22,7 +22,8 @@ pub(crate) struct TaggedEffect {
 /// whether keys needed secure handling: a secure field held focus, or the snapshot was locked.
 /// `widgets` holds the ids that tie a widget to a secure field or to a node the seal removed: each
 /// publisher's raw id and its live id, the node's own raw and live ids, and the raw id and live id
-/// of each widget whose focus stop is such a node.
+/// of each widget whose focus stop or anchor is such a node. A widget's anchor is the node it was
+/// placed under, so a widget placed under a sealed node is secure too.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SecureView {
     pub(crate) focus: bool,
@@ -117,16 +118,19 @@ fn resolve_effect_opener(mut effect: AppEffect, id_map: &NodeIdMap) -> AppEffect
 /// `secure_widgets` lists the ids that tie a widget to one of `secure_nodes`. For each such node,
 /// it lists the raw id the node was given and its live id, because a widget rebuilt through the
 /// node's key holds one of them as its own id. It then adds the raw id and live id of every widget
-/// in `records` that published such a node, declares a focus stop on one, or was placed under
-/// one. Keys for a stop go to the widget that declares it, so that widget holds what the user
-/// types there, even when a child published the stop's node. An added id can only block more, so
-/// a widget that names another widget's node as its stop hides no publisher. `id_map` must hold
-/// the ids of the build that produced `publications` and `records`.
+/// in `records` that published such a node, declares a focus stop on one, or has one as its
+/// anchor, the node it was placed under. Keys for a stop go to the widget that declares it, so
+/// that widget holds what the user types there, even when a child published the stop's node. A
+/// stop on a node that neither the widget nor a widget below it published locks the window
+/// instead, as `Records::stops_stay_below` decides. `id_map` must hold the ids of the build that
+/// produced `publications` and `records`.
 ///
 /// The walk over `records` also checks each widget's id. It gives `None` when two widgets have
-/// ids that resolve to one live id. Focus, actions, a modal and `App::deliver_to` then can't tell
-/// those widgets apart, so the build locks the window. Focus stops are not widget ids, and the
-/// walk doesn't compare them.
+/// ids that resolve to one live id, and the build locks the window. Where no walk along the
+/// records reaches a widget, the toolkit names it by its id: as a menu's opener, as the holder of
+/// a pointer capture, and as the child a container hands to `dispatch_child` or `paint_child`.
+/// Two widgets on one id would make each of those ambiguous. Focus stops are not widget ids, and
+/// the walk doesn't compare them.
 pub(crate) fn secure_widgets(
     records: &Records,
     publications: &[Publication],

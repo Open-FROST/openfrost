@@ -197,19 +197,21 @@ node when the build ends. `access_reach.rs` plans the seal.
   id a build passes through, even one from another map. It therefore never hands that number to a
   later node of the build. `App::id_for_key`, `EventCx::id_for_key`, `App::set_root` and
   `App::update_root` keep widget rebuilds synchronized with the identifier map.
-- **Lock.** Each node in one build gets its own id. A relation, a focus stop and a widget id name a
-  node by its id, so they can't tell two nodes on one id apart. A build is ambiguous when it assigns
-  an id that it already assigned, either the given id or the id that one resolves to. It is also
-  ambiguous when its seal would remove the snapshot root or a `MODAL` node. The duplicate node gets
-  a fresh id, so the build stays a valid tree. That check reads the identifier map without changing
-  it. A build is ambiguous too when two widgets in the widget tree have ids that resolve to one live
-  id after the build. Focus, actions, a modal and `App::deliver_to` couldn't tell those widgets
-  apart. Focus stops are not widget ids, and that check doesn't compare them. The walk over the
-  build's records that finds secure focus stops makes the check. `App` publishes no node of an
-  ambiguous build. The locked snapshot holds only the synthetic window root, with the window title,
-  no children and no actions. Focus clears. `A11ySnapshot::locked` is set, so a platform layer keeps
-  secure input on while the lock lasts. `App::focus_changes` counts the lock and the unlock, so a
-  platform stops a key press at either. A change of that flag alone still publishes a new revision.
+- **Lock.** Each node in one build gets its own id. A relation and a focus stop name a node by its
+  id, so they can't tell two nodes on one id apart. A build is ambiguous when it assigns an id that
+  it already assigned, either the given id or the id that one resolves to. It is also ambiguous when
+  its seal would remove the snapshot root or a `MODAL` node. The duplicate node gets a fresh id, so
+  the build stays a valid tree. That check reads the identifier map without changing it. A build is
+  ambiguous too when two widgets in the widget tree have ids that resolve to one live id after the
+  build. Where no walk along the build's records reaches a widget, the toolkit names it by its id:
+  as a menu's opener, as the holder of a pointer capture, and as the child a container hands to
+  `dispatch_child` or `paint_child`. Two widgets on one id would make each of those ambiguous. Focus
+  stops are not widget ids, and that check doesn't compare them. The walk over the build's records
+  that finds secure focus stops makes the check. `App` publishes no node of an ambiguous build. The
+  locked snapshot holds only the synthetic window root, with the window title, no children and no
+  actions. Focus clears. `A11ySnapshot::locked` is set, so a platform layer keeps secure input on
+  while the lock lasts. `App::focus_changes` counts the lock and the unlock, so a platform stops a
+  key press at either. A change of that flag alone still publishes a new revision.
   `A11ySnapshot::to_json` writes `locked` only for a locked snapshot. Every clipboard write drops
   while the snapshot before or after an event or update is locked. A pending text or composition
   event leaves the queue. No key, text, IME, paste, pointer, scroll or menu event reaches a widget,
@@ -220,9 +222,9 @@ node when the build ends. `access_reach.rs` plans the seal.
   the lock. `App::is_locked` tells whether the window is locked. Two widgets whose ids are on one
   key lock it, so the bug shows at once. A widget whose id names a node another widget published
   does not, because no widget id decides who owns a node. A build is ambiguous too when it places a
-  widget outside `children()`, or one child twice. So is a build in which a widget that published
-  a modal node leaves a child to the toolkit. So is a build in which a focus stop names a node
-  that neither its widget nor a widget below it published. A duplicate that lasts keeps the window
+  widget outside `children()`, or one child twice. So is a build in which a widget that published a
+  modal node leaves a child to the toolkit. So is a build in which a focus stop names a node that
+  neither its widget nor a widget below it published. A duplicate that lasts keeps the window
   locked.
 - **Seal.** `access_reach.rs` plans the seal once per build. The seal reaches the nodes below a
   secure field, the nodes it owns, and the nodes below and owned by those in turn. An owned id
@@ -311,16 +313,21 @@ node when the build ends. `access_reach.rs` plans the seal.
   first node, or under the node open around the widget when the widget published none. Such a child
   gets the widget's own origin and clip. A widget hides a child by leaving it out of `children()`. A
   container that calls a child's `build_a11y` itself builds that child twice, and the duplicate ids
-  lock the window. Placing a widget that isn't in `children()`, or placing one child twice, locks it
-  too. So does a widget that publishes a modal node and leaves a child to the toolkit. `build_child`
-  finds the child among `children()` by its address and its id together. Zero-sized siblings share
-  an address, and so do a wrapper and its first field, but their ids differ.
+  lock the window. That lock catches a child listed in `children()` that keeps its ids between
+  builds. It misses a child the container leaves out of `children()`, which the toolkit never builds
+  again, and a child that takes fresh ids each build. The nodes of such a call count as the
+  container's own. Input for them goes to the container and never to the child, and the container is
+  secure when they are, so the miss fails safe. Placing a widget that isn't in `children()`, or
+  placing one child twice, locks it too. So does a widget that publishes a modal node and leaves a
+  child to the toolkit. `build_child` finds the child among `children()` by its address and its id
+  together. Zero-sized siblings share an address, and so do a wrapper and its first field, but their
+  ids differ.
 - **Records.** Each build keeps a record of each widget it placed, in `access_record.rs`. A record
   holds the widget's raw id, its parent's record, its children's records in the order of
-  `children()`, and the live ids of the nodes the widget published itself. Its first node is its
-  top node. The record also holds the widget's anchor, the node open where the widget was placed,
-  and its focus stops as live ids of the build. `App` keeps the records beside the secure set, with
-  the snapshot. A locked snapshot keeps its build's records too.
+  `children()`, and the live ids of the nodes the widget published itself. The first of those the
+  seal left is its first published node. The record also holds the widget's anchor, the node open
+  where the widget was placed, and its focus stops as live ids of the build. `App` keeps the records
+  beside the secure set, with the snapshot. A locked snapshot keeps its build's records too.
 - **Secure publishers.** `A11yBuilder` tracks the widget it builds now. It records that widget as
   the publisher of each node it adds. Only the builder sets a node's id, parent and children.
   `finish` puts back the id and parent `add_leaf` assigned and rebuilds each node's children, so no

@@ -32,9 +32,9 @@ impl NodeIdMap {
         self.reverse.insert(id, key);
     }
 
-    /// `resolve_live` returns the id a node built on `id` publishes under now. A widget matches a
-    /// node when this gives the node's id for the widget's own id. An id of a key whose key has
-    /// no live id resolves to itself.
+    /// `resolve_live` returns the id a node built on `id` publishes under now. An id of a key
+    /// whose key has no live id resolves to itself. It never ties a widget to a node: the build's
+    /// records do that.
     pub(crate) fn resolve_live(&self, id: NodeId) -> NodeId {
         let key = self.retired.get(&id).or_else(|| self.released.key_of(id));
         key.and_then(|key| self.active.get(key).copied())

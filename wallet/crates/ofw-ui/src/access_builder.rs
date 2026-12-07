@@ -42,7 +42,10 @@ pub struct A11yBuilder<'a> {
     added: Vec<Added>,
     /// This map holds each id the build assigned, with the index of its node in `nodes`.
     assigned: BTreeMap<NodeId, usize>,
-    /// This flag tells that the build gave one id to two nodes.
+    /// This flag tells that the build is ambiguous, which locks the window. The build gave one id
+    /// to two nodes, as a container that calls a child's `build_a11y` itself does. Or a widget
+    /// placed a child twice or a widget from outside its `children()`. Or a widget that publishes a
+    /// modal node left a child to the toolkit, which would place it inside the modal.
     ambiguous: bool,
     parent_stack: Vec<NodeId>,
     origin: Point,
