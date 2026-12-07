@@ -7,6 +7,7 @@ use super::{A11yBuilder, Publication};
 use crate::access::{A11yNode, Role};
 use crate::access_id::NodeId;
 use crate::access_reach::{seal_plan, seal_takes_a_keeper};
+use crate::access_record::Records;
 
 /// `FinishedBuild` is what a build hands the snapshot.
 pub(crate) struct FinishedBuild {
@@ -19,6 +20,8 @@ pub(crate) struct FinishedBuild {
     /// This flag tells that the build is ambiguous: it gave one id to two nodes, or its seal
     /// would take the root it publishes or a modal node. The app then locks the window.
     pub(crate) ambiguous: bool,
+    /// These records hold what the build knows of each widget it placed.
+    pub(crate) records: Records,
 }
 
 /// `Added` records what `add_leaf` gave a node, and every `owns` entry the node had during the
@@ -60,8 +63,8 @@ impl Added {
 }
 
 impl A11yBuilder<'_> {
-    /// `finish` returns the nodes in reading order, the record of who published each one, and the
-    /// ids of every node the seal hides. Each node gets back the id and parent `add_leaf`
+    /// `finish` returns the nodes in reading order, the record of who published each one, the
+    /// ids of every node the seal hides, and the record of each widget. Each node gets back the id and parent `add_leaf`
     /// assigned, and its relations name live ids. A node added as a secure field gets that role
     /// back, and each node gets back every `owns` entry it had during the build. Each node's
     /// children are the nodes attached to it, in the order they were added. A widget therefore
@@ -78,11 +81,13 @@ impl A11yBuilder<'_> {
         }
         let sealed = seal_plan(&self.nodes);
         let ambiguous = self.ambiguous || seal_takes_a_keeper(&self.nodes, &sealed);
+        self.records.seal_stops(id_map);
         FinishedBuild {
             nodes: self.nodes,
             publications: self.publications,
             sealed,
             ambiguous,
+            records: self.records,
         }
     }
 

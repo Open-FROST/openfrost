@@ -151,10 +151,10 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 `access.rs` and its private submodules (`access_id.rs`, `access_id_alias.rs`,
 `access_released.rs`, `access_role.rs`, `access_meta.rs`, `access_state.rs`, `access_action.rs`,
 `access_text.rs`, `access_tree.rs`, `access_builder.rs`, `access_builder_finish.rs`,
-`access_builder_place.rs`, `access_reach.rs`, `access_validate.rs`, `access_relations.rs`,
-`access_diff.rs`, `access_diff_equal.rs`, `access_diff_text.rs`, `access_json.rs`,
-`access_json_event.rs` and `json_writer.rs`) implement the schema from section 2 of
-[../design/wallet-accessibility.md](../design/wallet-accessibility.md). `access_builder.rs` holds
+`access_builder_place.rs`, `access_record.rs`, `access_reach.rs`, `access_validate.rs`,
+`access_relations.rs`, `access_diff.rs`, `access_diff_equal.rs`, `access_diff_text.rs`,
+`access_json.rs`, `access_json_event.rs` and `json_writer.rs`) implement the schema from section 2
+of [../design/wallet-accessibility.md](../design/wallet-accessibility.md). `access_builder.rs` holds
 `A11yBuilder`, which also records the widget that publishes each node. `access_builder_place.rs`
 places each widget of the tree, and `access_builder_finish.rs` puts back what `add_leaf` gave each
 node when the build ends. `access_reach.rs` plans the seal.
@@ -187,8 +187,8 @@ node when the build ends. `access_reach.rs` plans the seal.
   a fresh id, so the build stays a valid tree. That check reads the identifier map without changing
   it. A build is ambiguous too when two widgets in the widget tree have ids that resolve to one live
   id after the build. Focus, actions, a modal and `App::deliver_to` couldn't tell those widgets
-  apart. Focus stops are not widget ids, and that check doesn't compare them. The walk that finds
-  secure focus stops makes the check, so that walk now runs in every build. `App` publishes no node
+  apart. Focus stops are not widget ids, and that check doesn't compare them. The walk over the
+  build's records that finds secure focus stops makes the check. `App` publishes no node
   of an ambiguous build. The locked snapshot holds only the synthetic window root, with the window
   title, no children and no actions. Focus clears. `A11ySnapshot::locked` is set, so a platform
   layer keeps secure input on while the lock lasts. `App::focus_changes` counts the lock and the
@@ -305,13 +305,19 @@ node when the build ends. `access_reach.rs` plans the seal.
   `children()`. A container that calls a child's `build_a11y` itself builds that child twice, and
   the duplicate ids lock the window. Placing a widget that isn't in `children()`, or placing one
   child twice, locks it too. `build_child` finds the child among `children()` by its address.
+- **Records.** Each build keeps a record of each widget it placed, in `access_record.rs`. A record
+  holds the widget's raw id, its parent's record, its children's records in the order of
+  `children()`, and the live ids of the nodes the widget published itself. Its first node is its
+  top node. The record also holds the widget's anchor, the node open where the widget was placed,
+  and its focus stops as live ids of the build. `App` keeps the records beside the secure set, with
+  the snapshot. A locked snapshot keeps its build's records too.
 - **Secure publishers.** `A11yBuilder` tracks the widget it builds now. It records that widget as
   the publisher of each node it adds. Only the builder sets a node's id, parent and children.
   `finish` puts back the id and parent `add_leaf` assigned and rebuilds each node's children, so no
   widget can change the tree's shape. `node_mut` reaches only the nodes that the widget built now
-  published. It returns `None` for another widget's node. That check compares raw widget ids, so a
-  widget that answers another widget's id reaches that widget's nodes. `finish` therefore gives each
-  node added as a `SecureTextField` that role back, and no `node_mut` call turns a field plain. A
+  published. It returns `None` for another widget's node. That check compares records, so a widget
+  that answers another widget's id still misses that widget's nodes. `finish` also gives each node
+  added as a `SecureTextField` that role back, and no `node_mut` call turns a field plain. A
   plain node can still turn secure, which only hides more. Each `node_mut` call records the node's
   `owns` before it hands the node out. `finish` gives each node every `owns` entry it had during the
   build, so no `node_mut` call unseals an owned echo. When a child's build returns or unwinds, the
@@ -494,8 +500,10 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   edges at 1.5x, and the effects and layout of rebuilt trees. The widget right above a modal gets
   no key the modal declines. Two widgets whose ids resolve to one live id
   lock the window, also when the build gives their key that id. Widgets on two keys don't. Unit
-  tests in `viewport.rs`, `access_id_tests.rs` and `access_reach_tests.rs` cover viewport clamping,
-  the key-centric id map and how often the seal indexes a build.
+  tests in `viewport.rs`, `access_id_tests.rs`, `access_reach_tests.rs` and
+  `access_record_tests.rs` cover viewport clamping, the key-centric id map, how often the seal
+  indexes a build, and the records a build keeps. A container that answers its child's id still
+  misses the child's nodes through `node_mut`.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
 - `tests/placement.rs` checks that the toolkit places each child once. A child the container
   leaves out publishes under the container's node, or under the open node when the container has

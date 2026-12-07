@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use crate::access::{A11yEvent, A11ySnapshot, NodeId, NodeIdMap, Role};
 use crate::access_builder::Publication;
+use crate::access_record::Records;
 use crate::event::{AppEffect, Event, Key};
-use crate::widget::Widget;
 
 /// `TaggedEffect` carries an effect with its emitter chain: the raw ids of the widgets from the
 /// root to the widget that queued it.
@@ -102,64 +102,39 @@ fn resolve_effect_opener(mut effect: AppEffect, id_map: &NodeIdMap) -> AppEffect
 /// `secure_widgets` lists the ids that tie a widget to one of `secure_nodes`. For each such node,
 /// it lists the raw id of every widget that published the node and that id's live id. It also
 /// lists the raw id the node was given and its live id, because a widget rebuilt through the
-/// node's key holds one of them as its own id. Then it adds every widget under `root` whose focus
-/// stop is one of `secure_nodes`, by raw id and live id. An added id can only block more, so a
-/// widget that names another widget's node as its stop hides no publisher. `id_map` must hold the
-/// ids of the build that produced `publications`.
+/// node's key holds one of them as its own id. Then it adds every widget in `records` whose focus
+/// stop is one of `secure_nodes`, by raw id and live id. Keys for a stop go to the widget that
+/// declares it, so that widget holds what the user types there, even when a child published the
+/// stop's node. An added id can only block more, so a widget that names another widget's node as
+/// its stop hides no publisher. `id_map` must hold the ids of the build that produced
+/// `publications` and `records`.
 ///
-/// It walks the widget tree once, and that walk also checks each widget's id. It gives `None`
-/// when two widgets in the tree have ids that resolve to one live id. Focus, actions, a modal and
-/// `App::deliver_to` then can't tell those widgets apart, so the build locks the window. Focus
-/// stops are not widget ids, and the walk doesn't compare them.
+/// The walk over `records` also checks each widget's id. It gives `None` when two widgets have
+/// ids that resolve to one live id. Focus, actions, a modal and `App::deliver_to` then can't tell
+/// those widgets apart, so the build locks the window. Focus stops are not widget ids, and the
+/// walk doesn't compare them.
 pub(crate) fn secure_widgets(
-    root: &dyn Widget,
+    records: &Records,
     publications: &[Publication],
     id_map: &NodeIdMap,
     secure_nodes: &BTreeSet<NodeId>,
 ) -> Option<BTreeSet<NodeId>> {
-    let mut scan = WidgetScan {
-        id_map,
-        secure_nodes,
-        seen: BTreeSet::new(),
-        ids: publications
-            .iter()
-            .filter(|p| secure_nodes.contains(&p.live))
-            .flat_map(|p| [p.widget, id_map.resolve_live(p.widget), p.given, p.live])
-            .collect(),
-    };
-    scan.visit(root).then_some(scan.ids)
-}
-
-/// `WidgetScan` walks the widget tree once after a build. It records the live id of each widget it
-/// visits, and the ids of each widget that declares a secure focus stop.
-struct WidgetScan<'a> {
-    id_map: &'a NodeIdMap,
-    secure_nodes: &'a BTreeSet<NodeId>,
-    seen: BTreeSet<NodeId>,
-    ids: BTreeSet<NodeId>,
-}
-
-impl WidgetScan<'_> {
-    /// `visit` records `widget` and each widget below it. It returns false as soon as a widget's
-    /// id resolves to the live id of a widget it already visited.
-    fn visit(&mut self, widget: &dyn Widget) -> bool {
-        let live = self.id_map.resolve_live(widget.id());
-        if !self.seen.insert(live) {
-            return false;
+    let mut ids: BTreeSet<NodeId> = publications
+        .iter()
+        .filter(|p| secure_nodes.contains(&p.live))
+        .flat_map(|p| [p.widget, id_map.resolve_live(p.widget), p.given, p.live])
+        .collect();
+    let mut seen = BTreeSet::new();
+    for record in records.iter() {
+        let live = id_map.resolve_live(record.raw);
+        if !seen.insert(live) {
+            return None;
         }
-        if self.declares_secure_stop(widget) {
-            self.ids.extend([widget.id(), live]);
+        if record.stops.iter().any(|stop| secure_nodes.contains(stop)) {
+            ids.extend([record.raw, live]);
         }
-        widget.children().into_iter().all(|child| self.visit(child))
     }
-
-    /// `declares_secure_stop` reports whether a focus stop of `widget` is a secure node. Keys for a
-    /// stop go to the widget that declares it, so that widget holds what the user types there,
-    /// even when a child published the stop's node.
-    fn declares_secure_stop(&self, widget: &dyn Widget) -> bool {
-        let secure = |stop: NodeId| self.secure_nodes.contains(&self.id_map.resolve_live(stop));
-        !self.secure_nodes.is_empty() && widget.focus_stops().into_iter().any(secure)
-    }
+    Some(ids)
 }
 
 /// `scrub_text_events` keeps a pending text or composition event only while its node is published

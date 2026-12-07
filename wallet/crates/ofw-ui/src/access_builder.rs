@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::access::A11yNode;
 use crate::access_id::{A11yKey, NodeId, NodeIdMap};
+use crate::access_record::Records;
 use crate::geometry::{Point, Rect, Size};
 
 #[path = "access_builder_finish.rs"]
@@ -25,6 +26,8 @@ pub(crate) struct Publication {
     pub(crate) live: NodeId,
     /// This id is the raw id of the widget that published the node.
     pub(crate) widget: NodeId,
+    /// This index names the record of the widget that published the node.
+    pub(crate) record: Option<usize>,
 }
 
 /// `A11yBuilder` collects semantic nodes in reading order during a tree build. It tracks the
@@ -48,6 +51,7 @@ pub struct A11yBuilder<'a> {
     /// This stack holds a frame for each widget whose build is under way, the widget built now
     /// last.
     frames: Vec<Frame>,
+    records: Records,
 }
 
 impl<'a> A11yBuilder<'a> {
@@ -65,6 +69,7 @@ impl<'a> A11yBuilder<'a> {
             clip_stack: Vec::new(),
             widget: root,
             frames: Vec::new(),
+            records: Records::default(),
         }
     }
 
@@ -129,11 +134,15 @@ impl<'a> A11yBuilder<'a> {
         };
         self.added.push(Added::of(&node, parent));
         self.nodes.push(node);
-        self.note_top(id);
+        let record = self.current();
+        if let Some(record) = record {
+            self.records.publish(record, id);
+        }
         self.publications.push(Publication {
             given,
             live: id,
             widget: self.widget,
+            record,
         });
         id
     }
@@ -148,7 +157,8 @@ impl<'a> A11yBuilder<'a> {
     }
 
     /// `node_mut` looks up a node that the widget built now published, for relation and state
-    /// updates. It returns `None` for another widget's node. The caller can change any field but
+    /// updates. It returns `None` for another widget's node, even one whose widget answers the
+    /// same id. The caller can change any field but
     /// the id, the parent and the children. Changes to those have no effect, because `finish` puts
     /// back the tree the builder made. A node added as a secure field stays one, because `finish`
     /// gives it that role back. A plain node can still turn secure, which only hides more.
@@ -159,7 +169,7 @@ impl<'a> A11yBuilder<'a> {
     /// child's relations can't unseal what the child's field owns.
     pub fn node_mut(&mut self, id: NodeId) -> Option<&mut A11yNode> {
         let index = *self.assigned.get(&self.id_map.resolve_live(id))?;
-        if self.publications.get(index)?.widget != self.widget {
+        if self.publications.get(index)?.record != self.current() {
             return None;
         }
         let node = self.nodes.get_mut(index)?;

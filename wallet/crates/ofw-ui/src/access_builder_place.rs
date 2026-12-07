@@ -1,18 +1,20 @@
 //! This module places widgets in an [`A11yBuilder`] build. The toolkit builds each widget's nodes
-//! once, in the widget's own scope, and then places every child that the widget left out.
+//! once, in the widget's own scope, and then places every child that the widget left out. Each
+//! placed widget gets a [`WidgetRecord`].
 
 use super::A11yBuilder;
 use crate::access_id::NodeId;
+use crate::access_record::WidgetRecord;
 use crate::geometry::Point;
 use crate::widget::Widget;
 
-/// `Frame` records what a build knows of one widget while that widget builds: where each of its
-/// children lives, which of them it placed, and the first node it published.
+/// `Frame` records what a build knows of one widget while that widget builds: its record, where
+/// each of its children lives, and which of them it placed.
 pub(super) struct Frame {
+    record: usize,
     /// These are the addresses of the widget's children, in the order `children` lists them.
     kids: Vec<usize>,
     placed: Vec<bool>,
-    top: Option<NodeId>,
 }
 
 impl A11yBuilder<'_> {
@@ -35,44 +37,57 @@ impl A11yBuilder<'_> {
     /// only when `f` returns. A panic caught around one of them therefore leaves that state behind.
     /// A panic caught inside their `f`, around this call, leaves nothing behind.
     pub fn build_child(&mut self, child: &dyn Widget) -> Option<NodeId> {
-        if !self.claim(address(child)) {
+        let Some(slot) = self.claim(address(child)) else {
             // No record could name the nodes of a widget placed twice or from outside the tree.
             self.ambiguous = true;
             return None;
-        }
-        self.place(child)
+        };
+        self.place(child, Some(slot))
     }
 
     /// `build_root` builds the whole tree from `root`.
     pub(crate) fn build_root(&mut self, root: &dyn Widget) {
-        let _ = self.place(root);
+        let _ = self.place(root, None);
     }
 
-    /// `note_top` records `id` as the first node of the widget built now, unless it has one.
-    pub(super) fn note_top(&mut self, id: NodeId) {
-        if let Some(frame) = self.frames.last_mut() {
-            frame.top.get_or_insert(id);
-        }
+    /// `current` names the record of the widget built now.
+    pub(super) fn current(&self) -> Option<usize> {
+        self.frames.last().map(|frame| frame.record)
     }
 
     /// `claim` marks the first child of the widget built now that lives at `addr` and isn't
-    /// placed yet. It reports whether it found one.
-    fn claim(&mut self, addr: usize) -> bool {
-        let Some(frame) = self.frames.last_mut() else {
-            return false;
-        };
+    /// placed yet. It gives that child's slot in `children`.
+    fn claim(&mut self, addr: usize) -> Option<usize> {
+        let frame = self.frames.last_mut()?;
         let mut open = frame.kids.iter().zip(&frame.placed);
-        let slot = open.position(|(&kid, &placed)| kid == addr && !placed);
-        slot.map(|slot| frame.placed[slot] = true).is_some()
+        let slot = open.position(|(&kid, &placed)| kid == addr && !placed)?;
+        frame.placed[slot] = true;
+        Some(slot)
     }
 
-    /// `place` builds `widget` in its own scope and then places the children it left out.
-    fn place(&mut self, widget: &dyn Widget) -> Option<NodeId> {
+    /// `place` builds `widget`, the child in `slot` of the widget built now, in its own scope. It
+    /// then places the children `widget` left out.
+    fn place(&mut self, widget: &dyn Widget, slot: Option<usize>) -> Option<NodeId> {
         let kids = widget.children();
-        let mut scope = ChildScope::enter(self, widget.id(), &kids);
+        let mut scope = ChildScope::enter(self, widget, &kids, slot);
         let top = widget.build_a11y(scope.builder);
         scope.place_rest(&kids);
         top
+    }
+
+    /// `enter_record` records `widget`, placed under the open node, in `slot` of the widget built
+    /// now. It gives the index of the new record.
+    fn enter_record(&mut self, widget: &dyn Widget, kids: usize, slot: Option<usize>) -> usize {
+        let parent = self.current().zip(slot);
+        let record = WidgetRecord {
+            raw: widget.id(),
+            parent: None,
+            kids: vec![None; kids],
+            own: Vec::new(),
+            anchor: self.parent_stack.last().copied(),
+            stops: widget.focus_stops(),
+        };
+        self.records.enter(parent, record)
     }
 }
 
@@ -94,13 +109,19 @@ struct ChildScope<'b, 'a> {
 }
 
 impl<'b, 'a> ChildScope<'b, 'a> {
-    fn enter(builder: &'b mut A11yBuilder<'a>, id: NodeId, kids: &[&dyn Widget]) -> Self {
+    fn enter(
+        builder: &'b mut A11yBuilder<'a>,
+        widget: &dyn Widget,
+        kids: &[&dyn Widget],
+        slot: Option<usize>,
+    ) -> Self {
+        let record = builder.enter_record(widget, kids.len(), slot);
         builder.frames.push(Frame {
+            record,
             kids: kids.iter().map(|&kid| address(kid)).collect(),
             placed: vec![false; kids.len()],
-            top: None,
         });
-        let parent = std::mem::replace(&mut builder.widget, id);
+        let parent = std::mem::replace(&mut builder.widget, widget.id());
         let (origin, parents) = (builder.origin, builder.parent_stack.len());
         let clips = builder.clip_stack.len();
         ChildScope {
@@ -124,9 +145,13 @@ impl<'b, 'a> ChildScope<'b, 'a> {
         let left: Vec<usize> = (0..kids.len())
             .filter(|&slot| !frame.placed[slot])
             .collect();
-        builder.parent_stack.extend(frame.top);
+        let top = builder
+            .records
+            .get(frame.record)
+            .and_then(|r| r.own.first());
+        builder.parent_stack.extend(top.copied());
         for slot in left {
-            let _ = builder.place(kids[slot]);
+            let _ = builder.place(kids[slot], Some(slot));
         }
     }
 
