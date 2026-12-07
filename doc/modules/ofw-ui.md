@@ -122,10 +122,11 @@ and draw nothing.
   stays reachable through `children_mut` until `App` drains its queues. A closed dialog that
   queues the focus return to its opener therefore stays among its host's children.
 - `App::focus_changes` counts focus changes. The count grows each time focus moves or clears, and
-  each time a published snapshot turns the focused node secure or plain. A move between two focus
-  stops of one widget counts too, and so does a focused stop that leaves the focus order. A
-  platform layer compares the count before and after a dispatch, so focus that leaves and comes
-  back still counts.
+  each time a published snapshot turns secure focus on or off. `A11ySnapshot::is_secure_focus` holds
+  while the focused node is a `SecureTextField` or the snapshot is locked. A lock and an unlock
+  therefore each count, even without focus. A move between two focus stops of one widget counts too,
+  and so does a focused stop that leaves the focus order. A platform layer compares the count before
+  and after a dispatch, so focus that leaves and comes back still counts.
 - Composite widgets keep keyboard focus on the container and name the active child through
   `relations.active_descendant`.
 - `paint_focus_ring` draws a 2-point outer ring and 1-point inner separation ring on top of the
@@ -176,26 +177,26 @@ puts back what `add_leaf` gave each node when the build ends. `access_reach.rs` 
   never hands that number to a later node of the build. `App::id_for_key`, `EventCx::id_for_key`,
   `App::set_root` and `App::update_root` keep widget rebuilds synchronized with the identifier map.
 - **Lock.** Each node in one build gets its own id. A relation, a focus stop and a widget id name a
-  node by its id, so they can't tell two nodes on one id apart. A build is ambiguous when it
-  assigns an id that it already assigned, either the given id or the id that one resolves to. It
-  is also ambiguous when its seal would remove the snapshot root or a `MODAL` node. The duplicate
-  node gets a fresh id, so the build stays a valid tree. That check reads the identifier map
-  without changing it. A build is ambiguous too when two widgets in the widget tree have ids that
-  resolve to one live id after the build. Focus, actions, a modal and `App::deliver_to` couldn't
-  tell those widgets apart. Focus stops are not widget ids, and that check doesn't compare them.
-  The walk that finds secure focus stops makes the check, so that walk now runs in every build.
-  `App` publishes no node of an ambiguous build. The locked snapshot holds only the synthetic
-  window root, with the window title, no children and no actions. Focus clears.
-  `A11ySnapshot::locked` is set, so a platform layer keeps secure input on while the lock lasts. A
-  change of that flag alone still publishes a new revision. `A11ySnapshot::to_json` writes
-  `locked` only for a locked snapshot. Every clipboard write drops while the snapshot before or
-  after an event or update is locked. A pending text or composition event leaves the queue. No
-  key, text, IME, paste, pointer, scroll or menu event reaches a widget. `App::deliver_to` and
-  `App::perform_a11y` refuse. `App` still handles window events itself, such as resize, scale and
-  window focus, and `App::update_root` still runs. The first build that is not ambiguous publishes
-  normally and ends the lock. `App::is_locked` tells whether the window is locked. Two widgets on
-  one key always lock it, so the bug shows at once. A duplicate that lasts keeps the window
-  locked.
+  node by its id, so they can't tell two nodes on one id apart. A build is ambiguous when it assigns
+  an id that it already assigned, either the given id or the id that one resolves to. It is also
+  ambiguous when its seal would remove the snapshot root or a `MODAL` node. The duplicate node gets
+  a fresh id, so the build stays a valid tree. That check reads the identifier map without changing
+  it. A build is ambiguous too when two widgets in the widget tree have ids that resolve to one live
+  id after the build. Focus, actions, a modal and `App::deliver_to` couldn't tell those widgets
+  apart. Focus stops are not widget ids, and that check doesn't compare them. The walk that finds
+  secure focus stops makes the check, so that walk now runs in every build. `App` publishes no node
+  of an ambiguous build. The locked snapshot holds only the synthetic window root, with the window
+  title, no children and no actions. Focus clears. `A11ySnapshot::locked` is set, so a platform
+  layer keeps secure input on while the lock lasts. `App::focus_changes` counts the lock and the
+  unlock, so a platform stops a key press at either. A change of that flag alone still publishes a
+  new revision. `A11ySnapshot::to_json` writes `locked` only for a locked snapshot. Every clipboard
+  write drops while the snapshot before or after an event or update is locked. A pending text or
+  composition event leaves the queue. No key, text, IME, paste, pointer, scroll or menu event
+  reaches a widget. `App::deliver_to` and `App::perform_a11y` refuse. `App` still handles window
+  events itself, such as resize, scale and window focus, and `App::update_root` still runs. The
+  first build that is not ambiguous publishes normally and ends the lock. `App::is_locked` tells
+  whether the window is locked. Two widgets on one key always lock it, so the bug shows at once. A
+  duplicate that lasts keeps the window locked.
 - **Seal.** `access_reach.rs` plans the seal once per build. The seal reaches the nodes below a
   secure field, the nodes it owns, and the nodes below and owned by those in turn. An owned id
   missing from the tree ends no walk. A walk never enters an ancestor of its start. It never
@@ -480,31 +481,31 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   `tests/clipboard_alias.rs`, `tests/clipboard_emitters.rs`, `tests/clipboard_publishers.rs`,
   `tests/clipboard_rebuilds.rs`, `tests/clipboard_reid.rs`, `tests/clipboard_stop_owner.rs`,
   `tests/clipboard_caught_panic.rs`, `tests/builder_structure.rs`, `tests/duplicate_ids.rs`,
-  `tests/secure_duplicates.rs`, `tests/owns_restore.rs`, `tests/retired_ids.rs`,
-  `tests/key_ids.rs`, `tests/keyed_widget.rs`, `tests/lock.rs`, `tests/seal_lock.rs`,
+  `tests/secure_duplicates.rs`, `tests/owns_restore.rs`, `tests/retired_ids.rs`, `tests/key_ids.rs`,
+  `tests/keyed_widget.rs`, `tests/lock.rs`, `tests/lock_turn.rs`, `tests/seal_lock.rs`,
   `tests/seal_walk.rs` and `tests/seal_cycles.rs` cover paste, menu and clipboard routing. They
   cover queued `Paste` and `ImeReplace` scrubbing when a field turns secure. They cover
   `MenuCommand` bubbling from the focused widget to its ancestors and targeted non-bubbling delivery
   through `App::deliver_to`. They also cover event-time `AppEffect::Clipboard` filtering on secure
   fields. The filter covers aliased secure fields, widgets below a secure field and secure focus
   stops. It covers secure fields published under a key, and plain widgets rebuilt on a secure
-  field's id or on its key's live id. It covers a root swap that removes a secure field, and
-  widgets whose id or stops name another widget's secure field. It covers a secure field whose id a
-  widget changes through `node_mut`, a field that detaches its sealed child, a widget that tries to
-  change another widget's node, and a node that reuses a secure field's id. No sibling turns the
-  field plain, and no container that builds a field directly does either. A sibling that shares
-  the owner's id locks the window. A node that reuses an id the build already assigned locks it
-  too. The tests reach the lock through
-  an owned echo, a modal popup, a table header, chained duplicates, the window root and a modal
-  node. A locked window publishes no secret and passes no clipboard write. No input reaches a
-  widget while it lasts, and the next build without a duplicate ends it. A container that replaces
-  a field's relations, or adds `owns` entries through `node_mut`, keeps the owned echo sealed. An
-  id from another map, or a key whose id retired once or twice, never splits a field from its echo
-  or its stop's owner. A widget that caches its key's first id matches its node after each hide. A
-  field that owns a missing id still seals what it owns. An ownership cycle that a second field
-  owns into stays sealed and doesn't lock the window. It covers a widget whose secure focus stop a
-  child publishes, and a container that catches a child's build panic, with the siblings after it.
-  A plain sibling of a secure field keeps writing.
+  field's id or on its key's live id. It covers a root swap that removes a secure field, and widgets
+  whose id or stops name another widget's secure field. It covers a secure field whose id a widget
+  changes through `node_mut`, a field that detaches its sealed child, a widget that tries to change
+  another widget's node, and a node that reuses a secure field's id. No sibling turns the field
+  plain, and no container that builds a field directly does either. A sibling that shares the
+  owner's id locks the window. A node that reuses an id the build already assigned locks it too. The
+  tests reach the lock through an owned echo, a modal popup, a table header, chained duplicates, the
+  window root and a modal node. A locked window publishes no secret and passes no clipboard write.
+  No input reaches a widget while it lasts, and the next build without a duplicate ends it. A lock
+  and an unlock each count as a focus change. A container that replaces a field's relations, or adds
+  `owns` entries through `node_mut`, keeps the owned echo sealed. An id from another map, or a key
+  whose id retired once or twice, never splits a field from its echo or its stop's owner. A widget
+  that caches its key's first id matches its node after each hide. A field that owns a missing id
+  still seals what it owns. An ownership cycle that a second field owns into stays sealed and
+  doesn't lock the window. It covers a widget whose secure focus stop a child publishes, and a
+  container that catches a child's build panic, with the siblings after it. A plain sibling of a
+  secure field keeps writing.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs`, `tests/cursor_reset.rs`, `tests/cursor_in_event.rs` and

@@ -106,6 +106,14 @@ impl A11ySnapshot {
         self.nodes.iter().find(|node| node.id == id)
     }
 
+    /// `is_secure_focus` reports whether keys need secure handling: the focused node is a
+    /// [`Role::SecureTextField`], or the snapshot is locked. [`crate::App`] counts each change of
+    /// this answer as a focus change, and a platform host keeps secure input on while it holds.
+    pub fn is_secure_focus(&self) -> bool {
+        let focused = self.focus.and_then(|id| self.node(id));
+        self.locked || focused.is_some_and(|node| node.role == Role::SecureTextField)
+    }
+
     /// `validate` checks structural tree invariants, relations, actions, focus and ranges.
     pub fn validate(&self) -> Result<(), A11yError> {
         validate_snapshot(self)

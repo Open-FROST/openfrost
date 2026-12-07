@@ -5,7 +5,7 @@ use super::publish::Change;
 use super::App;
 use crate::access::{A11yKey, NodeId, NodeIdMap};
 use crate::app_queues::push_redraw;
-use crate::app_secure::{is_secure_focus, SecureView};
+use crate::app_secure::SecureView;
 use crate::event::{AppEffect, Cursor};
 use crate::focus::collect_focus_order;
 use crate::geometry::Size;
@@ -34,9 +34,8 @@ impl App {
     /// `secure_view` records what the published snapshot says about secure input.
     pub(super) fn secure_view(&self) -> SecureView {
         SecureView {
-            focus: is_secure_focus(&self.snapshot),
+            focus: self.snapshot.is_secure_focus(),
             widgets: self.build.secure_widgets.clone(),
-            locked: self.snapshot.locked,
         }
     }
 

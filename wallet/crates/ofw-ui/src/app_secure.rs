@@ -16,15 +16,14 @@ pub(crate) struct TaggedEffect {
 }
 
 /// `SecureView` records what one published snapshot says about secure input. `focus` tells
-/// whether a secure field held focus. `widgets` holds the ids that tie a widget to a secure field
-/// or to a node the seal removed: each publisher's raw id and its live id, the node's own raw and
-/// live ids, and the raw id and live id of each widget whose focus stop is such a node. `locked`
-/// tells that the publish was locked, which counts every widget as secure.
+/// whether keys needed secure handling: a secure field held focus, or the snapshot was locked.
+/// `widgets` holds the ids that tie a widget to a secure field or to a node the seal removed: each
+/// publisher's raw id and its live id, the node's own raw and live ids, and the raw id and live id
+/// of each widget whose focus stop is such a node.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SecureView {
     pub(crate) focus: bool,
     pub(crate) widgets: BTreeSet<NodeId>,
-    pub(crate) locked: bool,
 }
 
 pub(crate) fn is_secure_node(snapshot: &A11ySnapshot, id: NodeId) -> bool {
@@ -61,12 +60,6 @@ pub(crate) fn secure_focus_stops(
     focus.is_some_and(|id| is_secure_node(snapshot, id) && stops_at_secure_field(ev))
 }
 
-pub(crate) fn is_secure_focus(snapshot: &A11ySnapshot) -> bool {
-    snapshot
-        .focus
-        .is_some_and(|id| is_secure_node(snapshot, id))
-}
-
 /// `filter_clipboard_effects` drops every clipboard write produced during an event or update when
 /// a secure field held focus at its start or its end, or when either snapshot was locked. It also
 /// drops the write when a widget on the emitter chain was secure in either snapshot. It then
@@ -87,13 +80,10 @@ pub(crate) fn filter_clipboard_effects(
 /// `allows_effect` checks each raw widget id on the chain against the secure ids of both
 /// publishes. Those hold each secure widget's raw id and live id, and each secure or sealed node's
 /// raw and live ids. No id, even one retired during the update, hides a secure emitter. A locked
-/// publish lets no clipboard write pass.
+/// publish counts as secure focus, so it lets no clipboard write pass.
 fn allows_effect(item: &TaggedEffect, before: &SecureView, after: &SecureView) -> bool {
     if !matches!(item.effect, AppEffect::Clipboard(_)) {
         return true;
-    }
-    if before.locked || after.locked {
-        return false;
     }
     let secure = |id: &NodeId| before.widgets.contains(id) || after.widgets.contains(id);
     !before.focus && !after.focus && !item.stack.iter().any(secure)

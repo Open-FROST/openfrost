@@ -9,9 +9,7 @@ use crate::app_a11y_gate::{apply_focus_to_snapshot, resolve_a11y_focus_target};
 use crate::app_queues::{
     drain_widget_queues, push_redraw, reserve_widget_ids, translate_menu_effects,
 };
-use crate::app_secure::{
-    filter_clipboard_effects, is_secure_focus, scrub_text_events, SecureView, TaggedEffect,
-};
+use crate::app_secure::{filter_clipboard_effects, scrub_text_events, SecureView, TaggedEffect};
 use crate::event::{AppEffect, Event};
 use crate::focus::{collect_focus_order, FocusManager};
 use crate::geometry::{Point, Size};
@@ -249,10 +247,11 @@ impl App {
         self.snapshot = next;
     }
 
-    /// `count_secure_turn` counts a focus change when `next` turns the focused node secure or
-    /// plain. A platform stops routing a key press to the node at that turn.
+    /// `count_secure_turn` counts a focus change when `next` turns secure focus on or off: the
+    /// focused node turns secure or plain, or the window locks or unlocks. A platform stops
+    /// routing a key press at that turn.
     fn count_secure_turn(&mut self, next: &A11ySnapshot) {
-        if is_secure_focus(&self.snapshot) != is_secure_focus(next) {
+        if self.snapshot.is_secure_focus() != next.is_secure_focus() {
             self.focus.count_change();
         }
     }

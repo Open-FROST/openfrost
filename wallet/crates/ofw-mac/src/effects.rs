@@ -1,15 +1,16 @@
 //! This module runs platform-independent [`AppEffect`] routing and secure clipboard filtering.
 
-use ofw_ui::{A11ySnapshot, AppEffect, Cursor, Event, Mods, MouseButton, NodeId, Point, Role};
+use ofw_ui::{A11ySnapshot, AppEffect, Cursor, Event, Mods, MouseButton, NodeId, Point};
 
 use crate::menu::{has_popup_items, translate_menu_spec, MacMenuItem};
 
-/// `is_secure_focus` reports whether keys need secure handling: the snapshot's focused node is a
-/// [`Role::SecureTextField`], or the snapshot is locked. A locked window has no focus, but its
-/// keys still skip the input method, and secure event input stays on while the lock lasts.
+/// `is_secure_focus` reports whether keys need secure handling, through
+/// [`A11ySnapshot::is_secure_focus`]: the focused node is a secure text field, or the snapshot is
+/// locked. A locked window has no focus, but its keys still skip the input method, and secure
+/// event input stays on while the lock lasts. `ofw-ui` counts each change of this answer as a
+/// focus change, so a key press stops at it.
 pub fn is_secure_focus(snapshot: &A11ySnapshot) -> bool {
-    let focused = snapshot.focus.and_then(|id| snapshot.node(id));
-    snapshot.locked || focused.is_some_and(|node| node.role == Role::SecureTextField)
+    snapshot.is_secure_focus()
 }
 
 /// `track_right_down` records the click location of the latest held right-button press.
