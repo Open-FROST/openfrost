@@ -114,8 +114,10 @@ and draw nothing.
   dialogs. A widget therefore consumes `Escape` only to close an overlay it owns or while it holds
   focus.
 - While a node carries `States::MODAL`, keys reach only the widgets inside the modal. A widget's
-  region is that of the nodes it published. A widget is inside when all its published nodes lie
-  in the modal, and the modal hides none of them. A widget that published no node, or whose nodes
+  region is that of the nodes it published. A widget is inside when the modal's scope holds
+  all its published nodes. A node the widget hides inside the modal still counts as inside, so a
+  hidden leaf inside a modal takes clicks. A widget takes keys only while its first published node
+  is enabled and accessible. A widget that published no node, or whose nodes
   the seal removed, takes the region of its anchor, the node it was placed under. A sealed
   anchor, or none, is outside. A widget with nodes both inside and outside the modal routes
   pointer events but takes no keys. `app_reach.rs` decides this once for each publish, from the
@@ -512,7 +514,9 @@ is the retained-mode core that owns the root widget, viewport size, display scal
 - `tests/placement_identity.rs` checks that zero-sized siblings each build once, and that placing
   the first field of a listed wrapper locks the window.
 - `tests/modal_hosts.rs` checks that a modal host that leaves a child to the toolkit locks the
-  window, and that a dialog that places its content inside its modal node takes input.
+  window, and that a dialog that places its content inside its modal node takes input. A widget
+  that hides one of its nodes inside the modal still takes keys, and a hidden leaf there takes
+  clicks.
 - `tests/modal_input.rs`, `tests/modal_attribution.rs`, `tests/modal_regions.rs`,
   `tests/focus_ring.rs`, `tests/layout_snap.rs` and `tests/app_sync.rs` cover modal input isolation,
   focus rings and flex edges at 1.5x, and the effects and layout of rebuilt trees. The widget right

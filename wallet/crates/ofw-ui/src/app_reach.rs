@@ -119,9 +119,11 @@ impl Scan<'_> {
         }
     }
 
+    /// `in_modal` reports whether the open modal's scope holds `node`. A node a widget hides inside
+    /// the modal still counts as inside. `takes_keys` checks the widget's first node on its own.
     fn in_modal(&self, node: &A11yNode) -> bool {
         let scope = self.modal.as_ref();
-        scope.is_some_and(|scope| scope.contains(&node.id)) && !is_hidden(node)
+        scope.is_some_and(|scope| scope.contains(&node.id))
     }
 
     /// `is_secure` reports whether the widget `index` names is secure: it published a secure field
