@@ -121,9 +121,11 @@ and draw nothing.
   through `EventCx::dispatch_child` or a capture, also pass through the ancestors that route to
   the modal, but never reach a background sibling.
 - The widget that owns a modal publishes the modal node and handles `Escape` itself. The modal's
-  ancestors stay in the accessibility tree without their actions. A host may publish the modal
-  node and hold a background pane beside it. A widget in the pane sits outside the modal, with or
-  without a node of its own.
+  ancestors stay in the accessibility tree without their actions. A widget that publishes a modal
+  node places each of its children itself, with `build_child`. Leaving one to the toolkit locks
+  the window, because the toolkit would place it under the widget's first node, inside the modal.
+  A host may publish the modal node and place a background pane beside it. A widget in that pane
+  sits outside the modal, with or without a node of its own.
 - A widget that queues work through `take_effects`, `take_a11y_events` or `take_focus_request`
   stays reachable through `children_mut` until `App` drains its queues. A closed dialog that
   queues the focus return to its opener therefore stays among its host's children.
@@ -207,7 +209,8 @@ node when the build ends. `access_reach.rs` plans the seal.
   the lock. `App::is_locked` tells whether the window is locked. Two widgets whose ids are on one
   key lock it, so the bug shows at once. A widget whose id names a node another widget published
   does not, because no widget id decides who owns a node. A build is ambiguous too when it places a
-  widget outside `children()`, or one child twice. So is a build in which a focus stop names a node
+  widget outside `children()`, or one child twice. So is a build in which a widget that published
+  a modal node leaves a child to the toolkit. So is a build in which a focus stop names a node
   that neither its widget nor a widget below it published. A duplicate that lasts keeps the window
   locked.
 - **Seal.** `access_reach.rs` plans the seal once per build. The seal reaches the nodes below a
@@ -296,7 +299,8 @@ node when the build ends. `access_reach.rs` plans the seal.
   child gets the widget's own origin and clip. A widget hides a child by leaving it out of
   `children()`. A container that calls a child's `build_a11y` itself builds that child twice, and
   the duplicate ids lock the window. Placing a widget that isn't in `children()`, or placing one
-  child twice, locks it too. `build_child` finds the child among `children()` by its address.
+  child twice, locks it too. So does a widget that publishes a modal node and leaves a child to
+  the toolkit. `build_child` finds the child among `children()` by its address.
 - **Records.** Each build keeps a record of each widget it placed, in `access_record.rs`. A record
   holds the widget's raw id, its parent's record, its children's records in the order of
   `children()`, and the live ids of the nodes the widget published itself. Its first node is its
@@ -496,6 +500,8 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   except `Destroyed`, and every published tree validates, through aliasing, nested modals, table
   growth, clips and widget-claimed events. `tests/access_actions.rs` and `tests/access_secure.rs`
   cover rejected actions and secure fields.
+- `tests/modal_hosts.rs` checks that a modal host that leaves a child to the toolkit locks the
+  window, and that a dialog that places its content inside its modal node takes input.
 - `tests/modal_input.rs`, `tests/modal_attribution.rs`, `tests/modal_regions.rs`,
   `tests/focus_ring.rs`, `tests/layout_snap.rs` and `tests/app_sync.rs` cover modal input isolation,
   focus rings and flex edges at 1.5x, and the effects and layout of rebuilt trees. The widget right

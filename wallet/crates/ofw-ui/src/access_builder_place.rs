@@ -5,6 +5,7 @@
 use super::A11yBuilder;
 use crate::access_id::NodeId;
 use crate::access_record::WidgetRecord;
+use crate::access_state::States;
 use crate::geometry::Point;
 use crate::widget::Widget;
 
@@ -28,7 +29,8 @@ impl A11yBuilder<'_> {
     /// didn't place, in order. It builds them under the widget's first node, or under the node
     /// open around the widget when the widget published none. A container that calls a child's
     /// `build_a11y` itself therefore builds that child twice, and the duplicate ids lock the
-    /// window.
+    /// window. A widget that publishes a modal node places each child itself, because the toolkit
+    /// would place a child it left out inside the modal. Leaving one out locks the window.
     ///
     /// The builder returns to the current widget, origin, parent and clip when the child's build
     /// returns or unwinds. A container that catches a child's panic around this call therefore
@@ -89,6 +91,16 @@ impl A11yBuilder<'_> {
         };
         self.records.enter(parent, record)
     }
+
+    /// `publishes_modal` reports whether the widget `record` names published a modal node.
+    fn publishes_modal(&self, record: usize) -> bool {
+        let own = self
+            .records
+            .get(record)
+            .map_or(&[][..], |r| r.own.as_slice());
+        let modal = |&index: &usize| self.nodes[index].states.contains(States::MODAL);
+        own.iter().filter_map(|id| self.assigned.get(id)).any(modal)
+    }
 }
 
 /// `address` gives the address of `widget`, which tells a child apart from its siblings.
@@ -135,20 +147,21 @@ impl<'b, 'a> ChildScope<'b, 'a> {
 
     /// `place_rest` places each child the widget left out, in order. It builds them at the
     /// widget's own origin and clip, under the widget's first node, or under the node open around
-    /// the widget when it published none.
+    /// the widget when it published none. A widget that published a modal node must place each
+    /// child itself, so leaving one out locks the window.
     fn place_rest(&mut self, kids: &[&dyn Widget]) {
         self.restore();
         let builder = &mut *self.builder;
         let Some(frame) = builder.frames.last() else {
             return;
         };
+        let record = frame.record;
         let left: Vec<usize> = (0..kids.len())
             .filter(|&slot| !frame.placed[slot])
             .collect();
-        let top = builder
-            .records
-            .get(frame.record)
-            .and_then(|r| r.own.first());
+        // The first node may be the modal, and a background pane placed under it would sit inside.
+        builder.ambiguous |= !left.is_empty() && builder.publishes_modal(record);
+        let top = builder.records.get(record).and_then(|r| r.own.first());
         builder.parent_stack.extend(top.copied());
         for slot in left {
             let _ = builder.place(kids[slot], Some(slot));
