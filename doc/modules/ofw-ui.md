@@ -222,17 +222,17 @@ node when the build ends. `access_reach.rs` plans the seal.
   still publishes a new revision. `A11ySnapshot::to_json` writes `locked` only for a locked
   snapshot. Every clipboard write drops while the snapshot before or after an event or update is
   locked. A pending text or composition event leaves the queue. No key, text, IME, paste, pointer,
-  scroll or menu event reaches a widget, and a lock ends a live pointer capture. `App::deliver_to`
-  and `App::perform_a11y` refuse. Only the cancel of a discarded composition still reaches its
-  owner, as **Composition cancel** describes. `App` still handles window events itself, such as
-  resize, scale and window focus, and `App::update_root` still runs. The first build that is not
-  ambiguous publishes normally and ends the lock. `App::is_locked` tells whether the window is
-  locked. Two widgets whose ids are on one key lock it, so the bug shows at once. A widget whose id
-  names a node another widget published does not, because no widget id decides who owns a node. A
-  build is ambiguous too when it places a widget outside `children()`, or one child twice. So is a
-  build in which a widget that published a modal node leaves a child to the toolkit. So is a build
-  in which a focus stop names a node that neither its widget nor a widget below it published. A
-  duplicate that lasts keeps the window locked.
+  scroll or menu event reaches a widget, and a lock ends a live pointer capture. `App::deliver_to`,
+  `App::deliver_to_opener` and `App::perform_a11y` refuse. Only the cancel of a discarded
+  composition still reaches its owner, as **Composition cancel** describes. `App` still handles
+  window events itself, such as resize, scale and window focus, and `App::update_root` still runs.
+  The first build that is not ambiguous publishes normally and ends the lock. `App::is_locked` tells
+  whether the window is locked. Two widgets whose ids are on one key lock it, so the bug shows at
+  once. A widget whose id names a node another widget published does not, because no widget id
+  decides who owns a node. A build is ambiguous too when it places a widget outside `children()`, or
+  one child twice. So is a build in which a widget that published a modal node leaves a child to the
+  toolkit. So is a build in which a focus stop names a node that neither its widget nor a widget
+  below it published. A duplicate that lasts keeps the window locked.
 - **Seal.** `access_reach.rs` plans the seal once per build. The seal reaches the nodes below a
   secure field, the nodes it owns, and the nodes below and owned by those in turn. An owned id
   missing from the tree ends no walk. A walk never enters an ancestor of its start. It never

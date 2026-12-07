@@ -20,8 +20,8 @@ pub(crate) struct WidgetRecord {
     /// These indexes name the records of the widget's children, in the order `children` listed
     /// them. A child whose build never started, because a build above it unwound, has none.
     pub(crate) kids: Vec<Option<usize>>,
-    /// These are the live ids of the nodes the widget published, in order. The first is its top
-    /// node.
+    /// These are the live ids of the nodes the widget published, in order. `first_published`
+    /// gives the first of them that the seal left.
     pub(crate) own: Vec<NodeId>,
     /// This id names the node open where the widget was placed. A widget placed at the top of the
     /// tree has none.

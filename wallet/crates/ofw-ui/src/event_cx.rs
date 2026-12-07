@@ -219,7 +219,10 @@ impl<'a> EventCx<'a> {
 
     /// `dispatch_child` delivers `ev` to `child`, translating pointer points into child space.
     /// `child` must be one of the children of the widget that calls it, as the published build
-    /// placed them. Any other widget gets nothing.
+    /// placed them. Any other widget gets nothing. A pointer event needs a child that routes the
+    /// pointer. Any other event needs a child that takes keys. That holds for keys, and also for
+    /// window focus, text, paste, menu and input-method events. A container that forwards
+    /// `FocusWindow(false)` to a disabled child therefore drops it.
     pub fn dispatch_child(&mut self, rect: Rect, child: &mut dyn Widget, ev: &Event) -> Handled {
         let current = self.record_stack.last().copied();
         match current.and_then(|current| self.records().kid(current, child.id())) {
@@ -228,9 +231,7 @@ impl<'a> EventCx<'a> {
         }
     }
 
-    /// `dispatch_record` delivers `ev` to `widget`, which the record `index` names, at `rect`. A
-    /// pointer event needs a widget that routes the pointer. Any other event needs a widget that
-    /// takes keys, so a container never forwards a key to a child the reach keeps keys from.
+    /// `dispatch_record` delivers `ev` to the widget `index` names, as `dispatch_child` describes.
     pub(crate) fn dispatch_record(
         &mut self,
         index: usize,
