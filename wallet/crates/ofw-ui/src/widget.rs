@@ -15,8 +15,9 @@ use crate::theme::{TextStyle, Theme};
 pub trait Widget {
     /// `id` returns this widget's stable [`NodeId`]. Each widget in the tree needs an id that no
     /// other widget's id resolves to, so focus, actions, a modal and `App::deliver_to` can tell
-    /// them apart. Two widgets on one key break that and lock the window, as
-    /// [`crate::App::is_locked`] describes.
+    /// them apart. Two widgets whose ids are on one key break that and lock the window, as
+    /// [`crate::App::is_locked`] describes. An id that names a node another widget published
+    /// doesn't lock it, but takes that node's focus and keys.
     fn id(&self) -> NodeId;
 
     /// `layout` measures and arranges this widget within `max` logical points.

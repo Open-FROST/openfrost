@@ -192,11 +192,13 @@ puts back what `add_leaf` gave each node when the build ends. `access_reach.rs` 
   new revision. `A11ySnapshot::to_json` writes `locked` only for a locked snapshot. Every clipboard
   write drops while the snapshot before or after an event or update is locked. A pending text or
   composition event leaves the queue. No key, text, IME, paste, pointer, scroll or menu event
-  reaches a widget. `App::deliver_to` and `App::perform_a11y` refuse. `App` still handles window
-  events itself, such as resize, scale and window focus, and `App::update_root` still runs. The
-  first build that is not ambiguous publishes normally and ends the lock. `App::is_locked` tells
-  whether the window is locked. Two widgets on one key always lock it, so the bug shows at once. A
-  duplicate that lasts keeps the window locked.
+  reaches a widget, and a lock ends a live pointer capture. `App::deliver_to` and
+  `App::perform_a11y` refuse. `App` still handles window events itself, such as resize, scale and
+  window focus, and `App::update_root` still runs. The first build that is not ambiguous publishes
+  normally and ends the lock. `App::is_locked` tells whether the window is locked. Two widgets whose
+  ids are on one key lock it, so the bug shows at once. A widget whose id names a node another
+  widget published does not, as **Limits until Task 7b** says. A duplicate that lasts keeps the
+  window locked.
 - **Seal.** `access_reach.rs` plans the seal once per build. The seal reaches the nodes below a
   secure field, the nodes it owns, and the nodes below and owned by those in turn. An owned id
   missing from the tree ends no walk. A walk never enters an ancestor of its start. It never
@@ -250,12 +252,23 @@ puts back what `add_leaf` gave each node when the build ends. `access_reach.rs` 
   the ids it held at once. Keyboard handlers get their window origin from their accessibility
   node. A widget without one gets the window origin, so it doesn't place a menu it opens from a
   key.
-- **Limits until Task 7b.** Task 7b redesigns how widgets own nodes. Until then, modal reach fails
-  open for a modal host that also holds the background. Such a host publishes the modal node under
-  its own id and builds a background pane beside it. A widget in the pane whose id names no node,
-  such as one that publishes through `A11yBuilder::id_for_key`, sits inside the modal through its
-  host. It takes keys and clicks behind the modal. An ignored test in `tests/modal_attribution.rs`
-  records this case.
+- **Limits until Task 7b.** Task 7b redesigns how widgets own nodes. Until then, `App` matches a
+  widget to a node by the widget's live id and its focus stops, not by the nodes it published. Four
+  kinds of tree defeat that match, and Task 7b owns each of them.
+  - A widget id or focus stop that names a node another, unrelated widget published. The widget
+    then takes that node's focus, keys and place in a modal. A node-less widget whose id is the
+    live id of a modal node's key sits inside the modal. Its stop can also hold focus ahead of the
+    node's publisher and stop the keys meant for that publisher.
+  - A modal host that also holds the background. Such a host publishes the modal node under its
+    own id and builds a background pane beside it. A widget in the pane whose id names no node,
+    such as one that publishes through `A11yBuilder::id_for_key`, sits inside the modal through its
+    host. It takes keys and clicks behind the modal. An ignored test in
+    `tests/modal_attribution.rs` records this case.
+  - A container that forgets `build_child`. It then publishes its child's nodes itself, so the
+    builder can't tell the two apart. **Secure publishers** describes what follows.
+  - A keyless id retired twice. Its alias retires with the second hide, so the first id and that
+    alias each move onto a new alias. A widget that caches the first id and one that holds the
+    alias then match two different nodes, and nothing locks.
 - **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
   It drops the nodes below the field, the nodes the field owns, and the nodes below or owned by
   those. A build that gives a secure field's id to a second node locks the window, as **Lock**
@@ -500,14 +513,15 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   The lock tests read the text each event carries, because an event's `Debug` form hides typed text.
   A text event a widget queues while the window is locked leaves the queue. No input reaches a
   widget while it lasts, and the next build without a duplicate ends it. A lock and an unlock each
-  count as a focus change. A container that replaces a field's relations, or adds `owns` entries
-  through `node_mut`, keeps the owned echo sealed. An id from another map, or a key whose id retired
-  once or twice, never splits a field from its echo or its stop's owner. A widget that caches its
-  key's first id matches its node after each hide. A field that owns a missing id still seals what
-  it owns. An ownership cycle that a second field owns into stays sealed and doesn't lock the
-  window. It covers a widget whose secure focus stop a child publishes, and a container that catches
-  a child's build panic, with the siblings after it. A plain sibling of a secure field keeps
-  writing.
+  count as a focus change, and a lock ends a pointer capture without focus. A build that meets a
+  duplicate again leaves the id map as it was. A container that replaces a field's relations, or
+  adds `owns` entries through `node_mut`, keeps the owned echo sealed. An id from another map, or a
+  key whose id retired once or twice, never splits a field from its echo or its stop's owner. A
+  widget that caches its key's first id matches its node after each hide. A field that owns a
+  missing id still seals what it owns. An ownership cycle that a second field owns into stays sealed
+  and doesn't lock the window. It covers a widget whose secure focus stop a child publishes, and a
+  container that catches a child's build panic, with the siblings after it. A plain sibling of a
+  secure field keeps writing.
 - `tests/secure_bubbling.rs` checks that a secure field's character keys, space bar, text, paste
   and IME events stop without bubbling while shortcuts and `Tab` still work.
 - `tests/pointer_capture.rs`, `tests/cursor_reset.rs`, `tests/cursor_in_event.rs` and

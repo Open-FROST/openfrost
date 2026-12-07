@@ -1,6 +1,6 @@
 //! These tests verify that a widget whose focus stop is a secure field stays secure when a child
 //! publishes that field. Keys for the stop go to the widget that declares it. A sibling that takes
-//! the live id of a cached stop's key locks the window.
+//! the live id of a cached stop's key locks the window. The duplicate node leaves the id map alone.
 
 mod lock_support;
 mod owner_support;
@@ -210,4 +210,46 @@ fn cached_field_and_a_sibling_on_its_key_lock_the_window() {
     });
     assert_eq!(app.focus(), None, "Tab reached a widget");
     assert!(!app.set_focus(Some(raw)).0, "the cached field took focus");
+}
+
+/// `assert_rebuild_keeps_the_id_map` checks that a build of the locked tree leaves the id map as
+/// it was. The lock retired the quiet field's id, so the first build moves that id onto an alias.
+/// Each later build meets the duplicate again and must change nothing.
+fn assert_rebuild_keeps_the_id_map(app: &mut App) {
+    let _ = app.update_root(|_, _| ());
+    let map = format!("{:?}", app.id_map());
+    let _ = app.update_root(|_, _| ());
+    let after = format!("{:?}", app.id_map());
+    assert_eq!(after, map, "the duplicate changed the id map");
+}
+
+#[test]
+fn duplicate_on_a_cached_fields_key_leaves_the_id_map_alone() {
+    let key = A11yKey::widget("pw");
+    let mut id_map = NodeIdMap::new();
+    let raw = id_map.id_for_key(key.clone());
+    let cached = move || -> Box<dyn Widget> {
+        Box::new(Plain {
+            id: raw,
+            ..plain(false)
+        })
+    };
+    let (mut app, _) = realias(Some(&key), id_map, cached);
+    assert_locked(&app);
+    let alias = app.id_map().lookup(&key);
+    assert!(
+        alias.is_some_and(|id| id != raw),
+        "the key kept its retired id"
+    );
+    assert_rebuild_keeps_the_id_map(&mut app);
+
+    let _ = app.set_root(column(NodeId::next(), vec![cached()]));
+    assert!(!app.is_locked(), "the lock outlived the duplicate");
+    assert_eq!(
+        app.id_map().lookup(&key),
+        alias,
+        "the duplicate moved the key"
+    );
+    assert!(app.set_focus(Some(raw)).0, "the cached field took no focus");
+    assert_eq!(app.focus(), alias);
 }

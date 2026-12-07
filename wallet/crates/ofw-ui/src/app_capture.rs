@@ -60,6 +60,9 @@ impl App {
         }
     }
 
+    /// `sync_capture_state` drops a live capture after a publish that locks the window, removes
+    /// the capture's widget or puts it behind an open modal. It also drops a capture when focus
+    /// moved away from the focus the capture started with.
     pub(super) fn sync_capture_state(&mut self, started_capture: bool, prev_focus: Option<NodeId>) {
         let Some(capture) = self.pointer_capture.filter(|c| c.live) else {
             return;
@@ -67,7 +70,8 @@ impl App {
         let live_target = self.id_map.resolve_live(capture.target);
         let blocked = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map)
             .is_some_and(|reach| !reach.routes_pointer(live_target));
-        if blocked || !holds_widget(self.root.as_ref(), live_target, &self.id_map) {
+        let held = holds_widget(self.root.as_ref(), live_target, &self.id_map);
+        if self.is_locked() || blocked || !held {
             self.drop_live_capture();
             return;
         }

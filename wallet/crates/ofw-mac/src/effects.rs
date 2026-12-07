@@ -32,7 +32,8 @@ pub fn track_right_down(right_down: &mut Option<Point>, ev: &Event) {
 
 /// `EffectHost` connects the pure effect loop to native window, clipboard and menu calls.
 pub trait EffectHost {
-    /// `is_secure_focus` reports whether keyboard focus rests on a secure text field.
+    /// `is_secure_focus` reports whether keys need secure handling: keyboard focus rests on a
+    /// secure text field, or the window is locked.
     fn is_secure_focus(&self) -> bool;
     /// `set_cursor` sets the native window cursor shape.
     fn set_cursor(&mut self, cursor: Cursor);

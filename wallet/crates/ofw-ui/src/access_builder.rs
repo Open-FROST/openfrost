@@ -128,9 +128,9 @@ impl<'a> A11yBuilder<'a> {
     /// id. When the build already assigned the id this node resolves to, this node gets a fresh id
     /// and the build turns ambiguous. A relation, a focus stop and a widget id name a node by its
     /// id, so they can't tell such nodes apart. The app therefore publishes no node of an
-    /// ambiguous build and locks the window until a build is not ambiguous. Two widgets on one key
-    /// always lock it, so the bug shows at once. Roles and relations are read when the build ends,
-    /// after every `node_mut` call.
+    /// ambiguous build and locks the window until a build is not ambiguous. Two nodes built on one
+    /// key always lock it, so the bug shows at once. Roles and relations are read when the build
+    /// ends, after every `node_mut` call.
     pub fn add_leaf(&mut self, mut node: A11yNode) -> NodeId {
         let given = node.id;
         let id = self.assign_id(given);

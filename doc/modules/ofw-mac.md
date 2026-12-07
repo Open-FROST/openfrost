@@ -148,13 +148,14 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - While the focused node is a `SecureTextField`, `keyDown:` skips `interpretKeyEvents:`, discards
   any active composition, and delivers an `EventBatch` of `Event::Key` and printable `Event::Text`.
 - `effects::is_secure_focus` calls `A11ySnapshot::is_secure_focus`, so the host and `ofw-ui` agree.
-  It also holds while the snapshot is locked. `ofw-ui` locks the window after a build that gives one
-  id to two nodes, and the lock clears focus. Keys in a locked window therefore still skip the input
-  method, and secure event input stays on until the lock ends. `App` drops those keys. The host
-  reads `A11ySnapshot::locked`, because every secure check reads a snapshot, often one saved before
-  an event. One flag on the snapshot covers each of them. `ofw-ui` counts a lock and an unlock as
-  focus changes, so a key press stops at either. Its later `Event::Text` never reaches a widget on
-  the other side.
+  It also holds while the snapshot is locked. `ofw-ui` locks the window after an ambiguous build:
+  one that gives one id to two nodes, one whose seal would remove the root or a modal node, or one
+  after which two widgets' ids resolve to one live id. The lock clears focus, but keys in a locked
+  window still skip the input method, and secure event input stays on until the lock ends. `App`
+  drops those keys. The host reads `A11ySnapshot::locked`, because every secure check reads a
+  snapshot, often one saved before an event. One flag on the snapshot covers each of them. `ofw-ui`
+  counts a lock and an unlock as focus changes, so a key press stops at either. Its later
+  `Event::Text` never reaches a widget on the other side.
 - The space bar sends `Key::Space` and `Event::Text`. `ofw-ui` stops `Key::Space` at the secure
   field like a character key, so no ancestor sees the press or drops the typed space. Every other
   named key reports a control or function-key character and sends no `Event::Text`.
