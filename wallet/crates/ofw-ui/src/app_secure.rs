@@ -150,9 +150,9 @@ pub(crate) fn secure_widgets(
 /// live id. It walks the whole tree through `children()`, built or not, so a widget the build
 /// never reached, below a caught panic or in a slot another widget took, still counts. Where no
 /// walk along the build's records reaches a widget, the toolkit names it by its id: as a menu's
-/// opener, as the holder of a pointer capture, and as the child a container hands to
-/// `dispatch_child`. Two widgets on one id would make each of those ambiguous, so the build locks
-/// the window. Focus stops are not widget ids, and the walk doesn't compare them.
+/// opener and as the holder of a pointer capture. Two widgets on one id would make each of those
+/// ambiguous, so the build locks the window. Focus stops are not widget ids, and the walk doesn't
+/// compare them.
 pub(crate) fn widget_ids_distinct(root: &dyn Widget, id_map: &NodeIdMap) -> bool {
     let mut seen = BTreeSet::new();
     let mut stack = vec![root];

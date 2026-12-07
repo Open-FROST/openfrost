@@ -183,12 +183,6 @@ impl Records {
         self.widgets.get(parent)?.kids.get(slot).copied().flatten()
     }
 
-    /// `kid` names the record of the child of `parent` whose raw id is `raw`.
-    pub(crate) fn kid(&self, parent: usize, raw: NodeId) -> Option<usize> {
-        let kids = self.widgets.get(parent)?.kids.iter().flatten();
-        kids.copied().find(|&kid| self.widgets[kid].raw == raw)
-    }
-
     /// `path` lists the records from the root down to `index`, both included.
     pub(crate) fn path(&self, index: usize) -> Vec<usize> {
         let mut path: Vec<usize> = self.chain(index).collect();

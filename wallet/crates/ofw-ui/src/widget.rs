@@ -85,7 +85,9 @@ pub trait Widget {
     ) -> A11yResult;
 
     /// `children` returns borrowed child widgets in tree order. The toolkit builds the nodes of
-    /// every widget listed here, so a widget hides a child by leaving it out.
+    /// every widget listed here, so a widget hides a child by leaving it out. `build_child`,
+    /// `dispatch_child` and `paint_child` find a child by its slot in this list, so a hidden child
+    /// handed to them gets nothing.
     fn children(&self) -> Vec<&dyn Widget>;
 
     /// `children_mut` returns mutable child widgets in tree order.

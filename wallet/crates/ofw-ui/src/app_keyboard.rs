@@ -6,6 +6,7 @@ use crate::access::{A11ySnapshot, NodeId};
 use crate::app_route::{along, child_of, root_record};
 use crate::app_secure::{is_secure_node, secure_focus_stops, stops_at_secure_field};
 use crate::event::{Event, Handled, Key};
+use crate::event_cx::Entry;
 use crate::focus::FocusManager;
 use crate::widget::{EventCx, Widget};
 
@@ -176,7 +177,7 @@ fn deliver_at_origin(
 ) -> Handled {
     let first = cx.records().first_published(index, |id| snapshot.node(id));
     let origin = first.map_or(cx.origin(), |node| node.bounds.origin());
-    cx.enter(index, widget.id(), origin, |cx| widget.event(cx, ev))
+    cx.enter(Entry::of(index, widget), origin, |cx| widget.event(cx, ev))
 }
 
 fn from_handled(handled: Handled) -> Dispatch {

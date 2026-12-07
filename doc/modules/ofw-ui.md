@@ -78,6 +78,7 @@ and draw nothing.
 ## Layout
 
 `widget.rs` and `event_cx.rs` define the `Widget` trait together with `LayoutCx` and `EventCx`.
+`event_cx_enter.rs` enters a widget for an event and hands an event from a container to a child.
 `pointer_capture.rs` records a pointer capture and moves pointer points into a widget's space.
 `layout.rs`, `flex.rs` and `flex_axis.rs` provide `Row` and `Column` containers with `gap`,
 `padding`, `CrossAlign` and per-child `flex` weights.
@@ -131,7 +132,11 @@ and draw nothing.
   pass through the ancestors that route to the modal, but never reach a background sibling.
   `dispatch_child` hands a pointer event only to a child that routes the pointer, and any other
   event only to a child that takes keys. A secure field that forwards a key to its sealed child
-  therefore hands it nothing.
+  therefore hands it nothing. `dispatch_child` finds the child's slot in the list `children()` gave
+  when the toolkit entered the container, by the child's address and its id. It then checks the
+  raw id of the record the build placed in that slot. A widget at no slot gets nothing, so a hidden
+  twin on a listed child's id hears nothing. A container that changes its children during an
+  event, and then dispatches to a moved child, gets nothing for that event.
 - The widget that owns a modal publishes the modal node and handles `Escape` itself. The modal's
   ancestors stay in the accessibility tree without their actions. A widget that publishes a modal
   node places each of its children itself, with `build_child`. Leaving one to the toolkit locks
@@ -212,27 +217,28 @@ node when the build ends. `access_reach.rs` plans the seal.
   ambiguous too when two widgets in the widget tree have ids that resolve to one live id after the
   build. That check walks the whole tree through `children()`, built or not, so a widget below a
   caught build panic counts too. Where no walk along the build's records reaches a widget, the
-  toolkit names it by its id: as a menu's opener, as the holder of a pointer capture, and as the
-  child a container hands to `dispatch_child` or `paint_child`. Two widgets on one id would make
-  each of those ambiguous. Focus stops are not widget ids, and that check doesn't compare them.
-  `App` publishes no node of an ambiguous build. The locked snapshot holds only the synthetic window
-  root, with the window title, no children and no actions. Focus clears. `A11ySnapshot::locked` is
-  set, so a platform layer keeps secure input on while the lock lasts. `App::focus_changes` counts
-  the lock and the unlock, so a platform stops a key press at either. A change of that flag alone
-  still publishes a new revision. `A11ySnapshot::to_json` writes `locked` only for a locked
-  snapshot. Every clipboard write drops while the snapshot before or after an event or update is
-  locked. A pending text or composition event leaves the queue. No key, text, IME, paste, pointer,
-  scroll or menu event reaches a widget, and a lock ends a live pointer capture. `App::deliver_to`,
-  `App::deliver_to_opener` and `App::perform_a11y` refuse. Only the cancel of a discarded
-  composition still reaches its owner, as **Composition cancel** describes. `App` still handles
-  window events itself, such as resize, scale and window focus, and `App::update_root` still runs.
-  The first build that is not ambiguous publishes normally and ends the lock. `App::is_locked` tells
-  whether the window is locked. Two widgets whose ids are on one key lock it, so the bug shows at
-  once. A widget whose id names a node another widget published does not, because no widget id
-  decides who owns a node. A build is ambiguous too when it places a widget outside `children()`, or
-  one child twice. So is a build in which a widget that published a modal node leaves a child to the
-  toolkit. So is a build in which a focus stop names a node that neither its widget nor a widget
-  below it published. A duplicate that lasts keeps the window locked.
+  toolkit names it by its id: as a menu's opener and as the holder of a pointer capture. Two widgets
+  on one id would make each of those ambiguous. A child a container hands to `build_child`,
+  `dispatch_child` or `paint_child` is found by its slot in `children()` instead. Focus stops are
+  not widget ids, and that check doesn't compare them. `App` publishes no node of an ambiguous
+  build. The locked snapshot holds only the synthetic window root, with the window title, no
+  children and no actions. Focus clears. `A11ySnapshot::locked` is set, so a platform layer keeps
+  secure input on while the lock lasts. `App::focus_changes` counts the lock and the unlock, so a
+  platform stops a key press at either. A change of that flag alone still publishes a new revision.
+  `A11ySnapshot::to_json` writes `locked` only for a locked snapshot. Every clipboard write drops
+  while the snapshot before or after an event or update is locked. A pending text or composition
+  event leaves the queue. No key, text, IME, paste, pointer, scroll or menu event reaches a widget,
+  and a lock ends a live pointer capture. `App::deliver_to`, `App::deliver_to_opener` and
+  `App::perform_a11y` refuse. Only the cancel of a discarded composition still reaches its owner, as
+  **Composition cancel** describes. `App` still handles window events itself, such as resize, scale
+  and window focus, and `App::update_root` still runs. The first build that is not ambiguous
+  publishes normally and ends the lock. `App::is_locked` tells whether the window is locked. Two
+  widgets whose ids are on one key lock it, so the bug shows at once. A widget whose id names a node
+  another widget published does not, because no widget id decides who owns a node. A build is
+  ambiguous too when it places a widget outside `children()`, or one child twice. So is a build in
+  which a widget that published a modal node leaves a child to the toolkit. So is a build in which a
+  focus stop names a node that neither its widget nor a widget below it published. A duplicate that
+  lasts keeps the window locked.
 - **Seal.** `access_reach.rs` plans the seal once per build. The seal reaches the nodes below a
   secure field, the nodes it owns, and the nodes below and owned by those in turn. An owned id
   missing from the tree ends no walk. A walk never enters an ancestor of its start. It never
@@ -556,6 +562,9 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `tests/forwarded_keys.rs` checks that a container that forwards a key through `dispatch_child`
   never hands it to a sealed child, or to a child across an open modal. That child still takes a
   click.
+- `tests/hidden_twins.rs` checks that a container that forwards events through `dispatch_child`
+  to a hidden twin of a listed child hands the twin nothing. The twin hears no click inside a
+  modal, writes nothing to the clipboard, and hears no key typed into a secure field.
 - `tests/modal_hosts.rs` checks that a modal host that leaves a child to the toolkit locks the
   window, and that a dialog that places its content inside its modal node takes input. A widget
   that hides one of its nodes inside the modal still takes keys, and a hidden leaf there takes

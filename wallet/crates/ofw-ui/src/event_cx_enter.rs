@@ -1,0 +1,123 @@
+//! This module enters widgets for an [`EventCx`]. It runs a widget's event with that widget on the
+//! emitter chain, and it hands an event from a container to one of the container's children.
+
+use super::EventCx;
+use crate::access::NodeId;
+use crate::access_builder::Kid;
+use crate::event::{Event, Handled};
+use crate::flex_axis::event_point;
+use crate::geometry::{Point, Rect};
+use crate::pointer_capture::translate_event;
+use crate::widget::Widget;
+
+/// `Entry` is what an event context keeps of a widget it entered: the widget's record, its raw id,
+/// and its children as `children()` listed them on entry.
+pub(crate) struct Entry {
+    pub(super) record: usize,
+    pub(super) raw: NodeId,
+    kids: Vec<Kid>,
+}
+
+impl Entry {
+    /// `of` enters `widget`, which the record `record` names, to run its event.
+    pub(crate) fn of(record: usize, widget: &dyn Widget) -> Entry {
+        let kids = widget.children().into_iter().map(Kid::of).collect();
+        Entry {
+            record,
+            raw: widget.id(),
+            kids,
+        }
+    }
+
+    /// `passing` enters the widget `raw`, which the record `record` names, on the way to another
+    /// widget. Its event doesn't run, so it hands no event to a child.
+    fn passing(record: usize, raw: NodeId) -> Entry {
+        Entry {
+            record,
+            raw,
+            kids: Vec::new(),
+        }
+    }
+}
+
+impl EventCx<'_> {
+    /// `dispatch_child` delivers `ev` to `child`, translating pointer points into child space.
+    /// `child` must be one of the children that the widget that calls it listed in `children()`
+    /// when the toolkit entered it. The toolkit finds the child's slot in that list by its address
+    /// and its id, and checks the raw id of the record the published build placed there. Any other
+    /// widget gets nothing. So does a child that moved after the toolkit entered its container: a
+    /// container that changes its children during an event, and then dispatches to a moved child,
+    /// gets nothing for that event. A pointer event needs a child that routes the pointer. Any
+    /// other event needs a child that takes keys. That holds for keys, and also for window focus,
+    /// text, paste, menu and input-method events. A container that forwards `FocusWindow(false)`
+    /// to a disabled child therefore drops it.
+    pub fn dispatch_child(&mut self, rect: Rect, child: &mut dyn Widget, ev: &Event) -> Handled {
+        match self.child_record(child) {
+            Some(index) => self.dispatch_record(index, rect, child, ev),
+            None => Handled::No,
+        }
+    }
+
+    /// `child_record` names the record of `child`, which the widget that runs now listed when the
+    /// toolkit entered it. A child at no slot of that list, or not the one the build placed in its
+    /// slot, gets `None`.
+    fn child_record(&self, child: &dyn Widget) -> Option<usize> {
+        let now = self.entered.last()?;
+        let slot = now.kids.iter().position(|&kid| kid == Kid::of(child))?;
+        let records = self.records();
+        let kid = records.at_slot(now.record, slot)?;
+        (records.raw(kid) == Some(child.id())).then_some(kid)
+    }
+
+    /// `dispatch_record` delivers `ev` to the widget `index` names, as `dispatch_child` describes.
+    pub(crate) fn dispatch_record(
+        &mut self,
+        index: usize,
+        rect: Rect,
+        widget: &mut dyn Widget,
+        ev: &Event,
+    ) -> Handled {
+        let reached = match event_point(ev) {
+            Some(_) => self.routes_pointer(index),
+            None => self.takes_keys(index),
+        };
+        if !reached {
+            return Handled::No;
+        }
+        let next_origin = self.origin.offset(rect.x, rect.y);
+        let local = translate_event(ev, rect.origin());
+        self.enter(Entry::of(index, widget), next_origin, |cx| {
+            widget.event(cx, &local)
+        })
+    }
+
+    /// `within` runs `f` with the widget `raw_id`, which the record `index` names, on the emitter
+    /// chain and the origin unchanged. A walk that passes through a widget on the way to its
+    /// target thus tags the target's effects with it.
+    pub(crate) fn within<R>(
+        &mut self,
+        index: usize,
+        raw_id: NodeId,
+        f: impl FnOnce(&mut EventCx<'_>) -> R,
+    ) -> R {
+        let origin = self.origin;
+        self.enter(Entry::passing(index, raw_id), origin, f)
+    }
+
+    /// `enter` runs `f` for the widget `entry` names, at `origin`. The emitter chain holds raw
+    /// widget ids, so the clipboard guard matches them against each publish's secure widgets.
+    pub(crate) fn enter<R>(
+        &mut self,
+        entry: Entry,
+        origin: Point,
+        f: impl FnOnce(&mut EventCx<'_>) -> R,
+    ) -> R {
+        let saved = self.origin;
+        self.origin = origin;
+        self.entered.push(entry);
+        let out = f(self);
+        let _ = self.entered.pop();
+        self.origin = saved;
+        out
+    }
+}

@@ -5,6 +5,7 @@ use crate::access::{A11ySnapshot, NodeId};
 use crate::app_keyboard::route_keyboard_event;
 use crate::app_route::{along, root_record};
 use crate::event::{Event, Handled, MouseButton};
+use crate::event_cx::Entry;
 use crate::focus::FocusManager;
 use crate::geometry::{Rect, Size};
 use crate::widget::{EventCx, PointerCapture, Widget};
@@ -60,7 +61,10 @@ fn is_focus_routed(ev: &Event) -> bool {
 
 fn dispatch_pointer(root: &mut dyn Widget, cx: &mut EventCx, ev: &Event) -> Handled {
     match root_record(root, cx).filter(|&index| cx.routes_pointer(index)) {
-        Some(index) => cx.enter(index, root.id(), cx.origin(), |cx| root.event(cx, ev)),
+        Some(index) => {
+            let origin = cx.origin();
+            cx.enter(Entry::of(index, root), origin, |cx| root.event(cx, ev))
+        }
         None => Handled::No,
     }
 }

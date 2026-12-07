@@ -4,13 +4,16 @@ use crate::access::{A11yEvent, A11yKey, Announcement, NodeId, NodeIdMap};
 use crate::access_record::Records;
 use crate::app_a11y::BuildRecord;
 use crate::app_secure::TaggedEffect;
-use crate::event::{AppEffect, Cursor, Event, Handled, MenuSpec};
-use crate::flex_axis::event_point;
-use crate::geometry::{Point, Rect};
-use crate::pointer_capture::{translate_event, PointerCapture};
+use crate::event::{AppEffect, Cursor, MenuSpec};
+use crate::geometry::Point;
+use crate::pointer_capture::PointerCapture;
 use crate::render::Fonts;
 use crate::theme::Theme;
-use crate::widget::Widget;
+
+#[path = "event_cx_enter.rs"]
+mod enter;
+
+pub(crate) use self::enter::Entry;
 
 #[derive(Default)]
 pub(crate) struct EventOutcome {
@@ -31,10 +34,8 @@ pub struct EventCx<'a> {
     focused: Option<NodeId>,
     active_capture: Option<PointerCapture>,
     build: &'a BuildRecord,
-    /// This stack holds the raw ids of the widgets from the root to the one that runs now.
-    widget_stack: Vec<NodeId>,
-    /// This stack holds the records of the same widgets, at the same places.
-    record_stack: Vec<usize>,
+    /// This stack holds each widget entered, from the root to the one that runs now.
+    entered: Vec<Entry>,
     effects: Vec<TaggedEffect>,
     a11y_events: Vec<A11yEvent>,
     focus_request: Option<Option<NodeId>>,
@@ -61,8 +62,7 @@ impl<'a> EventCx<'a> {
             focused,
             active_capture,
             build,
-            widget_stack: Vec::new(),
-            record_stack: Vec::new(),
+            entered: Vec::new(),
             effects: Vec::new(),
             a11y_events: Vec::new(),
             focus_request: None,
@@ -100,7 +100,7 @@ impl<'a> EventCx<'a> {
             return false;
         };
         let owner = self.records().owner(focused);
-        let current = self.record_stack.last().copied();
+        let current = self.entered.last().map(|now| now.record);
         current
             .zip(owner)
             .is_some_and(|(current, owner)| self.records().holds(current, owner))
@@ -114,9 +114,7 @@ impl<'a> EventCx<'a> {
             Some(capture) => capture.filter(|c| c.live),
             None => self.active_capture,
         };
-        capture.is_some_and(|c| {
-            Some(&c.holder) == self.widget_stack.last() && live(c.target) == live(id)
-        })
+        capture.is_some_and(|c| Some(c.holder) == self.runs_now() && live(c.target) == live(id))
     }
 
     /// `records` gives the records of the published snapshot's build.
@@ -139,9 +137,14 @@ impl<'a> EventCx<'a> {
         self.build.reach.routes_pointer(index)
     }
 
+    /// `runs_now` gives the raw id of the widget that runs now.
+    fn runs_now(&self) -> Option<NodeId> {
+        self.entered.last().map(|now| now.raw)
+    }
+
     fn push_effect(&mut self, effect: AppEffect) {
         self.effects.push(TaggedEffect {
-            stack: self.widget_stack.clone(),
+            stack: self.entered.iter().map(|now| now.raw).collect(),
             slots: None,
             effect,
         });
@@ -180,7 +183,7 @@ impl<'a> EventCx<'a> {
     pub fn show_menu(&mut self, spec: MenuSpec, local_at: Point) {
         let at = local_at.offset(self.origin.x, self.origin.y);
         self.push_effect(AppEffect::ShowMenu {
-            opener: self.widget_stack.last().copied(),
+            opener: self.runs_now(),
             spec,
             at,
         });
@@ -194,7 +197,7 @@ impl<'a> EventCx<'a> {
     /// `capture_pointer` routes pointer moves and releases to the widget that calls it, until
     /// released. That widget then holds the capture under `target`.
     pub fn capture_pointer(&mut self, target: NodeId) {
-        let Some(&holder) = self.widget_stack.last() else {
+        let Some(holder) = self.runs_now() else {
             return;
         };
         self.pointer_capture = Some(Some(PointerCapture {
@@ -215,76 +218,6 @@ impl<'a> EventCx<'a> {
     /// `emit_a11y` queues an explicit [`A11yEvent`] for the next snapshot revision.
     pub fn emit_a11y(&mut self, event: A11yEvent) {
         self.a11y_events.push(event);
-    }
-
-    /// `dispatch_child` delivers `ev` to `child`, translating pointer points into child space.
-    /// `child` must be one of the children of the widget that calls it, as the published build
-    /// placed them. Any other widget gets nothing. A pointer event needs a child that routes the
-    /// pointer. Any other event needs a child that takes keys. That holds for keys, and also for
-    /// window focus, text, paste, menu and input-method events. A container that forwards
-    /// `FocusWindow(false)` to a disabled child therefore drops it.
-    pub fn dispatch_child(&mut self, rect: Rect, child: &mut dyn Widget, ev: &Event) -> Handled {
-        let current = self.record_stack.last().copied();
-        match current.and_then(|current| self.records().kid(current, child.id())) {
-            Some(index) => self.dispatch_record(index, rect, child, ev),
-            None => Handled::No,
-        }
-    }
-
-    /// `dispatch_record` delivers `ev` to the widget `index` names, as `dispatch_child` describes.
-    pub(crate) fn dispatch_record(
-        &mut self,
-        index: usize,
-        rect: Rect,
-        widget: &mut dyn Widget,
-        ev: &Event,
-    ) -> Handled {
-        let reached = match event_point(ev) {
-            Some(_) => self.routes_pointer(index),
-            None => self.takes_keys(index),
-        };
-        if !reached {
-            return Handled::No;
-        }
-        let next_origin = self.origin.offset(rect.x, rect.y);
-        let local = translate_event(ev, rect.origin());
-        self.enter(index, widget.id(), next_origin, |cx| {
-            widget.event(cx, &local)
-        })
-    }
-
-    /// `within` runs `f` with the widget `raw_id`, which the record `index` names, on the emitter
-    /// chain and the origin unchanged. A walk that passes through a widget on the way to its
-    /// target thus tags the target's effects with it.
-    pub(crate) fn within<R>(
-        &mut self,
-        index: usize,
-        raw_id: NodeId,
-        f: impl FnOnce(&mut EventCx<'_>) -> R,
-    ) -> R {
-        let origin = self.origin;
-        self.enter(index, raw_id, origin, f)
-    }
-
-    /// `enter` runs `f` for the widget `raw_id`, which the record `index` names, at `origin`. The
-    /// emitter chain holds raw widget ids, so the clipboard guard matches them against each
-    /// publish's secure widgets.
-    pub(crate) fn enter<R>(
-        &mut self,
-        index: usize,
-        raw_id: NodeId,
-        origin: Point,
-        f: impl FnOnce(&mut EventCx<'_>) -> R,
-    ) -> R {
-        let saved = self.origin;
-        self.origin = origin;
-        self.widget_stack.push(raw_id);
-        self.record_stack.push(index);
-        let out = f(self);
-        let _ = self.record_stack.pop();
-        let _ = self.widget_stack.pop();
-        self.origin = saved;
-        out
     }
 
     pub(crate) fn into_outcome(self) -> EventOutcome {
