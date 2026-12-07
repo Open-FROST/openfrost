@@ -295,12 +295,13 @@ node when the build ends. `access_reach.rs` plans the seal.
   every node. A container places a child with `A11yBuilder::build_child`, which builds the child's
   nodes under the node open there. After a widget's `build_a11y` returns, the toolkit places each
   child in `children()` that the widget didn't place, in order. It builds them under the widget's
-  first node, or under the node open around the widget when the widget published none. Such a
-  child gets the widget's own origin and clip. A widget hides a child by leaving it out of
-  `children()`. A container that calls a child's `build_a11y` itself builds that child twice, and
-  the duplicate ids lock the window. Placing a widget that isn't in `children()`, or placing one
-  child twice, locks it too. So does a widget that publishes a modal node and leaves a child to
-  the toolkit. `build_child` finds the child among `children()` by its address.
+  first node, or under the node open around the widget when the widget published none. Such a child
+  gets the widget's own origin and clip. A widget hides a child by leaving it out of `children()`. A
+  container that calls a child's `build_a11y` itself builds that child twice, and the duplicate ids
+  lock the window. Placing a widget that isn't in `children()`, or placing one child twice, locks it
+  too. So does a widget that publishes a modal node and leaves a child to the toolkit. `build_child`
+  finds the child among `children()` by its address and its id together. Zero-sized siblings share
+  an address, and so do a wrapper and its first field, but their ids differ.
 - **Records.** Each build keeps a record of each widget it placed, in `access_record.rs`. A record
   holds the widget's raw id, its parent's record, its children's records in the order of
   `children()`, and the live ids of the nodes the widget published itself. Its first node is its
@@ -500,6 +501,8 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   except `Destroyed`, and every published tree validates, through aliasing, nested modals, table
   growth, clips and widget-claimed events. `tests/access_actions.rs` and `tests/access_secure.rs`
   cover rejected actions and secure fields.
+- `tests/placement_identity.rs` checks that zero-sized siblings each build once, and that placing
+  the first field of a listed wrapper locks the window.
 - `tests/modal_hosts.rs` checks that a modal host that leaves a child to the toolkit locks the
   window, and that a dialog that places its content inside its modal node takes input.
 - `tests/modal_input.rs`, `tests/modal_attribution.rs`, `tests/modal_regions.rs`,

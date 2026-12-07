@@ -13,8 +13,8 @@ use crate::widget::Widget;
 /// each of its children lives, and which of them it placed.
 pub(super) struct Frame {
     record: usize,
-    /// These are the addresses of the widget's children, in the order `children` lists them.
-    kids: Vec<usize>,
+    /// These name the widget's children, in the order `children` lists them.
+    kids: Vec<Kid>,
     placed: Vec<bool>,
 }
 
@@ -39,7 +39,7 @@ impl A11yBuilder<'_> {
     /// only when `f` returns. A panic caught around one of them therefore leaves that state behind.
     /// A panic caught inside their `f`, around this call, leaves nothing behind.
     pub fn build_child(&mut self, child: &dyn Widget) -> Option<NodeId> {
-        let Some(slot) = self.claim(address(child)) else {
+        let Some(slot) = self.claim(Kid::of(child)) else {
             // No record could name the nodes of a widget placed twice or from outside the tree.
             self.ambiguous = true;
             return None;
@@ -57,12 +57,12 @@ impl A11yBuilder<'_> {
         self.frames.last().map(|frame| frame.record)
     }
 
-    /// `claim` marks the first child of the widget built now that lives at `addr` and isn't
-    /// placed yet. It gives that child's slot in `children`.
-    fn claim(&mut self, addr: usize) -> Option<usize> {
+    /// `claim` marks the first child of the widget built now that `kid` names and isn't placed
+    /// yet. It gives that child's slot in `children`.
+    fn claim(&mut self, kid: Kid) -> Option<usize> {
         let frame = self.frames.last_mut()?;
         let mut open = frame.kids.iter().zip(&frame.placed);
-        let slot = open.position(|(&kid, &placed)| kid == addr && !placed)?;
+        let slot = open.position(|(&listed, &placed)| listed == kid && !placed)?;
         frame.placed[slot] = true;
         Some(slot)
     }
@@ -103,9 +103,22 @@ impl A11yBuilder<'_> {
     }
 }
 
-/// `address` gives the address of `widget`, which tells a child apart from its siblings.
-fn address(widget: &dyn Widget) -> usize {
-    std::ptr::from_ref(widget).cast::<()>().addr()
+/// `Kid` names a child by its address and its id. Neither alone tells a child apart: zero-sized
+/// siblings share an address, and so do a wrapper and its first field.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Kid {
+    address: usize,
+    id: NodeId,
+}
+
+impl Kid {
+    /// `of` names `widget` as a child.
+    fn of(widget: &dyn Widget) -> Kid {
+        Kid {
+            address: std::ptr::from_ref(widget).cast::<()>().addr(),
+            id: widget.id(),
+        }
+    }
 }
 
 /// `ChildScope` makes a widget the one a builder builds now. Dropping it, on return or on unwind,
@@ -130,7 +143,7 @@ impl<'b, 'a> ChildScope<'b, 'a> {
         let record = builder.enter_record(widget, kids.len(), slot);
         builder.frames.push(Frame {
             record,
-            kids: kids.iter().map(|&kid| address(kid)).collect(),
+            kids: kids.iter().map(|&kid| Kid::of(kid)).collect(),
             placed: vec![false; kids.len()],
         });
         let parent = std::mem::replace(&mut builder.widget, widget.id());
