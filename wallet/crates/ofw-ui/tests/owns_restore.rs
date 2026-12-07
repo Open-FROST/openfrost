@@ -17,6 +17,10 @@ use publisher_support::{node, plain, queue_secret, writes_clipboard, PART_SIZE, 
 use script_support::{script, secret, secure, Script};
 use secret_support::holds_secret;
 
+/// `OWN` is why `node_mut` must return a node the widget built now published. A `None` there would
+/// skip the edit and let the test pass without testing anything, so the test panics instead.
+const OWN: &str = "node_mut returned the widget's own node";
+
 /// `Typist` is a focusable secure field under `id` that owns an echo beside it. It echoes what the
 /// user types into the echo's name and emits a text event for each edit.
 struct Typist {
@@ -165,7 +169,7 @@ fn a_field_that_replaces_its_own_relations_keeps_a_helpers_owned_echo_sealed() {
     let (field, echo) = (NodeId::next(), NodeId::next());
     let owner = script(move |b| {
         let id = b.add_leaf(secure(field, &[echo], b));
-        b.node_mut(id)?.relations = Relations::default();
+        b.node_mut(id).expect(OWN).relations = Relations::default();
         Some(id)
     });
     let owner_queue = owner.queued.clone();
@@ -194,7 +198,7 @@ fn a_widget_that_replaces_the_relations_of_its_node_below_a_field_keeps_the_owne
             b.add_leaf(inner);
         });
         b.add_leaf(secret(echo, b));
-        b.node_mut(group)?.relations = Relations::default();
+        b.node_mut(group).expect(OWN).relations = Relations::default();
         Some(id)
     });
     let app = mount(vec![Box::new(owner)]);
@@ -208,7 +212,7 @@ fn owns_a_widget_adds_through_node_mut_stay_beside_the_restored_ones() {
         let id = b.add_leaf(secure(field, &[echo], b));
         b.add_leaf(secret(echo, b));
         b.add_leaf(node(extra, Role::Text, b));
-        b.node_mut(id)?.relations.owns = vec![extra];
+        b.node_mut(id).expect(OWN).relations.owns = vec![extra];
         Some(id)
     });
     let app = mount(vec![Box::new(owner)]);
@@ -223,8 +227,8 @@ fn owns_a_first_node_mut_adds_survive_a_second_that_replaces_the_relations() {
     let owner = script(move |b| {
         let id = b.add_leaf(secure(field, &[], b));
         let live = b.add_leaf(secret(echo, b));
-        b.node_mut(id)?.relations.owns.push(live);
-        b.node_mut(id)?.relations = Relations::default();
+        b.node_mut(id).expect(OWN).relations.owns.push(live);
+        b.node_mut(id).expect(OWN).relations = Relations::default();
         Some(id)
     });
     let app = mount(vec![Box::new(owner)]);
