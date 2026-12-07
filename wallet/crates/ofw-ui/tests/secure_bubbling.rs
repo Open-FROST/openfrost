@@ -58,7 +58,7 @@ impl Widget for RecordingParent {
         );
         Some(b.with_node(node, |b| {
             for child in &self.children {
-                let _ = child.build_a11y(b);
+                let _ = b.build_child(child.as_ref());
             }
         }))
     }

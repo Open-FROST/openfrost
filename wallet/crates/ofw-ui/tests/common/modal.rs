@@ -76,7 +76,7 @@ impl Widget for DialogFrame {
         dialog.states = States::MODAL;
         dialog.actions.cancel = true;
         Some(builder.with_node(dialog, |b| {
-            self.child.build_a11y(b);
+            let _ = b.build_child(self.child.as_ref());
         }))
     }
 
@@ -181,8 +181,8 @@ impl Widget for ModalOverlay {
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
-        self.background.build_a11y(builder);
-        self.frame.build_a11y(builder);
+        let _ = builder.build_child(self.background.as_ref());
+        let _ = builder.build_child(&self.frame);
         None
     }
 

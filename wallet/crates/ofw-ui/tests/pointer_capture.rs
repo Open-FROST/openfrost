@@ -44,7 +44,7 @@ impl Widget for Responsive {
         cx.dispatch_child(Rect::ZERO, self.child.as_mut(), ev)
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
-        self.wide.then(|| self.child.build_a11y(b)).flatten()
+        self.wide.then(|| b.build_child(&*self.child)).flatten()
     }
     fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
         A11yResult::Unsupported

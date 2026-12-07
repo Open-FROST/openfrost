@@ -48,7 +48,7 @@ pub(crate) fn build_raw_snapshot(
     revision: u64,
 ) -> (A11ySnapshot, BuildRecord) {
     let mut builder = A11yBuilder::new(id_map, root.id());
-    let _ = root.build_a11y(&mut builder);
+    builder.build_root(root);
     let FinishedBuild {
         mut nodes,
         publications,

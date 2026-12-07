@@ -6,13 +6,15 @@ use std::collections::BTreeMap;
 use crate::access::A11yNode;
 use crate::access_id::{A11yKey, NodeId, NodeIdMap};
 use crate::geometry::{Point, Rect, Size};
-use crate::widget::Widget;
 
 #[path = "access_builder_finish.rs"]
 mod finish;
+#[path = "access_builder_place.rs"]
+mod place;
 
 use self::finish::Added;
 pub(crate) use self::finish::FinishedBuild;
+use self::place::Frame;
 
 /// `Publication` records that a widget published a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +45,9 @@ pub struct A11yBuilder<'a> {
     origin: Point,
     clip_stack: Vec<Rect>,
     widget: NodeId,
+    /// This stack holds a frame for each widget whose build is under way, the widget built now
+    /// last.
+    frames: Vec<Frame>,
 }
 
 impl<'a> A11yBuilder<'a> {
@@ -59,28 +64,8 @@ impl<'a> A11yBuilder<'a> {
             origin: Point::ZERO,
             clip_stack: Vec::new(),
             widget: root,
+            frames: Vec::new(),
         }
-    }
-
-    /// `build_child` builds `child`'s nodes and records `child` as their publisher.
-    ///
-    /// A container builds each child through this call. A container that calls
-    /// [`Widget::build_a11y`] on a child directly publishes the child's nodes itself. A secure
-    /// child then makes the container secure. Clipboard writes from the container and from all its
-    /// children then drop, and its children without a node take no keys. The container and that
-    /// child share one publisher, so each can reach the other's nodes through `node_mut`. Neither
-    /// can turn a secure field plain or drop an `owns` entry a node had during the build.
-    ///
-    /// The builder returns to the current widget, origin, parent and clip when the child's build
-    /// returns or unwinds. A container that catches a child's panic around this call therefore
-    /// still publishes its own later nodes, in their own place. A container may catch a child's
-    /// panic only around this call. `with_origin`, `with_clip` and `with_node` put back their state
-    /// only when `f` returns. A panic caught around one of them, or around a direct `build_a11y`
-    /// call, therefore leaves that state behind. A panic caught inside their `f`, around this call,
-    /// leaves nothing behind.
-    pub fn build_child(&mut self, child: &dyn Widget) -> Option<NodeId> {
-        let scope = ChildScope::enter(self, child.id());
-        child.build_a11y(scope.builder)
     }
 
     /// `id_for_key` returns the persistent [`NodeId`] mapped to `key`.
@@ -144,6 +129,7 @@ impl<'a> A11yBuilder<'a> {
         };
         self.added.push(Added::of(&node, parent));
         self.nodes.push(node);
+        self.note_top(id);
         self.publications.push(Publication {
             given,
             live: id,
@@ -204,42 +190,5 @@ impl<'a> A11yBuilder<'a> {
     fn duplicate(&mut self) -> NodeId {
         self.ambiguous = true;
         NodeId::next()
-    }
-}
-
-/// `ChildScope` makes a child the widget a builder builds now. Dropping it, on return or on
-/// unwind, puts back the builder state from before the child: the current widget, the origin, and
-/// the parent and clip stacks. A child whose build unwinds inside `with_node`, `with_origin` or
-/// `with_clip` therefore leaves nothing behind for the nodes built after it.
-struct ChildScope<'b, 'a> {
-    builder: &'b mut A11yBuilder<'a>,
-    parent: NodeId,
-    origin: Point,
-    parents: usize,
-    clips: usize,
-}
-
-impl<'b, 'a> ChildScope<'b, 'a> {
-    fn enter(builder: &'b mut A11yBuilder<'a>, child: NodeId) -> ChildScope<'b, 'a> {
-        let parent = std::mem::replace(&mut builder.widget, child);
-        let (origin, parents) = (builder.origin, builder.parent_stack.len());
-        let clips = builder.clip_stack.len();
-        ChildScope {
-            builder,
-            parent,
-            origin,
-            parents,
-            clips,
-        }
-    }
-}
-
-impl Drop for ChildScope<'_, '_> {
-    fn drop(&mut self) {
-        let builder = &mut *self.builder;
-        builder.widget = self.parent;
-        builder.origin = self.origin;
-        builder.parent_stack.truncate(self.parents);
-        builder.clip_stack.truncate(self.clips);
     }
 }

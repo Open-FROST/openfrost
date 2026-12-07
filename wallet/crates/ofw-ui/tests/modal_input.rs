@@ -12,8 +12,7 @@ use ofw_ui::{
     LayoutCx, Mods, MouseButton, NodeId, PaintCx, Point, Size, Theme, Widget,
 };
 
-/// `KeySpy` wraps a child and consumes every key that reaches it, like a window-wide shortcut. It
-/// calls the child's `build_a11y` itself, without `A11yBuilder::build_child`.
+/// `KeySpy` wraps a child and consumes every key that reaches it, like a window-wide shortcut.
 struct KeySpy {
     id: NodeId,
     keys: Rc<RefCell<Vec<Key>>>,
@@ -46,7 +45,7 @@ impl Widget for KeySpy {
         }
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
-        self.child.build_a11y(b)
+        b.build_child(self.child.as_ref())
     }
     fn perform_a11y(&mut self, id: NodeId, a: A11yAction, v: Option<A11yValue>) -> A11yResult {
         self.child.perform_a11y(id, a, v)
@@ -87,7 +86,7 @@ impl Widget for LeafModal {
             ofw_ui::A11yNode::new(self.id, ofw_ui::Role::Dialog, "Approve", b.bounds(size));
         dialog.states = ofw_ui::States::MODAL;
         let id = b.add_leaf(dialog);
-        self.child.build_a11y(b);
+        let _ = b.build_child(self.child.as_ref());
         Some(id)
     }
     fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
@@ -149,7 +148,7 @@ fn keys_a_modal_declines_never_bubble_to_its_ancestors() {
 }
 
 #[test]
-fn keys_a_modal_declines_never_reach_a_wrapper_that_skips_build_child() {
+fn keys_a_modal_declines_never_reach_the_widget_right_above_it() {
     let keys = declined_keys(|card| Box::new(card));
     assert!(keys.is_empty(), "keys reached {keys:?}");
 }

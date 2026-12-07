@@ -66,7 +66,7 @@ impl Widget for EscHandler {
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
-        self.child.build_a11y(builder)
+        builder.build_child(self.child.as_ref())
     }
 
     fn perform_a11y(&mut self, id: NodeId, action: A11yAction, v: Option<A11yValue>) -> A11yResult {

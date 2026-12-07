@@ -151,12 +151,13 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 `access.rs` and its private submodules (`access_id.rs`, `access_id_alias.rs`,
 `access_released.rs`, `access_role.rs`, `access_meta.rs`, `access_state.rs`, `access_action.rs`,
 `access_text.rs`, `access_tree.rs`, `access_builder.rs`, `access_builder_finish.rs`,
-`access_reach.rs`, `access_validate.rs`, `access_relations.rs`, `access_diff.rs`,
-`access_diff_equal.rs`, `access_diff_text.rs`, `access_json.rs`, `access_json_event.rs` and
-`json_writer.rs`) implement the schema from section 2 of
+`access_builder_place.rs`, `access_reach.rs`, `access_validate.rs`, `access_relations.rs`,
+`access_diff.rs`, `access_diff_equal.rs`, `access_diff_text.rs`, `access_json.rs`,
+`access_json_event.rs` and `json_writer.rs`) implement the schema from section 2 of
 [../design/wallet-accessibility.md](../design/wallet-accessibility.md). `access_builder.rs` holds
-`A11yBuilder`, which also records the widget that publishes each node. `access_builder_finish.rs`
-puts back what `add_leaf` gave each node when the build ends. `access_reach.rs` plans the seal.
+`A11yBuilder`, which also records the widget that publishes each node. `access_builder_place.rs`
+places each widget of the tree, and `access_builder_finish.rs` puts back what `add_leaf` gave each
+node when the build ends. `access_reach.rs` plans the seal.
 `access_id_alias.rs` resolves an id a widget holds to the id its node carries now.
 `access_diff_equal.rs` tells whether a snapshot changed, its lock included.
 
@@ -256,8 +257,8 @@ puts back what `add_leaf` gave each node when the build ends. `access_reach.rs` 
   node. A widget without one gets the window origin, so it doesn't place a menu it opens from a
   key.
 - **Limits until Task 7b.** Task 7b redesigns how widgets own nodes. Until then, `App` matches a
-  widget to a node by the widget's live id and its focus stops, not by the nodes it published. Four
-  kinds of tree defeat that match, and Task 7b owns each of them.
+  widget to a node by the widget's live id and its focus stops, not by the nodes it published.
+  Three kinds of tree defeat that match, and Task 7b owns each of them.
   - A widget id or focus stop that names a node another, unrelated widget published. The widget
     then takes that node's focus, keys and place in a modal. A node-less widget whose id is the
     live id of a modal node's key sits inside the modal. Its stop can also hold focus ahead of the
@@ -269,8 +270,6 @@ puts back what `add_leaf` gave each node when the build ends. `access_reach.rs` 
     `tests/modal_attribution.rs` records this case. Until Task 7b lands, an author follows one
     rule: publish a modal node from a widget whose subtree holds only the modal's content. Never
     publish it from a host that also holds the background pane.
-  - A container that forgets `build_child`. It then publishes its child's nodes itself, so the
-    builder can't tell the two apart. **Secure publishers** describes what follows.
   - A keyless id retired twice. Its alias retires with the second hide, so the first id and that
     alias each move onto a new alias. A widget that caches the first id and one that holds the
     alias then match two different nodes, and nothing locks.
@@ -296,6 +295,16 @@ puts back what `add_leaf` gave each node when the build ends. `access_reach.rs` 
   a publish when it published a secure or sealed node, or declares a focus stop that is one. Each
   publish records each secure widget's raw id and live id, so no id hides an emitter, not even one
   retired during the same update. A locked publish counts every widget as secure.
+- **Placement.** The toolkit builds the nodes of every widget in the tree once, through that
+  widget's own scope. A widget publishes only its own nodes, so the builder knows the publisher of
+  every node. A container places a child with `A11yBuilder::build_child`, which builds the child's
+  nodes under the node open there. After a widget's `build_a11y` returns, the toolkit places each
+  child in `children()` that the widget didn't place, in order. It builds them under the widget's
+  first node, or under the node open around the widget when the widget published none. Such a
+  child gets the widget's own origin and clip. A widget hides a child by leaving it out of
+  `children()`. A container that calls a child's `build_a11y` itself builds that child twice, and
+  the duplicate ids lock the window. Placing a widget that isn't in `children()`, or placing one
+  child twice, locks it too. `build_child` finds the child among `children()` by its address.
 - **Secure publishers.** `A11yBuilder` tracks the widget it builds now. It records that widget as
   the publisher of each node it adds. Only the builder sets a node's id, parent and children.
   `finish` puts back the id and parent `add_leaf` assigned and rebuilds each node's children, so no
@@ -305,26 +314,19 @@ puts back what `add_leaf` gave each node when the build ends. `access_reach.rs` 
   node added as a `SecureTextField` that role back, and no `node_mut` call turns a field plain. A
   plain node can still turn secure, which only hides more. Each `node_mut` call records the node's
   `owns` before it hands the node out. `finish` gives each node every `owns` entry it had during the
-  build, so no `node_mut` call unseals an owned echo. A container builds each child through
-  `A11yBuilder::build_child`, so the child publishes its own nodes. When the child's build returns
-  or unwinds, the builder puts back the current widget, origin, parent and clip from before the
-  child. A container that catches a child's panic around `build_child` therefore still publishes its
-  own later nodes, and its later siblings keep their own place. A container may catch a child's
-  panic only there. `with_origin`, `with_clip` and `with_node` put back their state only when their
-  closure returns. A panic caught around one of them, or around a direct `build_a11y` call, leaves
-  that state behind. A panic caught inside their closure, around `build_child`, leaves nothing
-  behind. For each secure or sealed node, a publish records each publisher's raw id and that id's
-  live id. It also records the id the node was given and its live id. A widget rebuilt on a secure
-  node's id, or on the key's live id, therefore stays secure. A widget whose focus stop is a secure
-  or sealed node is secure too, with its raw id and live id, even when a child published that
-  node. Keys for a stop go to the widget that declares it, so that widget holds
-  what the user types there. This rule only adds ids. No id a widget picks, and no focus stop it
-  names, hides the widget that built a secure field. A container that calls a child's `build_a11y`
-  directly publishes the child's nodes itself. A secure child then makes the container secure.
-  Clipboard writes from the container and all its children then drop, and its children without a
-  node take no keys. The container and the child it calls directly share one publisher, so each can
-  reach the other's nodes through `node_mut`. Neither can turn a secure field plain or drop an
-  `owns` entry a node had during the build.
+  build, so no `node_mut` call unseals an owned echo. When a child's build returns or unwinds, the
+  builder puts back the current widget, origin, parent and clip from before the child. A container
+  that catches a child's panic around `build_child` therefore still publishes its own later nodes,
+  and its later siblings keep their own place. A container may catch a child's panic only there.
+  `with_origin`, `with_clip` and `with_node` put back their state only when their closure returns.
+  A panic caught around one of them leaves that state behind. A panic caught inside their closure,
+  around `build_child`, leaves nothing behind. For each secure or sealed node, a publish records
+  each publisher's raw id and that id's live id. It also records the id the node was given and its
+  live id. A widget rebuilt on a secure node's id, or on the key's live id, therefore stays secure.
+  A widget whose focus stop is a secure or sealed node is secure too, with its raw id and live id,
+  even when a child published that node. Keys for a stop go to the widget that declares it, so
+  that widget holds what the user types there. This rule only adds ids. No id a widget picks, and
+  no focus stop it names, hides the widget that built a secure field.
 - **Actions.** Every focusable node exposes the `focus` action, so an assistive tool can focus
   each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
   nodes and on nodes outside an open modal, blocks
@@ -489,12 +491,16 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   cover rejected actions and secure fields.
 - `tests/modal_input.rs`, `tests/modal_attribution.rs`, `tests/focus_ring.rs`,
   `tests/layout_snap.rs` and `tests/app_sync.rs` cover modal input isolation, focus rings and flex
-  edges at 1.5x, and the effects and layout of rebuilt trees. A wrapper that calls a modal's
-  `build_a11y` itself gets no key the modal declines. Two widgets whose ids resolve to one live id
+  edges at 1.5x, and the effects and layout of rebuilt trees. The widget right above a modal gets
+  no key the modal declines. Two widgets whose ids resolve to one live id
   lock the window, also when the build gives their key that id. Widgets on two keys don't. Unit
   tests in `viewport.rs`, `access_id_tests.rs` and `access_reach_tests.rs` cover viewport clamping,
   the key-centric id map and how often the seal indexes a build.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
+- `tests/placement.rs` checks that the toolkit places each child once. A child the container
+  leaves out publishes under the container's node, or under the open node when the container has
+  none. A direct `build_a11y` call, a child placed twice and a widget placed from outside
+  `children()` each lock the window.
 - `tests/paste_and_menu.rs`, `tests/deliver_to.rs`, `tests/clipboard_security.rs`,
   `tests/clipboard_alias.rs`, `tests/clipboard_emitters.rs`, `tests/clipboard_publishers.rs`,
   `tests/clipboard_rebuilds.rs`, `tests/clipboard_reid.rs`, `tests/clipboard_stop_owner.rs`,
@@ -511,7 +517,7 @@ is the retained-mode core that owns the root widget, viewport size, display scal
   whose id or stops name another widget's secure field. It covers a secure field whose id a widget
   changes through `node_mut`, a field that detaches its sealed child, a widget that tries to change
   another widget's node, and a node that reuses a secure field's id. No sibling turns the field
-  plain, and no container that builds a field directly does either. A sibling that shares the
+  plain, and no container of the field does either. A sibling that shares the
   owner's id locks the window. A node that reuses an id the build already assigned locks it too. The
   tests reach the lock through an owned echo, a modal popup, a table header, chained duplicates, the
   window root and a modal node. A locked window publishes no secret and passes no clipboard write.

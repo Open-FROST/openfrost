@@ -50,21 +50,25 @@ pub trait Widget {
         }
     }
 
-    /// `build_a11y` emits semantic nodes into `builder`, returning `None` for paint-only parts.
+    /// `build_a11y` emits this widget's own semantic nodes into `builder`, returning `None` for
+    /// paint-only parts.
     ///
-    /// A container builds each child through [`A11yBuilder::build_child`], so the builder records
-    /// the child as the publisher of the child's nodes. A widget that publishes a
+    /// The toolkit calls it once per build, in the widget's own scope, so the builder records the
+    /// widget as the publisher of each node it adds. A container places a child where it wants
+    /// the child's nodes through [`A11yBuilder::build_child`]. The toolkit places every child the
+    /// container leaves out after this call returns. A container never calls a child's
+    /// `build_a11y` itself: the toolkit then builds that child twice, and the duplicate ids lock
+    /// the window.
+    ///
+    /// A widget that publishes a
     /// [`Role::SecureTextField`](crate::access::Role::SecureTextField) node, or a node the seal
     /// removes, is secure for that publish, whatever id it gives the node. A widget that declares
-    /// such a node as a focus stop is secure too, because the keys for the stop go to it. A
-    /// container that calls a child's `build_a11y` directly publishes the child's nodes itself. A
-    /// secure child then makes the container secure. Clipboard writes from the container and all
-    /// its children then drop, and its children without a node take no keys. No `node_mut` call
-    /// turns a node added as a secure field plain, or drops an `owns` entry a node had before.
-    /// Each node needs its own id. A build that gives one id to two nodes locks the window until a
-    /// build doesn't, as [`crate::App::is_locked`] describes.
-    /// A container may catch a child's panic only around [`A11yBuilder::build_child`], which puts
-    /// back the builder's state on unwind.
+    /// such a node as a focus stop is secure too, because the keys for the stop go to it. No
+    /// `node_mut` call turns a node added as a secure field plain, or drops an `owns` entry a node
+    /// had before. Each node needs its own id. A build that gives one id to two nodes locks the
+    /// window until a build doesn't, as [`crate::App::is_locked`] describes. A container may catch
+    /// a child's panic only around [`A11yBuilder::build_child`], which puts back the builder's
+    /// state on unwind.
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId>;
 
     /// `perform_a11y` runs an accessibility action through the same command path as user input.
@@ -75,7 +79,8 @@ pub trait Widget {
         value: Option<A11yValue>,
     ) -> A11yResult;
 
-    /// `children` returns borrowed child widgets in tree order.
+    /// `children` returns borrowed child widgets in tree order. The toolkit builds the nodes of
+    /// every widget listed here, so a widget hides a child by leaving it out.
     fn children(&self) -> Vec<&dyn Widget>;
 
     /// `children_mut` returns mutable child widgets in tree order.

@@ -72,7 +72,7 @@ impl Widget for TargetSpy {
         node.states = self.states;
         match &self.child {
             Some(child) => Some(b.with_node(node, |b| {
-                child.build_a11y(b);
+                let _ = b.build_child(child.as_ref());
             })),
             None => Some(b.add_leaf(node)),
         }

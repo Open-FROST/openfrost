@@ -60,8 +60,8 @@ impl Widget for Detacher {
     }
 }
 
-/// `Peeker` builds its child field through a direct call, so it publishes the field itself. Then
-/// it tries to turn the field plain through `node_mut`.
+/// `Peeker` places its child field through `build_child`. Then it tries to turn the field plain
+/// through `node_mut`.
 struct Peeker {
     id: NodeId,
     inner: Field,
@@ -79,7 +79,7 @@ impl Widget for Peeker {
         Handled::No
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
-        let field = self.inner.build_a11y(b)?;
+        let field = b.build_child(&self.inner)?;
         if let Some(node) = b.node_mut(field) {
             node.role = Role::TextField;
         }
@@ -208,7 +208,7 @@ fn sibling_with_the_owners_id_locks_the_window() {
 }
 
 #[test]
-fn container_that_builds_a_field_directly_cannot_turn_it_plain() {
+fn container_cannot_turn_the_field_its_child_publishes_plain() {
     let echo = echo(false);
     let echo_node = echo.node;
     let inner = Field {

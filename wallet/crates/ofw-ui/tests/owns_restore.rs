@@ -1,6 +1,6 @@
 //! These tests verify that a node keeps every `owns` entry it had during the build. A container
-//! that builds a child by a direct call shares the child's publisher, so `node_mut` reaches the
-//! child's nodes. Replacing their relations still leaves each owned echo sealed.
+//! that tries to replace the relations of its child's nodes through `node_mut` leaves each owned
+//! echo sealed.
 
 mod publisher_support;
 mod script_support;
@@ -22,8 +22,8 @@ struct Typist {
     text: String,
 }
 
-/// `Relabel` builds `inner` by a direct call, so it publishes the child's nodes itself. Then it
-/// labels `target`, or the child's first node, by replacing every relation through `node_mut`.
+/// `Relabel` places `inner` through `build_child`. Then it tries to label `target`, or the child's
+/// first node, by replacing every relation through `node_mut`.
 struct Relabel {
     id: NodeId,
     label: NodeId,
@@ -92,7 +92,7 @@ impl Widget for Relabel {
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
         let label = b.add_leaf(node(self.label, Role::Text, b));
-        let field = self.inner.build_a11y(b)?;
+        let field = b.build_child(self.inner.as_ref())?;
         if let Some(node) = b.node_mut(self.target.unwrap_or(field)) {
             node.relations = Relations {
                 labelled_by: vec![label],
@@ -136,7 +136,7 @@ fn assert_no_secret(app: &App) {
 }
 
 #[test]
-fn container_that_relabels_a_field_it_builds_directly_keeps_the_owned_echo_sealed() {
+fn container_that_relabels_its_childs_field_keeps_the_owned_echo_sealed() {
     let (id, echo) = (NodeId::next(), NodeId::next());
     let typist = Typist {
         id,

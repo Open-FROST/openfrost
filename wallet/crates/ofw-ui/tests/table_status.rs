@@ -48,7 +48,7 @@ impl Widget for SpyHost {
         handled
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
-        self.child.build_a11y(b)
+        b.build_child(self.child.as_ref())
     }
     fn perform_a11y(&mut self, id: NodeId, a: A11yAction, v: Option<A11yValue>) -> A11yResult {
         self.child.perform_a11y(id, a, v)
