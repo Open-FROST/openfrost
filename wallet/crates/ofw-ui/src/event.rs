@@ -234,7 +234,8 @@ pub enum AppEffect {
     /// The shell should display a context menu at a window point for an optional opener widget.
     ShowMenu {
         /// This optional identifier names the widget that opened the menu, by its live id. The
-        /// shell sends the menu's commands there through [`crate::App::deliver_to_opener`].
+        /// app sets it to the widget that opened or queued the menu, whatever a widget supplied.
+        /// The shell sends the menu's commands there through [`crate::App::deliver_to_opener`].
         opener: Option<NodeId>,
         /// This specification describes the menu entries to display.
         spec: MenuSpec,

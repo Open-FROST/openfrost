@@ -67,9 +67,9 @@ pub(crate) fn secure_focus_stops(
 
 /// `filter_clipboard_effects` drops every clipboard write produced during an event or update when
 /// a secure field held focus at its start or its end, or when either snapshot was locked. It also
-/// drops the write when a widget on the emitter chain was secure in either snapshot, and a write a
-/// widget queued on itself when the build just published never placed that widget. It then
-/// resolves `ShowMenu` openers against `id_map`.
+/// drops the write when a widget on the emitter chain was secure in either snapshot. A write or a
+/// context menu a widget queued on itself drops when the build just published never placed that
+/// widget. It then resolves `ShowMenu` openers against `id_map`.
 pub(crate) fn filter_clipboard_effects(
     tagged: Vec<TaggedEffect>,
     id_map: &NodeIdMap,
@@ -95,14 +95,16 @@ fn allows_effect(item: &TaggedEffect, before: &SecureView, after: &SecureView) -
     !before.focus && !after.focus && !item.stack.iter().any(secure)
 }
 
-/// `placed` reports whether the published build placed the widget that queued a clipboard write.
-/// A container that catches a child's build panic leaves the widgets below it unbuilt, so no lock
-/// check and no secure check saw them, and their writes drop.
+/// `placed` reports whether the published build placed the widget that queued a clipboard write
+/// or a context menu. A container that catches a child's build panic leaves the widgets below it
+/// unbuilt, so no secure check saw them. Their writes drop, and so do their menus, whose commands
+/// no record could take.
 fn placed(item: &TaggedEffect, records: &Records) -> bool {
-    let queued = item
-        .slots
-        .as_ref()
-        .filter(|_| matches!(item.effect, AppEffect::Clipboard(_)));
+    let guarded = matches!(
+        item.effect,
+        AppEffect::Clipboard(_) | AppEffect::ShowMenu { .. }
+    );
+    let queued = item.slots.as_ref().filter(|_| guarded);
     queued.is_none_or(|slots| records.placed(&item.stack, slots))
 }
 

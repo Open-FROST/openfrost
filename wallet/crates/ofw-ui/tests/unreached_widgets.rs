@@ -11,9 +11,10 @@ use std::rc::Rc;
 
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yResult, A11yValue, App, AppEffect, Column, Event, EventCx,
-    Handled, LayoutCx, Mods, MouseButton, NodeId, PaintCx, Point, Rect, Size, Theme, Widget,
+    Handled, LayoutCx, MenuEntry, MenuSpec, Mods, MouseButton, NodeId, PaintCx, Point, Rect, Size,
+    Theme, Widget,
 };
-use publisher_support::{plain, queue_secret, writes_clipboard, Plain, Shared, PART_SIZE};
+use publisher_support::{plain, writes_clipboard, Plain, Shared, PART_SIZE, SECRET};
 
 /// `Panicker` panics in its build while `armed` holds, and publishes nothing otherwise.
 struct Panicker {
@@ -88,8 +89,8 @@ impl Widget for Catcher {
 }
 
 /// `caught` mounts a catcher over a panicker and a plain field beside it, arms the panicker as
-/// `armed` says and queues a secret write on the field. It gives what the next update returns.
-fn caught(armed: bool) -> Vec<AppEffect> {
+/// `armed` says and queues `effect` on the field. It gives what the next update returns.
+fn caught(armed: bool, effect: AppEffect) -> Vec<AppEffect> {
     let armed_now = Rc::new(Cell::new(false));
     let panicker = Panicker {
         id: NodeId::next(),
@@ -103,47 +104,87 @@ fn caught(armed: bool) -> Vec<AppEffect> {
     };
     let mut app = App::new(Box::new(catcher), Theme::light());
     armed_now.set(armed);
-    queue_secret(&queued);
+    queued.borrow_mut().push(effect);
     app.update_root(|_, _| ())
+}
+
+/// `menu` is a context menu that names no opener.
+fn menu() -> AppEffect {
+    AppEffect::ShowMenu {
+        opener: None,
+        spec: MenuSpec {
+            items: vec![MenuEntry::Separator],
+        },
+        at: Point::ZERO,
+    }
+}
+
+fn shows_menu(effects: &[AppEffect]) -> bool {
+    let shown = |effect: &AppEffect| matches!(effect, AppEffect::ShowMenu { .. });
+    effects.iter().any(shown)
+}
+
+fn secret() -> AppEffect {
+    AppEffect::Clipboard(SECRET.into())
 }
 
 #[test]
 fn a_write_from_a_widget_the_build_never_reached_drops() {
-    assert!(!writes_clipboard(&caught(true)), "an unbuilt widget wrote");
+    assert!(
+        !writes_clipboard(&caught(true, secret())),
+        "an unbuilt widget wrote"
+    );
 }
 
 #[test]
 fn a_write_from_the_same_widget_passes_once_the_build_reaches_it() {
+    let effects = caught(false, secret());
+    assert!(writes_clipboard(&effects), "a built widget's write dropped");
+}
+
+#[test]
+fn a_menu_from_a_widget_the_build_never_reached_drops() {
     assert!(
-        writes_clipboard(&caught(false)),
-        "a built widget's write dropped"
+        !shows_menu(&caught(true, menu())),
+        "an unbuilt widget opened a menu"
+    );
+}
+
+#[test]
+fn a_menu_from_the_same_widget_shows_once_the_build_reaches_it() {
+    assert!(
+        shows_menu(&caught(false, menu())),
+        "a built widget's menu dropped"
     );
 }
 
 /// `twins` mounts a catcher over a plain field, a panicker that panics in every build, and an
-/// unbuilt field that answers the first field's id and writes a secret on every event.
-fn twins() -> App {
+/// unbuilt field that answers the first field's id and writes a secret on every event. It gives
+/// the app and the unbuilt field's queue.
+fn twins() -> (App, Shared<Vec<AppEffect>>) {
     let id = NodeId::next();
     let panicker = Panicker {
         id: NodeId::next(),
         armed: Rc::new(Cell::new(true)),
     };
+    let unbuilt = Plain { id, ..plain(true) };
+    let queued = unbuilt.queued.clone();
     let inner = Column::new()
         .push(Plain { id, ..plain(false) })
         .push(panicker)
-        .push(Plain { id, ..plain(true) });
+        .push(unbuilt);
     let catcher = Catcher {
         id: NodeId::next(),
         inner,
     };
     let mut app = App::new(Box::new(catcher), Theme::light());
     app.resize(Size::new(200.0, 240.0), 1.0);
-    app
+    (app, queued)
 }
 
 #[test]
 fn an_unbuilt_widget_on_a_built_siblings_id_locks_the_window_and_writes_nothing() {
-    let mut app = twins();
+    let (mut app, _) = twins();
     let locked = app.is_locked();
     let fx = app.handle(Event::MouseDown {
         at: Point::new(10.0, PART_SIZE.h * 2.5),
@@ -153,4 +194,14 @@ fn an_unbuilt_widget_on_a_built_siblings_id_locks_the_window_and_writes_nothing(
     });
     assert!(!writes_clipboard(&fx), "the unbuilt twin wrote");
     assert!(locked, "two widgets on one id published");
+}
+
+#[test]
+fn a_menu_from_an_unbuilt_widget_on_a_built_siblings_id_drops() {
+    let (mut app, queued) = twins();
+    queued.borrow_mut().push(menu());
+    assert!(
+        !shows_menu(&app.update_root(|_, _| ())),
+        "the unbuilt twin opened a menu"
+    );
 }

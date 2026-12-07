@@ -45,8 +45,10 @@ and draw nothing.
   platform-free structure for later drawn menus and native macOS `NSMenu` context menus.
 - `AppEffect` carries `Redraw`, `SetCursor`, `Clipboard`, `Announce` and `ShowMenu` instructions
   back to the platform shell, and `ShowMenu` records the opening widget's `NodeId`. That id names
-  the widget, not a node. `App::deliver_to_opener` sends the menu's commands to that widget alone,
-  while it takes keys and the window isn't locked.
+  the widget, not a node. The app sets it to the widget that opened or queued the menu, whatever
+  opener a widget supplied. A menu a widget queues drops when the build never placed that widget.
+  `App::deliver_to_opener` sends the menu's commands to that widget alone, while it takes keys and
+  the window isn't locked. A refused command runs nothing and gives no effects.
 - `redact.rs` gives `Event`, `Key`, `A11yAction`, `A11yValue`, `A11yEvent` and `AppEffect` debug
   forms that print `..` in place of typed, pasted, replacement and clipboard text. `Announcement`'s
   `Debug` prints `text_len` and `priority` instead of the spoken string. The debug forms of
@@ -514,9 +516,10 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   and pixel-exact focus rings including window edges.
 - `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
   header and body stops. It also checks a focused body stop that leaves the focus order.
-- `tests/unreached_widgets.rs` checks that a queued clipboard write from a widget a caught build
-  panic left unbuilt drops, and that the same widget's write passes once the build reaches it. An
-  unbuilt widget on a built sibling's id locks the window, and its write drops.
+- `tests/unreached_widgets.rs` checks that a queued clipboard write or context menu from a widget a
+  caught build panic left unbuilt drops, and that the same widget's write and menu pass once the
+  build reaches it. An unbuilt widget on a built sibling's id locks the window, and its write and
+  its menu drop.
 - `tests/distinct_ids.rs` checks that a wrapper and its first field on one id lock the window
   when a container places the field in the wrapper's slot, and that the wrapper hears no key.
 - `tests/linear_actions.rs` checks that a `Row` or `Column` with a node of its own never hands an
@@ -537,7 +540,8 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   cover rejected actions and secure fields.
 - `tests/menu_openers.rs` checks that a context menu command reaches the widget that opened the
   menu, also when its id differs from its node's id, and never a widget that publishes a node
-  under the opener's id.
+  under the opener's id. A menu a widget queues names that widget, whatever opener it supplied. A
+  disabled opener and an opener behind a modal refuse the command with no effects.
 - `tests/placement_identity.rs` checks that zero-sized siblings each build once, and that placing
   the first field of a listed wrapper locks the window.
 - `tests/first_node.rs` checks that a widget whose first node the seal removed takes keys at the

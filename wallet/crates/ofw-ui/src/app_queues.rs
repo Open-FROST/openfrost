@@ -68,12 +68,13 @@ impl Drain<'_> {
     }
 }
 
-/// `stamp_menu_opener` names the widget `raw` as a menu's opener. The clipboard filter later
-/// resolves the opener to the widget's live id, which `App::deliver_to_opener` matches against
-/// the ids of the widgets in the published build.
+/// `stamp_menu_opener` names the widget `raw`, which queued the menu, as its opener, whatever
+/// opener the widget supplied. A menu's opener names a widget, and only the queuing widget is sure
+/// to be the right one. The clipboard filter later resolves the opener to the widget's live id,
+/// which `App::deliver_to_opener` matches against the ids of the widgets in the published build.
 fn stamp_menu_opener(mut effect: AppEffect, raw: NodeId) -> AppEffect {
     if let AppEffect::ShowMenu { opener, .. } = &mut effect {
-        let _ = opener.get_or_insert(raw);
+        *opener = Some(raw);
     }
     effect
 }

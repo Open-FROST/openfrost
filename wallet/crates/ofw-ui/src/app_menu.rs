@@ -9,11 +9,13 @@ impl App {
     /// `deliver_to_opener` sends `ev`, a command from a context menu, to the widget that opened
     /// the menu. `opener` is the opener its `AppEffect::ShowMenu` named, which names a widget and
     /// not a node. That widget must still be in the published tree and take keys there, so a
-    /// command never reaches a widget behind a modal or below a secure field. No other widget gets
-    /// the command, not even one that publishes a node under the opener's id. Nothing reaches a
-    /// widget while the window is locked.
+    /// command never reaches a widget behind a modal, below a secure field or on a disabled node.
+    /// No other widget gets the command, not even one that publishes a node under the opener's
+    /// id. Nothing reaches a widget while the window is locked. A refused command runs nothing and
+    /// gives no effects, as `App::deliver_to` does.
     pub fn deliver_to_opener(&mut self, opener: NodeId, ev: Event) -> (Handled, Vec<AppEffect>) {
-        let found = self.opener_record(opener).filter(|_| !self.is_locked());
+        let takes_keys = |&index: &usize| !self.is_locked() && self.build.reach.takes_keys(index);
+        let found = self.opener_record(opener).filter(takes_keys);
         let Some(index) = found else {
             return (Handled::No, Vec::new());
         };
