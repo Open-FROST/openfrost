@@ -320,7 +320,8 @@ node when the build ends. `access_reach.rs` plans the seal.
   emitter, not even one retired during the same update. A locked publish counts every widget as
   secure. A write a widget queues on itself, through `take_effects`, drops when the build just
   published never placed that widget. A container that catches a child's build panic leaves the
-  widgets below the panic unbuilt, so no lock check and no secure check saw them.
+  widgets below the panic unbuilt, so no secure check saw them. The id check still walks them, as
+  **Lock** describes.
 - **Placement.** The toolkit builds the nodes of every widget in the tree once, through that
   widget's own scope. A widget publishes only its own nodes, so the builder knows the publisher of
   every node. A container places a child with `A11yBuilder::build_child`, which builds the child's
@@ -599,7 +600,7 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - `tests/focus_ring_owner.rs` checks that a column or a frame whose id names its child's focused
   node gets no ring, and that the child gets it. A widget in a column inside the test overlay's
   open dialog paints as focused, because each container paints its children through `paint_child`.
-  `tests/stop_lock.rs` checks that keys for a stop go to the widget that declares it. A stop on an
+- `tests/stop_lock.rs` checks that keys for a stop go to the widget that declares it. A stop on an
   unrelated widget's node locks the window, and a stop on a node nobody published takes no focus.
 - `tests/placement.rs` checks that the toolkit places each child once. A child the container
   leaves out publishes under the container's node, or under the open node when the container has
