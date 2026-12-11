@@ -9,6 +9,7 @@
 
 use ofw_ui::{App, Size};
 
+pub mod a11y;
 pub mod effects;
 pub mod events;
 mod keycodes;
