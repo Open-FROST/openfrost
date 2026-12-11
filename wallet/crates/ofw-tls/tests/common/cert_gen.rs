@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use super::der_enc::CertSpec;
 use super::der_enc::{assemble_cert, encode_tbs};
-pub use super::keys::{CA_KEY, SERVER_KEY_A, SERVER_KEY_B};
+use super::keys::{CA_KEY, SERVER_KEY_A};
 
 type CfRef = *const c_void;
 const K_CF_NUMBER_SINT32: isize = 3;

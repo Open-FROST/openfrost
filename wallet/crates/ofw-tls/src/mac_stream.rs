@@ -252,7 +252,9 @@ impl<S: Read + Write> MacTlsStream<S> {
     fn latch_close_state(&mut self, status: i32) {
         if status == ERR_SSL_CLOSED_GRACEFUL {
             self.read_state = ReadState::CloseNotified;
-        } else if status == ERR_SSL_CLOSED_NO_NOTIFY {
+        } else if status == ERR_SSL_CLOSED_NO_NOTIFY
+            || (self.io.transport_eof && status != ERR_SEC_SUCCESS)
+        {
             self.read_state = ReadState::PendingUnexpectedEof;
         }
     }
@@ -266,6 +268,10 @@ impl<S: Read + Write> MacTlsStream<S> {
                 Ok(ReadStep::Eof)
             }
             ERR_SSL_CLOSED_NO_NOTIFY => {
+                self.read_state = ReadState::EofErrored;
+                Err(io::Error::from(io::ErrorKind::UnexpectedEof))
+            }
+            _ if self.io.transport_eof => {
                 self.read_state = ReadState::EofErrored;
                 Err(io::Error::from(io::ErrorKind::UnexpectedEof))
             }

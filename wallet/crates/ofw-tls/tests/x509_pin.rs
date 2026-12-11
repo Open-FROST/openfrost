@@ -47,6 +47,8 @@ fn sample_spki(seed: u8) -> Vec<u8> {
     seq(&[alg, tlv(0x03, &key)])
 }
 
+const DUMMY_SIG: &[u8] = &[0x00, 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01];
+
 fn build_cert(
     ver: Option<u8>,
     serial: u8,
@@ -58,10 +60,10 @@ fn build_cert(
     let alg = seq(&[tlv(0x06, ECDSA_SHA256_OID)]);
     let rdn = seq(&[tlv(0x06, &[0x55, 0x04, 0x03]), tlv(0x0C, b"test.example")]);
     let name = seq(&[tlv(0x31, &rdn)]);
-    let mut fields = Vec::new();
-    if let Some(v) = ver {
-        fields.push(tlv(0xA0, &tlv(0x02, &[v])));
-    }
+    let mut fields: Vec<Vec<u8>> = ver
+        .into_iter()
+        .map(|v| tlv(0xA0, &tlv(0x02, &[v])))
+        .collect();
     fields.extend([
         tlv(0x02, &[serial]),
         alg.clone(),
@@ -70,14 +72,13 @@ fn build_cert(
         name,
         spki,
     ]);
-    if let Some(extra) = tail {
-        fields.push(extra);
-    }
-    let sig = tlv(
-        0x03,
-        &[0x00, 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01],
-    );
-    seq(&[seq(&fields), alg, sig])
+    fields.extend(tail);
+    seq(&[seq(&fields), alg, tlv(0x03, DUMMY_SIG)])
+}
+
+fn cert_with_spki(ver: Option<u8>, spki: Vec<u8>, tail: Option<Vec<u8>>) -> Vec<u8> {
+    let (nb, na) = (tlv(0x17, b"250101000000Z"), tlv(0x17, b"260101000000Z"));
+    build_cert(ver, 1, nb, na, spki, tail)
 }
 
 fn cert_with_times(nb: Vec<u8>, na: Vec<u8>) -> Vec<u8> {
@@ -122,36 +123,11 @@ fn matches_known_x509_der_vector_and_precomputed_digests() {
 
 #[test]
 fn handles_v1_implicit_and_v3_versions_and_rejects_invalid_versions() {
-    let (nb, na) = (tlv(0x17, b"250101000000Z"), tlv(0x17, b"260101000000Z"));
     let ext = Some(tlv(0xA3, &seq(&[])));
-    let spki = sample_spki(0);
-    assert!(PeerCert::from_der(&build_cert(
-        None,
-        1,
-        nb.clone(),
-        na.clone(),
-        spki.clone(),
-        None
-    ))
-    .is_ok());
-    assert!(PeerCert::from_der(&build_cert(
-        Some(2),
-        2,
-        nb.clone(),
-        na.clone(),
-        spki.clone(),
-        ext.clone()
-    ))
-    .is_ok());
-    assert_malformed(&build_cert(
-        None,
-        1,
-        nb.clone(),
-        na.clone(),
-        spki.clone(),
-        ext,
-    ));
-    assert_malformed(&build_cert(Some(3), 1, nb, na, spki, None));
+    assert!(PeerCert::from_der(&cert_with_spki(None, sample_spki(0), None)).is_ok());
+    assert!(PeerCert::from_der(&cert_with_spki(Some(2), sample_spki(0), ext.clone())).is_ok());
+    assert_malformed(&cert_with_spki(None, sample_spki(0), ext));
+    assert_malformed(&cert_with_spki(Some(3), sample_spki(0), None));
 }
 
 #[test]
@@ -188,24 +164,9 @@ fn enforces_1950_utc_epoch_and_leap_year_bounds() {
 fn rejects_indefinite_non_minimal_trailing_oversize_and_bad_bit_string() {
     let mut with_trailing = std_v3(1, 0);
     with_trailing.push(0x00);
-    let (nb, na) = (tlv(0x17, b"250101000000Z"), tlv(0x17, b"260101000000Z"));
     let alg = seq(&[tlv(0x06, EC_PUBKEY_OID)]);
-    let bad_bits = build_cert(
-        Some(2),
-        1,
-        nb.clone(),
-        na.clone(),
-        seq(&[alg.clone(), tlv(0x03, &[0x08, 0xFF])]),
-        None,
-    );
-    let bad_pad = build_cert(
-        Some(2),
-        1,
-        nb,
-        na,
-        seq(&[alg, tlv(0x03, &[0x01, 0xFF])]),
-        None,
-    );
+    let bad_bits = cert_with_spki(Some(2), seq(&[alg.clone(), tlv(0x03, &[0x08, 0xFF])]), None);
+    let bad_pad = cert_with_spki(Some(2), seq(&[alg, tlv(0x03, &[0x01, 0xFF])]), None);
     let too_large = vec![0x30; MAX_CERT_DER_BYTES + 1];
     let samples: [&[u8]; 7] = [
         &with_trailing,

@@ -52,6 +52,7 @@ pub(crate) struct IoBridge<S> {
     pub(crate) last_error: Option<io::Error>,
     pub(crate) panicked: Option<Box<dyn Any + Send>>,
     pub(crate) poisoned: bool,
+    pub(crate) transport_eof: bool,
 }
 
 impl<S> IoBridge<S> {
@@ -62,6 +63,7 @@ impl<S> IoBridge<S> {
             last_error: None,
             panicked: None,
             poisoned: false,
+            transport_eof: false,
         }
     }
 
@@ -141,7 +143,10 @@ fn read_ciphertext<S: Read>(bridge: &mut IoBridge<S>, buf: &mut [u8]) -> (usize,
     let mut filled = 0usize;
     while filled < buf.len() {
         match bridge.stream.read(&mut buf[filled..]) {
-            Ok(0) => return (filled, ERR_SSL_CLOSED_NO_NOTIFY),
+            Ok(0) => {
+                bridge.transport_eof = true;
+                return (filled, ERR_SSL_CLOSED_NO_NOTIFY);
+            }
             Ok(n) => filled += n,
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
             Err(err) if err.kind() == io::ErrorKind::WouldBlock => {

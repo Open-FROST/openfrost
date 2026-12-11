@@ -9,9 +9,8 @@ mod common;
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 
-use common::cert_gen::{
-    make_ca_and_localhost_server, make_electrum_self_signed, now_unix, SERVER_KEY_A, SERVER_KEY_B,
-};
+use common::cert_gen::{make_ca_and_localhost_server, make_electrum_self_signed, now_unix};
+use common::keys::{SERVER_KEY_A, SERVER_KEY_B};
 use common::server::{spawn_server, ServerOpts, ServerTls};
 use ofw_tls::{
     connect_tcp, MemoryPinStore, PinKind, PinTarget, ServerName, Timeouts, TlsConfig, TlsError,

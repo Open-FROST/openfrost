@@ -48,33 +48,21 @@ fn parses_ipv4_and_ipv6_literals_without_sni() {
 #[test]
 fn accepts_maximum_dns_label_and_name_lengths() {
     let label_63 = "a".repeat(63);
-    let max_label = ServerName::parse(&label_63).expect("63-byte label is valid");
-    assert_eq!(max_label.sni_hostname(), Some(label_63.as_str()));
-
-    let over_label = "a".repeat(64);
+    assert_eq!(
+        ServerName::parse(&label_63).unwrap().sni_hostname(),
+        Some(label_63.as_str())
+    );
     assert!(matches!(
-        ServerName::parse(&over_label),
+        ServerName::parse(&"a".repeat(64)),
         Err(TlsError::InvalidServerName)
     ));
 
-    let exact_253 = format!(
-        "{}.{}.{}.{}",
-        "a".repeat(63),
-        "b".repeat(63),
-        "c".repeat(63),
-        "d".repeat(61)
-    );
+    let prefix = format!("{}.{}.{}.", "a".repeat(63), "b".repeat(63), "c".repeat(63));
+    let exact_253 = format!("{prefix}{}", "d".repeat(61));
+    let over_254 = format!("{prefix}{}", "d".repeat(62));
     assert_eq!(exact_253.len(), 253);
-    assert!(ServerName::parse(&exact_253).is_ok());
-
-    let over_254 = format!(
-        "{}.{}.{}.{}",
-        "a".repeat(63),
-        "b".repeat(63),
-        "c".repeat(63),
-        "d".repeat(62)
-    );
     assert_eq!(over_254.len(), 254);
+    assert!(ServerName::parse(&exact_253).is_ok());
     assert!(matches!(
         ServerName::parse(&over_254),
         Err(TlsError::InvalidServerName)

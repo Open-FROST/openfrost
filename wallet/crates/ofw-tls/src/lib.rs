@@ -66,8 +66,9 @@ pub struct TlsStream<S> {
 
 /// `connect` completes a client TLS handshake over `stream` using `config`.
 ///
-/// On macOS this locks TLS 1.2 with six PFS AEAD ECDHE cipher suites, disables renegotiation and
-/// session resumption, disables AIA network fetches and commits TOFU pins only after `Finished`.
+/// On macOS this locks TLS 1.2 with six PFS AEAD ECDHE suites and disables renegotiation or
+/// session resumption. It disables AIA network fetches and commits TOFU pins only after
+/// `Finished`.
 ///
 /// # Errors
 ///

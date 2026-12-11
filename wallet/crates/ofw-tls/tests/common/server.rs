@@ -169,19 +169,16 @@ fn create_server_context(
     opts: &ServerOpts,
 ) -> Option<TestCf> {
     // SAFETY: `SSLCreateContext` returns a `+1` retained `SSLContextRef` or null.
-    let ctx = unsafe {
-        TestCf::from_owned(SSLCreateContext(
-            ptr::null(),
-            K_SSL_SERVER_SIDE,
-            K_SSL_STREAM_TYPE,
-        ))
-    }?;
+    let raw = unsafe { SSLCreateContext(ptr::null(), K_SSL_SERVER_SIDE, K_SSL_STREAM_TYPE) };
+    // SAFETY: `raw` is null or a `+1` retained `SSLContextRef`.
+    let ctx = unsafe { TestCf::from_owned(raw) }?;
     let conn: *const c_void = (&mut **io as *mut ServerBridge).cast();
     let ver = if opts.tls10_only {
         K_TLS_PROTOCOL_10
     } else {
         K_TLS_PROTOCOL_12
     };
+    let certs = identity.cert_array.as_ptr();
     // SAFETY: `ctx` is inactive and `io` outlives `ctx`.
     let ok = unsafe {
         configure_server_ctx(
@@ -189,7 +186,7 @@ fn create_server_context(
             conn,
             server_read_cb,
             server_write_cb,
-            identity.cert_array.as_ptr(),
+            certs,
             ver,
             opts.request_client_cert,
         )

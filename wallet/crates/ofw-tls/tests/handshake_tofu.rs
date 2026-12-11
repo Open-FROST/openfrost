@@ -10,8 +10,9 @@ use std::cell::Cell;
 
 use common::cert_gen::{
     import_p256_private_key, make_electrum_self_signed, make_server_identity, now_unix, sign_cert,
-    CertSpec, ServerIdentity, SERVER_KEY_A, SERVER_KEY_B,
+    CertSpec, ServerIdentity,
 };
+use common::keys::{SERVER_KEY_A, SERVER_KEY_B};
 use common::server::{spawn_server, ServerOpts, ServerTls, WireFault};
 use ofw_tls::{
     connect_tcp, CertPin, MemoryPinStore, PeerCert, PinKind, PinStore, PinTarget, ServerName,
