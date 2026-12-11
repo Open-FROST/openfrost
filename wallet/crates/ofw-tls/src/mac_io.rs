@@ -1,11 +1,11 @@
 //! This module bridges Rust `Read` and `Write` streams to SecureTransport I/O callbacks.
 
-use std::any::Any;
 use std::ffi::c_void;
 use std::io::{self, Read, Write};
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use crate::error::sanitize_io;
+use crate::mac_bridge::IoBridge;
 
 /// `errSecSuccess` from `<Security/SecBase.h>`.
 pub(crate) const ERR_SEC_SUCCESS: i32 = 0;
@@ -43,49 +43,13 @@ pub(crate) fn map_ssl_io_error(status: i32) -> io::Error {
     io::Error::from(kind)
 }
 
-/// `IoBridge` sits at a stable heap address inside `Box` for `SSLSetConnection`.
-///
-/// The bridge handles only ciphertext bytes passed directly between SecureTransport and `stream`.
-/// It catches panics from `stream` so unwinding never crosses C stack frames.
-pub(crate) struct IoBridge<S> {
-    pub(crate) stream: S,
-    pub(crate) last_error: Option<io::Error>,
-    pub(crate) panicked: Option<Box<dyn Any + Send>>,
-    pub(crate) poisoned: bool,
-    pub(crate) transport_eof: bool,
-}
-
-impl<S> IoBridge<S> {
-    /// Creates an empty bridge wrapping `stream`.
-    pub(crate) fn new(stream: S) -> Self {
-        Self {
-            stream,
-            last_error: None,
-            panicked: None,
-            poisoned: false,
-            transport_eof: false,
-        }
-    }
-
-    /// Takes the most recent sanitized I/O error stashed by a callback.
-    pub(crate) fn take_error(&mut self) -> Option<io::Error> {
-        self.last_error.take()
-    }
-
-    /// Resumes any Rust panic caught inside an I/O callback after returning from C.
-    pub(crate) fn rethrow_if_panicked(&mut self) {
-        if let Some(payload) = self.panicked.take() {
-            resume_unwind(payload);
-        }
-    }
-}
-
 /// SecureTransport `SSLReadFunc` callback reading ciphertext from `IoBridge<S>`.
 ///
 /// # Safety
 ///
-/// `connection` must point to a live, exclusively accessed `IoBridge<S>`. `data` must point to
-/// `*data_length` writable bytes, and `data_length` must be valid for read and write.
+/// `connection` must point to a live `IoBridge<S>` allocated by `OwnedBridge` with no outer
+/// reference live. `data` must point to `*data_length` writable bytes, and `data_length` must be
+/// valid for read and write.
 pub(crate) unsafe extern "C" fn ssl_read_cb<S: Read>(
     connection: *const c_void,
     data: *mut c_void,
@@ -104,7 +68,7 @@ pub(crate) unsafe extern "C" fn ssl_read_cb<S: Read>(
         unsafe { *data_length = 0 };
         return ERR_SSL_INTERNAL;
     }
-    // SAFETY: Caller guarantees `connection` is an exclusively accessed `IoBridge<S>`.
+    // SAFETY: Caller guarantees `connection` is an exclusively accessed heap `IoBridge<S>`.
     let bridge = unsafe { &mut *(connection as *mut IoBridge<S>) };
     if bridge.poisoned {
         // SAFETY: `data_length` is valid for writes.
@@ -166,8 +130,9 @@ fn read_ciphertext<S: Read>(bridge: &mut IoBridge<S>, buf: &mut [u8]) -> (usize,
 ///
 /// # Safety
 ///
-/// `connection` must point to a live, exclusively accessed `IoBridge<S>`. `data` must point to
-/// `*data_length` readable bytes, and `data_length` must be valid for read and write.
+/// `connection` must point to a live `IoBridge<S>` allocated by `OwnedBridge` with no outer
+/// reference live. `data` must point to `*data_length` readable bytes, and `data_length` must be
+/// valid for read and write.
 pub(crate) unsafe extern "C" fn ssl_write_cb<S: Write>(
     connection: *const c_void,
     data: *const c_void,
@@ -186,7 +151,7 @@ pub(crate) unsafe extern "C" fn ssl_write_cb<S: Write>(
         unsafe { *data_length = 0 };
         return ERR_SSL_INTERNAL;
     }
-    // SAFETY: Caller guarantees `connection` is an exclusively accessed `IoBridge<S>`.
+    // SAFETY: Caller guarantees `connection` is an exclusively accessed heap `IoBridge<S>`.
     let bridge = unsafe { &mut *(connection as *mut IoBridge<S>) };
     if bridge.poisoned {
         // SAFETY: `data_length` is valid for writes.

@@ -1,9 +1,12 @@
-//! SecureTransport server-side FFI declarations for the offline test harness.
+//! SecureTransport server-side FFI declarations and raw-pointer I/O bridge for offline tests.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 use std::ffi::c_void;
+use std::io::{self, Read, Write};
+use std::net::TcpStream;
+use std::ptr::NonNull;
 use std::sync::{Arc, Mutex};
 
 /// Fault modes injected into server outgoing TLS records.
@@ -59,25 +62,162 @@ extern "C" {
     pub fn SSLClose(ctx: *mut c_void) -> i32;
 }
 
+pub struct ServerBridge {
+    pub tcp: TcpStream,
+    pub fault: WireFault,
+    pub flipped: bool,
+    pub coalescing: bool,
+    pub staged: Vec<u8>,
+    pub capture_inbound: Option<Arc<Mutex<Vec<u8>>>>,
+}
+
+/// Owns a heap-allocated `ServerBridge` via a raw pointer to avoid `Box` aliasing UB across FFI.
+pub struct OwnedServerBridge(NonNull<ServerBridge>);
+
+impl OwnedServerBridge {
+    pub fn new(bridge: ServerBridge) -> Self {
+        let raw = Box::into_raw(Box::new(bridge));
+        // SAFETY: `Box::into_raw` never returns null.
+        Self(unsafe { NonNull::new_unchecked(raw) })
+    }
+
+    pub fn as_conn_ptr(&self) -> *const c_void {
+        self.0.as_ptr().cast()
+    }
+
+    pub fn set_coalescing(&mut self, value: bool) {
+        // SAFETY: `self.0` points to a live `ServerBridge` and no C callback is executing.
+        unsafe { (*self.0.as_ptr()).coalescing = value };
+    }
+
+    pub fn flush_staged(&mut self) {
+        // SAFETY: `self.0` points to a live `ServerBridge` and no C callback is executing.
+        unsafe {
+            let b = self.0.as_ptr();
+            (*b).coalescing = false;
+            if !(*b).staged.is_empty() {
+                let _ = (*b).tcp.write_all(&(*b).staged);
+                (*b).staged.clear();
+            }
+        }
+    }
+}
+
+impl Drop for OwnedServerBridge {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` came from `Box::into_raw` and `ctx` has already been released.
+        unsafe { drop(Box::from_raw(self.0.as_ptr())) };
+    }
+}
+
 /// # Safety
 ///
 /// `raw` must be an inactive `SSLContextRef` and `conn`/`certs` must remain valid for its lifetime.
 pub unsafe fn configure_server_ctx(
     raw: *mut c_void,
     conn: *const c_void,
-    read_cb: ReadFn,
-    write_cb: WriteFn,
     certs: *const c_void,
     ver: i32,
     request_client_cert: bool,
 ) -> bool {
     // SAFETY: Caller upholds all pointer and lifecycle preconditions.
     unsafe {
-        SSLSetIOFuncs(raw, read_cb, write_cb) == 0
+        SSLSetIOFuncs(raw, server_read_cb, server_write_cb) == 0
             && SSLSetConnection(raw, conn) == 0
             && SSLSetCertificate(raw, certs) == 0
             && SSLSetProtocolVersionMin(raw, ver) == 0
             && SSLSetProtocolVersionMax(raw, ver) == 0
             && (!request_client_cert || SSLSetClientSideAuthenticate(raw, K_TRY_AUTHENTICATE) == 0)
     }
+}
+
+unsafe extern "C" fn server_read_cb(
+    conn: *const c_void,
+    data: *mut c_void,
+    data_len: *mut usize,
+) -> i32 {
+    // SAFETY: Caller passes valid `ServerBridge`, `data` and `data_len` with no outer alias.
+    let (bridge, buf) = unsafe {
+        let b = &mut *(conn as *mut ServerBridge);
+        (
+            b,
+            std::slice::from_raw_parts_mut(data.cast::<u8>(), *data_len),
+        )
+    };
+    let (filled, status) = read_server_bytes(bridge, buf);
+    // SAFETY: `data_len` is valid for writes.
+    unsafe { *data_len = filled };
+    status
+}
+
+fn read_server_bytes(bridge: &mut ServerBridge, buf: &mut [u8]) -> (usize, i32) {
+    let mut filled = 0usize;
+    while filled < buf.len() {
+        match bridge.tcp.read(&mut buf[filled..]) {
+            Ok(0) => return (filled, ERR_SSL_CLOSED_NO_NOTIFY),
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return (filled, ERR_SEC_IO),
+        }
+    }
+    if let Some(cap) = &bridge.capture_inbound {
+        if let Ok(mut guard) = cap.lock() {
+            if guard.len() < 1024 {
+                guard.extend_from_slice(buf);
+            }
+        }
+    }
+    (filled, ERR_SEC_SUCCESS)
+}
+
+unsafe extern "C" fn server_write_cb(
+    conn: *const c_void,
+    data: *const c_void,
+    data_len: *mut usize,
+) -> i32 {
+    // SAFETY: Caller passes valid `ServerBridge`, `data` and `data_len` with no outer alias.
+    let (bridge, mut bytes) = unsafe {
+        let b = &mut *(conn as *mut ServerBridge);
+        (
+            b,
+            std::slice::from_raw_parts(data.cast::<u8>(), *data_len).to_vec(),
+        )
+    };
+    if apply_write_fault(bridge, &mut bytes).is_err() || write_server_bytes(bridge, &bytes).is_err()
+    {
+        // SAFETY: `data_len` is valid for writes.
+        unsafe { *data_len = 0 };
+        return ERR_SEC_IO;
+    }
+    ERR_SEC_SUCCESS
+}
+
+fn apply_write_fault(bridge: &mut ServerBridge, bytes: &mut [u8]) -> io::Result<()> {
+    if matches!(bridge.fault, WireFault::AbortOnChangeCipherSpec) && bytes.first() == Some(&0x14) {
+        return Err(io::Error::from(io::ErrorKind::ConnectionAborted));
+    }
+    if matches!(bridge.fault, WireFault::FlipFirstAppData)
+        && !bridge.flipped
+        && bytes.first() == Some(&0x17)
+        && bytes.len() > 10
+    {
+        let last = bytes.len() - 1;
+        bytes[last] ^= 0x01;
+        bridge.flipped = true;
+    }
+    Ok(())
+}
+
+fn write_server_bytes(bridge: &mut ServerBridge, bytes: &[u8]) -> io::Result<()> {
+    if bridge.coalescing {
+        bridge.staged.extend_from_slice(bytes);
+        return Ok(());
+    }
+    if let WireFault::ChunkWrites(chunk) = bridge.fault {
+        for piece in bytes.chunks(chunk.max(1)) {
+            bridge.tcp.write_all(piece)?;
+        }
+        return Ok(());
+    }
+    bridge.tcp.write_all(bytes)
 }

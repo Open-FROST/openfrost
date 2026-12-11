@@ -5,12 +5,13 @@ use std::io::{self, Read, Write};
 use std::ptr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::mac_bridge::OwnedBridge;
 use crate::mac_cf::{
     cf_array_from_owned, cf_array_get, cf_array_len, cf_string_from_str, cf_string_to_string,
     CfMutRef, CfOwned, CfTypeRef, MacBool, CF_FALSE, CF_TRUE,
 };
 use crate::mac_io::{
-    ssl_read_cb, ssl_write_cb, IoBridge, ERR_SEC_SUCCESS, ERR_SSL_INTERNAL, ERR_SSL_WOULD_BLOCK,
+    ssl_read_cb, ssl_write_cb, ERR_SEC_SUCCESS, ERR_SSL_INTERNAL, ERR_SSL_WOULD_BLOCK,
 };
 use crate::mac_trust::{verify_peer_trust, TofuStage, VerifiedTrust};
 use crate::{TlsConfig, TlsError, TofuOutcome, TrustPolicy};
@@ -92,7 +93,7 @@ extern "C" {
 
 /// Allocates and hardens a client `SSLContextRef` bound to the heap-pinned `io`.
 pub(crate) fn create_client_context<S: Read + Write>(
-    io: &mut Box<IoBridge<S>>,
+    io: &OwnedBridge<S>,
     config: &TlsConfig<'_>,
 ) -> Result<CfOwned, TlsError> {
     // SAFETY: `SSLCreateContext` returns a `+1` retained `SSLContextRef` or null.
@@ -106,7 +107,7 @@ pub(crate) fn create_client_context<S: Read + Write>(
     .ok_or(TlsError::Handshake {
         status: ERR_SSL_INTERNAL,
     })?;
-    let conn_ptr: *const c_void = (&mut **io as *mut IoBridge<S>).cast();
+    let conn_ptr = io.as_conn_ptr();
     // SAFETY: `ctx` is valid, callbacks match `IoBridge<S>`, and `io` outlives `ctx`.
     check_ssl(unsafe { SSLSetIOFuncs(ctx.as_mut_ptr(), ssl_read_cb::<S>, ssl_write_cb::<S>) })?;
     // SAFETY: `conn_ptr` stays at a fixed heap address until after `ctx` is released.
@@ -156,15 +157,15 @@ fn configure_alpn(ctx: &CfOwned, alpn: &[String]) -> Result<(), TlsError> {
 /// Runs `SSLHandshake`, enforcing once-only server verification and ignoring client-cert prompts.
 pub(crate) fn run_handshake<S: Read + Write>(
     ctx: &CfOwned,
-    io: &mut IoBridge<S>,
+    io: &mut OwnedBridge<S>,
     config: &TlsConfig<'_>,
     now_unix: u64,
 ) -> Result<VerifiedTrust, TlsError> {
     let mut verified: Option<VerifiedTrust> = None;
     let mut cert_requests = 0u8;
     loop {
-        io.last_error = None;
-        // SAFETY: `ctx` and `io` are live and exclusively owned during this handshake.
+        io.clear_last_error();
+        // SAFETY: `ctx` is live, `io` outlives `ctx`, and no `&mut IoBridge<S>` is held across C.
         let status = unsafe { SSLHandshake(ctx.as_mut_ptr()) };
         io.rethrow_if_panicked();
         match status {
@@ -180,7 +181,7 @@ pub(crate) fn run_handshake<S: Read + Write>(
 }
 
 /// Translates a failing handshake status into a sanitized I/O or handshake error.
-fn handshake_error<S>(io: &mut IoBridge<S>, status: i32) -> TlsError {
+fn handshake_error<S>(io: &mut OwnedBridge<S>, status: i32) -> TlsError {
     if let Some(err) = io.take_error() {
         return TlsError::Io(err);
     }

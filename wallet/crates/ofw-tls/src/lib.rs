@@ -25,9 +25,13 @@ mod der;
 mod error;
 mod host;
 #[cfg(target_os = "macos")]
+mod mac_bridge;
+#[cfg(target_os = "macos")]
 mod mac_cf;
 #[cfg(target_os = "macos")]
 mod mac_io;
+#[cfg(target_os = "macos")]
+mod mac_read;
 #[cfg(target_os = "macos")]
 mod mac_ssl;
 #[cfg(target_os = "macos")]
@@ -162,7 +166,10 @@ impl<S> TlsStream<S> {
 }
 
 impl<S: Read + Write> TlsStream<S> {
-    /// `shutdown` sends TLS `close_notify` and flushes the underlying transport.
+    /// `shutdown` sends TLS `close_notify`, closes the full session and flushes the transport.
+    ///
+    /// SecureTransport does not support a write-only half-close. Subsequent reads fail with
+    /// [`io::ErrorKind::NotConnected`] unless the peer already sent `close_notify`.
     pub fn shutdown(&mut self) -> io::Result<()> {
         #[cfg(target_os = "macos")]
         {
