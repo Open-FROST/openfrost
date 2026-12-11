@@ -307,6 +307,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofw-core-rpc"
+version = "0.1.0"
+dependencies = [
+ "ofw-codec",
+ "ofw-http",
+ "ofw-json",
+ "ofw-secret",
+]
+
+[[package]]
 name = "ofw-font"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,105 @@
+//! This module computes pruned-node rescan heights and classifies import and prune errors.
+
+use crate::{ChainInfo, CoreRpcError, ImportResult, PrunePolicy};
+
+/// This holds the validated rescan start height before `rescanblockchain` runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PlannedScan {
+    pub(crate) start_height: u64,
+    pub(crate) clamped_from: Option<u64>,
+}
+
+/// This computes the exact rescan height against `chain.prune_height` and `chain.blocks`.
+pub(crate) fn compute_scan_start(
+    birthday_height: u64,
+    policy: PrunePolicy,
+    chain: &ChainInfo,
+) -> Result<PlannedScan, CoreRpcError> {
+    let scan = resolve_prune_start(birthday_height, policy, chain)?;
+    if scan.start_height > chain.blocks {
+        return Err(CoreRpcError::InvalidTarget);
+    }
+    Ok(scan)
+}
+
+/// This checks `chain.prune_height` against `chain.blocks` and applies `policy`.
+fn resolve_prune_start(
+    birthday_height: u64,
+    policy: PrunePolicy,
+    chain: &ChainInfo,
+) -> Result<PlannedScan, CoreRpcError> {
+    if !chain.pruned {
+        return Ok(unclamped_start(birthday_height));
+    }
+    let prune_height = chain.prune_height.ok_or(CoreRpcError::InvalidResponse)?;
+    if prune_height > chain.blocks {
+        return Err(CoreRpcError::InvalidResponse);
+    }
+    if birthday_height >= prune_height {
+        return Ok(unclamped_start(birthday_height));
+    }
+    apply_prune_policy(birthday_height, prune_height, policy)
+}
+
+/// This builds a [`PlannedScan`] that was not clamped by pruning.
+const fn unclamped_start(start_height: u64) -> PlannedScan {
+    PlannedScan {
+        start_height,
+        clamped_from: None,
+    }
+}
+
+/// This applies `policy` when `birthday_height` lies below `prune_height`.
+fn apply_prune_policy(
+    birthday_height: u64,
+    prune_height: u64,
+    policy: PrunePolicy,
+) -> Result<PlannedScan, CoreRpcError> {
+    match policy {
+        PrunePolicy::StrictBirthday => Err(CoreRpcError::PrunedBelowBirthday {
+            birthday_height,
+            prune_height,
+        }),
+        PrunePolicy::ClampToPruned => Ok(PlannedScan {
+            start_height: prune_height,
+            clamped_from: Some(birthday_height),
+        }),
+    }
+}
+
+/// This checks every descriptor outcome and flags partial imports distinctly from full failures.
+pub(crate) fn check_import_success(results: &[ImportResult]) -> Result<(), CoreRpcError> {
+    let imported = results.iter().filter(|entry| entry.success).count();
+    let Some((failed_index, failed)) = results.iter().enumerate().find(|(_, entry)| !entry.success)
+    else {
+        return Ok(());
+    };
+    let cause = match &failed.error {
+        Some((code, message)) => CoreRpcError::Rpc {
+            code: *code,
+            message: message.clone(),
+        },
+        None => CoreRpcError::InvalidResponse,
+    };
+    if imported > 0 {
+        Err(CoreRpcError::PartialImport {
+            imported,
+            failed_index,
+            cause: Box::new(cause),
+        })
+    } else {
+        Err(cause)
+    }
+}
+
+/// This maps Bitcoin Core RPC errors mentioning pruned block data to [`CoreRpcError::BlockPruned`].
+pub(crate) fn map_pruned_error(error: CoreRpcError) -> CoreRpcError {
+    match &error {
+        CoreRpcError::Rpc { code, message }
+            if matches!(*code, -1 | -4 | -5) && message.to_ascii_lowercase().contains("pruned") =>
+        {
+            CoreRpcError::BlockPruned
+        }
+        _ => error,
+    }
+}
