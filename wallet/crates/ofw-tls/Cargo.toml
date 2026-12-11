@@ -1,0 +1,20 @@
+[package]
+name = "ofw-tls"
+description = "Wraps OS TLS streams and checks peer certificates or first-use pins"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ofw-codec = { path = "../ofw-codec" }
+ofw-os = { path = "../ofw-os" }
+# SHA-256 computes certificate and public-key pin digests. RustCrypto's sha2 is already in the
+# workspace allowlist, and decision 27 keeps hashing out of our own code.
+sha2 = { version = "0.10.9", default-features = false }
+
+[dev-dependencies]
+ofw-http = { path = "../ofw-http" }
+# Integration tests verify credential wipes over TLS through ofw-secret's test-only drop hook.
+ofw-secret = { path = "../ofw-secret", features = ["drop-hook"] }
+ofw-ws = { path = "../ofw-ws" }
