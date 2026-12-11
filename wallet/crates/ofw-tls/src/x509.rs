@@ -132,7 +132,7 @@ fn parse_tbs(tbs_tlv: Tlv<'_>) -> Result<(u64, u64, Range<usize>), TlsError> {
     Ok((not_before, not_after, range))
 }
 
-/// Parses optional `[0] EXPLICIT version` (`0..=2`), defaulting to v1 (`0`).
+/// Parses optional `[0] EXPLICIT version` (`1..=2`), defaulting to v1 (`0`).
 fn parse_version(tbs: &mut DerReader<'_>) -> Result<u8, TlsError> {
     if tbs.peek_tag() != Some(TAG_CTX_0_EXPLICIT) {
         return Ok(0);
@@ -143,7 +143,7 @@ fn parse_version(tbs: &mut DerReader<'_>) -> Result<u8, TlsError> {
     inner.expect_end()?;
     validate_integer(int_tlv)?;
     match int_tlv.value {
-        [version @ 0..=2] => Ok(*version),
+        [version @ 1..=2] => Ok(*version),
         _ => Err(TlsError::MalformedCertificate),
     }
 }

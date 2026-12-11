@@ -125,7 +125,9 @@ fn matches_known_x509_der_vector_and_precomputed_digests() {
 fn handles_v1_implicit_and_v3_versions_and_rejects_invalid_versions() {
     let ext = Some(tlv(0xA3, &seq(&[])));
     assert!(PeerCert::from_der(&cert_with_spki(None, sample_spki(0), None)).is_ok());
+    assert!(PeerCert::from_der(&cert_with_spki(Some(1), sample_spki(0), None)).is_ok());
     assert!(PeerCert::from_der(&cert_with_spki(Some(2), sample_spki(0), ext.clone())).is_ok());
+    assert_malformed(&cert_with_spki(Some(0), sample_spki(0), None));
     assert_malformed(&cert_with_spki(None, sample_spki(0), ext));
     assert_malformed(&cert_with_spki(Some(3), sample_spki(0), None));
 }
@@ -251,4 +253,29 @@ fn alpn_validation_enforces_rfc_7301_bounds() {
     ] {
         assert!(matches!(validate_alpn(&[bad]), Err(TlsError::InvalidAlpn)));
     }
+}
+
+#[test]
+fn tofu_config_rejects_mismatched_target_server() {
+    let alpha = ServerName::parse("alpha.example").unwrap();
+    let beta = ServerName::parse("beta.example").unwrap();
+    let mut store = MemoryPinStore::new();
+    let bad = TlsConfig::new(
+        alpha.clone(),
+        TrustPolicy::Tofu {
+            target: PinTarget::new(beta, 50002),
+            kind: PinKind::LeafSha256,
+            store: &mut store,
+        },
+    );
+    assert!(matches!(bad.validate(), Err(TlsError::InvalidServerName)));
+    let good = TlsConfig::new(
+        alpha.clone(),
+        TrustPolicy::Tofu {
+            target: PinTarget::new(alpha, 50002),
+            kind: PinKind::LeafSha256,
+            store: &mut store,
+        },
+    );
+    assert!(good.validate().is_ok());
 }

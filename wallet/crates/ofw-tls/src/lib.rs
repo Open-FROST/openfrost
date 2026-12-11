@@ -32,6 +32,8 @@ mod mac_io;
 mod mac_ssl;
 #[cfg(target_os = "macos")]
 mod mac_stream;
+#[cfg(all(test, target_os = "macos"))]
+mod mac_tests;
 #[cfg(target_os = "macos")]
 mod mac_trust;
 mod pin;

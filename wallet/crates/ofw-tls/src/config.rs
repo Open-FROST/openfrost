@@ -85,9 +85,16 @@ impl<'a> TlsConfig<'a> {
     ///
     /// # Errors
     ///
-    /// An invalid ALPN list gives [`TlsError::InvalidAlpn`].
+    /// An invalid ALPN list gives [`TlsError::InvalidAlpn`]. A TOFU target whose server name
+    /// differs from `server_name` gives [`TlsError::InvalidServerName`].
     pub fn validate(&self) -> Result<(), TlsError> {
-        validate_alpn(&self.alpn)
+        validate_alpn(&self.alpn)?;
+        if let TrustPolicy::Tofu { target, .. } = &self.trust {
+            if target.server != self.server_name {
+                return Err(TlsError::InvalidServerName);
+            }
+        }
+        Ok(())
     }
 }
 

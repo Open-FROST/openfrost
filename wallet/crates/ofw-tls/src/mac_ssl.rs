@@ -6,8 +6,8 @@ use std::ptr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::mac_cf::{
-    cf_array_from_owned, cf_array_get, cf_string_from_str, cf_string_to_string, CfMutRef, CfOwned,
-    CfTypeRef, MacBool, CF_FALSE, CF_TRUE,
+    cf_array_from_owned, cf_array_get, cf_array_len, cf_string_from_str, cf_string_to_string,
+    CfMutRef, CfOwned, CfTypeRef, MacBool, CF_FALSE, CF_TRUE,
 };
 use crate::mac_io::{
     ssl_read_cb, ssl_write_cb, IoBridge, ERR_SEC_SUCCESS, ERR_SSL_INTERNAL, ERR_SSL_WOULD_BLOCK,
@@ -221,10 +221,24 @@ pub(crate) fn read_negotiated_alpn(
     }
     // SAFETY: `raw_arr` is a `+1` retained `CFArrayRef` of `CFStringRef`.
     let arr = unsafe { CfOwned::from_owned(raw_arr) }.ok_or(TlsError::AlpnMismatch)?;
+    verify_alpn_array(&arr, offered)
+}
+
+/// Validates that `arr` holds at most one protocol and that it matches `offered`.
+pub(crate) fn verify_alpn_array(
+    arr: &CfOwned,
+    offered: &[String],
+) -> Result<Option<String>, TlsError> {
     // SAFETY: `arr` is a valid `CFArrayRef`.
-    let Some(first) = (unsafe { cf_array_get(arr.as_ptr(), 0) }) else {
+    let count = unsafe { cf_array_len(arr.as_ptr()) };
+    if count == 0 {
         return Ok(None);
-    };
+    }
+    if count != 1 {
+        return Err(TlsError::AlpnMismatch);
+    }
+    // SAFETY: `arr` has length 1, so index 0 is in bounds and holds a borrowed `CFStringRef`.
+    let first = unsafe { cf_array_get(arr.as_ptr(), 0) }.ok_or(TlsError::AlpnMismatch)?;
     // SAFETY: `first` is a valid borrowed `CFStringRef` inside `arr`.
     let selected = unsafe { cf_string_to_string(first) }.ok_or(TlsError::AlpnMismatch)?;
     if offered.iter().any(|allowed| allowed == &selected) {

@@ -397,7 +397,6 @@ version = "0.1.0"
 dependencies = [
  "ofw-codec",
  "ofw-http",
- "ofw-os",
  "ofw-secret",
  "ofw-ws",
  "sha2",

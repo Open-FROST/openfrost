@@ -168,7 +168,9 @@ pub(crate) unsafe fn cf_string_to_string(string: CfTypeRef) -> Option<String> {
     }
     let nul_pos = buf.iter().position(|&b| b == 0)?;
     buf.truncate(nul_pos);
-    String::from_utf8(buf).ok()
+    let decoded = String::from_utf8(buf).ok()?;
+    let expected_utf16 = usize::try_from(utf16_len).ok()?;
+    (decoded.encode_utf16().count() == expected_utf16).then_some(decoded)
 }
 
 /// Creates a `CFArray` retaining each object in `items`.

@@ -19,10 +19,13 @@ const ERR_SSL_INTERNAL: i32 = -9810;
 const K_SEC_TRUST_RESULT_PROCEED: u32 = 1;
 /// `kSecTrustResultUnspecified` from `<Security/SecTrust.h>`.
 const K_SEC_TRUST_RESULT_UNSPECIFIED: u32 = 4;
+/// `kSecRevocationNetworkAccessDisabled` from `<Security/SecPolicy.h>`.
+const K_SEC_REVOCATION_NETWORK_ACCESS_DISABLED: usize = 1 << 4;
 
 #[link(name = "Security", kind = "framework")]
 extern "C" {
     fn SecPolicyCreateSSL(server: MacBool, hostname: CfTypeRef) -> CfTypeRef;
+    fn SecPolicyCreateRevocation(revocation_flags: usize) -> CfTypeRef;
     fn SecTrustSetPolicies(trust: CfTypeRef, policies: CfTypeRef) -> i32;
     fn SecTrustSetNetworkFetchAllowed(trust: CfTypeRef, allow_fetch: MacBool) -> i32;
     fn SecTrustSetAnchorCertificates(trust: CfTypeRef, anchors: CfTypeRef) -> i32;
@@ -50,12 +53,13 @@ pub(crate) struct VerifiedTrust {
     pub(crate) tofu_stage: TofuStage,
 }
 
-/// Extracts the leaf certificate and checks `config.trust` against `trust`.
+/// Disables network fetches, extracts the leaf certificate and checks `config.trust`.
 pub(crate) fn verify_peer_trust(
     trust: &CfOwned,
     config: &TlsConfig<'_>,
     now_unix: u64,
 ) -> Result<VerifiedTrust, TlsError> {
+    harden_trust_offline(trust, config)?;
     let peer_cert = extract_leaf_cert(trust)?;
     let tofu_stage = verify_policy(trust, &peer_cert, config, now_unix)?;
     Ok(VerifiedTrust {
@@ -171,13 +175,13 @@ fn build_anchor_array(roots: &[Vec<u8>]) -> Result<CfOwned, TlsError> {
     })
 }
 
-/// Evaluates `SecTrust` with SSL hostname policy, disabled AIA network fetches and optional roots.
+/// Evaluates `SecTrust` with offline policies already attached plus optional verify date and roots.
 fn evaluate_os_trust(
     trust: &CfOwned,
     config: &TlsConfig<'_>,
     custom_anchors: Option<&CfOwned>,
 ) -> Result<(), TlsError> {
-    configure_trust_policy(trust, config, custom_anchors)?;
+    set_verify_date_and_anchors(trust, config.verify_time_unix, custom_anchors)?;
     let mut cf_err: CfTypeRef = ptr::null();
     // SAFETY: `trust` is a valid `SecTrustRef`; `cf_err` receives an optional `+1` `CFErrorRef`.
     let ok = unsafe { SecTrustEvaluateWithError(trust.as_ptr(), &mut cf_err) };
@@ -200,25 +204,33 @@ fn evaluate_os_trust(
     }
 }
 
-/// Attaches the SSL server policy, offline fetch rule, verify date and custom anchors.
-fn configure_trust_policy(
-    trust: &CfOwned,
-    config: &TlsConfig<'_>,
-    custom_anchors: Option<&CfOwned>,
-) -> Result<(), TlsError> {
+/// Attaches the SSL and offline revocation policies and disables AIA fetches before chain copy.
+fn harden_trust_offline(trust: &CfOwned, config: &TlsConfig<'_>) -> Result<(), TlsError> {
     let host_cf =
         cf_string_from_str(&config.server_name.verify_name()).ok_or(TlsError::InvalidServerName)?;
     // SAFETY: `host_cf` is a valid `CFStringRef`; `SecPolicyCreateSSL` returns `+1` `SecPolicyRef`.
-    let policy = unsafe { CfOwned::from_owned(SecPolicyCreateSSL(CF_TRUE, host_cf.as_ptr())) }
+    let ssl_policy = unsafe { CfOwned::from_owned(SecPolicyCreateSSL(CF_TRUE, host_cf.as_ptr())) }
         .ok_or(TlsError::Handshake {
             status: ERR_SSL_INTERNAL,
         })?;
-    // SAFETY: `trust` and `policy` are valid CF objects; `CF_FALSE` disables AIA network fetches.
+    // SAFETY: `SecPolicyCreateRevocation` accepts a `CFOptionFlags` bitmask and returns `+1`.
+    let rev_policy = unsafe {
+        CfOwned::from_owned(SecPolicyCreateRevocation(
+            K_SEC_REVOCATION_NETWORK_ACCESS_DISABLED,
+        ))
+    }
+    .ok_or(TlsError::Handshake {
+        status: ERR_SSL_INTERNAL,
+    })?;
+    let policies = cf_array_from_owned(&[ssl_policy, rev_policy]).ok_or(TlsError::Handshake {
+        status: ERR_SSL_INTERNAL,
+    })?;
+    // SAFETY: `trust` and `policies` are valid CF objects; `CF_FALSE` disables AIA network fetches.
     unsafe {
-        check_status(SecTrustSetPolicies(trust.as_ptr(), policy.as_ptr()))?;
+        check_status(SecTrustSetPolicies(trust.as_ptr(), policies.as_ptr()))?;
         check_status(SecTrustSetNetworkFetchAllowed(trust.as_ptr(), CF_FALSE))?;
     }
-    set_verify_date_and_anchors(trust, config.verify_time_unix, custom_anchors)
+    Ok(())
 }
 
 /// Applies optional deterministic verification clock and exclusive custom trust anchors.
