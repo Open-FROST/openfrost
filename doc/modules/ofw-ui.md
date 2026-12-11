@@ -426,8 +426,8 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   It sends an empty `Event::ImePreedit` to the widget that owns the composing node in the published
   build. The node's id resolves to its live id first, so a field that returned on a new id, or
   rebuilt under the lock, still gets the cancel. Duplicate node ids clear ownership under the lock,
-  so a colliding sibling never takes the cancel. `App` then locates the pre-lock owner by slot path
-  and widget id. The cancel passes a modal, a disabled node and the
+  so a colliding sibling never takes the cancel. `App` then locates the pre-lock owner by slot
+  path, concrete type and widget id. The cancel passes a modal, a disabled node and the
   lock, so no field keeps stale marked text. It carries no text, so it hands no widget anything to
   keep. Its effects pass the clipboard guard like those of any event, so a write during a lock still
   drops.

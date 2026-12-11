@@ -7,8 +7,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ofw_ui::{
-    A11yAction, A11yBuilder, A11yResult, A11yValue, App, Column, Event, EventCx, Handled, LayoutCx,
-    NodeId, PaintCx, Role, Size, States, Theme, Widget,
+    A11yAction, A11yBuilder, A11yKey, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
+    LayoutCx, NodeId, NodeIdMap, PaintCx, Role, Size, States, Theme, Widget,
 };
 
 use crate::publisher_support::{node, PART_SIZE};
@@ -62,32 +62,111 @@ pub struct Scene {
     pub decoy: Heard,
 }
 
-/// `scene` mounts a scene and focuses the composer.
-pub fn scene() -> Scene {
+/// `ShiftingHost` starts with `composer` at slot 0 and prepends `covering` at slot 0 when active.
+struct ShiftingHost {
+    id: NodeId,
+    prepend: Rc<Cell<bool>>,
+    covering: Covering,
+    composer: Composer,
+}
+
+impl Widget for ShiftingHost {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        PART_SIZE
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, _b: &mut A11yBuilder) -> Option<NodeId> {
+        None
+    }
+    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        if self.prepend.get() {
+            vec![&self.covering, &self.composer]
+        } else {
+            vec![&self.composer]
+        }
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        if self.prepend.get() {
+            vec![&mut self.covering, &mut self.composer]
+        } else {
+            vec![&mut self.composer]
+        }
+    }
+}
+
+struct Parts {
+    id: NodeId,
+    cover: Rc<Cell<Cover>>,
+    shown: Rc<Cell<bool>>,
+    heard: Heard,
+    decoy: Heard,
+}
+
+fn parts(id: NodeId) -> (Covering, Composer, Parts) {
     let (heard, decoy) = (Heard::default(), Heard::default());
     let (cover, shown) = (Rc::new(Cell::new(Cover::Off)), Rc::new(Cell::new(true)));
-    let composer = Composer {
-        id: NodeId::next(),
-        shown: shown.clone(),
-        heard: heard.clone(),
-    };
-    let id = composer.id;
     let covering = Covering {
         id: NodeId::next(),
         cover: cover.clone(),
         heard: decoy.clone(),
     };
-    let root = Column::new().push(covering).push(composer);
-    let mut app = App::new(Box::new(root), Theme::light());
-    assert!(app.set_focus(Some(id)).0);
-    Scene {
-        app,
+    let composer = Composer {
+        id,
+        shown: shown.clone(),
+        heard: heard.clone(),
+    };
+    let p = Parts {
         id,
         cover,
         shown,
         heard,
         decoy,
+    };
+    (covering, composer, p)
+}
+
+fn finish_scene(mut app: App, p: Parts) -> Scene {
+    assert!(app.set_focus(Some(p.id)).0);
+    Scene {
+        app,
+        id: p.id,
+        cover: p.cover,
+        shown: p.shown,
+        heard: p.heard,
+        decoy: p.decoy,
     }
+}
+
+/// `shifting_scene` mounts a keyed composer at slot 0 and returns a flag to prepend `covering`.
+pub fn shifting_scene() -> (Scene, Rc<Cell<bool>>) {
+    let mut map = NodeIdMap::new();
+    let id = map.id_for_key(A11yKey::widget("composer"));
+    let (covering, composer, p) = parts(id);
+    let prepend = Rc::new(Cell::new(false));
+    let host = ShiftingHost {
+        id: NodeId::next(),
+        prepend: prepend.clone(),
+        covering,
+        composer,
+    };
+    let app = App::with_id_map(Box::new(host), Theme::light(), map);
+    (finish_scene(app, p), prepend)
+}
+
+/// `scene` mounts a scene and focuses the composer.
+pub fn scene() -> Scene {
+    let (covering, composer, p) = parts(NodeId::next());
+    let root = Column::new().push(covering).push(composer);
+    finish_scene(App::new(Box::new(root), Theme::light()), p)
 }
 
 impl Scene {

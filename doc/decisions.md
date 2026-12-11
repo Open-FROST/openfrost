@@ -454,7 +454,7 @@ retired twice keeps one live id, and every earlier id resolves there.
 The cancel of a discarded composition is the one input that passes a modal and the lock. A field
 must not keep stale marked text. The cancel carries no text, so it hands its owner nothing to
 keep. Its effects still pass the clipboard guard. Collided node ids clear ownership under the lock,
-and `cancel_composition` resolves the pre-lock owner by slot path and widget id.
+and `cancel_composition` resolves the pre-lock owner by slot path, concrete type and widget id.
 
 Every `Widget` implements `std::any::Any`. The toolkit identifies a widget instance by its address,
 concrete `TypeId` and raw id. `build_child`, `dispatch_child` and `paint_child` match child slots

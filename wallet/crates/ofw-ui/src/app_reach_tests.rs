@@ -1,5 +1,6 @@
 //! Unit tests for the reach of each widget in a publish.
 
+use std::any::TypeId;
 use std::collections::BTreeSet;
 
 use super::{reach_of, Secure};
@@ -14,6 +15,7 @@ use crate::widget::Widget;
 fn widget(raw: NodeId, own: &[NodeId], anchor: Option<NodeId>) -> WidgetRecord {
     WidgetRecord {
         raw,
+        type_id: TypeId::of::<()>(),
         parent: None,
         kids: Vec::new(),
         own: own.to_vec(),

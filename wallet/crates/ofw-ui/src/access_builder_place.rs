@@ -89,6 +89,7 @@ impl<'a> A11yBuilder<'a> {
         let parent = self.current().zip(slot);
         let record = WidgetRecord {
             raw: widget.id(),
+            type_id: <dyn Any as Any>::type_id(widget as &dyn Any),
             parent: None,
             kids: vec![None; kids],
             own: Vec::new(),

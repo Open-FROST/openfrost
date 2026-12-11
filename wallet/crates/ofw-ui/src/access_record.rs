@@ -1,6 +1,7 @@
 //! This module defines [`Records`], what one build knows of each widget it placed: the nodes the
 //! widget published, the node it was placed under, and the focus stops it declared.
 
+use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access::A11yNode;
@@ -17,6 +18,8 @@ mod tests;
 pub(crate) struct WidgetRecord {
     /// This id is the raw id the widget answered during the build.
     pub(crate) raw: NodeId,
+    /// This type identifies the widget's concrete Rust type during the build.
+    pub(crate) type_id: TypeId,
     /// This index names the record of the widget that placed this one. The root has none.
     pub(crate) parent: Option<usize>,
     /// These indexes name the records of the widget's children, in the order `children` listed

@@ -38,19 +38,20 @@ impl App {
         }
     }
 
-    /// `cancel_owner` finds the widget that should receive a composition cancel for `live`. Under
-    /// a lock, it prefers the pre-lock owner matched by slot path and live widget ids so a
-    /// colliding sibling never steals the cancel.
+    /// `cancel_owner` finds the widget that should receive a composition cancel for `live`. Any
+    /// uncollided owner in the current build wins. Under a lock, when a duplicate node id cleared
+    /// ownership, it falls back to the pre-lock owner matched by slot path, concrete type and live
+    /// widget ids.
     pub(super) fn cancel_owner(&self, live: NodeId) -> Option<usize> {
-        let locked = self
+        if let Some(owner) = self.build.records.owner(live) {
+            return Some(owner);
+        }
+        let clean = self
             .is_locked()
             .then_some(self.clean_records.as_ref())
-            .flatten();
-        let prior = locked.and_then(|clean| {
-            let old = clean.owner_live(live, &self.id_map)?;
-            self.build.records.match_from(clean, old, &self.id_map)
-        });
-        prior.or_else(|| self.build.records.owner(live))
+            .flatten()?;
+        let old = clean.owner_live(live, &self.id_map)?;
+        self.build.records.match_from(clean, old, &self.id_map)
     }
 
     /// `is_locked` reports whether the published snapshot is locked. A build that gives one id to

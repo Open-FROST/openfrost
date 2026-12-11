@@ -7,7 +7,7 @@
 mod ime_support;
 mod publisher_support;
 
-use ime_support::{scene, Cover};
+use ime_support::{scene, shifting_scene, Cover};
 use ofw_ui::{Event, NodeId};
 use publisher_support::writes_clipboard;
 
@@ -137,4 +137,31 @@ fn a_cancel_under_a_twin_and_duplicate_lock_still_cancels_the_composer() {
         "the twin stranger took the cancel"
     );
     assert!(s.heard_one_cancel(), "the composer missed the cancel");
+}
+
+#[test]
+fn a_prepended_twin_shifting_the_composer_to_slot_1_does_not_steal_cancel() {
+    let (mut s, prepend) = shifting_scene();
+    prepend.set(true);
+    s.turn(Cover::Twin(s.id));
+    assert!(s.app.is_locked(), "the prepended twin published");
+    let _ = s.app.cancel_composition(s.id);
+    assert!(
+        s.decoy.borrow().is_empty(),
+        "the prepended twin stole the cancel"
+    );
+    assert!(s.heard_one_cancel(), "the shifted composer missed cancel");
+}
+
+#[test]
+fn a_prepended_duplicate_of_another_type_does_not_receive_the_composers_cancel() {
+    let (mut s, prepend) = shifting_scene();
+    prepend.set(true);
+    s.turn(Cover::TwinDuplicate(s.id));
+    assert!(s.app.is_locked(), "the prepended duplicate published");
+    let _ = s.app.cancel_composition(s.id);
+    assert!(
+        s.decoy.borrow().is_empty(),
+        "the prepended widget of another type stole the cancel"
+    );
 }

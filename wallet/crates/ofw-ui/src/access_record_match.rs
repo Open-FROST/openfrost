@@ -51,7 +51,8 @@ impl Records {
         hit(&self.declarer).or_else(|| hit(&self.publisher))
     }
 
-    /// `match_from` locates the widget `target` names in `other` by slot path and live ids.
+    /// `match_from` locates the widget `target` names in `other` by slot path, concrete type and
+    /// live ids.
     pub(crate) fn match_from(
         &self,
         other: &Records,
@@ -60,17 +61,18 @@ impl Records {
     ) -> Option<usize> {
         let path = other.path(target);
         let (&first, rest) = path.split_first()?;
-        let same = |a: Option<NodeId>, b: Option<NodeId>| {
-            a.zip(b)
-                .is_some_and(|(a, b)| id_map.resolve_live(a) == id_map.resolve_live(b))
+        let same = |cur: usize, prev: usize| {
+            self.get(cur).zip(other.get(prev)).is_some_and(|(a, b)| {
+                a.type_id == b.type_id && id_map.resolve_live(a.raw) == id_map.resolve_live(b.raw)
+            })
         };
-        if !same(self.raw(0), other.raw(first)) {
+        if !same(0, first) {
             return None;
         }
         let (mut prev, mut cur) = (first, 0);
         for &next_other in rest {
             let next = self.at_slot(cur, other.slot(prev, next_other)?)?;
-            if !same(self.raw(next), other.raw(next_other)) {
+            if !same(next, next_other) {
                 return None;
             }
             (prev, cur) = (next_other, next);
