@@ -392,6 +392,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofw-tls"
+version = "0.1.0"
+dependencies = [
+ "ofw-codec",
+ "ofw-http",
+ "ofw-secret",
+ "ofw-ws",
+ "sha2",
+]
+
+[[package]]
 name = "ofw-ui"
 version = "0.1.0"
 dependencies = [
