@@ -182,7 +182,8 @@ pub struct WalletTxEntry {
 /// This holds raw wallet transaction bytes and metadata returned by `gettransaction`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WalletTxRaw {
-    /// This is the verified transaction id.
+    /// This is the transaction id string reported by Bitcoin Core. Callers must parse `raw_tx`
+    /// and check that `tx.compute_txid()` matches this id.
     pub txid: Txid,
     /// This is the signed wallet delta in satoshis.
     pub amount_sats: i64,

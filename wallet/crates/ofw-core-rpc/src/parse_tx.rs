@@ -24,16 +24,21 @@ fn parse_one_tx_entry(item: &Value) -> Result<WalletTxEntry, CoreRpcError> {
     if category.is_empty() {
         return Err(CoreRpcError::InvalidResponse);
     }
+    let confirmations = req_i64(item, "confirmations")?;
+    let fee_sats = opt_sats_i64(item, "fee")?;
+    let block_hash = opt_block_hash(item, "blockhash")?;
+    let block_height = opt_u64(item, "blockheight")?;
+    verify_tx_invariants(confirmations, block_hash, block_height, fee_sats)?;
     Ok(WalletTxEntry {
         txid: Txid::from_hex(req_str(item, "txid")?)?,
         category: category.to_owned(),
         address: opt_string(item, "address")?,
         amount_sats: req_sats_i64(item, "amount")?,
-        fee_sats: opt_sats_i64(item, "fee")?,
+        fee_sats,
         vout: opt_u32(item, "vout")?,
-        confirmations: req_i64(item, "confirmations")?,
-        block_hash: opt_block_hash(item, "blockhash")?,
-        block_height: opt_u64(item, "blockheight")?,
+        confirmations,
+        block_hash,
+        block_height,
         time: req_u64(item, "time")?,
         label: opt_string(item, "label")?,
     })
@@ -81,7 +86,7 @@ fn parse_one_utxo(item: &Value) -> Result<CoreUtxo, CoreRpcError> {
     })
 }
 
-/// This parses `/wallet/<name>` `gettransaction` and confirms the returned `txid` matches.
+/// This parses `/wallet/<name>` `gettransaction` and checks the reported `txid` string matches.
 pub(crate) fn parse_wallet_tx_raw(
     value: &Value,
     expected_txid: Txid,
@@ -90,15 +95,37 @@ pub(crate) fn parse_wallet_tx_raw(
     if txid != expected_txid {
         return Err(CoreRpcError::InvalidResponse);
     }
+    let confirmations = req_i64(value, "confirmations")?;
+    let fee_sats = opt_sats_i64(value, "fee")?;
+    let block_hash = opt_block_hash(value, "blockhash")?;
+    let block_height = opt_u64(value, "blockheight")?;
+    verify_tx_invariants(confirmations, block_hash, block_height, fee_sats)?;
     Ok(WalletTxRaw {
         txid,
         amount_sats: req_sats_i64(value, "amount")?,
-        fee_sats: opt_sats_i64(value, "fee")?,
-        confirmations: req_i64(value, "confirmations")?,
-        block_hash: opt_block_hash(value, "blockhash")?,
-        block_height: opt_u64(value, "blockheight")?,
+        fee_sats,
+        confirmations,
+        block_hash,
+        block_height,
         raw_tx: decode_non_empty_hex(req_str(value, "hex")?)?,
     })
+}
+
+/// This checks Core's confirmation-to-block invariant and rejects positive wallet fee values.
+fn verify_tx_invariants(
+    confirmations: i64,
+    block_hash: Option<BlockHash>,
+    block_height: Option<u64>,
+    fee_sats: Option<i64>,
+) -> Result<(), CoreRpcError> {
+    let confirmed = confirmations > 0;
+    if block_hash.is_some() != confirmed || block_height.is_some() != confirmed {
+        return Err(CoreRpcError::InvalidResponse);
+    }
+    if fee_sats.is_some_and(|fee| fee > 0) {
+        return Err(CoreRpcError::InvalidResponse);
+    }
+    Ok(())
 }
 
 /// This extracts a required `u32` output index from a JSON object.

@@ -41,6 +41,7 @@ mod cookie_open;
 mod error;
 mod parse;
 mod parse_tx;
+mod rescan;
 mod rpc;
 mod transport;
 mod types;

@@ -27,21 +27,34 @@ pub(crate) fn parse_chain_info(
             actual: sanitize_ascii(actual_chain, MAX_CHAIN_NAME_LEN),
         });
     }
+    let blocks = req_u64(value, "blocks")?;
     let pruned = req_bool(value, "pruned")?;
-    let prune_height = if pruned {
-        Some(req_u64(value, "pruneheight")?)
-    } else {
-        None
-    };
+    let prune_height = parse_prune_height(value, blocks, pruned)?;
     Ok(ChainInfo {
         chain: expected_net,
-        blocks: req_u64(value, "blocks")?,
+        blocks,
         headers: req_u64(value, "headers")?,
         best_block_hash: BlockHash::from_hex(req_str(value, "bestblockhash")?)?,
         initial_block_download: req_bool(value, "initialblockdownload")?,
         pruned,
         prune_height,
     })
+}
+
+/// This reads `pruneheight` when pruned and refuses heights above `blocks`.
+fn parse_prune_height(
+    value: &Value,
+    blocks: u64,
+    pruned: bool,
+) -> Result<Option<u64>, CoreRpcError> {
+    if !pruned {
+        return Ok(None);
+    }
+    let height = req_u64(value, "pruneheight")?;
+    if height > blocks {
+        return Err(CoreRpcError::InvalidResponse);
+    }
+    Ok(Some(height))
 }
 
 /// This parses `listwallets` into wallet name strings.
@@ -161,14 +174,14 @@ fn parse_optional_warnings(item: &Value) -> Result<Vec<String>, CoreRpcError> {
     }
 }
 
-/// This verifies `rescanblockchain` started at `expected_start` and returned a valid stop height.
-pub(crate) fn verify_rescan_reply(value: &Value, expected_start: u64) -> Result<(), CoreRpcError> {
+/// This verifies `rescanblockchain` started at `expected_start` and returns `stop_height`.
+pub(crate) fn verify_rescan_reply(value: &Value, expected_start: u64) -> Result<u64, CoreRpcError> {
     let start = req_u64(value, "start_height")?;
     let stop = req_u64(value, "stop_height")?;
     if start != expected_start || stop < start {
         return Err(CoreRpcError::InvalidResponse);
     }
-    Ok(())
+    Ok(stop)
 }
 
 /// This parses `estimatesmartfee` into a positive rate or [`FeeEstimate::Unavailable`].

@@ -89,6 +89,16 @@ pub enum CoreRpcError {
     },
     /// Bitcoin Core pruned the requested block data.
     BlockPruned,
+    /// Bitcoin Core imported descriptors at `"now"`, then `rescanblockchain` failed.
+    ///
+    /// Callers can retry the scan through [`crate::CoreRpcClient::rescan_blockchain`] without
+    /// importing the descriptors again.
+    RescanFailedAfterImport {
+        /// This is the exact block height passed to `rescanblockchain`.
+        start_height: u64,
+        /// This is the underlying RPC or transport error from `rescanblockchain`.
+        cause: Box<CoreRpcError>,
+    },
     /// A bitcoin amount or fee rate overflows, goes negative where forbidden, or uses sub-satoshi
     /// digits.
     AmountOverflow,
@@ -166,6 +176,10 @@ impl fmt::Display for CoreRpcError {
                 f,
                 "Bitcoin Core pruned blocks up to {prune_height}, past birthday {birthday_height}"
             ),
+            Self::RescanFailedAfterImport { start_height, .. } => write!(
+                f,
+                "Bitcoin Core imported descriptors, but rescanning from {start_height} failed"
+            ),
             _ => unreachable!("static_message covers every other variant"),
         }
     }
@@ -188,6 +202,7 @@ impl std::error::Error for CoreRpcError {
         match self {
             Self::Http(error) => Some(error),
             Self::Json(error) => Some(error),
+            Self::RescanFailedAfterImport { cause, .. } => Some(cause.as_ref()),
             _ => None,
         }
     }

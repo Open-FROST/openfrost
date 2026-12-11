@@ -8,6 +8,7 @@ use crate::parse::{
     verify_rescan_reply,
 };
 use crate::parse_tx::{parse_tx_entries, parse_utxos, parse_wallet_tx_raw};
+use crate::rescan::{check_import_success, compute_scan_start, map_pruned_error};
 use crate::rpc::{encode_wallet_path, RpcLimits};
 use crate::transport::Connector;
 use crate::{
@@ -27,9 +28,11 @@ impl<C: Connector> CoreRpcClient<C> {
     ///
     /// # Errors
     ///
-    /// Empty descriptor lists, invalid ranges, or invalid wallet names return
-    /// [`CoreRpcError::InvalidTarget`]. Pruned nodes past `birthday_height` return
-    /// [`CoreRpcError::PrunedBelowBirthday`] under [`PrunePolicy::StrictBirthday`].
+    /// Empty descriptor lists, invalid ranges, invalid wallet names, or start heights above
+    /// `chain.blocks` return [`CoreRpcError::InvalidTarget`]. Pruned nodes past `birthday_height`
+    /// return [`CoreRpcError::PrunedBelowBirthday`] under [`PrunePolicy::StrictBirthday`]. If
+    /// `importdescriptors` succeeds and `rescanblockchain` fails, this returns
+    /// [`CoreRpcError::RescanFailedAfterImport`].
     pub fn import_descriptors_and_rescan(
         &mut self,
         wallet: &str,
@@ -43,20 +46,38 @@ impl<C: Connector> CoreRpcClient<C> {
             return Err(CoreRpcError::InvalidTarget);
         }
         let scan_start = compute_scan_start(birthday_height, policy, chain)?;
-        let encoded = descs
+        let encoded: Vec<Value> = descs
             .iter()
             .map(encode_import_now)
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Result<_, _>>()?;
         let limits = self.limits();
-        let reply = self.call(
-            &wallet_path,
-            "importdescriptors",
-            vec![Value::Array(encoded)],
-            limits,
-        )?;
+        let params = vec![Value::Array(encoded)];
+        let reply = self.call(&wallet_path, "importdescriptors", params, limits)?;
         check_import_success(&parse_import_results(&reply, descs.len())?)?;
-        self.rescan_from_height(&wallet_path, scan_start.start_height)?;
+        let start = scan_start.start_height;
+        self.rescan_from_height(&wallet_path, start)
+            .map_err(|cause| CoreRpcError::RescanFailedAfterImport {
+                start_height: start,
+                cause: Box::new(cause),
+            })?;
         Ok(scan_start)
+    }
+
+    /// `rescan_blockchain` rescans `wallet` from `start_height` and returns the stop height.
+    ///
+    /// Callers use this method to recover after [`CoreRpcError::RescanFailedAfterImport`].
+    ///
+    /// # Errors
+    ///
+    /// Invalid wallet names return [`CoreRpcError::InvalidTarget`]. Pruned-data RPC errors map to
+    /// [`CoreRpcError::BlockPruned`].
+    pub fn rescan_blockchain(
+        &mut self,
+        wallet: &str,
+        start_height: u64,
+    ) -> Result<u64, CoreRpcError> {
+        let wallet_path = encode_wallet_path(wallet)?;
+        self.rescan_from_height(&wallet_path, start_height)
     }
 
     /// `list_transactions` returns up to `count` watch-only wallet transactions after skipping
@@ -111,13 +132,17 @@ impl<C: Connector> CoreRpcClient<C> {
         parse_utxos(&value)
     }
 
-    /// `get_wallet_transaction` fetches a wallet transaction and its raw bytes from Bitcoin Core's
-    /// wallet database, even when the containing block is pruned.
+    /// `get_wallet_transaction` fetches raw wallet transaction bytes from Bitcoin Core's wallet
+    /// database, even when the containing block is pruned.
+    ///
+    /// This method checks only the JSON `txid` string and never hashes `raw_tx`. Callers must
+    /// parse `raw_tx` and verify that `tx.compute_txid()` equals `txid`.
     ///
     /// # Errors
     ///
-    /// Invalid wallet names return [`CoreRpcError::InvalidTarget`]. A mismatched `txid` or invalid
-    /// transaction hex returns [`CoreRpcError::InvalidResponse`].
+    /// Invalid wallet names return [`CoreRpcError::InvalidTarget`]. A mismatched `txid`, invalid
+    /// transaction hex, or contradictory confirmation fields return
+    /// [`CoreRpcError::InvalidResponse`].
     pub fn get_wallet_transaction(
         &mut self,
         wallet: &str,
@@ -131,6 +156,9 @@ impl<C: Connector> CoreRpcClient<C> {
     }
 
     /// `get_raw_transaction` fetches raw serialized transaction bytes via `getrawtransaction`.
+    ///
+    /// This method never hashes the returned bytes. Callers must parse the transaction and verify
+    /// that `tx.compute_txid()` equals `txid`.
     ///
     /// # Errors
     ///
@@ -177,7 +205,11 @@ impl<C: Connector> CoreRpcClient<C> {
         parse_fee_estimate(&value)
     }
 
-    /// `send_raw_transaction` broadcasts raw transaction bytes and returns the confirmed `Txid`.
+    /// `send_raw_transaction` broadcasts raw transaction bytes and returns the `Txid` string that
+    /// Bitcoin Core reports.
+    ///
+    /// This method never hashes `raw_tx`. Callers must verify that the returned `Txid` matches
+    /// `tx.compute_txid()`.
     ///
     /// # Errors
     ///
@@ -195,72 +227,13 @@ impl<C: Connector> CoreRpcClient<C> {
         Txid::from_hex(&txid_hex)
     }
 
-    /// This runs `rescanblockchain` from an exact block height and maps pruned-block errors.
-    fn rescan_from_height(&mut self, wallet_path: &str, start: u64) -> Result<(), CoreRpcError> {
+    /// This runs `rescanblockchain` from an exact block height and returns the stop height.
+    fn rescan_from_height(&mut self, wallet_path: &str, start: u64) -> Result<u64, CoreRpcError> {
         let params = vec![Value::Number(Number::from(start))];
         let limits = self.limits().cap(RpcLimits::SMALL);
         let reply = self
             .call(wallet_path, "rescanblockchain", params, limits)
             .map_err(map_pruned_error)?;
         verify_rescan_reply(&reply, start)
-    }
-}
-
-/// This computes the exact rescan height against `chain.prune_height` under `policy`.
-fn compute_scan_start(
-    birthday_height: u64,
-    policy: PrunePolicy,
-    chain: &ChainInfo,
-) -> Result<ScanStart, CoreRpcError> {
-    if !chain.pruned {
-        return Ok(ScanStart {
-            start_height: birthday_height,
-            clamped_from: None,
-        });
-    }
-    let prune_height = chain.prune_height.ok_or(CoreRpcError::InvalidResponse)?;
-    if birthday_height >= prune_height {
-        return Ok(ScanStart {
-            start_height: birthday_height,
-            clamped_from: None,
-        });
-    }
-    match policy {
-        PrunePolicy::StrictBirthday => Err(CoreRpcError::PrunedBelowBirthday {
-            birthday_height,
-            prune_height,
-        }),
-        PrunePolicy::ClampToPruned => Ok(ScanStart {
-            start_height: prune_height,
-            clamped_from: Some(birthday_height),
-        }),
-    }
-}
-
-/// This stops before rescanning when any imported descriptor failed in Bitcoin Core.
-fn check_import_success(results: &[crate::ImportResult]) -> Result<(), CoreRpcError> {
-    for result in results {
-        if !result.success {
-            return match &result.error {
-                Some((code, message)) => Err(CoreRpcError::Rpc {
-                    code: *code,
-                    message: message.clone(),
-                }),
-                None => Err(CoreRpcError::InvalidResponse),
-            };
-        }
-    }
-    Ok(())
-}
-
-/// This maps Bitcoin Core RPC errors mentioning pruned block data to [`CoreRpcError::BlockPruned`].
-fn map_pruned_error(error: CoreRpcError) -> CoreRpcError {
-    match &error {
-        CoreRpcError::Rpc { code, message }
-            if matches!(*code, -1 | -5) && message.to_ascii_lowercase().contains("pruned") =>
-        {
-            CoreRpcError::BlockPruned
-        }
-        _ => error,
     }
 }

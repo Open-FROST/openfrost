@@ -99,6 +99,7 @@ pub fn static_client(
     (client, cap)
 }
 
+#[allow(dead_code)]
 pub fn chain_json(chain: &str, id: u64) -> String {
     format!(
         r#"{{"result":{{"chain":"{chain}","blocks":10,"headers":10,"bestblockhash":"{SAMPLE_HASH}","initialblockdownload":false,"pruned":false}},"error":null,"id":{id}}}"#
