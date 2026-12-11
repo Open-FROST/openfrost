@@ -206,4 +206,20 @@ impl<'a> A11yBuilder<'a> {
         self.ambiguous = true;
         NodeId::next()
     }
+
+    /// `rollback` drops nodes, publications and records emitted since the checkpoint, keeping
+    /// `ambiguous` sticky if already set.
+    pub(super) fn rollback(
+        &mut self,
+        nodes: usize,
+        records: usize,
+        parent_slot: Option<(usize, usize)>,
+    ) {
+        for publication in self.publications.drain(nodes..) {
+            let _ = self.assigned.remove(&publication.live);
+        }
+        self.nodes.truncate(nodes);
+        self.added.truncate(nodes);
+        self.records.rollback(records, parent_slot);
+    }
 }

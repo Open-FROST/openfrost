@@ -29,9 +29,6 @@ impl App {
     /// resolves to. Two widgets whose ids resolve to one live id lock the window, so at most one
     /// widget of a published build matches.
     fn opener_record(&self, opener: NodeId) -> Option<usize> {
-        let live = self.id_map.resolve_live(opener);
-        let records = &self.build.records;
-        let matches = |raw: NodeId| self.id_map.resolve_live(raw) == live;
-        (0..records.len()).find(|&index| records.raw(index).is_some_and(matches))
+        self.build.records.find_live(opener, &self.id_map)
     }
 }

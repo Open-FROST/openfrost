@@ -132,14 +132,18 @@ impl Kid {
 
 /// `ChildScope` makes a widget the one a builder builds now. Dropping it, on return or on unwind,
 /// puts back the builder state from before the widget: the current widget, the origin, and the
-/// parent and clip stacks. A widget whose build unwinds inside `with_node`, `with_origin` or
-/// `with_clip` therefore leaves nothing behind for the nodes built after it.
+/// parent and clip stacks. When the scope unwinds before finishing, it also rolls back every node,
+/// publication and widget record emitted inside the child subtree.
 struct ChildScope<'b, 'a> {
     builder: &'b mut A11yBuilder<'a>,
     parent: NodeId,
+    parent_slot: Option<(usize, usize)>,
     origin: Point,
     parents: usize,
     clips: usize,
+    nodes: usize,
+    records: usize,
+    completed: bool,
 }
 
 impl<'b, 'a> ChildScope<'b, 'a> {
@@ -148,6 +152,8 @@ impl<'b, 'a> ChildScope<'b, 'a> {
         widget: &'a dyn Widget,
         slot: Option<usize>,
     ) -> Self {
+        let parent_slot = builder.current().zip(slot);
+        let (nodes, records) = (builder.nodes.len(), builder.records.len());
         let listed = widget.children();
         let record = builder.enter_record(widget, listed.len(), slot);
         builder.frames.push(Frame {
@@ -162,9 +168,13 @@ impl<'b, 'a> ChildScope<'b, 'a> {
         ChildScope {
             builder,
             parent,
+            parent_slot,
             origin,
             parents,
             clips,
+            nodes,
+            records,
+            completed: false,
         }
     }
 
@@ -191,6 +201,7 @@ impl<'b, 'a> ChildScope<'b, 'a> {
             let _ = builder.place(kid, Some(slot));
         }
         builder.records.complete(record);
+        self.completed = true;
     }
 
     /// `restore` puts back the origin and the parent and clip stacks from before the widget.
@@ -207,70 +218,13 @@ impl Drop for ChildScope<'_, '_> {
         self.restore();
         let _ = self.builder.frames.pop();
         self.builder.widget = self.parent;
+        if !self.completed {
+            self.builder
+                .rollback(self.nodes, self.records, self.parent_slot);
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::Kid;
-    use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
-    use crate::event::{Event, Handled};
-    use crate::geometry::Size;
-    use crate::render::PaintCx;
-    use crate::widget::{EventCx, LayoutCx, Widget};
-
-    struct Inner(NodeId);
-
-    #[repr(C)]
-    struct Wrapper {
-        inner: Inner,
-    }
-
-    macro_rules! stub_widget {
-        ($ty:ty, $id:expr) => {
-            impl Widget for $ty {
-                fn id(&self) -> NodeId {
-                    $id(self)
-                }
-                fn layout(&mut self, _: &mut LayoutCx, _: Size) -> Size {
-                    Size::ZERO
-                }
-                fn paint(&self, _: &mut PaintCx) {}
-                fn event(&mut self, _: &mut EventCx, _: &Event) -> Handled {
-                    Handled::No
-                }
-                fn build_a11y(&self, _: &mut A11yBuilder) -> Option<NodeId> {
-                    None
-                }
-                fn perform_a11y(
-                    &mut self,
-                    _: NodeId,
-                    _: A11yAction,
-                    _: Option<A11yValue>,
-                ) -> A11yResult {
-                    A11yResult::Unsupported
-                }
-                fn children(&self) -> Vec<&dyn Widget> {
-                    Vec::new()
-                }
-                fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
-                    Vec::new()
-                }
-            }
-        };
-    }
-
-    stub_widget!(Inner, |w: &Inner| w.0);
-    stub_widget!(Wrapper, |w: &Wrapper| w.inner.0);
-
-    #[test]
-    fn kid_distinguishes_offset_zero_wrapper_from_its_field() {
-        let wrapper = Wrapper {
-            inner: Inner(NodeId::next()),
-        };
-        assert!(
-            Kid::of(&wrapper) != Kid::of(&wrapper.inner),
-            "wrapper and its offset-zero field matched the same Kid"
-        );
-    }
-}
+#[path = "access_builder_place_tests.rs"]
+mod tests;

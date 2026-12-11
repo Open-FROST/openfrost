@@ -88,20 +88,15 @@ fn settle(
     }
     let root_id = ensure_window_root(&mut done.nodes, id_map, title, size);
     let secure_nodes = normalize_snapshot_nodes(&mut done.nodes, &done.sealed);
-    let secure_widgets = secure_widgets(
-        root,
-        &done.records,
-        &done.publications,
-        id_map,
-        &secure_nodes,
-    );
+    let (recs, pubs) = (&done.records, &done.publications);
+    let sw = secure_widgets(root, recs, pubs, id_map, &secure_nodes);
     let secure = Secure {
-        ids: &secure_widgets,
+        ids: &sw,
         nodes: &secure_nodes,
     };
     let record = BuildRecord {
         reach: reach_of(&done.records, &done.nodes, secure),
-        secure_widgets,
+        secure_widgets: sw,
         publications: done.publications,
         records: done.records,
     };

@@ -79,7 +79,7 @@ pub(crate) fn filter_clipboard_effects(
 ) -> Vec<AppEffect> {
     tagged
         .into_iter()
-        .filter(|item| allows_effect(item, before, after.0) && placed(item, after.1))
+        .filter(|item| allows_effect(item, before, after.0) && placed(item, after.1, id_map))
         .map(|item| resolve_effect_opener(item.effect, id_map))
         .collect()
 }
@@ -100,7 +100,7 @@ fn allows_effect(item: &TaggedEffect, before: &SecureView, after: &SecureView) -
 /// or opened a context menu. A container that catches a child's build panic leaves the widgets
 /// below the panic unbuilt or unfinished, so no secure check saw those widgets. Their writes drop,
 /// and their menus drop too because no record holds their openers.
-fn placed(item: &TaggedEffect, records: &Records) -> bool {
+fn placed(item: &TaggedEffect, records: &Records, id_map: &NodeIdMap) -> bool {
     let guarded = matches!(
         item.effect,
         AppEffect::Clipboard(_) | AppEffect::ShowMenu { .. }
@@ -109,8 +109,11 @@ fn placed(item: &TaggedEffect, records: &Records) -> bool {
         return records.placed(&item.stack, slots);
     }
     if let AppEffect::ShowMenu { opener, .. } = item.effect {
-        return opener
-            .is_some_and(|raw| records.find(raw).is_some_and(|i| records.is_completed(i)));
+        return opener.is_some_and(|raw| {
+            records
+                .find_live(raw, id_map)
+                .is_some_and(|i| records.is_completed(i))
+        });
     }
     true
 }
