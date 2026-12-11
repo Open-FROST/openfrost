@@ -317,6 +317,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofw-electrum"
+version = "0.1.0"
+dependencies = [
+ "ofw-codec",
+ "ofw-json",
+ "ofw-tls",
+ "sha2",
+]
+
+[[package]]
 name = "ofw-font"
 version = "0.1.0"
 dependencies = [

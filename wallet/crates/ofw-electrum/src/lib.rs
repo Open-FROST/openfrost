@@ -1,0 +1,30 @@
+//! This crate speaks Electrum protocol v1.4 JSON-RPC over TCP or `ofw-tls`.
+//!
+//! Pure-Rust modules compute Electrum scripthashes, verify Bitcoin Merkle SPV inclusion proofs and
+//! parse BTC fee rates without floating-point arithmetic.
+//!
+//! # SPV verification boundary
+//!
+//! [`verify_merkle_root`] checks that a transaction hash sits in a block header's Merkle root,
+//! rejecting out-of-range positions and CVE-2012-2459 duplicate subtrees. When fetching raw
+//! transactions, the wallet engine must parse the transaction and verify `tx.compute_txid()`
+//! against the expected [`Txid`]. Hashing raw SegWit or Taproot bytes with `SHA256d` computes the
+//! witness transaction ID (`wtxid`) rather than the non-witness `txid`.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod error;
+mod fee;
+mod merkle;
+mod scripthash;
+mod types;
+
+pub use error::ElectrumError;
+pub use fee::parse_electrum_feerate_sat_per_kvb;
+pub use merkle::{verify_merkle_root, MerkleProof, MAX_MERKLE_DEPTH};
+pub use scripthash::ScriptHash;
+pub use types::{
+    ElectrumLimits, ElectrumTimeouts, ElectrumUtxo, HeaderTip, HeadersChunk, HistoryItem,
+    Notification, ScriptBalance, StatusHash, Txid, MAX_MONEY,
+};
