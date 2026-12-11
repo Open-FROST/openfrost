@@ -99,21 +99,23 @@ extern "C" fn on_range_for_pos(this: Id, _cmd: Sel, point: NSPoint) -> NSRange {
     })
 }
 
+fn frame_for_range_rect(node: &A11yNode, info: &TextInfo, range: NSRange) -> Option<Rect> {
+    if range.location == NS_NOT_FOUND || range.location > utf16_len(&info.value) {
+        return None;
+    }
+    let req = Utf16Range::new(range.location, range.length);
+    let span = utf16_range_to_scalars(&info.value, req);
+    let rect = info
+        .range_bounds(span)
+        .filter(|r| is_valid_rect(*r))
+        .unwrap_or(node.bounds);
+    is_valid_rect(rect).then_some(rect)
+}
+
 extern "C" fn on_frame_for_range(this: Id, _cmd: Sel, range: NSRange) -> NSRect {
     catch_panic(NSRect::default(), || {
-        if range.location == NS_NOT_FOUND {
-            return NSRect::default();
-        }
-        let req = Utf16Range::new(range.location, range.length);
         let geom = with_plain_text(this, |node, info, view| {
-            let span = utf16_range_to_scalars(&info.value, req);
-            let rect = info
-                .range_bounds(span)
-                .filter(|r| is_valid_rect(*r))
-                .unwrap_or(node.bounds);
-            if !is_valid_rect(rect) {
-                return None;
-            }
+            let rect = frame_for_range_rect(node, info, range)?;
             // SAFETY: `view` is null or the live `OFWView` owned by `STATE`.
             Some((rect, unsafe { retain_owned(view) }))
         })

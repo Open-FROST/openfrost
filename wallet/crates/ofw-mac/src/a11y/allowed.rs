@@ -94,6 +94,10 @@ fn action_selector_allowed(node: &A11yNode, selector: Sel) -> Option<bool> {
             !node.actions.custom.is_empty(),
         ),
         (c"setAccessibilityFocused:", node.actions.focus),
+        (
+            c"setAccessibilityExpanded:",
+            node.actions.expand || node.actions.collapse,
+        ),
     ];
     pairs
         .iter()
@@ -148,12 +152,12 @@ fn row_cell_selector_allowed(node: &A11yNode, selector: Sel) -> Option<bool> {
 
 fn value_selector_allowed(node: &A11yNode, selector: Sel) -> Option<bool> {
     let plain = node.role != Role::SecureTextField;
+    let show_value = plain
+        && node.role != Role::ColumnHeader
+        && (node.value.is_some() || is_checkable(node.role));
     let is_range = matches!(node.value, Some(A11yValue::Range { .. }));
     let pairs: &[(&CStr, bool)] = &[
-        (
-            c"accessibilityValue",
-            plain && (node.value.is_some() || is_checkable(node.role)),
-        ),
+        (c"accessibilityValue", show_value),
         (
             c"accessibilityValueDescription",
             plain && has_value_description(node),

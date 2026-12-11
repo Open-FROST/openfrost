@@ -215,29 +215,37 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 ## Accessibility
 
 - `a11y/map.rs` maps all 34 toolkit roles, screen frames, hit tests, announcement priorities and
-  `A11yEvent` notifications without `unsafe` code.
+  `A11yEvent` notifications without `unsafe` code. Hit testing skips subtrees under inaccessible or
+  clipped containers.
 - `a11y/runtime.rs` registers `OFAccessibilityElement` on `NSObject`, adds the `_ofw_node_id` ivar,
   attaches the `NSAccessibility` protocol and calls `NSAccessibilitySetMayContainProtectedContent(YES)`.
 - Every element callback verifies `object_getClass` before reading `_ofw_node_id` and returns a
-  fallback value on dead, locked or foreign objects.
+  fallback value on dead, locked, modal-hidden (`States::INACCESSIBLE`) or foreign objects.
 - `a11y/bridge.rs` retains one `OFAccessibilityElement` per live non-root node so VoiceOver cursor
-  identity survives relayout.
+  identity survives relayout and modal closures.
 - Two-phase sync drops the `STATE` borrow before posting notifications, posts `AXUIElementDestroyed`
   before sending `release` and acknowledges retired ids afterward.
 - When `A11ySnapshot::locked` turns true or the window closes, the bridge destroys every cached
-  element and clears canvas children and focus.
+  element and clears canvas children and focus. `finish_host_step` runs that teardown at once on
+  lock without waiting for `drawRect:`.
+- `EffectBatch::from_snapshots` and `MacEffectHost::announce` suppress spoken announcements while
+  the window is locked or closed.
 - `a11y/canvas.rs` installs `isAccessibilityElement`, `accessibilityRole`, `accessibilityChildren`,
   `accessibilityFocusedUIElement` and `accessibilityHitTest:` on `OFWView`.
 - `a11y/element.rs`, `a11y/element_state.rs`, `a11y/actions.rs` and `a11y/allowed.rs` expose common
-  attributes, standard actions, custom actions and role-gated `isAccessibilitySelectorAllowed:`
-  checks.
+  attributes, standard actions, `setAccessibilityExpanded:`, custom actions and role-gated
+  `isAccessibilitySelectorAllowed:` checks. Disabled and inaccessible nodes block action and
+  selection setters.
 - `Role::SecureTextField` reports `AXSecureTextField` and `isAccessibilityProtectedContent` as
-  `YES`, returns `nil` for value and text getters and blocks every text selector.
+  `YES`, returns `nil` for value and text getters and blocks every text selector. It also drops
+  value, text, caret, selection and composition notifications.
+- `Role::ColumnHeader` suppresses `accessibilityValue` and exposes sort order through
+  `accessibilitySortDirection`.
 - `a11y/table.rs` and `a11y/table_item.rs` expose logical table counts, headers, sort directions,
   selected rows and on-demand `accessibilityCellForColumn:row:` materialization through
   `ScrollToRow`.
 - `a11y/text.rs` and `a11y/text_geom.rs` expose UTF-16 character counts, slices, selection ranges,
-  caret lines, hit ranges and range frames without splitting surrogate pairs.
+  caret lines, hit ranges and bounded range frames without splitting surrogate pairs.
 - `a11y/notify.rs` refines table events to `AXRowCountChanged` and `AXSelectedRowsChanged`,
   coalesces modal state floods and posts `AXAnnouncementRequested` on
   `NSApplication.sharedApplication`.
@@ -282,12 +290,15 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   context discard and a stale composition at the press. A commit that an aborted outer press
   refuses delivers no command.
 - `tests/a11y_map.rs` verifies all 34 role mappings, coordinate flips, priority levels, event
-  notifications and hit testing on every target.
-- `tests/a11y_elements.rs` and `tests/a11y_table_text.rs` query live `OFAccessibilityElement`
-  proxies and an offscreen `OFWView` without opening a window. They check pointer identity across
-  relayout, destruction cleanup, secure-field hiding, custom actions, window-lock teardown,
-  1,000-row virtualized tables and UTF-16 surrogate ranges.
+  notifications and hit-test subtree pruning on every target.
+- `tests/a11y_elements.rs`, `tests/a11y_isolation.rs` and `tests/a11y_table_text.rs` query live
+  `OFAccessibilityElement` proxies and an offscreen `OFWView` without opening a window. They check
+  pointer identity across relayout, destruction cleanup, secure-field hiding, custom actions,
+  1,000-row virtualized tables and UTF-16 surrogate ranges. They also check locked-window teardown,
+  locked announcement suppression, modal isolation, offscreen frame flips and
+  `setAccessibilityExpanded:`.
 - The ignored `voiceover_sees_the_demo` test in `tests/a11y_voiceover.rs` launches the `window`
   example and queries `AXWindows` through `ApplicationServices`.
-- Unit tests in `objc.rs`, `cg.rs`, `view.rs` and `a11y/runtime.rs` verify `NSString` embedded NUL
-  round-trips, panic catching, sRGB blitting, foreign-object rejection and `acceptsFirstMouse:`.
+- Unit tests in `objc.rs`, `cg.rs`, `view.rs`, `a11y/runtime.rs` and `a11y/notify_tests.rs` verify
+  `NSString` NUL round-trips, panic catching, sRGB blitting and `acceptsFirstMouse:`. They also
+  verify foreign-object rejection and secure notification scrubbing.

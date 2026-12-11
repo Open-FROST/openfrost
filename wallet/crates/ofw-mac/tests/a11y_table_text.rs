@@ -55,14 +55,13 @@ fn thousand_row_table_exposes_counts_headers_selection_and_sort() {
     assert_eq!(msg_isize(headers[0], c"accessibilitySortDirection"), 0);
     assert!(msg_bool(headers[0], c"accessibilityPerformPress"));
     assert_eq!(msg_isize(headers[0], c"accessibilitySortDirection"), 1);
+    assert!(msg_id(headers[0], c"accessibilityValue").is_null());
+    assert!(!msg_selector_allowed(headers[0], c"accessibilityValue"));
 
     let rows = read_array(msg_id(tbl, c"accessibilityRows"));
-    assert!(!rows.is_empty());
-    assert!(msg_bool(rows[0], c"accessibilityPerformPick"));
-    assert_eq!(
-        read_array(msg_id(tbl, c"accessibilitySelectedRows")),
-        vec![rows[0]]
-    );
+    assert!(!rows.is_empty() && msg_bool(rows[0], c"accessibilityPerformPick"));
+    let selected = read_array(msg_id(tbl, c"accessibilitySelectedRows"));
+    assert_eq!(selected, vec![rows[0]]);
     assert!(msg_bool(rows[0], c"isAccessibilitySelected"));
 }
 
@@ -139,7 +138,7 @@ fn utf16_text_selection_setter_maps_to_caret_and_selection_actions() {
 }
 
 #[test]
-fn utf16_text_geometry_and_read_only_selector_gating_work_cleanly() {
+fn read_only_text_blocks_selection_setter() {
     let (ro_id, ed_id) = (NodeId::next(), NodeId::next());
     let (ro_mock, ro_log) = TextMock::plain(ro_id, "a😀b", true);
     let (ed_mock, _) = TextMock::plain(ed_id, "a😀b", false);
@@ -148,22 +147,36 @@ fn utf16_text_geometry_and_read_only_selector_gating_work_cleanly() {
     let (ro, ed) = (host.element(ro_id), host.element(ed_id));
 
     assert!(msg_selector_allowed(ro, c"accessibilityNumberOfCharacters"));
-    assert!(!msg_selector_allowed(
-        ro,
-        c"setAccessibilitySelectedTextRange:"
-    ));
-    assert!(msg_selector_allowed(
-        ed,
-        c"setAccessibilitySelectedTextRange:"
-    ));
-    msg_set_range(ro, c"setAccessibilitySelectedTextRange:", rng(1, 2));
+    let set_sel = c"setAccessibilitySelectedTextRange:";
+    assert!(!msg_selector_allowed(ro, set_sel));
+    assert!(msg_selector_allowed(ed, set_sel));
+    msg_set_range(ro, set_sel, rng(1, 2));
     assert!(ro_log.borrow().is_empty());
+}
 
-    let emoji = msg_range_for_pos(ro, Point2 { x: 25.0, y: 580.0 });
-    assert_eq!(emoji, rng(1, 2));
-    let frame = msg_frame_for_range(ro, emoji);
-    assert_eq!(frame.origin, Point2 { x: 20.0, y: 10.0 });
+#[test]
+fn utf16_text_geometry_flips_offscreen_and_guards_oob_ranges() {
+    let ro_id = NodeId::next();
+    let (ro_mock, _) = TextMock::plain(ro_id, "a😀b", true);
+    let host = HeadlessA11y::new(App::new(
+        Box::new(Column::new().push(ro_mock)),
+        Theme::light(),
+    ));
+    let ro = host.element(ro_id);
+
+    let frame = msg_frame_for_range(ro, rng(1, 2));
+    assert_eq!(frame.origin, Point2 { x: 20.0, y: 570.0 });
     assert_eq!(frame.size.width, 10.0);
+    let center = Point2 {
+        x: frame.origin.x + frame.size.width * 0.5,
+        y: frame.origin.y + frame.size.height * 0.5,
+    };
+    assert_eq!(msg_range_for_pos(ro, center), rng(1, 2));
+    assert_eq!(msg_frame_for_range(ro, rng(9999, 1)), Rect2::default());
+    assert_eq!(
+        msg_frame_for_range(ro, rng(usize::MAX, 0)),
+        Rect2::default()
+    );
 }
 
 fn secure_host(sec_id: NodeId) -> HeadlessA11y {

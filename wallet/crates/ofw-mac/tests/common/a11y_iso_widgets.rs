@@ -152,3 +152,64 @@ impl Widget for DisabledField {
         Vec::new()
     }
 }
+
+pub struct ExpandMock {
+    pub id: NodeId,
+    pub expanded: Rc<Cell<bool>>,
+    pub disabled: bool,
+}
+
+impl Widget for ExpandMock {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(140.0, 32.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let sz = Size::new(140.0, 32.0);
+        let mut node = A11yNode::new(self.id, Role::Row, "Details", b.bounds(sz));
+        node.states = if self.expanded.get() {
+            States::EXPANDED
+        } else {
+            States::COLLAPSED
+        };
+        if self.disabled {
+            node.states.insert(States::DISABLED);
+        }
+        node.actions.expand = true;
+        node.actions.collapse = true;
+        Some(b.add_leaf(node))
+    }
+    fn perform_a11y(
+        &mut self,
+        id: NodeId,
+        action: A11yAction,
+        _v: Option<A11yValue>,
+    ) -> A11yResult {
+        if id != self.id {
+            return A11yResult::Unsupported;
+        }
+        match action {
+            A11yAction::Expand => {
+                self.expanded.set(true);
+                A11yResult::Handled
+            }
+            A11yAction::Collapse => {
+                self.expanded.set(false);
+                A11yResult::Handled
+            }
+            _ => A11yResult::Unsupported,
+        }
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}

@@ -42,6 +42,11 @@ const STATE_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
         ENC_BOOL_0,
     ),
     (
+        c"setAccessibilityExpanded:",
+        on_set_expanded as *const c_void,
+        ENC_VOID_BOOL,
+    ),
+    (
         c"isAccessibilityModal",
         on_modal as *const c_void,
         ENC_BOOL_0,
@@ -123,6 +128,26 @@ extern "C" fn on_required(this: Id, _cmd: Sel) -> Bool {
 
 extern "C" fn on_expanded(this: Id, _cmd: Sel) -> Bool {
     catch_panic(NO, || state_flag(this, States::EXPANDED))
+}
+
+extern "C" fn on_set_expanded(this: Id, _cmd: Sel, expanded: Bool) {
+    catch_app_panic((), || {
+        let target = with_live_node(this, |_, _, node| {
+            if node.states.contains(States::DISABLED) {
+                return None;
+            }
+            let action = if expanded != NO {
+                node.actions.expand.then_some(A11yAction::Expand)?
+            } else {
+                node.actions.collapse.then_some(A11yAction::Collapse)?
+            };
+            Some((node.id, action))
+        })
+        .flatten();
+        if let Some((id, action)) = target {
+            let _ = perform_a11y_action(id, action, None);
+        }
+    });
 }
 
 extern "C" fn on_modal(this: Id, _cmd: Sel) -> Bool {

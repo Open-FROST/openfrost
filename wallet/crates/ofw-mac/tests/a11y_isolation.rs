@@ -7,10 +7,10 @@ mod common;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use common::a11y_iso_widgets::{DisabledField, LockTrigger, ModalToggle};
+use common::a11y_iso_widgets::{DisabledField, ExpandMock, LockTrigger, ModalToggle};
 use common::a11y_objc::{
-    msg_bool, msg_id, msg_selector_allowed, msg_set_range, msg_str, read_array, release_obj,
-    retain_obj, Range2,
+    msg_bool, msg_hit_test, msg_id, msg_rect, msg_selector_allowed, msg_set_bool, msg_set_range,
+    msg_str, read_array, release_obj, retain_obj, Point2, Range2,
 };
 use common::a11y_text_mock::TextMock;
 use common::a11y_widgets::{AnnounceRecorder, PressWidget};
@@ -131,4 +131,50 @@ fn disabled_text_field_blocks_selection_setter_and_actions() {
         },
     );
     assert!(log.borrow().is_empty());
+}
+
+#[test]
+fn offscreen_frame_round_trips_into_hit_test() {
+    let id = NodeId::next();
+    let root = Column::new().push(ExpandMock {
+        id,
+        expanded: Rc::new(Cell::new(false)),
+        disabled: false,
+    });
+    let host = HeadlessA11y::new(App::new(Box::new(root), Theme::light()));
+    let elem = host.element(id);
+    let frame = msg_rect(elem, c"accessibilityFrame");
+    let center = Point2 {
+        x: frame.origin.x + frame.size.width * 0.5,
+        y: frame.origin.y + frame.size.height * 0.5,
+    };
+    assert_eq!(msg_hit_test(host.view(), center), elem);
+}
+
+#[test]
+fn expand_setter_toggles_and_respects_disabled() {
+    let (exp_id, dis_id) = (NodeId::next(), NodeId::next());
+    let (expanded, dis_exp) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+    let root = Column::new()
+        .push(ExpandMock {
+            id: exp_id,
+            expanded: expanded.clone(),
+            disabled: false,
+        })
+        .push(ExpandMock {
+            id: dis_id,
+            expanded: dis_exp.clone(),
+            disabled: true,
+        });
+    let host = HeadlessA11y::new(App::new(Box::new(root), Theme::light()));
+    let (elem, dis) = (host.element(exp_id), host.element(dis_id));
+
+    assert!(msg_selector_allowed(elem, c"setAccessibilityExpanded:"));
+    assert!(!msg_selector_allowed(dis, c"setAccessibilityExpanded:"));
+    msg_set_bool(dis, c"setAccessibilityExpanded:", true);
+    assert!(!dis_exp.get());
+    msg_set_bool(elem, c"setAccessibilityExpanded:", true);
+    assert!(expanded.get() && msg_bool(elem, c"isAccessibilityExpanded"));
+    msg_set_bool(elem, c"setAccessibilityExpanded:", false);
+    assert!(!expanded.get() && !msg_bool(elem, c"isAccessibilityExpanded"));
 }

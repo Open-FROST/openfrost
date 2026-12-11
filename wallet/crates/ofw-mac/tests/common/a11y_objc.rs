@@ -17,6 +17,11 @@ pub const YES: Bool = true;
 #[cfg(not(target_arch = "aarch64"))]
 pub const YES: Bool = 1;
 
+#[cfg(target_arch = "aarch64")]
+pub const NO: Bool = false;
+#[cfg(not(target_arch = "aarch64"))]
+pub const NO: Bool = 0;
+
 pub const NIL: Id = null_mut();
 
 #[repr(C)]
@@ -85,6 +90,15 @@ pub fn msg_bool_1_id(obj: Id, name: &CStr, arg: Id) -> bool {
     unsafe {
         let f: extern "C" fn(Id, Sel, Id) -> Bool = transmute(objc_msgSend as *const ());
         f(obj, sel(name), arg) == YES
+    }
+}
+
+pub fn msg_set_bool(obj: Id, name: &CStr, value: bool) {
+    let flag = if value { YES } else { NO };
+    // SAFETY: Caller passes a valid ObjC object accepting `void (id, SEL, BOOL)`.
+    unsafe {
+        let f: extern "C" fn(Id, Sel, Bool) = transmute(objc_msgSend as *const ());
+        f(obj, sel(name), flag);
     }
 }
 
@@ -161,6 +175,26 @@ pub fn msg_cell(obj: Id, col: isize, row: isize) -> Id {
     unsafe {
         let f: extern "C" fn(Id, Sel, isize, isize) -> Id = transmute(objc_msgSend as *const ());
         f(obj, sel(c"accessibilityCellForColumn:row:"), col, row)
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+pub fn msg_rect(obj: Id, name: &CStr) -> Rect2 {
+    // SAFETY: On arm64, `NSRect` returns in floating-point registers via `objc_msgSend`.
+    unsafe {
+        let f: extern "C" fn(Id, Sel) -> Rect2 = transmute(objc_msgSend as *const ());
+        f(obj, sel(name))
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+pub fn msg_rect(obj: Id, name: &CStr) -> Rect2 {
+    let mut out = std::mem::MaybeUninit::<Rect2>::uninit();
+    // SAFETY: On x86_64, 32-byte `NSRect` returns use `objc_msgSend_stret`.
+    unsafe {
+        let f: extern "C" fn(*mut Rect2, Id, Sel) = transmute(objc_msgSend_stret as *const ());
+        f(out.as_mut_ptr(), obj, sel(name));
+        out.assume_init()
     }
 }
 

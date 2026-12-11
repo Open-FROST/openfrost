@@ -137,7 +137,7 @@ extern "C" fn on_value(this: Id, _cmd: Sel) -> Id {
 }
 
 fn value_to_ns(node: &A11yNode) -> Id {
-    if node.role == Role::SecureTextField {
+    if matches!(node.role, Role::SecureTextField | Role::ColumnHeader) {
         return NIL;
     }
     let numeric = matches!(
