@@ -1,7 +1,7 @@
 //! This crate speaks Electrum protocol v1.4 JSON-RPC over TCP or `ofw-tls`.
 //!
-//! Pure-Rust modules compute Electrum scripthashes, verify Bitcoin Merkle SPV inclusion proofs and
-//! parse BTC fee rates without floating-point arithmetic.
+//! Pure-Rust modules compute Electrum scripthashes, verify Bitcoin Merkle SPV inclusion proofs,
+//! parse BTC fee rates without floating-point arithmetic and multiplex newline JSON-RPC streams.
 //!
 //! # SPV verification boundary
 //!
@@ -14,17 +14,25 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod client;
 mod error;
 mod fee;
 mod merkle;
+mod methods;
+mod parse;
+mod rpc_frame;
 mod scripthash;
 mod types;
+mod wire;
 
+pub use client::ElectrumClient;
 pub use error::ElectrumError;
 pub use fee::parse_electrum_feerate_sat_per_kvb;
 pub use merkle::{verify_merkle_root, MerkleProof, MAX_MERKLE_DEPTH};
+pub use parse::{MAX_HEADERS_PER_CALL, MAX_RAW_TX_BYTES};
 pub use scripthash::ScriptHash;
 pub use types::{
     ElectrumLimits, ElectrumTimeouts, ElectrumUtxo, HeaderTip, HeadersChunk, HistoryItem,
     Notification, ScriptBalance, StatusHash, Txid, MAX_MONEY,
 };
+pub use wire::{LineStream, StreamTimeout};

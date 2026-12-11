@@ -63,7 +63,6 @@ impl ElectrumError {
     }
 
     /// `from_io` converts an I/O error into [`Self::TimedOut`] or sanitized [`Self::Io`].
-    #[allow(dead_code)]
     pub(crate) fn from_io(error: io::Error) -> Self {
         if matches!(
             error.kind(),

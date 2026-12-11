@@ -1,0 +1,186 @@
+//! This module implements Electrum v1.4 JSON-RPC client methods.
+
+use std::io::{Read, Write};
+
+use ofw_codec::hex;
+use ofw_json::{Number, Value};
+
+use crate::parse::{
+    parse_balance, parse_header_tip, parse_headers_chunk, parse_history, parse_merkle_proof,
+    parse_optional_status, parse_utxos, MAX_HEADERS_PER_CALL, MAX_RAW_TX_BYTES,
+};
+use crate::wire::StreamTimeout;
+use crate::{
+    parse_electrum_feerate_sat_per_kvb, ElectrumClient, ElectrumError, ElectrumUtxo, HeaderTip,
+    HeadersChunk, HistoryItem, MerkleProof, ScriptBalance, ScriptHash, StatusHash, Txid,
+};
+
+impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
+    /// `ping` sends `server.ping` to verify liveness and keep the session open.
+    pub fn ping(&mut self) -> Result<(), ElectrumError> {
+        match self.call("server.ping", Vec::new())? {
+            Value::Null => Ok(()),
+            _ => Err(ElectrumError::Protocol),
+        }
+    }
+
+    /// `subscribe_headers` subscribes to chain tip updates and returns the current tip header.
+    pub fn subscribe_headers(&mut self) -> Result<HeaderTip, ElectrumError> {
+        let prev = self.headers_subscribed();
+        self.set_headers_subscribed(true);
+        let result = self.call("blockchain.headers.subscribe", Vec::new());
+        let val = match result {
+            Ok(val) => val,
+            Err(err) => {
+                self.set_headers_subscribed(prev);
+                return Err(err);
+            }
+        };
+        parse_header_tip(&val).inspect_err(|_| self.set_headers_subscribed(prev))
+    }
+
+    /// `block_headers` fetches up to 2,016 contiguous 80-byte headers starting at `start_height`.
+    pub fn block_headers(
+        &mut self,
+        start_height: u64,
+        count: u32,
+    ) -> Result<HeadersChunk, ElectrumError> {
+        if count > MAX_HEADERS_PER_CALL {
+            return Err(ElectrumError::Protocol);
+        }
+        let params = vec![
+            Value::Number(Number::from(start_height)),
+            Value::Number(Number::from(u64::from(count))),
+        ];
+        let val = self.call("blockchain.block.headers", params)?;
+        parse_headers_chunk(&val, count)
+    }
+
+    /// `subscribe_scripthash` registers `scripthash` for push updates and returns its status.
+    pub fn subscribe_scripthash(
+        &mut self,
+        scripthash: ScriptHash,
+    ) -> Result<Option<StatusHash>, ElectrumError> {
+        let inserted = self.insert_subscribed(scripthash);
+        let params = vec![Value::String(scripthash.to_hex())];
+        let val = match self.call("blockchain.scripthash.subscribe", params) {
+            Ok(val) => val,
+            Err(err) => {
+                if inserted {
+                    self.remove_subscribed(&scripthash);
+                }
+                return Err(err);
+            }
+        };
+        parse_optional_status(&val).inspect_err(|_| {
+            if inserted {
+                self.remove_subscribed(&scripthash);
+            }
+        })
+    }
+
+    /// `unsubscribe_scripthash` cancels push updates for `scripthash`.
+    pub fn unsubscribe_scripthash(
+        &mut self,
+        scripthash: ScriptHash,
+    ) -> Result<bool, ElectrumError> {
+        let params = vec![Value::String(scripthash.to_hex())];
+        let Value::Bool(removed) = self.call("blockchain.scripthash.unsubscribe", params)? else {
+            return Err(ElectrumError::Protocol);
+        };
+        self.remove_subscribed(&scripthash);
+        Ok(removed)
+    }
+
+    /// `get_history` fetches the transaction history list for `scripthash`.
+    pub fn get_history(
+        &mut self,
+        scripthash: ScriptHash,
+    ) -> Result<Vec<HistoryItem>, ElectrumError> {
+        let params = vec![Value::String(scripthash.to_hex())];
+        let val = self.call("blockchain.scripthash.get_history", params)?;
+        parse_history(&val, self.limits().max_history_items)
+    }
+
+    /// `list_unspent` fetches unspent outputs for `scripthash` and checks cumulative `MAX_MONEY`.
+    pub fn list_unspent(
+        &mut self,
+        scripthash: ScriptHash,
+    ) -> Result<Vec<ElectrumUtxo>, ElectrumError> {
+        let params = vec![Value::String(scripthash.to_hex())];
+        let val = self.call("blockchain.scripthash.listunspent", params)?;
+        parse_utxos(&val, self.limits().max_history_items)
+    }
+
+    /// `get_balance` fetches confirmed and unconfirmed balances for `scripthash`.
+    pub fn get_balance(&mut self, scripthash: ScriptHash) -> Result<ScriptBalance, ElectrumError> {
+        let params = vec![Value::String(scripthash.to_hex())];
+        let val = self.call("blockchain.scripthash.get_balance", params)?;
+        parse_balance(&val)
+    }
+
+    /// `get_transaction` fetches raw transaction bytes up to 4 MiB for `txid`.
+    ///
+    /// This method does not hash the raw transaction. Callers must parse the transaction and check
+    /// `tx.compute_txid() == txid` before trusting the bytes.
+    pub fn get_transaction(&mut self, txid: Txid) -> Result<Vec<u8>, ElectrumError> {
+        let params = vec![Value::String(txid.to_hex())];
+        let Value::String(hex_str) = self.call("blockchain.transaction.get", params)? else {
+            return Err(ElectrumError::Protocol);
+        };
+        if hex_str.is_empty() || hex_str.len() > MAX_RAW_TX_BYTES * 2 {
+            return Err(ElectrumError::Protocol);
+        }
+        hex::decode(&hex_str).map_err(|_| ElectrumError::Protocol)
+    }
+
+    /// `get_merkle` fetches the Merkle inclusion branch for `txid` at `height`.
+    pub fn get_merkle(&mut self, txid: Txid, height: u64) -> Result<MerkleProof, ElectrumError> {
+        let params = vec![
+            Value::String(txid.to_hex()),
+            Value::Number(Number::from(height)),
+        ];
+        let val = self.call("blockchain.transaction.get_merkle", params)?;
+        parse_merkle_proof(&val, height)
+    }
+
+    /// `estimate_fee` fetches the server fee estimate in satoshis per kilobyte for `target_blocks`.
+    ///
+    /// Returns `Ok(None)` when the server answers `-1` because no estimate is available.
+    pub fn estimate_fee(&mut self, target_blocks: u32) -> Result<Option<u64>, ElectrumError> {
+        if target_blocks == 0 {
+            return Err(ElectrumError::Protocol);
+        }
+        let params = vec![Value::Number(Number::from(u64::from(target_blocks)))];
+        let Value::Number(num) = self.call("blockchain.estimatefee", params)? else {
+            return Err(ElectrumError::Protocol);
+        };
+        parse_electrum_feerate_sat_per_kvb(&num)
+    }
+
+    /// `broadcast` submits `raw_tx` and validates the server's returned 64-hex transaction ID.
+    ///
+    /// When `expected_txid` is `Some`, a different returned ID fails with
+    /// [`ElectrumError::BroadcastRejected`]. Daemon rejection strings in `"result"` also map to
+    /// [`ElectrumError::BroadcastRejected`].
+    pub fn broadcast(
+        &mut self,
+        raw_tx: &[u8],
+        expected_txid: Option<Txid>,
+    ) -> Result<Txid, ElectrumError> {
+        if raw_tx.is_empty() || raw_tx.len() > MAX_RAW_TX_BYTES {
+            return Err(ElectrumError::Protocol);
+        }
+        let params = vec![Value::String(hex::encode(raw_tx))];
+        let Value::String(result) = self.call("blockchain.transaction.broadcast", params)? else {
+            return Err(ElectrumError::Protocol);
+        };
+        let txid = Txid::from_hex(&result).map_err(|_| ElectrumError::BroadcastRejected)?;
+        if let Some(expected) = expected_txid {
+            if txid != expected {
+                return Err(ElectrumError::BroadcastRejected);
+            }
+        }
+        Ok(txid)
+    }
+}
