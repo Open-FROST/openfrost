@@ -19,8 +19,18 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 #![warn(missing_docs)]
 
+mod config;
+mod der;
 mod error;
 mod host;
+mod pin;
+mod x509;
 
+pub use config::{validate_alpn, Timeouts, TlsConfig};
+pub use der::MAX_CERT_DER_BYTES;
 pub use error::TlsError;
 pub use host::ServerName;
+pub use pin::{
+    CertPin, InvalidPinHex, MemoryPinStore, PinKind, PinStore, PinTarget, TofuOutcome, TrustPolicy,
+};
+pub use x509::PeerCert;

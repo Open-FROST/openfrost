@@ -5,6 +5,8 @@
 use std::fmt;
 use std::io;
 
+use crate::CertPin;
+
 /// This is why a TLS handshake or configuration call failed.
 ///
 /// Transport errors in [`TlsError::Io`] keep only the OS error code or the [`io::ErrorKind`],
@@ -39,6 +41,15 @@ pub enum TlsError {
         /// This is the platform trust or security status code.
         status: i32,
     },
+    /// The peer certificate did not match the expected pinned digest.
+    PinMismatch {
+        /// This is the pinned leaf or SPKI digest that was required.
+        expected: CertPin,
+        /// This is the actual SHA-256 digest of the peer's leaf certificate DER bytes.
+        actual_leaf_sha256: [u8; 32],
+        /// This is the actual SHA-256 digest of the peer's `SubjectPublicKeyInfo` DER bytes.
+        actual_spki_sha256: [u8; 32],
+    },
     /// The peer negotiated an ALPN protocol outside the requested list.
     AlpnMismatch,
     /// The operating system TLS engine failed during setup or the handshake.
@@ -68,20 +79,21 @@ impl fmt::Display for TlsError {
                 fmt_validity(f, "expired", *not_after, "before", *now)
             }
             Self::UntrustedCertificate { status } => {
-                write!(
-                    f,
-                    "the OS rejected the peer certificate with status {status}"
-                )
+                fmt_status(f, "OS rejected the peer certificate", *status)
             }
+            Self::PinMismatch { .. } => f.write_str("the peer certificate didn't match the pin"),
             Self::AlpnMismatch => f.write_str("the peer selected an unexpected ALPN protocol"),
-            Self::Handshake { status } => {
-                write!(f, "the TLS handshake failed with status {status}")
-            }
+            Self::Handshake { status } => fmt_status(f, "TLS handshake failed", *status),
             Self::PinStore(reason) => write!(f, "the pin store failed, because {reason}"),
             Self::Io(error) => write!(f, "the transport failed, because {error}"),
             Self::UnsupportedPlatform => f.write_str("this platform has no OS TLS backend"),
         }
     }
+}
+
+/// Formats a platform status error in ASD-STE100 prose.
+fn fmt_status(f: &mut fmt::Formatter<'_>, label: &str, status: i32) -> fmt::Result {
+    write!(f, "the {label} with status {status}")
 }
 
 /// Formats a certificate validity window failure in ASD-STE100 prose.
