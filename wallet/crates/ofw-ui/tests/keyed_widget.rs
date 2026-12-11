@@ -35,13 +35,13 @@ impl Widget for Button {
         true
     }
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        self.focused.set(cx.is_focused(self.id));
+        self.focused.set(cx.is_focused(self, self.id));
         match ev {
             Event::MouseDown { .. } => {
                 let live = self.key.clone().map_or(self.id, |key| cx.id_for_key(key));
-                cx.capture_pointer(live);
+                cx.capture_pointer(self, live);
             }
-            Event::MouseMove { .. } => self.captured.set(cx.has_pointer_capture(self.id)),
+            Event::MouseMove { .. } => self.captured.set(cx.has_pointer_capture(self, self.id)),
             _ => {}
         }
         Handled::Yes

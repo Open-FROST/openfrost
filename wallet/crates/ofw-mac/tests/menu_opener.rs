@@ -117,7 +117,7 @@ impl Widget for MenuLeaf {
                 at,
                 button: MouseButton::Right,
                 ..
-            } => cx.show_menu(self.spec.clone(), at),
+            } => cx.show_menu(self, self.spec.clone(), at),
             Event::MouseUp {
                 button: MouseButton::Right,
                 ..

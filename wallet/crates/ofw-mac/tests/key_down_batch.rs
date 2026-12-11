@@ -62,7 +62,7 @@ impl KeyProbe {
         let suf: String = cur.chars().skip(range.1).collect();
         *self.handle.text.borrow_mut() = format!("{pre}{text}{suf}");
         match self.trigger {
-            Trigger::FocusOnReplace(next) => cx.request_focus(Some(next)),
+            Trigger::FocusOnReplace(next) => cx.request_focus(self, Some(next)),
             Trigger::TurnSecureOnReplace => *self.handle.role.borrow_mut() = Role::SecureTextField,
             _ => {}
         }
@@ -86,13 +86,13 @@ impl Widget for KeyProbe {
                 self.handle.preedit.borrow_mut().clear();
                 self.handle.text.borrow_mut().push_str(s);
                 if let Trigger::FocusOnCommit(next) = self.trigger {
-                    cx.request_focus(Some(next));
+                    cx.request_focus(self, Some(next));
                 }
             }
             Event::ImeReplace { range, text } => self.apply_replace(cx, *range, text),
             _ => return Handled::No,
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
     fn focusable(&self) -> bool {

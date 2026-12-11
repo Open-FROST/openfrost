@@ -11,10 +11,11 @@ use crate::pointer_capture::translate_event;
 use crate::widget::Widget;
 
 /// `Entry` is what an event context keeps of a widget it entered: the widget's record, its raw id,
-/// and its children as `children()` listed them on entry.
+/// its caller identity, and its children as `children()` listed them on entry.
 pub(crate) struct Entry {
     pub(super) record: usize,
     pub(super) raw: NodeId,
+    pub(super) caller: Option<Kid>,
     kids: Vec<Kid>,
 }
 
@@ -25,6 +26,7 @@ impl Entry {
         Entry {
             record,
             raw: widget.id(),
+            caller: Some(Kid::of(widget)),
             kids,
         }
     }
@@ -35,6 +37,7 @@ impl Entry {
         Entry {
             record,
             raw,
+            caller: None,
             kids: Vec::new(),
         }
     }

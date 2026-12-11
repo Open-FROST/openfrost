@@ -15,7 +15,7 @@ use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
     Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, Theme, Widget,
 };
-use table_support::{key_press, make_app, sample_columns, TestModel, VIEWPORT};
+use table_support::{key_press, make_app, sample_columns, table_of, TestModel, VIEWPORT};
 
 const STOP_SIZE: Size = Size::new(80.0, 32.0);
 
@@ -161,8 +161,8 @@ fn stops_of_a_widget_whose_own_node_is_disabled_or_inaccessible_take_no_focus() 
 fn table_still_offers_its_header_and_body_stops() {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let model = TestModel::generated(5, calls, sorts);
-    let (mut app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
-    let body = tbl.borrow().id();
+    let mut app = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+    let body = table_of(&app).id();
     tab(&mut app);
     let header = app.focus().expect("the header stop takes focus first");
     assert_ne!(header, body);

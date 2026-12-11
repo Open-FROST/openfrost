@@ -65,7 +65,7 @@ impl Widget for EscHandler {
         ) {
             self.log.borrow_mut().push(self.tag);
             if self.consume {
-                cx.announce(Announcement::polite(format!("Closed {}", self.tag)));
+                cx.announce(self, Announcement::polite(format!("Closed {}", self.tag)));
                 return Handled::Yes;
             }
         }
@@ -161,7 +161,7 @@ impl Widget for CompositeList {
             return Handled::No;
         };
         if self.handle_nav(key) || self.handle_mutate(key) {
-            cx.request_redraw();
+            cx.request_redraw(self);
             return Handled::Yes;
         }
         Handled::No

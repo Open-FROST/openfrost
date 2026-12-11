@@ -89,7 +89,7 @@ impl Widget for Part {
         if !self.leaks {
             return Handled::No;
         }
-        cx.set_clipboard(SECRET.into());
+        cx.set_clipboard(self, SECRET.into());
         Handled::Yes
     }
     fn focus_stops(&self) -> Vec<NodeId> {

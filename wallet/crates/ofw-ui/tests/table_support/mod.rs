@@ -5,6 +5,7 @@
 pub mod a11y;
 pub mod counting;
 
+use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -35,39 +36,31 @@ pub const SHIFT_MODS: Mods = Mods {
     ..Mods::NONE
 };
 
-pub struct SharedTable(pub Rc<RefCell<Table>>);
+pub fn find_table(widget: &dyn Widget) -> Option<&Table> {
+    if let Some(table) = (widget as &dyn Any).downcast_ref::<Table>() {
+        return Some(table);
+    }
+    widget.children().into_iter().find_map(find_table)
+}
 
-impl Widget for SharedTable {
-    fn id(&self) -> NodeId {
-        self.0.borrow().id()
+pub fn find_table_mut(widget: &mut dyn Widget) -> Option<&mut Table> {
+    if (widget as &dyn Any).is::<Table>() {
+        return (widget as &mut dyn Any).downcast_mut::<Table>();
     }
-    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        self.0.borrow_mut().layout(cx, max)
-    }
-    fn paint(&self, cx: &mut PaintCx) {
-        self.0.borrow().paint(cx);
-    }
-    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        self.0.borrow_mut().event(cx, ev)
-    }
-    fn focusable(&self) -> bool {
-        self.0.borrow().focusable()
-    }
-    fn focus_stops(&self) -> Vec<NodeId> {
-        self.0.borrow().focus_stops()
-    }
-    fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
-        self.0.borrow().build_a11y(builder)
-    }
-    fn perform_a11y(&mut self, id: NodeId, action: A11yAction, v: Option<A11yValue>) -> A11yResult {
-        self.0.borrow_mut().perform_a11y(id, action, v)
-    }
-    fn children(&self) -> Vec<&dyn Widget> {
-        Vec::new()
-    }
-    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
-        Vec::new()
-    }
+    widget.children_mut().into_iter().find_map(find_table_mut)
+}
+
+pub fn table_of(app: &App) -> &Table {
+    find_table(app.root()).expect("test tree holds a Table")
+}
+
+pub fn with_table<R>(app: &mut App, f: impl FnOnce(&mut Table) -> R) -> R {
+    let mut out = None;
+    let _ = app.update_root(|root, _| {
+        let table = find_table_mut(root).expect("test tree holds a Table");
+        out = Some(f(table));
+    });
+    out.expect("update_root ran")
 }
 
 pub struct TestModel {
@@ -162,11 +155,10 @@ pub fn sample_columns() -> Vec<Column> {
     ]
 }
 
-pub fn make_app(table: Table, size: Size, scale: f32) -> (App, Rc<RefCell<Table>>) {
-    let handle = Rc::new(RefCell::new(table));
-    let mut app = App::new(Box::new(SharedTable(handle.clone())), Theme::light());
+pub fn make_app(table: Table, size: Size, scale: f32) -> App {
+    let mut app = App::new(Box::new(table), Theme::light());
     app.resize(size, scale);
-    (app, handle)
+    app
 }
 
 pub fn mouse_down(at: Point, button: MouseButton, mods: Mods) -> Event {
@@ -212,8 +204,8 @@ pub fn focus_table_body(app: &mut App) {
     app.handle(key_press(Key::Tab, Mods::NONE));
 }
 
-pub fn header_pixels(app: &mut App, tbl: &Rc<RefCell<Table>>) -> Vec<u32> {
-    let h = tbl.borrow().header_height() as u32;
+pub fn header_pixels(app: &mut App) -> Vec<u32> {
+    let h = table_of(app).header_height() as u32;
     let c = app.render();
     let mut out = Vec::new();
     for y in 0..h.min(c.height()) {
@@ -225,9 +217,12 @@ pub fn header_pixels(app: &mut App, tbl: &Rc<RefCell<Table>>) -> Vec<u32> {
 }
 
 pub fn assert_hostile_cell_isolated(hostile: &str, scale: f32) {
-    let (mut short_app, tbl) = build_label_app("Coffee", scale);
-    let (mut hostile_app, _) = build_label_app(hostile, scale);
-    let (header_h, row_h) = (tbl.borrow().header_height(), tbl.borrow().row_height());
+    let mut short_app = build_label_app("Coffee", scale);
+    let mut hostile_app = build_label_app(hostile, scale);
+    let (header_h, row_h) = {
+        let tbl = table_of(&short_app);
+        (tbl.header_height(), tbl.row_height())
+    };
     let cell_dev = Rect::new(DATE_WIDTH, header_h, LABEL_WIDTH, row_h).to_device(scale);
     let short_px = short_app.render();
     let hostile_px = hostile_app.render();
@@ -252,7 +247,7 @@ pub fn assert_hostile_cell_isolated(hostile: &str, scale: f32) {
     assert!(changed_inside > 0);
 }
 
-fn build_label_app(label: &str, scale: f32) -> (App, Rc<RefCell<Table>>) {
+fn build_label_app(label: &str, scale: f32) -> App {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let mut model = TestModel::generated(6, calls, sorts);
     model.set_cell(0, 1, label.to_string());
@@ -263,7 +258,7 @@ fn build_label_app(label: &str, scale: f32) -> (App, Rc<RefCell<Table>>) {
 pub fn build_action_app(
     activated: Rc<RefCell<Vec<usize>>>,
     menus: Rc<RefCell<Vec<(usize, Point)>>>,
-) -> (App, Rc<RefCell<Table>>) {
+) -> App {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let table = Table::new(
         sample_columns(),
@@ -271,11 +266,10 @@ pub fn build_action_app(
     )
     .on_activate(move |row| activated.borrow_mut().push(row))
     .on_context_menu(move |row, pt| menus.borrow_mut().push((row, pt)));
-    let handle = Rc::new(RefCell::new(table));
     let root = FlexColumn::new()
         .padding(Padding::all(10.0))
-        .push_flex(1.0, SharedTable(handle.clone()));
+        .push_flex(1.0, table);
     let mut app = App::new(Box::new(root), Theme::light());
     app.resize(Size::new(380.0, 200.0), 1.0);
-    (app, handle)
+    app
 }

@@ -9,7 +9,7 @@ use ofw_ui::{
     Mods, NodeId, PaintCx, Point, Rect, Size, Theme, Widget,
 };
 use table_support::{
-    focus_table_body, key_press, make_app, sample_columns, SharedTable, TestModel, VIEWPORT,
+    focus_table_body, key_press, make_app, sample_columns, table_of, TestModel, VIEWPORT,
 };
 
 struct MaxRowsModel;
@@ -94,17 +94,17 @@ impl Widget for ScrollParent {
 #[test]
 fn page_down_and_down_at_usize_max_last_row_saturate_without_overflow() {
     let table = Table::new(sample_columns(), Box::new(MaxRowsModel));
-    let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
+    let mut app = make_app(table, VIEWPORT, 1.0);
 
     focus_table_body(&mut app);
     app.handle(key_press(Key::End, Mods::NONE));
-    assert_eq!(tbl.borrow().selected(), vec![usize::MAX - 1]);
+    assert_eq!(table_of(&app).selected(), vec![usize::MAX - 1]);
 
     app.handle(key_press(Key::PageDown, Mods::NONE));
-    assert_eq!(tbl.borrow().selected(), vec![usize::MAX - 1]);
+    assert_eq!(table_of(&app).selected(), vec![usize::MAX - 1]);
 
     app.handle(key_press(Key::Down, Mods::NONE));
-    assert_eq!(tbl.borrow().selected(), vec![usize::MAX - 1]);
+    assert_eq!(table_of(&app).selected(), vec![usize::MAX - 1]);
 }
 
 #[test]
@@ -114,13 +114,12 @@ fn scroll_returns_unhandled_when_offset_cannot_move() {
         sample_columns(),
         Box::new(TestModel::generated(20, calls, sorts)),
     );
-    let tbl = Rc::new(RefCell::new(table));
     let unhandled_dy = Rc::new(RefCell::new(Vec::new()));
     let parent = ScrollParent {
         id: NodeId::next(),
         size: Size::ZERO,
         unhandled_dy: unhandled_dy.clone(),
-        child: Box::new(SharedTable(tbl.clone())),
+        child: Box::new(table),
     };
     let mut app = App::new(Box::new(parent), Theme::light());
     app.resize(VIEWPORT, 1.0);
@@ -137,7 +136,7 @@ fn scroll_returns_unhandled_when_offset_cannot_move() {
 
     // Scrolling downward consumes the event when the table scrolls.
     app.handle(scroll(20.0));
-    assert_eq!(tbl.borrow().scroll_offset(), 20.0);
+    assert_eq!(table_of(&app).scroll_offset(), 20.0);
     assert_eq!(*unhandled_dy.borrow(), vec![-20.0]);
 
     // Reach the bottom, then scroll downward again so the parent scroller receives the event.

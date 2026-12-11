@@ -157,7 +157,7 @@ impl Widget for Plain {
         if !self.leaks {
             return Handled::No;
         }
-        cx.set_clipboard(SECRET.into());
+        cx.set_clipboard(self, SECRET.into());
         Handled::Yes
     }
     fn focusable(&self) -> bool {
@@ -199,7 +199,7 @@ impl Widget for Field {
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, _ev: &Event) -> Handled {
         self.events.set(self.events.get() + 1);
-        cx.set_clipboard(SECRET.into());
+        cx.set_clipboard(self, SECRET.into());
         Handled::Yes
     }
     fn focus_stops(&self) -> Vec<NodeId> {
@@ -246,7 +246,7 @@ impl Widget for Echo {
             return Handled::No;
         };
         self.escapes.set(self.escapes.get() + 1);
-        cx.set_clipboard(SECRET.into());
+        cx.set_clipboard(self, SECRET.into());
         Handled::Yes
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {

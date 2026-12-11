@@ -12,7 +12,7 @@ use ofw_ui::{
     Widget,
 };
 use table_support::{
-    focus_table_body, key_press, make_app, sample_columns, SharedTable, TestModel, VIEWPORT,
+    focus_table_body, key_press, make_app, sample_columns, table_of, TestModel, VIEWPORT,
 };
 
 const NAVY: u32 = 0xFF10_2F3B;
@@ -63,8 +63,8 @@ impl Widget for FixedSlot {
 fn focused_body_with_offscreen_active_row_paints_body_focus_mark() {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let model = TestModel::generated(20, calls, sorts);
-    let (mut app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
-    let (hh, rh) = (tbl.borrow().header_height(), tbl.borrow().row_height());
+    let mut app = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+    let (hh, rh) = (table_of(&app).header_height(), table_of(&app).row_height());
 
     // Wheel active row 0 completely out of view, then Tab into the body.
     app.handle(Event::Scroll {
@@ -85,19 +85,19 @@ fn focused_body_with_offscreen_active_row_paints_body_focus_mark() {
 fn focus_stops_omit_body_when_zero_height_and_both_when_empty() {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let model = TestModel::generated(5, calls, sorts);
-    let tbl = Rc::new(RefCell::new(Table::new(sample_columns(), Box::new(model))));
+    let tbl = Table::new(sample_columns(), Box::new(model));
     let slot = Rc::new(Cell::new(Size::new(360.0, 20.0)));
     let root = FixedSlot {
         id: NodeId::next(),
         slot: slot.clone(),
-        child: Box::new(SharedTable(tbl.clone())),
+        child: Box::new(tbl),
     };
     let mut app = App::new(Box::new(root), Theme::light());
     app.resize(VIEWPORT, 1.0);
 
-    let tbl_id = tbl.borrow().id();
-    assert_eq!(tbl.borrow().focus_stops().len(), 1);
-    assert!(!tbl.borrow().focus_stops().contains(&tbl_id));
+    let tbl_id = table_of(&app).id();
+    assert_eq!(table_of(&app).focus_stops().len(), 1);
+    assert!(!table_of(&app).focus_stops().contains(&tbl_id));
     app.handle(key_press(Key::Tab, Mods::NONE));
     let hdr_focus = app.focus().expect("header stays focusable");
     assert_ne!(hdr_focus, tbl_id);
@@ -106,7 +106,7 @@ fn focus_stops_omit_body_when_zero_height_and_both_when_empty() {
 
     slot.set(Size::ZERO);
     let _ = app.update_root(|_, _| ());
-    assert!(tbl.borrow().focus_stops().is_empty());
+    assert!(table_of(&app).focus_stops().is_empty());
     assert_eq!(app.focus(), None);
 }
 
@@ -140,7 +140,7 @@ fn off_right_active_header_paints_right_edge_focus_mark() {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let model = TestModel::generated(3, calls, sorts);
     let table = Table::new(sample_columns(), Box::new(model));
-    let (mut app, _) = make_app(table, Size::new(24.0, 180.0), 1.0);
+    let mut app = make_app(table, Size::new(24.0, 180.0), 1.0);
 
     app.handle(key_press(Key::Tab, Mods::NONE));
     app.handle(key_press(Key::Right, Mods::NONE));

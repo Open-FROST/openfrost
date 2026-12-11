@@ -64,14 +64,14 @@ impl Widget for Twin {
     }
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         self.heard.set(self.heard.get() + 1);
-        cx.set_clipboard(SECRET.into());
+        cx.set_clipboard(self, SECRET.into());
         let said = match ev {
             Event::Key {
                 key: Key::Char(c), ..
             } => c.to_string(),
             _ => "an event".into(),
         };
-        cx.announce(Announcement::polite(said));
+        cx.announce(self, Announcement::polite(said));
         Handled::Yes
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {

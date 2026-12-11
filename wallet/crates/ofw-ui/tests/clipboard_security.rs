@@ -31,12 +31,12 @@ impl ClipField {
                 let spec = MenuSpec {
                     items: vec![MenuEntry::Separator],
                 };
-                cx.show_menu(spec, at);
-                cx.set_clipboard(SECRET.into());
+                cx.show_menu(self, spec, at);
+                cx.set_clipboard(self, SECRET.into());
                 Handled::Yes
             }
             (Mode::ClickCopy, MouseButton::Left) if local.contains(at) => {
-                cx.set_clipboard(SECRET.into());
+                cx.set_clipboard(self, SECRET.into());
                 Handled::Yes
             }
             _ => Handled::No,
@@ -60,8 +60,8 @@ impl Widget for ClipField {
                 ..
             } => {
                 if let Mode::CopyAndFocus(next) = self.mode {
-                    cx.set_clipboard(SECRET.into());
-                    cx.request_focus(next);
+                    cx.set_clipboard(self, SECRET.into());
+                    cx.request_focus(self, next);
                     return Handled::Yes;
                 }
                 Handled::No

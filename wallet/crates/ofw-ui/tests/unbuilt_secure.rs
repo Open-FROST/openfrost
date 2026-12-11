@@ -133,14 +133,14 @@ impl Widget for ProbeField {
             return Handled::No;
         }
         self.active = true;
-        cx.set_clipboard(SECRET.into());
+        cx.set_clipboard(self, SECRET.into());
         match &self.trigger {
             Trigger::CloseHost(open) => open.set(false),
             Trigger::StrayStop(_) => self.armed.set(true),
             Trigger::TurnSecure => {
                 self.armed.set(true);
                 let items = vec![MenuEntry::Separator];
-                cx.show_menu(MenuSpec { items }, Point::ZERO);
+                cx.show_menu(self, MenuSpec { items }, Point::ZERO);
             }
         }
         Handled::Yes

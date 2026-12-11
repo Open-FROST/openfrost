@@ -6,8 +6,8 @@ use std::rc::Rc;
 use ofw_ui::widgets::table::{Table, TableModel};
 use ofw_ui::{A11yAction, A11yResult, Key, Mods};
 use table_support::{
-    focus_table_body, key_press, make_app, move_pointer, row_node_at, sample_columns, SHIFT_MODS,
-    VIEWPORT,
+    focus_table_body, key_press, make_app, move_pointer, row_node_at, sample_columns, table_of,
+    SHIFT_MODS, VIEWPORT,
 };
 
 type Record = (u64, [String; 3]);
@@ -109,35 +109,35 @@ fn selection_and_active_follow_record_across_remove_and_insert() {
     let act_cb = activated.clone();
     let table = Table::new(sample_columns(), Box::new(LiveModel::new(data.clone())))
         .on_activate(move |row| act_cb.borrow_mut().push(row));
-    let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
+    let mut app = make_app(table, VIEWPORT, 1.0);
 
     focus_table_body(&mut app);
     app.handle(key_press(Key::Home, Mods::NONE));
     app.handle(key_press(Key::Down, Mods::NONE));
-    assert_eq!(tbl.borrow().selected(), vec![1]);
-    assert_eq!(tbl.borrow().selected_keys(), vec![20]);
-    assert_eq!(tbl.borrow().model().row_for_key(20), Some(1));
+    assert_eq!(table_of(&app).selected(), vec![1]);
+    assert_eq!(table_of(&app).selected_keys(), vec![20]);
+    assert_eq!(table_of(&app).model().row_for_key(20), Some(1));
 
     // Remove A above B without running layout first.
     data.remove(0);
-    assert_eq!(tbl.borrow().selected(), vec![0]);
-    assert_eq!(tbl.borrow().selected_keys(), vec![20]);
+    assert_eq!(table_of(&app).selected(), vec![0]);
+    assert_eq!(table_of(&app).selected_keys(), vec![20]);
     app.handle(key_press(Key::Enter, Mods::NONE));
     assert_eq!(*activated.borrow(), vec![0]);
     assert_eq!(data.records.borrow()[0].0, 20);
 
     // Insert X above B without running layout first.
     data.insert(0, make_record(5, "X"));
-    assert_eq!(tbl.borrow().selected(), vec![1]);
-    assert_eq!(tbl.borrow().selected_keys(), vec![20]);
+    assert_eq!(table_of(&app).selected(), vec![1]);
+    assert_eq!(table_of(&app).selected_keys(), vec![20]);
     app.handle(key_press(Key::Enter, Mods::NONE));
     assert_eq!(*activated.borrow(), vec![0, 1]);
     assert_eq!(data.records.borrow()[1].0, 20);
 
     // Remove B itself.
     data.remove(1);
-    assert!(tbl.borrow().selected().is_empty());
-    assert!(tbl.borrow().selected_keys().is_empty());
+    assert!(table_of(&app).selected().is_empty());
+    assert!(table_of(&app).selected_keys().is_empty());
     app.handle(key_press(Key::Enter, Mods::NONE));
     let last_row = *activated.borrow().last().unwrap();
     assert!(last_row < data.records.borrow().len());
@@ -152,18 +152,18 @@ fn removed_key_is_pruned_at_next_event_so_reinsert_stays_unselected() {
         make_record(30, "C"),
     ]);
     let table = Table::new(sample_columns(), Box::new(LiveModel::new(data.clone())));
-    let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
+    let mut app = make_app(table, VIEWPORT, 1.0);
     focus_table_body(&mut app);
     app.handle(key_press(Key::Home, Mods::NONE));
     app.handle(key_press(Key::Down, Mods::NONE));
-    assert_eq!(tbl.borrow().selected_keys(), vec![20]);
+    assert_eq!(table_of(&app).selected_keys(), vec![20]);
 
     // Remove B, send an event without layout, then reinsert B.
     let removed = data.remove(1);
     move_pointer(&mut app, 40.0, 80.0);
     data.insert(1, removed);
-    assert!(tbl.borrow().selected().is_empty());
-    assert!(tbl.borrow().selected_keys().is_empty());
+    assert!(table_of(&app).selected().is_empty());
+    assert!(table_of(&app).selected_keys().is_empty());
 }
 
 #[test]
@@ -179,15 +179,15 @@ fn shrinking_model_before_layout_clamps_up_shift_up_and_page_up() {
             .collect();
         let data = LiveData::new(initial);
         let table = Table::new(sample_columns(), Box::new(LiveModel::new(data.clone())));
-        let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
+        let mut app = make_app(table, VIEWPORT, 1.0);
 
         focus_table_body(&mut app);
         app.handle(key_press(Key::End, Mods::NONE));
-        assert_eq!(tbl.borrow().selected(), vec![19]);
+        assert_eq!(table_of(&app).selected(), vec![19]);
 
         data.truncate(5);
         app.handle(key_press(key, mods));
-        let sel = tbl.borrow().selected();
+        let sel = table_of(&app).selected();
         assert!(!sel.is_empty(), "key {key:?} with {mods:?}");
         assert!(
             sel.iter().all(|&r| r < 5),
@@ -208,7 +208,7 @@ fn duplicate_row_keys_emit_one_node_and_validate() {
     let act_cb = activated.clone();
     let table = Table::new(sample_columns(), Box::new(LiveModel::new(data)))
         .on_activate(move |row| act_cb.borrow_mut().push(row));
-    let (mut app, _) = make_app(table, VIEWPORT, 1.0);
+    let mut app = make_app(table, VIEWPORT, 1.0);
 
     let snap = app.a11y_snapshot();
     snap.validate()

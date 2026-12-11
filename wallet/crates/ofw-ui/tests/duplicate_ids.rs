@@ -67,11 +67,14 @@ impl Widget for Echoing {
             return Handled::No;
         };
         self.text.push_str(typed);
-        cx.emit_a11y(A11yEvent::TextChanged {
-            id: self.echo,
-            range: (0, 0),
-            inserted: typed.clone(),
-        });
+        cx.emit_a11y(
+            self,
+            A11yEvent::TextChanged {
+                id: self.echo,
+                range: (0, 0),
+                inserted: typed.clone(),
+            },
+        );
         Handled::Yes
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {

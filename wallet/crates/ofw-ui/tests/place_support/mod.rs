@@ -164,10 +164,10 @@ impl Widget for Ear {
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         let own = self.node.unwrap_or(self.id);
-        self.focused.set(cx.is_focused(own));
-        self.captured.set(cx.has_pointer_capture(own));
+        self.focused.set(cx.is_focused(self, own));
+        self.captured.set(cx.has_pointer_capture(self, own));
         if matches!(ev, Event::MouseDown { .. }) && self.node.is_some() {
-            cx.capture_pointer(own);
+            cx.capture_pointer(self, own);
         }
         self.heard.borrow_mut().push(ev.clone());
         Handled::Yes

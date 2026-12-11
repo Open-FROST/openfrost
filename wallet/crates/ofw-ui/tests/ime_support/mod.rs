@@ -110,7 +110,7 @@ impl Widget for Composer {
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         self.heard.borrow_mut().push(ev.clone());
-        cx.set_clipboard("copied".into());
+        cx.set_clipboard(self, "copied".into());
         Handled::Yes
     }
     fn focusable(&self) -> bool {

@@ -62,7 +62,7 @@ impl Widget for RebuildingHost {
         ) {
             let btn_id = cx.id_for_key(A11yKey::widget(KEY));
             self.child = Box::new(button(btn_id, &self.presses));
-            cx.request_layout();
+            cx.request_layout(self);
             return Handled::Yes;
         }
         Handled::No

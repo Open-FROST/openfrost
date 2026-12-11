@@ -152,11 +152,11 @@ impl Widget for Grabber {
             Event::MouseDown {
                 button: MouseButton::Left,
                 ..
-            } => cx.capture_pointer(self.id),
+            } => cx.capture_pointer(self, self.id),
             Event::MouseDown {
                 button: MouseButton::Right,
                 ..
-            } => cx.release_pointer(),
+            } => cx.release_pointer(self),
             Event::MouseMove { .. } => *self.moves.borrow_mut() += 1,
             _ => return Handled::No,
         }
@@ -219,7 +219,7 @@ impl Widget for Dragger {
             Event::MouseMove { at, .. } => {
                 self.points.borrow_mut().push(at);
                 if std::mem::take(&mut self.pressed) {
-                    cx.capture_pointer(self.id);
+                    cx.capture_pointer(self, self.id);
                 }
             }
             Event::MouseUp { at, .. } => self.points.borrow_mut().push(at),

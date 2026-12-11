@@ -12,9 +12,7 @@ use ofw_ui::{
     Event, EventCx, Handled, LayoutCx, Mods, MouseButton, NodeId, PaintCx, Point, Role, Size,
     States, Theme, Widget,
 };
-use table_support::{
-    mouse_down, mouse_up, move_pointer, sample_columns, SharedTable, TestModel, DATE_WIDTH,
-};
+use table_support::{mouse_down, mouse_up, move_pointer, sample_columns, TestModel, DATE_WIDTH};
 
 const PART_SIZE: Size = Size::new(360.0, 40.0);
 
@@ -75,9 +73,9 @@ impl Widget for Shaper {
     }
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         if matches!(ev, Event::MouseDown { .. }) {
-            cx.capture_pointer(self.id);
+            cx.capture_pointer(self, self.id);
         }
-        cx.set_cursor(Cursor::ResizeCol);
+        cx.set_cursor(self, Cursor::ResizeCol);
         Handled::Yes
     }
     fn build_a11y(&self, _b: &mut A11yBuilder) -> Option<NodeId> {
@@ -99,13 +97,13 @@ fn cursors(effects: &[AppEffect]) -> Vec<Cursor> {
 fn resize_drag_whose_capture_drops_mid_move_ends_at_the_default_cursor() {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let model = TestModel::generated(5, calls, sorts);
-    let tbl = Rc::new(RefCell::new(Table::new(sample_columns(), Box::new(model))));
+    let tbl = Table::new(sample_columns(), Box::new(model));
     let armed = Rc::new(Cell::new(false));
     let thief = Thief {
         id: NodeId::next(),
         armed: armed.clone(),
     };
-    let root = Column::new().push_flex(1.0, SharedTable(tbl)).push(thief);
+    let root = Column::new().push_flex(1.0, tbl).push(thief);
     let mut app = App::new(Box::new(root), Theme::light());
     app.resize(Size::new(360.0, 220.0), 1.0);
     let edge = Point::new(DATE_WIDTH, 12.0);

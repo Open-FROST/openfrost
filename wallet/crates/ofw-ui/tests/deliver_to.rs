@@ -52,7 +52,7 @@ impl Widget for TargetSpy {
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         self.seen.borrow_mut().push((self.label, ev.clone()));
-        cx.request_redraw();
+        cx.request_redraw(self);
         if self.accept {
             Handled::Yes
         } else {

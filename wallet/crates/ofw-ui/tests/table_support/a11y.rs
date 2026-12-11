@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ofw_ui::widgets::table::Table;
+use super::table_of;
 use ofw_ui::{
     A11yAction, A11yEvent, A11yNode, A11yResult, A11ySnapshot, A11yValue, App, NodeId, Point, Role,
     SetInfo, SortDirection, States, TableInfo,
@@ -112,9 +112,9 @@ pub fn release_pending_destroyed(app: &mut App) {
     app.release_destroyed_a11y(&ids);
 }
 
-pub fn assert_sort_and_selection_a11y(app: &mut App, tbl: &Rc<RefCell<Table>>) {
+pub fn assert_sort_and_selection_a11y(app: &mut App) {
     let hdr0 = header_nodes(&app.a11y_snapshot())[0].id;
-    let row0_key = tbl.borrow().model().row_key(0);
+    let row0_key = table_of(app).model().row_key(0);
     let row0_id = row_node_at(&app.a11y_snapshot(), 0).id;
 
     let (sel_res, _) = app.perform_a11y(row0_id, A11yAction::Select, None);
@@ -123,14 +123,14 @@ pub fn assert_sort_and_selection_a11y(app: &mut App, tbl: &Rc<RefCell<Table>>) {
 
     let (asc_res, _) = app.perform_a11y(hdr0, A11yAction::Press, None);
     assert_eq!(asc_res, A11yResult::Handled);
-    assert_post_sort_identity(app, tbl, hdr0, row0_key, row0_id);
+    assert_post_sort_identity(app, hdr0, row0_key, row0_id);
 
     let (desc_res, _) = app.perform_a11y(hdr0, A11yAction::Press, None);
     assert_eq!(desc_res, A11yResult::Handled);
     let s_desc = app.a11y_snapshot();
     assert_header_sort_states(
         &s_desc,
-        tbl.borrow().model().rows(),
+        table_of(app).model().rows(),
         3,
         Some((0, SortDirection::Descending)),
     );
@@ -140,18 +140,13 @@ fn has_selected_state(snap: &A11ySnapshot, id: NodeId) -> bool {
     snap.node(id).unwrap().states.contains(States::SELECTED)
 }
 
-fn assert_post_sort_identity(
-    app: &App,
-    tbl: &Rc<RefCell<Table>>,
-    hdr0: NodeId,
-    row0_key: u64,
-    row0_id: NodeId,
-) {
+fn assert_post_sort_identity(app: &App, hdr0: NodeId, row0_key: u64, row0_id: NodeId) {
     let snap = app.a11y_snapshot();
+    let tbl = table_of(app);
     snap.validate().expect("valid after ascending sort");
     assert_header_sort_states(
         &snap,
-        tbl.borrow().model().rows(),
+        tbl.model().rows(),
         3,
         Some((0, SortDirection::Ascending)),
     );
@@ -159,8 +154,8 @@ fn assert_post_sort_identity(
         snap.node(hdr0).unwrap().table_info.unwrap().sort,
         Some(SortDirection::Ascending)
     );
-    let moved_idx = (0..tbl.borrow().model().rows())
-        .find(|&r| tbl.borrow().model().row_key(r) == row0_key)
+    let moved_idx = (0..tbl.model().rows())
+        .find(|&r| tbl.model().row_key(r) == row0_key)
         .unwrap();
     assert_eq!(row_node_at(&snap, moved_idx).id, row0_id);
     assert!(snap

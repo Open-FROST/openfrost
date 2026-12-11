@@ -59,7 +59,7 @@ impl Widget for Opener {
         );
         if menu_key || matches!(ev, Event::MouseDown { .. }) {
             let items = vec![MenuEntry::Separator];
-            cx.show_menu(MenuSpec { items }, Point::ZERO);
+            cx.show_menu(self, MenuSpec { items }, Point::ZERO);
         }
         Handled::Yes
     }

@@ -13,7 +13,7 @@ use ofw_ui::{
     A11yAction, A11yBuilder, A11yResult, A11yValue, App, AppEffect, Column, Cursor, Event, EventCx,
     Handled, Key, LayoutCx, Mods, NodeId, PaintCx, Size, Theme, Widget,
 };
-use table_support::{move_pointer, sample_columns, SharedTable, TestModel};
+use table_support::{move_pointer, sample_columns, TestModel};
 
 /// `PanicOnBuild` panics in `build_a11y` while `armed` is set, the way a buggy widget would.
 struct PanicOnBuild {
@@ -65,7 +65,7 @@ impl Widget for Hover {
         if !matches!(ev, Event::MouseMove { .. }) {
             return Handled::No;
         }
-        cx.set_cursor(self.shape.get());
+        cx.set_cursor(self, self.shape.get());
         Handled::Yes
     }
     fn build_a11y(&self, _b: &mut A11yBuilder) -> Option<NodeId> {
@@ -112,13 +112,13 @@ fn cursors(effects: &[AppEffect]) -> Vec<Cursor> {
 fn recovered_app() -> App {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let model = TestModel::generated(5, calls, sorts);
-    let tbl = Rc::new(RefCell::new(Table::new(sample_columns(), Box::new(model))));
+    let tbl = Table::new(sample_columns(), Box::new(model));
     let armed = Rc::new(Cell::new(false));
     let sibling = PanicOnBuild {
         id: NodeId::next(),
         armed: armed.clone(),
     };
-    let root = Column::new().push_flex(1.0, SharedTable(tbl)).push(sibling);
+    let root = Column::new().push_flex(1.0, tbl).push(sibling);
     let mut app = App::new(Box::new(root), Theme::light());
     app.resize(Size::new(360.0, 220.0), 1.0);
 

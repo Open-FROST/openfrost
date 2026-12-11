@@ -77,7 +77,7 @@ fn try_tab_focus(
     }
     let order = cx.focus_order(snapshot);
     if focus.advance(&order, mods.shift) {
-        cx.request_redraw();
+        cx.request_redraw_internal();
         Some(Handled::Yes)
     } else {
         Some(Handled::No)

@@ -17,6 +17,9 @@ pub(super) struct ResizeDrag {
 
 impl Table {
     pub(super) fn handle_event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        if !cx.runs_for(self) {
+            return Handled::No;
+        }
         let _ = self.reconcile_model();
         if is_pointer_event(ev) {
             self.sync_drag_capture(cx);
@@ -77,11 +80,11 @@ impl Table {
     }
 
     fn sync_drag_capture(&mut self, cx: &mut EventCx) {
-        let holding = cx.has_pointer_capture(self.id);
+        let holding = cx.has_pointer_capture(self, self.id);
         if self.resize_drag.is_some() && !holding {
             self.resize_drag = None;
         } else if self.resize_drag.is_none() && holding {
-            cx.release_pointer();
+            cx.release_pointer(self);
         }
     }
 
@@ -90,12 +93,12 @@ impl Table {
             let delta = f64::from(at.x) - f64::from(drag.start_x);
             let candidate = f64::from(drag.start_width) + delta;
             let _ = self.set_column_width(drag.col, candidate);
-            cx.set_cursor(Cursor::ResizeCol);
-            cx.request_redraw();
+            cx.set_cursor(self, Cursor::ResizeCol);
+            cx.request_redraw(self);
             return Handled::Yes;
         }
         if let Some(cursor) = self.desired_header_cursor(at) {
-            cx.set_cursor(cursor);
+            cx.set_cursor(self, cursor);
         }
         Handled::No
     }
@@ -107,16 +110,16 @@ impl Table {
         }
         if at.y < self.header_height {
             let target = self.header_focus_target();
-            cx.request_focus(Some(target));
+            cx.request_focus(self, Some(target));
             return self.on_header_press(cx, at);
         }
         if self.active_status().is_some() {
             return Handled::No;
         }
-        cx.request_focus(Some(self.id));
+        cx.request_focus(self, Some(self.id));
         if let Some(row) = self.hit_body_row(at.y) {
             self.apply_row_click(row, mods);
-            cx.request_redraw();
+            cx.request_redraw(self);
         }
         Handled::Yes
     }
@@ -145,7 +148,7 @@ impl Table {
         if !bounds.contains(at) || at.y < self.header_height || self.active_status().is_some() {
             return Handled::No;
         }
-        cx.request_focus(Some(self.id));
+        cx.request_focus(self, Some(self.id));
         if let Some(row) = self.hit_body_row(at.y) {
             if !self.is_row_selected(row) {
                 self.select_only(row);
@@ -156,7 +159,7 @@ impl Table {
             if let Some(cb) = &mut self.on_context_menu {
                 cb(row, win_pt);
             }
-            cx.request_redraw();
+            cx.request_redraw(self);
         }
         Handled::Yes
     }
@@ -169,22 +172,22 @@ impl Table {
                 start_x: at.x,
                 start_width: self.columns[col].width,
             });
-            cx.capture_pointer(self.id);
-            cx.set_cursor(Cursor::ResizeCol);
+            cx.capture_pointer(self, self.id);
+            cx.set_cursor(self, Cursor::ResizeCol);
             return Handled::Yes;
         }
         if let Some(col) = self.hit_header_column(at.x) {
             self.active_header = col;
             let _ = self.toggle_sort(col);
-            cx.request_redraw();
+            cx.request_redraw(self);
         }
         Handled::Yes
     }
 
     fn on_left_up(&mut self, cx: &mut EventCx) -> Handled {
         if self.resize_drag.take().is_some() {
-            cx.release_pointer();
-            cx.request_redraw();
+            cx.release_pointer(self);
+            cx.request_redraw(self);
             return Handled::Yes;
         }
         Handled::No
@@ -203,7 +206,7 @@ impl Table {
             self.last_layout_sort = self.sort;
             self.last_layout_rev = self.model.revision();
             self.rev_active_in_view.set(None);
-            cx.request_redraw();
+            cx.request_redraw(self);
             return Handled::Yes;
         }
         Handled::No

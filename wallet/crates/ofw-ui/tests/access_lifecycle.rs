@@ -41,7 +41,7 @@ impl Widget for VirtualWindow {
                 ..
             } => {
                 self.offset = 10;
-                cx.request_redraw();
+                cx.request_redraw(self);
                 Handled::Yes
             }
             Event::Key {
@@ -50,7 +50,7 @@ impl Widget for VirtualWindow {
                 ..
             } => {
                 self.offset = 0;
-                cx.request_redraw();
+                cx.request_redraw(self);
                 Handled::Yes
             }
             _ => Handled::No,

@@ -102,10 +102,10 @@ impl FocusBox {
                 self.text.pop();
             }
             Key::Enter | Key::Space if !mods.any() => self.presses = self.presses.saturating_add(1),
-            Key::Char('c') if mods.cmd => cx.set_clipboard(self.display_text()),
+            Key::Char('c') if mods.cmd => cx.set_clipboard(self, self.display_text()),
             _ => return Handled::No,
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
 
@@ -114,20 +114,20 @@ impl FocusBox {
         if !hit {
             return Handled::No;
         }
-        cx.request_focus(Some(self.id));
+        cx.request_focus(self, Some(self.id));
         match button {
             MouseButton::Left => self.presses = self.presses.saturating_add(1),
-            MouseButton::Right => cx.show_menu(context_menu(), at),
+            MouseButton::Right => cx.show_menu(self, context_menu(), at),
             MouseButton::Middle => {}
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
 
     fn handle_text(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         match ev {
             Event::Text(text) | Event::Paste(text) => self.text.push_str(text),
-            Event::MenuCommand(CTX_COPY) => cx.set_clipboard(self.display_text()),
+            Event::MenuCommand(CTX_COPY) => cx.set_clipboard(self, self.display_text()),
             Event::MenuCommand(CTX_CLEAR) => self.text.clear(),
             Event::ImePreedit { text, .. } => self.preedit = text.clone(),
             Event::ImeCommit(text) => {
@@ -142,7 +142,7 @@ impl FocusBox {
             }
             _ => return Handled::No,
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
 }
@@ -190,11 +190,12 @@ impl Widget for FocusBox {
             Event::MouseDown { at, button, .. } => self.handle_mouse(cx, *at, *button),
             Event::MouseMove { at, .. } => {
                 let inside = Rect::new(0.0, 0.0, self.size.w, self.size.h).contains(*at);
-                cx.set_cursor(if inside {
+                let cursor = if inside {
                     Cursor::Text
                 } else {
                     Cursor::Default
-                });
+                };
+                cx.set_cursor(self, cursor);
                 Handled::No
             }
             Event::Key {

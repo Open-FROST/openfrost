@@ -64,8 +64,8 @@ impl Widget for Field {
     }
     fn event(&mut self, cx: &mut EventCx, _: &Event) -> Handled {
         self.heard.set(self.heard.get() + 1);
-        cx.set_clipboard("secret".into());
-        cx.announce(Announcement::polite("leaked"));
+        cx.set_clipboard(self, "secret".into());
+        cx.announce(self, Announcement::polite("leaked"));
         Handled::Yes
     }
     fn focusable(&self) -> bool {
@@ -150,7 +150,7 @@ impl Widget for Host {
                 let run = AssertUnwindSafe(|| cx.dispatch_child(rect, &mut self.wrapper, ev));
                 let _ = catch_unwind(run);
                 let items = vec![MenuEntry::Separator];
-                cx.show_menu(MenuSpec { items }, Point::ZERO);
+                cx.show_menu(self, MenuSpec { items }, Point::ZERO);
                 Handled::Yes
             }
         }

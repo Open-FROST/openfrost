@@ -105,15 +105,15 @@ impl Widget for FocusMover {
                 down: true,
                 ..
             } => {
-                cx.set_clipboard("hunter2".into());
+                cx.set_clipboard(self, "hunter2".into());
                 if let Some(next) = self.move_to {
-                    cx.request_focus(Some(next));
+                    cx.request_focus(self, Some(next));
                 }
                 Handled::Yes
             }
             Event::MenuCommand(1) => {
                 if let Some(next) = self.move_to {
-                    cx.request_focus(Some(next));
+                    cx.request_focus(self, Some(next));
                 }
                 Handled::Yes
             }

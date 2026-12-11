@@ -1,13 +1,13 @@
 mod table_support;
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
 
 use ofw_ui::widgets::table::{Table, TableModel};
 use ofw_ui::{A11yAction, A11yResult, A11ySnapshot, A11yValue, App, Event, Key, Mods, Point, Role};
 use table_support::{
     focus_table_body, key_press, make_app, move_pointer, row_node_at, sample_columns, table_node,
-    SHIFT_MODS, VIEWPORT,
+    table_of, SHIFT_MODS, VIEWPORT,
 };
 
 const FULL_CAP: usize = 64 * 1024;
@@ -56,11 +56,11 @@ impl TableModel for BigCellModel {
     fn sort(&mut self, _col: usize, _ascending: bool) {}
 }
 
-fn select_65_and_scroll_away(app: &mut App, tbl: &Rc<RefCell<Table>>) {
+fn select_65_and_scroll_away(app: &mut App) {
     focus_table_body(app);
     app.handle(key_press(Key::Home, Mods::NONE));
-    while tbl.borrow().selected().len() < 65 {
-        let key = if 65 - tbl.borrow().selected().len() >= 5 {
+    while table_of(app).selected().len() < 65 {
+        let key = if 65 - table_of(app).selected().len() >= 5 {
             Key::PageDown
         } else {
             Key::Down
@@ -92,20 +92,20 @@ fn total_cell_bytes(snap: &A11ySnapshot) -> usize {
         .sum()
 }
 
-fn build_budget_app() -> (App, Rc<RefCell<Table>>, BigCellState) {
+fn build_budget_app() -> (App, BigCellState) {
     let state = BigCellState::new();
     let model = BigCellModel {
         rows: 200,
         state: state.clone(),
     };
-    let (mut app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
-    select_65_and_scroll_away(&mut app, &tbl);
-    (app, tbl, state)
+    let mut app = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+    select_65_and_scroll_away(&mut app);
+    (app, state)
 }
 
 #[test]
 fn visible_and_active_rows_carry_full_values_while_offscreen_proxies_cap_at_512() {
-    let (mut app, _, _) = build_budget_app();
+    let (mut app, _) = build_budget_app();
     // Wheel down so active row 150 is off-screen while rows near 190 are visible.
     app.handle(Event::Scroll {
         dx: 0.0,
@@ -128,7 +128,7 @@ fn visible_and_active_rows_carry_full_values_while_offscreen_proxies_cap_at_512(
 
 #[test]
 fn unchanged_publish_uses_cached_cell_values_until_revision_changes() {
-    let (mut app, _, state) = build_budget_app();
+    let (mut app, state) = build_budget_app();
     state.cell_calls.set(0);
     move_pointer(&mut app, 40.0, 80.0);
     assert_eq!(state.cell_calls.get(), 0);

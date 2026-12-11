@@ -62,7 +62,7 @@ impl Widget for DocBox {
             }
             _ => return Handled::No,
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
     fn focusable(&self) -> bool {

@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use ofw_ui::widgets::table::{Align, Column, Table};
 use ofw_ui::{A11yAction, A11yResult, Key, Mods, Role, SortDirection};
-use table_support::{key_press, make_app, row_node_at, table_node, TestModel, VIEWPORT};
+use table_support::{key_press, make_app, row_node_at, table_node, table_of, TestModel, VIEWPORT};
 
 const NAVY: u32 = 0xFF10_2F3B;
 const ALT_MODS: Mods = Mods {
@@ -46,7 +46,7 @@ fn tab_reaches_header_row_first_then_moves_to_body() {
         sortable_columns(),
         Box::new(TestModel::generated(5, calls, sorts)),
     );
-    let (mut app, _) = make_app(table, VIEWPORT, 1.0);
+    let mut app = make_app(table, VIEWPORT, 1.0);
     let tbl_id = table_node(&app.a11y_snapshot()).id;
 
     // First Tab lands on the header row, with header 0 as active_descendant.
@@ -82,7 +82,7 @@ fn header_arrows_enter_space_and_option_resize_columns() {
         sortable_columns(),
         Box::new(TestModel::generated(8, calls, sorts.clone())),
     );
-    let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
+    let mut app = make_app(table, VIEWPORT, 1.0);
 
     // Tab to header row, Right to column 1, Enter to sort ascending, Space for descending.
     app.handle(key_press(Key::Tab, Mods::NONE));
@@ -97,27 +97,27 @@ fn header_arrows_enter_space_and_option_resize_columns() {
 
     app.handle(key_press(Key::Enter, Mods::NONE));
     assert_eq!(
-        tbl.borrow().sort_state(),
+        table_of(&app).sort_state(),
         Some((1, SortDirection::Ascending))
     );
     app.handle(key_press(Key::Space, Mods::NONE));
     assert_eq!(
-        tbl.borrow().sort_state(),
+        table_of(&app).sort_state(),
         Some((1, SortDirection::Descending))
     );
     assert_eq!(*sorts.borrow(), vec![(1, true), (1, false)]);
 
     // Option+Right widens column 1 by 16 points, Option+Left narrows by 16 points.
     app.handle(key_press(Key::Right, ALT_MODS));
-    assert_eq!(tbl.borrow().column_widths()[1], 136.0);
+    assert_eq!(table_of(&app).column_widths()[1], 136.0);
     app.handle(key_press(Key::Left, ALT_MODS));
-    assert_eq!(tbl.borrow().column_widths()[1], 120.0);
+    assert_eq!(table_of(&app).column_widths()[1], 120.0);
 
     // Option+Right shrinks later columns toward their minimums and stops at the table edge.
     for _ in 0..30 {
         app.handle(key_press(Key::Right, ALT_MODS));
     }
-    assert_eq!(tbl.borrow().column_widths(), vec![100.0, 212.0, 48.0]);
+    assert_eq!(table_of(&app).column_widths(), vec![100.0, 212.0, 48.0]);
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn header_a11y_increment_and_decrement_resize_column() {
         sortable_columns(),
         Box::new(TestModel::generated(4, calls, sorts)),
     );
-    let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
+    let mut app = make_app(table, VIEWPORT, 1.0);
     let snap = app.a11y_snapshot();
     let hdr0 = snap
         .nodes
@@ -141,10 +141,10 @@ fn header_a11y_increment_and_decrement_resize_column() {
 
     let (inc, _) = app.perform_a11y(hdr0_id, A11yAction::Increment, None);
     assert_eq!(inc, A11yResult::Handled);
-    assert_eq!(tbl.borrow().column_widths()[0], 116.0);
+    assert_eq!(table_of(&app).column_widths()[0], 116.0);
 
     let (dec, _) = app.perform_a11y(hdr0_id, A11yAction::Decrement, None);
     assert_eq!(dec, A11yResult::Handled);
-    assert_eq!(tbl.borrow().column_widths()[0], 100.0);
+    assert_eq!(table_of(&app).column_widths()[0], 100.0);
     app.a11y_snapshot().validate().expect("valid after resize");
 }

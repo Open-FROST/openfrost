@@ -37,11 +37,11 @@ impl Widget for Pinger {
             return Handled::No;
         };
         match key {
-            Key::Enter => cx.emit_a11y(A11yEvent::StateChanged(self.id)),
+            Key::Enter => cx.emit_a11y(self, A11yEvent::StateChanged(self.id)),
             Key::Char('x') => {
-                cx.emit_a11y(A11yEvent::Destroyed(self.id));
-                cx.emit_a11y(A11yEvent::Created(self.id));
-                cx.emit_a11y(A11yEvent::FocusChanged(self.id));
+                cx.emit_a11y(self, A11yEvent::Destroyed(self.id));
+                cx.emit_a11y(self, A11yEvent::Created(self.id));
+                cx.emit_a11y(self, A11yEvent::FocusChanged(self.id));
             }
             _ => return Handled::No,
         }

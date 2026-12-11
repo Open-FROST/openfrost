@@ -1,6 +1,7 @@
 //! This module defines [`EventCx`] and the [`EventOutcome`] it hands back to [`crate::App`].
 
 use crate::access::{A11yEvent, A11yKey, Announcement, NodeId, NodeIdMap};
+use crate::access_builder::Kid;
 use crate::access_record::Records;
 use crate::app_a11y::BuildRecord;
 use crate::app_secure::TaggedEffect;
@@ -9,6 +10,7 @@ use crate::geometry::Point;
 use crate::pointer_capture::PointerCapture;
 use crate::render::Fonts;
 use crate::theme::Theme;
+use crate::widget::Widget;
 
 #[path = "event_cx_enter.rs"]
 mod enter;
@@ -91,11 +93,23 @@ impl<'a> EventCx<'a> {
         self.origin
     }
 
-    /// `is_focused` reports whether `id` holds keyboard focus. Any id of the focused node's key
-    /// counts, because it resolves to the node's live id. The focused node's keys must go to the
-    /// widget that asks, or to a widget below it, so a widget whose id names another widget's
-    /// node never holds that node's focus.
-    pub fn is_focused(&self, id: NodeId) -> bool {
+    /// `runs_for` reports whether the toolkit entered `caller` for the event running now. A
+    /// container that calls a child's `event` directly never enters the child, so this returns
+    /// false and every widget-scoped effect and query fails closed.
+    pub fn runs_for(&self, caller: &dyn Widget) -> bool {
+        self.entered
+            .last()
+            .and_then(|now| now.caller)
+            .is_some_and(|entered| entered == Kid::of(caller))
+    }
+
+    /// `is_focused` reports whether `id` holds keyboard focus for `caller`. Any id of the focused
+    /// node's key counts, because it resolves to the node's live id. The focused node's keys must
+    /// go to `caller`, or to a widget below `caller`, and `caller` must be the widget entered now.
+    pub fn is_focused(&self, caller: &dyn Widget, id: NodeId) -> bool {
+        if !self.runs_for(caller) {
+            return false;
+        }
         let Some(focused) = self.focused.filter(|&f| f == self.id_map.resolve_live(id)) else {
             return false;
         };
@@ -106,9 +120,12 @@ impl<'a> EventCx<'a> {
             .is_some_and(|(current, owner)| self.records().holds(current, owner))
     }
 
-    /// `has_pointer_capture` reports whether the widget that asks holds the pointer capture under
-    /// `id`. The ids match when they resolve to one live id.
-    pub fn has_pointer_capture(&self, id: NodeId) -> bool {
+    /// `has_pointer_capture` reports whether `caller` holds the pointer capture under `id`. The
+    /// ids match when they resolve to one live id, and `caller` must be the widget entered now.
+    pub fn has_pointer_capture(&self, caller: &dyn Widget, id: NodeId) -> bool {
+        if !self.runs_for(caller) {
+            return false;
+        }
         let live = |id: NodeId| self.id_map.resolve_live(id);
         let capture = match self.pointer_capture {
             Some(capture) => capture.filter(|c| c.live),
@@ -150,37 +167,56 @@ impl<'a> EventCx<'a> {
         });
     }
 
-    /// `request_redraw` queues an [`AppEffect::Redraw`] effect.
-    pub fn request_redraw(&mut self) {
+    /// `request_redraw_internal` queues [`AppEffect::Redraw`] for toolkit-driven focus moves.
+    pub(crate) fn request_redraw_internal(&mut self) {
         if !self.effects.iter().any(|t| t.effect == AppEffect::Redraw) {
             self.push_effect(AppEffect::Redraw);
         }
     }
 
-    /// `request_layout` marks the tree for relayout and queues a redraw.
-    pub fn request_layout(&mut self) {
-        self.needs_layout = true;
-        self.request_redraw();
+    /// `request_redraw` queues an [`AppEffect::Redraw`] effect for `caller`.
+    pub fn request_redraw(&mut self, caller: &dyn Widget) {
+        if self.runs_for(caller) {
+            self.request_redraw_internal();
+        }
     }
 
-    /// `set_cursor` queues an [`AppEffect::SetCursor`] effect.
-    pub fn set_cursor(&mut self, cursor: Cursor) {
-        self.push_effect(AppEffect::SetCursor(cursor));
+    /// `request_layout` marks the tree for relayout and queues a redraw for `caller`.
+    pub fn request_layout(&mut self, caller: &dyn Widget) {
+        if self.runs_for(caller) {
+            self.needs_layout = true;
+            self.request_redraw_internal();
+        }
     }
 
-    /// `set_clipboard` queues an [`AppEffect::Clipboard`] effect.
-    pub fn set_clipboard(&mut self, text: String) {
-        self.push_effect(AppEffect::Clipboard(text));
+    /// `set_cursor` queues an [`AppEffect::SetCursor`] effect for `caller`.
+    pub fn set_cursor(&mut self, caller: &dyn Widget, cursor: Cursor) {
+        if self.runs_for(caller) {
+            self.push_effect(AppEffect::SetCursor(cursor));
+        }
     }
 
-    /// `announce` queues a spoken announcement effect and matching accessibility event.
-    pub fn announce(&mut self, announcement: Announcement) {
+    /// `set_clipboard` queues an [`AppEffect::Clipboard`] effect for `caller`.
+    pub fn set_clipboard(&mut self, caller: &dyn Widget, text: String) {
+        if self.runs_for(caller) {
+            self.push_effect(AppEffect::Clipboard(text));
+        }
+    }
+
+    /// `announce` queues a spoken announcement and matching accessibility event for `caller`.
+    pub fn announce(&mut self, caller: &dyn Widget, announcement: Announcement) {
+        if !self.runs_for(caller) {
+            return;
+        }
         self.push_effect(AppEffect::Announce(announcement.clone()));
         self.a11y_events.push(A11yEvent::Announcement(announcement));
     }
 
-    /// `show_menu` opens a context menu at `local_at`, translated into window points.
-    pub fn show_menu(&mut self, spec: MenuSpec, local_at: Point) {
+    /// `show_menu` opens a context menu for `caller` at `local_at`, translated into window points.
+    pub fn show_menu(&mut self, caller: &dyn Widget, spec: MenuSpec, local_at: Point) {
+        if !self.runs_for(caller) {
+            return;
+        }
         let at = local_at.offset(self.origin.x, self.origin.y);
         self.push_effect(AppEffect::ShowMenu {
             opener: self.runs_now(),
@@ -189,14 +225,19 @@ impl<'a> EventCx<'a> {
         });
     }
 
-    /// `request_focus` asks [`crate::App`] to move keyboard focus to `target`.
-    pub fn request_focus(&mut self, target: Option<NodeId>) {
-        self.focus_request = Some(target);
+    /// `request_focus` asks [`crate::App`] to move keyboard focus to `target` for `caller`.
+    pub fn request_focus(&mut self, caller: &dyn Widget, target: Option<NodeId>) {
+        if self.runs_for(caller) {
+            self.focus_request = Some(target);
+        }
     }
 
-    /// `capture_pointer` routes pointer moves and releases to the widget that calls it, until
-    /// released. That widget then holds the capture under `target`.
-    pub fn capture_pointer(&mut self, target: NodeId) {
+    /// `capture_pointer` routes pointer moves and releases to `caller` under `target` until
+    /// released.
+    pub fn capture_pointer(&mut self, caller: &dyn Widget, target: NodeId) {
+        if !self.runs_for(caller) {
+            return;
+        }
         let Some(holder) = self.runs_now() else {
             return;
         };
@@ -210,14 +251,18 @@ impl<'a> EventCx<'a> {
         }));
     }
 
-    /// `release_pointer` clears any active pointer capture.
-    pub fn release_pointer(&mut self) {
-        self.pointer_capture = Some(None);
+    /// `release_pointer` clears any active pointer capture for `caller`.
+    pub fn release_pointer(&mut self, caller: &dyn Widget) {
+        if self.runs_for(caller) {
+            self.pointer_capture = Some(None);
+        }
     }
 
-    /// `emit_a11y` queues an explicit [`A11yEvent`] for the next snapshot revision.
-    pub fn emit_a11y(&mut self, event: A11yEvent) {
-        self.a11y_events.push(event);
+    /// `emit_a11y` queues an explicit [`A11yEvent`] for `caller`.
+    pub fn emit_a11y(&mut self, caller: &dyn Widget, event: A11yEvent) {
+        if self.runs_for(caller) {
+            self.a11y_events.push(event);
+        }
     }
 
     pub(crate) fn into_outcome(self) -> EventOutcome {

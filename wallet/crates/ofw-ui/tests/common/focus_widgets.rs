@@ -43,6 +43,7 @@ impl Widget for MenuKeyWidget {
             }
         ) {
             cx.show_menu(
+                self,
                 MenuSpec {
                     items: vec![MenuEntry::Separator],
                 },
@@ -244,7 +245,7 @@ impl Widget for UnlockButton {
             }
         ) {
             *self.target_disabled.borrow_mut() = false;
-            cx.request_focus(Some(self.target_id));
+            cx.request_focus(self, Some(self.target_id));
             return Handled::Yes;
         }
         Handled::No

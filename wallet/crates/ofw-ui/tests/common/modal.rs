@@ -66,9 +66,9 @@ impl Widget for DialogFrame {
             return Handled::No;
         }
         if let Some(opener) = self.close() {
-            cx.request_focus(Some(opener));
+            cx.request_focus(self, Some(opener));
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
 
@@ -186,8 +186,8 @@ impl Widget for ModalOverlay {
             return Handled::No;
         }
         *self.frame.open.borrow_mut() = true;
-        cx.request_focus(Some(self.frame.child.id()));
-        cx.request_redraw();
+        cx.request_focus(self, Some(self.frame.child.id()));
+        cx.request_redraw(self);
         Handled::Yes
     }
 
