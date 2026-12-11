@@ -124,6 +124,11 @@ impl<C: Connector> CoreRpcClient<C> {
         }
     }
 
+    /// This returns the configured client limits for helper modules.
+    pub(crate) fn limits(&self) -> RpcLimits {
+        self.limits
+    }
+
     /// This runs one JSON-RPC call and reloads a `.cookie` file at most once on HTTP 401.
     pub(crate) fn call(
         &mut self,

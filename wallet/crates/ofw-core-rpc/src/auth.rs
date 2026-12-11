@@ -59,9 +59,9 @@ impl RpcAuth {
     /// `read_cookie_file` reads a Bitcoin Core `.cookie` file into a fixed-capacity [`Secret`].
     ///
     /// The reader checks that `path` names a regular file of 1 to 512 bytes before opening the
-    /// descriptor, so FIFOs and device nodes can't hang the call. It repeats the metadata check on
-    /// the open file descriptor. The raw cookie buffer wipes before `read_cookie_file` returns on
-    /// both success and failure.
+    /// path. FIFOs and device nodes therefore fail before `open` can block. It repeats the
+    /// metadata check on the open file descriptor. The raw cookie buffer wipes before
+    /// `read_cookie_file` returns on both success and failure.
     ///
     /// # Errors
     ///

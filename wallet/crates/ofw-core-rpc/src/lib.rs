@@ -39,8 +39,10 @@ mod auth;
 mod client;
 mod error;
 mod parse;
+mod parse_tx;
 mod rpc;
 mod types;
+mod wallet_ops;
 
 pub use amount::{parse_feerate_sat_per_kvb, parse_sats_i64, parse_sats_u64, MAX_MONEY};
 pub use auth::{AuthSource, RpcAuth};
