@@ -1,5 +1,7 @@
 //! This module parses Electrum v1.4 RPC method payloads into typed values.
 
+use std::collections::BTreeSet;
+
 use ofw_codec::hex;
 use ofw_json::Value;
 
@@ -121,7 +123,7 @@ fn parse_history_item(val: &Value) -> Result<HistoryItem, ElectrumError> {
     Ok(HistoryItem { txid, height, fee })
 }
 
-/// Parses `blockchain.scripthash.listunspent` and checks per-UTXO and cumulative `MAX_MONEY`.
+/// Parses `blockchain.scripthash.listunspent`, rejecting duplicate outpoints and `MAX_MONEY` overflow.
 pub(crate) fn parse_utxos(
     val: &Value,
     max_items: usize,
@@ -132,10 +134,14 @@ pub(crate) fn parse_utxos(
     if items.len() > max_items {
         return Err(ElectrumError::Protocol);
     }
+    let mut seen = BTreeSet::new();
     let mut total: u64 = 0;
     let mut out = Vec::with_capacity(items.len());
     for item in items {
         let utxo = parse_one_utxo(item)?;
+        if !seen.insert((utxo.txid, utxo.vout)) {
+            return Err(ElectrumError::Protocol);
+        }
         total = total
             .checked_add(utxo.value_sats)
             .ok_or(ElectrumError::AmountOverflow)?;
@@ -162,12 +168,16 @@ fn parse_one_utxo(val: &Value) -> Result<ElectrumUtxo, ElectrumError> {
     })
 }
 
-/// Parses `blockchain.scripthash.get_balance` with `MAX_MONEY` bounds.
+/// Parses `blockchain.scripthash.get_balance` and checks that net balance stays in `0..=MAX_MONEY`.
 pub(crate) fn parse_balance(val: &Value) -> Result<ScriptBalance, ElectrumError> {
     let conf_val = val.get("confirmed").ok_or(ElectrumError::Protocol)?;
     let unconf_val = val.get("unconfirmed").ok_or(ElectrumError::Protocol)?;
     let confirmed_sats = parse_sats_u64(conf_val)?;
     let unconfirmed_sats = parse_sats_i64(unconf_val)?;
+    let net = i128::from(confirmed_sats) + i128::from(unconfirmed_sats);
+    if !(0..=i128::from(MAX_MONEY)).contains(&net) {
+        return Err(ElectrumError::AmountOverflow);
+    }
     Ok(ScriptBalance {
         confirmed_sats,
         unconfirmed_sats,

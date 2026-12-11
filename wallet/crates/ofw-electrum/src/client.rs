@@ -1,6 +1,5 @@
 //! This module implements [`ElectrumClient`] with request-ID checks and subscription multiplexing.
 
-use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
@@ -9,8 +8,9 @@ use ofw_json::{Limits as JsonLimits, Number, Value};
 
 use crate::parse::{parse_server_version, ELECTRUM_PROTOCOL_VERSION};
 use crate::rpc_frame::{parse_incoming_frame, IncomingFrame, RawNotification};
+use crate::subs::SubscriptionState;
 use crate::wire::{deadline_from_duration, LineStream, StreamTimeout};
-use crate::{ElectrumError, ElectrumLimits, Notification, ScriptHash};
+use crate::{ElectrumError, ElectrumLimits, Notification};
 
 /// Constant privacy-preserving client software label sent during `server.version`.
 const CLIENT_NAME: &str = "OpenFROST";
@@ -19,16 +19,14 @@ const CLIENT_NAME: &str = "OpenFROST";
 ///
 /// Interleaved server notifications for active subscriptions queue in arrival order during RPC
 /// calls. Any framing error, batch array, ID mismatch, unsolicited notification or mid-line
-/// timeout poisons the client closed.
+/// timeout poisons the client closed and discards queued notifications.
 pub struct ElectrumClient<S> {
     wire: LineStream<S>,
     limits: ElectrumLimits,
     request_timeout: Duration,
     next_id: u64,
     server_version: (String, String),
-    headers_subscribed: bool,
-    subscribed: BTreeSet<ScriptHash>,
-    pending_notifications: VecDeque<Notification>,
+    subs: SubscriptionState,
     closed: bool,
 }
 
@@ -58,15 +56,20 @@ impl<S> ElectrumClient<S> {
         &mut self.wire
     }
 
-    /// `drain_notifications` removes and returns all currently queued notifications in order.
+    /// `drain_notifications` removes and returns all active queued notifications in order.
     pub fn drain_notifications(&mut self) -> Vec<Notification> {
-        self.pending_notifications.drain(..).collect()
+        if self.is_closed() {
+            self.subs.clear_pending();
+            return Vec::new();
+        }
+        self.subs.drain_active()
     }
 
-    /// Marks the client and its underlying wire stream closed.
+    /// Marks the client closed and releases buffered wire bytes and queued notifications.
     pub(crate) fn poison(&mut self) {
         self.closed = true;
         self.wire.close();
+        self.subs.clear_pending();
     }
 
     /// Returns the `ofw-json` limits clamped to `max_line_bytes`.
@@ -77,44 +80,14 @@ impl<S> ElectrumClient<S> {
         }
     }
 
-    /// Checks whether `raw` matches an active header or scripthash subscription.
-    fn accept_notification(&self, raw: RawNotification) -> Result<Notification, ElectrumError> {
-        match raw {
-            RawNotification::Header(tip) if self.headers_subscribed => {
-                Ok(Notification::Header(tip))
-            }
-            RawNotification::ScriptHash { scripthash, status }
-                if self.subscribed.contains(&scripthash) =>
-            {
-                Ok(Notification::ScriptHash { scripthash, status })
-            }
-            _ => Err(ElectrumError::UnsolicitedSubscription),
-        }
-    }
-
     /// Returns `self.limits` for method parsers.
     pub(crate) fn limits(&self) -> ElectrumLimits {
         self.limits
     }
 
-    /// Returns whether `blockchain.headers.subscribe` is active.
-    pub(crate) fn headers_subscribed(&self) -> bool {
-        self.headers_subscribed
-    }
-
-    /// Updates the active header-subscription flag.
-    pub(crate) fn set_headers_subscribed(&mut self, active: bool) {
-        self.headers_subscribed = active;
-    }
-
-    /// Inserts a scripthash into the subscribed set and reports whether it was new.
-    pub(crate) fn insert_subscribed(&mut self, scripthash: ScriptHash) -> bool {
-        self.subscribed.insert(scripthash)
-    }
-
-    /// Removes a scripthash from the subscribed set.
-    pub(crate) fn remove_subscribed(&mut self, scripthash: &ScriptHash) {
-        self.subscribed.remove(scripthash);
+    /// Mutably borrows subscription tracking state for RPC subscription methods.
+    pub(crate) fn subs_mut(&mut self) -> &mut SubscriptionState {
+        &mut self.subs
     }
 }
 
@@ -136,9 +109,7 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
             request_timeout,
             next_id: 1,
             server_version: (String::new(), String::new()),
-            headers_subscribed: false,
-            subscribed: BTreeSet::new(),
-            pending_notifications: VecDeque::new(),
+            subs: SubscriptionState::default(),
             closed: false,
         };
         let params = vec![
@@ -161,7 +132,7 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         if self.is_closed() {
             return Err(ElectrumError::Closed);
         }
-        if let Some(queued) = self.pending_notifications.pop_front() {
+        if let Some(queued) = self.subs.pop_active() {
             return Ok(Some(queued));
         }
         let Some(line) = self.wire.poll_line(wait).inspect_err(|_| self.poison())? else {
@@ -171,9 +142,7 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
             parse_incoming_frame(&line, self.json_limits(), None).inspect_err(|_| self.poison())?;
         match frame {
             IncomingFrame::Notification(raw) => {
-                let notif = self
-                    .accept_notification(raw)
-                    .inspect_err(|_| self.poison())?;
+                let notif = self.subs.accept(raw).inspect_err(|_| self.poison())?;
                 Ok(Some(notif))
             }
             IncomingFrame::Response(_) => {
@@ -241,18 +210,15 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         raw: RawNotification,
         seen_this_call: &mut usize,
     ) -> Result<(), ElectrumError> {
-        let notif = self
-            .accept_notification(raw)
-            .inspect_err(|_| self.poison())?;
+        let notif = self.subs.accept(raw).inspect_err(|_| self.poison())?;
         *seen_this_call += 1;
-        if *seen_this_call > self.limits.max_notifications_per_call
-            || self.pending_notifications.len() >= self.limits.max_queued_notifications
-        {
+        if *seen_this_call > self.limits.max_notifications_per_call {
             self.poison();
             return Err(ElectrumError::TooManyNotifications);
         }
-        self.pending_notifications.push_back(notif);
-        Ok(())
+        self.subs
+            .push_bounded(notif, self.limits.max_queued_notifications)
+            .inspect_err(|_| self.poison())
     }
 }
 
@@ -260,9 +226,9 @@ impl<S> fmt::Debug for ElectrumClient<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ElectrumClient")
             .field("server_version", &self.server_version)
-            .field("headers_subscribed", &self.headers_subscribed)
-            .field("subscribed_count", &self.subscribed.len())
-            .field("queued_notifications", &self.pending_notifications.len())
+            .field("headers_subscribed", &self.subs.headers_subscribed())
+            .field("subscribed_count", &self.subs.subscribed_len())
+            .field("queued_notifications", &self.subs.queued_len())
             .field("closed", &self.is_closed())
             .finish()
     }

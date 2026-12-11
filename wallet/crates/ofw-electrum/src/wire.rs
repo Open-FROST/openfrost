@@ -43,12 +43,12 @@ impl<S> LineStream<S> {
         self.closed
     }
 
-    /// `close` poisons the stream closed and drops any buffered bytes.
+    /// `close` poisons the stream closed and releases any buffered line capacity.
     pub fn close(&mut self) {
         self.closed = true;
         self.buf_pos = 0;
         self.buf_len = 0;
-        self.pending_line.clear();
+        self.pending_line = Vec::new();
     }
 
     /// `get_ref` borrows the underlying transport stream.
@@ -273,4 +273,19 @@ fn remaining_until(deadline: Instant) -> Option<Duration> {
 /// Reports whether an I/O error kind denotes a socket timeout on Unix or macOS.
 fn is_timeout_kind(kind: io::ErrorKind) -> bool {
     matches!(kind, io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn close_releases_pending_line_capacity() {
+        let mut wire = LineStream::new((), 1024);
+        wire.pending_line.extend_from_slice(&[b'x'; 512]);
+        assert!(wire.pending_line.capacity() >= 512);
+        wire.close();
+        assert_eq!(wire.pending_line.capacity(), 0);
+        assert!(wire.is_closed());
+    }
 }

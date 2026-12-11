@@ -24,22 +24,27 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         }
     }
 
-    /// `subscribe_headers` subscribes to chain tip updates and returns the current tip header.
+    /// `subscribe_headers` subscribes to chain tip updates and returns the server's reported tip.
+    ///
+    /// The returned [`HeaderTip`] is untrusted until the caller verifies Proof of Work and chain
+    /// linkage from a trusted checkpoint or genesis block.
     pub fn subscribe_headers(&mut self) -> Result<HeaderTip, ElectrumError> {
-        let prev = self.headers_subscribed();
-        self.set_headers_subscribed(true);
-        let result = self.call("blockchain.headers.subscribe", Vec::new());
-        let val = match result {
-            Ok(val) => val,
-            Err(err) => {
-                self.set_headers_subscribed(prev);
-                return Err(err);
-            }
-        };
-        parse_header_tip(&val).inspect_err(|_| self.set_headers_subscribed(prev))
+        let prev = self.subs_mut().headers_subscribed();
+        self.subs_mut().set_headers_subscribed(true);
+        let outcome = self
+            .call("blockchain.headers.subscribe", Vec::new())
+            .and_then(|val| parse_header_tip(&val));
+        if outcome.is_err() && !prev {
+            self.subs_mut().set_headers_subscribed(false);
+            self.subs_mut().purge_headers();
+        }
+        outcome
     }
 
     /// `block_headers` fetches up to 2,016 contiguous 80-byte headers starting at `start_height`.
+    ///
+    /// The returned [`HeadersChunk`] is untrusted until the caller verifies Proof of Work,
+    /// previous-block links and checkpoint linkage before calling [`crate::verify_merkle_root`].
     pub fn block_headers(
         &mut self,
         start_height: u64,
@@ -61,25 +66,19 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         &mut self,
         scripthash: ScriptHash,
     ) -> Result<Option<StatusHash>, ElectrumError> {
-        let inserted = self.insert_subscribed(scripthash);
+        let inserted = self.subs_mut().insert_scripthash(scripthash);
         let params = vec![Value::String(scripthash.to_hex())];
-        let val = match self.call("blockchain.scripthash.subscribe", params) {
-            Ok(val) => val,
-            Err(err) => {
-                if inserted {
-                    self.remove_subscribed(&scripthash);
-                }
-                return Err(err);
-            }
-        };
-        parse_optional_status(&val).inspect_err(|_| {
-            if inserted {
-                self.remove_subscribed(&scripthash);
-            }
-        })
+        let outcome = self
+            .call("blockchain.scripthash.subscribe", params)
+            .and_then(|val| parse_optional_status(&val));
+        if outcome.is_err() && inserted {
+            self.subs_mut().remove_scripthash(&scripthash);
+            self.subs_mut().purge_scripthash(&scripthash);
+        }
+        outcome
     }
 
-    /// `unsubscribe_scripthash` cancels push updates for `scripthash`.
+    /// `unsubscribe_scripthash` cancels push updates for `scripthash` and purges queued entries.
     pub fn unsubscribe_scripthash(
         &mut self,
         scripthash: ScriptHash,
@@ -88,7 +87,8 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         let Value::Bool(removed) = self.call("blockchain.scripthash.unsubscribe", params)? else {
             return Err(ElectrumError::Protocol);
         };
-        self.remove_subscribed(&scripthash);
+        self.subs_mut().remove_scripthash(&scripthash);
+        self.subs_mut().purge_scripthash(&scripthash);
         Ok(removed)
     }
 

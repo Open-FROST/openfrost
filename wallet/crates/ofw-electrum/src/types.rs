@@ -144,6 +144,9 @@ impl FromStr for StatusHash {
 }
 
 /// `HeaderTip` holds a block height and its raw 80-byte Bitcoin block header.
+///
+/// Header bytes arrive directly from the Electrum server without Proof-of-Work verification.
+/// Callers must check Proof of Work and checkpoint chain linkage before trusting the header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HeaderTip {
     /// This is the block height of the header.
@@ -153,6 +156,9 @@ pub struct HeaderTip {
 }
 
 /// `HeadersChunk` holds a batch of contiguous 80-byte headers from `blockchain.block.headers`.
+///
+/// Header bytes arrive directly from the Electrum server without Proof-of-Work verification.
+/// Callers must verify Proof of Work and parent-hash linkage before using any header for SPV.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeadersChunk {
     /// This is the number of headers returned in `headers`.

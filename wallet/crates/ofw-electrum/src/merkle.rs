@@ -27,6 +27,10 @@ pub struct MerkleProof {
 
 /// `verify_merkle_root` checks that `proof` links `txid` to the Merkle root in `header_80`.
 ///
+/// Callers must validate `header_80` for Proof of Work and chain linkage from a trusted checkpoint
+/// or genesis block before trusting this proof. A hostile server can otherwise forge a
+/// self-consistent header and branch pair.
+///
 /// The verifier checks `merkle.len() <= 64` and ensures `pos` uses no bits past the branch depth.
 /// This function blocks CVE-2012-2459 duplicate-subtree malleability while allowing odd-length
 /// Bitcoin block levels. It rejects right-side duplicates, top-level duplicates and any distinct
