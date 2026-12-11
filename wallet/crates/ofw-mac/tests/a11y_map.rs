@@ -255,3 +255,34 @@ fn hit_skips_inaccessible_modal_background_and_returns_none_when_locked() {
     let locked = build_snapshot(r, vec![root_node, bg_node, modal_node], true);
     assert_eq!(hit(&locked, Point::new(160.0, 20.0)), None);
 }
+
+#[test]
+fn hit_prunes_descendants_of_inaccessible_and_clipped_containers() {
+    let (r, hb, hk, cb, ck) = (
+        NodeId::next(),
+        NodeId::next(),
+        NodeId::next(),
+        NodeId::next(),
+        NodeId::next(),
+    );
+    let mut hp = node(hb, Role::Group, Rect::new(0.0, 0.0, 100.0, 100.0), vec![hk]);
+    hp.states = States::INACCESSIBLE;
+    let hc = node(hk, Role::Button, Rect::new(10.0, 10.0, 40.0, 40.0), vec![]);
+    let mut cp = node(
+        cb,
+        Role::Group,
+        Rect::new(120.0, 0.0, 100.0, 100.0),
+        vec![ck],
+    );
+    cp.clip = Some(Rect::new(120.0, 0.0, 20.0, 100.0));
+    let cc = node(ck, Role::Button, Rect::new(150.0, 10.0, 40.0, 40.0), vec![]);
+    let root = node(
+        r,
+        Role::Window,
+        Rect::new(0.0, 0.0, 400.0, 300.0),
+        vec![hb, cb],
+    );
+    let snap = build_snapshot(r, vec![root, hp, hc, cp, cc], false);
+    assert_eq!(hit(&snap, Point::new(20.0, 20.0)), None);
+    assert_eq!(hit(&snap, Point::new(160.0, 20.0)), None);
+}

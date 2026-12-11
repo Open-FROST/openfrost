@@ -195,11 +195,11 @@ pub fn dispatch_event(ev: Event) -> Handled {
             return None;
         }
         track_right_down(&mut state.right_down, &ev);
-        let sec_before = is_secure_focus(&state.app.a11y_snapshot());
+        let before = state.app.a11y_snapshot();
         let (handled, mut effects) = state.app.handle_event(ev);
         let discard = state.sync_focus_state(&mut effects);
-        let sec_after = is_secure_focus(&state.app.a11y_snapshot());
-        let batch = EffectBatch::new(sec_before || sec_after, effects);
+        let after = state.app.a11y_snapshot();
+        let batch = EffectBatch::from_snapshots(&before, &after, effects);
         Some((handled, batch, discard))
     })
     .flatten();
@@ -216,12 +216,12 @@ pub fn sync_viewport() {
         if state.app.size() == size && state.app.scale() == factor {
             return None;
         }
-        let sec_before = is_secure_focus(&state.app.a11y_snapshot());
+        let before = state.app.a11y_snapshot();
         state.app.resize(size, factor);
         let mut effects = Vec::new();
         let disc = state.sync_focus_state(&mut effects);
-        let sec_after = is_secure_focus(&state.app.a11y_snapshot());
-        Some((EffectBatch::new(sec_before || sec_after, effects), disc))
+        let after = state.app.a11y_snapshot();
+        Some((EffectBatch::from_snapshots(&before, &after, effects), disc))
     })
     .flatten();
     if let Some((batch, discard)) = step {

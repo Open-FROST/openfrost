@@ -106,11 +106,26 @@ fn route_one_event(
         _ => {
             for (name, target_id) in map::notifications(ev) {
                 if let Some(node) = live_visible_node(snapshot, target_id) {
+                    if node.role == Role::SecureTextField && is_secure_suppressed(ev) {
+                        continue;
+                    }
                     push_target(node.id, snapshot.root, elements, view, name, posts);
                 }
             }
         }
     }
+}
+
+fn is_secure_suppressed(ev: &A11yEvent) -> bool {
+    matches!(
+        ev,
+        A11yEvent::ValueChanged(_)
+            | A11yEvent::TextChanged { .. }
+            | A11yEvent::CaretChanged { .. }
+            | A11yEvent::SelectionTextChanged { .. }
+            | A11yEvent::CompositionUpdated { .. }
+            | A11yEvent::CompositionCommitted { .. }
+    )
 }
 
 fn push_reordered(
@@ -204,3 +219,7 @@ fn push_target(
         posts.push((unsafe { retain_owned(raw) }, name));
     }
 }
+
+#[cfg(test)]
+#[path = "notify_tests.rs"]
+mod tests;

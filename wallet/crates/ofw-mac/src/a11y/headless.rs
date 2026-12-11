@@ -63,6 +63,11 @@ impl HeadlessA11y {
         sync_live_state();
     }
 
+    /// `dispatch_event` routes `ev` through `app::dispatch_event` on this headless host.
+    pub fn dispatch_event(&mut self, ev: ofw_ui::Event) -> ofw_ui::Handled {
+        crate::app::dispatch_event(ev)
+    }
+
     /// `teardown` marks the headless window closed and destroys every cached accessibility element.
     pub fn teardown(&mut self) {
         crate::app::mark_window_closed();

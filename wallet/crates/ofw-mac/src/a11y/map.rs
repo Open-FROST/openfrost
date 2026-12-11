@@ -187,7 +187,12 @@ fn visit_hit(
     let Some(node) = index.get(&id) else {
         return;
     };
-    if is_hit_match(node, at) {
+    if node.states.contains(States::INACCESSIBLE)
+        || node.clip.is_some_and(|clip| !clip.contains(at))
+    {
+        return;
+    }
+    if node.bounds.contains(at) {
         let area = f64::from(node.bounds.w) * f64::from(node.bounds.h);
         let cand = HitCandidate { id, depth, area };
         if is_better_hit(cand, *best) {
@@ -197,16 +202,6 @@ fn visit_hit(
     for &child in &node.children {
         visit_hit(index, child, depth.saturating_add(1), at, visited, best);
     }
-}
-
-fn is_hit_match(node: &A11yNode, at: Point) -> bool {
-    if node.states.contains(States::INACCESSIBLE) {
-        return false;
-    }
-    if node.clip.is_some_and(|clip| !clip.contains(at)) {
-        return false;
-    }
-    node.bounds.contains(at)
 }
 
 fn is_better_hit(cand: HitCandidate, best: Option<HitCandidate>) -> bool {

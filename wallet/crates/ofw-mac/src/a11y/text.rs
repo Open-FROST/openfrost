@@ -152,7 +152,10 @@ extern "C" fn on_set_selected_range(this: Id, _cmd: Sel, range: NSRange) {
             return;
         }
         let target = with_plain_text(this, |node, info, _| {
-            if node.states.contains(States::READ_ONLY) {
+            if node.states.contains(States::READ_ONLY)
+                || node.states.contains(States::DISABLED)
+                || node.states.contains(States::INACCESSIBLE)
+            {
                 return None;
             }
             let req = Utf16Range::new(range.location, range.length);

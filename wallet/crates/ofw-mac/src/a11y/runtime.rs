@@ -147,6 +147,9 @@ pub(crate) fn with_live_node<R>(
             return None;
         }
         let node = snapshot.nodes.iter().find(|n| n.id.raw() == raw)?;
+        if node.states.contains(States::INACCESSIBLE) {
+            return None;
+        }
         Some(f(state, &snapshot, node))
     })
     .flatten()
@@ -159,7 +162,12 @@ pub(crate) fn element_ptr_for(id: NodeId) -> Id {
             return NIL;
         }
         let snapshot = state.app.a11y_snapshot();
-        if snapshot.locked || id == snapshot.root || snapshot.node(id).is_none() {
+        if snapshot.locked
+            || id == snapshot.root
+            || snapshot
+                .node(id)
+                .is_none_or(|n| n.states.contains(States::INACCESSIBLE))
+        {
             return NIL;
         }
         state.a11y.ensure_element(id)

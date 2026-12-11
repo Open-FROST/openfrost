@@ -76,8 +76,8 @@ fn selector_allowed_for(node: &A11yNode, selector: Sel) -> bool {
 }
 
 fn action_selector_allowed(node: &A11yNode, selector: Sel) -> Option<bool> {
-    let blocked =
-        node.states.contains(States::DISABLED) || node.states.contains(States::INACCESSIBLE);
+    let active =
+        !node.states.contains(States::DISABLED) && !node.states.contains(States::INACCESSIBLE);
     let pairs: &[(&CStr, bool)] = &[
         (
             c"accessibilityPerformPress",
@@ -93,17 +93,20 @@ fn action_selector_allowed(node: &A11yNode, selector: Sel) -> Option<bool> {
             c"accessibilityCustomActions",
             !node.actions.custom.is_empty(),
         ),
-        (c"setAccessibilityFocused:", node.actions.focus && !blocked),
+        (c"setAccessibilityFocused:", node.actions.focus),
     ];
     pairs
         .iter()
-        .find_map(|&(name, ok)| (selector == sel(name)).then_some(ok))
+        .find_map(|&(name, ok)| (selector == sel(name)).then_some(active && ok))
 }
 
 fn text_selector_allowed(node: &A11yNode, selector: Sel) -> Option<bool> {
     let plain_text = node.role != Role::SecureTextField && node.text.is_some();
     if selector == sel(c"setAccessibilitySelectedTextRange:") {
-        return Some(plain_text && !node.states.contains(States::READ_ONLY));
+        let writable = !node.states.contains(States::READ_ONLY)
+            && !node.states.contains(States::DISABLED)
+            && !node.states.contains(States::INACCESSIBLE);
+        return Some(plain_text && writable);
     }
     if TEXT_READ_SELECTORS.iter().any(|name| selector == sel(name)) {
         return Some(plain_text);
