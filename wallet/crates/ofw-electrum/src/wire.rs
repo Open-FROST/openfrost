@@ -88,7 +88,6 @@ impl<S> LineStream<S> {
     }
 
     /// `get_mut` mutably borrows the underlying transport stream.
-    #[allow(dead_code)]
     pub fn get_mut(&mut self) -> &mut S {
         &mut self.stream
     }

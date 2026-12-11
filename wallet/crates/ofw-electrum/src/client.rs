@@ -48,6 +48,11 @@ impl<S> ElectrumClient<S> {
         self.wire.get_ref()
     }
 
+    /// Borrows the internal wire stream for transport shutdown.
+    pub(crate) fn wire_mut(&mut self) -> &mut LineStream<S> {
+        &mut self.wire
+    }
+
     /// `drain_notifications` removes and returns all currently queued notifications in order.
     pub fn drain_notifications(&mut self) -> Vec<Notification> {
         self.pending_notifications.drain(..).collect()

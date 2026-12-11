@@ -2,6 +2,8 @@
 //!
 //! Pure-Rust modules compute Electrum scripthashes, verify Bitcoin Merkle SPV inclusion proofs,
 //! parse BTC fee rates without floating-point arithmetic and multiplex newline JSON-RPC streams.
+//! TCP and `ofw-tls` transports enforce aggregate deadlines and complete TOFU pin checks before
+//! sending any JSON-RPC messages.
 //!
 //! # SPV verification boundary
 //!
@@ -15,6 +17,7 @@
 #![warn(missing_docs)]
 
 mod client;
+mod deadline_tcp;
 mod error;
 mod fee;
 mod merkle;
@@ -22,15 +25,20 @@ mod methods;
 mod parse;
 mod rpc_frame;
 mod scripthash;
+mod transport;
 mod types;
 mod wire;
 
 pub use client::ElectrumClient;
+pub use deadline_tcp::DeadlineTcp;
 pub use error::ElectrumError;
 pub use fee::parse_electrum_feerate_sat_per_kvb;
 pub use merkle::{verify_merkle_root, MerkleProof, MAX_MERKLE_DEPTH};
 pub use parse::{MAX_HEADERS_PER_CALL, MAX_RAW_TX_BYTES};
 pub use scripthash::ScriptHash;
+pub use transport::{
+    connect_transport, ElectrumEndpoint, ElectrumStream, ElectrumTlsPolicy, ElectrumTransport,
+};
 pub use types::{
     ElectrumLimits, ElectrumTimeouts, ElectrumUtxo, HeaderTip, HeadersChunk, HistoryItem,
     Notification, ScriptBalance, StatusHash, Txid, MAX_MONEY,
