@@ -206,6 +206,9 @@ impl App {
             self.size,
             revision,
         );
+        if !next.locked {
+            self.clean_records = Some(build.records.clone());
+        }
         self.build = build;
         next
     }

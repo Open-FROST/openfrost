@@ -83,6 +83,7 @@ impl A11yBuilder<'_> {
         }
         let sealed = seal_plan(&self.nodes);
         let ambiguous = self.ambiguous || seal_takes_a_keeper(&self.nodes, &sealed);
+        self.records.clear_collided(&self.collided);
         self.records.seal_stops(id_map);
         FinishedBuild {
             nodes: self.nodes,

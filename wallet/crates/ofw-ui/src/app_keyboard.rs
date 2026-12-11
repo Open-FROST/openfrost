@@ -243,17 +243,17 @@ pub(crate) fn dispatch_to_record(
     })
 }
 
-/// `dispatch_cancel` sends `cancel`, the cancel of a discarded composition, to the widget that
-/// owns the node `owner`. It skips the reach check, so it reaches that widget behind a modal or
-/// under the lock. A cancel carries no text, so it hands the widget nothing to keep.
+/// `dispatch_cancel` sends `cancel`, the cancel of a discarded composition, to the widget `index`
+/// names. It skips the reach check, so it reaches that widget behind a modal or under the lock. A
+/// cancel carries no text, so it hands the widget nothing to keep.
 pub(crate) fn dispatch_cancel(
     root: &mut dyn Widget,
-    owner: NodeId,
+    index: usize,
     snapshot: &A11ySnapshot,
     cx: &mut EventCx,
     cancel: &Event,
 ) -> Option<Handled> {
-    let path = cx.records().path(cx.records().owner(owner)?);
+    let path = cx.records().path(index);
     along(root, &path, cx, &mut |widget, index, cx| {
         deliver_at_origin(widget, index, snapshot, cx, cancel)
     })

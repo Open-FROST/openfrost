@@ -97,3 +97,44 @@ fn a_cancel_under_a_lock_from_a_stray_stop_on_the_field_reaches_the_composer() {
     );
     assert!(s.heard_one_cancel(), "the owner missed the cancel");
 }
+
+#[test]
+fn a_cancel_under_a_duplicate_node_id_lock_reaches_the_composer_and_not_the_stranger() {
+    let mut s = scene();
+    s.turn(Cover::Duplicate(s.id));
+    assert!(s.app.is_locked(), "the duplicate node id published");
+    let effects = s.app.cancel_composition(s.id);
+    assert!(
+        s.decoy.borrow().is_empty(),
+        "the colliding stranger took the cancel"
+    );
+    assert!(s.heard_one_cancel(), "the composer missed the cancel");
+    assert!(!writes_clipboard(&effects), "a write passed the lock");
+}
+
+#[test]
+fn a_cancel_under_a_duplicate_node_id_lock_survives_another_publish() {
+    let mut s = scene();
+    s.turn(Cover::Duplicate(s.id));
+    let _ = s.app.update_root(|_, _| ());
+    assert!(s.app.is_locked(), "the duplicate node id published");
+    let _ = s.app.cancel_composition(s.id);
+    assert!(
+        s.decoy.borrow().is_empty(),
+        "the colliding stranger took the cancel"
+    );
+    assert!(s.heard_one_cancel(), "the composer missed the cancel");
+}
+
+#[test]
+fn a_cancel_under_a_twin_and_duplicate_lock_still_cancels_the_composer() {
+    let mut s = scene();
+    s.turn(Cover::TwinDuplicate(s.id));
+    assert!(s.app.is_locked(), "the twin duplicate published");
+    let _ = s.app.cancel_composition(s.id);
+    assert!(
+        s.decoy.borrow().is_empty(),
+        "the twin stranger took the cancel"
+    );
+    assert!(s.heard_one_cancel(), "the composer missed the cancel");
+}

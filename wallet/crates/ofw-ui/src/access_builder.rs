@@ -1,7 +1,7 @@
 //! This module defines [`A11yBuilder`]. It collects the semantic nodes of one tree build and
 //! records which widget published each node.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access::A11yNode;
 use crate::access_id::{A11yKey, NodeId, NodeIdMap};
@@ -44,6 +44,8 @@ pub struct A11yBuilder<'a> {
     added: Vec<Added>,
     /// This map holds each id the build assigned, with the index of its node in `nodes`.
     assigned: BTreeMap<NodeId, usize>,
+    /// These live ids collided with a duplicate node in this build, so no widget owns them.
+    collided: BTreeSet<NodeId>,
     /// This flag tells that the build is ambiguous, which locks the window. The build gave one id
     /// to two nodes, as a container that calls a child's `build_a11y` itself does. Or a widget
     /// placed a child twice or a widget from outside its `children()`. Or a widget that publishes a
@@ -68,6 +70,7 @@ impl<'a> A11yBuilder<'a> {
             publications: Vec::new(),
             added: Vec::new(),
             assigned: BTreeMap::new(),
+            collided: BTreeSet::new(),
             ambiguous: false,
             parent_stack: Vec::new(),
             origin: Point::ZERO,
@@ -187,12 +190,19 @@ impl<'a> A11yBuilder<'a> {
     /// that passes this check resolves `given` for the build, which can give a key a live id. The
     /// id that resolve returns gets the same check, so no two nodes of a build ever share an id.
     fn assign_id(&mut self, given: NodeId) -> NodeId {
-        let held = [given, self.id_map.resolve_live(given)];
-        let id = if held.iter().any(|id| self.assigned.contains_key(id)) {
+        let resolved = self.id_map.resolve_live(given);
+        let hit = [given, resolved]
+            .into_iter()
+            .find(|id| self.assigned.contains_key(id));
+        let id = if let Some(hit) = hit {
+            self.collided.insert(hit);
             self.duplicate()
         } else {
             match self.id_map.resolve_for_build(given) {
-                id if self.assigned.contains_key(&id) => self.duplicate(),
+                id if self.assigned.contains_key(&id) => {
+                    self.collided.insert(id);
+                    self.duplicate()
+                }
                 id => id,
             }
         };

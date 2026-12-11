@@ -38,6 +38,21 @@ impl App {
         }
     }
 
+    /// `cancel_owner` finds the widget that should receive a composition cancel for `live`. Under
+    /// a lock, it prefers the pre-lock owner matched by slot path and live widget ids so a
+    /// colliding sibling never steals the cancel.
+    pub(super) fn cancel_owner(&self, live: NodeId) -> Option<usize> {
+        let locked = self
+            .is_locked()
+            .then_some(self.clean_records.as_ref())
+            .flatten();
+        let prior = locked.and_then(|clean| {
+            let old = clean.owner_live(live, &self.id_map)?;
+            self.build.records.match_from(clean, old, &self.id_map)
+        });
+        prior.or_else(|| self.build.records.owner(live))
+    }
+
     /// `is_locked` reports whether the published snapshot is locked. A build that gives one id to
     /// two nodes, or whose seal would take the root it publishes or a modal node, is ambiguous. So
     /// is a build that places a widget outside `children()`, or one child twice, or in which a
@@ -133,6 +148,7 @@ impl App {
     #[must_use = "the platform applies the effects the new tree queued"]
     pub fn set_root(&mut self, root: Box<dyn Widget>) -> Vec<AppEffect> {
         self.root = root;
+        self.clean_records = None;
         // The capturing widget left with the old tree, even if a new widget reuses its id.
         self.drop_live_capture();
         self.sync_tree()

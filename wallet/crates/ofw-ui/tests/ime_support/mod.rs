@@ -34,6 +34,10 @@ pub enum Cover {
     Clash,
     /// The widget answers this id, the composer's, which locks the window.
     Twin(NodeId),
+    /// The widget publishes a real node under this id, colliding with the composer.
+    Duplicate(NodeId),
+    /// The widget both answers this id and publishes a real node under it.
+    TwinDuplicate(NodeId),
     /// The widget declares a focus stop on this id.
     Stray(NodeId),
 }
@@ -135,7 +139,7 @@ impl Widget for Composer {
 impl Widget for Covering {
     fn id(&self) -> NodeId {
         match self.cover.get() {
-            Cover::Twin(id) => id,
+            Cover::Twin(id) | Cover::TwinDuplicate(id) => id,
             _ => self.id,
         }
     }
@@ -163,6 +167,9 @@ impl Widget for Covering {
             Cover::Clash => {
                 let _ = b.add_leaf(node(self.id, Role::Text, b));
                 Some(b.add_leaf(dialog))
+            }
+            Cover::Duplicate(id) | Cover::TwinDuplicate(id) => {
+                Some(b.add_leaf(node(id, Role::Button, b)))
             }
             _ => None,
         }

@@ -17,6 +17,7 @@ use self::publish::initial_focus_and_snapshot;
 use crate::access::{
     A11yAction, A11yEvent, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
 };
+use crate::access_record::Records;
 use crate::app_a11y::BuildRecord;
 use crate::app_a11y_gate::{can_deliver_to, check_a11y_gate};
 use crate::app_dispatch::route_event;
@@ -53,6 +54,9 @@ pub struct App {
     /// goes with `snapshot`, so the clipboard guard, the keyboard gate and accessibility actions
     /// read the same publish.
     build: BuildRecord,
+    /// These records come from the last clean publish of the current root tree, so a composition
+    /// cancel under a duplicate-id lock still finds its pre-lock owner widget.
+    clean_records: Option<Records>,
     pointer_capture: Option<PointerCapture>,
     held_buttons: Vec<MouseButton>,
     cursor: Cursor,
@@ -76,6 +80,7 @@ impl App {
         let fonts = Fonts::bundled();
         let (focus, snapshot, build) =
             initial_focus_and_snapshot(root.as_mut(), &theme, &fonts, &mut id_map, size);
+        let clean_records = (!snapshot.locked).then(|| build.records.clone());
         App {
             root,
             theme,
@@ -88,6 +93,7 @@ impl App {
             focus,
             id_map,
             snapshot,
+            clean_records,
             build,
             pointer_capture: None,
             held_buttons: Vec::new(),
@@ -152,14 +158,16 @@ impl App {
     /// stale marked text. It carries no text, and its effects pass the clipboard guard like those
     /// of any event.
     pub fn cancel_composition(&mut self, owner: NodeId) -> Vec<AppEffect> {
-        let owner = self.id_map.resolve_live(owner);
+        let live = self.id_map.resolve_live(owner);
+        let target = self.cancel_owner(live);
         let cancel = Event::ImePreedit {
             text: String::new(),
             caret: 0,
         };
         let prev_focus = self.focus.current();
-        let (_, out) =
-            self.dispatch_along(|root, snap, cx| dispatch_cancel(root, owner, snap, cx, &cancel));
+        let (_, out) = self.dispatch_along(|root, snap, cx| {
+            target.and_then(|index| dispatch_cancel(root, index, snap, cx, &cancel))
+        });
         self.finish_handle_event(&cancel, out, prev_focus)
     }
 

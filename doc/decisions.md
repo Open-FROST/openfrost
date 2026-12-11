@@ -445,23 +445,26 @@ it published. A widget without nodes takes the region of its anchor. A widget wi
 inside and outside the modal routes pointer events but takes no keys. A widget is secure when it
 published a secure or sealed node, or has a sealed anchor. A widget that declares a stop on a
 secure or sealed node is also secure. A widget in the tree whose build never completed also counts
-as secure, so a caught build panic hides no secret.
+as secure, so a caught build panic hides no secret. A caught `build_child` panic also rolls back
+every node, publication and record emitted inside the unwound child subtree.
 
 An id that retires without a key gets a toolkit key for it, so it follows the rule of keys. An id
 retired twice keeps one live id, and every earlier id resolves there.
 
 The cancel of a discarded composition is the one input that passes a modal and the lock. A field
 must not keep stale marked text. The cancel carries no text, so it hands its owner nothing to
-keep. Its effects still pass the clipboard guard.
+keep. Its effects still pass the clipboard guard. Collided node ids clear ownership under the lock,
+and `cancel_composition` resolves the pre-lock owner by slot path and widget id.
 
 Every `Widget` implements `std::any::Any`. The toolkit identifies a widget instance by its address,
 concrete `TypeId` and raw id. `build_child`, `dispatch_child` and `paint_child` match child slots
-with all three fields, so an offset-zero field never matches its wrapper. Every widget-scoped
-`EventCx` effect and query takes `caller: &dyn Widget` and checks `EventCx::runs_for(caller)`. A
-container that calls a child's `event` directly never enters that child, so the child's effects and
+with all three fields, so an offset-zero field never matches its wrapper. Every `EventCx` effect
+and focus/capture query takes `caller: &dyn Widget` and checks `EventCx::runs_for(caller)`. A
+container that calls a child's `event` directly never enters that child, so those effects and
 queries fail closed. `Table::handle_event` checks `runs_for(self)` on entry so direct calls leave
-table state and callbacks unchanged. `EventCx` and `PaintCx` unwind guards restore the entered stack
-and origin when a child panics.
+table state and callbacks unchanged. `EventCx` unwind guards restore the entered stack and origin
+on panic. `PaintCx` unwind guards restore the painting stack, origin and canvas clips, and block
+extra clip pops.
 
 Widget ids stay. They name widgets for the id map, menu openers and the emitter chain of the
 clipboard guard. They never decide who owns a node. Two widgets whose ids resolve to one live id

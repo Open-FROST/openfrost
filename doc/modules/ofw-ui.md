@@ -74,10 +74,10 @@ and draw nothing.
   current cursor isn't `Default`, `App` emits `SetCursor(Default)`. `App` emits `SetCursor` only
   when the resolved cursor differs from the current cursor, so repeated moves never flicker. The
   one exception follows `App::republish`, as the Rendering section says.
-- Every widget-scoped `EventCx` effect and query takes `caller: &dyn Widget` and checks
+- Every `EventCx` effect and focus/capture query takes `caller: &dyn Widget` and checks
   `EventCx::runs_for(caller)`. `EventCx::runs_for` checks that `caller` matches the widget entered
   now by address, concrete `TypeId` and raw id. A container that calls a child's `event` directly
-  never enters that child, so the child's effects and queries fail closed. `EventCx` uses a `Drop`
+  never enters that child, so those effects and queries fail closed. `EventCx` uses a `Drop`
   guard around every entry to restore the entered stack and origin when a child panics.
 
 ## Layout
@@ -170,7 +170,8 @@ and draw nothing.
   each child through `paint_child`, because the ring and `is_focused` follow the records only along
   that path. A child painted directly paints as its container. The children it paints in turn find
   no record, so they paint as if they held no focus. `PaintCx` uses a `Drop` guard around every
-  entry and origin shift so caught paint panics restore the painting stack and origin.
+  scope to restore the painting stack, origin and canvas clips on exit or panic. Each scope
+  enforces a clip floor so a child cannot pop an ancestor's clip.
 
 ## Theme
 
@@ -368,9 +369,11 @@ node when the build ends. `access_reach.rs` plans the seal.
   plain node can still turn secure, which only hides more. Each `node_mut` call records the node's
   `owns` before it hands the node out. `finish` gives each node every `owns` entry it had during the
   build, so no `node_mut` call unseals an owned echo. When a child's build returns or unwinds, the
-  builder puts back the current widget, origin, parent and clip from before the child. A container
-  that catches a child's panic around `build_child` therefore still publishes its own later nodes,
-  and its later siblings keep their own place. A container may catch a child's panic only there.
+  builder puts back the current widget, origin, parent and clip from before the child. When a child
+  unwinds before finishing, the builder rolls back every node, publication and record inside that
+  subtree while keeping `ambiguous` sticky. A container that catches a child's panic around
+  `build_child` therefore still publishes its own later nodes, and its later siblings keep their
+  own place. A container may catch a child's panic only there.
   `with_origin`, `with_clip` and `with_node` put back their state only when their closure returns.
   A panic caught around one of them leaves that state behind. A panic caught inside their closure,
   around `build_child`, leaves nothing behind. For each secure or sealed node, a publish records
@@ -396,7 +399,7 @@ node when the build ends. `access_reach.rs` plans the seal.
 ## Rendering
 
 `fonts.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`), and
-`render.rs` holds `PaintCx`. `app.rs`, `app_capture.rs`, `app_publish.rs`, `app_state.rs`, `app_a11y.rs`,
+`render.rs` with `render_scope.rs` implements `PaintCx`. `app.rs`, `app_capture.rs`, `app_publish.rs`, `app_state.rs`, `app_a11y.rs`,
 `app_a11y_gate.rs`, `app_queues.rs`, `app_reach.rs`, `app_route.rs`, `app_seal.rs`, `app_secure.rs`,
 `app_dispatch.rs`, `app_keyboard.rs`, `app_menu.rs` and `viewport.rs` implement `App`. `app_menu.rs`
 sends a context menu's commands to the widget that opened the menu. `app_seal.rs` applies the seal
@@ -422,7 +425,9 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 - **Composition cancel.** `App::cancel_composition` ends a composition the input method discarded.
   It sends an empty `Event::ImePreedit` to the widget that owns the composing node in the published
   build. The node's id resolves to its live id first, so a field that returned on a new id, or
-  rebuilt under the lock, still gets the cancel. The cancel passes a modal, a disabled node and the
+  rebuilt under the lock, still gets the cancel. Duplicate node ids clear ownership under the lock,
+  so a colliding sibling never takes the cancel. `App` then locates the pre-lock owner by slot path
+  and widget id. The cancel passes a modal, a disabled node and the
   lock, so no field keeps stale marked text. It carries no text, so it hands no widget anything to
   keep. Its effects pass the clipboard guard like those of any event, so a write during a lock still
   drops.
@@ -552,6 +557,13 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   before a caught sibling panic drops event-time clipboard writes and context menus. A widget that
   panics before `add_leaf` drops queued clipboard writes and takes no keys. A plain copy-and-close
   button that removes itself on click still writes to the clipboard.
+- `tests/panic_rollback.rs` checks that a caught `build_child` panic rolls back half-built secret
+  nodes, unsealed echoes and background panes behind crashed modals. The rollback also scrubs
+  pending secret text events. An event-time context menu still passes when a keyed widget refreshes
+  an aliased widget id during that event.
+- `tests/paint_clip_unwind.rs` checks that caught root and child paint panics unwind leaked canvas
+  clips while keeping ancestor clips intact. Extra `pop_clip` calls inside a child cannot pop an
+  ancestor's clip.
 - `tests/caller_effects.rs` checks that direct `Widget::event` calls fail closed without
   `EventCx::dispatch_child`. A direct call to a secure child drops clipboard writes, announcements
   and accessibility events. A direct call behind a modal drops menus, focus requests, pointer
@@ -610,8 +622,8 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   `access_id_keyless_tests.rs`, `access_reach_tests.rs`, `access_record_tests.rs` and
   `app_reach_tests.rs` cover viewport clamping, the key-centric id map, ids without a key, how often
   the seal indexes a build, the records a build keeps and the reach of each widget. Unit tests in
-  `access_builder_place.rs` check that child identity distinguishes an offset-zero wrapper from its
-  first field. A widget without
+  `access_builder_place_tests.rs` check that child identity distinguishes an offset-zero wrapper
+  from its first field. A widget without
   nodes takes the region of its anchor, and one placed under a sealed node is secure. A container
   that answers its child's id still misses the child's nodes through `node_mut`.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
@@ -619,8 +631,9 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   node after its second hide.
 - `tests/ime_cancel.rs` checks that a composition cancel reaches its owner behind a modal and
   while locked, also after another publish under the lock and after the field returned on a new
-  id. A write the owner makes during the lock drops. A twin that answers the owner's id gets no
-  cancel, and neither does a stray stop, on the field or on a node nobody publishes.
+  id. A write the owner makes during the lock drops. A twin or colliding sibling that publishes a
+  duplicate node id never takes the cancel. A stray stop on the field or on an unpublished node
+  takes no cancel.
 - `tests/publisher_routing.rs` checks that keys, targeted events, actions, focus, the focus ring
   and the pointer capture for a node reach its publisher, and never a widget whose id names the
   node.

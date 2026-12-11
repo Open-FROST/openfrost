@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::access::A11yNode;
 use crate::access_id::{NodeId, NodeIdMap};
 
+#[path = "access_record_match.rs"]
+mod matching;
 #[cfg(test)]
 #[path = "access_record_tests.rs"]
 mod tests;
@@ -77,24 +79,6 @@ impl Records {
         self.get(index).is_some_and(|record| record.completed)
     }
 
-    /// `rollback` drops every record added since `len` and clears the parent's child slot.
-    pub(crate) fn rollback(&mut self, len: usize, parent: Option<(usize, usize)>) {
-        if let Some((parent, slot)) = parent {
-            if let Some(kid) = self
-                .widgets
-                .get_mut(parent)
-                .and_then(|record| record.kids.get_mut(slot))
-            {
-                *kid = None;
-            }
-        }
-        for record in self.widgets.drain(len..) {
-            for live in record.own {
-                let _ = self.publisher.remove(&live);
-            }
-        }
-    }
-
     /// `seal_stops` turns each widget's focus stops into live ids of the build, and records the
     /// widget that keys for each stop go to. That is the first widget in tree order that declares
     /// it, so a container that declares a stop of its child takes the keys before the child. A
@@ -160,14 +144,6 @@ impl Records {
     /// `find` names the record of the widget whose raw id is `raw`.
     pub(crate) fn find(&self, raw: NodeId) -> Option<usize> {
         self.widgets.iter().position(|record| record.raw == raw)
-    }
-
-    /// `find_live` names the record of the widget whose id resolves to the live id of `raw`.
-    pub(crate) fn find_live(&self, raw: NodeId, id_map: &NodeIdMap) -> Option<usize> {
-        let live = id_map.resolve_live(raw);
-        self.widgets
-            .iter()
-            .position(|record| id_map.resolve_live(record.raw) == live)
     }
 
     /// `publisher` names the record of the widget that published the node `live`.
