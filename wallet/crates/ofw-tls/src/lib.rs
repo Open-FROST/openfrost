@@ -12,8 +12,9 @@
 //!
 //! # Deadlines
 //!
-//! Callers own socket read and write timeouts on the underlying transport. A stream that stalls
-//! without a timeout blocks until the peer responds or closes the connection.
+//! Callers own socket read and write timeouts on the underlying transport. [`connect_tcp`] sets
+//! the connect, read and write timeouts from [`Timeouts`], and [`TlsStream::get_mut`] lets callers
+//! tighten socket deadlines before each exchange.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![deny(clippy::undocumented_unsafe_blocks)]
@@ -23,8 +24,22 @@ mod config;
 mod der;
 mod error;
 mod host;
+#[cfg(target_os = "macos")]
+mod mac_cf;
+#[cfg(target_os = "macos")]
+mod mac_io;
+#[cfg(target_os = "macos")]
+mod mac_ssl;
+#[cfg(target_os = "macos")]
+mod mac_stream;
+#[cfg(target_os = "macos")]
+mod mac_trust;
 mod pin;
 mod x509;
+
+use std::fmt;
+use std::io::{self, Read, Write};
+use std::net::{SocketAddr, TcpStream};
 
 pub use config::{validate_alpn, Timeouts, TlsConfig};
 pub use der::MAX_CERT_DER_BYTES;
@@ -34,3 +49,177 @@ pub use pin::{
     CertPin, InvalidPinHex, MemoryPinStore, PinKind, PinStore, PinTarget, TofuOutcome, TrustPolicy,
 };
 pub use x509::PeerCert;
+
+/// `TlsStream` wraps an underlying byte stream in a verified operating-system TLS 1.2 session.
+///
+/// Writes pass caller plaintext straight into the OS TLS engine without Rust buffering. Reads
+/// report a peer TCP close without TLS `close_notify` as [`io::ErrorKind::UnexpectedEof`]. There
+/// is no `into_inner` method, so callers can't read or write plaintext on a live TLS socket.
+pub struct TlsStream<S> {
+    #[cfg(target_os = "macos")]
+    inner: mac_stream::MacTlsStream<S>,
+    #[cfg(not(target_os = "macos"))]
+    never: std::convert::Infallible,
+    #[cfg(not(target_os = "macos"))]
+    _stream: std::marker::PhantomData<S>,
+}
+
+/// `connect` completes a client TLS handshake over `stream` using `config`.
+///
+/// On macOS this locks TLS 1.2 with six PFS AEAD ECDHE cipher suites, disables renegotiation and
+/// session resumption, disables AIA network fetches and commits TOFU pins only after `Finished`.
+///
+/// # Errors
+///
+/// Configuration, certificate, pin, ALPN, handshake or transport failures return [`TlsError`].
+pub fn connect<S: Read + Write>(
+    stream: S,
+    config: TlsConfig<'_>,
+) -> Result<TlsStream<S>, TlsError> {
+    #[cfg(target_os = "macos")]
+    {
+        let inner = mac_stream::MacTlsStream::connect(stream, config)?;
+        Ok(TlsStream { inner })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (stream, config);
+        Err(TlsError::UnsupportedPlatform)
+    }
+}
+
+/// `connect_tcp` opens a TCP socket to `addr` with `timeouts` and runs [`connect`].
+///
+/// # Errors
+///
+/// Invalid configuration, TCP connect or timeout errors, and TLS handshake errors return
+/// [`TlsError`].
+pub fn connect_tcp(
+    addr: SocketAddr,
+    timeouts: Timeouts,
+    config: TlsConfig<'_>,
+) -> Result<TlsStream<TcpStream>, TlsError> {
+    config.validate()?;
+    let tcp = TcpStream::connect_timeout(&addr, timeouts.connect)?;
+    tcp.set_read_timeout(timeouts.read)?;
+    tcp.set_write_timeout(timeouts.write)?;
+    connect(tcp, config)
+}
+
+impl<S> TlsStream<S> {
+    /// `peer_cert` returns the validated leaf DER certificate and digests sent by the peer.
+    pub fn peer_cert(&self) -> &PeerCert {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner.peer_cert()
+        }
+        #[cfg(not(target_os = "macos"))]
+        match self.never {}
+    }
+
+    /// `tofu_outcome` reports whether TOFU matched an existing pin or recorded a first-use pin.
+    pub fn tofu_outcome(&self) -> TofuOutcome {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner.tofu_outcome()
+        }
+        #[cfg(not(target_os = "macos"))]
+        match self.never {}
+    }
+
+    /// `negotiated_alpn` returns the ALPN protocol selected by the server, if any.
+    pub fn negotiated_alpn(&self) -> Option<&str> {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner.negotiated_alpn()
+        }
+        #[cfg(not(target_os = "macos"))]
+        match self.never {}
+    }
+
+    /// `get_ref` borrows the underlying transport stream.
+    pub fn get_ref(&self) -> &S {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner.get_ref()
+        }
+        #[cfg(not(target_os = "macos"))]
+        match self.never {}
+    }
+
+    /// `get_mut` mutably borrows the underlying transport stream, such as to update deadlines.
+    pub fn get_mut(&mut self) -> &mut S {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner.get_mut()
+        }
+        #[cfg(not(target_os = "macos"))]
+        match self.never {}
+    }
+}
+
+impl<S: Read + Write> TlsStream<S> {
+    /// `shutdown` sends TLS `close_notify` and flushes the underlying transport.
+    pub fn shutdown(&mut self) -> io::Result<()> {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner.shutdown()
+        }
+        #[cfg(not(target_os = "macos"))]
+        match self.never {}
+    }
+}
+
+impl<S: Read + Write> Read for TlsStream<S> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner.read_plaintext(buf)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = buf;
+            match self.never {}
+        }
+    }
+}
+
+impl<S: Read + Write> Write for TlsStream<S> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner.write_plaintext(buf)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = buf;
+            match self.never {}
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner.flush_transport()
+        }
+        #[cfg(not(target_os = "macos"))]
+        match self.never {}
+    }
+}
+
+impl<S> fmt::Debug for TlsStream<S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        #[cfg(target_os = "macos")]
+        {
+            f.debug_struct("TlsStream")
+                .field("server_name", self.inner.server_name())
+                .field("tofu_outcome", &self.inner.tofu_outcome())
+                .field("closed", &self.inner.is_closed())
+                .finish()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            f.debug_struct("TlsStream").finish_non_exhaustive()
+        }
+    }
+}
