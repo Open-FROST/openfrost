@@ -2,6 +2,8 @@
 //! once, in the widget's own scope, and then places every child that the widget left out. Each
 //! placed widget gets a [`WidgetRecord`].
 
+use std::any::{Any, TypeId};
+
 use super::A11yBuilder;
 use crate::access_id::NodeId;
 use crate::access_record::WidgetRecord;
@@ -25,9 +27,10 @@ impl<'a> A11yBuilder<'a> {
     /// open here, in the child's own scope. `child` must be one of the children that the widget
     /// built now lists in [`Widget::children`], and the widget places each child at most once.
     /// Placing any other widget, or one child twice, locks the window, as
-    /// [`crate::App::is_locked`] describes. `child` only picks a slot of that list, by its address
-    /// and its id. The toolkit then builds the widget the list holds in that slot. A wrapper's
-    /// first field, passed by mistake, therefore builds the wrapper.
+    /// [`crate::App::is_locked`] describes. `child` picks a slot of that list by its address,
+    /// concrete type and id. The toolkit then builds the widget the list holds in that slot. A
+    /// wrapper's first field, passed by mistake, has a different concrete type, so it matches no
+    /// slot and locks the window.
     ///
     /// After a widget's [`Widget::build_a11y`] returns, the toolkit places each child the widget
     /// didn't place, in order. It builds them under the widget's first node, or under the node
@@ -107,11 +110,12 @@ impl<'a> A11yBuilder<'a> {
     }
 }
 
-/// `Kid` names a child by its address and its id. Neither alone tells a child apart: zero-sized
-/// siblings share an address, and so do a wrapper and its first field.
+/// `Kid` names a child by its address, its concrete type and its id. Zero-sized siblings share an
+/// address, and a wrapper shares an address with its first field even when both share an id.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Kid {
     address: usize,
+    type_id: TypeId,
     id: NodeId,
 }
 
@@ -120,6 +124,7 @@ impl Kid {
     pub(crate) fn of(widget: &dyn Widget) -> Kid {
         Kid {
             address: std::ptr::from_ref(widget).cast::<()>().addr(),
+            type_id: <dyn Any as Any>::type_id(widget as &dyn Any),
             id: widget.id(),
         }
     }
@@ -202,5 +207,70 @@ impl Drop for ChildScope<'_, '_> {
         self.restore();
         let _ = self.builder.frames.pop();
         self.builder.widget = self.parent;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Kid;
+    use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
+    use crate::event::{Event, Handled};
+    use crate::geometry::Size;
+    use crate::render::PaintCx;
+    use crate::widget::{EventCx, LayoutCx, Widget};
+
+    struct Inner(NodeId);
+
+    #[repr(C)]
+    struct Wrapper {
+        inner: Inner,
+    }
+
+    macro_rules! stub_widget {
+        ($ty:ty, $id:expr) => {
+            impl Widget for $ty {
+                fn id(&self) -> NodeId {
+                    $id(self)
+                }
+                fn layout(&mut self, _: &mut LayoutCx, _: Size) -> Size {
+                    Size::ZERO
+                }
+                fn paint(&self, _: &mut PaintCx) {}
+                fn event(&mut self, _: &mut EventCx, _: &Event) -> Handled {
+                    Handled::No
+                }
+                fn build_a11y(&self, _: &mut A11yBuilder) -> Option<NodeId> {
+                    None
+                }
+                fn perform_a11y(
+                    &mut self,
+                    _: NodeId,
+                    _: A11yAction,
+                    _: Option<A11yValue>,
+                ) -> A11yResult {
+                    A11yResult::Unsupported
+                }
+                fn children(&self) -> Vec<&dyn Widget> {
+                    Vec::new()
+                }
+                fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+                    Vec::new()
+                }
+            }
+        };
+    }
+
+    stub_widget!(Inner, |w: &Inner| w.0);
+    stub_widget!(Wrapper, |w: &Wrapper| w.inner.0);
+
+    #[test]
+    fn kid_distinguishes_offset_zero_wrapper_from_its_field() {
+        let wrapper = Wrapper {
+            inner: Inner(NodeId::next()),
+        };
+        assert!(
+            Kid::of(&wrapper) != Kid::of(&wrapper.inner),
+            "wrapper and its offset-zero field matched the same Kid"
+        );
     }
 }

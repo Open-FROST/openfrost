@@ -42,6 +42,7 @@ mod event_cx;
 mod flex;
 mod flex_axis;
 mod focus;
+mod fonts;
 mod geometry;
 mod json_writer;
 mod layout;

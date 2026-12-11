@@ -1,49 +1,15 @@
-//! This module holds the bundled font faces and [`PaintCx`] drawing helpers.
+//! This module holds [`PaintCx`] drawing helpers.
 
-use ofw_font::{layout_line, Font, GlyphCache, REGULAR, SEMIBOLD};
+use ofw_font::{layout_line, GlyphCache};
 use ofw_raster::{draw_mask, fill_rect, fill_rounded_rect, stroke_rect, Canvas, Color};
 
 use crate::access::{NodeId, NodeIdMap};
 use crate::access_builder::Kid;
 use crate::access_record::Records;
+pub use crate::fonts::Fonts;
 use crate::geometry::{round_device, Point, Rect};
 use crate::theme::{FocusRingStyle, TextStyle, Theme};
 use crate::widget::Widget;
-
-/// `Fonts` holds the parsed Regular and SemiBold bundled font faces.
-#[derive(Clone, Debug)]
-pub struct Fonts {
-    regular: Font<'static>,
-    semibold: Font<'static>,
-}
-
-impl Fonts {
-    /// `bundled` parses the bundled Regular and SemiBold Inter faces.
-    pub fn bundled() -> Fonts {
-        let regular = Font::parse(REGULAR).expect("bundled regular font parses");
-        let semibold = Font::parse(SEMIBOLD).expect("bundled semibold font parses");
-        Fonts { regular, semibold }
-    }
-
-    /// `regular` returns the Regular font face.
-    pub fn regular(&self) -> &Font<'static> {
-        &self.regular
-    }
-
-    /// `semibold` returns the SemiBold font face.
-    pub fn semibold(&self) -> &Font<'static> {
-        &self.semibold
-    }
-
-    /// `for_style` selects the font face matching `style`.
-    pub fn for_style(&self, style: TextStyle) -> &Font<'static> {
-        if Theme::is_bold(style) {
-            &self.semibold
-        } else {
-            &self.regular
-        }
-    }
-}
 
 /// `PaintFocus` tells a paint which node holds focus and which widget its keys go to.
 #[derive(Clone, Copy)]
@@ -108,9 +74,8 @@ impl<'a> PaintCx<'a> {
     /// `paint_root` paints `root`, the widget the published build placed first.
     pub(crate) fn paint_root(&mut self, root: &dyn Widget) {
         let record = (self.focus.records.raw(0) == Some(root.id())).then_some(0);
-        self.painting.push(Painting::of(record, root));
-        root.paint(self);
-        let _ = self.painting.pop();
+        let scope = PaintScope::enter(self, Some(Painting::of(record, root)), Point::ZERO);
+        root.paint(scope.cx);
     }
 
     /// `theme` returns the active [`Theme`].
@@ -221,10 +186,8 @@ impl<'a> PaintCx<'a> {
 
     /// `with_origin` shifts the drawing origin by `offset` while running `f`.
     pub fn with_origin(&mut self, offset: Point, f: impl FnOnce(&mut PaintCx<'_>)) {
-        let saved = self.origin;
-        self.origin = self.origin.offset(offset.x, offset.y);
-        f(self);
-        self.origin = saved;
+        let scope = PaintScope::enter(self, None, offset);
+        f(scope.cx);
     }
 
     /// `paint_child` paints `child` at `rect`. It records `rect` as the focus ring only when the
@@ -233,17 +196,18 @@ impl<'a> PaintCx<'a> {
     pub fn paint_child(&mut self, rect: Rect, child: &dyn Widget) {
         let window_rect = rect.translate(self.origin);
         let record = self.child_record(child);
-        self.painting.push(Painting::of(record, child));
-        self.with_origin(rect.origin(), |cx| child.paint(cx));
-        let _ = self.painting.pop();
+        {
+            let scope = PaintScope::enter(self, Some(Painting::of(record, child)), rect.origin());
+            child.paint(scope.cx);
+        }
         if self.owns_focus(record, child.id()) && self.focus_ring.is_none() {
             self.focus_ring = Some((window_rect, FocusRingStyle::Default));
         }
     }
 
     /// `child_record` names the record of `child`, one of the children of the widget painted now.
-    /// It finds the child's slot by its address and its id, as the build placed it, and checks the
-    /// raw id the record in that slot holds. A child the build has no record of gets `None`.
+    /// It finds the child's slot by its address, concrete type and id, as the build placed it, and
+    /// checks the raw id the record in that slot holds. A child with no record gets `None`.
     fn child_record(&self, child: &dyn Widget) -> Option<usize> {
         let parent = self.painting.last()?;
         let slot = parent.kids.iter().position(|&kid| kid == Kid::of(child))?;
@@ -279,4 +243,35 @@ fn to_i32_exact(value: f64) -> Option<i32> {
         return None;
     }
     Some(value as i32)
+}
+
+struct PaintScope<'b, 'a> {
+    cx: &'b mut PaintCx<'a>,
+    saved_origin: Point,
+    pushed: bool,
+}
+
+impl<'b, 'a> PaintScope<'b, 'a> {
+    fn enter(cx: &'b mut PaintCx<'a>, entry: Option<Painting>, offset: Point) -> Self {
+        let saved_origin = cx.origin;
+        cx.origin = cx.origin.offset(offset.x, offset.y);
+        let pushed = entry.is_some();
+        if let Some(entry) = entry {
+            cx.painting.push(entry);
+        }
+        PaintScope {
+            cx,
+            saved_origin,
+            pushed,
+        }
+    }
+}
+
+impl Drop for PaintScope<'_, '_> {
+    fn drop(&mut self) {
+        if self.pushed {
+            let _ = self.cx.painting.pop();
+        }
+        self.cx.origin = self.saved_origin;
+    }
 }

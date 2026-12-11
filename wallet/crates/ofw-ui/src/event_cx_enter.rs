@@ -43,8 +43,9 @@ impl Entry {
 impl EventCx<'_> {
     /// `dispatch_child` delivers `ev` to `child`, translating pointer points into child space.
     /// `child` must be one of the children that the widget that calls it listed in `children()`
-    /// when the toolkit entered it. The toolkit finds the child's slot in that list by its address
-    /// and its id, and checks the raw id of the record the published build placed there. Any other
+    /// when the toolkit entered it. The toolkit finds the child's slot in that list by its
+    /// address, concrete type and id, and checks the raw id of the record the published build
+    /// placed there. Any other
     /// widget gets nothing. So does a child that moved after the toolkit entered its container: a
     /// container that changes its children during an event, and then dispatches to a moved child,
     /// gets nothing for that event. A pointer event needs a child that routes the pointer. Any
@@ -106,18 +107,34 @@ impl EventCx<'_> {
 
     /// `enter` runs `f` for the widget `entry` names, at `origin`. The emitter chain holds raw
     /// widget ids, so the clipboard guard matches them against each publish's secure widgets.
+    /// Dropping the scope puts back the stack and origin on return or unwind.
     pub(crate) fn enter<R>(
         &mut self,
         entry: Entry,
         origin: Point,
         f: impl FnOnce(&mut EventCx<'_>) -> R,
     ) -> R {
-        let saved = self.origin;
-        self.origin = origin;
-        self.entered.push(entry);
-        let out = f(self);
-        let _ = self.entered.pop();
-        self.origin = saved;
-        out
+        let scope = EnterScope::enter(self, entry, origin);
+        f(scope.cx)
+    }
+}
+
+struct EnterScope<'b, 'a> {
+    cx: &'b mut EventCx<'a>,
+    saved_origin: Point,
+}
+
+impl<'b, 'a> EnterScope<'b, 'a> {
+    fn enter(cx: &'b mut EventCx<'a>, entry: Entry, origin: Point) -> Self {
+        let saved_origin = std::mem::replace(&mut cx.origin, origin);
+        cx.entered.push(entry);
+        EnterScope { cx, saved_origin }
+    }
+}
+
+impl Drop for EnterScope<'_, '_> {
+    fn drop(&mut self) {
+        let _ = self.cx.entered.pop();
+        self.cx.origin = self.saved_origin;
     }
 }

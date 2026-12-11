@@ -12,7 +12,7 @@ use crate::render::{Fonts, PaintCx};
 use crate::theme::{TextStyle, Theme};
 
 /// `Widget` is the retained-mode building block for layout, painting, input and accessibility.
-pub trait Widget {
+pub trait Widget: std::any::Any {
     /// `id` returns this widget's stable [`NodeId`]. Each widget in the tree needs an id that no
     /// other widget's id resolves to, so the toolkit can tell them apart. Two widgets whose ids
     /// are on one key break that and lock the window, as [`crate::App::is_locked`] describes. The
