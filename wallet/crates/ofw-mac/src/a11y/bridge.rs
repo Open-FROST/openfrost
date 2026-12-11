@@ -45,8 +45,6 @@ impl SyncPlan {
 /// `A11yBridge` owns one retained `OFAccessibilityElement` per live non-root [`NodeId`].
 pub(crate) struct A11yBridge {
     elements: BTreeMap<NodeId, OwnedObj>,
-    view: Id,
-    window: Id,
     was_locked: bool,
     had_modal: bool,
 }
@@ -55,8 +53,6 @@ impl A11yBridge {
     pub(crate) fn new() -> A11yBridge {
         A11yBridge {
             elements: BTreeMap::new(),
-            view: NIL,
-            window: NIL,
             was_locked: false,
             had_modal: false,
         }
@@ -79,9 +75,7 @@ impl A11yBridge {
 
     /// `prepare_sync` reconciles cached elements against `app`'s latest snapshot and collects
     /// notifications to post once the caller drops any `STATE` borrow.
-    pub(crate) fn prepare_sync(&mut self, app: &mut App, view: Id, window: Id) -> SyncPlan {
-        self.view = view;
-        self.window = window;
+    pub(crate) fn prepare_sync(&mut self, app: &mut App, view: Id) -> SyncPlan {
         let events = app.take_a11y_events();
         let snapshot = app.a11y_snapshot();
         let destroyed_ids = collect_destroyed_ids(&events);
@@ -95,9 +89,9 @@ impl A11yBridge {
     pub(crate) fn prepare_teardown(&mut self, app: &mut App) -> SyncPlan {
         let destroyed_ids = collect_destroyed_ids(&app.take_a11y_events());
         let (mut posts, mut retired) = (Vec::new(), Vec::new());
-        self.drain_all_elements(&mut posts, &mut retired);
-        self.view = NIL;
-        self.window = NIL;
+        for (_, elem) in std::mem::take(&mut self.elements) {
+            queue_retired(elem, &mut posts, &mut retired);
+        }
         self.was_locked = false;
         self.had_modal = false;
         SyncPlan {
@@ -116,7 +110,7 @@ impl A11yBridge {
     ) -> SyncPlan {
         let (mut posts, mut retired) = (Vec::new(), Vec::new());
         let live = ensure_live_elements(&mut self.elements, snapshot);
-        self.retire_dead(&destroyed_ids, &live, &mut posts, &mut retired);
+        self.retire_stale(&live, &mut posts, &mut retired);
         let has_modal = snapshot
             .nodes
             .iter()
@@ -138,7 +132,9 @@ impl A11yBridge {
 
     fn prepare_lock_teardown(&mut self, view: Id, destroyed_ids: Vec<NodeId>) -> SyncPlan {
         let (mut posts, mut retired) = (Vec::new(), Vec::new());
-        self.drain_all_elements(&mut posts, &mut retired);
+        for (_, elem) in std::mem::take(&mut self.elements) {
+            queue_retired(elem, &mut posts, &mut retired);
+        }
         if (!self.was_locked || !retired.is_empty()) && !view.is_null() {
             // SAFETY: `view` is the live `OFWView` owned by `STATE`.
             posts.push((unsafe { retain_owned(view) }, AX_LAYOUT_CHANGED));
@@ -152,18 +148,12 @@ impl A11yBridge {
         }
     }
 
-    fn retire_dead(
+    fn retire_stale(
         &mut self,
-        destroyed_ids: &[NodeId],
         live: &BTreeSet<NodeId>,
         posts: &mut Vec<(OwnedObj, &'static str)>,
         retired: &mut Vec<OwnedObj>,
     ) {
-        for &id in destroyed_ids {
-            if !live.contains(&id) {
-                self.retire_one(id, posts, retired);
-            }
-        }
         let stale: Vec<NodeId> = self
             .elements
             .keys()
@@ -171,28 +161,9 @@ impl A11yBridge {
             .filter(|id| !live.contains(id))
             .collect();
         for id in stale {
-            self.retire_one(id, posts, retired);
-        }
-    }
-
-    fn retire_one(
-        &mut self,
-        id: NodeId,
-        posts: &mut Vec<(OwnedObj, &'static str)>,
-        retired: &mut Vec<OwnedObj>,
-    ) {
-        if let Some(elem) = self.elements.remove(&id) {
-            queue_retired(elem, posts, retired);
-        }
-    }
-
-    fn drain_all_elements(
-        &mut self,
-        posts: &mut Vec<(OwnedObj, &'static str)>,
-        retired: &mut Vec<OwnedObj>,
-    ) {
-        for (_, elem) in std::mem::take(&mut self.elements) {
-            queue_retired(elem, posts, retired);
+            if let Some(elem) = self.elements.remove(&id) {
+                queue_retired(elem, posts, retired);
+            }
         }
     }
 }
@@ -254,7 +225,7 @@ fn should_coalesce_state(
 pub(crate) fn sync_live_state() {
     let plan = with_state_mut(|s| {
         s.window_open
-            .then(|| s.a11y.prepare_sync(&mut s.app, s.view, s.window))
+            .then(|| s.a11y.prepare_sync(&mut s.app, s.view))
     })
     .flatten();
     run_sync_plan(plan);

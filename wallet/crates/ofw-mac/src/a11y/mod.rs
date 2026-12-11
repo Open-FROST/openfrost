@@ -22,6 +22,14 @@ mod notify;
 mod objc_ext;
 #[cfg(target_os = "macos")]
 mod runtime;
+#[cfg(target_os = "macos")]
+mod table;
+#[cfg(target_os = "macos")]
+mod table_item;
+#[cfg(target_os = "macos")]
+mod text;
+#[cfg(target_os = "macos")]
+mod text_geom;
 
 #[cfg(target_os = "macos")]
 pub(crate) use bridge::{sync_live_state, teardown_live_state, A11yBridge};

@@ -10,7 +10,9 @@ use crate::a11y::objc_ext::{
     class_addIvar, class_getInstanceVariable, ivar_getOffset, object_getClass, retain_autorelease,
     retain_owned,
 };
-use crate::a11y::{actions, allowed, element, element_state, notify};
+use crate::a11y::{
+    actions, allowed, element, element_state, notify, table, table_item, text, text_geom,
+};
 use crate::app::{with_state, with_state_mut, AppState};
 use crate::objc::{
     add_method, class, class_addProtocol, objc_allocateClassPair, objc_registerClassPair, protocol,
@@ -58,6 +60,10 @@ fn register_all_methods(cls: Class) {
         element_state::register_state_methods(cls);
         allowed::register_allowed_method(cls);
         actions::register_action_methods(cls);
+        table::register_table_methods(cls);
+        table_item::register_table_item_methods(cls);
+        text::register_text_methods(cls);
+        text_geom::register_text_geom_methods(cls);
     }
 }
 
