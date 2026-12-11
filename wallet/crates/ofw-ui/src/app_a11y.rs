@@ -10,7 +10,7 @@ use crate::access_record::Records;
 use crate::access_relations::{ancestors, is_descendant_or_owned, owned_subtree};
 use crate::app_reach::{reach_of, Reach, Secure};
 use crate::app_seal::seal_secure_fields;
-use crate::app_secure::{secure_widgets, widget_ids_distinct};
+use crate::app_secure::{secure_widgets, tree_is_sound};
 use crate::focus::collect_focus_order;
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
@@ -53,8 +53,8 @@ impl BuildRecord {
 }
 
 /// `build_raw_snapshot` builds the next snapshot without focus, and the record of its build. An
-/// ambiguous build gives a locked snapshot. So does a widget tree in which two widgets, built or
-/// not, have ids that resolve to one live id after the build.
+/// ambiguous build gives a locked snapshot. So does a tree whose widgets share a live id or hold
+/// an unplaced stray focus stop.
 pub(crate) fn build_raw_snapshot(
     root: &dyn Widget,
     id_map: &mut NodeIdMap,
@@ -65,10 +65,10 @@ pub(crate) fn build_raw_snapshot(
     let mut builder = A11yBuilder::new(id_map, root.id());
     builder.build_root(root);
     let done = builder.finish();
-    if !widget_ids_distinct(root, id_map) {
+    if !tree_is_sound(root, &done.records, id_map) {
         return locked_snapshot(id_map, title, size, revision, done.records);
     }
-    match settle(done, id_map, title, size) {
+    match settle(root, done, id_map, title, size) {
         Ok((root_id, nodes, record)) => (unfocused(revision, root_id, nodes), record),
         Err(records) => locked_snapshot(id_map, title, size, revision, records),
     }
@@ -77,6 +77,7 @@ pub(crate) fn build_raw_snapshot(
 /// `settle` turns a finished build into the root, the nodes and the record of its snapshot. It
 /// gives back only the build's records when the build must lock the window.
 fn settle(
+    root: &dyn Widget,
     mut done: FinishedBuild,
     id_map: &mut NodeIdMap,
     title: &str,
@@ -87,7 +88,13 @@ fn settle(
     }
     let root_id = ensure_window_root(&mut done.nodes, id_map, title, size);
     let secure_nodes = normalize_snapshot_nodes(&mut done.nodes, &done.sealed);
-    let secure_widgets = secure_widgets(&done.records, &done.publications, id_map, &secure_nodes);
+    let secure_widgets = secure_widgets(
+        root,
+        &done.records,
+        &done.publications,
+        id_map,
+        &secure_nodes,
+    );
     let secure = Secure {
         ids: &secure_widgets,
         nodes: &secure_nodes,

@@ -68,8 +68,9 @@ pub(crate) fn secure_focus_stops(
 /// `filter_clipboard_effects` drops every clipboard write produced during an event or update when
 /// a secure field held focus at its start or its end, or when either snapshot was locked. It also
 /// drops the write when a widget on the emitter chain was secure in either snapshot. A write or a
-/// context menu a widget queued on itself drops when the build just published never placed that
-/// widget. It then resolves `ShowMenu` openers against `id_map`.
+/// context menu a widget queued on itself drops when the published build never completed that
+/// widget. An event-time menu drops when its opener never completed. It then resolves `ShowMenu`
+/// openers against `id_map`.
 pub(crate) fn filter_clipboard_effects(
     tagged: Vec<TaggedEffect>,
     id_map: &NodeIdMap,
@@ -95,17 +96,23 @@ fn allows_effect(item: &TaggedEffect, before: &SecureView, after: &SecureView) -
     !before.focus && !after.focus && !item.stack.iter().any(secure)
 }
 
-/// `placed` reports whether the published build placed the widget that queued a clipboard write
-/// or a context menu. A container that catches a child's build panic leaves the widgets below it
-/// unbuilt, so no secure check saw them. Their writes drop, and so do their menus, whose commands
-/// no record could take.
+/// `placed` reports whether the published build completed the widget that queued a clipboard write
+/// or opened a context menu. A container that catches a child's build panic leaves the widgets
+/// below the panic unbuilt or unfinished, so no secure check saw those widgets. Their writes drop,
+/// and their menus drop too because no record holds their openers.
 fn placed(item: &TaggedEffect, records: &Records) -> bool {
     let guarded = matches!(
         item.effect,
         AppEffect::Clipboard(_) | AppEffect::ShowMenu { .. }
     );
-    let queued = item.slots.as_ref().filter(|_| guarded);
-    queued.is_none_or(|slots| records.placed(&item.stack, slots))
+    if let Some(slots) = item.slots.as_ref().filter(|_| guarded) {
+        return records.placed(&item.stack, slots);
+    }
+    if let AppEffect::ShowMenu { opener, .. } = item.effect {
+        return opener
+            .is_some_and(|raw| records.find(raw).is_some_and(|i| records.is_completed(i)));
+    }
+    true
 }
 
 fn resolve_effect_opener(mut effect: AppEffect, id_map: &NodeIdMap) -> AppEffect {
@@ -118,16 +125,13 @@ fn resolve_effect_opener(mut effect: AppEffect, id_map: &NodeIdMap) -> AppEffect
     effect
 }
 
-/// `secure_widgets` lists the ids that tie a widget to one of `secure_nodes`. For each such node,
-/// it lists the raw id the node was given and its live id, because a widget rebuilt through the
-/// node's key holds one of them as its own id. It then adds the raw id and live id of every widget
-/// in `records` that published such a node, declares a focus stop on one, or has one as its
-/// anchor, the node it was placed under. Keys for a stop go to the widget that declares it, so
-/// that widget holds what the user types there, even when a child published the stop's node. A
-/// stop on a node that neither the widget nor a widget below it published locks the window
-/// instead, as `Records::stops_stay_below` decides. `id_map` must hold the ids of the build that
-/// produced `publications` and `records`.
+/// `secure_widgets` lists the ids that tie a widget to `secure_nodes` or to an incomplete build.
+/// For each secure node, it lists the publisher's raw and live ids, and the node's given and live
+/// ids. It adds every widget in `records` that touches a secure node. It then walks the tree under
+/// `root`, adding every widget with a secure focus stop or an incomplete build. `id_map` must hold
+/// the ids of the build that produced `publications` and `records`.
 pub(crate) fn secure_widgets(
+    root: &dyn Widget,
     records: &Records,
     publications: &[Publication],
     id_map: &NodeIdMap,
@@ -136,33 +140,82 @@ pub(crate) fn secure_widgets(
     let mut ids: BTreeSet<NodeId> = publications
         .iter()
         .filter(|p| secure_nodes.contains(&p.live))
-        .flat_map(|p| [p.given, p.live])
+        .flat_map(|p| [p.widget, id_map.resolve_live(p.widget), p.given, p.live])
         .collect();
     for (index, record) in records.iter().enumerate() {
         if records.touches(index, secure_nodes) {
             ids.extend([record.raw, id_map.resolve_live(record.raw)]);
         }
     }
+    scan_tree_secure(root, records, id_map, secure_nodes, &mut ids);
     ids
 }
 
-/// `widget_ids_distinct` reports whether no two widgets under `root` have ids that resolve to one
-/// live id. It walks the whole tree through `children()`, built or not, so a widget the build
-/// never reached, below a caught panic or in a slot another widget took, still counts. Where no
-/// walk along the build's records reaches a widget, the toolkit names it by its id: as a menu's
-/// opener and as the holder of a pointer capture. Two widgets on one id would make each of those
-/// ambiguous, so the build locks the window. Focus stops are not widget ids, and the walk doesn't
-/// compare them.
-pub(crate) fn widget_ids_distinct(root: &dyn Widget, id_map: &NodeIdMap) -> bool {
+fn scan_tree_secure(
+    root: &dyn Widget,
+    records: &Records,
+    id_map: &NodeIdMap,
+    secure_nodes: &BTreeSet<NodeId>,
+    ids: &mut BTreeSet<NodeId>,
+) {
+    let root_rec = (records.raw(0) == Some(root.id())).then_some(0);
+    let mut stack = vec![(root, root_rec)];
+    while let Some((widget, rec_opt)) = stack.pop() {
+        let incomplete = rec_opt.is_none_or(|idx| !records.is_completed(idx));
+        let secure_stop = !secure_nodes.is_empty()
+            && widget
+                .focus_stops()
+                .into_iter()
+                .any(|stop| secure_nodes.contains(&id_map.resolve_live(stop)));
+        if incomplete || secure_stop {
+            let raw = widget.id();
+            ids.extend([raw, id_map.resolve_live(raw)]);
+        }
+        push_children(widget, rec_opt, records, &mut stack);
+    }
+}
+
+/// `tree_is_sound` reports whether the tree under `root` has distinct widget ids and no unplaced
+/// widget with a stop on a published node. It walks the whole tree through `children()`, built or
+/// not, so a widget below a caught panic still counts. Two widgets on one live id lock the window,
+/// because a menu opener and a pointer capture name their widget by id. An unplaced widget
+/// published no node, so any stop it declares on a published node names another widget's node and
+/// locks the window. Focus stops are not widget ids, and the id check skips focus stops.
+pub(crate) fn tree_is_sound(root: &dyn Widget, records: &Records, id_map: &NodeIdMap) -> bool {
     let mut seen = BTreeSet::new();
-    let mut stack = vec![root];
-    while let Some(widget) = stack.pop() {
+    let root_rec = (records.raw(0) == Some(root.id())).then_some(0);
+    let mut stack = vec![(root, root_rec)];
+    while let Some((widget, rec_opt)) = stack.pop() {
         if !seen.insert(id_map.resolve_live(widget.id())) {
             return false;
         }
-        stack.extend(widget.children());
+        if rec_opt.is_none() && has_published_stop(widget, records, id_map) {
+            return false;
+        }
+        push_children(widget, rec_opt, records, &mut stack);
     }
     true
+}
+
+fn has_published_stop(widget: &dyn Widget, records: &Records, id_map: &NodeIdMap) -> bool {
+    widget
+        .focus_stops()
+        .into_iter()
+        .any(|stop| records.publisher(id_map.resolve_live(stop)).is_some())
+}
+
+fn push_children<'a>(
+    widget: &'a dyn Widget,
+    rec_opt: Option<usize>,
+    records: &Records,
+    stack: &mut Vec<(&'a dyn Widget, Option<usize>)>,
+) {
+    for (slot, child) in widget.children().into_iter().enumerate() {
+        let kid = rec_opt
+            .and_then(|r| records.at_slot(r, slot))
+            .filter(|&k| records.raw(k) == Some(child.id()));
+        stack.push((child, kid));
+    }
 }
 
 /// `scrub_text_events` keeps a pending text or composition event only while its node is published

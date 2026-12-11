@@ -91,6 +91,7 @@ impl<'a> A11yBuilder<'a> {
             own: Vec::new(),
             anchor: self.parent_stack.last().copied(),
             stops: widget.focus_stops(),
+            completed: false,
         };
         self.records.enter(parent, record)
     }
@@ -184,6 +185,7 @@ impl<'b, 'a> ChildScope<'b, 'a> {
         for (slot, kid) in left {
             let _ = builder.place(kid, Some(slot));
         }
+        builder.records.complete(record);
     }
 
     /// `restore` puts back the origin and the parent and clip stacks from before the widget.

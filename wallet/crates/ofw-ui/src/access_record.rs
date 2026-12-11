@@ -28,6 +28,8 @@ pub(crate) struct WidgetRecord {
     pub(crate) anchor: Option<NodeId>,
     /// These are the widget's focus stops, as live ids of the build.
     pub(crate) stops: Vec<NodeId>,
+    /// This flag tells whether the widget's build and all its unplaced children finished.
+    pub(crate) completed: bool,
 }
 
 /// `Records` holds a [`WidgetRecord`] for each widget one build placed, the root first. It maps
@@ -61,6 +63,18 @@ impl Records {
     pub(crate) fn publish(&mut self, index: usize, live: NodeId) {
         self.widgets[index].own.push(live);
         let _ = self.publisher.insert(live, index);
+    }
+
+    /// `complete` marks the widget `index` names as finished in this build.
+    pub(crate) fn complete(&mut self, index: usize) {
+        if let Some(record) = self.widgets.get_mut(index) {
+            record.completed = true;
+        }
+    }
+
+    /// `is_completed` reports whether the widget `index` names finished its build.
+    pub(crate) fn is_completed(&self, index: usize) -> bool {
+        self.get(index).is_some_and(|record| record.completed)
     }
 
     /// `seal_stops` turns each widget's focus stops into live ids of the build, and records the
@@ -158,9 +172,9 @@ impl Records {
         record.own.iter().any(hit) || record.stops.iter().any(hit) || anchored
     }
 
-    /// `placed` reports whether the build placed the widget at the end of `chain`, the raw ids of
-    /// the widgets from the root down. `slots` gives the slot of each widget after the root among
-    /// its parent's children, and each step checks the raw id there.
+    /// `placed` reports whether the build completed the widget at the end of `chain`, the raw ids
+    /// of the widgets from the root down. `slots` gives the slot of each widget after the root
+    /// among its parent's children, and each step checks the raw id there.
     pub(crate) fn placed(&self, chain: &[NodeId], slots: &[usize]) -> bool {
         let Some((&root, rest)) = chain.split_first() else {
             return false;
@@ -169,7 +183,9 @@ impl Records {
             self.at_slot(index, slot)
                 .filter(|&kid| self.raw(kid) == Some(raw))
         });
-        self.raw(0) == Some(root) && rest.len() == slots.len() && walk.is_some()
+        self.raw(0) == Some(root)
+            && rest.len() == slots.len()
+            && walk.is_some_and(|idx| self.is_completed(idx))
     }
 
     /// `slot` gives the slot of `children` in which the widget `parent` names placed `kid`.
