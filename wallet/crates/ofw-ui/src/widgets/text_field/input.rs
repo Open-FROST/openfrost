@@ -58,8 +58,17 @@ impl TextField {
             Key::End => self.move_to(cx, self.buf.scalar_len(), mods.shift),
             Key::Backspace => self.on_backspace(cx),
             Key::Delete => self.on_delete(cx),
+            Key::Tab if !mods.cmd && !mods.ctrl && !mods.alt => self.cancel_preedit_for_tab(cx),
             _ => Handled::No,
         }
+    }
+
+    fn cancel_preedit_for_tab(&mut self, cx: &mut EventCx) -> Handled {
+        if self.buf.preedit.take().is_some() {
+            self.refresh_scroll(cx);
+            cx.request_redraw(self);
+        }
+        Handled::No
     }
 
     fn select_all(&mut self, cx: &mut EventCx) -> Handled {
@@ -70,6 +79,9 @@ impl TextField {
     }
 
     fn copy_selection(&mut self, cx: &mut EventCx) -> Handled {
+        if self.buf.preedit.is_some() {
+            return Handled::Yes;
+        }
         let selected = self.buf.selected_raw();
         if !selected.is_empty() {
             cx.set_clipboard(self, selected.to_string());
@@ -78,7 +90,7 @@ impl TextField {
     }
 
     fn cut_selection(&mut self, cx: &mut EventCx) -> Handled {
-        if self.read_only {
+        if self.read_only || self.buf.preedit.is_some() {
             return Handled::Yes;
         }
         let selected = self.buf.selected_raw().to_string();
@@ -204,8 +216,9 @@ impl TextField {
         if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
             return Handled::No;
         }
-        self.buf.preedit = None;
-        if self.buf.replace_range(range, text) {
+        let materialized = self.buf.materialize_preedit();
+        let replaced = self.buf.replace_range(range, text);
+        if materialized || replaced {
             self.notify_change();
         }
         self.refresh_scroll(cx);

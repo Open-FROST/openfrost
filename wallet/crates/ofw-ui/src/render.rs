@@ -95,6 +95,21 @@ impl<'a> PaintCx<'a> {
         self.holds_focus(self.painting.last().and_then(|now| now.record), id)
     }
 
+    /// `has_pointer_capture` reports whether the widget painted now holds live pointer capture
+    /// under `id`.
+    pub(crate) fn has_pointer_capture(&self, id: NodeId) -> bool {
+        let Some(cap) = self.focus.capture.filter(|c| c.live) else {
+            return false;
+        };
+        let cur_raw = self
+            .painting
+            .last()
+            .and_then(|now| now.record)
+            .and_then(|rec| self.focus.records.raw(rec));
+        let live = |n| self.focus.id_map.resolve_live(n);
+        cur_raw == Some(cap.holder) && live(cap.target) == live(id)
+    }
+
     /// `holds_focus` reports whether the focused node resolves from `id` and its keys go to the
     /// widget `record` names, or to a widget below it.
     fn holds_focus(&self, record: Option<usize>, id: NodeId) -> bool {
@@ -102,6 +117,7 @@ impl<'a> PaintCx<'a> {
             focused,
             id_map,
             records,
+            ..
         } = self.focus;
         let Some(focused) = focused.filter(|&f| f == id_map.resolve_live(id)) else {
             return false;
@@ -225,6 +241,7 @@ impl<'a> PaintCx<'a> {
             focused,
             id_map,
             records,
+            ..
         } = self.focus;
         let focused = focused.filter(|&f| f == id_map.resolve_live(id));
         record.is_some() && focused.and_then(|f| records.owner(f)) == record

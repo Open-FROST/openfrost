@@ -3,8 +3,9 @@
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 use super::Button;
-use crate::access::NodeIdMap;
+use crate::action_scope::run_with_action_cx;
 use crate::event::{Cursor, Event, Handled, Key, Mods, MouseButton};
+use crate::event_cx::Entry;
 use crate::geometry::Point;
 use crate::widget::EventCx;
 
@@ -122,12 +123,10 @@ impl Button {
         let Some(mut cb) = self.on_press.take() else {
             return;
         };
+        let entry = Entry::of(0, self);
         let theme = self.last_theme;
-        let mut temp_ids = NodeIdMap::new();
         let outcome = catch_unwind(AssertUnwindSafe(|| {
-            let mut cx = EventCx::for_a11y_action(self, &theme, &mut temp_ids);
-            cb(self, &mut cx);
-            cx.into_outcome()
+            run_with_action_cx(entry, theme, |cx| cb(self, cx))
         }));
         self.on_press = Some(cb);
         match outcome {

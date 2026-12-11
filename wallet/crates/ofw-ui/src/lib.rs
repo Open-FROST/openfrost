@@ -27,6 +27,7 @@ mod access_state;
 mod access_text;
 mod access_tree;
 mod access_validate;
+mod action_scope;
 mod app;
 mod app_a11y;
 mod app_a11y_gate;

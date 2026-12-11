@@ -24,7 +24,6 @@ use crate::app_a11y::BuildRecord;
 use crate::app_a11y_gate::check_a11y_gate;
 use crate::app_dispatch::route_event;
 use crate::app_keyboard::dispatch_cancel;
-use crate::app_route::perform_along;
 use crate::event::{AppEffect, Cursor, Event, Handled, MouseButton};
 use crate::focus::{paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
@@ -220,6 +219,7 @@ impl App {
                 self.scale,
                 PaintFocus {
                     focused: focused_live,
+                    capture: self.pointer_capture.filter(|c| c.live),
                     id_map: &self.id_map,
                     records: &self.build.records,
                 },
@@ -276,13 +276,7 @@ impl App {
             .snapshot
             .node(id)
             .map_or(Point::ZERO, |node| node.bounds.origin());
-        let target = self.build.action_target(id, &self.id_map);
-        let records = &self.build.records;
-        let path = records.publisher(id).map(|index| records.path(index));
-        let result = path.map_or(A11yResult::Unsupported, |path| {
-            let action = (action.clone(), value);
-            perform_along(self.root.as_mut(), records, &path, target, action)
-        });
+        let result = self.run_a11y_action(id, origin, action.clone(), value);
         // Whatever the answer, the widget may have changed state or queued work, such as marking
         // itself invalid, so the call always drains and publishes.
         self.finish_a11y_action(id, action, result, origin)

@@ -50,6 +50,16 @@ impl TextField {
         cx.request_focus(self, Some(self.id));
         cx.set_cursor(self, Cursor::Text);
         let pos = self.hit_offset_for_cx(cx, at.x);
+        if !self.read_only && self.buf.materialize_preedit() {
+            self.notify_change();
+        }
+        self.apply_click_selection(cx, pos, mods.shift, clicks);
+        self.refresh_scroll(cx);
+        cx.request_redraw(self);
+        Handled::Yes
+    }
+
+    fn apply_click_selection(&mut self, cx: &mut EventCx, pos: usize, shift: bool, clicks: u8) {
         if clicks >= 3 {
             self.buf.set_selection(0, self.buf.scalar_len());
             self.dragging = false;
@@ -58,13 +68,10 @@ impl TextField {
             self.buf.set_selection(start, end);
             self.dragging = false;
         } else {
-            self.buf.set_caret(pos, mods.shift);
+            self.buf.set_caret(pos, shift);
             self.dragging = true;
             cx.capture_pointer(self, self.id);
         }
-        self.refresh_scroll(cx);
-        cx.request_redraw(self);
-        Handled::Yes
     }
 
     pub(super) fn on_mouse_up(&mut self, cx: &mut EventCx) -> Handled {

@@ -93,7 +93,8 @@ impl TextField {
         self
     }
 
-    /// `max_chars` caps the stored text length in Unicode scalar values.
+    /// `max_chars` caps the stored text length in Unicode scalar values. New fields default to
+    /// 4,096 characters and clamp explicit limits at 65,536 characters.
     pub fn max_chars(mut self, max: usize) -> TextField {
         self.buf.set_max_chars(max);
         self

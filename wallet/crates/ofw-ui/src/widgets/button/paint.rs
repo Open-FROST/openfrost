@@ -34,7 +34,7 @@ impl Button {
             cx.stroke_dashed_rect(bounds, BORDER_NORMAL, DASH_LEN, DASH_GAP, theme.ink);
             return theme.ink;
         }
-        if self.pressed {
+        if self.pressed && cx.has_pointer_capture(self.id) {
             paint_bordered(cx, bounds, BORDER_PRESSED, theme.ink, theme.accent);
             return theme.ink;
         }

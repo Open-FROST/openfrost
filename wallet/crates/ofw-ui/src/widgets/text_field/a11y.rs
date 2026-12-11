@@ -99,12 +99,18 @@ impl TextField {
     }
 
     fn a11y_set_caret(&mut self, pos: usize) -> A11yResult {
+        if !self.read_only && self.buf.materialize_preedit() {
+            self.notify_change();
+        }
         self.buf.set_caret(pos, false);
         self.sync_scroll_a11y();
         A11yResult::Handled
     }
 
     fn a11y_set_selection(&mut self, start: usize, end: usize) -> A11yResult {
+        if !self.read_only && self.buf.materialize_preedit() {
+            self.notify_change();
+        }
         self.buf.set_selection(start, end);
         self.sync_scroll_a11y();
         A11yResult::Handled
@@ -127,12 +133,12 @@ impl TextField {
     }
 
     fn a11y_insert_text(&mut self, at: usize, text: &str) -> A11yResult {
-        if self.read_only {
+        if self.read_only || at > self.buf.composed_scalar_len() {
             return A11yResult::Rejected;
         }
-        let pos = at.min(self.buf.scalar_len());
-        self.buf.preedit = None;
-        if self.buf.replace_range((pos, pos), text) {
+        let materialized = self.buf.materialize_preedit();
+        let inserted = self.buf.replace_range((at, at), text);
+        if materialized || inserted {
             self.notify_change();
         }
         self.sync_scroll_a11y();
@@ -140,15 +146,12 @@ impl TextField {
     }
 
     fn a11y_replace_text(&mut self, range: (usize, usize), text: &str) -> A11yResult {
-        if self.read_only {
+        if self.read_only || range.0 > range.1 || range.1 > self.buf.composed_scalar_len() {
             return A11yResult::Rejected;
         }
-        let len = self.buf.scalar_len();
-        if range.0 > range.1 || range.1 > len {
-            return A11yResult::Rejected;
-        }
-        self.buf.preedit = None;
-        if self.buf.replace_range(range, text) {
+        let materialized = self.buf.materialize_preedit();
+        let replaced = self.buf.replace_range(range, text);
+        if materialized || replaced {
             self.notify_change();
         }
         self.sync_scroll_a11y();

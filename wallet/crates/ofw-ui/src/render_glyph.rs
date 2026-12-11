@@ -185,6 +185,7 @@ mod tests {
         let (id_map, records) = (NodeIdMap::new(), Records::default());
         let focus = PaintFocus {
             focused: None,
+            capture: None,
             id_map: &id_map,
             records: &records,
         };
@@ -215,6 +216,7 @@ mod tests {
         let (id_map, records) = (NodeIdMap::new(), Records::default());
         let focus = PaintFocus {
             focused: None,
+            capture: None,
             id_map: &id_map,
             records: &records,
         };

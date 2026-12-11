@@ -3,6 +3,11 @@
 
 use ofw_font::display_safe;
 
+/// Default maximum character count for unbounded text fields.
+const DEFAULT_MAX_CHARS: usize = 4_096;
+/// Hard ceiling for explicit `TextField::max_chars` limits.
+const HARD_MAX_CHARS: usize = 65_536;
+
 /// `Preedit` holds active provisional IME text replacing a scalar range in committed text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Preedit {
@@ -17,7 +22,7 @@ pub(super) struct TextBuffer {
     pub(super) anchor: usize,
     pub(super) caret: usize,
     pub(super) preedit: Option<Preedit>,
-    pub(super) max_chars: Option<usize>,
+    pub(super) max_chars: usize,
 }
 
 impl TextBuffer {
@@ -27,12 +32,24 @@ impl TextBuffer {
             anchor: 0,
             caret: 0,
             preedit: None,
-            max_chars: None,
+            max_chars: DEFAULT_MAX_CHARS,
         }
     }
 
     pub(super) fn scalar_len(&self) -> usize {
         self.committed.chars().count()
+    }
+
+    pub(super) fn composed_scalar_len(&self) -> usize {
+        match &self.preedit {
+            Some(p) => {
+                let removed = p.replace.1.saturating_sub(p.replace.0);
+                self.scalar_len()
+                    .saturating_sub(removed)
+                    .saturating_add(p.text.chars().count())
+            }
+            None => self.scalar_len(),
+        }
     }
 
     pub(super) fn committed_selection(&self) -> (usize, usize) {
@@ -44,9 +61,10 @@ impl TextBuffer {
     }
 
     pub(super) fn set_max_chars(&mut self, max: usize) {
-        self.max_chars = Some(max);
+        let cap = max.min(HARD_MAX_CHARS);
+        self.max_chars = cap;
         self.preedit = None;
-        let truncated = take_chars(&self.committed, max);
+        let truncated = take_chars(&self.committed, cap);
         if truncated.len() != self.committed.len() {
             self.committed = truncated;
         }
@@ -57,10 +75,7 @@ impl TextBuffer {
 
     pub(super) fn set_text(&mut self, text: &str) {
         self.preedit = None;
-        self.committed = match self.max_chars {
-            Some(max) => take_chars(text, max),
-            None => text.to_string(),
-        };
+        self.committed = take_chars(text, self.max_chars);
         let end = self.scalar_len();
         self.anchor = end;
         self.caret = end;
@@ -71,10 +86,7 @@ impl TextBuffer {
         let start = range.0.min(len);
         let end = range.1.min(len).max(start);
         let base_len = len - (end - start);
-        let piece = match self.max_chars {
-            Some(max) => take_chars(insert, max.saturating_sub(base_len)),
-            None => insert.to_string(),
-        };
+        let piece = take_chars(insert, self.max_chars.saturating_sub(base_len));
         let start_b = scalar_to_byte(&self.committed, start);
         let end_b = scalar_to_byte(&self.committed, end);
         let piece_chars = piece.chars().count();
@@ -153,10 +165,7 @@ impl TextBuffer {
             replace.1.min(len).max(replace.0.min(len)),
         );
         let base_len = len - (replace.1 - replace.0);
-        let piece = match self.max_chars {
-            Some(max) => take_chars(text, max.saturating_sub(base_len)),
-            None => text.to_string(),
-        };
+        let piece = take_chars(text, self.max_chars.saturating_sub(base_len));
         if piece.is_empty() {
             self.preedit = None;
             return;
@@ -167,6 +176,17 @@ impl TextBuffer {
             text: piece,
             caret: clamped_caret,
         });
+    }
+
+    pub(super) fn materialize_preedit(&mut self) -> bool {
+        let Some(p) = self.preedit.take() else {
+            return false;
+        };
+        let changed = self.replace_range(p.replace, &p.text);
+        let caret = (p.replace.0 + p.caret).min(self.scalar_len());
+        self.anchor = caret;
+        self.caret = caret;
+        changed
     }
 
     pub(super) fn commit_preedit(&mut self, text: &str) -> bool {
@@ -235,7 +255,7 @@ fn take_chars(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
-fn scalar_to_byte(text: &str, scalar_index: usize) -> usize {
+pub(super) fn scalar_to_byte(text: &str, scalar_index: usize) -> usize {
     text.char_indices()
         .nth(scalar_index)
         .map_or(text.len(), |(b, _)| b)
