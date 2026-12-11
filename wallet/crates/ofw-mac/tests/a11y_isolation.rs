@@ -7,15 +7,16 @@ mod common;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use common::a11y_iso_widgets::{DisabledField, ExpandMock, LockTrigger, ModalToggle};
+use common::a11y_ax::ax_is_settable;
+use common::a11y_iso_widgets::{DisabledField, ExpandMock, GroupWrap, LockTrigger, ModalToggle};
 use common::a11y_objc::{
     msg_bool, msg_hit_test, msg_id, msg_rect, msg_selector_allowed, msg_set_bool, msg_set_range,
     msg_str, read_array, release_obj, retain_obj, Point2, Range2,
 };
 use common::a11y_text_mock::TextMock;
-use common::a11y_widgets::{AnnounceRecorder, PressWidget};
+use common::a11y_widgets::{AnnounceRecorder, LockedAnnounceRecorder, PressWidget, SecureMock};
 use ofw_mac::a11y::HeadlessA11y;
-use ofw_mac::effects::{run_effect_batch, EffectBatch};
+use ofw_mac::effects::{run_effect_batch, run_effects, EffectBatch};
 use ofw_ui::{Announcement, App, AppEffect, Column, Event, Key, Mods, NodeId, Row, Size, Theme};
 
 fn lock_pair_snapshots() -> (ofw_ui::A11ySnapshot, ofw_ui::A11ySnapshot) {
@@ -42,9 +43,13 @@ fn locked_effect_batch_suppresses_announcements() {
     );
     run_effect_batch(
         &mut rec,
-        EffectBatch::from_snapshots(&locked, &unlocked, fx),
+        EffectBatch::from_snapshots(&locked, &unlocked, fx.clone()),
     );
     assert!(rec.0.is_empty());
+
+    let mut locked_host = LockedAnnounceRecorder(Vec::new());
+    run_effects(&mut locked_host, fx);
+    assert!(locked_host.0.is_empty());
 }
 
 #[test]
@@ -88,6 +93,7 @@ fn modal_inaccessible_cached_proxies_fail_closed_and_resume_on_close() {
     let root = Column::new().push(bg_mock).push(ModalToggle {
         id: modal_id,
         open: open.clone(),
+        owns: None,
     });
     let mut host = HeadlessA11y::new(App::new(Box::new(root), Theme::light()));
     let cached = retain_obj(host.element(bg_id));
@@ -177,4 +183,56 @@ fn expand_setter_toggles_and_respects_disabled() {
     assert!(expanded.get() && msg_bool(elem, c"isAccessibilityExpanded"));
     msg_set_bool(elem, c"setAccessibilityExpanded:", false);
     assert!(!expanded.get() && !msg_bool(elem, c"isAccessibilityExpanded"));
+    assert!(ax_is_settable(elem, c"AXExpanded"));
+    assert!(!ax_is_settable(dis, c"AXExpanded"));
+}
+
+#[test]
+fn appkit_settable_blocks_secure_readonly_and_disabled_attributes() {
+    let (ed_id, ro_id) = (NodeId::next(), NodeId::next());
+    let (dis_id, sec_id) = (NodeId::next(), NodeId::next());
+    let (ed_m, _) = TextMock::plain(ed_id, "abc", false);
+    let (ro_m, _) = TextMock::plain(ro_id, "abc", true);
+    let (dis_m, _) = TextMock::plain(dis_id, "abc", false);
+    let sec_m = SecureMock {
+        id: sec_id,
+        read_backs: Rc::new(Cell::new(0)),
+        queued: Vec::new(),
+    };
+    let root = Column::new()
+        .push(ed_m)
+        .push(ro_m)
+        .push(DisabledField { inner: dis_m })
+        .push(sec_m);
+    let host = HeadlessA11y::new(App::new(Box::new(root), Theme::light()));
+    let sel_attr = c"AXSelectedTextRange";
+    let (dis, sec) = (host.element(dis_id), host.element(sec_id));
+    assert!(ax_is_settable(host.element(ed_id), sel_attr));
+    assert!(!ax_is_settable(host.element(ro_id), sel_attr));
+    assert!(!ax_is_settable(dis, sel_attr) && !ax_is_settable(dis, c"AXFocused"));
+    assert!(!ax_is_settable(sec, sel_attr) && !ax_is_settable(sec, c"AXValue"));
+}
+
+#[test]
+fn owned_modal_node_resolves_accessible_parent_past_inaccessible_container() {
+    let (grp_id, owned_id, modal_id) = (NodeId::next(), NodeId::next(), NodeId::next());
+    let btn = PressWidget {
+        id: owned_id,
+        presses: Rc::new(Cell::new(0)),
+    };
+    let modal = ModalToggle {
+        id: modal_id,
+        open: Rc::new(Cell::new(true)),
+        owns: Some(owned_id),
+    };
+    let root = Column::new()
+        .push(GroupWrap {
+            id: grp_id,
+            child: Box::new(btn),
+        })
+        .push(modal);
+    let host = HeadlessA11y::new(App::new(Box::new(root), Theme::light()));
+    let (owned, modal_elem) = (host.element(owned_id), host.element(modal_id));
+    assert!(!owned.is_null() && !modal_elem.is_null());
+    assert_eq!(msg_id(owned, c"accessibilityParent"), modal_elem);
 }

@@ -2,7 +2,7 @@
 
 use std::ffi::{c_void, CStr};
 
-use ofw_ui::{A11yAction, Role, States};
+use ofw_ui::{A11yAction, A11yNode, A11ySnapshot, NodeId, Role, States};
 
 use crate::a11y::objc_ext::{ns_array, retain_autorelease, ENC_FRAME, ENC_VOID_BOOL};
 use crate::a11y::runtime::{
@@ -112,7 +112,7 @@ extern "C" fn on_focused(this: Id, _cmd: Sel) -> Bool {
 
 extern "C" fn on_set_focused(this: Id, _cmd: Sel, focused: Bool) {
     catch_app_panic((), || {
-        if focused != YES {
+        if focused == NO {
             return;
         }
         let target = with_live_node(this, |_, _, node| node.id);
@@ -181,21 +181,55 @@ extern "C" fn on_protected(this: Id, _cmd: Sel) -> Bool {
     })
 }
 
+fn accessible_owner(snap: &A11ySnapshot, id: NodeId) -> Option<NodeId> {
+    snap.nodes
+        .iter()
+        .find(|n| {
+            n.id != snap.root
+                && !n.states.contains(States::INACCESSIBLE)
+                && n.relations.owns.contains(&id)
+        })
+        .map(|n| n.id)
+}
+
+fn accessible_parent(snap: &A11ySnapshot, node: &A11yNode) -> Option<NodeId> {
+    let mut cur = node.parent;
+    let mut steps = 0;
+    while let Some(pid) = cur {
+        if pid == snap.root || steps >= snap.nodes.len() {
+            return None;
+        }
+        steps += 1;
+        let p = snap.node(pid)?;
+        if !p.states.contains(States::INACCESSIBLE) {
+            return Some(pid);
+        }
+        if steps == 1 {
+            if let Some(owner) = accessible_owner(snap, node.id) {
+                return Some(owner);
+            }
+        }
+        cur = p.parent;
+    }
+    None
+}
+
 extern "C" fn on_parent(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
         let info = with_live_node(this, |state, snap, node| {
-            (node.parent, snap.root, state.view)
+            (accessible_parent(snap, node), state.view)
         });
-        let Some((parent, root, view)) = info else {
+        let Some((parent, view)) = info else {
             return NIL;
         };
-        match parent {
-            Some(pid) if pid != root => element_ptr_for(pid),
-            _ => {
-                // SAFETY: `view` is the live `OFWView` owned by `STATE` (or null).
-                unsafe { retain_autorelease(view) }
+        if let Some(pid) = parent {
+            let ptr = element_ptr_for(pid);
+            if !ptr.is_null() {
+                return ptr;
             }
         }
+        // SAFETY: `view` is the live `OFWView` owned by `STATE` (or null).
+        unsafe { retain_autorelease(view) }
     })
 }
 

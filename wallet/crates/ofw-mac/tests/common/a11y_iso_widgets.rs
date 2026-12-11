@@ -76,6 +76,7 @@ impl Widget for LockTrigger {
 pub struct ModalToggle {
     pub id: NodeId,
     pub open: Rc<Cell<bool>>,
+    pub owns: Option<NodeId>,
 }
 
 impl Widget for ModalToggle {
@@ -100,6 +101,9 @@ impl Widget for ModalToggle {
             b.bounds(Size::new(120.0, 32.0)),
         );
         node.states = States::MODAL;
+        if let Some(owned) = self.owns {
+            node.relations.owns.push(owned);
+        }
         Some(b.add_leaf(node))
     }
     fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
@@ -211,5 +215,41 @@ impl Widget for ExpandMock {
     }
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
         Vec::new()
+    }
+}
+
+pub struct GroupWrap {
+    pub id: NodeId,
+    pub child: Box<dyn Widget>,
+}
+
+impl Widget for GroupWrap {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        self.child.layout(cx, max)
+    }
+    fn paint(&self, cx: &mut PaintCx) {
+        self.child.paint(cx);
+    }
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        self.child.event(cx, ev)
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let sz = Size::new(200.0, 40.0);
+        let node = A11yNode::new(self.id, Role::Group, "Box", b.bounds(sz));
+        Some(b.with_node(node, |b| {
+            let _ = b.build_child(self.child.as_ref());
+        }))
+    }
+    fn perform_a11y(&mut self, id: NodeId, a: A11yAction, v: Option<A11yValue>) -> A11yResult {
+        self.child.perform_a11y(id, a, v)
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        vec![self.child.as_ref()]
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        vec![self.child.as_mut()]
     }
 }

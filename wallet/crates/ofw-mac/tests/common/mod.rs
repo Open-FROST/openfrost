@@ -3,6 +3,8 @@
 #![allow(dead_code)]
 
 #[cfg(target_os = "macos")]
+pub mod a11y_ax;
+#[cfg(target_os = "macos")]
 pub mod a11y_iso_widgets;
 #[cfg(target_os = "macos")]
 pub mod a11y_objc;

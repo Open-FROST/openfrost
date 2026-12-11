@@ -49,6 +49,7 @@ fn suppressed_secure_events(sec: NodeId) -> Vec<A11yEvent> {
             inserted: "x".into(),
         },
         A11yEvent::ValueChanged(sec),
+        A11yEvent::StateChanged(sec),
         A11yEvent::CompositionUpdated {
             id: sec,
             range: (0, 1),

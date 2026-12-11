@@ -37,6 +37,10 @@ pub trait EffectHost {
     /// `is_secure_focus` reports whether keys need secure handling: keyboard focus rests on a
     /// secure text field, or the window is locked.
     fn is_secure_focus(&self) -> bool;
+    /// `is_locked` reports whether the window is locked against input and spoken announcements.
+    fn is_locked(&self) -> bool {
+        false
+    }
     /// `set_cursor` sets the native window cursor shape.
     fn set_cursor(&mut self, cursor: Cursor);
     /// `write_clipboard` writes plain UTF-8 text to the system pasteboard.
@@ -127,8 +131,9 @@ pub fn run_effect_batch(host: &mut impl EffectHost, batch: EffectBatch) {
 /// `run_effects` applies [`AppEffect`]s through `host`, snapshotting secure focus before running
 /// any effect and releasing the swallowed right mouse button after a context menu closes.
 pub fn run_effects(host: &mut impl EffectHost, effects: Vec<AppEffect>) {
-    let block = host.is_secure_focus();
-    run_effect_batch(host, EffectBatch::new(block, effects));
+    let mut batch = EffectBatch::new(host.is_secure_focus(), effects);
+    batch.block_announcements = host.is_locked();
+    run_effect_batch(host, batch);
 }
 
 /// `route_context_menu_command` delivers a chosen context menu item id to its menu opener through

@@ -184,6 +184,10 @@ impl EffectHost for MacEffectHost {
         with_state(|s| is_secure_focus(&s.app.a11y_snapshot())).unwrap_or(true)
     }
 
+    fn is_locked(&self) -> bool {
+        with_state(|s| !s.window_open || s.app.is_locked()).unwrap_or(true)
+    }
+
     fn set_cursor(&mut self, cursor: Cursor) {
         with_state_mut(|s| s.cursor = cursor);
         view::apply_cursor(cursor);

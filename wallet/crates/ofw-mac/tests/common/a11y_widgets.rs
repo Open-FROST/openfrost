@@ -123,6 +123,38 @@ impl Widget for SecureMock {
 
 pub struct AnnounceRecorder(pub Vec<(String, Priority)>);
 
+pub struct LockedAnnounceRecorder(pub Vec<(String, Priority)>);
+
+impl EffectHost for LockedAnnounceRecorder {
+    fn is_secure_focus(&self) -> bool {
+        true
+    }
+    fn is_locked(&self) -> bool {
+        true
+    }
+    fn set_cursor(&mut self, _cursor: Cursor) {}
+    fn write_clipboard(&mut self, _text: &str) {}
+    fn popup_context_menu(&mut self, _i: &[MacMenuItem], _a: Point) -> bool {
+        false
+    }
+    fn replace_menu_opener(&mut self, _o: Option<NodeId>) -> Option<NodeId> {
+        None
+    }
+    fn menu_opener(&self) -> Option<NodeId> {
+        None
+    }
+    fn deliver_to_opener(&mut self, _id: NodeId, _ev: Event) {}
+    fn take_right_down_point(&mut self) -> Option<Point> {
+        None
+    }
+    fn dispatch_event(&mut self, _ev: Event) {}
+    fn request_redraw(&mut self) {}
+    fn announce(&mut self, announcement: &Announcement) {
+        self.0
+            .push((announcement.text.clone(), announcement.priority));
+    }
+}
+
 impl EffectHost for AnnounceRecorder {
     fn is_secure_focus(&self) -> bool {
         false

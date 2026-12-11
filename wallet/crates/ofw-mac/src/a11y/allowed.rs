@@ -6,9 +6,9 @@ use ofw_ui::{A11yNode, A11yValue, Role, States};
 
 use crate::a11y::element::{has_value_description, is_checkable, uses_title};
 use crate::a11y::map;
-use crate::a11y::objc_ext::ENC_BOOL_SEL;
+use crate::a11y::objc_ext::{selector_is_setter, ENC_BOOL_SEL};
 use crate::a11y::runtime::{add_methods, with_live_node};
-use crate::objc::{catch_panic, sel, Bool, Class, Id, Sel, NO, YES};
+use crate::objc::{catch_panic, from_ns_string, sel, Bool, Class, Id, Sel, ENC_BOOL_1, NO, YES};
 
 const TEXT_READ_SELECTORS: &[&CStr] = &[
     c"accessibilityNumberOfCharacters",
@@ -39,23 +39,33 @@ const ROW_LIST_SELECTORS: &[&CStr] = &[
     c"accessibilitySelectedRows",
 ];
 
-/// `register_allowed_method` attaches `isAccessibilitySelectorAllowed:` on `OFAccessibilityElement`.
+/// `register_allowed_method` attaches selector-gating and settable methods on `OFAccessibilityElement`.
 ///
 /// # Safety
 ///
 /// `cls` must be an un-registered `OFAccessibilityElement` class pair.
 pub(crate) unsafe fn register_allowed_method(cls: Class) {
-    let methods = &[(
-        c"isAccessibilitySelectorAllowed:",
-        on_selector_allowed as *const c_void,
-        ENC_BOOL_SEL,
-    )];
-    // SAFETY: Caller guarantees `cls` is un-registered and IMP matches `ENC_BOOL_SEL`.
+    let methods = &[
+        (
+            c"isAccessibilitySelectorAllowed:",
+            on_selector_allowed as *const c_void,
+            ENC_BOOL_SEL,
+        ),
+        (
+            c"accessibilityIsAttributeSettable:",
+            on_is_attribute_settable as *const c_void,
+            ENC_BOOL_1,
+        ),
+    ];
+    // SAFETY: Caller guarantees `cls` is un-registered and every IMP matches its type encoding.
     unsafe { add_methods(cls, methods) };
 }
 
 extern "C" fn on_selector_allowed(this: Id, _cmd: Sel, selector: Sel) -> Bool {
     catch_panic(NO, || {
+        if selector.is_null() {
+            return NO;
+        }
         with_live_node(this, |_, _, node| {
             if selector_allowed_for(node, selector) {
                 YES
@@ -65,6 +75,38 @@ extern "C" fn on_selector_allowed(this: Id, _cmd: Sel, selector: Sel) -> Bool {
         })
         .unwrap_or(NO)
     })
+}
+
+extern "C" fn on_is_attribute_settable(this: Id, _cmd: Sel, attr: Id) -> Bool {
+    catch_panic(NO, || {
+        if attr.is_null() {
+            return NO;
+        }
+        // SAFETY: AppKit passes an `NSString` attribute name to `accessibilityIsAttributeSettable:`.
+        let Some(name) = (unsafe { from_ns_string(attr) }) else {
+            return NO;
+        };
+        let Some(setter) = settable_selector(&name) else {
+            return NO;
+        };
+        with_live_node(this, |_, _, node| {
+            if selector_allowed_for(node, setter) {
+                YES
+            } else {
+                NO
+            }
+        })
+        .unwrap_or(NO)
+    })
+}
+
+fn settable_selector(attr: &str) -> Option<Sel> {
+    match attr {
+        "AXFocused" => Some(sel(c"setAccessibilityFocused:")),
+        "AXExpanded" => Some(sel(c"setAccessibilityExpanded:")),
+        "AXSelectedTextRange" => Some(sel(c"setAccessibilitySelectedTextRange:")),
+        _ => None,
+    }
 }
 
 fn selector_allowed_for(node: &A11yNode, selector: Sel) -> bool {
@@ -190,5 +232,5 @@ fn misc_selector_allowed(node: &A11yNode, selector: Sel) -> bool {
     pairs
         .iter()
         .find_map(|&(name, ok)| (selector == sel(name)).then_some(ok))
-        .unwrap_or(true)
+        .unwrap_or_else(|| !selector_is_setter(selector))
 }

@@ -8,6 +8,7 @@ use std::cell::Cell;
 use std::ffi::CStr;
 use std::rc::Rc;
 
+use common::a11y_ax::{ax_attr_names, ax_is_settable, ax_str_attr};
 use common::a11y_objc::{
     msg_bool, msg_bool_1_id, msg_hit_test, msg_id, msg_selector_allowed, msg_str, read_array,
     read_str, release_obj, retain_obj, Id, Point2, NIL,
@@ -189,4 +190,26 @@ fn ambiguous_duplicate_id_lock_tears_down_elements_and_empties_canvas() {
     assert!(!msg_bool(old_elem, c"isAccessibilityElement"));
     assert!(msg_id(old_elem, c"accessibilityRole").is_null());
     release_obj(old_elem);
+}
+
+#[test]
+fn appkit_entry_points_expose_role_description_frame_and_read_only_attrs() {
+    let btn_id = NodeId::next();
+    let host = press_host(btn_id, Rc::new(Cell::new(0)));
+    let elem = host.element(btn_id);
+
+    let names = ax_attr_names(elem);
+    for expected in ["AXRoleDescription", "AXFrame", "AXPosition", "AXSize"] {
+        assert!(
+            names.iter().any(|n| n == expected),
+            "missing {expected}: {names:?}"
+        );
+    }
+    let desc = ax_str_attr(elem, c"AXRoleDescription");
+    assert!(desc.as_deref().is_some_and(|s| !s.is_empty()));
+    assert!(!ax_is_settable(elem, c"AXRole"));
+    assert!(!ax_is_settable(elem, c"AXValue"));
+    assert!(!ax_is_settable(elem, c"AXTitle"));
+    assert!(!ax_is_settable(elem, c"AXExpanded"));
+    assert!(ax_is_settable(elem, c"AXFocused"));
 }

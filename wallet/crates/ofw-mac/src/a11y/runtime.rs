@@ -26,9 +26,14 @@ static ELEMENT_CLASS: OnceLock<(usize, isize)> = OnceLock::new();
 pub(crate) fn element_class_info() -> (Class, isize) {
     let &(raw_cls, offset) = ELEMENT_CLASS.get_or_init(|| {
         notify::enable_protected_content();
-        // SAFETY: `NSObject` is a valid superclass and `OFAccessibilityElement` registers once.
+        // SAFETY: `NSAccessibilityElement` is a valid superclass and `OFAccessibilityElement`
+        // registers once.
         let cls = unsafe {
-            objc_allocateClassPair(class(c"NSObject"), c"OFAccessibilityElement".as_ptr(), 0)
+            objc_allocateClassPair(
+                class(c"NSAccessibilityElement"),
+                c"OFAccessibilityElement".as_ptr(),
+                0,
+            )
         };
         assert!(
             !cls.is_null(),
