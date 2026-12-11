@@ -113,6 +113,14 @@ impl std::error::Error for ElectrumError {
 
 impl From<TlsError> for ElectrumError {
     fn from(error: TlsError) -> Self {
+        if let TlsError::Io(ref io_err) = error {
+            if matches!(
+                io_err.kind(),
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+            ) {
+                return Self::TimedOut;
+            }
+        }
         Self::Tls(error)
     }
 }

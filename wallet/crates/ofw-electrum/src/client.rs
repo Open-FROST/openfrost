@@ -48,6 +48,11 @@ impl<S> ElectrumClient<S> {
         self.wire.get_ref()
     }
 
+    /// Returns the configured per-call request timeout duration.
+    pub(crate) fn request_timeout(&self) -> Duration {
+        self.request_timeout
+    }
+
     /// Borrows the internal wire stream for transport shutdown.
     pub(crate) fn wire_mut(&mut self) -> &mut LineStream<S> {
         &mut self.wire

@@ -25,6 +25,7 @@ mod methods;
 mod parse;
 mod rpc_frame;
 mod scripthash;
+mod stream;
 mod transport;
 mod types;
 mod wire;
@@ -36,9 +37,8 @@ pub use fee::parse_electrum_feerate_sat_per_kvb;
 pub use merkle::{verify_merkle_root, MerkleProof, MAX_MERKLE_DEPTH};
 pub use parse::{MAX_HEADERS_PER_CALL, MAX_RAW_TX_BYTES};
 pub use scripthash::ScriptHash;
-pub use transport::{
-    connect_transport, ElectrumEndpoint, ElectrumStream, ElectrumTlsPolicy, ElectrumTransport,
-};
+pub use stream::ElectrumStream;
+pub use transport::{connect_transport, ElectrumEndpoint, ElectrumTlsPolicy, ElectrumTransport};
 pub use types::{
     ElectrumLimits, ElectrumTimeouts, ElectrumUtxo, HeaderTip, HeadersChunk, HistoryItem,
     Notification, ScriptBalance, StatusHash, Txid, MAX_MONEY,

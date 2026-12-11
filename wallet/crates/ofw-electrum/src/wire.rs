@@ -1,44 +1,13 @@
 //! This module implements bounded newline-delimited framing with absolute per-call deadlines.
 
 use std::io::{self, Read, Write};
-use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
-use ofw_tls::TlsStream;
-
+pub use crate::deadline_tcp::StreamTimeout;
 use crate::ElectrumError;
 
 /// Fixed 4 KiB read scratch buffer avoids dynamic growth before newline framing checks run.
 const READ_CHUNK_BYTES: usize = 4096;
-
-/// `StreamTimeout` updates blocking read and write timeouts on an Electrum transport stream.
-pub trait StreamTimeout {
-    /// Sets the timeout for subsequent read calls.
-    fn set_read_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()>;
-
-    /// Sets the timeout for subsequent write calls.
-    fn set_write_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()>;
-}
-
-impl StreamTimeout for TcpStream {
-    fn set_read_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
-        TcpStream::set_read_timeout(self, timeout)
-    }
-
-    fn set_write_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
-        TcpStream::set_write_timeout(self, timeout)
-    }
-}
-
-impl StreamTimeout for TlsStream<TcpStream> {
-    fn set_read_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
-        self.get_mut().set_read_timeout(timeout)
-    }
-
-    fn set_write_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
-        self.get_mut().set_write_timeout(timeout)
-    }
-}
 
 /// `LineStream` reads and writes bounded newline-delimited JSON frames over a stream.
 ///
@@ -116,7 +85,9 @@ impl<S: Read + Write + StreamTimeout> LineStream<S> {
             self.write_all_until(line, deadline)?;
             self.write_all_until(b"\n", deadline)?;
         }
-        self.flush_until(deadline)
+        self.flush_until(deadline)?;
+        let _ = self.stream.set_write_timeout(None);
+        Ok(())
     }
 
     /// `read_line_until` reads one complete line before `deadline`.
@@ -176,8 +147,23 @@ impl<S: Read + Write + StreamTimeout> LineStream<S> {
         }
         loop {
             if let Some(line) = self.drain_buffered()? {
+                let _ = self.stream.set_read_timeout(None);
                 return Ok(Some(line));
             }
+            if !self.refill_buffer(deadline, allow_idle_timeout)? {
+                let _ = self.stream.set_read_timeout(None);
+                return Ok(None);
+            }
+        }
+    }
+
+    /// Reads one chunk into `read_buf`, returning `Ok(false)` only on a benign idle timeout.
+    fn refill_buffer(
+        &mut self,
+        deadline: Instant,
+        allow_idle_timeout: bool,
+    ) -> Result<bool, ElectrumError> {
+        loop {
             let Some(remaining) = remaining_until(deadline) else {
                 return self.handle_read_timeout(allow_idle_timeout);
             };
@@ -187,6 +173,7 @@ impl<S: Read + Write + StreamTimeout> LineStream<S> {
                 Ok(count) => {
                     self.buf_pos = 0;
                     self.buf_len = count;
+                    return Ok(true);
                 }
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
                 Err(err) if is_timeout_kind(err.kind()) => {
@@ -228,13 +215,10 @@ impl<S: Read + Write + StreamTimeout> LineStream<S> {
         Ok(None)
     }
 
-    /// Returns `Ok(None)` for idle poll timeouts and poisons the stream on mid-line timeouts.
-    fn handle_read_timeout(
-        &mut self,
-        allow_idle_timeout: bool,
-    ) -> Result<Option<Vec<u8>>, ElectrumError> {
+    /// Returns `Ok(false)` for idle poll timeouts and poisons the stream on mid-line timeouts.
+    fn handle_read_timeout(&mut self, allow_idle_timeout: bool) -> Result<bool, ElectrumError> {
         if allow_idle_timeout && self.pending_line.is_empty() {
-            return Ok(None);
+            return Ok(false);
         }
         self.fail(ElectrumError::TimedOut)
     }

@@ -1,107 +1,15 @@
-//! This module provides plaintext TCP and `ofw-tls` transports for Electrum connections.
+//! This module connects plaintext TCP and verified `ofw-tls` Electrum endpoints.
 
-use std::fmt;
-use std::io::{self, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::io;
+use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
-use ofw_tls::{
-    CertPin, PeerCert, PinKind, PinStore, PinTarget, ServerName, TlsConfig, TlsStream, TofuOutcome,
-    TrustPolicy,
-};
+use ofw_tls::{CertPin, PinKind, PinStore, PinTarget, ServerName, TlsConfig, TrustPolicy};
 
 use crate::deadline_tcp::DeadlineTcp;
+use crate::stream::ElectrumStream;
 use crate::wire::StreamTimeout;
 use crate::{ElectrumClient, ElectrumError, ElectrumLimits, ElectrumTimeouts};
-
-/// `ElectrumStream` is a connected plaintext TCP or verified `ofw-tls` Electrum byte stream.
-pub enum ElectrumStream {
-    /// A plaintext TCP connection wrapped with aggregate deadline enforcement.
-    Plain(DeadlineTcp),
-    /// A verified `ofw-tls` TLS 1.2 session over a deadline-enforced TCP connection.
-    Tls(TlsStream<DeadlineTcp>),
-}
-
-impl ElectrumStream {
-    /// `is_tls` reports whether this stream uses TLS encryption.
-    pub fn is_tls(&self) -> bool {
-        matches!(self, Self::Tls(_))
-    }
-
-    /// `tofu_outcome` returns the TOFU pinning result for TLS sessions, or `NotApplicable`.
-    pub fn tofu_outcome(&self) -> TofuOutcome {
-        match self {
-            Self::Plain(_) => TofuOutcome::NotApplicable,
-            Self::Tls(tls) => tls.tofu_outcome(),
-        }
-    }
-
-    /// `peer_cert` returns the validated peer leaf certificate for TLS sessions.
-    pub fn peer_cert(&self) -> Option<&PeerCert> {
-        match self {
-            Self::Plain(_) => None,
-            Self::Tls(tls) => Some(tls.peer_cert()),
-        }
-    }
-
-    /// `shutdown` closes a TLS session with `close_notify` or shuts down a plain TCP socket.
-    pub fn shutdown(&mut self) -> io::Result<()> {
-        match self {
-            Self::Plain(tcp) => tcp.get_ref().shutdown(Shutdown::Both),
-            Self::Tls(tls) => tls.shutdown(),
-        }
-    }
-}
-
-impl Read for ElectrumStream {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Self::Plain(tcp) => tcp.read(buf),
-            Self::Tls(tls) => tls.read(buf),
-        }
-    }
-}
-
-impl Write for ElectrumStream {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        match self {
-            Self::Plain(tcp) => tcp.write(buf),
-            Self::Tls(tls) => tls.write(buf),
-        }
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        match self {
-            Self::Plain(tcp) => tcp.flush(),
-            Self::Tls(tls) => tls.flush(),
-        }
-    }
-}
-
-impl StreamTimeout for ElectrumStream {
-    fn set_read_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
-        match self {
-            Self::Plain(tcp) => tcp.set_read_timeout(timeout),
-            Self::Tls(tls) => tls.get_mut().set_read_timeout(timeout),
-        }
-    }
-
-    fn set_write_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
-        match self {
-            Self::Plain(tcp) => tcp.set_write_timeout(timeout),
-            Self::Tls(tls) => tls.get_mut().set_write_timeout(timeout),
-        }
-    }
-}
-
-impl fmt::Debug for ElectrumStream {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Plain(_) => f.write_str("ElectrumStream::Plain(..)"),
-            Self::Tls(tls) => f.debug_tuple("ElectrumStream::Tls").field(tls).finish(),
-        }
-    }
-}
 
 /// `ElectrumEndpoint` identifies a remote Electrum server socket, TLS identity and pin port.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,7 +71,8 @@ pub enum ElectrumTransport<'a> {
 /// `connect_transport` opens a TCP or verified `ofw-tls` stream to `endpoint`.
 ///
 /// TLS handshake and TOFU pin verification finish before this function returns, so pin mismatches
-/// abort before any Electrum JSON-RPC traffic leaves the client.
+/// abort before any Electrum JSON-RPC traffic leaves the client. Handshake deadlines clear before
+/// the connected stream returns.
 pub fn connect_transport(
     endpoint: &ElectrumEndpoint,
     transport: ElectrumTransport<'_>,
@@ -192,7 +101,7 @@ pub fn connect_transport(
     }
 }
 
-/// Completes the `ofw-tls` handshake within `connect_deadline`.
+/// Completes the `ofw-tls` handshake within `connect_deadline` and clears handshake deadlines.
 fn connect_tls_stream(
     mut deadline_tcp: DeadlineTcp,
     connect_deadline: Instant,
@@ -211,7 +120,13 @@ fn connect_tls_stream(
         .set_write_timeout(Some(remaining))
         .map_err(ElectrumError::from_io)?;
     let config = build_tls_config(endpoint, policy, verify_time_unix);
-    let tls = ofw_tls::connect(deadline_tcp, config)?;
+    let mut tls = ofw_tls::connect(deadline_tcp, config)?;
+    tls.get_mut()
+        .set_read_timeout(None)
+        .map_err(ElectrumError::from_io)?;
+    tls.get_mut()
+        .set_write_timeout(None)
+        .map_err(ElectrumError::from_io)?;
     Ok(ElectrumStream::Tls(tls))
 }
 
@@ -253,8 +168,9 @@ impl ElectrumClient<ElectrumStream> {
 
     /// `shutdown` marks the client closed and sends TLS `close_notify` or shuts down TCP.
     pub fn shutdown(&mut self) -> io::Result<()> {
+        let timeout = self.request_timeout();
         self.poison();
-        self.wire_mut().get_mut().shutdown()
+        self.wire_mut().get_mut().shutdown_with_timeout(timeout)
     }
 }
 
