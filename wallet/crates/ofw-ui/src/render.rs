@@ -3,37 +3,18 @@
 use ofw_font::{layout_line, GlyphCache};
 use ofw_raster::{draw_mask, fill_rect, fill_rounded_rect, stroke_rect, Canvas, Color};
 
-use crate::access::{NodeId, NodeIdMap};
+use crate::access::NodeId;
 use crate::access_builder::Kid;
-use crate::access_record::Records;
 pub use crate::fonts::Fonts;
 use crate::geometry::{round_device, Point, Rect};
 use crate::theme::{FocusRingStyle, TextStyle, Theme};
 use crate::widget::Widget;
 
-/// `PaintFocus` tells a paint which node holds focus and which widget its keys go to.
-#[derive(Clone, Copy)]
-pub(crate) struct PaintFocus<'a> {
-    /// This id is the live id of the focused node.
-    pub(crate) focused: Option<NodeId>,
-    pub(crate) id_map: &'a NodeIdMap,
-    /// These are the records of the published build.
-    pub(crate) records: &'a Records,
-}
+#[path = "render_scope.rs"]
+mod scope;
 
-/// `Painting` is a widget a paint is inside: its record in the published build, and its children
-/// as `children()` lists them, so a child it paints is found by its slot.
-struct Painting {
-    record: Option<usize>,
-    kids: Vec<Kid>,
-}
-
-impl Painting {
-    fn of(record: Option<usize>, widget: &dyn Widget) -> Painting {
-        let kids = widget.children().into_iter().map(Kid::of).collect();
-        Painting { record, kids }
-    }
-}
+pub(crate) use self::scope::PaintFocus;
+use self::scope::{PaintScope, Painting};
 
 /// `PaintCx` translates logical point coordinates into device pixels on a [`Canvas`].
 pub struct PaintCx<'a> {
@@ -46,6 +27,8 @@ pub struct PaintCx<'a> {
     focus: PaintFocus<'a>,
     /// This stack holds each widget painted through `paint_child`, the widget painted now last.
     painting: Vec<Painting>,
+    clip_depth: usize,
+    clip_floor: usize,
     focus_ring: Option<(Rect, FocusRingStyle)>,
 }
 
@@ -67,6 +50,8 @@ impl<'a> PaintCx<'a> {
             origin: Point::ZERO,
             focus,
             painting: Vec::new(),
+            clip_depth: 0,
+            clip_floor: 0,
             focus_ring: None,
         }
     }
@@ -177,11 +162,22 @@ impl<'a> PaintCx<'a> {
     pub fn push_clip(&mut self, rect: Rect) {
         let device = rect.translate(self.origin).to_device(self.scale);
         self.canvas.push_clip(device);
+        self.clip_depth += 1;
     }
 
-    /// `pop_clip` restores the previous clip rectangle.
+    /// `pop_clip` restores the previous clip rectangle within the active paint scope.
     pub fn pop_clip(&mut self) {
-        self.canvas.pop_clip();
+        if self.clip_depth > self.clip_floor {
+            self.canvas.pop_clip();
+            self.clip_depth -= 1;
+        }
+    }
+
+    fn unwind_clips(&mut self, target: usize) {
+        while self.clip_depth > target {
+            self.canvas.pop_clip();
+            self.clip_depth -= 1;
+        }
     }
 
     /// `with_origin` shifts the drawing origin by `offset` while running `f`.
@@ -243,35 +239,4 @@ fn to_i32_exact(value: f64) -> Option<i32> {
         return None;
     }
     Some(value as i32)
-}
-
-struct PaintScope<'b, 'a> {
-    cx: &'b mut PaintCx<'a>,
-    saved_origin: Point,
-    pushed: bool,
-}
-
-impl<'b, 'a> PaintScope<'b, 'a> {
-    fn enter(cx: &'b mut PaintCx<'a>, entry: Option<Painting>, offset: Point) -> Self {
-        let saved_origin = cx.origin;
-        cx.origin = cx.origin.offset(offset.x, offset.y);
-        let pushed = entry.is_some();
-        if let Some(entry) = entry {
-            cx.painting.push(entry);
-        }
-        PaintScope {
-            cx,
-            saved_origin,
-            pushed,
-        }
-    }
-}
-
-impl Drop for PaintScope<'_, '_> {
-    fn drop(&mut self) {
-        if self.pushed {
-            let _ = self.cx.painting.pop();
-        }
-        self.cx.origin = self.saved_origin;
-    }
 }
