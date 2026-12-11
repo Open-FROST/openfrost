@@ -16,7 +16,6 @@ mod glyph;
 mod scope;
 
 #[cfg(test)]
-#[allow(unused_imports)]
 pub(crate) use self::glyph::{take_draw_glyph_calls, take_draw_text_calls};
 pub(crate) use self::scope::PaintFocus;
 use self::scope::{PaintScope, Painting};
