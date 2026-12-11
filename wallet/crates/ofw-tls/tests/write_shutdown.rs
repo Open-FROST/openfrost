@@ -7,13 +7,14 @@
 mod common;
 
 use std::io::{self, Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use common::cert_gen::{make_ca_and_localhost_server, now_unix};
 use common::server::{spawn_server, ServerOpts};
-use ofw_tls::{connect, connect_tcp, ServerName, Timeouts, TlsConfig, TrustPolicy};
+use ofw_tls::{connect, connect_tcp, ServerName, Timeouts, TlsConfig, TlsError, TrustPolicy};
 
 /// Wraps `TcpStream` to inject deterministic write errors on byte zero or mid-record.
 struct FaultyWriteStream {
@@ -21,6 +22,7 @@ struct FaultyWriteStream {
     fail_kind: Option<io::ErrorKind>,
     allow_write_bytes: Option<usize>,
     write_calls_after_fault: usize,
+    read_timeout_once: bool,
 }
 
 impl FaultyWriteStream {
@@ -30,12 +32,17 @@ impl FaultyWriteStream {
             fail_kind: None,
             allow_write_bytes: None,
             write_calls_after_fault: 0,
+            read_timeout_once: false,
         }
     }
 }
 
 impl Read for FaultyWriteStream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.read_timeout_once {
+            self.read_timeout_once = false;
+            return Err(io::Error::from(io::ErrorKind::TimedOut));
+        }
         self.inner.read(buf)
     }
 }
@@ -192,5 +199,101 @@ fn failed_shutdown_still_blocks_reads_from_forging_eof() {
         io::ErrorKind::NotConnected
     );
     let _ = tx.send(());
+    srv.join().unwrap();
+}
+
+fn spawn_slow_loris_server() -> (std::net::SocketAddr, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = thread::spawn(move || {
+        let Ok((mut tcp, _)) = listener.accept() else {
+            return;
+        };
+        let mut req = [0u8; 512];
+        let _ = tcp.read(&mut req);
+        if tcp.write_all(&[0x16, 0x03, 0x03, 0x04, 0x00]).is_err() {
+            return;
+        }
+        for _ in 0..30 {
+            thread::sleep(Duration::from_millis(40));
+            if tcp.write_all(&[0x02]).is_err() {
+                break;
+            }
+        }
+    });
+    (addr, srv)
+}
+
+#[test]
+fn slow_loris_handshake_dribble_hits_aggregate_connect_deadline() {
+    let (addr, srv) = spawn_slow_loris_server();
+    let timeouts = Timeouts {
+        connect: Duration::from_millis(250),
+        read: Some(Duration::from_secs(2)),
+        write: Some(Duration::from_secs(2)),
+    };
+    let cfg = TlsConfig::new(
+        ServerName::parse("localhost").unwrap(),
+        TrustPolicy::SystemRoots,
+    );
+    let started = Instant::now();
+    let err = connect_tcp(addr, timeouts, cfg).unwrap_err();
+    let elapsed = started.elapsed();
+    assert!(elapsed < Duration::from_millis(700), "took {elapsed:?}");
+    let is_timeout = matches!(
+        &err,
+        TlsError::Io(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock)
+    );
+    assert!(is_timeout, "expected timeout error, got {err:?}");
+    srv.join().unwrap();
+}
+
+#[test]
+fn connect_tcp_restores_configured_io_timeouts_after_handshake() {
+    let (ca, id) = ca_localhost();
+    let (tx, rx) = mpsc::channel();
+    let (addr, srv) = spawn_server(id, ServerOpts::default(), move |_tls| {
+        let _ = rx.recv_timeout(Duration::from_secs(2));
+    });
+    let roots = [ca];
+    let cfg = TlsConfig::new(
+        ServerName::parse("localhost").unwrap(),
+        TrustPolicy::CustomRoots(&roots),
+    );
+    let timeouts = Timeouts {
+        connect: Duration::from_secs(2),
+        read: None,
+        write: Some(Duration::from_millis(750)),
+    };
+    let client = connect_tcp(addr, timeouts, cfg).unwrap();
+    assert_eq!(client.get_ref().read_timeout().unwrap(), None);
+    assert_eq!(
+        client.get_ref().write_timeout().unwrap(),
+        Some(Duration::from_millis(750))
+    );
+    let _ = tx.send(());
+    srv.join().unwrap();
+}
+
+#[test]
+fn idle_timed_out_read_preserves_live_tls_session() {
+    let (ca, id) = ca_localhost();
+    let (addr, srv) = spawn_server(id, ServerOpts::default(), |tls| {
+        let mut buf = [0u8; 16];
+        if let Ok(n) = tls.read_some(&mut buf) {
+            let _ = tls.write_all(&buf[..n]);
+        }
+        tls.close_notify();
+    });
+    let mut client = connect_faulty_write(addr, &ca);
+    client.get_mut().read_timeout_once = true;
+    assert_eq!(
+        client.read(&mut [0u8; 8]).unwrap_err().kind(),
+        io::ErrorKind::TimedOut
+    );
+    client.write_all(b"ping").unwrap();
+    let mut reply = Vec::new();
+    client.read_to_end(&mut reply).unwrap();
+    assert_eq!(reply, b"ping");
     srv.join().unwrap();
 }

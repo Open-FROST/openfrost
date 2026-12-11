@@ -3,6 +3,7 @@
 use std::ffi::c_void;
 use std::io::{self, Read, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::time::{Duration, Instant};
 
 use crate::error::sanitize_io;
 use crate::mac_bridge::IoBridge;
@@ -106,6 +107,9 @@ fn run_read_guarded<S: Read>(
 fn read_ciphertext<S: Read>(bridge: &mut IoBridge<S>, buf: &mut [u8]) -> (usize, i32) {
     let mut filled = 0usize;
     while filled < buf.len() {
+        if let Err(status) = enforce_handshake_deadline(bridge) {
+            return (filled, status);
+        }
         match bridge.stream.read(&mut buf[filled..]) {
             Ok(0) => {
                 bridge.transport_eof = true;
@@ -113,9 +117,13 @@ fn read_ciphertext<S: Read>(bridge: &mut IoBridge<S>, buf: &mut [u8]) -> (usize,
             }
             Ok(n) => filled += n,
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-            Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                bridge.last_error = Some(sanitize_io(err));
-                return (filled, ERR_SSL_WOULD_BLOCK);
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                return (filled, stash_would_block(bridge, err));
             }
             Err(err) => {
                 bridge.last_error = Some(sanitize_io(err));
@@ -189,6 +197,9 @@ fn run_write_guarded<S: Write>(
 fn write_ciphertext<S: Write>(bridge: &mut IoBridge<S>, buf: &[u8]) -> (usize, i32) {
     let mut written = 0usize;
     while written < buf.len() {
+        if let Err(status) = enforce_handshake_deadline(bridge) {
+            return (written, status);
+        }
         match bridge.stream.write(&buf[written..]) {
             Ok(0) => {
                 bridge.last_error = Some(io::Error::from(io::ErrorKind::WriteZero));
@@ -197,8 +208,7 @@ fn write_ciphertext<S: Write>(bridge: &mut IoBridge<S>, buf: &[u8]) -> (usize, i
             Ok(n) => written += n,
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
             Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                bridge.last_error = Some(sanitize_io(err));
-                return (written, ERR_SSL_WOULD_BLOCK);
+                return (written, stash_would_block(bridge, err));
             }
             Err(err) => {
                 bridge.last_error = Some(sanitize_io(err));
@@ -207,4 +217,36 @@ fn write_ciphertext<S: Write>(bridge: &mut IoBridge<S>, buf: &[u8]) -> (usize, i
         }
     }
     (written, ERR_SEC_SUCCESS)
+}
+
+/// Tightens socket read and write timeouts to the remaining aggregate handshake budget.
+fn enforce_handshake_deadline<S>(bridge: &mut IoBridge<S>) -> Result<(), i32> {
+    let Some(hd) = &bridge.handshake_deadline else {
+        return Ok(());
+    };
+    let remaining = hd.deadline.saturating_duration_since(Instant::now());
+    if remaining < Duration::from_micros(1) {
+        bridge.last_error = Some(io::Error::from(io::ErrorKind::TimedOut));
+        return Err(ERR_SEC_IO);
+    }
+    if let Err(err) = (hd.apply)(&mut bridge.stream, remaining) {
+        bridge.last_error = Some(sanitize_io(err));
+        return Err(ERR_SEC_IO);
+    }
+    Ok(())
+}
+
+/// Stashes a sanitized `WouldBlock` error, upgrading it to `TimedOut` past the handshake deadline.
+fn stash_would_block<S>(bridge: &mut IoBridge<S>, err: io::Error) -> i32 {
+    let expired = bridge
+        .handshake_deadline
+        .as_ref()
+        .is_some_and(|hd| Instant::now() >= hd.deadline);
+    let mapped = if expired {
+        io::Error::from(io::ErrorKind::TimedOut)
+    } else {
+        sanitize_io(err)
+    };
+    bridge.last_error = Some(mapped);
+    ERR_SSL_WOULD_BLOCK
 }

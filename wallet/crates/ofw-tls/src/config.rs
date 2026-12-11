@@ -18,14 +18,14 @@ const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Default socket read and write timeout is 15 seconds.
 const DEFAULT_IO_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// `Timeouts` configures connect, read and write timeouts for TCP TLS connections.
+/// `Timeouts` configures connect, handshake, read and write timeouts for TCP TLS connections.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timeouts {
-    /// This bounds the TCP connect call. The default is 10 seconds.
+    /// This bounds TCP connect and the full TLS handshake together. The default is 10 seconds.
     pub connect: Duration,
-    /// This bounds each socket read call. The default is 15 seconds.
+    /// This bounds each post-handshake socket read syscall. The default is 15 seconds.
     pub read: Option<Duration>,
-    /// This bounds each socket write call. The default is 15 seconds.
+    /// This bounds each post-handshake socket write syscall. The default is 15 seconds.
     pub write: Option<Duration>,
 }
 

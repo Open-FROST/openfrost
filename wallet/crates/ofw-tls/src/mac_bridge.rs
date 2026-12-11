@@ -5,8 +5,18 @@ use std::ffi::c_void;
 use std::io::{self, Write};
 use std::panic::resume_unwind;
 use std::ptr::NonNull;
+use std::time::{Duration, Instant};
 
 use crate::error::sanitize_io;
+
+/// Updates a transport's read and write timeouts to the remaining handshake budget.
+pub(crate) type TimeoutHook<S> = fn(&mut S, Duration) -> io::Result<()>;
+
+/// Aggregate wall-clock deadline enforced on every socket syscall during `SSLHandshake`.
+pub(crate) struct HandshakeDeadline<S> {
+    pub(crate) deadline: Instant,
+    pub(crate) apply: TimeoutHook<S>,
+}
 
 /// `IoBridge` holds the underlying transport and callback error or panic state.
 ///
@@ -19,17 +29,19 @@ pub(crate) struct IoBridge<S> {
     pub(crate) panicked: Option<Box<dyn Any + Send>>,
     pub(crate) poisoned: bool,
     pub(crate) transport_eof: bool,
+    pub(crate) handshake_deadline: Option<HandshakeDeadline<S>>,
 }
 
 impl<S> IoBridge<S> {
-    /// Creates an empty bridge wrapping `stream`.
-    pub(crate) fn new(stream: S) -> Self {
+    /// Creates an empty bridge wrapping `stream` with an optional handshake deadline.
+    pub(crate) fn new(stream: S, handshake_deadline: Option<HandshakeDeadline<S>>) -> Self {
         Self {
             stream,
             last_error: None,
             panicked: None,
             poisoned: false,
             transport_eof: false,
+            handshake_deadline,
         }
     }
 }
@@ -44,11 +56,20 @@ pub(crate) struct OwnedBridge<S>(NonNull<IoBridge<S>>);
 unsafe impl<S: Send> Send for OwnedBridge<S> {}
 
 impl<S> OwnedBridge<S> {
-    /// Allocates `IoBridge::new(stream)` on the heap and keeps raw pointer provenance.
-    pub(crate) fn new(stream: S) -> Self {
-        let raw = Box::into_raw(Box::new(IoBridge::new(stream)));
+    /// Allocates `IoBridge` on the heap with an optional handshake deadline.
+    pub(crate) fn with_deadline(
+        stream: S,
+        handshake_deadline: Option<HandshakeDeadline<S>>,
+    ) -> Self {
+        let raw = Box::into_raw(Box::new(IoBridge::new(stream, handshake_deadline)));
         // SAFETY: `Box::into_raw` always returns a non-null heap pointer.
         Self(unsafe { NonNull::new_unchecked(raw) })
+    }
+
+    /// Disables the handshake deadline after `SSLHandshake` finishes.
+    pub(crate) fn clear_handshake_deadline(&mut self) {
+        // SAFETY: `self.0` points to a live `IoBridge<S>` and no C callback is executing.
+        unsafe { (*self.0.as_ptr()).handshake_deadline = None };
     }
 
     /// Returns the opaque connection pointer passed to `SSLSetConnection`.

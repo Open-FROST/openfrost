@@ -12,9 +12,11 @@
 //!
 //! # Deadlines
 //!
-//! Callers own socket read and write timeouts on the underlying transport. [`connect_tcp`] sets
-//! the connect, read and write timeouts from [`Timeouts`], and [`TlsStream::get_mut`] lets callers
-//! tighten socket deadlines before each exchange.
+//! [`connect_tcp`] enforces [`Timeouts::connect`] as one wall-clock deadline across TCP connect
+//! and the full TLS handshake. Once the handshake completes, [`connect_tcp`] applies
+//! [`Timeouts::read`] and [`Timeouts::write`] to each socket syscall. Callers needing an
+//! aggregate deadline across a multi-record exchange can update socket timeouts through
+//! [`TlsStream::get_mut`] or wrap a custom stream for [`connect`].
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![deny(clippy::undocumented_unsafe_blocks)]
@@ -46,6 +48,9 @@ mod x509;
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+#[cfg(target_os = "macos")]
+use std::time::Duration;
+use std::time::Instant;
 
 pub use config::{validate_alpn, Timeouts, TlsConfig};
 pub use der::MAX_CERT_DER_BYTES;
@@ -95,7 +100,10 @@ pub fn connect<S: Read + Write>(
     }
 }
 
-/// `connect_tcp` opens a TCP socket to `addr` with `timeouts` and runs [`connect`].
+/// `connect_tcp` opens a TCP socket to `addr` and completes a TLS handshake within `timeouts`.
+///
+/// [`Timeouts::connect`] bounds both TCP connect and the full TLS handshake as one wall-clock
+/// deadline. Once established, [`Timeouts::read`] and [`Timeouts::write`] govern socket syscalls.
 ///
 /// # Errors
 ///
@@ -107,10 +115,32 @@ pub fn connect_tcp(
     config: TlsConfig<'_>,
 ) -> Result<TlsStream<TcpStream>, TlsError> {
     config.validate()?;
+    let deadline = Instant::now().checked_add(timeouts.connect);
     let tcp = TcpStream::connect_timeout(&addr, timeouts.connect)?;
     tcp.set_read_timeout(timeouts.read)?;
     tcp.set_write_timeout(timeouts.write)?;
-    connect(tcp, config)
+    #[cfg(target_os = "macos")]
+    {
+        let hook = deadline.map(|dl| mac_bridge::HandshakeDeadline {
+            deadline: dl,
+            apply: apply_tcp_handshake_timeout,
+        });
+        let mut inner = mac_stream::MacTlsStream::connect_with_deadline(tcp, config, hook)?;
+        inner.get_mut().set_read_timeout(timeouts.read)?;
+        inner.get_mut().set_write_timeout(timeouts.write)?;
+        Ok(TlsStream { inner })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (deadline, tcp, config);
+        Err(TlsError::UnsupportedPlatform)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn apply_tcp_handshake_timeout(tcp: &mut TcpStream, remaining: Duration) -> io::Result<()> {
+    tcp.set_read_timeout(Some(remaining))?;
+    tcp.set_write_timeout(Some(remaining))
 }
 
 impl<S> TlsStream<S> {

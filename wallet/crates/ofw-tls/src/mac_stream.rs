@@ -2,7 +2,7 @@
 
 use std::io::{self, Read, Write};
 
-use crate::mac_bridge::OwnedBridge;
+use crate::mac_bridge::{HandshakeDeadline, OwnedBridge};
 use crate::mac_cf::CfOwned;
 use crate::mac_io::{map_ssl_io_error, ERR_SEC_SUCCESS};
 use crate::mac_read::ReadState;
@@ -89,14 +89,24 @@ impl<S> MacTlsStream<S> {
 
 impl<S: Read + Write> MacTlsStream<S> {
     /// Opens a hardened TLS 1.2 client session over `stream`, verifying trust and pins.
-    pub(crate) fn connect(stream: S, mut config: TlsConfig<'_>) -> Result<Self, TlsError> {
+    pub(crate) fn connect(stream: S, config: TlsConfig<'_>) -> Result<Self, TlsError> {
+        Self::connect_with_deadline(stream, config, None)
+    }
+
+    /// Opens a hardened TLS 1.2 client session with an optional aggregate handshake deadline.
+    pub(crate) fn connect_with_deadline(
+        stream: S,
+        mut config: TlsConfig<'_>,
+        deadline: Option<HandshakeDeadline<S>>,
+    ) -> Result<Self, TlsError> {
         config.validate()?;
         let now_unix = resolve_verify_time(config.verify_time_unix)?;
         // SAFETY: `io` is declared before `ctx`, so on any early error return Rust drops `ctx`
         // (`CFRelease`) strictly before `OwnedBridge::drop` calls `Box::from_raw`.
-        let mut io = OwnedBridge::new(stream);
+        let mut io = OwnedBridge::with_deadline(stream, deadline);
         let ctx = create_client_context(&io, &config)?;
         let verified = run_handshake(&ctx, &mut io, &config, now_unix)?;
+        io.clear_handshake_deadline();
         let negotiated_alpn = read_negotiated_alpn(&ctx, &config.alpn)?;
         let tofu_outcome = commit_tofu(verified.tofu_stage, &mut config.trust)?;
         Ok(Self {
