@@ -9,3 +9,7 @@ repository.workspace = true
 [dependencies]
 ofw-font = { path = "../ofw-font" }
 ofw-raster = { path = "../ofw-raster" }
+ofw-secret = { path = "../ofw-secret" }
+
+[dev-dependencies]
+ofw-secret = { path = "../ofw-secret", features = ["drop-hook"] }

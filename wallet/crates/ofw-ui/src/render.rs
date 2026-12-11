@@ -10,9 +10,14 @@ use crate::geometry::{round_device, Point, Rect};
 use crate::theme::{FocusRingStyle, TextStyle, Theme};
 use crate::widget::Widget;
 
+#[path = "render_glyph.rs"]
+mod glyph;
 #[path = "render_scope.rs"]
 mod scope;
 
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use self::glyph::{take_draw_glyph_calls, take_draw_text_calls};
 pub(crate) use self::scope::PaintFocus;
 use self::scope::{PaintScope, Painting};
 
@@ -135,6 +140,8 @@ impl<'a> PaintCx<'a> {
 
     /// `draw_text` renders one line of `text` with its top-left at `at` in local points.
     pub fn draw_text(&mut self, text: &str, at: Point, style: TextStyle, color: Color) {
+        #[cfg(test)]
+        self::glyph::record_draw_text();
         let px = self.theme.font_size(style) * self.scale;
         if !self.origin.is_finite() || !at.is_finite() || !px.is_finite() || px <= 0.0 {
             return;

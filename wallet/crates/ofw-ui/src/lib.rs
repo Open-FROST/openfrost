@@ -62,7 +62,9 @@ pub use access::{
     States, TableInfo, TextAttributeRun, TextInfo, MAX_LIVE_ARG_CHARS,
 };
 pub use app::App;
-pub use event::{AppEffect, Cursor, Event, Handled, Key, MenuEntry, MenuSpec, Mods, MouseButton};
+pub use event::{
+    wipe_string, AppEffect, Cursor, Event, Handled, Key, MenuEntry, MenuSpec, Mods, MouseButton,
+};
 pub use focus::FocusManager;
 pub use geometry::{Padding, Point, Rect, Size};
 pub use layout::{Column, CrossAlign, Row};
@@ -75,3 +77,4 @@ pub use theme::{
     MIN_TEXT_CONTRAST, MIN_UI_CONTRAST,
 };
 pub use widget::{EventCx, LayoutCx, Widget};
+pub use widgets::{Button, Label};

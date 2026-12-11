@@ -4,6 +4,11 @@ use crate::access::{Announcement, NodeId};
 use crate::geometry::Point;
 pub use crate::menu_spec::{MenuEntry, MenuSpec};
 
+#[path = "event_wipe.rs"]
+mod wipe;
+
+pub use self::wipe::wipe_string;
+
 /// `MouseButton` identifies a pointer button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MouseButton {

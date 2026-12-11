@@ -1,14 +1,22 @@
 //! This module enters widgets for an [`EventCx`]. It runs a widget's event with that widget on the
 //! emitter chain, and it hands an event from a container to one of the container's children.
 
+use std::sync::OnceLock;
+
 use super::EventCx;
-use crate::access::NodeId;
+use crate::access::{NodeId, NodeIdMap};
 use crate::access_builder::Kid;
+use crate::app_a11y::BuildRecord;
 use crate::event::{Event, Handled};
 use crate::flex_axis::event_point;
 use crate::geometry::{Point, Rect};
 use crate::pointer_capture::translate_event;
+use crate::render::Fonts;
+use crate::theme::Theme;
 use crate::widget::Widget;
+
+static ACTION_FONTS: OnceLock<Fonts> = OnceLock::new();
+static ACTION_BUILD: OnceLock<BuildRecord> = OnceLock::new();
 
 /// `Entry` is what an event context keeps of a widget it entered: the widget's record, its raw id,
 /// its caller identity, and its children as `children()` listed them on entry.
@@ -44,6 +52,28 @@ impl Entry {
 }
 
 impl EventCx<'_> {
+    /// `wipe_event` marks the active event for volatile wiping when dispatch ends, when `caller`
+    /// is the widget entered now.
+    pub fn wipe_event(&mut self, caller: &dyn Widget) {
+        if self.runs_for(caller) {
+            self.wipe_event = true;
+        }
+    }
+
+    /// `for_a11y_action` builds a standalone context entered on `caller` so an accessibility
+    /// action can run the same callback as keyboard or pointer input.
+    pub(crate) fn for_a11y_action<'a>(
+        caller: &dyn Widget,
+        theme: &'a Theme,
+        id_map: &'a mut NodeIdMap,
+    ) -> EventCx<'a> {
+        let fonts = ACTION_FONTS.get_or_init(Fonts::bundled);
+        let build = ACTION_BUILD.get_or_init(BuildRecord::default);
+        let mut cx = EventCx::new(theme, fonts, id_map, None, None, build);
+        cx.entered.push(Entry::of(0, caller));
+        cx
+    }
+
     /// `dispatch_child` delivers `ev` to `child`, translating pointer points into child space.
     /// `child` must be one of the children that the widget that calls it listed in `children()`
     /// when the toolkit entered it. The toolkit finds the child's slot in that list by its
