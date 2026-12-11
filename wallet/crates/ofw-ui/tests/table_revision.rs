@@ -1,14 +1,10 @@
 mod table_support;
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
-use ofw_ui::widgets::table::Table;
 use ofw_ui::{A11yAction, A11yResult, Key, Mods, MouseButton, Point};
 use table_support::counting::{counting_app, scan_app, Counters};
 use table_support::{
     focus_table_body, key_press, mouse_down, mouse_up, move_pointer, row_node_at, table_node,
-    CMD_MODS, SHIFT_MODS,
+    table_of, CMD_MODS, SHIFT_MODS,
 };
 
 const MILLION: usize = 1_000_000;
@@ -23,11 +19,11 @@ const CMD_SHIFT_MODS: Mods = Mods {
     ..Mods::NONE
 };
 
-fn select_65_rows(app: &mut ofw_ui::App, tbl: &Rc<RefCell<Table>>) {
+fn select_65_rows(app: &mut ofw_ui::App) {
     focus_table_body(app);
     app.handle(key_press(Key::Home, Mods::NONE));
-    while tbl.borrow().selected().len() < 65 {
-        let remaining = 65 - tbl.borrow().selected().len();
+    while table_of(app).selected().len() < 65 {
+        let remaining = 65 - table_of(app).selected().len();
         let key = if remaining >= 5 {
             Key::PageDown
         } else {
@@ -35,7 +31,7 @@ fn select_65_rows(app: &mut ofw_ui::App, tbl: &Rc<RefCell<Table>>) {
         };
         app.handle(key_press(key, SHIFT_MODS));
     }
-    assert_eq!(tbl.borrow().selected().len(), 65);
+    assert_eq!(table_of(app).selected().len(), 65);
 }
 
 fn assert_o_visible(counters: &Counters) {
@@ -45,8 +41,8 @@ fn assert_o_visible(counters: &Counters) {
 
 #[test]
 fn unchanged_million_row_table_with_65_selected_stays_o_visible() {
-    let (mut app, tbl, counters) = counting_app(MILLION);
-    select_65_rows(&mut app, &tbl);
+    let (mut app, counters) = counting_app(MILLION);
+    select_65_rows(&mut app);
     let tid = table_node(&app.a11y_snapshot()).id;
     let scroll = app.perform_a11y(tid, A11yAction::ScrollToRow(500_000), None);
     assert_eq!(scroll.0, A11yResult::Handled);
@@ -66,8 +62,8 @@ fn unchanged_million_row_table_with_65_selected_stays_o_visible() {
 
 #[test]
 fn revision_bump_reconciles_once_and_next_unchanged_event_makes_none() {
-    let (mut app, tbl, counters) = counting_app(MILLION);
-    select_65_rows(&mut app, &tbl);
+    let (mut app, counters) = counting_app(MILLION);
+    select_65_rows(&mut app);
 
     // Bumping the revision triggers one scan reconcile for >64 selected rows.
     counters.bump_rev();
@@ -86,15 +82,15 @@ fn revision_bump_reconciles_once_and_next_unchanged_event_makes_none() {
     assert_o_visible(&counters);
 
     counters.reset();
-    assert_eq!(tbl.borrow().selected().len(), 65);
-    assert_eq!(tbl.borrow().selected_keys().len(), 65);
+    assert_eq!(table_of(&app).selected().len(), 65);
+    assert_eq!(table_of(&app).selected_keys().len(), 65);
     assert_eq!(counters.row_key.get(), 0);
     assert_eq!(counters.row_for_key.get(), 0);
 }
 
 #[test]
 fn revision_bump_with_small_selection_uses_row_for_key_without_scanning() {
-    let (mut app, tbl, counters) = counting_app(MILLION);
+    let (mut app, counters) = counting_app(MILLION);
     let tid = table_node(&app.a11y_snapshot()).id;
     assert_eq!(
         app.perform_a11y(tid, A11yAction::ScrollToRow(900_000), None)
@@ -103,7 +99,7 @@ fn revision_bump_with_small_selection_uses_row_for_key_without_scanning() {
     );
     focus_table_body(&mut app);
     app.handle(key_press(Key::Space, Mods::NONE));
-    assert_eq!(tbl.borrow().selected(), vec![900_000]);
+    assert_eq!(table_of(&app).selected(), vec![900_000]);
 
     counters.bump_rev();
     counters.reset();
@@ -119,25 +115,25 @@ fn revision_bump_with_small_selection_uses_row_for_key_without_scanning() {
 
 #[test]
 fn shift_range_over_million_rows_costs_o_rows_changed_per_event() {
-    let (mut app, tbl, counters) = counting_app(MILLION);
+    let (mut app, counters) = counting_app(MILLION);
     focus_table_body(&mut app);
     app.handle(key_press(Key::Home, Mods::NONE));
     app.handle(key_press(Key::End, SHIFT_MODS));
-    assert_eq!(tbl.borrow().selected().len(), MILLION);
+    assert_eq!(table_of(&app).selected().len(), MILLION);
 
     for _ in 0..5 {
         counters.reset();
         app.handle(key_press(Key::Up, SHIFT_MODS));
         assert_o_visible(&counters);
     }
-    assert_eq!(tbl.borrow().selected().len(), MILLION - 5);
+    assert_eq!(table_of(&app).selected().len(), MILLION - 5);
 
     for key in [Key::PageUp, Key::Down] {
         counters.reset();
         app.handle(key_press(key, SHIFT_MODS));
         assert_o_visible(&counters);
     }
-    let (hh, rh) = (tbl.borrow().header_height(), tbl.borrow().row_height());
+    let (hh, rh) = (table_of(&app).header_height(), table_of(&app).row_height());
     counters.reset();
     app.handle(mouse_down(
         Point::new(40.0, hh + rh * 0.5),
@@ -149,32 +145,32 @@ fn shift_range_over_million_rows_costs_o_rows_changed_per_event() {
 
 #[test]
 fn incremental_shift_range_handles_anchor_crossing_and_additive_clicks() {
-    let (mut app, tbl, _) = counting_app(20);
+    let (mut app, _) = counting_app(20);
     let tid = table_node(&app.a11y_snapshot()).id;
     let _ = app.perform_a11y(tid, A11yAction::ScrollToRow(10), None);
     focus_table_body(&mut app);
     app.handle(key_press(Key::Space, Mods::NONE));
     app.handle(key_press(Key::Down, SHIFT_MODS));
     app.handle(key_press(Key::Down, SHIFT_MODS));
-    assert_eq!(tbl.borrow().selected(), vec![10, 11, 12]);
+    assert_eq!(table_of(&app).selected(), vec![10, 11, 12]);
 
     // Cross the anchor upwards: 11 and 12 drop while 9 joins.
     for _ in 0..3 {
         app.handle(key_press(Key::Up, SHIFT_MODS));
     }
-    assert_eq!(tbl.borrow().selected(), vec![9, 10]);
+    assert_eq!(table_of(&app).selected(), vec![9, 10]);
 
     // Cmd+click row 14 then Shift+Down replaces non-contiguous selection cleanly.
     let _ = app.perform_a11y(tid, A11yAction::ScrollToRow(14), None);
     app.handle(key_press(Key::Space, CMD_MODS));
-    assert_eq!(tbl.borrow().selected(), vec![9, 10, 14]);
+    assert_eq!(table_of(&app).selected(), vec![9, 10, 14]);
     app.handle(key_press(Key::Down, SHIFT_MODS));
-    assert_eq!(tbl.borrow().selected(), vec![14, 15]);
+    assert_eq!(table_of(&app).selected(), vec![14, 15]);
 }
 
 #[test]
 fn additive_click_that_changes_nothing_keeps_the_next_shift_move_incremental() {
-    let (mut app, tbl, counters) = counting_app(MILLION);
+    let (mut app, counters) = counting_app(MILLION);
     focus_table_body(&mut app);
     app.handle(key_press(Key::Home, Mods::NONE));
     app.handle(key_press(Key::End, SHIFT_MODS));
@@ -182,7 +178,7 @@ fn additive_click_that_changes_nothing_keeps_the_next_shift_move_incremental() {
     let at = Point::new(40.0, last.y + last.h * 0.5);
     app.handle(mouse_down(at, MouseButton::Left, CMD_SHIFT_MODS));
     app.handle(mouse_up(at, MouseButton::Left));
-    assert_eq!(tbl.borrow().selected().len(), MILLION);
+    assert_eq!(table_of(&app).selected().len(), MILLION);
 
     counters.reset();
     app.handle(key_press(Key::Up, SHIFT_MODS));
@@ -195,13 +191,13 @@ fn additive_click_that_changes_nothing_keeps_the_next_shift_move_incremental() {
         shift_up <= publish + SHIFT_MOVE_CALLS,
         "Shift+Up made {shift_up} calls beside a {publish}-call publish"
     );
-    assert_eq!(tbl.borrow().selected().len(), MILLION - 1);
+    assert_eq!(table_of(&app).selected().len(), MILLION - 1);
 }
 
 #[test]
 fn large_selection_reconcile_finds_unselected_active_and_anchor_in_the_same_scan() {
-    let (mut app, tbl, counters) = scan_app(MILLION);
-    select_65_rows(&mut app, &tbl);
+    let (mut app, counters) = scan_app(MILLION);
+    select_65_rows(&mut app);
     let tid = table_node(&app.a11y_snapshot()).id;
     let scroll = app.perform_a11y(tid, A11yAction::ScrollToRow(UNSELECTED_ROW), None);
     assert_eq!(scroll.0, A11yResult::Handled);
@@ -219,7 +215,7 @@ fn large_selection_reconcile_finds_unselected_active_and_anchor_in_the_same_scan
     let moved = MILLION - 1 - UNSELECTED_ROW;
     let snap = app.a11y_snapshot();
     assert_eq!(snap.active_descendant, Some(row_node_at(&snap, moved).id));
-    assert_eq!(tbl.borrow().selected().len(), 65);
+    assert_eq!(table_of(&app).selected().len(), 65);
     app.handle(key_press(Key::Down, SHIFT_MODS));
-    assert_eq!(tbl.borrow().selected(), vec![moved, moved + 1]);
+    assert_eq!(table_of(&app).selected(), vec![moved, moved + 1]);
 }

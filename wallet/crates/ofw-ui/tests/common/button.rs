@@ -75,7 +75,7 @@ impl Widget for TestButton {
             }
         ) {
             self.press();
-            cx.request_redraw();
+            cx.request_redraw(self);
             return Handled::Yes;
         }
         Handled::No

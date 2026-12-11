@@ -12,8 +12,8 @@ use ofw_ui::{
     Theme, Widget,
 };
 use table_support::{
-    make_app, mouse_down, mouse_up, move_pointer, sample_columns, SharedTable, TestModel,
-    DATE_WIDTH, VIEWPORT,
+    make_app, mouse_down, mouse_up, move_pointer, sample_columns, table_of, TestModel, DATE_WIDTH,
+    VIEWPORT,
 };
 
 fn sample_table() -> Table {
@@ -26,12 +26,9 @@ fn sample_table() -> Table {
 
 #[test]
 fn modal_swallowing_release_ends_resize_drag_before_next_move() {
-    let tbl = Rc::new(RefCell::new(sample_table()));
     let modal_open = Rc::new(RefCell::new(false));
     let modal = ModalCard::new(NodeId::next(), modal_open.clone(), Rc::new(RefCell::new(0)));
-    let root = FlexColumn::new()
-        .push_flex(1.0, SharedTable(tbl.clone()))
-        .push(modal);
+    let root = FlexColumn::new().push_flex(1.0, sample_table()).push(modal);
     let mut app = App::new(Box::new(root), Theme::light());
     app.resize(Size::new(360.0, 220.0), 1.0);
 
@@ -39,7 +36,7 @@ fn modal_swallowing_release_ends_resize_drag_before_next_move() {
     app.handle(mouse_down(edge, MouseButton::Left, Mods::NONE));
     let hdr = app.focus().expect("header focused");
     move_pointer(&mut app, 130.0, 12.0);
-    assert_eq!(tbl.borrow().column_widths()[0], 130.0);
+    assert_eq!(table_of(&app).column_widths()[0], 130.0);
 
     *modal_open.borrow_mut() = true;
     let _ = app.update_root(|_, _| ());
@@ -50,7 +47,7 @@ fn modal_swallowing_release_ends_resize_drag_before_next_move() {
     // Restore header focus so capture loss alone decides whether the drag stopped.
     assert!(app.set_focus(Some(hdr)).0);
     move_pointer(&mut app, 210.0, 12.0);
-    assert_eq!(tbl.borrow().column_widths()[0], 130.0);
+    assert_eq!(table_of(&app).column_widths()[0], 130.0);
 }
 
 fn col_spec(title: &str, width: f32, min_width: f32, align: Align, sortable: bool) -> Column {
@@ -65,7 +62,6 @@ fn col_spec(title: &str, width: f32, min_width: f32, align: Align, sortable: boo
 
 #[test]
 fn focus_moving_away_during_drag_ends_resize() {
-    let tbl = Rc::new(RefCell::new(sample_table()));
     let btn_id = NodeId::next();
     let btn = TestButton::new(
         btn_id,
@@ -73,25 +69,23 @@ fn focus_moving_away_during_drag_ends_resize() {
         Size::new(80.0, 32.0),
         Rc::new(RefCell::new(0)),
     );
-    let root = FlexColumn::new()
-        .push_flex(1.0, SharedTable(tbl.clone()))
-        .push(btn);
+    let root = FlexColumn::new().push_flex(1.0, sample_table()).push(btn);
     let mut app = App::new(Box::new(root), Theme::light());
     app.resize(Size::new(360.0, 220.0), 1.0);
 
     let edge = Point::new(DATE_WIDTH, 12.0);
     app.handle(mouse_down(edge, MouseButton::Left, Mods::NONE));
     move_pointer(&mut app, 125.0, 12.0);
-    assert_eq!(tbl.borrow().column_widths()[0], 125.0);
+    assert_eq!(table_of(&app).column_widths()[0], 125.0);
 
     assert!(app.set_focus(Some(btn_id)).0);
     move_pointer(&mut app, 200.0, 12.0);
-    assert_eq!(tbl.borrow().column_widths()[0], 125.0);
+    assert_eq!(table_of(&app).column_widths()[0], 125.0);
 }
 
 #[test]
 fn window_focus_loss_during_drag_resets_cursor_and_edge_cursor_deduplicates() {
-    let (mut app, tbl) = make_app(sample_table(), VIEWPORT, 1.0);
+    let mut app = make_app(sample_table(), VIEWPORT, 1.0);
 
     // Moving onto a resize edge emits ResizeCol once and does not flicker on repeat moves.
     let fx1 = move_pointer(&mut app, DATE_WIDTH, 12.0);
@@ -113,7 +107,7 @@ fn window_focus_loss_during_drag_resets_cursor_and_edge_cursor_deduplicates() {
     assert!(blur.contains(&AppEffect::SetCursor(Cursor::Default)));
 
     move_pointer(&mut app, 220.0, 12.0);
-    assert_eq!(tbl.borrow().column_widths()[0], 140.0);
+    assert_eq!(table_of(&app).column_widths()[0], 140.0);
 }
 
 fn drag_header_edge(app: &mut App, from_x: f32, to_x: f32) {
@@ -132,17 +126,17 @@ fn widening_last_column_stops_at_table_edge_and_stays_grabbable() {
     ];
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let table = Table::new(cols, Box::new(TestModel::generated(5, calls, sorts)));
-    let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
+    let mut app = make_app(table, VIEWPORT, 1.0);
 
     // Drag the last column far past the 360-point table edge.
     drag_header_edge(&mut app, 260.0, 600.0);
-    assert_eq!(tbl.borrow().column_widths(), vec![80.0, 100.0, 180.0]);
+    assert_eq!(table_of(&app).column_widths(), vec![80.0, 100.0, 180.0]);
 
     // Grab the edge again near 360 and narrow the column back.
     let edge_x = VIEWPORT.w - 2.0;
     assert!(move_pointer(&mut app, edge_x, 12.0).contains(&AppEffect::SetCursor(Cursor::ResizeCol)));
     drag_header_edge(&mut app, edge_x, 300.0);
-    assert_eq!(tbl.borrow().column_widths()[2], 180.0 - (edge_x - 300.0));
+    assert_eq!(table_of(&app).column_widths()[2], 180.0 - (edge_x - 300.0));
 }
 
 #[test]
@@ -154,9 +148,9 @@ fn extreme_and_zero_column_widths_clamp_and_validate() {
     ];
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let table = Table::new(cols, Box::new(TestModel::generated(3, calls, sorts)));
-    let (app, tbl) = make_app(table, VIEWPORT, 1.0);
+    let app = make_app(table, VIEWPORT, 1.0);
 
-    let widths = tbl.borrow().column_widths();
+    let widths = table_of(&app).column_widths();
     assert!(widths.iter().all(|w| w.is_finite() && *w >= 16.0));
     assert_eq!(widths[2], 16.0);
     app.a11y_snapshot()
@@ -190,7 +184,7 @@ impl Widget for HideableHost {
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
         self.visible
             .borrow()
-            .then(|| self.child.build_a11y(b))
+            .then(|| b.build_child(self.child.as_ref()))
             .flatten()
     }
     fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
@@ -211,12 +205,11 @@ impl Widget for HideableHost {
 
 #[test]
 fn hiding_table_during_drag_ends_resize() {
-    let tbl = Rc::new(RefCell::new(sample_table()));
     let visible = Rc::new(RefCell::new(true));
     let host = HideableHost {
         id: NodeId::next(),
         visible: visible.clone(),
-        child: Box::new(SharedTable(tbl.clone())),
+        child: Box::new(sample_table()),
     };
     let mut app = App::new(Box::new(host), Theme::light());
     app.resize(VIEWPORT, 1.0);
@@ -225,7 +218,7 @@ fn hiding_table_during_drag_ends_resize() {
     app.handle(mouse_down(edge, MouseButton::Left, Mods::NONE));
     let hdr = app.focus().expect("header focused");
     move_pointer(&mut app, 135.0, 12.0);
-    assert_eq!(tbl.borrow().column_widths()[0], 135.0);
+    assert_eq!(table_of(&app).column_widths()[0], 135.0);
 
     *visible.borrow_mut() = false;
     let _ = app.update_root(|_, _| ());
@@ -236,5 +229,5 @@ fn hiding_table_during_drag_ends_resize() {
     // Restore header focus so capture loss alone decides whether the drag stopped.
     assert!(app.set_focus(Some(hdr)).0);
     move_pointer(&mut app, 210.0, 12.0);
-    assert_eq!(tbl.borrow().column_widths()[0], 135.0);
+    assert_eq!(table_of(&app).column_widths()[0], 135.0);
 }

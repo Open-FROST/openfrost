@@ -36,7 +36,7 @@ impl Widget for ReparentWidget {
             }
         ) {
             self.in_b = !self.in_b;
-            cx.request_redraw();
+            cx.request_redraw(self);
             return Handled::Yes;
         }
         Handled::No
@@ -158,7 +158,7 @@ impl Widget for ImeCancelField {
         if !handled {
             return Handled::No;
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
     fn focusable(&self) -> bool {
@@ -223,8 +223,8 @@ impl Widget for ComboAndNanWidget {
             self.expanded = !self.expanded;
             self.val += 1;
             self.extra_child = true;
-            cx.emit_a11y(A11yEvent::ValueChanged(self.id));
-            cx.request_redraw();
+            cx.emit_a11y(self, A11yEvent::ValueChanged(self.id));
+            cx.request_redraw(self);
             return Handled::Yes;
         }
         Handled::No

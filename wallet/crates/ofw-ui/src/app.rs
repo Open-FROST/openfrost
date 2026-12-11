@@ -3,6 +3,8 @@
 
 #[path = "app_capture.rs"]
 mod capture;
+#[path = "app_menu.rs"]
+mod menu;
 #[path = "app_publish.rs"]
 mod publish;
 #[path = "app_state.rs"]
@@ -15,14 +17,16 @@ use self::publish::initial_focus_and_snapshot;
 use crate::access::{
     A11yAction, A11yEvent, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap,
 };
+use crate::access_record::Records;
 use crate::app_a11y::BuildRecord;
 use crate::app_a11y_gate::{can_deliver_to, check_a11y_gate};
 use crate::app_dispatch::route_event;
-use crate::app_keyboard::dispatch_targeted;
+use crate::app_keyboard::{dispatch_cancel, dispatch_targeted};
+use crate::app_route::perform_along;
 use crate::event::{AppEffect, Cursor, Event, Handled, MouseButton};
-use crate::focus::{modal_reach, paint_focus_ring, FocusManager};
+use crate::focus::{paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
-use crate::render::{Fonts, PaintCx};
+use crate::render::{Fonts, PaintCx, PaintFocus};
 use crate::theme::{FocusRingStyle, Theme};
 use crate::viewport::{allocate_canvas, clamp_viewport, sanitize_scale, DEFAULT_SCALE};
 use crate::widget::{EventCx, EventOutcome, PointerCapture, Widget};
@@ -50,6 +54,9 @@ pub struct App {
     /// goes with `snapshot`, so the clipboard guard, the keyboard gate and accessibility actions
     /// read the same publish.
     build: BuildRecord,
+    /// These records come from the last clean publish of the current root tree, so a composition
+    /// cancel under a duplicate-id lock still finds its pre-lock owner widget.
+    clean_records: Option<Records>,
     pointer_capture: Option<PointerCapture>,
     held_buttons: Vec<MouseButton>,
     cursor: Cursor,
@@ -73,6 +80,7 @@ impl App {
         let fonts = Fonts::bundled();
         let (focus, snapshot, build) =
             initial_focus_and_snapshot(root.as_mut(), &theme, &fonts, &mut id_map, size);
+        let clean_records = (!snapshot.locked).then(|| build.records.clone());
         App {
             root,
             theme,
@@ -85,6 +93,7 @@ impl App {
             focus,
             id_map,
             snapshot,
+            clean_records,
             build,
             pointer_capture: None,
             held_buttons: Vec::new(),
@@ -128,31 +137,54 @@ impl App {
         (handled, self.finish_handle_event(&ev, out, prev_focus))
     }
 
-    /// `deliver_to` sends `ev` only to `id`'s widget when `id` is present, enabled, accessible
-    /// and inside any open modal. It refuses while the window is locked.
+    /// `deliver_to` sends `ev` only to the widget that owns the node `id`, when `id` is present,
+    /// enabled, accessible and inside any open modal. That is the widget that declares `id` as a
+    /// focus stop, or else the widget that published it. It refuses while the window is locked.
     pub fn deliver_to(&mut self, id: NodeId, ev: Event) -> (Handled, Vec<AppEffect>) {
         if self.is_locked() || !can_deliver_to(&self.snapshot, id) {
             return (Handled::No, Vec::new());
         }
         let prev_focus = self.focus.current();
-        let (handled, out) = self.dispatch_targeted_input(id, &ev);
+        let (handled, out) =
+            self.dispatch_along(|root, snap, cx| dispatch_targeted(root, id, snap, cx, &ev));
         (handled, self.finish_handle_event(&ev, out, prev_focus))
     }
 
-    fn dispatch_targeted_input(&mut self, id: NodeId, ev: &Event) -> (Handled, EventOutcome) {
-        let active_capture = self.pointer_capture.filter(|c| c.live).map(|c| c.target);
-        let modal = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map);
+    /// `cancel_composition` ends the composition the input method discarded on the node `owner`.
+    /// It sends an empty `Event::ImePreedit` to the widget that owns the node in the published
+    /// build. `owner` resolves to its live id first, so a field that returned on a new id since
+    /// the composition, or rebuilt under the lock, still gets the cancel. The cancel reaches that
+    /// widget behind a modal, on a disabled node and while the window is locked, so no field keeps
+    /// stale marked text. It carries no text, and its effects pass the clipboard guard like those
+    /// of any event.
+    pub fn cancel_composition(&mut self, owner: NodeId) -> Vec<AppEffect> {
+        let live = self.id_map.resolve_live(owner);
+        let target = self.cancel_owner(live);
+        let cancel = Event::ImePreedit {
+            text: String::new(),
+            caret: 0,
+        };
+        let prev_focus = self.focus.current();
+        let (_, out) = self.dispatch_along(|root, snap, cx| {
+            target.and_then(|index| dispatch_cancel(root, index, snap, cx, &cancel))
+        });
+        self.finish_handle_event(&cancel, out, prev_focus)
+    }
+
+    /// `dispatch_along` runs `send` from the root in a fresh event context and gives its outcome.
+    fn dispatch_along(
+        &mut self,
+        send: impl FnOnce(&mut dyn Widget, &A11ySnapshot, &mut EventCx) -> Option<Handled>,
+    ) -> (Handled, EventOutcome) {
         let mut cx = EventCx::new(
             &self.theme,
             &self.fonts,
             &mut self.id_map,
             self.focus.current(),
-            active_capture,
-            modal,
-            &self.build.secure_widgets,
+            self.pointer_capture.filter(|c| c.live),
+            &self.build,
         );
-        let handled = dispatch_targeted(self.root.as_mut(), id, &self.snapshot, &mut cx, ev)
-            .unwrap_or(Handled::No);
+        let handled = send(self.root.as_mut(), &self.snapshot, &mut cx).unwrap_or(Handled::No);
         (handled, cx.into_outcome())
     }
 
@@ -162,16 +194,13 @@ impl App {
         if self.is_locked() {
             return (Handled::No, EventOutcome::default());
         }
-        let active_capture = self.pointer_capture.filter(|c| c.live).map(|c| c.target);
-        let modal = modal_reach(self.root.as_ref(), &self.snapshot, &self.id_map);
         let mut cx = EventCx::new(
             &self.theme,
             &self.fonts,
             &mut self.id_map,
             self.focus.current(),
-            active_capture,
-            modal,
-            &self.build.secure_widgets,
+            self.pointer_capture.filter(|c| c.live),
+            &self.build,
         );
         let handled = route_event(
             self.root.as_mut(),
@@ -195,10 +224,13 @@ impl App {
                 &self.fonts,
                 &mut self.glyphs,
                 self.scale,
-                focused_live,
-                &self.id_map,
+                PaintFocus {
+                    focused: focused_live,
+                    id_map: &self.id_map,
+                    records: &self.build.records,
+                },
             );
-            self.root.paint(&mut cx);
+            cx.paint_root(self.root.as_ref());
             cx.focus_ring()
         };
         let fallback = focused_live
@@ -227,8 +259,8 @@ impl App {
         std::mem::take(&mut self.snapshot.events)
     }
 
-    /// `perform_a11y` dispatches an accessibility action through the widget command path. It
-    /// refuses while the window is locked.
+    /// `perform_a11y` hands an accessibility action to the widget that published the node `id`.
+    /// It refuses while the window is locked.
     pub fn perform_a11y(
         &mut self,
         id: NodeId,
@@ -246,7 +278,12 @@ impl App {
             .node(id)
             .map_or(Point::ZERO, |node| node.bounds.origin());
         let target = self.build.action_target(id, &self.id_map);
-        let result = self.root.perform_a11y(target, action.clone(), value);
+        let records = &self.build.records;
+        let path = records.publisher(id).map(|index| records.path(index));
+        let result = path.map_or(A11yResult::Unsupported, |path| {
+            let action = (action.clone(), value);
+            perform_along(self.root.as_mut(), records, &path, target, action)
+        });
         // Whatever the answer, the widget may have changed state or queued work, such as marking
         // itself invalid, so the call always drains and publishes.
         self.finish_a11y_action(id, action, result, origin)

@@ -9,15 +9,15 @@ use std::rc::Rc;
 use common::{EscHandler, ModalCard, PointerProbe, TestButton};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yResult, A11yValue, App, Column, Event, EventCx, Handled, Key,
-    LayoutCx, Mods, MouseButton, NodeId, PaintCx, Point, Size, Theme, Widget,
+    LayoutCx, Mods, MouseButton, NodeId, PaintCx, Point, Rect, Size, Theme, Widget,
 };
 
-/// `KeySpy` wraps a child and consumes every key that reaches it, like a window-wide shortcut. It
-/// calls the child's `build_a11y` itself, without `A11yBuilder::build_child`.
+/// `KeySpy` wraps a child and consumes every key that reaches it, like a window-wide shortcut.
 struct KeySpy {
     id: NodeId,
     keys: Rc<RefCell<Vec<Key>>>,
     child: Box<dyn Widget>,
+    size: Size,
 }
 
 impl Widget for KeySpy {
@@ -25,10 +25,14 @@ impl Widget for KeySpy {
         self.id
     }
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        self.child.layout(cx, max)
+        self.size = self.child.layout(cx, max);
+        self.size
     }
     fn paint(&self, cx: &mut PaintCx) {
-        self.child.paint(cx);
+        cx.paint_child(
+            Rect::from_origin_size(Point::ZERO, self.size),
+            self.child.as_ref(),
+        );
     }
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         match ev {
@@ -46,7 +50,7 @@ impl Widget for KeySpy {
         }
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
-        self.child.build_a11y(b)
+        b.build_child(self.child.as_ref())
     }
     fn perform_a11y(&mut self, id: NodeId, a: A11yAction, v: Option<A11yValue>) -> A11yResult {
         self.child.perform_a11y(id, a, v)
@@ -87,7 +91,7 @@ impl Widget for LeafModal {
             ofw_ui::A11yNode::new(self.id, ofw_ui::Role::Dialog, "Approve", b.bounds(size));
         dialog.states = ofw_ui::States::MODAL;
         let id = b.add_leaf(dialog);
-        self.child.build_a11y(b);
+        let _ = b.build_child(self.child.as_ref());
         Some(id)
     }
     fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
@@ -131,6 +135,7 @@ fn declined_keys(wrap: impl FnOnce(ModalCard) -> Box<dyn Widget>) -> Vec<Key> {
         id: NodeId::next(),
         keys: keys.clone(),
         child: wrap(card),
+        size: Size::ZERO,
     };
     let mut app = App::new(Box::new(spy), Theme::light());
     app.resize(Size::new(200.0, 120.0), 1.0);
@@ -149,7 +154,7 @@ fn keys_a_modal_declines_never_bubble_to_its_ancestors() {
 }
 
 #[test]
-fn keys_a_modal_declines_never_reach_a_wrapper_that_skips_build_child() {
+fn keys_a_modal_declines_never_reach_the_widget_right_above_it() {
     let keys = declined_keys(|card| Box::new(card));
     assert!(keys.is_empty(), "keys reached {keys:?}");
 }
@@ -209,7 +214,7 @@ fn probe_and_card(open: bool) -> Scene {
 }
 
 #[test]
-fn escape_reaches_no_background_handler_when_no_widget_owns_the_modal_node() {
+fn an_unfocused_escape_the_modal_declines_reaches_no_handler_around_it() {
     let log = Rc::new(RefCell::new(Vec::new()));
     let button = TestButton::new(
         NodeId::next(),
@@ -221,8 +226,7 @@ fn escape_reaches_no_background_handler_when_no_widget_owns_the_modal_node() {
         NodeId::next(),
         Rc::new(RefCell::new(true)),
         Rc::new(RefCell::new(0)),
-    )
-    .orphaned();
+    );
     let background = EscHandler::new(
         NodeId::next(),
         "background",

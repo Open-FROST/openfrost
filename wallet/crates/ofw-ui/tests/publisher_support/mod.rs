@@ -31,9 +31,9 @@ pub enum Slot {
     Id(NodeId),
 }
 
-/// `Field` publishes a secure field under `slot`. With `group` set, a plain group under its own id
-/// holds the field. Its child publishes inside the field. It counts the events it gets, writes
-/// `SECRET` on each one and drains its queue.
+/// `Field` publishes a secure field under `slot` while `shown` is set. With `group` set, a plain
+/// group under its own id holds the field. Its child publishes inside the field. It counts the
+/// events it gets, writes `SECRET` on each one and drains its queue.
 pub struct Field {
     pub id: NodeId,
     pub slot: Slot,
@@ -157,7 +157,7 @@ impl Widget for Plain {
         if !self.leaks {
             return Handled::No;
         }
-        cx.set_clipboard(SECRET.into());
+        cx.set_clipboard(self, SECRET.into());
         Handled::Yes
     }
     fn focusable(&self) -> bool {
@@ -174,7 +174,7 @@ impl Widget for Plain {
 }
 
 impl Field {
-    /// `build_field` builds the child's node straight into the field, so the field publishes it.
+    /// `build_field` places the child inside the field, so the child publishes its node there.
     fn build_field(&self, b: &mut A11yBuilder) -> NodeId {
         let id = match &self.slot {
             Slot::Own => self.id,
@@ -183,7 +183,7 @@ impl Field {
         };
         b.with_node(node(id, Role::SecureTextField, b), |b| {
             if let Some(child) = &self.child {
-                let _ = child.build_a11y(b);
+                let _ = b.build_child(child);
             }
         })
     }
@@ -199,7 +199,7 @@ impl Widget for Field {
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, _ev: &Event) -> Handled {
         self.events.set(self.events.get() + 1);
-        cx.set_clipboard(SECRET.into());
+        cx.set_clipboard(self, SECRET.into());
         Handled::Yes
     }
     fn focus_stops(&self) -> Vec<NodeId> {
@@ -223,13 +223,13 @@ impl Widget for Field {
         std::mem::take(&mut self.queued.borrow_mut())
     }
     fn children(&self) -> Vec<&dyn Widget> {
-        self.child.iter().map(|c| c as &dyn Widget).collect()
+        let shown = self.child.iter().filter(|_| self.shown.get());
+        shown.map(|c| c as &dyn Widget).collect()
     }
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
-        self.child
-            .iter_mut()
-            .map(|c| c as &mut dyn Widget)
-            .collect()
+        let shown = self.shown.get();
+        let child = self.child.iter_mut().filter(|_| shown);
+        child.map(|c| c as &mut dyn Widget).collect()
     }
 }
 
@@ -246,7 +246,7 @@ impl Widget for Echo {
             return Handled::No;
         };
         self.escapes.set(self.escapes.get() + 1);
-        cx.set_clipboard(SECRET.into());
+        cx.set_clipboard(self, SECRET.into());
         Handled::Yes
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {

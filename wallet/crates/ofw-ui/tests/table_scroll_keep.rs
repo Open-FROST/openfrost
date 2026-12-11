@@ -12,7 +12,7 @@ use ofw_ui::{
 };
 use table_support::{
     focus_table_body, key_press, make_app, mouse_down, move_pointer, row_node_at, sample_columns,
-    table_node, SharedTable, TestModel, VIEWPORT,
+    table_node, table_of, TestModel, VIEWPORT,
 };
 
 struct CountRowsModel(usize);
@@ -62,10 +62,10 @@ impl TableModel for ShiftingModel {
     fn sort(&mut self, _col: usize, _ascending: bool) {}
 }
 
-fn table_with_sibling(rows: usize) -> (App, Rc<RefCell<Table>>, NodeId) {
+fn table_with_sibling(rows: usize) -> (App, NodeId) {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let model = TestModel::generated(rows, calls, sorts);
-    let tbl = Rc::new(RefCell::new(Table::new(sample_columns(), Box::new(model))));
+    let tbl = Table::new(sample_columns(), Box::new(model));
     let btn_id = NodeId::next();
     let btn = TestButton::new(
         btn_id,
@@ -73,33 +73,31 @@ fn table_with_sibling(rows: usize) -> (App, Rc<RefCell<Table>>, NodeId) {
         Size::new(80.0, 32.0),
         Rc::new(RefCell::new(0)),
     );
-    let root = FlexColumn::new()
-        .push_flex(1.0, SharedTable(tbl.clone()))
-        .push(btn);
+    let root = FlexColumn::new().push_flex(1.0, tbl).push(btn);
     let mut app = App::new(Box::new(root), Theme::light());
     app.resize(Size::new(360.0, 220.0), 1.0);
-    (app, tbl, btn_id)
+    (app, btn_id)
 }
 
 #[test]
 fn wheel_scroll_survives_update_root_sibling_a11y_and_text_scale() {
-    let (mut app, tbl, btn_id) = table_with_sibling(40);
-    let rh = tbl.borrow().row_height();
+    let (mut app, btn_id) = table_with_sibling(40);
+    let rh = table_of(&app).row_height();
     app.handle(Event::Scroll {
         dx: 0.0,
         dy: rh * 6.0,
         at: Point::new(40.0, 80.0),
     });
-    let scrolled = tbl.borrow().scroll_offset();
+    let scrolled = table_of(&app).scroll_offset();
     assert!(scrolled > 0.0);
 
     let _ = app.update_root(|_, _| ());
-    assert_eq!(tbl.borrow().scroll_offset(), scrolled);
+    assert_eq!(table_of(&app).scroll_offset(), scrolled);
     assert_eq!(
         app.perform_a11y(btn_id, A11yAction::Press, None).0,
         A11yResult::Handled
     );
-    assert_eq!(tbl.borrow().scroll_offset(), scrolled);
+    assert_eq!(table_of(&app).scroll_offset(), scrolled);
 
     app.set_theme(Theme::light().with_text_scale(1.5));
     let snap = app.a11y_snapshot();
@@ -110,7 +108,7 @@ fn wheel_scroll_survives_update_root_sibling_a11y_and_text_scale() {
 #[test]
 fn million_row_scroll_to_row_aligns_without_header_clip() {
     let table = Table::new(sample_columns(), Box::new(CountRowsModel(1_000_000)));
-    let (mut app, tbl) = make_app(table, VIEWPORT, 1.0);
+    let mut app = make_app(table, VIEWPORT, 1.0);
     focus_table_body(&mut app);
     app.handle(key_press(Key::End, Mods::NONE));
     let tid = table_node(&app.a11y_snapshot()).id;
@@ -122,14 +120,14 @@ fn million_row_scroll_to_row_aligns_without_header_clip() {
     let snap = app.a11y_snapshot();
     let row = row_node_at(&snap, 999_991);
     let clip = row.clip.expect("body clip");
-    assert_eq!(row.bounds.y, tbl.borrow().header_height());
+    assert_eq!(row.bounds.y, table_of(&app).header_height());
     assert!(row.bounds.y >= clip.y && row.bounds.bottom() <= clip.bottom());
 }
 
 #[test]
 fn usize_max_end_paints_and_publishes_last_row_in_view() {
     let table = Table::new(sample_columns(), Box::new(CountRowsModel(usize::MAX)));
-    let (mut app, _) = make_app(table, VIEWPORT, 1.0);
+    let mut app = make_app(table, VIEWPORT, 1.0);
     focus_table_body(&mut app);
     app.handle(key_press(Key::End, Mods::NONE));
 
@@ -152,7 +150,7 @@ fn model_revision_scrolls_active_only_when_previously_in_view() {
         offset: offset.clone(),
         rev: rev.clone(),
     };
-    let (mut app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+    let mut app = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
 
     offset.set(20);
     rev.set(1);
@@ -167,11 +165,11 @@ fn model_revision_scrolls_active_only_when_previously_in_view() {
         dy: -500.0,
         at: Point::new(40.0, 80.0),
     });
-    let kept = tbl.borrow().scroll_offset();
+    let kept = table_of(&app).scroll_offset();
     offset.set(25);
     rev.set(2);
     let _ = app.update_root(|_, _| ());
-    assert_eq!(tbl.borrow().scroll_offset(), kept);
+    assert_eq!(table_of(&app).scroll_offset(), kept);
 }
 
 fn assert_row_in_view(app: &App, row: usize) {
@@ -186,14 +184,14 @@ fn assert_row_in_view(app: &App, row: usize) {
     );
 }
 
-fn shifting_app() -> (App, Rc<RefCell<Table>>, Rc<Cell<u64>>) {
+fn shifting_app() -> (App, Rc<Cell<u64>>) {
     let (offset, rev) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
     let model = ShiftingModel {
         offset,
         rev: rev.clone(),
     };
-    let (app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
-    (app, tbl, rev)
+    let app = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+    (app, rev)
 }
 
 fn focus_row_4_at_top(app: &mut App) {
@@ -205,9 +203,9 @@ fn focus_row_4_at_top(app: &mut App) {
 
 #[test]
 fn revision_bump_with_resize_keeps_previously_visible_active_row_in_view() {
-    let (mut app, tbl, rev) = shifting_app();
+    let (mut app, rev) = shifting_app();
     focus_row_4_at_top(&mut app);
-    assert_eq!(tbl.borrow().scroll_offset(), 0.0);
+    assert_eq!(table_of(&app).scroll_offset(), 0.0);
     assert_row_in_view(&app, 4);
 
     rev.set(1);
@@ -225,8 +223,8 @@ fn wheel_by(app: &mut App, dy: f32) {
 
 #[test]
 fn stale_offscreen_reconcile_clears_when_active_row_moves_into_view() {
-    let (mut app, tbl, rev) = shifting_app();
-    let rh = tbl.borrow().row_height();
+    let (mut app, rev) = shifting_app();
+    let rh = table_of(&app).row_height();
     wheel_by(&mut app, rh * 10.0);
     // Reconcile while active row 0 is off-screen, then move row 4 into view.
     rev.set(1);
@@ -244,9 +242,9 @@ fn stale_offscreen_reconcile_clears_when_active_row_moves_into_view() {
 
 #[test]
 fn revision_bump_with_text_scale_keeps_previously_visible_active_row_in_view() {
-    let (mut app, tbl, rev) = shifting_app();
+    let (mut app, rev) = shifting_app();
     focus_row_4_at_top(&mut app);
-    assert_eq!(tbl.borrow().scroll_offset(), 0.0);
+    assert_eq!(table_of(&app).scroll_offset(), 0.0);
     assert_row_in_view(&app, 4);
 
     rev.set(1);
@@ -256,8 +254,8 @@ fn revision_bump_with_text_scale_keeps_previously_visible_active_row_in_view() {
 
 #[test]
 fn click_and_a11y_scroll_clear_stale_offscreen_reconcile() {
-    let (mut app, tbl, rev) = shifting_app();
-    let (hh, rh) = (tbl.borrow().header_height(), tbl.borrow().row_height());
+    let (mut app, rev) = shifting_app();
+    let (hh, rh) = (table_of(&app).header_height(), table_of(&app).row_height());
     wheel_by(&mut app, rh * 10.0);
     rev.set(1);
     move_pointer(&mut app, 40.0, 80.0);

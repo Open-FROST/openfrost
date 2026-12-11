@@ -16,7 +16,7 @@ use ofw_ui::widgets::table::Table;
 use ofw_ui::{A11yNode, App, Column, NodeId, Role, States, Theme, Widget};
 use publisher_support::{node, PART_SIZE};
 use script_support::{assert_sealed, button, mount, script, secret, secure, Script};
-use table_support::{sample_columns, SharedTable, TestModel, VIEWPORT};
+use table_support::{sample_columns, table_of, TestModel, VIEWPORT};
 
 #[test]
 fn second_field_on_an_id_a_field_owns_leaves_no_secret_published() {
@@ -145,7 +145,7 @@ fn modal_popup_on_a_background_buttons_id_locks_the_window() {
 #[test]
 fn chained_duplicates_over_a_table_header_lock_the_window() {
     let model = TestModel::generated(3, Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
-    let table = Rc::new(RefCell::new(Table::new(sample_columns(), Box::new(model))));
+    let table = Table::new(sample_columns(), Box::new(model));
     let header = Rc::new(Cell::new(None));
     let target = header.clone();
     let pair = script(move |b| {
@@ -154,12 +154,10 @@ fn chained_duplicates_over_a_table_header_lock_the_window() {
         Some(first)
     });
     let queues = vec![pair.queued.clone()];
-    let root = Column::new()
-        .push_flex(1.0, SharedTable(table.clone()))
-        .push(pair);
+    let root = Column::new().push_flex(1.0, table).push(pair);
     let mut app = App::new(Box::new(root), Theme::light());
     app.resize(VIEWPORT, 1.0);
-    let id = table.borrow().focus_stops()[0];
+    let id = table_of(&app).focus_stops()[0];
     header.set(Some(id));
     let _ = app.update_root(|_, _| ());
 

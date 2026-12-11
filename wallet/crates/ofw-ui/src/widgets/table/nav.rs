@@ -6,10 +6,10 @@ use crate::widget::EventCx;
 
 impl Table {
     pub(super) fn on_key_down(&mut self, cx: &mut EventCx, key: Key, mods: Mods) -> Handled {
-        if cx.is_focused(self.header_row_id) {
+        if cx.is_focused(self, self.header_row_id) {
             return self.on_header_key_down(cx, key, mods);
         }
-        if !cx.is_focused(self.id) || self.active_status().is_some() {
+        if !cx.is_focused(self, self.id) || self.active_status().is_some() {
             return Handled::No;
         }
         if is_context_menu_shortcut(key, mods) {
@@ -40,7 +40,7 @@ impl Table {
                 _ => return Handled::No,
             };
             if self.resize_column_by(self.active_header, delta) {
-                cx.request_redraw();
+                cx.request_redraw(self);
             }
             return Handled::Yes;
         }
@@ -61,7 +61,7 @@ impl Table {
             }
             _ => return Handled::No,
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
 
@@ -77,7 +77,7 @@ impl Table {
         if let Some(cb) = &mut self.on_activate {
             cb(row);
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
 
@@ -90,7 +90,7 @@ impl Table {
         if let Some(cb) = &mut self.on_context_menu {
             cb(row, win_pt);
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
 
@@ -98,7 +98,7 @@ impl Table {
         if !self.select_all_live() {
             return Handled::No;
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
 
@@ -112,7 +112,7 @@ impl Table {
             self.select_only(row);
         }
         self.scroll_row_into_view(row);
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
 
@@ -129,7 +129,7 @@ impl Table {
             self.select_only(next);
         }
         self.scroll_row_into_view(next);
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
 

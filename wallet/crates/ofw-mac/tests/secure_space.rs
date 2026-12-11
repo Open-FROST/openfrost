@@ -73,7 +73,7 @@ impl Widget for SpaceParent {
             b.bounds(Size::new(240.0, 80.0)),
         );
         Some(b.with_node(node, |b| {
-            let _ = self.child.build_a11y(b);
+            let _ = b.build_child(&self.child);
         }))
     }
     fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {

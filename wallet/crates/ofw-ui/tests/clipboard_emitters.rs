@@ -89,7 +89,7 @@ impl Widget for Part {
         if !self.leaks {
             return Handled::No;
         }
-        cx.set_clipboard(SECRET.into());
+        cx.set_clipboard(self, SECRET.into());
         Handled::Yes
     }
     fn focus_stops(&self) -> Vec<NodeId> {
@@ -106,7 +106,7 @@ impl Widget for Part {
                 let _ = b.add_leaf(focusable_node(stop, role, b));
             }
             for child in &self.children {
-                let _ = child.build_a11y(b);
+                let _ = b.build_child(child);
             }
         }))
     }

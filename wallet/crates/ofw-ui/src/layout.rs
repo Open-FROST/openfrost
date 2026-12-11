@@ -131,13 +131,10 @@ impl Widget for Row {
         self.inner.build_a11y(builder)
     }
 
-    fn perform_a11y(
-        &mut self,
-        id: NodeId,
-        action: A11yAction,
-        value: Option<A11yValue>,
-    ) -> A11yResult {
-        self.inner.perform_a11y(id, action, value)
+    // A container acts on nothing. The toolkit sends each child's actions to that child, so a
+    // container that forwarded one would only hand a child an action on the container's node.
+    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
     }
 
     fn children(&self) -> Vec<&dyn Widget> {
@@ -256,13 +253,10 @@ impl Widget for Column {
         self.inner.build_a11y(builder)
     }
 
-    fn perform_a11y(
-        &mut self,
-        id: NodeId,
-        action: A11yAction,
-        value: Option<A11yValue>,
-    ) -> A11yResult {
-        self.inner.perform_a11y(id, action, value)
+    // A container acts on nothing. The toolkit sends each child's actions to that child, so a
+    // container that forwarded one would only hand a child an action on the container's node.
+    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
     }
 
     fn children(&self) -> Vec<&dyn Widget> {

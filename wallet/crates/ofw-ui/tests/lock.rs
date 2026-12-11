@@ -224,11 +224,12 @@ impl Widget for Speaker {
         };
         let inserted = typed.clone();
         let (id, range) = (self.id, (0, 0));
-        cx.emit_a11y(A11yEvent::TextChanged {
+        let ev = A11yEvent::TextChanged {
             id,
             range,
             inserted,
-        });
+        };
+        cx.emit_a11y(self, ev);
         Handled::Yes
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {

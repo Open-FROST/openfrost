@@ -1,7 +1,7 @@
 //! This module implements the shared linear flex layout engine backing [`crate::Row`] and
 //! [`crate::Column`].
 
-use crate::access::{A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, NodeId, Role};
+use crate::access::{A11yBuilder, A11yNode, NodeId, Role};
 use crate::event::{Event, Handled};
 use crate::flex_axis::{cross_offset, event_point, flex_edge, resolved_cross, Axis};
 use crate::geometry::{non_neg, Padding, Rect, Size};
@@ -253,21 +253,6 @@ impl Linear {
         }
         build_children(builder);
         None
-    }
-
-    pub(crate) fn perform_a11y(
-        &mut self,
-        id: NodeId,
-        action: A11yAction,
-        value: Option<A11yValue>,
-    ) -> A11yResult {
-        for child in &mut self.children {
-            let res = child.widget.perform_a11y(id, action.clone(), value.clone());
-            if res != A11yResult::Unsupported {
-                return res;
-            }
-        }
-        A11yResult::Unsupported
     }
 
     pub(crate) fn children(&self) -> Vec<&dyn Widget> {

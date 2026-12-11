@@ -1,6 +1,7 @@
 //! These tests verify that only the builder shapes the tree and that `node_mut` reaches only the
-//! nodes of the widget built now. No widget detaches a sealed child or turns a field plain, not
-//! even the widget that published the field.
+//! nodes of the widget built now. It misses a child's nodes, so no container detaches a child's
+//! sealed node or turns a child's field plain. `tests/own_node_edits.rs` covers a widget that edits
+//! its own nodes.
 
 mod lock_support;
 mod publisher_support;
@@ -18,11 +19,12 @@ use publisher_support::{
     Shared, Slot, Turner, PART_SIZE,
 };
 
-/// `Detacher` publishes a secure field with its child inside. Then it clears the field's children
-/// and the child's parent through `node_mut`.
+/// `Detacher` publishes a secure field with its child inside. Then it tries to clear the parent
+/// of the child's node through `node_mut`. `reached` tells whether `node_mut` returned it.
 struct Detacher {
     id: NodeId,
     child: Echo,
+    reached: Rc<Cell<bool>>,
 }
 
 impl Widget for Detacher {
@@ -41,10 +43,8 @@ impl Widget for Detacher {
         let field = b.with_node(node(self.id, Role::SecureTextField, b), |b| {
             inner = b.build_child(&self.child);
         });
-        if let Some(node) = b.node_mut(field) {
-            node.children.clear();
-        }
         if let Some(node) = inner.and_then(|id| b.node_mut(id)) {
+            self.reached.set(true);
             node.parent = None;
         }
         Some(field)
@@ -60,11 +60,12 @@ impl Widget for Detacher {
     }
 }
 
-/// `Peeker` builds its child field through a direct call, so it publishes the field itself. Then
-/// it tries to turn the field plain through `node_mut`.
+/// `Peeker` places its child field through `build_child`. Then it tries to turn the field plain
+/// through `node_mut`. `reached` tells whether `node_mut` returned it.
 struct Peeker {
     id: NodeId,
     inner: Field,
+    reached: Rc<Cell<bool>>,
 }
 
 impl Widget for Peeker {
@@ -79,8 +80,9 @@ impl Widget for Peeker {
         Handled::No
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
-        let field = self.inner.build_a11y(b)?;
+        let field = b.build_child(&self.inner)?;
         if let Some(node) = b.node_mut(field) {
+            self.reached.set(true);
             node.role = Role::TextField;
         }
         Some(field)
@@ -114,9 +116,17 @@ fn column(quiet: NodeId, widgets: Vec<Box<dyn Widget>>) -> Box<dyn Widget> {
     Box::new(widgets.into_iter().fold(first, Column::push_boxed))
 }
 
-/// `detached_app` mounts a `Detacher` whose child publishes under the id of a widget key. It
-/// returns the quiet field's id, the child node's id and the child's Escape count.
-fn detached_app() -> (App, NodeId, NodeId, Rc<Cell<usize>>) {
+/// `Detached` is a mounted `Detacher` whose child publishes under the id of a widget key.
+struct Detached {
+    app: App,
+    quiet: NodeId,
+    part: NodeId,
+    escapes: Rc<Cell<usize>>,
+    reached: Rc<Cell<bool>>,
+}
+
+/// `detached_app` mounts a `Detacher` after a quiet field.
+fn detached_app() -> Detached {
     let mut id_map = NodeIdMap::new();
     let part = id_map.id_for_key(A11yKey::widget("part"));
     let child = Echo {
@@ -124,33 +134,41 @@ fn detached_app() -> (App, NodeId, NodeId, Rc<Cell<usize>>) {
         node: part,
         escapes: Rc::new(Cell::new(0)),
     };
-    let escapes = child.escapes.clone();
+    let (escapes, reached) = (child.escapes.clone(), Rc::new(Cell::new(false)));
     let detacher = Detacher {
         id: NodeId::next(),
         child,
+        reached: reached.clone(),
     };
     let quiet = NodeId::next();
     let app = mount(quiet, vec![Box::new(detacher)], id_map);
-    (app, quiet, part, escapes)
+    Detached {
+        app,
+        quiet,
+        part,
+        escapes,
+        reached,
+    }
 }
 
 #[test]
-fn secure_field_cannot_detach_its_sealed_child() {
-    let (mut app, _, part, escapes) = detached_app();
-    assert!(app.a11y_snapshot().node(part).is_none());
-    assert!(!writes_clipboard(&app.handle(escape())));
-    assert_eq!(escapes.get(), 0);
+fn node_mut_misses_a_childs_node_so_a_secure_field_cannot_detach_it() {
+    let mut d = detached_app();
+    assert!(!d.reached.get(), "node_mut reached the child's node");
+    assert!(d.app.a11y_snapshot().node(d.part).is_none());
+    assert!(!writes_clipboard(&d.app.handle(escape())));
+    assert_eq!(d.escapes.get(), 0);
 }
 
 #[test]
-fn plain_widget_rebuilt_on_a_detached_childs_key_cannot_write() {
-    let (mut app, quiet, part, _) = detached_app();
+fn plain_widget_rebuilt_on_a_sealed_childs_key_cannot_write() {
+    let mut d = detached_app();
     let rebuilt = Plain {
-        id: part,
+        id: d.part,
         ..plain(false)
     };
     queue_secret(&rebuilt.queued);
-    let fx = app.set_root(column(quiet, vec![Box::new(rebuilt)]));
+    let fx = d.app.set_root(column(d.quiet, vec![Box::new(rebuilt)]));
     assert!(!writes_clipboard(&fx));
 }
 
@@ -208,7 +226,7 @@ fn sibling_with_the_owners_id_locks_the_window() {
 }
 
 #[test]
-fn container_that_builds_a_field_directly_cannot_turn_it_plain() {
+fn node_mut_misses_a_childs_field_so_its_container_cannot_turn_it_plain() {
     let echo = echo(false);
     let echo_node = echo.node;
     let inner = Field {
@@ -216,10 +234,13 @@ fn container_that_builds_a_field_directly_cannot_turn_it_plain() {
         ..field(Slot::Own)
     };
     let (id, queued) = (inner.id, inner.queued.clone());
+    let reached = Rc::new(Cell::new(false));
     let peeker = Peeker {
         id: NodeId::next(),
         inner,
+        reached: reached.clone(),
     };
     let mut app = mount(NodeId::next(), vec![Box::new(peeker)], NodeIdMap::new());
+    assert!(!reached.get(), "node_mut reached the child's field");
     assert_field_holds(&mut app, id, echo_node, &queued);
 }

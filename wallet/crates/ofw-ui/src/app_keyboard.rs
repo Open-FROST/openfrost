@@ -1,10 +1,13 @@
-//! This module routes keyboard and focus-routed events to the focused widget, runs the Escape walk
-//! and delivers targeted events for [`crate::App`].
+//! This module routes keyboard and focus-routed events to the focused node's owner, runs the
+//! Escape walk and delivers targeted events for [`crate::App`]. Each walk follows the records of
+//! the published build, so input for a node goes to the widget that owns it there.
 
 use crate::access::{A11ySnapshot, NodeId};
+use crate::app_route::{along, child_of, root_record};
 use crate::app_secure::{is_secure_node, secure_focus_stops, stops_at_secure_field};
 use crate::event::{Event, Handled, Key};
-use crate::focus::{collect_focus_order, FocusManager};
+use crate::event_cx::Entry;
+use crate::focus::FocusManager;
 use crate::widget::{EventCx, Widget};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,7 +26,9 @@ pub(crate) fn route_keyboard_event(
     ev: &Event,
 ) -> Handled {
     if is_escape_press(ev) {
-        return dispatch_innermost(root, snapshot, cx, ev);
+        return root_record(root, cx).map_or(Handled::No, |index| {
+            dispatch_innermost(root, index, snapshot, cx, ev)
+        });
     }
     let outcome = focus.current().map_or(Dispatch::NotFound, |id| {
         dispatch_focused(root, id, snapshot, cx, ev)
@@ -31,12 +36,12 @@ pub(crate) fn route_keyboard_event(
     if outcome == Dispatch::Handled {
         return Handled::Yes;
     }
-    if let Some(tab_handled) = try_tab_focus(root, focus, snapshot, cx, ev) {
+    if let Some(tab_handled) = try_tab_focus(focus, snapshot, cx, ev) {
         return tab_handled;
     }
-    match outcome {
-        Dispatch::NotFound if !secure_focus_stops(focus.current(), snapshot, ev) => {
-            dispatch_with_origin(root, snapshot, cx, ev)
+    match (outcome, root_record(root, cx)) {
+        (Dispatch::NotFound, Some(index)) if !secure_focus_stops(focus.current(), snapshot, ev) => {
+            dispatch_with_origin(root, index, snapshot, cx, ev)
         }
         _ => Handled::No,
     }
@@ -54,7 +59,6 @@ fn is_escape_press(ev: &Event) -> bool {
 }
 
 fn try_tab_focus(
-    root: &dyn Widget,
     focus: &mut FocusManager,
     snapshot: &A11ySnapshot,
     cx: &mut EventCx,
@@ -71,82 +75,109 @@ fn try_tab_focus(
     if mods.ctrl || mods.alt || mods.cmd {
         return None;
     }
-    let order = collect_focus_order(root, Some(snapshot), cx.id_map());
+    let order = cx.focus_order(snapshot);
     if focus.advance(&order, mods.shift) {
-        cx.request_redraw();
+        cx.request_redraw_internal();
         Some(Handled::Yes)
     } else {
         Some(Handled::No)
     }
 }
 
-fn dispatch_focused_target(
-    widget: &mut dyn Widget,
-    target: NodeId,
-    snapshot: &A11ySnapshot,
-    cx: &mut EventCx,
-    ev: &Event,
-) -> Dispatch {
-    if dispatch_with_origin(widget, snapshot, cx, ev).is_handled() {
-        Dispatch::Handled
-    } else if is_secure_node(snapshot, target) && stops_at_secure_field(ev) {
-        Dispatch::Stopped
-    } else {
-        Dispatch::Unhandled
-    }
-}
-
+/// `dispatch_focused` sends `ev` to the widget that owns the focused node `target`, then bubbles
+/// an unhandled event up through the widgets above it. A secure field keeps the events that
+/// type text from those widgets.
 fn dispatch_focused(
-    widget: &mut dyn Widget,
+    root: &mut dyn Widget,
     target: NodeId,
     snapshot: &A11ySnapshot,
     cx: &mut EventCx,
     ev: &Event,
 ) -> Dispatch {
-    if owns_focus_stop(widget, target, cx) {
-        return dispatch_focused_target(widget, target, snapshot, cx, ev);
-    }
-    let outcome = cx.within(widget.id(), |cx| {
-        dispatch_focused_children(widget, target, snapshot, cx, ev)
-    });
-    match outcome {
-        Dispatch::Unhandled => from_handled(dispatch_with_origin(widget, snapshot, cx, ev)),
-        outcome => outcome,
-    }
+    let Some(owner) = cx.records().owner(target) else {
+        return Dispatch::NotFound;
+    };
+    let path = cx.records().path(owner);
+    let focused = Focused {
+        target,
+        snapshot,
+        ev,
+    };
+    focused.along(root, &path, cx)
 }
 
-/// `dispatch_focused_children` gives the first outcome from a child that holds `target`. An
-/// unhandled outcome there bubbles the event to `widget`.
-fn dispatch_focused_children(
-    widget: &mut dyn Widget,
+/// `Focused` is one event on its way to the focused node's owner.
+struct Focused<'e> {
     target: NodeId,
-    snapshot: &A11ySnapshot,
-    cx: &mut EventCx,
-    ev: &Event,
-) -> Dispatch {
-    for child in widget.children_mut() {
-        match dispatch_focused(child, target, snapshot, cx, ev) {
-            Dispatch::NotFound => {}
-            outcome => return outcome,
+    snapshot: &'e A11ySnapshot,
+    ev: &'e Event,
+}
+
+impl Focused<'_> {
+    /// `along` walks `widget` down `path` to the owner, and bubbles an unhandled outcome back up.
+    fn along(&self, widget: &mut dyn Widget, path: &[usize], cx: &mut EventCx) -> Dispatch {
+        let Some((&index, rest)) = path.split_first() else {
+            return Dispatch::NotFound;
+        };
+        if cx.records().raw(index) != Some(widget.id()) {
+            return Dispatch::NotFound;
+        }
+        let Some(&next) = rest.first() else {
+            return self.at_owner(widget, index, cx);
+        };
+        let records = cx.records();
+        let outcome = cx.within(index, widget.id(), |cx| {
+            let child = child_of(widget, records, index, next);
+            child.map_or(Dispatch::NotFound, |child| self.along(child, rest, cx))
+        });
+        match outcome {
+            Dispatch::Unhandled => from_handled(self.dispatch(widget, index, cx)),
+            outcome => outcome,
         }
     }
-    Dispatch::NotFound
+
+    fn at_owner(&self, widget: &mut dyn Widget, index: usize, cx: &mut EventCx) -> Dispatch {
+        if self.dispatch(widget, index, cx).is_handled() {
+            Dispatch::Handled
+        } else if is_secure_node(self.snapshot, self.target) && stops_at_secure_field(self.ev) {
+            Dispatch::Stopped
+        } else {
+            Dispatch::Unhandled
+        }
+    }
+
+    fn dispatch(&self, widget: &mut dyn Widget, index: usize, cx: &mut EventCx) -> Handled {
+        dispatch_with_origin(widget, index, self.snapshot, cx, self.ev)
+    }
 }
 
+/// `dispatch_with_origin` sends `ev` to `widget`, which the record `index` names, at the origin
+/// of its first published node, when it takes keys.
 fn dispatch_with_origin(
     widget: &mut dyn Widget,
+    index: usize,
     snapshot: &A11ySnapshot,
     cx: &mut EventCx,
     ev: &Event,
 ) -> Handled {
-    if !cx.takes_keys(widget, snapshot) {
+    if !cx.takes_keys(index) {
         return Handled::No;
     }
-    let live = cx.id_map().resolve_live(widget.id());
-    let origin = snapshot
-        .node(live)
-        .map_or(cx.origin(), |node| node.bounds.origin());
-    cx.with_widget_origin(widget.id(), origin, |cx| widget.event(cx, ev))
+    deliver_at_origin(widget, index, snapshot, cx, ev)
+}
+
+/// `deliver_at_origin` sends `ev` to `widget`, which the record `index` names, at the origin of
+/// its first published node, or else at the origin it got.
+fn deliver_at_origin(
+    widget: &mut dyn Widget,
+    index: usize,
+    snapshot: &A11ySnapshot,
+    cx: &mut EventCx,
+    ev: &Event,
+) -> Handled {
+    let first = cx.records().first_published(index, |id| snapshot.node(id));
+    let origin = first.map_or(cx.origin(), |node| node.bounds.origin());
+    cx.enter(Entry::of(index, widget), origin, |cx| widget.event(cx, ev))
 }
 
 fn from_handled(handled: Handled) -> Dispatch {
@@ -161,55 +192,69 @@ fn from_handled(handled: Handled) -> Dispatch {
 /// and only the widgets inside it take the key.
 fn dispatch_innermost(
     widget: &mut dyn Widget,
+    index: usize,
     snapshot: &A11ySnapshot,
     cx: &mut EventCx,
     ev: &Event,
 ) -> Handled {
-    if !cx.routes_pointer(widget) {
+    if !cx.routes_pointer(index) {
         return Handled::No;
     }
-    let inner = cx.within(widget.id(), |cx| {
-        widget
-            .children_mut()
-            .into_iter()
-            .rev()
-            .any(|child| dispatch_innermost(child, snapshot, cx, ev).is_handled())
+    let records = cx.records();
+    let inner = cx.within(index, widget.id(), |cx| {
+        let mut kids = widget.children_mut().into_iter().enumerate().rev();
+        kids.any(|(slot, child)| {
+            let kid = records.at_slot(index, slot);
+            let kid = kid.filter(|&kid| records.raw(kid) == Some(child.id()));
+            kid.is_some_and(|kid| dispatch_innermost(child, kid, snapshot, cx, ev).is_handled())
+        })
     });
     if inner {
         Handled::Yes
     } else {
-        dispatch_with_origin(widget, snapshot, cx, ev)
+        dispatch_with_origin(widget, index, snapshot, cx, ev)
     }
 }
 
+/// `dispatch_targeted` sends `ev` to the widget that owns the node `target`, without bubbling.
 pub(crate) fn dispatch_targeted(
-    widget: &mut dyn Widget,
+    root: &mut dyn Widget,
     target: NodeId,
     snapshot: &A11ySnapshot,
     cx: &mut EventCx,
     ev: &Event,
 ) -> Option<Handled> {
-    if publishes_target(widget, target, cx) {
-        return Some(dispatch_with_origin(widget, snapshot, cx, ev));
-    }
-    cx.within(widget.id(), |cx| {
-        widget
-            .children_mut()
-            .into_iter()
-            .find_map(|child| dispatch_targeted(child, target, snapshot, cx, ev))
+    let owner = cx.records().owner(target)?;
+    dispatch_to_record(root, owner, snapshot, cx, ev)
+}
+
+/// `dispatch_to_record` sends `ev` to the widget the record `index` names, without bubbling, when
+/// it takes keys.
+pub(crate) fn dispatch_to_record(
+    root: &mut dyn Widget,
+    index: usize,
+    snapshot: &A11ySnapshot,
+    cx: &mut EventCx,
+    ev: &Event,
+) -> Option<Handled> {
+    let path = cx.records().path(index);
+    along(root, &path, cx, &mut |widget, index, cx| {
+        dispatch_with_origin(widget, index, snapshot, cx, ev)
     })
 }
 
-/// `publishes_target` reports whether `widget` publishes `target`, either as its own node or as one
-/// of its focus stops, such as a table header.
-fn publishes_target(widget: &dyn Widget, target: NodeId, cx: &EventCx) -> bool {
-    cx.id_map().resolve_live(widget.id()) == target || owns_focus_stop(widget, target, cx)
-}
-
-/// `owns_focus_stop` reports whether `target` is one of `widget`'s focus stops.
-fn owns_focus_stop(widget: &dyn Widget, target: NodeId, cx: &EventCx) -> bool {
-    widget
-        .focus_stops()
-        .into_iter()
-        .any(|id| cx.id_map().resolve_live(id) == target)
+/// `dispatch_cancel` sends `cancel`, the cancel of a discarded composition, to the widget `index`
+/// names. It skips the reach check, so it reaches that widget behind a modal or under the lock. A
+/// cancel carries no text, so it hands the widget nothing to keep.
+pub(crate) fn dispatch_cancel(
+    root: &mut dyn Widget,
+    index: usize,
+    snapshot: &A11ySnapshot,
+    cx: &mut EventCx,
+    cancel: &Event,
+) -> Option<Handled> {
+    let path = cx.records().path(index);
+    along(root, &path, cx, &mut |widget, index, cx| {
+        deliver_at_origin(widget, index, snapshot, cx, cancel)
+    })
 }

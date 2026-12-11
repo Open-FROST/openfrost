@@ -12,13 +12,13 @@ use ofw_ui::{
     Widget,
 };
 use table_support::{
-    mouse_down, mouse_up, move_pointer, sample_columns, SharedTable, TestModel, DATE_WIDTH,
+    mouse_down, mouse_up, move_pointer, sample_columns, table_of, TestModel, DATE_WIDTH,
 };
 
-fn build_table_with_sibling() -> (App, Rc<RefCell<Table>>, NodeId) {
+fn build_table_with_sibling() -> (App, NodeId) {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let model = TestModel::generated(5, calls, sorts);
-    let tbl = Rc::new(RefCell::new(Table::new(sample_columns(), Box::new(model))));
+    let tbl = Table::new(sample_columns(), Box::new(model));
     let btn_id = NodeId::next();
     let btn = TestButton::new(
         btn_id,
@@ -26,12 +26,10 @@ fn build_table_with_sibling() -> (App, Rc<RefCell<Table>>, NodeId) {
         Size::new(360.0, 40.0),
         Rc::new(RefCell::new(0)),
     );
-    let root = FlexColumn::new()
-        .push_flex(1.0, SharedTable(tbl.clone()))
-        .push(btn);
+    let root = FlexColumn::new().push_flex(1.0, tbl).push(btn);
     let mut app = App::new(Box::new(root), Theme::light());
     app.resize(Size::new(360.0, 220.0), 1.0);
-    (app, tbl, btn_id)
+    (app, btn_id)
 }
 
 #[test]
@@ -59,7 +57,7 @@ fn pointer_probe_pressed_then_released_outside_resets_cursor() {
 
 #[test]
 fn moving_from_sortable_header_onto_sibling_resets_cursor_without_flicker() {
-    let (mut app, _, _) = build_table_with_sibling();
+    let (mut app, _) = build_table_with_sibling();
 
     let first = move_pointer(&mut app, 30.0, 12.0);
     assert!(first.contains(&AppEffect::SetCursor(Cursor::Pointer)));
@@ -84,7 +82,7 @@ fn moving_from_sortable_header_onto_sibling_resets_cursor_without_flicker() {
 
 #[test]
 fn set_focus_during_resize_drag_resets_cursor_immediately() {
-    let (mut app, tbl, btn_id) = build_table_with_sibling();
+    let (mut app, btn_id) = build_table_with_sibling();
     let edge = Point::new(DATE_WIDTH, 12.0);
     let down_fx = app.handle(mouse_down(edge, MouseButton::Left, Mods::NONE));
     assert!(down_fx.contains(&AppEffect::SetCursor(Cursor::ResizeCol)));
@@ -95,7 +93,7 @@ fn set_focus_during_resize_drag_resets_cursor_immediately() {
 
     // Moving after focus loss neither drags nor emits a duplicate reset.
     let after = move_pointer(&mut app, 220.0, 12.0);
-    assert_eq!(tbl.borrow().column_widths()[0], DATE_WIDTH);
+    assert_eq!(table_of(&app).column_widths()[0], DATE_WIDTH);
     assert!(!after.contains(&AppEffect::SetCursor(Cursor::Default)));
 }
 
@@ -132,13 +130,13 @@ impl Widget for ExplicitReleaseProbe {
                 button: MouseButton::Left,
                 ..
             } => {
-                cx.capture_pointer(self.0);
-                cx.set_cursor(Cursor::Pointer);
+                cx.capture_pointer(self, self.0);
+                cx.set_cursor(self, Cursor::Pointer);
             }
             Event::MouseDown {
                 button: MouseButton::Right,
                 ..
-            } => cx.release_pointer(),
+            } => cx.release_pointer(self),
             _ => return Handled::No,
         }
         Handled::Yes

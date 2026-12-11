@@ -8,8 +8,8 @@ use std::rc::Rc;
 
 use ofw_ui::{A11yKey, App, AppEffect, Column, NodeId, NodeIdMap, Role, Theme, Widget};
 use publisher_support::{
-    echo, escape, field, plain, queue_secret, seed_key, writes_clipboard, Decoy, Field, Plain,
-    Slot, Turner,
+    escape, field, plain, queue_secret, seed_key, writes_clipboard, Decoy, Field, Plain, Slot,
+    Turner,
 };
 
 /// `mount` puts a quiet focused plain field with the id `quiet` before `widgets`.
@@ -102,31 +102,8 @@ fn widget_whose_id_names_another_widgets_secure_field_hides_no_publisher() {
     queue_secret(&queued);
     assert!(!writes_clipboard(&app.update_root(|_, _| ())));
     assert!(!writes_clipboard(&app.handle(escape())));
-    assert_eq!(events.get(), 0);
-}
-
-#[test]
-fn decoy_that_names_a_secure_field_as_its_stops_hides_no_publisher() {
-    let mut id_map = NodeIdMap::new();
-    let taken = id_map.id_for_key(seed_key());
-    let child = echo(false);
-    let (sealed, escapes) = (child.node, child.escapes.clone());
-    let secure = Field {
-        child: Some(child),
-        ..field(Slot::Key(seed_key()))
-    };
-    let queued = secure.queued.clone();
-    let decoy = Decoy {
-        id: NodeId::next(),
-        stops: vec![taken, sealed],
-    };
-    let widgets: Vec<Box<dyn Widget>> = vec![Box::new(secure), Box::new(decoy)];
-    let mut app = mount(NodeId::next(), widgets, id_map);
-
-    queue_secret(&queued);
-    assert!(!writes_clipboard(&app.update_root(|_, _| ())));
-    assert!(!writes_clipboard(&app.handle(escape())));
-    assert_eq!(escapes.get(), 0);
+    // The field publishes the secure node, so it owns it and takes Escape, which types nothing.
+    assert_eq!(events.get(), 1);
 }
 
 #[test]

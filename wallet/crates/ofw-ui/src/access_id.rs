@@ -15,6 +15,8 @@ use self::released::ReleasedCache;
 const DYNAMIC_ID_BASE: u64 = 1 << 48;
 /// Persistent map identifiers start at one so zero is never a valid node identifier.
 const FIRST_MAP_ID: u64 = 1;
+/// This kind names the toolkit's model key of each id that retires without a key of its own.
+const KEYLESS_KIND: &str = "ofw-ui:keyless";
 
 static NEXT_DYNAMIC_ID: AtomicU64 = AtomicU64::new(DYNAMIC_ID_BASE);
 
@@ -97,12 +99,10 @@ pub struct NodeIdMap {
     /// This map holds the one live id of each key that has one.
     active: BTreeMap<A11yKey, NodeId>,
     reverse: BTreeMap<NodeId, A11yKey>,
-    /// This map holds every retired id that awaits release, with its key.
-    retired: BTreeMap<NodeId, Option<A11yKey>>,
+    /// This map holds every retired id that awaits release, with its key. An id that retires
+    /// without a key gets the toolkit's key for it, so it follows the rule of keys.
+    retired: BTreeMap<NodeId, A11yKey>,
     released: ReleasedCache,
-    /// This map holds the alias of each retired id without a key.
-    retired_aliases: BTreeMap<NodeId, NodeId>,
-    alias_reverse: BTreeMap<NodeId, NodeId>,
     synthetic_window: Option<NodeId>,
     next_id: u64,
 }
@@ -121,8 +121,6 @@ impl NodeIdMap {
             reverse: BTreeMap::new(),
             retired: BTreeMap::new(),
             released: ReleasedCache::default(),
-            retired_aliases: BTreeMap::new(),
-            alias_reverse: BTreeMap::new(),
             synthetic_window: None,
             next_id: FIRST_MAP_ID,
         }
@@ -151,28 +149,17 @@ impl NodeIdMap {
 
     /// `retire` removes an active identifier and reserves that number until [`NodeIdMap::release`]
     /// confirms bridge cleanup. A key's live id joins the key's retired ids, and nothing resolves
-    /// to it any more. The key's next demand gives it a new live id.
+    /// to it any more. The key's next demand gives it a new live id. An id without a key gets the
+    /// toolkit's model key for it, so the id and each later id of its node follow one key.
     pub fn retire(&mut self, id: NodeId) -> bool {
-        if let Some(raw) = self.alias_reverse.remove(&id) {
-            self.retired_aliases.remove(&raw);
-        }
         let key = self.reverse.remove(&id);
         let was_active = key
             .as_ref()
             .is_some_and(|k| self.active.remove(k).is_some());
         let _ = self.released.remove_id(id);
-        let newly_retired = match self.retired.get_mut(&id) {
-            Some(slot) => {
-                if slot.is_none() {
-                    *slot = key;
-                }
-                false
-            }
-            None => {
-                self.retired.insert(id, key);
-                true
-            }
-        };
+        let key = key.unwrap_or_else(|| keyless(id));
+        let newly_retired = !self.retired.contains_key(&id);
+        let _ = self.retired.entry(id).or_insert(key);
         was_active || newly_retired
     }
 
@@ -183,13 +170,13 @@ impl NodeIdMap {
         let Some(key) = self.retired.remove(&id) else {
             return false;
         };
-        let Some(k) = key.filter(|_| !self.reverse.contains_key(&id)) else {
+        if self.reverse.contains_key(&id) {
             return true;
-        };
-        if self.active.contains_key(&k) {
-            self.released.insert_held(id, k);
+        }
+        if self.active.contains_key(&key) {
+            self.released.insert_held(id, key);
         } else {
-            self.released.insert_free(k, id);
+            self.released.insert_free(key, id);
         }
         true
     }
@@ -252,11 +239,19 @@ impl NodeIdMap {
         self.reverse.contains_key(&id)
             || self.retired.contains_key(&id)
             || self.released.contains_id(id)
-            || self.alias_reverse.contains_key(&id)
             || self.synthetic_window == Some(id)
     }
+}
+
+/// `keyless` gives the toolkit's model key of `id`, an id that retired without a key.
+fn keyless(id: NodeId) -> A11yKey {
+    A11yKey::model(KEYLESS_KIND, id.raw())
 }
 
 #[cfg(test)]
 #[path = "access_id_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "access_id_keyless_tests.rs"]
+mod keyless_tests;

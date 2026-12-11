@@ -7,7 +7,6 @@ use crate::access::{A11yKey, NodeId, NodeIdMap};
 use crate::app_queues::push_redraw;
 use crate::app_secure::SecureView;
 use crate::event::{AppEffect, Cursor};
-use crate::focus::collect_focus_order;
 use crate::geometry::Size;
 use crate::theme::Theme;
 use crate::widget::Widget;
@@ -39,11 +38,30 @@ impl App {
         }
     }
 
+    /// `cancel_owner` finds the widget that should receive a composition cancel for `live`. Any
+    /// uncollided owner in the current build wins. Under a lock, when a duplicate node id cleared
+    /// ownership, it falls back to the pre-lock owner matched by slot path, concrete type and live
+    /// widget ids.
+    pub(super) fn cancel_owner(&self, live: NodeId) -> Option<usize> {
+        if let Some(owner) = self.build.records.owner(live) {
+            return Some(owner);
+        }
+        let clean = self
+            .is_locked()
+            .then_some(self.clean_records.as_ref())
+            .flatten()?;
+        let old = clean.owner_live(live, &self.id_map)?;
+        self.build.records.match_from(clean, old, &self.id_map)
+    }
+
     /// `is_locked` reports whether the published snapshot is locked. A build that gives one id to
     /// two nodes, or whose seal would take the root it publishes or a modal node, is ambiguous. So
-    /// is a build after which two widgets in the tree have ids that resolve to one live id. The
-    /// snapshot of an ambiguous build holds only a window root, every clipboard write drops, and no
-    /// input reaches a widget. The next build that is not ambiguous ends the lock.
+    /// is a build that places a widget outside `children()`, or one child twice, or in which a
+    /// widget that published a modal node leaves a child to the toolkit. So is a build after which
+    /// two widgets in the tree have ids that resolve to one live id, or a focus stop names a node
+    /// that neither its widget nor a widget below it published. The snapshot of an ambiguous build
+    /// holds only a window root, every clipboard write drops, and no input reaches a widget. The
+    /// next build that is not ambiguous ends the lock.
     pub fn is_locked(&self) -> bool {
         self.snapshot.locked
     }
@@ -66,7 +84,7 @@ impl App {
     pub fn set_focus(&mut self, target: Option<NodeId>) -> (bool, Vec<AppEffect>) {
         let prev_focus = self.focus.current();
         let resolved = target.map(|id| self.id_map.resolve_live(id));
-        let order = collect_focus_order(self.root.as_ref(), Some(&self.snapshot), &self.id_map);
+        let order = self.build.focus_order(&self.snapshot);
         let changed = self.focus.set(resolved, &order);
         let mut effects = Vec::new();
         if changed {
@@ -131,6 +149,7 @@ impl App {
     #[must_use = "the platform applies the effects the new tree queued"]
     pub fn set_root(&mut self, root: Box<dyn Widget>) -> Vec<AppEffect> {
         self.root = root;
+        self.clean_records = None;
         // The capturing widget left with the old tree, even if a new widget reuses its id.
         self.drop_live_capture();
         self.sync_tree()

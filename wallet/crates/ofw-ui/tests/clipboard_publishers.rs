@@ -74,7 +74,7 @@ fn group_with_a_secure_part_cannot_write_on_a_pointer_event() {
 }
 
 #[test]
-fn escape_skips_a_child_sealed_under_a_fresh_id() {
+fn escape_reaches_a_keyed_field_but_skips_its_child_sealed_under_a_fresh_id() {
     let child = echo(false);
     let escapes = child.escapes.clone();
     let secure = Field {
@@ -85,7 +85,8 @@ fn escape_skips_a_child_sealed_under_a_fresh_id() {
     let mut app = beside(secure);
 
     assert!(!writes_clipboard(&app.handle(escape())));
-    assert_eq!((escapes.get(), events.get()), (0, 0));
+    // The field publishes the secure node, so it takes Escape. Its write still drops.
+    assert_eq!((escapes.get(), events.get()), (0, 1));
 }
 
 #[test]

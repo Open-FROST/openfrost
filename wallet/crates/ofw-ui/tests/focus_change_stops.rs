@@ -8,9 +8,9 @@ use std::rc::Rc;
 
 use ofw_ui::widgets::table::Table;
 use ofw_ui::{App, Key, Mods, Size, Widget};
-use table_support::{key_press, make_app, sample_columns, TestModel, VIEWPORT};
+use table_support::{key_press, make_app, sample_columns, table_of, TestModel, VIEWPORT};
 
-fn table_app() -> (App, Rc<RefCell<Table>>) {
+fn table_app() -> App {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let model = TestModel::generated(5, calls, sorts);
     make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0)
@@ -22,8 +22,8 @@ fn tab(app: &mut App, mods: Mods) {
 
 #[test]
 fn tab_between_header_and_body_stops_counts_each_move() {
-    let (mut app, tbl) = table_app();
-    let body = tbl.borrow().id();
+    let mut app = table_app();
+    let body = table_of(&app).id();
     tab(&mut app, Mods::NONE);
     let header = app.focus().expect("the header stop takes focus first");
     assert_ne!(header, body);
@@ -45,16 +45,17 @@ fn tab_between_header_and_body_stops_counts_each_move() {
 
 #[test]
 fn focused_body_stop_leaving_the_focus_order_counts_as_a_change() {
-    let (mut app, tbl) = table_app();
+    let mut app = table_app();
+    let body = table_of(&app).id();
     tab(&mut app, Mods::NONE);
     tab(&mut app, Mods::NONE);
-    assert_eq!(app.focus(), Some(tbl.borrow().id()));
+    assert_eq!(app.focus(), Some(body));
     let before = app.focus_changes();
 
     // A window as tall as the header leaves the body no height, so the body stop disappears.
-    let header_only = Size::new(VIEWPORT.w, tbl.borrow().header_height());
+    let header_only = Size::new(VIEWPORT.w, table_of(&app).header_height());
     app.resize(header_only, 1.0);
-    assert!(!tbl.borrow().focus_stops().contains(&tbl.borrow().id()));
-    assert_ne!(app.focus(), Some(tbl.borrow().id()));
+    assert!(!table_of(&app).focus_stops().contains(&body));
+    assert_ne!(app.focus(), Some(body));
     assert!(app.focus_changes() > before);
 }

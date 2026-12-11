@@ -276,7 +276,7 @@ impl Widget for Drawer {
         node.actions.expand = true;
         Some(b.with_node(node, |b| {
             if self.open {
-                self.child.build_a11y(b);
+                let _ = b.build_child(self.child.as_ref());
             }
         }))
     }

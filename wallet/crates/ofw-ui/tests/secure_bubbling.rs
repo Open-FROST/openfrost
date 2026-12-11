@@ -58,7 +58,7 @@ impl Widget for RecordingParent {
         );
         Some(b.with_node(node, |b| {
             for child in &self.children {
-                let _ = child.build_a11y(b);
+                let _ = b.build_child(child.as_ref());
             }
         }))
     }
@@ -109,7 +109,7 @@ impl Widget for SecureLeaf {
         if let Event::Text(s) = ev {
             if self.accept_text {
                 self.typed.borrow_mut().push_str(s);
-                cx.request_redraw();
+                cx.request_redraw(self);
                 return Handled::Yes;
             }
         }

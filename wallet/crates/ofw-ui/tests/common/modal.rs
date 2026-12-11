@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, Event, EventCx, Handled, Key,
-    LayoutCx, NodeId, PaintCx, Role, Size, States, Widget,
+    LayoutCx, NodeId, PaintCx, Point, Rect, Role, Size, States, Widget,
 };
 
 struct DialogFrame {
@@ -19,6 +19,7 @@ struct DialogFrame {
     pending_focus: Option<Option<NodeId>>,
     child: Box<dyn Widget>,
     size: Size,
+    child_size: Size,
 }
 
 impl DialogFrame {
@@ -39,13 +40,16 @@ impl Widget for DialogFrame {
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         self.size = max;
-        let _ = self.child.layout(cx, max);
+        self.child_size = self.child.layout(cx, max);
         max
     }
 
     fn paint(&self, cx: &mut PaintCx) {
         if self.is_open() {
-            self.child.paint(cx);
+            cx.paint_child(
+                Rect::from_origin_size(Point::ZERO, self.child_size),
+                self.child.as_ref(),
+            );
         }
     }
 
@@ -62,9 +66,9 @@ impl Widget for DialogFrame {
             return Handled::No;
         }
         if let Some(opener) = self.close() {
-            cx.request_focus(Some(opener));
+            cx.request_focus(self, Some(opener));
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
 
@@ -76,7 +80,7 @@ impl Widget for DialogFrame {
         dialog.states = States::MODAL;
         dialog.actions.cancel = true;
         Some(builder.with_node(dialog, |b| {
-            self.child.build_a11y(b);
+            let _ = b.build_child(self.child.as_ref());
         }))
     }
 
@@ -115,6 +119,7 @@ impl Widget for DialogFrame {
 pub struct ModalOverlay {
     id: NodeId,
     background: Box<dyn Widget>,
+    background_size: Size,
     frame: DialogFrame,
 }
 
@@ -129,6 +134,7 @@ impl ModalOverlay {
         ModalOverlay {
             id,
             background: Box::new(background),
+            background_size: Size::ZERO,
             frame: DialogFrame {
                 id: dialog_id,
                 open,
@@ -136,6 +142,7 @@ impl ModalOverlay {
                 pending_focus: None,
                 child: Box::new(dialog_child),
                 size: Size::ZERO,
+                child_size: Size::ZERO,
             },
         }
     }
@@ -152,14 +159,18 @@ impl Widget for ModalOverlay {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        let _ = self.background.layout(cx, max);
+        self.background_size = self.background.layout(cx, max);
         let _ = self.frame.layout(cx, max);
         max
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        self.background.paint(cx);
-        self.frame.paint(cx);
+        let background = Rect::from_origin_size(Point::ZERO, self.background_size);
+        cx.paint_child(background, self.background.as_ref());
+        cx.paint_child(
+            Rect::from_origin_size(Point::ZERO, self.frame.size),
+            &self.frame,
+        );
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
@@ -175,14 +186,14 @@ impl Widget for ModalOverlay {
             return Handled::No;
         }
         *self.frame.open.borrow_mut() = true;
-        cx.request_focus(Some(self.frame.child.id()));
-        cx.request_redraw();
+        cx.request_focus(self, Some(self.frame.child.id()));
+        cx.request_redraw(self);
         Handled::Yes
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
-        self.background.build_a11y(builder);
-        self.frame.build_a11y(builder);
+        let _ = builder.build_child(self.background.as_ref());
+        let _ = builder.build_child(&self.frame);
         None
     }
 

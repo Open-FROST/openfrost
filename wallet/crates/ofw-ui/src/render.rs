@@ -1,47 +1,20 @@
-//! This module holds the bundled font faces and [`PaintCx`] drawing helpers.
+//! This module holds [`PaintCx`] drawing helpers.
 
-use ofw_font::{layout_line, Font, GlyphCache, REGULAR, SEMIBOLD};
+use ofw_font::{layout_line, GlyphCache};
 use ofw_raster::{draw_mask, fill_rect, fill_rounded_rect, stroke_rect, Canvas, Color};
 
-use crate::access::{NodeId, NodeIdMap};
+use crate::access::NodeId;
+use crate::access_builder::Kid;
+pub use crate::fonts::Fonts;
 use crate::geometry::{round_device, Point, Rect};
 use crate::theme::{FocusRingStyle, TextStyle, Theme};
 use crate::widget::Widget;
 
-/// `Fonts` holds the parsed Regular and SemiBold bundled font faces.
-#[derive(Clone, Debug)]
-pub struct Fonts {
-    regular: Font<'static>,
-    semibold: Font<'static>,
-}
+#[path = "render_scope.rs"]
+mod scope;
 
-impl Fonts {
-    /// `bundled` parses the bundled Regular and SemiBold Inter faces.
-    pub fn bundled() -> Fonts {
-        let regular = Font::parse(REGULAR).expect("bundled regular font parses");
-        let semibold = Font::parse(SEMIBOLD).expect("bundled semibold font parses");
-        Fonts { regular, semibold }
-    }
-
-    /// `regular` returns the Regular font face.
-    pub fn regular(&self) -> &Font<'static> {
-        &self.regular
-    }
-
-    /// `semibold` returns the SemiBold font face.
-    pub fn semibold(&self) -> &Font<'static> {
-        &self.semibold
-    }
-
-    /// `for_style` selects the font face matching `style`.
-    pub fn for_style(&self, style: TextStyle) -> &Font<'static> {
-        if Theme::is_bold(style) {
-            &self.semibold
-        } else {
-            &self.regular
-        }
-    }
-}
+pub(crate) use self::scope::PaintFocus;
+use self::scope::{PaintScope, Painting};
 
 /// `PaintCx` translates logical point coordinates into device pixels on a [`Canvas`].
 pub struct PaintCx<'a> {
@@ -51,8 +24,11 @@ pub struct PaintCx<'a> {
     glyphs: &'a mut GlyphCache,
     scale: f32,
     origin: Point,
-    focused: Option<NodeId>,
-    id_map: &'a NodeIdMap,
+    focus: PaintFocus<'a>,
+    /// This stack holds each widget painted through `paint_child`, the widget painted now last.
+    painting: Vec<Painting>,
+    clip_depth: usize,
+    clip_floor: usize,
     focus_ring: Option<(Rect, FocusRingStyle)>,
 }
 
@@ -63,8 +39,7 @@ impl<'a> PaintCx<'a> {
         fonts: &'a Fonts,
         glyphs: &'a mut GlyphCache,
         scale: f32,
-        focused: Option<NodeId>,
-        id_map: &'a NodeIdMap,
+        focus: PaintFocus<'a>,
     ) -> PaintCx<'a> {
         PaintCx {
             canvas,
@@ -73,10 +48,19 @@ impl<'a> PaintCx<'a> {
             glyphs,
             scale,
             origin: Point::ZERO,
-            focused,
-            id_map,
+            focus,
+            painting: Vec::new(),
+            clip_depth: 0,
+            clip_floor: 0,
             focus_ring: None,
         }
+    }
+
+    /// `paint_root` paints `root`, the widget the published build placed first.
+    pub(crate) fn paint_root(&mut self, root: &dyn Widget) {
+        let record = (self.focus.records.raw(0) == Some(root.id())).then_some(0);
+        let scope = PaintScope::enter(self, Some(Painting::of(record, root)), Point::ZERO);
+        root.paint(scope.cx);
     }
 
     /// `theme` returns the active [`Theme`].
@@ -99,10 +83,29 @@ impl<'a> PaintCx<'a> {
         self.origin
     }
 
-    /// `is_focused` reports whether `id` holds keyboard focus. Any id of the focused node's key
-    /// counts, because it resolves to the node's live id.
+    /// `is_focused` reports whether `id` holds keyboard focus, as [`crate::EventCx::is_focused`]
+    /// does. Any id of the focused node's key counts, because it resolves to the node's live id.
+    /// The focused node's keys must go to the widget painted now, or to a widget below it, so a
+    /// widget whose id names another widget's node never paints that node's focus.
     pub fn is_focused(&self, id: NodeId) -> bool {
-        self.focused == Some(self.id_map.resolve_live(id))
+        self.holds_focus(self.painting.last().and_then(|now| now.record), id)
+    }
+
+    /// `holds_focus` reports whether the focused node resolves from `id` and its keys go to the
+    /// widget `record` names, or to a widget below it.
+    fn holds_focus(&self, record: Option<usize>, id: NodeId) -> bool {
+        let PaintFocus {
+            focused,
+            id_map,
+            records,
+        } = self.focus;
+        let Some(focused) = focused.filter(|&f| f == id_map.resolve_live(id)) else {
+            return false;
+        };
+        let owner = records.owner(focused);
+        record
+            .zip(owner)
+            .is_some_and(|(record, owner)| records.holds(record, owner))
     }
 
     /// `fill_rect` fills a rectangle in local logical coordinates.
@@ -159,28 +162,66 @@ impl<'a> PaintCx<'a> {
     pub fn push_clip(&mut self, rect: Rect) {
         let device = rect.translate(self.origin).to_device(self.scale);
         self.canvas.push_clip(device);
+        self.clip_depth += 1;
     }
 
-    /// `pop_clip` restores the previous clip rectangle.
+    /// `pop_clip` restores the previous clip rectangle within the active paint scope.
     pub fn pop_clip(&mut self) {
-        self.canvas.pop_clip();
+        if self.clip_depth > self.clip_floor {
+            self.canvas.pop_clip();
+            self.clip_depth -= 1;
+        }
+    }
+
+    fn unwind_clips(&mut self, target: usize) {
+        while self.clip_depth > target {
+            self.canvas.pop_clip();
+            self.clip_depth -= 1;
+        }
     }
 
     /// `with_origin` shifts the drawing origin by `offset` while running `f`.
     pub fn with_origin(&mut self, offset: Point, f: impl FnOnce(&mut PaintCx<'_>)) {
-        let saved = self.origin;
-        self.origin = self.origin.offset(offset.x, offset.y);
-        f(self);
-        self.origin = saved;
+        let scope = PaintScope::enter(self, None, offset);
+        f(scope.cx);
     }
 
-    /// `paint_child` paints `child` at `rect` and records its focus ring bounds when focused.
+    /// `paint_child` paints `child` at `rect`. It records `rect` as the focus ring only when the
+    /// child's id names the focused node and the child's record is that node's owner. An ancestor
+    /// whose id names a descendant's node therefore never takes the ring.
     pub fn paint_child(&mut self, rect: Rect, child: &dyn Widget) {
         let window_rect = rect.translate(self.origin);
-        self.with_origin(rect.origin(), |cx| child.paint(cx));
-        if self.is_focused(child.id()) && self.focus_ring.is_none() {
+        let record = self.child_record(child);
+        {
+            let scope = PaintScope::enter(self, Some(Painting::of(record, child)), rect.origin());
+            child.paint(scope.cx);
+        }
+        if self.owns_focus(record, child.id()) && self.focus_ring.is_none() {
             self.focus_ring = Some((window_rect, FocusRingStyle::Default));
         }
+    }
+
+    /// `child_record` names the record of `child`, one of the children of the widget painted now.
+    /// It finds the child's slot by its address, concrete type and id, as the build placed it, and
+    /// checks the raw id the record in that slot holds. A child with no record gets `None`.
+    fn child_record(&self, child: &dyn Widget) -> Option<usize> {
+        let parent = self.painting.last()?;
+        let slot = parent.kids.iter().position(|&kid| kid == Kid::of(child))?;
+        let records = self.focus.records;
+        let kid = records.at_slot(parent.record?, slot)?;
+        (records.raw(kid) == Some(child.id())).then_some(kid)
+    }
+
+    /// `owns_focus` reports whether `id` resolves to the focused node and the widget `record`
+    /// names owns that node.
+    fn owns_focus(&self, record: Option<usize>, id: NodeId) -> bool {
+        let PaintFocus {
+            focused,
+            id_map,
+            records,
+        } = self.focus;
+        let focused = focused.filter(|&f| f == id_map.resolve_live(id));
+        record.is_some() && focused.and_then(|f| records.owner(f)) == record
     }
 
     /// `record_focus_rect` overrides the focus indicator bounds and style for the focused control.

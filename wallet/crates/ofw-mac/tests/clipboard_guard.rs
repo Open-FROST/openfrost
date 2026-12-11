@@ -71,7 +71,7 @@ impl EffectHost for GuardHost {
     }
     fn deliver_to_opener(&mut self, id: NodeId, ev: Event) {
         let before = self.app.a11y_snapshot();
-        let (_, effects) = self.app.deliver_to(id, ev);
+        let (_, effects) = self.app.deliver_to_opener(id, ev);
         let after = self.app.a11y_snapshot();
         run_effect_batch(self, EffectBatch::from_snapshots(&before, &after, effects));
     }
@@ -105,15 +105,15 @@ impl Widget for FocusMover {
                 down: true,
                 ..
             } => {
-                cx.set_clipboard("hunter2".into());
+                cx.set_clipboard(self, "hunter2".into());
                 if let Some(next) = self.move_to {
-                    cx.request_focus(Some(next));
+                    cx.request_focus(self, Some(next));
                 }
                 Handled::Yes
             }
             Event::MenuCommand(1) => {
                 if let Some(next) = self.move_to {
-                    cx.request_focus(Some(next));
+                    cx.request_focus(self, Some(next));
                 }
                 Handled::Yes
             }

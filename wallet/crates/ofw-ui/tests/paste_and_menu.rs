@@ -37,7 +37,7 @@ impl Widget for PasteField {
             }
             _ => return Handled::No,
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
     fn focusable(&self) -> bool {
@@ -147,7 +147,7 @@ impl Widget for CmdRecorder {
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
         if let Some(child) = &self.child {
-            return child.build_a11y(b);
+            return b.build_child(child.as_ref());
         }
         let mut node = A11yNode::new(
             self.id,

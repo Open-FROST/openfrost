@@ -52,7 +52,7 @@ impl Widget for TargetSpy {
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         self.seen.borrow_mut().push((self.label, ev.clone()));
-        cx.request_redraw();
+        cx.request_redraw(self);
         if self.accept {
             Handled::Yes
         } else {
@@ -72,7 +72,7 @@ impl Widget for TargetSpy {
         node.states = self.states;
         match &self.child {
             Some(child) => Some(b.with_node(node, |b| {
-                child.build_a11y(b);
+                let _ = b.build_child(child.as_ref());
             })),
             None => Some(b.add_leaf(node)),
         }

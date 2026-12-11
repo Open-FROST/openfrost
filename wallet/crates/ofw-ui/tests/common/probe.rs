@@ -94,9 +94,9 @@ impl Widget for PointerProbe {
                     Some(key) => cx.id_for_key(key.clone()),
                     None => self.id,
                 };
-                cx.capture_pointer(target);
-                cx.set_cursor(Cursor::Pointer);
-                cx.set_clipboard("copied".into());
+                cx.capture_pointer(self, target);
+                cx.set_cursor(self, Cursor::Pointer);
+                cx.set_clipboard(self, "copied".into());
                 Handled::Yes
             }
             Event::MouseDown {
@@ -107,7 +107,7 @@ impl Widget for PointerProbe {
                 let spec = MenuSpec {
                     items: vec![MenuEntry::Separator],
                 };
-                cx.show_menu(spec, at);
+                cx.show_menu(self, spec, at);
                 Handled::Yes
             }
             Event::MouseMove { at, .. } | Event::MouseUp { at, .. } => {

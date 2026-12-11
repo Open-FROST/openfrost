@@ -44,7 +44,7 @@ impl Widget for Script {
     }
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, _ev: &Event) -> Handled {
-        cx.set_clipboard(SECRET.into());
+        cx.set_clipboard(self, SECRET.into());
         Handled::Yes
     }
     fn focus_stops(&self) -> Vec<NodeId> {
@@ -102,7 +102,7 @@ impl Widget for Wrap {
     }
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, _ev: &Event) -> Handled {
-        cx.set_clipboard(SECRET.into());
+        cx.set_clipboard(self, SECRET.into());
         Handled::Yes
     }
     fn focus_stops(&self) -> Vec<NodeId> {

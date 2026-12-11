@@ -1,6 +1,6 @@
 //! Call-counting table models for the cost tests in `tests/table_revision.rs`.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
 
 use ofw_ui::widgets::table::{Table, TableModel};
@@ -120,22 +120,22 @@ impl TableModel for ScanModel {
     }
 }
 
-pub fn counting_app(count: usize) -> (App, Rc<RefCell<Table>>, Counters) {
+pub fn counting_app(count: usize) -> (App, Counters) {
     let counters = Counters::new();
     let model = CountingModel {
         count,
         counters: counters.clone(),
     };
-    let (app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
-    (app, tbl, counters)
+    let app = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+    (app, counters)
 }
 
-pub fn scan_app(count: usize) -> (App, Rc<RefCell<Table>>, Counters) {
+pub fn scan_app(count: usize) -> (App, Counters) {
     let counters = Counters::new();
     let model = ScanModel {
         count,
         counters: counters.clone(),
     };
-    let (app, tbl) = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
-    (app, tbl, counters)
+    let app = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+    (app, counters)
 }

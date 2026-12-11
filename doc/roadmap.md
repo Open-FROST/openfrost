@@ -105,7 +105,10 @@ and the tree schema.
   [#25](https://github.com/Open-FROST/openfrost/pull/25), and the fonts in
   [#27](https://github.com/Open-FROST/openfrost/pull/27). The remaining work builds the GUI
   toolkit on macOS, with the accessibility tree and the macOS bridge. It also adds headless PNG
-  tests and a demo of the side-rail window on fake data.
+  tests and a demo of the side-rail window on fake data. One idea from the phone signers waits for
+  later: a widget that publishes no nodes unless a setting is on. Phone-signer design 21,
+  "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
+  so the idea needs only a small addition.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
   wallet's storage key in the keychain.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with

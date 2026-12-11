@@ -1,7 +1,6 @@
 //! These tests verify how an open modal matches widgets to its nodes. A widget is inside the modal
-//! when the node its id resolves to lies in the modal. Two widgets whose ids resolve to one live
-//! id lock the window, because nothing can tell them apart. One ignored test records a known
-//! limit that Task 7b removes.
+//! when the nodes it published lie in the modal, whatever its id names. Two widgets whose ids
+//! resolve to one live id lock the window, because nothing can tell them apart.
 
 mod publisher_support;
 mod script_support;
@@ -147,10 +146,7 @@ fn lurker(id: NodeId) -> (Lurker, Rc<RefCell<Vec<Event>>>) {
     (lurker, heard)
 }
 
-// Task 7b removes this limit. The pane's own id resolves to no node, so the modal can't hide it,
-// and the pane inherits the overlay's place inside the modal.
 #[test]
-#[ignore = "known limit until Task 7b: a modal host that also holds the background"]
 fn background_pane_of_a_host_that_publishes_the_modal_gets_no_input() {
     let key = A11yKey::widget("send");
     let (mut pane, heard) = lurker(NodeId::next());

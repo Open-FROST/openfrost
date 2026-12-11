@@ -131,15 +131,21 @@ impl Widget for LeakyPasswordField {
         };
         let at = self.text.chars().count();
         self.text.push_str(typed);
-        cx.emit_a11y(A11yEvent::TextChanged {
-            id: self.id,
-            range: (at, at),
-            inserted: typed.clone(),
-        });
-        cx.emit_a11y(A11yEvent::CaretChanged {
-            id: self.id,
-            caret: self.text.chars().count(),
-        });
+        cx.emit_a11y(
+            self,
+            A11yEvent::TextChanged {
+                id: self.id,
+                range: (at, at),
+                inserted: typed.clone(),
+            },
+        );
+        cx.emit_a11y(
+            self,
+            A11yEvent::CaretChanged {
+                id: self.id,
+                caret: self.text.chars().count(),
+            },
+        );
         Handled::Yes
     }
     fn focusable(&self) -> bool {
@@ -267,11 +273,14 @@ impl Widget for EchoingPassword {
             return Handled::No;
         };
         self.text.push_str(typed);
-        cx.emit_a11y(A11yEvent::TextChanged {
-            id: self.echo,
-            range: (0, 0),
-            inserted: typed.clone(),
-        });
+        cx.emit_a11y(
+            self,
+            A11yEvent::TextChanged {
+                id: self.echo,
+                range: (0, 0),
+                inserted: typed.clone(),
+            },
+        );
         Handled::Yes
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {

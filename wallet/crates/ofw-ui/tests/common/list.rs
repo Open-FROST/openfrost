@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, Announcement, Event,
-    EventCx, Handled, Key, LayoutCx, NodeId, PaintCx, Rect, Relations, Role, Size, States, Widget,
+    EventCx, Handled, Key, LayoutCx, NodeId, PaintCx, Point, Rect, Relations, Role, Size, States,
+    Widget,
 };
 
 pub struct EscHandler {
@@ -14,6 +15,7 @@ pub struct EscHandler {
     consume: bool,
     log: Rc<RefCell<Vec<&'static str>>>,
     child: Box<dyn Widget>,
+    size: Size,
 }
 
 impl EscHandler {
@@ -30,6 +32,7 @@ impl EscHandler {
             consume,
             log,
             child: Box::new(child),
+            size: Size::ZERO,
         }
     }
 }
@@ -40,11 +43,15 @@ impl Widget for EscHandler {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        self.child.layout(cx, max)
+        self.size = self.child.layout(cx, max);
+        self.size
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        self.child.paint(cx);
+        cx.paint_child(
+            Rect::from_origin_size(Point::ZERO, self.size),
+            self.child.as_ref(),
+        );
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
@@ -58,7 +65,7 @@ impl Widget for EscHandler {
         ) {
             self.log.borrow_mut().push(self.tag);
             if self.consume {
-                cx.announce(Announcement::polite(format!("Closed {}", self.tag)));
+                cx.announce(self, Announcement::polite(format!("Closed {}", self.tag)));
                 return Handled::Yes;
             }
         }
@@ -66,7 +73,7 @@ impl Widget for EscHandler {
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
-        self.child.build_a11y(builder)
+        builder.build_child(self.child.as_ref())
     }
 
     fn perform_a11y(&mut self, id: NodeId, action: A11yAction, v: Option<A11yValue>) -> A11yResult {
@@ -154,7 +161,7 @@ impl Widget for CompositeList {
             return Handled::No;
         };
         if self.handle_nav(key) || self.handle_mutate(key) {
-            cx.request_redraw();
+            cx.request_redraw(self);
             return Handled::Yes;
         }
         Handled::No

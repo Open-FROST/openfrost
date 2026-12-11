@@ -114,9 +114,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   aborted at once. The press stays aborted if the field turns plain later.
 - A composition belongs to the node that held focus when the composition started. When focus moves,
   the window resigns key status, focus rests on a secure field, or the focused node's role changes
-  to `SecureTextField`, `ofw-mac` cancels the owner's preedit with an empty `Event::ImePreedit`
-  through `App::deliver_to`, clears `ImeState`, calls `discardMarkedText` and emits nothing to any
-  new focus.
+  to `SecureTextField`, `ofw-mac` cancels the owner's preedit through `App::cancel_composition`.
+  It then clears `ImeState`, calls `discardMarkedText` and emits nothing to any new focus. The
+  cancel reaches the owner even behind a modal or while the window is locked.
+  `TextInputHost::cancel_composition` carries it, and the AppKit host applies its effects.
 - Active preedit updates emit `Event::ImePreedit` and suppress raw `Event::Key` events.
   `unmarkText` accepts the marked text as `Event::ImeCommit`.
 - Callback order stays intact when one `keyDown:` starts and commits a composition, delivering
@@ -191,8 +192,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - `translate_menu_spec` maps every caller `MenuSpec` entry in `AppEffect::ShowMenu` to
   `MenuAction::Context(id)`, never to Quit, Hide or any other `StandardAction`.
 - Choosing a context menu item invokes `contextMenuItemChosen:` on `OFWMenuTarget`, delivers
-  `Event::MenuCommand(id)` through `App::deliver_to` to the opener recorded in
-  `AppEffect::ShowMenu`, and drops the command when that opener is missing or ineligible.
+  `Event::MenuCommand(id)` through `App::deliver_to_opener` to the widget recorded as the opener in
+  `AppEffect::ShowMenu`, and drops the command when that widget is missing or ineligible.
 - `menu_mac.rs` disables `autoenablesItems` so `MenuSpec` enabled flags apply, checks context menu
   points for finiteness, and opens menus through `popUpMenuPositioningItem:atLocation:inView:`.
   Menus with only separators or no items skip the popup and leave any stored right press untouched.
@@ -242,6 +243,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   field. They also cover batches that stop when focus leaves and returns or when marked text
   changes. Further cases cover panic recovery inside a key press, nested key presses and `Key`
   suppression of trailing `Text`. `tests/common` holds the shared `Probe` widget and `ProbeHost`.
+- `tests/ime_cancel_blocked.rs` verifies that a composition discarded behind a modal or by a lock
+  still cancels its owner.
 - `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs` and `tests/ime_ranges.rs` verify
   composition ownership, preedit cancellation, Edit-menu commits, UTF-16 scalar expansion, range
   queries, hit-testing, NUL preservation and `U+F700` filtering.

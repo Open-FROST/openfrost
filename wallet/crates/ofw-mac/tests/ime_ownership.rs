@@ -80,7 +80,7 @@ impl Widget for PreeditBox {
             } if mods.cmd => self.seen_keys.borrow_mut().push(*key),
             _ => return Handled::No,
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
     fn focusable(&self) -> bool {

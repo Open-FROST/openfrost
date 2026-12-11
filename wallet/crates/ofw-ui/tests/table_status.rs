@@ -9,8 +9,9 @@ use ofw_ui::{
     Mods, MouseButton, NodeId, PaintCx, Point, Rect, Role, Size, SortDirection, Theme, Widget,
 };
 use table_support::{
-    click_header, focus_table_body, key_press, mouse_down, mouse_up, move_pointer, row_node_at,
-    sample_columns, table_node, SharedTable, TestModel, CMD_MODS, DATE_WIDTH, SHIFT_MODS, VIEWPORT,
+    click_header, find_table_mut, focus_table_body, key_press, mouse_down, mouse_up, move_pointer,
+    row_node_at, sample_columns, table_node, table_of, TestModel, CMD_MODS, DATE_WIDTH, SHIFT_MODS,
+    VIEWPORT,
 };
 
 const ALT_MODS: Mods = Mods {
@@ -35,7 +36,10 @@ impl Widget for SpyHost {
         self.size
     }
     fn paint(&self, cx: &mut PaintCx) {
-        self.child.paint(cx);
+        cx.paint_child(
+            Rect::from_origin_size(Point::ZERO, self.size),
+            self.child.as_ref(),
+        );
     }
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         if matches!(ev, Event::Key { down: true, .. }) {
@@ -48,7 +52,7 @@ impl Widget for SpyHost {
         handled
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
-        self.child.build_a11y(b)
+        b.build_child(self.child.as_ref())
     }
     fn perform_a11y(&mut self, id: NodeId, a: A11yAction, v: Option<A11yValue>) -> A11yResult {
         self.child.perform_a11y(id, a, v)
@@ -63,7 +67,6 @@ impl Widget for SpyHost {
 
 struct StatusFixture {
     app: App,
-    tbl: Rc<RefCell<Table>>,
     activated: Rc<RefCell<Vec<usize>>>,
     menus: Rc<RefCell<Vec<(usize, Point)>>>,
     last_pointer: Rc<Cell<Option<Handled>>>,
@@ -74,7 +77,7 @@ fn build_status_table(
     status: Option<&str>,
     activated: Rc<RefCell<Vec<usize>>>,
     menus: Rc<RefCell<Vec<(usize, Point)>>>,
-) -> Rc<RefCell<Table>> {
+) -> Table {
     let (calls, sorts) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let mut table = Table::new(
         sample_columns(),
@@ -83,7 +86,7 @@ fn build_status_table(
     .on_activate(move |row| activated.borrow_mut().push(row))
     .on_context_menu(move |row, pt| menus.borrow_mut().push((row, pt)));
     table.set_status(status.map(str::to_string));
-    Rc::new(RefCell::new(table))
+    table
 }
 
 fn build_status_fixture(status: Option<&str>) -> StatusFixture {
@@ -96,13 +99,12 @@ fn build_status_fixture(status: Option<&str>) -> StatusFixture {
         size: Size::ZERO,
         last_pointer: last_pointer.clone(),
         bubbled_keys: bubbled_keys.clone(),
-        child: Box::new(SharedTable(tbl.clone())),
+        child: Box::new(tbl),
     };
     let mut app = App::new(Box::new(host), Theme::light());
     app.resize(VIEWPORT, 1.0);
     StatusFixture {
         app,
-        tbl,
         activated,
         menus,
         last_pointer,
@@ -136,7 +138,7 @@ fn status_disables_all_body_keys_and_returns_unhandled() {
         fx.app.handle(key_press(key, mods));
         assert_eq!(fx.bubbled_keys.get(), 1, "key {key:?} {mods:?}");
     }
-    assert!(fx.tbl.borrow().selected().is_empty());
+    assert!(table_of(&fx.app).selected().is_empty());
     assert!(fx.activated.borrow().is_empty());
     assert!(fx.menus.borrow().is_empty());
 }
@@ -144,7 +146,7 @@ fn status_disables_all_body_keys_and_returns_unhandled() {
 #[test]
 fn status_disables_body_clicks_and_right_clicks() {
     let mut fx = build_status_fixture(Some("Loading"));
-    let body_pt = Point::new(40.0, fx.tbl.borrow().header_height() + 12.0);
+    let body_pt = Point::new(40.0, table_of(&fx.app).header_height() + 12.0);
     for (btn, mods) in [
         (MouseButton::Left, Mods::NONE),
         (MouseButton::Left, CMD_MODS),
@@ -155,7 +157,7 @@ fn status_disables_body_clicks_and_right_clicks() {
         fx.app.handle(mouse_down(body_pt, btn, mods));
         assert_eq!(fx.last_pointer.get(), Some(Handled::No), "{btn:?} {mods:?}");
     }
-    assert!(fx.tbl.borrow().selected().is_empty());
+    assert!(table_of(&fx.app).selected().is_empty());
     assert!(fx.menus.borrow().is_empty());
     assert_eq!(fx.app.focus(), None);
 }
@@ -164,29 +166,28 @@ fn status_disables_body_clicks_and_right_clicks() {
 fn status_disables_row_and_root_scroll_a11y_actions() {
     let mut fx = build_status_fixture(None);
     let snap0 = fx.app.a11y_snapshot();
-    let tid = table_node(&snap0).id;
-    let row0 = row_node_at(&snap0, 0).id;
+    let (tid, row0) = (table_node(&snap0).id, row_node_at(&snap0, 0).id);
 
     // Test both immediately after set_status (before republish) and after update_root.
-    fx.tbl.borrow_mut().set_status(Some("Loading".to_string()));
-    for row_action in [
-        A11yAction::Select,
-        A11yAction::Toggle,
-        A11yAction::ScrollTo,
-        A11yAction::Press,
-        A11yAction::ShowMenu,
-    ] {
-        let res = fx.tbl.borrow_mut().perform_a11y(row0, row_action, None);
+    let _ = fx.app.update_root(|root, _| {
+        let tbl = find_table_mut(root).expect("table");
+        tbl.set_status(Some("Loading".to_string()));
+        for action in [
+            A11yAction::Select,
+            A11yAction::Toggle,
+            A11yAction::ScrollTo,
+            A11yAction::Press,
+            A11yAction::ShowMenu,
+        ] {
+            let res = tbl.perform_a11y(row0, action, None);
+            assert_eq!(res, A11yResult::Unsupported);
+        }
+    });
+    for action in [A11yAction::ScrollTo, A11yAction::ScrollToRow(0)] {
+        let res = fx.app.perform_a11y(tid, action, None).0;
         assert_eq!(res, A11yResult::Unsupported);
     }
-    let _ = fx.app.update_root(|_, _| ());
-    for root_action in [A11yAction::ScrollTo, A11yAction::ScrollToRow(0)] {
-        assert_eq!(
-            fx.app.perform_a11y(tid, root_action, None).0,
-            A11yResult::Unsupported
-        );
-    }
-    assert!(fx.tbl.borrow().selected().is_empty());
+    assert!(table_of(&fx.app).selected().is_empty());
     assert!(fx.activated.borrow().is_empty());
     assert!(fx.menus.borrow().is_empty());
 }
@@ -196,7 +197,7 @@ fn status_keeps_header_pointer_sort_and_resize_working() {
     let mut fx = build_status_fixture(Some("Loading"));
     click_header(&mut fx.app, 40.0);
     assert_eq!(
-        fx.tbl.borrow().sort_state(),
+        table_of(&fx.app).sort_state(),
         Some((0, SortDirection::Ascending))
     );
 
@@ -208,7 +209,7 @@ fn status_keeps_header_pointer_sort_and_resize_working() {
         Point::new(DATE_WIDTH + 20.0, 12.0),
         MouseButton::Left,
     ));
-    assert_eq!(fx.tbl.borrow().column_widths()[0], DATE_WIDTH + 20.0);
+    assert_eq!(table_of(&fx.app).column_widths()[0], DATE_WIDTH + 20.0);
 }
 
 #[test]
@@ -217,11 +218,11 @@ fn status_keeps_header_keyboard_and_a11y_commands_working() {
     fx.app.handle(key_press(Key::Tab, Mods::NONE));
     fx.app.handle(key_press(Key::Enter, Mods::NONE));
     assert_eq!(
-        fx.tbl.borrow().sort_state(),
+        table_of(&fx.app).sort_state(),
         Some((0, SortDirection::Ascending))
     );
     fx.app.handle(key_press(Key::Right, ALT_MODS));
-    assert_eq!(fx.tbl.borrow().column_widths()[0], DATE_WIDTH + 16.0);
+    assert_eq!(table_of(&fx.app).column_widths()[0], DATE_WIDTH + 16.0);
 
     let hdr0 = fx
         .app
@@ -233,5 +234,5 @@ fn status_keeps_header_keyboard_and_a11y_commands_working() {
         .id;
     let res = fx.app.perform_a11y(hdr0, A11yAction::Decrement, None).0;
     assert_eq!(res, A11yResult::Handled);
-    assert_eq!(fx.tbl.borrow().column_widths()[0], DATE_WIDTH);
+    assert_eq!(table_of(&fx.app).column_widths()[0], DATE_WIDTH);
 }

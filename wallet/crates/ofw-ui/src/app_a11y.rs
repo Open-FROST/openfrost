@@ -6,9 +6,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::access::{A11yBuilder, A11yNode, A11ySnapshot, NodeId, NodeIdMap, Role, States};
 use crate::access_builder::{FinishedBuild, Publication};
 use crate::access_reach::published_root;
+use crate::access_record::Records;
 use crate::access_relations::{ancestors, is_descendant_or_owned, owned_subtree};
+use crate::app_reach::{reach_of, Reach, Secure};
 use crate::app_seal::seal_secure_fields;
-use crate::app_secure::secure_widgets;
+use crate::app_secure::{secure_widgets, tree_is_sound};
+use crate::focus::collect_focus_order;
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
 
@@ -16,13 +19,20 @@ use crate::widget::Widget;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct BuildRecord {
     /// These are the ids that tie a widget to a secure field or to a node the seal removed. They
-    /// come from the builder's record of who published each node and from the focus stops each
-    /// widget declares. The record of a locked snapshot holds none, because the lock counts every
-    /// widget as secure.
+    /// come from the build's records: who published each node, the focus stops each widget
+    /// declares, and each widget's anchor, the node it was placed under. A widget placed under a
+    /// sealed node is secure too. The record of a locked snapshot holds none, because the lock
+    /// counts every widget as secure.
     pub(crate) secure_widgets: BTreeSet<NodeId>,
     /// This list records which widget published each node of the snapshot. `action_target` reads
     /// it. The record of a locked snapshot holds none.
     pub(crate) publications: Vec<Publication>,
+    /// These records hold each widget's own nodes, its anchor and its focus stops. Every site that
+    /// maps a node to a widget, or a widget to a node, reads them. The records of a locked
+    /// snapshot stay, so a composition that ends can still reach its owner.
+    pub(crate) records: Records,
+    /// This reach tells which widgets input may reach. The reach of a locked snapshot is empty.
+    pub(crate) reach: Reach,
 }
 
 impl BuildRecord {
@@ -35,11 +45,16 @@ impl BuildRecord {
             None => live,
         }
     }
+
+    /// `focus_order` lists the focus stops of `snapshot`, which this build produced.
+    pub(crate) fn focus_order(&self, snapshot: &A11ySnapshot) -> Vec<NodeId> {
+        collect_focus_order(&self.records, &self.reach, snapshot)
+    }
 }
 
 /// `build_raw_snapshot` builds the next snapshot without focus, and the record of its build. An
-/// ambiguous build gives a locked snapshot. So does a widget tree in which two widgets have ids
-/// that resolve to one live id after the build.
+/// ambiguous build gives a locked snapshot. So does a tree whose widgets share a live id or hold
+/// an unplaced stray focus stop.
 pub(crate) fn build_raw_snapshot(
     root: &dyn Widget,
     id_map: &mut NodeIdMap,
@@ -48,43 +63,67 @@ pub(crate) fn build_raw_snapshot(
     revision: u64,
 ) -> (A11ySnapshot, BuildRecord) {
     let mut builder = A11yBuilder::new(id_map, root.id());
-    let _ = root.build_a11y(&mut builder);
-    let FinishedBuild {
-        mut nodes,
-        publications,
-        sealed,
-        ambiguous,
-    } = builder.finish();
-    if ambiguous {
-        return locked_snapshot(id_map, title, size, revision);
+    builder.build_root(root);
+    let done = builder.finish();
+    if !tree_is_sound(root, &done.records, id_map) {
+        return locked_snapshot(id_map, title, size, revision, done.records);
     }
-    let root_id = ensure_window_root(&mut nodes, id_map, title, size);
-    let secure_nodes = normalize_snapshot_nodes(&mut nodes, &sealed);
-    let Some(secure_widgets) = secure_widgets(root, &publications, id_map, &secure_nodes) else {
-        return locked_snapshot(id_map, title, size, revision);
+    match settle(root, done, id_map, title, size) {
+        Ok((root_id, nodes, record)) => (unfocused(revision, root_id, nodes), record),
+        Err(records) => locked_snapshot(id_map, title, size, revision, records),
+    }
+}
+
+/// `settle` turns a finished build into the root, the nodes and the record of its snapshot. It
+/// gives back only the build's records when the build must lock the window.
+fn settle(
+    root: &dyn Widget,
+    mut done: FinishedBuild,
+    id_map: &mut NodeIdMap,
+    title: &str,
+    size: Size,
+) -> Result<(NodeId, Vec<A11yNode>, BuildRecord), Records> {
+    if done.ambiguous || !done.records.stops_stay_below() {
+        return Err(done.records);
+    }
+    let root_id = ensure_window_root(&mut done.nodes, id_map, title, size);
+    let secure_nodes = normalize_snapshot_nodes(&mut done.nodes, &done.sealed);
+    let (recs, pubs) = (&done.records, &done.publications);
+    let sw = secure_widgets(root, recs, pubs, id_map, &secure_nodes);
+    let secure = Secure {
+        ids: &sw,
+        nodes: &secure_nodes,
     };
     let record = BuildRecord {
-        secure_widgets,
-        publications,
+        reach: reach_of(&done.records, &done.nodes, secure),
+        secure_widgets: sw,
+        publications: done.publications,
+        records: done.records,
     };
-    (unfocused(revision, root_id, nodes), record)
+    Ok((root_id, done.nodes, record))
 }
 
 /// `locked_snapshot` builds the snapshot of an ambiguous build. It holds only the synthetic
 /// window root, named `title`, with no children and no actions, and it says it is locked. Its
-/// record is empty, because the lock already counts every widget as secure.
+/// record holds no secure widget and no publication, because the lock already counts every widget
+/// as secure. It keeps the build's `records`.
 fn locked_snapshot(
     id_map: &mut NodeIdMap,
     title: &str,
     size: Size,
     revision: u64,
+    records: Records,
 ) -> (A11ySnapshot, BuildRecord) {
     let id = id_map.window_root_id(&BTreeSet::new());
     let snapshot = A11ySnapshot {
         locked: true,
         ..unfocused(revision, id, vec![window(id, title, size)])
     };
-    (snapshot, BuildRecord::default())
+    let record = BuildRecord {
+        records,
+        ..BuildRecord::default()
+    };
+    (snapshot, record)
 }
 
 /// `window` builds a window root under `id` that covers `size`.

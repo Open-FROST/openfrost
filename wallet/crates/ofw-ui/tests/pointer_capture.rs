@@ -44,7 +44,7 @@ impl Widget for Responsive {
         cx.dispatch_child(Rect::ZERO, self.child.as_mut(), ev)
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
-        self.wide.then(|| self.child.build_a11y(b)).flatten()
+        self.wide.then(|| b.build_child(&*self.child)).flatten()
     }
     fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
         A11yResult::Unsupported
@@ -152,11 +152,11 @@ impl Widget for Grabber {
             Event::MouseDown {
                 button: MouseButton::Left,
                 ..
-            } => cx.capture_pointer(self.id),
+            } => cx.capture_pointer(self, self.id),
             Event::MouseDown {
                 button: MouseButton::Right,
                 ..
-            } => cx.release_pointer(),
+            } => cx.release_pointer(self),
             Event::MouseMove { .. } => *self.moves.borrow_mut() += 1,
             _ => return Handled::No,
         }
@@ -219,7 +219,7 @@ impl Widget for Dragger {
             Event::MouseMove { at, .. } => {
                 self.points.borrow_mut().push(at);
                 if std::mem::take(&mut self.pressed) {
-                    cx.capture_pointer(self.id);
+                    cx.capture_pointer(self, self.id);
                 }
             }
             Event::MouseUp { at, .. } => self.points.borrow_mut().push(at),

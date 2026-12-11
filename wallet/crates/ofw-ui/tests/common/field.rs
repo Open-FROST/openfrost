@@ -102,7 +102,7 @@ impl Widget for TestField {
             }
             _ => return Handled::No,
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         Handled::Yes
     }
 

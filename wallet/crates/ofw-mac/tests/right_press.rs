@@ -70,7 +70,7 @@ impl EffectHost for PressHost {
             return;
         }
         let before = self.app.a11y_snapshot();
-        let (_, effects) = self.app.deliver_to(id, ev);
+        let (_, effects) = self.app.deliver_to_opener(id, ev);
         let after = self.app.a11y_snapshot();
         run_effect_batch(self, EffectBatch::from_snapshots(&before, &after, effects));
     }
@@ -112,23 +112,23 @@ struct PressTarget {
     menu_pending: bool,
 }
 
-fn open_item_menu(cx: &mut EventCx, at: Point) {
+fn open_item_menu(caller: &dyn Widget, cx: &mut EventCx, at: Point) {
     let items = vec![MenuEntry::Item {
         id: 7,
         title: "Act".into(),
         key: None,
         enabled: true,
     }];
-    cx.show_menu(MenuSpec { items }, at);
+    cx.show_menu(caller, MenuSpec { items }, at);
 }
 
 impl PressTarget {
     fn on_right_down(&mut self, cx: &mut EventCx, at: Point) {
         match self.mode {
-            RightMode::MenuOnPress => open_item_menu(cx, at),
+            RightMode::MenuOnPress => open_item_menu(self, cx, at),
             RightMode::CaptureThenMenuOnMove => {
                 self.menu_pending = true;
-                cx.capture_pointer(self.log.id);
+                cx.capture_pointer(self, self.log.id);
             }
             RightMode::PlainPress => {}
         }
@@ -153,7 +153,7 @@ impl Widget for PressTarget {
             Event::MouseMove { at, .. } => {
                 self.log.moves.borrow_mut().push(at);
                 if std::mem::take(&mut self.menu_pending) {
-                    open_item_menu(cx, at);
+                    open_item_menu(self, cx, at);
                 }
             }
             Event::MouseUp {
@@ -165,7 +165,7 @@ impl Widget for PressTarget {
                 key: Key::Menu,
                 down: true,
                 ..
-            } => open_item_menu(cx, Point::ZERO),
+            } => open_item_menu(self, cx, Point::ZERO),
             Event::MenuCommand(cmd) => self.log.commands.borrow_mut().push(cmd),
             _ => return Handled::No,
         }

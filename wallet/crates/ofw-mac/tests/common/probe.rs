@@ -120,9 +120,9 @@ impl Probe {
     }
 }
 
-fn run(act: Act, cx: &mut EventCx) {
+fn run(caller: &dyn Widget, act: Act, cx: &mut EventCx) {
     match act {
-        Act::Focus(id) => cx.request_focus(Some(id)),
+        Act::Focus(id) => cx.request_focus(caller, Some(id)),
         Act::OpenMenu => {
             let item = MenuEntry::Item {
                 id: MENU_ITEM,
@@ -130,7 +130,7 @@ fn run(act: Act, cx: &mut EventCx) {
                 key: None,
                 enabled: true,
             };
-            cx.show_menu(MenuSpec { items: vec![item] }, Point::ZERO);
+            cx.show_menu(caller, MenuSpec { items: vec![item] }, Point::ZERO);
         }
         Act::Panic => panic!("probe panic"),
     }
@@ -148,9 +148,9 @@ impl Widget for Probe {
         self.handle.events.borrow_mut().push(ev.clone());
         let handled = self.apply(ev);
         for act in self.handle.acts_for(ev) {
-            run(act, cx);
+            run(self, act, cx);
         }
-        cx.request_redraw();
+        cx.request_redraw(self);
         handled
     }
     fn focusable(&self) -> bool {

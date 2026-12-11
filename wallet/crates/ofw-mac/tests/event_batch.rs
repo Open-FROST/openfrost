@@ -51,7 +51,7 @@ impl BatchField {
             Event::Text(s) | Event::ImeCommit(s) => {
                 self.text.push_str(s);
                 if let Action::FocusOnText(next) = self.action {
-                    cx.request_focus(Some(next));
+                    cx.request_focus(self, Some(next));
                 }
             }
             Event::ImePreedit { text, .. } => self.preedit = text.clone(),
@@ -60,7 +60,7 @@ impl BatchField {
                 let suf: String = self.text.chars().skip(range.1).collect();
                 self.text = format!("{pre}{text}{suf}");
                 if let Action::FocusOnReplace(next) = self.action {
-                    cx.request_focus(Some(next));
+                    cx.request_focus(self, Some(next));
                 }
             }
             _ => return Handled::No,
@@ -88,7 +88,7 @@ impl Widget for BatchField {
             match self.action {
                 Action::HandleKeyA => return Handled::Yes,
                 Action::FocusOnKey(next, handled) => {
-                    cx.request_focus(Some(next));
+                    cx.request_focus(self, Some(next));
                     return handled;
                 }
                 _ => return Handled::No,

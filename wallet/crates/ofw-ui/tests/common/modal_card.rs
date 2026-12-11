@@ -13,25 +13,13 @@ const SIZE: Size = Size::new(100.0, 40.0);
 
 pub struct ModalCard {
     id: NodeId,
-    node_id: NodeId,
     open: Rc<RefCell<bool>>,
     clicks: Rc<RefCell<usize>>,
 }
 
 impl ModalCard {
     pub fn new(id: NodeId, open: Rc<RefCell<bool>>, clicks: Rc<RefCell<usize>>) -> ModalCard {
-        ModalCard {
-            id,
-            node_id: id,
-            open,
-            clicks,
-        }
-    }
-
-    /// `orphaned` publishes the modal node under an id that matches no widget.
-    pub fn orphaned(mut self) -> ModalCard {
-        self.node_id = NodeId::next();
-        self
+        ModalCard { id, open, clicks }
     }
 }
 
@@ -62,7 +50,7 @@ impl Widget for ModalCard {
         if !*self.open.borrow() {
             return None;
         }
-        let mut node = A11yNode::new(self.node_id, Role::Dialog, "Approve", b.bounds(SIZE));
+        let mut node = A11yNode::new(self.id, Role::Dialog, "Approve", b.bounds(SIZE));
         node.states = States::MODAL | States::FOCUSABLE;
         Some(b.add_leaf(node))
     }

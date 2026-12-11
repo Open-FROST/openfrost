@@ -1,18 +1,22 @@
 //! This module defines [`A11yBuilder`]. It collects the semantic nodes of one tree build and
 //! records which widget published each node.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::access::A11yNode;
 use crate::access_id::{A11yKey, NodeId, NodeIdMap};
+use crate::access_record::Records;
 use crate::geometry::{Point, Rect, Size};
-use crate::widget::Widget;
 
 #[path = "access_builder_finish.rs"]
 mod finish;
+#[path = "access_builder_place.rs"]
+mod place;
 
 use self::finish::Added;
 pub(crate) use self::finish::FinishedBuild;
+use self::place::Frame;
+pub(crate) use self::place::Kid;
 
 /// `Publication` records that a widget published a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,11 +27,14 @@ pub(crate) struct Publication {
     pub(crate) live: NodeId,
     /// This id is the raw id of the widget that published the node.
     pub(crate) widget: NodeId,
+    /// This index names the record of the widget that published the node.
+    pub(crate) record: Option<usize>,
 }
 
 /// `A11yBuilder` collects semantic nodes in reading order during a tree build. It tracks the
 /// widget it builds now and records that widget as the publisher of each node it adds. It alone
-/// sets each node's id, parent and children.
+/// sets each node's id, parent and children. It borrows the widget tree for `'a`, so it builds
+/// each child from the list the child's parent gave.
 pub struct A11yBuilder<'a> {
     id_map: &'a mut NodeIdMap,
     nodes: Vec<A11yNode>,
@@ -37,12 +44,21 @@ pub struct A11yBuilder<'a> {
     added: Vec<Added>,
     /// This map holds each id the build assigned, with the index of its node in `nodes`.
     assigned: BTreeMap<NodeId, usize>,
-    /// This flag tells that the build gave one id to two nodes.
+    /// These live ids collided with a duplicate node in this build, so no widget owns them.
+    collided: BTreeSet<NodeId>,
+    /// This flag tells that the build is ambiguous, which locks the window. The build gave one id
+    /// to two nodes, as a container that calls a child's `build_a11y` itself does. Or a widget
+    /// placed a child twice or a widget from outside its `children()`. Or a widget that publishes a
+    /// modal node left a child to the toolkit, which would place it inside the modal.
     ambiguous: bool,
     parent_stack: Vec<NodeId>,
     origin: Point,
     clip_stack: Vec<Rect>,
     widget: NodeId,
+    /// This stack holds a frame for each widget whose build is under way, the widget built now
+    /// last.
+    frames: Vec<Frame<'a>>,
+    records: Records,
 }
 
 impl<'a> A11yBuilder<'a> {
@@ -54,33 +70,15 @@ impl<'a> A11yBuilder<'a> {
             publications: Vec::new(),
             added: Vec::new(),
             assigned: BTreeMap::new(),
+            collided: BTreeSet::new(),
             ambiguous: false,
             parent_stack: Vec::new(),
             origin: Point::ZERO,
             clip_stack: Vec::new(),
             widget: root,
+            frames: Vec::new(),
+            records: Records::default(),
         }
-    }
-
-    /// `build_child` builds `child`'s nodes and records `child` as their publisher.
-    ///
-    /// A container builds each child through this call. A container that calls
-    /// [`Widget::build_a11y`] on a child directly publishes the child's nodes itself. A secure
-    /// child then makes the container secure. Clipboard writes from the container and from all its
-    /// children then drop, and its children without a node take no keys. The container and that
-    /// child share one publisher, so each can reach the other's nodes through `node_mut`. Neither
-    /// can turn a secure field plain or drop an `owns` entry a node had during the build.
-    ///
-    /// The builder returns to the current widget, origin, parent and clip when the child's build
-    /// returns or unwinds. A container that catches a child's panic around this call therefore
-    /// still publishes its own later nodes, in their own place. A container may catch a child's
-    /// panic only around this call. `with_origin`, `with_clip` and `with_node` put back their state
-    /// only when `f` returns. A panic caught around one of them, or around a direct `build_a11y`
-    /// call, therefore leaves that state behind. A panic caught inside their `f`, around this call,
-    /// leaves nothing behind.
-    pub fn build_child(&mut self, child: &dyn Widget) -> Option<NodeId> {
-        let scope = ChildScope::enter(self, child.id());
-        child.build_a11y(scope.builder)
     }
 
     /// `id_for_key` returns the persistent [`NodeId`] mapped to `key`.
@@ -126,11 +124,11 @@ impl<'a> A11yBuilder<'a> {
     /// `add_leaf` inserts a semantic leaf node attached to the current parent. The builder sets the
     /// node's id, parent and children, whatever the node carried. Each node in a build gets its own
     /// id. When the build already assigned the id this node resolves to, this node gets a fresh id
-    /// and the build turns ambiguous. A relation, a focus stop and a widget id name a node by its
-    /// id, so they can't tell such nodes apart. The app therefore publishes no node of an
-    /// ambiguous build and locks the window until a build is not ambiguous. Two nodes built on one
-    /// key always lock it, so the bug shows at once. Roles and relations are read when the build
-    /// ends, after every `node_mut` call.
+    /// and the build turns ambiguous. A relation and a focus stop name a node by its id, so they
+    /// can't tell such nodes apart. The app therefore publishes no node of an ambiguous build and
+    /// locks the window until a build is not ambiguous. Two nodes built on one key always lock it,
+    /// so the bug shows at once. Roles and relations are read when the build ends, after every
+    /// `node_mut` call.
     pub fn add_leaf(&mut self, mut node: A11yNode) -> NodeId {
         let given = node.id;
         let id = self.assign_id(given);
@@ -144,10 +142,15 @@ impl<'a> A11yBuilder<'a> {
         };
         self.added.push(Added::of(&node, parent));
         self.nodes.push(node);
+        let record = self.current();
+        if let Some(record) = record {
+            self.records.publish(record, id);
+        }
         self.publications.push(Publication {
             given,
             live: id,
             widget: self.widget,
+            record,
         });
         id
     }
@@ -162,18 +165,19 @@ impl<'a> A11yBuilder<'a> {
     }
 
     /// `node_mut` looks up a node that the widget built now published, for relation and state
-    /// updates. It returns `None` for another widget's node. The caller can change any field but
-    /// the id, the parent and the children. Changes to those have no effect, because `finish` puts
-    /// back the tree the builder made. A node added as a secure field stays one, because `finish`
-    /// gives it that role back. A plain node can still turn secure, which only hides more.
+    /// updates. It returns `None` for another widget's node, even one whose widget answers the same
+    /// id. The caller can change any field but the id, the parent and the children. Changes to
+    /// those have no effect, because `finish` puts back the tree the builder made. A node added as
+    /// a secure field stays one, because `finish` gives it that role back. A plain node can still
+    /// turn secure, which only hides more.
     ///
     /// A node keeps every `owns` entry it had during the build. Each call records the node's
     /// `owns` before it hands the node out, and `finish` gives the node every recorded entry. A
-    /// caller can add `owns` entries but never take one away, so a container that replaces a
-    /// child's relations can't unseal what the child's field owns.
+    /// caller can add `owns` entries but never take one away, so a widget that replaces its own
+    /// node's relations can't unseal what the node owns.
     pub fn node_mut(&mut self, id: NodeId) -> Option<&mut A11yNode> {
         let index = *self.assigned.get(&self.id_map.resolve_live(id))?;
-        if self.publications.get(index)?.widget != self.widget {
+        if self.publications.get(index)?.record != self.current() {
             return None;
         }
         let node = self.nodes.get_mut(index)?;
@@ -186,12 +190,19 @@ impl<'a> A11yBuilder<'a> {
     /// that passes this check resolves `given` for the build, which can give a key a live id. The
     /// id that resolve returns gets the same check, so no two nodes of a build ever share an id.
     fn assign_id(&mut self, given: NodeId) -> NodeId {
-        let held = [given, self.id_map.resolve_live(given)];
-        let id = if held.iter().any(|id| self.assigned.contains_key(id)) {
+        let resolved = self.id_map.resolve_live(given);
+        let hit = [given, resolved]
+            .into_iter()
+            .find(|id| self.assigned.contains_key(id));
+        let id = if let Some(hit) = hit {
+            self.collided.insert(hit);
             self.duplicate()
         } else {
             match self.id_map.resolve_for_build(given) {
-                id if self.assigned.contains_key(&id) => self.duplicate(),
+                id if self.assigned.contains_key(&id) => {
+                    self.collided.insert(id);
+                    self.duplicate()
+                }
                 id => id,
             }
         };
@@ -205,41 +216,20 @@ impl<'a> A11yBuilder<'a> {
         self.ambiguous = true;
         NodeId::next()
     }
-}
 
-/// `ChildScope` makes a child the widget a builder builds now. Dropping it, on return or on
-/// unwind, puts back the builder state from before the child: the current widget, the origin, and
-/// the parent and clip stacks. A child whose build unwinds inside `with_node`, `with_origin` or
-/// `with_clip` therefore leaves nothing behind for the nodes built after it.
-struct ChildScope<'b, 'a> {
-    builder: &'b mut A11yBuilder<'a>,
-    parent: NodeId,
-    origin: Point,
-    parents: usize,
-    clips: usize,
-}
-
-impl<'b, 'a> ChildScope<'b, 'a> {
-    fn enter(builder: &'b mut A11yBuilder<'a>, child: NodeId) -> ChildScope<'b, 'a> {
-        let parent = std::mem::replace(&mut builder.widget, child);
-        let (origin, parents) = (builder.origin, builder.parent_stack.len());
-        let clips = builder.clip_stack.len();
-        ChildScope {
-            builder,
-            parent,
-            origin,
-            parents,
-            clips,
+    /// `rollback` drops nodes, publications and records emitted since the checkpoint, keeping
+    /// `ambiguous` sticky if already set.
+    pub(super) fn rollback(
+        &mut self,
+        nodes: usize,
+        records: usize,
+        parent_slot: Option<(usize, usize)>,
+    ) {
+        for publication in self.publications.drain(nodes..) {
+            let _ = self.assigned.remove(&publication.live);
         }
-    }
-}
-
-impl Drop for ChildScope<'_, '_> {
-    fn drop(&mut self) {
-        let builder = &mut *self.builder;
-        builder.widget = self.parent;
-        builder.origin = self.origin;
-        builder.parent_stack.truncate(self.parents);
-        builder.clip_stack.truncate(self.clips);
+        self.nodes.truncate(nodes);
+        self.added.truncate(nodes);
+        self.records.rollback(records, parent_slot);
     }
 }

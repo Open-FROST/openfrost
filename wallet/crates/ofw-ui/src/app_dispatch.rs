@@ -1,9 +1,11 @@
 //! This module routes pointer events across the retained widget tree and hands focus-routed
 //! events to the keyboard router.
 
-use crate::access::{A11ySnapshot, NodeId, NodeIdMap};
+use crate::access::{A11ySnapshot, NodeId};
 use crate::app_keyboard::route_keyboard_event;
+use crate::app_route::{along, root_record};
 use crate::event::{Event, Handled, MouseButton};
+use crate::event_cx::Entry;
 use crate::focus::FocusManager;
 use crate::geometry::{Rect, Size};
 use crate::widget::{EventCx, PointerCapture, Widget};
@@ -58,51 +60,40 @@ fn is_focus_routed(ev: &Event) -> bool {
 }
 
 fn dispatch_pointer(root: &mut dyn Widget, cx: &mut EventCx, ev: &Event) -> Handled {
-    if cx.routes_pointer(root) {
-        cx.with_widget_origin(root.id(), cx.origin(), |cx| root.event(cx, ev))
-    } else {
-        Handled::No
+    match root_record(root, cx).filter(|&index| cx.routes_pointer(index)) {
+        Some(index) => {
+            let origin = cx.origin();
+            cx.enter(Entry::of(index, root), origin, |cx| root.event(cx, ev))
+        }
+        None => Handled::No,
     }
 }
 
+/// `dispatch_to_capture` sends a captured move or release to the widget that holds the capture,
+/// at the origin it had when it took the capture.
 fn dispatch_to_capture(
     root: &mut dyn Widget,
     capture: PointerCapture,
     cx: &mut EventCx,
     ev: &Event,
 ) -> Handled {
-    if !capture.live {
+    let holder = cx.records().find(capture.holder);
+    let Some(holder) = holder.filter(|_| capture.live) else {
         return Handled::No;
-    }
-    let target = cx.id_map().resolve_live(capture.target);
+    };
+    let path = cx.records().path(holder);
     let rect = Rect::from_origin_size(capture.origin, Size::ZERO);
-    dispatch_captured(root, target, rect, cx, ev).unwrap_or(Handled::No)
+    let mut reach = |widget: &mut dyn Widget, index, cx: &mut EventCx| {
+        cx.dispatch_record(index, rect, widget, ev)
+    };
+    along(root, &path, cx, &mut reach).unwrap_or(Handled::No)
 }
 
-/// `holds_widget` reports whether a widget whose id resolves to the live id `target` sits in the
-/// tree.
-pub(crate) fn holds_widget(widget: &dyn Widget, target: NodeId, id_map: &NodeIdMap) -> bool {
-    id_map.resolve_live(widget.id()) == target
+/// `holds_widget` reports whether the widget whose raw id is `holder` sits in the tree.
+pub(crate) fn holds_widget(widget: &dyn Widget, holder: NodeId) -> bool {
+    widget.id() == holder
         || widget
             .children()
             .into_iter()
-            .any(|child| holds_widget(child, target, id_map))
-}
-
-fn dispatch_captured(
-    widget: &mut dyn Widget,
-    target: NodeId,
-    rect: Rect,
-    cx: &mut EventCx,
-    ev: &Event,
-) -> Option<Handled> {
-    if cx.id_map().resolve_live(widget.id()) == target {
-        return Some(cx.dispatch_child(rect, widget, ev));
-    }
-    cx.within(widget.id(), |cx| {
-        widget
-            .children_mut()
-            .into_iter()
-            .find_map(|child| dispatch_captured(child, target, rect, cx, ev))
-    })
+            .any(|child| holds_widget(child, holder))
 }

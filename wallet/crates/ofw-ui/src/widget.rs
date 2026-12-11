@@ -12,18 +12,23 @@ use crate::render::{Fonts, PaintCx};
 use crate::theme::{TextStyle, Theme};
 
 /// `Widget` is the retained-mode building block for layout, painting, input and accessibility.
-pub trait Widget {
+pub trait Widget: std::any::Any {
     /// `id` returns this widget's stable [`NodeId`]. Each widget in the tree needs an id that no
-    /// other widget's id resolves to, so focus, actions, a modal and `App::deliver_to` can tell
-    /// them apart. Two widgets whose ids are on one key break that and lock the window, as
-    /// [`crate::App::is_locked`] describes. An id that names a node another widget published
-    /// doesn't lock it, but takes that node's focus and keys.
+    /// other widget's id resolves to, so the toolkit can tell them apart. Two widgets whose ids
+    /// are on one key break that and lock the window, as [`crate::App::is_locked`] describes. The
+    /// id names the widget, not its nodes. The toolkit learns which nodes a widget owns from what
+    /// the widget publishes, so an id that names a node another widget published takes nothing
+    /// of that node.
     fn id(&self) -> NodeId;
 
     /// `layout` measures and arranges this widget within `max` logical points.
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size;
 
-    /// `paint` draws this widget into `cx` in local logical coordinates.
+    /// `paint` draws this widget into `cx` in local logical coordinates. A container paints each
+    /// child it lists in [`Widget::children`] through [`PaintCx::paint_child`]. The focus ring and
+    /// [`PaintCx::is_focused`] follow the build's records only along that path. A child painted
+    /// directly paints as its container, so the children it paints in turn find no record and
+    /// paint as if they held no focus.
     fn paint(&self, cx: &mut PaintCx);
 
     /// `event` handles one input event and reports whether routing should stop.
@@ -34,14 +39,16 @@ pub trait Widget {
         false
     }
 
-    /// `focus_stops` returns the ordered [`NodeId`] tab stops owned by this widget.
+    /// `focus_stops` returns the ordered [`NodeId`] tab stops owned by this widget. Keys for a
+    /// focused stop go to the widget that declares it.
     ///
-    /// A widget returns only identifiers that it publishes in [`Widget::build_a11y`], itself or
-    /// through a child it builds with [`A11yBuilder::build_child`]. A widget that returns stops
-    /// also publishes its own node under [`Widget::id`], and every stop sits inside that node.
-    /// Menu openers, dispatch origins and modal reach all key off the widget's own node. The stops
-    /// therefore take focus only while that node is published, neither disabled nor inaccessible,
-    /// and, under a modal, inside the modal.
+    /// A widget returns only identifiers that it, or a widget below it, publishes in
+    /// [`Widget::build_a11y`]. A stop on a node any other widget published locks the window, as
+    /// [`crate::App::is_locked`] describes. A stop on a node no widget published takes no focus.
+    /// The stops take focus only while the widget takes keys: its first published node, the first
+    /// of its nodes the seal left, is enabled and accessible, and, under a modal, the widget sits
+    /// inside the modal.
+    /// When two widgets declare one stop, the one higher in the tree takes its keys.
     fn focus_stops(&self) -> Vec<NodeId> {
         if self.focusable() {
             vec![self.id()]
@@ -50,24 +57,30 @@ pub trait Widget {
         }
     }
 
-    /// `build_a11y` emits semantic nodes into `builder`, returning `None` for paint-only parts.
+    /// `build_a11y` emits this widget's own semantic nodes into `builder`, returning `None` for
+    /// paint-only parts.
     ///
-    /// A container builds each child through [`A11yBuilder::build_child`], so the builder records
-    /// the child as the publisher of the child's nodes. A widget that publishes a
+    /// The toolkit calls it once per build, in the widget's own scope, so the builder records the
+    /// widget as the publisher of each node it adds. A container places a child where it wants
+    /// the child's nodes through [`A11yBuilder::build_child`]. The toolkit places every child the
+    /// container leaves out after this call returns. A container never calls a child's
+    /// `build_a11y` itself: the toolkit then builds that child twice, and the duplicate ids lock
+    /// the window.
+    ///
+    /// A widget that publishes a
     /// [`Role::SecureTextField`](crate::access::Role::SecureTextField) node, or a node the seal
     /// removes, is secure for that publish, whatever id it gives the node. A widget that declares
-    /// such a node as a focus stop is secure too, because the keys for the stop go to it. A
-    /// container that calls a child's `build_a11y` directly publishes the child's nodes itself. A
-    /// secure child then makes the container secure. Clipboard writes from the container and all
-    /// its children then drop, and its children without a node take no keys. No `node_mut` call
-    /// turns a node added as a secure field plain, or drops an `owns` entry a node had before.
-    /// Each node needs its own id. A build that gives one id to two nodes locks the window until a
-    /// build doesn't, as [`crate::App::is_locked`] describes.
-    /// A container may catch a child's panic only around [`A11yBuilder::build_child`], which puts
-    /// back the builder's state on unwind.
+    /// such a node as a focus stop is secure too, because the keys for the stop go to it. So is a
+    /// widget placed under such a node. No
+    /// `node_mut` call turns a node added as a secure field plain, or drops an `owns` entry a node
+    /// had before. Each node needs its own id. A build that gives one id to two nodes locks the
+    /// window until a build doesn't, as [`crate::App::is_locked`] describes. A container may catch
+    /// a child's panic only around [`A11yBuilder::build_child`], which puts back the builder's
+    /// state on unwind.
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId>;
 
     /// `perform_a11y` runs an accessibility action through the same command path as user input.
+    /// The toolkit calls it on the widget that published the node `id` names, and on no other.
     fn perform_a11y(
         &mut self,
         id: NodeId,
@@ -75,7 +88,10 @@ pub trait Widget {
         value: Option<A11yValue>,
     ) -> A11yResult;
 
-    /// `children` returns borrowed child widgets in tree order.
+    /// `children` returns borrowed child widgets in tree order. The toolkit builds the nodes of
+    /// every widget listed here, so a widget hides a child by leaving it out. `build_child`,
+    /// `dispatch_child` and `paint_child` find a child by its slot in this list, so a hidden child
+    /// handed to them gets nothing.
     fn children(&self) -> Vec<&dyn Widget>;
 
     /// `children_mut` returns mutable child widgets in tree order.

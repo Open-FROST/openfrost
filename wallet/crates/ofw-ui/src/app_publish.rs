@@ -11,7 +11,7 @@ use crate::app_queues::{
 };
 use crate::app_secure::{filter_clipboard_effects, scrub_text_events, SecureView, TaggedEffect};
 use crate::event::{AppEffect, Event};
-use crate::focus::{collect_focus_order, FocusManager};
+use crate::focus::FocusManager;
 use crate::geometry::{Point, Size};
 use crate::render::Fonts;
 use crate::theme::Theme;
@@ -61,7 +61,8 @@ impl App {
 
     /// `filter_effects` filters `tagged` against `before` and the snapshot just published.
     fn filter_effects(&self, tagged: Vec<TaggedEffect>, before: &SecureView) -> Vec<AppEffect> {
-        filter_clipboard_effects(tagged, &self.id_map, before, &self.secure_view())
+        let after = (&self.secure_view(), &self.build.records);
+        filter_clipboard_effects(tagged, &self.id_map, before, after)
     }
 
     /// `drain_event_queues` moves the widget queues into `out` and returns the focus request,
@@ -117,7 +118,7 @@ impl App {
         let (tagged, explicit, mut focus_request) = self.drain_action_queues(origin);
         self.layout_tree();
         let next = self.build_raw_next();
-        let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
+        let order = self.build.focus_order(&next);
         let outcome =
             self.resolve_a11y_focus(id, &action, result, &next, &order, &mut focus_request);
         let change = Change {
@@ -191,7 +192,7 @@ impl App {
     /// returning true when the published tree or the focus changed.
     pub(super) fn publish(&mut self, change: Change) -> bool {
         let next = self.build_raw_next();
-        let order = collect_focus_order(self.root.as_ref(), Some(&next), &self.id_map);
+        let order = self.build.focus_order(&next);
         self.apply_focus_and_publish(next, &order, change)
     }
 
@@ -205,6 +206,9 @@ impl App {
             self.size,
             revision,
         );
+        if !next.locked {
+            self.clean_records = Some(build.records.clone());
+        }
         self.build = build;
         next
     }
@@ -280,7 +284,7 @@ pub(super) fn initial_focus_and_snapshot(
     let (mut snapshot, build) =
         build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION);
     let mut focus = FocusManager::new();
-    let order = collect_focus_order(root, Some(&snapshot), id_map);
+    let order = build.focus_order(&snapshot);
     let _ = focus.reconcile(&order);
     apply_focus_to_snapshot(&mut snapshot, focus.current());
     (focus, snapshot, build)

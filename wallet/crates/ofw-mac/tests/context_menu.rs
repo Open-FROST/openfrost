@@ -75,7 +75,7 @@ impl EffectHost for FakeHost {
         self.opener
     }
     fn deliver_to_opener(&mut self, id: NodeId, ev: Event) {
-        let (_, effects) = self.app.deliver_to(id, ev);
+        let (_, effects) = self.app.deliver_to_opener(id, ev);
         run_effects(self, effects);
     }
     fn take_right_down_point(&mut self) -> Option<Point> {
@@ -95,7 +95,7 @@ struct MenuAndDragProbe {
     drag_points: Rc<RefCell<Vec<Point>>>,
 }
 
-fn show_probe_menu(cx: &mut EventCx, at: Point) {
+fn show_probe_menu(caller: &dyn Widget, cx: &mut EventCx, at: Point) {
     let spec = MenuSpec {
         items: vec![MenuEntry::Item {
             id: 6,
@@ -104,7 +104,7 @@ fn show_probe_menu(cx: &mut EventCx, at: Point) {
             enabled: true,
         }],
     };
-    cx.show_menu(spec, at);
+    cx.show_menu(caller, spec, at);
 }
 
 impl Widget for MenuAndDragProbe {
@@ -121,7 +121,7 @@ impl Widget for MenuAndDragProbe {
                 at,
                 button: MouseButton::Right,
                 ..
-            } => show_probe_menu(cx, at),
+            } => show_probe_menu(self, cx, at),
             Event::MouseDown {
                 button: MouseButton::Left,
                 ..
@@ -129,7 +129,7 @@ impl Widget for MenuAndDragProbe {
             Event::MouseMove { at, .. } => {
                 self.drag_points.borrow_mut().push(at);
                 if std::mem::take(&mut self.pressed_left) {
-                    cx.capture_pointer(self.id);
+                    cx.capture_pointer(self, self.id);
                 }
             }
             Event::MenuCommand(id) => self.commands.borrow_mut().push(id),

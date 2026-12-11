@@ -7,7 +7,7 @@ use common::{ModalOverlay, TestButton};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yEvent, A11yKey, A11yNode, A11yResult, A11ySnapshot, A11yValue,
     App, Column, Event, EventCx, Handled, Key, LayoutCx, Mods, NodeId, NodeIdMap, PaintCx, Rect,
-    Role, Size, States, Theme, Widget,
+    Role, Size, Theme, Widget,
 };
 
 fn key_down(key: Key) -> Event {
@@ -41,7 +41,7 @@ impl Widget for VirtualWindow {
                 ..
             } => {
                 self.offset = 10;
-                cx.request_redraw();
+                cx.request_redraw(self);
                 Handled::Yes
             }
             Event::Key {
@@ -50,7 +50,7 @@ impl Widget for VirtualWindow {
                 ..
             } => {
                 self.offset = 0;
-                cx.request_redraw();
+                cx.request_redraw(self);
                 Handled::Yes
             }
             _ => Handled::No,
@@ -79,57 +79,6 @@ impl Widget for VirtualWindow {
     }
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
         Vec::new()
-    }
-}
-
-struct RebuildingHost {
-    id: NodeId,
-    child: Box<dyn Widget>,
-    presses: Rc<RefCell<usize>>,
-}
-
-impl Widget for RebuildingHost {
-    fn id(&self) -> NodeId {
-        self.id
-    }
-    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        self.child.layout(cx, max)
-    }
-    fn paint(&self, cx: &mut PaintCx) {
-        self.child.paint(cx);
-    }
-    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        if matches!(
-            ev,
-            Event::Key {
-                key: Key::Char('u'),
-                down: true,
-                ..
-            }
-        ) {
-            let btn_id = cx.id_for_key(A11yKey::widget("rebuilt-btn"));
-            self.child = Box::new(TestButton::new(
-                btn_id,
-                "Sign",
-                Size::new(100.0, 32.0),
-                self.presses.clone(),
-            ));
-            cx.request_layout();
-            return Handled::Yes;
-        }
-        Handled::No
-    }
-    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
-        self.child.build_a11y(b)
-    }
-    fn perform_a11y(&mut self, id: NodeId, a: A11yAction, v: Option<A11yValue>) -> A11yResult {
-        self.child.perform_a11y(id, a, v)
-    }
-    fn children(&self) -> Vec<&dyn Widget> {
-        vec![self.child.as_ref()]
-    }
-    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
-        vec![self.child.as_mut()]
     }
 }
 
@@ -254,51 +203,4 @@ fn application_window_key_does_not_collide_and_cyclic_dump_terminates() {
     };
     cyclic.nodes[0].children.push(btn_id);
     assert!(cyclic.dump().contains("Loop"));
-}
-
-#[test]
-fn focus_survives_widget_tree_rebuild_with_same_persistent_key() {
-    let mut ids = NodeIdMap::new();
-    let btn_id = ids.id_for_key(A11yKey::widget("rebuilt-btn"));
-    let presses = Rc::new(RefCell::new(0));
-    let host = RebuildingHost {
-        id: NodeId::next(),
-        child: Box::new(TestButton::new(
-            btn_id,
-            "Sign",
-            Size::new(100.0, 32.0),
-            presses.clone(),
-        )),
-        presses: presses.clone(),
-    };
-    let mut app = App::with_id_map(Box::new(host), Theme::light(), ids);
-    app.resize(Size::new(240.0, 120.0), 1.0);
-    app.handle(key_down(Key::Tab));
-    assert_eq!(app.focus(), Some(btn_id));
-    let rev_before = app.a11y_snapshot().revision;
-
-    app.handle(key_down(Key::Char('u')));
-    assert_eq!(app.focus(), Some(btn_id));
-    let s_after = app.a11y_snapshot();
-    assert_eq!(s_after.revision, rev_before);
-    assert_eq!(s_after.focus, Some(btn_id));
-    assert!(s_after
-        .node(btn_id)
-        .unwrap()
-        .states
-        .contains(States::FOCUSED));
-
-    let same_id = app.id_for_key(A11yKey::widget("rebuilt-btn"));
-    assert_eq!(same_id, btn_id);
-    let fresh_root = Column::new().push(TestButton::new(
-        same_id,
-        "Sign",
-        Size::new(100.0, 32.0),
-        presses.clone(),
-    ));
-    let _ = app.set_root(Box::new(fresh_root));
-    assert_eq!(app.focus(), Some(btn_id));
-    assert_eq!(app.a11y_snapshot().focus, Some(btn_id));
-    app.handle(key_down(Key::Enter));
-    assert_eq!(*presses.borrow(), 1);
 }
