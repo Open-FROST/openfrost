@@ -246,6 +246,11 @@ impl App {
         &self.snapshot
     }
 
+    #[cfg(test)]
+    pub(crate) fn glyph_cache_debug(&self) -> String {
+        format!("{:?}", self.glyphs)
+    }
+
     /// `take_a11y_events` drains pending accessibility events after bridge delivery. The bridge
     /// drains every frame, even with no screen reader running, because events pile up between
     /// drains.

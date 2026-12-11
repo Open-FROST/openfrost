@@ -122,4 +122,29 @@ fn hidden_draws_zero_glyphs_and_reveal_draws_single_glyphs_without_draw_text() {
     let _ = (take_draw_glyph_calls(), take_draw_text_calls());
     let _ = app.render();
     assert_eq!((take_draw_glyph_calls(), take_draw_text_calls()), (7, 0));
+    assert_eq!(
+        app.glyph_cache_debug(),
+        "GlyphCache { glyphs: {}, bytes: 0 }"
+    );
+}
+
+#[test]
+fn unfittable_multibyte_replacement_refuses_atomically() {
+    watch::take();
+    {
+        let mut buf = SecureBuffer::new(4);
+        assert!(buf.insert_at_selection("abcd"));
+        buf.set_selection(1, 3);
+        assert!(!buf.insert_at_selection("😀"));
+        assert_eq!(buf.as_bytes(), b"abcd");
+    }
+    let record = watch::take();
+    assert_eq!(record.len(), 1);
+    assert_eq!(
+        record[0].after(),
+        DropSnapshot {
+            len: 0,
+            bytes: vec![0; 4],
+        }
+    );
 }

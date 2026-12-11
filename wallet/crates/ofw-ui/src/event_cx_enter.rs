@@ -111,18 +111,27 @@ impl EventCx<'_> {
         widget: &mut dyn Widget,
         ev: &Event,
     ) -> Handled {
-        let reached = match event_point(ev) {
-            Some(_) => self.routes_pointer(index),
-            None => self.takes_keys(index),
+        let is_pointer = event_point(ev).is_some();
+        let reached = if is_pointer {
+            self.routes_pointer(index)
+        } else {
+            self.takes_keys(index)
         };
         if !reached {
             return Handled::No;
         }
         let next_origin = self.origin.offset(rect.x, rect.y);
-        let local = translate_event(ev, rect.origin());
-        self.enter(Entry::of(index, widget), next_origin, |cx| {
-            widget.event(cx, &local)
-        })
+        if is_pointer {
+            let local = translate_event(ev, rect.origin());
+            self.enter(Entry::of(index, widget), next_origin, |cx| {
+                widget.event(cx, &local)
+            })
+        } else {
+            // Pass non-pointer events by reference so string buffers are never cloned unwiped.
+            self.enter(Entry::of(index, widget), next_origin, |cx| {
+                widget.event(cx, ev)
+            })
+        }
     }
 
     /// `within` runs `f` with the widget `raw_id`, which the record `index` names, on the emitter

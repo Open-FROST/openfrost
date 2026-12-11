@@ -112,6 +112,7 @@ impl SecureBuffer {
         let fit_b = utf8_prefix_bytes(insert, avail);
         let insert_slice = &insert.as_bytes()[..fit_b];
         let added_chars = insert[..fit_b].chars().count();
+        // Refuse an un-fittable non-empty replacement atomically rather than deleting selection.
         if fit_b == 0 && (start_b == end_b || !insert.is_empty()) {
             return false;
         }
