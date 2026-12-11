@@ -104,3 +104,77 @@ fn replace_from_cookie_file_wipes_previous_credentials() {
     assert_wiped_exact(&record[1], b"__cookie__");
     assert_wiped_exact(&record[2], b"first-secret-token");
 }
+
+struct MockStream(std::io::Cursor<Vec<u8>>);
+
+impl std::io::Read for MockStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+impl std::io::Write for MockStream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+struct MockConn {
+    replies: std::collections::VecDeque<Vec<u8>>,
+    cookie_path: PathBuf,
+}
+
+impl crate::Connector for MockConn {
+    type Stream = MockStream;
+
+    fn connect(&mut self) -> Result<Self::Stream, CoreRpcError> {
+        if self.replies.len() == 2 {
+            fs::write(&self.cookie_path, b"__cookie__:fresh-401-token\n").expect("rotate");
+        }
+        Ok(MockStream(std::io::Cursor::new(
+            self.replies.pop_front().expect("queued reply"),
+        )))
+    }
+}
+
+fn regtest_ok_http(id: u64) -> Vec<u8> {
+    let hash = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f";
+    let body = format!(
+        r#"{{"result":{{"chain":"regtest","blocks":1,"headers":1,"bestblockhash":"{hash}","initialblockdownload":false,"pruned":false}},"error":null,"id":{id}}}"#
+    );
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes()
+}
+
+#[test]
+fn client_401_cookie_reload_wipes_stale_auth_buffers() {
+    let file = TempCookie::write(b"__cookie__:stale-401-token\n");
+    let unauth = b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n".to_vec();
+    let conn = MockConn {
+        replies: std::collections::VecDeque::from([unauth, regtest_ok_http(2)]),
+        cookie_path: file.path.clone(),
+    };
+    let auth = crate::AuthSource::CookieFile(file.path.clone());
+    let mut client =
+        crate::CoreRpcClient::new(conn, "127.0.0.1:18443", auth, crate::RpcLimits::DEFAULT)
+            .expect("client");
+    watch::take();
+    let info = client
+        .get_blockchain_info(crate::ChainNetwork::Regtest)
+        .expect("ok");
+    assert_eq!(info.blocks, 1);
+
+    let record = watch::take();
+    assert_eq!(record.len(), 4);
+    assert_cookie_buffer_wiped(&record[0], b"__cookie__:stale-401-token\n");
+    assert_cookie_buffer_wiped(&record[1], b"__cookie__:fresh-401-token\n");
+    assert_wiped_exact(&record[2], b"__cookie__");
+    assert_wiped_exact(&record[3], b"stale-401-token");
+}
