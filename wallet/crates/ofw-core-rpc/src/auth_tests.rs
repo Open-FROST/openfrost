@@ -178,3 +178,79 @@ fn client_401_cookie_reload_wipes_stale_auth_buffers() {
     assert_wiped_exact(&record[2], b"__cookie__");
     assert_wiped_exact(&record[3], b"stale-401-token");
 }
+
+struct FailingWriteStream;
+
+impl std::io::Read for FailingWriteStream {
+    fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+        Ok(0)
+    }
+}
+
+impl std::io::Write for FailingWriteStream {
+    fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+struct BrokenPipeConn;
+
+impl crate::Connector for BrokenPipeConn {
+    type Stream = FailingWriteStream;
+
+    fn connect(&mut self) -> Result<Self::Stream, CoreRpcError> {
+        Ok(FailingWriteStream)
+    }
+}
+
+#[test]
+fn double_401_wipes_rejected_reloaded_cookie_credentials() {
+    let file = TempCookie::write(b"__cookie__:stale-401-token\n");
+    let unauth = b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n".to_vec();
+    let conn = MockConn {
+        replies: std::collections::VecDeque::from([unauth.clone(), unauth]),
+        cookie_path: file.path.clone(),
+    };
+    let auth = crate::AuthSource::CookieFile(file.path.clone());
+    let mut client =
+        crate::CoreRpcClient::new(conn, "127.0.0.1:18443", auth, crate::RpcLimits::DEFAULT)
+            .expect("client");
+    watch::take();
+    let err = client
+        .get_blockchain_info(crate::ChainNetwork::Regtest)
+        .expect_err("double 401 fails");
+    assert!(matches!(err, CoreRpcError::Unauthorized));
+
+    let record = watch::take();
+    assert_eq!(record.len(), 6);
+    assert_wiped_exact(&record[4], b"__cookie__");
+    assert_wiped_exact(&record[5], b"fresh-401-token");
+}
+
+#[test]
+fn broken_pipe_wipes_cached_cookie_credentials() {
+    let file = TempCookie::write(b"__cookie__:pipe-secret-token\n");
+    let auth = crate::AuthSource::CookieFile(file.path.clone());
+    let mut client = crate::CoreRpcClient::new(
+        BrokenPipeConn,
+        "127.0.0.1:18443",
+        auth,
+        crate::RpcLimits::DEFAULT,
+    )
+    .expect("client");
+    watch::take();
+    let err = client
+        .get_blockchain_info(crate::ChainNetwork::Regtest)
+        .expect_err("broken pipe fails");
+    assert!(matches!(err, CoreRpcError::Http(_)));
+
+    let record = watch::take();
+    assert_eq!(record.len(), 3);
+    assert_cookie_buffer_wiped(&record[0], b"__cookie__:pipe-secret-token\n");
+    assert_wiped_exact(&record[1], b"__cookie__");
+    assert_wiped_exact(&record[2], b"pipe-secret-token");
+}

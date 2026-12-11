@@ -267,3 +267,17 @@ fn watch_wallet_creates_blank_watch_only_descriptor_wallet_on_missing() {
     assert!(req3.contains(r#""method":"createwallet""#));
     assert!(req3.contains(r#""params":["watch",true,true,"",false,true,true]"#));
 }
+
+#[test]
+fn default_limits_accept_large_witness_transaction_over_4_mib() {
+    let raw_len = 2_600_000;
+    let hex_tx = "ab".repeat(raw_len);
+    let body = format!(r#"{{"result":"{hex_tx}","error":null,"id":1}}"#);
+    let (mut cli, _) = static_client(vec![http_reply("200 OK", &body)], RpcLimits::DEFAULT);
+    let txid = ofw_core_rpc::Txid::from_hex(common::SAMPLE_HASH).expect("txid");
+    let decoded = cli
+        .get_raw_transaction(txid, None)
+        .expect("5.2 MB hex witness tx fits under 10 MiB default limit");
+    assert_eq!(decoded.len(), raw_len);
+    assert!(decoded.iter().all(|&byte| byte == 0xab));
+}

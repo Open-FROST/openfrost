@@ -1,14 +1,15 @@
 //! This module implements the typed Bitcoin Core JSON-RPC client.
 
 use std::fmt;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
+use ofw_http::HttpError;
 use ofw_json::Value;
 
 use crate::parse::{parse_chain_info, parse_wallet_names, verify_watch_only_wallet_info};
-use crate::rpc::{
-    encode_wallet_path, send_rpc_once, validate_host, Connector, RpcFrame, RpcLimits,
-};
+use crate::rpc::{encode_wallet_path, send_rpc_once, validate_host, RpcFrame, RpcLimits};
+use crate::transport::Connector;
 use crate::{AuthSource, ChainInfo, ChainNetwork, CoreRpcError, RpcAuth};
 
 /// Bitcoin Core returns RPC error -18 when a requested wallet does not exist on disk.
@@ -143,7 +144,15 @@ impl<C: Connector> CoreRpcClient<C> {
         match self.dispatch(path, &method_json, &params_json, limits) {
             Err(CoreRpcError::Unauthorized) if self.cookie_path.is_some() => {
                 self.reload_cookie()?;
-                self.dispatch(path, &method_json, &params_json, limits)
+                let retry = self.dispatch(path, &method_json, &params_json, limits);
+                if retry.as_ref().is_err_and(should_evict_cookie_after_retry) {
+                    self.wipe_cached_auth();
+                }
+                retry
+            }
+            Err(error) if self.cookie_path.is_some() && is_early_reset(&error) => {
+                self.wipe_cached_auth();
+                Err(error)
             }
             outcome => outcome,
         }
@@ -235,4 +244,18 @@ fn watch_wallet_params(wallet: &str) -> Vec<Value> {
         Value::Bool(true),
         Value::Bool(true),
     ]
+}
+
+/// This identifies connection resets that can hide an HTTP 401 on a large request write.
+fn is_early_reset(error: &CoreRpcError) -> bool {
+    matches!(
+        error,
+        CoreRpcError::Http(HttpError::Io(io_err))
+            if matches!(io_err.kind(), ErrorKind::BrokenPipe | ErrorKind::ConnectionReset)
+    )
+}
+
+/// This evicts freshly reloaded cookie credentials if the retry still fails auth or resets.
+fn should_evict_cookie_after_retry(error: &CoreRpcError) -> bool {
+    matches!(error, CoreRpcError::Unauthorized) || is_early_reset(error)
 }

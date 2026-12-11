@@ -8,7 +8,8 @@ use crate::parse::{
     verify_rescan_reply,
 };
 use crate::parse_tx::{parse_tx_entries, parse_utxos, parse_wallet_tx_raw};
-use crate::rpc::{encode_wallet_path, Connector, RpcLimits};
+use crate::rpc::{encode_wallet_path, RpcLimits};
+use crate::transport::Connector;
 use crate::{
     BlockHash, ChainInfo, CoreRpcClient, CoreRpcError, CoreUtxo, FeeEstimate, FeeMode,
     ImportDescriptor, PrunePolicy, ScanStart, Txid, WalletTxEntry, WalletTxRaw,

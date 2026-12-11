@@ -1,12 +1,9 @@
 //! This module frames Bitcoin Core JSON-RPC 2.0 requests and parses replies strictly.
 
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
-use std::time::Duration;
-
-use ofw_http::{exchange, HttpError, Request};
+use ofw_http::{exchange, Request};
 use ofw_json::{parse, Value};
 
+use crate::transport::Connector;
 use crate::{CoreRpcError, RpcAuth};
 
 /// Maximum byte length of a Bitcoin Core wallet name accepted by [`encode_wallet_path`].
@@ -18,66 +15,6 @@ const MAX_HOST_BYTES: usize = 255;
 /// Uppercase hex digits used for RFC 3986 percent-encoding.
 const HEX_UPPER: &[u8; 16] = b"0123456789ABCDEF";
 
-/// This opens a blocking stream for one HTTP JSON-RPC exchange.
-pub trait Connector {
-    /// This is the blocking stream passed to `ofw_http::exchange`.
-    type Stream: Read + Write;
-
-    /// `connect` opens one fresh stream to the Bitcoin Core endpoint.
-    ///
-    /// # Errors
-    ///
-    /// Connection or timeout failures return [`CoreRpcError::Http`].
-    fn connect(&mut self) -> Result<Self::Stream, CoreRpcError>;
-}
-
-/// This connects to a Bitcoin Core RPC socket over plain TCP with explicit timeouts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TcpConnector {
-    addr: SocketAddr,
-    connect_timeout: Duration,
-    io_timeout: Duration,
-}
-
-impl TcpConnector {
-    /// `new` builds a TCP connector with non-zero connect and I/O timeouts.
-    ///
-    /// # Errors
-    ///
-    /// Zero timeouts return [`CoreRpcError::InvalidTarget`].
-    pub fn new(
-        addr: SocketAddr,
-        connect_timeout: Duration,
-        io_timeout: Duration,
-    ) -> Result<Self, CoreRpcError> {
-        if connect_timeout.is_zero() || io_timeout.is_zero() {
-            return Err(CoreRpcError::InvalidTarget);
-        }
-        Ok(Self {
-            addr,
-            connect_timeout,
-            io_timeout,
-        })
-    }
-}
-
-impl Connector for TcpConnector {
-    type Stream = TcpStream;
-
-    fn connect(&mut self) -> Result<Self::Stream, CoreRpcError> {
-        let stream = TcpStream::connect_timeout(&self.addr, self.connect_timeout)
-            .map_err(HttpError::from)?;
-        stream
-            .set_read_timeout(Some(self.io_timeout))
-            .map_err(HttpError::from)?;
-        stream
-            .set_write_timeout(Some(self.io_timeout))
-            .map_err(HttpError::from)?;
-        stream.set_nodelay(true).map_err(HttpError::from)?;
-        Ok(stream)
-    }
-}
-
 /// These limits bound HTTP headers, HTTP bodies, and JSON replies from Bitcoin Core.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RpcLimits {
@@ -88,14 +25,14 @@ pub struct RpcLimits {
 }
 
 impl RpcLimits {
-    /// Default limits cap headers at 16 KiB, bodies at 4 MiB, 131,072 values, and depth 32.
+    /// Default limits cap headers at 16 KiB, bodies at 10 MiB, 131,072 values, and depth 32.
     pub const DEFAULT: Self = Self {
         http: ofw_http::Limits {
             max_header_bytes: 16 * 1024,
-            max_body_bytes: 4 * 1024 * 1024,
+            max_body_bytes: 10 * 1024 * 1024,
         },
         json: ofw_json::Limits {
-            max_bytes: 4 * 1024 * 1024,
+            max_bytes: 10 * 1024 * 1024,
             max_values: 131_072,
             max_depth: 32,
         },

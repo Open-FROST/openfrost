@@ -37,10 +37,12 @@
 mod amount;
 mod auth;
 mod client;
+mod cookie_open;
 mod error;
 mod parse;
 mod parse_tx;
 mod rpc;
+mod transport;
 mod types;
 mod wallet_ops;
 
@@ -48,7 +50,8 @@ pub use amount::{parse_feerate_sat_per_kvb, parse_sats_i64, parse_sats_u64, MAX_
 pub use auth::{AuthSource, RpcAuth};
 pub use client::CoreRpcClient;
 pub use error::{ChainNetwork, CoreRpcError};
-pub use rpc::{encode_wallet_path, Connector, RpcLimits, TcpConnector};
+pub use rpc::{encode_wallet_path, RpcLimits};
+pub use transport::{Connector, DeadlineStream, TcpConnector};
 pub use types::{
     BlockHash, ChainInfo, CoreUtxo, FeeEstimate, FeeMode, ImportDescriptor, ImportResult,
     ImportTimestamp, PrunePolicy, ScanStart, Txid, WalletTxEntry, WalletTxRaw,

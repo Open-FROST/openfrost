@@ -1,12 +1,13 @@
 //! This module loads and stores Bitcoin Core RPC credentials in wiped [`Secret`] buffers.
 
 use std::fmt;
-use std::fs::{File, Metadata};
+use std::fs::Metadata;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use ofw_secret::Secret;
 
+use crate::cookie_open::open_cookie_file;
 use crate::CoreRpcError;
 
 /// Bitcoin Core `.cookie` files are much smaller than 512 bytes, so larger files fail closed.
@@ -58,18 +59,18 @@ impl RpcAuth {
 
     /// `read_cookie_file` reads a Bitcoin Core `.cookie` file into a fixed-capacity [`Secret`].
     ///
-    /// The reader checks that `path` names a regular file of 1 to 512 bytes before opening the
-    /// path. FIFOs and device nodes therefore fail before `open` can block. It repeats the
-    /// metadata check on the open file descriptor. The raw cookie buffer wipes before
-    /// `read_cookie_file` returns on both success and failure.
+    /// The reader inspects symlink metadata first and opens with `O_NOFOLLOW | O_NONBLOCK` on
+    /// macOS and Linux. Symlinks, FIFOs, and device nodes therefore fail without blocking `open`.
+    /// It repeats the metadata check on the open file descriptor. The raw cookie buffer wipes
+    /// before `read_cookie_file` returns on both success and failure.
     ///
     /// # Errors
     ///
-    /// Missing, unreadable, non-regular, oversized, or malformed cookie files return
+    /// Missing, unreadable, symlinked, non-regular, oversized, or malformed cookie files return
     /// [`CoreRpcError::InvalidCookie`].
     pub fn read_cookie_file(path: &Path) -> Result<Self, CoreRpcError> {
-        check_cookie_metadata(std::fs::metadata(path))?;
-        let mut file = File::open(path).map_err(|_| CoreRpcError::InvalidCookie)?;
+        check_cookie_metadata(std::fs::symlink_metadata(path))?;
+        let mut file = open_cookie_file(path)?;
         check_cookie_metadata(file.metadata())?;
         let raw = allocate_cookie_buffer()?;
         #[cfg(not(test))]

@@ -167,3 +167,32 @@ fn rpc_error_message_truncates_to_160_printable_ascii_chars() {
         other => panic!("unexpected error variant: {other:?}"),
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn cookie_file_refuses_symlinks_and_fifos() {
+    let target = TempFile::write(b"__cookie__:symlink-target-secret\n");
+    let link_id = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let link = std::env::temp_dir().join(format!(
+        "ofw-core-rpc-link-{}-{link_id}",
+        std::process::id()
+    ));
+    std::os::unix::fs::symlink(&target.path, &link).expect("symlink creates");
+    let link_res = RpcAuth::read_cookie_file(&link);
+    let _ = fs::remove_file(&link);
+    assert!(matches!(link_res, Err(CoreRpcError::InvalidCookie)));
+
+    let fifo_id = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let fifo = std::env::temp_dir().join(format!(
+        "ofw-core-rpc-fifo-{}-{fifo_id}",
+        std::process::id()
+    ));
+    let status = std::process::Command::new("/usr/bin/mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo runs");
+    assert!(status.success());
+    let fifo_res = RpcAuth::read_cookie_file(&fifo);
+    let _ = fs::remove_file(&fifo);
+    assert!(matches!(fifo_res, Err(CoreRpcError::InvalidCookie)));
+}
