@@ -1,0 +1,17 @@
+[package]
+name = "ofw-core-rpc"
+description = "Speaks Bitcoin Core JSON-RPC over HTTP with wiped credentials and watch-only wallet checks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ofw-codec = { path = "../ofw-codec" }
+ofw-http = { path = "../ofw-http" }
+ofw-json = { path = "../ofw-json" }
+ofw-secret = { path = "../ofw-secret" }
+
+[dev-dependencies]
+# The tests verify cookie and auth buffer wipes through ofw-secret's test-only drop hook.
+ofw-secret = { path = "../ofw-secret", features = ["drop-hook"] }
