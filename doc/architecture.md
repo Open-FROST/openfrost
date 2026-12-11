@@ -15,8 +15,8 @@ The root workspace holds the signer crates.
 
 Each signer's binary is a thin `main.rs` over its library, so the tests can reach every part. The
 phone apps will add `signer-mobile`, their shared Rust core, and bridges for Android and iOS.
-Those phone crates don't exist yet. They will take the shared QR crate, `ofw-qr`, by path from the
-wallet workspace.
+Those phone crates don't exist yet. They will take the shared QR crate, `ofw-qr`, and the keyslot
+crate, `ofw-keyslot`, by path from the wallet workspace.
 
 ## Flow
 
@@ -79,6 +79,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-ui` | It is the headless retained-mode core of the GUI toolkit, above `ofw-raster` and `ofw-font`. |
 | `ofw-qr` | It encodes and decodes UR codes with fountain parts, encodes QR codes and reads QR codes from grayscale camera frames. |
 | `ofw-mac` | It runs `ofw-ui` inside a native macOS AppKit window with CoreGraphics blitting, IME, menus and clipboard. |
+| `ofw-keyslot` | It implements format 1 keyrings, HPKE wraps, slot changes, cleanup and the monthly re-key timer. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
   so each byte string has one text. `encode_into` writes base64 into a caller's writer and passes
@@ -125,14 +126,18 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **macOS.** `ofw-mac` declares the Objective-C runtime and macOS frameworks by hand. It blits the
   `Canvas` through CoreGraphics, translates pointer and keyboard events, implements
   `NSTextInputClient` for IME, builds `NSMenu` menus and reaches `NSPasteboard`.
+- **Keyslot.** `ofw-keyslot` parses format 1 keyrings as hostile input, derives slot key pairs and
+  seals master keys through HPKE auth and auth-PSK wraps. It enforces enrollment round trips,
+  seven-step atomic writes, post-unlock cleanup and the 30-day re-key timer. Every secret sits in a
+  wiping buffer without unsafe code outside one test hook.
 
 `wallet/supply-chain/` records an audit, a trusted publisher or an exemption for each vendored
 crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-font.md) and
 [modules/ofw-ui.md](modules/ofw-ui.md) describe the font crate and the UI core.
-[modules/ofw-http.md](modules/ofw-http.md), [modules/ofw-qr.md](modules/ofw-qr.md) and
-[modules/ofw-secret.md](modules/ofw-secret.md) describe the HTTP client, the QR and UR crate and
-the secret buffer. [modules/ofw-mac.md](modules/ofw-mac.md)
-describes the macOS platform layer.
+[modules/ofw-http.md](modules/ofw-http.md), [modules/ofw-qr.md](modules/ofw-qr.md),
+[modules/ofw-secret.md](modules/ofw-secret.md) and [modules/ofw-keyslot.md](modules/ofw-keyslot.md)
+describe the HTTP client, the QR and UR crate, the secret buffer and the keyslot crate.
+[modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS platform layer.
 
 The wallet's fuzz targets live in a separate workspace in `wallet-tools/fuzz/`. That workspace
 keeps `libfuzzer-sys` in its own `Cargo.lock`, so fuzz dependencies never enter

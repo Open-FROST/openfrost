@@ -49,6 +49,12 @@ pub enum LockError {
         /// This is the missing field's key.
         field: &'static str,
     },
+    /// A package is replaced through `[replace]`, which builds other code under its name and
+    /// version, such as a workspace member. The wallet uses no `[replace]`.
+    Replaced {
+        /// This is the line of the `replace` key.
+        line: usize,
+    },
 }
 
 impl fmt::Display for LockError {
@@ -63,6 +69,12 @@ impl fmt::Display for LockError {
             }
             Self::MissingField { line, field } => {
                 write!(f, "the package at line {line} has no `{field}`")
+            }
+            Self::Replaced { line } => {
+                write!(
+                    f,
+                    "line {line} replaces a package, which the wallet doesn't allow"
+                )
             }
         }
     }
@@ -171,7 +183,8 @@ impl Draft {
             "name" => set(&mut self.name, "name", value, line),
             "version" => set(&mut self.version, "version", value, line),
             "source" => set(&mut self.source, "source", value, line),
-            "checksum" | "replace" => plain_string(value).map(drop).ok_or(bad),
+            "checksum" => plain_string(value).map(drop).ok_or(bad),
+            "replace" => Err(LockError::Replaced { line }),
             "dependencies" if value == "[" => {
                 self.open_array = Some(line);
                 Ok(())

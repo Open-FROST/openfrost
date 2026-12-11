@@ -5,7 +5,9 @@
 //! every crate in a lockfile that the list doesn't allow, and [`unused`] names every line of the
 //! list that matches no crate in the lockfile. Workspace members have no `source` in
 //! the lockfile and need no entry. Other path dependencies have no source either, so `check.sh`
-//! also checks that every crate with a path is a workspace member.
+//! also checks that every crate with a path is a workspace member or a patched copy of a published
+//! crate. A patched copy lives at `patches/<name>-<version>`, and its line names that folder as
+//! its source.
 //!
 //! [`packages`] reads only the subset of TOML that Cargo writes in a lockfile. A misread lockfile
 //! could hide a crate, so any other table, key or value is an error.
@@ -21,6 +23,9 @@ pub use lock::{packages, LockError, Package};
 
 /// This is the source `Cargo.lock` gives every crate from crates.io.
 const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
+
+/// This folder, relative to the wallet, holds the patched copies of published crates.
+const PATCHES: &str = "patches/";
 
 /// `check` checks a lockfile against an allowed list, and names every crate the list doesn't
 /// allow.
@@ -47,10 +52,12 @@ pub fn check(lock: &str, allowed: &str) -> Result<(), Vec<String>> {
 /// list's order.
 ///
 /// A stale entry would let its crate back in later without a change to the list, so the list
-/// should hold only crates the lockfile holds. A lockfile or a list that can't be read gives its
-/// reason in the error, like [`check`].
+/// should hold only crates the lockfile holds. A patch entry, `name version patches/name-version`,
+/// matches a crate of that name and version without a source. A lockfile or a list that can't be
+/// read gives its reason in the error, like [`check`].
 pub fn unused(lock: &str, allowed: &str) -> Result<Vec<String>, Vec<String>> {
-    let found: HashSet<String> = sourced_crates(lock)?.into_iter().collect();
+    let mut found: HashSet<String> = sourced_crates(lock)?.into_iter().collect();
+    found.extend(patch_entries(lock)?);
     let allowed = allowed_crates(allowed)?;
     Ok(allowed
         .into_iter()
@@ -69,6 +76,28 @@ fn sourced_crates(lock: &str) -> Result<Vec<String>, Vec<String>> {
             Some(entry(&package.name, &package.version, source))
         })
         .collect())
+}
+
+/// This gives the patch entry that each crate without a source would have, in the lockfile's
+/// order. A workspace member gets one too, because a lockfile can't tell a member from a patch.
+/// `check.sh` refuses a member whose name doesn't start with `ofw-`, so no member can keep a
+/// patch line in use.
+fn patch_entries(lock: &str) -> Result<Vec<String>, Vec<String>> {
+    let found = packages(lock)
+        .map_err(|error| vec![format!("Cargo.lock can't be read, because {error}")])?;
+    Ok(found
+        .iter()
+        .filter(|package| package.source.is_none())
+        .map(|package| {
+            let folder = patch_folder(&package.name, &package.version);
+            entry(&package.name, &package.version, &folder)
+        })
+        .collect())
+}
+
+/// This gives the folder that must hold the patched copy of a crate.
+fn patch_folder(name: &str, version: &str) -> String {
+    format!("{PATCHES}{name}-{version}")
 }
 
 /// This gives a crate's entry, in the form the list and the check's answer both use. The source
@@ -95,6 +124,15 @@ fn allowed_crates(list: &str) -> Result<Vec<String>, Vec<String>> {
             [] => {}
             [name, version] => {
                 allowed.push(entry(name, version, CRATES_IO));
+            }
+            [name, version, source]
+                if source.starts_with(PATCHES) && *source != patch_folder(name, version) =>
+            {
+                problems.push(format!(
+                    "allowed-crates.txt line {} must name its patch folder as {}",
+                    index + 1,
+                    patch_folder(name, version)
+                ));
             }
             [name, version, source] => {
                 allowed.push(entry(name, version, source));

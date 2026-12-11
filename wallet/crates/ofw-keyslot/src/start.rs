@@ -1,0 +1,82 @@
+//! This module inspects a store root before unlock and removes creation leftovers.
+
+use core::fmt;
+
+use crate::format::{FormatError, Keyring, Platform};
+use crate::keystore_calls::delete_alias_if_present;
+use crate::platform::{
+    parse_state_name, Env, IoError, KeyError, BIND_ALIAS_PREFIX, FACTOR_ALIAS_PREFIX,
+};
+
+/// This enum reports the store root state before any unlock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// No keyring file exists, and any creation leftovers have been removed.
+    Empty,
+    /// A parsed, unauthenticated keyring is ready to list slots for unlock.
+    Keyring(Keyring),
+}
+
+/// This enum names why [`start`] failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartError {
+    /// Root storage failed while cleaning `keyring.tmp`, reading `keyring` or erasing leftovers.
+    Io(IoError),
+    /// The phone hardware keystore failed while deleting creation leftovers.
+    Keystore(KeyError),
+    /// The existing `keyring` failed format validation.
+    Format(FormatError),
+}
+
+impl fmt::Display for StartError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StartError::Io(err) => err.fmt(f),
+            StartError::Keystore(err) => err.fmt(f),
+            StartError::Format(err) => err.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for StartError {}
+
+/// Inspects the root directory before unlock, removing only `keyring.tmp` when a keyring exists.
+///
+/// Callers must pass this build's own [`Platform`] in `platform`. When no `keyring` file exists,
+/// every state directory named `state-` and exactly 16 hex digits of either case and, on the
+/// phone, every alias under `openfrost.bind.` and `openfrost.ks.` are removed as creation
+/// leftovers. Other `state-*` entries are left alone.
+pub fn start(env: &mut Env<'_>, platform: Platform) -> Result<Start, StartError> {
+    env.root.delete_temp().map_err(StartError::Io)?;
+    let Some(bytes) = env.root.read_keyring().map_err(StartError::Io)? else {
+        clean_creation_leftovers(env, platform)?;
+        return Ok(Start::Empty);
+    };
+    let keyring = Keyring::parse(&bytes, platform).map_err(StartError::Format)?;
+    Ok(Start::Keyring(keyring))
+}
+
+fn clean_creation_leftovers(env: &mut Env<'_>, platform: Platform) -> Result<(), StartError> {
+    for name in env.root.states().map_err(StartError::Io)? {
+        if parse_state_name(&name).is_some() {
+            env.root.erase_state(&name).map_err(StartError::Io)?;
+        }
+    }
+    env.root.sync_root().map_err(StartError::Io)?;
+    if platform == Platform::Phone {
+        let aliases = env.keystore.aliases().map_err(StartError::Keystore)?;
+        let mut bind_aliases = Vec::new();
+        let mut factor_aliases = Vec::new();
+        for alias in aliases {
+            if alias.starts_with(BIND_ALIAS_PREFIX) {
+                bind_aliases.push(alias);
+            } else if alias.starts_with(FACTOR_ALIAS_PREFIX) {
+                factor_aliases.push(alias);
+            }
+        }
+        for alias in bind_aliases.into_iter().chain(factor_aliases) {
+            delete_alias_if_present(env.keystore, &alias).map_err(StartError::Keystore)?;
+        }
+    }
+    Ok(())
+}

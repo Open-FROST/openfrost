@@ -1,5 +1,6 @@
-//! These tests check that `packages` reads every form Cargo writes in a lockfile, and refuses
-//! every other form, because a misread lockfile could hide a crate.
+//! These tests check that `packages` reads every form Cargo writes in a lockfile, apart from a
+//! `replace` key, and refuses any other key or layout in a package, because a misread lockfile
+//! could hide a crate.
 
 #![forbid(unsafe_code)]
 
@@ -73,12 +74,22 @@ fn unused_patches_hold_no_packages() {
     let lock = format!(
         "version = 4\n\n[[patch.unused]]\nname = \"b\"\nversion = \"2.0.0\"\n\n\
          [[package]]\nname = \"c\"\nversion = \"3.0.0\"\nsource = \"{CRATES_IO}\"\n\
-         replace = \"c 3.0.1 ({CRATES_IO})\"\n"
+         checksum = \"00\"\n"
     );
     assert_eq!(
         packages(&lock),
         Ok(vec![package("c", "3.0.0", Some(CRATES_IO))])
     );
+}
+
+#[test]
+fn a_replaced_package_is_an_error() {
+    // A [replace] builds other code under a listed crate's name and version, a member's included.
+    let lock = lock_with(&format!(
+        "name = \"c\"\nversion = \"3.0.0\"\nsource = \"{CRATES_IO}\"\nreplace = \"c 3.0.0\""
+    ));
+    assert_eq!(packages(&lock), Err(LockError::Replaced { line: 7 }));
+    assert!(check(&lock, "c 3.0.0  # listed").is_err());
 }
 
 #[test]

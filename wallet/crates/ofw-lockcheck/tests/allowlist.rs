@@ -136,6 +136,40 @@ fn a_broken_lockfile_fails_the_check() {
 }
 
 #[test]
+fn a_patched_crate_is_named_by_its_patch_folder() {
+    // A path crate has no source in Cargo.lock, so a patched copy reads like a member there.
+    let lock = lock_with("name = \"hpke\"\nversion = \"0.13.0\"");
+    let line = "hpke 0.13.0 patches/hpke-0.13.0  # a manifest-only patch";
+    assert_eq!(check(&lock, line), Ok(()));
+    assert_eq!(unused(&lock, line), Ok(vec![]));
+}
+
+#[test]
+fn a_patch_line_without_its_crate_is_unused() {
+    let published = lock_with(&format!(
+        "name = \"hpke\"\nversion = \"0.13.0\"\nsource = \"{CRATES_IO}\""
+    ));
+    let line = "hpke 0.13.0 patches/hpke-0.13.0";
+    assert_eq!(unused(&published, line), Ok(vec![line.to_string()]));
+    assert_eq!(check(&published, line), named(&["hpke 0.13.0"]));
+    let other_version = lock_with("name = \"hpke\"\nversion = \"0.13.1\"");
+    assert_eq!(unused(&other_version, line), Ok(vec![line.to_string()]));
+}
+
+#[test]
+fn a_patch_line_must_name_the_crates_own_folder() {
+    let lock = lock_with("name = \"hpke\"\nversion = \"0.13.0\"");
+    let problem = "allowed-crates.txt line 1 must name its patch folder as patches/hpke-0.13.0";
+    for line in [
+        "hpke 0.13.0 patches/hpke",
+        "hpke 0.13.0 patches/../vendor/hpke",
+    ] {
+        assert_eq!(check(&lock, line), named(&[problem]));
+        assert_eq!(unused(&lock, line), Err(vec![problem.to_string()]));
+    }
+}
+
+#[test]
 fn a_line_for_a_crate_the_lockfile_lacks_is_unused() {
     // A stale line would let the crate back in later without a change to the list.
     let lock = read("tests/fixtures/lock-sha1.lock");

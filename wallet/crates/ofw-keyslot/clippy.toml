@@ -1,0 +1,15 @@
+# The default hasher seeds itself from the OS, outside the one entropy path that every keyslot
+# draw takes. The phone signer will link this crate, so its maps and sets stay in B-trees.
+[[disallowed-types]]
+path = "std::collections::HashMap"
+reason = "use BTreeMap, because the default hasher seeds itself from the OS"
+[[disallowed-types]]
+path = "std::collections::HashSet"
+reason = "use BTreeSet, because the default hasher seeds itself from the OS"
+# Both paths name one type. Clippy reports a use under the path of the last entry.
+[[disallowed-types]]
+path = "std::collections::hash_map::RandomState"
+reason = "the default hasher seeds itself from the OS"
+[[disallowed-types]]
+path = "std::hash::RandomState"
+reason = "the default hasher seeds itself from the OS"
