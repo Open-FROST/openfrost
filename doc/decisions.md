@@ -412,7 +412,7 @@ every signer's level. At keygen, the wallet warns when two or more signers are S
 user must confirm to continue. The docs recommend Strong phones, with at most one Standard phone in
 each wallet.
 
-## 32. The toolkit places every widget and routes input by publisher
+## 47. The toolkit places every widget and routes input by publisher
 
 The `ofw-ui` toolkit used to match a node to a widget by the widget's live id and its focus stops.
 A widget id that named another widget's node took that node's focus, keys, actions and place in a
@@ -443,7 +443,9 @@ published. A stop on any other node locks the window.
 A widget's place against an open modal follows the same records. Its region is that of the nodes
 it published. A widget without nodes takes the region of its anchor. A widget with nodes both
 inside and outside the modal routes pointer events but takes no keys. A widget is secure when it
-published a secure field or a sealed node, declares a stop on one, or has a sealed anchor.
+published a secure or sealed node, or has a sealed anchor. A widget that declares a stop on a
+secure or sealed node is also secure. A widget in the tree whose build never completed also counts
+as secure, so a caught build panic hides no secret.
 
 An id that retires without a key gets a toolkit key for it, so it follows the rule of keys. An id
 retired twice keeps one live id, and every earlier id resolves there.
@@ -452,11 +454,21 @@ The cancel of a discarded composition is the one input that passes a modal and t
 must not keep stale marked text. The cancel carries no text, so it hands its owner nothing to
 keep. Its effects still pass the clipboard guard.
 
+Every `Widget` implements `std::any::Any`. The toolkit identifies a widget instance by its address,
+concrete `TypeId` and raw id. `build_child`, `dispatch_child` and `paint_child` match child slots
+with all three fields, so an offset-zero field never matches its wrapper. Every widget-scoped
+`EventCx` effect and query takes `caller: &dyn Widget` and checks `EventCx::runs_for(caller)`. A
+container that calls a child's `event` directly never enters that child, so the child's effects and
+queries fail closed. `Table::handle_event` checks `runs_for(self)` on entry so direct calls leave
+table state and callbacks unchanged. `EventCx` and `PaintCx` unwind guards restore the entered stack
+and origin when a child panics.
+
 Widget ids stay. They name widgets for the id map, menu openers and the emitter chain of the
 clipboard guard. They never decide who owns a node. Two widgets whose ids resolve to one live id
-lock the window. That check walks the whole tree through `children()`, built or not, because a
-widget the build never reached still takes input and queues effects by its id. A menu opener names
-the widget that opened the menu, not a node. `App::deliver_to_opener` finds that widget among the
-build's records, so a context menu command reaches the widget that opened the menu, and no other.
-The threat model is an honest widget with a bug. A widget that answers its accessors differently
-within one frame stays out of scope.
+lock the window. That check walks the whole tree through `children()`, built or not, so a widget
+below a caught build panic still counts. The same whole-tree walk locks the window if any unplaced
+widget declares a focus stop on a published node. A menu opener names the widget that opened the
+menu rather than a published node. Event-time and queued menus drop when the opening widget never
+completed its build. `App::deliver_to_opener` finds that widget among the build's records, so a
+context menu command reaches the opening widget alone. The threat model is an honest widget with a
+bug. A widget that answers its accessors differently within one frame stays out of scope.

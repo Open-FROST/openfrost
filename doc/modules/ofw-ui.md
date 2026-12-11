@@ -46,9 +46,9 @@ and draw nothing.
 - `AppEffect` carries `Redraw`, `SetCursor`, `Clipboard`, `Announce` and `ShowMenu` instructions
   back to the platform shell, and `ShowMenu` records the opening widget's `NodeId`. That id names
   the widget, not a node. The app sets it to the widget that opened or queued the menu, whatever
-  opener a widget supplied. A menu a widget queues drops when the build never placed that widget.
-  `App::deliver_to_opener` sends the menu's commands to that widget alone, while it takes keys and
-  the window isn't locked. A refused command runs nothing and gives no effects.
+  opener a widget supplied. An event-time or queued menu drops when the build never completed the
+  opening widget. `App::deliver_to_opener` sends the menu's commands to that widget alone, while it
+  takes keys and the window isn't locked. A refused command runs nothing and gives no effects.
 - `redact.rs` gives `Event`, `Key`, `A11yAction`, `A11yValue`, `A11yEvent` and `AppEffect` debug
   forms that print `..` in place of typed, pasted, replacement and clipboard text. `Announcement`'s
   `Debug` prints `text_len` and `priority` instead of the spoken string. The debug forms of
@@ -74,10 +74,15 @@ and draw nothing.
   current cursor isn't `Default`, `App` emits `SetCursor(Default)`. `App` emits `SetCursor` only
   when the resolved cursor differs from the current cursor, so repeated moves never flicker. The
   one exception follows `App::republish`, as the Rendering section says.
+- Every widget-scoped `EventCx` effect and query takes `caller: &dyn Widget` and checks
+  `EventCx::runs_for(caller)`. `EventCx::runs_for` checks that `caller` matches the widget entered
+  now by address, concrete `TypeId` and raw id. A container that calls a child's `event` directly
+  never enters that child, so the child's effects and queries fail closed. `EventCx` uses a `Drop`
+  guard around every entry to restore the entered stack and origin when a child panics.
 
 ## Layout
 
-`widget.rs` and `event_cx.rs` define the `Widget` trait together with `LayoutCx` and `EventCx`.
+`widget.rs` and `event_cx.rs` define `Widget: Any` together with `LayoutCx` and `EventCx`.
 `event_cx_enter.rs` enters a widget for an event and hands an event from a container to a child.
 `pointer_capture.rs` records a pointer capture and moves pointer points into a widget's space.
 `layout.rs`, `flex.rs` and `flex_axis.rs` provide `Row` and `Column` containers with `gap`,
@@ -133,10 +138,10 @@ and draw nothing.
   `dispatch_child` hands a pointer event only to a child that routes the pointer, and any other
   event only to a child that takes keys. A secure field that forwards a key to its sealed child
   therefore hands it nothing. `dispatch_child` finds the child's slot in the list `children()` gave
-  when the toolkit entered the container, by the child's address and its id. It then checks the
-  raw id of the record the build placed in that slot. A widget at no slot gets nothing, so a hidden
-  twin on a listed child's id hears nothing. A container that changes its children during an
-  event, and then dispatches to a moved child, gets nothing for that event.
+  on entry, by address, concrete `TypeId` and raw id. It then checks the raw id of the record the
+  build placed in that slot. A widget at no slot gets nothing, so a hidden twin on a listed child's
+  id hears nothing. A container that changes its children during an event, and then dispatches to a
+  moved child, gets nothing for that event.
 - The widget that owns a modal publishes the modal node and handles `Escape` itself. The modal's
   ancestors stay in the accessibility tree without their actions. A widget that publishes a modal
   node places each of its children itself, with `build_child`. Leaving one to the toolkit locks
@@ -158,13 +163,14 @@ and draw nothing.
   painted tree, using navy and white on light surfaces or glacier and navy on the side rail.
   `PaintCx::is_focused` agrees with `EventCx::is_focused`: the focused node's keys must go to the
   widget painted now, or to a widget below it. `PaintCx::paint_child` finds the child's record by
-  its slot among `children()`, matching its address and its id as `build_child` does. It records the
+  its slot among `children()`, matching address, concrete `TypeId` and raw id. It records the
   child's rect as the ring only when the child's id names the focused node and the child's record
   owns that node. An ancestor whose id names a descendant's node never takes the ring. A widget
   whose id differs from its node gets the ring from the node's bounds. A container therefore paints
   each child through `paint_child`, because the ring and `is_focused` follow the records only along
   that path. A child painted directly paints as its container. The children it paints in turn find
-  no record, so they paint as if they held no focus.
+  no record, so they paint as if they held no focus. `PaintCx` uses a `Drop` guard around every
+  entry and origin shift so caught paint panics restore the painting stack and origin.
 
 ## Theme
 
@@ -219,7 +225,9 @@ node when the build ends. `access_reach.rs` plans the seal.
   the build stays a valid tree. That check reads the identifier map without changing it. A build is
   ambiguous too when two widgets in the widget tree have ids that resolve to one live id after the
   build. That check walks the whole tree through `children()`, built or not, so a widget below a
-  caught build panic counts too. Where no walk along the build's records reaches a widget, the
+  caught build panic counts too. The same whole-tree walk locks the window when an unplaced widget
+  declares a focus stop on a published node. Where no walk along the build's records reaches a
+  widget, the
   toolkit names it by its id: as a menu's opener and as the holder of a pointer capture. Two widgets
   on one id would make each of those ambiguous. A child a container hands to `build_child`,
   `dispatch_child` or `paint_child` is found by its slot in `children()` instead. Focus stops are
@@ -315,13 +323,13 @@ node when the build ends. `access_reach.rs` plans the seal.
   update when a `SecureTextField` held focus at the start or the end. It drops the write too when a
   widget on the emitter chain was secure before the event or is secure after it. Every dispatch path
   tags an effect with the raw ids of the widgets from the root to the emitter. A widget is secure in
-  a publish when it published a secure or sealed node, declares a focus stop that is one, or was
-  placed under one. Each publish records each secure widget's raw id and live id, so no id hides an
-  emitter, not even one retired during the same update. A locked publish counts every widget as
-  secure. A write a widget queues on itself, through `take_effects`, drops when the build just
-  published never placed that widget. A container that catches a child's build panic leaves the
-  widgets below the panic unbuilt, so no secure check saw them. The id check still walks them, as
-  **Lock** describes.
+  a publish when it published a secure or sealed node or was placed under a secure or sealed node. A
+  widget in the tree also counts as secure with a stop on a secure or sealed node, or an incomplete
+  build. Each publish records every secure widget's raw id and live id, so even an id retired in
+  that update stays blocked. A locked publish counts every widget as secure. A write a widget queues
+  on itself, through `take_effects`, drops when the build just published never completed that
+  widget. A plain widget that leaves the tree during an event, such as a copy-and-close button,
+  still writes to the clipboard.
 - **Placement.** The toolkit builds the nodes of every widget in the tree once, through that
   widget's own scope. A widget publishes only its own nodes, so the builder knows the publisher of
   every node. A container places a child with `A11yBuilder::build_child`, which builds the child's
@@ -337,16 +345,19 @@ node when the build ends. `access_reach.rs` plans the seal.
   secure when they are, so the miss fails safe. Placing a widget that isn't in `children()`, or
   placing one child twice, locks it too. So does a widget that publishes a modal node and leaves a
   child to the toolkit. `build_child` uses the reference it gets only to pick a slot of
-  `children()`, by its address and its id together. Zero-sized siblings share an address, and so do
-  a wrapper and its first field. The toolkit then builds the widget that `children()` lists in that
-  slot, never the reference. A wrapper's field passed by mistake in the wrapper's place therefore
-  builds the wrapper. A reference that matches no unplaced slot locks the window.
+  `children()`, by address, concrete `TypeId` and raw id. Zero-sized siblings share an address, and
+  a wrapper shares an address with its first field. The toolkit builds the widget that `children()`
+  lists in that slot, never the reference. Passing a wrapper's first field in the wrapper's place
+  matches no slot and locks the window. Any reference that matches no unplaced slot locks the
+  window.
 - **Records.** Each build keeps a record of each widget it placed, in `access_record.rs`. A record
   holds the widget's raw id, its parent's record, its children's records in the order of
   `children()`, and the live ids of the nodes the widget published itself. The first of those the
   seal left is its first published node. The record also holds the widget's anchor, the node open
-  where the widget was placed, and its focus stops as live ids of the build. `App` keeps the records
-  beside the secure set, with the snapshot. A locked snapshot keeps its build's records too.
+  where the widget was placed, and its focus stops as live ids of the build. Each record also tracks
+  whether the widget and all its unplaced children completed their build without unwinding. `App`
+  keeps the records beside the secure set, with the snapshot. A locked snapshot keeps its build's
+  records too.
 - **Secure publishers.** `A11yBuilder` tracks the widget it builds now. It records that widget as
   the publisher of each node it adds. Only the builder sets a node's id, parent and children.
   `finish` puts back the id and parent `add_leaf` assigned and rebuilds each node's children, so no
@@ -384,8 +395,8 @@ node when the build ends. `access_reach.rs` plans the seal.
 
 ## Rendering
 
-`render.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`) and
-`PaintCx`. `app.rs`, `app_capture.rs`, `app_publish.rs`, `app_state.rs`, `app_a11y.rs`,
+`fonts.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`), and
+`render.rs` holds `PaintCx`. `app.rs`, `app_capture.rs`, `app_publish.rs`, `app_state.rs`, `app_a11y.rs`,
 `app_a11y_gate.rs`, `app_queues.rs`, `app_reach.rs`, `app_route.rs`, `app_seal.rs`, `app_secure.rs`,
 `app_dispatch.rs`, `app_keyboard.rs`, `app_menu.rs` and `viewport.rs` implement `App`. `app_menu.rs`
 sends a context menu's commands to the widget that opened the menu. `app_seal.rs` applies the seal
@@ -492,7 +503,9 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   `Handled::No` when the scroll offset stays unchanged, so an enclosing scroller receives the event.
   While a status message or empty-table message hides the body rows, body keys, body clicks,
   right-clicks, body scroll and row accessibility actions do nothing and return `Handled::No` or
-  `Unsupported`, while header sorting and resizing stay active.
+  `Unsupported`, while header sorting and resizing stay active. `Table::handle_event` returns
+  `Handled::No` when `EventCx::runs_for(self)` is false, so direct event calls leave selection and
+  callbacks untouched.
 - **Accessibility.** `Table::build_a11y` sanitizes the table name and publishes logical counts,
   table and header sort directions, `Cell` header links, `SetInfo`, `active_descendant` and durable
   row ids. A model with duplicate keys breaks the `row_key` contract. The table then publishes one
@@ -534,11 +547,23 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   caught build panic left unbuilt drops, and that the same widget's write and menu pass once the
   build reaches it. An unbuilt widget on a built sibling's id locks the window, and its write and
   its menu drop.
-- `tests/distinct_ids.rs` checks that a wrapper and its first field on one id lock the window
-  when a container places the field in the wrapper's slot, and that the wrapper hears no key. The
-  cancel of a composition under that lock reaches the field, not the wrapper. A closed wrapper
-  whose hidden field a container places builds itself, its field publishes nothing, and neither
-  hears a key.
+- `tests/unbuilt_secure.rs` checks that an unbuilt widget below a caught build panic locks the
+  window when its focus stop names a published secure field. It checks that a widget turning secure
+  before a caught sibling panic drops event-time clipboard writes and context menus. A widget that
+  panics before `add_leaf` drops queued clipboard writes and takes no keys. A plain copy-and-close
+  button that removes itself on click still writes to the clipboard.
+- `tests/caller_effects.rs` checks that direct `Widget::event` calls fail closed without
+  `EventCx::dispatch_child`. A direct call to a secure child drops clipboard writes, announcements
+  and accessibility events. A direct call behind a modal drops menus, focus requests, pointer
+  captures, cursors, focus checks and grandchild dispatches. Direct calls to an offset-zero inner
+  widget sharing its wrapper's id also drop effects. Direct calls to `Table` leave selection and
+  callbacks untouched.
+- `tests/distinct_ids.rs` checks that a wrapper and its first field on one id lock the window. The
+  wrapper hears no key while that lock holds. The cancel of a composition under that lock reaches
+  the field rather than the wrapper. Placing a closed wrapper's hidden field locks the window
+  without building the field. Dispatching or painting a closed wrapper's hidden offset-zero field
+  drops every event, effect and focus check. A caught panic in `dispatch_child` or `paint_child`
+  restores the context's entered stack and origin.
 - `tests/linear_actions.rs` checks that a `Row` or `Column` with a node of its own never hands an
   action on that node to a child.
 - `tests/layout.rs` and `tests/layout_more.rs` cover `Row` and `Column` flex weights, padding,
@@ -584,7 +609,9 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   Widgets on two keys don't. Unit tests in `viewport.rs`, `access_id_tests.rs`,
   `access_id_keyless_tests.rs`, `access_reach_tests.rs`, `access_record_tests.rs` and
   `app_reach_tests.rs` cover viewport clamping, the key-centric id map, ids without a key, how often
-  the seal indexes a build, the records a build keeps and the reach of each widget. A widget without
+  the seal indexes a build, the records a build keeps and the reach of each widget. Unit tests in
+  `access_builder_place.rs` check that child identity distinguishes an offset-zero wrapper from its
+  first field. A widget without
   nodes takes the region of its anchor, and one placed under a sealed node is secure. A container
   that answers its child's id still misses the child's nodes through `node_mut`.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
