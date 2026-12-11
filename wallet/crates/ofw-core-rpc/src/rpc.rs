@@ -25,7 +25,7 @@ pub struct RpcLimits {
 }
 
 impl RpcLimits {
-    /// Default limits cap headers at 16 KiB, bodies at 10 MiB, 131,072 values, and depth 32.
+    /// Default limits cap headers at 16 KiB, bodies at 10 MiB, 262,144 values, and depth 32.
     pub const DEFAULT: Self = Self {
         http: ofw_http::Limits {
             max_header_bytes: 16 * 1024,
@@ -33,7 +33,7 @@ impl RpcLimits {
         },
         json: ofw_json::Limits {
             max_bytes: 10 * 1024 * 1024,
-            max_values: 131_072,
+            max_values: 262_144,
             max_depth: 32,
         },
     };

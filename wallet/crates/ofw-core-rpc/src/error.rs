@@ -89,6 +89,17 @@ pub enum CoreRpcError {
     },
     /// Bitcoin Core pruned the requested block data.
     BlockPruned,
+    /// Bitcoin Core imported at least one descriptor at `"now"`, and another entry failed.
+    ///
+    /// Callers must check which descriptors exist in Bitcoin Core before retrying the import.
+    PartialImport {
+        /// This is the count of descriptors that Bitcoin Core accepted before returning.
+        imported: usize,
+        /// This is the zero-based index of the first descriptor entry that failed.
+        failed_index: usize,
+        /// This is the underlying RPC or response error for the failed entry.
+        cause: Box<CoreRpcError>,
+    },
     /// Bitcoin Core imported descriptors at `"now"`, then `rescanblockchain` failed.
     ///
     /// Callers can retry the scan through [`crate::CoreRpcClient::rescan_blockchain`] without
@@ -169,6 +180,15 @@ impl fmt::Display for CoreRpcError {
             Self::WrongNetwork { expected, actual } => {
                 write!(f, "Bitcoin Core runs {actual} instead of {expected}")
             }
+            _ => self.fmt_rescan_error(f),
+        }
+    }
+}
+
+impl CoreRpcError {
+    /// This formats pruning and descriptor-import error variants.
+    fn fmt_rescan_error(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
             Self::PrunedBelowBirthday {
                 birthday_height,
                 prune_height,
@@ -176,11 +196,19 @@ impl fmt::Display for CoreRpcError {
                 f,
                 "Bitcoin Core pruned blocks up to {prune_height}, past birthday {birthday_height}"
             ),
+            Self::PartialImport {
+                imported,
+                failed_index,
+                ..
+            } => write!(
+                f,
+                "Bitcoin Core imported {imported} descriptors before entry {failed_index} failed"
+            ),
             Self::RescanFailedAfterImport { start_height, .. } => write!(
                 f,
                 "Bitcoin Core imported descriptors, but rescanning from {start_height} failed"
             ),
-            _ => unreachable!("static_message covers every other variant"),
+            _ => unreachable!("Display handles every other variant"),
         }
     }
 }
@@ -202,7 +230,9 @@ impl std::error::Error for CoreRpcError {
         match self {
             Self::Http(error) => Some(error),
             Self::Json(error) => Some(error),
-            Self::RescanFailedAfterImport { cause, .. } => Some(cause.as_ref()),
+            Self::PartialImport { cause, .. } | Self::RescanFailedAfterImport { cause, .. } => {
+                Some(cause.as_ref())
+            }
             _ => None,
         }
     }

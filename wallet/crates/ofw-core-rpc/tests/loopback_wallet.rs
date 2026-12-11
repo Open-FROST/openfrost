@@ -120,6 +120,7 @@ fn pruned_node_clamp_imports_with_now_and_rescans_exact_prune_height() {
         .expect("clamp succeeds");
     let expected_scan = ScanStart {
         start_height: 850_000,
+        stop_height: 870_000,
         clamped_from: Some(800_000),
     };
     assert_eq!(scan, expected_scan);

@@ -90,11 +90,13 @@ pub enum PrunePolicy {
     ClampToPruned,
 }
 
-/// This reports the exact block height where Bitcoin Core started a rescan.
+/// This reports the exact block heights where Bitcoin Core started and stopped a rescan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScanStart {
     /// This is the block height passed to `rescanblockchain`.
     pub start_height: u64,
+    /// This is the final block height scanned by `rescanblockchain`, at least `chain.blocks`.
+    pub stop_height: u64,
     /// This holds the requested birthday height when a pruned node forced clamping.
     pub clamped_from: Option<u64>,
 }

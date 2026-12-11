@@ -172,3 +172,91 @@ fn post_import_rescan_failure_maps_code_minus4_and_recovers() {
     assert!(matches!(*cause, CoreRpcError::BlockPruned));
     assert_eq!(cli.rescan_blockchain("w", 850_000).unwrap(), 870_000);
 }
+
+#[test]
+fn aborted_rescan_stopping_below_chain_tip_returns_rescan_failed_after_import() {
+    let ok_import = http_reply(
+        "200 OK",
+        r#"{"result":[{"success":true}],"error":null,"id":1}"#,
+    );
+    let short_rescan = http_reply(
+        "200 OK",
+        r#"{"result":{"start_height":850000,"stop_height":860000},"error":null,"id":2}"#,
+    );
+    let (mut cli, _) = static_client(vec![ok_import, short_rescan], RpcLimits::DEFAULT);
+    let descs = [sample_desc()];
+    let chain = signet_chain(870_000, 850_000);
+    let err = cli
+        .import_descriptors_and_rescan("w", &descs, 800_000, PrunePolicy::ClampToPruned, &chain)
+        .expect_err("aborted rescan below chain.blocks must fail");
+    let CoreRpcError::RescanFailedAfterImport {
+        start_height,
+        cause,
+    } = err
+    else {
+        panic!("expected RescanFailedAfterImport, got {err:?}");
+    };
+    assert_eq!(start_height, 850_000);
+    assert!(matches!(*cause, CoreRpcError::InvalidResponse));
+}
+
+#[test]
+fn rescan_reaching_or_exceeding_tip_succeeds_even_during_ibd() {
+    let ok_import = http_reply(
+        "200 OK",
+        r#"{"result":[{"success":true}],"error":null,"id":1}"#,
+    );
+    let advanced_rescan = http_reply(
+        "200 OK",
+        r#"{"result":{"start_height":850000,"stop_height":870002},"error":null,"id":2}"#,
+    );
+    let (mut cli, _) = static_client(vec![ok_import, advanced_rescan], RpcLimits::DEFAULT);
+    let descs = [sample_desc()];
+    let mut chain = signet_chain(870_000, 850_000);
+    chain.initial_block_download = true;
+    let scan = cli
+        .import_descriptors_and_rescan("w", &descs, 800_000, PrunePolicy::ClampToPruned, &chain)
+        .expect("rescan past tip during regtest/IBD succeeds");
+    assert_eq!(scan.start_height, 850_000);
+    assert_eq!(scan.stop_height, 870_002);
+    assert_eq!(scan.clamped_from, Some(800_000));
+}
+
+#[test]
+fn partial_import_failure_surfaces_partial_import() {
+    let partial = http_reply(
+        "200 OK",
+        r#"{"result":[{"success":true},{"success":false,"error":{"code":-5,"message":"bad desc"}}],"error":null,"id":1}"#,
+    );
+    let (mut cli, _) = static_client(vec![partial], RpcLimits::DEFAULT);
+    let descs = [sample_desc(), sample_desc()];
+    let chain = signet_chain(870_000, 850_000);
+    let err = cli
+        .import_descriptors_and_rescan("w", &descs, 850_000, PrunePolicy::StrictBirthday, &chain)
+        .expect_err("partial import surfaces distinctly");
+    let CoreRpcError::PartialImport {
+        imported,
+        failed_index,
+        cause,
+    } = err
+    else {
+        panic!("expected PartialImport, got {err:?}");
+    };
+    assert_eq!((imported, failed_index), (1, 1));
+    assert!(matches!(*cause, CoreRpcError::Rpc { code: -5, .. }));
+}
+
+#[test]
+fn total_import_failure_returns_plain_rpc_error() {
+    let fail = http_reply(
+        "200 OK",
+        r#"{"result":[{"success":false,"error":{"code":-5,"message":"bad desc"}}],"error":null,"id":1}"#,
+    );
+    let (mut cli, _) = static_client(vec![fail], RpcLimits::DEFAULT);
+    let descs = [sample_desc()];
+    let chain = signet_chain(870_000, 850_000);
+    let err = cli
+        .import_descriptors_and_rescan("w", &descs, 850_000, PrunePolicy::StrictBirthday, &chain)
+        .expect_err("total failure returns plain Rpc error");
+    assert!(matches!(err, CoreRpcError::Rpc { code: -5, .. }));
+}

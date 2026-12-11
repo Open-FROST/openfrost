@@ -30,9 +30,9 @@ impl<C: Connector> CoreRpcClient<C> {
     ///
     /// Empty descriptor lists, invalid ranges, invalid wallet names, or start heights above
     /// `chain.blocks` return [`CoreRpcError::InvalidTarget`]. Pruned nodes past `birthday_height`
-    /// return [`CoreRpcError::PrunedBelowBirthday`] under [`PrunePolicy::StrictBirthday`]. If
-    /// `importdescriptors` succeeds and `rescanblockchain` fails, this returns
-    /// [`CoreRpcError::RescanFailedAfterImport`].
+    /// return [`CoreRpcError::PrunedBelowBirthday`] under [`PrunePolicy::StrictBirthday`]. Partial
+    /// descriptor imports return [`CoreRpcError::PartialImport`]. If `rescanblockchain` fails or
+    /// stops below `chain.blocks`, this returns [`CoreRpcError::RescanFailedAfterImport`].
     pub fn import_descriptors_and_rescan(
         &mut self,
         wallet: &str,
@@ -45,7 +45,7 @@ impl<C: Connector> CoreRpcClient<C> {
         if descs.is_empty() {
             return Err(CoreRpcError::InvalidTarget);
         }
-        let scan_start = compute_scan_start(birthday_height, policy, chain)?;
+        let planned = compute_scan_start(birthday_height, policy, chain)?;
         let encoded: Vec<Value> = descs
             .iter()
             .map(encode_import_now)
@@ -54,13 +54,12 @@ impl<C: Connector> CoreRpcClient<C> {
         let params = vec![Value::Array(encoded)];
         let reply = self.call(&wallet_path, "importdescriptors", params, limits)?;
         check_import_success(&parse_import_results(&reply, descs.len())?)?;
-        let start = scan_start.start_height;
-        self.rescan_from_height(&wallet_path, start)
-            .map_err(|cause| CoreRpcError::RescanFailedAfterImport {
-                start_height: start,
-                cause: Box::new(cause),
-            })?;
-        Ok(scan_start)
+        let stop_height = self.rescan_to_tip(&wallet_path, planned.start_height, chain.blocks)?;
+        Ok(ScanStart {
+            start_height: planned.start_height,
+            stop_height,
+            clamped_from: planned.clamped_from,
+        })
     }
 
     /// `rescan_blockchain` rescans `wallet` from `start_height` and returns the stop height.
@@ -225,6 +224,28 @@ impl<C: Connector> CoreRpcClient<C> {
             return Err(CoreRpcError::InvalidResponse);
         };
         Txid::from_hex(&txid_hex)
+    }
+
+    /// This runs `rescanblockchain` from `start` and enforces `stop_height >= min_stop`.
+    fn rescan_to_tip(
+        &mut self,
+        wallet_path: &str,
+        start: u64,
+        min_stop: u64,
+    ) -> Result<u64, CoreRpcError> {
+        let stop = self
+            .rescan_from_height(wallet_path, start)
+            .map_err(|cause| CoreRpcError::RescanFailedAfterImport {
+                start_height: start,
+                cause: Box::new(cause),
+            })?;
+        if stop < min_stop {
+            return Err(CoreRpcError::RescanFailedAfterImport {
+                start_height: start,
+                cause: Box::new(CoreRpcError::InvalidResponse),
+            });
+        }
+        Ok(stop)
     }
 
     /// This runs `rescanblockchain` from an exact block height and returns the stop height.

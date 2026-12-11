@@ -60,9 +60,10 @@ impl RpcAuth {
     /// `read_cookie_file` reads a Bitcoin Core `.cookie` file into a fixed-capacity [`Secret`].
     ///
     /// The reader inspects symlink metadata first and opens with `O_NOFOLLOW | O_NONBLOCK` on
-    /// macOS and Linux. Symlinks, FIFOs, and device nodes therefore fail without blocking `open`.
-    /// It repeats the metadata check on the open file descriptor. The raw cookie buffer wipes
-    /// before `read_cookie_file` returns on both success and failure.
+    /// macOS and supported Linux architectures. Symlinks, FIFOs, and device nodes at the final
+    /// path component therefore fail without blocking `open`. Callers must trust parent
+    /// directories. It repeats the metadata check on the open file descriptor. The raw cookie
+    /// buffer wipes before `read_cookie_file` returns on both success and failure.
     ///
     /// # Errors
     ///
