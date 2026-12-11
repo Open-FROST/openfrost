@@ -1,6 +1,9 @@
 //! This module connects [`EffectHost`] to the main-thread `AppState`, view, menu and pasteboard.
 
-use ofw_ui::{App, AppEffect, Cursor, Event, Handled, NodeId, Point};
+use ofw_ui::{
+    A11yAction, A11yResult, A11yValue, Announcement, App, AppEffect, Cursor, Event, Handled,
+    NodeId, Point,
+};
 
 use crate::app::{active_handles, active_menu_handles, dispatch_event, with_state, with_state_mut};
 use crate::effects::{
@@ -38,6 +41,8 @@ impl RecoveryHost for MacRecoveryHost {
             s.secure_input
                 .set_secure_focus(is_secure_focus(&s.app.a11y_snapshot()));
         });
+        reconcile_secure_input();
+        crate::a11y::sync_live_state();
     }
 
     fn with_secure_state(&mut self, f: &mut dyn FnMut(&mut SecureInputState)) {
@@ -87,6 +92,32 @@ pub(crate) fn finish_host_step(step: Option<HostStep>) -> Handled {
     apply_effect_batch(batch);
     reconcile_secure_input();
     handled
+}
+
+/// `perform_a11y_action` dispatches one accessibility action to `App` and syncs the bridge.
+pub(crate) fn perform_a11y_action(
+    id: NodeId,
+    action: A11yAction,
+    value: Option<A11yValue>,
+) -> A11yResult {
+    let outcome = with_state_mut(|state| {
+        if !state.window_open || state.app.is_locked() {
+            return None;
+        }
+        let sec_before = is_secure_focus(&state.app.a11y_snapshot());
+        let (result, mut effects) = state.app.perform_a11y(id, action, value);
+        let discard = state.sync_focus_state(&mut effects);
+        let sec_after = is_secure_focus(&state.app.a11y_snapshot());
+        let batch = EffectBatch::new(sec_before || sec_after, effects);
+        Some((result, (Handled::No, batch, discard)))
+    })
+    .flatten();
+    let Some((result, step)) = outcome else {
+        return A11yResult::Unsupported;
+    };
+    let _ = finish_host_step(Some(step));
+    crate::a11y::sync_live_state();
+    result
 }
 
 /// `deliver_to_node` sends `ev` directly to `id` through `App::deliver_to` and applies effects.
@@ -187,5 +218,9 @@ impl EffectHost for MacEffectHost {
             // SAFETY: `active_handles` returns the live `OFWView` owned by `STATE`.
             unsafe { view::request_redraw(view_ptr) };
         }
+    }
+
+    fn announce(&mut self, announcement: &Announcement) {
+        crate::a11y::post_announcement(announcement);
     }
 }

@@ -2,5 +2,9 @@
 
 #![allow(dead_code)]
 
+#[cfg(target_os = "macos")]
+pub mod a11y_objc;
+#[cfg(target_os = "macos")]
+pub mod a11y_widgets;
 pub mod host;
 pub mod probe;

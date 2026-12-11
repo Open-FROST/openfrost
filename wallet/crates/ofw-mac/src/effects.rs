@@ -1,6 +1,8 @@
 //! This module runs platform-independent [`AppEffect`] routing and secure clipboard filtering.
 
-use ofw_ui::{A11ySnapshot, AppEffect, Cursor, Event, Mods, MouseButton, NodeId, Point};
+use ofw_ui::{
+    A11ySnapshot, Announcement, AppEffect, Cursor, Event, Mods, MouseButton, NodeId, Point,
+};
 
 use crate::menu::{has_popup_items, translate_menu_spec, MacMenuItem};
 
@@ -54,6 +56,8 @@ pub trait EffectHost {
     fn dispatch_event(&mut self, ev: Event);
     /// `request_redraw` marks the native view dirty for the next frame.
     fn request_redraw(&mut self);
+    /// `announce` delivers a spoken announcement to the platform accessibility bridge.
+    fn announce(&mut self, _announcement: &Announcement) {}
 }
 
 /// `EffectBatch` pairs [`AppEffect`]s with the clipboard security recorded when [`ofw_ui::App`]
@@ -101,7 +105,7 @@ pub fn run_effect_batch(host: &mut impl EffectHost, batch: EffectBatch) {
             AppEffect::ShowMenu { opener, spec, at } => {
                 show_context_menu(host, opener, &spec, at);
             }
-            AppEffect::Announce(_) => {}
+            AppEffect::Announce(announcement) => host.announce(&announcement),
         }
     }
     if needs_redraw {

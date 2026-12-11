@@ -125,6 +125,7 @@ fn view_class() -> Class {
         unsafe {
             view_input::register_pointer_methods(cls);
             text_input_mac::register_text_input(cls);
+            crate::a11y::register_canvas_methods(cls);
             objc_registerClassPair(cls);
         }
         cls as usize
