@@ -1,0 +1,211 @@
+//! This module handles keyboard and IME input for [`TextField`].
+
+use super::TextField;
+use crate::event::{Event, Handled, Key, Mods, MouseButton};
+use crate::widget::EventCx;
+
+impl TextField {
+    pub(super) fn handle_event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        if !cx.runs_for(self) {
+            return Handled::No;
+        }
+        if self.dragging && !cx.has_pointer_capture(self, self.id) {
+            self.dragging = false;
+        }
+        match ev {
+            Event::MouseMove { at, .. } => self.on_mouse_move(cx, *at),
+            Event::MouseDown {
+                at,
+                button: MouseButton::Left,
+                mods,
+                clicks,
+            } => self.on_mouse_down(cx, *at, *mods, *clicks),
+            Event::MouseUp {
+                button: MouseButton::Left,
+                ..
+            } => self.on_mouse_up(cx),
+            Event::Key {
+                key,
+                mods,
+                down: true,
+            } => self.on_key_down(cx, *key, *mods),
+            Event::Text(text) | Event::Paste(text) => self.on_text_input(cx, text),
+            Event::ImePreedit { text, caret } => self.on_ime_preedit(cx, text, *caret),
+            Event::ImeCommit(text) => self.on_ime_commit(cx, text),
+            Event::ImeReplace { range, text } => self.on_ime_replace(cx, *range, text),
+            Event::FocusWindow(false) => self.on_window_blur(cx),
+            _ => Handled::No,
+        }
+    }
+
+    fn on_key_down(&mut self, cx: &mut EventCx, key: Key, mods: Mods) -> Handled {
+        if self.disabled || !cx.is_focused(self, self.id) {
+            return Handled::No;
+        }
+        let primary = (mods.cmd || mods.ctrl) && !mods.alt;
+        match key {
+            Key::Char('a') if primary && !mods.shift => self.select_all(cx),
+            Key::Char('c') if primary && !mods.shift => self.copy_selection(cx),
+            Key::Char('x') if primary && !mods.shift => self.cut_selection(cx),
+            Key::Char(_) | Key::Space => Handled::No,
+            Key::Left => self.move_left(cx, mods),
+            Key::Right => self.move_right(cx, mods),
+            Key::Home => self.move_to(cx, 0, mods.shift),
+            Key::End => self.move_to(cx, self.buf.scalar_len(), mods.shift),
+            Key::Backspace => self.on_backspace(cx),
+            Key::Delete => self.on_delete(cx),
+            _ => Handled::No,
+        }
+    }
+
+    fn select_all(&mut self, cx: &mut EventCx) -> Handled {
+        self.buf.set_selection(0, self.buf.scalar_len());
+        self.refresh_scroll(cx);
+        cx.request_redraw(self);
+        Handled::Yes
+    }
+
+    fn copy_selection(&mut self, cx: &mut EventCx) -> Handled {
+        let selected = self.buf.selected_raw();
+        if !selected.is_empty() {
+            cx.set_clipboard(self, selected.to_string());
+        }
+        Handled::Yes
+    }
+
+    fn cut_selection(&mut self, cx: &mut EventCx) -> Handled {
+        if self.read_only {
+            return Handled::Yes;
+        }
+        let selected = self.buf.selected_raw().to_string();
+        if !selected.is_empty() {
+            cx.set_clipboard(self, selected);
+            if self.buf.delete_backward() {
+                self.notify_change();
+            }
+            self.refresh_scroll(cx);
+            cx.request_redraw(self);
+        }
+        Handled::Yes
+    }
+
+    fn move_left(&mut self, cx: &mut EventCx, mods: Mods) -> Handled {
+        let next = if mods.cmd {
+            0
+        } else if mods.alt {
+            self.buf.prev_word()
+        } else {
+            let (start, end) = self.buf.committed_selection();
+            if !mods.shift && start < end {
+                start
+            } else {
+                self.buf.caret.saturating_sub(1)
+            }
+        };
+        self.move_to(cx, next, mods.shift)
+    }
+
+    fn move_right(&mut self, cx: &mut EventCx, mods: Mods) -> Handled {
+        let len = self.buf.scalar_len();
+        let next = if mods.cmd {
+            len
+        } else if mods.alt {
+            self.buf.next_word()
+        } else {
+            let (start, end) = self.buf.committed_selection();
+            if !mods.shift && start < end {
+                end
+            } else {
+                (self.buf.caret + 1).min(len)
+            }
+        };
+        self.move_to(cx, next, mods.shift)
+    }
+
+    fn move_to(&mut self, cx: &mut EventCx, pos: usize, extend: bool) -> Handled {
+        self.buf.set_caret(pos, extend);
+        self.refresh_scroll(cx);
+        cx.request_redraw(self);
+        Handled::Yes
+    }
+
+    fn on_backspace(&mut self, cx: &mut EventCx) -> Handled {
+        if self.read_only {
+            return Handled::Yes;
+        }
+        if self.buf.delete_backward() {
+            self.notify_change();
+        }
+        self.refresh_scroll(cx);
+        cx.request_redraw(self);
+        Handled::Yes
+    }
+
+    fn on_delete(&mut self, cx: &mut EventCx) -> Handled {
+        if self.read_only {
+            return Handled::Yes;
+        }
+        if self.buf.delete_forward() {
+            self.notify_change();
+        }
+        self.refresh_scroll(cx);
+        cx.request_redraw(self);
+        Handled::Yes
+    }
+
+    fn on_text_input(&mut self, cx: &mut EventCx, text: &str) -> Handled {
+        if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
+            return Handled::No;
+        }
+        if self.buf.insert_at_selection(text) {
+            self.notify_change();
+        }
+        self.refresh_scroll(cx);
+        cx.request_redraw(self);
+        Handled::Yes
+    }
+
+    fn on_ime_preedit(&mut self, cx: &mut EventCx, text: &str, caret: usize) -> Handled {
+        // An empty preedit cancels active composition even when disabled or read-only.
+        if text.is_empty() {
+            if self.buf.preedit.take().is_some() {
+                self.refresh_scroll(cx);
+                cx.request_redraw(self);
+                return Handled::Yes;
+            }
+            return Handled::No;
+        }
+        if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
+            return Handled::No;
+        }
+        self.buf.update_preedit(text, caret);
+        self.refresh_scroll(cx);
+        cx.request_redraw(self);
+        Handled::Yes
+    }
+
+    fn on_ime_commit(&mut self, cx: &mut EventCx, text: &str) -> Handled {
+        if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
+            return Handled::No;
+        }
+        if self.buf.commit_preedit(text) {
+            self.notify_change();
+        }
+        self.refresh_scroll(cx);
+        cx.request_redraw(self);
+        Handled::Yes
+    }
+
+    fn on_ime_replace(&mut self, cx: &mut EventCx, range: (usize, usize), text: &str) -> Handled {
+        if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
+            return Handled::No;
+        }
+        self.buf.preedit = None;
+        if self.buf.replace_range(range, text) {
+            self.notify_change();
+        }
+        self.refresh_scroll(cx);
+        cx.request_redraw(self);
+        Handled::Yes
+    }
+}

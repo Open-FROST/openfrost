@@ -77,4 +77,4 @@ pub use theme::{
     MIN_TEXT_CONTRAST, MIN_UI_CONTRAST,
 };
 pub use widget::{EventCx, LayoutCx, Widget};
-pub use widgets::{Button, Label};
+pub use widgets::{Button, Label, TextField};
