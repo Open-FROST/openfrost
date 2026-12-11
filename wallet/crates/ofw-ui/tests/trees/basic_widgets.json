@@ -1,0 +1,166 @@
+{
+  "revision": 6,
+  "root": 7,
+  "focus": 6,
+  "active_descendant": null,
+  "nodes": [
+    {
+      "id": 7,
+      "parent": null,
+      "children": [1],
+      "role": "Window",
+      "name": "Wallet",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "w": 300,
+        "h": 220
+      }
+    },
+    {
+      "id": 1,
+      "parent": 7,
+      "children": [2, 4, 5, 6],
+      "role": "Main",
+      "name": "Unlock wallet",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "w": 244,
+        "h": 183.458984375
+      }
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "children": [],
+      "role": "Text",
+      "name": "",
+      "value": {
+        "kind": "text",
+        "text": "Wallet unlock"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 12,
+        "y": 12,
+        "w": 84.56982421875,
+        "h": 15.7294921875
+      }
+    },
+    {
+      "id": 4,
+      "parent": 1,
+      "children": [],
+      "role": "TextField",
+      "name": "Note",
+      "value": {
+        "kind": "text",
+        "text": "Main"
+      },
+      "states": ["focusable", "editable"],
+      "actions": {
+        "standard": ["focus", "set_text"]
+      },
+      "bounds": {
+        "x": 12,
+        "y": 59.458984375,
+        "w": 220,
+        "h": 32
+      },
+      "text": {
+        "value": "Main",
+        "selection": [4, 4],
+        "caret": 4,
+        "char_bounds": [
+          {
+            "x": 20,
+            "y": 67.59423828125,
+            "w": 11.7431640625,
+            "h": 15.7294921875
+          },
+          {
+            "x": 31.7431640625,
+            "y": 67.59423828125,
+            "w": 7.2998046875,
+            "h": 15.7294921875
+          },
+          {
+            "x": 39.04296875,
+            "y": 67.59423828125,
+            "w": 3.1484375,
+            "h": 15.7294921875
+          },
+          {
+            "x": 42.19140625,
+            "y": 67.59423828125,
+            "w": 7.6806640625,
+            "h": 15.7294921875
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "parent": 1,
+      "children": [],
+      "role": "SecureTextField",
+      "name": "Device password",
+      "description": "7 characters",
+      "states": ["focusable", "editable"],
+      "actions": {
+        "standard": ["focus"],
+        "custom": [
+          {
+            "id": "read_back",
+            "name": "Read character count"
+          }
+        ]
+      },
+      "bounds": {
+        "x": 12,
+        "y": 99.458984375,
+        "w": 220,
+        "h": 32
+      }
+    },
+    {
+      "id": 6,
+      "parent": 1,
+      "children": [],
+      "role": "Button",
+      "name": "Unlock",
+      "states": ["focusable", "focused"],
+      "actions": {
+        "standard": ["press", "focus"]
+      },
+      "bounds": {
+        "x": 12,
+        "y": 139.458984375,
+        "w": 67.8115234375,
+        "h": 32
+      }
+    }
+  ],
+  "events": [
+    {
+      "kind": "state_changed",
+      "id": 5
+    },
+    {
+      "kind": "focus_changed",
+      "id": 6
+    }
+  ]
+}

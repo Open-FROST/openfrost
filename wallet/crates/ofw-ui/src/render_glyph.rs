@@ -139,12 +139,8 @@ mod tests {
 
     #[test]
     fn draw_glyph_matches_single_char_draw_text_and_tracks_counters() {
-        let (theme, fonts, id_map, records) = (
-            Theme::light(),
-            Fonts::bundled(),
-            NodeIdMap::new(),
-            Records::default(),
-        );
+        let (theme, fonts) = (Theme::light(), Fonts::bundled());
+        let (id_map, records) = (NodeIdMap::new(), Records::default());
         let focus = PaintFocus {
             focused: None,
             id_map: &id_map,
@@ -152,24 +148,20 @@ mod tests {
         };
         let (mut c1, mut c2) = (blank_canvas(&theme), blank_canvas(&theme));
         let (mut g1, mut g2) = (GlyphCache::new(), GlyphCache::new());
-        let gid = fonts.for_style(TextStyle::Body).glyph('A');
-        let at = Point::new(4.0, 4.0);
+        let (gid, at) = (
+            fonts.for_style(TextStyle::Body).glyph('A'),
+            Point::new(4.0, 4.0),
+        );
 
         let _ = (take_draw_glyph_calls(), take_draw_text_calls());
-        PaintCx::new(&mut c1, &theme, &fonts, &mut g1, 1.0, focus).draw_glyph(
-            gid,
-            at,
-            TextStyle::Body,
-            theme.ink,
-        );
+        let mut cx1 = PaintCx::new(&mut c1, &theme, &fonts, &mut g1, 1.0, focus);
+        cx1.draw_glyph(gid, at, TextStyle::Body, theme.ink);
+        drop(cx1);
         assert_eq!((take_draw_glyph_calls(), take_draw_text_calls()), (1, 0));
 
-        PaintCx::new(&mut c2, &theme, &fonts, &mut g2, 1.0, focus).draw_text(
-            "A",
-            at,
-            TextStyle::Body,
-            theme.ink,
-        );
+        let mut cx2 = PaintCx::new(&mut c2, &theme, &fonts, &mut g2, 1.0, focus);
+        cx2.draw_text("A", at, TextStyle::Body, theme.ink);
+        drop(cx2);
         assert_eq!((take_draw_glyph_calls(), take_draw_text_calls()), (0, 1));
         assert_eq!(c1.pixels(), c2.pixels());
     }

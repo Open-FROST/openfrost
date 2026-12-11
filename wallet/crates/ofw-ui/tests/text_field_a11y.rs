@@ -17,21 +17,7 @@ fn field_ref(app: &App) -> &TextField {
         .expect("root is TextField")
 }
 
-#[test]
-fn ime_preedit_commit_and_cancel_publish_marked_range_and_events() {
-    let mut ids = NodeIdMap::new();
-    let id = ids.id_for_key(A11yKey::widget("ime"));
-    let field = TextField::new()
-        .with_id(id)
-        .with_name("Recipient")
-        .with_value("hi ");
-    let mut app = field_app(field, id, ids);
-
-    // Preedit sets marked_range and underline attribute run.
-    app.handle(Event::ImePreedit {
-        text: "にほ".into(),
-        caret: 2,
-    });
+fn assert_preedit_node(app: &App, id: NodeId) {
     let snap = app.a11y_snapshot();
     snap.validate().expect("preedit snapshot validates");
     let text = snap.node(id).unwrap().text.as_ref().unwrap();
@@ -43,8 +29,24 @@ fn ime_preedit_commit_and_cancel_publish_marked_range_and_events() {
         .iter()
         .any(|r| r.start == 3 && r.end == 5 && r.underline));
     assert_eq!(text.char_bounds.len(), 5);
+}
 
-    // Commit replaces preedit with committed text and emits CompositionCommitted.
+#[test]
+fn ime_preedit_commit_and_cancel_publish_marked_range_and_events() {
+    let mut ids = NodeIdMap::new();
+    let id = ids.id_for_key(A11yKey::widget("ime"));
+    let field = TextField::new()
+        .with_id(id)
+        .with_name("Recipient")
+        .with_value("hi ");
+    let mut app = field_app(field, id, ids);
+
+    app.handle(Event::ImePreedit {
+        text: "にほ".into(),
+        caret: 2,
+    });
+    assert_preedit_node(&app, id);
+
     let _ = app.take_a11y_events();
     app.handle(Event::ImeCommit("日本".into()));
     assert_eq!(field_ref(&app).value(), "hi 日本");
@@ -87,36 +89,33 @@ fn ime_empty_preedit_cancels_without_composition_committed() {
         .any(|e| matches!(e, A11yEvent::CompositionCommitted { .. })));
 }
 
+fn run_handled(app: &mut App, id: NodeId, action: A11yAction, val: Option<A11yValue>) {
+    assert_eq!(app.perform_a11y(id, action, val).0, A11yResult::Handled);
+}
+
 #[test]
 fn perform_a11y_text_writes_respect_max_chars() {
     let mut ids = NodeIdMap::new();
     let id = ids.id_for_key(A11yKey::widget("a11y-edit"));
-    let field = TextField::new()
-        .with_id(id)
-        .with_name("Label")
-        .max_chars(8)
-        .placeholder("Enter note");
+    let field = TextField::new().with_id(id).with_name("Label").max_chars(8);
     let mut app = field_app(field, id, ids);
 
     let set = Some(A11yValue::Text("hello".into()));
-    assert_eq!(
-        app.perform_a11y(id, A11yAction::SetText, set).0,
-        A11yResult::Handled
-    );
+    run_handled(&mut app, id, A11yAction::SetText, set);
     assert_eq!(field_ref(&app).value(), "hello");
 
     let ins = A11yAction::InsertText {
         at: 5,
         text: " world!".into(),
     };
-    assert_eq!(app.perform_a11y(id, ins, None).0, A11yResult::Handled);
+    run_handled(&mut app, id, ins, None);
     assert_eq!(field_ref(&app).value(), "hello wo");
 
     let rep = A11yAction::ReplaceText {
         range: (0, 5),
         text: "hi".into(),
     };
-    assert_eq!(app.perform_a11y(id, rep, None).0, A11yResult::Handled);
+    run_handled(&mut app, id, rep, None);
     assert_eq!(field_ref(&app).value(), "hi wo");
     app.a11y_snapshot().validate().expect("a11y edits validate");
 }
@@ -149,6 +148,10 @@ fn perform_a11y_delete_caret_and_selection_update_field() {
     app.a11y_snapshot().validate().expect("a11y nav validates");
 }
 
+fn has_pixel_in_box(canvas: &ofw_raster::Canvas, color: u32) -> bool {
+    (4..28).any(|y| (8..70).any(|x| canvas.pixel(x, y) == color))
+}
+
 #[test]
 fn field_paints_selection_glacier_invalid_border_and_disabled_dash() {
     let mut ids = NodeIdMap::new();
@@ -162,15 +165,7 @@ fn field_paints_selection_glacier_invalid_border_and_disabled_dash() {
     let _ = app.perform_a11y(id, A11yAction::SetSelection(0, 7), None);
     let canvas = app.render();
     assert_eq!(canvas.pixel(20, 0), 0xFF9A_3B2E);
-    let mut has_glacier = false;
-    for y in 4..28 {
-        for x in 8..70 {
-            if canvas.pixel(x, y) == 0xFF8D_D4DA {
-                has_glacier = true;
-            }
-        }
-    }
-    assert!(has_glacier, "selection must paint glacier fill");
+    assert!(has_pixel_in_box(canvas, 0xFF8D_D4DA));
 
     let disabled = TextField::new()
         .with_name("Locked")

@@ -12,6 +12,10 @@ impl TextField {
         if self.dragging && !cx.has_pointer_capture(self, self.id) {
             self.dragging = false;
         }
+        self.dispatch_event(cx, ev)
+    }
+
+    fn dispatch_event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         match ev {
             Event::MouseMove { at, .. } => self.on_mouse_move(cx, *at),
             Event::MouseDown {

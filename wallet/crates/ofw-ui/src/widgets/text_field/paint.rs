@@ -109,25 +109,26 @@ impl TextField {
         let (cells, width) = measure_cells(font, &safe, pt);
 
         self.paint_selection(cx, &cells, width, text_x, text_y, line_h);
-        if safe.is_empty() {
-            if !self.placeholder.is_empty() {
-                cx.draw_text(
-                    &self.placeholder,
-                    Point::new(bounds.x + PAD_X, text_y),
-                    TextStyle::Body,
-                    theme.muted_text,
-                );
-            }
-        } else {
-            cx.draw_text(
-                &safe,
-                Point::new(text_x, text_y),
-                TextStyle::Body,
-                theme.ink,
-            );
-        }
+        self.paint_text_or_placeholder(cx, bounds, &safe, text_x, text_y);
         self.paint_preedit_underline(cx, &cells, width, text_x, text_y, line_h);
         self.paint_caret(cx, &cells, width, text_x, text_y, line_h);
+    }
+
+    fn paint_text_or_placeholder(
+        &self,
+        cx: &mut PaintCx,
+        bounds: Rect,
+        safe: &str,
+        text_x: f32,
+        text_y: f32,
+    ) {
+        let theme = *cx.theme();
+        if !safe.is_empty() {
+            cx.draw_text(safe, Point::new(text_x, text_y), TextStyle::Body, theme.ink);
+        } else if !self.placeholder.is_empty() {
+            let at = Point::new(bounds.x + PAD_X, text_y);
+            cx.draw_text(&self.placeholder, at, TextStyle::Body, theme.muted_text);
+        }
     }
 
     fn paint_selection(

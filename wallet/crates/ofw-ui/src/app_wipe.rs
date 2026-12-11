@@ -43,8 +43,8 @@ impl App {
         (handled, effects)
     }
 
-    /// `deliver_to_mut` delivers `ev` to the owner of `id` and wipes its text buffer when a secure
-    /// field, a locked window or a widget wipe request touched the event.
+    /// `deliver_to_mut` sends `ev` to the owner of `id`. It wipes `ev` when a secure field, lock
+    /// or wipe request applies.
     pub fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> (Handled, Vec<AppEffect>) {
         let sec_before = self.snapshot.is_secure_focus() || is_secure_node(&self.snapshot, id);
         let mut guard = EventWipeGuard::new(ev);

@@ -110,6 +110,19 @@ fn word_jumps_home_end_and_backspace_delete() {
     assert_eq!(field_ref(&app).value(), "lpha beta gamm");
 }
 
+fn drag_to(app: &mut App, x0: f32, x1: f32) {
+    app.handle(click(x0, 16.0, 1));
+    app.handle(Event::MouseMove {
+        at: Point::new(x1, 16.0),
+        mods: Mods::NONE,
+    });
+    app.handle(Event::MouseUp {
+        at: Point::new(x1, 16.0),
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+    });
+}
+
 #[test]
 fn double_triple_click_and_drag_select_text() {
     let mut ids = NodeIdMap::new();
@@ -121,25 +134,13 @@ fn double_triple_click_and_drag_select_text() {
         .with_value("hello world");
     let mut app = make_field_app(field, id, ids);
 
-    // Double-click inside first word selects "hello".
     app.handle(click(18.0, 16.0, 2));
     assert_eq!(field_ref(&app).selection(), (0, 5));
 
-    // Triple-click selects whole string.
     app.handle(click(18.0, 16.0, 3));
     assert_eq!(field_ref(&app).selection(), (0, 11));
 
-    // Single click near left edge and drag right selects a non-empty prefix.
-    app.handle(click(4.0, 16.0, 1));
-    app.handle(Event::MouseMove {
-        at: Point::new(80.0, 16.0),
-        mods: Mods::NONE,
-    });
-    app.handle(Event::MouseUp {
-        at: Point::new(80.0, 16.0),
-        button: MouseButton::Left,
-        mods: Mods::NONE,
-    });
+    drag_to(&mut app, 4.0, 80.0);
     let (s, e) = field_ref(&app).selection();
     assert_eq!(s, 0);
     assert!(e > 0 && e <= 11);

@@ -51,28 +51,19 @@ impl TextField {
     }
 
     fn build_text_info(&self, bounds: Rect, safe: String) -> TextInfo {
-        let fonts = A11Y_FONTS.get_or_init(Fonts::bundled);
-        let font = fonts.for_style(TextStyle::Body);
-        let pt = self.last_font_pt;
-        let line_h = font.line_metrics(pt).height().max(0.0);
+        let font = A11Y_FONTS
+            .get_or_init(Fonts::bundled)
+            .for_style(TextStyle::Body);
+        let line_h = font.line_metrics(self.last_font_pt).height().max(0.0);
         let text_y = bounds.y + (bounds.h - line_h).max(0.0) * HALF;
         let text_x = bounds.x + PAD_X - self.scroll_x;
-        let (cells, _) = measure_cells(font, &safe, pt);
+        let (cells, _) = measure_cells(font, &safe, self.last_font_pt);
         let char_bounds = cells
             .into_iter()
             .map(|(x, w)| Rect::new(text_x + x, text_y, w, line_h))
             .collect();
         let marked_range = self.buf.marked_range();
-        let attributes = marked_range
-            .map(|(start, end)| TextAttributeRun {
-                start,
-                end,
-                bold: false,
-                underline: true,
-                invalid: self.invalid,
-            })
-            .into_iter()
-            .collect();
+        let attributes = preedit_attributes(marked_range, self.invalid);
         TextInfo {
             value: safe,
             selection: self.buf.active_selection(),
@@ -174,4 +165,17 @@ impl TextField {
             .for_style(TextStyle::Body);
         self.sync_scroll(font, self.last_font_pt);
     }
+}
+
+fn preedit_attributes(marked: Option<(usize, usize)>, invalid: bool) -> Vec<TextAttributeRun> {
+    marked
+        .map(|(start, end)| TextAttributeRun {
+            start,
+            end,
+            bold: false,
+            underline: true,
+            invalid,
+        })
+        .into_iter()
+        .collect()
 }
