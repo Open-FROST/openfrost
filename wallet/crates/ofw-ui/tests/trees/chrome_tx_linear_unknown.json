@@ -1,0 +1,305 @@
+{
+  "revision": 3,
+  "root": 14,
+  "focus": null,
+  "active_descendant": null,
+  "nodes": [
+    {
+      "id": 14,
+      "parent": null,
+      "children": [1],
+      "role": "Window",
+      "name": "Tx Linear",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "w": 460,
+        "h": 340
+      }
+    },
+    {
+      "id": 1,
+      "parent": 14,
+      "children": [2, 4, 7, 9],
+      "role": "Group",
+      "name": "Transaction diagram",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "relations": {
+        "details": [9]
+      },
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "w": 444,
+        "h": 324
+      }
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "children": [3],
+      "role": "Group",
+      "name": "Inputs",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "relations": {
+        "flows_to": [4]
+      },
+      "bounds": {
+        "x": 20,
+        "y": 20,
+        "w": 420,
+        "h": 154
+      }
+    },
+    {
+      "id": 3,
+      "parent": 2,
+      "children": [],
+      "role": "Text",
+      "name": "Input count",
+      "value": {
+        "kind": "int",
+        "value": 2,
+        "text": "2 inputs"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 20,
+        "y": 20,
+        "w": 420,
+        "h": 154
+      }
+    },
+    {
+      "id": 4,
+      "parent": 1,
+      "children": [5, 6],
+      "role": "Group",
+      "name": "Transaction",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "relations": {
+        "flows_to": [7]
+      },
+      "bounds": {
+        "x": 20,
+        "y": 184,
+        "w": 420,
+        "h": 99
+      }
+    },
+    {
+      "id": 5,
+      "parent": 4,
+      "children": [],
+      "role": "Text",
+      "name": "Transaction fee",
+      "description": "Fee unknown.",
+      "value": {
+        "kind": "int",
+        "value": null,
+        "text": "Unknown"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 20,
+        "y": 184,
+        "w": 420,
+        "h": 99
+      }
+    },
+    {
+      "id": 6,
+      "parent": 4,
+      "children": [],
+      "role": "Text",
+      "name": "Transaction metadata",
+      "value": {
+        "kind": "text",
+        "text": "v2 · lock 0 · RBF on"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 20,
+        "y": 184,
+        "w": 420,
+        "h": 99
+      }
+    },
+    {
+      "id": 7,
+      "parent": 1,
+      "children": [8],
+      "role": "Group",
+      "name": "Outputs",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 20,
+        "y": 293,
+        "w": 420,
+        "h": 154
+      }
+    },
+    {
+      "id": 8,
+      "parent": 7,
+      "children": [],
+      "role": "Text",
+      "name": "Output count",
+      "value": {
+        "kind": "int",
+        "value": 2,
+        "text": "2 outputs"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 20,
+        "y": 293,
+        "w": 420,
+        "h": 154
+      }
+    },
+    {
+      "id": 9,
+      "parent": 1,
+      "children": [10, 11, 12, 13],
+      "role": "Group",
+      "name": "Linear details",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "w": 444,
+        "h": 324
+      }
+    },
+    {
+      "id": 10,
+      "parent": 9,
+      "children": [],
+      "role": "Text",
+      "name": "Input 1",
+      "description": "abcd0000:0. tb1pinput0. sequence 4294967293. Wallet label: Treasury",
+      "value": {
+        "kind": "int",
+        "value": 100000,
+        "text": "0.00100000 BTC (100,000 sats)"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "w": 444,
+        "h": 324
+      }
+    },
+    {
+      "id": 11,
+      "parent": 9,
+      "children": [],
+      "role": "Text",
+      "name": "Input 2",
+      "description": "abcd0000:1. tb1pinput1. sequence 4294967293",
+      "value": {
+        "kind": "int",
+        "value": null,
+        "text": "Unknown"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "w": 444,
+        "h": 324
+      }
+    },
+    {
+      "id": 12,
+      "parent": 9,
+      "children": [],
+      "role": "Text",
+      "name": "Output 1",
+      "description": "tb1precipient. 512000. Wallet label: Supplier",
+      "value": {
+        "kind": "int",
+        "value": 120000,
+        "text": "0.00120000 BTC (120,000 sats)"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "w": 444,
+        "h": 324
+      }
+    },
+    {
+      "id": 13,
+      "parent": 9,
+      "children": [],
+      "role": "Text",
+      "name": "Output 2",
+      "description": "tb1pchange. 512001. OpenFROST Wallet believes output 2 is change",
+      "value": {
+        "kind": "int",
+        "value": 28600,
+        "text": "0.00028600 BTC (28,600 sats)"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "w": 444,
+        "h": 324
+      }
+    }
+  ],
+  "events": [
+    {
+      "kind": "name_changed",
+      "id": 14
+    }
+  ]
+}

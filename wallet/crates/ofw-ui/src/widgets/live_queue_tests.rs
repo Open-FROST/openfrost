@@ -1,20 +1,23 @@
 use super::*;
 use crate::access::Priority;
 
-#[test]
-fn nostr_flood_preserves_signed_and_threshold() {
-    let mut q = LiveQueue::new();
-    q.push(WalletSpeech::SignerSigned {
+fn signed_office_event() -> WalletSpeech {
+    WalletSpeech::SignerSigned {
         slot: 2,
         nickname: "Office\u{202E}Phone".into(),
         signed: 1,
         selected: 3,
         threshold: 2,
-    });
+    }
+}
+
+#[test]
+fn nostr_flood_preserves_signed_and_threshold() {
+    let mut q = LiveQueue::new();
+    q.push(signed_office_event());
     for i in 0..1_000_u16 {
-        let slot = 10 + (i % 40);
         q.push(WalletSpeech::SignerWaiting {
-            slot,
+            slot: 10 + (i % 40),
             nickname: format!("R{i}"),
         });
     }

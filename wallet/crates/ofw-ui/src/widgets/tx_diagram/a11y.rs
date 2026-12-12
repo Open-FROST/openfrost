@@ -10,6 +10,21 @@ use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role};
 use crate::geometry::Rect;
 use crate::widgets::sats::{format_fee_rate_tenths, sats_a11y_value};
 
+const IN_LABELS: [&str; 5] = [
+    "ofw-ui:tx-inputs",
+    "Inputs",
+    "Input count",
+    "input",
+    "inputs",
+];
+const OUT_LABELS: [&str; 5] = [
+    "ofw-ui:tx-outputs",
+    "Outputs",
+    "Output count",
+    "output",
+    "outputs",
+];
+
 pub(super) fn build_diagram_a11y(
     widget_id: NodeId,
     name: &str,
@@ -20,29 +35,10 @@ pub(super) fn build_diagram_a11y(
     let root = A11yNode::new(widget_id, Role::Group, name, builder.bounds(layout.size));
     let mut ids = GroupIds::default();
     let root_id = builder.with_node(root, |b| {
-        let in_l = [
-            "ofw-ui:tx-inputs",
-            "Inputs",
-            "Input count",
-            "input",
-            "inputs",
-        ];
-        let out_l = [
-            "ofw-ui:tx-outputs",
-            "Outputs",
-            "Output count",
-            "output",
-            "outputs",
-        ];
-        ids.inputs = emit_count_group(widget_id, in_l, model.inputs.len(), layout.inputs_group, b);
+        let (in_n, out_n) = (model.inputs.len(), model.outputs.len());
+        ids.inputs = emit_count_group(widget_id, IN_LABELS, in_n, layout.inputs_group, b);
         ids.tx = emit_tx_group(widget_id, model, layout, b);
-        ids.outputs = emit_count_group(
-            widget_id,
-            out_l,
-            model.outputs.len(),
-            layout.outputs_group,
-            b,
-        );
+        ids.outputs = emit_count_group(widget_id, OUT_LABELS, out_n, layout.outputs_group, b);
         ids.details = emit_details_group(widget_id, model, layout, b);
     });
     wire_relations(builder, root_id, ids);
@@ -187,15 +183,16 @@ fn emit_bounded_details(
         emitted += 1;
     }
     if total > emitted {
-        let oid = b.id_for_key(A11yKey::model("ofw-ui:tx-detail-overflow", wid.raw()));
-        let mut leaf = A11yNode::new(oid, Role::Text, "Additional entries", bounds);
-        let msg = format!(
-            "{} additional transaction entries omitted from details tree.",
-            total - emitted
-        );
-        leaf.value = Some(A11yValue::Text(msg));
-        b.add_leaf(leaf);
+        emit_overflow_detail(wid, total - emitted, bounds, b);
     }
+}
+
+fn emit_overflow_detail(wid: NodeId, omitted: usize, bounds: Rect, b: &mut A11yBuilder) {
+    let oid = b.id_for_key(A11yKey::model("ofw-ui:tx-detail-overflow", wid.raw()));
+    let mut leaf = A11yNode::new(oid, Role::Text, "Additional entries", bounds);
+    let msg = format!("{omitted} additional transaction entries omitted from details tree.");
+    leaf.value = Some(A11yValue::Text(msg));
+    b.add_leaf(leaf);
 }
 
 fn emit_input_detail(wid: NodeId, idx: usize, inp: &TxInput, bounds: Rect, b: &mut A11yBuilder) {

@@ -69,10 +69,10 @@ fn paint_curve_ribbon(cx: &mut PaintCx, p0: Point, p1: Point, color: Color) {
 fn paint_inputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
     let theme = *cx.theme();
     if model.inputs.is_empty() {
-        if let Some(&rect) = layout.input_rects.first() {
+        if let Some(&r) = layout.input_rects.first() {
             paint_box(
                 cx,
-                rect,
+                r,
                 "No inputs",
                 "Amount unknown",
                 theme.surface_alt,
@@ -86,28 +86,21 @@ fn paint_inputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
         let (title, amount) = input_box_lines(inp);
         paint_box(cx, rect, &title, &amount, theme.surface_alt, theme.line);
     }
-    if layout.input_overflow > 0 {
-        if let Some(&rect) = layout.input_rects.last() {
-            let label = format!("+ {} more inputs", layout.input_overflow);
-            paint_box(
-                cx,
-                rect,
-                &label,
-                "See linear details",
-                theme.surface_alt,
-                theme.line,
-            );
-        }
-    }
+    paint_overflow(
+        cx,
+        layout.input_rects.last().copied(),
+        layout.input_overflow,
+        "inputs",
+    );
 }
 
 fn paint_outputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
     let theme = *cx.theme();
     if model.outputs.is_empty() {
-        if let Some(&rect) = layout.output_rects.first() {
+        if let Some(&r) = layout.output_rects.first() {
             paint_box(
                 cx,
-                rect,
+                r,
                 "No outputs",
                 "0.00000000 BTC",
                 theme.surface_alt,
@@ -119,30 +112,32 @@ fn paint_outputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
     let shown = model.outputs.len().saturating_sub(layout.output_overflow);
     for (out, &rect) in model.outputs.iter().take(shown).zip(&layout.output_rects) {
         let (title, amount) = output_box_lines(out);
-        let border = if out.is_inferred_change {
-            theme.ink
+        let (fill, border) = if out.is_inferred_change {
+            (theme.surface, theme.ink)
         } else {
-            theme.line
-        };
-        let fill = if out.is_inferred_change {
-            theme.surface
-        } else {
-            theme.surface_alt
+            (theme.surface_alt, theme.line)
         };
         paint_box(cx, rect, &title, &amount, fill, border);
     }
-    if layout.output_overflow > 0 {
-        if let Some(&rect) = layout.output_rects.last() {
-            let label = format!("+ {} more outputs", layout.output_overflow);
-            paint_box(
-                cx,
-                rect,
-                &label,
-                "See linear details",
-                theme.surface_alt,
-                theme.line,
-            );
-        }
+    let last = layout.output_rects.last().copied();
+    paint_overflow(cx, last, layout.output_overflow, "outputs");
+}
+
+fn paint_overflow(cx: &mut PaintCx, rect: Option<Rect>, count: usize, noun: &str) {
+    if count == 0 {
+        return;
+    }
+    if let Some(r) = rect {
+        let theme = *cx.theme();
+        let label = format!("+ {count} more {noun}");
+        paint_box(
+            cx,
+            r,
+            &label,
+            "See linear details",
+            theme.surface_alt,
+            theme.line,
+        );
     }
 }
 
@@ -154,29 +149,24 @@ fn paint_tx_center(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
     let theme = *cx.theme();
     let fee = compute_fee(&model.inputs, &model.outputs);
     let warn = !model.warnings.is_empty() || !matches!(fee, TxFee::Known(_));
-    let border = if warn { theme.wait } else { theme.ink };
     cx.fill_rounded_rect(rect, CORNER_RADIUS, theme.surface);
-    cx.stroke_rect(rect, if warn { 2.0 } else { 1.5 }, border);
-    let inner_w = (rect.w - BOX_PAD_X * 2.0).max(0.0);
-    let mut y = rect.y + BOX_PAD_Y;
-    let mut hx = rect.x + BOX_PAD_X;
-    if warn {
-        paint_warning_triangle(cx, Rect::new(hx, y + 1.0, WARN_ICON, WARN_ICON), theme.wait);
-        hx += WARN_ICON + 5.0;
-    }
-    let head_w = (rect.right() - BOX_PAD_X - hx).max(0.0);
-    y += draw_line(
-        cx,
-        Point::new(hx, y),
-        head_w,
-        "Transaction",
-        TextStyle::Strong,
-        theme.ink,
-    );
+    let (w, col) = if warn {
+        (2.0, theme.wait)
+    } else {
+        (1.5, theme.ink)
+    };
+    cx.stroke_rect(rect, w, col);
+    let y = rect.y + BOX_PAD_Y + paint_tx_heading(cx, rect, rect.y + BOX_PAD_Y, warn);
+    paint_tx_body(cx, rect, y, fee, model);
+}
+
+fn paint_tx_body(cx: &mut PaintCx, rect: Rect, y: f32, fee: TxFee, model: &TxModel) {
+    let theme = *cx.theme();
+    let (x, inner_w) = (rect.x + BOX_PAD_X, (rect.w - BOX_PAD_X * 2.0).max(0.0));
     let fee_line = fee_display_line(fee, model.weight_wu);
-    y += draw_line(
+    let h = draw_line(
         cx,
-        Point::new(rect.x + BOX_PAD_X, y),
+        Point::new(x, y),
         inner_w,
         &fee_line,
         TextStyle::Mono,
@@ -185,12 +175,38 @@ fn paint_tx_center(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
     let meta = tx_meta_line(model);
     let _ = draw_line(
         cx,
-        Point::new(rect.x + BOX_PAD_X, y),
+        Point::new(x, y + h),
         inner_w,
         &meta,
         TextStyle::Small,
         theme.muted_text,
     );
+}
+
+fn paint_tx_heading(cx: &mut PaintCx, rect: Rect, y: f32, warn: bool) -> f32 {
+    let theme = *cx.theme();
+    let mut hx = rect.x + BOX_PAD_X;
+    let pt = theme.font_size(TextStyle::Strong);
+    let lh = cx
+        .fonts()
+        .for_style(TextStyle::Strong)
+        .line_metrics(pt)
+        .height();
+    if warn {
+        let icon = (WARN_ICON * theme.text_scale).min(lh);
+        let iy = y + (lh - icon).max(0.0) * 0.5;
+        paint_warning_triangle(cx, Rect::new(hx, iy, icon, icon), theme.wait);
+        hx += icon + 6.0;
+    }
+    let head_w = (rect.right() - BOX_PAD_X - hx).max(0.0);
+    draw_line(
+        cx,
+        Point::new(hx, y),
+        head_w,
+        "Transaction",
+        TextStyle::Strong,
+        theme.ink,
+    )
 }
 
 fn paint_box(cx: &mut PaintCx, rect: Rect, top: &str, bottom: &str, fill: Color, border: Color) {

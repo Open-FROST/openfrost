@@ -49,38 +49,22 @@ fn compute_fee_enforces_exact_u64_math_unknown_prevout_and_supply_cap() {
     let m = sample_model();
     assert_eq!(compute_fee(&m.inputs, &m.outputs), TxFee::Known(1_400));
     assert_eq!(compute_fee(&[], &m.outputs), TxFee::Unknown);
-    assert_eq!(
-        compute_fee(
-            &[
-                sample_input(0, Some(100_000), None),
-                sample_input(1, None, None)
-            ],
-            &m.outputs
-        ),
-        TxFee::Unknown
-    );
+    let missing = [
+        sample_input(0, Some(100_000), None),
+        sample_input(1, None, None),
+    ];
+    assert_eq!(compute_fee(&missing, &m.outputs), TxFee::Unknown);
+    let low_in = [sample_input(0, Some(50_000), None)];
+    let hi_out = [sample_output(0, 60_000, false, None)];
+    assert!(matches!(compute_fee(&low_in, &hi_out), TxFee::Invalid(_)));
+    let over_in = [
+        sample_input(0, Some(MAX_BTC_SATS), None),
+        sample_input(1, Some(1), None),
+    ];
+    assert!(matches!(compute_fee(&over_in, &[]), TxFee::Invalid(_)));
+    let over_out = [sample_output(0, MAX_BTC_SATS + 1, false, None)];
     assert!(matches!(
-        compute_fee(
-            &[sample_input(0, Some(50_000), None)],
-            &[sample_output(0, 60_000, false, None)]
-        ),
-        TxFee::Invalid(_)
-    ));
-    assert!(matches!(
-        compute_fee(
-            &[
-                sample_input(0, Some(MAX_BTC_SATS), None),
-                sample_input(1, Some(1), None)
-            ],
-            &[]
-        ),
-        TxFee::Invalid(_)
-    ));
-    assert!(matches!(
-        compute_fee(
-            &[sample_input(0, Some(100), None)],
-            &[sample_output(0, MAX_BTC_SATS + 1, false, None)]
-        ),
+        compute_fee(&[sample_input(0, Some(100), None)], &over_out),
         TxFee::Invalid(_)
     ));
 }
@@ -162,7 +146,7 @@ fn tx_diagram_reflows_linearly_at_200_percent_and_reports_unknown_fee() {
 
 #[test]
 fn tx_diagram_bounds_hostile_ten_thousand_output_psbt_and_empty_viewport() {
-    let outputs: Vec<TxOutput> = (0..10_000)
+    let outputs = (0..10_000)
         .map(|i| sample_output(i, 1_000, false, None))
         .collect();
     let model = TxModel {
@@ -183,8 +167,7 @@ fn tx_diagram_bounds_hostile_ten_thousand_output_psbt_and_empty_viewport() {
         .iter()
         .find(|n| n.name == "Linear details")
         .unwrap();
-    assert_eq!(details.children.len(), MAX_A11Y_DETAIL_NODES);
-    assert_eq!(MAX_VISUAL_FLOW_NODES, 32);
+    assert!(details.children.len() == MAX_A11Y_DETAIL_NODES && MAX_VISUAL_FLOW_NODES == 32);
     let _ = app.render();
     app.resize(Size::new(0.0, 0.0), 1.0);
     let _ = app.render();

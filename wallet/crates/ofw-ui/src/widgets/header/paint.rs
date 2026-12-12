@@ -89,10 +89,11 @@ impl Header {
             return;
         }
         let theme = *cx.theme();
-        let bounds = Rect::from_origin_size(Point::ZERO, self.size);
-        cx.fill_rect(bounds, theme.surface);
+        let full = Rect::from_origin_size(Point::ZERO, self.size);
+        cx.fill_rect(full, theme.surface);
         let line_y = (self.size.h - 1.0).max(0.0);
         cx.fill_rect(Rect::new(0.0, line_y, self.size.w, 1.0), theme.line);
+        let (thresh, bal) = (self.threshold_text(), self.balance_text());
         paint_text(
             cx,
             self.title_rect,
@@ -100,7 +101,6 @@ impl Header {
             TextStyle::Big,
             theme.ink,
         );
-        let thresh = self.threshold_text();
         paint_text(
             cx,
             self.threshold_rect,
@@ -109,7 +109,6 @@ impl Header {
             theme.muted_text,
         );
         self.paint_badge(cx);
-        let bal = self.balance_text();
         paint_text(cx, self.balance_rect, &bal, TextStyle::Mono, theme.ink);
         if let Some(action) = &self.action {
             cx.paint_child(self.action_rect, action.as_ref());
@@ -121,33 +120,29 @@ impl Header {
             return;
         }
         let theme = *cx.theme();
-        let color = if self.network.is_test_network() {
-            theme.wait
-        } else {
-            theme.ink
-        };
+        let test = self.network.is_test_network();
+        let color = if test { theme.wait } else { theme.ink };
         cx.fill_rounded_rect(self.badge_rect, CORNER_RADIUS, theme.surface);
         cx.stroke_rect(self.badge_rect, 1.0, color);
         let mut x = self.badge_rect.x + BADGE_PAD_X;
-        if self.network.is_test_network() {
+        if test {
             let iy = self.badge_rect.y + (self.badge_rect.h - ICON_SIZE).max(0.0) * 0.5;
             paint_warning_triangle(cx, Rect::new(x, iy, ICON_SIZE, ICON_SIZE), color);
             x += ICON_SIZE + ICON_GAP;
         }
-        let pt = theme.font_size(TextStyle::Small);
-        let lh = cx
-            .fonts()
-            .for_style(TextStyle::Small)
-            .line_metrics(pt)
-            .height();
-        let ty = self.badge_rect.y + (self.badge_rect.h - lh).max(0.0) * 0.5;
-        cx.draw_text(
-            self.network.label(),
-            Point::new(x, ty),
-            TextStyle::Small,
-            color,
-        );
+        draw_badge_label(cx, x, self.badge_rect, self.network.label(), color);
     }
+}
+
+fn draw_badge_label(cx: &mut PaintCx, x: f32, rect: Rect, text: &str, color: Color) {
+    let pt = cx.theme().font_size(TextStyle::Small);
+    let lh = cx
+        .fonts()
+        .for_style(TextStyle::Small)
+        .line_metrics(pt)
+        .height();
+    let ty = rect.y + (rect.h - lh).max(0.0) * 0.5;
+    cx.draw_text(text, Point::new(x, ty), TextStyle::Small, color);
 }
 
 fn opt_gap(w: f32) -> f32 {

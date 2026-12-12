@@ -1,0 +1,388 @@
+{
+  "revision": 3,
+  "root": 18,
+  "focus": null,
+  "active_descendant": null,
+  "nodes": [
+    {
+      "id": 18,
+      "parent": null,
+      "children": [1, 3, 6, 8],
+      "role": "Window",
+      "name": "Signers",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "w": 680,
+        "h": 300
+      }
+    },
+    {
+      "id": 1,
+      "parent": 18,
+      "children": [2, 10, 11],
+      "role": "Group",
+      "name": "Signer 1, Desk USB",
+      "description": "Connect this signer over USB to continue.",
+      "value": {
+        "kind": "text",
+        "text": "Plug in"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 6,
+        "y": 6,
+        "w": 668,
+        "h": 62.7685546875
+      }
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "children": [],
+      "role": "CheckBox",
+      "name": "Select Signer 1, Desk USB",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "states": ["focusable"],
+      "actions": {
+        "standard": ["toggle", "focus"]
+      },
+      "bounds": {
+        "x": 22,
+        "y": 21.38427734375,
+        "w": 32,
+        "h": 32
+      }
+    },
+    {
+      "id": 10,
+      "parent": 1,
+      "children": [],
+      "role": "Text",
+      "name": "",
+      "value": {
+        "kind": "text",
+        "text": "OpenFROST, ab01..ef01, Strong assurance"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 64,
+        "y": 30.7294921875,
+        "w": 598,
+        "h": 13.3095703125
+      }
+    },
+    {
+      "id": 11,
+      "parent": 1,
+      "children": [],
+      "role": "Text",
+      "name": "",
+      "value": {
+        "kind": "text",
+        "text": "USB, Plug in"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 64,
+        "y": 46.0390625,
+        "w": 598,
+        "h": 15.7294921875
+      }
+    },
+    {
+      "id": 3,
+      "parent": 18,
+      "children": [4, 12, 13, 5],
+      "role": "Group",
+      "name": "Signer 2, Airgap Cam",
+      "description": "Open the QR view or use file and clipboard transfer.",
+      "value": {
+        "kind": "text",
+        "text": "Show QR"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 6,
+        "y": 73.7685546875,
+        "w": 668,
+        "h": 62.7685546875
+      }
+    },
+    {
+      "id": 4,
+      "parent": 3,
+      "children": [],
+      "role": "CheckBox",
+      "name": "Select Signer 2, Airgap Cam",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "states": ["focusable", "checked"],
+      "actions": {
+        "standard": ["toggle", "focus"]
+      },
+      "bounds": {
+        "x": 22,
+        "y": 89.15283203125,
+        "w": 32,
+        "h": 32
+      }
+    },
+    {
+      "id": 12,
+      "parent": 3,
+      "children": [],
+      "role": "Text",
+      "name": "",
+      "value": {
+        "kind": "text",
+        "text": "OpenFROST, ab02..ef02, Standard assurance"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 64,
+        "y": 98.498046875,
+        "w": 352.8388671875,
+        "h": 13.3095703125
+      }
+    },
+    {
+      "id": 13,
+      "parent": 3,
+      "children": [],
+      "role": "Text",
+      "name": "",
+      "value": {
+        "kind": "text",
+        "text": "QR, Show QR"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 64,
+        "y": 113.8076171875,
+        "w": 352.8388671875,
+        "h": 15.7294921875
+      }
+    },
+    {
+      "id": 5,
+      "parent": 3,
+      "children": [],
+      "role": "Button",
+      "name": "Show QR for Signer 2, Airgap Cam",
+      "states": ["focusable"],
+      "actions": {
+        "standard": ["press", "focus"]
+      },
+      "bounds": {
+        "x": 426.8388671875,
+        "y": 89.15283203125,
+        "w": 235.1611328125,
+        "h": 32
+      }
+    },
+    {
+      "id": 6,
+      "parent": 18,
+      "children": [7, 14, 15],
+      "role": "Group",
+      "name": "Signer 3, Office Phone",
+      "description": "Waiting for the signer to respond.",
+      "value": {
+        "kind": "text",
+        "text": "Waiting"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 6,
+        "y": 141.537109375,
+        "w": 668,
+        "h": 62.7685546875
+      }
+    },
+    {
+      "id": 7,
+      "parent": 6,
+      "children": [],
+      "role": "CheckBox",
+      "name": "Select Signer 3, Office Phone",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "states": ["focusable", "checked"],
+      "actions": {
+        "standard": ["toggle", "focus"]
+      },
+      "bounds": {
+        "x": 22,
+        "y": 156.92138671875,
+        "w": 32,
+        "h": 32
+      }
+    },
+    {
+      "id": 14,
+      "parent": 6,
+      "children": [],
+      "role": "Text",
+      "name": "",
+      "value": {
+        "kind": "text",
+        "text": "OpenFROST, ab03..ef03, Standard assurance"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 64,
+        "y": 166.2666015625,
+        "w": 598,
+        "h": 13.3095703125
+      }
+    },
+    {
+      "id": 15,
+      "parent": 6,
+      "children": [],
+      "role": "Text",
+      "name": "",
+      "value": {
+        "kind": "text",
+        "text": "Nostr, Waiting"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 64,
+        "y": 181.576171875,
+        "w": 598,
+        "h": 15.7294921875
+      }
+    },
+    {
+      "id": 8,
+      "parent": 18,
+      "children": [9, 16, 17],
+      "role": "Group",
+      "name": "Signer 4, Vault Key",
+      "description": "OpenFROST Wallet received a signature response. Compare every output, the network and the fee with the signer screen.",
+      "value": {
+        "kind": "text",
+        "text": "Signed"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 6,
+        "y": 209.3056640625,
+        "w": 668,
+        "h": 62.7685546875
+      }
+    },
+    {
+      "id": 9,
+      "parent": 8,
+      "children": [],
+      "role": "CheckBox",
+      "name": "Select Signer 4, Vault Key",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "states": ["focusable", "checked"],
+      "actions": {
+        "standard": ["toggle", "focus"]
+      },
+      "bounds": {
+        "x": 22,
+        "y": 224.68994140625,
+        "w": 32,
+        "h": 32
+      }
+    },
+    {
+      "id": 16,
+      "parent": 8,
+      "children": [],
+      "role": "Text",
+      "name": "",
+      "value": {
+        "kind": "text",
+        "text": "OpenFROST, ab04..ef04, Strong assurance"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 64,
+        "y": 234.03515625,
+        "w": 598,
+        "h": 13.3095703125
+      }
+    },
+    {
+      "id": 17,
+      "parent": 8,
+      "children": [],
+      "role": "Text",
+      "name": "",
+      "value": {
+        "kind": "text",
+        "text": "USB, Signed"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 64,
+        "y": 249.3447265625,
+        "w": 598,
+        "h": 15.7294921875
+      }
+    }
+  ],
+  "events": [
+    {
+      "kind": "name_changed",
+      "id": 18
+    }
+  ]
+}

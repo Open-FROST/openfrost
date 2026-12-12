@@ -18,9 +18,9 @@ use crate::widgets::icons::{
 };
 
 const PAD_X: f32 = 12.0;
-const PAD_Y: f32 = 10.0;
+const PAD_Y: f32 = 7.0;
 const COL_GAP: f32 = 10.0;
-const LINE_GAP: f32 = 4.0;
+const LINE_GAP: f32 = 2.0;
 const ICON_SIZE: f32 = 13.0;
 const ICON_GAP: f32 = 6.0;
 const SELECT_BAR_W: f32 = 4.0;
@@ -141,20 +141,7 @@ impl SignerTile {
 
     fn paint_status_line(&self, cx: &mut PaintCx) {
         let theme = *cx.theme();
-        let mut sx = self.status_rect.x;
-        let iy = self.status_rect.y + (self.status_rect.h - ICON_SIZE).max(0.0) * 0.5;
-        paint_transport_icon(
-            cx,
-            self.info.transport,
-            Rect::new(sx, iy, ICON_SIZE, ICON_SIZE),
-        );
-        sx += ICON_SIZE + ICON_GAP;
-        paint_state_icon(
-            cx,
-            &self.info.state,
-            Rect::new(sx, iy, ICON_SIZE, ICON_SIZE),
-        );
-        sx += ICON_SIZE + ICON_GAP;
+        let sx = self.paint_status_icons(cx);
         let text = format!(
             "{} · {}",
             self.info.transport.label(),
@@ -169,14 +156,44 @@ impl SignerTile {
         let rest = Rect::new(sx, self.status_rect.y, w, self.status_rect.h);
         paint_clipped(cx, rest, &text, TextStyle::Body, color);
     }
+
+    fn paint_status_icons(&self, cx: &mut PaintCx) -> f32 {
+        let theme = *cx.theme();
+        let mut sx = self.status_rect.x;
+        let iy = self.status_rect.y + (self.status_rect.h - ICON_SIZE).max(0.0) * 0.5;
+        let t_color = match (self.info.transport, &self.info.state) {
+            (SignerTransport::Nostr, SignerTileState::AskedOverNostr { .. }) => theme.wait,
+            _ => theme.ink,
+        };
+        let r = Rect::new(sx, iy, ICON_SIZE, ICON_SIZE);
+        paint_transport_icon(cx, self.info.transport, r, t_color);
+        sx += ICON_SIZE + ICON_GAP;
+        if !state_repeats_transport(self.info.transport, &self.info.state) {
+            let sr = Rect::new(sx, iy, ICON_SIZE, ICON_SIZE);
+            paint_state_icon(cx, &self.info.state, sr);
+            sx += ICON_SIZE + ICON_GAP;
+        }
+        sx
+    }
 }
 
-fn paint_transport_icon(cx: &mut PaintCx, transport: SignerTransport, rect: Rect) {
-    let ink = cx.theme().ink;
+fn state_repeats_transport(transport: SignerTransport, state: &SignerTileState) -> bool {
+    matches!(
+        (transport, state),
+        (SignerTransport::Usb, SignerTileState::PlugIn)
+            | (SignerTransport::Qr, SignerTileState::ShowQr)
+            | (
+                SignerTransport::Nostr,
+                SignerTileState::AskedOverNostr { .. }
+            )
+    )
+}
+
+fn paint_transport_icon(cx: &mut PaintCx, transport: SignerTransport, rect: Rect, color: Color) {
     match transport {
-        SignerTransport::Usb => paint_usb_symbol(cx, rect, ink),
-        SignerTransport::Qr => paint_qr_symbol(cx, rect, ink),
-        SignerTransport::Nostr => paint_nostr_symbol(cx, rect, ink),
+        SignerTransport::Usb => paint_usb_symbol(cx, rect, color),
+        SignerTransport::Qr => paint_qr_symbol(cx, rect, color),
+        SignerTransport::Nostr => paint_nostr_symbol(cx, rect, color),
     }
 }
 

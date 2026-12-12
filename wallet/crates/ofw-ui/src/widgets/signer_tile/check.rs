@@ -126,25 +126,35 @@ impl SignerCheckBox {
                 at,
                 button: MouseButton::Left,
                 ..
-            } if !self.disabled && self.local_rect().contains(at) => {
-                cx.request_focus(self, Some(self.id));
-                cx.capture_pointer(self, self.id);
-                cx.set_cursor(self, Cursor::Pointer);
-                Handled::Yes
-            }
+            } => self.handle_down(cx, at),
             Event::MouseUp {
                 at,
                 button: MouseButton::Left,
                 ..
-            } if cx.has_pointer_capture(self, self.id) => {
-                cx.release_pointer(self);
-                if !self.disabled && self.local_rect().contains(at) {
-                    self.toggle_in_event(cx);
-                }
-                Handled::Yes
-            }
+            } => self.handle_up(cx, at),
             _ => Handled::No,
         }
+    }
+
+    fn handle_down(&mut self, cx: &mut EventCx, at: Point) -> Handled {
+        if self.disabled || !self.local_rect().contains(at) {
+            return Handled::No;
+        }
+        cx.request_focus(self, Some(self.id));
+        cx.capture_pointer(self, self.id);
+        cx.set_cursor(self, Cursor::Pointer);
+        Handled::Yes
+    }
+
+    fn handle_up(&mut self, cx: &mut EventCx, at: Point) -> Handled {
+        if !cx.has_pointer_capture(self, self.id) {
+            return Handled::No;
+        }
+        cx.release_pointer(self);
+        if !self.disabled && self.local_rect().contains(at) {
+            self.toggle_in_event(cx);
+        }
+        Handled::Yes
     }
 }
 

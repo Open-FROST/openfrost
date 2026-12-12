@@ -1,6 +1,8 @@
-//! Shared fixtures for `tests/dialog.rs` and `tests/menu.rs`.
+//! Shared fixtures for `tests/dialog.rs`, `tests/menu.rs` and `tests/chrome_goldens.rs`.
 
 #![allow(dead_code)]
+
+pub mod scenes;
 
 use std::cell::RefCell;
 use std::rc::Rc;

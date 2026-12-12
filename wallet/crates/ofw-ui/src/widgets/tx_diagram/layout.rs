@@ -60,8 +60,20 @@ pub(super) fn compute_layout(
     }
 }
 
+fn flow_columns(max_w: f32) -> (f32, f32, [f32; 3]) {
+    let avail = (max_w - PAD * 2.0 - COL_GAP * 2.0).max(0.0);
+    let mid_w = (avail * 0.40).floor();
+    let side_w = ((avail - mid_w) * 0.5).floor();
+    let xs = [
+        PAD,
+        PAD + side_w + COL_GAP,
+        PAD + side_w + mid_w + COL_GAP * 2.0,
+    ];
+    (side_w, mid_w, xs)
+}
+
 fn layout_flow(model: &TxModel, max_w: f32, max_h: f32, box_h: f32) -> DiagramLayout {
-    let col_w = ((max_w - PAD * 2.0 - COL_GAP * 2.0) / 3.0).max(0.0);
+    let (side_w, mid_w, [x0, x1, x2]) = flow_columns(max_w);
     let (in_count, in_over) = side_slots(model.inputs.len());
     let (out_count, out_over) = side_slots(model.outputs.len());
     let (in_h, out_h, tx_h) = (
@@ -71,20 +83,21 @@ fn layout_flow(model: &TxModel, max_w: f32, max_h: f32, box_h: f32) -> DiagramLa
     );
     let content_h = in_h.max(out_h).max(tx_h);
     let total_h = (content_h + PAD * 2.0).min(max_h);
-    let (x0, x1, x2) = (PAD, PAD + col_w + COL_GAP, PAD + (col_w + COL_GAP) * 2.0);
-    let in_y = PAD + (content_h - in_h) * 0.5;
-    let tx_y = PAD + (content_h - tx_h) * 0.5;
-    let out_y = PAD + (content_h - out_h) * 0.5;
+    let (in_y, tx_y, out_y) = (
+        PAD + (content_h - in_h) * 0.5,
+        PAD + (content_h - tx_h) * 0.5,
+        PAD + (content_h - out_h) * 0.5,
+    );
     DiagramLayout {
         size: Size::new(max_w, total_h),
         linear: false,
-        inputs_group: Rect::new(x0, in_y, col_w, in_h),
-        tx_group: Rect::new(x1, tx_y, col_w, tx_h),
-        outputs_group: Rect::new(x2, out_y, col_w, out_h),
+        inputs_group: Rect::new(x0, in_y, side_w, in_h),
+        tx_group: Rect::new(x1, tx_y, mid_w, tx_h),
+        outputs_group: Rect::new(x2, out_y, side_w, out_h),
         details_group: Rect::new(0.0, 0.0, max_w, total_h),
-        input_rects: stack_rects(x0, in_y, col_w, box_h, in_count),
+        input_rects: stack_rects(x0, in_y, side_w, box_h, in_count),
         input_overflow: in_over,
-        output_rects: stack_rects(x2, out_y, col_w, box_h, out_count),
+        output_rects: stack_rects(x2, out_y, side_w, box_h, out_count),
         output_overflow: out_over,
     }
 }

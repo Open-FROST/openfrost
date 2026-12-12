@@ -41,32 +41,19 @@ fn header_publishes_sanitized_heading_network_badge_exact_balance_and_action() {
     let snap = app.a11y_snapshot();
     snap.validate().expect("header validates");
     assert_eq!(snap.node(hid).unwrap().role, Role::Header);
-    let heading = snap
-        .nodes
-        .iter()
-        .find(|n| n.role == Role::Heading)
-        .expect("heading");
-    assert!(heading.name.contains("Treasury\u{25CA}Vault"));
-    assert!(!heading.name.contains('\u{202E}'));
-    assert!(snap
-        .nodes
-        .iter()
-        .any(|n| { n.value == Some(A11yValue::Text("Signet network".to_string())) }));
+    let heading = snap.nodes.iter().find(|n| n.role == Role::Heading).unwrap();
+    assert!(heading.name.contains("Treasury\u{25CA}Vault") && !heading.name.contains('\u{202E}'));
+    let badge = Some(A11yValue::Text("Signet network".to_string()));
+    assert!(snap.nodes.iter().any(|n| n.value == badge));
     let bal = snap
         .nodes
         .iter()
         .find(|n| n.name == "Wallet balance")
-        .expect("balance");
-    assert_eq!(
-        bal.value,
-        Some(A11yValue::int(
-            125_000_000,
-            "1.25000000 BTC (125,000,000 sats)"
-        ))
-    );
+        .unwrap();
+    let want = A11yValue::int(125_000_000, "1.25000000 BTC (125,000,000 sats)");
+    assert_eq!(bal.value, Some(want));
     let (res, _) = app.perform_a11y(bid, A11yAction::Press, None);
-    assert_eq!(res, A11yResult::Handled);
-    assert_eq!(clicks.get(), 1);
+    assert!(res == A11yResult::Handled && clicks.get() == 1);
 }
 
 #[test]
@@ -125,21 +112,18 @@ fn status_bar_publishes_polite_live_region_block_height_signers_and_nostr() {
     let sid = ids.id_for_key(A11yKey::widget("status"));
     let mut app = App::with_id_map(Box::new(sample_status_bar(sid)), Theme::light(), ids);
     app.resize(Size::new(640.0, 48.0), 1.0);
-    assert!(!app.is_locked());
     let snap = app.a11y_snapshot();
     snap.validate().expect("status bar validates");
     let root = snap.node(sid).expect("status root");
-    assert_eq!(root.role, Role::StatusBar);
+    assert!(!app.is_locked() && root.role == Role::StatusBar);
     assert_eq!(root.live.map(|l| l.politeness), Some(Politeness::Polite));
     let backend = snap
         .nodes
         .iter()
         .find(|n| n.name == "Backend status")
         .unwrap();
-    assert_eq!(
-        backend.value,
-        Some(A11yValue::int(890_123, "Electrum connected, block 890,123"))
-    );
+    let want = A11yValue::int(890_123, "Electrum connected, block 890,123");
+    assert_eq!(backend.value, Some(want));
     let groups: Vec<_> = snap
         .nodes
         .iter()
@@ -150,10 +134,8 @@ fn status_bar_publishes_polite_live_region_block_height_signers_and_nostr() {
     assert_eq!(groups[1].value, Some(A11yValue::Text("Waiting".into())));
     assert!(groups[1].name.contains("Office\u{25CA}Phone"));
     assert_eq!(groups[2].value, Some(A11yValue::Text("Offline".into())));
-    assert!(snap
-        .nodes
-        .iter()
-        .any(|n| n.value == Some(A11yValue::int(2, "2 waiting on Nostr"))));
+    let nostr = Some(A11yValue::int(2, "2 waiting on Nostr"));
+    assert!(snap.nodes.iter().any(|n| n.value == nostr));
 }
 
 #[test]

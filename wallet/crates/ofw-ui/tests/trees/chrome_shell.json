@@ -1,0 +1,464 @@
+{
+  "revision": 4,
+  "root": 20,
+  "focus": 1,
+  "active_descendant": 3,
+  "nodes": [
+    {
+      "id": 20,
+      "parent": null,
+      "children": [1, 9, 7, 10],
+      "role": "Window",
+      "name": "Wallet Shell",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "w": 720,
+        "h": 260
+      }
+    },
+    {
+      "id": 1,
+      "parent": 20,
+      "children": [2, 3, 4, 5, 6],
+      "role": "Navigation",
+      "name": "Wallet sections",
+      "states": ["focusable", "focused"],
+      "actions": {
+        "standard": ["focus"]
+      },
+      "relations": {
+        "active_descendant": 3
+      },
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "w": 184,
+        "h": 260
+      }
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "children": [],
+      "role": "Button",
+      "name": "Transactions",
+      "states": [],
+      "actions": {
+        "standard": ["press", "focus"]
+      },
+      "bounds": {
+        "x": 8,
+        "y": 12,
+        "w": 168,
+        "h": 32
+      },
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "w": 184,
+        "h": 260
+      },
+      "set_info": {
+        "position": 1,
+        "size": 5
+      }
+    },
+    {
+      "id": 3,
+      "parent": 1,
+      "children": [],
+      "role": "Button",
+      "name": "Send",
+      "states": ["selected", "current"],
+      "actions": {
+        "standard": ["press", "focus"]
+      },
+      "bounds": {
+        "x": 8,
+        "y": 48,
+        "w": 168,
+        "h": 32
+      },
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "w": 184,
+        "h": 260
+      },
+      "set_info": {
+        "position": 2,
+        "size": 5
+      }
+    },
+    {
+      "id": 4,
+      "parent": 1,
+      "children": [],
+      "role": "Button",
+      "name": "Receive",
+      "states": [],
+      "actions": {
+        "standard": ["press", "focus"]
+      },
+      "bounds": {
+        "x": 8,
+        "y": 84,
+        "w": 168,
+        "h": 32
+      },
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "w": 184,
+        "h": 260
+      },
+      "set_info": {
+        "position": 3,
+        "size": 5
+      }
+    },
+    {
+      "id": 5,
+      "parent": 1,
+      "children": [],
+      "role": "Button",
+      "name": "Signers",
+      "states": [],
+      "actions": {
+        "standard": ["press", "focus"]
+      },
+      "bounds": {
+        "x": 8,
+        "y": 120,
+        "w": 168,
+        "h": 32
+      },
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "w": 184,
+        "h": 260
+      },
+      "set_info": {
+        "position": 4,
+        "size": 5
+      }
+    },
+    {
+      "id": 6,
+      "parent": 1,
+      "children": [],
+      "role": "Button",
+      "name": "Settings",
+      "states": [],
+      "actions": {
+        "standard": ["press", "focus"]
+      },
+      "bounds": {
+        "x": 8,
+        "y": 156,
+        "w": 168,
+        "h": 32
+      },
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "w": 184,
+        "h": 260
+      },
+      "set_info": {
+        "position": 5,
+        "size": 5
+      }
+    },
+    {
+      "id": 9,
+      "parent": 20,
+      "children": [11, 12, 13, 14, 8],
+      "role": "Header",
+      "name": "Wallet header",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 184,
+        "y": 0,
+        "w": 536,
+        "h": 52
+      }
+    },
+    {
+      "id": 11,
+      "parent": 9,
+      "children": [],
+      "role": "Heading",
+      "name": "Treasury Vault",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 200,
+        "y": 15.1103515625,
+        "w": 126.9931640625,
+        "h": 21.779296875
+      }
+    },
+    {
+      "id": 12,
+      "parent": 9,
+      "children": [],
+      "role": "Text",
+      "name": "",
+      "value": {
+        "kind": "text",
+        "text": "2 of 3 signers"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 338.9931640625,
+        "y": 19.34521484375,
+        "w": 71.52685546875,
+        "h": 13.3095703125
+      }
+    },
+    {
+      "id": 13,
+      "parent": 9,
+      "children": [],
+      "role": "Text",
+      "name": "",
+      "value": {
+        "kind": "text",
+        "text": "Signet network"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 422.52001953125,
+        "y": 16.34521484375,
+        "w": 65.978515625,
+        "h": 19.3095703125
+      }
+    },
+    {
+      "id": 14,
+      "parent": 9,
+      "children": [],
+      "role": "Text",
+      "name": "Wallet balance",
+      "value": {
+        "kind": "int",
+        "value": 125000000,
+        "text": "1.25000000 BTC (125,000,000 sats)"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 532.9853515625,
+        "y": 18.13525390625,
+        "w": 102.806640625,
+        "h": 15.7294921875
+      }
+    },
+    {
+      "id": 8,
+      "parent": 9,
+      "children": [],
+      "role": "Button",
+      "name": "Send",
+      "states": ["focusable"],
+      "actions": {
+        "standard": ["press", "focus"]
+      },
+      "bounds": {
+        "x": 647.7919921875,
+        "y": 10,
+        "w": 56.2080078125,
+        "h": 32
+      }
+    },
+    {
+      "id": 7,
+      "parent": 20,
+      "children": [],
+      "role": "Text",
+      "name": "",
+      "value": {
+        "kind": "text",
+        "text": "Signet demo workspace"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 200,
+        "y": 68,
+        "w": 148.69384765625,
+        "h": 15.7294921875
+      }
+    },
+    {
+      "id": 10,
+      "parent": 20,
+      "children": [15, 16, 17, 18, 19],
+      "role": "StatusBar",
+      "name": "Wallet status",
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 184,
+        "y": 217.380859375,
+        "w": 536,
+        "h": 42.619140625
+      },
+      "live": {
+        "politeness": "polite",
+        "atomic": false,
+        "relevant": {
+          "additions": true,
+          "removals": false,
+          "text": true
+        }
+      }
+    },
+    {
+      "id": 15,
+      "parent": 10,
+      "children": [],
+      "role": "Text",
+      "name": "Backend status",
+      "value": {
+        "kind": "int",
+        "value": 890123,
+        "text": "Electrum connected, block 890,123"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 196,
+        "y": 223.380859375,
+        "w": 199.31640625,
+        "h": 13.3095703125
+      }
+    },
+    {
+      "id": 16,
+      "parent": 10,
+      "children": [],
+      "role": "Group",
+      "name": "Signer 1, Desk",
+      "value": {
+        "kind": "text",
+        "text": "Here"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 409.31640625,
+        "y": 223.380859375,
+        "w": 56.5849609375,
+        "h": 13.3095703125
+      }
+    },
+    {
+      "id": 17,
+      "parent": 10,
+      "children": [],
+      "role": "Group",
+      "name": "Signer 2, Phone",
+      "value": {
+        "kind": "text",
+        "text": "Waiting"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 479.9013671875,
+        "y": 223.380859375,
+        "w": 72.48876953125,
+        "h": 13.3095703125
+      }
+    },
+    {
+      "id": 18,
+      "parent": 10,
+      "children": [],
+      "role": "Group",
+      "name": "Signer 3, Vault",
+      "value": {
+        "kind": "text",
+        "text": "Offline"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 566.39013671875,
+        "y": 223.380859375,
+        "w": 68.31005859375,
+        "h": 13.3095703125
+      }
+    },
+    {
+      "id": 19,
+      "parent": 10,
+      "children": [],
+      "role": "Text",
+      "name": "Nostr requests",
+      "value": {
+        "kind": "int",
+        "value": 1,
+        "text": "1 waiting on Nostr"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 196,
+        "y": 240.6904296875,
+        "w": 109.6298828125,
+        "h": 13.3095703125
+      }
+    }
+  ],
+  "events": [
+    {
+      "kind": "name_changed",
+      "id": 20
+    },
+    {
+      "kind": "focus_changed",
+      "id": 1
+    },
+    {
+      "kind": "active_descendant_changed",
+      "container": 1,
+      "active": 3
+    }
+  ]
+}

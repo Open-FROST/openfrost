@@ -78,52 +78,42 @@ fn signer_tile_uses_group_checkbox_text_for_plugin_waiting_and_button_only_for_s
     assert_eq!(qr_clicks.get(), 1);
 }
 
+fn is_checked(app: &App, cid: NodeId) -> bool {
+    app.a11y_snapshot()
+        .node(cid)
+        .unwrap()
+        .states
+        .contains(States::CHECKED)
+}
+
 #[test]
 fn signer_tile_focus_never_toggles_selection_while_space_and_a11y_toggle_do() {
     let mut ids = NodeIdMap::new();
-    let gid = ids.id_for_key(A11yKey::widget("tile"));
-    let cid = ids.id_for_key(A11yKey::widget("check"));
+    let (gid, cid) = (
+        ids.id_for_key(A11yKey::widget("tile")),
+        ids.id_for_key(A11yKey::widget("check")),
+    );
     let toggles = Rc::new(RefCell::new(Vec::new()));
     let log = toggles.clone();
-    let tile = SignerTile::new(sample_info(
-        1,
-        Assurance::Strong,
-        SignerTileState::Waiting,
-        false,
-    ))
-    .with_id(gid)
-    .check_id(cid)
-    .on_toggle(move |checked, _| log.borrow_mut().push(checked));
+    let info = sample_info(1, Assurance::Strong, SignerTileState::Waiting, false);
+    let tile = SignerTile::new(info)
+        .with_id(gid)
+        .check_id(cid)
+        .on_toggle(move |checked, _| log.borrow_mut().push(checked));
     let mut app = App::with_id_map(Box::new(tile), Theme::light(), ids);
     app.resize(Size::new(500.0, 120.0), 1.0);
     let _ = app.set_focus(None);
-    let (res, _) = app.perform_a11y(cid, A11yAction::Focus, None);
-    assert_eq!(res, A11yResult::Handled);
-    assert_eq!(app.focus(), Some(cid));
-    assert!(toggles.borrow().is_empty());
-
+    let res = app.perform_a11y(cid, A11yAction::Focus, None).0;
+    assert!(res == A11yResult::Handled && app.focus() == Some(cid) && toggles.borrow().is_empty());
     app.handle(Event::Key {
         key: Key::Space,
         mods: Mods::NONE,
         down: true,
     });
-    assert_eq!(*toggles.borrow(), vec![true]);
-    assert!(app
-        .a11y_snapshot()
-        .node(cid)
-        .unwrap()
-        .states
-        .contains(States::CHECKED));
-
-    let (t_res, _) = app.perform_a11y(cid, A11yAction::Toggle, None);
-    assert_eq!(t_res, A11yResult::Handled);
-    assert_eq!(*toggles.borrow(), vec![true, false]);
-    assert!(!app
-        .a11y_snapshot()
-        .node(cid)
-        .unwrap()
-        .states
-        .contains(States::CHECKED));
+    assert!(*toggles.borrow() == vec![true] && is_checked(&app, cid));
+    let t_res = app.perform_a11y(cid, A11yAction::Toggle, None).0;
+    assert!(t_res == A11yResult::Handled && *toggles.borrow() == vec![true, false]);
+    assert!(!is_checked(&app, cid));
 }
 
 #[test]
