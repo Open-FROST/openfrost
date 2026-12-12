@@ -9,9 +9,10 @@ use crate::widgets::sats::{
 
 /// This constant caps visual flow boxes and curves per side to bound rendering work.
 pub const MAX_VISUAL_FLOW_NODES: usize = 32;
-/// This constant caps linear accessibility detail nodes on large transactions.
+/// This constant caps linear accessibility detail nodes materialized per page.
 pub const MAX_A11Y_DETAIL_NODES: usize = 128;
 pub(super) const MAX_LABEL_CHARS: usize = 160;
+const MAX_SCRIPT_CHARS: usize = 65_536;
 
 /// `TxInput` describes one transaction input rendered in [`super::TxDiagram`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +27,8 @@ pub struct TxInput {
     pub label: Option<String>,
     /// This field holds the input `nSequence` value.
     pub sequence: u32,
+    /// This optional text holds the signing sighash type when known.
+    pub sighash_type: Option<String>,
 }
 
 /// `TxOutput` describes one transaction output rendered in [`super::TxDiagram`].
@@ -50,7 +53,7 @@ pub struct TxOutput {
 pub enum TxFee {
     /// Every input had a valid amount and the fee equals `inputs - outputs` in satoshis.
     Known(u64),
-    /// At least one input lacked a value or the input list was empty.
+    /// At least one input lacked a value or the input list was empty, with no invalid amounts.
     Unknown,
     /// Amounts overflowed, exceeded 21,000,000 BTC or outputs exceeded inputs.
     Invalid(&'static str),
@@ -75,23 +78,33 @@ pub struct TxModel {
     pub warnings: Vec<String>,
 }
 
-/// `compute_fee` computes the exact integer fee in satoshis without floating-point arithmetic.
+pub(super) struct BoxLines {
+    pub(super) primary: String,
+    pub(super) tag: Option<String>,
+    pub(super) amount: String,
+}
+
+/// `compute_fee` computes the exact integer fee in satoshis without floats. Invalid sums take
+/// precedence over missing input amounts regardless of input order.
 pub fn compute_fee(inputs: &[TxInput], outputs: &[TxOutput]) -> TxFee {
     let Some(out_sum) = checked_sum_sats(outputs.iter().map(|o| o.value_sats)) else {
         return TxFee::Invalid("Output sum exceeds 21,000,000 BTC");
     };
-    if inputs.is_empty() {
-        return TxFee::Unknown;
-    }
     let mut in_sum = 0_u64;
+    let mut has_unknown = inputs.is_empty();
     for inp in inputs {
-        let Some(val) = inp.value_sats else {
-            return TxFee::Unknown;
-        };
-        let Some(next) = in_sum.checked_add(val).filter(|&s| s <= MAX_BTC_SATS) else {
-            return TxFee::Invalid("Input sum exceeds 21,000,000 BTC");
-        };
-        in_sum = next;
+        match inp.value_sats {
+            Some(val) => {
+                let Some(next) = in_sum.checked_add(val).filter(|&s| s <= MAX_BTC_SATS) else {
+                    return TxFee::Invalid("Input sum exceeds 21,000,000 BTC");
+                };
+                in_sum = next;
+            }
+            None => has_unknown = true,
+        }
+    }
+    if has_unknown {
+        return TxFee::Unknown;
     }
     match in_sum.checked_sub(out_sum) {
         Some(fee) => TxFee::Known(fee),
@@ -99,52 +112,65 @@ pub fn compute_fee(inputs: &[TxInput], outputs: &[TxOutput]) -> TxFee {
     }
 }
 
-pub(super) fn fee_display_line(fee: TxFee, weight_wu: Option<u64>) -> String {
+pub(super) fn fee_display_parts(fee: TxFee, weight_wu: Option<u64>) -> (String, Option<String>) {
     match fee {
         TxFee::Known(sats) => {
             let base = format!("Fee {}", format_btc_sats(sats));
-            match weight_wu.and_then(|w| format_fee_rate_tenths(sats, w)) {
-                Some(rate) => format!("{base} ({rate})"),
-                None => base,
-            }
+            let rate = weight_wu.and_then(|w| format_fee_rate_tenths(sats, w));
+            (base, rate)
         }
-        TxFee::Unknown => "Fee unknown".to_string(),
-        TxFee::Invalid(reason) => format!("Fee invalid. {reason}"),
+        TxFee::Unknown => ("Fee unknown".to_string(), None),
+        TxFee::Invalid(reason) => (format!("Fee invalid. {reason}"), None),
     }
 }
 
-pub(super) fn input_box_lines(inp: &TxInput) -> (String, String) {
-    let title = inp
+pub(super) fn input_box_lines(inp: &TxInput) -> BoxLines {
+    let primary = safe_or(&inp.outpoint, "Input");
+    let tag = inp
         .label
         .as_deref()
         .map(|l| display_safe(l, MAX_LABEL_CHARS))
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| safe_or(&inp.outpoint, "Input"));
+        .map(|lbl| format!("Wallet label, {lbl}"));
     let amount = match inp.value_sats.filter(|&v| v <= MAX_BTC_SATS) {
         Some(v) => format_btc_sats(v),
         None => "Amount unknown".to_string(),
     };
-    (title, amount)
+    BoxLines {
+        primary,
+        tag,
+        amount,
+    }
 }
 
-pub(super) fn output_box_lines(out: &TxOutput) -> (String, String) {
-    let base = out
+pub(super) fn output_box_lines(out: &TxOutput) -> BoxLines {
+    let primary = out
         .address
         .as_deref()
         .map(|a| display_safe(a, MAX_LABEL_CHARS))
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| safe_or(&out.script_hex, "Output script"));
-    let title = if out.is_inferred_change {
-        format!("Change · {base}")
-    } else {
-        base
+    let lbl = out
+        .label
+        .as_deref()
+        .map(|l| display_safe(l, MAX_LABEL_CHARS))
+        .filter(|s| !s.trim().is_empty());
+    let tag = match (out.is_inferred_change, lbl) {
+        (true, Some(l)) => Some(format!("Believed change · Wallet label, {l}")),
+        (true, None) => Some("Believed change".to_string()),
+        (false, Some(l)) => Some(format!("Wallet label, {l}")),
+        (false, None) => None,
     };
     let amount = if out.value_sats <= MAX_BTC_SATS {
         format_btc_sats(out.value_sats)
     } else {
         "Amount invalid".to_string()
     };
-    (title, amount)
+    BoxLines {
+        primary,
+        tag,
+        amount,
+    }
 }
 
 pub(super) fn tx_meta_line(model: &TxModel) -> String {
@@ -155,8 +181,6 @@ pub(super) fn tx_meta_line(model: &TxModel) -> String {
     };
     format!("v{} · lock {} · {rbf}", model.version, model.lock_time)
 }
-
-const MAX_SCRIPT_CHARS: usize = 512;
 
 pub(super) fn safe_or(raw: &str, fallback: &str) -> String {
     let safe = display_safe(raw, MAX_LABEL_CHARS);
@@ -173,14 +197,21 @@ pub(super) fn input_detail_desc(inp: &TxInput) -> String {
         display_safe(&inp.address_or_script, MAX_SCRIPT_CHARS),
         format!("sequence {}", inp.sequence),
     ];
+    if let Some(sh) = inp
+        .sighash_type
+        .as_deref()
+        .map(|s| display_safe(s, MAX_LABEL_CHARS))
+        .filter(|s| !s.trim().is_empty())
+    {
+        parts.push(format!("sighash {sh}"));
+    }
     if let Some(lbl) = inp
         .label
         .as_deref()
         .map(|s| display_safe(s, MAX_LABEL_CHARS))
+        .filter(|s| !s.trim().is_empty())
     {
-        if !lbl.trim().is_empty() {
-            parts.push(format!("Wallet label: {lbl}"));
-        }
+        parts.push(format!("Wallet label: {lbl}"));
     }
     parts.join(". ")
 }
@@ -191,10 +222,9 @@ pub(super) fn output_detail_desc(out: &TxOutput, num: usize) -> String {
         .address
         .as_deref()
         .map(|s| display_safe(s, MAX_SCRIPT_CHARS))
+        .filter(|s| !s.trim().is_empty())
     {
-        if !addr.trim().is_empty() {
-            parts.push(addr);
-        }
+        parts.push(addr);
     }
     if !out.script_hex.trim().is_empty() {
         parts.push(display_safe(&out.script_hex, MAX_SCRIPT_CHARS));
@@ -206,10 +236,9 @@ pub(super) fn output_detail_desc(out: &TxOutput, num: usize) -> String {
         .label
         .as_deref()
         .map(|s| display_safe(s, MAX_LABEL_CHARS))
+        .filter(|s| !s.trim().is_empty())
     {
-        if !lbl.trim().is_empty() {
-            parts.push(format!("Wallet label: {lbl}"));
-        }
+        parts.push(format!("Wallet label: {lbl}"));
     }
     parts.join(". ")
 }

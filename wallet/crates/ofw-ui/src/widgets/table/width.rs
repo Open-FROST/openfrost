@@ -15,9 +15,8 @@ pub const SET_COLUMN_WIDTH_ACTION: &str = "set_column_width";
 const EMPTY_TABLE_STATUS: &str = "No rows";
 
 impl Table {
-    /// `on_header_width_request` registers the callback invoked with column index and current width
-    /// in logical points when `Menu`, `Shift+F10` or the `set_column_width` accessibility action
-    /// requests a numeric column-width dialog.
+    /// `on_header_width_request` registers a callback receiving column index and width in logical
+    /// points when `Menu`, `Shift+F10` or `set_column_width` requests resizing.
     pub fn on_header_width_request(mut self, callback: impl FnMut(usize, f32) + 'static) -> Table {
         self.on_header_width_request = Some(Box::new(callback));
         self

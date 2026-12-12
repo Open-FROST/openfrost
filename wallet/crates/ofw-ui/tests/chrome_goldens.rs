@@ -1,15 +1,20 @@
 #![forbid(unsafe_code)]
 
-mod chrome_support;
+#[path = "chrome_support/basics.rs"]
+mod basics;
+#[path = "chrome_support/menu_fix.rs"]
+mod menu_fix;
+#[path = "chrome_support/scenes.rs"]
+mod scenes;
 
 use std::path::Path;
 
-use chrome_support::scenes::{
+use ofw_raster::encode_png;
+use ofw_ui::{App, Size, Theme};
+use scenes::{
     dialog_modal_scene, menu_open_scene, shell_scene, signer_tiles_scene, tx_flow_scene,
     tx_linear_unknown_scene,
 };
-use ofw_raster::encode_png;
-use ofw_ui::{App, Size};
 
 const SCREENS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/screens");
 const TREES_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/trees");
@@ -72,17 +77,29 @@ fn golden_tx_diagram_flow_matches_1x_2x_and_tree() {
 #[test]
 fn golden_tx_diagram_linear_unknown_matches_1x_2x_and_tree() {
     let mut app = tx_linear_unknown_scene();
+    let snap = app.a11y_snapshot();
+    for section in ["Inputs", "Transaction", "Outputs"] {
+        let node = snap.nodes.iter().find(|n| n.name == section).unwrap();
+        assert!(
+            node.bounds.y >= 0.0 && node.bounds.bottom() <= 620.0,
+            "{section} cut off: {:?}",
+            node.bounds
+        );
+    }
     assert_tree("chrome_tx_linear_unknown", &app);
     assert_screen(
         "chrome-tx-diagram-linear-unknown",
         &mut app,
-        Size::new(460.0, 340.0),
+        Size::new(460.0, 620.0),
     );
 }
 
 #[test]
 fn golden_dialog_modal_matches_1x_2x_and_tree() {
     let mut app = dialog_modal_scene();
+    let focused = app.focus().expect("dialog initial focus");
+    let node = app.a11y_snapshot().node(focused).unwrap().clone();
+    assert!(node.bounds.y >= 0.0 && node.bounds.bottom() <= 360.0);
     assert_tree("chrome_dialog_modal", &app);
     assert_screen("chrome-dialog-modal", &mut app, Size::new(640.0, 360.0));
 }
@@ -92,4 +109,30 @@ fn golden_menu_open_matches_1x_2x_and_tree() {
     let mut app = menu_open_scene();
     assert_tree("chrome_menu_open", &app);
     assert_screen("chrome-menu-open", &mut app, Size::new(420.0, 280.0));
+}
+
+#[test]
+fn all_chrome_scenes_validate_across_text_scales_and_reduced_motion() {
+    let builders: [fn() -> App; 6] = [
+        shell_scene,
+        signer_tiles_scene,
+        tx_flow_scene,
+        tx_linear_unknown_scene,
+        dialog_modal_scene,
+        menu_open_scene,
+    ];
+    for text_scale in [1.0_f32, 2.0_f32] {
+        for reduced_motion in [false, true] {
+            let theme = Theme::light()
+                .with_text_scale(text_scale)
+                .with_reduced_motion(reduced_motion);
+            for build in builders {
+                let mut app = build();
+                app.set_theme(theme);
+                let _ = app.render();
+                app.a11y_snapshot().validate().expect("matrix validates");
+                assert!(!app.is_locked());
+            }
+        }
+    }
 }

@@ -1,0 +1,178 @@
+#![forbid(unsafe_code)]
+
+use std::any::Any;
+
+use ofw_ui::{
+    compute_fee, A11yAction, A11yKey, A11yResult, App, Event, Key, Mods, NodeId, NodeIdMap, Point,
+    Size, Theme, TxDiagram, TxFee, TxInput, TxModel, TxOutput, MAX_A11Y_DETAIL_NODES, MAX_BTC_SATS,
+};
+
+fn mk_in(vout: u32, val: Option<u64>, label: Option<&str>, sighash: Option<&str>) -> TxInput {
+    TxInput {
+        outpoint: format!("deadbeef:{vout}"),
+        value_sats: val,
+        address_or_script: format!("tb1pinput{vout}"),
+        label: label.map(str::to_string),
+        sequence: 0xFFFF_FFFD,
+        sighash_type: sighash.map(str::to_string),
+    }
+}
+
+fn mk_out(index: usize, value_sats: u64, script_hex: String, change: bool) -> TxOutput {
+    TxOutput {
+        index,
+        value_sats,
+        address: Some(format!(
+            "tb1p0123456789abcdef0123456789abcdef0123456789out{index}"
+        )),
+        script_hex,
+        is_inferred_change: change,
+        label: Some("Cold".into()),
+    }
+}
+
+fn many_inputs_model(warnings: Vec<String>) -> TxModel {
+    let inputs: Vec<TxInput> = (0..127)
+        .map(|i| mk_in(i, Some(10_000), None, None))
+        .collect();
+    TxModel {
+        version: 2,
+        lock_time: 0,
+        rbf_signaled: true,
+        weight_wu: Some(800),
+        inputs,
+        outputs: vec![mk_out(0, 100_000, "5120aa".into(), false)],
+        warnings,
+    }
+}
+
+fn long_script_model(script: &str) -> TxModel {
+    TxModel {
+        version: 2,
+        lock_time: 0,
+        rbf_signaled: true,
+        weight_wu: Some(401),
+        inputs: vec![mk_in(
+            0,
+            Some(MAX_BTC_SATS),
+            Some("Vault"),
+            Some("ALL|ANYONECANPAY"),
+        )],
+        outputs: vec![
+            mk_out(0, MAX_BTC_SATS - 2_000, script.into(), false),
+            mk_out(1, 0, "6a".into(), true),
+        ],
+        warnings: Vec::new(),
+    }
+}
+
+fn find_id(app: &App, name: &str) -> NodeId {
+    app.a11y_snapshot()
+        .nodes
+        .iter()
+        .find(|n| n.name == name)
+        .unwrap()
+        .id
+}
+
+#[test]
+fn compute_fee_is_order_independent_for_unknown_and_invalid_inputs() {
+    let a = [
+        mk_in(0, None, None, None),
+        mk_in(1, Some(u64::MAX), None, None),
+    ];
+    let b = [
+        mk_in(1, Some(u64::MAX), None, None),
+        mk_in(0, None, None, None),
+    ];
+    assert_eq!(compute_fee(&a, &[]), compute_fee(&b, &[]));
+    assert!(matches!(compute_fee(&a, &[]), TxFee::Invalid(_)));
+}
+
+#[test]
+fn detail_budget_preserves_outputs_and_warnings_and_paginates_omitted_inputs() {
+    let model = many_inputs_model(vec!["High fee warning".into()]);
+    let mut app = App::new(Box::new(TxDiagram::new(model)), Theme::light());
+    app.resize(Size::new(760.0, 260.0), 1.0);
+    let snap = app.a11y_snapshot();
+    assert!(snap.nodes.iter().any(|n| n.name == "Transaction warning"));
+    assert!(snap.nodes.iter().any(|n| n.name == "Output 1"));
+    let details = snap.node(find_id(&app, "Linear details")).unwrap();
+    assert_eq!(details.children.len(), MAX_A11Y_DETAIL_NODES);
+    let more = find_id(&app, "Additional entries");
+    let res = app.perform_a11y(more, A11yAction::Press, None).0;
+    assert_eq!(res, A11yResult::Handled);
+    assert!(app
+        .a11y_snapshot()
+        .nodes
+        .iter()
+        .any(|n| n.name == "Input 127"));
+}
+
+#[test]
+fn large_diagram_scrolls_outputs_into_view_via_a11y_wheel_and_keys() {
+    let mut ids = NodeIdMap::new();
+    let did = ids.id_for_key(A11yKey::widget("big-tx"));
+    let diag = TxDiagram::new(many_inputs_model(Vec::new())).with_id(did);
+    let mut app = App::with_id_map(Box::new(diag), Theme::light(), ids);
+    app.resize(Size::new(760.0, 260.0), 1.0);
+    let out_id = find_id(&app, "Outputs");
+    assert!(app.a11y_snapshot().node(out_id).unwrap().bounds.bottom() > 260.0);
+    let res = app.perform_a11y(out_id, A11yAction::ScrollTo, None).0;
+    assert_eq!(res, A11yResult::Handled);
+    assert!(app.a11y_snapshot().node(out_id).unwrap().bounds.bottom() <= 260.0);
+    let _ = app.set_focus(Some(did));
+    let home = Event::Key {
+        key: Key::Home,
+        mods: Mods::NONE,
+        down: true,
+    };
+    app.handle(home);
+    assert!(app.a11y_snapshot().node(out_id).unwrap().bounds.bottom() > 260.0);
+    let wheel = Event::Scroll {
+        at: Point::new(40.0, 40.0),
+        dx: 0.0,
+        dy: 400.0,
+    };
+    app.handle(wheel);
+    let _ = app.render();
+}
+
+fn desc_of(app: &App, name: &str) -> String {
+    let id = find_id(app, name);
+    app.a11y_snapshot()
+        .node(id)
+        .unwrap()
+        .description
+        .clone()
+        .unwrap_or_default()
+}
+
+#[test]
+fn complete_600_char_script_sighash_linear_amount_reflow_and_durable_ids_hold() {
+    let long_script = "ab".repeat(300);
+    let model = long_script_model(&long_script);
+    let mut ids = NodeIdMap::new();
+    let did = ids.id_for_key(A11yKey::widget("diag-reflow"));
+    let mut app = App::with_id_map(
+        Box::new(TxDiagram::new(model.clone()).with_id(did)),
+        Theme::light(),
+        ids,
+    );
+    app.resize(Size::new(520.0, 400.0), 1.0);
+    assert!(desc_of(&app, "Input 1").contains("sighash ALL|ANYONECANPAY"));
+    assert!(desc_of(&app, "Output 1").contains(&long_script));
+    let snap = app.a11y_snapshot();
+    assert!(
+        snap.node(find_id(&app, "Outputs")).unwrap().bounds.y
+            > snap.node(find_id(&app, "Inputs")).unwrap().bounds.y
+    );
+    let out2_before = find_id(&app, "Output 2");
+    let _ = app.update_root(|r, _| {
+        let d = (r as &mut dyn Any).downcast_mut::<TxDiagram>().unwrap();
+        let mut swapped = model.clone();
+        swapped.outputs.swap(0, 1);
+        d.set_model(swapped);
+    });
+    assert_eq!(out2_before, find_id(&app, "Output 2"));
+}

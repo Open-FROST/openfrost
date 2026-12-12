@@ -1,14 +1,30 @@
 //! This module builds the semantic accessibility tree for [`super::TxDiagram`], linking
-//! `flows_to` groups and a bounded `Linear details` group.
+//! `flows_to` groups, scroll targets and a paginated `Linear details` group.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+use super::a11y_details::emit_details_group;
 use super::layout::DiagramLayout;
-use super::model::{
-    compute_fee, input_detail_desc, output_detail_desc, safe_or, tx_meta_line, TxFee, TxInput,
-    TxModel, TxOutput, MAX_A11Y_DETAIL_NODES,
-};
-use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role};
-use crate::geometry::Rect;
+use super::model::{compute_fee, tx_meta_line, TxFee, TxModel};
+use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role, States};
+use crate::geometry::{Point, Rect};
 use crate::widgets::sats::{format_fee_rate_tenths, sats_a11y_value};
+
+pub(super) type TargetMap = RefCell<BTreeMap<NodeId, DiagramTarget>>;
+
+#[derive(Clone, Copy)]
+pub(super) enum DiagramTarget {
+    ScrollSection(f32, f32),
+    NextDetailPage,
+}
+
+struct EmitCtx<'a> {
+    wid: NodeId,
+    layout: &'a DiagramLayout,
+    scrollable: bool,
+    targets: &'a TargetMap,
+}
 
 const IN_LABELS: [&str; 5] = [
     "ofw-ui:tx-inputs",
@@ -30,19 +46,57 @@ pub(super) fn build_diagram_a11y(
     name: &str,
     model: &TxModel,
     layout: &DiagramLayout,
+    detail_page: usize,
+    targets: &TargetMap,
     builder: &mut A11yBuilder,
 ) -> Option<NodeId> {
-    let root = A11yNode::new(widget_id, Role::Group, name, builder.bounds(layout.size));
+    targets.borrow_mut().clear();
+    let scrollable = layout.max_scroll() > 0.0;
+    let mut root = A11yNode::new(widget_id, Role::Group, name, builder.bounds(layout.size));
+    if scrollable {
+        root.states.insert(States::FOCUSABLE);
+        root.actions.focus = true;
+    }
+    let ctx = EmitCtx {
+        wid: widget_id,
+        layout,
+        scrollable,
+        targets,
+    };
     let mut ids = GroupIds::default();
+    let clip = Rect::from_origin_size(Point::ZERO, layout.size);
     let root_id = builder.with_node(root, |b| {
-        let (in_n, out_n) = (model.inputs.len(), model.outputs.len());
-        ids.inputs = emit_count_group(widget_id, IN_LABELS, in_n, layout.inputs_group, b);
-        ids.tx = emit_tx_group(widget_id, model, layout, b);
-        ids.outputs = emit_count_group(widget_id, OUT_LABELS, out_n, layout.outputs_group, b);
-        ids.details = emit_details_group(widget_id, model, layout, b);
+        b.with_clip(clip, |b| ids = emit_sections(&ctx, model, detail_page, b));
     });
     wire_relations(builder, root_id, ids);
     Some(root_id)
+}
+
+fn emit_sections(
+    ctx: &EmitCtx<'_>,
+    model: &TxModel,
+    detail_page: usize,
+    b: &mut A11yBuilder,
+) -> GroupIds {
+    let db = ctx.layout.details_group.translate(b.origin());
+    GroupIds {
+        inputs: emit_count_group(
+            ctx,
+            IN_LABELS,
+            model.inputs.len(),
+            ctx.layout.inputs_group,
+            b,
+        ),
+        tx: emit_tx_group(ctx, model, b),
+        outputs: emit_count_group(
+            ctx,
+            OUT_LABELS,
+            model.outputs.len(),
+            ctx.layout.outputs_group,
+            b,
+        ),
+        details: emit_details_group(ctx.wid, model, db, detail_page, ctx.targets, b),
+    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -72,46 +126,56 @@ fn wire_relations(builder: &mut A11yBuilder, root_id: NodeId, ids: GroupIds) {
 }
 
 fn emit_count_group(
-    wid: NodeId,
+    ctx: &EmitCtx<'_>,
     labels: [&str; 5],
     count: usize,
     local_bounds: Rect,
     b: &mut A11yBuilder,
 ) -> Option<NodeId> {
     let [key_kind, group_name, leaf_name, singular, plural] = labels;
-    let gid = b.id_for_key(A11yKey::model(key_kind, wid.raw()));
+    let gid = b.id_for_key(A11yKey::model(key_kind, ctx.wid.raw()));
     let bounds = local_bounds.translate(b.origin());
-    let group = A11yNode::new(gid, Role::Group, group_name, bounds);
+    let mut group = A11yNode::new(gid, Role::Group, group_name, bounds);
+    group.actions.scroll_to = ctx.scrollable;
     let live = b.with_node(group, |b| {
-        let tid = b.id_for_key(A11yKey::model(key_kind, wid.raw()).part("count"));
+        let tid = b.id_for_key(A11yKey::model(key_kind, ctx.wid.raw()).part("count"));
         let mut leaf = A11yNode::new(tid, Role::Text, leaf_name, bounds);
         let word = if count == 1 { singular } else { plural };
-        leaf.value = Some(A11yValue::int(
-            count.min(i64::MAX as usize) as i64,
-            format!("{count} {word}"),
-        ));
+        leaf.value = Some(match i64::try_from(count) {
+            Ok(v) => A11yValue::int(v, format!("{count} {word}")),
+            Err(_) => A11yValue::Text(format!("{count} {word}")),
+        });
         b.add_leaf(leaf);
     });
+    record_scroll_target(ctx, gid, live, local_bounds);
     Some(live)
 }
 
-fn emit_tx_group(
-    wid: NodeId,
-    model: &TxModel,
-    layout: &DiagramLayout,
-    b: &mut A11yBuilder,
-) -> Option<NodeId> {
-    let gid = b.id_for_key(A11yKey::model("ofw-ui:tx-summary", wid.raw()));
-    let bounds = layout.tx_group.translate(b.origin());
-    let group = A11yNode::new(gid, Role::Group, "Transaction", bounds);
+fn emit_tx_group(ctx: &EmitCtx<'_>, model: &TxModel, b: &mut A11yBuilder) -> Option<NodeId> {
+    let gid = b.id_for_key(A11yKey::model("ofw-ui:tx-summary", ctx.wid.raw()));
+    let bounds = ctx.layout.tx_group.translate(b.origin());
+    let mut group = A11yNode::new(gid, Role::Group, "Transaction", bounds);
+    group.actions.scroll_to = ctx.scrollable;
     let live = b.with_node(group, |b| {
-        emit_fee_leaf(wid, model, bounds, b);
-        let mid = b.id_for_key(A11yKey::model("ofw-ui:tx-meta", wid.raw()));
+        emit_fee_leaf(ctx.wid, model, bounds, b);
+        let mid = b.id_for_key(A11yKey::model("ofw-ui:tx-meta", ctx.wid.raw()));
         let mut meta = A11yNode::new(mid, Role::Text, "Transaction metadata", bounds);
         meta.value = Some(A11yValue::Text(tx_meta_line(model)));
         b.add_leaf(meta);
     });
+    record_scroll_target(ctx, gid, live, ctx.layout.tx_group);
     Some(live)
+}
+
+fn record_scroll_target(ctx: &EmitCtx<'_>, raw: NodeId, live: NodeId, rect: Rect) {
+    if !ctx.scrollable {
+        return;
+    }
+    let sy = ctx.layout.scroll_y;
+    let target = DiagramTarget::ScrollSection(rect.y + sy, rect.bottom() + sy);
+    let mut map = ctx.targets.borrow_mut();
+    map.insert(raw, target);
+    map.insert(live, target);
 }
 
 fn emit_fee_leaf(wid: NodeId, model: &TxModel, bounds: Rect, b: &mut A11yBuilder) {
@@ -134,97 +198,4 @@ fn emit_fee_leaf(wid: NodeId, model: &TxModel, bounds: Rect, b: &mut A11yBuilder
         }
     }
     b.add_leaf(leaf);
-}
-
-fn emit_details_group(
-    wid: NodeId,
-    model: &TxModel,
-    layout: &DiagramLayout,
-    b: &mut A11yBuilder,
-) -> Option<NodeId> {
-    let gid = b.id_for_key(A11yKey::model("ofw-ui:tx-details", wid.raw()));
-    let bounds = layout.details_group.translate(b.origin());
-    let group = A11yNode::new(gid, Role::Group, "Linear details", bounds);
-    let total = model
-        .inputs
-        .len()
-        .saturating_add(model.outputs.len())
-        .saturating_add(model.warnings.len());
-    let cap = if total > MAX_A11Y_DETAIL_NODES {
-        MAX_A11Y_DETAIL_NODES - 1
-    } else {
-        total
-    };
-    let live = b.with_node(group, |b| {
-        emit_bounded_details(wid, model, bounds, total, cap, b)
-    });
-    Some(live)
-}
-
-fn emit_bounded_details(
-    wid: NodeId,
-    model: &TxModel,
-    bounds: Rect,
-    total: usize,
-    cap: usize,
-    b: &mut A11yBuilder,
-) {
-    let mut emitted = 0_usize;
-    for (i, inp) in model.inputs.iter().take(cap).enumerate() {
-        emit_input_detail(wid, i, inp, bounds, b);
-        emitted += 1;
-    }
-    for (i, out) in model.outputs.iter().take(cap - emitted).enumerate() {
-        emit_output_detail(wid, i, out, bounds, b);
-        emitted += 1;
-    }
-    for (i, warn) in model.warnings.iter().take(cap - emitted).enumerate() {
-        emit_warning_detail(wid, i, warn, bounds, b);
-        emitted += 1;
-    }
-    if total > emitted {
-        emit_overflow_detail(wid, total - emitted, bounds, b);
-    }
-}
-
-fn emit_overflow_detail(wid: NodeId, omitted: usize, bounds: Rect, b: &mut A11yBuilder) {
-    let oid = b.id_for_key(A11yKey::model("ofw-ui:tx-detail-overflow", wid.raw()));
-    let mut leaf = A11yNode::new(oid, Role::Text, "Additional entries", bounds);
-    let msg = format!("{omitted} additional transaction entries omitted from details tree.");
-    leaf.value = Some(A11yValue::Text(msg));
-    b.add_leaf(leaf);
-}
-
-fn emit_input_detail(wid: NodeId, idx: usize, inp: &TxInput, bounds: Rect, b: &mut A11yBuilder) {
-    let key = A11yKey::model("ofw-ui:tx-detail-in", wid.raw()).part(format!("i-{idx}"));
-    let mut node = A11yNode::new(
-        b.id_for_key(key),
-        Role::Text,
-        format!("Input {}", idx + 1),
-        bounds,
-    );
-    node.value = Some(sats_a11y_value(inp.value_sats));
-    node.description = Some(input_detail_desc(inp));
-    b.add_leaf(node);
-}
-
-fn emit_output_detail(wid: NodeId, idx: usize, out: &TxOutput, bounds: Rect, b: &mut A11yBuilder) {
-    let key = A11yKey::model("ofw-ui:tx-detail-out", wid.raw()).part(format!("o-{idx}"));
-    let num = out.index.saturating_add(1);
-    let mut node = A11yNode::new(
-        b.id_for_key(key),
-        Role::Text,
-        format!("Output {num}"),
-        bounds,
-    );
-    node.value = Some(sats_a11y_value(Some(out.value_sats)));
-    node.description = Some(output_detail_desc(out, num));
-    b.add_leaf(node);
-}
-
-fn emit_warning_detail(wid: NodeId, idx: usize, warn: &str, bounds: Rect, b: &mut A11yBuilder) {
-    let key = A11yKey::model("ofw-ui:tx-detail-warn", wid.raw()).part(format!("w-{idx}"));
-    let mut node = A11yNode::new(b.id_for_key(key), Role::Text, "Transaction warning", bounds);
-    node.value = Some(A11yValue::Text(safe_or(warn, "Warning")));
-    b.add_leaf(node);
 }

@@ -1,6 +1,7 @@
 //! Deterministic scenes for `tests/chrome_goldens.rs`.
 
-use super::{id, key, sample_menu_spec};
+use super::basics::{id, key};
+use super::menu_fix::sample_menu_spec;
 use ofw_ui::{
     App, Assurance, BackendStatus, Button, Column, Dialog, DialogKind, Header, Key, Label, Menu,
     Mods, NetworkKind, NodeId, NodeIdMap, Padding, RailItem, Row, SideRail, SignerInfo,
@@ -152,6 +153,7 @@ fn tx_in(outpoint: &str, value_sats: Option<u64>, addr: &str, label: Option<&str
         address_or_script: addr.into(),
         label: label.map(str::to_string),
         sequence: 0xFFFF_FFFD,
+        sighash_type: Some("DEFAULT".into()),
     }
 }
 
@@ -210,7 +212,7 @@ pub fn tx_linear_unknown_scene() -> App {
     let root = Column::new().padding(Padding::all(8.0)).push(diag);
     let theme = Theme::light().with_text_scale(2.0);
     let mut app = App::with_id_map(Box::new(root), theme, ids).with_title("Tx Linear");
-    app.resize(Size::new(460.0, 340.0), 1.0);
+    app.resize(Size::new(460.0, 620.0), 1.0);
     app
 }
 

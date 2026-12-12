@@ -12,6 +12,7 @@ fn sample_input(vout: u32, value_sats: Option<u64>, label: Option<&str>) -> TxIn
         address_or_script: format!("tb1pinput{vout}"),
         label: label.map(str::to_string),
         sequence: 0xFFFF_FFFD,
+        sighash_type: Some("ALL".into()),
     }
 }
 

@@ -7,7 +7,8 @@ pub const SATS_PER_BTC: u64 = 100_000_000;
 /// This constant caps valid Bitcoin amounts at 21,000,000 BTC in satoshis.
 pub const MAX_BTC_SATS: u64 = 2_100_000_000_000_000;
 
-/// `format_btc_sats` formats `sats` as an exact fixed-precision BTC string without floats.
+/// `format_btc_sats` formats any `u64` satoshi count as an exact fixed-precision BTC string
+/// without floats. Supply-cap checks belong to [`checked_sum_sats`] and [`sats_a11y_value`].
 pub fn format_btc_sats(sats: u64) -> String {
     let whole = sats / SATS_PER_BTC;
     let frac = sats % SATS_PER_BTC;
@@ -52,14 +53,15 @@ pub fn checked_sum_sats(values: impl IntoIterator<Item = u64>) -> Option<u64> {
     Some(total)
 }
 
-/// `format_fee_rate_tenths` formats an integer `sat/vB` fee rate to one decimal place using
-/// `fee_sats * 40 / weight_wu`. It returns `None` when `weight_wu` is zero or `fee_sats` exceeds
-/// [`MAX_BTC_SATS`].
+/// `format_fee_rate_tenths` formats an integer BIP-141 `sat/vB` fee rate to one decimal place
+/// using `vbytes = weight_wu.div_ceil(4)` and `fee_sats * 10 / vbytes`. It returns `None` when
+/// `weight_wu` is zero or `fee_sats` exceeds [`MAX_BTC_SATS`].
 pub fn format_fee_rate_tenths(fee_sats: u64, weight_wu: u64) -> Option<String> {
     if weight_wu == 0 || fee_sats > MAX_BTC_SATS {
         return None;
     }
-    let tenths = u128::from(fee_sats).checked_mul(40)? / u128::from(weight_wu);
+    let vbytes = weight_wu.div_ceil(4);
+    let tenths = u128::from(fee_sats).checked_mul(10)? / u128::from(vbytes);
     let whole = tenths / 10;
     let frac = tenths % 10;
     Some(format!("{whole}.{frac} sat/vB"))
@@ -91,19 +93,31 @@ mod tests {
     }
 
     #[test]
-    fn checked_sum_and_fee_rate_stay_exact_without_floats() {
+    fn checked_sum_and_fee_rate_cover_all_bip141_weight_remainders() {
         assert_eq!(checked_sum_sats([MAX_BTC_SATS]), Some(MAX_BTC_SATS));
         assert_eq!(checked_sum_sats([MAX_BTC_SATS, 1]), None);
         assert_eq!(checked_sum_sats([u64::MAX, 1]), None);
         assert_eq!(format_fee_rate_tenths(1_000, 0), None);
         assert_eq!(format_fee_rate_tenths(MAX_BTC_SATS + 1, 400), None);
         assert_eq!(
-            format_fee_rate_tenths(1_550, 400),
-            Some("15.5 sat/vB".to_string())
+            format_fee_rate_tenths(2_000, 400),
+            Some("20.0 sat/vB".into())
+        );
+        assert_eq!(
+            format_fee_rate_tenths(2_000, 401),
+            Some("19.8 sat/vB".into())
+        );
+        assert_eq!(
+            format_fee_rate_tenths(2_000, 402),
+            Some("19.8 sat/vB".into())
+        );
+        assert_eq!(
+            format_fee_rate_tenths(2_000, 403),
+            Some("19.8 sat/vB".into())
         );
         assert_eq!(
             format_fee_rate_tenths(1_234, 568),
-            Some("8.6 sat/vB".to_string())
+            Some("8.6 sat/vB".into())
         );
     }
 }

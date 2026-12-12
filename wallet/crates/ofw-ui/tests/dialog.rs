@@ -1,18 +1,25 @@
 #![forbid(unsafe_code)]
 
-mod chrome_support;
+#[path = "chrome_support/basics.rs"]
+mod basics;
+#[path = "chrome_support/query.rs"]
+mod query;
+#[path = "chrome_support/table_fix.rs"]
+mod table_fix;
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use chrome_support::{id, key, node_by_name, node_by_role, two_cols, SmallModel};
+use basics::{id, key};
 use ofw_ui::widgets::table::{Table, SET_COLUMN_WIDTH_ACTION};
 use ofw_ui::{
     A11yAction, A11yResult, A11yValue, App, AppEffect, Button, Column, ColumnWidthDialog, Dialog,
     DialogKind, Event, Handled, Key, Mods, MouseButton, NodeId, NodeIdMap, Padding, Point, Role,
     Size, States, Theme,
 };
+use query::{node_by_name, node_by_role};
+use table_fix::{two_cols, SmallModel};
 
 struct Fix {
     app: App,

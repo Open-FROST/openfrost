@@ -1,18 +1,26 @@
 #![forbid(unsafe_code)]
 
-mod chrome_support;
+#[path = "chrome_support/basics.rs"]
+mod basics;
+#[path = "chrome_support/menu_fix.rs"]
+mod menu_fix;
+#[path = "chrome_support/query.rs"]
+mod query;
+#[path = "chrome_support/receiver.rs"]
+mod receiver;
 
 use std::any::Any;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use chrome_support::{
-    id, key, menu_item, node_by_name, node_by_role, sample_menu_spec, CmdReceiver,
-};
+use basics::{id, key};
+use menu_fix::{menu_item, sample_menu_spec};
 use ofw_ui::{
     A11yAction, A11yResult, App, Button, Column, Dialog, Handled, Key, Menu, MenuCommandOut,
     MenuEntry, MenuLayer, MenuSpec, Mods, NodeId, NodeIdMap, Point, Role, Size, States, Theme,
 };
+use query::{node_by_name, node_by_role};
+use receiver::CmdReceiver;
 
 fn active_name(app: &App) -> String {
     let snap = app.a11y_snapshot();

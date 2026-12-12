@@ -1,0 +1,111 @@
+//! This module paints individual [`super::TxDiagram`] boxes and single-line or middle-ellipsized
+//! transaction text.
+
+use ofw_font::{ellipsize, layout_line, Font};
+use ofw_raster::Color;
+
+use super::model::BoxLines;
+use crate::geometry::{Point, Rect};
+use crate::render::PaintCx;
+use crate::theme::{TextStyle, CORNER_RADIUS};
+
+pub(super) const BOX_PAD_X: f32 = 8.0;
+pub(super) const BOX_PAD_Y: f32 = 5.0;
+
+pub(super) fn paint_box(
+    cx: &mut PaintCx,
+    rect: Rect,
+    lines: &BoxLines,
+    fill: Color,
+    border: Color,
+) {
+    if rect.is_empty() {
+        return;
+    }
+    let theme = *cx.theme();
+    cx.fill_rounded_rect(rect, CORNER_RADIUS, fill);
+    cx.stroke_rect(rect, 1.0, border);
+    paint_box_lines(cx, rect, lines, theme);
+}
+
+fn paint_box_lines(cx: &mut PaintCx, rect: Rect, lines: &BoxLines, theme: crate::theme::Theme) {
+    let w = (rect.w - BOX_PAD_X * 2.0).max(0.0);
+    let (x, mut y) = (rect.x + BOX_PAD_X, rect.y + BOX_PAD_Y);
+    let p = Point::new(x, y);
+    y += draw_middle_line(cx, p, w, &lines.primary, TextStyle::Small, theme.muted_text) + 1.0;
+    if let Some(tag) = &lines.tag {
+        y += draw_line(cx, Point::new(x, y), w, tag, TextStyle::Small, theme.ink) + 1.0;
+    }
+    let _ = draw_line(
+        cx,
+        Point::new(x, y),
+        w,
+        &lines.amount,
+        TextStyle::Mono,
+        theme.ink,
+    );
+}
+
+pub(super) fn draw_line(
+    cx: &mut PaintCx,
+    at: Point,
+    max_w: f32,
+    text: &str,
+    style: TextStyle,
+    color: Color,
+) -> f32 {
+    let pt = cx.theme().font_size(style);
+    let font = cx.fonts().for_style(style);
+    let lh = font.line_metrics(pt).height();
+    if max_w > 0.0 {
+        let shown = ellipsize(font, text, pt, max_w);
+        if !shown.is_empty() {
+            cx.draw_text(&shown, at, style, color);
+        }
+    }
+    lh
+}
+
+fn draw_middle_line(
+    cx: &mut PaintCx,
+    at: Point,
+    max_w: f32,
+    text: &str,
+    style: TextStyle,
+    color: Color,
+) -> f32 {
+    let pt = cx.theme().font_size(style);
+    let font = cx.fonts().for_style(style);
+    let lh = font.line_metrics(pt).height();
+    if max_w > 0.0 {
+        let shown = middle_ellipsize(font, text, pt, max_w);
+        if !shown.is_empty() {
+            cx.draw_text(&shown, at, style, color);
+        }
+    }
+    lh
+}
+
+fn middle_ellipsize(font: &Font<'_>, text: &str, pt: f32, max_w: f32) -> String {
+    if layout_line(font, text, pt).width <= max_w {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= 4 {
+        return ellipsize(font, text, pt, max_w);
+    }
+    let mut best = ellipsize(font, text, pt, max_w);
+    let mut keep = 2_usize;
+    while keep * 2 < chars.len() {
+        let head: String = chars[..keep].iter().collect();
+        let tail: String = chars[chars.len() - keep..].iter().collect();
+        let cand = format!("{head}\u{2026}{tail}");
+        if layout_line(font, &cand, pt).width <= max_w {
+            best = cand;
+            keep += 1;
+        } else {
+            break;
+        }
+    }
+    best
+}

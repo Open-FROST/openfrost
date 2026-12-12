@@ -589,46 +589,70 @@ chrome widgets.
 - **Icons.** `widgets/icons.rs` draws finite vector status and transport shapes through
   `PaintCx::fill_path`. The shapes cover checks, clocks, hollow circles, warning triangles, USB
   plugs, QR grids, Nostr bubbles, dots and chevrons.
-- **Satoshi formatting.** `widgets/sats.rs` formats Bitcoin amounts with checked `u64` integer
-  arithmetic capped at `MAX_BTC_SATS` (`2_100_000_000_000_000`). `sats_a11y_value` maps `None` to
-  `A11yValue::unknown_int()`, and `format_fee_rate_tenths` computes `sat/vB` tenths using integer
-  math.
-- **Live speech queue.** `LiveQueue` queues wallet announcements up to `MAX_QUEUED_SPEECH` (16) and
-  sanitizes every dynamic argument with `sanitize_live_arg`. Repeated `Waiting` and connection
-  updates coalesce per signer slot. Queue eviction preserves `SignerSigned` and `ThresholdReached`
-  announcements.
+- **Satoshi formatting.** `widgets/sats.rs` formats Bitcoin amounts with exact integer math.
+  `format_btc_sats` formats any `u64` satoshi count without floats. `checked_sum_sats` and
+  `sats_a11y_value` enforce the `MAX_BTC_SATS` (`2_100_000_000_000_000`) supply cap.
+  `sats_a11y_value` maps missing or over-cap amounts to `A11yValue::unknown_int()`.
+  `format_fee_rate_tenths` computes BIP-141 `sat/vB` tenths using `weight_wu.div_ceil(4)`.
+- **Live speech queue.** `LiveQueue` holds up to `MAX_QUEUED_SPEECH` (16) wallet announcements and
+  sanitizes every dynamic argument with `sanitize_live_arg`. Repeated waiting, connection and
+  signed updates coalesce per signer slot. A signed update removes any pending waiting update for
+  the same slot. Eviction drops waiting and connection updates first while keeping blocking
+  warnings, threshold notices and signed milestone summaries intact.
 - **SideRail.** `widgets/side_rail.rs` implements a navy (`#102F3B`) `Role::Navigation` landmark
-  with `RailItem` buttons and `active_descendant`. `Tab` crosses the rail in one stop, arrow keys
-  move across enabled items and `Enter`, `Space` or clicks select the current destination. The rail
-  records `FocusRingStyle::OnRail` focus rings.
+  with `RailItem` buttons and `active_descendant`. `Tab` crosses the rail in one stop, and arrow
+  keys move across enabled items and scroll the active item into view. `Enter`, `Space` or clicks
+  invoke `on_select(&SideRail, usize, &mut EventCx)` for enabled items only. Disabled items never
+  become current. The rail keeps `FocusRingStyle::OnRail` rings inside its navy bounds.
 - **Header.** `widgets/header.rs` implements a `Role::Header` bar with a sanitized `Role::Heading`
-  wallet name, threshold text, an optional test-network badge, an exact balance and an optional
-  action child. Test networks draw an amber warning triangle and border.
+  wallet name and threshold text. It also shows an optional test-network badge, an exact balance
+  and an optional action child. Narrow or scaled layouts wrap metadata, balance and action rows
+  inside the header width. Test networks draw an amber warning triangle and border.
 - **StatusBar.** `widgets/status_bar.rs` implements a polite `Role::StatusBar` live region on light
-  surface tokens. It publishes backend height as `A11yValue::Int`, per-signer presence groups with
-  distinct vector shapes and words, and waiting Nostr counts.
+  surface tokens. It publishes representable counts as `A11yValue::Int` and falls back to
+  `A11yValue::Text` above `i64::MAX`. Signer presence groups use stable slot keys, distinct shapes
+  and words, and names capped at 160 scalars. Failed backend recovery text wraps across lines, and
+  accessibility clips match painted bounds.
 - **SignerTile.** `widgets/signer_tile.rs` implements a `Role::Group` signer card with a child
-  `Role::CheckBox`, sanitized manufacturer and assurance text, and a `Show QR` `Button` only for
-  `SignerTileState::ShowQr`. Focus movement never toggles selection, and `Signed` help text states
-  that the signer screen remains authoritative. `standard_assurance_warning` returns a warning when
-  at least two selected signers use `Assurance::Standard`.
+  `Role::CheckBox` and a dedicated assurance line. It wraps status or recovery text and adds a
+  `Show QR` `Button` only for `SignerTileState::ShowQr`. The check box accepts `A11yAction::Toggle`
+  and `A11yAction::Press` and passes the entered caller into `on_toggle`. Focus movement never
+  toggles selection, and `Signed` help text states that the signer screen remains authoritative.
+  `standard_assurance_warning` deduplicates selected signer slots and warns when at least two
+  distinct selected slots use `Assurance::Standard`.
 - **TxDiagram.** `widgets/tx_diagram.rs` paints a three-column flow diagram with quadratic
-  connectors and switches to a vertical linear layout below `520 * text_scale` logical points.
-  `compute_fee` returns `TxFee::Unknown` when inputs are empty or any input lacks a value. Visual
-  flow boxes cap at `MAX_VISUAL_FLOW_NODES` (32), accessibility details cap at
-  `MAX_A11Y_DETAIL_NODES` (128), and groups publish `flows_to` and `details` relations.
+  connectors. It switches to a vertical linear layout below `520 * text_scale` logical points or
+  whenever exact monetary amounts or fee lines would truncate. Tall diagrams scroll vertically by
+  wheel, keyboard and `A11yAction::ScrollTo`. Input boxes keep outpoints visible alongside separate
+  wallet labels, and output boxes middle-ellipsize long addresses and mark inferred change as
+  `Believed change`. `compute_fee` enforces order-independent precedence where invalid sums override
+  missing inputs, then returns `TxFee::Unknown` when inputs are empty or missing. Visual flow boxes
+  cap at `MAX_VISUAL_FLOW_NODES` (32). Accessibility details reserve warning slots first and split
+  remaining slots fairly across inputs and outputs up to `MAX_A11Y_DETAIL_NODES` (128). Detail
+  nodes keep complete scripts up to 65,536 scalars, include input sighash types and use durable
+  keys. Omitted detail entries paginate through `A11yAction::Press`.
 - **Dialog and ColumnWidthDialog.** `widgets/dialog.rs` hosts a background widget and an internal
   modal sheet child that publishes `States::MODAL` only while open. Every child inside the open
-  sheet sits inside the modal node, so opening and closing never lock the window.
-  `focus_heading_first(true)` lands initial focus on the dialog `Heading`, and closing restores
-  focus to the opener. At high text scales, the sheet scrolls vertically and keeps the focused
-  control visible. `ColumnWidthDialog` validates integer widths from `16` to `4096` points, marks
-  invalid edits through `TextField::set_invalid`, and pairs with `Table`.
-- **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer popup `Role::Menu`
-  with check items, radio items, separators and nested submenus. `Escape` collapses submenus before
-  closing `MenuLayer` or an enclosing `Dialog`. `Tab` closes `MenuLayer` and returns focus to the
-  opener. `MenuLayer::deliver_pending` routes chosen commands through `App::deliver_to_opener`,
-  which refuses disabled, missing, locked or modal-blocked openers.
+  sheet sits inside the modal node, so opening and closing never lock the window. Closing an
+  already closed dialog is a no-op. Initial focus resolves after layout so `focus_heading_first`
+  and layout-dependent children land cleanly. The entire card interior scrolls vertically and keeps
+  focused controls visible across `Tab`, `Shift+Tab` and `A11yAction::Focus`. The sheet clips
+  off-screen focus rings and pauses wheel scrolling during live pointer captures. Unhandled text
+  and paste events return `Handled::No` so `App` wipes secret buffers while modal reach blocks
+  background widgets. `ColumnWidthDialog` validates ASCII integers across its configured range
+  (default `16` to `4096` points) and syncs live field and preedit text. It clears invalid state on
+  edit, links errors through `described_by`, wraps narrow layouts and passes the entered caller
+  into callbacks.
+- **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
+  check items, radio items, separators and submenus. It supports shortcut labels and matching,
+  per-panel scrolling, depth bounds, durable entry keys and high-contrast active and disabled
+  borders. `MenuLayer` marks its open `Menu` with `States::MODAL` so popup menus own input above
+  both normal screens and open dialogs. Hovering a parent opener preserves its open submenu, and
+  panel padding consumes hits without falling through. `Escape` collapses submenus before closing
+  `MenuLayer` or an enclosing dialog. `Tab` closes `MenuLayer` and restores the opening focus stop
+  while `MenuCommandOut.opener` keeps the opening widget id for `App::deliver_to_opener`. Callbacks
+  receive the entered `&Menu`, and an explicit focus request inside `on_command` overrides
+  restoration on both pointer and keyboard activation.
 
 ## Tests
 
@@ -806,10 +830,12 @@ chrome widgets.
 - `tests/widget_goldens.rs` verifies exact 1x and 2x PNG frames in `tests/screens/` and the
   canonical accessibility tree fixture in `tests/trees/basic_widgets.json`.
 - `tests/side_rail.rs`, `tests/header_and_status.rs`, `tests/signer_tile.rs`,
-  `tests/tx_diagram.rs`, `tests/dialog.rs` and `tests/menu.rs` cover `SideRail`, `Header`,
-  `StatusBar`, `SignerTile`, `TxDiagram`, `Dialog`, `ColumnWidthDialog`, `Table` numeric column
-  width hooks, `Menu` and `MenuLayer`. Unit tests in `render_path.rs`, `sats.rs` and
-  `live_queue_tests.rs` verify scaled path fills, integer satoshi formatting and bounded live
-  queue coalescing.
-- `tests/chrome_goldens.rs` verifies exact 1x and 2x PNG frames in `tests/screens/chrome-*.png` and
-  canonical accessibility tree snapshots in `tests/trees/chrome_*.json`.
+  `tests/tx_diagram.rs`, `tests/dialog.rs` and `tests/menu.rs` cover the composite chrome widgets.
+  `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/menu_regressions.rs`,
+  `tests/chrome_widgets_regressions.rs` and `tests/tx_diagram_regressions.rs` cover callbacks,
+  modal focus and scrolling, menu stacking and transaction reflow. Unit tests in `render_path.rs`,
+  `sats.rs` and `live_queue_tests.rs` check scaled path fills, BIP-141 fee-rate rounding and
+  bounded live-queue priority.
+- `tests/chrome_goldens.rs` checks exact 1x and 2x PNG frames in `tests/screens/chrome-*.png`,
+  canonical accessibility tree snapshots in `tests/trees/chrome_*.json` and the 200-percent text
+  scale and reduced-motion scene matrix.
