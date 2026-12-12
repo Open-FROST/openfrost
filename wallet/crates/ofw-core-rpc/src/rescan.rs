@@ -92,14 +92,19 @@ pub(crate) fn check_import_success(results: &[ImportResult]) -> Result<(), CoreR
     }
 }
 
-/// This maps Bitcoin Core RPC errors mentioning pruned block data to [`CoreRpcError::BlockPruned`].
+/// This maps Bitcoin Core RPC errors for pruned or unavailable blocks to [`CoreRpcError::BlockPruned`].
 pub(crate) fn map_pruned_error(error: CoreRpcError) -> CoreRpcError {
     match &error {
-        CoreRpcError::Rpc { code, message }
-            if matches!(*code, -1 | -4 | -5) && message.to_ascii_lowercase().contains("pruned") =>
-        {
+        CoreRpcError::Rpc { code, message } if is_pruned_or_unavailable(*code, message) => {
             CoreRpcError::BlockPruned
         }
         _ => error,
     }
+}
+
+/// This checks whether a Core RPC error reports pruned data or an unavailable explicit block.
+fn is_pruned_or_unavailable(code: i64, message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    (matches!(code, -1 | -4 | -5) && lower.contains("pruned"))
+        || (code == -1 && lower.contains("block not available"))
 }

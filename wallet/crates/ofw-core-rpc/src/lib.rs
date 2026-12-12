@@ -16,8 +16,8 @@
 //!   fixed-capacity `Secret` buffers until a cookie reload replaces them or the value drops.
 //!   Replacing or dropping `RpcAuth` wipes both buffers.
 //! - **HTTP Basic headers.** Each RPC request passes credentials to `ofw_http::Request::basic_auth`.
-//!   `ofw-http` stores the encoded header and request head in `Secret` buffers. Those buffers wipe
-//!   on drop and before writing the request body.
+//!   `ofw-http` stores the encoded header on `Request` until the exchange finishes and stores the
+//!   serialized request head in a separate `Secret` that wipes before writing the request body.
 //!
 //! **Limits.** Operating system page caches, kernel socket buffers, compiler registers, and stack
 //! slots stay outside this crate's wipe guarantees. JSON request and response bodies hold plain
@@ -25,11 +25,12 @@
 //!
 //! # Pruned nodes
 //!
-//! Bitcoin Core's `importdescriptors` subtracts a two-hour timestamp window from Unix timestamps,
-//! which can overshoot below `pruneheight` and fail a rescan. Wallet imports therefore send
-//! `"now"` during descriptor import and then invoke `rescanblockchain` from an exact block height
-//! chosen against the node's prune height. Reading raw wallet transactions through the watch-only
-//! wallet endpoint succeeds even after Bitcoin Core prunes the containing block.
+//! Bitcoin Core's `importdescriptors` resolves `"now"` to the current chain tip time and still
+//! runs a time-based scan minus its two-hour `TIMESTAMP_WINDOW`. Sending `"now"` avoids scanning
+//! from an older historical birthday timestamp, and the client then invokes `rescanblockchain`
+//! from an exact block height chosen against the node's prune height. Reading raw wallet
+//! transactions through the watch-only wallet endpoint succeeds even after Bitcoin Core prunes
+//! the containing block.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -39,11 +40,14 @@ mod auth;
 mod client;
 mod cookie_open;
 mod error;
+mod import_codec;
 mod parse;
 mod parse_tx;
 mod rescan;
+mod rescan_ops;
 mod rpc;
 mod transport;
+mod tx_types;
 mod types;
 mod wallet_ops;
 
@@ -53,7 +57,8 @@ pub use client::CoreRpcClient;
 pub use error::{ChainNetwork, CoreRpcError};
 pub use rpc::{encode_wallet_path, RpcLimits};
 pub use transport::{Connector, DeadlineStream, TcpConnector};
+pub use tx_types::{CoreUtxo, FeeEstimate, FeeMode, WalletTxEntry, WalletTxRaw};
 pub use types::{
-    BlockHash, ChainInfo, CoreUtxo, FeeEstimate, FeeMode, ImportDescriptor, ImportResult,
-    ImportTimestamp, PrunePolicy, ScanStart, Txid, WalletTxEntry, WalletTxRaw,
+    BlockHash, ChainInfo, ImportDescriptor, ImportResult, ImportTimestamp, PrunePolicy, ScanStart,
+    Txid,
 };

@@ -28,7 +28,7 @@ fn signet_chain(blocks: u64, prune_height: u64) -> ChainInfo {
     ChainInfo {
         chain: ChainNetwork::Signet,
         blocks,
-        headers: blocks,
+        headers: Some(blocks),
         best_block_hash: BlockHash::from_hex(SAMPLE_HASH).expect("hash"),
         initial_block_download: false,
         pruned: true,
@@ -62,23 +62,16 @@ fn tx_entry_rejects_contradictory_confirmations_and_blocks() {
 }
 
 #[test]
-fn wallet_tx_rejects_contradictory_confirmations_and_positive_fee() {
+fn wallet_tx_rejects_contradictory_confirmations_and_accepts_signed_fees() {
     let txid = Txid::from_hex(SAMPLE_HASH).expect("txid");
-    let bad_cases = [
-        format!(
-            r#"{{"result":{{"txid":"{SAMPLE_HASH}","amount":0.01,"confirmations":-1,"blockhash":"{SAMPLE_HASH}","blockheight":850000,"hex":"{RAW_HEX}"}},"error":null,"id":1}}"#
-        ),
-        format!(
-            r#"{{"result":{{"txid":"{SAMPLE_HASH}","amount":-0.01,"fee":0.00010000,"confirmations":0,"hex":"{RAW_HEX}"}},"error":null,"id":1}}"#
-        ),
-    ];
-    for body in bad_cases {
-        let (mut cli, _) = static_client(vec![http_reply("200 OK", &body)], RpcLimits::DEFAULT);
-        assert!(matches!(
-            cli.get_wallet_transaction("w", txid),
-            Err(CoreRpcError::InvalidResponse)
-        ));
-    }
+    let bad_conf = format!(
+        r#"{{"result":{{"txid":"{SAMPLE_HASH}","amount":0.01,"confirmations":-1,"blockhash":"{SAMPLE_HASH}","blockheight":850000,"hex":"{RAW_HEX}"}},"error":null,"id":1}}"#
+    );
+    let (mut cli, _) = static_client(vec![http_reply("200 OK", &bad_conf)], RpcLimits::DEFAULT);
+    assert!(matches!(
+        cli.get_wallet_transaction("w", txid),
+        Err(CoreRpcError::InvalidResponse)
+    ));
     let zero_fee = format!(
         r#"{{"result":{{"txid":"{SAMPLE_HASH}","amount":-0.01,"fee":0.00000000,"confirmations":0,"hex":"{RAW_HEX}"}},"error":null,"id":1}}"#
     );
@@ -87,18 +80,26 @@ fn wallet_tx_rejects_contradictory_confirmations_and_positive_fee() {
         ok_cli.get_wallet_transaction("w", txid).unwrap().fee_sats,
         Some(0)
     );
+    let pos_fee = format!(
+        r#"{{"result":{{"txid":"{SAMPLE_HASH}","amount":-0.01,"fee":0.00010000,"confirmations":0,"hex":"{RAW_HEX}"}},"error":null,"id":1}}"#
+    );
+    let (mut pos_cli, _) = static_client(vec![http_reply("200 OK", &pos_fee)], RpcLimits::DEFAULT);
+    assert_eq!(
+        pos_cli.get_wallet_transaction("w", txid).unwrap().fee_sats,
+        Some(10_000)
+    );
 }
 
 #[test]
-fn tx_entry_rejects_positive_fee() {
+fn tx_entry_accepts_positive_wallet_relative_fee() {
     let pos_entry = format!(
         r#"{{"result":[{{"txid":"{SAMPLE_HASH}","category":"send","amount":-0.01,"fee":0.00010000,"confirmations":0,"time":1700000000}}],"error":null,"id":1}}"#
     );
     let (mut cli, _) = static_client(vec![http_reply("200 OK", &pos_entry)], RpcLimits::DEFAULT);
-    assert!(matches!(
-        cli.list_transactions("w", 10, 0),
-        Err(CoreRpcError::InvalidResponse)
-    ));
+    assert_eq!(
+        cli.list_transactions("w", 10, 0).unwrap()[0].fee_sats,
+        Some(10_000)
+    );
 }
 
 #[test]
@@ -141,63 +142,76 @@ fn import_rejects_start_or_prune_height_above_tip_before_mutating_core() {
     assert!(cap2.lock().expect("cap").is_empty());
 }
 
+fn unpack_rescan_failed(err: CoreRpcError) -> (u64, u64, CoreRpcError) {
+    match err {
+        CoreRpcError::RescanFailedAfterImport {
+            start_height,
+            min_stop,
+            cause,
+        } => (start_height, min_stop, *cause),
+        other => panic!("expected RescanFailedAfterImport, got {other:?}"),
+    }
+}
+
 #[test]
 fn post_import_rescan_failure_maps_code_minus4_and_recovers() {
-    let ok_import = http_reply(
-        "200 OK",
-        r#"{"result":[{"success":true}],"error":null,"id":1}"#,
-    );
-    let pruned_err = http_reply(
-        "500 Internal Server Error",
-        r#"{"result":null,"error":{"code":-4,"message":"Can't rescan beyond pruned data"},"id":2}"#,
-    );
-    let ok_rescan = http_reply(
-        "200 OK",
-        r#"{"result":{"start_height":850000,"stop_height":870000},"error":null,"id":3}"#,
-    );
-    let (mut cli, _) = static_client(vec![ok_import, pruned_err, ok_rescan], RpcLimits::DEFAULT);
-    let descs = [sample_desc()];
+    let pruned_body =
+        r#"{"result":null,"error":{"code":-4,"message":"Can't rescan beyond pruned data"},"id":2}"#;
+    let done_body =
+        r#"{"result":{"start_height":850000,"stop_height":870000},"error":null,"id":3}"#;
+    let replies = vec![
+        http_reply(
+            "200 OK",
+            r#"{"result":[{"success":true}],"error":null,"id":1}"#,
+        ),
+        http_reply("500 Internal Server Error", pruned_body),
+        http_reply("200 OK", done_body),
+    ];
+    let (mut cli, _) = static_client(replies, RpcLimits::DEFAULT);
     let chain = signet_chain(870_000, 850_000);
+    let descs = [sample_desc()];
     let err = cli
         .import_descriptors_and_rescan("w", &descs, 800_000, PrunePolicy::ClampToPruned, &chain)
-        .expect_err("post-import rescan failure surfaces distinctly");
-    let CoreRpcError::RescanFailedAfterImport {
-        start_height,
-        cause,
-    } = err
-    else {
-        panic!("expected RescanFailedAfterImport, got {err:?}");
-    };
-    assert_eq!(start_height, 850_000);
-    assert!(matches!(*cause, CoreRpcError::BlockPruned));
-    assert_eq!(cli.rescan_blockchain("w", 850_000).unwrap(), 870_000);
+        .unwrap_err();
+    let (start, min_stop, cause) = unpack_rescan_failed(err);
+    assert_eq!((start, min_stop), (850_000, 870_000));
+    assert!(matches!(cause, CoreRpcError::BlockPruned));
+    assert_eq!(
+        cli.rescan_blockchain_to_tip("w", start, min_stop).unwrap(),
+        870_000
+    );
 }
 
 #[test]
 fn aborted_rescan_stopping_below_chain_tip_returns_rescan_failed_after_import() {
-    let ok_import = http_reply(
+    let ok = http_reply(
         "200 OK",
         r#"{"result":[{"success":true}],"error":null,"id":1}"#,
     );
-    let short_rescan = http_reply(
+    let short = http_reply(
         "200 OK",
         r#"{"result":{"start_height":850000,"stop_height":860000},"error":null,"id":2}"#,
     );
-    let (mut cli, _) = static_client(vec![ok_import, short_rescan], RpcLimits::DEFAULT);
-    let descs = [sample_desc()];
+    let (mut cli, _) = static_client(vec![ok, short], RpcLimits::DEFAULT);
     let chain = signet_chain(870_000, 850_000);
     let err = cli
-        .import_descriptors_and_rescan("w", &descs, 800_000, PrunePolicy::ClampToPruned, &chain)
-        .expect_err("aborted rescan below chain.blocks must fail");
-    let CoreRpcError::RescanFailedAfterImport {
-        start_height,
+        .import_descriptors_and_rescan(
+            "w",
+            &[sample_desc()],
+            800_000,
+            PrunePolicy::ClampToPruned,
+            &chain,
+        )
+        .unwrap_err();
+    let (start, min_stop, cause) = unpack_rescan_failed(err);
+    assert_eq!((start, min_stop), (850_000, 870_000));
+    assert!(matches!(
         cause,
-    } = err
-    else {
-        panic!("expected RescanFailedAfterImport, got {err:?}");
-    };
-    assert_eq!(start_height, 850_000);
-    assert!(matches!(*cause, CoreRpcError::InvalidResponse));
+        CoreRpcError::RescanIncomplete {
+            start_height: 850_000,
+            stop_height: Some(860_000)
+        }
+    ));
 }
 
 #[test]

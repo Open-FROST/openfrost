@@ -4,7 +4,41 @@ use std::fmt;
 
 use ofw_codec::hex;
 
-use crate::{ChainNetwork, CoreRpcError};
+use crate::CoreRpcError;
+
+/// This names the Bitcoin network that a wallet belongs to for life.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ChainNetwork {
+    /// This is Bitcoin mainnet, which Bitcoin Core names `main`.
+    Main,
+    /// This is Bitcoin testnet3, which Bitcoin Core names `test`.
+    Testnet3,
+    /// This is Bitcoin testnet4, which Bitcoin Core names `testnet4`.
+    Testnet4,
+    /// This is Bitcoin signet, which Bitcoin Core names `signet`.
+    Signet,
+    /// This is a local regression test network, which Bitcoin Core names `regtest`.
+    Regtest,
+}
+
+impl ChainNetwork {
+    /// `core_chain_name` returns the exact `chain` string that Bitcoin Core reports.
+    pub const fn core_chain_name(self) -> &'static str {
+        match self {
+            Self::Main => "main",
+            Self::Testnet3 => "test",
+            Self::Testnet4 => "testnet4",
+            Self::Signet => "signet",
+            Self::Regtest => "regtest",
+        }
+    }
+}
+
+impl fmt::Display for ChainNetwork {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.core_chain_name())
+    }
+}
 
 /// A Bitcoin transaction id or block hash is 32 bytes, or 64 hex digits.
 const HASH_BYTES: usize = 32;
@@ -69,8 +103,8 @@ pub struct ChainInfo {
     pub chain: ChainNetwork,
     /// This is the height of the best validated block.
     pub blocks: u64,
-    /// This is the height of the best validated header.
-    pub headers: u64,
+    /// This is the height of the best validated header, or `None` when Core reports `-1`.
+    pub headers: Option<u64>,
     /// This is the hash of the current tip block.
     pub best_block_hash: BlockHash,
     /// This is `true` while Bitcoin Core still runs initial block download.
@@ -104,7 +138,7 @@ pub struct ScanStart {
 /// This represents the `timestamp` field for an `importdescriptors` entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImportTimestamp {
-    /// Skip automatic timestamp rescanning during `importdescriptors`.
+    /// Pass `"now"`, which Bitcoin Core resolves to chain tip time minus its two-hour window.
     Now,
     /// Pass a Unix timestamp in seconds.
     Unix(u64),
@@ -152,111 +186,6 @@ pub struct ImportResult {
     pub warnings: Vec<String>,
     /// This holds the RPC error code and sanitized text when the import failed.
     pub error: Option<(i64, String)>,
-}
-
-/// This represents one wallet transaction entry returned by `listtransactions`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WalletTxEntry {
-    /// This is the transaction id.
-    pub txid: Txid,
-    /// This is Bitcoin Core's category, such as `receive` or `send`.
-    pub category: String,
-    /// This is the associated Bitcoin address when Bitcoin Core reports one.
-    pub address: Option<String>,
-    /// This is the signed transaction amount in satoshis.
-    pub amount_sats: i64,
-    /// This is the signed fee in satoshis when Bitcoin Core reports one.
-    pub fee_sats: Option<i64>,
-    /// This is the output index when present.
-    pub vout: Option<u32>,
-    /// This is the signed confirmation count. Negative counts mark conflicted transactions.
-    pub confirmations: i64,
-    /// This is the containing block hash when confirmed.
-    pub block_hash: Option<BlockHash>,
-    /// This is the containing block height when confirmed.
-    pub block_height: Option<u64>,
-    /// This is the Unix timestamp in seconds recorded by Bitcoin Core.
-    pub time: u64,
-    /// This is the optional wallet label.
-    pub label: Option<String>,
-}
-
-/// This holds raw wallet transaction bytes and metadata returned by `gettransaction`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WalletTxRaw {
-    /// This is the transaction id string reported by Bitcoin Core. Callers must parse `raw_tx`
-    /// and check that `tx.compute_txid()` matches this id.
-    pub txid: Txid,
-    /// This is the signed wallet delta in satoshis.
-    pub amount_sats: i64,
-    /// This is the signed fee in satoshis when Bitcoin Core reports one.
-    pub fee_sats: Option<i64>,
-    /// This is the signed confirmation count. Negative counts mark conflicted transactions.
-    pub confirmations: i64,
-    /// This is the containing block hash when confirmed.
-    pub block_hash: Option<BlockHash>,
-    /// This is the containing block height when confirmed.
-    pub block_height: Option<u64>,
-    /// These are the raw serialized transaction bytes from Bitcoin Core's wallet database.
-    pub raw_tx: Vec<u8>,
-}
-
-/// This represents one unspent output returned by `listunspent`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CoreUtxo {
-    /// This is the funding transaction id.
-    pub txid: Txid,
-    /// This is the output index.
-    pub vout: u32,
-    /// This is the Bitcoin address when Bitcoin Core reports one.
-    pub address: Option<String>,
-    /// These are the decoded `scriptPubKey` bytes.
-    pub script_pubkey: Vec<u8>,
-    /// This is the output value in satoshis.
-    pub amount_sats: u64,
-    /// This is the non-negative confirmation count.
-    pub confirmations: u64,
-    /// This is `true` when Bitcoin Core holds the signing keys for this output.
-    pub spendable: bool,
-    /// This is `true` when Bitcoin Core knows how to build a witness for this output.
-    pub solvable: bool,
-    /// This is `true` when Bitcoin Core considers this output safe to spend.
-    pub safe: bool,
-    /// This is the descriptor string when Bitcoin Core includes one.
-    pub desc: Option<String>,
-}
-
-/// This selects the fee estimation mode for `estimatesmartfee`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FeeMode {
-    /// Ask Bitcoin Core for a conservative estimate.
-    Conservative,
-    /// Ask Bitcoin Core for an economical estimate.
-    Economical,
-}
-
-impl FeeMode {
-    /// `as_core_str` returns the exact mode string expected by Bitcoin Core.
-    pub const fn as_core_str(self) -> &'static str {
-        match self {
-            Self::Conservative => "CONSERVATIVE",
-            Self::Economical => "ECONOMICAL",
-        }
-    }
-}
-
-/// This holds the parsed result of `estimatesmartfee`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FeeEstimate {
-    /// Bitcoin Core returned a positive fee rate and confirmation target.
-    Rate {
-        /// This is the fee rate in satoshis per 1000 virtual bytes.
-        sat_per_kvb: u64,
-        /// This is the block count where Bitcoin Core found the estimate.
-        blocks: u64,
-    },
-    /// Bitcoin Core lacked enough mempool history for an estimate.
-    Unavailable,
 }
 
 /// This decodes 64 hex digits and reverses the 32 bytes into internal Bitcoin wire order.

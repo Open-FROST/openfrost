@@ -1,19 +1,14 @@
 //! This module parses typed Bitcoin Core JSON-RPC responses strictly.
 
 use ofw_codec::hex;
-use ofw_json::{Number, Value};
+use ofw_json::Value;
 
 use crate::amount::{parse_feerate_sat_per_kvb, parse_sats_i64};
 use crate::error::sanitize_ascii;
-use crate::{
-    BlockHash, ChainInfo, ChainNetwork, CoreRpcError, FeeEstimate, ImportDescriptor, ImportResult,
-};
+use crate::{BlockHash, ChainInfo, ChainNetwork, CoreRpcError, FeeEstimate};
 
 /// Reported network names truncate at 64 printable ASCII characters inside errors.
 const MAX_CHAIN_NAME_LEN: usize = 64;
-
-/// Warning and error messages inside `importdescriptors` truncate at 160 ASCII characters.
-const MAX_IMPORT_NOTE_LEN: usize = 160;
 
 /// This parses `getblockchaininfo` and verifies that the node runs `expected_net`.
 pub(crate) fn parse_chain_info(
@@ -33,12 +28,26 @@ pub(crate) fn parse_chain_info(
     Ok(ChainInfo {
         chain: expected_net,
         blocks,
-        headers: req_u64(value, "headers")?,
+        headers: parse_chain_headers(value)?,
         best_block_hash: BlockHash::from_hex(req_str(value, "bestblockhash")?)?,
         initial_block_download: req_bool(value, "initialblockdownload")?,
         pruned,
         prune_height,
     })
+}
+
+/// This parses `headers`, mapping Bitcoin Core's `-1` unknown-header sentinel to `None`.
+fn parse_chain_headers(value: &Value) -> Result<Option<u64>, CoreRpcError> {
+    let Some(Value::Number(num)) = value.get("headers") else {
+        return Err(CoreRpcError::InvalidResponse);
+    };
+    if let Some(count) = num.as_u64() {
+        return Ok(Some(count));
+    }
+    if num.as_i64() == Some(-1) {
+        return Ok(None);
+    }
+    Err(CoreRpcError::InvalidResponse)
 }
 
 /// This reads `pruneheight` when pruned and refuses heights above `blocks`.
@@ -82,103 +91,16 @@ pub(crate) fn verify_watch_only_wallet_info(value: &Value) -> Result<(), CoreRpc
     Ok(())
 }
 
-/// This encodes one [`ImportDescriptor`] with `timestamp: "now"` to avoid Core's 2-hour window.
-pub(crate) fn encode_import_now(desc: &ImportDescriptor) -> Result<Value, CoreRpcError> {
-    if desc.desc.is_empty() {
-        return Err(CoreRpcError::InvalidTarget);
-    }
-    let mut fields = vec![
-        ("desc".into(), Value::String(desc.desc.clone())),
-        ("active".into(), Value::Bool(desc.active)),
-        ("timestamp".into(), Value::String("now".into())),
-    ];
-    push_optional_import_fields(&mut fields, desc)?;
-    Ok(Value::Object(fields))
-}
-
-/// This appends optional descriptor fields and checks that any derivation range is ordered.
-fn push_optional_import_fields(
-    fields: &mut Vec<(String, Value)>,
-    desc: &ImportDescriptor,
-) -> Result<(), CoreRpcError> {
-    if let Some(internal) = desc.internal {
-        fields.push(("internal".into(), Value::Bool(internal)));
-    }
-    if let Some((start, end)) = desc.range {
-        if start > end {
-            return Err(CoreRpcError::InvalidTarget);
-        }
-        let pair = vec![
-            Value::Number(Number::from(u64::from(start))),
-            Value::Number(Number::from(u64::from(end))),
-        ];
-        fields.push(("range".into(), Value::Array(pair)));
-    }
-    if let Some(next) = desc.next_index {
-        fields.push((
-            "next_index".into(),
-            Value::Number(Number::from(u64::from(next))),
-        ));
-    }
-    if let Some(label) = &desc.label {
-        fields.push(("label".into(), Value::String(label.clone())));
-    }
-    Ok(())
-}
-
-/// This parses `importdescriptors` results and requires one result per submitted descriptor.
-pub(crate) fn parse_import_results(
-    value: &Value,
-    expected_len: usize,
-) -> Result<Vec<ImportResult>, CoreRpcError> {
-    let Value::Array(items) = value else {
-        return Err(CoreRpcError::InvalidResponse);
-    };
-    if items.len() != expected_len {
-        return Err(CoreRpcError::InvalidResponse);
-    }
-    items.iter().map(parse_one_import_result).collect()
-}
-
-/// This parses one item from the `importdescriptors` response array.
-fn parse_one_import_result(item: &Value) -> Result<ImportResult, CoreRpcError> {
-    let success = req_bool(item, "success")?;
-    let warnings = parse_optional_warnings(item)?;
-    let error = match item.get("error") {
-        None | Some(Value::Null) => None,
-        Some(err_obj) => {
-            let code = req_i64(err_obj, "code")?;
-            let msg = sanitize_ascii(req_str(err_obj, "message")?, MAX_IMPORT_NOTE_LEN);
-            Some((code, msg))
-        }
-    };
-    Ok(ImportResult {
-        success,
-        warnings,
-        error,
-    })
-}
-
-/// This parses an optional `"warnings"` string array from an import result.
-fn parse_optional_warnings(item: &Value) -> Result<Vec<String>, CoreRpcError> {
-    match item.get("warnings") {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|entry| match entry {
-                Value::String(text) => Ok(sanitize_ascii(text, MAX_IMPORT_NOTE_LEN)),
-                _ => Err(CoreRpcError::InvalidResponse),
-            })
-            .collect(),
-        _ => Err(CoreRpcError::InvalidResponse),
-    }
-}
-
 /// This verifies `rescanblockchain` started at `expected_start` and returns `stop_height`.
-pub(crate) fn verify_rescan_reply(value: &Value, expected_start: u64) -> Result<u64, CoreRpcError> {
+///
+/// Bitcoin Core returns `"stop_height": null` when no blocks were scanned, mapped to `Ok(None)`.
+pub(crate) fn verify_rescan_reply(
+    value: &Value,
+    expected_start: u64,
+) -> Result<Option<u64>, CoreRpcError> {
     let start = req_u64(value, "start_height")?;
-    let stop = req_u64(value, "stop_height")?;
-    if start != expected_start || stop < start {
+    let stop = opt_u64(value, "stop_height")?;
+    if start != expected_start || stop.is_some_and(|height| height < start) {
         return Err(CoreRpcError::InvalidResponse);
     }
     Ok(stop)
@@ -187,11 +109,17 @@ pub(crate) fn verify_rescan_reply(value: &Value, expected_start: u64) -> Result<
 /// This parses `estimatesmartfee` into a positive rate or [`FeeEstimate::Unavailable`].
 pub(crate) fn parse_fee_estimate(value: &Value) -> Result<FeeEstimate, CoreRpcError> {
     let blocks = req_u64(value, "blocks")?;
+    let has_errors = !matches!(value.get("errors"), None | Some(Value::Null));
     match value.get("feerate") {
-        Some(Value::Number(num)) => Ok(FeeEstimate::Rate {
-            sat_per_kvb: parse_feerate_sat_per_kvb(num)?,
-            blocks,
-        }),
+        Some(Value::Number(num)) => {
+            if has_errors || blocks == 0 {
+                return Err(CoreRpcError::InvalidResponse);
+            }
+            Ok(FeeEstimate::Rate {
+                sat_per_kvb: parse_feerate_sat_per_kvb(num)?,
+                blocks,
+            })
+        }
         None | Some(Value::Null) => match value.get("errors") {
             Some(Value::Array(errs)) if !errs.is_empty() && errs.iter().all(is_json_string) => {
                 Ok(FeeEstimate::Unavailable)
@@ -261,6 +189,15 @@ pub(crate) fn req_i64(value: &Value, key: &str) -> Result<i64, CoreRpcError> {
 pub(crate) fn req_bool(value: &Value, key: &str) -> Result<bool, CoreRpcError> {
     match value.get(key) {
         Some(Value::Bool(flag)) => Ok(*flag),
+        _ => Err(CoreRpcError::InvalidResponse),
+    }
+}
+
+/// This extracts an optional boolean field, treating absent or `null` as `None`.
+pub(crate) fn opt_bool(value: &Value, key: &str) -> Result<Option<bool>, CoreRpcError> {
+    match value.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(flag)) => Ok(Some(*flag)),
         _ => Err(CoreRpcError::InvalidResponse),
     }
 }

@@ -5,12 +5,12 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use ofw_http::HttpError;
-use ofw_json::Value;
+use ofw_json::{Number, Value};
 
 use crate::parse::{parse_chain_info, parse_wallet_names, verify_watch_only_wallet_info};
 use crate::rpc::{encode_wallet_path, send_rpc_once, validate_host, RpcFrame, RpcLimits};
 use crate::transport::Connector;
-use crate::{AuthSource, ChainInfo, ChainNetwork, CoreRpcError, RpcAuth};
+use crate::{AuthSource, BlockHash, ChainInfo, ChainNetwork, CoreRpcError, RpcAuth};
 
 /// Bitcoin Core returns RPC error -18 when a requested wallet does not exist on disk.
 const RPC_WALLET_NOT_FOUND: i64 = -18;
@@ -80,6 +80,26 @@ impl<C: Connector> CoreRpcClient<C> {
         let limits = self.limits.cap(RpcLimits::SMALL);
         let value = self.call("/", "getblockchaininfo", Vec::new(), limits)?;
         parse_chain_info(&value, expected_net)
+    }
+
+    /// `get_block_hash` returns the block hash at `height` in Bitcoin internal wire byte order.
+    ///
+    /// # Errors
+    ///
+    /// Heights above Bitcoin Core's signed 32-bit integer range return
+    /// [`CoreRpcError::InvalidTarget`]. Non-hex or malformed replies return
+    /// [`CoreRpcError::InvalidResponse`].
+    pub fn get_block_hash(&mut self, height: u64) -> Result<BlockHash, CoreRpcError> {
+        if height > i32::MAX as u64 {
+            return Err(CoreRpcError::InvalidTarget);
+        }
+        let params = vec![Value::Number(Number::from(height))];
+        let limits = self.limits.cap(RpcLimits::SMALL);
+        let value = self.call("/", "getblockhash", params, limits)?;
+        let Value::String(hex_str) = value else {
+            return Err(CoreRpcError::InvalidResponse);
+        };
+        BlockHash::from_hex(&hex_str)
     }
 
     /// `ensure_watch_wallet` loads or creates `wallet` and verifies it is a watch-only descriptor

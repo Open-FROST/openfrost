@@ -25,6 +25,7 @@ pub fn dispatch(
 ) -> (&'static str, String) {
     match method {
         "getblockchaininfo" => ok_json(id, &blockchain_info_json()),
+        "getblockhash" => handle_get_block_hash(id, params),
         "listwallets" => ok_json(id, &wallet_list_json(&state.wallets)),
         "loadwallet" => handle_load_wallet(state, id, params),
         "createwallet" => handle_create_wallet(state, id, params),
@@ -45,6 +46,17 @@ fn blockchain_info_json() -> String {
     format!(
         r#"{{"chain":"signet","blocks":{TIP_HEIGHT},"headers":{TIP_HEIGHT},"bestblockhash":"{UNPRUNED_BLOCK_HASH}","initialblockdownload":false,"pruned":true,"pruneheight":{PRUNE_HEIGHT}}}"#
     )
+}
+
+fn handle_get_block_hash(id: u64, params: &[Value]) -> (&'static str, String) {
+    let Some(Value::Number(num)) = params.first() else {
+        return err_json(id, -8, "Missing block height");
+    };
+    match num.as_u64() {
+        Some(800_000) => ok_json(id, &format!(r#""{PRUNED_BLOCK_HASH}""#)),
+        Some(TIP_HEIGHT) => ok_json(id, &format!(r#""{UNPRUNED_BLOCK_HASH}""#)),
+        _ => err_json(id, -8, "Block height out of range"),
+    }
 }
 
 fn wallet_list_json(wallets: &[String]) -> String {
@@ -138,7 +150,7 @@ fn handle_get_raw_tx(id: u64, params: &[Value]) -> (&'static str, String) {
         return err_json(id, -8, "Missing txid");
     };
     if txid == PRUNED_TXID {
-        err_json(id, -1, "Block not available (pruned data)")
+        err_json(id, -1, "Block not available")
     } else {
         ok_json(id, &format!(r#""{SAMPLE_RAW_TX}""#))
     }
@@ -156,7 +168,7 @@ fn handle_list_unspent(overflow: bool, id: u64) -> (&'static str, String) {
     ok_json(
         id,
         &format!(
-            r#"[{{"txid":"{PRUNED_TXID}","vout":0,"address":"tb1pexample","scriptPubKey":"512000","amount":0.29,"confirmations":70001,"spendable":false,"solvable":true,"safe":true,"desc":"tr(...)#abcd"}}]"#
+            r#"[{{"txid":"{PRUNED_TXID}","vout":0,"address":"tb1pexample","scriptPubKey":"512000","amount":0.29,"confirmations":70001,"spendable":true,"solvable":true,"safe":true,"desc":"tr(...)#abcd"}}]"#
         ),
     )
 }
