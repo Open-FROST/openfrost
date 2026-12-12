@@ -3,8 +3,8 @@
 This page covers the core of the wallet's GUI toolkit in `wallet/crates/ofw-ui`. The crate lays
 out widgets in logical points, routes keyboard and pointer input, manages focus, paints frames
 through `ofw-raster` and `ofw-font`, and publishes an immutable accessibility tree snapshot for
-screen readers and tests. It depends only on `ofw-raster` and `ofw-font`, forbids unsafe code, and
-runs without a platform window.
+screen readers and tests. It depends only on `ofw-raster`, `ofw-font` and `ofw-secret`, forbids
+unsafe code, and runs without a platform window.
 
 A signer will link this crate, and the default hasher seeds itself from the OS outside the
 wallet's one randomness path in [decision 27](../decisions.md#27-never-our-own-crypto). The crate
@@ -79,6 +79,13 @@ and draw nothing.
   now by address, concrete `TypeId` and raw id. A container that calls a child's `event` directly
   never enters that child, so those effects and queries fail closed. `EventCx` uses a `Drop`
   guard around every entry to restore the entered stack and origin when a child panics.
+- `event_wipe.rs` provides `wipe_string`, `Event::take_text` and `Event::wipe_text` to volatile-zero
+  string buffers on `Text`, `Paste`, `ImeCommit`, `ImePreedit` and `ImeReplace` events.
+  `app_wipe.rs` and `app_menu.rs` provide `App::handle_event_mut`, `App::deliver_to_mut` and
+  `App::deliver_to_opener_mut`. All three wipe the event buffer on return or unwind for secure
+  targets, locked windows and wipe requests. They also wipe unhandled text events on screens with
+  secure fields. `EventCx::dispatch_child` passes non-pointer events by reference without cloning
+  string buffers.
 
 ## Layout
 
@@ -399,7 +406,12 @@ node when the build ends. `access_reach.rs` plans the seal.
 ## Rendering
 
 `fonts.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`), and
-`render.rs` with `render_scope.rs` implements `PaintCx`. `app.rs`, `app_capture.rs`, `app_publish.rs`, `app_state.rs`, `app_a11y.rs`,
+`render.rs` with `render_scope.rs` and `render_glyph.rs` implements `PaintCx`. `PaintCx::draw_glyph`
+rasterizes one glyph outline directly onto the canvas without line layout, heap string copies or
+`GlyphCache` entries. Revealed glyph pixels still live in the desktop `Canvas` until the next
+`App::render` clears it. `action_scope.rs` lends live `App` state to widget callbacks during
+`App::perform_a11y`. `app.rs`, `app_capture.rs`,
+`app_publish.rs`, `app_state.rs`, `app_wipe.rs`, `app_a11y.rs`,
 `app_a11y_gate.rs`, `app_queues.rs`, `app_reach.rs`, `app_route.rs`, `app_seal.rs`, `app_secure.rs`,
 `app_dispatch.rs`, `app_keyboard.rs`, `app_menu.rs` and `viewport.rs` implement `App`. `app_menu.rs`
 sends a context menu's commands to the widget that opened the menu. `app_seal.rs` applies the seal
@@ -438,6 +450,37 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   event, or else `Cursor::Default`. A widget that chooses `Cursor::Default` itself still sends it.
 
 ## Widgets
+
+`widgets/label.rs`, `widgets/button.rs`, `widgets/text_field.rs` and `widgets/secure_field.rs`
+implement the basic controls alongside `widgets/table.rs`.
+
+- **Label.** `Label` paints one line of `display_safe` text ellipsized to its laid-out width. It
+  publishes `Role::Text` with the complete sanitized string in `A11yValue::Text`, up to 65,536
+  scalars. Setting `decorative(true)` omits the accessibility node.
+- **Button.** `Button` paints normal, primary, pressed and disabled styles meeting WCAG 2.2 AA
+  contrast rules, with a 32-point default height. Left click with pointer capture, focused `Enter`
+  or `Space` and `A11yAction::Press` run the same `on_press(&Button, &mut EventCx)` callback with
+  live `App` state. Pressed chrome paints only while the button holds live pointer capture.
+  `Button::event` gates on `EventCx::runs_for(self)`. Disabled buttons show a dashed navy border
+  with full-opacity navy text and expose no actions.
+- **TextField.** `TextField` stores raw valid UTF-8 in `widgets/text_field/buffer.rs` and maps
+  every scalar 1:1 through `display_safe` for painting and `TextInfo`. New fields default to 4,096
+  characters and clamp explicit `max_chars` limits at 65,536 characters. Plain `Key::Char` and
+  `Key::Space` presses return `Handled::No` so the platform delivers `Event::Text`. The field
+  handles selection, word jumps, pointer drag, `Cmd+A/C/X`, visible-slice painting, combining-mark
+  hit testing, `ImePreedit`, `ImeCommit`, `ImeReplace` and text accessibility actions in composed
+  coordinates. `Tab` clears active preedit and unfocused fields hide preedit underlines. Selected
+  ranges paint glacier with a 1-point navy border and navy text.
+- **SecureTextField.** `SecureTextField` stores UTF-8 bytes in place inside a fixed-capacity
+  `ofw_secret::Secret` without reallocating or copying into plain strings. Edits wipe vacated tail
+  bytes immediately, and `clear` and `Drop` wipe every byte of the capacity. The type has no
+  `Clone` or `Display`, and `Debug` prints `SecureTextField(..)` only. Paste stays refused and
+  wiped by default unless `allow_paste(true)` enables paste. Copy, cut, undo, drag and IME events
+  stay refused and wiped. Hidden mode draws masked circles without touching secret bytes. Revealed
+  mode draws one uncached glyph outline at a time through `PaintCx::draw_glyph` without `draw_text`.
+  Its accessibility node sets `Role::SecureTextField`, omits `value` and `text` and reports only the
+  character count in `description`. The node exposes the `read_back` custom action for polite count
+  announcements.
 
 `widgets/table.rs` and its private submodules (`model.rs`, `selection.rs`, `selection_range.rs`,
 `selection_scan.rs`, `scroll.rs`, `paint.rs`, `paint_marks.rs`, `input.rs`, `nav.rs`, `a11y.rs`,
@@ -703,3 +746,10 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   byte budgets and cell caching, row toggling, status rows and status command disabling, actions
   refused while the table is hidden, saturating `PageDown`, wheel-scroll preservation, `f64`
   precision at extreme row counts and scroll bubbling.
+- `tests/label.rs`, `tests/button.rs`, `tests/text_field.rs`, `tests/text_field_a11y.rs`,
+  `tests/secure_field.rs`, `tests/secure_wiping.rs` and `tests/widget_regressions.rs` cover event
+  wiping, `Label`, `Button`, `TextField` and `SecureTextField`. Unit tests in `render_glyph.rs` and
+  `widgets/secure_field/tests.rs` verify uncached single-glyph drawing, bounded dashed borders and
+  `ofw-secret` drop-hook wiping on backspace, `clear`, drop and panic unwind.
+- `tests/widget_goldens.rs` verifies exact 1x and 2x PNG frames in `tests/screens/` and the
+  canonical accessibility tree fixture in `tests/trees/basic_widgets.json`.

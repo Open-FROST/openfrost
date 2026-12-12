@@ -10,9 +10,13 @@ use crate::geometry::{round_device, Point, Rect};
 use crate::theme::{FocusRingStyle, TextStyle, Theme};
 use crate::widget::Widget;
 
+#[path = "render_glyph.rs"]
+mod glyph;
 #[path = "render_scope.rs"]
 mod scope;
 
+#[cfg(test)]
+pub(crate) use self::glyph::{take_draw_glyph_calls, take_draw_text_calls};
 pub(crate) use self::scope::PaintFocus;
 use self::scope::{PaintScope, Painting};
 
@@ -91,6 +95,21 @@ impl<'a> PaintCx<'a> {
         self.holds_focus(self.painting.last().and_then(|now| now.record), id)
     }
 
+    /// `has_pointer_capture` reports whether the widget painted now holds live pointer capture
+    /// under `id`.
+    pub(crate) fn has_pointer_capture(&self, id: NodeId) -> bool {
+        let Some(cap) = self.focus.capture.filter(|c| c.live) else {
+            return false;
+        };
+        let cur_raw = self
+            .painting
+            .last()
+            .and_then(|now| now.record)
+            .and_then(|rec| self.focus.records.raw(rec));
+        let live = |n| self.focus.id_map.resolve_live(n);
+        cur_raw == Some(cap.holder) && live(cap.target) == live(id)
+    }
+
     /// `holds_focus` reports whether the focused node resolves from `id` and its keys go to the
     /// widget `record` names, or to a widget below it.
     fn holds_focus(&self, record: Option<usize>, id: NodeId) -> bool {
@@ -98,6 +117,7 @@ impl<'a> PaintCx<'a> {
             focused,
             id_map,
             records,
+            ..
         } = self.focus;
         let Some(focused) = focused.filter(|&f| f == id_map.resolve_live(id)) else {
             return false;
@@ -135,6 +155,8 @@ impl<'a> PaintCx<'a> {
 
     /// `draw_text` renders one line of `text` with its top-left at `at` in local points.
     pub fn draw_text(&mut self, text: &str, at: Point, style: TextStyle, color: Color) {
+        #[cfg(test)]
+        self::glyph::record_draw_text();
         let px = self.theme.font_size(style) * self.scale;
         if !self.origin.is_finite() || !at.is_finite() || !px.is_finite() || px <= 0.0 {
             return;
@@ -219,6 +241,7 @@ impl<'a> PaintCx<'a> {
             focused,
             id_map,
             records,
+            ..
         } = self.focus;
         let focused = focused.filter(|&f| f == id_map.resolve_live(id));
         record.is_some() && focused.and_then(|f| records.owner(f)) == record

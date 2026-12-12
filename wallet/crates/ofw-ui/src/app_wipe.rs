@@ -1,0 +1,79 @@
+//! This module routes mutable events for [`App`] and wipes text buffers on secure paths.
+
+use super::App;
+use crate::access::NodeId;
+use crate::app_a11y_gate::can_deliver_to;
+use crate::app_keyboard::dispatch_targeted;
+use crate::app_secure::is_secure_node;
+use crate::event::{AppEffect, Event, Handled};
+
+/// `EventWipeGuard` wipes `ev` on drop whenever `wipe` stays true, including during a panic unwind.
+pub(super) struct EventWipeGuard<'a> {
+    pub(super) ev: &'a mut Event,
+    pub(super) wipe: bool,
+}
+
+impl<'a> EventWipeGuard<'a> {
+    pub(super) fn new(ev: &'a mut Event) -> EventWipeGuard<'a> {
+        // Default to true so an unexpected unwind always wipes pending text buffers.
+        EventWipeGuard { ev, wipe: true }
+    }
+}
+
+impl Drop for EventWipeGuard<'_> {
+    fn drop(&mut self) {
+        if self.wipe {
+            self.ev.wipe_text();
+        }
+    }
+}
+
+impl App {
+    /// `targets_secure` reports whether `id`, its live alias or active focus names a secure widget.
+    pub(super) fn targets_secure(&self, id: NodeId) -> bool {
+        let live = self.id_map.resolve_live(id);
+        self.snapshot.is_secure_focus()
+            || is_secure_node(&self.snapshot, live)
+            || self.build.secure_widgets.contains(&id)
+            || self.build.secure_widgets.contains(&live)
+    }
+
+    /// `handle_event_mut` routes `ev` in place. It wipes `ev` when a secure field, lock, wipe
+    /// request or unhandled event on a secure screen applies.
+    pub fn handle_event_mut(&mut self, ev: &mut Event) -> (Handled, Vec<AppEffect>) {
+        let sec_before = self.snapshot.is_secure_focus();
+        let has_sec_before = !self.build.secure_widgets.is_empty();
+        let mut guard = EventWipeGuard::new(ev);
+        let prev_focus = self.focus.current();
+        let (handled, out) = self.dispatch_input(guard.ev);
+        let wipe_req = out.wipe_event;
+        let effects = self.finish_handle_event(guard.ev, out, prev_focus);
+        let sec_after = self.snapshot.is_secure_focus();
+        let has_sec_after = !self.build.secure_widgets.is_empty();
+        let unhandled_on_sec = handled == Handled::No && (has_sec_before || has_sec_after);
+        guard.wipe = sec_before || sec_after || self.is_locked() || wipe_req || unhandled_on_sec;
+        (handled, effects)
+    }
+
+    /// `deliver_to_mut` sends `ev` to the owner of `id` in place. It wipes `ev` when a secure
+    /// field, lock, wipe request or unhandled event on a secure screen applies.
+    pub fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> (Handled, Vec<AppEffect>) {
+        let sec_before = self.targets_secure(id);
+        let has_sec_before = !self.build.secure_widgets.is_empty();
+        let mut guard = EventWipeGuard::new(ev);
+        if self.is_locked() || !can_deliver_to(&self.snapshot, id) {
+            guard.wipe = sec_before || self.is_locked() || has_sec_before;
+            return (Handled::No, Vec::new());
+        }
+        let prev_focus = self.focus.current();
+        let (handled, out) =
+            self.dispatch_along(|root, snap, cx| dispatch_targeted(root, id, snap, cx, guard.ev));
+        let wipe_req = out.wipe_event;
+        let effects = self.finish_handle_event(guard.ev, out, prev_focus);
+        let sec_after = self.targets_secure(id);
+        let has_sec_after = !self.build.secure_widgets.is_empty();
+        let unhandled_on_sec = handled == Handled::No && (has_sec_before || has_sec_after);
+        guard.wipe = sec_before || sec_after || self.is_locked() || wipe_req || unhandled_on_sec;
+        (handled, effects)
+    }
+}

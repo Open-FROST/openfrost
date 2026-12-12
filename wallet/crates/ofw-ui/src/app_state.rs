@@ -3,11 +3,13 @@
 
 use super::publish::Change;
 use super::App;
-use crate::access::{A11yKey, NodeId, NodeIdMap};
+use crate::access::{A11yAction, A11yKey, A11yResult, A11yValue, NodeId, NodeIdMap};
+use crate::action_scope::{ActionMeta, ActionScopeGuard};
 use crate::app_queues::push_redraw;
+use crate::app_route::perform_along;
 use crate::app_secure::SecureView;
 use crate::event::{AppEffect, Cursor};
-use crate::geometry::Size;
+use crate::geometry::{Point, Size};
 use crate::theme::Theme;
 use crate::widget::Widget;
 
@@ -153,6 +155,35 @@ impl App {
         // The capturing widget left with the old tree, even if a new widget reuses its id.
         self.drop_live_capture();
         self.sync_tree()
+    }
+
+    pub(super) fn run_a11y_action(
+        &mut self,
+        id: NodeId,
+        origin: Point,
+        action: A11yAction,
+        value: Option<A11yValue>,
+    ) -> A11yResult {
+        let Some(record) = self.build.records.publisher(id) else {
+            return A11yResult::Unsupported;
+        };
+        let target = self.build.action_target(id, &self.id_map);
+        let path = self.build.records.path(record);
+        let meta = ActionMeta {
+            theme: self.theme,
+            focused: self.focus.current(),
+            capture: self.pointer_capture.filter(|c| c.live),
+            record,
+            origin,
+        };
+        let _guard = ActionScopeGuard::enter(&mut self.id_map, self.build.clone(), meta);
+        perform_along(
+            self.root.as_mut(),
+            &self.build.records,
+            &path,
+            target,
+            (action, value),
+        )
     }
 
     /// `update_root` mutates the root widget with access to the identifier map, then lays out and

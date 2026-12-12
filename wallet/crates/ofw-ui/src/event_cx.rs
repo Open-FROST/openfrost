@@ -24,6 +24,7 @@ pub(crate) struct EventOutcome {
     pub(crate) focus_request: Option<Option<NodeId>>,
     pub(crate) pointer_capture: Option<Option<PointerCapture>>,
     pub(crate) needs_layout: bool,
+    pub(crate) wipe_event: bool,
 }
 
 /// `EventCx` collects side effects, focus requests and accessibility events during input handling.
@@ -43,6 +44,7 @@ pub struct EventCx<'a> {
     focus_request: Option<Option<NodeId>>,
     pointer_capture: Option<Option<PointerCapture>>,
     needs_layout: bool,
+    wipe_event: bool,
 }
 
 impl<'a> EventCx<'a> {
@@ -70,6 +72,7 @@ impl<'a> EventCx<'a> {
             focus_request: None,
             pointer_capture: None,
             needs_layout: false,
+            wipe_event: false,
         }
     }
 
@@ -272,6 +275,7 @@ impl<'a> EventCx<'a> {
             focus_request: self.focus_request,
             pointer_capture: self.pointer_capture,
             needs_layout: self.needs_layout,
+            wipe_event: self.wipe_event,
         }
     }
 }

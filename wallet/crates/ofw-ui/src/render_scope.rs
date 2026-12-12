@@ -5,13 +5,17 @@ use crate::access::{NodeId, NodeIdMap};
 use crate::access_builder::Kid;
 use crate::access_record::Records;
 use crate::geometry::Point;
+use crate::pointer_capture::PointerCapture;
 use crate::widget::Widget;
 
-/// `PaintFocus` tells a paint which node holds focus and which widget its keys go to.
+/// `PaintFocus` tells a paint which node holds focus, which widget holds pointer capture and which
+/// widget its keys go to.
 #[derive(Clone, Copy)]
 pub(crate) struct PaintFocus<'a> {
     /// This id is the live id of the focused node.
     pub(crate) focused: Option<NodeId>,
+    /// This capture is the live pointer capture, if any.
+    pub(crate) capture: Option<PointerCapture>,
     pub(crate) id_map: &'a NodeIdMap,
     /// These are the records of the published build.
     pub(crate) records: &'a Records,

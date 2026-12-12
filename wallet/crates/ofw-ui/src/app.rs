@@ -9,6 +9,8 @@ mod menu;
 mod publish;
 #[path = "app_state.rs"]
 mod state;
+#[path = "app_wipe.rs"]
+mod wipe;
 
 use ofw_font::GlyphCache;
 use ofw_raster::Canvas;
@@ -19,10 +21,9 @@ use crate::access::{
 };
 use crate::access_record::Records;
 use crate::app_a11y::BuildRecord;
-use crate::app_a11y_gate::{can_deliver_to, check_a11y_gate};
+use crate::app_a11y_gate::check_a11y_gate;
 use crate::app_dispatch::route_event;
-use crate::app_keyboard::{dispatch_cancel, dispatch_targeted};
-use crate::app_route::perform_along;
+use crate::app_keyboard::dispatch_cancel;
 use crate::event::{AppEffect, Cursor, Event, Handled, MouseButton};
 use crate::focus::{paint_focus_ring, FocusManager};
 use crate::geometry::{Point, Size};
@@ -131,23 +132,15 @@ impl App {
     }
 
     /// `handle_event` routes one input event and reports whether a widget consumed that event.
-    pub fn handle_event(&mut self, ev: Event) -> (Handled, Vec<AppEffect>) {
-        let prev_focus = self.focus.current();
-        let (handled, out) = self.dispatch_input(&ev);
-        (handled, self.finish_handle_event(&ev, out, prev_focus))
+    pub fn handle_event(&mut self, mut ev: Event) -> (Handled, Vec<AppEffect>) {
+        self.handle_event_mut(&mut ev)
     }
 
     /// `deliver_to` sends `ev` only to the widget that owns the node `id`, when `id` is present,
     /// enabled, accessible and inside any open modal. That is the widget that declares `id` as a
     /// focus stop, or else the widget that published it. It refuses while the window is locked.
-    pub fn deliver_to(&mut self, id: NodeId, ev: Event) -> (Handled, Vec<AppEffect>) {
-        if self.is_locked() || !can_deliver_to(&self.snapshot, id) {
-            return (Handled::No, Vec::new());
-        }
-        let prev_focus = self.focus.current();
-        let (handled, out) =
-            self.dispatch_along(|root, snap, cx| dispatch_targeted(root, id, snap, cx, &ev));
-        (handled, self.finish_handle_event(&ev, out, prev_focus))
+    pub fn deliver_to(&mut self, id: NodeId, mut ev: Event) -> (Handled, Vec<AppEffect>) {
+        self.deliver_to_mut(id, &mut ev)
     }
 
     /// `cancel_composition` ends the composition the input method discarded on the node `owner`.
@@ -226,6 +219,7 @@ impl App {
                 self.scale,
                 PaintFocus {
                     focused: focused_live,
+                    capture: self.pointer_capture.filter(|c| c.live),
                     id_map: &self.id_map,
                     records: &self.build.records,
                 },
@@ -250,6 +244,11 @@ impl App {
     #[cfg(test)]
     pub(crate) fn snapshot_ref(&self) -> &A11ySnapshot {
         &self.snapshot
+    }
+
+    #[cfg(test)]
+    pub(crate) fn glyph_cache_debug(&self) -> String {
+        format!("{:?}", self.glyphs)
     }
 
     /// `take_a11y_events` drains pending accessibility events after bridge delivery. The bridge
@@ -277,13 +276,7 @@ impl App {
             .snapshot
             .node(id)
             .map_or(Point::ZERO, |node| node.bounds.origin());
-        let target = self.build.action_target(id, &self.id_map);
-        let records = &self.build.records;
-        let path = records.publisher(id).map(|index| records.path(index));
-        let result = path.map_or(A11yResult::Unsupported, |path| {
-            let action = (action.clone(), value);
-            perform_along(self.root.as_mut(), records, &path, target, action)
-        });
+        let result = self.run_a11y_action(id, origin, action.clone(), value);
         // Whatever the answer, the widget may have changed state or queued work, such as marking
         // itself invalid, so the call always drains and publishes.
         self.finish_a11y_action(id, action, result, origin)

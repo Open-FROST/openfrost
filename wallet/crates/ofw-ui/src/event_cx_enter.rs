@@ -14,7 +14,7 @@ use crate::widget::Widget;
 /// its caller identity, and its children as `children()` listed them on entry.
 pub(crate) struct Entry {
     pub(super) record: usize,
-    pub(super) raw: NodeId,
+    pub(crate) raw: NodeId,
     pub(super) caller: Option<Kid>,
     kids: Vec<Kid>,
 }
@@ -31,6 +31,12 @@ impl Entry {
         }
     }
 
+    /// `with_record` binds this entry to `record` in the published build.
+    pub(crate) fn with_record(mut self, record: usize) -> Entry {
+        self.record = record;
+        self
+    }
+
     /// `passing` enters the widget `raw`, which the record `record` names, on the way to another
     /// widget. Its event doesn't run, so it hands no event to a child.
     fn passing(record: usize, raw: NodeId) -> Entry {
@@ -44,6 +50,14 @@ impl Entry {
 }
 
 impl EventCx<'_> {
+    /// `wipe_event` marks the active event for volatile wiping when dispatch ends, when `caller`
+    /// is the widget entered now.
+    pub fn wipe_event(&mut self, caller: &dyn Widget) {
+        if self.runs_for(caller) {
+            self.wipe_event = true;
+        }
+    }
+
     /// `dispatch_child` delivers `ev` to `child`, translating pointer points into child space.
     /// `child` must be one of the children that the widget that calls it listed in `children()`
     /// when the toolkit entered it. The toolkit finds the child's slot in that list by its
@@ -81,18 +95,27 @@ impl EventCx<'_> {
         widget: &mut dyn Widget,
         ev: &Event,
     ) -> Handled {
-        let reached = match event_point(ev) {
-            Some(_) => self.routes_pointer(index),
-            None => self.takes_keys(index),
+        let is_pointer = event_point(ev).is_some();
+        let reached = if is_pointer {
+            self.routes_pointer(index)
+        } else {
+            self.takes_keys(index)
         };
         if !reached {
             return Handled::No;
         }
         let next_origin = self.origin.offset(rect.x, rect.y);
-        let local = translate_event(ev, rect.origin());
-        self.enter(Entry::of(index, widget), next_origin, |cx| {
-            widget.event(cx, &local)
-        })
+        if is_pointer {
+            let local = translate_event(ev, rect.origin());
+            self.enter(Entry::of(index, widget), next_origin, |cx| {
+                widget.event(cx, &local)
+            })
+        } else {
+            // Pass non-pointer events by reference so string buffers are never cloned unwiped.
+            self.enter(Entry::of(index, widget), next_origin, |cx| {
+                widget.event(cx, ev)
+            })
+        }
     }
 
     /// `within` runs `f` with the widget `raw_id`, which the record `index` names, on the emitter
