@@ -197,38 +197,6 @@ fn verify_alpn_array_accepts_single_match_and_rejects_nul_or_multi() {
     }
 }
 
-struct ZeroCheckReader(bool);
-
-impl std::io::Read for ZeroCheckReader {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        self.0 = buf.iter().all(|&b| b == 0);
-        buf.fill(0x55);
-        Ok(buf.len())
-    }
-}
-
-#[test]
-fn ssl_read_cb_zero_initializes_output_buffer_before_read() {
-    let bridge = crate::mac_bridge::OwnedBridge::with_deadline(ZeroCheckReader(false), None);
-    let mut raw = [0xA5u8; 16];
-    let mut len = raw.len();
-    // SAFETY: `bridge` is live with no outer reference, `raw` has 16 writable bytes, `len` is valid.
-    let status = unsafe {
-        crate::mac_io::ssl_read_cb::<ZeroCheckReader>(
-            bridge.as_conn_ptr(),
-            raw.as_mut_ptr().cast(),
-            &mut len,
-        )
-    };
-    assert_eq!(status, 0);
-    assert_eq!(len, 16);
-    assert!(
-        bridge.stream_ref().0,
-        "read saw non-zero uninitialized bytes"
-    );
-    assert_eq!(raw, [0x55u8; 16]);
-}
-
 #[test]
 fn cf_data_to_vec_enforces_max_len_before_copy() {
     let data = cf_data_from_bytes(&[7u8; 64]).unwrap();

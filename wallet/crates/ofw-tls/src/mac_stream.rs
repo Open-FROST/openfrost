@@ -12,7 +12,7 @@ use crate::mac_ssl::{
 };
 use crate::{PeerCert, ServerName, TlsConfig, TlsError, TofuOutcome};
 
-/// Tracks whether writes are open, shut down cleanly, failed during shutdown, or failed on write.
+/// `WriteState` tracks open, shut-down, failed-shutdown and failed-write stream states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WriteState {
     Open,
@@ -114,7 +114,9 @@ impl<S: Read + Write> MacTlsStream<S> {
         check_deadline(limit)?;
         let tofu_outcome = commit_tofu(verified.tofu_stage, &mut config.trust)?;
         io.clear_handshake_deadline();
-        check_deadline(limit)?;
+        if !matches!(tofu_outcome, TofuOutcome::PinnedFirstUse(_)) {
+            check_deadline(limit)?;
+        }
         Ok(Self::from_parts(
             ctx,
             io,
@@ -201,7 +203,7 @@ impl<S: Read + Write> MacTlsStream<S> {
         self.finish_write(status, processed.min(buf.len()))
     }
 
-    /// Maps an `SSLWrite` status and accepted byte count while honoring `io::Write`.
+    /// `finish_write` maps an `SSLWrite` status and accepted count for `io::Write`.
     fn finish_write(&mut self, status: i32, accepted: usize) -> io::Result<usize> {
         if status == ERR_SEC_SUCCESS {
             return Ok(accepted);
@@ -229,7 +231,7 @@ impl<S: Read + Write> MacTlsStream<S> {
         self.io.flush_stream()
     }
 
-    /// Returns any deferred write error once, falling back to `BrokenPipe` on later calls.
+    /// `take_failed_write_error` returns a deferred error once, then returns `BrokenPipe`.
     fn take_failed_write_error(&mut self) -> io::Error {
         self.pending_write_error
             .take()

@@ -17,13 +17,13 @@
 //!
 //! # Deadlines
 //!
-//! [`connect_tcp`] enforces [`Timeouts::connect`] as one wall-clock deadline across TCP connect,
-//! the TLS handshake, trust evaluation and pin checks. Synchronous OS trust calls and caller
-//! [`PinStore`] callbacks cannot stop mid-call, so the deadline is rechecked before and after each
-//! stage and before returning success. Once the handshake completes, [`connect_tcp`] applies
-//! [`Timeouts::read`] and [`Timeouts::write`] to each socket syscall. Callers needing an
-//! aggregate deadline across a multi-record exchange can update socket timeouts through
-//! [`TlsStream::get_mut`] or wrap a custom stream for [`connect`].
+//! [`connect_tcp`] enforces [`Timeouts::connect`] across TCP connect, the TLS handshake,
+//! trust evaluation and pin lookup. Synchronous OS trust calls and [`PinStore`] callbacks cannot
+//! stop mid-call, so the deadline is rechecked between stages. Once TOFU commits a first-use pin,
+//! [`connect_tcp`] does not convert that completed handshake into a timeout error. After the
+//! handshake finishes, [`Timeouts::read`] and [`Timeouts::write`] apply to each socket syscall.
+//! Callers needing an aggregate deadline can update socket timeouts via [`TlsStream::get_mut`] or
+//! wrap a custom stream for [`connect`].
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![deny(clippy::undocumented_unsafe_blocks)]
@@ -39,6 +39,8 @@ mod mac_bridge;
 mod mac_cf;
 #[cfg(target_os = "macos")]
 mod mac_io;
+#[cfg(all(test, target_os = "macos"))]
+mod mac_io_tests;
 #[cfg(target_os = "macos")]
 mod mac_read;
 #[cfg(target_os = "macos")]
@@ -69,9 +71,9 @@ pub use x509::PeerCert;
 
 /// `TlsStream` wraps an underlying byte stream in a verified operating-system TLS 1.2 session.
 ///
-/// Writes pass caller plaintext straight into the OS TLS engine without Rust buffering. When
-/// SecureTransport accepts plaintext bytes before an underlying write fails, `Write::write`
-/// returns that accepted count and defers the error to the next write, flush or shutdown. Any
+/// Writes pass caller plaintext straight into the OS TLS engine without Rust buffering. If
+/// SecureTransport accepts bytes before a transport write fails, `Write::write` returns that
+/// count. The stream then returns the deferred error on the next write, flush or shutdown. Any
 /// failed write closes the session for both reads and writes without further underlying I/O.
 /// Reads report a peer TCP close without TLS `close_notify` as [`io::ErrorKind::UnexpectedEof`].
 /// There is no `into_inner` method. [`TlsStream::get_ref`] and [`TlsStream::get_mut`] exist only
@@ -130,24 +132,33 @@ pub fn connect_tcp(
         Err(TlsError::UnsupportedPlatform)
     }
     #[cfg(target_os = "macos")]
-    {
-        config.validate()?;
-        let deadline = Instant::now()
-            .checked_add(timeouts.connect)
-            .ok_or_else(|| TlsError::Io(io::Error::from(io::ErrorKind::InvalidInput)))?;
-        let tcp = TcpStream::connect_timeout(&addr, timeouts.connect)?;
-        tcp.set_read_timeout(timeouts.read)?;
-        tcp.set_write_timeout(timeouts.write)?;
-        let hook = mac_bridge::HandshakeDeadline {
-            deadline,
-            apply: apply_tcp_handshake_timeout,
-        };
-        let mut inner = mac_stream::MacTlsStream::connect_with_deadline(tcp, config, Some(hook))?;
-        inner.get_mut().set_read_timeout(timeouts.read)?;
-        inner.get_mut().set_write_timeout(timeouts.write)?;
+    connect_tcp_macos(addr, timeouts, config)
+}
+
+#[cfg(target_os = "macos")]
+fn connect_tcp_macos(
+    addr: SocketAddr,
+    timeouts: Timeouts,
+    config: TlsConfig<'_>,
+) -> Result<TlsStream<TcpStream>, TlsError> {
+    config.validate()?;
+    let deadline = Instant::now()
+        .checked_add(timeouts.connect)
+        .ok_or_else(|| TlsError::Io(io::Error::from(io::ErrorKind::InvalidInput)))?;
+    let tcp = TcpStream::connect_timeout(&addr, timeouts.connect)?;
+    tcp.set_read_timeout(timeouts.read)?;
+    tcp.set_write_timeout(timeouts.write)?;
+    let hook = mac_bridge::HandshakeDeadline {
+        deadline,
+        apply: apply_tcp_handshake_timeout,
+    };
+    let mut inner = mac_stream::MacTlsStream::connect_with_deadline(tcp, config, Some(hook))?;
+    inner.get_mut().set_read_timeout(timeouts.read)?;
+    inner.get_mut().set_write_timeout(timeouts.write)?;
+    if !matches!(inner.tofu_outcome(), TofuOutcome::PinnedFirstUse(_)) {
         mac_bridge::check_deadline(Some(deadline))?;
-        Ok(TlsStream { inner })
     }
+    Ok(TlsStream { inner })
 }
 
 #[cfg(target_os = "macos")]

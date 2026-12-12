@@ -32,11 +32,11 @@ pub struct PeerCert {
 impl PeerCert {
     /// `from_der` parses a bounded DER-encoded X.509 leaf certificate and extracts its digests.
     ///
-    /// It enforces the 64 KiB cap, shortest-form DER lengths, no trailing bytes, matching outer
-    /// and TBS `signatureAlgorithm` bytes, canonical OIDs, valid bit-string padding, ordered
-    /// timestamps from 1970 onward and non-empty `Extensions` entries. It treats `issuer`,
-    /// `subject`, algorithm parameters and extension payloads as opaque DER TLVs, leaving full
-    /// X.509 profile and chain checks to `SecTrust`.
+    /// This parser enforces the 64 KiB cap, shortest-form DER lengths and no trailing bytes. It
+    /// checks matching outer and TBS `signatureAlgorithm` bytes, canonical OIDs and bit-string
+    /// padding. It also requires ordered timestamps from 1970 onward and non-empty `Extensions`.
+    /// Issuer, subject, algorithm parameters and extension payloads stay opaque DER TLVs for
+    /// `SecTrust` to verify.
     ///
     /// # Errors
     ///

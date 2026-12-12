@@ -4,7 +4,9 @@ use std::io;
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
-use ofw_tls::{CertPin, PinKind, PinStore, PinTarget, ServerName, TlsConfig, TrustPolicy};
+use ofw_tls::{
+    CertPin, PinKind, PinStore, PinTarget, ServerName, TlsConfig, TofuOutcome, TrustPolicy,
+};
 
 use crate::deadline_tcp::{remaining_until, DeadlineTcp};
 use crate::stream::ElectrumStream;
@@ -105,28 +107,25 @@ fn connect_tls_stream(
     policy: ElectrumTlsPolicy<'_>,
     verify_time_unix: Option<u64>,
 ) -> Result<ElectrumStream, ElectrumError> {
-    let remaining = connect_deadline
-        .checked_duration_since(Instant::now())
-        .filter(|dur| !dur.is_zero())
-        .ok_or(ElectrumError::TimedOut)?;
-    deadline_tcp
-        .set_read_timeout(Some(remaining))
-        .map_err(ElectrumError::from_io)?;
-    deadline_tcp
-        .set_write_timeout(Some(remaining))
-        .map_err(ElectrumError::from_io)?;
+    let remaining = remaining_until(connect_deadline).ok_or(ElectrumError::TimedOut)?;
+    set_tcp_timeouts(&mut deadline_tcp, Some(remaining))?;
     let config = build_tls_config(endpoint, policy, verify_time_unix);
     let mut tls = ofw_tls::connect(deadline_tcp, config)?;
-    if remaining_until(connect_deadline).is_none() {
+    if !matches!(tls.tofu_outcome(), TofuOutcome::PinnedFirstUse(_))
+        && remaining_until(connect_deadline).is_none()
+    {
         return Err(ElectrumError::TimedOut);
     }
-    tls.get_mut()
-        .set_read_timeout(None)
-        .map_err(ElectrumError::from_io)?;
-    tls.get_mut()
-        .set_write_timeout(None)
-        .map_err(ElectrumError::from_io)?;
+    set_tcp_timeouts(tls.get_mut(), None)?;
     Ok(ElectrumStream::Tls(tls))
+}
+
+/// Sets both read and write deadlines on a `DeadlineTcp` transport.
+fn set_tcp_timeouts(tcp: &mut DeadlineTcp, timeout: Option<Duration>) -> Result<(), ElectrumError> {
+    tcp.set_read_timeout(timeout)
+        .map_err(ElectrumError::from_io)?;
+    tcp.set_write_timeout(timeout)
+        .map_err(ElectrumError::from_io)
 }
 
 impl ElectrumClient<ElectrumStream> {

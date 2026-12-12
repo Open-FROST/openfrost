@@ -22,7 +22,7 @@ impl<C: Connector> CoreRpcClient<C> {
     ///
     /// # Errors
     ///
-    /// Invalid wallet names or values above `i32::MAX` return [`CoreRpcError::InvalidTarget`].
+    /// Invalid wallet names or `count + skip > i32::MAX` return [`CoreRpcError::InvalidTarget`].
     /// Malformed amounts return [`CoreRpcError::AmountOverflow`].
     pub fn list_transactions(
         &mut self,
@@ -30,7 +30,7 @@ impl<C: Connector> CoreRpcClient<C> {
         count: u32,
         skip: u32,
     ) -> Result<Vec<WalletTxEntry>, CoreRpcError> {
-        if count > i32::MAX as u32 || skip > i32::MAX as u32 {
+        if u64::from(count) + u64::from(skip) > i32::MAX as u64 {
             return Err(CoreRpcError::InvalidTarget);
         }
         let wallet_path = encode_wallet_path(wallet)?;

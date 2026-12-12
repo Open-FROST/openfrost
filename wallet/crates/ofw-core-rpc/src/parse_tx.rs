@@ -45,6 +45,7 @@ fn parse_one_tx_entry(item: &Value) -> Result<WalletTxEntry, CoreRpcError> {
         label: opt_string(item, "label")?,
         replaced_by_txid: meta.replaced_by_txid,
         wallet_conflicts: meta.wallet_conflicts,
+        mempool_conflicts: meta.mempool_conflicts,
         trusted: meta.trusted,
     })
 }
@@ -125,6 +126,7 @@ pub(crate) fn parse_wallet_tx_raw(
         raw_tx: decode_non_empty_hex(req_str(value, "hex")?)?,
         replaced_by_txid: meta.replaced_by_txid,
         wallet_conflicts: meta.wallet_conflicts,
+        mempool_conflicts: meta.mempool_conflicts,
         trusted: meta.trusted,
     })
 }
@@ -142,14 +144,15 @@ fn verify_tx_invariants(
     Ok(())
 }
 
-/// Parsed optional conflict, replacement, and trust metadata for a wallet transaction.
+/// This parses optional RBF replacement, conflict id lists, and `trusted` metadata.
 struct ConflictMeta {
     replaced_by_txid: Option<Txid>,
     wallet_conflicts: Vec<Txid>,
+    mempool_conflicts: Vec<Txid>,
     trusted: Option<bool>,
 }
 
-/// This parses optional RBF replacement, wallet conflict ids, and `trusted` metadata.
+/// This parses optional RBF replacement, wallet or mempool conflicts, and `trusted` metadata.
 fn parse_conflict_meta(value: &Value) -> Result<ConflictMeta, CoreRpcError> {
     let replaced_by_txid = match opt_string(value, "replaced_by_txid")? {
         None => None,
@@ -158,21 +161,32 @@ fn parse_conflict_meta(value: &Value) -> Result<ConflictMeta, CoreRpcError> {
     Ok(ConflictMeta {
         replaced_by_txid,
         wallet_conflicts: parse_opt_txid_list(value, "walletconflicts")?,
+        mempool_conflicts: parse_opt_txid_list(value, "mempoolconflicts")?,
         trusted: opt_bool(value, "trusted")?,
     })
 }
 
-/// This parses an optional array of 64-hex transaction ids, treating absent or `null` as empty.
+/// This parses an optional array of 64-hex txids, deduplicating entries while keeping order.
 fn parse_opt_txid_list(value: &Value, key: &str) -> Result<Vec<Txid>, CoreRpcError> {
-    match value.get(key) {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|entry| match entry {
-                Value::String(text) => Txid::from_hex(text),
-                _ => Err(CoreRpcError::InvalidResponse),
-            })
-            .collect(),
+    let Some(raw) = value.get(key) else {
+        return Ok(Vec::new());
+    };
+    match raw {
+        Value::Null => Ok(Vec::new()),
+        Value::Array(items) => {
+            let mut seen = BTreeSet::new();
+            let mut out = Vec::with_capacity(items.len());
+            for entry in items {
+                let Value::String(text) = entry else {
+                    return Err(CoreRpcError::InvalidResponse);
+                };
+                let txid = Txid::from_hex(text)?;
+                if seen.insert(txid) {
+                    out.push(txid);
+                }
+            }
+            Ok(out)
+        }
         _ => Err(CoreRpcError::InvalidResponse),
     }
 }

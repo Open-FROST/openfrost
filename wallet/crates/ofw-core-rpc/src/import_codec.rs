@@ -9,14 +9,11 @@ use crate::{CoreRpcError, ImportDescriptor, ImportResult};
 /// Warning and error messages inside `importdescriptors` truncate at 160 ASCII characters.
 const MAX_IMPORT_NOTE_LEN: usize = 160;
 
-/// Maximum non-hardened BIP-32 child derivation index accepted by Bitcoin Core (`2^31 - 1`).
+/// Bitcoin Core caps non-hardened BIP-32 derivation indexes at `2^31 - 1`.
 const MAX_DERIVATION_INDEX: u32 = (1u32 << 31) - 1;
 
-/// Maximum inclusive descriptor range span accepted by Bitcoin Core (`1_000_000`).
+/// Bitcoin Core caps each inclusive descriptor import range at 1,000,000 indexes.
 const MAX_IMPORT_RANGE_SPAN: u64 = 1_000_000;
-
-/// Default upper bound Bitcoin Core uses when `range` is omitted on a ranged descriptor.
-const DEFAULT_IMPORT_RANGE_END: u32 = 1_000;
 
 /// This validates and encodes one [`ImportDescriptor`] with `timestamp: "now"`.
 pub(crate) fn encode_import_now(desc: &ImportDescriptor) -> Result<Value, CoreRpcError> {
@@ -36,14 +33,18 @@ fn validate_import_descriptor(desc: &ImportDescriptor) -> Result<(), CoreRpcErro
         return Err(CoreRpcError::InvalidTarget);
     }
     let has_wildcard = desc.desc.contains('*');
-    if desc.label.is_some() && (desc.range.is_some() || has_wildcard || desc.internal == Some(true))
-    {
+    if !has_wildcard && (desc.active || desc.range.is_some() || desc.next_index.is_some()) {
         return Err(CoreRpcError::InvalidTarget);
+    }
+    if let Some(label) = &desc.label {
+        if label == "*" || desc.range.is_some() || has_wildcard || desc.internal == Some(true) {
+            return Err(CoreRpcError::InvalidTarget);
+        }
     }
     validate_range_and_next(desc.range, desc.next_index)
 }
 
-/// This checks range ordering, `2^31` index limit, 1M span cap, and `next_index` containment.
+/// This checks range ordering, `2^31` index limit, 1M span cap, and explicit-range `next_index`.
 fn validate_range_and_next(
     range: Option<(u32, u32)>,
     next_index: Option<u32>,
@@ -56,15 +57,11 @@ fn validate_range_and_next(
         if span > MAX_IMPORT_RANGE_SPAN {
             return Err(CoreRpcError::InvalidTarget);
         }
-        if let Some(next) = next_index {
-            if next < start || next > end {
-                return Err(CoreRpcError::InvalidTarget);
-            }
-        }
-    } else if let Some(next) = next_index {
-        if next > DEFAULT_IMPORT_RANGE_END {
+        if next_index.is_some_and(|next| next < start || next > end) {
             return Err(CoreRpcError::InvalidTarget);
         }
+    } else if next_index.is_some_and(|next| next > MAX_DERIVATION_INDEX) {
+        return Err(CoreRpcError::InvalidTarget);
     }
     Ok(())
 }

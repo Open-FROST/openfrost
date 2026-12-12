@@ -9,7 +9,7 @@ use ofw_json::{Limits as JsonLimits, Value};
 use crate::deadline_tcp::{deadline_from_duration, remaining_until};
 use crate::parse::{parse_server_version, ELECTRUM_MAX_VERSION, ELECTRUM_MIN_VERSION};
 use crate::rpc_frame::{encode_request, parse_incoming_frame, IncomingFrame, RawNotification};
-use crate::subs::{AcceptOutcome, PendingSubscription, SubscriptionState};
+use crate::subs::{PendingSubscription, SubscriptionState};
 use crate::wire::{LineStream, StreamTimeout};
 use crate::{ElectrumError, ElectrumLimits, Notification};
 
@@ -61,14 +61,14 @@ impl<S> ElectrumClient<S> {
         self.subs.drain_active()
     }
 
-    /// Marks the client closed, drops the underlying stream and clears all subscription state.
+    /// This marks the client closed, drops the stream and clears subscription state.
     pub(crate) fn poison(&mut self) {
         self.closed = true;
         self.wire.close();
         self.subs.clear_all();
     }
 
-    /// Returns the `ofw-json` limits clamped to `max_line_bytes`.
+    /// This clamps `ofw-json` byte limits to `max_line_bytes`.
     fn json_limits(&self) -> JsonLimits {
         JsonLimits {
             max_bytes: self.limits.json.max_bytes.min(self.limits.max_line_bytes),
@@ -98,73 +98,37 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
             subs: SubscriptionState::default(),
             closed: false,
         };
-        let version_range = Value::Array(vec![
+        let range = Value::Array(vec![
             Value::String(ELECTRUM_MIN_VERSION.to_owned()),
             Value::String(ELECTRUM_MAX_VERSION.to_owned()),
         ]);
-        let params = vec![Value::String(CLIENT_NAME.to_owned()), version_range];
+        let params = vec![Value::String(CLIENT_NAME.to_owned()), range];
         let result = client.call("server.version", params)?;
         client.server_version = parse_server_version(&result).inspect_err(|_| client.poison())?;
         Ok(client)
     }
 
-    /// `poll_notification` returns the next queued notification or waits up to `wait` for one.
-    ///
-    /// An idle timeout with zero received bytes returns `Ok(None)` without closing the stream.
-    /// A mid-line timeout poisons the client closed and returns [`ElectrumError::TimedOut`].
-    pub fn poll_notification(
-        &mut self,
-        wait: Duration,
-    ) -> Result<Option<Notification>, ElectrumError> {
-        if self.is_closed() {
-            return Err(ElectrumError::Closed);
-        }
-        if let Some(queued) = self.subs.pop_active() {
-            return Ok(Some(queued));
-        }
-        let Some(line) = self.wire.poll_line(wait).inspect_err(|_| self.poison())? else {
-            return Ok(None);
-        };
-        let frame =
-            parse_incoming_frame(&line, self.json_limits(), None).inspect_err(|_| self.poison())?;
-        self.classify_polled_frame(frame)
-    }
-
-    /// Accepts a polled notification or poisons on an unsolicited response frame.
-    fn classify_polled_frame(
-        &mut self,
-        frame: IncomingFrame,
-    ) -> Result<Option<Notification>, ElectrumError> {
-        let IncomingFrame::Notification(raw) = frame else {
-            self.poison();
-            return Err(ElectrumError::IdMismatch);
-        };
-        match self.subs.accept(raw).inspect_err(|_| self.poison())? {
-            AcceptOutcome::Queued(notif) => Ok(Some(notif)),
-            AcceptOutcome::IgnoredPremature => Ok(None),
-        }
-    }
-
-    /// Sends one JSON-RPC request and reads until its matching reply arrives before `request_timeout`.
+    /// This sends one JSON-RPC request and reads its matching reply within `request_timeout`.
     pub(crate) fn call(
         &mut self,
         method: &str,
         params: Vec<Value>,
     ) -> Result<Value, ElectrumError> {
-        self.call_with_pending(method, params, PendingSubscription::None)
+        let deadline = deadline_from_duration(self.request_timeout);
+        self.call_until(method, params, deadline, PendingSubscription::None)
     }
 
-    /// Sends one JSON-RPC request and arms `pending` only after the request leaves the client.
-    pub(crate) fn call_with_pending(
+    /// This sends one request under `deadline`, arming `pending` only after the request leaves.
+    pub(crate) fn call_until(
         &mut self,
         method: &str,
         params: Vec<Value>,
+        deadline: Instant,
         pending: PendingSubscription,
     ) -> Result<Value, ElectrumError> {
         if self.is_closed() {
             return Err(ElectrumError::Closed);
         }
-        let deadline = deadline_from_duration(self.request_timeout);
         let mut seen_this_call: usize = 0;
         self.drain_pre_request(deadline, &mut seen_this_call)?;
         let id = self.take_next_id()?;
@@ -178,7 +142,7 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         res
     }
 
-    /// Classifies any already-buffered frames before writing a request, rejecting pre-sent replies.
+    /// This inspects frames already buffered in `LineStream` and rejects pre-sent responses.
     fn drain_pre_request(
         &mut self,
         deadline: Instant,
@@ -196,7 +160,7 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         Ok(())
     }
 
-    /// Returns the next buffered complete line or finishes an already-started partial line.
+    /// This returns a buffered complete line or finishes a partial line in `LineStream`.
     fn next_pre_request_line(
         &mut self,
         deadline: Instant,
@@ -214,7 +178,7 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         Ok(None)
     }
 
-    /// Allocates the next monotonic request ID or poisons on overflow.
+    /// This allocates the next monotonic request ID or poisons on overflow.
     fn take_next_id(&mut self) -> Result<u64, ElectrumError> {
         let id = self.next_id;
         let Some(next) = id.checked_add(1) else {
@@ -225,7 +189,7 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         Ok(id)
     }
 
-    /// Reads lines until `expected_id` arrives, queueing subscribed notifications within limits.
+    /// This reads lines until `expected_id` arrives while queueing active notifications.
     fn read_call_response(
         &mut self,
         expected_id: u64,
@@ -244,8 +208,8 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         }
     }
 
-    /// Parses one wire line and fails closed if `deadline` expired while decoding.
-    fn parse_checked_frame(
+    /// This parses one wire line and fails closed if `deadline` expired during decoding.
+    pub(crate) fn parse_checked_frame(
         &mut self,
         line: &[u8],
         deadline: Instant,
@@ -253,14 +217,23 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
     ) -> Result<IncomingFrame, ElectrumError> {
         let frame = parse_incoming_frame(line, self.json_limits(), expected_id)
             .inspect_err(|_| self.poison())?;
+        self.check_deadline_or_poison(deadline)?;
+        Ok(frame)
+    }
+
+    /// This poisons the client with `TimedOut` when `deadline` has already elapsed.
+    pub(crate) fn check_deadline_or_poison(
+        &mut self,
+        deadline: Instant,
+    ) -> Result<(), ElectrumError> {
         if remaining_until(deadline).is_none() {
             self.poison();
             return Err(ElectrumError::TimedOut);
         }
-        Ok(frame)
+        Ok(())
     }
 
-    /// Validates and enqueues one interleaved notification, poisoning on flood or unsolicited push.
+    /// This validates and queues one interleaved notification within configured bounds.
     fn queue_interleaved(
         &mut self,
         raw: RawNotification,
@@ -273,11 +246,11 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
             return Err(ElectrumError::TooManyNotifications);
         }
         match outcome {
-            AcceptOutcome::Queued(notif) => self
+            crate::subs::AcceptOutcome::Queued(notif) => self
                 .subs
                 .push_bounded(notif, self.limits.max_queued_notifications)
                 .inspect_err(|_| self.poison()),
-            AcceptOutcome::IgnoredPremature => Ok(()),
+            crate::subs::AcceptOutcome::IgnoredPremature => Ok(()),
         }
     }
 }

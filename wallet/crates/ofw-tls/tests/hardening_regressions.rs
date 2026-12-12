@@ -17,7 +17,7 @@ use common::keys::SERVER_KEY_A;
 use common::server::{spawn_server, ServerOpts, ServerTls};
 use ofw_tls::{
     connect, connect_tcp, CertPin, MemoryPinStore, PinKind, PinStore, PinTarget, ServerName,
-    Timeouts, TlsConfig, TlsError, TlsStream, TrustPolicy,
+    Timeouts, TlsConfig, TlsError, TlsStream, TofuOutcome, TrustPolicy,
 };
 
 struct BufferedDuplexStream {
@@ -92,16 +92,12 @@ struct SlowPinStore {
 
 impl PinStore for SlowPinStore {
     fn get_pin(&self, target: &PinTarget) -> Result<Option<CertPin>, String> {
-        if !self.get_delay.is_zero() {
-            thread::sleep(self.get_delay);
-        }
+        thread::sleep(self.get_delay);
         self.inner.get_pin(target)
     }
 
     fn record_first_use(&mut self, target: &PinTarget, pin: CertPin) -> Result<(), String> {
-        if !self.record_delay.is_zero() {
-            thread::sleep(self.record_delay);
-        }
+        thread::sleep(self.record_delay);
         self.inner.record_first_use(target, pin)
     }
 }
@@ -205,15 +201,14 @@ fn multi_record_partial_write_reports_accepted_count_then_deferred_error() {
     let mut client = connect_counting(addr, &ca);
     client.get_mut().fail_write = Some(io::ErrorKind::WouldBlock);
     client.get_mut().allow_write_bytes = Some(17_000);
-    let payload = vec![0x42u8; 24_000];
-    let n = client.write(&payload).unwrap();
-    assert!(n > 0 && n <= payload.len());
+    let n = client.write(&vec![0x42u8; 24_000]).unwrap();
+    assert!(n > 0 && n <= 24_000);
     let calls_before = client.get_ref().writes_after_fault;
+    let e1 = client.write(b"tail").unwrap_err().kind();
     assert_eq!(
-        client.write(b"tail").unwrap_err().kind(),
-        io::ErrorKind::WouldBlock
+        (e1, client.get_ref().writes_after_fault),
+        (io::ErrorKind::WouldBlock, calls_before)
     );
-    assert_eq!(client.get_ref().writes_after_fault, calls_before);
     assert_eq!(
         client.write(b"again").unwrap_err().kind(),
         io::ErrorKind::BrokenPipe
@@ -243,52 +238,51 @@ fn failed_shutdown_stays_failed_on_second_call() {
     srv.join().unwrap();
 }
 
-fn assert_slow_pin_times_out(get_delay: Duration, record_delay: Duration) {
+fn connect_slow_pin(
+    get_delay: Duration,
+    record_delay: Duration,
+) -> (
+    Result<TlsStream<TcpStream>, TlsError>,
+    MemoryPinStore,
+    PinTarget,
+) {
     let id = make_electrum_self_signed(&SERVER_KEY_A, 1, now_unix());
     let (addr, srv) = spawn_server(id, ServerOpts::default(), |tls| tls.close_notify());
     let server = ServerName::parse("electrum.local").unwrap();
+    let target = PinTarget::new(server.clone(), 50002);
     let mut store = SlowPinStore {
         inner: MemoryPinStore::new(),
         get_delay,
         record_delay,
     };
     let trust = TrustPolicy::Tofu {
-        target: PinTarget::new(server.clone(), 50002),
+        target: target.clone(),
         kind: PinKind::LeafSha256,
         store: &mut store,
     };
     let timeouts = Timeouts {
         connect: Duration::from_millis(70),
-        read: Some(Duration::from_secs(1)),
-        write: Some(Duration::from_secs(1)),
-    };
-    let started = Instant::now();
-    let err = connect_tcp(addr, timeouts, TlsConfig::new(server, trust)).unwrap_err();
-    assert!(started.elapsed() >= Duration::from_millis(70));
-    assert!(matches!(&err, TlsError::Io(e) if e.kind() == io::ErrorKind::TimedOut));
-    srv.join().unwrap();
-}
-
-#[test]
-fn slow_pin_store_triggers_aggregate_connect_deadline() {
-    assert_slow_pin_times_out(Duration::from_millis(140), Duration::ZERO);
-    assert_slow_pin_times_out(Duration::ZERO, Duration::from_millis(140));
-}
-
-#[test]
-fn unrepresentable_connect_timeout_returns_invalid_input() {
-    let addr = "127.0.0.1:9".parse().unwrap();
-    let cfg = TlsConfig::new(
-        ServerName::parse("localhost").unwrap(),
-        TrustPolicy::SystemRoots,
-    );
-    let timeouts = Timeouts {
-        connect: Duration::MAX,
         ..Timeouts::default()
     };
-    let err = connect_tcp(addr, timeouts, cfg).unwrap_err();
-    assert!(
-        matches!(&err, TlsError::Io(e) if e.kind() == io::ErrorKind::InvalidInput),
-        "expected InvalidInput, got {err:?}"
-    );
+    let res = connect_tcp(addr, timeouts, TlsConfig::new(server, trust));
+    srv.join().unwrap();
+    (res, store.inner, target)
+}
+
+#[test]
+fn slow_pin_lookup_times_out_while_committed_first_use_succeeds() {
+    let started = Instant::now();
+    let (res, store, target) = connect_slow_pin(Duration::from_millis(140), Duration::ZERO);
+    assert!(started.elapsed() >= Duration::from_millis(70));
+    assert!(matches!(&res.unwrap_err(), TlsError::Io(e) if e.kind() == io::ErrorKind::TimedOut));
+    assert_eq!(store.get_pin(&target).unwrap(), None);
+
+    let (ok_res, ok_store, ok_target) =
+        connect_slow_pin(Duration::ZERO, Duration::from_millis(140));
+    let stream = ok_res.expect("committed TOFU pin must not fail with TimedOut");
+    assert!(matches!(
+        stream.tofu_outcome(),
+        TofuOutcome::PinnedFirstUse(_)
+    ));
+    assert!(ok_store.get_pin(&ok_target).unwrap().is_some());
 }

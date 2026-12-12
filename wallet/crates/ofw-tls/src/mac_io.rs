@@ -110,19 +110,16 @@ fn read_ciphertext<S: Read>(bridge: &mut IoBridge<S>, buf: &mut [u8]) -> (usize,
         if let Err(status) = enforce_handshake_deadline(bridge) {
             return (filled, status);
         }
+        let remaining = buf.len() - filled;
         match bridge.stream.read(&mut buf[filled..]) {
             Ok(0) => {
                 bridge.transport_eof = true;
                 return (filled, ERR_SSL_CLOSED_NO_NOTIFY);
             }
+            Ok(n) if n > remaining => return invalid_io_count(bridge, filled),
             Ok(n) => filled += n,
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-            Err(err)
-                if matches!(
-                    err.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) =>
-            {
+            Err(err) if is_timeout_or_would_block(err.kind()) => {
                 return (filled, stash_would_block(bridge, err));
             }
             Err(err) => {
@@ -154,19 +151,14 @@ pub(crate) unsafe extern "C" fn ssl_write_cb<S: Write>(
     if requested == 0 {
         return ERR_SEC_SUCCESS;
     }
-    if data.is_null() {
-        // SAFETY: `data_length` is valid for writes.
-        unsafe { *data_length = 0 };
-        return ERR_SSL_INTERNAL;
-    }
     // SAFETY: Caller guarantees `connection` is an exclusively accessed heap `IoBridge<S>`.
     let bridge = unsafe { &mut *(connection as *mut IoBridge<S>) };
-    if bridge.poisoned {
+    if bridge.poisoned || data.is_null() || requested > isize::MAX as usize {
         // SAFETY: `data_length` is valid for writes.
         unsafe { *data_length = 0 };
         return ERR_SSL_INTERNAL;
     }
-    // SAFETY: Caller guarantees `data` points to `requested` readable bytes.
+    // SAFETY: Caller guarantees `data` points to `requested` (`<= isize::MAX`) readable bytes.
     let buf = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), requested) };
     run_write_guarded(bridge, buf, data_length)
 }
@@ -200,11 +192,13 @@ fn write_ciphertext<S: Write>(bridge: &mut IoBridge<S>, buf: &[u8]) -> (usize, i
         if let Err(status) = enforce_handshake_deadline(bridge) {
             return (written, status);
         }
+        let remaining = buf.len() - written;
         match bridge.stream.write(&buf[written..]) {
             Ok(0) => {
                 bridge.last_error = Some(io::Error::from(io::ErrorKind::WriteZero));
                 return (written, ERR_SEC_IO);
             }
+            Ok(n) if n > remaining => return invalid_io_count(bridge, written),
             Ok(n) => written += n,
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
             Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
@@ -270,4 +264,15 @@ fn stash_would_block<S>(bridge: &mut IoBridge<S>, err: io::Error) -> i32 {
     };
     bridge.last_error = Some(mapped);
     ERR_SSL_WOULD_BLOCK
+}
+
+/// Stashes `InvalidData` when a stream reports more bytes than requested.
+fn invalid_io_count<S>(bridge: &mut IoBridge<S>, verified: usize) -> (usize, i32) {
+    bridge.last_error = Some(io::Error::from(io::ErrorKind::InvalidData));
+    (verified, ERR_SEC_IO)
+}
+
+/// Reports whether an error kind represents a non-blocking wait or socket timeout.
+fn is_timeout_or_would_block(kind: io::ErrorKind) -> bool {
+    matches!(kind, io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
 }

@@ -61,7 +61,7 @@ pub(crate) fn parse_headers_chunk(
 ) -> Result<HeadersChunk, ElectrumError> {
     let count = required_u32(val, "count")?;
     let max = required_u32(val, "max")?;
-    if count > requested || count > max || count > MAX_HEADERS_PER_CALL {
+    if max == 0 || count > requested || count > max || count > MAX_HEADERS_PER_CALL {
         return Err(ElectrumError::Protocol);
     }
     let hex_str = required_str(val, "hex")?;

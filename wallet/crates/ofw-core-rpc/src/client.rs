@@ -87,8 +87,9 @@ impl<C: Connector> CoreRpcClient<C> {
     /// # Errors
     ///
     /// Heights above Bitcoin Core's signed 32-bit integer range return
-    /// [`CoreRpcError::InvalidTarget`]. Non-hex or malformed replies return
-    /// [`CoreRpcError::InvalidResponse`].
+    /// [`CoreRpcError::InvalidTarget`]. Non-string or bad hex values return
+    /// [`CoreRpcError::InvalidResponse`]. Transport, JSON, ID, and RPC errors return their
+    /// matching [`CoreRpcError`] variants.
     pub fn get_block_hash(&mut self, height: u64) -> Result<BlockHash, CoreRpcError> {
         if height > i32::MAX as u64 {
             return Err(CoreRpcError::InvalidTarget);

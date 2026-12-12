@@ -4,7 +4,9 @@ use ofw_json::{Number, Value};
 
 use crate::import_codec::{encode_import_now, parse_import_results};
 use crate::parse::verify_rescan_reply;
-use crate::rescan::{check_import_success, compute_scan_start, map_pruned_error};
+use crate::rescan::{
+    check_import_success, compute_scan_start, is_import_rescan_abort, map_pruned_error,
+};
 use crate::rpc::{encode_wallet_path, RpcLimits};
 use crate::transport::Connector;
 use crate::{ChainInfo, CoreRpcClient, CoreRpcError, ImportDescriptor, PrunePolicy, ScanStart};
@@ -13,20 +15,21 @@ impl<C: Connector> CoreRpcClient<C> {
     /// `import_descriptors_and_rescan` imports watch-only descriptors with `timestamp: "now"` and
     /// rescans by exact block height.
     ///
-    /// Bitcoin Core resolves `"now"` to the current tip time and still applies its two-hour
-    /// `TIMESTAMP_WINDOW`. Sending `"now"` avoids scanning from an older historical birthday
-    /// timestamp, and the explicit `rescanblockchain` call then scans from the exact height chosen
-    /// against the node's prune height.
+    /// Bitcoin Core resolves `"now"` to the chain tip median-time-past and applies its two-hour
+    /// `TIMESTAMP_WINDOW` during rescan. Sending `"now"` avoids scanning from an older birthday
+    /// timestamp. The client then runs `rescanblockchain` from the exact height chosen against the
+    /// node's prune height.
     ///
     /// # Errors
     ///
-    /// Empty descriptor lists, invalid descriptor parameters, invalid wallet names, or start
-    /// heights above `chain.blocks` return [`CoreRpcError::InvalidTarget`] before any RPC sends.
-    /// Pruned nodes past `birthday_height` return [`CoreRpcError::PrunedBelowBirthday`] under
-    /// [`PrunePolicy::StrictBirthday`]. Post-dispatch transport, JSON, or malformed-reply errors
-    /// during `importdescriptors` return [`CoreRpcError::ImportStatusUncertain`]. Partial imports
-    /// return [`CoreRpcError::PartialImport`]. If `rescanblockchain` fails, scans no blocks, or
-    /// stops below `chain.blocks`, this returns [`CoreRpcError::RescanFailedAfterImport`].
+    /// Empty lists, bad descriptor fields, bad wallet names, or heights above `chain.blocks` or
+    /// `i32::MAX` return [`CoreRpcError::InvalidTarget`] before any RPC sends. Pruned nodes past
+    /// `birthday_height` return [`CoreRpcError::PrunedBelowBirthday`] under
+    /// [`PrunePolicy::StrictBirthday`]. Transport, JSON, malformed-reply, and post-commit rescan
+    /// abort errors during `importdescriptors` return [`CoreRpcError::ImportStatusUncertain`].
+    /// Partial imports return [`CoreRpcError::PartialImport`]. If `rescanblockchain` fails, scans
+    /// no blocks, or stops below `chain.blocks`, this returns
+    /// [`CoreRpcError::RescanFailedAfterImport`].
     pub fn import_descriptors_and_rescan(
         &mut self,
         wallet: &str,
@@ -89,7 +92,7 @@ impl<C: Connector> CoreRpcClient<C> {
         start_height: u64,
         min_stop: u64,
     ) -> Result<u64, CoreRpcError> {
-        if start_height > min_stop {
+        if start_height > min_stop || min_stop > i32::MAX as u64 {
             return Err(CoreRpcError::InvalidTarget);
         }
         let wallet_path = encode_wallet_path(wallet)?;
@@ -119,7 +122,7 @@ impl<C: Connector> CoreRpcClient<C> {
             .map_err(|err| classify_import_call_err(err, start_height, min_stop))?;
         let parsed = parse_import_results(&reply, expected_len)
             .map_err(|cause| uncertain_import(start_height, min_stop, cause))?;
-        check_import_success(&parsed)
+        check_import_success(&parsed, start_height, min_stop)
     }
 
     /// This runs `rescanblockchain` from `start` and enforces `stop_height >= min_stop`.
@@ -167,9 +170,12 @@ impl<C: Connector> CoreRpcClient<C> {
     }
 }
 
-/// Preserves pre-mutation auth or top-level RPC errors and wraps ambiguous reply errors.
+/// This preserves auth or pre-mutation RPC errors and wraps ambiguous import outcomes.
 fn classify_import_call_err(error: CoreRpcError, start_height: u64, min_stop: u64) -> CoreRpcError {
     match error {
+        CoreRpcError::Rpc { code, ref message } if is_import_rescan_abort(code, message) => {
+            uncertain_import(start_height, min_stop, error)
+        }
         CoreRpcError::Unauthorized
         | CoreRpcError::InvalidCookie
         | CoreRpcError::InvalidAuth
@@ -178,7 +184,7 @@ fn classify_import_call_err(error: CoreRpcError, start_height: u64, min_stop: u6
     }
 }
 
-/// Builds an [`CoreRpcError::ImportStatusUncertain`] carrying planned scan bounds.
+/// This builds a [`CoreRpcError::ImportStatusUncertain`] carrying planned scan bounds.
 fn uncertain_import(start_height: u64, min_stop: u64, cause: CoreRpcError) -> CoreRpcError {
     CoreRpcError::ImportStatusUncertain {
         start_height,

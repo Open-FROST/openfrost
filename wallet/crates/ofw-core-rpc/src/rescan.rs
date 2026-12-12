@@ -15,6 +15,9 @@ pub(crate) fn compute_scan_start(
     policy: PrunePolicy,
     chain: &ChainInfo,
 ) -> Result<PlannedScan, CoreRpcError> {
+    if chain.blocks > i32::MAX as u64 {
+        return Err(CoreRpcError::InvalidTarget);
+    }
     let scan = resolve_prune_start(birthday_height, policy, chain)?;
     if scan.start_height > chain.blocks {
         return Err(CoreRpcError::InvalidTarget);
@@ -67,29 +70,57 @@ fn apply_prune_policy(
     }
 }
 
-/// This checks every descriptor outcome and flags partial imports distinctly from full failures.
-pub(crate) fn check_import_success(results: &[ImportResult]) -> Result<(), CoreRpcError> {
+/// This checks every descriptor outcome and preserves partial or uncertain post-commit errors.
+pub(crate) fn check_import_success(
+    results: &[ImportResult],
+    start_height: u64,
+    min_stop: u64,
+) -> Result<(), CoreRpcError> {
     let imported = results.iter().filter(|entry| entry.success).count();
     let Some((failed_index, failed)) = results.iter().enumerate().find(|(_, entry)| !entry.success)
     else {
         return Ok(());
     };
-    let cause = match &failed.error {
-        Some((code, message)) => CoreRpcError::Rpc {
-            code: *code,
-            message: message.clone(),
-        },
-        None => CoreRpcError::InvalidResponse,
-    };
+    let (cause, uncertain) = classify_failed_import_entry(failed);
     if imported > 0 {
-        Err(CoreRpcError::PartialImport {
+        return Err(CoreRpcError::PartialImport {
             imported,
             failed_index,
             cause: Box::new(cause),
-        })
-    } else {
-        Err(cause)
+        });
     }
+    if uncertain {
+        return Err(CoreRpcError::ImportStatusUncertain {
+            start_height,
+            min_stop,
+            cause: Box::new(cause),
+        });
+    }
+    Err(cause)
+}
+
+/// This extracts the cause of a failed entry and flags post-commit rescan failures or missing errors.
+fn classify_failed_import_entry(failed: &ImportResult) -> (CoreRpcError, bool) {
+    match &failed.error {
+        Some((code, message)) => {
+            let uncertain = is_import_rescan_abort(*code, message);
+            let cause = CoreRpcError::Rpc {
+                code: *code,
+                message: message.clone(),
+            };
+            (cause, uncertain)
+        }
+        None => (CoreRpcError::InvalidResponse, true),
+    }
+}
+
+/// This identifies Bitcoin Core `-1` errors raised during `importdescriptors`'s post-commit rescan.
+pub(crate) fn is_import_rescan_abort(code: i64, message: &str) -> bool {
+    if code != -1 {
+        return false;
+    }
+    let lower = message.to_ascii_lowercase();
+    lower.contains("rescan aborted") || lower.contains("failed to rescan before time")
 }
 
 /// This maps Bitcoin Core RPC errors for pruned or unavailable blocks to [`CoreRpcError::BlockPruned`].

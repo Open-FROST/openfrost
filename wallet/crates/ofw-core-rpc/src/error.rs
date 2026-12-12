@@ -55,7 +55,7 @@ pub enum CoreRpcError {
         /// This is the lowest block height still present on the node.
         prune_height: u64,
     },
-    /// Bitcoin Core pruned the requested block data.
+    /// Bitcoin Core pruned the requested block or reported `"Block not available"`.
     BlockPruned,
     /// Bitcoin Core imported at least one descriptor at `"now"`, and another entry failed.
     ///
@@ -68,7 +68,7 @@ pub enum CoreRpcError {
         /// This is the underlying RPC or response error for the failed entry.
         cause: Box<CoreRpcError>,
     },
-    /// Bitcoin Core may have mutated wallet descriptors before the reply finished or parsed.
+    /// Bitcoin Core may have mutated wallet descriptors before the call finished cleanly.
     ///
     /// Callers must check installed descriptors in Bitcoin Core and rescan from `start_height` up
     /// to at least `min_stop` instead of blindly re-submitting the import.
@@ -77,7 +77,7 @@ pub enum CoreRpcError {
         start_height: u64,
         /// This is the minimum stop height (`chain.blocks`) required for a complete scan.
         min_stop: u64,
-        /// This is the underlying transport, JSON, or response parsing error.
+        /// This is the underlying transport, JSON, response, or post-commit rescan error.
         cause: Box<CoreRpcError>,
     },
     /// Bitcoin Core imported descriptors at `"now"`, then `rescanblockchain` failed.

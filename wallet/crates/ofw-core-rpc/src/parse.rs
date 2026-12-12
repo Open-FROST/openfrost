@@ -23,6 +23,9 @@ pub(crate) fn parse_chain_info(
         });
     }
     let blocks = req_u64(value, "blocks")?;
+    if blocks > i32::MAX as u64 {
+        return Err(CoreRpcError::InvalidResponse);
+    }
     let pruned = req_bool(value, "pruned")?;
     let prune_height = parse_prune_height(value, blocks, pruned)?;
     Ok(ChainInfo {
@@ -94,13 +97,20 @@ pub(crate) fn verify_watch_only_wallet_info(value: &Value) -> Result<(), CoreRpc
 /// This verifies `rescanblockchain` started at `expected_start` and returns `stop_height`.
 ///
 /// Bitcoin Core returns `"stop_height": null` when no blocks were scanned, mapped to `Ok(None)`.
+/// An absent `"stop_height"` key or a height above `i32::MAX` returns `InvalidResponse`.
 pub(crate) fn verify_rescan_reply(
     value: &Value,
     expected_start: u64,
 ) -> Result<Option<u64>, CoreRpcError> {
     let start = req_u64(value, "start_height")?;
-    let stop = opt_u64(value, "stop_height")?;
-    if start != expected_start || stop.is_some_and(|height| height < start) {
+    let stop = match value.get("stop_height") {
+        Some(Value::Null) => None,
+        Some(Value::Number(num)) => Some(num.as_u64().ok_or(CoreRpcError::InvalidResponse)?),
+        _ => return Err(CoreRpcError::InvalidResponse),
+    };
+    if start != expected_start
+        || stop.is_some_and(|height| height < start || height > i32::MAX as u64)
+    {
         return Err(CoreRpcError::InvalidResponse);
     }
     Ok(stop)
@@ -112,7 +122,7 @@ pub(crate) fn parse_fee_estimate(value: &Value) -> Result<FeeEstimate, CoreRpcEr
     let has_errors = !matches!(value.get("errors"), None | Some(Value::Null));
     match value.get("feerate") {
         Some(Value::Number(num)) => {
-            if has_errors || blocks == 0 {
+            if has_errors || !(1..=1008).contains(&blocks) {
                 return Err(CoreRpcError::InvalidResponse);
             }
             Ok(FeeEstimate::Rate {

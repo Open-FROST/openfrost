@@ -29,10 +29,15 @@ pub struct WalletTxEntry {
     pub time: u64,
     /// This is the optional wallet label.
     pub label: Option<String>,
-    /// This is the replacing transaction id when Bitcoin Core marks a BIP-125 RBF replacement.
+    /// This is the replacing transaction id set only by Bitcoin Core's `bumpfee`.
+    ///
+    /// Watch-only wallets should also inspect `wallet_conflicts`, `mempool_conflicts`,
+    /// `confirmations < 0` and `trusted` to detect external replacements.
     pub replaced_by_txid: Option<Txid>,
-    /// These are conflicting wallet transaction ids reported in Bitcoin Core's `walletconflicts`.
+    /// These are deduplicated conflicting transaction ids from Bitcoin Core's `walletconflicts`.
     pub wallet_conflicts: Vec<Txid>,
+    /// These are deduplicated mempool conflict ids from Bitcoin Core's `mempoolconflicts`.
+    pub mempool_conflicts: Vec<Txid>,
     /// This is Bitcoin Core's optional `trusted` flag for unconfirmed wallet transactions.
     pub trusted: Option<bool>,
 }
@@ -59,10 +64,15 @@ pub struct WalletTxRaw {
     pub block_height: Option<u64>,
     /// These are the raw serialized transaction bytes from Bitcoin Core's wallet database.
     pub raw_tx: Vec<u8>,
-    /// This is the replacing transaction id when Bitcoin Core marks a BIP-125 RBF replacement.
+    /// This is the replacing transaction id set only by Bitcoin Core's `bumpfee`.
+    ///
+    /// Watch-only wallets should also inspect `wallet_conflicts`, `mempool_conflicts`,
+    /// `confirmations < 0` and `trusted` to detect external replacements.
     pub replaced_by_txid: Option<Txid>,
-    /// These are conflicting wallet transaction ids reported in Bitcoin Core's `walletconflicts`.
+    /// These are deduplicated conflicting transaction ids from Bitcoin Core's `walletconflicts`.
     pub wallet_conflicts: Vec<Txid>,
+    /// These are deduplicated mempool conflict ids from Bitcoin Core's `mempoolconflicts`.
+    pub mempool_conflicts: Vec<Txid>,
     /// This is Bitcoin Core's optional `trusted` flag for unconfirmed wallet transactions.
     pub trusted: Option<bool>,
 }
@@ -70,7 +80,7 @@ pub struct WalletTxRaw {
 impl WalletTxRaw {
     /// `wallet_delta_sats` adds `amount_sats` and `fee_sats` with checked arithmetic.
     ///
-    /// Returns `None` if adding both signed amounts overflows `i64`.
+    /// This method returns `None` if adding both signed amounts overflows `i64`.
     pub fn wallet_delta_sats(&self) -> Option<i64> {
         self.amount_sats.checked_add(self.fee_sats.unwrap_or(0))
     }

@@ -16,8 +16,8 @@
 //!   fixed-capacity `Secret` buffers until a cookie reload replaces them or the value drops.
 //!   Replacing or dropping `RpcAuth` wipes both buffers.
 //! - **HTTP Basic headers.** Each RPC request passes credentials to `ofw_http::Request::basic_auth`.
-//!   `ofw-http` stores the encoded header on `Request` until the exchange finishes and stores the
-//!   serialized request head in a separate `Secret` that wipes before writing the request body.
+//!   `ofw-http` holds the header on `Request` until the exchange finishes. It also keeps the
+//!   serialized request head in a separate `Secret` that wipes before sending the body.
 //!
 //! **Limits.** Operating system page caches, kernel socket buffers, compiler registers, and stack
 //! slots stay outside this crate's wipe guarantees. JSON request and response bodies hold plain
@@ -25,12 +25,11 @@
 //!
 //! # Pruned nodes
 //!
-//! Bitcoin Core's `importdescriptors` resolves `"now"` to the current chain tip time and still
-//! runs a time-based scan minus its two-hour `TIMESTAMP_WINDOW`. Sending `"now"` avoids scanning
-//! from an older historical birthday timestamp, and the client then invokes `rescanblockchain`
-//! from an exact block height chosen against the node's prune height. Reading raw wallet
-//! transactions through the watch-only wallet endpoint succeeds even after Bitcoin Core prunes
-//! the containing block.
+//! Bitcoin Core's `importdescriptors` resolves `"now"` to the chain tip median-time-past and
+//! applies its two-hour `TIMESTAMP_WINDOW` during rescan. Sending `"now"` avoids scanning from an
+//! older birthday timestamp. The client then runs `rescanblockchain` from an exact block height
+//! chosen against the node's prune height. Reading raw wallet transactions through the watch-only
+//! wallet endpoint succeeds even after Bitcoin Core prunes the containing block.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

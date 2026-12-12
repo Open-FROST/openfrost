@@ -72,25 +72,43 @@ fn get_raw_transaction_maps_exact_block_not_available_to_block_pruned() {
     ));
 }
 
-fn invalid_import_samples() -> Vec<ImportDescriptor> {
-    let mut bad_end = sample_desc();
-    bad_end.range = Some((0, 1 << 31));
-    let mut bad_span = sample_desc();
-    bad_span.range = Some((0, 1_000_000));
-    let mut bad_next = sample_desc();
-    bad_next.next_index = Some(100);
-    let mut ranged_label = sample_desc();
-    ranged_label.label = Some("lbl".into());
-    let internal_label = ImportDescriptor {
+fn non_ranged_desc() -> ImportDescriptor {
+    ImportDescriptor {
         desc: "addr(tb1qexample)#abcd1234".into(),
         active: false,
-        internal: Some(true),
+        internal: None,
         range: None,
         next_index: None,
         timestamp: ImportTimestamp::Now,
-        label: Some("lbl".into()),
+        label: None,
+    }
+}
+
+fn invalid_import_samples() -> Vec<ImportDescriptor> {
+    let ranged = |f: fn(&mut ImportDescriptor)| {
+        let mut d = sample_desc();
+        f(&mut d);
+        d
     };
-    vec![bad_end, bad_span, bad_next, ranged_label, internal_label]
+    let fixed = |f: fn(&mut ImportDescriptor)| {
+        let mut d = non_ranged_desc();
+        f(&mut d);
+        d
+    };
+    vec![
+        ranged(|d| d.range = Some((0, 1 << 31))),
+        ranged(|d| d.range = Some((0, 1_000_000))),
+        ranged(|d| d.next_index = Some(100)),
+        ranged(|d| d.label = Some("lbl".into())),
+        fixed(|d| {
+            d.internal = Some(true);
+            d.label = Some("lbl".into());
+        }),
+        fixed(|d| d.active = true),
+        fixed(|d| d.range = Some((0, 10))),
+        fixed(|d| d.next_index = Some(0)),
+        fixed(|d| d.label = Some("*".into())),
+    ]
 }
 
 #[test]

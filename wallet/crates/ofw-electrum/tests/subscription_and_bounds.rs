@@ -211,10 +211,12 @@ fn header_bounds_and_merkle_empty_branch_pos_are_rejected() {
         r#"{{"jsonrpc":"2.0","id":2,"result":{{"count":2,"hex":"{}","max":1}}}}"#,
         "00".repeat(160)
     );
-    let bad_merkle = r#"{"jsonrpc":"2.0","id":3,"result":{"block_height":10,"merkle":[],"pos":1}}"#;
+    let zero_max = r#"{"jsonrpc":"2.0","id":3,"result":{"count":0,"hex":"","max":0}}"#;
+    let bad_merkle = r#"{"jsonrpc":"2.0","id":4,"result":{"block_height":10,"merkle":[],"pos":1}}"#;
     let mut stream = MockStream::new(64);
     stream.push_turn(&[VERSION_OK]);
     stream.push_turn(&[&bad_chunk]);
+    stream.push_turn(&[zero_max]);
     stream.push_turn(&[bad_merkle]);
     let mut client = connect_with(stream, ElectrumLimits::default());
     assert!(matches!(
@@ -223,6 +225,10 @@ fn header_bounds_and_merkle_empty_branch_pos_are_rejected() {
     ));
     assert!(matches!(
         client.block_headers(0, 2),
+        Err(ElectrumError::Protocol)
+    ));
+    assert!(matches!(
+        client.block_headers(0, 0),
         Err(ElectrumError::Protocol)
     ));
     assert!(matches!(

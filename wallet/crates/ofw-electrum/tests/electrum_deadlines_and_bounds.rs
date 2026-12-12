@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use ofw_electrum::{
     DeadlineTcp, ElectrumClient, ElectrumError, ElectrumLimits, ElectrumTimeouts, LineStream,
-    Notification, ScriptHash, StatusHash, StreamTimeout,
+    Notification, ScriptHash, StatusHash, StreamTimeout, Txid,
 };
 
 const VER_14: &str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[\"Mock\",\"1.4\"]}\n";
@@ -255,4 +255,46 @@ fn shutdown_drops_stream_immediately() {
     let _ = client.shutdown();
     assert!(client.is_closed() && client.stream().is_none());
     server.join().unwrap();
+}
+
+fn spawn_delayed_second_reply(second: String) -> (std::net::SocketAddr, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = thread::spawn(move || {
+        let (mut tcp, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 512];
+        let _ = tcp.read(&mut buf);
+        let _ = tcp.write_all(VER_14.as_bytes());
+        let _ = tcp.read(&mut buf);
+        thread::sleep(Duration::from_millis(120));
+        let _ = tcp.write_all(second.as_bytes());
+    });
+    (addr, srv)
+}
+
+#[test]
+fn get_transaction_and_broadcast_timeout_and_poison_client() {
+    let txid = Txid::from_bytes([0x11; 32]);
+    let reply_tx = "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":\"0200000000\"}\n".to_owned();
+    let reply_bc = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":\"{}\"}}\n",
+        txid.to_hex()
+    );
+    let timeouts = ElectrumTimeouts {
+        connect: Duration::from_secs(2),
+        request: Duration::from_millis(60),
+    };
+    for (idx, second) in [reply_tx, reply_bc].into_iter().enumerate() {
+        let (addr, srv) = spawn_delayed_second_reply(second);
+        let mut client =
+            ElectrumClient::connect_plain(addr, timeouts, ElectrumLimits::default()).unwrap();
+        let err = if idx == 0 {
+            client.get_transaction(txid).unwrap_err()
+        } else {
+            client.broadcast(&[2, 0, 0, 0, 0], Some(txid)).unwrap_err()
+        };
+        assert!(matches!(err, ElectrumError::TimedOut), "got {err:?}");
+        assert!(client.is_closed() && client.stream().is_none());
+        srv.join().unwrap();
+    }
 }

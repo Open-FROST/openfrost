@@ -138,7 +138,7 @@ pub struct ScanStart {
 /// This represents the `timestamp` field for an `importdescriptors` entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImportTimestamp {
-    /// Pass `"now"`, which Bitcoin Core resolves to chain tip time minus its two-hour window.
+    /// Pass `"now"`, which Bitcoin Core resolves to tip median-time-past with its two-hour window.
     Now,
     /// Pass a Unix timestamp in seconds.
     Unix(u64),

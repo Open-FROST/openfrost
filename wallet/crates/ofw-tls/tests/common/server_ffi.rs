@@ -197,21 +197,41 @@ unsafe extern "C" fn server_write_cb(
     data: *const c_void,
     data_len: *mut usize,
 ) -> i32 {
-    // SAFETY: Caller passes valid `ServerBridge`, `data` and `data_len` with no outer alias.
-    let (bridge, mut bytes) = unsafe {
-        let b = &mut *(conn as *mut ServerBridge);
-        (
-            b,
-            std::slice::from_raw_parts(data.cast::<u8>(), *data_len).to_vec(),
-        )
-    };
-    if apply_write_fault(bridge, &mut bytes).is_err() || write_server_bytes(bridge, &bytes).is_err()
-    {
+    if conn.is_null() || data_len.is_null() {
+        return ERR_SEC_IO;
+    }
+    // SAFETY: Caller passes a valid non-null `data_len` pointer.
+    let requested = unsafe { *data_len };
+    if requested == 0 {
+        return ERR_SEC_SUCCESS;
+    }
+    if data.is_null() || requested > isize::MAX as usize {
         // SAFETY: `data_len` is valid for writes.
         unsafe { *data_len = 0 };
         return ERR_SEC_IO;
     }
-    ERR_SEC_SUCCESS
+    // SAFETY: Caller passes valid `ServerBridge`, `data` and `requested` readable bytes.
+    let (written, status) = unsafe { write_server_raw(conn, data, requested) };
+    // SAFETY: `data_len` is valid for writes.
+    unsafe { *data_len = written };
+    status
+}
+
+/// # Safety
+///
+/// `conn` must point to a live `ServerBridge` and `data` must point to `len` readable bytes.
+unsafe fn write_server_raw(conn: *const c_void, data: *const c_void, len: usize) -> (usize, i32) {
+    // SAFETY: Caller upholds `conn` and `data` validity for `len` bytes.
+    let (bridge, mut bytes) = unsafe {
+        (
+            &mut *(conn as *mut ServerBridge),
+            std::slice::from_raw_parts(data.cast::<u8>(), len).to_vec(),
+        )
+    };
+    if apply_write_fault(bridge, &mut bytes).is_err() {
+        return (0, ERR_SEC_IO);
+    }
+    write_server_bytes(bridge, &bytes)
 }
 
 fn apply_write_fault(bridge: &mut ServerBridge, bytes: &mut [u8]) -> io::Result<()> {
@@ -230,16 +250,24 @@ fn apply_write_fault(bridge: &mut ServerBridge, bytes: &mut [u8]) -> io::Result<
     Ok(())
 }
 
-fn write_server_bytes(bridge: &mut ServerBridge, bytes: &[u8]) -> io::Result<()> {
+fn write_server_bytes(bridge: &mut ServerBridge, bytes: &[u8]) -> (usize, i32) {
     if bridge.coalescing {
         bridge.staged.extend_from_slice(bytes);
-        return Ok(());
+        return (bytes.len(), ERR_SEC_SUCCESS);
     }
-    if let WireFault::ChunkWrites(chunk) = bridge.fault {
-        for piece in bytes.chunks(chunk.max(1)) {
-            bridge.tcp.write_all(piece)?;
+    let chunk = match bridge.fault {
+        WireFault::ChunkWrites(n) => n.max(1),
+        _ => bytes.len().max(1),
+    };
+    let mut written = 0usize;
+    while written < bytes.len() {
+        let end = (written + chunk).min(bytes.len());
+        match bridge.tcp.write(&bytes[written..end]) {
+            Ok(0) => return (written, ERR_SEC_IO),
+            Ok(n) => written += n,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return (written, ERR_SEC_IO),
         }
-        return Ok(());
     }
-    bridge.tcp.write_all(bytes)
+    (written, ERR_SEC_SUCCESS)
 }

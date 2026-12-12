@@ -139,3 +139,18 @@ fn libc_econnreset() -> i32 {
         .raw_os_error()
         .unwrap_or(54)
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn unrepresentable_connect_timeout_returns_invalid_input() {
+    let cfg = ofw_tls::TlsConfig::new(
+        ServerName::parse("localhost").unwrap(),
+        ofw_tls::TrustPolicy::SystemRoots,
+    );
+    let timeouts = ofw_tls::Timeouts {
+        connect: std::time::Duration::MAX,
+        ..ofw_tls::Timeouts::default()
+    };
+    let err = ofw_tls::connect_tcp("127.0.0.1:9".parse().unwrap(), timeouts, cfg).unwrap_err();
+    assert!(matches!(&err, TlsError::Io(e) if e.kind() == io::ErrorKind::InvalidInput));
+}

@@ -22,6 +22,7 @@ struct SpyState {
     read_delay: Duration,
     current_write_timeout: Option<Duration>,
     write_timeout_seen_on_read: Vec<Option<Duration>>,
+    extra_ready: VecDeque<u8>,
 }
 
 struct SpyStream {
@@ -74,6 +75,7 @@ impl Read for SpyStream {
             let mut st = self.spy.lock().unwrap();
             let wt = st.current_write_timeout;
             st.write_timeout_seen_on_read.push(wt);
+            self.ready.extend(st.extra_ready.drain(..));
             st.read_delay
         };
         if !delay.is_zero() {
@@ -271,4 +273,28 @@ fn resubscribe_keeps_existing_subscription_active_for_interleaved_pushes() {
             status: Some(st),
         }]
     );
+}
+
+#[test]
+fn poll_notification_rejects_late_line_after_wait_expires() {
+    let ack = format!(
+        r#"{{"jsonrpc":"2.0","id":2,"result":{{"height":11,"hex":"{}"}}}}"#,
+        "11".repeat(80)
+    );
+    let (stream, spy, _) = SpyStream::new(&[], &[&[VER_14], &[&ack]]);
+    let mut client =
+        ElectrumClient::from_stream(stream, Duration::from_secs(2), ElectrumLimits::default())
+            .unwrap();
+    assert_eq!(client.subscribe_headers().unwrap().height, 11);
+    {
+        let mut st = spy.lock().unwrap();
+        st.read_delay = Duration::from_millis(80);
+        st.extra_ready.extend(hdr_push(12, 0xaa).as_bytes());
+        st.extra_ready.push_back(b'\n');
+    }
+    let err = client
+        .poll_notification(Duration::from_millis(30))
+        .unwrap_err();
+    assert!(matches!(err, ElectrumError::TimedOut), "got {err:?}");
+    assert!(client.is_closed());
 }
