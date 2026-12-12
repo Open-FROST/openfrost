@@ -1,6 +1,8 @@
 //! This module runs platform-independent [`AppEffect`] routing and secure clipboard filtering.
 
-use ofw_ui::{A11ySnapshot, AppEffect, Cursor, Event, Mods, MouseButton, NodeId, Point};
+use ofw_ui::{
+    A11ySnapshot, Announcement, AppEffect, Cursor, Event, Mods, MouseButton, NodeId, Point,
+};
 
 use crate::menu::{has_popup_items, translate_menu_spec, MacMenuItem};
 
@@ -35,6 +37,10 @@ pub trait EffectHost {
     /// `is_secure_focus` reports whether keys need secure handling: keyboard focus rests on a
     /// secure text field, or the window is locked.
     fn is_secure_focus(&self) -> bool;
+    /// `is_locked` reports whether the window is locked against input and spoken announcements.
+    fn is_locked(&self) -> bool {
+        false
+    }
     /// `set_cursor` sets the native window cursor shape.
     fn set_cursor(&mut self, cursor: Cursor);
     /// `write_clipboard` writes plain UTF-8 text to the system pasteboard.
@@ -54,14 +60,18 @@ pub trait EffectHost {
     fn dispatch_event(&mut self, ev: Event);
     /// `request_redraw` marks the native view dirty for the next frame.
     fn request_redraw(&mut self);
+    /// `announce` delivers a spoken announcement to the platform accessibility bridge.
+    fn announce(&mut self, _announcement: &Announcement) {}
 }
 
-/// `EffectBatch` pairs [`AppEffect`]s with the clipboard security recorded when [`ofw_ui::App`]
-/// produced them.
+/// `EffectBatch` pairs [`AppEffect`]s with clipboard and announcement guards recorded when
+/// [`ofw_ui::App`] produced them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EffectBatch {
     /// This flag blocks clipboard writes when secure focus held at event start or end.
     pub block_clipboard: bool,
+    /// This flag blocks spoken announcements when the window was locked at event start or end.
+    pub block_announcements: bool,
     /// This list holds the effects returned by [`ofw_ui::App`].
     pub effects: Vec<AppEffect>,
 }
@@ -71,17 +81,22 @@ impl EffectBatch {
     pub fn new(block_clipboard: bool, effects: Vec<AppEffect>) -> EffectBatch {
         EffectBatch {
             block_clipboard,
+            block_announcements: false,
             effects,
         }
     }
 
-    /// `from_snapshots` blocks clipboard writes if secure focus held in `before` or `after`.
+    /// `from_snapshots` blocks clipboard writes on secure focus and announcements on window lock.
     pub fn from_snapshots(
         before: &A11ySnapshot,
         after: &A11ySnapshot,
         effects: Vec<AppEffect>,
     ) -> EffectBatch {
-        EffectBatch::new(is_secure_focus(before) || is_secure_focus(after), effects)
+        EffectBatch {
+            block_clipboard: is_secure_focus(before) || is_secure_focus(after),
+            block_announcements: before.locked || after.locked,
+            effects,
+        }
     }
 }
 
@@ -101,7 +116,11 @@ pub fn run_effect_batch(host: &mut impl EffectHost, batch: EffectBatch) {
             AppEffect::ShowMenu { opener, spec, at } => {
                 show_context_menu(host, opener, &spec, at);
             }
-            AppEffect::Announce(_) => {}
+            AppEffect::Announce(announcement) => {
+                if !batch.block_announcements {
+                    host.announce(&announcement);
+                }
+            }
         }
     }
     if needs_redraw {
@@ -112,8 +131,9 @@ pub fn run_effect_batch(host: &mut impl EffectHost, batch: EffectBatch) {
 /// `run_effects` applies [`AppEffect`]s through `host`, snapshotting secure focus before running
 /// any effect and releasing the swallowed right mouse button after a context menu closes.
 pub fn run_effects(host: &mut impl EffectHost, effects: Vec<AppEffect>) {
-    let block = host.is_secure_focus();
-    run_effect_batch(host, EffectBatch::new(block, effects));
+    let mut batch = EffectBatch::new(host.is_secure_focus(), effects);
+    batch.block_announcements = host.is_locked();
+    run_effect_batch(host, batch);
 }
 
 /// `route_context_menu_command` delivers a chosen context menu item id to its menu opener through

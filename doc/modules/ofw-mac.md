@@ -51,9 +51,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `acceptsFirstResponder` methods return `YES`.
 - `acceptsFirstMouse:` returns `NO`, so a click that activates an inactive window never presses a
   control during activation.
-- `drawRect:` calls `App::render`, copies the frame into a detached `PixelFrame` and drains pending
-  accessibility events through `drain_a11y_destroyed`.
-- Task 8 adds the VoiceOver bridge, so the frame loop releases retired ids for now.
+- `drawRect:` calls `App::render`, copies the frame into a detached `PixelFrame` and syncs the
+  accessibility bridge after releasing the state borrow.
 - `cg.rs` passes the frame to `CGDataProviderCreateWithData` with `int32_t` CoreGraphics rendering
   and interpolation enums, builds an sRGB `CGImage` and calls `CGContextDrawImage`.
 - `Canvas` packs premultiplied `0xAARRGGBB` pixels, matching `kCGImageAlphaPremultipliedFirst`
@@ -213,6 +212,45 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - Edit Paste and `⌘V` send `Event::Paste` with the pasteboard string, send nothing when the
   pasteboard is empty, and never send `Event::Text`.
 
+## Accessibility
+
+- `a11y/map.rs` maps all 34 toolkit roles, screen frames, hit tests, announcement priorities and
+  `A11yEvent` notifications without `unsafe` code. Hit testing skips subtrees under inaccessible or
+  clipped containers.
+- `a11y/runtime.rs` registers `OFAccessibilityElement` on `NSAccessibilityElement`, adds the
+  `_ofw_node_id` ivar, attaches the `NSAccessibility` protocol and calls
+  `NSAccessibilitySetMayContainProtectedContent(YES)`.
+- Every element callback verifies `object_getClass` before reading `_ofw_node_id` and returns a
+  fallback value on dead, locked, modal-hidden (`States::INACCESSIBLE`) or foreign objects.
+- `a11y/bridge.rs` retains one `OFAccessibilityElement` per live non-root node so VoiceOver cursor
+  identity survives relayout and modal closures.
+- Two-phase sync drops the `STATE` borrow before posting notifications, posts `AXUIElementDestroyed`
+  before sending `release` and acknowledges retired ids afterward.
+- When `A11ySnapshot::locked` turns true or the window closes, the bridge destroys every cached
+  element and clears canvas children and focus. `finish_host_step` runs that teardown at once on
+  lock without waiting for `drawRect:`.
+- `EffectBatch::from_snapshots`, `run_effects` and `MacEffectHost::announce` suppress spoken
+  announcements while the window is locked or closed.
+- `a11y/canvas.rs` installs `isAccessibilityElement`, `accessibilityRole`, `accessibilityChildren`,
+  `accessibilityFocusedUIElement` and `accessibilityHitTest:` on `OFWView`.
+- `a11y/element.rs`, `a11y/element_state.rs`, `a11y/actions.rs` and `a11y/allowed.rs` expose
+  attributes, actions, `setAccessibilityExpanded:`, `isAccessibilitySelectorAllowed:` and
+  `accessibilityIsAttributeSettable:`. Unimplemented setters return `NO`, and disabled or
+  inaccessible nodes block action and selection setters.
+- `Role::SecureTextField` reports `AXSecureTextField` and `isAccessibilityProtectedContent` as
+  `YES`, returns `nil` for value and text getters and blocks every text selector. It also drops
+  value, state, text, caret, selection and composition notifications.
+- `Role::ColumnHeader` suppresses `accessibilityValue` and exposes sort order through
+  `accessibilitySortDirection`.
+- `a11y/table.rs` and `a11y/table_item.rs` expose logical table counts, headers, sort directions,
+  selected rows and on-demand `accessibilityCellForColumn:row:` materialization through
+  `ScrollToRow`.
+- `a11y/text.rs` and `a11y/text_geom.rs` expose UTF-16 character counts, slices, selection ranges,
+  caret lines, hit ranges and bounded range frames without splitting surrogate pairs.
+- `a11y/notify.rs` refines table events to `AXRowCountChanged` and `AXSelectedRowsChanged`,
+  coalesces modal state floods and posts `AXAnnouncementRequested` on
+  `NSApplication.sharedApplication`.
+
 ## Example
 
 - `examples/window.rs` shows a `Row` of coloured palette boxes and one focusable input box through
@@ -252,5 +290,16 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   away and back or starts a nested composition stops the Edit command. It also covers the input
   context discard and a stale composition at the press. A commit that an aborted outer press
   refuses delivers no command.
-- Unit tests in `objc.rs`, `cg.rs` and `view.rs` verify `NSString` embedded NUL round-trips, panic
-  catching, sRGB blitting and `acceptsFirstMouse:` returning `NO`.
+- `tests/a11y_map.rs` verifies all 34 role mappings, coordinate flips, priority levels, event
+  notifications and hit-test subtree pruning on every target.
+- `tests/a11y_elements.rs`, `tests/a11y_isolation.rs` and `tests/a11y_table_text.rs` query live
+  `OFAccessibilityElement` proxies and an offscreen `OFWView` without opening a window. They check
+  pointer identity across relayout, destruction cleanup, secure-field hiding, custom actions,
+  1,000-row virtualized tables and UTF-16 surrogate ranges. They also check AppKit
+  `NSAccessibilityEntryPoint` attributes and settability, locked-window teardown, modal isolation,
+  offscreen frame flips and `setAccessibilityExpanded:`.
+- The ignored `voiceover_sees_the_demo` test in `tests/a11y_voiceover.rs` launches the `window`
+  example and queries `AXWindows` through `ApplicationServices`.
+- Unit tests in `objc.rs`, `cg.rs`, `view.rs`, `a11y/runtime.rs` and `a11y/notify_tests.rs` verify
+  `NSString` NUL round-trips, panic catching, sRGB blitting and `acceptsFirstMouse:`. They also
+  verify foreign-object rejection and secure notification scrubbing.

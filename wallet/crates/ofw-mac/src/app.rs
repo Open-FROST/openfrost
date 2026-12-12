@@ -10,8 +10,8 @@ pub use crate::app_host::{
 };
 use crate::cg::PixelFrame;
 use crate::effects::{is_secure_focus, track_right_down, EffectBatch};
-use crate::events::{drain_a11y_destroyed, initial_window_size, viewport_resize};
-use crate::objc::{class, sel, send_id_0, send_void_0, AutoreleasePool, Id, OwnedObj, YES};
+use crate::events::{initial_window_size, viewport_resize};
+use crate::objc::{class, sel, send_id_0, send_void_0, AutoreleasePool, Id, OwnedObj, NIL, YES};
 use crate::objc_msg::{send_bool_0, send_bool_1_isize, send_void_1_bool, send_void_1_id};
 use crate::secure::SecureInputState;
 use crate::{app_ime, menu_mac, view, window};
@@ -23,14 +23,15 @@ pub(crate) struct AppState {
     pub(crate) app: App,
     pub(crate) ime: crate::text_input::ImeState,
     pub(crate) secure_input: SecureInputState,
-    view: Id,
-    window: Id,
+    pub(crate) a11y: crate::a11y::A11yBridge,
+    pub(crate) view: Id,
+    pub(crate) window: Id,
     menu_target: Id,
     pub(crate) cursor: Cursor,
     pub(crate) right_down: Option<Point>,
     pub(crate) menu_opener: Option<ofw_ui::NodeId>,
     pub(crate) window_open: bool,
-    _owned: [OwnedObj; 5],
+    _owned: Vec<OwnedObj>,
 }
 
 thread_local! {
@@ -85,7 +86,7 @@ fn install_window_state(
     let (view_ptr, window_ptr) = (owned_view.as_ptr(), owned_window.as_ptr());
     let (logical, factor) = read_viewport(view_ptr, window_ptr);
     app.resize(logical, factor);
-    let owned = [
+    let owned = vec![
         owned_window,
         owned_view,
         win_delegate,
@@ -113,8 +114,9 @@ fn alloc_window_parts(title: &str, size: Size, min_size: Size) -> (OwnedObj, Own
 }
 
 /// Invariant: `view` and `window` borrow the live objects kept inside `owned`.
-fn store_app_state(app: App, view: Id, window: Id, owned: [OwnedObj; 5]) {
-    let menu_target = owned[4].as_ptr();
+fn store_app_state(app: App, view: Id, window: Id, owned: Vec<OwnedObj>) {
+    crate::a11y::enable_protected_content();
+    let menu_target = owned.get(4).map_or(NIL, OwnedObj::as_ptr);
     let mut secure_input = SecureInputState::new();
     secure_input.set_secure_focus(is_secure_focus(&app.a11y_snapshot()));
     STATE.with(|slot| {
@@ -122,6 +124,7 @@ fn store_app_state(app: App, view: Id, window: Id, owned: [OwnedObj; 5]) {
             app,
             ime: crate::text_input::ImeState::new(),
             secure_input,
+            a11y: crate::a11y::A11yBridge::new(),
             view,
             window,
             menu_target,
@@ -132,6 +135,16 @@ fn store_app_state(app: App, view: Id, window: Id, owned: [OwnedObj; 5]) {
             _owned: owned,
         });
     });
+    crate::a11y::sync_live_state();
+}
+
+pub(crate) fn install_headless_state(app: App, owned_view: OwnedObj) {
+    let view = owned_view.as_ptr();
+    store_app_state(app, view, NIL, vec![owned_view]);
+}
+
+pub(crate) fn clear_state() {
+    STATE.with(|slot| *slot.borrow_mut() = None);
 }
 
 /// Invariant: `view_ptr` is a live `OFWView` and `window_ptr` is its live `NSWindow`.
@@ -182,11 +195,11 @@ pub fn dispatch_event(ev: Event) -> Handled {
             return None;
         }
         track_right_down(&mut state.right_down, &ev);
-        let sec_before = is_secure_focus(&state.app.a11y_snapshot());
+        let before = state.app.a11y_snapshot();
         let (handled, mut effects) = state.app.handle_event(ev);
         let discard = state.sync_focus_state(&mut effects);
-        let sec_after = is_secure_focus(&state.app.a11y_snapshot());
-        let batch = EffectBatch::new(sec_before || sec_after, effects);
+        let after = state.app.a11y_snapshot();
+        let batch = EffectBatch::from_snapshots(&before, &after, effects);
         Some((handled, batch, discard))
     })
     .flatten();
@@ -203,12 +216,12 @@ pub fn sync_viewport() {
         if state.app.size() == size && state.app.scale() == factor {
             return None;
         }
-        let sec_before = is_secure_focus(&state.app.a11y_snapshot());
+        let before = state.app.a11y_snapshot();
         state.app.resize(size, factor);
         let mut effects = Vec::new();
         let disc = state.sync_focus_state(&mut effects);
-        let sec_after = is_secure_focus(&state.app.a11y_snapshot());
-        Some((EffectBatch::new(sec_before || sec_after, effects), disc))
+        let after = state.app.a11y_snapshot();
+        Some((EffectBatch::from_snapshots(&before, &after, effects), disc))
     })
     .flatten();
     if let Some((batch, discard)) = step {
@@ -220,11 +233,9 @@ pub fn sync_viewport() {
 
 /// `render_frame` paints the current widget tree into a detached [`PixelFrame`].
 pub fn render_frame() -> Option<PixelFrame> {
-    with_state_mut(|state| {
-        let frame = PixelFrame::from_canvas(state.app.render());
-        let _ = drain_a11y_destroyed(&mut state.app);
-        frame
-    })
+    let frame = with_state_mut(|state| PixelFrame::from_canvas(state.app.render()));
+    crate::a11y::sync_live_state();
+    frame
 }
 
 /// `reapply_cursor` restores the active widget cursor shape when AppKit resets cursor rects.
@@ -264,6 +275,7 @@ pub fn mark_window_closed() {
         state.right_down = None;
         state.secure_input.close_window();
     });
+    crate::a11y::teardown_live_state();
     crate::app_host::reconcile_secure_input();
 }
 

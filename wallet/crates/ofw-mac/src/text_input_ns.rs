@@ -79,11 +79,11 @@ pub(crate) unsafe fn view_rect_to_screen(view: Id, rect: Rect) -> NSRect {
     }
     // SAFETY: `view` is a live `OFWView` whose window converts view coordinates to screen space.
     unsafe {
+        let in_win = send_rect_2_rect_id(view, sel(c"convertRect:toView:"), local, NIL);
         let win = send_id_0(view, sel(c"window"));
         if win.is_null() {
-            return local;
+            return in_win;
         }
-        let in_win = send_rect_2_rect_id(view, sel(c"convertRect:toView:"), local, NIL);
         send_rect_1_rect(win, sel(c"convertRectToScreen:"), in_win)
     }
 }

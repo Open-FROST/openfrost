@@ -1,6 +1,9 @@
 //! This module connects [`EffectHost`] to the main-thread `AppState`, view, menu and pasteboard.
 
-use ofw_ui::{App, AppEffect, Cursor, Event, Handled, NodeId, Point};
+use ofw_ui::{
+    A11yAction, A11yResult, A11yValue, Announcement, App, AppEffect, Cursor, Event, Handled,
+    NodeId, Point,
+};
 
 use crate::app::{active_handles, active_menu_handles, dispatch_event, with_state, with_state_mut};
 use crate::effects::{
@@ -38,6 +41,8 @@ impl RecoveryHost for MacRecoveryHost {
             s.secure_input
                 .set_secure_focus(is_secure_focus(&s.app.a11y_snapshot()));
         });
+        reconcile_secure_input();
+        crate::a11y::sync_live_state();
     }
 
     fn with_secure_state(&mut self, f: &mut dyn FnMut(&mut SecureInputState)) {
@@ -80,13 +85,47 @@ pub(crate) fn finish_host_step(step: Option<HostStep>) -> Handled {
         return Handled::No;
     };
     reconcile_secure_input();
+    sync_a11y_if_locked();
     if let Some(view_ptr) = discard {
         app_ime::discard_native_input_context(view_ptr);
         reconcile_secure_input();
     }
     apply_effect_batch(batch);
     reconcile_secure_input();
+    sync_a11y_if_locked();
     handled
+}
+
+fn sync_a11y_if_locked() {
+    if with_state(|s| s.window_open && s.app.is_locked()) == Some(true) {
+        crate::a11y::sync_live_state();
+    }
+}
+
+/// `perform_a11y_action` dispatches one accessibility action to `App` and syncs the bridge.
+pub(crate) fn perform_a11y_action(
+    id: NodeId,
+    action: A11yAction,
+    value: Option<A11yValue>,
+) -> A11yResult {
+    let outcome = with_state_mut(|state| {
+        if !state.window_open || state.app.is_locked() {
+            return None;
+        }
+        let before = state.app.a11y_snapshot();
+        let (result, mut effects) = state.app.perform_a11y(id, action, value);
+        let discard = state.sync_focus_state(&mut effects);
+        let after = state.app.a11y_snapshot();
+        let batch = EffectBatch::from_snapshots(&before, &after, effects);
+        Some((result, (Handled::No, batch, discard)))
+    })
+    .flatten();
+    let Some((result, step)) = outcome else {
+        return A11yResult::Unsupported;
+    };
+    let _ = finish_host_step(Some(step));
+    crate::a11y::sync_live_state();
+    result
 }
 
 /// `deliver_to_node` sends `ev` directly to `id` through `App::deliver_to` and applies effects.
@@ -107,11 +146,11 @@ fn run_app_step(step: impl FnOnce(&mut App) -> (Handled, Vec<AppEffect>)) -> Han
         if !state.window_open {
             return None;
         }
-        let sec_before = is_secure_focus(&state.app.a11y_snapshot());
+        let before = state.app.a11y_snapshot();
         let (handled, mut effects) = step(&mut state.app);
         let discard = state.sync_focus_state(&mut effects);
-        let sec_after = is_secure_focus(&state.app.a11y_snapshot());
-        let batch = EffectBatch::new(sec_before || sec_after, effects);
+        let after = state.app.a11y_snapshot();
+        let batch = EffectBatch::from_snapshots(&before, &after, effects);
         Some((handled, batch, discard))
     })
     .flatten();
@@ -143,6 +182,10 @@ pub(crate) struct MacEffectHost;
 impl EffectHost for MacEffectHost {
     fn is_secure_focus(&self) -> bool {
         with_state(|s| is_secure_focus(&s.app.a11y_snapshot())).unwrap_or(true)
+    }
+
+    fn is_locked(&self) -> bool {
+        with_state(|s| !s.window_open || s.app.is_locked()).unwrap_or(true)
     }
 
     fn set_cursor(&mut self, cursor: Cursor) {
@@ -186,6 +229,12 @@ impl EffectHost for MacEffectHost {
         if let Some((view_ptr, _)) = active_handles() {
             // SAFETY: `active_handles` returns the live `OFWView` owned by `STATE`.
             unsafe { view::request_redraw(view_ptr) };
+        }
+    }
+
+    fn announce(&mut self, announcement: &Announcement) {
+        if with_state(|s| s.window_open && !s.app.is_locked()) == Some(true) {
+            crate::a11y::post_announcement(announcement);
         }
     }
 }
