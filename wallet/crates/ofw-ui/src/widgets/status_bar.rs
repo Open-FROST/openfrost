@@ -1,0 +1,247 @@
+//! This module implements [`StatusBar`], the bottom status landmark showing Bitcoin backend health,
+//! signer presence indicators and queued Nostr request counts.
+
+mod paint;
+
+use ofw_font::display_safe;
+
+use crate::access::{
+    A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, LiveRegion, LiveRelevant,
+    NodeId, Politeness, Role,
+};
+use crate::event::{Event, Handled};
+use crate::geometry::{non_neg, Rect, Size};
+use crate::render::PaintCx;
+use crate::widget::{EventCx, LayoutCx, Widget};
+
+pub(super) const MAX_TEXT_CHARS: usize = 160;
+const STATUS_NAME: &str = "Wallet status";
+
+/// `BackendStatus` describes the current state of the configured Bitcoin backend.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BackendStatus {
+    /// The backend is synchronized up to `block_height`.
+    Connected {
+        /// This text gives the backend name.
+        name: String,
+        /// This count gives the latest verified block height.
+        block_height: u64,
+    },
+    /// The backend is catching up from `current_height` toward `target_height`.
+    Syncing {
+        /// This text gives the backend name.
+        name: String,
+        /// This count gives the currently synced height.
+        current_height: u64,
+        /// This count gives the known target chain height.
+        target_height: u64,
+    },
+    /// The backend is disconnected or offline.
+    Offline {
+        /// This text gives the backend name.
+        name: String,
+    },
+    /// The backend failed and requires user recovery action.
+    Failed {
+        /// This text gives the backend name.
+        name: String,
+        /// This text gives a concise recovery instruction.
+        recovery: String,
+    },
+}
+
+/// `SignerPresence` summarizes one signer's connection state in the status bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignerPresence {
+    /// The signer is present and reachable.
+    Here,
+    /// The wallet is awaiting a reply from this signer.
+    Waiting,
+    /// The signer is currently offline.
+    Offline,
+}
+
+impl SignerPresence {
+    /// `word` returns the accessible status word for this presence state.
+    pub const fn word(self) -> &'static str {
+        match self {
+            SignerPresence::Here => "Here",
+            SignerPresence::Waiting => "Waiting",
+            SignerPresence::Offline => "Offline",
+        }
+    }
+}
+
+/// `SignerStatusDot` pairs a signer slot and label with its [`SignerPresence`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignerStatusDot {
+    /// This number identifies the signer slot.
+    pub slot: u16,
+    /// This text gives the signer nickname before sanitization.
+    pub name: String,
+    /// This state selects both the vector shape and accessible status word.
+    pub presence: SignerPresence,
+}
+
+/// `StatusBar` renders a light-surface status landmark with shape-plus-word indicators.
+pub struct StatusBar {
+    pub(super) id: NodeId,
+    pub(super) backend: BackendStatus,
+    pub(super) signers: Vec<SignerStatusDot>,
+    pub(super) nostr_waiting: usize,
+    pub(super) size: Size,
+    pub(super) backend_rect: Rect,
+    pub(super) signer_rects: Vec<Rect>,
+    pub(super) nostr_rect: Rect,
+}
+
+impl StatusBar {
+    /// `new` creates a status bar reporting `backend`.
+    pub fn new(backend: BackendStatus) -> StatusBar {
+        StatusBar {
+            id: NodeId::next(),
+            backend,
+            signers: Vec::new(),
+            nostr_waiting: 0,
+            size: Size::ZERO,
+            backend_rect: Rect::ZERO,
+            signer_rects: Vec::new(),
+            nostr_rect: Rect::ZERO,
+        }
+    }
+
+    /// `with_id` assigns an explicit [`NodeId`] to this status landmark.
+    pub fn with_id(mut self, id: NodeId) -> StatusBar {
+        self.id = id;
+        self
+    }
+
+    /// `signers` sets the signer status entries displayed alongside backend status.
+    pub fn signers(mut self, signers: Vec<SignerStatusDot>) -> StatusBar {
+        self.signers = signers;
+        self
+    }
+
+    /// `nostr_waiting` sets how many signer requests are currently waiting over Nostr.
+    pub fn nostr_waiting(mut self, count: usize) -> StatusBar {
+        self.nostr_waiting = count;
+        self
+    }
+
+    /// `set_backend` updates the reported backend status.
+    pub fn set_backend(&mut self, backend: BackendStatus) {
+        self.backend = backend;
+    }
+
+    /// `set_signers` replaces the displayed signer status list.
+    pub fn set_signers(&mut self, signers: Vec<SignerStatusDot>) {
+        self.signers = signers;
+    }
+
+    /// `set_nostr_waiting` updates the displayed Nostr waiting request count.
+    pub fn set_nostr_waiting(&mut self, count: usize) {
+        self.nostr_waiting = count;
+    }
+
+    pub(super) fn nostr_text(&self) -> String {
+        format!("{} waiting on Nostr", self.nostr_waiting)
+    }
+
+    fn emit_children_a11y(&self, b: &mut A11yBuilder) {
+        let (_, val) = self.backend_summary();
+        let bid = b.id_for_key(A11yKey::model("ofw-ui:status-backend", self.id.raw()));
+        let mut bnode = A11yNode::new(
+            bid,
+            Role::Text,
+            "Backend status",
+            self.backend_rect.translate(b.origin()),
+        );
+        bnode.value = Some(val);
+        b.add_leaf(bnode);
+        for (idx, (dot, &rect)) in self.signers.iter().zip(&self.signer_rects).enumerate() {
+            let key = A11yKey::model("ofw-ui:status-signer", self.id.raw())
+                .part(format!("slot-{}-{idx}", dot.slot));
+            let sid = b.id_for_key(key);
+            let mut snode = A11yNode::new(
+                sid,
+                Role::Group,
+                signer_a11y_name(dot),
+                rect.translate(b.origin()),
+            );
+            snode.value = Some(A11yValue::Text(dot.presence.word().to_string()));
+            b.add_leaf(snode);
+        }
+        self.emit_nostr_a11y(b);
+    }
+
+    fn emit_nostr_a11y(&self, b: &mut A11yBuilder) {
+        if self.nostr_waiting == 0 {
+            return;
+        }
+        let nid = b.id_for_key(A11yKey::model("ofw-ui:status-nostr", self.id.raw()));
+        let mut nnode = A11yNode::new(
+            nid,
+            Role::Text,
+            "Nostr requests",
+            self.nostr_rect.translate(b.origin()),
+        );
+        let count = self.nostr_waiting.min(i64::MAX as usize) as i64;
+        nnode.value = Some(A11yValue::int(count, self.nostr_text()));
+        b.add_leaf(nnode);
+    }
+}
+
+impl Widget for StatusBar {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+
+    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        let (max_w, max_h) = (non_neg(max.w), non_neg(max.h));
+        self.layout_status(cx, max_w, max_h)
+    }
+
+    fn paint(&self, cx: &mut PaintCx) {
+        self.paint_status(cx);
+    }
+
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+
+    fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
+        let mut root = A11yNode::new(
+            self.id,
+            Role::StatusBar,
+            STATUS_NAME,
+            builder.bounds(self.size),
+        );
+        root.live = Some(LiveRegion {
+            politeness: Politeness::Polite,
+            atomic: false,
+            relevant: LiveRelevant::default(),
+        });
+        Some(builder.with_node(root, |b| self.emit_children_a11y(b)))
+    }
+
+    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+fn signer_a11y_name(dot: &SignerStatusDot) -> String {
+    let safe = display_safe(&dot.name, MAX_TEXT_CHARS);
+    if safe.trim().is_empty() {
+        format!("Signer {}", dot.slot)
+    } else {
+        format!("Signer {}, {safe}", dot.slot)
+    }
+}

@@ -80,6 +80,7 @@ pub use theme::{
 pub use widget::{EventCx, LayoutCx, Widget};
 pub use widgets::{
     checked_sum_sats, format_btc_sats, format_fee_rate_tenths, format_grouped_u64, sats_a11y_value,
-    Button, Label, LiveQueue, SecureTextField, TextField, WalletSpeech, WarningKind, MAX_BTC_SATS,
-    MAX_QUEUED_SPEECH, SATS_PER_BTC,
+    BackendStatus, Button, Header, Label, LiveQueue, NetworkKind, RailItem, SecureTextField,
+    SideRail, SignerPresence, SignerStatusDot, StatusBar, TextField, WalletSpeech, WarningKind,
+    MAX_BTC_SATS, MAX_QUEUED_SPEECH, SATS_PER_BTC,
 };

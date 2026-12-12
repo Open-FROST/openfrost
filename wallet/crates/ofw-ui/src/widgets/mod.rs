@@ -1,15 +1,19 @@
 //! This module holds the built-in interactive widgets of the toolkit.
 
 pub mod button;
+pub mod header;
 pub mod icons;
 pub mod label;
 pub mod live_queue;
 pub mod sats;
 pub mod secure_field;
+pub mod side_rail;
+pub mod status_bar;
 pub mod table;
 pub mod text_field;
 
 pub use button::Button;
+pub use header::{Header, NetworkKind};
 pub use label::Label;
 pub use live_queue::{LiveQueue, WalletSpeech, WarningKind, MAX_QUEUED_SPEECH};
 pub use sats::{
@@ -17,4 +21,6 @@ pub use sats::{
     MAX_BTC_SATS, SATS_PER_BTC,
 };
 pub use secure_field::SecureTextField;
+pub use side_rail::{RailItem, SideRail};
+pub use status_bar::{BackendStatus, SignerPresence, SignerStatusDot, StatusBar};
 pub use text_field::TextField;

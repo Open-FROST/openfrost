@@ -1,0 +1,244 @@
+//! This module implements [`SideRail`], the keyboard-accessible navigation rail landmark.
+
+mod input;
+mod paint;
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+use ofw_font::display_safe;
+
+use crate::access::{
+    A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, NodeId, Role, States,
+};
+use crate::event::{AppEffect, Event, Handled};
+use crate::geometry::{non_neg, Size};
+use crate::render::PaintCx;
+use crate::theme::{TextStyle, Theme, DEFAULT_TARGET_SIZE};
+use crate::widget::{EventCx, LayoutCx, Widget};
+
+const DEFAULT_RAIL_NAME: &str = "Wallet sections";
+pub(super) const FALLBACK_ITEM_LABEL: &str = "Section";
+const MAX_LABEL_CHARS: usize = 160;
+const BASE_RAIL_WIDTH: f32 = 184.0;
+pub(super) const RAIL_PAD_X: f32 = 8.0;
+pub(super) const RAIL_PAD_Y: f32 = 12.0;
+pub(super) const ITEM_GAP: f32 = 4.0;
+const ITEM_PAD_Y: f32 = 8.0;
+
+pub(super) type SelectHandler = Box<dyn FnMut(usize, &mut EventCx)>;
+
+/// `RailItem` describes one section entry inside a [`SideRail`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RailItem {
+    /// This persistent identifier names the item's accessibility button node.
+    pub id: NodeId,
+    /// This text gives the visible and accessible section label.
+    pub label: String,
+    /// This flag controls whether the section accepts keyboard or pointer activation.
+    pub enabled: bool,
+}
+
+impl RailItem {
+    /// `new` builds an enabled rail item with a sanitized label.
+    pub fn new(label: impl Into<String>) -> RailItem {
+        RailItem {
+            id: NodeId::next(),
+            label: sanitize_text(&label.into(), FALLBACK_ITEM_LABEL),
+            enabled: true,
+        }
+    }
+
+    /// `with_id` assigns an explicit [`NodeId`] to this rail item.
+    pub fn with_id(mut self, id: NodeId) -> RailItem {
+        self.id = id;
+        self
+    }
+
+    /// `enabled` sets whether this rail item accepts activation.
+    pub fn enabled(mut self, enabled: bool) -> RailItem {
+        self.enabled = enabled;
+        self
+    }
+}
+
+/// `SideRail` renders the dark navy section rail with single-stop Tab focus and `active_descendant`
+/// tracking.
+pub struct SideRail {
+    pub(super) id: NodeId,
+    pub(super) name: String,
+    pub(super) items: Vec<RailItem>,
+    pub(super) current: usize,
+    pub(super) active: usize,
+    pub(super) size: Size,
+    pub(super) item_height: f32,
+    pub(super) scroll_y: f32,
+    pub(super) last_theme: Theme,
+    pub(super) a11y_items: RefCell<BTreeMap<NodeId, usize>>,
+    pub(super) on_select: Option<SelectHandler>,
+    pub(super) pending_effects: Vec<AppEffect>,
+    pub(super) pending_a11y: Vec<A11yEvent>,
+    pub(super) pending_focus: Option<Option<NodeId>>,
+}
+
+impl SideRail {
+    /// `new` creates a navigation rail over `items`.
+    pub fn new(items: Vec<RailItem>) -> SideRail {
+        let first_enabled = items.iter().position(|item| item.enabled).unwrap_or(0);
+        SideRail {
+            id: NodeId::next(),
+            name: DEFAULT_RAIL_NAME.to_string(),
+            items,
+            current: first_enabled,
+            active: first_enabled,
+            size: Size::ZERO,
+            item_height: DEFAULT_TARGET_SIZE,
+            scroll_y: 0.0,
+            last_theme: Theme::light(),
+            a11y_items: RefCell::new(BTreeMap::new()),
+            on_select: None,
+            pending_effects: Vec::new(),
+            pending_a11y: Vec::new(),
+            pending_focus: None,
+        }
+    }
+
+    /// `with_id` assigns an explicit [`NodeId`] to this navigation rail.
+    pub fn with_id(mut self, id: NodeId) -> SideRail {
+        self.id = id;
+        self
+    }
+
+    /// `with_name` sets the sanitized accessible landmark name.
+    pub fn with_name(mut self, name: impl Into<String>) -> SideRail {
+        self.name = sanitize_text(&name.into(), DEFAULT_RAIL_NAME);
+        self
+    }
+
+    /// `current` sets the initially active destination index.
+    pub fn current(mut self, index: usize) -> SideRail {
+        self.set_current(index);
+        self
+    }
+
+    /// `set_current` updates the active destination index, clamping to the item count.
+    pub fn set_current(&mut self, index: usize) {
+        if self.items.is_empty() {
+            self.current = 0;
+            self.active = 0;
+            return;
+        }
+        self.current = index.min(self.items.len() - 1);
+        if self.items[self.current].enabled {
+            self.active = self.current;
+        }
+        self.ensure_active_visible();
+    }
+
+    /// `current_index` returns the index of the current destination.
+    pub const fn current_index(&self) -> usize {
+        self.current
+    }
+
+    /// `active_index` returns the index of the keyboard-highlighted item.
+    pub const fn active_index(&self) -> usize {
+        self.active
+    }
+
+    /// `on_select` registers the callback invoked when a user activates an enabled rail item.
+    pub fn on_select(mut self, handler: impl FnMut(usize, &mut EventCx) + 'static) -> SideRail {
+        self.on_select = Some(Box::new(handler));
+        self
+    }
+
+    pub(super) fn has_enabled(&self) -> bool {
+        self.items.iter().any(|item| item.enabled)
+    }
+}
+
+impl Widget for SideRail {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+
+    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        self.last_theme = *cx.theme();
+        let w = (BASE_RAIL_WIDTH * cx.theme().text_scale).min(non_neg(max.w));
+        let h = non_neg(max.h);
+        self.item_height = (non_neg(cx.line_height(TextStyle::Strong)) + ITEM_PAD_Y * 2.0)
+            .ceil()
+            .max(DEFAULT_TARGET_SIZE);
+        self.size = Size::new(w, h);
+        self.ensure_active_visible();
+        self.size
+    }
+
+    fn paint(&self, cx: &mut PaintCx) {
+        self.paint_rail(cx);
+    }
+
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        self.handle_event(cx, ev)
+    }
+
+    fn focusable(&self) -> bool {
+        self.has_enabled() && !self.size.is_empty()
+    }
+
+    fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
+        self.a11y_items.borrow_mut().clear();
+        let mut root = A11yNode::new(
+            self.id,
+            Role::Navigation,
+            &self.name,
+            builder.bounds(self.size),
+        );
+        if self.focusable() {
+            root.states.insert(States::FOCUSABLE);
+        }
+        let mut active_live = None;
+        let rail_id = builder.with_node(root, |b| active_live = self.build_items_a11y(b));
+        if let Some(node) = builder.node_mut(rail_id) {
+            node.relations.active_descendant = active_live;
+        }
+        Some(rail_id)
+    }
+
+    fn perform_a11y(
+        &mut self,
+        id: NodeId,
+        action: A11yAction,
+        _value: Option<A11yValue>,
+    ) -> A11yResult {
+        self.perform_rail_a11y(id, action)
+    }
+
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+
+    fn take_effects(&mut self) -> Vec<AppEffect> {
+        std::mem::take(&mut self.pending_effects)
+    }
+
+    fn take_a11y_events(&mut self) -> Vec<A11yEvent> {
+        std::mem::take(&mut self.pending_a11y)
+    }
+
+    fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
+        self.pending_focus.take()
+    }
+}
+
+pub(super) fn sanitize_text(raw: &str, fallback: &str) -> String {
+    let safe = display_safe(raw, MAX_LABEL_CHARS);
+    if safe.trim().is_empty() {
+        fallback.to_string()
+    } else {
+        safe
+    }
+}
