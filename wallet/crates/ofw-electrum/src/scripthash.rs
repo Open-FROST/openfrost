@@ -44,9 +44,7 @@ impl ScriptHash {
     ///
     /// Non-hex characters or any length other than 64 hex digits give [`ElectrumError::Protocol`].
     pub fn from_hex(text: &str) -> Result<Self, ElectrumError> {
-        let decoded = hex::decode(text).map_err(|_| ElectrumError::Protocol)?;
-        let bytes: [u8; 32] = decoded.try_into().map_err(|_| ElectrumError::Protocol)?;
-        Ok(Self(bytes))
+        crate::types::decode_32_hex(text).map(Self)
     }
 }
 

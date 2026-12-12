@@ -22,8 +22,11 @@ pub const MAX_RAW_TX_BYTES: usize = 4 * 1024 * 1024;
 /// Every serialized Bitcoin block header is 80 bytes long.
 const HEADER_BYTES: usize = 80;
 
-/// Electrum v1.4 protocol string required during `server.version` negotiation.
-pub(crate) const ELECTRUM_PROTOCOL_VERSION: &str = "1.4";
+/// Minimum Electrum protocol version requested during `server.version` negotiation.
+pub(crate) const ELECTRUM_MIN_VERSION: &str = "1.4";
+
+/// Maximum Electrum protocol version requested during `server.version` negotiation.
+pub(crate) const ELECTRUM_MAX_VERSION: &str = "1.4.2";
 
 /// Parses the 2-element `[server_software, protocol_version]` reply from `server.version`.
 pub(crate) fn parse_server_version(val: &Value) -> Result<(String, String), ElectrumError> {
@@ -33,7 +36,7 @@ pub(crate) fn parse_server_version(val: &Value) -> Result<(String, String), Elec
     let [Value::String(software), Value::String(protocol)] = items.as_slice() else {
         return Err(ElectrumError::Protocol);
     };
-    if protocol != ELECTRUM_PROTOCOL_VERSION {
+    if !matches!(protocol.as_str(), "1.4" | "1.4.0" | "1.4.1" | "1.4.2") {
         return Err(ElectrumError::Protocol);
     }
     Ok((sanitize_rpc_message(software), protocol.clone()))
@@ -58,7 +61,7 @@ pub(crate) fn parse_headers_chunk(
 ) -> Result<HeadersChunk, ElectrumError> {
     let count = required_u32(val, "count")?;
     let max = required_u32(val, "max")?;
-    if count > requested || count > MAX_HEADERS_PER_CALL {
+    if count > requested || count > max || count > MAX_HEADERS_PER_CALL {
         return Err(ElectrumError::Protocol);
     }
     let hex_str = required_str(val, "hex")?;
@@ -197,7 +200,7 @@ pub(crate) fn parse_merkle_proof(
     let Some(Value::Array(raw_branch)) = val.get("merkle") else {
         return Err(ElectrumError::Protocol);
     };
-    if raw_branch.len() > MAX_MERKLE_DEPTH {
+    if raw_branch.len() > MAX_MERKLE_DEPTH || (raw_branch.is_empty() && pos != 0) {
         return Err(ElectrumError::InvalidMerkleProof);
     }
     let merkle = raw_branch

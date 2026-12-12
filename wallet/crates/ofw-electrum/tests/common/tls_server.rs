@@ -219,18 +219,40 @@ unsafe extern "C" fn server_read_cb(
     data: *mut c_void,
     data_len: *mut usize,
 ) -> i32 {
-    // SAFETY: `conn` points to a live `ServerBridge`, and `data`/`data_len` are valid.
-    let (bridge, buf) = unsafe {
-        let b = &mut *(conn as *mut ServerBridge);
-        (
-            b,
-            std::slice::from_raw_parts_mut(data.cast::<u8>(), *data_len),
-        )
-    };
-    let (filled, status) = read_exact_or_status(&mut bridge.tcp, buf);
+    if conn.is_null() || data_len.is_null() {
+        return ERR_SEC_IO;
+    }
+    // SAFETY: Caller passes a valid non-null `data_len` pointer.
+    let requested = unsafe { *data_len };
+    if requested == 0 {
+        return ERR_SEC_SUCCESS;
+    }
+    if data.is_null() || requested > isize::MAX as usize {
+        // SAFETY: `data_len` is valid for writes.
+        unsafe { *data_len = 0 };
+        return ERR_SEC_IO;
+    }
+    // SAFETY: Caller passes valid `ServerBridge`, `data` and `requested` writable bytes.
+    let (filled, status) = unsafe { read_server_raw(conn, data, requested) };
     // SAFETY: `data_len` is valid for writes.
     unsafe { *data_len = filled };
     status
+}
+
+/// # Safety
+///
+/// `conn` must point to a live `ServerBridge` and `data` must point to `len` writable bytes.
+unsafe fn read_server_raw(conn: *const c_void, data: *mut c_void, len: usize) -> (usize, i32) {
+    let out = data.cast::<u8>();
+    // SAFETY: Caller upholds pointer validity, and zero-init satisfies `&mut [u8]` invariants.
+    let (bridge, buf) = unsafe {
+        ptr::write_bytes(out, 0, len);
+        (
+            &mut *(conn as *mut ServerBridge),
+            std::slice::from_raw_parts_mut(out, len),
+        )
+    };
+    read_exact_or_status(&mut bridge.tcp, buf)
 }
 
 fn read_exact_or_status(tcp: &mut TcpStream, buf: &mut [u8]) -> (usize, i32) {

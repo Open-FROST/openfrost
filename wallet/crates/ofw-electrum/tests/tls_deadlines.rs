@@ -23,7 +23,9 @@ mod suite {
         ElectrumLimits, ElectrumTimeouts, ElectrumTlsPolicy, ElectrumTransport, Notification,
         ScriptHash, StatusHash,
     };
-    use ofw_tls::{MemoryPinStore, PinKind, ServerName, TlsConfig, TrustPolicy};
+    use ofw_tls::{
+        CertPin, MemoryPinStore, PinKind, PinStore, PinTarget, ServerName, TlsConfig, TrustPolicy,
+    };
 
     fn endpoint(addr: SocketAddr) -> ElectrumEndpoint {
         ElectrumEndpoint {
@@ -246,6 +248,44 @@ mod suite {
             ElectrumClient::from_stream(tls, Duration::from_secs(2), ElectrumLimits::default())
                 .unwrap();
         assert_eq!(client.server_version(), ("Mock", "1.4"));
+        handle.join().unwrap();
+    }
+
+    struct SlowPinStore(Duration);
+
+    impl PinStore for SlowPinStore {
+        fn get_pin(&self, _target: &PinTarget) -> Result<Option<CertPin>, String> {
+            Ok(None)
+        }
+
+        fn record_first_use(&mut self, _target: &PinTarget, _pin: CertPin) -> Result<(), String> {
+            thread::sleep(self.0);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn slow_pin_store_past_connect_timeout_returns_timed_out() {
+        let now = now_unix();
+        let id = make_electrum_self_signed(&SERVER_KEY_A, 15, now);
+        let (addr, handle) = spawn_tls_server(id, 1, |mut tls| {
+            let mut b = [0u8; 1];
+            let _ = tls.read(&mut b);
+        });
+        let mut store = SlowPinStore(Duration::from_millis(160));
+        let transport = ElectrumTransport::Tls {
+            policy: ElectrumTlsPolicy::Tofu {
+                kind: PinKind::SpkiSha256,
+                store: &mut store,
+            },
+            verify_time_unix: Some(now),
+        };
+        let timeouts = ElectrumTimeouts {
+            connect: Duration::from_millis(100),
+            request: Duration::from_secs(2),
+        };
+        let err = connect_transport(&endpoint(addr), transport, timeouts).unwrap_err();
+        assert!(matches!(err, ElectrumError::TimedOut), "got {err:?}");
         handle.join().unwrap();
     }
 }

@@ -9,6 +9,7 @@ use crate::parse::{
     parse_balance, parse_header_tip, parse_headers_chunk, parse_history, parse_merkle_proof,
     parse_optional_status, parse_utxos, MAX_HEADERS_PER_CALL, MAX_RAW_TX_BYTES,
 };
+use crate::subs::PendingSubscription;
 use crate::wire::StreamTimeout;
 use crate::{
     parse_electrum_feerate_sat_per_kvb, ElectrumClient, ElectrumError, ElectrumUtxo, HeaderTip,
@@ -26,19 +27,18 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
 
     /// `subscribe_headers` subscribes to chain tip updates and returns the server's reported tip.
     ///
-    /// The returned [`HeaderTip`] is untrusted until the caller verifies Proof of Work and chain
-    /// linkage from a trusted checkpoint or genesis block.
+    /// A first-time subscription activates only after the initial reply parses cleanly. A
+    /// malformed success payload poisons the client so subscription state cannot drift.
     pub fn subscribe_headers(&mut self) -> Result<HeaderTip, ElectrumError> {
-        let prev = self.subs_mut().headers_subscribed();
-        self.subs_mut().set_headers_subscribed(true);
-        let outcome = self
-            .call("blockchain.headers.subscribe", Vec::new())
-            .and_then(|val| parse_header_tip(&val));
-        if outcome.is_err() && !prev {
-            self.subs_mut().set_headers_subscribed(false);
-            self.subs_mut().purge_headers();
-        }
-        outcome
+        let pending = if self.subs.headers_subscribed() {
+            PendingSubscription::None
+        } else {
+            PendingSubscription::Headers
+        };
+        let val = self.call_with_pending("blockchain.headers.subscribe", Vec::new(), pending)?;
+        let tip = parse_header_tip(&val).inspect_err(|_| self.poison())?;
+        self.subs.set_headers_subscribed(true);
+        Ok(tip)
     }
 
     /// `block_headers` fetches up to 2,016 contiguous 80-byte headers starting at `start_height`.
@@ -50,7 +50,9 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         start_height: u64,
         count: u32,
     ) -> Result<HeadersChunk, ElectrumError> {
-        if count > MAX_HEADERS_PER_CALL {
+        if count > MAX_HEADERS_PER_CALL
+            || (count > 0 && start_height.checked_add(u64::from(count - 1)).is_none())
+        {
             return Err(ElectrumError::Protocol);
         }
         let params = vec![
@@ -62,33 +64,48 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
     }
 
     /// `subscribe_scripthash` registers `scripthash` for push updates and returns its status.
+    ///
+    /// A first-time subscription activates only after the initial reply parses cleanly. A
+    /// malformed success payload poisons the client so subscription state cannot drift.
     pub fn subscribe_scripthash(
         &mut self,
         scripthash: ScriptHash,
     ) -> Result<Option<StatusHash>, ElectrumError> {
-        let inserted = self.subs_mut().insert_scripthash(scripthash);
+        let pending = if self.subs.contains_scripthash(&scripthash) {
+            PendingSubscription::None
+        } else {
+            PendingSubscription::ScriptHash(scripthash)
+        };
         let params = vec![Value::String(scripthash.to_hex())];
-        let outcome = self
-            .call("blockchain.scripthash.subscribe", params)
-            .and_then(|val| parse_optional_status(&val));
-        if outcome.is_err() && inserted {
-            self.subs_mut().remove_scripthash(&scripthash);
-            self.subs_mut().purge_scripthash(&scripthash);
-        }
-        outcome
+        let val = self.call_with_pending("blockchain.scripthash.subscribe", params, pending)?;
+        let status = parse_optional_status(&val).inspect_err(|_| self.poison())?;
+        self.subs.insert_scripthash(scripthash);
+        Ok(status)
     }
 
     /// `unsubscribe_scripthash` cancels push updates for `scripthash` and purges queued entries.
+    ///
+    /// Requires a negotiated Electrum v1.4.2 session. Calling this on a v1.4 session returns
+    /// [`ElectrumError::Protocol`] without sending a request or closing the connection. A
+    /// malformed success payload poisons the client so subscription state cannot drift.
     pub fn unsubscribe_scripthash(
         &mut self,
         scripthash: ScriptHash,
     ) -> Result<bool, ElectrumError> {
+        if self.is_closed() {
+            return Err(ElectrumError::Closed);
+        }
+        if !self.supports_unsubscribe() {
+            return Err(ElectrumError::Protocol);
+        }
         let params = vec![Value::String(scripthash.to_hex())];
-        let Value::Bool(removed) = self.call("blockchain.scripthash.unsubscribe", params)? else {
+        let val = self.call("blockchain.scripthash.unsubscribe", params)?;
+        let Value::Bool(removed) = val else {
+            self.poison();
             return Err(ElectrumError::Protocol);
         };
-        self.subs_mut().remove_scripthash(&scripthash);
-        self.subs_mut().purge_scripthash(&scripthash);
+        self.subs.remove_scripthash(&scripthash);
+        self.subs.purge_scripthash(&scripthash);
         Ok(removed)
     }
 
@@ -99,7 +116,7 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
     ) -> Result<Vec<HistoryItem>, ElectrumError> {
         let params = vec![Value::String(scripthash.to_hex())];
         let val = self.call("blockchain.scripthash.get_history", params)?;
-        parse_history(&val, self.limits().max_history_items)
+        parse_history(&val, self.limits.max_history_items)
     }
 
     /// `list_unspent` fetches unspent outputs for `scripthash` and checks cumulative `MAX_MONEY`.
@@ -109,7 +126,7 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
     ) -> Result<Vec<ElectrumUtxo>, ElectrumError> {
         let params = vec![Value::String(scripthash.to_hex())];
         let val = self.call("blockchain.scripthash.listunspent", params)?;
-        parse_utxos(&val, self.limits().max_history_items)
+        parse_utxos(&val, self.limits.max_history_items)
     }
 
     /// `get_balance` fetches confirmed and unconfirmed balances for `scripthash`.

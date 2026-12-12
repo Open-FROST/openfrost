@@ -5,6 +5,8 @@
 
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use ofw_electrum::{ElectrumClient, ElectrumLimits, ScriptHash, StatusHash, StreamTimeout};
@@ -12,17 +14,21 @@ use ofw_electrum::{ElectrumClient, ElectrumLimits, ScriptHash, StatusHash, Strea
 /// Standard `server.version` v1.4 success line for mock server scripts.
 pub const VERSION_OK: &str = r#"{"jsonrpc":"2.0","id":1,"result":["Fulcrum 1.9","1.4"]}"#;
 
-enum ReadEvent {
+/// Standard `server.version` v1.4.2 success line for mock server scripts using `unsubscribe`.
+pub const VERSION_142: &str = r#"{"jsonrpc":"2.0","id":1,"result":["Fulcrum 1.9","1.4.2"]}"#;
+
+pub enum ReadEvent {
     Bytes(Vec<u8>),
     Timeout,
 }
 
-/// Deterministic in-memory byte stream with configurable read chunk size and scripted timeouts.
+/// Deterministic chunked byte stream releasing each turn's replies only after a client request.
 pub struct MockStream {
-    events: VecDeque<ReadEvent>,
+    ready: VecDeque<ReadEvent>,
+    turns: VecDeque<Vec<ReadEvent>>,
     chunk_size: usize,
     written: Vec<u8>,
-    pub bytes_read: usize,
+    bytes_read: Arc<AtomicUsize>,
     pub read_timeouts_set: usize,
     pub write_timeouts_set: usize,
 }
@@ -30,33 +36,38 @@ pub struct MockStream {
 impl MockStream {
     pub fn new(chunk_size: usize) -> Self {
         Self {
-            events: VecDeque::new(),
+            ready: VecDeque::new(),
+            turns: VecDeque::new(),
             chunk_size: chunk_size.max(1),
             written: Vec::new(),
-            bytes_read: 0,
+            bytes_read: Arc::new(AtomicUsize::new(0)),
             read_timeouts_set: 0,
             write_timeouts_set: 0,
         }
     }
 
-    pub fn push_line(&mut self, line: &str) {
+    pub fn bytes_read_counter(&self) -> Arc<AtomicUsize> {
+        Arc::clone(&self.bytes_read)
+    }
+
+    pub fn push_turn(&mut self, lines: &[&str]) {
+        let mut group = Vec::with_capacity(lines.len());
+        for line in lines {
+            let mut bytes = line.as_bytes().to_vec();
+            bytes.push(b'\n');
+            group.push(ReadEvent::Bytes(bytes));
+        }
+        self.turns.push_back(group);
+    }
+
+    pub fn push_turn_events(&mut self, events: Vec<ReadEvent>) {
+        self.turns.push_back(events);
+    }
+
+    pub fn line_event(line: &str) -> ReadEvent {
         let mut bytes = line.as_bytes().to_vec();
         bytes.push(b'\n');
-        self.events.push_back(ReadEvent::Bytes(bytes));
-    }
-
-    pub fn push_lines(&mut self, lines: &[&str]) {
-        for line in lines {
-            self.push_line(line);
-        }
-    }
-
-    pub fn push_raw(&mut self, bytes: Vec<u8>) {
-        self.events.push_back(ReadEvent::Bytes(bytes));
-    }
-
-    pub fn push_timeout(&mut self) {
-        self.events.push_back(ReadEvent::Timeout);
+        ReadEvent::Bytes(bytes)
     }
 
     pub fn written_text(&self) -> String {
@@ -67,21 +78,21 @@ impl MockStream {
 impl Read for MockStream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         loop {
-            match self.events.front_mut() {
+            match self.ready.front_mut() {
                 None => return Ok(0),
                 Some(ReadEvent::Timeout) => {
-                    self.events.pop_front();
+                    self.ready.pop_front();
                     return Err(io::Error::from(io::ErrorKind::WouldBlock));
                 }
                 Some(ReadEvent::Bytes(data)) => {
                     if data.is_empty() {
-                        self.events.pop_front();
+                        self.ready.pop_front();
                         continue;
                     }
                     let take = data.len().min(buf.len()).min(self.chunk_size);
                     buf[..take].copy_from_slice(&data[..take]);
                     data.drain(..take);
-                    self.bytes_read += take;
+                    self.bytes_read.fetch_add(take, Ordering::SeqCst);
                     return Ok(take);
                 }
             }
@@ -92,6 +103,13 @@ impl Read for MockStream {
 impl Write for MockStream {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.written.extend_from_slice(buf);
+        for &byte in buf {
+            if byte == b'\n' {
+                if let Some(group) = self.turns.pop_front() {
+                    self.ready.extend(group);
+                }
+            }
+        }
         Ok(buf.len())
     }
 

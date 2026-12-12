@@ -6,6 +6,10 @@ use std::time::{Duration, Instant};
 
 use ofw_tls::TlsStream;
 
+/// Caps each blocking TCP write syscall so macOS `SO_SNDTIMEO` cannot reset indefinitely on
+/// slow-trickle large writes.
+const MAX_WRITE_CHUNK_BYTES: usize = 16 * 1024;
+
 /// `StreamTimeout` updates blocking read and write timeouts on an Electrum transport stream.
 pub trait StreamTimeout {
     /// Sets the timeout for subsequent read calls.
@@ -90,12 +94,23 @@ impl Read for DeadlineTcp {
 impl Write for DeadlineTcp {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.apply_deadline(self.write_deadline, false)?;
-        self.tcp.write(buf).map_err(as_would_block_on_timeout)
+        let slice = if self.write_deadline.is_some() && buf.len() > MAX_WRITE_CHUNK_BYTES {
+            &buf[..MAX_WRITE_CHUNK_BYTES]
+        } else {
+            buf
+        };
+        self.tcp.write(slice).map_err(as_would_block_on_timeout)
     }
 
     fn flush(&mut self) -> io::Result<()> {
         self.apply_deadline(self.write_deadline, false)?;
-        self.tcp.flush().map_err(as_would_block_on_timeout)
+        self.tcp.flush().map_err(as_would_block_on_timeout)?;
+        if let Some(limit) = self.write_deadline {
+            if remaining_until(limit).is_none() {
+                return Err(io::Error::from(io::ErrorKind::WouldBlock));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -137,4 +152,22 @@ fn as_would_block_on_timeout(error: io::Error) -> io::Error {
         return io::Error::from(io::ErrorKind::WouldBlock);
     }
     error
+}
+
+/// Computes `Instant::now() + duration` without panicking on overflow.
+pub(crate) fn deadline_from_duration(duration: Duration) -> Instant {
+    let now = Instant::now();
+    now.checked_add(duration).unwrap_or(now)
+}
+
+/// Returns the non-zero time remaining until `deadline`, or `None` once elapsed.
+pub(crate) fn remaining_until(deadline: Instant) -> Option<Duration> {
+    deadline
+        .checked_duration_since(Instant::now())
+        .filter(|remaining| !remaining.is_zero())
+}
+
+/// Reports whether an I/O error kind denotes a socket timeout on Unix or macOS.
+pub(crate) fn is_timeout_kind(kind: io::ErrorKind) -> bool {
+    matches!(kind, io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock)
 }

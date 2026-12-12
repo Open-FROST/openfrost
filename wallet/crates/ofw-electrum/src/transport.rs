@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use ofw_tls::{CertPin, PinKind, PinStore, PinTarget, ServerName, TlsConfig, TrustPolicy};
 
-use crate::deadline_tcp::DeadlineTcp;
+use crate::deadline_tcp::{remaining_until, DeadlineTcp};
 use crate::stream::ElectrumStream;
 use crate::wire::StreamTimeout;
 use crate::{ElectrumClient, ElectrumError, ElectrumLimits, ElectrumTimeouts};
@@ -81,23 +81,19 @@ pub fn connect_transport(
     if endpoint.port == 0 {
         return Err(ElectrumError::Protocol);
     }
-    let connect_deadline = Instant::now()
+    let deadline = Instant::now()
         .checked_add(timeouts.connect)
         .ok_or(ElectrumError::Protocol)?;
-    let tcp = open_tcp(endpoint.addr, timeouts.connect)?;
-    let deadline_tcp = DeadlineTcp::new(tcp);
+    let tcp = DeadlineTcp::new(open_tcp(endpoint.addr, timeouts.connect)?);
     match transport {
-        ElectrumTransport::PlainTcp => Ok(ElectrumStream::Plain(deadline_tcp)),
+        ElectrumTransport::PlainTcp => {
+            remaining_until(deadline).ok_or(ElectrumError::TimedOut)?;
+            Ok(ElectrumStream::Plain(tcp))
+        }
         ElectrumTransport::Tls {
             policy,
             verify_time_unix,
-        } => connect_tls_stream(
-            deadline_tcp,
-            connect_deadline,
-            endpoint,
-            policy,
-            verify_time_unix,
-        ),
+        } => connect_tls_stream(tcp, deadline, endpoint, policy, verify_time_unix),
     }
 }
 
@@ -121,6 +117,9 @@ fn connect_tls_stream(
         .map_err(ElectrumError::from_io)?;
     let config = build_tls_config(endpoint, policy, verify_time_unix);
     let mut tls = ofw_tls::connect(deadline_tcp, config)?;
+    if remaining_until(connect_deadline).is_none() {
+        return Err(ElectrumError::TimedOut);
+    }
     tls.get_mut()
         .set_read_timeout(None)
         .map_err(ElectrumError::from_io)?;
@@ -166,11 +165,19 @@ impl ElectrumClient<ElectrumStream> {
         Self::connect(endpoint, transport, timeouts, limits)
     }
 
-    /// `shutdown` marks the client closed and sends TLS `close_notify` or shuts down TCP.
+    /// `shutdown` sends TLS `close_notify` or shuts down TCP, drops the stream and closes state.
     pub fn shutdown(&mut self) -> io::Result<()> {
-        let timeout = self.request_timeout();
+        let timeout = self.request_timeout;
+        let res = match self.wire.take_stream() {
+            Some(mut stream) => {
+                let outcome = stream.shutdown_with_timeout(timeout);
+                drop(stream);
+                outcome
+            }
+            None => Ok(()),
+        };
         self.poison();
-        self.wire_mut().get_mut().shutdown_with_timeout(timeout)
+        res
     }
 }
 
