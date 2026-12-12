@@ -1,0 +1,207 @@
+//! Pure-Rust hardened Unix path validation, `0700`/`0600` open checks and root-identity helpers.
+
+#![forbid(unsafe_code)]
+
+use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, TryLockError};
+use std::io::{self, ErrorKind};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+use crate::fs_unix::{current_uid, fchmod_0700};
+use crate::StorageError;
+
+/// Rejects empty paths, embedded NULs, trailing `/` and `.`/`..` final components so `O_NOFOLLOW`
+/// and `lstat` always inspect the caller's final path entry without resolving symlinks.
+pub(crate) fn validate_no_follow_path(path: &Path) -> io::Result<()> {
+    let bytes = path.as_os_str().as_bytes();
+    if bytes.is_empty() || bytes.contains(&0) || bytes.ends_with(b"/") {
+        return Err(io::Error::from(ErrorKind::InvalidInput));
+    }
+    let last = bytes.rsplit(|&b| b == b'/').next().unwrap_or(bytes);
+    if last.is_empty() || last == b"." || last == b".." {
+        return Err(io::Error::from(ErrorKind::InvalidInput));
+    }
+    Ok(())
+}
+
+/// Returns `(st_dev, st_ino)` for `meta`.
+pub(crate) fn metadata_dev_ino(meta: &Metadata) -> (u64, u64) {
+    (meta.dev(), meta.ino())
+}
+
+/// Creates a new directory with mode `0o700`.
+pub(crate) fn create_dir_0700(path: &Path) -> io::Result<()> {
+    validate_no_follow_path(path)?;
+    DirBuilder::new().mode(0o700).create(path)
+}
+
+/// Flushes the parent directory entry of `path` to durable storage after create or remove.
+pub(crate) fn sync_parent_dir(path: &Path) -> io::Result<()> {
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let dir = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NONBLOCK)
+        .open(parent)?;
+    dir.sync_all()
+}
+
+pub(crate) fn ensure_owned_dir(meta: &Metadata, check_mode: bool) -> io::Result<(u64, u64)> {
+    if !meta.file_type().is_dir() {
+        return Err(io::Error::from(ErrorKind::InvalidInput));
+    }
+    if meta.uid() != current_uid() || (check_mode && (meta.mode() & 0o077) != 0) {
+        return Err(io::Error::from(ErrorKind::PermissionDenied));
+    }
+    Ok(metadata_dev_ino(meta))
+}
+
+pub(crate) fn ensure_owned_single_file(
+    meta: &Metadata,
+    check_mode: bool,
+) -> io::Result<(u64, u64)> {
+    if !meta.file_type().is_file() || meta.nlink() != 1 {
+        return Err(io::Error::from(ErrorKind::InvalidInput));
+    }
+    if meta.uid() != current_uid() || (check_mode && (meta.mode() & 0o077) != 0) {
+        return Err(io::Error::from(ErrorKind::PermissionDenied));
+    }
+    Ok(metadata_dev_ino(meta))
+}
+
+fn open_dir_inner(path: &Path, check_mode: bool) -> io::Result<(File, (u64, u64))> {
+    validate_no_follow_path(path)?;
+    let expected = ensure_owned_dir(&fs::symlink_metadata(path)?, check_mode)?;
+    let flags = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(flags)
+        .open(path)?;
+    let actual = ensure_owned_dir(&file.metadata()?, check_mode)?;
+    if actual != expected {
+        return Err(io::Error::from(ErrorKind::InvalidInput));
+    }
+    Ok((file, actual))
+}
+
+/// Opens an existing `0700` owned directory with `O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK`.
+pub(crate) fn open_dir_hardened(path: &Path) -> io::Result<(File, (u64, u64))> {
+    open_dir_inner(path, true)
+}
+
+/// Opens an existing owned directory during wallet creation before tightening permissions to `0700`.
+pub(crate) fn open_dir_for_create(path: &Path) -> io::Result<(File, (u64, u64))> {
+    open_dir_inner(path, false)
+}
+
+/// Verifies that `path`, if present, is a `0600` regular single-link file owned by the current UID.
+pub(crate) fn check_regular_single_link(path: &Path) -> io::Result<Option<(u64, u64)>> {
+    validate_no_follow_path(path)?;
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    ensure_owned_single_file(&meta, true).map(Some)
+}
+
+/// Opens an existing `0600` regular single-link file for reading with `O_NOFOLLOW | O_NONBLOCK`.
+pub(crate) fn open_file_read_hardened(path: &Path) -> io::Result<File> {
+    validate_no_follow_path(path)?;
+    let expected = ensure_owned_single_file(&fs::symlink_metadata(path)?, true)?;
+    let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(flags)
+        .open(path)?;
+    let actual = ensure_owned_single_file(&file.metadata()?, true)?;
+    if actual != expected {
+        return Err(io::Error::from(ErrorKind::InvalidInput));
+    }
+    Ok(file)
+}
+
+/// Creates a brand-new mode `0o600` regular file with `create_new(true)` and `O_NOFOLLOW | O_NONBLOCK`.
+pub(crate) fn create_file_0600_new(path: &Path) -> io::Result<File> {
+    validate_no_follow_path(path)?;
+    let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(flags)
+        .open(path)?;
+    ensure_owned_single_file(&file.metadata()?, true)?;
+    Ok(file)
+}
+
+/// Opens an existing owned regular single-link file for zero-wiping with `O_NOFOLLOW | O_NONBLOCK`.
+pub(crate) fn open_file_write_hardened(path: &Path) -> io::Result<(File, u64)> {
+    validate_no_follow_path(path)?;
+    let expected = ensure_owned_single_file(&fs::symlink_metadata(path)?, false)?;
+    let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
+    let file = OpenOptions::new()
+        .write(true)
+        .custom_flags(flags)
+        .open(path)?;
+    let fmeta = file.metadata()?;
+    let actual = ensure_owned_single_file(&fmeta, false)?;
+    if actual != expected {
+        return Err(io::Error::from(ErrorKind::InvalidInput));
+    }
+    Ok((file, fmeta.len()))
+}
+
+pub(crate) fn lock_dir_exclusive(dir: &File) -> Result<(), StorageError> {
+    match dir.try_lock() {
+        Ok(()) => Ok(()),
+        Err(TryLockError::WouldBlock) => Err(StorageError::InUse),
+        Err(TryLockError::Error(err)) => Err(StorageError::Io("lock", err.kind())),
+    }
+}
+
+pub(crate) fn anchor_canonical_path(
+    path: &Path,
+    expected: (u64, u64),
+) -> Result<PathBuf, StorageError> {
+    let canon = fs::canonicalize(path).map_err(|e| StorageError::Io("canonicalize", e.kind()))?;
+    let meta =
+        fs::symlink_metadata(&canon).map_err(|e| StorageError::Io("canonicalize", e.kind()))?;
+    if !meta.file_type().is_dir() || metadata_dev_ino(&meta) != expected {
+        return Err(StorageError::Io("canonicalize", ErrorKind::InvalidInput));
+    }
+    Ok(canon)
+}
+
+pub(crate) fn ensure_dir_empty(canon: &Path, keyring_name: &str) -> Result<(), StorageError> {
+    if fs::symlink_metadata(canon.join(keyring_name)).is_ok() {
+        return Err(StorageError::AlreadyExists);
+    }
+    if fs::read_dir(canon)
+        .map_err(|e| StorageError::Io("create_dir", e.kind()))?
+        .next()
+        .is_some()
+    {
+        return Err(StorageError::Io("create_dir", ErrorKind::DirectoryNotEmpty));
+    }
+    Ok(())
+}
+
+pub(crate) fn tighten_dir_mode(dir: &File) -> Result<(), StorageError> {
+    let meta = dir
+        .metadata()
+        .map_err(|e| StorageError::Io("chmod_dir", e.kind()))?;
+    if (meta.mode() & 0o077) != 0 {
+        fchmod_0700(dir).map_err(|e| StorageError::Io("chmod_dir", e.kind()))?;
+        let recheck = dir
+            .metadata()
+            .map_err(|e| StorageError::Io("chmod_dir", e.kind()))?;
+        if (recheck.mode() & 0o077) != 0 {
+            return Err(StorageError::Io("chmod_dir", ErrorKind::PermissionDenied));
+        }
+    }
+    Ok(())
+}

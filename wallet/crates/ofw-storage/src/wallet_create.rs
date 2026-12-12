@@ -203,8 +203,9 @@ fn prepare_empty_dir(
     let mut root = HardenedRoot::create_or_open(dir.to_path_buf())?;
     let (secs, day) = unix_to_clock(now_unix);
     let mut states = WalletStates::new(
-        dir.to_path_buf(),
+        root.path().to_path_buf(),
         root.dir_fd(),
+        root.dev_ino(),
         RekeyClock::at_rekey(secs, day),
     );
     let start_res = with_desktop_env(&mut root, &mut states, keychain, |env| {

@@ -136,15 +136,22 @@ fn start_existing_wallet(
     keychain: &mut dyn KeychainBackend,
 ) -> Result<(HardenedRoot, WalletStates, Keyring), StorageError> {
     let mut root = HardenedRoot::open_existing(dir.to_path_buf())?;
-    let mut states =
-        WalletStates::new(dir.to_path_buf(), root.dir_fd(), RekeyClock::at_rekey(0, 0));
+    let mut states = WalletStates::new(
+        root.path().to_path_buf(),
+        root.dir_fd(),
+        root.dev_ino(),
+        RekeyClock::at_rekey(0, 0),
+    );
     let start_res = with_desktop_env(&mut root, &mut states, keychain, |env| {
         start(env, Platform::Desktop)
     })
     .map_err(StorageError::KeyslotStart)?;
     match start_res {
         Start::Empty => Err(StorageError::NotFound),
-        Start::Keyring(keyring) => Ok((root, states, keyring)),
+        Start::Keyring(keyring) => {
+            root.apply_time_machine_exclusion();
+            Ok((root, states, keyring))
+        }
     }
 }
 

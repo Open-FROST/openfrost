@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::fs::{self, File, TryLockError};
+use std::fs::{self, File};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,12 +10,14 @@ use std::sync::Arc;
 use ofw_keyslot::{IoError, Root, MAX_KEYRING_LEN, STATE_DIR_PREFIX};
 
 use crate::fs_atomic::{
-    clear_dir_entries, read_capped, remove_entry_no_follow, write_temp_and_sync,
+    erase_wallet_dir_entries, read_capped, remove_entry_no_follow, write_temp_and_sync,
 };
-use crate::fs_unix::{
-    check_regular_single_link, create_dir_0700, exclude_from_time_machine_fd, metadata_dev_ino,
-    open_dir_hardened, open_file_read_hardened,
+use crate::fs_open::{
+    anchor_canonical_path, check_regular_single_link, create_dir_0700, ensure_dir_empty,
+    lock_dir_exclusive, metadata_dev_ino, open_dir_for_create, open_dir_hardened,
+    open_file_read_hardened, sync_parent_dir, tighten_dir_mode, validate_no_follow_path,
 };
+use crate::fs_unix::exclude_from_time_machine_fd;
 use crate::{BackupWarning, StorageError};
 
 const KEYRING_FILE: &str = "keyring";
@@ -40,7 +42,7 @@ impl std::fmt::Debug for HardenedRoot {
 }
 
 impl HardenedRoot {
-    /// Opens an existing owned wallet directory, takes its exclusive `flock` and applies xattr.
+    /// Opens an existing `0700` owned directory and takes its exclusive `flock` without side effects.
     pub fn open_existing(path: PathBuf) -> Result<Self, StorageError> {
         let (dir, dev_ino) = open_dir_hardened(&path).map_err(|err| {
             if err.kind() == ErrorKind::NotFound {
@@ -49,53 +51,79 @@ impl HardenedRoot {
                 StorageError::Io("open_dir", err.kind())
             }
         })?;
-        match dir.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => return Err(StorageError::InUse),
-            Err(TryLockError::Error(err)) => return Err(StorageError::Io("lock", err.kind())),
-        }
-        let backup_warning = exclude_from_time_machine_fd(&dir)
-            .err()
-            .map(|err| BackupWarning::TimeMachineExclusionFailed(err.kind()));
+        lock_dir_exclusive(&dir)?;
+        let canon = anchor_canonical_path(&path, dev_ino)?;
         Ok(Self {
-            path,
+            path: canon,
             dir_fd: Arc::new(dir),
             dev_ino,
             session: 0,
-            backup_warning,
+            backup_warning: None,
         })
     }
 
-    /// Creates `path` with mode `0o700` when absent, then opens and exclusively locks the root.
-    pub fn create_or_open(path: PathBuf) -> Result<Self, StorageError> {
-        if let Err(err) = fs::symlink_metadata(&path) {
-            if err.kind() == ErrorKind::NotFound {
-                match create_dir_0700(&path) {
-                    Ok(()) => {}
-                    Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-                    Err(e) => return Err(StorageError::Io("create_dir", e.kind())),
-                }
-            } else {
-                return Err(StorageError::Io("stat_dir", err.kind()));
+    /// Creates a new `0700` directory or locks an existing empty owned directory, tightening `0700`.
+    pub(crate) fn create_empty(path: PathBuf) -> Result<(Self, bool), StorageError> {
+        validate_no_follow_path(&path).map_err(|e| StorageError::Io("create_dir", e.kind()))?;
+        let created = match fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                create_dir_0700(&path).map_err(|e| StorageError::Io("create_dir", e.kind()))?;
+                sync_parent_dir(&path).map_err(|e| StorageError::Io("sync_parent", e.kind()))?;
+                true
             }
-        }
-        Self::open_existing(path)
+            Err(e) => return Err(StorageError::Io("stat_dir", e.kind())),
+            Ok(_) => false,
+        };
+        let (dir, dev_ino) =
+            open_dir_for_create(&path).map_err(|e| StorageError::Io("open_dir", e.kind()))?;
+        lock_dir_exclusive(&dir)?;
+        let canon = anchor_canonical_path(&path, dev_ino)?;
+        ensure_dir_empty(&canon, KEYRING_FILE)?;
+        tighten_dir_mode(&dir)?;
+        Ok((
+            Self {
+                path: canon,
+                dir_fd: Arc::new(dir),
+                dev_ino,
+                session: 0,
+                backup_warning: None,
+            },
+            created,
+        ))
     }
 
-    /// Returns the root directory path.
+    /// Creates or opens an empty `0700` wallet directory, takes `flock` and applies backup xattr.
+    pub fn create_or_open(path: PathBuf) -> Result<Self, StorageError> {
+        let (mut root, _) = Self::create_empty(path)?;
+        root.apply_time_machine_exclusion();
+        Ok(root)
+    }
+
+    /// Applies macOS's Time Machine exclusion xattr on the locked directory descriptor.
+    pub(crate) fn apply_time_machine_exclusion(&mut self) {
+        self.backup_warning = exclude_from_time_machine_fd(&self.dir_fd)
+            .err()
+            .map(|err| BackupWarning::TimeMachineExclusionFailed(err.kind()));
+    }
+
+    /// Returns the anchored canonical root directory path.
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// Returns any non-fatal backup exclusion warning observed while opening the directory.
+    /// Returns any non-fatal backup exclusion warning observed while opening or creating the root.
     pub fn backup_warning(&self) -> Option<BackupWarning> {
         self.backup_warning
     }
 
-    /// Verifies that `self.path` still resolves to the locked directory's `(dev, ino)`.
-    fn verify_root_identity(&self, op: &'static str) -> Result<(), IoError> {
-        let meta = fs::symlink_metadata(&self.path).map_err(|e| map_io(op, e))?;
-        if !meta.file_type().is_dir() || metadata_dev_ino(&meta) != self.dev_ino {
+    /// Verifies that `self.path` and `self.dir_fd` both match the locked root's `(dev, ino)`.
+    pub(crate) fn verify_root_identity(&self, op: &'static str) -> Result<(), IoError> {
+        let pmeta = fs::symlink_metadata(&self.path).map_err(|e| map_io(op, e))?;
+        let fmeta = self.dir_fd.metadata().map_err(|e| map_io(op, e))?;
+        if !pmeta.file_type().is_dir()
+            || metadata_dev_ino(&pmeta) != self.dev_ino
+            || metadata_dev_ino(&fmeta) != self.dev_ino
+        {
             return Err(IoError::new(op, ErrorKind::InvalidInput));
         }
         Ok(())
@@ -107,28 +135,30 @@ impl HardenedRoot {
     }
 
     /// Returns the verified `(dev, ino)` identity of the locked root directory.
-    #[cfg(test)]
     pub(crate) fn dev_ino(&self) -> (u64, u64) {
         self.dev_ino
     }
 
-    /// Zero-wipes and erases every child entry and the locked root directory after `(dev, ino)` check.
-    pub(crate) fn erase_locked_dir(self) -> Result<(), StorageError> {
+    /// Erases only allowlisted wallet entries (`keyring`, `keyring.tmp`, `state-*/{state,state.tmp}`).
+    pub(crate) fn erase_wallet_entries_only(&mut self) -> Result<(), StorageError> {
         self.verify_root_identity("erase_wallet")
             .map_err(|e| StorageError::Io("erase_wallet", e.kind()))?;
-        clear_dir_entries(&self.path, 0).map_err(|e| StorageError::Io("erase_wallet", e.kind()))?;
-        self.dir_fd
-            .sync_all()
-            .map_err(|e| StorageError::Io("erase_wallet", e.kind()))?;
+        erase_wallet_dir_entries(&self.path, &self.dir_fd)
+            .map_err(|e| StorageError::Io("erase_wallet", e.kind()))
+    }
+
+    /// Erases allowlisted wallet entries, removes the now-empty root dir and syncs its parent dir.
+    pub(crate) fn erase_locked_dir(mut self) -> Result<(), StorageError> {
+        self.erase_wallet_entries_only()?;
         self.verify_root_identity("erase_wallet")
             .map_err(|e| StorageError::Io("erase_wallet", e.kind()))?;
-        fs::remove_dir(&self.path).map_err(|e| StorageError::Io("erase_wallet", e.kind()))
+        fs::remove_dir(&self.path).map_err(|e| StorageError::Io("erase_wallet", e.kind()))?;
+        sync_parent_dir(&self.path).map_err(|e| StorageError::Io("sync_parent", e.kind()))
     }
 }
 
 impl Drop for HardenedRoot {
     fn drop(&mut self) {
-        // Explicit unlock ensures no inherited FD keeps the directory locked across a fork/exec.
         let _ = self.dir_fd.unlock();
     }
 }
@@ -146,11 +176,13 @@ fn is_safe_state_name(name: &str) -> bool {
 
 impl Root for HardenedRoot {
     fn read_keyring(&mut self) -> Result<Option<Vec<u8>>, IoError> {
-        let path = self.path.join(KEYRING_FILE);
-        read_capped(&path, MAX_KEYRING_LEN + 1).map_err(|kind| IoError::new("read_keyring", kind))
+        self.verify_root_identity("read_keyring")?;
+        read_capped(&self.path.join(KEYRING_FILE), MAX_KEYRING_LEN + 1)
+            .map_err(|kind| IoError::new("read_keyring", kind))
     }
 
     fn write_temp(&mut self, bytes: &[u8]) -> Result<(), IoError> {
+        self.verify_root_identity("write_temp")?;
         let temp = self.path.join(KEYRING_TEMP_FILE);
         remove_entry_no_follow(&temp).map_err(|e| map_io("write_temp", e))?;
         write_temp_and_sync(&temp, bytes).map_err(|e| {
@@ -162,8 +194,10 @@ impl Root for HardenedRoot {
 
     fn replace_keyring(&mut self) -> Result<(), IoError> {
         self.verify_root_identity("replace_keyring")?;
-        let target = self.path.join(KEYRING_FILE);
-        let temp = self.path.join(KEYRING_TEMP_FILE);
+        let (target, temp) = (
+            self.path.join(KEYRING_FILE),
+            self.path.join(KEYRING_TEMP_FILE),
+        );
         check_regular_single_link(&target).map_err(|e| map_io("replace_keyring", e))?;
         if check_regular_single_link(&temp)
             .map_err(|e| map_io("replace_keyring", e))?
@@ -175,21 +209,25 @@ impl Root for HardenedRoot {
     }
 
     fn sync_root(&mut self) -> Result<(), IoError> {
+        self.verify_root_identity("sync_root")?;
         self.dir_fd.sync_all().map_err(|e| map_io("sync_root", e))
     }
 
     fn sync_keyring(&mut self) -> Result<(), IoError> {
-        let path = self.path.join(KEYRING_FILE);
-        let file = open_file_read_hardened(&path).map_err(|e| map_io("sync_keyring", e))?;
+        self.verify_root_identity("sync_keyring")?;
+        let file = open_file_read_hardened(&self.path.join(KEYRING_FILE))
+            .map_err(|e| map_io("sync_keyring", e))?;
         file.sync_all().map_err(|e| map_io("sync_keyring", e))
     }
 
     fn delete_temp(&mut self) -> Result<(), IoError> {
+        self.verify_root_identity("delete_temp")?;
         remove_entry_no_follow(&self.path.join(KEYRING_TEMP_FILE))
             .map_err(|e| map_io("delete_temp", e))
     }
 
     fn states(&mut self) -> Result<Vec<String>, IoError> {
+        self.verify_root_identity("states")?;
         let mut names = Vec::new();
         for entry in fs::read_dir(&self.path).map_err(|e| map_io("states", e))? {
             let entry = entry.map_err(|e| map_io("states", e))?;

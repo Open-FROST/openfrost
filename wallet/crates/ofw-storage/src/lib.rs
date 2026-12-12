@@ -22,6 +22,7 @@ mod entropy;
 mod error;
 mod floor;
 mod fs_atomic;
+mod fs_open;
 mod fs_unix;
 mod keychain;
 #[cfg(target_os = "macos")]
@@ -41,6 +42,8 @@ mod tests_canary;
 mod tests_codec;
 #[cfg(all(test, unix))]
 mod tests_fs;
+#[cfg(all(test, unix))]
+mod tests_fs_hardening;
 #[cfg(all(test, unix))]
 mod tests_lifecycle;
 #[cfg(all(test, unix))]

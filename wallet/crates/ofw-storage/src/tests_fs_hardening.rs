@@ -1,0 +1,166 @@
+//! Regression tests for path-component validation, mode enforcement, xattr isolation and erasure.
+
+#![forbid(unsafe_code)]
+
+use std::fs;
+use std::io::ErrorKind;
+use std::os::unix::fs::{symlink, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use ofw_keyslot::Root;
+
+use crate::fs_atomic::erase_dir_verified;
+use crate::root::HardenedRoot;
+use crate::StorageError;
+
+static NEXT_HID: AtomicU64 = AtomicU64::new(0);
+
+struct WorkDir(PathBuf);
+
+impl WorkDir {
+    fn new(label: &str) -> Self {
+        let id = NEXT_HID.fetch_add(1, Ordering::Relaxed);
+        let p = std::env::temp_dir().join(format!("ofw-st-fh-{label}-{}-{id}", std::process::id()));
+        fs::create_dir_all(&p).unwrap();
+        Self(p)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn trailing_slash_and_dot_components_never_bypass_no_follow() {
+    let tmp = WorkDir::new("slash");
+    let real = tmp.path().join("real");
+    let root = HardenedRoot::create_or_open(real.clone()).unwrap();
+    drop(root);
+    let link = tmp.path().join("link");
+    symlink(&real, &link).unwrap();
+
+    for bad in [
+        format!("{}/", link.display()),
+        format!("{}/.", link.display()),
+        format!("{}/..", link.display()),
+        format!("{}/", real.display()),
+    ] {
+        let err = HardenedRoot::open_existing(PathBuf::from(&bad)).unwrap_err();
+        assert_eq!(err, StorageError::Io("open_dir", ErrorKind::InvalidInput));
+    }
+}
+
+#[test]
+fn permissive_modes_rejected_on_open_and_tightened_on_empty_create() {
+    let tmp = WorkDir::new("perms");
+    let wide = tmp.path().join("wide");
+    fs::create_dir(&wide).unwrap();
+    fs::set_permissions(&wide, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        HardenedRoot::open_existing(wide.clone()).unwrap_err(),
+        StorageError::Io("open_dir", ErrorKind::PermissionDenied)
+    );
+
+    let mut root = HardenedRoot::create_or_open(wide.clone()).unwrap();
+    let mode = fs::symlink_metadata(&wide).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+
+    let kr = wide.join("keyring");
+    fs::write(&kr, b"too-wide").unwrap();
+    fs::set_permissions(&kr, fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(
+        root.read_keyring().unwrap_err().kind(),
+        ErrorKind::PermissionDenied
+    );
+}
+
+#[test]
+fn create_or_open_refuses_non_empty_directory_without_touching_files() {
+    let tmp = WorkDir::new("nonempty");
+    let dir = tmp.path().join("docs");
+    fs::create_dir(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let note = dir.join("important.txt");
+    fs::write(&note, b"keep-me").unwrap();
+
+    let err = HardenedRoot::create_or_open(dir).unwrap_err();
+    assert_eq!(
+        err,
+        StorageError::Io("create_dir", ErrorKind::DirectoryNotEmpty)
+    );
+    assert_eq!(fs::read(&note).unwrap(), b"keep-me");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn open_existing_does_not_mutate_time_machine_xattr() {
+    let tmp = WorkDir::new("noxattr");
+    let dir = tmp.path().join("plain");
+    fs::create_dir(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let root = HardenedRoot::open_existing(dir).unwrap();
+    assert!(crate::fs_unix::read_time_machine_xattr(&root.dir_fd()).is_err());
+}
+
+#[test]
+fn erase_locked_dir_leaves_unrelated_files_and_propagates_wipe_errors() {
+    let tmp = WorkDir::new("allowlist");
+    let dir = tmp.path().join("wallet");
+    let mut root = HardenedRoot::create_or_open(dir.clone()).unwrap();
+    root.write_temp(b"kr-bytes").unwrap();
+    root.replace_keyring().unwrap();
+    let user_file = dir.join("user-note.txt");
+    fs::write(&user_file, b"do-not-delete").unwrap();
+
+    let err = root.erase_locked_dir().unwrap_err();
+    assert_eq!(
+        err,
+        StorageError::Io("erase_wallet", ErrorKind::DirectoryNotEmpty)
+    );
+    assert!(!dir.join("keyring").exists());
+    assert_eq!(fs::read(&user_file).unwrap(), b"do-not-delete");
+
+    let sub = tmp.path().join("ro-sub");
+    fs::create_dir(&sub).unwrap();
+    fs::set_permissions(&sub, fs::Permissions::from_mode(0o700)).unwrap();
+    let ro = sub.join("state");
+    fs::write(&ro, b"read-only-secret").unwrap();
+    fs::set_permissions(&ro, fs::Permissions::from_mode(0o400)).unwrap();
+    let err = erase_dir_verified(&sub, None, 0).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::PermissionDenied);
+    assert!(ro.exists());
+    fs::set_permissions(&ro, fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+#[test]
+fn wallet_states_rejects_symlink_state_dir_and_adopt_cleans_leftover_tmp() {
+    let tmp = WorkDir::new("states");
+    let wdir = tmp.path().join("wallet");
+    let mut kc = crate::MemoryKeychain::new();
+    let w =
+        crate::create_wallet(&wdir, crate::CreateAuth::Keychain, &mut kc, 1_750_000_000).unwrap();
+    drop(w);
+
+    let sdir = wdir.join("state-0000000000000001");
+    let stale_tmp = sdir.join("state.tmp");
+    fs::write(&stale_tmp, b"partial").unwrap();
+    let reopened =
+        crate::open_with_keychain(&wdir, &mut kc, ofw_keyslot::MissingFloor::Refuse).unwrap();
+    assert!(!stale_tmp.exists());
+    drop(reopened);
+
+    let outside = tmp.path().join("outside-state");
+    fs::rename(&sdir, &outside).unwrap();
+    symlink(&outside, &sdir).unwrap();
+    assert!(matches!(
+        crate::open_with_keychain(&wdir, &mut kc, ofw_keyslot::MissingFloor::Refuse),
+        Err(StorageError::Io("adopt_state", _))
+    ));
+}

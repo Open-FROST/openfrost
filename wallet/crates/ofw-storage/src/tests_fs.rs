@@ -167,7 +167,9 @@ fn erase_dir_verified_checks_dev_ino_and_protects_hard_links() {
     let tmp = TempDir::new("erase");
     let sub = tmp.path().join("state-0000000000000001");
     fs::create_dir(&sub).unwrap();
+    fs::set_permissions(&sub, fs::Permissions::from_mode(0o700)).unwrap();
     fs::write(sub.join("state"), b"secret-bytes").unwrap();
+    fs::set_permissions(sub.join("state"), fs::Permissions::from_mode(0o600)).unwrap();
     let outside = tmp.path().join("kept");
     fs::write(&outside, b"shared-content").unwrap();
     fs::hard_link(&outside, sub.join("linked")).unwrap();

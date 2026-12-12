@@ -1,11 +1,15 @@
-//! Hardened Unix filesystem primitives (`0700`/`0600`, `O_NOFOLLOW | O_NONBLOCK`, ownership, xattr).
+//! Minimal Unix libc FFI shims (`geteuid`, `fchmod`, `openat`, `unlinkat`, macOS `fsetxattr`).
 
-use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
+use std::ffi::CString;
+use std::fs::File;
 use std::io::{self, ErrorKind};
-use std::path::Path;
 
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::fd::{AsRawFd, FromRawFd};
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
+
+use crate::fs_open::{ensure_owned_dir, ensure_owned_single_file, metadata_dev_ino};
 
 /// Returns the calling process's effective Unix user ID.
 #[cfg(unix)]
@@ -14,133 +18,96 @@ pub(crate) fn current_uid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
-/// Returns `(st_dev, st_ino)` for `meta`.
+/// Tightens an owned open directory descriptor to mode `0o700`.
 #[cfg(unix)]
-pub(crate) fn metadata_dev_ino(meta: &Metadata) -> (u64, u64) {
-    (meta.dev(), meta.ino())
+pub(crate) fn fchmod_0700(dir: &File) -> io::Result<()> {
+    // SAFETY: `dir.as_raw_fd()` is a live open directory descriptor owned by `dir`.
+    let rc = unsafe { libc::fchmod(dir.as_raw_fd(), 0o700) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
-/// Creates a new directory with mode `0o700`.
 #[cfg(unix)]
-pub(crate) fn create_dir_0700(path: &Path) -> io::Result<()> {
-    DirBuilder::new().mode(0o700).create(path)
-}
-
-fn ensure_owned_dir(meta: &Metadata) -> io::Result<(u64, u64)> {
-    #[cfg(unix)]
-    {
-        if !meta.file_type().is_dir() {
-            return Err(io::Error::from(ErrorKind::InvalidInput));
-        }
-        if meta.uid() != current_uid() {
-            return Err(io::Error::from(ErrorKind::PermissionDenied));
-        }
-        Ok(metadata_dev_ino(meta))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = meta;
-        Err(io::Error::from(ErrorKind::Unsupported))
-    }
-}
-
-fn ensure_owned_single_file(meta: &Metadata) -> io::Result<(u64, u64)> {
-    #[cfg(unix)]
-    {
-        if !meta.file_type().is_file() || meta.nlink() != 1 {
-            return Err(io::Error::from(ErrorKind::InvalidInput));
-        }
-        if meta.uid() != current_uid() {
-            return Err(io::Error::from(ErrorKind::PermissionDenied));
-        }
-        Ok(metadata_dev_ino(meta))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = meta;
-        Err(io::Error::from(ErrorKind::Unsupported))
-    }
-}
-
-/// Opens an existing directory with `O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK`, checking owner and `(dev, ino)`.
-#[cfg(unix)]
-pub(crate) fn open_dir_hardened(path: &Path) -> io::Result<(File, (u64, u64))> {
-    let lmeta = fs::symlink_metadata(path)?;
-    let expected = ensure_owned_dir(&lmeta)?;
-    let flags = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(flags)
-        .open(path)?;
-    let actual = ensure_owned_dir(&file.metadata()?)?;
-    if actual != expected {
+fn c_component(name: &str) -> io::Result<CString> {
+    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
         return Err(io::Error::from(ErrorKind::InvalidInput));
     }
-    Ok((file, actual))
+    CString::new(name).map_err(|_| io::Error::from(ErrorKind::InvalidInput))
 }
 
-/// Verifies that `path`, if present, is a regular single-link file owned by the current UID.
 #[cfg(unix)]
-pub(crate) fn check_regular_single_link(path: &Path) -> io::Result<Option<(u64, u64)>> {
-    let meta = match fs::symlink_metadata(path) {
-        Ok(meta) => meta,
-        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(err) => return Err(err),
+fn openat_file(dir_fd: &File, name: &CString, flags: libc::c_int) -> io::Result<File> {
+    // SAFETY: `dir_fd` is a valid open directory FD and `name` is a NUL-terminated component.
+    let fd = unsafe { libc::openat(dir_fd.as_raw_fd(), name.as_ptr(), flags) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `openat` returned a fresh owned descriptor `fd >= 0`.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+/// Opens an owned child directory relative to `dir_fd` with `O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK`.
+#[cfg(unix)]
+pub(crate) fn open_dir_at(dir_fd: &File, name: &str) -> io::Result<File> {
+    let cname = c_component(name)?;
+    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
+    let file = openat_file(dir_fd, &cname, flags)?;
+    ensure_owned_dir(&file.metadata()?, false)?;
+    Ok(file)
+}
+
+/// Opens an owned single-link child file under `dir_fd` for zero-wiping, returning `Ok(None)` when
+/// absent, symlinked, hard-linked or non-regular so shared targets are never modified.
+#[cfg(unix)]
+pub(crate) fn open_file_write_at(dir_fd: &File, name: &str) -> io::Result<Option<(File, u64)>> {
+    let cname = c_component(name)?;
+    let rd_flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
+    let rd = match openat_file(dir_fd, &cname, rd_flags) {
+        Ok(file) => file,
+        Err(e) if e.kind() == ErrorKind::NotFound || e.raw_os_error() == Some(libc::ELOOP) => {
+            return Ok(None);
+        }
+        Err(e) => return Err(e),
     };
-    ensure_owned_single_file(&meta).map(Some)
-}
-
-/// Opens an existing regular single-link file for reading with `O_NOFOLLOW | O_NONBLOCK`.
-#[cfg(unix)]
-pub(crate) fn open_file_read_hardened(path: &Path) -> io::Result<File> {
-    let expected = ensure_owned_single_file(&fs::symlink_metadata(path)?)?;
-    let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(flags)
-        .open(path)?;
-    let actual = ensure_owned_single_file(&file.metadata()?)?;
-    if actual != expected {
+    let meta = rd.metadata()?;
+    if !meta.file_type().is_file() || meta.nlink() != 1 {
+        return Ok(None);
+    }
+    if meta.uid() != current_uid() {
+        return Err(io::Error::from(ErrorKind::PermissionDenied));
+    }
+    let wr_flags = libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
+    let wr = openat_file(dir_fd, &cname, wr_flags)?;
+    let wmeta = wr.metadata()?;
+    if ensure_owned_single_file(&wmeta, false)? != metadata_dev_ino(&meta) {
         return Err(io::Error::from(ErrorKind::InvalidInput));
     }
-    Ok(file)
+    Ok(Some((wr, wmeta.len())))
 }
 
-/// Creates a brand-new mode `0o600` regular file with `create_new(true)` and `O_NOFOLLOW | O_NONBLOCK`.
+/// Unlinks a file or empty directory directly under `dir_fd`, treating `ENOENT` as already gone.
 #[cfg(unix)]
-pub(crate) fn create_file_0600_new(path: &Path) -> io::Result<File> {
-    let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .custom_flags(flags)
-        .open(path)?;
-    ensure_owned_single_file(&file.metadata()?)?;
-    Ok(file)
-}
-
-/// Opens an existing regular single-link file for in-place zero-wiping with `O_NOFOLLOW | O_NONBLOCK`.
-#[cfg(unix)]
-pub(crate) fn open_file_write_hardened(path: &Path) -> io::Result<(File, u64)> {
-    let expected = ensure_owned_single_file(&fs::symlink_metadata(path)?)?;
-    let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
-    let file = OpenOptions::new()
-        .write(true)
-        .custom_flags(flags)
-        .open(path)?;
-    let fmeta = file.metadata()?;
-    let actual = ensure_owned_single_file(&fmeta)?;
-    if actual != expected {
-        return Err(io::Error::from(ErrorKind::InvalidInput));
+pub(crate) fn unlink_at(dir_fd: &File, name: &str, remove_dir: bool) -> io::Result<()> {
+    let cname = c_component(name)?;
+    let flags = if remove_dir { libc::AT_REMOVEDIR } else { 0 };
+    // SAFETY: `dir_fd` is a valid open directory FD and `cname` is a NUL-terminated component.
+    if unsafe { libc::unlinkat(dir_fd.as_raw_fd(), cname.as_ptr(), flags) } == 0 {
+        return Ok(());
     }
-    Ok((file, fmeta.len()))
+    let err = io::Error::last_os_error();
+    if err.kind() == ErrorKind::NotFound {
+        Ok(())
+    } else {
+        Err(err)
+    }
 }
 
 /// Sets macOS's sticky Time Machine backup exclusion extended attribute on an open directory FD.
 #[cfg(target_os = "macos")]
 pub(crate) fn exclude_from_time_machine_fd(dir: &File) -> io::Result<()> {
-    use std::os::fd::AsRawFd;
     const NAME: &std::ffi::CStr = c"com.apple.metadata:com_apple_backup_excludeItem";
     const VALUE: &[u8] = b"bplist00_\x10\x11com.apple.backupd\x08\
         \0\0\0\0\0\0\x01\x01\0\0\0\0\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x1c";
@@ -172,7 +139,6 @@ pub(crate) fn exclude_from_time_machine_fd(_dir: &File) -> io::Result<()> {
 /// Reads the Time Machine exclusion extended attribute from an open directory FD in macOS tests.
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) fn read_time_machine_xattr(dir: &File) -> io::Result<Vec<u8>> {
-    use std::os::fd::AsRawFd;
     const NAME: &std::ffi::CStr = c"com.apple.metadata:com_apple_backup_excludeItem";
     let mut buf = vec![0u8; 256];
     // SAFETY: `dir.as_raw_fd()` is an open descriptor, `NAME` is NUL-terminated and `buf` holds
