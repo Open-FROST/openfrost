@@ -1,7 +1,6 @@
 //! This module provides [`Table`], a virtualized, sortable and keyboard-driven data table widget.
 //!
-//! Keyboard commands sort columns and resize them in fixed steps. The numeric width dialog waits
-//! for Task 6, which adds dialogs to the toolkit.
+//! Keyboard commands sort columns, resize them in fixed steps and request the numeric width dialog.
 
 mod a11y;
 mod a11y_actions;
@@ -15,6 +14,7 @@ mod scroll;
 mod selection;
 mod selection_range;
 mod selection_scan;
+mod width;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -29,6 +29,7 @@ pub use self::model::{
 };
 use self::scroll::ScrollPos;
 use self::selection::SelectionState;
+pub use self::width::SET_COLUMN_WIDTH_ACTION;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId, SortDirection};
 use crate::event::{Event, Handled};
 use crate::geometry::{non_neg, Point, Size};
@@ -37,13 +38,13 @@ use crate::theme::{TextStyle, DEFAULT_TARGET_SIZE, MIN_TARGET_SIZE};
 use crate::widget::{EventCx, LayoutCx, Widget};
 
 const DEFAULT_TABLE_NAME: &str = "Table";
-const EMPTY_TABLE_STATUS: &str = "No rows";
 const HEADER_VERTICAL_PAD: f32 = 14.0;
 const ROW_VERTICAL_PAD: f32 = 12.0;
 pub(super) const MAX_A11Y_NAME_CHARS: usize = 160;
 
 type ActivateFn = Box<dyn FnMut(usize)>;
 type ContextMenuFn = Box<dyn FnMut(usize, Point)>;
+type HeaderWidthFn = Box<dyn FnMut(usize, f32)>;
 
 /// `Table` renders a sticky header row above virtualized, selectable data rows.
 pub struct Table {
@@ -69,6 +70,7 @@ pub struct Table {
     window_origin: Cell<Point>,
     on_activate: Option<ActivateFn>,
     on_context_menu: Option<ContextMenuFn>,
+    on_header_width_request: Option<HeaderWidthFn>,
 }
 
 impl Table {
@@ -99,6 +101,7 @@ impl Table {
             window_origin: Cell::new(Point::ZERO),
             on_activate: None,
             on_context_menu: None,
+            on_header_width_request: None,
         }
     }
 
@@ -142,71 +145,6 @@ impl Table {
     pub fn on_context_menu(mut self, callback: impl FnMut(usize, Point) + 'static) -> Table {
         self.on_context_menu = Some(Box::new(callback));
         self
-    }
-
-    /// `column_widths` returns the current width of every column in logical points.
-    pub fn column_widths(&self) -> Vec<f32> {
-        self.columns.iter().map(|col| col.width).collect()
-    }
-
-    /// `header_height` returns the laid-out height of the sticky header row in logical points.
-    pub fn header_height(&self) -> f32 {
-        self.header_height
-    }
-
-    /// `row_height` returns the laid-out height of one body row in logical points.
-    pub fn row_height(&self) -> f32 {
-        self.row_height
-    }
-
-    /// `sort_state` returns the active sorted column index and sort direction, if any.
-    pub fn sort_state(&self) -> Option<(usize, SortDirection)> {
-        self.sort
-    }
-
-    /// `scroll_offset` returns the vertical scroll offset in logical points.
-    pub fn scroll_offset(&self) -> f64 {
-        self.scroll.offset_f64(self.row_height)
-    }
-
-    /// `model` returns a shared reference to the underlying [`TableModel`].
-    pub fn model(&self) -> &dyn TableModel {
-        self.model.as_ref()
-    }
-
-    /// `model_mut` returns a mutable reference to the underlying [`TableModel`].
-    pub fn model_mut(&mut self) -> &mut dyn TableModel {
-        self.model.as_mut()
-    }
-
-    pub(super) fn body_height(&self) -> f32 {
-        (self.size.h - self.header_height).max(0.0)
-    }
-
-    pub(super) fn body_visible(&self) -> bool {
-        !self.size.is_empty() && self.body_height() > 0.0
-    }
-
-    /// `headers_visible` reports whether the header strip shows. A table of zero size paints no
-    /// header, so its headers take no action.
-    pub(super) fn headers_visible(&self) -> bool {
-        !self.size.is_empty() && self.header_height.min(self.size.h) > 0.0
-    }
-
-    /// `rows_actionable` reports whether row commands may run. A status message or a hidden body
-    /// leaves no row to act on, even before the next publish removes the rows.
-    pub(super) fn rows_actionable(&self) -> bool {
-        self.active_status().is_none() && self.body_visible()
-    }
-
-    pub(super) fn active_status(&self) -> Option<&str> {
-        if let Some(status) = self.status.as_deref() {
-            Some(status)
-        } else if self.model.rows() == 0 {
-            Some(EMPTY_TABLE_STATUS)
-        } else {
-            None
-        }
     }
 }
 

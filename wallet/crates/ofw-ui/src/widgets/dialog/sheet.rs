@@ -1,0 +1,212 @@
+//! This module implements the internal modal sheet child widget of [`super::Dialog`].
+
+use super::scroll::first_focus_stop;
+use super::DialogKind;
+use crate::access::{A11yAction, A11yBuilder, A11yEvent, A11yResult, A11yValue, NodeId};
+use crate::event::{AppEffect, Event, Handled};
+use crate::flex_axis::event_point;
+use crate::geometry::{Point, Rect, Size};
+use crate::render::PaintCx;
+use crate::theme::Theme;
+use crate::widget::{EventCx, LayoutCx, Widget};
+
+pub(super) type CancelHandler = Box<dyn FnMut(&mut EventCx)>;
+
+pub(super) struct DialogSheet {
+    pub(super) id: NodeId,
+    pub(super) heading_id: NodeId,
+    pub(super) kind: DialogKind,
+    pub(super) title: String,
+    pub(super) description: String,
+    pub(super) focus_heading_first: bool,
+    pub(super) open: bool,
+    pub(super) opener: Option<NodeId>,
+    pub(super) laid_out: bool,
+    pub(super) content: Box<dyn Widget>,
+    pub(super) size: Size,
+    pub(super) card_rect: Rect,
+    pub(super) heading_rect: Rect,
+    pub(super) desc_rect: Rect,
+    pub(super) viewport_rect: Rect,
+    pub(super) content_size: Size,
+    pub(super) scroll_y: f32,
+    pub(super) title_lines: Vec<String>,
+    pub(super) desc_lines: Vec<String>,
+    pub(super) last_theme: Theme,
+    pub(super) on_cancel: Option<CancelHandler>,
+    pub(super) pending_effects: Vec<AppEffect>,
+    pub(super) pending_a11y: Vec<A11yEvent>,
+    pub(super) pending_focus: Option<Option<NodeId>>,
+}
+
+impl DialogSheet {
+    pub(super) fn new(content: Box<dyn Widget>) -> DialogSheet {
+        DialogSheet {
+            id: NodeId::next(),
+            heading_id: NodeId::next(),
+            kind: DialogKind::Standard,
+            title: "Dialog".to_string(),
+            description: String::new(),
+            focus_heading_first: false,
+            open: false,
+            opener: None,
+            laid_out: false,
+            content,
+            size: Size::ZERO,
+            card_rect: Rect::ZERO,
+            heading_rect: Rect::ZERO,
+            desc_rect: Rect::ZERO,
+            viewport_rect: Rect::ZERO,
+            content_size: Size::ZERO,
+            scroll_y: 0.0,
+            title_lines: Vec::new(),
+            desc_lines: Vec::new(),
+            last_theme: Theme::light(),
+            on_cancel: None,
+            pending_effects: Vec::new(),
+            pending_a11y: Vec::new(),
+            pending_focus: None,
+        }
+    }
+
+    pub(super) fn open_from(&mut self, opener: Option<NodeId>) -> NodeId {
+        self.open = true;
+        self.opener = opener;
+        self.scroll_y = 0.0;
+        let target = self.initial_focus_target();
+        if self.laid_out {
+            self.pending_focus = Some(Some(target));
+        }
+        target
+    }
+
+    pub(super) fn close(&mut self) -> Option<NodeId> {
+        self.open = false;
+        self.scroll_y = 0.0;
+        let opener = self.opener.take();
+        if self.laid_out {
+            self.pending_focus = Some(opener);
+        }
+        opener
+    }
+
+    pub(super) fn scroll_offset(&self) -> f32 {
+        self.scroll_y
+    }
+
+    pub(super) fn max_scroll(&self) -> f32 {
+        (self.content_size.h - self.viewport_rect.h).max(0.0)
+    }
+
+    pub(super) fn content_origin(&self) -> Point {
+        Point::new(self.viewport_rect.x, self.viewport_rect.y - self.scroll_y)
+    }
+
+    pub(super) fn heading_is_focusable(&self) -> bool {
+        self.focus_heading_first || first_focus_stop(self.content.as_ref()).is_none()
+    }
+
+    fn initial_focus_target(&self) -> NodeId {
+        if self.focus_heading_first {
+            return self.heading_id;
+        }
+        first_focus_stop(self.content.as_ref()).unwrap_or(self.heading_id)
+    }
+}
+
+impl Widget for DialogSheet {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+
+    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        self.layout_sheet(cx, max)
+    }
+
+    fn paint(&self, cx: &mut PaintCx) {
+        self.paint_sheet(cx);
+    }
+
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        if !cx.runs_for(self) || !self.open {
+            return Handled::No;
+        }
+        match *ev {
+            Event::Key {
+                key,
+                mods,
+                down: true,
+            } => self.handle_key(cx, key, mods),
+            Event::Key { down: false, .. }
+            | Event::Text(_)
+            | Event::Paste(_)
+            | Event::MenuCommand(_) => Handled::Yes,
+            Event::Scroll { dy, at, .. } => self.handle_scroll(cx, ev, dy, at),
+            _ => {
+                if let Some(at) = event_point(ev) {
+                    let rect = Rect::from_origin_size(self.content_origin(), self.content_size);
+                    if self.viewport_rect.contains(at) {
+                        let _ = cx.dispatch_child(rect, self.content.as_mut(), ev);
+                    }
+                    return Handled::Yes;
+                }
+                Handled::No
+            }
+        }
+    }
+
+    fn focus_stops(&self) -> Vec<NodeId> {
+        if self.open && self.heading_is_focusable() {
+            vec![self.heading_id]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
+        self.build_sheet_a11y(builder)
+    }
+
+    fn perform_a11y(&mut self, id: NodeId, action: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        if !self.open {
+            return A11yResult::Unsupported;
+        }
+        if id == self.heading_id && action == A11yAction::Focus && self.heading_is_focusable() {
+            self.scroll_y = 0.0;
+            return A11yResult::Handled;
+        }
+        if id == self.id && action == A11yAction::Cancel {
+            self.cancel_from_a11y();
+            return A11yResult::Handled;
+        }
+        A11yResult::Unsupported
+    }
+
+    fn children(&self) -> Vec<&dyn Widget> {
+        if self.open {
+            vec![self.content.as_ref()]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        if self.open {
+            vec![self.content.as_mut()]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn take_effects(&mut self) -> Vec<AppEffect> {
+        std::mem::take(&mut self.pending_effects)
+    }
+
+    fn take_a11y_events(&mut self) -> Vec<A11yEvent> {
+        std::mem::take(&mut self.pending_a11y)
+    }
+
+    fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
+        self.pending_focus.take()
+    }
+}

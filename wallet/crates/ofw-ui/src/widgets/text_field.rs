@@ -140,6 +140,11 @@ impl TextField {
         self
     }
 
+    /// `set_invalid` updates whether this field's value is marked invalid.
+    pub fn set_invalid(&mut self, invalid: bool) {
+        self.invalid = invalid;
+    }
+
     /// `with_value` sets the initial text value, respecting any configured `max_chars`.
     pub fn with_value(mut self, value: impl Into<String>) -> TextField {
         self.set_value(value);

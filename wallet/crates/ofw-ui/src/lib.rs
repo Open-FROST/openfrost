@@ -80,8 +80,9 @@ pub use theme::{
 pub use widget::{EventCx, LayoutCx, Widget};
 pub use widgets::{
     checked_sum_sats, compute_fee, format_btc_sats, format_fee_rate_tenths, format_grouped_u64,
-    sats_a11y_value, standard_assurance_warning, Assurance, BackendStatus, Button, Header, Label,
-    LiveQueue, NetworkKind, RailItem, SecureTextField, SideRail, SignerInfo, SignerPresence,
+    sats_a11y_value, standard_assurance_warning, Assurance, BackendStatus, Button,
+    ColumnWidthDialog, Dialog, DialogKind, Header, Label, LiveQueue, Menu, MenuCommandOut,
+    MenuLayer, NetworkKind, RailItem, SecureTextField, SideRail, SignerInfo, SignerPresence,
     SignerStatusDot, SignerTile, SignerTileState, SignerTransport, StatusBar, TextField, TxDiagram,
     TxFee, TxInput, TxModel, TxOutput, WalletSpeech, WarningKind, MAX_A11Y_DETAIL_NODES,
     MAX_BTC_SATS, MAX_QUEUED_SPEECH, MAX_VISUAL_FLOW_NODES, SATS_PER_BTC,
