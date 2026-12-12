@@ -8,6 +8,7 @@ pub mod live_queue;
 pub mod sats;
 pub mod secure_field;
 pub mod side_rail;
+pub mod signer_tile;
 pub mod status_bar;
 pub mod table;
 pub mod text_field;
@@ -22,5 +23,8 @@ pub use sats::{
 };
 pub use secure_field::SecureTextField;
 pub use side_rail::{RailItem, SideRail};
+pub use signer_tile::{
+    standard_assurance_warning, Assurance, SignerInfo, SignerTile, SignerTileState, SignerTransport,
+};
 pub use status_bar::{BackendStatus, SignerPresence, SignerStatusDot, StatusBar};
 pub use text_field::TextField;

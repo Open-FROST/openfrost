@@ -1,0 +1,223 @@
+//! This module implements [`SignerTile`] and re-exports signer metadata and the Decision 31
+//! assurance warning helper.
+
+mod check;
+mod info;
+mod paint;
+
+use self::check::SignerCheckBox;
+use self::info::{
+    meta_summary, state_description, state_value_text, status_summary, tile_group_name,
+};
+pub use self::info::{
+    standard_assurance_warning, Assurance, SignerInfo, SignerTileState, SignerTransport,
+};
+use crate::access::{
+    A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, NodeId, Role, States,
+};
+use crate::event::{Event, Handled};
+use crate::flex_axis::event_point;
+use crate::geometry::{non_neg, Rect, Size};
+use crate::render::PaintCx;
+use crate::widget::{EventCx, LayoutCx, Widget};
+use crate::widgets::Button;
+
+/// `SignerTile` renders a `Role::Group` signer card containing a `Role::CheckBox`, sanitized
+/// metadata and status text, and an optional `Show QR` [`Button`].
+pub struct SignerTile {
+    id: NodeId,
+    info: SignerInfo,
+    disabled: bool,
+    checkbox: SignerCheckBox,
+    action_btn: Option<Button>,
+    size: Size,
+    check_rect: Rect,
+    meta_rect: Rect,
+    status_rect: Rect,
+    action_rect: Rect,
+}
+
+impl SignerTile {
+    /// `new` creates a signer tile for `info`, exposing a `Show QR` button only for
+    /// [`SignerTileState::ShowQr`].
+    pub fn new(info: SignerInfo) -> SignerTile {
+        let group_name = tile_group_name(&info);
+        let check_label = format!("Select {group_name}");
+        let checkbox = SignerCheckBox::new(check_label, info.selected);
+        let action_btn = matches!(info.state, SignerTileState::ShowQr)
+            .then(|| Button::new(format!("Show QR for {group_name}")));
+        SignerTile {
+            id: NodeId::next(),
+            info,
+            disabled: false,
+            checkbox,
+            action_btn,
+            size: Size::ZERO,
+            check_rect: Rect::ZERO,
+            meta_rect: Rect::ZERO,
+            status_rect: Rect::ZERO,
+            action_rect: Rect::ZERO,
+        }
+    }
+
+    /// `with_id` assigns an explicit [`NodeId`] to the tile group node.
+    pub fn with_id(mut self, id: NodeId) -> SignerTile {
+        self.id = id;
+        self
+    }
+
+    /// `check_id` assigns an explicit [`NodeId`] to the child selection check box.
+    pub fn check_id(mut self, id: NodeId) -> SignerTile {
+        self.checkbox = self.checkbox.with_id(id);
+        self
+    }
+
+    /// `action_button_id` assigns an explicit [`NodeId`] to the `Show QR` button, when present.
+    pub fn action_button_id(mut self, id: NodeId) -> SignerTile {
+        if let Some(btn) = self.action_btn.take() {
+            self.action_btn = Some(btn.with_id(id));
+        }
+        self
+    }
+
+    /// `disabled` configures whether this tile and its interactive children reject input.
+    pub fn disabled(mut self, disabled: bool) -> SignerTile {
+        self.disabled = disabled;
+        self.checkbox.set_disabled(disabled);
+        if let Some(btn) = &mut self.action_btn {
+            btn.set_disabled(disabled);
+        }
+        self
+    }
+
+    /// `on_toggle` registers the callback invoked when the selection check box toggles.
+    pub fn on_toggle(mut self, handler: impl FnMut(bool, &mut EventCx) + 'static) -> SignerTile {
+        self.checkbox = self.checkbox.on_toggle(handler);
+        self
+    }
+
+    /// `on_action` registers the callback invoked when the `Show QR` button activates.
+    pub fn on_action(mut self, handler: impl FnMut(&Button, &mut EventCx) + 'static) -> SignerTile {
+        if let Some(btn) = self.action_btn.take() {
+            self.action_btn = Some(btn.on_press(handler));
+        }
+        self
+    }
+
+    /// `is_selected` reports whether the signer check box is currently checked.
+    pub fn is_selected(&self) -> bool {
+        self.checkbox.is_checked()
+    }
+
+    /// `set_selected` updates both `info.selected` and the child check box state.
+    pub fn set_selected(&mut self, selected: bool) {
+        self.info.selected = selected;
+        self.checkbox.set_checked(selected);
+    }
+
+    /// `info` returns the signer metadata and live selection state of this tile.
+    pub fn info(&self) -> &SignerInfo {
+        &self.info
+    }
+
+    fn emit_tile_children(&self, b: &mut A11yBuilder) {
+        b.with_origin(self.check_rect.origin(), |b| {
+            let _ = b.build_child(&self.checkbox);
+        });
+        let mid = b.id_for_key(A11yKey::model("ofw-ui:signer-meta", self.id.raw()));
+        let mut meta = A11yNode::new(
+            mid,
+            Role::Text,
+            String::new(),
+            self.meta_rect.translate(b.origin()),
+        );
+        meta.value = Some(A11yValue::Text(meta_summary(&self.info)));
+        b.add_leaf(meta);
+        let sid = b.id_for_key(A11yKey::model("ofw-ui:signer-status", self.id.raw()));
+        let mut status = A11yNode::new(
+            sid,
+            Role::Text,
+            String::new(),
+            self.status_rect.translate(b.origin()),
+        );
+        status.value = Some(A11yValue::Text(status_summary(&self.info)));
+        b.add_leaf(status);
+        if let Some(btn) = &self.action_btn {
+            b.with_origin(self.action_rect.origin(), |b| {
+                let _ = b.build_child(btn);
+            });
+        }
+    }
+}
+
+impl Widget for SignerTile {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+
+    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        self.info.selected = self.checkbox.is_checked();
+        self.layout_tile(cx, Size::new(non_neg(max.w), non_neg(max.h)))
+    }
+
+    fn paint(&self, cx: &mut PaintCx) {
+        self.paint_tile(cx);
+    }
+
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        if !cx.runs_for(self) {
+            return Handled::No;
+        }
+        let Some(at) = event_point(ev) else {
+            return Handled::No;
+        };
+        if self.check_rect.contains(at) {
+            let handled = cx.dispatch_child(self.check_rect, &mut self.checkbox, ev);
+            self.info.selected = self.checkbox.is_checked();
+            if handled.is_handled() {
+                return Handled::Yes;
+            }
+        }
+        if let Some(btn) = &mut self.action_btn {
+            if self.action_rect.contains(at) {
+                return cx.dispatch_child(self.action_rect, btn, ev);
+            }
+        }
+        Handled::No
+    }
+
+    fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
+        let mut group = A11yNode::new(
+            self.id,
+            Role::Group,
+            tile_group_name(&self.info),
+            builder.bounds(self.size),
+        );
+        group.value = Some(A11yValue::Text(state_value_text(&self.info.state)));
+        group.description = Some(state_description(&self.info.state));
+        if self.disabled {
+            group.states.insert(States::DISABLED);
+        }
+        Some(builder.with_node(group, |b| self.emit_tile_children(b)))
+    }
+
+    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+
+    fn children(&self) -> Vec<&dyn Widget> {
+        let mut kids: Vec<&dyn Widget> = vec![&self.checkbox];
+        if let Some(btn) = &self.action_btn {
+            kids.push(btn);
+        }
+        kids
+    }
+
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        let mut kids: Vec<&mut dyn Widget> = vec![&mut self.checkbox];
+        if let Some(btn) = &mut self.action_btn {
+            kids.push(btn);
+        }
+        kids
+    }
+}
