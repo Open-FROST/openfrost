@@ -1,0 +1,28 @@
+[package]
+name = "ofw-storage"
+description = "Sealed append-only wallet log, macOS Keychain backend and keyslot unlock flows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+chacha20poly1305 = { version = "0.10.1", default-features = false }
+ofw-codec = { path = "../ofw-codec" }
+ofw-keyslot = { path = "../ofw-keyslot" }
+ofw-os = { path = "../ofw-os" }
+ofw-secret = { path = "../ofw-secret" }
+ofw-tls = { path = "../ofw-tls" }
+# chacha20poly1305 leaves Poly1305's optional zeroize dependency off. This entry turns it on, so
+# the Poly1305 key and state that sealed wallet files use wipe on drop.
+poly1305 = { version = "0.8.0", default-features = false, features = ["zeroize"] }
+sha2 = { version = "0.10.9", default-features = false }
+subtle = { version = "2.6.1", default-features = false }
+zeroize = { version = "1.9.2", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2.191", default-features = false }
+
+[dev-dependencies]
+# Unit tests verify secret buffer wipes through ofw-secret's test-only drop hook.
+ofw-secret = { path = "../ofw-secret", features = ["drop-hook"] }
