@@ -163,33 +163,37 @@ mod mac {
         assert_eq!(presses.get(), 1);
     }
 
+    const DENIED_UNIMPLEMENTED: &[&std::ffi::CStr] = &[
+        c"accessibilitySelectedTextRanges",
+        c"accessibilityAttributedStringForRange:",
+        c"accessibilityRTFForRange:",
+        c"accessibilityStyleRangeForIndex:",
+        c"accessibilityPerformDelete",
+        c"accessibilityPerformRaise",
+    ];
+
     fn unrecognized_inherited_text_and_action_selectors_are_denied() {
         let (sec_id, dis_id) = (NodeId::next(), NodeId::next());
         let (dis_mock, _) = TextMock::plain(dis_id, "abc", false);
+        let sec_mock = SecureMock {
+            id: sec_id,
+            read_backs: Rc::new(Cell::new(0)),
+            queued: Vec::new(),
+        };
         let root = Column::new()
-            .push(SecureMock {
-                id: sec_id,
-                read_backs: Rc::new(Cell::new(0)),
-                queued: Vec::new(),
-            })
+            .push(sec_mock)
             .push(DisabledField { inner: dis_mock });
         let host = HeadlessA11y::new(App::new(Box::new(root), Theme::light()));
-        let denied = [
-            c"accessibilitySelectedTextRanges",
-            c"accessibilityAttributedStringForRange:",
+        let (sec, dis) = (host.element(sec_id), host.element(dis_id));
+        for sel_name in [
             c"accessibilityRangeForLine:",
             c"accessibilityRangeForIndex:",
-            c"accessibilityRTFForRange:",
-            c"accessibilityStyleRangeForIndex:",
-            c"accessibilityPerformDelete",
-            c"accessibilityPerformRaise",
-        ];
-        for elem in [host.element(sec_id), host.element(dis_id)] {
-            for sel_name in denied {
-                assert!(
-                    !msg_selector_allowed(elem, sel_name),
-                    "selector {sel_name:?} must be denied"
-                );
+        ] {
+            assert!(!msg_selector_allowed(sec, sel_name) && msg_selector_allowed(dis, sel_name));
+        }
+        for elem in [sec, dis] {
+            for s in DENIED_UNIMPLEMENTED {
+                assert!(!msg_selector_allowed(elem, s), "{s:?} must be denied");
             }
         }
     }

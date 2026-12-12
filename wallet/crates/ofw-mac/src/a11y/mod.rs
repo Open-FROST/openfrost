@@ -1,6 +1,9 @@
 //! This module bridges `ofw-ui` accessibility snapshots to macOS `NSAccessibility` and VoiceOver.
 
 pub mod map;
+mod notify_state;
+mod tree;
+mod value;
 
 #[cfg(target_os = "macos")]
 mod actions;
@@ -15,7 +18,11 @@ mod bridge_sync;
 #[cfg(target_os = "macos")]
 mod canvas;
 #[cfg(target_os = "macos")]
+mod custom_action;
+#[cfg(target_os = "macos")]
 mod element;
+#[cfg(target_os = "macos")]
+mod element_set;
 #[cfg(target_os = "macos")]
 mod element_state;
 #[cfg(target_os = "macos")]

@@ -13,6 +13,10 @@ pub mod a11y_main;
 #[cfg(target_os = "macos")]
 pub mod a11y_objc;
 #[cfg(target_os = "macos")]
+pub mod a11y_sem_text;
+#[cfg(target_os = "macos")]
+pub mod a11y_sem_widgets;
+#[cfg(target_os = "macos")]
 pub mod a11y_text_mock;
 #[cfg(target_os = "macos")]
 pub mod a11y_widgets;

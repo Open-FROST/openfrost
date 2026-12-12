@@ -4,9 +4,11 @@ use std::ffi::{c_void, CStr};
 
 use ofw_ui::{A11yNode, A11yValue, Role, States};
 
+use crate::a11y::element_set::on_set_value;
 use crate::a11y::map;
 use crate::a11y::objc_ext::{ns_number_f64, ns_number_i64, ns_number_int, ns_string_autoreleased};
 use crate::a11y::runtime::{add_methods, with_live_node};
+use crate::a11y::value::{extract_exposed_value, ExposedValue};
 use crate::objc::{catch_panic, Bool, Class, Id, Sel, ENC_BOOL_0, NIL, NO, YES};
 
 const IDENTITY_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
@@ -25,6 +27,11 @@ const IDENTITY_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
     (c"accessibilityLabel", on_label as *const c_void, c"@@:"),
     (c"accessibilityTitle", on_title as *const c_void, c"@@:"),
     (c"accessibilityValue", on_value as *const c_void, c"@@:"),
+    (
+        c"setAccessibilityValue:",
+        on_set_value as *const c_void,
+        c"v@:@",
+    ),
     (
         c"accessibilityValueDescription",
         on_value_desc as *const c_void,
@@ -62,13 +69,6 @@ pub(crate) fn uses_title(role: Role) -> bool {
             | Role::RadioMenuItem
             | Role::ColumnHeader
             | Role::Link
-    )
-}
-
-pub(crate) fn is_checkable(role: Role) -> bool {
-    matches!(
-        role,
-        Role::CheckBox | Role::RadioButton | Role::CheckMenuItem | Role::RadioMenuItem
     )
 }
 
@@ -130,16 +130,9 @@ extern "C" fn on_title(this: Id, _cmd: Sel) -> Id {
     })
 }
 
-enum ExposedValue {
-    Text(String),
-    I64(i64),
-    Int(i32),
-    F64(f64),
-}
-
 extern "C" fn on_value(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
-        let value = with_live_node(this, |_, _, node| extract_value(node)).flatten();
+        let value = with_live_node(this, |_, _, node| extract_exposed_value(node)).flatten();
         match value {
             Some(ExposedValue::Text(text)) => ns_string_autoreleased(&text),
             Some(ExposedValue::I64(num)) => ns_number_i64(num),
@@ -148,40 +141,6 @@ extern "C" fn on_value(this: Id, _cmd: Sel) -> Id {
             None => NIL,
         }
     })
-}
-
-fn extract_value(node: &A11yNode) -> Option<ExposedValue> {
-    if matches!(node.role, Role::SecureTextField | Role::ColumnHeader) {
-        return None;
-    }
-    let numeric = matches!(
-        node.role,
-        Role::Slider | Role::SpinButton | Role::ProgressBar
-    );
-    match &node.value {
-        Some(A11yValue::Text(text)) => Some(ExposedValue::Text(text.clone())),
-        Some(A11yValue::Int { value, .. }) if numeric => value.map(ExposedValue::I64),
-        Some(A11yValue::Int { text, .. }) => Some(ExposedValue::Text(text.clone())),
-        Some(A11yValue::Bool(checked)) => Some(check_state_value(node.states, *checked)),
-        Some(A11yValue::Range { value, .. }) => {
-            value.filter(|v| v.is_finite()).map(ExposedValue::F64)
-        }
-        None if is_checkable(node.role) => Some(check_state_value(
-            node.states,
-            node.states.contains(States::CHECKED),
-        )),
-        None => None,
-    }
-}
-
-fn check_state_value(states: States, checked: bool) -> ExposedValue {
-    if states.contains(States::MIXED) {
-        ExposedValue::Int(2)
-    } else if checked {
-        ExposedValue::Int(1)
-    } else {
-        ExposedValue::Int(0)
-    }
 }
 
 extern "C" fn on_value_desc(this: Id, _cmd: Sel) -> Id {

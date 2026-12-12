@@ -7,7 +7,7 @@ use ofw_ui::{A11yAction, A11yNode, A11yResult, A11ySnapshot, NodeId, Role, State
 use crate::a11y::objc_ext::ns_array;
 use crate::a11y::runtime::{add_methods, child_element_ptrs, element_ptr_for, with_live_node};
 use crate::a11y::table_item::{
-    collect_row_headers, column_header_ids, data_row_ids, find_cell, is_header_row,
+    collect_row_headers, column_header_ids, data_row_ids, find_cell, is_header_row, is_visible,
 };
 use crate::app::catch_app_panic;
 use crate::app_host::perform_a11y_action;
@@ -39,16 +39,6 @@ const TABLE_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
     (
         c"accessibilityColumnHeaderUIElements",
         on_col_headers as *const c_void,
-        c"@@:",
-    ),
-    (
-        c"accessibilityColumns",
-        on_col_headers as *const c_void,
-        c"@@:",
-    ),
-    (
-        c"accessibilityVisibleColumns",
-        on_visible_cols as *const c_void,
         c"@@:",
     ),
     (
@@ -93,19 +83,12 @@ extern "C" fn on_visible_rows(this: Id, _cmd: Sel) -> Id {
         let Some(ids) = with_live_node(this, |_, snap, node| {
             data_row_ids(snap, node)
                 .into_iter()
-                .filter(|&rid| row_is_visible(snap, rid))
+                .filter(|&rid| snap.node(rid).is_some_and(is_visible))
                 .collect::<Vec<_>>()
         }) else {
             return NIL;
         };
         ns_array_for_ids(ids)
-    })
-}
-
-fn row_is_visible(snap: &A11ySnapshot, rid: NodeId) -> bool {
-    snap.node(rid).is_some_and(|r| {
-        r.clip
-            .map_or(!r.children.is_empty(), |c| r.bounds.intersect(c).is_some())
     })
 }
 
@@ -162,18 +145,7 @@ extern "C" fn on_header(this: Id, _cmd: Sel) -> Id {
 
 extern "C" fn on_col_headers(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
-        let Some(ids) = with_live_node(this, |_, snap, node| column_header_ids(snap, node, false))
-        else {
-            return NIL;
-        };
-        ns_array_for_ids(ids)
-    })
-}
-
-extern "C" fn on_visible_cols(this: Id, _cmd: Sel) -> Id {
-    catch_panic(NIL, || {
-        let Some(ids) = with_live_node(this, |_, snap, node| column_header_ids(snap, node, true))
-        else {
+        let Some(ids) = with_live_node(this, |_, snap, node| column_header_ids(snap, node)) else {
             return NIL;
         };
         ns_array_for_ids(ids)

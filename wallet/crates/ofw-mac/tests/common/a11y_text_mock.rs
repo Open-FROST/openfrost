@@ -153,26 +153,22 @@ impl Widget for TextMock {
         &mut self,
         id: NodeId,
         action: A11yAction,
-        _v: Option<A11yValue>,
+        val: Option<A11yValue>,
     ) -> A11yResult {
         if id != self.id {
             return A11yResult::Unsupported;
         }
         match action {
-            A11yAction::SetCaret(pos) => {
-                self.info.caret = pos;
-                self.info.selection = (pos, pos);
-                self.log.borrow_mut().push(A11yAction::SetCaret(pos));
-                A11yResult::Handled
-            }
-            A11yAction::SetSelection(s, e) => {
-                self.info.selection = (s, e);
-                self.info.caret = e;
-                self.log.borrow_mut().push(A11yAction::SetSelection(s, e));
-                A11yResult::Handled
-            }
-            _ => A11yResult::Unsupported,
+            A11yAction::SetCaret(p) => (self.info.caret, self.info.selection) = (p, (p, p)),
+            A11yAction::SetSelection(s, e) => (self.info.selection, self.info.caret) = ((s, e), e),
+            A11yAction::SetText => match val {
+                Some(A11yValue::Text(text)) => self.info.value = text,
+                _ => return A11yResult::Rejected,
+            },
+            _ => return A11yResult::Unsupported,
         }
+        self.log.borrow_mut().push(action);
+        A11yResult::Handled
     }
     fn children(&self) -> Vec<&dyn Widget> {
         Vec::new()

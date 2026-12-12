@@ -34,8 +34,8 @@ const EXPECTED_ROLES: [(Role, &str, Option<&str>); 34] = [
     (Role::Header, "AXGroup", Some("AXLandmarkBanner")),
     (Role::StatusBar, "AXGroup", Some("AXApplicationStatus")),
     (Role::Group, "AXGroup", None),
-    (Role::Dialog, "AXWindow", Some("AXDialog")),
-    (Role::AlertDialog, "AXWindow", Some("AXSystemDialog")),
+    (Role::Dialog, "AXGroup", Some("AXDialog")),
+    (Role::AlertDialog, "AXGroup", Some("AXSystemDialog")),
     (Role::Heading, "AXHeading", None),
     (Role::Text, "AXStaticText", None),
     (Role::Link, "AXLink", None),
@@ -284,5 +284,15 @@ fn hit_prunes_descendants_of_inaccessible_and_clipped_containers() {
     );
     let snap = build_snapshot(r, vec![root, hp, hc, cp, cc], false);
     assert_eq!(hit(&snap, Point::new(20.0, 20.0)), None);
+    assert_eq!(hit(&snap, Point::new(160.0, 20.0)), None);
+}
+
+#[test]
+fn hit_respects_root_clip() {
+    let (r, cb) = (NodeId::next(), NodeId::next());
+    let mut clipped_root = node(r, Role::Window, Rect::new(0.0, 0.0, 400.0, 300.0), vec![cb]);
+    clipped_root.clip = Some(Rect::new(0.0, 0.0, 100.0, 100.0));
+    let btn = node(cb, Role::Button, Rect::new(150.0, 10.0, 40.0, 40.0), vec![]);
+    let snap = build_snapshot(r, vec![clipped_root, btn], false);
     assert_eq!(hit(&snap, Point::new(160.0, 20.0)), None);
 }

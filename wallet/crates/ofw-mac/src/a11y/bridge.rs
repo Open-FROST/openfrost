@@ -4,26 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ofw_ui::{A11yEvent, A11ySnapshot, App, NodeId, States};
 
-use crate::a11y::notify;
+pub(crate) use crate::a11y::notify_state::{PlannedPost, PostTarget, PrevA11yState};
 use crate::a11y::runtime::invalidate_element;
 use crate::objc::{Id, OwnedObj, NIL};
 
 const AX_LAYOUT_CHANGED: &str = "AXLayoutChanged";
 const MODAL_COALESCE_THRESHOLD: usize = 4;
-
-/// `PostTarget` names a notification target resolved outside `STATE` before posting.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PostTarget {
-    View,
-    Node(NodeId),
-}
-
-/// `PlannedPost` pairs a logical target with a macOS `AX` notification name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PlannedPost {
-    pub(crate) target: PostTarget,
-    pub(crate) name: &'static str,
-}
 
 /// `SyncPlan` holds retired elements and logical notification targets executed outside `STATE`.
 pub(crate) struct SyncPlan {
@@ -38,6 +24,10 @@ pub(crate) struct SyncPlan {
 /// `A11yBridge` owns one retained `OFAccessibilityElement` per live non-root [`NodeId`].
 pub(crate) struct A11yBridge {
     elements: BTreeMap<NodeId, OwnedObj>,
+    action_tokens: BTreeMap<(NodeId, String), u64>,
+    action_by_token: BTreeMap<u64, (NodeId, String)>,
+    next_action_token: u64,
+    prev: PrevA11yState,
     was_locked: bool,
     had_modal: bool,
     sync_gen: u64,
@@ -47,6 +37,10 @@ impl A11yBridge {
     pub(crate) fn new() -> A11yBridge {
         A11yBridge {
             elements: BTreeMap::new(),
+            action_tokens: BTreeMap::new(),
+            action_by_token: BTreeMap::new(),
+            next_action_token: 1,
+            prev: PrevA11yState::default(),
             was_locked: false,
             had_modal: false,
             sync_gen: 0,
@@ -63,6 +57,22 @@ impl A11yBridge {
 
     pub(crate) fn len(&self) -> usize {
         self.elements.len()
+    }
+
+    pub(crate) fn register_custom_action(&mut self, node_id: NodeId, action_id: String) -> u64 {
+        let key = (node_id, action_id);
+        if let Some(&token) = self.action_tokens.get(&key) {
+            return token;
+        }
+        let token = self.next_action_token;
+        self.next_action_token = self.next_action_token.wrapping_add(1).max(1);
+        self.action_by_token.insert(token, key.clone());
+        self.action_tokens.insert(key, token);
+        token
+    }
+
+    pub(crate) fn lookup_custom_action(&self, token: u64) -> Option<(NodeId, String)> {
+        self.action_by_token.get(&token).cloned()
     }
 
     /// `missing_live_ids` lists non-root snapshot ids that have no cached element yet.
@@ -127,7 +137,9 @@ impl A11yBridge {
             .iter()
             .any(|n| n.states.contains(States::MODAL));
         let coalesce = should_coalesce_state(events, self.had_modal, has_modal, self.was_locked);
-        let posts = collect_unlocked_posts(events, snapshot, self.was_locked, coalesce);
+        let posts = self
+            .prev
+            .plan_posts(events, snapshot, self.was_locked, coalesce);
         self.was_locked = false;
         self.had_modal = has_modal;
         self.sync_gen = self.sync_gen.wrapping_add(1);
@@ -145,10 +157,7 @@ impl A11yBridge {
         let retired = self.retire_all();
         let mut posts = Vec::new();
         if !self.was_locked || !retired.is_empty() {
-            posts.push(PlannedPost {
-                target: PostTarget::View,
-                name: AX_LAYOUT_CHANGED,
-            });
+            posts.push(PlannedPost::simple(PostTarget::View, AX_LAYOUT_CHANGED));
         }
         self.was_locked = true;
         self.had_modal = false;
@@ -164,6 +173,9 @@ impl A11yBridge {
     }
 
     fn retire_all(&mut self) -> Vec<OwnedObj> {
+        self.action_tokens.clear();
+        self.action_by_token.clear();
+        self.prev.clear();
         let mut retired = Vec::with_capacity(self.elements.len());
         for (_, elem) in std::mem::take(&mut self.elements) {
             invalidate_element(&elem);
@@ -181,6 +193,7 @@ impl A11yBridge {
             .collect();
         let mut retired = Vec::with_capacity(stale.len());
         for id in stale {
+            self.purge_actions_for(id);
             if let Some(elem) = self.elements.remove(&id) {
                 invalidate_element(&elem);
                 retired.push(elem);
@@ -188,23 +201,20 @@ impl A11yBridge {
         }
         retired
     }
-}
 
-fn collect_unlocked_posts(
-    events: &[A11yEvent],
-    snapshot: &A11ySnapshot,
-    was_locked: bool,
-    coalesce: bool,
-) -> Vec<PlannedPost> {
-    let mut posts = Vec::new();
-    if was_locked || coalesce {
-        posts.push(PlannedPost {
-            target: PostTarget::View,
-            name: AX_LAYOUT_CHANGED,
-        });
+    fn purge_actions_for(&mut self, id: NodeId) {
+        let keys: Vec<(NodeId, String)> = self
+            .action_tokens
+            .keys()
+            .filter(|(nid, _)| *nid == id)
+            .cloned()
+            .collect();
+        for key in keys {
+            if let Some(token) = self.action_tokens.remove(&key) {
+                self.action_by_token.remove(&token);
+            }
+        }
     }
-    notify::collect_event_posts(events, snapshot, coalesce, &mut posts);
-    posts
 }
 
 fn live_node_ids(snapshot: &A11ySnapshot) -> BTreeSet<NodeId> {
@@ -236,5 +246,5 @@ fn should_coalesce_state(
         .iter()
         .filter(|ev| matches!(ev, A11yEvent::StateChanged(_)))
         .count();
-    state_count > MODAL_COALESCE_THRESHOLD && (had_modal != has_modal || has_modal || was_locked)
+    state_count > MODAL_COALESCE_THRESHOLD && (had_modal != has_modal || was_locked)
 }

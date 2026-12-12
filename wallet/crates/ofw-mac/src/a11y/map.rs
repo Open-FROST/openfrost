@@ -2,11 +2,9 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::{BTreeMap, BTreeSet};
+use ofw_ui::{A11yEvent, A11ySnapshot, NodeId, Point, Politeness, Priority, Rect, Role};
 
-use ofw_ui::{
-    A11yEvent, A11yNode, A11ySnapshot, NodeId, Point, Politeness, Priority, Rect, Role, States,
-};
+use crate::a11y::tree::hit_in_tree;
 
 /// `NSAccessibilityPriorityMedium` tells VoiceOver to speak after the current utterance finishes.
 pub const PRIORITY_MEDIUM: i64 = 50;
@@ -20,8 +18,8 @@ const ROLE_TABLE: [(Role, &str, Option<&str>); Role::ALL.len()] = [
     (Role::Header, "AXGroup", Some("AXLandmarkBanner")),
     (Role::StatusBar, "AXGroup", Some("AXApplicationStatus")),
     (Role::Group, "AXGroup", None),
-    (Role::Dialog, "AXWindow", Some("AXDialog")),
-    (Role::AlertDialog, "AXWindow", Some("AXSystemDialog")),
+    (Role::Dialog, "AXGroup", Some("AXDialog")),
+    (Role::AlertDialog, "AXGroup", Some("AXSystemDialog")),
     (Role::Heading, "AXHeading", None),
     (Role::Text, "AXStaticText", None),
     (Role::Link, "AXLink", None),
@@ -147,70 +145,10 @@ pub fn notifications(ev: &A11yEvent) -> Vec<(&'static str, NodeId)> {
     }
 }
 
-#[derive(Clone, Copy)]
-struct HitCandidate {
-    id: NodeId,
-    depth: usize,
-    area: f64,
-}
-
 /// `hit` finds the deepest smallest-area accessible non-root node containing `at`.
 ///
 /// Locked snapshots, non-finite points, background hits, clipped regions and `INACCESSIBLE` modal
 /// background nodes all yield `None`.
 pub fn hit(snapshot: &A11ySnapshot, at: Point) -> Option<NodeId> {
-    if snapshot.locked || !at.is_finite() {
-        return None;
-    }
-    let index: BTreeMap<NodeId, &A11yNode> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
-    let root = index.get(&snapshot.root)?;
-    let mut visited = BTreeSet::new();
-    visited.insert(snapshot.root);
-    let mut best = None;
-    for &child in &root.children {
-        visit_hit(&index, child, 1, at, &mut visited, &mut best);
-    }
-    best.map(|cand| cand.id)
-}
-
-fn visit_hit(
-    index: &BTreeMap<NodeId, &A11yNode>,
-    id: NodeId,
-    depth: usize,
-    at: Point,
-    visited: &mut BTreeSet<NodeId>,
-    best: &mut Option<HitCandidate>,
-) {
-    if !visited.insert(id) {
-        return;
-    }
-    let Some(node) = index.get(&id) else {
-        return;
-    };
-    if node.states.contains(States::INACCESSIBLE)
-        || node.clip.is_some_and(|clip| !clip.contains(at))
-    {
-        return;
-    }
-    if node.bounds.contains(at) {
-        let area = f64::from(node.bounds.w) * f64::from(node.bounds.h);
-        let cand = HitCandidate { id, depth, area };
-        if is_better_hit(cand, *best) {
-            *best = Some(cand);
-        }
-    }
-    for &child in &node.children {
-        visit_hit(index, child, depth.saturating_add(1), at, visited, best);
-    }
-}
-
-fn is_better_hit(cand: HitCandidate, best: Option<HitCandidate>) -> bool {
-    let Some(prev) = best else {
-        return true;
-    };
-    if cand.depth != prev.depth {
-        cand.depth > prev.depth
-    } else {
-        cand.area <= prev.area
-    }
+    hit_in_tree(snapshot, at)
 }

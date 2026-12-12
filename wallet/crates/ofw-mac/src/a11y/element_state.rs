@@ -2,13 +2,14 @@
 
 use std::ffi::{c_void, CStr};
 
-use ofw_ui::{A11yAction, A11yNode, A11ySnapshot, NodeId, Role, States};
+use ofw_ui::{A11yAction, Role, States};
 
 use crate::a11y::notify;
 use crate::a11y::objc_ext::{ns_array, retain_autorelease, ENC_FRAME, ENC_VOID_BOOL};
 use crate::a11y::runtime::{
     add_methods, child_element_ptrs, element_ptr_for, retained_view_handle, with_live_node,
 };
+use crate::a11y::tree::{effective_focus, in_modal_scope, EffectiveTree};
 use crate::app::{catch_app_panic, try_with_state};
 use crate::app_host::perform_a11y_action;
 use crate::objc::{
@@ -63,6 +64,11 @@ const STATE_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
         on_children as *const c_void,
         c"@@:",
     ),
+    (
+        c"accessibilitySelectedChildren",
+        on_selected_children as *const c_void,
+        c"@@:",
+    ),
     (c"accessibilityWindow", on_window as *const c_void, c"@@:"),
     (
         c"accessibilityTopLevelUIElement",
@@ -100,8 +106,7 @@ extern "C" fn on_enabled(this: Id, _cmd: Sel) -> Bool {
 extern "C" fn on_focused(this: Id, _cmd: Sel) -> Bool {
     catch_panic(NO, || {
         with_live_node(this, |_, snap, node| {
-            let active = snap.active_descendant.or(snap.focus);
-            if active == Some(node.id) {
+            if effective_focus(snap) == Some(node.id) {
                 YES
             } else {
                 NO
@@ -116,7 +121,11 @@ extern "C" fn on_set_focused(this: Id, _cmd: Sel, focused: Bool) {
         if focused == NO {
             return;
         }
-        let target = with_live_node(this, |_, _, node| node.id);
+        let target = with_live_node(this, |_, snap, node| {
+            (!node.states.contains(States::DISABLED) && in_modal_scope(snap, node.id))
+                .then_some(node.id)
+        })
+        .flatten();
         if let Some(id) = target {
             let _ = perform_a11y_action(id, A11yAction::Focus, None);
         }
@@ -133,8 +142,8 @@ extern "C" fn on_expanded(this: Id, _cmd: Sel) -> Bool {
 
 extern "C" fn on_set_expanded(this: Id, _cmd: Sel, expanded: Bool) {
     catch_app_panic((), || {
-        let target = with_live_node(this, |_, _, node| {
-            if node.states.contains(States::DISABLED) {
+        let target = with_live_node(this, |_, snap, node| {
+            if node.states.contains(States::DISABLED) || !in_modal_scope(snap, node.id) {
                 return None;
             }
             let action = if expanded != NO {
@@ -158,13 +167,7 @@ extern "C" fn on_modal(this: Id, _cmd: Sel) -> Bool {
 fn state_flag(this: Id, flag: States) -> Bool {
     with_live_node(
         this,
-        |_, _, node| {
-            if node.states.contains(flag) {
-                YES
-            } else {
-                NO
-            }
-        },
+        |_, _, node| if node.states.contains(flag) { YES } else { NO },
     )
     .unwrap_or(NO)
 }
@@ -182,43 +185,11 @@ extern "C" fn on_protected(this: Id, _cmd: Sel) -> Bool {
     })
 }
 
-fn accessible_owner(snap: &A11ySnapshot, id: NodeId) -> Option<NodeId> {
-    snap.nodes
-        .iter()
-        .find(|n| {
-            n.id != snap.root
-                && !n.states.contains(States::INACCESSIBLE)
-                && n.relations.owns.contains(&id)
-        })
-        .map(|n| n.id)
-}
-
-fn accessible_parent(snap: &A11ySnapshot, node: &A11yNode) -> Option<NodeId> {
-    let mut cur = node.parent;
-    let mut steps = 0;
-    while let Some(pid) = cur {
-        if pid == snap.root || steps >= snap.nodes.len() {
-            return None;
-        }
-        steps += 1;
-        let p = snap.node(pid)?;
-        if !p.states.contains(States::INACCESSIBLE) {
-            return Some(pid);
-        }
-        if steps == 1 {
-            if let Some(owner) = accessible_owner(snap, node.id) {
-                return Some(owner);
-            }
-        }
-        cur = p.parent;
-    }
-    None
-}
-
 extern "C" fn on_parent(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
         let info = with_live_node(this, |state, snap, node| {
-            (accessible_parent(snap, node), state.view)
+            let tree = EffectiveTree::build(snap);
+            (tree.parent_of(node.id), state.view)
         });
         let Some((parent, view)) = info else {
             return NIL;
@@ -236,10 +207,33 @@ extern "C" fn on_parent(this: Id, _cmd: Sel) -> Id {
 
 extern "C" fn on_children(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
-        let Some(child_ids) = with_live_node(this, |_, _, node| node.children.clone()) else {
+        let Some(child_ids) = with_live_node(this, |_, snap, node| {
+            EffectiveTree::build(snap).children_of(node.id).to_vec()
+        }) else {
             return NIL;
         };
         let ptrs = child_element_ptrs(&child_ids);
+        // SAFETY: Every pointer in `ptrs` is a live `OFAccessibilityElement` owned by `STATE`.
+        unsafe { ns_array(&ptrs) }
+    })
+}
+
+extern "C" fn on_selected_children(this: Id, _cmd: Sel) -> Id {
+    catch_panic(NIL, || {
+        let Some(ids) = with_live_node(this, |_, snap, node| {
+            EffectiveTree::build(snap)
+                .children_of(node.id)
+                .iter()
+                .copied()
+                .filter(|&cid| {
+                    snap.node(cid)
+                        .is_some_and(|c| c.states.contains(States::SELECTED))
+                })
+                .collect::<Vec<_>>()
+        }) else {
+            return NIL;
+        };
+        let ptrs = child_element_ptrs(&ids);
         // SAFETY: Every pointer in `ptrs` is a live `OFAccessibilityElement` owned by `STATE`.
         unsafe { ns_array(&ptrs) }
     })

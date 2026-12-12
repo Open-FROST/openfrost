@@ -172,29 +172,3 @@ pub(crate) fn ns_number_f64(value: f64) -> Id {
         f(class(c"NSNumber"), sel(c"numberWithDouble:"), value)
     }
 }
-
-/// `create_custom_action` allocates a retained `NSAccessibilityCustomAction` targeting `target`.
-///
-/// # Safety
-///
-/// `name` must be a live `NSString` and `target` must be a live Objective-C object.
-pub(crate) unsafe fn create_custom_action(name: Id, target: Id, selector: Sel) -> OwnedObj {
-    let cls = class(c"NSAccessibilityCustomAction");
-    if cls.is_null() || name.is_null() || target.is_null() {
-        // SAFETY: `OwnedObj::from_retained` permits null pointers.
-        return unsafe { OwnedObj::from_retained(NIL) };
-    }
-    // SAFETY: `NSAccessibilityCustomAction` accepts `alloc` and `initWithName:target:selector:`.
-    unsafe {
-        let alloc = send_id_0(cls, sel(c"alloc"));
-        let init: extern "C" fn(Id, Sel, Id, Id, Sel) -> Id = transmute(objc_msgSend as *const ());
-        let raw = init(
-            alloc,
-            sel(c"initWithName:target:selector:"),
-            name,
-            target,
-            selector,
-        );
-        OwnedObj::from_retained(raw)
-    }
-}

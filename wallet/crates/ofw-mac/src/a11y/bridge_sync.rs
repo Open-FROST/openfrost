@@ -2,13 +2,13 @@
 
 use std::cell::{Cell, RefCell};
 
-use ofw_ui::States;
+use ofw_ui::{NodeId, States};
 
 use crate::a11y::bridge::{PlannedPost, PostTarget, SyncPlan};
 use crate::a11y::bridge_alloc::ensure_all_live_elements_outside_state;
 use crate::a11y::notify;
 use crate::app::{try_with_state, try_with_state_mut};
-use crate::objc::{Id, OwnedObj};
+use crate::objc::{class, sel, send_id_0, Id, OwnedObj};
 
 const AX_UI_ELEMENT_DESTROYED: &str = "AXUIElementDestroyed";
 const MAX_RESYNC_PASSES: usize = 8;
@@ -118,18 +118,83 @@ fn execute_plan(plan: SyncPlan) {
         destroyed_ids,
     } = plan;
     post_and_drop_retired(retired);
-    for PlannedPost { target, name } in posts {
-        let Some(raw) = resolve_live_target(host_gen, sync_gen, allow_when_locked, target) else {
+    for post in posts {
+        let Some(raw) = resolve_live_target(host_gen, sync_gen, allow_when_locked, post.target)
+        else {
             break;
         };
-        // SAFETY: `raw` is a live `OFWView` or `OFAccessibilityElement` owned by `STATE` on this
-        // thread, and `owned` keeps it alive across notification delivery.
-        let owned = unsafe { OwnedObj::retain(raw) };
-        // SAFETY: `owned` holds a live retained accessibility object.
-        unsafe { notify::post_notification(owned.as_ptr(), name) };
-        drop(owned);
+        deliver_planned_post(host_gen, sync_gen, allow_when_locked, raw, &post);
     }
     acknowledge_destroyed(host_gen, &destroyed_ids);
+}
+
+fn deliver_planned_post(
+    host_gen: u64,
+    sync_gen: u64,
+    allow_when_locked: bool,
+    raw: Id,
+    post: &PlannedPost,
+) {
+    // SAFETY: `raw` is a live `OFWView`, `NSApplication` or `OFAccessibilityElement` on this
+    // thread; retaining keeps it valid across notification delivery.
+    let owned = unsafe { OwnedObj::retain(raw) };
+    if post.user_info_nodes.is_empty() {
+        // SAFETY: `owned` holds a live retained accessibility object.
+        unsafe { notify::post_notification(owned.as_ptr(), post.name) };
+    } else {
+        let info_objs =
+            resolve_user_info_objs(host_gen, sync_gen, allow_when_locked, &post.user_info_nodes);
+        let ptrs: Vec<Id> = info_objs.iter().map(OwnedObj::as_ptr).collect();
+        // SAFETY: `owned` and every pointer in `ptrs` are retained live accessibility objects.
+        unsafe { notify::post_notification_with_elements(owned.as_ptr(), post.name, &ptrs) };
+        drop(info_objs);
+    }
+    drop(owned);
+}
+
+fn resolve_user_info_objs(
+    host_gen: u64,
+    sync_gen: u64,
+    allow_when_locked: bool,
+    ids: &[NodeId],
+) -> Vec<OwnedObj> {
+    let raw_ptrs = try_with_state(|s| {
+        let ok = s.window_open && s.host_gen == host_gen && s.a11y.sync_gen() == sync_gen;
+        if !ok {
+            return Vec::new();
+        }
+        let snap = s.app.a11y_snapshot();
+        if snap.locked && !allow_when_locked {
+            return Vec::new();
+        }
+        visible_element_ptrs(s, &snap, ids)
+    })
+    .unwrap_or_default();
+    raw_ptrs
+        .into_iter()
+        // SAFETY: Each pointer is a live `OFAccessibilityElement` cached by `STATE` on main thread.
+        .map(|ptr| unsafe { OwnedObj::retain(ptr) })
+        .collect()
+}
+
+fn visible_element_ptrs(
+    state: &crate::app::AppState,
+    snap: &ofw_ui::A11ySnapshot,
+    ids: &[NodeId],
+) -> Vec<Id> {
+    ids.iter()
+        .filter_map(|&id| {
+            let visible = snap
+                .node(id)
+                .is_some_and(|n| !n.states.contains(States::INACCESSIBLE));
+            let ptr = if visible {
+                state.a11y.element(id)
+            } else {
+                crate::objc::NIL
+            };
+            (!ptr.is_null()).then_some(ptr)
+        })
+        .collect()
 }
 
 fn post_and_drop_retired(retired: Vec<OwnedObj>) {
@@ -140,7 +205,7 @@ fn post_and_drop_retired(retired: Vec<OwnedObj>) {
     drop(retired);
 }
 
-fn acknowledge_destroyed(host_gen: u64, destroyed_ids: &[ofw_ui::NodeId]) {
+fn acknowledge_destroyed(host_gen: u64, destroyed_ids: &[NodeId]) {
     if !destroyed_ids.is_empty() {
         try_with_state_mut(|s| {
             if s.host_gen == host_gen {
@@ -156,7 +221,7 @@ fn resolve_live_target(
     allow_when_locked: bool,
     target: PostTarget,
 ) -> Option<Id> {
-    try_with_state(|s| {
+    let checked = try_with_state(|s| {
         if !s.window_open || s.host_gen != host_gen || s.a11y.sync_gen() != sync_gen {
             return None;
         }
@@ -164,21 +229,37 @@ fn resolve_live_target(
         if snap.locked && !allow_when_locked {
             return None;
         }
-        let raw = match target {
-            PostTarget::View => s.view,
-            PostTarget::Node(id) => {
-                let visible = snap
-                    .node(id)
-                    .is_some_and(|n| !n.states.contains(States::INACCESSIBLE));
-                if !visible {
-                    return None;
-                }
-                s.a11y.element(id)
-            }
-        };
-        (!raw.is_null()).then_some(raw)
+        resolve_target_ptr(s, &snap, target)
     })
-    .flatten()
+    .flatten()?;
+    let raw = match checked {
+        Some(ptr) => ptr,
+        // SAFETY: `NSApplication.sharedApplication` returns the live shared `NSApplication`.
+        None => unsafe { send_id_0(class(c"NSApplication"), sel(c"sharedApplication")) },
+    };
+    (!raw.is_null()).then_some(raw)
+}
+
+fn resolve_target_ptr(
+    state: &crate::app::AppState,
+    snap: &ofw_ui::A11ySnapshot,
+    target: PostTarget,
+) -> Option<Option<Id>> {
+    match target {
+        PostTarget::View => Some(Some(state.view)),
+        PostTarget::Application => Some(None),
+        PostTarget::Node(id) => {
+            let vis = snap
+                .node(id)
+                .is_some_and(|n| !n.states.contains(States::INACCESSIBLE));
+            let raw = if vis {
+                state.a11y.element(id)
+            } else {
+                crate::objc::NIL
+            };
+            (!raw.is_null()).then_some(Some(raw))
+        }
+    }
 }
 
 #[cfg(test)]

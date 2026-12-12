@@ -27,3 +27,11 @@ harness = false
 [[test]]
 name = "a11y_hardening"
 harness = false
+
+[[test]]
+name = "a11y_semantics"
+harness = false
+
+[[test]]
+name = "a11y_semantics_text"
+harness = false

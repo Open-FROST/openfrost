@@ -2,8 +2,8 @@
 
 This page covers the macOS platform layer in `wallet/crates/ofw-mac`. The crate hosts an `ofw-ui`
 application inside a native AppKit window. It depends only on `ofw-ui` and links AppKit,
-Foundation, CoreGraphics and Carbon through handwritten FFI. Along with `ofw-os`, `ofw-mac` is one
-of the two wallet crates that may use `unsafe` code.
+Foundation, CoreGraphics and Carbon through handwritten FFI. Along with `ofw-os` and `ofw-tls`, `ofw-mac` is one of the wallet crates that use `unsafe` code
+for platform FFI.
 
 Pure translation modules build on every target, so Linux builds pass and tests verify input, menus
 and secure-input state without a window. AppKit, CoreGraphics and Carbon modules compile only on
@@ -24,26 +24,32 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `objc.rs`, `menu_mac.rs` and `clipboard.rs` cast `objc_msgSend` for local selectors.
 - On `aarch64`, `objc_msgSend` returns `NSRect` in floating-point registers `d0` through `d3`,
   while `x86_64` calls `objc_msgSend_stret`.
-- `from_ns_string` reads UTF-8 bytes from `NSData` through `dataUsingEncoding:`, so strings keep
-  embedded NUL characters.
-- Every `unsafe` block carries a `// SAFETY:` comment, and cross-module functions that dereference
-  or message caller pointers are `unsafe fn` with `# Safety` contracts.
+- `objc_str.rs` holds `ns_string` and `from_ns_string`. `from_ns_string` copies UTF-8 bytes through
+  `getBytes:maxLength:usedLength:encoding:options:range:remainingRange:` into a wipeable byte
+  buffer. It keeps embedded NUL bytes and returns `None` on unpaired UTF-16 surrogates.
+- `wipe.rs` holds wipe-on-drop guards that zero temporary keyboard, paste and IME text buffers.
+- Every `unsafe` block carries a `// SAFETY:` comment. Cross-module FFI functions that dereference
+  caller pointers are `unsafe fn` with `# Safety` contracts. Internal `a11y` runtime helpers verify
+  object class and bridge membership on live main-thread proxies.
 - `OwnedObj` pairs retained allocations with `release` on drop, and `AutoreleasePool` balances
   temporary Objective-C pools.
 
 ## Window
 
-- `app.rs`, `app_host.rs`, `app_delegate.rs` and `app_ime.rs` start `NSApplication` on the main
-  thread with regular activation policy and run the event loop.
+- `app.rs`, `app_state.rs`, `app_host.rs`, `app_effects.rs`, `app_delegate.rs` and `app_ime.rs`
+  start `NSApplication` on the main thread with regular activation policy and run the event loop.
 - Main-thread `AppState` lives in a `RefCell`. Callbacks drop every borrow before calling AppKit,
-  so nested callbacks never alias.
+  and accessibility entry points use fallible borrows so re-entrant calls fail closed.
 - `window.rs` builds a resizable `NSWindow` with `setContentMinSize:` sanitized through
   `sanitize_min_window_size` to match the initial frame rule, sets `OFWWindowDelegate`, and calls
   `makeFirstResponder:` through a `BOOL`-returning wrapper while discarding the returned `BOOL`.
 - Window resize and `windowDidChangeBackingProperties:` calls update `App::resize` with the logical
   view size and active `backingScaleFactor`.
-- `windowDidBecomeKey:` and `windowDidResignKey:` deliver `Event::FocusWindow` and update the
-  secure-input state. Losing key status also discards any active IME composition.
+- `windowDidBecomeKey:` and `windowDidResignKey:` deliver `Event::FocusWindow` and update
+  secure-input state. Losing key status or application activity aborts pending plain text, clears
+  tracked secure keys and discards any active IME composition.
+- `mark_window_closed` marks the window closed, advances the lifecycle generation, clears IME, menu
+  and secure-key state, tears down accessibility elements and gates closed-window callbacks.
 
 ## Drawing
 
@@ -74,16 +80,26 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   and `sanitize_backing_scale` clamps positive finite scales to `[0.25, 8.0]` so extreme scales
   never trigger repeated relayouts.
 - Notched mouse wheel ticks scale by 24 logical points per line, while precise trackpad deltas pass
-  unchanged.
+  unscaled. `translate_scroll_deltas` negates AppKit vertical deltas so downward scrolling moves
+  toolkit tables forward.
 - `view_input.rs` wires pointer callbacks on `OFWView` through an `NSTrackingArea` and ignores
   mouse buttons above `2` on both presses and drags.
 
 ## Text
 
-- `text_input.rs`, `text_input_batch.rs`, `text_input_drive.rs`, `text_input_key_down.rs`,
-  `text_input_query.rs` and `text_input_utf16.rs` hold the platform-free `ImeState` machine, batch
-  delivery, the `keyDown:` bracket, snapshot queries and UTF-16 converters.
-- `text_input_mac.rs` and `text_input_ns.rs` attach the `NSTextInputClient` protocol to `OFWView`.
+- `text_input.rs`, `text_input_batch.rs`, `text_input_sync.rs`, `text_input_drive.rs` and
+  `text_input_pair.rs` hold the platform-free `ImeState` machine and batch delivery.
+  `text_input_key_down.rs`, `text_input_query.rs`, `text_input_widths.rs` and `text_input_utf16.rs`
+  hold the `keyDown:` bracket, UTF-16 offset tracking and snapshot queries.
+- `text_input_mac.rs`, `text_input_mac_query.rs` and `text_input_ns.rs` attach the
+  `NSTextInputClient` protocol to `OFWView` and gate callbacks on the live open view.
+- `extract_text_arg` preserves failed UTF-8 conversion as `None` so invalid text never becomes a
+  destructive empty edit. `PlainUtf16Widths` keeps plain UTF-16 replacement offsets aligned across
+  display sanitization.
+- `reconcile_post_preedit` and `sync_same_node_marked` align host marked text with widget
+  materialization and `max_chars` truncation. Panic recovery cancels the owning widget preedit
+  before clearing `ImeState`.
+- `unmarkText` returns at once when no marked text is active without flushing buffered plain text.
 - `keyDown:` routes `⌘X`, `⌘C`, `⌘V` and `⌘A` through the Edit menu path and calls
   `interpretKeyEvents:` without holding a state borrow. Only `begin_key_down` and the end of the
   outermost `keyDown:` reset key-down tracking.
@@ -159,13 +175,18 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - The space bar sends `Key::Space` and `Event::Text`. `ofw-ui` stops `Key::Space` at the secure
   field like a character key, so no ancestor sees the press or drops the typed space. Every other
   named key reports a control or function-key character and sends no `Event::Text`.
-- `secure.rs` holds `SecureInputState`, which reconciles desired secure-input state from current
-  focus, key-window, app-active and open flags against the last confirmed Carbon state in
-  `secure_mac.rs`.
-- Carbon `EnableSecureEventInput` and `DisableSecureEventInput` run only on a mismatch, before
-  calls such as `interpretKeyEvents:` and `discardMarkedText` that can re-enter AppKit.
-- `SecureInputState` checks each Carbon `OSStatus`, records the state only after `noErr`, and
-  retries any failed call at the next event.
+- `secure_keys.rs` holds `SecureKeyTracker`, which tracks physical `keyCode` values for secure
+  typing presses so `keyUp:` never leaks after focus, role or modifier changes.
+- `secure.rs` holds `SecureInputState`, initialized from `NSApplication.isActive`. It reconciles
+  desired secure-input state from focus, key-window, app-active and open flags against confirmed
+  Carbon state in `secure_mac.rs`.
+- Direct secure typing stops while `EnableSecureEventInput` is unconfirmed. Failed
+  `DisableSecureEventInput` calls schedule bounded main-thread retries through `OFWAppDelegate`.
+- `app_effects.rs` validates window, lock, key-window, app-active and paste-target eligibility
+  before reading `NSPasteboard`. It revalidates after the read and wipes the string on any change.
+- `EffectBatch::from_step` captures transient mid-step locks across `sync_focus_state`, and
+  `run_effect_batch` stops trailing effects and clears the menu opener when a popup locks or closes
+  the window.
 - `effects.rs` records whether a `SecureTextField` held focus before or after `App` produced an
   `EffectBatch` and drops `AppEffect::Clipboard` as a second guard behind `ofw-ui`, keeping that
   event-time check across nested context-menu run loops.
@@ -214,42 +235,39 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 
 ## Accessibility
 
-- `a11y/map.rs` maps all 34 toolkit roles, screen frames, hit tests, announcement priorities and
-  `A11yEvent` notifications without `unsafe` code. Hit testing skips subtrees under inaccessible or
-  clipped containers.
+- `a11y/map.rs` and `a11y/tree.rs` map all 34 toolkit roles, screen frames, announcement priorities
+  and one reciprocal effective hierarchy without `unsafe` code. In-canvas `Role::Dialog` and
+  `Role::AlertDialog` map to `AXGroup` with `AXDialog` and `AXSystemDialog` subroles. The effective
+  hierarchy applies root clipping, prunes `INACCESSIBLE` containers, reparents `relations.owns`
+  targets and defines modal scope.
 - `a11y/runtime.rs` registers `OFAccessibilityElement` on `NSAccessibilityElement`, adds the
-  `_ofw_node_id` ivar, attaches the `NSAccessibility` protocol and calls
-  `NSAccessibilitySetMayContainProtectedContent(YES)`.
-- Every element callback verifies `object_getClass` before reading `_ofw_node_id` and returns a
-  fallback value on dead, locked, modal-hidden (`States::INACCESSIBLE`) or foreign objects.
-- `a11y/bridge.rs` retains one `OFAccessibilityElement` per live non-root node so VoiceOver cursor
-  identity survives relayout and modal closures.
-- Two-phase sync drops the `STATE` borrow before posting notifications, posts `AXUIElementDestroyed`
-  before sending `release` and acknowledges retired ids afterward.
-- When `A11ySnapshot::locked` turns true or the window closes, the bridge destroys every cached
-  element and clears canvas children and focus. `finish_host_step` runs that teardown at once on
-  lock without waiting for `drawRect:`.
-- `EffectBatch::from_snapshots`, `run_effects` and `MacEffectHost::announce` suppress spoken
-  announcements while the window is locked or closed.
-- `a11y/canvas.rs` installs `isAccessibilityElement`, `accessibilityRole`, `accessibilityChildren`,
-  `accessibilityFocusedUIElement` and `accessibilityHitTest:` on `OFWView`.
-- `a11y/element.rs`, `a11y/element_state.rs`, `a11y/actions.rs` and `a11y/allowed.rs` expose
-  attributes, actions, `setAccessibilityExpanded:`, `isAccessibilitySelectorAllowed:` and
-  `accessibilityIsAttributeSettable:`. Unimplemented setters return `NO`, and disabled or
-  inaccessible nodes block action and selection setters.
+  `_ofw_node_id` ivar and attaches the `NSAccessibility` protocol. `enable_protected_content` caches
+  only a successful `YES` from `NSAccessibilitySetMayContainProtectedContent` so earlier failures
+  retry.
+- `with_live_node` checks object class, open unlocked state and `state.a11y.element(id) == this`.
+  Retired proxies zero `_ofw_node_id` so reused node ids never revive stale proxies.
+- `a11y/bridge.rs`, `a11y/bridge_alloc.rs` and `a11y/bridge_sync.rs` allocate, retain, release and
+  post strictly outside `STATE` borrows and serialize sync plans so re-entrant syncs never overlap.
+- `a11y/canvas.rs` verifies `state.view == this` on every view callback. `HeadlessA11y` requires
+  the main thread, refuses replacing live `AppState`, suppresses live side effects and marks closed
+  on drop.
+- `a11y/allowed.rs` uses an explicit selector allowlist that denies unrecognized inherited text and
+  action selectors, modal-ancestor mutations and unsupported `AXColumns` aliases.
+- `a11y/custom_action.rs` registers `OFWCustomAction` to dispatch custom actions by stable token
+  and `item.id` instead of localized name, and adds a toggle-selection action on press-and-toggle
+  rows.
+- `a11y/element.rs`, `a11y/element_state.rs` and `a11y/value.rs` expose plain `TextInfo` values,
+  writable `setAccessibilityValue:`, normalized radio selection and `accessibilitySelectedChildren`.
 - `Role::SecureTextField` reports `AXSecureTextField` and `isAccessibilityProtectedContent` as
-  `YES`, returns `nil` for value and text getters and blocks every text selector. It also drops
-  value, state, text, caret, selection and composition notifications.
-- `Role::ColumnHeader` suppresses `accessibilityValue` and exposes sort order through
-  `accessibilitySortDirection`.
-- `a11y/table.rs` and `a11y/table_item.rs` expose logical table counts, headers, sort directions,
-  selected rows and on-demand `accessibilityCellForColumn:row:` materialization through
-  `ScrollToRow`.
-- `a11y/text.rs` and `a11y/text_geom.rs` expose UTF-16 character counts, slices, selection ranges,
-  caret lines, hit ranges and bounded range frames without splitting surrogate pairs.
-- `a11y/notify.rs` refines table events to `AXRowCountChanged` and `AXSelectedRowsChanged`,
-  coalesces modal state floods and posts `AXAnnouncementRequested` on
-  `NSApplication.sharedApplication`.
+  `YES`, returns `nil` for value and text getters and blocks every text selector and selection or
+  value notification.
+- `a11y/table.rs` and `a11y/table_item.rs` retain `this` across `ScrollToRow`, exclude empty status
+  rows from data rows and check nonempty bounds for `AXVisibleRows`.
+- `a11y/text.rs` and `a11y/text_geom.rs` support CRLF, CR and LF lines, composed grapheme clusters,
+  clip intersection and bounded range frames without whole-node fallback on empty geometry.
+- `a11y/notify.rs` and `a11y/notify_state.rs` diff effective focus (targeting `NSApplication` when
+  cleared), exposed values, logical row counts, container selections and layout geometry with
+  `AXUIElementsKey`.
 
 ## Example
 
@@ -292,12 +310,15 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   refuses delivers no command.
 - `tests/a11y_map.rs` verifies all 34 role mappings, coordinate flips, priority levels, event
   notifications and hit-test subtree pruning on every target.
-- `tests/a11y_elements.rs`, `tests/a11y_isolation.rs` and `tests/a11y_table_text.rs` query live
-  `OFAccessibilityElement` proxies and an offscreen `OFWView` without opening a window. They check
-  pointer identity across relayout, destruction cleanup, secure-field hiding, custom actions,
-  1,000-row virtualized tables and UTF-16 surrogate ranges. They also check AppKit
-  `NSAccessibilityEntryPoint` attributes and settability, locked-window teardown, modal isolation,
-  offscreen frame flips and `setAccessibilityExpanded:`.
+- `tests/a11y_elements.rs`, `tests/a11y_isolation.rs`, `tests/a11y_table_text.rs`,
+  `tests/a11y_hardening.rs` and `tests/a11y_semantics.rs` run on the macOS main thread with
+  `harness = false` and query live `OFAccessibilityElement` proxies without opening a window. They
+  cover table UAF retention, retired proxy non-revival, canvas isolation, selector allowlists,
+  stable custom action ids, modal-owned hierarchy, status rows, capabilities and text geometry.
+- `tests/mac_hardening.rs` verifies keystroke wiping, secure `keyUp:` tracking, pasteboard checks
+  and Carbon failure gating. `tests/mac_hardening_ime.rs` and `tests/mac_hardening_lock.rs` verify
+  IME re-entrancy, blur abort, `max_chars` reconciliation, UTF-16 display mapping, transient locks
+  and scroll direction.
 - The ignored `voiceover_sees_the_demo` test in `tests/a11y_voiceover.rs` launches the `window`
   example and queries `AXWindows` through `ApplicationServices`.
 - Unit tests in `objc.rs`, `cg.rs`, `view.rs`, `a11y/runtime.rs` and `a11y/notify_tests.rs` verify

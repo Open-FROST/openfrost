@@ -2,11 +2,12 @@
 
 use std::ffi::{c_void, CStr};
 
-use ofw_ui::{A11yAction, A11yNode, Role, States, TextInfo};
+use ofw_ui::{A11yAction, A11yNode, A11ySnapshot, Role, States, TextInfo};
 
 use crate::a11y::objc_ext::ns_string_autoreleased;
 use crate::a11y::runtime::{add_methods, with_live_node};
 use crate::a11y::text_geom::visible_utf16_range;
+use crate::a11y::tree::in_modal_scope;
 use crate::app::catch_app_panic;
 use crate::app_host::perform_a11y_action;
 use crate::objc::{catch_panic, Class, Id, NSRange, Sel, NIL};
@@ -18,6 +19,7 @@ use crate::text_input_ns::to_ns_range;
 use crate::text_input_utf16::utf16_len;
 
 const ENC_RANGE_0: &CStr = c"{_NSRange=QQ}@:";
+const ENC_RANGE_1_I: &CStr = c"{_NSRange=QQ}@:q";
 const ENC_SET_RANGE: &CStr = c"v@:{_NSRange=QQ}";
 const ENC_STR_FOR_RANGE: &CStr = c"@@:{_NSRange=QQ}";
 
@@ -67,6 +69,11 @@ const TEXT_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
         on_line_for_index as *const c_void,
         c"q@:q",
     ),
+    (
+        c"accessibilityRangeForLine:",
+        on_range_for_line as *const c_void,
+        ENC_RANGE_1_I,
+    ),
 ];
 
 /// `register_text_methods` attaches UTF-16 `NSAccessibility` text selectors on `OFAccessibilityElement`.
@@ -82,14 +89,14 @@ pub(crate) unsafe fn register_text_methods(cls: Class) {
 /// `with_plain_text` guards every text IMP so `Role::SecureTextField` and non-text nodes fail closed.
 pub(crate) fn with_plain_text<R>(
     this: Id,
-    f: impl FnOnce(&A11yNode, &TextInfo, Id) -> R,
+    f: impl FnOnce(&A11ySnapshot, &A11yNode, &TextInfo, Id) -> R,
 ) -> Option<R> {
-    with_live_node(this, |state, _, node| {
+    with_live_node(this, |state, snap, node| {
         if node.role == Role::SecureTextField {
             return None;
         }
         let info = node.text.as_ref()?;
-        Some(f(node, info, state.view))
+        Some(f(snap, node, info, state.view))
     })
     .flatten()
 }
@@ -105,18 +112,46 @@ fn normalized_selection(info: &TextInfo) -> (usize, usize) {
     }
 }
 
+fn line_spans_scalars(text: &str) -> Vec<(usize, usize)> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut spans = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i] == '\r' {
+            let step = if chars.get(i + 1) == Some(&'\n') {
+                2
+            } else {
+                1
+            };
+            spans.push((start, i + step));
+            i += step;
+            start = i;
+        } else if chars[i] == '\n' {
+            spans.push((start, i + 1));
+            i += 1;
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    spans.push((start, chars.len()));
+    spans
+}
+
 fn line_number_at_scalar(text: &str, scalar_offset: usize) -> isize {
-    let lines = text
-        .chars()
-        .take(scalar_offset)
-        .filter(|&c| c == '\n')
-        .count();
-    lines.min(isize::MAX as usize) as isize
+    let spans = line_spans_scalars(text);
+    for (idx, &(start, end)) in spans.iter().enumerate() {
+        if scalar_offset < end || (idx + 1 == spans.len() && scalar_offset >= start) {
+            return idx.min(isize::MAX as usize) as isize;
+        }
+    }
+    0
 }
 
 extern "C" fn on_num_chars(this: Id, _cmd: Sel) -> isize {
     catch_panic(0, || {
-        with_plain_text(this, |_, info, _| {
+        with_plain_text(this, |_, _, info, _| {
             utf16_len(&info.value).min(isize::MAX as usize) as isize
         })
         .unwrap_or(0)
@@ -125,7 +160,7 @@ extern "C" fn on_num_chars(this: Id, _cmd: Sel) -> isize {
 
 extern "C" fn on_selected_text(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
-        let selected = with_plain_text(this, |_, info, _| {
+        let selected = with_plain_text(this, |_, _, info, _| {
             let span = normalized_selection(info);
             info.slice(span).unwrap_or("").to_owned()
         });
@@ -138,7 +173,7 @@ extern "C" fn on_selected_text(this: Id, _cmd: Sel) -> Id {
 
 extern "C" fn on_selected_range(this: Id, _cmd: Sel) -> NSRange {
     catch_panic(NOT_FOUND_RANGE, || {
-        with_plain_text(this, |_, info, _| {
+        with_plain_text(this, |_, _, info, _| {
             let span = normalized_selection(info);
             to_ns_range(scalar_range_to_utf16(&info.value, span))
         })
@@ -151,10 +186,12 @@ extern "C" fn on_set_selected_range(this: Id, _cmd: Sel, range: NSRange) {
         if range.location == NS_NOT_FOUND {
             return;
         }
-        let target = with_plain_text(this, |node, info, _| {
+        let target = with_plain_text(this, |snap, node, info, _| {
             if node.states.contains(States::READ_ONLY)
                 || node.states.contains(States::DISABLED)
                 || node.states.contains(States::INACCESSIBLE)
+                || !in_modal_scope(snap, node.id)
+                || range.location > utf16_len(&info.value)
             {
                 return None;
             }
@@ -176,14 +213,14 @@ extern "C" fn on_set_selected_range(this: Id, _cmd: Sel, range: NSRange) {
 
 extern "C" fn on_visible_range(this: Id, _cmd: Sel) -> NSRange {
     catch_panic(NOT_FOUND_RANGE, || {
-        with_plain_text(this, |node, info, _| visible_utf16_range(node, info))
+        with_plain_text(this, |_, node, info, _| visible_utf16_range(node, info))
             .unwrap_or(NOT_FOUND_RANGE)
     })
 }
 
 extern "C" fn on_caret_line(this: Id, _cmd: Sel) -> isize {
     catch_panic(0, || {
-        with_plain_text(this, |_, info, _| {
+        with_plain_text(this, |_, _, info, _| {
             line_number_at_scalar(&info.value, info.caret.min(info.scalar_len()))
         })
         .unwrap_or(0)
@@ -193,7 +230,7 @@ extern "C" fn on_caret_line(this: Id, _cmd: Sel) -> isize {
 extern "C" fn on_string_for_range(this: Id, _cmd: Sel, range: NSRange) -> Id {
     catch_panic(NIL, || {
         let req = Utf16Range::new(range.location, range.length);
-        let text = with_plain_text(this, |_, info, _| {
+        let text = with_plain_text(this, |_, _, info, _| {
             slice_utf16_range(&info.value, req).map(|(slice, _)| slice)
         })
         .flatten();
@@ -206,10 +243,29 @@ extern "C" fn on_line_for_index(this: Id, _cmd: Sel, index: isize) -> isize {
         if index < 0 {
             return 0;
         }
-        with_plain_text(this, |_, info, _| {
-            let scalar = utf16_offset_to_scalar(&info.value, index as usize);
+        with_plain_text(this, |_, _, info, _| {
+            let idx = index as usize;
+            if idx > utf16_len(&info.value) {
+                return 0;
+            }
+            let scalar = utf16_offset_to_scalar(&info.value, idx);
             line_number_at_scalar(&info.value, scalar)
         })
         .unwrap_or(0)
+    })
+}
+
+extern "C" fn on_range_for_line(this: Id, _cmd: Sel, line: isize) -> NSRange {
+    catch_panic(NOT_FOUND_RANGE, || {
+        if line < 0 {
+            return NOT_FOUND_RANGE;
+        }
+        with_plain_text(this, |_, _, info, _| {
+            let spans = line_spans_scalars(&info.value);
+            let &span = spans.get(line as usize)?;
+            Some(to_ns_range(scalar_range_to_utf16(&info.value, span)))
+        })
+        .flatten()
+        .unwrap_or(NOT_FOUND_RANGE)
     })
 }
