@@ -19,6 +19,13 @@
 
 mod entropy;
 mod error;
+mod floor;
+mod keychain;
 
 pub use entropy::{draw_nonce, draw_secret_32, OsEntropy};
 pub use error::{BackupWarning, FormatError, KeychainError, StorageError};
+pub use floor::KeychainFloor;
+pub use keychain::{
+    floor_account, pwslot_account, KeychainBackend, KeychainDomain, MemoryKeychain, NoKeychain,
+    DEFAULT_SERVICE_PREFIX, MAX_KEYCHAIN_ITEM_BYTES,
+};

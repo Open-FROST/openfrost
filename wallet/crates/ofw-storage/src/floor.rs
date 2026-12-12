@@ -1,0 +1,189 @@
+//! Desktop [`ofw_keyslot::VersionFloor`] implementation backed by a [`KeychainBackend`].
+
+#![forbid(unsafe_code)]
+
+use ofw_keyslot::{FloorError, StoreId, VersionFloor};
+
+use crate::keychain::{floor_account, KeychainBackend, KeychainDomain};
+use crate::KeychainError;
+
+/// Exact byte length of a stored little-endian `u64` version floor.
+const FLOOR_BYTES: usize = 8;
+
+/// Adapts any [`KeychainBackend`] to [`ofw_keyslot::VersionFloor`] with monotone `max` updates.
+pub struct KeychainFloor<'a> {
+    backend: &'a mut dyn KeychainBackend,
+}
+
+impl<'a> KeychainFloor<'a> {
+    /// Wraps `backend` as a desktop version-floor store.
+    pub fn new(backend: &'a mut dyn KeychainBackend) -> Self {
+        Self { backend }
+    }
+}
+
+fn map_floor_err(err: KeychainError) -> FloorError {
+    match err {
+        KeychainError::Unavailable | KeychainError::AuthFailed => FloorError::Unavailable,
+        _ => FloorError::Io,
+    }
+}
+
+impl VersionFloor for KeychainFloor<'_> {
+    fn read(&mut self, store: &StoreId) -> Result<Option<u64>, FloorError> {
+        let account = floor_account(*store);
+        let Some(secret) = self
+            .backend
+            .get(KeychainDomain::VersionFloor, &account)
+            .map_err(map_floor_err)?
+        else {
+            return Ok(None);
+        };
+        let Ok(raw): Result<[u8; FLOOR_BYTES], _> = secret.as_bytes().try_into() else {
+            return Ok(None);
+        };
+        Ok(Some(u64::from_le_bytes(raw)))
+    }
+
+    fn raise(&mut self, store: &StoreId, generation: u64) -> Result<(), FloorError> {
+        if let Some(current) = self.read(store)? {
+            if current >= generation {
+                return Ok(());
+            }
+        }
+        let account = floor_account(*store);
+        self.backend
+            .set(
+                KeychainDomain::VersionFloor,
+                &account,
+                &generation.to_le_bytes(),
+            )
+            .map_err(map_floor_err)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ofw_keyslot::{FloorError, SlotId, StoreId, VersionFloor};
+
+    use super::KeychainFloor;
+    use crate::keychain::{
+        floor_account, pwslot_account, KeychainBackend, KeychainDomain, MemoryKeychain, NoKeychain,
+        MAX_KEYCHAIN_ITEM_BYTES,
+    };
+    use crate::KeychainError;
+
+    #[test]
+    fn memory_keychain_crud_and_overwrite_wipe() {
+        let mut kc = MemoryKeychain::new();
+        let dom = KeychainDomain::UnlockSecret;
+        kc.set(dom, "acct-b", b"secret-canary").unwrap();
+        let hook = kc.secret_mut(dom, "acct-b").unwrap().record_on_drop();
+        kc.set(dom, "acct-b", b"updated").unwrap();
+        let snap = hook.lock().unwrap().take().expect("overwritten wiped");
+        assert_eq!(snap.bytes, vec![0u8; b"secret-canary".len()]);
+
+        kc.set(dom, "acct-a", b"other").unwrap();
+        assert_eq!(kc.list_accounts(dom).unwrap(), vec!["acct-a", "acct-b"]);
+        let dbg = format!("{kc:?}");
+        assert!(!dbg.contains("updated") && !dbg.contains("acct-b"));
+        let got = kc.get(dom, "acct-b").unwrap().unwrap();
+        assert_eq!(got.as_bytes(), b"updated");
+        kc.delete(dom, "acct-b").unwrap();
+        kc.delete(dom, "missing").unwrap();
+        assert!(kc.get(dom, "acct-b").unwrap().is_none());
+    }
+
+    #[test]
+    fn keychain_validation_no_keychain_and_prefixes() {
+        let mut kc = MemoryKeychain::new();
+        let dom = KeychainDomain::UnlockSecret;
+        assert_eq!(kc.set(dom, "", b"x"), Err(KeychainError::InvalidInput));
+        assert_eq!(kc.set(dom, "a\0b", b"x"), Err(KeychainError::InvalidInput));
+        let big = vec![1u8; MAX_KEYCHAIN_ITEM_BYTES + 1];
+        assert_eq!(kc.set(dom, "ok", &big), Err(KeychainError::InvalidInput));
+
+        let mut none = NoKeychain;
+        assert!(!none.supports_floor());
+        assert_eq!(none.get(dom, "a").unwrap_err(), KeychainError::Unavailable);
+        assert_eq!(none.set(dom, "a", b"x"), Err(KeychainError::Unavailable));
+        assert_eq!(none.delete(dom, "a"), Err(KeychainError::Unavailable));
+        assert_eq!(none.list_accounts(dom), Err(KeychainError::Unavailable));
+
+        let store = StoreId::new([0x11; 16]);
+        let pw = pwslot_account(store, SlotId::new([0x22; 16]));
+        assert!(pw.starts_with("pwslot.") && !pw.starts_with("ks."));
+        assert!(floor_account(store).starts_with("floor."));
+    }
+
+    struct FailKeychain(KeychainError);
+
+    impl KeychainBackend for FailKeychain {
+        fn get(
+            &self,
+            _: KeychainDomain,
+            _: &str,
+        ) -> Result<Option<ofw_secret::Secret>, KeychainError> {
+            Err(self.0)
+        }
+        fn set(&mut self, _: KeychainDomain, _: &str, _: &[u8]) -> Result<(), KeychainError> {
+            Err(self.0)
+        }
+        fn delete(&mut self, _: KeychainDomain, _: &str) -> Result<(), KeychainError> {
+            Err(self.0)
+        }
+        fn list_accounts(&self, _: KeychainDomain) -> Result<Vec<String>, KeychainError> {
+            Err(self.0)
+        }
+    }
+
+    #[test]
+    fn floor_is_monotone_and_treats_bad_length_as_missing() {
+        let store = StoreId::new([0xAB; 16]);
+        let mut kc = MemoryKeychain::new();
+        let mut floor = KeychainFloor::new(&mut kc);
+        assert_eq!(floor.read(&store), Ok(None));
+
+        floor.raise(&store, 5).expect("initial raise");
+        assert_eq!(floor.read(&store), Ok(Some(5)));
+
+        floor.raise(&store, 3).expect("lower is no-op");
+        assert_eq!(floor.read(&store), Ok(Some(5)));
+
+        floor.raise(&store, 8).expect("higher advances");
+        assert_eq!(floor.read(&store), Ok(Some(8)));
+
+        kc.set(
+            KeychainDomain::VersionFloor,
+            &floor_account(store),
+            b"short",
+        )
+        .unwrap();
+        let mut floor = KeychainFloor::new(&mut kc);
+        assert_eq!(floor.read(&store), Ok(None));
+        floor.raise(&store, 9).expect("repairs corrupt length");
+        assert_eq!(floor.read(&store), Ok(Some(9)));
+    }
+
+    #[test]
+    fn floor_maps_keychain_errors_conservatively() {
+        let store = StoreId::new([0xCD; 16]);
+        let mut none = NoKeychain;
+        assert_eq!(
+            KeychainFloor::new(&mut none).read(&store),
+            Err(FloorError::Unavailable)
+        );
+
+        let mut locked = FailKeychain(KeychainError::AuthFailed);
+        assert_eq!(
+            KeychainFloor::new(&mut locked).read(&store),
+            Err(FloorError::Unavailable)
+        );
+
+        let mut os_err = FailKeychain(KeychainError::OsError(-50));
+        assert_eq!(
+            KeychainFloor::new(&mut os_err).raise(&store, 1),
+            Err(FloorError::Io)
+        );
+    }
+}
