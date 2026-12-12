@@ -12,6 +12,7 @@ pub mod signer_tile;
 pub mod status_bar;
 pub mod table;
 pub mod text_field;
+pub mod tx_diagram;
 
 pub use button::Button;
 pub use header::{Header, NetworkKind};
@@ -28,3 +29,7 @@ pub use signer_tile::{
 };
 pub use status_bar::{BackendStatus, SignerPresence, SignerStatusDot, StatusBar};
 pub use text_field::TextField;
+pub use tx_diagram::{
+    compute_fee, TxDiagram, TxFee, TxInput, TxModel, TxOutput, MAX_A11Y_DETAIL_NODES,
+    MAX_VISUAL_FLOW_NODES,
+};
