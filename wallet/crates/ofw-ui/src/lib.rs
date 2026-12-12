@@ -70,7 +70,7 @@ pub use focus::FocusManager;
 pub use geometry::{Padding, Point, Rect, Size};
 pub use layout::{Column, CrossAlign, Row};
 pub use ofw_font::{Font, GlyphCache};
-pub use ofw_raster::{Canvas, Color};
+pub use ofw_raster::{Canvas, Color, Path};
 pub use render::{Fonts, PaintCx};
 pub use theme::{
     contrast_ratio, relative_luminance, FocusRingStyle, TextStyle, Theme, CORNER_RADIUS,
@@ -78,4 +78,8 @@ pub use theme::{
     MIN_TEXT_CONTRAST, MIN_UI_CONTRAST,
 };
 pub use widget::{EventCx, LayoutCx, Widget};
-pub use widgets::{Button, Label, SecureTextField, TextField};
+pub use widgets::{
+    checked_sum_sats, format_btc_sats, format_fee_rate_tenths, format_grouped_u64, sats_a11y_value,
+    Button, Label, LiveQueue, SecureTextField, TextField, WalletSpeech, WarningKind, MAX_BTC_SATS,
+    MAX_QUEUED_SPEECH, SATS_PER_BTC,
+};

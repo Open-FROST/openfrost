@@ -12,11 +12,14 @@ use crate::widget::Widget;
 
 #[path = "render_glyph.rs"]
 mod glyph;
+#[path = "render_path.rs"]
+mod path;
 #[path = "render_scope.rs"]
 mod scope;
 
 #[cfg(test)]
 pub(crate) use self::glyph::{take_draw_glyph_calls, take_draw_text_calls};
+use self::path::to_i32_exact;
 pub(crate) use self::scope::PaintFocus;
 use self::scope::{PaintScope, Painting};
 
@@ -180,28 +183,6 @@ impl<'a> PaintCx<'a> {
         }
     }
 
-    /// `push_clip` clips drawing to `rect` in local logical coordinates.
-    pub fn push_clip(&mut self, rect: Rect) {
-        let device = rect.translate(self.origin).to_device(self.scale);
-        self.canvas.push_clip(device);
-        self.clip_depth += 1;
-    }
-
-    /// `pop_clip` restores the previous clip rectangle within the active paint scope.
-    pub fn pop_clip(&mut self) {
-        if self.clip_depth > self.clip_floor {
-            self.canvas.pop_clip();
-            self.clip_depth -= 1;
-        }
-    }
-
-    fn unwind_clips(&mut self, target: usize) {
-        while self.clip_depth > target {
-            self.canvas.pop_clip();
-            self.clip_depth -= 1;
-        }
-    }
-
     /// `with_origin` shifts the drawing origin by `offset` while running `f`.
     pub fn with_origin(&mut self, offset: Point, f: impl FnOnce(&mut PaintCx<'_>)) {
         let scope = PaintScope::enter(self, None, offset);
@@ -255,11 +236,4 @@ impl<'a> PaintCx<'a> {
     pub(crate) fn focus_ring(&self) -> Option<(Rect, FocusRingStyle)> {
         self.focus_ring
     }
-}
-
-fn to_i32_exact(value: f64) -> Option<i32> {
-    if !value.is_finite() || value < f64::from(i32::MIN) || value > f64::from(i32::MAX) {
-        return None;
-    }
-    Some(value as i32)
 }
