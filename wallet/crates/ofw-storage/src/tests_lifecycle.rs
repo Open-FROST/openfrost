@@ -1,4 +1,4 @@
-//! Lifecycle tests: create/open/fallback, staging crash recovery and desktop version floor.
+//! Tests for wallet creation, probing, unlock fallback, staging recovery and version floor.
 
 #![forbid(unsafe_code)]
 
@@ -122,6 +122,7 @@ fn staging_crash_recovery_promotes_keychain_secret_on_open() {
         probe,
         WalletProbe::Locked {
             has_keychain_unlock: true,
+            has_fallback_password: false,
             ..
         }
     ));
@@ -136,8 +137,9 @@ fn desktop_floor_blocks_rollback() {
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
     let old_keyring = fs::read(wdir.join("keyring")).unwrap();
-    w.run_monthly_rekey(&mut kc, T0 + (REKEY_SECONDS as u64))
-        .unwrap();
+    assert!(w
+        .run_monthly_rekey(&mut kc, T0 + (REKEY_SECONDS as u64))
+        .unwrap());
     drop(w);
     fs::write(wdir.join("keyring"), &old_keyring).unwrap();
     let err = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap_err();

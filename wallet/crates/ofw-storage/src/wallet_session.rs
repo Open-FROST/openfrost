@@ -13,8 +13,10 @@ use crate::keychain::KeychainBackend;
 use crate::record::unix_to_clock;
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
-use crate::unlock::{map_change_err, staging_account_for_dir, sweep_orphan_unlock_items, Reauth};
-use crate::unlock_ops::{reauth_store, with_desktop_env};
+use crate::unlock::{
+    map_change_err, staging_account_for_dir, sweep_orphan_unlock_items, with_desktop_env, Reauth,
+};
+use crate::unlock_ops::reauth_store;
 use crate::{BackupWarning, StorageError};
 
 /// Live unlocked desktop wallet handle holding the directory lock, keyslot session and sealed state.
@@ -113,13 +115,16 @@ impl OpenedWallet {
         self.root.backup_warning()
     }
 
-    /// Runs an automatic monthly re-key, rotating the master key and sealed state directory.
+    /// Runs an automatic monthly re-key when due at `now_unix`, returning whether a rotation ran.
     pub fn run_monthly_rekey(
         &mut self,
         keychain: &mut dyn KeychainBackend,
         now_unix: u64,
-    ) -> Result<(), StorageError> {
+    ) -> Result<bool, StorageError> {
         self.require_writable()?;
+        if !self.is_rekey_due(now_unix) {
+            return Ok(false);
+        }
         let (secs, day) = unix_to_clock(now_unix);
         self.states
             .set_pending_rekey_clock(Some(RekeyClock::at_rekey(secs, day)));
@@ -129,7 +134,8 @@ impl OpenedWallet {
         });
         self.states.set_pending_rekey_clock(None);
         self.sync_after_change();
-        res.map_err(map_change_err)
+        res.map_err(map_change_err)?;
+        Ok(true)
     }
 
     fn reauth_for_change(
@@ -167,11 +173,13 @@ impl OpenedWallet {
         res.map_err(map_change_err)
     }
 
-    fn finish_replace(&mut self, kc: &mut dyn KeychainBackend) {
+    fn finish_replace(&mut self, committed: bool, kc: &mut dyn KeychainBackend) {
         self.states.set_pending_rekey_clock(None);
         self.sync_after_change();
-        if let Ok(staging) = staging_account_for_dir(self.root.path()) {
-            sweep_orphan_unlock_items(self.store_id, &self.slot_ids, &staging, kc);
+        if committed && !self.is_locked() {
+            if let Ok(staging) = staging_account_for_dir(self.root.path()) {
+                sweep_orphan_unlock_items(self.store_id, &self.slot_ids, &staging, kc);
+            }
         }
     }
 
@@ -201,7 +209,7 @@ impl OpenedWallet {
                 &NewSlot { factors: &factors },
             )
         });
-        self.finish_replace(keychain);
+        self.finish_replace(res.is_ok(), keychain);
         res.map_err(map_change_err)
     }
 }

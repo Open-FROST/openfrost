@@ -2,7 +2,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::fs;
 use std::path::Path;
 
 use ofw_keyslot::{
@@ -15,10 +14,11 @@ use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
 use crate::record::unix_to_clock;
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
-use crate::unlock::{map_change_err, secret_32_to_password, staging_account_for_dir, CreateAuth};
-use crate::unlock_ops::with_desktop_env;
+use crate::unlock::{
+    map_change_err, secret_32_to_password, staging_account_for_dir, with_desktop_env, CreateAuth,
+};
 use crate::wallet_session::OpenedWallet;
-use crate::StorageError;
+use crate::{KeychainError, StorageError};
 
 /// Creates a brand-new desktop wallet at `dir` sealed under an `ofw-keyslot` format 1 keyring.
 pub fn create_wallet(
@@ -27,11 +27,8 @@ pub fn create_wallet(
     keychain: &mut dyn KeychainBackend,
     now_unix: u64,
 ) -> Result<OpenedWallet, StorageError> {
-    if fs::symlink_metadata(dir.join("keyring")).is_ok() {
-        return Err(StorageError::AlreadyExists);
-    }
     match auth {
-        CreateAuth::Keychain => create_keychain_only(dir, keychain, now_unix),
+        CreateAuth::Keychain => create_keychain_core(dir, keychain, now_unix).map(|(w, _, _)| w),
         CreateAuth::Password { typed, retyped } => {
             create_password_only(dir, typed, retyped, keychain, now_unix)
         }
@@ -41,18 +38,28 @@ pub fn create_wallet(
     }
 }
 
-fn create_password_only(
-    dir: &Path,
+fn require_keychain_backend(kc: &dyn KeychainBackend) -> Result<(), StorageError> {
+    kc.supports_floor()
+        .then_some(())
+        .ok_or(StorageError::Keychain(KeychainError::Unavailable))
+}
+
+fn is_uncertain_change(err: &ChangeError) -> bool {
+    matches!(
+        err,
+        ChangeError::Uncertain(_) | ChangeError::Damaged(_) | ChangeError::Cleanup(_)
+    )
+}
+
+fn create_store_with_password(
+    root: &mut HardenedRoot,
+    states: &mut WalletStates,
     typed: &Password,
     retyped: &Password,
-    keychain: &mut dyn KeychainBackend,
-    now_unix: u64,
-) -> Result<OpenedWallet, StorageError> {
-    typed.validate()?;
-    retyped.validate()?;
-    let (mut root, mut states) = prepare_empty_dir(dir, keychain, now_unix)?;
+    kc: &mut dyn KeychainBackend,
+) -> Result<Store, ChangeError> {
     let factors = [NewFactor::Password { typed, retyped }];
-    let store = with_desktop_env(&mut root, &mut states, keychain, |env| {
+    with_desktop_env(root, states, kc, |env| {
         Store::create(
             env,
             &mut OsEntropy,
@@ -60,21 +67,86 @@ fn create_password_only(
             &NewSlot { factors: &factors },
         )
     })
-    .map_err(map_change_err)?;
-    Ok(OpenedWallet::from_parts(root, states, store))
 }
 
-fn create_keychain_only(
+fn create_password_only(
+    dir: &Path,
+    typed: &Password,
+    retyped: &Password,
+    kc: &mut dyn KeychainBackend,
+    now_unix: u64,
+) -> Result<OpenedWallet, StorageError> {
+    typed.validate()?;
+    retyped.validate()?;
+    let (mut root, mut states, created) = lock_empty_dir(dir, kc, now_unix)?;
+    clear_stale_staging(root.path(), kc);
+    root.apply_time_machine_exclusion();
+    match create_store_with_password(&mut root, &mut states, typed, retyped, kc) {
+        Ok(store) => Ok(OpenedWallet::from_parts(root, states, store)),
+        Err(err) => {
+            if !is_uncertain_change(&err) && created {
+                root.remove_empty_created();
+            }
+            Err(map_change_err(err))
+        }
+    }
+}
+
+fn clear_stale_staging(canon_dir: &Path, keychain: &mut dyn KeychainBackend) {
+    if keychain.supports_floor() {
+        if let Ok(staging) = staging_account_for_dir(canon_dir) {
+            let _ = keychain.delete(KeychainDomain::UnlockSecret, &staging);
+        }
+    }
+}
+
+fn create_keychain_core(
     dir: &Path,
     keychain: &mut dyn KeychainBackend,
     now_unix: u64,
-) -> Result<OpenedWallet, StorageError> {
-    let (staging, secret, kc_pwd) = stage_unlock_secret(dir, keychain)?;
-    let (mut root, mut states) = prepare_empty_or_cleanup(dir, &staging, keychain, now_unix)?;
-    let store =
-        create_store_or_cleanup(&mut root, &mut states, &kc_pwd, &kc_pwd, &staging, keychain)?;
-    promote_staged_secret(&store, store.slot_ids()[0], &staging, &secret, keychain)?;
-    Ok(OpenedWallet::from_parts(root, states, store))
+) -> Result<(OpenedWallet, SlotId, bool), StorageError> {
+    require_keychain_backend(keychain)?;
+    let (mut root, mut states, created) = lock_empty_dir(dir, keychain, now_unix)?;
+    let (staging, secret, kc_pwd) = stage_or_cleanup(&mut root, created, keychain)?;
+    root.apply_time_machine_exclusion();
+    let store = match create_store_with_password(&mut root, &mut states, &kc_pwd, &kc_pwd, keychain)
+    {
+        Ok(store) => store,
+        Err(err) => {
+            if !is_uncertain_change(&err) {
+                let _ = keychain.delete(KeychainDomain::UnlockSecret, &staging);
+                if created {
+                    let _ = root.erase_wallet_entries_only();
+                    root.remove_empty_created();
+                }
+            }
+            return Err(map_change_err(err));
+        }
+    };
+    let kc_slot = store.slot_ids()[0];
+    promote_staged_secret(&store, kc_slot, &staging, &secret, keychain)?;
+    Ok((
+        OpenedWallet::from_parts(root, states, store),
+        kc_slot,
+        created,
+    ))
+}
+
+fn stage_or_cleanup(
+    root: &mut HardenedRoot,
+    created: bool,
+    kc: &mut dyn KeychainBackend,
+) -> Result<(String, Secret, Password), StorageError> {
+    match stage_unlock_secret(root.path(), kc) {
+        Ok(staged) => Ok(staged),
+        Err(err) => {
+            if created && root.verify_root_identity("cleanup_dir").is_ok() {
+                let _ = std::fs::remove_dir(root.path());
+                let _ = crate::fs_open::sync_parent_dir(root.path());
+            }
+            Err(err)
+        }
+    }
 }
 
 fn create_keychain_with_fallback(
@@ -86,68 +158,50 @@ fn create_keychain_with_fallback(
 ) -> Result<OpenedWallet, StorageError> {
     typed.validate()?;
     retyped.validate()?;
-    let (staging, secret, kc_pwd) = stage_unlock_secret(dir, keychain)?;
-    let (mut root, mut states) = prepare_empty_or_cleanup(dir, &staging, keychain, now_unix)?;
-    let store =
-        create_store_or_cleanup(&mut root, &mut states, typed, retyped, &staging, keychain)?;
-    let mut wallet = OpenedWallet::from_parts(root, states, store);
-    let kc_slot = add_staged_keychain_slot(&mut wallet, typed, &kc_pwd, &staging, keychain)?;
-    let store = wallet.store.as_ref().ok_or(StorageError::Locked)?;
-    promote_staged_secret(store, kc_slot, &staging, &secret, keychain)?;
-    Ok(wallet)
-}
-
-fn add_staged_keychain_slot(
-    wallet: &mut OpenedWallet,
-    typed: &Password,
-    kc_pwd: &Password,
-    staging: &str,
-    kc: &mut dyn KeychainBackend,
-) -> Result<SlotId, StorageError> {
-    let reauth = crate::unlock::Reauth::Password(typed);
-    match wallet.add_password_slot(reauth, kc_pwd, kc_pwd, kc) {
-        Ok(id) => Ok(id),
-        Err(StorageError::KeyslotChange(err)) => {
-            cleanup_staging_if_uncommitted(&err, staging, kc);
-            Err(map_change_err(err))
-        }
+    require_keychain_backend(keychain)?;
+    let (mut wallet, kc_slot, created) = create_keychain_core(dir, keychain, now_unix)?;
+    match wallet.add_password_slot(crate::unlock::Reauth::Keychain, typed, retyped, keychain) {
+        Ok(_) => Ok(wallet),
         Err(err) => {
-            let _ = kc.delete(KeychainDomain::UnlockSecret, staging);
+            let keep_committed = matches!(
+                err,
+                StorageError::KeyslotChange(ref ce) if is_uncertain_change(ce)
+            );
+            if !keep_committed {
+                rollback_new_wallet(wallet, kc_slot, created, keychain);
+            }
             Err(err)
         }
     }
 }
 
-fn create_store_or_cleanup(
-    root: &mut HardenedRoot,
-    states: &mut WalletStates,
-    typed: &Password,
-    retyped: &Password,
-    staging: &str,
-    keychain: &mut dyn KeychainBackend,
-) -> Result<Store, StorageError> {
-    let factors = [NewFactor::Password { typed, retyped }];
-    match with_desktop_env(root, states, keychain, |env| {
-        Store::create(
-            env,
-            &mut OsEntropy,
-            Platform::Desktop,
-            &NewSlot { factors: &factors },
-        )
-    }) {
-        Ok(store) => Ok(store),
-        Err(err) => {
-            cleanup_staging_if_uncommitted(&err, staging, keychain);
-            Err(map_change_err(err))
-        }
+fn rollback_new_wallet(
+    mut wallet: OpenedWallet,
+    kc_slot: SlotId,
+    created_dir: bool,
+    kc: &mut dyn KeychainBackend,
+) {
+    let store_id = wallet.store_id();
+    wallet.lock();
+    let _ = kc.delete(
+        KeychainDomain::UnlockSecret,
+        &pwslot_account(store_id, kc_slot),
+    );
+    if let Ok(staging) = staging_account_for_dir(wallet.root.path()) {
+        let _ = kc.delete(KeychainDomain::UnlockSecret, &staging);
+    }
+    if created_dir {
+        let _ = wallet.root.erase_locked_dir();
+    } else {
+        let _ = wallet.root.erase_wallet_entries_only();
     }
 }
 
 fn stage_unlock_secret(
-    dir: &Path,
+    canon_dir: &Path,
     keychain: &mut dyn KeychainBackend,
 ) -> Result<(String, Secret, Password), StorageError> {
-    let staging = staging_account_for_dir(dir)?;
+    let staging = staging_account_for_dir(canon_dir)?;
     let secret = draw_secret_32(OsEntropy::fill_bytes)?;
     let kc_pwd = secret_32_to_password(&secret)?;
     keychain.set(KeychainDomain::UnlockSecret, &staging, secret.as_bytes())?;
@@ -167,40 +221,12 @@ fn promote_staged_secret(
     Ok(())
 }
 
-fn prepare_empty_or_cleanup(
-    dir: &Path,
-    staging: &str,
-    keychain: &mut dyn KeychainBackend,
-    now_unix: u64,
-) -> Result<(HardenedRoot, WalletStates), StorageError> {
-    match prepare_empty_dir(dir, keychain, now_unix) {
-        Ok(parts) => Ok(parts),
-        Err(err) => {
-            let _ = keychain.delete(KeychainDomain::UnlockSecret, staging);
-            Err(err)
-        }
-    }
-}
-
-fn cleanup_staging_if_uncommitted(
-    err: &ChangeError,
-    staging: &str,
-    keychain: &mut dyn KeychainBackend,
-) {
-    if !matches!(
-        err,
-        ChangeError::Uncertain(_) | ChangeError::Damaged(_) | ChangeError::Cleanup(_)
-    ) {
-        let _ = keychain.delete(KeychainDomain::UnlockSecret, staging);
-    }
-}
-
-fn prepare_empty_dir(
+fn lock_empty_dir(
     dir: &Path,
     keychain: &mut dyn KeychainBackend,
     now_unix: u64,
-) -> Result<(HardenedRoot, WalletStates), StorageError> {
-    let mut root = HardenedRoot::create_or_open(dir.to_path_buf())?;
+) -> Result<(HardenedRoot, WalletStates, bool), StorageError> {
+    let (mut root, created) = HardenedRoot::create_empty(dir.to_path_buf())?;
     let (secs, day) = unix_to_clock(now_unix);
     let mut states = WalletStates::new(
         root.path().to_path_buf(),
@@ -211,9 +237,15 @@ fn prepare_empty_dir(
     let start_res = with_desktop_env(&mut root, &mut states, keychain, |env| {
         start(env, Platform::Desktop)
     })
-    .map_err(StorageError::KeyslotStart)?;
-    if matches!(start_res, Start::Keyring(_)) {
-        return Err(StorageError::AlreadyExists);
+    .map_err(StorageError::KeyslotStart);
+    match start_res {
+        Ok(Start::Empty) => Ok((root, states, created)),
+        Ok(Start::Keyring(_)) => Err(StorageError::AlreadyExists),
+        Err(err) => {
+            if created {
+                root.remove_empty_created();
+            }
+            Err(err)
+        }
     }
-    Ok((root, states))
 }

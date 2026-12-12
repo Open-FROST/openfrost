@@ -1,4 +1,4 @@
-//! Lifecycle tests: monthly rekey, slot add/replace, PinStore, poison, erase and lock wipes.
+//! Tests for monthly re-key, slot replacement, PinStore, poisoning, erasure and lock wipes.
 
 #![forbid(unsafe_code)]
 
@@ -29,9 +29,12 @@ fn monthly_rekey_rotates_state_dir_and_preserves_records() {
     let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
     w.save_snapshot(b"keep-me", T0 + 5).unwrap();
     assert!(!w.is_rekey_due(T0 + 60));
+    assert!(!w.run_monthly_rekey(&mut kc, T0 + 60).unwrap());
+    assert_eq!(w.state_gen(), 1);
     assert!(w.is_rekey_due(T0 + (REKEY_SECONDS as u64)));
-    w.run_monthly_rekey(&mut kc, T0 + (REKEY_SECONDS as u64))
-        .unwrap();
+    assert!(w
+        .run_monthly_rekey(&mut kc, T0 + (REKEY_SECONDS as u64))
+        .unwrap());
     assert_eq!(w.state_gen(), 2);
     assert_eq!(w.snapshot(), Some(&b"keep-me"[..]));
     assert!(!wdir.join("state-0000000000000001").exists());

@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+use std::sync::Mutex;
+
 use ofw_keyslot::{FloorError, StoreId, VersionFloor};
 
 use crate::keychain::{floor_account, KeychainBackend, KeychainDomain};
@@ -10,7 +12,13 @@ use crate::KeychainError;
 /// Exact byte length of a stored little-endian `u64` version floor.
 const FLOOR_BYTES: usize = 8;
 
+/// Serializes in-process read-compare-set floor updates across concurrent handles.
+static FLOOR_RAISE_LOCK: Mutex<()> = Mutex::new(());
+
 /// Adapts any [`KeychainBackend`] to [`ofw_keyslot::VersionFloor`] with monotone `max` updates.
+///
+/// In-process raises serialize through a process-wide mutex. Cross-process monotonicity relies on
+/// holding the wallet directory's exclusive [`crate::HardenedRoot`] lock for the target store.
 pub struct KeychainFloor<'a> {
     backend: &'a mut dyn KeychainBackend,
 }
@@ -32,12 +40,10 @@ fn map_floor_err(err: KeychainError) -> FloorError {
 impl VersionFloor for KeychainFloor<'_> {
     fn read(&mut self, store: &StoreId) -> Result<Option<u64>, FloorError> {
         let account = floor_account(*store);
-        let Some(secret) = self
-            .backend
-            .get(KeychainDomain::VersionFloor, &account)
-            .map_err(map_floor_err)?
-        else {
-            return Ok(None);
+        let secret = match self.backend.get(KeychainDomain::VersionFloor, &account) {
+            Ok(Some(secret)) => secret,
+            Ok(None) | Err(KeychainError::InvalidData) => return Ok(None),
+            Err(err) => return Err(map_floor_err(err)),
         };
         let Ok(raw): Result<[u8; FLOOR_BYTES], _> = secret.as_bytes().try_into() else {
             return Ok(None);
@@ -46,6 +52,7 @@ impl VersionFloor for KeychainFloor<'_> {
     }
 
     fn raise(&mut self, store: &StoreId, generation: u64) -> Result<(), FloorError> {
+        let _guard = FLOOR_RAISE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(current) = self.read(store)? {
             if current >= generation {
                 return Ok(());
@@ -179,6 +186,9 @@ mod tests {
             KeychainFloor::new(&mut locked).read(&store),
             Err(FloorError::Unavailable)
         );
+
+        let mut bad_data = FailKeychain(KeychainError::InvalidData);
+        assert_eq!(KeychainFloor::new(&mut bad_data).read(&store), Ok(None));
 
         let mut os_err = FailKeychain(KeychainError::OsError(-50));
         assert_eq!(

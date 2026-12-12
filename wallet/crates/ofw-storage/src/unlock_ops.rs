@@ -2,46 +2,17 @@
 
 #![forbid(unsafe_code)]
 
-use ofw_keyslot::{
-    Env, Fresh, Inputs, Keyring, MissingFloor, NoKeystore, OpenError, Password, SlotId, Store,
-};
+use ofw_keyslot::{Fresh, Inputs, Keyring, MissingFloor, OpenError, Password, SlotId, Store};
 use ofw_secret::Secret;
 
 use crate::entropy::UNLOCK_SECRET_LEN;
-use crate::floor::KeychainFloor;
 use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
-use crate::unlock::{is_password_slot, map_open_err, secret_32_to_password, Reauth};
+use crate::unlock::{
+    is_password_slot, map_open_err, secret_32_to_password, with_desktop_env, Reauth,
+};
 use crate::StorageError;
-
-/// Runs `f` with a desktop `ofw_keyslot::Env` wired to `root`, `states` and optional floor.
-pub(crate) fn with_desktop_env<T>(
-    root: &mut HardenedRoot,
-    states: &mut WalletStates,
-    keychain: &mut dyn KeychainBackend,
-    f: impl FnOnce(&mut Env<'_>) -> T,
-) -> T {
-    let mut ks = NoKeystore;
-    if keychain.supports_floor() {
-        let mut floor = KeychainFloor::new(keychain);
-        let mut env = Env {
-            root,
-            keystore: &mut ks,
-            states,
-            floor: Some(&mut floor),
-        };
-        f(&mut env)
-    } else {
-        let mut env = Env {
-            root,
-            keystore: &mut ks,
-            states,
-            floor: None,
-        };
-        f(&mut env)
-    }
-}
 
 /// Orders password slots so slots without a matching keychain `pwslot` are tried first.
 pub(crate) fn order_password_slots(keyring: &Keyring, kc: &dyn KeychainBackend) -> Vec<SlotId> {
@@ -53,16 +24,15 @@ pub(crate) fn order_password_slots(keyring: &Keyring, kc: &dyn KeychainBackend) 
         Vec::new()
     };
     let (mut non_kc, mut with_kc) = (Vec::new(), Vec::new());
-    for slot in keyring
+    for s in keyring
         .slots()
         .iter()
         .filter(|s| is_password_slot(keyring, s.id))
     {
-        let acct = pwslot_account(store_id, slot.id);
-        if accts.iter().any(|a| a == &acct) {
-            with_kc.push(slot.id);
+        if accts.iter().any(|a| a == &pwslot_account(store_id, s.id)) {
+            with_kc.push(s.id);
         } else {
-            non_kc.push(slot.id);
+            non_kc.push(s.id);
         }
     }
     non_kc.extend(with_kc);
@@ -134,15 +104,15 @@ fn try_live_pwslots(
     saw_mismatch: &mut bool,
 ) -> Result<Option<Store>, StorageError> {
     let store_id = keyring.header().store_id;
-    for slot in keyring
+    for s in keyring
         .slots()
         .iter()
         .filter(|s| is_password_slot(keyring, s.id))
     {
-        let Some((_, pwd)) = load_kc_pwd(kc, &pwslot_account(store_id, slot.id))? else {
+        let Some((_, pwd)) = load_kc_pwd(kc, &pwslot_account(store_id, s.id))? else {
             continue;
         };
-        if let Some(store) = try_open_slot(root, states, keyring, slot.id, &pwd, kc, missing)? {
+        if let Some(store) = try_open_slot(root, states, keyring, s.id, &pwd, kc, missing)? {
             return Ok(Some(store));
         }
         *saw_mismatch = true;
@@ -166,12 +136,12 @@ pub(crate) fn open_via_keychain_or_staging(
     if let Some((staged, pwd)) = load_kc_pwd(kc, staging_acct)? {
         match open_matching_password_slot(root, states, keyring, &pwd, kc, missing) {
             Ok((store, slot_id)) => {
-                let promoted = pwslot_account(store.store_id(), slot_id);
-                kc.set(KeychainDomain::UnlockSecret, &promoted, staged.as_bytes())?;
-                let _ = kc.delete(KeychainDomain::UnlockSecret, staging_acct);
+                promote_recovered(kc, store.store_id(), slot_id, staging_acct, &staged)?;
                 return Ok(store);
             }
-            Err(StorageError::WrongCredentials) => {}
+            Err(StorageError::WrongCredentials) => {
+                let _ = kc.delete(KeychainDomain::UnlockSecret, staging_acct);
+            }
             Err(err) => return Err(err),
         }
     }
@@ -180,6 +150,19 @@ pub(crate) fn open_via_keychain_or_staging(
     } else {
         StorageError::NoKeychainSlot
     })
+}
+
+fn promote_recovered(
+    kc: &mut dyn KeychainBackend,
+    store_id: ofw_keyslot::StoreId,
+    slot_id: SlotId,
+    staging_acct: &str,
+    staged: &Secret,
+) -> Result<(), StorageError> {
+    let promoted = pwslot_account(store_id, slot_id);
+    kc.set(KeychainDomain::UnlockSecret, &promoted, staged.as_bytes())?;
+    let _ = kc.delete(KeychainDomain::UnlockSecret, staging_acct);
+    Ok(())
 }
 
 fn try_reauth_slot(

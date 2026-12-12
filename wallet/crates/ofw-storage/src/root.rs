@@ -42,6 +42,16 @@ impl std::fmt::Debug for HardenedRoot {
 }
 
 impl HardenedRoot {
+    fn from_locked(path: PathBuf, dir: File, dev_ino: (u64, u64)) -> Self {
+        Self {
+            path,
+            dir_fd: Arc::new(dir),
+            dev_ino,
+            session: 0,
+            backup_warning: None,
+        }
+    }
+
     /// Opens an existing `0700` owned directory and takes its exclusive `flock` without side effects.
     pub fn open_existing(path: PathBuf) -> Result<Self, StorageError> {
         let (dir, dev_ino) = open_dir_hardened(&path).map_err(|err| {
@@ -53,13 +63,7 @@ impl HardenedRoot {
         })?;
         lock_dir_exclusive(&dir)?;
         let canon = anchor_canonical_path(&path, dev_ino)?;
-        Ok(Self {
-            path: canon,
-            dir_fd: Arc::new(dir),
-            dev_ino,
-            session: 0,
-            backup_warning: None,
-        })
+        Ok(Self::from_locked(canon, dir, dev_ino))
     }
 
     /// Creates a new `0700` directory or locks an existing empty owned directory, tightening `0700`.
@@ -80,16 +84,7 @@ impl HardenedRoot {
         let canon = anchor_canonical_path(&path, dev_ino)?;
         ensure_dir_empty(&canon, KEYRING_FILE)?;
         tighten_dir_mode(&dir)?;
-        Ok((
-            Self {
-                path: canon,
-                dir_fd: Arc::new(dir),
-                dev_ino,
-                session: 0,
-                backup_warning: None,
-            },
-            created,
-        ))
+        Ok((Self::from_locked(canon, dir, dev_ino), created))
     }
 
     /// Creates or opens an empty `0700` wallet directory, takes `flock` and applies backup xattr.
@@ -139,6 +134,14 @@ impl HardenedRoot {
         self.dev_ino
     }
 
+    /// Removes a newly created empty root directory when creation aborts before writing files.
+    pub(crate) fn remove_empty_created(self) {
+        if self.verify_root_identity("cleanup_dir").is_ok() {
+            let _ = fs::remove_dir(&self.path);
+            let _ = sync_parent_dir(&self.path);
+        }
+    }
+
     /// Erases only allowlisted wallet entries (`keyring`, `keyring.tmp`, `state-*/{state,state.tmp}`).
     pub(crate) fn erase_wallet_entries_only(&mut self) -> Result<(), StorageError> {
         self.verify_root_identity("erase_wallet")
@@ -168,10 +171,7 @@ fn map_io(op: &'static str, err: io::Error) -> IoError {
 }
 
 fn is_safe_state_name(name: &str) -> bool {
-    name.starts_with(STATE_DIR_PREFIX)
-        && !name.contains('/')
-        && !name.contains('\\')
-        && !name.contains('\0')
+    name.starts_with(STATE_DIR_PREFIX) && !name.contains(['/', '\\', '\0'])
 }
 
 impl Root for HardenedRoot {
@@ -230,8 +230,7 @@ impl Root for HardenedRoot {
         self.verify_root_identity("states")?;
         let mut names = Vec::new();
         for entry in fs::read_dir(&self.path).map_err(|e| map_io("states", e))? {
-            let entry = entry.map_err(|e| map_io("states", e))?;
-            if let Some(name) = entry.file_name().to_str() {
+            if let Some(name) = entry.map_err(|e| map_io("states", e))?.file_name().to_str() {
                 if is_safe_state_name(name) {
                     names.push(name.to_owned());
                 }

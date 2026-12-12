@@ -7,12 +7,16 @@ use std::fs;
 use std::path::{Component, Path};
 
 use ofw_keyslot::{
-    ChangeError, FactorKind, Keyring, OpenError, Password, SlotConfigError, SlotId, StoreId,
+    ChangeError, Env, FactorKind, Keyring, NoKeystore, OpenError, Password, SlotConfigError,
+    SlotId, StoreId,
 };
 use ofw_secret::Secret;
 
 use crate::entropy::UNLOCK_SECRET_LEN;
+use crate::floor::KeychainFloor;
 use crate::keychain::{pwslot_prefix, staging_account, KeychainBackend, KeychainDomain};
+use crate::root::HardenedRoot;
+use crate::states::WalletStates;
 use crate::StorageError;
 
 /// Unauthenticated summary returned by [`crate::probe_wallet`] before unlock.
@@ -110,12 +114,15 @@ pub(crate) fn canonical_wallet_path_bytes(dir: &Path) -> Result<Vec<u8>, Storage
     let mut tail = Vec::new();
     let mut cur = dir;
     loop {
-        if let Ok(canon) = fs::canonicalize(cur) {
-            let mut resolved = canon;
-            for part in tail.into_iter().rev() {
-                resolved.push(part);
+        match fs::canonicalize(cur) {
+            Ok(mut resolved) => {
+                for part in tail.into_iter().rev() {
+                    resolved.push(part);
+                }
+                return Ok(path_to_bytes(&resolved));
             }
-            return Ok(path_to_bytes(&resolved));
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(StorageError::Io("canonicalize", err.kind())),
         }
         let name = cur.file_name().ok_or(StorageError::InvalidInput)?;
         if matches!(
@@ -178,7 +185,7 @@ pub(crate) fn is_password_slot(keyring: &Keyring, slot_id: SlotId) -> bool {
     })
 }
 
-/// Deletes orphaned `pwslot.<store_id>.*` items for removed slots and stale staging items.
+/// Deletes orphaned `pwslot.<store_id>.*` items for removed slots and any leftover staging item.
 pub(crate) fn sweep_orphan_unlock_items(
     store_id: StoreId,
     live_slots: &[SlotId],
@@ -188,21 +195,44 @@ pub(crate) fn sweep_orphan_unlock_items(
     if !keychain.supports_floor() {
         return;
     }
+    let _ = keychain.delete(KeychainDomain::UnlockSecret, staging_acct);
     let Ok(accounts) = keychain.list_accounts(KeychainDomain::UnlockSecret) else {
         return;
     };
     let prefix = pwslot_prefix(store_id);
-    let mut has_live_pwslot = false;
     for acct in accounts {
         if let Some(slot_hex) = acct.strip_prefix(&prefix) {
-            if live_slots.iter().any(|id| id.to_hex() == slot_hex) {
-                has_live_pwslot = true;
-            } else {
+            if !live_slots.iter().any(|id| id.to_hex() == slot_hex) {
                 let _ = keychain.delete(KeychainDomain::UnlockSecret, &acct);
             }
         }
     }
-    if has_live_pwslot {
-        let _ = keychain.delete(KeychainDomain::UnlockSecret, staging_acct);
+}
+
+/// Runs `f` with a desktop `ofw_keyslot::Env` wired to `root`, `states` and optional floor.
+pub(crate) fn with_desktop_env<T>(
+    root: &mut HardenedRoot,
+    states: &mut WalletStates,
+    kc: &mut dyn KeychainBackend,
+    f: impl FnOnce(&mut Env<'_>) -> T,
+) -> T {
+    let mut ks = NoKeystore;
+    if kc.supports_floor() {
+        let mut floor = KeychainFloor::new(kc);
+        let mut env = Env {
+            root,
+            keystore: &mut ks,
+            states,
+            floor: Some(&mut floor),
+        };
+        f(&mut env)
+    } else {
+        let mut env = Env {
+            root,
+            keystore: &mut ks,
+            states,
+            floor: None,
+        };
+        f(&mut env)
     }
 }

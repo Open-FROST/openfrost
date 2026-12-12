@@ -47,6 +47,8 @@ mod tests_fs_hardening;
 #[cfg(all(test, unix))]
 mod tests_lifecycle;
 #[cfg(all(test, unix))]
+mod tests_lifecycle_hardening;
+#[cfg(all(test, unix))]
 mod tests_lifecycle_ops;
 mod unlock;
 mod unlock_ops;
