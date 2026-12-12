@@ -3,12 +3,14 @@
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ofw_ui::{App, Cursor, NodeId, Point};
+use ofw_ui::{A11ySnapshot, App, AppEffect, Cursor, Handled, NodeId, Point};
 
-use crate::effects::is_secure_focus;
-use crate::objc::{class, sel, Id, OwnedObj, YES};
+use crate::app_host::HostStep;
+use crate::effects::{is_secure_focus, EffectBatch};
+use crate::objc::{class, sel, send_id_0, Id, OwnedObj, NIL, YES};
 use crate::objc_msg::send_bool_0;
 use crate::secure::SecureInputState;
+use crate::secure_keys::SecureKeyTracker;
 
 static NEXT_HOST_GEN: AtomicU64 = AtomicU64::new(1);
 
@@ -27,12 +29,16 @@ impl HeadlessEffects {
 
 pub(crate) struct AppState {
     pub(crate) host_gen: u64,
+    pub(crate) lifecycle_gen: u64,
     pub(crate) app: App,
     pub(crate) ime: crate::text_input::ImeState,
     pub(crate) secure_input: SecureInputState,
+    pub(crate) pressed_secure_keys: SecureKeyTracker,
+    pub(crate) disable_retries: u8,
     pub(crate) a11y: crate::a11y::A11yBridge,
     pub(crate) view: Id,
     pub(crate) window: Id,
+    app_delegate: Option<OwnedObj>,
     menu_target: Option<OwnedObj>,
     pub(crate) cursor: Cursor,
     pub(crate) right_down: Option<Point>,
@@ -47,34 +53,68 @@ thread_local! {
     static STATE: RefCell<Option<AppState>> = const { RefCell::new(None) };
 }
 
+pub(crate) struct NativeHandles {
+    pub(crate) view: Id,
+    pub(crate) window: Id,
+    pub(crate) app_delegate: Option<OwnedObj>,
+    pub(crate) menu_target: Option<OwnedObj>,
+    pub(crate) owned: Vec<OwnedObj>,
+}
+
 impl AppState {
-    pub(crate) fn new(
-        app: App,
-        view: Id,
-        window: Id,
-        menu_target: Option<OwnedObj>,
-        owned: Vec<OwnedObj>,
-        headless: bool,
-    ) -> AppState {
-        let mut secure_input = SecureInputState::new();
+    pub(crate) fn new(app: App, handles: NativeHandles, headless: bool) -> AppState {
+        let mut secure_input = SecureInputState::with_app_active(!headless && ns_app_is_active());
         secure_input.set_secure_focus(is_secure_focus(&app.a11y_snapshot()));
         AppState {
             host_gen: NEXT_HOST_GEN.fetch_add(1, Ordering::Relaxed),
+            lifecycle_gen: 1,
             app,
             ime: crate::text_input::ImeState::new(),
             secure_input,
+            pressed_secure_keys: SecureKeyTracker::new(),
+            disable_retries: 0,
             a11y: crate::a11y::A11yBridge::new(),
-            view,
-            window,
-            menu_target,
+            view: handles.view,
+            window: handles.window,
+            app_delegate: handles.app_delegate,
+            menu_target: handles.menu_target,
             cursor: Cursor::Default,
             right_down: None,
             menu_opener: None,
             window_open: true,
             headless,
             headless_effects: HeadlessEffects::default(),
-            _owned: owned,
+            _owned: handles.owned,
         }
+    }
+
+    pub(crate) fn finish_step(
+        &mut self,
+        before: &A11ySnapshot,
+        handled: Handled,
+        mut effects: Vec<AppEffect>,
+    ) -> HostStep {
+        let mid = self.app.a11y_snapshot();
+        let discard = self.sync_focus_state(&mut effects);
+        let after = self.app.a11y_snapshot();
+        let saw_lock = before.locked || mid.locked || after.locked;
+        if mid.locked || after.locked {
+            self.bump_lifecycle();
+        }
+        HostStep {
+            handled,
+            batch: EffectBatch::from_step(before, &mid, &after, effects),
+            discard,
+            saw_lock,
+        }
+    }
+
+    pub(crate) fn bump_lifecycle(&mut self) {
+        self.lifecycle_gen = self.lifecycle_gen.wrapping_add(1);
+    }
+
+    pub(crate) fn app_delegate_ptr(&self) -> Id {
+        self.app_delegate.as_ref().map_or(NIL, OwnedObj::as_ptr)
     }
 
     pub(crate) fn sync_focus_state(&mut self, effects: &mut Vec<ofw_ui::AppEffect>) -> Option<Id> {
@@ -85,6 +125,14 @@ impl AppState {
             effects,
         )
         .then_some(self.view)
+    }
+}
+
+pub(crate) fn ns_app_is_active() -> bool {
+    // SAFETY: `NSApplication.sharedApplication` responds to `isActive` on the main thread.
+    unsafe {
+        let ns_app = send_id_0(class(c"NSApplication"), sel(c"sharedApplication"));
+        !ns_app.is_null() && send_bool_0(ns_app, sel(c"isActive")) == YES
     }
 }
 
@@ -105,8 +153,6 @@ pub(crate) fn is_headless() -> bool {
     try_with_state(|s| s.headless).unwrap_or(false)
 }
 
-/// `install_state` stores `state` only when the thread-local slot is empty so it never overwrites
-/// live state or drops Objective-C objects while holding a `RefMut` borrow.
 pub(crate) fn install_state(state: AppState) {
     STATE.with(|slot| {
         let mut guard = slot.borrow_mut();
@@ -115,7 +161,6 @@ pub(crate) fn install_state(state: AppState) {
     });
 }
 
-/// `clear_state` takes `AppState` out of the thread-local slot and drops it outside `RefMut`.
 pub(crate) fn clear_state() {
     let old = STATE.with(|slot| slot.borrow_mut().take());
     drop(old);
@@ -143,7 +188,7 @@ pub(crate) fn active_handles() -> Option<(Id, Id)> {
 
 pub(crate) fn active_menu_handles() -> Option<(Id, Id)> {
     try_with_state(|s| {
-        if !s.window_open || s.headless {
+        if !s.window_open || s.headless || s.app.is_locked() {
             return None;
         }
         let target = s.menu_target.as_ref()?.as_ptr();

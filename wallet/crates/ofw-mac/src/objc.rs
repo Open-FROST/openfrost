@@ -37,7 +37,6 @@ pub const ENC_BOOL_1: &CStr = c"B@:@";
 pub const ENC_BOOL_1: &CStr = c"c@:@";
 
 pub const NIL: Id = null_mut();
-const NS_UTF8_STRING_ENCODING: usize = 4;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -206,54 +205,7 @@ pub unsafe fn send_id_0(obj: Id, selector: Sel) -> Id {
     f(obj, selector)
 }
 
-pub fn ns_string(text: &str) -> OwnedObj {
-    let cls = class(c"NSString");
-    // SAFETY: `NSString` responds to `alloc` and `initWithBytes:length:encoding:`.
-    unsafe {
-        let alloc = send_id_0(cls, sel(c"alloc"));
-        let init: extern "C" fn(Id, Sel, *const u8, usize, usize) -> Id =
-            transmute(objc_msgSend as *const ());
-        let obj = init(
-            alloc,
-            sel(c"initWithBytes:length:encoding:"),
-            text.as_ptr(),
-            text.len(),
-            NS_UTF8_STRING_ENCODING,
-        );
-        OwnedObj::from_retained(obj)
-    }
-}
-
-/// # Safety
-///
-/// `obj` must be null or a valid `NSString` instance.
-pub unsafe fn from_ns_string(obj: Id) -> Option<String> {
-    if obj.is_null() {
-        return None;
-    }
-    let _pool = AutoreleasePool::new();
-    // SAFETY: `obj` is a valid `NSString`, and `dataUsingEncoding:` returns UTF-8 `NSData`
-    // preserving embedded NUL bytes.
-    unsafe {
-        let get_data: extern "C" fn(Id, Sel, usize) -> Id = transmute(objc_msgSend as *const ());
-        let data = get_data(obj, sel(c"dataUsingEncoding:"), NS_UTF8_STRING_ENCODING);
-        if data.is_null() {
-            return None;
-        }
-        let get_len: extern "C" fn(Id, Sel) -> usize = transmute(objc_msgSend as *const ());
-        let len = get_len(data, sel(c"length"));
-        if len == 0 {
-            return Some(String::new());
-        }
-        let get_bytes: extern "C" fn(Id, Sel) -> *const u8 = transmute(objc_msgSend as *const ());
-        let ptr = get_bytes(data, sel(c"bytes"));
-        if ptr.is_null() {
-            return None;
-        }
-        let slice = std::slice::from_raw_parts(ptr, len);
-        std::str::from_utf8(slice).ok().map(str::to_owned)
-    }
-}
+pub use crate::objc_str::{from_ns_string, ns_string};
 
 #[cfg(test)]
 #[path = "objc_tests.rs"]

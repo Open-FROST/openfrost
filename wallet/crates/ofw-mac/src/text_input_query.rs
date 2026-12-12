@@ -7,6 +7,9 @@ use crate::text_input::{
     NS_NOT_FOUND,
 };
 use crate::text_input_utf16::{utf16_len, utf16_range_to_scalars};
+use crate::text_input_widths::{
+    scalar_range_to_utf16_widths, utf16_range_to_scalars_widths, PlainUtf16Widths,
+};
 
 const FALLBACK_CARET_HEIGHT: f32 = 20.0;
 
@@ -14,15 +17,17 @@ pub(crate) fn focused_node(snapshot: &A11ySnapshot) -> Option<&ofw_ui::A11yNode>
     snapshot.focus.and_then(|id| snapshot.node(id))
 }
 
-pub(crate) fn clamp_replacement_range(
+pub(crate) fn clamp_replacement_range_with_widths(
     snapshot: &A11ySnapshot,
+    plain_widths: &PlainUtf16Widths,
+    marked: Option<&str>,
     replacement: Utf16Range,
 ) -> Option<(usize, usize)> {
     if replacement.location == NS_NOT_FOUND {
         return None;
     }
-    let info = focused_node(snapshot)?.text.as_ref()?;
-    Some(utf16_range_to_scalars(&info.value, replacement))
+    let widths = plain_widths.widths_for(snapshot, marked)?;
+    Some(utf16_range_to_scalars_widths(&widths, replacement))
 }
 
 /// `selected_range_from_snapshot` reads the focused field caret or selection in document offsets.
@@ -38,6 +43,21 @@ pub fn selected_range_from_snapshot(snapshot: &A11ySnapshot) -> Utf16Range {
     scalar_range_to_utf16(&info.value, span)
 }
 
+pub(crate) fn selected_range_with_ime(snapshot: &A11ySnapshot, ime: &ImeState) -> Utf16Range {
+    let Some(info) = focused_node(snapshot).and_then(|n| n.text.as_ref()) else {
+        return Utf16Range::NOT_FOUND;
+    };
+    let span = if info.selection.0 < info.selection.1 {
+        info.selection
+    } else {
+        (info.caret, info.caret)
+    };
+    match ime.plain_widths.widths_for(snapshot, ime.marked_text()) {
+        Some(widths) => scalar_range_to_utf16_widths(&widths, span),
+        None => scalar_range_to_utf16(&info.value, span),
+    }
+}
+
 /// `marked_range_from_snapshot` reads the active marked range in UTF-16 document offsets.
 pub fn marked_range_from_snapshot(snapshot: &A11ySnapshot, ime: &ImeState) -> Utf16Range {
     let Some(marked) = ime.marked_text() else {
@@ -47,13 +67,21 @@ pub fn marked_range_from_snapshot(snapshot: &A11ySnapshot, ime: &ImeState) -> Ut
     let Some(info) = focused_node(snapshot).and_then(|n| n.text.as_ref()) else {
         return Utf16Range::new(0, len);
     };
+    let widths = ime.plain_widths.widths_for(snapshot, Some(marked));
     if let Some(range) = info.marked_range {
-        let utf16 = scalar_range_to_utf16(&info.value, range);
+        let utf16 = match &widths {
+            Some(w) => scalar_range_to_utf16_widths(w, range),
+            None => scalar_range_to_utf16(&info.value, range),
+        };
         if utf16.length > 0 {
             return utf16;
         }
     }
-    let caret = scalar_offset_to_utf16(&info.value, info.caret.min(info.scalar_len()));
+    let caret_scalar = info.caret.min(info.scalar_len());
+    let caret = match &widths {
+        Some(w) => scalar_range_to_utf16_widths(w, (caret_scalar, caret_scalar)).location,
+        None => scalar_offset_to_utf16(&info.value, caret_scalar),
+    };
     Utf16Range::new(caret, len)
 }
 

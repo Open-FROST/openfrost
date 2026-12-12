@@ -51,7 +51,7 @@ fn register_delegate_methods(cls: Class) {
     }
 }
 
-fn delegate_notif_methods() -> [(&'static std::ffi::CStr, *const c_void); 4] {
+fn delegate_notif_methods() -> [(&'static std::ffi::CStr, *const c_void); 5] {
     [
         (
             c"applicationDidFinishLaunching:",
@@ -69,6 +69,10 @@ fn delegate_notif_methods() -> [(&'static std::ffi::CStr, *const c_void); 4] {
             c"applicationWillTerminate:",
             on_will_terminate as *const c_void,
         ),
+        (
+            c"ofwRetryDisableSecureInput:",
+            on_retry_disable_secure_input as *const c_void,
+        ),
     ]
 }
 
@@ -83,6 +87,7 @@ extern "C" fn on_did_finish_launching(_this: Id, _cmd: Sel, _notif: Id) {
             }
             activate_app(ns_app);
         }
+        app::sync_app_active();
     });
 }
 
@@ -91,11 +96,18 @@ extern "C" fn on_did_become_active(_this: Id, _cmd: Sel, _notif: Id) {
 }
 
 extern "C" fn on_did_resign_active(_this: Id, _cmd: Sel, _notif: Id) {
-    catch_app_panic((), || app::set_app_active(false));
+    catch_app_panic((), || {
+        app::set_app_active(false);
+        app::discard_active_composition();
+    });
 }
 
 extern "C" fn on_will_terminate(_this: Id, _cmd: Sel, _notif: Id) {
     catch_app_panic((), app::mark_window_closed);
+}
+
+extern "C" fn on_retry_disable_secure_input(_this: Id, _cmd: Sel, _arg: Id) {
+    catch_app_panic((), crate::app_host::retry_disable_secure_input_callback);
 }
 
 extern "C" fn on_should_terminate_after_last_window_closed(

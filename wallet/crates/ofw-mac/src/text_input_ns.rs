@@ -9,6 +9,18 @@ use crate::objc_msg::{
 };
 use crate::text_input::Utf16Range;
 use crate::view::view_bounds;
+use crate::wipe::WipeString;
+
+/// # Safety
+///
+/// `event` must be null or a valid key `NSEvent`.
+pub(crate) unsafe fn event_key_code(event: Id) -> Option<u16> {
+    if event.is_null() {
+        return None;
+    }
+    // SAFETY: `event` is a valid key `NSEvent` by caller contract.
+    Some(unsafe { send_u16_0(event, sel(c"keyCode")) })
+}
 
 /// # Safety
 ///
@@ -22,7 +34,7 @@ pub(crate) unsafe fn translate_ns_key(event: Id, down: bool) -> Option<Event> {
         let code = send_u16_0(event, sel(c"keyCode"));
         let flags = send_u64_0(event, sel(c"modifierFlags"));
         let raw_chars = send_id_0(event, sel(c"charactersIgnoringModifiers"));
-        (code, flags, from_ns_string(raw_chars))
+        (code, flags, from_ns_string(raw_chars).map(WipeString::new))
     };
     translate_key_event(code, chars.as_deref(), flags, down)
 }
@@ -30,20 +42,20 @@ pub(crate) unsafe fn translate_ns_key(event: Id, down: bool) -> Option<Event> {
 /// # Safety
 ///
 /// `event` must be null or a valid key `NSEvent`.
-pub(crate) unsafe fn event_characters(event: Id) -> Option<String> {
+pub(crate) unsafe fn event_characters(event: Id) -> Option<WipeString> {
     if event.is_null() {
         return None;
     }
     // SAFETY: `event` is a valid key `NSEvent` responding to `characters`.
-    unsafe { from_ns_string(send_id_0(event, sel(c"characters"))) }
+    unsafe { from_ns_string(send_id_0(event, sel(c"characters"))).map(WipeString::new) }
 }
 
 /// # Safety
 ///
 /// `obj` must be null, an `NSString`, or an `NSAttributedString`.
-pub(crate) unsafe fn extract_text_arg(obj: Id) -> String {
+pub(crate) unsafe fn extract_text_arg(obj: Id) -> Option<String> {
     if obj.is_null() {
-        return String::new();
+        return None;
     }
     // SAFETY: `obj` is an `NSString` or `NSAttributedString` by caller contract.
     unsafe {
@@ -53,7 +65,7 @@ pub(crate) unsafe fn extract_text_arg(obj: Id) -> String {
         } else {
             obj
         };
-        from_ns_string(ns_str).unwrap_or_default()
+        from_ns_string(ns_str)
     }
 }
 

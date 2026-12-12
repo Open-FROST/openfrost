@@ -4,18 +4,20 @@ use std::cell::Cell;
 
 use ofw_ui::{A11ySnapshot, Event, Handled, NodeId, Rect};
 
-use crate::app::{self, active_handles, with_state, with_state_mut};
+use crate::app::{self, active_handles, try_with_state, with_state, with_state_mut};
+use crate::app_host::{deliver_to_node_mut, reconcile_secure_input};
 use crate::objc::Id;
-use crate::secure::{plan_key_down, KeyDownPlan};
+use crate::secure::{filter_direct_batch, plan_key_down, KeyDownPlan};
 use crate::text_input::{
     character_index_from_snapshot, drive_ime_batch, drive_ime_begin_key_down, drive_ime_discard,
     drive_ime_finish_key_down, drive_ime_insert_text, drive_ime_key_down,
     drive_ime_menu_bar_command, drive_ime_set_marked_text, drive_ime_unmark_text,
-    first_rect_from_snapshot, marked_range_from_snapshot, selected_range_from_snapshot,
-    substring_from_snapshot, EventBatch, ImeDriverHost, ImeState, TextInputHost, Utf16Range,
-    NS_NOT_FOUND,
+    first_rect_from_snapshot, marked_range_from_snapshot, substring_from_snapshot, EventBatch,
+    ImeDriverHost, ImeState, TextInputHost, Utf16Range, NS_NOT_FOUND,
 };
+use crate::text_input_query::selected_range_with_ime;
 use crate::view;
+use crate::wipe::{WipeEvents, WipeString};
 
 thread_local! {
     static DISCARDING: Cell<bool> = const { Cell::new(false) };
@@ -25,13 +27,26 @@ fn is_discarding() -> bool {
     DISCARDING.with(Cell::get)
 }
 
+fn is_window_open() -> bool {
+    try_with_state(|s| s.window_open).unwrap_or(false)
+}
+
+pub(crate) fn is_live_view(view: Id) -> bool {
+    !view.is_null() && try_with_state(|s| s.window_open && s.view == view) == Some(true)
+}
+
 pub(crate) fn discard_native_input_context(view_ptr: Id) {
-    crate::app_host::reconcile_secure_input();
+    reconcile_secure_input();
+    let valid = try_with_state(|s| s.window_open && s.view == view_ptr && !s.ime.has_marked_text())
+        == Some(true);
+    if !valid {
+        return;
+    }
     let prev = DISCARDING.with(|flag| flag.replace(true));
-    // SAFETY: Caller supplies null or the live `OFWView` owned by `STATE`.
+    // SAFETY: `view_ptr` was validated against `STATE.view` on the main thread.
     unsafe { view::discard_input_context(view_ptr) };
     DISCARDING.with(|flag| flag.set(prev));
-    crate::app_host::reconcile_secure_input();
+    reconcile_secure_input();
 }
 
 struct MacTextInputHost;
@@ -53,8 +68,16 @@ impl TextInputHost for MacTextInputHost {
         app::dispatch_event(ev)
     }
 
+    fn dispatch_mut(&mut self, ev: &mut Event) -> Handled {
+        app::dispatch_event_mut(ev)
+    }
+
     fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled {
         app::deliver_to_node(id, ev)
+    }
+
+    fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> Handled {
+        deliver_to_node_mut(id, ev)
     }
 
     fn cancel_composition(&mut self, owner: NodeId) {
@@ -62,14 +85,14 @@ impl TextInputHost for MacTextInputHost {
     }
 
     fn discard_input_context(&mut self) {
-        crate::app_host::reconcile_secure_input();
+        reconcile_secure_input();
         if let Some((view_ptr, _)) = active_handles() {
             discard_native_input_context(view_ptr);
         }
     }
 
     fn reconcile_secure_input(&mut self) {
-        crate::app_host::reconcile_secure_input();
+        reconcile_secure_input();
     }
 }
 
@@ -79,94 +102,169 @@ impl ImeDriverHost for MacTextInputHost {
     }
 }
 
-pub fn deliver_batch(batch: EventBatch) {
-    if with_state(|_| ()).is_some() {
-        drive_ime_batch(&mut MacTextInputHost, batch);
+pub fn record_key_down(key_code: u16, ev: Option<&Event>) {
+    with_state_mut(|s| {
+        if s.window_open {
+            let snap = s.app.a11y_snapshot();
+            s.pressed_secure_keys.record_key_down(key_code, &snap, ev);
+        }
+    });
+}
+
+pub fn allow_key_up(key_code: u16, ev: &Event) -> bool {
+    with_state_mut(|s| {
+        if !s.window_open {
+            return false;
+        }
+        let snap = s.app.a11y_snapshot();
+        s.pressed_secure_keys.allow_key_up(key_code, &snap, ev)
+    })
+    .unwrap_or(false)
+}
+
+pub fn deliver_direct_secure(batch: EventBatch) {
+    if !is_window_open() {
+        let _wipe = WipeEvents(batch.events);
+        return;
     }
+    reconcile_secure_input();
+    let allowed = with_state(|s| s.window_open.then_some(s.secure_input))
+        .flatten()
+        .and_then(|sec| filter_direct_batch(&sec, batch));
+    let Some(batch) = allowed else {
+        return;
+    };
+    let before = with_state(|s| s.app.focus_changes()).unwrap_or_default();
+    discard_composition();
+    let after = with_state(|s| s.app.focus_changes()).unwrap_or_default();
+    if after != before || !is_window_open() {
+        let _wipe = WipeEvents(batch.events);
+        return;
+    }
+    drive_ime_batch(&mut MacTextInputHost, batch);
 }
 
 pub fn key_down_plan(key_event: Option<Event>, characters: Option<&str>) -> KeyDownPlan {
-    with_state(|s| plan_key_down(&s.app.a11y_snapshot(), key_event, characters))
-        .unwrap_or(KeyDownPlan::Ime)
+    with_state(|s| {
+        s.window_open
+            .then(|| plan_key_down(&s.app.a11y_snapshot(), key_event, characters))
+    })
+    .flatten()
+    .unwrap_or(KeyDownPlan::Ime)
 }
 
 pub fn discard_composition() {
-    if with_state(|_| ()).is_some() {
+    if is_window_open() {
         drive_ime_discard(&mut MacTextInputHost);
     }
 }
 
 pub fn handle_menu_bar_command(command_id: u32, clipboard_text: Option<String>) {
-    if with_state(|_| ()).is_some() {
-        drive_ime_menu_bar_command(&mut MacTextInputHost, command_id, clipboard_text);
+    let mut guarded = clipboard_text.map(WipeString::new);
+    if is_window_open() {
+        drive_ime_menu_bar_command(
+            &mut MacTextInputHost,
+            command_id,
+            guarded.as_mut().map(WipeString::take),
+        );
     }
 }
 
 /// `key_down` brackets one `keyDown:` around `run`, so a nested `keyDown:` gets its own pin.
 pub fn key_down(run: impl FnOnce()) {
-    if with_state(|_| ()).is_some() {
+    if is_window_open() {
         drive_ime_key_down(&mut MacTextInputHost, |_| run());
     }
 }
 
-pub fn begin_key_down() {
-    if with_state(|_| ()).is_some() {
-        drive_ime_begin_key_down(&mut MacTextInputHost);
-    }
+pub fn begin_key_down() -> bool {
+    is_window_open() && drive_ime_begin_key_down(&mut MacTextInputHost)
 }
 
 pub fn finish_key_down(key_event: Option<Event>) {
-    if with_state(|_| ()).is_some() {
+    if is_window_open() {
         drive_ime_finish_key_down(&mut MacTextInputHost, key_event);
     }
 }
 
 pub fn insert_text(text: String, replacement: Utf16Range) {
-    if !is_discarding() && with_state(|_| ()).is_some() {
-        drive_ime_insert_text(&mut MacTextInputHost, text, replacement);
+    let mut guarded = WipeString::new(text);
+    if !is_discarding() && is_window_open() {
+        drive_ime_insert_text(&mut MacTextInputHost, guarded.take(), replacement);
     }
 }
 
 pub fn do_command() {
-    with_state_mut(|state| state.ime.do_command());
+    with_state_mut(|state| {
+        if state.window_open {
+            state.ime.do_command();
+        }
+    });
 }
 
 pub fn set_marked_text(text: String, selected: Utf16Range, replacement: Utf16Range) {
-    if !is_discarding() && with_state(|_| ()).is_some() {
-        drive_ime_set_marked_text(&mut MacTextInputHost, text, selected, replacement);
+    let mut guarded = WipeString::new(text);
+    if !is_discarding() && is_window_open() {
+        drive_ime_set_marked_text(&mut MacTextInputHost, guarded.take(), selected, replacement);
     }
 }
 
 pub fn unmark_text() {
-    if !is_discarding() && with_state(|_| ()).is_some() {
+    if !is_discarding() && is_window_open() {
         drive_ime_unmark_text(&mut MacTextInputHost);
     }
 }
 
 pub fn has_marked_text() -> bool {
-    with_state(|state| state.ime.has_marked_text()).unwrap_or(false)
+    try_with_state(|state| state.window_open && state.ime.has_marked_text()).unwrap_or(false)
 }
 
 pub fn selected_range() -> Utf16Range {
-    with_state(|state| selected_range_from_snapshot(&state.app.a11y_snapshot()))
-        .unwrap_or(Utf16Range::NOT_FOUND)
+    try_with_state(|state| {
+        state
+            .window_open
+            .then(|| selected_range_with_ime(&state.app.a11y_snapshot(), &state.ime))
+    })
+    .flatten()
+    .unwrap_or(Utf16Range::NOT_FOUND)
 }
 
 pub fn marked_range() -> Utf16Range {
-    with_state(|state| marked_range_from_snapshot(&state.app.a11y_snapshot(), &state.ime))
-        .unwrap_or(Utf16Range::NOT_FOUND)
+    try_with_state(|state| {
+        state
+            .window_open
+            .then(|| marked_range_from_snapshot(&state.app.a11y_snapshot(), &state.ime))
+    })
+    .flatten()
+    .unwrap_or(Utf16Range::NOT_FOUND)
 }
 
 pub fn substring(proposed: Utf16Range) -> Option<(String, Utf16Range)> {
-    with_state(|state| substring_from_snapshot(&state.app.a11y_snapshot(), proposed)).flatten()
+    try_with_state(|state| {
+        state
+            .window_open
+            .then(|| substring_from_snapshot(&state.app.a11y_snapshot(), proposed))
+    })
+    .flatten()
+    .flatten()
 }
 
 pub fn first_rect(proposed: Utf16Range) -> (Rect, Utf16Range) {
-    with_state(|state| first_rect_from_snapshot(&state.app.a11y_snapshot(), proposed))
-        .unwrap_or((Rect::ZERO, Utf16Range::NOT_FOUND))
+    try_with_state(|state| {
+        state
+            .window_open
+            .then(|| first_rect_from_snapshot(&state.app.a11y_snapshot(), proposed))
+    })
+    .flatten()
+    .unwrap_or((Rect::ZERO, Utf16Range::NOT_FOUND))
 }
 
 pub fn character_index(point: ofw_ui::Point) -> usize {
-    with_state(|state| character_index_from_snapshot(&state.app.a11y_snapshot(), point))
-        .unwrap_or(NS_NOT_FOUND)
+    try_with_state(|state| {
+        state
+            .window_open
+            .then(|| character_index_from_snapshot(&state.app.a11y_snapshot(), point))
+    })
+    .flatten()
+    .unwrap_or(NS_NOT_FOUND)
 }

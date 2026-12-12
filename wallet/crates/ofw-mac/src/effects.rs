@@ -41,6 +41,10 @@ pub trait EffectHost {
     fn is_locked(&self) -> bool {
         false
     }
+    /// `lifecycle_gen` returns a generation that changes whenever the window closes or locks.
+    fn lifecycle_gen(&self) -> u64 {
+        0
+    }
     /// `set_cursor` sets the native window cursor shape.
     fn set_cursor(&mut self, cursor: Cursor);
     /// `write_clipboard` writes plain UTF-8 text to the system pasteboard.
@@ -54,6 +58,11 @@ pub trait EffectHost {
     /// `deliver_to_opener` sends `ev` to the widget that opened a menu, which `id` names, through
     /// [`ofw_ui::App::deliver_to_opener`].
     fn deliver_to_opener(&mut self, id: NodeId, ev: Event);
+    /// `deliver_to_opener_mut` sends `ev` to the menu opener in place so sensitive buffers wipe.
+    fn deliver_to_opener_mut(&mut self, id: NodeId, ev: &mut Event) {
+        let moved = std::mem::replace(ev, Event::FocusWindow(false));
+        self.deliver_to_opener(id, moved);
+    }
     /// `take_right_down_point` takes the stored right-button press point, when present.
     fn take_right_down_point(&mut self) -> Option<Point>;
     /// `dispatch_event` sends a follow-up toolkit event into `App`.
@@ -92,35 +101,48 @@ impl EffectBatch {
         after: &A11ySnapshot,
         effects: Vec<AppEffect>,
     ) -> EffectBatch {
+        EffectBatch::from_step(before, before, after, effects)
+    }
+
+    /// `from_step` combines before, intermediate and after snapshots so a transient lock or secure
+    /// transition across `sync_focus_state` still blocks clipboard writes and announcements.
+    pub fn from_step(
+        before: &A11ySnapshot,
+        mid: &A11ySnapshot,
+        after: &A11ySnapshot,
+        effects: Vec<AppEffect>,
+    ) -> EffectBatch {
         EffectBatch {
-            block_clipboard: is_secure_focus(before) || is_secure_focus(after),
-            block_announcements: before.locked || after.locked,
+            block_clipboard: is_secure_focus(before)
+                || is_secure_focus(mid)
+                || is_secure_focus(after),
+            block_announcements: before.locked || mid.locked || after.locked,
             effects,
         }
     }
 }
 
 /// `run_effect_batch` applies `batch` through `host`, using the clipboard security recorded when
-/// [`ofw_ui::App`] produced `batch` even across nested context menu run loops.
+/// [`ofw_ui::App`] produced `batch` even across nested context menu run loops while stopping
+/// remaining side effects if the window locks or closes during a nested loop.
 pub fn run_effect_batch(host: &mut impl EffectHost, batch: EffectBatch) {
+    let start_gen = host.lifecycle_gen();
     let mut needs_redraw = false;
     for effect in batch.effects {
+        let invalid = host.is_locked() || host.lifecycle_gen() != start_gen;
         match effect {
             AppEffect::Redraw => needs_redraw = true,
-            AppEffect::SetCursor(cursor) => host.set_cursor(cursor),
-            AppEffect::Clipboard(text) => {
-                if !batch.block_clipboard {
-                    host.write_clipboard(&text);
-                }
+            AppEffect::SetCursor(cursor) if !invalid => host.set_cursor(cursor),
+            AppEffect::Clipboard(text) if !batch.block_clipboard && !invalid => {
+                host.write_clipboard(&text);
             }
-            AppEffect::ShowMenu { opener, spec, at } => {
+            AppEffect::ShowMenu { opener, spec, at } if !invalid => {
                 show_context_menu(host, opener, &spec, at);
             }
-            AppEffect::Announce(announcement) => {
-                if !batch.block_announcements {
-                    host.announce(&announcement);
-                }
+            AppEffect::Announce(announcement) if !batch.block_announcements && !invalid => {
+                host.announce(&announcement);
             }
+            _ => {}
         }
     }
     if needs_redraw {
@@ -139,8 +161,12 @@ pub fn run_effects(host: &mut impl EffectHost, effects: Vec<AppEffect>) {
 /// `route_context_menu_command` delivers a chosen context menu item id to its menu opener through
 /// [`ofw_ui::App::deliver_to_opener`], dropping the command when no eligible opener exists.
 pub fn route_context_menu_command(host: &mut impl EffectHost, id: u32) {
+    if host.is_locked() {
+        return;
+    }
     if let Some(opener) = host.menu_opener() {
-        host.deliver_to_opener(opener, Event::MenuCommand(id));
+        let mut ev = Event::MenuCommand(id);
+        host.deliver_to_opener_mut(opener, &mut ev);
     }
 }
 
@@ -150,17 +176,19 @@ fn show_context_menu(
     spec: &ofw_ui::MenuSpec,
     at: Point,
 ) {
-    if !at.is_finite() {
+    if host.is_locked() || !at.is_finite() {
         return;
     }
     let items = translate_menu_spec(spec);
     if !has_popup_items(&items) {
         return;
     }
+    let menu_gen = host.lifecycle_gen();
     let prev = host.replace_menu_opener(opener);
     let popped = host.popup_context_menu(&items, at);
-    let _ = host.replace_menu_opener(prev);
-    if popped {
+    let valid_after = !host.is_locked() && host.lifecycle_gen() == menu_gen;
+    let _ = host.replace_menu_opener(if valid_after { prev } else { None });
+    if popped && valid_after {
         if let Some(release_at) = host.take_right_down_point() {
             host.dispatch_event(Event::MouseUp {
                 at: release_at,

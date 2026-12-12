@@ -24,6 +24,34 @@ fn ns_string_round_trips_utf8_including_cjk_emoji_and_embedded_nul() {
 }
 
 #[test]
+fn from_ns_string_rejects_unpaired_utf16_surrogate_and_extract_text_arg_preserves_none() {
+    let _pool = AutoreleasePool::new();
+    let bad_unit: u16 = 0xD800;
+    // SAFETY: `NSString` accepts `stringWithCharacters:length:` over a valid `u16` slice.
+    let bad_ns = unsafe {
+        let f: extern "C" fn(Id, Sel, *const u16, usize) -> Id =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(
+            class(c"NSString"),
+            sel(c"stringWithCharacters:length:"),
+            &bad_unit,
+            1,
+        )
+    };
+    assert!(!bad_ns.is_null());
+    // SAFETY: `bad_ns` is a live `NSString` holding an unpaired surrogate code unit.
+    let from_bad = unsafe { from_ns_string(bad_ns) };
+    // SAFETY: `bad_ns` is a live `NSString` passed to `extract_text_arg`.
+    let arg_bad = unsafe { crate::text_input_ns::extract_text_arg(bad_ns) };
+    let empty = ns_string("");
+    // SAFETY: `empty` is a live empty `NSString`.
+    let arg_empty = unsafe { crate::text_input_ns::extract_text_arg(empty.as_ptr()) };
+    assert_eq!(from_bad, None);
+    assert_eq!(arg_bad, None);
+    assert_eq!(arg_empty.as_deref(), Some(""));
+}
+
+#[test]
 fn runtime_registers_class_pair_and_finds_text_input_protocol() {
     let _pool = AutoreleasePool::new();
     assert!(!class(c"NSObject").is_null());

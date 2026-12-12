@@ -3,9 +3,9 @@
 use ofw_ui::{A11ySnapshot, App, AppEffect, Event, Handled, NodeId};
 
 use crate::effects::is_secure_focus;
-use crate::events::clean_typed_text;
 use crate::secure::SecureInputState;
-use crate::text_input::{ImeState, Utf16Range, NS_NOT_FOUND};
+use crate::text_input::ImeState;
+use crate::wipe::WipeEvents;
 
 /// `EventBatch` pairs events built from one callback with the node focused when the batch started.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +27,15 @@ impl EventBatch {
         }
     }
 
+    /// `secure` builds a batch pinned to secure focus before any composition discard can run.
+    pub fn secure(origin_focus: Option<NodeId>, events: Vec<Event>) -> EventBatch {
+        EventBatch {
+            origin_focus,
+            events,
+            origin_secure: Some(true),
+        }
+    }
+
     pub(crate) fn plain(origin_focus: Option<NodeId>, events: Vec<Event>) -> EventBatch {
         EventBatch {
             origin_focus,
@@ -35,37 +44,48 @@ impl EventBatch {
         }
     }
 
-    /// `deliver` dispatches each event while focus stays on `origin_focus` without turning secure,
-    /// skipping `Text` after a handled `Key`. The batch stops after any dispatch that changes
-    /// `mark`, even when focus comes back to `origin_focus` within that dispatch.
+    /// `deliver` dispatches each event while focus stays on `origin_focus` with matching secure
+    /// status, skipping `Text` after a handled `Key` and wiping every skipped or remaining event.
     pub fn deliver<H: TextInputHost, M: PartialEq>(
         self,
         host: &mut H,
         mut mark: impl FnMut(&mut H) -> M,
     ) {
-        if self.events.is_empty() {
+        let origin = self.origin_focus;
+        let mut guard = WipeEvents(self.events);
+        if guard.0.is_empty() {
             return;
         }
-        let started_secure = self
+        let sec = self
             .origin_secure
             .unwrap_or_else(|| is_secure_focus(&host.snapshot()));
         let mut suppress_text = false;
-        for ev in self.events {
-            let snap = host.snapshot();
-            if snap.focus != self.origin_focus || (!started_secure && is_secure_focus(&snap)) {
+        for ev in &mut guard.0 {
+            if !matches_target(&host.snapshot(), origin, sec) {
                 break;
             }
             if suppress_text && matches!(ev, Event::Text(_)) {
+                ev.wipe_text();
                 continue;
             }
-            let is_key = matches!(ev, Event::Key { .. });
             let before = mark(host);
-            suppress_text |= host.dispatch(ev).is_handled() && is_key;
+            suppress_text |= dispatch_and_wipe(host, ev);
             if mark(host) != before {
                 break;
             }
         }
     }
+}
+
+fn dispatch_and_wipe<H: TextInputHost>(host: &mut H, ev: &mut Event) -> bool {
+    let is_key = matches!(ev, Event::Key { .. });
+    let handled = host.dispatch_mut(ev).is_handled();
+    ev.wipe_text();
+    handled && is_key
+}
+
+fn matches_target(snap: &A11ySnapshot, origin: Option<NodeId>, want_sec: bool) -> bool {
+    snap.focus == origin && is_secure_focus(snap) == want_sec
 }
 
 /// `TextInputHost` connects platform-free IME and key batching to [`App`] or native `AppState`.
@@ -78,8 +98,18 @@ pub trait TextInputHost {
     fn focus_changes(&self) -> u64;
     /// `dispatch` delivers one event and reports whether a widget handled the event.
     fn dispatch(&mut self, ev: Event) -> Handled;
+    /// `dispatch_mut` delivers one event in place so sensitive text buffers wipe after routing.
+    fn dispatch_mut(&mut self, ev: &mut Event) -> Handled {
+        let moved = std::mem::replace(ev, Event::FocusWindow(false));
+        self.dispatch(moved)
+    }
     /// `deliver_to` sends `ev` directly to `id` when eligible.
     fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled;
+    /// `deliver_to_mut` sends `ev` directly to `id` in place so sensitive buffers wipe.
+    fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> Handled {
+        let moved = std::mem::replace(ev, Event::FocusWindow(false));
+        self.deliver_to(id, moved)
+    }
     /// `cancel_composition` sends the cancel of a discarded composition to `owner` through
     /// [`App::cancel_composition`], even behind a modal or while the window is locked.
     fn cancel_composition(&mut self, owner: NodeId);
@@ -102,12 +132,20 @@ impl TextInputHost for App {
         App::focus_changes(self)
     }
 
-    fn dispatch(&mut self, ev: Event) -> Handled {
-        self.handle_event(ev).0
+    fn dispatch(&mut self, mut ev: Event) -> Handled {
+        self.handle_event_mut(&mut ev).0
     }
 
-    fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled {
-        App::deliver_to(self, id, ev).0
+    fn dispatch_mut(&mut self, ev: &mut Event) -> Handled {
+        self.handle_event_mut(ev).0
+    }
+
+    fn deliver_to(&mut self, id: NodeId, mut ev: Event) -> Handled {
+        App::deliver_to_mut(self, id, &mut ev).0
+    }
+
+    fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> Handled {
+        App::deliver_to_mut(self, id, ev).0
     }
 
     fn cancel_composition(&mut self, owner: NodeId) {
@@ -123,7 +161,7 @@ pub trait ImeDriverHost: TextInputHost {
 }
 
 /// `drive_batch` delivers `batch` through `host`. The batch stops once focus has left its origin
-/// or turned secure.
+/// or changed secure status.
 pub fn drive_batch(host: &mut impl TextInputHost, batch: EventBatch) {
     batch.deliver(host, |h| h.focus_changes());
 }
@@ -150,112 +188,4 @@ pub fn sync_focus_state(
     }
     secure_input.set_secure_focus(is_secure_focus(&snap));
     discarded.is_some()
-}
-
-impl ImeState {
-    pub(crate) fn mark_handled(&mut self) {
-        self.handled_by_ime = true;
-    }
-
-    pub(crate) fn abort_key_down(&mut self) {
-        if !self.in_key_down {
-            return;
-        }
-        if !self.key_down_aborted {
-            self.advance_epoch();
-        }
-        self.key_down_aborted = true;
-        self.handled_by_ime = true;
-        self.pending_insert = None;
-    }
-
-    /// `advance_epoch` marks a change that ends every event batch in flight. A key press abort, a
-    /// nested key press and panic recovery each advance the epoch. Every commit, replacement or
-    /// discard of marked text does too. A batch reads the epoch after its own `ImeState` step,
-    /// so that step never stops it.
-    pub(crate) fn advance_epoch(&mut self) {
-        self.epoch = self.epoch.wrapping_add(1);
-    }
-
-    /// `clear_after_panic` drops the composition after a caught panic and always advances the
-    /// epoch, so every event batch in flight stops. A `keyDown:` in progress keeps its origin and
-    /// turns aborted, so its later callbacks and its finish deliver nothing. Outside a `keyDown:`,
-    /// key-down tracking resets.
-    pub fn clear_after_panic(&mut self) {
-        self.advance_epoch();
-        let _ = self.clear_composition();
-        if self.in_key_down {
-            self.abort_key_down();
-        } else {
-            self.reset_key_down();
-        }
-    }
-
-    pub(crate) fn is_key_down_aborted(&self) -> bool {
-        self.key_down_aborted
-    }
-
-    pub(crate) fn key_down_origin_or(&self, fallback: Option<NodeId>) -> Option<NodeId> {
-        if self.in_key_down {
-            self.key_down_origin
-        } else {
-            fallback
-        }
-    }
-
-    pub(crate) fn step_origin(&mut self, snapshot: &A11ySnapshot) -> Option<Option<NodeId>> {
-        if is_secure_focus(snapshot) {
-            self.abort_key_down();
-            self.handled_by_ime = true;
-            return None;
-        }
-        if self.in_key_down {
-            if self.key_down_aborted || snapshot.focus != self.key_down_origin {
-                self.abort_key_down();
-                return None;
-            }
-            Some(self.key_down_origin)
-        } else {
-            Some(snapshot.focus)
-        }
-    }
-
-    pub(crate) fn blocks_callback(&mut self, snapshot: &A11ySnapshot) -> bool {
-        let discarded = self.sync_snapshot(snapshot).is_some();
-        let secure = is_secure_focus(snapshot);
-        let aborted =
-            self.in_key_down && (self.key_down_aborted || snapshot.focus != self.key_down_origin);
-        if discarded || secure || aborted {
-            self.abort_key_down();
-            self.handled_by_ime = true;
-            return true;
-        }
-        false
-    }
-
-    pub(crate) fn should_flush_on_insert(&self, replacement: Utf16Range) -> bool {
-        replacement.location != NS_NOT_FOUND || self.marked.is_some()
-    }
-
-    pub(crate) fn take_pending_text(&mut self) -> Option<Event> {
-        let pending = self.pending_insert.take()?;
-        clean_typed_text(&pending).map(Event::Text)
-    }
-}
-
-pub(crate) fn plain_key_events(key_event: Option<Event>, inserted: Option<String>) -> Vec<Event> {
-    let shortcut = matches!(
-        key_event,
-        Some(Event::Key { mods, .. }) if mods.cmd || mods.ctrl
-    );
-    let mut events = Vec::new();
-    if let Some(ev) = key_event {
-        events.push(ev);
-    }
-    if !shortcut {
-        if let Some(text) = inserted.as_deref().and_then(clean_typed_text) {
-            events.push(Event::Text(text));
-        }
-    }
-    events
 }

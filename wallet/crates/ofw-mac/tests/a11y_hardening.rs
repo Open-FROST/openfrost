@@ -16,13 +16,16 @@ mod mac {
     use super::common::a11y_iso_widgets::DisabledField;
     use super::common::a11y_main::run_main_thread_tests;
     use super::common::a11y_objc::{
-        msg_bool, msg_cell, msg_hit_test, msg_id, msg_selector_allowed, msg_str, read_array,
-        release_obj, retain_obj, Point2, NIL,
+        msg_bool, msg_cell, msg_hit_test, msg_id, msg_range, msg_selector_allowed, msg_str,
+        read_array, release_obj, retain_obj, Point2, Range2, NIL,
     };
     use super::common::a11y_text_mock::TextMock;
     use super::common::a11y_widgets::{PressWidget, SecureMock};
     use ofw_mac::a11y::HeadlessA11y;
-    use ofw_ui::{A11yKey, App, Column, Event, Key, Mods, NodeId, NodeIdMap, Row, Theme};
+    use ofw_mac::text_input::NS_NOT_FOUND;
+    use ofw_ui::{
+        A11yKey, App, Column, Event, Key, Mods, NodeId, NodeIdMap, Row, TextField, Theme,
+    };
 
     fn table_cell_query_retains_receiver_when_scroll_removes_or_locks_table() {
         for mode in [VanishMode::Lock, VanishMode::Remove] {
@@ -191,6 +194,28 @@ mod mac {
         }
     }
 
+    fn closed_window_ime_queries_fail_closed_on_live_view() {
+        let field_id = NodeId::next();
+        let field = TextField::new().with_id(field_id).with_name("Memo");
+        let mut app = App::new(Box::new(Column::new().push(field)), Theme::light());
+        assert!(app.set_focus(Some(field_id)).0);
+        let mut host = HeadlessA11y::new(app);
+        let view = host.view();
+        let zero = Range2 {
+            location: 0,
+            length: 0,
+        };
+        let nf = Range2 {
+            location: NS_NOT_FOUND,
+            length: 0,
+        };
+        assert_eq!(msg_range(view, c"selectedRange"), zero);
+        host.teardown();
+        assert!(!msg_bool(view, c"hasMarkedText"));
+        assert_eq!(msg_range(view, c"selectedRange"), nf);
+        assert_eq!(msg_range(view, c"markedRange"), nf);
+    }
+
     const TESTS: &[(&str, fn())] = &[
         (
             "table_cell_query_retains_receiver_when_scroll_removes_or_locks_table",
@@ -219,6 +244,10 @@ mod mac {
         (
             "unrecognized_inherited_text_and_action_selectors_are_denied",
             unrecognized_inherited_text_and_action_selectors_are_denied,
+        ),
+        (
+            "closed_window_ime_queries_fail_closed_on_live_view",
+            closed_window_ime_queries_fail_closed_on_live_view,
         ),
     ];
 
