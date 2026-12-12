@@ -146,12 +146,19 @@ pub(crate) fn modal_scope_of(nodes: &[A11yNode]) -> Option<BTreeSet<NodeId>> {
 pub(crate) fn paint_focus_ring(
     canvas: &mut Canvas,
     rect: Rect,
+    clip: Option<Rect>,
     scale: f32,
     theme: &Theme,
     style: FocusRingStyle,
 ) {
     if rect.is_empty() || !scale.is_finite() || scale <= 0.0 {
         return;
+    }
+    if let Some(c) = clip {
+        if rect.intersect(c).is_none() {
+            return;
+        }
+        canvas.push_clip(c.to_device(scale));
     }
     let control = rect.to_device(scale);
     let separation = rect.outset(FOCUS_SEPARATION_WIDTH).to_device(scale);
@@ -161,6 +168,9 @@ pub(crate) fn paint_focus_ring(
     let (outer_color, sep_color) = theme.focus_colors(style);
     fill_band(canvas, separation, control, sep_color);
     fill_band(canvas, outer, separation, outer_color);
+    if clip.is_some() {
+        canvas.pop_clip();
+    }
 }
 
 /// `fill_band` fills the frame between `outer` and `inner`. Both rectangles have rounded device

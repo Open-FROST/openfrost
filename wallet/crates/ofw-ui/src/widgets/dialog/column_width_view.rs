@@ -15,8 +15,15 @@ const BTN_GAP: f32 = 8.0;
 const ICON_SIZE: f32 = 12.0;
 const MAX_NAME_CHARS: usize = 120;
 
-pub(super) fn format_prompt(raw: &str, min_w: u32, max_w: u32) -> String {
+pub(super) fn format_prompt(raw: &str, range: Option<(u32, u32)>) -> String {
     let safe = display_safe(raw, MAX_NAME_CHARS);
+    let Some((min_w, max_w)) = range else {
+        return if safe.trim().is_empty() {
+            "No whole-point width fits the allowed column range.".to_string()
+        } else {
+            format!("No whole-point width fits {safe}.")
+        };
+    };
     if safe.trim().is_empty() {
         format!("Column width in logical points ({min_w} to {max_w})")
     } else {
@@ -26,8 +33,7 @@ pub(super) fn format_prompt(raw: &str, min_w: u32, max_w: u32) -> String {
 
 impl ColumnWidthDialog {
     pub(super) fn layout_view(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        *self.shared.text.borrow_mut() = self.field.value().to_string();
-        self.shared.preedit.set(self.field.has_preedit());
+        self.sync_from_field();
         self.sync_field_invalid();
         let (max_w, max_h) = (non_neg(max.w), non_neg(max.h));
         let mut y = self.layout_prompt(cx, max_w);
@@ -100,7 +106,10 @@ impl ColumnWidthDialog {
     }
 
     fn paint_error(&self, cx: &mut PaintCx) {
-        if self.error_lines.is_empty() {
+        if self.error_lines.is_empty()
+            || self.shared.error.borrow().is_none()
+            || self.field.edit_epoch() != self.last_epoch.get()
+        {
             return;
         }
         let theme = *cx.theme();
@@ -114,8 +123,7 @@ impl ColumnWidthDialog {
     }
 
     pub(super) fn build_view_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
-        *self.shared.text.borrow_mut() = self.field.value().to_string();
-        self.shared.preedit.set(self.field.has_preedit());
+        self.sync_from_field();
         let root = A11yNode::new(
             self.id,
             Role::Group,

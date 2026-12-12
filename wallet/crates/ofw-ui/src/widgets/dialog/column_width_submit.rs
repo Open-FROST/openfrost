@@ -9,6 +9,7 @@ use crate::widget::{EventCx, Widget};
 use crate::widgets::{Button, TextField};
 
 const PREEDIT_MSG: &str = "Finish composing the width before applying.";
+const EMPTY_RANGE_MSG: &str = "No whole-point width fits the allowed column range.";
 
 pub(super) type ConfirmFn = Box<dyn FnMut(&dyn Widget, f32, &mut EventCx)>;
 pub(super) type CancelFn = Box<dyn FnMut(&dyn Widget, &mut EventCx)>;
@@ -17,29 +18,32 @@ pub(super) struct SharedState {
     pub(super) text: RefCell<String>,
     pub(super) error: RefCell<Option<String>>,
     pub(super) invalid: Cell<bool>,
+    pub(super) error_fresh: Cell<bool>,
     pub(super) preedit: Cell<bool>,
-    pub(super) min_w: Cell<u32>,
-    pub(super) max_w: Cell<u32>,
+    pub(super) range: Cell<Option<(u32, u32)>>,
     pub(super) on_confirm: RefCell<Option<ConfirmFn>>,
     pub(super) on_cancel: RefCell<Option<CancelFn>>,
 }
 
 impl SharedState {
-    pub(super) fn new(initial: u32, min_w: u32, max_w: u32) -> Rc<SharedState> {
+    pub(super) fn new(initial: u32, range: Option<(u32, u32)>) -> Rc<SharedState> {
         Rc::new(SharedState {
             text: RefCell::new(initial.to_string()),
             error: RefCell::new(None),
             invalid: Cell::new(false),
+            error_fresh: Cell::new(false),
             preedit: Cell::new(false),
-            min_w: Cell::new(min_w),
-            max_w: Cell::new(max_w),
+            range: Cell::new(range),
             on_confirm: RefCell::new(None),
             on_cancel: RefCell::new(None),
         })
     }
 }
 
-pub(super) fn parse_width_in(raw: &str, min_w: u32, max_w: u32) -> Result<f32, String> {
+pub(super) fn parse_width_in(raw: &str, range: Option<(u32, u32)>) -> Result<f32, String> {
+    let Some((min_w, max_w)) = range else {
+        return Err(EMPTY_RANGE_MSG.to_string());
+    };
     let trimmed = raw.trim_matches(|c: char| c.is_ascii_whitespace());
     let msg = || format!("Enter a whole number from {min_w} to {max_w} points.");
     if trimmed.is_empty() || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
@@ -79,16 +83,18 @@ pub(super) fn submit_width(shared: &SharedState, caller: &dyn Widget, cx: &mut E
         Err(PREEDIT_MSG.to_string())
     } else {
         let raw = shared.text.borrow().clone();
-        parse_width_in(&raw, shared.min_w.get(), shared.max_w.get())
+        parse_width_in(&raw, shared.range.get())
     };
     match parsed {
         Ok(width) => {
             shared.invalid.set(false);
+            shared.error_fresh.set(false);
             *shared.error.borrow_mut() = None;
             invoke_confirm(shared, caller, width, cx);
         }
         Err(msg) => {
             shared.invalid.set(true);
+            shared.error_fresh.set(true);
             *shared.error.borrow_mut() = Some(msg.clone());
             cx.announce(caller, Announcement::polite(msg));
         }

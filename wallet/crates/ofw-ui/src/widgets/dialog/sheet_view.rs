@@ -19,6 +19,8 @@ const MAX_DESC_CHARS: usize = 512;
 const CARD_BASE_WIDTH: f32 = 460.0;
 const CARD_MARGIN: f32 = 24.0;
 const CARD_PAD: f32 = 16.0;
+const FOCUS_GUTTER: f32 = 4.0;
+const MIN_INNER_WIDTH: f32 = 32.0;
 const HEADER_GAP: f32 = 8.0;
 const MAX_CONTENT_H: f32 = 16_384.0;
 const ALERT_ICON: f32 = 16.0;
@@ -37,24 +39,21 @@ impl DialogSheet {
         if !self.open || self.geom.size.is_empty() {
             self.geom.card_rect = Rect::ZERO;
             self.geom.viewport_rect = Rect::ZERO;
+            self.geom.scroll_content_h = 0.0;
             return self.geom.size;
         }
-        let avail_w = (self.geom.size.w - CARD_MARGIN * 2.0).max(0.0);
-        let max_w = if avail_w > 0.0 {
-            avail_w
-        } else {
-            self.geom.size.w
-        };
+        let pad = CARD_PAD.min((self.geom.size.w * 0.25).floor()).max(0.0);
+        let gutter = FOCUS_GUTTER.min((pad - 2.0).max(0.0));
+        let margin =
+            CARD_MARGIN.min((self.geom.size.w - pad * 2.0 - MIN_INNER_WIDTH).max(0.0) * 0.5);
+        let max_w = (self.geom.size.w - margin * 2.0).max(0.0);
         let card_w = (CARD_BASE_WIDTH * cx.theme().text_scale).min(max_w);
-        let inner_w = (card_w - CARD_PAD * 2.0).max(0.0);
+        let inner_w = (card_w - pad * 2.0).max(0.0);
+        self.geom.focus_gutter = gutter;
         let (title_h, desc_h) = self.layout_header_text(cx, inner_w);
         self.geom.content_size = self.content.layout(cx, Size::new(inner_w, MAX_CONTENT_H));
         let max_card_h = (self.geom.size.h - CARD_MARGIN * 2.0).max(self.geom.size.h.min(120.0));
-        self.place_card(title_h, desc_h, card_w, max_card_h);
-        if self.needs_initial_focus {
-            self.needs_initial_focus = false;
-            self.pending_focus = Some(Some(self.initial_focus_target()));
-        }
+        self.place_card(title_h, desc_h, card_w, max_card_h, pad);
         self.geom.size
     }
 
@@ -95,26 +94,28 @@ impl DialogSheet {
         self.desc_lines.len() as f32 * non_neg(cx.line_height(TextStyle::Body))
     }
 
-    fn place_card(&mut self, title_h: f32, desc_h: f32, card_w: f32, max_card_h: f32) {
-        let inner_w = (card_w - CARD_PAD * 2.0).max(0.0);
-        self.geom.heading_local = Rect::new(0.0, 0.0, inner_w, title_h);
-        let mut y = title_h;
+    fn place_card(&mut self, title_h: f32, desc_h: f32, card_w: f32, max_card_h: f32, pad: f32) {
+        let gutter = self.geom.focus_gutter;
+        let clip_inset = (pad - gutter).max(0.0);
+        let inner_w = (card_w - pad * 2.0).max(0.0);
+        self.geom.heading_local = Rect::new(gutter, gutter, inner_w, title_h);
+        let mut y = gutter + title_h;
         self.geom.desc_local = if desc_h > 0.0 {
             y += HEADER_GAP;
-            let r = Rect::new(0.0, y, inner_w, desc_h);
+            let r = Rect::new(gutter, y, inner_w, desc_h);
             y += desc_h;
             r
         } else {
             Rect::ZERO
         };
         self.geom.content_y = y + HEADER_GAP;
-        self.geom.scroll_content_h = self.geom.content_y + self.geom.content_size.h;
-        let wanted_h = CARD_PAD * 2.0 + self.geom.scroll_content_h;
+        self.geom.scroll_content_h = self.geom.content_y + self.geom.content_size.h + gutter;
+        let wanted_h = clip_inset * 2.0 + self.geom.scroll_content_h;
         let card_h = wanted_h.min(max_card_h);
         let cx = ((self.geom.size.w - card_w) * 0.5).max(0.0);
         let cy = ((self.geom.size.h - card_h) * 0.5).max(0.0);
         self.geom.card_rect = Rect::new(cx, cy, card_w, card_h);
-        self.geom.viewport_rect = self.geom.card_rect.inset(CARD_PAD);
+        self.geom.viewport_rect = self.geom.card_rect.inset(clip_inset);
         self.scroll_y = self.scroll_y.clamp(0.0, self.max_scroll());
     }
 
@@ -206,18 +207,31 @@ impl DialogSheet {
                 .heading_local
                 .translate(origin)
                 .translate(b.origin());
-            let mut hnode = A11yNode::new(self.heading_id, Role::Heading, title, h_bounds);
-            if self.heading_is_focusable() {
-                hnode.states.insert(States::FOCUSABLE);
-                hnode.actions.focus = true;
-            }
-            b.add_leaf(hnode);
+            let h_live = b.add_leaf(A11yNode::new(
+                self.heading_id,
+                Role::Heading,
+                title,
+                h_bounds,
+            ));
             desc_id = self.emit_desc_leaf(b, origin);
+            let rec_start = b.record_count();
             b.with_origin(self.content_origin(), |b| {
                 let _ = b.build_child(self.content.as_ref());
             });
+            self.sync_heading_focusable(b, h_live, rec_start);
         });
         desc_id
+    }
+
+    fn sync_heading_focusable(&self, b: &mut A11yBuilder, h_live: NodeId, rec_start: usize) {
+        let hf = self.focus_heading_first || !b.has_eligible_stop_since(rec_start);
+        self.heading_focusable.set(hf);
+        if hf {
+            if let Some(node) = b.node_mut(h_live) {
+                node.states.insert(States::FOCUSABLE);
+                node.actions.focus = true;
+            }
+        }
     }
 
     fn emit_desc_leaf(&self, b: &mut A11yBuilder, origin: Point) -> Option<NodeId> {

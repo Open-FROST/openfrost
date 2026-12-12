@@ -24,6 +24,7 @@ pub(super) struct SheetGeom {
     pub(super) content_y: f32,
     pub(super) content_size: Size,
     pub(super) scroll_content_h: f32,
+    pub(super) focus_gutter: f32,
 }
 
 pub(super) struct DialogSheet {
@@ -37,6 +38,7 @@ pub(super) struct DialogSheet {
     pub(super) opener: Option<NodeId>,
     pub(super) laid_out: bool,
     pub(super) needs_initial_focus: bool,
+    pub(super) heading_focusable: Cell<bool>,
     pub(super) content: Box<dyn Widget>,
     pub(super) geom: SheetGeom,
     pub(super) scroll_y: f32,
@@ -63,6 +65,7 @@ impl DialogSheet {
             opener: None,
             laid_out: false,
             needs_initial_focus: false,
+            heading_focusable: Cell::new(false),
             content,
             geom: SheetGeom::default(),
             scroll_y: 0.0,
@@ -87,13 +90,20 @@ impl DialogSheet {
         self.initial_focus_target()
     }
 
+    pub(super) fn clear_open_geom(&mut self) {
+        self.open = false;
+        self.needs_initial_focus = false;
+        self.scroll_y = 0.0;
+        self.geom.card_rect = Rect::ZERO;
+        self.geom.viewport_rect = Rect::ZERO;
+        self.geom.scroll_content_h = 0.0;
+    }
+
     pub(super) fn close(&mut self) -> Option<NodeId> {
         if !self.open {
             return None;
         }
-        self.open = false;
-        self.needs_initial_focus = false;
-        self.scroll_y = 0.0;
+        self.clear_open_geom();
         let opener = self.opener.take();
         if self.laid_out {
             self.pending_focus = Some(opener);
@@ -118,13 +128,9 @@ impl DialogSheet {
 
     pub(super) fn content_origin(&self) -> Point {
         Point::new(
-            self.geom.viewport_rect.x,
+            self.geom.viewport_rect.x + self.geom.focus_gutter,
             self.geom.viewport_rect.y + self.geom.content_y - self.scroll_y,
         )
-    }
-
-    pub(super) fn heading_is_focusable(&self) -> bool {
-        self.focus_heading_first || first_focus_stop(self.content.as_ref()).is_none()
     }
 
     pub(super) fn initial_focus_target(&self) -> NodeId {
@@ -170,7 +176,7 @@ impl Widget for DialogSheet {
     }
 
     fn focus_stops(&self) -> Vec<NodeId> {
-        if self.open && self.heading_is_focusable() {
+        if self.open {
             vec![self.heading_id]
         } else {
             Vec::new()
@@ -185,7 +191,7 @@ impl Widget for DialogSheet {
         if !self.open {
             return A11yResult::Unsupported;
         }
-        if id == self.heading_id && action == A11yAction::Focus && self.heading_is_focusable() {
+        if id == self.heading_id && action == A11yAction::Focus && self.heading_focusable.get() {
             self.scroll_y = 0.0;
             return A11yResult::Handled;
         }

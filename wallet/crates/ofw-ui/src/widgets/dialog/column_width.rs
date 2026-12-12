@@ -1,6 +1,7 @@
 //! This module implements [`ColumnWidthDialog`], the numeric column-width editor that pairs with
 //! [`crate::widgets::table::Table`].
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use super::column_width_submit::{build_controls, parse_width_in, submit_width, SharedState};
@@ -30,6 +31,7 @@ pub struct ColumnWidthDialog {
     pub(super) confirm: Button,
     pub(super) cancel: Button,
     pub(super) shared: Rc<SharedState>,
+    pub(super) last_epoch: Cell<u64>,
     pub(super) size: Size,
     pub(super) prompt_rect: Rect,
     pub(super) field_rect: Rect,
@@ -41,20 +43,16 @@ pub struct ColumnWidthDialog {
 impl ColumnWidthDialog {
     /// `new` constructs a numeric column-width editor prefilled with `current_width`.
     pub fn new(column_name: impl Into<String>, current_width: f32) -> ColumnWidthDialog {
-        let safe_w = if current_width.is_finite() {
-            current_width
-        } else {
-            DEFAULT_WIDTH
-        };
-        let initial = safe_w.clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH).round() as u32;
-        let (min_w, max_w) = (MIN_COLUMN_WIDTH as u32, MAX_COLUMN_WIDTH as u32);
-        let shared = SharedState::new(initial, min_w, max_w);
+        let initial = initial_width(current_width);
+        let range = Some((MIN_COLUMN_WIDTH as u32, MAX_COLUMN_WIDTH as u32));
+        let shared = SharedState::new(initial, range);
         let (field, confirm, cancel) = build_controls(&shared, &initial.to_string());
+        let last_epoch = Cell::new(field.edit_epoch());
         let name = column_name.into();
         ColumnWidthDialog {
             id: NodeId::next(),
             error_id: NodeId::next(),
-            prompt: format_prompt(&name, min_w, max_w),
+            prompt: format_prompt(&name, range),
             column_name: name,
             prompt_lines: Vec::new(),
             error_lines: Vec::new(),
@@ -62,6 +60,7 @@ impl ColumnWidthDialog {
             confirm,
             cancel,
             shared,
+            last_epoch,
             size: Size::ZERO,
             prompt_rect: Rect::ZERO,
             field_rect: Rect::ZERO,
@@ -98,21 +97,23 @@ impl ColumnWidthDialog {
     /// `with_range` narrows the accepted whole-point range inside the global column bounds.
     pub fn with_range(mut self, min_width: f32, max_width: f32) -> ColumnWidthDialog {
         let lo = if min_width.is_finite() {
-            min_width
+            min_width.max(MIN_COLUMN_WIDTH)
         } else {
             MIN_COLUMN_WIDTH
         };
         let hi = if max_width.is_finite() {
-            max_width
+            max_width.min(MAX_COLUMN_WIDTH)
         } else {
             MAX_COLUMN_WIDTH
         };
-        let min_u = lo.clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH).ceil() as u32;
-        let max_u = hi.clamp(min_u as f32, MAX_COLUMN_WIDTH).floor() as u32;
-        let top = max_u.max(min_u);
-        self.shared.min_w.set(min_u);
-        self.shared.max_w.set(top);
-        self.prompt = format_prompt(&self.column_name, min_u, top);
+        let range = if lo <= hi {
+            let (min_u, max_u) = (lo.ceil() as u32, hi.floor() as u32);
+            (min_u <= max_u).then_some((min_u, max_u))
+        } else {
+            None
+        };
+        self.shared.range.set(range);
+        self.prompt = format_prompt(&self.column_name, range);
         self
     }
 
@@ -143,8 +144,11 @@ impl ColumnWidthDialog {
 
     /// `parse_width` validates an ASCII integer width inside `MIN_COLUMN_WIDTH..=MAX_COLUMN_WIDTH`.
     pub fn parse_width(raw: &str) -> Result<f32, &'static str> {
-        parse_width_in(raw, MIN_COLUMN_WIDTH as u32, MAX_COLUMN_WIDTH as u32)
-            .map_err(|_| INVALID_WIDTH_MSG)
+        parse_width_in(
+            raw,
+            Some((MIN_COLUMN_WIDTH as u32, MAX_COLUMN_WIDTH as u32)),
+        )
+        .map_err(|_| INVALID_WIDTH_MSG)
     }
 }
 
@@ -173,9 +177,9 @@ impl Widget for ColumnWidthDialog {
         {
             if !mods.any() && cx.is_focused(self, self.field.id()) {
                 let _ = self.field.materialize_preedit();
-                *self.shared.text.borrow_mut() = self.field.value().to_string();
-                self.shared.preedit.set(false);
+                self.sync_from_field();
                 submit_width(&self.shared, self, cx);
+                self.sync_from_field();
                 self.sync_field_invalid();
                 return Handled::Yes;
             }
@@ -201,6 +205,19 @@ impl Widget for ColumnWidthDialog {
 }
 
 impl ColumnWidthDialog {
+    pub(super) fn sync_from_field(&self) {
+        *self.shared.text.borrow_mut() = self.field.value().to_string();
+        self.shared.preedit.set(self.field.has_preedit());
+        let epoch = self.field.edit_epoch();
+        if self.shared.error_fresh.replace(false) {
+            self.last_epoch.set(epoch);
+        } else if epoch != self.last_epoch.get() {
+            self.last_epoch.set(epoch);
+            self.shared.invalid.set(false);
+            *self.shared.error.borrow_mut() = None;
+        }
+    }
+
     pub(super) fn sync_field_invalid(&mut self) {
         let invalid = self.shared.invalid.get();
         self.field.set_invalid(invalid);
@@ -223,4 +240,13 @@ impl ColumnWidthDialog {
         }
         Handled::No
     }
+}
+
+fn initial_width(current_width: f32) -> u32 {
+    let safe_w = if current_width.is_finite() {
+        current_width
+    } else {
+        DEFAULT_WIDTH
+    };
+    safe_w.clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH).round() as u32
 }

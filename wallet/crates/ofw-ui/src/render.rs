@@ -37,7 +37,7 @@ pub struct PaintCx<'a> {
     clip_depth: usize,
     clip_floor: usize,
     clip_rects: Vec<Rect>,
-    focus_ring: Option<(Rect, FocusRingStyle)>,
+    focus_ring: Option<(Rect, Option<Rect>, FocusRingStyle)>,
 }
 
 impl<'a> PaintCx<'a> {
@@ -202,8 +202,7 @@ impl<'a> PaintCx<'a> {
             child.paint(scope.cx);
         }
         if self.owns_focus(record, child.id()) && self.focus_ring.is_none() {
-            let clipped = self.clip_focus_rect(window_rect).unwrap_or(Rect::ZERO);
-            self.focus_ring = Some((clipped, FocusRingStyle::Default));
+            self.record_window_focus_rect(window_rect, FocusRingStyle::Default);
         }
     }
 
@@ -233,12 +232,17 @@ impl<'a> PaintCx<'a> {
 
     /// `record_focus_rect` overrides the focus indicator bounds and style for the focused control.
     pub fn record_focus_rect(&mut self, local_rect: Rect, style: FocusRingStyle) {
-        let window_rect = local_rect.translate(self.origin);
-        let clipped = self.clip_focus_rect(window_rect).unwrap_or(Rect::ZERO);
-        self.focus_ring = Some((clipped, style));
+        self.record_window_focus_rect(local_rect.translate(self.origin), style);
     }
 
-    pub(crate) fn focus_ring(&self) -> Option<(Rect, FocusRingStyle)> {
+    fn record_window_focus_rect(&mut self, window_rect: Rect, style: FocusRingStyle) {
+        let clip = self.active_clip();
+        let hidden = clip.is_some_and(|c| window_rect.intersect(c).is_none());
+        let rect = if hidden { Rect::ZERO } else { window_rect };
+        self.focus_ring = Some((rect, clip, style));
+    }
+
+    pub(crate) fn focus_ring(&self) -> Option<(Rect, Option<Rect>, FocusRingStyle)> {
         self.focus_ring
     }
 }

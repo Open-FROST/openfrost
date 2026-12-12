@@ -32,10 +32,13 @@ impl App {
     /// `targets_secure` reports whether `id`, its live alias or active focus names a secure widget.
     pub(super) fn targets_secure(&self, id: NodeId) -> bool {
         let live = self.id_map.resolve_live(id);
+        let retired = self.snapshot.node(live).is_none()
+            && (self.retired_secure.contains(&id) || self.retired_secure.contains(&live));
         self.snapshot.is_secure_focus()
             || is_secure_node(&self.snapshot, live)
             || self.build.secure_widgets.contains(&id)
             || self.build.secure_widgets.contains(&live)
+            || retired
     }
 
     /// `handle_event_mut` routes `ev` in place. It wipes `ev` when a secure field, lock, wipe

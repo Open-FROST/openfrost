@@ -53,11 +53,8 @@ impl PaintCx<'_> {
         }
     }
 
-    pub(super) fn clip_focus_rect(&self, window_rect: Rect) -> Option<Rect> {
-        match self.clip_rects.last().copied() {
-            Some(clip) => window_rect.intersect(clip),
-            None => Some(window_rect),
-        }
+    pub(super) fn active_clip(&self) -> Option<Rect> {
+        self.clip_rects.last().copied()
     }
 }
 

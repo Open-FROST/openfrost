@@ -163,7 +163,14 @@ impl Widget for Table {
         self.row_height = (cx.line_height(TextStyle::Body) + ROW_VERTICAL_PAD)
             .ceil()
             .max(MIN_TARGET_SIZE);
-        self.size = Size::new(non_neg(max.w), non_neg(max.h));
+        let max_h = non_neg(max.h);
+        let h = if max_h >= 8_192.0 {
+            let rows = self.model.rows().clamp(1, 12) as f32;
+            (self.header_height + rows * self.row_height).min(max_h)
+        } else {
+            max_h
+        };
+        self.size = Size::new(non_neg(max.w), h);
         if self.floors_fit() || prev_geom.0.w.to_bits() != self.size.w.to_bits() {
             self.shrink_columns_to_fit();
         }

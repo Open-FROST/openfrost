@@ -21,14 +21,42 @@ impl DialogSheet {
         if key == Key::Tab && !mods.ctrl && !mods.alt && !mods.cmd {
             return Handled::No;
         }
+        if matches!(key, Key::Char(_) | Key::Space) && !mods.ctrl && !mods.cmd {
+            return Handled::No;
+        }
         if !mods.any() && matches!(key, Key::PageUp | Key::PageDown) {
-            let step = (self.geom.viewport_rect.h * 0.8).max(32.0);
-            let delta = if key == Key::PageUp { -step } else { step };
-            self.scroll_y = (self.scroll_y + delta).clamp(0.0, self.max_scroll());
-            cx.request_layout(self);
+            if !cx.has_live_capture() {
+                let step = (self.geom.viewport_rect.h * 0.8).max(32.0);
+                let delta = if key == Key::PageUp { -step } else { step };
+                self.scroll_y = (self.scroll_y + delta).clamp(0.0, self.max_scroll());
+                cx.request_layout(self);
+            }
             return Handled::Yes;
         }
         Handled::Yes
+    }
+
+    pub(super) fn resolve_initial_focus(
+        &mut self,
+        snap: &A11ySnapshot,
+        id_map: &NodeIdMap,
+        order: &[NodeId],
+    ) -> (Option<Option<NodeId>>, bool) {
+        if !self.open || !self.needs_initial_focus {
+            return (None, false);
+        }
+        self.needs_initial_focus = false;
+        let live_sheet = id_map.resolve_live(self.id);
+        let live_heading = id_map.resolve_live(self.heading_id);
+        if self.focus_heading_first && order.contains(&live_heading) {
+            return (Some(Some(live_heading)), true);
+        }
+        let first = order
+            .iter()
+            .copied()
+            .find(|&id| id != live_heading && is_descendant_or_self(snap, id, live_sheet));
+        let target = first.or_else(|| order.contains(&live_heading).then_some(live_heading));
+        (target.map(Some), true)
     }
 
     pub(super) fn ensure_focused_visible(
@@ -89,9 +117,7 @@ impl DialogSheet {
     }
 
     pub(super) fn cancel_in_event(&mut self, cx: &mut EventCx) {
-        self.open = false;
-        self.needs_initial_focus = false;
-        self.scroll_y = 0.0;
+        self.clear_open_geom();
         let opener = self.opener.take();
         cx.request_focus(self, opener);
         if let Some(mut cb) = self.on_cancel.take() {
@@ -105,9 +131,7 @@ impl DialogSheet {
     }
 
     pub(super) fn cancel_from_a11y(&mut self) {
-        self.open = false;
-        self.needs_initial_focus = false;
-        self.scroll_y = 0.0;
+        self.clear_open_geom();
         self.pending_focus = Some(self.opener.take());
         let Some(mut cb) = self.on_cancel.take() else {
             return;

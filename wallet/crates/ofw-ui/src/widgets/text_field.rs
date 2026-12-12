@@ -47,6 +47,7 @@ pub struct TextField {
     scroll_x: f32,
     dragging: bool,
     last_font_pt: f32,
+    edit_epoch: u64,
     on_change: Option<ChangeHandler>,
 }
 
@@ -70,6 +71,7 @@ impl TextField {
             scroll_x: 0.0,
             dragging: false,
             last_font_pt: Theme::light().font_size(TextStyle::Body),
+            edit_epoch: 0,
             on_change: None,
         }
     }
@@ -155,6 +157,7 @@ impl TextField {
     pub fn set_value(&mut self, value: impl Into<String>) {
         self.buf.set_text(&value.into());
         self.scroll_x = 0.0;
+        let _ = self.bump_edit();
     }
 
     /// `value` returns the raw committed UTF-8 string stored in this field.
@@ -178,19 +181,27 @@ impl TextField {
         self
     }
 
-    pub(super) fn notify_change(&mut self) {
-        if self.clear_invalid_on_edit {
+    pub(super) fn bump_edit(&mut self) -> bool {
+        self.edit_epoch = self.edit_epoch.wrapping_add(1);
+        if self.clear_invalid_on_edit && self.invalid {
             self.invalid = false;
             self.described_by = None;
+            return true;
         }
+        false
+    }
+
+    pub(super) fn notify_change(&mut self) -> bool {
+        let cleared = self.bump_edit();
         let Some(mut cb) = self.on_change.take() else {
-            return;
+            return cleared;
         };
         let result = catch_unwind(AssertUnwindSafe(|| cb(&self.buf.committed)));
         self.on_change = Some(cb);
         if let Err(payload) = result {
             resume_unwind(payload);
         }
+        cleared
     }
 }
 

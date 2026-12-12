@@ -14,6 +14,7 @@ use crate::render::Fonts;
 use crate::theme::Theme;
 use crate::viewport::DEFAULT_SCALE;
 use crate::widget::{LayoutCx, Widget};
+use crate::widgets::dialog::{resolve_dialog_initial_focus, scroll_dialogs_for_focus};
 use crate::widgets::MenuLayer;
 
 pub(crate) fn reserve_widget_ids(widget: &dyn Widget, id_map: &mut NodeIdMap) {
@@ -156,6 +157,46 @@ pub(crate) fn drain_focus_requests(widget: &mut dyn Widget) -> Option<Option<Nod
     focus
 }
 
+pub(crate) fn apply_focus_pair(
+    focus: &mut FocusManager,
+    id_map: &NodeIdMap,
+    order: &[NodeId],
+    primary: Option<Option<NodeId>>,
+    fallback: Option<Option<NodeId>>,
+) -> bool {
+    let mut moved = false;
+    let mut accepted = false;
+    if let Some(req) = primary {
+        let resolved = req.map(|id| id_map.resolve_live(id));
+        if resolved.is_none_or(|id| order.contains(&id)) {
+            moved |= focus.set(resolved, order);
+            accepted = true;
+        }
+    }
+    if !accepted {
+        if let Some(req) = fallback {
+            let resolved = req.map(|id| id_map.resolve_live(id));
+            moved |= focus.set(resolved, order);
+        }
+    }
+    focus.reconcile(order) || moved
+}
+
+pub(crate) fn scroll_focused_dialog(
+    root: &mut dyn Widget,
+    snapshot: &A11ySnapshot,
+    id_map: &NodeIdMap,
+    focused: Option<NodeId>,
+) -> bool {
+    let Some(id) = focused else {
+        return false;
+    };
+    let Some(node) = snapshot.node(id) else {
+        return false;
+    };
+    scroll_dialogs_for_focus(root, snapshot, id_map, id, node.bounds)
+}
+
 pub(crate) fn initial_focus_and_snapshot(
     root: &mut dyn Widget,
     theme: &Theme,
@@ -167,14 +208,16 @@ pub(crate) fn initial_focus_and_snapshot(
     let mut layout_cx = LayoutCx::new(theme, fonts, DEFAULT_SCALE);
     let _ = root.layout(&mut layout_cx, size);
     let initial_req = drain_focus_requests(root);
-    let (mut snapshot, build) =
+    let (mut snapshot, mut build) =
         build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION);
     let mut focus = FocusManager::new();
     let order = build.focus_order(&snapshot);
-    if let Some(target) = initial_req.map(|t| t.map(|id| id_map.resolve_live(id))) {
-        let _ = focus.set(target, &order);
+    let (dlg_req, _) = resolve_dialog_initial_focus(root, &snapshot, id_map, &order);
+    let _ = apply_focus_pair(&mut focus, id_map, &order, initial_req, dlg_req);
+    if scroll_focused_dialog(root, &snapshot, id_map, focus.current()) {
+        let _ = root.layout(&mut layout_cx, size);
+        (snapshot, build) = build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION);
     }
-    let _ = focus.reconcile(&order);
     apply_focus_to_snapshot(&mut snapshot, focus.current());
     (focus, snapshot, build)
 }

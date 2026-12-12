@@ -26,6 +26,31 @@ pub(super) fn first_focus_stop(widget: &dyn Widget) -> Option<NodeId> {
     None
 }
 
+pub(crate) fn resolve_dialog_initial_focus(
+    widget: &mut dyn Widget,
+    snap: &A11ySnapshot,
+    id_map: &NodeIdMap,
+    order: &[NodeId],
+) -> (Option<Option<NodeId>>, bool) {
+    let mut focus = None;
+    let mut any_reset = false;
+    if let Some(dlg) = (widget as &mut dyn Any).downcast_mut::<Dialog>() {
+        let (req, reset) = dlg.resolve_initial_focus(snap, id_map, order);
+        if req.is_some() {
+            focus = req;
+        }
+        any_reset |= reset;
+    }
+    for child in widget.children_mut() {
+        let (req, reset) = resolve_dialog_initial_focus(child, snap, id_map, order);
+        if req.is_some() {
+            focus = req;
+        }
+        any_reset |= reset;
+    }
+    (focus, any_reset)
+}
+
 pub(crate) fn scroll_dialogs_for_focus(
     widget: &mut dyn Widget,
     snap: &A11ySnapshot,
@@ -73,7 +98,13 @@ pub(super) fn scroll_to_keep_visible(
     }
     let top = (target.y - FOCUS_SCROLL_MARGIN).max(0.0);
     let bottom = target.bottom() + FOCUS_SCROLL_MARGIN;
-    let next = if top < scroll_y {
+    let next = if bottom - top > viewport_h {
+        if top <= scroll_y && bottom >= scroll_y + viewport_h {
+            scroll_y
+        } else {
+            top
+        }
+    } else if top < scroll_y {
         top
     } else if bottom > scroll_y + viewport_h {
         bottom - viewport_h

@@ -186,10 +186,14 @@ impl TextField {
         self.buf.preedit.is_some()
     }
 
+    pub(crate) fn edit_epoch(&self) -> u64 {
+        self.edit_epoch
+    }
+
     pub(crate) fn materialize_preedit(&mut self) -> bool {
         let changed = self.buf.materialize_preedit();
         if changed {
-            self.notify_change();
+            let _ = self.notify_change();
         }
         changed
     }
