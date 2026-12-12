@@ -17,6 +17,7 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 #![warn(missing_docs)]
 
+mod codec;
 mod entropy;
 mod error;
 mod floor;
@@ -29,10 +30,15 @@ mod mac_cf;
 mod mac_keychain;
 #[cfg(all(test, target_os = "macos"))]
 mod mac_tests;
+mod record;
 mod root;
+mod seal;
+#[cfg(test)]
+mod tests_codec;
 #[cfg(all(test, unix))]
 mod tests_fs;
 
+pub use codec::fuzz_decode_plaintext;
 pub use entropy::{draw_nonce, draw_secret_32, OsEntropy};
 pub use error::{BackupWarning, FormatError, KeychainError, StorageError};
 pub use floor::KeychainFloor;
@@ -42,4 +48,10 @@ pub use keychain::{
 };
 #[cfg(target_os = "macos")]
 pub use mac_keychain::MacKeychain;
+pub use record::{
+    AppendedEvent, RecordKey, MAX_CONFIGS, MAX_CONFIG_VALUE_BYTES, MAX_EVENTS,
+    MAX_EVENT_PAYLOAD_BYTES, MAX_PLAINTEXT_BYTES, MAX_RECORD_KEY_LEN, MAX_SEALED_FILE_BYTES,
+    MAX_SECRETS, MAX_SECRET_VALUE_BYTES, MAX_SNAPSHOT_BYTES, MAX_TLS_PINS,
+};
 pub use root::HardenedRoot;
+pub use seal::{fuzz_seal_empty, fuzz_unseal_state};
