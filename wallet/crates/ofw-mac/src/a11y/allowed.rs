@@ -6,9 +6,26 @@ use ofw_ui::{A11yNode, A11yValue, Role, States};
 
 use crate::a11y::element::{has_value_description, is_checkable, uses_title};
 use crate::a11y::map;
-use crate::a11y::objc_ext::{selector_is_setter, ENC_BOOL_SEL};
+use crate::a11y::objc_ext::ENC_BOOL_SEL;
 use crate::a11y::runtime::{add_methods, with_live_node};
 use crate::objc::{catch_panic, from_ns_string, sel, Bool, Class, Id, Sel, ENC_BOOL_1, NO, YES};
+
+const CORE_READ_SELECTORS: &[&CStr] = &[
+    c"isAccessibilityElement",
+    c"accessibilityNotifiesWhenDestroyed",
+    c"accessibilityRole",
+    c"accessibilityRoleDescription",
+    c"accessibilityLabel",
+    c"accessibilityHelp",
+    c"isAccessibilityEnabled",
+    c"isAccessibilityFocused",
+    c"isAccessibilityRequired",
+    c"accessibilityParent",
+    c"accessibilityChildren",
+    c"accessibilityWindow",
+    c"accessibilityTopLevelUIElement",
+    c"accessibilityFrame",
+];
 
 const TEXT_READ_SELECTORS: &[&CStr] = &[
     c"accessibilityNumberOfCharacters",
@@ -110,6 +127,9 @@ fn settable_selector(attr: &str) -> Option<Sel> {
 }
 
 fn selector_allowed_for(node: &A11yNode, selector: Sel) -> bool {
+    if node.states.contains(States::INACCESSIBLE) {
+        return false;
+    }
     action_selector_allowed(node, selector)
         .or_else(|| text_selector_allowed(node, selector))
         .or_else(|| table_selector_allowed(node, selector))
@@ -232,5 +252,5 @@ fn misc_selector_allowed(node: &A11yNode, selector: Sel) -> bool {
     pairs
         .iter()
         .find_map(|&(name, ok)| (selector == sel(name)).then_some(ok))
-        .unwrap_or_else(|| !selector_is_setter(selector))
+        .unwrap_or_else(|| CORE_READ_SELECTORS.iter().any(|name| selector == sel(name)))
 }

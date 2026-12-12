@@ -11,3 +11,19 @@ ofw-ui = { path = "../ofw-ui" }
 
 [dev-dependencies]
 ofw-raster = { path = "../ofw-raster" }
+
+[[test]]
+name = "a11y_elements"
+harness = false
+
+[[test]]
+name = "a11y_isolation"
+harness = false
+
+[[test]]
+name = "a11y_table_text"
+harness = false
+
+[[test]]
+name = "a11y_hardening"
+harness = false

@@ -5,7 +5,11 @@
 #[cfg(target_os = "macos")]
 pub mod a11y_ax;
 #[cfg(target_os = "macos")]
+pub mod a11y_hard_widgets;
+#[cfg(target_os = "macos")]
 pub mod a11y_iso_widgets;
+#[cfg(target_os = "macos")]
+pub mod a11y_main;
 #[cfg(target_os = "macos")]
 pub mod a11y_objc;
 #[cfg(target_os = "macos")]

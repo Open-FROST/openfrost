@@ -1,11 +1,11 @@
-//! Unit tests for macOS `NSAccessibility` notification filtering and scrubbing.
+//! Unit tests for macOS `NSAccessibility` notification filtering and protected-content retry.
+
+use std::sync::atomic::AtomicBool;
 
 use super::*;
-use crate::a11y::runtime::create_element;
-use crate::objc::{AutoreleasePool, NIL};
 use ofw_ui::Rect;
 
-fn pair_snapshot(sec: NodeId, plain: NodeId) -> (A11ySnapshot, BTreeMap<NodeId, OwnedObj>) {
+fn pair_snapshot(sec: NodeId, plain: NodeId) -> A11ySnapshot {
     let root = NodeId::next();
     let mut root_n = A11yNode::new(root, Role::Window, "W", Rect::new(0.0, 0.0, 200.0, 100.0));
     root_n.children = vec![sec, plain];
@@ -21,7 +21,7 @@ fn pair_snapshot(sec: NodeId, plain: NodeId) -> (A11ySnapshot, BTreeMap<NodeId, 
         "Addr",
         Rect::new(0.0, 40.0, 100.0, 30.0),
     );
-    let snap = A11ySnapshot {
+    A11ySnapshot {
         revision: 1,
         root,
         nodes: vec![root_n, sec_n, plain_n],
@@ -29,11 +29,7 @@ fn pair_snapshot(sec: NodeId, plain: NodeId) -> (A11ySnapshot, BTreeMap<NodeId, 
         active_descendant: None,
         events: Vec::new(),
         locked: false,
-    };
-    let mut elements = BTreeMap::new();
-    elements.insert(sec, create_element(sec));
-    elements.insert(plain, create_element(plain));
-    (snap, elements)
+    }
 }
 
 fn suppressed_secure_events(sec: NodeId) -> Vec<A11yEvent> {
@@ -50,6 +46,7 @@ fn suppressed_secure_events(sec: NodeId) -> Vec<A11yEvent> {
         },
         A11yEvent::ValueChanged(sec),
         A11yEvent::StateChanged(sec),
+        A11yEvent::SelectionChanged(sec),
         A11yEvent::CompositionUpdated {
             id: sec,
             range: (0, 1),
@@ -64,9 +61,8 @@ fn suppressed_secure_events(sec: NodeId) -> Vec<A11yEvent> {
 
 #[test]
 fn secure_field_drops_caret_selection_text_and_value_notifications() {
-    let _pool = AutoreleasePool::new();
     let (sec, plain) = (NodeId::next(), NodeId::next());
-    let (snap, elements) = pair_snapshot(sec, plain);
+    let snap = pair_snapshot(sec, plain);
     let mut events = suppressed_secure_events(sec);
     events.push(A11yEvent::FocusChanged(sec));
     events.push(A11yEvent::NameChanged(sec));
@@ -75,8 +71,8 @@ fn secure_field_drops_caret_selection_text_and_value_notifications() {
         caret: 1,
     });
     let mut posts = Vec::new();
-    collect_event_posts(&events, &snap, &elements, NIL, false, &mut posts);
-    let names: Vec<&str> = posts.iter().map(|(_, n)| *n).collect();
+    collect_event_posts(&events, &snap, false, &mut posts);
+    let names: Vec<&str> = posts.iter().map(|p| p.name).collect();
     assert_eq!(
         names,
         vec![
@@ -85,4 +81,25 @@ fn secure_field_drops_caret_selection_text_and_value_notifications() {
             "AXSelectedTextChanged"
         ]
     );
+}
+
+#[test]
+fn enable_protected_content_retries_after_failure_and_caches_success() {
+    let flag = AtomicBool::new(false);
+    let mut calls = 0usize;
+    assert!(!enable_protected_content_with(&flag, || {
+        calls += 1;
+        false
+    }));
+    assert_eq!(calls, 1);
+    assert!(enable_protected_content_with(&flag, || {
+        calls += 1;
+        true
+    }));
+    assert_eq!(calls, 2);
+    assert!(enable_protected_content_with(&flag, || {
+        calls += 1;
+        false
+    }));
+    assert_eq!(calls, 2);
 }

@@ -5,7 +5,10 @@ use ofw_ui::{
     NodeId, Point,
 };
 
-use crate::app::{active_handles, active_menu_handles, dispatch_event, with_state, with_state_mut};
+use crate::app::{
+    active_handles, active_menu_handles, dispatch_event, is_headless, try_with_state,
+    try_with_state_mut, with_state, with_state_mut,
+};
 use crate::effects::{
     is_secure_focus, route_context_menu_command, run_effect_batch, EffectBatch, EffectHost,
 };
@@ -97,7 +100,7 @@ pub(crate) fn finish_host_step(step: Option<HostStep>) -> Handled {
 }
 
 fn sync_a11y_if_locked() {
-    if with_state(|s| s.window_open && s.app.is_locked()) == Some(true) {
+    if try_with_state(|s| s.window_open && s.app.is_locked()) == Some(true) {
         crate::a11y::sync_live_state();
     }
 }
@@ -108,7 +111,7 @@ pub(crate) fn perform_a11y_action(
     action: A11yAction,
     value: Option<A11yValue>,
 ) -> A11yResult {
-    let outcome = with_state_mut(|state| {
+    let outcome = try_with_state_mut(|state| {
         if !state.window_open || state.app.is_locked() {
             return None;
         }
@@ -189,15 +192,36 @@ impl EffectHost for MacEffectHost {
     }
 
     fn set_cursor(&mut self, cursor: Cursor) {
-        with_state_mut(|s| s.cursor = cursor);
-        view::apply_cursor(cursor);
+        let headless = with_state_mut(|s| {
+            s.cursor = cursor;
+            s.headless
+        })
+        .unwrap_or(true);
+        if !headless {
+            view::apply_cursor(cursor);
+        }
     }
 
     fn write_clipboard(&mut self, text: &str) {
-        clipboard::write_text(text);
+        let suppressed = with_state_mut(|s| {
+            if s.headless {
+                s.headless_effects.clipboard_suppressed += 1;
+                true
+            } else {
+                false
+            }
+        })
+        .unwrap_or(true);
+        if !suppressed {
+            clipboard::write_text(text);
+        }
     }
 
     fn popup_context_menu(&mut self, items: &[MacMenuItem], at: Point) -> bool {
+        if is_headless() {
+            with_state_mut(|s| s.headless_effects.menu_suppressed += 1);
+            return false;
+        }
         let Some((view_ptr, target_ptr)) = active_menu_handles() else {
             return false;
         };
@@ -226,6 +250,9 @@ impl EffectHost for MacEffectHost {
     }
 
     fn request_redraw(&mut self) {
+        if is_headless() {
+            return;
+        }
         if let Some((view_ptr, _)) = active_handles() {
             // SAFETY: `active_handles` returns the live `OFWView` owned by `STATE`.
             unsafe { view::request_redraw(view_ptr) };
@@ -233,7 +260,17 @@ impl EffectHost for MacEffectHost {
     }
 
     fn announce(&mut self, announcement: &Announcement) {
-        if with_state(|s| s.window_open && !s.app.is_locked()) == Some(true) {
+        let action = with_state_mut(|s| {
+            if !s.window_open || s.app.is_locked() {
+                return false;
+            }
+            if s.headless {
+                s.headless_effects.announcements_suppressed += 1;
+                return false;
+            }
+            true
+        });
+        if action == Some(true) {
             crate::a11y::post_announcement(announcement);
         }
     }

@@ -4,11 +4,12 @@ use std::ffi::{c_void, CStr};
 
 use ofw_ui::{A11yAction, A11yNode, A11ySnapshot, NodeId, Role, States};
 
+use crate::a11y::notify;
 use crate::a11y::objc_ext::{ns_array, retain_autorelease, ENC_FRAME, ENC_VOID_BOOL};
 use crate::a11y::runtime::{
     add_methods, child_element_ptrs, element_ptr_for, retained_view_handle, with_live_node,
 };
-use crate::app::{catch_app_panic, with_state};
+use crate::app::{catch_app_panic, try_with_state};
 use crate::app_host::perform_a11y_action;
 use crate::objc::{
     catch_panic, sel, send_id_0, Bool, Class, Id, NSRect, Sel, ENC_BOOL_0, NIL, NO, YES,
@@ -170,14 +171,14 @@ fn state_flag(this: Id, flag: States) -> Bool {
 
 extern "C" fn on_protected(this: Id, _cmd: Sel) -> Bool {
     catch_panic(NO, || {
-        with_live_node(this, |_, _, node| {
-            if node.role == Role::SecureTextField {
-                YES
-            } else {
-                NO
-            }
-        })
-        .unwrap_or(NO)
+        let protected =
+            with_live_node(this, |_, _, node| node.role == Role::SecureTextField).unwrap_or(false);
+        if protected {
+            let _ = notify::enable_protected_content();
+            YES
+        } else {
+            NO
+        }
     })
 }
 
@@ -249,7 +250,7 @@ extern "C" fn on_window(this: Id, _cmd: Sel) -> Id {
         if with_live_node(this, |_, _, _| ()).is_none() {
             return NIL;
         }
-        let pair = with_state(|s| s.window_open.then_some((s.window, s.view))).flatten();
+        let pair = try_with_state(|s| s.window_open.then_some((s.window, s.view))).flatten();
         let Some((window, view)) = pair else {
             return NIL;
         };

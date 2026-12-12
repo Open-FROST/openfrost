@@ -2,7 +2,7 @@
 
 use std::ffi::{c_void, CStr};
 
-use ofw_ui::{A11yAction, A11yNode, A11ySnapshot, NodeId, Role, States};
+use ofw_ui::{A11yAction, A11yNode, A11yResult, A11ySnapshot, NodeId, Role, States};
 
 use crate::a11y::objc_ext::ns_array;
 use crate::a11y::runtime::{add_methods, child_element_ptrs, element_ptr_for, with_live_node};
@@ -11,7 +11,7 @@ use crate::a11y::table_item::{
 };
 use crate::app::catch_app_panic;
 use crate::app_host::perform_a11y_action;
-use crate::objc::{catch_panic, Class, Id, Sel, NIL};
+use crate::objc::{catch_panic, Class, Id, OwnedObj, Sel, NIL};
 
 const TABLE_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
     (c"accessibilityRows", on_rows as *const c_void, c"@@:"),
@@ -220,7 +220,7 @@ fn lookup_cell_or_scroll(
 
 extern "C" fn on_cell_for_col_row(this: Id, _cmd: Sel, column: isize, row: isize) -> Id {
     catch_app_panic(NIL, || {
-        if column < 0 || row < 0 {
+        if this.is_null() || column < 0 || row < 0 {
             return NIL;
         }
         let (col, row_idx) = (column as usize, row as usize);
@@ -231,13 +231,24 @@ extern "C" fn on_cell_for_col_row(this: Id, _cmd: Sel, column: isize, row: isize
         match first {
             Some(CellLookup::Found(cell_id)) => element_ptr_for(cell_id),
             Some(CellLookup::Scroll(table_id)) => {
-                let _ = perform_a11y_action(table_id, A11yAction::ScrollToRow(row_idx), None);
-                let found =
-                    with_live_node(this, |_, snap, node| find_cell(snap, node, row_idx, col))
-                        .flatten();
-                found.map(element_ptr_for).unwrap_or(NIL)
+                scroll_and_lookup_cell(this, table_id, row_idx, col)
             }
             None => NIL,
         }
     })
+}
+
+fn scroll_and_lookup_cell(this: Id, table_id: NodeId, row_idx: usize, col: usize) -> Id {
+    // SAFETY: `with_live_node` verified `this` is a live `OFAccessibilityElement` owned by
+    // `STATE` on this thread; retaining keeps it valid if sync retires it.
+    let keep = unsafe { OwnedObj::retain(this) };
+    let res = perform_a11y_action(table_id, A11yAction::ScrollToRow(row_idx), None);
+    if res != A11yResult::Handled {
+        return NIL;
+    }
+    let found = with_live_node(keep.as_ptr(), |_, snap, node| {
+        find_cell(snap, node, row_idx, col)
+    })
+    .flatten();
+    found.map(element_ptr_for).unwrap_or(NIL)
 }

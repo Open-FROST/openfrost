@@ -1,46 +1,28 @@
-//! This module drives the macOS `NSApplication` main run loop and owns the live `App` state.
+//! This module drives the macOS `NSApplication` main run loop and coordinates window lifecycle.
 
-use std::cell::RefCell;
-
-use ofw_ui::{App, Cursor, Event, Handled, Point, Size};
+use ofw_ui::{App, Event, Handled, Size};
 
 use crate::app_delegate::create_app_delegate;
 pub use crate::app_host::{
     catch_app_panic, deliver_to_node, handle_context_menu_command, handle_menu_bar_command,
 };
+pub(crate) use crate::app_state::{
+    active_handles, active_menu_handles, assert_main_thread, clear_state, has_state, is_headless,
+    try_with_state, try_with_state_mut, with_state, with_state_mut, AppState,
+};
 use crate::cg::PixelFrame;
-use crate::effects::{is_secure_focus, track_right_down, EffectBatch};
+use crate::effects::{track_right_down, EffectBatch};
 use crate::events::{initial_window_size, viewport_resize};
 use crate::objc::{class, sel, send_id_0, send_void_0, AutoreleasePool, Id, OwnedObj, NIL, YES};
-use crate::objc_msg::{send_bool_0, send_bool_1_isize, send_void_1_bool, send_void_1_id};
-use crate::secure::SecureInputState;
+use crate::objc_msg::{send_bool_1_isize, send_void_1_bool, send_void_1_id};
 use crate::{app_ime, menu_mac, view, window};
 
 /// `NSApplicationActivationPolicyRegular` gives an unbundled binary a Dock icon and menu bar.
 const ACTIVATION_POLICY_REGULAR: isize = 0;
 
-pub(crate) struct AppState {
-    pub(crate) app: App,
-    pub(crate) ime: crate::text_input::ImeState,
-    pub(crate) secure_input: SecureInputState,
-    pub(crate) a11y: crate::a11y::A11yBridge,
-    pub(crate) view: Id,
-    pub(crate) window: Id,
-    menu_target: Id,
-    pub(crate) cursor: Cursor,
-    pub(crate) right_down: Option<Point>,
-    pub(crate) menu_opener: Option<ofw_ui::NodeId>,
-    pub(crate) window_open: bool,
-    _owned: Vec<OwnedObj>,
-}
-
-thread_local! {
-    static STATE: RefCell<Option<AppState>> = const { RefCell::new(None) };
-}
-
 /// `run` opens a native macOS window running `app` and enters the AppKit main run loop.
 pub fn run(app: App, title: &str, min_size: Size) -> ! {
-    assert_main_thread();
+    assert_main_thread("ofw_mac::run");
     let ns_app = setup_application(app, title, min_size);
     // SAFETY: `ns_app` is the live shared `NSApplication` instance on the main thread.
     unsafe { send_void_0(ns_app, sel(c"run")) };
@@ -86,14 +68,8 @@ fn install_window_state(
     let (view_ptr, window_ptr) = (owned_view.as_ptr(), owned_window.as_ptr());
     let (logical, factor) = read_viewport(view_ptr, window_ptr);
     app.resize(logical, factor);
-    let owned = vec![
-        owned_window,
-        owned_view,
-        win_delegate,
-        app_delegate,
-        menu_target,
-    ];
-    store_app_state(app, view_ptr, window_ptr, owned);
+    let owned = vec![owned_window, owned_view, win_delegate, app_delegate];
+    store_app_state(app, view_ptr, window_ptr, Some(menu_target), owned, false);
     window_ptr
 }
 
@@ -114,37 +90,23 @@ fn alloc_window_parts(title: &str, size: Size, min_size: Size) -> (OwnedObj, Own
 }
 
 /// Invariant: `view` and `window` borrow the live objects kept inside `owned`.
-fn store_app_state(app: App, view: Id, window: Id, owned: Vec<OwnedObj>) {
-    crate::a11y::enable_protected_content();
-    let menu_target = owned.get(4).map_or(NIL, OwnedObj::as_ptr);
-    let mut secure_input = SecureInputState::new();
-    secure_input.set_secure_focus(is_secure_focus(&app.a11y_snapshot()));
-    STATE.with(|slot| {
-        *slot.borrow_mut() = Some(AppState {
-            app,
-            ime: crate::text_input::ImeState::new(),
-            secure_input,
-            a11y: crate::a11y::A11yBridge::new(),
-            view,
-            window,
-            menu_target,
-            cursor: Cursor::Default,
-            right_down: None,
-            menu_opener: None,
-            window_open: true,
-            _owned: owned,
-        });
-    });
+fn store_app_state(
+    app: App,
+    view: Id,
+    window: Id,
+    menu_target: Option<OwnedObj>,
+    owned: Vec<OwnedObj>,
+    headless: bool,
+) {
+    let _ = crate::a11y::enable_protected_content();
+    let state = AppState::new(app, view, window, menu_target, owned, headless);
+    crate::app_state::install_state(state);
     crate::a11y::sync_live_state();
 }
 
 pub(crate) fn install_headless_state(app: App, owned_view: OwnedObj) {
     let view = owned_view.as_ptr();
-    store_app_state(app, view, NIL, vec![owned_view]);
-}
-
-pub(crate) fn clear_state() {
-    STATE.with(|slot| *slot.borrow_mut() = None);
+    store_app_state(app, view, NIL, None, vec![owned_view], true);
 }
 
 /// Invariant: `view_ptr` is a live `OFWView` and `window_ptr` is its live `NSWindow`.
@@ -157,27 +119,6 @@ fn read_viewport(view_ptr: Id, window_ptr: Id) -> (Size, f32) {
         )
     };
     viewport_resize(bounds.size.width, bounds.size.height, scale)
-}
-
-impl AppState {
-    pub(crate) fn sync_focus_state(&mut self, effects: &mut Vec<ofw_ui::AppEffect>) -> Option<Id> {
-        crate::text_input::sync_focus_state(
-            &mut self.app,
-            &mut self.ime,
-            &mut self.secure_input,
-            effects,
-        )
-        .then_some(self.view)
-    }
-}
-
-fn assert_main_thread() {
-    // SAFETY: `NSThread` responds to `isMainThread` on any thread.
-    let is_main = unsafe { send_bool_0(class(c"NSThread"), sel(c"isMainThread")) };
-    assert!(
-        is_main == YES,
-        "ofw_mac::run must execute on the main thread"
-    );
 }
 
 /// # Safety
@@ -226,8 +167,10 @@ pub fn sync_viewport() {
     .flatten();
     if let Some((batch, discard)) = step {
         let _ = crate::app_host::finish_host_step(Some((Handled::No, batch, discard)));
-        // SAFETY: `view_ptr` is the live `OFWView` owned by `STATE`.
-        unsafe { view::request_redraw(view_ptr) };
+        if !is_headless() {
+            // SAFETY: `view_ptr` is the live `OFWView` owned by `STATE`.
+            unsafe { view::request_redraw(view_ptr) };
+        }
     }
 }
 
@@ -240,6 +183,9 @@ pub fn render_frame() -> Option<PixelFrame> {
 
 /// `reapply_cursor` restores the active widget cursor shape when AppKit resets cursor rects.
 pub fn reapply_cursor() {
+    if is_headless() {
+        return;
+    }
     if let Some(cursor) = with_state(|state| state.cursor) {
         view::apply_cursor(cursor);
     }
@@ -277,20 +223,4 @@ pub fn mark_window_closed() {
     });
     crate::a11y::teardown_live_state();
     crate::app_host::reconcile_secure_input();
-}
-
-pub(crate) fn with_state<R>(f: impl FnOnce(&AppState) -> R) -> Option<R> {
-    STATE.with(|slot| slot.borrow().as_ref().map(f))
-}
-
-pub(crate) fn with_state_mut<R>(f: impl FnOnce(&mut AppState) -> R) -> Option<R> {
-    STATE.with(|slot| slot.borrow_mut().as_mut().map(f))
-}
-
-pub(crate) fn active_handles() -> Option<(Id, Id)> {
-    with_state(|s| s.window_open.then_some((s.view, s.window))).flatten()
-}
-
-pub(crate) fn active_menu_handles() -> Option<(Id, Id)> {
-    with_state(|s| s.window_open.then_some((s.view, s.menu_target))).flatten()
 }

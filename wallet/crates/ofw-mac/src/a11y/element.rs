@@ -130,43 +130,57 @@ extern "C" fn on_title(this: Id, _cmd: Sel) -> Id {
     })
 }
 
+enum ExposedValue {
+    Text(String),
+    I64(i64),
+    Int(i32),
+    F64(f64),
+}
+
 extern "C" fn on_value(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
-        with_live_node(this, |_, _, node| value_to_ns(node)).unwrap_or(NIL)
+        let value = with_live_node(this, |_, _, node| extract_value(node)).flatten();
+        match value {
+            Some(ExposedValue::Text(text)) => ns_string_autoreleased(&text),
+            Some(ExposedValue::I64(num)) => ns_number_i64(num),
+            Some(ExposedValue::Int(num)) => ns_number_int(num),
+            Some(ExposedValue::F64(num)) => ns_number_f64(num),
+            None => NIL,
+        }
     })
 }
 
-fn value_to_ns(node: &A11yNode) -> Id {
+fn extract_value(node: &A11yNode) -> Option<ExposedValue> {
     if matches!(node.role, Role::SecureTextField | Role::ColumnHeader) {
-        return NIL;
+        return None;
     }
     let numeric = matches!(
         node.role,
         Role::Slider | Role::SpinButton | Role::ProgressBar
     );
     match &node.value {
-        Some(A11yValue::Text(text)) => ns_string_autoreleased(text),
-        Some(A11yValue::Int { value, .. }) if numeric => value.map(ns_number_i64).unwrap_or(NIL),
-        Some(A11yValue::Int { text, .. }) => ns_string_autoreleased(text),
-        Some(A11yValue::Bool(checked)) => check_state_number(node.states, *checked),
-        Some(A11yValue::Range { value, .. }) => value
-            .filter(|v| v.is_finite())
-            .map(ns_number_f64)
-            .unwrap_or(NIL),
-        None if is_checkable(node.role) => {
-            check_state_number(node.states, node.states.contains(States::CHECKED))
+        Some(A11yValue::Text(text)) => Some(ExposedValue::Text(text.clone())),
+        Some(A11yValue::Int { value, .. }) if numeric => value.map(ExposedValue::I64),
+        Some(A11yValue::Int { text, .. }) => Some(ExposedValue::Text(text.clone())),
+        Some(A11yValue::Bool(checked)) => Some(check_state_value(node.states, *checked)),
+        Some(A11yValue::Range { value, .. }) => {
+            value.filter(|v| v.is_finite()).map(ExposedValue::F64)
         }
-        None => NIL,
+        None if is_checkable(node.role) => Some(check_state_value(
+            node.states,
+            node.states.contains(States::CHECKED),
+        )),
+        None => None,
     }
 }
 
-fn check_state_number(states: States, checked: bool) -> Id {
+fn check_state_value(states: States, checked: bool) -> ExposedValue {
     if states.contains(States::MIXED) {
-        ns_number_int(2)
+        ExposedValue::Int(2)
     } else if checked {
-        ns_number_int(1)
+        ExposedValue::Int(1)
     } else {
-        ns_number_int(0)
+        ExposedValue::Int(0)
     }
 }
 

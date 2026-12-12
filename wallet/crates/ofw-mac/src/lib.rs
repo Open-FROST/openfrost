@@ -32,6 +32,8 @@ mod app_host;
 #[cfg(target_os = "macos")]
 mod app_ime;
 #[cfg(target_os = "macos")]
+mod app_state;
+#[cfg(target_os = "macos")]
 mod cg;
 #[cfg(target_os = "macos")]
 mod clipboard;

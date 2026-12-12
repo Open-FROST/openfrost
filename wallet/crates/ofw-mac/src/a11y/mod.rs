@@ -9,6 +9,10 @@ mod allowed;
 #[cfg(target_os = "macos")]
 mod bridge;
 #[cfg(target_os = "macos")]
+mod bridge_alloc;
+#[cfg(target_os = "macos")]
+mod bridge_sync;
+#[cfg(target_os = "macos")]
 mod canvas;
 #[cfg(target_os = "macos")]
 mod element;
@@ -32,7 +36,9 @@ mod text;
 mod text_geom;
 
 #[cfg(target_os = "macos")]
-pub(crate) use bridge::{sync_live_state, teardown_live_state, A11yBridge};
+pub(crate) use bridge::A11yBridge;
+#[cfg(target_os = "macos")]
+pub(crate) use bridge_sync::{sync_live_state, teardown_live_state};
 #[cfg(target_os = "macos")]
 pub(crate) use canvas::register_canvas_methods;
 #[cfg(target_os = "macos")]

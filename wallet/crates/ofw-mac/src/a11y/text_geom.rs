@@ -72,10 +72,9 @@ fn is_valid_rect(rect: Rect) -> bool {
 }
 
 fn retained_text_view(this: Id) -> Option<OwnedObj> {
-    with_plain_text(this, |_, _, view| {
-        // SAFETY: `view` is null or the live `OFWView` owned by `STATE`.
-        unsafe { retain_owned(view) }
-    })
+    let view = with_plain_text(this, |_, _, view| view)?;
+    // SAFETY: `view` is null or the live `OFWView` owned by `STATE` on this thread.
+    Some(unsafe { retain_owned(view) })
 }
 
 extern "C" fn on_range_for_pos(this: Id, _cmd: Sel, point: NSPoint) -> NSRange {
@@ -115,14 +114,14 @@ fn frame_for_range_rect(node: &A11yNode, info: &TextInfo, range: NSRange) -> Opt
 extern "C" fn on_frame_for_range(this: Id, _cmd: Sel, range: NSRange) -> NSRect {
     catch_panic(NSRect::default(), || {
         let geom = with_plain_text(this, |node, info, view| {
-            let rect = frame_for_range_rect(node, info, range)?;
-            // SAFETY: `view` is null or the live `OFWView` owned by `STATE`.
-            Some((rect, unsafe { retain_owned(view) }))
+            frame_for_range_rect(node, info, range).map(|rect| (rect, view))
         })
         .flatten();
-        let Some((rect, view)) = geom else {
+        let Some((rect, raw_view)) = geom else {
             return NSRect::default();
         };
+        // SAFETY: `raw_view` is null or the live `OFWView` owned by `STATE` on this thread.
+        let view = unsafe { retain_owned(raw_view) };
         // SAFETY: `view` is a retained handle to the live `OFWView` (or null).
         unsafe { view_rect_to_screen(view.as_ptr(), rect) }
     })
