@@ -123,7 +123,8 @@ fn matches_known_x509_der_vector_and_precomputed_digests() {
 
 #[test]
 fn handles_v1_implicit_and_v3_versions_and_rejects_invalid_versions() {
-    let ext = Some(tlv(0xA3, &seq(&[])));
+    let basic_ext = seq(&[tlv(0x06, &[0x55, 0x1D, 0x13]), tlv(0x04, &seq(&[]))]);
+    let ext = Some(tlv(0xA3, &seq(&[basic_ext])));
     assert!(PeerCert::from_der(&cert_with_spki(None, sample_spki(0), None)).is_ok());
     assert!(PeerCert::from_der(&cert_with_spki(Some(1), sample_spki(0), None)).is_ok());
     assert!(PeerCert::from_der(&cert_with_spki(Some(2), sample_spki(0), ext.clone())).is_ok());

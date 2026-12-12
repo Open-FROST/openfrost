@@ -4,6 +4,11 @@
 //! pins. The macOS backend links `Security.framework` and `CoreFoundation.framework` by hand with
 //! no extra Rust crate dependencies.
 //!
+//! # Platform requirements
+//!
+//! The macOS backend requires macOS 12.0 or later because it calls `SecTrustCopyCertificateChain`.
+//! macOS builds must set `MACOSX_DEPLOYMENT_TARGET` to `12.0` or higher.
+//!
 //! # Secrets in memory
 //!
 //! Plaintext writes pass straight into the OS TLS engine without an extra Rust buffer. Transport
@@ -12,8 +17,10 @@
 //!
 //! # Deadlines
 //!
-//! [`connect_tcp`] enforces [`Timeouts::connect`] as one wall-clock deadline across TCP connect
-//! and the full TLS handshake. Once the handshake completes, [`connect_tcp`] applies
+//! [`connect_tcp`] enforces [`Timeouts::connect`] as one wall-clock deadline across TCP connect,
+//! the TLS handshake, trust evaluation and pin checks. Synchronous OS trust calls and caller
+//! [`PinStore`] callbacks cannot stop mid-call, so the deadline is rechecked before and after each
+//! stage and before returning success. Once the handshake completes, [`connect_tcp`] applies
 //! [`Timeouts::read`] and [`Timeouts::write`] to each socket syscall. Callers needing an
 //! aggregate deadline across a multi-record exchange can update socket timeouts through
 //! [`TlsStream::get_mut`] or wrap a custom stream for [`connect`].
@@ -49,8 +56,7 @@ use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 #[cfg(target_os = "macos")]
-use std::time::Duration;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub use config::{validate_alpn, Timeouts, TlsConfig};
 pub use der::MAX_CERT_DER_BYTES;
@@ -63,9 +69,13 @@ pub use x509::PeerCert;
 
 /// `TlsStream` wraps an underlying byte stream in a verified operating-system TLS 1.2 session.
 ///
-/// Writes pass caller plaintext straight into the OS TLS engine without Rust buffering. Reads
-/// report a peer TCP close without TLS `close_notify` as [`io::ErrorKind::UnexpectedEof`]. There
-/// is no `into_inner` method, so callers can't read or write plaintext on a live TLS socket.
+/// Writes pass caller plaintext straight into the OS TLS engine without Rust buffering. When
+/// SecureTransport accepts plaintext bytes before an underlying write fails, `Write::write`
+/// returns that accepted count and defers the error to the next write, flush or shutdown. Any
+/// failed write closes the session for both reads and writes without further underlying I/O.
+/// Reads report a peer TCP close without TLS `close_notify` as [`io::ErrorKind::UnexpectedEof`].
+/// There is no `into_inner` method. [`TlsStream::get_ref`] and [`TlsStream::get_mut`] exist only
+/// for transport control such as timeout updates, never for raw byte I/O on a live TLS session.
 pub struct TlsStream<S> {
     #[cfg(target_os = "macos")]
     inner: mac_stream::MacTlsStream<S>,
@@ -114,26 +124,29 @@ pub fn connect_tcp(
     timeouts: Timeouts,
     config: TlsConfig<'_>,
 ) -> Result<TlsStream<TcpStream>, TlsError> {
-    config.validate()?;
-    let deadline = Instant::now().checked_add(timeouts.connect);
-    let tcp = TcpStream::connect_timeout(&addr, timeouts.connect)?;
-    tcp.set_read_timeout(timeouts.read)?;
-    tcp.set_write_timeout(timeouts.write)?;
-    #[cfg(target_os = "macos")]
-    {
-        let hook = deadline.map(|dl| mac_bridge::HandshakeDeadline {
-            deadline: dl,
-            apply: apply_tcp_handshake_timeout,
-        });
-        let mut inner = mac_stream::MacTlsStream::connect_with_deadline(tcp, config, hook)?;
-        inner.get_mut().set_read_timeout(timeouts.read)?;
-        inner.get_mut().set_write_timeout(timeouts.write)?;
-        Ok(TlsStream { inner })
-    }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (deadline, tcp, config);
+        let _ = (addr, timeouts, config);
         Err(TlsError::UnsupportedPlatform)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        config.validate()?;
+        let deadline = Instant::now()
+            .checked_add(timeouts.connect)
+            .ok_or_else(|| TlsError::Io(io::Error::from(io::ErrorKind::InvalidInput)))?;
+        let tcp = TcpStream::connect_timeout(&addr, timeouts.connect)?;
+        tcp.set_read_timeout(timeouts.read)?;
+        tcp.set_write_timeout(timeouts.write)?;
+        let hook = mac_bridge::HandshakeDeadline {
+            deadline,
+            apply: apply_tcp_handshake_timeout,
+        };
+        let mut inner = mac_stream::MacTlsStream::connect_with_deadline(tcp, config, Some(hook))?;
+        inner.get_mut().set_read_timeout(timeouts.read)?;
+        inner.get_mut().set_write_timeout(timeouts.write)?;
+        mac_bridge::check_deadline(Some(deadline))?;
+        Ok(TlsStream { inner })
     }
 }
 
@@ -184,7 +197,9 @@ impl<S> TlsStream<S> {
         match self.never {}
     }
 
-    /// `get_mut` mutably borrows the underlying transport stream, such as to update deadlines.
+    /// `get_mut` mutably borrows the underlying transport stream for control calls like timeouts.
+    ///
+    /// Callers must not issue raw reads or writes through this reference on a live TLS session.
     pub fn get_mut(&mut self) -> &mut S {
         #[cfg(target_os = "macos")]
         {

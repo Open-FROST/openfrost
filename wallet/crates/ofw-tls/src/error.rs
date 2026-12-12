@@ -20,7 +20,7 @@ pub enum TlsError {
     InvalidAlpn,
     /// The peer sent no certificate during the handshake.
     NoPeerCertificate,
-    /// The peer's leaf certificate failed strict DER X.509 parsing.
+    /// The peer's leaf certificate failed bounded DER X.509 structure parsing.
     MalformedCertificate,
     /// The peer's certificate validity window starts after the verification time.
     CertificateNotYetValid {

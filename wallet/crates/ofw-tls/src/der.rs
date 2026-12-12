@@ -7,10 +7,14 @@ use crate::TlsError;
 /// A peer leaf certificate may be at most 64 KiB in DER form.
 pub const MAX_CERT_DER_BYTES: usize = 64 * 1024;
 
+/// DER tag for `BOOLEAN`.
+pub(crate) const TAG_BOOLEAN: u8 = 0x01;
 /// DER tag for `INTEGER`.
 pub(crate) const TAG_INTEGER: u8 = 0x02;
 /// DER tag for `BIT STRING`.
 pub(crate) const TAG_BIT_STRING: u8 = 0x03;
+/// DER tag for `OCTET STRING`.
+pub(crate) const TAG_OCTET_STRING: u8 = 0x04;
 /// DER tag for `OBJECT IDENTIFIER`.
 pub(crate) const TAG_OID: u8 = 0x06;
 /// DER tag for `UTCTime`.
@@ -150,7 +154,7 @@ impl<'a> DerReader<'a> {
     }
 }
 
-/// Parses an RFC 5280 `UTCTime` or `GeneralizedTime` value into Unix epoch seconds.
+/// Parses an RFC 5280 `UTCTime` or `GeneralizedTime` on or after 1970-01-01 into Unix seconds.
 pub(crate) fn parse_time(tlv: Tlv<'_>) -> Result<u64, TlsError> {
     match tlv.tag {
         TAG_UTC_TIME => parse_utc_time(tlv.value),

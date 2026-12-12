@@ -64,20 +64,20 @@ pub(crate) unsafe extern "C" fn ssl_read_cb<S: Read>(
     if requested == 0 {
         return ERR_SEC_SUCCESS;
     }
-    if data.is_null() {
-        // SAFETY: `data_length` is valid for writes.
-        unsafe { *data_length = 0 };
-        return ERR_SSL_INTERNAL;
-    }
     // SAFETY: Caller guarantees `connection` is an exclusively accessed heap `IoBridge<S>`.
     let bridge = unsafe { &mut *(connection as *mut IoBridge<S>) };
-    if bridge.poisoned {
+    if bridge.poisoned || data.is_null() || requested > isize::MAX as usize {
         // SAFETY: `data_length` is valid for writes.
         unsafe { *data_length = 0 };
         return ERR_SSL_INTERNAL;
     }
-    // SAFETY: Caller guarantees `data` points to `requested` writable bytes.
-    let buf = unsafe { std::slice::from_raw_parts_mut(data.cast::<u8>(), requested) };
+    let out = data.cast::<u8>();
+    // SAFETY: Caller guarantees `data` points to `requested` (`<= isize::MAX`) writable bytes.
+    // Zero-initializing satisfies Rust's `&mut [u8]` validity invariant before calling `S::read`.
+    let buf = unsafe {
+        std::ptr::write_bytes(out, 0, requested);
+        std::slice::from_raw_parts_mut(out, requested)
+    };
     run_read_guarded(bridge, buf, data_length)
 }
 
@@ -193,7 +193,7 @@ fn run_write_guarded<S: Write>(
     }
 }
 
-/// Writes `buf` to `bridge.stream`, retrying `Interrupted` and preserving partial counts.
+/// Writes `buf` to `bridge.stream`, flushes buffered transports and preserves partial counts.
 fn write_ciphertext<S: Write>(bridge: &mut IoBridge<S>, buf: &[u8]) -> (usize, i32) {
     let mut written = 0usize;
     while written < buf.len() {
@@ -216,7 +216,28 @@ fn write_ciphertext<S: Write>(bridge: &mut IoBridge<S>, buf: &[u8]) -> (usize, i
             }
         }
     }
-    (written, ERR_SEC_SUCCESS)
+    match flush_ciphertext(bridge) {
+        Ok(()) => (written, ERR_SEC_SUCCESS),
+        Err(status) => (written, status),
+    }
+}
+
+/// Flushes buffered ciphertext so handshakes on buffered `Write` streams cannot stall.
+fn flush_ciphertext<S: Write>(bridge: &mut IoBridge<S>) -> Result<(), i32> {
+    loop {
+        enforce_handshake_deadline(bridge)?;
+        match bridge.stream.flush() {
+            Ok(()) => return Ok(()),
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                return Err(stash_would_block(bridge, err));
+            }
+            Err(err) => {
+                bridge.last_error = Some(sanitize_io(err));
+                return Err(ERR_SEC_IO);
+            }
+        }
+    }
 }
 
 /// Tightens socket read and write timeouts to the remaining aggregate handshake budget.

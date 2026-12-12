@@ -34,7 +34,9 @@ pub enum PinKind {
 
 /// `CertPin` holds a 32-byte SHA-256 fingerprint of a leaf certificate or its SPKI.
 ///
-/// Equality compares all 32 digest bytes in constant time.
+/// Equality compares all 32 digest bytes through a fixed-length XOR loop with a `black_box`
+/// barrier. This barrier is best-effort against compiler optimizations. Certificate digests are
+/// public identifiers rather than secret keys.
 #[derive(Clone, Copy)]
 pub enum CertPin {
     /// SHA-256 digest of the leaf certificate DER bytes.
@@ -67,7 +69,7 @@ impl CertPin {
         }
     }
 
-    /// `matches_cert` checks whether `cert` matches this pin in constant time.
+    /// `matches_cert` checks whether `cert` matches this pin without early exit.
     pub fn matches_cert(&self, cert: &PeerCert) -> bool {
         *self == Self::from_cert(cert, self.kind())
     }
@@ -99,6 +101,9 @@ impl CertPin {
     ///
     /// Non-hex characters or any length other than 64 hex digits give [`InvalidPinHex`].
     pub fn from_hex(kind: PinKind, text: &str) -> Result<Self, InvalidPinHex> {
+        if text.len() != 64 {
+            return Err(InvalidPinHex);
+        }
         let decoded = hex::decode(text).map_err(|_| InvalidPinHex)?;
         let digest: [u8; 32] = decoded.try_into().map_err(|_| InvalidPinHex)?;
         Ok(match kind {
@@ -257,7 +262,7 @@ impl fmt::Debug for TrustPolicy<'_> {
     }
 }
 
-/// Compares two 32-byte digests in constant time without early exit.
+/// Compares two 32-byte digests with a fixed-length XOR loop and a best-effort `black_box`.
 fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
     let mut diff = 0u8;
     for index in 0..32 {
