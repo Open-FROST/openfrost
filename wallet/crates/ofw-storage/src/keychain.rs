@@ -59,6 +59,21 @@ pub(crate) fn validate_account(account: &str) -> Result<(), KeychainError> {
     Ok(())
 }
 
+/// Validates a keychain service prefix (`[A-Za-z0-9._-]`, 1 to 128 bytes).
+#[cfg(target_os = "macos")]
+pub(crate) fn validate_service_prefix(prefix: &str) -> Result<(), KeychainError> {
+    let bytes = prefix.as_bytes();
+    if bytes.is_empty()
+        || bytes.len() > MAX_KEYCHAIN_NAME_LEN
+        || !bytes
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+    {
+        return Err(KeychainError::InvalidInput);
+    }
+    Ok(())
+}
+
 /// Formats the keychain account for a keyslot unlock secret (`pwslot.<store_id>.<slot_id>`).
 pub fn pwslot_account(store_id: StoreId, slot_id: SlotId) -> String {
     format!("pwslot.{}.{}", store_id.to_hex(), slot_id.to_hex())

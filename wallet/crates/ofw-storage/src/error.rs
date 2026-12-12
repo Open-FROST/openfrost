@@ -59,6 +59,21 @@ impl fmt::Display for KeychainError {
 
 impl std::error::Error for KeychainError {}
 
+#[cfg(target_os = "macos")]
+impl KeychainError {
+    /// Maps a macOS `Security.framework` `OSStatus` code to a redacted [`KeychainError`].
+    pub(crate) const fn from_mac_os_status(status: i32) -> Self {
+        match status {
+            -25300 => Self::NotFound,
+            -25299 => Self::DuplicateItem,
+            -25293 | -25308 | -128 => Self::AuthFailed,
+            -25291 | -25294 | -25295 | -34018 => Self::Unavailable,
+            -50 => Self::InvalidInput,
+            other => Self::OsError(other),
+        }
+    }
+}
+
 /// Redacted error returned when parsing or encoding `OFWS` envelopes or `OFWL` plaintext logs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FormatError {
