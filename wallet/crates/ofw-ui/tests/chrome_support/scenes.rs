@@ -237,10 +237,9 @@ pub fn dialog_modal_scene() -> App {
         .title("Review transaction request")
         .description("Compare every output, the network and the fee with the signer screen.")
         .focus_heading_first(true);
-    let first = dlg.open_from(Some(bg_id));
+    let _ = dlg.open_from(Some(bg_id));
     let mut app = App::with_id_map(Box::new(dlg), Theme::light(), ids).with_title("Review Dialog");
     app.resize(Size::new(640.0, 360.0), 1.0);
-    let _ = app.set_focus(Some(first));
     app
 }
 

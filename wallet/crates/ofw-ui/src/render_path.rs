@@ -25,8 +25,14 @@ impl PaintCx<'_> {
 
     /// `push_clip` clips drawing to `rect` in local logical coordinates.
     pub fn push_clip(&mut self, rect: Rect) {
-        let device = rect.translate(self.origin).to_device(self.scale);
+        let win = rect.translate(self.origin);
+        let next = match self.clip_rects.last().copied() {
+            Some(prev) => prev.intersect(win).unwrap_or(Rect::ZERO),
+            None => win,
+        };
+        let device = win.to_device(self.scale);
         self.canvas.push_clip(device);
+        self.clip_rects.push(next);
         self.clip_depth += 1;
     }
 
@@ -34,6 +40,7 @@ impl PaintCx<'_> {
     pub fn pop_clip(&mut self) {
         if self.clip_depth > self.clip_floor {
             self.canvas.pop_clip();
+            let _ = self.clip_rects.pop();
             self.clip_depth -= 1;
         }
     }
@@ -41,7 +48,15 @@ impl PaintCx<'_> {
     pub(super) fn unwind_clips(&mut self, target: usize) {
         while self.clip_depth > target {
             self.canvas.pop_clip();
+            let _ = self.clip_rects.pop();
             self.clip_depth -= 1;
+        }
+    }
+
+    pub(super) fn clip_focus_rect(&self, window_rect: Rect) -> Option<Rect> {
+        match self.clip_rects.last().copied() {
+            Some(clip) => window_rect.intersect(clip),
+            None => Some(window_rect),
         }
     }
 }

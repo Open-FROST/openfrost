@@ -1,10 +1,17 @@
 //! This module drains widget queues and reservations for [`crate::App`].
 
-use crate::access::{A11yEvent, NodeId, NodeIdMap};
+use crate::access::{A11yAction, A11yEvent, A11yResult, A11ySnapshot, NodeId, NodeIdMap};
+use crate::app::{DEFAULT_TITLE, INITIAL_REVISION};
+use crate::app_a11y::{build_raw_snapshot, BuildRecord};
+use crate::app_a11y_gate::{apply_focus_to_snapshot, resolve_a11y_focus_target};
 use crate::app_secure::TaggedEffect;
 use crate::event::AppEffect;
-use crate::geometry::Point;
-use crate::widget::Widget;
+use crate::focus::FocusManager;
+use crate::geometry::{Point, Size};
+use crate::render::Fonts;
+use crate::theme::Theme;
+use crate::viewport::DEFAULT_SCALE;
+use crate::widget::{LayoutCx, Widget};
 
 pub(crate) fn reserve_widget_ids(widget: &dyn Widget, id_map: &mut NodeIdMap) {
     id_map.reserve_existing(widget.id());
@@ -91,4 +98,80 @@ pub(crate) fn push_redraw(effects: &mut Vec<AppEffect>) {
     if !effects.contains(&AppEffect::Redraw) {
         effects.push(AppEffect::Redraw);
     }
+}
+
+pub(crate) fn drain_root(
+    root: &mut dyn Widget,
+) -> (Vec<TaggedEffect>, Vec<A11yEvent>, Option<Option<NodeId>>) {
+    let mut effects = Vec::new();
+    let mut a11y_events = Vec::new();
+    let mut focus_request = None;
+    drain_widget_queues(root, &mut effects, &mut a11y_events, &mut focus_request);
+    (effects, a11y_events, focus_request)
+}
+
+pub(crate) fn clean_explicit_events(
+    mut explicit: Vec<A11yEvent>,
+    id_map: &NodeIdMap,
+) -> Vec<A11yEvent> {
+    explicit.retain(|ev| !ev.core_derived());
+    for ev in &mut explicit {
+        ev.remap_ids(|id| id_map.resolve_live(id));
+    }
+    explicit
+}
+
+pub(crate) fn resolve_focus_action(
+    id: NodeId,
+    action: &A11yAction,
+    result: A11yResult,
+    next: &A11ySnapshot,
+    order: &[NodeId],
+    id_map: &NodeIdMap,
+    focus_request: &mut Option<Option<NodeId>>,
+) -> A11yResult {
+    if *action != A11yAction::Focus || result == A11yResult::Rejected {
+        return result;
+    }
+    let resolved = focus_request.map(|t| t.map(|x| id_map.resolve_live(x)));
+    match resolve_a11y_focus_target(id, result, resolved, next, order) {
+        Some(target) => {
+            *focus_request = Some(target);
+            A11yResult::Handled
+        }
+        None => A11yResult::Rejected,
+    }
+}
+
+pub(crate) fn drain_focus_requests(widget: &mut dyn Widget) -> Option<Option<NodeId>> {
+    let mut focus = widget.take_focus_request();
+    for child in widget.children_mut() {
+        if let Some(req) = drain_focus_requests(child) {
+            focus = Some(req);
+        }
+    }
+    focus
+}
+
+pub(crate) fn initial_focus_and_snapshot(
+    root: &mut dyn Widget,
+    theme: &Theme,
+    fonts: &Fonts,
+    id_map: &mut NodeIdMap,
+    size: Size,
+) -> (FocusManager, A11ySnapshot, BuildRecord) {
+    reserve_widget_ids(root, id_map);
+    let mut layout_cx = LayoutCx::new(theme, fonts, DEFAULT_SCALE);
+    let _ = root.layout(&mut layout_cx, size);
+    let initial_req = drain_focus_requests(root);
+    let (mut snapshot, build) =
+        build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION);
+    let mut focus = FocusManager::new();
+    let order = build.focus_order(&snapshot);
+    if let Some(target) = initial_req.map(|t| t.map(|id| id_map.resolve_live(id))) {
+        let _ = focus.set(target, &order);
+    }
+    let _ = focus.reconcile(&order);
+    apply_focus_to_snapshot(&mut snapshot, focus.current());
+    (focus, snapshot, build)
 }

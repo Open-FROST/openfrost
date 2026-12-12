@@ -15,7 +15,7 @@ use ofw_font::display_safe;
 use self::buffer::TextBuffer;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
 use crate::event::{Event, Handled};
-use crate::geometry::{non_neg, Point, Rect, Size};
+use crate::geometry::{non_neg, Size};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, Theme, DEFAULT_TARGET_SIZE};
 use crate::widget::{EventCx, LayoutCx, Widget};
@@ -41,6 +41,8 @@ pub struct TextField {
     disabled: bool,
     required: bool,
     invalid: bool,
+    clear_invalid_on_edit: bool,
+    described_by: Option<NodeId>,
     size: Size,
     scroll_x: f32,
     dragging: bool,
@@ -62,6 +64,8 @@ impl TextField {
             disabled: false,
             required: false,
             invalid: false,
+            clear_invalid_on_edit: false,
+            described_by: None,
             size: Size::ZERO,
             scroll_x: 0.0,
             dragging: false,
@@ -140,11 +144,6 @@ impl TextField {
         self
     }
 
-    /// `set_invalid` updates whether this field's value is marked invalid.
-    pub fn set_invalid(&mut self, invalid: bool) {
-        self.invalid = invalid;
-    }
-
     /// `with_value` sets the initial text value, respecting any configured `max_chars`.
     pub fn with_value(mut self, value: impl Into<String>) -> TextField {
         self.set_value(value);
@@ -179,11 +178,11 @@ impl TextField {
         self
     }
 
-    pub(super) fn local_rect(&self) -> Rect {
-        Rect::from_origin_size(Point::ZERO, self.size)
-    }
-
     pub(super) fn notify_change(&mut self) {
+        if self.clear_invalid_on_edit {
+            self.invalid = false;
+            self.described_by = None;
+        }
         let Some(mut cb) = self.on_change.take() else {
             return;
         };

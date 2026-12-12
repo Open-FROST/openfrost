@@ -171,7 +171,6 @@ impl MenuLayer {
             }
         ) {
             self.dismiss_in_event(cx);
-            return Handled::Yes;
         }
         Handled::Yes
     }
@@ -186,9 +185,16 @@ impl Widget for MenuLayer {
         self.laid_out = true;
         self.sync_menu_close();
         let clamped = Size::new(non_neg(max.w), non_neg(max.h));
-        let _ = self.background.layout(cx, clamped);
-        let _ = self.menu.layout(cx, clamped);
-        self.size = clamped;
+        let bg_sz = self.background.layout(cx, clamped);
+        let menu_sz = self.menu.layout(cx, clamped);
+        self.size = if clamped.h >= 8_192.0 {
+            Size::new(
+                bg_sz.w.max(menu_sz.w).min(clamped.w),
+                bg_sz.h.max(menu_sz.h),
+            )
+        } else {
+            clamped
+        };
         self.size
     }
 

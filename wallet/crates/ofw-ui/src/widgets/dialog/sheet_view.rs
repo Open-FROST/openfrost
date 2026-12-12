@@ -13,7 +13,9 @@ use crate::theme::{FocusRingStyle, TextStyle, CORNER_RADIUS};
 use crate::widget::LayoutCx;
 use crate::widgets::icons::paint_warning_triangle;
 
-const MAX_TEXT_CHARS: usize = 320;
+const DEFAULT_TITLE: &str = "Dialog";
+const MAX_TITLE_CHARS: usize = 160;
+const MAX_DESC_CHARS: usize = 512;
 const CARD_BASE_WIDTH: f32 = 460.0;
 const CARD_MARGIN: f32 = 24.0;
 const CARD_PAD: f32 = 16.0;
@@ -31,21 +33,29 @@ impl DialogSheet {
     pub(super) fn layout_sheet(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         self.last_theme = *cx.theme();
         self.laid_out = true;
-        self.size = Size::new(non_neg(max.w), non_neg(max.h));
-        if !self.open || self.size.is_empty() {
-            self.card_rect = Rect::ZERO;
-            self.viewport_rect = Rect::ZERO;
-            return self.size;
+        self.geom.size = Size::new(non_neg(max.w), non_neg(max.h));
+        if !self.open || self.geom.size.is_empty() {
+            self.geom.card_rect = Rect::ZERO;
+            self.geom.viewport_rect = Rect::ZERO;
+            return self.geom.size;
         }
-        let avail_w = (self.size.w - CARD_MARGIN * 2.0).max(0.0);
-        let max_w = if avail_w > 0.0 { avail_w } else { self.size.w };
+        let avail_w = (self.geom.size.w - CARD_MARGIN * 2.0).max(0.0);
+        let max_w = if avail_w > 0.0 {
+            avail_w
+        } else {
+            self.geom.size.w
+        };
         let card_w = (CARD_BASE_WIDTH * cx.theme().text_scale).min(max_w);
         let inner_w = (card_w - CARD_PAD * 2.0).max(0.0);
         let (title_h, desc_h) = self.layout_header_text(cx, inner_w);
-        self.content_size = self.content.layout(cx, Size::new(inner_w, MAX_CONTENT_H));
-        let max_card_h = (self.size.h - CARD_MARGIN * 2.0).max(self.size.h.min(120.0));
+        self.geom.content_size = self.content.layout(cx, Size::new(inner_w, MAX_CONTENT_H));
+        let max_card_h = (self.geom.size.h - CARD_MARGIN * 2.0).max(self.geom.size.h.min(120.0));
         self.place_card(title_h, desc_h, card_w, max_card_h);
-        self.size
+        if self.needs_initial_focus {
+            self.needs_initial_focus = false;
+            self.pending_focus = Some(Some(self.initial_focus_target()));
+        }
+        self.geom.size
     }
 
     fn layout_header_text(&mut self, cx: &LayoutCx, inner_w: f32) -> (f32, f32) {
@@ -54,7 +64,7 @@ impl DialogSheet {
         } else {
             0.0
         };
-        let t_safe = display_safe(&self.title, MAX_TEXT_CHARS);
+        let t_safe = sanitized_title(&self.title);
         let t_pt = cx.theme().font_size(TextStyle::Big);
         self.title_lines = wrap(
             cx.fonts().for_style(TextStyle::Big),
@@ -70,7 +80,7 @@ impl DialogSheet {
     }
 
     fn layout_desc_text(&mut self, cx: &LayoutCx, inner_w: f32) -> f32 {
-        let d_safe = display_safe(&self.description, MAX_TEXT_CHARS);
+        let d_safe = display_safe(&self.description, MAX_DESC_CHARS);
         if d_safe.trim().is_empty() {
             self.desc_lines.clear();
             return 0.0;
@@ -86,82 +96,80 @@ impl DialogSheet {
     }
 
     fn place_card(&mut self, title_h: f32, desc_h: f32, card_w: f32, max_card_h: f32) {
-        let header_h = title_h
-            + if desc_h > 0.0 {
-                HEADER_GAP + desc_h
-            } else {
-                0.0
-            };
-        let wanted_h = CARD_PAD * 2.0 + header_h + HEADER_GAP + self.content_size.h;
-        let card_h = wanted_h.min(max_card_h);
-        let cx = ((self.size.w - card_w) * 0.5).max(0.0);
-        let cy = ((self.size.h - card_h) * 0.5).max(0.0);
-        self.card_rect = Rect::new(cx, cy, card_w, card_h);
-        let inner_x = cx + CARD_PAD;
         let inner_w = (card_w - CARD_PAD * 2.0).max(0.0);
-        let mut y = cy + CARD_PAD;
-        self.heading_rect = Rect::new(inner_x, y, inner_w, title_h);
-        y += title_h;
-        self.desc_rect = if desc_h > 0.0 {
+        self.geom.heading_local = Rect::new(0.0, 0.0, inner_w, title_h);
+        let mut y = title_h;
+        self.geom.desc_local = if desc_h > 0.0 {
             y += HEADER_GAP;
-            let r = Rect::new(inner_x, y, inner_w, desc_h);
+            let r = Rect::new(0.0, y, inner_w, desc_h);
             y += desc_h;
             r
         } else {
             Rect::ZERO
         };
-        y += HEADER_GAP;
-        let vp_h = (self.card_rect.bottom() - CARD_PAD - y).max(0.0);
-        self.viewport_rect = Rect::new(inner_x, y, inner_w, vp_h);
+        self.geom.content_y = y + HEADER_GAP;
+        self.geom.scroll_content_h = self.geom.content_y + self.geom.content_size.h;
+        let wanted_h = CARD_PAD * 2.0 + self.geom.scroll_content_h;
+        let card_h = wanted_h.min(max_card_h);
+        let cx = ((self.geom.size.w - card_w) * 0.5).max(0.0);
+        let cy = ((self.geom.size.h - card_h) * 0.5).max(0.0);
+        self.geom.card_rect = Rect::new(cx, cy, card_w, card_h);
+        self.geom.viewport_rect = self.geom.card_rect.inset(CARD_PAD);
         self.scroll_y = self.scroll_y.clamp(0.0, self.max_scroll());
     }
 
     pub(super) fn paint_sheet(&self, cx: &mut PaintCx) {
-        if !self.open || self.size.is_empty() {
+        if !self.open || self.geom.size.is_empty() {
             return;
         }
         let theme = *cx.theme();
-        cx.fill_rect(Rect::from_origin_size(Point::ZERO, self.size), SCRIM_COLOR);
-        cx.fill_rounded_rect(self.card_rect, CORNER_RADIUS, theme.surface);
-        cx.stroke_rect(self.card_rect, 2.0, theme.ink);
-        cx.push_clip(self.card_rect);
+        cx.fill_rect(
+            Rect::from_origin_size(Point::ZERO, self.geom.size),
+            SCRIM_COLOR,
+        );
+        cx.fill_rounded_rect(self.geom.card_rect, CORNER_RADIUS, theme.surface);
+        cx.stroke_rect(self.geom.card_rect, 2.0, theme.ink);
+        cx.push_clip(self.geom.viewport_rect);
         self.paint_header(cx);
-        cx.push_clip(self.viewport_rect);
-        let content_rect = Rect::from_origin_size(self.content_origin(), self.content_size);
+        let content_rect = Rect::from_origin_size(self.content_origin(), self.geom.content_size);
         cx.paint_child(content_rect, self.content.as_ref());
-        paint_scrollbar(cx, self.viewport_rect, self.scroll_y, self.content_size.h);
-        cx.pop_clip();
+        paint_scrollbar(
+            cx,
+            self.geom.viewport_rect,
+            self.scroll_y,
+            self.geom.scroll_content_h,
+        );
         cx.pop_clip();
     }
 
     fn paint_header(&self, cx: &mut PaintCx) {
         let theme = *cx.theme();
-        let mut x = self.heading_rect.x;
+        let origin = self.scroll_origin();
+        let h_rect = self.geom.heading_local.translate(origin);
+        let mut x = h_rect.x;
         if self.kind == DialogKind::Alert {
-            let iy = self.heading_rect.y + 2.0;
-            paint_warning_triangle(cx, Rect::new(x, iy, ALERT_ICON, ALERT_ICON), theme.wait);
+            let r = Rect::new(x, h_rect.y + 2.0, ALERT_ICON, ALERT_ICON);
+            paint_warning_triangle(cx, r, theme.wait);
             x += ALERT_ICON + 6.0;
         }
-        let t_lh = cx
-            .fonts()
-            .for_style(TextStyle::Big)
-            .line_metrics(theme.font_size(TextStyle::Big))
-            .height();
+        let t_lh = line_h(cx, TextStyle::Big);
         for (i, line) in self.title_lines.iter().enumerate() {
-            let at = Point::new(x, self.heading_rect.y + i as f32 * t_lh);
+            let at = Point::new(x, h_rect.y + i as f32 * t_lh);
             cx.draw_text(line, at, TextStyle::Big, theme.ink);
         }
-        let d_lh = cx
-            .fonts()
-            .for_style(TextStyle::Body)
-            .line_metrics(theme.font_size(TextStyle::Body))
-            .height();
-        for (i, line) in self.desc_lines.iter().enumerate() {
-            let at = Point::new(self.desc_rect.x, self.desc_rect.y + i as f32 * d_lh);
-            cx.draw_text(line, at, TextStyle::Body, theme.muted_text);
-        }
+        self.paint_desc(cx, origin);
         if cx.is_focused(self.heading_id) {
-            cx.record_focus_rect(self.heading_rect, FocusRingStyle::Default);
+            cx.record_focus_rect(h_rect, FocusRingStyle::Default);
+        }
+    }
+
+    fn paint_desc(&self, cx: &mut PaintCx, origin: Point) {
+        let d_rect = self.geom.desc_local.translate(origin);
+        let d_lh = line_h(cx, TextStyle::Body);
+        let color = cx.theme().muted_text;
+        for (i, line) in self.desc_lines.iter().enumerate() {
+            let at = Point::new(d_rect.x, d_rect.y + i as f32 * d_lh);
+            cx.draw_text(line, at, TextStyle::Body, color);
         }
     }
 
@@ -169,12 +177,13 @@ impl DialogSheet {
         if !self.open {
             return None;
         }
+        self.window_origin.set(builder.origin());
         let role = match self.kind {
             DialogKind::Standard => Role::Dialog,
             DialogKind::Alert => Role::AlertDialog,
         };
-        let title = display_safe(&self.title, MAX_TEXT_CHARS);
-        let bounds = self.card_rect.translate(builder.origin());
+        let title = sanitized_title(&self.title);
+        let bounds = self.geom.card_rect.translate(builder.origin());
         let mut modal = A11yNode::new(self.id, role, &title, bounds);
         modal.states.insert(States::MODAL);
         modal.actions.cancel = true;
@@ -189,32 +198,51 @@ impl DialogSheet {
     }
 
     fn emit_modal_inner(&self, b: &mut A11yBuilder, title: &str) -> Option<NodeId> {
-        let mut hnode = A11yNode::new(
-            self.heading_id,
-            Role::Heading,
-            title,
-            self.heading_rect.translate(b.origin()),
-        );
-        if self.heading_is_focusable() {
-            hnode.states.insert(States::FOCUSABLE);
-            hnode.actions.focus = true;
-        }
-        b.add_leaf(hnode);
-        let desc = display_safe(&self.description, MAX_TEXT_CHARS);
-        let desc_id = if !desc.trim().is_empty() {
-            let did = b.id_for_key(A11yKey::model("ofw-ui:dialog-desc", self.id.raw()));
-            let bounds = self.desc_rect.translate(b.origin());
-            let mut dnode = A11yNode::new(did, Role::Text, String::new(), bounds);
-            dnode.value = Some(A11yValue::Text(desc));
-            Some(b.add_leaf(dnode))
-        } else {
-            None
-        };
-        b.with_clip(self.viewport_rect, |b| {
+        let mut desc_id = None;
+        b.with_clip(self.geom.viewport_rect, |b| {
+            let origin = self.scroll_origin();
+            let h_bounds = self
+                .geom
+                .heading_local
+                .translate(origin)
+                .translate(b.origin());
+            let mut hnode = A11yNode::new(self.heading_id, Role::Heading, title, h_bounds);
+            if self.heading_is_focusable() {
+                hnode.states.insert(States::FOCUSABLE);
+                hnode.actions.focus = true;
+            }
+            b.add_leaf(hnode);
+            desc_id = self.emit_desc_leaf(b, origin);
             b.with_origin(self.content_origin(), |b| {
                 let _ = b.build_child(self.content.as_ref());
             });
         });
         desc_id
+    }
+
+    fn emit_desc_leaf(&self, b: &mut A11yBuilder, origin: Point) -> Option<NodeId> {
+        let desc = display_safe(&self.description, MAX_DESC_CHARS);
+        if desc.trim().is_empty() {
+            return None;
+        }
+        let did = b.id_for_key(A11yKey::model("ofw-ui:dialog-desc", self.id.raw()));
+        let bounds = self.geom.desc_local.translate(origin).translate(b.origin());
+        let mut dnode = A11yNode::new(did, Role::Text, String::new(), bounds);
+        dnode.value = Some(A11yValue::Text(desc));
+        Some(b.add_leaf(dnode))
+    }
+}
+
+fn line_h(cx: &PaintCx, style: TextStyle) -> f32 {
+    let pt = cx.theme().font_size(style);
+    cx.fonts().for_style(style).line_metrics(pt).height()
+}
+
+fn sanitized_title(raw: &str) -> String {
+    let safe = display_safe(raw, MAX_TITLE_CHARS);
+    if safe.trim().is_empty() {
+        DEFAULT_TITLE.to_string()
+    } else {
+        safe
     }
 }

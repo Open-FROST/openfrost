@@ -36,6 +36,7 @@ pub struct PaintCx<'a> {
     painting: Vec<Painting>,
     clip_depth: usize,
     clip_floor: usize,
+    clip_rects: Vec<Rect>,
     focus_ring: Option<(Rect, FocusRingStyle)>,
 }
 
@@ -59,6 +60,7 @@ impl<'a> PaintCx<'a> {
             painting: Vec::new(),
             clip_depth: 0,
             clip_floor: 0,
+            clip_rects: Vec::new(),
             focus_ring: None,
         }
     }
@@ -200,7 +202,8 @@ impl<'a> PaintCx<'a> {
             child.paint(scope.cx);
         }
         if self.owns_focus(record, child.id()) && self.focus_ring.is_none() {
-            self.focus_ring = Some((window_rect, FocusRingStyle::Default));
+            let clipped = self.clip_focus_rect(window_rect).unwrap_or(Rect::ZERO);
+            self.focus_ring = Some((clipped, FocusRingStyle::Default));
         }
     }
 
@@ -230,7 +233,9 @@ impl<'a> PaintCx<'a> {
 
     /// `record_focus_rect` overrides the focus indicator bounds and style for the focused control.
     pub fn record_focus_rect(&mut self, local_rect: Rect, style: FocusRingStyle) {
-        self.focus_ring = Some((local_rect.translate(self.origin), style));
+        let window_rect = local_rect.translate(self.origin);
+        let clipped = self.clip_focus_rect(window_rect).unwrap_or(Rect::ZERO);
+        self.focus_ring = Some((clipped, style));
     }
 
     pub(crate) fn focus_ring(&self) -> Option<(Rect, FocusRingStyle)> {

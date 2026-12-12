@@ -2,6 +2,7 @@
 //! [`ColumnWidthDialog`].
 
 mod column_width;
+mod column_width_submit;
 mod column_width_view;
 mod scroll;
 mod sheet;
@@ -9,6 +10,7 @@ mod sheet_nav;
 mod sheet_view;
 
 pub use self::column_width::ColumnWidthDialog;
+pub(crate) use self::scroll::scroll_dialogs_for_focus;
 use self::sheet::DialogSheet;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
 use crate::event::{Event, Handled};
@@ -150,6 +152,20 @@ impl Dialog {
     pub fn set_content(&mut self, content: impl Widget + 'static) {
         self.sheet.content = Box::new(content);
         self.sheet.scroll_y = 0.0;
+        if self.sheet.open {
+            self.sheet.needs_initial_focus = true;
+        }
+    }
+
+    pub(crate) fn ensure_focused_visible(
+        &mut self,
+        snap: &crate::access::A11ySnapshot,
+        id_map: &crate::access::NodeIdMap,
+        focused: NodeId,
+        bounds: Rect,
+    ) -> bool {
+        self.sheet
+            .ensure_focused_visible(snap, id_map, focused, bounds)
     }
 
     /// `set_header` updates the dialog kind, title, description and initial-focus policy.

@@ -3,9 +3,9 @@
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
-use super::scroll::{collect_focus_stops, scroll_to_keep_visible};
+use super::scroll::{is_descendant_or_self, scroll_to_keep_visible};
 use super::sheet::DialogSheet;
-use crate::access::NodeId;
+use crate::access::{A11ySnapshot, NodeId, NodeIdMap};
 use crate::action_scope::run_with_action_cx;
 use crate::event::{Event, Handled, Key, Mods};
 use crate::event_cx::Entry;
@@ -19,10 +19,10 @@ impl DialogSheet {
             return Handled::Yes;
         }
         if key == Key::Tab && !mods.ctrl && !mods.alt && !mods.cmd {
-            return self.handle_tab(cx, mods.shift);
+            return Handled::No;
         }
         if !mods.any() && matches!(key, Key::PageUp | Key::PageDown) {
-            let step = (self.viewport_rect.h * 0.8).max(32.0);
+            let step = (self.geom.viewport_rect.h * 0.8).max(32.0);
             let delta = if key == Key::PageUp { -step } else { step };
             self.scroll_y = (self.scroll_y + delta).clamp(0.0, self.max_scroll());
             cx.request_layout(self);
@@ -31,41 +31,33 @@ impl DialogSheet {
         Handled::Yes
     }
 
-    fn collect_tab_stops(&self) -> Vec<(NodeId, Option<Rect>)> {
-        let mut stops = Vec::new();
-        if self.heading_is_focusable() {
-            stops.push((self.heading_id, None));
+    pub(super) fn ensure_focused_visible(
+        &mut self,
+        snap: &A11ySnapshot,
+        id_map: &NodeIdMap,
+        focused: NodeId,
+        bounds: Rect,
+    ) -> bool {
+        if !self.open || self.geom.viewport_rect.h <= 0.0 {
+            return false;
         }
-        let mut inner = Vec::new();
-        let bounds = Rect::from_origin_size(Point::ZERO, self.content_size);
-        collect_focus_stops(self.content.as_ref(), bounds, &mut inner);
-        stops.extend(inner.into_iter().map(|(id, r)| (id, Some(r))));
-        stops
-    }
-
-    fn handle_tab(&mut self, cx: &mut EventCx, backwards: bool) -> Handled {
-        let stops = self.collect_tab_stops();
-        if stops.is_empty() {
-            return Handled::Yes;
+        let live_sheet = id_map.resolve_live(self.id);
+        if !is_descendant_or_self(snap, focused, live_sheet) {
+            return false;
         }
-        let cur = stops.iter().position(|(id, _)| cx.is_focused(self, *id));
-        let next_idx = match cur {
-            Some(i) if backwards => (i + stops.len() - 1) % stops.len(),
-            Some(i) => (i + 1) % stops.len(),
-            None if backwards => stops.len() - 1,
-            None => 0,
+        let vp = self.geom.viewport_rect.translate(self.window_origin.get());
+        let target = if focused == id_map.resolve_live(self.heading_id) {
+            self.geom.heading_local
+        } else {
+            let cy = bounds.y - vp.y + self.scroll_y;
+            Rect::new(0.0, cy, bounds.w, bounds.h)
         };
-        let (target, rect_opt) = stops[next_idx];
-        let next_scroll = rect_opt.map_or(0.0, |r| {
-            scroll_to_keep_visible(self.scroll_y, self.viewport_rect.h, self.max_scroll(), r)
-        });
-        if next_scroll.to_bits() != self.scroll_y.to_bits() {
-            self.scroll_y = next_scroll;
-            cx.request_layout(self);
+        let next = scroll_to_keep_visible(self.scroll_y, vp.h, self.max_scroll(), target);
+        if next.to_bits() == self.scroll_y.to_bits() {
+            return false;
         }
-        cx.request_focus(self, Some(target));
-        cx.request_redraw(self);
-        Handled::Yes
+        self.scroll_y = next;
+        true
     }
 
     pub(super) fn handle_scroll(
@@ -75,8 +67,11 @@ impl DialogSheet {
         dy: f32,
         at: Point,
     ) -> Handled {
-        let rect = Rect::from_origin_size(self.content_origin(), self.content_size);
-        if self.viewport_rect.contains(at)
+        if cx.has_live_capture() {
+            return Handled::Yes;
+        }
+        let rect = Rect::from_origin_size(self.content_origin(), self.geom.content_size);
+        if self.geom.viewport_rect.contains(at)
             && cx
                 .dispatch_child(rect, self.content.as_mut(), ev)
                 .is_handled()
@@ -95,6 +90,7 @@ impl DialogSheet {
 
     pub(super) fn cancel_in_event(&mut self, cx: &mut EventCx) {
         self.open = false;
+        self.needs_initial_focus = false;
         self.scroll_y = 0.0;
         let opener = self.opener.take();
         cx.request_focus(self, opener);
@@ -110,6 +106,7 @@ impl DialogSheet {
 
     pub(super) fn cancel_from_a11y(&mut self) {
         self.open = false;
+        self.needs_initial_focus = false;
         self.scroll_y = 0.0;
         self.pending_focus = Some(self.opener.take());
         let Some(mut cb) = self.on_cancel.take() else {

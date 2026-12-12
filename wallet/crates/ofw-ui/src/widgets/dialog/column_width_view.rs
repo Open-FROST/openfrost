@@ -1,6 +1,6 @@
 //! This module lays out, paints and builds accessibility nodes for [`super::ColumnWidthDialog`].
 
-use ofw_font::display_safe;
+use ofw_font::{display_safe, wrap};
 
 use super::column_width::ColumnWidthDialog;
 use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role};
@@ -13,43 +13,74 @@ use crate::widgets::icons::paint_warning_triangle;
 const GAP: f32 = 10.0;
 const BTN_GAP: f32 = 8.0;
 const ICON_SIZE: f32 = 12.0;
-const MAX_NAME_CHARS: usize = 160;
+const MAX_NAME_CHARS: usize = 120;
 
-pub(super) fn format_prompt(raw: &str) -> String {
+pub(super) fn format_prompt(raw: &str, min_w: u32, max_w: u32) -> String {
     let safe = display_safe(raw, MAX_NAME_CHARS);
     if safe.trim().is_empty() {
-        "Column width in logical points (16 to 4096)".to_string()
+        format!("Column width in logical points ({min_w} to {max_w})")
     } else {
-        format!("Width for {safe} in logical points (16 to 4096)")
+        format!("Width for {safe} in logical points ({min_w} to {max_w})")
     }
 }
 
 impl ColumnWidthDialog {
     pub(super) fn layout_view(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        self.field.set_invalid(self.shared.invalid.get());
+        *self.shared.text.borrow_mut() = self.field.value().to_string();
+        self.shared.preedit.set(self.field.has_preedit());
+        self.sync_field_invalid();
         let (max_w, max_h) = (non_neg(max.w), non_neg(max.h));
-        let mut y = 0.0_f32;
-        let prompt_h = non_neg(cx.line_height(TextStyle::Body));
-        self.prompt_rect = Rect::new(0.0, y, max_w, prompt_h);
-        y += prompt_h + GAP;
+        let mut y = self.layout_prompt(cx, max_w);
         let f_sz = self.field.layout(cx, Size::new(max_w, max_h));
         self.field_rect = Rect::new(0.0, y, f_sz.w, f_sz.h);
         y += f_sz.h + GAP;
-        self.error_rect = if self.shared.error.borrow().is_some() {
-            let eh = non_neg(cx.line_height(TextStyle::Small)).max(ICON_SIZE);
-            let r = Rect::new(0.0, y, max_w, eh);
-            y += eh + GAP;
-            r
-        } else {
-            Rect::ZERO
+        y = self.layout_error(cx, max_w, y);
+        let end_y = self.layout_buttons(cx, max_w, max_h, y);
+        self.size = Size::new(max_w, end_y.min(max_h));
+        self.size
+    }
+
+    fn layout_prompt(&mut self, cx: &LayoutCx, max_w: f32) -> f32 {
+        let pt = cx.theme().font_size(TextStyle::Body);
+        self.prompt_lines = wrap(
+            cx.fonts().for_style(TextStyle::Body),
+            &self.prompt,
+            pt,
+            max_w.max(1.0),
+        );
+        let h = self.prompt_lines.len().max(1) as f32 * non_neg(cx.line_height(TextStyle::Body));
+        self.prompt_rect = Rect::new(0.0, 0.0, max_w, h);
+        h + GAP
+    }
+
+    fn layout_error(&mut self, cx: &LayoutCx, max_w: f32, y: f32) -> f32 {
+        let Some(err) = self.shared.error.borrow().clone() else {
+            self.error_lines.clear();
+            self.error_rect = Rect::ZERO;
+            return y;
         };
+        let pt = cx.theme().font_size(TextStyle::Small);
+        let text_w = (max_w - ICON_SIZE - 5.0).max(1.0);
+        self.error_lines = wrap(cx.fonts().for_style(TextStyle::Small), &err, pt, text_w);
+        let lh = non_neg(cx.line_height(TextStyle::Small));
+        let eh = (self.error_lines.len().max(1) as f32 * lh).max(ICON_SIZE);
+        self.error_rect = Rect::new(0.0, y, max_w, eh);
+        y + eh + GAP
+    }
+
+    fn layout_buttons(&mut self, cx: &mut LayoutCx, max_w: f32, max_h: f32, y: f32) -> f32 {
         let c_sz = self.confirm.layout(cx, Size::new(max_w, max_h));
         let x_sz = self.cancel.layout(cx, Size::new(max_w, max_h));
-        let bx = (max_w - c_sz.w - BTN_GAP - x_sz.w).max(0.0);
-        self.cancel_rect = Rect::new(bx, y, x_sz.w, x_sz.h);
-        self.confirm_rect = Rect::new(bx + x_sz.w + BTN_GAP, y, c_sz.w, c_sz.h);
-        self.size = Size::new(max_w, (y + c_sz.h.max(x_sz.h)).min(max_h));
-        self.size
+        if x_sz.w + BTN_GAP + c_sz.w <= max_w {
+            let bx = (max_w - c_sz.w - BTN_GAP - x_sz.w).max(0.0);
+            self.cancel_rect = Rect::new(bx, y, x_sz.w, x_sz.h);
+            self.confirm_rect = Rect::new(bx + x_sz.w + BTN_GAP, y, c_sz.w, c_sz.h);
+            return y + c_sz.h.max(x_sz.h);
+        }
+        self.cancel_rect = Rect::new(0.0, y, x_sz.w.min(max_w), x_sz.h);
+        let cy = y + x_sz.h + BTN_GAP;
+        self.confirm_rect = Rect::new(0.0, cy, c_sz.w.min(max_w), c_sz.h);
+        cy + c_sz.h
     }
 
     pub(super) fn paint_view(&self, cx: &mut PaintCx) {
@@ -57,24 +88,34 @@ impl ColumnWidthDialog {
             return;
         }
         let theme = *cx.theme();
-        cx.draw_text(
-            &self.prompt,
-            self.prompt_rect.origin(),
-            TextStyle::Body,
-            theme.ink,
-        );
-        cx.paint_child(self.field_rect, &self.field);
-        if let Some(err) = self.shared.error.borrow().as_deref() {
-            let iy = self.error_rect.y + (self.error_rect.h - ICON_SIZE).max(0.0) * 0.5;
-            paint_warning_triangle(cx, Rect::new(0.0, iy, ICON_SIZE, ICON_SIZE), theme.wait);
-            let at = Point::new(ICON_SIZE + 5.0, self.error_rect.y);
-            cx.draw_text(err, at, TextStyle::Small, theme.ink);
+        let p_lh = line_h(cx, TextStyle::Body);
+        for (i, line) in self.prompt_lines.iter().enumerate() {
+            let at = Point::new(self.prompt_rect.x, self.prompt_rect.y + i as f32 * p_lh);
+            cx.draw_text(line, at, TextStyle::Body, theme.ink);
         }
+        cx.paint_child(self.field_rect, &self.field);
+        self.paint_error(cx);
         cx.paint_child(self.cancel_rect, &self.cancel);
         cx.paint_child(self.confirm_rect, &self.confirm);
     }
 
+    fn paint_error(&self, cx: &mut PaintCx) {
+        if self.error_lines.is_empty() {
+            return;
+        }
+        let theme = *cx.theme();
+        let e_lh = line_h(cx, TextStyle::Small);
+        let iy = self.error_rect.y + (e_lh - ICON_SIZE).max(0.0) * 0.5;
+        paint_warning_triangle(cx, Rect::new(0.0, iy, ICON_SIZE, ICON_SIZE), theme.wait);
+        for (i, line) in self.error_lines.iter().enumerate() {
+            let at = Point::new(ICON_SIZE + 5.0, self.error_rect.y + i as f32 * e_lh);
+            cx.draw_text(line, at, TextStyle::Small, theme.ink);
+        }
+    }
+
     pub(super) fn build_view_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
+        *self.shared.text.borrow_mut() = self.field.value().to_string();
+        self.shared.preedit.set(self.field.has_preedit());
         let root = A11yNode::new(
             self.id,
             Role::Group,
@@ -110,10 +151,14 @@ impl ColumnWidthDialog {
         let Some(err) = self.shared.error.borrow().clone() else {
             return;
         };
-        let eid = b.id_for_key(A11yKey::model("ofw-ui:col-width-err", self.id.raw()));
         let bounds = self.error_rect.translate(b.origin());
-        let mut e = A11yNode::new(eid, Role::Text, "Width error", bounds);
+        let mut e = A11yNode::new(self.error_id, Role::Text, "Width error", bounds);
         e.value = Some(A11yValue::Text(err));
         b.add_leaf(e);
     }
+}
+
+fn line_h(cx: &PaintCx, style: TextStyle) -> f32 {
+    let pt = cx.theme().font_size(style);
+    cx.fonts().for_style(style).line_metrics(pt).height()
 }

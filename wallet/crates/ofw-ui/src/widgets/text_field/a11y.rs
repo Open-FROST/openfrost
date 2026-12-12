@@ -24,6 +24,9 @@ impl TextField {
             node.description = Some(self.placeholder.clone());
         }
         node.value = Some(A11yValue::Text(safe.clone()));
+        if let Some(desc_id) = self.described_by {
+            node.relations.described_by = vec![desc_id];
+        }
         self.apply_states_and_actions(&mut node);
         node.text = Some(self.build_text_info(bounds, safe));
         builder.add_leaf(node)
@@ -160,6 +163,35 @@ impl TextField {
 
     fn a11y_delete_text(&mut self, range: (usize, usize)) -> A11yResult {
         self.a11y_replace_text(range, "")
+    }
+
+    pub(super) fn local_rect(&self) -> Rect {
+        Rect::from_origin_size(crate::geometry::Point::ZERO, self.size)
+    }
+
+    /// `set_invalid` updates whether this field's value is marked invalid.
+    pub fn set_invalid(&mut self, invalid: bool) {
+        self.invalid = invalid;
+    }
+
+    pub(crate) fn set_clear_invalid_on_edit(&mut self, clear: bool) {
+        self.clear_invalid_on_edit = clear;
+    }
+
+    pub(crate) fn set_described_by(&mut self, id: Option<NodeId>) {
+        self.described_by = id;
+    }
+
+    pub(crate) fn has_preedit(&self) -> bool {
+        self.buf.preedit.is_some()
+    }
+
+    pub(crate) fn materialize_preedit(&mut self) -> bool {
+        let changed = self.buf.materialize_preedit();
+        if changed {
+            self.notify_change();
+        }
+        changed
     }
 
     fn sync_scroll_a11y(&mut self) {

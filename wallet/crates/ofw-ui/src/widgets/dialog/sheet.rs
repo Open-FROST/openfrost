@@ -1,5 +1,7 @@
 //! This module implements the internal modal sheet child widget of [`super::Dialog`].
 
+use std::cell::Cell;
+
 use super::scroll::first_focus_stop;
 use super::DialogKind;
 use crate::access::{A11yAction, A11yBuilder, A11yEvent, A11yResult, A11yValue, NodeId};
@@ -12,6 +14,18 @@ use crate::widget::{EventCx, LayoutCx, Widget};
 
 pub(super) type CancelHandler = Box<dyn FnMut(&dyn Widget, &mut EventCx)>;
 
+#[derive(Default)]
+pub(super) struct SheetGeom {
+    pub(super) size: Size,
+    pub(super) card_rect: Rect,
+    pub(super) viewport_rect: Rect,
+    pub(super) heading_local: Rect,
+    pub(super) desc_local: Rect,
+    pub(super) content_y: f32,
+    pub(super) content_size: Size,
+    pub(super) scroll_content_h: f32,
+}
+
 pub(super) struct DialogSheet {
     pub(super) id: NodeId,
     pub(super) heading_id: NodeId,
@@ -22,14 +36,11 @@ pub(super) struct DialogSheet {
     pub(super) open: bool,
     pub(super) opener: Option<NodeId>,
     pub(super) laid_out: bool,
+    pub(super) needs_initial_focus: bool,
     pub(super) content: Box<dyn Widget>,
-    pub(super) size: Size,
-    pub(super) card_rect: Rect,
-    pub(super) heading_rect: Rect,
-    pub(super) desc_rect: Rect,
-    pub(super) viewport_rect: Rect,
-    pub(super) content_size: Size,
+    pub(super) geom: SheetGeom,
     pub(super) scroll_y: f32,
+    pub(super) window_origin: Cell<Point>,
     pub(super) title_lines: Vec<String>,
     pub(super) desc_lines: Vec<String>,
     pub(super) last_theme: Theme,
@@ -51,14 +62,11 @@ impl DialogSheet {
             open: false,
             opener: None,
             laid_out: false,
+            needs_initial_focus: false,
             content,
-            size: Size::ZERO,
-            card_rect: Rect::ZERO,
-            heading_rect: Rect::ZERO,
-            desc_rect: Rect::ZERO,
-            viewport_rect: Rect::ZERO,
-            content_size: Size::ZERO,
+            geom: SheetGeom::default(),
             scroll_y: 0.0,
+            window_origin: Cell::new(Point::ZERO),
             title_lines: Vec::new(),
             desc_lines: Vec::new(),
             last_theme: Theme::light(),
@@ -70,14 +78,13 @@ impl DialogSheet {
     }
 
     pub(super) fn open_from(&mut self, opener: Option<NodeId>) -> NodeId {
-        self.open = true;
-        self.opener = opener;
-        self.scroll_y = 0.0;
-        let target = self.initial_focus_target();
-        if self.laid_out {
-            self.pending_focus = Some(Some(target));
+        if !self.open {
+            self.opener = opener;
         }
-        target
+        self.open = true;
+        self.scroll_y = 0.0;
+        self.needs_initial_focus = true;
+        self.initial_focus_target()
     }
 
     pub(super) fn close(&mut self) -> Option<NodeId> {
@@ -85,6 +92,7 @@ impl DialogSheet {
             return None;
         }
         self.open = false;
+        self.needs_initial_focus = false;
         self.scroll_y = 0.0;
         let opener = self.opener.take();
         if self.laid_out {
@@ -98,18 +106,28 @@ impl DialogSheet {
     }
 
     pub(super) fn max_scroll(&self) -> f32 {
-        (self.content_size.h - self.viewport_rect.h).max(0.0)
+        (self.geom.scroll_content_h - self.geom.viewport_rect.h).max(0.0)
+    }
+
+    pub(super) fn scroll_origin(&self) -> Point {
+        Point::new(
+            self.geom.viewport_rect.x,
+            self.geom.viewport_rect.y - self.scroll_y,
+        )
     }
 
     pub(super) fn content_origin(&self) -> Point {
-        Point::new(self.viewport_rect.x, self.viewport_rect.y - self.scroll_y)
+        Point::new(
+            self.geom.viewport_rect.x,
+            self.geom.viewport_rect.y + self.geom.content_y - self.scroll_y,
+        )
     }
 
     pub(super) fn heading_is_focusable(&self) -> bool {
         self.focus_heading_first || first_focus_stop(self.content.as_ref()).is_none()
     }
 
-    fn initial_focus_target(&self) -> NodeId {
+    pub(super) fn initial_focus_target(&self) -> NodeId {
         if self.focus_heading_first {
             return self.heading_id;
         }
@@ -147,16 +165,7 @@ impl Widget for DialogSheet {
             | Event::ImeCommit(_)
             | Event::ImeReplace { .. } => Handled::No,
             Event::Scroll { dy, at, .. } => self.handle_scroll(cx, ev, dy, at),
-            _ => {
-                if let Some(at) = event_point(ev) {
-                    let rect = Rect::from_origin_size(self.content_origin(), self.content_size);
-                    if self.viewport_rect.contains(at) {
-                        let _ = cx.dispatch_child(rect, self.content.as_mut(), ev);
-                    }
-                    return Handled::Yes;
-                }
-                Handled::No
-            }
+            _ => self.handle_pointer(cx, ev),
         }
     }
 
@@ -213,5 +222,18 @@ impl Widget for DialogSheet {
 
     fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
         self.pending_focus.take()
+    }
+}
+
+impl DialogSheet {
+    fn handle_pointer(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        let Some(at) = event_point(ev) else {
+            return Handled::No;
+        };
+        if self.geom.viewport_rect.contains(at) {
+            let rect = Rect::from_origin_size(self.content_origin(), self.geom.content_size);
+            let _ = cx.dispatch_child(rect, self.content.as_mut(), ev);
+        }
+        Handled::Yes
     }
 }

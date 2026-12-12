@@ -1,12 +1,11 @@
 //! This module implements [`ColumnWidthDialog`], the numeric column-width editor that pairs with
 //! [`crate::widgets::table::Table`].
 
-use std::cell::{Cell, RefCell};
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 
+use super::column_width_submit::{build_controls, parse_width_in, submit_width, SharedState};
 use super::column_width_view::format_prompt;
-use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, Announcement, NodeId};
+use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
 use crate::event::{Event, Handled, Key};
 use crate::flex_axis::event_point;
 use crate::geometry::{Rect, Size};
@@ -15,25 +14,18 @@ use crate::widget::{EventCx, LayoutCx, Widget};
 use crate::widgets::table::{MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH};
 use crate::widgets::{Button, TextField};
 
+const DEFAULT_WIDTH: f32 = 120.0;
 const INVALID_WIDTH_MSG: &str = "Enter a whole number from 16 to 4096 points.";
-
-type ConfirmFn = Box<dyn FnMut(&dyn Widget, f32, &mut EventCx)>;
-type CancelFn = Box<dyn FnMut(&dyn Widget, &mut EventCx)>;
-
-#[derive(Default)]
-pub(super) struct SharedState {
-    pub(super) text: RefCell<String>,
-    pub(super) error: RefCell<Option<String>>,
-    pub(super) invalid: Cell<bool>,
-    pub(super) on_confirm: RefCell<Option<ConfirmFn>>,
-    pub(super) on_cancel: RefCell<Option<CancelFn>>,
-}
 
 /// `ColumnWidthDialog` edits a table column's width in whole logical points between
 /// [`MIN_COLUMN_WIDTH`] and [`MAX_COLUMN_WIDTH`].
 pub struct ColumnWidthDialog {
     pub(super) id: NodeId,
+    pub(super) error_id: NodeId,
+    pub(super) column_name: String,
     pub(super) prompt: String,
+    pub(super) prompt_lines: Vec<String>,
+    pub(super) error_lines: Vec<String>,
     pub(super) field: TextField,
     pub(super) confirm: Button,
     pub(super) cancel: Button,
@@ -49,17 +41,23 @@ pub struct ColumnWidthDialog {
 impl ColumnWidthDialog {
     /// `new` constructs a numeric column-width editor prefilled with `current_width`.
     pub fn new(column_name: impl Into<String>, current_width: f32) -> ColumnWidthDialog {
-        let initial = current_width
-            .clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)
-            .round() as u32;
-        let shared = Rc::new(SharedState {
-            text: RefCell::new(initial.to_string()),
-            ..SharedState::default()
-        });
+        let safe_w = if current_width.is_finite() {
+            current_width
+        } else {
+            DEFAULT_WIDTH
+        };
+        let initial = safe_w.clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH).round() as u32;
+        let (min_w, max_w) = (MIN_COLUMN_WIDTH as u32, MAX_COLUMN_WIDTH as u32);
+        let shared = SharedState::new(initial, min_w, max_w);
         let (field, confirm, cancel) = build_controls(&shared, &initial.to_string());
+        let name = column_name.into();
         ColumnWidthDialog {
             id: NodeId::next(),
-            prompt: format_prompt(&column_name.into()),
+            error_id: NodeId::next(),
+            prompt: format_prompt(&name, min_w, max_w),
+            column_name: name,
+            prompt_lines: Vec::new(),
+            error_lines: Vec::new(),
             field,
             confirm,
             cancel,
@@ -97,6 +95,27 @@ impl ColumnWidthDialog {
         self
     }
 
+    /// `with_range` narrows the accepted whole-point range inside the global column bounds.
+    pub fn with_range(mut self, min_width: f32, max_width: f32) -> ColumnWidthDialog {
+        let lo = if min_width.is_finite() {
+            min_width
+        } else {
+            MIN_COLUMN_WIDTH
+        };
+        let hi = if max_width.is_finite() {
+            max_width
+        } else {
+            MAX_COLUMN_WIDTH
+        };
+        let min_u = lo.clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH).ceil() as u32;
+        let max_u = hi.clamp(min_u as f32, MAX_COLUMN_WIDTH).floor() as u32;
+        let top = max_u.max(min_u);
+        self.shared.min_w.set(min_u);
+        self.shared.max_w.set(top);
+        self.prompt = format_prompt(&self.column_name, min_u, top);
+        self
+    }
+
     /// `on_confirm` registers the handler invoked with the active caller widget and validated
     /// width in logical points.
     pub fn on_confirm(
@@ -124,16 +143,8 @@ impl ColumnWidthDialog {
 
     /// `parse_width` validates an ASCII integer width inside `MIN_COLUMN_WIDTH..=MAX_COLUMN_WIDTH`.
     pub fn parse_width(raw: &str) -> Result<f32, &'static str> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(INVALID_WIDTH_MSG);
-        }
-        let parsed: u32 = trimmed.parse().map_err(|_| INVALID_WIDTH_MSG)?;
-        let range = (MIN_COLUMN_WIDTH as u32)..=(MAX_COLUMN_WIDTH as u32);
-        range
-            .contains(&parsed)
-            .then_some(parsed as f32)
-            .ok_or(INVALID_WIDTH_MSG)
+        parse_width_in(raw, MIN_COLUMN_WIDTH as u32, MAX_COLUMN_WIDTH as u32)
+            .map_err(|_| INVALID_WIDTH_MSG)
     }
 }
 
@@ -161,8 +172,11 @@ impl Widget for ColumnWidthDialog {
         } = *ev
         {
             if !mods.any() && cx.is_focused(self, self.field.id()) {
+                let _ = self.field.materialize_preedit();
+                *self.shared.text.borrow_mut() = self.field.value().to_string();
+                self.shared.preedit.set(false);
                 submit_width(&self.shared, self, cx);
-                self.field.set_invalid(self.shared.invalid.get());
+                self.sync_field_invalid();
                 return Handled::Yes;
             }
         }
@@ -187,6 +201,13 @@ impl Widget for ColumnWidthDialog {
 }
 
 impl ColumnWidthDialog {
+    pub(super) fn sync_field_invalid(&mut self) {
+        let invalid = self.shared.invalid.get();
+        self.field.set_invalid(invalid);
+        self.field
+            .set_described_by(invalid.then_some(self.error_id));
+    }
+
     fn dispatch_pointer(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         let Some(at) = event_point(ev) else {
             return Handled::No;
@@ -202,54 +223,4 @@ impl ColumnWidthDialog {
         }
         Handled::No
     }
-}
-
-fn build_controls(shared: &Rc<SharedState>, initial: &str) -> (TextField, Button, Button) {
-    let (s1, s2, s3) = (shared.clone(), shared.clone(), shared.clone());
-    let field = TextField::new()
-        .with_name("Column width in points")
-        .with_value(initial)
-        .fill_width()
-        .on_change(move |t| *s1.text.borrow_mut() = t.to_string());
-    let confirm = Button::new("Apply")
-        .primary()
-        .on_press(move |btn, cx| submit_width(&s2, btn, cx));
-    let cancel = Button::new("Cancel").on_press(move |btn, cx| invoke_cancel(&s3, btn, cx));
-    (field, confirm, cancel)
-}
-
-fn submit_width(shared: &SharedState, caller: &dyn Widget, cx: &mut EventCx) {
-    let raw = shared.text.borrow().clone();
-    match ColumnWidthDialog::parse_width(&raw) {
-        Ok(width) => {
-            shared.invalid.set(false);
-            *shared.error.borrow_mut() = None;
-            let cb = shared.on_confirm.borrow_mut().take();
-            if let Some(mut cb) = cb {
-                let res = catch_unwind(AssertUnwindSafe(|| cb(caller, width, cx)));
-                *shared.on_confirm.borrow_mut() = Some(cb);
-                if let Err(payload) = res {
-                    resume_unwind(payload);
-                }
-            }
-        }
-        Err(msg) => {
-            shared.invalid.set(true);
-            *shared.error.borrow_mut() = Some(msg.to_string());
-            cx.announce(caller, Announcement::polite(msg));
-        }
-    }
-    cx.request_layout(caller);
-}
-
-fn invoke_cancel(shared: &SharedState, caller: &dyn Widget, cx: &mut EventCx) {
-    let cb = shared.on_cancel.borrow_mut().take();
-    if let Some(mut cb) = cb {
-        let res = catch_unwind(AssertUnwindSafe(|| cb(caller, cx)));
-        *shared.on_cancel.borrow_mut() = Some(cb);
-        if let Err(payload) = res {
-            resume_unwind(payload);
-        }
-    }
-    cx.request_layout(caller);
 }
