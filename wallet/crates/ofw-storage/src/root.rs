@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use ofw_keyslot::{IoError, Root, MAX_KEYRING_LEN, STATE_DIR_PREFIX};
 
-use crate::fs_atomic::{read_capped, remove_entry_no_follow, write_temp_and_sync};
+use crate::fs_atomic::{
+    clear_dir_entries, read_capped, remove_entry_no_follow, write_temp_and_sync,
+};
 use crate::fs_unix::{
     check_regular_single_link, create_dir_0700, exclude_from_time_machine_fd, metadata_dev_ino,
     open_dir_hardened, open_file_read_hardened,
@@ -100,7 +102,6 @@ impl HardenedRoot {
     }
 
     /// Returns a cloned `Arc` to the open root directory descriptor for parent-dir `sync_all`.
-    #[cfg(test)]
     pub(crate) fn dir_fd(&self) -> Arc<File> {
         Arc::clone(&self.dir_fd)
     }
@@ -109,6 +110,19 @@ impl HardenedRoot {
     #[cfg(test)]
     pub(crate) fn dev_ino(&self) -> (u64, u64) {
         self.dev_ino
+    }
+
+    /// Zero-wipes and erases every child entry and the locked root directory after `(dev, ino)` check.
+    pub(crate) fn erase_locked_dir(self) -> Result<(), StorageError> {
+        self.verify_root_identity("erase_wallet")
+            .map_err(|e| StorageError::Io("erase_wallet", e.kind()))?;
+        clear_dir_entries(&self.path, 0).map_err(|e| StorageError::Io("erase_wallet", e.kind()))?;
+        self.dir_fd
+            .sync_all()
+            .map_err(|e| StorageError::Io("erase_wallet", e.kind()))?;
+        self.verify_root_identity("erase_wallet")
+            .map_err(|e| StorageError::Io("erase_wallet", e.kind()))?;
+        fs::remove_dir(&self.path).map_err(|e| StorageError::Io("erase_wallet", e.kind()))
     }
 }
 

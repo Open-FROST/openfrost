@@ -102,44 +102,21 @@ fn all_sec_item_dictionaries_enforce_non_sync_and_this_device_only() {
 }
 
 #[test]
-fn os_status_mapping_and_prefix_validation() {
-    assert_eq!(
-        KeychainError::from_mac_os_status(-25300),
-        KeychainError::NotFound
-    );
-    assert_eq!(
-        KeychainError::from_mac_os_status(-25299),
-        KeychainError::DuplicateItem
-    );
-    assert_eq!(
-        KeychainError::from_mac_os_status(-25293),
-        KeychainError::AuthFailed
-    );
-    assert_eq!(
-        KeychainError::from_mac_os_status(-25308),
-        KeychainError::AuthFailed
-    );
-    assert_eq!(
-        KeychainError::from_mac_os_status(-128),
-        KeychainError::AuthFailed
-    );
-    assert_eq!(
-        KeychainError::from_mac_os_status(-25291),
-        KeychainError::Unavailable
-    );
-    assert_eq!(
-        KeychainError::from_mac_os_status(-34018),
-        KeychainError::Unavailable
-    );
-    assert_eq!(
-        KeychainError::from_mac_os_status(-50),
-        KeychainError::InvalidInput
-    );
-    assert_eq!(
-        KeychainError::from_mac_os_status(-9999),
-        KeychainError::OsError(-9999)
-    );
-
+fn os_status_mapping_covers_all_keychain_error_classes() {
+    let cases = [
+        (-25300, KeychainError::NotFound),
+        (-25299, KeychainError::DuplicateItem),
+        (-25293, KeychainError::AuthFailed),
+        (-25308, KeychainError::AuthFailed),
+        (-128, KeychainError::AuthFailed),
+        (-25291, KeychainError::Unavailable),
+        (-34018, KeychainError::Unavailable),
+        (-50, KeychainError::InvalidInput),
+        (-9999, KeychainError::OsError(-9999)),
+    ];
+    for (code, expected) in cases {
+        assert_eq!(KeychainError::from_mac_os_status(code), expected);
+    }
     assert!(MacKeychain::with_service_prefix("org.openfrost.wallet.test").is_ok());
     assert_eq!(
         MacKeychain::with_service_prefix("bad prefix").unwrap_err(),
@@ -195,47 +172,20 @@ fn live_mac_keychain_round_trip_isolated() {
     let prefix = format!("org.openfrost.wallet.test.{}", hex::encode(&rand));
     let mut guard = LiveCleanupGuard {
         kc: MacKeychain::with_service_prefix(&prefix).expect("prefix"),
-        items: vec![
-            (KeychainDomain::UnlockSecret, "smoke.unlock".to_owned()),
-            (KeychainDomain::VersionFloor, "smoke.floor".to_owned()),
-        ],
+        items: vec![(KeychainDomain::UnlockSecret, "smoke.unlock".to_owned())],
     };
-    let unlock = [0x5Au8; 32];
-    let updated = [0xA5u8; 32];
-    guard
-        .kc
-        .set(KeychainDomain::UnlockSecret, "smoke.unlock", &unlock)
-        .unwrap();
-    let read1 = guard
-        .kc
-        .get(KeychainDomain::UnlockSecret, "smoke.unlock")
-        .unwrap()
-        .unwrap();
-    assert_eq!(read1.as_bytes(), &unlock);
-    guard
-        .kc
-        .set(KeychainDomain::UnlockSecret, "smoke.unlock", &updated)
-        .unwrap();
-    let read2 = guard
-        .kc
-        .get(KeychainDomain::UnlockSecret, "smoke.unlock")
-        .unwrap()
-        .unwrap();
-    assert_eq!(read2.as_bytes(), &updated);
+    let (dom, acct) = (KeychainDomain::UnlockSecret, "smoke.unlock");
+    guard.kc.set(dom, acct, &[0x5Au8; 32]).unwrap();
     assert_eq!(
-        guard
-            .kc
-            .list_accounts(KeychainDomain::UnlockSecret)
-            .unwrap(),
-        vec!["smoke.unlock".to_owned()]
+        guard.kc.get(dom, acct).unwrap().unwrap().as_bytes(),
+        &[0x5Au8; 32]
     );
-    guard
-        .kc
-        .delete(KeychainDomain::UnlockSecret, "smoke.unlock")
-        .unwrap();
-    assert!(guard
-        .kc
-        .get(KeychainDomain::UnlockSecret, "smoke.unlock")
-        .unwrap()
-        .is_none());
+    guard.kc.set(dom, acct, &[0xA5u8; 32]).unwrap();
+    assert_eq!(
+        guard.kc.get(dom, acct).unwrap().unwrap().as_bytes(),
+        &[0xA5u8; 32]
+    );
+    assert_eq!(guard.kc.list_accounts(dom).unwrap(), vec![acct.to_owned()]);
+    guard.kc.delete(dom, acct).unwrap();
+    assert!(guard.kc.get(dom, acct).unwrap().is_none());
 }

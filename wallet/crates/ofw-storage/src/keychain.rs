@@ -5,8 +5,10 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use ofw_codec::hex;
 use ofw_keyslot::{SlotId, StoreId};
 use ofw_secret::Secret;
+use sha2::{Digest, Sha256};
 
 use crate::KeychainError;
 
@@ -77,6 +79,19 @@ pub(crate) fn validate_service_prefix(prefix: &str) -> Result<(), KeychainError>
 /// Formats the keychain account for a keyslot unlock secret (`pwslot.<store_id>.<slot_id>`).
 pub fn pwslot_account(store_id: StoreId, slot_id: SlotId) -> String {
     format!("pwslot.{}.{}", store_id.to_hex(), slot_id.to_hex())
+}
+
+/// Formats the prefix matching every unlock secret belonging to `store_id`.
+pub(crate) fn pwslot_prefix(store_id: StoreId) -> String {
+    format!("pwslot.{}.", store_id.to_hex())
+}
+
+/// Formats the crash-safe staging account for a canonical wallet directory path.
+pub(crate) fn staging_account(canonical_path_bytes: &[u8]) -> String {
+    format!(
+        "staging.{}",
+        hex::encode(&Sha256::digest(canonical_path_bytes))
+    )
 }
 
 /// Formats the keychain account for a store's desktop version floor (`floor.<store_id>`).

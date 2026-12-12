@@ -1,0 +1,165 @@
+//! Lifecycle tests: monthly rekey, slot add/replace, PinStore, poison, erase and lock wipes.
+
+#![forbid(unsafe_code)]
+
+use std::path::Path;
+
+use ofw_keyslot::{MissingFloor, REKEY_SECONDS};
+use ofw_secret::Secret;
+use ofw_tls::{CertPin, PinStore, PinTarget, ServerName};
+
+use crate::keychain::{
+    floor_account, pwslot_account, KeychainBackend, KeychainDomain, MemoryKeychain,
+};
+use crate::record::RecordKey;
+use crate::tests_lifecycle::{pw, TestDir, T0};
+use crate::unlock::{CreateAuth, Reauth};
+use crate::wallet_create::create_wallet;
+use crate::wallet_dir::{erase_wallet, open_with_keychain, open_with_password};
+use crate::StorageError;
+
+fn target(host: &str, port: u16) -> PinTarget {
+    PinTarget::new(ServerName::parse(host).unwrap(), port)
+}
+
+#[test]
+fn monthly_rekey_rotates_state_dir_and_preserves_records() {
+    let dir = TestDir::new("rekey");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    w.save_snapshot(b"keep-me", T0 + 5).unwrap();
+    assert!(!w.is_rekey_due(T0 + 60));
+    assert!(w.is_rekey_due(T0 + (REKEY_SECONDS as u64)));
+    w.run_monthly_rekey(&mut kc, T0 + (REKEY_SECONDS as u64))
+        .unwrap();
+    assert_eq!(w.state_gen(), 2);
+    assert_eq!(w.snapshot(), Some(&b"keep-me"[..]));
+    assert!(!wdir.join("state-0000000000000001").exists());
+}
+
+#[test]
+fn add_and_replace_password_slot_sweeps_old_keychain_item() {
+    let dir = TestDir::new("replace");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    let (store_id, old_kc_slot) = (w.store_id(), w.slot_ids()[0]);
+    let (p1, p2) = (pw("added-password-slot-1"), pw("replaced-password-slot-2"));
+    let added = w
+        .add_password_slot(Reauth::Keychain, &p1, &p1, &mut kc)
+        .unwrap();
+    let new_slot = w
+        .replace_password_slot(
+            Reauth::Password(&p1),
+            old_kc_slot,
+            &p2,
+            &p2,
+            &mut kc,
+            T0 + 100,
+        )
+        .unwrap();
+    assert_ne!(new_slot, old_kc_slot);
+    assert!(w.slot_ids().contains(&added));
+    let old_acct = pwslot_account(store_id, old_kc_slot);
+    assert!(kc
+        .get(KeychainDomain::UnlockSecret, &old_acct)
+        .unwrap()
+        .is_none());
+    drop(w);
+    assert!(open_with_password(&wdir, &p2, &mut kc, MissingFloor::Refuse).is_ok());
+}
+
+#[test]
+fn pin_store_persists_refuses_overwrite_and_post_rename_poisons_writes() {
+    let dir = TestDir::new("pins");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    let (tgt, pin) = (
+        target("electrum.example", 50002),
+        CertPin::SpkiSha256([0xAB; 32]),
+    );
+    {
+        let mut s = w.pin_store(T0 + 1);
+        assert_eq!(s.get_pin(&tgt).unwrap(), None);
+        s.record_first_use(&tgt, pin).unwrap();
+        assert_eq!(s.get_pin(&tgt).unwrap(), Some(pin));
+        assert!(s
+            .record_first_use(&tgt, CertPin::LeafSha256([0xCD; 32]))
+            .is_err());
+    }
+    w.states.set_fail_next_post_sync(true);
+    let err1 = w.save_snapshot(b"after", T0 + 2).unwrap_err();
+    let err2 = w.save_snapshot(b"blocked", T0 + 3).unwrap_err();
+    assert_eq!(
+        (err1, err2),
+        (StorageError::Poisoned, StorageError::Poisoned)
+    );
+    assert!(w.is_poisoned() && w.snapshot() == Some(&b"after"[..]));
+    drop(w);
+    let ok = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap();
+    assert_eq!(ok.pins().get(&tgt), Some(&pin));
+    assert_eq!(ok.snapshot(), Some(&b"after"[..]));
+}
+
+#[test]
+fn erase_wallet_wipes_files_and_unlock_secrets_while_preserving_floor() {
+    let dir = TestDir::new("erase");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    let (store_id, slot_id) = (w.store_id(), w.slot_ids()[0]);
+    w.save_snapshot(b"erase-me", T0 + 1).unwrap();
+    assert_eq!(erase_wallet(&wdir, &mut kc), Err(StorageError::InUse));
+    drop(w);
+
+    erase_wallet(&wdir, &mut kc).expect("erase succeeds");
+    assert!(!Path::new(&wdir).exists());
+    let pw_acct = pwslot_account(store_id, slot_id);
+    assert!(kc
+        .get(KeychainDomain::UnlockSecret, &pw_acct)
+        .unwrap()
+        .is_none());
+    let floor = kc
+        .get(KeychainDomain::VersionFloor, &floor_account(store_id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(u64::from_le_bytes(floor.as_bytes().try_into().unwrap()), 1);
+}
+
+fn assert_hook_zeroed(hook: ofw_secret::DropHook) {
+    let snap = hook.lock().unwrap().take().expect("drop hook ran");
+    assert!(snap.bytes.iter().all(|&b| b == 0));
+}
+
+fn secret_hook(
+    w: &mut crate::wallet_session::OpenedWallet,
+    key: &RecordKey,
+) -> ofw_secret::DropHook {
+    w.states
+        .data
+        .secrets
+        .get_mut(key)
+        .unwrap()
+        .1
+        .record_on_drop()
+}
+
+#[test]
+fn lock_and_overwrite_wipe_active_state_key_and_scoped_secrets_via_drop_hook() {
+    let dir = TestDir::new("lock");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    let key = RecordKey::parse("rpc.cookie").unwrap();
+    w.put_secret(key.clone(), Secret::from_bytes(b"first-secret"), T0 + 1)
+        .unwrap();
+    let ov_hook = secret_hook(&mut w, &key);
+    w.put_secret(key.clone(), Secret::from_bytes(b"second-secret"), T0 + 2)
+        .unwrap();
+    assert_hook_zeroed(ov_hook);
+
+    let sec_hook = secret_hook(&mut w, &key);
+    let key_hook = w.states.active_key_mut().unwrap().record_on_drop();
+    w.lock();
+    assert!(w.is_locked() && w.secret(&key).is_none());
+    assert_eq!(w.save_snapshot(b"nope", T0 + 3), Err(StorageError::Locked));
+    assert_hook_zeroed(sec_hook);
+    assert_hook_zeroed(key_hook);
+}

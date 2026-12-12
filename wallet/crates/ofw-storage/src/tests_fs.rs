@@ -84,14 +84,14 @@ fn exclusive_flock_rejects_second_opener_and_releases_on_drop() {
 }
 
 #[test]
-fn rejects_symlink_hard_link_and_fifo_without_blocking() {
-    let tmp = TempDir::new("hostile");
+fn rejects_symlink_and_hard_link_on_read_and_replace() {
+    let tmp = TempDir::new("links");
     let dir = tmp.path().join("wallet");
     let mut root = HardenedRoot::create_or_open(dir.clone()).expect("create root");
-
     let real = tmp.path().join("outside");
     fs::write(&real, b"outside").unwrap();
     let kr = dir.join("keyring");
+
     symlink(&real, &kr).unwrap();
     assert_eq!(
         root.read_keyring().unwrap_err().kind(),
@@ -109,10 +109,19 @@ fn rejects_symlink_hard_link_and_fifo_without_blocking() {
         root.replace_keyring().unwrap_err().kind(),
         ErrorKind::InvalidInput
     );
-    fs::remove_file(&kr).unwrap();
+}
 
-    let status = Command::new("mkfifo").arg(&kr).status().expect("mkfifo");
-    assert!(status.success());
+#[test]
+fn rejects_fifo_and_symlink_root_without_blocking() {
+    let tmp = TempDir::new("fifo");
+    let dir = tmp.path().join("wallet");
+    let mut root = HardenedRoot::create_or_open(dir.clone()).expect("create root");
+    let kr = dir.join("keyring");
+    assert!(Command::new("mkfifo")
+        .arg(&kr)
+        .status()
+        .expect("mkfifo")
+        .success());
     assert_eq!(
         root.read_keyring().unwrap_err().kind(),
         ErrorKind::InvalidInput
@@ -135,36 +144,22 @@ fn write_atomic_splits_pre_rename_and_post_rename_sync_faults() {
     let tmp = TempDir::new("atomic");
     let dir = tmp.path().join("wallet");
     let root = HardenedRoot::create_or_open(dir.clone()).expect("create root");
-    let fd = root.dir_fd();
-    let target = dir.join("state");
-    let temp = dir.join("state.tmp");
+    let (fd, target, temp) = (root.dir_fd(), dir.join("state"), dir.join("state.tmp"));
     write_atomic(&fd, &target, &temp, b"v1").expect("initial write");
 
-    let pre = write_atomic_with_syncs(
-        &fd,
-        &target,
-        &temp,
-        b"v2-aborted",
-        |_| Err(io::Error::from(ErrorKind::WriteZero)),
-        |_| Ok(()),
-    );
+    let fail_pre = |_: &fs::File| Err(io::Error::from(ErrorKind::WriteZero));
+    let pre = write_atomic_with_syncs(&fd, &target, &temp, b"v2", fail_pre, |_| Ok(()));
     assert_eq!(pre, Err(AtomicWriteError::PreRename(ErrorKind::WriteZero)));
     assert_eq!(fs::read(&target).unwrap(), b"v1");
     assert!(fs::symlink_metadata(&temp).is_err());
 
-    let post = write_atomic_with_syncs(
-        &fd,
-        &target,
-        &temp,
-        b"v2-landed",
-        |_| Ok(()),
-        |_| Err(io::Error::from(ErrorKind::Interrupted)),
-    );
+    let fail_post = |_: &fs::File| Err(io::Error::from(ErrorKind::Interrupted));
+    let post = write_atomic_with_syncs(&fd, &target, &temp, b"v3", |_| Ok(()), fail_post);
     assert_eq!(
         post,
         Err(AtomicWriteError::PostRename(ErrorKind::Interrupted))
     );
-    assert_eq!(fs::read(&target).unwrap(), b"v2-landed");
+    assert_eq!(fs::read(&target).unwrap(), b"v3");
 }
 
 #[test]

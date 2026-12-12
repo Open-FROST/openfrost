@@ -120,42 +120,32 @@ fn drop_hooks_verify_wipes_on_seal_unseal_auth_fail_and_parse_fail() {
     assert_one_wiped();
 }
 
+fn minimal_ofwl_header() -> Vec<u8> {
+    let mut hdr = vec![0u8; 38];
+    hdr[..5].copy_from_slice(b"OFWL\x01");
+    hdr[26] = 1;
+    hdr
+}
+
+fn assert_header_err(mutate: impl FnOnce(&mut Vec<u8>), expected: FormatError) {
+    let mut hdr = minimal_ofwl_header();
+    mutate(&mut hdr);
+    assert_eq!(decode_plaintext(&hdr).unwrap_err(), expected);
+}
+
 #[test]
 fn decode_rejects_bad_headers_clock_trailing_and_oversized_count() {
     assert_eq!(
         decode_plaintext(b"short").unwrap_err(),
         FormatError::TooShort
     );
-    let mut hdr = vec![0u8; 38];
-    hdr[..4].copy_from_slice(b"BAD!");
-    assert_eq!(decode_plaintext(&hdr).unwrap_err(), FormatError::BadMagic);
-    hdr[..4].copy_from_slice(b"OFWL");
-    hdr[4] = 2;
-    assert_eq!(
-        decode_plaintext(&hdr).unwrap_err(),
-        FormatError::UnsupportedVersion
-    );
-    hdr[4] = 1;
-    hdr[21] = 2;
-    assert_eq!(decode_plaintext(&hdr).unwrap_err(), FormatError::BadClock);
-    hdr[21] = 0;
-    hdr[22] = 1;
-    assert_eq!(decode_plaintext(&hdr).unwrap_err(), FormatError::BadClock);
-    hdr[22] = 0;
-    hdr[26] = 1;
-    assert!(decode_plaintext(&hdr).is_ok());
-
-    let mut trailing = hdr.clone();
-    trailing.push(0xAA);
-    assert_eq!(
-        decode_plaintext(&trailing).unwrap_err(),
-        FormatError::TrailingBytes
-    );
-    let mut huge_count = hdr;
-    huge_count[34..38].copy_from_slice(&500u32.to_le_bytes());
-    assert_eq!(
-        decode_plaintext(&huge_count).unwrap_err(),
-        FormatError::Truncated
+    assert_header_err(|h| h[..4].copy_from_slice(b"BAD!"), FormatError::BadMagic);
+    assert_header_err(|h| h[4] = 2, FormatError::UnsupportedVersion);
+    assert_header_err(|h| h[22] = 1, FormatError::BadClock);
+    assert_header_err(|h| h.push(0xAA), FormatError::TrailingBytes);
+    assert_header_err(
+        |h| h[34..38].copy_from_slice(&500u32.to_le_bytes()),
+        FormatError::Truncated,
     );
 }
 

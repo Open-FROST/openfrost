@@ -83,14 +83,10 @@ impl MacKeychain {
             .ok_or(KeychainError::InvalidInput)
     }
 
-    fn svc_acct(
-        &self,
-        domain: KeychainDomain,
-        account: &str,
-    ) -> Result<(CfOwned, CfOwned), KeychainError> {
-        validate_account(account)?;
-        let acct = cf_string_from_str(account).ok_or(KeychainError::InvalidInput)?;
-        Ok((self.svc_cf(domain)?, acct))
+    fn svc_acct(&self, d: KeychainDomain, a: &str) -> Result<(CfOwned, CfOwned), KeychainError> {
+        validate_account(a)?;
+        let acct = cf_string_from_str(a).ok_or(KeychainError::InvalidInput)?;
+        Ok((self.svc_cf(d)?, acct))
     }
 }
 
@@ -99,6 +95,25 @@ pub(crate) enum SecQueryKind<'a> {
     Get,
     UpdateOrDelete,
     List,
+}
+
+fn sec_kind_extra(kind: SecQueryKind<'_>) -> Option<[(CfTypeRef, CfTypeRef); 2]> {
+    // SAFETY: All `kSec*` symbols are immortal Security.framework constants; `CfOwned` arg is live.
+    unsafe {
+        let acc = kSecAttrAccessibleWhenUnlockedThisDeviceOnly;
+        Some(match kind {
+            SecQueryKind::Add(d) => [(kSecAttrAccessible, acc), (kSecValueData, d.as_ptr())],
+            SecQueryKind::Get => [
+                (kSecReturnData, cf_bool(true)),
+                (kSecMatchLimit, kSecMatchLimitOne),
+            ],
+            SecQueryKind::UpdateOrDelete => return None,
+            SecQueryKind::List => [
+                (kSecReturnAttributes, cf_bool(true)),
+                (kSecMatchLimit, kSecMatchLimitAll),
+            ],
+        })
+    }
 }
 
 pub(crate) fn build_sec_dict(
@@ -116,23 +131,8 @@ pub(crate) fn build_sec_dict(
         if let Some(a) = acct {
             p.push((kSecAttrAccount, a.as_ptr()));
         }
-        match kind {
-            SecQueryKind::Add(d) => p.extend([
-                (
-                    kSecAttrAccessible,
-                    kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-                ),
-                (kSecValueData, d.as_ptr()),
-            ]),
-            SecQueryKind::Get => p.extend([
-                (kSecReturnData, cf_bool(true)),
-                (kSecMatchLimit, kSecMatchLimitOne),
-            ]),
-            SecQueryKind::UpdateOrDelete => {}
-            SecQueryKind::List => p.extend([
-                (kSecReturnAttributes, cf_bool(true)),
-                (kSecMatchLimit, kSecMatchLimitAll),
-            ]),
+        if let Some(extra) = sec_kind_extra(kind) {
+            p.extend(extra);
         }
         cf_dict_from_pairs(&p)
     }
@@ -191,6 +191,17 @@ fn extract_account(dict: CfTypeRef) -> Result<String, KeychainError> {
     unsafe { cf_string_to_string(attr) }.ok_or(KeychainError::InvalidData)
 }
 
+fn update_existing(svc: &CfOwned, acct: &CfOwned, data: &CfOwned) -> Result<(), KeychainError> {
+    let q = build_sec_dict(svc, Some(acct), SecQueryKind::UpdateOrDelete)
+        .ok_or(KeychainError::InvalidInput)?;
+    let u = build_update_attrs(data).ok_or(KeychainError::InvalidInput)?;
+    // SAFETY: Both `q` and `u` are valid `CFDictionaryRef` objects.
+    match unsafe { SecItemUpdate(q.as_ptr(), u.as_ptr()) } {
+        ERR_SEC_SUCCESS => Ok(()),
+        st => Err(KeychainError::from_mac_os_status(st)),
+    }
+}
+
 impl KeychainBackend for MacKeychain {
     fn get(&self, domain: KeychainDomain, account: &str) -> Result<Option<Secret>, KeychainError> {
         let (svc, acct) = self.svc_acct(domain, account)?;
@@ -219,16 +230,7 @@ impl KeychainBackend for MacKeychain {
         // SAFETY: `add` is a valid `CFDictionaryRef`; result pointer is null.
         match unsafe { SecItemAdd(add.as_ptr(), ptr::null_mut()) } {
             ERR_SEC_SUCCESS => Ok(()),
-            ERR_SEC_DUPLICATE_ITEM => {
-                let q = build_sec_dict(&svc, Some(&acct), SecQueryKind::UpdateOrDelete)
-                    .ok_or(KeychainError::InvalidInput)?;
-                let u = build_update_attrs(&data).ok_or(KeychainError::InvalidInput)?;
-                // SAFETY: Both `q` and `u` are valid `CFDictionaryRef` objects.
-                match unsafe { SecItemUpdate(q.as_ptr(), u.as_ptr()) } {
-                    ERR_SEC_SUCCESS => Ok(()),
-                    st => Err(KeychainError::from_mac_os_status(st)),
-                }
-            }
+            ERR_SEC_DUPLICATE_ITEM => update_existing(&svc, &acct, &data),
             st => Err(KeychainError::from_mac_os_status(st)),
         }
     }

@@ -2,9 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::fs;
-#[cfg(test)]
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
 
@@ -23,7 +21,6 @@ const WIPE_CHUNK_LEN: usize = 8192;
 const MAX_WIPE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Failure classification distinguishing untouched disk from uncertain post-rename directory sync.
-#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AtomicWriteError {
     /// Failure occurred before or during rename; the previous target remains intact.
@@ -47,7 +44,6 @@ pub(crate) fn read_capped(path: &Path, cap: usize) -> Result<Option<Vec<u8>>, Er
 }
 
 /// Atomically writes `bytes` to `temp` (mode `0600`), syncs file and dir, renames and syncs dir.
-#[cfg(test)]
 pub(crate) fn write_atomic(
     dir_fd: &File,
     target: &Path,
@@ -58,7 +54,6 @@ pub(crate) fn write_atomic(
 }
 
 /// Runs atomic replacement with injectable pre-rename and post-rename directory sync hooks.
-#[cfg(test)]
 pub(crate) fn write_atomic_with_syncs(
     dir_fd: &File,
     target: &Path,

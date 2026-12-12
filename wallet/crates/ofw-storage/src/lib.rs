@@ -30,13 +30,28 @@ mod mac_cf;
 mod mac_keychain;
 #[cfg(all(test, target_os = "macos"))]
 mod mac_tests;
+mod pins;
 mod record;
 mod root;
 mod seal;
+mod states;
+#[cfg(all(test, unix))]
+mod tests_canary;
 #[cfg(test)]
 mod tests_codec;
 #[cfg(all(test, unix))]
 mod tests_fs;
+#[cfg(all(test, unix))]
+mod tests_lifecycle;
+#[cfg(all(test, unix))]
+mod tests_lifecycle_ops;
+mod unlock;
+mod unlock_ops;
+mod wallet_create;
+mod wallet_dir;
+mod wallet_ops;
+mod wallet_records;
+mod wallet_session;
 
 pub use codec::fuzz_decode_plaintext;
 pub use entropy::{draw_nonce, draw_secret_32, OsEntropy};
@@ -48,6 +63,7 @@ pub use keychain::{
 };
 #[cfg(target_os = "macos")]
 pub use mac_keychain::MacKeychain;
+pub use pins::WalletPinStore;
 pub use record::{
     AppendedEvent, RecordKey, MAX_CONFIGS, MAX_CONFIG_VALUE_BYTES, MAX_EVENTS,
     MAX_EVENT_PAYLOAD_BYTES, MAX_PLAINTEXT_BYTES, MAX_RECORD_KEY_LEN, MAX_SEALED_FILE_BYTES,
@@ -55,3 +71,7 @@ pub use record::{
 };
 pub use root::HardenedRoot;
 pub use seal::{fuzz_seal_empty, fuzz_unseal_state};
+pub use unlock::{CreateAuth, Reauth, WalletProbe};
+pub use wallet_create::create_wallet;
+pub use wallet_dir::{erase_wallet, open_with_keychain, open_with_password, probe_wallet};
+pub use wallet_session::OpenedWallet;
