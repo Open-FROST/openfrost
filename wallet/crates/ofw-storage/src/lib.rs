@@ -20,6 +20,8 @@
 mod entropy;
 mod error;
 mod floor;
+mod fs_atomic;
+mod fs_unix;
 mod keychain;
 #[cfg(target_os = "macos")]
 mod mac_cf;
@@ -27,6 +29,9 @@ mod mac_cf;
 mod mac_keychain;
 #[cfg(all(test, target_os = "macos"))]
 mod mac_tests;
+mod root;
+#[cfg(all(test, unix))]
+mod tests_fs;
 
 pub use entropy::{draw_nonce, draw_secret_32, OsEntropy};
 pub use error::{BackupWarning, FormatError, KeychainError, StorageError};
@@ -37,3 +42,4 @@ pub use keychain::{
 };
 #[cfg(target_os = "macos")]
 pub use mac_keychain::MacKeychain;
+pub use root::HardenedRoot;
