@@ -99,7 +99,7 @@ impl DialogSheet {
         let opener = self.opener.take();
         cx.request_focus(self, opener);
         if let Some(mut cb) = self.on_cancel.take() {
-            let res = catch_unwind(AssertUnwindSafe(|| cb(cx)));
+            let res = catch_unwind(AssertUnwindSafe(|| cb(self, cx)));
             self.on_cancel = Some(cb);
             if let Err(payload) = res {
                 resume_unwind(payload);
@@ -117,7 +117,7 @@ impl DialogSheet {
         };
         let (entry, theme) = (Entry::of(0, self), self.last_theme);
         let res = catch_unwind(AssertUnwindSafe(|| {
-            run_with_action_cx(entry, theme, |cx| cb(cx))
+            run_with_action_cx(entry, theme, |cx| cb(self, cx))
         }));
         self.on_cancel = Some(cb);
         match res {

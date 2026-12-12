@@ -26,7 +26,7 @@ pub(super) const RAIL_PAD_Y: f32 = 12.0;
 pub(super) const ITEM_GAP: f32 = 4.0;
 const ITEM_PAD_Y: f32 = 8.0;
 
-pub(super) type SelectHandler = Box<dyn FnMut(usize, &mut EventCx)>;
+pub(super) type SelectHandler = Box<dyn FnMut(&SideRail, usize, &mut EventCx)>;
 
 /// `RailItem` describes one section entry inside a [`SideRail`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,7 +146,10 @@ impl SideRail {
     }
 
     /// `on_select` registers the callback invoked when a user activates an enabled rail item.
-    pub fn on_select(mut self, handler: impl FnMut(usize, &mut EventCx) + 'static) -> SideRail {
+    pub fn on_select(
+        mut self,
+        handler: impl FnMut(&SideRail, usize, &mut EventCx) + 'static,
+    ) -> SideRail {
         self.on_select = Some(Box::new(handler));
         self
     }

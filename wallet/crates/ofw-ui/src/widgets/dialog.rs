@@ -121,7 +121,7 @@ impl Dialog {
 
     /// `on_cancel` registers the handler invoked when `Escape` or `A11yAction::Cancel` closes the
     /// dialog.
-    pub fn on_cancel(mut self, handler: impl FnMut(&mut EventCx) + 'static) -> Dialog {
+    pub fn on_cancel(mut self, handler: impl FnMut(&dyn Widget, &mut EventCx) + 'static) -> Dialog {
         self.sheet.on_cancel = Some(Box::new(handler));
         self
     }

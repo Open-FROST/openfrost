@@ -182,7 +182,7 @@ impl Menu {
         let Some(mut cb) = self.on_command.take() else {
             return;
         };
-        let res = catch_unwind(AssertUnwindSafe(|| cb(out, cx)));
+        let res = catch_unwind(AssertUnwindSafe(|| cb(self, out, cx)));
         self.on_command = Some(cb);
         if let Err(payload) = res {
             resume_unwind(payload);

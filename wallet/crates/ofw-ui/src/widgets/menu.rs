@@ -25,7 +25,7 @@ use crate::widget::{EventCx, LayoutCx, Widget};
 const DEFAULT_MENU_NAME: &str = "Menu";
 const MAX_NAME_CHARS: usize = 160;
 
-type CommandHandler = Box<dyn FnMut(MenuCommandOut, &mut EventCx)>;
+type CommandHandler = Box<dyn FnMut(&Menu, MenuCommandOut, &mut EventCx)>;
 
 /// `MenuCommandOut` pairs a chosen menu command identifier with its optional opener widget id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,7 +106,7 @@ impl Menu {
     /// `on_command` registers the handler invoked when an enabled item activates.
     pub fn on_command(
         mut self,
-        handler: impl FnMut(MenuCommandOut, &mut EventCx) + 'static,
+        handler: impl FnMut(&Menu, MenuCommandOut, &mut EventCx) + 'static,
     ) -> Menu {
         self.on_command = Some(Box::new(handler));
         self

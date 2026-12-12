@@ -56,7 +56,7 @@ impl SideRail {
         self.ensure_active_visible();
         cx.request_focus(self, Some(self.id));
         self.invoke_select(idx, cx);
-        cx.request_redraw(self);
+        cx.request_layout(self);
         Handled::Yes
     }
 
@@ -127,7 +127,7 @@ impl SideRail {
         self.current = idx;
         self.ensure_active_visible();
         self.invoke_select(idx, cx);
-        cx.request_redraw(self);
+        cx.request_layout(self);
         Handled::Yes
     }
 
@@ -143,7 +143,7 @@ impl SideRail {
         let Some(mut cb) = self.on_select.take() else {
             return;
         };
-        let result = catch_unwind(AssertUnwindSafe(|| cb(idx, cx)));
+        let result = catch_unwind(AssertUnwindSafe(|| cb(self, idx, cx)));
         self.on_select = Some(cb);
         if let Err(payload) = result {
             resume_unwind(payload);
@@ -188,7 +188,7 @@ impl SideRail {
         let entry = Entry::of(0, self);
         let theme = self.last_theme;
         let outcome = catch_unwind(AssertUnwindSafe(|| {
-            run_with_action_cx(entry, theme, |cx| cb(idx, cx))
+            run_with_action_cx(entry, theme, |cx| cb(self, idx, cx))
         }));
         self.on_select = Some(cb);
         match outcome {

@@ -91,7 +91,10 @@ impl SignerTile {
     }
 
     /// `on_toggle` registers the callback invoked when the selection check box toggles.
-    pub fn on_toggle(mut self, handler: impl FnMut(bool, &mut EventCx) + 'static) -> SignerTile {
+    pub fn on_toggle(
+        mut self,
+        handler: impl FnMut(&dyn Widget, bool, &mut EventCx) + 'static,
+    ) -> SignerTile {
         self.checkbox = self.checkbox.on_toggle(handler);
         self
     }

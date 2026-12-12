@@ -34,7 +34,7 @@ fn build_rail_app() -> (App, NodeId, [NodeId; 4], Rc<RefCell<Vec<usize>>>) {
         RailItem::new("Settings").with_id(item_ids[3]),
     ])
     .with_id(rail_id)
-    .on_select(move |idx, _cx| log.borrow_mut().push(idx));
+    .on_select(move |_, idx, _cx| log.borrow_mut().push(idx));
     let mut app = App::with_id_map(Box::new(rail), Theme::light(), ids);
     app.resize(Size::new(220.0, 260.0), 1.0);
     (app, rail_id, item_ids, picked)

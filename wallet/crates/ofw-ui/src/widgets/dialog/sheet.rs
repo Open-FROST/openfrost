@@ -10,7 +10,7 @@ use crate::render::PaintCx;
 use crate::theme::Theme;
 use crate::widget::{EventCx, LayoutCx, Widget};
 
-pub(super) type CancelHandler = Box<dyn FnMut(&mut EventCx)>;
+pub(super) type CancelHandler = Box<dyn FnMut(&dyn Widget, &mut EventCx)>;
 
 pub(super) struct DialogSheet {
     pub(super) id: NodeId,
@@ -81,6 +81,9 @@ impl DialogSheet {
     }
 
     pub(super) fn close(&mut self) -> Option<NodeId> {
+        if !self.open {
+            return None;
+        }
         self.open = false;
         self.scroll_y = 0.0;
         let opener = self.opener.take();
@@ -137,10 +140,12 @@ impl Widget for DialogSheet {
                 mods,
                 down: true,
             } => self.handle_key(cx, key, mods),
-            Event::Key { down: false, .. }
-            | Event::Text(_)
+            Event::Key { down: false, .. } | Event::MenuCommand(_) => Handled::Yes,
+            Event::Text(_)
             | Event::Paste(_)
-            | Event::MenuCommand(_) => Handled::Yes,
+            | Event::ImePreedit { .. }
+            | Event::ImeCommit(_)
+            | Event::ImeReplace { .. } => Handled::No,
             Event::Scroll { dy, at, .. } => self.handle_scroll(cx, ev, dy, at),
             _ => {
                 if let Some(at) = event_point(ev) {

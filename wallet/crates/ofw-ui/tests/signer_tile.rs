@@ -99,7 +99,7 @@ fn signer_tile_focus_never_toggles_selection_while_space_and_a11y_toggle_do() {
     let tile = SignerTile::new(info)
         .with_id(gid)
         .check_id(cid)
-        .on_toggle(move |checked, _| log.borrow_mut().push(checked));
+        .on_toggle(move |_, checked, _| log.borrow_mut().push(checked));
     let mut app = App::with_id_map(Box::new(tile), Theme::light(), ids);
     app.resize(Size::new(500.0, 120.0), 1.0);
     let _ = app.set_focus(None);

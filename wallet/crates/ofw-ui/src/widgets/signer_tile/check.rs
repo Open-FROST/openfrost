@@ -14,7 +14,7 @@ use crate::render::PaintCx;
 use crate::theme::{Theme, DEFAULT_TARGET_SIZE};
 use crate::widget::{EventCx, LayoutCx, Widget};
 
-pub(super) type ToggleHandler = Box<dyn FnMut(bool, &mut EventCx)>;
+pub(super) type ToggleHandler = Box<dyn FnMut(&dyn Widget, bool, &mut EventCx)>;
 
 pub(super) struct SignerCheckBox {
     id: NodeId,
@@ -64,7 +64,7 @@ impl SignerCheckBox {
 
     pub(super) fn on_toggle(
         mut self,
-        handler: impl FnMut(bool, &mut EventCx) + 'static,
+        handler: impl FnMut(&dyn Widget, bool, &mut EventCx) + 'static,
     ) -> SignerCheckBox {
         self.on_toggle = Some(Box::new(handler));
         self
@@ -78,7 +78,7 @@ impl SignerCheckBox {
         self.checked = !self.checked;
         let next = self.checked;
         if let Some(mut cb) = self.on_toggle.take() {
-            let res = catch_unwind(AssertUnwindSafe(|| cb(next, cx)));
+            let res = catch_unwind(AssertUnwindSafe(|| cb(self, next, cx)));
             self.on_toggle = Some(cb);
             if let Err(payload) = res {
                 resume_unwind(payload);
@@ -95,7 +95,7 @@ impl SignerCheckBox {
         };
         let (entry, theme) = (Entry::of(0, self), self.last_theme);
         let res = catch_unwind(AssertUnwindSafe(|| {
-            run_with_action_cx(entry, theme, |cx| cb(next, cx))
+            run_with_action_cx(entry, theme, |cx| cb(self, next, cx))
         }));
         self.on_toggle = Some(cb);
         match res {

@@ -5,8 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 
-use ofw_font::display_safe;
-
+use super::column_width_view::format_prompt;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, Announcement, NodeId};
 use crate::event::{Event, Handled, Key};
 use crate::flex_axis::event_point;
@@ -16,11 +15,10 @@ use crate::widget::{EventCx, LayoutCx, Widget};
 use crate::widgets::table::{MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH};
 use crate::widgets::{Button, TextField};
 
-const MAX_NAME_CHARS: usize = 160;
 const INVALID_WIDTH_MSG: &str = "Enter a whole number from 16 to 4096 points.";
 
-type ConfirmFn = Box<dyn FnMut(f32, &mut EventCx)>;
-type CancelFn = Box<dyn FnMut(&mut EventCx)>;
+type ConfirmFn = Box<dyn FnMut(&dyn Widget, f32, &mut EventCx)>;
+type CancelFn = Box<dyn FnMut(&dyn Widget, &mut EventCx)>;
 
 #[derive(Default)]
 pub(super) struct SharedState {
@@ -99,14 +97,22 @@ impl ColumnWidthDialog {
         self
     }
 
-    /// `on_confirm` registers the handler invoked with the validated width in logical points.
-    pub fn on_confirm(self, handler: impl FnMut(f32, &mut EventCx) + 'static) -> ColumnWidthDialog {
+    /// `on_confirm` registers the handler invoked with the active caller widget and validated
+    /// width in logical points.
+    pub fn on_confirm(
+        self,
+        handler: impl FnMut(&dyn Widget, f32, &mut EventCx) + 'static,
+    ) -> ColumnWidthDialog {
         *self.shared.on_confirm.borrow_mut() = Some(Box::new(handler));
         self
     }
 
-    /// `on_cancel` registers the handler invoked when the user activates `Cancel`.
-    pub fn on_cancel(self, handler: impl FnMut(&mut EventCx) + 'static) -> ColumnWidthDialog {
+    /// `on_cancel` registers the handler invoked with the active caller widget when the user
+    /// activates `Cancel`.
+    pub fn on_cancel(
+        self,
+        handler: impl FnMut(&dyn Widget, &mut EventCx) + 'static,
+    ) -> ColumnWidthDialog {
         *self.shared.on_cancel.borrow_mut() = Some(Box::new(handler));
         self
     }
@@ -198,15 +204,6 @@ impl ColumnWidthDialog {
     }
 }
 
-fn format_prompt(raw: &str) -> String {
-    let safe = display_safe(raw, MAX_NAME_CHARS);
-    if safe.trim().is_empty() {
-        "Column width in logical points (16 to 4096)".to_string()
-    } else {
-        format!("Width for {safe} in logical points (16 to 4096)")
-    }
-}
-
 fn build_controls(shared: &Rc<SharedState>, initial: &str) -> (TextField, Button, Button) {
     let (s1, s2, s3) = (shared.clone(), shared.clone(), shared.clone());
     let field = TextField::new()
@@ -217,7 +214,7 @@ fn build_controls(shared: &Rc<SharedState>, initial: &str) -> (TextField, Button
     let confirm = Button::new("Apply")
         .primary()
         .on_press(move |btn, cx| submit_width(&s2, btn, cx));
-    let cancel = Button::new("Cancel").on_press(move |_, cx| invoke_cancel(&s3, cx));
+    let cancel = Button::new("Cancel").on_press(move |btn, cx| invoke_cancel(&s3, btn, cx));
     (field, confirm, cancel)
 }
 
@@ -229,7 +226,7 @@ fn submit_width(shared: &SharedState, caller: &dyn Widget, cx: &mut EventCx) {
             *shared.error.borrow_mut() = None;
             let cb = shared.on_confirm.borrow_mut().take();
             if let Some(mut cb) = cb {
-                let res = catch_unwind(AssertUnwindSafe(|| cb(width, cx)));
+                let res = catch_unwind(AssertUnwindSafe(|| cb(caller, width, cx)));
                 *shared.on_confirm.borrow_mut() = Some(cb);
                 if let Err(payload) = res {
                     resume_unwind(payload);
@@ -245,13 +242,14 @@ fn submit_width(shared: &SharedState, caller: &dyn Widget, cx: &mut EventCx) {
     cx.request_layout(caller);
 }
 
-fn invoke_cancel(shared: &SharedState, cx: &mut EventCx) {
+fn invoke_cancel(shared: &SharedState, caller: &dyn Widget, cx: &mut EventCx) {
     let cb = shared.on_cancel.borrow_mut().take();
     if let Some(mut cb) = cb {
-        let res = catch_unwind(AssertUnwindSafe(|| cb(cx)));
+        let res = catch_unwind(AssertUnwindSafe(|| cb(caller, cx)));
         *shared.on_cancel.borrow_mut() = Some(cb);
         if let Err(payload) = res {
             resume_unwind(payload);
         }
     }
+    cx.request_layout(caller);
 }

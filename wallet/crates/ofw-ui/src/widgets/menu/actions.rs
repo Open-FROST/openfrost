@@ -108,7 +108,7 @@ impl Menu {
         };
         let (entry, theme) = (Entry::of(0, self), self.last_theme);
         let res = catch_unwind(AssertUnwindSafe(|| {
-            run_with_action_cx(entry, theme, |cx| cb(cmd, cx))
+            run_with_action_cx(entry, theme, |cx| cb(self, cmd, cx))
         }));
         self.on_command = Some(cb);
         match res {

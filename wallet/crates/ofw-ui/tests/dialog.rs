@@ -59,7 +59,7 @@ fn review_dialog(
         .title("Review transaction request")
         .description("Compare every output, the network and the fee with the signer screen.")
         .focus_heading_first(true)
-        .on_cancel(move |_| c_l.set(c_l.get() + 1))
+        .on_cancel(move |_, _| c_l.set(c_l.get() + 1))
 }
 
 fn build_fix() -> Fix {
@@ -230,7 +230,7 @@ fn column_width_dialog_rejects_bad_input_and_accepts_valid_width() {
     let cw = ColumnWidthDialog::new("Amount", 140.0)
         .field_id(fid)
         .confirm_id(ok_id)
-        .on_confirm(move |w, _| log.set(Some(w)));
+        .on_confirm(move |_, w, _| log.set(Some(w)));
     let mut app = App::with_id_map(Box::new(cw), Theme::light(), ids);
     app.resize(Size::new(360.0, 180.0), 1.0);
     let bad = Some(A11yValue::Text("5".into()));

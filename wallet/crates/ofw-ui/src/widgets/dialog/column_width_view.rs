@@ -1,5 +1,7 @@
 //! This module lays out, paints and builds accessibility nodes for [`super::ColumnWidthDialog`].
 
+use ofw_font::display_safe;
+
 use super::column_width::ColumnWidthDialog;
 use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role};
 use crate::geometry::{non_neg, Point, Rect, Size};
@@ -11,6 +13,16 @@ use crate::widgets::icons::paint_warning_triangle;
 const GAP: f32 = 10.0;
 const BTN_GAP: f32 = 8.0;
 const ICON_SIZE: f32 = 12.0;
+const MAX_NAME_CHARS: usize = 160;
+
+pub(super) fn format_prompt(raw: &str) -> String {
+    let safe = display_safe(raw, MAX_NAME_CHARS);
+    if safe.trim().is_empty() {
+        "Column width in logical points (16 to 4096)".to_string()
+    } else {
+        format!("Width for {safe} in logical points (16 to 4096)")
+    }
+}
 
 impl ColumnWidthDialog {
     pub(super) fn layout_view(&mut self, cx: &mut LayoutCx, max: Size) -> Size {

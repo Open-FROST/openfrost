@@ -80,6 +80,9 @@ impl MenuLayer {
 
     /// `close` dismisses the popup menu and returns the remembered `opener`, if any.
     pub fn close(&mut self) -> Option<NodeId> {
+        if !self.open {
+            return None;
+        }
         self.open = false;
         self.menu.set_hidden(true);
         let opener = self.opener.take();
@@ -117,6 +120,16 @@ impl MenuLayer {
     /// `menu_mut` returns a mutable reference to the hosted [`Menu`].
     pub fn menu_mut(&mut self) -> &mut Menu {
         &mut self.menu
+    }
+
+    /// `background` returns a shared reference to the wrapped background widget.
+    pub fn background(&self) -> &dyn Widget {
+        self.background.as_ref()
+    }
+
+    /// `background_mut` returns a mutable reference to the wrapped background widget.
+    pub fn background_mut(&mut self) -> &mut dyn Widget {
+        self.background.as_mut()
     }
 
     fn sync_menu_close(&mut self) {
