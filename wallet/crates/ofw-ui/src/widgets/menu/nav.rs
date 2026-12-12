@@ -1,9 +1,10 @@
-//! This module handles keyboard and pointer navigation for [`super::Menu`].
+//! This module handles keyboard, pointer and wheel scroll navigation for [`super::Menu`].
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 use super::actions::{
-    entry_at, entry_command_id, first_selectable, is_selectable, MAX_SUBMENU_DEPTH,
+    entry_at, entry_command_id, find_shortcut_entry, first_selectable_at, is_selectable_at,
+    MAX_SUBMENU_DEPTH,
 };
 use super::{Menu, MenuCommandOut};
 use crate::event::{Cursor, Event, Handled, Key, MenuEntry, Mods, MouseButton};
@@ -22,6 +23,7 @@ impl Menu {
                 button: MouseButton::Left,
                 ..
             } => self.on_left_down(cx, at),
+            Event::Scroll { dy, at, .. } => self.on_scroll(cx, at, dy),
             Event::Key {
                 key,
                 mods,
@@ -31,6 +33,28 @@ impl Menu {
         }
     }
 
+    fn on_scroll(&mut self, cx: &mut EventCx, at: Point, dy: f32) -> Handled {
+        let Some(depth) = self.hit_panel_depth(at) else {
+            return Handled::No;
+        };
+        if !dy.is_finite() {
+            return Handled::No;
+        }
+        let panel = &self.panels[depth];
+        let max_s = (panel.content_h - panel.rect.h).max(0.0);
+        if depth >= self.scroll_ys.len() {
+            return Handled::No;
+        }
+        let next = (self.scroll_ys[depth] + dy).clamp(0.0, max_s);
+        if next.to_bits() == self.scroll_ys[depth].to_bits() {
+            return Handled::No;
+        }
+        self.scroll_ys[depth] = next;
+        self.scroll_to_active = false;
+        cx.request_layout(self);
+        Handled::Yes
+    }
+
     fn on_mouse_move(&mut self, cx: &mut EventCx, at: Point) -> Handled {
         let Some(path) = self.hit_path(at) else {
             return Handled::No;
@@ -38,10 +62,14 @@ impl Menu {
         let Some(entry) = entry_at(&self.spec, &path) else {
             return Handled::No;
         };
-        if is_selectable(entry) {
+        let depth = path.len().saturating_sub(1);
+        if is_selectable_at(entry, depth) {
             cx.set_cursor(self, Cursor::Pointer);
-            if self.active_path != path {
+            let is_ancestor =
+                self.active_path.len() > path.len() && self.active_path.starts_with(&path);
+            if !is_ancestor && self.active_path != path {
                 self.active_path = path;
+                self.scroll_to_active = false;
                 cx.request_layout(self);
             }
         } else if !matches!(entry, MenuEntry::Separator) {
@@ -52,15 +80,17 @@ impl Menu {
 
     fn on_left_down(&mut self, cx: &mut EventCx, at: Point) -> Handled {
         let Some(path) = self.hit_path(at) else {
-            return Handled::No;
+            return bool_handled(self.contains_point(at));
         };
         let Some(entry) = entry_at(&self.spec, &path).cloned() else {
-            return Handled::No;
+            return Handled::Yes;
         };
-        if !is_selectable(&entry) {
+        let depth = path.len().saturating_sub(1);
+        if !is_selectable_at(&entry, depth) {
             return Handled::Yes;
         }
         self.active_path = path;
+        self.scroll_to_active = true;
         cx.request_focus(self, Some(self.id));
         self.activate_entry(cx, &entry);
         Handled::Yes
@@ -68,16 +98,42 @@ impl Menu {
 
     fn on_key_down(&mut self, cx: &mut EventCx, key: Key, mods: Mods) -> Handled {
         if key == Key::Escape {
-            if self.active_path.len() > 1 {
-                let _ = self.active_path.pop();
-                cx.request_layout(self);
-                return Handled::Yes;
-            }
+            return self.handle_escape(cx);
+        }
+        if key == Key::Tab && self.modal_popup && !mods.ctrl && !mods.alt && !mods.cmd {
+            self.close_requested = true;
+            cx.request_layout(self);
+            return Handled::Yes;
+        }
+        if !cx.is_focused(self, self.id) {
             return Handled::No;
         }
-        if !cx.is_focused(self, self.id) || mods.any() {
+        if let Some(entry) = find_shortcut_entry(&self.spec, 0, key, mods) {
+            self.activate_entry(cx, &entry);
+            return Handled::Yes;
+        }
+        if mods.any() {
             return Handled::No;
         }
+        self.dispatch_nav_key(cx, key)
+    }
+
+    fn handle_escape(&mut self, cx: &mut EventCx) -> Handled {
+        if self.active_path.len() > 1 {
+            let _ = self.active_path.pop();
+            self.scroll_to_active = true;
+            cx.request_layout(self);
+            return Handled::Yes;
+        }
+        if self.modal_popup {
+            self.close_requested = true;
+            cx.request_layout(self);
+            return Handled::Yes;
+        }
+        Handled::No
+    }
+
+    fn dispatch_nav_key(&mut self, cx: &mut EventCx, key: Key) -> Handled {
         self.ensure_valid_active();
         match key {
             Key::Up => self.step_active(cx, false),
@@ -92,38 +148,40 @@ impl Menu {
     }
 
     fn step_active(&mut self, cx: &mut EventCx, forward: bool) -> Handled {
-        let Some((items, cur)) = self.current_level() else {
-            return Handled::No;
+        let Some((items, cur, depth)) = self.current_level() else {
+            return bool_handled(self.modal_popup);
         };
         let next = if forward {
-            ((cur + 1)..items.len()).find(|&i| is_selectable(&items[i]))
+            ((cur + 1)..items.len()).find(|&i| is_selectable_at(&items[i], depth))
         } else {
-            (0..cur).rev().find(|&i| is_selectable(&items[i]))
+            (0..cur).rev().find(|&i| is_selectable_at(&items[i], depth))
         };
         if let Some(idx) = next {
             if let Some(last) = self.active_path.last_mut() {
                 *last = idx;
             }
-            cx.request_layout(self);
         }
+        self.scroll_to_active = true;
+        cx.request_layout(self);
         Handled::Yes
     }
 
     fn jump_active(&mut self, cx: &mut EventCx, to_end: bool) -> Handled {
-        let Some((items, _)) = self.current_level() else {
-            return Handled::No;
+        let Some((items, _, depth)) = self.current_level() else {
+            return bool_handled(self.modal_popup);
         };
         let next = if to_end {
-            items.iter().rposition(is_selectable)
+            items.iter().rposition(|e| is_selectable_at(e, depth))
         } else {
-            items.iter().position(is_selectable)
+            items.iter().position(|e| is_selectable_at(e, depth))
         };
         if let Some(idx) = next {
             if let Some(last) = self.active_path.last_mut() {
                 *last = idx;
             }
-            cx.request_layout(self);
         }
+        self.scroll_to_active = true;
+        cx.request_layout(self);
         Handled::Yes
     }
 
@@ -134,8 +192,9 @@ impl Menu {
         let Some(MenuEntry::Submenu { spec, .. }) = entry_at(&self.spec, &self.active_path) else {
             return Handled::Yes;
         };
-        if let Some(first) = first_selectable(spec) {
+        if let Some(first) = first_selectable_at(spec, self.active_path.len()) {
             self.active_path.push(first);
+            self.scroll_to_active = true;
             cx.request_layout(self);
         }
         Handled::Yes
@@ -144,6 +203,7 @@ impl Menu {
     fn collapse_active(&mut self, cx: &mut EventCx) -> Handled {
         if self.active_path.len() > 1 {
             let _ = self.active_path.pop();
+            self.scroll_to_active = true;
             cx.request_layout(self);
         }
         Handled::Yes
@@ -151,9 +211,10 @@ impl Menu {
 
     fn activate_active(&mut self, cx: &mut EventCx) -> Handled {
         let Some(entry) = entry_at(&self.spec, &self.active_path).cloned() else {
-            return Handled::No;
+            return bool_handled(self.modal_popup);
         };
-        if !is_selectable(&entry) {
+        let depth = self.active_path.len().saturating_sub(1);
+        if !is_selectable_at(&entry, depth) {
             return Handled::Yes;
         }
         self.activate_entry(cx, &entry);
@@ -187,5 +248,13 @@ impl Menu {
         if let Err(payload) = res {
             resume_unwind(payload);
         }
+    }
+}
+
+fn bool_handled(yes: bool) -> Handled {
+    if yes {
+        Handled::Yes
+    } else {
+        Handled::No
     }
 }

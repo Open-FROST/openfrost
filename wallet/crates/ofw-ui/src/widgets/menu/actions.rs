@@ -1,11 +1,12 @@
-//! This module handles accessibility actions and entry path lookups for [`super::Menu`].
+//! This module handles accessibility actions, depth-aware selectability and shortcut lookup for
+//! [`super::Menu`].
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 use super::{Menu, MenuCommandOut};
 use crate::access::{A11yAction, A11yResult, NodeId};
 use crate::action_scope::run_with_action_cx;
-use crate::event::{MenuEntry, MenuSpec};
+use crate::event::{Key, MenuEntry, MenuSpec, Mods};
 use crate::event_cx::Entry;
 
 pub(super) const MAX_SUBMENU_DEPTH: usize = 8;
@@ -14,15 +15,8 @@ impl Menu {
     pub(super) fn perform_menu_a11y(&mut self, id: NodeId, action: A11yAction) -> A11yResult {
         if id == self.id {
             return match action {
-                A11yAction::Focus if self.has_selectable() => A11yResult::Handled,
-                A11yAction::Cancel => {
-                    if self.active_path.len() > 1 {
-                        let _ = self.active_path.pop();
-                    } else {
-                        self.close_requested = true;
-                    }
-                    A11yResult::Handled
-                }
+                A11yAction::Focus if self.focusable_menu() => A11yResult::Handled,
+                A11yAction::Cancel => self.cancel_menu_a11y(),
                 _ => A11yResult::Unsupported,
             };
         }
@@ -32,10 +26,24 @@ impl Menu {
         let Some(entry) = entry_at(&self.spec, &path).cloned() else {
             return A11yResult::Unsupported;
         };
-        if !is_selectable(&entry) {
+        let depth = path.len().saturating_sub(1);
+        if !is_selectable_at(&entry, depth) {
             return A11yResult::Rejected;
         }
         self.run_item_a11y(path, &entry, action)
+    }
+
+    fn cancel_menu_a11y(&mut self) -> A11yResult {
+        if self.active_path.len() > 1 {
+            let _ = self.active_path.pop();
+            self.scroll_to_active = true;
+            return A11yResult::Handled;
+        }
+        if self.modal_popup {
+            self.close_requested = true;
+            return A11yResult::Handled;
+        }
+        A11yResult::Unsupported
     }
 
     fn run_item_a11y(
@@ -47,12 +55,14 @@ impl Menu {
         match action {
             A11yAction::Focus => {
                 self.active_path = path;
+                self.scroll_to_active = true;
                 A11yResult::Handled
             }
             A11yAction::Expand => self.expand_path_a11y(path, entry),
             A11yAction::Collapse => {
                 if self.active_path.starts_with(&path) && self.active_path.len() > path.len() {
                     self.active_path.truncate(path.len());
+                    self.scroll_to_active = true;
                     return A11yResult::Handled;
                 }
                 A11yResult::Unsupported
@@ -71,23 +81,21 @@ impl Menu {
         if path.len() >= MAX_SUBMENU_DEPTH {
             return A11yResult::Unsupported;
         }
-        let Some(first) = first_selectable(spec) else {
+        let Some(first) = first_selectable_at(spec, path.len()) else {
             return A11yResult::Unsupported;
         };
         path.push(first);
         self.active_path = path;
+        self.scroll_to_active = true;
         A11yResult::Handled
     }
 
     fn activate_from_a11y(&mut self, path: Vec<usize>, entry: &MenuEntry) -> A11yResult {
         self.active_path = path;
-        if let MenuEntry::Submenu { spec, .. } = entry {
-            if self.active_path.len() < MAX_SUBMENU_DEPTH {
-                if let Some(first) = first_selectable(spec) {
-                    self.active_path.push(first);
-                }
-            }
-            return A11yResult::Handled;
+        self.scroll_to_active = true;
+        if let MenuEntry::Submenu { .. } = entry {
+            let p = self.active_path.clone();
+            return self.expand_path_a11y(p, entry);
         }
         let Some(cmd_id) = entry_command_id(entry) else {
             return A11yResult::Unsupported;
@@ -125,18 +133,62 @@ impl Menu {
     }
 }
 
-pub(super) fn is_selectable(entry: &MenuEntry) -> bool {
+pub(super) fn is_selectable_at(entry: &MenuEntry, depth: usize) -> bool {
     match entry {
         MenuEntry::Item { enabled, .. }
         | MenuEntry::CheckItem { enabled, .. }
         | MenuEntry::RadioItem { enabled, .. } => *enabled,
         MenuEntry::Separator => false,
-        MenuEntry::Submenu { spec, .. } => first_selectable(spec).is_some(),
+        MenuEntry::Submenu { spec, .. } => {
+            depth + 1 < MAX_SUBMENU_DEPTH && first_selectable_at(spec, depth + 1).is_some()
+        }
     }
 }
 
-pub(super) fn first_selectable(spec: &MenuSpec) -> Option<usize> {
-    spec.items.iter().position(is_selectable)
+pub(super) fn first_selectable_at(spec: &MenuSpec, depth: usize) -> Option<usize> {
+    spec.items.iter().position(|e| is_selectable_at(e, depth))
+}
+
+pub(super) fn find_shortcut_entry(
+    spec: &MenuSpec,
+    depth: usize,
+    key: Key,
+    mods: Mods,
+) -> Option<MenuEntry> {
+    if depth >= MAX_SUBMENU_DEPTH {
+        return None;
+    }
+    for entry in &spec.items {
+        if matches_shortcut(entry, key, mods) {
+            return Some(entry.clone());
+        }
+        if let MenuEntry::Submenu { spec: sub, .. } = entry {
+            if let Some(found) = find_shortcut_entry(sub, depth + 1, key, mods) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+fn matches_shortcut(entry: &MenuEntry, key: Key, mods: Mods) -> bool {
+    let (enabled, bound) = match *entry {
+        MenuEntry::Item { enabled, key, .. }
+        | MenuEntry::CheckItem { enabled, key, .. }
+        | MenuEntry::RadioItem { enabled, key, .. } => (enabled, key),
+        MenuEntry::Separator | MenuEntry::Submenu { .. } => return false,
+    };
+    let Some((bkey, bmods)) = bound else {
+        return false;
+    };
+    enabled && bmods == mods && keys_match(bkey, key)
+}
+
+fn keys_match(a: Key, b: Key) -> bool {
+    match (a, b) {
+        (Key::Char(ca), Key::Char(cb)) => ca.eq_ignore_ascii_case(&cb),
+        _ => a == b,
+    }
 }
 
 pub(super) fn entry_at<'a>(spec: &'a MenuSpec, path: &[usize]) -> Option<&'a MenuEntry> {

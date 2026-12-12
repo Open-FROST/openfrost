@@ -1,10 +1,9 @@
 //! This module lays out and paints [`StatusBar`] backend health and signer presence items.
 
-use ofw_font::{display_safe, ellipsize};
+use ofw_font::{ellipsize, wrap};
 use ofw_raster::Color;
 
-use super::{BackendStatus, SignerPresence, SignerStatusDot, StatusBar, MAX_TEXT_CHARS};
-use crate::access::A11yValue;
+use super::{BackendStatus, SignerPresence, SignerStatusDot, StatusBar};
 use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::theme::TextStyle;
@@ -12,7 +11,6 @@ use crate::widget::LayoutCx;
 use crate::widgets::icons::{
     paint_check, paint_clock, paint_hollow_circle, paint_nostr_symbol, paint_warning_triangle,
 };
-use crate::widgets::sats::format_grouped_u64;
 
 const PAD_X: f32 = 12.0;
 const PAD_Y: f32 = 6.0;
@@ -22,30 +20,11 @@ const ICON_SIZE: f32 = 12.0;
 const ICON_GAP: f32 = 5.0;
 
 impl StatusBar {
-    pub(super) fn backend_summary(&self) -> (String, A11yValue) {
-        match &self.backend {
-            BackendStatus::Connected { name, block_height } => {
-                connected_summary(name, *block_height)
-            }
-            BackendStatus::Syncing {
-                name,
-                current_height,
-                target_height,
-            } => syncing_summary(name, *current_height, *target_height),
-            BackendStatus::Offline { name } => {
-                let text = format!("{} offline", safe_or(name, "Backend"));
-                (text.clone(), A11yValue::Text(text))
-            }
-            BackendStatus::Failed { name, recovery } => failed_summary(name, recovery),
-        }
-    }
-
     pub(super) fn layout_status(&mut self, cx: &LayoutCx, max_w: f32, max_h: f32) -> Size {
         let inner_w = (max_w - PAD_X * 2.0).max(0.0);
-        let row_h = non_neg(cx.line_height(TextStyle::Small)).max(ICON_SIZE);
-        let mut cursor = WrapCursor::new(PAD_X, PAD_Y, inner_w, row_h);
-        let (backend_text, _) = self.backend_summary();
-        self.backend_rect = cursor.place(chip_width(cx, &backend_text, inner_w));
+        let line_h = non_neg(cx.line_height(TextStyle::Small));
+        let row_h = line_h.max(ICON_SIZE);
+        let mut cursor = self.layout_backend_block(cx, inner_w, line_h, row_h);
         self.signer_rects = self
             .signers
             .iter()
@@ -56,9 +35,35 @@ impl StatusBar {
         } else {
             Rect::ZERO
         };
-        let total_h = cursor.height() + PAD_Y;
+        let total_h = cursor.height().max(self.backend_rect.bottom()) + PAD_Y;
         self.size = Size::new(max_w, total_h.min(max_h));
         self.size
+    }
+
+    fn layout_backend_block(
+        &mut self,
+        cx: &LayoutCx,
+        inner_w: f32,
+        line_h: f32,
+        row_h: f32,
+    ) -> WrapCursor {
+        let (backend_text, _) = self.backend_summary();
+        let mut cursor = WrapCursor::new(PAD_X, PAD_Y, inner_w, row_h);
+        self.backend_lines.clear();
+        if matches!(self.backend, BackendStatus::Failed { .. }) {
+            let text_w = (inner_w - ICON_SIZE - ICON_GAP).max(1.0);
+            let font = cx.fonts().for_style(TextStyle::Small);
+            let pt = cx.theme().font_size(TextStyle::Small);
+            self.backend_lines = wrap(font, &backend_text, pt, text_w);
+            if self.backend_lines.len() > 1 {
+                let bh = (self.backend_lines.len() as f32 * line_h).max(row_h);
+                self.backend_rect = Rect::new(PAD_X, PAD_Y, inner_w, bh);
+                let next_y = self.backend_rect.bottom() + ITEM_GAP_Y;
+                return WrapCursor::new(PAD_X, next_y, inner_w, row_h);
+            }
+        }
+        self.backend_rect = cursor.place(chip_width(cx, &backend_text, inner_w));
+        cursor
     }
 
     pub(super) fn paint_status(&self, cx: &mut PaintCx) {
@@ -85,22 +90,29 @@ impl StatusBar {
 
     fn paint_backend(&self, cx: &mut PaintCx) {
         let theme = *cx.theme();
-        let (text, _) = self.backend_summary();
         let (icon_color, text_color) = match &self.backend {
             BackendStatus::Connected { .. } => (theme.ok, theme.ink),
-            BackendStatus::Syncing { .. } => (theme.wait, theme.ink),
+            BackendStatus::Syncing { .. } | BackendStatus::Failed { .. } => (theme.wait, theme.ink),
             BackendStatus::Offline { .. } => (theme.ink, theme.muted_text),
-            BackendStatus::Failed { .. } => (theme.wait, theme.ink),
         };
-        let iy = self.backend_rect.y + (self.backend_rect.h - ICON_SIZE).max(0.0) * 0.5;
-        let ib = Rect::new(self.backend_rect.x, iy, ICON_SIZE, ICON_SIZE);
-        match &self.backend {
-            BackendStatus::Connected { .. } => paint_check(cx, ib, icon_color),
-            BackendStatus::Syncing { .. } => paint_clock(cx, ib, icon_color),
-            BackendStatus::Offline { .. } => paint_hollow_circle(cx, ib, icon_color),
-            BackendStatus::Failed { .. } => paint_warning_triangle(cx, ib, icon_color),
+        let row_h = if self.backend_lines.len() > 1 {
+            small_line_h(cx).max(ICON_SIZE)
+        } else {
+            self.backend_rect.h
+        };
+        let iy = self.backend_rect.y + (row_h - ICON_SIZE).max(0.0) * 0.5;
+        paint_backend_icon(
+            cx,
+            &self.backend,
+            Rect::new(self.backend_rect.x, iy, ICON_SIZE, ICON_SIZE),
+            icon_color,
+        );
+        if self.backend_lines.len() > 1 {
+            paint_wrapped_lines(cx, self.backend_rect, &self.backend_lines, text_color);
+        } else {
+            let (text, _) = self.backend_summary();
+            paint_chip_text(cx, self.backend_rect, &text, text_color);
         }
-        paint_chip_text(cx, self.backend_rect, &text, text_color);
     }
 
     fn paint_signer(&self, cx: &mut PaintCx, dot: &SignerStatusDot, rect: Rect) {
@@ -116,12 +128,30 @@ impl StatusBar {
     }
 }
 
+fn paint_backend_icon(cx: &mut PaintCx, status: &BackendStatus, rect: Rect, color: Color) {
+    match status {
+        BackendStatus::Connected { .. } => paint_check(cx, rect, color),
+        BackendStatus::Syncing { .. } => paint_clock(cx, rect, color),
+        BackendStatus::Offline { .. } => paint_hollow_circle(cx, rect, color),
+        BackendStatus::Failed { .. } => paint_warning_triangle(cx, rect, color),
+    }
+}
+
+fn small_line_h(cx: &PaintCx) -> f32 {
+    let pt = cx.theme().font_size(TextStyle::Small);
+    cx.fonts()
+        .for_style(TextStyle::Small)
+        .line_metrics(pt)
+        .height()
+}
+
 struct WrapCursor {
     left: f32,
     x: f32,
     y: f32,
     max_w: f32,
     row_h: f32,
+    placed_any: bool,
 }
 
 impl WrapCursor {
@@ -132,6 +162,7 @@ impl WrapCursor {
             y: top,
             max_w,
             row_h,
+            placed_any: false,
         }
     }
 
@@ -142,11 +173,16 @@ impl WrapCursor {
         }
         let rect = Rect::new(self.x, self.y, w, self.row_h);
         self.x += w + ITEM_GAP_X;
+        self.placed_any = true;
         rect
     }
 
     fn height(&self) -> f32 {
-        self.y + self.row_h
+        if self.placed_any {
+            self.y + self.row_h
+        } else {
+            0.0
+        }
     }
 }
 
@@ -158,6 +194,19 @@ fn chip_width(cx: &LayoutCx, text: &str, max_w: f32) -> f32 {
     (ICON_SIZE + ICON_GAP + non_neg(cx.measure_line(text, TextStyle::Small).w)).min(max_w)
 }
 
+fn paint_wrapped_lines(cx: &mut PaintCx, rect: Rect, lines: &[String], color: Color) {
+    let tx = rect.x + ICON_SIZE + ICON_GAP;
+    let lh = small_line_h(cx);
+    for (idx, line) in lines.iter().enumerate() {
+        cx.draw_text(
+            line,
+            Point::new(tx, rect.y + idx as f32 * lh),
+            TextStyle::Small,
+            color,
+        );
+    }
+}
+
 fn paint_chip_text(cx: &mut PaintCx, rect: Rect, text: &str, color: Color) {
     let tx = rect.x + ICON_SIZE + ICON_GAP;
     let max_w = (rect.right() - tx).max(0.0);
@@ -166,47 +215,6 @@ fn paint_chip_text(cx: &mut PaintCx, rect: Rect, text: &str, color: Color) {
     }
     let pt = cx.theme().font_size(TextStyle::Small);
     let shown = ellipsize(cx.fonts().for_style(TextStyle::Small), text, pt, max_w);
-    let lh = cx
-        .fonts()
-        .for_style(TextStyle::Small)
-        .line_metrics(pt)
-        .height();
-    let ty = rect.y + (rect.h - lh).max(0.0) * 0.5;
+    let ty = rect.y + (rect.h - small_line_h(cx)).max(0.0) * 0.5;
     cx.draw_text(&shown, Point::new(tx, ty), TextStyle::Small, color);
-}
-
-fn safe_or(raw: &str, fallback: &str) -> String {
-    let safe = display_safe(raw, MAX_TEXT_CHARS);
-    if safe.trim().is_empty() {
-        fallback.to_string()
-    } else {
-        safe
-    }
-}
-
-fn connected_summary(name: &str, height: u64) -> (String, A11yValue) {
-    let s = safe_or(name, "Backend");
-    let h = format_grouped_u64(height);
-    let text = format!("{s} connected, block {h}");
-    let val = A11yValue::int(height.min(i64::MAX as u64) as i64, text.clone());
-    (text, val)
-}
-
-fn syncing_summary(name: &str, cur: u64, target: u64) -> (String, A11yValue) {
-    let s = safe_or(name, "Backend");
-    let (c, t) = (format_grouped_u64(cur), format_grouped_u64(target));
-    let text = format!("{s} syncing {c} of {t}");
-    let val = A11yValue::int(cur.min(i64::MAX as u64) as i64, text.clone());
-    (text, val)
-}
-
-fn failed_summary(name: &str, recovery: &str) -> (String, A11yValue) {
-    let s = safe_or(name, "Backend");
-    let r = display_safe(recovery, MAX_TEXT_CHARS);
-    let text = if r.trim().is_empty() {
-        format!("{s} failed")
-    } else {
-        format!("{s} failed. {r}")
-    };
-    (text.clone(), A11yValue::Text(text))
 }

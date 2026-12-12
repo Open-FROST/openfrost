@@ -188,6 +188,7 @@ impl Widget for Header {
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         let (max_w, max_h) = (non_neg(max.w), non_neg(max.h));
+        let inner_w = (max_w - 32.0).max(0.0);
         let title = cx.measure_line(&self.wallet_name, TextStyle::Big);
         let thresh = cx.measure_line(&self.threshold_text(), TextStyle::Small);
         let badge = self.badge_size(cx);
@@ -195,7 +196,7 @@ impl Widget for Header {
         let act = self
             .action
             .as_mut()
-            .map_or(Size::ZERO, |w| w.layout(cx, Size::new(max_w, max_h)));
+            .map_or(Size::ZERO, |w| w.layout(cx, Size::new(inner_w, max_h)));
         let total_h = self.place_rows(max_w, [title, thresh, badge], [bal, act]);
         self.size = Size::new(max_w, total_h.min(max_h));
         self.size

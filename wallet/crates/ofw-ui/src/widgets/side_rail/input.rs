@@ -94,9 +94,12 @@ impl SideRail {
         } else {
             (0..self.active).rev().find(|&i| self.items[i].enabled)
         };
+        let before_scroll = self.scroll_y;
         if let Some(idx) = next {
             self.active = idx;
-            self.ensure_active_visible();
+        }
+        self.ensure_active_visible();
+        if next.is_some() || self.scroll_y.to_bits() != before_scroll.to_bits() {
             cx.request_redraw(self);
         }
         Handled::Yes
@@ -108,9 +111,12 @@ impl SideRail {
         } else {
             self.items.iter().position(|item| item.enabled)
         };
+        let before_scroll = self.scroll_y;
         if let Some(idx) = next {
             self.active = idx;
-            self.ensure_active_visible();
+        }
+        self.ensure_active_visible();
+        if next.is_some() || self.scroll_y.to_bits() != before_scroll.to_bits() {
             cx.request_redraw(self);
         }
         Handled::Yes

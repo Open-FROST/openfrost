@@ -2,15 +2,17 @@
 //! signer presence indicators and queued Nostr request counts.
 
 mod paint;
+mod summary;
 
-use ofw_font::display_safe;
+use std::collections::BTreeMap;
 
+use self::summary::{signer_a11y_name, signer_slot_key};
 use crate::access::{
     A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, LiveRegion, LiveRelevant,
     NodeId, Politeness, Role,
 };
 use crate::event::{Event, Handled};
-use crate::geometry::{non_neg, Rect, Size};
+use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::widget::{EventCx, LayoutCx, Widget};
 
@@ -24,7 +26,7 @@ pub enum BackendStatus {
     Connected {
         /// This text gives the backend name.
         name: String,
-        /// This count gives the latest verified block height.
+        /// This count gives the latest synced block height.
         block_height: u64,
     },
     /// The backend is catching up from `current_height` toward `target_height`.
@@ -91,6 +93,7 @@ pub struct StatusBar {
     pub(super) nostr_waiting: usize,
     pub(super) size: Size,
     pub(super) backend_rect: Rect,
+    pub(super) backend_lines: Vec<String>,
     pub(super) signer_rects: Vec<Rect>,
     pub(super) nostr_rect: Rect,
 }
@@ -105,6 +108,7 @@ impl StatusBar {
             nostr_waiting: 0,
             size: Size::ZERO,
             backend_rect: Rect::ZERO,
+            backend_lines: Vec::new(),
             signer_rects: Vec::new(),
             nostr_rect: Rect::ZERO,
         }
@@ -158,9 +162,9 @@ impl StatusBar {
         );
         bnode.value = Some(val);
         b.add_leaf(bnode);
-        for (idx, (dot, &rect)) in self.signers.iter().zip(&self.signer_rects).enumerate() {
-            let key = A11yKey::model("ofw-ui:status-signer", self.id.raw())
-                .part(format!("slot-{}-{idx}", dot.slot));
+        let mut seen_slots: BTreeMap<u16, usize> = BTreeMap::new();
+        for (dot, &rect) in self.signers.iter().zip(&self.signer_rects) {
+            let key = signer_slot_key(self.id, dot.slot, &mut seen_slots);
             let sid = b.id_for_key(key);
             let mut snode = A11yNode::new(
                 sid,
@@ -185,8 +189,11 @@ impl StatusBar {
             "Nostr requests",
             self.nostr_rect.translate(b.origin()),
         );
-        let count = self.nostr_waiting.min(i64::MAX as usize) as i64;
-        nnode.value = Some(A11yValue::int(count, self.nostr_text()));
+        let text = self.nostr_text();
+        nnode.value = Some(match i64::try_from(self.nostr_waiting) {
+            Ok(count) => A11yValue::int(count, text),
+            Err(_) => A11yValue::Text(text),
+        });
         b.add_leaf(nnode);
     }
 }
@@ -221,7 +228,8 @@ impl Widget for StatusBar {
             atomic: false,
             relevant: LiveRelevant::default(),
         });
-        Some(builder.with_node(root, |b| self.emit_children_a11y(b)))
+        let clip = Rect::from_origin_size(Point::ZERO, self.size);
+        Some(builder.with_node(root, |b| b.with_clip(clip, |b| self.emit_children_a11y(b))))
     }
 
     fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
@@ -234,14 +242,5 @@ impl Widget for StatusBar {
 
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
         Vec::new()
-    }
-}
-
-fn signer_a11y_name(dot: &SignerStatusDot) -> String {
-    let safe = display_safe(&dot.name, MAX_TEXT_CHARS);
-    if safe.trim().is_empty() {
-        format!("Signer {}", dot.slot)
-    } else {
-        format!("Signer {}, {safe}", dot.slot)
     }
 }

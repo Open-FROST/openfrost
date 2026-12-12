@@ -8,7 +8,9 @@ use super::{sanitize_text, SideRail, FALLBACK_ITEM_LABEL, ITEM_GAP, RAIL_PAD_X, 
 use crate::access::{A11yBuilder, A11yNode, NodeId, Role, SetInfo, States};
 use crate::geometry::{Point, Rect};
 use crate::render::PaintCx;
-use crate::theme::{FocusRingStyle, TextStyle, CORNER_RADIUS};
+use crate::theme::{
+    FocusRingStyle, TextStyle, CORNER_RADIUS, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH,
+};
 
 const ITEM_TEXT_PAD_X: f32 = 12.0;
 const CURRENT_INSET: f32 = 2.0;
@@ -66,7 +68,7 @@ impl SideRail {
             position: idx + 1,
             size: self.items.len(),
         });
-        if idx == self.current {
+        if idx == self.current && item.enabled {
             node.states.insert(States::CURRENT | States::SELECTED);
         }
         if item.enabled {
@@ -127,16 +129,33 @@ impl SideRail {
         if !cx.is_focused(self.id) || !self.has_enabled() {
             return;
         }
-        let Some(item) = self.items.get(self.active) else {
+        if self.items.get(self.active).is_none_or(|i| !i.enabled) {
             return;
-        };
-        if !item.enabled {
+        }
+        let safe = bounds.inset(FOCUS_SEPARATION_WIDTH + FOCUS_RING_WIDTH);
+        if safe.is_empty() {
             return;
         }
         let rect = self.item_rect(self.active);
-        let visible = rect.intersect(bounds).unwrap_or(bounds);
-        cx.record_focus_rect(visible, FocusRingStyle::OnRail);
+        let focus_rect = rect
+            .intersect(safe)
+            .unwrap_or_else(|| edge_focus_rect(rect, safe));
+        cx.record_focus_rect(focus_rect, FocusRingStyle::OnRail);
     }
+}
+
+fn edge_focus_rect(rect: Rect, safe: Rect) -> Rect {
+    let y = if rect.bottom() <= safe.y {
+        safe.y
+    } else {
+        (safe.bottom() - 4.0).max(safe.y)
+    };
+    Rect::new(
+        rect.x.max(safe.x),
+        y,
+        rect.w.min(safe.w),
+        4.0_f32.min(safe.h),
+    )
 }
 
 fn paint_current_pill(cx: &mut PaintCx, rect: Rect, fill: Color, border: Color) {

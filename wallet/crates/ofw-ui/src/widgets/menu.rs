@@ -4,15 +4,17 @@ mod a11y;
 mod a11y_nodes;
 mod actions;
 mod layer;
+mod layer_state;
 mod nav;
 mod paint;
+mod paint_entry;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use ofw_font::display_safe;
 
-use self::actions::{entry_at, first_selectable, is_selectable, spec_at};
+use self::actions::{entry_at, first_selectable_at, is_selectable_at, spec_at};
 pub use self::layer::MenuLayer;
 use self::paint::PanelLayout;
 use crate::access::{A11yAction, A11yBuilder, A11yEvent, A11yResult, A11yValue, NodeId};
@@ -46,9 +48,12 @@ pub struct Menu {
     opener: Option<NodeId>,
     anchor: Point,
     hidden: bool,
+    modal_popup: bool,
     size: Size,
     item_height: f32,
     panels: Vec<PanelLayout>,
+    scroll_ys: Vec<f32>,
+    scroll_to_active: bool,
     last_command: Option<MenuCommandOut>,
     close_requested: bool,
     a11y_targets: RefCell<BTreeMap<NodeId, Vec<usize>>>,
@@ -62,7 +67,7 @@ pub struct Menu {
 impl Menu {
     /// `new` constructs a drawn menu named `name` over `spec`.
     pub fn new(name: impl Into<String>, spec: MenuSpec) -> Menu {
-        let active_path = first_selectable(&spec).map_or_else(Vec::new, |i| vec![i]);
+        let active_path = first_selectable_at(&spec, 0).map_or_else(Vec::new, |i| vec![i]);
         Menu {
             id: NodeId::next(),
             name: sanitize_menu_name(&name.into()),
@@ -71,9 +76,12 @@ impl Menu {
             opener: None,
             anchor: Point::ZERO,
             hidden: false,
+            modal_popup: false,
             size: Size::ZERO,
             item_height: MIN_TARGET_SIZE,
             panels: Vec::new(),
+            scroll_ys: Vec::new(),
+            scroll_to_active: true,
             last_command: None,
             close_requested: false,
             a11y_targets: RefCell::new(BTreeMap::new()),
@@ -99,8 +107,10 @@ impl Menu {
 
     /// `set_spec` replaces the menu entries and resets active selection to the first enabled item.
     pub fn set_spec(&mut self, spec: MenuSpec) {
-        self.active_path = first_selectable(&spec).map_or_else(Vec::new, |i| vec![i]);
+        self.active_path = first_selectable_at(&spec, 0).map_or_else(Vec::new, |i| vec![i]);
         self.spec = spec;
+        self.scroll_ys.clear();
+        self.scroll_to_active = true;
     }
 
     /// `on_command` registers the handler invoked when an enabled item activates.
@@ -117,25 +127,34 @@ impl Menu {
         self.active_path.len() > 1
     }
 
-    fn set_name(&mut self, name: impl Into<String>) {
-        self.name = sanitize_menu_name(&name.into());
-    }
-
-    fn set_anchor(&mut self, anchor: Point) {
-        self.anchor = anchor;
-    }
-
-    fn set_opener(&mut self, opener: Option<NodeId>) {
+    fn prepare_popup(
+        &mut self,
+        name: String,
+        spec: MenuSpec,
+        anchor: Point,
+        opener: Option<NodeId>,
+    ) {
+        self.modal_popup = true;
+        self.name = sanitize_menu_name(&name);
+        self.set_spec(spec);
+        self.anchor = Point::new(
+            if anchor.x.is_finite() { anchor.x } else { 0.0 },
+            if anchor.y.is_finite() { anchor.y } else { 0.0 },
+        );
         self.opener = opener;
+        (self.last_command, self.close_requested, self.hidden) = (None, false, false);
     }
 
     fn set_hidden(&mut self, hidden: bool) {
         self.hidden = hidden;
     }
 
-    fn clear_pending(&mut self) {
-        self.last_command = None;
-        self.close_requested = false;
+    fn set_modal_popup(&mut self, modal_popup: bool) {
+        self.modal_popup = modal_popup;
+    }
+
+    fn set_pending_focus(&mut self, focus: Option<Option<NodeId>>) {
+        self.pending_focus = focus;
     }
 
     fn take_command(&mut self) -> Option<MenuCommandOut> {
@@ -146,20 +165,23 @@ impl Menu {
         std::mem::take(&mut self.close_requested)
     }
 
-    fn has_selectable(&self) -> bool {
-        !self.hidden && first_selectable(&self.spec).is_some()
+    fn focusable_menu(&self) -> bool {
+        !self.hidden && (self.modal_popup || first_selectable_at(&self.spec, 0).is_some())
     }
 
-    fn current_level(&self) -> Option<(&[MenuEntry], usize)> {
+    fn current_level(&self) -> Option<(&[MenuEntry], usize, usize)> {
         let (&cur, prefix) = self.active_path.split_last()?;
         let spec = spec_at(&self.spec, prefix)?;
-        Some((&spec.items, cur))
+        Some((&spec.items, cur, prefix.len()))
     }
 
     fn ensure_valid_active(&mut self) {
-        let valid = entry_at(&self.spec, &self.active_path).is_some_and(is_selectable);
+        let depth = self.active_path.len().saturating_sub(1);
+        let valid =
+            entry_at(&self.spec, &self.active_path).is_some_and(|e| is_selectable_at(e, depth));
         if !valid {
-            self.active_path = first_selectable(&self.spec).map_or_else(Vec::new, |i| vec![i]);
+            self.active_path =
+                first_selectable_at(&self.spec, 0).map_or_else(Vec::new, |i| vec![i]);
         }
     }
 }
@@ -187,7 +209,7 @@ impl Widget for Menu {
     }
 
     fn focusable(&self) -> bool {
-        self.has_selectable()
+        self.focusable_menu()
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {

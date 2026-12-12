@@ -37,3 +37,22 @@ pub use tx_diagram::{
     compute_fee, TxDiagram, TxFee, TxInput, TxModel, TxOutput, MAX_A11Y_DETAIL_NODES,
     MAX_VISUAL_FLOW_NODES,
 };
+
+/// `join_bounded_name` appends `suffix` onto `prefix` while capping the completed accessible name
+/// to `max_chars` Unicode scalars with a trailing ellipsis when truncated.
+pub(crate) fn join_bounded_name(prefix: &str, suffix: &str, max_chars: usize) -> String {
+    if max_chars == 0 {
+        return String::new();
+    }
+    let pre_len = prefix.chars().count();
+    if pre_len >= max_chars {
+        return prefix.chars().take(max_chars).collect();
+    }
+    let suf_len = suffix.chars().count();
+    if pre_len + suf_len <= max_chars {
+        return format!("{prefix}{suffix}");
+    }
+    let keep = max_chars.saturating_sub(pre_len + 1);
+    let cut: String = suffix.chars().take(keep).collect();
+    format!("{prefix}{cut}\u{2026}")
+}

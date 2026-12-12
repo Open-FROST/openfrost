@@ -4,10 +4,12 @@
 mod check;
 mod info;
 mod paint;
+mod paint_icons;
 
 use self::check::SignerCheckBox;
 use self::info::{
-    meta_summary, state_description, state_value_text, status_summary, tile_group_name,
+    check_box_label, meta_summary, qr_button_label, state_description, state_value_text,
+    status_summary, tile_group_name,
 };
 pub use self::info::{
     standard_assurance_warning, Assurance, SignerInfo, SignerTileState, SignerTransport,
@@ -17,10 +19,21 @@ use crate::access::{
 };
 use crate::event::{Event, Handled};
 use crate::flex_axis::event_point;
-use crate::geometry::{non_neg, Rect, Size};
+use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::widget::{EventCx, LayoutCx, Widget};
 use crate::widgets::Button;
+
+#[derive(Default)]
+pub(super) struct TileGeom {
+    pub(super) size: Size,
+    pub(super) check_rect: Rect,
+    pub(super) title_rect: Rect,
+    pub(super) meta_rect: Rect,
+    pub(super) assurance_rect: Rect,
+    pub(super) status_rect: Rect,
+    pub(super) action_rect: Rect,
+}
 
 /// `SignerTile` renders a `Role::Group` signer card containing a `Role::CheckBox`, sanitized
 /// metadata and status text, and an optional `Show QR` [`Button`].
@@ -30,33 +43,27 @@ pub struct SignerTile {
     disabled: bool,
     checkbox: SignerCheckBox,
     action_btn: Option<Button>,
-    size: Size,
-    check_rect: Rect,
-    meta_rect: Rect,
-    status_rect: Rect,
-    action_rect: Rect,
+    geom: TileGeom,
+    assurance_lines: Vec<String>,
+    status_lines: Vec<String>,
 }
 
 impl SignerTile {
     /// `new` creates a signer tile for `info`, exposing a `Show QR` button only for
     /// [`SignerTileState::ShowQr`].
     pub fn new(info: SignerInfo) -> SignerTile {
-        let group_name = tile_group_name(&info);
-        let check_label = format!("Select {group_name}");
-        let checkbox = SignerCheckBox::new(check_label, info.selected);
+        let checkbox = SignerCheckBox::new(check_box_label(&info), info.selected);
         let action_btn = matches!(info.state, SignerTileState::ShowQr)
-            .then(|| Button::new(format!("Show QR for {group_name}")));
+            .then(|| Button::new(qr_button_label(&info)));
         SignerTile {
             id: NodeId::next(),
             info,
             disabled: false,
             checkbox,
             action_btn,
-            size: Size::ZERO,
-            check_rect: Rect::ZERO,
-            meta_rect: Rect::ZERO,
-            status_rect: Rect::ZERO,
-            action_rect: Rect::ZERO,
+            geom: TileGeom::default(),
+            assurance_lines: Vec::new(),
+            status_lines: Vec::new(),
         }
     }
 
@@ -124,15 +131,16 @@ impl SignerTile {
     }
 
     fn emit_tile_children(&self, b: &mut A11yBuilder) {
-        b.with_origin(self.check_rect.origin(), |b| {
+        b.with_origin(self.geom.check_rect.origin(), |b| {
             let _ = b.build_child(&self.checkbox);
         });
+        let meta_bounds = self.geom.meta_rect.union(self.geom.assurance_rect);
         let mid = b.id_for_key(A11yKey::model("ofw-ui:signer-meta", self.id.raw()));
         let mut meta = A11yNode::new(
             mid,
             Role::Text,
             String::new(),
-            self.meta_rect.translate(b.origin()),
+            meta_bounds.translate(b.origin()),
         );
         meta.value = Some(A11yValue::Text(meta_summary(&self.info)));
         b.add_leaf(meta);
@@ -141,12 +149,12 @@ impl SignerTile {
             sid,
             Role::Text,
             String::new(),
-            self.status_rect.translate(b.origin()),
+            self.geom.status_rect.translate(b.origin()),
         );
         status.value = Some(A11yValue::Text(status_summary(&self.info)));
         b.add_leaf(status);
         if let Some(btn) = &self.action_btn {
-            b.with_origin(self.action_rect.origin(), |b| {
+            b.with_origin(self.geom.action_rect.origin(), |b| {
                 let _ = b.build_child(btn);
             });
         }
@@ -174,16 +182,16 @@ impl Widget for SignerTile {
         let Some(at) = event_point(ev) else {
             return Handled::No;
         };
-        if self.check_rect.contains(at) {
-            let handled = cx.dispatch_child(self.check_rect, &mut self.checkbox, ev);
+        if self.geom.check_rect.contains(at) {
+            let handled = cx.dispatch_child(self.geom.check_rect, &mut self.checkbox, ev);
             self.info.selected = self.checkbox.is_checked();
             if handled.is_handled() {
                 return Handled::Yes;
             }
         }
         if let Some(btn) = &mut self.action_btn {
-            if self.action_rect.contains(at) {
-                return cx.dispatch_child(self.action_rect, btn, ev);
+            if self.geom.action_rect.contains(at) {
+                return cx.dispatch_child(self.geom.action_rect, btn, ev);
             }
         }
         Handled::No
@@ -194,14 +202,15 @@ impl Widget for SignerTile {
             self.id,
             Role::Group,
             tile_group_name(&self.info),
-            builder.bounds(self.size),
+            builder.bounds(self.geom.size),
         );
         group.value = Some(A11yValue::Text(state_value_text(&self.info.state)));
         group.description = Some(state_description(&self.info.state));
         if self.disabled {
             group.states.insert(States::DISABLED);
         }
-        Some(builder.with_node(group, |b| self.emit_tile_children(b)))
+        let clip = Rect::from_origin_size(Point::ZERO, self.geom.size);
+        Some(builder.with_node(group, |b| b.with_clip(clip, |b| self.emit_tile_children(b))))
     }
 
     fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {

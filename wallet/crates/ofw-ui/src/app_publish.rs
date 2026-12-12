@@ -9,7 +9,7 @@ use crate::app_a11y_gate::apply_focus_to_snapshot;
 pub(super) use crate::app_queues::initial_focus_and_snapshot;
 use crate::app_queues::{
     drain_focus_requests, drain_widget_queues, push_redraw, reserve_widget_ids,
-    translate_menu_effects,
+    sync_menu_layer_restore_focus, translate_menu_effects,
 };
 use crate::app_secure::{filter_clipboard_effects, scrub_text_events, SecureView, TaggedEffect};
 use crate::event::{AppEffect, Event, Key};
@@ -57,6 +57,7 @@ impl App {
     ) -> Change {
         let mut focus_request = self.drain_event_queues(out);
         let started_capture = matches!(out.pointer_capture, Some(Some(_)));
+        sync_menu_layer_restore_focus(self.root.as_mut(), prev_focus, &self.build, &self.id_map);
         self.apply_post_event(ev, out);
         if focus_request.is_none() {
             focus_request = drain_focus_requests(self.root.as_mut());
@@ -102,6 +103,7 @@ impl App {
         let before = self.secure_view();
         let prev_focus = self.focus.current();
         reserve_widget_ids(self.root.as_ref(), &mut self.id_map);
+        sync_menu_layer_restore_focus(self.root.as_mut(), prev_focus, &self.build, &self.id_map);
         self.layout_tree();
         let (tagged, a11y_events, focus_request) =
             crate::app_queues::drain_root(self.root.as_mut());

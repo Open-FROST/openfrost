@@ -1,5 +1,7 @@
 //! This module drains widget queues and reservations for [`crate::App`].
 
+use std::any::Any;
+
 use crate::access::{A11yAction, A11yEvent, A11yResult, A11ySnapshot, NodeId, NodeIdMap};
 use crate::app::{DEFAULT_TITLE, INITIAL_REVISION};
 use crate::app_a11y::{build_raw_snapshot, BuildRecord};
@@ -12,6 +14,7 @@ use crate::render::Fonts;
 use crate::theme::Theme;
 use crate::viewport::DEFAULT_SCALE;
 use crate::widget::{LayoutCx, Widget};
+use crate::widgets::MenuLayer;
 
 pub(crate) fn reserve_widget_ids(widget: &dyn Widget, id_map: &mut NodeIdMap) {
     id_map.reserve_existing(widget.id());
@@ -174,4 +177,38 @@ pub(crate) fn initial_focus_and_snapshot(
     let _ = focus.reconcile(&order);
     apply_focus_to_snapshot(&mut snapshot, focus.current());
     (focus, snapshot, build)
+}
+
+pub(crate) fn sync_menu_layer_restore_focus(
+    widget: &mut dyn Widget,
+    prev_focus: Option<NodeId>,
+    build: &BuildRecord,
+    id_map: &NodeIdMap,
+) {
+    let Some(pf) = prev_focus else {
+        return;
+    };
+    let Some(owner) = build.records.owner(pf) else {
+        return;
+    };
+    let Some(rec) = build.records.get(owner) else {
+        return;
+    };
+    let owner_live = id_map.resolve_live(rec.raw);
+    walk_menu_layers(widget, pf, rec.raw, owner_live, id_map);
+}
+
+fn walk_menu_layers(
+    widget: &mut dyn Widget,
+    pf: NodeId,
+    owner_raw: NodeId,
+    owner_live: NodeId,
+    id_map: &NodeIdMap,
+) {
+    if let Some(layer) = (widget as &mut dyn Any).downcast_mut::<MenuLayer>() {
+        layer.capture_opener_stop(pf, owner_raw, owner_live, id_map);
+    }
+    for child in widget.children_mut() {
+        walk_menu_layers(child, pf, owner_raw, owner_live, id_map);
+    }
 }

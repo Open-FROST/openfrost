@@ -121,16 +121,22 @@ impl SideRail {
         self
     }
 
-    /// `set_current` updates the active destination index, clamping to the item count.
+    /// `set_current` updates the active destination index when that item is enabled, falling back
+    /// to the first enabled item when the current destination is disabled.
     pub fn set_current(&mut self, index: usize) {
         if self.items.is_empty() {
             self.current = 0;
             self.active = 0;
             return;
         }
-        self.current = index.min(self.items.len() - 1);
-        if self.items[self.current].enabled {
-            self.active = self.current;
+        let clamped = index.min(self.items.len() - 1);
+        if self.items[clamped].enabled {
+            self.current = clamped;
+            self.active = clamped;
+        } else if !self.items[self.current].enabled {
+            let first = self.items.iter().position(|item| item.enabled).unwrap_or(0);
+            self.current = first;
+            self.active = first;
         }
         self.ensure_active_visible();
     }

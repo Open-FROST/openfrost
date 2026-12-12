@@ -1,7 +1,11 @@
 //! This module defines signer metadata types, state wording and the Decision 31 multi-Standard
 //! assurance warning helper.
 
+use std::collections::BTreeSet;
+
 use ofw_font::display_safe;
+
+use crate::widgets::join_bounded_name;
 
 pub(super) const MAX_TEXT_CHARS: usize = 160;
 const SIGNED_DESCRIPTION: &str = "OpenFROST Wallet received a signature response. Compare every output, the network and the fee with the signer screen.";
@@ -96,14 +100,15 @@ pub struct SignerInfo {
     pub selected: bool,
 }
 
-/// `standard_assurance_warning` returns the Decision 31 warning when two or more selected signers
-/// have [`Assurance::Standard`].
+/// `standard_assurance_warning` returns the Decision 31 warning when two or more distinct selected
+/// signer slots have [`Assurance::Standard`].
 pub fn standard_assurance_warning(signers: &[SignerInfo]) -> Option<String> {
-    let count = signers
+    let slots: BTreeSet<u16> = signers
         .iter()
         .filter(|s| s.selected && s.assurance == Assurance::Standard)
-        .count();
-    (count >= 2).then(|| STANDARD_PAIR_WARNING.to_string())
+        .map(|s| s.slot)
+        .collect();
+    (slots.len() >= 2).then(|| STANDARD_PAIR_WARNING.to_string())
 }
 
 pub(super) fn tile_group_name(info: &SignerInfo) -> String {
@@ -111,11 +116,19 @@ pub(super) fn tile_group_name(info: &SignerInfo) -> String {
     if nick.trim().is_empty() {
         format!("Signer {}", info.slot)
     } else {
-        format!("Signer {}, {nick}", info.slot)
+        join_bounded_name(&format!("Signer {}, ", info.slot), &nick, MAX_TEXT_CHARS)
     }
 }
 
-pub(super) fn meta_summary(info: &SignerInfo) -> String {
+pub(super) fn check_box_label(info: &SignerInfo) -> String {
+    join_bounded_name("Select ", &tile_group_name(info), MAX_TEXT_CHARS)
+}
+
+pub(super) fn qr_button_label(info: &SignerInfo) -> String {
+    join_bounded_name("Show QR for ", &tile_group_name(info), MAX_TEXT_CHARS)
+}
+
+pub(super) fn device_summary(info: &SignerInfo) -> String {
     let mfg = display_safe(&info.manufacturer, MAX_TEXT_CHARS);
     let dev = display_safe(&info.device_id_short, MAX_TEXT_CHARS);
     let mut parts = Vec::new();
@@ -125,8 +138,16 @@ pub(super) fn meta_summary(info: &SignerInfo) -> String {
     if !dev.trim().is_empty() {
         parts.push(dev);
     }
-    parts.push(info.assurance.label().to_string());
     parts.join(", ")
+}
+
+pub(super) fn meta_summary(info: &SignerInfo) -> String {
+    let dev = device_summary(info);
+    if dev.is_empty() {
+        info.assurance.label().to_string()
+    } else {
+        format!("{dev}, {}", info.assurance.label())
+    }
 }
 
 pub(super) fn status_summary(info: &SignerInfo) -> String {
@@ -135,6 +156,23 @@ pub(super) fn status_summary(info: &SignerInfo) -> String {
         info.transport.label(),
         state_value_text(&info.state)
     )
+}
+
+pub(super) fn visible_status_text(info: &SignerInfo) -> String {
+    match &info.state {
+        SignerTileState::Error { .. } => {
+            format!(
+                "{} · Error. {}",
+                info.transport.label(),
+                state_description(&info.state)
+            )
+        }
+        _ => format!(
+            "{} · {}",
+            info.transport.label(),
+            state_value_text(&info.state)
+        ),
+    }
 }
 
 pub(super) fn state_value_text(state: &SignerTileState) -> String {

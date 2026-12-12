@@ -11,6 +11,16 @@ fn signed_office_event() -> WalletSpeech {
     }
 }
 
+fn signed_slot(slot: u16) -> WalletSpeech {
+    WalletSpeech::SignerSigned {
+        slot,
+        nickname: format!("S{slot}"),
+        signed: slot,
+        selected: 18,
+        threshold: 16,
+    }
+}
+
 #[test]
 fn nostr_flood_preserves_signed_and_threshold() {
     let mut q = LiveQueue::new();
@@ -48,4 +58,32 @@ fn blocking_warning_is_assertive_and_sanitized() {
     assert_eq!(alerts.len(), 1);
     assert_eq!(alerts[0].priority, Priority::Assertive);
     assert!(alerts[0].text.contains("Signet\u{25CA}not") && !alerts[0].text.contains('\n'));
+}
+
+#[test]
+fn signed_replaces_waiting_and_blocking_warning_survives_milestone_saturation() {
+    let mut q = LiveQueue::new();
+    q.push(WalletSpeech::BlockingWarning {
+        kind: WarningKind::WrongNetwork,
+        detail: "Signet mismatch".into(),
+    });
+    q.push(WalletSpeech::SignerWaiting {
+        slot: 1,
+        nickname: "Desk".into(),
+    });
+    for slot in 1..=18_u16 {
+        q.push(signed_slot(slot));
+    }
+    q.push(WalletSpeech::ThresholdReached { threshold: 16 });
+    let out = q.drain_announcements();
+    assert!(!out
+        .iter()
+        .any(|a| a.text.contains("waiting for a response")));
+    assert!(out
+        .iter()
+        .any(|a| a.priority == Priority::Assertive && a.text.contains("Signet mismatch")));
+    assert!(out.iter().any(|a| a.text.contains("16-signer threshold")));
+    assert!(out.iter().any(|a| a
+        .text
+        .contains("returned signature responses (18 of 18 selected)")));
 }

@@ -6,10 +6,12 @@ use std::any::Any;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use chrome_support::{id, key, node_by_role, sample_menu_spec, CmdReceiver};
+use chrome_support::{
+    id, key, menu_item, node_by_name, node_by_role, sample_menu_spec, CmdReceiver,
+};
 use ofw_ui::{
     A11yAction, A11yResult, App, Button, Column, Dialog, Handled, Key, Menu, MenuCommandOut,
-    MenuLayer, Mods, NodeId, NodeIdMap, Point, Role, Size, Theme,
+    MenuEntry, MenuLayer, MenuSpec, Mods, NodeId, NodeIdMap, Point, Role, Size, States, Theme,
 };
 
 fn active_name(app: &App) -> String {
@@ -189,4 +191,50 @@ fn menu_deliver_pending_refuses_opener_behind_open_modal_dialog() {
         (Handled::No, Vec::new())
     );
     assert!(received.borrow().is_empty());
+}
+
+#[test]
+fn menu_durable_ids_survive_reorder() {
+    let mut ids = NodeIdMap::new();
+    let mid = id(&mut ids, "ord");
+    let spec1 = MenuSpec {
+        items: vec![menu_item(10, "A", true), menu_item(20, "B", true)],
+    };
+    let mut app = App::with_id_map(
+        Box::new(Menu::new("M", spec1).with_id(mid)),
+        Theme::light(),
+        ids,
+    );
+    app.resize(Size::new(300.0, 200.0), 1.0);
+    let b0 = node_by_name(&app, "B");
+    let _ = app.update_root(|r, _| {
+        let m = (r as &mut dyn Any).downcast_mut::<Menu>().unwrap();
+        m.set_spec(MenuSpec {
+            items: vec![menu_item(20, "B", true), menu_item(10, "A", true)],
+        });
+    });
+    assert_eq!(b0, node_by_name(&app, "B"));
+}
+
+#[test]
+fn menu_depth_limit_disables_eighth_submenu() {
+    let mut nested = MenuSpec {
+        items: vec![menu_item(99, "Leaf", true)],
+    };
+    for d in (0..8).rev() {
+        let sub = MenuEntry::Submenu {
+            title: format!("L{d}"),
+            spec: nested,
+        };
+        nested = MenuSpec { items: vec![sub] };
+    }
+    let mut deep = App::new(Box::new(Menu::new("Deep", nested)), Theme::light());
+    deep.resize(Size::new(600.0, 200.0), 1.0);
+    let l0 = node_by_name(&deep, "L0");
+    assert!(deep
+        .a11y_snapshot()
+        .node(l0)
+        .unwrap()
+        .states
+        .contains(States::DISABLED));
 }

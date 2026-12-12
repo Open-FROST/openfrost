@@ -2,7 +2,7 @@
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
-use super::paint::paint_checkbox_box;
+use super::paint_icons::paint_checkbox_box;
 use crate::access::{
     A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, NodeId, Role, States,
 };
@@ -211,6 +211,7 @@ impl Widget for SignerCheckBox {
         if !self.disabled {
             node.states.insert(States::FOCUSABLE);
             node.actions.toggle = true;
+            node.actions.press = true;
             node.actions.focus = true;
         }
         Some(builder.add_leaf(node))
@@ -225,7 +226,7 @@ impl Widget for SignerCheckBox {
         }
         match action {
             A11yAction::Focus => A11yResult::Handled,
-            A11yAction::Toggle => {
+            A11yAction::Toggle | A11yAction::Press => {
                 self.toggle_from_a11y();
                 A11yResult::Handled
             }
