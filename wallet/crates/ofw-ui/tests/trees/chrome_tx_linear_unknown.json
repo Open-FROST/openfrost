@@ -1,11 +1,11 @@
 {
   "revision": 3,
-  "root": 14,
+  "root": 15,
   "focus": null,
   "active_descendant": null,
   "nodes": [
     {
-      "id": 14,
+      "id": 15,
       "parent": null,
       "children": [1],
       "role": "Window",
@@ -23,13 +23,13 @@
     },
     {
       "id": 1,
-      "parent": 14,
+      "parent": 15,
       "children": [2, 4, 7, 9],
       "role": "Group",
       "name": "Transaction diagram",
-      "states": [],
+      "states": ["focusable"],
       "actions": {
-        "standard": []
+        "standard": ["focus"]
       },
       "relations": {
         "details": [9]
@@ -38,7 +38,7 @@
         "x": 8,
         "y": 8,
         "w": 444,
-        "h": 556
+        "h": 529
       }
     },
     {
@@ -58,13 +58,13 @@
         "x": 20,
         "y": 20,
         "w": 420,
-        "h": 204
+        "h": 177
       },
       "clip": {
         "x": 8,
         "y": 8,
         "w": 444,
-        "h": 556
+        "h": 529
       }
     },
     {
@@ -86,13 +86,13 @@
         "x": 20,
         "y": 20,
         "w": 420,
-        "h": 204
+        "h": 177
       },
       "clip": {
         "x": 8,
         "y": 8,
         "w": 444,
-        "h": 556
+        "h": 529
       }
     },
     {
@@ -110,7 +110,7 @@
       },
       "bounds": {
         "x": 20,
-        "y": 234,
+        "y": 207,
         "w": 420,
         "h": 104
       },
@@ -118,7 +118,7 @@
         "x": 8,
         "y": 8,
         "w": 444,
-        "h": 556
+        "h": 529
       }
     },
     {
@@ -139,7 +139,7 @@
       },
       "bounds": {
         "x": 20,
-        "y": 234,
+        "y": 207,
         "w": 420,
         "h": 104
       },
@@ -147,7 +147,7 @@
         "x": 8,
         "y": 8,
         "w": 444,
-        "h": 556
+        "h": 529
       }
     },
     {
@@ -166,7 +166,7 @@
       },
       "bounds": {
         "x": 20,
-        "y": 234,
+        "y": 207,
         "w": 420,
         "h": 104
       },
@@ -174,7 +174,7 @@
         "x": 8,
         "y": 8,
         "w": 444,
-        "h": 556
+        "h": 529
       }
     },
     {
@@ -189,7 +189,7 @@
       },
       "bounds": {
         "x": 20,
-        "y": 348,
+        "y": 321,
         "w": 420,
         "h": 204
       },
@@ -197,7 +197,7 @@
         "x": 8,
         "y": 8,
         "w": 444,
-        "h": 556
+        "h": 529
       }
     },
     {
@@ -217,7 +217,7 @@
       },
       "bounds": {
         "x": 20,
-        "y": 348,
+        "y": 321,
         "w": 420,
         "h": 204
       },
@@ -225,13 +225,13 @@
         "x": 8,
         "y": 8,
         "w": 444,
-        "h": 556
+        "h": 529
       }
     },
     {
       "id": 9,
       "parent": 1,
-      "children": [10, 11, 12, 13],
+      "children": [10, 11, 12, 13, 14],
       "role": "Group",
       "name": "Linear details",
       "states": [],
@@ -242,13 +242,13 @@
         "x": 8,
         "y": 8,
         "w": 444,
-        "h": 556
+        "h": 529
       },
       "clip": {
         "x": 8,
         "y": 8,
         "w": 444,
-        "h": 556
+        "h": 529
       }
     },
     {
@@ -256,8 +256,37 @@
       "parent": 9,
       "children": [],
       "role": "Text",
+      "name": "Transaction fee",
+      "description": "Fee unknown.",
+      "value": {
+        "kind": "int",
+        "value": null,
+        "text": "Unknown"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 20,
+        "y": 207,
+        "w": 420,
+        "h": 104
+      },
+      "clip": {
+        "x": 8,
+        "y": 8,
+        "w": 444,
+        "h": 529
+      }
+    },
+    {
+      "id": 11,
+      "parent": 9,
+      "children": [],
+      "role": "Text",
       "name": "Input 1",
-      "description": "abcd0000:0. tb1pinput0. sequence 4294967293. sighash DEFAULT. Wallet label: Treasury",
+      "description": "abcd0000:0. tb1pinput0. sequence 4294967293. sighash DEFAULT. Wallet label, Treasury",
       "value": {
         "kind": "int",
         "value": 100000,
@@ -268,20 +297,20 @@
         "standard": []
       },
       "bounds": {
-        "x": 8,
-        "y": 8,
-        "w": 444,
-        "h": 556
+        "x": 20,
+        "y": 20,
+        "w": 420,
+        "h": 98
       },
       "clip": {
         "x": 8,
         "y": 8,
         "w": 444,
-        "h": 556
+        "h": 529
       }
     },
     {
-      "id": 11,
+      "id": 12,
       "parent": 9,
       "children": [],
       "role": "Text",
@@ -297,25 +326,25 @@
         "standard": []
       },
       "bounds": {
-        "x": 8,
-        "y": 8,
-        "w": 444,
-        "h": 556
+        "x": 20,
+        "y": 126,
+        "w": 420,
+        "h": 71
       },
       "clip": {
         "x": 8,
         "y": 8,
         "w": 444,
-        "h": 556
+        "h": 529
       }
     },
     {
-      "id": 12,
+      "id": 13,
       "parent": 9,
       "children": [],
       "role": "Text",
       "name": "Output 1",
-      "description": "tb1precipient. 512000. Wallet label: Supplier",
+      "description": "tb1precipient. 512000. Wallet label, Supplier",
       "value": {
         "kind": "int",
         "value": 120000,
@@ -326,20 +355,20 @@
         "standard": []
       },
       "bounds": {
-        "x": 8,
-        "y": 8,
-        "w": 444,
-        "h": 556
+        "x": 20,
+        "y": 321,
+        "w": 420,
+        "h": 98
       },
       "clip": {
         "x": 8,
         "y": 8,
         "w": 444,
-        "h": 556
+        "h": 529
       }
     },
     {
-      "id": 13,
+      "id": 14,
       "parent": 9,
       "children": [],
       "role": "Text",
@@ -355,23 +384,23 @@
         "standard": []
       },
       "bounds": {
-        "x": 8,
-        "y": 8,
-        "w": 444,
-        "h": 556
+        "x": 20,
+        "y": 427,
+        "w": 420,
+        "h": 98
       },
       "clip": {
         "x": 8,
         "y": 8,
         "w": 444,
-        "h": 556
+        "h": 529
       }
     }
   ],
   "events": [
     {
       "kind": "name_changed",
-      "id": 14
+      "id": 15
     }
   ]
 }

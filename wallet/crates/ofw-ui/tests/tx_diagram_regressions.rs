@@ -109,6 +109,13 @@ fn detail_budget_preserves_outputs_and_warnings_and_paginates_omitted_inputs() {
         .any(|n| n.name == "Input 127"));
 }
 
+fn scroll_of(app: &App) -> f32 {
+    (app.root() as &dyn Any)
+        .downcast_ref::<TxDiagram>()
+        .unwrap()
+        .scroll_offset()
+}
+
 #[test]
 fn large_diagram_scrolls_outputs_into_view_via_a11y_wheel_and_keys() {
     let mut ids = NodeIdMap::new();
@@ -118,23 +125,24 @@ fn large_diagram_scrolls_outputs_into_view_via_a11y_wheel_and_keys() {
     app.resize(Size::new(760.0, 260.0), 1.0);
     let out_id = find_id(&app, "Outputs");
     assert!(app.a11y_snapshot().node(out_id).unwrap().bounds.bottom() > 260.0);
-    let res = app.perform_a11y(out_id, A11yAction::ScrollTo, None).0;
-    assert_eq!(res, A11yResult::Handled);
+    assert_eq!(
+        app.perform_a11y(out_id, A11yAction::ScrollTo, None).0,
+        A11yResult::Handled
+    );
     assert!(app.a11y_snapshot().node(out_id).unwrap().bounds.bottom() <= 260.0);
     let _ = app.set_focus(Some(did));
-    let home = Event::Key {
+    app.handle(Event::Key {
         key: Key::Home,
         mods: Mods::NONE,
         down: true,
-    };
-    app.handle(home);
+    });
     assert!(app.a11y_snapshot().node(out_id).unwrap().bounds.bottom() > 260.0);
-    let wheel = Event::Scroll {
+    app.handle(Event::Scroll {
         at: Point::new(40.0, 40.0),
         dx: 0.0,
         dy: 400.0,
-    };
-    app.handle(wheel);
+    });
+    assert!(scroll_of(&app) > 0.0);
     let _ = app.render();
 }
 

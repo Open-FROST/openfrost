@@ -1,11 +1,11 @@
 {
   "revision": 3,
-  "root": 14,
+  "root": 15,
   "focus": null,
   "active_descendant": null,
   "nodes": [
     {
-      "id": 14,
+      "id": 15,
       "parent": null,
       "children": [1],
       "role": "Window",
@@ -23,13 +23,13 @@
     },
     {
       "id": 1,
-      "parent": 14,
+      "parent": 15,
       "children": [2, 4, 7, 9],
       "role": "Group",
       "name": "Transaction diagram",
-      "states": [],
+      "states": ["focusable"],
       "actions": {
-        "standard": []
+        "standard": ["focus"]
       },
       "relations": {
         "details": [9]
@@ -56,9 +56,9 @@
       },
       "bounds": {
         "x": 22,
-        "y": 22,
+        "y": 29,
         "w": 194,
-        "h": 120
+        "h": 106
       },
       "clip": {
         "x": 10,
@@ -84,9 +84,9 @@
       },
       "bounds": {
         "x": 22,
-        "y": 22,
+        "y": 29,
         "w": 194,
-        "h": 120
+        "h": 106
       },
       "clip": {
         "x": 10,
@@ -231,7 +231,7 @@
     {
       "id": 9,
       "parent": 1,
-      "children": [10, 11, 12, 13],
+      "children": [10, 11, 12, 13, 14],
       "role": "Group",
       "name": "Linear details",
       "states": [],
@@ -256,22 +256,22 @@
       "parent": 9,
       "children": [],
       "role": "Text",
-      "name": "Input 1",
-      "description": "abcd0000:0. tb1pinput0. sequence 4294967293. sighash DEFAULT. Wallet label: Treasury",
+      "name": "Transaction fee",
+      "description": "10.0 sat/vB",
       "value": {
         "kind": "int",
-        "value": 100000,
-        "text": "0.00100000 BTC (100,000 sats)"
+        "value": 1400,
+        "text": "0.00001400 BTC (1,400 sats)"
       },
       "states": [],
       "actions": {
         "standard": []
       },
       "bounds": {
-        "x": 10,
-        "y": 10,
-        "w": 740,
-        "h": 144
+        "x": 250,
+        "y": 44.5,
+        "w": 259,
+        "h": 75
       },
       "clip": {
         "x": 10,
@@ -282,6 +282,35 @@
     },
     {
       "id": 11,
+      "parent": 9,
+      "children": [],
+      "role": "Text",
+      "name": "Input 1",
+      "description": "abcd0000:0. tb1pinput0. sequence 4294967293. sighash DEFAULT. Wallet label, Treasury",
+      "value": {
+        "kind": "int",
+        "value": 100000,
+        "text": "0.00100000 BTC (100,000 sats)"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 22,
+        "y": 29,
+        "w": 194,
+        "h": 56
+      },
+      "clip": {
+        "x": 10,
+        "y": 10,
+        "w": 740,
+        "h": 144
+      }
+    },
+    {
+      "id": 12,
       "parent": 9,
       "children": [],
       "role": "Text",
@@ -297,39 +326,10 @@
         "standard": []
       },
       "bounds": {
-        "x": 10,
-        "y": 10,
-        "w": 740,
-        "h": 144
-      },
-      "clip": {
-        "x": 10,
-        "y": 10,
-        "w": 740,
-        "h": 144
-      }
-    },
-    {
-      "id": 12,
-      "parent": 9,
-      "children": [],
-      "role": "Text",
-      "name": "Output 1",
-      "description": "tb1precipient. 512000. Wallet label: Supplier",
-      "value": {
-        "kind": "int",
-        "value": 120000,
-        "text": "0.00120000 BTC (120,000 sats)"
-      },
-      "states": [],
-      "actions": {
-        "standard": []
-      },
-      "bounds": {
-        "x": 10,
-        "y": 10,
-        "w": 740,
-        "h": 144
+        "x": 22,
+        "y": 93,
+        "w": 194,
+        "h": 42
       },
       "clip": {
         "x": 10,
@@ -340,6 +340,35 @@
     },
     {
       "id": 13,
+      "parent": 9,
+      "children": [],
+      "role": "Text",
+      "name": "Output 1",
+      "description": "tb1precipient. 512000. Wallet label, Supplier",
+      "value": {
+        "kind": "int",
+        "value": 120000,
+        "text": "0.00120000 BTC (120,000 sats)"
+      },
+      "states": [],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 543,
+        "y": 22,
+        "w": 194,
+        "h": 56
+      },
+      "clip": {
+        "x": 10,
+        "y": 10,
+        "w": 740,
+        "h": 144
+      }
+    },
+    {
+      "id": 14,
       "parent": 9,
       "children": [],
       "role": "Text",
@@ -355,10 +384,10 @@
         "standard": []
       },
       "bounds": {
-        "x": 10,
-        "y": 10,
-        "w": 740,
-        "h": 144
+        "x": 543,
+        "y": 86,
+        "w": 194,
+        "h": 56
       },
       "clip": {
         "x": 10,
@@ -371,7 +400,7 @@
   "events": [
     {
       "kind": "name_changed",
-      "id": 14
+      "id": 15
     }
   ]
 }

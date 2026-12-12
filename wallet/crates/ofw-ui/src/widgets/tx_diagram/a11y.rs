@@ -6,10 +6,9 @@ use std::collections::BTreeMap;
 
 use super::a11y_details::emit_details_group;
 use super::layout::DiagramLayout;
-use super::model::{compute_fee, tx_meta_line, TxFee, TxModel};
+use super::model::{fee_a11y_parts, tx_meta_line, TxModel};
 use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role, States};
 use crate::geometry::{Point, Rect};
-use crate::widgets::sats::{format_fee_rate_tenths, sats_a11y_value};
 
 pub(super) type TargetMap = RefCell<BTreeMap<NodeId, DiagramTarget>>;
 
@@ -53,7 +52,7 @@ pub(super) fn build_diagram_a11y(
     targets.borrow_mut().clear();
     let scrollable = layout.max_scroll() > 0.0;
     let mut root = A11yNode::new(widget_id, Role::Group, name, builder.bounds(layout.size));
-    if scrollable {
+    if !layout.size.is_empty() {
         root.states.insert(States::FOCUSABLE);
         root.actions.focus = true;
     }
@@ -78,7 +77,6 @@ fn emit_sections(
     detail_page: usize,
     b: &mut A11yBuilder,
 ) -> GroupIds {
-    let db = ctx.layout.details_group.translate(b.origin());
     GroupIds {
         inputs: emit_count_group(
             ctx,
@@ -95,7 +93,7 @@ fn emit_sections(
             ctx.layout.outputs_group,
             b,
         ),
-        details: emit_details_group(ctx.wid, model, db, detail_page, ctx.targets, b),
+        details: emit_details_group(ctx.wid, model, ctx.layout, detail_page, ctx.targets, b),
     }
 }
 
@@ -181,21 +179,8 @@ fn record_scroll_target(ctx: &EmitCtx<'_>, raw: NodeId, live: NodeId, rect: Rect
 fn emit_fee_leaf(wid: NodeId, model: &TxModel, bounds: Rect, b: &mut A11yBuilder) {
     let fid = b.id_for_key(A11yKey::model("ofw-ui:tx-fee", wid.raw()));
     let mut leaf = A11yNode::new(fid, Role::Text, "Transaction fee", bounds);
-    match compute_fee(&model.inputs, &model.outputs) {
-        TxFee::Known(sats) => {
-            leaf.value = Some(sats_a11y_value(Some(sats)));
-            leaf.description = model
-                .weight_wu
-                .and_then(|w| format_fee_rate_tenths(sats, w));
-        }
-        TxFee::Unknown => {
-            leaf.value = Some(A11yValue::unknown_int());
-            leaf.description = Some("Fee unknown.".to_string());
-        }
-        TxFee::Invalid(reason) => {
-            leaf.value = Some(A11yValue::unknown_int());
-            leaf.description = Some(format!("Fee invalid. {reason}"));
-        }
-    }
+    let (val, desc) = fee_a11y_parts(model);
+    leaf.value = Some(val);
+    leaf.description = desc;
     b.add_leaf(leaf);
 }

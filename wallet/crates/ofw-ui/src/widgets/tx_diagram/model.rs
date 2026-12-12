@@ -3,8 +3,9 @@
 
 use ofw_font::display_safe;
 
+use crate::access::A11yValue;
 use crate::widgets::sats::{
-    checked_sum_sats, format_btc_sats, format_fee_rate_tenths, MAX_BTC_SATS,
+    checked_sum_sats, format_btc_sats, format_fee_rate_tenths, sats_a11y_value, MAX_BTC_SATS,
 };
 
 /// This constant caps visual flow boxes and curves per side to bound rendering work.
@@ -112,6 +113,45 @@ pub fn compute_fee(inputs: &[TxInput], outputs: &[TxOutput]) -> TxFee {
     }
 }
 
+pub(super) fn visual_page_count(model: &TxModel) -> usize {
+    side_page_count(model.inputs.len()).max(side_page_count(model.outputs.len()))
+}
+
+fn side_page_count(total: usize) -> usize {
+    if total <= MAX_VISUAL_FLOW_NODES {
+        1
+    } else {
+        total.div_ceil(MAX_VISUAL_FLOW_NODES - 1)
+    }
+}
+
+pub(super) fn visual_page_slice(total: usize, page: usize) -> (usize, usize, usize) {
+    if total <= MAX_VISUAL_FLOW_NODES {
+        return (0, total, 0);
+    }
+    let per = MAX_VISUAL_FLOW_NODES - 1;
+    let pages = total.div_ceil(per);
+    let start = (page % pages) * per;
+    let shown = total.saturating_sub(start).min(per);
+    (start, shown, total.saturating_sub(shown))
+}
+
+pub(super) fn fee_a11y_parts(model: &TxModel) -> (A11yValue, Option<String>) {
+    match compute_fee(&model.inputs, &model.outputs) {
+        TxFee::Known(sats) => (
+            sats_a11y_value(Some(sats)),
+            model
+                .weight_wu
+                .and_then(|w| format_fee_rate_tenths(sats, w)),
+        ),
+        TxFee::Unknown => (A11yValue::unknown_int(), Some("Fee unknown.".to_string())),
+        TxFee::Invalid(reason) => (
+            A11yValue::unknown_int(),
+            Some(format!("Fee invalid. {reason}")),
+        ),
+    }
+}
+
 pub(super) fn fee_display_parts(fee: TxFee, weight_wu: Option<u64>) -> (String, Option<String>) {
     match fee {
         TxFee::Known(sats) => {
@@ -147,9 +187,9 @@ pub(super) fn output_box_lines(out: &TxOutput) -> BoxLines {
     let primary = out
         .address
         .as_deref()
-        .map(|a| display_safe(a, MAX_LABEL_CHARS))
+        .map(|a| display_safe(a, MAX_SCRIPT_CHARS))
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| safe_or(&out.script_hex, "Output script"));
+        .unwrap_or_else(|| safe_script_or(&out.script_hex, "Output script"));
     let lbl = out
         .label
         .as_deref()
@@ -191,6 +231,15 @@ pub(super) fn safe_or(raw: &str, fallback: &str) -> String {
     }
 }
 
+pub(super) fn safe_script_or(raw: &str, fallback: &str) -> String {
+    let safe = display_safe(raw, MAX_SCRIPT_CHARS);
+    if safe.trim().is_empty() {
+        fallback.to_string()
+    } else {
+        safe
+    }
+}
+
 pub(super) fn input_detail_desc(inp: &TxInput) -> String {
     let mut parts = vec![
         safe_or(&inp.outpoint, "Unknown outpoint"),
@@ -211,7 +260,7 @@ pub(super) fn input_detail_desc(inp: &TxInput) -> String {
         .map(|s| display_safe(s, MAX_LABEL_CHARS))
         .filter(|s| !s.trim().is_empty())
     {
-        parts.push(format!("Wallet label: {lbl}"));
+        parts.push(format!("Wallet label, {lbl}"));
     }
     parts.join(". ")
 }
@@ -238,7 +287,7 @@ pub(super) fn output_detail_desc(out: &TxOutput, num: usize) -> String {
         .map(|s| display_safe(s, MAX_LABEL_CHARS))
         .filter(|s| !s.trim().is_empty())
     {
-        parts.push(format!("Wallet label: {lbl}"));
+        parts.push(format!("Wallet label, {lbl}"));
     }
     parts.join(". ")
 }

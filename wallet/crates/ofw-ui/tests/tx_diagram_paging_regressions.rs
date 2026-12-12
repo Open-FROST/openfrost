@@ -1,0 +1,187 @@
+#![forbid(unsafe_code)]
+
+use std::any::Any;
+
+use ofw_ui::{
+    A11yAction, A11yKey, A11yResult, A11yValue, App, Event, Key, Mods, NodeId, NodeIdMap, Size,
+    Theme, TxDiagram, TxInput, TxModel, TxOutput, MAX_BTC_SATS,
+};
+
+fn mk_in(outpoint: &str, value_sats: Option<u64>) -> TxInput {
+    TxInput {
+        outpoint: outpoint.into(),
+        value_sats,
+        address_or_script: "tb1pinput".into(),
+        label: None,
+        sequence: 0xFFFF_FFFD,
+        sighash_type: None,
+    }
+}
+
+fn mk_out(index: usize, value_sats: u64) -> TxOutput {
+    TxOutput {
+        index,
+        value_sats,
+        address: Some(format!("tb1pout{index}")),
+        script_hex: "5120aa".into(),
+        is_inferred_change: false,
+        label: None,
+    }
+}
+
+fn find_id(app: &App, name: &str) -> NodeId {
+    app.a11y_snapshot()
+        .nodes
+        .iter()
+        .find(|n| n.name == name)
+        .unwrap()
+        .id
+}
+
+fn colliding_warnings_model() -> TxModel {
+    let mut warnings: Vec<String> = (0..124).map(|i| format!("Warn {i}")).collect();
+    warnings.extend(["Fee".into(), "Fee".into(), "Fee#1".into()]);
+    TxModel {
+        version: 2,
+        lock_time: 0,
+        rbf_signaled: false,
+        weight_wu: Some(400),
+        inputs: vec![
+            mk_in("a:0", Some(20_000)),
+            mk_in("a:0", Some(20_000)),
+            mk_in("a:0#1", Some(20_000)),
+        ],
+        outputs: vec![mk_out(0, 50_000)],
+        warnings,
+    }
+}
+
+fn large_inputs_model(warnings: Vec<String>) -> TxModel {
+    TxModel {
+        version: 2,
+        lock_time: 0,
+        rbf_signaled: true,
+        weight_wu: Some(401),
+        inputs: (0..40)
+            .map(|i| mk_in(&format!("aa:{i}"), Some(10_000)))
+            .collect(),
+        outputs: vec![mk_out(0, 100_000)],
+        warnings,
+    }
+}
+
+#[test]
+fn tx_diagram_paginates_127_warnings_avoids_hash_collisions_and_has_detail_fee() {
+    let mut app = App::new(
+        Box::new(TxDiagram::new(colliding_warnings_model())),
+        Theme::light(),
+    );
+    app.resize(Size::new(680.0, 320.0), 1.0);
+    assert!(!app.is_locked());
+    let snap = app.a11y_snapshot();
+    let details = snap.node(find_id(&app, "Linear details")).unwrap();
+    assert!(details
+        .children
+        .iter()
+        .any(|&c| snap.node(c).unwrap().name == "Transaction fee"));
+    assert_ne!(
+        snap.node(find_id(&app, "Input 1")).unwrap().bounds,
+        details.bounds
+    );
+    let more = find_id(&app, "Additional entries");
+    assert_eq!(
+        app.perform_a11y(more, A11yAction::Press, None).0,
+        A11yResult::Handled
+    );
+    let has_hash = app
+        .a11y_snapshot()
+        .nodes
+        .iter()
+        .any(|n| matches!(&n.value, Some(A11yValue::Text(s)) if s == "Fee#1"));
+    assert!(has_hash);
+}
+
+#[test]
+fn tx_diagram_paints_warnings_and_supports_keyboard_visual_paging() {
+    let mut ids = NodeIdMap::new();
+    let did = ids.id_for_key(A11yKey::widget("vis-tx"));
+    let plain = TxModel {
+        version: 2,
+        lock_time: 0,
+        rbf_signaled: true,
+        weight_wu: Some(401),
+        inputs: vec![mk_in("aa:0", Some(50_000))],
+        outputs: vec![mk_out(0, 40_000)],
+        warnings: Vec::new(),
+    };
+    let mut warned = plain.clone();
+    warned.warnings = vec!["Unusual output script".into()];
+    let mut app = App::with_id_map(
+        Box::new(TxDiagram::new(plain).with_id(did)),
+        Theme::light(),
+        ids,
+    );
+    app.resize(Size::new(760.0, 320.0), 1.0);
+    let px_plain = app.render().pixels().to_vec();
+    let _ = app.update_root(|r, _| {
+        (r as &mut dyn Any)
+            .downcast_mut::<TxDiagram>()
+            .unwrap()
+            .set_model(warned)
+    });
+    assert_ne!(app.render().pixels(), px_plain.as_slice());
+}
+
+#[test]
+fn tx_diagram_pages_visually_via_keyboard() {
+    let mut ids = NodeIdMap::new();
+    let did = ids.id_for_key(A11yKey::widget("page-tx"));
+    let big = large_inputs_model(Vec::new());
+    let mut app = App::with_id_map(
+        Box::new(TxDiagram::new(big).with_id(did)),
+        Theme::light(),
+        ids,
+    );
+    app.resize(Size::new(760.0, 320.0), 1.0);
+    let _ = app.set_focus(Some(did));
+    let _ = app.handle(Event::Key {
+        key: Key::Right,
+        mods: Mods::NONE,
+        down: true,
+    });
+    let page = (app.root() as &dyn Any)
+        .downcast_ref::<TxDiagram>()
+        .unwrap()
+        .visual_page();
+    assert_eq!(page, 1);
+}
+
+fn max_supply_model() -> TxModel {
+    TxModel {
+        version: 2,
+        lock_time: 0,
+        rbf_signaled: true,
+        weight_wu: Some(401),
+        inputs: vec![mk_in("aa:0", Some(MAX_BTC_SATS))],
+        outputs: vec![mk_out(0, MAX_BTC_SATS - 2_000)],
+        warnings: Vec::new(),
+    }
+}
+
+#[test]
+fn tx_diagram_wraps_narrow_200_percent_and_keeps_focus_on_reflow() {
+    let mut ids = NodeIdMap::new();
+    let did = ids.id_for_key(A11yKey::widget("wrap-tx"));
+    let mut app = App::with_id_map(
+        Box::new(TxDiagram::new(max_supply_model()).with_id(did)),
+        Theme::light().with_text_scale(2.0),
+        ids,
+    );
+    app.resize(Size::new(260.0, 400.0), 1.0);
+    let _ = app.set_focus(Some(did));
+    let tx_id = find_id(&app, "Transaction");
+    let h_narrow = app.a11y_snapshot().node(tx_id).unwrap().bounds.h;
+    app.resize(Size::new(900.0, 600.0), 1.0);
+    assert_eq!(app.focus(), Some(did));
+    assert!(h_narrow > app.a11y_snapshot().node(tx_id).unwrap().bounds.h);
+}

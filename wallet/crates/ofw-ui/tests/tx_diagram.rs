@@ -118,7 +118,7 @@ fn tx_diagram_exposes_exact_fee_inferred_change_and_sanitized_labels() {
         .description
         .as_deref()
         .unwrap_or("")
-        .contains("Wallet label: Vault\u{25CA}Coin"));
+        .contains("Wallet label, Vault\u{25CA}Coin"));
 }
 
 #[test]

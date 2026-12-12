@@ -4,6 +4,7 @@
 mod a11y;
 mod a11y_details;
 mod layout;
+mod measure;
 mod model;
 mod paint;
 mod paint_text;
@@ -21,7 +22,7 @@ pub use self::model::{
 };
 use self::paint::paint_diagram;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
-use crate::event::{Event, Handled, Key, Mods};
+use crate::event::{Event, Handled, Key, Mods, MouseButton};
 use crate::geometry::{Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::widget::{EventCx, LayoutCx, Widget};
@@ -30,9 +31,8 @@ const DEFAULT_NAME: &str = "Transaction diagram";
 const MAX_NAME_CHARS: usize = 160;
 const KEY_SCROLL_STEP: f32 = 36.0;
 
-/// `TxDiagram` renders a three-column transaction flow diagram that automatically reflows into a
-/// scrollable vertical linear stack when narrow, scaled to 200 percent text size or when exact
-/// amounts would truncate.
+/// `TxDiagram` renders a three-column transaction flow diagram. It switches to a scrollable linear
+/// stack when narrow, enlarged or when exact amounts do not fit.
 pub struct TxDiagram {
     id: NodeId,
     name: String,
@@ -40,6 +40,7 @@ pub struct TxDiagram {
     force_linear: bool,
     layout: DiagramLayout,
     scroll_y: f32,
+    visual_page: usize,
     detail_page: usize,
     a11y_targets: TargetMap,
 }
@@ -54,6 +55,7 @@ impl TxDiagram {
             force_linear: false,
             layout: DiagramLayout::default(),
             scroll_y: 0.0,
+            visual_page: 0,
             detail_page: 0,
             a11y_targets: RefCell::new(BTreeMap::new()),
         }
@@ -94,7 +96,13 @@ impl TxDiagram {
     pub fn set_model(&mut self, model: TxModel) {
         self.model = model;
         self.scroll_y = 0.0;
+        self.visual_page = 0;
         self.detail_page = 0;
+    }
+
+    /// `visual_page` returns the zero-based visual box page index for large transactions.
+    pub const fn visual_page(&self) -> usize {
+        self.visual_page
     }
 
     /// `fee` computes the exact integer [`TxFee`] for the current transaction model.
@@ -113,15 +121,38 @@ impl TxDiagram {
 
     fn scroll_section_into_view(&mut self, top: f32, bottom: f32) {
         let h = self.layout.size.h;
-        if top < self.scroll_y {
+        if bottom - top > h {
+            if top > self.scroll_y || bottom < self.scroll_y + h {
+                let _ = self.apply_scroll(top);
+            }
+        } else if top < self.scroll_y {
             let _ = self.apply_scroll(top);
         } else if bottom > self.scroll_y + h {
             let _ = self.apply_scroll(bottom - h);
         }
     }
 
+    fn step_visual_page(&mut self, delta: isize, cx: &mut EventCx) -> Handled {
+        let pages = self.layout.visual_pages;
+        if pages <= 1 {
+            return Handled::No;
+        }
+        self.visual_page = (self.visual_page as isize + delta).rem_euclid(pages as isize) as usize;
+        self.scroll_y = 0.0;
+        cx.request_layout(self);
+        Handled::Yes
+    }
+
     fn handle_key(&mut self, cx: &mut EventCx, key: Key, mods: Mods) -> Handled {
-        if !cx.is_focused(self, self.id) || mods.any() || self.layout.max_scroll() <= 0.0 {
+        if !cx.is_focused(self, self.id) || mods.any() {
+            return Handled::No;
+        }
+        match key {
+            Key::Right | Key::Enter | Key::Space => return self.step_visual_page(1, cx),
+            Key::Left => return self.step_visual_page(-1, cx),
+            _ => {}
+        }
+        if self.layout.max_scroll() <= 0.0 {
             return Handled::No;
         }
         let page = (self.layout.size.h - 24.0).max(KEY_SCROLL_STEP);
@@ -139,6 +170,16 @@ impl TxDiagram {
         }
         Handled::Yes
     }
+
+    fn handle_mouse_down(&mut self, cx: &mut EventCx, at: Point) -> Handled {
+        let hit_pager = self.layout.in_pager_rect.is_some_and(|r| r.contains(at))
+            || self.layout.out_pager_rect.is_some_and(|r| r.contains(at));
+        if hit_pager && self.layout.visual_pages > 1 {
+            cx.request_focus(self, Some(self.id));
+            return self.step_visual_page(1, cx);
+        }
+        Handled::No
+    }
 }
 
 impl Widget for TxDiagram {
@@ -147,13 +188,21 @@ impl Widget for TxDiagram {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        self.layout = compute_layout(&self.model, cx, max, self.force_linear, self.scroll_y);
+        self.layout = compute_layout(
+            &self.model,
+            cx,
+            max,
+            self.force_linear,
+            self.scroll_y,
+            self.visual_page,
+        );
         self.scroll_y = self.layout.scroll_y;
+        self.visual_page = self.layout.visual_page;
         self.layout.size
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        paint_diagram(cx, &self.model, &self.layout);
+        paint_diagram(cx, self.id, &self.model, &self.layout);
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
@@ -161,6 +210,11 @@ impl Widget for TxDiagram {
             return Handled::No;
         }
         match *ev {
+            Event::MouseDown {
+                at,
+                button: MouseButton::Left,
+                ..
+            } => self.handle_mouse_down(cx, at),
             Event::Scroll { at, dy, .. } if dy.is_finite() => {
                 let bounds = Rect::from_origin_size(Point::ZERO, self.layout.size);
                 if bounds.contains(at) && self.apply_scroll(self.scroll_y + dy) {
@@ -179,7 +233,7 @@ impl Widget for TxDiagram {
     }
 
     fn focusable(&self) -> bool {
-        self.layout.max_scroll() > 0.0
+        !self.layout.size.is_empty()
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
