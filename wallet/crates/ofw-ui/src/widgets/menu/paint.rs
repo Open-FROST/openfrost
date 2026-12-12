@@ -6,7 +6,10 @@ use super::Menu;
 use crate::event::{MenuEntry, MenuSpec};
 use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
-use crate::theme::{FocusRingStyle, TextStyle, CORNER_RADIUS, MIN_TARGET_SIZE};
+use crate::theme::{
+    FocusRingStyle, TextStyle, CORNER_RADIUS, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH,
+    MIN_TARGET_SIZE,
+};
 use crate::widget::LayoutCx;
 
 const PANEL_PAD_Y: f32 = 4.0;
@@ -30,10 +33,11 @@ impl Menu {
             .ceil()
             .max(MIN_TARGET_SIZE);
         self.panels.clear();
-        if self.hidden || max_w <= 0.0 || max_h <= 0.0 {
+        if self.hidden.get() || max_w <= 0.0 || max_h <= 0.0 {
             self.size = Size::ZERO;
             return self.size;
         }
+        self.sync_layout_reflow(Size::new(max_w, max_h));
         let open_depth = self.active_path.len().max(1);
         self.scroll_ys.resize(open_depth, 0.0);
         for depth in 0..open_depth {
@@ -45,12 +49,19 @@ impl Menu {
             self.panels.push(panel);
         }
         self.scroll_to_active = false;
-        let union = self
-            .panels
-            .iter()
-            .fold(Rect::ZERO, |acc, p| acc.union(p.rect));
-        self.size = Size::new(union.right().min(max_w), union.bottom().min(max_h));
+        let u = self.panels.iter().fold(Rect::ZERO, |a, p| a.union(p.rect));
+        self.size = Size::new(u.right().min(max_w), u.bottom().min(max_h));
         self.size
+    }
+
+    fn sync_layout_reflow(&mut self, next_max: Size) {
+        if self.last_layout_max != next_max
+            || self.last_item_h.to_bits() != self.item_height.to_bits()
+        {
+            self.scroll_to_active = true;
+            self.last_layout_max = next_max;
+            self.last_item_h = self.item_height;
+        }
     }
 
     fn place_panel(
@@ -118,8 +129,9 @@ impl Menu {
     fn measure_panel(&self, cx: &LayoutCx, spec: &MenuSpec, max: Size) -> (f32, f32) {
         let mut widest = MIN_PANEL_W * cx.theme().text_scale;
         let mut h = PANEL_PAD_Y * 2.0;
+        let modal = self.modal_popup.get();
         for entry in &spec.items {
-            if let Some(w) = measure_entry_width(cx, entry) {
+            if let Some(w) = measure_entry_width(cx, entry, modal) {
                 widest = widest.max(w);
                 h += self.item_height;
             } else {
@@ -148,15 +160,38 @@ impl Menu {
         cx.stroke_rect(panel.rect, 1.0, theme.ink);
         cx.push_clip(panel.rect);
         let active_here = self.active_path.get(depth).copied();
-        let focus_depth = self.active_path.len().checked_sub(1);
+        let modal = self.modal_popup.get();
         for (idx, (entry, &rect)) in spec.items.iter().zip(&panel.row_rects).enumerate() {
-            let is_active = active_here == Some(idx);
-            paint_entry(cx, entry, rect, depth, is_active);
-            if cx.is_focused(self.id) && focus_depth == Some(depth) && is_active {
-                cx.record_focus_rect(rect, FocusRingStyle::Default);
-            }
+            paint_entry(cx, entry, rect, depth, active_here == Some(idx), modal);
         }
         cx.pop_clip();
+        self.record_panel_focus(cx, panel, depth, active_here);
+    }
+
+    fn record_panel_focus(
+        &self,
+        cx: &mut PaintCx,
+        panel: &PanelLayout,
+        depth: usize,
+        active_here: Option<usize>,
+    ) {
+        if !cx.is_focused(self.id) {
+            return;
+        }
+        let safe = panel.rect.inset(FOCUS_SEPARATION_WIDTH + FOCUS_RING_WIDTH);
+        let safe = if safe.is_empty() { panel.rect } else { safe };
+        match self.active_path.len().checked_sub(1) {
+            Some(fd) if fd == depth => {
+                if let Some(&rect) = active_here.and_then(|i| panel.row_rects.get(i)) {
+                    let ring = rect
+                        .intersect(safe)
+                        .unwrap_or_else(|| edge_focus_rect(rect, safe));
+                    cx.record_focus_rect(ring, FocusRingStyle::Default);
+                }
+            }
+            None if depth == 0 => cx.record_focus_rect(safe, FocusRingStyle::Default),
+            _ => {}
+        }
     }
 
     pub(super) fn hit_panel_depth(&self, at: Point) -> Option<usize> {
@@ -211,6 +246,15 @@ fn entry_height(entry: &MenuEntry, item_h: f32) -> f32 {
     } else {
         item_h
     }
+}
+
+fn edge_focus_rect(rect: Rect, safe: Rect) -> Rect {
+    let y = if rect.bottom() <= safe.y {
+        safe.y
+    } else {
+        (safe.bottom() - 4.0).max(safe.y)
+    };
+    Rect::new(safe.x, y, safe.w, 4.0_f32.min(safe.h))
 }
 
 fn finite_or_zero(v: f32) -> f32 {

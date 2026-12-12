@@ -26,6 +26,7 @@ pub(super) fn paint_entry(
     rect: Rect,
     depth: usize,
     active: bool,
+    modal_popup: bool,
 ) {
     let theme = *cx.theme();
     if matches!(entry, MenuEntry::Separator) {
@@ -45,7 +46,7 @@ pub(super) fn paint_entry(
         }
     }
     paint_entry_marks(cx, entry, rect);
-    paint_entry_title(cx, entry, rect, active && enabled);
+    paint_entry_title(cx, entry, rect, active && enabled, modal_popup);
 }
 
 fn paint_entry_marks(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect) {
@@ -72,7 +73,13 @@ fn paint_entry_marks(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect) {
     }
 }
 
-fn paint_entry_title(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, strong: bool) {
+fn paint_entry_title(
+    cx: &mut PaintCx,
+    entry: &MenuEntry,
+    rect: Rect,
+    strong: bool,
+    modal_popup: bool,
+) {
     let Some(title) = entry_title(entry) else {
         return;
     };
@@ -82,7 +89,7 @@ fn paint_entry_title(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, strong: bo
     } else {
         TextStyle::Body
     };
-    let right_limit = paint_shortcut(cx, entry, rect, theme.ink);
+    let right_limit = paint_shortcut(cx, entry, rect, theme.ink, modal_popup);
     let tx = rect.x + ROW_PAD_X + MARK_W;
     let max_w = (right_limit - tx).max(0.0);
     let safe = display_safe(title, MAX_TITLE_CHARS);
@@ -97,9 +104,15 @@ fn paint_entry_title(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, strong: bo
     );
 }
 
-fn paint_shortcut(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, color: Color) -> f32 {
+fn paint_shortcut(
+    cx: &mut PaintCx,
+    entry: &MenuEntry,
+    rect: Rect,
+    color: Color,
+    modal_popup: bool,
+) -> f32 {
     let base_right = rect.right() - ROW_PAD_X - SUB_ICON_W;
-    let Some(hint) = entry_shortcut(entry) else {
+    let Some(hint) = entry_shortcut(entry, modal_popup) else {
         return base_right;
     };
     let style = TextStyle::Small;
@@ -113,7 +126,11 @@ fn paint_shortcut(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, color: Color)
     (sx - SHORTCUT_GAP).min(base_right)
 }
 
-pub(super) fn measure_entry_width(cx: &LayoutCx, entry: &MenuEntry) -> Option<f32> {
+pub(super) fn measure_entry_width(
+    cx: &LayoutCx,
+    entry: &MenuEntry,
+    modal_popup: bool,
+) -> Option<f32> {
     let title = entry_title(entry)?;
     let safe = display_safe(title, MAX_TITLE_CHARS);
     let mut w = non_neg(cx.measure_line(&safe, TextStyle::Strong).w)
@@ -121,7 +138,7 @@ pub(super) fn measure_entry_width(cx: &LayoutCx, entry: &MenuEntry) -> Option<f3
         + MARK_W
         + SUB_ICON_W
         + 12.0;
-    if let Some(hint) = entry_shortcut(entry) {
+    if let Some(hint) = entry_shortcut(entry, modal_popup) {
         w += non_neg(cx.measure_line(&hint, TextStyle::Small).w) + SHORTCUT_GAP;
     }
     Some(w)
@@ -137,14 +154,21 @@ pub(super) fn entry_title(entry: &MenuEntry) -> Option<&str> {
     }
 }
 
-pub(super) fn entry_shortcut(entry: &MenuEntry) -> Option<String> {
+pub(super) fn shortcut_is_reachable(key: Key, mods: Mods, modal_popup: bool) -> bool {
+    if key == Key::Escape {
+        return false;
+    }
+    !(modal_popup && key == Key::Tab && !mods.ctrl && !mods.alt && !mods.cmd)
+}
+
+pub(super) fn entry_shortcut(entry: &MenuEntry, modal_popup: bool) -> Option<String> {
     let (key, mods) = match *entry {
         MenuEntry::Item { key, .. }
         | MenuEntry::CheckItem { key, .. }
         | MenuEntry::RadioItem { key, .. } => key?,
         MenuEntry::Separator | MenuEntry::Submenu { .. } => return None,
     };
-    Some(format_shortcut(key, mods))
+    shortcut_is_reachable(key, mods, modal_popup).then(|| format_shortcut(key, mods))
 }
 
 pub(super) fn format_shortcut(key: Key, mods: Mods) -> String {

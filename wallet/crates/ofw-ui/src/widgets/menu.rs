@@ -9,7 +9,7 @@ mod nav;
 mod paint;
 mod paint_entry;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
 use ofw_font::display_safe;
@@ -47,9 +47,11 @@ pub struct Menu {
     active_path: Vec<usize>,
     opener: Option<NodeId>,
     anchor: Point,
-    hidden: bool,
-    modal_popup: bool,
+    hidden: Cell<bool>,
+    modal_popup: Cell<bool>,
     size: Size,
+    last_layout_max: Size,
+    last_item_h: f32,
     item_height: f32,
     panels: Vec<PanelLayout>,
     scroll_ys: Vec<f32>,
@@ -75,9 +77,11 @@ impl Menu {
             active_path,
             opener: None,
             anchor: Point::ZERO,
-            hidden: false,
-            modal_popup: false,
+            hidden: Cell::new(false),
+            modal_popup: Cell::new(false),
             size: Size::ZERO,
+            last_layout_max: Size::ZERO,
+            last_item_h: 0.0,
             item_height: MIN_TARGET_SIZE,
             panels: Vec::new(),
             scroll_ys: Vec::new(),
@@ -134,7 +138,7 @@ impl Menu {
         anchor: Point,
         opener: Option<NodeId>,
     ) {
-        self.modal_popup = true;
+        self.modal_popup.set(true);
         self.name = sanitize_menu_name(&name);
         self.set_spec(spec);
         self.anchor = Point::new(
@@ -142,15 +146,21 @@ impl Menu {
             if anchor.y.is_finite() { anchor.y } else { 0.0 },
         );
         self.opener = opener;
-        (self.last_command, self.close_requested, self.hidden) = (None, false, false);
+        (self.last_command, self.close_requested) = (None, false);
+        self.hidden.set(false);
     }
 
-    fn set_hidden(&mut self, hidden: bool) {
-        self.hidden = hidden;
+    pub(super) fn enforce_popup(&self, open: bool) {
+        self.modal_popup.set(true);
+        self.hidden.set(!open);
     }
 
-    fn set_modal_popup(&mut self, modal_popup: bool) {
-        self.modal_popup = modal_popup;
+    fn set_hidden(&self, hidden: bool) {
+        self.hidden.set(hidden);
+    }
+
+    fn set_modal_popup(&self, modal_popup: bool) {
+        self.modal_popup.set(modal_popup);
     }
 
     fn set_pending_focus(&mut self, focus: Option<Option<NodeId>>) {
@@ -166,7 +176,8 @@ impl Menu {
     }
 
     fn focusable_menu(&self) -> bool {
-        !self.hidden && (self.modal_popup || first_selectable_at(&self.spec, 0).is_some())
+        !self.hidden.get()
+            && (self.modal_popup.get() || first_selectable_at(&self.spec, 0).is_some())
     }
 
     fn current_level(&self) -> Option<(&[MenuEntry], usize, usize)> {
@@ -196,13 +207,13 @@ impl Widget for Menu {
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        if !self.hidden {
+        if !self.hidden.get() {
             self.paint_menu(cx);
         }
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        if self.hidden {
+        if self.hidden.get() {
             return Handled::No;
         }
         self.handle_event(cx, ev)
@@ -213,7 +224,7 @@ impl Widget for Menu {
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
-        if self.hidden {
+        if self.hidden.get() {
             return None;
         }
         self.build_menu_a11y(builder)
@@ -225,7 +236,7 @@ impl Widget for Menu {
         action: A11yAction,
         _value: Option<A11yValue>,
     ) -> A11yResult {
-        if self.hidden {
+        if self.hidden.get() {
             return A11yResult::Unsupported;
         }
         self.perform_menu_a11y(id, action)

@@ -145,7 +145,7 @@ fn hover_on_submenu_opener_preserves_submenu_and_padding_never_hits_parent() {
     )
     .on_command(move |_, out, _| log.borrow_mut().push(out.command_id));
     let mut app = App::new(Box::new(menu), Theme::light());
-    app.resize(Size::new(180.0, 140.0), 1.0);
+    app.resize(Size::new(420.0, 140.0), 1.0);
     app.handle(click(Point::new(20.0, 16.0)));
     assert!(has_node(&app, "Child"));
     app.handle(Event::MouseMove {
@@ -153,6 +153,7 @@ fn hover_on_submenu_opener_preserves_submenu_and_padding_never_hits_parent() {
         mods: Mods::NONE,
     });
     assert!(has_node(&app, "Child"));
+    app.resize(Size::new(180.0, 140.0), 1.0);
     app.handle(click(Point::new(15.0, 32.0)));
     assert!(cmds.borrow().is_empty());
 }

@@ -1,8 +1,6 @@
 //! This module constructs leaf and submenu [`A11yNode`] records and durable keys for
 //! [`super::Menu`].
 
-use std::collections::BTreeMap;
-
 use ofw_font::display_safe;
 
 use super::paint_entry::entry_shortcut;
@@ -37,9 +35,14 @@ pub(super) fn build_submenu_node(
     node
 }
 
-pub(super) fn build_leaf_node(raw_id: NodeId, entry: &MenuEntry, bounds: Rect) -> A11yNode {
+pub(super) fn build_leaf_node(
+    raw_id: NodeId,
+    entry: &MenuEntry,
+    bounds: Rect,
+    modal_popup: bool,
+) -> A11yNode {
     let mut node = leaf_node_base(raw_id, entry, bounds);
-    if let Some(hint) = entry_shortcut(entry) {
+    if let Some(hint) = entry_shortcut(entry, modal_popup) {
         node.description = Some(format!("Shortcut {hint}"));
     }
     node
@@ -118,33 +121,12 @@ pub(super) fn safe_title(raw: &str, fallback: &str) -> String {
     }
 }
 
-pub(super) fn durable_entry_key(
-    scope: &str,
-    entry: &MenuEntry,
-    seen: &mut BTreeMap<String, usize>,
-) -> String {
-    let base = entry_key_base(scope, entry);
-    let count = seen.entry(base.clone()).or_insert(0);
-    let key = if *count == 0 {
-        base
-    } else {
-        format!("{base}#{}", *count)
-    };
-    *count += 1;
-    key
-}
-
-fn entry_key_base(scope: &str, entry: &MenuEntry) -> String {
-    let tagged = match entry {
+pub(super) fn entry_key_tag(entry: &MenuEntry) -> String {
+    match entry {
         MenuEntry::Item { id, .. }
         | MenuEntry::CheckItem { id, .. }
-        | MenuEntry::RadioItem { id, .. } => return format!("cmd-{id}"),
+        | MenuEntry::RadioItem { id, .. } => format!("cmd-{id}"),
         MenuEntry::Submenu { title, .. } => format!("sub-{}", safe_title(title, "Submenu")),
         MenuEntry::Separator => "sep".to_string(),
-    };
-    if scope.is_empty() {
-        tagged
-    } else {
-        format!("{scope}/{tagged}")
     }
 }

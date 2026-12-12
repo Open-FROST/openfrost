@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::a11y_nodes::{build_leaf_node, build_submenu_node, durable_entry_key, safe_title};
+use super::a11y_nodes::{build_leaf_node, build_submenu_node, entry_key_tag, safe_title};
 use super::actions::{is_selectable_at, MAX_SUBMENU_DEPTH};
 use super::Menu;
 use crate::access::{A11yBuilder, A11yKey, A11yNode, NodeId, Role, SetInfo, States};
@@ -12,7 +12,6 @@ use crate::geometry::Rect;
 struct EmitState {
     path: Vec<usize>,
     active_live: Option<NodeId>,
-    seen_keys: BTreeMap<String, usize>,
 }
 
 struct EntryMeta {
@@ -24,7 +23,7 @@ struct EntryMeta {
 
 struct SubmenuEmit<'a> {
     raw_id: NodeId,
-    key_part: &'a str,
+    item_key: A11yKey,
     title: &'a str,
     spec: &'a MenuSpec,
 }
@@ -39,20 +38,20 @@ impl Menu {
         let panel0 = self.panels.first().map_or(Rect::ZERO, |p| p.rect);
         let bounds = panel0.translate(builder.origin());
         let mut root = A11yNode::new(self.id, Role::Menu, &self.name, bounds);
-        if self.modal_popup {
+        if self.modal_popup.get() {
             root.states.insert(States::MODAL);
         }
         if self.focusable_menu() {
             root.states.insert(States::FOCUSABLE);
         }
-        root.actions.cancel = self.modal_popup || self.active_path.len() > 1;
+        root.actions.cancel = self.modal_popup.get() || self.active_path.len() > 1;
         let mut state = EmitState {
             path: Vec::new(),
             active_live: None,
-            seen_keys: BTreeMap::new(),
         };
+        let base_key = A11yKey::model("ofw-ui:menu-item", self.id.raw());
         let root_live = builder.with_node(root, |b| {
-            self.emit_level(b, "", &self.spec, 0, &mut state);
+            self.emit_level(b, &base_key, &self.spec, 0, &mut state);
         });
         if let Some(node) = builder.node_mut(root_live) {
             node.relations.active_descendant = state.active_live;
@@ -63,7 +62,7 @@ impl Menu {
     fn emit_level(
         &self,
         b: &mut A11yBuilder,
-        scope: &str,
+        parent_key: &A11yKey,
         spec: &MenuSpec,
         depth: usize,
         state: &mut EmitState,
@@ -73,11 +72,16 @@ impl Menu {
             .iter()
             .filter(|e| !matches!(e, MenuEntry::Separator))
             .count();
+        let mut seen: BTreeMap<String, usize> = BTreeMap::new();
         let mut pos = 0_usize;
         for (idx, entry) in spec.items.iter().enumerate() {
             state.path.push(idx);
             let meta = self.entry_meta(b, entry, depth, idx, total, &mut pos);
-            self.emit_entry(b, scope, entry, meta, state);
+            let tag = entry_key_tag(entry);
+            let count = seen.entry(tag.clone()).or_insert(0);
+            let item_key = parent_key.clone().part(tag).part(count.to_string());
+            *count += 1;
+            self.emit_entry(b, item_key, entry, meta, state);
             let _ = state.path.pop();
         }
     }
@@ -116,25 +120,23 @@ impl Menu {
     fn emit_entry(
         &self,
         b: &mut A11yBuilder,
-        scope: &str,
+        item_key: A11yKey,
         entry: &MenuEntry,
         meta: EntryMeta,
         state: &mut EmitState,
     ) {
-        let key_part = durable_entry_key(scope, entry, &mut state.seen_keys);
-        let key = A11yKey::model("ofw-ui:menu-item", self.id.raw()).part(&key_part);
-        let raw_id = b.id_for_key(key);
+        let raw_id = b.id_for_key(item_key.clone());
         if let MenuEntry::Submenu { title, spec } = entry {
             let sub = SubmenuEmit {
                 raw_id,
-                key_part: &key_part,
+                item_key,
                 title,
                 spec,
             };
             self.emit_submenu(b, sub, meta, state);
             return;
         }
-        let mut node = build_leaf_node(raw_id, entry, meta.bounds);
+        let mut node = build_leaf_node(raw_id, entry, meta.bounds, self.modal_popup.get());
         node.clip = meta.clip;
         node.set_info = meta.set_info;
         let live_id = b.add_leaf(node);
@@ -166,7 +168,7 @@ impl Menu {
         let d = meta.depth + 1;
         let live = b.with_node(node, |b| {
             if expanded {
-                self.emit_sub_panel(b, sub.key_part, &safe, sub.spec, d, state);
+                self.emit_sub_panel(b, &sub.item_key, &safe, sub.spec, d, state);
             }
         });
         self.record_target(sub.raw_id, live, &state.path);
@@ -178,7 +180,7 @@ impl Menu {
     fn emit_sub_panel(
         &self,
         b: &mut A11yBuilder,
-        key_part: &str,
+        item_key: &A11yKey,
         title: &str,
         spec: &MenuSpec,
         depth: usize,
@@ -189,10 +191,11 @@ impl Menu {
             .get(depth)
             .map_or(Rect::ZERO, |p| p.rect)
             .translate(b.origin());
-        let sid = b.id_for_key(A11yKey::model("ofw-ui:menu-sub", self.id.raw()).part(key_part));
+        let panel_key = item_key.clone().part("panel");
+        let sid = b.id_for_key(panel_key.clone());
         let sub_node = A11yNode::new(sid, Role::Menu, title, rect);
         let _ = b.with_node(sub_node, |b| {
-            self.emit_level(b, key_part, spec, depth, state)
+            self.emit_level(b, &panel_key, spec, depth, state)
         });
     }
 

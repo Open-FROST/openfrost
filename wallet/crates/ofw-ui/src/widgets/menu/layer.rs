@@ -23,7 +23,7 @@ pub struct MenuLayer {
 impl MenuLayer {
     /// `new` creates a closed popup menu layer wrapping `background`.
     pub fn new(background: impl Widget + 'static) -> MenuLayer {
-        let mut menu = Menu::new("Menu", MenuSpec::default());
+        let menu = Menu::new("Menu", MenuSpec::default());
         menu.set_hidden(true);
         menu.set_modal_popup(true);
         MenuLayer {
@@ -193,10 +193,16 @@ impl Widget for MenuLayer {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        self.menu.enforce_popup(self.st.open);
         self.sync_menu_close();
         let clamped = Size::new(non_neg(max.w), non_neg(max.h));
         let bg_sz = self.background.layout(cx, clamped);
-        let menu_sz = self.menu.layout(cx, clamped);
+        let menu_max = if clamped.h >= 8_192.0 {
+            Size::new(clamped.w, non_neg(bg_sz.h).clamp(240.0, 480.0))
+        } else {
+            clamped
+        };
+        let menu_sz = self.menu.layout(cx, menu_max);
         self.st.size = if clamped.h >= 8_192.0 {
             Size::new(
                 bg_sz.w.max(menu_sz.w).min(clamped.w),
@@ -213,6 +219,7 @@ impl Widget for MenuLayer {
     }
 
     fn paint(&self, cx: &mut PaintCx) {
+        self.menu.enforce_popup(self.st.open);
         let bounds = Rect::from_origin_size(Point::ZERO, self.st.size);
         cx.paint_child(bounds, self.background.as_ref());
         if self.st.open {
@@ -224,6 +231,7 @@ impl Widget for MenuLayer {
         if !cx.runs_for(self) {
             return Handled::No;
         }
+        self.menu.enforce_popup(self.st.open);
         self.sync_menu_close();
         if self.st.open {
             return event_point(ev).map_or(Handled::No, |at| self.handle_open_pointer(cx, ev, at));
@@ -235,8 +243,11 @@ impl Widget for MenuLayer {
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
+        self.menu.enforce_popup(self.st.open);
         let _ = builder.build_child(self.background.as_ref());
-        let _ = builder.build_child(&self.menu);
+        if self.st.open {
+            let _ = builder.build_child(&self.menu);
+        }
         None
     }
 
@@ -245,14 +256,23 @@ impl Widget for MenuLayer {
     }
 
     fn children(&self) -> Vec<&dyn Widget> {
-        vec![self.background.as_ref(), &self.menu]
+        if self.st.open {
+            vec![self.background.as_ref(), &self.menu]
+        } else {
+            vec![self.background.as_ref()]
+        }
     }
 
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
-        vec![self.background.as_mut(), &mut self.menu]
+        if self.st.open {
+            vec![self.background.as_mut(), &mut self.menu]
+        } else {
+            vec![self.background.as_mut()]
+        }
     }
 
     fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
+        self.menu.enforce_popup(self.st.open);
         self.sync_menu_close();
         self.st.pending_focus.take()
     }

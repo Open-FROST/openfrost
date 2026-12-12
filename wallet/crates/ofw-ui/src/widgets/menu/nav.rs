@@ -91,7 +91,10 @@ impl Menu {
         }
         self.active_path = path;
         self.scroll_to_active = true;
-        cx.request_focus(self, Some(self.id));
+        let keeps_open = !self.modal_popup.get() || matches!(entry, MenuEntry::Submenu { .. });
+        if keeps_open {
+            cx.request_focus(self, Some(self.id));
+        }
         self.activate_entry(cx, &entry);
         Handled::Yes
     }
@@ -100,7 +103,8 @@ impl Menu {
         if key == Key::Escape {
             return self.handle_escape(cx);
         }
-        if key == Key::Tab && self.modal_popup && !mods.ctrl && !mods.alt && !mods.cmd {
+        let modal = self.modal_popup.get();
+        if key == Key::Tab && modal && !mods.ctrl && !mods.alt && !mods.cmd {
             self.close_requested = true;
             cx.request_layout(self);
             return Handled::Yes;
@@ -108,7 +112,7 @@ impl Menu {
         if !cx.is_focused(self, self.id) {
             return Handled::No;
         }
-        if let Some(entry) = find_shortcut_entry(&self.spec, 0, key, mods) {
+        if let Some(entry) = find_shortcut_entry(&self.spec, 0, key, mods, modal) {
             self.activate_entry(cx, &entry);
             return Handled::Yes;
         }
@@ -125,7 +129,7 @@ impl Menu {
             cx.request_layout(self);
             return Handled::Yes;
         }
-        if self.modal_popup {
+        if self.modal_popup.get() {
             self.close_requested = true;
             cx.request_layout(self);
             return Handled::Yes;
@@ -149,7 +153,7 @@ impl Menu {
 
     fn step_active(&mut self, cx: &mut EventCx, forward: bool) -> Handled {
         let Some((items, cur, depth)) = self.current_level() else {
-            return bool_handled(self.modal_popup);
+            return bool_handled(self.modal_popup.get());
         };
         let next = if forward {
             ((cur + 1)..items.len()).find(|&i| is_selectable_at(&items[i], depth))
@@ -168,7 +172,7 @@ impl Menu {
 
     fn jump_active(&mut self, cx: &mut EventCx, to_end: bool) -> Handled {
         let Some((items, _, depth)) = self.current_level() else {
-            return bool_handled(self.modal_popup);
+            return bool_handled(self.modal_popup.get());
         };
         let next = if to_end {
             items.iter().rposition(|e| is_selectable_at(e, depth))
@@ -211,7 +215,7 @@ impl Menu {
 
     fn activate_active(&mut self, cx: &mut EventCx) -> Handled {
         let Some(entry) = entry_at(&self.spec, &self.active_path).cloned() else {
-            return bool_handled(self.modal_popup);
+            return bool_handled(self.modal_popup.get());
         };
         let depth = self.active_path.len().saturating_sub(1);
         if !is_selectable_at(&entry, depth) {

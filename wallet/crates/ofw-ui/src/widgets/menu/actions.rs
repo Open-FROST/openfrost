@@ -3,6 +3,7 @@
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
+use super::paint_entry::shortcut_is_reachable;
 use super::{Menu, MenuCommandOut};
 use crate::access::{A11yAction, A11yResult, NodeId};
 use crate::action_scope::run_with_action_cx;
@@ -39,7 +40,7 @@ impl Menu {
             self.scroll_to_active = true;
             return A11yResult::Handled;
         }
-        if self.modal_popup {
+        if self.modal_popup.get() {
             self.close_requested = true;
             return A11yResult::Handled;
         }
@@ -154,8 +155,9 @@ pub(super) fn find_shortcut_entry(
     depth: usize,
     key: Key,
     mods: Mods,
+    modal_popup: bool,
 ) -> Option<MenuEntry> {
-    if depth >= MAX_SUBMENU_DEPTH {
+    if depth >= MAX_SUBMENU_DEPTH || !shortcut_is_reachable(key, mods, modal_popup) {
         return None;
     }
     for entry in &spec.items {
@@ -163,7 +165,7 @@ pub(super) fn find_shortcut_entry(
             return Some(entry.clone());
         }
         if let MenuEntry::Submenu { spec: sub, .. } = entry {
-            if let Some(found) = find_shortcut_entry(sub, depth + 1, key, mods) {
+            if let Some(found) = find_shortcut_entry(sub, depth + 1, key, mods, modal_popup) {
                 return Some(found);
             }
         }
