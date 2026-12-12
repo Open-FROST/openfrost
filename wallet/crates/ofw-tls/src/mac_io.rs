@@ -266,13 +266,13 @@ fn stash_would_block<S>(bridge: &mut IoBridge<S>, err: io::Error) -> i32 {
     ERR_SSL_WOULD_BLOCK
 }
 
-/// Stashes `InvalidData` when a stream reports more bytes than requested.
+/// This stashes `InvalidData` when a stream reports more bytes than requested.
 fn invalid_io_count<S>(bridge: &mut IoBridge<S>, verified: usize) -> (usize, i32) {
     bridge.last_error = Some(io::Error::from(io::ErrorKind::InvalidData));
     (verified, ERR_SEC_IO)
 }
 
-/// Reports whether an error kind represents a non-blocking wait or socket timeout.
+/// This reports whether an error kind represents a non-blocking wait or socket timeout.
 fn is_timeout_or_would_block(kind: io::ErrorKind) -> bool {
     matches!(kind, io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
 }

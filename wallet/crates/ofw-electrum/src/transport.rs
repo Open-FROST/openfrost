@@ -120,7 +120,7 @@ fn connect_tls_stream(
     Ok(ElectrumStream::Tls(tls))
 }
 
-/// Sets both read and write deadlines on a `DeadlineTcp` transport.
+/// This sets both read and write deadlines on a `DeadlineTcp` transport.
 fn set_tcp_timeouts(tcp: &mut DeadlineTcp, timeout: Option<Duration>) -> Result<(), ElectrumError> {
     tcp.set_read_timeout(timeout)
         .map_err(ElectrumError::from_io)?;

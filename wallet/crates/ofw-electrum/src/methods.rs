@@ -11,7 +11,7 @@ use crate::parse::{
     parse_balance, parse_header_tip, parse_headers_chunk, parse_history, parse_merkle_proof,
     parse_optional_status, parse_utxos, MAX_HEADERS_PER_CALL, MAX_RAW_TX_BYTES,
 };
-use crate::rpc_frame::IncomingFrame;
+use crate::rpc_frame::{parse_incoming_frame, IncomingFrame};
 use crate::subs::{AcceptOutcome, PendingSubscription};
 use crate::wire::StreamTimeout;
 use crate::{
@@ -35,6 +35,11 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         }
         if let Some(queued) = self.subs.pop_active() {
             return Ok(Some(queued));
+        }
+        if let Some(line) = self.wire.drain_buffered().inspect_err(|_| self.poison())? {
+            let frame = parse_incoming_frame(&line, self.json_limits(), None)
+                .inspect_err(|_| self.poison())?;
+            return self.classify_polled_frame(frame);
         }
         let deadline = deadline_from_duration(wait);
         let Some(line) = self
@@ -208,9 +213,9 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         if hex_str.is_empty() || hex_str.len() > MAX_RAW_TX_BYTES * 2 {
             return Err(ElectrumError::Protocol);
         }
-        let raw = hex::decode(&hex_str).map_err(|_| ElectrumError::Protocol)?;
+        let raw = hex::decode(&hex_str);
         self.check_deadline_or_poison(deadline)?;
-        Ok(raw)
+        raw.map_err(|_| ElectrumError::Protocol)
     }
 
     /// `get_merkle` fetches the Merkle inclusion branch for `txid` at `height`.
@@ -265,11 +270,12 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         let Value::String(hex_txid) = res else {
             return Err(ElectrumError::Protocol);
         };
-        let txid = Txid::from_hex(&hex_txid).map_err(|_| ElectrumError::BroadcastRejected)?;
+        let parsed = Txid::from_hex(&hex_txid);
+        self.check_deadline_or_poison(deadline)?;
+        let txid = parsed.map_err(|_| ElectrumError::BroadcastRejected)?;
         if expected_txid.is_some_and(|expected| txid != expected) {
             return Err(ElectrumError::BroadcastRejected);
         }
-        self.check_deadline_or_poison(deadline)?;
         Ok(txid)
     }
 }

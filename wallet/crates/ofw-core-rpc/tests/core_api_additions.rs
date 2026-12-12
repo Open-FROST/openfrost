@@ -104,15 +104,17 @@ fn estimate_smart_fee_rejects_contradictory_errors_or_out_of_range_blocks() {
         r#"{"result":{"feerate":0.00010000,"errors":["bad"],"blocks":2},"error":null,"id":1}"#;
     let zero_blocks = r#"{"result":{"feerate":0.00010000,"blocks":0},"error":null,"id":2}"#;
     let high_blocks = r#"{"result":{"feerate":0.00010000,"blocks":1009},"error":null,"id":3}"#;
+    let unavail_bad = r#"{"result":{"errors":["no data"],"blocks":0},"error":null,"id":4}"#;
     let (mut cli, _) = static_client(
         vec![
             http_reply("200 OK", both),
             http_reply("200 OK", zero_blocks),
             http_reply("200 OK", high_blocks),
+            http_reply("200 OK", unavail_bad),
         ],
         RpcLimits::DEFAULT,
     );
-    for _ in 0..3 {
+    for _ in 0..4 {
         assert!(matches!(
             cli.estimate_smart_fee(2, FeeMode::Conservative),
             Err(CoreRpcError::InvalidResponse)
@@ -169,15 +171,45 @@ fn ranged_desc_with_large_next() -> ImportDescriptor {
     }
 }
 
-fn uncertain_import_replies() -> [Vec<u8>; 3] {
+fn uncertain_import_replies() -> [Vec<u8>; 4] {
     let abort = r#"{"result":null,"error":{"code":-1,"message":"Rescan aborted by user."},"id":1}"#;
     let rescan_fail = r#"{"result":[{"success":false,"error":{"code":-1,"message":"Failed to rescan before time 1700000000"}}],"error":null,"id":1}"#;
+    let rescan_desc = r#"{"result":[{"success":false,"error":{"code":-1,"message":"Rescan failed for descriptor with timestamp 1700000000"}}],"error":null,"id":1}"#;
     let no_err = r#"{"result":[{"success":false}],"error":null,"id":1}"#;
     [
         http_reply("500 Internal Server Error", abort),
         http_reply("200 OK", rescan_fail),
+        http_reply("200 OK", rescan_desc),
         http_reply("200 OK", no_err),
     ]
+}
+
+#[test]
+fn later_uncertain_import_entry_overrides_first_definite_failure() {
+    let chain = signet_chain();
+    let descs = [ranged_desc_with_large_next(), ranged_desc_with_large_next()];
+    let later_rescan = r#"{"result":[{"success":false,"error":{"code":-8,"message":"bad"}},{"success":false,"error":{"code":-1,"message":"Rescan failed for descriptor"}}],"error":null,"id":1}"#;
+    let later_missing = r#"{"result":[{"success":false,"error":{"code":-8,"message":"bad"}},{"success":false}],"error":null,"id":1}"#;
+    for body in [later_rescan, later_missing] {
+        let (mut cli, _) = static_client(vec![http_reply("200 OK", body)], RpcLimits::DEFAULT);
+        let err = cli
+            .import_descriptors_and_rescan(
+                "w",
+                &descs,
+                850_000,
+                PrunePolicy::StrictBirthday,
+                &chain,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreRpcError::ImportStatusUncertain {
+                start_height: 850_000,
+                min_stop: 870_000,
+                ..
+            }
+        ));
+    }
 }
 
 #[test]

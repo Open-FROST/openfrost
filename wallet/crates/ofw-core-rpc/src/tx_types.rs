@@ -29,7 +29,8 @@ pub struct WalletTxEntry {
     pub time: u64,
     /// This is the optional wallet label.
     pub label: Option<String>,
-    /// This is the replacing transaction id set only by Bitcoin Core's `bumpfee`.
+    /// This is the replacing transaction id set by Bitcoin Core on wallet-initiated fee
+    /// replacement.
     ///
     /// Watch-only wallets should also inspect `wallet_conflicts`, `mempool_conflicts`,
     /// `confirmations < 0` and `trusted` to detect external replacements.
@@ -64,7 +65,8 @@ pub struct WalletTxRaw {
     pub block_height: Option<u64>,
     /// These are the raw serialized transaction bytes from Bitcoin Core's wallet database.
     pub raw_tx: Vec<u8>,
-    /// This is the replacing transaction id set only by Bitcoin Core's `bumpfee`.
+    /// This is the replacing transaction id set by Bitcoin Core on wallet-initiated fee
+    /// replacement.
     ///
     /// Watch-only wallets should also inspect `wallet_conflicts`, `mempool_conflicts`,
     /// `confirmations < 0` and `trusted` to detect external replacements.

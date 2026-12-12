@@ -69,7 +69,7 @@ impl<S> ElectrumClient<S> {
     }
 
     /// This clamps `ofw-json` byte limits to `max_line_bytes`.
-    fn json_limits(&self) -> JsonLimits {
+    pub(crate) fn json_limits(&self) -> JsonLimits {
         JsonLimits {
             max_bytes: self.limits.json.max_bytes.min(self.limits.max_line_bytes),
             ..self.limits.json

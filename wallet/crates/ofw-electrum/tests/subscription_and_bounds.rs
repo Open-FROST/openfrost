@@ -236,3 +236,23 @@ fn header_bounds_and_merkle_empty_branch_pos_are_rejected() {
         Err(ElectrumError::InvalidMerkleProof)
     ));
 }
+
+#[test]
+fn poll_notification_zero_wait_drains_buffered_line_without_poisoning() {
+    let ack = format!(
+        r#"{{"jsonrpc":"2.0","id":2,"result":{{"height":60,"hex":"{}"}}}}"#,
+        "dd".repeat(80)
+    );
+    let push = hdr_push(61, 0xee);
+    let coalesced = format!("{ack}\n{push}");
+    let mut stream = MockStream::new(1024);
+    stream.push_turn(&[VERSION_OK]);
+    stream.push_turn(&[&coalesced]);
+    stream.push_turn(&[r#"{"jsonrpc":"2.0","id":3,"result":null}"#]);
+    let mut client = connect_with(stream, ElectrumLimits::default());
+    assert_eq!(client.subscribe_headers().unwrap().height, 60);
+    let note = client.poll_notification(Duration::ZERO).unwrap();
+    assert!(matches!(note, Some(Notification::Header(tip)) if tip.height == 61));
+    assert!(!client.is_closed());
+    client.ping().unwrap();
+}

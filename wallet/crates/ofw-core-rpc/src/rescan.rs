@@ -81,22 +81,33 @@ pub(crate) fn check_import_success(
     else {
         return Ok(());
     };
-    let (cause, uncertain) = classify_failed_import_entry(failed);
+    let (first_cause, _) = classify_failed_import_entry(failed);
     if imported > 0 {
         return Err(CoreRpcError::PartialImport {
             imported,
             failed_index,
-            cause: Box::new(cause),
+            cause: Box::new(first_cause),
         });
     }
-    if uncertain {
+    if let Some(cause) = find_uncertain_cause(results) {
         return Err(CoreRpcError::ImportStatusUncertain {
             start_height,
             min_stop,
             cause: Box::new(cause),
         });
     }
-    Err(cause)
+    Err(first_cause)
+}
+
+/// This scans all failed entries for post-commit rescan aborts or missing error objects.
+fn find_uncertain_cause(results: &[ImportResult]) -> Option<CoreRpcError> {
+    results
+        .iter()
+        .filter(|entry| !entry.success)
+        .find_map(|entry| {
+            let (cause, uncertain) = classify_failed_import_entry(entry);
+            uncertain.then_some(cause)
+        })
 }
 
 /// This extracts the cause of a failed entry and flags post-commit rescan failures or missing errors.
@@ -120,7 +131,9 @@ pub(crate) fn is_import_rescan_abort(code: i64, message: &str) -> bool {
         return false;
     }
     let lower = message.to_ascii_lowercase();
-    lower.contains("rescan aborted") || lower.contains("failed to rescan before time")
+    lower.contains("rescan aborted")
+        || lower.contains("rescan failed")
+        || lower.contains("failed to rescan before time")
 }
 
 /// This maps Bitcoin Core RPC errors for pruned or unavailable blocks to [`CoreRpcError::BlockPruned`].

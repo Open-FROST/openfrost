@@ -161,10 +161,11 @@ impl<S: Read + Write + StreamTimeout> LineStream<S> {
         if self.is_closed() {
             return Err(ElectrumError::Closed);
         }
+        let mut refilled = false;
         loop {
             if let Some(line) = self.drain_buffered()? {
                 self.clear_timeouts();
-                if remaining_until(deadline).is_none() {
+                if (!allow_idle_timeout || refilled) && remaining_until(deadline).is_none() {
                     return self.fail(ElectrumError::TimedOut);
                 }
                 return Ok(Some(line));
@@ -173,6 +174,7 @@ impl<S: Read + Write + StreamTimeout> LineStream<S> {
                 self.clear_timeouts();
                 return Ok(None);
             }
+            refilled = true;
         }
     }
 

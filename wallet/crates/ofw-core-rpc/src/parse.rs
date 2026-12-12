@@ -119,10 +119,13 @@ pub(crate) fn verify_rescan_reply(
 /// This parses `estimatesmartfee` into a positive rate or [`FeeEstimate::Unavailable`].
 pub(crate) fn parse_fee_estimate(value: &Value) -> Result<FeeEstimate, CoreRpcError> {
     let blocks = req_u64(value, "blocks")?;
+    if !(1..=1008).contains(&blocks) {
+        return Err(CoreRpcError::InvalidResponse);
+    }
     let has_errors = !matches!(value.get("errors"), None | Some(Value::Null));
     match value.get("feerate") {
         Some(Value::Number(num)) => {
-            if has_errors || !(1..=1008).contains(&blocks) {
+            if has_errors {
                 return Err(CoreRpcError::InvalidResponse);
             }
             Ok(FeeEstimate::Rate {
