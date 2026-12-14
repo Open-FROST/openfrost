@@ -5,6 +5,9 @@ wallet state into one whole-file ChaCha20-Poly1305 log per generation directory 
 `ofw-keyslot` format 1 keyring. It also implements macOS Keychain FFI, password and keychain
 unlock flows, and `ofw_tls::PinStore`.
 
+[ofw-storage-protocol.md](ofw-storage-protocol.md) lists every step of create, create rollback
+and erase, with the invariants that hold after a crash at any step.
+
 The crate root enables `#![deny(unsafe_op_in_unsafe_fn)]`, `#![deny(clippy::undocumented_unsafe_blocks)]`
 and `#![warn(missing_docs)]`. Every pure-Rust submodule and both fuzz targets declare
 `#![forbid(unsafe_code)]`. Unsafe FFI stays isolated to `src/fs_unix.rs`, `src/mac_cf.rs`,
