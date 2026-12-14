@@ -11,7 +11,7 @@ use ofw_keyslot::{
 use crate::dir_origin::DirOrigin;
 use crate::entropy::OsEntropy;
 use crate::erase_record::write_erase_record;
-use crate::keychain::{floor_account, KeychainBackend, KeychainDomain};
+use crate::keychain::{KeychainBackend, KeychainDomain};
 use crate::record::unix_to_clock;
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
@@ -124,7 +124,8 @@ fn rolled_back(err: &ChangeError) -> bool {
 ///
 /// The erase runs under the erase record, so an interruption leaves an erase that
 /// [`crate::erase_wallet`] finishes. The store never reached the caller, so its floor item goes
-/// too, and the directory gets back its prior mode and backup exclusion.
+/// too, before the live item that proves ownership. Once the record is gone, the directory gets
+/// back its prior state. A resumed erase keeps the floor item and the directory as they are.
 pub(crate) fn rollback_new_wallet(
     wallet: OpenedWallet,
     kc_slot: SlotId,
@@ -136,11 +137,11 @@ pub(crate) fn rollback_new_wallet(
     let owned = OwnedItems {
         store_id,
         live_slots: vec![kc_slot],
+        with_floor: true,
     };
     let erased =
         write_erase_record(&root).and_then(|()| erase_entries(&mut root, Some(&owned), kc));
     if erased.is_ok() {
-        let _ = kc.delete(KeychainDomain::VersionFloor, &floor_account(store_id));
         let _ = origin.restore(root);
     }
 }

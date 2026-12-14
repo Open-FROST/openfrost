@@ -94,3 +94,24 @@ fn a_resumed_rollback_keeps_a_directory_that_create_found() {
     interrupt_and_resume_a_fallback_rollback(&dir.wallet());
     assert_erased(&dir.wallet());
 }
+
+#[test]
+fn a_failed_floor_deletion_keeps_the_rollback_record() {
+    let dir = TestDir::new("create-rollback-floor");
+    let wdir = dir.wallet();
+    let floor_delete =
+        |op, domain, _: &str| op == Op::Delete && domain == KeychainDomain::VersionFloor;
+    let locked = || Fault::Fail(KeychainError::AuthFailed);
+    let mut kc = FaultyKeychain::new(MemoryKeychain::new(), on_nth(1, floor_delete, locked));
+    let (one, two) = (pw("correct-horse-first-5"), pw("correct-horse-second-5"));
+    let auth = CreateAuth::KeychainWithPasswordFallback {
+        typed: &one,
+        retyped: &two,
+    };
+
+    assert!(create_wallet(&wdir, auth, &mut kc, T0).is_err());
+    let mut kc = kc.inner;
+    assert_eq!(probe_wallet(&wdir, &kc), Ok(WalletProbe::ErasePending));
+    erase_wallet(&wdir, &mut kc).expect("erase finishes the rollback");
+    assert!(accounts(&kc, KeychainDomain::UnlockSecret).is_empty());
+}

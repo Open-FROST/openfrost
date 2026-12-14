@@ -10,7 +10,9 @@ use ofw_keyslot::{
 };
 
 use crate::erase_record::{erase_pending, remove_erase_record, write_erase_record};
-use crate::keychain::{pwslot_account, pwslot_prefix, KeychainBackend, KeychainDomain};
+use crate::keychain::{
+    floor_account, pwslot_account, pwslot_prefix, KeychainBackend, KeychainDomain,
+};
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
 use crate::unlock::staging_account_for_dir;
@@ -21,6 +23,9 @@ use crate::StorageError;
 pub(crate) struct OwnedItems {
     pub(crate) store_id: StoreId,
     pub(crate) live_slots: Vec<SlotId>,
+    /// Deletes the store's floor item too. Only a rollback sets this, because its store never
+    /// reached a caller, so no older copy of the store needs the floor.
+    pub(crate) with_floor: bool,
 }
 
 /// Erases the desktop wallet at `dir`, or finishes an erase that an earlier call began.
@@ -106,6 +111,7 @@ fn authenticated_items(
         Ok(store) => Ok(store.map(|store| OwnedItems {
             store_id: store.store_id(),
             live_slots: store.slot_ids(),
+            with_floor: false,
         })),
         Err(err) if disproves_ownership(&err) => Ok(None),
         Err(err) => Err(err),
@@ -130,8 +136,8 @@ fn disproves_ownership(err: &StorageError) -> bool {
     )
 }
 
-/// Deletes the staging item, then the store's orphaned items, then its live items. An interrupted
-/// erase thus keeps an item that can authenticate the retry.
+/// Deletes the staging item, then the store's items. An interrupted erase thus keeps the item
+/// that can authenticate the retry as long as possible.
 fn delete_unlock_items(
     dir: &Path,
     owned: Option<&OwnedItems>,
@@ -141,19 +147,31 @@ fn delete_unlock_items(
         return Ok(());
     }
     keychain.delete(KeychainDomain::UnlockSecret, &staging_account_for_dir(dir)?)?;
-    let Some(owned) = owned else {
-        return Ok(());
-    };
+    match owned {
+        Some(owned) => delete_store_items(owned, keychain),
+        None => Ok(()),
+    }
+}
+
+/// Deletes the store's orphaned items, then its floor item if asked, then its live items last.
+fn delete_store_items(
+    owned: &OwnedItems,
+    keychain: &mut dyn KeychainBackend,
+) -> Result<(), StorageError> {
     let prefix = pwslot_prefix(owned.store_id);
-    let live: Vec<String> = owned
-        .live_slots
-        .iter()
+    let live: Vec<String> = (owned.live_slots.iter())
         .map(|&slot| pwslot_account(owned.store_id, slot))
         .collect();
     let mut accounts = keychain.list_accounts(KeychainDomain::UnlockSecret)?;
     accounts.retain(|acct| acct.starts_with(&prefix));
-    accounts.sort_by_key(|acct| live.contains(acct));
-    for acct in accounts {
+    let (live, orphans): (Vec<_>, Vec<_>) = accounts.into_iter().partition(|a| live.contains(a));
+    for acct in orphans {
+        keychain.delete(KeychainDomain::UnlockSecret, &acct)?;
+    }
+    if owned.with_floor {
+        keychain.delete(KeychainDomain::VersionFloor, &floor_account(owned.store_id))?;
+    }
+    for acct in live {
         keychain.delete(KeychainDomain::UnlockSecret, &acct)?;
     }
     Ok(())
