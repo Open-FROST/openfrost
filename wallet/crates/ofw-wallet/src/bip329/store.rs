@@ -12,13 +12,13 @@ use crate::bip329::{
 };
 use crate::{WalletError, WalletNetwork};
 
-use recent::RecentEntry;
+use recent::Recency;
 
 /// This stores BIP-329 labels and Sparrow coin-freeze flags in deterministic `BTreeMap` order.
 ///
 /// A store belongs to one network for life. Every address and extended key reference uses that
 /// network, so an export always re-imports into a store of the same network. Semantic equality
-/// compares the network and the stored records and ignores the transient recent-label cache. Its
+/// compares the network and the stored records and ignores the transient label-write order. Its
 /// [`fmt::Debug`] prints only the network and the record count and never exposes labels or
 /// references.
 #[derive(Clone)]
@@ -26,7 +26,7 @@ pub struct LabelStore {
     network: WalletNetwork,
     records: RecordMap,
     total_bytes: usize,
-    recent: Vec<RecentEntry>,
+    recency: Recency,
 }
 
 impl PartialEq for LabelStore {
@@ -53,7 +53,7 @@ impl LabelStore {
             network,
             records: RecordMap::new(),
             total_bytes: 0,
-            recent: Vec::new(),
+            recency: Recency::default(),
         }
     }
 
@@ -159,18 +159,18 @@ impl LabelStore {
 
     /// Writes `text` into the record at `key` and creates that record when it's missing.
     fn write_label(&mut self, key: RecordKey, text: &str) -> Result<(), WalletError> {
-        let recent = vec![(key.2.clone(), text.to_owned())];
         if self.records.contains_key(&key) {
             let set = |rec: &mut Bip329Record| rec.label = Some(text.to_owned());
-            edit_records_checked(&mut self.records, &mut self.total_bytes, &[key], set)?;
+            let keys = std::slice::from_ref(&key);
+            edit_records_checked(&mut self.records, &mut self.total_bytes, keys, set)?;
         } else {
             let mut rec = empty_record(key.0, key.1.clone());
             rec.origin.clone_from(&key.2);
             rec.spendable = self.inherited_spendable(key.0, &key.1);
             rec.label = Some(text.to_owned());
-            self.insert_checked(key, rec)?;
+            self.insert_checked(key.clone(), rec)?;
         }
-        self.push_recent(recent);
+        self.recency.touch(&key);
         Ok(())
     }
 
@@ -182,7 +182,9 @@ impl LabelStore {
         }
         keys.retain(|key| self.records.contains_key(key));
         let clear = |rec: &mut Bip329Record| rec.label = None;
-        edit_records_checked(&mut self.records, &mut self.total_bytes, &keys, clear)
+        edit_records_checked(&mut self.records, &mut self.total_bytes, &keys, clear)?;
+        keys.iter().for_each(|key| self.recency.forget(key));
+        Ok(())
     }
 
     /// Returns the `spendable` flag that a new record of `reference` takes from its outpoint.

@@ -66,3 +66,48 @@ fn suggestions_are_distinct_newest_first_and_capped() {
         ["Label5", "Label20"]
     );
 }
+
+#[test]
+fn a_noisy_account_never_evicts_another_accounts_suggestions() {
+    let mut store = LabelStore::new(NET);
+    let own: Vec<String> = (1..=40)
+        .map(|i| line(i, Some(ACCOUNT_A), &format!("Label{i}")))
+        .collect();
+    store.import_jsonl(&own.join("\n")).unwrap();
+    let noisy: Vec<String> = (101..=400)
+        .map(|i| line(i, Some(ACCOUNT_B), &format!("Other{i}")))
+        .collect();
+    store.import_jsonl(&noisy.join("\n")).unwrap();
+    let suggested = store.recent_labels(Some(ACCOUNT_A));
+    assert_eq!(suggested.len(), 32);
+    assert_eq!(suggested[..2], ["Label40", "Label39"]);
+}
+
+#[test]
+fn one_import_keeps_suggestions_for_each_account() {
+    let mut lines: Vec<String> = (1..=10)
+        .map(|i| line(i, Some(ACCOUNT_A), &format!("A{i}")))
+        .collect();
+    lines.extend((11..=140).map(|i| line(i, Some(ACCOUNT_B), &format!("B{i}"))));
+    let mut store = LabelStore::new(NET);
+    store.import_jsonl(&lines.join("\n")).unwrap();
+    let suggested = store.recent_labels(Some(ACCOUNT_A));
+    assert_eq!(suggested.len(), 10);
+    assert_eq!(suggested[0], "A10");
+}
+
+#[test]
+fn suggestions_follow_the_labels_that_records_hold_now() {
+    let mut store = LabelStore::new(NET);
+    store
+        .set_label(Bip329Type::Tx, TXID, Some(ACCOUNT_A), "Draft")
+        .unwrap();
+    store
+        .set_label(Bip329Type::Tx, TXID, Some(ACCOUNT_A), "Final")
+        .unwrap();
+    assert_eq!(store.recent_labels(Some(ACCOUNT_A)), ["Final"]);
+    store
+        .set_label(Bip329Type::Tx, TXID, Some(ACCOUNT_A), " ")
+        .unwrap();
+    assert!(store.recent_labels(Some(ACCOUNT_A)).is_empty());
+}

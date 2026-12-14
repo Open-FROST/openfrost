@@ -1,74 +1,94 @@
-//! This module keeps the recent labels that a [`LabelStore`] suggests, each with its origin.
+//! This module orders the labeled records of a [`LabelStore`] by their last label write, so the
+//! store can suggest recent labels for each origin.
 //!
-//! A wallet gets only suggestions from its own origin and from records without an origin, as in
-//! [`LabelStore::label_for`]. One account therefore never suggests another account's label.
+//! The order holds only records that carry a label now, one entry for each record. Every origin
+//! therefore keeps all its labels, and no other origin can push them out. The store caps also
+//! bound the order. A wallet gets suggestions only from its own origin and from records without
+//! an origin, as in [`LabelStore::label_for`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::iter::Peekable;
 
-use crate::bip329::{parse, Bip329Record};
+use crate::bip329::{parse, RecordKey};
 
 use super::LabelStore;
 
 /// Most suggestions that [`LabelStore::recent_labels`] returns.
 const MAX_RECENT_LABELS: usize = 32;
 
-/// Most remembered labels across all origins. The margin keeps one account's suggestions after a
-/// few other accounts add labels.
-const MAX_RECENT_ENTRIES: usize = 4 * MAX_RECENT_LABELS;
+/// This orders labeled records by the time of their last label write.
+#[derive(Clone, Default)]
+pub(super) struct Recency {
+    /// Each label write takes the next value of this counter.
+    clock: u64,
+    /// This maps each labeled record to the time of its last label write.
+    written: BTreeMap<RecordKey, u64>,
+    /// This orders labeled records by origin and then by write time.
+    by_origin: BTreeMap<(Option<String>, u64), RecordKey>,
+}
 
-/// This pairs one remembered label with the canonical origin of its record.
-pub(super) type RecentEntry = (Option<String>, String);
-
-impl LabelStore {
-    /// `recent_labels` returns up to 32 distinct recent labels for the wallet with `origin`,
-    /// newest first, for UI autocomplete.
-    ///
-    /// It returns labels of records with exactly that origin or with no origin. An origin that
-    /// fails to parse matches only records without an origin.
-    pub fn recent_labels(&self, origin: Option<&str>) -> Vec<&str> {
-        let own = origin.and_then(|text| parse::parse_origin(text).ok());
-        let mut seen = BTreeSet::new();
-        self.recent
-            .iter()
-            .filter(|(entry_origin, _)| entry_origin.is_none() || *entry_origin == own)
-            .map(|(_, label)| label.as_str())
-            .filter(|label| seen.insert(*label))
-            .take(MAX_RECENT_LABELS)
-            .collect()
+impl Recency {
+    /// Notes a label write to the record at `key`.
+    pub(super) fn touch(&mut self, key: &RecordKey) {
+        self.forget(key);
+        self.clock += 1;
+        self.written.insert(key.clone(), self.clock);
+        self.by_origin
+            .insert((key.2.clone(), self.clock), key.clone());
     }
 
-    /// Puts `newest` in front of the remembered labels and drops older copies of its entries.
-    pub(super) fn push_recent(&mut self, mut newest: Vec<RecentEntry>) {
-        let older = std::mem::take(&mut self.recent);
-        let kept: Vec<RecentEntry> = {
-            let fresh: BTreeSet<&RecentEntry> = newest.iter().collect();
-            older
-                .into_iter()
-                .filter(|entry| !fresh.contains(entry))
-                .collect()
-        };
-        newest.extend(kept);
-        newest.truncate(MAX_RECENT_ENTRIES);
-        self.recent = newest;
+    /// Drops the record at `key` after its label was cleared.
+    pub(super) fn forget(&mut self, key: &RecordKey) {
+        if let Some(time) = self.written.remove(key) {
+            self.by_origin.remove(&(key.2.clone(), time));
+        }
+    }
+
+    /// Returns the write times and keys of the labeled records of `origin`, newest first.
+    fn newest(&self, origin: Option<String>) -> impl Iterator<Item = (u64, &RecordKey)> {
+        let range = (origin.clone(), 0)..=(origin, u64::MAX);
+        self.by_origin
+            .range(range)
+            .rev()
+            .map(|((_, time), key)| (*time, key))
     }
 }
 
-/// Returns the newest distinct non-blank labels of `records` with their origins, newest first.
-///
-/// Only the newest entries can stay in the list, so one batch costs one bounded pass.
-pub(super) fn newest_labels(records: &[Bip329Record]) -> Vec<RecentEntry> {
-    let mut seen = BTreeSet::new();
-    let mut newest = Vec::new();
-    for rec in records.iter().rev() {
-        if newest.len() == MAX_RECENT_ENTRIES {
-            break;
-        }
-        let Some(label) = rec.label.as_deref().filter(|text| !text.trim().is_empty()) else {
-            continue;
-        };
-        if seen.insert((rec.origin.as_deref(), label)) {
-            newest.push((rec.origin.clone(), label.to_owned()));
-        }
+impl LabelStore {
+    /// `recent_labels` returns up to 32 distinct labels for the wallet with `origin`, newest label
+    /// write first, for UI autocomplete.
+    ///
+    /// It returns labels that records with exactly that origin or with no origin hold now. A
+    /// cleared label therefore leaves the suggestions. An origin that fails to parse matches only
+    /// records without an origin.
+    pub fn recent_labels(&self, origin: Option<&str>) -> Vec<&str> {
+        let own = origin.and_then(|text| parse::parse_origin(text).ok());
+        let own_records = own.into_iter().flat_map(|o| self.recency.newest(Some(o)));
+        let shared_records = self.recency.newest(None);
+        let mut seen = BTreeSet::new();
+        merge_newest(own_records.peekable(), shared_records.peekable())
+            .filter_map(|key| self.records.get(key)?.label.as_deref())
+            .filter(|label| !label.trim().is_empty() && seen.insert(*label))
+            .take(MAX_RECENT_LABELS)
+            .collect()
     }
-    newest
+}
+
+/// Merges two newest-first streams of labeled records into one newest-first stream of keys.
+fn merge_newest<'a>(
+    mut first: Peekable<impl Iterator<Item = (u64, &'a RecordKey)>>,
+    mut second: Peekable<impl Iterator<Item = (u64, &'a RecordKey)>>,
+) -> impl Iterator<Item = &'a RecordKey> {
+    std::iter::from_fn(move || {
+        let from_first = match (first.peek(), second.peek()) {
+            (Some(a), Some(b)) => a.0 >= b.0,
+            (found, _) => found.is_some(),
+        };
+        let next = if from_first {
+            first.next()
+        } else {
+            second.next()
+        };
+        next.map(|(_, key)| key)
+    })
 }
