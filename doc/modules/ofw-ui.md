@@ -662,7 +662,9 @@ chrome widgets.
   `MenuLayer` or an enclosing dialog. `Tab` closes `MenuLayer` and restores the opening focus stop
   while `MenuCommandOut.opener` keeps the opening widget id for `App::deliver_to_opener`. Callbacks
   receive the entered `&Menu`, and an explicit focus request inside `on_command` overrides
-  restoration on both pointer and keyboard activation.
+  restoration on pointer, keyboard and accessibility activation. A closed menu stays among the
+  layer's children and publishes no node, so the clipboard writes, announcements and focus request
+  of its last command drain in the same turn as the close.
 
 ## Tests
 
@@ -843,6 +845,7 @@ chrome widgets.
   `tests/tx_diagram.rs`, `tests/dialog.rs` and `tests/menu.rs` cover the composite chrome widgets.
   `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_layer_regressions.rs`,
+  `tests/menu_command_paths.rs`,
   `tests/chrome_widgets_regressions.rs`, `tests/chrome_bar_regressions.rs`,
   `tests/tx_diagram_regressions.rs` and `tests/tx_diagram_paging_regressions.rs` cover callbacks,
   modal focus and scrolling, menu stacking, clamping and transaction paging. Unit tests in

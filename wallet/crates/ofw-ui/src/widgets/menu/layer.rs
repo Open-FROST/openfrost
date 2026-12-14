@@ -242,12 +242,12 @@ impl Widget for MenuLayer {
         })
     }
 
+    /// A closed menu stays placed: `enforce_popup` hides it, so it publishes no node, and the
+    /// effects its last command queued still drain from a completed widget.
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
         self.menu.enforce_popup(self.st.open);
         let _ = builder.build_child(self.background.as_ref());
-        if self.st.open {
-            let _ = builder.build_child(&self.menu);
-        }
+        let _ = builder.build_child(&self.menu);
         None
     }
 
@@ -255,20 +255,14 @@ impl Widget for MenuLayer {
         A11yResult::Unsupported
     }
 
+    /// The menu stays listed while closed, because closing during a drain must not strand the
+    /// effects, announcements and focus request its command queued on itself.
     fn children(&self) -> Vec<&dyn Widget> {
-        if self.st.open {
-            vec![self.background.as_ref(), &self.menu]
-        } else {
-            vec![self.background.as_ref()]
-        }
+        vec![self.background.as_ref(), &self.menu]
     }
 
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
-        if self.st.open {
-            vec![self.background.as_mut(), &mut self.menu]
-        } else {
-            vec![self.background.as_mut()]
-        }
+        vec![self.background.as_mut(), &mut self.menu]
     }
 
     fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
