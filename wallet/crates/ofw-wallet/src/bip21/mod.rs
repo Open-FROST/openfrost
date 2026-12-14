@@ -45,6 +45,10 @@ impl Bip21Uri {
         label: Option<String>,
         message: Option<String>,
     ) -> Result<Self, WalletError> {
+        [label.as_deref(), message.as_deref()]
+            .into_iter()
+            .flatten()
+            .try_for_each(crate::screen::refuse_secret)?;
         let checked = parse_network_address(&address.to_string(), network)?;
         if amount_sats.is_some_and(|sats| sats > MAX_MONEY) {
             return Err(WalletError::AmountOutOfRange);
@@ -66,9 +70,14 @@ impl Bip21Uri {
 
     /// `parse` strictly decodes a BIP-21 `bitcoin:` URI for `expected_net`.
     ///
-    /// Unknown `req-*` parameters fail closed with [`WalletError::UnknownRequiredParam`].
+    /// Unknown `req-*` parameters fail closed with [`WalletError::UnknownRequiredParam`]. The
+    /// address and every query name and value pass the secret scan before any other check.
     pub fn parse(uri: &str, expected_net: WalletNetwork) -> Result<Self, WalletError> {
-        if uri.is_empty() || uri.len() > MAX_BIP21_LEN || has_forbidden_uri_bytes(uri) {
+        if uri.is_empty() || uri.len() > MAX_BIP21_LEN {
+            return Err(WalletError::InvalidUri);
+        }
+        query::refuse_uri_secrets(uri)?;
+        if has_forbidden_uri_bytes(uri) {
             return Err(WalletError::InvalidUri);
         }
         let (addr_str, query) = split_address_and_query(strip_scheme(uri)?)?;
@@ -185,13 +194,7 @@ fn validate_text_field(text: Option<&str>) -> Result<(), WalletError> {
     let Some(v) = text else {
         return Ok(());
     };
-    if v.len() > MAX_BIP21_LEN {
-        return Err(WalletError::InvalidUri);
-    }
-    if crate::descriptor::contains_secret_key_material(v) {
-        return Err(WalletError::PrivateKeyRefused);
-    }
-    if crate::text::has_hidden_controls(v) {
+    if v.len() > MAX_BIP21_LEN || crate::text::has_hidden_controls(v) {
         return Err(WalletError::InvalidUri);
     }
     Ok(())

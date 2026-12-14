@@ -148,6 +148,10 @@ impl LabelStore {
         origin: Option<&str>,
         label: &str,
     ) -> Result<(), WalletError> {
+        [reference, label]
+            .into_iter()
+            .chain(origin)
+            .try_for_each(crate::screen::refuse_secret)?;
         let label = normalize_label(label)?;
         let own = self.canonical_key(record_type, reference, origin)?;
         if label.trim().is_empty() {

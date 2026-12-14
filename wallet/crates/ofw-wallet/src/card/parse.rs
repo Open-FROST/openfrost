@@ -24,6 +24,7 @@ pub(super) fn parse_card_json(
 ) -> Result<WalletCard, WalletError> {
     let value = ofw_json::parse(json_text.as_bytes(), CARD_JSON_LIMITS)
         .map_err(|_| WalletError::InvalidWalletCard)?;
+    refuse_card_secrets(&value)?;
     let (version, network) = parse_card_header(&value, expected_net)?;
     let name = validate_name(req_str(&value, "name")?)?;
     let descriptor = WalletDescriptor::parse(req_str(&value, "descriptor")?, expected_net)?;
@@ -43,6 +44,25 @@ pub(super) fn parse_card_json(
     };
     card.validate()?;
     Ok(card)
+}
+
+/// Scans every key and string of the card before any other check.
+///
+/// The top-level descriptor skips only its well-formed trailing checksum, as in
+/// [`WalletDescriptor::parse`], because a checksum such as `xprvqqqq` looks like a key prefix.
+fn refuse_card_secrets(value: &Value) -> Result<(), WalletError> {
+    let Value::Object(members) = value else {
+        return crate::screen::refuse_json_secrets(value);
+    };
+    members.iter().try_for_each(|(key, item)| {
+        crate::screen::refuse_secret(key)?;
+        match (key.as_str(), item) {
+            ("descriptor", Value::String(text)) => {
+                crate::descriptor::refuse_descriptor_secret(text)
+            }
+            _ => crate::screen::refuse_json_secrets(item),
+        }
+    })
 }
 
 fn parse_card_header(

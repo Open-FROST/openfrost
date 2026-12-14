@@ -35,29 +35,60 @@ pub(crate) fn serializations_during(work: impl FnOnce()) -> usize {
 }
 
 /// Parses every known record in `jsonl` and checks the cumulative record cap against `existing`.
+///
+/// Every line gets its secret scan, so a secret in any line wins over every other error. After
+/// the first other error, the remaining lines only get their scan.
 pub(crate) fn stage_jsonl_records(
     existing: &RecordMap,
     jsonl: &str,
     expected_net: WalletNetwork,
 ) -> Result<Vec<Bip329Record>, WalletError> {
-    let (mut staged, mut new_keys) = (Vec::new(), BTreeSet::new());
-    for line in jsonl.lines().filter(|l| !l.trim().is_empty()) {
-        let Some(rec) = parse::parse_line_optional(line, expected_net)? else {
-            continue;
+    let mut stage = Stage {
+        existing,
+        expected_net,
+        staged: Vec::new(),
+        new_keys: BTreeSet::new(),
+    };
+    let mut outcome = Ok(());
+    for line in jsonl.lines().filter(|line| !line.trim().is_empty()) {
+        let value = parse::decode_screened_line(line)?;
+        if outcome.is_ok() {
+            outcome = value
+                .ok_or(WalletError::InvalidLabelRecord)
+                .and_then(|value| stage.add(&value));
+        }
+    }
+    outcome.map(|()| stage.staged)
+}
+
+/// This collects the records of one import and counts the keys that the import adds.
+struct Stage<'a> {
+    existing: &'a RecordMap,
+    expected_net: WalletNetwork,
+    staged: Vec<Bip329Record>,
+    new_keys: BTreeSet<RecordKey>,
+}
+
+impl Stage<'_> {
+    /// Adds the record of one scanned line. A record of an unknown type is skipped.
+    fn add(&mut self, value: &ofw_json::Value) -> Result<(), WalletError> {
+        let Some(rec) = parse::parse_record_value(value, self.expected_net)? else {
+            return Ok(());
         };
-        if staged.len() >= MAX_BIP329_RECORDS {
+        if self.staged.len() >= MAX_BIP329_RECORDS {
             return Err(WalletError::InvalidLabelRecord);
         }
         let key = record_key(&rec);
-        if !existing.contains_key(&key) {
-            new_keys.insert(key);
-            if existing.len().saturating_add(new_keys.len()) > MAX_BIP329_RECORDS {
+        if !self.existing.contains_key(&key) {
+            self.new_keys.insert(key);
+            let total = self.existing.len().saturating_add(self.new_keys.len());
+            if total > MAX_BIP329_RECORDS {
                 return Err(WalletError::InvalidLabelRecord);
             }
         }
-        staged.push(rec);
+        self.staged.push(rec);
+        Ok(())
     }
-    Ok(staged)
 }
 
 /// Applies `edit` to each record under `keys` only if the store then stays within

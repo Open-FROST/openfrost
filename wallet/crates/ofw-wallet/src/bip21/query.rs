@@ -2,6 +2,8 @@
 
 use std::collections::BTreeSet;
 
+use ofw_secret::Secret;
+
 use crate::bip21::validate_text_field;
 use crate::{parse_btc_to_sats, WalletError};
 
@@ -92,6 +94,49 @@ fn canonical_amount(raw: &str) -> Result<String, WalletError> {
 fn is_qchars(raw: &str) -> bool {
     raw.bytes()
         .all(|b| b.is_ascii_alphanumeric() || b"-._~%!$'()*+,;:@/?".contains(&b))
+}
+
+/// Scans the address and every query name and value of `uri` before any other check.
+///
+/// The scan decodes percent escapes leniently, so `%00`, a bad escape, or bytes that aren't UTF-8
+/// can't hide a secret. The strict decoder still refuses such input after the scan.
+pub(super) fn refuse_uri_secrets(uri: &str) -> Result<(), WalletError> {
+    let rest = super::strip_scheme(uri).unwrap_or(uri);
+    let (address, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let names_and_values = query.split('&').flat_map(|pair| {
+        let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+        [name, value]
+    });
+    std::iter::once(address)
+        .chain(names_and_values)
+        .try_for_each(refuse_decoded_secret)
+}
+
+/// Decodes `raw` leniently into a wiped buffer and refuses it when it holds secret key material.
+///
+/// The copy turns each byte outside ASCII into a space. The scan splits tokens at every byte that
+/// isn't an ASCII letter or digit, so the copy keeps every token and is always valid UTF-8.
+fn refuse_decoded_secret(raw: &str) -> Result<(), WalletError> {
+    let bytes = raw.as_bytes();
+    let mut decoded = Secret::zeroed(bytes.len());
+    let (mut len, mut idx) = (0, 0);
+    while idx < bytes.len() {
+        let escaped = bytes.get(idx + 1..idx + 3).filter(|_| bytes[idx] == b'%');
+        let (byte, width) = escaped
+            .and_then(escaped_byte)
+            .map_or((bytes[idx], 1), |b| (b, 3));
+        decoded.as_mut_bytes()[len] = if byte.is_ascii() { byte } else { b' ' };
+        (len, idx) = (len + 1, idx + width);
+    }
+    let text = std::str::from_utf8(&decoded.as_bytes()[..len]).unwrap_or_default();
+    crate::screen::refuse_secret(text)
+}
+
+/// Returns the byte that two hexadecimal digits name.
+fn escaped_byte(digits: &[u8]) -> Option<u8> {
+    let hi = hex_nibble(digits[0]).ok()?;
+    let lo = hex_nibble(digits[1]).ok()?;
+    Some((hi << 4) | lo)
 }
 
 fn percent_decode(input: &str) -> Result<String, WalletError> {

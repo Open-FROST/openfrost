@@ -8,7 +8,6 @@ use bitcoin::secp256k1::PublicKey;
 use ofw_codec::hex;
 
 use crate::checksum::{split_trailing_checksum, strip_and_verify_checksum};
-use crate::descriptor::secret::contains_secret_key_material;
 use crate::descriptor::{KeyOrigin, KeySpec, ScriptKind, StaticKey, WalletDescriptor};
 use crate::{WalletError, WalletNetwork};
 
@@ -44,11 +43,14 @@ pub(super) fn screen_input(text: &str) -> Result<(), WalletError> {
     if text.is_empty() || text.len() > MAX_DESCRIPTOR_LEN {
         return Err(WalletError::InvalidDescriptor);
     }
+    refuse_descriptor_secret(text)
+}
+
+/// Refuses secret key material anywhere in descriptor `text`, except in a well-formed trailing
+/// checksum.
+pub(crate) fn refuse_descriptor_secret(text: &str) -> Result<(), WalletError> {
     let scanned = split_trailing_checksum(text).map_or(text, |(body, _)| body);
-    if contains_secret_key_material(scanned) {
-        return Err(WalletError::PrivateKeyRefused);
-    }
-    Ok(())
+    crate::screen::refuse_secret(scanned)
 }
 
 /// Strips the outer `tr(...)` or `wpkh(...)` wrapper.

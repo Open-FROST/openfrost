@@ -42,15 +42,16 @@ so results stay byte-for-byte deterministic.
   future timestamps. They also enforce `SetCompact` bounds, network retargets, Testnet4 BIP-94
   timewarp bounds, and Proof of Work. A batch that replaces stored headers commits only when its
   tip has strictly more cumulative work, and then returns `ReorgInfo`.
-- **`bip21/`.** `Bip21Uri` parses and encodes `bitcoin:` URIs for one network. Raw query names
-  and values must hold only BIP-21 `qchar` bytes, so a raw `=` in a value or a non-ASCII byte
-  fails. The parser decodes percent-encoded query keys before it checks `req-*` keys and
-  duplicates. It refuses hidden controls, secrets, mixed-case Bech32, and encodings over
-  `MAX_BIP21_LEN`. It skips empty query parts, so `bitcoin:<address>?` and a trailing `&` parse. A
-  part with a value and no name, such as `=value`, still fails. An amount may use every spelling of
-  the BIP-21 grammar, such as `00.50`, `.5`, or `5.`, also with percent escapes such as `0%2E5`.
-  The parser decodes the amount first. It then removes only zeros without value, so the
-  eight-decimal precision check and the `MAX_MONEY` check still apply.
+- **`bip21/`.** `Bip21Uri` parses and encodes `bitcoin:` URIs for one network. Raw query names and
+  values must hold only BIP-21 `qchar` bytes, so a raw `=` in a value or a non-ASCII byte fails. The
+  parser decodes percent-encoded query keys before it checks `req-*` keys and duplicates. It refuses
+  hidden controls, secrets, mixed-case Bech32, and encodings over `MAX_BIP21_LEN`. The secret scan
+  covers the address and every query name and value, known or unknown, before any other check. It
+  skips empty query parts, so `bitcoin:<address>?` and a trailing `&` parse. A part with a value and
+  no name, such as `=value`, still fails. An amount may use every spelling of the BIP-21 grammar,
+  such as `00.50`, `.5`, or `5.`, also with percent escapes such as `0%2E5`. The parser decodes the
+  amount first. It then removes only zeros without value, so the eight-decimal precision check and
+  the `MAX_MONEY` check still apply.
 - **`text.rs`.** `has_hidden_controls` is the one check of hidden characters for every free-text
   field. It finds Unicode control characters and bidirectional embeddings, overrides, isolates, and
   marks. BIP-21 labels and messages, BIP-329 labels, and every card text field use the check. Each
@@ -99,14 +100,14 @@ so results stay byte-for-byte deterministic.
     record, so the fallback can't bring a cleared label back.
   - **Caps.** The caps are `16 MiB` for a document, `64 KiB` for a label, and `100_000` records and
     `12 MiB` for the store. The document cap applies before JSON decoding. The JSON decoder can copy
-    a string once before the wallet checks the string. Each field then passes its length cap before
-    the store decodes the field or copies the field again. An `addr` reference over 90 bytes fails
-    before address decoding, and a `pubkey` reference must have 64, 66, or 130 hex digits. An `xpub`
-    reference at depth zero must have the master fields of BIP-32, as in a descriptor. The store
-    counts each record as its exact compact JSON line, escapes and synced `spendable` flags
-    included. An edit that would pass the cap fails and changes nothing, so every export re-imports.
-    The label write order holds about two copies of each labeled record key, so the store caps also
-    bound the order.
+    a string once before the wallet checks the string. The secret scan of every string comes next.
+    Each field then passes its length cap before the store decodes the field or copies the field
+    again. An `addr` reference over 90 bytes fails before address decoding, and a `pubkey` reference
+    must have 64, 66, or 130 hex digits. An `xpub` reference at depth zero must have the master
+    fields of BIP-32, as in a descriptor. The store counts each record as its exact compact JSON
+    line, escapes and synced `spendable` flags included. An edit that would pass the cap fails and
+    changes nothing, so every export re-imports. The label write order holds about two copies of
+    each labeled record key, so the store caps also bound the order.
 - **`card/`.** `WalletCard` parses, validates, and encodes version-1 public wallet cards. A card
   holds the name, network, descriptor, optional threshold, birthday height, signers, and optional
   labels. Each signer holds a slot, a name, a kind, a manufacturer, a stable id, and an optional
@@ -180,24 +181,31 @@ wallet state.
 
 - **Key refusal.** `WalletDescriptor::parse`, `Bip21Uri`, `LabelStore`, and `WalletCard` reject
   extended private keys, WIF secrets, and BIP-38 encrypted private keys with
-  `WalletError::PrivateKeyRefused`. Each text field passes its length cap and then the scan,
-  before its hidden-control and blank checks. A field with a pasted key therefore always fails
-  with `PrivateKeyRefused`. The descriptor scan
-  covers the whole input and skips only a well-formed trailing checksum, so text after any other `#`
-  gets the same scan. `from_pair` scans both inputs before it parses either input. The scan decodes
-  a Base58 window only when the window starts with a prefix that every key of its kind shares. One
+  `WalletError::PrivateKeyRefused`. One rule covers every input. Every string that an input decodes
+  to passes the scan before any other check, and only the size cap of the whole input runs first.
+  `PrivateKeyRefused` therefore wins over every other error. For a BIP-21 URI the scan covers the
+  address and every query name and value, also `amount`, `req-*`, and unknown parameters. For a
+  BIP-329 line and a card the scan covers every object key and every string. Skipped record types
+  such as `spscan` and unknown members get the same scan. An import scans every line, also after the
+  first other error. A line that doesn't decode gets one scan of its raw text. `set_label`,
+  `Bip21Uri::new`, and `WalletCard::to_json` also scan their text before any other check. The BIP-21
+  scan decodes percent escapes leniently, so `%00`, a bad escape, or bytes that aren't UTF-8 can't
+  hide a key. The strict decoder still refuses such input after the scan. The descriptor scan covers
+  the whole input and skips only a well-formed trailing checksum, so text after any other `#` gets
+  the same scan. `from_pair` scans both inputs before it parses either input. The scan decodes a
+  Base58 window only when the window starts with a prefix that every key of its kind shares. One
   scan decodes at most 256 candidates. A scan that needs more refuses its input with the same
   `PrivateKeyRefused`, so decoy text can't hide a later secret. A label with more than 256
   WIF-prefixed windows is therefore refused, also inside a label import or a card. Errors never echo
   input.
-- **Scan budget per field (ruling).** Each field keeps its own budget of 256 decodes, also inside
-  an import or a card. A refusal therefore depends only on the field, and every accepted field
-  re-imports in any document. A budget per document would make a refusal depend on the other
+- **Scan budget per field (ruling).** Each scanned string keeps its own budget of 256 decodes, also
+  inside an import or a card. A refusal therefore depends only on the string, and every accepted
+  field re-imports in any document. A budget per document would make a refusal depend on the other
   fields. A store built by single edits could then export a file that its own import refuses. The
-  byte caps bound the total work. Every decode needs a window start, and a field reaches 256 decodes
-  only with about 560 bytes of decoy text. A crafted `16 MiB` import therefore holds at most about
-  6.5 million decodes. A release build cleared such a file in 5.3 seconds on one core of a heavily
-  loaded machine. The rebuild must run label imports and card parsing off the main thread.
+  byte caps bound the total work. Every decode needs a window start, and a string reaches 256
+  decodes only with about 560 bytes of decoy text. A crafted `16 MiB` import therefore holds at most
+  about 6.5 million decodes. A release build cleared such a file in 5.3 seconds on one core of a
+  heavily loaded machine. The rebuild must run label imports and card parsing off the main thread.
 - **Seed phrases (ruling).** The scan doesn't look for BIP-39 seed phrases. Design 20 keeps keys
   and seeds out of the wallet, but it names no refusal of phrases in public text. A word-list check
   would also refuse ordinary labels, because many BIP-39 words are common English words. The BIP-38
@@ -225,8 +233,10 @@ arrays, `[u8; 38]` for WIF, `[u8; 43]` for BIP-38, and `[u8; 82]` for extended k
 use stack `[u8; 32]` SHA-256d buffers. Before it returns, the checker wipes the decoded array and
 both digest outputs with `ofw_secret::wipe`.
 
-This crate borrows caller inputs as `&str` and does not wipe caller buffers or internal
-`Sha256::digest` register state. Higher layers that accept clipboard or keyboard input must wipe
+The BIP-21 scan decodes each query name and value into an `ofw_secret::Secret` buffer, which wipes
+its bytes on drop. This crate borrows caller inputs as `&str` and does not wipe caller buffers or
+internal `Sha256::digest` register state. The JSON decoder copies each string before the scan, and
+the crate doesn't wipe those copies. Higher layers that accept clipboard or keyboard input must wipe
 their own buffers after refusal.
 
 ## Dependencies

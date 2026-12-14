@@ -104,12 +104,26 @@ impl WalletCard {
     /// This is the only public card encoder, so no public path emits a card that
     /// [`WalletCard::parse_json`] refuses.
     pub fn to_json(&self) -> Result<String, WalletError> {
+        self.refuse_text_secrets()?;
         self.check_fields()?;
         let json = self.encode();
         if json.len() > MAX_CARD_BYTES {
             return Err(WalletError::InvalidWalletCard);
         }
         Ok(json)
+    }
+
+    /// Scans every text field for secrets before any other check.
+    ///
+    /// The descriptor and the labels got their scan when they were parsed or set.
+    fn refuse_text_secrets(&self) -> Result<(), WalletError> {
+        let signer_texts = self
+            .signers
+            .iter()
+            .flat_map(|s| [&s.name, &s.kind, &s.manufacturer, &s.id]);
+        std::iter::once(&self.name)
+            .chain(signer_texts)
+            .try_for_each(|text| crate::screen::refuse_secret(text))
     }
 
     /// Checks every field invariant except the encoded size cap.
@@ -155,15 +169,10 @@ impl WalletCard {
     }
 }
 
-/// Checks one card text field. A pasted secret fails as a secret before any other rule applies.
+/// Checks one card text field. The caller has already scanned the field for secrets.
 fn validate_name(raw: &str) -> Result<String, WalletError> {
-    if raw.len() > MAX_NAME_BYTES {
-        return Err(WalletError::InvalidWalletCard);
-    }
-    if crate::descriptor::contains_secret_key_material(raw) {
-        return Err(WalletError::PrivateKeyRefused);
-    }
-    if raw.trim().is_empty() || crate::text::has_hidden_controls(raw) {
+    let hidden = crate::text::has_hidden_controls(raw);
+    if raw.len() > MAX_NAME_BYTES || raw.trim().is_empty() || hidden {
         return Err(WalletError::InvalidWalletCard);
     }
     Ok(raw.to_owned())

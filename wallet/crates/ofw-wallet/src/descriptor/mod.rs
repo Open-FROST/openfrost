@@ -4,7 +4,7 @@ mod format;
 mod parse;
 mod secret;
 
-pub(crate) use parse::has_master_key_fields;
+pub(crate) use parse::{has_master_key_fields, refuse_descriptor_secret};
 pub(crate) use secret::contains_secret_key_material;
 
 use std::fmt;

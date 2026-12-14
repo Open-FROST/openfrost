@@ -20,28 +20,36 @@ const MAX_LINE_BYTES: usize = 512 * 1024;
 /// byte cap binds first. A long BIP-329 `heights` history of an address therefore still parses.
 const MAX_LINE_VALUES: usize = MAX_LINE_BYTES / 2;
 
+/// JSON limits of one line.
+const LINE_LIMITS: Limits = Limits {
+    max_bytes: MAX_LINE_BYTES,
+    max_values: MAX_LINE_VALUES,
+    max_depth: 4,
+};
+
 /// Longest Bitcoin address string: BIP-173 caps a Bech32 string at 90 characters.
 const MAX_ADDRESS_LEN: usize = 90;
 
 /// Hex lengths of x-only, compressed, and uncompressed public keys.
 const PUBKEY_HEX_LENS: [usize; 3] = [64, 66, 130];
 
-/// Parses one BIP-329 JSON line, returning `Ok(None)` for unknown string record types.
-pub(super) fn parse_line_optional(
-    line: &str,
-    expected_net: WalletNetwork,
-) -> Result<Option<Bip329Record>, WalletError> {
-    let limits = Limits {
-        max_bytes: MAX_LINE_BYTES,
-        max_values: MAX_LINE_VALUES,
-        max_depth: 4,
-    };
-    let value =
-        ofw_json::parse(line.as_bytes(), limits).map_err(|_| WalletError::InvalidLabelRecord)?;
-    parse_record_value(&value, expected_net)
+/// Decodes one BIP-329 JSON line and scans each of its object keys and strings for secrets.
+///
+/// The scan also covers skipped record types and unknown members. A line that doesn't decode gets
+/// one scan of its raw text and then gives `Ok(None)`.
+pub(super) fn decode_screened_line(line: &str) -> Result<Option<Value>, WalletError> {
+    match ofw_json::parse(line.as_bytes(), LINE_LIMITS) {
+        Ok(value) => {
+            crate::screen::refuse_json_secrets(&value)?;
+            Ok(Some(value))
+        }
+        Err(_) => crate::screen::refuse_secret(line).map(|()| None),
+    }
 }
 
 /// Parses one already-decoded BIP-329 JSON object, returning `Ok(None)` for unknown string types.
+///
+/// The caller has already scanned `value` for secrets.
 pub(crate) fn parse_record_value(
     value: &Value,
     expected_net: WalletNetwork,
@@ -92,29 +100,23 @@ pub(crate) fn record_to_value(record: &Bip329Record) -> Value {
 /// Checks a label and returns it with each run of tabs, carriage returns, and line feeds folded to
 /// one space.
 ///
-/// The 64 KiB cap applies before the fold copies the label. A label that holds a secret key fails
-/// as a secret before any other rule applies. Every other hidden control character fails.
+/// The caller has already scanned the label for secrets. The 64 KiB cap applies before the fold
+/// copies the label. Every other hidden control character fails.
 pub(crate) fn normalize_label(text: &str) -> Result<Cow<'_, str>, WalletError> {
     if text.len() > MAX_LABEL_BYTES {
         return Err(WalletError::LabelTooLarge);
     }
     let folded = crate::text::fold_line_breaks(text);
-    if crate::descriptor::contains_secret_key_material(&folded) {
-        return Err(WalletError::PrivateKeyRefused);
-    }
     if crate::text::has_hidden_controls(&folded) {
         return Err(WalletError::InvalidLabelRecord);
     }
     Ok(folded)
 }
 
-/// Checks an origin's size cap and secret refusal, then returns its canonical BIP-329 spelling.
+/// Checks an origin's size cap, then returns its canonical BIP-329 spelling.
 pub(super) fn parse_origin(text: &str) -> Result<String, WalletError> {
     if text.len() > MAX_ORIGIN_BYTES {
         return Err(WalletError::InvalidLabelRecord);
-    }
-    if crate::descriptor::contains_secret_key_material(text) {
-        return Err(WalletError::PrivateKeyRefused);
     }
     normalize_origin(text)
 }
@@ -204,9 +206,6 @@ fn parse_outpoint_ref(raw: &str) -> Result<String, WalletError> {
 fn parse_xpub_ref(raw: &str, expected_net: WalletNetwork) -> Result<String, WalletError> {
     if raw.len() > 120 {
         return Err(WalletError::InvalidLabelRecord);
-    }
-    if crate::descriptor::contains_secret_key_material(raw) {
-        return Err(WalletError::PrivateKeyRefused);
     }
     let xpub = Xpub::from_str(raw).map_err(|_| WalletError::InvalidLabelRecord)?;
     if !crate::descriptor::has_master_key_fields(&xpub) {
