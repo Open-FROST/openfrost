@@ -137,6 +137,7 @@ impl App {
             self.forget_released_secure(id);
             self.id_map.release(id);
         }
+        self.forget_unheld_secure();
     }
 
     /// `id_for_key` returns the persistent [`NodeId`] mapped to `key` in this application's map.

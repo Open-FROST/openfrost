@@ -51,6 +51,15 @@ impl App {
             .retain(|&id| id != released && id_map.resolve_live(id) != released);
     }
 
+    /// `forget_unheld_secure` drops each retired secure id that names no node the bridge still
+    /// holds: no published node and no retired node awaiting release. The bridge sends text only to
+    /// the nodes it holds, so such an id would otherwise stay in the set for good.
+    pub(super) fn forget_unheld_secure(&mut self) {
+        let (id_map, snapshot) = (&self.id_map, &self.snapshot);
+        self.retired_secure
+            .retain(|&id| id_map.is_retired(id) || snapshot.node(id).is_some());
+    }
+
     /// `targets_secure` reports whether `id`, its live alias or active focus names a secure widget.
     pub(super) fn targets_secure(&self, id: NodeId) -> bool {
         let live = self.id_map.resolve_live(id);

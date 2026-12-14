@@ -47,3 +47,33 @@ fn retired_secure_ids_last_until_the_bridge_releases_them() {
         app.retired_secure.len()
     );
 }
+
+fn dlg_mut(r: &mut dyn crate::widget::Widget) -> &mut Dialog {
+    (r as &mut dyn Any).downcast_mut::<Dialog>().unwrap()
+}
+
+fn release_pending(app: &mut App) {
+    let gone = app.id_map().pending_release();
+    app.release_destroyed_a11y(&gone);
+}
+
+#[test]
+fn a_field_reopened_before_the_bridge_drains_leaves_no_retired_id_behind() {
+    let mut app = dialog_app();
+    for _ in 0..REPLACEMENTS {
+        let _ = app.update_root(|r, _| {
+            let _ = dlg_mut(r).close();
+        });
+        let _ = app.update_root(|r, _| {
+            let _ = dlg_mut(r).open_from(None);
+        });
+        release_pending(&mut app);
+        let _ = replace_field(&mut app);
+        release_pending(&mut app);
+    }
+    assert!(
+        app.retired_secure.is_empty(),
+        "{} ids stay retired",
+        app.retired_secure.len()
+    );
+}
