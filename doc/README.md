@@ -113,6 +113,8 @@ These docs are for developers who work on this repository's code.
   events, focus, theme, widgets and accessibility tree.
 - [modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS AppKit window layer, input
   translation, text input, menu bar and clipboard.
+- [modules/ofw-wallet.md](modules/ofw-wallet.md) describes the watch-only wallet engine's
+  descriptors, address derivation, and transaction and header verification.
 
 ## Repository
 
@@ -127,10 +129,19 @@ The vendored crates keep their upstream docs.
 - The `aes` crate has [CHANGELOG.md](../wallet/vendor/aes/CHANGELOG.md) and [README.md](../wallet/vendor/aes/README.md).
 - The `aes-gcm` crate has [CHANGELOG.md](../wallet/vendor/aes-gcm/CHANGELOG.md) and [README.md](../wallet/vendor/aes-gcm/README.md).
 - The `argon2` crate has [CHANGELOG.md](../wallet/vendor/argon2/CHANGELOG.md) and [README.md](../wallet/vendor/argon2/README.md).
+- The `arrayvec` crate has [CHANGELOG.md](../wallet/vendor/arrayvec/CHANGELOG.md) and [README.md](../wallet/vendor/arrayvec/README.md).
 - The `base16ct` crate has [CHANGELOG.md](../wallet/vendor/base16ct/CHANGELOG.md) and [README.md](../wallet/vendor/base16ct/README.md).
+- The `base58ck` crate has [CHANGELOG.md](../wallet/vendor/base58ck/CHANGELOG.md) and [README.md](../wallet/vendor/base58ck/README.md).
 - The `base64ct` crate has [CHANGELOG.md](../wallet/vendor/base64ct/CHANGELOG.md) and [README.md](../wallet/vendor/base64ct/README.md).
+- The `bech32` crate has [CHANGELOG.md](../wallet/vendor/bech32/CHANGELOG.md) and [README.md](../wallet/vendor/bech32/README.md).
+- The `bitcoin` crate has [CHANGELOG.md](../wallet/vendor/bitcoin/CHANGELOG.md) and [README.md](../wallet/vendor/bitcoin/README.md).
+- The `bitcoin-internals` crate has [CHANGELOG.md](../wallet/vendor/bitcoin-internals/CHANGELOG.md) and [README.md](../wallet/vendor/bitcoin-internals/README.md).
+- The `bitcoin-io` crate has [CHANGELOG.md](../wallet/vendor/bitcoin-io/CHANGELOG.md) and [README.md](../wallet/vendor/bitcoin-io/README.md).
+- The `bitcoin-units` crate has [CHANGELOG.md](../wallet/vendor/bitcoin-units/CHANGELOG.md) and [README.md](../wallet/vendor/bitcoin-units/README.md).
+- The `bitcoin_hashes` crate has [CHANGELOG.md](../wallet/vendor/bitcoin_hashes/CHANGELOG.md) and [README.md](../wallet/vendor/bitcoin_hashes/README.md).
 - The `blake2` crate has [CHANGELOG.md](../wallet/vendor/blake2/CHANGELOG.md) and [README.md](../wallet/vendor/blake2/README.md).
 - The `block-buffer` crate has [CHANGELOG.md](../wallet/vendor/block-buffer/CHANGELOG.md) and [README.md](../wallet/vendor/block-buffer/README.md).
+- The `cc` crate has [CHANGELOG.md](../wallet/vendor/cc/CHANGELOG.md) and [README.md](../wallet/vendor/cc/README.md).
 - The `cfg-if` crate has [CHANGELOG.md](../wallet/vendor/cfg-if/CHANGELOG.md) and [README.md](../wallet/vendor/cfg-if/README.md).
 - The `chacha20` crate has [CHANGELOG.md](../wallet/vendor/chacha20/CHANGELOG.md) and [README.md](../wallet/vendor/chacha20/README.md).
 - The `chacha20poly1305` crate has [CHANGELOG.md](../wallet/vendor/chacha20poly1305/CHANGELOG.md) and [README.md](../wallet/vendor/chacha20poly1305/README.md).
@@ -144,9 +155,12 @@ The vendored crates keep their upstream docs.
 - The `digest` crate has [CHANGELOG.md](../wallet/vendor/digest/CHANGELOG.md) and [README.md](../wallet/vendor/digest/README.md).
 - The `elliptic-curve` crate has [CHANGELOG.md](../wallet/vendor/elliptic-curve/CHANGELOG.md) and [README.md](../wallet/vendor/elliptic-curve/README.md).
 - The `ff` crate has [CHANGELOG.md](../wallet/vendor/ff/CHANGELOG.md) and [README.md](../wallet/vendor/ff/README.md).
+- The `find-msvc-tools` crate has [CHANGELOG.md](../wallet/vendor/find-msvc-tools/CHANGELOG.md) and [README.md](../wallet/vendor/find-msvc-tools/README.md).
 - The `generic-array` crate has [CHANGELOG.md](../wallet/vendor/generic-array/CHANGELOG.md) and [README.md](../wallet/vendor/generic-array/README.md).
 - The `ghash` crate has [CHANGELOG.md](../wallet/vendor/ghash/CHANGELOG.md) and [README.md](../wallet/vendor/ghash/README.md).
 - The `group` crate has [CHANGELOG.md](../wallet/vendor/group/CHANGELOG.md) and [README.md](../wallet/vendor/group/README.md).
+- The `hex-conservative` crate has [CHANGELOG.md](../wallet/vendor/hex-conservative/CHANGELOG.md) and [README.md](../wallet/vendor/hex-conservative/README.md).
+- The `hex_lit` crate has [README.md](../wallet/vendor/hex_lit/README.md).
 - The `hkdf` crate has [CHANGELOG.md](../wallet/vendor/hkdf/CHANGELOG.md) and [README.md](../wallet/vendor/hkdf/README.md).
 - The `hmac` crate has [CHANGELOG.md](../wallet/vendor/hmac/CHANGELOG.md) and [README.md](../wallet/vendor/hmac/README.md).
 - The `inout` crate has [CHANGELOG.md](../wallet/vendor/inout/CHANGELOG.md).
@@ -161,8 +175,11 @@ The vendored crates keep their upstream docs.
 - The `rand_core` 0.6.4 crate has [CHANGELOG.md](../wallet/vendor/rand_core-0.6.4/CHANGELOG.md) and [README.md](../wallet/vendor/rand_core-0.6.4/README.md).
 - The `rand_core` 0.9.5 crate has [CHANGELOG.md](../wallet/vendor/rand_core/CHANGELOG.md) and [README.md](../wallet/vendor/rand_core/README.md).
 - The `sec1` crate has [CHANGELOG.md](../wallet/vendor/sec1/CHANGELOG.md) and [README.md](../wallet/vendor/sec1/README.md).
+- The `secp256k1` crate has [CHANGELOG.md](../wallet/vendor/secp256k1/CHANGELOG.md) and [README.md](../wallet/vendor/secp256k1/README.md).
+- The `secp256k1-sys` crate has [CHANGELOG.md](../wallet/vendor/secp256k1-sys/CHANGELOG.md) and [README.md](../wallet/vendor/secp256k1-sys/README.md).
 - The `sha1` crate has [CHANGELOG.md](../wallet/vendor/sha1/CHANGELOG.md) and [README.md](../wallet/vendor/sha1/README.md).
 - The `sha2` crate has [CHANGELOG.md](../wallet/vendor/sha2/CHANGELOG.md) and [README.md](../wallet/vendor/sha2/README.md).
+- The `shlex` crate has [CHANGELOG.md](../wallet/vendor/shlex/CHANGELOG.md) and [README.md](../wallet/vendor/shlex/README.md).
 - The `subtle` crate has [CHANGELOG.md](../wallet/vendor/subtle/CHANGELOG.md), [CONTRIBUTING.md](../wallet/vendor/subtle/CONTRIBUTING.md) and [README.md](../wallet/vendor/subtle/README.md).
 - The `syn` crate has [README.md](../wallet/vendor/syn/README.md).
 - The `typenum` crate has [CHANGELOG.md](../wallet/vendor/typenum/CHANGELOG.md) and [README.md](../wallet/vendor/typenum/README.md).

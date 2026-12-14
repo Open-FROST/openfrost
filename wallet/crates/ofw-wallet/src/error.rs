@@ -1,0 +1,93 @@
+//! This module defines sanitized error values for `ofw-wallet`.
+
+use std::fmt;
+
+/// This explains why a watch-only wallet operation failed.
+///
+/// No variant stores private keys, descriptors, addresses, or user labels, so formatting an error
+/// never exposes wallet metadata in logs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WalletError {
+    /// A network identifier does not match any supported Bitcoin network.
+    InvalidNetwork,
+    /// A decimal BTC or satoshi amount string breaks the strict grammar.
+    InvalidAmount,
+    /// A satoshi total or computed fee exceeds `MAX_MONEY`.
+    AmountOutOfRange,
+    /// A fee rate is zero or exceeds `MAX_MONEY` satoshis per kilovbyte.
+    InvalidFeeRate,
+    /// A BIP-380 descriptor checksum is malformed or does not match the body.
+    InvalidChecksum,
+    /// A descriptor breaks the supported watch-only grammar.
+    InvalidDescriptor,
+    /// The caller supplied private key material where only public keys are allowed.
+    PrivateKeyRefused,
+    /// A key or address belongs to a different Bitcoin network.
+    WrongNetwork,
+    /// The configured gap limit is outside the allowed bounds.
+    InvalidGapLimit,
+    /// A Bitcoin address string is malformed.
+    InvalidAddress,
+    /// Address derivation reached the per-keychain safety ceiling.
+    DerivationLimitReached,
+    /// The wallet descriptor has no internal change keychain.
+    NoInternalKeychain,
+    /// Raw transaction bytes failed consensus decoding or structural checks.
+    InvalidTransaction,
+    /// A transaction has a 64-byte non-witness base size (CVE-2017-12842).
+    Forbidden64ByteTx,
+    /// A verified transaction's `compute_txid()` does not match the expected txid.
+    TxidMismatch,
+    /// A checkpoint is not 2016-block aligned or carries an invalid target.
+    InvalidCheckpoint,
+    /// Raw block header bytes failed consensus decoding or timestamp rules.
+    InvalidHeader,
+    /// A block header does not link to its expected parent block hash.
+    BrokenHeaderChain,
+    /// A block header failed Proof-of-Work verification against its target.
+    InvalidProofOfWork,
+    /// A block header violated network difficulty continuity or 2016-block retarget rules.
+    InvalidDifficultyTransition,
+    /// A competing fork does not have strictly more cumulative work than the active chain.
+    InsufficientChainWork,
+    /// A header batch attempted to rewrite or unwind blocks at or below the checkpoint.
+    ReorgBelowCheckpoint,
+}
+
+impl WalletError {
+    /// Returns the ASD-STE100 description for each error variant.
+    fn message(&self) -> &'static str {
+        match self {
+            Self::InvalidNetwork => "the Bitcoin network name isn't valid",
+            Self::InvalidAmount => "the bitcoin amount string isn't valid",
+            Self::AmountOutOfRange => "the bitcoin amount exceeds MAX_MONEY",
+            Self::InvalidFeeRate => "the fee rate is zero or exceeds MAX_MONEY",
+            Self::InvalidChecksum => "the descriptor checksum isn't valid",
+            Self::InvalidDescriptor => "the watch-only descriptor isn't valid",
+            Self::PrivateKeyRefused => "the watch-only wallet refuses private keys",
+            Self::WrongNetwork => "the input belongs to a different Bitcoin network",
+            Self::InvalidGapLimit => "the gap limit is outside the allowed range",
+            Self::InvalidAddress => "the Bitcoin address isn't valid",
+            Self::DerivationLimitReached => "address derivation reached the keychain limit",
+            Self::NoInternalKeychain => "the descriptor has no internal keychain",
+            Self::InvalidTransaction => "the raw Bitcoin transaction isn't valid",
+            Self::Forbidden64ByteTx => "the transaction has a forbidden 64-byte base size",
+            Self::TxidMismatch => "the transaction hash doesn't match the expected txid",
+            Self::InvalidCheckpoint => "the SPV header checkpoint isn't valid",
+            Self::InvalidHeader => "the 80-byte block header isn't valid",
+            Self::BrokenHeaderChain => "the block header doesn't link to its parent block",
+            Self::InvalidProofOfWork => "the block header failed Proof of Work",
+            Self::InvalidDifficultyTransition => "the block header failed difficulty checks",
+            Self::InsufficientChainWork => "the fork doesn't exceed the active chain work",
+            Self::ReorgBelowCheckpoint => "a chain reorg can't unwind below the checkpoint",
+        }
+    }
+}
+
+impl fmt::Display for WalletError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.message())
+    }
+}
+
+impl std::error::Error for WalletError {}
