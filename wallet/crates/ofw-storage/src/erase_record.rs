@@ -50,6 +50,14 @@ pub(crate) fn write_erase_record(root: &HardenedRoot) -> Result<(), StorageError
     })
 }
 
+/// Syncs the directory of a found record. A crash can leave a record that only the page cache
+/// holds, so a resumed erase makes the record durable before its first destructive step.
+pub(crate) fn sync_found_record(root: &HardenedRoot) -> Result<(), StorageError> {
+    let io = |kind| StorageError::Io(OP, kind);
+    root.verify_root_identity(OP).map_err(|e| io(e.kind()))?;
+    sync(&root.dir_fd()).map_err(|e| io(e.kind()))
+}
+
 /// Deletes erase's record, last of every wallet entry, and syncs the directory.
 ///
 /// The erase is done once the unlink succeeds. A failed sync after the unlink only lets a power

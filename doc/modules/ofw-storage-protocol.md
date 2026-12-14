@@ -225,7 +225,7 @@ them with the open's own kind, such as `InvalidInput` or `PermissionDenied`.
 
 | Step | Calls | Durable after the step | Next call after a crash after the step |
 | --- | --- | --- | --- |
-| 1. Lock the directory and read the record | `flock`, `read` | Nothing new | Erase runs again. |
+| 1. Lock the directory and read the record, and sync a found record's directory | `flock`, `read`, `sync` | A found record | Erase runs again. |
 | 2. Read and parse `keyring` | `read` | Nothing new | Erase runs again. |
 | 3. Write the erase record on a fresh erase | `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync` | `erase` | Erase resumes. |
 | 4. Prove ownership | `kc.get` and `Store::open`, with `readdir.states`, per live `pwslot` item | The proof of ownership, or its absence | Erase resumes. |
@@ -259,10 +259,13 @@ doesn't stop erase, because step 7 wipes the files anyway.
 
 ## Resumed erase
 
-A resumed erase runs steps 1 and 2, skips step 3 and runs steps 4 to 8. A missing keyring, or a keyring whose first byte is
-zero, skips steps 4 and 5. The wipe writes zeros from the first byte, and every keyring starts with
-the magic `OFKR`. The unlock items went before the wipe, so nothing proves or needs ownership. Any other read or parse failure stops the erase with the record kept,
-because the keyring may still open with a live item. A keyring in a newer format after a downgrade
+A resumed erase runs steps 1 and 2, skips step 3 and runs steps 4 to 8. Its step 1 syncs the
+directory, because a crash can leave the record in the page cache only. A failed sync stops the
+erase before any change, and the record stays. A missing keyring, or a keyring whose first byte is
+zero, skips steps 4 and 5. The wipe writes zeros from the first byte, and every keyring starts
+with the magic `OFKR`. The unlock items went before the wipe, so nothing proves or needs
+ownership. Any other read or parse failure stops the erase with the record kept, because the
+keyring may still open with a live item. A keyring in a newer format after a downgrade
 is one example. A crash before the record's `unlink` leaves the record, and the next erase resumes
 again.
 

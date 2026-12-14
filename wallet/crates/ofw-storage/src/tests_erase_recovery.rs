@@ -2,9 +2,10 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::fault::plan::{self, Mode};
 use crate::keychain::{floor_account, KeychainBackend, KeychainDomain, MemoryKeychain};
@@ -131,4 +132,52 @@ fn a_resumed_erase_skips_the_proof_only_for_a_keyring_that_its_wipe_reached() {
     fs::write(&keyring, &bytes).unwrap();
     erase_wallet(&wdir, &mut kc).expect("the wipe had begun");
     assert_erased(&wdir);
+}
+
+/// Leaves a keychain wallet with a found record and no unlock item. A crash during an erase can
+/// leave such a wallet.
+fn resumable_wallet(wdir: &Path) -> MemoryKeychain {
+    let mut kc = MemoryKeychain::new();
+    keychain_wallet(wdir, &mut kc);
+    for acct in unlock_items(&kc) {
+        kc.delete(KeychainDomain::UnlockSecret, &acct).unwrap();
+    }
+    let record = wdir.join("erase");
+    fs::write(&record, b"OFERASE1").unwrap();
+    fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
+    kc
+}
+
+/// Reads every file under `dir`, byte for byte.
+fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        match path.is_dir() {
+            true => found.extend(files(&path)),
+            false => drop(found.insert(path.clone(), fs::read(&path).unwrap())),
+        }
+    }
+    found
+}
+
+/// A crash can leave a record that only the page cache holds. A resumed erase syncs the folder
+/// before anything goes, and a failed sync stops the erase with every file kept. The wallet has
+/// no live keychain item, so the proof of ownership syncs nothing.
+#[test]
+fn a_resumed_erase_syncs_its_record_before_the_first_wipe() {
+    let dir = TestDir::new("erase-resume-sync");
+    let (traced, wdir) = (dir.0.join("traced"), dir.wallet());
+    let mut kc = resumable_wallet(&traced);
+    plan::arm(None);
+    erase_wallet(&traced, &mut kc).unwrap();
+    let first_sync = plan::disarm().iter().position(|op| *op == "sync").unwrap();
+    let mut kc = resumable_wallet(&wdir);
+    let before = files(&wdir);
+    plan::arm(Some((first_sync, Mode::FailOnce)));
+    let erased = erase_wallet(&wdir, &mut kc);
+    plan::disarm();
+    assert!(erased.is_err(), "the erase ignored its failed sync");
+    let kept = files(&wdir) == before;
+    assert!(kept, "the erase changed files before its sync");
 }

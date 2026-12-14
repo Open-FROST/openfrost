@@ -95,9 +95,11 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   While the record exists, `probe_wallet` reports `WalletProbe::ErasePending`, and every open and
   create refuses with `StorageError::ErasePending`. A failure before the record's `rename` leaves
   the whole wallet. A failure after that leaves the record, and the next `erase_wallet` call
-  resumes. A resumed erase skips the proof of ownership only for a missing keyring, or one whose
-  first byte is zero because the wipe began. Any other unparseable keyring stops the resumed erase
-  with the record kept. Unrelated user files
+  resumes. A resumed erase first syncs the folder, because a crash can leave the record in the
+  page cache only. A failed sync stops the erase before any change. A resumed erase skips the
+  proof of ownership only for a missing keyring, or one whose first byte is zero because the wipe
+  began. Any other unparseable keyring stops the resumed erase with the record kept. Unrelated
+  user files
   stay in the directory. Create, open, probe and erase check the record through one function,
   `read_erase_record`. An owned `0600` regular file `erase` with other content is reported as
   `Io("erase_record", InvalidData)` by all four calls, and never read as an erase. Another type,

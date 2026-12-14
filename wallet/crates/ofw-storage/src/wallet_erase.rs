@@ -8,7 +8,9 @@ use std::path::Path;
 use ofw_keyslot::{Keyring, Platform, Root, StartError};
 
 use crate::erase_owner::{prove_ownership, OwnedItems};
-use crate::erase_record::{erase_pending, remove_erase_record, write_erase_record};
+use crate::erase_record::{
+    erase_pending, remove_erase_record, sync_found_record, write_erase_record,
+};
 use crate::keychain::KeychainDomain;
 use crate::keychain::{pwslot_account, pwslot_prefix, KeychainBackend};
 use crate::root::HardenedRoot;
@@ -19,6 +21,8 @@ use crate::StorageError;
 ///
 /// A fresh erase needs a parseable format 1 desktop `keyring`. It first writes and syncs the
 /// erase-pending record, so that after any later failure the wallet refuses everything but erase.
+/// A resumed erase syncs the folder first, because a crash can leave the record in the page cache
+/// only. A failed sync stops the erase.
 /// When a live `pwslot` item opens the keyring, erase deletes every `pwslot` item of the store.
 /// Other copies of the store then lose their keychain unlock, so the app shows
 /// [`WalletProbe::erase_warning`] first. Erase then deletes the folder's own staging item, wipes
@@ -28,6 +32,9 @@ pub fn erase_wallet(dir: &Path, keychain: &mut dyn KeychainBackend) -> Result<()
     let mut root = HardenedRoot::open_existing(dir.to_path_buf())?;
     let staging = staging_account_for_dir(root.path())?;
     let resuming = erase_pending(&root)?;
+    if resuming {
+        sync_found_record(&root)?;
+    }
     let keyring = read_keyring_for_erase(&mut root, resuming)?;
     if !resuming {
         write_erase_record(&root)?;
