@@ -2,50 +2,84 @@
 
 #![forbid(unsafe_code)]
 
+use std::fmt;
 use std::path::Path;
 
 use ofw_keyslot::{Keyring, Platform, Root, StartError};
 
-use crate::dir_registry::{unregister, Folder};
 use crate::erase_owner::{prove_ownership, OwnedItems};
 use crate::erase_record::{erase_pending, remove_erase_record, write_erase_record};
 use crate::keychain::KeychainDomain;
 use crate::keychain::{floor_account, pwslot_account, pwslot_prefix, KeychainBackend};
 use crate::root::HardenedRoot;
+use crate::unlock::{staging_account_for_dir, WalletProbe};
 use crate::StorageError;
 
 /// Erases the desktop wallet at `dir`, or finishes an erase that an earlier call began.
 ///
 /// A fresh erase needs a parseable format 1 desktop `keyring`. It first writes and syncs the
 /// erase-pending record, so that after any later failure the wallet refuses everything but erase.
-/// With a proof of ownership on the store's last registered folder, it deletes the store's unlock
-/// items. It then deletes the folder's staging item and registration, wipes the allowlisted files
-/// and deletes the record, last. The store's `VersionFloor` item stays. The directory stays too,
-/// because erase can't prove that the wallet made the directory.
+/// When a live `pwslot` item opens the keyring, erase deletes every `pwslot` item of the store.
+/// Other copies of the store then lose their keychain unlock, so the app shows
+/// [`WalletProbe::erase_warning`] first. Erase then deletes the folder's own staging item, wipes
+/// the allowlisted files and deletes the record, last. The store's `VersionFloor` item stays. The
+/// directory stays too, because erase can't prove that the wallet made the directory.
 pub fn erase_wallet(dir: &Path, keychain: &mut dyn KeychainBackend) -> Result<(), StorageError> {
     let mut root = HardenedRoot::open_existing(dir.to_path_buf())?;
-    let folder = Folder::of(root.path())?;
+    let staging = staging_account_for_dir(root.path())?;
     let resuming = erase_pending(&root)?;
     let keyring = read_keyring_for_erase(&mut root, resuming)?;
     if !resuming {
         write_erase_record(&root)?;
     }
     let owned = match keyring {
-        Some(keyring) => prove_ownership(&mut root, &keyring, &folder, keychain)?,
+        Some(keyring) => prove_ownership(&mut root, &keyring, keychain)?,
         None => None,
     };
-    erase_entries(&mut root, &folder, owned.as_ref(), keychain)
+    erase_entries(&mut root, &staging, owned.as_ref(), keychain)
+}
+
+/// Names what the app tells the user before an erase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EraseWarning {
+    /// Erase deletes the store's keychain unlock items. Every other copy of the wallet then opens
+    /// only with a fallback password, and a copy without a fallback password no longer opens.
+    OtherCopiesLoseKeychainUnlock,
+}
+
+impl fmt::Display for EraseWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::OtherCopiesLoseKeychainUnlock => {
+                "other copies of this wallet lose their keychain unlock"
+            }
+        })
+    }
+}
+
+impl WalletProbe {
+    /// Returns the warning that the app shows before it erases this wallet. A wallet with a
+    /// keychain unlock gets [`EraseWarning::OtherCopiesLoseKeychainUnlock`].
+    pub fn erase_warning(&self) -> Option<EraseWarning> {
+        match self {
+            Self::Locked {
+                has_keychain_unlock: true,
+                ..
+            } => Some(EraseWarning::OtherCopiesLoseKeychainUnlock),
+            _ => None,
+        }
+    }
 }
 
 /// Runs erase's steps after the record: it deletes the unlock items, wipes the allowlisted files
 /// and deletes the record last.
 pub(crate) fn erase_entries(
     root: &mut HardenedRoot,
-    folder: &Folder,
+    staging: &str,
     owned: Option<&OwnedItems>,
     keychain: &mut dyn KeychainBackend,
 ) -> Result<(), StorageError> {
-    delete_unlock_items(folder, owned, keychain)?;
+    delete_unlock_items(staging, owned, keychain)?;
     root.erase_wallet_entries_only()?;
     remove_erase_record(root)
 }
@@ -78,28 +112,23 @@ fn wipe_began(bytes: &[u8]) -> bool {
     bytes.first() == Some(&0)
 }
 
-/// Deletes the store's items on its last folder, then the folder's staging item, then the
-/// folder's registration. Each step keeps a proof of ownership for a retry as long as possible.
+/// Deletes the store's items when a live item proved ownership, then the folder's staging item.
 fn delete_unlock_items(
-    folder: &Folder,
+    staging: &str,
     owned: Option<&OwnedItems>,
     keychain: &mut dyn KeychainBackend,
 ) -> Result<(), StorageError> {
     if !keychain.supports_floor() {
         return Ok(());
     }
-    if let Some(owned) = owned.filter(|owned| !owned.shared) {
+    if let Some(owned) = owned {
         delete_store_items(owned, keychain)?;
     }
-    keychain.delete(KeychainDomain::UnlockSecret, &folder.staging_account())?;
-    match owned {
-        Some(owned) => Ok(unregister(keychain, owned.store_id, folder)?),
-        None => Ok(()),
-    }
+    Ok(keychain.delete(KeychainDomain::UnlockSecret, staging)?)
 }
 
-/// Deletes the store's orphaned items, then its floor item if asked, then its live items, then the
-/// staging items that open the keyring.
+/// Deletes the store's orphaned items, then its floor item if asked, then its live items. The live
+/// items go last, because they prove ownership for a retry.
 fn delete_store_items(
     owned: &OwnedItems,
     keychain: &mut dyn KeychainBackend,
@@ -117,7 +146,7 @@ fn delete_store_items(
     if owned.with_floor {
         keychain.delete(KeychainDomain::VersionFloor, &floor_account(owned.store_id))?;
     }
-    for acct in live.iter().chain(&owned.staged) {
+    for acct in &live {
         keychain.delete(KeychainDomain::UnlockSecret, acct)?;
     }
     Ok(())

@@ -89,14 +89,13 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   record rule. A fresh erase requires a parseable format 1 desktop `keyring`, so a non-wallet
   directory fails closed. The steps run in this order.
   1. Write and sync the record `erase` (exactly `OFERASE1`) through `erase.tmp` and a rename.
-  2. Prove ownership (`erase_owner.rs`). A live `pwslot` item opens this keyring at or above the
-     floor, the registry lists this folder, or a staging item opens this keyring. A missing floor
-     counts as confirmed. The keyring header isn't authenticated, so a forged keyring never costs
-     another wallet its unlock item. Delete the store's `pwslot.<store>.*` items and the staging
-     items that open the keyring only when the registry lists no other folder (ADR 49). Then
-     delete the folder's own `staging.<hash>` item and the folder's registration, last. A
-     keychain error or another failure that can pass stops erase with the record kept. Orphaned
-     items go first and the authenticating items last, so a retry can authenticate again.
+  2. Prove ownership (`erase_owner.rs`). A live `pwslot` item must open this keyring at or above
+     the floor, and a missing floor counts as confirmed. The keyring header isn't authenticated,
+     so a forged keyring never costs another wallet its unlock item. With the proof, delete the
+     store's `pwslot.<store>.*` items. Every copy of the store shares the items, so the app shows
+     `WalletProbe::erase_warning` first (ADR 49). Then delete the folder's own `staging.<hash>`
+     item. A keychain error or another failure that can pass stops erase with the record kept.
+     Orphaned items go first and the authenticating items last, so a retry can authenticate again.
   3. Zero-wipe (up to 32 MiB per file) and unlink only `state-<16 hex>/{state,state.tmp}`,
      `keyring.tmp`, `keyring` and `erase.tmp` through `*at` calls on the locked descriptor.
      Hard-linked files are unlinked without changes to their targets.
@@ -163,17 +162,13 @@ zero live OS keychain writes. `NoKeychain` disables keychain storage and version
 explicit password-only environments. Real keychains always return `supports_floor() == true` so a
 locked or unavailable keychain fails closed rather than bypassing rollback checks.
 
-- **Service domains.** `KeychainDomain::UnlockSecret` uses `org.openfrost.wallet.unlock`,
-  `KeychainDomain::VersionFloor` uses `org.openfrost.wallet.floor` and
-  `KeychainDomain::Directories` uses `org.openfrost.wallet.dirs`.
+- **Service domains.** `KeychainDomain::UnlockSecret` uses `org.openfrost.wallet.unlock`, and
+  `KeychainDomain::VersionFloor` uses `org.openfrost.wallet.floor`.
   `MacKeychain::with_service_prefix` overrides the reverse-DNS prefix for isolated testing.
 - **Account schema.** Live keychain unlock slots use `pwslot.<store_id>.<slot_id>`, staying
   separate from `ofw-keyslot`'s reserved `ks.<store_id>.` prefix for future native `0x06` factors.
   Crash-safe creation staging uses `staging.<sha256(canonical_path)>`. Desktop version floors use
-  `floor.<store_id>` with 8-byte little-endian monotone values. The folder registry
-  (`dir_registry.rs`) holds one `dirs.<store_id>.<sha256(canonical_path)>` item per folder that
-  holds a copy of the store. Create registers the folder after the commit, and every open
-  registers the folder again.
+  `floor.<store_id>` with 8-byte little-endian monotone values.
 - **macOS login-keychain semantics.** Every `SecItemAdd`, `SecItemCopyMatching`, `SecItemUpdate`
   and `SecItemDelete` dictionary sets `kSecAttrSynchronizable = kCFBooleanFalse`, preventing iCloud
   Keychain sync. `kSecUseDataProtectionKeychain` is omitted so ad-hoc signed development builds and
@@ -291,7 +286,7 @@ that this crate cannot safely wipe.
 
 ## Tests and fuzz targets
 
-- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 132 deterministic
+- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 133 deterministic
   tests on macOS with zero live OS keychain writes. `StorageDraw` names every random draw, and a
   test traces the draws. `FaultyKeychain` wraps
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase
@@ -300,7 +295,7 @@ that this crate cannot safely wipe.
   or crashes every numbered call of create, rollback and erase, as
   [ofw-storage-protocol.md](ofw-storage-protocol.md) describes. Each sweep runs in one thread.
   The default run sweeps four representative operations in about a minute on three cores. Run
-  `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 25 sweeps. Two sweeps
+  `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 23 sweeps. Two sweeps
   run create and erase in a child process under a restrictive umask, `0477` on macOS and `0377`
   elsewhere. A test runs create under the umask `0577` and expects `RestrictiveUmask`. Keychain tests cover OS
   entropy, `MemoryKeychain`, `NoKeychain`, `KeychainFloor`, CoreFoundation type guards and

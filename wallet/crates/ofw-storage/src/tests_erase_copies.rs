@@ -1,5 +1,6 @@
-//! These tests check the folder registry. Erase keeps the items that another copy needs, proves
-//! ownership through the registry, and deletes a moved folder's staging item.
+//! These tests check erase's keychain rules. Erase deletes the store's unlock items once a live
+//! item opens the keyring, also when another copy of the store needs the items. Erase never deletes
+//! another folder's staging item.
 
 #![forbid(unsafe_code)]
 
@@ -11,11 +12,12 @@ use ofw_keyslot::{MissingFloor, StoreId};
 use crate::keychain::MemoryKeychain;
 use crate::keychain::{floor_account, pwslot_account, KeychainBackend, KeychainDomain};
 use crate::tests_create::{private_dir, private_file};
-use crate::tests_lifecycle::{TestDir, T0};
-use crate::unlock::{staging_account_for_dir, CreateAuth};
+use crate::tests_lifecycle::{pw, TestDir, T0};
+use crate::unlock::{staging_account_for_dir, CreateAuth, WalletProbe};
 use crate::wallet_create::create_wallet;
-use crate::wallet_dir::open_with_keychain;
-use crate::wallet_erase::erase_wallet;
+use crate::wallet_dir::{open_with_keychain, probe_wallet};
+use crate::wallet_erase::{erase_wallet, EraseWarning};
+use crate::StorageError;
 
 const UNLOCK: KeychainDomain = KeychainDomain::UnlockSecret;
 
@@ -53,40 +55,26 @@ fn has(kc: &MemoryKeychain, domain: KeychainDomain, account: &str) -> bool {
     kc.get(domain, account).unwrap().is_some()
 }
 
-fn registrations(kc: &MemoryKeychain) -> Vec<String> {
-    kc.list_accounts(KeychainDomain::Directories).unwrap()
-}
-
+/// The other copy then opens only with a password, and this keychain wallet has none.
 #[test]
-fn erasing_a_copy_keeps_the_items_that_the_other_copy_needs() {
-    let dir = TestDir::new("registry-copy");
-    let (original, copy, opened) = (dir.0.join("a"), dir.0.join("b"), dir.0.join("c"));
+fn erasing_a_copy_deletes_the_keychain_unlock_of_every_copy() {
+    let dir = TestDir::new("erase-copy");
+    let (original, copy) = (dir.0.join("a"), dir.0.join("b"));
     let mut kc = MemoryKeychain::new();
     let (store, live) = keychain_wallet(&original, &mut kc);
     copy_wallet(&original, &copy);
-    copy_wallet(&original, &opened);
-    drop(open_with_keychain(&opened, &mut kc, MissingFloor::Refuse).unwrap());
-    assert_eq!(registrations(&kc).len(), 2);
 
     erase_wallet(&copy, &mut kc).unwrap();
-    erase_wallet(&opened, &mut kc).unwrap();
-    assert!(has(&kc, UNLOCK, &live));
-    assert_eq!(registrations(&kc).len(), 1);
-    drop(open_with_keychain(&original, &mut kc, MissingFloor::Refuse).unwrap());
-
-    erase_wallet(&original, &mut kc).unwrap();
     assert!(!has(&kc, UNLOCK, &live));
-    assert!(registrations(&kc).is_empty());
-    assert!(has(
-        &kc,
-        KeychainDomain::VersionFloor,
-        &floor_account(store)
-    ));
+    let floor = floor_account(store);
+    assert!(has(&kc, KeychainDomain::VersionFloor, &floor));
+    let opened = open_with_keychain(&original, &mut kc, MissingFloor::Refuse);
+    assert_eq!(opened.err(), Some(StorageError::NoKeychainSlot));
 }
 
 #[test]
-fn the_registry_proves_ownership_of_a_folder_whose_items_no_longer_open() {
-    let dir = TestDir::new("registry-proof");
+fn erase_without_a_live_item_keeps_the_store_items() {
+    let dir = TestDir::new("erase-no-proof");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     let (_, live) = keychain_wallet(&wdir, &mut kc);
     let orphan = format!("{}{}", &live[..live.len() - 1], "f");
@@ -94,36 +82,50 @@ fn the_registry_proves_ownership_of_a_folder_whose_items_no_longer_open() {
     kc.delete(UNLOCK, &live).unwrap();
 
     erase_wallet(&wdir, &mut kc).unwrap();
-    assert!(!has(&kc, UNLOCK, &orphan));
-    assert!(registrations(&kc).is_empty());
+    assert!(has(&kc, UNLOCK, &orphan));
 }
 
-/// Models a create that committed and then stopped before the registration and the promotion.
-/// Only the folder's staging item holds the keychain secret.
-fn unpromoted_unregistered_wallet(wdir: &Path, kc: &mut MemoryKeychain) -> String {
-    let (store, live) = keychain_wallet(wdir, kc);
+/// Models a create that committed and then stopped before the promotion. Only the folder's
+/// staging item holds the keychain secret.
+fn unpromoted_wallet(wdir: &Path, kc: &mut MemoryKeychain) -> String {
+    let (_, live) = keychain_wallet(wdir, kc);
     let staging = staging_account_for_dir(wdir).unwrap();
     let secret = kc.get(UNLOCK, &live).unwrap().unwrap();
     kc.set(UNLOCK, &staging, secret.as_bytes()).unwrap();
     kc.delete(UNLOCK, &live).unwrap();
-    for account in registrations(kc) {
-        assert!(account.starts_with(&format!("dirs.{}.", store.to_hex())));
-        kc.delete(KeychainDomain::Directories, &account).unwrap();
-    }
     staging
 }
 
+/// The staging item of the folder's old path belongs to another folder.
 #[test]
-fn erase_deletes_a_moved_folders_staging_item_whose_secret_opens_the_keyring() {
-    let dir = TestDir::new("registry-moved");
+fn erase_keeps_the_staging_item_of_a_moved_folder() {
+    let dir = TestDir::new("erase-moved");
     let (before, after) = (dir.0.join("before"), dir.0.join("after"));
     let mut kc = MemoryKeychain::new();
-    let old_staging = unpromoted_unregistered_wallet(&before, &mut kc);
-    let unrelated = "staging.unrelated-folder";
-    kc.set(UNLOCK, unrelated, &[0x77; 32]).unwrap();
+    let old_staging = unpromoted_wallet(&before, &mut kc);
     fs::rename(&before, &after).unwrap();
 
     erase_wallet(&after, &mut kc).unwrap();
-    assert!(!has(&kc, UNLOCK, &old_staging));
-    assert!(has(&kc, UNLOCK, unrelated));
+    assert!(has(&kc, UNLOCK, &old_staging));
+}
+
+/// The app warns before it erases a wallet with a keychain unlock, because every copy shares the
+/// keychain items.
+#[test]
+fn probe_names_the_warning_before_an_erase_of_a_keychain_wallet() {
+    let dir = TestDir::new("erase-warning");
+    let (keychain, password) = (dir.0.join("keychain"), dir.0.join("password"));
+    let mut kc = MemoryKeychain::new();
+    keychain_wallet(&keychain, &mut kc);
+    let pass = pw("correct-horse-warning-1");
+    let auth = CreateAuth::Password {
+        typed: &pass,
+        retyped: &pass,
+    };
+    drop(create_wallet(&password, auth, &mut kc, T0).unwrap());
+
+    let warned = probe_wallet(&keychain, &kc).unwrap().erase_warning();
+    assert_eq!(warned, Some(EraseWarning::OtherCopiesLoseKeychainUnlock));
+    assert_eq!(probe_wallet(&password, &kc).unwrap().erase_warning(), None);
+    assert_eq!(WalletProbe::Empty.erase_warning(), None);
 }

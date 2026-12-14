@@ -9,7 +9,6 @@ use ofw_keyslot::{
 };
 
 use crate::dir_origin::DirOrigin;
-use crate::dir_registry::Folder;
 use crate::entropy::OsEntropy;
 use crate::erase_owner::OwnedItems;
 use crate::erase_record::{write_erase_record, RecordWriteError};
@@ -17,7 +16,7 @@ use crate::keychain::{KeychainBackend, KeychainDomain};
 use crate::record::unix_to_clock;
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
-use crate::unlock::with_desktop_env;
+use crate::unlock::{staging_account_for_dir, with_desktop_env};
 use crate::wallet_erase::erase_entries;
 use crate::wallet_session::OpenedWallet;
 use crate::StorageError;
@@ -27,8 +26,8 @@ pub(crate) struct NewWallet {
     pub(crate) root: HardenedRoot,
     states: WalletStates,
     pub(crate) origin: DirOrigin,
-    /// The folder's name in the keychain, for its staging item and its registration.
-    pub(crate) folder: Folder,
+    /// The account of the folder's staging item.
+    pub(crate) staging: String,
 }
 
 impl NewWallet {
@@ -44,10 +43,10 @@ impl NewWallet {
         let added = root.apply_time_machine_exclusion();
         origin.note_exclusion(added);
         let mut states = first_states(&root, now_unix);
-        let prepared = (Folder::of(root.path()))
-            .and_then(|folder| sweep_leftovers(&mut root, &mut states, kc).map(|()| folder));
-        let folder = match prepared {
-            Ok(folder) => folder,
+        let prepared = (staging_account_for_dir(root.path()))
+            .and_then(|staging| sweep_leftovers(&mut root, &mut states, kc).map(|()| staging));
+        let staging = match prepared {
+            Ok(staging) => staging,
             Err(StorageError::AlreadyExists) => return Err(StorageError::AlreadyExists),
             Err(err) => {
                 let _ = origin.restore(root);
@@ -58,7 +57,7 @@ impl NewWallet {
             root,
             states,
             origin,
-            folder,
+            staging,
         })
     }
 
@@ -162,10 +161,9 @@ pub(crate) fn rollback_new_wallet(
         Err(RecordWriteError::Unpublished(_)) => return Rollback::Kept,
         Err(RecordWriteError::Published(_)) => return Rollback::Pending,
     }
-    let erased = Folder::of(root.path()).and_then(|folder| {
-        let owned = OwnedItems::of_new_store(store_id, kc_slot, &folder, kc)?;
-        erase_entries(&mut root, &folder, Some(&owned), kc)
-    });
+    let owned = OwnedItems::of_new_store(store_id, kc_slot);
+    let erased = (staging_account_for_dir(root.path()))
+        .and_then(|staging| erase_entries(&mut root, &staging, Some(&owned), kc));
     if erased.is_err() {
         return Rollback::Pending;
     }

@@ -6,13 +6,14 @@ use std::fmt;
 use std::fs;
 use std::path::{Component, Path};
 
+use ofw_codec::hex;
 use ofw_keyslot::{
     ChangeError, Env, FactorKind, Keyring, NoKeystore, OpenError, Password, SlotConfigError,
     SlotId, StoreId,
 };
 use ofw_secret::Secret;
+use sha2::{Digest, Sha256};
 
-use crate::dir_registry::Folder;
 use crate::entropy::UNLOCK_SECRET_LEN;
 use crate::floor::KeychainFloor;
 use crate::keychain::{pwslot_prefix, KeychainBackend, KeychainDomain};
@@ -157,9 +158,10 @@ fn path_to_bytes(path: &Path) -> Vec<u8> {
     }
 }
 
-/// Computes the crash-safe staging account name for `dir`.
+/// Names the staging item of `dir`: `staging.` and the SHA-256 of the canonical path, in hex.
 pub(crate) fn staging_account_for_dir(dir: &Path) -> Result<String, StorageError> {
-    Ok(Folder::of(dir)?.staging_account())
+    let digest = Sha256::digest(canonical_wallet_path_bytes(dir)?);
+    Ok(format!("staging.{}", hex::encode(&digest)))
 }
 
 pub(crate) fn map_open_err(err: OpenError) -> StorageError {

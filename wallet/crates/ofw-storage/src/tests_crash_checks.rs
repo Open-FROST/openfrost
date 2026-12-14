@@ -45,8 +45,7 @@ pub(crate) fn assert_erased(case: &Case, trace: &str) {
         left.is_empty(),
         "{trace}: reported done with entries {left:?}"
     );
-    let mut items = case.own_accounts(KeychainDomain::UnlockSecret);
-    items.extend(case.own_accounts(KeychainDomain::Directories));
+    let items = case.own_accounts(KeychainDomain::UnlockSecret);
     assert!(
         items.is_empty(),
         "{trace}: reported done with items {items:?}"
@@ -98,8 +97,8 @@ pub(crate) struct Created {
     pub(crate) generation: u64,
 }
 
-/// Checks a create that reported success: the wallet is whole, holds the enrolled slots, has the
-/// exact floor and is registered.
+/// Checks a create that reported success: the wallet is whole, holds the enrolled slots and has
+/// the exact floor.
 pub(crate) fn assert_created(case: &Case, made: Created, faulted: &str, trace: &str) {
     let whole = case.has_keyring() && !case.has_record();
     assert!(whole, "{trace}: created no wallet");
@@ -115,9 +114,6 @@ pub(crate) fn assert_created(case: &Case, made: Created, faulted: &str, trace: &
         .filter(|acct| acct.starts_with("pwslot."))
         .count();
     assert_eq!(live, made.items, "{trace}: items {items:?}");
-    let dirs = case.own_accounts(KeychainDomain::Directories);
-    let registered = dirs.len() == 1 || faulted == "kc.set.dirs";
-    assert!(registered, "{trace}: registrations {dirs:?}");
     match probe_wallet(&case.dir, &case.kc) {
         Ok(WalletProbe::Locked { slot_count, .. }) => {
             assert_eq!(slot_count, made.slots, "{trace}: slot count");
@@ -181,14 +177,13 @@ fn assert_leftovers_private(case: &Case, fault: Fault, trace: &str) {
     assert!(excluded, "{trace}: leftovers lost their backup exclusion");
 }
 
-/// Checks that no floor item, unlock item or registration of the new store stays. A failed
-/// deletion of the staging item excuses that item.
+/// Checks that no floor item or unlock item of the new store stays. A failed deletion of the
+/// staging item excuses that item.
 fn assert_no_items(case: &Case, faulted: &str, trace: &str) {
     let floors = case.own_accounts(KeychainDomain::VersionFloor);
     assert!(floors.is_empty(), "{trace}: a floor item stays: {floors:?}");
     let mut items = case.own_accounts(KeychainDomain::UnlockSecret);
     items.retain(|acct| faulted != "kc.delete.staging" || *acct != case.staging());
-    items.extend(case.own_accounts(KeychainDomain::Directories));
     assert!(items.is_empty(), "{trace}: unlock items stay: {items:?}");
 }
 
@@ -216,8 +211,7 @@ pub(crate) fn assert_clean(case: &Case, trace: &str) {
             "{trace}: entries stay after recovery: {left:?}"
         );
     }
-    let mut items = case.own_accounts(KeychainDomain::UnlockSecret);
-    items.extend(case.own_accounts(KeychainDomain::Directories));
+    let items = case.own_accounts(KeychainDomain::UnlockSecret);
     assert!(
         items.is_empty(),
         "{trace}: unlock items outlive the wallet: {items:?}"

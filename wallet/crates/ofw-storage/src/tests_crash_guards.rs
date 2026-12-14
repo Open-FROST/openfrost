@@ -23,10 +23,7 @@ pub(crate) fn erase_guard(calls: &[Call], index: usize) -> bool {
 /// temporary file and the removal of a made directory after the record are exempt.
 pub(crate) fn create_guard(calls: &[Call], index: usize) -> bool {
     let op = calls[index].op;
-    if matches!(
-        op,
-        "kc.delete.floor" | "kc.delete.pwslot" | "kc.delete.dirs"
-    ) {
+    if matches!(op, "kc.delete.floor" | "kc.delete.pwslot") {
         return true;
     }
     if !calls[..=index].iter().any(|call| call.committed) {

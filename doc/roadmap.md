@@ -123,9 +123,7 @@ and the tree schema.
   search and CSV export. Windows support comes after phase 7.
 - **Storage follow-ups.** `ofw-keyslot` gains the native keychain factor, `0x06` in design 24. The
   desktop wallet then stops keeping its keychain secret as a password slot's password. Probe can
-  then tell a fallback password apart again (ADR 49). The app can also offer to re-register a
-  moved wallet folder and drop the old registration after the user confirms. A lock across
-  processes on each store would close the registry's races. Phase 6 needs another way to open a
+  then tell a fallback password apart again (ADR 49). Phase 6 needs another way to open a
   wallet folder without the owner's read bit, because only macOS has `O_SEARCH`. Until then,
   create on Linux returns `RestrictiveUmask` under a umask that clears the owner's read bit. A
   folder without the owner's read and search bits still needs the user's own fix outside the app.
@@ -144,8 +142,8 @@ and the tree schema.
   [modules/signer-desktop.md](modules/signer-desktop.md) gives the reason.
 - **The signer executables run on Unix only.** The state directory fsyncs directories, and the
   development signer uses a pseudo-terminal. OpenFROST plans phone support separately.
-- **A moved wallet folder keeps its old registration.** Erasing the moved folder therefore keeps
-  the unlock items, as ADR 49 says.
+- **One erase costs every copy its keychain unlock.** Plain erase deletes the store's keychain
+  items. Another copy then opens only with a fallback password, and the app warns first (ADR 49).
 - **Repair covers the folder's mode only.** `repair_wallet_permissions` fixes a wallet folder's
   mode. A wallet file that gained group or other permission bits still fails to open, and the user
   must fix the file's mode by hand.

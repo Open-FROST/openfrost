@@ -129,18 +129,6 @@ fn every_call_of_an_erase_without_proof_of_ownership() {
 
 #[test]
 #[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
-fn every_call_of_an_erase_that_the_registry_proves() {
-    every_call_of(Erase::Registered);
-}
-
-#[test]
-#[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
-fn every_call_of_an_erase_of_one_of_two_registered_copies() {
-    every_call_of(Erase::Shared);
-}
-
-#[test]
-#[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
 fn every_call_of_an_erase_of_a_moved_unpromoted_wallet() {
     every_call_of(Erase::Moved);
 }

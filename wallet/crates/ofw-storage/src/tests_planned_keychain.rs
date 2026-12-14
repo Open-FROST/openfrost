@@ -9,37 +9,32 @@ use crate::tests_crash_support::orphan_of;
 use crate::KeychainError;
 
 /// Names each keychain call by its kind and by the kind of item that it touches.
-const GETS: [&str; 5] = [
+const GETS: [&str; 4] = [
     "kc.get.floor",
-    "kc.get.dirs",
     "kc.get.pwslot",
     "kc.get.staging",
     "kc.get.other",
 ];
-const SETS: [&str; 5] = [
+const SETS: [&str; 4] = [
     "kc.set.floor",
-    "kc.set.dirs",
     "kc.set.pwslot",
     "kc.set.staging",
     "kc.set.other",
 ];
-const DELETES: [&str; 5] = [
+const DELETES: [&str; 4] = [
     "kc.delete.floor",
-    "kc.delete.dirs",
     "kc.delete.pwslot",
     "kc.delete.staging",
     "kc.delete.other",
 ];
-const LISTS: [&str; 5] = [
+const LISTS: [&str; 4] = [
     "kc.list.floor",
-    "kc.list.dirs",
     "kc.list.unlock",
     "kc.list.unlock",
     "kc.list.unlock",
 ];
-const HAS: [&str; 5] = [
+const HAS: [&str; 4] = [
     "kc.has.floor",
-    "kc.has.dirs",
     "kc.has.pwslot",
     "kc.has.staging",
     "kc.has.other",
@@ -49,10 +44,9 @@ const HAS: [&str; 5] = [
 fn call_name(call: usize, domain: KeychainDomain, account: &str) -> &'static str {
     let kind = match domain {
         KeychainDomain::VersionFloor => 0,
-        KeychainDomain::Directories => 1,
-        _ if account.starts_with("pwslot.") => 2,
-        _ if account.starts_with("staging.") => 3,
-        _ => 4,
+        _ if account.starts_with("pwslot.") => 1,
+        _ if account.starts_with("staging.") => 2,
+        _ => 3,
     };
     [GETS, SETS, DELETES, LISTS, HAS][call][kind]
 }

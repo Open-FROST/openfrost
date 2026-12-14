@@ -23,14 +23,10 @@ use crate::unlock::staging_account_for_dir;
 pub(crate) const PRIOR_MODE: u32 = 0o755;
 
 /// Lists the accounts of other wallets that every run must leave alone.
-const UNRELATED: [(KeychainDomain, &str); 4] = [
+const UNRELATED: [(KeychainDomain, &str); 3] = [
     (KeychainDomain::UnlockSecret, "pwslot.unrelated-store.1"),
     (KeychainDomain::UnlockSecret, "staging.unrelated-dir"),
     (KeychainDomain::VersionFloor, "floor.unrelated-store"),
-    (
-        KeychainDomain::Directories,
-        "dirs.unrelated-store.unrelated-dir",
-    ),
 ];
 
 /// Holds one run's wallet directory, its keychain and whether the directory must outlive the run.
@@ -39,8 +35,8 @@ pub(crate) struct Case {
     pub(crate) dir: PathBuf,
     pub(crate) existed: bool,
     pub(crate) kc: PlannedKeychain,
-    /// Lists the items of the wallet's store that every run must keep with their values. Nothing
-    /// proves ownership of these items, or another folder still needs the items.
+    /// Lists the items of the wallet's store that every run must keep with their values, because
+    /// nothing proves ownership of the items.
     pub(crate) kept: Vec<(KeychainDomain, String, Vec<u8>)>,
     /// Marks a keyring below its floor, which no recovery can open.
     pub(crate) below_floor: bool,

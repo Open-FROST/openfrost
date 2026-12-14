@@ -30,26 +30,21 @@ pub(crate) struct ExpectedFloor {
     pub(crate) missing_until_open: bool,
 }
 
-/// Names the state that an erase run starts from. Every wallet starts registered, with an
-/// orphaned item of its store.
+/// Names the state that an erase run starts from. Every wallet starts with an orphaned item of
+/// its store.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Erase {
     /// The run erases the wallet as made.
     Fresh,
     /// The wallet lost its floor item, so the open inside erase raises the floor again.
     NoFloor,
-    /// The wallet lost its keychain item and its registration, so nothing proves ownership. The
-    /// orphaned item stays.
+    /// The wallet lost its keychain item, so nothing proves ownership. The orphaned item stays.
     NotOwned,
-    /// The wallet lost its keychain item, and its registration proves ownership.
-    Registered,
-    /// The registry lists another folder for the store, so the store's items stay.
-    Shared,
-    /// Create stopped before the registration and the promotion, and then the folder moved. A
-    /// staging item of the old path opens the keyring.
+    /// Create stopped before the promotion, and then the folder moved. The staging item of the old
+    /// path opens the keyring, and the item and the orphaned item stay.
     Moved,
-    /// The floor passed the keyring's generation, and the registration is gone. The live item opens
-    /// only an older copy, which proves nothing, so the items stay.
+    /// The floor passed the keyring's generation. The live item opens only an older copy, which
+    /// proves nothing, so the items stay.
     BelowFloor,
     /// The run resumes an erase that crashed at the numbered call.
     ResumedAt(usize),
@@ -83,34 +78,18 @@ fn wallet_case() -> (Case, StoreId, String) {
     (case, store, live)
 }
 
-/// Deletes the wallet's registration.
-fn unregister(case: &mut Case) {
-    for account in case.own_accounts(KeychainDomain::Directories) {
-        case.kc
-            .inner
-            .delete(KeychainDomain::Directories, &account)
-            .unwrap();
-    }
-}
-
 /// Makes the wallet's state for `start`.
 pub(crate) fn start_wallet(start: Erase) -> Case {
     let (mut case, store, live) = wallet_case();
     let (floor, orphan) = (floor_account(store), orphan_of(&live));
-    case.opens_with_keychain = matches!(
-        start,
-        Erase::Fresh | Erase::NoFloor | Erase::Shared | Erase::ResumedAt(_)
-    );
+    case.opens_with_keychain = matches!(start, Erase::Fresh | Erase::NoFloor | Erase::ResumedAt(_));
     match start {
         Erase::NoFloor => no_floor(&mut case, &floor),
         Erase::NotOwned => {
             case.kc.inner.delete(UNLOCK, &live).unwrap();
-            unregister(&mut case);
             case.keep(UNLOCK, &orphan);
         }
-        Erase::Registered => case.kc.inner.delete(UNLOCK, &live).unwrap(),
-        Erase::Shared => share(&mut case, store, &live, &orphan),
-        Erase::Moved => move_unpromoted(&mut case, &live),
+        Erase::Moved => move_unpromoted(&mut case, &live, &orphan),
         Erase::BelowFloor => raise_floor_past(&mut case, &floor, [&live, &orphan]),
         Erase::Fresh | Erase::ResumedAt(_) => {}
     }
@@ -126,29 +105,18 @@ fn no_floor(case: &mut Case, floor: &str) {
     case.floor.as_mut().unwrap().missing_until_open = true;
 }
 
-/// Registers another folder for the store. The open in a recovery sweeps the orphaned item, so
-/// the fixture drops the item.
-fn share(case: &mut Case, store: StoreId, live: &str, orphan: &str) {
-    let other = format!("dirs.{}.{}", store.to_hex(), "ab".repeat(32));
-    let kc = &mut case.kc.inner;
-    kc.delete(UNLOCK, orphan).unwrap();
-    kc.set(KeychainDomain::Directories, &other, &[1]).unwrap();
-    case.keep(UNLOCK, live);
-    case.keep(KeychainDomain::VersionFloor, &floor_account(store));
-    case.keep(KeychainDomain::Directories, &other);
-}
-
-/// Moves the live item's secret to another folder's staging item and drops the registration.
-fn move_unpromoted(case: &mut Case, live: &str) {
+/// Moves the live item's secret to another folder's staging item.
+fn move_unpromoted(case: &mut Case, live: &str, orphan: &str) {
     let staging = format!("staging.{}", "cd".repeat(32));
     let kc = &mut case.kc.inner;
     let secret = kc.get(UNLOCK, live).unwrap().unwrap();
     kc.set(UNLOCK, &staging, secret.as_bytes()).unwrap();
     kc.delete(UNLOCK, live).unwrap();
-    unregister(case);
+    case.keep(UNLOCK, &staging);
+    case.keep(UNLOCK, orphan);
 }
 
-/// Raises the floor past the keyring's generation and drops the registration.
+/// Raises the floor past the keyring's generation.
 fn raise_floor_past(case: &mut Case, floor: &str, items: [&str; 2]) {
     let kc = &mut case.kc.inner;
     let read = kc
@@ -160,7 +128,6 @@ fn raise_floor_past(case: &mut Case, floor: &str, items: [&str; 2]) {
     kc.set(KeychainDomain::VersionFloor, floor, &raised)
         .unwrap();
     case.floor.as_mut().unwrap().value = raised.to_vec();
-    unregister(case);
     for item in items {
         case.keep(UNLOCK, item);
     }

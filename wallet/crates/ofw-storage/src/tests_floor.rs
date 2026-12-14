@@ -46,15 +46,10 @@ fn an_open_refuses_a_copy_whose_floor_rose_during_the_open() {
     assert_eq!(opened.err(), Some(StorageError::BelowFloor));
 }
 
-/// The registry proof stays out of this test, so only the live item can prove ownership.
 #[test]
 fn an_erase_keeps_the_items_when_the_floor_rose_during_its_proof() {
     let dir = TestDir::new("floor-rises-erase");
     let mut kc = wallet_whose_floor_rises(&dir);
-    let dirs = KeychainDomain::Directories;
-    for account in kc.inner.list_accounts(dirs).unwrap() {
-        kc.inner.delete(dirs, &account).unwrap();
-    }
     erase_wallet(&dir.wallet(), &mut kc).expect("erase of the stale copy");
     let items = kc
         .inner

@@ -514,22 +514,25 @@ Dan answered eleven questions about desktop wallet storage on 2026-12-14, and he
 recommendation. [modules/ofw-storage-protocol.md](modules/ofw-storage-protocol.md) states the
 resulting rules step by step.
 
+Review rounds 5 to 7 then found 14, 14 and 9 Important issues, so the fix loop didn't converge.
+Most issues came from three rule sets: the folder registry, create on a found folder, and mode
+repairs. On 2026-12-14 Dan accepted the smaller rules of decision section 10, option 1. Erase
+became plain, create takes only an absent or empty folder, create refuses a narrowing umask, and
+storage no longer repairs owner bits. Each smaller rule removes a class of findings with its code.
+
 A create that commits but can't finish returns `CreatedIncomplete`. The error names the missing
 part: the first commit's cleanup, the keychain item or the fallback password. For the fallback
 password, the error tells a missing password, an unfinished commit and an unknown commit apart.
 The wallet stays, and the app can offer to add a missing password. A create whose rollback
 leaves its erase record returns `ErasePending`, and the next erase finishes the rollback.
 
-Each folder that holds a copy of a store has a keychain registration, `dirs.<store>.<folder hash>`.
-Create registers the folder after the commit, and every open registers the folder again. Erase
-deletes a store's unlock items only when the registry lists no other folder for the store. Erasing
-a copy therefore leaves every other copy able to open.
-
-Erase accepts three proofs of ownership. A live `pwslot` item opens the keyring, the registry lists
-this folder for the keyring's store, or a staging item opens the keyring. The registry proof needs
-no machinery beyond the registry, so the proof came with the registry. On the last folder, erase
-also deletes every staging item whose secret opens the keyring. Each proof outlives the weaker
-proofs during the deletions, so an interrupted erase keeps a proof for its retry.
+Erase is plain. It deletes the store's `pwslot` items once a live item opens the keyring at or
+above the floor. It always deletes the folder's own staging item, and never another folder's
+staging item. Erase keeps no registry of folders. Every copy of a store shares the store's
+items, so erasing one copy costs every other copy its keychain unlock. A copy without a fallback
+password then no longer opens. `WalletProbe::erase_warning` names this loss, and the app shows the
+warning before the erase. The registry that kept the items for other copies had two races, and a
+moved folder defeated the registry. Plain erase removes the registry with both residuals.
 
 Erase keeps `floor.<store>`, so a restored archive of an erased store can't open below its last
 generation. Only a rollback deletes a floor item, because the rollback's store never reached the
@@ -560,6 +563,5 @@ Design 24 still describes the older keychain schema. A proposed amendment brings
 cleanup and erase rules to this schema. Dan reviews the amendment and commits the amendment in the
 studio repository, because the phone-signer machine shares that design.
 
-Two residuals remain. The registry stores path hashes, so a moved folder keeps its old
-registration. Erasing the moved folder then keeps the unlock items. Two processes that erase two
-copies at once can each see the other copy's registration and keep the items.
+A moved folder's staging item survives an erase of the moved folder. The item opens the store
+only from its old path.

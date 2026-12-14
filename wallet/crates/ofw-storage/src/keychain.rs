@@ -19,15 +19,13 @@ pub const MAX_KEYCHAIN_ITEM_BYTES: usize = 4096;
 /// Maximum byte length accepted for a keychain account name or service prefix.
 pub const MAX_KEYCHAIN_NAME_LEN: usize = 128;
 
-/// Logical keychain domain that separates unlock secrets, version floors and folder registrations.
+/// Logical keychain domain that separates unlock secrets and version floors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum KeychainDomain {
     /// Holds 32-byte random unlock secrets (`pwslot.*` and `staging.*`).
     UnlockSecret,
     /// Holds 8-byte little-endian monotone generation floors (`floor.*`).
     VersionFloor,
-    /// Holds one registration per folder that holds a copy of a store (`dirs.*`).
-    Directories,
 }
 
 impl KeychainDomain {
@@ -36,7 +34,6 @@ impl KeychainDomain {
         match self {
             Self::UnlockSecret => "org.openfrost.wallet.unlock",
             Self::VersionFloor => "org.openfrost.wallet.floor",
-            Self::Directories => "org.openfrost.wallet.dirs",
         }
     }
 
@@ -45,7 +42,6 @@ impl KeychainDomain {
         let suffix = match self {
             Self::UnlockSecret => "unlock",
             Self::VersionFloor => "floor",
-            Self::Directories => "dirs",
         };
         format!("{prefix}.{suffix}")
     }

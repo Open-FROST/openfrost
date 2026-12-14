@@ -18,7 +18,6 @@
 
 mod codec;
 mod dir_origin;
-mod dir_registry;
 mod entropy;
 mod erase_owner;
 mod erase_record;
@@ -83,9 +82,9 @@ mod tests_draws;
 #[cfg(all(test, unix))]
 mod tests_erase;
 #[cfg(all(test, unix))]
-mod tests_erase_recovery;
+mod tests_erase_copies;
 #[cfg(all(test, unix))]
-mod tests_erase_registry;
+mod tests_erase_recovery;
 #[cfg(all(test, unix))]
 mod tests_faulty_keychain;
 #[cfg(all(test, unix))]
@@ -151,5 +150,5 @@ pub use wallet_create::create_wallet;
 pub use wallet_dir::{
     open_with_keychain, open_with_password, probe_wallet, repair_wallet_permissions,
 };
-pub use wallet_erase::erase_wallet;
+pub use wallet_erase::{erase_wallet, EraseWarning};
 pub use wallet_session::OpenedWallet;
