@@ -7,9 +7,10 @@
 mod common;
 
 use std::cell::Cell;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::net::TcpStream;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -49,26 +50,28 @@ impl PinStore for SlowLookupStore {
     }
 }
 
-fn dribble_window(tcp: &mut TcpStream, dribble_for: Duration) -> usize {
+fn dribble_window(tcp: &mut TcpStream, dribble_for: Duration) -> Option<Instant> {
     let stop_at = Instant::now() + dribble_for;
-    let mut sent = 0usize;
+    let mut last_sent = None;
     while Instant::now() < stop_at {
         if tcp.write_all(&[0x02]).is_err() {
-            break;
+            return last_sent;
         }
-        sent += 1;
+        last_sent = Some(Instant::now());
         thread::sleep(Duration::from_millis(50));
     }
-    sent
+    if tcp.write_all(&[0x02]).is_ok() {
+        last_sent = Some(Instant::now());
+    }
+    last_sent
 }
 
-#[test]
-fn dribble_then_stall_handshake_hits_aggregate_connect_deadline() {
-    let (addr, cancel, srv) = spawn_raw_handshake_peer(|mut tcp| {
-        let sent = dribble_window(&mut tcp, Duration::from_millis(1_250));
-        let mut req = [0u8; 64];
-        let _ = tcp.read(&mut req);
-        sent
+fn run_dribble_then_stall_trial() -> bool {
+    let (done_tx, done_rx) = mpsc::channel();
+    let (addr, cancel, srv) = spawn_raw_handshake_peer(move |mut tcp| {
+        let last_sent = dribble_window(&mut tcp, Duration::from_millis(1_250));
+        let _ = done_rx.recv_timeout(Duration::from_secs(10));
+        last_sent
     });
     let timeouts = Timeouts {
         connect: Duration::from_millis(2_050),
@@ -83,14 +86,23 @@ fn dribble_then_stall_handshake_hits_aggregate_connect_deadline() {
     let err = connect_tcp(addr, timeouts, cfg).unwrap_err();
     let elapsed = started.elapsed();
     cancel.store(true, Ordering::Release);
+    let _ = done_tx.send(());
+    let last_sent = srv.join().unwrap();
     assert!(elapsed >= timeouts.connect, "early {elapsed:?}");
     assert!(elapsed < Duration::from_millis(2_950), "took {elapsed:?}");
-    let is_timeout = matches!(
-        &err,
-        TlsError::Io(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock)
-    );
-    assert!(is_timeout, "expected timeout error, got {err:?}");
-    assert!(srv.join().unwrap() > 0, "no dribble sent");
+    assert!(matches!(&err, TlsError::Io(e) if e.kind() == io::ErrorKind::TimedOut));
+    last_sent
+        .is_some_and(|at| at.saturating_duration_since(started) >= Duration::from_millis(1_100))
+}
+
+#[test]
+fn dribble_then_stall_handshake_hits_aggregate_connect_deadline() {
+    for _ in 0..3 {
+        if run_dribble_then_stall_trial() {
+            return;
+        }
+    }
+    panic!("no trial recorded a late enough dribble byte");
 }
 
 #[test]

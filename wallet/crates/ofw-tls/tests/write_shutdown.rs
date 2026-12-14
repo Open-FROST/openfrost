@@ -225,11 +225,10 @@ fn slow_loris_handshake_dribble_hits_aggregate_connect_deadline() {
     cancel.store(true, Ordering::Release);
     assert!(elapsed >= timeouts.connect, "early {elapsed:?}");
     assert!(elapsed < Duration::from_millis(2_950), "took {elapsed:?}");
-    let is_timeout = matches!(
-        &err,
-        TlsError::Io(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock)
+    assert!(
+        matches!(&err, TlsError::Io(e) if e.kind() == io::ErrorKind::TimedOut),
+        "expected TimedOut, got {err:?}"
     );
-    assert!(is_timeout, "expected timeout error, got {err:?}");
     assert!(srv.join().unwrap() > 0, "no dribble sent");
 }
 
