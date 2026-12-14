@@ -15,11 +15,15 @@ const FLOOR_BYTES: usize = 8;
 /// Serializes in-process read-compare-set floor updates across concurrent handles.
 static FLOOR_RAISE_LOCK: Mutex<()> = Mutex::new(());
 
+/// Writes of one raise before the raise fails closed. Each write after the first answers a write
+/// of a lower floor by another process.
+const MAX_FLOOR_WRITES: usize = 3;
+
 /// Adapts any [`KeychainBackend`] to [`ofw_keyslot::VersionFloor`] with monotone `max` updates.
 ///
 /// In-process raises serialize through a process-wide mutex. Two processes that open copies of one
-/// store in different directories hold different directory locks. Their raises can interleave and
-/// lower the floor, and the module doc records this residual.
+/// store in different directories hold different directory locks, so their raises can interleave.
+/// Each raise therefore reads the floor back and writes the floor again while the value is lower.
 pub struct KeychainFloor<'a> {
     backend: &'a mut dyn KeychainBackend,
 }
@@ -52,21 +56,28 @@ impl VersionFloor for KeychainFloor<'_> {
         Ok(Some(u64::from_le_bytes(raw)))
     }
 
+    /// Raises the floor to `generation`, reads the floor back and repeats while the stored value
+    /// is lower. A floor that stays low after [`MAX_FLOOR_WRITES`] writes fails the raise.
     fn raise(&mut self, store: &StoreId, generation: u64) -> Result<(), FloorError> {
         let _guard = FLOOR_RAISE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(current) = self.read(store)? {
-            if current >= generation {
+        let account = floor_account(*store);
+        for _ in 0..MAX_FLOOR_WRITES {
+            if self
+                .read(store)?
+                .is_some_and(|current| current >= generation)
+            {
                 return Ok(());
             }
+            let value = generation.to_le_bytes();
+            (self
+                .backend
+                .set(KeychainDomain::VersionFloor, &account, &value))
+            .map_err(map_floor_err)?;
         }
-        let account = floor_account(*store);
-        self.backend
-            .set(
-                KeychainDomain::VersionFloor,
-                &account,
-                &generation.to_le_bytes(),
-            )
-            .map_err(map_floor_err)
+        match self.read(store)? {
+            Some(current) if current >= generation => Ok(()),
+            _ => Err(FloorError::Io),
+        }
     }
 }
 
@@ -171,6 +182,55 @@ mod tests {
         assert_eq!(floor.read(&store), Ok(None));
         floor.raise(&store, 9).expect("repairs corrupt length");
         assert_eq!(floor.read(&store), Ok(Some(9)));
+    }
+
+    /// Lowers the floor right after each of the first `races` floor writes, as a second process
+    /// with an older copy of the store does when its raise interleaves.
+    struct RacingKeychain {
+        inner: MemoryKeychain,
+        races: usize,
+        sets: usize,
+    }
+
+    impl KeychainBackend for RacingKeychain {
+        fn get(
+            &self,
+            domain: KeychainDomain,
+            account: &str,
+        ) -> Result<Option<ofw_secret::Secret>, KeychainError> {
+            self.inner.get(domain, account)
+        }
+        fn set(&mut self, d: KeychainDomain, acct: &str, val: &[u8]) -> Result<(), KeychainError> {
+            self.sets += 1;
+            self.inner.set(d, acct, val)?;
+            let raised = u64::from_le_bytes(val.try_into().unwrap());
+            if self.sets <= self.races {
+                self.inner.set(d, acct, &(raised - 1).to_le_bytes())?;
+            }
+            Ok(())
+        }
+        fn delete(&mut self, d: KeychainDomain, acct: &str) -> Result<(), KeychainError> {
+            self.inner.delete(d, acct)
+        }
+        fn list_accounts(&self, d: KeychainDomain) -> Result<Vec<String>, KeychainError> {
+            self.inner.list_accounts(d)
+        }
+    }
+
+    #[test]
+    fn a_raise_that_another_process_undoes_raises_the_floor_again() {
+        let store = StoreId::new([0xEF; 16]);
+        let mut kc = RacingKeychain {
+            inner: MemoryKeychain::new(),
+            races: 1,
+            sets: 0,
+        };
+        KeychainFloor::new(&mut kc).raise(&store, 7).unwrap();
+        assert_eq!(KeychainFloor::new(&mut kc).read(&store), Ok(Some(7)));
+        assert_eq!(kc.sets, 2);
+        kc.races = usize::MAX;
+        let endless = KeychainFloor::new(&mut kc).raise(&store, 9);
+        assert_eq!(endless, Err(FloorError::Io));
     }
 
     #[test]
