@@ -145,8 +145,8 @@ where
             let Ok((tcp, _)) = listener.accept() else {
                 break;
             };
-            let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
-            let _ = tcp.set_write_timeout(Some(Duration::from_secs(5)));
+            let _ = tcp.set_read_timeout(Some(Duration::from_secs(15)));
+            let _ = tcp.set_write_timeout(Some(Duration::from_secs(15)));
             if let Some(tls) = accept_tls(tcp, &identity) {
                 handler(tls);
             }
