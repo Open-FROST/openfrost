@@ -10,7 +10,7 @@ use ofw_keyslot::{Keyring, MissingFloor, Password, Platform};
 use crate::keychain::{floor_account, KeychainBackend, KeychainDomain};
 use crate::layout::KEYRING_FILE;
 use crate::tests_crash_fixtures::ExpectedFloor;
-use crate::tests_crash_support::Case;
+use crate::tests_crash_support::{planned, Case};
 use crate::tests_lifecycle::T0;
 use crate::unlock::{CreateAuth, WalletProbe};
 use crate::wallet_create::create_wallet;
@@ -68,7 +68,14 @@ fn erase(case: &mut Case, what: &str, trace: &str) {
     erased.unwrap_or_else(|e| panic!("{trace}: {what}: {e:?}"));
 }
 
-type Opened = (Result<(), StorageError>, Option<Result<(), StorageError>>);
+/// Names where a keychain open found its secret.
+#[derive(Debug, PartialEq)]
+enum Via {
+    Live,
+    Staging,
+}
+
+type Opened = (Result<Via, StorageError>, Option<Result<(), StorageError>>);
 
 /// Names the floor item of the keyring that a create run left. Recovery opens the wallet, so the
 /// item ends at the keyring's generation, and the erase after the open keeps the item. A run that
@@ -94,10 +101,14 @@ pub(crate) fn expect_committed_floor(case: &mut Case, trace: &str) {
     });
 }
 
-/// Opens a wallet with its keychain item and with `password`, under one floor rule.
+/// Opens a wallet with its keychain item and with `password`, under one floor rule. A keychain
+/// open that read the staging item reports `Via::Staging`.
 fn open_both(case: &mut Case, password: Option<&Password>, missing: MissingFloor) -> Opened {
     let dir = case.dir.clone();
-    let by_keychain = open_with_keychain(&dir, &mut case.kc, missing).map(drop);
+    let open = |case: &mut Case| open_with_keychain(&dir, &mut case.kc, missing);
+    let (by_keychain, calls) = planned(None, case, open);
+    let staged = calls.iter().any(|call| call.op == "kc.get.staging");
+    let by_keychain = by_keychain.map(|_| if staged { Via::Staging } else { Via::Live });
     let by_password =
         password.map(|p| open_with_password(&dir, p, &mut case.kc, missing).map(drop));
     (by_keychain, by_password)
@@ -115,21 +126,26 @@ fn floor_gone(case: &Case) -> bool {
 /// Checks that each required open refused a missing floor, and that no open refused a present
 /// floor.
 fn assert_refusal(opened: &Opened, keychain: bool, gone: bool, trace: &str) {
-    let missing = Err(StorageError::MissingFloor);
-    let by_password = opened.1.as_ref().map(|result| *result == missing);
-    let refused = (!keychain || opened.0 == missing) && by_password != Some(false);
-    let any = opened.0 == missing || by_password == Some(true);
+    let missing = |err: Option<&StorageError>| err == Some(&StorageError::MissingFloor);
+    let by_keychain = missing(opened.0.as_ref().err());
+    let by_password = opened
+        .1
+        .as_ref()
+        .map(|result| missing(result.as_ref().err()));
+    let refused = (!keychain || by_keychain) && by_password != Some(false);
+    let any = by_keychain || by_password == Some(true);
     assert!(
         if gone { refused } else { !any },
         "{trace}: floor gone {gone}, opens {opened:?}"
     );
 }
 
-/// Opens a committed wallet with each credential that the scenario gave the wallet. The keychain
-/// item must open a wallet whose scenario enrolled a keychain slot, and `password` must open the
-/// wallet too. The scenario decides, not the slot count, because only a whole wallet commits
-/// without its record. Each open refuses a missing floor first, and confirms the floor only when
-/// the floor item is really gone.
+/// Opens a committed wallet with each credential that the scenario gave the wallet. The live
+/// keychain item must open a wallet whose scenario enrolled a keychain slot, because create
+/// promoted the secret before it removed its record. Staging recovery would hide a broken live
+/// item. `password` must open the wallet too. The scenario decides, not the slot count, because
+/// only a whole wallet commits without its record. Each open refuses a missing floor first, and
+/// confirms the floor only when the floor item is really gone.
 fn open_committed(case: &mut Case, password: Option<&Password>, trace: &str) {
     let keychain = case.opens_with_keychain;
     if !keychain && password.is_none() {
@@ -142,7 +158,7 @@ fn open_committed(case: &mut Case, password: Option<&Password>, trace: &str) {
         opened = open_both(case, password, MissingFloor::Accept);
     }
     let (by_keychain, by_password) = opened;
-    let keychain_ok = !keychain || by_keychain.is_ok();
+    let keychain_ok = !keychain || by_keychain == Ok(Via::Live);
     let password_ok = by_password.is_none_or(|opened| opened.is_ok());
     assert!(
         keychain_ok && password_ok,
@@ -162,4 +178,28 @@ fn recovery_opens_with_every_credential_of_the_scenario() {
     expect_committed_floor(&mut case, "one keychain slot");
     let password = crate::tests_lifecycle::pw("correct-horse-not-enrolled");
     recover(&mut case, Some(&password), "one keychain slot");
+}
+
+/// Recovery opens a committed keychain wallet only through its live item. A broken live item
+/// next to a good staging item thus fails recovery.
+#[test]
+#[should_panic(expected = "committed wallet")]
+fn recovery_opens_a_committed_wallet_through_its_live_item() {
+    let mut case = Case::new("recover-live-item", false);
+    let created = create_wallet(&case.dir, CreateAuth::Keychain, &mut case.kc, T0);
+    drop(created.unwrap());
+    let unlock = KeychainDomain::UnlockSecret;
+    let accounts = case.own_accounts(unlock);
+    let live = accounts.iter().find(|acct| acct.starts_with("pwslot."));
+    let live = live.unwrap();
+    let secret = case.kc.inner.get(unlock, live).unwrap().unwrap();
+    let broken = vec![0x55; secret.len()];
+    case.kc
+        .inner
+        .set(unlock, &case.staging(), secret.as_bytes())
+        .unwrap();
+    case.kc.inner.set(unlock, live, &broken).unwrap();
+    case.opens_with_keychain = true;
+    expect_committed_floor(&mut case, "a broken live item");
+    recover(&mut case, None, "a broken live item");
 }
