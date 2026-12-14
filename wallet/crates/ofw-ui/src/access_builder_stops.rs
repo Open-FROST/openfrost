@@ -19,7 +19,7 @@ impl A11yBuilder<'_> {
             self.record_takes_keys(index)
                 && stops.iter().any(|&raw| {
                     let live = self.id_map.resolve_live(raw);
-                    self.first_declarer(start, live) == Some(index) && self.is_eligible_stop(live)
+                    self.first_declarer(live) == Some(index) && self.is_eligible_stop(live)
                 })
         })
     }
@@ -36,10 +36,11 @@ impl A11yBuilder<'_> {
     }
 
     /// `first_declarer` mirrors `Records::seal_stops`: keys for a stop go to the first widget in
-    /// build order that lists it and holds its publisher.
-    fn first_declarer(&self, start: usize, live: NodeId) -> Option<usize> {
+    /// build order that lists it and holds its publisher. The search starts at the tree's root, so
+    /// an ancestor outside `start` that lists the stop takes it, as in the final order.
+    fn first_declarer(&self, live: NodeId) -> Option<usize> {
         let publisher = self.records.publisher(live)?;
-        (start..self.records.len()).find(|&index| {
+        (0..self.records.len()).find(|&index| {
             let rec = self.records.get(index);
             let lists =
                 rec.is_some_and(|r| r.stops.iter().any(|&s| self.id_map.resolve_live(s) == live));
