@@ -682,14 +682,16 @@ chrome widgets.
   `Tab`, `Shift+Tab` and `A11yAction::Focus`. The focus target is the focused node, or the active
   descendant of a focused composite such as a menu or a rail, so keys that move an active row or
   item reveal it. A reflow that moves a target the viewport showed brings it back into view, while a
-  wheel scroll that left the target out of view stays. The sheet clips off-screen focus rings and
-  pauses wheel, paging and focus scrolling during live pointer captures. Unhandled text-producing
-  keys return `Handled::No` so macOS delivers paired text events into dialog fields. Unhandled text
-  and paste events also return `Handled::No` so `App` wipes secret buffers while modal reach blocks
-  background widgets. `ColumnWidthDialog` validates ASCII integers across its configured range
-  (default `16` to `4096` points) and syncs live field and preedit text. It clears invalid state on
-  edit and when a composition ends by any path, links errors through `described_by`, wraps narrow
-  layouts and passes the entered caller into callbacks.
+  wheel scroll that left the target out of view stays. The reveal keeps a margin of up to 6 points
+  around the target, shrunk to the room the viewport has, so a target that fits is never clipped.
+  The sheet clips off-screen focus rings and pauses wheel, paging and focus scrolling during live
+  pointer captures. Unhandled text-producing keys return `Handled::No` so macOS delivers paired
+  text events into dialog fields. Unhandled text and paste events also return `Handled::No` so
+  `App` wipes secret buffers while modal reach blocks background widgets. `ColumnWidthDialog`
+  validates ASCII integers across its configured range (default `16` to `4096` points) and syncs
+  live field and preedit text. It clears invalid state on edit and when a composition ends by any
+  path, links errors through `described_by`, wraps narrow layouts and passes the entered caller into
+  callbacks.
 - **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
   check items, radio items, separators and submenus. It supports shortcut labels and matching.
   `Escape` and the unmodified arrow, `Home`, `End`, `Enter` and `Space` keys stay with the menu,

@@ -70,8 +70,9 @@ fn dialog_reveals_the_active_menu_row_that_keys_move() {
     );
 }
 
-#[test]
-fn dialog_reveals_the_active_rail_item_that_keys_move() {
+/// `rail_dialog_app` opens a dialog around a tall side rail in a window `height` points high and
+/// focuses the rail.
+fn rail_dialog_app(height: f32) -> App {
     let mut ids = NodeIdMap::new();
     let rail_id = id(&mut ids, "rail");
     let items: Vec<RailItem> = (0..24)
@@ -81,13 +82,23 @@ fn dialog_reveals_the_active_rail_item_that_keys_move() {
     let mut dlg = Dialog::new(Button::new("BG"), rail).title("Pages");
     let _ = dlg.open_from(None);
     let mut app = App::with_id_map(Box::new(dlg), Theme::light(), ids);
-    app.resize(Size::new(400.0, 240.0), 1.0);
+    app.resize(Size::new(400.0, height), 1.0);
     let _ = app.set_focus(Some(rail_id));
-    press(&mut app, Key::End);
-    assert!(
-        shown_whole(&node(&app, "Page 23")),
-        "End left the last item clipped"
-    );
+    app
+}
+
+#[test]
+fn dialog_reveals_the_active_rail_item_that_keys_move() {
+    // At 56 points the dialog viewport is exactly one rail item high, with no room for a margin.
+    for height in [240.0, 56.0] {
+        let mut app = rail_dialog_app(height);
+        press(&mut app, Key::End);
+        let last = node(&app, "Page 23");
+        assert!(
+            shown_whole(&last),
+            "End left the last item clipped at {height}"
+        );
+    }
 }
 
 /// `done_dialog` opens a dialog with a short note and a focused `Done` button. It returns the

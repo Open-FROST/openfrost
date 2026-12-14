@@ -98,8 +98,10 @@ pub(super) fn scroll_to_keep_visible(
     if max_scroll <= 0.0 || viewport_h <= 0.0 || !target.origin().is_finite() {
         return 0.0;
     }
-    let top = (target.y - FOCUS_SCROLL_MARGIN).max(0.0);
-    let bottom = target.bottom() + FOCUS_SCROLL_MARGIN;
+    // The margin shrinks to the spare room, so a target that fits the viewport never clips.
+    let margin = FOCUS_SCROLL_MARGIN.min(((viewport_h - target.h) * 0.5).max(0.0));
+    let top = (target.y - margin).max(0.0);
+    let bottom = target.bottom() + margin;
     let next = if bottom - top > viewport_h {
         if top <= scroll_y && bottom >= scroll_y + viewport_h {
             scroll_y
