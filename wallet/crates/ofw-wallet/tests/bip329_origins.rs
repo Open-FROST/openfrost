@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use ofw_wallet::{LabelStore, WalletError, WalletNetwork};
+use ofw_wallet::{Bip329Type, LabelStore, WalletError, WalletNetwork};
 
 const NET: WalletNetwork = WalletNetwork::Main;
 const TXID: &str = "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b";
@@ -95,4 +95,30 @@ fn multisig_origins_follow_the_key_limit_of_their_wrapper() {
         let res = LabelStore::new(NET).import_jsonl(&over);
         assert_eq!(res, Err(WalletError::InvalidLabelRecord), "{shape}");
     }
+}
+
+#[test]
+fn sortedmulti_origins_match_in_any_key_order_and_multi_keeps_its_order() {
+    let sorted = "wsh(sortedmulti(2,[11111111/48'/0'/0'/2'],[22222222/48'/0'/0'/2']))";
+    let reversed = "wsh(sortedmulti(2,[22222222/48h/0h/0h/2h],[11111111/48'/0'/0'/2']))";
+    let mut store = LabelStore::new(NET);
+    store.import_jsonl(&tx_line(reversed, "Vault")).unwrap();
+    assert_eq!(
+        store.label_for(Bip329Type::Tx, TXID, Some(sorted)),
+        Some("Vault")
+    );
+    store.import_jsonl(&tx_line(sorted, "Vault two")).unwrap();
+    assert_eq!(store.len(), 1);
+    assert_eq!(
+        store.label_for(Bip329Type::Tx, TXID, Some(reversed)),
+        Some("Vault two")
+    );
+    assert!(store.export_jsonl().contains(sorted));
+    let multi = |origin: &str| origin.replace("sortedmulti", "multi");
+    let mut ordered = LabelStore::new(NET);
+    ordered
+        .import_jsonl(&tx_line(&multi(reversed), "Ordered"))
+        .unwrap();
+    let lookup = ordered.label_for(Bip329Type::Tx, TXID, Some(&multi(sorted)));
+    assert_eq!(lookup, None);
 }

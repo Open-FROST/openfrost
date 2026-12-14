@@ -85,8 +85,10 @@ so results stay byte-for-byte deterministic.
     `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
     `sortedmulti`, inside `sh` and `wsh` where descriptors allow such nesting. A multisig holds at
     most 3 keys bare, 15 keys directly inside `sh`, and 20 keys inside `wsh`. The store keeps one
-    canonical spelling, with a lowercase fingerprint and `'` for hardened steps. An origin over the
-    `2 KiB` cap fails with `InvalidLabelRecord`.
+    canonical spelling, with a lowercase fingerprint and `'` for hardened steps. The canonical
+    spelling of `sortedmulti` also sorts its key origins, because every order of the same keys gives
+    the same script. A `multi` keeps the order of its keys. An origin over the `2 KiB` cap fails
+    with `InvalidLabelRecord`.
   - **Lookups.** Writes and lookups normalize the reference and the origin through one shared
     function. A lookup therefore finds a record under every spelling that a write accepts.
     `label_for` takes the asking wallet's origin, which `WalletDescriptor::abbreviated_origin`

@@ -4,6 +4,10 @@
 //! information, such as `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, and
 //! `tr` around one key origin, and `multi` and `sortedmulti` with a threshold and key origins.
 //! `sh` and `wsh` wrap those forms where BIP-381 and BIP-382 allow such nesting.
+//!
+//! The canonical spelling of `sortedmulti` sorts its key origins. A `sortedmulti` sorts its keys,
+//! so every order of the same keys gives the same script and the same wallet. A `multi` keeps
+//! its order, because the order of its keys changes the script.
 
 use crate::WalletError;
 
@@ -55,23 +59,43 @@ impl<'a> Cursor<'a> {
         self.expect(b'(')?;
         match name {
             "sh" | "wsh" => self.script(Some(name))?,
-            "multi" | "sortedmulti" => self.multi(max_multi_keys(parent))?,
+            "multi" | "sortedmulti" => {
+                self.multi(max_multi_keys(parent), name == "sortedmulti")?;
+            }
             _ => self.key_origin()?,
         }
         self.expect(b')')
     }
 
-    /// Reads `k,[origin],[origin]...` with `1 <= k <= n <= max_keys`.
-    fn multi(&mut self, max_keys: usize) -> Result<(), WalletError> {
+    /// Reads `k,[origin],[origin]...` with `1 <= k <= n <= max_keys`, and sorts the written key
+    /// origins when `sorted` is true.
+    fn multi(&mut self, max_keys: usize, sorted: bool) -> Result<(), WalletError> {
         let threshold = self.number()?;
+        let keys_start = self.out.len();
         let mut keys = 0;
         while self.rest.starts_with(',') {
             self.expect(b',')?;
             self.key_origin()?;
             keys += 1;
         }
+        if sorted {
+            self.sort_key_origins(keys_start);
+        }
         let valid = threshold >= 1 && threshold as usize <= keys && keys <= max_keys;
         valid.then_some(()).ok_or(WalletError::InvalidLabelRecord)
+    }
+
+    /// Sorts the canonical key origins written since `start`, each with its leading comma.
+    ///
+    /// A key origin holds no comma, so each comma starts the next key origin.
+    fn sort_key_origins(&mut self, start: usize) {
+        let written = self.out.split_off(start);
+        let mut origins: Vec<&str> = written.split(',').skip(1).collect();
+        origins.sort_unstable();
+        for origin in origins {
+            self.out.push(',');
+            self.out.push_str(origin);
+        }
     }
 
     /// Reads `[fingerprint/step/step...]`, where a step is a child number with `'` or `h`.
