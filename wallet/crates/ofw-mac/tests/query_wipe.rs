@@ -1,6 +1,9 @@
 //! Regression test proving that the `NSTextInputClient` substring query lends the focused text
 //! from the snapshot, so it frees no unwiped copy of it.
 
+/// `OFFSET` starts the lent range inside the text, so a lent slice must point past its start.
+const OFFSET: usize = 3;
+
 use common::probe::Probe;
 use ofw_mac::text_input::{with_substring, Utf16Range};
 use ofw_ui::{App, Column, Role, Theme};
@@ -17,11 +20,14 @@ fn substring_query_lends_the_text_and_frees_no_copy() {
     let mut app = App::new(Box::new(Column::new().push(field)), Theme::light());
     assert!(app.set_focus(Some(handle.id)).0);
     let snap = app.a11y_snapshot();
-    let whole = Utf16Range::new(0, secret.len());
+    let inner = Utf16Range::new(OFFSET, secret.len() - 2 * OFFSET);
     ofw_ui::wipe_string(&mut secret);
+    let info = snap.node(handle.id).and_then(|n| n.text.as_ref());
+    let source = &info.expect("the field publishes its text").value[OFFSET..];
     let leaked = frees_unwiped_secret(|| {
-        let lent = with_substring(&snap, whole, |text, got| (text.len(), got));
-        assert_eq!(lent, Some((whole.length, whole)));
+        let lent = with_substring(&snap, inner, |text, got| (text.as_ptr(), text.len(), got));
+        // The slice must be the snapshot's own bytes, not a copy that a later wipe would hide.
+        assert_eq!(lent, Some((source.as_ptr(), inner.length, inner)));
         assert!(!secret_is_live(), "the query registers no secret");
     });
     assert!(!leaked, "the substring query freed an unwiped copy");

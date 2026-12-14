@@ -12,7 +12,7 @@ use ofw_mac::text_input::{
     drive_ime_begin_key_down, drive_ime_finish_key_down, drive_ime_insert_text,
     drive_ime_menu_bar_command, drive_ime_set_marked_text, drive_ime_unmark_text, Utf16Range,
 };
-use ofw_ui::NodeId;
+use ofw_ui::{Event, NodeId};
 use wipe_scan::{frees_unwiped_secret, secret_is_live, secret_string};
 
 mod common;
@@ -141,16 +141,47 @@ fn ime_driver_wipes_text_when_any_with_ime_call_unwinds() {
     }
 }
 
+/// `Typed` fingerprints the text a key press sends without copying it, so the fingerprint is no
+/// secret: its length, its byte sum and whether it ends with `z`.
+type Typed = (usize, u64, bool);
+
+fn byte_sum(text: &str) -> u64 {
+    text.bytes().map(u64::from).sum()
+}
+
+/// `typed_text` fingerprints the one text event in `events`, or gives `None`.
+fn typed_text(events: &[Event]) -> Option<Typed> {
+    let mut texts = events.iter().filter_map(|ev| match ev {
+        Event::Text(text) => Some((text.len(), byte_sum(text), text.ends_with('z'))),
+        _ => None,
+    });
+    texts.next().filter(|_| texts.next().is_none())
+}
+
 #[test]
 fn buffered_key_text_wipes_the_buffer_it_outgrows() {
     let id = NodeId::next();
     let mut host = ProbeHost::with_root(Box::new(Sink(id)), id);
     assert!(host.app.set_focus(None).0);
+    let (mut first, mut typed) = ((0, 0), None);
     let leaked = frees_unwiped_secret(|| {
-        buffer_secret(&mut host);
+        assert!(drive_ime_begin_key_down(&mut host));
+        let secret = secret_string();
+        first = (secret.len(), byte_sum(&secret));
+        drive_ime_insert_text(&mut host, secret, Utf16Range::NOT_FOUND);
         drive_ime_insert_text(&mut host, "z".into(), Utf16Range::NOT_FOUND);
+        assert!(
+            !secret_is_live(),
+            "the outgrown buffer must be freed during the append"
+        );
+        // The press ends inside the scan, and its text is wiped there, so no copy outlives it.
+        let mut events = host.ime.finish_key_down(None);
+        typed = typed_text(&events);
+        events.iter_mut().for_each(Event::wipe_text);
     });
     assert!(!leaked);
+    let both = (first.0 + 1, first.1 + u64::from(b'z'), true);
+    assert_eq!(typed, Some(both), "the press sends both fragments in order");
 }
 
 #[test]

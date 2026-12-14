@@ -18,6 +18,7 @@ mod mac {
         KEY_DELETE,
     };
     use super::common::probe::{Act, On};
+    use ofw_mac::a11y::HeadlessA11y;
     use ofw_ui::Key;
 
     fn held_secure_key_repeat_never_reaches_the_next_focus() {
@@ -37,9 +38,19 @@ mod mac {
         );
     }
 
+    /// `activate` makes the headless window key and its app active, so a blur is a real
+    /// active-to-inactive change.
+    fn activate(host: &mut HeadlessA11y) {
+        host.set_active(true);
+        assert!(host.is_window_key() && host.is_app_active());
+    }
+
     fn held_secure_key_repeat_stays_dropped_across_a_blur() {
-        let (mut host, _secure, plain) = secure_and_plain();
+        let (mut host, secure, plain) = secure_and_plain();
+        activate(&mut host);
         press(&host, KEY_A, false);
+        assert_eq!(presses_of(&secure, Key::Char('a')), 1);
+        // The blur must keep the press tracked, so its repeat stays out of the next focus.
         host.set_active(false);
         focus(&mut host, plain.id);
         press(&host, KEY_A, true);
@@ -74,6 +85,7 @@ mod mac {
 
     fn repeat_after_blur_and_refocus_stays_dropped() {
         let (mut host, secure, _plain) = secure_and_plain();
+        activate(&mut host);
         press(&host, KEY_DELETE, false);
         host.set_active(false);
         host.set_active(true);

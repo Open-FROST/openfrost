@@ -223,11 +223,22 @@ fn a_replacement_of_the_marked_range_commits_in_a_field_without_text_info() {
 
 #[test]
 fn another_replacement_range_inserts_nothing_in_a_field_without_text_info() {
-    let ranges = [(1, 1), (0, 1), (9, 1)].map(|(at, len)| Utf16Range::new(at, len));
-    for range in ranges {
+    // The marked range is (0, 2): a wrong start with the right length must not match it either.
+    let ranges = [(1, 1), (0, 1), (9, 1), (1, 2), (9, 2)];
+    for range in ranges.map(|(at, len)| Utf16Range::new(at, len)) {
         let mut bare = bare_host(false);
         mark(&mut bare.host, "ni");
+        assert!(
+            bare.host.ime.has_marked_text(),
+            "{range:?} starts composing"
+        );
         drive_ime_insert_text(&mut bare.host, "o".into(), range);
+        assert!(
+            !bare.host.ime.has_marked_text(),
+            "{range:?} leaves no composition"
+        );
+        // A composition left pending would commit here.
+        drive_ime_unmark_text(&mut bare.host);
         let inserts = |ev: &Event| {
             matches!(
                 ev,

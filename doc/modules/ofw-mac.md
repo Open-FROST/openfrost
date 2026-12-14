@@ -488,7 +488,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   press that unconfirmed secure input refused releases nothing, and a Control shortcut it let
   through still releases after Control lifts. `tests/common/ns_keys.rs` builds the key and mouse
   events and mounts the probe fields. It also checks that the repeat and the release of a key that
-  went down in a plain field never reach a secure field that gains focus.
+  went down in a plain field never reach a secure field that gains focus. Its blur tests start
+  from an active host and assert both activation flags, so each blur is a real change.
   `tests/secure_key_admission.rs` runs the same way. It checks that a press refused while Carbon
   was off stays refused, in repeat and release, after `set_active(true)` confirms Carbon; that an
   admitted press ends at a blur of the app and window, of the app alone and of the window alone,
@@ -524,13 +525,16 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `ProbeHost::ime_calls_before_panic`, once before and once after the call ran its closure, checks
   that the call unwound, runs the panic recovery, and proves that the driver wipes the text, that no
   secret stays live and that `ImeState` keeps no marked copy, which the scan never sees freed. Its
-  field keeps and publishes no copy of the text. It also proves that buffered key text wipes the
-  buffer it outgrows, and that the scanner fails a test holding more secrets than it tracks.
+  field keeps and publishes no copy of the text. It also proves that buffered key text wipes and
+  frees the buffer it outgrows during the append, that the key press then sends both fragments
+  in order, read and wiped inside the scan, and that the scanner fails a test holding more
+  secrets than it tracks.
   `paste_wipe.rs` proves that a pasteboard read whose paste token changed during the read wipes the
   text it read and keeps none of it. `query_wipe.rs` proves that `with_substring` lends the text and
-  frees no copy of it. It reads a snapshot taken before the scan, since the scan would see the clone
-  `App::a11y_snapshot` drops. `step_wipe.rs` also checks that the native substring callback returns
-  the text and the actual range it lends.
+  frees no copy of it: the lent slice, at a nonzero offset, has the address and length of the
+  snapshot's own text there, so a lent copy fails even when it is wiped. It reads a snapshot taken
+  before the scan, since the scan would see the clone `App::a11y_snapshot` drops. `step_wipe.rs`
+  also checks that the native substring callback returns the text and the actual range it lends.
 - `tests/mac_hardening.rs` verifies keystroke wiping, pasteboard checks and Carbon failure gating.
   `tests/secure_key_tracker.rs` checks that a secure repeat keeps its press's Command and Control,
   that a release drops after a focus move, a role change, a field change or an added modifier,
@@ -544,14 +548,14 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `tests/mac_hardening_ime_edits.rs` drives a host that syncs after every event and checks that
   marked text with no focused owner, in a full field or in a field that turns read-only or not
   editable ends, that a replacement of the marked range commits in a field without `TextInfo`
-  while any other range inserts nothing there, that an editable field without `TextInfo` keeps
-  and commits its composition, also when it sets its text through an action, and that a finished
-  commit forgets its owner.
-  `tests/headless_activation.rs` runs on the main thread with `harness = false` and checks that
-  `HeadlessA11y::set_active` cancels a composition and sends both `FocusWindow` events, and that
-  app deactivation alone, with the window still key, cancels it too. Each test activates the host
-  first, since it starts inactive, and reads `HeadlessA11y::is_window_key` and `is_app_active`
-  after every step.
+  while any other range, also one with the marked length and another start, ends the composition
+  and inserts nothing there, even after a later `unmarkText`, that an editable field without
+  `TextInfo` keeps and commits its composition, also when it sets its text through an action, and
+  that a finished commit forgets its owner. `tests/headless_activation.rs` runs on the main thread
+  with `harness = false` and checks that `HeadlessA11y::set_active` cancels a composition and sends
+  both `FocusWindow` events, and that app deactivation alone, with the window still key, cancels it
+  too. Each test activates the host first, since it starts inactive, and reads
+  `HeadlessA11y::is_window_key` and `is_app_active` after every step.
 - The ignored `voiceover_sees_the_demo` test in `tests/a11y_voiceover.rs` launches the `window`
   example and queries `AXWindows` through `ApplicationServices`.
 - Unit tests in `objc.rs`, `cg.rs`, `view.rs`, `a11y/runtime.rs`, `a11y/notify_tests.rs`,
