@@ -62,6 +62,8 @@ mod tests_lifecycle;
 mod tests_lifecycle_hardening;
 #[cfg(all(test, unix))]
 mod tests_lifecycle_ops;
+#[cfg(all(test, unix))]
+mod tests_probe;
 mod unlock;
 mod unlock_ops;
 mod wallet_create;

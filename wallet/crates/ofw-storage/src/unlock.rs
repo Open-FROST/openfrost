@@ -36,8 +36,10 @@ pub enum WalletProbe {
         slot_count: usize,
         /// Whether a live or staged keychain unlock secret is present for this wallet.
         has_keychain_unlock: bool,
-        /// Whether a non-keychain password slot is also present.
-        has_fallback_password: bool,
+        /// Whether a password slot without a keychain item is also present. It is `None` when
+        /// password slots exist but no keychain backend can tell keychain slots from user
+        /// password slots, because both are password slots in the keyring.
+        has_fallback_password: Option<bool>,
     },
 }
 
@@ -180,11 +182,15 @@ pub(crate) fn map_change_err(err: ChangeError) -> StorageError {
     }
 }
 
-/// Reports whether `slot_id` is a single-factor password slot supported by this desktop build.
-pub(crate) fn is_password_slot(keyring: &Keyring, slot_id: SlotId) -> bool {
-    keyring.slots().iter().any(|s| {
-        s.id == slot_id && s.entries.len() == 1 && s.entries[0].kind == FactorKind::Password
-    })
+/// Returns the single-factor password slots, the only slots this desktop build opens, in keyring
+/// order. Keychain unlock secrets are password slots too.
+pub(crate) fn password_slot_ids(keyring: &Keyring) -> Vec<SlotId> {
+    keyring
+        .slots()
+        .iter()
+        .filter(|s| s.entries.len() == 1 && s.entries[0].kind == FactorKind::Password)
+        .map(|s| s.id)
+        .collect()
 }
 
 /// Deletes orphaned `pwslot.<store_id>.*` items for removed slots and any leftover staging item.

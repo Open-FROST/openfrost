@@ -15,7 +15,7 @@ use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
 use crate::unlock::{
-    is_password_slot, staging_account_for_dir, sweep_orphan_unlock_items, with_desktop_env,
+    password_slot_ids, staging_account_for_dir, sweep_orphan_unlock_items, with_desktop_env,
     WalletProbe,
 };
 use crate::unlock_ops::{open_matching_password_slot, open_via_keychain_or_staging};
@@ -52,51 +52,62 @@ fn probe_locked_keyring(
     keychain: &dyn KeychainBackend,
 ) -> Result<WalletProbe, StorageError> {
     let store_id = keyring.header().store_id;
-    let pw_slots: Vec<SlotId> = keyring
-        .slots()
-        .iter()
-        .filter(|s| is_password_slot(keyring, s.id))
-        .map(|s| s.id)
-        .collect();
-    let (kc_matches, has_staged) = probe_keychain_slots(dir, store_id, &pw_slots, keychain)?;
-    let kc_covered = if kc_matches > 0 {
-        kc_matches
-    } else {
-        usize::from(has_staged)
-    };
+    let pw_slots = password_slot_ids(keyring);
+    let coverage = probe_keychain_slots(dir, store_id, &pw_slots, keychain)?;
     Ok(WalletProbe::Locked {
         store_id,
         generation: keyring.header().generation,
         slot_count: keyring.slots().len(),
-        has_keychain_unlock: kc_matches > 0 || has_staged,
-        has_fallback_password: pw_slots.len() > kc_covered,
+        has_keychain_unlock: coverage.is_some_and(|c| c.items > 0 || c.staged),
+        has_fallback_password: coverage.map(|c| pw_slots.len() > c.covered_slots()),
     })
 }
 
+/// How many password slots have a live keychain item, and whether a staged item exists.
+#[derive(Clone, Copy)]
+struct KeychainCoverage {
+    items: usize,
+    staged: bool,
+}
+
+impl KeychainCoverage {
+    /// A staged item stands for the one slot that a crashed create made.
+    fn covered_slots(self) -> usize {
+        if self.items > 0 {
+            self.items
+        } else {
+            usize::from(self.staged)
+        }
+    }
+}
+
+/// Counts keychain items for `pw_slots`, or returns `None` when there is no keychain backend.
 fn probe_keychain_slots(
     dir: &Path,
     store_id: ofw_keyslot::StoreId,
     pw_slots: &[SlotId],
     keychain: &dyn KeychainBackend,
-) -> Result<(usize, bool), StorageError> {
+) -> Result<Option<KeychainCoverage>, StorageError> {
+    if pw_slots.is_empty() {
+        return Ok(Some(KeychainCoverage {
+            items: 0,
+            staged: false,
+        }));
+    }
     if !keychain.supports_floor() {
-        return Ok((0, false));
+        return Ok(None);
     }
-    let mut matches = 0usize;
+    let holds_secret = |acct: &str| -> Result<bool, StorageError> {
+        Ok(keychain
+            .get(KeychainDomain::UnlockSecret, acct)?
+            .is_some_and(|s| s.len() == UNLOCK_SECRET_LEN))
+    };
+    let mut items = 0;
     for &slot_id in pw_slots {
-        let acct = pwslot_account(store_id, slot_id);
-        if keychain
-            .get(KeychainDomain::UnlockSecret, &acct)?
-            .is_some_and(|s| s.len() == UNLOCK_SECRET_LEN)
-        {
-            matches += 1;
-        }
+        items += usize::from(holds_secret(&pwslot_account(store_id, slot_id))?);
     }
-    let staged_acct = staging_account_for_dir(dir)?;
-    let has_staged = keychain
-        .get(KeychainDomain::UnlockSecret, &staged_acct)?
-        .is_some_and(|s| s.len() == UNLOCK_SECRET_LEN);
-    Ok((matches, has_staged))
+    let staged = holds_secret(&staging_account_for_dir(dir)?)?;
+    Ok(Some(KeychainCoverage { items, staged }))
 }
 
 /// Opens an existing wallet at `dir` using its keychain unlock secret (promoting staged secrets).

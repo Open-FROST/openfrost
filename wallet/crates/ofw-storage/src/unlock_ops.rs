@@ -11,7 +11,7 @@ use crate::keychain_enroll::promote_verified;
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
 use crate::unlock::{
-    is_password_slot, map_open_err, secret_32_to_password, with_desktop_env, Reauth,
+    map_open_err, password_slot_ids, secret_32_to_password, with_desktop_env, Reauth,
 };
 use crate::StorageError;
 
@@ -25,15 +25,14 @@ pub(crate) fn order_password_slots(keyring: &Keyring, kc: &dyn KeychainBackend) 
         Vec::new()
     };
     let (mut non_kc, mut with_kc) = (Vec::new(), Vec::new());
-    for s in keyring
-        .slots()
-        .iter()
-        .filter(|s| is_password_slot(keyring, s.id))
-    {
-        if accts.iter().any(|a| a == &pwslot_account(store_id, s.id)) {
-            with_kc.push(s.id);
+    for slot_id in password_slot_ids(keyring) {
+        if accts
+            .iter()
+            .any(|a| a == &pwslot_account(store_id, slot_id))
+        {
+            with_kc.push(slot_id);
         } else {
-            non_kc.push(s.id);
+            non_kc.push(slot_id);
         }
     }
     non_kc.extend(with_kc);
@@ -106,15 +105,11 @@ pub(crate) fn try_live_pwslots(
     saw_mismatch: &mut bool,
 ) -> Result<Option<Store>, StorageError> {
     let store_id = keyring.header().store_id;
-    for s in keyring
-        .slots()
-        .iter()
-        .filter(|s| is_password_slot(keyring, s.id))
-    {
-        let Some((_, pwd)) = load_kc_pwd(kc, &pwslot_account(store_id, s.id))? else {
+    for slot_id in password_slot_ids(keyring) {
+        let Some((_, pwd)) = load_kc_pwd(kc, &pwslot_account(store_id, slot_id))? else {
             continue;
         };
-        if let Some(store) = try_open_slot(root, states, keyring, s.id, &pwd, kc, missing)? {
+        if let Some(store) = try_open_slot(root, states, keyring, slot_id, &pwd, kc, missing)? {
             return Ok(Some(store));
         }
         *saw_mismatch = true;
@@ -135,23 +130,43 @@ pub(crate) fn open_via_keychain_or_staging(
     if let Some(store) = try_live_pwslots(root, states, keyring, kc, missing, &mut saw_mismatch)? {
         return Ok(store);
     }
-    if let Some((staged, pwd)) = load_kc_pwd(kc, staging_acct)? {
-        match open_matching_password_slot(root, states, keyring, &pwd, kc, missing) {
-            Ok((store, slot_id)) => {
-                promote_recovered(kc, store.store_id(), slot_id, staging_acct, &staged)?;
-                return Ok(store);
-            }
-            Err(StorageError::WrongCredentials) => {
-                let _ = kc.delete(KeychainDomain::UnlockSecret, staging_acct);
-            }
-            Err(err) => return Err(err),
-        }
+    if let Some(store) = recover_staged(root, states, keyring, staging_acct, kc, missing)? {
+        return Ok(store);
     }
     Err(if saw_mismatch {
         StorageError::WrongCredentials
     } else {
         StorageError::NoKeychainSlot
     })
+}
+
+/// Opens a slot with the staged secret of a create that stopped before promotion. It deletes the
+/// staging item when no password slot of this keyring can match the item.
+fn recover_staged(
+    root: &mut HardenedRoot,
+    states: &mut WalletStates,
+    keyring: &Keyring,
+    staging_acct: &str,
+    kc: &mut dyn KeychainBackend,
+    missing: MissingFloor,
+) -> Result<Option<Store>, StorageError> {
+    let Some((staged, pwd)) = load_kc_pwd(kc, staging_acct)? else {
+        return Ok(None);
+    };
+    match open_matching_password_slot(root, states, keyring, &pwd, kc, missing) {
+        Ok((store, slot_id)) => {
+            promote_recovered(kc, store.store_id(), slot_id, staging_acct, &staged)?;
+            Ok(Some(store))
+        }
+        Err(err @ (StorageError::WrongCredentials | StorageError::UnsupportedFactor)) => {
+            let _ = kc.delete(KeychainDomain::UnlockSecret, staging_acct);
+            match err {
+                StorageError::UnsupportedFactor => Err(err),
+                _ => Ok(None),
+            }
+        }
+        Err(err) => Err(err),
+    }
 }
 
 fn promote_recovered(
@@ -205,7 +220,7 @@ fn reauth_keychain(
     states: &mut WalletStates,
     kc: &mut dyn KeychainBackend,
 ) -> Result<Fresh, StorageError> {
-    let (store_id, slots) = (store.store_id(), store.slot_ids());
+    let (store_id, slots) = (store.store_id(), password_slot_ids(store.keyring()));
     let mut saw_mismatch = false;
     for slot_id in slots {
         let Some((_, pwd)) = load_kc_pwd(kc, &pwslot_account(store_id, slot_id))? else {
