@@ -2,7 +2,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::fs;
 use std::path::Path;
 
 use ofw_keyslot::{
@@ -12,7 +11,6 @@ use ofw_keyslot::{
 use crate::dir_registry::{register, Folder};
 use crate::erase_record::erase_pending;
 use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
-use crate::layout::{ERASE_FILE, KEYRING_FILE};
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
 use crate::unlock::{
@@ -105,15 +103,36 @@ fn probe_keychain_slots(
 /// Sets a wallet folder's mode back to `0700` once the user confirms the repair.
 ///
 /// Open, probe and erase refuse a folder whose mode changed with
-/// [`StorageError::PermissionsChanged`]. The repair checks the owner and takes the lock. It
-/// requires a `keyring` or an erase record, so a folder without a wallet keeps its mode.
+/// [`StorageError::PermissionsChanged`]. The repair checks the owner, takes the lock and changes
+/// the mode only through the locked descriptor. It requires a keyring that parses or a valid
+/// erase record, so a folder without a wallet keeps its mode. A folder without the owner's search
+/// bit gets the bit for this check, and gets its old mode back when the check fails. A folder
+/// without both the read and the search bit opens no descriptor, so the repair refuses the folder.
 pub fn repair_wallet_permissions(dir: &Path) -> Result<(), StorageError> {
-    let root = HardenedRoot::open_any_mode(dir.to_path_buf())?;
-    let holds = |name: &str| fs::symlink_metadata(root.path().join(name)).is_ok();
-    if !holds(KEYRING_FILE) && !holds(ERASE_FILE) {
-        return Err(StorageError::NotFound);
+    let mut root = HardenedRoot::open_any_mode(dir.to_path_buf())?;
+    let granted = root.grant_owner_search()?;
+    match holds_a_wallet(&mut root) {
+        Ok(()) => root.set_private_mode(),
+        Err(err) => {
+            if let Some(prior) = granted {
+                root.put_mode_back(prior)?;
+            }
+            Err(err)
+        }
     }
-    root.set_private_mode()
+}
+
+/// Checks that the locked folder holds a valid erase record or a keyring that parses.
+fn holds_a_wallet(root: &mut HardenedRoot) -> Result<(), StorageError> {
+    if erase_pending(root)? {
+        return Ok(());
+    }
+    let bytes = (root.read_keyring())
+        .map_err(|e| StorageError::Io(e.op(), e.kind()))?
+        .ok_or(StorageError::NotFound)?;
+    Keyring::parse(&bytes, Platform::Desktop)
+        .map(drop)
+        .map_err(|e| StorageError::KeyslotStart(ofw_keyslot::StartError::Format(e)))
 }
 
 /// Opens an existing wallet at `dir` using its keychain unlock secret (promoting staged secrets).

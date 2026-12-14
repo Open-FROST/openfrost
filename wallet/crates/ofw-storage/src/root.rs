@@ -4,23 +4,23 @@
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ofw_keyslot::{IoError, Root, MAX_KEYRING_LEN, STATE_DIR_PREFIX};
+use ofw_keyslot::IoError;
 
 use crate::dir_origin::DirOrigin;
-use crate::fs_atomic::{
-    erase_state_dir_at, erase_wallet_dir_entries, read_capped, rename, sync, write_temp_and_sync,
-};
+use crate::fs_atomic::erase_wallet_dir_entries;
 use crate::fs_open::{
-    anchor_canonical_path, check_regular_single_link, create_dir_0700, ensure_dir_empty,
-    lock_dir_exclusive, metadata_dev_ino, mode_changed, open_dir_for_create,
-    open_file_read_hardened, sync_parent_dir, tighten_dir_mode, validate_no_follow_path,
+    anchor_canonical_path, create_dir_0700, ensure_dir_empty, ensure_owned_dir, lock_dir_exclusive,
+    metadata_dev_ino, mode_changed, open_dir_for_create, sync_parent_dir, tighten_dir_mode,
+    validate_no_follow_path, OWNER_SEARCH,
 };
-use crate::fs_unix::{exclude_from_time_machine_fd, unlink_at};
-use crate::layout::{is_hex_state_dir, KEYRING_FILE, KEYRING_TEMP_FILE};
+use crate::fs_unix::{exclude_from_time_machine_fd, fchmod_mode};
 use crate::{BackupWarning, StorageError};
+
+mod keyslot;
 
 /// Hardened store root holding an exclusively locked directory descriptor for the session.
 pub struct HardenedRoot {
@@ -52,8 +52,10 @@ impl HardenedRoot {
     }
 
     /// Opens an existing owned `0700` directory and takes its exclusive `flock` without side
-    /// effects. Any other mode fails with [`StorageError::PermissionsChanged`].
+    /// effects. Any other mode fails with [`StorageError::PermissionsChanged`] before the open and
+    /// again after the lock. A folder that the owner can't read thus gets the same answer.
     pub fn open_existing(path: PathBuf) -> Result<Self, StorageError> {
+        refuse_changed_mode(&path)?;
         let root = Self::open_any_mode(path)?;
         let meta = (root.dir_fd.metadata()).map_err(|e| StorageError::Io("open_dir", e.kind()))?;
         if mode_changed(&meta) {
@@ -77,6 +79,25 @@ impl HardenedRoot {
     /// Sets the locked directory's mode to `0700` and checks the result.
     pub(crate) fn set_private_mode(&self) -> Result<(), StorageError> {
         tighten_dir_mode(&self.dir_fd)
+    }
+
+    /// Adds the owner's search bit through the locked descriptor when the bit is missing, and
+    /// returns the mode from before the change. Every lookup inside the folder needs the bit.
+    pub(crate) fn grant_owner_search(&self) -> Result<Option<libc::mode_t>, StorageError> {
+        let io = |e: io::Error| StorageError::Io("chmod_dir", e.kind());
+        let mode = self.dir_fd.metadata().map_err(io)?.mode() & 0o7777;
+        if mode & OWNER_SEARCH != 0 {
+            return Ok(None);
+        }
+        let invalid = StorageError::Io("chmod_dir", ErrorKind::InvalidData);
+        let prior = libc::mode_t::try_from(mode).map_err(|_| invalid)?;
+        fchmod_mode(&self.dir_fd, prior | OWNER_SEARCH as libc::mode_t).map_err(io)?;
+        Ok(Some(prior))
+    }
+
+    /// Puts back a mode that [`Self::grant_owner_search`] changed.
+    pub(crate) fn put_mode_back(&self, prior: libc::mode_t) -> Result<(), StorageError> {
+        fchmod_mode(&self.dir_fd, prior).map_err(|e| StorageError::Io("chmod_dir", e.kind()))
     }
 
     /// Creates a new `0700` directory or locks an existing empty owned directory, tightening `0700`.
@@ -203,93 +224,23 @@ impl Drop for HardenedRoot {
     }
 }
 
+/// Refuses a folder whose mode changed, from the folder's own metadata before any open. A folder
+/// without the owner's read or search bit can't open. This check gives such a folder the answer
+/// of any other changed mode.
+fn refuse_changed_mode(path: &Path) -> Result<(), StorageError> {
+    let io = |e: io::Error| StorageError::Io("open_dir", e.kind());
+    validate_no_follow_path(path).map_err(io)?;
+    let meta = match fs::symlink_metadata(path) {
+        Err(err) if err.kind() == ErrorKind::NotFound => return Err(StorageError::NotFound),
+        meta => meta.map_err(io)?,
+    };
+    ensure_owned_dir(&meta, false).map_err(io)?;
+    match mode_changed(&meta) {
+        true => Err(StorageError::PermissionsChanged),
+        false => Ok(()),
+    }
+}
+
 fn map_io(op: &'static str, err: io::Error) -> IoError {
     IoError::new(op, err.kind())
-}
-
-fn is_safe_state_name(name: &str) -> bool {
-    name.starts_with(STATE_DIR_PREFIX) && !name.contains(['/', '\\', '\0'])
-}
-
-impl Root for HardenedRoot {
-    fn read_keyring(&mut self) -> Result<Option<Vec<u8>>, IoError> {
-        self.verify_root_identity("read_keyring")?;
-        read_capped(&self.path.join(KEYRING_FILE), MAX_KEYRING_LEN + 1)
-            .map_err(|kind| IoError::new("read_keyring", kind))
-    }
-
-    fn write_temp(&mut self, bytes: &[u8]) -> Result<(), IoError> {
-        self.verify_root_identity("write_temp")?;
-        let temp = self.path.join(KEYRING_TEMP_FILE);
-        self.delete_temp()
-            .map_err(|e| IoError::new("write_temp", e.kind()))?;
-        write_temp_and_sync(&temp, bytes).map_err(|e| {
-            let _ = unlink_at(&self.dir_fd, KEYRING_TEMP_FILE, false);
-            map_io("write_temp", e)
-        })?;
-        sync(&self.dir_fd).map_err(|e| map_io("write_temp", e))
-    }
-
-    fn replace_keyring(&mut self) -> Result<(), IoError> {
-        self.verify_root_identity("replace_keyring")?;
-        let (target, temp) = (
-            self.path.join(KEYRING_FILE),
-            self.path.join(KEYRING_TEMP_FILE),
-        );
-        check_regular_single_link(&target).map_err(|e| map_io("replace_keyring", e))?;
-        if check_regular_single_link(&temp)
-            .map_err(|e| map_io("replace_keyring", e))?
-            .is_none()
-        {
-            return Err(IoError::new("replace_keyring", ErrorKind::NotFound));
-        }
-        rename(&temp, &target).map_err(|e| map_io("replace_keyring", e))
-    }
-
-    fn sync_root(&mut self) -> Result<(), IoError> {
-        self.verify_root_identity("sync_root")?;
-        sync(&self.dir_fd).map_err(|e| map_io("sync_root", e))
-    }
-
-    fn sync_keyring(&mut self) -> Result<(), IoError> {
-        self.verify_root_identity("sync_keyring")?;
-        let file = open_file_read_hardened(&self.path.join(KEYRING_FILE))
-            .map_err(|e| map_io("sync_keyring", e))?;
-        sync(&file).map_err(|e| map_io("sync_keyring", e))
-    }
-
-    fn delete_temp(&mut self) -> Result<(), IoError> {
-        self.verify_root_identity("delete_temp")?;
-        unlink_at(&self.dir_fd, KEYRING_TEMP_FILE, false).map_err(|e| map_io("delete_temp", e))
-    }
-
-    fn states(&mut self) -> Result<Vec<String>, IoError> {
-        self.verify_root_identity("states")?;
-        let mut names = Vec::new();
-        for entry in fs::read_dir(&self.path).map_err(|e| map_io("states", e))? {
-            if let Some(name) = entry.map_err(|e| map_io("states", e))?.file_name().to_str() {
-                if is_safe_state_name(name) {
-                    names.push(name.to_owned());
-                }
-            }
-        }
-        names.sort();
-        Ok(names)
-    }
-
-    fn erase_state(&mut self, name: &str) -> Result<(), IoError> {
-        self.verify_root_identity("erase_state")?;
-        if !is_hex_state_dir(name) {
-            return Err(IoError::new("erase_state", ErrorKind::InvalidInput));
-        }
-        erase_state_dir_at(&self.dir_fd, name).map_err(|e| map_io("erase_state", e))
-    }
-
-    fn set_session(&mut self, session: u64) {
-        self.session = session;
-    }
-
-    fn session(&self) -> u64 {
-        self.session
-    }
 }

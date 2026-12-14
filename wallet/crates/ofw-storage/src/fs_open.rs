@@ -21,6 +21,10 @@ const PRIVATE_DIR_MODE: u32 = 0o700;
 const PRIVATE_FILE_MODE: u32 = 0o600;
 /// The permission bits of a mode, without the file type and the special bits.
 const PERMISSION_BITS: u32 = 0o777;
+/// The permission and special bits of a mode, without the file type.
+const MODE_BITS: u32 = 0o7777;
+/// The owner's search bit, which every lookup inside a folder needs.
+pub(crate) const OWNER_SEARCH: u32 = 0o100;
 /// This check rejects an empty path, a NUL byte, a trailing `/` and a final `.` or `..` component.
 /// `O_NOFOLLOW` and `lstat` then inspect the final path entry without resolving symlinks.
 pub(crate) fn validate_no_follow_path(path: &Path) -> io::Result<()> {
@@ -95,15 +99,31 @@ fn open_dir_inner(path: &Path, check_mode: bool) -> io::Result<(File, (u64, u64)
     validate_no_follow_path(path)?;
     let expected = ensure_owned_dir(&fs::symlink_metadata(path)?, check_mode)?;
     let flags = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(flags)
-        .open(path)?;
+    let file = match OpenOptions::new().read(true).custom_flags(flags).open(path) {
+        Err(err) if err.kind() == ErrorKind::PermissionDenied && !check_mode => {
+            open_dir_for_search(path, flags)?
+        }
+        opened => opened?,
+    };
     let actual = ensure_owned_dir(&file.metadata()?, check_mode)?;
     if actual != expected {
         return Err(io::Error::from(ErrorKind::InvalidInput));
     }
     Ok((file, actual))
+}
+
+/// Opens a directory that the owner may search but not read. On macOS, `O_SEARCH` needs only
+/// the search bit, and the descriptor still takes `flock`, `fstat` and `fchmod`.
+#[cfg(target_os = "macos")]
+fn open_dir_for_search(path: &Path, flags: libc::c_int) -> io::Result<File> {
+    let flags = flags | libc::O_SEARCH;
+    OpenOptions::new().read(true).custom_flags(flags).open(path)
+}
+
+/// Other systems open no descriptor for a directory without the owner's read bit.
+#[cfg(not(target_os = "macos"))]
+fn open_dir_for_search(_path: &Path, _flags: libc::c_int) -> io::Result<File> {
+    Err(io::Error::from(ErrorKind::PermissionDenied))
 }
 
 /// Opens an existing `0700` owned directory with `O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK`.
@@ -252,9 +272,9 @@ fn owner_may(meta: &Metadata, bits: u32) -> bool {
     meta.uid() == current_uid() && meta.mode() & bits == bits
 }
 
-/// Reports whether a wallet folder's permission bits differ from `0700`.
+/// Reports whether a wallet folder's permission and special bits differ from `0700`.
 pub(crate) fn mode_changed(meta: &Metadata) -> bool {
-    meta.mode() & PERMISSION_BITS != PRIVATE_DIR_MODE
+    meta.mode() & MODE_BITS != PRIVATE_DIR_MODE
 }
 
 /// Sets a directory's mode to exactly `0700` and checks the result. Create runs this call on
