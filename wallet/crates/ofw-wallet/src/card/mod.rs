@@ -185,6 +185,9 @@ fn validate_threshold_and_signers(
         for text in [&signer.name, &signer.kind, &signer.manufacturer, &signer.id] {
             validate_name(text)?;
         }
+        if !signer.manufacturer.is_ascii() || !signer.id.is_ascii() {
+            return Err(WalletError::InvalidWalletCard);
+        }
         if !seen_slots.insert(signer.slot) || !seen_devices.insert(device_identity(signer)) {
             return Err(WalletError::InvalidWalletCard);
         }
@@ -192,13 +195,14 @@ fn validate_threshold_and_signers(
     Ok(())
 }
 
-/// Returns the manufacturer and id that name one device, trimmed and in lowercase.
+/// Returns the ASCII manufacturer and id that name one device, trimmed and in lowercase.
 ///
-/// Two spellings of one device that differ only in case or outer spaces get the same identity.
+/// Both fields are ASCII, so lowercase ASCII is a complete caseless comparison. Two spellings of
+/// one device that differ only in case or outer spaces get the same identity.
 fn device_identity(signer: &CardSigner) -> (String, String) {
     (
-        signer.manufacturer.trim().to_lowercase(),
-        signer.id.trim().to_lowercase(),
+        signer.manufacturer.trim().to_ascii_lowercase(),
+        signer.id.trim().to_ascii_lowercase(),
     )
 }
 
