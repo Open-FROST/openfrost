@@ -42,20 +42,24 @@ const NAMED: &[(char, &str)] = &[
 
 /// `a11y_name` joins the trusted `prefix` and the untrusted `label` into an accessible name of at
 /// most `max_chars` Unicode scalars. Each character that paint shows as `◊` becomes a token such as
-/// `[U+202E RLO]` or `[LF]`, and so does a literal `[`. The cap applies after escaping. A label too long for it keeps whole
-/// characters and tokens and ends with [`TRUNCATED`], so no token loses its closing bracket.
-/// `max_chars` leaves room for the prefix and the notice.
+/// `[U+202E RLO]` or `[LF]`, and so does a literal `[`. The cap applies after escaping. A name too
+/// long for it keeps whole characters and tokens and ends with [`TRUNCATED`], so no token loses
+/// its closing bracket. A prefix that leaves no room for the notice is cut as well, and a cap
+/// shorter than the notice cuts without one.
 pub(crate) fn a11y_name(prefix: &str, label: &str, max_chars: usize) -> String {
-    let budget = max_chars.saturating_sub(prefix.chars().count());
-    let pieces = escaped_pieces(label, budget);
-    let fits = pieces.iter().map(|p| p.chars().count()).sum::<usize>() <= budget;
-    let room = if fits {
-        budget
+    let lead = prefix.chars().count();
+    let pieces = escaped_pieces(label, max_chars.saturating_sub(lead));
+    if lead + pieces.iter().map(|p| p.chars().count()).sum::<usize>() <= max_chars {
+        return format!("{prefix}{}", pieces.concat());
+    }
+    let notice = if TRUNCATED.chars().count() <= max_chars {
+        TRUNCATED
     } else {
-        budget.saturating_sub(TRUNCATED.chars().count())
+        ""
     };
-    let mut name = prefix.to_string();
-    let mut used = 0;
+    let room = max_chars - notice.chars().count();
+    let mut name: String = prefix.chars().take(room).collect();
+    let mut used = name.chars().count();
     for piece in &pieces {
         used += piece.chars().count();
         if used > room {
@@ -63,9 +67,7 @@ pub(crate) fn a11y_name(prefix: &str, label: &str, max_chars: usize) -> String {
         }
         name.push_str(piece);
     }
-    if !fits {
-        name.push_str(TRUNCATED);
-    }
+    name.push_str(notice);
     name
 }
 

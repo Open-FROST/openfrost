@@ -215,7 +215,9 @@ can't show faithfully as `◊`. `a11y_name` gives each such character its own to
 `[U+202E RLO]` or `[LF]`. A literal `[` becomes `[U+005B]`, so each `[` in a name starts a token the
 escaper made and no label text can pass for one. `a11y_name` applies the length cap after escaping
 and cuts only between whole tokens, ending a cut label with
-`label truncated, full sanitized label available`.
+`label truncated, full sanitized label available`. The whole name holds the cap, also when the
+prefix leaves no room for the notice: the prefix is cut too, and a cap shorter than the notice cuts
+without one.
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. Kinds and names that start with `ofw-ui:` belong to the

@@ -44,3 +44,20 @@ fn literal_token_text_never_reads_as_a_generated_token() {
     assert_ne!(real, literal);
     assert_eq!(literal, "Office[U+005B]U+202E RLO]Phone");
 }
+
+#[test]
+fn the_cap_holds_whatever_room_the_prefix_leaves() {
+    let label = "\u{202E}".repeat(100);
+    for prefix_len in [0, 30, 120, 200] {
+        let prefix = "p".repeat(prefix_len);
+        for cap in 0..=200 {
+            let name = a11y_name(&prefix, &label, cap);
+            assert!(
+                name.chars().count() <= cap,
+                "prefix {prefix_len}, cap {cap}"
+            );
+        }
+    }
+    let name = a11y_name(&"p".repeat(120), &"a".repeat(100), 160);
+    assert!(name.ends_with(TRUNCATED) && name.chars().count() <= 160);
+}
