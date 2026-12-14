@@ -149,7 +149,7 @@ fn decode_xpub(key_str: &str, expected_net: WalletNetwork) -> Result<Xpub, Walle
 ///
 /// BIP-32 test vector 5 lists depth-zero keys without them as invalid, and Bitcoin Core refuses
 /// such keys in `importdescriptors`. Deeper keys always pass this check.
-fn has_master_key_fields(xpub: &Xpub) -> bool {
+pub(crate) fn has_master_key_fields(xpub: &Xpub) -> bool {
     xpub.depth != 0
         || (xpub.parent_fingerprint == Fingerprint::default()
             && xpub.child_number == ChildNumber::from(0))

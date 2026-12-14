@@ -140,3 +140,24 @@ fn json_string_body(text: &str) -> String {
         })
         .collect()
 }
+
+/// BIP-32 test vector 5 keys at depth zero with a parent fingerprint or a child number.
+const TV5_KEYS: [&str; 2] = [
+    "xpub661no6RGEX3uJkY4bNnPcw4URcQTrSibUZ4NqJEw5eBkv7ovTwgiT91XX27VbEXGENhYRCf7hyEbWrR3FewATdCEebj6znwMfQkhRYHRLpJ",
+    "xpub661MyMwAuDcm6CRQ5N4qiHKrJ39Xe1R1NyfouMKTTWcguwVcfrZJaNvhpebzGerh7gucBvzEQWRugZDuDXjNDRmXzSZe4c7mnTK97pTvGS8",
+];
+
+#[test]
+fn xpub_references_refuse_invalid_master_keys() {
+    let mut store = LabelStore::new(NET);
+    for key in TV5_KEYS {
+        let set = store.set_label(Bip329Type::Xpub, key, None, "x");
+        assert_eq!(set, Err(WalletError::InvalidLabelRecord));
+        let line = format!(r#"{{"type":"xpub","ref":"{key}","label":"x"}}"#);
+        assert_eq!(
+            store.import_jsonl(&line),
+            Err(WalletError::InvalidLabelRecord)
+        );
+    }
+    assert!(store.is_empty());
+}

@@ -205,6 +205,9 @@ fn parse_xpub_ref(raw: &str, expected_net: WalletNetwork) -> Result<String, Wall
         return Err(WalletError::PrivateKeyRefused);
     }
     let xpub = Xpub::from_str(raw).map_err(|_| WalletError::InvalidLabelRecord)?;
+    if !crate::descriptor::has_master_key_fields(&xpub) {
+        return Err(WalletError::InvalidLabelRecord);
+    }
     if xpub.network != expected_net.to_network_kind() {
         return Err(WalletError::WrongNetwork);
     }

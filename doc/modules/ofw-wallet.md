@@ -75,7 +75,8 @@ so results stay byte-for-byte deterministic.
   origin-free record, so the fallback can't bring a cleared label back. It caps a document at `16
   MiB`, a label at `64 KiB`, and the store at `100_000` records and `12 MiB`. Each field passes its
   length cap before the parser copies or decodes the field. An `addr` reference over 90 bytes
-  fails before address decoding, and a `pubkey` reference must have 64, 66, or 130 hex digits. The store counts each record as its exact compact
+  fails before address decoding, and a `pubkey` reference must have 64, 66, or 130 hex digits. An
+  `xpub` reference at depth zero must have the master fields of BIP-32, as in a descriptor. The store counts each record as its exact compact
   JSON line, escapes and synced `spendable` flags included. An edit that would pass the cap fails
   and changes nothing, so every export re-imports.
 - **`card/`.** `WalletCard` parses, validates, and encodes version-1 public wallet cards: the name,

@@ -270,3 +270,15 @@ fn every_card_text_field_refuses_hidden_controls() {
         );
     }
 }
+
+#[test]
+fn card_labels_refuse_invalid_master_keys() {
+    let tv5 = "xpub661MyMwAuDcm6CRQ5N4qiHKrJ39Xe1R1NyfouMKTTWcguwVcfrZJaNvhpebzGerh7gucBvzEQWRugZDuDXjNDRmXzSZe4c7mnTK97pTvGS8";
+    let json = sample_card().to_json().unwrap();
+    let body = json.strip_suffix("]}").unwrap();
+    let label = format!(r#"{{"type":"xpub","ref":"{tv5}","label":"x"}}"#);
+    assert_eq!(
+        WalletCard::parse_json(&format!("{body},{label}]}}"), NET),
+        Err(WalletError::InvalidLabelRecord)
+    );
+}
