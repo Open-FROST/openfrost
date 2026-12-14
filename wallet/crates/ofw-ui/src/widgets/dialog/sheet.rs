@@ -11,7 +11,7 @@ use crate::flex_axis::event_point;
 use crate::geometry::{Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::theme::Theme;
-use crate::widget::{EventCx, LayoutCx, Widget};
+use crate::widget::{subtree_ids, EventCx, LayoutCx, Widget};
 
 pub(super) type CancelHandler = Box<dyn FnMut(&dyn Widget, &mut EventCx)>;
 
@@ -190,10 +190,14 @@ impl Widget for DialogSheet {
         }
     }
 
-    /// The heading's id stays reserved while the dialog is closed, so no other node takes it
-    /// before the dialog opens and publishes its heading.
+    /// A closed dialog keeps its heading and content, which publish once it opens. Their ids stay
+    /// reserved meanwhile, so no other node takes one of them first.
     fn published_ids(&self) -> Vec<NodeId> {
-        vec![self.heading_id]
+        let mut ids = vec![self.heading_id];
+        if !self.open {
+            subtree_ids(self.content.as_ref(), &mut ids);
+        }
+        ids
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {

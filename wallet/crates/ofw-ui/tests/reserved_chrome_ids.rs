@@ -34,10 +34,9 @@ fn header_action_from_another_map_keeps_its_id() {
     assert_unlocked_with(hdr, act);
 }
 
-#[test]
-fn signer_tile_action_from_another_map_keeps_its_id() {
-    let act = foreign_id();
-    let info = SignerInfo {
+/// `qr_info` describes a signer whose tile shows a `Show QR` action.
+fn qr_info() -> SignerInfo {
+    SignerInfo {
         slot: 1,
         nickname: "Desk".into(),
         manufacturer: "OpenFROST".into(),
@@ -46,8 +45,13 @@ fn signer_tile_action_from_another_map_keeps_its_id() {
         transport: SignerTransport::Qr,
         state: SignerTileState::ShowQr,
         selected: false,
-    };
-    assert_unlocked_with(SignerTile::new(info).action_button_id(act), act);
+    }
+}
+
+#[test]
+fn signer_tile_action_from_another_map_keeps_its_id() {
+    let act = foreign_id();
+    assert_unlocked_with(SignerTile::new(qr_info()).action_button_id(act), act);
 }
 
 #[test]
@@ -58,19 +62,44 @@ fn rail_item_from_another_map_keeps_its_id() {
     assert_unlocked_with(root, item);
 }
 
-#[test]
-fn a_closed_dialog_keeps_its_heading_id_from_another_map_reserved() {
-    let heading = foreign_id();
-    let body = Label::new("Nothing to review");
-    let dlg = Dialog::new(Header::new("Main", (2, 3)), body)
-        .title("Review")
-        .heading_id(heading);
+/// `assert_opens_unlocked` lays out the closed dialog `dlg` and opens it. The window must stay
+/// unlocked and publish `shown`, also after a later layout.
+fn assert_opens_unlocked(dlg: Dialog, shown: NodeId) {
     let mut app = App::new(Box::new(dlg), Theme::light());
     app.resize(Size::new(640.0, 400.0), 1.0);
     let _ = app.update_root(|root, _| {
         let dlg = (root as &mut dyn Any).downcast_mut::<Dialog>().unwrap();
         let _ = dlg.open_from(None);
     });
-    assert!(!app.is_locked(), "opening the dialog reused its heading id");
-    assert!(app.a11y_snapshot().node(heading).is_some());
+    assert!(!app.is_locked(), "opening the dialog reused an id it held");
+    assert!(app.a11y_snapshot().node(shown).is_some());
+    app.resize(Size::new(600.0, 380.0), 1.0);
+    assert!(!app.is_locked() && app.a11y_snapshot().node(shown).is_some());
+}
+
+/// `closed_dialog` puts `content` in a closed dialog over a header.
+fn closed_dialog(content: impl Widget + 'static) -> Dialog {
+    Dialog::new(Header::new("Main", (2, 3)), content).title("Review")
+}
+
+#[test]
+fn a_closed_dialog_keeps_its_heading_id_from_another_map_reserved() {
+    let heading = foreign_id();
+    let dlg = closed_dialog(Label::new("Nothing to review")).heading_id(heading);
+    assert_opens_unlocked(dlg, heading);
+}
+
+#[test]
+fn a_closed_dialog_keeps_the_ids_of_its_content_from_another_map_reserved() {
+    let body = foreign_id();
+    assert_opens_unlocked(closed_dialog(Label::new("Review").with_id(body)), body);
+}
+
+#[test]
+fn a_closed_dialog_keeps_the_hidden_actions_of_its_content_reserved() {
+    let act = foreign_id();
+    let tile = SignerTile::new(qr_info()).action_button_id(act);
+    assert_opens_unlocked(closed_dialog(tile), act);
+    let hdr = Header::new("Step", (1, 2)).with_action(Button::new("Send").with_id(act));
+    assert_opens_unlocked(closed_dialog(hdr), act);
 }

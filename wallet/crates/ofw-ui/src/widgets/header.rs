@@ -13,7 +13,7 @@ use crate::flex_axis::event_point;
 use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::theme::TextStyle;
-use crate::widget::{EventCx, LayoutCx, Widget};
+use crate::widget::{subtree_ids, EventCx, LayoutCx, Widget};
 use crate::widgets::sats::{format_btc_sats, sats_a11y_value, MAX_BTC_SATS};
 use crate::widgets::whole::encloses;
 
@@ -253,6 +253,15 @@ impl Widget for Header {
 
     fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
         A11yResult::Unsupported
+    }
+
+    /// A hidden action keeps its ids reserved, so it can show again without a clash.
+    fn published_ids(&self) -> Vec<NodeId> {
+        let mut ids = Vec::new();
+        if let Some(action) = self.action.as_deref().filter(|_| !self.action_visible()) {
+            subtree_ids(action, &mut ids);
+        }
+        ids
     }
 
     fn children(&self) -> Vec<&dyn Widget> {

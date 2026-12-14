@@ -21,7 +21,7 @@ use crate::event::{Event, Handled};
 use crate::flex_axis::event_point;
 use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
-use crate::widget::{EventCx, LayoutCx, Widget};
+use crate::widget::{subtree_ids, EventCx, LayoutCx, Widget};
 use crate::widgets::Button;
 
 #[derive(Default)]
@@ -225,6 +225,15 @@ impl Widget for SignerTile {
 
     fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
         A11yResult::Unsupported
+    }
+
+    /// A hidden `Show QR` button keeps its id reserved, so it can show again without a clash.
+    fn published_ids(&self) -> Vec<NodeId> {
+        let mut ids = Vec::new();
+        if let Some(btn) = self.action_btn.as_ref().filter(|_| !self.action_visible()) {
+            subtree_ids(btn, &mut ids);
+        }
+        ids
     }
 
     fn children(&self) -> Vec<&dyn Widget> {

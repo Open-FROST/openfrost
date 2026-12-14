@@ -231,10 +231,12 @@ node when the build ends. `access_reach.rs` plans the seal.
   id a build passes through, even one from another map. It therefore never hands that number to a
   later node of the build. `App` reserves each widget's id, focus stops and `Widget::published_ids`
   before layout and again right before each build, because layout can show a child such as a header
-  action. `SideRail` lists its item ids through `published_ids`, and a dialog lists its heading id
-  there even while closed, so no node takes it before the dialog opens. `App::id_for_key`,
-  `EventCx::id_for_key`, `App::set_root` and `App::update_root` keep widget rebuilds synchronized
-  with the identifier map.
+  action. `SideRail` lists its item ids through `published_ids`. A kept child that `children` leaves
+  out while hidden publishes its ids once it shows, so its parent lists them there through
+  `subtree_ids`: a closed dialog lists its heading and its whole content, and `Header` and
+  `SignerTile` list an action that layout hid. No other node takes one of those ids first.
+  `App::id_for_key`, `EventCx::id_for_key`, `App::set_root` and `App::update_root` keep widget
+  rebuilds synchronized with the identifier map.
 - **Lock.** Each node in one build gets its own id. A relation and a focus stop name a node by its
   id, so they can't tell two nodes on one id apart. A build is ambiguous when it assigns an id that
   it already assigned, either the given id or the id that one resolves to. It is also ambiguous when

@@ -13,7 +13,7 @@ use crate::geometry::{Point, Size};
 use crate::render::Fonts;
 use crate::theme::Theme;
 use crate::viewport::DEFAULT_SCALE;
-use crate::widget::{LayoutCx, Widget};
+use crate::widget::{subtree_ids, LayoutCx, Widget};
 use crate::widgets::dialog::{resolve_dialog_initial_focus, scroll_dialogs_for_focus, Reveal};
 use crate::widgets::MenuLayer;
 
@@ -21,16 +21,10 @@ use crate::widgets::MenuLayer;
 /// stops and published ids. `App` runs it before layout and again right before each build,
 /// because layout can show a child, so no node of the build takes one of those numbers.
 pub(crate) fn reserve_widget_ids(widget: &dyn Widget, id_map: &mut NodeIdMap) {
-    id_map.reserve_existing(widget.id());
-    for id in widget
-        .focus_stops()
-        .into_iter()
-        .chain(widget.published_ids())
-    {
+    let mut ids = Vec::new();
+    subtree_ids(widget, &mut ids);
+    for id in ids {
         id_map.reserve_existing(id);
-    }
-    for child in widget.children() {
-        reserve_widget_ids(child, id_map);
     }
 }
 
