@@ -5,12 +5,30 @@ use std::collections::{BTreeSet, VecDeque};
 use crate::rpc_frame::RawNotification;
 use crate::{ElectrumError, Notification, ScriptHash};
 
+/// Tracks an in-flight first-time subscription awaiting the server's initial ACK reply.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PendingSubscription {
+    #[default]
+    None,
+    Headers,
+    ScriptHash(ScriptHash),
+}
+
+/// Result of classifying a server push against active and pending subscriptions.
+pub(crate) enum AcceptOutcome {
+    /// The channel is active and the notification should be queued or returned.
+    Queued(Notification),
+    /// The notification arrived for a pending first-time subscription before its initial ACK.
+    IgnoredPremature,
+}
+
 /// Tracks active header and scripthash subscriptions along with queued server pushes.
 #[derive(Default)]
 pub(crate) struct SubscriptionState {
     headers_subscribed: bool,
     subscribed: BTreeSet<ScriptHash>,
     pending: VecDeque<Notification>,
+    pending_sub: PendingSubscription,
 }
 
 impl SubscriptionState {
@@ -30,6 +48,10 @@ impl SubscriptionState {
         self.pending.len()
     }
 
+    pub(crate) fn contains_scripthash(&self, scripthash: &ScriptHash) -> bool {
+        self.subscribed.contains(scripthash)
+    }
+
     pub(crate) fn insert_scripthash(&mut self, scripthash: ScriptHash) -> bool {
         self.subscribed.insert(scripthash)
     }
@@ -38,16 +60,35 @@ impl SubscriptionState {
         self.subscribed.remove(scripthash);
     }
 
-    /// Accepts `raw` only when its channel or scripthash is currently subscribed.
-    pub(crate) fn accept(&self, raw: RawNotification) -> Result<Notification, ElectrumError> {
+    pub(crate) fn set_pending_sub(&mut self, pending: PendingSubscription) {
+        self.pending_sub = pending;
+    }
+
+    pub(crate) fn clear_pending_sub(&mut self) {
+        self.pending_sub = PendingSubscription::None;
+    }
+
+    /// Classifies `raw` against active channels and any pending first-time subscription.
+    pub(crate) fn accept(&self, raw: RawNotification) -> Result<AcceptOutcome, ElectrumError> {
         match raw {
             RawNotification::Header(tip) if self.headers_subscribed => {
-                Ok(Notification::Header(tip))
+                Ok(AcceptOutcome::Queued(Notification::Header(tip)))
+            }
+            RawNotification::Header(_) if self.pending_sub == PendingSubscription::Headers => {
+                Ok(AcceptOutcome::IgnoredPremature)
             }
             RawNotification::ScriptHash { scripthash, status }
                 if self.subscribed.contains(&scripthash) =>
             {
-                Ok(Notification::ScriptHash { scripthash, status })
+                Ok(AcceptOutcome::Queued(Notification::ScriptHash {
+                    scripthash,
+                    status,
+                }))
+            }
+            RawNotification::ScriptHash { scripthash, .. }
+                if self.pending_sub == PendingSubscription::ScriptHash(scripthash) =>
+            {
+                Ok(AcceptOutcome::IgnoredPremature)
             }
             _ => Err(ElectrumError::UnsolicitedSubscription),
         }
@@ -85,12 +126,6 @@ impl SubscriptionState {
         out
     }
 
-    /// Drops every queued header notification after a failed header subscription rollback.
-    pub(crate) fn purge_headers(&mut self) {
-        self.pending
-            .retain(|notif| !matches!(notif, Notification::Header(_)));
-    }
-
     /// Drops every queued notification belonging to `target`.
     pub(crate) fn purge_scripthash(&mut self, target: &ScriptHash) {
         self.pending.retain(|notif| {
@@ -101,9 +136,12 @@ impl SubscriptionState {
         });
     }
 
-    /// Releases all queued notifications and queue capacity on stream poison.
-    pub(crate) fn clear_pending(&mut self) {
+    /// Releases all active subscriptions, pending flags and queued notifications on poison.
+    pub(crate) fn clear_all(&mut self) {
+        self.headers_subscribed = false;
+        self.subscribed.clear();
         self.pending = VecDeque::new();
+        self.pending_sub = PendingSubscription::None;
     }
 
     fn is_active(&self, notif: &Notification) -> bool {

@@ -6,19 +6,17 @@
 use std::ffi::c_void;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::ptr::{self, NonNull};
+use std::ptr;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use super::cert_gen::{ServerIdentity, TestCf};
+use super::tls_io::{server_read_cb, server_write_cb, OwnedBridge, ERR_SEC_SUCCESS};
 
 const K_SSL_SERVER_SIDE: i32 = 0;
 const K_SSL_STREAM_TYPE: i32 = 0;
 const K_TLS_PROTOCOL_12: i32 = 8;
-const ERR_SEC_SUCCESS: i32 = 0;
-const ERR_SEC_IO: i32 = -36;
 const ERR_SSL_CLOSED_GRACEFUL: i32 = -9805;
-const ERR_SSL_CLOSED_NO_NOTIFY: i32 = -9816;
 
 type ReadFn = unsafe extern "C" fn(*const c_void, *mut c_void, *mut usize) -> i32;
 type WriteFn = unsafe extern "C" fn(*const c_void, *const c_void, *mut usize) -> i32;
@@ -36,32 +34,6 @@ extern "C" {
     fn SSLRead(ctx: *mut c_void, data: *mut c_void, len: usize, processed: *mut usize) -> i32;
     fn SSLWrite(ctx: *mut c_void, data: *const c_void, len: usize, processed: *mut usize) -> i32;
     fn SSLClose(ctx: *mut c_void) -> i32;
-}
-
-struct ServerBridge {
-    tcp: TcpStream,
-}
-
-/// Raw-pointer owner so `SSL*` callbacks never alias a live `Box`/`&mut` reference.
-struct OwnedBridge(NonNull<ServerBridge>);
-
-impl OwnedBridge {
-    fn new(tcp: TcpStream) -> Self {
-        let raw = Box::into_raw(Box::new(ServerBridge { tcp }));
-        // SAFETY: `Box::into_raw` returns a non-null heap pointer.
-        Self(unsafe { NonNull::new_unchecked(raw) })
-    }
-
-    fn as_conn_ptr(&self) -> *const c_void {
-        self.0.as_ptr().cast()
-    }
-}
-
-impl Drop for OwnedBridge {
-    fn drop(&mut self) {
-        // SAFETY: Declared after `ctx`, so `ctx` has already closed and released before reclaim.
-        let _ = unsafe { Box::from_raw(self.0.as_ptr()) };
-    }
 }
 
 /// Active server-side TLS stream passed to loopback Electrum handlers.
@@ -145,10 +117,11 @@ impl Write for ServerTls {
                 &mut processed,
             )
         };
-        if status != ERR_SEC_SUCCESS {
-            return Err(io::Error::from(io::ErrorKind::BrokenPipe));
+        let accepted = processed.min(buf.len());
+        if accepted > 0 || status == ERR_SEC_SUCCESS {
+            return Ok(accepted);
         }
-        Ok(processed)
+        Err(io::Error::from(io::ErrorKind::BrokenPipe))
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -188,12 +161,11 @@ fn accept_tls(tcp: TcpStream, identity: &ServerIdentity) -> Option<ServerTls> {
     let raw = unsafe { SSLCreateContext(ptr::null(), K_SSL_SERVER_SIDE, K_SSL_STREAM_TYPE) };
     // SAFETY: `raw` is null or a `+1` retained `SSLContextRef`.
     let ctx = unsafe { TestCf::from_owned(raw) }?;
-    let ok = configure_ctx(
+    if !configure_ctx(
         ctx.as_mut_ptr(),
         io.as_conn_ptr(),
         identity.cert_array.as_ptr(),
-    );
-    if !ok {
+    ) {
         return None;
     }
     // SAFETY: `ctx` and `io` stay alive and `ctx` drops strictly before `io` on failure.
@@ -212,54 +184,4 @@ fn configure_ctx(raw: *mut c_void, conn: *const c_void, certs: *const c_void) ->
             && SSLSetProtocolVersionMin(raw, K_TLS_PROTOCOL_12) == 0
             && SSLSetProtocolVersionMax(raw, K_TLS_PROTOCOL_12) == 0
     }
-}
-
-unsafe extern "C" fn server_read_cb(
-    conn: *const c_void,
-    data: *mut c_void,
-    data_len: *mut usize,
-) -> i32 {
-    // SAFETY: `conn` points to a live `ServerBridge`, and `data`/`data_len` are valid.
-    let (bridge, buf) = unsafe {
-        let b = &mut *(conn as *mut ServerBridge);
-        (
-            b,
-            std::slice::from_raw_parts_mut(data.cast::<u8>(), *data_len),
-        )
-    };
-    let (filled, status) = read_exact_or_status(&mut bridge.tcp, buf);
-    // SAFETY: `data_len` is valid for writes.
-    unsafe { *data_len = filled };
-    status
-}
-
-fn read_exact_or_status(tcp: &mut TcpStream, buf: &mut [u8]) -> (usize, i32) {
-    let mut filled = 0usize;
-    while filled < buf.len() {
-        match tcp.read(&mut buf[filled..]) {
-            Ok(0) => return (filled, ERR_SSL_CLOSED_NO_NOTIFY),
-            Ok(n) => filled += n,
-            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => return (filled, ERR_SEC_IO),
-        }
-    }
-    (filled, ERR_SEC_SUCCESS)
-}
-
-unsafe extern "C" fn server_write_cb(
-    conn: *const c_void,
-    data: *const c_void,
-    data_len: *mut usize,
-) -> i32 {
-    // SAFETY: `conn` points to a live `ServerBridge`, and `data`/`data_len` are valid.
-    let (bridge, bytes) = unsafe {
-        let b = &mut *(conn as *mut ServerBridge);
-        (b, std::slice::from_raw_parts(data.cast::<u8>(), *data_len))
-    };
-    if bridge.tcp.write_all(bytes).is_err() {
-        // SAFETY: `data_len` is valid for writes.
-        unsafe { *data_len = 0 };
-        return ERR_SEC_IO;
-    }
-    ERR_SEC_SUCCESS
 }

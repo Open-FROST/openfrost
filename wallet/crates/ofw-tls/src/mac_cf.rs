@@ -54,6 +54,7 @@ extern "C" {
     fn CFArrayGetCount(array: CfTypeRef) -> CfIndex;
     fn CFArrayGetValueAtIndex(array: CfTypeRef, idx: CfIndex) -> CfTypeRef;
     fn CFDateCreate(allocator: CfTypeRef, abs_time: f64) -> CfTypeRef;
+    fn CFErrorGetCode(err: CfTypeRef) -> CfIndex;
 }
 
 /// `CfOwned` owns one `+1` retained CoreFoundation or Security object and calls `CFRelease`.
@@ -99,18 +100,21 @@ pub(crate) fn cf_data_from_bytes(bytes: &[u8]) -> Option<CfOwned> {
     unsafe { CfOwned::from_owned(CFDataCreate(ptr::null(), ptr, len)) }
 }
 
-/// Copies the byte contents of a borrowed `CFDataRef` into a `Vec<u8>`.
+/// Copies the byte contents of a borrowed `CFDataRef` into a `Vec<u8>` if at most `max_len`.
 ///
 /// # Safety
 ///
 /// `data` must be null or a valid `CFDataRef`.
-pub(crate) unsafe fn cf_data_to_vec(data: CfTypeRef) -> Option<Vec<u8>> {
+pub(crate) unsafe fn cf_data_to_vec(data: CfTypeRef, max_len: usize) -> Option<Vec<u8>> {
     if data.is_null() {
         return None;
     }
     // SAFETY: Caller guarantees `data` is a valid `CFDataRef`.
     let raw_len = unsafe { CFDataGetLength(data) };
     let len = usize::try_from(raw_len).ok()?;
+    if len > max_len {
+        return None;
+    }
     if len == 0 {
         return Some(Vec::new());
     }
@@ -226,4 +230,12 @@ pub(crate) fn cf_date_from_unix(unix_secs: u64) -> Option<CfOwned> {
     let abs_time = (unix_secs as f64) - UNIX_TO_CF_EPOCH_SECS;
     // SAFETY: `CFDateCreate` returns a `+1` retained `CFDateRef` or null.
     unsafe { CfOwned::from_owned(CFDateCreate(ptr::null(), abs_time)) }
+}
+
+/// Extracts a non-zero `i32` diagnostic status code from an owned `CFErrorRef`, if present.
+pub(crate) fn cf_error_code(err: Option<&CfOwned>) -> Option<i32> {
+    let err = err?;
+    // SAFETY: `err` owns a valid `CFErrorRef`.
+    let code = unsafe { CFErrorGetCode(err.as_ptr()) };
+    i32::try_from(code).ok().filter(|&val| val != 0)
 }

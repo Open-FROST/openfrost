@@ -2,7 +2,7 @@
 
 use std::io::{self, Read, Write};
 
-use crate::mac_bridge::{HandshakeDeadline, OwnedBridge};
+use crate::mac_bridge::{check_deadline, HandshakeDeadline, OwnedBridge};
 use crate::mac_cf::CfOwned;
 use crate::mac_io::{map_ssl_io_error, ERR_SEC_SUCCESS};
 use crate::mac_read::ReadState;
@@ -12,11 +12,12 @@ use crate::mac_ssl::{
 };
 use crate::{PeerCert, ServerName, TlsConfig, TlsError, TofuOutcome};
 
-/// Tracks whether writes are open, shut down via `SSLClose`, or failed on an `SSLWrite` error.
+/// `WriteState` tracks open, shut-down, failed-shutdown and failed-write stream states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WriteState {
     Open,
     Shutdown,
+    ShutdownFailed,
     Failed,
 }
 
@@ -33,6 +34,7 @@ pub(crate) struct MacTlsStream<S> {
     negotiated_alpn: Option<String>,
     pub(crate) read_state: ReadState,
     pub(crate) write_state: WriteState,
+    pending_write_error: Option<io::Error>,
 }
 
 // SAFETY: `SSLContextRef` has no thread affinity when exclusively owned (`!Sync`), and every
@@ -101,24 +103,49 @@ impl<S: Read + Write> MacTlsStream<S> {
     ) -> Result<Self, TlsError> {
         config.validate()?;
         let now_unix = resolve_verify_time(config.verify_time_unix)?;
-        // SAFETY: `io` is declared before `ctx`, so on any early error return Rust drops `ctx`
-        // (`CFRelease`) strictly before `OwnedBridge::drop` calls `Box::from_raw`.
+        let limit = deadline.as_ref().map(|hd| hd.deadline);
+        check_deadline(limit)?;
+        // SAFETY: `io` precedes `ctx` so early errors drop `ctx` before `Box::from_raw`.
         let mut io = OwnedBridge::with_deadline(stream, deadline);
         let ctx = create_client_context(&io, &config)?;
-        let verified = run_handshake(&ctx, &mut io, &config, now_unix)?;
-        io.clear_handshake_deadline();
+        let verified = run_handshake(&ctx, &mut io, &config, now_unix, limit)?;
+        check_deadline(limit)?;
         let negotiated_alpn = read_negotiated_alpn(&ctx, &config.alpn)?;
+        check_deadline(limit)?;
         let tofu_outcome = commit_tofu(verified.tofu_stage, &mut config.trust)?;
-        Ok(Self {
+        io.clear_handshake_deadline();
+        if !matches!(tofu_outcome, TofuOutcome::PinnedFirstUse(_)) {
+            check_deadline(limit)?;
+        }
+        Ok(Self::from_parts(
             ctx,
             io,
-            server_name: config.server_name,
-            peer_cert: verified.peer_cert,
+            config.server_name,
+            verified.peer_cert,
+            tofu_outcome,
+            negotiated_alpn,
+        ))
+    }
+
+    fn from_parts(
+        ctx: CfOwned,
+        io: OwnedBridge<S>,
+        server_name: ServerName,
+        peer_cert: PeerCert,
+        tofu_outcome: TofuOutcome,
+        negotiated_alpn: Option<String>,
+    ) -> Self {
+        Self {
+            ctx,
+            io,
+            server_name,
+            peer_cert,
             tofu_outcome,
             negotiated_alpn,
             read_state: ReadState::Open,
             write_state: WriteState::Open,
-        })
+            pending_write_error: None,
+        }
     }
 
     /// Sends TLS `close_notify`, closes the full SecureTransport session and flushes the stream.
@@ -128,10 +155,11 @@ impl<S: Read + Write> MacTlsStream<S> {
         }
         match self.write_state {
             WriteState::Shutdown => return Ok(()),
-            WriteState::Failed => return Err(io::Error::from(io::ErrorKind::BrokenPipe)),
+            WriteState::ShutdownFailed => return Err(io::Error::from(io::ErrorKind::BrokenPipe)),
+            WriteState::Failed => return Err(self.take_failed_write_error()),
             WriteState::Open => {}
         }
-        self.write_state = WriteState::Shutdown;
+        self.write_state = WriteState::ShutdownFailed;
         self.io.clear_last_error();
         // SAFETY: `self.ctx` is live, `self.io` outlives `self.ctx`, and no `&mut IoBridge<S>`
         // reference is held across `SSLClose`.
@@ -141,7 +169,9 @@ impl<S: Read + Write> MacTlsStream<S> {
             return Err(err);
         }
         if status == ERR_SEC_SUCCESS || status == ERR_SSL_CLOSED_GRACEFUL {
-            return self.io.flush_stream();
+            self.io.flush_stream()?;
+            self.write_state = WriteState::Shutdown;
+            return Ok(());
         }
         Err(self.finish_io_error(status))
     }
@@ -151,11 +181,11 @@ impl<S: Read + Write> MacTlsStream<S> {
         if buf.is_empty() {
             return Ok(0);
         }
-        if self.write_state != WriteState::Open {
-            return Err(io::Error::from(io::ErrorKind::BrokenPipe));
-        }
         if self.io.is_poisoned() {
             return Err(io::Error::from(io::ErrorKind::Other));
+        }
+        if self.write_state != WriteState::Open {
+            return Err(self.take_failed_write_error());
         }
         self.io.clear_last_error();
         let mut processed = 0usize;
@@ -170,11 +200,21 @@ impl<S: Read + Write> MacTlsStream<S> {
             )
         };
         self.io.rethrow_if_panicked();
+        self.finish_write(status, processed.min(buf.len()))
+    }
+
+    /// `finish_write` maps an `SSLWrite` status and accepted count for `io::Write`.
+    fn finish_write(&mut self, status: i32, accepted: usize) -> io::Result<usize> {
         if status == ERR_SEC_SUCCESS {
-            return Ok(processed);
+            return Ok(accepted);
         }
+        let err = self.finish_io_error(status);
         self.write_state = WriteState::Failed;
-        Err(self.finish_io_error(status))
+        if accepted > 0 {
+            self.pending_write_error = Some(err);
+            return Ok(accepted);
+        }
+        Err(err)
     }
 
     /// Flushes the underlying transport stream unless a previous write failed or panicked.
@@ -182,9 +222,19 @@ impl<S: Read + Write> MacTlsStream<S> {
         if self.io.is_poisoned() {
             return Err(io::Error::from(io::ErrorKind::Other));
         }
-        if self.write_state == WriteState::Failed {
-            return Err(io::Error::from(io::ErrorKind::BrokenPipe));
+        if matches!(
+            self.write_state,
+            WriteState::Failed | WriteState::ShutdownFailed
+        ) {
+            return Err(self.take_failed_write_error());
         }
         self.io.flush_stream()
+    }
+
+    /// `take_failed_write_error` returns a deferred error once, then returns `BrokenPipe`.
+    fn take_failed_write_error(&mut self) -> io::Error {
+        self.pending_write_error
+            .take()
+            .unwrap_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))
     }
 }

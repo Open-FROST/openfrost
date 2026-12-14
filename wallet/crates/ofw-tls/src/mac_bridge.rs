@@ -8,14 +8,25 @@ use std::ptr::NonNull;
 use std::time::{Duration, Instant};
 
 use crate::error::sanitize_io;
+use crate::TlsError;
 
 /// Updates a transport's read and write timeouts to the remaining handshake budget.
 pub(crate) type TimeoutHook<S> = fn(&mut S, Duration) -> io::Result<()>;
 
-/// Aggregate wall-clock deadline enforced on every socket syscall during `SSLHandshake`.
+/// Aggregate wall-clock deadline enforced across TCP connect, handshake and verification.
 pub(crate) struct HandshakeDeadline<S> {
     pub(crate) deadline: Instant,
     pub(crate) apply: TimeoutHook<S>,
+}
+
+/// Fails with [`io::ErrorKind::TimedOut`] when an active handshake deadline has elapsed.
+pub(crate) fn check_deadline(deadline: Option<Instant>) -> Result<(), TlsError> {
+    if let Some(limit) = deadline {
+        if Instant::now() >= limit {
+            return Err(TlsError::Io(io::Error::from(io::ErrorKind::TimedOut)));
+        }
+    }
+    Ok(())
 }
 
 /// `IoBridge` holds the underlying transport and callback error or panic state.

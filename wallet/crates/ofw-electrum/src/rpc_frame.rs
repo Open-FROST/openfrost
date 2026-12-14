@@ -1,6 +1,6 @@
 //! This module validates JSON-RPC 2.0 response and notification envelopes.
 
-use ofw_json::{Limits as JsonLimits, Value};
+use ofw_json::{Limits as JsonLimits, Number, Value};
 
 use crate::parse::{parse_header_tip, parse_optional_status};
 use crate::{ElectrumError, HeaderTip, ScriptHash, StatusHash};
@@ -22,6 +22,17 @@ pub(crate) enum RawNotification {
         scripthash: ScriptHash,
         status: Option<StatusHash>,
     },
+}
+
+/// Encodes one compact single-line JSON-RPC 2.0 request object.
+pub(crate) fn encode_request(id: u64, method: &str, params: Vec<Value>) -> String {
+    Value::Object(vec![
+        ("jsonrpc".to_owned(), Value::String("2.0".to_owned())),
+        ("id".to_owned(), Value::Number(Number::from(id))),
+        ("method".to_owned(), Value::String(method.to_owned())),
+        ("params".to_owned(), Value::Array(params)),
+    ])
+    .to_string()
 }
 
 /// `parse_incoming_frame` parses one wire line and enforces JSON-RPC 2.0 direction and ID rules.

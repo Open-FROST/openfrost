@@ -5,42 +5,10 @@ use std::fmt;
 use ofw_http::HttpError;
 use ofw_json::JsonError;
 
+pub use crate::types::ChainNetwork;
+
 /// Bitcoin Core error messages truncate at 160 printable ASCII characters.
 const MAX_RPC_MESSAGE_LEN: usize = 160;
-
-/// This names the Bitcoin network that a wallet belongs to for life.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum ChainNetwork {
-    /// This is Bitcoin mainnet, which Bitcoin Core names `main`.
-    Main,
-    /// This is Bitcoin testnet3, which Bitcoin Core names `test`.
-    Testnet3,
-    /// This is Bitcoin testnet4, which Bitcoin Core names `testnet4`.
-    Testnet4,
-    /// This is Bitcoin signet, which Bitcoin Core names `signet`.
-    Signet,
-    /// This is a local regression test network, which Bitcoin Core names `regtest`.
-    Regtest,
-}
-
-impl ChainNetwork {
-    /// `core_chain_name` returns the exact `chain` string that Bitcoin Core reports.
-    pub const fn core_chain_name(self) -> &'static str {
-        match self {
-            Self::Main => "main",
-            Self::Testnet3 => "test",
-            Self::Testnet4 => "testnet4",
-            Self::Signet => "signet",
-            Self::Regtest => "regtest",
-        }
-    }
-}
-
-impl fmt::Display for ChainNetwork {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.core_chain_name())
-    }
-}
 
 /// This explains why a Bitcoin Core JSON-RPC operation failed.
 ///
@@ -87,7 +55,7 @@ pub enum CoreRpcError {
         /// This is the lowest block height still present on the node.
         prune_height: u64,
     },
-    /// Bitcoin Core pruned the requested block data.
+    /// Bitcoin Core pruned the requested block or reported `"Block not available"`.
     BlockPruned,
     /// Bitcoin Core imported at least one descriptor at `"now"`, and another entry failed.
     ///
@@ -100,15 +68,36 @@ pub enum CoreRpcError {
         /// This is the underlying RPC or response error for the failed entry.
         cause: Box<CoreRpcError>,
     },
+    /// Bitcoin Core may have mutated wallet descriptors before the call finished cleanly.
+    ///
+    /// Callers must check installed descriptors in Bitcoin Core and rescan from `start_height` up
+    /// to at least `min_stop` instead of blindly re-submitting the import.
+    ImportStatusUncertain {
+        /// This is the planned rescan start height for the submitted descriptors.
+        start_height: u64,
+        /// This is the minimum stop height (`chain.blocks`) required for a complete scan.
+        min_stop: u64,
+        /// This is the underlying transport, JSON, response, or post-commit rescan error.
+        cause: Box<CoreRpcError>,
+    },
     /// Bitcoin Core imported descriptors at `"now"`, then `rescanblockchain` failed.
     ///
-    /// Callers can retry the scan through [`crate::CoreRpcClient::rescan_blockchain`] without
-    /// importing the descriptors again.
+    /// Callers can recover with [`crate::CoreRpcClient::rescan_blockchain_to_tip`] using
+    /// `start_height` and `min_stop` without importing the descriptors again.
     RescanFailedAfterImport {
         /// This is the exact block height passed to `rescanblockchain`.
         start_height: u64,
-        /// This is the underlying RPC or transport error from `rescanblockchain`.
+        /// This is the minimum stop height (`chain.blocks`) required for a complete scan.
+        min_stop: u64,
+        /// This is the underlying RPC, incomplete-scan, or transport error from `rescanblockchain`.
         cause: Box<CoreRpcError>,
+    },
+    /// `rescanblockchain` returned `stop_height: null` or stopped below the required tip height.
+    RescanIncomplete {
+        /// This is the block height passed to `rescanblockchain`.
+        start_height: u64,
+        /// This is the reported stop height, or `None` when Bitcoin Core returned `null`.
+        stop_height: Option<u64>,
     },
     /// A bitcoin amount or fee rate overflows, goes negative where forbidden, or uses sub-satoshi
     /// digits.
@@ -186,30 +175,64 @@ impl fmt::Display for CoreRpcError {
 }
 
 impl CoreRpcError {
-    /// This formats pruning and descriptor-import error variants.
+    /// This formats pruning, descriptor-import, and rescan error variants.
     fn fmt_rescan_error(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::PrunedBelowBirthday {
-                birthday_height,
-                prune_height,
-            } => write!(
-                f,
-                "Bitcoin Core pruned blocks up to {prune_height}, past birthday {birthday_height}"
-            ),
+                birthday_height: b,
+                prune_height: p,
+            } => write!(f, "Bitcoin Core pruned blocks up to {p}, past birthday {b}"),
+            Self::RescanIncomplete {
+                start_height: h,
+                stop_height: s,
+            } => fmt_incomplete_rescan(f, *h, *s),
+            _ => self.fmt_import_error(f),
+        }
+    }
+
+    /// This formats descriptor-import failure variants.
+    fn fmt_import_error(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
             Self::PartialImport {
-                imported,
-                failed_index,
+                imported: n,
+                failed_index: i,
                 ..
             } => write!(
                 f,
-                "Bitcoin Core imported {imported} descriptors before entry {failed_index} failed"
+                "Bitcoin Core imported {n} descriptors and entry {i} failed"
             ),
-            Self::RescanFailedAfterImport { start_height, .. } => write!(
+            Self::ImportStatusUncertain {
+                start_height: h, ..
+            } => write!(
                 f,
-                "Bitcoin Core imported descriptors, but rescanning from {start_height} failed"
+                "Bitcoin Core import status is uncertain before rescanning from {h}"
+            ),
+            Self::RescanFailedAfterImport {
+                start_height: h, ..
+            } => write!(
+                f,
+                "Bitcoin Core imported descriptors, but rescanning from {h} failed"
             ),
             _ => unreachable!("Display handles every other variant"),
         }
+    }
+}
+
+/// This formats an incomplete rescan with or without a reported stop height.
+fn fmt_incomplete_rescan(
+    f: &mut fmt::Formatter<'_>,
+    start_height: u64,
+    stop_height: Option<u64>,
+) -> fmt::Result {
+    match stop_height {
+        Some(stop) => write!(
+            f,
+            "Bitcoin Core rescan from {start_height} stopped early at height {stop}"
+        ),
+        None => write!(
+            f,
+            "Bitcoin Core rescan from {start_height} scanned no blocks"
+        ),
     }
 }
 
@@ -230,9 +253,9 @@ impl std::error::Error for CoreRpcError {
         match self {
             Self::Http(error) => Some(error),
             Self::Json(error) => Some(error),
-            Self::PartialImport { cause, .. } | Self::RescanFailedAfterImport { cause, .. } => {
-                Some(cause.as_ref())
-            }
+            Self::PartialImport { cause, .. }
+            | Self::ImportStatusUncertain { cause, .. }
+            | Self::RescanFailedAfterImport { cause, .. } => Some(cause.as_ref()),
             _ => None,
         }
     }

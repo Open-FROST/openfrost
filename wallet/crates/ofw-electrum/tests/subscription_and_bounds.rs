@@ -4,28 +4,32 @@
 
 mod support;
 
+use std::io;
 use std::time::Duration;
 
 use ofw_electrum::{
-    ElectrumError, ElectrumLimits, Notification, ScriptBalance, StatusHash, MAX_MONEY,
+    ElectrumError, ElectrumLimits, Notification, ScriptBalance, ScriptHash, StatusHash, Txid,
+    MAX_MONEY,
 };
-use support::{connect_with, hdr_push, sh_push, test_sh, MockStream, VERSION_OK};
+use ofw_tls::TlsError;
+use support::{
+    connect_with, hdr_push, sh_push, test_sh, MockStream, ReadEvent, VERSION_142, VERSION_OK,
+};
 
 const TX_HEX: &str = "f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16";
 
 #[test]
-fn failed_subscribe_scripthash_purges_spoofed_interleaved_notifications() {
+fn failed_subscribe_scripthash_ignores_premature_and_poisons_on_malformed_ack() {
     let sh = test_sh(10);
     let st = StatusHash::from_bytes([0xaa; 32]);
+    let push = sh_push(sh, Some(st));
     let mut stream = MockStream::new(13);
-    stream.push_lines(&[
-        VERSION_OK,
-        &sh_push(sh, Some(st)),
+    stream.push_turn(&[VERSION_OK]);
+    stream.push_turn(&[
+        &push,
         r#"{"jsonrpc":"2.0","id":2,"error":{"code":1,"message":"denied"}}"#,
-        &sh_push(sh, Some(st)),
-        r#"{"jsonrpc":"2.0","id":3,"result":123}"#,
     ]);
-    stream.push_timeout();
+    stream.push_turn(&[&push, r#"{"jsonrpc":"2.0","id":3,"result":123}"#]);
     let mut client = connect_with(stream, ElectrumLimits::default());
     assert!(matches!(
         client.subscribe_scripthash(sh),
@@ -37,22 +41,24 @@ fn failed_subscribe_scripthash_purges_spoofed_interleaved_notifications() {
         client.subscribe_scripthash(sh),
         Err(ElectrumError::Protocol)
     ));
+    assert!(client.is_closed());
     assert!(client.drain_notifications().is_empty());
-    assert_eq!(
-        client.poll_notification(Duration::from_millis(50)).unwrap(),
-        None
-    );
+    assert!(matches!(
+        client.poll_notification(Duration::from_millis(50)),
+        Err(ElectrumError::Closed)
+    ));
 }
 
 #[test]
-fn failed_subscribe_headers_purges_spoofed_interleaved_notifications() {
+fn failed_subscribe_headers_ignores_premature_notifications() {
+    let push = hdr_push(999, 0xee);
     let mut stream = MockStream::new(13);
-    stream.push_lines(&[
-        VERSION_OK,
-        &hdr_push(999, 0xee),
-        r#"{"jsonrpc":"2.0","id":2,"error":{"code":1,"message":"denied"}}"#,
+    stream.push_turn(&[VERSION_OK]);
+    stream.push_turn_events(vec![
+        MockStream::line_event(&push),
+        MockStream::line_event(r#"{"jsonrpc":"2.0","id":2,"error":{"code":1,"message":"denied"}}"#),
+        ReadEvent::Timeout,
     ]);
-    stream.push_timeout();
     let mut client = connect_with(stream, ElectrumLimits::default());
     assert!(matches!(
         client.subscribe_headers(),
@@ -74,13 +80,15 @@ fn unsubscribe_purges_queued_and_interleaved_entries_for_removed_scripthash() {
         StatusHash::from_bytes([0x22; 32]),
     );
     let mut stream = MockStream::new(13);
-    stream.push_lines(&[
-        VERSION_OK,
-        r#"{"jsonrpc":"2.0","id":2,"result":null}"#,
-        r#"{"jsonrpc":"2.0","id":3,"result":null}"#,
+    stream.push_turn(&[VERSION_142]);
+    stream.push_turn(&[r#"{"jsonrpc":"2.0","id":2,"result":null}"#]);
+    stream.push_turn(&[r#"{"jsonrpc":"2.0","id":3,"result":null}"#]);
+    stream.push_turn(&[
         &sh_push(sh_a, Some(st_a)),
         &sh_push(sh_b, Some(st_b)),
         r#"{"jsonrpc":"2.0","id":4,"result":null}"#,
+    ]);
+    stream.push_turn(&[
         &sh_push(sh_a, Some(st_a)),
         r#"{"jsonrpc":"2.0","id":5,"result":true}"#,
     ]);
@@ -89,26 +97,24 @@ fn unsubscribe_purges_queued_and_interleaved_entries_for_removed_scripthash() {
     client.subscribe_scripthash(sh_b).unwrap();
     client.ping().unwrap();
     assert!(client.unsubscribe_scripthash(sh_a).unwrap());
-    assert_eq!(
-        client.drain_notifications(),
-        vec![Notification::ScriptHash {
-            scripthash: sh_b,
-            status: Some(st_b),
-        }]
-    );
+    let expected = Notification::ScriptHash {
+        scripthash: sh_b,
+        status: Some(st_b),
+    };
+    assert_eq!(client.drain_notifications(), vec![expected]);
 }
 
 #[test]
 fn poison_clears_queued_notifications() {
     let sh = test_sh(30);
     let mut stream = MockStream::new(13);
-    stream.push_lines(&[
-        VERSION_OK,
-        r#"{"jsonrpc":"2.0","id":2,"result":null}"#,
+    stream.push_turn(&[VERSION_OK]);
+    stream.push_turn(&[r#"{"jsonrpc":"2.0","id":2,"result":null}"#]);
+    stream.push_turn(&[
         &sh_push(sh, None),
         r#"{"jsonrpc":"2.0","id":3,"result":null}"#,
-        r#"[{"jsonrpc":"2.0","id":4,"result":null}]"#,
     ]);
+    stream.push_turn(&[r#"[{"jsonrpc":"2.0","id":4,"result":null}]"#]);
     let mut client = connect_with(stream, ElectrumLimits::default());
     client.subscribe_scripthash(sh).unwrap();
     client.ping().unwrap();
@@ -127,7 +133,9 @@ fn list_unspent_rejects_duplicate_outpoints_and_allows_distinct_vouts() {
         r#"{{"jsonrpc":"2.0","id":3,"result":[{{"tx_hash":"{TX_HEX}","tx_pos":0,"height":10,"value":1000}},{{"tx_hash":"{TX_HEX}","tx_pos":1,"height":10,"value":2000}}]}}"#
     );
     let mut stream = MockStream::new(13);
-    stream.push_lines(&[VERSION_OK, &dup, &ok]);
+    stream.push_turn(&[VERSION_OK]);
+    stream.push_turn(&[&dup]);
+    stream.push_turn(&[&ok]);
     let mut client = connect_with(stream, ElectrumLimits::default());
     assert!(matches!(
         client.list_unspent(sh),
@@ -146,7 +154,10 @@ fn get_balance_enforces_net_total_within_zero_to_max_money() {
     );
     let zero_net = r#"{"jsonrpc":"2.0","id":4,"result":{"confirmed":50000,"unconfirmed":-50000}}"#;
     let mut stream = MockStream::new(13);
-    stream.push_lines(&[VERSION_OK, neg_net, &over_net, zero_net]);
+    stream.push_turn(&[VERSION_OK]);
+    stream.push_turn(&[neg_net]);
+    stream.push_turn(&[&over_net]);
+    stream.push_turn(&[zero_net]);
     let mut client = connect_with(stream, ElectrumLimits::default());
     assert!(matches!(
         client.get_balance(sh),
@@ -163,4 +174,85 @@ fn get_balance_enforces_net_total_within_zero_to_max_money() {
             unconfirmed_sats: -50_000,
         }
     );
+}
+
+#[test]
+fn oversized_hashes_and_timeout_error_conversions_hold() {
+    let oversized = "aa".repeat(128);
+    assert!(matches!(
+        ScriptHash::from_hex(&oversized),
+        Err(ElectrumError::Protocol)
+    ));
+    assert!(matches!(
+        Txid::from_hex(&oversized),
+        Err(ElectrumError::Protocol)
+    ));
+    assert!(matches!(
+        StatusHash::from_hex(&oversized),
+        Err(ElectrumError::Protocol)
+    ));
+    assert!(matches!(
+        ElectrumError::from(io::Error::from(io::ErrorKind::TimedOut)),
+        ElectrumError::TimedOut
+    ));
+    assert!(matches!(
+        ElectrumError::from(io::Error::from(io::ErrorKind::WouldBlock)),
+        ElectrumError::TimedOut
+    ));
+    assert!(matches!(
+        ElectrumError::from(TlsError::Handshake { status: -9853 }),
+        ElectrumError::TimedOut
+    ));
+}
+
+#[test]
+fn header_bounds_and_merkle_empty_branch_pos_are_rejected() {
+    let bad_chunk = format!(
+        r#"{{"jsonrpc":"2.0","id":2,"result":{{"count":2,"hex":"{}","max":1}}}}"#,
+        "00".repeat(160)
+    );
+    let zero_max = r#"{"jsonrpc":"2.0","id":3,"result":{"count":0,"hex":"","max":0}}"#;
+    let bad_merkle = r#"{"jsonrpc":"2.0","id":4,"result":{"block_height":10,"merkle":[],"pos":1}}"#;
+    let mut stream = MockStream::new(64);
+    stream.push_turn(&[VERSION_OK]);
+    stream.push_turn(&[&bad_chunk]);
+    stream.push_turn(&[zero_max]);
+    stream.push_turn(&[bad_merkle]);
+    let mut client = connect_with(stream, ElectrumLimits::default());
+    assert!(matches!(
+        client.block_headers(u64::MAX, 2),
+        Err(ElectrumError::Protocol)
+    ));
+    assert!(matches!(
+        client.block_headers(0, 2),
+        Err(ElectrumError::Protocol)
+    ));
+    assert!(matches!(
+        client.block_headers(0, 0),
+        Err(ElectrumError::Protocol)
+    ));
+    assert!(matches!(
+        client.get_merkle(Txid::from_bytes([1u8; 32]), 10),
+        Err(ElectrumError::InvalidMerkleProof)
+    ));
+}
+
+#[test]
+fn poll_notification_zero_wait_drains_buffered_line_without_poisoning() {
+    let ack = format!(
+        r#"{{"jsonrpc":"2.0","id":2,"result":{{"height":60,"hex":"{}"}}}}"#,
+        "dd".repeat(80)
+    );
+    let push = hdr_push(61, 0xee);
+    let coalesced = format!("{ack}\n{push}");
+    let mut stream = MockStream::new(1024);
+    stream.push_turn(&[VERSION_OK]);
+    stream.push_turn(&[&coalesced]);
+    stream.push_turn(&[r#"{"jsonrpc":"2.0","id":3,"result":null}"#]);
+    let mut client = connect_with(stream, ElectrumLimits::default());
+    assert_eq!(client.subscribe_headers().unwrap().height, 60);
+    let note = client.poll_notification(Duration::ZERO).unwrap();
+    assert!(matches!(note, Some(Notification::Header(tip)) if tip.height == 61));
+    assert!(!client.is_closed());
+    client.ping().unwrap();
 }

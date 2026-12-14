@@ -4,18 +4,22 @@ use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
 
 pub use crate::deadline_tcp::StreamTimeout;
+use crate::deadline_tcp::{deadline_from_duration, is_timeout_kind, remaining_until};
 use crate::ElectrumError;
 
 /// Fixed 4 KiB read scratch buffer avoids dynamic growth before newline framing checks run.
 const READ_CHUNK_BYTES: usize = 4096;
 
-/// `LineStream` reads and writes bounded newline-delimited JSON frames over a stream.
+/// Caps each stream write chunk so large broadcasts re-evaluate deadlines between records.
+const WRITE_CHUNK_BYTES: usize = 16 * 1024;
+
+/// `LineStream` reads and writes newline-delimited JSON frames over a stream.
 ///
-/// Incoming bytes are checked against `max_line_bytes` before appending to the line buffer so an
-/// oversized peer line fails without growing memory past the limit. A mid-line timeout or protocol
-/// error marks the stream closed so framing never loses synchronization.
+/// Incoming lines check `max_line_bytes` before appending so an oversized frame fails early.
+/// Outgoing lines write in bounded chunks under the caller deadline. Closing or poisoning drops
+/// the transport stream immediately so file descriptors do not linger.
 pub struct LineStream<S> {
-    stream: S,
+    stream: Option<S>,
     read_buf: [u8; READ_CHUNK_BYTES],
     buf_pos: usize,
     buf_len: usize,
@@ -28,7 +32,7 @@ impl<S> LineStream<S> {
     /// `new` wraps `stream` with a per-line byte ceiling of `max_line_bytes`.
     pub fn new(stream: S, max_line_bytes: usize) -> Self {
         Self {
-            stream,
+            stream: Some(stream),
             read_buf: [0u8; READ_CHUNK_BYTES],
             buf_pos: 0,
             buf_len: 0,
@@ -40,25 +44,33 @@ impl<S> LineStream<S> {
 
     /// `is_closed` reports whether this stream has been poisoned or ended.
     pub fn is_closed(&self) -> bool {
-        self.closed
+        self.closed || self.stream.is_none()
     }
 
-    /// `close` poisons the stream closed and releases any buffered line capacity.
+    /// `close` poisons the stream closed, drops the underlying stream and releases buffers.
     pub fn close(&mut self) {
         self.closed = true;
-        self.buf_pos = 0;
-        self.buf_len = 0;
+        self.stream = None;
+        (self.buf_pos, self.buf_len) = (0, 0);
         self.pending_line = Vec::new();
     }
 
-    /// `get_ref` borrows the underlying transport stream.
-    pub fn get_ref(&self) -> &S {
-        &self.stream
+    /// `get_ref` borrows the underlying transport stream while the stream remains open.
+    pub fn get_ref(&self) -> Option<&S> {
+        self.stream.as_ref()
     }
 
-    /// `get_mut` mutably borrows the underlying transport stream.
-    pub fn get_mut(&mut self) -> &mut S {
-        &mut self.stream
+    /// `get_mut` mutably borrows the underlying transport stream while the stream remains open.
+    pub fn get_mut(&mut self) -> Option<&mut S> {
+        self.stream.as_mut()
+    }
+
+    pub(crate) fn take_stream(&mut self) -> Option<S> {
+        self.stream.take()
+    }
+
+    pub(crate) fn has_partial_line(&self) -> bool {
+        !self.pending_line.is_empty()
     }
 }
 
@@ -69,12 +81,11 @@ impl<S: Read + Write + StreamTimeout> LineStream<S> {
         line: &[u8],
         deadline: Instant,
     ) -> Result<(), ElectrumError> {
-        if self.closed {
+        if self.is_closed() {
             return Err(ElectrumError::Closed);
         }
         if line.contains(&b'\n') || line.contains(&b'\r') {
-            self.close();
-            return Err(ElectrumError::Protocol);
+            return self.fail(ElectrumError::Protocol);
         }
         if line.len() < READ_CHUNK_BYTES {
             let mut framed = [0u8; READ_CHUNK_BYTES];
@@ -86,34 +97,41 @@ impl<S: Read + Write + StreamTimeout> LineStream<S> {
             self.write_all_until(b"\n", deadline)?;
         }
         self.flush_until(deadline)?;
-        let _ = self.stream.set_write_timeout(None);
-        Ok(())
+        self.clear_timeouts();
+        remaining_until(deadline)
+            .map(|_| ())
+            .ok_or(ElectrumError::TimedOut)
+            .inspect_err(|_| self.close())
     }
 
     /// `read_line_until` reads one complete line before `deadline`.
     pub fn read_line_until(&mut self, deadline: Instant) -> Result<Vec<u8>, ElectrumError> {
-        match self.read_line_inner(deadline, false)? {
-            Some(line) => Ok(line),
-            None => Err(ElectrumError::TimedOut),
-        }
+        self.read_line_inner(deadline, false)?
+            .ok_or(ElectrumError::TimedOut)
     }
 
     /// `poll_line` waits up to `wait` for a line and returns `Ok(None)` on an idle timeout.
     pub fn poll_line(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, ElectrumError> {
-        let deadline = deadline_from_duration(wait);
+        self.read_line_inner(deadline_from_duration(wait), true)
+    }
+
+    pub(crate) fn poll_line_until(
+        &mut self,
+        deadline: Instant,
+    ) -> Result<Option<Vec<u8>>, ElectrumError> {
         self.read_line_inner(deadline, true)
     }
 
-    /// Writes every byte in `bytes` while updating socket write timeouts from `deadline`.
+    /// Writes every byte in `bytes` in bounded chunks while updating both transport deadlines.
     fn write_all_until(
         &mut self,
         mut bytes: &[u8],
         deadline: Instant,
     ) -> Result<(), ElectrumError> {
         while !bytes.is_empty() {
-            let remaining = self.require_remaining(deadline)?;
-            self.set_write_timeout(remaining)?;
-            match self.stream.write(bytes) {
+            let chunk = &bytes[..bytes.len().min(WRITE_CHUNK_BYTES)];
+            let res = self.arm_until(deadline)?.write(chunk);
+            match res {
                 Ok(0) => return self.fail(ElectrumError::Closed),
                 Ok(written) => bytes = &bytes[written..],
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
@@ -123,12 +141,10 @@ impl<S: Read + Write + StreamTimeout> LineStream<S> {
         Ok(())
     }
 
-    /// Flushes buffered writes while updating the socket write timeout from `deadline`.
+    /// Flushes buffered writes while updating both transport deadlines from `deadline`.
     fn flush_until(&mut self, deadline: Instant) -> Result<(), ElectrumError> {
         loop {
-            let remaining = self.require_remaining(deadline)?;
-            self.set_write_timeout(remaining)?;
-            match self.stream.flush() {
+            match self.arm_until(deadline)?.flush() {
                 Ok(()) => return Ok(()),
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
                 Err(err) => return self.fail(ElectrumError::from_io(err)),
@@ -142,22 +158,27 @@ impl<S: Read + Write + StreamTimeout> LineStream<S> {
         deadline: Instant,
         allow_idle_timeout: bool,
     ) -> Result<Option<Vec<u8>>, ElectrumError> {
-        if self.closed {
+        if self.is_closed() {
             return Err(ElectrumError::Closed);
         }
+        let mut refilled = false;
         loop {
             if let Some(line) = self.drain_buffered()? {
-                let _ = self.stream.set_read_timeout(None);
+                self.clear_timeouts();
+                if (!allow_idle_timeout || refilled) && remaining_until(deadline).is_none() {
+                    return self.fail(ElectrumError::TimedOut);
+                }
                 return Ok(Some(line));
             }
             if !self.refill_buffer(deadline, allow_idle_timeout)? {
-                let _ = self.stream.set_read_timeout(None);
+                self.clear_timeouts();
                 return Ok(None);
             }
+            refilled = true;
         }
     }
 
-    /// Reads one chunk into `read_buf`, returning `Ok(false)` only on a benign idle timeout.
+    /// Reads one chunk into `read_buf` with both read and write deadlines armed for TLS reads.
     fn refill_buffer(
         &mut self,
         deadline: Instant,
@@ -167,12 +188,14 @@ impl<S: Read + Write + StreamTimeout> LineStream<S> {
             let Some(remaining) = remaining_until(deadline) else {
                 return self.handle_read_timeout(allow_idle_timeout);
             };
-            self.set_read_timeout(remaining)?;
-            match self.stream.read(&mut self.read_buf) {
+            self.arm_timeouts(remaining)?;
+            let Some(stream) = self.stream.as_mut() else {
+                return Err(ElectrumError::Closed);
+            };
+            match stream.read(&mut self.read_buf) {
                 Ok(0) => return self.fail(ElectrumError::Closed),
                 Ok(count) => {
-                    self.buf_pos = 0;
-                    self.buf_len = count;
+                    (self.buf_pos, self.buf_len) = (0, count);
                     return Ok(true);
                 }
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
@@ -184,38 +207,38 @@ impl<S: Read + Write + StreamTimeout> LineStream<S> {
         }
     }
 
-    /// Scans buffered bytes for `\n`, checking `max_line_bytes` before growing `pending_line`.
-    fn drain_buffered(&mut self) -> Result<Option<Vec<u8>>, ElectrumError> {
+    /// This scans buffered bytes for `\n` while checking `max_line_bytes` before appending.
+    pub(crate) fn drain_buffered(&mut self) -> Result<Option<Vec<u8>>, ElectrumError> {
+        if self.is_closed() {
+            return Err(ElectrumError::Closed);
+        }
         if self.buf_pos >= self.buf_len {
             return Ok(None);
         }
-        let start = self.buf_pos;
-        let end = self.buf_len;
+        let (start, end) = (self.buf_pos, self.buf_len);
         let room = self.max_line_bytes.saturating_sub(self.pending_line.len());
-        if let Some(nl) = self.read_buf[start..end].iter().position(|&b| b == b'\n') {
-            if nl > room {
+        let Some(nl) = self.read_buf[start..end].iter().position(|&b| b == b'\n') else {
+            if end - start > room {
                 return self.fail(ElectrumError::FrameTooLarge);
             }
             self.pending_line
-                .extend_from_slice(&self.read_buf[start..start + nl]);
-            self.buf_pos = start + nl + 1;
-            let mut line = std::mem::take(&mut self.pending_line);
-            if line.last() == Some(&b'\r') {
-                line.pop();
-            }
-            return Ok(Some(line));
-        }
-        if end - start > room {
+                .extend_from_slice(&self.read_buf[start..end]);
+            (self.buf_pos, self.buf_len) = (0, 0);
+            return Ok(None);
+        };
+        if nl > room {
             return self.fail(ElectrumError::FrameTooLarge);
         }
         self.pending_line
-            .extend_from_slice(&self.read_buf[start..end]);
-        self.buf_pos = 0;
-        self.buf_len = 0;
-        Ok(None)
+            .extend_from_slice(&self.read_buf[start..start + nl]);
+        self.buf_pos = start + nl + 1;
+        let mut line = std::mem::take(&mut self.pending_line);
+        if line.last() == Some(&b'\r') {
+            line.pop();
+        }
+        Ok(Some(line))
     }
 
-    /// Returns `Ok(false)` for idle poll timeouts and poisons the stream on mid-line timeouts.
     fn handle_read_timeout(&mut self, allow_idle_timeout: bool) -> Result<bool, ElectrumError> {
         if allow_idle_timeout && self.pending_line.is_empty() {
             return Ok(false);
@@ -223,56 +246,38 @@ impl<S: Read + Write + StreamTimeout> LineStream<S> {
         self.fail(ElectrumError::TimedOut)
     }
 
-    /// Computes a non-zero remaining budget or poisons the stream with `TimedOut`.
-    fn require_remaining(&mut self, deadline: Instant) -> Result<Duration, ElectrumError> {
-        match remaining_until(deadline) {
-            Some(remaining) => Ok(remaining),
-            None => self.fail(ElectrumError::TimedOut),
+    fn arm_until(&mut self, deadline: Instant) -> Result<&mut S, ElectrumError> {
+        let Some(remaining) = remaining_until(deadline) else {
+            return self.fail(ElectrumError::TimedOut);
+        };
+        self.arm_timeouts(remaining)?;
+        self.stream.as_mut().ok_or(ElectrumError::Closed)
+    }
+
+    fn arm_timeouts(&mut self, timeout: Duration) -> Result<(), ElectrumError> {
+        let Some(stream) = self.stream.as_mut() else {
+            return Err(ElectrumError::Closed);
+        };
+        let res = stream
+            .set_read_timeout(Some(timeout))
+            .and_then(|()| stream.set_write_timeout(Some(timeout)));
+        res.map_err(|err| {
+            self.close();
+            ElectrumError::from_io(err)
+        })
+    }
+
+    fn clear_timeouts(&mut self) {
+        if let Some(stream) = self.stream.as_mut() {
+            let _ = stream.set_read_timeout(None);
+            let _ = stream.set_write_timeout(None);
         }
     }
 
-    /// Updates the read timeout or poisons the stream on transport failure.
-    fn set_read_timeout(&mut self, timeout: Duration) -> Result<(), ElectrumError> {
-        self.stream
-            .set_read_timeout(Some(timeout))
-            .map_err(|err| self.poison_with(ElectrumError::from_io(err)))
-    }
-
-    /// Updates the write timeout or poisons the stream on transport failure.
-    fn set_write_timeout(&mut self, timeout: Duration) -> Result<(), ElectrumError> {
-        self.stream
-            .set_write_timeout(Some(timeout))
-            .map_err(|err| self.poison_with(ElectrumError::from_io(err)))
-    }
-
-    /// Poisons the stream and returns `Err(error)`.
     fn fail<T>(&mut self, error: ElectrumError) -> Result<T, ElectrumError> {
-        Err(self.poison_with(error))
-    }
-
-    /// Poisons the stream and returns `error`.
-    fn poison_with(&mut self, error: ElectrumError) -> ElectrumError {
         self.close();
-        error
+        Err(error)
     }
-}
-
-/// Computes `Instant::now() + duration` without panicking on overflow.
-pub(crate) fn deadline_from_duration(duration: Duration) -> Instant {
-    let now = Instant::now();
-    now.checked_add(duration).unwrap_or(now)
-}
-
-/// Returns the non-zero time remaining until `deadline`, or `None` once elapsed.
-fn remaining_until(deadline: Instant) -> Option<Duration> {
-    deadline
-        .checked_duration_since(Instant::now())
-        .filter(|remaining| !remaining.is_zero())
-}
-
-/// Reports whether an I/O error kind denotes a socket timeout on Unix or macOS.
-fn is_timeout_kind(kind: io::ErrorKind) -> bool {
-    matches!(kind, io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock)
 }
 
 #[cfg(test)]
@@ -280,12 +285,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn close_releases_pending_line_capacity() {
+    fn close_releases_pending_line_capacity_and_stream() {
         let mut wire = LineStream::new((), 1024);
         wire.pending_line.extend_from_slice(&[b'x'; 512]);
-        assert!(wire.pending_line.capacity() >= 512);
         wire.close();
         assert_eq!(wire.pending_line.capacity(), 0);
-        assert!(wire.is_closed());
+        assert!(wire.get_ref().is_none() && wire.is_closed());
     }
 }

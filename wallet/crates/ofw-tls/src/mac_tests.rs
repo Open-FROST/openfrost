@@ -196,3 +196,18 @@ fn verify_alpn_array_accepts_single_match_and_rejects_nul_or_multi() {
         ));
     }
 }
+
+#[test]
+fn cf_data_to_vec_enforces_max_len_before_copy() {
+    let data = cf_data_from_bytes(&[7u8; 64]).unwrap();
+    // SAFETY: `data` is a valid `CFDataRef`.
+    unsafe {
+        assert_eq!(
+            crate::mac_cf::cf_data_to_vec(data.as_ptr(), 64)
+                .unwrap()
+                .len(),
+            64
+        );
+        assert!(crate::mac_cf::cf_data_to_vec(data.as_ptr(), 63).is_none());
+    }
+}

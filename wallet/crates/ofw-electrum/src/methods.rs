@@ -1,21 +1,73 @@
 //! This module implements Electrum v1.4 JSON-RPC client methods.
 
 use std::io::{Read, Write};
+use std::time::Duration;
 
 use ofw_codec::hex;
 use ofw_json::{Number, Value};
 
+use crate::deadline_tcp::deadline_from_duration;
 use crate::parse::{
     parse_balance, parse_header_tip, parse_headers_chunk, parse_history, parse_merkle_proof,
     parse_optional_status, parse_utxos, MAX_HEADERS_PER_CALL, MAX_RAW_TX_BYTES,
 };
+use crate::rpc_frame::{parse_incoming_frame, IncomingFrame};
+use crate::subs::{AcceptOutcome, PendingSubscription};
 use crate::wire::StreamTimeout;
 use crate::{
     parse_electrum_feerate_sat_per_kvb, ElectrumClient, ElectrumError, ElectrumUtxo, HeaderTip,
-    HeadersChunk, HistoryItem, MerkleProof, ScriptBalance, ScriptHash, StatusHash, Txid,
+    HeadersChunk, HistoryItem, MerkleProof, Notification, ScriptBalance, ScriptHash, StatusHash,
+    Txid,
 };
 
 impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
+    /// `poll_notification` returns the next queued notification or waits up to `wait` for one.
+    ///
+    /// An idle timeout with zero received bytes returns `Ok(None)` without closing the stream.
+    /// A mid-line or post-read deadline expiry poisons the client and returns
+    /// [`ElectrumError::TimedOut`].
+    pub fn poll_notification(
+        &mut self,
+        wait: Duration,
+    ) -> Result<Option<Notification>, ElectrumError> {
+        if self.is_closed() {
+            return Err(ElectrumError::Closed);
+        }
+        if let Some(queued) = self.subs.pop_active() {
+            return Ok(Some(queued));
+        }
+        if let Some(line) = self.wire.drain_buffered().inspect_err(|_| self.poison())? {
+            let frame = parse_incoming_frame(&line, self.json_limits(), None)
+                .inspect_err(|_| self.poison())?;
+            return self.classify_polled_frame(frame);
+        }
+        let deadline = deadline_from_duration(wait);
+        let Some(line) = self
+            .wire
+            .poll_line_until(deadline)
+            .inspect_err(|_| self.poison())?
+        else {
+            return Ok(None);
+        };
+        let frame = self.parse_checked_frame(&line, deadline, None)?;
+        self.classify_polled_frame(frame)
+    }
+
+    /// This accepts a polled notification or poisons on an unsolicited response frame.
+    fn classify_polled_frame(
+        &mut self,
+        frame: IncomingFrame,
+    ) -> Result<Option<Notification>, ElectrumError> {
+        let IncomingFrame::Notification(raw) = frame else {
+            self.poison();
+            return Err(ElectrumError::IdMismatch);
+        };
+        match self.subs.accept(raw).inspect_err(|_| self.poison())? {
+            AcceptOutcome::Queued(notif) => Ok(Some(notif)),
+            AcceptOutcome::IgnoredPremature => Ok(None),
+        }
+    }
+
     /// `ping` sends `server.ping` to verify liveness and keep the session open.
     pub fn ping(&mut self) -> Result<(), ElectrumError> {
         match self.call("server.ping", Vec::new())? {
@@ -26,19 +78,24 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
 
     /// `subscribe_headers` subscribes to chain tip updates and returns the server's reported tip.
     ///
-    /// The returned [`HeaderTip`] is untrusted until the caller verifies Proof of Work and chain
-    /// linkage from a trusted checkpoint or genesis block.
+    /// A first-time subscription activates only after the initial reply parses cleanly. A
+    /// malformed success payload poisons the client so subscription state cannot drift.
     pub fn subscribe_headers(&mut self) -> Result<HeaderTip, ElectrumError> {
-        let prev = self.subs_mut().headers_subscribed();
-        self.subs_mut().set_headers_subscribed(true);
-        let outcome = self
-            .call("blockchain.headers.subscribe", Vec::new())
-            .and_then(|val| parse_header_tip(&val));
-        if outcome.is_err() && !prev {
-            self.subs_mut().set_headers_subscribed(false);
-            self.subs_mut().purge_headers();
-        }
-        outcome
+        let pending = if self.subs.headers_subscribed() {
+            PendingSubscription::None
+        } else {
+            PendingSubscription::Headers
+        };
+        let deadline = deadline_from_duration(self.request_timeout);
+        let val = self.call_until(
+            "blockchain.headers.subscribe",
+            Vec::new(),
+            deadline,
+            pending,
+        )?;
+        let tip = parse_header_tip(&val).inspect_err(|_| self.poison())?;
+        self.subs.set_headers_subscribed(true);
+        Ok(tip)
     }
 
     /// `block_headers` fetches up to 2,016 contiguous 80-byte headers starting at `start_height`.
@@ -50,7 +107,9 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         start_height: u64,
         count: u32,
     ) -> Result<HeadersChunk, ElectrumError> {
-        if count > MAX_HEADERS_PER_CALL {
+        if count > MAX_HEADERS_PER_CALL
+            || (count > 0 && start_height.checked_add(u64::from(count - 1)).is_none())
+        {
             return Err(ElectrumError::Protocol);
         }
         let params = vec![
@@ -62,33 +121,49 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
     }
 
     /// `subscribe_scripthash` registers `scripthash` for push updates and returns its status.
+    ///
+    /// A first-time subscription activates only after the initial reply parses cleanly. A
+    /// malformed success payload poisons the client so subscription state cannot drift.
     pub fn subscribe_scripthash(
         &mut self,
         scripthash: ScriptHash,
     ) -> Result<Option<StatusHash>, ElectrumError> {
-        let inserted = self.subs_mut().insert_scripthash(scripthash);
+        let pending = if self.subs.contains_scripthash(&scripthash) {
+            PendingSubscription::None
+        } else {
+            PendingSubscription::ScriptHash(scripthash)
+        };
         let params = vec![Value::String(scripthash.to_hex())];
-        let outcome = self
-            .call("blockchain.scripthash.subscribe", params)
-            .and_then(|val| parse_optional_status(&val));
-        if outcome.is_err() && inserted {
-            self.subs_mut().remove_scripthash(&scripthash);
-            self.subs_mut().purge_scripthash(&scripthash);
-        }
-        outcome
+        let deadline = deadline_from_duration(self.request_timeout);
+        let val = self.call_until("blockchain.scripthash.subscribe", params, deadline, pending)?;
+        let status = parse_optional_status(&val).inspect_err(|_| self.poison())?;
+        self.subs.insert_scripthash(scripthash);
+        Ok(status)
     }
 
     /// `unsubscribe_scripthash` cancels push updates for `scripthash` and purges queued entries.
+    ///
+    /// This method requires a negotiated Electrum v1.4.2 session. On a v1.4 session it returns
+    /// [`ElectrumError::Protocol`] without sending a request or closing the stream. A malformed
+    /// success payload poisons the client so subscription state cannot drift.
     pub fn unsubscribe_scripthash(
         &mut self,
         scripthash: ScriptHash,
     ) -> Result<bool, ElectrumError> {
+        if self.is_closed() {
+            return Err(ElectrumError::Closed);
+        }
+        if !self.supports_unsubscribe() {
+            return Err(ElectrumError::Protocol);
+        }
         let params = vec![Value::String(scripthash.to_hex())];
-        let Value::Bool(removed) = self.call("blockchain.scripthash.unsubscribe", params)? else {
+        let val = self.call("blockchain.scripthash.unsubscribe", params)?;
+        let Value::Bool(removed) = val else {
+            self.poison();
             return Err(ElectrumError::Protocol);
         };
-        self.subs_mut().remove_scripthash(&scripthash);
-        self.subs_mut().purge_scripthash(&scripthash);
+        self.subs.remove_scripthash(&scripthash);
+        self.subs.purge_scripthash(&scripthash);
         Ok(removed)
     }
 
@@ -99,7 +174,7 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
     ) -> Result<Vec<HistoryItem>, ElectrumError> {
         let params = vec![Value::String(scripthash.to_hex())];
         let val = self.call("blockchain.scripthash.get_history", params)?;
-        parse_history(&val, self.limits().max_history_items)
+        parse_history(&val, self.limits.max_history_items)
     }
 
     /// `list_unspent` fetches unspent outputs for `scripthash` and checks cumulative `MAX_MONEY`.
@@ -109,7 +184,7 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
     ) -> Result<Vec<ElectrumUtxo>, ElectrumError> {
         let params = vec![Value::String(scripthash.to_hex())];
         let val = self.call("blockchain.scripthash.listunspent", params)?;
-        parse_utxos(&val, self.limits().max_history_items)
+        parse_utxos(&val, self.limits.max_history_items)
     }
 
     /// `get_balance` fetches confirmed and unconfirmed balances for `scripthash`.
@@ -124,14 +199,23 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
     /// This method does not hash the raw transaction. Callers must parse the transaction and check
     /// `tx.compute_txid() == txid` before trusting the bytes.
     pub fn get_transaction(&mut self, txid: Txid) -> Result<Vec<u8>, ElectrumError> {
+        let deadline = deadline_from_duration(self.request_timeout);
         let params = vec![Value::String(txid.to_hex())];
-        let Value::String(hex_str) = self.call("blockchain.transaction.get", params)? else {
+        let Value::String(hex_str) = self.call_until(
+            "blockchain.transaction.get",
+            params,
+            deadline,
+            PendingSubscription::None,
+        )?
+        else {
             return Err(ElectrumError::Protocol);
         };
         if hex_str.is_empty() || hex_str.len() > MAX_RAW_TX_BYTES * 2 {
             return Err(ElectrumError::Protocol);
         }
-        hex::decode(&hex_str).map_err(|_| ElectrumError::Protocol)
+        let raw = hex::decode(&hex_str);
+        self.check_deadline_or_poison(deadline)?;
+        raw.map_err(|_| ElectrumError::Protocol)
     }
 
     /// `get_merkle` fetches the Merkle inclusion branch for `txid` at `height`.
@@ -171,15 +255,26 @@ impl<S: Read + Write + StreamTimeout> ElectrumClient<S> {
         if raw_tx.is_empty() || raw_tx.len() > MAX_RAW_TX_BYTES {
             return Err(ElectrumError::Protocol);
         }
+        if self.is_closed() {
+            return Err(ElectrumError::Closed);
+        }
+        let deadline = deadline_from_duration(self.request_timeout);
         let params = vec![Value::String(hex::encode(raw_tx))];
-        let Value::String(result) = self.call("blockchain.transaction.broadcast", params)? else {
+        self.check_deadline_or_poison(deadline)?;
+        let res = self.call_until(
+            "blockchain.transaction.broadcast",
+            params,
+            deadline,
+            PendingSubscription::None,
+        )?;
+        let Value::String(hex_txid) = res else {
             return Err(ElectrumError::Protocol);
         };
-        let txid = Txid::from_hex(&result).map_err(|_| ElectrumError::BroadcastRejected)?;
-        if let Some(expected) = expected_txid {
-            if txid != expected {
-                return Err(ElectrumError::BroadcastRejected);
-            }
+        let parsed = Txid::from_hex(&hex_txid);
+        self.check_deadline_or_poison(deadline)?;
+        let txid = parsed.map_err(|_| ElectrumError::BroadcastRejected)?;
+        if expected_txid.is_some_and(|expected| txid != expected) {
+            return Err(ElectrumError::BroadcastRejected);
         }
         Ok(txid)
     }

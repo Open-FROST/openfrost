@@ -4,28 +4,31 @@
 
 mod support;
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use ofw_electrum::{
     ElectrumClient, ElectrumError, ElectrumLimits, HeaderTip, Notification, StatusHash,
 };
-use support::{connect_with, hdr_push, sh_push, test_sh, MockStream, VERSION_OK};
+use support::{connect_with, hdr_push, sh_push, test_sh, MockStream, ReadEvent, VERSION_OK};
 
 #[test]
-fn handshake_sends_openfrost_v14_and_rejects_wrong_version() {
+fn handshake_sends_openfrost_v14_range_and_rejects_wrong_version() {
     let mut ok = MockStream::new(13);
-    ok.push_line(VERSION_OK);
+    ok.push_turn(&[VERSION_OK]);
     let client = connect_with(ok, ElectrumLimits::default());
     assert_eq!(client.server_version(), ("Fulcrum 1.9", "1.4"));
+    assert!(!client.supports_unsubscribe());
+    let stream = client.stream().expect("open stream");
     assert_eq!(
-        client.stream().written_text(),
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server.version\",\"params\":[\"OpenFROST\",\"1.4\"]}\n"
+        stream.written_text(),
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server.version\",\"params\":[\"OpenFROST\",[\"1.4\",\"1.4.2\"]]}\n"
     );
-    assert!(client.stream().read_timeouts_set > 0);
-    assert!(client.stream().write_timeouts_set > 0);
+    assert!(stream.read_timeouts_set > 0);
+    assert!(stream.write_timeouts_set > 0);
 
     let mut bad = MockStream::new(1);
-    bad.push_line(r#"{"jsonrpc":"2.0","id":1,"result":["OldServer","1.3"]}"#);
+    bad.push_turn(&[r#"{"jsonrpc":"2.0","id":1,"result":["OldServer","1.3"]}"#]);
     let err = ElectrumClient::from_stream(bad, Duration::from_secs(2), ElectrumLimits::default());
     assert!(matches!(err, Err(ElectrumError::Protocol)));
 }
@@ -34,8 +37,9 @@ fn handshake_sends_openfrost_v14_and_rejects_wrong_version() {
 fn oversized_line_refused_before_newline_without_reading_tail() {
     for chunk in [1usize, 13, 4096] {
         let mut stream = MockStream::new(chunk);
-        stream.push_line(VERSION_OK);
-        stream.push_raw(vec![b'a'; 64 * 1024]);
+        let bytes_read = stream.bytes_read_counter();
+        stream.push_turn(&[VERSION_OK]);
+        stream.push_turn_events(vec![ReadEvent::Bytes(vec![b'a'; 64 * 1024])]);
         let limits = ElectrumLimits {
             max_line_bytes: 128,
             ..ElectrumLimits::default()
@@ -43,7 +47,8 @@ fn oversized_line_refused_before_newline_without_reading_tail() {
         let mut client = connect_with(stream, limits);
         assert!(matches!(client.ping(), Err(ElectrumError::FrameTooLarge)));
         assert!(client.is_closed());
-        assert!(client.stream().bytes_read <= 4096 + VERSION_OK.len() + 1);
+        assert!(client.stream().is_none());
+        assert!(bytes_read.load(Ordering::SeqCst) <= 4096 + VERSION_OK.len() + 1);
         assert!(matches!(client.ping(), Err(ElectrumError::Closed)));
     }
 }
@@ -55,10 +60,10 @@ fn build_interleaved_stream(chunk: usize, st1: StatusHash, st2: StatusHash) -> M
         "aa".repeat(80)
     );
     let mut stream = MockStream::new(chunk);
-    stream.push_lines(&[
-        VERSION_OK,
-        &tip,
-        r#"{"jsonrpc":"2.0","id":3,"result":null}"#,
+    stream.push_turn(&[VERSION_OK]);
+    stream.push_turn(&[&tip]);
+    stream.push_turn(&[r#"{"jsonrpc":"2.0","id":3,"result":null}"#]);
+    stream.push_turn(&[
         &sh_push(sh, Some(st1)),
         &hdr_push(101, 0xbb),
         &sh_push(sh, Some(st2)),
@@ -106,11 +111,11 @@ fn interleaved_notifications_queue_in_order_under_chunking() {
 #[test]
 fn notification_flood_cut_off_poisons_client() {
     let sh = test_sh(1);
+    let push = sh_push(sh, None);
     let mut stream = MockStream::new(13);
-    stream.push_lines(&[VERSION_OK, r#"{"jsonrpc":"2.0","id":2,"result":null}"#]);
-    for _ in 0..3 {
-        stream.push_line(&sh_push(sh, None));
-    }
+    stream.push_turn(&[VERSION_OK]);
+    stream.push_turn(&[r#"{"jsonrpc":"2.0","id":2,"result":null}"#]);
+    stream.push_turn(&[&push, &push, &push]);
     let limits = ElectrumLimits {
         max_notifications_per_call: 2,
         ..ElectrumLimits::default()
@@ -127,14 +132,11 @@ fn notification_flood_cut_off_poisons_client() {
 #[test]
 fn notification_queue_capacity_cut_off_poisons_client() {
     let sh = test_sh(3);
+    let push = sh_push(sh, None);
     let mut stream = MockStream::new(13);
-    stream.push_lines(&[
-        VERSION_OK,
-        r#"{"jsonrpc":"2.0","id":2,"result":null}"#,
-        &sh_push(sh, None),
-        &sh_push(sh, None),
-        r#"{"jsonrpc":"2.0","id":3,"result":null}"#,
-    ]);
+    stream.push_turn(&[VERSION_OK]);
+    stream.push_turn(&[r#"{"jsonrpc":"2.0","id":2,"result":null}"#]);
+    stream.push_turn(&[&push, &push, r#"{"jsonrpc":"2.0","id":3,"result":null}"#]);
     let limits = ElectrumLimits {
         max_queued_notifications: 1,
         ..ElectrumLimits::default()
@@ -151,7 +153,8 @@ fn notification_queue_capacity_cut_off_poisons_client() {
 #[test]
 fn unsolicited_scripthash_and_header_pushes_poison_client() {
     let mut sh_stream = MockStream::new(13);
-    sh_stream.push_lines(&[VERSION_OK, &sh_push(test_sh(2), None)]);
+    sh_stream.push_turn(&[VERSION_OK]);
+    sh_stream.push_turn(&[&sh_push(test_sh(2), None)]);
     let mut c1 = connect_with(sh_stream, ElectrumLimits::default());
     assert!(matches!(
         c1.ping(),
@@ -160,7 +163,8 @@ fn unsolicited_scripthash_and_header_pushes_poison_client() {
     assert!(c1.is_closed());
 
     let mut hdr_stream = MockStream::new(13);
-    hdr_stream.push_lines(&[VERSION_OK, &hdr_push(50, 0xcc)]);
+    hdr_stream.push_turn(&[VERSION_OK]);
+    hdr_stream.push_turn(&[&hdr_push(50, 0xcc)]);
     let mut c2 = connect_with(hdr_stream, ElectrumLimits::default());
     assert!(matches!(
         c2.ping(),
@@ -171,7 +175,8 @@ fn unsolicited_scripthash_and_header_pushes_poison_client() {
 
 fn assert_poisoned_reply(reply: &str, check: fn(&ElectrumError) -> bool) {
     let mut stream = MockStream::new(13);
-    stream.push_lines(&[VERSION_OK, reply]);
+    stream.push_turn(&[VERSION_OK]);
+    stream.push_turn(&[reply]);
     let mut client = connect_with(stream, ElectrumLimits::default());
     let err = client.ping().unwrap_err();
     assert!(check(&err), "unexpected error {err:?} for {reply}");
@@ -202,11 +207,12 @@ fn malformed_id_batch_mixed_result_and_server_request_poison_client() {
 #[test]
 fn idle_poll_timeout_keeps_stream_open_while_mid_line_timeout_poisons() {
     let mut stream = MockStream::new(13);
-    stream.push_line(VERSION_OK);
-    stream.push_timeout();
-    stream.push_line(r#"{"jsonrpc":"2.0","id":2,"result":null}"#);
-    stream.push_raw(b"{\"jsonrpc\":\"2.0\"".to_vec());
-    stream.push_timeout();
+    stream.push_turn_events(vec![MockStream::line_event(VERSION_OK), ReadEvent::Timeout]);
+    stream.push_turn_events(vec![
+        MockStream::line_event(r#"{"jsonrpc":"2.0","id":2,"result":null}"#),
+        ReadEvent::Bytes(b"{\"jsonrpc\":\"2.0\"".to_vec()),
+        ReadEvent::Timeout,
+    ]);
     let mut client = connect_with(stream, ElectrumLimits::default());
 
     assert_eq!(

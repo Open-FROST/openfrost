@@ -250,7 +250,7 @@ impl Default for ElectrumLimits {
 /// `ElectrumTimeouts` sets connection and per-call deadline durations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ElectrumTimeouts {
-    /// This bounds TCP connection setup. The default is 10 seconds.
+    /// This bounds TCP setup, TLS handshake and pin verification. The default is 10 seconds.
     pub connect: Duration,
     /// This bounds each complete RPC call across reads, writes and flushes. The default is 15 seconds.
     pub request: Duration,
@@ -265,8 +265,11 @@ impl Default for ElectrumTimeouts {
     }
 }
 
-/// Decodes 64 ASCII hex digits into a fixed 32-byte array.
+/// Decodes 64 ASCII hex digits into a fixed 32-byte array without decoding oversized strings.
 pub(crate) fn decode_32_hex(text: &str) -> Result<[u8; 32], ElectrumError> {
+    if text.len() != 64 {
+        return Err(ElectrumError::Protocol);
+    }
     let decoded = hex::decode(text).map_err(|_| ElectrumError::Protocol)?;
     decoded.try_into().map_err(|_| ElectrumError::Protocol)
 }

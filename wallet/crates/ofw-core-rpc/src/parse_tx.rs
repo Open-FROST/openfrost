@@ -1,12 +1,14 @@
 //! This module parses wallet transaction and UTXO lists from Bitcoin Core JSON-RPC replies.
 
+use std::collections::BTreeSet;
+
 use ofw_codec::hex;
 use ofw_json::Value;
 
 use crate::amount::{parse_sats_u64, MAX_MONEY};
 use crate::parse::{
-    decode_non_empty_hex, opt_sats_i64, opt_string, opt_u64, req_bool, req_i64, req_sats_i64,
-    req_str, req_u64,
+    decode_non_empty_hex, opt_bool, opt_sats_i64, opt_string, opt_u64, req_bool, req_i64,
+    req_sats_i64, req_str, req_u64,
 };
 use crate::{BlockHash, CoreRpcError, CoreUtxo, Txid, WalletTxEntry, WalletTxRaw};
 
@@ -25,34 +27,48 @@ fn parse_one_tx_entry(item: &Value) -> Result<WalletTxEntry, CoreRpcError> {
         return Err(CoreRpcError::InvalidResponse);
     }
     let confirmations = req_i64(item, "confirmations")?;
-    let fee_sats = opt_sats_i64(item, "fee")?;
     let block_hash = opt_block_hash(item, "blockhash")?;
     let block_height = opt_u64(item, "blockheight")?;
-    verify_tx_invariants(confirmations, block_hash, block_height, fee_sats)?;
+    verify_tx_invariants(confirmations, block_hash, block_height)?;
+    let meta = parse_conflict_meta(item)?;
     Ok(WalletTxEntry {
         txid: Txid::from_hex(req_str(item, "txid")?)?,
         category: category.to_owned(),
         address: opt_string(item, "address")?,
         amount_sats: req_sats_i64(item, "amount")?,
-        fee_sats,
+        fee_sats: opt_sats_i64(item, "fee")?,
         vout: opt_u32(item, "vout")?,
         confirmations,
         block_hash,
         block_height,
         time: req_u64(item, "time")?,
         label: opt_string(item, "label")?,
+        replaced_by_txid: meta.replaced_by_txid,
+        wallet_conflicts: meta.wallet_conflicts,
+        mempool_conflicts: meta.mempool_conflicts,
+        trusted: meta.trusted,
     })
 }
 
-/// This parses `listunspent` and enforces both per-output and cumulative [`MAX_MONEY`] bounds.
-pub(crate) fn parse_utxos(value: &Value) -> Result<Vec<CoreUtxo>, CoreRpcError> {
+/// This parses `listunspent`, rejecting duplicate outpoints, out-of-range confirmations, and
+/// per-output or cumulative [`MAX_MONEY`] overflow.
+pub(crate) fn parse_utxos(
+    value: &Value,
+    min_conf: u32,
+    max_conf: u32,
+) -> Result<Vec<CoreUtxo>, CoreRpcError> {
     let Value::Array(items) = value else {
         return Err(CoreRpcError::InvalidResponse);
     };
+    let mut seen = BTreeSet::new();
     let mut utxos = Vec::with_capacity(items.len());
     let mut total_sats = 0u64;
+    let conf_range = u64::from(min_conf)..=u64::from(max_conf);
     for item in items {
         let utxo = parse_one_utxo(item)?;
+        if !conf_range.contains(&utxo.confirmations) || !seen.insert((utxo.txid, utxo.vout)) {
+            return Err(CoreRpcError::InvalidResponse);
+        }
         total_sats = total_sats
             .checked_add(utxo.amount_sats)
             .ok_or(CoreRpcError::AmountOverflow)?;
@@ -96,36 +112,83 @@ pub(crate) fn parse_wallet_tx_raw(
         return Err(CoreRpcError::InvalidResponse);
     }
     let confirmations = req_i64(value, "confirmations")?;
-    let fee_sats = opt_sats_i64(value, "fee")?;
     let block_hash = opt_block_hash(value, "blockhash")?;
     let block_height = opt_u64(value, "blockheight")?;
-    verify_tx_invariants(confirmations, block_hash, block_height, fee_sats)?;
+    verify_tx_invariants(confirmations, block_hash, block_height)?;
+    let meta = parse_conflict_meta(value)?;
     Ok(WalletTxRaw {
         txid,
         amount_sats: req_sats_i64(value, "amount")?,
-        fee_sats,
+        fee_sats: opt_sats_i64(value, "fee")?,
         confirmations,
         block_hash,
         block_height,
         raw_tx: decode_non_empty_hex(req_str(value, "hex")?)?,
+        replaced_by_txid: meta.replaced_by_txid,
+        wallet_conflicts: meta.wallet_conflicts,
+        mempool_conflicts: meta.mempool_conflicts,
+        trusted: meta.trusted,
     })
 }
 
-/// This checks Core's confirmation-to-block invariant and rejects positive wallet fee values.
+/// This checks Bitcoin Core's confirmation-to-block presence invariant.
 fn verify_tx_invariants(
     confirmations: i64,
     block_hash: Option<BlockHash>,
     block_height: Option<u64>,
-    fee_sats: Option<i64>,
 ) -> Result<(), CoreRpcError> {
     let confirmed = confirmations > 0;
     if block_hash.is_some() != confirmed || block_height.is_some() != confirmed {
         return Err(CoreRpcError::InvalidResponse);
     }
-    if fee_sats.is_some_and(|fee| fee > 0) {
-        return Err(CoreRpcError::InvalidResponse);
-    }
     Ok(())
+}
+
+/// This parses optional RBF replacement, conflict id lists, and `trusted` metadata.
+struct ConflictMeta {
+    replaced_by_txid: Option<Txid>,
+    wallet_conflicts: Vec<Txid>,
+    mempool_conflicts: Vec<Txid>,
+    trusted: Option<bool>,
+}
+
+/// This parses optional RBF replacement, wallet or mempool conflicts, and `trusted` metadata.
+fn parse_conflict_meta(value: &Value) -> Result<ConflictMeta, CoreRpcError> {
+    let replaced_by_txid = match opt_string(value, "replaced_by_txid")? {
+        None => None,
+        Some(text) => Some(Txid::from_hex(&text)?),
+    };
+    Ok(ConflictMeta {
+        replaced_by_txid,
+        wallet_conflicts: parse_opt_txid_list(value, "walletconflicts")?,
+        mempool_conflicts: parse_opt_txid_list(value, "mempoolconflicts")?,
+        trusted: opt_bool(value, "trusted")?,
+    })
+}
+
+/// This parses an optional array of 64-hex txids, deduplicating entries while keeping order.
+fn parse_opt_txid_list(value: &Value, key: &str) -> Result<Vec<Txid>, CoreRpcError> {
+    let Some(raw) = value.get(key) else {
+        return Ok(Vec::new());
+    };
+    match raw {
+        Value::Null => Ok(Vec::new()),
+        Value::Array(items) => {
+            let mut seen = BTreeSet::new();
+            let mut out = Vec::with_capacity(items.len());
+            for entry in items {
+                let Value::String(text) = entry else {
+                    return Err(CoreRpcError::InvalidResponse);
+                };
+                let txid = Txid::from_hex(text)?;
+                if seen.insert(txid) {
+                    out.push(txid);
+                }
+            }
+            Ok(out)
+        }
+        _ => Err(CoreRpcError::InvalidResponse),
+    }
 }
 
 /// This extracts a required `u32` output index from a JSON object.

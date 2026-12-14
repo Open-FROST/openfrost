@@ -6,7 +6,7 @@ use crate::mac_io::{map_ssl_io_error, ERR_SEC_SUCCESS, ERR_SSL_CLOSED_NO_NOTIFY}
 use crate::mac_ssl::{SSLGetBufferedReadSize, SSLRead, ERR_SSL_CLOSED_GRACEFUL};
 use crate::mac_stream::{MacTlsStream, WriteState};
 
-/// Caps consecutive empty TLS application records so a hostile peer can't spin a read forever.
+/// Caps consecutive zero-byte `SSLRead` returns so a peer cannot spin reads indefinitely.
 const MAX_EMPTY_RECORDS: u8 = 32;
 
 /// Tracks TLS `close_notify` vs abrupt EOF state across reads without dropping trailing bytes.
@@ -54,7 +54,7 @@ impl<S: Read + Write> MacTlsStream<S> {
             ReadState::Open if self.io.is_poisoned() => {
                 Some(Err(io::Error::from(io::ErrorKind::Other)))
             }
-            ReadState::Open if self.write_state == WriteState::Shutdown => {
+            ReadState::Open if self.write_state != WriteState::Open => {
                 Some(Err(io::Error::from(io::ErrorKind::NotConnected)))
             }
             ReadState::Open => None,
@@ -71,12 +71,16 @@ impl<S: Read + Write> MacTlsStream<S> {
                     if buf.len() == 1 {
                         return Ok(first);
                     }
-                    let extra = self.buffered_read_size()?;
+                    let Ok(extra) = self.buffered_read_size() else {
+                        return Ok(first);
+                    };
                     if extra == 0 {
                         return Ok(first);
                     }
                     let take = (buf.len() - first).min(extra);
-                    let more = self.read_buffered_exact(&mut buf[first..first + take])?;
+                    let more = self
+                        .read_buffered_exact(&mut buf[first..first + take])
+                        .unwrap_or(0);
                     return Ok(first + more);
                 }
             }

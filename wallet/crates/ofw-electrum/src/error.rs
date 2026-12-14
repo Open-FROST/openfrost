@@ -6,6 +6,9 @@ use std::io;
 use ofw_json::JsonError;
 use ofw_tls::TlsError;
 
+/// SecureTransport `errSSLNetworkTimeout` status code from `<Security/SecBase.h>`.
+const ERR_SSL_NETWORK_TIMEOUT: i32 = -9853;
+
 /// A server JSON-RPC error message keeps at most 160 visible ASCII characters.
 const MAX_RPC_MESSAGE_BYTES: usize = 160;
 
@@ -113,15 +116,20 @@ impl std::error::Error for ElectrumError {
 
 impl From<TlsError> for ElectrumError {
     fn from(error: TlsError) -> Self {
-        if let TlsError::Io(ref io_err) = error {
-            if matches!(
-                io_err.kind(),
-                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-            ) {
-                return Self::TimedOut;
+        match &error {
+            TlsError::Io(io_err)
+                if matches!(
+                    io_err.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                ) =>
+            {
+                Self::TimedOut
             }
+            TlsError::Handshake {
+                status: ERR_SSL_NETWORK_TIMEOUT,
+            } => Self::TimedOut,
+            _ => Self::Tls(error),
         }
-        Self::Tls(error)
     }
 }
 
@@ -132,9 +140,9 @@ impl From<JsonError> for ElectrumError {
 }
 
 impl From<io::Error> for ElectrumError {
-    /// This drops custom error payloads and keeps only the OS error code or kind.
+    /// This maps timeouts to [`ElectrumError::TimedOut`] and strips custom payloads from I/O errors.
     fn from(error: io::Error) -> Self {
-        Self::Io(sanitize_io(error))
+        Self::from_io(error)
     }
 }
 

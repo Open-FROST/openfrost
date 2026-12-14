@@ -1,0 +1,150 @@
+//! This module defines wallet transaction, UTXO, and fee estimation types for Bitcoin Core RPC.
+
+use crate::{BlockHash, Txid};
+
+/// This represents one wallet transaction entry returned by `listtransactions`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalletTxEntry {
+    /// This is the transaction id.
+    pub txid: Txid,
+    /// This is Bitcoin Core's category, such as `receive` or `send`.
+    pub category: String,
+    /// This is the associated Bitcoin address when Bitcoin Core reports one.
+    pub address: Option<String>,
+    /// This is Bitcoin Core's fee-exclusive signed amount in satoshis.
+    pub amount_sats: i64,
+    /// This is Bitcoin Core's signed wallet-relative fee in satoshis when reported.
+    ///
+    /// It is negative on ordinary sends and can be positive on mixed-ownership transactions.
+    pub fee_sats: Option<i64>,
+    /// This is the output index when present.
+    pub vout: Option<u32>,
+    /// This is the signed confirmation count. Negative counts mark conflicted transactions.
+    pub confirmations: i64,
+    /// This is the containing block hash when confirmed.
+    pub block_hash: Option<BlockHash>,
+    /// This is the containing block height when confirmed.
+    pub block_height: Option<u64>,
+    /// This is the Unix timestamp in seconds recorded by Bitcoin Core.
+    pub time: u64,
+    /// This is the optional wallet label.
+    pub label: Option<String>,
+    /// This is the replacing transaction id set by Bitcoin Core on wallet-initiated fee
+    /// replacement.
+    ///
+    /// Watch-only wallets should also inspect `wallet_conflicts`, `mempool_conflicts`,
+    /// `confirmations < 0` and `trusted` to detect external replacements.
+    pub replaced_by_txid: Option<Txid>,
+    /// These are deduplicated conflicting transaction ids from Bitcoin Core's `walletconflicts`.
+    pub wallet_conflicts: Vec<Txid>,
+    /// These are deduplicated mempool conflict ids from Bitcoin Core's `mempoolconflicts`.
+    pub mempool_conflicts: Vec<Txid>,
+    /// This is Bitcoin Core's optional `trusted` flag for unconfirmed wallet transactions.
+    pub trusted: Option<bool>,
+}
+
+/// This holds raw wallet transaction bytes and metadata returned by `gettransaction`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalletTxRaw {
+    /// This is the transaction id string reported by Bitcoin Core. Callers must parse `raw_tx`
+    /// and check that `tx.compute_txid()` matches this id.
+    pub txid: Txid,
+    /// This is Bitcoin Core's fee-exclusive signed amount in satoshis.
+    ///
+    /// Call [`Self::wallet_delta_sats`] to include Core's signed wallet-relative fee.
+    pub amount_sats: i64,
+    /// This is Bitcoin Core's signed wallet-relative fee in satoshis when reported.
+    ///
+    /// It is negative on ordinary sends and can be positive on mixed-ownership transactions.
+    pub fee_sats: Option<i64>,
+    /// This is the signed confirmation count. Negative counts mark conflicted transactions.
+    pub confirmations: i64,
+    /// This is the containing block hash when confirmed.
+    pub block_hash: Option<BlockHash>,
+    /// This is the containing block height when confirmed.
+    pub block_height: Option<u64>,
+    /// These are the raw serialized transaction bytes from Bitcoin Core's wallet database.
+    pub raw_tx: Vec<u8>,
+    /// This is the replacing transaction id set by Bitcoin Core on wallet-initiated fee
+    /// replacement.
+    ///
+    /// Watch-only wallets should also inspect `wallet_conflicts`, `mempool_conflicts`,
+    /// `confirmations < 0` and `trusted` to detect external replacements.
+    pub replaced_by_txid: Option<Txid>,
+    /// These are deduplicated conflicting transaction ids from Bitcoin Core's `walletconflicts`.
+    pub wallet_conflicts: Vec<Txid>,
+    /// These are deduplicated mempool conflict ids from Bitcoin Core's `mempoolconflicts`.
+    pub mempool_conflicts: Vec<Txid>,
+    /// This is Bitcoin Core's optional `trusted` flag for unconfirmed wallet transactions.
+    pub trusted: Option<bool>,
+}
+
+impl WalletTxRaw {
+    /// `wallet_delta_sats` adds `amount_sats` and `fee_sats` with checked arithmetic.
+    ///
+    /// This method returns `None` if adding both signed amounts overflows `i64`.
+    pub fn wallet_delta_sats(&self) -> Option<i64> {
+        self.amount_sats.checked_add(self.fee_sats.unwrap_or(0))
+    }
+}
+
+/// This represents one unspent output returned by `listunspent`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreUtxo {
+    /// This is the funding transaction id.
+    pub txid: Txid,
+    /// This is the output index.
+    pub vout: u32,
+    /// This is the Bitcoin address when Bitcoin Core reports one.
+    pub address: Option<String>,
+    /// These are the decoded `scriptPubKey` bytes.
+    pub script_pubkey: Vec<u8>,
+    /// This is the output value in satoshis.
+    pub amount_sats: u64,
+    /// This is the non-negative confirmation count.
+    pub confirmations: u64,
+    /// This is Bitcoin Core's deprecated `spendable` flag.
+    ///
+    /// Modern Bitcoin Core returns `true` for watch-only descriptor wallets, so this field does
+    /// not indicate that Bitcoin Core holds private keys.
+    pub spendable: bool,
+    /// This is `true` when Bitcoin Core knows how to build a witness for this output.
+    pub solvable: bool,
+    /// This is `true` when Bitcoin Core considers this output safe to spend.
+    pub safe: bool,
+    /// This is the descriptor string when Bitcoin Core includes one.
+    pub desc: Option<String>,
+}
+
+/// This selects the fee estimation mode for `estimatesmartfee`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeeMode {
+    /// Ask Bitcoin Core for a conservative estimate.
+    Conservative,
+    /// Ask Bitcoin Core for an economical estimate.
+    Economical,
+}
+
+impl FeeMode {
+    /// `as_core_str` returns the exact mode string expected by Bitcoin Core.
+    pub const fn as_core_str(self) -> &'static str {
+        match self {
+            Self::Conservative => "CONSERVATIVE",
+            Self::Economical => "ECONOMICAL",
+        }
+    }
+}
+
+/// This holds the parsed result of `estimatesmartfee`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeeEstimate {
+    /// Bitcoin Core returned a positive fee rate and confirmation target.
+    Rate {
+        /// This is the fee rate in satoshis per 1000 virtual bytes.
+        sat_per_kvb: u64,
+        /// This is the block count where Bitcoin Core found the estimate.
+        blocks: u64,
+    },
+    /// Bitcoin Core lacked enough mempool history for an estimate.
+    Unavailable,
+}

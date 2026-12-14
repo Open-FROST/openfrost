@@ -73,17 +73,20 @@ fn ca_localhost() -> (Vec<u8>, common::cert_gen::ServerIdentity) {
     make_ca_and_localhost_server(now - 86_400, now + 300 * 86_400)
 }
 
+fn localhost_cfg(roots: &[Vec<u8>]) -> TlsConfig<'_> {
+    TlsConfig::new(
+        ServerName::parse("localhost").unwrap(),
+        TrustPolicy::CustomRoots(roots),
+    )
+}
+
 fn connect_faulty_write(
     addr: std::net::SocketAddr,
     ca: &[u8],
 ) -> ofw_tls::TlsStream<FaultyWriteStream> {
     let roots = [ca.to_vec()];
-    let cfg = TlsConfig::new(
-        ServerName::parse("localhost").unwrap(),
-        TrustPolicy::CustomRoots(&roots),
-    );
     let tcp = TcpStream::connect(addr).unwrap();
-    connect(FaultyWriteStream::new(tcp), cfg).unwrap()
+    connect(FaultyWriteStream::new(tcp), localhost_cfg(&roots)).unwrap()
 }
 
 fn assert_write_fault_fails_closed(kind: io::ErrorKind, allow_bytes: Option<usize>) {
@@ -95,15 +98,16 @@ fn assert_write_fault_fails_closed(kind: io::ErrorKind, allow_bytes: Option<usiz
     let mut client = connect_faulty_write(addr, &ca);
     client.get_mut().fail_kind = Some(kind);
     client.get_mut().allow_write_bytes = allow_bytes;
-    let err = client.write(b"important-frame-payload").unwrap_err();
+    assert_eq!(client.write(b"important-frame-payload").unwrap(), 23);
+    let calls_before = client.get_ref().write_calls_after_fault;
+    let err = client.flush().unwrap_err();
     assert_eq!(err.kind(), kind);
     assert!(!format!("{err} | {err:?}").contains("secret-write-fault-text"));
-    let calls_before_retry = client.get_ref().write_calls_after_fault;
     assert_eq!(
         client.write(b"retry").unwrap_err().kind(),
         io::ErrorKind::BrokenPipe
     );
-    assert_eq!(client.get_ref().write_calls_after_fault, calls_before_retry);
+    assert_eq!(client.get_ref().write_calls_after_fault, calls_before);
     assert_eq!(
         client.flush().unwrap_err().kind(),
         io::ErrorKind::BrokenPipe
@@ -127,11 +131,7 @@ fn shutdown_before_eof_never_forges_peer_close_notify() {
         tls.drop_without_close_notify();
     });
     let roots = [ca];
-    let cfg = TlsConfig::new(
-        ServerName::parse("localhost").unwrap(),
-        TrustPolicy::CustomRoots(&roots),
-    );
-    let mut client = connect_tcp(addr, Timeouts::default(), cfg).unwrap();
+    let mut client = connect_tcp(addr, Timeouts::default(), localhost_cfg(&roots)).unwrap();
     client.shutdown().unwrap();
     let err = client.read(&mut [0u8; 32]).unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::NotConnected);
@@ -146,11 +146,7 @@ fn shutdown_with_buffered_plaintext_fails_read_instead_of_returning_eof() {
         tls.close_notify();
     });
     let roots = [ca];
-    let cfg = TlsConfig::new(
-        ServerName::parse("localhost").unwrap(),
-        TrustPolicy::CustomRoots(&roots),
-    );
-    let mut client = connect_tcp(addr, Timeouts::default(), cfg).unwrap();
+    let mut client = connect_tcp(addr, Timeouts::default(), localhost_cfg(&roots)).unwrap();
     let mut first = [0u8; 5];
     client.read_exact(&mut first).unwrap();
     assert_eq!(&first, b"hello");
@@ -168,11 +164,7 @@ fn shutdown_after_peer_close_notify_keeps_clean_eof() {
         tls.close_notify();
     });
     let roots = [ca];
-    let cfg = TlsConfig::new(
-        ServerName::parse("localhost").unwrap(),
-        TrustPolicy::CustomRoots(&roots),
-    );
-    let mut client = connect_tcp(addr, Timeouts::default(), cfg).unwrap();
+    let mut client = connect_tcp(addr, Timeouts::default(), localhost_cfg(&roots)).unwrap();
     let mut got = Vec::new();
     client.read_to_end(&mut got).unwrap();
     assert_eq!(got, b"done");
@@ -256,16 +248,12 @@ fn connect_tcp_restores_configured_io_timeouts_after_handshake() {
         let _ = rx.recv_timeout(Duration::from_secs(2));
     });
     let roots = [ca];
-    let cfg = TlsConfig::new(
-        ServerName::parse("localhost").unwrap(),
-        TrustPolicy::CustomRoots(&roots),
-    );
     let timeouts = Timeouts {
         connect: Duration::from_secs(2),
         read: None,
         write: Some(Duration::from_millis(750)),
     };
-    let client = connect_tcp(addr, timeouts, cfg).unwrap();
+    let client = connect_tcp(addr, timeouts, localhost_cfg(&roots)).unwrap();
     assert_eq!(client.get_ref().read_timeout().unwrap(), None);
     assert_eq!(
         client.get_ref().write_timeout().unwrap(),

@@ -7,12 +7,18 @@ use std::ops::Range;
 use sha2::{Digest, Sha256};
 
 use crate::der::{
-    parse_time, DerReader, Tlv, MAX_CERT_DER_BYTES, TAG_BIT_STRING, TAG_CTX_0_EXPLICIT,
-    TAG_CTX_1_IMPLICIT, TAG_CTX_2_IMPLICIT, TAG_CTX_3_EXPLICIT, TAG_INTEGER, TAG_OID, TAG_SEQUENCE,
+    parse_time, DerReader, Tlv, MAX_CERT_DER_BYTES, TAG_BIT_STRING, TAG_BOOLEAN,
+    TAG_CTX_0_EXPLICIT, TAG_CTX_1_IMPLICIT, TAG_CTX_2_IMPLICIT, TAG_CTX_3_EXPLICIT, TAG_INTEGER,
+    TAG_OCTET_STRING, TAG_OID, TAG_SEQUENCE,
 };
 use crate::TlsError;
 
-/// `PeerCert` holds a validated leaf DER X.509 certificate, its SPKI slice and SHA-256 digests.
+/// `PeerCert` holds a parsed leaf DER X.509 certificate, its SPKI slice and SHA-256 digests.
+///
+/// Standalone parsing checks the bounded DER envelope, validity timestamps, `SubjectPublicKeyInfo`
+/// structure, signature algorithm correspondence, canonical OIDs and extension container syntax.
+/// Platform trust evaluation (`SecTrust`) handles signatures, hostname SANs, key algorithms and
+/// chain building.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeerCert {
     leaf_der: Vec<u8>,
@@ -24,10 +30,13 @@ pub struct PeerCert {
 }
 
 impl PeerCert {
-    /// `from_der` strictly parses a DER-encoded X.509 leaf certificate.
+    /// `from_der` parses a bounded DER-encoded X.509 leaf certificate and extracts its digests.
     ///
-    /// It rejects certificates over 64 KiB, trailing bytes, non-minimal DER lengths, reversed
-    /// validity windows and malformed `SubjectPublicKeyInfo` structures.
+    /// This parser enforces the 64 KiB cap, shortest-form DER lengths and no trailing bytes. It
+    /// checks matching outer and TBS `signatureAlgorithm` bytes, canonical OIDs and bit-string
+    /// padding. It also requires ordered timestamps from 1970 onward and non-empty `Extensions`.
+    /// Issuer, subject, algorithm parameters and extension payloads stay opaque DER TLVs for
+    /// `SecTrust` to verify.
     ///
     /// # Errors
     ///
@@ -48,7 +57,7 @@ impl PeerCert {
         validate_bit_string(sig_val, false)?;
         cert.expect_end()?;
 
-        let (not_before, not_after, spki_range) = parse_tbs(tbs_tlv)?;
+        let (not_before, not_after, spki_range) = parse_tbs(tbs_tlv, sig_alg.raw)?;
         let leaf_sha256 = sha256(der);
         let spki_sha256 = sha256(&der[spki_range.clone()]);
         Ok(Self {
@@ -115,13 +124,16 @@ impl PeerCert {
 }
 
 /// Parses `TBSCertificate` and returns `(not_before, not_after, spki_range)`.
-fn parse_tbs(tbs_tlv: Tlv<'_>) -> Result<(u64, u64, Range<usize>), TlsError> {
+fn parse_tbs(tbs_tlv: Tlv<'_>, outer_sig_alg: &[u8]) -> Result<(u64, u64, Range<usize>), TlsError> {
     let mut tbs = DerReader::with_base(tbs_tlv.value, tbs_tlv.value_start);
     let version = parse_version(&mut tbs)?;
     let serial = tbs.expect_tag(TAG_INTEGER)?;
     validate_integer(serial)?;
     let sig_alg = tbs.expect_tag(TAG_SEQUENCE)?;
     validate_algorithm_id(sig_alg)?;
+    if sig_alg.raw != outer_sig_alg {
+        return Err(TlsError::MalformedCertificate);
+    }
     tbs.expect_tag(TAG_SEQUENCE)?;
     let (not_before, not_after) = parse_validity(tbs.expect_tag(TAG_SEQUENCE)?)?;
     tbs.expect_tag(TAG_SEQUENCE)?;
@@ -173,31 +185,63 @@ fn validate_spki(tlv: Tlv<'_>) -> Result<(), TlsError> {
 /// Validates optional `TBSCertificate` trailing fields for v2 and v3 certificates.
 fn validate_tbs_tail(tbs: &mut DerReader<'_>, version: u8) -> Result<(), TlsError> {
     if version >= 1 && tbs.peek_tag() == Some(TAG_CTX_1_IMPLICIT) {
-        let _ = tbs.expect_tag(TAG_CTX_1_IMPLICIT)?;
+        validate_bit_string(tbs.expect_tag(TAG_CTX_1_IMPLICIT)?, false)?;
     }
     if version >= 1 && tbs.peek_tag() == Some(TAG_CTX_2_IMPLICIT) {
-        let _ = tbs.expect_tag(TAG_CTX_2_IMPLICIT)?;
+        validate_bit_string(tbs.expect_tag(TAG_CTX_2_IMPLICIT)?, false)?;
     }
     if version >= 2 && tbs.peek_tag() == Some(TAG_CTX_3_EXPLICIT) {
         let ext = tbs.expect_tag(TAG_CTX_3_EXPLICIT)?;
         let mut inner = DerReader::new(ext.value);
-        let _ = inner.expect_tag(TAG_SEQUENCE)?;
+        let exts = inner.expect_tag(TAG_SEQUENCE)?;
         inner.expect_end()?;
+        validate_extensions(exts)?;
     }
     tbs.expect_end()
 }
 
-/// Validates that an `AlgorithmIdentifier` starts with a non-empty OID.
-fn validate_algorithm_id(tlv: Tlv<'_>) -> Result<(), TlsError> {
+/// Validates `Extensions ::= SEQUENCE SIZE (1..MAX) OF Extension` per RFC 5280 section 4.1.
+fn validate_extensions(tlv: Tlv<'_>) -> Result<(), TlsError> {
     let mut reader = DerReader::new(tlv.value);
-    let oid = reader.expect_tag(TAG_OID)?;
-    if oid.value.is_empty() {
+    if reader.is_empty() {
         return Err(TlsError::MalformedCertificate);
     }
+    while !reader.is_empty() {
+        let item = reader.expect_tag(TAG_SEQUENCE)?;
+        let mut ext = DerReader::new(item.value);
+        validate_oid(ext.expect_tag(TAG_OID)?.value)?;
+        if ext.peek_tag() == Some(TAG_BOOLEAN) && ext.expect_tag(TAG_BOOLEAN)?.value != [0xFF] {
+            return Err(TlsError::MalformedCertificate);
+        }
+        ext.expect_tag(TAG_OCTET_STRING)?;
+        ext.expect_end()?;
+    }
+    Ok(())
+}
+
+/// Validates that an `AlgorithmIdentifier` starts with a canonical DER OID.
+fn validate_algorithm_id(tlv: Tlv<'_>) -> Result<(), TlsError> {
+    let mut reader = DerReader::new(tlv.value);
+    validate_oid(reader.expect_tag(TAG_OID)?.value)?;
     if !reader.is_empty() {
         let _ = reader.read_tlv()?;
     }
     reader.expect_end()
+}
+
+/// Validates canonical X.690 base-128 subidentifiers in an `OBJECT IDENTIFIER`.
+fn validate_oid(bytes: &[u8]) -> Result<(), TlsError> {
+    if bytes.is_empty() || (bytes[bytes.len() - 1] & 0x80) != 0 {
+        return Err(TlsError::MalformedCertificate);
+    }
+    let mut at_start = true;
+    for &byte in bytes {
+        if at_start && byte == 0x80 {
+            return Err(TlsError::MalformedCertificate);
+        }
+        at_start = (byte & 0x80) == 0;
+    }
+    Ok(())
 }
 
 /// Validates minimal DER encoding of an `INTEGER` value.

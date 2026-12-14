@@ -13,17 +13,40 @@ use ofw_electrum::{
 };
 
 struct ScriptedStream {
-    inbound: VecDeque<u8>,
+    ready: VecDeque<u8>,
+    turns: VecDeque<Vec<u8>>,
 }
 
 impl ScriptedStream {
-    fn from_lines(lines: &[&str]) -> Self {
-        let mut inbound = VecDeque::new();
-        for line in lines {
-            inbound.extend(line.as_bytes());
-            inbound.push_back(b'\n');
+    fn from_turns(turns: &[&[&str]]) -> Self {
+        let mut queue = VecDeque::new();
+        for group in turns {
+            let mut bytes = Vec::new();
+            for line in *group {
+                bytes.extend_from_slice(line.as_bytes());
+                bytes.push(b'\n');
+            }
+            queue.push_back(bytes);
         }
-        Self { inbound }
+        Self {
+            ready: VecDeque::new(),
+            turns: queue,
+        }
+    }
+
+    fn from_lines(lines: &[&str]) -> Self {
+        let turns: Vec<Vec<u8>> = lines
+            .iter()
+            .map(|line| {
+                let mut bytes = line.as_bytes().to_vec();
+                bytes.push(b'\n');
+                bytes
+            })
+            .collect();
+        Self {
+            ready: VecDeque::new(),
+            turns: turns.into(),
+        }
     }
 }
 
@@ -31,7 +54,7 @@ impl Read for ScriptedStream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let mut count = 0;
         while count < buf.len() {
-            let Some(byte) = self.inbound.pop_front() else {
+            let Some(byte) = self.ready.pop_front() else {
                 break;
             };
             buf[count] = byte;
@@ -43,6 +66,13 @@ impl Read for ScriptedStream {
 
 impl Write for ScriptedStream {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        for &byte in buf {
+            if byte == b'\n' {
+                if let Some(next) = self.turns.pop_front() {
+                    self.ready.extend(next);
+                }
+            }
+        }
         Ok(buf.len())
     }
 
@@ -62,6 +92,7 @@ impl StreamTimeout for ScriptedStream {
 }
 
 const VER: &str = r#"{"jsonrpc":"2.0","id":1,"result":["ElectrumX 1.16","1.4"]}"#;
+const VER_142: &str = r#"{"jsonrpc":"2.0","id":1,"result":["ElectrumX 1.16","1.4.2"]}"#;
 const TX_HEX: &str = "f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16";
 
 fn client_from(lines: &[&str]) -> ElectrumClient<ScriptedStream> {
@@ -197,7 +228,10 @@ fn unsubscribe_blocks_subsequent_scripthash_notifications() {
         r#"{{"jsonrpc":"2.0","method":"blockchain.scripthash.subscribe","params":["{}",null]}}"#,
         sh.to_hex()
     );
-    let mut client = client_from(&[VER, &r2, r3, &r4]);
+    let stream = ScriptedStream::from_turns(&[&[VER_142], &[&r2], &[r3, &r4]]);
+    let mut client =
+        ElectrumClient::from_stream(stream, Duration::from_secs(2), ElectrumLimits::default())
+            .unwrap();
     assert!(client.subscribe_scripthash(sh).unwrap().is_some());
     assert!(client.unsubscribe_scripthash(sh).unwrap());
     assert!(matches!(

@@ -3,9 +3,9 @@
 use std::ffi::c_void;
 use std::io::{self, Read, Write};
 use std::ptr;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use crate::mac_bridge::OwnedBridge;
+use crate::mac_bridge::{check_deadline, OwnedBridge};
 use crate::mac_cf::{
     cf_array_from_owned, cf_array_get, cf_array_len, cf_string_from_str, cf_string_to_string,
     CfMutRef, CfOwned, CfTypeRef, MacBool, CF_FALSE, CF_TRUE,
@@ -160,10 +160,12 @@ pub(crate) fn run_handshake<S: Read + Write>(
     io: &mut OwnedBridge<S>,
     config: &TlsConfig<'_>,
     now_unix: u64,
+    deadline: Option<Instant>,
 ) -> Result<VerifiedTrust, TlsError> {
     let mut verified: Option<VerifiedTrust> = None;
     let mut cert_requests = 0u8;
     loop {
+        check_deadline(deadline)?;
         io.clear_last_error();
         // SAFETY: `ctx` is live, `io` outlives `ctx`, and no `&mut IoBridge<S>` is held across C.
         let status = unsafe { SSLHandshake(ctx.as_mut_ptr()) };
@@ -171,7 +173,9 @@ pub(crate) fn run_handshake<S: Read + Write>(
         match status {
             ERR_SEC_SUCCESS => break,
             ERR_SSL_PEER_AUTH_COMPLETED if verified.is_none() => {
+                check_deadline(deadline)?;
                 verified = Some(verify_peer_from_ctx(ctx, config, now_unix)?);
+                check_deadline(deadline)?;
             }
             ERR_SSL_CLIENT_CERT_REQUESTED if cert_requests < 2 => cert_requests += 1,
             _ => return Err(handshake_error(io, status)),

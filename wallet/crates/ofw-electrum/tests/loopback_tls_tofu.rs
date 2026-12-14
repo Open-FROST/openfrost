@@ -84,7 +84,7 @@ mod suite {
         };
         let mut client =
             ElectrumClient::connect_plain(addr, timeouts, ElectrumLimits::default()).unwrap();
-        assert!(!client.stream().is_tls());
+        assert!(!client.stream().unwrap().is_tls());
         run_full_electrum_flow(&mut client);
         handle.join().unwrap();
         assert!(count.load(Ordering::SeqCst) >= 9);
@@ -168,8 +168,8 @@ mod suite {
         }
 
         fn ping_and_close(mut client: ElectrumClient<ElectrumStream>) -> TofuOutcome {
-            assert!(client.stream().is_tls());
-            let outcome = client.stream().tofu_outcome();
+            assert!(client.stream().unwrap().is_tls());
+            let outcome = client.stream().unwrap().tofu_outcome();
             client.ping().unwrap();
             let _ = client.shutdown();
             outcome
@@ -224,7 +224,7 @@ mod suite {
             let ep = endpoint_for(addr, addr.port());
             let mut client = connect_tofu(&ep, &mut store, now, timeouts).unwrap();
             assert!(matches!(
-                client.stream().tofu_outcome(),
+                client.stream().unwrap().tofu_outcome(),
                 TofuOutcome::PinnedFirstUse(CertPin::SpkiSha256(_))
             ));
             run_full_electrum_flow(&mut client);

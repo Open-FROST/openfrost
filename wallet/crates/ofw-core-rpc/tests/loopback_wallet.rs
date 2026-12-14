@@ -175,7 +175,7 @@ fn list_unspent_and_list_transactions_check_overflow_and_negative_confirmations(
         .expect("valid UTXO list");
     assert_eq!(utxos.len(), 1);
     assert_eq!(utxos[0].amount_sats, 29_000_000);
-    assert!(!utxos[0].spendable);
+    assert!(utxos[0].spendable);
 
     server.state.lock().expect("state").overflow_utxos = true;
     let overflow = client

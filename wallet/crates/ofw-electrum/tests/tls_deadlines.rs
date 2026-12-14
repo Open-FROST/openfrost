@@ -23,7 +23,9 @@ mod suite {
         ElectrumLimits, ElectrumTimeouts, ElectrumTlsPolicy, ElectrumTransport, Notification,
         ScriptHash, StatusHash,
     };
-    use ofw_tls::{MemoryPinStore, PinKind, ServerName, TlsConfig, TrustPolicy};
+    use ofw_tls::{
+        CertPin, MemoryPinStore, PinKind, PinStore, PinTarget, ServerName, TlsConfig, TrustPolicy,
+    };
 
     fn endpoint(addr: SocketAddr) -> ElectrumEndpoint {
         ElectrumEndpoint {
@@ -33,22 +35,25 @@ mod suite {
         }
     }
 
+    fn tofu_transport(store: &mut dyn PinStore, now: u64) -> ElectrumTransport<'_> {
+        ElectrumTransport::Tls {
+            policy: ElectrumTlsPolicy::Tofu {
+                kind: PinKind::SpkiSha256,
+                store,
+            },
+            verify_time_unix: Some(now),
+        }
+    }
+
     fn connect_tofu(
         addr: SocketAddr,
         now: u64,
         timeouts: ElectrumTimeouts,
     ) -> Result<ElectrumClient<ofw_electrum::ElectrumStream>, ElectrumError> {
         let mut store = MemoryPinStore::new();
-        let transport = ElectrumTransport::Tls {
-            policy: ElectrumTlsPolicy::Tofu {
-                kind: PinKind::SpkiSha256,
-                store: &mut store,
-            },
-            verify_time_unix: Some(now),
-        };
         ElectrumClient::connect(
             &endpoint(addr),
-            transport,
+            tofu_transport(&mut store, now),
             timeouts,
             ElectrumLimits::default(),
         )
@@ -179,18 +184,12 @@ mod suite {
             }
         });
         let mut store = MemoryPinStore::new();
-        let transport = ElectrumTransport::Tls {
-            policy: ElectrumTlsPolicy::Tofu {
-                kind: PinKind::SpkiSha256,
-                store: &mut store,
-            },
-            verify_time_unix: Some(now),
-        };
         let timeouts = ElectrumTimeouts {
             connect: Duration::from_millis(250),
             request: Duration::from_secs(2),
         };
-        let mut stream = connect_transport(&endpoint(addr), transport, timeouts).unwrap();
+        let mut stream =
+            connect_transport(&endpoint(addr), tofu_transport(&mut store, now), timeouts).unwrap();
         thread::sleep(Duration::from_millis(300));
         stream.write_all(b"ping").unwrap();
         let mut reply = [0u8; 4];
@@ -246,6 +245,55 @@ mod suite {
             ElectrumClient::from_stream(tls, Duration::from_secs(2), ElectrumLimits::default())
                 .unwrap();
         assert_eq!(client.server_version(), ("Mock", "1.4"));
+        handle.join().unwrap();
+    }
+
+    struct SlowPinStore {
+        inner: MemoryPinStore,
+        get_delay: Duration,
+        record_delay: Duration,
+    }
+
+    impl PinStore for SlowPinStore {
+        fn get_pin(&self, target: &PinTarget) -> Result<Option<CertPin>, String> {
+            thread::sleep(self.get_delay);
+            self.inner.get_pin(target)
+        }
+
+        fn record_first_use(&mut self, target: &PinTarget, pin: CertPin) -> Result<(), String> {
+            thread::sleep(self.record_delay);
+            self.inner.record_first_use(target, pin)
+        }
+    }
+
+    #[test]
+    fn slow_pin_lookup_times_out_while_committed_first_use_succeeds() {
+        let now = now_unix();
+        let id = make_electrum_self_signed(&SERVER_KEY_A, 15, now);
+        let (addr, handle) = spawn_tls_server(id, 2, |mut tls| {
+            let _ = tls.read(&mut [0u8; 1]);
+        });
+        let mut store = SlowPinStore {
+            inner: MemoryPinStore::new(),
+            get_delay: Duration::ZERO,
+            record_delay: Duration::from_millis(140),
+        };
+        let timeouts = ElectrumTimeouts {
+            connect: Duration::from_millis(80),
+            request: Duration::from_secs(2),
+        };
+        let s1 =
+            connect_transport(&endpoint(addr), tofu_transport(&mut store, now), timeouts).unwrap();
+        assert!(matches!(
+            s1.tofu_outcome(),
+            ofw_tls::TofuOutcome::PinnedFirstUse(_)
+        ));
+        drop(s1);
+        store.get_delay = Duration::from_millis(140);
+        store.record_delay = Duration::ZERO;
+        let err = connect_transport(&endpoint(addr), tofu_transport(&mut store, now), timeouts)
+            .unwrap_err();
+        assert!(matches!(err, ElectrumError::TimedOut), "got {err:?}");
         handle.join().unwrap();
     }
 }

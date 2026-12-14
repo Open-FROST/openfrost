@@ -2,9 +2,10 @@
 
 use std::ptr;
 
+use crate::der::MAX_CERT_DER_BYTES;
 use crate::mac_cf::{
     cf_array_from_owned, cf_array_get, cf_data_from_bytes, cf_data_to_vec, cf_date_from_unix,
-    cf_string_from_str, CfOwned, CfTypeRef, MacBool, CF_FALSE, CF_TRUE,
+    cf_error_code, cf_string_from_str, CfOwned, CfTypeRef, MacBool, CF_FALSE, CF_TRUE,
 };
 use crate::{CertPin, PeerCert, TlsConfig, TlsError, TrustPolicy};
 
@@ -33,6 +34,7 @@ extern "C" {
     fn SecTrustSetVerifyDate(trust: CfTypeRef, verify_date: CfTypeRef) -> i32;
     fn SecTrustEvaluateWithError(trust: CfTypeRef, error: *mut CfTypeRef) -> bool;
     fn SecTrustGetTrustResult(trust: CfTypeRef, result: *mut u32) -> i32;
+    /// Declared `API_AVAILABLE(macos(12.0))` in `<Security/SecTrust.h>`.
     fn SecTrustCopyCertificateChain(trust: CfTypeRef) -> CfTypeRef;
     fn SecCertificateCreateWithData(allocator: CfTypeRef, data: CfTypeRef) -> CfTypeRef;
     fn SecCertificateCopyData(certificate: CfTypeRef) -> CfTypeRef;
@@ -53,19 +55,40 @@ pub(crate) struct VerifiedTrust {
     pub(crate) tofu_stage: TofuStage,
 }
 
-/// Disables network fetches, extracts the leaf certificate and checks `config.trust`.
+/// Disables network fetches, installs trust parameters, extracts the leaf cert and checks policy.
 pub(crate) fn verify_peer_trust(
     trust: &CfOwned,
     config: &TlsConfig<'_>,
     now_unix: u64,
 ) -> Result<VerifiedTrust, TlsError> {
     harden_trust_offline(trust, config)?;
+    let _anchors = prepare_trust_params(trust, config)?;
     let peer_cert = extract_leaf_cert(trust)?;
     let tofu_stage = verify_policy(trust, &peer_cert, config, now_unix)?;
     Ok(VerifiedTrust {
         peer_cert,
         tofu_stage,
     })
+}
+
+/// Applies verification time and custom anchors before `SecTrustCopyCertificateChain` runs.
+fn prepare_trust_params(
+    trust: &CfOwned,
+    config: &TlsConfig<'_>,
+) -> Result<Option<CfOwned>, TlsError> {
+    let anchors = match &config.trust {
+        TrustPolicy::CustomRoots(roots) => {
+            if roots.is_empty() {
+                return Err(TlsError::UntrustedCertificate {
+                    status: ERR_SSL_X_CERT_CHAIN_INVALID,
+                });
+            }
+            Some(build_anchor_array(roots)?)
+        }
+        _ => None,
+    };
+    set_verify_date_and_anchors(trust, config.verify_time_unix, anchors.as_ref())?;
+    Ok(anchors)
 }
 
 /// Applies the configured trust policy to `peer_cert` and `trust`.
@@ -76,13 +99,10 @@ fn verify_policy(
     now_unix: u64,
 ) -> Result<TofuStage, TlsError> {
     match &config.trust {
-        TrustPolicy::SystemRoots => {
+        TrustPolicy::SystemRoots | TrustPolicy::CustomRoots(_) => {
             peer_cert.check_validity(now_unix)?;
-            evaluate_os_trust(trust, config, None)?;
+            evaluate_os_trust(trust)?;
             Ok(TofuStage::NotApplicable)
-        }
-        TrustPolicy::CustomRoots(roots) => {
-            verify_custom_roots(trust, peer_cert, config, roots, now_unix)
         }
         TrustPolicy::Pinned(expected) => {
             expected.verify_cert(peer_cert)?;
@@ -95,25 +115,6 @@ fn verify_policy(
             store,
         } => verify_tofu_stage(peer_cert, target, *kind, *store, now_unix),
     }
-}
-
-/// Evaluates `SecTrust` exclusively against non-empty custom DER root anchors.
-fn verify_custom_roots(
-    trust: &CfOwned,
-    peer_cert: &PeerCert,
-    config: &TlsConfig<'_>,
-    roots: &[Vec<u8>],
-    now_unix: u64,
-) -> Result<TofuStage, TlsError> {
-    if roots.is_empty() {
-        return Err(TlsError::UntrustedCertificate {
-            status: ERR_SSL_X_CERT_CHAIN_INVALID,
-        });
-    }
-    peer_cert.check_validity(now_unix)?;
-    let anchors = build_anchor_array(roots)?;
-    evaluate_os_trust(trust, config, Some(&anchors))?;
-    Ok(TofuStage::NotApplicable)
 }
 
 /// Checks an existing pin or stages a new first-use pin without committing before `Finished`.
@@ -152,9 +153,9 @@ fn extract_leaf_cert(trust: &CfOwned) -> Result<PeerCert, TlsError> {
     // SAFETY: `leaf` is a valid `SecCertificateRef`; `SecCertificateCopyData` returns `+1` `CFData`.
     let der_cf = unsafe { CfOwned::from_owned(SecCertificateCopyData(leaf)) }
         .ok_or(TlsError::MalformedCertificate)?;
-    // SAFETY: `der_cf` holds a valid `CFDataRef`.
-    let der_bytes =
-        unsafe { cf_data_to_vec(der_cf.as_ptr()) }.ok_or(TlsError::MalformedCertificate)?;
+    // SAFETY: `der_cf` holds a valid `CFDataRef` and `MAX_CERT_DER_BYTES` bounds allocation.
+    let der_bytes = unsafe { cf_data_to_vec(der_cf.as_ptr(), MAX_CERT_DER_BYTES) }
+        .ok_or(TlsError::MalformedCertificate)?;
     PeerCert::from_der(&der_bytes)
 }
 
@@ -175,18 +176,14 @@ fn build_anchor_array(roots: &[Vec<u8>]) -> Result<CfOwned, TlsError> {
     })
 }
 
-/// Evaluates `SecTrust` with offline policies already attached plus optional verify date and roots.
-fn evaluate_os_trust(
-    trust: &CfOwned,
-    config: &TlsConfig<'_>,
-    custom_anchors: Option<&CfOwned>,
-) -> Result<(), TlsError> {
-    set_verify_date_and_anchors(trust, config.verify_time_unix, custom_anchors)?;
+/// Evaluates `SecTrust` with offline policies, verify date and anchors already attached.
+fn evaluate_os_trust(trust: &CfOwned) -> Result<(), TlsError> {
     let mut cf_err: CfTypeRef = ptr::null();
     // SAFETY: `trust` is a valid `SecTrustRef`; `cf_err` receives an optional `+1` `CFErrorRef`.
     let ok = unsafe { SecTrustEvaluateWithError(trust.as_ptr(), &mut cf_err) };
     // SAFETY: Release any `+1` `CFErrorRef` written by `SecTrustEvaluateWithError`.
-    let _released_err = unsafe { CfOwned::from_owned(cf_err) };
+    let released_err = unsafe { CfOwned::from_owned(cf_err) };
+    let diag_status = cf_error_code(released_err.as_ref()).unwrap_or(ERR_SSL_X_CERT_CHAIN_INVALID);
     let mut result: u32 = 0;
     // SAFETY: `trust` is a valid `SecTrustRef` and `result` is a valid output pointer.
     let status = unsafe { SecTrustGetTrustResult(trust.as_ptr(), &mut result) };
@@ -199,7 +196,7 @@ fn evaluate_os_trust(
         Ok(())
     } else {
         Err(TlsError::UntrustedCertificate {
-            status: ERR_SSL_X_CERT_CHAIN_INVALID,
+            status: diag_status,
         })
     }
 }
