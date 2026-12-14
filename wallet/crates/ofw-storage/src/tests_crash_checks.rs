@@ -165,7 +165,8 @@ pub(crate) fn assert_undone(case: &Case, fault: Fault, trace: &str) {
             kept || faulted != "flock",
             "{trace}: removed an unlocked directory"
         );
-        let removable = matches!(faulted, "rmdir" | "flock");
+        // A failed lstat leaves create without the made folder's identity, so the folder stays.
+        let removable = matches!(faulted, "rmdir" | "flock" | "lstat");
         return assert!(removable || !kept, "{trace}: create left its directory");
     }
     assert_restored(case, faulted, trace);

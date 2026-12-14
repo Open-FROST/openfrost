@@ -81,7 +81,7 @@ fn assert_lists_and_stats(start: Erase, calls: &[Call], trace: &str) {
     assert!(wipes >= 6, "{trace}: {wipes} fstatat calls");
 }
 
-fn every_call_of(start: Erase) {
+pub(crate) fn every_call_of(start: Erase) {
     let baseline = run_erase(start, None);
     every_target(0..baseline.len(), |target| {
         run_erase(start, Some(target));

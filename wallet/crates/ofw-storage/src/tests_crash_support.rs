@@ -7,13 +7,14 @@ use std::fs;
 use std::ops::Range;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::fault::plan::{self, Call, Mode};
 use crate::fs_unix::{exclude_from_time_machine_fd, has_time_machine_exclusion_fd};
 use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain};
 use crate::layout::{ERASE_FILE, ERASE_TEMP_FILE, KEYRING_FILE};
 use crate::tests_crash_fixtures::ExpectedFloor;
+use crate::tests_crash_view::{collect_files, listing, with_owner_bits, OWNER_LIST};
 use crate::tests_lifecycle::TestDir;
 use crate::tests_planned_keychain::PlannedKeychain;
 use crate::unlock::staging_account_for_dir;
@@ -73,6 +74,8 @@ impl Case {
     /// holds other wallets' items.
     pub(crate) fn new(label: &str, existed: bool) -> Self {
         let tmp = TestDir::new(label);
+        // A restrictive umask narrows the test's own folder, which the user picks in real use.
+        fs::set_permissions(&tmp.0, fs::Permissions::from_mode(0o700)).unwrap();
         let dir = tmp.wallet();
         if existed {
             fs::create_dir(&dir).unwrap();
@@ -156,9 +159,9 @@ impl Case {
 
     /// Returns the names in the directory.
     pub(crate) fn entries(&self) -> Vec<String> {
-        let names = fs::read_dir(&self.dir)
-            .unwrap()
-            .map(|e| e.unwrap().file_name());
+        let names = listing(&self.dir)
+            .into_iter()
+            .map(|path| path.file_name().unwrap().to_owned());
         names
             .map(|name| name.to_string_lossy().into_owned())
             .collect()
@@ -186,7 +189,8 @@ impl Case {
 
     /// Reports whether the directory carries the Time Machine exclusion.
     pub(crate) fn excluded(&self) -> bool {
-        has_time_machine_exclusion_fd(&fs::File::open(&self.dir).unwrap()).unwrap()
+        let dir = with_owner_bits(&self.dir, OWNER_LIST, || fs::File::open(&self.dir).unwrap());
+        has_time_machine_exclusion_fd(&dir).unwrap()
     }
 }
 
@@ -280,17 +284,6 @@ impl Fault {
             op,
             tightened,
             excluded,
-        }
-    }
-}
-
-/// Adds every file under `dir` to `files`.
-fn collect_files(dir: &Path, files: &mut BTreeMap<PathBuf, Vec<u8>>) {
-    for entry in fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        match fs::symlink_metadata(&path).unwrap().is_dir() {
-            true => collect_files(&path, files),
-            false => drop(files.insert(path.clone(), fs::read(&path).unwrap())),
         }
     }
 }

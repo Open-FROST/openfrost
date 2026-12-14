@@ -21,7 +21,6 @@ use crate::wallet_erase::erase_wallet;
 const CHILD: &str = "OFW_STORAGE_UMASK_CHILD";
 /// Clears the owner's read bit and every group and other bit.
 const RESTRICTIVE_UMASK: &str = "0477";
-const TEST: &str = "tests_umask::wallet_files_keep_their_modes_under_a_restrictive_umask";
 
 /// Asserts `0700` on every folder and `0600` on every file under `dir`.
 fn assert_exact_modes(dir: &Path) {
@@ -57,14 +56,21 @@ fn child_body() {
 
 #[test]
 fn wallet_files_keep_their_modes_under_a_restrictive_umask() {
+    let test = "tests_umask::wallet_files_keep_their_modes_under_a_restrictive_umask";
+    in_restrictive_umask(test, child_body);
+}
+
+/// Runs `body` in a child copy of the test binary whose umask is [`RESTRICTIVE_UMASK`]. The child
+/// runs only `test`, which calls this function again and so reaches `body`.
+pub(crate) fn in_restrictive_umask(test: &str, body: impl FnOnce()) {
     if std::env::var_os(CHILD).is_some() {
-        return child_body();
+        return body();
     }
     let script = format!("umask {RESTRICTIVE_UMASK} && exec \"$0\" \"$@\"");
     let out = Command::new("/bin/sh")
         .args(["-c", &script])
         .arg(std::env::current_exe().unwrap())
-        .args(["--exact", TEST, "--test-threads=1", "--nocapture"])
+        .args(["--exact", test, "--include-ignored", "--test-threads=1"])
         .env(CHILD, "1")
         .output()
         .unwrap();

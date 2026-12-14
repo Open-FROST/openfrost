@@ -110,7 +110,7 @@ fn assert_rollback_deletes_the_orphan(kind: Create, calls: &[Call], name: &str) 
     assert_eq!(deletions.count(), expected, "{name}: pwslot deletions");
 }
 
-fn every_call_of(kind: Create, dir: Dir) {
+pub(crate) fn every_call_of(kind: Create, dir: Dir) {
     sweep_from(kind, dir, |_| 0);
 }
 
