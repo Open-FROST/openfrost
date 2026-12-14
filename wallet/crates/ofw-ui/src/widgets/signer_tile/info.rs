@@ -139,6 +139,7 @@ fn named_signer(lead: &str, info: &SignerInfo) -> String {
     if painted.trim().is_empty() {
         return prefix;
     }
+    // The prefix is fixed words and a slot number, so it holds no `[` for the nickname to close.
     a11y_name(&format!("{prefix}, "), &info.nickname, MAX_TEXT_CHARS)
 }
 

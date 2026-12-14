@@ -46,8 +46,13 @@ const NAMED: &[(char, &str)] = &[
 /// `[U+202E RLO]` or `[LF]`, and so does a literal `[`. The cap applies after escaping. A name too
 /// long for it keeps whole characters and tokens and ends with [`TRUNCATED`], so no token loses
 /// its closing bracket. A prefix that leaves no room for the notice is cut as well, and a cap
-/// shorter than the notice cuts without one.
+/// shorter than the notice cuts without one. The prefix holds no `[`, because the label could
+/// close it into a token the name never held.
 pub(crate) fn a11y_name(prefix: &str, label: &str, max_chars: usize) -> String {
+    debug_assert!(
+        !prefix.contains(TOKEN_OPEN),
+        "the trusted prefix holds a `[`: {prefix}"
+    );
     let lead = prefix.chars().count();
     let pieces = escaped_pieces(label, max_chars.saturating_sub(lead));
     if lead + pieces.iter().map(|p| p.chars().count()).sum::<usize>() <= max_chars {

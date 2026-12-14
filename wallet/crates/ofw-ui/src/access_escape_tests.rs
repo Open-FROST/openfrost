@@ -113,3 +113,11 @@ fn a_label_that_spells_the_old_notice_never_reads_as_a_cut_name() {
     assert!(cut.ends_with(TRUNCATED) && !whole.ends_with(TRUNCATED));
     assert_ne!(whole, cut);
 }
+
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "trusted prefix holds a `[`")]
+fn a_prefix_with_a_bracket_is_refused() {
+    // The label would close the prefix's `[` into a token it never held.
+    let _ = a11y_name("Note [", "U+202E RLO]", 160);
+}

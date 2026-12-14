@@ -217,7 +217,8 @@ escaper made and no label text can pass for one. `a11y_name` applies the length 
 and cuts only between whole tokens, ending a cut label with the token
 `[label truncated, full sanitized label available]`, which no label can spell. The whole name holds
 the cap, also when the prefix leaves no room for the notice: the prefix is cut too, and a cap
-shorter than the notice cuts without one.
+shorter than the notice cuts without one. The trusted prefix holds no `[`, which a debug assertion
+checks, because the label could close it into a token the name never held.
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. Kinds and names that start with `ofw-ui:` belong to the
