@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::access::{A11yNode, States};
+use crate::access::A11yNode;
 use crate::access_id::{A11yKey, NodeId, NodeIdMap};
 use crate::access_record::Records;
 use crate::geometry::{Point, Rect, Size};
@@ -12,6 +12,8 @@ use crate::geometry::{Point, Rect, Size};
 mod finish;
 #[path = "access_builder_place.rs"]
 mod place;
+#[path = "access_builder_stops.rs"]
+mod stops;
 
 use self::finish::Added;
 pub(crate) use self::finish::FinishedBuild;
@@ -89,28 +91,6 @@ impl<'a> A11yBuilder<'a> {
     /// `record_count` returns the number of widget records created so far in this build.
     pub(crate) fn record_count(&self) -> usize {
         self.records.len()
-    }
-
-    /// `has_eligible_stop_since` reports whether any widget placed at or after `start_record`
-    /// declared a focus stop published as focusable, enabled and accessible.
-    pub(crate) fn has_eligible_stop_since(&self, start_record: usize) -> bool {
-        (start_record..self.records.len()).any(|idx| {
-            self.records
-                .get(idx)
-                .is_some_and(|rec| rec.stops.iter().any(|&raw| self.is_eligible_stop(raw)))
-        })
-    }
-
-    fn is_eligible_stop(&self, raw: NodeId) -> bool {
-        let live = self.id_map.resolve_live(raw);
-        self.assigned
-            .get(&live)
-            .and_then(|&index| self.nodes.get(index))
-            .is_some_and(|node| {
-                node.states.contains(States::FOCUSABLE)
-                    && !node.states.contains(States::DISABLED)
-                    && !node.states.contains(States::INACCESSIBLE)
-            })
     }
 
     /// `origin` returns the current window-space origin in logical points.

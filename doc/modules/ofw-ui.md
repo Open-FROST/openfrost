@@ -661,7 +661,10 @@ chrome widgets.
   sheet sits inside the modal node, so opening and closing never lock the window. Closing an
   already closed dialog is a no-op. Reopening a dialog in the turn that closed it drops the
   queued focus return. Initial focus resolves after layout so `focus_heading_first`
-  and layout-dependent children land cleanly. The entire card interior scrolls vertically and keeps
+  and layout-dependent children land cleanly. The heading becomes a focus stop when the content
+  offers none that the focus order would hold. `access_builder_stops.rs` decides that with the
+  order's own tests: the declaring widget takes keys, it is the stop's first declarer, and the
+  stop's node is focusable, enabled and accessible. The entire card interior scrolls vertically and keeps
   focused controls visible across `Tab`, `Shift+Tab` and `A11yAction::Focus`. The sheet clips
   off-screen focus rings and pauses wheel, paging and focus scrolling during live pointer captures.
   Unhandled text-producing keys return `Handled::No` so macOS delivers paired text events into

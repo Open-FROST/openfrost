@@ -12,8 +12,8 @@ use std::rc::Rc;
 use common::TestButton;
 use ofw_ui::widgets::table::Table;
 use ofw_ui::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
-    Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, Theme, Widget,
+    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Dialog, Event, EventCx,
+    Handled, Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, Theme, Widget,
 };
 use table_support::{key_press, make_app, sample_columns, table_of, TestModel, VIEWPORT};
 
@@ -190,4 +190,33 @@ fn stop_owned_by_a_modal_counts_only_when_its_widget_sits_inside() {
     assert!(!app.set_focus(Some(stop)).0);
     tab(&mut app);
     assert_eq!(app.focus(), None);
+}
+
+#[test]
+fn dialog_heading_takes_focus_when_only_a_blocked_owner_declares_stops() {
+    for blocked in [States::DISABLED, States::INACCESSIBLE] {
+        let (heading, stop) = (NodeId::next(), NodeId::next());
+        let owner = Stops {
+            id: NodeId::next(),
+            stops: vec![stop],
+            own: true,
+            own_states: blocked,
+        };
+        let mut dlg = Dialog::new(Column::new(), owner)
+            .heading_id(heading)
+            .title("Blocked");
+        let _ = dlg.open_from(None);
+        let app = App::new(Box::new(dlg), Theme::light());
+        let snap = app.a11y_snapshot();
+        let focusable = snap
+            .node(heading)
+            .unwrap()
+            .states
+            .contains(States::FOCUSABLE);
+        assert!(
+            focusable,
+            "{blocked:?}: the heading stayed out of the focus order"
+        );
+        assert_eq!(app.focus(), Some(heading), "{blocked:?}");
+    }
 }
