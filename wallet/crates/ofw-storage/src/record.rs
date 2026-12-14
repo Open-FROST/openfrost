@@ -32,20 +32,37 @@ pub const MAX_CONFIG_VALUE_BYTES: usize = 64 * 1024;
 /// Maximum number of opaque configuration keys.
 pub const MAX_CONFIGS: usize = 64;
 
+/// Maximum combined encoded byte budget for all configuration blob records (1 MiB).
+pub const MAX_CONFIGS_SECTION_BYTES: usize = 1024 * 1024;
+
 /// Maximum byte length of one appended event payload (64 KiB).
 pub const MAX_EVENT_PAYLOAD_BYTES: usize = 64 * 1024;
 
 /// Maximum number of retained append-only log entries.
 pub const MAX_EVENTS: usize = 4_096;
 
+/// Maximum combined encoded byte budget for all retained event records (768 KiB).
+pub const MAX_EVENTS_SECTION_BYTES: usize = 768 * 1024;
+
 /// Maximum encoded `OFWL` v1 plaintext size in bytes (18 MiB).
 pub const MAX_PLAINTEXT_BYTES: usize = 18 * 1024 * 1024;
 
-/// Maximum on-disk `OFWS` v1 sealed state file size in bytes.
-pub const MAX_SEALED_FILE_BYTES: usize = MAX_PLAINTEXT_BYTES + 64;
+/// Exact outer `OFWS` v1 framing overhead (`4` magic + `1` version + `12` nonce + `16` Poly1305 tag).
+pub(crate) const SEALED_ENVELOPE_OVERHEAD: usize = 33;
+
+/// Maximum on-disk `OFWS` v1 sealed state file size in bytes (`18 MiB + 33`).
+pub const MAX_SEALED_FILE_BYTES: usize = MAX_PLAINTEXT_BYTES + SEALED_ENVELOPE_OVERHEAD;
 
 /// Maximum total live records in one `OFWL` v1 log.
 pub(crate) const MAX_RECORDS: usize = 1 + MAX_TLS_PINS + MAX_SECRETS + MAX_CONFIGS + MAX_EVENTS;
+
+const WORST_CASE_PLAINTEXT_BYTES: usize = 38
+    + (13 + MAX_SNAPSHOT_BYTES)
+    + MAX_TLS_PINS * (13 + 2 + 2 + 253 + 1 + 32)
+    + MAX_SECRETS * (13 + 1 + MAX_RECORD_KEY_LEN + MAX_SECRET_VALUE_BYTES)
+    + MAX_CONFIGS_SECTION_BYTES
+    + MAX_EVENTS_SECTION_BYTES;
+const _: () = assert!(WORST_CASE_PLAINTEXT_BYTES <= MAX_PLAINTEXT_BYTES);
 
 /// Validated ASCII identifier (`1..=64` bytes from `[a-z0-9_.-]`) for secrets, configs and topics.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -144,6 +161,27 @@ impl WalletData {
         let seq = self.next_seq;
         self.next_seq = seq.checked_add(1).ok_or(FormatError::BadSequence)?;
         Ok(seq)
+    }
+
+    /// Returns the encoded `OFWL` v1 byte length of one keyed record (`13` header + `1` key len + key + val).
+    pub(crate) fn keyed_record_encoded_len(key: &RecordKey, val_len: usize) -> usize {
+        13 + 1 + key.as_str().len() + val_len
+    }
+
+    /// Returns total encoded bytes currently used by all configuration blob records.
+    pub(crate) fn configs_encoded_bytes(&self) -> usize {
+        self.configs
+            .iter()
+            .map(|(k, (_, v))| Self::keyed_record_encoded_len(k, v.len()))
+            .sum()
+    }
+
+    /// Returns total encoded bytes currently used by all retained event records.
+    pub(crate) fn events_encoded_bytes(&self) -> usize {
+        self.events
+            .iter()
+            .map(|ev| Self::keyed_record_encoded_len(&ev.topic, ev.payload.len()))
+            .sum()
     }
 
     /// Drops and wipes every secret and clears all in-memory state records.

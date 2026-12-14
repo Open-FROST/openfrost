@@ -8,10 +8,9 @@
 //! # Secrets in memory
 //!
 //! Every unlock secret, state key, scoped wallet secret and plaintext serialization buffer lives
-//! in a fixed-capacity [`ofw_secret::Secret`] that wipes its memory with volatile zero writes on
-//! clear and drop. AEAD sealing and unsealing operate in place inside exact-capacity `Secret`
-//! buffers, and all error and `Debug` representations omit file paths, secret bytes and secret
-//! lengths.
+//! in a fixed-capacity [`ofw_secret::Secret`]. Dropping or clearing that buffer wipes memory with
+//! volatile zero writes. AEAD sealing and unsealing run in place inside exact-capacity `Secret`
+//! buffers. Every error and `Debug` format omits file paths, secret bytes and secret lengths.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![deny(clippy::undocumented_unsafe_blocks)]
@@ -58,6 +57,7 @@ mod wallet_ops;
 mod wallet_records;
 mod wallet_session;
 
+#[cfg(feature = "fuzzing")]
 pub use codec::fuzz_decode_plaintext;
 pub use entropy::{draw_nonce, draw_secret_32, OsEntropy};
 pub use error::{BackupWarning, FormatError, KeychainError, StorageError};
@@ -70,12 +70,14 @@ pub use keychain::{
 pub use mac_keychain::MacKeychain;
 pub use pins::WalletPinStore;
 pub use record::{
-    AppendedEvent, RecordKey, MAX_CONFIGS, MAX_CONFIG_VALUE_BYTES, MAX_EVENTS,
-    MAX_EVENT_PAYLOAD_BYTES, MAX_PLAINTEXT_BYTES, MAX_RECORD_KEY_LEN, MAX_SEALED_FILE_BYTES,
-    MAX_SECRETS, MAX_SECRET_VALUE_BYTES, MAX_SNAPSHOT_BYTES, MAX_TLS_PINS,
+    AppendedEvent, RecordKey, MAX_CONFIGS, MAX_CONFIGS_SECTION_BYTES, MAX_CONFIG_VALUE_BYTES,
+    MAX_EVENTS, MAX_EVENTS_SECTION_BYTES, MAX_EVENT_PAYLOAD_BYTES, MAX_PLAINTEXT_BYTES,
+    MAX_RECORD_KEY_LEN, MAX_SEALED_FILE_BYTES, MAX_SECRETS, MAX_SECRET_VALUE_BYTES,
+    MAX_SNAPSHOT_BYTES, MAX_TLS_PINS,
 };
 pub use root::HardenedRoot;
-pub use seal::{fuzz_seal_empty, fuzz_unseal_state};
+#[cfg(feature = "fuzzing")]
+pub use seal::{fuzz_seal_empty, fuzz_seal_raw, fuzz_unseal_state};
 pub use unlock::{CreateAuth, Reauth, WalletProbe};
 pub use wallet_create::create_wallet;
 pub use wallet_dir::{erase_wallet, open_with_keychain, open_with_password, probe_wallet};

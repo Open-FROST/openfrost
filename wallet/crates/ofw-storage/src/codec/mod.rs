@@ -10,7 +10,12 @@ use ofw_keyslot::RekeyClock;
 use ofw_secret::Secret;
 use ofw_tls::{CertPin, PinKind, PinTarget};
 
-use crate::record::{AppendedEvent, RecordKey, WalletData, MAX_PLAINTEXT_BYTES, MAX_RECORDS};
+use crate::record::{
+    AppendedEvent, RecordKey, WalletData, MAX_CONFIGS, MAX_CONFIGS_SECTION_BYTES,
+    MAX_CONFIG_VALUE_BYTES, MAX_EVENTS, MAX_EVENTS_SECTION_BYTES, MAX_EVENT_PAYLOAD_BYTES,
+    MAX_PLAINTEXT_BYTES, MAX_RECORDS, MAX_SECRETS, MAX_SECRET_VALUE_BYTES, MAX_SNAPSHOT_BYTES,
+    MAX_TLS_PINS,
+};
 use crate::FormatError;
 
 pub(super) const OFWL_MAGIC: &[u8; 4] = b"OFWL";
@@ -120,8 +125,36 @@ fn collect_ordered_records(data: &WalletData) -> Result<Vec<(u64, RecordRef<'_>)
 }
 
 pub(super) fn validate_clock(clock: RekeyClock) -> Result<(), FormatError> {
-    if clock.rekey_clock < 0 || clock.latest_clock < 0 {
+    if clock.rekey_clock < 0 || clock.latest_clock < 0 || clock.latest_clock < clock.rekey_clock {
         return Err(FormatError::BadClock);
+    }
+    Ok(())
+}
+
+fn validate_data_caps(data: &WalletData) -> Result<(), FormatError> {
+    let snap_ok = data
+        .snapshot
+        .as_ref()
+        .is_none_or(|(_, b)| b.len() <= MAX_SNAPSHOT_BYTES);
+    let sec_ok = data.secrets.len() <= MAX_SECRETS
+        && data
+            .secrets
+            .values()
+            .all(|(_, s)| s.len() <= MAX_SECRET_VALUE_BYTES);
+    let cfg_ok = data.configs.len() <= MAX_CONFIGS
+        && data
+            .configs
+            .values()
+            .all(|(_, v)| v.len() <= MAX_CONFIG_VALUE_BYTES)
+        && data.configs_encoded_bytes() <= MAX_CONFIGS_SECTION_BYTES;
+    let ev_ok = data.events.len() <= MAX_EVENTS
+        && data
+            .events
+            .iter()
+            .all(|ev| ev.payload.len() <= MAX_EVENT_PAYLOAD_BYTES)
+        && data.events_encoded_bytes() <= MAX_EVENTS_SECTION_BYTES;
+    if !snap_ok || data.pins.len() > MAX_TLS_PINS || !sec_ok || !cfg_ok || !ev_ok {
+        return Err(FormatError::LimitExceeded);
     }
     Ok(())
 }
@@ -132,6 +165,7 @@ pub(crate) fn measure_plaintext(
     clock_override: Option<RekeyClock>,
 ) -> Result<usize, FormatError> {
     validate_clock(clock_override.unwrap_or(data.rekey_clock))?;
+    validate_data_caps(data)?;
     if data.next_seq == 0 {
         return Err(FormatError::BadSequence);
     }
@@ -200,13 +234,14 @@ fn write_header(
 }
 
 /// Fuzz entry point checking hostile `OFWL` v1 parsing and deterministic re-encoding round-trips.
+#[cfg(any(test, feature = "fuzzing"))]
 pub fn fuzz_decode_plaintext(input: &[u8]) -> Result<(), FormatError> {
     let data = decode_plaintext(input)?;
-    let expected_len = measure_plaintext(&data, None)?;
+    let expected_len = measure_plaintext(&data, None).expect("decoded state must measure");
     assert_eq!(expected_len, input.len());
     let mut reencoded =
-        Secret::try_with_capacity(expected_len).map_err(|_| FormatError::Capacity)?;
-    encode_plaintext_into(&data, None, &mut reencoded)?;
+        Secret::try_with_capacity(expected_len).expect("bounded secret capacity allocation");
+    encode_plaintext_into(&data, None, &mut reencoded).expect("decoded state must re-encode");
     assert_eq!(reencoded.as_bytes(), input);
     Ok(())
 }

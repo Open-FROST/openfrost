@@ -181,33 +181,22 @@ pub enum StorageError {
     Password(PasswordError),
 }
 
-impl StorageError {
-    fn unit_message(self) -> Option<&'static str> {
-        Some(match self {
-            Self::Locked => "the wallet storage session is locked",
-            Self::Poisoned => "wallet storage hit an uncertain sync and must be reopened",
-            Self::InUse => "the wallet directory is already open in another session",
-            Self::NotFound => "the wallet directory or keyring was not found",
-            Self::AlreadyExists => "a wallet already exists in this directory",
-            Self::MissingFloor => "the version floor is missing and requires confirmation",
-            Self::BelowFloor => "the wallet generation is below the recorded version floor",
-            Self::WrongCredentials => "the unlock credentials are wrong or the wallet is damaged",
-            Self::NoKeychainSlot => "no keychain unlock item matches this wallet",
-            Self::UnsupportedFactor => "this build does not support that unlock factor",
-            Self::InvalidInput => "the wallet storage request held invalid input",
-            Self::AuthFailed => "the sealed wallet file failed authentication",
-            Self::Entropy => "reading operating-system randomness failed",
-            _ => return None,
-        })
-    }
-}
-
 impl fmt::Display for StorageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(msg) = self.unit_message() {
-            return f.write_str(msg);
-        }
         match self {
+            Self::Locked => f.write_str("the wallet storage session is locked"),
+            Self::Poisoned => f.write_str("wallet storage hit an uncertain sync and must reopen"),
+            Self::InUse => f.write_str("the wallet directory is already open"),
+            Self::NotFound => f.write_str("the wallet directory or keyring was not found"),
+            Self::AlreadyExists => f.write_str("a wallet already exists in this directory"),
+            Self::MissingFloor => f.write_str("the version floor is missing"),
+            Self::BelowFloor => f.write_str("the wallet generation is below the floor"),
+            Self::WrongCredentials => f.write_str("wrong credentials or damaged wallet"),
+            Self::NoKeychainSlot => f.write_str("no keychain unlock item matches this wallet"),
+            Self::UnsupportedFactor => f.write_str("this unlock factor is not supported"),
+            Self::InvalidInput => f.write_str("the wallet storage request held invalid input"),
+            Self::AuthFailed => f.write_str("the sealed wallet file failed authentication"),
+            Self::Entropy => f.write_str("reading operating-system randomness failed"),
             Self::Io(op, _) => write!(f, "wallet filesystem operation failed during {op}"),
             Self::Keychain(err) => err.fmt(f),
             Self::Format(err) => err.fmt(f),
@@ -215,7 +204,6 @@ impl fmt::Display for StorageError {
             Self::KeyslotOpen(err) => err.fmt(f),
             Self::KeyslotChange(err) => err.fmt(f),
             Self::Password(err) => err.fmt(f),
-            _ => unreachable!("handled by unit_message"),
         }
     }
 }

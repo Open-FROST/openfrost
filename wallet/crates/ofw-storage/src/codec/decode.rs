@@ -12,11 +12,18 @@ use super::{
     RECORD_HEADER_LEN,
 };
 use crate::record::{
-    AppendedEvent, RecordKey, WalletData, MAX_CONFIGS, MAX_CONFIG_VALUE_BYTES, MAX_EVENTS,
-    MAX_EVENT_PAYLOAD_BYTES, MAX_PLAINTEXT_BYTES, MAX_RECORDS, MAX_SECRETS, MAX_SECRET_VALUE_BYTES,
-    MAX_SNAPSHOT_BYTES, MAX_TLS_PINS,
+    AppendedEvent, RecordKey, WalletData, MAX_CONFIGS, MAX_CONFIGS_SECTION_BYTES,
+    MAX_CONFIG_VALUE_BYTES, MAX_EVENTS, MAX_EVENTS_SECTION_BYTES, MAX_EVENT_PAYLOAD_BYTES,
+    MAX_PLAINTEXT_BYTES, MAX_RECORDS, MAX_SECRETS, MAX_SECRET_VALUE_BYTES, MAX_SNAPSHOT_BYTES,
+    MAX_TLS_PINS,
 };
 use crate::FormatError;
+
+#[derive(Default)]
+struct SectionBudgets {
+    configs: usize,
+    events: usize,
+}
 
 struct Cursor<'a>(&'a [u8]);
 
@@ -144,6 +151,7 @@ fn decode_record(
     kind: u8,
     payload: &[u8],
     data: &mut WalletData,
+    budgets: &mut SectionBudgets,
 ) -> Result<(), FormatError> {
     match kind {
         KIND_SNAPSHOT => {
@@ -158,8 +166,8 @@ fn decode_record(
         }
         KIND_TLS_PIN => decode_pin_record(seq, payload, data),
         KIND_SCOPED_SECRET => decode_secret_record(seq, payload, data),
-        KIND_CONFIG_BLOB => decode_config_record(seq, payload, data),
-        KIND_APPENDED_EVENT => decode_event_record(seq, payload, data),
+        KIND_CONFIG_BLOB => decode_config_record(seq, payload, data, &mut budgets.configs),
+        KIND_APPENDED_EVENT => decode_event_record(seq, payload, data, &mut budgets.events),
         _ => Err(FormatError::UnknownRecordKind),
     }
 }
@@ -189,10 +197,15 @@ fn decode_config_record(
     seq: u64,
     payload: &[u8],
     data: &mut WalletData,
+    used_bytes: &mut usize,
 ) -> Result<(), FormatError> {
     if data.configs.len() >= MAX_CONFIGS {
         return Err(FormatError::LimitExceeded);
     }
+    let next_used = used_bytes
+        .checked_add(RECORD_HEADER_LEN + payload.len())
+        .filter(|&n| n <= MAX_CONFIGS_SECTION_BYTES)
+        .ok_or(FormatError::LimitExceeded)?;
     let (key, val) = decode_keyed_slice(payload)?;
     if val.len() > MAX_CONFIG_VALUE_BYTES {
         return Err(FormatError::LimitExceeded);
@@ -200,18 +213,29 @@ fn decode_config_record(
     if data.configs.contains_key(&key) {
         return Err(FormatError::DuplicateRecord);
     }
+    *used_bytes = next_used;
     data.configs.insert(key, (seq, val.to_vec()));
     Ok(())
 }
 
-fn decode_event_record(seq: u64, payload: &[u8], data: &mut WalletData) -> Result<(), FormatError> {
+fn decode_event_record(
+    seq: u64,
+    payload: &[u8],
+    data: &mut WalletData,
+    used_bytes: &mut usize,
+) -> Result<(), FormatError> {
     if data.events.len() >= MAX_EVENTS {
         return Err(FormatError::LimitExceeded);
     }
+    let next_used = used_bytes
+        .checked_add(RECORD_HEADER_LEN + payload.len())
+        .filter(|&n| n <= MAX_EVENTS_SECTION_BYTES)
+        .ok_or(FormatError::LimitExceeded)?;
     let (topic, val) = decode_keyed_slice(payload)?;
     if val.len() > MAX_EVENT_PAYLOAD_BYTES {
         return Err(FormatError::LimitExceeded);
     }
+    *used_bytes = next_used;
     data.events.push(AppendedEvent {
         seq,
         topic,
@@ -229,6 +253,7 @@ pub(crate) fn decode_plaintext(input: &[u8]) -> Result<WalletData, FormatError> 
     let (clock, next_seq, count) = decode_header(&mut cur)?;
     let mut data = WalletData::new(clock);
     data.next_seq = next_seq;
+    let mut budgets = SectionBudgets::default();
     let mut prev_seq = 0u64;
     for _ in 0..count {
         let seq = cur.read_u64()?;
@@ -239,7 +264,7 @@ pub(crate) fn decode_plaintext(input: &[u8]) -> Result<WalletData, FormatError> 
         let kind = cur.read_u8()?;
         let len = cur.read_u32()? as usize;
         let payload = cur.take(len)?;
-        decode_record(seq, kind, payload, &mut data)?;
+        decode_record(seq, kind, payload, &mut data, &mut budgets)?;
     }
     if !cur.0.is_empty() {
         return Err(FormatError::TrailingBytes);

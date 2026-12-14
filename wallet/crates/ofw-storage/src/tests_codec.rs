@@ -9,7 +9,7 @@ use ofw_tls::{CertPin, PinTarget, ServerName};
 use crate::codec::{
     decode_plaintext, encode_plaintext_into, fuzz_decode_plaintext, measure_plaintext,
 };
-use crate::record::{AppendedEvent, RecordKey, WalletData, MAX_SECRET_VALUE_BYTES};
+use crate::record::{AppendedEvent, RecordKey, WalletData, MAX_RECORDS, MAX_SECRET_VALUE_BYTES};
 use crate::seal::{seal_raw_plaintext_for_test, seal_state, unseal_state};
 use crate::{FormatError, StorageError};
 
@@ -87,12 +87,14 @@ fn every_bit_flip_and_aad_or_key_mismatch_fails_closed() {
         StorageError::Entropy
     );
     for idx in 0..sealed.len() {
-        let mut flipped = sealed.clone();
-        flipped[idx] ^= 0x01;
-        assert!(
-            unseal_state(&flipped, 11, &key).is_err(),
-            "byte {idx} accepted"
-        );
+        for bit in 0..8 {
+            let mut flipped = sealed.clone();
+            flipped[idx] ^= 1u8 << bit;
+            assert!(
+                unseal_state(&flipped, 11, &key).is_err(),
+                "byte {idx} bit {bit} accepted"
+            );
+        }
     }
 }
 
@@ -141,16 +143,28 @@ fn decode_rejects_bad_headers_clock_trailing_and_oversized_count() {
     );
     assert_header_err(|h| h[..4].copy_from_slice(b"BAD!"), FormatError::BadMagic);
     assert_header_err(|h| h[4] = 2, FormatError::UnsupportedVersion);
+    assert_header_err(|h| h[21] = 2, FormatError::BadClock);
     assert_header_err(|h| h[22] = 1, FormatError::BadClock);
+    assert_header_err(
+        |h| {
+            h[5..13].copy_from_slice(&100i64.to_le_bytes());
+            h[13..21].copy_from_slice(&50i64.to_le_bytes());
+        },
+        FormatError::BadClock,
+    );
     assert_header_err(|h| h.push(0xAA), FormatError::TrailingBytes);
     assert_header_err(
         |h| h[34..38].copy_from_slice(&500u32.to_le_bytes()),
         FormatError::Truncated,
     );
+    assert_header_err(
+        |h| h[34..38].copy_from_slice(&((MAX_RECORDS + 1) as u32).to_le_bytes()),
+        FormatError::LimitExceeded,
+    );
 }
 
 #[test]
-fn decode_rejects_duplicate_snapshots_and_oversized_secret_values() {
+fn decode_rejects_duplicate_snapshots() {
     let mut data = WalletData::new(RekeyClock::at_rekey(10, 0));
     data.snapshot = Some((1, b"a".to_vec()));
     data.next_seq = 2;
@@ -166,16 +180,30 @@ fn decode_rejects_duplicate_snapshots_and_oversized_secret_values() {
         decode_plaintext(&dup).unwrap_err(),
         FormatError::DuplicateRecord
     );
+}
 
+#[test]
+fn measure_and_decode_reject_oversized_secret_values() {
     let mut big = WalletData::new(RekeyClock::at_rekey(10, 0));
     let oversized = Secret::from_bytes(&vec![0x5Au8; MAX_SECRET_VALUE_BYTES + 1]);
     big.secrets
         .insert(RecordKey::parse("big").unwrap(), (1, oversized));
     big.next_seq = 2;
-    let mut bpt = Secret::try_with_capacity(measure_plaintext(&big, None).unwrap()).unwrap();
-    encode_plaintext_into(&big, None, &mut bpt).unwrap();
     assert_eq!(
-        decode_plaintext(bpt.as_bytes()).unwrap_err(),
+        measure_plaintext(&big, None).unwrap_err(),
+        FormatError::LimitExceeded
+    );
+    let mut raw = minimal_ofwl_header();
+    raw[26..34].copy_from_slice(&2u64.to_le_bytes());
+    raw[34..38].copy_from_slice(&1u32.to_le_bytes());
+    raw.extend_from_slice(&1u64.to_le_bytes());
+    raw.push(0x04);
+    let val_len = MAX_SECRET_VALUE_BYTES + 1;
+    raw.extend_from_slice(&((4 + val_len) as u32).to_le_bytes());
+    raw.extend_from_slice(&[3, b'b', b'i', b'g']);
+    raw.extend(std::iter::repeat_n(0x5Au8, val_len));
+    assert_eq!(
+        decode_plaintext(&raw).unwrap_err(),
         FormatError::LimitExceeded
     );
 }

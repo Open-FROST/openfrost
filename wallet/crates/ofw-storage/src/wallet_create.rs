@@ -102,34 +102,40 @@ fn clear_stale_staging(canon_dir: &Path, keychain: &mut dyn KeychainBackend) {
 
 fn create_keychain_core(
     dir: &Path,
-    keychain: &mut dyn KeychainBackend,
+    kc: &mut dyn KeychainBackend,
     now_unix: u64,
 ) -> Result<(OpenedWallet, SlotId, bool), StorageError> {
-    require_keychain_backend(keychain)?;
-    let (mut root, mut states, created) = lock_empty_dir(dir, keychain, now_unix)?;
-    let (staging, secret, kc_pwd) = stage_or_cleanup(&mut root, created, keychain)?;
+    require_keychain_backend(kc)?;
+    let (mut root, mut states, created) = lock_empty_dir(dir, kc, now_unix)?;
+    let (staging, secret, kc_pwd) = stage_or_cleanup(&mut root, created, kc)?;
     root.apply_time_machine_exclusion();
-    let store = match create_store_with_password(&mut root, &mut states, &kc_pwd, &kc_pwd, keychain)
-    {
+    let store = match create_store_with_password(&mut root, &mut states, &kc_pwd, &kc_pwd, kc) {
         Ok(store) => store,
         Err(err) => {
-            if !is_uncertain_change(&err) {
-                let _ = keychain.delete(KeychainDomain::UnlockSecret, &staging);
-                if created {
-                    let _ = root.erase_wallet_entries_only();
-                    root.remove_empty_created();
-                }
-            }
+            cleanup_failed_create(root, &staging, created, &err, kc);
             return Err(map_change_err(err));
         }
     };
     let kc_slot = store.slot_ids()[0];
-    promote_staged_secret(&store, kc_slot, &staging, &secret, keychain)?;
-    Ok((
-        OpenedWallet::from_parts(root, states, store),
-        kc_slot,
-        created,
-    ))
+    promote_staged_secret(&store, kc_slot, &staging, &secret, kc)?;
+    let wallet = OpenedWallet::from_parts(root, states, store);
+    Ok((wallet, kc_slot, created))
+}
+
+fn cleanup_failed_create(
+    mut root: HardenedRoot,
+    staging: &str,
+    created: bool,
+    err: &ChangeError,
+    kc: &mut dyn KeychainBackend,
+) {
+    if !is_uncertain_change(err) {
+        let _ = kc.delete(KeychainDomain::UnlockSecret, staging);
+        if created {
+            let _ = root.erase_wallet_entries_only();
+            root.remove_empty_created();
+        }
+    }
 }
 
 fn stage_or_cleanup(

@@ -42,6 +42,8 @@ pub(crate) struct WalletStates {
     poisoned: bool,
     #[cfg(test)]
     fail_next_post_sync: bool,
+    #[cfg(test)]
+    fail_next_pre_sync: bool,
 }
 
 impl WalletStates {
@@ -62,6 +64,8 @@ impl WalletStates {
             poisoned: false,
             #[cfg(test)]
             fail_next_post_sync: false,
+            #[cfg(test)]
+            fail_next_pre_sync: false,
         }
     }
 
@@ -88,6 +92,11 @@ impl WalletStates {
     #[cfg(test)]
     pub(crate) fn set_fail_next_post_sync(&mut self, fail: bool) {
         self.fail_next_post_sync = fail;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_fail_next_pre_sync(&mut self, fail: bool) {
+        self.fail_next_pre_sync = fail;
     }
 
     fn verify_root(&self) -> Result<(), ErrorKind> {
@@ -171,6 +180,18 @@ impl WalletStates {
         temp: &std::path::Path,
         sealed: &[u8],
     ) -> Result<(), AtomicWriteError> {
+        #[cfg(test)]
+        if self.fail_next_pre_sync {
+            self.fail_next_pre_sync = false;
+            return write_atomic_with_syncs(
+                dir_fd,
+                target,
+                temp,
+                sealed,
+                |_| Err(std::io::Error::from(ErrorKind::WriteZero)),
+                File::sync_all,
+            );
+        }
         #[cfg(test)]
         if self.fail_next_post_sync {
             self.fail_next_post_sync = false;

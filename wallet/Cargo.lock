@@ -415,7 +415,6 @@ dependencies = [
  "poly1305",
  "sha2",
  "subtle",
- "zeroize",
 ]
 
 [[package]]

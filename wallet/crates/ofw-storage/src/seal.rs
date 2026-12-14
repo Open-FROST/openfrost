@@ -119,6 +119,7 @@ pub(crate) fn unseal_state(
 }
 
 /// Fuzz entry point unsealing arbitrary bytes under `(state_gen, key)` and wiping all secrets.
+#[cfg(feature = "fuzzing")]
 pub fn fuzz_unseal_state(
     state_gen: u64,
     key: &[u8; 32],
@@ -128,6 +129,7 @@ pub fn fuzz_unseal_state(
 }
 
 /// Fuzz helper producing a valid empty `OFWS` v1 envelope for structured mutation fuzzing.
+#[cfg(feature = "fuzzing")]
 pub fn fuzz_seal_empty(
     state_gen: u64,
     key: &[u8; 32],
@@ -137,9 +139,19 @@ pub fn fuzz_seal_empty(
     seal_state(&data, None, state_gen, key, nonce)
 }
 
-/// Test-only helper sealing arbitrary raw plaintext bytes inside a valid `OFWS` v1 AEAD envelope.
-#[cfg(test)]
-pub(crate) fn seal_raw_plaintext_for_test(
+/// Fuzz helper sealing arbitrary raw plaintext bytes inside a valid `OFWS` v1 AEAD envelope.
+#[cfg(feature = "fuzzing")]
+pub fn fuzz_seal_raw(
+    state_gen: u64,
+    key: &[u8; 32],
+    nonce: [u8; NONCE_LEN],
+    plaintext: &[u8],
+) -> Vec<u8> {
+    seal_raw_envelope(plaintext, state_gen, key, nonce)
+}
+
+#[cfg(any(test, feature = "fuzzing"))]
+fn seal_raw_envelope(
     plaintext: &[u8],
     state_gen: u64,
     key: &[u8; 32],
@@ -158,4 +170,15 @@ pub(crate) fn seal_raw_plaintext_for_test(
     out.extend_from_slice(&buf);
     out.extend_from_slice(tag.as_slice());
     out
+}
+
+/// Test-only helper sealing arbitrary raw plaintext bytes inside a valid `OFWS` v1 AEAD envelope.
+#[cfg(test)]
+pub(crate) fn seal_raw_plaintext_for_test(
+    plaintext: &[u8],
+    state_gen: u64,
+    key: &[u8; 32],
+    nonce: [u8; NONCE_LEN],
+) -> Vec<u8> {
+    seal_raw_envelope(plaintext, state_gen, key, nonce)
 }

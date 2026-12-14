@@ -72,7 +72,7 @@ fn add_and_replace_password_slot_sweeps_old_keychain_item() {
 }
 
 #[test]
-fn pin_store_persists_refuses_overwrite_and_post_rename_poisons_writes() {
+fn pin_store_persists_refuses_overwrite_and_rolls_back_pre_rename() {
     let dir = TestDir::new("pins");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
@@ -89,6 +89,23 @@ fn pin_store_persists_refuses_overwrite_and_post_rename_poisons_writes() {
             .record_first_use(&tgt, CertPin::LeafSha256([0xCD; 32]))
             .is_err());
     }
+    let second = target("backup.example", 50002);
+    w.states.set_fail_next_pre_sync(true);
+    assert!(w
+        .pin_store(T0 + 2)
+        .record_first_use(&second, CertPin::LeafSha256([0xEF; 32]))
+        .is_err());
+    assert!(!w.is_poisoned() && !w.pins().contains_key(&second));
+    drop(w);
+    let ok = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap();
+    assert_eq!(ok.pins().get(&tgt), Some(&pin));
+}
+
+#[test]
+fn post_rename_sync_failure_aligns_memory_and_poisons_writes() {
+    let dir = TestDir::new("poison");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
     w.states.set_fail_next_post_sync(true);
     let err1 = w.save_snapshot(b"after", T0 + 2).unwrap_err();
     let err2 = w.save_snapshot(b"blocked", T0 + 3).unwrap_err();
@@ -99,7 +116,6 @@ fn pin_store_persists_refuses_overwrite_and_post_rename_poisons_writes() {
     assert!(w.is_poisoned() && w.snapshot() == Some(&b"after"[..]));
     drop(w);
     let ok = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap();
-    assert_eq!(ok.pins().get(&tgt), Some(&pin));
     assert_eq!(ok.snapshot(), Some(&b"after"[..]));
 }
 
@@ -165,4 +181,31 @@ fn lock_and_overwrite_wipe_active_state_key_and_scoped_secrets_via_drop_hook() {
     assert_eq!(w.save_snapshot(b"nope", T0 + 3), Err(StorageError::Locked));
     assert_hook_zeroed(sec_hook);
     assert_hook_zeroed(key_hook);
+}
+
+#[test]
+fn prune_events_before_reclaims_section_budget_and_persists() {
+    let dir = TestDir::new("prune");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    let topic = RecordKey::parse("sync.event").unwrap();
+    let chunk = vec![0x33u8; 64 * 1024];
+    let mut seqs = Vec::new();
+    for i in 0..11 {
+        seqs.push(
+            w.append_event(topic.clone(), chunk.clone(), T0 + i)
+                .unwrap(),
+        );
+    }
+    assert_eq!(
+        w.append_event(topic.clone(), chunk.clone(), T0 + 20),
+        Err(StorageError::Format(crate::FormatError::LimitExceeded))
+    );
+    assert_eq!(w.prune_events_before(seqs[3], T0 + 21).unwrap(), 3);
+    assert_eq!(w.events().len(), 8);
+    let next_seq = w.append_event(topic, chunk, T0 + 22).unwrap();
+    assert!(next_seq > *seqs.last().unwrap());
+    drop(w);
+    let reopened = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap();
+    assert_eq!(reopened.events().len(), 9);
 }

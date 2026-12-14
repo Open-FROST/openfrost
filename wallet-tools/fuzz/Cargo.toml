@@ -28,7 +28,7 @@ ofw-http = { path = "../../wallet/crates/ofw-http" }
 ofw-json = { path = "../../wallet/crates/ofw-json" }
 ofw-keyslot = { path = "../../wallet/crates/ofw-keyslot" }
 ofw-qr = { path = "../../wallet/crates/ofw-qr" }
-ofw-storage = { path = "../../wallet/crates/ofw-storage" }
+ofw-storage = { path = "../../wallet/crates/ofw-storage", features = ["fuzzing"] }
 ofw-ws = { path = "../../wallet/crates/ofw-ws" }
 
 [[bin]]
