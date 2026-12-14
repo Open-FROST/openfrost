@@ -72,12 +72,20 @@ fn erasing_a_copy_deletes_the_keychain_unlock_of_every_copy() {
     assert_eq!(opened.err(), Some(StorageError::NoKeychainSlot));
 }
 
+/// Names another slot of the live item's store. The last hex digit always differs, because the
+/// random slot identifier may end in any digit.
+fn other_slot_account(live: &str) -> String {
+    let (head, last) = live.split_at(live.len() - 1);
+    let other = if last == "f" { "e" } else { "f" };
+    format!("{head}{other}")
+}
+
 #[test]
 fn erase_without_a_live_item_keeps_the_store_items() {
     let dir = TestDir::new("erase-no-proof");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     let (_, live) = keychain_wallet(&wdir, &mut kc);
-    let orphan = format!("{}{}", &live[..live.len() - 1], "f");
+    let orphan = other_slot_account(&live);
     kc.set(UNLOCK, &orphan, &[0x66; 32]).unwrap();
     kc.delete(UNLOCK, &live).unwrap();
 
