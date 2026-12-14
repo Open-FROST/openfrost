@@ -93,13 +93,14 @@ mod mac {
         assert!(!event.is_null(), "AppKit builds the mouse event");
         // SAFETY: `event` is a live autoreleased mouse `NSEvent`.
         unsafe { host.choose_menu_item(event, MenuBar(CMD_SELECT_ALL)) };
-        assert_eq!(presses_of(&secure, Key::Char('a')), 1, "Select All runs");
+        // Select All reaches the secure field as a Command key and types nothing there.
+        assert_typed(&secure, 'a', 1, "");
         focus(&mut host, plain.id);
         // A repeat and a release with no fresh press: a press tracked in the secure field would
         // stop both, while an untracked key repeats and releases in the plain field.
         press(&host, KEY_A, true);
         release(&host, KEY_A);
-        assert_eq!(presses_of(&plain, Key::Char('a')), 1, "the repeat types");
+        assert_typed(&plain, 'a', 1, "a");
         assert_eq!(
             key_events(&plain, Key::Char('a'), false),
             1,
