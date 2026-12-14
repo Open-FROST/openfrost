@@ -1,12 +1,11 @@
-//! Unlocked [`OpenedWallet`] session metadata, monthly re-key and password slot management.
+//! Unlocked [`OpenedWallet`] session metadata and password slot management.
 
 #![forbid(unsafe_code)]
 
 use std::fmt;
 
 use ofw_keyslot::{
-    ChangeError, CleanupError, NewFactor, NewSlot, Password, Rekey, RekeyClock, SlotId, Store,
-    StoreId,
+    ChangeError, CleanupError, NewFactor, NewSlot, Password, RekeyClock, SlotId, Store, StoreId,
 };
 
 use crate::entropy::OsEntropy;
@@ -21,6 +20,21 @@ use crate::unlock_ops::reauth_store;
 use crate::{BackupWarning, KeychainError, StorageError};
 
 /// Live unlocked desktop wallet handle holding the directory lock, keyslot session and sealed state.
+///
+/// Desktop storage re-keys only on an explicit change, such as a password replacement. Automatic
+/// monthly re-keys stay on the phone, so a session offers no automatic re-key.
+///
+/// ```compile_fail
+/// fn rekey(w: &mut ofw_storage::OpenedWallet, kc: &mut dyn ofw_storage::KeychainBackend) {
+///     let _ = w.run_monthly_rekey(kc, 0);
+/// }
+/// ```
+///
+/// ```compile_fail
+/// fn due(w: &ofw_storage::OpenedWallet) -> bool {
+///     w.is_rekey_due(0)
+/// }
+/// ```
 pub struct OpenedWallet {
     pub(crate) root: HardenedRoot,
     pub(crate) states: WalletStates,
@@ -32,7 +46,7 @@ pub struct OpenedWallet {
     pub(crate) keychain_issue: Option<KeychainError>,
 }
 
-/// The store's generations and slots as this session last saw them.
+/// This record holds the store's generations and slots from the session's last view of the store.
 #[derive(Clone, Debug)]
 struct StoreMeta {
     generation: u64,
@@ -145,29 +159,6 @@ impl OpenedWallet {
     /// Returns any non-fatal backup exclusion warning observed while opening the directory.
     pub fn backup_warning(&self) -> Option<BackupWarning> {
         self.root.backup_warning()
-    }
-
-    /// Runs an automatic monthly re-key when due at `now_unix`, returning whether a rotation ran.
-    pub fn run_monthly_rekey(
-        &mut self,
-        keychain: &mut dyn KeychainBackend,
-        now_unix: u64,
-    ) -> Result<bool, StorageError> {
-        self.require_writable()?;
-        if !self.is_rekey_due(now_unix) {
-            return Ok(false);
-        }
-        let (secs, day) = unix_to_clock(now_unix);
-        self.states
-            .set_pending_rekey_clock(Some(RekeyClock::at_rekey(secs, day)));
-        let store = self.store.as_mut().ok_or(StorageError::Locked)?;
-        let res = with_desktop_env(&mut self.root, &mut self.states, keychain, |env| {
-            store.rekey(env, &mut OsEntropy, Rekey::Monthly)
-        });
-        self.states.set_pending_rekey_clock(None);
-        self.sync_after_change(res.as_ref().err());
-        res.map_err(map_change_err)?;
-        Ok(true)
     }
 
     fn reauth_for_change(

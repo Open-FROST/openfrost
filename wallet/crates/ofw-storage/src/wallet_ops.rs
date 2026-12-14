@@ -48,16 +48,10 @@ impl OpenedWallet {
         self.root
     }
 
-    /// Returns the stored monthly re-key timer record, or `None` when locked.
+    /// Returns the stored re-key timer record, which the last explicit re-key wrote, or `None`
+    /// when locked.
     pub fn rekey_clock(&self) -> Option<RekeyClock> {
         (!self.is_locked()).then_some(self.states.data.rekey_clock)
-    }
-
-    /// Reports whether an automatic monthly re-key is due at `now_unix` (fail-safe `true` if locked).
-    pub fn is_rekey_due(&self, now_unix: u64) -> bool {
-        let (secs, day) = unix_to_clock(now_unix);
-        let clock = self.rekey_clock();
-        RekeyClock::is_due(clock.as_ref(), secs, day)
     }
 
     /// Returns the latest canonical wallet snapshot bytes, if any.

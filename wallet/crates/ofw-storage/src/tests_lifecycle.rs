@@ -6,13 +6,13 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ofw_keyslot::{MissingFloor, Password, REKEY_SECONDS};
+use ofw_keyslot::{MissingFloor, Password};
 
 use crate::keychain::{
     floor_account, pwslot_account, KeychainBackend, KeychainDomain, MemoryKeychain, NoKeychain,
 };
 use crate::record::RecordKey;
-use crate::unlock::{staging_account_for_dir, CreateAuth, WalletProbe};
+use crate::unlock::{staging_account_for_dir, CreateAuth, Reauth, WalletProbe};
 use crate::wallet_create::create_wallet;
 use crate::wallet_dir::{open_with_keychain, open_with_password, probe_wallet};
 use crate::StorageError;
@@ -137,9 +137,8 @@ fn desktop_floor_blocks_rollback() {
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
     let old_keyring = fs::read(wdir.join("keyring")).unwrap();
-    assert!(w
-        .run_monthly_rekey(&mut kc, T0 + (REKEY_SECONDS as u64))
-        .unwrap());
+    let fallback = pw("fallback-password-1");
+    (w.add_password_slot(Reauth::Keychain, &fallback, &fallback, &mut kc)).unwrap();
     drop(w);
     fs::write(wdir.join("keyring"), &old_keyring).unwrap();
     let err = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap_err();

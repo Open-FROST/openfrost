@@ -1,8 +1,8 @@
-//! Tests for monthly re-key, slot replacement, PinStore, poisoning, erasure and lock wipes.
+//! Tests for explicit re-keys, slot replacement, PinStore, poisoning, erasure and lock wipes.
 
 #![forbid(unsafe_code)]
 
-use ofw_keyslot::{ChangeError, MissingFloor, REKEY_SECONDS};
+use ofw_keyslot::{ChangeError, MissingFloor, SlotId};
 use ofw_secret::Secret;
 use ofw_tls::{CertPin, PinStore, PinTarget, ServerName};
 
@@ -16,38 +16,56 @@ use crate::unlock::{CreateAuth, Reauth};
 use crate::wallet_create::create_wallet;
 use crate::wallet_dir::{open_with_keychain, open_with_password};
 use crate::wallet_erase::erase_wallet;
+use crate::wallet_session::OpenedWallet;
 use crate::StorageError;
 
 fn target(host: &str, port: u16) -> PinTarget {
     PinTarget::new(ServerName::parse(host).unwrap(), port)
 }
 
-#[test]
-fn monthly_rekey_rotates_state_dir_and_preserves_records() {
-    let dir = TestDir::new("rekey");
-    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
-    let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
-    w.save_snapshot(b"keep-me", T0 + 5).unwrap();
-    assert!(!w.is_rekey_due(T0 + 60));
-    assert!(!w.run_monthly_rekey(&mut kc, T0 + 60).unwrap());
-    assert_eq!(w.state_gen(), Some(1));
-    assert!(w.is_rekey_due(T0 + (REKEY_SECONDS as u64)));
-    assert!(w
-        .run_monthly_rekey(&mut kc, T0 + (REKEY_SECONDS as u64))
-        .unwrap());
-    assert_eq!(w.state_gen(), Some(2));
-    assert_eq!(w.snapshot(), Some(&b"keep-me"[..]));
-    assert!(!wdir.join("state-0000000000000001").exists());
+const OLD_PASSWORD: &str = "old-password-slot-1";
+const NEW_PASSWORD: &str = "new-password-slot-2";
+
+/// Replaces a password wallet's only slot, which re-keys the store.
+fn replace_only_slot(
+    w: &mut OpenedWallet,
+    kc: &mut MemoryKeychain,
+) -> Result<SlotId, StorageError> {
+    let (old, new) = (pw(OLD_PASSWORD), pw(NEW_PASSWORD));
+    let slot = w.slot_ids().unwrap()[0];
+    w.replace_password_slot(Reauth::Password(&old), slot, &new, &new, kc, T0 + 60)
 }
 
-/// Returns the numbered call of a monthly re-key that reads the new state for adoption. That read
-/// follows the keyring's rename.
-fn adoption_read(due: u64) -> usize {
+fn password_wallet(dir: &TestDir, kc: &mut MemoryKeychain) -> OpenedWallet {
+    let old = pw(OLD_PASSWORD);
+    let auth = CreateAuth::Password {
+        typed: &old,
+        retyped: &old,
+    };
+    create_wallet(&dir.wallet(), auth, kc, T0).unwrap()
+}
+
+#[test]
+fn a_slot_replacement_rotates_the_state_dir_and_preserves_records() {
+    let dir = TestDir::new("rekey");
+    let mut kc = MemoryKeychain::new();
+    let mut w = password_wallet(&dir, &mut kc);
+    w.save_snapshot(b"keep-me", T0 + 5).unwrap();
+    assert_eq!(w.state_gen(), Some(1));
+    replace_only_slot(&mut w, &mut kc).unwrap();
+    assert_eq!(w.state_gen(), Some(2));
+    assert_eq!(w.snapshot(), Some(&b"keep-me"[..]));
+    assert!(!dir.wallet().join("state-0000000000000001").exists());
+}
+
+/// Returns the numbered call of a slot replacement that reads the new state for adoption. That
+/// read follows the keyring's rename.
+fn adoption_read() -> usize {
     let dir = TestDir::new("rekey-trace");
     let mut kc = MemoryKeychain::new();
-    let mut w = create_wallet(&dir.wallet(), CreateAuth::Keychain, &mut kc, T0).unwrap();
+    let mut w = password_wallet(&dir, &mut kc);
     plan::arm(None);
-    w.run_monthly_rekey(&mut kc, due).unwrap();
+    replace_only_slot(&mut w, &mut kc).unwrap();
     let calls = plan::disarm();
     let renamed = calls.iter().rposition(|op| *op == "rename").unwrap();
     renamed
@@ -59,13 +77,12 @@ fn adoption_read(due: u64) -> usize {
 
 #[test]
 fn a_rekey_that_cannot_adopt_its_state_leaves_the_session_metadata_unknown() {
-    let due = T0 + REKEY_SECONDS as u64;
-    let at = adoption_read(due);
+    let at = adoption_read();
     let dir = TestDir::new("rekey-adopt-fails");
-    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
-    let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    let mut kc = MemoryKeychain::new();
+    let mut w = password_wallet(&dir, &mut kc);
     plan::arm(Some((at, Mode::FailOnce)));
-    let err = w.run_monthly_rekey(&mut kc, due).unwrap_err();
+    let err = replace_only_slot(&mut w, &mut kc).unwrap_err();
     plan::disarm();
     assert!(matches!(
         err,
@@ -77,7 +94,9 @@ fn a_rekey_that_cannot_adopt_its_state_leaves_the_session_metadata_unknown() {
         (None, None, None)
     );
     drop(w);
-    let reopened = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap();
+    let new = pw(NEW_PASSWORD);
+    let refuse = MissingFloor::Refuse;
+    let reopened = open_with_password(&dir.wallet(), &new, &mut kc, refuse).unwrap();
     assert_eq!(reopened.generation(), Some(2));
 }
 
