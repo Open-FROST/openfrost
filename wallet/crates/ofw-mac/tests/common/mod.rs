@@ -25,3 +25,4 @@ pub mod probe;
 pub mod role_node;
 #[cfg(target_os = "macos")]
 pub mod runner_args;
+pub mod sink;

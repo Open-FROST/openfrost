@@ -5,16 +5,14 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use common::host::ProbeHost;
+use common::sink::Sink;
 use ofw_mac::menu::CMD_COPY;
 use ofw_mac::secure::RecoveryHost;
 use ofw_mac::text_input::{
     drive_ime_begin_key_down, drive_ime_finish_key_down, drive_ime_insert_text,
     drive_ime_menu_bar_command, drive_ime_set_marked_text, drive_ime_unmark_text, Utf16Range,
 };
-use ofw_ui::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, Event, EventCx, Handled, LayoutCx,
-    NodeId, PaintCx, Role, Size, States, Widget,
-};
+use ofw_ui::NodeId;
 use wipe_scan::{frees_unwiped_secret, secret_is_live, secret_string};
 
 mod common;
@@ -35,42 +33,6 @@ type Case = (&'static str, bool, Step, Step);
 struct Fail {
     at: usize,
     after: bool,
-}
-
-const SINK_SIZE: Size = Size::new(160.0, 32.0);
-
-/// `Sink` is an editable field that takes every event and keeps and publishes none of its text,
-/// so the scan checks only the driver.
-struct Sink(NodeId);
-
-impl Widget for Sink {
-    fn id(&self) -> NodeId {
-        self.0
-    }
-    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
-        SINK_SIZE
-    }
-    fn paint(&self, _cx: &mut PaintCx) {}
-    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
-        Handled::Yes
-    }
-    fn focusable(&self) -> bool {
-        true
-    }
-    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
-        let mut node = A11yNode::new(self.0, Role::TextField, "Sink", b.bounds(SINK_SIZE));
-        node.states = States::FOCUSABLE | States::EDITABLE;
-        Some(b.add_leaf(node))
-    }
-    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
-        A11yResult::Unsupported
-    }
-    fn children(&self) -> Vec<&dyn Widget> {
-        Vec::new()
-    }
-    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
-        Vec::new()
-    }
 }
 
 /// `Run` records one driver step under the scanner.

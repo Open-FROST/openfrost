@@ -445,37 +445,38 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   releases nothing.
   It also checks that the repeat and the release of a key that went down in a plain field never
   reach a secure field that gains focus.
-- `tests/batch_wipe.rs`, `tests/step_wipe.rs` and `tests/ime_driver_wipe.rs` install the global
-  allocator in `tests/common/wipe_scan.rs`, which allocates nothing itself and runs two checks.
-  The first tracks the buffers `secret_string` registered, which are live, fully initialized
-  marker strings. When one is freed, on any thread, it compares the buffer with the marker and
-  drops the registration in the same step. A test thread holds at most 8 registrations, and one
-  that needs more fails. `secret_is_live` reports a secret registered during the run that is not
-  freed yet, one a step kept after it ended. The second check runs while `frees_unwiped_secret`
+- `tests/batch_wipe.rs`, `tests/step_wipe.rs`, `tests/ime_driver_wipe.rs` and `tests/paste_wipe.rs`
+  install the global allocator in `tests/common/wipe_scan.rs`, which allocates nothing itself and
+  runs two checks. The first tracks the buffers `secret_string` registered, which are live, fully
+  initialized marker strings. When one is freed, on any thread, it compares the buffer with the
+  marker and drops the registration in the same step. A test thread holds at most 8 registrations,
+  and one that needs more fails. `secret_is_live` reports a secret registered during the run that is
+  not freed yet, one a step kept after it ended. The second check runs while `frees_unwiped_secret`
   runs, one run at a time, so a hit belongs to the run that saw it. Before a block freed on any
   thread goes back to `System`, it searches the block for the marker, which catches a plain copy
   dropped unwiped. The block is still owned at that point, and C's `memmem` reads it as `unsigned
-  char`, so padding or spare capacity that Rust left uninitialized is no undefined behavior.
-  Neither check sees a copy on the stack or in registers, a copy that is never freed or is freed
-  after the run, or a copy wiped only in part. A plain field that already holds a secret frees
-  plain copies of it when it takes more text, so each host case types into a fresh field.
-  `batch_wipe.rs` proves that the scanner sees an unwiped copy of a secret and a secret freed
-  unwiped on another thread, that `EventBatch` wipes typed text on drop, on unwind and when secure
-  filtering rejects the batch, that `run_effect_batch` and `EffectBatch` wipe clipboard text when
-  written, blocked, dropped or left queued by an unwinding host, and that the `App` text input
-  host wipes the clipboard text it discards. It also proves that `run_effects` and
+  char`, so padding or spare capacity that Rust left uninitialized is no undefined behavior. Neither
+  check sees a copy on the stack or in registers, a copy that is never freed or is freed after the
+  run, or a copy wiped only in part. The host cases type into `Sink` in `tests/common/sink.rs`, a
+  field that keeps and publishes no copy of the text, so no copy outlives a scan and turns up in
+  another test's scan. `batch_wipe.rs` proves that the scanner sees an unwiped copy of a secret and
+  a secret freed unwiped on another thread, that `EventBatch` wipes typed text on drop, on unwind
+  and when secure filtering rejects the batch, that `run_effect_batch` and `EffectBatch` wipe
+  clipboard text when written, blocked, dropped or left queued by an unwinding host, and that the
+  `App` text input host wipes the clipboard text it discards. It also proves that `run_effects` and
   `run_effect_batch` wipe clipboard text when a host query unwinds, that menu commands wipe
   pasteboard text they do not paste, and that a text input host or an effect host wipes text it
-  routes or drops.
-  `step_wipe.rs` runs on the main thread with `harness = false` and proves the wipe when a
-  composition cancel unwinds a step and when panic recovery discards a cancel's effects, and that
-  neither keeps the text alive. `ime_driver_wipe.rs` counts the `with_ime` calls of a clean insert,
-  preedit, flush, key-press end, commit and Edit command through `ProbeHost::ime_calls`. It then
-  lets each of those calls unwind in turn, through `ProbeHost::ime_calls_before_panic`, once
+  routes or drops. `step_wipe.rs` runs on the main thread with `harness = false` and proves the wipe
+  when a composition cancel unwinds a step and when panic recovery discards a cancel's effects, and
+  that neither keeps the text alive. `ime_driver_wipe.rs` counts the `with_ime` calls of a clean
+  insert, preedit, flush, key-press end, commit and Edit command through `ProbeHost::ime_calls`. It
+  then lets each of those calls unwind in turn, through `ProbeHost::ime_calls_before_panic`, once
   before and once after the call ran its closure, checks that the call unwound, runs the panic
-  recovery, and proves that the driver wipes the text and that no secret stays live. Its field
-  keeps and publishes no copy of the text. It also proves that buffered key text wipes the buffer
-  it outgrows, and that the scanner fails a test holding more secrets than it tracks.
+  recovery, and proves that the driver wipes the text and that no secret stays live. Its field keeps
+  and publishes no copy of the text. It also proves that buffered key text wipes the buffer it
+  outgrows, and that the scanner fails a test holding more secrets than it tracks. `paste_wipe.rs`
+  proves that a pasteboard read whose paste token changed during the read wipes the text it read and
+  keeps none of it.
 - `tests/mac_hardening.rs` verifies keystroke wiping, pasteboard checks and Carbon failure gating.
   `tests/secure_key_tracker.rs` checks that a secure repeat keeps its press's Command and Control,
   and that a release drops after a focus move, a role change, a field change or an added

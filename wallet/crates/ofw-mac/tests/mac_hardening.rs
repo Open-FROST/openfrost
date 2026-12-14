@@ -1,7 +1,5 @@
 //! Regression tests for Commit 2 security hardening (wiping, pasteboard and Carbon).
 
-use std::cell::Cell;
-
 use common::role_node::snap_for;
 use ofw_mac::secure::{filter_direct_batch, CarbonHost, SecureInputState, CARBON_NO_ERR};
 use ofw_mac::secure_keys::{can_paste_into_snapshot, read_paste_guarded};
@@ -86,7 +84,7 @@ fn paste_guard_blocks_ineligible_targets() {
 }
 
 #[test]
-fn paste_guard_skips_read_when_denied_and_wipes_on_token_change() {
+fn paste_guard_skips_read_when_denied() {
     let mut reads = 0usize;
     let denied = read_paste_guarded(
         || None::<u64>,
@@ -96,15 +94,6 @@ fn paste_guard_skips_read_when_denied_and_wipes_on_token_change() {
         },
     );
     assert!(denied.is_none() && reads == 0);
-    let token = Cell::new(1u64);
-    let shifted = read_paste_guarded(
-        || Some(token.get()),
-        || {
-            token.set(2);
-            Ok(Some("s".into()))
-        },
-    );
-    assert!(shifted.is_none());
 }
 
 struct FlakyCarbon {

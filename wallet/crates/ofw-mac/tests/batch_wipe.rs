@@ -5,6 +5,7 @@
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 use common::probe::{Act, On, Probe};
+use common::sink::Sink;
 use ofw_mac::effects::{run_effect_batch, run_effects, EffectBatch, EffectHost};
 use ofw_mac::menu::{
     menu_action_event, menu_command_event, MacMenuItem, MenuAction, StandardAction, CMD_COPY,
@@ -262,30 +263,29 @@ impl TextInputHost for DropHost {
     fn cancel_composition(&mut self, _owner: NodeId) {}
 }
 
-/// `focused_probe_app` mounts one focused plain probe field.
-fn focused_probe_app() -> (App, NodeId) {
-    let (widget, probe) = Probe::new(Role::TextField, "");
-    let mut app = App::new(Box::new(Column::new().push(widget)), Theme::light());
-    assert!(app.set_focus(Some(probe.id)).0);
-    (app, probe.id)
+/// `focused_sink_app` mounts one focused field that keeps no copy of the text it takes, so none
+/// outlives the scan and turns up in another test's scan.
+fn focused_sink_app() -> (App, NodeId) {
+    let id = NodeId::next();
+    let mut app = App::new(Box::new(Column::new().push(Sink(id))), Theme::light());
+    assert!(app.set_focus(Some(id)).0);
+    (app, id)
 }
 
 #[test]
 fn text_input_hosts_wipe_text_they_route_or_drop() {
-    let (app, id) = focused_probe_app();
+    let (app, id) = focused_sink_app();
     let mut host = DropHost(app);
     let batch = EventBatch::new(Some(id), vec![secret_text()]);
     assert!(!frees_unwiped_secret(|| drive_batch(&mut host, batch)));
     assert!(!frees_unwiped_secret(|| {
         let _ = host.deliver_to(id, secret_text());
     }));
-    // Each case gets a fresh field: a field that already holds a secret frees plain copies of it
-    // when it takes more text, which the scan would count against the host.
-    let (mut app, _) = focused_probe_app();
+    let (mut app, _) = focused_sink_app();
     assert!(!frees_unwiped_secret(|| {
         let _ = TextInputHost::dispatch(&mut app, secret_text());
     }));
-    let (mut app, id) = focused_probe_app();
+    let (mut app, id) = focused_sink_app();
     assert!(!frees_unwiped_secret(|| {
         let _ = TextInputHost::deliver_to(&mut app, id, secret_text());
     }));
