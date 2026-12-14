@@ -214,7 +214,9 @@ fn is_creation_leftover(entry: &fs::DirEntry) -> io::Result<bool> {
 
 /// Reports whether an entry of a state directory is a `state` or `state.tmp` that the sweep can
 /// clean. The sweep unlinks a symlink or a hard link without a wipe. It wipes a single-link file
-/// that this user owns and may read and write.
+/// that this user owns and may read and write. A hard link needs the same access, because its
+/// other link can be the directory's other entry. Once the sweep unlinks that entry, the sweep
+/// wipes the remaining single link.
 fn is_state_file(entry: &fs::DirEntry) -> io::Result<bool> {
     let name = entry.file_name();
     if name != STATE_FILE && name != STATE_TEMP_FILE {
@@ -222,8 +224,7 @@ fn is_state_file(entry: &fs::DirEntry) -> io::Result<bool> {
     }
     let meta = entry.metadata()?;
     let kind = meta.file_type();
-    let wipeable = meta.nlink() > 1 || owner_may(&meta, OWNER_RW);
-    Ok(kind.is_symlink() || (kind.is_file() && wipeable))
+    Ok(kind.is_symlink() || (kind.is_file() && owner_may(&meta, OWNER_RW)))
 }
 
 /// Reports whether this user owns an entry and holds every permission bit of `bits`.

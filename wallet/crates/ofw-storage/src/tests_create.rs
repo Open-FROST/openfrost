@@ -48,11 +48,23 @@ fn create_sweeps_the_leftovers_of_an_interrupted_create() {
     assert!(wdir.join("keyring").exists());
 }
 
-/// Spoils a leftover state directory in one of three ways that the sweep can't clean.
+/// Spoils a leftover state directory in one of five ways that the sweep can't clean. Cases 3
+/// and 4 make `state.tmp` a hard link, to a file outside or to `state`. A sweep can unlink one
+/// link and leave the other link alone with its inode.
 fn spoil_leftover(case: usize, leftover: &Path) {
+    let staged = leftover.join("state.tmp");
+    let target = match case {
+        3 => leftover.parent().unwrap().with_extension("outside"),
+        _ => leftover.join("state"),
+    };
+    if case >= 3 {
+        fs::remove_file(&staged).unwrap();
+        fs::write(&target, b"another file's bytes").unwrap();
+        fs::hard_link(&target, &staged).unwrap();
+    }
     let (path, mode) = match case {
-        0 => (leftover.join("state"), 0o400),
-        1 => (leftover.join("state.tmp"), 0o000),
+        0 | 4 => (leftover.join("state"), 0o400),
+        1 | 3 => (staged, 0o000),
         _ => (leftover.to_path_buf(), 0o500),
     };
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
@@ -62,7 +74,7 @@ fn spoil_leftover(case: usize, leftover: &Path) {
 fn create_refuses_leftovers_that_its_sweep_cannot_clean() {
     let dir = TestDir::new("create-unsweepable");
     let mut kc = MemoryKeychain::new();
-    for case in 0..3 {
+    for case in 0..5 {
         let wdir = dir.0.join(format!("wallet-{case}"));
         let leftover = plant_creation_leftovers(&wdir);
         spoil_leftover(case, &leftover);

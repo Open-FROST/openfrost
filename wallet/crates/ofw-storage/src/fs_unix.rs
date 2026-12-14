@@ -9,7 +9,7 @@ use std::os::fd::{AsRawFd, FromRawFd};
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 
-use crate::fs_open::{ensure_owned_dir, ensure_owned_single_file, metadata_dev_ino};
+use crate::fs_open::{ensure_owned_dir, ensure_owned_single_file};
 
 /// Returns the calling process's effective Unix user ID.
 #[cfg(unix)]
@@ -63,33 +63,53 @@ pub(crate) fn open_dir_at(dir_fd: &File, name: &str) -> io::Result<File> {
     Ok(file)
 }
 
-/// Opens an owned single-link child file under `dir_fd` for zero-wiping, returning `Ok(None)` when
-/// absent, symlinked, hard-linked or non-regular so shared targets are never modified.
+/// Opens an owned single-link child file under `dir_fd` for zero-wiping. Returns `Ok(None)` when
+/// the entry is absent, a symlink, a hard link or not a regular file. The caller then unlinks the
+/// entry and never opens a shared target. The check runs before any open, because an open can
+/// fail on a socket or on a link that this user may not read.
 #[cfg(unix)]
 pub(crate) fn open_file_write_at(dir_fd: &File, name: &str) -> io::Result<Option<(File, u64)>> {
     let cname = c_component(name)?;
-    let rd_flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
-    let rd = match openat_file(dir_fd, &cname, rd_flags) {
-        Ok(file) => file,
-        Err(e) if e.kind() == ErrorKind::NotFound || e.raw_os_error() == Some(libc::ELOOP) => {
-            return Ok(None);
-        }
-        Err(e) => return Err(e),
+    let Some(st) = stat_at(dir_fd, &cname)? else {
+        return Ok(None);
     };
-    let meta = rd.metadata()?;
-    if !meta.file_type().is_file() || meta.nlink() != 1 {
+    if st.st_mode & libc::S_IFMT != libc::S_IFREG || st.st_nlink != 1 {
         return Ok(None);
     }
-    if meta.uid() != current_uid() {
+    if st.st_uid != current_uid() {
         return Err(io::Error::from(ErrorKind::PermissionDenied));
     }
     let wr_flags = libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
     let wr = openat_file(dir_fd, &cname, wr_flags)?;
     let wmeta = wr.metadata()?;
-    if ensure_owned_single_file(&wmeta, false)? != metadata_dev_ino(&meta) {
+    // A wallet file lives on its directory's device, so the pair names the entry that `stat_at`
+    // read. Any other file in its place now differs in one of the two values.
+    let stated = (dir_fd.metadata()?.dev(), st.st_ino);
+    if ensure_owned_single_file(&wmeta, false)? != stated {
         return Err(io::Error::from(ErrorKind::InvalidInput));
     }
     Ok(Some((wr, wmeta.len())))
+}
+
+/// Reads the status of `name` under `dir_fd` without following a symlink. Returns `None` when
+/// the entry is absent.
+#[cfg(unix)]
+fn stat_at(dir_fd: &File, name: &CString) -> io::Result<Option<libc::stat>> {
+    let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
+    let flags = libc::AT_SYMLINK_NOFOLLOW;
+    // SAFETY: `dir_fd` is a valid open directory FD, `name` is a NUL-terminated component, and
+    // `st` points to writable storage for one `stat`.
+    let rc = unsafe { libc::fstatat(dir_fd.as_raw_fd(), name.as_ptr(), st.as_mut_ptr(), flags) };
+    if rc != 0 {
+        let err = io::Error::last_os_error();
+        return if err.kind() == ErrorKind::NotFound {
+            Ok(None)
+        } else {
+            Err(err)
+        };
+    }
+    // SAFETY: `fstatat` returned 0, so the call filled `st`.
+    Ok(Some(unsafe { st.assume_init() }))
 }
 
 /// Unlinks a file or empty directory directly under `dir_fd`, treating `ENOENT` as already gone.

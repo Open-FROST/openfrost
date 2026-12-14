@@ -192,3 +192,31 @@ fn wallet_states_rejects_symlink_state_dir_and_adopt_cleans_leftover_tmp() {
         Err(StorageError::Io("read_state", _))
     ));
 }
+
+/// Places a hard link to a file that nobody may read, and a socket, where erase wipes files.
+/// Returns the linked file outside the wallet.
+fn plant_unwipeable_entries(tmp: &WorkDir, wdir: &Path) -> PathBuf {
+    let outside = tmp.path().join("outside");
+    fs::write(&outside, b"another file's bytes").unwrap();
+    fs::hard_link(&outside, wdir.join("keyring.tmp")).unwrap();
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o000)).unwrap();
+    let socket = tmp.path().join("s");
+    drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+    fs::rename(&socket, wdir.join("erase.tmp")).unwrap();
+    outside
+}
+
+#[test]
+fn erase_unlinks_a_hard_link_or_a_socket_without_opening_the_entry() {
+    let tmp = WorkDir::new("links");
+    let wdir = tmp.path().join("wallet");
+    let mut kc = crate::keychain::MemoryKeychain::new();
+    let created = crate::create_wallet(&wdir, crate::CreateAuth::Keychain, &mut kc, 1);
+    drop(created.unwrap());
+    let outside = plant_unwipeable_entries(&tmp, &wdir);
+
+    crate::erase_wallet(&wdir, &mut kc).expect("erase unlinks both entries");
+    assert_eq!(fs::read_dir(&wdir).unwrap().count(), 0);
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(fs::read(&outside).unwrap(), b"another file's bytes");
+}
