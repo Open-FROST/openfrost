@@ -211,12 +211,14 @@ mod suite {
         let res = connect_tofu(addr, now_unix(), timeouts);
         let elapsed = start.elapsed();
         let err = res.err();
-        let _ = done_tx.send(());
-        if !handle.join().unwrap() {
-            return false;
-        }
+        drop(done_tx);
+        let saw_hello = handle.join().unwrap();
         let err = err.expect("stalled TLS handshake must fail");
         assert!(matches!(err, ElectrumError::TimedOut), "got {err:?}");
+        assert!(elapsed >= timeouts.connect, "early {elapsed:?}");
+        if !saw_hello {
+            return false;
+        }
         assert_timeout_window(elapsed, timeouts.connect, Duration::from_millis(2500));
         true
     }

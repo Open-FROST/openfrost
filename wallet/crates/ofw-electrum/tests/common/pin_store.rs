@@ -82,19 +82,21 @@ pub fn connect_tofu(
     )
 }
 
-fn accept_until_done(listener: &TcpListener, done_rx: &mpsc::Receiver<()>) -> Option<TcpStream> {
+fn accept_until_done(
+    listener: &TcpListener,
+    done_rx: &mpsc::Receiver<()>,
+) -> Option<(TcpStream, bool)> {
     listener.set_nonblocking(true).ok()?;
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
+        let done = !matches!(done_rx.try_recv(), Err(mpsc::TryRecvError::Empty));
         match listener.accept() {
             Ok((tcp, _)) => {
                 tcp.set_nonblocking(false).ok()?;
-                return Some(tcp);
+                return Some((tcp, done));
             }
             Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                if !matches!(done_rx.try_recv(), Err(mpsc::TryRecvError::Empty))
-                    || Instant::now() >= deadline
-                {
+                if done || Instant::now() >= deadline {
                     return None;
                 }
                 thread::sleep(Duration::from_millis(5));
@@ -104,7 +106,7 @@ fn accept_until_done(listener: &TcpListener, done_rx: &mpsc::Receiver<()>) -> Op
     }
 }
 
-/// `spawn_stalled_tls_peer` accepts one socket, reports whether ClientHello arrived and holds it.
+/// `spawn_stalled_tls_peer` accepts one socket, checks for ClientHello and holds the socket.
 pub fn spawn_stalled_tls_peer() -> (SocketAddr, mpsc::Sender<()>, JoinHandle<bool>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -112,13 +114,15 @@ pub fn spawn_stalled_tls_peer() -> (SocketAddr, mpsc::Sender<()>, JoinHandle<boo
     let (done_tx, done_rx) = mpsc::channel::<()>();
     let handle = thread::spawn(move || {
         let _ = ready_tx.send(());
-        let Some(mut tcp) = accept_until_done(&listener, &done_rx) else {
+        let Some((mut tcp, already_done)) = accept_until_done(&listener, &done_rx) else {
             return false;
         };
         let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
         let mut first = [0u8; 1];
         let saw_hello = tcp.read_exact(&mut first).is_ok() && first[0] == 0x16;
-        let _ = done_rx.recv_timeout(Duration::from_secs(15));
+        if !already_done {
+            let _ = done_rx.recv_timeout(Duration::from_secs(15));
+        }
         saw_hello
     });
     let _ = ready_rx.recv();
