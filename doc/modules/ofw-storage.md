@@ -276,8 +276,8 @@ that this crate cannot safely wipe.
   [ofw-storage-protocol.md](ofw-storage-protocol.md) describes. Each sweep runs in one thread.
   The default run sweeps four representative operations in about a minute on three cores. Run
   `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 17 sweeps. Child
-  processes run create under the umasks `0477`, `0277` and `0177`, and expect `RestrictiveUmask`.
-  Another child checks exact modes under the umask `0000`. Keychain tests cover OS
+  processes run create and the slot changes of an open wallet under the umasks `0477`, `0277` and
+  `0177`, and expect `RestrictiveUmask`. Another child checks exact modes under the umask `0000`. Keychain tests cover OS
   entropy, `MemoryKeychain`, `NoKeychain`, `KeychainFloor`, CoreFoundation type guards and
   `Security.framework` dictionary attributes. Filesystem tests cover path validation, `0700`/`0600`
   modes, `flock`, symlinks, hard links, FIFOs, sync faults, allowlisted erasure and Time Machine

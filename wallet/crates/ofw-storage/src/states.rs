@@ -81,9 +81,10 @@ impl WalletStates {
         self.poisoned
     }
 
-    /// Reports whether a umask cleared an owner bit of a new state folder or file.
-    pub(crate) fn umask_refused(&self) -> bool {
-        self.umask_refused
+    /// Reports whether a umask cleared an owner bit of a new state folder or file since the last
+    /// call.
+    pub(crate) fn take_umask_refused(&mut self) -> bool {
+        std::mem::take(&mut self.umask_refused)
     }
 
     /// Returns a state write's failure, and notes a umask that cleared an owner bit.

@@ -18,7 +18,7 @@ use crate::keychain::KeychainBackend;
 use crate::record::unix_to_clock;
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
-use crate::unlock::{map_change_err, staging_account_for_dir, with_desktop_env};
+use crate::unlock::{map_change_result, staging_account_for_dir, with_desktop_env};
 use crate::wallet_erase::erase_entries;
 use crate::wallet_session::OpenedWallet;
 use crate::StorageError;
@@ -89,10 +89,7 @@ impl NewWallet {
         let created = with_desktop_env(&mut self.root, &mut self.states, kc, |env| {
             Store::create(env, &mut OsEntropy, Platform::Desktop, &first)
         });
-        created.map_err(|err| match self.states.umask_refused() {
-            true => StorageError::RestrictiveUmask,
-            false => map_change_err(err),
-        })
+        map_change_result(created, &mut self.root, &mut self.states)
     }
 
     /// Hands the committed store and the lock to a session. A rollback deletes the items of the

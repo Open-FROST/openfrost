@@ -10,7 +10,7 @@ use ofw_keyslot::{IoError, Root, MAX_KEYRING_LEN, STATE_DIR_PREFIX};
 
 use super::{map_io, HardenedRoot};
 use crate::fs_atomic::{erase_state_dir_at, read_capped, rename, sync, write_temp_and_sync};
-use crate::fs_open::{check_regular_single_link, open_file_read_hardened};
+use crate::fs_open::{check_regular_single_link, is_umask_error, open_file_read_hardened};
 use crate::fs_unix::unlink_at;
 use crate::layout::{is_hex_state_dir, KEYRING_FILE, KEYRING_TEMP_FILE};
 
@@ -30,10 +30,11 @@ impl Root for HardenedRoot {
         let temp = self.path.join(KEYRING_TEMP_FILE);
         self.delete_temp()
             .map_err(|e| IoError::new("write_temp", e.kind()))?;
-        write_temp_and_sync(&temp, bytes).map_err(|e| {
+        if let Err(err) = write_temp_and_sync(&temp, bytes) {
             let _ = unlink_at(&self.dir_fd, KEYRING_TEMP_FILE, false);
-            map_io("write_temp", e)
-        })?;
+            self.umask_refused |= is_umask_error(&err);
+            return Err(map_io("write_temp", err));
+        }
         sync(&self.dir_fd).map_err(|e| map_io("write_temp", e))
     }
 

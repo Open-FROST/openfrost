@@ -6,7 +6,7 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::fault::plan;
@@ -18,10 +18,12 @@ use crate::wallet_create::create_wallet;
 use crate::wallet_erase::erase_wallet;
 use crate::StorageError;
 
-/// Marks the child process that runs the body.
+/// Marks the child process that runs the body, and holds the child's umask.
 const CHILD: &str = "OFW_STORAGE_UMASK_CHILD";
+/// Holds the path of a wallet that the parent made for the child.
+const WALLET: &str = "OFW_STORAGE_UMASK_WALLET";
 /// Each of these umasks clears one owner bit of every new entry.
-const NARROWING_UMASKS: [&str; 3] = ["0477", "0277", "0177"];
+pub(crate) const NARROWING_UMASKS: [&str; 3] = ["0477", "0277", "0177"];
 /// Clears no bit, so only the modes that create asks for limit new entries.
 const OPEN_UMASK: &str = "0000";
 
@@ -92,17 +94,40 @@ fn create_refuses_a_umask_that_clears_an_owner_bit() {
 /// Runs `body` in a child copy of the test binary whose umask is `umask`. The child runs only
 /// `test`, which calls this function again and so reaches `body`.
 fn in_umask(umask: &str, test: &str, body: impl FnOnce()) {
-    if std::env::var_os(CHILD).is_some() {
-        return body();
+    match is_child() {
+        true => body(),
+        false => run_child(umask, test, None),
     }
+}
+
+/// Reports whether this process is a child that runs a body.
+pub(crate) fn is_child() -> bool {
+    std::env::var_os(CHILD).is_some()
+}
+
+/// Returns the child's umask.
+pub(crate) fn child_umask() -> u32 {
+    u32::from_str_radix(&std::env::var(CHILD).unwrap(), 8).unwrap()
+}
+
+/// Returns the wallet that the parent made for the child.
+pub(crate) fn wallet_of_parent() -> PathBuf {
+    PathBuf::from(std::env::var_os(WALLET).unwrap())
+}
+
+/// Runs the test `test` in a child copy of the test binary whose umask is `umask`. The child
+/// finds `wallet` through [`wallet_of_parent`].
+pub(crate) fn run_child(umask: &str, test: &str, wallet: Option<&Path>) {
     let script = format!("umask {umask} && exec \"$0\" \"$@\"");
-    let out = Command::new("/bin/sh")
+    let mut child = Command::new("/bin/sh");
+    child
         .args(["-c", &script])
-        .arg(std::env::current_exe().unwrap())
-        .args(["--exact", test, "--include-ignored", "--test-threads=1"])
-        .env(CHILD, "1")
-        .output()
-        .unwrap();
+        .arg(std::env::current_exe().unwrap());
+    child.args(["--exact", test, "--include-ignored", "--test-threads=1"]);
+    if let Some(wallet) = wallet {
+        child.env(WALLET, wallet);
+    }
+    let out = child.env(CHILD, umask).output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "umask {umask}: child failed:\n{text}");
     assert!(

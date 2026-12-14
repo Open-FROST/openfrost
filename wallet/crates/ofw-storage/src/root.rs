@@ -27,6 +27,8 @@ pub struct HardenedRoot {
     dev_ino: (u64, u64),
     session: u64,
     backup_warning: Option<BackupWarning>,
+    /// Notes that a umask cleared an owner bit of a new `keyring.tmp`.
+    umask_refused: bool,
 }
 
 impl std::fmt::Debug for HardenedRoot {
@@ -46,6 +48,7 @@ impl HardenedRoot {
             dev_ino,
             session: 0,
             backup_warning: None,
+            umask_refused: false,
         }
     }
 
@@ -179,6 +182,11 @@ impl HardenedRoot {
             return Err(IoError::new(op, ErrorKind::InvalidInput));
         }
         Ok(())
+    }
+
+    /// Reports whether a umask cleared an owner bit of a new `keyring.tmp` since the last call.
+    pub(crate) fn take_umask_refused(&mut self) -> bool {
+        std::mem::take(&mut self.umask_refused)
     }
 
     /// Returns a cloned `Arc` to the open root directory descriptor for parent-dir `sync_all`.

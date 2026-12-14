@@ -16,7 +16,7 @@ use crate::record::unix_to_clock;
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
 use crate::unlock::{
-    map_change_err, staging_account_for_dir, sweep_orphan_unlock_items, with_desktop_env, Reauth,
+    map_change_result, staging_account_for_dir, sweep_orphan_unlock_items, with_desktop_env, Reauth,
 };
 use crate::unlock_ops::reauth_store;
 use crate::{BackupWarning, KeychainError, StorageError};
@@ -212,7 +212,7 @@ impl OpenedWallet {
         });
         let res = res.and_then(|slot| self.settle_after_change(keychain).map(|()| slot));
         self.sync_after_change(res.as_ref().err());
-        res.map_err(map_change_err)
+        map_change_result(res, &mut self.root, &mut self.states)
     }
 
     fn finish_replace(&mut self, failed: Option<&ChangeError>, kc: &mut dyn KeychainBackend) {
@@ -257,6 +257,6 @@ impl OpenedWallet {
         });
         let res = res.and_then(|slot| self.settle_after_change(keychain).map(|()| slot));
         self.finish_replace(res.as_ref().err(), keychain);
-        res.map_err(map_change_err)
+        map_change_result(res, &mut self.root, &mut self.states)
     }
 }

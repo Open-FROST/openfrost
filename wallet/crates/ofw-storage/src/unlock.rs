@@ -176,6 +176,20 @@ pub(crate) fn map_open_err(err: OpenError) -> StorageError {
     }
 }
 
+/// Maps the result of a change, and clears the umask notes of `root` and `states`. A umask that
+/// cleared an owner bit of the change's new entry returns `RestrictiveUmask`.
+pub(crate) fn map_change_result<T>(
+    result: Result<T, ChangeError>,
+    root: &mut HardenedRoot,
+    states: &mut WalletStates,
+) -> Result<T, StorageError> {
+    let umask = root.take_umask_refused() | states.take_umask_refused();
+    result.map_err(|err| match umask {
+        true => StorageError::RestrictiveUmask,
+        false => map_change_err(err),
+    })
+}
+
 pub(crate) fn map_change_err(err: ChangeError) -> StorageError {
     match err {
         ChangeError::Locked => StorageError::Locked,
