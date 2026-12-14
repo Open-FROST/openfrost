@@ -49,15 +49,20 @@ pub(crate) fn seal_state(
         .encrypt_in_place_detached(Nonce::from_slice(&nonce), &aad, pt.as_mut_bytes())
         .map_err(|_| StorageError::AuthFailed)?;
     drop(cipher);
-
-    let mut out = Vec::with_capacity(ENVELOPE_OVERHEAD + pt.len());
-    out.extend_from_slice(OFWS_MAGIC);
-    out.push(OFWS_VERSION);
-    out.extend_from_slice(&nonce);
-    out.extend_from_slice(pt.as_bytes());
-    out.extend_from_slice(tag.as_slice());
+    let out = envelope(&nonce, pt.as_bytes(), tag.as_slice());
     drop(pt);
     Ok(out)
+}
+
+/// Frames a sealed body as `magic || version || nonce || ciphertext || tag`.
+fn envelope(nonce: &[u8; NONCE_LEN], ct: &[u8], tag: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(ENVELOPE_OVERHEAD + ct.len());
+    out.extend_from_slice(OFWS_MAGIC);
+    out.push(OFWS_VERSION);
+    out.extend_from_slice(nonce);
+    out.extend_from_slice(ct);
+    out.extend_from_slice(tag);
+    out
 }
 
 struct EnvelopeParts<'a> {

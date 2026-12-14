@@ -107,6 +107,22 @@ fn stale_staging_is_cleaned_on_password_create_and_wrong_keychain_open() {
     assert!(kc.get(dom, &staging).unwrap().is_none());
 }
 
+/// Lets reauthentication read the real floor, then reports a newer generation's floor.
+fn floor_rises_after_reauth(
+    reads: Rc<Cell<usize>>,
+) -> impl FnMut(Op, KeychainDomain, &str) -> Fault + 'static {
+    move |op, domain, _| {
+        if op != Op::Get || domain != KeychainDomain::VersionFloor {
+            return Fault::Pass;
+        }
+        reads.set(reads.get() + 1);
+        match reads.get() {
+            REAUTH_FLOOR_READS => Fault::Pass,
+            _ => Fault::Value(99u64.to_le_bytes().to_vec()),
+        }
+    }
+}
+
 #[test]
 fn failed_replace_never_sweeps_newer_generation_keychain_items() {
     let dir = TestDir::new("replace-fail");
@@ -117,17 +133,7 @@ fn failed_replace_never_sweeps_newer_generation_keychain_items() {
     kc.set(KeychainDomain::UnlockSecret, &newer_acct, &[0x77u8; 32])
         .unwrap();
     let floor_reads = Rc::new(Cell::new(0));
-    let reads = Rc::clone(&floor_reads);
-    let mut kc = FaultyKeychain::new(kc, move |op, domain, _| {
-        if op != Op::Get || domain != KeychainDomain::VersionFloor {
-            return Fault::Pass;
-        }
-        reads.set(reads.get() + 1);
-        match reads.get() {
-            REAUTH_FLOOR_READS => Fault::Pass,
-            _ => Fault::Value(99u64.to_le_bytes().to_vec()),
-        }
-    });
+    let mut kc = FaultyKeychain::new(kc, floor_rises_after_reauth(Rc::clone(&floor_reads)));
 
     let next = pw("replacement-pass-1");
     let err = w
