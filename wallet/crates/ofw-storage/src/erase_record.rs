@@ -46,11 +46,14 @@ pub(crate) fn write_erase_record(root: &HardenedRoot) -> Result<(), StorageError
 }
 
 /// Deletes the record, last of every wallet entry, and syncs the directory.
+///
+/// The erase is done once the unlink succeeds. A failed sync after the unlink only lets a power
+/// loss bring the record back, and the next erase then resumes and finishes.
 pub(crate) fn remove_erase_record(root: &HardenedRoot) -> Result<(), StorageError> {
     root.verify_root_identity(OP)
         .map_err(|e| StorageError::Io(OP, e.kind()))?;
     let fd = root.dir_fd();
-    unlink_at(&fd, ERASE_FILE, false)
-        .and_then(|()| sync(&fd))
-        .map_err(|e| StorageError::Io(OP, e.kind()))
+    unlink_at(&fd, ERASE_FILE, false).map_err(|e| StorageError::Io(OP, e.kind()))?;
+    let _ = sync(&fd);
+    Ok(())
 }

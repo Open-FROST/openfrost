@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use ofw_keyslot::MissingFloor;
 
 use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain, MemoryKeychain};
+use crate::tests_erase_recovery::assert_erased;
 use crate::tests_faulty_keychain::{Fault, FaultyKeychain, Op};
 use crate::tests_lifecycle::{pw, TestDir, T0};
 use crate::unlock::{CreateAuth, WalletProbe};
@@ -71,7 +72,7 @@ fn erasing_a_forged_copy_keeps_the_live_wallets_keychain_items() {
     write_private(&forged.join("keyring"), &bytes);
 
     erase_wallet(&forged, &mut kc).expect("erase the forged directory");
-    assert!(!forged.exists());
+    assert_erased(&forged);
     assert!(has_item(&kc, &acct));
     open_with_keychain(&live, &mut kc, MissingFloor::Refuse).expect("live wallet still opens");
 }
@@ -84,7 +85,7 @@ fn an_interrupted_erase_is_reported_and_resumes_from_its_record() {
     write_private(&wdir.join("erase"), b"OFERASE1");
     assert_refuses_all_but_erase(&wdir, &mut kc);
     erase_wallet(&wdir, &mut kc).expect("resume with an intact keyring");
-    assert!(!wdir.exists());
+    assert_erased(&wdir);
     assert!(!has_item(&kc, &acct));
 
     keychain_wallet(&wdir, &mut kc);
@@ -94,7 +95,7 @@ fn an_interrupted_erase_is_reported_and_resumes_from_its_record() {
     write_private(&wdir.join("keyring"), &vec![0; len as usize]);
     assert_refuses_all_but_erase(&wdir, &mut kc);
     erase_wallet(&wdir, &mut kc).expect("resume with a wiped keyring");
-    assert!(!wdir.exists());
+    assert_erased(&wdir);
 }
 
 #[test]
@@ -114,7 +115,7 @@ fn a_failed_erase_keeps_its_record_until_a_retry_finishes() {
     assert_refuses_all_but_erase(&wdir, &mut kc);
     fs::remove_file(&stray).unwrap();
     erase_wallet(&wdir, &mut kc).expect("retry finishes the erase");
-    assert!(!wdir.exists());
+    assert_erased(&wdir);
 }
 
 #[test]
@@ -135,7 +136,7 @@ fn erase_records_itself_before_deleting_keychain_items() {
     assert!(wdir.join("keyring").exists());
     assert_refuses_all_but_erase(&wdir, &mut kc);
     erase_wallet(&wdir, &mut kc).expect("retry deletes the item and the files");
-    assert!(!wdir.exists());
+    assert_erased(&wdir);
     assert!(!has_item(&kc, &acct));
 }
 
@@ -150,7 +151,7 @@ fn an_invalid_erase_record_is_reported_and_never_read_as_an_erase() {
     let opened = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse);
     assert_eq!(opened.err(), Some(invalid));
     erase_wallet(&wdir, &mut kc).expect("a fresh erase replaces the invalid record");
-    assert!(!wdir.exists());
+    assert_erased(&wdir);
 }
 
 #[test]

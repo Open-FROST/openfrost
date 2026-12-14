@@ -3,11 +3,14 @@
 #![forbid(unsafe_code)]
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 
 use ofw_keyslot::{ChangeCause, ChangeError, MissingFloor};
 
 use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain};
 use crate::tests_create::private_file;
+use crate::tests_erase_recovery::assert_erased;
 use crate::tests_faulty_keychain::{on_nth, Fault, FaultyKeychain, Op};
 use crate::tests_lifecycle::{pw, TestDir, T0};
 use crate::unlock::{CreateAuth, WalletProbe};
@@ -52,10 +55,8 @@ fn staging_stays_until_the_promoted_item_reads_back() {
     assert!(items.len() == 1 && items[0].starts_with("pwslot."));
 }
 
-#[test]
-fn an_interrupted_fallback_rollback_leaves_an_erase_that_finishes() {
-    let dir = TestDir::new("create-rollback");
-    let wdir = dir.wallet();
+/// Interrupts a fallback rollback with a stray file and lets erase finish the rollback.
+fn interrupt_and_resume_a_fallback_rollback(wdir: &Path) {
     let stray = wdir.join("state-0000000000000001/.DS_Store");
     let plant = stray.clone();
     let pwslot_delete = |op, _, account: &str| op == Op::Delete && account.starts_with("pwslot.");
@@ -70,11 +71,26 @@ fn an_interrupted_fallback_rollback_leaves_an_erase_that_finishes() {
         retyped: &two,
     };
 
-    assert!(create_wallet(&wdir, auth, &mut kc, T0).is_err());
+    assert!(create_wallet(wdir, auth, &mut kc, T0).is_err());
     let mut kc = kc.inner;
-    assert_eq!(probe_wallet(&wdir, &kc), Ok(WalletProbe::ErasePending));
+    assert_eq!(probe_wallet(wdir, &kc), Ok(WalletProbe::ErasePending));
     fs::remove_file(&stray).unwrap();
-    erase_wallet(&wdir, &mut kc).expect("erase finishes the rollback");
-    assert!(!wdir.exists());
+    erase_wallet(wdir, &mut kc).expect("erase finishes the rollback");
     assert!(accounts(&kc, KeychainDomain::UnlockSecret).is_empty());
+}
+
+#[test]
+fn an_interrupted_fallback_rollback_leaves_an_erase_that_finishes() {
+    let dir = TestDir::new("create-rollback");
+    interrupt_and_resume_a_fallback_rollback(&dir.wallet());
+    assert_erased(&dir.wallet());
+}
+
+#[test]
+fn a_resumed_rollback_keeps_a_directory_that_create_found() {
+    let dir = TestDir::new("create-rollback-found");
+    fs::create_dir(dir.wallet()).unwrap();
+    fs::set_permissions(dir.wallet(), fs::Permissions::from_mode(0o755)).unwrap();
+    interrupt_and_resume_a_fallback_rollback(&dir.wallet());
+    assert_erased(&dir.wallet());
 }

@@ -2,8 +2,10 @@
 
 #![forbid(unsafe_code)]
 
+use std::fs;
 use std::path::Path;
 
+use crate::fault::plan::{self, Mode};
 use crate::keychain::{floor_account, KeychainBackend, KeychainDomain, MemoryKeychain};
 use crate::tests_faulty_keychain::{on_nth, Fault, FaultyKeychain, Op};
 use crate::tests_lifecycle::{TestDir, T0};
@@ -16,6 +18,15 @@ use crate::KeychainError;
 fn keychain_wallet(wdir: &Path, kc: &mut MemoryKeychain) -> String {
     let wallet = create_wallet(wdir, CreateAuth::Keychain, kc, T0).unwrap();
     floor_account(wallet.store_id())
+}
+
+/// Checks that an erase left its directory, and nothing in the directory.
+pub(crate) fn assert_erased(wdir: &Path) {
+    let left: Vec<_> = fs::read_dir(wdir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert!(left.is_empty(), "erase left {left:?}");
 }
 
 fn unlock_items(kc: &MemoryKeychain) -> Vec<String> {
@@ -48,4 +59,36 @@ fn a_failed_floor_check_stops_erase_with_its_record_kept() {
     assert_eq!(probe_wallet(&wdir, &kc), Ok(WalletProbe::ErasePending));
     erase_wallet(&wdir, &mut kc).expect("the retry finishes");
     assert!(unlock_items(&kc).is_empty());
+}
+
+#[test]
+fn erase_finishes_and_keeps_a_file_that_the_user_left_in_the_directory() {
+    let dir = TestDir::new("erase-stray");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    keychain_wallet(&wdir, &mut kc);
+    let stray = wdir.join(".DS_Store");
+    fs::write(&stray, b"finder").unwrap();
+
+    erase_wallet(&wdir, &mut kc).expect("erase");
+    assert!(unlock_items(&kc).is_empty());
+    fs::remove_file(&stray).unwrap();
+    assert_erased(&wdir);
+}
+
+#[test]
+fn erase_is_done_once_its_record_is_unlinked() {
+    let dir = TestDir::new("erase-last-sync");
+    let (first, second, mut kc) = (dir.0.join("one"), dir.0.join("two"), MemoryKeychain::new());
+    keychain_wallet(&first, &mut kc);
+    keychain_wallet(&second, &mut kc);
+    plan::arm(None);
+    erase_wallet(&first, &mut kc).unwrap();
+    let calls = plan::disarm();
+    assert_eq!(calls[calls.len() - 2..], ["unlink", "sync"]);
+
+    plan::arm(Some((calls.len() - 1, Mode::FailOnce)));
+    let erased = erase_wallet(&second, &mut kc);
+    plan::disarm();
+    assert_eq!(erased, Ok(()));
+    assert_erased(&second);
 }

@@ -65,19 +65,23 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   directory fails closed. The steps run in this order.
   1. Write and sync the record `erase` (exactly `OFERASE1`) through `erase.tmp` and a rename.
   2. Delete the directory's `staging.<hash>` item. Delete the store's `pwslot.<store>.*` items only
-     if one of them opened this keyring at or above the floor. The keyring header isn't
-     authenticated, so a copied or forged keyring never costs another wallet its unlock item.
-     Orphaned items go first and the authenticating items last, so a retry can authenticate again.
+     if one of them opened this keyring at or above the floor. A missing floor counts as
+     confirmed. The keyring header isn't authenticated, so a forged keyring never costs another
+     wallet its unlock item. An intact copy of a live keyring opens with the live item, and erase
+     then deletes the live wallet's items too (design question D6). A keychain error or another
+     failure that can pass stops erase with the record kept. Orphaned items go first and the
+     authenticating items last, so a retry can authenticate again.
   3. Zero-wipe (up to 32 MiB per file) and unlink only `state-<16 hex>/{state,state.tmp}`,
      `keyring.tmp`, `keyring` and `erase.tmp` through `*at` calls on the locked descriptor.
      Hard-linked files are unlinked without changes to their targets.
-  4. Delete the record, remove the directory and sync the parent directory.
+  4. Delete the record, last. The directory stays, because erase can't prove that the wallet
+     made the directory. The caller can remove the empty directory.
 
   While the record exists, `probe_wallet` reports `WalletProbe::ErasePending`, and every open and
   create refuses with `StorageError::ErasePending`. A failure at any step leaves the record, and the
   next `erase_wallet` call resumes. A resumed erase accepts a wiped keyring. Unrelated user files
-  make the directory removal fail with `DirectoryNotEmpty`. Other content in `erase` is reported as
-  `Io("erase_record", InvalidData)` and never read as an erase.
+  stay in the directory. Other content in `erase` is reported as `Io("erase_record", InvalidData)`
+  and never read as an erase.
 - **Time Machine exclusion.** On macOS, `create_wallet` and post-keyring-check `open_with_*` set
   `com.apple.metadata:com_apple_backup_excludeItem` on the open directory descriptor via
   `fsetxattr` (decision 22). Create sets the attribute before any secret reaches the disk.

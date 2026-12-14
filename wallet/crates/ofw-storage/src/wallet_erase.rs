@@ -28,8 +28,9 @@ pub(crate) struct OwnedItems {
 /// A fresh erase needs a parseable format 1 desktop `keyring`. It first writes and syncs the
 /// erase-pending record, so that after any later failure the wallet refuses everything but erase.
 /// It then deletes the directory's staging item, and every `pwslot.<store>.*` item of the store
-/// only when one of them opened this keyring. Last it wipes the allowlisted files, deletes the
-/// record and removes the directory. The store's `VersionFloor` item stays.
+/// only when one of them opened this keyring. Then it wipes the allowlisted files and deletes the
+/// record, last. The store's `VersionFloor` item stays. The directory stays too, because erase
+/// can't prove that the wallet made the directory.
 pub fn erase_wallet(dir: &Path, keychain: &mut dyn KeychainBackend) -> Result<(), StorageError> {
     let mut root = HardenedRoot::open_existing(dir.to_path_buf())?;
     let resuming = matches!(erase_pending(&root), Ok(true));
@@ -41,8 +42,7 @@ pub fn erase_wallet(dir: &Path, keychain: &mut dyn KeychainBackend) -> Result<()
         Some(keyring) => authenticated_items(&mut root, &keyring, keychain)?,
         None => None,
     };
-    erase_entries(&mut root, owned.as_ref(), keychain)?;
-    root.remove_locked_dir()
+    erase_entries(&mut root, owned.as_ref(), keychain)
 }
 
 /// Runs erase's steps after the record: it deletes the unlock items, wipes the allowlisted files

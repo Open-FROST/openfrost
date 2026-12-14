@@ -2,8 +2,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::path::Path;
-
 use ofw_keyslot::{MissingFloor, REKEY_SECONDS};
 use ofw_secret::Secret;
 use ofw_tls::{CertPin, PinStore, PinTarget, ServerName};
@@ -131,7 +129,7 @@ fn erase_wallet_wipes_files_and_unlock_secrets_while_preserving_floor() {
     drop(w);
 
     erase_wallet(&wdir, &mut kc).expect("erase succeeds");
-    assert!(!Path::new(&wdir).exists());
+    crate::tests_erase_recovery::assert_erased(&wdir);
     let pw_acct = pwslot_account(store_id, slot_id);
     assert!(kc
         .get(KeychainDomain::UnlockSecret, &pw_acct)
