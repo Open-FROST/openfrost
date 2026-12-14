@@ -4,9 +4,7 @@
 mod paint;
 mod summary;
 
-use std::collections::BTreeMap;
-
-use self::summary::{signer_a11y_name, signer_slot_key};
+use self::summary::{signer_a11y_name, signer_slot_key, unique_slots};
 use crate::access::{
     A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, LiveRegion, LiveRelevant,
     NodeId, Politeness, Role,
@@ -120,9 +118,10 @@ impl StatusBar {
         self
     }
 
-    /// `signers` sets the signer status entries displayed alongside backend status.
+    /// `signers` sets the signer status entries displayed alongside backend status. A slot names
+    /// one signer, so only the first entry of each slot shows.
     pub fn signers(mut self, signers: Vec<SignerStatusDot>) -> StatusBar {
-        self.signers = signers;
+        self.signers = unique_slots(signers);
         self
     }
 
@@ -137,9 +136,10 @@ impl StatusBar {
         self.backend = backend;
     }
 
-    /// `set_signers` replaces the displayed signer status list.
+    /// `set_signers` replaces the displayed signer status list, keeping the first entry of each
+    /// slot.
     pub fn set_signers(&mut self, signers: Vec<SignerStatusDot>) {
-        self.signers = signers;
+        self.signers = unique_slots(signers);
     }
 
     /// `set_nostr_waiting` updates the displayed Nostr waiting request count.
@@ -162,9 +162,8 @@ impl StatusBar {
         );
         bnode.value = Some(val);
         b.add_leaf(bnode);
-        let mut seen_slots: BTreeMap<u16, usize> = BTreeMap::new();
         for (dot, &rect) in self.signers.iter().zip(&self.signer_rects) {
-            let key = signer_slot_key(self.id, dot.slot, &mut seen_slots);
+            let key = signer_slot_key(self.id, dot.slot);
             let sid = b.id_for_key(key);
             let mut snode = A11yNode::new(
                 sid,

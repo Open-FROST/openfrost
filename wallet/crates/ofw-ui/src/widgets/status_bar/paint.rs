@@ -18,13 +18,15 @@ const ITEM_GAP_X: f32 = 14.0;
 const ITEM_GAP_Y: f32 = 4.0;
 const ICON_SIZE: f32 = 12.0;
 const ICON_GAP: f32 = 5.0;
+/// `FIT_SLACK` keeps the name and the state's first word on one line despite kerning and rounding.
+const FIT_SLACK: f32 = 0.5;
 
 impl StatusBar {
     pub(super) fn layout_status(&mut self, cx: &LayoutCx, max_w: f32, max_h: f32) -> Size {
         let inner_w = (max_w - PAD_X * 2.0).max(0.0);
         let line_h = non_neg(cx.line_height(TextStyle::Small));
         let row_h = line_h.max(ICON_SIZE);
-        let mut cursor = self.layout_backend_block(cx, inner_w, line_h, row_h);
+        let mut cursor = self.layout_backend_block(cx, Size::new(inner_w, max_h), line_h, row_h);
         self.signer_rects = self
             .signers
             .iter()
@@ -40,25 +42,31 @@ impl StatusBar {
         self.size
     }
 
+    /// `layout_backend_block` wraps the backend summary across lines. When the bar is too short
+    /// for every line, the name gives way so the state still starts on the first line.
     fn layout_backend_block(
         &mut self,
         cx: &LayoutCx,
-        inner_w: f32,
+        room: Size,
         line_h: f32,
         row_h: f32,
     ) -> WrapCursor {
-        let (backend_text, _) = self.backend_summary();
+        let (name, state) = self.backend_parts();
+        let inner_w = room.w;
         let mut cursor = WrapCursor::new(PAD_X, PAD_Y, inner_w, row_h);
         let text_w = (inner_w - ICON_SIZE - ICON_GAP).max(1.0);
-        self.backend_lines = wrap_backend_text(cx, &backend_text, text_w);
+        self.backend_lines = wrap_backend_text(cx, &format!("{name} {state}"), text_w);
+        if PAD_Y * 2.0 + self.backend_lines.len() as f32 * line_h > room.h {
+            self.backend_lines = state_first_lines(cx, &name, &state, text_w);
+        }
         if self.backend_lines.len() > 1 {
             let bh = (self.backend_lines.len() as f32 * line_h).max(row_h);
             self.backend_rect = Rect::new(PAD_X, PAD_Y, inner_w, bh);
             let next_y = self.backend_rect.bottom() + ITEM_GAP_Y;
             return WrapCursor::new(PAD_X, next_y, inner_w, row_h);
         }
-        self.backend_lines.clear();
-        self.backend_rect = cursor.place(chip_width(cx, &backend_text, inner_w));
+        let line = self.backend_lines.first().map_or("", String::as_str);
+        self.backend_rect = cursor.place(chip_width(cx, line, inner_w));
         cursor
     }
 
@@ -105,9 +113,8 @@ impl StatusBar {
         );
         if self.backend_lines.len() > 1 {
             paint_wrapped_lines(cx, self.backend_rect, &self.backend_lines, text_color);
-        } else {
-            let (text, _) = self.backend_summary();
-            paint_chip_text(cx, self.backend_rect, &text, text_color);
+        } else if let Some(line) = self.backend_lines.first() {
+            paint_chip_text(cx, self.backend_rect, line, text_color);
         }
     }
 
@@ -184,6 +191,24 @@ impl WrapCursor {
 
 fn signer_chip_text(dot: &SignerStatusDot) -> String {
     format!("S{} {}", dot.slot, dot.presence.word())
+}
+
+/// `state_first_lines` wraps the backend summary so that the state's first word shares the first
+/// line with the name. A name too long for that room is ellipsized; the accessible value keeps it
+/// whole.
+fn state_first_lines(cx: &LayoutCx, name: &str, state: &str, text_w: f32) -> Vec<String> {
+    let font = cx.fonts().for_style(TextStyle::Small);
+    let pt = cx.theme().font_size(TextStyle::Small);
+    let first_word = state.split(' ').next().unwrap_or_default();
+    let reserved = layout_line(font, &format!(" {first_word}"), pt).width + FIT_SLACK;
+    let room = (text_w - reserved).max(0.0);
+    let shown = if layout_line(font, name, pt).width <= room {
+        name.to_string()
+    } else {
+        ellipsize(font, name, pt, room)
+    };
+    let text = format!("{shown} {state}");
+    wrap_backend_text(cx, text.trim(), text_w)
 }
 
 fn wrap_backend_text(cx: &LayoutCx, text: &str, max_w: f32) -> Vec<String> {

@@ -621,9 +621,13 @@ chrome widgets.
   triangle and border.
 - **StatusBar.** `widgets/status_bar.rs` implements a polite `Role::StatusBar` live region on light
   surface tokens. It publishes representable counts as `A11yValue::Int` and falls back to
-  `A11yValue::Text` above `i64::MAX`. Signer presence groups use collision-free slot keys, distinct
-  shapes and words, and names capped at 160 scalars. Long backend summaries wrap across lines for
-  every backend state, and accessibility clips match painted bounds.
+  `A11yValue::Text` above `i64::MAX`. A slot names one signer, so only the first entry of each
+  slot shows, and its presence group keys on the slot alone and keeps its node across removal and
+  reorder. Presence groups use distinct shapes and words and names capped at 160 scalars. Backend
+  names fold runs of whitespace, and the bar paints exactly the lines it measured. Long backend
+  summaries wrap across lines for every backend state. When the bar is too short for every line,
+  the name is ellipsized so the state's first word stays on the first line. Accessibility clips
+  match painted bounds.
 - **SignerTile.** `widgets/signer_tile.rs` implements a `Role::Group` signer card with a child
   `Role::CheckBox`. It places the assurance level beside device metadata when space allows and
   wraps it onto its own line when narrow or enlarged. It wraps status or recovery text and adds a
@@ -859,7 +863,7 @@ chrome widgets.
   `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_layer_regressions.rs`,
   `tests/menu_command_paths.rs`, `tests/overlay_reopen.rs`, `tests/amount_whole.rs`,
-  `tests/clipped_controls.rs`,
+  `tests/clipped_controls.rs`, `tests/status_bar_state.rs`,
   `tests/chrome_widgets_regressions.rs`, `tests/chrome_bar_regressions.rs`,
   `tests/tx_diagram_regressions.rs` and `tests/tx_diagram_paging_regressions.rs` cover callbacks,
   modal focus and scrolling, menu stacking, clamping, whole amounts and transaction paging. Unit
