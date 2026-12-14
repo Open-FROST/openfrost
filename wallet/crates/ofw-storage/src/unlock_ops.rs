@@ -179,7 +179,9 @@ fn promote_recovered(
     staged: &Secret,
 ) -> Result<(), StorageError> {
     let promoted = pwslot_account(store_id, slot_id);
-    promote_verified(kc, &promoted, staging_acct, staged).map(drop)
+    promote_verified(kc, &promoted, staging_acct, staged)
+        .map(drop)
+        .map_err(StorageError::from)
 }
 
 fn try_reauth_slot(

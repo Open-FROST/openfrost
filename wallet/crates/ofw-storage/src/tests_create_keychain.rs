@@ -8,6 +8,8 @@ use std::path::Path;
 
 use ofw_keyslot::{ChangeCause, ChangeError, MissingFloor};
 
+use crate::fault::plan::{self, Mode};
+
 use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain};
 use crate::tests_create::private_file;
 use crate::tests_erase_recovery::assert_erased;
@@ -17,7 +19,7 @@ use crate::unlock::{CreateAuth, WalletProbe};
 use crate::wallet_create::create_wallet;
 use crate::wallet_dir::{open_with_keychain, probe_wallet};
 use crate::wallet_erase::erase_wallet;
-use crate::{KeychainError, StorageError};
+use crate::{Incomplete, KeychainError, StorageError};
 
 fn accounts(kc: &MemoryKeychain, domain: KeychainDomain) -> Vec<String> {
     kc.list_accounts(domain).unwrap()
@@ -46,7 +48,8 @@ fn staging_stays_until_the_promoted_item_reads_back() {
     let mut kc = FaultyKeychain::new(MemoryKeychain::new(), on_nth(1, pwslot_set, || Fault::Skip));
 
     let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
-    assert_eq!(err, StorageError::Keychain(KeychainError::NotFound));
+    let unpromoted = Incomplete::KeychainItem(KeychainError::NotFound);
+    assert_eq!(err, StorageError::CreatedIncomplete(unpromoted));
     let mut kc = kc.inner;
     let items = accounts(&kc, KeychainDomain::UnlockSecret);
     assert!(items.len() == 1 && items[0].starts_with("staging."));
@@ -114,4 +117,44 @@ fn a_failed_floor_deletion_keeps_the_rollback_record() {
     assert_eq!(probe_wallet(&wdir, &kc), Ok(WalletProbe::ErasePending));
     erase_wallet(&wdir, &mut kc).expect("erase finishes the rollback");
     assert!(accounts(&kc, KeychainDomain::UnlockSecret).is_empty());
+}
+
+/// Returns the numbered call of a keychain create that reads the first state for adoption. That
+/// read follows the keyring's rename.
+fn create_adoption_read() -> usize {
+    let dir = TestDir::new("create-adopt-trace");
+    plan::arm(None);
+    let created = create_wallet(
+        &dir.wallet(),
+        CreateAuth::Keychain,
+        &mut MemoryKeychain::new(),
+        T0,
+    );
+    let calls = plan::disarm();
+    drop(created.unwrap());
+    let renamed = calls.iter().rposition(|op| *op == "rename").unwrap();
+    renamed
+        + calls[renamed..]
+            .iter()
+            .position(|op| *op == "read")
+            .unwrap()
+}
+
+#[test]
+fn a_create_whose_first_adoption_fails_reports_an_incomplete_commit() {
+    let at = create_adoption_read();
+    let dir = TestDir::new("create-adopt-fails");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    plan::arm(Some((at, Mode::FailOnce)));
+    let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
+    plan::disarm();
+    assert!(
+        matches!(
+            err,
+            StorageError::CreatedIncomplete(Incomplete::Commit(ChangeError::Damaged(_)))
+        ),
+        "{err:?}"
+    );
+    let reopened = open_with_keychain(&wdir, &mut kc, MissingFloor::Accept);
+    reopened.expect("the staging item opens the committed wallet");
 }

@@ -12,7 +12,7 @@ use crate::keychain_enroll::{promote_verified, stage_unlock_secret};
 use crate::new_wallet::{rollback_new_wallet, NewWallet};
 use crate::unlock::{map_change_err, staging_account_for_dir, CreateAuth, Reauth};
 use crate::wallet_session::OpenedWallet;
-use crate::{KeychainError, StorageError};
+use crate::{Incomplete, KeychainError, StorageError};
 
 /// Creates a brand-new desktop wallet at `dir` sealed under an `ofw-keyslot` format 1 keyring.
 pub fn create_wallet(
@@ -57,8 +57,19 @@ fn create_password_only(
         }
         Err(err) => {
             new.abandon(&err, None, kc);
-            Err(map_change_err(err))
+            Err(create_error(err))
         }
+    }
+}
+
+/// Maps a `Store::create` failure. `Damaged` and `Cleanup` follow the commit, so the wallet
+/// exists and create reports the wallet as incomplete.
+fn create_error(err: ChangeError) -> StorageError {
+    match err {
+        ChangeError::Damaged(_) | ChangeError::Cleanup(_) => {
+            StorageError::CreatedIncomplete(Incomplete::Commit(err))
+        }
+        other => map_change_err(other),
     }
 }
 
@@ -95,12 +106,13 @@ fn create_keychain_core(
         Ok(store) => store,
         Err(err) => {
             new.abandon(&err, Some(&staged.account), kc);
-            return Err(map_change_err(err));
+            return Err(create_error(err));
         }
     };
     let kc_slot = store.slot_ids()[0];
     let promoted = pwslot_account(store.store_id(), kc_slot);
-    let issue = promote_verified(kc, &promoted, &staged.account, &staged.secret)?;
+    let issue = promote_verified(kc, &promoted, &staged.account, &staged.secret)
+        .map_err(|err| StorageError::CreatedIncomplete(Incomplete::KeychainItem(err)))?;
     let (mut wallet, origin) = new.into_wallet(store);
     wallet.keychain_issue = issue;
     Ok((wallet, kc_slot, origin))
@@ -117,14 +129,14 @@ fn create_keychain_with_fallback(
     retyped.validate()?;
     require_keychain_backend(keychain)?;
     let (mut wallet, kc_slot, origin) = create_keychain_core(dir, keychain, now_unix)?;
+    let unadded = StorageError::CreatedIncomplete(Incomplete::FallbackPassword);
     match wallet.add_password_slot(Reauth::Keychain, typed, retyped, keychain) {
         Ok(_) => Ok(wallet),
-        Err(err) => {
-            if is_uncommitted_add(&err) {
-                rollback_new_wallet(wallet, kc_slot, origin, keychain);
-            }
-            Err(err)
+        Err(err) if is_uncommitted_add(&err) => {
+            let kept = rollback_new_wallet(wallet, kc_slot, origin, keychain);
+            Err(if kept { unadded } else { err })
         }
+        Err(_) => Err(unadded),
     }
 }
 

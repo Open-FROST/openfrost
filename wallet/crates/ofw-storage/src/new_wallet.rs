@@ -10,7 +10,7 @@ use ofw_keyslot::{
 
 use crate::dir_origin::DirOrigin;
 use crate::entropy::OsEntropy;
-use crate::erase_record::write_erase_record;
+use crate::erase_record::{erase_pending, write_erase_record};
 use crate::keychain::{KeychainBackend, KeychainDomain};
 use crate::record::unix_to_clock;
 use crate::root::HardenedRoot;
@@ -109,6 +109,7 @@ fn may_have_committed(err: &ChangeError) -> bool {
 }
 
 /// Erases a new wallet whose fallback enrollment failed while this session still owned the store.
+/// Returns `true` when the erase record couldn't be written, so the wallet stays whole.
 ///
 /// The erase runs under the erase record, so an interruption leaves an erase that
 /// [`crate::erase_wallet`] finishes. The store never reached the caller, so its floor item goes
@@ -119,7 +120,7 @@ pub(crate) fn rollback_new_wallet(
     kc_slot: SlotId,
     origin: DirOrigin,
     kc: &mut dyn KeychainBackend,
-) {
+) -> bool {
     let store_id = wallet.store_id();
     let mut root = wallet.into_root();
     let owned = OwnedItems {
@@ -127,9 +128,11 @@ pub(crate) fn rollback_new_wallet(
         live_slots: vec![kc_slot],
         with_floor: true,
     };
-    let erased =
-        write_erase_record(&root).and_then(|()| erase_entries(&mut root, Some(&owned), kc));
-    if erased.is_ok() {
+    if write_erase_record(&root).is_err() {
+        return !erase_pending(&root).unwrap_or(true);
+    }
+    if erase_entries(&mut root, Some(&owned), kc).is_ok() {
         let _ = origin.restore(root);
     }
+    false
 }

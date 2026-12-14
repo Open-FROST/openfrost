@@ -16,7 +16,7 @@ use crate::tests_lifecycle::{pw, TestDir, T0};
 use crate::unlock::CreateAuth;
 use crate::wallet_create::create_wallet;
 use crate::wallet_dir::open_with_keychain;
-use crate::{KeychainError, StorageError};
+use crate::{Incomplete, KeychainError, StorageError};
 
 pub(crate) fn private_dir(path: &Path) -> PathBuf {
     fs::create_dir(path).unwrap();
@@ -139,7 +139,8 @@ fn fallback_keeps_the_committed_wallet_when_reauthentication_fails() {
     };
 
     let err = create_wallet(&wdir, auth, &mut kc, T0).unwrap_err();
-    assert_eq!(err, StorageError::Keychain(KeychainError::AuthFailed));
+    let unadded = Incomplete::FallbackPassword;
+    assert_eq!(err, StorageError::CreatedIncomplete(unadded));
     let mut kc = kc.inner;
     open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).expect("keychain wallet stays");
 }

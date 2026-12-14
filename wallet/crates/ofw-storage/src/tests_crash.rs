@@ -135,32 +135,44 @@ fn check_outcome(
     fault: Fault,
     trace: &str,
 ) {
-    if result.is_ok() {
-        if fault.op != "crash" {
-            assert_created(case, s.kind, fault.op, trace);
-        }
-        return;
+    let crashed = fault.op == "crash";
+    match result {
+        Ok(()) if !crashed => assert_created(case, s.kind, fault.op, trace),
+        Err(_) if case.has_record() => {}
+        Err(err) if case.has_keyring() => assert_committed(case, s.kind, err, crashed, trace),
+        Err(err) if !crashed && !may_have_committed(err) => assert_undone(case, fault, trace),
+        _ => {}
     }
-    if case.has_record() {
-        return;
-    }
-    if case.has_keyring() {
-        let items = case.own_accounts(KeychainDomain::UnlockSecret);
-        let unlockable = !s.kind.has_keychain_slot() || !items.is_empty();
-        return assert!(
-            unlockable,
-            "{trace}: a committed wallet lost every unlock item"
-        );
-    }
-    let uncertain = matches!(
-        result,
-        Err(StorageError::KeyslotChange(
-            ChangeError::Uncertain(_) | ChangeError::Damaged(_) | ChangeError::Cleanup(_)
-        ))
+}
+
+/// Checks a failed create that left its keyring. The wallet keeps an unlock item, and a failure
+/// without a crash reports the wallet as created but incomplete.
+fn assert_committed(case: &Case, kind: Create, err: &StorageError, crashed: bool, trace: &str) {
+    let items = case.own_accounts(KeychainDomain::UnlockSecret);
+    let unlockable = !kind.has_keychain_slot() || !items.is_empty();
+    assert!(
+        unlockable,
+        "{trace}: a committed wallet lost every unlock item"
     );
-    if !uncertain && fault.op != "crash" {
-        assert_undone(case, fault, trace);
-    }
+    let reported = matches!(
+        err,
+        StorageError::CreatedIncomplete(_) | StorageError::KeyslotChange(ChangeError::Uncertain(_))
+    );
+    assert!(
+        crashed || reported,
+        "{trace}: a committed create reported {err:?}"
+    );
+}
+
+/// Reports whether a failed create may have left a committed store, which undo must keep.
+fn may_have_committed(err: &StorageError) -> bool {
+    matches!(
+        err,
+        StorageError::CreatedIncomplete(_)
+            | StorageError::KeyslotChange(
+                ChangeError::Uncertain(_) | ChangeError::Damaged(_) | ChangeError::Cleanup(_)
+            )
+    )
 }
 
 fn run_create(s: Scenario, target: Option<(usize, Mode)>) -> Vec<Call> {

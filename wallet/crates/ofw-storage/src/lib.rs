@@ -95,7 +95,7 @@ mod wallet_session;
 #[cfg(feature = "fuzzing")]
 pub use codec::fuzz_decode_plaintext;
 pub use entropy::{draw_nonce, draw_unlock_secret, OsEntropy, StorageDraw, StorageEntropy};
-pub use error::{BackupWarning, FormatError, KeychainError, StorageError};
+pub use error::{BackupWarning, FormatError, Incomplete, KeychainError, StorageError};
 pub use floor::KeychainFloor;
 pub use keychain::{
     floor_account, pwslot_account, KeychainBackend, KeychainDomain, MemoryKeychain, NoKeychain,
