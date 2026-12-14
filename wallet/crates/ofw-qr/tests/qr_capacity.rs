@@ -114,7 +114,7 @@ fn animation_keeps_one_size_when_min_version_fits_longest_part() {
 #[test]
 fn input_longer_than_any_version_fails() {
     // 7,089 numeric digits fill version 40-L, so no longer input fits any QR code. A unit test in
-    // `bits.rs` checks that such input fails before the mode scan.
+    // `bits_tests.rs` checks that such input fails before the mode scan.
     for len in [7_090usize, 16 << 20] {
         let result = QrCode::encode(&vec![b'Z'; len], EcLevel::L, 1);
         assert_eq!(result.unwrap_err(), QrEncodeError::TooLong, "length {len}");
