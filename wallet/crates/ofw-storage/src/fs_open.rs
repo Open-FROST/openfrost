@@ -8,7 +8,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use crate::fs_unix::{current_uid, fchmod_0700};
+use crate::fs_unix::{current_uid, fchmod_mode};
 use crate::layout::{is_hex_state_dir, ERASE_FILE, KEYRING_FILE, KEYRING_TEMP_FILE};
 use crate::StorageError;
 
@@ -193,7 +193,7 @@ pub(crate) fn tighten_dir_mode(dir: &File) -> Result<(), StorageError> {
         .metadata()
         .map_err(|e| StorageError::Io("chmod_dir", e.kind()))?;
     if (meta.mode() & 0o077) != 0 {
-        fchmod_0700(dir).map_err(|e| StorageError::Io("chmod_dir", e.kind()))?;
+        fchmod_mode(dir, 0o700).map_err(|e| StorageError::Io("chmod_dir", e.kind()))?;
         let recheck = dir
             .metadata()
             .map_err(|e| StorageError::Io("chmod_dir", e.kind()))?;

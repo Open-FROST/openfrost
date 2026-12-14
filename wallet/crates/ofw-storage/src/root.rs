@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use ofw_keyslot::{IoError, Root, MAX_KEYRING_LEN, STATE_DIR_PREFIX};
 
-use crate::erase_record::remove_erase_record;
+use crate::dir_origin::DirOrigin;
 use crate::fs_atomic::{
     erase_state_dir_at, erase_wallet_dir_entries, read_capped, write_temp_and_sync,
 };
@@ -66,7 +66,8 @@ impl HardenedRoot {
     }
 
     /// Creates a new `0700` directory or locks an existing empty owned directory, tightening `0700`.
-    pub(crate) fn create_empty(path: PathBuf) -> Result<(Self, bool), StorageError> {
+    /// It returns the directory's prior state, so that a definite create failure can restore it.
+    pub(crate) fn create_empty(path: PathBuf) -> Result<(Self, DirOrigin), StorageError> {
         validate_no_follow_path(&path).map_err(|e| StorageError::Io("create_dir", e.kind()))?;
         let created = match fs::symlink_metadata(&path) {
             Err(e) if e.kind() == ErrorKind::NotFound => {
@@ -82,8 +83,10 @@ impl HardenedRoot {
         lock_dir_exclusive(&dir)?;
         let canon = anchor_canonical_path(&path, dev_ino)?;
         ensure_dir_empty(&canon)?;
+        let origin = DirOrigin::capture(&dir, created)
+            .map_err(|e| StorageError::Io("stat_dir", e.kind()))?;
         tighten_dir_mode(&dir)?;
-        Ok((Self::from_locked(canon, dir, dev_ino), created))
+        Ok((Self::from_locked(canon, dir, dev_ino), origin))
     }
 
     /// Creates or opens an empty `0700` wallet directory, takes `flock` and applies backup xattr.
@@ -133,14 +136,6 @@ impl HardenedRoot {
         self.dev_ino
     }
 
-    /// Removes a newly created empty root directory when creation aborts before writing files.
-    pub(crate) fn remove_empty_created(self) {
-        if self.verify_root_identity("cleanup_dir").is_ok() {
-            let _ = fs::remove_dir(&self.path);
-            let _ = sync_parent_dir(&self.path);
-        }
-    }
-
     /// Erases only allowlisted wallet entries (`keyring`, `keyring.tmp`, `state-*/{state,state.tmp}`).
     pub(crate) fn erase_wallet_entries_only(&mut self) -> Result<(), StorageError> {
         self.verify_root_identity("erase_wallet")
@@ -149,11 +144,8 @@ impl HardenedRoot {
             .map_err(|e| StorageError::Io("erase_wallet", e.kind()))
     }
 
-    /// Erases allowlisted wallet entries, then the erase record, removes the now-empty root dir and
-    /// syncs its parent dir.
-    pub(crate) fn erase_locked_dir(mut self) -> Result<(), StorageError> {
-        self.erase_wallet_entries_only()?;
-        remove_erase_record(&self)?;
+    /// Removes the now-empty root directory and syncs its parent directory.
+    pub(crate) fn remove_locked_dir(self) -> Result<(), StorageError> {
         self.verify_root_identity("erase_wallet")
             .map_err(|e| StorageError::Io("erase_wallet", e.kind()))?;
         fs::remove_dir(&self.path).map_err(|e| StorageError::Io("erase_wallet", e.kind()))?;

@@ -18,11 +18,11 @@ pub(crate) fn current_uid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
-/// Tightens an owned open directory descriptor to mode `0o700`.
+/// Sets the permission bits of an owned open directory descriptor to `mode`.
 #[cfg(unix)]
-pub(crate) fn fchmod_0700(dir: &File) -> io::Result<()> {
+pub(crate) fn fchmod_mode(dir: &File, mode: libc::mode_t) -> io::Result<()> {
     // SAFETY: `dir.as_raw_fd()` is a live open directory descriptor owned by `dir`.
-    let rc = unsafe { libc::fchmod(dir.as_raw_fd(), 0o700) };
+    let rc = unsafe { libc::fchmod(dir.as_raw_fd(), mode) };
     if rc == 0 {
         Ok(())
     } else {
@@ -108,10 +108,14 @@ pub(crate) fn unlink_at(dir_fd: &File, name: &str, remove_dir: bool) -> io::Resu
     }
 }
 
+/// The extended attribute that excludes an item from macOS Time Machine backups.
+#[cfg(target_os = "macos")]
+const TIME_MACHINE_EXCLUSION: &std::ffi::CStr = c"com.apple.metadata:com_apple_backup_excludeItem";
+
 /// Sets macOS's sticky Time Machine backup exclusion extended attribute on an open directory FD.
 #[cfg(target_os = "macos")]
 pub(crate) fn exclude_from_time_machine_fd(dir: &File) -> io::Result<()> {
-    const NAME: &std::ffi::CStr = c"com.apple.metadata:com_apple_backup_excludeItem";
+    const NAME: &std::ffi::CStr = TIME_MACHINE_EXCLUSION;
     const VALUE: &[u8] = b"bplist00_\x10\x11com.apple.backupd\x08\
         \0\0\0\0\0\0\x01\x01\0\0\0\0\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x1c";
     // SAFETY: `dir.as_raw_fd()` is an open directory descriptor, `NAME` is NUL-terminated and
@@ -139,10 +143,53 @@ pub(crate) fn exclude_from_time_machine_fd(_dir: &File) -> io::Result<()> {
     Ok(())
 }
 
+/// Reports whether an open directory FD already carries the Time Machine exclusion attribute.
+#[cfg(target_os = "macos")]
+pub(crate) fn has_time_machine_exclusion_fd(dir: &File) -> bool {
+    // SAFETY: `dir.as_raw_fd()` is an open descriptor and the name is NUL-terminated. A null
+    // buffer of size 0 asks only for the attribute's length, so nothing is written.
+    let len = unsafe {
+        libc::fgetxattr(
+            dir.as_raw_fd(),
+            TIME_MACHINE_EXCLUSION.as_ptr(),
+            std::ptr::null_mut(),
+            0,
+            0,
+            0,
+        )
+    };
+    len >= 0
+}
+
+/// Reports `false` on non-macOS targets where Time Machine does not exist.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn has_time_machine_exclusion_fd(_dir: &File) -> bool {
+    false
+}
+
+/// Removes the Time Machine exclusion attribute from an open directory FD, if present.
+#[cfg(target_os = "macos")]
+pub(crate) fn remove_time_machine_exclusion_fd(dir: &File) -> io::Result<()> {
+    // SAFETY: `dir.as_raw_fd()` is an open descriptor and the name is NUL-terminated.
+    let rc = unsafe { libc::fremovexattr(dir.as_raw_fd(), TIME_MACHINE_EXCLUSION.as_ptr(), 0) };
+    let err = io::Error::last_os_error();
+    match rc {
+        0 => Ok(()),
+        _ if err.raw_os_error() == Some(libc::ENOATTR) => Ok(()),
+        _ => Err(err),
+    }
+}
+
+/// No-op on non-macOS targets where Time Machine does not exist.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn remove_time_machine_exclusion_fd(_dir: &File) -> io::Result<()> {
+    Ok(())
+}
+
 /// Reads the Time Machine exclusion extended attribute from an open directory FD in macOS tests.
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) fn read_time_machine_xattr(dir: &File) -> io::Result<Vec<u8>> {
-    const NAME: &std::ffi::CStr = c"com.apple.metadata:com_apple_backup_excludeItem";
+    const NAME: &std::ffi::CStr = TIME_MACHINE_EXCLUSION;
     let mut buf = vec![0u8; 256];
     // SAFETY: `dir.as_raw_fd()` is an open descriptor, `NAME` is NUL-terminated and `buf` holds
     // `buf.len()` writable bytes.

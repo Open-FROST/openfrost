@@ -17,6 +17,7 @@
 #![warn(missing_docs)]
 
 mod codec;
+mod dir_origin;
 mod entropy;
 mod erase_record;
 mod error;
@@ -25,6 +26,7 @@ mod fs_atomic;
 mod fs_open;
 mod fs_unix;
 mod keychain;
+mod keychain_enroll;
 mod layout;
 #[cfg(target_os = "macos")]
 mod mac_cf;
@@ -32,6 +34,7 @@ mod mac_cf;
 mod mac_keychain;
 #[cfg(all(test, target_os = "macos"))]
 mod mac_tests;
+mod new_wallet;
 mod pins;
 mod record;
 mod root;
@@ -43,6 +46,8 @@ mod tests_canary;
 mod tests_codec;
 #[cfg(all(test, unix))]
 mod tests_create;
+#[cfg(all(test, unix))]
+mod tests_create_keychain;
 #[cfg(all(test, unix))]
 mod tests_erase;
 #[cfg(all(test, unix))]

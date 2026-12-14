@@ -8,7 +8,7 @@ use ofw_keyslot::{
     Keyring, MissingFloor, OpenError, Platform, RekeyClock, Root, SlotId, StartError, StoreId,
 };
 
-use crate::erase_record::{erase_pending, write_erase_record};
+use crate::erase_record::{erase_pending, remove_erase_record, write_erase_record};
 use crate::keychain::{pwslot_account, pwslot_prefix, KeychainBackend, KeychainDomain};
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
@@ -17,9 +17,9 @@ use crate::unlock_ops::try_live_pwslots;
 use crate::StorageError;
 
 /// The store whose unlock items erase may delete, and the slots that its keyring still holds.
-struct OwnedItems {
-    store_id: StoreId,
-    live_slots: Vec<SlotId>,
+pub(crate) struct OwnedItems {
+    pub(crate) store_id: StoreId,
+    pub(crate) live_slots: Vec<SlotId>,
 }
 
 /// Erases the desktop wallet at `dir`, or finishes an erase that an earlier call began.
@@ -36,11 +36,24 @@ pub fn erase_wallet(dir: &Path, keychain: &mut dyn KeychainBackend) -> Result<()
         Some(keyring) => authenticated_items(&mut root, &keyring, keychain)?,
         None => None,
     };
+    erase_entries(&mut root, owned.as_ref(), resuming, keychain)?;
+    root.remove_locked_dir()
+}
+
+/// Runs erase's recorded steps on a locked root. It writes the record unless the erase resumes,
+/// deletes the unlock items, wipes the allowlisted files and deletes the record last.
+pub(crate) fn erase_entries(
+    root: &mut HardenedRoot,
+    owned: Option<&OwnedItems>,
+    resuming: bool,
+    keychain: &mut dyn KeychainBackend,
+) -> Result<(), StorageError> {
     if !resuming {
-        write_erase_record(&root)?;
+        write_erase_record(root)?;
     }
-    delete_unlock_items(root.path(), owned.as_ref(), keychain)?;
-    root.erase_locked_dir()
+    delete_unlock_items(root.path(), owned, keychain)?;
+    root.erase_wallet_entries_only()?;
+    remove_erase_record(root)
 }
 
 /// Reads the keyring, which a fresh erase requires and a resumed erase may find wiped.

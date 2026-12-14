@@ -9,6 +9,7 @@ use ofw_tls::{CertPin, PinTarget};
 
 use crate::pins::WalletPinStore;
 use crate::record::{unix_to_clock, MAX_SNAPSHOT_BYTES, MAX_TLS_PINS};
+use crate::root::HardenedRoot;
 use crate::states::LiveWriteErr;
 use crate::wallet_session::OpenedWallet;
 use crate::{FormatError, StorageError};
@@ -39,6 +40,12 @@ impl OpenedWallet {
     pub fn lock(&mut self) {
         self.store = None;
         self.states.lock();
+    }
+
+    /// Locks the session and hands back its directory lock.
+    pub(crate) fn into_root(mut self) -> HardenedRoot {
+        self.lock();
+        self.root
     }
 
     /// Returns the stored monthly re-key timer record, or `None` when locked.

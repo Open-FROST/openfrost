@@ -1,4 +1,4 @@
-//! Regression tests for interrupted creation, rollback ownership and keychain enrollment.
+//! Regression tests for interrupted creation, rollback ownership and directory restoration.
 
 #![forbid(unsafe_code)]
 
@@ -7,19 +7,23 @@ use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use crate::keychain::MemoryKeychain;
-use crate::tests_lifecycle::{TestDir, T0};
+use ofw_keyslot::{ChangeCause, ChangeError, MissingFloor};
+
+use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain};
+use crate::tests_faulty_keychain::{on_nth, Fault, FaultyKeychain, Op};
+use crate::tests_lifecycle::{pw, TestDir, T0};
 use crate::unlock::CreateAuth;
 use crate::wallet_create::create_wallet;
-use crate::StorageError;
+use crate::wallet_dir::open_with_keychain;
+use crate::{KeychainError, StorageError};
 
-fn private_dir(path: &Path) -> PathBuf {
+pub(crate) fn private_dir(path: &Path) -> PathBuf {
     fs::create_dir(path).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
     path.to_path_buf()
 }
 
-fn private_file(path: &Path, bytes: &[u8]) {
+pub(crate) fn private_file(path: &Path, bytes: &[u8]) {
     fs::write(path, bytes).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
 }
@@ -66,4 +70,85 @@ fn create_refuses_entries_that_no_interrupted_create_makes() {
         assert!(wdir.join(name).exists());
         assert!(wdir.join("state-00000000000000AB/state").exists());
     }
+}
+
+fn unlock_items(kc: &MemoryKeychain) -> Vec<String> {
+    kc.list_accounts(KeychainDomain::UnlockSecret).unwrap()
+}
+
+#[test]
+fn create_keeps_a_keyring_that_appeared_while_it_ran() {
+    let dir = TestDir::new("create-appeared");
+    let wdir = dir.wallet();
+    let planted = wdir.join("keyring");
+    let plant = planted.clone();
+    let floor_get = |op, domain, _: &str| op == Op::Get && domain == KeychainDomain::VersionFloor;
+    let hook = on_nth(2, floor_get, move || {
+        private_file(&plant, b"another process's keyring");
+        Fault::Pass
+    });
+    let mut kc = FaultyKeychain::new(MemoryKeychain::new(), hook);
+
+    let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
+    assert_eq!(err, StorageError::AlreadyExists);
+    assert_eq!(fs::read(&planted).unwrap(), b"another process's keyring");
+    assert!(unlock_items(&kc.inner).is_empty());
+}
+
+#[test]
+fn fallback_keeps_the_committed_wallet_when_reauthentication_fails() {
+    let dir = TestDir::new("create-reauth");
+    let wdir = dir.wallet();
+    let pwslot_get = |op, _, account: &str| op == Op::Get && account.starts_with("pwslot.");
+    let hook = on_nth(2, pwslot_get, || Fault::Fail(KeychainError::AuthFailed));
+    let mut kc = FaultyKeychain::new(MemoryKeychain::new(), hook);
+    let pass = pw("correct-horse-fallback-2");
+    let auth = CreateAuth::KeychainWithPasswordFallback {
+        typed: &pass,
+        retyped: &pass,
+    };
+
+    let err = create_wallet(&wdir, auth, &mut kc, T0).unwrap_err();
+    assert_eq!(err, StorageError::Keychain(KeychainError::AuthFailed));
+    let mut kc = kc.inner;
+    open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).expect("keychain wallet stays");
+}
+
+fn wide_dir(dir: &TestDir) -> PathBuf {
+    let wdir = dir.wallet();
+    fs::create_dir(&wdir).unwrap();
+    fs::set_permissions(&wdir, fs::Permissions::from_mode(0o755)).unwrap();
+    wdir
+}
+
+fn assert_untouched_wide_dir(wdir: &Path) {
+    let mode = fs::symlink_metadata(wdir).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o755);
+    assert_eq!(fs::read_dir(wdir).unwrap().count(), 0);
+    #[cfg(target_os = "macos")]
+    assert!(crate::fs_unix::read_time_machine_xattr(&fs::File::open(wdir).unwrap()).is_err());
+}
+
+#[test]
+fn a_failed_create_gives_an_existing_directory_back_its_mode_and_backups() {
+    let dir = TestDir::new("create-restore");
+    let (wdir, mut kc) = (wide_dir(&dir), MemoryKeychain::new());
+    let (one, two) = (pw("correct-horse-first-3"), pw("correct-horse-second-3"));
+    let mismatch = ChangeError::NotCommitted(ChangeCause::EnrollmentFailed);
+
+    let auth = CreateAuth::Password {
+        typed: &one,
+        retyped: &two,
+    };
+    let err = create_wallet(&wdir, auth, &mut kc, T0).unwrap_err();
+    assert_eq!(err, StorageError::KeyslotChange(mismatch));
+    assert_untouched_wide_dir(&wdir);
+
+    let auth = CreateAuth::KeychainWithPasswordFallback {
+        typed: &one,
+        retyped: &two,
+    };
+    let err = create_wallet(&wdir, auth, &mut kc, T0).unwrap_err();
+    assert_eq!(err, StorageError::KeyslotChange(mismatch));
+    assert_untouched_wide_dir(&wdir);
 }

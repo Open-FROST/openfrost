@@ -7,6 +7,7 @@ use ofw_secret::Secret;
 
 use crate::entropy::UNLOCK_SECRET_LEN;
 use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
+use crate::keychain_enroll::promote_verified;
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
 use crate::unlock::{
@@ -161,9 +162,7 @@ fn promote_recovered(
     staged: &Secret,
 ) -> Result<(), StorageError> {
     let promoted = pwslot_account(store_id, slot_id);
-    kc.set(KeychainDomain::UnlockSecret, &promoted, staged.as_bytes())?;
-    let _ = kc.delete(KeychainDomain::UnlockSecret, staging_acct);
-    Ok(())
+    promote_verified(kc, &promoted, staging_acct, staged)
 }
 
 fn try_reauth_slot(

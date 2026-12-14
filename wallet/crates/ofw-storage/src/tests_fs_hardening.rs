@@ -109,7 +109,7 @@ fn open_existing_does_not_mutate_time_machine_xattr() {
 }
 
 #[test]
-fn erase_locked_dir_leaves_unrelated_files_and_propagates_wipe_errors() {
+fn wallet_erase_leaves_unrelated_files_and_propagates_wipe_errors() {
     let tmp = WorkDir::new("allowlist");
     let dir = tmp.path().join("wallet");
     let mut root = HardenedRoot::create_or_open(dir.clone()).unwrap();
@@ -118,7 +118,8 @@ fn erase_locked_dir_leaves_unrelated_files_and_propagates_wipe_errors() {
     let user_file = dir.join("user-note.txt");
     fs::write(&user_file, b"do-not-delete").unwrap();
 
-    let err = root.erase_locked_dir().unwrap_err();
+    root.erase_wallet_entries_only().unwrap();
+    let err = root.remove_locked_dir().unwrap_err();
     assert_eq!(
         err,
         StorageError::Io("erase_wallet", ErrorKind::DirectoryNotEmpty)
