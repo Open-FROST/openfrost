@@ -1,5 +1,5 @@
-//! Tests for the folder registry: erase keeps the items that another copy needs, proves ownership
-//! through the registry, and deletes a moved folder's staging item.
+//! These tests check the folder registry. Erase keeps the items that another copy needs, proves
+//! ownership through the registry, and deletes a moved folder's staging item.
 
 #![forbid(unsafe_code)]
 

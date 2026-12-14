@@ -1,4 +1,4 @@
-//! Erase's proofs that this folder's keyring owns the unlock items that erase deletes.
+//! These proofs show that this folder's keyring owns the unlock items that erase deletes.
 //!
 //! Erase accepts three proofs, in this order. A live `pwslot` item opens the keyring, the
 //! registry lists this folder for the keyring's store, or a staging item opens the keyring. Each

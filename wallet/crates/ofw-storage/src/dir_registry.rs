@@ -1,4 +1,4 @@
-//! The keychain registry of the folders that hold a copy of each store.
+//! The keychain registry lists the folders that hold a copy of each store.
 //!
 //! Each registration is one item, `dirs.<store>.<folder hash>`, so registering and unregistering
 //! a folder are single keychain calls that never race on a shared value. Erase deletes a store's

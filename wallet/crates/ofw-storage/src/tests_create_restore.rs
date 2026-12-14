@@ -1,4 +1,4 @@
-//! Regression tests for the restore of a found folder after a definite create failure.
+//! These regression tests cover the restore of a found folder after a definite create failure.
 
 #![forbid(unsafe_code)]
 

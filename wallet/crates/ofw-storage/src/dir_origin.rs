@@ -44,8 +44,8 @@ impl DirOrigin {
 
     /// Removes a directory that creation made, or undoes creation's changes to a found directory.
     /// Either step refuses a directory that still holds an entry. Leftovers keep the directory
-    /// private and out of backups until the next create sweeps them. Restore puts the mode back
-    /// even when the exclusion removal fails, and returns the first failure.
+    /// private and out of backups until the next create sweeps the leftovers. Restore puts the
+    /// mode back even when the exclusion removal fails, and returns the first failure.
     pub(crate) fn restore(self, root: HardenedRoot) -> Result<(), StorageError> {
         if self.created {
             return root.remove_locked_dir();

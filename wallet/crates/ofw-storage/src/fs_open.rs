@@ -202,10 +202,10 @@ pub(crate) fn ensure_dir_empty(canon: &Path) -> Result<(), StorageError> {
     Ok(())
 }
 
-/// The owner's read and write bits, which the sweep needs on a file that it wipes.
+/// The sweep needs the owner's read and write bits on each file that the sweep wipes.
 const OWNER_RW: u32 = 0o600;
 
-/// The owner's read, write and search bits, which the sweep needs on a state directory.
+/// The sweep needs the owner's read, write and search bits on a state directory.
 const OWNER_RWX: u32 = 0o700;
 
 /// Reports whether every entry of `dir` passes `allowed`.
