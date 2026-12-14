@@ -1,53 +1,16 @@
-//! This module formats watch-only descriptors, builds Core import entries, and derives scripts.
+//! This module formats watch-only descriptors and derives their locking scripts.
 
 use bitcoin::bip32::ChildNumber;
 use bitcoin::key::CompressedPublicKey;
 use bitcoin::secp256k1::{Secp256k1, VerifyOnly};
 use bitcoin::ScriptBuf;
 use ofw_codec::hex;
-use ofw_core_rpc::{ImportDescriptor, ImportTimestamp};
 
-use crate::checksum::attach_descriptor_checksum;
 use crate::derive::MAX_DERIVED_PER_KEYCHAIN;
 use crate::descriptor::{BranchKey, KeySpec, ScriptKind, StaticKey, WalletDescriptor};
 use crate::{KeychainKind, WalletError};
 
 impl WalletDescriptor {
-    /// Builds Bitcoin Core import entries covering `start..=end` with fresh BIP-380 checksums.
-    pub(crate) fn to_core_descriptors_range(&self, start: u32, end: u32) -> Vec<ImportDescriptor> {
-        if !self.is_ranged() {
-            return vec![ImportDescriptor {
-                desc: self.to_canonical_string(),
-                active: false,
-                internal: None,
-                range: None,
-                next_index: None,
-                timestamp: ImportTimestamp::Now,
-                label: None,
-            }];
-        }
-        let mut out = vec![self.core_entry(KeychainKind::External, start, end)];
-        if self.has_internal() {
-            out.push(self.core_entry(KeychainKind::Internal, start, end));
-        }
-        out
-    }
-
-    /// Formats one Bitcoin Core `ImportDescriptor` entry for a single keychain.
-    fn core_entry(&self, keychain: KeychainKind, start: u32, end: u32) -> ImportDescriptor {
-        let desc = attach_descriptor_checksum(&self.format_body(Some(keychain)))
-            .expect("core descriptor uses BIP-380 charset");
-        ImportDescriptor {
-            desc,
-            active: true,
-            internal: Some(keychain == KeychainKind::Internal),
-            range: Some((start, end)),
-            next_index: None,
-            timestamp: ImportTimestamp::Now,
-            label: None,
-        }
-    }
-
     /// Formats the checksum-free descriptor body, optionally pinned to one keychain branch.
     pub(super) fn format_body(&self, single: Option<KeychainKind>) -> String {
         let func = match self.script_kind() {

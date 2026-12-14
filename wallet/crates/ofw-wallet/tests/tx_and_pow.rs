@@ -1,20 +1,16 @@
 #![forbid(unsafe_code)]
 
-use std::str::FromStr;
-
 use bitcoin::absolute::LockTime;
 use bitcoin::block::{Header, Version as BlockVersion};
 use bitcoin::consensus::serialize;
 use bitcoin::hashes::Hash;
 use bitcoin::transaction::Version;
 use bitcoin::{
-    Amount, BlockHash, CompactTarget, OutPoint, ScriptBuf, Sequence, Transaction, TxIn,
-    TxMerkleNode, TxOut, Txid, Witness,
+    Amount, CompactTarget, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxMerkleNode, TxOut,
+    Txid, Witness,
 };
 use ofw_wallet::{
-    bitcoin_block_hash_to_core, bitcoin_txid_to_core, core_block_hash_to_bitcoin,
-    core_txid_to_bitcoin, verify_raw_tx, Checkpoint, HeaderChain, WalletError, WalletNetwork,
-    MAX_MONEY, MAX_RAW_TX_BYTES,
+    verify_raw_tx, Checkpoint, HeaderChain, WalletError, WalletNetwork, MAX_MONEY, MAX_RAW_TX_BYTES,
 };
 
 fn build_tx(script_len: usize, witness: Witness, out_sats: u64) -> Transaction {
@@ -104,25 +100,6 @@ fn verify_raw_tx_refuses_duplicate_inputs_and_max_money_overflow() {
     assert_eq!(
         verify_raw_tx(&serialize(&over_max), None),
         Err(WalletError::AmountOutOfRange)
-    );
-}
-
-#[test]
-fn hash_wire_conversions_preserve_exact_rpc_hex_order() {
-    let txid =
-        Txid::from_str("4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b").unwrap();
-    let core_txid = bitcoin_txid_to_core(txid);
-    assert_eq!(
-        (core_txid.to_hex(), core_txid_to_bitcoin(core_txid)),
-        (txid.to_string(), txid)
-    );
-    let bh =
-        BlockHash::from_str("000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f")
-            .unwrap();
-    let core_bh = bitcoin_block_hash_to_core(bh);
-    assert_eq!(
-        (core_bh.to_hex(), core_block_hash_to_bitcoin(core_bh)),
-        (bh.to_string(), bh)
     );
 }
 

@@ -12,13 +12,14 @@ so results stay byte-for-byte deterministic.
 ## Modules
 
 - **`error.rs`, `network.rs`, `units.rs`.** `WalletError` carries sanitized variants with no keys,
-  descriptors, addresses, or labels. `WalletNetwork` converts losslessly across `bitcoin::Network`
-  and `ofw_core_rpc::ChainNetwork`. It also maps to `bitcoin::NetworkKind` for BIP-32 key-version
+  descriptors, addresses, or labels. `WalletNetwork` converts losslessly to and from
+  `bitcoin::Network`. It also maps to `bitcoin::NetworkKind` for BIP-32 key-version
   classification. `units` parses exact BTC amounts without floats and computes `u128` ceiling fees.
 - **`checksum.rs` and `descriptor/`.** The crate checks and computes BIP-380 eight-character
   checksums. `WalletDescriptor` parses watch-only `tr(...)` and `wpkh(...)` descriptors, including
   BIP-86 multipath, Frostsnap multipath, paired descriptors, and static public keys. It rejects
-  uppercase `H` hardened markers and splits multipath descriptors for Core `importdescriptors`.
+  uppercase `H` hardened markers. `to_keychain_string` splits a multipath descriptor into the
+  checksummed single-path descriptor of each keychain.
 - **`derive/`.** `DerivationState` uses `Secp256k1<VerifyOnly>` to cache derived scripts up to the
   configured gap limit (`1..=1_000`). A hard ceiling of `65_536` addresses per keychain blocks
   unbounded growth. Static descriptors allow only one reveal without reuse, and `check_address`
@@ -53,6 +54,17 @@ The wallet state and sync layers will own these parts, so this module leaves the
 - The raw header slot at the checkpoint, which only SPV proofs at the checkpoint height use.
 - Snapshot export and restore of stored headers.
 - Fork staging for streamed header downloads. `apply_headers` keeps the fork-work check itself.
+
+## Network client boundary
+
+The crate uses only its own types and the `bitcoin` types. The sync branch converts to and from
+the Core RPC and Electrum client types at its own boundary. This work moves there:
+
+- Bitcoin Core `importdescriptors` entries. The sync branch builds them from
+  `WalletDescriptor::to_keychain_string`, together with the range, `active`, and `internal` flags.
+- The mapping between `WalletNetwork` and `ofw_core_rpc::ChainNetwork`.
+- Txid and block hash conversions to and from the Core RPC and Electrum hash types. The
+  byte-array constructors of both sides keep the internal byte order.
 
 ## Security
 
@@ -90,11 +102,9 @@ their own buffers after refusal.
 
 This crate adds `bitcoin` `0.32.8` with default features off and `features = ["std"]`, together
 with its 14 transitive crates from the frostsnap closure. It also depends on the workspace crates
-`ofw-codec`, `ofw-core-rpc`, and `ofw-secret`, plus `sha2`. `ofw-core-rpc` supplies the network,
-import-descriptor, and hash types that the conversions use. The crate doesn't depend on the
-Electrum client. Sync code converts Electrum txids at its own boundary through the byte-array
-constructors of both txid types. No RNG crate, `serde`, `rusqlite`, `miniscript`, or `bdk` enters
-`wallet/Cargo.lock`.
+`ofw-codec` and `ofw-secret`, plus `sha2`. It depends on no network client, so neither
+`ofw-core-rpc` nor `ofw-electrum` is in its dependency tree. No RNG crate, `serde`, `rusqlite`,
+`miniscript`, or `bdk` enters `wallet/Cargo.lock`.
 
 ## Fuzzing
 

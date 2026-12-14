@@ -4,7 +4,6 @@ use std::fmt;
 use std::str::FromStr;
 
 use bitcoin::{Network, NetworkKind};
-use ofw_core_rpc::ChainNetwork;
 
 use crate::WalletError;
 
@@ -51,28 +50,6 @@ impl WalletNetwork {
         match self {
             Self::Main => NetworkKind::Main,
             Self::Testnet3 | Self::Testnet4 | Self::Signet | Self::Regtest => NetworkKind::Test,
-        }
-    }
-
-    /// `to_core_network` maps this network to `ofw_core_rpc::ChainNetwork`.
-    pub const fn to_core_network(self) -> ChainNetwork {
-        match self {
-            Self::Main => ChainNetwork::Main,
-            Self::Testnet3 => ChainNetwork::Testnet3,
-            Self::Testnet4 => ChainNetwork::Testnet4,
-            Self::Signet => ChainNetwork::Signet,
-            Self::Regtest => ChainNetwork::Regtest,
-        }
-    }
-
-    /// `from_core_network` maps `ofw_core_rpc::ChainNetwork` to [`WalletNetwork`].
-    pub const fn from_core_network(network: ChainNetwork) -> Self {
-        match network {
-            ChainNetwork::Main => Self::Main,
-            ChainNetwork::Testnet3 => Self::Testnet3,
-            ChainNetwork::Testnet4 => Self::Testnet4,
-            ChainNetwork::Signet => Self::Signet,
-            ChainNetwork::Regtest => Self::Regtest,
         }
     }
 
@@ -147,17 +124,5 @@ impl From<Network> for WalletNetwork {
 impl From<WalletNetwork> for NetworkKind {
     fn from(network: WalletNetwork) -> Self {
         network.to_network_kind()
-    }
-}
-
-impl From<WalletNetwork> for ChainNetwork {
-    fn from(network: WalletNetwork) -> Self {
-        network.to_core_network()
-    }
-}
-
-impl From<ChainNetwork> for WalletNetwork {
-    fn from(network: ChainNetwork) -> Self {
-        Self::from_core_network(network)
     }
 }

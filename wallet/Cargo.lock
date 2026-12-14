@@ -528,7 +528,6 @@ version = "0.1.0"
 dependencies = [
  "bitcoin",
  "ofw-codec",
- "ofw-core-rpc",
  "ofw-secret",
  "sha2",
 ]

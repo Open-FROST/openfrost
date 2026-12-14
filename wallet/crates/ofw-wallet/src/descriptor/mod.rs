@@ -9,7 +9,6 @@ use std::fmt;
 use bitcoin::bip32::{ChildNumber, Xpub};
 use bitcoin::key::{CompressedPublicKey, XOnlyPublicKey};
 use bitcoin::secp256k1::{Secp256k1, VerifyOnly};
-use ofw_core_rpc::ImportDescriptor;
 
 use crate::checksum::attach_descriptor_checksum;
 use crate::{WalletError, WalletNetwork};
@@ -175,9 +174,17 @@ impl WalletDescriptor {
             .expect("canonical descriptor uses BIP-380 charset")
     }
 
-    /// `to_core_descriptors` splits this descriptor into Bitcoin Core `importdescriptors` entries.
-    pub fn to_core_descriptors(&self, range_end: u32) -> Vec<ImportDescriptor> {
-        self.to_core_descriptors_range(0, range_end)
+    /// `to_keychain_string` formats the single-path descriptor of `keychain` with a valid BIP-380
+    /// checksum.
+    ///
+    /// A multipath `<a;b>` descriptor splits into its external and internal descriptors. A
+    /// descriptor without an internal branch returns `None` for [`KeychainKind::Internal`].
+    pub fn to_keychain_string(&self, keychain: KeychainKind) -> Option<String> {
+        if keychain == KeychainKind::Internal && !self.has_internal() {
+            return None;
+        }
+        let body = self.format_body(Some(keychain));
+        Some(attach_descriptor_checksum(&body).expect("keychain descriptor uses BIP-380 charset"))
     }
 
     /// Derives the branch-level key source for `keychain`.

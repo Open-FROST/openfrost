@@ -1,6 +1,5 @@
 #![forbid(unsafe_code)]
 
-use ofw_core_rpc::ChainNetwork;
 use ofw_wallet::{
     format_btc, format_sats, parse_amount, parse_btc_to_sats, parse_sats, AmountUnit, FeeRate,
     WalletError, WalletNetwork, COINBASE_MATURITY, MAX_MONEY, SATS_PER_BTC,
@@ -9,7 +8,6 @@ use ofw_wallet::{
 fn assert_network_case(
     net: WalletNetwork,
     btc: bitcoin::Network,
-    core: ChainNetwork,
     name: &str,
     hrp: &str,
     is_main: bool,
@@ -18,10 +16,6 @@ fn assert_network_case(
     assert_eq!(WalletNetwork::from_bitcoin_network(btc), net);
     assert_eq!(bitcoin::Network::from(net), btc);
     assert_eq!(WalletNetwork::from(btc), net);
-    assert_eq!(net.to_core_network(), core);
-    assert_eq!(WalletNetwork::from_core_network(core), net);
-    assert_eq!(ChainNetwork::from(net), core);
-    assert_eq!(WalletNetwork::from(core), net);
     assert_eq!((net.as_str(), net.to_string().as_str()), (name, name));
     assert_eq!(WalletNetwork::parse_name(name).unwrap(), net);
     assert_eq!((net.bech32_hrp(), net.is_mainnet()), (hrp, is_main));
@@ -31,27 +25,12 @@ fn assert_network_case(
 #[test]
 fn network_bijections_preserve_every_variant() {
     use bitcoin::Network as B;
-    use ChainNetwork as C;
     use WalletNetwork as W;
-    assert_network_case(W::Main, B::Bitcoin, C::Main, "main", "bc", true);
-    assert_network_case(
-        W::Testnet3,
-        B::Testnet,
-        C::Testnet3,
-        "testnet3",
-        "tb",
-        false,
-    );
-    assert_network_case(
-        W::Testnet4,
-        B::Testnet4,
-        C::Testnet4,
-        "testnet4",
-        "tb",
-        false,
-    );
-    assert_network_case(W::Signet, B::Signet, C::Signet, "signet", "tb", false);
-    assert_network_case(W::Regtest, B::Regtest, C::Regtest, "regtest", "bcrt", false);
+    assert_network_case(W::Main, B::Bitcoin, "main", "bc", true);
+    assert_network_case(W::Testnet3, B::Testnet, "testnet3", "tb", false);
+    assert_network_case(W::Testnet4, B::Testnet4, "testnet4", "tb", false);
+    assert_network_case(W::Signet, B::Signet, "signet", "tb", false);
+    assert_network_case(W::Regtest, B::Regtest, "regtest", "bcrt", false);
     assert_eq!(W::parse_name("bitcoin").unwrap(), W::Main);
     assert_eq!(W::parse_name("test").unwrap(), W::Testnet3);
     assert_eq!(W::parse_name("testnet").unwrap(), W::Testnet3);

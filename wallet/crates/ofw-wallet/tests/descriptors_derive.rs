@@ -98,7 +98,7 @@ fn bip86_official_vectors_derive_exact_receive_and_change_addresses() {
 }
 
 #[test]
-fn frostsnap_multipath_pair_import_and_core_split_export_round_trip() {
+fn frostsnap_multipath_pair_import_and_keychain_split_round_trip() {
     let ext_str =
         attach_descriptor_checksum(&format!("tr([deadbeef/0/0]{BIP86_ACCOUNT_XPUB}/0/*)")).unwrap();
     let int_str =
@@ -112,20 +112,21 @@ fn frostsnap_multipath_pair_import_and_core_split_export_round_trip() {
         WalletDescriptor::parse(&multi_str, WalletNetwork::Main).unwrap(),
         paired
     );
-    let core = paired.to_core_descriptors(100);
-    assert_eq!(core.len(), 2);
+    let ext = paired.to_keychain_string(KeychainKind::External).unwrap();
+    let int = paired.to_keychain_string(KeychainKind::Internal).unwrap();
     assert_eq!(
-        (core[0].desc.as_str(), core[0].internal, core[0].range),
-        (ext_str.as_str(), Some(false), Some((0, 100)))
-    );
-    assert_eq!(
-        (core[1].desc.as_str(), core[1].internal, core[1].range),
-        (int_str.as_str(), Some(true), Some((0, 100)))
+        (ext.as_str(), int.as_str()),
+        (ext_str.as_str(), int_str.as_str())
     );
     assert!(
-        strip_and_verify_checksum(&core[0].desc).unwrap().1
-            && strip_and_verify_checksum(&core[1].desc).unwrap().1
+        strip_and_verify_checksum(&ext).unwrap().1 && strip_and_verify_checksum(&int).unwrap().1
     );
+    let single = WalletDescriptor::parse(&ext_str, WalletNetwork::Main).unwrap();
+    assert_eq!(
+        single.to_keychain_string(KeychainKind::External),
+        Some(ext_str)
+    );
+    assert_eq!(single.to_keychain_string(KeychainKind::Internal), None);
 }
 
 #[test]

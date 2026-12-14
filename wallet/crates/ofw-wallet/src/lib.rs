@@ -40,10 +40,7 @@ pub use header_chain::{
     PRIOR_TIMES_LEN,
 };
 pub use network::WalletNetwork;
-pub use tx_verify::{
-    bitcoin_block_hash_to_core, bitcoin_txid_to_core, core_block_hash_to_bitcoin,
-    core_txid_to_bitcoin, verify_raw_tx, VerifiedTx, MAX_RAW_TX_BYTES,
-};
+pub use tx_verify::{verify_raw_tx, VerifiedTx, MAX_RAW_TX_BYTES};
 pub use units::{
     format_btc, format_sats, parse_amount, parse_btc_to_sats, parse_sats, AmountUnit, FeeRate,
     COINBASE_MATURITY, MAX_MONEY, MAX_SANE_FEERATE_SAT_PER_KVB, SATS_PER_BTC,

@@ -1,11 +1,10 @@
-//! This module verifies raw Bitcoin transactions and converts wire hashes across crates.
+//! This module verifies raw Bitcoin transactions.
 
 use std::collections::BTreeSet;
 use std::fmt;
 
 use bitcoin::consensus::deserialize;
-use bitcoin::hashes::Hash;
-use bitcoin::{BlockHash, OutPoint, Transaction, Txid, Weight};
+use bitcoin::{OutPoint, Transaction, Txid, Weight};
 
 use crate::{WalletError, MAX_MONEY};
 
@@ -146,24 +145,4 @@ fn check_outputs_sum(tx: &Transaction) -> Result<(), WalletError> {
         }
     }
     Ok(())
-}
-
-/// `core_txid_to_bitcoin` converts an `ofw_core_rpc::Txid` into `bitcoin::Txid`.
-pub fn core_txid_to_bitcoin(txid: ofw_core_rpc::Txid) -> Txid {
-    Txid::from_byte_array(*txid.as_internal_bytes())
-}
-
-/// `bitcoin_txid_to_core` converts a `bitcoin::Txid` into `ofw_core_rpc::Txid`.
-pub fn bitcoin_txid_to_core(txid: Txid) -> ofw_core_rpc::Txid {
-    ofw_core_rpc::Txid::from_internal_bytes(txid.to_byte_array())
-}
-
-/// `core_block_hash_to_bitcoin` converts an `ofw_core_rpc::BlockHash` into `bitcoin::BlockHash`.
-pub fn core_block_hash_to_bitcoin(hash: ofw_core_rpc::BlockHash) -> BlockHash {
-    BlockHash::from_byte_array(*hash.as_internal_bytes())
-}
-
-/// `bitcoin_block_hash_to_core` converts a `bitcoin::BlockHash` into `ofw_core_rpc::BlockHash`.
-pub fn bitcoin_block_hash_to_core(hash: BlockHash) -> ofw_core_rpc::BlockHash {
-    ofw_core_rpc::BlockHash::from_internal_bytes(hash.to_byte_array())
 }
