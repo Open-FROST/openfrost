@@ -58,10 +58,11 @@ pub trait Widget: std::any::Any {
     }
 
     /// `published_ids` lists the node ids this widget publishes besides its own id and focus
-    /// stops, such as the items of a composite. It also lists the ids of a kept child that
-    /// [`Widget::children`] leaves out while hidden, through [`subtree_ids`], because that child
-    /// publishes them once it shows. `App` reserves them before each build, so the map never hands
-    /// one of those numbers to another node.
+    /// stops, such as the items of a composite. It also lists every id of a kept child that
+    /// [`Widget::children`] leaves out while hidden, because that child publishes them once it
+    /// shows: the child's id, its focus stops and published ids, and those of its own children.
+    /// `App` reserves them before each build, so the map never hands one of those numbers to
+    /// another node.
     fn published_ids(&self) -> Vec<NodeId> {
         Vec::new()
     }
