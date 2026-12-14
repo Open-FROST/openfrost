@@ -199,12 +199,21 @@ fn a_failed_create_gives_an_existing_directory_back_its_mode_and_backups() {
 #[test]
 fn create_removes_the_directory_it_made_when_a_later_step_fails() {
     let dir = TestDir::new("create-made-dir");
-    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
-    plan::arm(Some((2, Mode::FailOnce)));
-    let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
-    assert_eq!(plan::disarm()[..3], ["mkdir", "flock", "sync"]);
-    assert!(matches!(err, StorageError::Io("sync_parent", _)));
-    assert!(!wdir.exists());
+    let mut kc = MemoryKeychain::new();
+    for (at, op) in [(2, "stat_dir"), (3, "sync_parent")] {
+        let wdir = dir.0.join(op);
+        plan::arm(Some((at, Mode::FailOnce)));
+        let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
+        assert_eq!(
+            plan::disarm()[..=at],
+            ["mkdir", "flock", "fstat", "sync"][..=at]
+        );
+        assert!(
+            matches!(err, StorageError::Io(failed, _) if failed == op),
+            "{err:?}"
+        );
+        assert!(!wdir.exists(), "{op}");
+    }
 }
 
 #[test]

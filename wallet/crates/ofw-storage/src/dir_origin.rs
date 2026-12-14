@@ -26,6 +26,7 @@ pub(crate) struct DirOrigin {
 impl DirOrigin {
     /// Records a directory's mode before creation changes the directory.
     pub(crate) fn capture(dir: &File, created: bool) -> io::Result<Self> {
+        crate::fault::point("fstat")?;
         let mode = libc::mode_t::try_from(dir.metadata()?.mode() & MODE_BITS)
             .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
         Ok(Self {

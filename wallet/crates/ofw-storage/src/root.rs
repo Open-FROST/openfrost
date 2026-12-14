@@ -101,9 +101,16 @@ impl HardenedRoot {
         let (dir, dev_ino) =
             open_dir_for_create(path).map_err(|e| StorageError::Io("open_dir", e.kind()))?;
         lock_dir_exclusive(&dir)?;
-        let origin = DirOrigin::capture(&dir, created)
-            .map_err(|e| StorageError::Io("stat_dir", e.kind()))?;
         let mut root = Self::from_locked(path.to_path_buf(), dir, dev_ino);
+        let origin = match DirOrigin::capture(&root.dir_fd, created) {
+            Ok(origin) => origin,
+            Err(err) => {
+                if created {
+                    let _ = root.remove_locked_dir();
+                }
+                return Err(StorageError::Io("stat_dir", err.kind()));
+            }
+        };
         if let Err(err) = root.prepare_empty(created) {
             let _ = origin.restore(root);
             return Err(err);
