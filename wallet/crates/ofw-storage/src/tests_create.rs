@@ -229,3 +229,20 @@ fn create_leaves_a_new_directory_that_it_could_not_lock() {
     assert_eq!(entries(&wdir), 0);
     create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
 }
+
+/// A create can stop after its `mkdir` and before the sync of the parent. Only the page cache may
+/// then hold the folder's entry, so the next create syncs the parent before any write.
+#[test]
+fn create_syncs_the_parent_of_a_found_folder() {
+    let dir = TestDir::new("create-found-sync");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    plan::arm(Some((3, Mode::Crash)));
+    let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
+    assert_eq!(plan::disarm()[..4], ["mkdir", "lstat", "flock", "sync"]);
+    assert!(matches!(err, StorageError::Io("sync_parent", _)), "{err:?}");
+    assert_eq!(entries(&wdir), 0);
+    plan::arm(None);
+    let created = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0);
+    assert_eq!(plan::disarm()[..2], ["flock", "sync"]);
+    drop(created.unwrap());
+}

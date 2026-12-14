@@ -105,7 +105,7 @@ before the open and again after the lock, so the answer is the same on every sys
 | Step | Calls | Durable after the step | Next call after a crash after the step |
 | --- | --- | --- | --- |
 | 1. Make an absent directory and read its mode, device and inode | `mkdir`, `lstat` | An empty `0700` directory | Create accepts the empty directory, or refuses a directory without an owner bit (residual 7). |
-| 2. Lock the directory and sync a new directory's entry | `flock`, `sync` | Nothing new | Create runs again. |
+| 2. Lock the directory and sync the directory's entry in the parent | `flock`, `sync` | The directory's entry | Create runs again. |
 | 3. Check that the directory is empty | `read`, `readdir` | Nothing new | Create runs again. |
 | 4. Clear a found directory's group, other and special bits | `fchmod`, `fstat` | The directory at `0700` | Create runs again (residual 1). |
 | 5. Exclude the directory from Time Machine | `setxattr` | The exclusion | Create runs again (residual 1). |
@@ -133,11 +133,14 @@ The entry goes again (`rmdir` and `sync`, or `unlink`), and create rolls back an
 `RestrictiveUmask`. A found directory keeps its mode until step 3 passes.
 
 A failure before the lock in step 2 leaves a new directory, because another session may hold the
-lock. A later failure before the record removes a made directory and leaves a found directory
-with at most step 4's mode and step 5's exclusion. Every failure from step 6 on runs the rollback
-below, whatever the failure. `Uncertain`, `Damaged` and `Cleanup` roll back too, because the
-record still guards the new wallet. A failed staging deletion in step 15 only leaves the staging item.
-`OpenedWallet::keychain_cleanup_issue` reports the failure, and the next open deletes the item
+lock. A later failure before the record removes a made directory and leaves a found directory with
+at most step 4's mode and step 5's exclusion. Step 2 syncs a found directory's entry too. A create
+that stopped between `mkdir` and the sync leaves a directory that only the page cache may hold. The
+sync opens the parent for reading. A parent without the read bit stops create with
+`Io("sync_parent", PermissionDenied)` before any change. Every failure from step 6 on runs the
+rollback below, whatever the failure. `Uncertain`, `Damaged` and `Cleanup` roll back too, because
+the record still guards the new wallet. A failed staging deletion in step 15 only leaves the staging
+item. `OpenedWallet::keychain_cleanup_issue` reports the failure, and the next open deletes the item
 again.
 
 A power loss after a failed sync in step 17 could bring the record back over a wallet that the

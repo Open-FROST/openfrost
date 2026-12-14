@@ -51,7 +51,9 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   and again after the lock.
   `HardenedRoot::create_empty` makes an absent directory and reads its device and inode with
   `lstat`. It locks the directory and treats the directory as made only when the pair matches. It
-  checks the entries without a mode change, so a refused folder keeps its mode. It then tightens
+  then syncs the parent of a made or found directory, because an earlier create may have stopped
+  before its sync. A parent that the sync can't open for reading stops create before any change.
+  It checks the entries without a mode change, so a refused folder keeps its mode. It then tightens
   a found folder's mode to `0700` through the locked descriptor. New folders get exactly `0700`
   from `mkdir` and new files exactly `0600` from `open`, with no mode change. Each new entry's
   check refuses a umask that clears an owner bit that the entry needs. The entry goes again, and
@@ -282,7 +284,7 @@ that this crate cannot safely wipe.
 
 ## Tests and fuzz targets
 
-- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 135 deterministic
+- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 137 deterministic
   tests on macOS with zero live OS keychain writes. `StorageDraw` names every random draw, and a
   test traces the draws. `FaultyKeychain` wraps
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase

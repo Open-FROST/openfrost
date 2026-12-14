@@ -124,7 +124,7 @@ impl HardenedRoot {
         lock_dir_exclusive(&dir)?;
         let created = made == Some(dev_ino);
         let mut root = Self::from_locked(path.to_path_buf(), dir, dev_ino);
-        match root.prepare_empty(created) {
+        match root.prepare_empty() {
             Ok(()) => Ok((root, created)),
             Err(err) => {
                 if created {
@@ -135,13 +135,12 @@ impl HardenedRoot {
         }
     }
 
-    /// Syncs a new directory's entry, anchors the canonical path, checks that the directory is
-    /// empty, and then tightens its mode to `0700`. The check changes no mode, so a refused folder
-    /// keeps its mode.
-    fn prepare_empty(&mut self, created: bool) -> Result<(), StorageError> {
-        if created {
-            sync_parent_dir(&self.path).map_err(|e| StorageError::Io("sync_parent", e.kind()))?;
-        }
+    /// Syncs the directory's entry, anchors the canonical path, checks that the directory is
+    /// empty, and then tightens its mode to `0700`. A found directory can come from a create that
+    /// stopped before its sync, so every call syncs. The check changes no mode, so a refused
+    /// folder keeps its mode.
+    fn prepare_empty(&mut self) -> Result<(), StorageError> {
+        sync_parent_dir(&self.path).map_err(|e| StorageError::Io("sync_parent", e.kind()))?;
         self.path = anchor_canonical_path(&self.path, self.dev_ino)?;
         let meta = self.dir_fd.metadata();
         refuse_found(&meta.map_err(|e| StorageError::Io("open_dir", e.kind()))?)?;

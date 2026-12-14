@@ -10,6 +10,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 
 use crate::fault::plan::{self, Mode};
+use crate::fs_unix::current_uid;
 use crate::keychain::MemoryKeychain;
 use crate::layout::{ERASE_FILE, ERASE_TEMP_FILE, KEYRING_TEMP_FILE};
 use crate::root::HardenedRoot;
@@ -121,4 +122,31 @@ fn create_keeps_a_folder_that_took_the_place_of_the_made_folder() {
     plan::disarm();
     assert!(locked.is_err());
     assert_eq!(mode(&path), 0o755);
+}
+
+/// Create syncs the parent of its folder, and the sync opens the parent for reading. A parent
+/// without the owner's read bit stops create before any change. A made folder goes, and a found
+/// folder keeps its mode.
+#[test]
+fn create_stops_in_a_parent_that_it_cannot_read() {
+    if current_uid() == 0 {
+        return;
+    }
+    let dir = TestDir::new("modes-unreadable-parent");
+    let parent = private_dir(&dir.0.join("parent"));
+    let (found, made) = (private_dir(&parent.join("found")), parent.join("made"));
+    set_mode(&found, 0o750);
+    set_mode(&parent, 0o300);
+    let mut kc = MemoryKeychain::new();
+    let in_found = create_wallet(&found, CreateAuth::Keychain, &mut kc, T0);
+    let in_made = create_wallet(&made, CreateAuth::Keychain, &mut kc, T0);
+    set_mode(&parent, 0o700);
+    for err in [in_found.unwrap_err(), in_made.unwrap_err()] {
+        assert_eq!(
+            err,
+            StorageError::Io("sync_parent", ErrorKind::PermissionDenied)
+        );
+    }
+    assert_eq!((mode(&found), names(&found).len()), (0o750, 0));
+    assert!(!made.exists());
 }
