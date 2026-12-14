@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ofw_keyslot::Root;
 
 use crate::fs_atomic::{write_atomic, write_atomic_with_syncs, AtomicWriteError};
+use crate::fs_unix::{is_close_on_exec, open_dir_at, open_file_write_at};
 use crate::root::HardenedRoot;
 use crate::StorageError;
 
@@ -180,6 +181,23 @@ fn erase_state_wipes_state_files_and_spares_hard_link_targets() {
     assert_eq!(fs::read(&outside).unwrap(), b"shared-content");
     root.erase_state("state-0000000000000001")
         .expect("absent state directory counts as erased");
+}
+
+#[test]
+fn descriptor_relative_opens_close_on_exec() {
+    let tmp = TempDir::new("cloexec");
+    let dir = tmp.path().join("wallet");
+    let root = HardenedRoot::create_or_open(dir.clone()).expect("create root");
+    let sub = dir.join("state-0000000000000001");
+    fs::create_dir(&sub).unwrap();
+    fs::set_permissions(&sub, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(sub.join("state"), b"sealed").unwrap();
+    fs::set_permissions(sub.join("state"), fs::Permissions::from_mode(0o600)).unwrap();
+
+    let state_dir = open_dir_at(&root.dir_fd(), "state-0000000000000001").unwrap();
+    assert!(is_close_on_exec(&state_dir).unwrap());
+    let (file, _) = open_file_write_at(&state_dir, "state").unwrap().unwrap();
+    assert!(is_close_on_exec(&file).unwrap());
 }
 
 #[cfg(target_os = "macos")]

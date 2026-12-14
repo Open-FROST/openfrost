@@ -38,8 +38,11 @@ fn c_component(name: &str) -> io::Result<CString> {
     CString::new(name).map_err(|_| io::Error::from(ErrorKind::InvalidInput))
 }
 
+/// Opens `name` under `dir_fd` with `flags | O_CLOEXEC`, so that a child process spawned by the app
+/// never inherits a wallet descriptor.
 #[cfg(unix)]
 fn openat_file(dir_fd: &File, name: &CString, flags: libc::c_int) -> io::Result<File> {
+    let flags = flags | libc::O_CLOEXEC;
     // SAFETY: `dir_fd` is a valid open directory FD and `name` is a NUL-terminated component.
     let fd = unsafe { libc::openat(dir_fd.as_raw_fd(), name.as_ptr(), flags) };
     if fd < 0 {
@@ -158,4 +161,16 @@ pub(crate) fn read_time_machine_xattr(dir: &File) -> io::Result<Vec<u8>> {
     }
     buf.truncate(usize::try_from(len).unwrap_or(0));
     Ok(buf)
+}
+
+/// Reports whether an open descriptor carries `FD_CLOEXEC`, for tests.
+#[cfg(all(test, unix))]
+pub(crate) fn is_close_on_exec(file: &File) -> io::Result<bool> {
+    // SAFETY: `file.as_raw_fd()` is a live descriptor owned by `file`, and `F_GETFD` takes no
+    // further argument and only reads descriptor flags.
+    let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFD) };
+    if flags < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(flags & libc::FD_CLOEXEC != 0)
 }
