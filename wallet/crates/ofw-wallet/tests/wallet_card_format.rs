@@ -86,12 +86,18 @@ fn the_documented_descriptor_examples_hold() {
     }
 }
 
-/// Returns a compact card without the descriptor checksum, with `extra` more bytes of label.
-fn card_without_checksum(extra: usize) -> String {
+/// Returns the compact example card with `labels` as the members of its label array.
+fn card_with_labels(labels: &str) -> String {
     let compact = WalletCard::parse_json(doc_example(), WalletNetwork::Main)
         .unwrap()
         .to_json()
         .unwrap();
+    let start = compact.find(r#""labels":["#).unwrap();
+    format!(r#"{}"labels":[{labels}]}}"#, &compact[..start])
+}
+
+/// Returns a compact card without the descriptor checksum, with `extra` more bytes of label.
+fn card_without_checksum(extra: usize) -> String {
     let labels: Vec<String> = (1..=32)
         .map(|i| {
             let len = if i == 32 { 1_000 + extra } else { 65_536 };
@@ -102,9 +108,7 @@ fn card_without_checksum(extra: usize) -> String {
             )
         })
         .collect();
-    let start = compact.find(r#""labels":["#).unwrap();
-    let card = format!(r#"{}"labels":[{}]}}"#, &compact[..start], labels.join(","));
-    card.replace(CHECKSUM, "")
+    card_with_labels(&labels.join(",")).replace(CHECKSUM, "")
 }
 
 #[test]
@@ -118,4 +122,11 @@ fn the_canonical_encoding_must_fit_the_cap_too() {
     let fits = card_without_checksum(fill - CHECKSUM.len());
     let card = WalletCard::parse_json(&fits, WalletNetwork::Main).unwrap();
     assert_eq!(card.to_json().unwrap().len(), MAX_CARD_BYTES);
+}
+
+#[test]
+fn the_card_limits_bound_the_label_array() {
+    let skipped = vec![r#"{"type":"spscan"}"#; 100_001].join(",");
+    let card = WalletCard::parse_json(&card_with_labels(&skipped), WalletNetwork::Main).unwrap();
+    assert!(card.labels.unwrap().is_empty());
 }

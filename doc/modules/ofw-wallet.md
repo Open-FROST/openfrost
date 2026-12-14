@@ -220,7 +220,7 @@ a table allows `null`, a member with the value `null` counts as absent.
 | `birthday_height` | number | yes | The value is a block height that fits in 64 bits. |
 | `threshold` | object or `null` | no | The object holds the numbers `t` and `n`, with `1 <= t <= n <= 64`. A card with a threshold lists exactly `n` signers. The encoder leaves out the member when the card has no threshold. |
 | `signers` | array | yes | The array holds 0 to 64 signer objects. A card without a threshold also needs the member. |
-| `labels` | array or `null` | no | The array holds 0 to 100,000 BIP-329 record objects. Each object follows the JSON Lines rules of `bip329/`, so the parser skips unknown string types. The encoder leaves out the member when the card has no label store. |
+| `labels` | array or `null` | no | The array holds BIP-329 record objects. The byte and value limits of the card bound the array, and the record cap of `bip329/` applies to the merged store. Each object follows the JSON Lines rules of `bip329/`, so the parser skips unknown string types. The encoder leaves out the member when the card has no label store. |
 
 Each signer object holds these members.
 
