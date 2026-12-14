@@ -131,8 +131,9 @@ impl LayerState {
     }
 }
 
-/// `same_widget` reports whether `a` and `b` name one widget: they are equal, or they resolve to
-/// one live id through `ids`. Without `ids` only equal ids do.
+/// `same_widget` reports whether `a` and `b` name one widget: they are equal, resolve to one live
+/// id through `ids`, or belong to one key there. Without `ids` only equal ids do.
 fn same_widget(a: NodeId, b: NodeId, ids: Option<&NodeIdMap>) -> bool {
-    a == b || ids.is_some_and(|ids| ids.resolve_live(a) == ids.resolve_live(b))
+    let named_alike = |ids: &NodeIdMap| ids.resolve_live(a) == ids.resolve_live(b);
+    a == b || ids.is_some_and(|ids| named_alike(ids) || ids.same_key(a, b))
 }

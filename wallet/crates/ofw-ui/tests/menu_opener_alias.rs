@@ -109,20 +109,23 @@ fn aliased_app() -> (App, NodeId, NodeId, NodeId) {
     (app, held, live, header)
 }
 
-fn open(app: &mut App, opener: NodeId, close_first: bool) {
-    let spec = MenuSpec {
+fn spec() -> MenuSpec {
+    MenuSpec {
         items: vec![MenuEntry::Item {
             id: 1,
             title: "Go".into(),
             key: None,
             enabled: true,
         }],
-    };
+    }
+}
+
+fn open(app: &mut App, opener: NodeId, close_first: bool) {
     let _ = app.update_root(|r, _| {
         if close_first {
             let _ = layer(r).close();
         }
-        let _ = layer(r).open_at("Ctx", spec, Point::ZERO, Some(opener));
+        let _ = layer(r).open_at("Ctx", spec(), Point::ZERO, Some(opener));
     });
     let snap = app.a11y_snapshot();
     let node = app.focus().and_then(|f| snap.node(f));
@@ -144,12 +147,36 @@ fn popup_reopened_under_another_id_of_its_opener_returns_to_the_learned_stop() {
         };
         open(&mut app, first, false);
         open(&mut app, again, close_first);
-        let _ = app.handle(Event::Key {
-            key: Key::Escape,
-            mods: Mods::NONE,
-            down: true,
-        });
+        escape(&mut app);
         let case = format!("live first: {live_first}, close first: {close_first}");
         assert_eq!(app.focus(), Some(stop), "{case}");
     }
+}
+
+fn escape(app: &mut App) {
+    let _ = app.handle(Event::Key {
+        key: Key::Escape,
+        mods: Mods::NONE,
+        down: true,
+    });
+}
+
+/// The table leaves the tree while its popup stays open, and comes back in the update that
+/// refreshes the popup under its held id. Before that update's build, neither id has a live
+/// node, but both still belong to the table's key.
+#[test]
+fn popup_refreshed_as_its_opener_returns_keeps_the_learned_stop() {
+    let (mut app, held, live, header) = aliased_app();
+    let _ = app.set_focus(Some(header));
+    open(&mut app, live, false);
+    let _ = app.update_root(|r, _| shown(r).shown = false);
+    let _ = app.update_root(|r, _| {
+        shown(r).shown = true;
+        let _ = layer(r).open_at("Ctx", spec(), Point::ZERO, Some(held));
+    });
+    escape(&mut app);
+    let snap = app.a11y_snapshot();
+    let node = app.focus().and_then(|f| snap.node(f));
+    let on_header = node.is_some_and(|n| n.role == Role::Row);
+    assert!(on_header, "focus returned to {node:?}, not the header row");
 }
