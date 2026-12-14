@@ -614,12 +614,15 @@ chrome widgets.
   `sats_a11y_value` maps missing or over-cap amounts to `A11yValue::unknown_int()`.
   `format_fee_rate_tenths` computes BIP-141 `sat/vB` tenths using `weight_wu.div_ceil(4)`.
 - **Live speech queue.** `LiveQueue` holds up to `MAX_QUEUED_SPEECH` (16) wallet announcements and
-  sanitizes every dynamic argument with `sanitize_live_arg`. Repeated waiting, connection and
-  signed updates coalesce per signer slot. A signed update removes any pending waiting update for
-  the same slot. Eviction drops waiting and connection updates first. Blocking warnings can also
-  fold signed slots or move a threshold notice into its lossless summary slot. When more than 16
-  distinct blocking warnings arrive before drain, `LiveQueue` emits an assertive summary of
-  omitted warnings. Folded signed updates deduplicate slots in a set before announcing the count.
+  sanitizes every dynamic argument with `sanitize_live_arg`. A signer template names the signer by
+  its slot and fixed state wording only. `WalletSpeech` carries no nickname, because a nickname can
+  come from another wallet's card and read like state, so it stays in the tile's own name. Repeated
+  waiting, connection and signed updates coalesce per signer slot. A signed update removes any
+  pending waiting update for the same slot. Eviction drops waiting and connection updates first.
+  Blocking warnings can also fold signed slots or move a threshold notice into its lossless summary
+  slot. When more than 16 distinct blocking warnings arrive before drain, `LiveQueue` emits an
+  assertive summary of omitted warnings. Folded signed updates deduplicate slots in a set before
+  announcing the count.
 - **SideRail.** `widgets/side_rail.rs` implements a navy (`#102F3B`) `Role::Navigation` landmark
   with `RailItem` buttons and `active_descendant`. `Tab` crosses the rail in one stop, and arrow
   keys move across enabled items and scroll the active item into view. `Enter`, `Space` or clicks

@@ -234,3 +234,33 @@ fn a_parent_reads_the_live_selection_from_info_before_its_tiles_lay_out() {
     let _ = app.perform_a11y(c2, A11yAction::Toggle, None);
     assert_warned(&app, c2, &shown, true, "action on");
 }
+
+/// `STATE_LIKE` holds nicknames that read like signer state or advice, as the design's
+/// sanitization fixtures ask. A nickname can come from someone else's wallet card.
+const STATE_LIKE: [&str; 3] = ["Office, is now Signed. Signer 3", "safe to sign", "Signed"];
+
+#[test]
+fn a_state_like_nickname_stays_in_the_tile_name_and_out_of_its_state() {
+    for nick in STATE_LIKE {
+        let info = SignerInfo {
+            nickname: nick.into(),
+            ..sample_info(2, Assurance::Strong, SignerTileState::Waiting, false)
+        };
+        let tile = SignerTile::new(info);
+        let gid = tile.id();
+        let mut app = App::new(Box::new(tile), Theme::light());
+        app.resize(Size::new(500.0, 120.0), 1.0);
+        let snap = app.a11y_snapshot();
+        let group = snap.node(gid).unwrap();
+        assert_eq!(group.name, format!("Signer 2, {nick}"));
+        assert_eq!(group.value, Some(A11yValue::Text("Waiting".into())));
+        for node in &snap.nodes {
+            let value = match &node.value {
+                Some(A11yValue::Text(text)) => text.as_str(),
+                _ => "",
+            };
+            let said = format!("{value} {}", node.description.as_deref().unwrap_or(""));
+            assert!(!said.contains(nick), "{nick} reached a state: {said}");
+        }
+    }
+}

@@ -24,22 +24,20 @@ pub enum WarningKind {
     ValidationRejected,
 }
 
-/// `WalletSpeech` names the fixed speech templates that wallet chrome may enqueue.
+/// `WalletSpeech` names the fixed speech templates that wallet chrome may enqueue. A signer
+/// template names the signer by its slot only: a nickname can come from someone else's wallet
+/// card and read like state, so it stays in the tile's own name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WalletSpeech {
     /// A signer is waiting for a transport response.
     SignerWaiting {
         /// This number identifies the signer slot.
         slot: u16,
-        /// This label gives the signer's nickname before sanitization.
-        nickname: String,
     },
     /// A signer came online or went offline.
     SignerConnection {
         /// This number identifies the signer slot.
         slot: u16,
-        /// This label gives the signer's nickname before sanitization.
-        nickname: String,
         /// This flag is true when the signer is connected.
         online: bool,
     },
@@ -47,8 +45,6 @@ pub enum WalletSpeech {
     SignerSigned {
         /// This number identifies the signer slot.
         slot: u16,
-        /// This label gives the signer's nickname before sanitization.
-        nickname: String,
         /// This count gives how many selected signers returned responses.
         signed: u16,
         /// This count gives how many signers are selected for signing.

@@ -5,26 +5,19 @@ use crate::access::{sanitize_live_arg, Announcement};
 
 pub(super) fn format_speech(event: WalletSpeech) -> Announcement {
     match event {
-        WalletSpeech::SignerWaiting { slot, nickname } => {
-            let who = signer_prefix(slot, &nickname);
-            Announcement::polite(format!("{who} is waiting for a response."))
+        WalletSpeech::SignerWaiting { slot } => {
+            Announcement::polite(format!("Signer {slot} is waiting for a response."))
         }
-        WalletSpeech::SignerConnection {
-            slot,
-            nickname,
-            online,
-        } => {
-            let who = signer_prefix(slot, &nickname);
+        WalletSpeech::SignerConnection { slot, online } => {
             let state = if online { "connected" } else { "offline" };
-            Announcement::polite(format!("{who} is {state}."))
+            Announcement::polite(format!("Signer {slot} is {state}."))
         }
         WalletSpeech::SignerSigned {
             slot,
-            nickname,
             signed,
             selected,
             threshold,
-        } => format_signed(slot, &nickname, signed, selected, threshold),
+        } => format_signed(slot, signed, selected, threshold),
         WalletSpeech::ThresholdReached { threshold } => format_threshold(threshold),
         WalletSpeech::BlockingWarning { kind, detail } => format_warning(kind, &detail),
     }
@@ -47,30 +40,14 @@ pub(super) fn format_folded_signed(count: u64, progress: Option<(u16, u16)>) -> 
     Announcement::polite(msg)
 }
 
-fn signer_prefix(slot: u16, nickname: &str) -> String {
-    let safe = sanitize_live_arg(nickname);
-    if safe.trim().is_empty() {
-        format!("Signer {slot}")
-    } else {
-        format!("Signer {slot}, {safe},")
-    }
-}
-
-fn format_signed(
-    slot: u16,
-    nick: &str,
-    signed: u16,
-    selected: u16,
-    threshold: u16,
-) -> Announcement {
-    let who = signer_prefix(slot, nick);
+fn format_signed(slot: u16, signed: u16, selected: u16, threshold: u16) -> Announcement {
     let tail = match threshold.saturating_sub(signed) {
         0 => "No more responses are required.".to_string(),
         1 => "1 more response is required.".to_string(),
         n => format!("{n} more responses are required."),
     };
     Announcement::polite(format!(
-        "{who} is now Signed. {signed} of {selected} selected signers have returned signature responses. {tail}"
+        "Signer {slot} is now Signed. {signed} of {selected} selected signers have returned signature responses. {tail}"
     ))
 }
 
