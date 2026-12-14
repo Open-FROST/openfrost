@@ -108,7 +108,7 @@ fn dribble_then_stall_handshake_hits_aggregate_connect_deadline() {
 #[test]
 fn two_stage_slow_handshake_and_pin_lookup_exceeds_aggregate_deadline() {
     let id = make_electrum_self_signed(&SERVER_KEY_A, 1, now_unix());
-    let delay = Duration::from_millis(2_200);
+    let delay = Duration::from_millis(2_100);
     let (addr, cancel, srv) =
         spawn_delayed_server(id, ServerOpts::default(), delay, |tls| tls.close_notify());
     let server = ServerName::parse("electrum.local").unwrap();
