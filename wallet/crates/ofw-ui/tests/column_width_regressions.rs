@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, App, Button,
-    ColumnWidthDialog, Dialog, Event, EventCx, Handled, LayoutCx, NodeId, NodeIdMap, PaintCx,
-    Point, Rect, Role, Size, States, TextField, Theme, Widget,
+    ColumnWidthDialog, Dialog, Event, EventCx, Handled, Key, LayoutCx, Mods, NodeId, NodeIdMap,
+    PaintCx, Point, Rect, Role, Size, States, TextField, Theme, Widget,
 };
 
 fn id(ids: &mut NodeIdMap, k: &str) -> NodeId {
@@ -161,4 +161,54 @@ fn column_width_rejects_reversed_range() {
         .nodes
         .iter()
         .any(|n| n.name == "Width error"));
+}
+
+/// `Ending` names one way to end a composition without changing the committed text.
+#[derive(Clone, Copy, Debug)]
+enum Ending {
+    ArrowKey,
+    EmptyCommit,
+    EmptyTextInput,
+    SameText,
+    Caret,
+}
+
+fn end_composition(app: &mut App, fid: NodeId, how: Ending) {
+    let key = |k| Event::Key {
+        key: k,
+        mods: Mods::NONE,
+        down: true,
+    };
+    match how {
+        Ending::ArrowKey => drop(app.handle(key(Key::Left))),
+        Ending::EmptyCommit => drop(app.handle(Event::ImeCommit(String::new()))),
+        Ending::EmptyTextInput => drop(app.handle(Event::Text(String::new()))),
+        Ending::SameText => {
+            let same = Some(A11yValue::Text("120".into()));
+            drop(app.perform_a11y(fid, A11yAction::SetText, same));
+        }
+        Ending::Caret => drop(app.perform_a11y(fid, A11yAction::SetCaret(1), None)),
+    }
+}
+
+#[test]
+fn column_width_clears_the_composition_error_on_every_composition_end() {
+    use Ending::*;
+    for how in [ArrowKey, EmptyCommit, EmptyTextInput, SameText, Caret] {
+        let mut ids = NodeIdMap::new();
+        let (fid, ok) = (id(&mut ids, "f"), id(&mut ids, "ok"));
+        let cw = ColumnWidthDialog::new("Col", 120.0)
+            .field_id(fid)
+            .confirm_id(ok);
+        let mut app = App::with_id_map(Box::new(cw), Theme::light(), ids);
+        let _ = app.set_focus(Some(fid));
+        let _ = app.handle(Event::ImePreedit {
+            text: "2".into(),
+            caret: 1,
+        });
+        let _ = app.perform_a11y(ok, A11yAction::Press, None);
+        assert!(is_invalid(&app, fid), "{how:?}: apply during composition");
+        end_composition(&mut app, fid, how);
+        assert!(!is_invalid(&app, fid), "{how:?} left the composition error");
+    }
 }

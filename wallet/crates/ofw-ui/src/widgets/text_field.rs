@@ -191,6 +191,13 @@ impl TextField {
         false
     }
 
+    /// `end_composition` counts the end of a composition as an edit, whatever path ended it and
+    /// whether or not the committed text changed, so state tied to the composition clears. It
+    /// returns whether it cleared the invalid state.
+    fn end_composition(&mut self, was_composing: bool) -> bool {
+        was_composing && !self.has_preedit() && self.bump_edit()
+    }
+
     pub(super) fn notify_change(&mut self) -> bool {
         let cleared = self.bump_edit();
         let Some(mut cb) = self.on_change.take() else {
@@ -238,7 +245,12 @@ impl Widget for TextField {
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        self.handle_event(cx, ev)
+        let composing = self.has_preedit();
+        let handled = self.handle_event(cx, ev);
+        if self.end_composition(composing) {
+            cx.request_layout(self);
+        }
+        handled
     }
 
     fn focusable(&self) -> bool {
@@ -255,7 +267,10 @@ impl Widget for TextField {
         action: A11yAction,
         value: Option<A11yValue>,
     ) -> A11yResult {
-        self.perform_a11y_action(id, action, value)
+        let composing = self.has_preedit();
+        let result = self.perform_a11y_action(id, action, value);
+        let _ = self.end_composition(composing);
+        result
     }
 
     fn children(&self) -> Vec<&dyn Widget> {

@@ -469,7 +469,9 @@ implement the basic controls alongside `widgets/table.rs`.
   `Key::Space` presses return `Handled::No` so the platform delivers `Event::Text`. The field
   handles selection, word jumps, pointer drag, `Cmd+A/C/X`, visible-slice painting, combining-mark
   hit testing, `ImePreedit`, `ImeCommit`, `ImeReplace` and text accessibility actions in composed
-  coordinates. `Tab` clears active preedit and unfocused fields hide preedit underlines. Selected
+  coordinates. `Tab` clears active preedit and unfocused fields hide preedit underlines. Every
+  event or accessibility action that ends a composition counts as an edit, also when the committed
+  text stays the same, so state tied to the composition clears. Selected
   ranges paint glacier with a 1-point navy border and navy text.
 - **SecureTextField.** `SecureTextField` stores UTF-8 bytes in place inside a fixed-capacity
   `ofw_secret::Secret` without reallocating or copying into plain strings. Edits wipe vacated tail
@@ -664,7 +666,7 @@ chrome widgets.
   dialog fields. Unhandled text and paste events also return `Handled::No` so `App` wipes secret
   buffers while modal reach blocks background widgets. `ColumnWidthDialog` validates ASCII integers across its configured range
   (default `16` to `4096` points) and syncs live field and preedit text. It clears invalid state on
-  edit, links errors through `described_by`, wraps narrow layouts and passes the entered caller
+  edit and when a composition ends by any path, links errors through `described_by`, wraps narrow layouts and passes the entered caller
   into callbacks.
 - **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
   check items, radio items, separators and submenus. It supports shortcut labels and matching,
