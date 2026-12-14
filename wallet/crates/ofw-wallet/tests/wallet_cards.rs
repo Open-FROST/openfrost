@@ -218,3 +218,30 @@ fn a_threshold_card_names_every_signer() {
     single.signers.clear();
     assert!(single.to_json().is_ok());
 }
+
+/// Returns an `addr` record with a BIP-329 `heights` history of more than 64 JSON values.
+fn addr_with_history() -> String {
+    let heights: Vec<String> = (800_000..800_100).map(|h| h.to_string()).collect();
+    format!(
+        r#"{{"type":"addr","ref":"{MAIN_ADDR}","label":"Shop","heights":[{}]}}"#,
+        heights.join(",")
+    )
+}
+
+#[test]
+fn an_address_history_imports_from_json_lines_and_cards() {
+    let mut store = LabelStore::new(NET);
+    assert_eq!(store.import_jsonl(&addr_with_history()), Ok(1));
+    assert_eq!(
+        store.label_for(Bip329Type::Addr, MAIN_ADDR, None),
+        Some("Shop")
+    );
+    let json = sample_card().to_json().unwrap();
+    let body = json.strip_suffix("]}").unwrap();
+    let card = WalletCard::parse_json(&format!("{body},{}]}}", addr_with_history()), NET).unwrap();
+    let labels = card.labels.unwrap();
+    assert_eq!(
+        labels.label_for(Bip329Type::Addr, MAIN_ADDR, None),
+        Some("Shop")
+    );
+}

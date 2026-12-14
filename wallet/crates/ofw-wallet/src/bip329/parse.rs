@@ -15,6 +15,10 @@ use crate::{WalletError, WalletNetwork};
 /// Maximum JSON byte length accepted for a single BIP-329 JSONL line (512 KiB).
 const MAX_LINE_BYTES: usize = 512 * 1024;
 
+/// Most JSON values in one line. Each value after the first needs a byte and a separator, so the
+/// byte cap binds first. A long BIP-329 `heights` history of an address therefore still parses.
+const MAX_LINE_VALUES: usize = MAX_LINE_BYTES / 2;
+
 /// Longest Bitcoin address string: BIP-173 caps a Bech32 string at 90 characters.
 const MAX_ADDRESS_LEN: usize = 90;
 
@@ -28,7 +32,7 @@ pub(super) fn parse_line_optional(
 ) -> Result<Option<Bip329Record>, WalletError> {
     let limits = Limits {
         max_bytes: MAX_LINE_BYTES,
-        max_values: 64,
+        max_values: MAX_LINE_VALUES,
         max_depth: 4,
     };
     let value =

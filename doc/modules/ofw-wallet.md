@@ -48,7 +48,9 @@ so results stay byte-for-byte deterministic.
   duplicates. It refuses control bytes, bidi controls, secrets, mixed-case Bech32, and encodings
   over `MAX_BIP21_LEN`.
 - **`bip329/`.** `LabelStore` imports and exports the six BIP-329 record types as JSON Lines and
-  skips unknown string types. `LabelStore::new` binds a store to one network for life. Every write
+  skips unknown string types. It accepts the optional BIP-329 fields, such as the `heights` history
+  of an address, and keeps only the label, the origin, and the `spendable` flag. A line may hold as
+  many JSON values as its `512 KiB` byte cap allows. `LabelStore::new` binds a store to one network for life. Every write
   and every lookup checks address and extended key references against that network. Each export
   therefore re-imports into a store of the same network. It keeps `spendable` flags in step across
   origins. A new record for an outpoint that already has a flag takes that flag, so the records of
