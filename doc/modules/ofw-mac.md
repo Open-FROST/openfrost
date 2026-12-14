@@ -187,7 +187,12 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `selectedRange`. `markedRange` always agrees with `hasMarkedText`, falling back to the caret or
   `0` with the composition's UTF-16 length when the snapshot lacks a nonempty `marked_range`.
 - With published text, `selectedRange` and `markedRange` return UTF-16 document offsets, and
-  `attributedSubstringForProposedRange:actualRange:` slices UTF-16 character boundaries.
+  `attributedSubstringForProposedRange:actualRange:` slices UTF-16 character boundaries. It takes
+  the snapshot out of `STATE` and builds the `NSString` from a slice borrowed from that snapshot
+  through `with_substring`, so `ofw-mac` makes no copy of the text. `App::a11y_snapshot` still
+  returns a full clone of the snapshot, and that clone, which holds the field's published text and
+  any composition it shows, drops unwiped after every query, as after every other snapshot read.
+  Only `ofw-ui` can remove that copy, with a borrowed snapshot accessor.
 - `firstRectForCharacterRange:actualRange:` accepts a zero-width caret, writes the clamped
   `actualRange`, returns the first line's rectangle for multi-line ranges, and falls back when a
   cell or union rectangle overflows finite `f32` bounds.
@@ -460,38 +465,42 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   nothing, and a Control shortcut it let through still releases after Control lifts.
   `tests/common/ns_keys.rs` builds the key events. It also checks that the repeat and the release of
   a key that went down in a plain field never reach a secure field that gains focus.
-- `tests/batch_wipe.rs`, `tests/step_wipe.rs`, `tests/ime_driver_wipe.rs` and `tests/paste_wipe.rs`
-  install the global allocator in `tests/common/wipe_scan.rs`, which allocates nothing itself and
-  runs two checks. The first tracks the buffers `secret_string` registered, which are live, fully
-  initialized marker strings. When one is freed, on any thread, it compares the buffer with the
-  marker and drops the registration in the same step. A test thread holds at most 8 registrations,
-  and one that needs more fails. `secret_is_live` reports a secret registered during the run that is
-  not freed yet, one a step kept after it ended. The second check runs while `frees_unwiped_secret`
-  runs, one run at a time, so a hit belongs to the run that saw it. Before a block freed on any
-  thread goes back to `System`, it searches the block for the marker, which catches a plain copy
-  dropped unwiped. The block is still owned at that point, and C's `memmem` reads it as `unsigned
-  char`, so padding or spare capacity that Rust left uninitialized is no undefined behavior. Neither
-  check sees a copy on the stack or in registers, a copy that is never freed or is freed after the
-  run, or a copy wiped only in part. The host cases type into `Sink` in `tests/common/sink.rs`, a
-  field that keeps and publishes no copy of the text, so no copy outlives a scan and turns up in
-  another test's scan. `batch_wipe.rs` proves that the scanner sees an unwiped copy of a secret and
-  a secret freed unwiped on another thread, that `EventBatch` wipes typed text on drop, on unwind
-  and when secure filtering rejects the batch, that `run_effect_batch` and `EffectBatch` wipe
-  clipboard text when written, blocked, dropped or left queued by an unwinding host, and that the
-  `App` text input host wipes the clipboard text it discards. It also proves that `run_effects` and
-  `run_effect_batch` wipe clipboard text when a host query unwinds, that menu commands wipe
-  pasteboard text they do not paste, and that a text input host or an effect host wipes text it
-  routes or drops. `step_wipe.rs` runs on the main thread with `harness = false` and proves the wipe
-  when a composition cancel unwinds a step and when panic recovery discards a cancel's effects, and
-  that neither keeps the text alive. `ime_driver_wipe.rs` counts the `with_ime` calls of a clean
-  insert, preedit, flush, key-press end, commit and Edit command through `ProbeHost::ime_calls`. It
-  then lets each of those calls unwind in turn, through `ProbeHost::ime_calls_before_panic`, once
-  before and once after the call ran its closure, checks that the call unwound, runs the panic
-  recovery, and proves that the driver wipes the text, that no secret stays live and that `ImeState`
-  keeps no marked copy, which the scan never sees freed. Its field keeps and publishes no copy of
-  the text. It also proves that buffered key text wipes the buffer it outgrows, and that the scanner
-  fails a test holding more secrets than it tracks. `paste_wipe.rs` proves that a pasteboard read
-  whose paste token changed during the read wipes the text it read and keeps none of it.
+- `tests/batch_wipe.rs`, `tests/step_wipe.rs`, `tests/ime_driver_wipe.rs`, `tests/paste_wipe.rs` and
+  `tests/query_wipe.rs` install the global allocator in `tests/common/wipe_scan.rs`, which allocates
+  nothing itself and runs two checks. The first tracks the buffers `secret_string` registered, which
+  are live, fully initialized marker strings. When one is freed, on any thread, it compares the
+  buffer with the marker and drops the registration in the same step. A test thread holds at most 8
+  registrations, and one that needs more fails. `secret_is_live` reports a secret registered during
+  the run that is not freed yet, one a step kept after it ended. The second check runs while
+  `frees_unwiped_secret` runs, one run at a time, so a hit belongs to the run that saw it. Before a
+  block freed on any thread goes back to `System`, it searches the block for the marker, which
+  catches a plain copy dropped unwiped. The block is still owned at that point, and C's `memmem`
+  reads it as `unsigned char`, so padding or spare capacity that Rust left uninitialized is no
+  undefined behavior. Neither check sees a copy on the stack or in registers, a copy that is never
+  freed or is freed after the run, or a copy wiped only in part. The host cases type into `Sink` in
+  `tests/common/sink.rs`, a field that keeps and publishes no copy of the text, so no copy outlives
+  a scan and turns up in another test's scan. `batch_wipe.rs` proves that the scanner sees an
+  unwiped copy of a secret and a secret freed unwiped on another thread, that `EventBatch` wipes
+  typed text on drop, on unwind and when secure filtering rejects the batch, that `run_effect_batch`
+  and `EffectBatch` wipe clipboard text when written, blocked, dropped or left queued by an
+  unwinding host, and that the `App` text input host wipes the clipboard text it discards. It also
+  proves that `run_effects` and `run_effect_batch` wipe clipboard text when a host query unwinds,
+  that menu commands wipe pasteboard text they do not paste, and that a text input host or an effect
+  host wipes text it routes or drops. `step_wipe.rs` runs on the main thread with `harness = false`
+  and proves the wipe when a composition cancel unwinds a step and when panic recovery discards a
+  cancel's effects, and that neither keeps the text alive. `ime_driver_wipe.rs` counts the
+  `with_ime` calls of a clean insert, preedit, flush, key-press end, commit and Edit command through
+  `ProbeHost::ime_calls`. It then lets each of those calls unwind in turn, through
+  `ProbeHost::ime_calls_before_panic`, once before and once after the call ran its closure, checks
+  that the call unwound, runs the panic recovery, and proves that the driver wipes the text, that no
+  secret stays live and that `ImeState` keeps no marked copy, which the scan never sees freed. Its
+  field keeps and publishes no copy of the text. It also proves that buffered key text wipes the
+  buffer it outgrows, and that the scanner fails a test holding more secrets than it tracks.
+  `paste_wipe.rs` proves that a pasteboard read whose paste token changed during the read wipes the
+  text it read and keeps none of it. `query_wipe.rs` proves that `with_substring` lends the text and
+  frees no copy of it. It reads a snapshot taken before the scan, since the scan would see the clone
+  `App::a11y_snapshot` drops. `step_wipe.rs` also checks that the native substring callback returns
+  the text and the actual range it lends.
 - `tests/mac_hardening.rs` verifies keystroke wiping, pasteboard checks and Carbon failure gating.
   `tests/secure_key_tracker.rs` checks that a secure repeat keeps its press's Command and Control,
   and that a release drops after a focus move, a role change, a field change or an added

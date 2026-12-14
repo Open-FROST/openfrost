@@ -22,7 +22,7 @@ pub use crate::text_input_pair::{
 };
 pub use crate::text_input_query::{
     character_index_from_snapshot, first_rect_from_snapshot, marked_range_from_snapshot,
-    selected_range_from_snapshot, substring_from_snapshot,
+    selected_range_from_snapshot, substring_from_snapshot, with_substring,
 };
 use crate::text_input_query::{clamp_replacement_range_with_widths, focused_node};
 use crate::text_input_sync::plain_key_events;

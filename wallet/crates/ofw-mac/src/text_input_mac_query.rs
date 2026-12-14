@@ -132,21 +132,26 @@ extern "C" fn on_attributed_substring(
             return NIL;
         }
         let req = Utf16Range::new(proposed.location, proposed.length);
-        let Some((text, got)) = app_ime::substring(req) else {
-            return NIL;
-        };
-        if !actual.is_null() {
-            // SAFETY: AppKit passes null or a valid writable `NSRangePointer`.
-            unsafe { *actual = to_ns_range(got) };
-        }
-        let ns = ns_string(&text);
-        // SAFETY: `NSAttributedString` accepts `alloc`, `initWithString:` and `autorelease`.
-        unsafe {
-            let alloc = send_id_0(class(c"NSAttributedString"), sel(c"alloc"));
-            let attr = send_id_1_id(alloc, sel(c"initWithString:"), ns.as_ptr());
-            send_id_0(attr, sel(c"autorelease"))
-        }
+        let attr = app_ime::substring(req, |text, got| {
+            if !actual.is_null() {
+                // SAFETY: AppKit passes null or a valid writable `NSRangePointer`.
+                unsafe { *actual = to_ns_range(got) };
+            }
+            attributed_string(text)
+        });
+        attr.unwrap_or(NIL)
     })
+}
+
+/// `attributed_string` returns an autoreleased `NSAttributedString` holding `text`.
+fn attributed_string(text: &str) -> Id {
+    let ns = ns_string(text);
+    // SAFETY: `NSAttributedString` accepts `alloc`, `initWithString:` and `autorelease`.
+    unsafe {
+        let alloc = send_id_0(class(c"NSAttributedString"), sel(c"alloc"));
+        let attr = send_id_1_id(alloc, sel(c"initWithString:"), ns.as_ptr());
+        send_id_0(attr, sel(c"autorelease"))
+    }
 }
 
 extern "C" fn on_valid_attributes(_this: Id, _cmd: Sel) -> Id {

@@ -1,5 +1,6 @@
 //! Regression tests proving that clipboard text a step returned is wiped when a composition cancel
-//! unwinds the step, and when panic recovery discards the effects of a composition cancel.
+//! unwinds the step, and when panic recovery discards the effects of a composition cancel, and
+//! that the substring query callback returns the text and range the snapshot lends it.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -16,7 +17,7 @@ mod mac {
     use std::panic::{catch_unwind, AssertUnwindSafe};
 
     use super::common::a11y_main::run_main_thread_tests;
-    use super::common::a11y_objc::{msg_bool, sel, Id, Range2, Sel};
+    use super::common::a11y_objc::{msg_bool, msg_id, read_str, sel, Id, Range2, Sel};
     use super::common::a11y_sem_text::ns_str;
     use super::common::probe::{Act, On, Probe, ProbeHandle};
     use super::wipe_scan::{frees_unwiped_secret, secret_is_live, secret_string};
@@ -45,6 +46,25 @@ mod mac {
             let name = sel(c"setMarkedText:selectedRange:replacementRange:");
             send(view, name, ns_str(text), selected, replacement);
         }
+    }
+
+    type SubstringFn = extern "C" fn(Id, Sel, Range2, *mut Range2) -> Id;
+
+    /// `substring` sends `attributedSubstringForProposedRange:actualRange:` to `view` and returns
+    /// the string and the actual range.
+    fn substring(view: Id, proposed: Range2) -> (Option<String>, Range2) {
+        let mut actual = Range2 {
+            location: NS_NOT_FOUND,
+            length: 0,
+        };
+        // SAFETY: `OFWView` implements this `NSTextInputClient` method with an `NSRange` and a
+        // writable `NSRangePointer` and returns an autoreleased `NSAttributedString` or nil.
+        let attr = unsafe {
+            let send: SubstringFn = transmute(objc_msgSend as *const ());
+            let name = sel(c"attributedSubstringForProposedRange:actualRange:");
+            send(view, name, proposed, &mut actual)
+        };
+        (read_str(msg_id(attr, c"string")), actual)
     }
 
     /// `two_fields` mounts two probe fields, the first holding `text`, and focuses the first.
@@ -105,7 +125,22 @@ mod mac {
         assert!(!msg_bool(host.view(), c"hasMarkedText"));
     }
 
+    fn substring_query_returns_the_lent_text() {
+        let (host, _a, _b) = two_fields("a\u{1F600}b");
+        let surrogate_half = Range2 {
+            location: 2,
+            length: 2,
+        };
+        let (text, actual) = substring(host.view(), surrogate_half);
+        assert_eq!(text.as_deref(), Some("\u{1F600}b"));
+        assert_eq!((actual.location, actual.length), (1, 3));
+    }
+
     const TESTS: &[(&str, fn())] = &[
+        (
+            "substring_query_returns_the_lent_text",
+            substring_query_returns_the_lent_text,
+        ),
         (
             "unwinding_cancel_wipes_the_step_clipboard_text",
             unwinding_cancel_wipes_the_step_clipboard_text,

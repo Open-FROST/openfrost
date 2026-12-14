@@ -3,10 +3,9 @@
 use ofw_ui::{A11yNode, A11ySnapshot, Point, Rect, States, TextInfo};
 
 use crate::text_input::{
-    scalar_offset_to_utf16, scalar_range_to_utf16, slice_utf16_range, ImeState, Utf16Range,
-    NS_NOT_FOUND,
+    scalar_offset_to_utf16, scalar_range_to_utf16, ImeState, Utf16Range, NS_NOT_FOUND,
 };
-use crate::text_input_utf16::{utf16_len, utf16_range_to_scalars};
+use crate::text_input_utf16::{utf16_byte_span, utf16_len, utf16_range_to_scalars};
 use crate::text_input_widths::{
     scalar_range_to_utf16_widths, utf16_range_to_scalars_widths, PlainUtf16Widths,
 };
@@ -100,13 +99,24 @@ pub fn marked_range_from_snapshot(snapshot: &A11ySnapshot, ime: &ImeState) -> Ut
     Utf16Range::new(caret, len)
 }
 
+/// `with_substring` lends `f` the focused field's text in `proposed` and the actual range. It
+/// borrows the text from `snapshot`, so no copy exists to wipe.
+pub fn with_substring<R>(
+    snapshot: &A11ySnapshot,
+    proposed: Utf16Range,
+    f: impl FnOnce(&str, Utf16Range) -> R,
+) -> Option<R> {
+    let info = focused_node(snapshot)?.text.as_ref()?;
+    let (bytes, got) = utf16_byte_span(&info.value, proposed)?;
+    Some(f(&info.value[bytes], got))
+}
+
 /// `substring_from_snapshot` returns the focused plain text field substring for `proposed`.
 pub fn substring_from_snapshot(
     snapshot: &A11ySnapshot,
     proposed: Utf16Range,
 ) -> Option<(String, Utf16Range)> {
-    let info = focused_node(snapshot)?.text.as_ref()?;
-    slice_utf16_range(&info.value, proposed)
+    with_substring(snapshot, proposed, |text, got| (text.to_owned(), got))
 }
 
 /// `first_rect_from_snapshot` returns the first line's logical bounds and actual UTF-16 range.

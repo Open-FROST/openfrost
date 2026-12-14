@@ -13,7 +13,7 @@ use crate::text_input::{
     character_index_from_snapshot, drive_ime_batch, drive_ime_begin_key_down, drive_ime_discard,
     drive_ime_finish_key_down, drive_ime_insert_text, drive_ime_key_down,
     drive_ime_menu_bar_command, drive_ime_set_marked_text, drive_ime_unmark_text,
-    first_rect_from_snapshot, marked_range_from_snapshot, substring_from_snapshot, EventBatch,
+    first_rect_from_snapshot, marked_range_from_snapshot, with_substring, EventBatch,
     ImeDriverHost, ImeState, TextInputHost, Utf16Range, NS_NOT_FOUND,
 };
 use crate::text_input_query::selected_range_with_ime;
@@ -258,14 +258,11 @@ pub fn marked_range() -> Utf16Range {
     .unwrap_or(Utf16Range::NOT_FOUND)
 }
 
-pub fn substring(proposed: Utf16Range) -> Option<(String, Utf16Range)> {
-    try_with_state(|state| {
-        state
-            .window_open
-            .then(|| substring_from_snapshot(&state.app.a11y_snapshot(), proposed))
-    })
-    .flatten()
-    .flatten()
+/// `substring` lends `f` the focused text in `proposed` from a snapshot taken out of `STATE`, so
+/// `f` may message Objective-C and the text is never copied.
+pub fn substring<R>(proposed: Utf16Range, f: impl FnOnce(&str, Utf16Range) -> R) -> Option<R> {
+    let snapshot = try_with_state(|s| s.window_open.then(|| s.app.a11y_snapshot())).flatten()?;
+    with_substring(&snapshot, proposed, f)
 }
 
 pub fn first_rect(proposed: Utf16Range) -> (Rect, Utf16Range) {
