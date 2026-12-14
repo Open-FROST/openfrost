@@ -1,0 +1,13 @@
+[package]
+name = "ofw-wallet"
+description = "Watch-only Bitcoin descriptors, address derivation, and transaction and header checks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Decision 25 and 27 allow bitcoin from the frostsnap closure for BIP-32, Taproot and consensus
+# transaction verification without default features or RNG dependencies.
+bitcoin = { version = "0.32.8", default-features = false, features = ["std"] }
+ofw-core-rpc = { path = "../ofw-core-rpc" }

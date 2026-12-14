@@ -1,0 +1,22 @@
+//! This crate implements the stateless foundation of the watch-only Bitcoin wallet engine.
+//!
+//! It names the wallet's Bitcoin networks and parses and formats exact amounts and fee rates. It
+//! holds no wallet state, labels, snapshots, or chain sync.
+//!
+//! # Privacy in logs
+//!
+//! Error variants never echo private keys, descriptors, addresses, or user labels.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod error;
+mod network;
+mod units;
+
+pub use error::WalletError;
+pub use network::WalletNetwork;
+pub use units::{
+    format_btc, format_sats, parse_amount, parse_btc_to_sats, parse_sats, AmountUnit, FeeRate,
+    COINBASE_MATURITY, MAX_MONEY, MAX_SANE_FEERATE_SAT_PER_KVB, SATS_PER_BTC,
+};
