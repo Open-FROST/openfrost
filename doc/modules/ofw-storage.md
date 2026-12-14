@@ -80,8 +80,10 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   While the record exists, `probe_wallet` reports `WalletProbe::ErasePending`, and every open and
   create refuses with `StorageError::ErasePending`. A failure at any step leaves the record, and the
   next `erase_wallet` call resumes. A resumed erase accepts a wiped keyring. Unrelated user files
-  stay in the directory. Other content in `erase` is reported as `Io("erase_record", InvalidData)`
-  and never read as an erase.
+  stay in the directory. Create, open, probe and erase check the record through one function,
+  `read_erase_record`. Other content in `erase` is reported as `Io("erase_record", InvalidData)`
+  by all four calls, and never read as an erase. Erase doesn't replace the content either,
+  because a newer app may have written the entry.
 - **Time Machine exclusion.** On macOS, `create_wallet` and post-keyring-check `open_with_*` set
   `com.apple.metadata:com_apple_backup_excludeItem` on the open directory descriptor via
   `fsetxattr` (decision 22). Create sets the attribute before any secret reaches the disk.

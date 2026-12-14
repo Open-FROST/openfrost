@@ -38,7 +38,7 @@ pub(crate) struct OwnedItems {
 /// can't prove that the wallet made the directory.
 pub fn erase_wallet(dir: &Path, keychain: &mut dyn KeychainBackend) -> Result<(), StorageError> {
     let mut root = HardenedRoot::open_existing(dir.to_path_buf())?;
-    let resuming = matches!(erase_pending(&root), Ok(true));
+    let resuming = erase_pending(&root)?;
     let keyring = read_keyring_for_erase(&mut root, resuming)?;
     if !resuming {
         write_erase_record(&root)?;

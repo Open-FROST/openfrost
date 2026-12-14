@@ -146,12 +146,16 @@ fn an_invalid_erase_record_is_reported_and_never_read_as_an_erase() {
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     keychain_wallet(&wdir, &mut kc);
     write_private(&wdir.join("erase"), b"OFERASE2");
-    let invalid = StorageError::Io("erase_record", ErrorKind::InvalidData);
-    assert_eq!(probe_wallet(&wdir, &kc), Err(invalid));
+    let invalid = Some(StorageError::Io("erase_record", ErrorKind::InvalidData));
+    assert_eq!(probe_wallet(&wdir, &kc).err(), invalid);
     let opened = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse);
-    assert_eq!(opened.err(), Some(invalid));
-    erase_wallet(&wdir, &mut kc).expect("a fresh erase replaces the invalid record");
-    assert_erased(&wdir);
+    assert_eq!(opened.err(), invalid);
+    let created = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0);
+    assert_eq!(created.err(), invalid);
+    assert_eq!(erase_wallet(&wdir, &mut kc).err(), invalid);
+
+    fs::remove_file(wdir.join("erase")).unwrap();
+    open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).expect("the wallet stays whole");
 }
 
 #[test]

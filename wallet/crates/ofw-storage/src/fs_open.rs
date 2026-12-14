@@ -8,8 +8,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
+use crate::erase_record::read_erase_record;
 use crate::fs_unix::{current_uid, fchmod_mode};
-use crate::layout::{is_hex_state_dir, ERASE_FILE, KEYRING_FILE, KEYRING_TEMP_FILE};
+use crate::layout::{is_hex_state_dir, KEYRING_FILE, KEYRING_TEMP_FILE};
 use crate::StorageError;
 
 /// This check rejects an empty path, a NUL byte, a trailing `/` and a final `.` or `..` component.
@@ -165,7 +166,7 @@ pub(crate) fn anchor_canonical_path(
 /// Refuses a directory that holds an erase record, a keyring or an unknown entry. It accepts the
 /// leftovers of an interrupted create, which `ofw_keyslot::start` then sweeps under the lock.
 pub(crate) fn ensure_dir_empty(canon: &Path) -> Result<(), StorageError> {
-    if fs::symlink_metadata(canon.join(ERASE_FILE)).is_ok() {
+    if read_erase_record(canon)? {
         return Err(StorageError::ErasePending);
     }
     if fs::symlink_metadata(canon.join(KEYRING_FILE)).is_ok() {

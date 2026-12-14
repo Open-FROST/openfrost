@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use std::io::ErrorKind;
+use std::path::Path;
 
 use crate::fs_atomic::{read_capped, sync, write_atomic, AtomicWriteError};
 use crate::fs_unix::unlink_at;
@@ -13,13 +14,20 @@ use crate::StorageError;
 const OP: &str = "erase_record";
 
 /// Reports whether `root` holds an erase-pending record.
-///
-/// Other content in `erase` is an error, and so is an entry that isn't an owned `0600` regular
-/// file. Neither counts as an erase.
 pub(crate) fn erase_pending(root: &HardenedRoot) -> Result<bool, StorageError> {
     root.verify_root_identity(OP)
         .map_err(|e| StorageError::Io(OP, e.kind()))?;
-    match read_capped(&root.path().join(ERASE_FILE), ERASE_RECORD.len() + 1) {
+    read_erase_record(root.path())
+}
+
+/// Reports whether the directory `dir` holds an erase-pending record. Create, open, probe and
+/// erase all check the record here.
+///
+/// Other content in `erase` is an error, and so is an entry that isn't an owned `0600` regular
+/// file. Neither counts as an erase, and erase doesn't replace either, because a newer app may
+/// have written the entry.
+pub(crate) fn read_erase_record(dir: &Path) -> Result<bool, StorageError> {
+    match read_capped(&dir.join(ERASE_FILE), ERASE_RECORD.len() + 1) {
         Ok(None) => Ok(false),
         Ok(Some(bytes)) if bytes == ERASE_RECORD => Ok(true),
         Ok(Some(_)) => Err(StorageError::Io(OP, ErrorKind::InvalidData)),
