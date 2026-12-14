@@ -2,13 +2,13 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use ofw_keyslot::{
     start, Keyring, MissingFloor, Password, Platform, RekeyClock, Root, SlotId, Start, Store,
 };
 
-use crate::entropy::UNLOCK_SECRET_LEN;
 use crate::erase_record::erase_pending;
 use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
 use crate::root::HardenedRoot;
@@ -80,7 +80,8 @@ impl KeychainCoverage {
     }
 }
 
-/// Counts keychain items for `pw_slots`, or returns `None` when there is no keychain backend.
+/// Counts keychain items for `pw_slots`, or returns `None` when there is no keychain backend. It
+/// lists the item accounts and reads no item, so no secret leaves the keychain.
 fn probe_keychain_slots(
     dir: &Path,
     store_id: ofw_keyslot::StoreId,
@@ -96,16 +97,13 @@ fn probe_keychain_slots(
     if !keychain.supports_floor() {
         return Ok(None);
     }
-    let holds_secret = |acct: &str| -> Result<bool, StorageError> {
-        Ok(keychain
-            .get(KeychainDomain::UnlockSecret, acct)?
-            .is_some_and(|s| s.len() == UNLOCK_SECRET_LEN))
-    };
-    let mut items = 0;
-    for &slot_id in pw_slots {
-        items += usize::from(holds_secret(&pwslot_account(store_id, slot_id))?);
-    }
-    let staged = holds_secret(&staging_account_for_dir(dir)?)?;
+    let accounts: BTreeSet<String> = (keychain.list_accounts(KeychainDomain::UnlockSecret)?)
+        .into_iter()
+        .collect();
+    let items = (pw_slots.iter())
+        .filter(|&&slot_id| accounts.contains(&pwslot_account(store_id, slot_id)))
+        .count();
+    let staged = accounts.contains(&staging_account_for_dir(dir)?);
     Ok(Some(KeychainCoverage { items, staged }))
 }
 

@@ -9,11 +9,12 @@ use ofw_keyslot::{Keyring, MissingFloor, Platform};
 
 use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain, NoKeychain};
 use crate::tests_create::{private_dir, private_file};
+use crate::tests_faulty_keychain::{Fault, FaultyKeychain, Op};
 use crate::tests_lifecycle::{pw, TestDir, T0};
 use crate::unlock::{password_slot_ids, staging_account_for_dir, CreateAuth, WalletProbe};
 use crate::wallet_create::create_wallet;
 use crate::wallet_dir::{open_with_keychain, probe_wallet};
-use crate::StorageError;
+use crate::{KeychainError, StorageError};
 
 /// Offset of the first slot's first factor entry: the 120-byte header, slot id and factor count.
 const FIRST_FACTOR: usize = 137;
@@ -118,4 +119,24 @@ fn a_keyring_without_password_slots_has_no_keychain_unlock_and_drops_stale_stagi
         .get(KeychainDomain::UnlockSecret, &staging)
         .unwrap()
         .is_none());
+}
+
+#[test]
+fn probe_lists_the_unlock_items_and_reads_no_secret() {
+    let dir = TestDir::new("probe-list");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    let pass = pw("correct-horse-probe-2");
+    let auth = CreateAuth::KeychainWithPasswordFallback {
+        typed: &pass,
+        retyped: &pass,
+    };
+    drop(create_wallet(&wdir, auth, &mut kc, T0).unwrap());
+    let refuse_reads = |op, domain, _: &str| match (op, domain) {
+        (Op::Get, KeychainDomain::UnlockSecret) => Fault::Fail(KeychainError::AuthFailed),
+        _ => Fault::Pass,
+    };
+    let faulty = FaultyKeychain::new(kc, refuse_reads);
+
+    let probe = probe_wallet(&wdir, &faulty).expect("probe reads no secret");
+    assert_eq!(flags(probe), (true, Some(true)));
 }
