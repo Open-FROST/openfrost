@@ -93,16 +93,22 @@ fn list_descriptors_parses_asymmetric_ranges_and_redacts_debug() {
 }
 
 #[test]
-fn list_descriptors_handles_next_alias_exhausted_range_and_inactive_ranged() {
+fn list_descriptors_handles_next_alias_exhausted_range_and_wallet_name_space() {
     let (server, _cookie, mut client) = start_client("desc-compat-token", RpcLimits::DEFAULT);
-    let json = r#"{"wallet_name":"w","descriptors":[{"desc":"tr(a/0/*)#1","timestamp":1,"active":true,"internal":false,"range":[0,999],"next":7},{"desc":"tr(b/0/*)#2","timestamp":2,"active":true,"internal":false,"range":[0,999],"next_index":1000},{"desc":"tr(c/0/*)#3","timestamp":3,"active":false,"range":[10,99]}]}"#;
+    let json = r#"{"wallet_name":"w","descriptors":[{"desc":"tr(a/0/*)#1","timestamp":1,"active":true,"internal":false,"range":[0,999],"next":7},{"desc":"tr(b/0/*)#2","timestamp":2,"active":true,"internal":false,"range":[0,999],"next_index":1000},{"desc":"tr(c/0/*)#3","timestamp":3,"active":false,"range":[10,99],"next_index":10},{"desc":"addr(tb1pexample)#4","timestamp":4,"active":false}]}"#;
     set_override(&server, json.into());
     let descs = client.list_descriptors("w").expect("compat descriptors");
     assert_eq!(descs[0].next_index, Some(7));
     assert_eq!(descs[1].range, Some((0, 999)));
     assert_eq!(descs[1].next_index, Some(1000));
     assert_eq!(descs[2].range, Some((10, 99)));
-    assert_eq!(descs[2].next_index, None);
+    assert_eq!(descs[2].next_index, Some(10));
+    assert_eq!(
+        (descs[3].internal, descs[3].range, descs[3].next_index),
+        (None, None, None)
+    );
+    let spaced = client.list_descriptors("watch one").expect("spaced wallet");
+    assert_eq!(spaced.len(), 3);
 }
 
 fn malformed_desc_envelope_cases() -> Vec<&'static str> {
@@ -117,16 +123,31 @@ fn malformed_desc_envelope_cases() -> Vec<&'static str> {
     ]
 }
 
+fn malformed_desc_required_field_cases() -> Vec<&'static str> {
+    vec![
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"range":[0,99],"next_index":0}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"internal":null,"range":[0,99],"next_index":0}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"internal":false}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"internal":false,"range":null,"next_index":null}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"internal":false,"range":[0,99]}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"internal":false,"range":[0,99],"next_index":null}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"addr(x)#1","timestamp":1,"active":true,"internal":false}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":false}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":false,"range":[0,99]}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"addr(x)#1","timestamp":1,"active":false,"range":[0,99],"next_index":0}]}"#,
+    ]
+}
+
 fn malformed_desc_range_cases() -> Vec<&'static str> {
     vec![
-        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"range":[0]}]}"#,
-        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"range":[0,1,2]}]}"#,
-        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"range":[10,5]}]}"#,
-        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"range":[0,2147483648]}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"internal":false,"range":[0],"next_index":0}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"internal":false,"range":[0,1,2],"next_index":0}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"internal":false,"range":[10,5],"next_index":5}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"internal":false,"range":[0,2147483648],"next_index":0}]}"#,
         r#"{"wallet_name":"w","descriptors":[{"desc":"addr(x)#1","timestamp":1,"active":false,"next_index":0}]}"#,
-        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"range":[0,99],"next":1,"next_index":2}]}"#,
-        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"range":[10,20],"next_index":9}]}"#,
-        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"range":[0,999],"next_index":1001}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"internal":false,"range":[0,99],"next":1,"next_index":2}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"internal":false,"range":[10,20],"next_index":9}]}"#,
+        r#"{"wallet_name":"w","descriptors":[{"desc":"tr(x/*)#1","timestamp":1,"active":true,"internal":false,"range":[0,999],"next_index":1001}]}"#,
     ]
 }
 
@@ -141,6 +162,7 @@ fn list_descriptors_rejects_invalid_target_and_malformed_responses() {
 
     let cases = malformed_desc_envelope_cases()
         .into_iter()
+        .chain(malformed_desc_required_field_cases())
         .chain(malformed_desc_range_cases());
     for body in cases {
         set_override(&server, body.into());

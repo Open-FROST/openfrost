@@ -122,16 +122,26 @@ fn parse_request_body(body: &[u8]) -> Option<(u64, String, Vec<Value>)> {
     Some((id, method, params))
 }
 
+const MAX_MOCK_HEADER_BYTES: usize = 64 * 1024;
+const MAX_MOCK_HEADERS: usize = 64;
+const MAX_MOCK_BODY_BYTES: usize = 1024 * 1024;
+
 fn read_http_post(stream: &mut TcpStream) -> std::io::Result<(String, Option<String>, Vec<u8>)> {
     let mut reader = BufReader::new(stream);
-    let mut start_line = String::new();
-    reader.read_line(&mut start_line)?;
+    let mut remaining = MAX_MOCK_HEADER_BYTES;
+    let start_line = read_bounded_line(&mut reader, &mut remaining)?;
     let path = start_line
         .split_whitespace()
         .nth(1)
         .unwrap_or("/")
         .to_owned();
-    let (auth, content_len) = read_headers(&mut reader)?;
+    let (auth, content_len) = read_headers(&mut reader, &mut remaining)?;
+    if content_len > MAX_MOCK_BODY_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "mock body too large",
+        ));
+    }
     let mut body = vec![0u8; content_len];
     reader.read_exact(&mut body)?;
     Ok((path, auth, body))
@@ -139,25 +149,49 @@ fn read_http_post(stream: &mut TcpStream) -> std::io::Result<(String, Option<Str
 
 fn read_headers(
     reader: &mut BufReader<&mut TcpStream>,
+    remaining: &mut usize,
 ) -> std::io::Result<(Option<String>, usize)> {
     let mut auth = None;
     let mut content_len = 0usize;
-    loop {
-        let mut line = String::new();
-        reader.read_line(&mut line)?;
+    for _ in 0..MAX_MOCK_HEADERS {
+        let line = read_bounded_line(reader, remaining)?;
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
-            break;
+            return Ok((auth, content_len));
         }
         if let Some((name, value)) = trimmed.split_once(':') {
             if name.eq_ignore_ascii_case("authorization") {
                 auth = Some(value.trim().to_owned());
             } else if name.eq_ignore_ascii_case("content-length") {
-                content_len = value.trim().parse().unwrap_or(0);
+                content_len = value.trim().parse().map_err(|_| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidData, "bad content-length")
+                })?;
             }
         }
     }
-    Ok((auth, content_len))
+    Err(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        "too many mock headers",
+    ))
+}
+
+fn read_bounded_line(
+    reader: &mut BufReader<&mut TcpStream>,
+    remaining: &mut usize,
+) -> std::io::Result<String> {
+    let mut line = String::new();
+    let read = reader
+        .by_ref()
+        .take(*remaining as u64)
+        .read_line(&mut line)?;
+    if read == 0 || !line.ends_with('\n') {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "mock header line truncated or too large",
+        ));
+    }
+    *remaining -= read;
+    Ok(line)
 }
 
 fn write_http(stream: &mut TcpStream, status: &str, body: &str) {

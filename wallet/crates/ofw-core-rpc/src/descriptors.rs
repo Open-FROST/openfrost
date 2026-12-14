@@ -85,14 +85,18 @@ fn parse_one_descriptor(item: &Value) -> Result<ListedDescriptor, CoreRpcError> 
     if desc.is_empty() {
         return Err(CoreRpcError::InvalidResponse);
     }
+    let has_wildcard = desc.contains('*');
     let timestamp = req_u64(item, "timestamp")?;
     let active = req_bool(item, "active")?;
     let internal = opt_bool(item, "internal")?;
-    if !active && internal.is_some() {
+    if active != internal.is_some() || (active && !has_wildcard) {
         return Err(CoreRpcError::InvalidResponse);
     }
     let range = parse_opt_range(item)?;
     let next_index = parse_opt_next_index(item, range)?;
+    if range.is_some() != has_wildcard || next_index.is_some() != has_wildcard {
+        return Err(CoreRpcError::InvalidResponse);
+    }
     Ok(ListedDescriptor {
         desc: desc.to_owned(),
         timestamp,

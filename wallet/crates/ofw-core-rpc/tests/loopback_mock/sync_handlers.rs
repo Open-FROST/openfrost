@@ -38,16 +38,38 @@ pub fn handle_list_since_block(path: &str, id: u64, params: &[Value]) -> (&'stat
 }
 
 pub fn handle_list_descriptors(path: &str, id: u64, params: &[Value]) -> (&'static str, String) {
-    let Some(wallet) = path.strip_prefix("/wallet/") else {
+    let Some(raw_wallet) = path.strip_prefix("/wallet/") else {
         return err_json(id, -19, "Wallet path required");
     };
     if !matches!(params, [] | [Value::Bool(false)]) {
         return err_json(id, -8, "Expected private=false");
     }
+    let Some(wallet) = percent_decode_wallet(raw_wallet) else {
+        return err_json(id, -18, "Invalid wallet path encoding");
+    };
+    let wallet_json = Value::String(wallet).to_string();
     let body = format!(
-        r#"{{"wallet_name":"{wallet}","descriptors":[{{"desc":"tr([01020304/86h/1h/0h]tpubExt/0/*)#11111111","timestamp":1700000000,"active":true,"internal":false,"range":[0,1000],"next":1,"next_index":1}},{{"desc":"tr([01020304/86h/1h/0h]tpubExt/1/*)#22222222","timestamp":1700000000,"active":true,"internal":true,"range":[0,1001],"next":2,"next_index":2}},{{"desc":"addr(tb1pexample)#33333333","timestamp":1700000010,"active":false}}]}}"#
+        r#"{{"wallet_name":{wallet_json},"descriptors":[{{"desc":"tr([01020304/86h/1h/0h]tpubExt/0/*)#11111111","timestamp":1700000000,"active":true,"internal":false,"range":[0,1000],"next":1,"next_index":1}},{{"desc":"tr([01020304/86h/1h/0h]tpubExt/1/*)#22222222","timestamp":1700000000,"active":true,"internal":true,"range":[0,1001],"next":2,"next_index":2}},{{"desc":"addr(tb1pexample)#33333333","timestamp":1700000010,"active":false}}]}}"#
     );
     ok_json(id, &body)
+}
+
+fn percent_decode_wallet(raw: &str) -> Option<String> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hi = (bytes.get(i + 1).copied()? as char).to_digit(16)?;
+            let lo = (bytes.get(i + 2).copied()? as char).to_digit(16)?;
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 fn since_block_txs_json(include_change: bool) -> String {
