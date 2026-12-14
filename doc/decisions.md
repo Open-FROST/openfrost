@@ -489,7 +489,7 @@ OpenFROST uses Inter in two weights, Regular and SemiBold, for the desktop walle
 Android signer's screens and the planned Mac signer's interface. That scope includes Rust's secret
 and confirmation views on the planned phone, tablet and Mac signers. Native SwiftUI controls on
 iPhone and iPad keep Apple's system font through Apple's own APIs, so no OpenFROST code draws SF.
-The parked laptop and Pi signers keep their own fonts. The Frostsnap app uses Noto Sans, so
+The parked laptop signer keeps its own fonts. The Frostsnap app uses Noto Sans, so
 OpenFROST and the Frostsnap app keep separate typefaces.
 
 `wallet/assets/fonts/` holds `Inter-Regular.ttf`, `Inter-SemiBold.ttf` and `OFL.txt`. The two

@@ -10,9 +10,11 @@ The wallet bundles Inter 4.1 in `wallet/assets/fonts/`, as Regular and SemiBold,
 license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two faces.
 
 - **Why.** The project's maintainer chose a face in the style of SF, Apple's system font, for
-  every screen that OpenFROST's own code draws. Apple's license allows SF only as the system font
-  on Apple platforms, and it forbids bundling SF. Inter follows SF's style. Its SIL Open Font
-  License 1.1 lets the MIT-licensed wallet and signers bundle Inter.
+  OpenFROST's wallet and planned signers. Apple's license allows SF only as the system font on
+  Apple platforms, and it forbids bundling SF. Inter follows SF's style. Its SIL Open Font License
+  1.1 lets the MIT-licensed wallet and signers bundle Inter. Native SwiftUI controls on iPhone and
+  iPad keep Apple's system font, and the parked laptop signer keeps its own fonts
+  ([decision 48](../decisions.md#48-bundle-inter-in-place-of-ibm-plex-sans)).
 - **Coverage.** Inter has every character of Latin-1 and Latin Extended-A except the soft hyphen
   (U+00AD) and the deprecated U+0149. [Untrusted text](#untrusted-text-safers) gives the handling
   of those two characters. Inter also has the bitcoin sign (U+20BF), the lozenge (U+25CA) and the
