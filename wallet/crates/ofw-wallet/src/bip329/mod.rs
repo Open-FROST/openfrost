@@ -1,9 +1,13 @@
 //! This module implements BIP-329 label records, Sparrow coin-freeze sync, and JSONL I/O.
 
+mod caps;
 mod parse;
 mod store;
 
+use std::collections::BTreeMap;
 use std::fmt;
+
+use caps::{edit_records_checked, record_bytes, stage_jsonl_records};
 
 pub(crate) use parse::{
     parse_record_value, record_to_value, validate_label_text, validate_store_for_network,
@@ -81,7 +85,16 @@ impl fmt::Debug for Bip329Record {
 }
 
 /// Cumulative byte ceiling across all stored BIP-329 records (12 MiB, fitting 16 MiB snapshots).
+///
+/// The store counts each record as its exact compact JSON line plus one newline, so an export never
+/// exceeds this cap and always re-imports under `MAX_BIP329_BYTES`.
 pub(crate) const MAX_STORE_BYTES: usize = 12 * 1024 * 1024;
+
+/// This keys one stored record by type, normalized reference, and normalized origin.
+pub(super) type RecordKey = (Bip329Type, String, Option<String>);
+
+/// This maps each record key to its record in canonical export order.
+pub(super) type RecordMap = BTreeMap<RecordKey, Bip329Record>;
 
 pub(super) fn empty_record(record_type: Bip329Type, reference: String) -> Bip329Record {
     Bip329Record {
@@ -97,137 +110,10 @@ pub(super) fn is_empty_record(rec: &Bip329Record) -> bool {
     rec.label.is_none() && rec.origin.is_none() && rec.spendable.is_none()
 }
 
-pub(super) fn record_bytes(rec: &Bip329Record) -> usize {
-    rec.reference
-        .len()
-        .saturating_add(rec.label.as_ref().map_or(0, String::len))
-        .saturating_add(rec.origin.as_ref().map_or(0, String::len))
-        .saturating_add(48)
-}
-
-pub(super) fn record_key(record: &Bip329Record) -> (Bip329Type, String, Option<String>) {
+pub(super) fn record_key(record: &Bip329Record) -> RecordKey {
     (
         record.record_type,
         record.reference.clone(),
         record.origin.clone(),
     )
-}
-
-pub(super) fn stage_jsonl_records(
-    existing: &std::collections::BTreeMap<(Bip329Type, String, Option<String>), Bip329Record>,
-    jsonl: &str,
-    expected_net: crate::WalletNetwork,
-) -> Result<Vec<Bip329Record>, crate::WalletError> {
-    let (mut staged, mut new_keys) = (Vec::new(), std::collections::BTreeSet::new());
-    for line in jsonl.lines().filter(|l| !l.trim().is_empty()) {
-        let Some(rec) = parse::parse_line_optional(line, expected_net)? else {
-            continue;
-        };
-        if staged.len() >= MAX_BIP329_RECORDS {
-            return Err(crate::WalletError::InvalidLabelRecord);
-        }
-        let key = record_key(&rec);
-        if !existing.contains_key(&key) {
-            new_keys.insert(key);
-            if existing.len().saturating_add(new_keys.len()) > MAX_BIP329_RECORDS {
-                return Err(crate::WalletError::InvalidLabelRecord);
-            }
-        }
-        staged.push(rec);
-    }
-    Ok(staged)
-}
-
-pub(super) fn update_labels_in_map(
-    records: &mut std::collections::BTreeMap<(Bip329Type, String, Option<String>), Bip329Record>,
-    total_bytes: &mut usize,
-    keys: &[(Bip329Type, String, Option<String>)],
-    cleaned: Option<&str>,
-) -> Result<(), crate::WalletError> {
-    let next = projected_label_bytes(records, *total_bytes, keys, cleaned);
-    if next > MAX_STORE_BYTES {
-        return Err(crate::WalletError::LabelTooLarge);
-    }
-    for key in keys {
-        if let Some(rec) = records.get_mut(key) {
-            rec.label = cleaned.map(str::to_owned);
-            if is_empty_record(rec) {
-                records.remove(key);
-            }
-        }
-    }
-    *total_bytes = next;
-    Ok(())
-}
-
-fn projected_label_bytes(
-    records: &std::collections::BTreeMap<(Bip329Type, String, Option<String>), Bip329Record>,
-    total_bytes: usize,
-    keys: &[(Bip329Type, String, Option<String>)],
-    cleaned: Option<&str>,
-) -> usize {
-    keys.iter().fold(total_bytes, |acc, key| {
-        let Some(rec) = records.get(key) else {
-            return acc;
-        };
-        let base = acc.saturating_sub(record_bytes(rec));
-        let mut tmp = rec.clone();
-        tmp.label = cleaned.map(str::to_owned);
-        if is_empty_record(&tmp) {
-            base
-        } else {
-            base.saturating_add(record_bytes(&tmp))
-        }
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use bitcoin::hashes::Hash;
-    use bitcoin::{OutPoint, Txid};
-
-    use super::{Bip329Record, Bip329Type, LabelStore, MAX_BIP329_RECORDS};
-    use crate::{WalletError, WalletNetwork};
-
-    fn fill_to_cap() -> LabelStore {
-        let mut store = LabelStore::new();
-        for i in 0..MAX_BIP329_RECORDS {
-            let mut bytes = [0u8; 32];
-            bytes[..8].copy_from_slice(&(i as u64).to_le_bytes());
-            store
-                .upsert_record(Bip329Record {
-                    record_type: Bip329Type::Tx,
-                    reference: Txid::from_byte_array(bytes).to_string(),
-                    label: Some("x".into()),
-                    origin: None,
-                    spendable: None,
-                })
-                .unwrap();
-        }
-        store
-    }
-
-    #[test]
-    fn cumulative_record_cap_blocks_excess_sets_and_imports() {
-        let mut store = fill_to_cap();
-        assert_eq!(store.len(), MAX_BIP329_RECORDS);
-        let extra = Txid::from_byte_array([0xff; 32]);
-        let r = store.set_label(
-            Bip329Type::Tx,
-            extra.to_string(),
-            "over",
-            WalletNetwork::Main,
-        );
-        assert_eq!(r, Err(WalletError::InvalidLabelRecord));
-        assert_eq!(
-            store.set_output_spendable(OutPoint::new(extra, 0), false),
-            Err(WalletError::InvalidLabelRecord)
-        );
-        let line = format!(r#"{{"type":"tx","ref":"{extra}","label":"over"}}"#);
-        assert_eq!(
-            store.import_jsonl(&line, WalletNetwork::Main),
-            Err(WalletError::InvalidLabelRecord)
-        );
-        assert_eq!(store.len(), MAX_BIP329_RECORDS);
-    }
 }

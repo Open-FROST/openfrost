@@ -58,7 +58,7 @@ pub enum WalletError {
     UnknownRequiredParam,
     /// A BIP-329 label record is malformed or violates field limits.
     InvalidLabelRecord,
-    /// A user label exceeds the 64 KiB cap or holds a forbidden NUL byte.
+    /// A label exceeds the 64 KiB cap, a label store exceeds its byte cap, or a label holds NUL.
     LabelTooLarge,
     /// A public wallet card JSON document failed schema or threshold validation.
     InvalidWalletCard,
@@ -77,7 +77,7 @@ impl WalletError {
             Self::InvalidUri => "the BIP-21 payment URI isn't valid",
             Self::UnknownRequiredParam => "the BIP-21 URI has an unsupported required parameter",
             Self::InvalidLabelRecord => "the BIP-329 label record isn't valid",
-            Self::LabelTooLarge => "the label exceeds the 64 KiB cap or contains NUL",
+            Self::LabelTooLarge => "the label exceeds a byte cap or contains NUL",
             Self::InvalidWalletCard => "the public wallet card JSON isn't valid",
             _ => return None,
         })

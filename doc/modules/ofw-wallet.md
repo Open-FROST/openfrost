@@ -49,7 +49,9 @@ so results stay byte-for-byte deterministic.
 - **`bip329/`.** `LabelStore` imports and exports the six BIP-329 record types as JSON Lines and
   skips unknown string types. It keeps label edits and `spendable` flags in step across origins.
   It caps a document at `16 MiB`, a label at `64 KiB`, and the store at `100_000` records and
-  `12 MiB`.
+  `12 MiB`. The store counts each record as its exact compact JSON line, escapes and synced
+  `spendable` flags included. An edit that would pass the cap fails and changes nothing, so every
+  export re-imports.
 - **`card/`.** `WalletCard` parses, validates, and encodes version-1 public wallet cards: the name,
   network, descriptor, optional threshold, birthday height, signers, and optional labels. Each
   signer holds a slot, a name, a kind, a manufacturer, a stable id, and an optional fingerprint.

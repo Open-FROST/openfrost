@@ -1,22 +1,20 @@
 //! This module stores BIP-329 labels and Sparrow coin-freeze flags in deterministic `BTreeMap` order.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::str::FromStr;
 
 use bitcoin::OutPoint;
 
 use crate::bip329::{
-    empty_record, parse, record_bytes, record_key, record_to_value, stage_jsonl_records,
-    update_labels_in_map, validate_label_text, Bip329Record, Bip329Type, MAX_BIP329_BYTES,
-    MAX_BIP329_RECORDS, MAX_STORE_BYTES,
+    edit_records_checked, empty_record, parse, record_bytes, record_key, record_to_value,
+    stage_jsonl_records, validate_label_text, Bip329Record, Bip329Type, RecordKey, RecordMap,
+    MAX_BIP329_BYTES, MAX_BIP329_RECORDS, MAX_STORE_BYTES,
 };
 use crate::{WalletError, WalletNetwork};
 
 /// Maximum number of deduplicated recent-label suggestions tracked in memory.
 const MAX_RECENT_LABELS: usize = 32;
-
-type RecordKey = (Bip329Type, String, Option<String>);
 
 /// This stores BIP-329 labels and Sparrow coin-freeze flags in deterministic `BTreeMap` order.
 ///
@@ -24,7 +22,7 @@ type RecordKey = (Bip329Type, String, Option<String>);
 /// Its [`fmt::Debug`] prints only the record count and never exposes labels or references.
 #[derive(Clone, Default)]
 pub struct LabelStore {
-    records: BTreeMap<RecordKey, Bip329Record>,
+    records: RecordMap,
     total_bytes: usize,
     recent: Vec<String>,
 }
@@ -101,12 +99,8 @@ impl LabelStore {
         let cleaned = (!label.trim().is_empty()).then(|| label.to_owned());
         let keys = self.matching_keys(record_type, &normalized);
         if !keys.is_empty() {
-            update_labels_in_map(
-                &mut self.records,
-                &mut self.total_bytes,
-                &keys,
-                cleaned.as_deref(),
-            )?;
+            let set = |rec: &mut Bip329Record| rec.label.clone_from(&cleaned);
+            edit_records_checked(&mut self.records, &mut self.total_bytes, &keys, set)?;
         } else if let Some(text) = cleaned.as_ref() {
             let mut rec = empty_record(record_type, normalized.clone());
             rec.label = Some(text.clone());
@@ -127,7 +121,7 @@ impl LabelStore {
         spendable: bool,
     ) -> Result<(), WalletError> {
         let reference = outpoint.to_string();
-        if self.sync_output_spendable(&reference, spendable) {
+        if self.sync_output_spendable(&reference, spendable)? {
             return Ok(());
         }
         let mut rec = empty_record(Bip329Type::Output, reference.clone());
@@ -135,14 +129,18 @@ impl LabelStore {
         self.insert_checked((Bip329Type::Output, reference, None), rec)
     }
 
-    fn sync_output_spendable(&mut self, reference: &str, spendable: bool) -> bool {
+    /// Sets `spendable` on every origin's record of `reference` within the byte cap.
+    ///
+    /// Returns whether any record matched. On error nothing changes.
+    fn sync_output_spendable(
+        &mut self,
+        reference: &str,
+        spendable: bool,
+    ) -> Result<bool, WalletError> {
         let keys = self.matching_keys(Bip329Type::Output, reference);
-        for key in &keys {
-            if let Some(rec) = self.records.get_mut(key) {
-                rec.spendable = Some(spendable);
-            }
-        }
-        !keys.is_empty()
+        let set = |rec: &mut Bip329Record| rec.spendable = Some(spendable);
+        edit_records_checked(&mut self.records, &mut self.total_bytes, &keys, set)?;
+        Ok(!keys.is_empty())
     }
 
     /// `is_output_frozen` reports whether `outpoint` is marked `spendable: false`.
@@ -192,6 +190,8 @@ impl LabelStore {
 
     /// Inserts or merges one already-validated BIP-329 record while keeping output freeze state
     /// synchronized across origins and enforcing cumulative byte bounds.
+    ///
+    /// On error the store can hold part of the change, so callers stage the store on a clone.
     pub(crate) fn upsert_record(&mut self, record: Bip329Record) -> Result<(), WalletError> {
         let key = record_key(&record);
         let spendable = (record.record_type == Bip329Type::Output)
@@ -203,7 +203,7 @@ impl LabelStore {
         }
         self.merge_record_checked(key, record)?;
         if let Some(sp) = spendable {
-            self.sync_output_spendable(&ref_copy, sp);
+            self.sync_output_spendable(&ref_copy, sp)?;
         }
         Ok(())
     }
@@ -273,3 +273,7 @@ impl LabelStore {
         self.recent.truncate(MAX_RECENT_LABELS);
     }
 }
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;
