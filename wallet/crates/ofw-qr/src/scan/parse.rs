@@ -217,11 +217,19 @@ mod tests {
         let zero_num = [0b0001_0000, 0x00, 0x00];
         let zero_alnum = [0b0010_0000, 0x00, 0x00];
         let zero_byte = [0b0100_0000, 0x00, 0xEC, 0x11];
-        let two_zero_segments = [0b0100_0000, 0x00, 0b0001_0000, 0x00, 0x00];
+        // Byte(0) at bits 0..12, Numeric(0) at bits 12..26 and 0000 terminator at bits 26..30.
+        let two_zero_segments = [0x40, 0x01, 0x00, 0x00];
+        // Byte(0) at bits 0..12 and Byte(0) at bits 12..24 exhaust the stream with no terminator.
+        let two_zero_no_term = [0x40, 0x04, 0x00];
         assert_eq!(parse_segments(&zero_num, 1), DecodeOutcome::Empty);
         assert_eq!(parse_segments(&zero_alnum, 1), DecodeOutcome::Empty);
         assert_eq!(parse_segments(&zero_byte, 1), DecodeOutcome::Empty);
         assert_eq!(parse_segments(&two_zero_segments, 1), DecodeOutcome::Empty);
+        assert_eq!(parse_segments(&two_zero_no_term, 1), DecodeOutcome::Empty);
+        assert_eq!(
+            parse_segments(&[0x40, 0x0F, 0x00, 0x00], 1),
+            DecodeOutcome::Failed
+        );
 
         let empty_encoded = encode_data_codewords(b"", 1, EcLevel::L, Mode::Byte);
         assert_eq!(parse_segments(&empty_encoded, 1), DecodeOutcome::Empty);
