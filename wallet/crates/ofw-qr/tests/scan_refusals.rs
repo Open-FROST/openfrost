@@ -220,6 +220,13 @@ fn stripe_frame_with_three_finders_returns_empty() {
     assert!(read(&frame).is_empty());
 }
 
+fn blit_square(canvas: &mut [u8], width: usize, ox: usize, oy: usize, side: usize, src: &[u8]) {
+    for y in 0..side {
+        let dst = (oy + y) * width + ox;
+        canvas[dst..dst + side].copy_from_slice(&src[y * side..(y + 1) * side]);
+    }
+}
+
 #[test]
 fn noisy_code_beside_stripe_decoy_still_reads() {
     let payload = b"UR:FROST-ENVELOPE/DESPECKLE-OK";
@@ -230,10 +237,28 @@ fn noisy_code_beside_stripe_decoy_still_reads() {
     let (width, height) = (340usize, 172usize);
     let mut canvas = vec![255u8; width * height];
     draw_stripe_decoy(&mut canvas, width, 16, 16);
-    for y in 0..qr_side {
-        let dst = (16 + y) * width + 184;
-        canvas[dst..dst + qr_side].copy_from_slice(&qr[y * qr_side..(y + 1) * qr_side]);
+    blit_square(&mut canvas, width, 184, 16, qr_side, &qr);
+    let frame = Frame::new(&canvas, width, height, width).unwrap();
+    assert_eq!(read(&frame), vec![payload.to_vec()]);
+}
+
+#[test]
+fn noisy_code_beside_three_empty_v40_codes_still_reads() {
+    let empty_v40 = QrCode::encode(b"", EcLevel::L, 40).unwrap();
+    assert_eq!(empty_v40.version(), 40);
+    let (v40_side, v40_px) = render_luma(&empty_v40, 2);
+
+    let payload = b"UR:FROST-ENVELOPE/DESPECKLE-OK";
+    let real = QrCode::encode(payload, EcLevel::M, 1).unwrap();
+    let (qr_side, mut qr) = render_luma(&real, 4);
+    speckle_finder_cores(&mut qr, qr_side, real.size(), 4);
+
+    let (width, height) = (1_150usize, 560usize);
+    let mut canvas = vec![255u8; width * height];
+    for idx in 0..3usize {
+        blit_square(&mut canvas, width, 10 + idx * 380, 10, v40_side, &v40_px);
     }
+    blit_square(&mut canvas, width, 10, 400, qr_side, &qr);
     let frame = Frame::new(&canvas, width, height, width).unwrap();
     assert_eq!(read(&frame), vec![payload.to_vec()]);
 }

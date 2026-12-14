@@ -197,8 +197,9 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    refuses bad digit groups, alphanumeric pairs over 2,024, single codes over 44 and truncated
    counts. It also refuses unsupported mode nibbles (ECI, Kanji, structured append, FNC1 and
    reserved values). It refuses empty payloads, including all-zero streams and zero-count segments.
-   A false triple then leaves results empty so the despeckle retry still runs. The parser stops at
-   the `0000` terminator and ignores trailing bits and `0xEC` or `0x11` pad bytes.
+   An empty decode marks its finders used, skips majority retries and leaves results empty. The
+   despeckle retry then still runs while the shared point budget remains. The parser stops at the
+   `0000` terminator and ignores trailing bits and `0xEC` or `0x11` pad bytes.
 8. **Retries and caps (`mod.rs`).** Each pass samples module centres on every attempted triple
    first. It then retries each failed triple with a 5-point inner majority sample when the module
    size is `1.8` pixels or larger. This order lets a clean code decode before damaged codes spend
@@ -223,7 +224,7 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 | `UrEncoder` `seqNum` restart | 65,535 | This restart keeps `u16`-limited readers decoding during long animations. |
 | QR versions and `qr::QUIET_ZONE` | 1 to 40, 4 modules | ISO/IEC 18004 Model 2 defines these symbol sizes and border widths. |
 | QR payload cap (40-L) | 7,089 / 4,296 / 2,953 | ISO/IEC 18004 Table 7 defines these numeric, alphanumeric and byte maximums. |
-| Scan decoded payload | 1 to 7,089 bytes | The reader refuses empty payloads so all-zero stripes and zero-count segments never block the despeckle retry. |
+| Scan decoded payload | 1 to 7,089 bytes | The reader refuses empty payloads and skips their majority retries, so the despeckle retry still runs while the point budget holds. |
 | `scan::MAX_FRAME_SIDE` | 4,096 pixels | This cap bounds input frame width and height before downsampling. |
 | Scan working image | 1,920 side, 2,073,600 px | This cap bounds per-frame work, memory and `u32` integral sums. |
 | Binarize half-window | 4 to 120 pixels | This clamp adapts to lighting gradients without extreme window sizes. |
@@ -268,7 +269,8 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   clears the scan. A screen that shows the active animation can wipe the scan this way. UR parts
   carry no authentication, and `bc-ur` behaves the same way.
 - **Damaged codes.** A damaged code with valid format words spends points on its grids before
-  Reed-Solomon correction fails. About 15 damaged version-40 codes in one frame use up the point
+  Reed-Solomon correction fails. Empty codes also spend centre-grid points before refusal, though
+  they skip majority retries. About 15 damaged version-40 codes in one frame use up the point
   budget, and a later clean code in that frame then fails to read. The despeckle pass also needs
   points left over.
 - **No wiping or randomness.** The crate holds no secret and wipes no buffers. Callers never place
@@ -313,11 +315,12 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   starvation suites test blank frames, decoy floods, open-corner look-alikes, zero-heavy
   look-alikes, multi-code rows, deduplication, hostile v40 decoys and the 4-payload cap.
   Empty-payload tests check all-zero streams and grids, zero-count segments, encoded empty QR
-  codes, striped three-finder decoys and noisy codes beside striped decoys. Budget
-  tests run a checkerboard frame that uses up the alignment budget and count its real reads.
+  codes and striped three-finder decoys. They also read noisy codes beside a striped decoy or
+  three empty version-40 codes.
+  Budget tests run a checkerboard frame that uses up the alignment budget and count its real reads.
   Striped frames at 10 and 2 pixels a module check that alignment searches pay only for pixels
   read. The tests also read a clean code placed after twelve damaged codes, and a clean
-  version-40 code after three damaged ones. They stop damaged version-40 codes at the point
+  version-40 code after three damaged codes. They stop damaged version-40 codes at the point
   budget.
 - **End-to-end tests (`tests/end_to_end.rs`).** These tests encode 5,000-byte `ur:frost-envelope`
   (fragment cap 200) and `ur:crypto-psbt` (fragment cap 400) payloads as level-L QR animations with

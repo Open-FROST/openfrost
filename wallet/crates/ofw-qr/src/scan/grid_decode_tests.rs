@@ -47,8 +47,8 @@ fn round_trips_versions_and_ec_levels() {
             assert_eq!(code.version(), min_v);
             let grid = grid_from_qr(&code);
             assert_eq!(
-                decode_grid(code.size(), &grid).as_deref(),
-                Some(payload),
+                decode_grid(code.size(), &grid),
+                DecodeOutcome::Payload(payload.to_vec()),
                 "v{min_v}-{level:?}"
             );
         }
@@ -73,14 +73,14 @@ fn corrects_data_module_flips_up_to_limit_and_refuses_beyond() {
         ok_grid[y * code.size() + x] = !ok_grid[y * code.size() + x];
     }
     assert_eq!(
-        decode_grid(code.size(), &ok_grid).as_deref(),
-        Some(b"UR:CHECK".as_slice())
+        decode_grid(code.size(), &ok_grid),
+        DecodeOutcome::Payload(b"UR:CHECK".to_vec())
     );
 
     let mut bad_grid = ok_grid;
     let (x, y) = data_positions[max_errors * 8];
     bad_grid[y * code.size() + x] = !bad_grid[y * code.size() + x];
-    assert_eq!(decode_grid(code.size(), &bad_grid), None);
+    assert_eq!(decode_grid(code.size(), &bad_grid), DecodeOutcome::Failed);
 }
 
 #[test]
@@ -96,8 +96,8 @@ fn tolerates_one_destroyed_format_copy_and_refuses_bad_version_info() {
         damaged[y * s + x] = !damaged[y * s + x];
     }
     assert_eq!(
-        decode_grid(s, &damaged).as_deref(),
-        Some(b"UR:FORMAT-TEST".as_slice())
+        decode_grid(s, &damaged),
+        DecodeOutcome::Payload(b"UR:FORMAT-TEST".to_vec())
     );
 
     let mut wrong_ver = grid_from_qr(&code);
@@ -109,7 +109,7 @@ fn tolerates_one_destroyed_format_copy_and_refuses_bad_version_info() {
         wrong_ver[row * s + col] = dark;
         wrong_ver[col * s + row] = dark;
     }
-    assert_eq!(decode_grid(s, &wrong_ver), None);
+    assert_eq!(decode_grid(s, &wrong_ver), DecodeOutcome::Failed);
 }
 
 #[test]
@@ -139,8 +139,8 @@ fn decodes_annex_i_and_zxing_reference_matrices() {
 #######.####.#..#.#..",
     );
     assert_eq!(
-        decode_grid(s1, &annex_i).as_deref(),
-        Some(b"01234567".as_slice())
+        decode_grid(s1, &annex_i),
+        DecodeOutcome::Payload(b"01234567".to_vec())
     );
 
     let (s2, zxing) = parse_ascii_grid(
@@ -168,8 +168,8 @@ fn decodes_annex_i_and_zxing_reference_matrices() {
 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 1 0 1 0 1",
     );
     assert_eq!(
-        decode_grid(s2, &zxing).as_deref(),
-        Some(b"ABCDEF".as_slice())
+        decode_grid(s2, &zxing),
+        DecodeOutcome::Payload(b"ABCDEF".to_vec())
     );
 }
 
@@ -186,5 +186,5 @@ fn refuses_all_zero_data_grid() {
         }
     }
     write_format_bits(base.size, &mut grid, format_bits(EcLevel::M, 0));
-    assert_eq!(decode_grid(base.size, &grid), None);
+    assert_eq!(decode_grid(base.size, &grid), DecodeOutcome::Empty);
 }

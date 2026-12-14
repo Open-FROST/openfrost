@@ -115,23 +115,44 @@ fn read_bytes(reader: &mut BitReader<'_>, version: u8, out: &mut Vec<u8>) -> Opt
     Some(())
 }
 
+/// Represents the outcome of decoding one QR bit stream or module grid.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum DecodeOutcome {
+    /// The symbol decoded to non-empty payload bytes.
+    Payload(Vec<u8>),
+    /// The symbol decoded cleanly but carried zero payload bytes.
+    Empty,
+    /// Header, Reed-Solomon or segment checks rejected the symbol.
+    Failed,
+}
+
 /// Parses numeric, alphanumeric and byte segments from de-interleaved `data` for `version`.
 ///
-/// Empty payloads return `None`, including all-zero streams and zero-count segments before the
-/// terminator.
-pub(crate) fn parse_segments(data: &[u8], version: u8) -> Option<Vec<u8>> {
+/// Empty payloads return [`DecodeOutcome::Empty`], including all-zero streams and zero-count
+/// segments before the terminator.
+pub(crate) fn parse_segments(data: &[u8], version: u8) -> DecodeOutcome {
     let mut reader = BitReader::new(data);
     let mut out = Vec::new();
     while reader.remaining() >= 4 {
-        match reader.read_bits(4)? {
+        let Some(mode) = reader.read_bits(4) else {
+            return DecodeOutcome::Failed;
+        };
+        let ok = match mode {
             MODE_TERMINATOR => break,
-            MODE_NUMERIC => read_numeric(&mut reader, version, &mut out)?,
-            MODE_ALPHANUMERIC => read_alphanumeric(&mut reader, version, &mut out)?,
-            MODE_BYTE => read_bytes(&mut reader, version, &mut out)?,
-            _ => return None,
+            MODE_NUMERIC => read_numeric(&mut reader, version, &mut out).is_some(),
+            MODE_ALPHANUMERIC => read_alphanumeric(&mut reader, version, &mut out).is_some(),
+            MODE_BYTE => read_bytes(&mut reader, version, &mut out).is_some(),
+            _ => false,
+        };
+        if !ok {
+            return DecodeOutcome::Failed;
         }
     }
-    (!out.is_empty()).then_some(out)
+    if out.is_empty() {
+        DecodeOutcome::Empty
+    } else {
+        DecodeOutcome::Payload(out)
+    }
 }
 
 #[cfg(test)]
@@ -143,61 +164,83 @@ mod tests {
     #[test]
     fn parses_numeric_alphanumeric_and_byte_segments() {
         let num = encode_data_codewords(b"01234567", 1, EcLevel::M, Mode::Numeric);
-        assert_eq!(parse_segments(&num, 1), Some(b"01234567".to_vec()));
+        assert_eq!(
+            parse_segments(&num, 1),
+            DecodeOutcome::Payload(b"01234567".to_vec())
+        );
 
         let alnum = encode_data_codewords(b"UR:TEST/1-2", 1, EcLevel::L, Mode::Alphanumeric);
-        assert_eq!(parse_segments(&alnum, 1), Some(b"UR:TEST/1-2".to_vec()));
+        assert_eq!(
+            parse_segments(&alnum, 1),
+            DecodeOutcome::Payload(b"UR:TEST/1-2".to_vec())
+        );
 
         let bytes = encode_data_codewords(b"hello!", 1, EcLevel::L, Mode::Byte);
-        assert_eq!(parse_segments(&bytes, 1), Some(b"hello!".to_vec()));
+        assert_eq!(
+            parse_segments(&bytes, 1),
+            DecodeOutcome::Payload(b"hello!".to_vec())
+        );
     }
 
     #[test]
     fn refuses_out_of_range_values_truncated_counts_and_unsupported_modes() {
         let bad_num = [0b0001_0000, 0b0000_1111, 0b1110_1000, 0x00];
-        assert_eq!(parse_segments(&bad_num, 1), None);
+        assert_eq!(parse_segments(&bad_num, 1), DecodeOutcome::Failed);
 
         let bad_alnum = [0b0010_0000, 0b0001_0111, 0b1110_1001, 0x00];
-        assert_eq!(parse_segments(&bad_alnum, 1), None);
+        assert_eq!(parse_segments(&bad_alnum, 1), DecodeOutcome::Failed);
 
         let truncated_bytes = [0b0100_0011, 0b0010_0000, 0x41, 0x42];
-        assert_eq!(parse_segments(&truncated_bytes, 1), None);
+        assert_eq!(parse_segments(&truncated_bytes, 1), DecodeOutcome::Failed);
 
         for mode_nibble in [0b0111u8, 0b1000, 0b0011, 0b0101, 0b1001] {
             let stream = [mode_nibble << 4, 0, 0, 0];
-            assert_eq!(parse_segments(&stream, 1), None, "mode {mode_nibble:#06b}");
+            assert_eq!(
+                parse_segments(&stream, 1),
+                DecodeOutcome::Failed,
+                "mode {mode_nibble:#06b}"
+            );
         }
 
         let exact_num = [0b0001_0000, 0b0000_1100, 0b0111_1011];
-        assert_eq!(parse_segments(&exact_num, 1), Some(b"123".to_vec()));
+        assert_eq!(
+            parse_segments(&exact_num, 1),
+            DecodeOutcome::Payload(b"123".to_vec())
+        );
     }
 
     #[test]
     fn refuses_empty_payloads_from_all_zero_and_zero_count_streams() {
-        assert_eq!(parse_segments(&[0u8; 19], 1), None);
-        assert_eq!(parse_segments(&[], 1), None);
+        assert_eq!(parse_segments(&[0u8; 19], 1), DecodeOutcome::Empty);
+        assert_eq!(parse_segments(&[], 1), DecodeOutcome::Empty);
 
         let zero_num = [0b0001_0000, 0x00, 0x00];
         let zero_alnum = [0b0010_0000, 0x00, 0x00];
         let zero_byte = [0b0100_0000, 0x00, 0xEC, 0x11];
         let two_zero_segments = [0b0100_0000, 0x00, 0b0001_0000, 0x00, 0x00];
-        assert_eq!(parse_segments(&zero_num, 1), None);
-        assert_eq!(parse_segments(&zero_alnum, 1), None);
-        assert_eq!(parse_segments(&zero_byte, 1), None);
-        assert_eq!(parse_segments(&two_zero_segments, 1), None);
+        assert_eq!(parse_segments(&zero_num, 1), DecodeOutcome::Empty);
+        assert_eq!(parse_segments(&zero_alnum, 1), DecodeOutcome::Empty);
+        assert_eq!(parse_segments(&zero_byte, 1), DecodeOutcome::Empty);
+        assert_eq!(parse_segments(&two_zero_segments, 1), DecodeOutcome::Empty);
 
         let empty_encoded = encode_data_codewords(b"", 1, EcLevel::L, Mode::Byte);
-        assert_eq!(parse_segments(&empty_encoded, 1), None);
+        assert_eq!(parse_segments(&empty_encoded, 1), DecodeOutcome::Empty);
     }
 
     #[test]
     fn accepts_nonzero_bits_and_pad_bytes_after_terminator() {
         // Numeric "5" (18 bits) + 0000 terminator (4 bits) + nonzero 11 trailing bits + pad bytes.
         let sloppy_tail = [0x10, 0x05, 0x43, 0xEC, 0x11, 0xFF];
-        assert_eq!(parse_segments(&sloppy_tail, 1), Some(b"5".to_vec()));
+        assert_eq!(
+            parse_segments(&sloppy_tail, 1),
+            DecodeOutcome::Payload(b"5".to_vec())
+        );
 
         // A zero-count segment followed by a non-empty segment still decodes its payload.
         let empty_then_byte = [0x40, 0x04, 0x01, 0x41, 0x0F, 0xEC];
-        assert_eq!(parse_segments(&empty_then_byte, 1), Some(b"A".to_vec()));
+        assert_eq!(
+            parse_segments(&empty_then_byte, 1),
+            DecodeOutcome::Payload(b"A".to_vec())
+        );
     }
 }
