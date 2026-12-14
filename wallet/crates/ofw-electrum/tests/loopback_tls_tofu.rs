@@ -254,3 +254,32 @@ mod suite {
         }
     }
 }
+
+#[test]
+fn stalled_tls_peer_distinguishes_hello_empty_and_unexpected_byte() {
+    use std::io::Write;
+    use std::net::TcpStream;
+
+    use common::pin_store::{spawn_stalled_tls_peer, StalledPeerOutcome};
+
+    let (addr, done_tx, handle) = spawn_stalled_tls_peer();
+    let mut tcp = TcpStream::connect(addr).unwrap();
+    tcp.write_all(&[0x16]).unwrap();
+    drop(tcp);
+    drop(done_tx);
+    assert_eq!(handle.join().unwrap(), StalledPeerOutcome::ClientHello);
+
+    let (addr, done_tx, handle) = spawn_stalled_tls_peer();
+    drop(TcpStream::connect(addr).unwrap());
+    drop(done_tx);
+    assert_eq!(handle.join().unwrap(), StalledPeerOutcome::NoBytes);
+
+    let (addr, done_tx, handle) = spawn_stalled_tls_peer();
+    let mut tcp = TcpStream::connect(addr).unwrap();
+    tcp.write_all(&[0x7b]).unwrap();
+    drop(tcp);
+    drop(done_tx);
+    let wrong = handle.join().unwrap();
+    assert_eq!(wrong, StalledPeerOutcome::UnexpectedByte(0x7b));
+    assert!(std::panic::catch_unwind(|| wrong.is_client_hello()).is_err());
+}
