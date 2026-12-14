@@ -5,7 +5,8 @@
 use std::path::Path;
 
 use ofw_keyslot::{
-    Keyring, MissingFloor, OpenError, Platform, RekeyClock, Root, SlotId, StartError, StoreId,
+    CleanupError, Keyring, MissingFloor, OpenError, Platform, RekeyClock, Root, SlotId, StartError,
+    StoreId,
 };
 
 use crate::erase_record::{erase_pending, remove_erase_record, write_erase_record};
@@ -32,25 +33,25 @@ pub(crate) struct OwnedItems {
 pub fn erase_wallet(dir: &Path, keychain: &mut dyn KeychainBackend) -> Result<(), StorageError> {
     let mut root = HardenedRoot::open_existing(dir.to_path_buf())?;
     let resuming = matches!(erase_pending(&root), Ok(true));
-    let owned = match read_keyring_for_erase(&mut root, resuming)? {
+    let keyring = read_keyring_for_erase(&mut root, resuming)?;
+    if !resuming {
+        write_erase_record(&root)?;
+    }
+    let owned = match keyring {
         Some(keyring) => authenticated_items(&mut root, &keyring, keychain)?,
         None => None,
     };
-    erase_entries(&mut root, owned.as_ref(), resuming, keychain)?;
+    erase_entries(&mut root, owned.as_ref(), keychain)?;
     root.remove_locked_dir()
 }
 
-/// Runs erase's recorded steps on a locked root. It writes the record unless the erase resumes,
-/// deletes the unlock items, wipes the allowlisted files and deletes the record last.
+/// Runs erase's steps after the record: it deletes the unlock items, wipes the allowlisted files
+/// and deletes the record last.
 pub(crate) fn erase_entries(
     root: &mut HardenedRoot,
     owned: Option<&OwnedItems>,
-    resuming: bool,
     keychain: &mut dyn KeychainBackend,
 ) -> Result<(), StorageError> {
-    if !resuming {
-        write_erase_record(root)?;
-    }
     delete_unlock_items(root.path(), owned, keychain)?;
     root.erase_wallet_entries_only()?;
     remove_erase_record(root)
@@ -78,10 +79,10 @@ fn read_keyring_for_erase(
 
 /// Returns the store that one of its live `pwslot` items opened at or above the version floor.
 ///
-/// The keyring header isn't authenticated before a slot opens, so a copied or forged keyring can
-/// name another wallet's store. A failed open therefore proves nothing, and erase then deletes
-/// only the directory's own staging item. A keychain read failure stops erase, because erase
-/// can't tell whether an item exists.
+/// The keyring header isn't authenticated before a slot opens, so a forged keyring can name
+/// another wallet's store. A missing floor counts as confirmed, because erase deletes the store.
+/// Erase deletes only its staging item when an open disproves ownership. Any other failure stops
+/// erase with its record kept, because the failure can pass.
 fn authenticated_items(
     root: &mut HardenedRoot,
     keyring: &Keyring,
@@ -93,7 +94,7 @@ fn authenticated_items(
     let (path, fd, dev_ino) = (root.path().to_path_buf(), root.dir_fd(), root.dev_ino());
     let mut states = WalletStates::new(path, fd, dev_ino, RekeyClock::at_rekey(0, 0));
     let mut saw_mismatch = false;
-    let missing = MissingFloor::Refuse;
+    let missing = MissingFloor::Accept;
     match try_live_pwslots(
         root,
         &mut states,
@@ -106,10 +107,27 @@ fn authenticated_items(
             store_id: store.store_id(),
             live_slots: store.slot_ids(),
         })),
-        Err(err @ StorageError::Keychain(_)) => Err(err),
-        Err(err @ StorageError::KeyslotOpen(OpenError::FloorUnreadable(_))) => Err(err),
-        Err(_) => Ok(None),
+        Err(err) if disproves_ownership(&err) => Ok(None),
+        Err(err) => Err(err),
     }
+}
+
+/// Reports whether an open failure shows that erase may not delete the store's items. A keyring
+/// below the floor is an older copy, and the newer keyring owns the items. A keyring that fails
+/// its own checks proves nothing.
+fn disproves_ownership(err: &StorageError) -> bool {
+    matches!(
+        err,
+        StorageError::BelowFloor
+            | StorageError::UnsupportedFactor
+            | StorageError::Password(_)
+            | StorageError::KeyslotOpen(
+                OpenError::SlotSet(_)
+                    | OpenError::SlotNotFound
+                    | OpenError::MissingPassword
+                    | OpenError::Cleanup(CleanupError::BelowFloor)
+            )
+    )
 }
 
 /// Deletes the staging item, then the store's orphaned items, then its live items. An interrupted

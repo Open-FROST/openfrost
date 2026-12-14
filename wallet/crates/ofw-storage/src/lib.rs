@@ -52,6 +52,8 @@ mod tests_create_keychain;
 #[cfg(all(test, unix))]
 mod tests_erase;
 #[cfg(all(test, unix))]
+mod tests_erase_recovery;
+#[cfg(all(test, unix))]
 mod tests_faulty_keychain;
 #[cfg(all(test, unix))]
 mod tests_fs;

@@ -10,6 +10,7 @@ use ofw_keyslot::{
 
 use crate::dir_origin::DirOrigin;
 use crate::entropy::OsEntropy;
+use crate::erase_record::write_erase_record;
 use crate::keychain::{floor_account, KeychainBackend, KeychainDomain};
 use crate::record::unix_to_clock;
 use crate::root::HardenedRoot;
@@ -136,7 +137,9 @@ pub(crate) fn rollback_new_wallet(
         store_id,
         live_slots: vec![kc_slot],
     };
-    if erase_entries(&mut root, Some(&owned), false, kc).is_ok() {
+    let erased =
+        write_erase_record(&root).and_then(|()| erase_entries(&mut root, Some(&owned), kc));
+    if erased.is_ok() {
         let _ = kc.delete(KeychainDomain::VersionFloor, &floor_account(store_id));
         let _ = origin.restore(root);
     }
