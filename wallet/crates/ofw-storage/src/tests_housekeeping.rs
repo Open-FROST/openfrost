@@ -36,14 +36,14 @@ fn replace_reports_an_old_keychain_item_that_it_could_not_delete() {
     let dir = TestDir::new("hk-replace");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
-    let old_acct = pwslot_account(w.store_id(), w.slot_ids()[0]);
+    let old_acct = pwslot_account(w.store_id(), w.slot_ids().unwrap()[0]);
     let target = old_acct.clone();
     let old_delete = move |op, _, account: &str| op == Op::Delete && account == target;
     let hook = on_nth(1, old_delete, || Fault::Fail(KeychainError::AuthFailed));
     let mut faulty = FaultyKeychain::new(kc, hook);
     let pass = pw("correct-horse-replace-1");
 
-    let old_slot = w.slot_ids()[0];
+    let old_slot = w.slot_ids().unwrap()[0];
     w.replace_password_slot(
         Reauth::Keychain,
         old_slot,
@@ -77,6 +77,6 @@ fn a_change_that_commits_and_then_locks_keeps_its_new_metadata() {
         Err(StorageError::KeyslotChange(ChangeError::Cleanup(_)))
     ));
     assert!(w.is_locked());
-    assert_eq!(w.generation(), 2);
-    assert_eq!(w.slot_ids().len(), 2);
+    assert_eq!(w.generation(), Some(2));
+    assert_eq!(w.slot_ids().unwrap().len(), 2);
 }

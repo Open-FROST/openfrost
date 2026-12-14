@@ -5,7 +5,8 @@
 use std::fmt;
 
 use ofw_keyslot::{
-    CleanupError, NewFactor, NewSlot, Password, Rekey, RekeyClock, SlotId, Store, StoreId,
+    ChangeError, CleanupError, NewFactor, NewSlot, Password, Rekey, RekeyClock, SlotId, Store,
+    StoreId,
 };
 
 use crate::entropy::OsEntropy;
@@ -25,19 +26,36 @@ pub struct OpenedWallet {
     pub(crate) states: WalletStates,
     pub(crate) store: Option<Store>,
     pub(crate) store_id: StoreId,
-    pub(crate) generation: u64,
-    pub(crate) state_gen: u64,
-    pub(crate) slot_ids: Vec<SlotId>,
+    /// Holds `None` once a change may have committed without this session seeing the result.
+    meta: Option<StoreMeta>,
     pub(crate) cleanup_issue: Option<CleanupError>,
     pub(crate) keychain_issue: Option<KeychainError>,
+}
+
+/// The store's generations and slots as this session last saw them.
+#[derive(Clone, Debug)]
+struct StoreMeta {
+    generation: u64,
+    state_gen: u64,
+    slot_ids: Vec<SlotId>,
+}
+
+impl StoreMeta {
+    fn of(store: &Store) -> Self {
+        Self {
+            generation: store.generation(),
+            state_gen: store.state_gen(),
+            slot_ids: store.slot_ids(),
+        }
+    }
 }
 
 impl fmt::Debug for OpenedWallet {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("OpenedWallet")
             .field("store_id", &self.store_id)
-            .field("generation", &self.generation)
-            .field("state_gen", &self.state_gen)
+            .field("generation", &self.generation())
+            .field("state_gen", &self.state_gen())
             .field("locked", &self.is_locked())
             .field("poisoned", &self.is_poisoned())
             .finish()
@@ -46,35 +64,37 @@ impl fmt::Debug for OpenedWallet {
 
 impl OpenedWallet {
     pub(crate) fn from_parts(root: HardenedRoot, states: WalletStates, store: Store) -> Self {
-        let store_id = store.store_id();
-        let generation = store.generation();
-        let state_gen = store.state_gen();
-        let slot_ids = store.slot_ids();
-        let cleanup_issue = store.cleanup_issue();
         Self {
             root,
             states,
+            store_id: store.store_id(),
+            meta: Some(StoreMeta::of(&store)),
+            cleanup_issue: store.cleanup_issue(),
             store: Some(store),
-            store_id,
-            generation,
-            state_gen,
-            slot_ids,
-            cleanup_issue,
             keychain_issue: None,
         }
     }
 
     /// Copies the store's metadata after a change, then drops a store that locked. A change can
-    /// commit and lock in its cleanup step, and the committed metadata must still show.
-    pub(crate) fn sync_after_change(&mut self) {
-        if let Some(store) = &self.store {
-            self.generation = store.generation();
-            self.state_gen = store.state_gen();
-            self.slot_ids = store.slot_ids();
-            self.cleanup_issue = store.cleanup_issue();
-            if store.is_locked() {
-                self.lock();
-            }
+    /// commit and lock in its cleanup step, and the committed metadata must still show. After
+    /// `failed`, a `Damaged` or `Uncertain` change, the store keeps its old metadata although
+    /// the commit may have happened, so the session forgets its metadata.
+    pub(crate) fn sync_after_change(&mut self, failed: Option<&ChangeError>) {
+        let Some(store) = &self.store else {
+            return;
+        };
+        let unknown = matches!(
+            failed,
+            Some(ChangeError::Damaged(_) | ChangeError::Uncertain(_))
+        );
+        if unknown {
+            self.meta = None;
+        } else if self.meta.is_some() {
+            self.meta = Some(StoreMeta::of(store));
+        }
+        self.cleanup_issue = store.cleanup_issue();
+        if store.is_locked() {
+            self.lock();
         }
     }
 
@@ -83,19 +103,21 @@ impl OpenedWallet {
         self.store_id
     }
 
-    /// Returns the current keyring generation.
-    pub fn generation(&self) -> u64 {
-        self.generation
+    /// Returns the current keyring generation. Returns `None` after a change that may have
+    /// committed without this session seeing the result. Reopen the wallet to learn the generation.
+    pub fn generation(&self) -> Option<u64> {
+        self.meta.as_ref().map(|meta| meta.generation)
     }
 
-    /// Returns the active sealed state directory generation.
-    pub fn state_gen(&self) -> u64 {
-        self.state_gen
+    /// Returns the active sealed state directory generation, or `None` as for [`Self::generation`].
+    pub fn state_gen(&self) -> Option<u64> {
+        self.meta.as_ref().map(|meta| meta.state_gen)
     }
 
-    /// Returns the slot identifiers in canonical keyring order.
-    pub fn slot_ids(&self) -> Vec<SlotId> {
-        self.slot_ids.clone()
+    /// Returns the slot identifiers in canonical keyring order, or `None` as for
+    /// [`Self::generation`].
+    pub fn slot_ids(&self) -> Option<Vec<SlotId>> {
+        self.meta.as_ref().map(|meta| meta.slot_ids.clone())
     }
 
     /// Returns whether this wallet session is locked and its secrets have been wiped.
@@ -143,7 +165,7 @@ impl OpenedWallet {
             store.rekey(env, &mut OsEntropy, Rekey::Monthly)
         });
         self.states.set_pending_rekey_clock(None);
-        self.sync_after_change();
+        self.sync_after_change(res.as_ref().err());
         res.map_err(map_change_err)?;
         Ok(true)
     }
@@ -158,7 +180,7 @@ impl OpenedWallet {
             Ok(fresh) => Ok(fresh),
             Err(err) => {
                 self.states.set_pending_rekey_clock(None);
-                self.sync_after_change();
+                self.sync_after_change(None);
                 Err(err)
             }
         }
@@ -179,19 +201,22 @@ impl OpenedWallet {
         let res = with_desktop_env(&mut self.root, &mut self.states, keychain, |env| {
             store.add(env, &mut OsEntropy, fresh, &NewSlot { factors: &factors })
         });
-        self.sync_after_change();
+        self.sync_after_change(res.as_ref().err());
         res.map_err(map_change_err)
     }
 
-    fn finish_replace(&mut self, committed: bool, kc: &mut dyn KeychainBackend) {
+    fn finish_replace(&mut self, failed: Option<&ChangeError>, kc: &mut dyn KeychainBackend) {
         self.states.set_pending_rekey_clock(None);
-        self.sync_after_change();
-        if committed && !self.is_locked() {
-            if let Ok(staging) = staging_account_for_dir(self.root.path()) {
-                let issue = sweep_orphan_unlock_items(self.store_id, &self.slot_ids, &staging, kc);
-                self.keychain_issue = issue;
-            }
+        self.sync_after_change(failed);
+        if failed.is_some() || self.is_locked() {
+            return;
         }
+        let (Some(meta), Ok(staging)) = (&self.meta, staging_account_for_dir(self.root.path()))
+        else {
+            return;
+        };
+        let issue = sweep_orphan_unlock_items(self.store_id, &meta.slot_ids, &staging, kc);
+        self.keychain_issue = issue;
     }
 
     /// Replaces `old_slot` with a new user password slot in one atomic re-key commit.
@@ -220,7 +245,7 @@ impl OpenedWallet {
                 &NewSlot { factors: &factors },
             )
         });
-        self.finish_replace(res.is_ok(), keychain);
+        self.finish_replace(res.as_ref().err(), keychain);
         res.map_err(map_change_err)
     }
 }

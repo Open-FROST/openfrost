@@ -107,7 +107,7 @@ fn staging_crash_recovery_promotes_keychain_secret_on_open() {
     let dir = TestDir::new("staging");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     let w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
-    let (store_id, slot_id) = (w.store_id(), w.slot_ids()[0]);
+    let (store_id, slot_id) = (w.store_id(), w.slot_ids().unwrap()[0]);
     drop(w);
 
     let dom = KeychainDomain::UnlockSecret;

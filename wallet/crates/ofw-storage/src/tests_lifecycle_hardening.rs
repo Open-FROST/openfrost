@@ -80,7 +80,7 @@ fn fallback_create_mismatch_rolls_back_cleanly_and_retry_succeeds() {
         retyped: &pass,
     };
     let w = create_wallet(&wdir, good, &mut kc, T0).unwrap();
-    assert_eq!(w.slot_ids().len(), 2);
+    assert_eq!(w.slot_ids().unwrap().len(), 2);
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn failed_replace_never_sweeps_newer_generation_keychain_items() {
     let dir = TestDir::new("replace-fail");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
-    let (store_id, old_slot) = (w.store_id(), w.slot_ids()[0]);
+    let (store_id, old_slot) = (w.store_id(), w.slot_ids().unwrap()[0]);
     let newer_acct = pwslot_account(store_id, SlotId::new([0xEE; 16]));
     kc.set(KeychainDomain::UnlockSecret, &newer_acct, &[0x77u8; 32])
         .unwrap();

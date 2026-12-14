@@ -21,7 +21,7 @@ use crate::{KeychainError, StorageError};
 
 fn keychain_wallet(wdir: &Path, kc: &mut MemoryKeychain) -> String {
     let w = create_wallet(wdir, CreateAuth::Keychain, kc, T0).unwrap();
-    pwslot_account(w.store_id(), w.slot_ids()[0])
+    pwslot_account(w.store_id(), w.slot_ids().unwrap()[0])
 }
 
 fn has_item(kc: &MemoryKeychain, acct: &str) -> bool {

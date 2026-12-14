@@ -2,10 +2,11 @@
 
 #![forbid(unsafe_code)]
 
-use ofw_keyslot::{MissingFloor, REKEY_SECONDS};
+use ofw_keyslot::{ChangeError, MissingFloor, REKEY_SECONDS};
 use ofw_secret::Secret;
 use ofw_tls::{CertPin, PinStore, PinTarget, ServerName};
 
+use crate::fault::plan::{self, Mode};
 use crate::keychain::{
     floor_account, pwslot_account, KeychainBackend, KeychainDomain, MemoryKeychain,
 };
@@ -29,14 +30,55 @@ fn monthly_rekey_rotates_state_dir_and_preserves_records() {
     w.save_snapshot(b"keep-me", T0 + 5).unwrap();
     assert!(!w.is_rekey_due(T0 + 60));
     assert!(!w.run_monthly_rekey(&mut kc, T0 + 60).unwrap());
-    assert_eq!(w.state_gen(), 1);
+    assert_eq!(w.state_gen(), Some(1));
     assert!(w.is_rekey_due(T0 + (REKEY_SECONDS as u64)));
     assert!(w
         .run_monthly_rekey(&mut kc, T0 + (REKEY_SECONDS as u64))
         .unwrap());
-    assert_eq!(w.state_gen(), 2);
+    assert_eq!(w.state_gen(), Some(2));
     assert_eq!(w.snapshot(), Some(&b"keep-me"[..]));
     assert!(!wdir.join("state-0000000000000001").exists());
+}
+
+/// Returns the numbered call of a monthly re-key that reads the new state for adoption. That read
+/// follows the keyring's rename.
+fn adoption_read(due: u64) -> usize {
+    let dir = TestDir::new("rekey-trace");
+    let mut kc = MemoryKeychain::new();
+    let mut w = create_wallet(&dir.wallet(), CreateAuth::Keychain, &mut kc, T0).unwrap();
+    plan::arm(None);
+    w.run_monthly_rekey(&mut kc, due).unwrap();
+    let calls = plan::disarm();
+    let renamed = calls.iter().rposition(|op| *op == "rename").unwrap();
+    renamed
+        + calls[renamed..]
+            .iter()
+            .position(|op| *op == "read")
+            .unwrap()
+}
+
+#[test]
+fn a_rekey_that_cannot_adopt_its_state_leaves_the_session_metadata_unknown() {
+    let due = T0 + REKEY_SECONDS as u64;
+    let at = adoption_read(due);
+    let dir = TestDir::new("rekey-adopt-fails");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    plan::arm(Some((at, Mode::FailOnce)));
+    let err = w.run_monthly_rekey(&mut kc, due).unwrap_err();
+    plan::disarm();
+    assert!(matches!(
+        err,
+        StorageError::KeyslotChange(ChangeError::Damaged(_))
+    ));
+    assert!(w.is_locked());
+    assert_eq!(
+        (w.generation(), w.state_gen(), w.slot_ids()),
+        (None, None, None)
+    );
+    drop(w);
+    let reopened = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap();
+    assert_eq!(reopened.generation(), Some(2));
 }
 
 #[test]
@@ -44,7 +86,7 @@ fn add_and_replace_password_slot_sweeps_old_keychain_item() {
     let dir = TestDir::new("replace");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
-    let (store_id, old_kc_slot) = (w.store_id(), w.slot_ids()[0]);
+    let (store_id, old_kc_slot) = (w.store_id(), w.slot_ids().unwrap()[0]);
     let (p1, p2) = (pw("added-password-slot-1"), pw("replaced-password-slot-2"));
     let added = w
         .add_password_slot(Reauth::Keychain, &p1, &p1, &mut kc)
@@ -60,7 +102,7 @@ fn add_and_replace_password_slot_sweeps_old_keychain_item() {
         )
         .unwrap();
     assert_ne!(new_slot, old_kc_slot);
-    assert!(w.slot_ids().contains(&added));
+    assert!(w.slot_ids().unwrap().contains(&added));
     let old_acct = pwslot_account(store_id, old_kc_slot);
     assert!(kc
         .get(KeychainDomain::UnlockSecret, &old_acct)
@@ -123,7 +165,7 @@ fn erase_wallet_wipes_files_and_unlock_secrets_while_preserving_floor() {
     let dir = TestDir::new("erase");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
-    let (store_id, slot_id) = (w.store_id(), w.slot_ids()[0]);
+    let (store_id, slot_id) = (w.store_id(), w.slot_ids().unwrap()[0]);
     w.save_snapshot(b"erase-me", T0 + 1).unwrap();
     assert_eq!(erase_wallet(&wdir, &mut kc), Err(StorageError::InUse));
     drop(w);

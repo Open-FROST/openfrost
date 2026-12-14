@@ -45,7 +45,7 @@ fn wallet_case(start: Erase) -> Case {
     wallet
         .save_snapshot(&[0x5a; LARGE_SNAPSHOT], T0 + 1)
         .unwrap();
-    let live = pwslot_account(wallet.store_id(), wallet.slot_ids()[0]);
+    let live = pwslot_account(wallet.store_id(), wallet.slot_ids().unwrap()[0]);
     let floor = floor_account(wallet.store_id());
     drop(wallet);
     case.existed = true;

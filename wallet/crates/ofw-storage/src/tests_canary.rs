@@ -74,7 +74,7 @@ fn collect_all_file_bytes(dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
 }
 
 fn collect_keychain_canaries(w: &OpenedWallet, kc: &MemoryKeychain, out: &mut Vec<Vec<u8>>) {
-    for slot in w.slot_ids() {
+    for slot in w.slot_ids().unwrap() {
         let acct = pwslot_account(w.store_id(), slot);
         if let Some(s) = kc.get(KeychainDomain::UnlockSecret, &acct).unwrap() {
             out.push(s.as_bytes().to_vec());
