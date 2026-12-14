@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use ofw_ui::{
     A11yAction, A11yKey, A11yResult, App, Column, Event, Key, Mods, MouseButton, NodeId, NodeIdMap,
-    Point, RailItem, Role, SetInfo, SideRail, Size, States, Theme,
+    Point, RailItem, Rect, Role, SetInfo, SideRail, Size, States, Theme, FOCUS_RING_WIDTH,
+    FOCUS_SEPARATION_WIDTH,
 };
 
 fn key_press(key: Key) -> Event {
@@ -125,13 +126,38 @@ fn side_rail_pointer_click_focuses_and_paints_on_rail_focus_ring() {
     });
     assert_eq!(app.focus(), Some(rail_id));
     assert_eq!(*picked.borrow(), vec![1]);
-    let canvas = app.render();
+    let rail = app.a11y_snapshot().node(rail_id).unwrap().bounds;
+    let ring = item1_bounds
+        .outset(FOCUS_SEPARATION_WIDTH + FOCUS_RING_WIDTH)
+        .intersect(rail)
+        .unwrap();
+    assert_ring_drawn(&mut app, ring);
+}
+
+/// `assert_ring_drawn` compares the frame with and without focus, the selection the same. Focus
+/// must paint accent pixels, and only inside `ring`, the selected item's ring inside the rail.
+fn assert_ring_drawn(app: &mut App, ring: Rect) {
+    let width = app.render().width() as usize;
+    let focused = app.render().pixels().to_vec();
+    let _ = app.set_focus(None);
+    let plain = app.render().pixels().to_vec();
     let accent = Theme::light().accent;
     let accent_px = (u32::from(accent.a) << 24)
         | (u32::from(accent.r) << 16)
         | (u32::from(accent.g) << 8)
         | u32::from(accent.b);
-    assert!(canvas.pixels().contains(&accent_px));
+    let changed: Vec<usize> = (0..focused.len())
+        .filter(|&i| focused[i] != plain[i])
+        .collect();
+    let at = |i: usize| Point::new((i % width) as f32 + 0.5, (i / width) as f32 + 0.5);
+    assert!(
+        changed.iter().any(|&i| focused[i] == accent_px),
+        "focus painted no accent ring"
+    );
+    assert!(
+        changed.iter().all(|&i| ring.contains(at(i))),
+        "focus painted outside the selected item's ring"
+    );
 }
 
 #[test]
