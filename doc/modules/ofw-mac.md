@@ -414,7 +414,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   nothing selected posts no selection notice, also when a selection made and undone before the
   sync left its events queued. A table's selected rows and cells are the ones
   `accessibilitySelectedRows` and `accessibilitySelectedCells` list, its physical data rows and
-  their cells, so an owns relation alone posts no selection notice. A node whose bounds,
+  their cells, so an owns relation alone posts no selection notice. A queued selection event
+  names the table only for a data row of that table or a cell or row header that one of its data
+  rows holds directly, so a header row or a row header outside every data row posts no table
+  selection notice when it is selected or deselected. A node whose bounds,
   effective parent, clip or sort direction changes joins the `AXLayoutChanged` elements, and so
   does the surviving parent of a removed node.
 
@@ -556,7 +559,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `a11y/bridge_target_tests.rs` verify
   `NSString` NUL round-trips, panic catching, sRGB blitting and `acceptsFirstMouse:`. They also
   verify foreign-object rejection, secure notification scrubbing, value, focus and layout
-  diffing, unlock event delivery and token pruning for hidden nodes. `a11y/bridge_target_tests.rs`
+  diffing, unlock event delivery and token pruning for hidden nodes. `a11y/notify_role_tests.rs`
+  checks that a queued selection of a stray row header or header row, selected and deselected,
+  names no table, and that a data row and its cell still do. `a11y/bridge_target_tests.rs`
   checks that each post is checked again at delivery against the live effective tree, secure
   fields and the live focus. The notification tests build their snapshots through
   `a11y/notify_fixtures.rs`, which checks each fixture with `A11ySnapshot::validate`, and the

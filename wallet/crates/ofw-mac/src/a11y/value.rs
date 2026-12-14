@@ -6,6 +6,7 @@ use ofw_ui::{A11yEvent, A11yNode, A11ySnapshot, A11yValue, NodeId, Role, States}
 
 use crate::a11y::map;
 use crate::a11y::notify_state::{PlannedPost, PostTarget};
+use crate::a11y::table_item::data_row_ids;
 use crate::a11y::tree::EffectiveTree;
 
 pub(crate) const AX_SELECTED_ROWS_CHANGED: &str = "AXSelectedRowsChanged";
@@ -145,7 +146,7 @@ pub(crate) fn selection_target(
             anc(&[Role::Menu], AX_SELECTED_CHILDREN_CHANGED)?
         }
         Role::RadioButton => anc(&[Role::Group], AX_SELECTED_CHILDREN_CHANGED)?,
-        Role::Cell | Role::RowHeader => anc(&[Role::Table], AX_SELECTED_CELLS_CHANGED)?,
+        Role::Cell | Role::RowHeader => cell_selection_target(snapshot, tree, node.id)?,
         _ => return None,
     };
     (tree.contains(pair.0) && live_visible(snapshot, pair.0).is_some()).then_some(pair)
@@ -157,10 +158,33 @@ fn row_selection_target(
     id: NodeId,
 ) -> Option<(NodeId, &'static str)> {
     match find_ancestor_role(snapshot, tree, id, &[Role::Table, Role::List])? {
-        (pid, Role::Table) => Some((pid, AX_SELECTED_ROWS_CHANGED)),
+        (pid, Role::Table) => {
+            let rows = data_row_ids(snapshot, snapshot.node(pid)?);
+            rows.contains(&id)
+                .then_some((pid, AX_SELECTED_ROWS_CHANGED))
+        }
         (pid, Role::List) => Some((pid, AX_SELECTED_CHILDREN_CHANGED)),
         _ => None,
     }
+}
+
+/// `cell_selection_target` names the table whose selected-cell getter can list `id`: one of its
+/// data rows must hold `id` directly, as `selected_cell_ids` reads it.
+fn cell_selection_target(
+    snapshot: &A11ySnapshot,
+    tree: &EffectiveTree,
+    id: NodeId,
+) -> Option<(NodeId, &'static str)> {
+    let (pid, _) = find_ancestor_role(snapshot, tree, id, &[Role::Table])?;
+    let holds = |rid: &NodeId| {
+        snapshot
+            .node(*rid)
+            .is_some_and(|r| r.children.contains(&id))
+    };
+    let rows = data_row_ids(snapshot, snapshot.node(pid)?);
+    rows.iter()
+        .any(holds)
+        .then_some((pid, AX_SELECTED_CELLS_CHANGED))
 }
 
 fn find_ancestor_role(
