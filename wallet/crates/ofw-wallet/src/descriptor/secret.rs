@@ -1,5 +1,5 @@
-//! This module detects and refuses extended private keys and WIF secrets without constructing
-//! unzeroized private-key objects.
+//! This module detects and refuses extended private keys, WIF secrets, and BIP-38 encrypted
+//! private keys without constructing unzeroized private-key objects.
 //!
 //! A candidate window must start with a Base58 prefix that every encoding of its kind shares, so
 //! ordinary Base58 text costs no decode. Candidate Base58Check payloads are decoded into a fixed
@@ -21,6 +21,15 @@ const WIF_UNCOMPRESSED_LEN: usize = 51;
 
 /// Base58 length of every compressed WIF secret (a 38-byte payload).
 const WIF_COMPRESSED_LEN: usize = 52;
+
+/// Base58 length of every BIP-38 encrypted private key (a 43-byte payload).
+const BIP38_LEN: usize = 58;
+
+/// BIP-38 two-byte version prefixes, without and with EC multiplication.
+const BIP38_VERSIONS: [[u8; 2]; 2] = [[0x01, 0x42], [0x01, 0x43]];
+
+/// This decides whether one candidate window decodes to a secret, and wipes what it decoded.
+type Decoder = fn(&str) -> bool;
 
 /// Known extended private key human-readable prefixes refused on watch-only inputs.
 const XPRV_PREFIXES: [&str; 10] = [
@@ -55,7 +64,7 @@ pub(crate) fn contains_secret_key_material(text: &str) -> bool {
 fn token_holds_secret(token: &str, budget: &mut usize) -> bool {
     XPRV_PREFIXES.iter().any(|p| token.starts_with(p))
         || holds_glued_xprv(token, budget)
-        || holds_wif(token, budget)
+        || holds_prefixed_secret(token, budget)
 }
 
 /// Checks each mid-token extended private key prefix, because a valid public key can hold such a
@@ -70,14 +79,27 @@ fn holds_glued_xprv(token: &str, budget: &mut usize) -> bool {
     })
 }
 
-/// Checks every window that starts with a WIF prefix, standalone or glued to other text.
-fn holds_wif(token: &str, budget: &mut usize) -> bool {
+/// Checks every window that starts with a WIF or BIP-38 prefix, standalone or glued to other
+/// text.
+fn holds_prefixed_secret(token: &str, budget: &mut usize) -> bool {
     let bytes = token.as_bytes();
     (0..bytes.len()).any(|start| {
-        wif_window_len(&bytes[start..])
-            .and_then(|len| token.get(start..start + len))
-            .is_some_and(|window| refuses_candidate(window, budget, is_wiped_base58_wif))
+        prefixed_window(&bytes[start..]).is_some_and(|(len, is_secret)| {
+            token
+                .get(start..start + len)
+                .is_some_and(|window| refuses_candidate(window, budget, is_secret))
+        })
     })
+}
+
+/// Returns the window length and the decoder when `head` starts with a WIF or BIP-38 prefix.
+///
+/// Every BIP-38 key with a BIP-38 flag byte starts with `6P`.
+fn prefixed_window(head: &[u8]) -> Option<(usize, Decoder)> {
+    match head {
+        [b'6', b'P', ..] => Some((BIP38_LEN, is_wiped_base58_bip38)),
+        _ => wif_window_len(head).map(|len| (len, is_wiped_base58_wif as Decoder)),
+    }
 }
 
 /// Returns the WIF length for a window when `head` starts with a two-character WIF prefix.
@@ -95,7 +117,7 @@ fn wif_window_len(head: &[u8]) -> Option<usize> {
 }
 
 /// Decodes one Base58 candidate under the scan budget. An exhausted budget refuses the input.
-fn refuses_candidate(window: &str, budget: &mut usize, is_secret: fn(&str) -> bool) -> bool {
+fn refuses_candidate(window: &str, budget: &mut usize, is_secret: Decoder) -> bool {
     if !is_all_base58(window) {
         return false;
     }
@@ -116,6 +138,18 @@ fn is_wiped_base58_wif(token: &str) -> bool {
         let slice = &buf[start..];
         let valid_len = (slice.len() == 37) || (slice.len() == 38 && slice[33] == 0x01);
         valid_len && matches!(slice[0], 0x80 | 0xef) && verify_wiped_checksum(slice)
+    });
+    wipe(&mut buf);
+    found
+}
+
+fn is_wiped_base58_bip38(token: &str) -> bool {
+    let mut buf = [0u8; 43];
+    let found = decode_base58_into(token, &mut buf).is_some_and(|start| {
+        let slice = &buf[start..];
+        slice.len() == 43
+            && BIP38_VERSIONS.iter().any(|ver| slice[..2] == ver[..])
+            && verify_wiped_checksum(slice)
     });
     wipe(&mut buf);
     found

@@ -12,6 +12,9 @@ const MAIN_WIF: &str = "5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ";
 const SAMPLE_TXID: &str = "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b";
 const NET: WalletNetwork = WalletNetwork::Main;
 
+/// BIP-38 test vector without EC multiplication.
+const BIP38_KEY: &str = "6PRVWUbkzzsbcVac2qwfssoUJAN1Xhrg6bNk8J7Nzm5H7kxEbn2Nh2ZoGg";
+
 fn addr_line(field: &str, value: &str) -> String {
     format!(r#"{{"type":"addr","ref":"{MAIN_ADDR}","{field}":"{value}"}}"#)
 }
@@ -29,6 +32,7 @@ fn labels_refuse_plain_and_glued_secrets_but_keep_benign_text() {
         MAIN_WIF.to_owned(),
         format!("k{MAIN_WIF}"),
         format!("{}{MAIN_WIF}", "a".repeat(120)),
+        format!("paper backup {BIP38_KEY}"),
     ] {
         let set = store.set_label(Bip329Type::Addr, MAIN_ADDR, None, &secret);
         assert_eq!(set, Err(WalletError::PrivateKeyRefused));

@@ -143,7 +143,8 @@ wallet state.
 ## Security
 
 - **Key refusal.** `WalletDescriptor::parse`, `Bip21Uri`, `LabelStore`, and `WalletCard` reject
-  extended private keys and WIF secrets with `WalletError::PrivateKeyRefused`. The descriptor scan
+  extended private keys, WIF secrets, and BIP-38 encrypted private keys with
+  `WalletError::PrivateKeyRefused`. The descriptor scan
   covers the whole input and skips only a well-formed trailing checksum, so text after any other `#`
   gets the same scan. `from_pair` scans both inputs before it parses either input. The scan decodes
   a Base58 window only when the window starts with a prefix that every key of its kind shares. One
@@ -151,6 +152,10 @@ wallet state.
   `PrivateKeyRefused`, so decoy text can't hide a later secret. A label with more than 256
   WIF-prefixed windows is therefore refused, also inside a label import or a card. Errors never echo
   input.
+- **Seed phrases (ruling).** The scan doesn't look for BIP-39 seed phrases. Design 20 keeps keys
+  and seeds out of the wallet, but it names no refusal of phrases in public text. A word-list check
+  would also refuse ordinary labels, because many BIP-39 words are common English words. The BIP-38
+  check costs only a `6P` prefix check and one bounded decode, so the scan covers BIP-38 keys.
 - **Proof tokens.** Only `verify_raw_tx` creates `VerifiedTx`, so a caller can't pass an
   unverified transaction where the API needs a verified transaction.
 - **Checkpoints and difficulty.** `Checkpoint::default_for_birthday` returns genesis without
