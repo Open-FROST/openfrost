@@ -415,8 +415,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   field gives its length, since typing moves the caret one place per character and leaves it at
   the end. So a secure field posts no `AXSelectedTextChanged` for caret or selection events, and
   `accessibilitySelectedTextRange` returns `NSNotFound`. Its role, name, focus, required and
-  invalid states still reach VoiceOver. `20a-wallet-accessibility.md` lists caret events for a
-  secure field; `ofw-mac` exposes none until the spec decides that the length may be exposed.
+  invalid states still reach VoiceOver. `doc/design/wallet-accessibility.md` specifies the same:
+  a secure field posts no caret or selection-offset notices.
 - `a11y/table.rs` and `a11y/table_item.rs` retain `this` across `ScrollToRow`, exclude empty status
   rows from data rows, check nonempty bounds for `AXVisibleRows` and expose
   `accessibilitySelectedCells`.
