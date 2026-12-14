@@ -81,6 +81,17 @@ fn first_printable_key_char(text: &str) -> Option<char> {
     Some(ch)
 }
 
+/// `press_types_text` reports whether a press of the physical key `key_code` holding `mods` can
+/// type text. It reads the key code, never a translated character, so a dead key or a key with no
+/// ANSI character counts as typing. Command or Control makes a shortcut, and a named key other
+/// than Space types nothing.
+pub fn press_types_text(key_code: u16, mods: Mods) -> bool {
+    let named = SPECIAL_KEYS
+        .iter()
+        .any(|&(code, key)| code == key_code && key != Key::Space);
+    !mods.cmd && !mods.ctrl && !named
+}
+
 /// `translate_key_event` builds an [`Event::Key`] from AppKit key code, text and modifier flags.
 pub fn translate_key_event(
     key_code: u16,

@@ -222,18 +222,25 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   field like a character key, so no ancestor sees the press or drops the typed space. Every other
   named key reports a control or function-key character and sends no `Event::Text`.
 - Secure key admission is decided once, at the press, and recorded on the press. `app_keys.rs`
-  makes the one tracker call for every keyboard entry point. `keyDown:` plans the press first,
-  then `admit_key_down` reconciles Carbon and, for a fresh press, runs its direct secure batch
-  through `filter_direct_batch`, the only time the typing filter judges that press. The verdict is
-  stored on the press by `SecureKeyTracker::admit_press`; a refused batch drops there, wiped. A
+  makes the one tracker call for every keyboard entry point. Admission reads a `KeyPress` from
+  the event itself: the key code, the modifiers from `modifierFlags` and `isARepeat`, never the
+  translated character. `keyDown:` plans the press first, then `admit_key_down` reconciles Carbon
+  and judges a fresh press once. `press_types_text` counts every key without Command or Control
+  as typing unless it is a named key other than Space, so a dead key or a key with no ANSI
+  character needs confirmed secure input too; the press's direct secure batch must also pass
+  `filter_direct_batch`. The verdict and the event's modifiers are stored on the press by
+  `SecureKeyTracker::admit_press`; a refused batch drops there, wiped. A
   menu key equivalent never reaches `keyDown:`. Every menu item the app builds therefore targets
   `OFWMenuTarget`, which passes `NSApp.currentEvent` and the item's action to `run_menu_action`.
   That function makes the same tracker call when the event is a key-down and runs the action
   only if the press is admitted. A mouse choice, or any other event, runs the action and records
   nothing; the event type is checked before any key-only selector. `run_menu_action` and
   `HeadlessA11y::choose_menu_item` are `unsafe fn`s whose callers pass null or a live `NSEvent`;
-  a `compile_fail` doctest proves safe code cannot call the headless one. `keyUp:` calls only
-  `SecureKeyTracker::follow` with `KeyFollow::Release`.
+  a `compile_fail` doctest proves safe code cannot call the headless one. A menu key equivalent
+  is judged by its key code and modifiers alone, so one that translates to no character fails
+  closed. `keyUp:` calls only `SecureKeyTracker::follow` with `KeyFollow::Release`, for every
+  release, also one whose key no longer translates, so the release always ends its press; only a
+  translated release is dispatched.
 - AppKit can deliver a key equivalent to a menu item in these places, and each one makes the tracker
   call: a menu bar command (`menuBarItemChosen:`), a standard action (the target answers the
   action's own AppKit selector, such as `performZoom:`, then forwards it to `NSApp` or the responder
@@ -506,6 +513,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   events and mounts the probe fields. It also checks that the repeat and the release of a key that
   went down in a plain field never reach a secure field that gains focus. Its blur tests start
   from an active host and assert both activation flags, so each blur is a real change.
+  `tests/secure_key_codes.rs` runs the same way with `kVK_ISO_Section`, a key outside the ANSI
+  table. It checks that a dead press under unconfirmed Carbon never types on its repeat, that a
+  Command dead press never types on a repeat after Command lifts, with Carbon off or on, that a
+  release that no longer translates still ends its press, and that a menu key equivalent that
+  does not translate runs nothing.
   `tests/secure_key_admission.rs` runs the same way. It checks that a press refused while Carbon
   was off stays refused, in repeat and release, after `set_active(true)` confirms Carbon; that an
   admitted press ends at a blur of the app and window, of the app alone and of the window alone,

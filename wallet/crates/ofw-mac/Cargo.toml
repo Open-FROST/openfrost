@@ -53,5 +53,9 @@ name = "menu_key_routes"
 harness = false
 
 [[test]]
+name = "secure_key_codes"
+harness = false
+
+[[test]]
 name = "step_wipe"
 harness = false

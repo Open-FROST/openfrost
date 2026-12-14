@@ -1,36 +1,33 @@
 //! This module makes the one secure-key tracker call for every keyboard entry point: a `keyDown:`
 //! press, a key equivalent of any menu item the app builds, which never reaches `keyDown:`, and a
-//! `keyUp:`. Admission is
-//! decided once, at the press; repeats and releases follow the recorded decision.
+//! `keyUp:`. Admission is decided once, at the press, from the event's own key code and modifier
+//! flags; repeats and releases follow the recorded decision.
 
 use std::cell::Cell;
 
-use ofw_ui::{Event, Mods};
+use ofw_ui::A11ySnapshot;
 
 use crate::app::{is_headless, with_state, with_state_mut};
 use crate::app_host::reconcile_secure_input;
+use crate::events::press_types_text;
 use crate::objc::{class, sel, send_id_0, Id, NIL};
-use crate::secure::{allows_direct_event, filter_direct_batch, KeyDownPlan};
-use crate::secure_keys::KeyFollow;
-use crate::text_input_ns::{event_is_repeat, event_key_code, is_key_down_event, translate_ns_key};
+use crate::secure::{filter_direct_batch, KeyDownPlan};
+use crate::secure_keys::{KeyFollow, SecureKeyTracker};
+use crate::text_input_ns::{is_key_down_event, key_press, KeyPress};
 
 /// `admit_key_down` makes the tracker call for a `keyDown:` press after reconciling Carbon. A
-/// fresh press runs its direct secure batch through the typing filter, the only time the filter
-/// judges it, and records the verdict on the press; a repeat follows that record and never reads
-/// Carbon. It returns the plan to run, or `None` when the press drops, which wipes its batch.
-pub(crate) fn admit_key_down(
-    key_code: u16,
-    ev: Option<&Event>,
-    is_repeat: bool,
-    plan: KeyDownPlan,
-) -> Option<KeyDownPlan> {
+/// fresh press is judged once: by its key code and modifiers, and by the typing filter over its
+/// direct secure batch. The verdict is recorded on the press; a repeat follows that record and
+/// never reads Carbon. It returns the plan to run, or `None` when the press drops, which wipes
+/// its batch.
+pub(crate) fn admit_key_down(press: KeyPress, plan: KeyDownPlan) -> Option<KeyDownPlan> {
     reconcile_secure_input();
-    let (plan, typing_ok) = if is_repeat {
-        (Some(plan), true)
-    } else {
-        filter_press(plan)
-    };
-    let admitted = track_key(key_code, ev, is_repeat, typing_ok);
+    if press.is_repeat {
+        let follows = follow_key(press, KeyFollow::Repeat).unwrap_or(true);
+        return follows.then_some(plan);
+    }
+    let (plan, batch_ok) = filter_press(plan);
+    let admitted = record_press(press, batch_ok && allows_press(press));
     plan.filter(|_| admitted)
 }
 
@@ -48,57 +45,58 @@ fn filter_press(plan: KeyDownPlan) -> (Option<KeyDownPlan>, bool) {
     }
 }
 
-/// `admit_key_equivalent` makes the same tracker call for a menu key equivalent. A menu command
-/// types nothing, so the typing filter judges the key event alone.
-fn admit_key_equivalent(key_code: u16, ev: Option<&Event>, is_repeat: bool) -> bool {
-    reconcile_secure_input();
-    let typing_ok = with_state(|s| ev.is_none_or(|ev| allows_direct_event(&s.secure_input, ev)))
-        .unwrap_or(true);
-    track_key(key_code, ev, is_repeat, typing_ok)
+/// `allows_press` is the typing filter's verdict on a fresh `press` from its key code and
+/// modifiers alone: a press that can type text needs confirmed secure input. It never reads a
+/// translated character, so a key that translates to none is judged as well, and it fails closed
+/// with no app state.
+fn allows_press(press: KeyPress) -> bool {
+    let confirmed = with_state(|s| s.secure_input.allows_secure_typing()).unwrap_or(false);
+    confirmed || !press_types_text(press.code, press.mods)
 }
 
-/// `track_key` is the one tracker call: a fresh press records `typing_ok` on the press, and a
-/// repeat follows the recorded admission.
-fn track_key(key_code: u16, ev: Option<&Event>, is_repeat: bool, typing_ok: bool) -> bool {
+/// `admit_key_equivalent` makes the same tracker call for a menu key equivalent. A menu command
+/// types nothing, so a fresh press is judged by its key code and modifiers alone.
+fn admit_key_equivalent(press: KeyPress) -> bool {
+    reconcile_secure_input();
+    if press.is_repeat {
+        return follow_key(press, KeyFollow::Repeat).unwrap_or(true);
+    }
+    record_press(press, allows_press(press))
+}
+
+/// `with_tracker` lends `f` the tracker, the focus snapshot and the focus change count while the
+/// window is open.
+fn with_tracker<R>(f: impl FnOnce(&mut SecureKeyTracker, &A11ySnapshot, u64) -> R) -> Option<R> {
     with_state_mut(|s| {
         if !s.window_open {
-            return true;
+            return None;
         }
         let snap = s.app.a11y_snapshot();
         let changes = s.app.focus_changes();
-        let mods = key_mods(ev);
-        let keys = &mut s.pressed_secure_keys;
-        if is_repeat {
-            keys.follow(key_code, KeyFollow::Repeat, &snap, mods, changes)
-        } else {
-            keys.admit_press(key_code, &snap, mods, typing_ok, changes)
-        }
+        Some(f(&mut s.pressed_secure_keys, &snap, changes))
+    })
+    .flatten()
+}
+
+/// `record_press` records `typing_ok` on a fresh press and reports whether it may dispatch.
+fn record_press(press: KeyPress, typing_ok: bool) -> bool {
+    with_tracker(|keys, snap, changes| {
+        keys.admit_press(press.code, snap, press.mods, typing_ok, changes)
     })
     .unwrap_or(true)
 }
 
-/// `allow_key_up` reports whether a `keyUp:` may dispatch. The release follows the recorded
-/// admission of its press and never reads Carbon.
-pub(crate) fn allow_key_up(key_code: u16, ev: &Event) -> bool {
-    with_state_mut(|s| {
-        if !s.window_open {
-            return false;
-        }
-        let snap = s.app.a11y_snapshot();
-        let changes = s.app.focus_changes();
-        let mods = key_mods(Some(ev));
-        let keys = &mut s.pressed_secure_keys;
-        keys.follow(key_code, KeyFollow::Release, &snap, mods, changes)
-    })
-    .unwrap_or(false)
+/// `follow_key` reports whether a repeat or the release of `press` follows its recorded press, or
+/// `None` with the window closed.
+fn follow_key(press: KeyPress, kind: KeyFollow) -> Option<bool> {
+    with_tracker(|keys, snap, changes| keys.follow(press.code, kind, snap, press.mods, changes))
 }
 
-/// `key_mods` gives the modifiers of the key event `ev`, or none.
-fn key_mods(ev: Option<&Event>) -> Mods {
-    match ev {
-        Some(Event::Key { mods, .. }) => *mods,
-        _ => Mods::NONE,
-    }
+/// `allow_key_up` reports whether a `keyUp:` may dispatch. The release follows the recorded
+/// admission of its press and never reads Carbon. It runs for every release, also one whose key
+/// no longer translates, so the release always ends its tracked press.
+pub(crate) fn allow_key_up(press: KeyPress) -> bool {
+    follow_key(press, KeyFollow::Release).unwrap_or(false)
 }
 
 /// `run_menu_action` runs the chosen menu item's `action` for `event`, the event AppKit is
@@ -113,14 +111,8 @@ pub(crate) unsafe fn run_menu_action(event: Id, action: impl FnOnce()) {
     // SAFETY: The caller passes null or a live `NSEvent`.
     if unsafe { is_key_down_event(event) } {
         // SAFETY: `event` is a live key-down `NSEvent`, so it answers the key selectors.
-        let (code, is_repeat, key_ev) = unsafe {
-            (
-                event_key_code(event),
-                event_is_repeat(event),
-                translate_ns_key(event, true),
-            )
-        };
-        if code.is_some_and(|code| !admit_key_equivalent(code, key_ev.as_ref(), is_repeat)) {
+        let press = unsafe { key_press(event) };
+        if !press.is_some_and(admit_key_equivalent) {
             return;
         }
     }
