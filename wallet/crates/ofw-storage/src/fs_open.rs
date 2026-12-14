@@ -9,7 +9,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::fs_unix::{current_uid, fchmod_0700};
-use crate::layout::{ERASE_FILE, KEYRING_FILE};
+use crate::layout::{is_hex_state_dir, ERASE_FILE, KEYRING_FILE, KEYRING_TEMP_FILE};
 use crate::StorageError;
 
 /// Rejects empty paths, embedded NULs, trailing `/` and `.`/`..` final components so `O_NOFOLLOW`
@@ -160,7 +160,8 @@ pub(crate) fn anchor_canonical_path(
     Ok(canon)
 }
 
-/// Refuses a directory that holds an erase record, a keyring or any other entry.
+/// Refuses a directory that holds an erase record, a keyring or any entry other than the leftovers
+/// of an interrupted create, which `ofw_keyslot::start` then sweeps under the directory lock.
 pub(crate) fn ensure_dir_empty(canon: &Path) -> Result<(), StorageError> {
     if fs::symlink_metadata(canon.join(ERASE_FILE)).is_ok() {
         return Err(StorageError::ErasePending);
@@ -168,14 +169,23 @@ pub(crate) fn ensure_dir_empty(canon: &Path) -> Result<(), StorageError> {
     if fs::symlink_metadata(canon.join(KEYRING_FILE)).is_ok() {
         return Err(StorageError::AlreadyExists);
     }
-    if fs::read_dir(canon)
-        .map_err(|e| StorageError::Io("create_dir", e.kind()))?
-        .next()
-        .is_some()
-    {
-        return Err(StorageError::Io("create_dir", ErrorKind::DirectoryNotEmpty));
+    let io = |e: io::Error| StorageError::Io("create_dir", e.kind());
+    for entry in fs::read_dir(canon).map_err(io)? {
+        let entry = entry.map_err(io)?;
+        if !is_creation_leftover(&entry.file_name(), &entry.file_type().map_err(io)?) {
+            return Err(StorageError::Io("create_dir", ErrorKind::DirectoryNotEmpty));
+        }
     }
     Ok(())
+}
+
+/// Reports whether an entry is one that a create interrupted before its first commit leaves.
+fn is_creation_leftover(name: &std::ffi::OsStr, kind: &fs::FileType) -> bool {
+    match name.to_str() {
+        Some(KEYRING_TEMP_FILE) => !kind.is_dir(),
+        Some(name) => is_hex_state_dir(name) && kind.is_dir(),
+        None => false,
+    }
 }
 
 pub(crate) fn tighten_dir_mode(dir: &File) -> Result<(), StorageError> {

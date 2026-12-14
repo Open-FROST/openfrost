@@ -42,6 +42,8 @@ mod tests_canary;
 #[cfg(test)]
 mod tests_codec;
 #[cfg(all(test, unix))]
+mod tests_create;
+#[cfg(all(test, unix))]
 mod tests_erase;
 #[cfg(all(test, unix))]
 mod tests_faulty_keychain;
