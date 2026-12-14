@@ -4,12 +4,14 @@
 
 #![forbid(unsafe_code)]
 
-use ofw_keyslot::{ChangeCause, ChangeError, MissingFloor};
+use std::io::ErrorKind;
+
+use ofw_keyslot::{ChangeCause, ChangeError, FloorError, IoError, MissingFloor};
 
 use crate::keychain::MemoryKeychain;
 use crate::tests_lifecycle::{pw, TestDir, T0};
 use crate::tests_umask::{child_umask, is_child, run_child, wallet_of_parent, NARROWING_UMASKS};
-use crate::unlock::{CreateAuth, Reauth};
+use crate::unlock::{change_error, map_change_err, CreateAuth, Reauth};
 use crate::wallet_create::create_wallet;
 use crate::wallet_dir::open_with_password;
 use crate::StorageError;
@@ -59,4 +61,23 @@ fn slot_changes_refuse_a_umask_that_clears_an_owner_bit() {
         drop(create_wallet(&dir.wallet(), auth, &mut MemoryKeychain::new(), T0).unwrap());
         run_child(umask, TEST, Some(&dir.wallet()));
     }
+}
+
+/// A umask refusal names the cause only of a change that never committed. An owner guard's
+/// error is more serious, so the guard's error wins.
+#[test]
+fn an_owner_guard_error_wins_over_a_umask_refusal() {
+    let unreadable = IoError::new("read_keyring", ErrorKind::Other);
+    let guards = [
+        ChangeError::BelowFloor,
+        ChangeError::StaleStore,
+        ChangeError::StoreExists,
+        ChangeError::FloorUnreadable(FloorError::Io),
+        ChangeError::KeyringUnreadable(unreadable),
+    ];
+    for err in guards {
+        assert_eq!(change_error(err, true), map_change_err(err), "{err:?}");
+    }
+    let refused = ChangeError::NotCommitted(ChangeCause::Io(unreadable));
+    assert_eq!(change_error(refused, true), StorageError::RestrictiveUmask);
 }

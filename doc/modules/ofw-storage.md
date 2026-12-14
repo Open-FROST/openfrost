@@ -54,8 +54,10 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   checks the entries without a mode change, so a refused folder keeps its mode. It then tightens
   a found folder's mode to `0700` through the locked descriptor. New folders get exactly `0700`
   from `mkdir` and new files exactly `0600` from `open`, with no mode change. Each new entry's
-  check refuses a umask that clears an owner bit. The entry goes again, and create returns
-  `RestrictiveUmask`. A failure before the lock leaves the directory, because another
+  check refuses a umask that clears an owner bit that the entry needs. The entry goes again, and
+  create returns `RestrictiveUmask`. A slot change reports `RestrictiveUmask` only for a change
+  that never committed. An owner guard's error, such as `BelowFloor`, keeps its own report. A
+  failure before the lock leaves the directory, because another
   session may hold the lock. A later failure before the record removes a made directory and
   leaves a found directory with at most the `0700` fix.
 - **Ownership, link and identity checks.** Every read open and every new file checks
@@ -285,7 +287,10 @@ that this crate cannot safely wipe.
   The default run sweeps four representative operations in about a minute on three cores. Run
   `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 17 sweeps. Child
   processes run create and the slot changes of an open wallet under the umasks `0477`, `0277` and
-  `0177`, and expect `RestrictiveUmask`. Another child checks exact modes under the umask `0000`. Keychain tests cover OS
+  `0177`. Create and a replacement expect `RestrictiveUmask` under each umask, because both make
+  a folder. An add makes only a `0600` file, so the add expects `RestrictiveUmask` under `0477`
+  and `0277` and succeeds under `0177`. Another child checks exact modes under the umask `0000`.
+  Keychain tests cover OS
   entropy, `MemoryKeychain`, `NoKeychain`, `KeychainFloor`, CoreFoundation type guards and
   `Security.framework` dictionary attributes. Filesystem tests cover path validation, `0700`/`0600`
   modes, `flock`, symlinks, hard links, FIFOs, sync faults, allowlisted erasure and Time Machine

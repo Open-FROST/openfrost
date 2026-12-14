@@ -177,18 +177,26 @@ pub(crate) fn map_open_err(err: OpenError) -> StorageError {
     }
 }
 
-/// Maps the result of a change, and clears the umask notes of `root` and `states`. A umask that
-/// cleared an owner bit of the change's new entry returns `RestrictiveUmask`.
+/// Maps the result of a change, and clears the umask notes of `root` and `states`. A change that
+/// never committed because the umask cleared an owner bit of its new entry returns
+/// `RestrictiveUmask`.
 pub(crate) fn map_change_result<T>(
     result: Result<T, ChangeError>,
     root: &mut HardenedRoot,
     states: &mut WalletStates,
 ) -> Result<T, StorageError> {
     let umask = root.take_umask_refused() | states.take_umask_refused();
-    result.map_err(|err| match umask {
-        true => StorageError::RestrictiveUmask,
-        false => map_change_err(err),
-    })
+    result.map_err(|err| change_error(err, umask))
+}
+
+/// Maps a failed change whose new entry the umask may have refused. The refusal names the cause
+/// only of a change that never committed. An owner guard's error and every later error are more
+/// serious, so they keep their own mapping.
+pub(crate) fn change_error(err: ChangeError, umask: bool) -> StorageError {
+    match err {
+        ChangeError::NotCommitted(_) if umask => StorageError::RestrictiveUmask,
+        other => map_change_err(other),
+    }
 }
 
 pub(crate) fn map_change_err(err: ChangeError) -> StorageError {

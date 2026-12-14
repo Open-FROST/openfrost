@@ -144,8 +144,10 @@ and the tree schema.
 - **Create takes only an empty folder.** Any entry in a found folder refuses create. A failed
   create keeps a found folder empty, at `0700` and out of backups. A crashed create can't resume,
   and the next erase removes the new wallet.
-- **Storage needs a umask that keeps the owner's bits.** Any other umask refuses create, a slot
-  change and a state write with `RestrictiveUmask`. The app asks for a umask such as `077`.
+- **Storage needs a umask that keeps the owner's bits.** A umask that clears an owner bit of a new
+  entry refuses the entry with `RestrictiveUmask`. Create and a password replacement make a
+  folder, so they need every owner bit. An add and a state write make only `0600` files, so they
+  succeed under `0177`. The app asks for a umask such as `077`.
 - **Repair only clears bits of the folder.** `repair_wallet_permissions` clears a wallet folder's
   group, other and special bits. A folder without an owner bit, or a wallet file whose mode
   changed, still fails to open. The user runs `chmod` by hand, and the error names `chmod 700`.
