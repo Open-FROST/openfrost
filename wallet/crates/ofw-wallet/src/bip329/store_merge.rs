@@ -1,8 +1,10 @@
 //! This module imports, inserts, and merges validated records into a [`LabelStore`] within its
 //! caps.
 //!
-//! A batch merge does work linear in the batch size. It merges every record first, then settles
-//! the freeze flag of each touched outpoint once, then checks the caps once.
+//! A batch merge merges every record first, then settles the freeze flag of each touched outpoint
+//! once, then checks the caps once. It serializes each changed record at most twice. Settling also
+//! visits every record of a touched outpoint. `import_jsonl` merges into a copy of the whole store,
+//! so its time and memory also grow with the store.
 
 use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;

@@ -71,7 +71,11 @@ so results stay byte-for-byte deterministic.
     An import or a card merges all its records first. It then gives each touched outpoint one flag,
     the last explicit flag or else the old flag. The caps check runs once at the end. It skips each
     record that already holds the new flag, and it serializes each changed record at most twice. The
-    work therefore grows linearly with the imported records and the records that they change.
+    serialization work therefore grows linearly with the imported records and the records that they
+    change. Two more costs fall outside that bound. `import_jsonl` first copies the whole store with
+    its label write order, so a failed import changes nothing. Settling a flag also visits every
+    record of the touched outpoint, also a record that keeps its flag. A small import into a large
+    store therefore costs time and memory in proportion to the store.
   - **Label text.** Each run of line breaks and tabs in a label becomes one space. A line break is a
     carriage return, a line feed, a next-line control, or a Unicode line or paragraph separator.
     These are U+000D, U+000A, U+0085, U+2028, and U+2029. Some JSON Lines readers split a line at
