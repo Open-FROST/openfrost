@@ -17,6 +17,7 @@ use crate::render::PaintCx;
 use crate::theme::{TextStyle, DEFAULT_TARGET_SIZE};
 use crate::widget::{LayoutCx, Widget};
 use crate::widgets::icons::paint_warning_triangle;
+use crate::widgets::whole::encloses;
 
 const PAD_X: f32 = 12.0;
 const PAD_Y: f32 = 7.0;
@@ -67,13 +68,15 @@ impl SignerTile {
         Size::ZERO
     }
 
+    /// `clamp_hidden_children` empties each control that the tile does not show whole, because a
+    /// control cut by the tile's edge would take presses and focus while partly out of sight.
     fn clamp_hidden_children(&mut self, cx: &mut LayoutCx) {
         let bounds = Rect::from_origin_size(Point::ZERO, self.geom.size);
-        if self.geom.check_rect.intersect(bounds).is_none() {
+        if !encloses(bounds, self.geom.check_rect) {
             let _ = self.checkbox.layout(cx, Size::ZERO);
             self.geom.check_rect = Rect::ZERO;
         }
-        if self.geom.action_rect.intersect(bounds).is_none() {
+        if !encloses(bounds, self.geom.action_rect) {
             if let Some(btn) = &mut self.action_btn {
                 let _ = btn.layout(cx, Size::ZERO);
             }

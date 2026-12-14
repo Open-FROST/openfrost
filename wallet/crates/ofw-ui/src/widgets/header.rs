@@ -15,6 +15,7 @@ use crate::render::PaintCx;
 use crate::theme::TextStyle;
 use crate::widget::{EventCx, LayoutCx, Widget};
 use crate::widgets::sats::{format_btc_sats, sats_a11y_value, MAX_BTC_SATS};
+use crate::widgets::whole::encloses;
 
 const MAX_NAME_CHARS: usize = 160;
 const FALLBACK_WALLET: &str = "Wallet";
@@ -138,12 +139,14 @@ impl Header {
         }
     }
 
+    /// `action_visible` reports whether the header shows all of its action. A control cut by the
+    /// header's edge would take presses and focus while part of it stays out of sight.
     pub(super) fn action_visible(&self) -> bool {
         if self.size.is_empty() || self.action_rect.is_empty() {
             return false;
         }
         let bounds = Rect::from_origin_size(Point::ZERO, self.size);
-        self.action_rect.intersect(bounds).is_some()
+        encloses(bounds, self.action_rect)
     }
 
     fn emit_a11y_children(&self, b: &mut A11yBuilder) {

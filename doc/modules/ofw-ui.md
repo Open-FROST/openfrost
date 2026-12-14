@@ -615,9 +615,9 @@ chrome widgets.
 - **Header.** `widgets/header.rs` implements a `Role::Header` bar with a sanitized `Role::Heading`
   wallet name and threshold text. It also shows an optional test-network badge, an exact balance
   and an optional action child. Narrow or scaled layouts wrap threshold, badge and balance text
-  inside the header width. The balance follows the whole-amount rule below. Accessibility
-  children inherit the painted header clip, and a clipped
-  action control leaves the tree until it fits again. Test networks draw an amber warning
+  inside the header width. The balance follows the whole-amount rule. Accessibility
+  children inherit the painted header clip, and an action control that the header does not
+  show whole leaves the tree until it fits again. Test networks draw an amber warning
   triangle and border.
 - **StatusBar.** `widgets/status_bar.rs` implements a polite `Role::StatusBar` live region on light
   surface tokens. It publishes representable counts as `A11yValue::Int` and falls back to
@@ -627,8 +627,9 @@ chrome widgets.
 - **SignerTile.** `widgets/signer_tile.rs` implements a `Role::Group` signer card with a child
   `Role::CheckBox`. It places the assurance level beside device metadata when space allows and
   wraps it onto its own line when narrow or enlarged. It wraps status or recovery text and adds a
-  `Show QR` `Button` only for `SignerTileState::ShowQr`. Zero-height or clipped child controls
-  drop focus and actions. The check box accepts `A11yAction::Toggle` and `A11yAction::Press` and
+  `Show QR` `Button` only for `SignerTileState::ShowQr`. A child control that the tile does not
+  show whole drops focus and actions, because a control cut by the tile's edge would take presses
+  while partly out of sight. The check box accepts `A11yAction::Toggle` and `A11yAction::Press` and
   passes the entered caller into `on_toggle`. Focus movement never toggles selection, and `Signed`
   help text states that the signer screen remains authoritative. `standard_assurance_warning`
   deduplicates selected signer slots and warns when at least two distinct selected slots use
@@ -636,7 +637,7 @@ chrome widgets.
 - **TxDiagram.** `widgets/tx_diagram.rs` paints a three-column flow diagram with quadratic
   connectors. It switches to a vertical linear layout below `520 * text_scale` logical points or
   whenever exact monetary amounts or fee lines would truncate. Box amounts, the fee and the fee
-  rate follow the whole-amount rule below. Tall diagrams scroll vertically by
+  rate follow the whole-amount rule. Tall diagrams scroll vertically by
   wheel, keyboard and `A11yAction::ScrollTo`, and paint visual warnings above the summary. Input
   boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize long
   addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee` enforces
@@ -858,6 +859,7 @@ chrome widgets.
   `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_layer_regressions.rs`,
   `tests/menu_command_paths.rs`, `tests/overlay_reopen.rs`, `tests/amount_whole.rs`,
+  `tests/clipped_controls.rs`,
   `tests/chrome_widgets_regressions.rs`, `tests/chrome_bar_regressions.rs`,
   `tests/tx_diagram_regressions.rs` and `tests/tx_diagram_paging_regressions.rs` cover callbacks,
   modal focus and scrolling, menu stacking, clamping, whole amounts and transaction paging. Unit
