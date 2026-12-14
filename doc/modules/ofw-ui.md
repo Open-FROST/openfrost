@@ -326,10 +326,13 @@ node when the build ends. `access_reach.rs` plans the seal.
   while its node is a plain text node in the published tree. Text typed into a shown password leaves
   the queue when the field turns secure or leaves the tree. Edits from `Event::Paste` and
   `Event::ImeReplace` queue the same text events, so turning a field secure scrubs pasted and
-  replaced text too. `CaretChanged` and selection offsets for secure fields stay so assistive tools
-  can follow the caret. Those offsets reveal length, like every platform's secure field. `App`
-  derives no offset events for a secure field, so the widget emits its own caret and selection
-  events. A read-only secure field still takes caret and selection moves from an assistive tool.
+  replaced text too. `App` derives no offset events for a secure field, so the widget emits its own
+  `CaretChanged` and selection events, and `ofw-ui` passes them on. A platform bridge must not post
+  caret or selection-offset notices for a secure field, because a caret or selection position gives
+  away the password's length, as
+  [../design/wallet-accessibility.md](../design/wallet-accessibility.md) requires. `ofw-mac` drops
+  them in `is_secure_suppressed`. A read-only secure field still takes caret and selection moves
+  from an assistive tool.
   `A11ySnapshot::validate` checks only that a secure field has no `value`, `text`, children, `owns`
   or `active_descendant`. `App` also drops every `AppEffect::Clipboard` produced during an event or
   update when a `SecureTextField` held focus at the start or the end. It drops the write too when a
