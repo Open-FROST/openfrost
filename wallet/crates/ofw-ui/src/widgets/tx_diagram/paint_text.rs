@@ -38,7 +38,26 @@ fn paint_box_lines(cx: &mut PaintCx, rect: Rect, lines: &BoxLines, theme: crate:
     if let Some(tag) = &lines.tag {
         y += draw_line(cx, Point::new(x, y), w, tag, TextStyle::Small, theme.ink) + 1.0;
     }
-    let _ = draw_amount(cx, Point::new(x, y), w, &lines.amount, theme.ink);
+    let pt = theme.font_size(TextStyle::Mono);
+    let value = value_lines(cx.fonts().for_style(TextStyle::Mono), lines, pt, w);
+    let _ = draw_amount_lines(cx, Point::new(x, y), &value, TextStyle::Mono, theme.ink);
+}
+
+/// `value_lines` wraps a box's last text to `w`: an amount by the whole-amount rule, and a pager's
+/// label like any text, so a narrow pager never claims to hide an amount.
+fn value_lines(font: &Font<'_>, lines: &BoxLines, pt: f32, w: f32) -> Vec<String> {
+    if lines.is_label {
+        wrap(font, &lines.amount, pt, w.max(1.0))
+    } else {
+        amount_lines(font, &lines.amount, pt, w)
+    }
+}
+
+/// `measure_value_height` measures a box's last text as `paint_box` wraps it.
+pub(super) fn measure_value_height(cx: &LayoutCx, lines: &BoxLines, w: f32) -> f32 {
+    let pt = cx.theme().font_size(TextStyle::Mono);
+    let value = value_lines(cx.fonts().for_style(TextStyle::Mono), lines, pt, w);
+    value.len() as f32 * non_neg(cx.line_height(TextStyle::Mono))
 }
 
 /// `measure_amount_height` measures amount text wrapped by the whole-amount rule.
@@ -130,4 +149,38 @@ fn middle_ellipsize(font: &Font<'_>, text: &str, pt: f32, max_w: f32) -> String 
         }
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{value_lines, BoxLines};
+    use crate::fonts::Fonts;
+    use crate::theme::{TextStyle, Theme};
+    use crate::widgets::whole::AMOUNT_HIDDEN;
+
+    fn last_line(amount: &str, is_label: bool) -> BoxLines {
+        BoxLines {
+            primary: "Outputs 32–33 of 33".into(),
+            tag: None,
+            amount: amount.into(),
+            is_label,
+        }
+    }
+
+    #[test]
+    fn a_pager_label_wraps_as_text_while_an_amount_keeps_its_rule() {
+        let (theme, fonts) = (Theme::light().with_text_scale(2.0), Fonts::bundled());
+        let (font, pt) = (
+            fonts.for_style(TextStyle::Mono),
+            theme.font_size(TextStyle::Mono),
+        );
+        let label = "Page 2 of 3 · Next";
+        let glyphs = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+        for w in (1..=400).map(|w| w as f32) {
+            let wrapped = value_lines(font, &last_line(label, true), pt, w).concat();
+            assert_eq!(glyphs(&wrapped), glyphs(label), "width {w}");
+        }
+        let amount = value_lines(font, &last_line("0.00001000 BTC", false), pt, 20.0);
+        assert_eq!(glyphs(&amount.concat()), glyphs(AMOUNT_HIDDEN));
+    }
 }

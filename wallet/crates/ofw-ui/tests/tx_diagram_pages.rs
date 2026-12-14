@@ -3,108 +3,18 @@
 //! One page model drives the diagram's paint, its pointer pagers and its `Linear details`. Each
 //! entry of a list that pages shows on exactly one page, and each pager names the page it paints.
 
-use std::any::Any;
+#[path = "tx_support/diagram.rs"]
+mod diagram;
+
 use std::collections::BTreeMap;
 
-use ofw_ui::{
-    A11yAction, A11yKey, A11yResult, App, Canvas, Event, Key, Mods, MouseButton, NodeId, NodeIdMap,
-    Point, Rect, Size, Theme, TxDiagram, TxInput, TxModel, TxOutput,
+use diagram::{
+    click, detail_entries, diagram_app, frame, model, node_bounds, page_of, press, FLOW,
 };
-
-const FLOW: Size = Size::new(760.0, 320.0);
-
-fn input(i: usize) -> TxInput {
-    TxInput {
-        outpoint: format!("aa:{i}"),
-        value_sats: Some(10_000),
-        address_or_script: "tb1pinput".into(),
-        label: None,
-        sequence: 0xFFFF_FFFD,
-        sighash_type: None,
-    }
-}
-
-fn output(index: usize) -> TxOutput {
-    TxOutput {
-        index,
-        value_sats: 1_000,
-        address: Some(format!("tb1pout{index}")),
-        script_hex: "5120aa".into(),
-        is_inferred_change: false,
-        label: None,
-    }
-}
-
-fn model(inputs: usize, outputs: usize, warnings: &[&str]) -> TxModel {
-    TxModel {
-        version: 2,
-        lock_time: 0,
-        rbf_signaled: true,
-        weight_wu: Some(800),
-        inputs: (0..inputs).map(input).collect(),
-        outputs: (0..outputs).map(output).collect(),
-        warnings: warnings.iter().map(|w| (*w).to_string()).collect(),
-    }
-}
-
-fn diagram_app(diagram: TxDiagram, theme: Theme, size: Size) -> (App, NodeId) {
-    let mut ids = NodeIdMap::new();
-    let id = ids.id_for_key(A11yKey::widget("pages-tx"));
-    let mut app = App::with_id_map(Box::new(diagram.with_id(id)), theme, ids);
-    app.resize(size, 1.0);
-    let _ = app.set_focus(Some(id));
-    (app, id)
-}
-
-fn press(app: &mut App, key: Key) {
-    let _ = app.handle(Event::Key {
-        key,
-        mods: Mods::NONE,
-        down: true,
-    });
-}
-
-fn click(app: &mut App, at: Point) {
-    let _ = app.handle(Event::MouseDown {
-        at,
-        button: MouseButton::Left,
-        clicks: 1,
-        mods: Mods::NONE,
-    });
-}
-
-fn page_of(app: &App) -> usize {
-    (app.root() as &dyn Any)
-        .downcast_ref::<TxDiagram>()
-        .unwrap()
-        .visual_page()
-}
-
-fn node_bounds(app: &App, name: &str) -> Option<Rect> {
-    let snap = app.a11y_snapshot();
-    snap.nodes.iter().find(|n| n.name == name).map(|n| n.bounds)
-}
-
-/// `detail_entries` names each input and output entry of `Linear details` with its bounds.
-fn detail_entries(app: &App) -> Vec<(String, Rect)> {
-    let snap = app.a11y_snapshot();
-    let details = snap.nodes.iter().find(|n| n.name == "Linear details");
-    let kids = details.map(|d| d.children.clone()).unwrap_or_default();
-    kids.iter()
-        .filter_map(|&k| snap.node(k))
-        .filter(|n| n.name.starts_with("Input ") || n.name.starts_with("Output "))
-        .map(|n| (n.name.clone(), n.bounds))
-        .collect()
-}
-
-fn frame(app: &mut App) -> Vec<u32> {
-    let canvas: &Canvas = app.render();
-    let (w, h) = (canvas.width(), canvas.height());
-    (0..h)
-        .flat_map(|y| (0..w).map(move |x| (x, y)))
-        .map(|(x, y)| canvas.pixel(x, y))
-        .collect()
-}
+use ofw_ui::{
+    A11yAction, A11yResult, App, Event, Key, NodeId, Point, Rect, Size, Theme, TxDiagram,
+    MIN_TARGET_SIZE,
+};
 
 #[test]
 fn every_entry_shows_on_exactly_one_page_of_paint_and_details() {
@@ -137,28 +47,35 @@ fn every_entry_shows_on_exactly_one_page_of_paint_and_details() {
     assert!(seen.values().all(|&n| n == 1), "an entry repeats: {seen:?}");
 }
 
-#[test]
-fn an_exhausted_side_paints_no_earlier_entries_again() {
-    let (mut app, _) = diagram_app(TxDiagram::new(model(33, 64, &[])), Theme::light(), FLOW);
-    let first = frame(&mut app);
+/// `last_input_column` renders the input column of a 33-input, 64-output diagram on its last
+/// page, where the inputs ran out. Each input's outpoint starts with `prefix`.
+fn last_input_column(prefix: &str) -> Vec<u32> {
+    let mut tx = model(33, 64, &[]);
+    for (i, inp) in tx.inputs.iter_mut().enumerate() {
+        inp.outpoint = format!("{prefix}:{i}");
+    }
+    let (mut app, _) = diagram_app(TxDiagram::new(tx), Theme::light(), FLOW);
     let inputs = node_bounds(&app, "Inputs").unwrap();
     press(&mut app, Key::Right);
     press(&mut app, Key::Right);
     assert_eq!(page_of(&app), 2);
-    let last = frame(&mut app);
-    let w = app.render().width() as usize;
-    let column = |px: &[u32]| -> Vec<u32> {
-        let x0 = inputs.x.ceil() as usize;
-        let x1 = inputs.right().floor() as usize;
-        px.chunks(w).flat_map(|row| row[x0..x1].to_vec()).collect()
-    };
-    assert!(
-        column(&first) != column(&last),
-        "page 3 repaints page 1's inputs"
-    );
     assert!(detail_entries(&app)
         .iter()
         .all(|(n, _)| !n.starts_with("Input ")));
+    let px = frame(&mut app);
+    let w = app.render().width() as usize;
+    let (x0, x1) = (inputs.x.ceil() as usize, inputs.right().floor() as usize);
+    px.chunks(w).flat_map(|row| row[x0..x1].to_vec()).collect()
+}
+
+#[test]
+fn an_exhausted_side_paints_no_earlier_entries_again() {
+    // Every earlier input differs between the two runs, so any input the last page paints again
+    // changes its pixels.
+    assert!(
+        last_input_column("aa") == last_input_column("bb"),
+        "the last page repaints earlier inputs"
+    );
 }
 
 fn fifth_warning_frames(linear: bool, by_pointer: bool) -> (Vec<u32>, Vec<u32>) {
@@ -244,4 +161,60 @@ fn a_pager_cut_by_the_diagram_edge_takes_no_click_past_the_edge() {
     assert_eq!(page_of(&app), 0, "a click past the edge turned the page");
     click(&mut app, Point::new(pager.x + pager.w * 0.5, size.h - 2.0));
     assert_eq!(page_of(&app), 1, "a click on the shown part turns the page");
+}
+
+fn pager_nodes(app: &App) -> Vec<(NodeId, Rect)> {
+    let snap = app.a11y_snapshot();
+    let pagers = snap.nodes.iter().filter(|n| n.name == "Additional entries");
+    pagers.map(|n| (n.id, n.bounds)).collect()
+}
+
+#[test]
+fn every_painted_pager_has_its_own_press_target() {
+    let warns = ["One", "Two", "Three", "Four", "Five"];
+    let diagram = TxDiagram::new(model(33, 33, &warns)).force_linear(true);
+    let (mut app, _) = diagram_app(diagram, Theme::light(), FLOW);
+    press(&mut app, Key::End);
+    for turn in 1..=3 {
+        let pagers = pager_nodes(&app);
+        assert_eq!(
+            pagers.len(),
+            3,
+            "the inputs, outputs and warnings each page"
+        );
+        let (id, _) = pagers[turn - 1];
+        assert_eq!(
+            app.perform_a11y(id, A11yAction::Press, None).0,
+            A11yResult::Handled
+        );
+        assert_eq!(page_of(&app), turn % 2, "pager {turn} turned no page");
+    }
+}
+
+#[test]
+fn the_warning_pager_is_at_least_the_minimum_target_high() {
+    for linear in [false, true] {
+        let warns = ["One", "Two", "Three", "Four", "Five"];
+        let diagram = TxDiagram::new(model(1, 1, &warns)).force_linear(linear);
+        let (app, _) = diagram_app(diagram, Theme::light(), Size::new(760.0, 600.0));
+        let pager = node_bounds(&app, "Additional entries").unwrap();
+        assert!(pager.h >= MIN_TARGET_SIZE, "linear {linear}: {pager:?}");
+    }
+}
+
+#[test]
+fn a_collapsed_diagram_keeps_its_page() {
+    let (mut app, _) = diagram_app(TxDiagram::new(model(64, 1, &[])), Theme::light(), FLOW);
+    press(&mut app, Key::Right);
+    press(&mut app, Key::Right);
+    assert_eq!(page_of(&app), 2);
+    for collapsed in [Size::new(0.0, FLOW.h), Size::new(FLOW.w, 0.0)] {
+        app.resize(collapsed, 1.0);
+        app.resize(FLOW, 1.0);
+        assert_eq!(
+            page_of(&app),
+            2,
+            "a collapse to {collapsed:?} reset the page"
+        );
+    }
 }

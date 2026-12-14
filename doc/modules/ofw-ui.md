@@ -662,14 +662,16 @@ chrome widgets.
   `MAX_VISUAL_FLOW_NODES` (32) entries shows 31 a page and a pager box that names its run and the
   page, such as `Inputs 32–33 of 33` and `Page 2 of 3 · Next`. A side that runs out before the last
   page shows only its pager, such as `All 33 inputs on earlier pages`, and never repeats an entry.
-  More than four warnings show four a page, with a pager line under them. The page count is the
-  largest of the three lists. `Right`, `Enter` and `Space` turn the page forward and `Left` turns it
-  back. A press on a pager turns it forward when the diagram's bounds show the press. Each pager box
-  is measured from the label it paints. `Linear details` holds the fee, then the warnings, inputs
-  and outputs of the current page, each at its painted rect, and an `Additional entries` button
-  whose `A11yAction::Press` turns the same page. A page holds at most 70 detail nodes, under
-  `MAX_A11Y_DETAIL_NODES` (128). Detail nodes carry complete scripts up to 65,536 scalars, input
-  sighash types and collision-free keys.
+  More than four warnings show four a page, with a pager line under them, centred in a row at least
+  `MIN_TARGET_SIZE` high. The page count is the largest of the three lists. `Right`, `Enter` and
+  `Space` turn the page forward and `Left` turns it back. A press on a pager turns it forward when
+  the diagram's bounds show the press. Each pager box is measured from the label it paints, and the
+  label wraps like any text, never by the whole-amount rule. A layout with no room keeps the page
+  and scroll for when the room returns. `Linear details` holds the fee, then the warnings, inputs
+  and outputs of the current page, each at its painted rect, and an `Additional entries` button at
+  each pager, whose `A11yAction::Press` turns the same page. A page holds at most 70 detail nodes,
+  under `MAX_A11Y_DETAIL_NODES` (128). Detail nodes carry complete scripts up to 65,536 scalars,
+  input sighash types and collision-free keys.
 - **Dialog and ColumnWidthDialog.** `widgets/dialog.rs` hosts a background widget and an internal
   modal sheet child that publishes `States::MODAL` only while open. Every child inside the open
   sheet sits inside the modal node, so opening and closing never lock the window. Closing an already

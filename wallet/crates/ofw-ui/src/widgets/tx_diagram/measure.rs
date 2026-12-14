@@ -5,9 +5,11 @@ use super::model::{
     compute_fee, fee_display_parts, input_box_lines, output_box_lines, safe_or, BoxLines, TxModel,
 };
 use super::pages::PageSpec;
-use super::paint_text::{measure_amount_height, wrap_text, BOX_PAD_X, BOX_PAD_Y};
+use super::paint_text::{
+    measure_amount_height, measure_value_height, wrap_text, BOX_PAD_X, BOX_PAD_Y,
+};
 use crate::geometry::{non_neg, Point, Rect};
-use crate::theme::TextStyle;
+use crate::theme::{TextStyle, MIN_TARGET_SIZE};
 use crate::widget::LayoutCx;
 
 const LINEAR_THRESHOLD_BASE: f32 = 520.0;
@@ -139,7 +141,8 @@ pub(super) fn measure_tx_card(model: &TxModel, cx: &LayoutCx, box_w: f32, ps: &P
         .iter()
         .map(|w| block(&safe_or(w, "Warning")))
         .collect();
-    let note = ps.warning_note().map(|note| block(&note));
+    let mut note = ps.warning_note().map(|note| block(&note));
+    y += center_pager_row(&mut note);
     TxCard {
         h: (y + BOX_PAD_Y + CARD_BOTTOM_SLACK).ceil(),
         fee,
@@ -158,6 +161,23 @@ fn fee_rect(model: &TxModel, cx: &LayoutCx, inner_w: f32) -> Rect {
     Rect::new(BOX_PAD_X, top, inner_w, h)
 }
 
+/// `center_pager_row` moves the warning pager's label to the middle of its row and gives the height
+/// the row adds.
+fn center_pager_row(note: &mut Option<TextBlock>) -> f32 {
+    let Some(row) = note else {
+        return 0.0;
+    };
+    let pad = target_pad(row.rect.h);
+    row.rect.y += pad;
+    2.0 * pad
+}
+
+/// `target_pad` gives the room above and below a pager label of height `text_h` that makes its row
+/// at least `MIN_TARGET_SIZE` high.
+pub(super) fn target_pad(text_h: f32) -> f32 {
+    ((MIN_TARGET_SIZE - text_h) * 0.5).max(0.0)
+}
+
 fn measure_box_h(cx: &LayoutCx, lines: &BoxLines, inner_w: f32) -> f32 {
     let small = non_neg(cx.line_height(TextStyle::Small));
     let tag_h = if lines.tag.is_some() {
@@ -165,7 +185,7 @@ fn measure_box_h(cx: &LayoutCx, lines: &BoxLines, inner_w: f32) -> f32 {
     } else {
         0.0
     };
-    let amt_h = measure_amount_height(cx, &lines.amount, inner_w);
+    let amt_h = measure_value_height(cx, lines, inner_w);
     (small + 1.0 + tag_h + amt_h + BOX_PAD_Y * 2.0 + 1.0).ceil()
 }
 
@@ -183,6 +203,7 @@ fn side_box_heights(
             primary: "None".into(),
             tag: None,
             amount: "0.00000000 BTC".into(),
+            is_label: false,
         };
         hs.push(measure_box_h(cx, &empty, inner_w));
     }

@@ -83,6 +83,9 @@ pub(super) struct BoxLines {
     pub(super) primary: String,
     pub(super) tag: Option<String>,
     pub(super) amount: String,
+    /// `is_label` marks `amount` as a pager's label, which wraps like any text instead of by the
+    /// whole-amount rule.
+    pub(super) is_label: bool,
 }
 
 /// `compute_fee` computes the exact integer fee in satoshis without floats. Invalid sums take
@@ -157,6 +160,7 @@ pub(super) fn input_box_lines(inp: &TxInput) -> BoxLines {
         primary,
         tag,
         amount,
+        is_label: false,
     }
 }
 
@@ -187,6 +191,7 @@ pub(super) fn output_box_lines(out: &TxOutput) -> BoxLines {
         primary,
         tag,
         amount,
+        is_label: false,
     }
 }
 

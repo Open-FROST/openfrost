@@ -86,6 +86,7 @@ fn paint_empty_box(cx: &mut PaintCx, rect: Option<Rect>, primary: &str, amount: 
             primary: primary.into(),
             tag: None,
             amount: amount.into(),
+            is_label: false,
         };
         paint_box(cx, r, &empty, theme.surface_alt, theme.line);
     }
@@ -126,6 +127,7 @@ fn paint_outputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
                 primary: "No outputs".into(),
                 tag: None,
                 amount: "0.00000000 BTC".into(),
+                is_label: false,
             };
             paint_box(cx, r, &empty, theme.surface_alt, theme.line);
         }

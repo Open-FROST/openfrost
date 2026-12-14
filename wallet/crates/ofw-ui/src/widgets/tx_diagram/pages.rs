@@ -11,7 +11,8 @@ pub(super) const WARNINGS_PER_PAGE: usize = 4;
 /// A side that pages keeps one of its boxes for its pager.
 const SIDE_PER_PAGE: usize = MAX_VISUAL_FLOW_NODES - 1;
 
-// One page of details holds the fee, its warnings, both sides' boxes and the pager node.
+// One page of details holds the fee, its warnings, both sides' boxes, each with its pager's node
+// in place of its pager box, and the warning pager's node.
 const _: () = assert!(2 + WARNINGS_PER_PAGE + 2 * MAX_VISUAL_FLOW_NODES <= MAX_A11Y_DETAIL_NODES);
 
 /// `Slice` is the run of one list that a page shows.
@@ -123,6 +124,7 @@ impl PageSpec {
             primary: side.range_text(one, many),
             tag: None,
             amount: self.label(),
+            is_label: true,
         })
     }
 

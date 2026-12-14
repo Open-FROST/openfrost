@@ -2,7 +2,7 @@
 //! [`super::TxDiagram`], wrapping exact amounts and warnings in narrow viewports.
 
 use super::measure::{
-    fits_flow_mode, flow_columns, measure_sides, measure_tx_card, TxCard, BOX_GAP, PAD,
+    fits_flow_mode, flow_columns, measure_sides, measure_tx_card, target_pad, TxCard, BOX_GAP, PAD,
 };
 use super::model::TxModel;
 use super::pages::PageSpec;
@@ -36,10 +36,13 @@ impl DiagramLayout {
         (self.content_h - self.size.h).max(0.0)
     }
 
-    /// `pager_rects` lists the rects that turn the page: each paged side's last box and the
-    /// warning pager line.
+    /// `pager_rects` lists the rects that turn the page: each paged side's last box and the row
+    /// around the warning pager's label.
     pub(super) fn pager_rects(&self) -> impl Iterator<Item = Rect> + '_ {
-        let note = self.card.note.as_ref().map(|n| n.rect);
+        let note = self.card.note.as_ref().map(|n| {
+            let pad = target_pad(n.rect.h);
+            Rect::new(n.rect.x, n.rect.y - pad, n.rect.w, n.rect.h + 2.0 * pad)
+        });
         [self.in_pager_rect, self.out_pager_rect, note]
             .into_iter()
             .flatten()

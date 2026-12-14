@@ -205,8 +205,11 @@ impl Widget for TxDiagram {
             self.scroll_y,
             self.visual_page,
         );
-        self.scroll_y = self.layout.scroll_y;
-        self.visual_page = self.layout.spec.page;
+        // An empty layout has no pages, so the page and scroll wait for the space to return.
+        if !self.layout.size.is_empty() {
+            self.scroll_y = self.layout.scroll_y;
+            self.visual_page = self.layout.spec.page;
+        }
         self.layout.size
     }
 

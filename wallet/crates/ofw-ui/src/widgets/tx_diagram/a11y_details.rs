@@ -1,6 +1,6 @@
 //! This module emits the `Linear details` of [`super::TxDiagram`]: the fee, then the warnings,
-//! inputs and outputs the current page paints, each at its painted rect, and a pager node that
-//! turns the same page the pointer pagers turn.
+//! inputs and outputs the current page paints, each at its painted rect, and a node at each pager
+//! that turns the same page the pointer pagers turn.
 
 use std::collections::BTreeMap;
 
@@ -32,7 +32,7 @@ pub(super) fn emit_details_group(
             emit_warning_detail(wid, warn, bounds, &mut seen, b);
         }
         emit_io_details(wid, model, layout, &mut seen, b);
-        emit_pager_detail(wid, layout, targets, b);
+        emit_pager_details(wid, layout, targets, b);
     });
     Some(live)
 }
@@ -56,33 +56,39 @@ fn emit_io_details(
     }
 }
 
-/// `emit_pager_detail` publishes the page the details show and a press that turns it, at the
-/// first pager the page paints.
-fn emit_pager_detail(
+/// `PAGER_KEYS` keys the press nodes of the pagers a page paints, in `pager_rects` order.
+const PAGER_KEYS: [&str; 3] = [
+    "ofw-ui:tx-detail-overflow",
+    "ofw-ui:tx-detail-overflow-2",
+    "ofw-ui:tx-detail-overflow-3",
+];
+
+/// `emit_pager_details` publishes a press that turns the page at each pager the page paints. Each
+/// names the page the details show.
+fn emit_pager_details(
     wid: NodeId,
     layout: &DiagramLayout,
     targets: &TargetMap,
     b: &mut A11yBuilder,
 ) {
-    let Some(rect) = layout.pager_rects().next() else {
-        return;
-    };
     let spec = layout.spec;
-    let oid = b.id_for_key(A11yKey::model("ofw-ui:tx-detail-overflow", wid.raw()));
-    let bounds = rect.translate(b.origin());
-    let mut leaf = A11yNode::new(oid, Role::Button, "Additional entries", bounds);
-    leaf.actions.press = true;
     let msg = format!(
         "Page {} of {}. {} transaction entries on other pages. Activate for next page.",
         spec.page + 1,
         spec.pages,
         spec.others()
     );
-    leaf.value = Some(A11yValue::Text(msg));
-    let live = b.add_leaf(leaf);
-    let mut map = targets.borrow_mut();
-    map.insert(oid, DiagramTarget::NextPage);
-    map.insert(live, DiagramTarget::NextPage);
+    for (key, rect) in PAGER_KEYS.iter().zip(layout.pager_rects()) {
+        let oid = b.id_for_key(A11yKey::model(*key, wid.raw()));
+        let bounds = rect.translate(b.origin());
+        let mut leaf = A11yNode::new(oid, Role::Button, "Additional entries", bounds);
+        leaf.actions.press = true;
+        leaf.value = Some(A11yValue::Text(msg.clone()));
+        let live = b.add_leaf(leaf);
+        let mut map = targets.borrow_mut();
+        map.insert(oid, DiagramTarget::NextPage);
+        map.insert(live, DiagramTarget::NextPage);
+    }
 }
 
 fn emit_fee_detail(wid: NodeId, model: &TxModel, bounds: Rect, b: &mut A11yBuilder) {
