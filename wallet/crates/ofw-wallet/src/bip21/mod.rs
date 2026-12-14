@@ -185,13 +185,7 @@ fn validate_text_field(text: Option<&str>) -> Result<(), WalletError> {
     let Some(v) = text else {
         return Ok(());
     };
-    let bad_ctrl = v.bytes().any(|b| b < 0x20 || b == 0x7f) || v.chars().any(|c| {
-        matches!(
-            c,
-            '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}'
-        )
-    });
-    if v.len() > MAX_BIP21_LEN || bad_ctrl {
+    if v.len() > MAX_BIP21_LEN || crate::text::has_hidden_controls(v) {
         return Err(WalletError::InvalidUri);
     }
     if crate::descriptor::contains_secret_key_material(v) {

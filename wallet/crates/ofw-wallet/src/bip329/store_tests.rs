@@ -42,9 +42,9 @@ fn exported_bytes(store: &LabelStore) -> usize {
 fn byte_count_matches_the_escaped_export_after_import_and_freeze_sync() {
     let mut store = LabelStore::new(NET);
     let op = outpoint();
-    let ctrl = "\\u0001".repeat(40);
+    let escaped = "\\\\".repeat(40);
     let jsonl = format!(
-        "{{\"type\":\"output\",\"ref\":\"{op}\",\"origin\":\"tr([00000001/86'/0'/0'])\",\"label\":\"{ctrl}\"}}\n\
+        "{{\"type\":\"output\",\"ref\":\"{op}\",\"origin\":\"tr([00000001/86'/0'/0'])\",\"label\":\"{escaped}\"}}\n\
          {{\"type\":\"output\",\"ref\":\"{op}\",\"origin\":\"tr([00000002/86'/0'/0'])\",\"label\":\"q\\\"q\"}}\n\
          {{\"type\":\"output\",\"ref\":\"{op}\",\"spendable\":false}}"
     );

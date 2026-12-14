@@ -28,6 +28,7 @@ mod descriptor;
 mod error;
 mod header_chain;
 mod network;
+mod text;
 mod tx_verify;
 mod units;
 

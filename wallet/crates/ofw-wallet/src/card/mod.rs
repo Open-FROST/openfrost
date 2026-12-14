@@ -156,7 +156,8 @@ impl WalletCard {
 }
 
 fn validate_name(raw: &str) -> Result<String, WalletError> {
-    if raw.trim().is_empty() || raw.len() > MAX_NAME_BYTES || raw.bytes().any(|b| b == 0) {
+    let hidden = crate::text::has_hidden_controls(raw);
+    if raw.trim().is_empty() || raw.len() > MAX_NAME_BYTES || hidden {
         return Err(WalletError::InvalidWalletCard);
     }
     if crate::descriptor::contains_secret_key_material(raw) {

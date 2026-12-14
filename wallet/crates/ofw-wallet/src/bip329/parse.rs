@@ -89,10 +89,14 @@ pub(crate) fn record_to_value(record: &Bip329Record) -> Value {
     Value::Object(fields)
 }
 
-/// Checks that a label string fits the 64 KiB cap, has no NUL bytes, and holds no secret keys.
+/// Checks that a label fits the 64 KiB cap, has no hidden control characters, and holds no secret
+/// keys.
 pub(crate) fn validate_label_text(text: &str) -> Result<(), WalletError> {
-    if text.len() > MAX_LABEL_BYTES || text.bytes().any(|b| b == 0) {
+    if text.len() > MAX_LABEL_BYTES {
         return Err(WalletError::LabelTooLarge);
+    }
+    if crate::text::has_hidden_controls(text) {
+        return Err(WalletError::InvalidLabelRecord);
     }
     if crate::descriptor::contains_secret_key_material(text) {
         return Err(WalletError::PrivateKeyRefused);
@@ -102,7 +106,7 @@ pub(crate) fn validate_label_text(text: &str) -> Result<(), WalletError> {
 
 /// Checks an origin's size cap and secret refusal, then returns its canonical BIP-329 spelling.
 pub(super) fn parse_origin(text: &str) -> Result<String, WalletError> {
-    if text.len() > MAX_ORIGIN_BYTES || text.bytes().any(|b| b == 0) {
+    if text.len() > MAX_ORIGIN_BYTES {
         return Err(WalletError::LabelTooLarge);
     }
     if crate::descriptor::contains_secret_key_material(text) {

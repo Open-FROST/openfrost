@@ -245,3 +245,28 @@ fn an_address_history_imports_from_json_lines_and_cards() {
         Some("Shop")
     );
 }
+
+#[test]
+fn every_card_text_field_refuses_hidden_controls() {
+    let fields: [fn(&mut WalletCard) -> &mut String; 5] = [
+        |card| &mut card.name,
+        |card| &mut card.signers[0].name,
+        |card| &mut card.signers[0].kind,
+        |card| &mut card.signers[0].manufacturer,
+        |card| &mut card.signers[0].id,
+    ];
+    let json = sample_card().to_json().unwrap();
+    for field in fields {
+        let mut card = sample_card();
+        let original = field(&mut card).clone();
+        field(&mut card).push('\u{202e}');
+        assert_eq!(card.to_json(), Err(WalletError::InvalidWalletCard));
+        let needle = format!("\"{original}\"");
+        let hidden = json.replacen(&needle, &format!("\"{original}\\u202e\""), 1);
+        assert_ne!(hidden, json);
+        assert_eq!(
+            WalletCard::parse_json(&hidden, NET),
+            Err(WalletError::InvalidWalletCard)
+        );
+    }
+}

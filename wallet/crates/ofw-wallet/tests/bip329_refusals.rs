@@ -103,3 +103,40 @@ fn labels_past_the_secret_scan_budget_are_a_typed_refusal() {
         .set_label(Bip329Type::Tx, SAMPLE_TXID, None, &within)
         .unwrap();
 }
+
+/// Texts with a bidi override, C0 controls, a bidi isolate, and a C1 control.
+const HIDDEN_TEXTS: [&str; 5] = [
+    "pay\u{202e}ment",
+    "bell\u{7}",
+    "next\nline",
+    "iso\u{2066}late",
+    "c1\u{85}control",
+];
+
+#[test]
+fn labels_refuse_hidden_controls_in_every_path() {
+    let mut store = LabelStore::new(NET);
+    for text in HIDDEN_TEXTS {
+        let set = store.set_label(Bip329Type::Tx, SAMPLE_TXID, None, text);
+        assert_eq!(set, Err(WalletError::InvalidLabelRecord), "{text:?}");
+        let line = format!(
+            r#"{{"type":"tx","ref":"{SAMPLE_TXID}","label":"{}"}}"#,
+            json_string_body(text)
+        );
+        assert_eq!(
+            store.import_jsonl(&line),
+            Err(WalletError::InvalidLabelRecord)
+        );
+    }
+    assert!(store.is_empty());
+}
+
+/// Writes `text` as the body of a JSON string with every non-ASCII or control character escaped.
+fn json_string_body(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            ' '..='~' => c.to_string(),
+            _ => format!("\\u{:04x}", u32::from(c)),
+        })
+        .collect()
+}

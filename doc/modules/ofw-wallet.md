@@ -45,8 +45,12 @@ so results stay byte-for-byte deterministic.
 - **`bip21/`.** `Bip21Uri` parses and encodes `bitcoin:` URIs for one network. Raw query names
   and values must hold only BIP-21 `qchar` bytes, so a raw `=` in a value or a non-ASCII byte
   fails. The parser decodes percent-encoded query keys before it checks `req-*` keys and
-  duplicates. It refuses control bytes, bidi controls, secrets, mixed-case Bech32, and encodings
-  over `MAX_BIP21_LEN`.
+  duplicates. It refuses hidden controls, secrets, mixed-case Bech32, and encodings over
+  `MAX_BIP21_LEN`.
+- **`text.rs`.** `has_hidden_controls` is the one check of hidden characters for every free-text
+  field. It finds Unicode control characters and bidirectional embeddings, overrides, isolates, and
+  marks. BIP-21 labels and messages, BIP-329 labels, and every card text field use the check.
+  Each format refuses such text with its own error.
 - **`bip329/`.** `LabelStore` imports and exports the six BIP-329 record types as JSON Lines and
   skips unknown string types. It accepts the optional BIP-329 fields, such as the `heights` history
   of an address, and keeps only the label, the origin, and the `spendable` flag. A line may hold as
