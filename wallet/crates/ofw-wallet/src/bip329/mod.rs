@@ -1,6 +1,7 @@
 //! This module implements BIP-329 label records, Sparrow coin-freeze sync, and JSONL I/O.
 
 mod caps;
+mod origin;
 mod parse;
 mod store;
 

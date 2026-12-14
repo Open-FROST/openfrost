@@ -8,6 +8,7 @@ use bitcoin::{Address, OutPoint, Txid};
 use ofw_codec::hex;
 use ofw_json::{Limits, Value};
 
+use crate::bip329::origin::normalize_origin;
 use crate::bip329::{
     Bip329Record, Bip329Type, LabelStore, MAX_BIP329_RECORDS, MAX_LABEL_BYTES, MAX_ORIGIN_BYTES,
 };
@@ -46,7 +47,7 @@ pub(crate) fn parse_record_value(
     let label = opt_str(value, "label")?;
     label.as_deref().map(validate_label_text).transpose()?;
     let origin = opt_str(value, "origin")?;
-    origin.as_deref().map(validate_origin_text).transpose()?;
+    let origin = origin.as_deref().map(parse_origin).transpose()?;
     let spendable = opt_bool(value, "spendable")?;
     if spendable.is_some() && record_type != Bip329Type::Output {
         return Err(WalletError::InvalidLabelRecord);
@@ -74,7 +75,9 @@ pub(crate) fn validate_store_for_network(
             validate_label_text(text)?;
         }
         if let Some(text) = rec.origin.as_deref() {
-            validate_origin_text(text)?;
+            if parse_origin(text)? != text {
+                return Err(WalletError::InvalidLabelRecord);
+            }
         }
         if rec.spendable.is_some() && rec.record_type != Bip329Type::Output {
             return Err(WalletError::InvalidLabelRecord);
@@ -115,15 +118,15 @@ pub(crate) fn validate_label_text(text: &str) -> Result<(), WalletError> {
     Ok(())
 }
 
-/// Checks that an origin string fits the 2 KiB cap, has no NUL bytes, and holds no secret keys.
-fn validate_origin_text(text: &str) -> Result<(), WalletError> {
+/// Checks an origin's size cap and secret refusal, then returns its canonical BIP-329 spelling.
+pub(super) fn parse_origin(text: &str) -> Result<String, WalletError> {
     if text.len() > MAX_ORIGIN_BYTES || text.bytes().any(|b| b == 0) {
         return Err(WalletError::LabelTooLarge);
     }
     if crate::descriptor::contains_secret_key_material(text) {
         return Err(WalletError::PrivateKeyRefused);
     }
-    Ok(())
+    normalize_origin(text)
 }
 
 /// Validates and normalizes the `ref` field for each of the six BIP-329 record types.

@@ -49,7 +49,10 @@ so results stay byte-for-byte deterministic.
 - **`bip329/`.** `LabelStore` imports and exports the six BIP-329 record types as JSON Lines and
   skips unknown string types. It keeps label edits and `spendable` flags in step across origins.
   A new record for an outpoint that already has a flag takes that flag, so the records of one
-  outpoint always agree.
+  outpoint always agree. An origin must be an abbreviated descriptor with only key origins, such
+  as `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
+  `sortedmulti`, inside `sh` and `wsh` where descriptors allow them. The store keeps one canonical
+  spelling: a lowercase fingerprint and `'` for hardened steps.
   It caps a document at `16 MiB`, a label at `64 KiB`, and the store at `100_000` records and
   `12 MiB`. The store counts each record as its exact compact JSON line, escapes and synced
   `spendable` flags included. An edit that would pass the cap fails and changes nothing, so every
