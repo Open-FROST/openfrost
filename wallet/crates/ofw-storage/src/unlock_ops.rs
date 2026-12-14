@@ -2,10 +2,13 @@
 
 #![forbid(unsafe_code)]
 
-use ofw_keyslot::{Fresh, Inputs, Keyring, MissingFloor, OpenError, Password, SlotId, Store};
+use ofw_keyslot::{
+    Fresh, Inputs, Keyring, MissingFloor, OpenError, Password, SlotId, Store, VersionFloor,
+};
 use ofw_secret::Secret;
 
 use crate::entropy::UNLOCK_SECRET_LEN;
+use crate::floor::KeychainFloor;
 use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
 use crate::keychain_enroll::promote_verified;
 use crate::root::HardenedRoot;
@@ -54,9 +57,22 @@ fn try_open_slot(
     match with_desktop_env(root, states, kc, |env| {
         Store::open(env, keyring, slot_id, &inputs, missing)
     }) {
-        Ok((store, _)) => Ok(Some(store)),
+        Ok((store, _)) => confirm_floor(&store, kc).map(|()| Some(store)),
         Err(OpenError::WrapFailed) => Ok(None),
         Err(err) => Err(map_open_err(err)),
+    }
+}
+
+/// Refuses a store whose floor rose above its generation while the store opened. The floor raise
+/// keeps the higher value, so another copy committed a newer generation, and this copy is stale.
+fn confirm_floor(store: &Store, kc: &mut dyn KeychainBackend) -> Result<(), StorageError> {
+    if !kc.supports_floor() {
+        return Ok(());
+    }
+    let floor = KeychainFloor::new(kc).read(&store.store_id());
+    match floor.map_err(|err| map_open_err(OpenError::FloorUnreadable(err)))? {
+        Some(floor) if floor > store.generation() => Err(StorageError::BelowFloor),
+        _ => Ok(()),
     }
 }
 
