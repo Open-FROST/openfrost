@@ -120,8 +120,8 @@ before the open and again after the lock, so the answer is the same on every sys
 
 A password create skips steps 7, 14, 15 and 16. Before step 8 it deletes a stale staging item of
 the folder with `kc.delete`. Step 16 reuses the session's state, so `Store::add` writes no state.
-With `NoKeychain`, a password create also skips the floor calls of steps 8 and 13 and the staging
-deletion. A keychain create refuses `NoKeychain` before step 1.
+With `NoKeychain`, a password create also skips the floor calls of steps 8, 10 and 13 and the
+staging deletion. A keychain create refuses `NoKeychain` before step 1.
 
 Every new folder and file gets its mode from `mkdir` with `0700` or `open` with `0600`, and no
 `fchmod`. Each new entry's mode check refuses a umask that clears an owner bit, before any write.
@@ -195,8 +195,9 @@ change, such as a password replacement. Automatic monthly re-keys stay on the ph
 Probe reads `erase` and `keyring` and never writes. It checks each item by name with `kc.has`, so
 probe reads no secret and lists no service.
 
-- `has_keychain_unlock` is true when a password slot has its `pwslot` item, or the folder's staging
-  item exists.
+- `has_keychain_unlock` is true when a password slot has its `pwslot` item. It is also true when
+  the keyring has a password slot and the folder's staging item exists. A keyring without password
+  slots reports false, because no slot could take the staged secret.
 - `has_fallback_password` is `Some(false)` only when every password slot has its `pwslot` item.
   It is `None` otherwise, because a slot without an item holds a user password or a keychain
   secret whose item is gone. A staging item never counts as an item of a slot. The app offers
@@ -211,8 +212,10 @@ as usual.
 
 ## Erase
 
-Erase starts fresh, or resumes when the directory holds a valid record. Other content in `erase`
-stops erase, open, probe and create with `Io("erase_record", InvalidData)`.
+Erase starts fresh, or resumes when the directory holds a valid record. An owned `0600` regular
+file `erase` with other content stops erase, open, probe and create with
+`Io("erase_record", InvalidData)`. Another type, a hard link, another owner or another mode stops
+them with the open's own kind, such as `InvalidInput` or `PermissionDenied`.
 
 | Step | Calls | Durable after the step | Next call after a crash after the step |
 | --- | --- | --- | --- |
@@ -250,7 +253,7 @@ doesn't stop erase, because step 7 wipes the files anyway.
 
 ## Resumed erase
 
-A resumed erase runs erase's steps 4 to 8. A missing keyring, or a keyring whose first byte is
+A resumed erase runs steps 1 and 2, skips step 3 and runs steps 4 to 8. A missing keyring, or a keyring whose first byte is
 zero, skips steps 4 and 5. The wipe writes zeros from the first byte, and every keyring starts with
 the magic `OFKR`. The unlock items went before the wipe, so nothing proves or needs ownership. Any other read or parse failure stops the erase with the record kept,
 because the keyring may still open with a live item. A keyring in a newer format after a downgrade

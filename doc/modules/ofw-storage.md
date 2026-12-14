@@ -58,9 +58,11 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   `RestrictiveUmask`. A failure before the lock leaves the directory, because another
   session may hold the lock. A later failure before the record removes a made directory and
   leaves a found directory with at most the `0700` fix.
-- **Ownership, link and identity checks.** Every file open checks `symlink_metadata` and post-open
-  `fstat` metadata. Each file must be regular with `nlink == 1`, `uid == geteuid()`,
-  `mode & 0o077 == 0` and unchanged `(dev, ino)`. `HardenedRoot` and `WalletStates` verify
+- **Ownership, link and identity checks.** Every read open and every new file checks
+  `symlink_metadata` and post-open `fstat` metadata. Each such file must be regular with
+  `nlink == 1`, `uid == geteuid()`, `mode & 0o077 == 0` and unchanged `(dev, ino)`. The wipe's
+  open checks the type, the link count, the owner and `(dev, ino)`. It accepts group and other
+  bits, so erase can still wipe a file whose mode changed. `HardenedRoot` and `WalletStates` verify
   `(dev, ino)` against the held `dir_fd` before path operations. `WalletStates::read_and_unseal`
   also opens `state-<state_gen>` with `open_dir_hardened` before reading `state`.
 - **Atomic durability.** Live writes stage into `state.tmp` or `keyring.tmp` with
@@ -97,8 +99,9 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   first byte is zero because the wipe began. Any other unparseable keyring stops the resumed erase
   with the record kept. Unrelated user files
   stay in the directory. Create, open, probe and erase check the record through one function,
-  `read_erase_record`. Other content in `erase` is reported as `Io("erase_record", InvalidData)`
-  by all four calls, and never read as an erase. Erase doesn't replace the content either,
+  `read_erase_record`. An owned `0600` regular file `erase` with other content is reported as
+  `Io("erase_record", InvalidData)` by all four calls, and never read as an erase. Another type,
+  link count, owner or mode is reported with the open's own kind. Erase doesn't replace the content either,
   because a newer app may have written the entry.
 - **Time Machine exclusion.** On macOS, `create_wallet` and post-keyring-check `open_with_*` set
   `com.apple.metadata:com_apple_backup_excludeItem` on the open directory descriptor via
@@ -268,7 +271,7 @@ that this crate cannot safely wipe.
 
 ## Tests and fuzz targets
 
-- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 126 deterministic
+- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 129 deterministic
   tests on macOS with zero live OS keychain writes. `StorageDraw` names every random draw, and a
   test traces the draws. `FaultyKeychain` wraps
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase

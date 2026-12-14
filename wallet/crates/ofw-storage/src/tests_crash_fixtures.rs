@@ -20,8 +20,8 @@ const UNLOCK: KeychainDomain = KeychainDomain::UnlockSecret;
 const OBSOLETE_STATE: &str = "state-00000000000000ab";
 
 /// Names the floor item that every erase keeps, with the value that the item holds once an open
-/// raised the floor. A create case has none. A rollback deletes its new store's floor item, and
-/// `assert_no_items` checks the deletion.
+/// raised the floor. A create case has none. A rolled-back create keeps its floor item too, and
+/// `expect_committed_floor` names the item from the keyring that the run left.
 #[derive(Clone, Debug)]
 pub(crate) struct ExpectedFloor {
     pub(crate) account: String,
