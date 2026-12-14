@@ -111,14 +111,16 @@ fn parse_card_labels(
         Some(Value::Array(items)) if items.len() <= MAX_BIP329_RECORDS => items,
         Some(_) => return Err(WalletError::InvalidWalletCard),
     };
-    let mut store = LabelStore::new(expected_net);
+    let mut records = Vec::with_capacity(items.len());
     for item in items {
         // Unknown string types are skipped, as in JSON Lines import, for BIP-329 forward
         // compatibility.
         if let Some(record) = parse_record_value(item, expected_net)? {
-            store.upsert_record(record)?;
+            records.push(record);
         }
     }
+    let mut store = LabelStore::new(expected_net);
+    store.merge_records(records)?;
     Ok(Some(store))
 }
 
@@ -149,3 +151,7 @@ fn req_u64(value: &Value, key: &str) -> Result<u64, WalletError> {
         _ => Err(WalletError::InvalidWalletCard),
     }
 }
+
+#[cfg(test)]
+#[path = "parse_tests.rs"]
+mod tests;

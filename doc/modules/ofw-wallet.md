@@ -51,9 +51,10 @@ so results stay byte-for-byte deterministic.
   skips unknown string types. `LabelStore::new` binds a store to one network for life. Every write
   and every lookup checks address and extended key references against that network. Each export
   therefore re-imports into a store of the same network. It keeps `spendable` flags in step across
-  origins. A new record for an
-  outpoint that already has a flag takes that flag, so the records of one outpoint always agree. An
-  origin must be an abbreviated descriptor with only key origins, such as
+  origins. A new record for an outpoint that already has a flag takes that flag, so the records of
+  one outpoint always agree. An import or a card merges all its records first. It then gives each
+  touched outpoint one flag, the last explicit flag or else the old flag. It checks the caps once at
+  the end, so its work grows linearly with its record count. An origin must be an abbreviated descriptor with only key origins, such as
   `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
   `sortedmulti`, inside `sh` and `wsh` where descriptors allow such nesting. The store keeps one
   canonical spelling, with a lowercase fingerprint and `'` for hardened steps. Writes and lookups

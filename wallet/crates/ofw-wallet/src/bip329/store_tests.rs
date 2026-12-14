@@ -5,13 +5,17 @@ use bitcoin::{OutPoint, Txid};
 
 use super::LabelStore;
 use crate::bip329::{
-    record_bytes, record_to_value, Bip329Record, Bip329Type, MAX_BIP329_RECORDS, MAX_STORE_BYTES,
+    record_bytes, record_to_value, serializations_during, Bip329Record, Bip329Type,
+    MAX_BIP329_RECORDS, MAX_STORE_BYTES,
 };
 use crate::{WalletError, WalletNetwork};
 
 const PADDED_LABEL_BYTES: usize = 60_000;
 const NET: WalletNetwork = WalletNetwork::Main;
 const SPENDABLE_FLAG_BYTES: usize = r#","spendable":false"#.len();
+
+/// Most serializations one imported record may cost: its old and its new byte count.
+const SERIALIZATIONS_PER_RECORD: usize = 2;
 
 fn outpoint() -> OutPoint {
     OutPoint::new(Txid::from_byte_array([7; 32]), 1)
@@ -56,13 +60,15 @@ fn store_without_room_for_a_flag() -> LabelStore {
     let big = "a".repeat(PADDED_LABEL_BYTES);
     let mut account = 0;
     while store.total_bytes + record_bytes(&output_record(account, &big)) <= MAX_STORE_BYTES {
-        store.upsert_record(output_record(account, &big)).unwrap();
+        store
+            .merge_records(vec![output_record(account, &big)])
+            .unwrap();
         account += 1;
     }
     let room = MAX_STORE_BYTES - store.total_bytes;
     let pad = room + 1 - record_bytes(&output_record(account, "a")) - SPENDABLE_FLAG_BYTES / 2;
     store
-        .upsert_record(output_record(account, &"a".repeat(pad)))
+        .merge_records(vec![output_record(account, &"a".repeat(pad))])
         .unwrap();
     assert!(MAX_STORE_BYTES - store.total_bytes < SPENDABLE_FLAG_BYTES);
     store
@@ -78,20 +84,19 @@ fn freeze_sync_past_the_byte_cap_fails_and_changes_nothing() {
 }
 
 fn fill_to_record_cap() -> LabelStore {
-    let mut store = LabelStore::new(NET);
-    for i in 0..MAX_BIP329_RECORDS {
+    let records = (0..MAX_BIP329_RECORDS).map(|i| {
         let mut bytes = [0u8; 32];
         bytes[..8].copy_from_slice(&(i as u64).to_le_bytes());
-        store
-            .upsert_record(Bip329Record {
-                record_type: Bip329Type::Tx,
-                reference: Txid::from_byte_array(bytes).to_string(),
-                label: Some("x".into()),
-                origin: None,
-                spendable: None,
-            })
-            .unwrap();
-    }
+        Bip329Record {
+            record_type: Bip329Type::Tx,
+            reference: Txid::from_byte_array(bytes).to_string(),
+            label: Some("x".into()),
+            origin: None,
+            spendable: None,
+        }
+    });
+    let mut store = LabelStore::new(NET);
+    store.merge_records(records.collect()).unwrap();
     store
 }
 
@@ -110,4 +115,32 @@ fn cumulative_record_cap_blocks_excess_sets_and_imports() {
         Err(WalletError::InvalidLabelRecord)
     );
     assert_eq!(store.len(), MAX_BIP329_RECORDS);
+}
+
+/// Returns one JSON line per account for one outpoint, with alternating freeze flags.
+fn same_outpoint_lines(count: usize) -> Vec<String> {
+    let op = outpoint();
+    (0..count)
+        .map(|account| {
+            let flag = account % 2 == 1;
+            format!(
+                r#"{{"type":"output","ref":"{op}","origin":"tr([{account:08x}])","spendable":{flag}}}"#
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn an_import_at_the_byte_cap_does_linear_work() {
+    let line_bytes = same_outpoint_lines(1)[0].len() + 1;
+    let count = (MAX_STORE_BYTES / line_bytes).min(MAX_BIP329_RECORDS);
+    let jsonl = same_outpoint_lines(count).join("\n");
+    let mut store = LabelStore::new(NET);
+    let work = serializations_during(|| assert_eq!(store.import_jsonl(&jsonl), Ok(count)));
+    let bound = SERIALIZATIONS_PER_RECORD * count;
+    assert!(work <= bound, "{count} records cost {work} serializations");
+    let last_flag = (count - 1) % 2 == 1;
+    assert!(store.records().all(|rec| rec.spendable == Some(last_flag)));
+    assert_eq!(store.is_output_frozen(outpoint()), !last_flag);
+    assert_eq!(store.total_bytes, exported_bytes(&store));
 }

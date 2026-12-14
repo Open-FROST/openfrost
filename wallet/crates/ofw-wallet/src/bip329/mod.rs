@@ -10,6 +10,8 @@ use std::fmt;
 
 use caps::{edit_records_checked, record_bytes, stage_jsonl_records};
 
+#[cfg(test)]
+pub(crate) use caps::serializations_during;
 pub(crate) use parse::{parse_record_value, record_to_value, validate_label_text};
 pub use store::LabelStore;
 

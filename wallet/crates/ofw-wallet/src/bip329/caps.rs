@@ -1,5 +1,7 @@
 //! This module enforces the BIP-329 record-count and byte caps of a [`super::LabelStore`].
 
+#[cfg(test)]
+use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use crate::bip329::{
@@ -13,7 +15,23 @@ use crate::{WalletError, WalletNetwork};
 /// Counting the printed line covers JSON escapes, such as `\u0001` for a control byte, and every
 /// optional field, such as a synced `spendable` flag.
 pub(crate) fn record_bytes(rec: &Bip329Record) -> usize {
+    #[cfg(test)]
+    RECORD_BYTES_CALLS.with(|calls| calls.set(calls.get() + 1));
     record_to_value(rec).to_string().len().saturating_add(1)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Counts the [`record_bytes`] calls of this thread, so tests can bound the work of an import.
+    pub(crate) static RECORD_BYTES_CALLS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Runs `work` and returns how many records it serialized to count their bytes.
+#[cfg(test)]
+pub(crate) fn serializations_during(work: impl FnOnce()) -> usize {
+    RECORD_BYTES_CALLS.with(|calls| calls.set(0));
+    work();
+    RECORD_BYTES_CALLS.with(Cell::get)
 }
 
 /// Parses every known record in `jsonl` and checks the cumulative record cap against `existing`.

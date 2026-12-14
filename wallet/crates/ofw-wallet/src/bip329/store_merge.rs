@@ -1,13 +1,22 @@
 //! This module imports, inserts, and merges validated records into a [`LabelStore`] within its
 //! caps.
+//!
+//! A batch merge does work linear in the batch size. It merges every record first, then settles
+//! the freeze flag of each touched outpoint once, then checks the caps once.
+
+use std::collections::btree_map::Entry;
+use std::collections::BTreeMap;
 
 use crate::bip329::{
-    record_bytes, record_key, stage_jsonl_records, Bip329Record, RecordKey, MAX_BIP329_BYTES,
-    MAX_BIP329_RECORDS, MAX_STORE_BYTES,
+    record_bytes, record_key, stage_jsonl_records, Bip329Record, Bip329Type, RecordKey,
+    MAX_BIP329_BYTES, MAX_BIP329_RECORDS, MAX_STORE_BYTES,
 };
 use crate::WalletError;
 
 use super::LabelStore;
+
+/// This maps each key that a batch changes to the bytes of its record before the batch.
+type BytesBefore = BTreeMap<RecordKey, usize>;
 
 impl LabelStore {
     /// `import_jsonl` atomically validates and merges BIP-329 JSON Lines for the store's network.
@@ -20,54 +29,80 @@ impl LabelStore {
         let staged = stage_jsonl_records(&self.records, jsonl, self.network)?;
         let count = staged.len();
         let mut next = self.clone();
-        for record in staged {
-            next.upsert_record(record)?;
-        }
+        next.merge_records(staged)?;
         *self = next;
         Ok(count)
     }
 
-    /// Inserts or merges one already-validated BIP-329 record while keeping output freeze state
-    /// synchronized across origins and enforcing cumulative byte bounds.
+    /// Merges already-validated records in order, as if each record arrived alone.
     ///
-    /// On error the store can hold part of the change, so callers stage the store on a clone.
-    pub(crate) fn upsert_record(&mut self, mut record: Bip329Record) -> Result<(), WalletError> {
-        let key = record_key(&record);
-        if record.spendable.is_none() {
-            record.spendable = self.inherited_spendable(record.record_type, &record.reference);
+    /// A later label replaces an earlier label of the same key. The last explicit `spendable`
+    /// flag of an outpoint wins. Without one the outpoint keeps the flag that it had. On error the
+    /// store can hold part of the batch, so callers merge into a clone.
+    pub(crate) fn merge_records(&mut self, records: Vec<Bip329Record>) -> Result<(), WalletError> {
+        let mut before = BytesBefore::new();
+        let mut flags = BTreeMap::new();
+        for rec in records {
+            if rec.record_type == Bip329Type::Output {
+                let flag = flags.entry(rec.reference.clone()).or_insert(None);
+                *flag = rec.spendable.or(*flag);
+            }
+            if let Some(text) = rec.label.as_deref().filter(|s| !s.trim().is_empty()) {
+                self.push_recent(text);
+            }
+            self.merge_unchecked(record_key(&rec), rec, &mut before);
         }
-        let spendable = record.spendable;
-        let ref_copy = record.reference.clone();
-        if let Some(text) = record.label.as_deref().filter(|s| !s.trim().is_empty()) {
-            self.push_recent(text);
+        for (reference, explicit) in flags {
+            self.settle_flag(&reference, explicit, &mut before);
         }
-        self.merge_record_checked(key, record)?;
-        if let Some(sp) = spendable {
-            self.sync_output_spendable(&ref_copy, sp)?;
-        }
-        Ok(())
+        self.recount(before)
     }
 
-    fn merge_record_checked(
-        &mut self,
-        key: RecordKey,
-        rec: Bip329Record,
-    ) -> Result<(), WalletError> {
-        let Some(existing) = self.records.get(&key) else {
-            return self.insert_checked(key, rec);
+    fn merge_unchecked(&mut self, key: RecordKey, rec: Bip329Record, before: &mut BytesBefore) {
+        note_bytes_before(&self.records, &key, before);
+        match self.records.entry(key) {
+            Entry::Vacant(slot) => {
+                slot.insert(rec);
+            }
+            Entry::Occupied(mut slot) => {
+                let merged = slot.get_mut();
+                merged.label = rec.label.or(merged.label.take());
+                merged.spendable = rec.spendable.or(merged.spendable);
+            }
+        }
+    }
+
+    /// Gives every record of one outpoint the same flag: the explicit flag, else the old flag.
+    fn settle_flag(&mut self, reference: &str, explicit: Option<bool>, before: &mut BytesBefore) {
+        let old = || {
+            self.matching_records(Bip329Type::Output, reference)
+                .find_map(|rec| rec.spendable)
         };
-        let mut merged = existing.clone();
-        merged.label = rec.label.or(merged.label);
-        merged.spendable = rec.spendable.or(merged.spendable);
-        let next = self
-            .total_bytes
-            .saturating_sub(record_bytes(existing))
-            .saturating_add(record_bytes(&merged));
-        if next > MAX_STORE_BYTES {
+        let Some(flag) = explicit.or_else(old) else {
+            return;
+        };
+        for key in self.matching_keys(Bip329Type::Output, reference) {
+            note_bytes_before(&self.records, &key, before);
+            if let Some(rec) = self.records.get_mut(&key) {
+                rec.spendable = Some(flag);
+            }
+        }
+    }
+
+    /// Updates the byte count from the changed keys and checks both store caps.
+    fn recount(&mut self, before: BytesBefore) -> Result<(), WalletError> {
+        let mut total = self.total_bytes;
+        for (key, old_bytes) in before {
+            let new_bytes = self.records.get(&key).map_or(0, record_bytes);
+            total = total.saturating_sub(old_bytes).saturating_add(new_bytes);
+        }
+        if self.records.len() > MAX_BIP329_RECORDS {
+            return Err(WalletError::InvalidLabelRecord);
+        }
+        if total > MAX_STORE_BYTES {
             return Err(WalletError::LabelTooLarge);
         }
-        self.total_bytes = next;
-        self.records.insert(key, merged);
+        self.total_bytes = total;
         Ok(())
     }
 
@@ -86,5 +121,16 @@ impl LabelStore {
         self.total_bytes = next;
         self.records.insert(key, rec);
         Ok(())
+    }
+}
+
+/// Records the bytes of `key` before its first change in a batch. A new key had zero bytes.
+fn note_bytes_before(
+    records: &crate::bip329::RecordMap,
+    key: &RecordKey,
+    before: &mut BytesBefore,
+) {
+    if !before.contains_key(key) {
+        before.insert(key.clone(), records.get(key).map_or(0, record_bytes));
     }
 }
