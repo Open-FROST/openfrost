@@ -38,6 +38,7 @@
 //! modes.
 
 mod align;
+mod align_check;
 mod binarize;
 mod budget;
 mod finder;
