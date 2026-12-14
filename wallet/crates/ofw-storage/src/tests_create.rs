@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use ofw_keyslot::{ChangeCause, ChangeError, MissingFloor};
 
+use crate::fault::plan::{self, Mode};
 use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain};
 use crate::tests_faulty_keychain::{on_nth, Fault, FaultyKeychain, Op};
 use crate::tests_lifecycle::{pw, TestDir, T0};
@@ -151,4 +152,15 @@ fn a_failed_create_gives_an_existing_directory_back_its_mode_and_backups() {
     let err = create_wallet(&wdir, auth, &mut kc, T0).unwrap_err();
     assert_eq!(err, StorageError::KeyslotChange(mismatch));
     assert_untouched_wide_dir(&wdir);
+}
+
+#[test]
+fn create_removes_the_directory_it_made_when_a_later_step_fails() {
+    let dir = TestDir::new("create-made-dir");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    plan::arm(Some((1, Mode::FailOnce)));
+    let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
+    assert_eq!(plan::disarm()[..2], ["mkdir", "sync"]);
+    assert!(matches!(err, StorageError::Io("sync_parent", _)));
+    assert!(!wdir.exists());
 }

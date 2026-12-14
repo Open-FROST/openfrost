@@ -66,22 +66,33 @@ impl HardenedRoot {
     }
 
     /// Creates a new `0700` directory or locks an existing empty owned directory, tightening `0700`.
-    /// It also returns the directory's prior state, for the restore after a definite failure.
+    /// It also returns the directory's prior state, for the restore after a definite failure. A
+    /// failure after this call made the directory removes the directory again.
     pub(crate) fn create_empty(path: PathBuf) -> Result<(Self, DirOrigin), StorageError> {
         validate_no_follow_path(&path).map_err(|e| StorageError::Io("create_dir", e.kind()))?;
         let created = match fs::symlink_metadata(&path) {
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 create_dir_0700(&path).map_err(|e| StorageError::Io("create_dir", e.kind()))?;
-                sync_parent_dir(&path).map_err(|e| StorageError::Io("sync_parent", e.kind()))?;
                 true
             }
             Err(e) => return Err(StorageError::Io("stat_dir", e.kind())),
             Ok(_) => false,
         };
+        let locked = Self::lock_empty(&path, created);
+        if locked.is_err() && created {
+            let _ = remove_new_dir(&path);
+        }
+        locked
+    }
+
+    fn lock_empty(path: &Path, created: bool) -> Result<(Self, DirOrigin), StorageError> {
+        if created {
+            sync_parent_dir(path).map_err(|e| StorageError::Io("sync_parent", e.kind()))?;
+        }
         let (dir, dev_ino) =
-            open_dir_for_create(&path).map_err(|e| StorageError::Io("open_dir", e.kind()))?;
+            open_dir_for_create(path).map_err(|e| StorageError::Io("open_dir", e.kind()))?;
         lock_dir_exclusive(&dir)?;
-        let canon = anchor_canonical_path(&path, dev_ino)?;
+        let canon = anchor_canonical_path(path, dev_ino)?;
         ensure_dir_empty(&canon)?;
         let origin = DirOrigin::capture(&dir, created)
             .map_err(|e| StorageError::Io("stat_dir", e.kind()))?;
@@ -159,6 +170,13 @@ impl Drop for HardenedRoot {
     fn drop(&mut self) {
         let _ = self.dir_fd.unlock();
     }
+}
+
+/// Removes an empty directory that create made a moment ago, and syncs its parent.
+fn remove_new_dir(path: &Path) -> io::Result<()> {
+    crate::fault::point("rmdir")?;
+    fs::remove_dir(path)?;
+    sync_parent_dir(path)
 }
 
 fn map_io(op: &'static str, err: io::Error) -> IoError {
