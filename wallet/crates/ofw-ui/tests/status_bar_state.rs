@@ -99,12 +99,13 @@ const HEIGHT_DIGITS_W: usize = 48;
 fn status_bar_shows_a_block_height_change_beside_a_long_name() {
     // The heights swap two digits, so both states take the same room and the name the same cut.
     // Only the painted height can then change the line, and only over those two digits. At 318
-    // points the state alone fits the line, with no room left for a space and a cut name.
+    // points the state alone fits the line, with no room left for a space and a cut name. At 315
+    // it fits with less than half a point to spare.
     let at = |block_height| BackendStatus::Connected {
         name: "W".repeat(160),
         block_height,
     };
-    for width in [600.0, 318.0] {
+    for width in [600.0, 318.0, 315.0] {
         let change = first_line_change(at(890_000), at(980_000), width);
         let (left, right) =
             change.unwrap_or_else(|| panic!("width {width}: the block height left the line"));

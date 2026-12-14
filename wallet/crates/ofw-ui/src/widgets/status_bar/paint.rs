@@ -1,6 +1,6 @@
 //! This module lays out and paints [`StatusBar`] backend health and signer presence items.
 
-use ofw_font::{ellipsize, layout_line, wrap};
+use ofw_font::{ellipsize, layout_line, wrap, Font};
 use ofw_raster::Color;
 
 use super::{BackendStatus, SignerPresence, SignerStatusDot, StatusBar};
@@ -18,8 +18,6 @@ const ITEM_GAP_X: f32 = 14.0;
 const ITEM_GAP_Y: f32 = 4.0;
 const ICON_SIZE: f32 = 12.0;
 const ICON_GAP: f32 = 5.0;
-/// `FIT_SLACK` keeps the name and the state's first word on one line despite kerning and rounding.
-const FIT_SLACK: f32 = 0.5;
 
 impl StatusBar {
     pub(super) fn layout_status(&mut self, cx: &LayoutCx, max_w: f32, max_h: f32) -> Size {
@@ -54,10 +52,10 @@ impl StatusBar {
         let (name, state) = self.backend_parts();
         let inner_w = room.w;
         let mut cursor = WrapCursor::new(PAD_X, PAD_Y, inner_w, row_h);
-        let text_w = (inner_w - ICON_SIZE - ICON_GAP).max(1.0);
-        self.backend_lines = wrap_backend_text(cx, &format!("{name} {state}"), text_w);
+        let fit = LineFit::new(cx, (inner_w - ICON_SIZE - ICON_GAP).max(1.0));
+        self.backend_lines = fit.wrap(&format!("{name} {state}"));
         if PAD_Y * 2.0 + self.backend_lines.len() as f32 * line_h > room.h {
-            self.backend_lines = state_first_lines(cx, &name, &state, text_w);
+            self.backend_lines = fit.state_first_lines(&name, &state);
         }
         if self.backend_lines.len() > 1 {
             let bh = (self.backend_lines.len() as f32 * line_h).max(row_h);
@@ -99,23 +97,19 @@ impl StatusBar {
             BackendStatus::Syncing { .. } | BackendStatus::Failed { .. } => (theme.wait, theme.ink),
             BackendStatus::Offline { .. } => (theme.ink, theme.muted_text),
         };
-        let row_h = if self.backend_lines.len() > 1 {
-            small_line_h(cx).max(ICON_SIZE)
+        let (rect, lh) = (self.backend_rect, small_line_h(cx));
+        let wrapped = self.backend_lines.len() > 1;
+        let row_h = if wrapped { lh.max(ICON_SIZE) } else { rect.h };
+        let iy = rect.y + (row_h - ICON_SIZE).max(0.0) * 0.5;
+        let icon = Rect::new(rect.x, iy, ICON_SIZE, ICON_SIZE);
+        paint_backend_icon(cx, &self.backend, icon, icon_color);
+        let top = if wrapped {
+            rect.y
         } else {
-            self.backend_rect.h
+            rect.y + (rect.h - lh).max(0.0) * 0.5
         };
-        let iy = self.backend_rect.y + (row_h - ICON_SIZE).max(0.0) * 0.5;
-        paint_backend_icon(
-            cx,
-            &self.backend,
-            Rect::new(self.backend_rect.x, iy, ICON_SIZE, ICON_SIZE),
-            icon_color,
-        );
-        if self.backend_lines.len() > 1 {
-            paint_wrapped_lines(cx, self.backend_rect, &self.backend_lines, text_color);
-        } else if let Some(line) = self.backend_lines.first() {
-            paint_chip_text(cx, self.backend_rect, line, text_color);
-        }
+        let at = Point::new(rect.x + ICON_SIZE + ICON_GAP, top);
+        paint_measured_lines(cx, at, &self.backend_lines, text_color);
     }
 
     fn paint_signer(&self, cx: &mut PaintCx, dot: &SignerStatusDot, rect: Rect) {
@@ -193,74 +187,97 @@ fn signer_chip_text(dot: &SignerStatusDot) -> String {
     format!("S{} {}", dot.slot, dot.presence.word())
 }
 
-/// `state_first_lines` wraps the backend summary so that the whole state shares the first line
-/// with the name when it fits there, and its first word does otherwise. A name too long for that
-/// room is ellipsized; the accessible value keeps it whole. When the state fits the line only by
-/// itself, it leaves the name out.
-fn state_first_lines(cx: &LayoutCx, name: &str, state: &str, text_w: f32) -> Vec<String> {
-    let font = cx.fonts().for_style(TextStyle::Small);
-    let pt = cx.theme().font_size(TextStyle::Small);
-    let width = |text: &str| layout_line(font, &format!(" {text}"), pt).width + FIT_SLACK;
-    let first_word = state.split(' ').next().unwrap_or_default();
-    let whole = width(state);
-    if whole > text_w && layout_line(font, state, pt).width + FIT_SLACK <= text_w {
-        return wrap_backend_text(cx, state, text_w);
-    }
-    let reserved = if whole <= text_w {
-        whole
-    } else {
-        width(first_word)
-    };
-    let room = (text_w - reserved).max(0.0);
-    let shown = if layout_line(font, name, pt).width <= room {
-        name.to_string()
-    } else {
-        ellipsize(font, name, pt, room)
-    };
-    let text = format!("{shown} {state}");
-    wrap_backend_text(cx, text.trim(), text_w)
+/// `LineFit` is the one fit test of the backend summary: a line fits when its laid-out width is at
+/// most `room`, the rule `ofw_font::wrap` breaks lines by. Paint draws the lines it gives as they
+/// are, so what fits here is what the bar shows.
+struct LineFit<'f> {
+    font: &'f Font<'static>,
+    pt: f32,
+    room: f32,
 }
 
-fn wrap_backend_text(cx: &LayoutCx, text: &str, max_w: f32) -> Vec<String> {
-    let font = cx.fonts().for_style(TextStyle::Small);
-    let pt = cx.theme().font_size(TextStyle::Small);
-    let limit = max_w.max(1.0);
-    let mut out = Vec::new();
-    for line in wrap(font, text, pt, limit) {
-        if layout_line(font, &line, pt).width <= limit {
-            out.push(line);
+impl<'f> LineFit<'f> {
+    fn new(cx: &'f LayoutCx, room: f32) -> LineFit<'f> {
+        let font = cx.fonts().for_style(TextStyle::Small);
+        let pt = cx.theme().font_size(TextStyle::Small);
+        LineFit { font, pt, room }
+    }
+
+    fn width(&self, text: &str) -> f32 {
+        layout_line(self.font, text, self.pt).width
+    }
+
+    fn fits(&self, text: &str) -> bool {
+        self.width(text) <= self.room
+    }
+
+    /// `state_first_lines` starts the first line with the whole state when it fits there, and
+    /// with its first word otherwise. As much of the name as fits goes before it, ellipsized, and
+    /// none when none fits; the accessible value keeps the name whole.
+    fn state_first_lines(&self, name: &str, state: &str) -> Vec<String> {
+        let first_word = state.split(' ').next().unwrap_or_default();
+        let head = if self.fits(state) { state } else { first_word };
+        if !self.fits(head) {
+            return self.wrap(state);
+        }
+        let mut lines = vec![self.beside_name(name, head)];
+        let rest = state[head.len()..].trim_start();
+        if !rest.is_empty() {
+            lines.extend(self.wrap(rest));
+        }
+        lines
+    }
+
+    /// `beside_name` gives `head` after as much of `name` as fits the line with it, or `head`
+    /// alone. The name's runs of spaces close up, as wrapping closes them up.
+    fn beside_name(&self, name: &str, head: &str) -> String {
+        let name = name
+            .split(' ')
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let room = self.room - self.width(&format!(" {head}"));
+        let shown = ellipsize(self.font, &name, self.pt, room);
+        let line = format!("{shown} {head}");
+        if shown.is_empty() || !self.fits(&line) {
+            head.to_string()
         } else {
+            line
+        }
+    }
+
+    /// `wrap` breaks `text` at spaces into lines that fit, and a word wider than a line at the
+    /// first character that does not fit, keeping at least one character per line.
+    fn wrap(&self, text: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for line in wrap(self.font, text, self.pt, self.room) {
+            if self.fits(&line) {
+                out.push(line);
+                continue;
+            }
             let mut cur = String::new();
             for ch in line.chars() {
-                let mut cand = cur.clone();
-                cand.push(ch);
-                if !cur.is_empty() && layout_line(font, &cand, pt).width > limit {
+                if !cur.is_empty() && !self.fits(&format!("{cur}{ch}")) {
                     out.push(std::mem::take(&mut cur));
                 }
                 cur.push(ch);
             }
-            if !cur.is_empty() {
-                out.push(cur);
-            }
+            out.extend(Some(cur).filter(|c| !c.is_empty()));
         }
+        out
     }
-    out
 }
 
 fn chip_width(cx: &LayoutCx, text: &str, max_w: f32) -> f32 {
     (ICON_SIZE + ICON_GAP + non_neg(cx.measure_line(text, TextStyle::Small).w)).min(max_w)
 }
 
-fn paint_wrapped_lines(cx: &mut PaintCx, rect: Rect, lines: &[String], color: Color) {
-    let tx = rect.x + ICON_SIZE + ICON_GAP;
+/// `paint_measured_lines` draws `lines` one below the other from `at`, as layout measured them.
+fn paint_measured_lines(cx: &mut PaintCx, at: Point, lines: &[String], color: Color) {
     let lh = small_line_h(cx);
     for (idx, line) in lines.iter().enumerate() {
-        cx.draw_text(
-            line,
-            Point::new(tx, rect.y + idx as f32 * lh),
-            TextStyle::Small,
-            color,
-        );
+        let origin = Point::new(at.x, at.y + idx as f32 * lh);
+        cx.draw_text(line, origin, TextStyle::Small, color);
     }
 }
 
