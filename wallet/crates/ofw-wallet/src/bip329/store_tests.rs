@@ -240,3 +240,23 @@ fn a_full_store_reimports_its_export_with_a_repeated_line() {
     );
     assert_eq!(store.len(), MAX_BIP329_RECORDS);
 }
+
+#[test]
+fn a_blank_line_for_an_absent_key_fits_a_full_store() {
+    let mut store = fill_to_record_cap();
+    let op = outpoint().to_string();
+    let frozen = format!(r#"{{"type":"output","ref":"{op}","label":"Shared","spendable":false}}"#);
+    let swap = format!("{}\n{frozen}", tx_line(&capped_ref(0), None, " "));
+    assert_eq!(store.import_jsonl(&swap), Ok(2));
+    assert_eq!(store.len(), MAX_BIP329_RECORDS);
+    let mut by_set = store.clone();
+    by_set
+        .set_label(Bip329Type::Output, &op, Some("tr([22222222])"), " ")
+        .unwrap();
+    let blank =
+        format!(r#"{{"type":"output","ref":"{op}","origin":"tr([22222222])","label":" "}}"#);
+    assert_eq!(store.import_jsonl(&blank), Ok(1));
+    assert_eq!(store, by_set);
+    assert_eq!(store.len(), MAX_BIP329_RECORDS);
+    assert_eq!(store.total_bytes, exported_bytes(&store));
+}

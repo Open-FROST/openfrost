@@ -113,6 +113,8 @@ fn mixed_lines() -> Vec<String> {
         line("tx", &format!(r#"{a},"label":"\t""#)),
         line("output", &format!(r#"{b},"label":"\n""#)),
         format!(r#"{{"type":"addr","ref":"{MAIN_ADDR}","heights":[1]}}"#),
+        line("output", r#","origin":"tr([33333333])","label":" ""#),
+        line("output", r#","origin":"tr([33333333])","value":1"#),
     ]
 }
 
@@ -148,4 +150,46 @@ fn a_card_stores_no_record_without_a_label_or_a_flag() {
     let json = card.to_json().unwrap().replace(r#""labels":[]"#, &labels);
     let parsed = WalletCard::parse_json(&json, NET).unwrap();
     assert_eq!(parsed.labels.unwrap(), imported(&mixed_lines()));
+}
+
+#[test]
+fn a_blank_line_for_an_absent_key_clears_alike_by_import_and_by_set_label() {
+    let op = format!("{TXID}:0");
+    for (start, origin) in [
+        (
+            line("output", r#","label":"Shared","spendable":false"#),
+            ACCOUNT_B,
+        ),
+        (
+            line("output", r#","label":"Cold","spendable":false"#),
+            ACCOUNT_A,
+        ),
+    ] {
+        let blank = line("output", &format!(r#","origin":"{origin}","label":" ""#));
+        let mut by_set = imported(std::slice::from_ref(&start));
+        by_set
+            .set_label(Bip329Type::Output, &op, Some(origin), " ")
+            .unwrap();
+        assert_eq!(by_set.len(), 1);
+        assert_eq!(imported(&[start.clone(), blank.clone()]), by_set);
+        assert_eq!(imported_line_by_line(&[start, blank]), by_set);
+    }
+}
+
+#[test]
+fn an_empty_line_for_an_absent_key_creates_nothing_on_a_flagged_outpoint() {
+    let empty = line(
+        "output",
+        &format!(r#","origin":"{ACCOUNT_B}","value":50000"#),
+    );
+    for start in [
+        line("output", r#","label":"Shared","spendable":false"#),
+        line("output", r#","spendable":false"#),
+    ] {
+        let expected = imported(std::slice::from_ref(&start));
+        assert_eq!(expected.len(), 1);
+        assert_eq!(imported(&[start.clone(), empty.clone()]), expected);
+        assert_eq!(imported(&[empty.clone(), start.clone()]), expected);
+        assert_eq!(imported_line_by_line(&[start, empty.clone()]), expected);
+    }
 }

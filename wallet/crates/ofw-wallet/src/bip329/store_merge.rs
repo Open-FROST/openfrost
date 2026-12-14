@@ -81,8 +81,9 @@ impl LabelStore {
 
     /// Merges one record as if it arrived alone. `flag` is the flag of its outpoint at this point.
     ///
-    /// A blank label clears the stored labels like [`LabelStore::set_label`]. A record that then
-    /// has no label and no flag isn't kept.
+    /// A blank label clears the stored labels like [`LabelStore::set_label`]. A line with no label
+    /// and no flag creates no record. A stored record stays while it has a label or its outpoint
+    /// has a flag.
     fn merge_unchecked(
         &mut self,
         key: RecordKey,
@@ -97,6 +98,9 @@ impl LabelStore {
         {
             rec.label = None;
             self.clear_in_batch(&key, flag, before);
+        }
+        if is_empty_record(&rec) && !self.records.contains_key(&key) {
+            return;
         }
         note_bytes_before(&self.records, &key, before);
         if rec.label.is_some() {
@@ -204,7 +208,8 @@ fn merged_over(old: Option<Bip329Record>, rec: Bip329Record) -> Bip329Record {
 
 /// Reports whether the store keeps `rec`, whose outpoint has `flag` at this point of a batch.
 ///
-/// The settle step gives an output record the flag of its outpoint, so that flag keeps the record.
+/// The settle step gives each stored output record the flag of its outpoint, so that flag keeps a
+/// stored record. The flag never creates a record for a line with no label and no flag.
 fn is_kept(rec: &Bip329Record, flag: Option<bool>) -> bool {
     !is_empty_record(rec) || flag.is_some()
 }
