@@ -2,9 +2,10 @@
 
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
-use crate::mac_bridge::OwnedBridge;
+use crate::mac_bridge::{HandshakeDeadline, OwnedBridge};
 use crate::mac_io::{ssl_read_cb, ssl_write_cb, ERR_SEC_IO, ERR_SSL_INTERNAL};
 
 struct ZeroCheckReader(bool);
@@ -103,4 +104,59 @@ fn apply_tcp_handshake_timeout_preserves_subsecond_read_and_write_timeouts() {
     crate::apply_tcp_handshake_timeout(&mut client, remaining).unwrap();
     assert_eq!(client.read_timeout().unwrap(), Some(remaining));
     assert_eq!(client.write_timeout().unwrap(), Some(remaining));
+}
+
+struct DribbleReader {
+    applied: Vec<Duration>,
+    reads: usize,
+    deadline: Instant,
+}
+
+impl Read for DribbleReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.reads += 1;
+        if self.reads == 1 {
+            thread::sleep(Duration::from_millis(2));
+        } else {
+            while let Some(rem) = self.deadline.checked_duration_since(Instant::now()) {
+                if rem.is_zero() {
+                    break;
+                }
+                thread::sleep(rem);
+            }
+        }
+        buf[0] = 0x02;
+        Ok(1)
+    }
+}
+
+fn record_handshake_timeout(stream: &mut DribbleReader, remaining: Duration) -> io::Result<()> {
+    stream.applied.push(remaining);
+    Ok(())
+}
+
+#[test]
+fn ssl_read_cb_reduces_remaining_handshake_budget_across_dribble_reads() {
+    let deadline = Instant::now() + Duration::from_millis(200);
+    let reader = DribbleReader {
+        applied: Vec::new(),
+        reads: 0,
+        deadline,
+    };
+    let hook = HandshakeDeadline {
+        deadline,
+        apply: record_handshake_timeout,
+    };
+    let mut bridge = OwnedBridge::with_deadline(reader, Some(hook));
+    let mut raw = [0u8; 16];
+    let mut len = raw.len();
+    // SAFETY: `bridge` is live, `raw` has 16 writable bytes and `len` is valid.
+    let status = unsafe {
+        ssl_read_cb::<DribbleReader>(bridge.as_conn_ptr(), raw.as_mut_ptr().cast(), &mut len)
+    };
+    assert_eq!((status, len), (ERR_SEC_IO, 2));
+    assert_eq!(bridge.take_error().unwrap().kind(), io::ErrorKind::TimedOut);
+    let applied = &bridge.stream_ref().applied;
+    assert_eq!(applied.len(), 2);
+    assert!(applied[1] < applied[0]);
 }
