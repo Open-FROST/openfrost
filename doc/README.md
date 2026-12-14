@@ -111,6 +111,8 @@ These docs are for developers who work on this repository's code.
   events, focus, theme, widgets and accessibility tree.
 - [modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS AppKit window layer, input
   translation, text input, menu bar and clipboard.
+- [modules/ofw-wallet.md](modules/ofw-wallet.md) describes the watch-only wallet engine's
+  descriptors, address derivation, and transaction and header verification.
 
 ## Repository
 
