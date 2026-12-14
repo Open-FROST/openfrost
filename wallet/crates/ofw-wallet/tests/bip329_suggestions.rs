@@ -34,6 +34,14 @@ fn suggestions_offer_own_and_shared_labels_only() {
     );
     assert_eq!(store.recent_labels(None), ["Shared"]);
     assert_eq!(store.recent_labels(Some("not an origin")), ["Shared"]);
+    let bad_origin = Some("not an origin");
+    let shared_ref = format!("{:064x}", 3);
+    assert_eq!(
+        store.label_for(Bip329Type::Tx, &shared_ref, bad_origin),
+        Some("Shared")
+    );
+    let own_ref = format!("{:064x}", 1);
+    assert_eq!(store.label_for(Bip329Type::Tx, &own_ref, bad_origin), None);
 }
 
 #[test]

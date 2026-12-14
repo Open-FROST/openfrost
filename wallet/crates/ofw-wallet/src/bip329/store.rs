@@ -106,21 +106,26 @@ impl LabelStore {
     ///
     /// The record with that origin comes first, and a record without an origin is the fallback. A
     /// record of another origin never matches, so one account never shows another account's
-    /// label. Pass [`crate::WalletDescriptor::abbreviated_origin`] as `origin`.
+    /// label. An origin that fails to parse matches only the record without an origin, as in
+    /// [`Self::recent_labels`]. Pass [`crate::WalletDescriptor::abbreviated_origin`] as `origin`.
     pub fn label_for(
         &self,
         record_type: Bip329Type,
         reference: &str,
         origin: Option<&str>,
     ) -> Option<&str> {
-        let own = self.canonical_key(record_type, reference, origin).ok()?;
-        let shared = (own.0, own.1.clone(), None);
-        let own = own.2.is_some().then(|| self.records.get(&own)).flatten();
-        [own, self.records.get(&shared)]
-            .into_iter()
-            .flatten()
-            .filter_map(|rec| rec.label.as_deref())
-            .find(|text| !text.trim().is_empty())
+        let reference = parse::validate_reference(record_type, reference, self.network).ok()?;
+        let own_origin = origin.and_then(|text| parse::parse_origin(text).ok());
+        let own = own_origin.map(|o| (record_type, reference.clone(), Some(o)));
+        let shared = (record_type, reference, None);
+        [
+            own.and_then(|key| self.records.get(&key)),
+            self.records.get(&shared),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(|rec| rec.label.as_deref())
+        .find(|text| !text.trim().is_empty())
     }
 
     /// `records` iterates over all stored records in canonical deterministic order.
