@@ -1,11 +1,11 @@
 {
   "revision": 3,
-  "root": 15,
+  "root": 23,
   "focus": null,
   "active_descendant": null,
   "nodes": [
     {
-      "id": 15,
+      "id": 23,
       "parent": null,
       "children": [1],
       "role": "Window",
@@ -23,7 +23,7 @@
     },
     {
       "id": 1,
-      "parent": 15,
+      "parent": 23,
       "children": [2, 4, 7, 9],
       "role": "Group",
       "name": "Transaction diagram",
@@ -231,7 +231,7 @@
     {
       "id": 9,
       "parent": 1,
-      "children": [10, 11, 12, 13, 14],
+      "children": [10, 11, 14, 17, 20],
       "role": "Group",
       "name": "Linear details",
       "states": [],
@@ -283,7 +283,7 @@
     {
       "id": 11,
       "parent": 9,
-      "children": [],
+      "children": [12, 13],
       "role": "Text",
       "name": "Input 1",
       "description": "abcd0000:0. tb1pinput0. sequence 4294967293. sighash DEFAULT. Wallet label, Treasury",
@@ -311,8 +311,72 @@
     },
     {
       "id": 12,
-      "parent": 9,
+      "parent": 11,
       "children": [],
+      "role": "Text",
+      "name": "Outpoint",
+      "value": {
+        "kind": "text",
+        "text": "abcd0000:0"
+      },
+      "states": ["read_only"],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 22,
+        "y": 29,
+        "w": 194,
+        "h": 56
+      },
+      "clip": {
+        "x": 10,
+        "y": 10,
+        "w": 740,
+        "h": 144
+      },
+      "text": {
+        "value": "abcd0000:0",
+        "selection": [0, 0],
+        "caret": 0
+      }
+    },
+    {
+      "id": 13,
+      "parent": 11,
+      "children": [],
+      "role": "Text",
+      "name": "Address or script",
+      "value": {
+        "kind": "text",
+        "text": "tb1pinput0"
+      },
+      "states": ["read_only"],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 22,
+        "y": 29,
+        "w": 194,
+        "h": 56
+      },
+      "clip": {
+        "x": 10,
+        "y": 10,
+        "w": 740,
+        "h": 144
+      },
+      "text": {
+        "value": "tb1pinput0",
+        "selection": [0, 0],
+        "caret": 0
+      }
+    },
+    {
+      "id": 14,
+      "parent": 9,
+      "children": [15, 16],
       "role": "Text",
       "name": "Input 2",
       "description": "abcd0000:1. tb1pinput1. sequence 4294967293. sighash DEFAULT",
@@ -339,9 +403,73 @@
       }
     },
     {
-      "id": 13,
-      "parent": 9,
+      "id": 15,
+      "parent": 14,
       "children": [],
+      "role": "Text",
+      "name": "Outpoint",
+      "value": {
+        "kind": "text",
+        "text": "abcd0000:1"
+      },
+      "states": ["read_only"],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 22,
+        "y": 93,
+        "w": 194,
+        "h": 42
+      },
+      "clip": {
+        "x": 10,
+        "y": 10,
+        "w": 740,
+        "h": 144
+      },
+      "text": {
+        "value": "abcd0000:1",
+        "selection": [0, 0],
+        "caret": 0
+      }
+    },
+    {
+      "id": 16,
+      "parent": 14,
+      "children": [],
+      "role": "Text",
+      "name": "Address or script",
+      "value": {
+        "kind": "text",
+        "text": "tb1pinput1"
+      },
+      "states": ["read_only"],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 22,
+        "y": 93,
+        "w": 194,
+        "h": 42
+      },
+      "clip": {
+        "x": 10,
+        "y": 10,
+        "w": 740,
+        "h": 144
+      },
+      "text": {
+        "value": "tb1pinput1",
+        "selection": [0, 0],
+        "caret": 0
+      }
+    },
+    {
+      "id": 17,
+      "parent": 9,
+      "children": [18, 19],
       "role": "Text",
       "name": "Output 1",
       "description": "tb1precipient. 512000. Wallet label, Supplier",
@@ -368,9 +496,73 @@
       }
     },
     {
-      "id": 14,
-      "parent": 9,
+      "id": 18,
+      "parent": 17,
       "children": [],
+      "role": "Text",
+      "name": "Address",
+      "value": {
+        "kind": "text",
+        "text": "tb1precipient"
+      },
+      "states": ["read_only"],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 543,
+        "y": 22,
+        "w": 194,
+        "h": 56
+      },
+      "clip": {
+        "x": 10,
+        "y": 10,
+        "w": 740,
+        "h": 144
+      },
+      "text": {
+        "value": "tb1precipient",
+        "selection": [0, 0],
+        "caret": 0
+      }
+    },
+    {
+      "id": 19,
+      "parent": 17,
+      "children": [],
+      "role": "Text",
+      "name": "Script",
+      "value": {
+        "kind": "text",
+        "text": "512000"
+      },
+      "states": ["read_only"],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 543,
+        "y": 22,
+        "w": 194,
+        "h": 56
+      },
+      "clip": {
+        "x": 10,
+        "y": 10,
+        "w": 740,
+        "h": 144
+      },
+      "text": {
+        "value": "512000",
+        "selection": [0, 0],
+        "caret": 0
+      }
+    },
+    {
+      "id": 20,
+      "parent": 9,
+      "children": [21, 22],
       "role": "Text",
       "name": "Output 2",
       "description": "tb1pchange. 512001. OpenFROST Wallet believes output 2 is change",
@@ -395,12 +587,76 @@
         "w": 740,
         "h": 144
       }
+    },
+    {
+      "id": 21,
+      "parent": 20,
+      "children": [],
+      "role": "Text",
+      "name": "Address",
+      "value": {
+        "kind": "text",
+        "text": "tb1pchange"
+      },
+      "states": ["read_only"],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 543,
+        "y": 86,
+        "w": 194,
+        "h": 56
+      },
+      "clip": {
+        "x": 10,
+        "y": 10,
+        "w": 740,
+        "h": 144
+      },
+      "text": {
+        "value": "tb1pchange",
+        "selection": [0, 0],
+        "caret": 0
+      }
+    },
+    {
+      "id": 22,
+      "parent": 20,
+      "children": [],
+      "role": "Text",
+      "name": "Script",
+      "value": {
+        "kind": "text",
+        "text": "512001"
+      },
+      "states": ["read_only"],
+      "actions": {
+        "standard": []
+      },
+      "bounds": {
+        "x": 543,
+        "y": 86,
+        "w": 194,
+        "h": 56
+      },
+      "clip": {
+        "x": 10,
+        "y": 10,
+        "w": 740,
+        "h": 144
+      },
+      "text": {
+        "value": "512001",
+        "selection": [0, 0],
+        "caret": 0
+      }
     }
   ],
   "events": [
     {
       "kind": "name_changed",
-      "id": 15
+      "id": 23
     }
   ]
 }

@@ -10,7 +10,8 @@ use crate::widgets::sats::{
 
 /// This constant caps visual flow boxes and curves per side to bound rendering work.
 pub const MAX_VISUAL_FLOW_NODES: usize = 32;
-/// This constant caps the linear accessibility detail nodes one page holds.
+/// This constant caps the entries `Linear details` holds on one page. An input or output entry
+/// holds its identifiers as up to two text nodes beneath it.
 pub const MAX_A11Y_DETAIL_NODES: usize = 128;
 pub(super) const MAX_LABEL_CHARS: usize = 160;
 const MAX_SCRIPT_CHARS: usize = 65_536;

@@ -7,9 +7,10 @@ use std::collections::BTreeMap;
 use super::a11y::{DiagramTarget, TargetMap};
 use super::layout::DiagramLayout;
 use super::model::{
-    fee_a11y_parts, input_detail_desc, output_detail_desc, safe_or, TxInput, TxModel, TxOutput,
+    fee_a11y_parts, input_detail_desc, output_detail_desc, safe_or, safe_script_or, TxInput,
+    TxModel, TxOutput,
 };
-use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role};
+use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role, States, TextInfo};
 use crate::geometry::Rect;
 use crate::widgets::sats::sats_a11y_value;
 
@@ -121,7 +122,7 @@ fn emit_input_detail(
     let tag = format!("in-{}", safe_or(&inp.outpoint, "unknown"));
     let key = next_key(wid, "ofw-ui:tx-detail-in", tag, seen);
     let mut node = A11yNode::new(
-        b.id_for_key(key),
+        b.id_for_key(key.clone()),
         Role::Text,
         format!("Input {}", idx + 1),
         bounds,
@@ -130,7 +131,14 @@ fn emit_input_detail(
         Some(sats_a11y_value(inp.value_sats)),
         Some(input_detail_desc(inp)),
     );
-    b.add_leaf(node);
+    let ids = [
+        ("Outpoint", safe_or(&inp.outpoint, "")),
+        (
+            "Address or script",
+            safe_script_or(&inp.address_or_script, ""),
+        ),
+    ];
+    b.with_node(node, |b| emit_identifiers(&key, ids, bounds, b));
 }
 
 fn emit_output_detail(
@@ -146,18 +154,35 @@ fn emit_output_detail(
         format!("out-{}", out.index),
         seen,
     );
-    let num = out.index.saturating_add(1);
-    let mut node = A11yNode::new(
-        b.id_for_key(key),
-        Role::Text,
-        format!("Output {num}"),
-        bounds,
-    );
+    let (num, addr) = (out.index.saturating_add(1), out.address.as_deref());
+    let name = format!("Output {num}");
+    let mut node = A11yNode::new(b.id_for_key(key.clone()), Role::Text, name, bounds);
     (node.value, node.description) = (
         Some(sats_a11y_value(Some(out.value_sats))),
         Some(output_detail_desc(out, num)),
     );
-    b.add_leaf(node);
+    let ids = [
+        ("Address", safe_script_or(addr.unwrap_or(""), "")),
+        ("Script", safe_script_or(&out.script_hex, "")),
+    ];
+    b.with_node(node, |b| emit_identifiers(&key, ids, bounds, b));
+}
+
+/// `emit_identifiers` publishes each identifier of a detail entry beneath it as a read-only text
+/// node with `TextInfo`, so a screen reader moves through an outpoint, address or script by
+/// character and word. The entry keeps its amount as its value. A blank identifier gets no node.
+fn emit_identifiers(key: &A11yKey, ids: [(&str, String); 2], bounds: Rect, b: &mut A11yBuilder) {
+    for (name, text) in ids.into_iter().filter(|(_, text)| !text.is_empty()) {
+        let id = b.id_for_key(key.clone().part(name));
+        let mut node = A11yNode::new(id, Role::Text, name, bounds);
+        node.states.insert(States::READ_ONLY);
+        node.value = Some(A11yValue::Text(text.clone()));
+        node.text = Some(TextInfo {
+            value: text,
+            ..TextInfo::default()
+        });
+        b.add_leaf(node);
+    }
 }
 
 fn emit_warning_detail(

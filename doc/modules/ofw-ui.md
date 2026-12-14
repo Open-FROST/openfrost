@@ -679,8 +679,11 @@ chrome widgets.
   warnings, inputs and outputs of the current page, each at its painted rect, and an `Additional
   entries` button at each pager, whose `A11yAction::Press` turns the same page. Each button is keyed
   by its pager's purpose, inputs, outputs or warnings, so it keeps its node while other pagers come
-  and go. A page holds at most 70 detail nodes, under `MAX_A11Y_DETAIL_NODES` (128). Detail nodes
-  carry complete scripts up to 65,536 scalars, input sighash types and collision-free keys.
+  and go. A page holds at most 70 detail entries, under `MAX_A11Y_DETAIL_NODES` (128). Each input
+  and output entry keeps its amount as its value. Its outpoint, address and script each sit beneath
+  it as a read-only `Text` node with `TextInfo`, so a screen reader moves through them by character
+  and by word. A blank one gets no node. Detail nodes carry complete scripts up to 65,536 scalars,
+  input sighash types and collision-free keys.
 - **Dialog and ColumnWidthDialog.** `widgets/dialog.rs` hosts a background widget and an internal
   modal sheet child that publishes `States::MODAL` only while open. Every child inside the open
   sheet sits inside the modal node, so opening and closing never lock the window. Closing an already
