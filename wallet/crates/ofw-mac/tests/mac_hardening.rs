@@ -141,6 +141,28 @@ fn secure_key_tracker_blocks_key_up_after_focus_role_or_modifier_change() {
 }
 
 #[test]
+fn secure_shortcut_release_reaches_the_field_it_went_down_in() {
+    let (_, sec_snap) = snap_for(Role::SecureTextField, States::FOCUSABLE | States::EDITABLE);
+    let ctrl = Mods {
+        ctrl: true,
+        ..Mods::NONE
+    };
+    let down = key_ev(Key::Char('k'), ctrl, true);
+    let up = |mods| key_ev(Key::Char('k'), mods, false);
+    let mut tracker = SecureKeyTracker::new();
+    tracker.record_key_down(40, &sec_snap, Some(&down), 0);
+    assert!(tracker.allow_key_up(40, &sec_snap, &up(ctrl), 0));
+    // Control can come up first; the release then carries no modifier.
+    tracker.record_key_down(40, &sec_snap, Some(&down), 0);
+    assert!(tracker.allow_key_up(40, &sec_snap, &up(Mods::NONE), 0));
+    // An added Command or a focus move still drops the release.
+    tracker.record_key_down(40, &sec_snap, Some(&down), 0);
+    assert!(!tracker.allow_key_up(40, &sec_snap, &up(Mods { cmd: true, ..ctrl }), 0));
+    tracker.record_key_down(40, &sec_snap, Some(&down), 0);
+    assert!(!tracker.allow_key_up(40, &sec_snap, &up(ctrl), 1));
+}
+
+#[test]
 fn secure_key_repeat_on_plain_focus_preserves_tracking_and_blocks_key_up() {
     let editable = States::FOCUSABLE | States::EDITABLE;
     let (_, sec_snap) = snap_for(Role::SecureTextField, editable);

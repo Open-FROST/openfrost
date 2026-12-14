@@ -204,15 +204,17 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   field like a character key, so no ancestor sees the press or drops the typed space. Every other
   named key reports a control or function-key character and sends no `Event::Text`.
 - `secure_keys.rs` holds `SecureKeyTracker`, which tracks physical `keyCode` values for secure
-  typing presses so `keyUp:` never leaks after focus, role or modifier changes. Its focus
+  presses so `keyUp:` never leaks after focus, role or modifier changes. It tracks a Command or
+  Control shortcut too, with its modifiers, so the shortcut's release still reaches the field it
+  went down in. A release that adds Command or Control the press did not hold drops. Its focus
   generation advances on every `App::focus_changes` step, window blur and app deactivation. An
   AppKit auto-repeat `keyDown:` (`isARepeat`) of a tracked key dispatches only while the secure
   field where it went down still has focus and the generation has not moved, so holding Backspace
   in a password field repeats. Once focus has changed even once since the press, neither its
   repeats nor its `keyUp:` dispatch, wherever focus now rests, even back in the same field or in a
   remounted widget that reuses its node id. The tracking stays until `keyUp:`, so a held key
-  neither types into another field nor leaks its release. A refused
-  repeat's `characters` drop through a `WipeString`. A fresh press after `keyUp:` types normally,
+  neither types into another field nor leaks its release. A refused repeat's `characters` drop
+  through a `WipeString`. A fresh press after `keyUp:` types normally,
   and a fresh press in a secure field replaces a stale origin left by a release that AppKit
   swallowed. Window blur and app deactivation keep the tracking; only window close and panic
   recovery clear it. A key that went down outside secure focus has no tracking. While focus is

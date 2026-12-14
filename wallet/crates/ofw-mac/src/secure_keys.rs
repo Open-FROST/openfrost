@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use ofw_ui::{A11ySnapshot, Event, NodeId, Role, States};
+use ofw_ui::{A11ySnapshot, Event, Mods, NodeId, Role, States};
 
 use crate::a11y::tree::in_modal_scope;
 use crate::effects::is_secure_focus;
@@ -22,11 +22,13 @@ pub struct SecureKeyTracker {
     seen_focus_changes: u64,
 }
 
-/// `SecurePress` records where a secure press went down and the focus generation at that time.
+/// `SecurePress` records where a secure press went down, the focus generation at that time and
+/// the modifiers it held, so a shortcut's release still reaches the field it went down in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct SecurePress {
     origin: Option<NodeId>,
     generation: u64,
+    mods: Mods,
 }
 
 impl SecureKeyTracker {
@@ -88,14 +90,15 @@ impl SecureKeyTracker {
         if is_repeat {
             return self.allow_repeat(key_code, snapshot);
         }
-        let is_shortcut = matches!(
-            ev,
-            Some(Event::Key { mods, .. }) if mods.cmd || mods.ctrl
-        );
-        if is_secure_focus(snapshot) && !is_shortcut {
+        if is_secure_focus(snapshot) {
+            let mods = match ev {
+                Some(Event::Key { mods, .. }) => *mods,
+                _ => Mods::NONE,
+            };
             let press = SecurePress {
                 origin: snapshot.focus,
                 generation: self.generation,
+                mods,
             };
             self.pressed.insert(key_code, press);
         } else {
@@ -118,8 +121,8 @@ impl SecureKeyTracker {
 
     /// `allow_key_up` consumes any secure-press tracking for `key_code` and reports whether `ev`
     /// may dispatch. Like a repeat, a release dispatches only in the secure field where the key
-    /// went down while focus never moved; one after added Command/Control is dropped too. A
-    /// release with no tracked press never dispatches while focus is secure.
+    /// went down while focus never moved; one that adds Command or Control the press did not hold
+    /// is dropped too. A release with no tracked press never dispatches while focus is secure.
     pub fn allow_key_up(
         &mut self,
         key_code: u16,
@@ -141,7 +144,7 @@ impl SecureKeyTracker {
                 mods,
                 down: false,
                 ..
-            } if !mods.cmd && !mods.ctrl
+            } if (press.mods.cmd || !mods.cmd) && (press.mods.ctrl || !mods.ctrl)
         )
     }
 
