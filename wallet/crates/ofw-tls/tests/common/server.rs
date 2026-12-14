@@ -108,6 +108,19 @@ pub fn spawn_server<F>(
 where
     F: FnOnce(&mut ServerTls) + Send + 'static,
 {
+    spawn_delayed_server(identity, opts, Duration::ZERO, handler)
+}
+
+/// Spawns a loopback TLS server that waits `pre_handshake_delay` after accept before TLS starts.
+pub fn spawn_delayed_server<F>(
+    identity: ServerIdentity,
+    opts: ServerOpts,
+    pre_handshake_delay: Duration,
+    handler: F,
+) -> (SocketAddr, JoinHandle<()>)
+where
+    F: FnOnce(&mut ServerTls) + Send + 'static,
+{
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
     let addr = listener.local_addr().expect("local_addr");
     let handle = thread::spawn(move || {
@@ -116,6 +129,9 @@ where
         };
         let _ = tcp.set_read_timeout(Some(Duration::from_secs(10)));
         let _ = tcp.set_write_timeout(Some(Duration::from_secs(10)));
+        if !pre_handshake_delay.is_zero() {
+            thread::sleep(pre_handshake_delay);
+        }
         if let Some(mut tls) = accept_tls(tcp, &identity, &opts) {
             handler(&mut tls);
         }
