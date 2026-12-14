@@ -123,7 +123,7 @@ fn rolled_back(err: &ChangeError) -> bool {
 ///
 /// The erase runs under the erase record, so an interruption leaves an erase that
 /// [`crate::erase_wallet`] finishes. The store never reached the caller, so its floor item goes
-/// too, and the directory goes back to how it was.
+/// too, and the directory gets back its prior mode and backup exclusion.
 pub(crate) fn rollback_new_wallet(
     wallet: OpenedWallet,
     kc_slot: SlotId,
