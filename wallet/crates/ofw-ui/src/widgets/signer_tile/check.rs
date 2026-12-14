@@ -70,6 +70,10 @@ impl SignerCheckBox {
         self
     }
 
+    fn is_interactive(&self) -> bool {
+        !self.disabled && !self.size.is_empty()
+    }
+
     fn local_rect(&self) -> Rect {
         Rect::from_origin_size(Point::ZERO, self.size)
     }
@@ -137,7 +141,7 @@ impl SignerCheckBox {
     }
 
     fn handle_down(&mut self, cx: &mut EventCx, at: Point) -> Handled {
-        if self.disabled || !self.local_rect().contains(at) {
+        if !self.is_interactive() || !self.local_rect().contains(at) {
             return Handled::No;
         }
         cx.request_focus(self, Some(self.id));
@@ -151,7 +155,7 @@ impl SignerCheckBox {
             return Handled::No;
         }
         cx.release_pointer(self);
-        if !self.disabled && self.local_rect().contains(at) {
+        if self.is_interactive() && self.local_rect().contains(at) {
             self.toggle_in_event(cx);
         }
         Handled::Yes
@@ -185,7 +189,7 @@ impl Widget for SignerCheckBox {
             down: true,
         } = *ev
         {
-            if !self.disabled && !mods.any() && cx.is_focused(self, self.id) {
+            if self.is_interactive() && !mods.any() && cx.is_focused(self, self.id) {
                 self.toggle_in_event(cx);
                 return Handled::Yes;
             }
@@ -195,7 +199,7 @@ impl Widget for SignerCheckBox {
     }
 
     fn focusable(&self) -> bool {
-        !self.disabled
+        self.is_interactive()
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
@@ -208,7 +212,7 @@ impl Widget for SignerCheckBox {
         node.value = Some(A11yValue::Bool(self.checked));
         node.states.set(States::CHECKED, self.checked);
         node.states.set(States::DISABLED, self.disabled);
-        if !self.disabled {
+        if self.is_interactive() {
             node.states.insert(States::FOCUSABLE);
             node.actions.toggle = true;
             node.actions.press = true;
@@ -221,7 +225,7 @@ impl Widget for SignerCheckBox {
         if id != self.id {
             return A11yResult::Unsupported;
         }
-        if self.disabled {
+        if !self.is_interactive() {
             return A11yResult::Rejected;
         }
         match action {

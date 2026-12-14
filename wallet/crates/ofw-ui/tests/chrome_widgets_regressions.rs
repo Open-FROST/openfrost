@@ -105,9 +105,10 @@ fn stacked_tile_app() -> (App, [NodeId; 3], Rc<Cell<usize>>) {
 #[test]
 fn header_wraps_threshold_and_test_badge_inside_narrow_200_percent_viewport() {
     let mut ids = NodeIdMap::new();
-    let act = Button::new("Send").with_id(id(&mut ids, "h-act"));
+    let (hdr_id, act_id) = (id(&mut ids, "hdr"), id(&mut ids, "h-act"));
+    let act = Button::new("Send").with_id(act_id);
     let hdr = Header::new("Family Reserve", (2, 3))
-        .with_id(id(&mut ids, "hdr"))
+        .with_id(hdr_id)
         .network(NetworkKind::Testnet4, false)
         .balance_sats(Some(50_000))
         .with_action(act);
@@ -115,8 +116,16 @@ fn header_wraps_threshold_and_test_badge_inside_narrow_200_percent_viewport() {
     app.resize(Size::new(360.0, 280.0), 1.0);
     let snap = app.a11y_snapshot();
     snap.validate().expect("narrow header validates");
+    let hbounds = snap.node(hdr_id).unwrap().bounds;
+    assert!(
+        hbounds.bottom() <= 280.0 && snap.node(act_id).unwrap().bounds.bottom() <= hbounds.bottom()
+    );
     for node in snap.nodes.iter().filter(|n| n.role != Role::Window) {
         assert!(node.bounds.x >= 0.0 && node.bounds.right() <= 360.0);
+        assert!(node.bounds.y >= 0.0 && node.bounds.bottom() <= hbounds.bottom());
+        if node.id != hdr_id {
+            assert_eq!(node.clip, Some(hbounds));
+        }
     }
 }
 
@@ -139,6 +148,15 @@ fn signer_tile_stacked_button_widths_match_and_names_cap_at_160() {
     );
 }
 
+fn canvas_has_ink(app: &mut App) -> bool {
+    let canvas = app.render();
+    canvas.width() > 0
+        && canvas
+            .pixels()
+            .chunks_exact(4)
+            .any(|p| p != &canvas.pixels()[..4])
+}
+
 #[test]
 fn signer_tile_error_recovery_and_decision_31_slot_dedup_hold() {
     let state = SignerTileState::Error {
@@ -147,11 +165,20 @@ fn signer_tile_error_recovery_and_decision_31_slot_dedup_hold() {
     let tile = SignerTile::new(info(1, "USB", Assurance::Standard, state));
     let mut err_app = App::new(Box::new(tile), Theme::light().with_text_scale(2.0));
     err_app.resize(Size::new(220.0, 300.0), 1.0);
-    let _ = err_app.render();
-    err_app
-        .a11y_snapshot()
-        .validate()
-        .expect("error tile validates");
+    assert!(canvas_has_ink(&mut err_app));
+    let snap = err_app.a11y_snapshot();
+    snap.validate().expect("error tile validates");
+    let group = snap.nodes.iter().find(|n| n.role == Role::Group).unwrap();
+    let status = snap
+        .nodes
+        .iter()
+        .find(|n| matches!(&n.value, Some(A11yValue::Text(s)) if s.contains("Error")))
+        .unwrap();
+    assert!(group
+        .description
+        .as_deref()
+        .is_some_and(|d| d.contains("Reconnect")));
+    assert!(status.bounds.h > 60.0 && status.bounds.bottom() <= group.bounds.bottom());
     let s1 = info(1, "Phone", Assurance::Standard, SignerTileState::Ready);
     let s2 = info(2, "Tablet", Assurance::Standard, SignerTileState::Ready);
     assert!(standard_assurance_warning(&[s1.clone(), s1.clone()]).is_none());
@@ -210,26 +237,35 @@ fn status_bar_avoids_i64_contradiction_caps_names_and_clips_a11y() {
     assert!(matches!(ns.value, Some(A11yValue::Text(_))) && s1.name.chars().count() <= 160);
 }
 
+fn backend_bounds(app: &App) -> ofw_ui::Rect {
+    app.a11y_snapshot()
+        .node(find_id(app, "Backend status"))
+        .unwrap()
+        .bounds
+}
+
 #[test]
 fn status_bar_keeps_slot_ids_after_removal_and_wraps_failed_recovery() {
     let mut ids = NodeIdMap::new();
-    let bar = StatusBar::new(BackendStatus::Offline {
+    let offline = BackendStatus::Offline {
         name: "Core".into(),
-    })
-    .with_id(id(&mut ids, "sb2"))
-    .signers(vec![dot(1, "Desk"), dot(2, "Vault")]);
+    };
+    let bar = StatusBar::new(offline)
+        .with_id(id(&mut ids, "sb2"))
+        .signers(vec![dot(1, "Desk"), dot(2, "Vault")]);
     let mut app = App::with_id_map(Box::new(bar), Theme::light().with_text_scale(2.0), ids);
-    app.resize(Size::new(300.0, 120.0), 1.0);
-    let s2_before = find_id(&app, "Signer 2, Vault");
+    app.resize(Size::new(300.0, 180.0), 1.0);
+    let (s2_before, initial_h) = (find_id(&app, "Signer 2, Vault"), backend_bounds(&app).h);
     let _ = app.update_root(|r, _| {
         let sb = (r as &mut dyn Any).downcast_mut::<StatusBar>().unwrap();
         sb.set_signers(vec![dot(2, "Vault")]);
-        let fail = BackendStatus::Failed {
+        sb.set_backend(BackendStatus::Failed {
             name: "Core".into(),
             recovery: "Check RPC port and restart node.".into(),
-        };
-        sb.set_backend(fail);
+        });
     });
+    let be = backend_bounds(&app);
     assert_eq!(s2_before, find_id(&app, "Signer 2, Vault"));
+    assert!(be.h > initial_h && be.bottom() <= 180.0);
     let _ = app.render();
 }

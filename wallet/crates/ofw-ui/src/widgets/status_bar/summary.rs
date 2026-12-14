@@ -35,13 +35,11 @@ pub(super) fn signer_slot_key(
     seen: &mut BTreeMap<u16, usize>,
 ) -> A11yKey {
     let dup = seen.entry(slot).or_insert(0);
-    let part = if *dup == 0 {
-        format!("slot-{slot}")
-    } else {
-        format!("slot-{slot}-dup-{}", *dup)
-    };
+    let occ = *dup;
     *dup += 1;
-    A11yKey::model("ofw-ui:status-signer", bar_id.raw()).part(part)
+    A11yKey::model("ofw-ui:status-signer", bar_id.raw())
+        .part(format!("slot-{slot}"))
+        .part(occ.to_string())
 }
 
 pub(super) fn signer_a11y_name(dot: &SignerStatusDot) -> String {

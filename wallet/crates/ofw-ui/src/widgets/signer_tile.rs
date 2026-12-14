@@ -130,34 +130,41 @@ impl SignerTile {
         &self.info
     }
 
+    pub(super) fn action_visible(&self) -> bool {
+        self.action_btn.is_some() && !self.geom.action_rect.is_empty()
+    }
+
     fn emit_tile_children(&self, b: &mut A11yBuilder) {
         b.with_origin(self.geom.check_rect.origin(), |b| {
             let _ = b.build_child(&self.checkbox);
         });
         let meta_bounds = self.geom.meta_rect.union(self.geom.assurance_rect);
-        let mid = b.id_for_key(A11yKey::model("ofw-ui:signer-meta", self.id.raw()));
-        let mut meta = A11yNode::new(
-            mid,
-            Role::Text,
-            String::new(),
-            meta_bounds.translate(b.origin()),
+        self.emit_text_leaf(
+            b,
+            "ofw-ui:signer-meta",
+            meta_bounds,
+            meta_summary(&self.info),
         );
-        meta.value = Some(A11yValue::Text(meta_summary(&self.info)));
-        b.add_leaf(meta);
-        let sid = b.id_for_key(A11yKey::model("ofw-ui:signer-status", self.id.raw()));
-        let mut status = A11yNode::new(
-            sid,
-            Role::Text,
-            String::new(),
-            self.geom.status_rect.translate(b.origin()),
+        self.emit_text_leaf(
+            b,
+            "ofw-ui:signer-status",
+            self.geom.status_rect,
+            status_summary(&self.info),
         );
-        status.value = Some(A11yValue::Text(status_summary(&self.info)));
-        b.add_leaf(status);
-        if let Some(btn) = &self.action_btn {
-            b.with_origin(self.geom.action_rect.origin(), |b| {
-                let _ = b.build_child(btn);
-            });
+        if self.action_visible() {
+            if let Some(btn) = &self.action_btn {
+                b.with_origin(self.geom.action_rect.origin(), |b| {
+                    let _ = b.build_child(btn);
+                });
+            }
         }
+    }
+
+    fn emit_text_leaf(&self, b: &mut A11yBuilder, tag: &'static str, rect: Rect, text: String) {
+        let id = b.id_for_key(A11yKey::model(tag, self.id.raw()));
+        let mut node = A11yNode::new(id, Role::Text, String::new(), rect.translate(b.origin()));
+        node.value = Some(A11yValue::Text(text));
+        b.add_leaf(node);
     }
 }
 
@@ -189,9 +196,11 @@ impl Widget for SignerTile {
                 return Handled::Yes;
             }
         }
-        if let Some(btn) = &mut self.action_btn {
-            if self.geom.action_rect.contains(at) {
-                return cx.dispatch_child(self.geom.action_rect, btn, ev);
+        if self.action_visible() {
+            if let Some(btn) = &mut self.action_btn {
+                if self.geom.action_rect.contains(at) {
+                    return cx.dispatch_child(self.geom.action_rect, btn, ev);
+                }
             }
         }
         Handled::No
@@ -219,16 +228,21 @@ impl Widget for SignerTile {
 
     fn children(&self) -> Vec<&dyn Widget> {
         let mut kids: Vec<&dyn Widget> = vec![&self.checkbox];
-        if let Some(btn) = &self.action_btn {
-            kids.push(btn);
+        if self.action_visible() {
+            if let Some(btn) = &self.action_btn {
+                kids.push(btn);
+            }
         }
         kids
     }
 
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        let visible = self.action_visible();
         let mut kids: Vec<&mut dyn Widget> = vec![&mut self.checkbox];
-        if let Some(btn) = &mut self.action_btn {
-            kids.push(btn);
+        if visible {
+            if let Some(btn) = &mut self.action_btn {
+                kids.push(btn);
+            }
         }
         kids
     }

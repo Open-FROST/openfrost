@@ -3,7 +3,7 @@
 #[path = "live_queue_format.rs"]
 mod format;
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 use self::format::{format_folded_signed, format_speech, format_threshold};
 use crate::access::Announcement;
@@ -77,7 +77,7 @@ pub struct LiveQueue {
     queue: VecDeque<WalletSpeech>,
     overflow_count: u64,
     dropped_since_drain: u64,
-    folded_signed: u64,
+    folded_signed_slots: BTreeSet<u16>,
     latest_signed_progress: Option<(u16, u16)>,
     omitted_threshold: Option<u16>,
     omitted_warnings: u64,
@@ -106,6 +106,9 @@ impl LiveQueue {
             self.record_incoming_overflow(&event);
             return;
         }
+        if let WalletSpeech::SignerSigned { slot, .. } = event {
+            let _ = self.folded_signed_slots.remove(&slot);
+        }
         self.queue.push_back(event);
     }
 
@@ -116,7 +119,7 @@ impl LiveQueue {
         if let Some(threshold) = self.omitted_threshold.take() {
             out.push(format_threshold(threshold));
         }
-        let folded = std::mem::take(&mut self.folded_signed);
+        let folded = std::mem::take(&mut self.folded_signed_slots).len() as u64;
         let progress = self.latest_signed_progress.take();
         if folded > 0 {
             out.push(format_folded_signed(folded, progress));
@@ -153,15 +156,32 @@ impl LiveQueue {
             self.overflow_count = self.overflow_count.saturating_add(1);
             return true;
         }
-        if rank > 1 {
-            if let Some(idx) = self.queue.iter().position(|e| speech_rank(e) == 1) {
-                let _ = self.queue.remove(idx);
-                self.folded_signed = self.folded_signed.saturating_add(1);
-                self.overflow_count = self.overflow_count.saturating_add(1);
-                return true;
-            }
+        if rank > 1 && self.evict_rank(1) {
+            return true;
         }
-        false
+        rank > 2 && self.evict_rank(2)
+    }
+
+    fn evict_rank(&mut self, target_rank: u8) -> bool {
+        let Some(idx) = self
+            .queue
+            .iter()
+            .position(|e| speech_rank(e) == target_rank)
+        else {
+            return false;
+        };
+        let removed = self.queue.remove(idx);
+        self.overflow_count = self.overflow_count.saturating_add(1);
+        match removed {
+            Some(WalletSpeech::SignerSigned { slot, .. }) => {
+                let _ = self.folded_signed_slots.insert(slot);
+            }
+            Some(WalletSpeech::ThresholdReached { threshold }) => {
+                self.omitted_threshold = Some(threshold);
+            }
+            _ => {}
+        }
+        true
     }
 
     fn record_incoming_overflow(&mut self, incoming: &WalletSpeech) {
@@ -170,8 +190,8 @@ impl LiveQueue {
             WalletSpeech::SignerWaiting { .. } | WalletSpeech::SignerConnection { .. } => {
                 self.dropped_since_drain = self.dropped_since_drain.saturating_add(1);
             }
-            WalletSpeech::SignerSigned { .. } => {
-                self.folded_signed = self.folded_signed.saturating_add(1);
+            WalletSpeech::SignerSigned { slot, .. } => {
+                let _ = self.folded_signed_slots.insert(slot);
             }
             WalletSpeech::ThresholdReached { threshold } => {
                 self.omitted_threshold = Some(threshold);

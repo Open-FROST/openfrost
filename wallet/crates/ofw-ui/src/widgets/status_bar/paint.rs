@@ -1,6 +1,6 @@
 //! This module lays out and paints [`StatusBar`] backend health and signer presence items.
 
-use ofw_font::{ellipsize, wrap};
+use ofw_font::{ellipsize, layout_line, wrap};
 use ofw_raster::Color;
 
 use super::{BackendStatus, SignerPresence, SignerStatusDot, StatusBar};
@@ -49,19 +49,15 @@ impl StatusBar {
     ) -> WrapCursor {
         let (backend_text, _) = self.backend_summary();
         let mut cursor = WrapCursor::new(PAD_X, PAD_Y, inner_w, row_h);
-        self.backend_lines.clear();
-        if matches!(self.backend, BackendStatus::Failed { .. }) {
-            let text_w = (inner_w - ICON_SIZE - ICON_GAP).max(1.0);
-            let font = cx.fonts().for_style(TextStyle::Small);
-            let pt = cx.theme().font_size(TextStyle::Small);
-            self.backend_lines = wrap(font, &backend_text, pt, text_w);
-            if self.backend_lines.len() > 1 {
-                let bh = (self.backend_lines.len() as f32 * line_h).max(row_h);
-                self.backend_rect = Rect::new(PAD_X, PAD_Y, inner_w, bh);
-                let next_y = self.backend_rect.bottom() + ITEM_GAP_Y;
-                return WrapCursor::new(PAD_X, next_y, inner_w, row_h);
-            }
+        let text_w = (inner_w - ICON_SIZE - ICON_GAP).max(1.0);
+        self.backend_lines = wrap_backend_text(cx, &backend_text, text_w);
+        if self.backend_lines.len() > 1 {
+            let bh = (self.backend_lines.len() as f32 * line_h).max(row_h);
+            self.backend_rect = Rect::new(PAD_X, PAD_Y, inner_w, bh);
+            let next_y = self.backend_rect.bottom() + ITEM_GAP_Y;
+            return WrapCursor::new(PAD_X, next_y, inner_w, row_h);
         }
+        self.backend_lines.clear();
         self.backend_rect = cursor.place(chip_width(cx, &backend_text, inner_w));
         cursor
     }
@@ -188,6 +184,32 @@ impl WrapCursor {
 
 fn signer_chip_text(dot: &SignerStatusDot) -> String {
     format!("S{} {}", dot.slot, dot.presence.word())
+}
+
+fn wrap_backend_text(cx: &LayoutCx, text: &str, max_w: f32) -> Vec<String> {
+    let font = cx.fonts().for_style(TextStyle::Small);
+    let pt = cx.theme().font_size(TextStyle::Small);
+    let limit = max_w.max(1.0);
+    let mut out = Vec::new();
+    for line in wrap(font, text, pt, limit) {
+        if layout_line(font, &line, pt).width <= limit {
+            out.push(line);
+        } else {
+            let mut cur = String::new();
+            for ch in line.chars() {
+                let mut cand = cur.clone();
+                cand.push(ch);
+                if !cur.is_empty() && layout_line(font, &cand, pt).width > limit {
+                    out.push(std::mem::take(&mut cur));
+                }
+                cur.push(ch);
+            }
+            if !cur.is_empty() {
+                out.push(cur);
+            }
+        }
+    }
+    out
 }
 
 fn chip_width(cx: &LayoutCx, text: &str, max_w: f32) -> f32 {

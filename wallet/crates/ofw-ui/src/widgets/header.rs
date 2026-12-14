@@ -10,7 +10,7 @@ use crate::access::{
 };
 use crate::event::{Event, Handled};
 use crate::flex_axis::event_point;
-use crate::geometry::{non_neg, Rect, Size};
+use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::theme::TextStyle;
 use crate::widget::{EventCx, LayoutCx, Widget};
@@ -65,6 +65,9 @@ pub struct Header {
     pub(super) badge_rect: Rect,
     pub(super) balance_rect: Rect,
     pub(super) action_rect: Rect,
+    pub(super) threshold_lines: Vec<String>,
+    pub(super) badge_lines: Vec<String>,
+    pub(super) balance_lines: Vec<String>,
 }
 
 impl Header {
@@ -84,6 +87,9 @@ impl Header {
             badge_rect: Rect::ZERO,
             balance_rect: Rect::ZERO,
             action_rect: Rect::ZERO,
+            threshold_lines: Vec::new(),
+            badge_lines: Vec::new(),
+            balance_lines: Vec::new(),
         }
     }
 
@@ -132,6 +138,14 @@ impl Header {
         }
     }
 
+    pub(super) fn action_visible(&self) -> bool {
+        if self.size.is_empty() || self.action_rect.is_empty() {
+            return false;
+        }
+        let bounds = Rect::from_origin_size(Point::ZERO, self.size);
+        self.action_rect.intersect(bounds).is_some()
+    }
+
     fn emit_a11y_children(&self, b: &mut A11yBuilder) {
         let tid = b.id_for_key(A11yKey::model("ofw-ui:header-title", self.id.raw()));
         b.add_leaf(A11yNode::new(
@@ -173,10 +187,12 @@ impl Header {
         );
         bnode.value = Some(sats_a11y_value(self.balance_sats));
         b.add_leaf(bnode);
-        if let Some(action) = &self.action {
-            b.with_origin(self.action_rect.origin(), |b| {
-                let _ = b.build_child(action.as_ref());
-            });
+        if self.action_visible() {
+            if let Some(action) = &self.action {
+                b.with_origin(self.action_rect.origin(), |b| {
+                    let _ = b.build_child(action.as_ref());
+                });
+            }
         }
     }
 }
@@ -190,9 +206,9 @@ impl Widget for Header {
         let (max_w, max_h) = (non_neg(max.w), non_neg(max.h));
         let inner_w = (max_w - 32.0).max(0.0);
         let title = cx.measure_line(&self.wallet_name, TextStyle::Big);
-        let thresh = cx.measure_line(&self.threshold_text(), TextStyle::Small);
-        let badge = self.badge_size(cx);
-        let bal = cx.measure_line(&self.balance_text(), TextStyle::Mono);
+        let thresh = self.measure_threshold(cx, inner_w);
+        let badge = self.measure_badge(cx, inner_w);
+        let bal = self.measure_balance(cx, inner_w);
         let act = self
             .action
             .as_mut()
@@ -207,7 +223,7 @@ impl Widget for Header {
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        if !cx.runs_for(self) {
+        if !cx.runs_for(self) || !self.action_visible() {
             return Handled::No;
         }
         let Some(at) = event_point(ev) else {
@@ -228,7 +244,8 @@ impl Widget for Header {
             HEADER_NAME,
             builder.bounds(self.size),
         );
-        Some(builder.with_node(root, |b| self.emit_a11y_children(b)))
+        let clip = Rect::from_origin_size(Point::ZERO, self.size);
+        Some(builder.with_node(root, |b| b.with_clip(clip, |b| self.emit_a11y_children(b))))
     }
 
     fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
@@ -236,11 +253,19 @@ impl Widget for Header {
     }
 
     fn children(&self) -> Vec<&dyn Widget> {
-        self.action.iter().map(|w| w.as_ref()).collect()
+        if self.action_visible() {
+            self.action.iter().map(|w| w.as_ref()).collect()
+        } else {
+            Vec::new()
+        }
     }
 
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
-        self.action.iter_mut().map(|w| w.as_mut()).collect()
+        if self.action_visible() {
+            self.action.iter_mut().map(|w| w.as_mut()).collect()
+        } else {
+            Vec::new()
+        }
     }
 }
 

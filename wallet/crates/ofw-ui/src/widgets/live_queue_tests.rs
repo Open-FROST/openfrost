@@ -87,3 +87,26 @@ fn signed_replaces_waiting_and_blocking_warning_survives_milestone_saturation() 
         .text
         .contains("returned signature responses (18 of 18 selected)")));
 }
+
+#[test]
+fn blocking_warning_evicts_threshold_losslessly_and_folded_signed_dedups_slots() {
+    let mut q = LiveQueue::new();
+    for i in 0..15_u16 {
+        q.push(WalletSpeech::BlockingWarning {
+            kind: WarningKind::ValidationRejected,
+            detail: format!("Warn {i}"),
+        });
+    }
+    q.push(WalletSpeech::ThresholdReached { threshold: 2 });
+    q.push(WalletSpeech::BlockingWarning {
+        kind: WarningKind::WrongNetwork,
+        detail: "Final critical alert".into(),
+    });
+    q.push(signed_slot(17));
+    q.push(signed_slot(17));
+    let out = q.drain_announcements();
+    assert!(out.iter().any(|a| a.text.contains("Final critical alert")));
+    assert!(out.iter().any(|a| a.text.contains("2-signer threshold")));
+    assert!(out.iter().any(|a| a.text.contains("1 additional signer")));
+    assert!(!out.iter().any(|a| a.text.contains("2 additional signers")));
+}

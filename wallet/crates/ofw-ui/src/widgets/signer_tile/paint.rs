@@ -11,7 +11,7 @@ use super::paint_icons::{
     paint_card_frame, paint_clipped, paint_lines, paint_state_icon, paint_transport_icon,
     state_repeats_transport, style_line_h,
 };
-use super::SignerTile;
+use super::{SignerTile, TileGeom};
 use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, DEFAULT_TARGET_SIZE};
@@ -28,6 +28,9 @@ const SELECT_BAR_W: f32 = 4.0;
 
 impl SignerTile {
     pub(super) fn layout_tile(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        if max.w <= 0.0 || max.h <= 0.0 {
+            return self.reset_empty(cx);
+        }
         let check_sz = self
             .checkbox
             .layout(cx, Size::new(DEFAULT_TARGET_SIZE, DEFAULT_TARGET_SIZE));
@@ -51,7 +54,31 @@ impl SignerTile {
         let check_y = ((total_h - check_sz.h) * 0.5).max(PAD_Y);
         self.geom.check_rect = Rect::new(PAD_X + SELECT_BAR_W, check_y, check_sz.w, check_sz.h);
         self.geom.size = Size::new(max.w, total_h.min(max.h));
+        self.clamp_hidden_children(cx);
         self.geom.size
+    }
+
+    fn reset_empty(&mut self, cx: &mut LayoutCx) -> Size {
+        let _ = self.checkbox.layout(cx, Size::ZERO);
+        if let Some(btn) = &mut self.action_btn {
+            let _ = btn.layout(cx, Size::ZERO);
+        }
+        self.geom = TileGeom::default();
+        Size::ZERO
+    }
+
+    fn clamp_hidden_children(&mut self, cx: &mut LayoutCx) {
+        let bounds = Rect::from_origin_size(Point::ZERO, self.geom.size);
+        if self.geom.check_rect.intersect(bounds).is_none() {
+            let _ = self.checkbox.layout(cx, Size::ZERO);
+            self.geom.check_rect = Rect::ZERO;
+        }
+        if self.geom.action_rect.intersect(bounds).is_none() {
+            if let Some(btn) = &mut self.action_btn {
+                let _ = btn.layout(cx, Size::ZERO);
+            }
+            self.geom.action_rect = Rect::ZERO;
+        }
     }
 
     fn layout_meta_and_assurance(&mut self, cx: &LayoutCx, x: f32, y: f32, text_w: f32) -> f32 {
@@ -149,11 +176,15 @@ impl SignerTile {
         let bounds = Rect::from_origin_size(Point::ZERO, self.geom.size);
         paint_card_frame(cx, bounds, self.disabled, self.is_selected());
         cx.push_clip(bounds);
-        cx.paint_child(self.geom.check_rect, &self.checkbox);
+        if !self.geom.check_rect.is_empty() {
+            cx.paint_child(self.geom.check_rect, &self.checkbox);
+        }
         self.paint_title_and_meta(cx);
         self.paint_status_line(cx);
-        if let Some(btn) = &self.action_btn {
-            cx.paint_child(self.geom.action_rect, btn);
+        if self.action_visible() {
+            if let Some(btn) = &self.action_btn {
+                cx.paint_child(self.geom.action_rect, btn);
+            }
         }
         cx.pop_clip();
     }

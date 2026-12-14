@@ -36,12 +36,13 @@ impl SideRail {
             self.scroll_y = 0.0;
             return;
         }
+        let pad = RAIL_PAD_Y.min(((self.size.h - self.item_height) * 0.5).max(0.0));
         let top = RAIL_PAD_Y + self.active as f32 * (self.item_height + ITEM_GAP);
         let bottom = top + self.item_height;
-        if top < self.scroll_y + RAIL_PAD_Y {
-            self.scroll_y = (top - RAIL_PAD_Y).max(0.0);
-        } else if bottom > self.scroll_y + self.size.h - RAIL_PAD_Y {
-            self.scroll_y = (bottom - self.size.h + RAIL_PAD_Y).max(0.0);
+        if self.item_height >= self.size.h || top < self.scroll_y + pad {
+            self.scroll_y = (top - pad).max(0.0);
+        } else if bottom > self.scroll_y + self.size.h - pad {
+            self.scroll_y = (bottom - self.size.h + pad).max(0.0);
         }
         self.scroll_y = self.scroll_y.clamp(0.0, self.max_scroll());
     }
