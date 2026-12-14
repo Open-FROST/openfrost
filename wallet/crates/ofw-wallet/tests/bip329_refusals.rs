@@ -108,7 +108,7 @@ fn labels_past_the_secret_scan_budget_are_a_typed_refusal() {
 const HIDDEN_TEXTS: [&str; 5] = [
     "pay\u{202e}ment",
     "bell\u{7}",
-    "next\nline",
+    "esc\u{1b}ape",
     "iso\u{2066}late",
     "c1\u{85}control",
 ];

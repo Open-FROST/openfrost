@@ -1,5 +1,6 @@
 //! This module parses and validates BIP-329 JSON label objects across all six record types.
 
+use std::borrow::Cow;
 use std::str::FromStr;
 
 use bitcoin::bip32::Xpub;
@@ -52,8 +53,7 @@ pub(crate) fn parse_record_value(
         return Ok(None);
     };
     let reference = validate_reference(record_type, req_str(value, "ref")?, expected_net)?;
-    let label = opt_str(value, "label")?;
-    label.map(validate_label_text).transpose()?;
+    let label = opt_str(value, "label")?.map(normalize_label).transpose()?;
     let origin = opt_str(value, "origin")?.map(parse_origin).transpose()?;
     let spendable = opt_bool(value, "spendable")?;
     if spendable.is_some() && record_type != Bip329Type::Output {
@@ -62,7 +62,7 @@ pub(crate) fn parse_record_value(
     Ok(Some(Bip329Record {
         record_type,
         reference,
-        label: label.map(str::to_owned),
+        label: label.map(Cow::into_owned),
         origin,
         spendable,
     }))
@@ -89,19 +89,23 @@ pub(crate) fn record_to_value(record: &Bip329Record) -> Value {
     Value::Object(fields)
 }
 
-/// Checks that a label fits the 64 KiB cap, has no hidden control characters, and holds no secret
-/// keys.
-pub(crate) fn validate_label_text(text: &str) -> Result<(), WalletError> {
+/// Checks a label and returns it with each run of tabs, carriage returns, and line feeds folded to
+/// one space.
+///
+/// The 64 KiB cap applies before the fold copies the label. Every other hidden control character
+/// fails, and so does a label that holds a secret key.
+pub(crate) fn normalize_label(text: &str) -> Result<Cow<'_, str>, WalletError> {
     if text.len() > MAX_LABEL_BYTES {
         return Err(WalletError::LabelTooLarge);
     }
-    if crate::text::has_hidden_controls(text) {
+    let folded = crate::text::fold_line_breaks(text);
+    if crate::text::has_hidden_controls(&folded) {
         return Err(WalletError::InvalidLabelRecord);
     }
-    if crate::descriptor::contains_secret_key_material(text) {
+    if crate::descriptor::contains_secret_key_material(&folded) {
         return Err(WalletError::PrivateKeyRefused);
     }
-    Ok(())
+    Ok(folded)
 }
 
 /// Checks an origin's size cap and secret refusal, then returns its canonical BIP-329 spelling.

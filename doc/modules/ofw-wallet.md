@@ -51,8 +51,9 @@ so results stay byte-for-byte deterministic.
   the `MAX_MONEY` check still apply.
 - **`text.rs`.** `has_hidden_controls` is the one check of hidden characters for every free-text
   field. It finds Unicode control characters and bidirectional embeddings, overrides, isolates, and
-  marks. BIP-21 labels and messages, BIP-329 labels, and every card text field use the check.
-  Each format refuses such text with its own error.
+  marks. BIP-21 labels and messages, BIP-329 labels, and every card text field use the check. Each
+  format refuses such text with its own error. A BIP-329 label first goes through
+  `fold_line_breaks`, which turns each run of tabs, carriage returns, and line feeds into one space.
 - **`bip329/`.** `LabelStore` imports and exports the six BIP-329 record types as JSON Lines and
   skips unknown string types. It accepts the optional BIP-329 fields, such as the `heights` history
   of an address, and keeps only the label, the origin, and the `spendable` flag. A line may hold as
@@ -65,6 +66,11 @@ so results stay byte-for-byte deterministic.
     An import or a card merges all its records first. It then gives each touched outpoint one flag,
     the last explicit flag or else the old flag. It checks the caps once at the end, so its work
     grows linearly with its record count.
+  - **Label text.** Each run of tabs, carriage returns, and line feeds in a label becomes one space.
+    The fold applies when a label is set, imported, or read from a card. A multi-line label from
+    another wallet therefore doesn't fail a whole import. Every other hidden control still fails the
+    label. An export holds the folded label, so each later export of the store re-imports to the
+    same bytes.
   - **Origins.** An origin must be an abbreviated descriptor with only key origins, such as
     `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
     `sortedmulti`, inside `sh` and `wsh` where descriptors allow such nesting. A multisig holds at

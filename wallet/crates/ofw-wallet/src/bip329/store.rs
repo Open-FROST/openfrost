@@ -7,7 +7,7 @@ use std::str::FromStr;
 use bitcoin::OutPoint;
 
 use crate::bip329::{
-    edit_records_checked, empty_record, parse, record_to_value, validate_label_text, Bip329Record,
+    edit_records_checked, empty_record, normalize_label, parse, record_to_value, Bip329Record,
     Bip329Type, RecordKey, RecordMap,
 };
 use crate::{WalletError, WalletNetwork};
@@ -139,7 +139,8 @@ impl LabelStore {
     /// A label goes into the record with that origin, so other accounts keep their own labels.
     /// Clearing also clears the origin-free record, so [`Self::label_for`] can't bring a cleared
     /// label back through its fallback. A cleared record stays only while it keeps an `origin` or
-    /// a `spendable` flag.
+    /// a `spendable` flag. Each run of tabs, carriage returns, and line feeds in `label` becomes
+    /// one space, and a label that is then blank clears the record.
     pub fn set_label(
         &mut self,
         record_type: Bip329Type,
@@ -147,12 +148,12 @@ impl LabelStore {
         origin: Option<&str>,
         label: &str,
     ) -> Result<(), WalletError> {
-        validate_label_text(label)?;
+        let label = normalize_label(label)?;
         let own = self.canonical_key(record_type, reference, origin)?;
         if label.trim().is_empty() {
             self.clear_label(own)
         } else {
-            self.write_label(own, label)
+            self.write_label(own, &label)
         }
     }
 

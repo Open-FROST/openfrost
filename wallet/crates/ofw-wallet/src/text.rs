@@ -1,8 +1,10 @@
 //! This module holds the one check of hidden characters that every free-text field shares.
 //!
 //! BIP-21 labels and messages, BIP-329 labels, and the name, kind, manufacturer, and id fields of
-//! a wallet card all use [`has_hidden_controls`]. A text that one format refuses is therefore
-//! refused by every format.
+//! a wallet card all use [`has_hidden_controls`]. A BIP-329 label first goes through
+//! [`fold_line_breaks`], so a tab or a line break in a label becomes a space and doesn't fail.
+
+use std::borrow::Cow;
 
 /// Reports whether `text` holds a control character or a bidirectional formatting character.
 ///
@@ -10,6 +12,31 @@
 /// reorder the text on screen, so a label could show another address or amount than it holds.
 pub(crate) fn has_hidden_controls(text: &str) -> bool {
     text.chars().any(|c| c.is_control() || is_bidi_control(c))
+}
+
+/// Replaces each run of tabs, carriage returns, and line feeds in `text` with one space.
+///
+/// The result is never longer than `text`. Text without such characters comes back borrowed.
+pub(crate) fn fold_line_breaks(text: &str) -> Cow<'_, str> {
+    if !text.contains(is_line_break) {
+        return Cow::Borrowed(text);
+    }
+    let mut folded = String::with_capacity(text.len());
+    let mut in_run = false;
+    for c in text.chars() {
+        let line_break = is_line_break(c);
+        if !line_break {
+            folded.push(c);
+        } else if !in_run {
+            folded.push(' ');
+        }
+        in_run = line_break;
+    }
+    Cow::Owned(folded)
+}
+
+fn is_line_break(c: char) -> bool {
+    matches!(c, '\t' | '\r' | '\n')
 }
 
 /// Reports whether `c` is a Unicode bidirectional embedding, override, isolate, or mark.
@@ -22,7 +49,7 @@ fn is_bidi_control(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::has_hidden_controls;
+    use super::{fold_line_breaks, has_hidden_controls};
 
     #[test]
     fn every_control_and_bidi_class_is_hidden_and_plain_text_is_not() {
@@ -36,5 +63,22 @@ mod tests {
         for text in ["Rent July", "Café ☕", "日本語", "a\u{200d}b", ""] {
             assert!(!has_hidden_controls(text), "{text:?}");
         }
+    }
+
+    #[test]
+    fn each_run_of_line_breaks_folds_to_one_space() {
+        for (text, folded) in [
+            ("a\tb\nc", "a b c"),
+            ("x\r\n\t\ny", "x y"),
+            ("\tlead and trail\n", " lead and trail "),
+            ("two  spaces", "two  spaces"),
+            ("", ""),
+        ] {
+            assert_eq!(fold_line_breaks(text), folded, "{text:?}");
+        }
+        assert!(matches!(
+            fold_line_breaks("plain"),
+            std::borrow::Cow::Borrowed(_)
+        ));
     }
 }
