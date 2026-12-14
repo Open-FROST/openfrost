@@ -32,7 +32,7 @@ fn signer(slot: u16, name: &str, kind: &str, fp: Option<[u8; 4]>) -> CardSigner 
 fn sample_card() -> WalletCard {
     let mut labels = LabelStore::new();
     labels
-        .set_label(Bip329Type::Addr, MAIN_ADDR, "SecretVaultLabel", NET)
+        .set_label(Bip329Type::Addr, MAIN_ADDR, None, "SecretVaultLabel", NET)
         .unwrap();
     let fp = Some([0x73, 0xc5, 0xda, 0x0a]);
     WalletCard {
@@ -147,10 +147,10 @@ fn wallet_card_labels_round_trip_independent_of_insert_order() {
     let mut labels = LabelStore::new();
     let other = "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b";
     labels
-        .set_label(Bip329Type::Tx, other, "Second", NET)
+        .set_label(Bip329Type::Tx, other, None, "Second", NET)
         .unwrap();
     labels
-        .set_label(Bip329Type::Addr, MAIN_ADDR, "First", NET)
+        .set_label(Bip329Type::Addr, MAIN_ADDR, None, "First", NET)
         .unwrap();
     card.labels = Some(labels);
     let json = card.to_json().unwrap();

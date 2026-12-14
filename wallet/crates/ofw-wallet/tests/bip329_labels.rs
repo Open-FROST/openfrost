@@ -64,10 +64,10 @@ fn bip329_enforces_label_cap_and_atomic_network_rejection() {
     let exact = "a".repeat(MAX_LABEL_BYTES);
     let over = "a".repeat(MAX_LABEL_BYTES + 1);
     store
-        .set_label(Bip329Type::Tx, SAMPLE_TXID, &exact, NET)
+        .set_label(Bip329Type::Tx, SAMPLE_TXID, None, &exact, NET)
         .unwrap();
     assert_eq!(
-        store.set_label(Bip329Type::Tx, SAMPLE_TXID, &over, NET),
+        store.set_label(Bip329Type::Tx, SAMPLE_TXID, None, &over, NET),
         Err(WalletError::LabelTooLarge)
     );
     let mut clean = LabelStore::new();
@@ -100,10 +100,10 @@ fn bip329_label_and_spendable_sync_across_origins_and_fast_fail_huge_xpub() {
         r#"{{"type":"output","ref":"{op}","origin":"tr([11111111/86h/0h/0h])","label":"Old","spendable":false}}"#
     );
     store.import_jsonl(&orig_line, NET).unwrap();
-    store
-        .set_label(Bip329Type::Output, op.to_string(), "", NET)
-        .unwrap();
     let origin = Some("tr([11111111/86h/0h/0h])");
+    store
+        .set_label(Bip329Type::Output, op.to_string(), origin, "", NET)
+        .unwrap();
     assert_eq!(
         store.label_for(Bip329Type::Output, &op.to_string(), origin),
         None
@@ -168,11 +168,13 @@ fn bip329_uncompressed_pubkey_and_unknown_type_skip() {
 fn label_store_equality_ignores_insert_order() {
     let (mut s1, mut s2) = (LabelStore::new(), LabelStore::new());
     let tx2 = Txid::from_byte_array([0x22; 32]).to_string();
-    s1.set_label(Bip329Type::Tx, SAMPLE_TXID, "First", NET)
+    s1.set_label(Bip329Type::Tx, SAMPLE_TXID, None, "First", NET)
         .unwrap();
-    s1.set_label(Bip329Type::Tx, &tx2, "Second", NET).unwrap();
-    s2.set_label(Bip329Type::Tx, &tx2, "Second", NET).unwrap();
-    s2.set_label(Bip329Type::Tx, SAMPLE_TXID, "First", NET)
+    s1.set_label(Bip329Type::Tx, &tx2, None, "Second", NET)
+        .unwrap();
+    s2.set_label(Bip329Type::Tx, &tx2, None, "Second", NET)
+        .unwrap();
+    s2.set_label(Bip329Type::Tx, SAMPLE_TXID, None, "First", NET)
         .unwrap();
     assert_eq!(s1, s2);
 }
@@ -188,7 +190,7 @@ fn bip329_debug_omits_references_labels_and_origins() {
     };
     let mut store = LabelStore::new();
     store
-        .set_label(Bip329Type::Addr, MAIN_ADDR, "SecretVaultLabel", NET)
+        .set_label(Bip329Type::Addr, MAIN_ADDR, None, "SecretVaultLabel", NET)
         .unwrap();
     let blob = format!("{rec:?} {store:?}");
     for secret in [MAIN_ADDR, "SecretVaultLabel", "73c5da0a"] {

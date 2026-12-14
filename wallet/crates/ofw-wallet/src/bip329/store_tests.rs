@@ -100,7 +100,7 @@ fn cumulative_record_cap_blocks_excess_sets_and_imports() {
     assert_eq!(store.len(), MAX_BIP329_RECORDS);
     let extra = Txid::from_byte_array([0xff; 32]);
     let net = WalletNetwork::Main;
-    let set = store.set_label(Bip329Type::Tx, extra.to_string(), "over", net);
+    let set = store.set_label(Bip329Type::Tx, extra.to_string(), None, "over", net);
     assert_eq!(set, Err(WalletError::InvalidLabelRecord));
     let freeze = store.set_output_spendable(OutPoint::new(extra, 0), false);
     assert_eq!(freeze, Err(WalletError::InvalidLabelRecord));

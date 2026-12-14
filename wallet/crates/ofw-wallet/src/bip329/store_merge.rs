@@ -1,8 +1,7 @@
 //! This module inserts and merges validated records into a [`LabelStore`] within its caps.
 
 use crate::bip329::{
-    record_bytes, record_key, Bip329Record, Bip329Type, RecordKey, MAX_BIP329_RECORDS,
-    MAX_STORE_BYTES,
+    record_bytes, record_key, Bip329Record, RecordKey, MAX_BIP329_RECORDS, MAX_STORE_BYTES,
 };
 use crate::WalletError;
 
@@ -15,12 +14,8 @@ impl LabelStore {
     /// On error the store can hold part of the change, so callers stage the store on a clone.
     pub(crate) fn upsert_record(&mut self, mut record: Bip329Record) -> Result<(), WalletError> {
         let key = record_key(&record);
-        if record.record_type == Bip329Type::Output && record.spendable.is_none() {
-            // A record that joins a frozen or unfrozen outpoint takes its flag, so the records of
-            // one outpoint always agree and an export re-imports to the same bytes.
-            record.spendable = self
-                .matching_records(Bip329Type::Output, &record.reference)
-                .find_map(|rec| rec.spendable);
+        if record.spendable.is_none() {
+            record.spendable = self.inherited_spendable(record.record_type, &record.reference);
         }
         let spendable = record.spendable;
         let ref_copy = record.reference.clone();

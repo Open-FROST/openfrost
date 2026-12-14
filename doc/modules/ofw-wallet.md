@@ -47,19 +47,21 @@ so results stay byte-for-byte deterministic.
   duplicates. It refuses control bytes, bidi controls, secrets, mixed-case Bech32, and encodings
   over `MAX_BIP21_LEN`.
 - **`bip329/`.** `LabelStore` imports and exports the six BIP-329 record types as JSON Lines and
-  skips unknown string types. It keeps label edits and `spendable` flags in step across origins.
-  A new record for an outpoint that already has a flag takes that flag, so the records of one
-  outpoint always agree. An origin must be an abbreviated descriptor with only key origins, such
-  as `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
+  skips unknown string types. It keeps `spendable` flags in step across origins. A new record for an
+  outpoint that already has a flag takes that flag, so the records of one outpoint always agree. An
+  origin must be an abbreviated descriptor with only key origins, such as
+  `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
   `sortedmulti`, inside `sh` and `wsh` where descriptors allow them. The store keeps one canonical
   spelling: a lowercase fingerprint and `'` for hardened steps. `label_for` and `get` take the
   asking wallet's origin, which `WalletDescriptor::abbreviated_origin` gives. A lookup returns the
-  record with that origin first and a record without an origin as the fallback. It never returns
-  a record of another origin, so one account never shows another account's label.
-  It caps a document at `16 MiB`, a label at `64 KiB`, and the store at `100_000` records and
-  `12 MiB`. An `addr` reference over 90 bytes fails before address decoding. The store counts each
-  record as its exact compact JSON line, escapes and synced `spendable` flags included. An edit
-  that would pass the cap fails and changes nothing, so every export re-imports.
+  record with that origin first and a record without an origin as the fallback. It never returns a
+  record of another origin, so one account never shows another account's label. `set_label` takes
+  the same origin and writes only that origin's record. Clearing also clears the origin-free record,
+  so the fallback can't bring a cleared label back. It caps a document at `16 MiB`, a label at `64
+  KiB`, and the store at `100_000` records and `12 MiB`. An `addr` reference over 90 bytes fails
+  before address decoding. The store counts each record as its exact compact JSON line, escapes and
+  synced `spendable` flags included. An edit that would pass the cap fails and changes nothing, so
+  every export re-imports.
 - **`card/`.** `WalletCard` parses, validates, and encodes version-1 public wallet cards: the name,
   network, descriptor, optional threshold, birthday height, signers, and optional labels. Each
   signer holds a slot, a name, a kind, a manufacturer, a stable id, and an optional fingerprint.

@@ -107,32 +107,68 @@ impl LabelStore {
         &self.recent
     }
 
-    /// `set_label` attaches or clears a label for `(record_type, reference)` across matching origins.
+    /// `set_label` sets or clears the label of `(record_type, reference)` for the wallet with
+    /// the BIP-329 `origin`.
     ///
-    /// Clearing a label keeps a record only if an `output` spendable flag or `origin` remains set.
+    /// A label goes into the record with that origin, so other accounts keep their own labels.
+    /// Clearing also clears the origin-free record, so [`Self::label_for`] can't bring a cleared
+    /// label back through its fallback. A cleared record stays only while it keeps an `origin` or
+    /// a `spendable` flag.
     pub fn set_label(
         &mut self,
         record_type: Bip329Type,
         reference: impl Into<String>,
+        origin: Option<&str>,
         label: &str,
         expected_net: WalletNetwork,
     ) -> Result<(), WalletError> {
         validate_label_text(label)?;
         let normalized = parse::validate_reference(record_type, &reference.into(), expected_net)?;
-        let cleaned = (!label.trim().is_empty()).then(|| label.to_owned());
-        let keys = self.matching_keys(record_type, &normalized);
-        if !keys.is_empty() {
-            let set = |rec: &mut Bip329Record| rec.label.clone_from(&cleaned);
-            edit_records_checked(&mut self.records, &mut self.total_bytes, &keys, set)?;
-        } else if let Some(text) = cleaned.as_ref() {
-            let mut rec = empty_record(record_type, normalized.clone());
-            rec.label = Some(text.clone());
-            self.insert_checked((record_type, normalized, None), rec)?;
+        let origin = origin.map(parse::parse_origin).transpose()?;
+        let own = (record_type, normalized, origin);
+        if label.trim().is_empty() {
+            self.clear_label(own)
+        } else {
+            self.write_label(own, label)
         }
-        if let Some(text) = &cleaned {
-            self.push_recent(text);
+    }
+
+    /// Writes `text` into the record at `key` and creates that record when it's missing.
+    fn write_label(&mut self, key: RecordKey, text: &str) -> Result<(), WalletError> {
+        if self.records.contains_key(&key) {
+            let set = |rec: &mut Bip329Record| rec.label = Some(text.to_owned());
+            edit_records_checked(&mut self.records, &mut self.total_bytes, &[key], set)?;
+        } else {
+            let mut rec = empty_record(key.0, key.1.clone());
+            rec.origin.clone_from(&key.2);
+            rec.spendable = self.inherited_spendable(key.0, &key.1);
+            rec.label = Some(text.to_owned());
+            self.insert_checked(key, rec)?;
         }
+        self.push_recent(text);
         Ok(())
+    }
+
+    /// Clears the label of the record at `key` and of its origin-free record.
+    fn clear_label(&mut self, key: RecordKey) -> Result<(), WalletError> {
+        let mut keys = vec![(key.0, key.1.clone(), None)];
+        if key.2.is_some() {
+            keys.push(key);
+        }
+        keys.retain(|key| self.records.contains_key(key));
+        let clear = |rec: &mut Bip329Record| rec.label = None;
+        edit_records_checked(&mut self.records, &mut self.total_bytes, &keys, clear)
+    }
+
+    /// Returns the `spendable` flag that a new record of `reference` takes from its outpoint.
+    ///
+    /// The records of one outpoint always agree, so an export re-imports to the same bytes.
+    fn inherited_spendable(&self, record_type: Bip329Type, reference: &str) -> Option<bool> {
+        if record_type != Bip329Type::Output {
+            return None;
+        }
+        self.matching_records(Bip329Type::Output, reference)
+            .find_map(|rec| rec.spendable)
     }
 
     /// `set_output_spendable` syncs Sparrow coin freezing with BIP-329 `spendable`.

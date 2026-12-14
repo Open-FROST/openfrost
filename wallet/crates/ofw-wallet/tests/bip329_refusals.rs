@@ -21,7 +21,7 @@ fn labels_refuse_plain_and_glued_secrets_but_keep_benign_text() {
     let mut store = LabelStore::new();
     let benign = "bc1p5cyxnuxmetprvuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr";
     store
-        .set_label(Bip329Type::Tx, SAMPLE_TXID, benign, NET)
+        .set_label(Bip329Type::Tx, SAMPLE_TXID, None, benign, NET)
         .unwrap();
     for secret in [
         MAIN_XPRV.to_owned(),
@@ -30,14 +30,14 @@ fn labels_refuse_plain_and_glued_secrets_but_keep_benign_text() {
         format!("k{MAIN_WIF}"),
         format!("{}{MAIN_WIF}", "a".repeat(120)),
     ] {
-        let set = store.set_label(Bip329Type::Addr, MAIN_ADDR, &secret, NET);
+        let set = store.set_label(Bip329Type::Addr, MAIN_ADDR, None, &secret, NET);
         assert_eq!(set, Err(WalletError::PrivateKeyRefused));
         let import = store.import_jsonl(&addr_line("label", &secret), NET);
         assert_eq!(import, Err(WalletError::PrivateKeyRefused));
     }
     let flood = "K".repeat(60_000);
     store
-        .set_label(Bip329Type::Tx, SAMPLE_TXID, &flood, NET)
+        .set_label(Bip329Type::Tx, SAMPLE_TXID, None, &flood, NET)
         .unwrap();
 }
 
@@ -92,10 +92,10 @@ fn labels_past_the_secret_scan_budget_are_a_typed_refusal() {
         store.import_jsonl(&line, NET),
         Err(WalletError::PrivateKeyRefused)
     );
-    let set = store.set_label(Bip329Type::Tx, SAMPLE_TXID, &flood, NET);
+    let set = store.set_label(Bip329Type::Tx, SAMPLE_TXID, None, &flood, NET);
     assert_eq!(set, Err(WalletError::PrivateKeyRefused));
     let within = "5H".repeat(100);
     store
-        .set_label(Bip329Type::Tx, SAMPLE_TXID, &within, NET)
+        .set_label(Bip329Type::Tx, SAMPLE_TXID, None, &within, NET)
         .unwrap();
 }

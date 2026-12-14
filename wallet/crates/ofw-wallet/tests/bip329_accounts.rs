@@ -82,3 +82,59 @@ fn a_descriptor_names_its_own_abbreviated_origin() {
         None
     );
 }
+
+#[test]
+fn an_edit_in_one_account_leaves_the_other_account_alone() {
+    let mut store = store_of(&[tx_line(Some(ACCOUNT_A), "AcctA")]);
+    store
+        .set_label(Bip329Type::Tx, TXID, Some(ACCOUNT_B), "Mine", NET)
+        .unwrap();
+    assert_eq!(
+        store.label_for(Bip329Type::Tx, TXID, Some(ACCOUNT_A)),
+        Some("AcctA")
+    );
+    assert_eq!(
+        store.label_for(Bip329Type::Tx, TXID, Some(ACCOUNT_B)),
+        Some("Mine")
+    );
+    let stored = store.get(Bip329Type::Tx, TXID, Some(ACCOUNT_B)).unwrap();
+    assert_eq!(stored.origin.as_deref(), Some(ACCOUNT_B));
+}
+
+#[test]
+fn clearing_a_label_also_clears_the_shared_fallback() {
+    let mut store = store_of(&[tx_line(Some(ACCOUNT_A), "AcctA"), tx_line(None, "Shared")]);
+    store
+        .set_label(Bip329Type::Tx, TXID, Some(ACCOUNT_B), "Mine", NET)
+        .unwrap();
+    assert_eq!(store.label_for(Bip329Type::Tx, TXID, None), Some("Shared"));
+    store
+        .set_label(Bip329Type::Tx, TXID, Some(ACCOUNT_B), " ", NET)
+        .unwrap();
+    assert_eq!(store.label_for(Bip329Type::Tx, TXID, Some(ACCOUNT_B)), None);
+    assert_eq!(store.label_for(Bip329Type::Tx, TXID, None), None);
+    assert_eq!(
+        store.label_for(Bip329Type::Tx, TXID, Some(ACCOUNT_A)),
+        Some("AcctA")
+    );
+}
+
+#[test]
+fn a_new_account_record_takes_the_outpoint_freeze() {
+    let outpoint = format!("{TXID}:0");
+    let frozen = format!(
+        r#"{{"type":"output","ref":"{outpoint}","origin":"{ACCOUNT_A}","label":"A","spendable":false}}"#
+    );
+    let mut store = store_of(&[frozen]);
+    store
+        .set_label(Bip329Type::Output, &outpoint, Some(ACCOUNT_B), "B", NET)
+        .unwrap();
+    let record = store
+        .get(Bip329Type::Output, &outpoint, Some(ACCOUNT_B))
+        .unwrap();
+    assert_eq!(record.spendable, Some(false));
+    let export = store.export_jsonl();
+    let mut again = LabelStore::new();
+    again.import_jsonl(&export, NET).unwrap();
+    assert_eq!(again.export_jsonl(), export);
+}
