@@ -362,6 +362,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofw-core-rpc"
+version = "0.1.0"
+dependencies = [
+ "ofw-codec",
+ "ofw-http",
+ "ofw-json",
+ "ofw-secret",
+]
+
+[[package]]
 name = "ofw-font"
 version = "0.1.0"
 dependencies = [
@@ -375,11 +385,13 @@ version = "0.1.0"
 dependencies = [
  "libfuzzer-sys",
  "ofw-codec",
+ "ofw-core-rpc",
  "ofw-font",
  "ofw-http",
  "ofw-json",
  "ofw-keyslot",
  "ofw-qr",
+ "ofw-secret",
  "ofw-ws",
 ]
 

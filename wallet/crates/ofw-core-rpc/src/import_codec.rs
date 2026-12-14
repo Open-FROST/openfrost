@@ -10,7 +10,7 @@ use crate::{CoreRpcError, ImportDescriptor, ImportResult};
 const MAX_IMPORT_NOTE_LEN: usize = 160;
 
 /// Bitcoin Core caps non-hardened BIP-32 derivation indexes at `2^31 - 1`.
-const MAX_DERIVATION_INDEX: u32 = (1u32 << 31) - 1;
+pub(crate) const MAX_DERIVATION_INDEX: u32 = (1u32 << 31) - 1;
 
 /// Bitcoin Core caps each inclusive descriptor import range at 1,000,000 indexes.
 const MAX_IMPORT_RANGE_SPAN: u64 = 1_000_000;
