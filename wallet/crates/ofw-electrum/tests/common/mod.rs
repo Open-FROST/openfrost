@@ -9,7 +9,6 @@ pub mod der_enc;
 pub mod electrum_server;
 #[cfg(target_os = "macos")]
 pub mod keys;
-#[cfg(target_os = "macos")]
 pub mod pin_store;
 #[cfg(target_os = "macos")]
 pub mod tls_io;

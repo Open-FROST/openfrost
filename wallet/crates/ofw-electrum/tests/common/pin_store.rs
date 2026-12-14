@@ -1,12 +1,16 @@
-//! Timing-aware in-memory TOFU pin store helper for deadline integration tests.
+//! Timing-aware pin store and deadline helpers for Electrum integration tests.
 
 #![forbid(unsafe_code)]
 
 use std::cell::Cell;
-use std::thread;
+use std::io::Read;
+use std::net::{SocketAddr, TcpListener};
+use std::sync::mpsc;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ofw_tls::{CertPin, MemoryPinStore, PinStore, PinTarget};
+use ofw_electrum::{ElectrumEndpoint, ElectrumStream, ElectrumTlsPolicy, ElectrumTransport};
+use ofw_tls::{CertPin, MemoryPinStore, PinKind, PinStore, PinTarget, ServerName};
 
 /// `sleep_until` sleeps until monotonic time reaches or passes `deadline`.
 pub fn sleep_until(deadline: Instant) {
@@ -16,6 +20,86 @@ pub fn sleep_until(deadline: Instant) {
         }
         thread::sleep(remaining);
     }
+}
+
+/// `assert_timeout_window` asserts that `elapsed` falls inside `[min, max)`.
+pub fn assert_timeout_window(elapsed: Duration, min: Duration, max: Duration) {
+    assert!(
+        elapsed >= min,
+        "timeout fired too early: {elapsed:?} < {min:?}"
+    );
+    assert!(
+        elapsed < max,
+        "timeout waited too long: {elapsed:?} >= {max:?}"
+    );
+}
+
+/// `assert_socket_timeouts_cleared` checks that a TLS stream cleared both TCP socket timeouts.
+pub fn assert_socket_timeouts_cleared(stream: &ElectrumStream) {
+    let ElectrumStream::Tls(tls) = stream else {
+        panic!("expected TLS stream");
+    };
+    let tcp = tls.get_ref().get_ref();
+    assert_eq!(tcp.read_timeout().unwrap(), None);
+    assert_eq!(tcp.write_timeout().unwrap(), None);
+}
+
+/// `endpoint` builds a local test endpoint for `electrum.local` at `addr`.
+pub fn endpoint(addr: SocketAddr) -> ElectrumEndpoint {
+    ElectrumEndpoint {
+        addr,
+        server_name: ServerName::parse("electrum.local").unwrap(),
+        port: addr.port(),
+    }
+}
+
+/// `tofu_transport` builds a SPKI TOFU TLS transport verified at `now`.
+pub fn tofu_transport(store: &mut dyn PinStore, now: u64) -> ElectrumTransport<'_> {
+    ElectrumTransport::Tls {
+        policy: ElectrumTlsPolicy::Tofu {
+            kind: PinKind::SpkiSha256,
+            store,
+        },
+        verify_time_unix: Some(now),
+    }
+}
+
+/// `spawn_stalled_tls_peer` accepts one socket, checks for a TLS ClientHello byte and holds open.
+pub fn spawn_stalled_tls_peer() -> (
+    SocketAddr,
+    mpsc::Sender<()>,
+    mpsc::Receiver<bool>,
+    JoinHandle<()>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let (hello_tx, hello_rx) = mpsc::channel::<bool>();
+    let handle = thread::spawn(move || {
+        let Ok((mut tcp, _)) = listener.accept() else {
+            return;
+        };
+        let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut first = [0u8; 1];
+        let saw_hello = matches!(tcp.read(&mut first), Ok(1) if first[0] == 0x16);
+        let _ = hello_tx.send(saw_hello);
+        let _ = done_rx.recv_timeout(Duration::from_secs(15));
+    });
+    (addr, done_tx, hello_rx, handle)
+}
+
+/// `spawn_silent_tcp_peer` accepts one socket and holds it silent until signaled or 15 s elapse.
+pub fn spawn_silent_tcp_peer() -> (SocketAddr, mpsc::Sender<()>, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let handle = thread::spawn(move || {
+        let Ok((_tcp, _)) = listener.accept() else {
+            return;
+        };
+        let _ = done_rx.recv_timeout(Duration::from_secs(15));
+    });
+    (addr, done_tx, handle)
 }
 
 /// `SlowPinStore` records lookup timestamps and injects deadline delays in TOFU tests.
