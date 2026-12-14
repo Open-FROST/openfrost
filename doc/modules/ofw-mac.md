@@ -30,7 +30,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   strings whose UTF-8 copy could pass 16 MiB.
 - `wipe.rs` holds wipe-on-drop guards that zero temporary keyboard, paste and IME text buffers.
   `EventBatch` wipes its undelivered events on drop, so a rejected, aborted or unwound batch never
-  frees typed text unwiped.
+  frees typed text unwiped. `Event::wipe_text` in `ofw-ui` also clears a character or space key
+  and its modifiers, so the batch, delivery and unwind guards free no typed keystroke either.
 - A host routes an event in place. `TextInputHost::dispatch_mut` and `deliver_to_mut`, and
   `EffectHost::deliver_to_opener_mut`, are the methods a host must implement, and the caller owns
   and wipes the event. The by-value `dispatch`, `deliver_to` and `deliver_to_opener` hold the event
