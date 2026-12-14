@@ -148,10 +148,7 @@ fn connect_tcp_macos(
     let tcp = TcpStream::connect_timeout(&addr, timeouts.connect)?;
     tcp.set_read_timeout(timeouts.read)?;
     tcp.set_write_timeout(timeouts.write)?;
-    let hook = mac_bridge::HandshakeDeadline {
-        deadline,
-        apply: apply_tcp_handshake_timeout,
-    };
+    let hook = mac_bridge::HandshakeDeadline::new(deadline, apply_tcp_handshake_timeout);
     let mut inner = mac_stream::MacTlsStream::connect_with_deadline(tcp, config, Some(hook))?;
     inner.get_mut().set_read_timeout(timeouts.read)?;
     inner.get_mut().set_write_timeout(timeouts.write)?;

@@ -26,11 +26,13 @@ cargo-fuzz = true
 bitcoin = { version = "0.32.8", default-features = false, features = ["std"] }
 libfuzzer-sys = "0.4"
 ofw-codec = { path = "../../wallet/crates/ofw-codec" }
+ofw-core-rpc = { path = "../../wallet/crates/ofw-core-rpc" }
 ofw-font = { path = "../../wallet/crates/ofw-font" }
 ofw-http = { path = "../../wallet/crates/ofw-http" }
 ofw-json = { path = "../../wallet/crates/ofw-json" }
 ofw-keyslot = { path = "../../wallet/crates/ofw-keyslot" }
 ofw-qr = { path = "../../wallet/crates/ofw-qr" }
+ofw-secret = { path = "../../wallet/crates/ofw-secret" }
 ofw-wallet = { path = "../../wallet/crates/ofw-wallet" }
 ofw-ws = { path = "../../wallet/crates/ofw-ws" }
 
@@ -156,6 +158,13 @@ bench = false
 [[bin]]
 name = "wallet_card"
 path = "fuzz_targets/wallet_card.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "core_rpc_parse"
+path = "fuzz_targets/core_rpc_parse.rs"
 test = false
 doc = false
 bench = false

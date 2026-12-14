@@ -143,7 +143,7 @@ impl EffectHost for LockedAnnounceRecorder {
     fn menu_opener(&self) -> Option<NodeId> {
         None
     }
-    fn deliver_to_opener(&mut self, _id: NodeId, _ev: Event) {}
+    fn deliver_to_opener_mut(&mut self, _id: NodeId, _ev: &mut Event) {}
     fn take_right_down_point(&mut self) -> Option<Point> {
         None
     }
@@ -170,7 +170,7 @@ impl EffectHost for AnnounceRecorder {
     fn menu_opener(&self) -> Option<NodeId> {
         None
     }
-    fn deliver_to_opener(&mut self, _id: NodeId, _ev: Event) {}
+    fn deliver_to_opener_mut(&mut self, _id: NodeId, _ev: &mut Event) {}
     fn take_right_down_point(&mut self) -> Option<Point> {
         None
     }

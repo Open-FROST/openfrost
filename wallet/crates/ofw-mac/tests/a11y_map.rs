@@ -9,16 +9,29 @@ use ofw_ui::{
     Role, States,
 };
 
-fn build_snapshot(root: NodeId, nodes: Vec<A11yNode>, locked: bool) -> A11ySnapshot {
-    A11ySnapshot {
-        revision: 1,
+/// `build_snapshot` links each child back to its parent and fails on an unpublishable snapshot.
+fn build_snapshot(root: NodeId, mut nodes: Vec<A11yNode>, locked: bool) -> A11ySnapshot {
+    let links: Vec<(NodeId, NodeId)> = nodes
+        .iter()
+        .flat_map(|n| n.children.iter().map(move |&child| (child, n.id)))
+        .collect();
+    for (child, parent) in links {
+        if let Some(node) = nodes.iter_mut().find(|n| n.id == child) {
+            node.parent = Some(parent);
+        }
+    }
+    let (revision, focus, active_descendant, events) = (1, None, None, Vec::new());
+    let snap = A11ySnapshot {
+        revision,
         root,
         nodes,
-        focus: None,
-        active_descendant: None,
-        events: Vec::new(),
+        focus,
+        active_descendant,
+        events,
         locked,
-    }
+    };
+    snap.validate().expect("a publishable fixture");
+    snap
 }
 
 fn node(id: NodeId, role: Role, bounds: Rect, children: Vec<NodeId>) -> A11yNode {
@@ -34,8 +47,8 @@ const EXPECTED_ROLES: [(Role, &str, Option<&str>); 34] = [
     (Role::Header, "AXGroup", Some("AXLandmarkBanner")),
     (Role::StatusBar, "AXGroup", Some("AXApplicationStatus")),
     (Role::Group, "AXGroup", None),
-    (Role::Dialog, "AXWindow", Some("AXDialog")),
-    (Role::AlertDialog, "AXWindow", Some("AXSystemDialog")),
+    (Role::Dialog, "AXGroup", Some("AXDialog")),
+    (Role::AlertDialog, "AXGroup", Some("AXSystemDialog")),
     (Role::Heading, "AXHeading", None),
     (Role::Text, "AXStaticText", None),
     (Role::Link, "AXLink", None),
@@ -199,12 +212,7 @@ fn text_and_composition_events_map_to_value_and_selection_notifications() {
 
 #[test]
 fn hit_picks_deepest_smallest_accessible_node_and_respects_clip() {
-    let (r, g, b, c) = (
-        NodeId::next(),
-        NodeId::next(),
-        NodeId::next(),
-        NodeId::next(),
-    );
+    let [r, g, b, c] = [(); 4].map(|()| NodeId::next());
     let mut clipped = node(c, Role::Button, Rect::new(20.0, 20.0, 40.0, 30.0), vec![]);
     clipped.clip = Some(Rect::new(20.0, 20.0, 10.0, 30.0));
     let nodes = vec![
@@ -258,13 +266,7 @@ fn hit_skips_inaccessible_modal_background_and_returns_none_when_locked() {
 
 #[test]
 fn hit_prunes_descendants_of_inaccessible_and_clipped_containers() {
-    let (r, hb, hk, cb, ck) = (
-        NodeId::next(),
-        NodeId::next(),
-        NodeId::next(),
-        NodeId::next(),
-        NodeId::next(),
-    );
+    let [r, hb, hk, cb, ck] = [(); 5].map(|()| NodeId::next());
     let mut hp = node(hb, Role::Group, Rect::new(0.0, 0.0, 100.0, 100.0), vec![hk]);
     hp.states = States::INACCESSIBLE;
     let hc = node(hk, Role::Button, Rect::new(10.0, 10.0, 40.0, 40.0), vec![]);
@@ -284,5 +286,15 @@ fn hit_prunes_descendants_of_inaccessible_and_clipped_containers() {
     );
     let snap = build_snapshot(r, vec![root, hp, hc, cp, cc], false);
     assert_eq!(hit(&snap, Point::new(20.0, 20.0)), None);
+    assert_eq!(hit(&snap, Point::new(160.0, 20.0)), None);
+}
+
+#[test]
+fn hit_respects_root_clip() {
+    let (r, cb) = (NodeId::next(), NodeId::next());
+    let mut clipped_root = node(r, Role::Window, Rect::new(0.0, 0.0, 400.0, 300.0), vec![cb]);
+    clipped_root.clip = Some(Rect::new(0.0, 0.0, 100.0, 100.0));
+    let btn = node(cb, Role::Button, Rect::new(150.0, 10.0, 40.0, 40.0), vec![]);
+    let snap = build_snapshot(r, vec![clipped_root, btn], false);
     assert_eq!(hit(&snap, Point::new(160.0, 20.0)), None);
 }

@@ -3,7 +3,7 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use ofw_ui::{A11ySnapshot, Event};
+use ofw_ui::{A11ySnapshot, Event, Key};
 
 use crate::effects::is_secure_focus;
 use crate::events::clean_typed_text;
@@ -35,10 +35,15 @@ pub struct SecureInputState {
 impl SecureInputState {
     /// `new` starts an open, active application state before the window becomes key.
     pub const fn new() -> SecureInputState {
+        SecureInputState::with_app_active(true)
+    }
+
+    /// `with_app_active` starts an open state with an explicit initial application activity flag.
+    pub const fn with_app_active(app_active: bool) -> SecureInputState {
         SecureInputState {
             secure_focus: false,
             window_key: false,
-            app_active: true,
+            app_active,
             closed: false,
             enabled: false,
             reconciling: false,
@@ -48,6 +53,26 @@ impl SecureInputState {
     /// `is_enabled` reports whether Carbon secure event input was last confirmed on.
     pub const fn is_enabled(&self) -> bool {
         self.enabled
+    }
+
+    /// `is_window_key` reports whether the wallet window currently holds key-window status.
+    pub const fn is_window_key(&self) -> bool {
+        self.window_key
+    }
+
+    /// `is_app_active` reports whether the wallet application is currently active.
+    pub const fn is_app_active(&self) -> bool {
+        self.app_active
+    }
+
+    /// `needs_disable` reports whether Carbon secure input stays enabled after wanting off.
+    pub const fn needs_disable(&self) -> bool {
+        !self.should_enable() && self.enabled
+    }
+
+    /// `allows_secure_typing` reports whether direct typing into a secure field is protected.
+    pub const fn allows_secure_typing(&self) -> bool {
+        !self.secure_focus || self.enabled
     }
 
     /// `should_enable` computes from current facts whether secure input should be on.
@@ -199,6 +224,48 @@ pub enum KeyDownPlan {
     Direct(EventBatch),
 }
 
+/// `retry_disable` runs up to `max_attempts` disable calls while [`SecureInputState::needs_disable`]
+/// remains true, returning `true` when no pending disable remains.
+pub fn retry_disable(
+    state: &mut SecureInputState,
+    carbon: &mut impl CarbonHost,
+    max_attempts: usize,
+) -> bool {
+    for _ in 0..max_attempts {
+        if !state.needs_disable() {
+            return true;
+        }
+        state.reconcile(carbon);
+    }
+    !state.needs_disable()
+}
+
+/// `filter_direct_batch` blocks and wipes a direct secure typing batch when Carbon secure input
+/// failed to activate, while still allowing navigation keys such as Tab or Escape.
+pub fn filter_direct_batch(secure: &SecureInputState, batch: EventBatch) -> Option<EventBatch> {
+    let allowed = batch
+        .events
+        .iter()
+        .all(|ev| allows_direct_event(secure, ev));
+    allowed.then_some(batch)
+}
+
+/// `allows_direct_event` reports whether `ev` may reach the focused field. While a secure field
+/// has focus and Carbon secure input is unconfirmed, text and a character or space key without
+/// Command or Control stop, on press, repeat and release alike.
+pub fn allows_direct_event(secure: &SecureInputState, ev: &Event) -> bool {
+    let typing = match ev {
+        Event::Text(_) | Event::Paste(_) => true,
+        Event::Key {
+            key: Key::Char(_) | Key::Space,
+            mods,
+            ..
+        } => !mods.cmd && !mods.ctrl,
+        _ => false,
+    };
+    secure.allows_secure_typing() || !typing
+}
+
 /// `plan_key_down` decides whether `keyDown:` uses IME or sends direct events for a secure field.
 pub fn plan_key_down(
     snapshot: &A11ySnapshot,
@@ -221,5 +288,5 @@ pub fn plan_key_down(
             events.push(Event::Text(text));
         }
     }
-    KeyDownPlan::Direct(EventBatch::new(snapshot.focus, events))
+    KeyDownPlan::Direct(EventBatch::secure(snapshot.focus, events))
 }

@@ -43,6 +43,7 @@ cargo +nightly fuzz run --fuzz-dir . amount_parse -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . bip21_parse -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . bip329_parse -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . wallet_card -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . core_rpc_parse -- -max_total_time=60
 ```
 
 `cargo-fuzz` writes its build files, corpora and crash artifacts into `target/`, `corpus/` and
@@ -96,3 +97,4 @@ cargo +nightly fuzz check --fuzz-dir .
 | [`bip21_parse`](fuzz_targets/bip21_parse.rs) | `ofw-wallet` | The target feeds arbitrary UTF-8 to `Bip21Uri::parse` across networks. It checks that parsing never panics and that every accepted payment URI encodes and parses back identically. |
 | [`bip329_parse`](fuzz_targets/bip329_parse.rs) | `ofw-wallet` | The target feeds arbitrary UTF-8 JSON Lines to `LabelStore::import_jsonl`. It checks that parsing never panics and that exported JSONL round-trips deterministically. |
 | [`wallet_card`](fuzz_targets/wallet_card.rs) | `ofw-wallet` | The target feeds arbitrary UTF-8 to `WalletCard::parse_json` across networks. It checks that parsing never panics and that every accepted card re-encodes and re-parses deterministically. |
+| [`core_rpc_parse`](fuzz_targets/core_rpc_parse.rs) | `ofw-core-rpc` | The target feeds wrapped JSON-RPC results and raw HTTP bytes through `CoreRpcClient` under default and tight `RpcLimits`. It exercises `listsinceblock`, `listtransactions`, `gettransaction`, `listdescriptors` and `listunspent`. It checks that parsing never panics and that size caps hold. It also checks category, abandonment and descriptor invariants, and checks that `Debug` output omits labels and descriptors. |

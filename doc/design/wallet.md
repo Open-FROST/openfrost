@@ -193,9 +193,9 @@ module with its own tests. A module that parses untrusted input also has its own
 - **Electrum.** The Electrum client speaks JSON-RPC over TCP or TLS, with subscriptions. It pins
   the server's certificate on first use.
 - **Core.** The Bitcoin Core client speaks JSON-RPC over HTTP with cookie auth. It drives a
-  watch-only descriptor wallet in Core, through `createwallet` (blank, with descriptors),
-  `importdescriptors`, `listtransactions`, `listunspent` and `getrawtransaction`, plus
-  `estimatesmartfee` and `sendrawtransaction`.
+  watch-only descriptor wallet in Core through `createwallet`, `importdescriptors`,
+  `listdescriptors`, `listtransactions`, `listsinceblock`, `listunspent` and `gettransaction`. It
+  also calls `getrawtransaction`, `estimatesmartfee` and `sendrawtransaction`.
 - **Engine.** The wallet engine covers the descriptor (a one-key `tr()`), address derivation
   through `bitcoin`, and coin selection (branch-and-bound, then largest-first). It also covers
   fees, PSBT construction, RBF and CPFP, labels with BIP-329, CSV, and the wallet card.

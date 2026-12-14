@@ -3,31 +3,35 @@
 
 use std::fmt;
 
-use ofw_ui::{A11ySnapshot, Event, NodeId};
+use ofw_ui::{wipe_string, A11ySnapshot, Event, NodeId};
 
 use crate::effects::is_secure_focus;
 use crate::events::clean_typed_text;
-use crate::text_input_batch::plain_key_events;
 pub use crate::text_input_batch::{
     drive_batch, drive_ime_batch, sync_focus_state, EventBatch, ImeDriverHost, TextInputHost,
 };
 pub use crate::text_input_drive::{
-    drive_begin_key_down, drive_discard_composition, drive_finish_key_down,
     drive_ime_begin_key_down, drive_ime_discard, drive_ime_finish_key_down, drive_ime_insert_text,
     drive_ime_menu_bar_command, drive_ime_set_marked_text, drive_ime_sync_focus,
-    drive_ime_unmark_text, drive_insert_text, drive_menu_bar_command, drive_set_marked_text,
-    drive_sync_focus, drive_unmark_text,
+    drive_ime_unmark_text,
 };
 pub use crate::text_input_key_down::drive_ime_key_down;
-use crate::text_input_query::clamp_replacement_range;
+pub use crate::text_input_pair::{
+    drive_begin_key_down, drive_discard_composition, drive_finish_key_down, drive_insert_text,
+    drive_menu_bar_command, drive_set_marked_text, drive_sync_focus, drive_unmark_text,
+};
 pub use crate::text_input_query::{
     character_index_from_snapshot, first_rect_from_snapshot, marked_range_from_snapshot,
-    selected_range_from_snapshot, substring_from_snapshot,
+    selected_range_from_snapshot, substring_from_snapshot, with_substring,
 };
+use crate::text_input_query::{clamp_replacement_range_with_widths, focused_node};
+use crate::text_input_sync::plain_key_events;
 pub use crate::text_input_utf16::{
     scalar_offset_to_utf16, scalar_range_to_utf16, slice_utf16_range, utf16_offset_to_scalar,
     utf16_range_to_scalars, Utf16Range, NS_NOT_FOUND,
 };
+use crate::text_input_widths::PlainUtf16Widths;
+use crate::wipe::wipe_opt_string;
 
 struct Redacted;
 
@@ -49,6 +53,8 @@ pub struct DiscardedComposition {
 pub struct ImeState {
     pub(crate) marked: Option<String>,
     pub(crate) composing_node: Option<NodeId>,
+    pub(crate) committing_owner: Option<NodeId>,
+    pub(crate) saw_published_marked: bool,
     pub(crate) in_key_down: bool,
     pub(crate) key_down_origin: Option<NodeId>,
     pub(crate) key_down_aborted: bool,
@@ -56,6 +62,7 @@ pub struct ImeState {
     pub(crate) handled_by_ime: bool,
     pub(crate) saw_command: bool,
     pub(crate) pending_insert: Option<String>,
+    pub(crate) plain_widths: PlainUtf16Widths,
     pub(crate) epoch: u64,
 }
 
@@ -68,6 +75,13 @@ impl fmt::Debug for ImeState {
             .field("in_key_down", &self.in_key_down)
             .field("pending_insert", &pending)
             .finish_non_exhaustive()
+    }
+}
+
+impl Drop for ImeState {
+    fn drop(&mut self) {
+        wipe_opt_string(&mut self.marked);
+        wipe_opt_string(&mut self.pending_insert);
     }
 }
 
@@ -87,7 +101,7 @@ impl ImeState {
         self.marked.as_deref()
     }
 
-    /// `reset_key_down` clears per-keystroke tracking at the start and end of `keyDown:`.
+    /// `reset_key_down` clears per-keystroke tracking and wipes any buffered pending text.
     pub fn reset_key_down(&mut self) {
         self.in_key_down = false;
         self.key_down_origin = None;
@@ -95,20 +109,23 @@ impl ImeState {
         self.had_marked_before_key = false;
         self.handled_by_ime = false;
         self.saw_command = false;
-        self.pending_insert = None;
+        wipe_opt_string(&mut self.pending_insert);
     }
 
-    /// `take_composition` drops any active composition and returns its previous owner.
+    /// `take_composition` wipes and drops any active composition and returns its previous owner.
     pub fn take_composition(&mut self) -> Option<DiscardedComposition> {
-        let had = self.marked.take().is_some();
+        let had = self.marked.is_some();
+        wipe_opt_string(&mut self.marked);
         let owner = self.composing_node.take();
+        self.committing_owner = None;
+        self.saw_published_marked = false;
         if had {
             self.advance_epoch();
         }
         had.then_some(DiscardedComposition { owner })
     }
 
-    /// `clear_composition` drops any active composition text without emitting an event.
+    /// `clear_composition` wipes and drops any active composition text without emitting an event.
     pub fn clear_composition(&mut self) -> bool {
         self.take_composition().is_some()
     }
@@ -125,18 +142,21 @@ impl ImeState {
         }
     }
 
-    /// `sync_snapshot` drops any active composition when focus moves or turns secure.
+    /// `sync_snapshot` drops any active composition when focus moves, turns secure or the owning
+    /// widget clears or materializes its published marked range.
     pub fn sync_snapshot(&mut self, snapshot: &A11ySnapshot) -> Option<DiscardedComposition> {
         let secure = is_secure_focus(snapshot);
         if self.in_key_down && (snapshot.focus != self.key_down_origin || secure) {
             self.abort_key_down();
         }
+        if secure {
+            self.plain_widths.clear();
+        }
         let wrong_node = self.composing_node != snapshot.focus;
         if self.marked.is_some() && (wrong_node || secure) {
-            self.take_composition()
-        } else {
-            None
+            return self.take_composition();
         }
+        self.sync_same_node_marked(snapshot)
     }
 
     /// `begin_key_down` records `focus` and prepares per-keystroke tracking before
@@ -153,50 +173,54 @@ impl ImeState {
     pub fn set_marked_text(
         &mut self,
         snapshot: &A11ySnapshot,
-        text: String,
+        mut text: String,
         selected: Utf16Range,
         replacement: Utf16Range,
     ) -> Vec<Event> {
         if self.blocks_callback(snapshot) {
+            wipe_string(&mut text);
             return Vec::new();
         }
         let mut out = Vec::new();
         self.flush_pending_insert(&mut out);
         self.handled_by_ime = true;
-        if let Some(range) = clamp_replacement_range(snapshot, replacement) {
+        let rep = self.clamp_replacement(snapshot, replacement);
+        if let Some(range) = rep {
             out.push(Event::ImeReplace {
                 range,
                 text: String::new(),
             });
         }
+        self.plain_widths.record_insert(snapshot, rep, &text);
         let caret = self.store_marked(&text, selected.location, snapshot.focus);
         out.push(Event::ImePreedit { text, caret });
         out
     }
 
-    fn store_marked(&mut self, text: &str, sel_loc: usize, focus: Option<NodeId>) -> usize {
-        self.advance_epoch();
-        if text.is_empty() {
-            self.marked = None;
-            self.composing_node = None;
-            0
-        } else {
-            self.marked = Some(text.to_string());
-            self.composing_node = focus;
-            utf16_offset_to_scalar(text, sel_loc)
-        }
+    pub(crate) fn clamp_replacement(
+        &self,
+        snapshot: &A11ySnapshot,
+        replacement: Utf16Range,
+    ) -> Option<(usize, usize)> {
+        clamp_replacement_range_with_widths(
+            snapshot,
+            &self.plain_widths,
+            self.marked.as_deref(),
+            replacement,
+        )
     }
 
     /// `unmark_text` commits active marked text when present.
     pub fn unmark_text(&mut self, snapshot: &A11ySnapshot) -> Vec<Event> {
-        if self.blocks_callback(snapshot) {
+        if self.blocks_callback(snapshot) || self.marked.is_none() {
             return Vec::new();
         }
         let mut out = Vec::new();
         self.flush_pending_insert(&mut out);
         if let Some(marked) = self.marked.take() {
             self.advance_epoch();
-            self.composing_node = None;
+            self.committing_owner = self.composing_node.take();
+            self.saw_published_marked = false;
             self.handled_by_ime = true;
             out.push(Event::ImeCommit(marked));
         }
@@ -212,81 +236,55 @@ impl ImeState {
     pub fn insert_text(
         &mut self,
         snapshot: &A11ySnapshot,
-        text: String,
+        mut text: String,
         replacement: Utf16Range,
     ) -> Vec<Event> {
         if self.blocks_callback(snapshot) {
+            wipe_string(&mut text);
             return Vec::new();
         }
-        if replacement.location != NS_NOT_FOUND {
+        if self.replaces_text(snapshot, replacement) {
             return self.insert_replacement(snapshot, text, replacement);
         }
-        if self.marked.take().is_some() {
+        if self.marked.is_some() {
+            wipe_opt_string(&mut self.marked);
+            self.plain_widths.record_insert(snapshot, None, &text);
             return self.commit_marked(text);
         }
         if self.in_key_down && !self.handled_by_ime && !self.had_marked_before_key {
             self.buffer_pending_insert(text);
             return Vec::new();
         }
-        clean_typed_text(&text)
-            .map(Event::Text)
-            .into_iter()
-            .collect()
+        let cleaned = clean_typed_text(&text);
+        wipe_string(&mut text);
+        if let Some(ref s) = cleaned {
+            self.plain_widths.record_insert(snapshot, None, s);
+        }
+        cleaned.map(Event::Text).into_iter().collect()
     }
 
-    fn commit_marked(&mut self, text: String) -> Vec<Event> {
-        self.advance_epoch();
-        let mut out = Vec::new();
-        self.flush_pending_insert(&mut out);
-        self.composing_node = None;
-        self.handled_by_ime = true;
-        out.push(Event::ImeCommit(text));
-        out
+    /// `replaces_text` reports whether `replacement` names published text to replace. A field
+    /// without `TextInfo` reports only its marked range, so there a replacement of exactly that
+    /// range commits instead. Any other range there names nothing and inserts nothing.
+    fn replaces_text(&self, snapshot: &A11ySnapshot, replacement: Utf16Range) -> bool {
+        let bare = focused_node(snapshot).is_some_and(|n| n.text.is_none());
+        let marked = marked_range_from_snapshot(snapshot, self);
+        replacement.location != NS_NOT_FOUND && !(bare && replacement == marked)
     }
 
     /// `finish_key_down` returns any buffered plain key and text events and resets `keyDown:`
     /// tracking.
     pub fn finish_key_down(&mut self, key_event: Option<Event>) -> Vec<Event> {
-        let inserted = self.pending_insert.take();
+        let mut inserted = self.pending_insert.take();
         let suppress = self.key_down_aborted
             || self.handled_by_ime
             || self.marked.is_some()
             || (self.had_marked_before_key && !self.saw_command);
         self.reset_key_down();
         if suppress {
+            wipe_opt_string(&mut inserted);
             return Vec::new();
         }
         plain_key_events(key_event, inserted)
-    }
-
-    fn insert_replacement(
-        &mut self,
-        snapshot: &A11ySnapshot,
-        text: String,
-        replacement: Utf16Range,
-    ) -> Vec<Event> {
-        let mut out = Vec::new();
-        self.flush_pending_insert(&mut out);
-        self.advance_epoch();
-        self.marked = None;
-        self.composing_node = None;
-        self.handled_by_ime = true;
-        if let Some(range) = clamp_replacement_range(snapshot, replacement) {
-            out.push(Event::ImeReplace { range, text });
-        }
-        out
-    }
-
-    fn buffer_pending_insert(&mut self, text: String) {
-        match &mut self.pending_insert {
-            Some(existing) => existing.push_str(&text),
-            None => self.pending_insert = Some(text),
-        }
-    }
-
-    fn flush_pending_insert(&mut self, out: &mut Vec<Event>) {
-        if let Some(ev) = self.take_pending_text() {
-            out.push(ev);
-        }
     }
 }
