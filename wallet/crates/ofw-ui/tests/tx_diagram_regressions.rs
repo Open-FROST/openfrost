@@ -4,7 +4,7 @@ use std::any::Any;
 
 use ofw_ui::{
     compute_fee, A11yAction, A11yKey, A11yResult, App, Dialog, Event, Key, Label, Mods, NodeId,
-    NodeIdMap, Point, Size, Theme, TxDiagram, TxFee, TxInput, TxModel, TxOutput,
+    NodeIdMap, Point, Size, Theme, TxDiagram, TxFee, TxInput, TxModel, TxOutput, Widget,
     MAX_A11Y_DETAIL_NODES, MAX_BTC_SATS,
 };
 
@@ -250,4 +250,49 @@ fn a_model_replaced_while_its_dialog_has_no_room_publishes_and_lays_out_again() 
     app.resize(room, 1.0);
     let shown = names(&app);
     assert!(shown.contains(&"Output 1".to_string()) && !shown.contains(&"Output 2".to_string()));
+}
+
+/// `outputs_model` gives 33 outputs worth `sats` each, so the outputs take two pages.
+fn outputs_model(sats: u64) -> TxModel {
+    let outputs = (0..33).map(|i| mk_out(i, sats, "5120aa".into(), false));
+    let model = long_script_model("5120aa");
+    TxModel {
+        outputs: outputs.collect(),
+        ..model
+    }
+}
+
+/// `diagram` reaches the diagram inside the root dialog `root`.
+fn diagram(root: &mut dyn Widget) -> &mut TxDiagram {
+    let dlg = (root as &mut dyn Any).downcast_mut::<Dialog>().unwrap();
+    (dlg.content_mut() as &mut dyn Any).downcast_mut().unwrap()
+}
+
+/// `page_of` reads the visual page of the diagram inside the root dialog of `app`.
+fn page_of(app: &App) -> usize {
+    let dlg = (app.root() as &dyn Any).downcast_ref::<Dialog>().unwrap();
+    let diagram = (dlg.content() as &dyn Any).downcast_ref::<TxDiagram>();
+    diagram.unwrap().visual_page()
+}
+
+#[test]
+fn a_same_size_model_replaced_while_collapsed_publishes_no_stale_page() {
+    let mut dlg = Dialog::new(Label::new("Wallet"), TxDiagram::new(outputs_model(1_000)));
+    let _ = dlg.open_from(None);
+    let mut app = App::new(Box::new(dlg), Theme::light());
+    let room = Size::new(640.0, 480.0);
+    app.resize(room, 1.0);
+    let pager = find_id(&app, "Additional entries");
+    assert_eq!(
+        app.perform_a11y(pager, A11yAction::Press, None).0,
+        A11yResult::Handled
+    );
+    assert_eq!(page_of(&app), 1);
+    app.resize(Size::ZERO, 1.0);
+    let _ = app.update_root(|r, _| diagram(r).set_model(outputs_model(2_000)));
+    let stale = ["Linear details", "Additional entries"];
+    assert!(!names(&app).iter().any(|n| stale.contains(&n.as_str())));
+    app.resize(room, 1.0);
+    assert_eq!(page_of(&app), 0);
+    assert!(names(&app).iter().any(|n| n == "Linear details"));
 }
