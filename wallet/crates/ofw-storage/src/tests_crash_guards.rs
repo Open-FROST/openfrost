@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 
@@ -63,4 +64,31 @@ pub(crate) fn assert_obsolete_state_wiped(start: Erase, calls: &[Call], trace: &
 pub(crate) fn assert_ran(calls: &[Call], op: &str, count: usize, trace: &str) {
     let ran = calls.iter().filter(|call| call.op == op).count();
     assert_eq!(ran, count, "{trace}: {op} calls");
+}
+
+/// Lists the syncs from call `from` on whose failure must stop the run with its record kept. Two
+/// kinds of sync only record a failure. The open's cleanup syncs between its first and its last
+/// state listing, and the syncs after the record's removal no longer guard any data.
+pub(crate) fn required_syncs(calls: &[Call], from: usize) -> BTreeSet<usize> {
+    let listings: Vec<usize> = (0..calls.len())
+        .filter(|&i| calls[i].op == "readdir.states")
+        .collect();
+    let cleanup = match (listings.first(), listings.last()) {
+        (Some(&first), Some(&last)) => first..last,
+        _ => 0..0,
+    };
+    let removed = |i: usize| !calls[i].recorded && calls[..i].iter().any(|call| call.recorded);
+    (from..calls.len())
+        .filter(|&i| calls[i].op == "sync" && !cleanup.contains(&i) && !removed(i))
+        .collect()
+}
+
+/// Checks that a run stopped at its failed required sync `at`. Only the removal of a temporary
+/// file may follow, so even a crash run shows a sync whose error the code ignored.
+pub(crate) fn assert_stopped(calls: &[Call], at: usize, trace: &str) {
+    let later: Vec<&str> = calls[at + 1..].iter().map(|call| call.op).collect();
+    let stopped = calls[at + 1..]
+        .iter()
+        .all(|call| call.op == "unlink" && call.temp);
+    assert!(stopped, "{trace}: calls after the failed sync: {later:?}");
 }

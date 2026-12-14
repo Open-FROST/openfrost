@@ -325,6 +325,11 @@ thread. The default run sweeps four representative operations. The command
   wallet file byte for byte and every unlock item. Each erase
   scenario names its floor item and value. The item keeps the value, and only a start without the
   item lacks the item before an open.
+- **Required syncs.** The baseline's trace names the syncs whose failure must stop the run. The
+  open's cleanup syncs between its state listings only record a failure. So do the syncs after the
+  record's removal. Every other failed sync stops an erase with an error, and a rollback with its
+  record and `ErasePending`. Only the removal of a temporary file may follow the failed sync, so
+  even a crash run shows an ignored sync.
 - **Record guards.** The plan notes before each call whether the directory holds a record and a
   keyring. It also notes whether an `unlink` or `rmdir` targets `erase.tmp`, `keyring.tmp` or
   `state.tmp`. Every keychain call, wipe and `unlink` of a create or an erase needs the record.

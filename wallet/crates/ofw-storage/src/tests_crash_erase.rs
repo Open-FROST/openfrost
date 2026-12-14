@@ -7,13 +7,17 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeSet;
+
 use crate::fault::plan::{Call, Mode};
 use crate::keychain::KeychainDomain;
 use crate::tests_crash_checks::{
     assert_clean, assert_erased, assert_kept, assert_record_guards, Before,
 };
 use crate::tests_crash_fixtures::{start_wallet, Erase};
-use crate::tests_crash_guards::{assert_obsolete_state_wiped, assert_same_dir, record_guard};
+use crate::tests_crash_guards::{
+    assert_obsolete_state_wiped, assert_same_dir, assert_stopped, record_guard, required_syncs,
+};
 use crate::tests_crash_recover::recover;
 use crate::tests_crash_support::{describe, every_target, planned, Case};
 use crate::wallet_erase::erase_wallet;
@@ -35,24 +39,37 @@ fn start_case(start: Erase) -> Case {
     case
 }
 
-fn run_erase(start: Erase, target: Option<(usize, Mode)>) -> Vec<Call> {
+/// Runs an erase from `start` without a fault, checks the run and returns its calls.
+fn baseline(start: Erase) -> Vec<Call> {
+    let mut case = start_case(start);
+    let (result, calls) = planned(None, &mut case, erase);
+    let name = format!("{start:?} erase");
+    result.unwrap_or_else(|e| panic!("{name}: baseline {e:?}"));
+    assert_record_guards(&calls, record_guard, &name);
+    assert_obsolete_state_wiped(start, &calls, &name);
+    assert_lists_and_stats(start, &calls, &name);
+    assert_erased(&case, &name);
+    calls
+}
+
+/// Runs an erase from `start` whose call `target` fails. A failed sync in `required` must stop
+/// the erase, which then keeps its record.
+fn run_erase(start: Erase, target: (usize, Mode), required: &BTreeSet<usize>) {
     let mut case = start_case(start);
     let before = Before {
         items: case.own_accounts(KeychainDomain::UnlockSecret),
         files: case.files(),
     };
-    let (result, calls) = planned(target, &mut case, erase);
-    let name = format!("{start:?} erase");
-    let Some(target) = target else {
-        result.unwrap_or_else(|e| panic!("{name}: baseline {e:?}"));
-        assert_record_guards(&calls, record_guard, &name);
-        assert_obsolete_state_wiped(start, &calls, &name);
-        assert_lists_and_stats(start, &calls, &name);
-        assert_erased(&case, &name);
-        return calls;
-    };
-    let trace = describe(&name, target, &calls);
+    let (result, calls) = planned(Some(target), &mut case, erase);
+    let trace = describe(&format!("{start:?} erase"), target, &calls);
     assert_record_guards(&calls, record_guard, &trace);
+    if required.contains(&target.0) {
+        assert!(
+            result.is_err(),
+            "{trace}: the erase ignored its failed sync"
+        );
+        assert_stopped(&calls, target.0, &trace);
+    }
     match result {
         Ok(()) => assert_erased(&case, &trace),
         Err(_) => assert_kept(&case, &before, &calls, &trace),
@@ -60,7 +77,6 @@ fn run_erase(start: Erase, target: Option<(usize, Mode)>) -> Vec<Call> {
     assert_same_dir(&case, &trace);
     recover(&mut case, None, &trace);
     assert_clean(&case, &trace);
-    calls
 }
 
 /// Checks that a fresh erase numbers the listings and the `fstatat` reads that pick what the
@@ -81,10 +97,9 @@ fn assert_lists_and_stats(start: Erase, calls: &[Call], trace: &str) {
 }
 
 fn every_call_of(start: Erase) {
-    let baseline = run_erase(start, None);
-    every_target(0..baseline.len(), |target| {
-        run_erase(start, Some(target));
-    });
+    let calls = baseline(start);
+    let required = required_syncs(&calls, 0);
+    every_target(0..calls.len(), |target| run_erase(start, target, &required));
 }
 
 /// Returns the crash points after the record, after the last keychain deletion, after the
@@ -140,7 +155,7 @@ fn every_call_of_an_erase_of_a_copy_below_the_floor() {
 
 /// Runs every call of an erase that resumes from the fresh erase's crash point `index`.
 fn every_call_of_a_resumed_erase(index: usize) {
-    let fresh = run_erase(Erase::Fresh, None);
+    let fresh = baseline(Erase::Fresh);
     every_call_of(Erase::ResumedAt(resume_points(&fresh)[index]));
 }
 

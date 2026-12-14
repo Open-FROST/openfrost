@@ -7,11 +7,15 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeSet;
+
 use crate::fault::plan::{Call, Mode};
 use crate::tests_crash_checks::{
     assert_clean, assert_created, assert_excluded_first, assert_record_guards, assert_undone,
 };
-use crate::tests_crash_guards::{assert_commit_kept, assert_ran, assert_same_dir, record_guard};
+use crate::tests_crash_guards::{
+    assert_commit_kept, assert_ran, assert_same_dir, assert_stopped, record_guard, required_syncs,
+};
 use crate::tests_crash_recover::{expect_committed_floor, recover};
 use crate::tests_crash_scenario::{create, Create, Dir, Scenario};
 use crate::tests_crash_support::{describe, every_target, planned, Case, Fault};
@@ -68,32 +72,42 @@ fn assert_success(case: &Case, s: Scenario, fault: Fault, trace: &str) {
     assert_created(case, s.kind.made(), fault.op, trace);
 }
 
-fn run_create(s: Scenario, target: Option<(usize, Mode)>) -> Vec<Call> {
+/// Runs a create without a fault, checks the run and returns its calls.
+fn baseline(s: Scenario) -> Vec<Call> {
     let mut case = s.case();
-    let (result, calls) = planned(target, &mut case, |case| create(case, s.kind));
+    let (result, calls) = planned(None, &mut case, |case| create(case, s.kind));
     let name = format!("{s:?}");
-    let Some(target) = target else {
-        assert_eq!(
-            result.is_ok(),
-            s.kind.succeeds(),
-            "{name}: baseline {result:?}"
-        );
-        assert_record_guards(&calls, record_guard, &name);
-        assert_excluded_first(&calls, &name);
-        assert_ran(&calls, "setxattr", 1, &name);
-        assert_rollback_deletes_the_orphan(s.kind, &calls, &name);
-        check_outcome(&case, s, &result, Fault::NONE, &name);
-        return calls;
-    };
-    let trace = describe(&name, target, &calls);
+    let succeeded = result.is_ok() == s.kind.succeeds();
+    assert!(succeeded, "{name}: baseline {result:?}");
+    assert_record_guards(&calls, record_guard, &name);
+    assert_excluded_first(&calls, &name);
+    assert_ran(&calls, "setxattr", 1, &name);
+    assert_rollback_deletes_the_orphan(s.kind, &calls, &name);
+    check_outcome(&case, s, &result, Fault::NONE, &name);
+    calls
+}
+
+/// Runs a create whose call `target` fails. A failed sync in `required` interrupts the rollback,
+/// so create keeps its record and reports `ErasePending`.
+fn run_create(s: Scenario, target: (usize, Mode), required: &BTreeSet<usize>) {
+    let mut case = s.case();
+    let (result, calls) = planned(Some(target), &mut case, |case| create(case, s.kind));
+    let trace = describe(&format!("{s:?}"), target, &calls);
     assert_record_guards(&calls, record_guard, &trace);
+    if required.contains(&target.0) {
+        let pending = result == Err(StorageError::ErasePending) && case.has_record();
+        assert!(
+            pending,
+            "{trace}: the rollback ignored its failed sync: {result:?}"
+        );
+        assert_stopped(&calls, target.0, &trace);
+    }
     check_outcome(&case, s, &result, Fault::of(target, &calls), &trace);
     assert_commit_kept(&case, &calls, &trace);
     assert_same_dir(&case, &trace);
     expect_committed_floor(&mut case, &trace);
     recover(&mut case, s.kind.password().as_ref(), &trace);
     assert_clean(&case, &trace);
-    calls
 }
 
 /// Checks that a rollback's baseline deletes the seeded orphan and the live item.
@@ -104,11 +118,14 @@ fn assert_rollback_deletes_the_orphan(kind: Create, calls: &[Call], name: &str) 
 }
 
 /// Sweeps the calls of one scenario from the call that `first` picks in the baseline's trace.
+/// A rollback's syncs start at its wipe's listing.
 fn sweep_from(kind: Create, dir: Dir, first: impl Fn(&[Call]) -> usize) {
     let s = Scenario { kind, dir };
-    let baseline = run_create(s, None);
-    every_target(first(&baseline)..baseline.len(), |target| {
-        run_create(s, Some(target));
+    let calls = baseline(s);
+    let wipe = calls.iter().position(|call| call.op == "readdir.erase");
+    let required = required_syncs(&calls, wipe.unwrap_or(calls.len()));
+    every_target(first(&calls)..calls.len(), |target| {
+        run_create(s, target, &required)
     });
 }
 
