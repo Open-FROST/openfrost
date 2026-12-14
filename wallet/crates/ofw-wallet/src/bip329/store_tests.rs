@@ -260,3 +260,17 @@ fn a_blank_line_for_an_absent_key_fits_a_full_store() {
     assert_eq!(store.len(), MAX_BIP329_RECORDS);
     assert_eq!(store.total_bytes, exported_bytes(&store));
 }
+
+#[test]
+fn a_split_import_can_fail_where_the_whole_import_fits() {
+    let lines = [
+        tx_line(&fresh_ref(0), None, "new"),
+        tx_line(&capped_ref(0), None, " "),
+    ];
+    let mut whole = fill_to_record_cap();
+    let mut split = whole.clone();
+    assert_eq!(whole.import_jsonl(&lines.join("\n")), Ok(2));
+    assert_eq!(whole.len(), MAX_BIP329_RECORDS);
+    let first = split.import_jsonl(&lines[0]);
+    assert_eq!(first, Err(WalletError::InvalidLabelRecord));
+}

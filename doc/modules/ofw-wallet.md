@@ -93,7 +93,9 @@ so results stay byte-for-byte deterministic.
     label and without a `spendable` flag never creates a record. The flag of an outpoint keeps only
     the output records that the store already holds. In an import, each output record sees the flag
     of its outpoint at its own point in the batch. An import therefore gives the same store as its
-    lines split over several imports.
+    lines split over several imports, when each of those imports succeeds. A split can fail where
+    the whole import fits, because each import must fit the caps on its own. An addition before a
+    removal on a full store is such a case.
   - **Origins.** An origin must be an abbreviated descriptor with only key origins, such as
     `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
     `sortedmulti`, inside `sh` and `wsh` where descriptors allow such nesting. A multisig holds at
