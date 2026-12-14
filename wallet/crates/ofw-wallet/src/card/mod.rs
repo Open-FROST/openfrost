@@ -172,23 +172,33 @@ fn validate_threshold_and_signers(
     if signers.len() > MAX_CARD_SIGNERS {
         return Err(WalletError::InvalidWalletCard);
     }
+    // Each signer is a distinct device and the list names all n devices, so 1 <= t <= n holds
+    // for the number of distinct signers too.
     if let Some((t, n)) = threshold {
-        let bad_bounds = t == 0 || t > n || usize::from(n) > MAX_CARD_SIGNERS;
-        let bad_count = !signers.is_empty() && signers.len() != usize::from(n);
-        if bad_bounds || bad_count {
+        if t == 0 || t > n || signers.len() != usize::from(n) {
             return Err(WalletError::InvalidWalletCard);
         }
     }
-    let mut seen_slots = BTreeSet::new();
+    let (mut seen_slots, mut seen_devices) = (BTreeSet::new(), BTreeSet::new());
     for signer in signers {
-        if !seen_slots.insert(signer.slot) {
-            return Err(WalletError::InvalidWalletCard);
-        }
         for text in [&signer.name, &signer.kind, &signer.manufacturer, &signer.id] {
             validate_name(text)?;
         }
+        if !seen_slots.insert(signer.slot) || !seen_devices.insert(device_identity(signer)) {
+            return Err(WalletError::InvalidWalletCard);
+        }
     }
     Ok(())
+}
+
+/// Returns the manufacturer and id that name one device, trimmed and in lowercase.
+///
+/// Two spellings of one device that differ only in case or outer spaces get the same identity.
+fn device_identity(signer: &CardSigner) -> (String, String) {
+    (
+        signer.manufacturer.trim().to_lowercase(),
+        signer.id.trim().to_lowercase(),
+    )
 }
 
 fn push_card_tail_fields(fields: &mut Vec<(String, Value)>, card: &WalletCard) {

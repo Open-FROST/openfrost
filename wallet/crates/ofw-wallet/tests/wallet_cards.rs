@@ -178,3 +178,43 @@ fn wallet_card_debug_omits_names_kinds_descriptor_and_labels() {
         assert!(!blob.contains(secret), "Debug leaked {secret}");
     }
 }
+
+#[test]
+fn one_device_counted_twice_is_refused() {
+    let mut twice = sample_card();
+    twice.signers[1].manufacturer = " openfrost".into();
+    twice.signers[1].id = twice.signers[0].id.to_uppercase();
+    assert_eq!(twice.to_json(), Err(WalletError::InvalidWalletCard));
+    let json = sample_card().to_json().unwrap();
+    let copied = json.replace("\"id\":\"frostsnap-2\"", "\"id\":\"phone-1\"");
+    assert_ne!(copied, json);
+    assert_eq!(
+        WalletCard::parse_json(&copied, NET),
+        Err(WalletError::InvalidWalletCard)
+    );
+}
+
+#[test]
+fn a_threshold_card_names_every_signer() {
+    for kept in [0, 2] {
+        let mut short = sample_card();
+        short.signers.truncate(kept);
+        assert_eq!(
+            short.to_json(),
+            Err(WalletError::InvalidWalletCard),
+            "{kept}"
+        );
+    }
+    let json = sample_card().to_json().unwrap();
+    let start = json.find("\"signers\":[").unwrap();
+    let end = start + json[start..].find(']').unwrap();
+    let emptied = format!("{}\"signers\":[{}", &json[..start], &json[end..]);
+    assert_eq!(
+        WalletCard::parse_json(&emptied, NET),
+        Err(WalletError::InvalidWalletCard)
+    );
+    let mut single = sample_card();
+    single.threshold = None;
+    single.signers.clear();
+    assert!(single.to_json().is_ok());
+}
