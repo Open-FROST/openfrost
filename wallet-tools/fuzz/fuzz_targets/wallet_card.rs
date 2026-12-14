@@ -24,9 +24,9 @@ fuzz_target!(|data: &[u8]| {
         let Ok(card) = WalletCard::parse_json(text, net) else {
             continue;
         };
-        let encoded = card.to_json();
+        let encoded = card.to_json().expect("a parsed wallet card encodes");
         assert!(encoded.len() <= MAX_CARD_BYTES);
         let again = WalletCard::parse_json(&encoded, net).expect("an encoded wallet card parses");
-        assert_eq!(again.to_json(), encoded);
+        assert_eq!(again.to_json().expect("a re-parsed card encodes"), encoded);
     }
 });

@@ -50,6 +50,8 @@ so results stay byte-for-byte deterministic.
   `12 MiB`.
 - **`card/`.** `WalletCard` parses, validates, and encodes version-1 public wallet cards: the name,
   network, descriptor, optional threshold, birthday height, signers, and optional labels.
+  `to_json` is the only public encoder. It checks every card invariant and the `2 MiB` cap before
+  it encodes, so no public path writes a card that `parse_json` refuses.
 
 ## Header chain boundary
 

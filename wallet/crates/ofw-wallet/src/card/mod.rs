@@ -91,6 +91,24 @@ impl WalletCard {
 
     /// `validate` enforces version, network match, names, threshold, unique signers, and size cap.
     pub fn validate(&self) -> Result<(), WalletError> {
+        self.to_json().map(drop)
+    }
+
+    /// `to_json` validates every card invariant and then encodes deterministic compact JSON.
+    ///
+    /// This is the only public card encoder, so no public path emits a card that
+    /// [`WalletCard::parse_json`] refuses.
+    pub fn to_json(&self) -> Result<String, WalletError> {
+        self.check_fields()?;
+        let json = self.encode();
+        if json.len() > MAX_CARD_BYTES {
+            return Err(WalletError::InvalidWalletCard);
+        }
+        Ok(json)
+    }
+
+    /// Checks every field invariant except the encoded size cap.
+    fn check_fields(&self) -> Result<(), WalletError> {
         if self.version != WALLET_CARD_VERSION {
             return Err(WalletError::InvalidWalletCard);
         }
@@ -102,20 +120,11 @@ impl WalletCard {
         if let Some(labels) = &self.labels {
             crate::bip329::validate_store_for_network(labels, self.network)?;
         }
-        if self.to_json().len() > MAX_CARD_BYTES {
-            return Err(WalletError::InvalidWalletCard);
-        }
         Ok(())
     }
 
-    /// `to_validated_json` validates all card invariants before encoding deterministic JSON.
-    pub fn to_validated_json(&self) -> Result<String, WalletError> {
-        self.validate()?;
-        Ok(self.to_json())
-    }
-
-    /// `to_json` encodes this wallet card as deterministic compact JSON.
-    pub fn to_json(&self) -> String {
+    /// Encodes this card as deterministic compact JSON without checking it.
+    fn encode(&self) -> String {
         let mut fields = vec![
             ("version".into(), Value::Number(Number::from(self.version))),
             ("name".into(), Value::String(self.name.clone())),

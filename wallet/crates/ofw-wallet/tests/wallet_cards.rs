@@ -10,6 +10,7 @@ use ofw_wallet::{
 const MAIN_XPUB: &str = "xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ";
 const MAIN_ADDR: &str = "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr";
 const MAIN_XPRV: &str = "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi";
+const MAIN_WIF: &str = "5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ";
 const NET: WalletNetwork = WalletNetwork::Main;
 
 fn main_descriptor() -> WalletDescriptor {
@@ -51,7 +52,7 @@ fn sample_card() -> WalletCard {
 #[test]
 fn wallet_card_round_trip_and_schema_validation() {
     let card = sample_card();
-    let json = card.to_json();
+    let json = card.to_json().unwrap();
     assert_eq!(WalletCard::parse_json(&json, NET).unwrap(), card);
     assert_eq!(
         WalletCard::parse_json(&json, WalletNetwork::Signet),
@@ -72,13 +73,25 @@ fn wallet_card_validate_enforces_network_threshold_and_secret_refusal() {
     let mut card = sample_card();
     card.network = WalletNetwork::Signet;
     assert_eq!(card.validate(), Err(WalletError::WrongNetwork));
-    assert_eq!(card.to_validated_json(), Err(WalletError::WrongNetwork));
     card.network = NET;
     card.threshold = Some((4, 3));
     assert_eq!(card.validate(), Err(WalletError::InvalidWalletCard));
     card.threshold = None;
     card.name = format!("vault_{MAIN_XPRV}");
     assert_eq!(card.validate(), Err(WalletError::PrivateKeyRefused));
+}
+
+#[test]
+fn the_only_public_encoder_refuses_cards_that_import_would_refuse() {
+    let mut wrong_net = sample_card();
+    wrong_net.network = WalletNetwork::Signet;
+    assert_eq!(wrong_net.to_json(), Err(WalletError::WrongNetwork));
+    let mut secret_name = sample_card();
+    secret_name.name = format!("vault {MAIN_WIF}");
+    assert_eq!(secret_name.to_json(), Err(WalletError::PrivateKeyRefused));
+    let mut bad_signer = sample_card();
+    bad_signer.signers[0].kind = String::new();
+    assert_eq!(bad_signer.to_json(), Err(WalletError::InvalidWalletCard));
 }
 
 #[test]
@@ -93,7 +106,8 @@ fn wallet_card_labels_round_trip_independent_of_insert_order() {
         .set_label(Bip329Type::Addr, MAIN_ADDR, "First", NET)
         .unwrap();
     card.labels = Some(labels);
-    assert_eq!(WalletCard::parse_json(&card.to_json(), NET).unwrap(), card);
+    let json = card.to_json().unwrap();
+    assert_eq!(WalletCard::parse_json(&json, NET).unwrap(), card);
 }
 
 #[test]
