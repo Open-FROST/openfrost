@@ -1,6 +1,6 @@
 //! This module queries [`A11ySnapshot`] text metadata for `NSTextInputClient` callbacks.
 
-use ofw_ui::{A11ySnapshot, Point, Rect, TextInfo};
+use ofw_ui::{A11yNode, A11ySnapshot, Point, Rect, States, TextInfo};
 
 use crate::text_input::{
     scalar_offset_to_utf16, scalar_range_to_utf16, slice_utf16_range, ImeState, Utf16Range,
@@ -15,6 +15,20 @@ const FALLBACK_CARET_HEIGHT: f32 = 20.0;
 
 pub(crate) fn focused_node(snapshot: &A11ySnapshot) -> Option<&ofw_ui::A11yNode> {
     snapshot.focus.and_then(|id| snapshot.node(id))
+}
+
+/// `rejects_preedit` reports whether `node`, which published no marked range, shows that it
+/// cannot take a preedit. A field that sets its text through an action shows it only when it
+/// publishes `TextInfo`, so an editable field without `TextInfo` may still take one.
+pub(crate) fn rejects_preedit(node: &A11yNode) -> bool {
+    (node.text.is_some() && node.actions.set_text) || cannot_edit(node)
+}
+
+/// `cannot_edit` reports whether `node` is not editable, read-only or disabled.
+pub(crate) fn cannot_edit(node: &A11yNode) -> bool {
+    !node.states.contains(States::EDITABLE)
+        || node.states.contains(States::READ_ONLY)
+        || node.states.contains(States::DISABLED)
 }
 
 pub(crate) fn clamp_replacement_range_with_widths(

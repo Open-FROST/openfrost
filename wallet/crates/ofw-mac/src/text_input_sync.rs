@@ -1,13 +1,13 @@
 //! This module holds internal [`ImeState`] synchronization, epoch, truncation and edit helpers.
 
-use ofw_ui::{wipe_string, A11yNode, A11ySnapshot, Event, NodeId, States};
+use ofw_ui::{wipe_string, A11ySnapshot, Event, NodeId};
 
 use crate::effects::is_secure_focus;
 use crate::events::clean_typed_text;
 use crate::text_input::{
     utf16_offset_to_scalar, DiscardedComposition, ImeState, Utf16Range, NS_NOT_FOUND,
 };
-use crate::text_input_query::clamp_replacement_range_with_widths;
+use crate::text_input_query::{cannot_edit, clamp_replacement_range_with_widths, rejects_preedit};
 use crate::wipe::wipe_opt_string;
 
 impl ImeState {
@@ -68,7 +68,12 @@ impl ImeState {
     ) -> Option<DiscardedComposition> {
         self.marked.as_ref()?;
         let owner = self.composing_node?;
-        let info = snapshot.node(owner)?.text.as_ref()?;
+        let node = snapshot.node(owner)?;
+        if cannot_edit(node) {
+            // A field that turned read-only, disabled or not editable cannot take the commit.
+            return self.take_composition();
+        }
+        let info = node.text.as_ref()?;
         let pub_len = info
             .marked_range
             .filter(|&(s, e)| s < e)
@@ -260,15 +265,6 @@ impl ImeState {
         wipe_string(&mut pending);
         cleaned.map(Event::Text)
     }
-}
-
-/// `rejects_preedit` reports whether `node`, which published no marked range, shows that it
-/// cannot take a preedit. An editable field without `TextInfo` may still take one.
-fn rejects_preedit(node: &A11yNode) -> bool {
-    node.actions.set_text
-        || !node.states.contains(States::EDITABLE)
-        || node.states.contains(States::READ_ONLY)
-        || node.states.contains(States::DISABLED)
 }
 
 pub(crate) fn plain_key_events(

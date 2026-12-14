@@ -113,11 +113,15 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - `reconcile_post_preedit` and `sync_same_node_marked` align host marked text with widget
   materialization and `max_chars` truncation. A node that publishes no marked range and cannot
   take a preedit ends the composition and discards the native marked text: a node that is not
-  editable, a field that sets its text through an action, and a read-only or disabled field. An
-  editable field without `TextInfo` keeps its composition. Marked text stored while no widget had
-  focus is discarded the same way. Panic recovery first clears
-  `ImeState`, keeps the owner of the composition it held, and then cancels that owner's widget
-  preedit.
+  editable, a read-only or disabled field, and a field that publishes `TextInfo` and sets its text
+  through an action. An editable field without `TextInfo` keeps its composition, and there a
+  replacement commits it, since the marked range is the only range such a field reports. Marked
+  text stored while no widget had focus is discarded the same way. A field that turns read-only,
+  disabled or not editable while it composes ends the composition at the next sync: the driver
+  wipes the marked text, cancels the field's preedit with an empty `Event::ImePreedit` and
+  discards the native marked text. It never commits, since the field could not take the text.
+  Panic recovery first clears `ImeState`, keeps the owner of the composition it held, and then
+  cancels that owner's widget preedit.
 - After the batch of a `setMarkedText:`, the driver syncs `ImeState` with the snapshot, as the
   native host does after every event. A replacement that moves focus therefore ends the
   composition it left behind, and its owner gets an empty `Event::ImePreedit`. A newer composition
@@ -477,8 +481,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   UTF-16 display mapping, transient locks and scroll direction. A widget that panics on the commit
   the driver sends still gets its preedit cancelled by the recovery.
   `tests/mac_hardening_ime_edits.rs` drives a host that syncs after every event and checks that
-  marked text with no focused owner or in a full field ends, that an editable field without
-  `TextInfo` keeps and commits its composition, and that a finished commit forgets its owner.
+  marked text with no focused owner, in a full field or in a field that turns read-only or not
+  editable ends, that a replacement of the marked range commits in a field without `TextInfo`,
+  that an editable field without `TextInfo` keeps and commits its composition, also when it sets
+  its text through an action, and that a finished commit forgets its owner.
   `tests/headless_activation.rs` runs on the main thread with `harness = false` and checks that
   `HeadlessA11y::set_active` cancels a composition and sends both `FocusWindow` events, and that
   app deactivation alone, with the window still key, cancels it too.

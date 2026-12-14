@@ -1,15 +1,16 @@
 //! Regression tests proving, against a host that syncs after every event as the native host does,
-//! that a composition without a focused owner or in a full field does not linger, and that a
-//! finished commit forgets the owner kept for panic recovery. An editable field that publishes no
-//! `TextInfo` keeps its composition.
+//! that a composition without a focused owner, in a full field or in a field that can no longer
+//! take it does not linger, and that a finished commit forgets the owner kept for panic recovery.
+//! An editable field that publishes no `TextInfo` keeps its composition, also when it sets its
+//! text through an action, and commits it on a replacement of its marked range.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ofw_mac::text_input::{
     drive_ime_begin_key_down, drive_ime_finish_key_down, drive_ime_insert_text,
-    drive_ime_set_marked_text, drive_ime_unmark_text, ImeDriverHost, ImeState, TextInputHost,
-    Utf16Range,
+    drive_ime_set_marked_text, drive_ime_sync_focus, drive_ime_unmark_text,
+    marked_range_from_snapshot, ImeDriverHost, ImeState, TextInputHost, Utf16Range,
 };
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, A11yValue, App, Column, Event,
@@ -73,10 +74,39 @@ fn host_with(field: Box<dyn Widget>, id: NodeId) -> SyncingHost {
     }
 }
 
-/// `BareField` is an editable text field that takes compositions but publishes no `TextInfo`.
+/// `BareField` is a text field that takes compositions but publishes no `TextInfo`. The test
+/// sets its states and whether it advertises setting its text through an action.
 struct BareField {
     id: NodeId,
     events: Rc<RefCell<Vec<Event>>>,
+    states: Rc<Cell<States>>,
+    set_text: bool,
+}
+
+/// `Bare` holds a host focused on a `BareField` and the field's shared event log and states.
+struct Bare {
+    id: NodeId,
+    host: SyncingHost,
+    events: Rc<RefCell<Vec<Event>>>,
+    states: Rc<Cell<States>>,
+}
+
+fn bare_host(set_text: bool) -> Bare {
+    let (id, events) = (NodeId::next(), Rc::new(RefCell::new(Vec::new())));
+    let states = Rc::new(Cell::new(States::FOCUSABLE | States::EDITABLE));
+    let field = BareField {
+        id,
+        events: Rc::clone(&events),
+        states: Rc::clone(&states),
+        set_text,
+    };
+    let host = host_with(Box::new(field), id);
+    Bare {
+        id,
+        host,
+        events,
+        states,
+    }
 }
 
 impl Widget for BareField {
@@ -101,7 +131,8 @@ impl Widget for BareField {
             "F",
             b.bounds(Size::new(120.0, 28.0)),
         );
-        node.states = States::FOCUSABLE | States::EDITABLE;
+        node.states = self.states.get();
+        node.actions.set_text = self.set_text;
         Some(b.add_leaf(node))
     }
     fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
@@ -163,17 +194,53 @@ fn a_full_field_ends_the_preedit_it_rejects() {
     assert!(!host.ime.has_marked_text());
 }
 
+fn committed(events: &RefCell<Vec<Event>>, want: &str) -> bool {
+    let hit = |ev: &Event| matches!(ev, Event::ImeCommit(text) if text == want);
+    events.borrow().iter().any(hit)
+}
+
 #[test]
 fn an_editable_field_without_text_info_keeps_its_composition() {
-    let (id, events) = (NodeId::next(), Rc::new(RefCell::new(Vec::new())));
-    let field = BareField {
-        id,
-        events: Rc::clone(&events),
-    };
-    let mut host = host_with(Box::new(field), id);
-    mark(&mut host, "ni");
-    assert!(host.ime.has_marked_text(), "the field took the preedit");
-    drive_ime_unmark_text(&mut host);
-    let committed = |ev: &Event| matches!(ev, Event::ImeCommit(text) if text == "ni");
-    assert!(events.borrow().iter().any(committed));
+    for set_text in [false, true] {
+        let mut bare = bare_host(set_text);
+        mark(&mut bare.host, "ni");
+        assert!(bare.host.ime.has_marked_text(), "set_text {set_text}");
+        drive_ime_unmark_text(&mut bare.host);
+        assert!(committed(&bare.events, "ni"), "set_text {set_text}");
+    }
+}
+
+#[test]
+fn a_replacement_of_the_marked_range_commits_in_a_field_without_text_info() {
+    let mut bare = bare_host(false);
+    mark(&mut bare.host, "ni");
+    let marked = marked_range_from_snapshot(&bare.host.snapshot(), &bare.host.ime);
+    assert_eq!(marked, Utf16Range::new(0, 2));
+    drive_ime_insert_text(&mut bare.host, "\u{4F60}".into(), marked);
+    assert!(!bare.host.ime.has_marked_text());
+    assert!(committed(&bare.events, "\u{4F60}"));
+}
+
+#[test]
+fn a_field_that_can_no_longer_edit_ends_its_composition() {
+    // `App` moves focus off a disabled field, and focus moves end compositions already.
+    let locked = [
+        States::FOCUSABLE | States::EDITABLE | States::READ_ONLY,
+        States::FOCUSABLE,
+    ];
+    for states in locked {
+        let mut bare = bare_host(false);
+        mark(&mut bare.host, "ni");
+        bare.states.set(states);
+        bare.host.app.republish();
+        assert_eq!(
+            bare.host.app.focus(),
+            Some(bare.id),
+            "{states:?} keeps focus"
+        );
+        assert!(drive_ime_sync_focus(&mut bare.host), "{states:?}");
+        assert!(!bare.host.ime.has_marked_text(), "{states:?}");
+        let cancel = |ev: &Event| matches!(ev, Event::ImePreedit { text, .. } if text.is_empty());
+        assert!(bare.events.borrow().iter().any(cancel), "{states:?}");
+    }
 }

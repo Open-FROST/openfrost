@@ -20,11 +20,11 @@ pub use crate::text_input_pair::{
     drive_begin_key_down, drive_discard_composition, drive_finish_key_down, drive_insert_text,
     drive_menu_bar_command, drive_set_marked_text, drive_sync_focus, drive_unmark_text,
 };
-use crate::text_input_query::clamp_replacement_range_with_widths;
 pub use crate::text_input_query::{
     character_index_from_snapshot, first_rect_from_snapshot, marked_range_from_snapshot,
     selected_range_from_snapshot, substring_from_snapshot,
 };
+use crate::text_input_query::{clamp_replacement_range_with_widths, focused_node};
 use crate::text_input_sync::plain_key_events;
 pub use crate::text_input_utf16::{
     scalar_offset_to_utf16, scalar_range_to_utf16, slice_utf16_range, utf16_offset_to_scalar,
@@ -243,7 +243,7 @@ impl ImeState {
             wipe_string(&mut text);
             return Vec::new();
         }
-        if replacement.location != NS_NOT_FOUND {
+        if self.replaces_text(snapshot, replacement) {
             return self.insert_replacement(snapshot, text, replacement);
         }
         if self.marked.is_some() {
@@ -261,6 +261,13 @@ impl ImeState {
             self.plain_widths.record_insert(snapshot, None, s);
         }
         cleaned.map(Event::Text).into_iter().collect()
+    }
+
+    /// `replaces_text` reports whether `replacement` names published text to replace. A field
+    /// without `TextInfo` reports only its marked range, so there a replacement commits instead.
+    fn replaces_text(&self, snapshot: &A11ySnapshot, replacement: Utf16Range) -> bool {
+        let bare = focused_node(snapshot).is_some_and(|n| n.text.is_none());
+        replacement.location != NS_NOT_FOUND && !(bare && self.marked.is_some())
     }
 
     /// `finish_key_down` returns any buffered plain key and text events and resets `keyDown:`
