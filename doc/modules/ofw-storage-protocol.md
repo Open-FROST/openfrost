@@ -341,8 +341,10 @@ sweeps run in a child process whose umask is `0477`. `src/tests_crash_checks.rs`
 - **Recovery.** Probe picks the app's next call, as invariant 7 says. An empty or restored
   directory gets a new wallet, which an erase then removes. A committed wallet opens with each
   credential that its scenario gave it before the erase. A keychain wallet, a rollback's included,
-  must open with its item. Each open refuses a missing floor first, and confirms the floor only
-  when the floor item is gone.
+  must open with its item. Each required open refuses with `MissingFloor` exactly when the floor
+  item is gone, and the open then confirms the floor. A create run that leaves a keyring names
+  the store's floor item from the keyring's store ID. After recovery the item holds the keyring's
+  generation. A rollback that stopped after the item's deletion is exempt (residual 3).
 - **After recovery.** The directory is empty, and is still the found directory by device and
   inode. No unlock item or registration of the wallet stays, and the floor item keeps its value.
   The keychain items of other wallets stay, and so does every item that a scenario must keep.

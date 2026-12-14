@@ -3,9 +3,13 @@
 
 #![forbid(unsafe_code)]
 
-use ofw_keyslot::{MissingFloor, Password};
+use std::fs;
 
-use crate::keychain::KeychainDomain;
+use ofw_keyslot::{Keyring, MissingFloor, Password, Platform};
+
+use crate::keychain::{floor_account, KeychainBackend, KeychainDomain};
+use crate::layout::KEYRING_FILE;
+use crate::tests_crash_fixtures::ExpectedFloor;
 use crate::tests_crash_support::Case;
 use crate::tests_lifecycle::T0;
 use crate::unlock::{CreateAuth, WalletProbe};
@@ -15,6 +19,8 @@ use crate::wallet_dir::{
 };
 use crate::wallet_erase::erase_wallet;
 use crate::StorageError;
+
+const FLOOR: KeychainDomain = KeychainDomain::VersionFloor;
 
 /// Brings the directory to a state without a wallet. Probe picks the step, as in the app. An
 /// empty directory gets a new wallet, which an erase then removes again. A committed wallet opens
@@ -64,6 +70,30 @@ fn erase(case: &mut Case, what: &str, trace: &str) {
 
 type Opened = (Result<(), StorageError>, Option<Result<(), StorageError>>);
 
+/// Names the floor item of the keyring that a create run left. Recovery opens the wallet, so the
+/// item ends at the keyring's generation, and the erase after the open keeps the item. A
+/// rollback that stopped after the item's deletion leaves the item to residual 3. Only a
+/// rollback's record guards a wiped keyring.
+pub(crate) fn expect_committed_floor(case: &mut Case, trace: &str) {
+    let Ok(bytes) = fs::read(case.dir.join(KEYRING_FILE)) else {
+        return;
+    };
+    let Ok(keyring) = Keyring::parse(&bytes, Platform::Desktop) else {
+        return assert!(case.has_record(), "{trace}: a bad keyring without a record");
+    };
+    let (store, generation) = (keyring.header().store_id, keyring.header().generation);
+    let account = floor_account(store);
+    let present = case.kc.inner.get(FLOOR, &account).unwrap().is_some();
+    if case.has_record() && !present {
+        return;
+    }
+    case.floor = Some(ExpectedFloor {
+        account,
+        value: generation.to_le_bytes().to_vec(),
+        missing_until_open: !present,
+    });
+}
+
 /// Opens a wallet with its keychain item and with `password`, under one floor rule.
 fn open_both(case: &mut Case, password: Option<&Password>, missing: MissingFloor) -> Opened {
     let dir = case.dir.clone();
@@ -73,24 +103,42 @@ fn open_both(case: &mut Case, password: Option<&Password>, missing: MissingFloor
     (by_keychain, by_password)
 }
 
+/// Reports whether the store's floor item is gone. Without a named item, any floor item of the
+/// wallet counts.
+fn floor_gone(case: &Case) -> bool {
+    match &case.floor {
+        Some(floor) => case.kc.inner.get(FLOOR, &floor.account).unwrap().is_none(),
+        None => case.own_accounts(FLOOR).is_empty(),
+    }
+}
+
+/// Checks that each required open refused a missing floor, and that no open refused a present
+/// floor.
+fn assert_refusal(opened: &Opened, keychain: bool, gone: bool, trace: &str) {
+    let missing = Err(StorageError::MissingFloor);
+    let by_password = opened.1.as_ref().map(|result| *result == missing);
+    let refused = (!keychain || opened.0 == missing) && by_password != Some(false);
+    let any = opened.0 == missing || by_password == Some(true);
+    assert!(
+        if gone { refused } else { !any },
+        "{trace}: floor gone {gone}, opens {opened:?}"
+    );
+}
+
 /// Opens a committed wallet with each credential that the scenario requires. The keychain item
-/// must open a wallet whose scenario enrolled a keychain slot. The password must open a wallet that holds the
-/// password's slot. It refuses a missing floor first, and confirms the floor only when the floor
-/// item is really gone.
+/// must open a wallet whose scenario enrolled a keychain slot. The password must open a wallet
+/// that holds the password's slot. Each open refuses a missing floor first, and confirms the floor
+/// only when the floor item is really gone.
 fn open_committed(case: &mut Case, password: Option<&Password>, slots: usize, trace: &str) {
     let keychain = case.opens_with_keychain;
     let password = password.filter(|_| slots > 1 || !keychain);
     if !keychain && password.is_none() {
         return;
     }
+    let gone = floor_gone(case);
     let mut opened = open_both(case, password, MissingFloor::Refuse);
-    let missing = Err(StorageError::MissingFloor);
-    if opened.0 == missing || opened.1.as_ref() == Some(&missing) {
-        let floors = case.own_accounts(KeychainDomain::VersionFloor);
-        assert!(
-            floors.is_empty(),
-            "{trace}: refused the floor items {floors:?}"
-        );
+    assert_refusal(&opened, keychain, gone, trace);
+    if gone {
         opened = open_both(case, password, MissingFloor::Accept);
     }
     let (by_keychain, by_password) = opened;
