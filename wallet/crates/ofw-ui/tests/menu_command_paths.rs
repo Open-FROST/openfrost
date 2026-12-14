@@ -7,7 +7,7 @@ use std::any::Any;
 
 use ofw_ui::{
     A11yAction, A11yKey, Announcement, App, AppEffect, Button, Column, Event, Key, Menu, MenuEntry,
-    MenuLayer, MenuSpec, Mods, MouseButton, NodeId, NodeIdMap, Point, Size, Theme,
+    MenuLayer, MenuSpec, Mods, MouseButton, NodeId, NodeIdMap, Point, Size, Theme, Widget,
 };
 
 const COPIED: &str = "bc1qcopied";
@@ -122,4 +122,33 @@ fn menu_command_effects_and_focus_survive_the_close_on_every_activation_path() {
         );
         assert!(!spoke(&reopened), "{path:?} replayed a stale announcement");
     }
+}
+
+fn layer_mut(r: &mut dyn Widget) -> &mut MenuLayer {
+    (r as &mut dyn Any).downcast_mut::<MenuLayer>().unwrap()
+}
+
+#[test]
+fn replacing_an_open_popup_keeps_its_focus_and_command_opener() {
+    let (mut app, opener, _) = layer_app();
+    let _ = app.set_focus(Some(opener));
+    let _ = open(&mut app, opener);
+    let mut fresh = NodeId::next();
+    let _ = app.update_root(|r, _| {
+        let next = Menu::new("Fresh", spec());
+        fresh = next.id();
+        *layer_mut(r).menu_mut() = next;
+    });
+    assert_eq!(app.focus(), Some(fresh));
+    let _ = app.handle(Event::Key {
+        key: Key::Enter,
+        mods: Mods::NONE,
+        down: true,
+    });
+    let mut cmd = None;
+    let _ = app.update_root(|r, _| cmd = layer_mut(r).take_command());
+    assert_eq!(
+        cmd.map(|c| (c.opener, c.command_id)),
+        Some((Some(opener), 7))
+    );
 }

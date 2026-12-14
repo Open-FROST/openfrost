@@ -131,23 +131,22 @@ impl Menu {
         self.active_path.len() > 1
     }
 
-    fn prepare_popup(
-        &mut self,
-        name: String,
-        spec: MenuSpec,
-        anchor: Point,
-        opener: Option<NodeId>,
-    ) {
+    fn prepare_popup(&mut self, name: String, spec: MenuSpec) {
         self.modal_popup.set(true);
         self.name = sanitize_menu_name(&name);
         self.set_spec(spec);
+        (self.last_command, self.close_requested) = (None, false);
+        self.hidden.set(false);
+    }
+
+    /// `adopt_popup` gives the menu the opener and anchor its layer holds, so a menu that replaced
+    /// an open popup routes commands to the same opener at the same place.
+    fn adopt_popup(&mut self, opener: Option<NodeId>, anchor: Point) {
+        self.opener = opener;
         self.anchor = Point::new(
             if anchor.x.is_finite() { anchor.x } else { 0.0 },
             if anchor.y.is_finite() { anchor.y } else { 0.0 },
         );
-        self.opener = opener;
-        (self.last_command, self.close_requested) = (None, false);
-        self.hidden.set(false);
     }
 
     pub(super) fn enforce_popup(&self, open: bool) {

@@ -643,7 +643,8 @@ chrome widgets.
 - **Dialog and ColumnWidthDialog.** `widgets/dialog.rs` hosts a background widget and an internal
   modal sheet child that publishes `States::MODAL` only while open. Every child inside the open
   sheet sits inside the modal node, so opening and closing never lock the window. Closing an
-  already closed dialog is a no-op. Initial focus resolves after layout so `focus_heading_first`
+  already closed dialog is a no-op. Reopening a dialog in the turn that closed it drops the
+  queued focus return. Initial focus resolves after layout so `focus_heading_first`
   and layout-dependent children land cleanly. The entire card interior scrolls vertically and keeps
   focused controls visible across `Tab`, `Shift+Tab` and `A11yAction::Focus`. The sheet clips
   off-screen focus rings and pauses wheel, paging and focus scrolling during live pointer captures.
@@ -664,7 +665,11 @@ chrome widgets.
   receive the entered `&Menu`, and an explicit focus request inside `on_command` overrides
   restoration on pointer, keyboard and accessibility activation. A closed menu stays among the
   layer's children and publishes no node, so the clipboard writes, announcements and focus request
-  of its last command drain in the same turn as the close.
+  of its last command drain in the same turn as the close. The layer owns the popup's opener and
+  anchor and reapplies them to the hosted menu, so a menu that replaces an open popup through
+  `menu_mut` takes focus and routes commands to the same opener. Reopening in the turn that closed
+  the popup drops the queued focus return. Every layout, whatever path runs it, first records the
+  focus stop that a newly opened popup returns to.
 
 ## Tests
 
@@ -845,7 +850,7 @@ chrome widgets.
   `tests/tx_diagram.rs`, `tests/dialog.rs` and `tests/menu.rs` cover the composite chrome widgets.
   `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_layer_regressions.rs`,
-  `tests/menu_command_paths.rs`,
+  `tests/menu_command_paths.rs`, `tests/overlay_reopen.rs`,
   `tests/chrome_widgets_regressions.rs`, `tests/chrome_bar_regressions.rs`,
   `tests/tx_diagram_regressions.rs` and `tests/tx_diagram_paging_regressions.rs` cover callbacks,
   modal focus and scrolling, menu stacking, clamping and transaction paging. Unit tests in

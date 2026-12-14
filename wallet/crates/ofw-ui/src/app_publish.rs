@@ -65,7 +65,6 @@ impl App {
     ) -> Change {
         let focus_request = self.drain_event_queues(out);
         let started_capture = matches!(out.pointer_capture, Some(Some(_)));
-        sync_menu_layer_restore_focus(self.root.as_mut(), prev_focus, &self.build, &self.id_map);
         self.apply_post_event(ev, out);
         let fallback_focus = drain_focus_requests(self.root.as_mut());
         self.settle_capture();
@@ -104,7 +103,6 @@ impl App {
         let before = self.secure_view();
         let prev_focus = self.focus.current();
         reserve_widget_ids(self.root.as_ref(), &mut self.id_map);
-        sync_menu_layer_restore_focus(self.root.as_mut(), prev_focus, &self.build, &self.id_map);
         self.layout_tree();
         let (tagged, a11y_events, focus_request) =
             crate::app_queues::drain_root(self.root.as_mut());
@@ -123,8 +121,11 @@ impl App {
     }
 
     /// `layout_tree` lays out the tree and settles the capture, because a layout can drop the
-    /// capturing widget, such as a panel that a narrow window hides.
+    /// capturing widget, such as a panel that a narrow window hides. A menu layer that opened
+    /// since the last layout first records the focus stop it returns to, whatever path lays out.
     pub(super) fn layout_tree(&mut self) {
+        let focus = self.focus.current();
+        sync_menu_layer_restore_focus(self.root.as_mut(), focus, &self.build, &self.id_map);
         let mut cx = LayoutCx::new(&self.theme, &self.fonts, self.scale);
         let _ = self.root.layout(&mut cx, self.size);
         self.settle_capture();
@@ -138,7 +139,7 @@ impl App {
         origin: Point,
     ) -> (A11yResult, Vec<AppEffect>) {
         let (before, prev) = (self.secure_view(), self.focus.current());
-        let mut d = self.prepare_a11y_layout(origin, prev);
+        let mut d = self.prepare_a11y_layout(origin);
         let next = self.build_raw_next();
         let order = self.build.focus_order(&next);
         let outcome = crate::app_queues::resolve_focus_action(
@@ -155,11 +156,10 @@ impl App {
         self.finish_a11y_effects(d.tagged, &before, outcome, changed)
     }
 
-    fn prepare_a11y_layout(&mut self, origin: Point, prev: Option<NodeId>) -> A11yDrain {
+    fn prepare_a11y_layout(&mut self, origin: Point) -> A11yDrain {
         let (mut tagged, explicit, req) = crate::app_queues::drain_root(self.root.as_mut());
         translate_menu_effects(&mut tagged, origin);
         self.note_cursor_effects(&tagged);
-        sync_menu_layer_restore_focus(self.root.as_mut(), prev, &self.build, &self.id_map);
         self.layout_tree();
         A11yDrain {
             tagged,

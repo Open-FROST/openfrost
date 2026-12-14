@@ -79,8 +79,9 @@ impl MenuLayer {
         restore_focus: Option<NodeId>,
         explicit_restore: bool,
     ) -> NodeId {
-        self.menu.prepare_popup(name, spec, anchor, opener);
-        self.st.mark_open(opener, restore_focus, explicit_restore);
+        self.menu.prepare_popup(name, spec);
+        self.st
+            .mark_open(opener, anchor, restore_focus, explicit_restore);
         self.menu.id()
     }
 
@@ -150,6 +151,16 @@ impl MenuLayer {
         self.st.mark_closed()
     }
 
+    /// `adopt_menu` reapplies the layer's open state to the hosted menu: the popup flags always,
+    /// and while open the opener, the anchor and the focus a new menu takes.
+    fn adopt_menu(&mut self) {
+        self.menu.enforce_popup(self.st.open);
+        if self.st.open {
+            self.menu.adopt_popup(self.st.opener, self.st.anchor);
+            self.st.track_menu(self.menu.id());
+        }
+    }
+
     fn sync_menu_close(&mut self) {
         if let Some(cmd) = self.menu.take_command() {
             self.st.pending_cmd = Some(cmd);
@@ -193,8 +204,8 @@ impl Widget for MenuLayer {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        self.menu.enforce_popup(self.st.open);
         self.sync_menu_close();
+        self.adopt_menu();
         let clamped = Size::new(non_neg(max.w), non_neg(max.h));
         let bg_sz = self.background.layout(cx, clamped);
         let menu_max = if clamped.h >= 8_192.0 {
@@ -231,8 +242,8 @@ impl Widget for MenuLayer {
         if !cx.runs_for(self) {
             return Handled::No;
         }
-        self.menu.enforce_popup(self.st.open);
         self.sync_menu_close();
+        self.adopt_menu();
         if self.st.open {
             return event_point(ev).map_or(Handled::No, |at| self.handle_open_pointer(cx, ev, at));
         }
@@ -266,8 +277,8 @@ impl Widget for MenuLayer {
     }
 
     fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
-        self.menu.enforce_popup(self.st.open);
         self.sync_menu_close();
+        self.adopt_menu();
         self.st.pending_focus.take()
     }
 }

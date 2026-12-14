@@ -2,12 +2,16 @@
 
 use super::MenuCommandOut;
 use crate::access::{NodeId, NodeIdMap};
-use crate::geometry::Size;
+use crate::geometry::{Point, Size};
 
+/// `LayerState` owns the popup's open state: the opener, the anchor and the id of the menu that
+/// took focus. The layer reapplies them to whatever menu it hosts.
 #[derive(Default)]
 pub(super) struct LayerState {
     pub(super) open: bool,
     pub(super) opener: Option<NodeId>,
+    pub(super) anchor: Point,
+    pub(super) focused_menu: Option<NodeId>,
     pub(super) restore_focus: Option<NodeId>,
     pub(super) explicit_restore: bool,
     pub(super) needs_initial_focus: bool,
@@ -17,25 +21,40 @@ pub(super) struct LayerState {
 }
 
 impl LayerState {
+    /// `mark_open` records a new opening. A restoration that an earlier close queued in the same
+    /// turn is superseded, because the popup takes focus again.
     pub(super) fn mark_open(
         &mut self,
         opener: Option<NodeId>,
+        anchor: Point,
         restore_focus: Option<NodeId>,
         explicit_restore: bool,
     ) {
-        self.opener = opener;
+        (self.opener, self.anchor) = (opener, anchor);
         self.restore_focus = restore_focus;
         self.explicit_restore = explicit_restore;
         self.open = true;
         self.needs_initial_focus = true;
+        self.focused_menu = None;
         self.pending_cmd = None;
+        self.pending_focus = None;
     }
 
     pub(super) fn mark_closed(&mut self) -> Option<NodeId> {
         self.open = false;
         self.needs_initial_focus = false;
         self.opener = None;
+        self.focused_menu = None;
         self.restore_focus.take()
+    }
+
+    /// `track_menu` notes the id of the hosted menu while open. A menu with a new id, such as one
+    /// that replaced the popup through `menu_mut`, takes focus as the first one did.
+    pub(super) fn track_menu(&mut self, menu_id: NodeId) {
+        if self.open && self.focused_menu != Some(menu_id) {
+            self.focused_menu = Some(menu_id);
+            self.needs_initial_focus = true;
+        }
     }
 
     pub(super) fn capture_opener_stop(

@@ -80,9 +80,12 @@ impl DialogSheet {
         }
     }
 
+    /// `open_from` opens the sheet. Opening supersedes the focus return that a close queued in
+    /// the same turn, so the sheet's initial focus applies.
     pub(super) fn open_from(&mut self, opener: Option<NodeId>) -> NodeId {
         if !self.open {
             self.opener = opener;
+            self.pending_focus = None;
         }
         self.open = true;
         self.scroll_y = 0.0;
