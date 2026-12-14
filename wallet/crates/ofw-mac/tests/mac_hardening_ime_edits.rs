@@ -2,7 +2,7 @@
 //! that a composition without a focused owner, in a full field or in a field that can no longer
 //! take it does not linger, and that a finished commit forgets the owner kept for panic recovery.
 //! An editable field that publishes no `TextInfo` keeps its composition, also when it sets its
-//! text through an action, and commits it on a replacement of its marked range.
+//! text through an action, and commits it on a replacement of its marked range only.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -219,6 +219,23 @@ fn a_replacement_of_the_marked_range_commits_in_a_field_without_text_info() {
     drive_ime_insert_text(&mut bare.host, "\u{4F60}".into(), marked);
     assert!(!bare.host.ime.has_marked_text());
     assert!(committed(&bare.events, "\u{4F60}"));
+}
+
+#[test]
+fn another_replacement_range_inserts_nothing_in_a_field_without_text_info() {
+    let ranges = [(1, 1), (0, 1), (9, 1)].map(|(at, len)| Utf16Range::new(at, len));
+    for range in ranges {
+        let mut bare = bare_host(false);
+        mark(&mut bare.host, "ni");
+        drive_ime_insert_text(&mut bare.host, "o".into(), range);
+        let inserts = |ev: &Event| {
+            matches!(
+                ev,
+                Event::ImeCommit(_) | Event::ImeReplace { .. } | Event::Text(_)
+            )
+        };
+        assert!(!bare.events.borrow().iter().any(inserts), "{range:?}");
+    }
 }
 
 #[test]

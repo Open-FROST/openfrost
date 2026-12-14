@@ -264,10 +264,12 @@ impl ImeState {
     }
 
     /// `replaces_text` reports whether `replacement` names published text to replace. A field
-    /// without `TextInfo` reports only its marked range, so there a replacement commits instead.
+    /// without `TextInfo` reports only its marked range, so there a replacement of exactly that
+    /// range commits instead. Any other range there names nothing and inserts nothing.
     fn replaces_text(&self, snapshot: &A11ySnapshot, replacement: Utf16Range) -> bool {
         let bare = focused_node(snapshot).is_some_and(|n| n.text.is_none());
-        replacement.location != NS_NOT_FOUND && !(bare && self.marked.is_some())
+        let marked = marked_range_from_snapshot(snapshot, self);
+        replacement.location != NS_NOT_FOUND && !(bare && replacement == marked)
     }
 
     /// `finish_key_down` returns any buffered plain key and text events and resets `keyDown:`
