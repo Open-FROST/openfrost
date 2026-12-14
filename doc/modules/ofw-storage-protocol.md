@@ -309,11 +309,14 @@ thread. The default run sweeps four representative operations. The command
 
 - **Before recovery.** Every success leaves a whole wallet with the exact floor, or a finished
   erase. The check runs after a crash run's success too, so a failure that a call swallows can't
-  hide behind recovery. A failing scenario never reports success. A failed create keeps its record
-  and reports `ErasePending`, or rolls back as invariant 9 says. Only `CreateNotDurable` leaves a
-  keyring without the record, and that keyring holds the whole wallet. A committed keyring
-  outlives every run without a record. A failed erase keeps its record once the
-  record existed, or else every wallet file byte for byte and every unlock item. Each erase
+  hide behind recovery. A failing scenario never reports success. No create crash run succeeds,
+  because the crash also fails the sync of create's last step. A create survives the failure of
+  one call only for the exclusion's `setxattr` and the staging deletion, which become warnings. A
+  failed create that kept its record reports `ErasePending`, also after a crash. A failed create
+  without its record rolls back as invariant 9 says. Only `CreateNotDurable` leaves a keyring
+  without the record, and that keyring holds the whole wallet. A committed keyring outlives every
+  run without a record. A failed erase keeps its record once the record existed, or else every
+  wallet file byte for byte and every unlock item. Each erase
   scenario names its floor item and value. The item keeps the value, and only a start without the
   item lacks the item before an open.
 - **Record guards.** The plan notes before each call whether the directory holds a record and a

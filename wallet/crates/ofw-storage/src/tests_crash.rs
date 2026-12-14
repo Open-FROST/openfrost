@@ -19,9 +19,10 @@ use crate::StorageError;
 
 /// Checks a create's outcome before any recovery runs. `fault` names the call that failed once,
 /// which excuses the one change that the call makes. A create either finishes, or leaves its
-/// record and reports `ErasePending`, or rolls back. Every success leaves a finished wallet, also
-/// in a crash run. A keyring without the record stays only after a failed sync of the record's
-/// removal, and that keyring holds the whole wallet.
+/// record and reports `ErasePending`, or rolls back. Only a run without a fault or with one
+/// non-fatal failure succeeds, and every success leaves a finished wallet. A keyring without the
+/// record stays only after a failed sync of the record's removal, and that keyring holds the whole
+/// wallet.
 fn check_outcome(
     case: &Case,
     s: Scenario,
@@ -33,7 +34,7 @@ fn check_outcome(
     match result {
         Ok(()) => assert_success(case, s, fault, trace),
         Err(err) if case.has_record() => {
-            let pending = crashed || *err == StorageError::ErasePending;
+            let pending = *err == StorageError::ErasePending;
             assert!(
                 pending,
                 "{trace}: a create that kept its record reported {err:?}"
@@ -52,11 +53,18 @@ fn check_outcome(
     }
 }
 
-/// Checks that a create that reported success belongs to a succeeding scenario and left a whole
-/// wallet.
+/// Names the calls whose one failure create survives. A failed exclusion becomes a backup
+/// warning, and a failed staging deletion becomes a cleanup issue.
+const NON_FATAL: [&str; 2] = ["setxattr", "kc.delete.staging"];
+
+/// Checks that a create that reported success belongs to a succeeding scenario, survived at most
+/// a non-fatal failure and left a whole wallet. No crash run succeeds, because a crash also fails
+/// the required sync of create's last step.
 fn assert_success(case: &Case, s: Scenario, fault: Fault, trace: &str) {
     let failing = !s.kind.succeeds();
     assert!(!failing, "{trace}: a failing create reported success");
+    let survivable = fault.op == Fault::NONE.op || NON_FATAL.contains(&fault.op);
+    assert!(survivable, "{trace}: create reported success");
     assert_created(case, s.kind.made(), fault.op, trace);
 }
 
