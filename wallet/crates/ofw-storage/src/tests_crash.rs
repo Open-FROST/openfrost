@@ -1,200 +1,259 @@
-//! The crash harness: it fails or crashes every disk and keychain call of create, create
-//! rollback, erase and resumed erase in turn, runs the app's recovery path and checks the
-//! invariants of `doc/modules/ofw-storage-protocol.md`.
+//! The crash harness for create. It fails or crashes every disk and keychain call of each create
+//! in turn. Then it runs the app's recovery path and checks the invariants of
+//! `doc/modules/ofw-storage-protocol.md`.
 
 #![forbid(unsafe_code)]
 
-use std::fs::File;
+use ofw_keyslot::{ChangeError, Password};
 
-use crate::fault::plan::Mode;
-use crate::fs_unix::has_time_machine_exclusion_fd;
+use crate::fault::plan::{Call, Mode};
 use crate::keychain::KeychainDomain;
-use crate::tests_crash_support::{
-    assert_no_wallet, describe, every_target, exists, faulted_op, planned, recover, Case,
-    PRIOR_MODE,
-};
+use crate::tests_crash_checks::{assert_clean, assert_record_guards, assert_undone, recover};
+use crate::tests_crash_support::{describe, every_target, faulted_op, planned, Case};
+use crate::tests_create::{private_dir, private_file};
 use crate::tests_lifecycle::{pw, T0};
 use crate::unlock::{CreateAuth, WalletProbe};
 use crate::wallet_create::create_wallet;
 use crate::wallet_dir::probe_wallet;
-use crate::wallet_erase::erase_wallet;
 use crate::StorageError;
 
-/// Which create a scenario runs.
-#[derive(Clone, Copy, Debug)]
+const FIRST_PASSWORD: &str = "fallback-password-1";
+const SECOND_PASSWORD: &str = "fallback-password-2";
+
+/// Names the create that a scenario runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Create {
-    /// The keychain slot alone.
+    /// The create enrolls the keychain slot alone.
     Keychain,
-    /// The keychain slot, then a fallback password whose two entries differ, so create rolls
-    /// the new wallet back.
+    /// The create enrolls the keychain slot and then a fallback password.
+    Fallback,
+    /// The fallback password's two entries differ, so create rolls the new wallet back.
     Rollback,
+    /// The create enrolls a password slot alone.
+    Password,
+    /// The password's two entries differ, so `Store::create` fails.
+    PasswordMismatch,
+    /// Every floor read fails, so `Store::create` fails before its commit.
+    FloorUnreadable,
+}
+
+impl Create {
+    fn succeeds(self) -> bool {
+        matches!(self, Self::Keychain | Self::Fallback | Self::Password)
+    }
+
+    fn has_keychain_slot(self) -> bool {
+        matches!(self, Self::Keychain | Self::Fallback)
+    }
+
+    /// Returns the password that a committed wallet of this scenario opens with.
+    fn password(self) -> Option<Password> {
+        matches!(self, Self::Fallback | Self::Password).then(|| pw(FIRST_PASSWORD))
+    }
+}
+
+/// Describes one create scenario by its create, its directory's prior state and its leftovers.
+#[derive(Clone, Copy, Debug)]
+struct Scenario {
+    kind: Create,
+    existed: bool,
+    leftovers: bool,
+}
+
+impl Scenario {
+    fn case(self) -> Case {
+        let case = Case::new("crash-create", self.existed);
+        if self.leftovers {
+            private_file(&case.dir.join("keyring.tmp"), b"half-written keyring");
+            let state = private_dir(&case.dir.join("state-00000000000000AB"));
+            private_file(&state.join("state"), &[0x5a; 3 * 8192]);
+            private_file(&state.join("state.tmp"), b"staged leftover");
+        }
+        case
+    }
 }
 
 fn create(case: &mut Case, kind: Create) -> Result<(), StorageError> {
-    let (typed, retyped) = (pw("fallback-password-1"), pw("fallback-password-2"));
+    let (one, two) = (pw(FIRST_PASSWORD), pw(SECOND_PASSWORD));
     let auth = match kind {
-        Create::Keychain => CreateAuth::Keychain,
+        Create::Keychain | Create::FloorUnreadable => CreateAuth::Keychain,
+        Create::Fallback => CreateAuth::KeychainWithPasswordFallback {
+            typed: &one,
+            retyped: &one,
+        },
         Create::Rollback => CreateAuth::KeychainWithPasswordFallback {
-            typed: &typed,
-            retyped: &retyped,
+            typed: &one,
+            retyped: &two,
+        },
+        Create::Password => CreateAuth::Password {
+            typed: &one,
+            retyped: &one,
+        },
+        Create::PasswordMismatch => CreateAuth::Password {
+            typed: &one,
+            retyped: &two,
         },
     };
-    create_wallet(&case.dir, auth, &mut case.kc, T0).map(drop)
+    case.kc.unreadable_floor = kind == Create::FloorUnreadable;
+    let created = create_wallet(&case.dir, auth, &mut case.kc, T0).map(drop);
+    case.kc.unreadable_floor = false;
+    created
 }
 
-/// Checks a create that failed once and then ran its own undo on a healthy disk: the directory
-/// is back as it was, and no keychain item of the new store stays.
-fn assert_undone(case: &Case, faulted: Option<&str>, trace: &str) {
-    let floors = case.accounts(KeychainDomain::VersionFloor);
-    assert!(floors.is_empty(), "{trace}: a floor item stays: {floors:?}");
-    if !case.existed {
-        let kept = faulted == Some("rmdir");
-        assert!(
-            kept || !exists(&case.dir),
-            "{trace}: create left its directory"
-        );
+/// Checks a create that reported success: the wallet is whole and holds the enrolled slots.
+fn assert_created(case: &Case, kind: Create, faulted: &str, trace: &str) {
+    assert!(
+        case.has_keyring() && !case.has_record(),
+        "{trace}: created no wallet"
+    );
+    let floors = case.own_accounts(KeychainDomain::VersionFloor);
+    assert_eq!(floors.len(), 1, "{trace}: floor items {floors:?}");
+    let items = case.own_accounts(KeychainDomain::UnlockSecret);
+    let staged = items.contains(&case.staging());
+    assert!(
+        !staged || faulted == "kc.delete.staging",
+        "{trace}: staging stays"
+    );
+    let live = items
+        .iter()
+        .filter(|acct| acct.starts_with("pwslot."))
+        .count();
+    let expected = usize::from(kind.has_keychain_slot());
+    assert_eq!(live, expected, "{trace}: items {items:?}");
+    if let Ok(WalletProbe::Locked { slot_count, .. }) = probe_wallet(&case.dir, &case.kc) {
+        let slots = 1 + usize::from(kind == Create::Fallback);
+        assert_eq!(slot_count, slots, "{trace}: slot count");
+    }
+}
+
+/// Checks a create's outcome before any recovery runs. `faulted` names the call that failed
+/// once, which excuses the one change that the call makes.
+fn check_outcome(
+    case: &Case,
+    s: Scenario,
+    result: &Result<(), StorageError>,
+    faulted: &str,
+    trace: &str,
+) {
+    if result.is_ok() {
+        if faulted != "crash" {
+            assert_created(case, s.kind, faulted, trace);
+        }
         return;
     }
-    if faulted != Some("fchmod") {
-        assert_eq!(
-            case.mode(),
-            PRIOR_MODE,
-            "{trace}: the directory keeps mode 0700"
+    if case.has_record() {
+        return;
+    }
+    if case.has_keyring() {
+        let items = case.own_accounts(KeychainDomain::UnlockSecret);
+        let unlockable = !s.kind.has_keychain_slot() || !items.is_empty();
+        return assert!(
+            unlockable,
+            "{trace}: a committed wallet lost every unlock item"
         );
     }
-    let dir = File::open(&case.dir).unwrap();
-    let excluded = has_time_machine_exclusion_fd(&dir).unwrap();
-    assert!(
-        !excluded || faulted == Some("removexattr"),
-        "{trace}: backups stay off"
+    let uncertain = matches!(
+        result,
+        Err(StorageError::KeyslotChange(
+            ChangeError::Uncertain(_) | ChangeError::Damaged(_) | ChangeError::Cleanup(_)
+        ))
     );
+    if !uncertain && faulted != "crash" {
+        assert_undone(case, faulted, trace);
+    }
 }
 
-fn run_create(kind: Create, existed: bool, target: Option<(usize, Mode)>) -> Vec<&'static str> {
-    let mut case = Case::new("crash-create", existed);
-    let (result, calls) = planned(target, || create(&mut case, kind));
+fn run_create(s: Scenario, target: Option<(usize, Mode)>) -> Vec<Call> {
+    let mut case = s.case();
+    let (result, calls) = planned(target, &mut case, |case| create(case, s.kind));
+    let name = format!("{s:?}");
+    // Store::create wipes its own files when it rolls back. Only the rollback's wipes, which
+    // follow the record, need the record.
+    let guarded = |op: &str, seen: bool| match op {
+        "kc.delete.floor" | "kc.delete.pwslot" => true,
+        "wipe" => seen,
+        _ => false,
+    };
     let Some(target) = target else {
+        assert_eq!(
+            result.is_ok(),
+            s.kind.succeeds(),
+            "{name}: baseline {result:?}"
+        );
+        assert_record_guards(&calls, guarded, &name);
+        check_outcome(&case, s, &result, "none", &name);
         return calls;
     };
-    let trace = describe(
-        &format!("{kind:?} create, existed {existed}"),
-        target,
-        &calls,
-    );
-    let failed_once = target.1 == Mode::FailOnce && result.is_err();
-    if failed_once && matches!(probe_wallet(&case.dir, &case.kc.0), Ok(WalletProbe::Empty)) {
-        assert_undone(&case, faulted_op(target, &calls), &trace);
-    }
-    recover(&mut case, &trace);
-    assert_no_wallet(&case, &trace);
+    let trace = describe(&name, target, &calls);
+    assert_record_guards(&calls, guarded, &trace);
+    let faulted = match target.1 {
+        Mode::FailOnce => faulted_op(target, &calls),
+        Mode::Crash => "crash",
+    };
+    check_outcome(&case, s, &result, faulted, &trace);
+    recover(&mut case, s.kind.password().as_ref(), &trace);
+    assert_clean(&case, &trace);
     calls
 }
 
-fn every_call_of_create(kind: Create, existed: bool) {
-    let baseline = run_create(kind, existed, None);
+fn every_call_of(kind: Create, existed: bool, leftovers: bool) {
+    let s = Scenario {
+        kind,
+        existed,
+        leftovers,
+    };
+    let baseline = run_create(s, None);
     every_target(baseline.len(), |target| {
-        run_create(kind, existed, Some(target));
+        run_create(s, Some(target));
     });
 }
 
 #[test]
 fn every_call_of_a_keychain_create_in_a_new_directory() {
-    every_call_of_create(Create::Keychain, false);
+    every_call_of(Create::Keychain, false, false);
 }
 
 #[test]
-fn every_call_of_a_keychain_create_in_an_existing_directory() {
-    every_call_of_create(Create::Keychain, true);
+fn every_call_of_a_keychain_create_in_a_found_directory() {
+    every_call_of(Create::Keychain, true, false);
+}
+
+#[test]
+fn every_call_of_a_keychain_create_over_leftovers() {
+    every_call_of(Create::Keychain, true, true);
+}
+
+#[test]
+fn every_call_of_a_fallback_create() {
+    every_call_of(Create::Fallback, false, false);
 }
 
 #[test]
 fn every_call_of_a_create_rollback_in_a_new_directory() {
-    every_call_of_create(Create::Rollback, false);
+    every_call_of(Create::Rollback, false, false);
 }
 
 #[test]
-fn every_call_of_a_create_rollback_in_an_existing_directory() {
-    every_call_of_create(Create::Rollback, true);
-}
-
-/// Where an erase run starts: a fresh erase, or a resumed erase that a crash at the numbered
-/// call of a fresh erase left behind.
-#[derive(Clone, Copy, Debug)]
-enum Erase {
-    Fresh,
-    ResumedAt(usize),
-}
-
-/// Checks an erase's report: success leaves no record, and a failure leaves its record or a
-/// whole wallet.
-fn assert_reported(case: &Case, done: bool, trace: &str) {
-    let (record, keyring) = (case.has_record(), case.has_keyring());
-    assert!(!done || !record, "{trace}: reported done with its record");
-    assert!(
-        done || record || keyring,
-        "{trace}: failed without its record"
-    );
-}
-
-fn run_erase(start: Erase, target: Option<(usize, Mode)>) -> Vec<&'static str> {
-    let mut case = Case::new("crash-erase", false);
-    create(&mut case, Create::Keychain).unwrap();
-    if let Erase::ResumedAt(at) = start {
-        let (crashed, _) = planned(Some((at, Mode::Crash)), || {
-            erase_wallet(&case.dir, &mut case.kc)
-        });
-        assert!(
-            crashed.is_err() && case.has_record(),
-            "resume point {at} has no record"
-        );
-    }
-    let (result, calls) = planned(target, || erase_wallet(&case.dir, &mut case.kc));
-    let Some(target) = target else {
-        result.expect("erase without faults");
-        return calls;
-    };
-    let trace = describe(&format!("{start:?} erase"), target, &calls);
-    if target.1 == Mode::FailOnce {
-        assert_reported(&case, result.is_ok(), &trace);
-    }
-    recover(&mut case, &trace);
-    assert_no_wallet(&case, &trace);
-    calls
-}
-
-fn every_call_of_erase(start: Erase) {
-    let baseline = run_erase(start, None);
-    every_target(baseline.len(), |target| {
-        run_erase(start, Some(target));
-    });
+fn every_call_of_a_create_rollback_in_a_found_directory() {
+    every_call_of(Create::Rollback, true, false);
 }
 
 #[test]
-fn every_call_of_an_erase() {
-    let calls = run_erase(Erase::Fresh, None);
-    let recorded = calls.iter().position(|op| *op == "rename");
-    let keychain = calls.iter().position(|op| op.starts_with("kc."));
-    assert!(
-        recorded < keychain,
-        "erase opens before its record: {calls:?}"
-    );
-    every_call_of_erase(Erase::Fresh);
+fn every_call_of_a_password_create() {
+    every_call_of(Create::Password, false, false);
 }
 
 #[test]
-fn every_call_of_a_resumed_erase() {
-    let fresh = run_erase(Erase::Fresh, None);
-    let recorded = fresh
-        .iter()
-        .position(|op| *op == "rename")
-        .expect("record rename")
-        + 2;
-    let deleted = fresh
-        .iter()
-        .rposition(|op| *op == "kc.delete")
-        .expect("item delete")
-        + 1;
-    for at in [recorded, deleted] {
-        every_call_of_erase(Erase::ResumedAt(at));
-    }
+fn every_call_of_a_failed_password_create_in_a_new_directory() {
+    every_call_of(Create::PasswordMismatch, false, false);
+}
+
+#[test]
+fn every_call_of_a_failed_password_create_in_a_found_directory() {
+    every_call_of(Create::PasswordMismatch, true, false);
+}
+
+#[test]
+fn every_call_of_a_failed_keychain_create_in_a_found_directory() {
+    every_call_of(Create::FloorUnreadable, true, false);
 }

@@ -25,6 +25,7 @@ pub(crate) fn point(op: &'static str) -> io::Result<()> {
 pub(crate) mod plan {
     use std::cell::RefCell;
     use std::io;
+    use std::path::PathBuf;
 
     /// How a plan treats the numbered call that it targets.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,10 +36,18 @@ pub(crate) mod plan {
         Crash,
     }
 
+    /// One numbered call, and whether the watched directory held an erase record before the call.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) struct Call {
+        pub(crate) op: &'static str,
+        pub(crate) recorded: bool,
+    }
+
     #[derive(Default)]
     struct Plan {
-        calls: Vec<&'static str>,
+        calls: Vec<Call>,
         target: Option<(usize, Mode)>,
+        watch: Option<PathBuf>,
     }
 
     thread_local! {
@@ -50,7 +59,9 @@ pub(crate) mod plan {
         PLAN.with(|plan| {
             let mut plan = plan.borrow_mut();
             let index = plan.calls.len();
-            plan.calls.push(op);
+            let recorded = (plan.watch.as_ref())
+                .is_some_and(|dir| dir.join(crate::layout::ERASE_FILE).exists());
+            plan.calls.push(Call { op, recorded });
             match plan.target {
                 Some((at, Mode::FailOnce)) if index == at => Err(injected()),
                 Some((at, Mode::Crash)) if index >= at => Err(injected()),
@@ -61,16 +72,27 @@ pub(crate) mod plan {
 
     /// Starts numbering from zero and arms `target`, or numbers without faults for `None`.
     pub(crate) fn arm(target: Option<(usize, Mode)>) {
+        arm_watching(target, None);
+    }
+
+    /// Arms `target` and notes before each call whether `watch` holds an erase record.
+    pub(crate) fn arm_watching(target: Option<(usize, Mode)>, watch: Option<PathBuf>) {
         PLAN.with(|plan| {
             *plan.borrow_mut() = Plan {
                 calls: Vec::new(),
                 target,
+                watch,
             }
         });
     }
 
-    /// Disarms the plan and returns the calls that it numbered.
+    /// Disarms the plan and returns the names of the calls that it numbered.
     pub(crate) fn disarm() -> Vec<&'static str> {
+        disarm_calls().into_iter().map(|call| call.op).collect()
+    }
+
+    /// Disarms the plan and returns the calls that it numbered.
+    pub(crate) fn disarm_calls() -> Vec<Call> {
         PLAN.with(|plan| std::mem::take(&mut *plan.borrow_mut()).calls)
     }
 

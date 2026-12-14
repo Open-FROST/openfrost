@@ -103,12 +103,13 @@ pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Overwrites an open file descriptor with up to `MAX_WIPE_BYTES` zero bytes and calls `sync_all`.
+/// Each chunk write is one numbered call.
 fn zero_wipe_fd(mut file: File, len: u64) -> io::Result<()> {
-    fault::point("wipe")?;
     let zeros = [0u8; WIPE_CHUNK_LEN];
     let mut remaining = len.min(MAX_WIPE_BYTES);
     while remaining > 0 {
         let chunk = usize::try_from(remaining.min(WIPE_CHUNK_LEN as u64)).unwrap_or(WIPE_CHUNK_LEN);
+        fault::point("wipe")?;
         file.write_all(&zeros[..chunk])?;
         remaining -= chunk as u64;
     }

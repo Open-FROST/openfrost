@@ -1,61 +1,109 @@
-//! The crash harness's keychain, scenario directories, recovery path and invariant checks.
+//! The crash harness's keychain, scenario directories and runner.
 
 #![forbid(unsafe_code)]
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use ofw_keyslot::MissingFloor;
 use ofw_secret::Secret;
 
-use crate::fault::plan::{self, Mode};
-use crate::fs_open::ensure_dir_empty;
+use crate::fault::plan::{self, Call, Mode};
+use crate::fs_unix::has_time_machine_exclusion_fd;
 use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain};
 use crate::layout::{ERASE_FILE, KEYRING_FILE};
 use crate::tests_lifecycle::TestDir;
-use crate::unlock::{staging_account_for_dir, WalletProbe};
-use crate::wallet_dir::{open_with_keychain, probe_wallet};
-use crate::wallet_erase::erase_wallet;
+use crate::unlock::staging_account_for_dir;
 use crate::KeychainError;
 
-/// The mode that a scenario gives a directory that exists before create runs.
+/// Sets the mode of a scenario directory that exists before create runs.
 pub(crate) const PRIOR_MODE: u32 = 0o755;
 
-/// The most threads that one scenario's runs share out over.
+/// Caps the threads that share out one scenario's runs.
 const MAX_THREADS: usize = 8;
 
-/// A [`MemoryKeychain`] whose every call first passes the thread's fault plan.
-pub(crate) struct PlannedKeychain(pub(crate) MemoryKeychain);
+/// Lists the accounts of other wallets that every run must leave alone.
+const UNRELATED: [(KeychainDomain, &str); 3] = [
+    (KeychainDomain::UnlockSecret, "pwslot.unrelated-store.1"),
+    (KeychainDomain::UnlockSecret, "staging.unrelated-dir"),
+    (KeychainDomain::VersionFloor, "floor.unrelated-store"),
+];
 
-fn keychain_point(op: &'static str) -> Result<(), KeychainError> {
-    crate::fault::point(op).map_err(|_| KeychainError::AuthFailed)
+/// Names each keychain call by its kind and by the kind of item that it touches.
+const GETS: [&str; 4] = [
+    "kc.get.floor",
+    "kc.get.pwslot",
+    "kc.get.staging",
+    "kc.get.other",
+];
+const SETS: [&str; 4] = [
+    "kc.set.floor",
+    "kc.set.pwslot",
+    "kc.set.staging",
+    "kc.set.other",
+];
+const DELETES: [&str; 4] = [
+    "kc.delete.floor",
+    "kc.delete.pwslot",
+    "kc.delete.staging",
+    "kc.delete.other",
+];
+const LISTS: [&str; 4] = [
+    "kc.list.floor",
+    "kc.list.unlock",
+    "kc.list.unlock",
+    "kc.list.unlock",
+];
+
+/// Looks up the name of one keychain call.
+fn call_name(call: usize, domain: KeychainDomain, account: &str) -> &'static str {
+    let kind = match domain {
+        KeychainDomain::VersionFloor => 0,
+        _ if account.starts_with("pwslot.") => 1,
+        _ if account.starts_with("staging.") => 2,
+        _ => 3,
+    };
+    [GETS, SETS, DELETES, LISTS][call][kind]
+}
+
+/// Wraps a [`MemoryKeychain`] so that every call first passes the thread's fault plan.
+pub(crate) struct PlannedKeychain {
+    pub(crate) inner: MemoryKeychain,
+    /// Fails every floor read, so that `Store::create` fails before its commit.
+    pub(crate) unreadable_floor: bool,
+}
+
+fn keychain_point(call: usize, domain: KeychainDomain, account: &str) -> Result<(), KeychainError> {
+    crate::fault::point(call_name(call, domain, account)).map_err(|_| KeychainError::AuthFailed)
 }
 
 impl KeychainBackend for PlannedKeychain {
     fn get(&self, domain: KeychainDomain, account: &str) -> Result<Option<Secret>, KeychainError> {
-        keychain_point("kc.get")?;
-        self.0.get(domain, account)
+        keychain_point(0, domain, account)?;
+        if self.unreadable_floor && domain == KeychainDomain::VersionFloor {
+            return Err(KeychainError::AuthFailed);
+        }
+        self.inner.get(domain, account)
     }
 
     fn set(&mut self, domain: KeychainDomain, acct: &str, val: &[u8]) -> Result<(), KeychainError> {
-        keychain_point("kc.set")?;
-        self.0.set(domain, acct, val)
+        keychain_point(1, domain, acct)?;
+        self.inner.set(domain, acct, val)
     }
 
     fn delete(&mut self, domain: KeychainDomain, account: &str) -> Result<(), KeychainError> {
-        keychain_point("kc.delete")?;
-        self.0.delete(domain, account)
+        keychain_point(2, domain, account)?;
+        self.inner.delete(domain, account)
     }
 
     fn list_accounts(&self, domain: KeychainDomain) -> Result<Vec<String>, KeychainError> {
-        keychain_point("kc.list")?;
-        self.0.list_accounts(domain)
+        keychain_point(3, domain, "")?;
+        self.inner.list_accounts(domain)
     }
 }
 
-/// One run's wallet directory, its keychain and whether the directory existed before create.
+/// Holds one run's wallet directory, its keychain and whether the directory must outlive the run.
 pub(crate) struct Case {
     _tmp: TestDir,
     pub(crate) dir: PathBuf,
@@ -64,7 +112,8 @@ pub(crate) struct Case {
 }
 
 impl Case {
-    /// Makes a case whose wallet directory is absent, or empty with [`PRIOR_MODE`].
+    /// Makes a case whose wallet directory is absent, or empty with [`PRIOR_MODE`]. The keychain
+    /// holds other wallets' items.
     pub(crate) fn new(label: &str, existed: bool) -> Self {
         let tmp = TestDir::new(label);
         let dir = tmp.wallet();
@@ -72,7 +121,14 @@ impl Case {
             fs::create_dir(&dir).unwrap();
             fs::set_permissions(&dir, fs::Permissions::from_mode(PRIOR_MODE)).unwrap();
         }
-        let kc = PlannedKeychain(MemoryKeychain::new());
+        let mut inner = MemoryKeychain::new();
+        for (domain, account) in UNRELATED {
+            inner.set(domain, account, &[0x77; 32]).unwrap();
+        }
+        let kc = PlannedKeychain {
+            inner,
+            unreadable_floor: false,
+        };
         Self {
             _tmp: tmp,
             dir,
@@ -83,10 +139,25 @@ impl Case {
 
     /// Returns the accounts in `domain` without numbering a call.
     pub(crate) fn accounts(&self, domain: KeychainDomain) -> Vec<String> {
-        self.kc.0.list_accounts(domain).unwrap()
+        self.kc.inner.list_accounts(domain).unwrap()
     }
 
-    /// Returns this directory's staging account, which a crash before the first commit keeps.
+    /// Returns the accounts in `domain` that belong to this case's wallet.
+    pub(crate) fn own_accounts(&self, domain: KeychainDomain) -> Vec<String> {
+        let mut own = self.accounts(domain);
+        own.retain(|acct| !UNRELATED.iter().any(|(_, other)| other == acct));
+        own
+    }
+
+    /// Checks that every other wallet's item is still in the keychain.
+    pub(crate) fn assert_unrelated_kept(&self, trace: &str) {
+        for (domain, account) in UNRELATED {
+            let kept = self.kc.inner.get(domain, account).unwrap().is_some();
+            assert!(kept, "{trace}: deleted another wallet's {account}");
+        }
+    }
+
+    /// Returns this directory's staging account.
     pub(crate) fn staging(&self) -> String {
         staging_account_for_dir(&self.dir).unwrap()
     }
@@ -99,20 +170,41 @@ impl Case {
         fs::symlink_metadata(self.dir.join(KEYRING_FILE)).is_ok()
     }
 
+    pub(crate) fn exists(&self) -> bool {
+        fs::symlink_metadata(&self.dir).is_ok()
+    }
+
+    /// Returns the names in the directory.
+    pub(crate) fn entries(&self) -> Vec<String> {
+        let names = fs::read_dir(&self.dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name());
+        names
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect()
+    }
+
     /// Returns the directory's permission bits.
     pub(crate) fn mode(&self) -> u32 {
         fs::metadata(&self.dir).unwrap().permissions().mode() & 0o777
     }
+
+    /// Reports whether the directory carries the Time Machine exclusion.
+    pub(crate) fn excluded(&self) -> bool {
+        has_time_machine_exclusion_fd(&fs::File::open(&self.dir).unwrap()).unwrap()
+    }
 }
 
-/// Runs `op` under a plan that fails or crashes at `target`, and returns the numbered calls.
+/// Runs `op` under a plan that fails or crashes at `target`, watching `case`'s erase record, and
+/// returns the numbered calls.
 pub(crate) fn planned<T>(
     target: Option<(usize, Mode)>,
-    op: impl FnOnce() -> T,
-) -> (T, Vec<&'static str>) {
-    plan::arm(target);
-    let out = op();
-    (out, plan::disarm())
+    case: &mut Case,
+    op: impl FnOnce(&mut Case) -> T,
+) -> (T, Vec<Call>) {
+    plan::arm_watching(target, Some(case.dir.clone()));
+    let out = op(case);
+    (out, plan::disarm_calls())
 }
 
 /// Runs every target for a trace of `len` calls, in both modes, and then fails once with every
@@ -152,64 +244,19 @@ fn broken_runs(targets: &[(usize, Mode)], run: &impl Fn((usize, Mode))) -> Vec<S
         .collect()
 }
 
-/// Brings `dir` to a state without a wallet through public calls only, as the app would. A
-/// directory that create found and never tightened, or gave its mode back, holds no wallet.
-pub(crate) fn recover(case: &mut Case, trace: &str) {
-    if case.existed && case.mode() == PRIOR_MODE {
-        return;
-    }
-    let (dir, kc) = (&case.dir, &mut case.kc);
-    match probe_wallet(dir, kc) {
-        Ok(WalletProbe::Empty) => {}
-        Ok(WalletProbe::ErasePending) => {
-            erase_wallet(dir, kc).unwrap_or_else(|e| panic!("{trace}: resumed erase: {e:?}"));
-        }
-        Ok(WalletProbe::Locked { .. }) => {
-            let opened = open_with_keychain(dir, kc, MissingFloor::Accept);
-            drop(opened.unwrap_or_else(|e| panic!("{trace}: committed wallet: {e:?}")));
-            erase_wallet(dir, kc).unwrap_or_else(|e| panic!("{trace}: erase: {e:?}"));
-        }
-        Err(err) => panic!("{trace}: probe: {err:?}"),
-    }
-}
-
-/// Checks the state after recovery: no wallet, no unlock secret, and room for a new create.
-pub(crate) fn assert_no_wallet(case: &Case, trace: &str) {
-    if case.existed {
-        assert!(
-            case.dir.is_dir(),
-            "{trace}: removed a directory that create found"
-        );
-    }
-    if case.dir.exists() {
-        assert!(
-            !case.has_record() && !case.has_keyring(),
-            "{trace}: wallet entries stay"
-        );
-        let canon = fs::canonicalize(&case.dir).unwrap();
-        ensure_dir_empty(&canon).unwrap_or_else(|e| panic!("{trace}: create refuses: {e:?}"));
-    }
-    let staging = case.staging();
-    let items = case.accounts(KeychainDomain::UnlockSecret);
-    assert!(
-        items.iter().all(|acct| *acct == staging),
-        "{trace}: unlock items outlive the wallet: {items:?}"
-    );
-}
-
-/// Describes one run for a failure message.
-pub(crate) fn describe(scenario: &str, target: (usize, Mode), calls: &[&str]) -> String {
+/// Describes one run for a failure message, and checks that the run reached its target.
+pub(crate) fn describe(scenario: &str, target: (usize, Mode), calls: &[Call]) -> String {
     let (at, mode) = target;
-    let op = calls.get(at).copied().unwrap_or("none");
-    format!("{scenario}: {mode:?} at call {at} ({op})")
+    let op = calls.get(at).map_or("none", |call| call.op);
+    let trace = format!("{scenario}: {mode:?} at call {at} ({op})");
+    assert!(
+        at < calls.len(),
+        "{trace}: the run never reached its target"
+    );
+    trace
 }
 
-/// Returns the operation name of the targeted call, when the run reached that call.
-pub(crate) fn faulted_op(target: (usize, Mode), calls: &[&'static str]) -> Option<&'static str> {
-    calls.get(target.0).copied()
-}
-
-/// Returns whether `path` exists, for a directory that a scenario expects gone.
-pub(crate) fn exists(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok()
+/// Returns the name of the targeted call.
+pub(crate) fn faulted_op(target: (usize, Mode), calls: &[Call]) -> &'static str {
+    calls[target.0].op
 }
