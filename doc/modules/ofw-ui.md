@@ -730,10 +730,12 @@ chrome widgets.
   replaces an open popup through `menu_mut` takes focus and routes commands to the same opener.
   Reopening in the turn that closed the popup drops the queued focus return. A reopening for the
   opener the popup is open for, or just closed for, keeps the stop it holds, learned or named,
-  unless `open_at_with_focus` names another. One check tells whether two openings name one opener:
-  their ids are equal or resolve to one live id, so a keyed widget's held and live ids count as one.
-  A reopening holds the old stop until the check can resolve ids, which every layout does first,
-  whatever path runs it. That step then records the focus stop that a newly opened popup returns to.
+  unless `open_at_with_focus` names another. A named stop stays named, `None` included, so the
+  reopening learns no other stop from the focus, also in the update that named it. One check tells
+  whether two openings name one opener: their ids are equal or resolve to one live id, so a keyed
+  widget's held and live ids count as one. A reopening holds the old stop until the check can
+  resolve ids, which every layout does first, whatever path runs it. That step then records the
+  focus stop that a newly opened popup returns to.
 
 ## Tests
 

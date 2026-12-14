@@ -12,9 +12,9 @@ pub(super) struct LayerState {
     pub(super) opener: Option<NodeId>,
     /// This field remembers the opener of the last close until the next opening.
     closed_opener: Option<NodeId>,
-    /// This field holds the opener and the return stop of an opening that a new one replaced,
-    /// until `settle_held` can tell whether both name one widget.
-    held: Option<(NodeId, NodeId)>,
+    /// This field holds the return stop of an opening that a new one replaced, until
+    /// `settle_held` can tell whether both name one widget.
+    held: Option<Held>,
     pub(super) anchor: Point,
     pub(super) focused_menu: Option<NodeId>,
     pub(super) restore_focus: Option<NodeId>,
@@ -25,11 +25,20 @@ pub(super) struct LayerState {
     pub(super) size: Size,
 }
 
+/// `Held` is the opener and the return stop of an opening that a new one replaced, and whether a
+/// caller named that stop. A named stop may be `None`, focus nowhere.
+#[derive(Clone, Copy)]
+struct Held {
+    opener: NodeId,
+    stop: Option<NodeId>,
+    named: bool,
+}
+
 impl LayerState {
     /// `mark_open` records a new opening. A restoration that an earlier close queued in the same
     /// turn is superseded, because the popup takes focus again. When the popup reopens for the
     /// opener it is open for, or just closed for, it keeps the stop it holds, learned or named,
-    /// unless the caller names one.
+    /// unless the caller names one. A named stop stays named, so the opening learns no other.
     pub(super) fn mark_open(
         &mut self,
         opener: Option<NodeId>,
@@ -49,26 +58,35 @@ impl LayerState {
         self.pending_focus = None;
     }
 
-    /// `replaced_stop` gives the opener and the stop of the opening a new one replaces: the
-    /// popup's own while it is open, or those of a close that queued its stop in this turn.
-    fn replaced_stop(&mut self) -> Option<(NodeId, NodeId)> {
+    /// `replaced_stop` gives the stop of the opening a new one replaces: the popup's own while it
+    /// is open, or the one a close queued in this turn.
+    fn replaced_stop(&mut self) -> Option<Held> {
         let closed_for = self.closed_opener.take();
-        if self.open {
-            self.opener.zip(self.restore_focus)
+        let (opener, stop) = if self.open {
+            (self.opener, Some(self.restore_focus))
         } else {
-            closed_for.zip(self.pending_focus.flatten())
-        }
+            (closed_for, self.pending_focus)
+        };
+        let named = self.explicit_restore;
+        opener.zip(stop).map(|(opener, stop)| Held {
+            opener,
+            stop,
+            named,
+        })
     }
 
     /// `settle_held` keeps the held stop when its opener and the popup's opener name one widget,
     /// as `same_widget` tells with `ids`. Once `ids` can tell, the held stop goes either way.
     fn settle_held(&mut self, ids: Option<&NodeIdMap>) {
-        let Some((was, stop)) = self.held else {
+        let Some(held) = self.held else {
             return;
         };
-        let same = self.open && self.opener.is_some_and(|op| same_widget(op, was, ids));
+        let same = self.open
+            && self
+                .opener
+                .is_some_and(|op| same_widget(op, held.opener, ids));
         if same {
-            self.restore_focus = Some(stop);
+            (self.restore_focus, self.explicit_restore) = (held.stop, held.named);
         }
         if same || ids.is_some() {
             self.held = None;
