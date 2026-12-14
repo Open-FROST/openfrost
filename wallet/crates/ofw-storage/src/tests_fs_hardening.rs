@@ -210,7 +210,8 @@ fn wallet_states_rejects_symlink_state_dir_and_adopt_cleans_leftover_tmp() {
 }
 
 /// Places a hard link to a file that nobody may read, and a socket, where erase wipes files.
-/// Returns the linked file outside the wallet.
+/// Returns the linked file outside the wallet. The socket sits at the live state's `state.tmp`,
+/// which only the wipe removes. A fresh record's write unlinks `erase.tmp` before any wipe.
 fn plant_unwipeable_entries(tmp: &WorkDir, wdir: &Path) -> PathBuf {
     let outside = tmp.path().join("outside");
     fs::write(&outside, b"another file's bytes").unwrap();
@@ -218,7 +219,8 @@ fn plant_unwipeable_entries(tmp: &WorkDir, wdir: &Path) -> PathBuf {
     fs::set_permissions(&outside, fs::Permissions::from_mode(0o000)).unwrap();
     let socket = tmp.path().join("s");
     drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
-    fs::rename(&socket, wdir.join("erase.tmp")).unwrap();
+    let staged = wdir.join("state-0000000000000001").join("state.tmp");
+    fs::rename(&socket, staged).unwrap();
     outside
 }
 
