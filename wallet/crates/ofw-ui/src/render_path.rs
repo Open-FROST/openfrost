@@ -4,6 +4,7 @@ use ofw_raster::{fill_path, Color, Path};
 
 use super::PaintCx;
 use crate::geometry::Rect;
+use crate::widgets::whole::encloses;
 
 impl PaintCx<'_> {
     /// `fill_path` fills `path` in local logical coordinates, scaling points in `f64` before
@@ -55,6 +56,21 @@ impl PaintCx<'_> {
 
     pub(super) fn active_clip(&self) -> Option<Rect> {
         self.clip_rects.last().copied()
+    }
+
+    /// `shows_whole` reports whether the active clip and the canvas show all of `rect`, given in
+    /// local points. A painter checks it before drawing a value that a cut would change.
+    pub(crate) fn shows_whole(&self, rect: Rect) -> bool {
+        if !(self.scale.is_finite() && self.scale > 0.0) {
+            return false;
+        }
+        let (w, h) = (self.canvas.width() as f32, self.canvas.height() as f32);
+        let canvas = Rect::new(0.0, 0.0, w / self.scale, h / self.scale);
+        let view = match self.active_clip() {
+            Some(clip) => clip.intersect(canvas),
+            None => Some(canvas),
+        };
+        view.is_some_and(|v| encloses(v, rect.translate(self.origin)))
     }
 }
 

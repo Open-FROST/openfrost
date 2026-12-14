@@ -15,6 +15,7 @@ pub mod status_bar;
 pub mod table;
 pub mod text_field;
 pub mod tx_diagram;
+pub(crate) mod whole;
 
 pub use button::Button;
 pub use dialog::{ColumnWidthDialog, Dialog, DialogKind};

@@ -9,6 +9,7 @@ use crate::render::PaintCx;
 use crate::theme::{TextStyle, CORNER_RADIUS};
 use crate::widget::LayoutCx;
 use crate::widgets::icons::paint_warning_triangle;
+use crate::widgets::whole::{amount_lines, draw_amount_lines};
 
 const PAD_X: f32 = 16.0;
 const PAD_Y: f32 = 10.0;
@@ -27,9 +28,13 @@ impl Header {
         sz
     }
 
+    /// `measure_balance` wraps the balance only at spaces, so its digits stay on one line, and
+    /// shows a note in place of digits that no line can hold.
     pub(super) fn measure_balance(&mut self, cx: &LayoutCx, inner_w: f32) -> Size {
-        let text = self.balance_text();
-        let (lines, sz) = wrap_measured(cx, &text, TextStyle::Mono, inner_w);
+        let (style, text) = (TextStyle::Mono, self.balance_text());
+        let (pt, font) = (cx.theme().font_size(style), cx.fonts().for_style(style));
+        let lines = amount_lines(font, &text, pt, inner_w);
+        let sz = lines_size(cx, &lines, style, inner_w);
         self.balance_lines = lines;
         sz
     }
@@ -150,13 +155,8 @@ impl Header {
             theme.muted_text,
         );
         self.paint_badge(cx);
-        paint_lines(
-            cx,
-            self.balance_rect,
-            &self.balance_lines,
-            TextStyle::Mono,
-            theme.ink,
-        );
+        let at = self.balance_rect.origin();
+        let _ = draw_amount_lines(cx, at, &self.balance_lines, TextStyle::Mono, theme.ink);
         if self.action_visible() {
             if let Some(action) = &self.action {
                 cx.paint_child(self.action_rect, action.as_ref());
@@ -193,7 +193,6 @@ impl Header {
 fn wrap_measured(cx: &LayoutCx, text: &str, style: TextStyle, max_w: f32) -> (Vec<String>, Size) {
     let pt = cx.theme().font_size(style);
     let font = cx.fonts().for_style(style);
-    let lh = non_neg(cx.line_height(style));
     let limit = max_w.max(1.0);
     let mut lines = Vec::new();
     for line in wrap(font, text, pt, limit) {
@@ -203,12 +202,18 @@ fn wrap_measured(cx: &LayoutCx, text: &str, style: TextStyle, max_w: f32) -> (Ve
             split_chars(font, &line, pt, limit, &mut lines);
         }
     }
+    let sz = lines_size(cx, &lines, style, max_w);
+    (lines, sz)
+}
+
+fn lines_size(cx: &LayoutCx, lines: &[String], style: TextStyle, max_w: f32) -> Size {
+    let (pt, font) = (cx.theme().font_size(style), cx.fonts().for_style(style));
     let widest = lines
         .iter()
         .map(|l| non_neg(layout_line(font, l, pt).width))
         .fold(0.0_f32, f32::max);
-    let h = lines.len().max(1) as f32 * lh;
-    (lines, Size::new(widest.min(limit), h))
+    let h = lines.len().max(1) as f32 * non_neg(cx.line_height(style));
+    Size::new(widest.min(max_w.max(1.0)), h)
 }
 
 fn split_chars(font: &ofw_font::Font, line: &str, pt: f32, limit: f32, out: &mut Vec<String>) {

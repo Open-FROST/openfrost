@@ -4,7 +4,7 @@
 use super::model::{
     compute_fee, fee_display_parts, input_box_lines, output_box_lines, BoxLines, TxModel,
 };
-use super::paint_text::{measure_wrapped_height, wrap_warnings, BOX_PAD_X, BOX_PAD_Y};
+use super::paint_text::{measure_amount_height, wrap_warnings, BOX_PAD_X, BOX_PAD_Y};
 use crate::geometry::non_neg;
 use crate::theme::TextStyle;
 use crate::widget::LayoutCx;
@@ -100,9 +100,9 @@ pub(super) fn measure_tx_card(model: &TxModel, cx: &LayoutCx, box_w: f32) -> (f3
     let small = non_neg(cx.line_height(TextStyle::Small));
     let fee = compute_fee(&model.inputs, &model.outputs);
     let (fee_line, rate_line) = fee_display_parts(fee, model.weight_wu);
-    let mut h = strong + measure_wrapped_height(cx, &fee_line, TextStyle::Mono, inner_w);
+    let mut h = strong + measure_amount_height(cx, &fee_line, inner_w);
     if let Some(rate) = rate_line {
-        h += measure_wrapped_height(cx, &rate, TextStyle::Mono, inner_w);
+        h += measure_amount_height(cx, &rate, inner_w);
     }
     h += small;
     let warn_lines = wrap_warnings(cx, &model.warnings, inner_w);
@@ -119,7 +119,7 @@ fn measure_box_h(cx: &LayoutCx, lines: &BoxLines, inner_w: f32) -> f32 {
     } else {
         0.0
     };
-    let amt_h = measure_wrapped_height(cx, &lines.amount, TextStyle::Mono, inner_w);
+    let amt_h = measure_amount_height(cx, &lines.amount, inner_w);
     (small + 1.0 + tag_h + amt_h + BOX_PAD_Y * 2.0 + 1.0).ceil()
 }
 

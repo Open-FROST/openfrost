@@ -9,6 +9,7 @@ use crate::geometry::{non_neg, Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, CORNER_RADIUS};
 use crate::widget::LayoutCx;
+use crate::widgets::whole::{amount_lines, draw_amount_lines};
 
 pub(super) const BOX_PAD_X: f32 = 8.0;
 pub(super) const BOX_PAD_Y: f32 = 5.0;
@@ -38,51 +39,14 @@ fn paint_box_lines(cx: &mut PaintCx, rect: Rect, lines: &BoxLines, theme: crate:
     if let Some(tag) = &lines.tag {
         y += draw_line(cx, Point::new(x, y), w, tag, TextStyle::Small, theme.ink) + 1.0;
     }
-    let _ = draw_wrapped_lines(
-        cx,
-        Point::new(x, y),
-        w,
-        &lines.amount,
-        TextStyle::Mono,
-        theme.ink,
-    );
+    let _ = draw_amount(cx, Point::new(x, y), w, &lines.amount, theme.ink);
 }
 
-pub(super) fn wrap_exact_lines(font: &Font<'_>, text: &str, pt: f32, max_w: f32) -> Vec<String> {
-    let limit = max_w.max(1.0);
-    let mut out = Vec::new();
-    for line in wrap(font, text, pt, limit) {
-        if layout_line(font, &line, pt).width <= limit {
-            out.push(line);
-        } else {
-            split_long_token(font, &line, pt, limit, &mut out);
-        }
-    }
-    if out.is_empty() {
-        out.push(String::new());
-    }
-    out
-}
-
-fn split_long_token(font: &Font<'_>, text: &str, pt: f32, limit: f32, out: &mut Vec<String>) {
-    let mut cur = String::new();
-    for ch in text.chars() {
-        let mut cand = cur.clone();
-        cand.push(ch);
-        if !cur.is_empty() && layout_line(font, &cand, pt).width > limit {
-            out.push(std::mem::take(&mut cur));
-        }
-        cur.push(ch);
-    }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
-}
-
-pub(super) fn measure_wrapped_height(cx: &LayoutCx, text: &str, style: TextStyle, w: f32) -> f32 {
-    let pt = cx.theme().font_size(style);
-    let lines = wrap_exact_lines(cx.fonts().for_style(style), text, pt, w);
-    lines.len() as f32 * non_neg(cx.line_height(style))
+/// `measure_amount_height` measures amount text wrapped by the whole-amount rule.
+pub(super) fn measure_amount_height(cx: &LayoutCx, text: &str, w: f32) -> f32 {
+    let pt = cx.theme().font_size(TextStyle::Mono);
+    let lines = amount_lines(cx.fonts().for_style(TextStyle::Mono), text, pt, w);
+    lines.len() as f32 * non_neg(cx.line_height(TextStyle::Mono))
 }
 
 pub(super) fn wrap_warnings(cx: &LayoutCx, warnings: &[String], w: f32) -> Vec<String> {
@@ -101,24 +65,18 @@ pub(super) fn wrap_warnings(cx: &LayoutCx, warnings: &[String], w: f32) -> Vec<S
     lines
 }
 
-pub(super) fn draw_wrapped_lines(
+/// `draw_amount` draws amount text wrapped by the whole-amount rule, and only when the clip shows
+/// all of it.
+pub(super) fn draw_amount(
     cx: &mut PaintCx,
     at: Point,
     max_w: f32,
     text: &str,
-    style: TextStyle,
     color: Color,
 ) -> f32 {
-    let pt = cx.theme().font_size(style);
-    let font = cx.fonts().for_style(style);
-    let lh = font.line_metrics(pt).height();
-    let lines = wrap_exact_lines(font, text, pt, max_w);
-    for (i, line) in lines.iter().enumerate() {
-        if !line.is_empty() {
-            cx.draw_text(line, Point::new(at.x, at.y + i as f32 * lh), style, color);
-        }
-    }
-    lines.len() as f32 * lh
+    let pt = cx.theme().font_size(TextStyle::Mono);
+    let lines = amount_lines(cx.fonts().for_style(TextStyle::Mono), text, pt, max_w);
+    draw_amount_lines(cx, at, &lines, TextStyle::Mono, color)
 }
 
 pub(super) fn draw_line(

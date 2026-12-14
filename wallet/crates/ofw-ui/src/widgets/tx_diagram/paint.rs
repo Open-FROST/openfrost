@@ -7,7 +7,7 @@ use super::model::{
     compute_fee, fee_display_parts, input_box_lines, output_box_lines, tx_meta_line, BoxLines,
     TxFee, TxModel,
 };
-use super::paint_text::{draw_line, draw_wrapped_lines, paint_box, BOX_PAD_X, BOX_PAD_Y};
+use super::paint_text::{draw_amount, draw_line, paint_box, BOX_PAD_X, BOX_PAD_Y};
 use crate::access::NodeId;
 use crate::geometry::{Point, Rect};
 use crate::render::PaintCx;
@@ -206,10 +206,10 @@ fn paint_tx_body(
     let (theme, x) = (*cx.theme(), rect.x + BOX_PAD_X);
     let w = (rect.w - BOX_PAD_X * 2.0).max(0.0);
     let (fee_line, rate_line) = fee_display_parts(fee, model.weight_wu);
-    let (mono, small) = (TextStyle::Mono, TextStyle::Small);
-    y += draw_wrapped_lines(cx, Point::new(x, y), w, &fee_line, mono, theme.ink);
+    let small = TextStyle::Small;
+    y += draw_amount(cx, Point::new(x, y), w, &fee_line, theme.ink);
     if let Some(rate) = rate_line {
-        y += draw_wrapped_lines(cx, Point::new(x, y), w, &rate, mono, theme.ink);
+        y += draw_amount(cx, Point::new(x, y), w, &rate, theme.ink);
     }
     let meta = tx_meta_line(model);
     y += draw_line(cx, Point::new(x, y), w, &meta, small, theme.muted_text);

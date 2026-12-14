@@ -606,10 +606,17 @@ chrome widgets.
   keys move across enabled items and scroll the active item into view. `Enter`, `Space` or clicks
   invoke `on_select(&SideRail, usize, &mut EventCx)` for enabled items only. Disabled items never
   become current. The rail keeps `FocusRingStyle::OnRail` rings inside its navy bounds.
+- **Whole amounts.** `widgets/whole.rs` holds the rule that the chrome draws an amount whole or
+  not at all, because a split or cut amount reads as another value. `amount_lines` wraps amount
+  text only at spaces. When one word is wider than a line, the note `Widen to show amount`
+  replaces the amount. `draw_amount_lines` draws the lines only when `PaintCx::shows_whole` finds
+  that the active clip and the canvas show all of them. The accessible value always keeps the
+  exact amount.
 - **Header.** `widgets/header.rs` implements a `Role::Header` bar with a sanitized `Role::Heading`
   wallet name and threshold text. It also shows an optional test-network badge, an exact balance
   and an optional action child. Narrow or scaled layouts wrap threshold, badge and balance text
-  inside the header width. Accessibility children inherit the painted header clip, and a clipped
+  inside the header width. The balance follows the whole-amount rule below. Accessibility
+  children inherit the painted header clip, and a clipped
   action control leaves the tree until it fits again. Test networks draw an amber warning
   triangle and border.
 - **StatusBar.** `widgets/status_bar.rs` implements a polite `Role::StatusBar` live region on light
@@ -628,8 +635,8 @@ chrome widgets.
   `Assurance::Standard`.
 - **TxDiagram.** `widgets/tx_diagram.rs` paints a three-column flow diagram with quadratic
   connectors. It switches to a vertical linear layout below `520 * text_scale` logical points or
-  whenever exact monetary amounts or fee lines would truncate. Narrow monetary amounts and fee
-  lines wrap across lines instead of clipping trailing satoshis. Tall diagrams scroll vertically by
+  whenever exact monetary amounts or fee lines would truncate. Box amounts, the fee and the fee
+  rate follow the whole-amount rule below. Tall diagrams scroll vertically by
   wheel, keyboard and `A11yAction::ScrollTo`, and paint visual warnings above the summary. Input
   boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize long
   addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee` enforces
@@ -850,12 +857,13 @@ chrome widgets.
   `tests/tx_diagram.rs`, `tests/dialog.rs` and `tests/menu.rs` cover the composite chrome widgets.
   `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_layer_regressions.rs`,
-  `tests/menu_command_paths.rs`, `tests/overlay_reopen.rs`,
+  `tests/menu_command_paths.rs`, `tests/overlay_reopen.rs`, `tests/amount_whole.rs`,
   `tests/chrome_widgets_regressions.rs`, `tests/chrome_bar_regressions.rs`,
   `tests/tx_diagram_regressions.rs` and `tests/tx_diagram_paging_regressions.rs` cover callbacks,
-  modal focus and scrolling, menu stacking, clamping and transaction paging. Unit tests in
-  `render_path.rs`, `sats.rs` and `live_queue_tests.rs` check scaled path fills, BIP-141 fee-rate
-  rounding and bounded live-queue priority.
+  modal focus and scrolling, menu stacking, clamping, whole amounts and transaction paging. Unit
+  tests in `widgets/whole.rs`, `render_path.rs`, `sats.rs` and `live_queue_tests.rs` check
+  whole-word amount wrapping, scaled path fills, BIP-141 fee-rate rounding and bounded
+  live-queue priority.
 - `tests/chrome_goldens.rs` checks exact 1x and 2x PNG frames in `tests/screens/chrome-*.png`,
   canonical accessibility tree snapshots in `tests/trees/chrome_*.json` and the 200-percent text
   scale and reduced-motion scene matrix.
