@@ -92,7 +92,7 @@ fn paste_guard_skips_read_when_denied_and_wipes_on_token_change() {
         || None::<u64>,
         || {
             reads += 1;
-            Some("c".into())
+            Ok(Some("c".into()))
         },
     );
     assert!(denied.is_none() && reads == 0);
@@ -101,7 +101,7 @@ fn paste_guard_skips_read_when_denied_and_wipes_on_token_change() {
         || Some(token.get()),
         || {
             token.set(2);
-            Some("s".into())
+            Ok(Some("s".into()))
         },
     );
     assert!(shifted.is_none());

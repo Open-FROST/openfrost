@@ -7,7 +7,7 @@ mod common;
 use common::host::ProbeHost;
 use common::probe::Probe;
 use ofw_mac::menu::CMD_PASTE;
-use ofw_mac::secure_keys::read_paste_guarded;
+use ofw_mac::secure_keys::{read_paste_guarded, PasteReadFailed};
 use ofw_mac::text_input::{
     drive_ime_begin_key_down, drive_ime_finish_key_down, drive_ime_insert_text, drive_ime_key_down,
     drive_ime_menu_bar_command, drive_ime_set_marked_text, Utf16Range,
@@ -107,12 +107,26 @@ fn paste_with_no_pasteboard_text_still_commits_the_composition() {
         let (a_widget, a) = Probe::new(Role::TextField, "");
         let mut host = ProbeHost::new(vec![a_widget], a.id);
         mark(&mut host, "ni");
-        let read = read_paste_guarded(|| Some(()), || pasteboard.clone());
+        let read = read_paste_guarded(|| Some(()), || Ok(pasteboard.clone()));
         let clip = read.expect("an eligible paste with no text still runs");
         drive_ime_menu_bar_command(&mut host, CMD_PASTE, Some(clip));
         assert_eq!(*a.text.borrow(), "ni", "{pasteboard:?}");
         assert!(!host.ime.has_marked_text());
     }
+}
+
+/// `a_failed_pasteboard_read_keeps_the_composition` reads a pasteboard whose text cannot be read
+/// the way Edit → Paste does: the refused read ends the command before it reaches the driver.
+#[test]
+fn a_failed_pasteboard_read_keeps_the_composition() {
+    let (a_widget, a) = Probe::new(Role::TextField, "");
+    let mut host = ProbeHost::new(vec![a_widget], a.id);
+    mark(&mut host, "ni");
+    if let Some(clip) = read_paste_guarded(|| Some(()), || Err(PasteReadFailed)) {
+        drive_ime_menu_bar_command(&mut host, CMD_PASTE, Some(clip));
+    }
+    assert!(host.ime.has_marked_text(), "the composition stays");
+    assert_eq!(*a.text.borrow(), "");
 }
 
 #[test]

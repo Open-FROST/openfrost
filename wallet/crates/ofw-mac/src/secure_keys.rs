@@ -186,15 +186,21 @@ pub fn can_paste_into_snapshot(snapshot: &A11ySnapshot) -> bool {
         && !node.states.contains(States::INACCESSIBLE)
 }
 
+/// `PasteReadFailed` reports that the pasteboard held text that could not be read, such as text
+/// past the copy cap or with an unpaired UTF-16 surrogate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PasteReadFailed;
+
 /// `read_paste_guarded` validates eligibility before calling `read`, revalidates the returned
 /// token after `read`, and wipes the read string on any state change. A pasteboard with no text
-/// reads as empty text, so an eligible paste still reaches the Edit command and its commit.
+/// reads as empty text, so an eligible paste still reaches the Edit command and its commit. A
+/// failed read refuses the paste, so the command and its commit never run.
 pub fn read_paste_guarded<T: PartialEq>(
     mut check: impl FnMut() -> Option<T>,
-    read: impl FnOnce() -> Option<String>,
+    read: impl FnOnce() -> Result<Option<String>, PasteReadFailed>,
 ) -> Option<String> {
     let before = check()?;
-    let mut text = WipeString::new(read().unwrap_or_default());
+    let mut text = WipeString::new(read().ok()?.unwrap_or_default());
     if check().as_ref() != Some(&before) {
         return None;
     }

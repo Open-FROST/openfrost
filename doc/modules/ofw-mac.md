@@ -261,9 +261,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `menuBarItemChosen:` on `OFWMenuTarget`.
 - Cut, Copy, Select All and Settings send `⌘X`, `⌘C`, `⌘A` and `⌘,` as `Event::Key`, while Edit
   Paste sends `Event::Paste` when the pasteboard holds text. An eligible paste whose pasteboard
-  holds no text reads as empty text, so it still commits marked text. Every Edit menu command
-  commits active marked text first, matching `unmarkText`. A press can refuse that commit, as
-  during an aborted outer `keyDown:`. Marked text then stays, and the command delivers nothing.
+  holds no text reads as empty text, so it still commits marked text. A pasteboard string that
+  cannot be read, past the 16 MiB copy cap or with an unpaired UTF-16 surrogate, refuses the
+  paste: the command never runs, and marked text stays. Every Edit menu command commits active
+  marked text first, matching `unmarkText`. A press can refuse that commit, as during an aborted
+  outer `keyDown:`. Marked text then stays, and the command delivers nothing.
 - The commit and the Edit command go out as one `EventBatch` from the focused node. A commit that
   moves focus, turns the field secure, changes marked text or runs a nested `keyDown:` stops the
   command, even when focus comes back. A composition that focus left behind ends the press, and
@@ -287,7 +289,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 ## Clipboard
 
 - `clipboard.rs` reads and writes plain UTF-8 strings through `NSPasteboard.generalPasteboard` with
-  `NSPasteboardTypeString`.
+  `NSPasteboardTypeString`. A read tells a pasteboard with no string, `Ok(None)`, from a string it
+  cannot convert or a missing pasteboard, `Err(PasteReadFailed)`.
 - `AppEffect::Clipboard` writes the string to the pasteboard unless `ofw-ui` or `EffectBatch`
   recorded secure focus for the event that produced the batch. The string is wiped after the
   write, when the guard blocks it, when the batch is dropped unrun, when a host unwinds with
@@ -415,7 +418,7 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   away and back or starts a nested composition stops the Edit command. It also covers the input
   context discard and a stale composition at the press. A commit that an aborted outer press
   refuses delivers no command. A paste whose pasteboard holds no text, or empty text, still
-  commits the composition.
+  commits the composition, and a paste whose pasteboard text cannot be read keeps it.
 - `tests/a11y_map.rs` verifies all 34 role mappings, coordinate flips, priority levels, event
   notifications and hit-test subtree pruning on every target. Each fixture passes
   `A11ySnapshot::validate`.
