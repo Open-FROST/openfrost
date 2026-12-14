@@ -120,12 +120,13 @@ so results stay byte-for-byte deterministic.
   holds the name, network, descriptor, optional threshold, birthday height, signers, and optional
   labels. Each signer holds a slot, a name, a kind, a manufacturer, a stable id, and an optional
   fingerprint. A card with a `t`-of-`n` threshold must name all `n` signers. The manufacturer and
-  the id must be ASCII. No two signers may share a manufacturer and an id, compared without case
-  and outer spaces. ASCII lowercase is a complete caseless comparison, so a threshold never counts
-  one device twice. Embedded labels follow the JSON Lines rules, so a card skips unknown BIP-329
-  types too. `to_json` is the only public encoder. It checks every card invariant before it encodes
-  the card. It then checks the `2 MiB` cap on the encoded card. No public path therefore writes a
-  card that `parse_json` refuses.
+  the id must be ASCII. No two signers may share a manufacturer and an id, compared without case and
+  outer spaces. ASCII lowercase is a complete caseless comparison, so a threshold never counts one
+  device twice. Embedded labels follow the JSON Lines rules, so a card skips unknown BIP-329 types
+  too. `to_json` is the only public encoder. It checks every card invariant before it encodes the
+  card. It then checks the `2 MiB` cap on the encoded card. No public path therefore writes a card
+  that `parse_json` refuses. The section "Wallet card format, version 1" specifies the JSON of a
+  card.
 
 ## Header chain boundary
 
@@ -184,6 +185,85 @@ wallet state.
   unlabeled-coin notifications also look up labels.
 - Label imports and card parsing run off the main thread, because a crafted file can cost seconds
   of secret scanning.
+
+## Wallet card format, version 1
+
+A wallet card is one UTF-8 JSON object. Design 20 puts the card specification in the OpenFROST docs,
+so this section is the normative specification. `WalletCard::to_json` writes compact JSON with the
+members in the order of the tables below. `WalletCard::parse_json` accepts the members in any order,
+with white space between tokens.
+
+The parser refuses a document over `2 MiB`, a repeated member name, more than 262,144 JSON values,
+and nesting deeper than 16 levels. It ignores unknown members, but the secret scan covers unknown
+members too. Every number must be a non-negative integer without a fraction or an exponent. Where
+a table allows `null`, a member with the value `null` counts as absent.
+
+| Member | Type | Required | Rule |
+|---|---|---|---|
+| `version` | number | yes | The value must be `1`. |
+| `name` | string | yes | The text has 1 to 128 bytes and holds more than white space. It holds no control characters and no bidirectional controls. |
+| `network` | string | yes | The encoder writes `main`, `testnet3`, `testnet4`, `signet`, or `regtest`. The parser also accepts `bitcoin`, `test`, and `testnet`. The network must be the network that the caller expects. |
+| `descriptor` | string | yes | The value is a watch-only `tr(...)` or `wpkh(...)` descriptor for the card's network, with at most 2,048 bytes. The encoder always adds the BIP-380 checksum. The parser verifies a checksum when the descriptor has one. |
+| `birthday_height` | number | yes | The value is a block height that fits in 64 bits. |
+| `threshold` | object or `null` | no | The object holds the numbers `t` and `n`, with `1 <= t <= n <= 64`. A card with a threshold lists exactly `n` signers. The encoder leaves out the member when the card has no threshold. |
+| `signers` | array | yes | The array holds 0 to 64 signer objects. A card without a threshold also needs the member. |
+| `labels` | array or `null` | no | The array holds 0 to 100,000 BIP-329 record objects. Each object follows the JSON Lines rules of `bip329/`, so the parser skips unknown string types. The encoder leaves out the member when the card has no label store. |
+
+Each signer object holds these members.
+
+| Member | Type | Required | Rule |
+|---|---|---|---|
+| `slot` | number | yes | The value is 0 to 65,535 and is unique in the card. |
+| `name` | string | yes | The rule of the card `name` applies. |
+| `kind` | string | yes | The rule of the card `name` applies. |
+| `manufacturer` | string | yes | The rule of the card `name` applies, and the text must be ASCII. |
+| `id` | string | yes | The rule of the card `name` applies, and the text must be ASCII. No two signers share a manufacturer and an id, compared without ASCII case and outer spaces. |
+| `fingerprint` | string or `null` | no | The value is the 4-byte BIP-32 key fingerprint as 8 hexadecimal digits. The encoder writes lowercase digits and leaves out the member when the signer has no fingerprint. |
+
+A card that breaks a rule fails with `InvalidWalletCard`. A card for another network fails with
+`WrongNetwork`, and an unknown network name fails with `InvalidNetwork`. A card with a secret
+anywhere fails with `PrivateKeyRefused`. Errors in the
+descriptor and in the labels keep their own kinds, such as `InvalidChecksum` or
+`InvalidLabelRecord`.
+
+The example below is a 2-of-3 card with two labels, with white space added. The test
+`wallet_card_format.rs` parses this example and compares the example with the encoder output.
+
+```json
+{
+  "version": 1,
+  "name": "Family savings",
+  "network": "main",
+  "descriptor": "tr([73c5da0a/86'/0'/0']xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ/<0;1>/*)#kjk9q86c",
+  "birthday_height": 840000,
+  "threshold": { "t": 2, "n": 3 },
+  "signers": [
+    {
+      "slot": 1,
+      "name": "Alice",
+      "kind": "frostsnap",
+      "manufacturer": "Frostsnap",
+      "id": "fs-01a7",
+      "fingerprint": "73c5da0a"
+    },
+    { "slot": 2, "name": "Bob", "kind": "frostsnap", "manufacturer": "Frostsnap", "id": "fs-02b8" },
+    { "slot": 3, "name": "Carol", "kind": "openfrost", "manufacturer": "OpenFROST", "id": "of-7c21" }
+  ],
+  "labels": [
+    {
+      "type": "tx",
+      "ref": "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b",
+      "label": "Genesis",
+      "origin": "tr([73c5da0a/86'/0'/0'])"
+    },
+    {
+      "type": "addr",
+      "ref": "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr",
+      "label": "Savings"
+    }
+  ]
+}
+```
 
 ## Security
 
