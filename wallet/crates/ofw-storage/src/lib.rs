@@ -60,6 +60,8 @@ mod tests_create;
 #[cfg(all(test, unix))]
 mod tests_create_keychain;
 #[cfg(all(test, unix))]
+mod tests_create_restore;
+#[cfg(all(test, unix))]
 mod tests_draws;
 #[cfg(all(test, unix))]
 mod tests_erase;

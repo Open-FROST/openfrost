@@ -145,7 +145,6 @@ const TIME_MACHINE_EXCLUSION: &std::ffi::CStr = c"com.apple.metadata:com_apple_b
 /// Returns whether the attribute is new. An attribute that exists gets the sticky value too.
 #[cfg(target_os = "macos")]
 pub(crate) fn exclude_from_time_machine_fd(dir: &File) -> io::Result<bool> {
-    crate::fault::point("setxattr")?;
     match set_time_machine_exclusion(dir, libc::XATTR_CREATE) {
         Ok(()) => Ok(true),
         Err(err) if err.raw_os_error() == Some(libc::EEXIST) => {
@@ -155,9 +154,11 @@ pub(crate) fn exclude_from_time_machine_fd(dir: &File) -> io::Result<bool> {
     }
 }
 
-/// Writes the sticky exclusion value with the `fsetxattr` `options`.
+/// Writes the sticky exclusion value with the `fsetxattr` `options`. Each write has its own
+/// fault point, so a test can fail the update of an attribute that exists.
 #[cfg(target_os = "macos")]
 fn set_time_machine_exclusion(dir: &File, options: libc::c_int) -> io::Result<()> {
+    crate::fault::point("setxattr")?;
     const NAME: &std::ffi::CStr = TIME_MACHINE_EXCLUSION;
     const VALUE: &[u8] = b"bplist00_\x10\x11com.apple.backupd\x08\
         \0\0\0\0\0\0\x01\x01\0\0\0\0\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x1c";

@@ -64,8 +64,10 @@ impl DirOrigin {
     }
 }
 
-/// Refuses a directory that holds an entry, or whose listing fails.
+/// Refuses a directory that holds an entry, or whose listing fails. A refusal keeps the
+/// directory private and excluded, the safe state, until the next create runs.
 fn ensure_nothing_left(dir: &Path) -> io::Result<()> {
+    crate::fault::point("readdir")?;
     match fs::read_dir(dir)?.next() {
         None => Ok(()),
         Some(_) => Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty)),
