@@ -34,8 +34,8 @@
 //! [`Frame::new`] refuses zero sides, sides above [`MAX_FRAME_SIDE`], strides smaller than the
 //! width and buffers shorter than `stride * (height - 1) + width`. The decoder refuses non-finite
 //! transforms, out-of-frame samples, mismatched version words and uncorrectable blocks. It also
-//! refuses out-of-range digit or alphanumeric groups and ECI, Kanji, structured append or FNC1
-//! modes.
+//! refuses empty payloads, out-of-range digit or alphanumeric groups and ECI, Kanji, structured
+//! append or FNC1 modes.
 
 mod align;
 mod align_check;
@@ -269,7 +269,7 @@ fn retry_with_majority(
     }
 }
 
-/// Detects and decodes up to [`MAX_CODES_PER_FRAME`] distinct QR payloads from `frame`.
+/// Detects and decodes up to [`MAX_CODES_PER_FRAME`] distinct non-empty QR payloads from `frame`.
 pub fn read(frame: &Frame<'_>) -> Vec<Vec<u8>> {
     let work = frame::WorkImage::from_frame(frame);
     let binary = binarize::binarize(&work);

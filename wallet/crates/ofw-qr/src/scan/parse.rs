@@ -1,9 +1,8 @@
-//! Strict QR bit-stream segment parser for numeric, alphanumeric and byte modes (ISO/IEC 18004,
-//! section 7.4).
+//! This module parses numeric, alphanumeric and byte QR segments (ISO/IEC 18004, section 7.4).
 
 use crate::qr::bits::{alnum_char, char_count_bits, Mode};
 
-/// Maximum payload length representable by any QR Code Model 2 symbol (version 40-L numeric).
+/// Version 40-L numeric QR codes carry at most this many bytes.
 pub(crate) const MAX_PAYLOAD_BYTES: usize = 7_089;
 
 const MODE_TERMINATOR: u32 = 0b0000;

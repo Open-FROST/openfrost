@@ -63,8 +63,8 @@ fn walk_max_len(exp_mod: f64) -> usize {
     ((exp_mod * 2.3).ceil() as usize).max(3)
 }
 
-/// Upper bound on the pixels one candidate hit reads: two cross-checks of four walks, each walk
-/// reading at most `max_len + 2` pixels, two wall pixels each, then the 5x5 template.
+/// Returns an upper bound on the pixels one candidate hit reads. The bound reserves eight walks of
+/// `max_len + 2` pixels, four wall reads and 25 template pixels.
 pub(super) fn hit_cost(exp_mod: f64) -> usize {
     let walk = walk_max_len(exp_mod).saturating_add(2);
     walk.saturating_mul(8)

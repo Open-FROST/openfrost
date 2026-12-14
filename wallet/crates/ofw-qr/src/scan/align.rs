@@ -1,4 +1,5 @@
-//! Bounded local search for the bottom-right alignment pattern of QR versions 2 through 40.
+//! This module searches local windows for the bottom-right alignment pattern of QR versions 2
+//! through 40.
 
 use super::align_check::{check_align_hit, hit_cost, runs_agree, AlignBasis, Reader};
 use super::binarize::BinaryImage;
@@ -10,7 +11,8 @@ const MAX_ALIGN_RADIUS: usize = 128;
 const SEARCH_RADII_MULT: [f64; 3] = [3.0, 7.0, 14.0];
 
 /// Checks one row hit and keeps the point nearest the estimate. It reserves the hit's upper-bound
-/// cost first and refunds the reads the check didn't make. Returns false once the budget refuses.
+/// cost first and refunds the reads the check didn't make. It returns false once the budget
+/// refuses.
 fn check_hit_within_budget(
     reader: &mut Reader<'_>,
     end_r3: usize,
@@ -36,7 +38,7 @@ fn check_hit_within_budget(
     true
 }
 
-/// Scans one window row, reading each pixel once. Returns false once the budget refuses.
+/// Scans one window row, reading each pixel once. It returns false once the budget refuses.
 fn scan_window_row(
     reader: &mut Reader<'_>,
     y: usize,

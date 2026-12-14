@@ -1,4 +1,5 @@
-//! QR segment encoding, version selection and byte-stream padding (ISO/IEC 18004, section 7.4).
+//! This module encodes QR segments, picks a version and pads byte streams (ISO/IEC 18004,
+//! section 7.4).
 
 use super::tables::{block_layout, MAX_VERSION, MIN_VERSION};
 use super::{EcLevel, QrEncodeError};
