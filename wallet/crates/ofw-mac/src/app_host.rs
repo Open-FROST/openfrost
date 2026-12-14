@@ -42,7 +42,7 @@ impl RecoveryHost for MacRecoveryHost {
             s.cursor = Cursor::Default;
             s.right_down = None;
             s.menu_opener = None;
-            s.pressed_secure_keys.clear();
+            s.pressed_secure_keys.invalidate_held_keys();
             if let Some(owner) = s.ime.clear_after_panic() {
                 drop(WipeEffects(s.app.cancel_composition(owner)));
             }

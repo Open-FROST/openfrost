@@ -6,8 +6,9 @@ use ofw_ui::{A11ySnapshot, Event, Handled, NodeId, Rect};
 
 use crate::app::{self, active_handles, try_with_state, with_state, with_state_mut};
 use crate::app_host::{deliver_to_node_mut, reconcile_secure_input};
+use crate::effects::is_secure_focus;
 use crate::objc::Id;
-use crate::secure::{filter_direct_batch, plan_key_down, KeyDownPlan};
+use crate::secure::{allows_direct_event, filter_direct_batch, plan_key_down, KeyDownPlan};
 use crate::text_input::{
     character_index_from_snapshot, drive_ime_batch, drive_ime_begin_key_down, drive_ime_discard,
     drive_ime_finish_key_down, drive_ime_insert_text, drive_ime_key_down,
@@ -110,6 +111,8 @@ pub fn record_key_down(key_code: u16, ev: Option<&Event>, is_repeat: bool) -> bo
     .unwrap_or(true)
 }
 
+/// `allow_key_up` reports whether a `keyUp:` may dispatch. It follows its press, so a release of
+/// typing that unconfirmed secure input stopped drops too.
 pub fn allow_key_up(key_code: u16, ev: &Event) -> bool {
     with_state_mut(|s| {
         if !s.window_open {
@@ -117,8 +120,10 @@ pub fn allow_key_up(key_code: u16, ev: &Event) -> bool {
         }
         let snap = s.app.a11y_snapshot();
         let changes = s.app.focus_changes();
+        s.secure_input.set_secure_focus(is_secure_focus(&snap));
         s.pressed_secure_keys
             .allow_key_up(key_code, &snap, ev, changes)
+            && allows_direct_event(&s.secure_input, ev)
     })
     .unwrap_or(false)
 }

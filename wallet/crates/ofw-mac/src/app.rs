@@ -207,7 +207,7 @@ pub fn set_window_key(key: bool) {
         if !key {
             // Held secure keys stay tracked, and the new focus generation keeps their auto-repeat
             // dropped after refocus.
-            s.pressed_secure_keys.note_blur();
+            s.pressed_secure_keys.invalidate_held_keys();
             s.right_down = None;
             s.ime.abort_on_blur();
         }
@@ -223,7 +223,7 @@ pub fn set_app_active(active: bool) {
         if !active {
             // Held secure keys stay tracked, and the new focus generation keeps their auto-repeat
             // dropped after refocus.
-            s.pressed_secure_keys.note_blur();
+            s.pressed_secure_keys.invalidate_held_keys();
             s.right_down = None;
             s.ime.abort_on_blur();
         }

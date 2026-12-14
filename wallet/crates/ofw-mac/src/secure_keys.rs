@@ -41,9 +41,10 @@ impl SecureKeyTracker {
         }
     }
 
-    /// `note_blur` advances the focus generation when the window resigns key status or the app
-    /// deactivates, so no key held across the switch repeats afterwards.
-    pub fn note_blur(&mut self) {
+    /// `invalidate_held_keys` advances the focus generation when the window resigns key status,
+    /// the app deactivates or panic recovery runs. Held keys stay tracked until `keyUp:`, so none
+    /// repeats or releases afterwards, wherever focus then rests.
+    pub fn invalidate_held_keys(&mut self) {
         self.advance_generation();
     }
 
@@ -74,10 +75,11 @@ impl SecureKeyTracker {
 
     /// `record_key_down_repeat` records a physical `keyCode` press and reports whether it may
     /// dispatch. An AppKit auto-repeat of a key that went down in a secure field dispatches only
-    /// while that field still has focus and focus never moved since the press. Otherwise it never
-    /// dispatches, wherever focus now rests, and keeps its secure-origin entry until `keyUp:`. A
-    /// repeat with no tracked press, as of a key that went down in a plain field, never dispatches
-    /// while focus is secure, and it records nothing.
+    /// while it follows its press, as [`SecureKeyTracker::allow_key_up`] says, and holds the same
+    /// Command and Control as the press, so it neither turns typing into a shortcut nor the other
+    /// way round. Otherwise it never dispatches, wherever focus now rests, and keeps its
+    /// secure-origin entry until `keyUp:`. A repeat with no tracked press, as of a key that went
+    /// down in a plain field, never dispatches while focus is secure, and it records nothing.
     pub fn record_key_down_repeat(
         &mut self,
         key_code: u16,
@@ -87,14 +89,14 @@ impl SecureKeyTracker {
         focus_changes: u64,
     ) -> bool {
         self.note_focus_changes(focus_changes);
+        let mods = match ev {
+            Some(Event::Key { mods, .. }) => *mods,
+            _ => Mods::NONE,
+        };
         if is_repeat {
-            return self.allow_repeat(key_code, snapshot);
+            return self.allow_repeat(key_code, snapshot, mods);
         }
         if is_secure_focus(snapshot) {
-            let mods = match ev {
-                Some(Event::Key { mods, .. }) => *mods,
-                _ => Mods::NONE,
-            };
             let press = SecurePress {
                 origin: snapshot.focus,
                 generation: self.generation,
@@ -107,22 +109,22 @@ impl SecureKeyTracker {
         true
     }
 
-    /// `allow_repeat` reports whether an auto-repeat of `key_code` may dispatch, recording nothing.
-    fn allow_repeat(&self, key_code: u16, snapshot: &A11ySnapshot) -> bool {
+    /// `allow_repeat` reports whether an auto-repeat of `key_code` holding `mods` may dispatch,
+    /// recording nothing.
+    fn allow_repeat(&self, key_code: u16, snapshot: &A11ySnapshot, mods: Mods) -> bool {
         match self.pressed.get(&key_code) {
             Some(press) => {
-                press.generation == self.generation
-                    && press.origin == snapshot.focus
-                    && is_secure_focus(snapshot)
+                self.follows(press, snapshot, mods) && !adds_shortcut_mods(mods, press.mods)
             }
             None => !is_secure_focus(snapshot),
         }
     }
 
     /// `allow_key_up` consumes any secure-press tracking for `key_code` and reports whether `ev`
-    /// may dispatch. Like a repeat, a release dispatches only in the secure field where the key
-    /// went down while focus never moved; one that adds Command or Control the press did not hold
-    /// is dropped too. A release with no tracked press never dispatches while focus is secure.
+    /// may dispatch. A repeat and a release follow their press only in the secure field where the
+    /// key went down, while focus never moved, and with no Command or Control the press did not
+    /// hold. A release may lack a modifier the press held, since the user can lift it first. A
+    /// release with no tracked press never dispatches while focus is secure.
     pub fn allow_key_up(
         &mut self,
         key_code: u16,
@@ -134,25 +136,33 @@ impl SecureKeyTracker {
         let Some(press) = self.pressed.remove(&key_code) else {
             return !is_secure_focus(snapshot);
         };
-        let same_focus = press.generation == self.generation && snapshot.focus == press.origin;
-        if !same_focus || !is_secure_focus(snapshot) {
-            return false;
-        }
-        matches!(
-            ev,
+        match ev {
             Event::Key {
-                mods,
-                down: false,
-                ..
-            } if (press.mods.cmd || !mods.cmd) && (press.mods.ctrl || !mods.ctrl)
-        )
+                mods, down: false, ..
+            } => self.follows(&press, snapshot, *mods),
+            _ => false,
+        }
     }
 
-    /// `clear` forgets all held secure presses on window close or panic recovery. Blur keeps them,
-    /// so a key held across a blur still has its auto-repeat dropped after refocus.
+    /// `follows` reports whether a later event of `press` holding `mods` stays in the secure field
+    /// and the focus generation of the press and adds no Command or Control to it.
+    fn follows(&self, press: &SecurePress, snapshot: &A11ySnapshot, mods: Mods) -> bool {
+        press.generation == self.generation
+            && press.origin == snapshot.focus
+            && is_secure_focus(snapshot)
+            && !adds_shortcut_mods(press.mods, mods)
+    }
+
+    /// `clear` forgets all held secure presses on window close. Blur and panic recovery keep them,
+    /// so a key held across either still has its auto-repeat and release dropped afterwards.
     pub fn clear(&mut self) {
         self.pressed.clear();
     }
+}
+
+/// `adds_shortcut_mods` reports whether `now` holds a Command or Control that `then` lacks.
+fn adds_shortcut_mods(then: Mods, now: Mods) -> bool {
+    (now.cmd && !then.cmd) || (now.ctrl && !then.ctrl)
 }
 
 /// `can_paste_into_snapshot` reports whether the focused node in `snapshot` is unlocked, inside

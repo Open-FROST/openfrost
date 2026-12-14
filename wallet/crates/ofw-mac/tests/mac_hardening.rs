@@ -1,60 +1,14 @@
-//! Regression tests for Commit 2 security hardening (wiping, key-up, pasteboard and Carbon).
+//! Regression tests for Commit 2 security hardening (wiping, pasteboard and Carbon).
 
 use std::cell::Cell;
 
+use common::role_node::snap_for;
 use ofw_mac::secure::{filter_direct_batch, CarbonHost, SecureInputState, CARBON_NO_ERR};
-use ofw_mac::secure_keys::{can_paste_into_snapshot, read_paste_guarded, SecureKeyTracker};
+use ofw_mac::secure_keys::{can_paste_into_snapshot, read_paste_guarded};
 use ofw_mac::text_input::{drive_batch, EventBatch, TextInputHost};
-use ofw_ui::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, A11yValue, App, Column, Event,
-    EventCx, Handled, Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, Theme, Widget,
-};
+use ofw_ui::{A11ySnapshot, Event, Handled, Key, Mods, NodeId, Role, States};
 
-struct RoleNode {
-    id: NodeId,
-    role: Role,
-    states: States,
-}
-
-impl Widget for RoleNode {
-    fn id(&self) -> NodeId {
-        self.id
-    }
-    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
-        Size::new(120.0, 28.0)
-    }
-    fn paint(&self, _cx: &mut PaintCx) {}
-    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
-        Handled::No
-    }
-    fn focusable(&self) -> bool {
-        true
-    }
-    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
-        let mut node = A11yNode::new(self.id, self.role, "F", b.bounds(Size::new(120.0, 28.0)));
-        node.states = self.states;
-        Some(b.add_leaf(node))
-    }
-    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
-        A11yResult::Unsupported
-    }
-    fn children(&self) -> Vec<&dyn Widget> {
-        Vec::new()
-    }
-    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
-        Vec::new()
-    }
-}
-
-fn snap_for(role: Role, states: States) -> (NodeId, A11ySnapshot) {
-    let id = NodeId::next();
-    let mut app = App::new(
-        Box::new(Column::new().push(RoleNode { id, role, states })),
-        Theme::light(),
-    );
-    let _ = app.set_focus(Some(id));
-    (id, app.a11y_snapshot())
-}
+mod common;
 
 struct WipeHost {
     snap: A11ySnapshot,
@@ -111,83 +65,6 @@ fn event_batch_routes_through_dispatch_mut_and_skips_suppressed_text() {
 
 fn key_ev(key: Key, mods: Mods, down: bool) -> Event {
     Event::Key { key, mods, down }
-}
-
-#[test]
-fn secure_key_tracker_blocks_key_up_after_focus_role_or_modifier_change() {
-    let editable = States::FOCUSABLE | States::EDITABLE;
-    let (_, sec_snap) = snap_for(Role::SecureTextField, editable);
-    let (_, plain_snap) = snap_for(Role::TextField, editable);
-    let down = key_ev(Key::Char('a'), Mods::NONE, true);
-    let up = key_ev(Key::Char('a'), Mods::NONE, false);
-    let ctrl = Mods {
-        ctrl: true,
-        ..Mods::NONE
-    };
-    let up_ctrl = key_ev(Key::Char('a'), ctrl, false);
-    let mut tracker = SecureKeyTracker::new();
-    tracker.record_key_down(0, &sec_snap, Some(&down), 0);
-    assert!(tracker.allow_key_up(0, &sec_snap, &up, 0));
-    tracker.record_key_down(0, &sec_snap, Some(&down), 0);
-    assert!(!tracker.allow_key_up(0, &plain_snap, &up, 0));
-    tracker.record_key_down(0, &sec_snap, Some(&down), 0);
-    assert!(!tracker.allow_key_up(0, &sec_snap, &up_ctrl, 0));
-    // A remounted secure widget can reuse the node id; the moved focus count still drops it.
-    tracker.record_key_down(0, &sec_snap, Some(&down), 0);
-    assert!(!tracker.allow_key_up(0, &sec_snap, &up, 2));
-    tracker.record_key_down(0, &sec_snap, Some(&down), 2);
-    tracker.clear();
-    assert!(tracker.allow_key_up(0, &plain_snap, &up, 2));
-}
-
-#[test]
-fn secure_shortcut_release_reaches_the_field_it_went_down_in() {
-    let (_, sec_snap) = snap_for(Role::SecureTextField, States::FOCUSABLE | States::EDITABLE);
-    let ctrl = Mods {
-        ctrl: true,
-        ..Mods::NONE
-    };
-    let down = key_ev(Key::Char('k'), ctrl, true);
-    let up = |mods| key_ev(Key::Char('k'), mods, false);
-    let mut tracker = SecureKeyTracker::new();
-    tracker.record_key_down(40, &sec_snap, Some(&down), 0);
-    assert!(tracker.allow_key_up(40, &sec_snap, &up(ctrl), 0));
-    // Control can come up first; the release then carries no modifier.
-    tracker.record_key_down(40, &sec_snap, Some(&down), 0);
-    assert!(tracker.allow_key_up(40, &sec_snap, &up(Mods::NONE), 0));
-    // An added Command or a focus move still drops the release.
-    tracker.record_key_down(40, &sec_snap, Some(&down), 0);
-    assert!(!tracker.allow_key_up(40, &sec_snap, &up(Mods { cmd: true, ..ctrl }), 0));
-    tracker.record_key_down(40, &sec_snap, Some(&down), 0);
-    assert!(!tracker.allow_key_up(40, &sec_snap, &up(ctrl), 1));
-}
-
-#[test]
-fn secure_key_repeat_on_plain_focus_preserves_tracking_and_blocks_key_up() {
-    let editable = States::FOCUSABLE | States::EDITABLE;
-    let (_, sec_snap) = snap_for(Role::SecureTextField, editable);
-    let (_, plain_snap) = snap_for(Role::TextField, editable);
-    let down = key_ev(Key::Char('a'), Mods::NONE, true);
-    let up = key_ev(Key::Char('a'), Mods::NONE, false);
-    let mut tracker = SecureKeyTracker::new();
-    assert!(tracker.record_key_down_repeat(0, &sec_snap, Some(&down), false, 0));
-    assert!(!tracker.record_key_down_repeat(0, &plain_snap, Some(&down), true, 1));
-    assert!(!tracker.allow_key_up(0, &plain_snap, &up, 1));
-    assert!(tracker.record_key_down_repeat(0, &plain_snap, Some(&down), false, 1));
-}
-
-#[test]
-fn fresh_secure_press_replaces_a_stale_origin() {
-    let editable = States::FOCUSABLE | States::EDITABLE;
-    let (_, first) = snap_for(Role::SecureTextField, editable);
-    let (_, second) = snap_for(Role::SecureTextField, editable);
-    let down = key_ev(Key::Char('a'), Mods::NONE, true);
-    let up = key_ev(Key::Char('a'), Mods::NONE, false);
-    let mut tracker = SecureKeyTracker::new();
-    // A Command chord swallowed the first release, so the first field's entry is stale.
-    tracker.record_key_down(0, &first, Some(&down), 0);
-    tracker.record_key_down(0, &second, Some(&down), 0);
-    assert!(tracker.allow_key_up(0, &second, &up, 0));
 }
 
 #[test]

@@ -243,10 +243,18 @@ pub fn retry_disable(
 /// `filter_direct_batch` blocks and wipes a direct secure typing batch when Carbon secure input
 /// failed to activate, while still allowing navigation keys such as Tab or Escape.
 pub fn filter_direct_batch(secure: &SecureInputState, batch: EventBatch) -> Option<EventBatch> {
-    if secure.allows_secure_typing() {
-        return Some(batch);
-    }
-    let blocks = batch.events.iter().any(|ev| match ev {
+    let allowed = batch
+        .events
+        .iter()
+        .all(|ev| allows_direct_event(secure, ev));
+    allowed.then_some(batch)
+}
+
+/// `allows_direct_event` reports whether `ev` may reach the focused field. While a secure field
+/// has focus and Carbon secure input is unconfirmed, text and a character or space key without
+/// Command or Control stop, on press, repeat and release alike.
+pub fn allows_direct_event(secure: &SecureInputState, ev: &Event) -> bool {
+    let typing = match ev {
         Event::Text(_) | Event::Paste(_) => true,
         Event::Key {
             key: Key::Char(_) | Key::Space,
@@ -254,11 +262,8 @@ pub fn filter_direct_batch(secure: &SecureInputState, batch: EventBatch) -> Opti
             ..
         } => !mods.cmd && !mods.ctrl,
         _ => false,
-    });
-    if blocks {
-        return None;
-    }
-    Some(batch)
+    };
+    secure.allows_secure_typing() || !typing
 }
 
 /// `plan_key_down` decides whether `keyDown:` uses IME or sends direct events for a secure field.

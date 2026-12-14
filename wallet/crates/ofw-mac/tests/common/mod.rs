@@ -22,5 +22,6 @@ pub mod a11y_text_mock;
 pub mod a11y_widgets;
 pub mod host;
 pub mod probe;
+pub mod role_node;
 #[cfg(target_os = "macos")]
 pub mod runner_args;

@@ -1,6 +1,7 @@
 //! Regression tests proving that auto-repeat of a key held down in a secure field repeats only in
-//! that field while focus never moved, and never types into a field that gains focus later, and
-//! that a key held down outside a secure field never repeats or releases into one.
+//! that field while focus never moved, and never types into a field that gains focus later, also
+//! after panic recovery, that a key held down outside a secure field never repeats or releases into
+//! one, and that a press refused for unconfirmed secure input releases nothing.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -16,7 +17,7 @@ mod mac {
     use super::common::a11y_main::run_main_thread_tests;
     use super::common::a11y_objc::{sel, Bool, Id, Point2, Sel, NIL, NO, YES};
     use super::common::a11y_sem_text::{msg_set_id, ns_str};
-    use super::common::probe::{Probe, ProbeHandle};
+    use super::common::probe::{Act, On, Probe, ProbeHandle};
     use ofw_mac::a11y::HeadlessA11y;
     use ofw_ui::{App, Column, Event, Key, NodeId, Role, Theme};
 
@@ -207,7 +208,41 @@ mod mac {
         );
     }
 
+    fn held_secure_key_stays_dropped_after_panic_recovery() {
+        let (mut host, secure, plain) = secure_and_plain();
+        secure.on(On::KeyDown, Act::Panic);
+        press(&host, KEY_DELETE, false);
+        focus(&mut host, plain.id);
+        press(&host, KEY_DELETE, true);
+        release(&host, KEY_DELETE);
+        assert!(
+            plain.events.borrow().is_empty(),
+            "recovery must keep the held key tracked"
+        );
+    }
+
+    fn unprotected_secure_typing_releases_nothing() {
+        let (host, secure, _plain) = secure_and_plain();
+        // The headless window is not key, so Carbon secure input stays off and typing stops.
+        press(&host, KEY_A, false);
+        release(&host, KEY_A);
+        assert_eq!(presses_of(&secure, Key::Char('a')), 0);
+        assert_eq!(
+            key_events(&secure, Key::Char('a'), false),
+            0,
+            "the release of a refused press must drop"
+        );
+    }
+
     const TESTS: &[(&str, fn())] = &[
+        (
+            "held_secure_key_stays_dropped_after_panic_recovery",
+            held_secure_key_stays_dropped_after_panic_recovery,
+        ),
+        (
+            "unprotected_secure_typing_releases_nothing",
+            unprotected_secure_typing_releases_nothing,
+        ),
         (
             "plain_held_key_repeat_never_reaches_a_secure_field",
             plain_held_key_repeat_never_reaches_a_secure_field,
