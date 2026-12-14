@@ -1,11 +1,17 @@
 //! This module routes mutable events for [`App`] and wipes text buffers on secure paths.
 
+use std::collections::BTreeSet;
+
 use super::App;
 use crate::access::NodeId;
 use crate::app_a11y_gate::can_deliver_to;
 use crate::app_keyboard::dispatch_targeted;
 use crate::app_secure::is_secure_node;
 use crate::event::{AppEffect, Event, Handled};
+
+#[cfg(test)]
+#[path = "app_wipe_tests.rs"]
+mod tests;
 
 /// `EventWipeGuard` wipes `ev` on drop whenever `wipe` stays true, including during a panic unwind.
 pub(super) struct EventWipeGuard<'a> {
@@ -29,6 +35,22 @@ impl Drop for EventWipeGuard<'_> {
 }
 
 impl App {
+    /// `retire_secure` keeps the ids of secure widgets that the next build drops, so a late event
+    /// for one is wiped until the bridge releases its node. An id secure again leaves the set.
+    pub(super) fn retire_secure(&mut self, next: &BTreeSet<NodeId>) {
+        let gone = self.build.secure_widgets.difference(next).copied();
+        self.retired_secure.extend(gone);
+        self.retired_secure.retain(|id| !next.contains(id));
+    }
+
+    /// `forget_released_secure` drops a retired secure id once the bridge releases its node,
+    /// because the bridge delivers nothing to a released node.
+    pub(super) fn forget_released_secure(&mut self, released: NodeId) {
+        let id_map = &self.id_map;
+        self.retired_secure
+            .retain(|&id| id != released && id_map.resolve_live(id) != released);
+    }
+
     /// `targets_secure` reports whether `id`, its live alias or active focus names a secure widget.
     pub(super) fn targets_secure(&self, id: NodeId) -> bool {
         let live = self.id_map.resolve_live(id);

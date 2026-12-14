@@ -130,9 +130,11 @@ impl App {
 
     /// `release_destroyed_a11y` notifies the identifier map that the bridge released `ids`. A
     /// destroyed id stays reserved until this call, so the bridge acknowledges each `Destroyed`
-    /// event, even one whose element it never created.
+    /// event, even one whose element it never created. A removed secure widget's id stops
+    /// wiping late events here too.
     pub fn release_destroyed_a11y(&mut self, ids: &[NodeId]) {
         for &id in ids {
+            self.forget_released_secure(id);
             self.id_map.release(id);
         }
     }

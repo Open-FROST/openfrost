@@ -215,8 +215,7 @@ impl App {
         if !next.locked {
             self.clean_records = Some(build.records.clone());
         }
-        self.retired_secure
-            .extend(self.build.secure_widgets.iter().copied());
+        self.retire_secure(&build.secure_widgets);
         self.build = build;
         next
     }

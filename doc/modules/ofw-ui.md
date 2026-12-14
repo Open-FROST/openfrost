@@ -82,7 +82,9 @@ and draw nothing.
   `app_wipe.rs` and `app_menu.rs` provide `App::handle_event_mut`, `App::deliver_to_mut` and
   `App::deliver_to_opener_mut`. All three wipe the event buffer on return or unwind for secure
   targets, locked windows and wipe requests. They also wipe unhandled text events on screens with
-  secure fields. `EventCx::dispatch_child` passes non-pointer events by reference without cloning
+  secure fields. A secure widget that leaves the tree still counts as a secure target until
+  `App::release_destroyed_a11y` releases its node, so late text to it is wiped and the set of
+  retired ids stays bounded. `EventCx::dispatch_child` passes non-pointer events by reference without cloning
   string buffers.
 
 ## Layout
