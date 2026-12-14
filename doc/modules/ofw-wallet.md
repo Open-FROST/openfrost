@@ -139,6 +139,8 @@ wallet state.
   transactions, and headers.
 - History views look up labels and pass the wallet's `abbreviated_origin` to `label_for`. The
   unlabeled-coin notifications also look up labels.
+- Label imports and card parsing run off the main thread, because a crafted file can cost seconds
+  of secret scanning.
 
 ## Security
 
@@ -152,6 +154,14 @@ wallet state.
   `PrivateKeyRefused`, so decoy text can't hide a later secret. A label with more than 256
   WIF-prefixed windows is therefore refused, also inside a label import or a card. Errors never echo
   input.
+- **Scan budget per field (ruling).** Each field keeps its own budget of 256 decodes, also inside
+  an import or a card. A refusal therefore depends only on the field, and every accepted field
+  re-imports in any document. A budget per document would make a refusal depend on the other
+  fields. A store built by single edits could then export a file that its own import refuses. The
+  byte caps bound the total work. Every decode needs a window start, and a field reaches 256 decodes
+  only with about 560 bytes of decoy text. A crafted `16 MiB` import therefore holds at most about
+  6.5 million decodes. A release build cleared such a file in 5.3 seconds on one core of a heavily
+  loaded machine. The rebuild must run label imports and card parsing off the main thread.
 - **Seed phrases (ruling).** The scan doesn't look for BIP-39 seed phrases. Design 20 keeps keys
   and seeds out of the wallet, but it names no refusal of phrases in public text. A word-list check
   would also refuse ordinary labels, because many BIP-39 words are common English words. The BIP-38
