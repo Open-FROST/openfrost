@@ -23,6 +23,9 @@ pub fn dispatch(
     method: &str,
     params: &[Value],
 ) -> (&'static str, String) {
+    if let Some(raw_result) = state.next_result_override.take() {
+        return ok_json(id, &raw_result);
+    }
     match method {
         "getblockchaininfo" => ok_json(id, &blockchain_info_json()),
         "getblockhash" => handle_get_block_hash(id, params),

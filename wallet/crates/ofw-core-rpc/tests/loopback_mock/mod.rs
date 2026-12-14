@@ -1,6 +1,6 @@
 //! Real loopback TCP mock `bitcoind` HTTP JSON-RPC server for integration tests.
 
-mod handlers;
+pub mod handlers;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -10,11 +10,6 @@ use std::thread::{self, JoinHandle};
 
 use ofw_codec::base64;
 use ofw_json::{parse, Limits, Value};
-
-pub use handlers::{
-    BROADCAST_TXID, PRUNED_BLOCK_HASH, PRUNED_TXID, SAMPLE_RAW_TX, UNPRUNED_BLOCK_HASH,
-    UNPRUNED_TXID,
-};
 
 #[derive(Debug, Clone)]
 pub struct RecordedRpc {
@@ -28,6 +23,7 @@ pub struct MockState {
     pub wallets: Vec<String>,
     pub overflow_utxos: bool,
     pub recorded: Vec<RecordedRpc>,
+    pub next_result_override: Option<String>,
 }
 
 pub struct MockBitcoind {

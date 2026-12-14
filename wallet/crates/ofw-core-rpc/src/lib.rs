@@ -56,7 +56,7 @@ pub use client::CoreRpcClient;
 pub use error::{ChainNetwork, CoreRpcError};
 pub use rpc::{encode_wallet_path, RpcLimits};
 pub use transport::{Connector, DeadlineStream, TcpConnector};
-pub use tx_types::{CoreUtxo, FeeEstimate, FeeMode, WalletTxEntry, WalletTxRaw};
+pub use tx_types::{CoreUtxo, FeeEstimate, FeeMode, TxCategory, WalletTxEntry, WalletTxRaw};
 pub use types::{
     BlockHash, ChainInfo, ImportDescriptor, ImportResult, ImportTimestamp, PrunePolicy, ScanStart,
     Txid,

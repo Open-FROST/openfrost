@@ -1,14 +1,50 @@
 //! This module defines wallet transaction, UTXO, and fee estimation types for Bitcoin Core RPC.
 
+use std::fmt;
+
 use crate::{BlockHash, Txid};
 
-/// This represents one wallet transaction entry returned by `listtransactions`.
+/// This classifies one wallet transaction entry reported by Bitcoin Core.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TxCategory {
+    /// Funds left the wallet in an outgoing transaction.
+    Send,
+    /// A non-coinbase transaction paid the wallet.
+    Receive,
+    /// A mature coinbase transaction paid the wallet with more than 100 confirmations.
+    Generate,
+    /// A confirmed coinbase transaction paid the wallet with 100 or fewer confirmations.
+    Immature,
+    /// A coinbase transaction came from a block that left the active chain.
+    Orphan,
+}
+
+impl TxCategory {
+    /// `as_core_str` returns the exact category string that Bitcoin Core reports.
+    pub const fn as_core_str(self) -> &'static str {
+        match self {
+            Self::Send => "send",
+            Self::Receive => "receive",
+            Self::Generate => "generate",
+            Self::Immature => "immature",
+            Self::Orphan => "orphan",
+        }
+    }
+}
+
+impl fmt::Display for TxCategory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_core_str())
+    }
+}
+
+/// This represents one wallet transaction entry returned by `listtransactions` or `listsinceblock`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WalletTxEntry {
     /// This is the transaction id.
     pub txid: Txid,
-    /// This is Bitcoin Core's category, such as `receive` or `send`.
-    pub category: String,
+    /// This is Bitcoin Core's transaction category.
+    pub category: TxCategory,
     /// This is the associated Bitcoin address when Bitcoin Core reports one.
     pub address: Option<String>,
     /// This is Bitcoin Core's fee-exclusive signed amount in satoshis.
@@ -41,6 +77,8 @@ pub struct WalletTxEntry {
     pub mempool_conflicts: Vec<Txid>,
     /// This is Bitcoin Core's optional `trusted` flag for unconfirmed wallet transactions.
     pub trusted: Option<bool>,
+    /// This is Bitcoin Core's optional `abandoned` flag, reported on `send` entries.
+    pub abandoned: Option<bool>,
 }
 
 /// This holds raw wallet transaction bytes and metadata returned by `gettransaction`.
@@ -77,6 +115,8 @@ pub struct WalletTxRaw {
     pub mempool_conflicts: Vec<Txid>,
     /// This is Bitcoin Core's optional `trusted` flag for unconfirmed wallet transactions.
     pub trusted: Option<bool>,
+    /// This is Bitcoin Core's optional `abandoned` flag from `details` entries.
+    pub abandoned: Option<bool>,
 }
 
 impl WalletTxRaw {
