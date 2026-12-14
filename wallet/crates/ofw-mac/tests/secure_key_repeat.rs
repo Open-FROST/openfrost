@@ -1,0 +1,237 @@
+//! Regression tests proving that auto-repeat of a key held down in a secure field repeats only in
+//! that field while focus never moved, and never types into a field that gains focus later, also
+//! after panic recovery, that a key held down outside a secure field never repeats or releases into
+//! one, that a press refused for unconfirmed secure input releases nothing, and that a shortcut
+//! still releases when its modifier lifts first.
+
+#[cfg(not(target_os = "macos"))]
+fn main() {}
+
+#[cfg(target_os = "macos")]
+mod common;
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::common::a11y_main::run_main_thread_tests;
+    use super::common::ns_keys::{press, release, KeyCap, CONTROL_K, KEY_A, KEY_DELETE};
+    use super::common::probe::{Act, On, Probe, ProbeHandle};
+    use ofw_mac::a11y::HeadlessA11y;
+    use ofw_ui::{App, Column, Event, Key, NodeId, Role, Theme};
+
+    fn focus(host: &mut HeadlessA11y, id: NodeId) {
+        assert!(host.with_app(|app| app.set_focus(Some(id)).0));
+    }
+
+    fn key_events(probe: &ProbeHandle, want: Key, pressed: bool) -> usize {
+        let events = probe.events.borrow();
+        let hit = |ev: &&Event| matches!(ev, Event::Key { key, down, .. } if (*key, *down) == (want, pressed));
+        events.iter().filter(hit).count()
+    }
+
+    fn presses_of(probe: &ProbeHandle, want: Key) -> usize {
+        key_events(probe, want, true)
+    }
+
+    /// `secure_and_plain` mounts a secure field and a plain field and focuses the secure one.
+    fn secure_and_plain() -> (HeadlessA11y, ProbeHandle, ProbeHandle) {
+        let (secure_widget, secure) = Probe::new(Role::SecureTextField, "");
+        let (plain_widget, plain) = Probe::new(Role::TextField, "");
+        let root = Column::new().push(secure_widget).push(plain_widget);
+        let mut host = HeadlessA11y::new(App::new(Box::new(root), Theme::light()));
+        focus(&mut host, secure.id);
+        (host, secure, plain)
+    }
+
+    fn held_secure_key_repeat_never_reaches_the_next_focus() {
+        let (mut host, _secure, plain) = secure_and_plain();
+        press(&host, KEY_A, false);
+        focus(&mut host, plain.id);
+        press(&host, KEY_A, true);
+        press(&host, KEY_A, true);
+        assert!(plain.events.borrow().is_empty() && plain.text.borrow().is_empty());
+        release(&host, KEY_A);
+        assert!(plain.events.borrow().is_empty());
+        press(&host, KEY_A, false);
+        let typed = presses_of(&plain, Key::Char('a'));
+        assert_eq!(
+            typed, 1,
+            "a fresh press after the release must type normally"
+        );
+    }
+
+    fn held_secure_key_repeat_stays_dropped_across_a_blur() {
+        let (mut host, _secure, plain) = secure_and_plain();
+        press(&host, KEY_A, false);
+        host.set_active(false);
+        focus(&mut host, plain.id);
+        press(&host, KEY_A, true);
+        assert!(plain.events.borrow().is_empty() && plain.text.borrow().is_empty());
+    }
+
+    fn held_backspace_repeats_in_its_own_secure_field() {
+        let (host, secure, _plain) = secure_and_plain();
+        press(&host, KEY_DELETE, false);
+        press(&host, KEY_DELETE, true);
+        press(&host, KEY_DELETE, true);
+        assert_eq!(presses_of(&secure, Key::Backspace), 3);
+        release(&host, KEY_DELETE);
+        assert_eq!(key_events(&secure, Key::Backspace, false), 1);
+    }
+
+    fn repeat_after_focus_leaves_and_returns_stays_dropped() {
+        let (mut host, secure, plain) = secure_and_plain();
+        press(&host, KEY_DELETE, false);
+        focus(&mut host, plain.id);
+        focus(&mut host, secure.id);
+        press(&host, KEY_DELETE, true);
+        assert_eq!(presses_of(&secure, Key::Backspace), 1);
+        assert!(plain.events.borrow().is_empty());
+        release(&host, KEY_DELETE);
+        assert_eq!(
+            key_events(&secure, Key::Backspace, false),
+            0,
+            "a stale release must drop"
+        );
+    }
+
+    fn repeat_after_blur_and_refocus_stays_dropped() {
+        let (mut host, secure, _plain) = secure_and_plain();
+        press(&host, KEY_DELETE, false);
+        host.set_active(false);
+        host.set_active(true);
+        press(&host, KEY_DELETE, true);
+        assert_eq!(presses_of(&secure, Key::Backspace), 1);
+        release(&host, KEY_DELETE);
+        assert_eq!(
+            key_events(&secure, Key::Backspace, false),
+            0,
+            "a stale release must drop"
+        );
+    }
+
+    fn plain_held_key_repeat_never_reaches_a_secure_field() {
+        let (mut host, secure, plain) = secure_and_plain();
+        focus(&mut host, plain.id);
+        press(&host, KEY_DELETE, false);
+        focus(&mut host, secure.id);
+        press(&host, KEY_DELETE, true);
+        press(&host, KEY_DELETE, true);
+        assert_eq!(presses_of(&secure, Key::Backspace), 0);
+        release(&host, KEY_DELETE);
+        assert_eq!(
+            key_events(&secure, Key::Backspace, false),
+            0,
+            "a dropped repeat must not be recorded as a secure press"
+        );
+    }
+
+    fn plain_held_key_release_never_reaches_a_secure_field() {
+        let (mut host, secure, plain) = secure_and_plain();
+        focus(&mut host, plain.id);
+        press(&host, KEY_DELETE, false);
+        focus(&mut host, secure.id);
+        release(&host, KEY_DELETE);
+        assert_eq!(key_events(&secure, Key::Backspace, false), 0);
+        press(&host, KEY_DELETE, false);
+        assert_eq!(
+            presses_of(&secure, Key::Backspace),
+            1,
+            "a fresh press in the secure field must type normally"
+        );
+    }
+
+    fn held_secure_key_stays_dropped_after_panic_recovery() {
+        let (mut host, secure, plain) = secure_and_plain();
+        secure.on(On::KeyDown, Act::Panic);
+        press(&host, KEY_DELETE, false);
+        focus(&mut host, plain.id);
+        press(&host, KEY_DELETE, true);
+        release(&host, KEY_DELETE);
+        assert!(
+            plain.events.borrow().is_empty(),
+            "recovery must keep the held key tracked"
+        );
+    }
+
+    fn unprotected_secure_typing_releases_nothing() {
+        let (host, secure, _plain) = secure_and_plain();
+        // The headless window is not key, so Carbon secure input stays off and typing stops.
+        press(&host, KEY_A, false);
+        release(&host, KEY_A);
+        assert_eq!(presses_of(&secure, Key::Char('a')), 0);
+        assert_eq!(
+            key_events(&secure, Key::Char('a'), false),
+            0,
+            "the release of a refused press must drop"
+        );
+    }
+
+    fn secure_shortcut_release_after_its_modifier_reaches_the_field() {
+        let (host, secure, _plain) = secure_and_plain();
+        // Carbon secure input stays off, which stops typing but not a Control shortcut.
+        press(&host, CONTROL_K, false);
+        assert_eq!(presses_of(&secure, Key::Char('k')), 1);
+        let lifted_control = KeyCap {
+            flags: 0,
+            ..CONTROL_K
+        };
+        release(&host, lifted_control);
+        assert_eq!(
+            key_events(&secure, Key::Char('k'), false),
+            1,
+            "a shortcut whose modifier lifts first must still release"
+        );
+    }
+
+    const TESTS: &[(&str, fn())] = &[
+        (
+            "held_secure_key_stays_dropped_after_panic_recovery",
+            held_secure_key_stays_dropped_after_panic_recovery,
+        ),
+        (
+            "unprotected_secure_typing_releases_nothing",
+            unprotected_secure_typing_releases_nothing,
+        ),
+        (
+            "secure_shortcut_release_after_its_modifier_reaches_the_field",
+            secure_shortcut_release_after_its_modifier_reaches_the_field,
+        ),
+        (
+            "plain_held_key_repeat_never_reaches_a_secure_field",
+            plain_held_key_repeat_never_reaches_a_secure_field,
+        ),
+        (
+            "plain_held_key_release_never_reaches_a_secure_field",
+            plain_held_key_release_never_reaches_a_secure_field,
+        ),
+        (
+            "held_secure_key_repeat_never_reaches_the_next_focus",
+            held_secure_key_repeat_never_reaches_the_next_focus,
+        ),
+        (
+            "held_secure_key_repeat_stays_dropped_across_a_blur",
+            held_secure_key_repeat_stays_dropped_across_a_blur,
+        ),
+        (
+            "held_backspace_repeats_in_its_own_secure_field",
+            held_backspace_repeats_in_its_own_secure_field,
+        ),
+        (
+            "repeat_after_focus_leaves_and_returns_stays_dropped",
+            repeat_after_focus_leaves_and_returns_stays_dropped,
+        ),
+        (
+            "repeat_after_blur_and_refocus_stays_dropped",
+            repeat_after_blur_and_refocus_stays_dropped,
+        ),
+    ];
+
+    pub fn run() {
+        run_main_thread_tests(TESTS);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn main() {
+    mac::run();
+}

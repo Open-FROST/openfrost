@@ -1,14 +1,52 @@
 //! This module defines wallet transaction, UTXO, and fee estimation types for Bitcoin Core RPC.
 
+use std::fmt;
+
 use crate::{BlockHash, Txid};
 
-/// This represents one wallet transaction entry returned by `listtransactions`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// This classifies one wallet transaction entry reported by Bitcoin Core.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TxCategory {
+    /// Outgoing side of a wallet transaction, including self-sends and change consolidations.
+    Send,
+    /// A non-coinbase transaction paid the wallet.
+    Receive,
+    /// A mature coinbase transaction paid the wallet with more than 100 confirmations.
+    Generate,
+    /// A confirmed coinbase transaction paid the wallet with 100 or fewer confirmations.
+    Immature,
+    /// A coinbase transaction came from a block that left the active chain.
+    Orphan,
+}
+
+impl TxCategory {
+    /// `as_core_str` returns the exact category string that Bitcoin Core reports.
+    pub const fn as_core_str(self) -> &'static str {
+        match self {
+            Self::Send => "send",
+            Self::Receive => "receive",
+            Self::Generate => "generate",
+            Self::Immature => "immature",
+            Self::Orphan => "orphan",
+        }
+    }
+}
+
+impl fmt::Display for TxCategory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_core_str())
+    }
+}
+
+/// This represents one wallet transaction entry returned by `listtransactions` or `listsinceblock`.
+///
+/// Its [`fmt::Debug`] omits `label` so wallet labels stay out of logs.
+#[derive(Clone, PartialEq, Eq)]
 pub struct WalletTxEntry {
     /// This is the transaction id.
     pub txid: Txid,
-    /// This is Bitcoin Core's category, such as `receive` or `send`.
-    pub category: String,
+    /// This is Bitcoin Core's transaction category.
+    pub category: TxCategory,
     /// This is the associated Bitcoin address when Bitcoin Core reports one.
     pub address: Option<String>,
     /// This is Bitcoin Core's fee-exclusive signed amount in satoshis.
@@ -41,6 +79,56 @@ pub struct WalletTxEntry {
     pub mempool_conflicts: Vec<Txid>,
     /// This is Bitcoin Core's optional `trusted` flag for unconfirmed wallet transactions.
     pub trusted: Option<bool>,
+    /// This is Bitcoin Core's optional `abandoned` flag.
+    ///
+    /// Bitcoin Core 26.0 and newer report this field on all categories, while 24.0 and 25.0
+    /// report this field only on `send` entries.
+    pub abandoned: Option<bool>,
+}
+
+impl fmt::Debug for WalletTxEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WalletTxEntry")
+            .field("txid", &self.txid)
+            .field("category", &self.category)
+            .field("address", &self.address)
+            .field("amount_sats", &self.amount_sats)
+            .field("fee_sats", &self.fee_sats)
+            .field("vout", &self.vout)
+            .field("confirmations", &self.confirmations)
+            .field("block_hash", &self.block_hash)
+            .field("block_height", &self.block_height)
+            .field("time", &self.time)
+            .field("replaced_by_txid", &self.replaced_by_txid)
+            .field("wallet_conflicts", &self.wallet_conflicts)
+            .field("mempool_conflicts", &self.mempool_conflicts)
+            .field("trusted", &self.trusted)
+            .field("abandoned", &self.abandoned)
+            .finish_non_exhaustive()
+    }
+}
+
+/// This holds the parsed result of Bitcoin Core's `listsinceblock` RPC.
+///
+/// Its [`fmt::Debug`] uses [`WalletTxEntry`]'s redacted formatting so labels stay out of logs.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SinceBlock {
+    /// These are wallet transaction entries since the requested block hash.
+    pub transactions: Vec<WalletTxEntry>,
+    /// These are reorg-removed wallet entries when `include_removed` is `true`.
+    pub removed: Vec<WalletTxEntry>,
+    /// This is the block hash at `target_confirmations` depth for the next cursor.
+    pub last_block: BlockHash,
+}
+
+impl fmt::Debug for SinceBlock {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SinceBlock")
+            .field("transactions", &self.transactions)
+            .field("removed", &self.removed)
+            .field("last_block", &self.last_block)
+            .finish_non_exhaustive()
+    }
 }
 
 /// This holds raw wallet transaction bytes and metadata returned by `gettransaction`.
@@ -77,6 +165,12 @@ pub struct WalletTxRaw {
     pub mempool_conflicts: Vec<Txid>,
     /// This is Bitcoin Core's optional `trusted` flag for unconfirmed wallet transactions.
     pub trusted: Option<bool>,
+    /// This is Bitcoin Core's optional `abandoned` flag from `details` entries.
+    ///
+    /// Bitcoin Core omits change-only outputs from `gettransaction` `details`, so this field stays
+    /// `None` on abandoned change-only consolidations. Use `list_since_block` with
+    /// `include_change: true` to observe abandonment on those transactions.
+    pub abandoned: Option<bool>,
 }
 
 impl WalletTxRaw {
@@ -89,7 +183,9 @@ impl WalletTxRaw {
 }
 
 /// This represents one unspent output returned by `listunspent`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Its [`fmt::Debug`] omits `desc` so wallet descriptors stay out of logs.
+#[derive(Clone, PartialEq, Eq)]
 pub struct CoreUtxo {
     /// This is the funding transaction id.
     pub txid: Txid,
@@ -114,6 +210,22 @@ pub struct CoreUtxo {
     pub safe: bool,
     /// This is the descriptor string when Bitcoin Core includes one.
     pub desc: Option<String>,
+}
+
+impl fmt::Debug for CoreUtxo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CoreUtxo")
+            .field("txid", &self.txid)
+            .field("vout", &self.vout)
+            .field("address", &self.address)
+            .field("script_pubkey", &self.script_pubkey)
+            .field("amount_sats", &self.amount_sats)
+            .field("confirmations", &self.confirmations)
+            .field("spendable", &self.spendable)
+            .field("solvable", &self.solvable)
+            .field("safe", &self.safe)
+            .finish_non_exhaustive()
+    }
 }
 
 /// This selects the fee estimation mode for `estimatesmartfee`.

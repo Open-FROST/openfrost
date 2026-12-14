@@ -34,7 +34,6 @@ extern "C" {
     pub(crate) fn class_getInstanceVariable(cls: Class, name: *const c_char) -> Ivar;
     pub(crate) fn ivar_getOffset(ivar: Ivar) -> isize;
     pub(crate) fn object_getClass(obj: Id) -> Class;
-    pub(crate) fn sel_getName(sel: Sel) -> *const c_char;
 }
 
 #[link(name = "AppKit", kind = "framework")]
@@ -46,22 +45,6 @@ extern "C" {
         notification: Id,
         user_info: Id,
     );
-}
-
-/// `selector_is_setter` reports whether `selector` has an Objective-C name starting with `set`.
-pub(crate) fn selector_is_setter(selector: Sel) -> bool {
-    if selector.is_null() {
-        return false;
-    }
-    // SAFETY: `sel_getName` returns a static NUL-terminated C string for any non-null selector.
-    let name = unsafe { sel_getName(selector) };
-    if name.is_null() {
-        return false;
-    }
-    // SAFETY: `name` is a non-null NUL-terminated static C string from the Objective-C runtime.
-    unsafe { CStr::from_ptr(name) }
-        .to_bytes()
-        .starts_with(b"set")
 }
 
 /// `autorelease` hands ownership of a +1 [`OwnedObj`] to the current thread's autorelease pool.
@@ -81,12 +64,8 @@ pub(crate) fn autorelease(obj: OwnedObj) -> Id {
 ///
 /// `ptr` must be null or a live Objective-C object.
 pub(crate) unsafe fn retain_owned(ptr: Id) -> OwnedObj {
-    if ptr.is_null() {
-        // SAFETY: `OwnedObj::from_retained` explicitly accepts null pointers.
-        return unsafe { OwnedObj::from_retained(NIL) };
-    }
-    // SAFETY: `ptr` is a live Objective-C object by caller contract, so `retain` returns +1.
-    unsafe { OwnedObj::from_retained(send_id_0(ptr, sel(c"retain"))) }
+    // SAFETY: Caller contract guarantees `ptr` is null or a live Objective-C object.
+    unsafe { OwnedObj::retain(ptr) }
 }
 
 /// `retain_autorelease` returns a +0 pool-guarded pointer to a live Objective-C object.
@@ -191,31 +170,5 @@ pub(crate) fn ns_number_f64(value: f64) -> Id {
     unsafe {
         let f: extern "C" fn(Id, Sel, f64) -> Id = transmute(objc_msgSend as *const ());
         f(class(c"NSNumber"), sel(c"numberWithDouble:"), value)
-    }
-}
-
-/// `create_custom_action` allocates a retained `NSAccessibilityCustomAction` targeting `target`.
-///
-/// # Safety
-///
-/// `name` must be a live `NSString` and `target` must be a live Objective-C object.
-pub(crate) unsafe fn create_custom_action(name: Id, target: Id, selector: Sel) -> OwnedObj {
-    let cls = class(c"NSAccessibilityCustomAction");
-    if cls.is_null() || name.is_null() || target.is_null() {
-        // SAFETY: `OwnedObj::from_retained` permits null pointers.
-        return unsafe { OwnedObj::from_retained(NIL) };
-    }
-    // SAFETY: `NSAccessibilityCustomAction` accepts `alloc` and `initWithName:target:selector:`.
-    unsafe {
-        let alloc = send_id_0(cls, sel(c"alloc"));
-        let init: extern "C" fn(Id, Sel, Id, Id, Sel) -> Id = transmute(objc_msgSend as *const ());
-        let raw = init(
-            alloc,
-            sel(c"initWithName:target:selector:"),
-            name,
-            target,
-            selector,
-        );
-        OwnedObj::from_retained(raw)
     }
 }

@@ -6,14 +6,15 @@ use std::sync::OnceLock;
 
 use ofw_ui::{A11yNode, A11ySnapshot, NodeId, States};
 
+use crate::a11y::bridge_alloc::ensure_elements_for;
 use crate::a11y::objc_ext::{
     class_addIvar, class_getInstanceVariable, ivar_getOffset, object_getClass, retain_autorelease,
-    retain_owned,
 };
+use crate::a11y::tree::EffectiveTree;
 use crate::a11y::{
     actions, allowed, element, element_state, notify, table, table_item, text, text_geom,
 };
-use crate::app::{with_state, with_state_mut, AppState};
+use crate::app::{try_with_state, AppState};
 use crate::objc::{
     add_method, class, class_addProtocol, objc_allocateClassPair, objc_registerClassPair, protocol,
     sel, send_id_0, Class, Id, OwnedObj, NIL, YES,
@@ -25,7 +26,7 @@ static ELEMENT_CLASS: OnceLock<(usize, isize)> = OnceLock::new();
 
 pub(crate) fn element_class_info() -> (Class, isize) {
     let &(raw_cls, offset) = ELEMENT_CLASS.get_or_init(|| {
-        notify::enable_protected_content();
+        let _ = notify::enable_protected_content();
         // SAFETY: `NSAccessibilityElement` is a valid superclass and `OFAccessibilityElement`
         // registers once.
         let cls = unsafe {
@@ -119,6 +120,21 @@ pub(crate) fn create_element(id: NodeId) -> OwnedObj {
     }
 }
 
+/// `invalidate_element` clears `_ofw_node_id` on a retired `OFAccessibilityElement` without
+/// invoking any Objective-C message send.
+pub(crate) fn invalidate_element(elem: &OwnedObj) {
+    let ptr = elem.as_ptr();
+    if ptr.is_null() {
+        return;
+    }
+    let (_, offset) = element_class_info();
+    // SAFETY: `elem` is a live owned `OFAccessibilityElement` with scalar `_ofw_node_id` at `offset`.
+    unsafe {
+        let slot = (ptr as *mut u8).offset(offset) as *mut u64;
+        slot.write_unaligned(0);
+    }
+}
+
 /// `node_raw_id` verifies `this` is an `OFAccessibilityElement` and reads its non-zero node id.
 pub(crate) fn node_raw_id(this: Id) -> Option<u64> {
     if this.is_null() {
@@ -137,13 +153,13 @@ pub(crate) fn node_raw_id(this: Id) -> Option<u64> {
     }
 }
 
-/// `with_live_node` resolves `this` against the open, unlocked snapshot on the current thread.
+/// `with_live_node` resolves `this` against the open, unlocked snapshot and live element cache.
 pub(crate) fn with_live_node<R>(
     this: Id,
     f: impl FnOnce(&AppState, &A11ySnapshot, &A11yNode) -> R,
 ) -> Option<R> {
     let raw = node_raw_id(this)?;
-    with_state(|state| {
+    try_with_state(|state| {
         if !state.window_open {
             return None;
         }
@@ -152,7 +168,11 @@ pub(crate) fn with_live_node<R>(
             return None;
         }
         let node = snapshot.nodes.iter().find(|n| n.id.raw() == raw)?;
-        if node.states.contains(States::INACCESSIBLE) {
+        if node.id == snapshot.root
+            || node.states.contains(States::INACCESSIBLE)
+            || state.a11y.element(node.id) != this
+            || !EffectiveTree::build(&snapshot).contains(node.id)
+        {
             return None;
         }
         Some(f(state, &snapshot, node))
@@ -160,60 +180,25 @@ pub(crate) fn with_live_node<R>(
     .flatten()
 }
 
-/// `element_ptr_for` ensures a live element for `id` and returns a retained autoreleased pointer.
+/// `element_ptr_for` ensures a live element for `id` outside `STATE` and returns an autoreleased
+/// pointer.
 pub(crate) fn element_ptr_for(id: NodeId) -> Id {
-    let raw = with_state_mut(|state| {
-        if !state.window_open {
-            return NIL;
-        }
-        let snapshot = state.app.a11y_snapshot();
-        if snapshot.locked
-            || id == snapshot.root
-            || snapshot
-                .node(id)
-                .is_none_or(|n| n.states.contains(States::INACCESSIBLE))
-        {
-            return NIL;
-        }
-        state.a11y.ensure_element(id)
-    })
-    .unwrap_or(NIL);
+    let ptrs = ensure_elements_for(&[id]);
+    let raw = ptrs.first().copied().unwrap_or(NIL);
     // SAFETY: `raw` is either null or retained inside `state.a11y.elements` on this thread.
     unsafe { retain_autorelease(raw) }
 }
 
-/// `child_element_ptrs` ensures retained elements for visible non-root `ids`.
+/// `child_element_ptrs` ensures retained elements for visible non-root `ids` outside `STATE`.
 pub(crate) fn child_element_ptrs(ids: &[NodeId]) -> Vec<Id> {
-    with_state_mut(|state| {
-        if !state.window_open {
-            return Vec::new();
-        }
-        let snapshot = state.app.a11y_snapshot();
-        if snapshot.locked {
-            return Vec::new();
-        }
-        ids.iter()
-            .copied()
-            .filter(|&id| {
-                id != snapshot.root
-                    && snapshot
-                        .node(id)
-                        .is_some_and(|n| !n.states.contains(States::INACCESSIBLE))
-            })
-            .map(|id| state.a11y.ensure_element(id))
-            .filter(|p| !p.is_null())
-            .collect()
-    })
-    .unwrap_or_default()
+    ensure_elements_for(ids)
 }
 
 /// `retained_view_handle` returns a retained handle to the active `OFWView`, when open.
 pub(crate) fn retained_view_handle(this: Id) -> Option<(ofw_ui::Rect, OwnedObj)> {
-    with_live_node(this, |state, _, node| {
-        // SAFETY: `state.view` is either null or the live `OFWView` owned by `STATE`.
-        let view = unsafe { retain_owned(state.view) };
-        (node.bounds, view)
-    })
+    let (bounds, view) = with_live_node(this, |state, _, node| (node.bounds, state.view))?;
+    // SAFETY: `view` is null or the live `OFWView` owned by `STATE` on this thread.
+    Some((bounds, unsafe { OwnedObj::retain(view) }))
 }
 
 #[cfg(test)]
@@ -234,5 +219,7 @@ mod tests {
         let id = NodeId::next();
         let elem = create_element(id);
         assert_eq!(node_raw_id(elem.as_ptr()), Some(id.raw()));
+        invalidate_element(&elem);
+        assert_eq!(node_raw_id(elem.as_ptr()), None);
     }
 }

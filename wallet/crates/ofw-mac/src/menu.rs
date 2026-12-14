@@ -4,6 +4,7 @@ use ofw_ui::{Event, Key, MenuEntry, MenuSpec, Mods};
 
 use crate::events::{key_to_equivalent, mods_to_flags};
 use crate::menu_bar::build_default_menu_bar;
+use crate::wipe::WipeString;
 
 /// This constant identifies the Settings item (`⌘,`) in the App menu.
 pub const CMD_SETTINGS: u32 = 2;
@@ -189,8 +190,10 @@ pub fn is_paste_shortcut(ev: Option<&Event>) -> bool {
     edit_shortcut_command(ev) == Some(CMD_PASTE)
 }
 
-/// `menu_command_event` maps a built-in menu bar command and pasteboard text to an [`Event`].
+/// `menu_command_event` maps a built-in menu bar command and pasteboard text to an [`Event`]. It
+/// wipes pasteboard text that a command other than a non-empty paste leaves unused.
 pub fn menu_command_event(command_id: u32, clipboard_text: Option<String>) -> Option<Event> {
+    let mut clip = clipboard_text.map(WipeString::new);
     let cmd_key = |c: char| Event::Key {
         key: Key::char(c),
         mods: CMD,
@@ -201,18 +204,21 @@ pub fn menu_command_event(command_id: u32, clipboard_text: Option<String>) -> Op
         CMD_COPY => Some(cmd_key('c')),
         CMD_SELECT_ALL => Some(cmd_key('a')),
         CMD_SETTINGS => Some(cmd_key(',')),
-        CMD_PASTE => clipboard_text
+        CMD_PASTE => clip
+            .as_mut()
             .filter(|text| !text.is_empty())
-            .map(Event::Paste),
+            .map(|text| Event::Paste(text.take())),
         _ => None,
     }
 }
 
-/// `menu_action_event` maps a chosen [`MenuAction`] and optional pasteboard text to an [`Event`].
+/// `menu_action_event` maps a chosen [`MenuAction`] and optional pasteboard text to an [`Event`],
+/// wiping pasteboard text the action leaves unused.
 pub fn menu_action_event(action: MenuAction, clipboard_text: Option<String>) -> Option<Event> {
+    let mut clip = clipboard_text.map(WipeString::new);
     match action {
         MenuAction::Standard(_) => None,
-        MenuAction::MenuBar(id) => menu_command_event(id, clipboard_text),
+        MenuAction::MenuBar(id) => menu_command_event(id, clip.as_mut().map(WipeString::take)),
         MenuAction::Context(id) => Some(Event::MenuCommand(id)),
     }
 }

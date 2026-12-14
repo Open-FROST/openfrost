@@ -71,6 +71,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-codec` | It encodes and decodes hex and base64 strictly. |
 | `ofw-json` | It parses and prints JSON within limits on size, values and depth. |
 | `ofw-http` | It speaks HTTP/1.1 over any stream, one request per connection. |
+| `ofw-core-rpc` | It speaks Bitcoin Core JSON-RPC over HTTP with wiped credentials, fixed-point amounts and watch-only checks. |
 | `ofw-os` | It holds the wallet's calls into the OS, declared by hand, and the volatile memory wipe. |
 | `ofw-secret` | It holds secrets in fixed-capacity buffers that wipe memory on clear and drop. |
 | `ofw-ws` | It is a WebSocket client (RFC 6455) over any stream. |
@@ -80,6 +81,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-qr` | It encodes and decodes UR codes with fountain parts, encodes QR codes and reads QR codes from grayscale camera frames. |
 | `ofw-mac` | It runs `ofw-ui` inside a native macOS AppKit window with CoreGraphics blitting, IME, menus and clipboard. |
 | `ofw-keyslot` | It implements format 1 keyrings, HPKE wraps, slot changes, cleanup and the monthly re-key timer. |
+| `ofw-wallet` | It parses watch-only descriptors, derives addresses and verifies raw transactions and Proof-of-Work header chains. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
   so each byte string has one text. `encode_into` writes base64 into a caller's writer and passes
@@ -96,6 +98,10 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   and the body, chunk framing included. It keeps Basic auth credentials in a `Secret` apart from
   plain headers and puts those credentials last in the request head. It builds the head in a
   fixed-capacity `Secret` and wipes that buffer before writing the body or reading the response.
+- **Core RPC.** `ofw-core-rpc` speaks Bitcoin Core JSON-RPC over `ofw-http` with wiped cookie
+  credentials and integer satoshi parsing. It drives watch-only descriptor wallets, checks
+  confirmation and descriptor invariants, and redacts credentials, labels and descriptors in
+  `Debug`.
 - **OS.** `ofw-os` and `ofw-mac` are the two wallet crates that may use `unsafe` code. `ofw-os`
   reads random bytes through `getentropy(2)` on macOS and Linux, and provides the volatile wipe on
   every target with the standard library. On other targets it provides only `wipe`, so an app's
@@ -130,13 +136,18 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   seals master keys through HPKE auth and auth-PSK wraps. It enforces enrollment round trips,
   seven-step atomic writes, post-unlock cleanup and the 30-day re-key timer. Every secret sits in a
   wiping buffer without unsafe code outside one test hook.
+- **Wallet engine.** `ofw-wallet` parses watch-only Taproot and P2WPKH descriptors and derives
+  bounded BIP-32 addresses. It verifies raw transactions against CVE-2017-12842 and validates
+  Proof-of-Work header chains. It holds no wallet state, labels, snapshots or chain sync yet.
 
 `wallet/supply-chain/` records an audit, a trusted publisher or an exemption for each vendored
 crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-font.md) and
 [modules/ofw-ui.md](modules/ofw-ui.md) describe the font crate and the UI core.
-[modules/ofw-http.md](modules/ofw-http.md), [modules/ofw-qr.md](modules/ofw-qr.md),
+[modules/ofw-http.md](modules/ofw-http.md) and [modules/ofw-core-rpc.md](modules/ofw-core-rpc.md)
+describe the HTTP client and the Bitcoin Core RPC client. [modules/ofw-qr.md](modules/ofw-qr.md),
 [modules/ofw-secret.md](modules/ofw-secret.md) and [modules/ofw-keyslot.md](modules/ofw-keyslot.md)
-describe the HTTP client, the QR and UR crate, the secret buffer and the keyslot crate.
+describe the QR and UR crate, the secret buffer and the keyslot crate.
+[modules/ofw-wallet.md](modules/ofw-wallet.md) describes the watch-only wallet engine.
 [modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS platform layer.
 
 The wallet's fuzz targets live in a separate workspace in `wallet-tools/fuzz/`. That workspace

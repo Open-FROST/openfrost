@@ -11,3 +11,39 @@ ofw-ui = { path = "../ofw-ui" }
 
 [dev-dependencies]
 ofw-raster = { path = "../ofw-raster" }
+
+[[test]]
+name = "a11y_elements"
+harness = false
+
+[[test]]
+name = "a11y_isolation"
+harness = false
+
+[[test]]
+name = "a11y_table_text"
+harness = false
+
+[[test]]
+name = "a11y_hardening"
+harness = false
+
+[[test]]
+name = "a11y_semantics"
+harness = false
+
+[[test]]
+name = "a11y_semantics_text"
+harness = false
+
+[[test]]
+name = "headless_activation"
+harness = false
+
+[[test]]
+name = "secure_key_repeat"
+harness = false
+
+[[test]]
+name = "step_wipe"
+harness = false

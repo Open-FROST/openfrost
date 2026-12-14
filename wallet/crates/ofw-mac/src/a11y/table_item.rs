@@ -5,6 +5,8 @@ use std::ffi::{c_void, CStr};
 use ofw_ui::{A11yNode, A11ySnapshot, NodeId, Role, SortDirection, States};
 
 use crate::a11y::runtime::{add_methods, with_live_node};
+use crate::a11y::tree::{is_data_row_in_table, is_header_row_node};
+use crate::a11y::value::is_child_selected;
 use crate::objc::{catch_panic, Bool, Class, Id, NSRange, Sel, ENC_BOOL_0, NO, YES};
 use crate::text_input::NS_NOT_FOUND;
 
@@ -49,13 +51,7 @@ pub(crate) unsafe fn register_table_item_methods(cls: Class) {
 }
 
 pub(crate) fn is_header_row(snapshot: &A11ySnapshot, node: &A11yNode) -> bool {
-    node.role == Role::Row
-        && !node.children.is_empty()
-        && node.children.iter().all(|&cid| {
-            snapshot
-                .node(cid)
-                .is_some_and(|c| c.role == Role::ColumnHeader)
-        })
+    is_header_row_node(snapshot, node)
 }
 
 pub(crate) fn data_row_ids(snapshot: &A11ySnapshot, node: &A11yNode) -> Vec<NodeId> {
@@ -63,20 +59,14 @@ pub(crate) fn data_row_ids(snapshot: &A11ySnapshot, node: &A11yNode) -> Vec<Node
         .iter()
         .copied()
         .filter(|&cid| {
-            snapshot.node(cid).is_some_and(|c| {
-                matches!(c.role, Role::Row | Role::ListItem)
-                    && !c.states.contains(States::INACCESSIBLE)
-                    && !is_header_row(snapshot, c)
-            })
+            snapshot
+                .node(cid)
+                .is_some_and(|c| is_data_row_in_table(snapshot, node, c))
         })
         .collect()
 }
 
-pub(crate) fn column_header_ids(
-    snapshot: &A11ySnapshot,
-    node: &A11yNode,
-    visible_only: bool,
-) -> Vec<NodeId> {
+pub(crate) fn column_header_ids(snapshot: &A11ySnapshot, node: &A11yNode) -> Vec<NodeId> {
     let mut out = Vec::new();
     for &cid in &node.children {
         let Some(child) = snapshot.node(cid) else {
@@ -85,26 +75,19 @@ pub(crate) fn column_header_ids(
         if child.states.contains(States::INACCESSIBLE) {
             continue;
         }
-        if child.role == Role::ColumnHeader && (!visible_only || is_visible(child)) {
+        if child.role == Role::ColumnHeader {
             out.push(child.id);
         } else if is_header_row(snapshot, child) {
-            collect_header_children(snapshot, child, visible_only, &mut out);
+            collect_header_children(snapshot, child, &mut out);
         }
     }
     out
 }
 
-fn collect_header_children(
-    snapshot: &A11ySnapshot,
-    row: &A11yNode,
-    visible_only: bool,
-    out: &mut Vec<NodeId>,
-) {
+fn collect_header_children(snapshot: &A11ySnapshot, row: &A11yNode, out: &mut Vec<NodeId>) {
     for &hid in &row.children {
         let ok = snapshot.node(hid).is_some_and(|h| {
-            h.role == Role::ColumnHeader
-                && !h.states.contains(States::INACCESSIBLE)
-                && (!visible_only || is_visible(h))
+            h.role == Role::ColumnHeader && !h.states.contains(States::INACCESSIBLE)
         });
         if ok {
             out.push(hid);
@@ -130,7 +113,40 @@ pub(crate) fn collect_row_headers(snap: &A11ySnapshot, table: &A11yNode) -> Vec<
     out
 }
 
-fn is_visible(node: &A11yNode) -> bool {
+/// `selected_row_ids` lists the table's selected data rows.
+pub(crate) fn selected_row_ids(snap: &A11ySnapshot, table: &A11yNode) -> Vec<NodeId> {
+    let selected = |&rid: &NodeId| {
+        snap.node(rid)
+            .is_some_and(|r| r.states.contains(States::SELECTED))
+    };
+    data_row_ids(snap, table)
+        .into_iter()
+        .filter(selected)
+        .collect()
+}
+
+/// `selected_cell_ids` lists the selected cells and row headers in the table's data rows.
+pub(crate) fn selected_cell_ids(snap: &A11ySnapshot, table: &A11yNode) -> Vec<NodeId> {
+    let mut out = Vec::new();
+    for rid in data_row_ids(snap, table) {
+        let Some(row) = snap.node(rid) else {
+            continue;
+        };
+        for &cid in &row.children {
+            let ok = snap.node(cid).is_some_and(|c| {
+                matches!(c.role, Role::Cell | Role::RowHeader)
+                    && c.states.contains(States::SELECTED)
+                    && !c.states.contains(States::INACCESSIBLE)
+            });
+            if ok {
+                out.push(cid);
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn is_visible(node: &A11yNode) -> bool {
     node.clip.map_or(!node.bounds.is_empty(), |c| {
         node.bounds.intersect(c).is_some()
     })
@@ -209,13 +225,10 @@ extern "C" fn on_row_index(this: Id, _cmd: Sel) -> isize {
 
 extern "C" fn on_selected(this: Id, _cmd: Sel) -> Bool {
     catch_panic(NO, || {
-        with_live_node(this, |_, _, node| {
-            if node.states.contains(States::SELECTED) {
-                YES
-            } else {
-                NO
-            }
-        })
+        with_live_node(
+            this,
+            |_, _, node| if is_child_selected(node) { YES } else { NO },
+        )
         .unwrap_or(NO)
     })
 }
