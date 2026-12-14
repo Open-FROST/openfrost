@@ -66,8 +66,8 @@ these checks.
    empty folder. While the record exists, every failure keeps the record or finishes the rollback. Once the
    record's `unlink` succeeds, the call is done.
 6. **Reports.** A failed erase leaves its record, or a whole wallet. A failed create leaves its
-   record and returns `ErasePending`, or rolls back and returns its failure. Create and erase
-   report success only after the record's `unlink`.
+   record and returns `ErasePending`, or rolls back and returns its failure. Erase reports success
+   only after the record's `unlink`. Create reports success only after the `unlink` and its sync.
 7. **Recovery.** Every crash leaves a state that the app's next call finishes. The probe reports
    `Empty`, and create runs. The probe reports `Locked`, and open or erase runs. The probe
    reports `ErasePending`, and erase runs. The probe reports `PermissionsChanged` for a found
@@ -132,7 +132,12 @@ with at most step 4's mode. Every failure from step 5 on runs the rollback below
 failure. `Uncertain`, `Damaged` and `Cleanup` roll back too, because the record still guards the
 new wallet. A failed staging deletion in step 15 only leaves the staging item.
 `OpenedWallet::keychain_cleanup_issue` reports the failure, and the next open deletes the item
-again. Step 17 ignores a failed sync after its `unlink`, like erase's last step (residual 4).
+again.
+
+A power loss after a failed sync in step 17 could bring the record back over a wallet that the
+caller already filled. So create hands out the wallet only after that sync. A failed `unlink` or
+sync writes the record again, as in step 5, and runs the rollback below under the record. If the
+record can't go back, create returns the failure and leaves the folder to the probe.
 
 ## Create rollback
 
@@ -264,8 +269,8 @@ again.
    app takes the lock first.
 4. **Power loss.** The harness models a process crash. A power loss can also drop a write that no
    sync covered. The syncs in these tables and `ofw-keyslot`'s own crash harness cover that case.
-   Create's step 17 and erase's step 8 ignore a failed sync after the record's `unlink`. A power
-   loss can then bring create's record back, and the next erase removes the new wallet.
+   Erase's step 8 ignores a failed sync after the record's `unlink`. A power loss can then bring
+   the record back, and the next erase finishes again. Create checks the same sync.
 5. **The made directory's identity.** POSIX has no call that makes and opens a directory at once.
    A same-user process that swaps the new directory between `mkdir` and `lstat` makes create
    treat the swapped directory as made. Such a process can change the folder anyway.

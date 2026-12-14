@@ -180,7 +180,7 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   deleted only after the promoted item reads back equal in constant time. A failed deletion shows
   in `OpenedWallet::keychain_cleanup_issue`. Staged-secret recovery at open uses the same verified
   promotion, and the open's sweep reports a failed deletion of the staging item. Create hands out
-  the wallet only after its last step deletes the record.
+  the wallet only after its last step deletes the record and syncs the directory.
 - **Failed creation (`new_wallet.rs`).** Create writes the erase record right after its entry
   check and deletes the record as its last step, after the fallback password. Every failure in
   between rolls the new wallet back, `Uncertain`, `Damaged` and `Cleanup` included. The rollback
@@ -189,7 +189,9 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   the files, deletes the record and removes a directory that create made. It keeps the floor item,
   like every erase. A found directory stays empty, at `0700` and excluded. A rollback that keeps
   its record returns `ErasePending`, and the next erase finishes the rollback. Otherwise create
-  returns the failure that started the rollback. A crash leaves the record, so the probe reports
+  returns the failure that started the rollback. A failed removal of the record, or a failed sync
+  after the removal, writes the record again and rolls back. A record that can't go back leaves
+  the folder to the probe, and create still fails. A crash leaves the record, so the probe reports
   `ErasePending`, and erase removes the new wallet. Stale `staging.<hash>` items are swept on
   password-only creation, on keychain opens that no password slot can match and on verified opens.
   Every create reports a failed staging deletion through `keychain_cleanup_issue`.

@@ -523,7 +523,9 @@ storage no longer repairs owner bits. Each smaller rule removes a class of findi
 Create takes only an absent or empty folder. It writes the erase record right after its entry
 check, and it deletes the record as its last step. Every failure in between rolls the new wallet
 back under the record, so create finishes or leaves no wallet. A crash leaves the record, and the
-next erase removes the new wallet, which held nothing yet. The earlier rules adopted a found
+next erase removes the new wallet, which held nothing yet. Create hands out the wallet only after
+the record's removal is durable. A failed sync after the removal puts the record back and rolls
+back. Otherwise a power loss could bring the record back over a wallet that the user had filled. The earlier rules adopted a found
 folder's leftovers and restored its mode. Those rules caused most findings about found folders,
 and five `CreatedIncomplete` outcomes that the app had to tell apart. A failed create now keeps a
 found folder empty, at `0700` and out of backups.

@@ -2,8 +2,10 @@
 
 #![forbid(unsafe_code)]
 
+use std::fs::File;
 use std::io::ErrorKind;
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::fs_atomic::{read_capped, sync, write_atomic, AtomicWriteError};
 use crate::fs_unix::unlink_at;
@@ -48,15 +50,28 @@ pub(crate) fn write_erase_record(root: &HardenedRoot) -> Result<(), StorageError
     })
 }
 
-/// Deletes the record, last of every wallet entry, and syncs the directory.
+/// Deletes erase's record, last of every wallet entry, and syncs the directory.
 ///
 /// The erase is done once the unlink succeeds. A failed sync after the unlink only lets a power
 /// loss bring the record back, and the next erase then resumes and finishes.
 pub(crate) fn remove_erase_record(root: &HardenedRoot) -> Result<(), StorageError> {
-    root.verify_root_identity(OP)
-        .map_err(|e| StorageError::Io(OP, e.kind()))?;
-    let fd = root.dir_fd();
-    unlink_at(&fd, ERASE_FILE, false).map_err(|e| StorageError::Io(OP, e.kind()))?;
+    let fd = unlink_record(root)?;
     let _ = sync(&fd);
     Ok(())
+}
+
+/// Deletes create's record and syncs the directory. A failed sync is an error here, because a
+/// power loss could bring the record back over a wallet that the caller already filled.
+pub(crate) fn remove_create_record(root: &HardenedRoot) -> Result<(), StorageError> {
+    let fd = unlink_record(root)?;
+    sync(&fd).map_err(|e| StorageError::Io(OP, e.kind()))
+}
+
+/// Unlinks the record and returns the directory's descriptor for the sync.
+fn unlink_record(root: &HardenedRoot) -> Result<Arc<File>, StorageError> {
+    let io = |kind| StorageError::Io(OP, kind);
+    root.verify_root_identity(OP).map_err(|e| io(e.kind()))?;
+    let fd = root.dir_fd();
+    unlink_at(&fd, ERASE_FILE, false).map_err(|e| io(e.kind()))?;
+    Ok(fd)
 }

@@ -13,7 +13,7 @@ use ofw_keyslot::{NewFactor, NewSlot, Password, Platform, RekeyClock, SlotId, St
 
 use crate::entropy::OsEntropy;
 use crate::erase_owner::OwnedItems;
-use crate::erase_record::{erase_pending, remove_erase_record, write_erase_record};
+use crate::erase_record::{erase_pending, remove_create_record, write_erase_record};
 use crate::keychain::KeychainBackend;
 use crate::record::unix_to_clock;
 use crate::root::HardenedRoot;
@@ -125,12 +125,16 @@ impl NewWallet {
 }
 
 impl Draft {
-    /// Deletes create's erase record, last, and hands out the wallet. A failed deletion rolls the
-    /// wallet back.
+    /// Deletes create's erase record, last, and hands out the wallet once the deletion is durable.
+    /// Any failure writes the record again and rolls the wallet back under the record. If the
+    /// record can't go back, create returns the failure and leaves the folder to the probe.
     pub(crate) fn finish(self, kc: &mut dyn KeychainBackend) -> Result<OpenedWallet, StorageError> {
-        match remove_erase_record(&self.wallet.root) {
-            Ok(()) => Ok(self.wallet),
-            Err(err) => Err(self.fail(err, kc)),
+        let Err(err) = remove_create_record(&self.wallet.root) else {
+            return Ok(self.wallet);
+        };
+        match write_erase_record(&self.wallet.root) {
+            Ok(()) => Err(self.fail(err, kc)),
+            Err(_) => Err(err),
         }
     }
 
