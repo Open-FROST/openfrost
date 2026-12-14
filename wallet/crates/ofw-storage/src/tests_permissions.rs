@@ -25,6 +25,15 @@ fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o7777
 }
 
+/// Tells whether this system opens a folder that the owner may search but not read. Only macOS
+/// has `O_SEARCH`.
+pub(crate) const SEARCH_ONLY_OPENS: bool = cfg!(target_os = "macos");
+
+/// Reports whether this system opens an owned folder with `mode`.
+pub(crate) fn opens_folder(mode: u32) -> bool {
+    mode & 0o400 != 0 || (SEARCH_ONLY_OPENS && mode & 0o100 != 0)
+}
+
 /// Modes that keep the owner's read and search bits, modes without one of the two, and a mode
 /// with a special bit.
 const CHANGED: [u32; 10] = [
@@ -92,7 +101,7 @@ fn the_repair_restores_a_folder_that_lost_owner_read_or_search() {
     let dir = TestDir::new("perm-repair-access");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     drop(create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap());
-    for changed in CHANGED {
+    for changed in CHANGED.into_iter().filter(|&mode| opens_folder(mode)) {
         set_mode(&wdir, changed);
         repair_wallet_permissions(&wdir).unwrap_or_else(|e| panic!("{changed:o}: {e:?}"));
         assert_eq!(mode(&wdir), 0o700, "after {changed:o}");
@@ -101,13 +110,15 @@ fn the_repair_restores_a_folder_that_lost_owner_read_or_search() {
 }
 
 /// Storage reaches a folder only through a descriptor, and a folder without the owner's read and
-/// search bits opens no descriptor. The user restores access outside the app.
+/// search bits opens no descriptor. Other systems than macOS also need the read bit. The user
+/// restores access outside the app.
 #[test]
-fn the_repair_refuses_a_folder_whose_owner_has_neither_read_nor_search() {
+fn the_repair_refuses_a_folder_that_opens_no_descriptor() {
     let dir = TestDir::new("perm-repair-none");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     drop(create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap());
-    for changed in [0o000, 0o200] {
+    let shut = CHANGED.into_iter().filter(|&mode| !opens_folder(mode));
+    for changed in [0o000, 0o200].into_iter().chain(shut) {
         set_mode(&wdir, changed);
         let denied = Err(StorageError::Io(
             "open_dir",

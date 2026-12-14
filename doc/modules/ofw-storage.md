@@ -59,8 +59,10 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   treats the directory as made only when the pair matches. It records the mode in a `DirOrigin`
   and tightens the mode to `0700` through the locked descriptor. A directory that the owner may
   not list gets the owner's read and search bits for the entry check. A failed check puts the old
-  mode back. New folders get exactly `0700` and new files exactly `0600` under any umask, each
-  through a descriptor. Create excludes the folder from backups right after the lock, before the
+  mode back. New folders get exactly `0700` and new files exactly `0600` under any umask that
+  lets create open the new folder, each through a descriptor. Other systems need the owner's read
+  bit for the open, and macOS needs the owner's search bit. Under a umask that clears the needed
+  bit, create removes the folder that create made and returns `RestrictiveUmask`. Create excludes the folder from backups right after the lock, before the
   sweep. A failure
   before the lock leaves the directory, because another session may hold the lock. A later
   failure runs `DirOrigin::restore` under the lock. After a definite create failure,
@@ -289,7 +291,7 @@ that this crate cannot safely wipe.
 
 ## Tests and fuzz targets
 
-- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 131 deterministic
+- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 132 deterministic
   tests on macOS with zero live OS keychain writes. `StorageDraw` names every random draw, and a
   test traces the draws. `FaultyKeychain` wraps
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase
@@ -299,7 +301,8 @@ that this crate cannot safely wipe.
   [ofw-storage-protocol.md](ofw-storage-protocol.md) describes. Each sweep runs in one thread.
   The default run sweeps four representative operations in about a minute on three cores. Run
   `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 25 sweeps. Two sweeps
-  run create and erase in a child process under the umask `0477`. Keychain tests cover OS
+  run create and erase in a child process under a restrictive umask, `0477` on macOS and `0377`
+  elsewhere. A test runs create under the umask `0577` and expects `RestrictiveUmask`. Keychain tests cover OS
   entropy, `MemoryKeychain`, `NoKeychain`, `KeychainFloor`, CoreFoundation type guards and
   `Security.framework` dictionary attributes. Filesystem tests cover path validation, `0700`/`0600`
   modes, `flock`, symlinks, hard links, FIFOs, sync faults, allowlisted erasure and Time Machine

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 use std::fs;
+use std::io::ErrorKind;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -13,9 +14,11 @@ use crate::layout::KEYRING_TEMP_FILE;
 use crate::root::HardenedRoot;
 use crate::tests_create::private_dir;
 use crate::tests_lifecycle::{TestDir, T0};
+use crate::tests_permissions::opens_folder;
 use crate::unlock::CreateAuth;
 use crate::wallet_create::create_wallet;
 use crate::wallet_erase::erase_wallet;
+use crate::StorageError;
 
 fn set_mode(path: &Path, mode: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
@@ -49,6 +52,7 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
+/// A found folder that this system can't open keeps its mode, and create names the open.
 #[test]
 fn create_takes_a_found_folder_that_the_owner_may_not_list() {
     let dir = TestDir::new("modes-found");
@@ -57,9 +61,15 @@ fn create_takes_a_found_folder_that_the_owner_may_not_list() {
         let wdir = dir.0.join(format!("found-{found:o}"));
         fs::create_dir(&wdir).unwrap();
         set_mode(&wdir, found);
-        let created = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0);
-        drop(created.unwrap_or_else(|e| panic!("{found:o}: {e:?}")));
-        assert_eq!(mode(&wdir), 0o700, "{found:o}");
+        let created = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).map(drop);
+        if opens_folder(found) {
+            created.unwrap_or_else(|e| panic!("{found:o}: {e:?}"));
+            assert_eq!(mode(&wdir), 0o700, "{found:o}");
+        } else {
+            let denied = StorageError::Io("open_dir", ErrorKind::PermissionDenied);
+            assert_eq!(created, Err(denied), "{found:o}");
+            assert_eq!(mode(&wdir), found);
+        }
     }
 }
 

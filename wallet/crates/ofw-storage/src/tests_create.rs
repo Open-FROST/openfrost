@@ -11,6 +11,7 @@ use ofw_keyslot::{ChangeCause, ChangeError, MissingFloor};
 
 use crate::fault::plan::{self, Mode};
 use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain};
+#[cfg(target_os = "macos")]
 use crate::tests_create_restore::position;
 use crate::tests_faulty_keychain::{on_nth, Fault, FaultyKeychain, Op};
 use crate::tests_lifecycle::{pw, TestDir, T0};
@@ -233,6 +234,7 @@ fn create_leaves_a_new_directory_that_it_could_not_lock() {
 }
 
 /// Returns the numbered calls of a keychain create over planted leftovers.
+#[cfg(target_os = "macos")]
 fn create_over_leftovers(wdir: &Path, target: Option<usize>) -> Vec<&'static str> {
     plant_creation_leftovers(wdir);
     plan::arm(target.map(|at| (at, Mode::FailOnce)));

@@ -14,8 +14,8 @@ use crate::dir_origin::DirOrigin;
 use crate::fs_atomic::erase_wallet_dir_entries;
 use crate::fs_open::{
     anchor_canonical_path, ensure_dir_empty, ensure_owned_dir, lock_dir_exclusive, make_root_dir,
-    metadata_dev_ino, mode_changed, open_dir_for_create, sync_parent_dir, tighten_dir_mode,
-    validate_no_follow_path, OWNER_LIST, OWNER_SEARCH,
+    metadata_dev_ino, mode_changed, open_dir_for_create, remove_made_dir, sync_parent_dir,
+    tighten_dir_mode, validate_no_follow_path, OWNER_LIST, OWNER_SEARCH,
 };
 use crate::fs_unix::{exclude_from_time_machine_fd, fchmod_mode};
 use crate::{BackupWarning, StorageError};
@@ -118,7 +118,12 @@ impl HardenedRoot {
             Err(e) => return Err(StorageError::Io("stat_dir", e.kind())),
             Ok(_) => None,
         };
-        Self::lock_empty(&path, made)
+        match (Self::lock_empty(&path, made), made) {
+            (Err(StorageError::Io("open_dir", ErrorKind::PermissionDenied)), Some(made)) => {
+                Err(refuse_umask(&path, made))
+            }
+            (locked, _) => locked,
+        }
     }
 
     /// Locks the directory before any change. A failure before the lock leaves the directory to
@@ -257,6 +262,14 @@ fn refuse_changed_mode(path: &Path) -> Result<(), StorageError> {
         true => Err(StorageError::PermissionsChanged),
         false => Ok(()),
     }
+}
+
+/// Answers a folder that create made and then couldn't open. The umask cleared the owner's read
+/// bit, or on macOS the search bit too. No session can hold the lock of a folder that no process
+/// opens, so create removes the empty folder.
+fn refuse_umask(path: &Path, made: (u64, u64)) -> StorageError {
+    let _ = remove_made_dir(path, made);
+    StorageError::RestrictiveUmask
 }
 
 fn map_io(op: &'static str, err: io::Error) -> IoError {

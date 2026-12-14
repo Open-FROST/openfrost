@@ -64,6 +64,18 @@ pub(crate) fn make_root_dir(path: &Path) -> io::Result<(u64, u64)> {
     Ok(metadata_dev_ino(&meta))
 }
 
+/// Removes the empty folder at `path` when the folder still has the identity `made`, which create
+/// read right after making the folder.
+pub(crate) fn remove_made_dir(path: &Path, made: (u64, u64)) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_dir() || metadata_dev_ino(&meta) != made {
+        return Err(io::Error::from(ErrorKind::InvalidInput));
+    }
+    crate::fault::point("rmdir")?;
+    fs::remove_dir(path)?;
+    sync_parent_dir(path)
+}
+
 /// Flushes the parent directory entry of `path` to durable storage after create or remove.
 pub(crate) fn sync_parent_dir(path: &Path) -> io::Result<()> {
     let parent = match path.parent() {

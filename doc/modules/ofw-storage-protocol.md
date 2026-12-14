@@ -96,7 +96,7 @@ the cap never affects these checks. The staging proof and the last-folder check 
 
 | Step | Calls | Durable after the step | Next call after a crash after the step |
 | --- | --- | --- | --- |
-| 1. Make an absent directory and read its device and inode | `mkdir`, `lstat` | An empty directory, `0700` unless the umask cleared bits | Create accepts the empty directory, after the repair refuses a changed mode. |
+| 1. Make an absent directory and read its device and inode | `mkdir`, `lstat` | An empty directory, `0700` unless the umask cleared bits | Create accepts the empty directory, after the repair refuses a changed mode. A folder that the umask left without the bit that the open needs goes again (`rmdir`, `sync`), and create returns `RestrictiveUmask`. |
 | 2. Lock the directory, record its mode and sync a new directory's entry | `flock`, `fstat`, `sync` | Nothing new | Create runs again. |
 | 3. Add the owner's read and search bits when the owner may not list the directory, then check the entries | `fchmod`, `read` | The directory with the two bits | Create runs again (residual 1). |
 | 4. Set a found directory's mode to exactly `0700` | `fchmod`, `fstat` | The directory at `0700` | Create runs again (residual 1). |
@@ -315,7 +315,7 @@ once without faults and number its calls. They then run the operation again for 
 call, once with only that call failing and once with a crash at that call. Each sweep runs in one
 thread. The default run sweeps four representative operations. The command
 `cargo test -p ofw-storage -- --include-ignored every_call_of` runs all 25 sweeps. The umask
-sweeps run in a child process whose umask is `0477`. `src/tests_crash_checks.rs` and
+sweeps run in a child process whose umask is `0477` on macOS and `0377` elsewhere. `src/tests_crash_checks.rs` and
 `src/tests_crash_guards.rs` hold the checks, and `src/tests_crash_recover.rs` runs recovery.
 `src/tests_crash_scenario.rs` and `src/tests_crash_fixtures.rs` make the scenarios.
 
@@ -363,4 +363,4 @@ sweeps run in a child process whose umask is `0477`. `src/tests_crash_checks.rs`
 - an erase of a moved and unpromoted wallet, and an erase of a copy below the floor,
 - a resumed erase, from a crash right after the record, after the last keychain deletion, after
   the keyring's wipe and after the keyring's `unlink`,
-- a keychain create in a new directory and a fresh erase, each under the umask `0477`.
+- a keychain create in a new directory and a fresh erase, each under a restrictive umask.

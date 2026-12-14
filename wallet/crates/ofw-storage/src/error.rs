@@ -220,6 +220,10 @@ pub enum StorageError {
     /// The wallet folder's mode is no longer `0700`. The app asks the user to confirm a repair and
     /// then calls [`crate::repair_wallet_permissions`].
     PermissionsChanged,
+    /// The process umask kept create from opening the folder that create made. Other systems need
+    /// the owner's read bit, and macOS needs the owner's search bit. Create removes the empty
+    /// folder, and the app asks for a umask that keeps the owner's bits, such as `077`.
+    RestrictiveUmask,
 }
 
 impl fmt::Display for StorageError {
@@ -248,6 +252,7 @@ impl fmt::Display for StorageError {
             Self::Password(err) => err.fmt(f),
             Self::CreatedIncomplete(part) => write!(f, "create made the wallet, but {part}"),
             Self::PermissionsChanged => f.write_str("the wallet folder's permissions changed"),
+            Self::RestrictiveUmask => f.write_str("the umask keeps the owner from a new folder"),
         }
     }
 }

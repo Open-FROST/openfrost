@@ -1,6 +1,6 @@
-//! Crash sweeps under a restrictive umask, which clears the owner's read bit of every new entry.
-//! Each new entry then gets its own numbered `fchmod`, and the sweeps stop and fail that call
-//! too. The umask is process-wide, so each sweep runs in a child copy of the test binary.
+//! Crash sweeps under a restrictive umask, which clears owner bits of every new entry. Each new
+//! entry then gets its own numbered `fchmod`, and the sweeps stop and fail that call too. The
+//! umask is process-wide, so each sweep runs in a child copy of the test binary.
 
 #![forbid(unsafe_code)]
 
