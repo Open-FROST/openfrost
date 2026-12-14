@@ -52,7 +52,10 @@ so results stay byte-for-byte deterministic.
   outpoint always agree. An origin must be an abbreviated descriptor with only key origins, such
   as `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
   `sortedmulti`, inside `sh` and `wsh` where descriptors allow them. The store keeps one canonical
-  spelling: a lowercase fingerprint and `'` for hardened steps.
+  spelling: a lowercase fingerprint and `'` for hardened steps. `label_for` and `get` take the
+  asking wallet's origin, which `WalletDescriptor::abbreviated_origin` gives. A lookup returns the
+  record with that origin first and a record without an origin as the fallback. It never returns
+  a record of another origin, so one account never shows another account's label.
   It caps a document at `16 MiB`, a label at `64 KiB`, and the store at `100_000` records and
   `12 MiB`. The store counts each record as its exact compact JSON line, escapes and synced
   `spendable` flags included. An edit that would pass the cap fails and changes nothing, so every
@@ -114,7 +117,8 @@ type. A format that needs a key into wallet data uses the smallest pure type, su
   label store caps.
 - Labels and freeze flags inside wallet snapshots, and the snapshot byte cap over labels,
   transactions, and headers.
-- Label lookup for history views and the unlabeled-coin notifications.
+- Label lookup for history views, which passes the wallet's `abbreviated_origin` to `label_for`,
+  and the unlabeled-coin notifications.
 
 ## Security
 

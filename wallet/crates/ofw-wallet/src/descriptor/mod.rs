@@ -181,6 +181,15 @@ impl WalletDescriptor {
             .expect("canonical descriptor uses BIP-380 charset")
     }
 
+    /// `abbreviated_origin` returns this wallet's BIP-329 origin, such as
+    /// `tr([73c5da0a/86'/0'/0'])`.
+    ///
+    /// [`crate::LabelStore::label_for`] takes it to pick this wallet's labels. A descriptor without
+    /// key origin information returns `None`.
+    pub fn abbreviated_origin(&self) -> Option<String> {
+        self.format_abbreviated_origin()
+    }
+
     /// `to_keychain_string` formats the single-path descriptor of `keychain` with a valid BIP-380
     /// checksum.
     ///

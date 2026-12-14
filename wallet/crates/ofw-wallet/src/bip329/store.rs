@@ -6,10 +6,10 @@ use std::str::FromStr;
 
 use bitcoin::OutPoint;
 
+use crate::bip329::origin::normalize_origin;
 use crate::bip329::{
-    edit_records_checked, empty_record, parse, record_bytes, record_key, record_to_value,
-    stage_jsonl_records, validate_label_text, Bip329Record, Bip329Type, RecordKey, RecordMap,
-    MAX_BIP329_BYTES, MAX_BIP329_RECORDS, MAX_STORE_BYTES,
+    edit_records_checked, empty_record, parse, record_to_value, stage_jsonl_records,
+    validate_label_text, Bip329Record, Bip329Type, RecordKey, RecordMap, MAX_BIP329_BYTES,
 };
 use crate::{WalletError, WalletNetwork};
 
@@ -59,17 +59,40 @@ impl LabelStore {
         self.records.is_empty()
     }
 
-    /// `get` looks up a stored record by `(record_type, reference)`, preferring un-origined entries.
-    pub fn get(&self, record_type: Bip329Type, reference: &str) -> Option<&Bip329Record> {
-        let base = (record_type, reference.to_owned(), None);
+    /// `get` looks up the record of `(record_type, reference)` with exactly `origin`.
+    ///
+    /// `origin` matches in any spelling that normalizes to the stored one.
+    pub fn get(
+        &self,
+        record_type: Bip329Type,
+        reference: &str,
+        origin: Option<&str>,
+    ) -> Option<&Bip329Record> {
+        let origin = match origin {
+            Some(text) => Some(normalize_origin(text).ok()?),
+            None => None,
+        };
         self.records
-            .get(&base)
-            .or_else(|| self.matching_records(record_type, reference).next())
+            .get(&(record_type, reference.to_owned(), origin))
     }
 
-    /// `label_for` borrows the non-empty label text attached to `(record_type, reference)`.
-    pub fn label_for(&self, record_type: Bip329Type, reference: &str) -> Option<&str> {
-        self.matching_records(record_type, reference)
+    /// `label_for` returns the non-blank label of `(record_type, reference)` for the wallet with
+    /// the BIP-329 `origin`.
+    ///
+    /// The record with that origin comes first, and a record without an origin is the fallback. A
+    /// record of another origin never matches, so one account never shows another account's
+    /// label. Pass [`crate::WalletDescriptor::abbreviated_origin`] as `origin`.
+    pub fn label_for(
+        &self,
+        record_type: Bip329Type,
+        reference: &str,
+        origin: Option<&str>,
+    ) -> Option<&str> {
+        let own = origin.and_then(|_| self.get(record_type, reference, origin));
+        let shared = self.get(record_type, reference, None);
+        [own, shared]
+            .into_iter()
+            .flatten()
             .filter_map(|rec| rec.label.as_deref())
             .find(|text| !text.trim().is_empty())
     }
@@ -188,67 +211,6 @@ impl LabelStore {
             .join("\n")
     }
 
-    /// Inserts or merges one already-validated BIP-329 record while keeping output freeze state
-    /// synchronized across origins and enforcing cumulative byte bounds.
-    ///
-    /// On error the store can hold part of the change, so callers stage the store on a clone.
-    pub(crate) fn upsert_record(&mut self, mut record: Bip329Record) -> Result<(), WalletError> {
-        let key = record_key(&record);
-        if record.record_type == Bip329Type::Output && record.spendable.is_none() {
-            // A record that joins a frozen or unfrozen outpoint takes its flag, so the records of
-            // one outpoint always agree and an export re-imports to the same bytes.
-            record.spendable = self
-                .matching_records(Bip329Type::Output, &record.reference)
-                .find_map(|rec| rec.spendable);
-        }
-        let spendable = record.spendable;
-        let ref_copy = record.reference.clone();
-        if let Some(text) = record.label.as_deref().filter(|s| !s.trim().is_empty()) {
-            self.push_recent(text);
-        }
-        self.merge_record_checked(key, record)?;
-        if let Some(sp) = spendable {
-            self.sync_output_spendable(&ref_copy, sp)?;
-        }
-        Ok(())
-    }
-
-    fn merge_record_checked(
-        &mut self,
-        key: RecordKey,
-        rec: Bip329Record,
-    ) -> Result<(), WalletError> {
-        let Some(existing) = self.records.get(&key) else {
-            return self.insert_checked(key, rec);
-        };
-        let mut merged = existing.clone();
-        merged.label = rec.label.or(merged.label);
-        merged.spendable = rec.spendable.or(merged.spendable);
-        let next = self
-            .total_bytes
-            .saturating_sub(record_bytes(existing))
-            .saturating_add(record_bytes(&merged));
-        if next > MAX_STORE_BYTES {
-            return Err(WalletError::LabelTooLarge);
-        }
-        self.total_bytes = next;
-        self.records.insert(key, merged);
-        Ok(())
-    }
-
-    fn insert_checked(&mut self, key: RecordKey, rec: Bip329Record) -> Result<(), WalletError> {
-        if self.records.len() >= MAX_BIP329_RECORDS {
-            return Err(WalletError::InvalidLabelRecord);
-        }
-        let next = self.total_bytes.saturating_add(record_bytes(&rec));
-        if next > MAX_STORE_BYTES {
-            return Err(WalletError::LabelTooLarge);
-        }
-        self.total_bytes = next;
-        self.records.insert(key, rec);
-        Ok(())
-    }
-
     fn matching_keys(&self, record_type: Bip329Type, reference: &str) -> Vec<RecordKey> {
         let target = reference.to_owned();
         let start = (record_type, target.clone(), None);
@@ -278,6 +240,9 @@ impl LabelStore {
         self.recent.truncate(MAX_RECENT_LABELS);
     }
 }
+
+#[path = "store_merge.rs"]
+mod merge;
 
 #[cfg(test)]
 #[path = "store_tests.rs"]

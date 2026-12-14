@@ -43,7 +43,7 @@ fn bip329_all_six_types_round_trip_and_sync_freeze() {
     assert_eq!(store.len(), 6);
     assert!(store.is_output_frozen(op) && store.frozen_outpoints().contains(&op));
     assert_eq!(
-        store.label_for(Bip329Type::Output, &op_str),
+        store.label_for(Bip329Type::Output, &op_str, None),
         Some("ColdCoin")
     );
     let exported = store.export_jsonl();
@@ -53,7 +53,7 @@ fn bip329_all_six_types_round_trip_and_sync_freeze() {
     store.set_output_spendable(op, true).unwrap();
     assert!(!store.is_output_frozen(op));
     assert_eq!(
-        store.label_for(Bip329Type::Output, &op_str),
+        store.label_for(Bip329Type::Output, &op_str, None),
         Some("ColdCoin")
     );
 }
@@ -103,7 +103,11 @@ fn bip329_label_and_spendable_sync_across_origins_and_fast_fail_huge_xpub() {
     store
         .set_label(Bip329Type::Output, op.to_string(), "", NET)
         .unwrap();
-    assert_eq!(store.label_for(Bip329Type::Output, &op.to_string()), None);
+    let origin = Some("tr([11111111/86h/0h/0h])");
+    assert_eq!(
+        store.label_for(Bip329Type::Output, &op.to_string(), origin),
+        None
+    );
     let unfreeze = format!(r#"{{"type":"output","ref":"{op}","spendable":true}}"#);
     store.import_jsonl(&unfreeze, NET).unwrap();
     assert!(!store.is_output_frozen(op) && !store.frozen_outpoints().contains(&op));
@@ -137,7 +141,7 @@ fn bip329_unfreeze_propagates_and_distinct_origins_stay_separate() {
 }
 
 #[test]
-fn bip329_uncompressed_pubkey_unknown_type_skip_and_order_independent_eq() {
+fn bip329_uncompressed_pubkey_and_unknown_type_skip() {
     let pk = Xpub::from_str(MAIN_XPUB).unwrap().public_key;
     let comp = hex::encode(&pk.serialize());
     let uncomp = hex::encode(&pk.serialize_uncompressed());
@@ -150,8 +154,18 @@ fn bip329_uncompressed_pubkey_unknown_type_skip_and_order_independent_eq() {
     );
     let mut store = LabelStore::new();
     assert_eq!(store.import_jsonl(&jsonl, NET), Ok(2));
-    assert_eq!(store.label_for(Bip329Type::Pubkey, &comp), Some("Comp"));
-    assert_eq!(store.label_for(Bip329Type::Pubkey, &uncomp), Some("Uncomp"));
+    assert_eq!(
+        store.label_for(Bip329Type::Pubkey, &comp, None),
+        Some("Comp")
+    );
+    assert_eq!(
+        store.label_for(Bip329Type::Pubkey, &uncomp, None),
+        Some("Uncomp")
+    );
+}
+
+#[test]
+fn label_store_equality_ignores_insert_order() {
     let (mut s1, mut s2) = (LabelStore::new(), LabelStore::new());
     let tx2 = Txid::from_byte_array([0x22; 32]).to_string();
     s1.set_label(Bip329Type::Tx, SAMPLE_TXID, "First", NET)
