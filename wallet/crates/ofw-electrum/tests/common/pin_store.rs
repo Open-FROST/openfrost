@@ -3,13 +3,16 @@
 #![forbid(unsafe_code)]
 
 use std::cell::Cell;
-use std::io::Read;
-use std::net::{SocketAddr, TcpListener};
+use std::io::{self, Read};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ofw_electrum::{ElectrumEndpoint, ElectrumStream, ElectrumTlsPolicy, ElectrumTransport};
+use ofw_electrum::{
+    ElectrumClient, ElectrumEndpoint, ElectrumError, ElectrumLimits, ElectrumStream,
+    ElectrumTimeouts, ElectrumTlsPolicy, ElectrumTransport,
+};
 use ofw_tls::{CertPin, MemoryPinStore, PinKind, PinStore, PinTarget, ServerName};
 
 /// `sleep_until` sleeps until monotonic time reaches or passes `deadline`.
@@ -64,28 +67,62 @@ pub fn tofu_transport(store: &mut dyn PinStore, now: u64) -> ElectrumTransport<'
     }
 }
 
-/// `spawn_stalled_tls_peer` accepts one socket, reads a ClientHello byte and holds the socket.
-pub fn spawn_stalled_tls_peer() -> (
-    SocketAddr,
-    mpsc::Sender<()>,
-    mpsc::Receiver<bool>,
-    JoinHandle<()>,
-) {
+/// `connect_tofu` opens a fresh TOFU Electrum TLS session to `addr` using `timeouts`.
+pub fn connect_tofu(
+    addr: SocketAddr,
+    now: u64,
+    timeouts: ElectrumTimeouts,
+) -> Result<ElectrumClient<ElectrumStream>, ElectrumError> {
+    let mut store = MemoryPinStore::new();
+    ElectrumClient::connect(
+        &endpoint(addr),
+        tofu_transport(&mut store, now),
+        timeouts,
+        ElectrumLimits::default(),
+    )
+}
+
+fn accept_until_done(listener: &TcpListener, done_rx: &mpsc::Receiver<()>) -> Option<TcpStream> {
+    listener.set_nonblocking(true).ok()?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match listener.accept() {
+            Ok((tcp, _)) => {
+                tcp.set_nonblocking(false).ok()?;
+                return Some(tcp);
+            }
+            Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                if !matches!(done_rx.try_recv(), Err(mpsc::TryRecvError::Empty))
+                    || Instant::now() >= deadline
+                {
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+/// `spawn_stalled_tls_peer` accepts one socket, reports whether ClientHello arrived and holds it.
+pub fn spawn_stalled_tls_peer() -> (SocketAddr, mpsc::Sender<()>, JoinHandle<bool>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
+    let (ready_tx, ready_rx) = mpsc::channel();
     let (done_tx, done_rx) = mpsc::channel::<()>();
-    let (hello_tx, hello_rx) = mpsc::channel::<bool>();
     let handle = thread::spawn(move || {
-        let Ok((mut tcp, _)) = listener.accept() else {
-            return;
+        let _ = ready_tx.send(());
+        let Some(mut tcp) = accept_until_done(&listener, &done_rx) else {
+            return false;
         };
         let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
         let mut first = [0u8; 1];
-        let saw_hello = matches!(tcp.read(&mut first), Ok(1) if first[0] == 0x16);
-        let _ = hello_tx.send(saw_hello);
+        let saw_hello = tcp.read_exact(&mut first).is_ok() && first[0] == 0x16;
         let _ = done_rx.recv_timeout(Duration::from_secs(15));
+        saw_hello
     });
-    (addr, done_tx, hello_rx, handle)
+    let _ = ready_rx.recv();
+    (addr, done_tx, handle)
 }
 
 /// `spawn_silent_tcp_peer` accepts one socket and holds it silent until signaled or 15 s elapse.

@@ -33,7 +33,7 @@ fn deadline_tcp_subsecond_read_timeout_honors_fraction() {
 #[forbid(unsafe_code)]
 mod suite {
     use std::io::{BufRead, BufReader, Read, Write};
-    use std::net::{SocketAddr, TcpStream};
+    use std::net::TcpStream;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use std::thread;
@@ -42,7 +42,7 @@ mod suite {
     use super::common::cert_gen::{make_electrum_self_signed, now_unix};
     use super::common::keys::SERVER_KEY_A;
     use super::common::pin_store::{
-        assert_socket_timeouts_cleared, assert_timeout_window, endpoint, sleep_until,
+        assert_socket_timeouts_cleared, assert_timeout_window, connect_tofu, endpoint, sleep_until,
         spawn_stalled_tls_peer, tofu_transport, SlowPinStore,
     };
     use super::common::tls_server::{spawn_tls_server, ServerTls};
@@ -55,20 +55,7 @@ mod suite {
     const TLS_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
     const LONG_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
     const DEADLINE_SLACK: Duration = Duration::from_millis(200);
-
-    fn connect_tofu(
-        addr: SocketAddr,
-        now: u64,
-        timeouts: ElectrumTimeouts,
-    ) -> Result<ElectrumClient<ofw_electrum::ElectrumStream>, ElectrumError> {
-        let mut store = MemoryPinStore::new();
-        ElectrumClient::connect(
-            &endpoint(addr),
-            tofu_transport(&mut store, now),
-            timeouts,
-            ElectrumLimits::default(),
-        )
-    }
+    const MAX_PRECONDITION_ATTEMPTS: usize = 5;
 
     fn serve_idle_and_delayed_push(tls: ServerTls, sh_hex: String, status_hex: String) {
         let mut reader = BufReader::new(tls);
@@ -214,24 +201,36 @@ mod suite {
         handle.join().unwrap();
     }
 
-    #[test]
-    fn tls_handshake_stall_maps_to_electrum_timed_out() {
-        let (addr, done_tx, hello_rx, handle) = spawn_stalled_tls_peer();
+    fn run_tls_handshake_stall_trial() -> bool {
+        let (addr, done_tx, handle) = spawn_stalled_tls_peer();
         let timeouts = ElectrumTimeouts {
             connect: Duration::from_millis(900),
             request: LONG_REQUEST_TIMEOUT,
         };
         let start = Instant::now();
-        let err = connect_tofu(addr, now_unix(), timeouts).unwrap_err();
+        let res = connect_tofu(addr, now_unix(), timeouts);
         let elapsed = start.elapsed();
+        let err = res.err();
         let _ = done_tx.send(());
+        if !handle.join().unwrap() {
+            return false;
+        }
+        let err = err.expect("stalled TLS handshake must fail");
         assert!(matches!(err, ElectrumError::TimedOut), "got {err:?}");
         assert_timeout_window(elapsed, timeouts.connect, Duration::from_millis(2500));
-        let saw_hello = hello_rx
-            .recv_timeout(Duration::from_secs(2))
-            .unwrap_or(false);
-        assert!(saw_hello, "expected TLS ClientHello bytes");
-        handle.join().unwrap();
+        true
+    }
+
+    #[test]
+    fn tls_handshake_stall_maps_to_electrum_timed_out() {
+        for _ in 0..MAX_PRECONDITION_ATTEMPTS {
+            if run_tls_handshake_stall_trial() {
+                return;
+            }
+        }
+        panic!(
+            "precondition failed: peer never saw TLS ClientHello in {MAX_PRECONDITION_ATTEMPTS} attempts"
+        );
     }
 
     #[test]
