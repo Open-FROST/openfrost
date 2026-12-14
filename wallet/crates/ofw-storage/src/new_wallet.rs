@@ -50,8 +50,8 @@ impl NewWallet {
                 return Err(StorageError::KeyslotStart(err));
             }
         }
-        root.apply_time_machine_exclusion();
-        origin.note_exclusion(root.backup_warning().is_none());
+        let added = root.apply_time_machine_exclusion();
+        origin.note_exclusion(added);
         Ok(Self {
             root,
             states,

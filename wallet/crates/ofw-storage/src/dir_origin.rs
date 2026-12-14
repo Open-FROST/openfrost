@@ -7,43 +7,38 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use crate::fs_unix::{
-    fchmod_mode, has_time_machine_exclusion_fd, remove_time_machine_exclusion_fd,
-};
+use crate::fs_unix::{fchmod_mode, remove_time_machine_exclusion_fd};
 use crate::root::HardenedRoot;
 use crate::StorageError;
 
 /// Permission and special mode bits that `fchmod` restores.
 const MODE_BITS: u32 = 0o7777;
 
-/// This record holds a wallet directory's mode and backup exclusion from before creation.
+/// This record holds a wallet directory's mode from before creation, and whether creation added
+/// the backup exclusion.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct DirOrigin {
     created: bool,
     mode: libc::mode_t,
-    excluded: bool,
     added_exclusion: bool,
 }
 
 impl DirOrigin {
-    /// Records a directory's mode and backup exclusion before creation changes the directory. An
-    /// exclusion that can't be read counts as present, so that restore never removes the exclusion.
+    /// Records a directory's mode before creation changes the directory.
     pub(crate) fn capture(dir: &File, created: bool) -> io::Result<Self> {
         let mode = libc::mode_t::try_from(dir.metadata()?.mode() & MODE_BITS)
             .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
-        let excluded = has_time_machine_exclusion_fd(dir).unwrap_or(true);
         Ok(Self {
             created,
             mode,
-            excluded,
             added_exclusion: false,
         })
     }
 
-    /// Notes whether create's backup exclusion took effect, so that restore removes the exclusion
-    /// only when create added the exclusion.
-    pub(crate) fn note_exclusion(&mut self, applied: bool) {
-        self.added_exclusion = applied && !self.excluded;
+    /// Notes whether create's backup exclusion added the attribute, so that restore removes only
+    /// an exclusion that create added.
+    pub(crate) fn note_exclusion(&mut self, added: bool) {
+        self.added_exclusion = added;
     }
 
     /// Removes a directory that creation made, or undoes creation's changes to a found directory.

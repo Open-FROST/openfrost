@@ -115,11 +115,13 @@ impl HardenedRoot {
         Ok(root)
     }
 
-    /// Applies macOS's Time Machine exclusion xattr on the locked directory descriptor.
-    pub(crate) fn apply_time_machine_exclusion(&mut self) {
-        self.backup_warning = exclude_from_time_machine_fd(&self.dir_fd)
-            .err()
+    /// Applies macOS's Time Machine exclusion xattr on the locked directory descriptor. Returns
+    /// whether this call added the attribute.
+    pub(crate) fn apply_time_machine_exclusion(&mut self) -> bool {
+        let applied = exclude_from_time_machine_fd(&self.dir_fd);
+        self.backup_warning = (applied.as_ref().err())
             .map(|err| BackupWarning::TimeMachineExclusionFailed(err.kind()));
+        applied.unwrap_or(false)
     }
 
     /// Returns the anchored canonical root directory path.
