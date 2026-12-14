@@ -225,7 +225,10 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   without password slots reports no keychain unlock.
 - **Re-keys and orphan sweeps.** Desktop storage re-keys only on an explicit change, such as
   `replace_password_slot` (ADR 49). `replace_password_slot` sweeps orphaned `pwslot.*` items only
-  after a verified commit while the session stays unlocked.
+  after a verified commit while the session stays unlocked. After each committed change, the
+  session reads the floor once more. A floor above the new generation means that another copy
+  committed meanwhile. The change then returns `Cleanup(BelowFloor)`, the session locks and no
+  sweep runs.
   Open sweeps too. A sweep tries every deletion, and `OpenedWallet::keychain_cleanup_issue`
   reports its first keychain failure while the wallet stays open. A change that commits and then
   locks still updates `generation()`, `state_gen()` and `slot_ids()`. After a `Damaged` or
@@ -286,7 +289,7 @@ that this crate cannot safely wipe.
 
 ## Tests and fuzz targets
 
-- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 128 deterministic
+- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 131 deterministic
   tests on macOS with zero live OS keychain writes. `StorageDraw` names every random draw, and a
   test traces the draws. `FaultyKeychain` wraps
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase

@@ -112,7 +112,7 @@ the cap never affects these checks. The staging proof and the last-folder check 
 | 14. Register the folder | `kc.set` | `dirs.<store>.<hash>` | Open recovers the secret from the staging item and promotes the secret. |
 | 15. Promote the secret and read the item back | `kc.set`, `kc.get` | `pwslot.<store>.<slot>` | Open uses the promoted item and sweeps the staging item. |
 | 16. Delete the staging item | `kc.delete` | The finished keychain wallet | Open runs. |
-| 17. Add the fallback password with `Store::add` | `kc.get`, three pairs of `kc.get` and `read`, `unlink`, `create`, `fchmod`, `write`, `sync`, `sync`, `rename`, `sync`, then step 13's floor calls | The second slot | Open runs with either slot. |
+| 17. Add the fallback password with `Store::add` | `kc.get`, three pairs of `kc.get` and `read`, `unlink`, `create`, `fchmod`, `write`, `sync`, `sync`, `rename`, `sync`, then step 13's floor calls, then one more `kc.get` | The second slot | Open runs with either slot. |
 
 A password create skips steps 7, 15, 16 and 17. Before step 8 it deletes a stale staging item of
 the folder with `kc.delete`. Step 17 reuses the session's state, so `Store::add` writes no state.
@@ -137,7 +137,8 @@ A create that commits but can't finish returns `CreatedIncomplete`, and the wall
 - A failed step 15 returns `CreatedIncomplete(KeychainItem)`. The staging item keeps the secret
   too. A fallback create that stops there has no fallback password.
 - `Damaged` or `Cleanup` from step 17 returns `CreatedIncomplete(FallbackCommitted)`. The wallet
-  holds both slots, and the next open finishes the change.
+  holds both slots, and the next open finishes the change. Step 17's last floor read gives
+  `Cleanup(BelowFloor)` when another copy raised the floor above the new generation.
 - `Uncertain` from step 17 returns `CreatedIncomplete(FallbackUnconfirmed)`. The app opens the
   wallet and checks the slot count before the app offers the password again.
 - Any other failed step 17 that the session no longer owns returns

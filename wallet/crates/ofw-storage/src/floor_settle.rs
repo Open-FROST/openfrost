@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use ofw_keyslot::{FloorError, MissingFloor, OpenError, StoreId, VersionFloor};
+use ofw_keyslot::{CleanupIssue, FloorError, MissingFloor, OpenError, StoreId, VersionFloor};
 
 use crate::floor::KeychainFloor;
 use crate::keychain::KeychainBackend;
@@ -28,6 +28,16 @@ impl Unsettled {
             Self::Above => StorageError::BelowFloor,
             Self::Missing => StorageError::MissingFloor,
             Self::Floor(err) => map_open_err(OpenError::FloorUnreadable(err)),
+        }
+    }
+
+    /// Maps the refusal of a committed change to the cleanup issue that the change reports. A
+    /// change accepts a missing floor, so `Missing` never reaches this mapping.
+    pub(crate) fn cleanup_issue(self) -> CleanupIssue {
+        match self {
+            Self::Above => CleanupIssue::BelowFloor,
+            Self::Missing => CleanupIssue::Floor(FloorError::Io),
+            Self::Floor(err) => CleanupIssue::Floor(err),
         }
     }
 }

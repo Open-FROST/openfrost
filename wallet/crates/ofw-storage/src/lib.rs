@@ -91,6 +91,8 @@ mod tests_faulty_keychain;
 #[cfg(all(test, unix))]
 mod tests_floor;
 #[cfg(all(test, unix))]
+mod tests_floor_change;
+#[cfg(all(test, unix))]
 mod tests_floor_race;
 #[cfg(all(test, unix))]
 mod tests_fs;

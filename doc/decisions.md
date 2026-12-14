@@ -534,8 +534,9 @@ proofs during the deletions, so an interrupted erase keeps a proof for its retry
 Erase keeps `floor.<store>`, so a restored archive of an erased store can't open below its last
 generation. Only a rollback deletes a floor item, because the rollback's store never reached the
 caller. Each floor raise reads the floor back and raises the floor again while the stored value is
-lower. Another copy can change the floor during an open, so open reads the floor once more at the
-end. A higher floor refuses the stale copy, and a missing floor needs the user's consent again.
+lower. Another copy can change the floor during an open or a change, so both read the floor once
+more at the end. A higher floor refuses the stale copy and locks a changed session. A missing floor
+on open needs the user's consent again.
 
 Open, probe and erase refuse a wallet folder whose permission and special bits aren't exactly
 `0700`, with `PermissionsChanged`. The app asks the user and then calls

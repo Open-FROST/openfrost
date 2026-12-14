@@ -5,10 +5,12 @@
 use std::fmt;
 
 use ofw_keyslot::{
-    ChangeError, CleanupError, NewFactor, NewSlot, Password, RekeyClock, SlotId, Store, StoreId,
+    ChangeError, CleanupError, MissingFloor, NewFactor, NewSlot, Password, RekeyClock, SlotId,
+    Store, StoreId,
 };
 
 use crate::entropy::OsEntropy;
+use crate::floor_settle::settle_floor;
 use crate::keychain::KeychainBackend;
 use crate::record::unix_to_clock;
 use crate::root::HardenedRoot;
@@ -92,7 +94,8 @@ impl OpenedWallet {
     /// Copies the store's metadata after a change, then drops a store that locked. A change can
     /// commit and lock in its cleanup step, and the committed metadata must still show. After
     /// `failed`, a `Damaged` or `Uncertain` change, the store keeps its old metadata although
-    /// the commit may have happened, so the session forgets its metadata.
+    /// the commit may have happened, so the session forgets its metadata. A `Cleanup` failure
+    /// locks the session, as every failed step 7 locks the store.
     pub(crate) fn sync_after_change(&mut self, failed: Option<&ChangeError>) {
         let Some(store) = &self.store else {
             return;
@@ -107,9 +110,24 @@ impl OpenedWallet {
             self.meta = Some(StoreMeta::of(store));
         }
         self.cleanup_issue = store.cleanup_issue();
-        if store.is_locked() {
+        if store.is_locked() || matches!(failed, Some(ChangeError::Cleanup(_))) {
             self.lock();
         }
+    }
+
+    /// Checks the floor once more after a change committed. Another copy can commit a newer
+    /// generation meanwhile, and the session then holds a stale copy of the store.
+    fn settle_after_change(&self, kc: &mut dyn KeychainBackend) -> Result<(), ChangeError> {
+        let Some(store) = self.store.as_ref().filter(|store| !store.is_locked()) else {
+            return Ok(());
+        };
+        let settled = settle_floor(
+            kc,
+            &store.store_id(),
+            store.generation(),
+            MissingFloor::Accept,
+        );
+        settled.map_err(|err| ChangeError::Cleanup(err.cleanup_issue()))
     }
 
     /// Returns the store identifier.
@@ -192,6 +210,7 @@ impl OpenedWallet {
         let res = with_desktop_env(&mut self.root, &mut self.states, keychain, |env| {
             store.add(env, &mut OsEntropy, fresh, &NewSlot { factors: &factors })
         });
+        let res = res.and_then(|slot| self.settle_after_change(keychain).map(|()| slot));
         self.sync_after_change(res.as_ref().err());
         res.map_err(map_change_err)
     }
@@ -236,6 +255,7 @@ impl OpenedWallet {
                 &NewSlot { factors: &factors },
             )
         });
+        let res = res.and_then(|slot| self.settle_after_change(keychain).map(|()| slot));
         self.finish_replace(res.as_ref().err(), keychain);
         res.map_err(map_change_err)
     }
