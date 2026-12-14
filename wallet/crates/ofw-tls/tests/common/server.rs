@@ -157,6 +157,34 @@ where
     (addr, cancel, handle)
 }
 
+/// Writes one byte every 50 ms on `tcp` and records `(before, after)` timestamps per write.
+pub fn dribble_slow_loris(mut tcp: TcpStream) -> Vec<(Instant, Instant)> {
+    let mut sent = Vec::with_capacity(100);
+    for _ in 0..100 {
+        let before = Instant::now();
+        if tcp.write_all(&[0x02]).is_err() {
+            break;
+        }
+        sent.push((before, Instant::now()));
+        thread::sleep(Duration::from_millis(50));
+    }
+    sent
+}
+
+/// Checks whether `sent` dribbled before 950 ms and again between 1,100 ms and `budget`.
+pub fn dribble_qualified(sent: &[(Instant, Instant)], started: Instant, budget: Duration) -> bool {
+    let early_cap = started + Duration::from_millis(950);
+    let late_floor = started + Duration::from_millis(1_100);
+    let deadline = started + budget;
+    let saw_early = sent
+        .iter()
+        .any(|&(before, after)| before >= started && after < early_cap);
+    let saw_late = sent
+        .iter()
+        .any(|&(before, after)| before >= late_floor && after < deadline);
+    saw_early && saw_late
+}
+
 /// Spawns a loopback TLS server handling one connection with `handler`.
 pub fn spawn_server<F>(
     identity: ServerIdentity,

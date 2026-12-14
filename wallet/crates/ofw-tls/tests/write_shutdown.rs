@@ -10,11 +10,12 @@ use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
-use std::thread;
 use std::time::{Duration, Instant};
 
 use common::cert_gen::{make_ca_and_localhost_server, now_unix};
-use common::server::{spawn_raw_handshake_peer, spawn_server, ServerOpts};
+use common::server::{
+    dribble_qualified, dribble_slow_loris, spawn_raw_handshake_peer, spawn_server, ServerOpts,
+};
 use ofw_tls::{connect, connect_tcp, ServerName, Timeouts, TlsConfig, TlsError, TrustPolicy};
 
 /// Wraps `TcpStream` to inject deterministic write errors on byte zero or mid-record.
@@ -197,18 +198,6 @@ fn failed_shutdown_still_blocks_reads_from_forging_eof() {
 
 const MAX_PRECONDITION_ATTEMPTS: usize = 5;
 
-fn dribble_slow_loris(mut tcp: TcpStream) -> Option<Instant> {
-    let mut first_sent = None;
-    for _ in 0..100 {
-        if tcp.write_all(&[0x02]).is_err() {
-            break;
-        }
-        first_sent.get_or_insert_with(Instant::now);
-        thread::sleep(Duration::from_millis(50));
-    }
-    first_sent
-}
-
 fn run_slow_loris_dribble_trial() -> bool {
     let (addr, cancel, srv) = spawn_raw_handshake_peer(dribble_slow_loris);
     let timeouts = Timeouts {
@@ -222,20 +211,20 @@ fn run_slow_loris_dribble_trial() -> bool {
     );
     let started = Instant::now();
     let res = connect_tcp(addr, timeouts, cfg);
-    let finished = Instant::now();
-    let elapsed = finished.duration_since(started);
+    let elapsed = started.elapsed();
     let err = res.err();
     cancel.store(true, Ordering::Release);
-    if srv.join().unwrap().is_none_or(|at| at >= finished) {
-        return false;
-    }
+    let sent = srv.join().unwrap();
     let err = err.expect("slow-loris handshake must fail");
-    assert!(elapsed >= timeouts.connect, "early {elapsed:?}");
-    assert!(elapsed < Duration::from_millis(2_950), "took {elapsed:?}");
     assert!(
         matches!(&err, TlsError::Io(e) if e.kind() == io::ErrorKind::TimedOut),
         "expected TimedOut, got {err:?}"
     );
+    assert!(elapsed >= timeouts.connect, "early {elapsed:?}");
+    if !dribble_qualified(&sent, started, timeouts.connect) {
+        return false;
+    }
+    assert!(elapsed < Duration::from_millis(2_950), "took {elapsed:?}");
     true
 }
 
@@ -247,7 +236,7 @@ fn slow_loris_handshake_dribble_hits_aggregate_connect_deadline() {
         }
     }
     panic!(
-        "precondition failed: no dribble byte sent before connect returned in {MAX_PRECONDITION_ATTEMPTS} attempts"
+        "precondition failed: slow-loris dribble did not sustain inside connect budget in {MAX_PRECONDITION_ATTEMPTS} attempts"
     );
 }
 
