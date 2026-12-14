@@ -457,16 +457,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ofw-electrum"
-version = "0.1.0"
-dependencies = [
- "ofw-codec",
- "ofw-json",
- "ofw-tls",
- "sha2",
-]
-
-[[package]]
 name = "ofw-font"
 version = "0.1.0"
 dependencies = [
@@ -545,21 +535,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "ofw-tls"
-version = "0.1.0"
-dependencies = [
- "ofw-codec",
- "sha2",
-]
-
-[[package]]
 name = "ofw-wallet"
 version = "0.1.0"
 dependencies = [
  "bitcoin",
  "ofw-codec",
  "ofw-core-rpc",
- "ofw-electrum",
  "ofw-secret",
  "sha2",
 ]

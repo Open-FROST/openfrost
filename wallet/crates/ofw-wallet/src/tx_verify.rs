@@ -167,13 +167,3 @@ pub fn core_block_hash_to_bitcoin(hash: ofw_core_rpc::BlockHash) -> BlockHash {
 pub fn bitcoin_block_hash_to_core(hash: BlockHash) -> ofw_core_rpc::BlockHash {
     ofw_core_rpc::BlockHash::from_internal_bytes(hash.to_byte_array())
 }
-
-/// `electrum_txid_to_bitcoin` converts an `ofw_electrum::Txid` into `bitcoin::Txid`.
-pub fn electrum_txid_to_bitcoin(txid: ofw_electrum::Txid) -> Txid {
-    Txid::from_byte_array(*txid.as_bytes())
-}
-
-/// `bitcoin_txid_to_electrum` converts a `bitcoin::Txid` into `ofw_electrum::Txid`.
-pub fn bitcoin_txid_to_electrum(txid: Txid) -> ofw_electrum::Txid {
-    ofw_electrum::Txid::from_bytes(txid.to_byte_array())
-}

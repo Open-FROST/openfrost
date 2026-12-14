@@ -90,9 +90,11 @@ their own buffers after refusal.
 
 This crate adds `bitcoin` `0.32.8` with default features off and `features = ["std"]`, together
 with its 14 transitive crates from the frostsnap closure. It also depends on the workspace crates
-`ofw-codec`, `ofw-core-rpc`, `ofw-electrum`, and `ofw-secret`, plus `sha2`. `ofw-core-rpc` and
-`ofw-electrum` supply the network, import-descriptor, and hash types that the conversions use. No
-RNG crate, `serde`, `rusqlite`, `miniscript`, or `bdk` enters `wallet/Cargo.lock`.
+`ofw-codec`, `ofw-core-rpc`, and `ofw-secret`, plus `sha2`. `ofw-core-rpc` supplies the network,
+import-descriptor, and hash types that the conversions use. The crate doesn't depend on the
+Electrum client. Sync code converts Electrum txids at its own boundary through the byte-array
+constructors of both txid types. No RNG crate, `serde`, `rusqlite`, `miniscript`, or `bdk` enters
+`wallet/Cargo.lock`.
 
 ## Fuzzing
 
