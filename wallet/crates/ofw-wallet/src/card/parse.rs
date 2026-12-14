@@ -90,14 +90,13 @@ fn parse_signers(value: &Value) -> Result<Vec<CardSigner>, WalletError> {
         if !seen_slots.insert(slot) {
             return Err(WalletError::InvalidWalletCard);
         }
-        let name = validate_name(req_str(item, "name")?)?;
-        let kind = validate_name(req_str(item, "kind")?)?;
-        let fingerprint = parse_opt_fingerprint(item)?;
         signers.push(CardSigner {
             slot,
-            name,
-            kind,
-            fingerprint,
+            name: validate_name(req_str(item, "name")?)?,
+            kind: validate_name(req_str(item, "kind")?)?,
+            manufacturer: validate_name(req_str(item, "manufacturer")?)?,
+            id: validate_name(req_str(item, "id")?)?,
+            fingerprint: parse_opt_fingerprint(item)?,
         });
     }
     Ok(signers)

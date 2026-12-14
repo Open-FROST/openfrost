@@ -23,6 +23,8 @@ fn signer(slot: u16, name: &str, kind: &str, fp: Option<[u8; 4]>) -> CardSigner 
         slot,
         name: name.into(),
         kind: kind.into(),
+        manufacturer: "OpenFROST".into(),
+        id: format!("{kind}-{slot}"),
         fingerprint: fp,
     }
 }
@@ -95,6 +97,26 @@ fn the_only_public_encoder_refuses_cards_that_import_would_refuse() {
 }
 
 #[test]
+fn card_round_trip_keeps_signer_manufacturer_and_id() {
+    let mut card = sample_card();
+    card.signers[1].manufacturer = "Frostsnap".into();
+    card.signers[1].id = "fs-0042".into();
+    let json = card.to_json().unwrap();
+    assert!(json.contains(r#""kind":"frostsnap","manufacturer":"Frostsnap","id":"fs-0042""#));
+    assert_eq!(WalletCard::parse_json(&json, NET).unwrap(), card);
+    let missing = json.replace(r#","manufacturer":"Frostsnap""#, "");
+    assert_eq!(
+        WalletCard::parse_json(&missing, NET),
+        Err(WalletError::InvalidWalletCard)
+    );
+    let secret_id = json.replace("fs-0042", MAIN_WIF);
+    assert_eq!(
+        WalletCard::parse_json(&secret_id, NET),
+        Err(WalletError::PrivateKeyRefused)
+    );
+}
+
+#[test]
 fn wallet_card_labels_round_trip_independent_of_insert_order() {
     let mut card = sample_card();
     let mut labels = LabelStore::new();
@@ -113,7 +135,9 @@ fn wallet_card_labels_round_trip_independent_of_insert_order() {
 #[test]
 fn wallet_card_debug_omits_names_kinds_descriptor_and_labels() {
     let card = sample_card();
-    let custom = signer(9, "Alice", "SecretCustomDeviceKind", Some([1, 2, 3, 4]));
+    let mut custom = signer(9, "Alice", "SecretCustomDeviceKind", Some([1, 2, 3, 4]));
+    custom.manufacturer = "SecretMaker".into();
+    custom.id = "SecretSerial".into();
     let blob = format!("{card:?} {:?} {custom:?}", card.signers[0]);
     for secret in [
         MAIN_XPUB,
@@ -123,6 +147,8 @@ fn wallet_card_debug_omits_names_kinds_descriptor_and_labels() {
         "AlicePhoneSecret",
         "73c5da0a",
         "SecretCustomDeviceKind",
+        "SecretMaker",
+        "SecretSerial",
     ] {
         assert!(!blob.contains(secret), "Debug leaked {secret}");
     }

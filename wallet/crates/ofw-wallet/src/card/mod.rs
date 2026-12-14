@@ -25,7 +25,8 @@ pub(super) const MAX_NAME_BYTES: usize = 128;
 
 /// This describes one public signer entry inside a [`WalletCard`].
 ///
-/// Its [`fmt::Debug`] omits signer names, kinds, and fingerprints to keep metadata out of logs.
+/// Its [`fmt::Debug`] omits signer names, kinds, manufacturers, ids, and fingerprints to keep
+/// metadata out of logs.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CardSigner {
     /// This is the unique signer slot identifier inside the wallet.
@@ -34,6 +35,10 @@ pub struct CardSigner {
     pub name: String,
     /// This is the signer kind, such as `"frostsnap"`, `"phone"`, or `"nostr"`.
     pub kind: String,
+    /// This is the signer's manufacturer, such as `"Frostsnap"` or `"OpenFROST"`.
+    pub manufacturer: String,
+    /// This is the manufacturer's stable identifier of the signer device or app.
+    pub id: String,
     /// This is the optional 4-byte key fingerprint of the signer.
     pub fingerprint: Option<[u8; 4]>,
 }
@@ -175,8 +180,9 @@ fn validate_threshold_and_signers(
         if !seen_slots.insert(signer.slot) {
             return Err(WalletError::InvalidWalletCard);
         }
-        validate_name(&signer.name)?;
-        validate_name(&signer.kind)?;
+        for text in [&signer.name, &signer.kind, &signer.manufacturer, &signer.id] {
+            validate_name(text)?;
+        }
     }
     Ok(())
 }
@@ -209,6 +215,11 @@ fn signer_to_value(signer: &CardSigner) -> Value {
         ),
         ("name".into(), Value::String(signer.name.clone())),
         ("kind".into(), Value::String(signer.kind.clone())),
+        (
+            "manufacturer".into(),
+            Value::String(signer.manufacturer.clone()),
+        ),
+        ("id".into(), Value::String(signer.id.clone())),
     ];
     if let Some(fp) = signer.fingerprint {
         fields.push(("fingerprint".into(), Value::String(hex::encode(&fp))));

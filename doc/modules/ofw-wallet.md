@@ -49,7 +49,8 @@ so results stay byte-for-byte deterministic.
   It caps a document at `16 MiB`, a label at `64 KiB`, and the store at `100_000` records and
   `12 MiB`.
 - **`card/`.** `WalletCard` parses, validates, and encodes version-1 public wallet cards: the name,
-  network, descriptor, optional threshold, birthday height, signers, and optional labels.
+  network, descriptor, optional threshold, birthday height, signers, and optional labels. Each
+  signer holds a slot, a name, a kind, a manufacturer, a stable id, and an optional fingerprint.
   `to_json` is the only public encoder. It checks every card invariant and the `2 MiB` cap before
   it encodes, so no public path writes a card that `parse_json` refuses.
 
