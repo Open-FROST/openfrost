@@ -3,6 +3,7 @@
 use bitcoin::constants::genesis_block;
 use bitcoin::{BlockHash, CompactTarget, Target};
 
+use crate::header_chain::pow::REGTEST_BITS;
 use crate::header_chain::DIFFICULTY_INTERVAL;
 use crate::{WalletError, WalletNetwork};
 
@@ -33,8 +34,9 @@ impl Checkpoint {
     /// # Errors
     ///
     /// A height of zero, a height that isn't 2016-aligned, or `bits` outside the network's
-    /// `SetCompact` and PoW limits return [`WalletError::InvalidCheckpoint`]. Use
-    /// [`Checkpoint::genesis`] for height zero.
+    /// `SetCompact` and PoW limits return [`WalletError::InvalidCheckpoint`]. On Regtest, `bits`
+    /// other than `0x207fffff` also return this error, because every Regtest header carries those
+    /// bits. Use [`Checkpoint::genesis`] for height zero.
     pub fn new(
         network: WalletNetwork,
         height: u64,
@@ -47,6 +49,10 @@ impl Checkpoint {
             return Err(WalletError::InvalidCheckpoint);
         }
         decode_compact_target(network, bits).map_err(|_| WalletError::InvalidCheckpoint)?;
+        let regtest_bits = CompactTarget::from_consensus(REGTEST_BITS);
+        if network == WalletNetwork::Regtest && bits != regtest_bits {
+            return Err(WalletError::InvalidCheckpoint);
+        }
         Ok(Self {
             network,
             height,

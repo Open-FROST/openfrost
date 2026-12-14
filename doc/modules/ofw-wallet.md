@@ -48,7 +48,9 @@ oldest first. They are checkpoint context that the caller supplies and trusts to
 hash, bits, and time, not compaction state. `Checkpoint::new` requires them and refuses height
 zero, and the fields are private, so a non-genesis checkpoint without prior times can't exist.
 Only `Checkpoint::genesis` has none. `HeaderChain` takes the BIP-113 window from stored headers
-and `prior_times`, so it checks Median-Time-Past on every header from `cp + 1` onward.
+and `prior_times`, so it checks Median-Time-Past on every header from `cp + 1` onward. Every
+Regtest header carries the bits `0x207fffff`, so a Regtest checkpoint with other bits fails with
+`InvalidCheckpoint`.
 
 The wallet state and sync layers will own these parts, so this module leaves them out:
 

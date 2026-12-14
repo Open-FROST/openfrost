@@ -165,6 +165,11 @@ fn custom_checkpoint_guards_alignment_and_reorg_below_checkpoint() {
     };
     assert_eq!(custom(100), Err(WalletError::InvalidCheckpoint));
     assert_eq!(custom(0), Err(WalletError::InvalidCheckpoint));
+    let prior = [gen.time(); PRIOR_TIMES_LEN];
+    let mainnet_bits = CompactTarget::from_consensus(0x1d00_ffff);
+    let net = WalletNetwork::Regtest;
+    let odd_bits = Checkpoint::new(net, 2016, gen.hash(), mainnet_bits, gen.time(), prior);
+    assert_eq!(odd_bits, Err(WalletError::InvalidCheckpoint));
     let cp = custom(2016).unwrap();
     assert_eq!(cp.prior_times(), &[gen.time(); PRIOR_TIMES_LEN]);
     assert!(gen.prior_times().is_empty());

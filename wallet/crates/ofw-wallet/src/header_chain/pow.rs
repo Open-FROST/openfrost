@@ -14,8 +14,8 @@ pub const DIFFICULTY_INTERVAL: u64 = 2_016;
 /// BIP-113 Median-Time-Past window length in blocks.
 const MTP_SPAN: u64 = 11;
 
-/// Regtest fixed compact difficulty target.
-const REGTEST_BITS: u32 = 0x207f_ffff;
+/// Regtest fixed compact difficulty target, which every Regtest header and checkpoint carries.
+pub(super) const REGTEST_BITS: u32 = 0x207f_ffff;
 
 /// Testnet minimum-difficulty 20-minute block gap rule in seconds.
 const TESTNET_MIN_DIFF_GAP_SECS: u32 = 1_200;
