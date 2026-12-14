@@ -154,8 +154,22 @@ pub(super) fn entry_title(entry: &MenuEntry) -> Option<&str> {
     }
 }
 
+/// `shortcut_is_reachable` reports whether an entry's shortcut can run. `Escape`, the menu's
+/// unmodified navigation and activation keys, and `Tab` in a popup stay with the menu, so an entry
+/// bound to one of them never runs in place of the highlighted entry.
 pub(super) fn shortcut_is_reachable(key: Key, mods: Mods, modal_popup: bool) -> bool {
-    if key == Key::Escape {
+    let menu_key = matches!(
+        key,
+        Key::Up
+            | Key::Down
+            | Key::Left
+            | Key::Right
+            | Key::Home
+            | Key::End
+            | Key::Enter
+            | Key::Space
+    );
+    if key == Key::Escape || (menu_key && !mods.any()) {
         return false;
     }
     !(modal_popup && key == Key::Tab && !mods.ctrl && !mods.alt && !mods.cmd)

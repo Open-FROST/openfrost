@@ -688,7 +688,9 @@ chrome widgets.
   edit and when a composition ends by any path, links errors through `described_by`, wraps narrow
   layouts and passes the entered caller into callbacks.
 - **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
-  check items, radio items, separators and submenus. It supports shortcut labels and matching,
+  check items, radio items, separators and submenus. It supports shortcut labels and matching.
+  `Escape` and the unmodified arrow, `Home`, `End`, `Enter` and `Space` keys stay with the menu,
+  so an entry bound to one of them neither runs on it nor advertises it. The menu supports
   per-panel scrolling, depth bounds, durable entry keys and high-contrast active and disabled
   borders. `MenuLayer` marks its open `Menu` with `States::MODAL` so popup menus own input above
   both normal screens and open dialogs. Hovering a parent opener preserves its open submenu, and
@@ -884,9 +886,9 @@ chrome widgets.
   `tests/dialog.rs` and `tests/menu.rs` cover the composite chrome widgets.
   `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`,
-  `tests/menu_layer_regressions.rs`, `tests/menu_command_paths.rs`, `tests/overlay_reopen.rs`,
-  `tests/amount_whole.rs`, `tests/clipped_controls.rs`, `tests/status_bar_state.rs`,
-  `tests/dialog_scroll_focus.rs`, `tests/reserved_chrome_ids.rs`,
+  `tests/menu_layer_regressions.rs`, `tests/menu_command_paths.rs`, `tests/menu_reserved_keys.rs`,
+  `tests/overlay_reopen.rs`, `tests/amount_whole.rs`, `tests/clipped_controls.rs`,
+  `tests/status_bar_state.rs`, `tests/dialog_scroll_focus.rs`, `tests/reserved_chrome_ids.rs`,
   `tests/chrome_widgets_regressions.rs`, `tests/chrome_bar_regressions.rs`,
   `tests/tx_diagram_regressions.rs`, `tests/tx_diagram_paging_regressions.rs` and
   `tests/tx_diagram_pages.rs` cover callbacks, modal focus and scrolling, menu stacking, clamping,
