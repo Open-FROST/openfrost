@@ -2,21 +2,27 @@
 
 #![forbid(unsafe_code)]
 
+use std::cell::Cell;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::rc::Rc;
 
 use ofw_keyslot::{ChangeCause, ChangeError, MissingFloor, SlotId};
 
 use crate::keychain::{
-    floor_account, pwslot_account, KeychainBackend, KeychainDomain, MemoryKeychain, NoKeychain,
+    pwslot_account, KeychainBackend, KeychainDomain, MemoryKeychain, NoKeychain,
 };
 use crate::root::HardenedRoot;
+use crate::tests_faulty_keychain::{Fault, FaultyKeychain, Op};
 use crate::tests_lifecycle::{pw, TestDir, T0};
 use crate::unlock::{staging_account_for_dir, CreateAuth, Reauth};
 use crate::wallet_create::create_wallet;
 use crate::wallet_dir::{open_with_keychain, probe_wallet};
 use crate::wallet_erase::erase_wallet;
 use crate::{KeychainError, StorageError};
+
+/// The floor reads of `Store::reauthenticate`, which must see the real floor.
+const REAUTH_FLOOR_READS: usize = 1;
 
 #[test]
 fn create_wallet_checks_keychain_before_mkdir_and_locks_before_staging() {
@@ -110,20 +116,31 @@ fn failed_replace_never_sweeps_newer_generation_keychain_items() {
     let newer_acct = pwslot_account(store_id, SlotId::new([0xEE; 16]));
     kc.set(KeychainDomain::UnlockSecret, &newer_acct, &[0x77u8; 32])
         .unwrap();
-    kc.set(
-        KeychainDomain::VersionFloor,
-        &floor_account(store_id),
-        &99u64.to_le_bytes(),
-    )
-    .unwrap();
+    let floor_reads = Rc::new(Cell::new(0));
+    let reads = Rc::clone(&floor_reads);
+    let mut kc = FaultyKeychain::new(kc, move |op, domain, _| {
+        if op != Op::Get || domain != KeychainDomain::VersionFloor {
+            return Fault::Pass;
+        }
+        reads.set(reads.get() + 1);
+        match reads.get() {
+            REAUTH_FLOOR_READS => Fault::Pass,
+            _ => Fault::Value(99u64.to_le_bytes().to_vec()),
+        }
+    });
 
     let next = pw("replacement-pass-1");
     let err = w
         .replace_password_slot(Reauth::Keychain, old_slot, &next, &next, &mut kc, T0 + 10)
         .unwrap_err();
     assert_eq!(err, StorageError::BelowFloor);
+    assert!(
+        floor_reads.get() > REAUTH_FLOOR_READS,
+        "reauthentication passed"
+    );
     assert!(w.is_locked());
     assert!(kc
+        .inner
         .get(KeychainDomain::UnlockSecret, &newer_acct)
         .unwrap()
         .is_some());
