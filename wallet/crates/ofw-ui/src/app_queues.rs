@@ -14,7 +14,7 @@ use crate::render::Fonts;
 use crate::theme::Theme;
 use crate::viewport::DEFAULT_SCALE;
 use crate::widget::{LayoutCx, Widget};
-use crate::widgets::dialog::{resolve_dialog_initial_focus, scroll_dialogs_for_focus};
+use crate::widgets::dialog::{resolve_dialog_initial_focus, scroll_dialogs_for_focus, Reveal};
 use crate::widgets::MenuLayer;
 
 /// `reserve_widget_ids` reserves every id the tree under `widget` answers: each widget's id, focus
@@ -199,19 +199,18 @@ pub(crate) fn apply_focus_pair(
     focus.reconcile(order) || moved
 }
 
-/// `scroll_focused_dialog` keeps the focus target of each dialog in view. `force` scrolls even
-/// when the target stayed where the last publish found it, as after a focus move.
+/// `scroll_focused_dialog` keeps the focus target of each dialog in view, as `reveal` decides.
 pub(crate) fn scroll_focused_dialog(
     root: &mut dyn Widget,
     snapshot: &A11ySnapshot,
     id_map: &NodeIdMap,
     focused: Option<NodeId>,
-    force: bool,
+    reveal: Reveal,
 ) -> bool {
     let Some(id) = focused.filter(|&id| snapshot.node(id).is_some()) else {
         return false;
     };
-    scroll_dialogs_for_focus(root, snapshot, id_map, id, force)
+    scroll_dialogs_for_focus(root, snapshot, id_map, id, reveal)
 }
 
 pub(crate) fn initial_focus_and_snapshot(
@@ -230,7 +229,7 @@ pub(crate) fn initial_focus_and_snapshot(
     let order = build.focus_order(&snapshot);
     let (dlg_req, _) = resolve_dialog_initial_focus(root, &snapshot, id_map, &order);
     let _ = apply_focus_pair(&mut focus, id_map, &order, initial_req, dlg_req);
-    if scroll_focused_dialog(root, &snapshot, id_map, focus.current(), true) {
+    if scroll_focused_dialog(root, &snapshot, id_map, focus.current(), Reveal::Force) {
         let _ = root.layout(&mut layout_cx, size);
         (snapshot, build) = reserve_and_build(root, id_map, size);
     }

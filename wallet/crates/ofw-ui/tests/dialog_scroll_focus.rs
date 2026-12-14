@@ -2,7 +2,8 @@
 
 //! A dialog keeps the focused control, or the active item of a focused composite, inside its
 //! viewport. Keyboard moves of an active menu row or rail item reveal it, and a reflow that moves
-//! a visible focused control out of view brings it back. A wheel scroll still stays put.
+//! a visible focused control out of view brings it back. A wheel scroll, the dialog's own or a
+//! child's, never moves the dialog, and later hover and wheel publishes do not snap it back.
 
 use std::any::Any;
 
@@ -47,8 +48,8 @@ fn rows(count: u32) -> MenuSpec {
     }
 }
 
-#[test]
-fn dialog_reveals_the_active_menu_row_that_keys_move() {
+/// `menu_dialog_app` opens a dialog around an open 30-row menu in a window 220 points high.
+fn menu_dialog_app() -> App {
     let mut ids = NodeIdMap::new();
     let (bg, mid) = (id(&mut ids, "bg"), id(&mut ids, "mid"));
     let mut layer = MenuLayer::new(Button::new("Act").with_id(bg)).menu_id(mid);
@@ -58,6 +59,32 @@ fn dialog_reveals_the_active_menu_row_that_keys_move() {
     let _ = dlg.open_from(None);
     let mut app = App::with_id_map(Box::new(dlg), Theme::light(), ids);
     app.resize(Size::new(500.0, 220.0), 1.0);
+    app
+}
+
+fn dialog_offset(app: &App) -> f32 {
+    let dlg = (app.root() as &dyn Any).downcast_ref::<Dialog>().unwrap();
+    dlg.scroll_offset()
+}
+
+fn wheel(app: &mut App, dy: f32, at: Point) {
+    let _ = app.handle(Event::Scroll { dx: 0.0, dy, at });
+}
+
+fn hover(app: &mut App, at: Point) {
+    let _ = app.handle(Event::MouseMove {
+        at,
+        mods: Mods::NONE,
+    });
+}
+
+/// The point over the menu rows, and points over the backdrop that hit no menu row.
+const OVER_MENU: Point = Point::new(200.0, 110.0);
+const OFF_MENU: [Point; 2] = [Point::new(2.0, 2.0), Point::new(498.0, 218.0)];
+
+#[test]
+fn dialog_reveals_the_active_menu_row_that_keys_move() {
+    let mut app = menu_dialog_app();
     press(&mut app, Key::End);
     assert!(
         shown_whole(&node(&app, "Row 30")),
@@ -165,4 +192,68 @@ fn dialog_keeps_a_wheel_scroll_across_a_reflow() {
         !shown_whole(&bounds_of(&app, done)),
         "a reflow undid the wheel scroll"
     );
+}
+
+/// `menu_scrolled_to_first_row` gives a menu dialog scrolled down to the last row and back up to
+/// the first, so the dialog rests at a nonzero offset with `Row 1` in view.
+fn menu_scrolled_to_first_row() -> (App, f32) {
+    let mut app = menu_dialog_app();
+    press(&mut app, Key::End);
+    press(&mut app, Key::Home);
+    let offset = dialog_offset(&app);
+    assert!(offset > 0.0, "the setup left the dialog unscrolled");
+    (app, offset)
+}
+
+#[test]
+fn a_child_wheel_scroll_never_moves_the_dialog() {
+    let (mut app, offset) = menu_scrolled_to_first_row();
+    let row = node(&app, "Row 1").bounds.y;
+    wheel(&mut app, 200.0, OVER_MENU);
+    assert!(
+        node(&app, "Row 1").bounds.y < row,
+        "the wheel did not scroll the menu"
+    );
+    assert_eq!(
+        dialog_offset(&app),
+        offset,
+        "the menu's wheel scroll moved the dialog"
+    );
+}
+
+#[test]
+fn hover_and_wheel_publishes_never_snap_a_child_wheel_scroll_back() {
+    let (mut app, offset) = menu_scrolled_to_first_row();
+    wheel(&mut app, 200.0, OVER_MENU);
+    for at in OFF_MENU {
+        hover(&mut app, at);
+    }
+    wheel(&mut app, -40.0, OVER_MENU);
+    hover(&mut app, OFF_MENU[0]);
+    assert_eq!(
+        dialog_offset(&app),
+        offset,
+        "a later publish moved the dialog"
+    );
+}
+
+#[test]
+fn hover_and_wheel_publishes_never_snap_the_dialogs_own_wheel_scroll_back() {
+    let mut ids = NodeIdMap::new();
+    let (dlg, done, _) = done_dialog(&mut ids);
+    let mut app = App::with_id_map(Box::new(dlg), Theme::light(), ids);
+    app.resize(Size::new(400.0, 220.0), 1.0);
+    set_note(&mut app, "word ".repeat(95));
+    let at = Point::new(200.0, 110.0);
+    for dy in [-400.0, 30.0] {
+        wheel(&mut app, dy, at);
+        let offset = dialog_offset(&app);
+        hover(&mut app, Point::new(2.0, 2.0));
+        hover(&mut app, at);
+        assert_eq!(dialog_offset(&app), offset, "a hover moved the dialog");
+        assert!(
+            !shown_whole(&bounds_of(&app, done)),
+            "the wheel left Done in view"
+        );
+    }
 }

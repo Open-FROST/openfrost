@@ -15,7 +15,7 @@ use crate::app_secure::{SecureView, TaggedEffect};
 use crate::event::{AppEffect, Event, Key};
 use crate::geometry::Point;
 use crate::widget::{EventOutcome, LayoutCx};
-use crate::widgets::dialog::resolve_dialog_initial_focus;
+use crate::widgets::dialog::{resolve_dialog_initial_focus, Reveal};
 
 struct A11yDrain {
     tagged: Vec<TaggedEffect>,
@@ -34,6 +34,7 @@ pub(super) struct Change {
     pub(super) started_capture: bool,
     pub(super) prev_focus: Option<Option<NodeId>>,
     pub(super) scroll_focus: bool,
+    pub(super) wheel: bool,
 }
 
 impl App {
@@ -73,6 +74,7 @@ impl App {
             focus_request,
             fallback_focus,
             ime_commit: matches!(ev, Event::ImeCommit(_)),
+            wheel: matches!(ev, Event::Scroll { .. }),
             started_capture,
             prev_focus: Some(prev_focus),
             scroll_focus: matches!(
@@ -234,7 +236,7 @@ impl App {
         let moved =
             focus_changed || prev != self.focus.current() || change.scroll_focus || dlg_reset;
         if !self.keeps_live_capture(change.started_capture, prev) {
-            next = self.maybe_scroll_dialog(next, moved);
+            next = self.maybe_scroll_dialog(next, Reveal::for_publish(moved, change.wheel));
         }
         apply_focus_to_snapshot(&mut next, self.focus.current());
         self.count_secure_turn(&next);
@@ -247,11 +249,11 @@ impl App {
         tree_changed || focus_changed
     }
 
-    /// `maybe_scroll_dialog` keeps the focus target of each dialog in view, and rebuilds when a
-    /// dialog scrolled. A publish that moved focus forces the check.
-    fn maybe_scroll_dialog(&mut self, next: A11ySnapshot, moved: bool) -> A11ySnapshot {
+    /// `maybe_scroll_dialog` keeps the focus target of each dialog in view, as `reveal` decides,
+    /// and rebuilds when a dialog scrolled.
+    fn maybe_scroll_dialog(&mut self, next: A11ySnapshot, reveal: Reveal) -> A11ySnapshot {
         let focused = self.focus.current();
-        if scroll_focused_dialog(self.root.as_mut(), &next, &self.id_map, focused, moved) {
+        if scroll_focused_dialog(self.root.as_mut(), &next, &self.id_map, focused, reveal) {
             self.layout_tree();
             return self.build_raw_next();
         }

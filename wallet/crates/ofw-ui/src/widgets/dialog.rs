@@ -10,7 +10,7 @@ mod sheet_nav;
 mod sheet_view;
 
 pub use self::column_width::ColumnWidthDialog;
-pub(crate) use self::scroll::{resolve_dialog_initial_focus, scroll_dialogs_for_focus};
+pub(crate) use self::scroll::{resolve_dialog_initial_focus, scroll_dialogs_for_focus, Reveal};
 use self::sheet::DialogSheet;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
 use crate::event::{Event, Handled};
@@ -162,10 +162,10 @@ impl Dialog {
         snap: &crate::access::A11ySnapshot,
         id_map: &crate::access::NodeIdMap,
         focused: NodeId,
-        force: bool,
+        reveal: Reveal,
     ) -> bool {
         self.sheet
-            .ensure_focused_visible(snap, id_map, focused, force)
+            .ensure_focused_visible(snap, id_map, focused, reveal)
     }
 
     pub(crate) fn resolve_initial_focus(

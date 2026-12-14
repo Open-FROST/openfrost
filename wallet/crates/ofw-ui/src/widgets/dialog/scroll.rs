@@ -14,6 +14,38 @@ const FOCUS_SCROLL_MARGIN: f32 = 6.0;
 const SCROLLBAR_W: f32 = 4.0;
 const SCROLLBAR_MIN_H: f32 = 20.0;
 
+/// `Reveal` says when a publish scrolls a dialog to its focus target.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Reveal {
+    /// The focus moved, so the target scrolls into view.
+    Force,
+    /// The target scrolls into view when it is new, or when a reflow moved it while it showed.
+    Track,
+    /// A wheel scroll caused the publish, the dialog's own or a child's. The dialog notes where
+    /// the target is and keeps its offset.
+    Hold,
+}
+
+impl Reveal {
+    /// `for_publish` picks the mode of a publish. A focus move wins over a wheel scroll.
+    pub(crate) fn for_publish(focus_moved: bool, wheel: bool) -> Reveal {
+        match (focus_moved, wheel) {
+            (true, _) => Reveal::Force,
+            (false, true) => Reveal::Hold,
+            (false, false) => Reveal::Track,
+        }
+    }
+
+    /// `scrolls` reports whether the dialog scrolls to a target that is `fresh` or `reflowed`.
+    pub(super) fn scrolls(self, fresh: bool, reflowed: bool) -> bool {
+        match self {
+            Reveal::Force => true,
+            Reveal::Track => fresh || reflowed,
+            Reveal::Hold => false,
+        }
+    }
+}
+
 pub(super) fn first_focus_stop(widget: &dyn Widget) -> Option<NodeId> {
     if let Some(&stop) = widget.focus_stops().first() {
         return Some(stop);
@@ -52,22 +84,22 @@ pub(crate) fn resolve_dialog_initial_focus(
 }
 
 /// `scroll_dialogs_for_focus` lets every dialog keep the focus target in view, as
-/// `DialogSheet::ensure_focused_visible` decides with `force`. It reports whether any scrolled.
+/// `DialogSheet::ensure_focused_visible` decides with `reveal`. It reports whether any scrolled.
 pub(crate) fn scroll_dialogs_for_focus(
     widget: &mut dyn Widget,
     snap: &A11ySnapshot,
     id_map: &NodeIdMap,
     focused: NodeId,
-    force: bool,
+    reveal: Reveal,
 ) -> bool {
     let mut moved = false;
     for child in widget.children_mut() {
-        if scroll_dialogs_for_focus(child, snap, id_map, focused, force) {
+        if scroll_dialogs_for_focus(child, snap, id_map, focused, reveal) {
             moved = true;
         }
     }
     if let Some(dlg) = (widget as &mut dyn Any).downcast_mut::<Dialog>() {
-        if dlg.ensure_focused_visible(snap, id_map, focused, force) {
+        if dlg.ensure_focused_visible(snap, id_map, focused, reveal) {
             moved = true;
         }
     }

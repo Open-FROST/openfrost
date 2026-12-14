@@ -3,7 +3,7 @@
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
-use super::scroll::{is_descendant_or_self, scroll_to_keep_visible};
+use super::scroll::{is_descendant_or_self, scroll_to_keep_visible, Reveal};
 use super::sheet::DialogSheet;
 use crate::access::{A11ySnapshot, NodeId, NodeIdMap};
 use crate::action_scope::run_with_action_cx;
@@ -72,15 +72,15 @@ impl DialogSheet {
     }
 
     /// `ensure_focused_visible` keeps the focus target in the viewport: the focused node, or the
-    /// active descendant of a focused composite such as a menu or a rail. It scrolls when `force`
-    /// holds or the target changed. Otherwise it scrolls only when a reflow moved a target that the
-    /// viewport showed, so a wheel scroll that left the target out of view stays put.
+    /// active descendant of a focused composite such as a menu or a rail. `reveal` says when it
+    /// scrolls. A reflow scrolls only when it moved a target that the viewport showed, so a wheel
+    /// scroll that left the target out of view stays put. Every mode notes where the target is.
     pub(super) fn ensure_focused_visible(
         &mut self,
         snap: &A11ySnapshot,
         id_map: &NodeIdMap,
         focused: NodeId,
-        force: bool,
+        reveal: Reveal,
     ) -> bool {
         let Some((id, target)) = self.focus_target(snap, id_map, focused) else {
             self.focus_seen = None;
@@ -90,7 +90,7 @@ impl DialogSheet {
         let fresh = seen.is_none_or(|s| s.id != id);
         let reflowed = seen.is_some_and(|s| s.id == id && s.shown && s.rect != target);
         let before = self.scroll_y;
-        if force || fresh || reflowed {
+        if reveal.scrolls(fresh, reflowed) {
             let vp_h = self.geom.viewport_rect.h;
             self.scroll_y = scroll_to_keep_visible(before, vp_h, self.max_scroll(), target);
         }
