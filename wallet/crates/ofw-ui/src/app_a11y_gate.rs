@@ -67,10 +67,13 @@ pub(crate) fn check_a11y_gate(
     None
 }
 
-/// `is_text_selection` reports whether `action` moves the caret or the selection on a text node. A
-/// secure field counts as a text node even without published text.
+/// `is_text_selection` reports whether `action` moves the caret or the selection on a text node
+/// that takes such moves. A secure field counts as one even without published text. Static text
+/// publishes its text to be read by character and by word only, so it takes neither move.
 fn is_text_selection(node: &A11yNode, action: &A11yAction) -> bool {
-    (node.text.is_some() || node.role == Role::SecureTextField)
+    let takes_moves =
+        node.role == Role::SecureTextField || (node.text.is_some() && node.role != Role::Text);
+    takes_moves
         && matches!(
             action,
             A11yAction::SetCaret(_) | A11yAction::SetSelection(_, _)

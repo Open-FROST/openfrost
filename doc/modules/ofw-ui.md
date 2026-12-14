@@ -9,8 +9,6 @@ unsafe code, and runs without a platform window.
 A signer will link this crate, and the default hasher seeds itself from the OS outside the
 wallet's one randomness path in [decision 27](../decisions.md#27-never-our-own-crypto). The crate
 therefore keeps its maps and sets in B-trees, and its `clippy.toml` bans the default-hasher types.
-`ofw-font`'s glyph cache still uses the default hasher, so `App::new` still takes a hash seed from
-the OS through that cache.
 
 The design lives in [../design/wallet.md](../design/wallet.md) and section 2 of
 [../design/wallet-accessibility.md](../design/wallet-accessibility.md).
@@ -84,8 +82,15 @@ and draw nothing.
   `app_wipe.rs` and `app_menu.rs` provide `App::handle_event_mut`, `App::deliver_to_mut` and
   `App::deliver_to_opener_mut`. All three wipe the event buffer on return or unwind for secure
   targets, locked windows and wipe requests. They also wipe unhandled text events on screens with
-  secure fields. `EventCx::dispatch_child` passes non-pointer events by reference without cloning
-  string buffers.
+  secure fields. A secure widget that leaves the tree still counts as a secure target until
+  `App::release_destroyed_a11y` releases its node, so late text to it is wiped and the set of
+  retired ids stays bounded. This holds even when a plain widget now publishes on the retired id, as
+  when a `TextField` replaces a `SecureTextField` on its id: `App::deliver_to_mut` refuses text sent
+  to that id and wipes it, and the plain field takes typed text only through its focus. Give a plain
+  field that replaces a secure one its own id. Each publish and each release also drop every retired
+  secure id that names no node the bridge holds, such as a wrapper's id, an alias a reopened field
+  left behind, or the id of a widget rebuilt fresh on the same secure key. `EventCx::dispatch_child`
+  passes non-pointer events by reference without cloning string buffers.
 
 ## Layout
 
@@ -193,10 +198,10 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 
 ## Accessibility
 
-`access.rs` and its private submodules (`access_id.rs`, `access_id_alias.rs`,
-`access_released.rs`, `access_role.rs`, `access_meta.rs`, `access_state.rs`, `access_action.rs`,
-`access_text.rs`, `access_tree.rs`, `access_builder.rs`, `access_builder_finish.rs`,
-`access_builder_place.rs`, `access_record.rs`, `access_reach.rs`, `access_validate.rs`,
+`access.rs` and its private submodules (`access_id.rs`, `access_id_alias.rs`, `access_released.rs`,
+`access_role.rs`, `access_meta.rs`, `access_state.rs`, `access_action.rs`, `access_text.rs`,
+`access_tree.rs`, `access_builder.rs`, `access_builder_finish.rs`, `access_builder_place.rs`,
+`access_record.rs`, `access_record_match.rs`, `access_reach.rs`, `access_validate.rs`,
 `access_relations.rs`, `access_diff.rs`, `access_diff_equal.rs`, `access_diff_text.rs`,
 `access_json.rs`, `access_json_event.rs` and `json_writer.rs`) implement the schema from section 2
 of [../design/wallet-accessibility.md](../design/wallet-accessibility.md). `access_builder.rs` holds
@@ -205,6 +210,15 @@ places each widget of the tree, and `access_builder_finish.rs` puts back what `a
 node when the build ends. `access_reach.rs` plans the seal.
 `access_id_alias.rs` resolves an id a widget holds to the id its node carries now.
 `access_diff_equal.rs` tells whether a snapshot changed, its lock included.
+`access_escape.rs` escapes untrusted labels for accessible names. Paint shows each character it
+can't show faithfully as `◊`. `a11y_name` gives each such character its own token instead, such as
+`[U+202E RLO]` or `[LF]`. A literal `[` becomes `[U+005B]`, so each `[` in a name starts a token the
+escaper made and no label text can pass for one. `a11y_name` applies the length cap after escaping
+and cuts only between whole tokens, ending a cut label with the token
+`[label truncated, full sanitized label available]`, which no label can spell. The whole name holds
+the cap, also when the prefix leaves no room for the notice: the prefix is cut too, and a cap
+shorter than the notice cuts without one. The trusted prefix holds no `[`, which a debug assertion
+checks, because the label could close it into a token the name never held.
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. Kinds and names that start with `ofw-ui:` belong to the
@@ -224,8 +238,14 @@ node when the build ends. `access_reach.rs` plans the seal.
   older forgotten model key gets a fresh id. `NodeId::next` allocates monotonic dynamic IDs from a
   separate high range so dynamic IDs never collide with persistent map IDs. The map reserves every
   id a build passes through, even one from another map. It therefore never hands that number to a
-  later node of the build. `App::id_for_key`, `EventCx::id_for_key`, `App::set_root` and
-  `App::update_root` keep widget rebuilds synchronized with the identifier map.
+  later node of the build. `App` reserves each widget's id, focus stops and `Widget::published_ids`
+  before layout and again right before each build, because layout can show a child such as a header
+  action. `SideRail` lists its item ids through `published_ids`. A kept child that `children` leaves
+  out while hidden publishes its ids once it shows, so its parent lists them there through
+  `subtree_ids`: a closed dialog lists its heading and its whole content, and `Header` and
+  `SignerTile` list an action that layout hid. No other node takes one of those ids first.
+  `App::id_for_key`, `EventCx::id_for_key`, `App::set_root` and `App::update_root` keep widget
+  rebuilds synchronized with the identifier map.
 - **Lock.** Each node in one build gets its own id. A relation and a focus stop name a node by its
   id, so they can't tell two nodes on one id apart. A build is ambiguous when it assigns an id that
   it already assigned, either the given id or the id that one resolves to. It is also ambiguous when
@@ -365,7 +385,8 @@ node when the build ends. `access_reach.rs` plans the seal.
   where the widget was placed, and its focus stops as live ids of the build. Each record also tracks
   whether the widget and all its unplaced children completed their build without unwinding. `App`
   keeps the records beside the secure set, with the snapshot. A locked snapshot keeps its build's
-  records too.
+  records too. `access_record_match.rs` rolls back the records an unwound build added, clears the
+  ownership of collided nodes and matches widgets across builds by slot path and live widget id.
 - **Secure publishers.** `A11yBuilder` tracks the widget it builds now. It records that widget as
   the publisher of each node it adds. Only the builder sets a node's id, parent and children.
   `finish` puts back the id and parent `add_leaf` assigned and rebuilds each node's children, so no
@@ -395,18 +416,23 @@ node when the build ends. `access_reach.rs` plans the seal.
   each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
   nodes and on nodes outside an open modal, blocks
   unsupported actions, rejects text writes on read-only nodes while keeping caret and selection
-  navigation available, and routes valid actions into the `Widget::perform_a11y` of the widget
-  that published the node, and of no other. Whatever the widget
-  answers, `App` drains its queues and publishes the state it changed. A rejected value can
-  therefore still mark a field invalid and announce the reason. A platform bridge discovers
-  `A11yAction::ScrollToRow` on any `Role::Table` node whose `actions.scroll_to` flag is true, with
-  the logical row count in `table_info.rows`. `ScrollToRow` stays index-based because accessibility
-  protocols address rows by index, and the table checks bounds when the action arrives.
+  navigation available on text fields, and routes valid actions into the `Widget::perform_a11y` of
+  the widget that published the node, and of no other. Whatever the widget answers, `App` drains its
+  queues and publishes the state it changed. A rejected value can therefore still mark a field
+  invalid and announce the reason. Static text (`Role::Text`) that lists no text action publishes
+  its `TextInfo` to be read by character and by word only. `App` answers a caret or selection move
+  on it as unsupported, as the macOS bridge refuses a selection set on read-only text. A platform
+  bridge discovers `A11yAction::ScrollToRow` on any `Role::Table` node whose `actions.scroll_to`
+  flag is true, with the logical row count in `table_info.rows`. `ScrollToRow` stays index-based
+  because accessibility protocols address rows by index, and the table checks bounds when the action
+  arrives.
 
 ## Rendering
 
 `fonts.rs` holds `Fonts` (parsing the bundled Regular and SemiBold faces from `ofw-font`), and
-`render.rs` with `render_scope.rs` and `render_glyph.rs` implements `PaintCx`. `PaintCx::draw_glyph`
+`render.rs` with `render_path.rs`, `render_scope.rs` and `render_glyph.rs` implements `PaintCx`.
+`PaintCx::fill_path` transforms finite `ofw_raster::Path` geometry in `f64` from logical points
+into device pixels before filling. `PaintCx::draw_glyph`
 rasterizes one glyph outline directly onto the canvas without line layout, heap string copies or
 `GlyphCache` entries. Revealed glyph pixels still live in the desktop `Canvas` until the next
 `App::render` clears it. `action_scope.rs` lends live `App` state to widget callbacks during
@@ -469,7 +495,9 @@ implement the basic controls alongside `widgets/table.rs`.
   `Key::Space` presses return `Handled::No` so the platform delivers `Event::Text`. The field
   handles selection, word jumps, pointer drag, `Cmd+A/C/X`, visible-slice painting, combining-mark
   hit testing, `ImePreedit`, `ImeCommit`, `ImeReplace` and text accessibility actions in composed
-  coordinates. `Tab` clears active preedit and unfocused fields hide preedit underlines. Selected
+  coordinates. `Tab` clears active preedit and unfocused fields hide preedit underlines. Every
+  event or accessibility action that ends a composition counts as an edit, also when the committed
+  text stays the same, so state tied to the composition clears. Selected
   ranges paint glacier with a 1-point navy border and navy text.
 - **SecureTextField.** `SecureTextField` stores UTF-8 bytes in place inside a fixed-capacity
   `ofw_secret::Secret` without reallocating or copying into plain strings. Edits wipe vacated tail
@@ -482,9 +510,9 @@ implement the basic controls alongside `widgets/table.rs`.
   character count in `description`. The node exposes the `read_back` custom action for polite count
   announcements.
 
-`widgets/table.rs` and its private submodules (`model.rs`, `selection.rs`, `selection_range.rs`,
-`selection_scan.rs`, `scroll.rs`, `paint.rs`, `paint_marks.rs`, `input.rs`, `nav.rs`, `a11y.rs`,
-`a11y_rows.rs` and `a11y_actions.rs`) implement `Table` over `TableModel`.
+`widgets/table.rs` and its private submodules (`model.rs`, `width.rs`, `selection.rs`,
+`selection_range.rs`, `selection_scan.rs`, `scroll.rs`, `paint.rs`, `paint_marks.rs`, `input.rs`,
+`nav.rs`, `a11y.rs`, `a11y_rows.rs` and `a11y_actions.rs`) implement `Table` over `TableModel`.
 
 - **Model and selection.** `TableModel::row_key` returns a unique durable `u64` key per row,
   `TableModel::row_for_key` maps a key back to its current row and `TableModel::revision` returns a
@@ -545,7 +573,10 @@ implement the basic controls alongside `widgets/table.rs`.
   keep header focus. `focus_stops` leaves out the body when the body height is zero and leaves out
   both stops when the table's size is empty. `Left` and `Right` move
   between headers, `Enter` and `Space` sort, and `Option+Left` and `Option+Right` resize by
-  `KEYBOARD_RESIZE_STEP` (16 points). Task 6 adds the numeric width dialog. In the body, arrow
+  `KEYBOARD_RESIZE_STEP` (16 points). `Menu` or `Shift+F10` on the focused header row invokes
+  `Table::on_header_width_request`, and visible `ColumnHeader` nodes expose the `set_column_width`
+  custom action when the caller registers a callback. Callers apply validated edits through
+  `Table::set_column_width_points`. In the body, arrow
   keys, `PageUp`, saturating `PageDown`, `Home` and `End` move or extend the selection. `Enter`
   activates the active row, and `Menu` or `Shift+F10` opens the context menu. Wheel scroll returns
   `Handled::No` when the scroll offset stays unchanged, so an enclosing scroller receives the event.
@@ -578,6 +609,178 @@ implement the basic controls alongside `widgets/table.rs`.
   changing selection, `Press` makes the row active before calling `on_activate` and `ShowMenu`
   selects an unselected row and makes the target row active, mirroring pointer right-click.
 
+## Composite chrome widgets
+
+`widgets/icons.rs`, `widgets/sats.rs` and `widgets/live_queue.rs` provide shared helpers for wallet
+chrome widgets.
+
+- **Icons.** `widgets/icons.rs` draws finite vector status and transport shapes through
+  `PaintCx::fill_path`. The shapes cover checks, clocks, hollow circles, warning triangles, USB
+  plugs, QR grids, Nostr bubbles, dots and chevrons.
+- **Satoshi formatting.** `widgets/sats.rs` formats Bitcoin amounts with exact integer math.
+  `format_btc_sats` formats any `u64` satoshi count without floats. `checked_sum_sats` and
+  `sats_a11y_value` enforce the `MAX_BTC_SATS` (`2_100_000_000_000_000`) supply cap.
+  `sats_a11y_value` maps missing or over-cap amounts to `A11yValue::unknown_int()`.
+  `format_fee_rate_tenths` computes BIP-141 `sat/vB` tenths using `weight_wu.div_ceil(4)`.
+- **Live speech queue.** `LiveQueue` holds up to `MAX_QUEUED_SPEECH` (16) wallet announcements and
+  sanitizes every dynamic argument with `sanitize_live_arg`. A signer template names the signer by
+  its slot and fixed state wording only. `WalletSpeech` carries no nickname, because a nickname can
+  come from another wallet's card and read like state, so it stays in the tile's own name. Repeated
+  waiting, connection and signed updates coalesce per signer slot. A signed update removes any
+  pending waiting update for the same slot. Eviction drops waiting and connection updates first.
+  Blocking warnings can also fold signed slots or move a threshold notice into its lossless summary
+  slot. When more than 16 distinct blocking warnings arrive before drain, `LiveQueue` emits an
+  assertive summary of omitted warnings. Folded signed updates deduplicate slots in a set before
+  announcing the count.
+- **SideRail.** `widgets/side_rail.rs` implements a navy (`#102F3B`) `Role::Navigation` landmark
+  with `RailItem` buttons and `active_descendant`. `Tab` crosses the rail in one stop, and arrow
+  keys move across enabled items and scroll the active item into view. `Enter`, `Space` or clicks
+  invoke `on_select(&SideRail, usize, &mut EventCx)` for enabled items only. Disabled items never
+  become current. The rail keeps `FocusRingStyle::OnRail` rings inside its navy bounds.
+- **Whole amounts.** `widgets/whole.rs` holds the rule that the chrome draws an amount whole or
+  not at all, because a split or cut amount reads as another value. `amount_lines` wraps amount
+  text only at spaces. When one word is wider than a line, the note `Widen to show amount`
+  replaces the amount. `draw_amount_lines` draws the lines only when `PaintCx::shows_whole` finds
+  that the active clip and the canvas show all of them. The accessible value always keeps the
+  exact amount.
+- **Header.** `widgets/header.rs` implements a `Role::Header` bar with a sanitized `Role::Heading`
+  wallet name and threshold text. It also shows an optional test-network badge, an exact balance
+  and an optional action child. Narrow or scaled layouts wrap threshold, badge and balance text
+  inside the header width. The balance follows the whole-amount rule. Accessibility
+  children inherit the painted header clip, and an action control that the header does not
+  show whole leaves the tree until it fits again. Test networks draw an amber warning
+  triangle and border.
+- **StatusBar.** `widgets/status_bar.rs` implements a polite `Role::StatusBar` live region on light
+  surface tokens. It publishes representable counts as `A11yValue::Int` and falls back to
+  `A11yValue::Text` above `i64::MAX`. A slot names one signer, so only the first entry of each
+  slot shows, and its presence group keys on the slot alone and keeps its node across removal and
+  reorder. Presence groups use distinct shapes and words and names capped at 160 scalars. Backend
+  names fold runs of whitespace, and the bar paints exactly the lines it measured. Long backend
+  summaries wrap across lines for every backend state. When the bar is too short for every line, the
+  name is ellipsized so the whole state, such as `connected, block 890,000`, stays on the first line
+  when it fits there, and its first word does otherwise. A state that fits the line only by itself
+  leaves the name out of view, and the accessible value keeps it. One fit test decides every line,
+  with no slack: a line fits when its laid-out width is at most the text room, the rule
+  `ofw_font::wrap` breaks by. Paint draws those lines as they are, so a state that fits by any
+  margin shows whole. Accessibility clips match painted bounds.
+- **SignerTile.** `widgets/signer_tile.rs` implements a `Role::Group` signer card with a child
+  `Role::CheckBox`. It places the assurance level beside device metadata when space allows and wraps
+  it onto its own line when narrow or enlarged. It wraps status or recovery text and adds a
+  `Show QR` `Button` only for `SignerTileState::ShowQr`. A child control that the tile does not show
+  whole drops focus and actions, because a control cut by the tile's edge would take presses while
+  partly out of sight. The check box accepts `A11yAction::Toggle` and `A11yAction::Press` and passes
+  the entered caller into `on_toggle`. The check box alone holds the selection, so `info()` and
+  `is_selected()` agree at once, also in a parent's layout before the tile lays out. The group and
+  check box names give each character the title paints as `◊` its own token, such as `[U+202E RLO]`,
+  through `a11y_name`. They hold at most 160 scalars after escaping. The `Show QR` button paints its
+  label, so its name keeps `◊`. Focus movement never toggles selection, and `Signed` help text
+  states that the signer screen remains authoritative. `standard_assurance_warning` deduplicates
+  selected signer slots and warns when at least two distinct selected slots use
+  `Assurance::Standard`.
+- **TxDiagram.** `widgets/tx_diagram.rs` paints a three-column flow diagram with quadratic
+  connectors. It switches to a vertical linear layout below `520 * text_scale` logical points or
+  whenever exact monetary amounts or fee lines would truncate. Box amounts, the fee and the fee rate
+  follow the whole-amount rule. Tall diagrams scroll vertically by wheel, keyboard and
+  `A11yAction::ScrollTo`. The transaction card paints its warnings below the fee and metadata lines.
+  Input boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize
+  long addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee`
+  enforces order-independent precedence where invalid sums override missing inputs, then returns
+  `TxFee::Unknown` when inputs are empty or missing. One page model in `tx_diagram/pages.rs` drives
+  paint, the pointer pagers and `Linear details`. A list that fits shows on every page, and each
+  entry of a list that pages shows on exactly one page. A side with more than
+  `MAX_VISUAL_FLOW_NODES` (32) entries shows 31 a page and a pager box that names its run and the
+  page, such as `Inputs 32–33 of 33` and `Page 2 of 3 · Next`. A side that runs out before the last
+  page shows only its pager, such as `All 33 inputs on earlier pages`, and never repeats an entry.
+  More than four warnings show four a page, with a pager line under them, centred in a row at least
+  `MIN_TARGET_SIZE` high. The page count is the largest of the three lists. `Right`, `Enter` and
+  `Space` turn the page forward and `Left` turns it back. A press on a pager turns it forward when
+  the diagram's bounds show the press. A side with no entries shows one box, `No inputs` or `No
+  outputs`, whose lines layout measures and paint draws from one source. Each pager box is measured
+  from the label it paints, and the label wraps like any text, never by the whole-amount rule, and
+  paints line by line, so a pager an edge cuts still shows the lines in view. A layout with no room
+  keeps the page and scroll for when the room returns. `Linear details` holds the fee, then the
+  warnings, inputs and outputs of the current page, each at its painted rect, and an `Additional
+  entries` button at each pager, whose `A11yAction::Press` turns the same page. Each button is keyed
+  by its pager's purpose, inputs, outputs or warnings, so it keeps its node while other pagers come
+  and go. A page holds at most 70 detail entries, under `MAX_A11Y_DETAIL_NODES` (128). Each input
+  and output entry is a `Group`, `Input N` or `Output N`, whose description holds only what its
+  nodes leave out: an input's sequence, sighash type and wallet label, and an output's believed
+  change and wallet label. The group holds an `Amount` text node with the exact amount, then the
+  identifiers: an input's `Outpoint` and `Address or script`, and an output's `Address` and
+  `Script`. Each identifier is a read-only `Text` node with `TextInfo`, so a screen reader moves
+  through it by character and by word. It takes no caret or selection move. A blank one gets no
+  node. `BoxRows` in `tx_diagram/paint_text.rs` places a box's lines for paint and for these nodes
+  alike. The amount node takes the amount's rows. The identifier the box paints takes its primary
+  line, and one it does not paint takes an empty rect at the line's start, so a pointer hit over
+  painted text finds what is painted there. An identifier of up to 65,536 characters is one node. A
+  longer one splits into parts of 65,536 characters, such as `Script, part 1 of 2`, so a hex script
+  splits between bytes. An identifier takes at most four parts, 131,072 bytes of script, more than
+  the 100,000-byte data-carrier outputs Bitcoin Core 30 relays. Past that, its last part says how
+  many bytes it leaves out, such as `Script, part 4 of 4, 3 more bytes not shown`. No standard
+  transaction carries an output script over 100,000 bytes, as `MAX_STANDARD_TX_WEIGHT` is 400,000
+  weight units, so a larger script belongs to a refusal in the signing flow, not to more nodes. An
+  entry holds at most nine nodes. Detail nodes carry input sighash types and collision-free keys.
+  `set_model` drops the layout cut for the old model. Paint and `Linear details` show no entries of
+  a page cut for a list of another length, so a model replaced while the diagram has no room, as in
+  a dialog with no space, waits for the next layout.
+- **Dialog and ColumnWidthDialog.** `widgets/dialog.rs` hosts a background widget and an internal
+  modal sheet child that publishes `States::MODAL` only while open. Every child inside the open
+  sheet sits inside the modal node, so opening and closing never lock the window. Closing an already
+  closed dialog is a no-op. Reopening a dialog in the turn that closed it drops the queued focus
+  return. Initial focus resolves after layout so `focus_heading_first` and layout-dependent children
+  land cleanly. The heading becomes a focus stop when the focus order holds no stop inside the open
+  sheet. `widgets/dialog/heading.rs` asks the order itself after each build, once the seal, alias
+  resolution and reach are done. So a wrapper that declares its secure field's stop, a stop the seal
+  removes, and a field rebuilt on a retired id each leave the heading to take focus. Only a dialog
+  whose heading is inside the open modal's scope offers it. A dialog that a popup menu or a second
+  dialog covers offers none. Neither does a dialog with an open dialog in its own sheet, because the
+  inner sheet is then the open modal. Modal isolation made the covered heading inaccessible, and an
+  inaccessible node exposes no action. The dialog offers its heading again once the covering modal
+  closes. The entire card interior scrolls vertically and keeps focused controls visible across
+  `Tab`, `Shift+Tab` and `A11yAction::Focus`. The focus target is the focused node, or the active
+  descendant of a focused composite such as a menu or a rail, so keys that move an active row or
+  item reveal it. A reflow that moves a target the viewport showed brings it back into view. A
+  publish that a wheel scroll causes, the dialog's own or a child's such as a menu scrolling its
+  rows, only notes where the target is and never moves the dialog. So a wheel scroll that left the
+  target out of view stays, and later hover and wheel publishes do not snap it back. A focus move in
+  the same publish still reveals the target. The reveal keeps a margin of up to 6 points around the
+  target, shrunk to the room the viewport has, so a target that fits is never clipped. The sheet
+  clips off-screen focus rings and pauses wheel, paging and focus scrolling during live pointer
+  captures. Unhandled text-producing keys return `Handled::No` so macOS delivers paired text events
+  into dialog fields. Unhandled text and paste events also return `Handled::No` so `App` wipes
+  secret buffers while modal reach blocks background widgets. `ColumnWidthDialog` validates ASCII
+  integers across its configured range (default `16` to `4096` points) and syncs live field and
+  preedit text. It clears invalid state on edit and when a composition ends by any path, links
+  errors through `described_by`, wraps narrow layouts and passes the entered caller into callbacks.
+- **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
+  check items, radio items, separators and submenus. It supports shortcut labels and matching.
+  `Escape` and the unmodified arrow, `Home`, `End`, `Enter` and `Space` keys stay with the menu,
+  so an entry bound to one of them neither runs on it nor advertises it. `Tab` and `Shift+Tab` stay
+  with focus traversal in a standalone menu and a popup alike, so an entry shortcut never traps
+  them. The menu supports per-panel scrolling, depth bounds, durable entry keys and high-contrast
+  active and disabled borders. `MenuLayer` marks its open `Menu` with `States::MODAL` so popup menus
+  own input above both normal screens and open dialogs. Hovering a parent opener preserves its open
+  submenu, and panel padding consumes hits without falling through. An expanded opener's clip takes
+  in every submenu panel below it, so a bridge hit test reaches the items of nested submenus at any
+  depth. `Escape` collapses submenus before closing `MenuLayer` or an enclosing dialog. `Tab` closes
+  `MenuLayer` and restores the opening focus stop while `MenuCommandOut.opener` keeps the opening
+  widget id for `App::deliver_to_opener`. Callbacks receive the entered `&Menu`, and an explicit
+  focus request inside `on_command` overrides restoration on pointer, keyboard and accessibility
+  activation. A closed menu stays among the layer's children and publishes no node, so the clipboard
+  writes, announcements and focus request of its last command drain in the same turn as the close.
+  The layer owns the popup's opener and anchor and reapplies them to the hosted menu, so a menu that
+  replaces an open popup through `menu_mut` takes focus and routes commands to the same opener.
+  Reopening in the turn that closed the popup drops the queued focus return. A reopening for the
+  opener the popup is open for, or just closed for, keeps the stop it holds, learned or named,
+  unless `open_at_with_focus` names another. A named stop stays named, `None` included, so the
+  reopening learns no other stop from the focus, also in the update that named it. One check tells
+  whether two openings name one opener: their ids are equal, resolve to one live id, or belong to
+  one key. So a keyed widget's held and live ids count as one, also while its key has no live id, as
+  when the opener leaves the tree and returns in the update that refreshes the popup. A reopening
+  holds the old stop until the check can resolve ids, which every layout does first, whatever path
+  runs it, the app's first layout included. That step then records the focus stop that a newly
+  opened popup returns to.
+
 ## Tests
 
 - `theme.rs` verifies every documented relative luminance and all ten WCAG contrast ratios.
@@ -591,6 +794,8 @@ implement the basic controls alongside `widgets/table.rs`.
   and pixel-exact focus rings including window edges.
 - `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
   header and body stops. It also checks a focused body stop that leaves the focus order.
+- `tests/window_focus.rs` checks that `Event::FocusWindow` reaches the focused widget, so it learns
+  when the window loses focus and when it gets focus back.
 - `tests/unreached_widgets.rs` checks that a queued clipboard write or context menu from a widget a
   caught build panic left unbuilt drops, and that the same widget's write and menu pass once the
   build reaches it. An unbuilt widget on a built sibling's id locks the window, and its write and
@@ -666,9 +871,15 @@ implement the basic controls alongside `widgets/table.rs`.
   `app_reach_tests.rs` cover viewport clamping, the key-centric id map, ids without a key, how often
   the seal indexes a build, the records a build keeps and the reach of each widget. Unit tests in
   `access_builder_place_tests.rs` check that child identity distinguishes an offset-zero wrapper
-  from its first field. A widget without
-  nodes takes the region of its anchor, and one placed under a sealed node is secure. A container
-  that answers its child's id still misses the child's nodes through `node_mut`.
+  from its first field. Unit tests in `access_escape_tests.rs` check every named control and two
+  unsupported glyphs against their expected tokens, that a literal `[` never passes for a token,
+  that a cut name never splits a token and that the cap holds whatever room the prefix leaves. Unit
+  tests in `app_wipe_tests.rs` check that late text to a removed secure field is wiped until the
+  bridge releases its node, and that an id no held node names leaves the retired set at the next
+  publish. Unit tests in `widgets/table/a11y_rows_tests.rs` check that published cell strings stay
+  within the 64 KiB byte budget in both length and capacity. A widget without nodes takes the region
+  of its anchor, and one placed under a sealed node is secure. A container that answers its child's
+  id still misses the child's nodes through `node_mut`.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
 - `tests/keyless_ids.rs` checks that every id a node without a key published still names the
   node after its second hide.
@@ -694,9 +905,10 @@ implement the basic controls alongside `widgets/table.rs`.
   `tests/clipboard_rebuilds.rs`, `tests/clipboard_reid.rs`, `tests/clipboard_stop_owner.rs`,
   `tests/clipboard_caught_panic.rs`, `tests/builder_structure.rs`, `tests/duplicate_ids.rs`,
   `tests/secure_duplicates.rs`, `tests/owns_restore.rs`, `tests/retired_ids.rs`, `tests/key_ids.rs`,
-  `tests/keyed_widget.rs`, `tests/lock.rs`, `tests/lock_turn.rs`, `tests/seal_lock.rs`,
-  `tests/seal_walk.rs` and `tests/seal_cycles.rs` cover paste, menu and clipboard routing. They
-  cover queued `Paste` and `ImeReplace` scrubbing when a field turns secure. They cover
+  `tests/keyed_widget.rs`, `tests/lock.rs`, `tests/lock_turn.rs`, `tests/secure_id_reuse.rs`,
+  `tests/seal_lock.rs`, `tests/seal_walk.rs` and `tests/seal_cycles.rs` cover paste, menu and
+  clipboard routing. They cover queued `Paste` and `ImeReplace` scrubbing when a field turns
+  secure. They cover
   `MenuCommand` bubbling from the focused widget to its ancestors and targeted non-bubbling delivery
   through `App::deliver_to`. They also cover event-time `AppEffect::Clipboard` filtering on secure
   fields. The filter covers aliased secure fields, widgets below a secure field and secure focus
@@ -753,3 +965,27 @@ implement the basic controls alongside `widgets/table.rs`.
   `ofw-secret` drop-hook wiping on backspace, `clear`, drop and panic unwind.
 - `tests/widget_goldens.rs` verifies exact 1x and 2x PNG frames in `tests/screens/` and the
   canonical accessibility tree fixture in `tests/trees/basic_widgets.json`.
+- `tests/side_rail.rs`, `tests/header_and_status.rs`, `tests/signer_tile.rs`, `tests/tx_diagram.rs`,
+  `tests/dialog.rs` and `tests/menu.rs` cover the composite chrome widgets.
+  `tests/signer_tile_names.rs` checks that a tile rebuilt on the same ids with a nickname that
+  spells a token or the truncation notice announces its new names. `tests/chrome_callbacks.rs`,
+  `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
+  `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_submenu_hit.rs`,
+  `tests/menu_layer_regressions.rs`, `tests/menu_command_paths.rs`, `tests/menu_reserved_keys.rs`,
+  `tests/overlay_reopen.rs`, `tests/menu_opener_alias.rs`, `tests/amount_whole.rs`,
+  `tests/clipped_controls.rs`, `tests/status_bar_state.rs`, `tests/dialog_scroll_focus.rs`,
+  `tests/dialog_secure_wrapper.rs`, `tests/dialog_behind_modal.rs`, `tests/menu_named_restore.rs`,
+  `tests/reserved_chrome_ids.rs`, `tests/chrome_widgets_regressions.rs`,
+  `tests/chrome_bar_regressions.rs`, `tests/tx_diagram_regressions.rs`,
+  `tests/tx_diagram_identifiers.rs`, `tests/tx_diagram_paging_regressions.rs` and
+  `tests/tx_diagram_pages.rs` cover callbacks, modal focus and scrolling, a dialog under another
+  modal, named and aliased popup return stops, menu stacking, clamping, whole amounts, transaction
+  identifiers and transaction paging. Unit tests in `widgets/whole.rs`,
+  `widgets/tx_diagram/pages.rs`, `widgets/tx_diagram/paint_text.rs`, `render_path.rs`, `sats.rs` and
+  `live_queue_tests.rs` check whole-word amount wrapping, page runs, that a pager label wraps as
+  text while an amount keeps its rule, scaled path fills, BIP-141 fee-rate rounding and bounded
+  live-queue priority.
+- `tests/chrome_goldens.rs` checks exact 1x and 2x PNG frames in `tests/screens/chrome-*.png`,
+  canonical accessibility tree snapshots in `tests/trees/chrome_*.json` and the 200-percent text
+  scale and reduced-motion scene matrix. By the macOS bridge's hit rules, a point on a diagram box's
+  top line finds its painted identifier, and a point on its amount finds its `Amount` node.

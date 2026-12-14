@@ -65,6 +65,9 @@ impl TextField {
 
     fn cancel_preedit_for_tab(&mut self, cx: &mut EventCx) -> Handled {
         if self.buf.preedit.take().is_some() {
+            if self.bump_edit() {
+                cx.request_layout(self);
+            }
             self.refresh_scroll(cx);
             cx.request_redraw(self);
         }
@@ -96,11 +99,8 @@ impl TextField {
         let selected = self.buf.selected_raw().to_string();
         if !selected.is_empty() {
             cx.set_clipboard(self, selected);
-            if self.buf.delete_backward() {
-                self.notify_change();
-            }
-            self.refresh_scroll(cx);
-            cx.request_redraw(self);
+            let changed = self.buf.delete_backward();
+            self.finish_edit(cx, changed);
         }
         Handled::Yes
     }
@@ -145,15 +145,20 @@ impl TextField {
         Handled::Yes
     }
 
+    fn finish_edit(&mut self, cx: &mut EventCx, changed: bool) {
+        if changed && self.notify_change() {
+            cx.request_layout(self);
+        }
+        self.refresh_scroll(cx);
+        cx.request_redraw(self);
+    }
+
     fn on_backspace(&mut self, cx: &mut EventCx) -> Handled {
         if self.read_only {
             return Handled::Yes;
         }
-        if self.buf.delete_backward() {
-            self.notify_change();
-        }
-        self.refresh_scroll(cx);
-        cx.request_redraw(self);
+        let changed = self.buf.delete_backward();
+        self.finish_edit(cx, changed);
         Handled::Yes
     }
 
@@ -161,11 +166,8 @@ impl TextField {
         if self.read_only {
             return Handled::Yes;
         }
-        if self.buf.delete_forward() {
-            self.notify_change();
-        }
-        self.refresh_scroll(cx);
-        cx.request_redraw(self);
+        let changed = self.buf.delete_forward();
+        self.finish_edit(cx, changed);
         Handled::Yes
     }
 
@@ -173,11 +175,8 @@ impl TextField {
         if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
             return Handled::No;
         }
-        if self.buf.insert_at_selection(text) {
-            self.notify_change();
-        }
-        self.refresh_scroll(cx);
-        cx.request_redraw(self);
+        let changed = self.buf.insert_at_selection(text);
+        self.finish_edit(cx, changed);
         Handled::Yes
     }
 
@@ -185,6 +184,9 @@ impl TextField {
         // An empty preedit cancels active composition even when disabled or read-only.
         if text.is_empty() {
             if self.buf.preedit.take().is_some() {
+                if self.bump_edit() {
+                    cx.request_layout(self);
+                }
                 self.refresh_scroll(cx);
                 cx.request_redraw(self);
                 return Handled::Yes;
@@ -204,11 +206,8 @@ impl TextField {
         if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
             return Handled::No;
         }
-        if self.buf.commit_preedit(text) {
-            self.notify_change();
-        }
-        self.refresh_scroll(cx);
-        cx.request_redraw(self);
+        let changed = self.buf.commit_preedit(text);
+        self.finish_edit(cx, changed);
         Handled::Yes
     }
 
@@ -218,11 +217,7 @@ impl TextField {
         }
         let materialized = self.buf.materialize_preedit();
         let replaced = self.buf.replace_range(range, text);
-        if materialized || replaced {
-            self.notify_change();
-        }
-        self.refresh_scroll(cx);
-        cx.request_redraw(self);
+        self.finish_edit(cx, materialized || replaced);
         Handled::Yes
     }
 }

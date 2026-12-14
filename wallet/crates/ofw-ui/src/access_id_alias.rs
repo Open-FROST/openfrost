@@ -40,4 +40,14 @@ impl NodeIdMap {
         key.and_then(|key| self.active.get(key).copied())
             .unwrap_or(id)
     }
+
+    /// `same_key` reports whether `a` and `b` are ids of one key, live, retired or released. It
+    /// holds also while the key has no live id, such as before a returning widget's build.
+    pub(crate) fn same_key(&self, a: NodeId, b: NodeId) -> bool {
+        let key_of = |id: NodeId| {
+            let key = self.reverse.get(&id).or_else(|| self.retired.get(&id));
+            key.or_else(|| self.released.key_of(id))
+        };
+        key_of(a).is_some_and(|key| key_of(b) == Some(key))
+    }
 }
