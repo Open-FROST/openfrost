@@ -12,10 +12,10 @@ use ofw_keyslot::ChangeError;
 use crate::fault::plan::{Call, Mode};
 use crate::keychain::KeychainDomain;
 use crate::tests_crash_checks::{
-    assert_clean, assert_created, assert_excluded_before_sweep, assert_record_guards,
-    assert_undone, recover,
+    assert_clean, assert_created, assert_excluded_before_sweep, assert_record_guards, assert_undone,
 };
 use crate::tests_crash_guards::{assert_commit_kept, assert_ran, assert_same_dir, create_guard};
+use crate::tests_crash_recover::recover;
 use crate::tests_crash_scenario::{create, Create, Dir, Scenario};
 use crate::tests_crash_support::{describe, every_target, planned, record_write, Case, Fault};
 use crate::StorageError;

@@ -10,10 +10,11 @@
 use crate::fault::plan::{Call, Mode};
 use crate::keychain::KeychainDomain;
 use crate::tests_crash_checks::{
-    assert_clean, assert_erased, assert_kept, assert_record_guards, recover,
+    assert_clean, assert_erased, assert_kept, assert_record_guards, Before,
 };
 use crate::tests_crash_fixtures::{start_wallet, Erase};
 use crate::tests_crash_guards::{assert_obsolete_state_wiped, assert_same_dir, erase_guard};
+use crate::tests_crash_recover::recover;
 use crate::tests_crash_support::{describe, every_target, planned, Case};
 use crate::wallet_erase::erase_wallet;
 
@@ -36,7 +37,10 @@ fn start_case(start: Erase) -> Case {
 
 fn run_erase(start: Erase, target: Option<(usize, Mode)>) -> Vec<Call> {
     let mut case = start_case(start);
-    let before = case.own_accounts(KeychainDomain::UnlockSecret);
+    let before = Before {
+        items: case.own_accounts(KeychainDomain::UnlockSecret),
+        files: case.files(),
+    };
     let (result, calls) = planned(target, &mut case, erase);
     let name = format!("{start:?} erase");
     let Some(target) = target else {

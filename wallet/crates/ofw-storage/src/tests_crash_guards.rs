@@ -9,24 +9,18 @@ use crate::fault::plan::Call;
 use crate::tests_crash_fixtures::Erase;
 use crate::tests_crash_support::Case;
 
-/// Reports whether a wipe ran before the call at `index`. Wallet files lose their content before
-/// their names, so an earlier `unlink` only clears a temporary file.
-fn after_wipe(calls: &[Call], index: usize) -> bool {
-    calls[..index].iter().any(|call| call.op == "wipe")
-}
-
 /// Names the calls that an erase may make only while its record exists. These calls are every
-/// keychain call, wipe and removal, and every `unlink` after the first wipe.
+/// keychain call, wipe and removal. Only the removal of a temporary file is exempt.
 pub(crate) fn erase_guard(calls: &[Call], index: usize) -> bool {
-    let op = calls[index].op;
-    let unlinks_wallet = op == "unlink" && after_wipe(calls, index);
-    op.starts_with("kc.") || matches!(op, "wipe" | "rmdir") || unlinks_wallet
+    let call = calls[index];
+    let removes = matches!(call.op, "unlink" | "rmdir") && !call.temp;
+    call.op.starts_with("kc.") || call.op == "wipe" || removes
 }
 
 /// Names the calls that a create may make only while its rollback's record exists. Deletions of
-/// the store's items always need the record. Once a keyring was committed, every wipe, removal,
-/// staging deletion and `unlink` after a wipe needs the record too. The promotion's staging
-/// deletion and the removal of a made directory after the record are exempt.
+/// the store's items always need the record. Once a keyring was committed, every wipe, removal
+/// and staging deletion needs the record too. The promotion's staging deletion, the removal of a
+/// temporary file and the removal of a made directory after the record are exempt.
 pub(crate) fn create_guard(calls: &[Call], index: usize) -> bool {
     let op = calls[index].op;
     if matches!(
@@ -41,7 +35,7 @@ pub(crate) fn create_guard(calls: &[Call], index: usize) -> bool {
     match op {
         "kc.delete.staging" => !promotes(calls, index),
         "wipe" => true,
-        "unlink" => after_wipe(calls, index),
+        "unlink" => !calls[index].temp,
         "rmdir" => !restores(calls, index),
         _ => false,
     }

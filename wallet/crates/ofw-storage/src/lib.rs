@@ -58,6 +58,8 @@ mod tests_crash_fixtures;
 #[cfg(all(test, unix))]
 mod tests_crash_guards;
 #[cfg(all(test, unix))]
+mod tests_crash_recover;
+#[cfg(all(test, unix))]
 mod tests_crash_scenario;
 #[cfg(all(test, unix))]
 mod tests_crash_support;

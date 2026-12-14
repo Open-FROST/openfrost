@@ -2,16 +2,18 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::ops::Range;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::fault::plan::{self, Call, Mode};
 use crate::fs_unix::{exclude_from_time_machine_fd, has_time_machine_exclusion_fd};
 use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain};
-use crate::layout::{ERASE_FILE, KEYRING_FILE};
+use crate::layout::{ERASE_FILE, ERASE_TEMP_FILE, KEYRING_FILE};
+use crate::tests_crash_fixtures::ExpectedFloor;
 use crate::tests_lifecycle::TestDir;
 use crate::tests_planned_keychain::PlannedKeychain;
 use crate::unlock::staging_account_for_dir;
@@ -47,6 +49,8 @@ pub(crate) struct Case {
     pub(crate) prior_exclusion: bool,
     /// Marks a wallet that its keychain item must open once committed.
     pub(crate) opens_with_keychain: bool,
+    /// Names the floor item that every erase must keep.
+    pub(crate) floor: Option<ExpectedFloor>,
 }
 
 impl PlannedKeychain {
@@ -84,6 +88,7 @@ impl Case {
             origin: None,
             prior_exclusion: false,
             opens_with_keychain: false,
+            floor: None,
         };
         if existed {
             case.mark_found();
@@ -162,6 +167,15 @@ impl Case {
     /// Returns the directory's permission bits.
     pub(crate) fn mode(&self) -> u32 {
         fs::metadata(&self.dir).unwrap().permissions().mode() & 0o777
+    }
+
+    /// Returns every file under the directory with its bytes. A crash in the record's write
+    /// leaves a stale `erase.tmp`, which the map skips.
+    pub(crate) fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut files = BTreeMap::new();
+        collect_files(&self.dir, &mut files);
+        files.remove(&self.dir.join(ERASE_TEMP_FILE));
+        files
     }
 
     /// Gives the found directory the Time Machine exclusion before the run.
@@ -266,6 +280,17 @@ impl Fault {
             op,
             tightened,
             excluded,
+        }
+    }
+}
+
+/// Adds every file under `dir` to `files`.
+fn collect_files(dir: &Path, files: &mut BTreeMap<PathBuf, Vec<u8>>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        match fs::symlink_metadata(&path).unwrap().is_dir() {
+            true => collect_files(&path, files),
+            false => drop(files.insert(path.clone(), fs::read(&path).unwrap())),
         }
     }
 }

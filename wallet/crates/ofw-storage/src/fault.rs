@@ -18,7 +18,26 @@ pub(crate) fn point(_op: &'static str) -> io::Result<()> {
 /// Runs before one numbered call. The thread's plan can make the call fail.
 #[cfg(test)]
 pub(crate) fn point(op: &'static str) -> io::Result<()> {
-    plan::hit(op)
+    plan::hit(op, false)
+}
+
+/// Runs before one numbered call that removes the entry `name`. A release build always lets the
+/// call run.
+#[cfg(not(test))]
+#[inline(always)]
+pub(crate) fn point_on(op: &'static str, _name: &str) -> io::Result<()> {
+    point(op)
+}
+
+/// Runs before one numbered call that removes the entry `name`. The plan notes whether `name` is
+/// a temporary file that the protocol lets a run remove outside an erase record.
+#[cfg(test)]
+pub(crate) fn point_on(op: &'static str, name: &str) -> io::Result<()> {
+    use crate::layout::{ERASE_TEMP_FILE, KEYRING_TEMP_FILE, STATE_TEMP_FILE};
+    plan::hit(
+        op,
+        [ERASE_TEMP_FILE, KEYRING_TEMP_FILE, STATE_TEMP_FILE].contains(&name),
+    )
 }
 
 /// The test-only plan that numbers the calls and picks the ones that fail.
@@ -38,12 +57,13 @@ pub(crate) mod plan {
     }
 
     /// Records one numbered call, and whether the watched directory held an erase record and a
-    /// keyring before the call.
+    /// keyring before the call. `temp` marks the removal of a temporary file.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub(crate) struct Call {
         pub(crate) op: &'static str,
         pub(crate) recorded: bool,
         pub(crate) committed: bool,
+        pub(crate) temp: bool,
     }
 
     #[derive(Default)]
@@ -58,7 +78,7 @@ pub(crate) mod plan {
     }
 
     /// Numbers one call and reports whether the plan fails the call.
-    pub(crate) fn hit(op: &'static str) -> io::Result<()> {
+    pub(crate) fn hit(op: &'static str, temp: bool) -> io::Result<()> {
         PLAN.with(|plan| {
             let mut plan = plan.borrow_mut();
             let index = plan.calls.len();
@@ -70,6 +90,7 @@ pub(crate) mod plan {
                 op,
                 recorded,
                 committed,
+                temp,
             });
             match plan.target {
                 Some((at, Mode::FailOnce)) if index == at => Err(injected()),

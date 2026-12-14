@@ -38,8 +38,10 @@ impl Create {
         matches!(self, Self::Keychain | Self::Fallback | Self::Password)
     }
 
+    /// Reports whether the create enrolls a keychain slot first. A rollback's wallet keeps the
+    /// slot until the rollback's record exists.
     pub(crate) fn has_keychain_slot(self) -> bool {
-        matches!(self, Self::Keychain | Self::Fallback)
+        matches!(self, Self::Keychain | Self::Fallback | Self::Rollback)
     }
 
     /// Describes the wallet that a successful create of this kind makes. A fallback create's

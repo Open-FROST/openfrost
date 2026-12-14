@@ -19,6 +19,17 @@ const UNLOCK: KeychainDomain = KeychainDomain::UnlockSecret;
 /// Names a state folder that no generation of the fixture's store uses.
 const OBSOLETE_STATE: &str = "state-00000000000000ab";
 
+/// Names the floor item that every erase keeps, with the value that the item holds once an open
+/// raised the floor. A create case has none. A rollback deletes its new store's floor item, and
+/// `assert_no_items` checks the deletion.
+#[derive(Clone, Debug)]
+pub(crate) struct ExpectedFloor {
+    pub(crate) account: String,
+    pub(crate) value: Vec<u8>,
+    /// Marks a start without the item. Only an open raises the floor again.
+    pub(crate) missing_until_open: bool,
+}
+
 /// Names the state that an erase run starts from. Every wallet starts registered, with an
 /// orphaned item of its store.
 #[derive(Clone, Copy, Debug)]
@@ -62,6 +73,13 @@ fn wallet_case() -> (Case, StoreId, String) {
         .inner
         .set(UNLOCK, &orphan_of(&live), &[0x66; 32])
         .unwrap();
+    let account = floor_account(store);
+    let floor = case.kc.inner.get(KeychainDomain::VersionFloor, &account);
+    case.floor = Some(ExpectedFloor {
+        account,
+        value: floor.unwrap().unwrap().as_bytes().to_vec(),
+        missing_until_open: false,
+    });
     (case, store, live)
 }
 
@@ -79,12 +97,12 @@ fn unregister(case: &mut Case) {
 pub(crate) fn start_wallet(start: Erase) -> Case {
     let (mut case, store, live) = wallet_case();
     let (floor, orphan) = (floor_account(store), orphan_of(&live));
+    case.opens_with_keychain = matches!(
+        start,
+        Erase::Fresh | Erase::NoFloor | Erase::Shared | Erase::ResumedAt(_)
+    );
     match start {
-        Erase::NoFloor => case
-            .kc
-            .inner
-            .delete(KeychainDomain::VersionFloor, &floor)
-            .unwrap(),
+        Erase::NoFloor => no_floor(&mut case, &floor),
         Erase::NotOwned => {
             case.kc.inner.delete(UNLOCK, &live).unwrap();
             unregister(&mut case);
@@ -97,6 +115,15 @@ pub(crate) fn start_wallet(start: Erase) -> Case {
         Erase::Fresh | Erase::ResumedAt(_) => {}
     }
     case
+}
+
+/// Deletes the floor item, which the open inside erase or recovery raises again.
+fn no_floor(case: &mut Case, floor: &str) {
+    case.kc
+        .inner
+        .delete(KeychainDomain::VersionFloor, floor)
+        .unwrap();
+    case.floor.as_mut().unwrap().missing_until_open = true;
 }
 
 /// Registers another folder for the store. The open in a recovery sweeps the orphaned item, so
@@ -132,6 +159,7 @@ fn raise_floor_past(case: &mut Case, floor: &str, items: [&str; 2]) {
     let raised = (generation + 1).to_le_bytes();
     kc.set(KeychainDomain::VersionFloor, floor, &raised)
         .unwrap();
+    case.floor.as_mut().unwrap().value = raised.to_vec();
     unregister(case);
     for item in items {
         case.keep(UNLOCK, item);
