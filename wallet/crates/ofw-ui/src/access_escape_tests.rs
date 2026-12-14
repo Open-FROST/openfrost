@@ -61,3 +61,38 @@ fn the_cap_holds_whatever_room_the_prefix_leaves() {
     let name = a11y_name(&"p".repeat(120), &"a".repeat(100), 160);
     assert!(name.ends_with(TRUNCATED) && name.chars().count() <= 160);
 }
+
+/// `FIXTURES` pairs each named character, and glyphs paint can't show, with the token it expects.
+/// The design's sanitization fixtures ask for every bidi control and an unsupported glyph.
+const FIXTURES: [(char, &str); 23] = [
+    ('\n', "[LF]"),
+    ('\r', "[CR]"),
+    ('\u{061C}', "[U+061C ALM]"),
+    ('\u{200B}', "[U+200B ZWSP]"),
+    ('\u{200C}', "[U+200C ZWNJ]"),
+    ('\u{200D}', "[U+200D ZWJ]"),
+    ('\u{200E}', "[U+200E LRM]"),
+    ('\u{200F}', "[U+200F RLM]"),
+    ('\u{2028}', "[U+2028 LS]"),
+    ('\u{2029}', "[U+2029 PS]"),
+    ('\u{202A}', "[U+202A LRE]"),
+    ('\u{202B}', "[U+202B RLE]"),
+    ('\u{202C}', "[U+202C PDF]"),
+    ('\u{202D}', "[U+202D LRO]"),
+    ('\u{202E}', "[U+202E RLO]"),
+    ('\u{2060}', "[U+2060 WJ]"),
+    ('\u{2066}', "[U+2066 LRI]"),
+    ('\u{2067}', "[U+2067 RLI]"),
+    ('\u{2068}', "[U+2068 FSI]"),
+    ('\u{2069}', "[U+2069 PDI]"),
+    ('\u{FEFF}', "[U+FEFF BOM]"),
+    ('\u{0149}', "[U+0149]"),
+    ('\u{E000}', "[U+E000]"),
+];
+
+#[test]
+fn every_bidi_control_and_unsupported_glyph_gets_its_own_token() {
+    for (c, token) in FIXTURES {
+        assert_eq!(a11y_name("", &format!("a{c}b"), 160), format!("a{token}b"));
+    }
+}

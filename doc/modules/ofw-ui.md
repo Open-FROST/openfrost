@@ -870,14 +870,15 @@ chrome widgets.
   `app_reach_tests.rs` cover viewport clamping, the key-centric id map, ids without a key, how often
   the seal indexes a build, the records a build keeps and the reach of each widget. Unit tests in
   `access_builder_place_tests.rs` check that child identity distinguishes an offset-zero wrapper
-  from its first field. Unit tests in `access_escape_tests.rs` check that each hidden character gets
-  its own token and that a cut name never splits a token. Unit tests in `app_wipe_tests.rs` check
-  that late text to a removed secure field is wiped until the bridge releases its node, and that an
-  id no held node names leaves the retired set at the next publish. Unit tests in
-  `widgets/table/a11y_rows_tests.rs` check that published cell strings stay within the 64 KiB byte
-  budget and keep no spare capacity. A widget without
-  nodes takes the region of its anchor, and one placed under a sealed node is secure. A container
-  that answers its child's id still misses the child's nodes through `node_mut`.
+  from its first field. Unit tests in `access_escape_tests.rs` check every named control and two
+  unsupported glyphs against their expected tokens, that a literal `[` never passes for a token,
+  that a cut name never splits a token and that the cap holds whatever room the prefix leaves. Unit
+  tests in `app_wipe_tests.rs` check that late text to a removed secure field is wiped until the
+  bridge releases its node, and that an id no held node names leaves the retired set at the next
+  publish. Unit tests in `widgets/table/a11y_rows_tests.rs` check that published cell strings stay
+  within the 64 KiB byte budget and keep no spare capacity. A widget without nodes takes the region
+  of its anchor, and one placed under a sealed node is secure. A container that answers its child's
+  id still misses the child's nodes through `node_mut`.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.
 - `tests/keyless_ids.rs` checks that every id a node without a key published still names the
   node after its second hide.
