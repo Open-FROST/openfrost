@@ -2,11 +2,13 @@
 //!
 //! It parses public descriptors, derives bounded BIP-32 addresses, verifies raw transactions, and
 //! validates Proof-of-Work block header chains. It also parses and formats exact amounts and fee
-//! rates. It holds no wallet state, labels, snapshots, or chain sync.
+//! rates, BIP-21 payment URIs, BIP-329 labels, and public wallet cards. It holds no wallet state,
+//! snapshots, or chain sync.
 //!
 //! # Security boundaries
 //!
-//! The crate holds no private keys or seeds and refuses secret key material on descriptor input.
+//! The crate holds no private keys or seeds. It refuses secret key material in descriptors, BIP-21
+//! URIs, BIP-329 labels, and wallet cards.
 //! Every raw transaction passes consensus decoding, CVE-2017-12842 64-byte base-size refusal,
 //! txid verification, and `MAX_MONEY` checks before the crate wraps it as `VerifiedTx`.
 //!
@@ -18,15 +20,26 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod bip21;
+mod bip329;
+mod card;
 mod checksum;
 mod derive;
 mod descriptor;
 mod error;
 mod header_chain;
 mod network;
+mod screen;
+mod text;
 mod tx_verify;
 mod units;
 
+pub use bip21::{Bip21Uri, MAX_BIP21_LEN};
+pub use bip329::{
+    Bip329Record, Bip329Type, LabelStore, MAX_BIP329_BYTES, MAX_BIP329_RECORDS, MAX_LABEL_BYTES,
+    MAX_ORIGIN_BYTES,
+};
+pub use card::{CardSigner, WalletCard, MAX_CARD_BYTES, MAX_CARD_SIGNERS, WALLET_CARD_VERSION};
 pub use checksum::{
     attach_descriptor_checksum, compute_descriptor_checksum, strip_and_verify_checksum,
 };

@@ -7,29 +7,34 @@ use bitcoin::ScriptBuf;
 use ofw_codec::hex;
 
 use crate::derive::MAX_DERIVED_PER_KEYCHAIN;
-use crate::descriptor::{BranchKey, KeySpec, ScriptKind, StaticKey, WalletDescriptor};
+use crate::descriptor::{BranchKey, KeyOrigin, KeySpec, ScriptKind, StaticKey, WalletDescriptor};
 use crate::{KeychainKind, WalletError};
 
 impl WalletDescriptor {
     /// Formats the checksum-free descriptor body, optionally pinned to one keychain branch.
     pub(super) fn format_body(&self, single: Option<KeychainKind>) -> String {
-        let func = match self.script_kind() {
-            ScriptKind::Tr => "tr",
-            ScriptKind::Wpkh => "wpkh",
-        };
-        let mut out = format!("{func}(");
+        let mut out = format!("{}(", self.script_function());
         if let Some(origin) = self.origin_ref() {
-            out.push('[');
-            out.push_str(&hex::encode(&origin.fingerprint));
-            for step in &origin.path {
-                out.push('/');
-                push_child(&mut out, *step);
-            }
-            out.push(']');
+            push_origin(&mut out, origin);
         }
         push_key_body(&mut out, self.key_ref(), single);
         out.push(')');
         out
+    }
+
+    /// Formats the BIP-329 origin: the script function around only the key origin.
+    pub(super) fn format_abbreviated_origin(&self) -> Option<String> {
+        let mut out = format!("{}(", self.script_function());
+        push_origin(&mut out, self.origin_ref()?);
+        out.push(')');
+        Some(out)
+    }
+
+    fn script_function(&self) -> &'static str {
+        match self.script_kind() {
+            ScriptKind::Tr => "tr",
+            ScriptKind::Wpkh => "wpkh",
+        }
     }
 }
 
@@ -80,6 +85,17 @@ fn static_script(
         }
         (ScriptKind::Wpkh, StaticKey::XOnly(_)) => Err(WalletError::InvalidDescriptor),
     }
+}
+
+/// Appends `[fingerprint/path]` with `'` for hardened steps.
+fn push_origin(out: &mut String, origin: &KeyOrigin) {
+    out.push('[');
+    out.push_str(&hex::encode(&origin.fingerprint));
+    for step in &origin.path {
+        out.push('/');
+        push_child(out, *step);
+    }
+    out.push(']');
 }
 
 /// Appends the key and derivation path segment into `out`.

@@ -40,6 +40,9 @@ cargo +nightly fuzz run --fuzz-dir . raw_tx_verify -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . header_chain_parse -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . address_check -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . amount_parse -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . bip21_parse -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . bip329_parse -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . wallet_card -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . core_rpc_parse -- -max_total_time=60
 ```
 
@@ -91,4 +94,7 @@ cargo +nightly fuzz check --fuzz-dir .
 | [`header_chain_parse`](fuzz_targets/header_chain_parse.rs) | `ofw-wallet` | The target feeds batches of up to 64 arbitrary 80-byte headers to `HeaderChain::apply_headers_at_time` across all five networks. A batch starts at genesis or at a 2016-height checkpoint with ten fuzzed prior timestamps. It checks that PoW, MTP and difficulty checks never panic and keep the tip consistent. A checkpoint takes its hash from the parent field of the first header, so every batch links to the checkpoint and reaches the Median-Time-Past check. A batch starts at a difficulty boundary, so it never reaches a retarget header. |
 | [`address_check`](fuzz_targets/address_check.rs) | `ofw-wallet` | The target feeds arbitrary UTF-8 to `DerivationState::check_address` for a fixed BIP-86 wallet with a fuzzed extra lookahead. It checks that the check never panics and that an owned answer names an index with the same script. It also checks that the derived address at a fuzzed index checks as owned at that index. |
 | [`amount_parse`](fuzz_targets/amount_parse.rs) | `ofw-wallet` | The target feeds arbitrary UTF-8 to `parse_btc_to_sats` and `parse_sats`, and arbitrary integers to the formatters and fee helpers. It checks that parsing never panics and that every accepted amount stays within `MAX_MONEY` and round-trips through its formatter. It also checks that a fee by weight equals the fee for the BIP-141 virtual size. |
+| [`bip21_parse`](fuzz_targets/bip21_parse.rs) | `ofw-wallet` | The target feeds arbitrary UTF-8 to `Bip21Uri::parse` across networks. It checks that parsing never panics and that every accepted payment URI encodes and parses back identically. |
+| [`bip329_parse`](fuzz_targets/bip329_parse.rs) | `ofw-wallet` | The target feeds arbitrary UTF-8 JSON Lines to `LabelStore::import_jsonl`. It checks that parsing never panics and that exported JSONL round-trips deterministically. |
+| [`wallet_card`](fuzz_targets/wallet_card.rs) | `ofw-wallet` | The target feeds arbitrary UTF-8 to `WalletCard::parse_json` across networks. It checks that parsing never panics and that every accepted card re-encodes and re-parses deterministically. |
 | [`core_rpc_parse`](fuzz_targets/core_rpc_parse.rs) | `ofw-core-rpc` | The target feeds wrapped JSON-RPC results and raw HTTP bytes through `CoreRpcClient` under default and tight `RpcLimits`. It exercises `listsinceblock`, `listtransactions`, `gettransaction`, `listdescriptors` and `listunspent`. It checks that parsing never panics and that size caps hold. It also checks category, abandonment and descriptor invariants, and checks that `Debug` output omits labels and descriptors. |

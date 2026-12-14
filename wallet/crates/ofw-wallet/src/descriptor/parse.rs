@@ -8,7 +8,6 @@ use bitcoin::secp256k1::PublicKey;
 use ofw_codec::hex;
 
 use crate::checksum::{split_trailing_checksum, strip_and_verify_checksum};
-use crate::descriptor::secret::contains_secret_key_material;
 use crate::descriptor::{KeyOrigin, KeySpec, ScriptKind, StaticKey, WalletDescriptor};
 use crate::{WalletError, WalletNetwork};
 
@@ -44,11 +43,14 @@ pub(super) fn screen_input(text: &str) -> Result<(), WalletError> {
     if text.is_empty() || text.len() > MAX_DESCRIPTOR_LEN {
         return Err(WalletError::InvalidDescriptor);
     }
+    refuse_descriptor_secret(text)
+}
+
+/// Refuses secret key material anywhere in descriptor `text`, except in a well-formed trailing
+/// checksum.
+pub(crate) fn refuse_descriptor_secret(text: &str) -> Result<(), WalletError> {
     let scanned = split_trailing_checksum(text).map_or(text, |(body, _)| body);
-    if contains_secret_key_material(scanned) {
-        return Err(WalletError::PrivateKeyRefused);
-    }
-    Ok(())
+    crate::screen::refuse_secret(scanned)
 }
 
 /// Strips the outer `tr(...)` or `wpkh(...)` wrapper.
@@ -149,7 +151,7 @@ fn decode_xpub(key_str: &str, expected_net: WalletNetwork) -> Result<Xpub, Walle
 ///
 /// BIP-32 test vector 5 lists depth-zero keys without them as invalid, and Bitcoin Core refuses
 /// such keys in `importdescriptors`. Deeper keys always pass this check.
-fn has_master_key_fields(xpub: &Xpub) -> bool {
+pub(crate) fn has_master_key_fields(xpub: &Xpub) -> bool {
     xpub.depth != 0
         || (xpub.parent_fingerprint == Fingerprint::default()
             && xpub.child_number == ChildNumber::from(0))

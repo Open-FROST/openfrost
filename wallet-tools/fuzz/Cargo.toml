@@ -142,6 +142,27 @@ doc = false
 bench = false
 
 [[bin]]
+name = "bip21_parse"
+path = "fuzz_targets/bip21_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bip329_parse"
+path = "fuzz_targets/bip329_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wallet_card"
+path = "fuzz_targets/wallet_card.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "core_rpc_parse"
 path = "fuzz_targets/core_rpc_parse.rs"
 test = false
