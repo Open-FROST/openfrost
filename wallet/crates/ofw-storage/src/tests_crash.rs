@@ -130,7 +130,13 @@ fn check_outcome(
     let crashed = fault.op == "crash";
     match result {
         Ok(()) if !crashed => assert_created(case, s.kind.made(), fault.op, trace),
-        Err(_) if case.has_record() => {}
+        Err(err) if case.has_record() => {
+            let pending = crashed || *err == StorageError::ErasePending;
+            assert!(
+                pending,
+                "{trace}: a create that kept its record reported {err:?}"
+            );
+        }
         Err(err) if case.has_keyring() => assert_committed(case, s.kind, err, crashed, trace),
         Err(err) if !crashed && !may_have_committed(err) => assert_undone(case, fault, trace),
         _ => {}

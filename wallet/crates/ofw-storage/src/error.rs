@@ -146,18 +146,26 @@ pub enum Incomplete {
     /// Create couldn't promote the keychain secret. The staging item keeps the secret, and the
     /// next keychain open promotes the secret.
     KeychainItem(KeychainError),
-    /// Create couldn't add the fallback password, or couldn't confirm the addition. The wallet
-    /// opens with its keychain item, and the app offers to add the password.
+    /// Create didn't add the fallback password. The wallet opens with its keychain item, and the
+    /// app offers to add the password.
     FallbackPassword,
+    /// Create added the fallback password, and then the change's adoption or cleanup failed. The
+    /// wallet opens with either slot, and the next open finishes the change.
+    FallbackCommitted(ChangeError),
+    /// Create couldn't tell whether the fallback password reached the keyring. The app opens the
+    /// wallet and checks the slot count before the app offers the password again.
+    FallbackUnconfirmed(ChangeError),
 }
 
 impl fmt::Display for Incomplete {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Commit(_) => f.write_str("the wallet's first commit didn't finish"),
-            Self::KeychainItem(_) => f.write_str("the keychain unlock item wasn't finished"),
-            Self::FallbackPassword => f.write_str("the fallback password wasn't added"),
-        }
+        f.write_str(match self {
+            Self::Commit(_) => "the wallet's first commit didn't finish",
+            Self::KeychainItem(_) => "the keychain unlock item wasn't finished",
+            Self::FallbackPassword => "the fallback password wasn't added",
+            Self::FallbackCommitted(_) => "the fallback password's commit didn't finish",
+            Self::FallbackUnconfirmed(_) => "the fallback password couldn't be confirmed",
+        })
     }
 }
 

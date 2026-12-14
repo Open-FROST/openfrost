@@ -12,7 +12,7 @@ use crate::dir_origin::DirOrigin;
 use crate::dir_registry::Folder;
 use crate::entropy::OsEntropy;
 use crate::erase_owner::OwnedItems;
-use crate::erase_record::{erase_pending, write_erase_record};
+use crate::erase_record::{write_erase_record, RecordWriteError};
 use crate::keychain::{KeychainBackend, KeychainDomain};
 use crate::record::unix_to_clock;
 use crate::root::HardenedRoot;
@@ -132,8 +132,18 @@ fn may_have_committed(err: &ChangeError) -> bool {
     )
 }
 
+/// The outcome of a new wallet's rollback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Rollback {
+    /// The rollback erased the new wallet and removed its record.
+    Erased,
+    /// The record never reached the directory, so the whole wallet stays.
+    Kept,
+    /// The record exists, and the erase didn't finish. The next erase finishes the rollback.
+    Pending,
+}
+
 /// Erases a new wallet whose fallback enrollment failed while this session still owned the store.
-/// Returns `true` when the erase record couldn't be written, so the wallet stays whole.
 ///
 /// The erase runs under the erase record, so an interruption leaves an erase that
 /// [`crate::erase_wallet`] finishes. The store never reached the caller, so its floor item goes
@@ -144,18 +154,21 @@ pub(crate) fn rollback_new_wallet(
     kc_slot: SlotId,
     origin: DirOrigin,
     kc: &mut dyn KeychainBackend,
-) -> bool {
+) -> Rollback {
     let store_id = wallet.store_id();
     let mut root = wallet.into_root();
-    if write_erase_record(&root).is_err() {
-        return !erase_pending(&root).unwrap_or(true);
+    match write_erase_record(&root) {
+        Ok(()) => {}
+        Err(RecordWriteError::Unpublished(_)) => return Rollback::Kept,
+        Err(RecordWriteError::Published(_)) => return Rollback::Pending,
     }
     let erased = Folder::of(root.path()).and_then(|folder| {
         let owned = OwnedItems::of_new_store(store_id, kc_slot, &folder, kc)?;
         erase_entries(&mut root, &folder, Some(&owned), kc)
     });
-    if erased.is_ok() {
-        let _ = origin.restore(root);
+    if erased.is_err() {
+        return Rollback::Pending;
     }
-    false
+    let _ = origin.restore(root);
+    Rollback::Erased
 }

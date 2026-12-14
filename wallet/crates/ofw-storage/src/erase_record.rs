@@ -35,21 +35,34 @@ pub(crate) fn read_erase_record(dir: &Path) -> Result<bool, StorageError> {
     }
 }
 
-/// Writes the record through `erase.tmp` and a rename, syncing the file and the directory.
-pub(crate) fn write_erase_record(root: &HardenedRoot) -> Result<(), StorageError> {
-    root.verify_root_identity(OP)
-        .map_err(|e| StorageError::Io(OP, e.kind()))?;
-    let (dir, fd) = (root.path(), root.dir_fd());
-    write_atomic(
-        &fd,
-        &dir.join(ERASE_FILE),
-        &dir.join(ERASE_TEMP_FILE),
-        ERASE_RECORD,
-    )
-    .map_err(|err| match err {
-        AtomicWriteError::PreRename(kind) | AtomicWriteError::PostRename(kind) => {
-            StorageError::Io(OP, kind)
+/// Tells a record write that failed before the record's rename from one that failed after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RecordWriteError {
+    /// The rename never ran, so the directory holds no record.
+    Unpublished(ErrorKind),
+    /// The rename ran, and the directory sync after the rename failed. The record exists.
+    Published(ErrorKind),
+}
+
+impl From<RecordWriteError> for StorageError {
+    fn from(err: RecordWriteError) -> Self {
+        match err {
+            RecordWriteError::Unpublished(kind) | RecordWriteError::Published(kind) => {
+                StorageError::Io(OP, kind)
+            }
         }
+    }
+}
+
+/// Writes the record through `erase.tmp` and a rename, syncing the file and the directory.
+pub(crate) fn write_erase_record(root: &HardenedRoot) -> Result<(), RecordWriteError> {
+    root.verify_root_identity(OP)
+        .map_err(|e| RecordWriteError::Unpublished(e.kind()))?;
+    let (dir, fd) = (root.path(), root.dir_fd());
+    let record = (dir.join(ERASE_FILE), dir.join(ERASE_TEMP_FILE));
+    write_atomic(&fd, &record.0, &record.1, ERASE_RECORD).map_err(|err| match err {
+        AtomicWriteError::PreRename(kind) => RecordWriteError::Unpublished(kind),
+        AtomicWriteError::PostRename(kind) => RecordWriteError::Published(kind),
     })
 }
 

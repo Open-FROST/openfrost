@@ -10,7 +10,7 @@ use crate::dir_origin::DirOrigin;
 use crate::dir_registry::{register, Folder};
 use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
 use crate::keychain_enroll::{promote_verified, stage_unlock_secret};
-use crate::new_wallet::{rollback_new_wallet, NewWallet};
+use crate::new_wallet::{rollback_new_wallet, NewWallet, Rollback};
 use crate::unlock::{map_change_err, CreateAuth, Reauth};
 use crate::wallet_session::OpenedWallet;
 use crate::{Incomplete, KeychainError, StorageError};
@@ -132,14 +132,35 @@ fn create_keychain_with_fallback(
     retyped.validate()?;
     require_keychain_backend(keychain)?;
     let (mut wallet, kc_slot, origin) = create_keychain_core(dir, keychain, now_unix)?;
-    let unadded = StorageError::CreatedIncomplete(Incomplete::FallbackPassword);
     match wallet.add_password_slot(Reauth::Keychain, typed, retyped, keychain) {
         Ok(_) => Ok(wallet),
-        Err(err) if is_uncommitted_add(&err) => {
-            let kept = rollback_new_wallet(wallet, kc_slot, origin, keychain);
-            Err(if kept { unadded } else { err })
+        Err(err) if is_uncommitted_add(&err) => Err(
+            match rollback_new_wallet(wallet, kc_slot, origin, keychain) {
+                Rollback::Erased => err,
+                Rollback::Kept => incomplete(Incomplete::FallbackPassword),
+                Rollback::Pending => StorageError::ErasePending,
+            },
+        ),
+        Err(err) => Err(fallback_error(err)),
+    }
+}
+
+fn incomplete(part: Incomplete) -> StorageError {
+    StorageError::CreatedIncomplete(part)
+}
+
+/// Maps a failed password addition that keeps the committed keychain wallet. `Damaged` and
+/// `Cleanup` follow the addition's commit, and `Uncertain` leaves the commit unknown. Every
+/// other failure came before the commit.
+fn fallback_error(err: StorageError) -> StorageError {
+    match err {
+        StorageError::KeyslotChange(
+            change @ (ChangeError::Damaged(_) | ChangeError::Cleanup(_)),
+        ) => incomplete(Incomplete::FallbackCommitted(change)),
+        StorageError::KeyslotChange(change @ ChangeError::Uncertain(_)) => {
+            incomplete(Incomplete::FallbackUnconfirmed(change))
         }
-        Err(_) => Err(unadded),
+        _ => incomplete(Incomplete::FallbackPassword),
     }
 }
 
