@@ -8,8 +8,7 @@ mod common;
 
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -195,40 +194,42 @@ fn failed_shutdown_still_blocks_reads_from_forging_eof() {
     srv.join().unwrap();
 }
 
-fn spawn_slow_loris_server() -> (
-    std::net::SocketAddr,
-    Arc<AtomicUsize>,
-    thread::JoinHandle<()>,
-) {
+fn spawn_slow_loris_server() -> (std::net::SocketAddr, thread::JoinHandle<usize>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
-    let dribbles = Arc::new(AtomicUsize::new(0));
-    let sent = Arc::clone(&dribbles);
+    let (ready_tx, ready_rx) = mpsc::channel();
     let srv = thread::spawn(move || {
+        let _ = ready_tx.send(());
         let Ok((mut tcp, _)) = listener.accept() else {
-            return;
+            return 0;
         };
+        let _ = tcp.set_read_timeout(Some(Duration::from_secs(10)));
+        let _ = tcp.set_write_timeout(Some(Duration::from_secs(10)));
         let mut req = [0u8; 512];
-        let _ = tcp.read(&mut req);
-        if tcp.write_all(&[0x16, 0x03, 0x03, 0x04, 0x00]).is_err() {
-            return;
+        if tcp.read(&mut req).unwrap_or(0) == 0
+            || tcp.write_all(&[0x16, 0x03, 0x03, 0x04, 0x00]).is_err()
+        {
+            return 0;
         }
+        let mut sent = 0usize;
         for _ in 0..100 {
-            thread::sleep(Duration::from_millis(50));
             if tcp.write_all(&[0x02]).is_err() {
                 break;
             }
-            sent.fetch_add(1, Ordering::Release);
+            sent += 1;
+            thread::sleep(Duration::from_millis(50));
         }
+        sent
     });
-    (addr, dribbles, srv)
+    let _ = ready_rx.recv();
+    (addr, srv)
 }
 
 #[test]
 fn slow_loris_handshake_dribble_hits_aggregate_connect_deadline() {
-    let (addr, dribbles, srv) = spawn_slow_loris_server();
+    let (addr, srv) = spawn_slow_loris_server();
     let timeouts = Timeouts {
-        connect: Duration::from_millis(900),
+        connect: Duration::from_millis(2_050),
         read: Some(Duration::from_secs(6)),
         write: Some(Duration::from_secs(6)),
     };
@@ -239,16 +240,14 @@ fn slow_loris_handshake_dribble_hits_aggregate_connect_deadline() {
     let started = Instant::now();
     let err = connect_tcp(addr, timeouts, cfg).unwrap_err();
     let elapsed = started.elapsed();
-    let sent = dribbles.load(Ordering::Acquire);
     assert!(elapsed >= timeouts.connect, "early {elapsed:?}");
-    assert!(elapsed < Duration::from_secs(3), "took {elapsed:?}");
+    assert!(elapsed < Duration::from_millis(2_950), "took {elapsed:?}");
     let is_timeout = matches!(
         &err,
         TlsError::Io(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock)
     );
     assert!(is_timeout, "expected timeout error, got {err:?}");
-    srv.join().unwrap();
-    assert!(sent > 0, "no dribble sent");
+    assert!(srv.join().unwrap() > 0, "no dribble sent");
 }
 
 #[test]
