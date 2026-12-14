@@ -11,7 +11,8 @@ and erase, with the invariants that hold after a crash at any step.
 The crate root enables `#![deny(unsafe_op_in_unsafe_fn)]`,
 `#![deny(clippy::undocumented_unsafe_blocks)]` and `#![warn(missing_docs)]`. Every pure-Rust
 submodule and both fuzz targets declare `#![forbid(unsafe_code)]`. Unsafe FFI stays isolated to
-`src/fs_unix.rs`, `src/mac_cf.rs`, `src/mac_keychain.rs` and test-only `src/mac_tests.rs`.
+`src/fs_unix.rs` with its `src/fs_unix/time_machine.rs`, `src/mac_cf.rs`, `src/mac_keychain.rs`
+and test-only `src/mac_tests.rs`.
 
 ## Directory layout and filesystem rules (`layout.rs`, `fs_*.rs`, `root.rs`, `dir_origin.rs`)
 
@@ -31,28 +32,36 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
 - **Path validation.** `validate_no_follow_path` rejects empty paths, embedded NUL bytes, trailing
   `/` separators and `.` or `..` final components before `symlink_metadata` or `open`. Trailing
   slashes and dot segments therefore cannot bypass `O_NOFOLLOW` on symlinked wallet paths.
-- **Exclusive locking and canonical anchoring.** `HardenedRoot::open_existing` opens `<wallet_dir>`
-  with `O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK`, checking `uid == geteuid()` and an exact `0700`
-  mode. Any other mode fails with `StorageError::PermissionsChanged`. After the user confirms,
-  `repair_wallet_permissions` sets the mode back to `0700` under the lock. The repair requires a
-  `keyring` or an erase record. Open takes a non-blocking exclusive `flock` and anchors the
-  canonical path. A
-  second opener fails with `StorageError::InUse`. `Drop` calls `unlock` before closing the
+- **Exclusive locking and canonical anchoring.** `HardenedRoot::open_existing` reads the folder's
+  `lstat` first and requires `uid == geteuid()` and exact `0700` permission and special bits. Any
+  other mode fails with `StorageError::PermissionsChanged`, also for a folder that the owner can't
+  read. It then opens `<wallet_dir>` with `O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK` and checks the
+  mode again. After the user confirms, `repair_wallet_permissions` sets the mode back to `0700`
+  through the locked descriptor. The repair requires a valid erase record or a `keyring` that
+  parses. On macOS, it opens a folder that the owner may only search with `O_SEARCH`. It adds a
+  missing owner search bit for the check, and puts the old mode back when the check fails. A
+  folder without the owner's read and search bits opens no descriptor, and the user restores the
+  bits outside the app. Open takes a non-blocking exclusive `flock` and anchors the canonical
+  path. A second opener fails with `StorageError::InUse`. `Drop` calls `unlock` before closing the
   descriptor. `HardenedRoot::open_existing` performs zero writes, so `probe_wallet` stays free of
   side effects.
 - **Empty directory creation and mode tightening.** `create_wallet` requires a new owned directory,
   or an existing one that holds only an interrupted create's leftovers. Those leftovers are a
   non-directory `keyring.tmp` and `state-<16 hex>` directories that `ofw_keyslot::start`'s sweep
-  can clean. Such a directory belongs to this user with full owner access. It holds only `state`
-  and `state.tmp` entries. Each entry is a symlink, a hard link, or a single-link file that this
-  user owns and may read and write. The sweep runs under the lock. Before the sweep wipes an
-  entry, `fstatat` checks the entry's type and links without opening the entry. A hard link, a
-  socket or a FIFO only loses its name. A `keyring` refuses with
-  `AlreadyExists`, an `erase` record with `ErasePending` and any other entry with
-  `DirectoryNotEmpty`. `HardenedRoot::create_empty` makes an absent directory, locks the
-  directory, then records its mode in a `DirOrigin` and tightens the mode to `0700`. New folders
-  get exactly `0700` and new files exactly `0600` under any umask. Create excludes the folder
-  from backups right after the lock, before the sweep. A failure
+  can clean. Such a directory belongs to this user. When the owner may list the directory, it
+  holds only `state` and `state.tmp` entries. Each entry is a symlink, or a regular file that this
+  user owns. The sweep runs under the lock. It gives an owned state directory `0700` and an owned
+  single-link file the owner's write bit before the wipe. Before the sweep wipes an entry,
+  `fstatat` checks the entry's type and links without opening the entry. A hard link, a socket
+  or a FIFO only loses its name. A `keyring` refuses with `AlreadyExists`, an `erase` record with
+  `ErasePending` and any other entry with `DirectoryNotEmpty`. `HardenedRoot::create_empty` makes
+  an absent directory and reads its device and inode with `lstat`. It locks the directory and
+  treats the directory as made only when the pair matches. It records the mode in a `DirOrigin`
+  and tightens the mode to `0700` through the locked descriptor. A directory that the owner may
+  not list gets the owner's read and search bits for the entry check. A failed check puts the old
+  mode back. New folders get exactly `0700` and new files exactly `0600` under any umask, each
+  through a descriptor. Create excludes the folder from backups right after the lock, before the
+  sweep. A failure
   before the lock leaves the directory, because another session may hold the lock. A later
   failure runs `DirOrigin::restore` under the lock. After a definite create failure,
   `DirOrigin::restore` removes a directory that create made. A found directory gets back its mode,
@@ -189,7 +198,10 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   in `OpenedWallet::keychain_cleanup_issue`. Staged-secret recovery at open uses the same verified
   promotion, and the open's sweep reports a failed deletion of the staging item. A create that
   commits but can't finish returns `StorageError::CreatedIncomplete`, which names the missing part
-  with `Incomplete`. The wallet stays, and the app can offer to add the fallback password.
+  with `Incomplete`. The wallet stays. `FallbackPassword` means the password is missing, and the
+  app can offer to add the password. `FallbackCommitted` means the password slot committed and
+  the change's cleanup didn't finish. `FallbackUnconfirmed` means the commit is unknown, so the app
+  checks the slot count first.
 - **Failed creation.** A failed `Store::create` never wipes a file, because `ofw-keyslot` already
   rolled back what it made or couldn't prove ownership. After `Uncertain`, `Damaged` or `Cleanup`
   everything stays, the staging item included. Otherwise the staging item goes, and the
@@ -199,8 +211,11 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   `Store::add`. It rolls the new wallet back only on `Password`, `InvalidSlot` or `NotCommitted`,
   where this session still owns the store. The rollback runs the recorded erase. Inside the
   record, the erase deletes the store's `floor.<store_id>` item before the live item. The
-  directory goes back to its prior state once the record is gone. Any other failure keeps the
-  committed keychain-only wallet and returns `CreatedIncomplete(FallbackPassword)`. Stale `staging.<hash>` items are swept on
+  directory goes back to its prior state once the record is gone. A rollback whose record never
+  appeared keeps the whole keychain wallet and returns `CreatedIncomplete(FallbackPassword)`. A
+  rollback that leaves its record returns `ErasePending`, and the next erase finishes the
+  rollback. Any other failure keeps the committed keychain wallet and returns one of the three
+  fallback parts of `Incomplete`. Stale `staging.<hash>` items are swept on
   password-only creation, on keychain opens that no password slot can match and on verified opens.
   Every create reports a failed staging deletion through `keychain_cleanup_issue`.
 - **Probe.** `probe_wallet` reads nothing secret. It checks each `pwslot` item and the folder's
@@ -269,7 +284,7 @@ that this crate cannot safely wipe.
 
 ## Tests and fuzz targets
 
-- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 112 deterministic
+- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 126 deterministic
   tests on macOS with zero live OS keychain writes. `StorageDraw` names every random draw, and a
   test traces the draws. `FaultyKeychain` wraps
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase
@@ -277,14 +292,16 @@ that this crate cannot safely wipe.
   or crashes every numbered call of create, rollback and erase, as
   [ofw-storage-protocol.md](ofw-storage-protocol.md) describes. Each sweep runs in one thread.
   The default run sweeps four representative operations in about a minute on three cores. Run
-  `cargo test -p ofw-storage -- --ignored every_call_of` for the full sweep. Keychain tests cover OS
+  `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 25 sweeps. Two sweeps
+  run create and erase in a child process under the umask `0477`. Keychain tests cover OS
   entropy, `MemoryKeychain`, `NoKeychain`, `KeychainFloor`, CoreFoundation type guards and
   `Security.framework` dictionary attributes. Filesystem tests cover path validation, `0700`/`0600`
   modes, `flock`, symlinks, hard links, FIFOs, sync faults, allowlisted erasure and Time Machine
   xattrs. Storage tests cover `OFWL`/`OFWS` round-trips, all-bit flips, section budgets, event
   pruning, `DropHook` wipes, staging locks, lifecycle flows, `PinStore` and canary redaction.
 - **Isolated live macOS Keychain test.** `mac_tests::live_mac_keychain_round_trip_isolated` is
-  marked `#[ignore]`. The smoke test uses a random service prefix and removes test items on `Drop`.
+  marked `#[ignore]`. The smoke test uses an isolated service prefix from the process ID and the
+  clock, and removes test items on `Drop`.
   Run `cargo test -p ofw-storage -- --ignored live_mac_keychain` to execute the smoke test.
 - **Fuzz targets (`wallet-tools/fuzz/`).** The crate gates `fuzz_decode_plaintext`,
   `fuzz_unseal_state`, `fuzz_seal_empty` and `fuzz_seal_raw` behind the `fuzzing` feature.

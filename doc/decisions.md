@@ -515,8 +515,10 @@ recommendation. [modules/ofw-storage-protocol.md](modules/ofw-storage-protocol.m
 resulting rules step by step.
 
 A create that commits but can't finish returns `CreatedIncomplete`. The error names the missing
-part: the first commit's cleanup, the keychain item or the fallback password. The wallet stays,
-and the app can offer to add the fallback password.
+part: the first commit's cleanup, the keychain item or the fallback password. For the fallback
+password, the error tells a missing password, an unfinished commit and an unknown commit apart.
+The wallet stays, and the app can offer to add a missing password. A create whose rollback
+leaves its erase record returns `ErasePending`, and the next erase finishes the rollback.
 
 Each folder that holds a copy of a store has a keychain registration, `dirs.<store>.<folder hash>`.
 Create registers the folder after the commit, and every open registers the folder again. Erase
@@ -534,9 +536,11 @@ generation. Only a rollback deletes a floor item, because the rollback's store n
 caller. Each floor raise reads the floor back and raises the floor again while the stored value is
 lower.
 
-Open, probe and erase refuse a wallet folder whose mode isn't exactly `0700`, with
-`PermissionsChanged`. The app asks the user and then calls `repair_wallet_permissions`. Storage
-itself has no repair screen.
+Open, probe and erase refuse a wallet folder whose permission and special bits aren't exactly
+`0700`, with `PermissionsChanged`. The app asks the user and then calls
+`repair_wallet_permissions`. Storage itself has no repair screen. The repair changes the mode
+only through the locked descriptor, and only for a folder with a valid erase record or a
+`keyring` that parses.
 
 Desktop storage re-keys only on an explicit change, such as a password replacement. The automatic
 monthly re-key stays on the phone.

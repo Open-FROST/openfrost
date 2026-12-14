@@ -3,7 +3,7 @@
 //! `doc/modules/ofw-storage-protocol.md`.
 //!
 //! The default run sweeps one representative scenario per operation, each in one thread. The
-//! command `cargo test -p ofw-storage -- --ignored every_call_of` sweeps every scenario.
+//! command `cargo test -p ofw-storage -- --include-ignored every_call_of` runs every sweep.
 
 #![forbid(unsafe_code)]
 
@@ -116,37 +116,37 @@ fn every_call_of_an_erase() {
 }
 
 #[test]
-#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
 fn every_call_of_an_erase_without_a_floor_item() {
     every_call_of(Erase::NoFloor);
 }
 
 #[test]
-#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
 fn every_call_of_an_erase_without_proof_of_ownership() {
     every_call_of(Erase::NotOwned);
 }
 
 #[test]
-#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
 fn every_call_of_an_erase_that_the_registry_proves() {
     every_call_of(Erase::Registered);
 }
 
 #[test]
-#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
 fn every_call_of_an_erase_of_one_of_two_registered_copies() {
     every_call_of(Erase::Shared);
 }
 
 #[test]
-#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
 fn every_call_of_an_erase_of_a_moved_unpromoted_wallet() {
     every_call_of(Erase::Moved);
 }
 
 #[test]
-#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
 fn every_call_of_an_erase_of_a_copy_below_the_floor() {
     every_call_of(Erase::BelowFloor);
 }
@@ -163,19 +163,19 @@ fn every_call_of_an_erase_resumed_after_its_record() {
 }
 
 #[test]
-#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
 fn every_call_of_an_erase_resumed_after_its_last_deletion() {
     every_call_of_a_resumed_erase(1);
 }
 
 #[test]
-#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
 fn every_call_of_an_erase_resumed_after_the_keyring_wipe() {
     every_call_of_a_resumed_erase(2);
 }
 
 #[test]
-#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
 fn every_call_of_an_erase_resumed_after_the_keyring_unlink() {
     every_call_of_a_resumed_erase(3);
 }

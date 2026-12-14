@@ -125,7 +125,9 @@ and the tree schema.
   desktop wallet then stops keeping its keychain secret as a password slot's password. Probe can
   then tell a fallback password apart again (ADR 49). The app can also offer to re-register a
   moved wallet folder and drop the old registration after the user confirms. A lock across
-  processes on each store would close the registry's races.
+  processes on each store would close the registry's races. Phase 6 needs another way to open a
+  wallet folder without the owner's read bit, because only macOS has `O_SEARCH`. A folder without
+  the owner's read and search bits still needs the user's own fix outside the app.
 
 ## Limitations
 
