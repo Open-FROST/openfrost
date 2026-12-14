@@ -17,7 +17,9 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
 - `RpcAuth::read_cookie_file` refuses symlinks, FIFOs, and files over 512 bytes. It reads the file
   straight into one 513-byte `Secret` buffer that wipes on drop.
 - On HTTP 401 with `AuthSource::CookieFile`, `CoreRpcClient` reloads `.cookie` at most once per
-  call. An early connection reset or a failed 401 retry wipes cached credentials.
+  call. Cached credentials are wiped if the retry still receives HTTP 401 or fails with an early
+  connection reset (`BrokenPipe` or `ConnectionReset`); structured RPC errors keep the refreshed
+  credentials cached.
 - `RpcAuth`, `AuthSource`, `CoreRpcClient`, `ImportDescriptor`, `ListedDescriptor`,
   `WalletTxEntry`, `SinceBlock`, and `CoreUtxo` omit credentials, labels, or descriptor text from
   `fmt::Debug`. Compile-fail doctests guard `RpcAuth` against gaining `Clone` or `Display`, while
@@ -49,7 +51,8 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
   and rescans from an exact height chosen under `PrunePolicy`. It reports `PartialImport`,
   `ImportStatusUncertain`, and `RescanFailedAfterImport` distinctly.
 - `rescan_blockchain` and `rescan_blockchain_to_tip` run height-based rescans and return
-  `RescanIncomplete` when `stop_height` is `null` or below `min_stop`.
+  `RescanIncomplete` when `stop_height` is `null`. `rescan_blockchain_to_tip` also enforces that
+  `stop_height` reaches at least `min_stop`.
 - `list_descriptors` sends `private: false` under client `RpcLimits` and verifies that
   `wallet_name` matches the requested wallet. Each `ListedDescriptor` requires non-empty `desc` and
   requires `internal` iff `active` is `true`. Active descriptors must be ranged (`*`). Ranged

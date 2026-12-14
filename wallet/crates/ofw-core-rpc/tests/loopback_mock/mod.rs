@@ -153,26 +153,40 @@ fn read_headers(
 ) -> std::io::Result<(Option<String>, usize)> {
     let mut auth = None;
     let mut content_len = 0usize;
-    for _ in 0..MAX_MOCK_HEADERS {
+    let mut count = 0usize;
+    loop {
         let line = read_bounded_line(reader, remaining)?;
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
             return Ok((auth, content_len));
         }
-        if let Some((name, value)) = trimmed.split_once(':') {
-            if name.eq_ignore_ascii_case("authorization") {
-                auth = Some(value.trim().to_owned());
-            } else if name.eq_ignore_ascii_case("content-length") {
-                content_len = value.trim().parse().map_err(|_| {
-                    std::io::Error::new(std::io::ErrorKind::InvalidData, "bad content-length")
-                })?;
-            }
+        if count >= MAX_MOCK_HEADERS {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "too many mock headers",
+            ));
         }
+        count += 1;
+        parse_header_line(trimmed, &mut auth, &mut content_len)?;
     }
-    Err(std::io::Error::new(
-        std::io::ErrorKind::InvalidData,
-        "too many mock headers",
-    ))
+}
+
+fn parse_header_line(
+    trimmed: &str,
+    auth: &mut Option<String>,
+    content_len: &mut usize,
+) -> std::io::Result<()> {
+    let Some((name, value)) = trimmed.split_once(':') else {
+        return Ok(());
+    };
+    if name.eq_ignore_ascii_case("authorization") {
+        *auth = Some(value.trim().to_owned());
+    } else if name.eq_ignore_ascii_case("content-length") {
+        *content_len = value.trim().parse().map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "bad content-length")
+        })?;
+    }
+    Ok(())
 }
 
 fn read_bounded_line(
