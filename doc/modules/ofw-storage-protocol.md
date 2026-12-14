@@ -21,9 +21,10 @@ point, because a read changes nothing.
    proves ownership through the session that made the store. Erase proves ownership when one of
    the store's `pwslot` items opens this keyring at or above the floor. Only this directory's
    create, open and erase delete its `staging.<hash>` item.
-3. **Record first, record last.** Erase and rollback wipe no file and delete no item before the
-   erase record is durable. They delete the record only after every wipe and deletion that the
-   record guards. Without a record, the wallet is therefore whole or gone.
+3. **Record first, record last.** A fresh erase writes its record before it opens the keyring,
+   and so before any keychain call. A rollback writes the record before its first deletion. Both
+   delete the record only after every wipe and deletion that the record guards. Without a record,
+   the wallet is therefore whole or gone.
 4. **Reports.** A failed erase or rollback leaves its record, or a whole wallet. An erase that
    reports success leaves no record.
 5. **Recovery.** Every crash leaves a state that the app's next call finishes. The probe reports
@@ -127,7 +128,7 @@ ownership. A crash during a resumed erase leaves the record, and the next erase 
 `src/tests_crash.rs` runs each operation once without faults and numbers its calls. It then runs
 the operation again for every numbered call, once with only that call failing and once with a
 crash at that call. After each run, it runs the app's recovery path and checks the invariants
-above.
+above. The runs share out over up to eight threads, because the fault plan is per thread.
 
 ### Operations
 
