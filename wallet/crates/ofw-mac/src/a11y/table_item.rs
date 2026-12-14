@@ -113,6 +113,18 @@ pub(crate) fn collect_row_headers(snap: &A11ySnapshot, table: &A11yNode) -> Vec<
     out
 }
 
+/// `selected_row_ids` lists the table's selected data rows.
+pub(crate) fn selected_row_ids(snap: &A11ySnapshot, table: &A11yNode) -> Vec<NodeId> {
+    let selected = |&rid: &NodeId| {
+        snap.node(rid)
+            .is_some_and(|r| r.states.contains(States::SELECTED))
+    };
+    data_row_ids(snap, table)
+        .into_iter()
+        .filter(selected)
+        .collect()
+}
+
 /// `selected_cell_ids` lists the selected cells and row headers in the table's data rows.
 pub(crate) fn selected_cell_ids(snap: &A11ySnapshot, table: &A11yNode) -> Vec<NodeId> {
     let mut out = Vec::new();

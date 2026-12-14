@@ -114,6 +114,36 @@ fn selection_retargets_list_item_cell_and_new_selected_table_row() {
 }
 
 #[test]
+fn a_relation_that_owns_selected_cells_and_rows_posts_no_selection_change() {
+    let [r, tbl, row, grp, cell, row2] = [(); 6].map(|()| NodeId::next());
+    let part = |n: &mut ofw_ui::A11yNode, row, col, states| {
+        (n.table_info, n.states) = (Some(table_part(2, 1, row, col)), states);
+    };
+    let mut nodes = vec![
+        node_with(r, Role::Window, "W", vec![tbl, grp]),
+        node_with(tbl, Role::Table, "T", vec![row]),
+        node_with(row, Role::Row, "R1", vec![]),
+        node_with(grp, Role::Group, "G", vec![cell, row2]),
+        node_with(cell, Role::Cell, "C", vec![]),
+        node_with(row2, Role::Row, "R2", vec![]),
+    ];
+    part(&mut nodes[1], None, None, States::EMPTY);
+    part(&mut nodes[2], Some(0), None, States::EMPTY);
+    nodes[3].states = States::INACCESSIBLE;
+    part(&mut nodes[4], Some(0), Some(0), States::SELECTED);
+    part(&mut nodes[5], Some(1), None, States::SELECTED);
+    let mut snap = snap_with(r, nodes, None);
+    let mut prev = PrevA11yState::default();
+    let _ = prev.plan_posts(&[], &snap, false, false);
+    // The getters list physical rows and cells, so an owns relation alone changes no selection.
+    snap.nodes[1].relations.owns.push(row2);
+    snap.nodes[2].relations.owns.push(cell);
+    assert_valid(&snap);
+    let posts = prev.plan_posts(&[], &snap, false, false);
+    assert!(!posts.iter().any(|p| p.name.starts_with("AXSelected")));
+}
+
+#[test]
 fn new_unselected_containers_post_no_selection_change() {
     let TableFixture {
         snap: full,

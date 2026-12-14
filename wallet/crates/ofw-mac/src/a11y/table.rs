@@ -8,7 +8,7 @@ use crate::a11y::objc_ext::ns_array;
 use crate::a11y::runtime::{add_methods, child_element_ptrs, element_ptr_for, with_live_node};
 use crate::a11y::table_item::{
     collect_row_headers, column_header_ids, data_row_ids, find_cell, is_header_row, is_visible,
-    selected_cell_ids,
+    selected_cell_ids, selected_row_ids,
 };
 use crate::app::catch_app_panic;
 use crate::app_host::perform_a11y_action;
@@ -100,15 +100,7 @@ extern "C" fn on_visible_rows(this: Id, _cmd: Sel) -> Id {
 
 extern "C" fn on_selected_rows(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
-        let Some(ids) = with_live_node(this, |_, snap, node| {
-            data_row_ids(snap, node)
-                .into_iter()
-                .filter(|&rid| {
-                    snap.node(rid)
-                        .is_some_and(|r| r.states.contains(States::SELECTED))
-                })
-                .collect::<Vec<_>>()
-        }) else {
+        let Some(ids) = with_live_node(this, |_, snap, node| selected_row_ids(snap, node)) else {
             return NIL;
         };
         ns_array_for_ids(ids)

@@ -373,9 +373,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   the states set the value, as a check box's do, but never for a column header, whose queued
   value event most likely names a sort. A container that enters the tree with
   nothing selected posts no selection notice, also when a selection made and undone before the
-  sync left its events queued. A node whose bounds, effective parent, clip or sort direction
-  changes joins the `AXLayoutChanged` elements, and so does the surviving parent of a removed
-  node.
+  sync left its events queued. A table's selected rows and cells are the ones
+  `accessibilitySelectedRows` and `accessibilitySelectedCells` list, its physical data rows and
+  their cells, so an owns relation alone posts no selection notice. A node whose bounds,
+  effective parent, clip or sort direction changes joins the `AXLayoutChanged` elements, and so
+  does the surviving parent of a removed node.
 
 ## Example
 

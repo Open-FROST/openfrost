@@ -4,10 +4,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ofw_ui::{A11yNode, A11ySnapshot, NodeId, Role, States};
+use ofw_ui::{A11yNode, A11ySnapshot, NodeId, Role};
 
 use crate::a11y::notify_state::{PlannedPost, PostTarget};
-use crate::a11y::tree::{is_data_row_in_table, EffectiveTree};
+use crate::a11y::table_item::{selected_cell_ids, selected_row_ids};
+use crate::a11y::tree::EffectiveTree;
 use crate::a11y::value::{
     is_child_selected, AX_SELECTED_CELLS_CHANGED, AX_SELECTED_CHILDREN_CHANGED,
     AX_SELECTED_ROWS_CHANGED,
@@ -30,7 +31,7 @@ impl ContainerSelections {
         node: &A11yNode,
     ) {
         if node.role == Role::Table {
-            self.record_table(snapshot, tree, node);
+            self.record_table(snapshot, node);
         } else if matches!(node.role, Role::List | Role::Menu | Role::Group) {
             let sel = tree
                 .children_of(node.id)
@@ -77,44 +78,16 @@ impl ContainerSelections {
         !prev.contains_key(&id) && now.get(&id).is_some_and(BTreeSet::is_empty)
     }
 
-    fn record_table(&mut self, snapshot: &A11ySnapshot, tree: &EffectiveTree, node: &A11yNode) {
+    /// `record_table` records the rows and cells the `accessibilitySelectedRows` and
+    /// `accessibilitySelectedCells` getters list, so a notice never names a change they hide.
+    fn record_table(&mut self, snapshot: &A11ySnapshot, node: &A11yNode) {
         if let Some(info) = node.table_info {
             self.table_rows.insert(node.id, info.rows);
         }
-        let (mut rows, mut cells) = (BTreeSet::new(), BTreeSet::new());
-        for &rid in tree.children_of(node.id) {
-            if snapshot
-                .node(rid)
-                .is_some_and(|r| is_data_row_in_table(snapshot, node, r))
-            {
-                collect_row_selection(snapshot, tree, rid, &mut rows, &mut cells);
-            }
-        }
+        let rows = selected_row_ids(snapshot, node).into_iter().collect();
+        let cells = selected_cell_ids(snapshot, node).into_iter().collect();
         self.selected_rows.insert(node.id, rows);
         self.selected_cells.insert(node.id, cells);
-    }
-}
-
-fn collect_row_selection(
-    snapshot: &A11ySnapshot,
-    tree: &EffectiveTree,
-    rid: NodeId,
-    rows: &mut BTreeSet<NodeId>,
-    cells: &mut BTreeSet<NodeId>,
-) {
-    if snapshot
-        .node(rid)
-        .is_some_and(|r| r.states.contains(States::SELECTED))
-    {
-        rows.insert(rid);
-    }
-    for &cid in tree.children_of(rid) {
-        let sel = snapshot.node(cid).is_some_and(|c| {
-            matches!(c.role, Role::Cell | Role::RowHeader) && c.states.contains(States::SELECTED)
-        });
-        if sel {
-            cells.insert(cid);
-        }
     }
 }
 
