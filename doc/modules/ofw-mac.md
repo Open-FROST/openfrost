@@ -165,10 +165,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - When a callback flushes buffered plain text before a replacement or commit, `text_input_drive.rs`
   delivers that flushed `Event::Text` first and reads the fresh snapshot before converting the next
   UTF-16 range.
-- Typed and marked text leaves its `WipeString` only inside `ImeDriverHost::with_ime`, and flushed
-  text sits in a `WipeEventGuard` before the next host call, so a host that unwinds before it runs
-  the closure still wipes the text. `clean_typed_text` and the buffer of pending key text size
-  their copies up front, so no growing buffer frees part of the text unwiped.
+- Typed and marked text leaves its `WipeString` only inside `ImeDriverHost::with_ime`, and the
+  events a step returns enter their `EventBatch` or `WipeEvents` inside that same closure, so a host
+  that unwinds before or after it runs the closure still wipes the text. `clean_typed_text` and
+  the buffer of pending key text size their copies up front, so no growing buffer frees part of
+  the text unwiped.
 - Replacement ranges clamp to the focused field's published text and emit `Event::ImeReplace`, and
   `setMarkedText:` with a range sends an empty `ImeReplace` before `ImePreedit`.
 - `utf16_range_to_scalars` converts ranges for replacements, `firstRectForCharacterRange:` and
@@ -454,11 +455,12 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `step_wipe.rs` runs on the main thread with `harness = false` and proves the wipe when a
   composition cancel unwinds a step and when panic recovery discards a cancel's effects, and that
   neither keeps the text alive. `ime_driver_wipe.rs` counts the `with_ime` calls of a clean insert,
-  preedit, flush and key-press end through `ProbeHost::ime_calls`. It then lets each of those
-  calls unwind in turn, through `ProbeHost::ime_calls_before_panic`, checks that the call
-  unwound, runs the panic recovery, and proves that the driver wipes the text and that no secret
-  stays live. It also proves that buffered key text wipes the buffer it outgrows, and that the
-  scanner fails a test holding more secrets than it tracks.
+  preedit, flush, key-press end, commit and Edit command through `ProbeHost::ime_calls`. It then
+  lets each of those calls unwind in turn, through `ProbeHost::ime_calls_before_panic`, once
+  before and once after the call ran its closure, checks that the call unwound, runs the panic
+  recovery, and proves that the driver wipes the text and that no secret stays live. Its field
+  keeps and publishes no copy of the text. It also proves that buffered key text wipes the buffer
+  it outgrows, and that the scanner fails a test holding more secrets than it tracks.
 - `tests/mac_hardening.rs` verifies keystroke wiping, secure `keyUp:` tracking, pasteboard checks
   and Carbon failure gating. `tests/paste_modal_scope.rs` checks on validated snapshots that a
   paste reaches a field inside the modal or owned by it, and no other field, and that a modal

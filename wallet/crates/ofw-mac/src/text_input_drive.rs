@@ -55,12 +55,14 @@ pub fn drive_ime_begin_key_down(host: &mut impl ImeDriverHost) -> bool {
 pub fn drive_ime_finish_key_down(host: &mut impl ImeDriverHost, key_event: Option<Event>) {
     let _ = drive_ime_sync_focus(host);
     let snap = host.snapshot();
-    let (origin, events) = host.with_ime(|ime| {
+    // Each step's events enter their wiping batch inside `with_ime`, so a host that unwinds after
+    // the closure ran still wipes them.
+    let batch = host.with_ime(|ime| {
         let origin = ime.key_down_origin_or(snap.focus);
         let _ = ime.sync_snapshot(&snap);
-        (origin, ime.finish_key_down(key_event))
+        EventBatch::plain(origin, ime.finish_key_down(key_event))
     });
-    drive_ime_batch(host, EventBatch::plain(origin, events));
+    drive_ime_batch(host, batch);
 }
 
 fn prepare_ime_step(host: &mut impl ImeDriverHost, flush_pending: bool) -> Option<Option<NodeId>> {
@@ -80,15 +82,16 @@ fn prepare_ime_step(host: &mut impl ImeDriverHost, flush_pending: bool) -> Optio
 }
 
 fn flush_pending_step(host: &mut impl ImeDriverHost, origin: Option<NodeId>) -> bool {
-    let Some(mut ev) = host.with_ime(ImeState::take_pending_text) else {
+    // The guard wipes the flushed text if a host query below unwinds before dispatch.
+    let mut pending =
+        host.with_ime(|ime| WipeEvents(ime.take_pending_text().into_iter().collect()));
+    let Some(ev) = pending.0.first_mut() else {
         return true;
     };
-    // The guard wipes the flushed text if a host query below unwinds before dispatch.
-    let guard = WipeEventGuard(&mut ev);
     let before = (host.focus_changes(), host.with_ime(|ime| ime.epoch));
     let had_marked = host.with_ime(|ime| ime.has_marked_text());
-    let _ = host.dispatch_mut(guard.0);
-    drop(guard);
+    let _ = host.dispatch_mut(ev);
+    drop(pending);
     let after_mark = (host.focus_changes(), host.with_ime(|ime| ime.epoch));
     let after = host.snapshot();
     let stale = after_mark != before
@@ -126,8 +129,10 @@ pub fn drive_ime_insert_text(host: &mut impl ImeDriverHost, text: String, replac
     };
     let snap = host.snapshot();
     // The text leaves its guard only inside `with_ime`, so a host that unwinds first still wipes it.
-    let events = host.with_ime(|ime| ime.insert_text(&snap, guarded.take(), replacement));
-    drive_ime_batch(host, EventBatch::plain(origin, events));
+    let batch = host.with_ime(|ime| {
+        EventBatch::plain(origin, ime.insert_text(&snap, guarded.take(), replacement))
+    });
+    drive_ime_batch(host, batch);
     finish_post_dispatch(host);
 }
 
@@ -143,9 +148,11 @@ pub fn drive_ime_set_marked_text(
         return;
     };
     let snap = host.snapshot();
-    let events =
-        host.with_ime(|ime| ime.set_marked_text(&snap, guarded.take(), selected, replacement));
-    drive_ime_batch(host, EventBatch::plain(origin, events));
+    let batch = host.with_ime(|ime| {
+        let events = ime.set_marked_text(&snap, guarded.take(), selected, replacement);
+        EventBatch::plain(origin, events)
+    });
+    drive_ime_batch(host, batch);
     // A replacement can move focus. The native host syncs after every event; this also covers a
     // host that does not, and keeps a newer composition on the new focus.
     let _ = drive_ime_sync_focus(host);
@@ -168,8 +175,8 @@ pub fn drive_ime_unmark_text(host: &mut impl ImeDriverHost) {
         return;
     };
     let snap = host.snapshot();
-    let events = host.with_ime(|ime| ime.unmark_text(&snap));
-    drive_ime_batch(host, EventBatch::plain(origin, events));
+    let batch = host.with_ime(|ime| EventBatch::plain(origin, ime.unmark_text(&snap)));
+    drive_ime_batch(host, batch);
     finish_post_dispatch(host);
 }
 
@@ -201,7 +208,7 @@ fn drive_edit_command(host: &mut impl ImeDriverHost, command: Option<Event>) {
         return;
     }
     let snap = host.snapshot();
-    let mut events = WipeEvents(host.with_ime(|ime| ime.unmark_text(&snap)));
+    let mut events = host.with_ime(|ime| WipeEvents(ime.unmark_text(&snap)));
     if host.with_ime(|ime| ime.has_marked_text()) {
         return;
     }

@@ -1,17 +1,20 @@
 //! Regression tests proving that the IME driver wipes the text it holds when the host's `with_ime`
-//! unwinds before that text reaches `ImeState`, at every `with_ime` call of each driver step, and
-//! that the scanner fails a run it cannot fully track.
+//! unwinds before that text reaches `ImeState` or after `ImeState` handed text back, at every
+//! `with_ime` call of each driver step, and that the scanner fails a run it cannot fully track.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use common::host::ProbeHost;
-use common::probe::Probe;
+use ofw_mac::menu::CMD_COPY;
 use ofw_mac::secure::RecoveryHost;
 use ofw_mac::text_input::{
     drive_ime_begin_key_down, drive_ime_finish_key_down, drive_ime_insert_text,
-    drive_ime_set_marked_text, Utf16Range,
+    drive_ime_menu_bar_command, drive_ime_set_marked_text, drive_ime_unmark_text, Utf16Range,
 };
-use ofw_ui::Role;
+use ofw_ui::{
+    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, Event, EventCx, Handled, LayoutCx,
+    NodeId, PaintCx, Role, Size, States, Widget,
+};
 use wipe_scan::{frees_unwiped_secret, secret_is_live, secret_string};
 
 mod common;
@@ -24,6 +27,52 @@ const UNTRACKABLE_SECRETS: usize = 9;
 /// `Step` is one part of a test that drives the host.
 type Step = fn(&mut ProbeHost);
 
+/// `Case` names a driver step, whether the field has focus, the setup and the step.
+type Case = (&'static str, bool, Step, Step);
+
+/// `Fail` names the `with_ime` call that unwinds, and whether it unwinds after its closure ran.
+#[derive(Clone, Copy)]
+struct Fail {
+    at: usize,
+    after: bool,
+}
+
+const SINK_SIZE: Size = Size::new(160.0, 32.0);
+
+/// `Sink` is an editable field that takes every event and keeps and publishes none of its text,
+/// so the scan checks only the driver.
+struct Sink(NodeId);
+
+impl Widget for Sink {
+    fn id(&self) -> NodeId {
+        self.0
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        SINK_SIZE
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::Yes
+    }
+    fn focusable(&self) -> bool {
+        true
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let mut node = A11yNode::new(self.0, Role::TextField, "Sink", b.bounds(SINK_SIZE));
+        node.states = States::FOCUSABLE | States::EDITABLE;
+        Some(b.add_leaf(node))
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
 /// `Run` records one driver step under the scanner.
 struct Run {
     /// This count holds the step's `with_ime` calls, the one that panicked included.
@@ -35,18 +84,21 @@ struct Run {
     leaked: bool,
 }
 
-/// `run` runs `setup`, then `step` with its `with_ime` call after `fail_at` earlier ones unwinding,
-/// if set, and then the panic recovery of the app's panic boundary when the step unwound. Nothing
-/// has focus, so no widget keeps or publishes a copy of the text, and the host outlives the scan,
-/// so the scan checks the driver.
-fn run(fail_at: Option<usize>, setup: Step, step: Step) -> Run {
-    let (widget, field) = Probe::new(Role::TextField, "");
-    let mut host = ProbeHost::new(vec![widget], field.id);
-    assert!(host.app.set_focus(None).0);
+/// `run` runs `setup`, then `step` with the `with_ime` call `fail` names unwinding, if set, and
+/// then the panic recovery of the app's panic boundary when the step unwound. The field has focus
+/// only when `focused`, and it keeps and publishes no copy of the text. The host outlives the
+/// scan, so the scan checks the driver.
+fn run(fail: Option<Fail>, focused: bool, setup: Step, step: Step) -> Run {
+    let id = NodeId::next();
+    let mut host = ProbeHost::with_root(Box::new(Sink(id)), id);
+    if !focused {
+        assert!(host.app.set_focus(None).0);
+    }
+    host.ime_panic_after_closure = fail.is_some_and(|f| f.after);
     let (mut calls, mut unwound, mut kept) = (0, false, false);
     let leaked = frees_unwiped_secret(|| {
         setup(&mut host);
-        (host.ime_calls, host.ime_calls_before_panic) = (0, fail_at);
+        (host.ime_calls, host.ime_calls_before_panic) = (0, fail.map(|f| f.at));
         unwound = catch_unwind(AssertUnwindSafe(|| step(&mut host))).is_err();
         (calls, host.ime_calls_before_panic) = (host.ime_calls, None);
         if unwound {
@@ -87,35 +139,49 @@ fn finish_secret(host: &mut ProbeHost) {
     drive_ime_finish_key_down(host, None);
 }
 
+/// `copy_secret` runs Copy, which commits the marked secret first.
+fn copy_secret(host: &mut ProbeHost) {
+    drive_ime_menu_bar_command(host, CMD_COPY, None);
+}
+
+const CASES: [Case; 6] = [
+    ("insert", false, |_| {}, insert_secret),
+    ("preedit", false, |_| {}, mark_secret),
+    ("flush", false, buffer_secret, flush_secret),
+    ("key up", false, buffer_secret, finish_secret),
+    ("commit", true, mark_secret, drive_ime_unmark_text),
+    ("edit command", true, mark_secret, copy_secret),
+];
+
+/// `check_failures` fails every `with_ime` call of a step that made `calls` calls, before or after
+/// its closure ran, and checks that the driver and the recovery wipe the text.
+fn check_failures((name, focused, setup, step): Case, calls: usize, after: bool) {
+    for at in 0..calls {
+        let failed = run(Some(Fail { at, after }), focused, setup, step);
+        let call = format!("{name}, call {at}, after the closure: {after}");
+        assert!(failed.unwound, "{call} must unwind");
+        assert_eq!(failed.calls, at + 1, "{call}");
+        assert!(!failed.leaked, "{call}");
+        assert!(!failed.kept, "{call} keeps the text after recovery");
+    }
+}
+
 #[test]
 fn ime_driver_wipes_text_when_any_with_ime_call_unwinds() {
-    let cases: [(&str, Step, Step); 4] = [
-        ("insert", |_| {}, insert_secret),
-        ("preedit", |_| {}, mark_secret),
-        ("flush", buffer_secret, flush_secret),
-        ("key up", buffer_secret, finish_secret),
-    ];
-    for (name, setup, step) in cases {
-        let clean = run(None, setup, step);
+    for case in CASES {
+        let (name, focused, setup, step) = case;
+        let clean = run(None, focused, setup, step);
         assert!(clean.calls > 0 && !clean.unwound && !clean.leaked, "{name}");
         assert!(!clean.kept, "{name} keeps a copy of the text");
-        for fail_at in 0..clean.calls {
-            let failed = run(Some(fail_at), setup, step);
-            assert!(failed.unwound, "{name}, call {fail_at} must unwind");
-            assert_eq!(failed.calls, fail_at + 1, "{name}, call {fail_at}");
-            assert!(!failed.leaked, "{name}, call {fail_at}");
-            assert!(
-                !failed.kept,
-                "{name}, call {fail_at} keeps the text after recovery"
-            );
-        }
+        check_failures(case, clean.calls, false);
+        check_failures(case, clean.calls, true);
     }
 }
 
 #[test]
 fn buffered_key_text_wipes_the_buffer_it_outgrows() {
-    let (widget, field) = Probe::new(Role::TextField, "");
-    let mut host = ProbeHost::new(vec![widget], field.id);
+    let id = NodeId::next();
+    let mut host = ProbeHost::with_root(Box::new(Sink(id)), id);
     assert!(host.app.set_focus(None).0);
     let leaked = frees_unwiped_secret(|| {
         buffer_secret(&mut host);
