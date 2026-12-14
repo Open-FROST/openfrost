@@ -8,6 +8,7 @@ use ofw_ui::{A11ySnapshot, Event, Key};
 use crate::effects::is_secure_focus;
 use crate::events::clean_typed_text;
 use crate::text_input::EventBatch;
+use crate::wipe::WipeOptEvent;
 
 /// This constant matches Carbon's `noErr` status code.
 pub const CARBON_NO_ERR: i32 = 0;
@@ -273,17 +274,16 @@ pub fn plan_key_down(
     key_event: Option<Event>,
     characters: Option<&str>,
 ) -> KeyDownPlan {
+    let mut key_event = WipeOptEvent(key_event);
     if !is_secure_focus(snapshot) {
         return KeyDownPlan::Ime;
     }
     let shortcut = matches!(
-        key_event,
+        key_event.0,
         Some(Event::Key { mods, .. }) if mods.cmd || mods.ctrl
     );
     let mut events = Vec::new();
-    if let Some(ev) = key_event {
-        events.push(ev);
-    }
+    events.extend(key_event.0.take());
     if !shortcut {
         if let Some(text) = characters.and_then(clean_typed_text) {
             events.push(Event::Text(text));

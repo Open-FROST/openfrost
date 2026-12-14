@@ -34,7 +34,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   frees typed text unwiped. Every event guard calls `key_wipe::wipe_event`, which overwrites the
   character of a character or space key and its modifiers with volatile stores, then runs
   `Event::wipe_text`, so the batch, delivery and unwind guards free no typed keystroke either.
-  `ofw-ui` forbids `unsafe`, so its own clearing of those fields is a best effort.
+  `ofw-ui` forbids `unsafe`, so its own clearing of those fields is a best effort. `WipeOptEvent`
+  owns the translated key in `keyDown:`, `keyUp:`, `plan_key_down` and `finish_key_down`, so the
+  original keystroke is wiped too when a press is refused, a release drops, a key is suppressed,
+  or a step unwinds.
 - A host routes an event in place. `TextInputHost::dispatch_mut` and `deliver_to_mut`, and
   `EffectHost::deliver_to_opener_mut`, are the methods a host must implement, and the caller owns
   and wipes the event. The by-value `dispatch`, `deliver_to` and `deliver_to_opener` hold the event

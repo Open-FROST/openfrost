@@ -44,6 +44,18 @@ impl Drop for WipeEventGuard<'_> {
     }
 }
 
+/// `WipeOptEvent` owns an optional event, such as a translated key, and wipes it on drop,
+/// including during a panic unwind.
+pub(crate) struct WipeOptEvent(pub(crate) Option<Event>);
+
+impl Drop for WipeOptEvent {
+    fn drop(&mut self) {
+        if let Some(ev) = &mut self.0 {
+            wipe_event(ev);
+        }
+    }
+}
+
 /// `WipeEvents` owns a batch of [`Event`] values and wipes every remaining entry on drop.
 pub(crate) struct WipeEvents(pub(crate) Vec<Event>);
 

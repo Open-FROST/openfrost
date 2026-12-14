@@ -31,7 +31,7 @@ pub use crate::text_input_utf16::{
     utf16_range_to_scalars, Utf16Range, NS_NOT_FOUND,
 };
 use crate::text_input_widths::PlainUtf16Widths;
-use crate::wipe::wipe_opt_string;
+use crate::wipe::{wipe_opt_string, WipeOptEvent};
 
 struct Redacted;
 
@@ -275,6 +275,7 @@ impl ImeState {
     /// `finish_key_down` returns any buffered plain key and text events and resets `keyDown:`
     /// tracking.
     pub fn finish_key_down(&mut self, key_event: Option<Event>) -> Vec<Event> {
+        let mut key_event = WipeOptEvent(key_event);
         let mut inserted = self.pending_insert.take();
         let suppress = self.key_down_aborted
             || self.handled_by_ime
@@ -285,6 +286,6 @@ impl ImeState {
             wipe_opt_string(&mut inserted);
             return Vec::new();
         }
-        plain_key_events(key_event, inserted)
+        plain_key_events(key_event.0.take(), inserted)
     }
 }

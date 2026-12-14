@@ -17,7 +17,7 @@ use crate::text_input::{
 };
 use crate::text_input_query::selected_range_with_ime;
 use crate::view;
-use crate::wipe::WipeString;
+use crate::wipe::{WipeOptEvent, WipeString};
 
 thread_local! {
     static DISCARDING: Cell<bool> = const { Cell::new(false) };
@@ -110,9 +110,10 @@ pub fn deliver_direct_secure(batch: EventBatch) {
 }
 
 pub fn key_down_plan(key_event: Option<Event>, characters: Option<&str>) -> KeyDownPlan {
+    let mut key_event = WipeOptEvent(key_event);
     with_state(|s| {
         s.window_open
-            .then(|| plan_key_down(&s.app.a11y_snapshot(), key_event, characters))
+            .then(|| plan_key_down(&s.app.a11y_snapshot(), key_event.0.take(), characters))
     })
     .flatten()
     .unwrap_or(KeyDownPlan::Ime)
@@ -147,8 +148,9 @@ pub fn begin_key_down() -> bool {
 }
 
 pub fn finish_key_down(key_event: Option<Event>) {
+    let mut key_event = WipeOptEvent(key_event);
     if is_window_open() {
-        drive_ime_finish_key_down(&mut MacTextInputHost, key_event);
+        drive_ime_finish_key_down(&mut MacTextInputHost, key_event.0.take());
     }
 }
 
