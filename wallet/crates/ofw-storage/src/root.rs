@@ -13,9 +13,9 @@ use ofw_keyslot::IoError;
 use crate::dir_origin::DirOrigin;
 use crate::fs_atomic::erase_wallet_dir_entries;
 use crate::fs_open::{
-    anchor_canonical_path, create_dir_0700, ensure_dir_empty, ensure_owned_dir, lock_dir_exclusive,
+    anchor_canonical_path, ensure_dir_empty, ensure_owned_dir, lock_dir_exclusive, make_root_dir,
     metadata_dev_ino, mode_changed, open_dir_for_create, sync_parent_dir, tighten_dir_mode,
-    validate_no_follow_path, OWNER_SEARCH,
+    validate_no_follow_path, OWNER_LIST, OWNER_SEARCH,
 };
 use crate::fs_unix::{exclude_from_time_machine_fd, fchmod_mode};
 use crate::{BackupWarning, StorageError};
@@ -84,18 +84,25 @@ impl HardenedRoot {
     /// Adds the owner's search bit through the locked descriptor when the bit is missing, and
     /// returns the mode from before the change. Every lookup inside the folder needs the bit.
     pub(crate) fn grant_owner_search(&self) -> Result<Option<libc::mode_t>, StorageError> {
+        self.grant_owner(OWNER_SEARCH)
+    }
+
+    /// Adds the owner bits of `bits` that the folder lacks, through the locked descriptor. It
+    /// returns the mode from before a change.
+    fn grant_owner(&self, bits: u32) -> Result<Option<libc::mode_t>, StorageError> {
         let io = |e: io::Error| StorageError::Io("chmod_dir", e.kind());
         let mode = self.dir_fd.metadata().map_err(io)?.mode() & 0o7777;
-        if mode & OWNER_SEARCH != 0 {
+        if mode & bits == bits {
             return Ok(None);
         }
         let invalid = StorageError::Io("chmod_dir", ErrorKind::InvalidData);
         let prior = libc::mode_t::try_from(mode).map_err(|_| invalid)?;
-        fchmod_mode(&self.dir_fd, prior | OWNER_SEARCH as libc::mode_t).map_err(io)?;
+        let granted = libc::mode_t::try_from(mode | bits).map_err(|_| invalid)?;
+        fchmod_mode(&self.dir_fd, granted).map_err(io)?;
         Ok(Some(prior))
     }
 
-    /// Puts back a mode that [`Self::grant_owner_search`] changed.
+    /// Puts back a mode that [`Self::grant_owner`] changed.
     pub(crate) fn put_mode_back(&self, prior: libc::mode_t) -> Result<(), StorageError> {
         fchmod_mode(&self.dir_fd, prior).map_err(|e| StorageError::Io("chmod_dir", e.kind()))
     }
@@ -104,24 +111,27 @@ impl HardenedRoot {
     /// It also returns the directory's prior state, for the restore after a definite failure.
     pub(crate) fn create_empty(path: PathBuf) -> Result<(Self, DirOrigin), StorageError> {
         validate_no_follow_path(&path).map_err(|e| StorageError::Io("create_dir", e.kind()))?;
-        let created = match fs::symlink_metadata(&path) {
+        let made = match fs::symlink_metadata(&path) {
             Err(e) if e.kind() == ErrorKind::NotFound => {
-                create_dir_0700(&path).map_err(|e| StorageError::Io("create_dir", e.kind()))?;
-                true
+                Some(make_root_dir(&path).map_err(|e| StorageError::Io("create_dir", e.kind()))?)
             }
             Err(e) => return Err(StorageError::Io("stat_dir", e.kind())),
-            Ok(_) => false,
+            Ok(_) => None,
         };
-        Self::lock_empty(&path, created)
+        Self::lock_empty(&path, made)
     }
 
     /// Locks the directory before any change. A failure before the lock leaves the directory to
     /// the session that may hold the lock. A later failure undoes this call's changes under the
-    /// lock, which removes a directory that this call made.
-    fn lock_empty(path: &Path, created: bool) -> Result<(Self, DirOrigin), StorageError> {
+    /// lock. `made` names the directory that this call made, and only that directory goes.
+    pub(crate) fn lock_empty(
+        path: &Path,
+        made: Option<(u64, u64)>,
+    ) -> Result<(Self, DirOrigin), StorageError> {
         let (dir, dev_ino) =
             open_dir_for_create(path).map_err(|e| StorageError::Io("open_dir", e.kind()))?;
         lock_dir_exclusive(&dir)?;
+        let created = made == Some(dev_ino);
         let mut root = Self::from_locked(path.to_path_buf(), dir, dev_ino);
         let origin = match DirOrigin::capture(&root.dir_fd, created) {
             Ok(origin) => origin,
@@ -140,13 +150,21 @@ impl HardenedRoot {
     }
 
     /// Syncs a new directory's entry, anchors the canonical path, checks that the directory holds
-    /// nothing of another wallet, and tightens its mode to `0700`.
+    /// nothing of another wallet, and tightens its mode to `0700`. The check lists the folder. A
+    /// folder that the owner may not list gets the owner's read and search bits first, and a
+    /// failed check puts the old mode back.
     fn prepare_empty(&mut self, created: bool) -> Result<(), StorageError> {
         if created {
             sync_parent_dir(&self.path).map_err(|e| StorageError::Io("sync_parent", e.kind()))?;
         }
         self.path = anchor_canonical_path(&self.path, self.dev_ino)?;
-        ensure_dir_empty(&self.path)?;
+        let granted = self.grant_owner(OWNER_LIST)?;
+        if let Err(err) = ensure_dir_empty(&self.path) {
+            if let Some(prior) = granted {
+                let _ = self.put_mode_back(prior);
+            }
+            return Err(err);
+        }
         tighten_dir_mode(&self.dir_fd)
     }
 

@@ -14,8 +14,8 @@ use crate::entropy::{draw_nonce, OsEntropy};
 #[cfg(test)]
 use crate::fs_atomic::write_atomic_with_syncs;
 use crate::fs_atomic::{read_capped, sync, write_atomic, AtomicWriteError};
-use crate::fs_open::{create_dir_0700, metadata_dev_ino, open_dir_hardened};
-use crate::fs_unix::unlink_at;
+use crate::fs_open::{make_dir, metadata_dev_ino, open_dir_hardened};
+use crate::fs_unix::{make_private_dir_at, unlink_at};
 use crate::layout::{STATE_FILE, STATE_TEMP_FILE};
 use crate::record::{WalletData, MAX_SEALED_FILE_BYTES};
 use crate::seal::{seal_state, unseal_state};
@@ -230,14 +230,21 @@ impl WalletStates {
     }
 }
 
-fn ensure_state_dir(dir: &std::path::Path) -> Result<File, StateError> {
+/// Makes or finds a generation's state directory, gives the directory the mode `0700` through
+/// the locked root, and opens the directory.
+fn ensure_state_dir(root_fd: &File, dir: &std::path::Path) -> Result<File, StateError> {
     if let Err(err) = fs::symlink_metadata(dir) {
         if err.kind() == ErrorKind::NotFound {
-            create_dir_0700(dir).map_err(|_| StateError::Io)?;
+            make_dir(dir).map_err(|_| StateError::Io)?;
         } else {
             return Err(StateError::Io);
         }
     }
+    let name = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(StateError::Io)?;
+    make_private_dir_at(root_fd, name).map_err(|_| StateError::Io)?;
     let (fd, _) = open_dir_hardened(dir).map_err(|_| StateError::Io)?;
     Ok(fd)
 }
@@ -256,7 +263,7 @@ impl States for WalletStates {
         )
         .map_err(|_| StateError::Io)?;
         let dir = self.state_dir_path(state_gen);
-        let dir_fd = ensure_state_dir(&dir)?;
+        let dir_fd = ensure_state_dir(&self.root_fd, &dir)?;
         write_atomic(
             &dir_fd,
             &dir.join(STATE_FILE),

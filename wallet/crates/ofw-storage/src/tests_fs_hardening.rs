@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use ofw_keyslot::Root;
 
+use crate::fault::plan::{self, Mode};
 use crate::root::HardenedRoot;
 use crate::StorageError;
 
@@ -109,7 +110,7 @@ fn open_existing_does_not_mutate_time_machine_xattr() {
 }
 
 #[test]
-fn wallet_erase_leaves_unrelated_files_and_propagates_wipe_errors() {
+fn wallet_erase_leaves_unrelated_files() {
     let tmp = WorkDir::new("allowlist");
     let dir = tmp.path().join("wallet");
     let mut root = HardenedRoot::create_or_open(dir.clone()).unwrap();
@@ -126,15 +127,30 @@ fn wallet_erase_leaves_unrelated_files_and_propagates_wipe_errors() {
     );
     assert!(!dir.join("keyring").exists());
     assert_eq!(fs::read(&user_file).unwrap(), b"do-not-delete");
+}
 
+#[test]
+fn a_state_erase_propagates_a_wipe_error_and_keeps_the_file() {
+    let tmp = WorkDir::new("wipe-error");
     let other = tmp.path().join("other");
     let mut root = HardenedRoot::create_or_open(other.clone()).unwrap();
-    let ro = private_file(&private_dir(&other, "state-0000000000000001"), "state");
-    fs::set_permissions(&ro, fs::Permissions::from_mode(0o400)).unwrap();
-    let err = root.erase_state("state-0000000000000001").unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::PermissionDenied);
-    assert_eq!(fs::read(&ro).unwrap(), b"keep-me");
+    let plant = || private_file(&private_dir(&other, STATE_DIR), "state");
+    plant();
+    plan::arm(None);
+    root.erase_state(STATE_DIR).unwrap();
+    let wipe = plan::disarm().iter().position(|op| *op == "wipe").unwrap();
+    let state = plant();
+    plan::arm(Some((wipe, Mode::FailOnce)));
+    let err = root.erase_state(STATE_DIR).unwrap_err();
+    plan::disarm();
+    assert_eq!(
+        err.kind(),
+        std::io::Error::from_raw_os_error(libc::EIO).kind()
+    );
+    assert_eq!(fs::read(&state).unwrap(), b"keep-me");
 }
+
+const STATE_DIR: &str = "state-0000000000000001";
 
 fn private_dir(parent: &Path, name: &str) -> PathBuf {
     let dir = parent.join(name);

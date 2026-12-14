@@ -49,9 +49,9 @@ fn create_sweeps_the_leftovers_of_an_interrupted_create() {
     assert!(wdir.join("keyring").exists());
 }
 
-/// Spoils a leftover state directory in one of five ways that the sweep can't clean. Cases 3
-/// and 4 make `state.tmp` a hard link, to a file outside or to `state`. A sweep can unlink one
-/// link and leave the other link alone with its inode.
+/// Spoils a leftover state directory in one of five ways. Cases 0 to 2 take an owner bit away,
+/// like a restrictive umask before a crash. Cases 3 and 4 make `state.tmp` a hard link, to a file
+/// outside or to `state`.
 fn spoil_leftover(case: usize, leftover: &Path) {
     let staged = leftover.join("state.tmp");
     let target = match case {
@@ -71,20 +71,23 @@ fn spoil_leftover(case: usize, leftover: &Path) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
 }
 
+/// The sweep fixes an owned entry's mode before its wipe. It unlinks a hard link without a
+/// wipe, so the file outside keeps its bytes.
 #[test]
-fn create_refuses_leftovers_that_its_sweep_cannot_clean() {
+fn create_sweeps_leftovers_without_owner_bits_or_with_a_shared_inode() {
     let dir = TestDir::new("create-unsweepable");
     let mut kc = MemoryKeychain::new();
     for case in 0..5 {
         let wdir = dir.0.join(format!("wallet-{case}"));
         let leftover = plant_creation_leftovers(&wdir);
         spoil_leftover(case, &leftover);
-        let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
-        let refused = StorageError::Io("create_dir", ErrorKind::DirectoryNotEmpty);
-        assert_eq!(err, refused, "case {case}");
-        assert!(wdir.join("keyring.tmp").exists(), "case {case}");
-        fs::set_permissions(&leftover, fs::Permissions::from_mode(0o700)).unwrap();
+        let created = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0);
+        drop(created.unwrap_or_else(|e| panic!("case {case}: {e:?}")));
+        assert!(!leftover.exists(), "case {case}");
     }
+    let outside = dir.0.join("wallet-3.outside");
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(fs::read(&outside).unwrap(), b"another file's bytes");
 }
 
 #[test]
@@ -201,13 +204,13 @@ fn a_failed_create_gives_an_existing_directory_back_its_mode_and_backups() {
 fn create_removes_the_directory_it_made_when_a_later_step_fails() {
     let dir = TestDir::new("create-made-dir");
     let mut kc = MemoryKeychain::new();
-    for (at, op) in [(2, "stat_dir"), (3, "sync_parent")] {
+    for (at, op) in [(3, "stat_dir"), (4, "sync_parent")] {
         let wdir = dir.0.join(op);
         plan::arm(Some((at, Mode::FailOnce)));
         let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
         assert_eq!(
             plan::disarm()[..=at],
-            ["mkdir", "flock", "fstat", "sync"][..=at]
+            ["mkdir", "lstat", "flock", "fstat", "sync"][..=at]
         );
         assert!(
             matches!(err, StorageError::Io(failed, _) if failed == op),
@@ -221,9 +224,9 @@ fn create_removes_the_directory_it_made_when_a_later_step_fails() {
 fn create_leaves_a_new_directory_that_it_could_not_lock() {
     let dir = TestDir::new("create-unlocked-dir");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
-    plan::arm(Some((1, Mode::FailOnce)));
+    plan::arm(Some((2, Mode::FailOnce)));
     let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
-    assert_eq!(plan::disarm()[..2], ["mkdir", "flock"]);
+    assert_eq!(plan::disarm()[..3], ["mkdir", "lstat", "flock"]);
     assert!(matches!(err, StorageError::Io("lock", _)));
     assert!(fs::read_dir(&wdir).unwrap().next().is_none());
     create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();

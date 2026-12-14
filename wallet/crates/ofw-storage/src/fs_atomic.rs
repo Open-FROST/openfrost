@@ -9,7 +9,7 @@ use std::path::Path;
 
 use crate::fault;
 use crate::fs_open::{check_regular_single_link, create_file_0600_new, open_file_read_hardened};
-use crate::fs_unix::{open_dir_at, open_file_write_at, unlink_at};
+use crate::fs_unix::{make_private_dir_at, open_dir_at, open_file_write_at, unlink_at};
 use crate::layout::{
     is_hex_state_dir, ERASE_TEMP_FILE, KEYRING_FILE, KEYRING_TEMP_FILE, STATE_FILE, STATE_TEMP_FILE,
 };
@@ -127,9 +127,10 @@ pub(crate) fn wipe_and_unlink_at(dir_fd: &File, name: &str) -> io::Result<()> {
 }
 
 /// Erases `root_fd/<name>` by wiping its `state` and `state.tmp` and removing the then-empty
-/// directory. The call unlinks a symlink or file at `name` without following the entry. Any other
+/// directory. An owned directory gets the mode `0700` first, so the open and the wipes can run. The call unlinks a symlink or file at `name` without following the entry. Any other
 /// content makes the final `unlinkat` fail, so the erase never descends below the state directory.
 pub(crate) fn erase_state_dir_at(root_fd: &File, name: &str) -> io::Result<()> {
+    make_private_dir_at(root_fd, name)?;
     let state_fd = match open_dir_at(root_fd, name) {
         Ok(fd) => fd,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),

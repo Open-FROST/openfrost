@@ -5,15 +5,14 @@
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use crate::erase_record::read_erase_record;
-use crate::fs_unix::{current_uid, fchmod_mode, set_fd_mode};
-use crate::layout::{
-    is_hex_state_dir, KEYRING_FILE, KEYRING_TEMP_FILE, STATE_FILE, STATE_TEMP_FILE,
-};
+use crate::fs_unix::{current_uid, fchmod_mode};
 use crate::StorageError;
+
+mod leftovers;
+pub(crate) use leftovers::{ensure_dir_empty, OWNER_LIST};
 
 /// The only mode that a wallet folder or one of its state folders keeps.
 const PRIVATE_DIR_MODE: u32 = 0o700;
@@ -44,19 +43,25 @@ pub(crate) fn metadata_dev_ino(meta: &Metadata) -> (u64, u64) {
     (meta.dev(), meta.ino())
 }
 
-/// Creates a new directory with mode exactly `0o700`. The umask can clear bits of the `mkdir`
-/// mode. A directory without its read bit can't be opened, so the mode comes from the path. The
-/// check after the change refuses a symlink or another mode in the directory's place.
-pub(crate) fn create_dir_0700(path: &Path) -> io::Result<()> {
+/// Makes a directory with mode `0700`. The umask can clear bits of the mode, so the caller fixes
+/// the mode through the locked root's descriptor.
+pub(crate) fn make_dir(path: &Path) -> io::Result<()> {
     validate_no_follow_path(path)?;
     crate::fault::point("mkdir")?;
-    DirBuilder::new().mode(PRIVATE_DIR_MODE).create(path)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(PRIVATE_DIR_MODE))?;
+    DirBuilder::new().mode(PRIVATE_DIR_MODE).create(path)
+}
+
+/// Makes a wallet folder and returns the device and inode that `lstat` reads right after. The
+/// lock later compares the pair with the opened folder, so create removes only a folder that
+/// create made. POSIX has no call that makes and opens a directory at once.
+pub(crate) fn make_root_dir(path: &Path) -> io::Result<(u64, u64)> {
+    make_dir(path)?;
+    crate::fault::point("lstat")?;
     let meta = fs::symlink_metadata(path)?;
-    if !meta.is_dir() || meta.mode() & PERMISSION_BITS != PRIVATE_DIR_MODE {
-        return Err(io::Error::from(ErrorKind::PermissionDenied));
+    if !meta.is_dir() {
+        return Err(io::Error::from(ErrorKind::InvalidInput));
     }
-    Ok(())
+    Ok(metadata_dev_ino(&meta))
 }
 
 /// Flushes the parent directory entry of `path` to durable storage after create or remove.
@@ -175,7 +180,9 @@ pub(crate) fn create_file_0600_new(path: &Path) -> io::Result<File> {
         .custom_flags(flags)
         .open(path)?;
     // The umask can clear the owner's read bit, and the next session must read the file.
-    set_fd_mode(&file, PRIVATE_FILE_MODE as libc::mode_t)?;
+    if file.metadata()?.mode() & PERMISSION_BITS != PRIVATE_FILE_MODE {
+        fchmod_mode(&file, PRIVATE_FILE_MODE as libc::mode_t)?;
+    }
     let meta = file.metadata()?;
     ensure_owned_single_file(&meta, true)?;
     if meta.mode() & PERMISSION_BITS != PRIVATE_FILE_MODE {
@@ -204,72 +211,6 @@ pub(crate) fn anchor_canonical_path(
         return Err(StorageError::Io("canonicalize", ErrorKind::InvalidInput));
     }
     Ok(canon)
-}
-
-/// Refuses a directory that holds an erase record, a keyring or an unknown entry. It accepts the
-/// leftovers of an interrupted create, which `ofw_keyslot::start` then sweeps under the lock.
-pub(crate) fn ensure_dir_empty(canon: &Path) -> Result<(), StorageError> {
-    if read_erase_record(canon)? {
-        return Err(StorageError::ErasePending);
-    }
-    if fs::symlink_metadata(canon.join(KEYRING_FILE)).is_ok() {
-        return Err(StorageError::AlreadyExists);
-    }
-    let io = |e: io::Error| StorageError::Io("create_dir", e.kind());
-    if !holds_only(canon, is_creation_leftover).map_err(io)? {
-        return Err(StorageError::Io("create_dir", ErrorKind::DirectoryNotEmpty));
-    }
-    Ok(())
-}
-
-/// The sweep needs the owner's read and write bits on each file that the sweep wipes.
-const OWNER_RW: u32 = 0o600;
-
-/// The sweep needs the owner's read, write and search bits on a state directory.
-const OWNER_RWX: u32 = 0o700;
-
-/// Reports whether every entry of `dir` passes `allowed`.
-fn holds_only(dir: &Path, allowed: fn(&fs::DirEntry) -> io::Result<bool>) -> io::Result<bool> {
-    for entry in fs::read_dir(dir)? {
-        if !allowed(&entry?)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-/// Reports whether an entry is one that a create interrupted before its first commit leaves, and
-/// that `ofw_keyslot::start`'s sweep can clean. The sweep unlinks `keyring.tmp`. It opens a state
-/// directory, wipes the directory's files and unlinks the files.
-fn is_creation_leftover(entry: &fs::DirEntry) -> io::Result<bool> {
-    let meta = entry.metadata()?;
-    Ok(match entry.file_name().to_str() {
-        Some(KEYRING_TEMP_FILE) => !meta.is_dir(),
-        Some(name) if is_hex_state_dir(name) && meta.is_dir() => {
-            owner_may(&meta, OWNER_RWX) && holds_only(&entry.path(), is_state_file)?
-        }
-        _ => false,
-    })
-}
-
-/// Reports whether an entry of a state directory is a `state` or `state.tmp` that the sweep can
-/// clean. The sweep unlinks a symlink or a hard link without a wipe. It wipes a single-link file
-/// that this user owns and may read and write. A hard link needs the same access, because its
-/// other link can be the directory's other entry. Once the sweep unlinks that entry, the sweep
-/// wipes the remaining single link.
-fn is_state_file(entry: &fs::DirEntry) -> io::Result<bool> {
-    let name = entry.file_name();
-    if name != STATE_FILE && name != STATE_TEMP_FILE {
-        return Ok(false);
-    }
-    let meta = entry.metadata()?;
-    let kind = meta.file_type();
-    Ok(kind.is_symlink() || (kind.is_file() && owner_may(&meta, OWNER_RW)))
-}
-
-/// Reports whether this user owns an entry and holds every permission bit of `bits`.
-fn owner_may(meta: &Metadata, bits: u32) -> bool {
-    meta.uid() == current_uid() && meta.mode() & bits == bits
 }
 
 /// Reports whether a wallet folder's permission and special bits differ from `0700`.

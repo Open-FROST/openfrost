@@ -11,6 +11,9 @@ use std::os::unix::fs::MetadataExt;
 
 use crate::fs_open::{ensure_owned_dir, ensure_owned_single_file};
 
+mod time_machine;
+pub(crate) use time_machine::*;
+
 /// Returns the calling process's effective Unix user ID.
 #[cfg(unix)]
 pub(crate) fn current_uid() -> u32 {
@@ -18,17 +21,23 @@ pub(crate) fn current_uid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
-/// Sets the permission bits of an owned open directory descriptor to `mode`.
+/// The owner's write bit, which the wipe of a file needs.
 #[cfg(unix)]
-pub(crate) fn fchmod_mode(dir: &File, mode: libc::mode_t) -> io::Result<()> {
-    crate::fault::point("fchmod")?;
-    set_fd_mode(dir, mode)
-}
+const OWNER_WRITE: libc::mode_t = 0o200;
+/// The mode of every file that the wallet writes.
+#[cfg(unix)]
+const PRIVATE_FILE_MODE: libc::mode_t = 0o600;
+/// The mode of every folder that the wallet makes.
+#[cfg(unix)]
+const PRIVATE_DIR_MODE: libc::mode_t = 0o700;
+/// The permission and special bits of a mode.
+#[cfg(unix)]
+const MODE_BITS: libc::mode_t = 0o7777;
 
-/// Sets the permission bits of an open descriptor to `mode`, without a fault point. The caller's
-/// own point covers the call.
+/// Sets the permission bits of an owned open descriptor to `mode`.
 #[cfg(unix)]
-pub(crate) fn set_fd_mode(file: &File, mode: libc::mode_t) -> io::Result<()> {
+pub(crate) fn fchmod_mode(file: &File, mode: libc::mode_t) -> io::Result<()> {
+    crate::fault::point("fchmod")?;
     // SAFETY: `file.as_raw_fd()` is a live open descriptor owned by `file`.
     let rc = unsafe { libc::fchmod(file.as_raw_fd(), mode) };
     if rc == 0 {
@@ -36,6 +45,36 @@ pub(crate) fn set_fd_mode(file: &File, mode: libc::mode_t) -> io::Result<()> {
     } else {
         Err(io::Error::last_os_error())
     }
+}
+
+/// Sets the mode of the entry `name` under the locked `dir_fd` without following a symlink.
+#[cfg(unix)]
+fn chmod_at(dir_fd: &File, name: &CString, mode: libc::mode_t) -> io::Result<()> {
+    crate::fault::point("fchmod")?;
+    let flags = libc::AT_SYMLINK_NOFOLLOW;
+    // SAFETY: `dir_fd` is a valid open directory FD and `name` is a NUL-terminated component.
+    let rc = unsafe { libc::fchmodat(dir_fd.as_raw_fd(), name.as_ptr(), mode, flags) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Gives the owned folder `name` under the locked `dir_fd` the mode `0700` when its mode differs.
+/// The umask can clear bits of a new folder's mode, and a crash can come before the fix. An
+/// absent entry, another user's entry and an entry of another kind keep their modes.
+#[cfg(unix)]
+pub(crate) fn make_private_dir_at(dir_fd: &File, name: &str) -> io::Result<()> {
+    let cname = c_component(name)?;
+    let Some(st) = stat_at(dir_fd, &cname)? else {
+        return Ok(());
+    };
+    let owned_dir = st.st_mode & libc::S_IFMT == libc::S_IFDIR && st.st_uid == current_uid();
+    if !owned_dir || st.st_mode & MODE_BITS == PRIVATE_DIR_MODE {
+        return Ok(());
+    }
+    chmod_at(dir_fd, &cname, PRIVATE_DIR_MODE)
 }
 
 #[cfg(unix)]
@@ -70,8 +109,9 @@ pub(crate) fn open_dir_at(dir_fd: &File, name: &str) -> io::Result<File> {
     Ok(file)
 }
 
-/// Opens an owned single-link child file under `dir_fd` for zero-wiping. Returns `Ok(None)` when
-/// the entry is absent, a symlink, a hard link or not a regular file. The caller then unlinks the
+/// Opens an owned single-link child file under `dir_fd` for zero-wiping, and gives the file the
+/// owner's write bit when the bit is missing. Returns `Ok(None)` when the entry is absent, a
+/// symlink, a hard link or not a regular file. The caller then unlinks the
 /// entry and never opens a shared target. The check runs before any open, because an open can
 /// fail on a socket or on a link that this user may not read.
 #[cfg(unix)]
@@ -85,6 +125,11 @@ pub(crate) fn open_file_write_at(dir_fd: &File, name: &str) -> io::Result<Option
     }
     if st.st_uid != current_uid() {
         return Err(io::Error::from(ErrorKind::PermissionDenied));
+    }
+    // A crash between a file's create and its mode fix can leave the file without the owner's
+    // write bit. The file has a single link, so the change touches no other entry.
+    if st.st_mode & OWNER_WRITE == 0 {
+        chmod_at(dir_fd, &cname, PRIVATE_FILE_MODE)?;
     }
     let wr_flags = libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
     let wr = openat_file(dir_fd, &cname, wr_flags)?;
@@ -135,132 +180,6 @@ pub(crate) fn unlink_at(dir_fd: &File, name: &str, remove_dir: bool) -> io::Resu
     } else {
         Err(err)
     }
-}
-
-/// The extended attribute that excludes an item from macOS Time Machine backups.
-#[cfg(target_os = "macos")]
-const TIME_MACHINE_EXCLUSION: &std::ffi::CStr = c"com.apple.metadata:com_apple_backup_excludeItem";
-
-/// Sets macOS's sticky Time Machine backup exclusion extended attribute on an open directory FD.
-/// Returns whether the attribute is new. An attribute that exists gets the sticky value too.
-#[cfg(target_os = "macos")]
-pub(crate) fn exclude_from_time_machine_fd(dir: &File) -> io::Result<bool> {
-    match set_time_machine_exclusion(dir, libc::XATTR_CREATE) {
-        Ok(()) => Ok(true),
-        Err(err) if err.raw_os_error() == Some(libc::EEXIST) => {
-            set_time_machine_exclusion(dir, 0).map(|()| false)
-        }
-        Err(err) => Err(err),
-    }
-}
-
-/// Writes the sticky exclusion value with the `fsetxattr` `options`. Each write has its own
-/// fault point, so a test can fail the update of an attribute that exists.
-#[cfg(target_os = "macos")]
-fn set_time_machine_exclusion(dir: &File, options: libc::c_int) -> io::Result<()> {
-    crate::fault::point("setxattr")?;
-    const NAME: &std::ffi::CStr = TIME_MACHINE_EXCLUSION;
-    const VALUE: &[u8] = b"bplist00_\x10\x11com.apple.backupd\x08\
-        \0\0\0\0\0\0\x01\x01\0\0\0\0\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x1c";
-    // SAFETY: `dir.as_raw_fd()` is an open directory descriptor, `NAME` is NUL-terminated and
-    // `VALUE` is readable for `VALUE.len()` bytes.
-    let rc = unsafe {
-        libc::fsetxattr(
-            dir.as_raw_fd(),
-            NAME.as_ptr(),
-            VALUE.as_ptr().cast(),
-            VALUE.len(),
-            0,
-            options,
-        )
-    };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
-}
-
-/// Numbers the call on non-macOS targets where Time Machine does not exist. Reports a new
-/// attribute, so that undo numbers the same calls as on macOS.
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn exclude_from_time_machine_fd(_dir: &File) -> io::Result<bool> {
-    crate::fault::point("setxattr").map(|()| true)
-}
-
-/// Reports whether an open directory FD carries the Time Machine exclusion attribute in tests. A
-/// failed query other than a missing attribute returns an error.
-#[cfg(all(test, target_os = "macos"))]
-pub(crate) fn has_time_machine_exclusion_fd(dir: &File) -> io::Result<bool> {
-    crate::fault::point("getxattr")?;
-    // SAFETY: `dir.as_raw_fd()` is an open descriptor and the name is NUL-terminated. A null
-    // buffer of size 0 asks only for the attribute's length, so nothing is written.
-    let len = unsafe {
-        libc::fgetxattr(
-            dir.as_raw_fd(),
-            TIME_MACHINE_EXCLUSION.as_ptr(),
-            std::ptr::null_mut(),
-            0,
-            0,
-            0,
-        )
-    };
-    let err = io::Error::last_os_error();
-    match len {
-        0.. => Ok(true),
-        _ if err.raw_os_error() == Some(libc::ENOATTR) => Ok(false),
-        _ => Err(err),
-    }
-}
-
-/// Reports `false` in tests on non-macOS targets where Time Machine does not exist.
-#[cfg(all(test, not(target_os = "macos")))]
-pub(crate) fn has_time_machine_exclusion_fd(_dir: &File) -> io::Result<bool> {
-    crate::fault::point("getxattr").map(|()| false)
-}
-
-/// Removes the Time Machine exclusion attribute from an open directory FD, if present.
-#[cfg(target_os = "macos")]
-pub(crate) fn remove_time_machine_exclusion_fd(dir: &File) -> io::Result<()> {
-    crate::fault::point("removexattr")?;
-    // SAFETY: `dir.as_raw_fd()` is an open descriptor and the name is NUL-terminated.
-    let rc = unsafe { libc::fremovexattr(dir.as_raw_fd(), TIME_MACHINE_EXCLUSION.as_ptr(), 0) };
-    let err = io::Error::last_os_error();
-    match rc {
-        0 => Ok(()),
-        _ if err.raw_os_error() == Some(libc::ENOATTR) => Ok(()),
-        _ => Err(err),
-    }
-}
-
-/// No-op on non-macOS targets where Time Machine does not exist.
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn remove_time_machine_exclusion_fd(_dir: &File) -> io::Result<()> {
-    crate::fault::point("removexattr")
-}
-
-/// Reads the Time Machine exclusion extended attribute from an open directory FD in macOS tests.
-#[cfg(all(test, target_os = "macos"))]
-pub(crate) fn read_time_machine_xattr(dir: &File) -> io::Result<Vec<u8>> {
-    const NAME: &std::ffi::CStr = TIME_MACHINE_EXCLUSION;
-    let mut buf = vec![0u8; 256];
-    // SAFETY: `dir.as_raw_fd()` is an open descriptor, `NAME` is NUL-terminated and `buf` holds
-    // `buf.len()` writable bytes.
-    let len = unsafe {
-        libc::fgetxattr(
-            dir.as_raw_fd(),
-            NAME.as_ptr(),
-            buf.as_mut_ptr().cast(),
-            buf.len(),
-            0,
-            0,
-        )
-    };
-    if len < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    buf.truncate(usize::try_from(len).unwrap_or(0));
-    Ok(buf)
 }
 
 /// Reports whether an open descriptor carries `FD_CLOEXEC`, for tests.

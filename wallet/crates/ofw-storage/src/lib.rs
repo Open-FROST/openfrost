@@ -66,6 +66,8 @@ mod tests_create_fallback;
 #[cfg(all(test, unix))]
 mod tests_create_keychain;
 #[cfg(all(test, unix))]
+mod tests_create_modes;
+#[cfg(all(test, unix))]
 mod tests_create_restore;
 #[cfg(all(test, unix))]
 mod tests_draws;
