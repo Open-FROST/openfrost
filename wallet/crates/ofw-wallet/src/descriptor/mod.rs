@@ -123,11 +123,16 @@ impl WalletDescriptor {
 
     /// `from_pair` joins matching external and internal ranged descriptors into one multipath
     /// descriptor for `expected_net`.
+    ///
+    /// Both inputs pass the length cap and the secret scan before either one is parsed, so a
+    /// syntax error in one input can't hide a private key in the other input.
     pub fn from_pair(
         external: &str,
         internal: &str,
         expected_net: WalletNetwork,
     ) -> Result<Self, WalletError> {
+        parse::screen_input(external)?;
+        parse::screen_input(internal)?;
         let ext = Self::parse(external, expected_net)?;
         let int = Self::parse(internal, expected_net)?;
         if ext.script_kind != int.script_kind || ext.origin != int.origin {

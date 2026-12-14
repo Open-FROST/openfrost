@@ -54,8 +54,13 @@ pub fn compute_descriptor_checksum(body: &str) -> Result<String, WalletError> {
 ///
 /// # Errors
 ///
-/// Any character outside the BIP-380 input alphabet returns [`WalletError::InvalidChecksum`].
+/// Any character outside the BIP-380 input alphabet returns [`WalletError::InvalidChecksum`]. A
+/// body that holds `#` returns [`WalletError::InvalidDescriptor`]. A parser reads the first `#`
+/// as the checksum separator, and Bitcoin Core refuses a descriptor with two `#` symbols.
 pub fn attach_descriptor_checksum(body: &str) -> Result<String, WalletError> {
+    if body.contains('#') {
+        return Err(WalletError::InvalidDescriptor);
+    }
     let checksum = compute_descriptor_checksum(body)?;
     Ok(format!("{body}#{checksum}"))
 }
@@ -86,6 +91,15 @@ pub fn strip_and_verify_checksum(desc: &str) -> Result<(&str, bool), WalletError
         let _ = compute_descriptor_checksum(desc)?;
         Ok((desc, false))
     }
+}
+
+/// Splits `desc` into its body and checksum when `desc` ends with `#` and eight checksum
+/// characters.
+pub(crate) fn split_trailing_checksum(desc: &str) -> Option<(&str, &str)> {
+    let (body, suffix) = desc.rsplit_once('#')?;
+    let well_formed =
+        suffix.len() == CHECKSUM_LEN && suffix.bytes().all(|b| CHECKSUM_CHARSET.contains(&b));
+    well_formed.then_some((body, suffix))
 }
 
 /// Advances the 40-bit BIP-380 BCH polymod state by one 5-bit symbol.

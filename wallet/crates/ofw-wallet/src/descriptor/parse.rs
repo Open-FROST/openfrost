@@ -2,12 +2,12 @@
 
 use std::str::FromStr;
 
-use bitcoin::bip32::{ChildNumber, Xpub};
+use bitcoin::bip32::{ChildNumber, Fingerprint, Xpub};
 use bitcoin::key::{CompressedPublicKey, XOnlyPublicKey};
 use bitcoin::secp256k1::PublicKey;
 use ofw_codec::hex;
 
-use crate::checksum::strip_and_verify_checksum;
+use crate::checksum::{split_trailing_checksum, strip_and_verify_checksum};
 use crate::descriptor::secret::contains_secret_key_material;
 use crate::descriptor::{KeyOrigin, KeySpec, ScriptKind, StaticKey, WalletDescriptor};
 use crate::{WalletError, WalletNetwork};
@@ -23,10 +23,7 @@ pub(super) fn parse_descriptor(
     text: &str,
     expected_net: WalletNetwork,
 ) -> Result<WalletDescriptor, WalletError> {
-    if text.is_empty() || text.len() > MAX_DESCRIPTOR_LEN {
-        return Err(WalletError::InvalidDescriptor);
-    }
-    reject_secret_material(text)?;
+    screen_input(text)?;
     let (body, _) = strip_and_verify_checksum(text)?;
     let (script_kind, inner) = unwrap_function(body)?;
     let (origin, key_expr) = split_origin(inner)?;
@@ -39,10 +36,16 @@ pub(super) fn parse_descriptor(
     ))
 }
 
-/// Rejects extended private keys and WIF secrets anywhere inside the input before parsing.
-fn reject_secret_material(text: &str) -> Result<(), WalletError> {
-    let without_cs = text.split_once('#').map_or(text, |(body, _)| body);
-    if contains_secret_key_material(without_cs) {
+/// Checks the length cap, then refuses extended private keys and WIF secrets anywhere in `text`.
+///
+/// The scan skips only a well-formed trailing checksum, because a checksum such as `xprvqqqq`
+/// looks like a key prefix. Every other byte is scanned, also after any other `#`.
+pub(super) fn screen_input(text: &str) -> Result<(), WalletError> {
+    if text.is_empty() || text.len() > MAX_DESCRIPTOR_LEN {
+        return Err(WalletError::InvalidDescriptor);
+    }
+    let scanned = split_trailing_checksum(text).map_or(text, |(body, _)| body);
+    if contains_secret_key_material(scanned) {
         return Err(WalletError::PrivateKeyRefused);
     }
     Ok(())
@@ -105,10 +108,7 @@ fn parse_key_spec(
 /// Parses `<xpub|tpub>(/step)*(/<a;b>)?/*` with strictly non-hardened derivation.
 fn parse_ranged_key(expr: &str, expected_net: WalletNetwork) -> Result<KeySpec, WalletError> {
     let (key_str, suffix) = expr.split_once('/').ok_or(WalletError::InvalidDescriptor)?;
-    let xpub = Xpub::from_str(key_str).map_err(|_| WalletError::InvalidDescriptor)?;
-    if xpub.network != expected_net.to_network_kind() {
-        return Err(WalletError::WrongNetwork);
-    }
+    let xpub = decode_xpub(key_str, expected_net)?;
     let steps: Vec<&str> = suffix.split('/').collect();
     let max_depth = usize::from(xpub.depth).saturating_add(steps.len());
     if steps.len() > MAX_PATH_STEPS + 2
@@ -130,6 +130,29 @@ fn parse_ranged_key(expr: &str, expected_net: WalletNetwork) -> Result<KeySpec, 
     }
     let branch = parse_child_number(last, false)?;
     Ok(KeySpec::ranged(xpub, prefix, Some(branch), None))
+}
+
+/// Decodes an extended public key with valid BIP-32 master fields for `expected_net`.
+fn decode_xpub(key_str: &str, expected_net: WalletNetwork) -> Result<Xpub, WalletError> {
+    let xpub = Xpub::from_str(key_str).map_err(|_| WalletError::InvalidDescriptor)?;
+    if !has_master_key_fields(&xpub) {
+        return Err(WalletError::InvalidDescriptor);
+    }
+    if xpub.network != expected_net.to_network_kind() {
+        return Err(WalletError::WrongNetwork);
+    }
+    Ok(xpub)
+}
+
+/// Reports whether a depth-zero key has the zero parent fingerprint and child number of a BIP-32
+/// master key.
+///
+/// BIP-32 test vector 5 lists depth-zero keys without them as invalid, and Bitcoin Core refuses
+/// such keys in `importdescriptors`. Deeper keys always pass this check.
+fn has_master_key_fields(xpub: &Xpub) -> bool {
+    xpub.depth != 0
+        || (xpub.parent_fingerprint == Fingerprint::default()
+            && xpub.child_number == ChildNumber::from(0))
 }
 
 /// Parses a static 64-hex x-only or 66-hex compressed public key.

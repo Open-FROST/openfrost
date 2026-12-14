@@ -18,8 +18,11 @@ so results stay byte-for-byte deterministic.
 - **`checksum.rs` and `descriptor/`.** The crate checks and computes BIP-380 eight-character
   checksums. `WalletDescriptor` parses watch-only `tr(...)` and `wpkh(...)` descriptors, including
   BIP-86 multipath, Frostsnap multipath, paired descriptors, and static public keys. It rejects
-  uppercase `H` hardened markers. `to_keychain_string` splits a multipath descriptor into the
-  checksummed single-path descriptor of each keychain.
+  uppercase `H` hardened markers. It also rejects a depth-zero key with a non-zero parent
+  fingerprint or child number, as BIP-32 test vector 5 and Bitcoin Core do. `to_keychain_string`
+  splits a multipath descriptor into the checksummed single-path descriptor of each keychain.
+  `attach_descriptor_checksum` refuses a body with `#`, because a parser reads the first `#` as
+  the checksum separator.
 - **`derive/`.** `DerivationState` uses `Secp256k1<VerifyOnly>` to cache derived scripts up to the
   configured gap limit (`1..=1_000`). A hard ceiling of `65_536` addresses per keychain blocks
   unbounded growth. Static descriptors allow only one reveal without reuse, and `check_address`
@@ -69,7 +72,9 @@ the Core RPC and Electrum client types at its own boundary. This work moves ther
 ## Security
 
 - **Key refusal.** `WalletDescriptor::parse` rejects extended private keys and WIF secrets with
-  `WalletError::PrivateKeyRefused`. The scan decodes a Base58 window only when the window starts
+  `WalletError::PrivateKeyRefused`. The scan covers the whole input and skips only a well-formed
+  trailing checksum, so text after any other `#` gets the same scan. `from_pair` scans both inputs
+  before it parses either input. The scan decodes a Base58 window only when the window starts
   with a prefix that every key of its kind shares. One scan decodes at most 256 candidates. A scan
   that needs more refuses its input, so decoy text can't hide a later secret. Errors never echo
   input.
