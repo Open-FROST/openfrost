@@ -11,10 +11,10 @@ use crate::focus::modal_scope;
 use crate::widget::Widget;
 
 /// `offer_fallback_headings` makes the heading of each open dialog whose sheet holds none of the
-/// stops `stops` lists a focus stop of `snap`, when the dialog is inside the open modal's scope.
+/// stops `stops` lists a focus stop of `snap`, when the heading is inside the open modal's scope.
 /// `stops` is the code that builds the focus order, so the order's own rules decide the fallback,
-/// after the seal and alias resolution. A dialog inside another decides first, so its heading
-/// counts as a stop of the dialog around it.
+/// after the seal and alias resolution. A dialog with an open dialog in its own sheet offers none,
+/// because the inner sheet is then the open modal.
 pub(crate) fn offer_fallback_headings(
     widget: &dyn Widget,
     snap: &mut A11ySnapshot,

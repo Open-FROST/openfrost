@@ -692,27 +692,27 @@ chrome widgets.
   land cleanly. The heading becomes a focus stop when the focus order holds no stop inside the open
   sheet. `widgets/dialog/heading.rs` asks the order itself after each build, once the seal, alias
   resolution and reach are done. So a wrapper that declares its secure field's stop, a stop the seal
-  removes, and a field rebuilt on a retired id each leave the heading to take focus. A dialog inside
-  another answers first, so its heading counts as a stop of the outer dialog. Only a dialog inside
-  the open modal's scope offers its heading. A dialog that a popup menu or a second dialog covers
-  offers none, because modal isolation made its heading inaccessible, and an inaccessible node
-  exposes no action. It offers the heading again once the covering modal closes. The entire card
-  interior scrolls vertically and keeps focused controls visible across `Tab`, `Shift+Tab` and
-  `A11yAction::Focus`. The focus target is the focused node, or the active descendant of a focused
-  composite such as a menu or a rail, so keys that move an active row or item reveal it. A reflow
-  that moves a target the viewport showed brings it back into view. A publish that a wheel scroll
-  causes, the dialog's own or a child's such as a menu scrolling its rows, only notes where the
-  target is and never moves the dialog. So a wheel scroll that left the target out of view stays,
-  and later hover and wheel publishes do not snap it back. A focus move in the same publish still
-  reveals the target. The reveal keeps a margin of up to 6 points around the target, shrunk to the
-  room the viewport has, so a target that fits is never clipped. The sheet clips off-screen focus
-  rings and pauses wheel, paging and focus scrolling during live pointer captures. Unhandled
-  text-producing keys return `Handled::No` so macOS delivers paired text events into dialog fields.
-  Unhandled text and paste events also return `Handled::No` so `App` wipes secret buffers while
-  modal reach blocks background widgets. `ColumnWidthDialog` validates ASCII integers across its
-  configured range (default `16` to `4096` points) and syncs live field and preedit text. It clears
-  invalid state on edit and when a composition ends by any path, links errors through
-  `described_by`, wraps narrow layouts and passes the entered caller into callbacks.
+  removes, and a field rebuilt on a retired id each leave the heading to take focus. Only a dialog
+  whose heading is inside the open modal's scope offers it. A dialog that a popup menu or a second
+  dialog covers offers none. Neither does a dialog with an open dialog in its own sheet, because the
+  inner sheet is then the open modal. Modal isolation made the covered heading inaccessible, and an
+  inaccessible node exposes no action. The dialog offers its heading again once the covering modal
+  closes. The entire card interior scrolls vertically and keeps focused controls visible across
+  `Tab`, `Shift+Tab` and `A11yAction::Focus`. The focus target is the focused node, or the active
+  descendant of a focused composite such as a menu or a rail, so keys that move an active row or
+  item reveal it. A reflow that moves a target the viewport showed brings it back into view. A
+  publish that a wheel scroll causes, the dialog's own or a child's such as a menu scrolling its
+  rows, only notes where the target is and never moves the dialog. So a wheel scroll that left the
+  target out of view stays, and later hover and wheel publishes do not snap it back. A focus move in
+  the same publish still reveals the target. The reveal keeps a margin of up to 6 points around the
+  target, shrunk to the room the viewport has, so a target that fits is never clipped. The sheet
+  clips off-screen focus rings and pauses wheel, paging and focus scrolling during live pointer
+  captures. Unhandled text-producing keys return `Handled::No` so macOS delivers paired text events
+  into dialog fields. Unhandled text and paste events also return `Handled::No` so `App` wipes
+  secret buffers while modal reach blocks background widgets. `ColumnWidthDialog` validates ASCII
+  integers across its configured range (default `16` to `4096` points) and syncs live field and
+  preedit text. It clears invalid state on edit and when a composition ends by any path, links
+  errors through `described_by`, wraps narrow layouts and passes the entered caller into callbacks.
 - **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
   check items, radio items, separators and submenus. It supports shortcut labels and matching.
   `Escape` and the unmodified arrow, `Home`, `End`, `Enter` and `Space` keys stay with the menu,
@@ -925,11 +925,12 @@ chrome widgets.
   `tests/menu_layer_regressions.rs`, `tests/menu_command_paths.rs`, `tests/menu_reserved_keys.rs`,
   `tests/overlay_reopen.rs`, `tests/menu_opener_alias.rs`, `tests/amount_whole.rs`,
   `tests/clipped_controls.rs`, `tests/status_bar_state.rs`, `tests/dialog_scroll_focus.rs`,
-  `tests/dialog_secure_wrapper.rs`, `tests/reserved_chrome_ids.rs`,
-  `tests/chrome_widgets_regressions.rs`, `tests/chrome_bar_regressions.rs`,
-  `tests/tx_diagram_regressions.rs`, `tests/tx_diagram_paging_regressions.rs` and
-  `tests/tx_diagram_pages.rs` cover callbacks, modal focus and scrolling, menu stacking, clamping,
-  whole amounts and transaction paging. Unit tests in `widgets/whole.rs`,
+  `tests/dialog_secure_wrapper.rs`, `tests/dialog_behind_modal.rs`, `tests/menu_named_restore.rs`,
+  `tests/reserved_chrome_ids.rs`, `tests/chrome_widgets_regressions.rs`,
+  `tests/chrome_bar_regressions.rs`, `tests/tx_diagram_regressions.rs`,
+  `tests/tx_diagram_paging_regressions.rs` and `tests/tx_diagram_pages.rs` cover callbacks, modal
+  focus and scrolling, a dialog under another modal, named and aliased popup return stops, menu
+  stacking, clamping, whole amounts and transaction paging. Unit tests in `widgets/whole.rs`,
   `widgets/tx_diagram/pages.rs`, `render_path.rs`, `sats.rs` and `live_queue_tests.rs` check
   whole-word amount wrapping, page runs, scaled path fills, BIP-141 fee-rate rounding and bounded
   live-queue priority.
