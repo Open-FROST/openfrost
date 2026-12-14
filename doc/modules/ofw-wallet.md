@@ -201,8 +201,12 @@ members in the order of the tables below. `WalletCard::parse_json` accepts the m
 with white space between tokens.
 
 The parser refuses a document over `2 MiB`, a repeated member name, more than 262,144 JSON values,
-and nesting deeper than 16 levels. It ignores unknown members, but the secret scan covers unknown
-members too. Every number must be a non-negative integer without a fraction or an exponent. Where
+and nesting deeper than 16 levels. The canonical encoding of the parsed card must also fit in
+`2 MiB`. The encoding can be longer than the input, for example when the input leaves out the
+descriptor checksum, which the encoder adds. The parser ignores unknown members, but the secret scan
+covers unknown members too. The members `version`, `birthday_height`, `t`, `n`, and `slot` must be
+non-negative integers without a fraction or an exponent. Other numbers, such as the `value` and
+`rate` members of a BIP-329 record, may be any JSON number. The parser ignores these numbers. Where
 a table allows `null`, a member with the value `null` counts as absent.
 
 | Member | Type | Required | Rule |
@@ -210,7 +214,7 @@ a table allows `null`, a member with the value `null` counts as absent.
 | `version` | number | yes | The value must be `1`. |
 | `name` | string | yes | The text has 1 to 128 bytes and holds more than white space. It holds no control characters and no bidirectional controls. |
 | `network` | string | yes | The encoder writes `main`, `testnet3`, `testnet4`, `signet`, or `regtest`. The parser also accepts `bitcoin`, `test`, and `testnet`. The network must be the network that the caller expects. |
-| `descriptor` | string | yes | The value is a watch-only `tr(...)` or `wpkh(...)` descriptor for the card's network, with at most 2,048 bytes. The encoder always adds the BIP-380 checksum. The parser verifies a checksum when the descriptor has one. |
+| `descriptor` | string | yes | The value is a watch-only `tr(...)` or `wpkh(...)` descriptor for the card's network, with at most 2,048 bytes. The encoder always adds the BIP-380 checksum. The parser verifies a checksum when the descriptor has one. The section "Card descriptors" gives the grammar. |
 | `birthday_height` | number | yes | The value is a block height that fits in 64 bits. |
 | `threshold` | object or `null` | no | The object holds the numbers `t` and `n`, with `1 <= t <= n <= 64`. A card with a threshold lists exactly `n` signers. The encoder leaves out the member when the card has no threshold. |
 | `signers` | array | yes | The array holds 0 to 64 signer objects. A card without a threshold also needs the member. |
@@ -271,6 +275,48 @@ The example below is a 2-of-3 card with two labels, with white space added. The 
   ]
 }
 ```
+
+### Card descriptors
+
+The `descriptor` member takes the grammar of `WalletDescriptor::parse`, a subset of BIP-380,
+BIP-386, and BIP-389.
+
+- The script is `tr(KEY)` or `wpkh(KEY)`. Other scripts, such as `sh`, `wsh`, `pkh`, and multisig,
+  fail.
+- A key origin `[fingerprint/step/...]` before the key is optional. Its fingerprint has 8
+  hexadecimal digits, and its path has at most 16 steps. Its steps may be hardened with `'` or `h`.
+- A static key is 66 hexadecimal digits for a compressed key. `tr` also takes 64 hexadecimal digits
+  for an x-only key.
+- An extended key is an `xpub` on mainnet and a `tpub` on the other networks. A key for another
+  network fails with `WrongNetwork`. At depth zero, its parent fingerprint and its child number must
+  be zero.
+- The derivation suffix of an extended key ends in `/*`. Before the `*`, the suffix has at most 17
+  steps, and every step is unhardened. The key depth plus the suffix steps, the `*` included, is at
+  most 255.
+- The last step before the `*` may be a BIP-389 selector `<a;b>` with two different indices. The
+  selector can't stand in any other place, and it can't have three or more indices.
+
+The parser accepts each descriptor in this list.
+
+- `tr([73c5da0a/86'/0'/0']XPUB/<0;1>/*)` is the form that the encoder writes, without its checksum.
+- `wpkh([73c5da0a/84h/0h/0h]XPUB/0/*)` has one branch and `h` for the hardened steps.
+- `tr(XPUB/7/<2;3>/*)` has a step before the selector.
+- `tr(XPUB/*)` derives directly from the extended key.
+- `tr(79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798)` holds a static x-only key.
+- `wpkh(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798)` holds a static key.
+
+The parser refuses each descriptor in this list.
+
+- `tr(XPUB/<0;1>/2/*)` has a step after the selector.
+- `tr(XPUB/<0;1;2>/*)` has three indices in the selector.
+- `tr(XPUB/<0;0>/*)` has the same index twice.
+- `tr(XPUB/0h/*)` has a hardened step in the suffix.
+- `tr(XPUB/0)` has no `*` at the end.
+- `sh(wpkh(XPUB/0/*))` uses an unsupported script.
+- `wpkh(79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798)` has an x-only key.
+
+In these lists, `XPUB` stands for the extended key of the example card. The test
+`wallet_card_format.rs` reads both lists and checks each descriptor.
 
 ## Security
 

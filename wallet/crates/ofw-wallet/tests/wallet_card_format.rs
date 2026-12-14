@@ -3,11 +3,14 @@
 #![forbid(unsafe_code)]
 
 use ofw_json::{Limits, Value};
-use ofw_wallet::{Bip329Type, WalletCard, WalletNetwork};
+use ofw_wallet::{Bip329Type, WalletCard, WalletDescriptor, WalletError, WalletNetwork};
 
 const DOC: &str = include_str!("../../../../doc/modules/ofw-wallet.md");
 const SECTION: &str = "## Wallet card format, version 1";
 const FENCE: &str = "```";
+const MAIN_XPUB: &str = "xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ";
+const MAX_CARD_BYTES: usize = 2 * 1024 * 1024;
+const CHECKSUM: &str = "#kjk9q86c";
 const LIMITS: Limits = Limits {
     max_bytes: 2 * 1024 * 1024,
     max_values: 262_144,
@@ -41,4 +44,78 @@ fn the_documented_card_example_parses_and_matches_the_encoder() {
         Some("Genesis")
     );
     assert_eq!(json(&card.to_json().unwrap()), json(doc_example()));
+}
+
+#[test]
+fn additional_numbers_in_labels_may_be_any_json_number() {
+    let example = doc_example().replace(
+        r#""label": "Genesis","#,
+        r#""label": "Genesis", "value": -5000, "rate": { "USD": 105620.50 },"#,
+    );
+    assert_ne!(example, doc_example());
+    let card = WalletCard::parse_json(&example, WalletNetwork::Main).unwrap();
+    assert_eq!(json(&card.to_json().unwrap()), json(doc_example()));
+}
+
+/// Returns the first code span of each item of the doc list after `lead`, with `XPUB` replaced.
+fn doc_descriptors(lead: &str) -> Vec<String> {
+    let start = DOC.find(lead).expect("descriptor list") + lead.len();
+    DOC[start..]
+        .lines()
+        .skip_while(|line| !line.starts_with("- `"))
+        .take_while(|line| line.starts_with("- `"))
+        .filter_map(|line| line.split('`').nth(1))
+        .map(|text| text.replace("XPUB", MAIN_XPUB))
+        .collect()
+}
+
+#[test]
+fn the_documented_descriptor_examples_hold() {
+    let accepted = doc_descriptors("The parser accepts each descriptor in this list.");
+    let refused = doc_descriptors("The parser refuses each descriptor in this list.");
+    assert!(accepted.len() >= 4 && refused.len() >= 4);
+    for text in accepted {
+        assert!(
+            WalletDescriptor::parse(&text, WalletNetwork::Main).is_ok(),
+            "{text}"
+        );
+    }
+    for text in refused {
+        let parsed = WalletDescriptor::parse(&text, WalletNetwork::Main);
+        assert_eq!(parsed.err(), Some(WalletError::InvalidDescriptor), "{text}");
+    }
+}
+
+/// Returns a compact card without the descriptor checksum, with `extra` more bytes of label.
+fn card_without_checksum(extra: usize) -> String {
+    let compact = WalletCard::parse_json(doc_example(), WalletNetwork::Main)
+        .unwrap()
+        .to_json()
+        .unwrap();
+    let labels: Vec<String> = (1..=32)
+        .map(|i| {
+            let len = if i == 32 { 1_000 + extra } else { 65_536 };
+            let fill = if i == 32 { "b" } else { "a" };
+            format!(
+                r#"{{"type":"tx","ref":"{i:064x}","label":"{}"}}"#,
+                fill.repeat(len)
+            )
+        })
+        .collect();
+    let start = compact.find(r#""labels":["#).unwrap();
+    let card = format!(r#"{}"labels":[{}]}}"#, &compact[..start], labels.join(","));
+    card.replace(CHECKSUM, "")
+}
+
+#[test]
+fn the_canonical_encoding_must_fit_the_cap_too() {
+    let base = card_without_checksum(0).len();
+    let fill = MAX_CARD_BYTES - base;
+    let at_cap = card_without_checksum(fill);
+    assert_eq!(at_cap.len(), MAX_CARD_BYTES);
+    let parsed = WalletCard::parse_json(&at_cap, WalletNetwork::Main);
+    assert_eq!(parsed.err(), Some(WalletError::InvalidWalletCard));
+    let fits = card_without_checksum(fill - CHECKSUM.len());
+    let card = WalletCard::parse_json(&fits, WalletNetwork::Main).unwrap();
+    assert_eq!(card.to_json().unwrap().len(), MAX_CARD_BYTES);
 }
