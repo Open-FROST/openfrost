@@ -64,40 +64,63 @@ fn set_override(server: &MockBitcoind, json: String) {
 }
 
 #[test]
-fn list_since_block_passes_include_change_and_parses_entries_and_removed() {
+fn list_since_block_passes_all_flag_pairs_and_parses_change_pair() {
     let (server, _cookie, mut client) = start_client("since-ok-token", RpcLimits::DEFAULT);
-    let full = client
-        .list_since_block("openfrost-watch", None, 1, true, true)
-        .expect("full with change");
-    assert_eq!(full.transactions.len(), 3);
-    assert_eq!(full.transactions[0].category, TxCategory::Receive);
-    assert_eq!(full.transactions[1].category, TxCategory::Send);
-    assert_eq!(full.transactions[1].abandoned, Some(true));
-    assert_eq!(full.transactions[2].category, TxCategory::Receive);
-    assert_eq!(full.removed.len(), 1);
-    assert_eq!(full.removed[0].category, TxCategory::Orphan);
-    assert_eq!(full.last_block.to_hex(), UNPRUNED_BLOCK_HASH);
-
-    let cursor = BlockHash::from_hex(PRUNED_BLOCK_HASH).expect("cursor");
-    let no_change = client
-        .list_since_block("openfrost-watch", Some(cursor), 6, false, false)
-        .expect("no change or removed");
-    assert_eq!(no_change.transactions.len(), 2);
-    assert!(no_change.removed.is_empty());
+    let cur = BlockHash::from_hex(PRUNED_BLOCK_HASH).expect("cursor");
+    let both = client
+        .list_since_block("openfrost-watch", Some(cur), 1, true, true)
+        .unwrap();
+    assert_change_pair(&both);
+    let rem_only = client
+        .list_since_block("openfrost-watch", Some(cur), 3, true, false)
+        .unwrap();
+    assert_eq!(
+        (rem_only.transactions.len(), rem_only.removed.len()),
+        (2, 1)
+    );
+    let chg_only = client
+        .list_since_block("openfrost-watch", None, 4, false, true)
+        .unwrap();
+    assert_eq!(
+        (chg_only.transactions.len(), chg_only.removed.len()),
+        (4, 0)
+    );
+    let neither = client
+        .list_since_block("openfrost-watch", None, 6, false, false)
+        .unwrap();
+    assert_eq!((neither.transactions.len(), neither.removed.len()), (2, 0));
     assert_since_block_wire_params(&server);
+}
+
+fn assert_change_pair(both: &ofw_core_rpc::SinceBlock) {
+    assert_eq!(both.transactions.len(), 4);
+    assert_eq!(both.transactions[1].abandoned, Some(true));
+    assert_eq!(both.transactions[2].category, TxCategory::Send);
+    assert_eq!(both.transactions[3].category, TxCategory::Receive);
+    assert_eq!(both.transactions[2].txid, both.transactions[3].txid);
+    assert_eq!(both.transactions[2].vout, both.transactions[3].vout);
+    assert_eq!(both.removed.len(), 1);
+    assert_eq!(both.removed[0].category, TxCategory::Orphan);
+    assert_eq!(both.last_block.to_hex(), UNPRUNED_BLOCK_HASH);
 }
 
 fn assert_since_block_wire_params(server: &MockBitcoind) {
     let rec = server.state.lock().expect("state").recorded.clone();
     assert_eq!(rec[0].path, "/wallet/openfrost-watch");
     assert_eq!(rec[0].method, "listsinceblock");
-    assert_eq!(rec[0].params[0], Value::String(String::new()));
-    assert_eq!(rec[0].params[2], Value::Bool(true));
-    assert_eq!(rec[0].params[3], Value::Bool(true));
-    assert_eq!(rec[0].params[4], Value::Bool(true));
-    assert_eq!(rec[1].params[0], Value::String(PRUNED_BLOCK_HASH.into()));
-    assert_eq!(rec[1].params[3], Value::Bool(false));
-    assert_eq!(rec[1].params[4], Value::Bool(false));
+    let expected = [
+        (PRUNED_BLOCK_HASH, "1", true, true),
+        (PRUNED_BLOCK_HASH, "3", true, false),
+        ("", "4", false, true),
+        ("", "6", false, false),
+    ];
+    for (call, (hash, conf, rem, chg)) in rec.iter().zip(expected) {
+        assert_eq!(call.params[0], Value::String(hash.into()));
+        assert_eq!(call.params[1].to_string(), conf);
+        assert_eq!(call.params[2], Value::Bool(true));
+        assert_eq!(call.params[3], Value::Bool(rem));
+        assert_eq!(call.params[4], Value::Bool(chg));
+    }
 }
 
 #[test]
@@ -138,6 +161,9 @@ fn malformed_since_entry_cases() -> Vec<(bool, String)> {
     let bad = format!(
         r#"{{"txid":"{PRUNED_TXID}","category":"orphan","amount":3.125,"confirmations":1,"blockhash":"{PRUNED_BLOCK_HASH}","blockheight":1,"time":1}}"#
     );
+    let neg_ab = format!(
+        r#"{{"txid":"{PRUNED_TXID}","category":"send","amount":-0.1,"confirmations":-1,"time":1,"abandoned":true}}"#
+    );
     vec![
         (
             false,
@@ -150,6 +176,10 @@ fn malformed_since_entry_cases() -> Vec<(bool, String)> {
         (
             true,
             format!(r#"{{"transactions":[],"removed":[{bad}],"lastblock":"{h}"}}"#),
+        ),
+        (
+            true,
+            format!(r#"{{"transactions":[{neg_ab}],"removed":[],"lastblock":"{h}"}}"#),
         ),
     ]
 }

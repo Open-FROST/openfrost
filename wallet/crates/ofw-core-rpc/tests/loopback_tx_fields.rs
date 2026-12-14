@@ -135,32 +135,25 @@ fn get_wallet_transaction_reads_abandoned_from_details_array() {
     assert_eq!(recv.abandoned, None);
 }
 
+fn bad_entry(txid: &str, cat: &str, confs: i64, extra: &str) -> String {
+    format!(
+        r#"[{{"txid":"{txid}","category":"{cat}","amount":0.1,"confirmations":{confs},"time":1{extra}}}]"#
+    )
+}
+
 fn bad_category_cases() -> Vec<String> {
+    let blk = format!(r#","blockhash":"{PRUNED_BLOCK_HASH}","blockheight":1"#);
+    let ab = r#","abandoned":true"#;
     vec![
-        format!(
-            r#"[{{"txid":"{ORPHAN_TXID}","category":"move","amount":0.1,"confirmations":0,"time":1}}]"#
-        ),
-        format!(
-            r#"[{{"txid":"{ORPHAN_TXID}","category":"","amount":0.1,"confirmations":0,"time":1}}]"#
-        ),
-        format!(
-            r#"[{{"txid":"{ORPHAN_TXID}","category":"orphan","amount":3.125,"confirmations":1,"blockhash":"{PRUNED_BLOCK_HASH}","blockheight":1,"time":1}}]"#
-        ),
-        format!(
-            r#"[{{"txid":"{IMMATURE_TXID}","category":"immature","amount":3.125,"confirmations":0,"time":1}}]"#
-        ),
-        format!(
-            r#"[{{"txid":"{IMMATURE_TXID}","category":"immature","amount":3.125,"confirmations":101,"blockhash":"{PRUNED_BLOCK_HASH}","blockheight":1,"time":1}}]"#
-        ),
-        format!(
-            r#"[{{"txid":"{GENERATE_TXID}","category":"generate","amount":3.125,"confirmations":100,"blockhash":"{PRUNED_BLOCK_HASH}","blockheight":1,"time":1}}]"#
-        ),
-        format!(
-            r#"[{{"txid":"{UNPRUNED_TXID}","category":"send","amount":-0.1,"confirmations":0,"time":1,"abandoned":"yes"}}]"#
-        ),
-        format!(
-            r#"[{{"txid":"{UNPRUNED_TXID}","category":"send","amount":-0.1,"confirmations":1,"blockhash":"{PRUNED_BLOCK_HASH}","blockheight":1,"time":1,"abandoned":true}}]"#
-        ),
+        bad_entry(ORPHAN_TXID, "move", 0, ""),
+        bad_entry(ORPHAN_TXID, "", 0, ""),
+        bad_entry(ORPHAN_TXID, "orphan", 1, &blk),
+        bad_entry(IMMATURE_TXID, "immature", 0, ""),
+        bad_entry(IMMATURE_TXID, "immature", 101, &blk),
+        bad_entry(GENERATE_TXID, "generate", 100, &blk),
+        bad_entry(UNPRUNED_TXID, "send", 0, r#","abandoned":"yes""#),
+        bad_entry(UNPRUNED_TXID, "send", 1, &format!("{blk}{ab}")),
+        bad_entry(UNPRUNED_TXID, "send", -2, ab),
     ]
 }
 
@@ -193,6 +186,9 @@ fn bad_get_tx_cases() -> Vec<String> {
         ),
         format!(
             r#"{{"txid":"{UNPRUNED_TXID}","amount":-0.1,"confirmations":2,"blockhash":"{PRUNED_BLOCK_HASH}","blockheight":10,"details":[{{"abandoned":true}}],"hex":"{SAMPLE_RAW_TX}"}}"#
+        ),
+        format!(
+            r#"{{"txid":"{UNPRUNED_TXID}","amount":-0.1,"confirmations":-1,"details":[{{"abandoned":true}}],"hex":"{SAMPLE_RAW_TX}"}}"#
         ),
     ]
 }
@@ -236,4 +232,34 @@ fn tx_calls_enforce_response_byte_cap_over_loopback() {
         client.get_wallet_transaction("w", txid),
         Err(CoreRpcError::Http(_))
     ));
+}
+
+#[test]
+fn debug_redacts_labels_and_descriptors_on_entries_since_block_and_utxos() {
+    let (server, _cookie, mut client) = start_client("debug-redact-token", RpcLimits::DEFAULT);
+    let label = "Payroll Alice";
+    let desc = "tr([01020304/86h/1h/0h]02abcdsecret)#1234abcd";
+    let tx_json = format!(
+        r#"{{"txid":"{PRUNED_TXID}","category":"receive","amount":0.1,"confirmations":0,"time":1,"label":"{label}","abandoned":false}}"#
+    );
+    set_override(&server, format!("[{tx_json}]"));
+    let entry = client.list_transactions("w", 10, 0).expect("entry");
+    assert_eq!(entry[0].abandoned, Some(false));
+    assert!(!format!("{:?}", &entry[0]).contains(label));
+
+    set_override(
+        &server,
+        format!(r#"{{"transactions":[{tx_json}],"removed":[],"lastblock":"{PRUNED_BLOCK_HASH}"}}"#),
+    );
+    let since = client.list_since_block("w", None, 1, true, true).unwrap();
+    assert!(!format!("{since:?}").contains(label));
+
+    set_override(
+        &server,
+        format!(
+            r#"[{{"txid":"{PRUNED_TXID}","vout":0,"scriptPubKey":"512000","amount":0.1,"confirmations":1,"spendable":true,"solvable":true,"safe":true,"desc":"{desc}"}}]"#
+        ),
+    );
+    let utxos = client.list_unspent("w", 0, 9_999_999).expect("utxo");
+    assert!(!format!("{:?}", &utxos[0]).contains(desc));
 }

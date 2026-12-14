@@ -146,7 +146,7 @@ fn verify_tx_invariants(
     let confirmed = confirmations > 0;
     if block_hash.is_some() != confirmed
         || block_height.is_some() != confirmed
-        || (confirmed && abandoned == Some(true))
+        || (abandoned == Some(true) && confirmations != 0)
     {
         return Err(CoreRpcError::InvalidResponse);
     }

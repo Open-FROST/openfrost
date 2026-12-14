@@ -9,28 +9,35 @@ use super::handlers::{
 const CHANGE_TXID: &str = "4444444444444444444444444444444444444444444444444444444444444444";
 const ORPHAN_TXID: &str = "5555555555555555555555555555555555555555555555555555555555555555";
 
+fn bool_param(params: &[Value], idx: usize, default: bool) -> Option<bool> {
+    match params.get(idx) {
+        Some(Value::Bool(flag)) => Some(*flag),
+        None | Some(Value::Null) => Some(default),
+        _ => None,
+    }
+}
+
 pub fn handle_list_since_block(path: &str, id: u64, params: &[Value]) -> (&'static str, String) {
     if !path.starts_with("/wallet/") {
         return err_json(id, -19, "Wallet path required");
     }
-    let include_removed = match params.get(3) {
-        Some(Value::Bool(flag)) => *flag,
-        None | Some(Value::Null) => true,
-        _ => return err_json(id, -8, "Invalid include_removed"),
+    let detached = matches!(params.first(), Some(Value::String(s)) if !s.is_empty());
+    let Some(include_removed) = bool_param(params, 3, true) else {
+        return err_json(id, -8, "Invalid include_removed");
     };
-    let include_change = match params.get(4) {
-        Some(Value::Bool(flag)) => *flag,
-        None | Some(Value::Null) => false,
-        _ => return err_json(id, -8, "Invalid include_change"),
+    let Some(include_change) = bool_param(params, 4, false) else {
+        return err_json(id, -8, "Invalid include_change");
     };
     let txs = since_block_txs_json(include_change);
     let body = if include_removed {
-        let removed = format!(
-            r#"[{{"txid":"{ORPHAN_TXID}","category":"orphan","amount":3.125,"confirmations":0,"time":1700000100}}]"#
-        );
-        format!(
-            r#"{{"transactions":[{txs}],"removed":{removed},"lastblock":"{UNPRUNED_BLOCK_HASH}"}}"#
-        )
+        let rem = if detached {
+            format!(
+                r#"[{{"txid":"{ORPHAN_TXID}","category":"orphan","amount":3.125,"confirmations":0,"time":1700000100}}]"#
+            )
+        } else {
+            "[]".into()
+        };
+        format!(r#"{{"transactions":[{txs}],"removed":{rem},"lastblock":"{UNPRUNED_BLOCK_HASH}"}}"#)
     } else {
         format!(r#"{{"transactions":[{txs}],"lastblock":"{UNPRUNED_BLOCK_HASH}"}}"#)
     };
@@ -74,11 +81,11 @@ fn percent_decode_wallet(raw: &str) -> Option<String> {
 
 fn since_block_txs_json(include_change: bool) -> String {
     let base = format!(
-        r#"{{"txid":"{PRUNED_TXID}","category":"receive","address":"tb1pexample","amount":0.29,"vout":0,"confirmations":70001,"blockhash":"{PRUNED_BLOCK_HASH}","blockheight":800000,"time":1700000000}},{{"txid":"{UNPRUNED_TXID}","category":"send","amount":-0.005,"fee":-0.00001,"vout":0,"confirmations":0,"time":1700000010,"abandoned":true}}"#
+        r#"{{"txid":"{PRUNED_TXID}","category":"receive","address":"tb1pexample","amount":0.29,"vout":0,"confirmations":70001,"blockhash":"{PRUNED_BLOCK_HASH}","blockheight":800000,"time":1700000000,"abandoned":false}},{{"txid":"{UNPRUNED_TXID}","category":"send","amount":-0.005,"fee":-0.00001,"vout":0,"confirmations":0,"time":1700000010,"abandoned":true}}"#
     );
     if include_change {
         format!(
-            r#"{base},{{"txid":"{CHANGE_TXID}","category":"receive","address":"tb1pchange","amount":0.004,"vout":1,"confirmations":3,"blockhash":"{UNPRUNED_BLOCK_HASH}","blockheight":869998,"time":1700000020}}"#
+            r#"{base},{{"txid":"{CHANGE_TXID}","category":"send","address":"tb1pchange","amount":-0.004,"fee":-0.00001,"vout":1,"confirmations":3,"blockhash":"{UNPRUNED_BLOCK_HASH}","blockheight":869998,"time":1700000020,"abandoned":false}},{{"txid":"{CHANGE_TXID}","category":"receive","address":"tb1pchange","amount":0.004,"vout":1,"confirmations":3,"blockhash":"{UNPRUNED_BLOCK_HASH}","blockheight":869998,"time":1700000020,"abandoned":false}}"#
         )
     } else {
         base

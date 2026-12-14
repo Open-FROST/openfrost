@@ -48,7 +48,8 @@ impl<C: Connector> CoreRpcClient<C> {
     /// `list_since_block` returns watch-only wallet transactions since `block_hash`, or all wallet
     /// transactions when `block_hash` is `None`.
     ///
-    /// Pass `include_change: true` to include internal change outputs as `receive` entries.
+    /// Pass `include_change: true` to include internal change outputs, which Bitcoin Core emits as
+    /// paired `send` and `receive` entries for self-send consolidations.
     ///
     /// # Errors
     ///
