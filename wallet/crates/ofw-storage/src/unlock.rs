@@ -17,7 +17,7 @@ use crate::floor::KeychainFloor;
 use crate::keychain::{pwslot_prefix, staging_account, KeychainBackend, KeychainDomain};
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
-use crate::StorageError;
+use crate::{KeychainError, StorageError};
 
 /// Unauthenticated summary returned by [`crate::probe_wallet`] before unlock.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -194,27 +194,36 @@ pub(crate) fn password_slot_ids(keyring: &Keyring) -> Vec<SlotId> {
 }
 
 /// Deletes orphaned `pwslot.<store_id>.*` items for removed slots and any leftover staging item.
+///
+/// It tries every deletion and returns the first keychain failure, so that the caller can keep
+/// the unlocked wallet and warn the user, as design 24's cleanup rule requires.
 pub(crate) fn sweep_orphan_unlock_items(
     store_id: StoreId,
     live_slots: &[SlotId],
     staging_acct: &str,
     keychain: &mut dyn KeychainBackend,
-) {
+) -> Option<KeychainError> {
     if !keychain.supports_floor() {
-        return;
+        return None;
     }
-    let _ = keychain.delete(KeychainDomain::UnlockSecret, staging_acct);
-    let Ok(accounts) = keychain.list_accounts(KeychainDomain::UnlockSecret) else {
-        return;
+    let mut first = keychain
+        .delete(KeychainDomain::UnlockSecret, staging_acct)
+        .err();
+    let accounts = match keychain.list_accounts(KeychainDomain::UnlockSecret) {
+        Ok(accounts) => accounts,
+        Err(err) => return first.or(Some(err)),
     };
     let prefix = pwslot_prefix(store_id);
     for acct in accounts {
-        if let Some(slot_hex) = acct.strip_prefix(&prefix) {
-            if !live_slots.iter().any(|id| id.to_hex() == slot_hex) {
-                let _ = keychain.delete(KeychainDomain::UnlockSecret, &acct);
-            }
+        let Some(slot_hex) = acct.strip_prefix(&prefix) else {
+            continue;
+        };
+        if !live_slots.iter().any(|id| id.to_hex() == slot_hex) {
+            let deleted = keychain.delete(KeychainDomain::UnlockSecret, &acct);
+            first = first.or(deleted.err());
         }
     }
+    first
 }
 
 /// Runs `f` with a desktop `ofw_keyslot::Env` wired to `root`, `states` and optional floor.

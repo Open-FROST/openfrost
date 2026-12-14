@@ -17,7 +17,7 @@ use crate::unlock::{
     map_change_err, staging_account_for_dir, sweep_orphan_unlock_items, with_desktop_env, Reauth,
 };
 use crate::unlock_ops::reauth_store;
-use crate::{BackupWarning, StorageError};
+use crate::{BackupWarning, KeychainError, StorageError};
 
 /// Live unlocked desktop wallet handle holding the directory lock, keyslot session and sealed state.
 pub struct OpenedWallet {
@@ -29,6 +29,7 @@ pub struct OpenedWallet {
     pub(crate) state_gen: u64,
     pub(crate) slot_ids: Vec<SlotId>,
     pub(crate) cleanup_issue: Option<CleanupError>,
+    pub(crate) keychain_issue: Option<KeychainError>,
 }
 
 impl fmt::Debug for OpenedWallet {
@@ -59,6 +60,7 @@ impl OpenedWallet {
             state_gen,
             slot_ids,
             cleanup_issue,
+            keychain_issue: None,
         }
     }
 
@@ -108,6 +110,12 @@ impl OpenedWallet {
     /// Returns any non-fatal housekeeping cleanup error left over from opening.
     pub fn cleanup_issue(&self) -> Option<CleanupError> {
         self.cleanup_issue
+    }
+
+    /// Returns the first keychain failure of the unlock-item sweep after the last open or slot
+    /// replacement. The wallet works, the app warns the user, and the next sweep tries again.
+    pub fn keychain_cleanup_issue(&self) -> Option<KeychainError> {
+        self.keychain_issue
     }
 
     /// Returns any non-fatal backup exclusion warning observed while opening the directory.
@@ -178,7 +186,8 @@ impl OpenedWallet {
         self.sync_after_change();
         if committed && !self.is_locked() {
             if let Ok(staging) = staging_account_for_dir(self.root.path()) {
-                sweep_orphan_unlock_items(self.store_id, &self.slot_ids, &staging, kc);
+                let issue = sweep_orphan_unlock_items(self.store_id, &self.slot_ids, &staging, kc);
+                self.keychain_issue = issue;
             }
         }
     }

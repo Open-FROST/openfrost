@@ -193,6 +193,8 @@ fn finish_open(
         StateError::Io => StorageError::Io("adopt_state", std::io::ErrorKind::Other),
         StateError::Unavailable => StorageError::Format(FormatError::Capacity),
     })?;
-    sweep_orphan_unlock_items(store.store_id(), &store.slot_ids(), staging, keychain);
-    Ok(OpenedWallet::from_parts(root, states, store))
+    let issue = sweep_orphan_unlock_items(store.store_id(), &store.slot_ids(), staging, keychain);
+    let mut wallet = OpenedWallet::from_parts(root, states, store);
+    wallet.keychain_issue = issue;
+    Ok(wallet)
 }
