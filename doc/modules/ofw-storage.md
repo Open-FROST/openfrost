@@ -39,8 +39,8 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   side effects.
 - **Empty directory creation and mode tightening.** `create_wallet` requires a new owned directory,
   or an existing one that holds only an interrupted create's leftovers. Those leftovers are a
-  non-directory `keyring.tmp` and `state-<16 hex>` directories, which `ofw_keyslot::start` sweeps
-  under the lock. A `keyring` refuses with `AlreadyExists`, an `erase` record with `ErasePending`
+  non-directory `keyring.tmp` and `state-<16 hex>` directories that hold only non-directory
+  `state` and `state.tmp` entries. `ofw_keyslot::start` sweeps the leftovers under the lock. A `keyring` refuses with `AlreadyExists`, an `erase` record with `ErasePending`
   and any other entry with `DirectoryNotEmpty`. `HardenedRoot::create_empty` records the
   directory's mode and Time Machine exclusion in a `DirOrigin`, then tightens the mode to `0700`
   via `fchmod`. After a definite create failure, `DirOrigin::restore` removes a directory that

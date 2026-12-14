@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 
 use crate::erase_record::read_erase_record;
 use crate::fs_unix::{current_uid, fchmod_mode};
-use crate::layout::{is_hex_state_dir, KEYRING_FILE, KEYRING_TEMP_FILE};
+use crate::layout::{
+    is_hex_state_dir, KEYRING_FILE, KEYRING_TEMP_FILE, STATE_FILE, STATE_TEMP_FILE,
+};
 use crate::StorageError;
 
 /// This check rejects an empty path, a NUL byte, a trailing `/` and a final `.` or `..` component.
@@ -173,22 +175,38 @@ pub(crate) fn ensure_dir_empty(canon: &Path) -> Result<(), StorageError> {
         return Err(StorageError::AlreadyExists);
     }
     let io = |e: io::Error| StorageError::Io("create_dir", e.kind());
-    for entry in fs::read_dir(canon).map_err(io)? {
-        let entry = entry.map_err(io)?;
-        if !is_creation_leftover(&entry.file_name(), &entry.file_type().map_err(io)?) {
-            return Err(StorageError::Io("create_dir", ErrorKind::DirectoryNotEmpty));
-        }
+    if !holds_only(canon, is_creation_leftover).map_err(io)? {
+        return Err(StorageError::Io("create_dir", ErrorKind::DirectoryNotEmpty));
     }
     Ok(())
 }
 
-/// Reports whether an entry is one that a create interrupted before its first commit leaves.
-fn is_creation_leftover(name: &std::ffi::OsStr, kind: &fs::FileType) -> bool {
-    match name.to_str() {
-        Some(KEYRING_TEMP_FILE) => !kind.is_dir(),
-        Some(name) => is_hex_state_dir(name) && kind.is_dir(),
-        None => false,
+/// Reports whether every entry of `dir` passes `allowed`.
+fn holds_only(dir: &Path, allowed: fn(&fs::DirEntry) -> io::Result<bool>) -> io::Result<bool> {
+    for entry in fs::read_dir(dir)? {
+        if !allowed(&entry?)? {
+            return Ok(false);
+        }
     }
+    Ok(true)
+}
+
+/// Reports whether an entry is one that a create interrupted before its first commit leaves. A
+/// leftover state directory holds only the files that `ofw_keyslot::start`'s sweep wipes.
+fn is_creation_leftover(entry: &fs::DirEntry) -> io::Result<bool> {
+    let is_dir = entry.file_type()?.is_dir();
+    Ok(match entry.file_name().to_str() {
+        Some(KEYRING_TEMP_FILE) => !is_dir,
+        Some(name) if is_hex_state_dir(name) && is_dir => holds_only(&entry.path(), is_state_file)?,
+        _ => false,
+    })
+}
+
+/// Reports whether an entry of a state directory is a non-directory `state` or `state.tmp`.
+fn is_state_file(entry: &fs::DirEntry) -> io::Result<bool> {
+    let name = entry.file_name();
+    let known = name == STATE_FILE || name == STATE_TEMP_FILE;
+    Ok(known && !entry.file_type()?.is_dir())
 }
 
 pub(crate) fn tighten_dir_mode(dir: &File) -> Result<(), StorageError> {

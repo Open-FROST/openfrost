@@ -52,16 +52,19 @@ fn create_sweeps_the_leftovers_of_an_interrupted_create() {
 fn create_refuses_entries_that_no_interrupted_create_makes() {
     let dir = TestDir::new("create-foreign");
     let mut kc = MemoryKeychain::new();
-    for (index, name) in ["notes.txt", "state-backup", "keyring.tmp"]
-        .iter()
-        .enumerate()
-    {
+    let foreign = [
+        "notes.txt",
+        "state-backup",
+        "keyring.tmp",
+        "state-00000000000000AB/.DS_Store",
+    ];
+    for (index, name) in foreign.iter().enumerate() {
         let wdir = dir.0.join(format!("wallet-{index}"));
         plant_creation_leftovers(&wdir);
         fs::remove_file(wdir.join("keyring.tmp")).unwrap();
         match *name {
-            "notes.txt" => private_file(&wdir.join(name), b"user data"),
-            _ => drop(private_dir(&wdir.join(name))),
+            "state-backup" | "keyring.tmp" => drop(private_dir(&wdir.join(name))),
+            _ => private_file(&wdir.join(name), b"user data"),
         }
         let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
         assert_eq!(
