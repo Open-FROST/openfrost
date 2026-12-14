@@ -1,5 +1,6 @@
 //! This module splits a transaction's inputs, outputs and warnings into the pages that paint, the
-//! pointer pagers and `Linear details` all share, so each entry shows on exactly one page.
+//! pointer pagers and `Linear details` all share. A list that fits shows on every page, and each
+//! entry of a list that pages shows on exactly one page.
 
 use std::ops::Range;
 

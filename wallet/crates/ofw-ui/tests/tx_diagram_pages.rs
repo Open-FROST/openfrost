@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
-//! One page model drives the diagram's paint, its pointer pagers and its `Linear details`. Every
-//! input, output and warning shows on exactly one page, and each pager names the page it paints.
+//! One page model drives the diagram's paint, its pointer pagers and its `Linear details`. Each
+//! entry of a list that pages shows on exactly one page, and each pager names the page it paints.
 
 use std::any::Any;
 use std::collections::BTreeMap;
