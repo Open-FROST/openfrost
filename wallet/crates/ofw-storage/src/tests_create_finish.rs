@@ -14,6 +14,8 @@ use crate::wallet_create::create_wallet;
 use crate::wallet_dir::{open_with_keychain, probe_wallet};
 use crate::StorageError;
 
+type Failed = (TestDir, MemoryKeychain, StorageError, Vec<&'static str>);
+
 /// Returns the position of create's last call, the sync after the record's unlink.
 fn last_sync() -> usize {
     let dir = TestDir::new("finish-trace");
@@ -26,27 +28,30 @@ fn last_sync() -> usize {
     calls.len() - 1
 }
 
-/// Runs a keychain create whose call at `at` fails as `mode` says.
-fn create_failing_at(
-    label: &str,
-    at: usize,
-    mode: Mode,
-) -> (TestDir, MemoryKeychain, StorageError) {
+/// Runs a keychain create whose call at `at` fails as `mode` says, and returns the create's folder,
+/// keychain, error and numbered calls.
+fn create_failing_at(label: &str, at: usize, mode: Mode) -> Failed {
     let (dir, mut kc) = (TestDir::new(label), MemoryKeychain::new());
     plan::arm(Some((at, mode)));
     let created = create_wallet(&dir.wallet(), CreateAuth::Keychain, &mut kc, T0);
-    plan::disarm();
+    let calls = plan::disarm();
     let err = created.expect_err("create handed out the wallet");
-    (dir, kc, err)
+    (dir, kc, err, calls)
 }
 
-/// A failed sync after the unlink changes nothing more. The folder keeps the whole wallet, which
-/// the probe finds and the keychain item opens.
+/// A failed sync after the unlink changes nothing more, so the sync is create's last call. The
+/// folder keeps the whole wallet, which the probe finds and the keychain item opens.
 #[test]
 fn a_failed_sync_after_the_records_removal_leaves_the_whole_wallet() {
     for mode in [Mode::FailOnce, Mode::Crash] {
-        let (dir, mut kc, err) = create_failing_at("finish-sync", last_sync(), mode);
+        let at = last_sync();
+        let (dir, mut kc, err, calls) = create_failing_at("finish-sync", at, mode);
         assert_eq!(err, StorageError::CreateNotDurable, "{mode:?}");
+        let later = calls.get(at + 1..).unwrap_or_default();
+        assert!(
+            later.is_empty(),
+            "{mode:?}: calls after the sync: {later:?}"
+        );
         let probed = probe_wallet(&dir.wallet(), &kc);
         assert!(
             matches!(probed, Ok(WalletProbe::Locked { slot_count: 1, .. })),
@@ -60,7 +65,7 @@ fn a_failed_sync_after_the_records_removal_leaves_the_whole_wallet() {
 /// A failed unlink keeps the record, and the new wallet rolls back under the record.
 #[test]
 fn a_failed_unlink_of_the_record_rolls_the_create_back() {
-    let (dir, kc, err) = create_failing_at("finish-unlink", last_sync() - 1, Mode::FailOnce);
+    let (dir, kc, err, _) = create_failing_at("finish-unlink", last_sync() - 1, Mode::FailOnce);
     assert!(
         matches!(err, StorageError::Io("erase_record", _)),
         "{err:?}"
@@ -73,7 +78,7 @@ fn a_failed_unlink_of_the_record_rolls_the_create_back() {
 /// A crash at the unlink keeps the record, so create reports `ErasePending`.
 #[test]
 fn a_crash_at_the_unlink_of_the_record_keeps_the_record() {
-    let (dir, kc, err) = create_failing_at("finish-crash", last_sync() - 1, Mode::Crash);
+    let (dir, kc, err, _) = create_failing_at("finish-crash", last_sync() - 1, Mode::Crash);
     assert_eq!(err, StorageError::ErasePending);
     assert_eq!(
         probe_wallet(&dir.wallet(), &kc),
