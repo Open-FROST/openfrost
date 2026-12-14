@@ -238,10 +238,12 @@ that this crate cannot safely wipe.
 
 ## Tests and fuzz targets
 
-- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 73 deterministic
-  tests on macOS (66 on non-macOS Unix) with zero live OS keychain writes. `FaultyKeychain` wraps
+- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 92 deterministic
+  tests on macOS (85 on non-macOS Unix) with zero live OS keychain writes. `FaultyKeychain` wraps
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase
-  and sweep failure path. Keychain tests cover OS
+  and sweep failure path. The crash harness in `tests_crash.rs` fails or crashes every numbered
+  call of create, rollback and erase, as [ofw-storage-protocol.md](ofw-storage-protocol.md)
+  describes. Keychain tests cover OS
   entropy, `MemoryKeychain`, `NoKeychain`, `KeychainFloor`, CoreFoundation type guards and
   `Security.framework` dictionary attributes. Filesystem tests cover path validation, `0700`/`0600`
   modes, `flock`, symlinks, hard links, FIFOs, sync faults, allowlisted erasure and Time Machine
