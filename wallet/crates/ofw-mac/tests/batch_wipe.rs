@@ -32,6 +32,15 @@ fn scanner_detects_an_unwiped_secret() {
 }
 
 #[test]
+fn scanner_detects_an_unwiped_copy_of_a_secret() {
+    assert!(frees_unwiped_secret(|| {
+        let mut secret = secret_string();
+        drop(secret.clone());
+        ofw_ui::wipe_string(&mut secret);
+    }));
+}
+
+#[test]
 fn scanner_detects_a_secret_freed_unwiped_on_another_thread() {
     assert!(frees_unwiped_secret(|| {
         let secret = secret_string();
@@ -270,10 +279,13 @@ fn text_input_hosts_wipe_text_they_route_or_drop() {
     assert!(!frees_unwiped_secret(|| {
         let _ = host.deliver_to(id, secret_text());
     }));
-    let (mut app, id) = focused_probe_app();
+    // Each case gets a fresh field: a field that already holds a secret frees plain copies of it
+    // when it takes more text, which the scan would count against the host.
+    let (mut app, _) = focused_probe_app();
     assert!(!frees_unwiped_secret(|| {
         let _ = TextInputHost::dispatch(&mut app, secret_text());
     }));
+    let (mut app, id) = focused_probe_app();
     assert!(!frees_unwiped_secret(|| {
         let _ = TextInputHost::deliver_to(&mut app, id, secret_text());
     }));
