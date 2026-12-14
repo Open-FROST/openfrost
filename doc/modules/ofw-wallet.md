@@ -229,7 +229,7 @@ Each signer object holds these members.
 
 A card that breaks a rule fails with `InvalidWalletCard`. A card for another network fails with
 `WrongNetwork`, and an unknown network name fails with `InvalidNetwork`. A card with a secret
-anywhere fails with `PrivateKeyRefused`. Errors in the
+anywhere fails with `PrivateKeyRefused`, also a card that doesn't decode as JSON. Errors in the
 descriptor and in the labels keep their own kinds, such as `InvalidChecksum` or
 `InvalidLabelRecord`.
 
@@ -282,17 +282,17 @@ The example below is a 2-of-3 card with two labels, with white space added. The 
   address and every query name and value, also `amount`, `req-*`, and unknown parameters. For a
   BIP-329 line and a card the scan covers every object key and every string. Skipped record types
   such as `spscan` and unknown members get the same scan. An import scans every line, also after the
-  first other error. A line that doesn't decode gets one scan of its raw text. `set_label`,
-  `Bip21Uri::new`, and `WalletCard::to_json` also scan their text before any other check. The BIP-21
-  scan decodes percent escapes leniently, so `%00`, a bad escape, or bytes that aren't UTF-8 can't
-  hide a key. The strict decoder still refuses such input after the scan. The descriptor scan covers
-  the whole input and skips only a well-formed trailing checksum, so text after any other `#` gets
-  the same scan. `from_pair` scans both inputs before it parses either input. The scan decodes a
-  Base58 window only when the window starts with a prefix that every key of its kind shares. One
-  scan decodes at most 256 candidates. A scan that needs more refuses its input with the same
-  `PrivateKeyRefused`, so decoy text can't hide a later secret. A label with more than 256
-  WIF-prefixed windows is therefore refused, also inside a label import or a card. Errors never echo
-  input.
+  first other error. A BIP-329 line or a card that doesn't decode gets one scan of its raw text,
+  after the size cap. `set_label`, `Bip21Uri::new`, and `WalletCard::to_json` also scan their text
+  before any other check. The BIP-21 scan decodes percent escapes leniently, so `%00`, a bad escape,
+  or bytes that aren't UTF-8 can't hide a key. The strict decoder still refuses such input after the
+  scan. The descriptor scan covers the whole input and skips only a well-formed trailing checksum,
+  so text after any other `#` gets the same scan. `from_pair` scans both inputs before it parses
+  either input. The scan decodes a Base58 window only when the window starts with a prefix that
+  every key of its kind shares. One scan decodes at most 256 candidates. A scan that needs more
+  refuses its input with the same `PrivateKeyRefused`, so decoy text can't hide a later secret. A
+  label with more than 256 WIF-prefixed windows is therefore refused, also inside a label import or
+  a card. Errors never echo input.
 - **Scan budget per field (ruling).** Each scanned string keeps its own budget of 256 decodes, also
   inside an import or a card. A refusal therefore depends only on the string, and every accepted
   field re-imports in any document. A budget per document would make a refusal depend on the other

@@ -163,3 +163,22 @@ fn every_card_string_is_scanned_first() {
     bad.version = 9;
     assert_eq!(bad.to_json().err(), REFUSED);
 }
+
+#[test]
+fn a_card_that_does_not_decode_gets_a_raw_scan() {
+    for text in [
+        MAIN_WIF.to_owned(),
+        format!("tr({MAIN_XPRV}/0/*)"),
+        format!(r#"{{"name":"{MAIN_WIF}","version":1,"version":1}}"#),
+        format!(
+            r#"{{"type":"tx","ref":"{TXID}","label":"{BIP38_KEY}"}}{}{{"type":"tx"}}"#,
+            "\n"
+        ),
+        format!("{{\"name\":\"{MAIN_WIF}\n\"}}"),
+    ] {
+        assert_eq!(card_error(&text), REFUSED, "{text}");
+    }
+    assert_eq!(card_error("not json"), Some(WalletError::InvalidWalletCard));
+    let oversized = format!("{MAIN_WIF} {}", "a".repeat(2 * 1024 * 1024));
+    assert_eq!(card_error(&oversized), Some(WalletError::InvalidWalletCard));
+}

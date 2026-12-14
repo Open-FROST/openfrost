@@ -22,9 +22,7 @@ pub(super) fn parse_card_json(
     json_text: &str,
     expected_net: WalletNetwork,
 ) -> Result<WalletCard, WalletError> {
-    let value = ofw_json::parse(json_text.as_bytes(), CARD_JSON_LIMITS)
-        .map_err(|_| WalletError::InvalidWalletCard)?;
-    refuse_card_secrets(&value)?;
+    let value = decode_screened_card(json_text)?;
     let (version, network) = parse_card_header(&value, expected_net)?;
     let name = validate_name(req_str(&value, "name")?)?;
     let descriptor = WalletDescriptor::parse(req_str(&value, "descriptor")?, expected_net)?;
@@ -44,6 +42,20 @@ pub(super) fn parse_card_json(
     };
     card.validate()?;
     Ok(card)
+}
+
+/// Decodes a card and scans the card for secrets before any other check.
+///
+/// The size cap comes first, because the cap bounds the scan. A card that doesn't decode gets one
+/// scan of its raw text, like a BIP-329 line.
+fn decode_screened_card(json_text: &str) -> Result<Value, WalletError> {
+    if json_text.len() > MAX_CARD_BYTES {
+        return Err(WalletError::InvalidWalletCard);
+    }
+    match ofw_json::parse(json_text.as_bytes(), CARD_JSON_LIMITS) {
+        Ok(value) => refuse_card_secrets(&value).map(|()| value),
+        Err(_) => crate::screen::refuse_secret(json_text).and(Err(WalletError::InvalidWalletCard)),
+    }
 }
 
 /// Scans every key and string of the card before any other check.
