@@ -1,0 +1,115 @@
+//! These tests check public wallet card parsing, validation, encoding, and redaction.
+
+#![forbid(unsafe_code)]
+
+use ofw_wallet::{
+    attach_descriptor_checksum, Bip329Type, CardSigner, LabelStore, WalletCard, WalletDescriptor,
+    WalletError, WalletNetwork, WALLET_CARD_VERSION,
+};
+
+const MAIN_XPUB: &str = "xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ";
+const MAIN_ADDR: &str = "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr";
+const MAIN_XPRV: &str = "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi";
+const NET: WalletNetwork = WalletNetwork::Main;
+
+fn main_descriptor() -> WalletDescriptor {
+    let body = format!("tr([73c5da0a/86'/0'/0']{MAIN_XPUB}/<0;1>/*)");
+    WalletDescriptor::parse(&attach_descriptor_checksum(&body).unwrap(), NET).unwrap()
+}
+
+fn signer(slot: u16, name: &str, kind: &str, fp: Option<[u8; 4]>) -> CardSigner {
+    CardSigner {
+        slot,
+        name: name.into(),
+        kind: kind.into(),
+        fingerprint: fp,
+    }
+}
+
+fn sample_card() -> WalletCard {
+    let mut labels = LabelStore::new();
+    labels
+        .set_label(Bip329Type::Addr, MAIN_ADDR, "SecretVaultLabel", NET)
+        .unwrap();
+    let fp = Some([0x73, 0xc5, 0xda, 0x0a]);
+    WalletCard {
+        version: WALLET_CARD_VERSION,
+        name: "FamilyTreasurySecret".into(),
+        network: NET,
+        threshold: Some((2, 3)),
+        descriptor: main_descriptor(),
+        birthday_height: 840_000,
+        signers: vec![
+            signer(1, "AlicePhoneSecret", "phone", fp),
+            signer(2, "BobFrostsnap", "frostsnap", None),
+            signer(3, "CarolNostr", "nostr", None),
+        ],
+        labels: Some(labels),
+    }
+}
+
+#[test]
+fn wallet_card_round_trip_and_schema_validation() {
+    let card = sample_card();
+    let json = card.to_json();
+    assert_eq!(WalletCard::parse_json(&json, NET).unwrap(), card);
+    assert_eq!(
+        WalletCard::parse_json(&json, WalletNetwork::Signet),
+        Err(WalletError::WrongNetwork)
+    );
+    let bad_t = json.replace("\"t\":2,\"n\":3", "\"t\":4,\"n\":3");
+    let dup = json.replace("\"slot\":2", "\"slot\":1");
+    for bad in [bad_t, dup] {
+        assert_eq!(
+            WalletCard::parse_json(&bad, NET),
+            Err(WalletError::InvalidWalletCard)
+        );
+    }
+}
+
+#[test]
+fn wallet_card_validate_enforces_network_threshold_and_secret_refusal() {
+    let mut card = sample_card();
+    card.network = WalletNetwork::Signet;
+    assert_eq!(card.validate(), Err(WalletError::WrongNetwork));
+    assert_eq!(card.to_validated_json(), Err(WalletError::WrongNetwork));
+    card.network = NET;
+    card.threshold = Some((4, 3));
+    assert_eq!(card.validate(), Err(WalletError::InvalidWalletCard));
+    card.threshold = None;
+    card.name = format!("vault_{MAIN_XPRV}");
+    assert_eq!(card.validate(), Err(WalletError::PrivateKeyRefused));
+}
+
+#[test]
+fn wallet_card_labels_round_trip_independent_of_insert_order() {
+    let mut card = sample_card();
+    let mut labels = LabelStore::new();
+    let other = "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b";
+    labels
+        .set_label(Bip329Type::Tx, other, "Second", NET)
+        .unwrap();
+    labels
+        .set_label(Bip329Type::Addr, MAIN_ADDR, "First", NET)
+        .unwrap();
+    card.labels = Some(labels);
+    assert_eq!(WalletCard::parse_json(&card.to_json(), NET).unwrap(), card);
+}
+
+#[test]
+fn wallet_card_debug_omits_names_kinds_descriptor_and_labels() {
+    let card = sample_card();
+    let custom = signer(9, "Alice", "SecretCustomDeviceKind", Some([1, 2, 3, 4]));
+    let blob = format!("{card:?} {:?} {custom:?}", card.signers[0]);
+    for secret in [
+        MAIN_XPUB,
+        MAIN_ADDR,
+        "SecretVaultLabel",
+        "FamilyTreasurySecret",
+        "AlicePhoneSecret",
+        "73c5da0a",
+        "SecretCustomDeviceKind",
+    ] {
+        assert!(!blob.contains(secret), "Debug leaked {secret}");
+    }
+}

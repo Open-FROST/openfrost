@@ -45,7 +45,7 @@ const XPRV_VERSIONS: [[u8; 4]; 10] = [
 ///
 /// The answer is also `true` when the scan runs out of its decode budget before it can clear
 /// every candidate.
-pub(super) fn contains_secret_key_material(text: &str) -> bool {
+pub(crate) fn contains_secret_key_material(text: &str) -> bool {
     let mut budget = MAX_CANDIDATE_DECODES;
     text.split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|tok| !tok.is_empty())

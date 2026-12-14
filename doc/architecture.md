@@ -80,7 +80,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-qr` | It encodes and decodes UR codes with fountain parts, encodes QR codes and reads QR codes from grayscale camera frames. |
 | `ofw-mac` | It runs `ofw-ui` inside a native macOS AppKit window with CoreGraphics blitting, IME, menus and clipboard. |
 | `ofw-keyslot` | It implements format 1 keyrings, HPKE wraps, slot changes, cleanup and the monthly re-key timer. |
-| `ofw-wallet` | It parses watch-only descriptors, derives addresses and verifies raw transactions and Proof-of-Work header chains. |
+| `ofw-wallet` | It parses watch-only descriptors, derives addresses and verifies raw transactions and Proof-of-Work header chains. It also reads and writes BIP-21 URIs, BIP-329 labels and public wallet cards. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
   so each byte string has one text. `encode_into` writes base64 into a caller's writer and passes
@@ -133,7 +133,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   wiping buffer without unsafe code outside one test hook.
 - **Wallet engine.** `ofw-wallet` parses watch-only Taproot and P2WPKH descriptors and derives
   bounded BIP-32 addresses. It verifies raw transactions against CVE-2017-12842 and validates
-  Proof-of-Work header chains. It holds no wallet state, labels, snapshots or chain sync yet.
+  Proof-of-Work header chains. It reads and writes BIP-21 URIs, BIP-329 labels and public wallet
+  cards. It holds no wallet state, snapshots or chain sync yet.
 
 `wallet/supply-chain/` records an audit, a trusted publisher or an exemption for each vendored
 crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-font.md) and

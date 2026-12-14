@@ -4,6 +4,8 @@ mod format;
 mod parse;
 mod secret;
 
+pub(crate) use secret::contains_secret_key_material;
+
 use std::fmt;
 
 use bitcoin::bip32::{ChildNumber, Xpub};

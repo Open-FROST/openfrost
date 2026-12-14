@@ -52,11 +52,39 @@ pub enum WalletError {
     InsufficientChainWork,
     /// A header batch attempted to rewrite or unwind blocks at or below the checkpoint.
     ReorgBelowCheckpoint,
+    /// A `bitcoin:` URI is malformed or repeats a known parameter.
+    InvalidUri,
+    /// A `bitcoin:` URI contains an unknown `req-*` required parameter.
+    UnknownRequiredParam,
+    /// A BIP-329 label record is malformed or violates field limits.
+    InvalidLabelRecord,
+    /// A user label exceeds the 64 KiB cap or holds a forbidden NUL byte.
+    LabelTooLarge,
+    /// A public wallet card JSON document failed schema or threshold validation.
+    InvalidWalletCard,
 }
 
 impl WalletError {
     /// Returns the ASD-STE100 description for each error variant.
     fn message(&self) -> &'static str {
+        self.format_message()
+            .unwrap_or_else(|| self.engine_message())
+    }
+
+    /// Returns the description of a BIP-21, BIP-329, or wallet card error.
+    fn format_message(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::InvalidUri => "the BIP-21 payment URI isn't valid",
+            Self::UnknownRequiredParam => "the BIP-21 URI has an unsupported required parameter",
+            Self::InvalidLabelRecord => "the BIP-329 label record isn't valid",
+            Self::LabelTooLarge => "the label exceeds the 64 KiB cap or contains NUL",
+            Self::InvalidWalletCard => "the public wallet card JSON isn't valid",
+            _ => return None,
+        })
+    }
+
+    /// Returns the description of a descriptor, transaction, or header chain error.
+    fn engine_message(&self) -> &'static str {
         match self {
             Self::InvalidNetwork => "the Bitcoin network name isn't valid",
             Self::InvalidAmount => "the bitcoin amount string isn't valid",
@@ -80,6 +108,7 @@ impl WalletError {
             Self::InvalidDifficultyTransition => "the block header failed difficulty checks",
             Self::InsufficientChainWork => "the fork doesn't exceed the active chain work",
             Self::ReorgBelowCheckpoint => "a chain reorg can't unwind below the checkpoint",
+            _ => "the wallet input isn't valid",
         }
     }
 }

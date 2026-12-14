@@ -2,8 +2,9 @@
 
 This page covers the stateless foundation of the watch-only wallet engine in
 `wallet/crates/ofw-wallet`. The crate parses descriptors, derives addresses, and verifies raw
-transactions and block headers. It holds no wallet state, labels, snapshots, or chain sync. Those
-layers come later and build on these modules.
+transactions and block headers. It also parses and writes the formats that need no wallet state:
+BIP-21 payment URIs, BIP-329 labels, and public wallet cards. It holds no wallet state, snapshots,
+or chain sync. Those layers come later and build on these modules.
 
 The crate builds with `#![forbid(unsafe_code)]`, `#![warn(missing_docs)]`, and a `clippy.toml`
 that bans `HashMap`, `HashSet`, and `RandomState`. Every map and set uses `BTreeMap` or `BTreeSet`
@@ -40,6 +41,15 @@ so results stay byte-for-byte deterministic.
   future timestamps. They also enforce `SetCompact` bounds, network retargets, Testnet4 BIP-94
   timewarp bounds, and Proof of Work. A batch that replaces stored headers commits only when its
   tip has strictly more cumulative work, and then returns `ReorgInfo`.
+- **`bip21.rs`.** `Bip21Uri` parses and encodes `bitcoin:` URIs for one network. It decodes
+  percent-encoded query keys before it checks `req-*` keys and duplicates. It refuses control
+  bytes, bidi controls, secrets, mixed-case Bech32, and encodings over `MAX_BIP21_LEN`.
+- **`bip329/`.** `LabelStore` imports and exports the six BIP-329 record types as JSON Lines and
+  skips unknown string types. It keeps label edits and `spendable` flags in step across origins.
+  It caps a document at `16 MiB`, a label at `64 KiB`, and the store at `100_000` records and
+  `12 MiB`.
+- **`card/`.** `WalletCard` parses, validates, and encodes version-1 public wallet cards: the name,
+  network, descriptor, optional threshold, birthday height, signers, and optional labels.
 
 ## Header chain boundary
 
@@ -79,12 +89,27 @@ the Core RPC and Electrum client types at its own boundary.
 - The sync branch converts txids and block hashes to and from the Core RPC and Electrum hash
   types. The byte-array constructors of both sides keep the internal byte order.
 
+## Format boundary
+
+`bip21.rs`, `bip329/`, and `card/` read and write formats on their own. They use no wallet state
+type. A format that needs a key into wallet data uses the smallest pure type, such as an
+`OutPoint` or a txid string. The state and sync rebuild owns this glue:
+
+- Wallet recovery from a card, with or without a trusted checkpoint, and a reveal cursor in the
+  card for static descriptors.
+- The label that `reveal_next_receive` requires, and the order of the reveal cursor against the
+  label store caps.
+- Labels and freeze flags inside wallet snapshots, and the snapshot byte cap over labels,
+  transactions, and headers.
+- Label lookup for history views and the unlabeled-coin notifications.
+
 ## Security
 
-- **Key refusal.** `WalletDescriptor::parse` rejects extended private keys and WIF secrets with
-  `WalletError::PrivateKeyRefused`. The scan covers the whole input and skips only a well-formed
-  trailing checksum, so text after any other `#` gets the same scan. `from_pair` scans both inputs
-  before it parses either input. The scan decodes a Base58 window only when the window starts
+- **Key refusal.** `WalletDescriptor::parse`, `Bip21Uri`, `LabelStore`, and `WalletCard` reject
+  extended private keys and WIF secrets with `WalletError::PrivateKeyRefused`. The descriptor scan
+  covers the whole input and skips only a well-formed trailing checksum, so text after any other
+  `#` gets the same scan. `from_pair` scans both inputs before it parses either input. The scan
+  decodes a Base58 window only when the window starts
   with a prefix that every key of its kind shares. One scan decodes at most 256 candidates. A scan
   that needs more refuses its input, so decoy text can't hide a later secret. Errors never echo
   input.
@@ -97,8 +122,9 @@ the Core RPC and Electrum client types at its own boundary.
 - **Signet SPV boundary.** On `WalletNetwork::Signet`, 80-byte header checks verify Proof of Work
   and 2016-block retarget continuity only. They don't check the BIP-325 coinbase witness challenge,
   because 80-byte headers carry no block bodies.
-- **Privacy in logs.** `WalletDescriptor`, `DerivationState`, `VerifiedTx`, and `HeaderChain`
-  implement redacted `Debug`.
+- **Privacy in logs.** `WalletDescriptor`, `DerivationState`, `VerifiedTx`, `HeaderChain`,
+  `Bip21Uri`, `Bip329Record`, `LabelStore`, `CardSigner`, and `WalletCard` implement redacted
+  `Debug`.
 
 ## Secrets in memory
 
@@ -117,7 +143,8 @@ their own buffers after refusal.
 
 This crate adds `bitcoin` `0.32.8` with default features off and `features = ["std"]`, together
 with its 14 transitive crates from the frostsnap closure. It also depends on the workspace crates
-`ofw-codec` and `ofw-secret`, plus `sha2`. It depends on no network client, so neither
+`ofw-codec`, `ofw-json`, and `ofw-secret`, plus `sha2`. `ofw-json` parses label lines and wallet
+cards under strict size and depth limits. It depends on no network client, so neither
 `ofw-core-rpc` nor `ofw-electrum` is in its dependency tree. No RNG implementation such as
 `rand` or `getrandom` enters `wallet/Cargo.lock`, and neither do `serde`, `rusqlite`,
 `miniscript`, or `bdk`. The lock file holds `rand_core` 0.6 and 0.9, which bring only the RNG
@@ -125,7 +152,7 @@ traits of `hpke` and `elliptic-curve`. This crate doesn't use `rand_core`.
 
 ## Fuzzing
 
-Five fuzz targets in `wallet-tools/fuzz/` exercise the untrusted parsers in this crate.
+Eight fuzz targets in `wallet-tools/fuzz/` exercise the untrusted parsers in this crate.
 
 - `descriptor_parse` feeds arbitrary UTF-8 to `WalletDescriptor::parse` across networks and checks
   canonical round-trips.
@@ -140,6 +167,11 @@ Five fuzz targets in `wallet-tools/fuzz/` exercise the untrusted parsers in this
 - `amount_parse` feeds arbitrary UTF-8 and integers to the amount parsers, formatters, and fee
   helpers. It checks the `MAX_MONEY` bound, exact round-trips, and equal fees by weight and by
   virtual size.
+- `bip21_parse` feeds arbitrary UTF-8 to `Bip21Uri::parse` and checks canonical round-trips.
+- `bip329_parse` feeds arbitrary JSON Lines to `LabelStore::import_jsonl` and checks that exports
+  re-import to the same bytes.
+- `wallet_card` feeds arbitrary UTF-8 to `WalletCard::parse_json` and checks canonical
+  round-trips.
 
 `header_chain_parse` starts at a checkpoint on a difficulty boundary and applies at most 64
 headers, so it never reaches a retarget header. The unit tests in `header_chain/pow_tests.rs`

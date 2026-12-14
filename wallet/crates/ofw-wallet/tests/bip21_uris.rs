@@ -1,0 +1,106 @@
+//! These tests check BIP-21 payment URI parsing, encoding, and refusal rules.
+
+#![forbid(unsafe_code)]
+
+use std::str::FromStr;
+
+use bitcoin::Address;
+use ofw_wallet::{Bip21Uri, WalletError, WalletNetwork, MAX_BIP21_LEN};
+
+const MAIN_ADDR: &str = "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr";
+const SIGNET_TR_ADDR: &str = "tb1pqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesf3hn0c";
+const MAIN_WIF: &str = "5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ";
+
+fn parse_main(uri: &str) -> Result<Bip21Uri, WalletError> {
+    Bip21Uri::parse(uri, WalletNetwork::Main)
+}
+
+#[test]
+fn bip21_parse_and_round_trip_preserve_fields() {
+    let raw = format!(
+        "BITCOIN:{MAIN_ADDR}?amount=0.00125&label=Coffee%20%E2%98%95&message=Order%20%2342&ext=ok"
+    );
+    let uri = parse_main(&raw).unwrap();
+    assert_eq!(uri.network(), WalletNetwork::Main);
+    assert_eq!(uri.address().to_string(), MAIN_ADDR);
+    assert_eq!(uri.amount_sats(), Some(125_000));
+    assert_eq!(
+        (uri.label(), uri.message()),
+        (Some("Coffee ☕"), Some("Order #42"))
+    );
+    assert_eq!(parse_main(&uri.encode()).unwrap(), uri);
+}
+
+#[test]
+fn bip21_refuses_mixed_case_wrong_net_nul_duplicate_and_req() {
+    let mixed = "bitcoin:Bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr";
+    assert_eq!(parse_main(mixed), Err(WalletError::InvalidAddress));
+    let wrong = format!("bitcoin:{SIGNET_TR_ADDR}");
+    assert_eq!(parse_main(&wrong), Err(WalletError::WrongNetwork));
+    for bad in ["label=a%00b", "amount=1&amount=2"] {
+        let uri = format!("bitcoin:{MAIN_ADDR}?{bad}");
+        assert_eq!(parse_main(&uri), Err(WalletError::InvalidUri), "{bad}");
+    }
+    let req = format!("bitcoin:{MAIN_ADDR}?req-unknown=1");
+    assert_eq!(parse_main(&req), Err(WalletError::UnknownRequiredParam));
+}
+
+#[test]
+fn bip21_decodes_keys_for_req_dups_and_rejects_controls_bidi_and_secrets() {
+    let req = format!("bitcoin:{MAIN_ADDR}?%72eq-foo=1");
+    assert_eq!(parse_main(&req), Err(WalletError::UnknownRequiredParam));
+    for bad in [
+        "amount=1&%61mount=2",
+        "label=line1%0Aline2",
+        "message=pay%E2%80%AE100",
+    ] {
+        let uri = format!("bitcoin:{MAIN_ADDR}?{bad}");
+        assert_eq!(parse_main(&uri), Err(WalletError::InvalidUri), "{bad}");
+    }
+    let sec = format!("bitcoin:{MAIN_ADDR}?label={MAIN_WIF}");
+    assert_eq!(parse_main(&sec), Err(WalletError::PrivateKeyRefused));
+    let addr = Address::from_str(MAIN_ADDR).unwrap().assume_checked();
+    assert_eq!(
+        Bip21Uri::new(WalletNetwork::Main, addr, None, Some("a\tb".into()), None),
+        Err(WalletError::InvalidUri)
+    );
+}
+
+#[test]
+fn bip21_preserves_case_sensitive_keys_and_optional_query_syntax() {
+    let cap_req = format!("bitcoin:{MAIN_ADDR}?REQ-foo=1");
+    assert_eq!(parse_main(&cap_req).unwrap().amount_sats(), None);
+    let cap_amt = format!("bitcoin:{MAIN_ADDR}?Amount=1&amount=0.5&foo&message=Pay?now");
+    let parsed = parse_main(&cap_amt).unwrap();
+    assert_eq!(parsed.amount_sats(), Some(50_000_000));
+    assert_eq!(parsed.message(), Some("Pay?now"));
+    let req_noval = format!("bitcoin:{MAIN_ADDR}?req-foo");
+    assert_eq!(
+        parse_main(&req_noval),
+        Err(WalletError::UnknownRequiredParam)
+    );
+    for bad in ["foo=1&foo=2", "amount"] {
+        let uri = format!("bitcoin:{MAIN_ADDR}?{bad}");
+        assert_eq!(parse_main(&uri), Err(WalletError::InvalidUri), "{bad}");
+    }
+}
+
+#[test]
+fn bip21_enforces_encoded_length_cap_on_parse_and_new() {
+    let slashes = "/".repeat(3_000);
+    let raw = format!("bitcoin:{MAIN_ADDR}?label={slashes}");
+    assert!(raw.len() <= MAX_BIP21_LEN);
+    assert_eq!(parse_main(&raw), Err(WalletError::InvalidUri));
+    let addr = Address::from_str(MAIN_ADDR).unwrap().assume_checked();
+    let constructed = Bip21Uri::new(WalletNetwork::Main, addr, None, Some(slashes), None);
+    assert_eq!(constructed, Err(WalletError::InvalidUri));
+}
+
+#[test]
+fn bip21_debug_omits_address_label_and_message() {
+    let raw = format!("bitcoin:{MAIN_ADDR}?amount=0.1&label=SecretVaultLabel&message=PrivateMemo");
+    let blob = format!("{:?}", parse_main(&raw).unwrap());
+    for secret in [MAIN_ADDR, "SecretVaultLabel", "PrivateMemo"] {
+        assert!(!blob.contains(secret), "Debug leaked {secret}");
+    }
+}

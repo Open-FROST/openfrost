@@ -1,0 +1,75 @@
+//! These tests check that BIP-329 labels and origins refuse secrets and oversized fields.
+
+#![forbid(unsafe_code)]
+
+use ofw_wallet::{
+    Bip329Type, LabelStore, WalletError, WalletNetwork, MAX_LABEL_BYTES, MAX_ORIGIN_BYTES,
+};
+
+const MAIN_ADDR: &str = "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr";
+const MAIN_XPRV: &str = "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi";
+const MAIN_WIF: &str = "5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ";
+const SAMPLE_TXID: &str = "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b";
+const NET: WalletNetwork = WalletNetwork::Main;
+
+fn addr_line(field: &str, value: &str) -> String {
+    format!(r#"{{"type":"addr","ref":"{MAIN_ADDR}","{field}":"{value}"}}"#)
+}
+
+#[test]
+fn labels_refuse_plain_and_glued_secrets_but_keep_benign_text() {
+    let mut store = LabelStore::new();
+    let benign = "bc1p5cyxnuxmetprvuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr";
+    store
+        .set_label(Bip329Type::Tx, SAMPLE_TXID, benign, NET)
+        .unwrap();
+    for secret in [
+        MAIN_XPRV.to_owned(),
+        format!("prefix{MAIN_XPRV}suffix"),
+        MAIN_WIF.to_owned(),
+        format!("k{MAIN_WIF}"),
+        format!("{}{MAIN_WIF}", "a".repeat(120)),
+    ] {
+        let set = store.set_label(Bip329Type::Addr, MAIN_ADDR, &secret, NET);
+        assert_eq!(set, Err(WalletError::PrivateKeyRefused));
+        let import = store.import_jsonl(&addr_line("label", &secret), NET);
+        assert_eq!(import, Err(WalletError::PrivateKeyRefused));
+    }
+    let flood = "K".repeat(60_000);
+    store
+        .set_label(Bip329Type::Tx, SAMPLE_TXID, &flood, NET)
+        .unwrap();
+}
+
+#[test]
+fn origins_refuse_oversize_and_non_delimiter_prefixed_secrets() {
+    let mut store = LabelStore::new();
+    let long_origin = "a".repeat(MAX_ORIGIN_BYTES + 1);
+    let long = store.import_jsonl(&addr_line("origin", &long_origin), NET);
+    assert_eq!(long, Err(WalletError::LabelTooLarge));
+    for origin in [
+        format!("[{MAIN_XPRV}]"),
+        format!("key:{MAIN_XPRV}"),
+        format!("k={MAIN_WIF}"),
+    ] {
+        let import = store.import_jsonl(&addr_line("origin", &origin), NET);
+        assert_eq!(import, Err(WalletError::PrivateKeyRefused), "{origin}");
+    }
+    assert!(store.is_empty());
+}
+
+#[test]
+fn escaped_label_at_the_cap_merges_and_round_trips() {
+    let mut store = LabelStore::new();
+    let quotes = "\\\"".repeat(MAX_LABEL_BYTES);
+    let origin = "tr([73c5da0a/86h/0h/0h])";
+    let merged = format!(
+        "{{\"type\":\"addr\",\"ref\":\"{MAIN_ADDR}\",\"origin\":\"{origin}\",\"label\":\"{quotes}\"}}\n\
+         {{\"type\":\"addr\",\"ref\":\"{MAIN_ADDR}\",\"origin\":\"{origin}\"}}"
+    );
+    assert_eq!(store.import_jsonl(&merged, NET), Ok(2));
+    let exported = store.export_jsonl();
+    let mut again = LabelStore::new();
+    assert_eq!(again.import_jsonl(&exported, NET), Ok(1));
+    assert_eq!(again.export_jsonl(), exported);
+}
