@@ -17,7 +17,6 @@
 #![warn(missing_docs)]
 
 mod codec;
-mod dir_origin;
 mod entropy;
 mod erase_owner;
 mod erase_record;
@@ -76,8 +75,6 @@ mod tests_create_keychain;
 #[cfg(all(test, unix))]
 mod tests_create_modes;
 #[cfg(all(test, unix))]
-mod tests_create_restore;
-#[cfg(all(test, unix))]
 mod tests_draws;
 #[cfg(all(test, unix))]
 mod tests_erase;
@@ -127,7 +124,7 @@ mod wallet_session;
 #[cfg(feature = "fuzzing")]
 pub use codec::fuzz_decode_plaintext;
 pub use entropy::{draw_nonce, draw_unlock_secret, OsEntropy, StorageDraw, StorageEntropy};
-pub use error::{BackupWarning, FormatError, Incomplete, KeychainError, StorageError};
+pub use error::{BackupWarning, FormatError, KeychainError, StorageError};
 pub use floor::KeychainFloor;
 pub use keychain::{
     floor_account, pwslot_account, KeychainBackend, KeychainDomain, MemoryKeychain, NoKeychain,

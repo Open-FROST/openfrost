@@ -9,18 +9,17 @@ tables. ADR 49 in [decisions.md](../decisions.md) records the desktop's amendmen
 The call names are the fault points that `src/fault.rs` numbers. Each point runs before one disk
 change, one keychain call, or one read that decides what undo or erase may delete.
 
-- The disk points are `mkdir`, `flock`, `fchmod`, `setxattr`, `removexattr`, `create`, `write`,
-  `wipe`, `sync`, `rename`, `unlink` and `rmdir`. Each 8 KiB chunk of a wipe is one `wipe` call.
+- The disk points are `mkdir`, `flock`, `fchmod`, `setxattr`, `create`, `write`, `wipe`, `sync`,
+  `rename`, `unlink` and `rmdir`. Each 8 KiB chunk of a wipe is one `wipe` call.
   Each `fsetxattr` call is one `setxattr` call, and each `fchmodat` call is one `fchmod` call. A
   new file or state folder gets its own `fchmod` only when the umask changed the entry's mode.
 - The read points are `read`, `readdir`, `readdir.states`, `readdir.erase`, `lstat`, `fstat` and
   `fstatat`. A `read` call reads `keyring`, `erase` or a `state` file. A `readdir` call lists the
-  directory before undo restores the directory. A failed `readdir` keeps the directory at `0700`
-  and excluded, and the next create runs again.
+  directory before create writes its record, so the listing decides what a rollback may wipe.
 - A `readdir.states` call lists the state folders for `ofw-keyslot`'s cleanup. A
   `readdir.erase` call lists the state folders that erase's wipe removes. An `lstat` call reads a
   new directory's device and inode right after `mkdir`. An `fstat` call reads a directory's mode
-  for create. An `fstatat` call reads an entry's type, links and mode before a wipe or a mode fix.
+  after create's mode fix. An `fstatat` call reads an entry's type, links and mode before a wipe or a mode fix.
 - The keychain points are `kc.get`, `kc.has`, `kc.set`, `kc.delete` and `kc.list`. A `kc.has` call
   checks for an item without reading the item's value. The harness adds the item's kind to each
   name: `floor`, `pwslot`, `staging`, or `unlock` for a listing of the unlock service.
@@ -56,32 +55,32 @@ these checks.
 3. **Copies.** Every copy of a store shares the store's `pwslot` items. Erasing one copy deletes
    the items, so every other copy loses its keychain unlock. A copy without a fallback password
    then no longer opens. The app shows `WalletProbe::erase_warning` before the erase.
-4. **Floor.** Erase keeps `floor.<store>`, so a restored archive of an erased store can't open
-   below its last generation. Only a rollback deletes a floor item, because the rollback's store
-   never reached the caller. A floor raise reads the floor back and raises the floor again while
-   the stored value is lower.
+4. **Floor.** No call deletes `floor.<store>`. A restored archive of an erased store thus can't
+   open below its last generation. A rolled-back create keeps its floor item too, and the item
+   holds no secret. A floor raise reads the floor back and raises the floor again while the stored
+   value is lower.
 5. **Record first, record last.** A fresh erase writes its record before it opens the keyring,
-   and so before any keychain call. A rollback writes the record before its first deletion. Both
-   delete the record only after every wipe and deletion that the record guards. Erase therefore
-   has three intervals. Before the record's `rename`, a failure leaves the whole wallet. While the
-   record exists, every failure keeps the record. Once the record's `unlink` succeeds, erase is
-   done.
-6. **Reports.** A failed erase or rollback leaves its record, or a whole wallet. An erase that
-   reports success leaves no record. A create that commits but can't finish returns
-   `CreatedIncomplete`. A create whose rollback leaves the record returns `ErasePending`.
+   and so before any keychain call. Create writes its record right after its entry check and its
+   mode fix, before any keychain call and any wallet file. Both delete the record last. Each
+   therefore has three intervals. Before the record's `rename`, a failure leaves the wallet or the
+   empty folder. While the record exists, every failure keeps the record or finishes the rollback. Once the
+   record's `unlink` succeeds, the call is done.
+6. **Reports.** A failed erase leaves its record, or a whole wallet. A failed create leaves its
+   record and returns `ErasePending`, or rolls back and returns its failure. Create and erase
+   report success only after the record's `unlink`.
 7. **Recovery.** Every crash leaves a state that the app's next call finishes. The probe reports
    `Empty`, and create runs. The probe reports `Locked`, and open or erase runs. The probe
-   reports `ErasePending`, and erase runs. The probe reports `PermissionsChanged` for a restored
-   folder or a folder that the umask left. The repair then refuses with `NotFound`, and create runs.
+   reports `ErasePending`, and erase runs. The probe reports `PermissionsChanged` for a found
+   folder that create didn't reach with its mode fix, or a folder that the umask left. The repair
+   then refuses with `NotFound`, and create runs.
 8. **No secret outlives its proof.** Erase deletes every unlock item of the store once a live
    item proves ownership. Without the proof, the items stay. A staging item can outlive a create
    that never committed, and the folder's move (residual 2).
-9. **Undo.** A create failure other than `Uncertain`, `Damaged` or `Cleanup` undoes create's
-   changes once the directory holds nothing. A found directory gets back its mode, and loses the
-   backup exclusion only when create added the attribute. A failed entry check also puts back a
-   mode that create widened to list the directory. Each of the two restores runs, even
-   when the other restore fails. Creation leftovers keep the directory at `0700` and excluded until
-   the next create sweeps the leftovers. A failure before the lock leaves the directory untouched.
+9. **Rollback.** Every create failure after the record erases the new wallet under the record.
+   The erase deletes the store's `pwslot` items, the folder's staging item and the files, and the
+   record goes last. A made directory then goes too. A found directory stays empty, at `0700` and
+   excluded from Time Machine. A failure before the record leaves a found directory with at most
+   the mode fix. A failure before the lock leaves the directory untouched.
 10. **Consent.** Storage changes a wallet folder's mode only with the user's consent. Open, probe
     and erase refuse a folder whose permission and special bits aren't exactly `0700` with
     `PermissionsChanged`. The check reads the folder's `lstat` before the open, so a folder that
@@ -91,82 +90,68 @@ these checks.
 
 ## Create
 
+Create takes only an absent or empty directory. A regular file `erase.tmp` passes as well. A crash
+in step 5 leaves the file, and the next step 5 replaces the file.
+Every other entry refuses create and stays. A record refuses with `ErasePending`, a keyring with
+`AlreadyExists` and any other entry with `Io("create_dir", DirectoryNotEmpty)`.
+
 | Step | Calls | Durable after the step | Next call after a crash after the step |
 | --- | --- | --- | --- |
 | 1. Make an absent directory and read its device and inode | `mkdir`, `lstat` | An empty directory, `0700` unless the umask cleared bits | Create accepts the empty directory, after the repair refuses a changed mode. A folder that the umask left without the bit that the open needs goes again (`rmdir`, `sync`), and create returns `RestrictiveUmask`. |
-| 2. Lock the directory, record its mode and sync a new directory's entry | `flock`, `fstat`, `sync` | Nothing new | Create runs again. |
-| 3. Add the owner's read and search bits when the owner may not list the directory, then check the entries | `fchmod`, `read` | The directory with the two bits | Create runs again (residual 1). |
-| 4. Set a found directory's mode to exactly `0700` | `fchmod`, `fstat` | The directory at `0700` | Create runs again (residual 1). |
-| 5. Exclude the directory from Time Machine | `setxattr`, and a second `setxattr` when the attribute exists | The exclusion | Create runs again (residual 1). |
-| 6. Sweep an interrupted create's leftovers | `unlink`, `read`, `readdir.states`, `fstatat`, `fchmod`, `wipe`, `sync`, `rmdir` | No leftovers | Create runs again. |
-| 7. Stage the keychain secret and read the secret back | `kc.set`, `kc.get` | `staging.<hash>` | Create runs again and replaces the item (residual 2). |
-| 8. Check that no keyring exists and no floor names the new store | `read`, `kc.get` | Nothing new | Create runs again. |
-| 9. Write `state-0000000000000001/state` | `read`, `fstatat`, `mkdir`, `fstatat`, `fchmod`, `unlink`, `create`, `fchmod`, `write`, `sync`, `sync`, `rename`, `sync`, `sync` | The first state | Create sweeps the state in step 6. |
-| 10. Write `keyring.tmp` | `read`, `kc.get`, `read`, `unlink`, `create`, `fchmod`, `write`, `sync`, `sync` | `keyring.tmp` | Create sweeps `keyring.tmp` in step 6. |
-| 11. Commit `keyring.tmp` as `keyring` | `rename`, `sync` | The wallet, with its secret in the staging item | Open asks the user to confirm the missing floor, then recovers the secret from the staging item. |
-| 12. Adopt the first state | `read` | Nothing new | Open asks the user to confirm the missing floor, then recovers the secret from the staging item. |
-| 13. Raise the floor and read the floor back | `kc.get`, `kc.set`, `kc.get` | `floor.<store>` | Open recovers the secret from the staging item and promotes the secret. |
-| 14. Promote the secret and read the item back | `kc.set`, `kc.get` | `pwslot.<store>.<slot>` | Open uses the promoted item and sweeps the staging item. |
-| 15. Delete the staging item | `kc.delete` | The finished keychain wallet | Open runs. |
-| 16. Add the fallback password with `Store::add` | `kc.get`, three pairs of `kc.get` and `read`, `unlink`, `create`, `fchmod`, `write`, `sync`, `sync`, `rename`, `sync`, then step 13's floor calls, then one more `kc.get` | The second slot | Open runs with either slot. |
+| 2. Lock the directory and sync a new directory's entry | `flock`, `sync` | Nothing new | Create runs again. |
+| 3. Check that the directory is empty | `read`, `readdir` | Nothing new | Create runs again. |
+| 4. Set the directory's mode to exactly `0700` | `fchmod`, `fstat` | The directory at `0700` | Create runs again (residual 1). |
+| 5. Write the erase record through `erase.tmp` | `unlink`, `create`, `fchmod`, `write`, `sync`, `sync`, `rename`, `sync` | `erase`, holding `OFERASE1` | Erase removes the record, and create runs. |
+| 6. Exclude the directory from Time Machine | `setxattr` | The exclusion | Erase finishes the rollback (residual 1). |
+| 7. Stage the keychain secret and read the secret back | `kc.set`, `kc.get` | `staging.<hash>` | Erase finishes the rollback and deletes the item. |
+| 8. Check that no keyring exists and no floor names the new store | `read`, `kc.get` | Nothing new | Erase finishes the rollback. |
+| 9. Write `state-0000000000000001/state` | `read`, `fstatat`, `mkdir`, `fstatat`, `fchmod`, `unlink`, `create`, `fchmod`, `write`, `sync`, `sync`, `rename`, `sync`, `sync` | The first state | Erase finishes the rollback and wipes the state. |
+| 10. Write `keyring.tmp` | `read`, `kc.get`, `read`, `unlink`, `create`, `fchmod`, `write`, `sync`, `sync` | `keyring.tmp` | Erase finishes the rollback and wipes the file. |
+| 11. Commit `keyring.tmp` as `keyring` | `rename`, `sync` | The wallet, under the record | Erase finishes the rollback and wipes the wallet. |
+| 12. Adopt the first state | `read` | Nothing new | Erase finishes the rollback. |
+| 13. Raise the floor and read the floor back | `kc.get`, `kc.set`, `kc.get` | `floor.<store>` | Erase finishes the rollback and keeps the floor item. |
+| 14. Promote the secret and read the item back | `kc.set`, `kc.get` | `pwslot.<store>.<slot>` | Erase proves ownership through the item and deletes the item. |
+| 15. Delete the staging item | `kc.delete` | No staging item | Erase finishes the rollback. |
+| 16. Add the fallback password with `Store::add` | `kc.get`, three pairs of `kc.get` and `read`, `unlink`, `create`, `fchmod`, `write`, `sync`, `sync`, `rename`, `sync`, then step 13's floor calls, then one more `kc.get` | The second slot | Erase finishes the rollback. |
+| 17. Delete the record | `unlink`, `sync` | The finished wallet | Open runs. |
 
 A password create skips steps 7, 14, 15 and 16. Before step 8 it deletes a stale staging item of
 the folder with `kc.delete`. Step 16 reuses the session's state, so `Store::add` writes no state.
 With `NoKeychain`, a password create also skips the floor calls of steps 8 and 13 and the staging
 deletion. A keychain create refuses `NoKeychain` before step 1.
 
-The sweep in step 6 gives an owned state folder the mode `0700`, and an owned single-link file
-the owner's write bit, before the wipe. A crash between an entry's `create` and its `fchmod`
-thus leaves an entry that the next create or erase cleans.
+A made directory gets step 4 before step 3, because the umask can clear the owner's read bit,
+which the listing needs. A found directory keeps its mode until step 3 passes.
 
 A failure before the lock in step 2 leaves a new directory, because another session may hold the
-lock. A failed `fstat` in step 2 removes a made directory under the lock, and leaves a found
-directory untouched. A `Store::create` failure without a commit deletes the staging item. Any
-failure but `Uncertain`, `Damaged` or `Cleanup` then undoes create's changes under the lock, as
-invariant 9 says. That undo removes a directory that create made. `Uncertain` keeps every file and
-the staging item, and open then finds the store if the store exists.
-
-A create that commits but can't finish returns `CreatedIncomplete`, and the wallet stays.
-
-- `Damaged` or `Cleanup` from steps 12 and 13 returns `CreatedIncomplete(Commit)`. The staging
-  item keeps the secret, and the next keychain open promotes the secret.
-- A failed step 14 returns `CreatedIncomplete(KeychainItem)`. The staging item keeps the secret
-  too. A fallback create that stops there has no fallback password.
-- `Damaged` or `Cleanup` from step 16 returns `CreatedIncomplete(FallbackCommitted)`. The wallet
-  holds both slots, and the next open finishes the change. Step 16's last floor read gives
-  `Cleanup(BelowFloor)` when another copy raised the floor above the new generation.
-- `Uncertain` from step 16 returns `CreatedIncomplete(FallbackUnconfirmed)`. The app opens the
-  wallet and checks the slot count before the app offers the password again.
-- Any other failed step 16 that the session no longer owns returns
-  `CreatedIncomplete(FallbackPassword)`. The app opens the wallet and offers to add the password.
-
-A failed step 15 only leaves the staging item. `OpenedWallet::keychain_cleanup_issue` reports the
-failure, and the next open deletes the staging item again.
+lock. A later failure before the record removes a made directory and leaves a found directory
+with at most step 4's mode. Every failure from step 5 on runs the rollback below, whatever the
+failure. `Uncertain`, `Damaged` and `Cleanup` roll back too, because the record still guards the
+new wallet. A failed staging deletion in step 15 only leaves the staging item.
+`OpenedWallet::keychain_cleanup_issue` reports the failure, and the next open deletes the item
+again. Step 17 ignores a failed sync after its `unlink`, like erase's last step (residual 4).
 
 ## Create rollback
 
-Step 16 can fail while the session still owns the new store, after a password error,
-`InvalidSlot` or `NotCommitted`. Create then rolls the new wallet back. Any other failure keeps the
-committed keychain wallet.
+The rollback is an erase whose proof of ownership is the session that made the store.
 
 | Step | Calls | Durable after the step | Next call after a crash after the step |
 | --- | --- | --- | --- |
-| 1. Write the erase record through `erase.tmp` | `unlink`, `create`, `fchmod`, `write`, `sync`, `sync`, `rename`, `sync` | `erase`, holding `OFERASE1` | Erase resumes. |
-| 2. Delete the store's orphaned items | `kc.list`, `kc.delete` | No orphaned item | Erase resumes. |
-| 3. Delete the floor item | `kc.delete` | No `floor.<store>` | Erase resumes (residual 3). |
-| 4. Delete the live item | `kc.delete` | No `pwslot` item of the store | Erase resumes. |
-| 5. Delete the staging item | `kc.delete` | No staging item | Erase resumes. |
-| 6. Wipe the files | `wipe`, `sync`, `unlink`, `rmdir` | No wallet file | Erase resumes. |
-| 7. Delete the record | `unlink`, `sync` | An empty directory | Create runs. |
-| 8. Remove a made directory, or restore a found directory | `rmdir`, `sync`, or `readdir`, `removexattr`, `fchmod` | The directory in its prior state | Create runs. |
+| 1. Delete the store's orphaned items and then its live item | `kc.list`, `kc.delete` | No `pwslot` item of the store | Erase finishes the rollback. |
+| 2. Delete the folder's staging item | `kc.delete` | No staging item | Erase finishes the rollback. |
+| 3. Wipe the files | `readdir.erase`, `fstatat`, `fchmod`, `wipe`, `sync`, `unlink`, `rmdir` | No wallet file | Erase finishes the rollback. |
+| 4. Delete the record | `unlink`, `sync` | An empty directory | Create runs. |
+| 5. Remove a made directory | `rmdir`, `sync` | No directory | Create runs. |
 
-The rollback ends in one of three outcomes.
+Step 1 runs only after the store's commit. The rollback keeps the floor item, as invariant 4
+says. A failure in steps 1 to 4 keeps the record, and create returns `ErasePending`. The app's
+next erase then finishes the rollback. Otherwise create returns the failure that started the
+rollback.
 
-- The rollback finishes, and create returns step 16's error.
-- Step 1 fails before its `rename`, so no record exists. The whole keychain wallet stays, and
-  create returns `CreatedIncomplete(FallbackPassword)`.
-- The record exists, and a later call fails. Create returns `ErasePending`, and the app's next
-  erase finishes the rollback.
+A failed step 5 of create first reads the record (`read`), because a failure after the record's
+`rename` leaves the record. With the record, the rollback runs. Without the record, create wrote
+nothing else, so only a made directory goes. A failed read leaves the directory, and create
+returns `ErasePending`. The probe then picks the next call.
 
 ## Open
 
@@ -264,22 +249,20 @@ again.
 
 ## Residuals
 
-1. **Mode after a crash.** Create keeps a found directory's mode and exclusion only in memory. A
-   crash after step 4 of create leaves a found directory at `0700`, and a crash after step 5 also
-   leaves the exclusion. An interrupted rollback leaves the directory, made or found, at `0700`.
-   A failed create that leaves creation leftovers keeps the directory at `0700` too. The next
-   create records `0700` as the prior mode. ADR 49 accepts this residual, because `0700` is the
-   private mode.
-2. **Staging without a wallet.** A crash between create's steps 7 and 11 leaves the staging item
-   without a wallet. A keychain failure that hits both the read-back in step 7 and the cleanup
-   after the read-back does the same. The next create in the directory replaces the item. Open
-   finds no keyring there, so open returns `NotFound` and leaves the item. Erase deletes only the
-   folder's own staging item, so the staging item of a moved folder stays too.
-3. **Floor after an interrupted rollback.** A resumed rollback is an erase, and erase keeps
-   `floor.<store>`. A rollback that a crash stops can leave the floor item of a store that never
-   reached the caller. The item holds no secret, and ADR 49 accepts the residual.
+1. **A found directory's mode.** Create sets a found directory to `0700` and excludes the
+   directory from Time Machine. A failed or crashed create keeps both, and create never restores
+   the prior mode. ADR 49 accepts this residual, because `0700` is the private mode.
+2. **Staging of a moved folder.** The staging item's name holds the folder's path. A folder that
+   moves after a crashed create leaves its staging item behind, because erase deletes only the
+   folder's own staging item. Open at the old path finds no keyring and leaves the item. The
+   next create at the old path replaces the item.
+3. **A writer that ignores the lock.** The record covers every wallet entry of the folder. A
+   keyring that another writer adds during create goes with the rollback. Every process of the
+   app takes the lock first.
 4. **Power loss.** The harness models a process crash. A power loss can also drop a write that no
    sync covered. The syncs in these tables and `ofw-keyslot`'s own crash harness cover that case.
+   Create's step 17 and erase's step 8 ignore a failed sync after the record's `unlink`. A power
+   loss can then bring create's record back, and the next erase removes the new wallet.
 5. **The made directory's identity.** POSIX has no call that makes and opens a directory at once.
    A same-user process that swaps the new directory between `mkdir` and `lstat` makes create
    treat the swapped directory as made. Such a process can change the folder anyway.
@@ -294,51 +277,47 @@ again.
 once without faults and number its calls. They then run the operation again for every numbered
 call, once with only that call failing and once with a crash at that call. Each sweep runs in one
 thread. The default run sweeps four representative operations. The command
-`cargo test -p ofw-storage -- --include-ignored every_call_of` runs all 23 sweeps. The umask
-sweeps run in a child process whose umask is `0477` on macOS and `0377` elsewhere. `src/tests_crash_checks.rs` and
+`cargo test -p ofw-storage -- --include-ignored every_call_of` runs all 18 sweeps. The umask
+sweep runs in a child process whose umask is `0477` on macOS and `0377` elsewhere. `src/tests_crash_checks.rs` and
 `src/tests_crash_guards.rs` hold the checks, and `src/tests_crash_recover.rs` runs recovery.
 `src/tests_crash_scenario.rs` and `src/tests_crash_fixtures.rs` make the scenarios.
 
-- **Before recovery.** A success leaves a whole wallet with the exact floor, or a finished erase. A failed create leaves its record, a committed wallet with an unlock item, or
-  the undo of invariant 9. A committed create that fails without a crash reports
-  `CreatedIncomplete` or `Uncertain`. A committed keyring outlives every run without a record.
-  Once create sets the private mode and the exclusion, leftovers keep both. A failed erase keeps its
-  record once the record existed, or else every wallet file byte for byte and every unlock item.
-  A create that keeps its record reports `ErasePending`. Each erase scenario names its floor item
-  and value. The item keeps the value, and only a start without the item lacks the item before an
-  open.
+- **Before recovery.** A success leaves a whole wallet with the exact floor, or a finished erase.
+  A failed create keeps its record and reports `ErasePending`, or rolls back as invariant 9
+  says. Only a crash after create's last `unlink` leaves a keyring without the record. A
+  committed keyring outlives every run without a record. A failed erase keeps its record once the
+  record existed, or else every wallet file byte for byte and every unlock item. Each erase
+  scenario names its floor item and value. The item keeps the value, and only a start without the
+  item lacks the item before an open.
 - **Record guards.** The plan notes before each call whether the directory holds a record and a
   keyring. It also notes whether an `unlink` or `rmdir` targets `erase.tmp`, `keyring.tmp` or
-  `state.tmp`. Every deletion of a store item needs the record. After a rollback's promotion, every
-  wipe, removal and staging deletion needs the record too. Every keychain call, wipe and removal of
-  an erase needs the record. Only the removal of a temporary file is exempt, and so is the removal
-  of a made directory after the record.
-- **Order and branches.** The first `setxattr` of a create comes before the sweep's first `unlink`.
-  A rollback deletes a seeded orphan and the live item. A fresh erase's open wipes an obsolete
-  state folder before the first keychain deletion. A fresh erase's trace holds `readdir.states`,
-  `readdir.erase` and the `fstatat` reads, and a create in an excluded folder holds two `setxattr`.
-- **Recovery.** Probe picks the app's next call, as invariant 7 says. An empty or restored
-  directory gets a new wallet, which an erase then removes. A committed wallet opens with each
+  `state.tmp`. Every keychain call, wipe and `unlink` of a create or an erase needs the record.
+  Only the `unlink` of a temporary file is exempt. An `rmdir` removes only an empty directory, so
+  no `rmdir` needs the record.
+- **Order and branches.** A create's `setxattr` comes before its first keychain call. A rollback
+  deletes a seeded orphan and the live item. A fresh erase's open wipes an obsolete state folder
+  before the first keychain deletion. A fresh erase's trace holds `readdir.states`, `readdir.erase`
+  and the `fstatat` reads.
+- **Recovery.** Probe picks the app's next call, as invariant 7 says. An empty directory gets a
+  new wallet, which an erase then removes. A committed wallet opens with each
   credential that its scenario gave it before the erase. A keychain wallet, a rollback's included,
   must open with its item. Each required open refuses with `MissingFloor` exactly when the floor
   item is gone, and the open then confirms the floor. A create run that leaves a keyring names
   the store's floor item from the keyring's store ID. After recovery the item holds the keyring's
-  generation. A rollback that stopped after the item's deletion is exempt (residual 3).
+  generation. A run that keeps its record may stop before the floor's raise, and names no item.
 - **After recovery.** The directory is empty, and is still the found directory by device and
   inode. No unlock item of the wallet stays, and the floor item keeps its value.
   The keychain items of other wallets stay, and so does every item that a scenario must keep.
 
 ### Operations
 
-- a keychain create in a new directory, in a found directory, over creation leftovers and in a
-  folder that carries the backup exclusion,
-- a create with a fallback password,
-- a create rollback in a new directory and in a found directory,
-- a password create, and a failed password create in a new and in a found directory,
-- a keychain create in a found directory whose floor read fails,
+- a keychain create in a new directory and in a found directory,
+- a create with a fallback password, and a create rollback after a fallback mismatch,
+- a password create, and a failed password create,
+- a keychain create whose floor read fails,
 - a fresh erase with an orphaned item and an obsolete state folder,
 - an erase without a floor item, and an erase without a keychain item,
 - an erase of a moved and unpromoted wallet, and an erase of a copy below the floor,
 - a resumed erase, from a crash right after the record, after the last keychain deletion, after
   the keyring's wipe and after the keyring's `unlink`,
-- a keychain create in a new directory and a fresh erase, each under a restrictive umask.
+- a fresh erase under a restrictive umask.

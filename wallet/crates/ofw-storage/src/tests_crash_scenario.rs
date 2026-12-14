@@ -7,7 +7,6 @@ use ofw_keyslot::Password;
 
 use crate::tests_crash_checks::Created;
 use crate::tests_crash_support::Case;
-use crate::tests_create::{private_dir, private_file};
 use crate::tests_lifecycle::{pw, T0};
 use crate::unlock::CreateAuth;
 use crate::wallet_create::create_wallet;
@@ -38,8 +37,7 @@ impl Create {
         matches!(self, Self::Keychain | Self::Fallback | Self::Password)
     }
 
-    /// Reports whether the create enrolls a keychain slot first. A rollback's wallet keeps the
-    /// slot until the rollback's record exists.
+    /// Reports whether the create enrolls a keychain slot first.
     pub(crate) fn has_keychain_slot(self) -> bool {
         matches!(self, Self::Keychain | Self::Fallback | Self::Rollback)
     }
@@ -68,10 +66,6 @@ pub(crate) enum Dir {
     New,
     /// An empty directory with [`crate::tests_crash_support::PRIOR_MODE`] exists.
     Found,
-    /// A found directory holds the leftovers of an interrupted create.
-    Leftovers,
-    /// A found directory carries the backup exclusion already, so create updates the attribute.
-    Excluded,
 }
 
 /// Describes one create scenario by its create and its directory's prior state.
@@ -83,23 +77,11 @@ pub(crate) struct Scenario {
 
 impl Scenario {
     pub(crate) fn case(self) -> Case {
-        let mut case = Case::new("crash-create", self.dir != Dir::New);
+        let mut case = Case::new("crash-create", self.dir == Dir::Found);
         case.kc.seed_orphan = self.kind == Create::Rollback;
         case.opens_with_keychain = self.kind.has_keychain_slot();
-        match self.dir {
-            Dir::Leftovers => plant_leftovers(&case),
-            Dir::Excluded => case.exclude(),
-            Dir::New | Dir::Found => {}
-        }
         case
     }
-}
-
-fn plant_leftovers(case: &Case) {
-    private_file(&case.dir.join("keyring.tmp"), b"half-written keyring");
-    let state = private_dir(&case.dir.join("state-00000000000000AB"));
-    private_file(&state.join("state"), &[0x5a; 3 * 8192]);
-    private_file(&state.join("state.tmp"), b"staged leftover");
 }
 
 pub(crate) fn create(case: &mut Case, kind: Create) -> Result<(), StorageError> {

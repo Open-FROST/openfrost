@@ -49,8 +49,8 @@ pub(crate) fn recover(case: &mut Case, password: Option<&Password>, trace: &str)
     }
 }
 
-/// Handles a folder with another mode. Restore gives a found folder its prior mode, and a crash
-/// can stop create before its mode fix. Neither folder holds a wallet, so the repair refuses.
+/// Handles a folder with another mode. A failure or a crash can stop create before its mode fix
+/// of a found folder. The folder holds no wallet, so the repair refuses.
 fn repair_then_create(case: &mut Case, trace: &str) {
     let repaired = repair_wallet_permissions(&case.dir);
     assert_eq!(repaired, Err(StorageError::NotFound), "{trace}: repair");
@@ -71,9 +71,9 @@ fn erase(case: &mut Case, what: &str, trace: &str) {
 type Opened = (Result<(), StorageError>, Option<Result<(), StorageError>>);
 
 /// Names the floor item of the keyring that a create run left. Recovery opens the wallet, so the
-/// item ends at the keyring's generation, and the erase after the open keeps the item. A
-/// rollback that stopped after the item's deletion leaves the item to residual 3. Only a
-/// rollback's record guards a wiped keyring.
+/// item ends at the keyring's generation, and the erase after the open keeps the item. A run that
+/// kept its record may stop before the floor's raise, and the resumed erase then never raises the
+/// floor. Only the record guards a wiped keyring.
 pub(crate) fn expect_committed_floor(case: &mut Case, trace: &str) {
     let Ok(bytes) = fs::read(case.dir.join(KEYRING_FILE)) else {
         return;

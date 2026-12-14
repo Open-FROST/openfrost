@@ -10,12 +10,11 @@ use std::sync::Arc;
 
 use ofw_keyslot::IoError;
 
-use crate::dir_origin::DirOrigin;
 use crate::fs_atomic::erase_wallet_dir_entries;
 use crate::fs_open::{
     anchor_canonical_path, ensure_dir_empty, ensure_owned_dir, lock_dir_exclusive, make_root_dir,
     metadata_dev_ino, mode_changed, open_dir_for_create, remove_made_dir, sync_parent_dir,
-    tighten_dir_mode, validate_no_follow_path, OWNER_LIST, OWNER_SEARCH,
+    tighten_dir_mode, validate_no_follow_path, OWNER_SEARCH,
 };
 use crate::fs_unix::{exclude_from_time_machine_fd, fchmod_mode};
 use crate::{BackupWarning, StorageError};
@@ -107,9 +106,10 @@ impl HardenedRoot {
         fchmod_mode(&self.dir_fd, prior).map_err(|e| StorageError::Io("chmod_dir", e.kind()))
     }
 
-    /// Creates a new `0700` directory or locks an existing empty owned directory, tightening `0700`.
-    /// It also returns the directory's prior state, for the restore after a definite failure.
-    pub(crate) fn create_empty(path: PathBuf) -> Result<(Self, DirOrigin), StorageError> {
+    /// Creates a new `0700` directory, or locks a found empty owned directory and tightens the
+    /// directory to `0700`. It also returns whether this call made the directory. A failure after
+    /// the lock removes a made directory and leaves a found directory's mode.
+    pub(crate) fn create_empty(path: PathBuf) -> Result<(Self, bool), StorageError> {
         validate_no_follow_path(&path).map_err(|e| StorageError::Io("create_dir", e.kind()))?;
         let made = match fs::symlink_metadata(&path) {
             Err(e) if e.kind() == ErrorKind::NotFound => {
@@ -127,49 +127,39 @@ impl HardenedRoot {
     }
 
     /// Locks the directory before any change. A failure before the lock leaves the directory to
-    /// the session that may hold the lock. A later failure undoes this call's changes under the
-    /// lock. `made` names the directory that this call made, and only that directory goes.
+    /// the session that may hold the lock. `made` names the directory that this call made, and
+    /// only that directory goes after a later failure.
     pub(crate) fn lock_empty(
         path: &Path,
         made: Option<(u64, u64)>,
-    ) -> Result<(Self, DirOrigin), StorageError> {
+    ) -> Result<(Self, bool), StorageError> {
         let (dir, dev_ino) =
             open_dir_for_create(path).map_err(|e| StorageError::Io("open_dir", e.kind()))?;
         lock_dir_exclusive(&dir)?;
         let created = made == Some(dev_ino);
         let mut root = Self::from_locked(path.to_path_buf(), dir, dev_ino);
-        let origin = match DirOrigin::capture(&root.dir_fd, created) {
-            Ok(origin) => origin,
+        match root.prepare_empty(created) {
+            Ok(()) => Ok((root, created)),
             Err(err) => {
                 if created {
                     let _ = root.remove_locked_dir();
                 }
-                return Err(StorageError::Io("stat_dir", err.kind()));
+                Err(err)
             }
-        };
-        if let Err(err) = root.prepare_empty(created) {
-            let _ = origin.restore(root);
-            return Err(err);
         }
-        Ok((root, origin))
     }
 
-    /// Syncs a new directory's entry, anchors the canonical path, checks that the directory holds
-    /// nothing of another wallet, and tightens its mode to `0700`. The check lists the folder. A
-    /// folder that the owner may not list gets the owner's read and search bits first, and a
-    /// failed check puts the old mode back.
+    /// Syncs a new directory's entry, anchors the canonical path, checks that the directory is
+    /// empty, and then tightens its mode to `0700`. The check changes no mode of a found folder,
+    /// so a refused folder keeps its mode. A made folder gets `0700` first, because the umask can
+    /// clear the owner's read bit, which the check needs.
     fn prepare_empty(&mut self, created: bool) -> Result<(), StorageError> {
         if created {
             sync_parent_dir(&self.path).map_err(|e| StorageError::Io("sync_parent", e.kind()))?;
+            tighten_dir_mode(&self.dir_fd)?;
         }
         self.path = anchor_canonical_path(&self.path, self.dev_ino)?;
-        let granted = self.grant_owner(OWNER_LIST)?;
-        if let Err(err) = ensure_dir_empty(&self.path) {
-            if let Some(prior) = granted {
-                let _ = self.put_mode_back(prior);
-            }
-            return Err(err);
-        }
+        ensure_dir_empty(&self.path)?;
         tighten_dir_mode(&self.dir_fd)
     }
 
@@ -180,13 +170,12 @@ impl HardenedRoot {
         Ok(root)
     }
 
-    /// Applies macOS's Time Machine exclusion xattr on the locked directory descriptor. Returns
-    /// whether this call added the attribute.
-    pub(crate) fn apply_time_machine_exclusion(&mut self) -> bool {
+    /// Applies macOS's Time Machine exclusion xattr on the locked directory descriptor. A failure
+    /// only sets [`Self::backup_warning`].
+    pub(crate) fn apply_time_machine_exclusion(&mut self) {
         let applied = exclude_from_time_machine_fd(&self.dir_fd);
-        self.backup_warning = (applied.as_ref().err())
-            .map(|err| BackupWarning::TimeMachineExclusionFailed(err.kind()));
-        applied.unwrap_or(false)
+        self.backup_warning =
+            (applied.err()).map(|err| BackupWarning::TimeMachineExclusionFailed(err.kind()));
     }
 
     /// Returns the anchored canonical root directory path.

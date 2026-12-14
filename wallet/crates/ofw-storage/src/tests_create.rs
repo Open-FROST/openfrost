@@ -1,4 +1,5 @@
-//! Regression tests for interrupted creation, rollback ownership and directory restoration.
+//! Tests for create's folder rule and its rollback. Create takes only an absent or empty folder,
+//! and a failed create erases what it wrote under its erase record.
 
 #![forbid(unsafe_code)]
 
@@ -7,18 +8,19 @@ use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use ofw_keyslot::{ChangeCause, ChangeError, MissingFloor};
+use ofw_keyslot::{ChangeCause, ChangeError};
 
 use crate::fault::plan::{self, Mode};
+use crate::fs_unix::has_time_machine_exclusion_fd;
 use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain};
-#[cfg(target_os = "macos")]
-use crate::tests_create_restore::position;
+use crate::layout::{ERASE_FILE, ERASE_RECORD, ERASE_TEMP_FILE};
 use crate::tests_faulty_keychain::{on_nth, Fault, FaultyKeychain, Op};
 use crate::tests_lifecycle::{pw, TestDir, T0};
-use crate::unlock::CreateAuth;
+use crate::unlock::{CreateAuth, WalletProbe};
 use crate::wallet_create::create_wallet;
-use crate::wallet_dir::open_with_keychain;
-use crate::{Incomplete, KeychainError, StorageError};
+use crate::wallet_dir::probe_wallet;
+use crate::wallet_erase::erase_wallet;
+use crate::{KeychainError, StorageError};
 
 pub(crate) fn private_dir(path: &Path) -> PathBuf {
     fs::create_dir(path).unwrap();
@@ -31,119 +33,127 @@ pub(crate) fn private_file(path: &Path, bytes: &[u8]) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
-fn plant_creation_leftovers(wdir: &Path) -> PathBuf {
-    private_dir(wdir);
-    private_file(&wdir.join("keyring.tmp"), b"half-written keyring");
-    let leftover = private_dir(&wdir.join("state-00000000000000AB"));
-    private_file(&leftover.join("state"), b"sealed leftover");
-    private_file(&leftover.join("state.tmp"), b"staged leftover");
-    leftover
-}
-
-#[test]
-fn create_sweeps_the_leftovers_of_an_interrupted_create() {
-    let dir = TestDir::new("create-leftovers");
-    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
-    let leftover = plant_creation_leftovers(&wdir);
-    create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).expect("create over leftovers");
-    assert!(!leftover.exists());
-    assert!(wdir.join("keyring").exists());
-}
-
-/// Spoils a leftover state directory in one of five ways. Cases 0 to 2 take an owner bit away,
-/// like a restrictive umask before a crash. Cases 3 and 4 make `state.tmp` a hard link, to a file
-/// outside or to `state`.
-fn spoil_leftover(case: usize, leftover: &Path) {
-    let staged = leftover.join("state.tmp");
-    let target = match case {
-        3 => leftover.parent().unwrap().with_extension("outside"),
-        _ => leftover.join("state"),
-    };
-    if case >= 3 {
-        fs::remove_file(&staged).unwrap();
-        fs::write(&target, b"another file's bytes").unwrap();
-        fs::hard_link(&target, &staged).unwrap();
-    }
-    let (path, mode) = match case {
-        0 | 4 => (leftover.join("state"), 0o400),
-        1 | 3 => (staged, 0o000),
-        _ => (leftover.to_path_buf(), 0o500),
-    };
-    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
-}
-
-/// The sweep fixes an owned entry's mode before its wipe. It unlinks a hard link without a
-/// wipe, so the file outside keeps its bytes.
-#[test]
-fn create_sweeps_leftovers_without_owner_bits_or_with_a_shared_inode() {
-    let dir = TestDir::new("create-unsweepable");
-    let mut kc = MemoryKeychain::new();
-    for case in 0..5 {
-        let wdir = dir.0.join(format!("wallet-{case}"));
-        let leftover = plant_creation_leftovers(&wdir);
-        spoil_leftover(case, &leftover);
-        let created = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0);
-        drop(created.unwrap_or_else(|e| panic!("case {case}: {e:?}")));
-        assert!(!leftover.exists(), "case {case}");
-    }
-    let outside = dir.0.join("wallet-3.outside");
-    fs::set_permissions(&outside, fs::Permissions::from_mode(0o600)).unwrap();
-    assert_eq!(fs::read(&outside).unwrap(), b"another file's bytes");
-}
-
-#[test]
-fn create_refuses_entries_that_no_interrupted_create_makes() {
-    let dir = TestDir::new("create-foreign");
-    let mut kc = MemoryKeychain::new();
-    let foreign = [
-        "notes.txt",
-        "state-backup",
-        "keyring.tmp",
-        "state-00000000000000AB/.DS_Store",
-    ];
-    for (index, name) in foreign.iter().enumerate() {
-        let wdir = dir.0.join(format!("wallet-{index}"));
-        plant_creation_leftovers(&wdir);
-        fs::remove_file(wdir.join("keyring.tmp")).unwrap();
-        match *name {
-            "state-backup" | "keyring.tmp" => drop(private_dir(&wdir.join(name))),
-            _ => private_file(&wdir.join(name), b"user data"),
-        }
-        let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
-        assert_eq!(
-            err,
-            StorageError::Io("create_dir", ErrorKind::DirectoryNotEmpty)
-        );
-        assert!(wdir.join(name).exists());
-        assert!(wdir.join("state-00000000000000AB/state").exists());
-    }
-}
-
 fn unlock_items(kc: &MemoryKeychain) -> Vec<String> {
     kc.list_accounts(KeychainDomain::UnlockSecret).unwrap()
 }
 
-#[test]
-fn create_keeps_a_keyring_that_appeared_while_it_ran() {
-    let dir = TestDir::new("create-appeared");
-    let wdir = dir.wallet();
-    let planted = wdir.join("keyring");
-    let plant = planted.clone();
-    let floor_get = |op, domain, _: &str| op == Op::Get && domain == KeychainDomain::VersionFloor;
-    let hook = on_nth(2, floor_get, move || {
-        private_file(&plant, b"another process's keyring");
-        Fault::Pass
-    });
-    let mut kc = FaultyKeychain::new(MemoryKeychain::new(), hook);
+fn entries(wdir: &Path) -> usize {
+    fs::read_dir(wdir).unwrap().count()
+}
 
-    let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
-    assert_eq!(err, StorageError::AlreadyExists);
-    assert_eq!(fs::read(&planted).unwrap(), b"another process's keyring");
-    assert!(unlock_items(&kc.inner).is_empty());
+/// Lists entries that refuse a create, each with its bytes, or `None` for a folder.
+const REFUSED: [(&str, Option<&[u8]>); 6] = [
+    ("notes.txt", Some(b"user data")),
+    ("keyring.tmp", Some(b"half-written keyring")),
+    ("state-00000000000000AB", None),
+    (ERASE_TEMP_FILE, None),
+    ("keyring", Some(b"another wallet")),
+    (ERASE_FILE, Some(ERASE_RECORD)),
+];
+
+fn refusal(name: &str) -> StorageError {
+    match name {
+        "keyring" => StorageError::AlreadyExists,
+        ERASE_FILE => StorageError::ErasePending,
+        _ => StorageError::Io("create_dir", ErrorKind::DirectoryNotEmpty),
+    }
 }
 
 #[test]
-fn fallback_keeps_the_committed_wallet_when_reauthentication_fails() {
+fn create_refuses_a_folder_with_any_entry_and_leaves_the_entry() {
+    let dir = TestDir::new("create-entries");
+    let mut kc = MemoryKeychain::new();
+    for (name, bytes) in REFUSED {
+        let wdir = private_dir(&dir.0.join(format!("wallet-{name}")));
+        match bytes {
+            Some(bytes) => private_file(&wdir.join(name), bytes),
+            None => drop(private_dir(&wdir.join(name))),
+        }
+        let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
+        assert_eq!(err, refusal(name), "{name}");
+        assert_eq!(entries(&wdir), 1, "{name}");
+        assert!(wdir.join(name).exists(), "{name}");
+    }
+    assert!(unlock_items(&kc).is_empty());
+}
+
+/// A crash in create's record write leaves `erase.tmp`, and the next record write replaces the
+/// file.
+#[test]
+fn create_takes_a_folder_that_holds_only_a_crashed_record_write() {
+    let dir = TestDir::new("create-record-temp");
+    let wdir = private_dir(&dir.wallet());
+    private_file(&wdir.join(ERASE_TEMP_FILE), b"OFER");
+    drop(create_wallet(&wdir, CreateAuth::Keychain, &mut MemoryKeychain::new(), T0).unwrap());
+    assert!(!wdir.join(ERASE_TEMP_FILE).exists());
+}
+
+/// Returns the numbered calls of a keychain create without faults.
+fn keychain_create_calls() -> Vec<&'static str> {
+    let dir = TestDir::new("create-trace");
+    plan::arm(None);
+    let created = create_wallet(
+        &dir.wallet(),
+        CreateAuth::Keychain,
+        &mut MemoryKeychain::new(),
+        T0,
+    );
+    let calls = plan::disarm();
+    drop(created.unwrap());
+    calls
+}
+
+/// A crash after the commit leaves create's record. The probe then names the erase, and the
+/// erase removes the new wallet.
+#[test]
+fn a_crashed_create_leaves_an_erase_that_removes_the_new_wallet() {
+    let commit = keychain_create_calls()
+        .iter()
+        .rposition(|op| *op == "rename");
+    let dir = TestDir::new("create-crash");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    plan::arm(Some((commit.unwrap() + 1, Mode::Crash)));
+    let created = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0);
+    plan::disarm();
+    assert!(created.is_err());
+    assert_eq!(probe_wallet(&wdir, &kc), Ok(WalletProbe::ErasePending));
+    erase_wallet(&wdir, &mut kc).unwrap();
+    assert_eq!(entries(&wdir), 0);
+    assert!(unlock_items(&kc).is_empty());
+}
+
+fn mode(path: &Path) -> u32 {
+    fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+fn excluded(path: &Path) -> bool {
+    has_time_machine_exclusion_fd(&fs::File::open(path).unwrap()).unwrap()
+}
+
+/// Erase keeps the new store's floor item, like every other erase.
+#[test]
+fn a_failed_create_leaves_a_found_folder_empty_private_and_excluded() {
+    let dir = TestDir::new("create-found");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    fs::create_dir(&wdir).unwrap();
+    fs::set_permissions(&wdir, fs::Permissions::from_mode(0o755)).unwrap();
+    let (one, two) = (pw("correct-horse-first-3"), pw("correct-horse-second-3"));
+    let auth = CreateAuth::KeychainWithPasswordFallback {
+        typed: &one,
+        retyped: &two,
+    };
+    let err = create_wallet(&wdir, auth, &mut kc, T0).unwrap_err();
+    let mismatch = ChangeError::NotCommitted(ChangeCause::EnrollmentFailed);
+    assert_eq!(err, StorageError::KeyslotChange(mismatch));
+    assert_eq!((entries(&wdir), mode(&wdir)), (0, 0o700));
+    assert_eq!(excluded(&wdir), cfg!(target_os = "macos"));
+    assert!(unlock_items(&kc).is_empty());
+    let floors = kc.list_accounts(KeychainDomain::VersionFloor).unwrap();
+    assert_eq!(floors.len(), 1);
+}
+
+#[test]
+fn a_fallback_create_whose_reauthentication_fails_rolls_back() {
     let dir = TestDir::new("create-reauth");
     let wdir = dir.wallet();
     let pwslot_get = |op, _, account: &str| op == Op::Get && account.starts_with("pwslot.");
@@ -154,64 +164,24 @@ fn fallback_keeps_the_committed_wallet_when_reauthentication_fails() {
         typed: &pass,
         retyped: &pass,
     };
-
     let err = create_wallet(&wdir, auth, &mut kc, T0).unwrap_err();
-    let unadded = Incomplete::FallbackPassword;
-    assert_eq!(err, StorageError::CreatedIncomplete(unadded));
-    let mut kc = kc.inner;
-    open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).expect("keychain wallet stays");
-}
-
-fn wide_dir(dir: &TestDir) -> PathBuf {
-    let wdir = dir.wallet();
-    fs::create_dir(&wdir).unwrap();
-    fs::set_permissions(&wdir, fs::Permissions::from_mode(0o755)).unwrap();
-    wdir
-}
-
-fn assert_untouched_wide_dir(wdir: &Path) {
-    let mode = fs::symlink_metadata(wdir).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o755);
-    assert_eq!(fs::read_dir(wdir).unwrap().count(), 0);
-    #[cfg(target_os = "macos")]
-    assert!(crate::fs_unix::read_time_machine_xattr(&fs::File::open(wdir).unwrap()).is_err());
-}
-
-#[test]
-fn a_failed_create_gives_an_existing_directory_back_its_mode_and_backups() {
-    let dir = TestDir::new("create-restore");
-    let (wdir, mut kc) = (wide_dir(&dir), MemoryKeychain::new());
-    let (one, two) = (pw("correct-horse-first-3"), pw("correct-horse-second-3"));
-    let mismatch = ChangeError::NotCommitted(ChangeCause::EnrollmentFailed);
-
-    let auth = CreateAuth::Password {
-        typed: &one,
-        retyped: &two,
-    };
-    let err = create_wallet(&wdir, auth, &mut kc, T0).unwrap_err();
-    assert_eq!(err, StorageError::KeyslotChange(mismatch));
-    assert_untouched_wide_dir(&wdir);
-
-    let auth = CreateAuth::KeychainWithPasswordFallback {
-        typed: &one,
-        retyped: &two,
-    };
-    let err = create_wallet(&wdir, auth, &mut kc, T0).unwrap_err();
-    assert_eq!(err, StorageError::KeyslotChange(mismatch));
-    assert_untouched_wide_dir(&wdir);
+    assert_eq!(err, StorageError::Keychain(KeychainError::AuthFailed));
+    assert!(!wdir.exists());
+    assert!(unlock_items(&kc.inner).is_empty());
 }
 
 #[test]
 fn create_removes_the_directory_it_made_when_a_later_step_fails() {
     let dir = TestDir::new("create-made-dir");
     let mut kc = MemoryKeychain::new();
-    for (at, op) in [(3, "stat_dir"), (4, "sync_parent")] {
+    let failures = [(3, "sync_parent"), (4, "erase_record"), (5, "create_dir")];
+    for (at, op) in failures {
         let wdir = dir.0.join(op);
         plan::arm(Some((at, Mode::FailOnce)));
         let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
         assert_eq!(
             plan::disarm()[..=at],
-            ["mkdir", "lstat", "flock", "fstat", "sync"][..=at]
+            ["mkdir", "lstat", "flock", "sync", "read", "readdir"][..=at]
         );
         assert!(
             matches!(err, StorageError::Io(failed, _) if failed == op),
@@ -229,32 +199,6 @@ fn create_leaves_a_new_directory_that_it_could_not_lock() {
     let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
     assert_eq!(plan::disarm()[..3], ["mkdir", "lstat", "flock"]);
     assert!(matches!(err, StorageError::Io("lock", _)));
-    assert!(fs::read_dir(&wdir).unwrap().next().is_none());
+    assert_eq!(entries(&wdir), 0);
     create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
-}
-
-/// Returns the numbered calls of a keychain create over planted leftovers.
-#[cfg(target_os = "macos")]
-fn create_over_leftovers(wdir: &Path, target: Option<usize>) -> Vec<&'static str> {
-    plant_creation_leftovers(wdir);
-    plan::arm(target.map(|at| (at, Mode::FailOnce)));
-    let created = create_wallet(wdir, CreateAuth::Keychain, &mut MemoryKeychain::new(), T0);
-    let calls = plan::disarm();
-    assert_eq!(created.is_ok(), target.is_none(), "{created:?}");
-    calls
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn leftovers_that_a_failed_sweep_keeps_stay_out_of_backups() {
-    let dir = TestDir::new("create-sweep-excluded");
-    let wipe = position(
-        &create_over_leftovers(&dir.0.join("baseline"), None),
-        "wipe",
-    );
-    let wdir = dir.wallet();
-    create_over_leftovers(&wdir, Some(wipe));
-    let fd = fs::File::open(&wdir).unwrap();
-    assert!(crate::fs_unix::has_time_machine_exclusion_fd(&fd).unwrap());
-    assert!(wdir.join("state-00000000000000AB").exists());
 }

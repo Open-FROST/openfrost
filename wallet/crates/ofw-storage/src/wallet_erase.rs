@@ -10,7 +10,7 @@ use ofw_keyslot::{Keyring, Platform, Root, StartError};
 use crate::erase_owner::{prove_ownership, OwnedItems};
 use crate::erase_record::{erase_pending, remove_erase_record, write_erase_record};
 use crate::keychain::KeychainDomain;
-use crate::keychain::{floor_account, pwslot_account, pwslot_prefix, KeychainBackend};
+use crate::keychain::{pwslot_account, pwslot_prefix, KeychainBackend};
 use crate::root::HardenedRoot;
 use crate::unlock::{staging_account_for_dir, WalletProbe};
 use crate::StorageError;
@@ -127,8 +127,8 @@ fn delete_unlock_items(
     Ok(keychain.delete(KeychainDomain::UnlockSecret, staging)?)
 }
 
-/// Deletes the store's orphaned items, then its floor item if asked, then its live items. The live
-/// items go last, because they prove ownership for a retry.
+/// Deletes the store's orphaned items, then its live items. The live items go last, because they
+/// prove ownership for a retry.
 fn delete_store_items(
     owned: &OwnedItems,
     keychain: &mut dyn KeychainBackend,
@@ -142,9 +142,6 @@ fn delete_store_items(
     let (live, orphans): (Vec<_>, Vec<_>) = accounts.into_iter().partition(|a| live.contains(a));
     for acct in orphans {
         keychain.delete(KeychainDomain::UnlockSecret, &acct)?;
-    }
-    if owned.with_floor {
-        keychain.delete(KeychainDomain::VersionFloor, &floor_account(owned.store_id))?;
     }
     for acct in &live {
         keychain.delete(KeychainDomain::UnlockSecret, acct)?;

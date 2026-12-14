@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use crate::fs_unix::{current_uid, fchmod_mode};
 use crate::StorageError;
 
-mod leftovers;
-pub(crate) use leftovers::{ensure_dir_empty, OWNER_LIST};
+mod empty_dir;
+pub(crate) use empty_dir::ensure_dir_empty;
 
 /// The only mode that a wallet folder or one of its state folders keeps.
 const PRIVATE_DIR_MODE: u32 = 0o700;

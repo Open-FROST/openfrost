@@ -13,7 +13,7 @@ use crate::tests_crash_checks::{
     assert_clean, assert_erased, assert_kept, assert_record_guards, Before,
 };
 use crate::tests_crash_fixtures::{start_wallet, Erase};
-use crate::tests_crash_guards::{assert_obsolete_state_wiped, assert_same_dir, erase_guard};
+use crate::tests_crash_guards::{assert_obsolete_state_wiped, assert_same_dir, record_guard};
 use crate::tests_crash_recover::recover;
 use crate::tests_crash_support::{describe, every_target, planned, Case};
 use crate::wallet_erase::erase_wallet;
@@ -45,14 +45,14 @@ fn run_erase(start: Erase, target: Option<(usize, Mode)>) -> Vec<Call> {
     let name = format!("{start:?} erase");
     let Some(target) = target else {
         result.unwrap_or_else(|e| panic!("{name}: baseline {e:?}"));
-        assert_record_guards(&calls, erase_guard, &name);
+        assert_record_guards(&calls, record_guard, &name);
         assert_obsolete_state_wiped(start, &calls, &name);
         assert_lists_and_stats(start, &calls, &name);
         assert_erased(&case, &name);
         return calls;
     };
     let trace = describe(&name, target, &calls);
-    assert_record_guards(&calls, erase_guard, &trace);
+    assert_record_guards(&calls, record_guard, &trace);
     match (result, target.1) {
         (Ok(()), Mode::FailOnce) => assert_erased(&case, &trace),
         (Err(_), _) => assert_kept(&case, &before, &calls, &trace),

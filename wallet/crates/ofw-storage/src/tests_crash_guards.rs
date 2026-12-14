@@ -9,46 +9,16 @@ use crate::fault::plan::Call;
 use crate::tests_crash_fixtures::Erase;
 use crate::tests_crash_support::Case;
 
-/// Names the calls that an erase may make only while its record exists. These calls are every
-/// keychain call, wipe and removal. Only the removal of a temporary file is exempt.
-pub(crate) fn erase_guard(calls: &[Call], index: usize) -> bool {
+/// Names the calls that a create or an erase may make only while its record exists. These calls
+/// are every keychain call, wipe and `unlink`. The removal of a temporary file is exempt. So is
+/// every `rmdir`, which removes only an empty directory.
+pub(crate) fn record_guard(calls: &[Call], index: usize) -> bool {
     let call = calls[index];
-    let removes = matches!(call.op, "unlink" | "rmdir") && !call.temp;
-    call.op.starts_with("kc.") || call.op == "wipe" || removes
-}
-
-/// Names the calls that a create may make only while its rollback's record exists. Deletions of
-/// the store's items always need the record. Once a keyring was committed, every wipe, removal
-/// and staging deletion needs the record too. The promotion's staging deletion, the removal of a
-/// temporary file and the removal of a made directory after the record are exempt.
-pub(crate) fn create_guard(calls: &[Call], index: usize) -> bool {
-    let op = calls[index].op;
-    if matches!(op, "kc.delete.floor" | "kc.delete.pwslot") {
-        return true;
-    }
-    if !calls[..=index].iter().any(|call| call.committed) {
-        return false;
-    }
-    match op {
-        "kc.delete.staging" => !promotes(calls, index),
+    match call.op {
         "wipe" => true,
-        "unlink" => !calls[index].temp,
-        "rmdir" => !restores(calls, index),
-        _ => false,
+        "unlink" => !call.temp,
+        op => op.starts_with("kc."),
     }
-}
-
-/// Reports whether the staging deletion at `index` finishes a promotion, which reads the promoted
-/// item back first.
-fn promotes(calls: &[Call], index: usize) -> bool {
-    index > 0 && calls[index - 1].op == "kc.get.pwslot"
-}
-
-/// Reports whether the call at `index` follows the removal of the record, like the restore of a
-/// made directory.
-fn restores(calls: &[Call], index: usize) -> bool {
-    let seen = calls[..index].iter().position(|call| call.recorded);
-    seen.is_some_and(|at| calls[at..=index].iter().any(|call| !call.recorded))
 }
 
 /// Checks that a committed keyring outlives a run without an erase record. Only a recorded

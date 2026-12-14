@@ -69,10 +69,8 @@ fn fallback_create_mismatch_rolls_back_cleanly_and_retry_succeeds() {
         .list_accounts(KeychainDomain::UnlockSecret)
         .unwrap()
         .is_empty());
-    assert!(kc
-        .list_accounts(KeychainDomain::VersionFloor)
-        .unwrap()
-        .is_empty());
+    let floors = kc.list_accounts(KeychainDomain::VersionFloor).unwrap();
+    assert_eq!(floors.len(), 1, "erase keeps the floor item");
 
     let pass = pw("matching-pass-1");
     let good = CreateAuth::KeychainWithPasswordFallback {

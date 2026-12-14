@@ -14,7 +14,7 @@ submodule and both fuzz targets declare `#![forbid(unsafe_code)]`. Unsafe FFI st
 `src/fs_unix.rs` with its `src/fs_unix/time_machine.rs`, `src/mac_cf.rs`, `src/mac_keychain.rs`
 and test-only `src/mac_tests.rs`.
 
-## Directory layout and filesystem rules (`layout.rs`, `fs_*.rs`, `root.rs`, `dir_origin.rs`)
+## Directory layout and filesystem rules (`layout.rs`, `fs_*.rs`, `root.rs`)
 
 Each desktop wallet lives inside one dedicated `0700` directory owned by the current user.
 
@@ -45,31 +45,21 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   path. A second opener fails with `StorageError::InUse`. `Drop` calls `unlock` before closing the
   descriptor. `HardenedRoot::open_existing` performs zero writes, so `probe_wallet` stays free of
   side effects.
-- **Empty directory creation and mode tightening.** `create_wallet` requires a new owned directory,
-  or an existing one that holds only an interrupted create's leftovers. Those leftovers are a
-  non-directory `keyring.tmp` and `state-<16 hex>` directories that `ofw_keyslot::start`'s sweep
-  can clean. Such a directory belongs to this user. When the owner may list the directory, it
-  holds only `state` and `state.tmp` entries. Each entry is a symlink, or a regular file that this
-  user owns. The sweep runs under the lock. It gives an owned state directory `0700` and an owned
-  single-link file the owner's write bit before the wipe. Before the sweep wipes an entry,
-  `fstatat` checks the entry's type and links without opening the entry. A hard link, a socket
-  or a FIFO only loses its name. A `keyring` refuses with `AlreadyExists`, an `erase` record with
-  `ErasePending` and any other entry with `DirectoryNotEmpty`. `HardenedRoot::create_empty` makes
-  an absent directory and reads its device and inode with `lstat`. It locks the directory and
-  treats the directory as made only when the pair matches. It records the mode in a `DirOrigin`
-  and tightens the mode to `0700` through the locked descriptor. A directory that the owner may
-  not list gets the owner's read and search bits for the entry check. A failed check puts the old
-  mode back. New folders get exactly `0700` and new files exactly `0600` under any umask that
-  lets create open the new folder, each through a descriptor. Other systems need the owner's read
-  bit for the open, and macOS needs the owner's search bit. Under a umask that clears the needed
-  bit, create removes the folder that create made and returns `RestrictiveUmask`. Create excludes the folder from backups right after the lock, before the
-  sweep. A failure
-  before the lock leaves the directory, because another session may hold the lock. A later
-  failure runs `DirOrigin::restore` under the lock. After a definite create failure,
-  `DirOrigin::restore` removes a directory that create made. A found directory gets back its mode,
-  and loses the exclusion only when create added the attribute. Restore refuses a directory that
-  still holds an entry, so creation leftovers stay private until the next create. The mode goes
-  back even when the exclusion removal fails.
+- **Empty directory creation and mode tightening.** `create_wallet` takes only an absent
+  directory or an empty one that this user owns. A regular `erase.tmp` passes too, because a crash
+  in the record write leaves the file. A `keyring` refuses with `AlreadyExists`, an `erase` record
+  with `ErasePending` and any other entry with `DirectoryNotEmpty`. The entry stays.
+  `HardenedRoot::create_empty` makes an absent directory and reads its device and inode with
+  `lstat`. It locks the directory and treats the directory as made only when the pair matches. It
+  checks the entries without a mode change, so a refused folder keeps its mode. It then tightens
+  the mode to `0700` through the locked descriptor. A made directory gets `0700` before the check,
+  because the umask can clear the owner's read bit. New folders get exactly `0700` and new files
+  exactly `0600` under any umask that lets create open the new folder, each through a descriptor.
+  Other systems need the owner's read bit for the open, and macOS needs the owner's search bit.
+  Under a umask that clears the needed bit, create removes the folder that create made and
+  returns `RestrictiveUmask`. A failure before the lock leaves the directory, because another
+  session may hold the lock. A later failure before the record removes a made directory and
+  leaves a found directory with at most the `0700` fix.
 - **Ownership, link and identity checks.** Every file open checks `symlink_metadata` and post-open
   `fstat` metadata. Each file must be regular with `nlink == 1`, `uid == geteuid()`,
   `mode & 0o077 == 0` and unchanged `(dev, ino)`. `HardenedRoot` and `WalletStates` verify
@@ -114,9 +104,9 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   because a newer app may have written the entry.
 - **Time Machine exclusion.** On macOS, `create_wallet` and post-keyring-check `open_with_*` set
   `com.apple.metadata:com_apple_backup_excludeItem` on the open directory descriptor via
-  `fsetxattr` (decision 22). Create sets the attribute before any secret reaches the disk. The
-  first `fsetxattr` uses `XATTR_CREATE`, so its success tells create that the attribute is new.
-  On `EEXIST` a second call writes the sticky value, and undo keeps the attribute.
+  `fsetxattr` (decision 22). Create sets the attribute right after its erase record, before any
+  keychain call or secret. One `fsetxattr` writes the sticky value, whether or not the attribute
+  exists. A failed create keeps the attribute.
   Unsupported filesystems surface `BackupWarning::TimeMachineExclusionFailed` without blocking
   unlock.
 
@@ -185,34 +175,26 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   `validate_account`. Above the cap, a listing fails with `InvalidData`. Open's sweep then reports
   the failure, and erase stops with its record kept. Probe names each item, so the cap never
   affects probe.
-- **Keychain creation and crash staging (`wallet_create.rs`, `new_wallet.rs`,
-  `keychain_enroll.rs`).** `create_wallet` checks `supports_floor()` before creating directories,
-  acquires `HardenedRoot`'s exclusive `flock` and confirms `Start::Empty` before staging
+- **Keychain creation and crash staging (`wallet_create.rs`, `keychain_enroll.rs`).** Create
+  checks `supports_floor()` before it makes a directory. It acquires `HardenedRoot`'s exclusive
+  `flock`, checks that the directory is empty and writes the erase record before staging
   `staging.<hash>`. Following design 24's enrollment step 5, it reads the staged secret back. The
   first enrollment pass uses the secret in memory, and the second pass uses the readback. After
   `Store::create` commits, the secret goes to `pwslot.<store_id>.<slot_id>`. The staging item is
   deleted only after the promoted item reads back equal in constant time. A failed deletion shows
   in `OpenedWallet::keychain_cleanup_issue`. Staged-secret recovery at open uses the same verified
-  promotion, and the open's sweep reports a failed deletion of the staging item. A create that
-  commits but can't finish returns `StorageError::CreatedIncomplete`, which names the missing part
-  with `Incomplete`. The wallet stays. `FallbackPassword` means the password is missing, and the
-  app can offer to add the password. `FallbackCommitted` means the password slot committed and
-  the change's cleanup didn't finish. `FallbackUnconfirmed` means the commit is unknown, so the app
-  checks the slot count first.
-- **Failed creation.** A failed `Store::create` never wipes a file, because `ofw-keyslot` already
-  rolled back what it made or couldn't prove ownership. After `Uncertain`, `Damaged` or `Cleanup`
-  everything stays, the staging item included. Otherwise the staging item goes, and the
-  directory goes back to its prior state once the directory holds nothing. The check reads the
-  disk, because `ofw-keyslot` reports a rollback as `NotCommitted` even when one of its wipes
-  failed. `KeychainWithPasswordFallback` then enrolls the fallback password via
-  `Store::add`. It rolls the new wallet back only on `Password`, `InvalidSlot` or `NotCommitted`,
-  where this session still owns the store. The rollback runs the recorded erase. Inside the
-  record, the erase deletes the store's `floor.<store_id>` item before the live item. The
-  directory goes back to its prior state once the record is gone. A rollback whose record never
-  appeared keeps the whole keychain wallet and returns `CreatedIncomplete(FallbackPassword)`. A
-  rollback that leaves its record returns `ErasePending`, and the next erase finishes the
-  rollback. Any other failure keeps the committed keychain wallet and returns one of the three
-  fallback parts of `Incomplete`. Stale `staging.<hash>` items are swept on
+  promotion, and the open's sweep reports a failed deletion of the staging item. Create hands out
+  the wallet only after its last step deletes the record.
+- **Failed creation (`new_wallet.rs`).** Create writes the erase record right after its entry
+  check and deletes the record as its last step, after the fallback password. Every failure in
+  between rolls the new wallet back, `Uncertain`, `Damaged` and `Cleanup` included. The rollback
+  runs `erase_entries` under the record. The session that made the store proves ownership, so the
+  rollback deletes the store's `pwslot` items and then the folder's staging item. It then wipes
+  the files, deletes the record and removes a directory that create made. It keeps the floor item,
+  like every erase. A found directory stays empty, at `0700` and excluded. A rollback that keeps
+  its record returns `ErasePending`, and the next erase finishes the rollback. Otherwise create
+  returns the failure that started the rollback. A crash leaves the record, so the probe reports
+  `ErasePending`, and erase removes the new wallet. Stale `staging.<hash>` items are swept on
   password-only creation, on keychain opens that no password slot can match and on verified opens.
   Every create reports a failed staging deletion through `keychain_cleanup_issue`.
 - **Probe.** `probe_wallet` reads nothing secret. It checks each `pwslot` item and the folder's
@@ -286,7 +268,7 @@ that this crate cannot safely wipe.
 
 ## Tests and fuzz targets
 
-- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 133 deterministic
+- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 126 deterministic
   tests on macOS with zero live OS keychain writes. `StorageDraw` names every random draw, and a
   test traces the draws. `FaultyKeychain` wraps
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase
@@ -295,8 +277,8 @@ that this crate cannot safely wipe.
   or crashes every numbered call of create, rollback and erase, as
   [ofw-storage-protocol.md](ofw-storage-protocol.md) describes. Each sweep runs in one thread.
   The default run sweeps four representative operations in about a minute on three cores. Run
-  `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 23 sweeps. Two sweeps
-  run create and erase in a child process under a restrictive umask, `0477` on macOS and `0377`
+  `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 18 sweeps. One sweep
+  runs erase in a child process under a restrictive umask, `0477` on macOS and `0377`
   elsewhere. A test runs create under the umask `0577` and expects `RestrictiveUmask`. Keychain tests cover OS
   entropy, `MemoryKeychain`, `NoKeychain`, `KeychainFloor`, CoreFoundation type guards and
   `Security.framework` dictionary attributes. Filesystem tests cover path validation, `0700`/`0600`

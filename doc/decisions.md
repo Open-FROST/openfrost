@@ -520,11 +520,13 @@ repairs. On 2026-12-14 Dan accepted the smaller rules of decision section 10, op
 became plain, create takes only an absent or empty folder, create refuses a narrowing umask, and
 storage no longer repairs owner bits. Each smaller rule removes a class of findings with its code.
 
-A create that commits but can't finish returns `CreatedIncomplete`. The error names the missing
-part: the first commit's cleanup, the keychain item or the fallback password. For the fallback
-password, the error tells a missing password, an unfinished commit and an unknown commit apart.
-The wallet stays, and the app can offer to add a missing password. A create whose rollback
-leaves its erase record returns `ErasePending`, and the next erase finishes the rollback.
+Create takes only an absent or empty folder. It writes the erase record right after its entry
+check, and it deletes the record as its last step. Every failure in between rolls the new wallet
+back under the record, so create finishes or leaves no wallet. A crash leaves the record, and the
+next erase removes the new wallet, which held nothing yet. The earlier rules adopted a found
+folder's leftovers and restored its mode. Those rules caused most findings about found folders,
+and five `CreatedIncomplete` outcomes that the app had to tell apart. A failed create now keeps a
+found folder empty, at `0700` and out of backups.
 
 Erase is plain. It deletes the store's `pwslot` items once a live item opens the keyring at or
 above the floor. It always deletes the folder's own staging item, and never another folder's
@@ -535,8 +537,8 @@ warning before the erase. The registry that kept the items for other copies had 
 moved folder defeated the registry. Plain erase removes the registry with both residuals.
 
 Erase keeps `floor.<store>`, so a restored archive of an erased store can't open below its last
-generation. Only a rollback deletes a floor item, because the rollback's store never reached the
-caller. Each floor raise reads the floor back and raises the floor again while the stored value is
+generation. A rolled-back create keeps its floor item too, and the item holds no secret. Each
+floor raise reads the floor back and raises the floor again while the stored value is
 lower. Another copy can change the floor during an open or a change, so both read the floor once
 more at the end. A higher floor refuses the stale copy and locks a changed session. A missing floor
 on open needs the user's consent again.

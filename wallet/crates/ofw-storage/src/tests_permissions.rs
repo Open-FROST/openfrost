@@ -9,7 +9,7 @@ use std::path::Path;
 use ofw_keyslot::MissingFloor;
 
 use crate::keychain::MemoryKeychain;
-use crate::tests_create::{private_dir, private_file};
+use crate::tests_create::private_file;
 use crate::tests_lifecycle::{TestDir, T0};
 use crate::unlock::CreateAuth;
 use crate::wallet_create::create_wallet;
@@ -175,16 +175,9 @@ fn the_repair_refuses_a_folder_without_a_wallet() {
 #[test]
 fn create_sets_a_found_folder_without_owner_write_to_the_private_mode() {
     let dir = TestDir::new("perm-create");
-    let mut kc = MemoryKeychain::new();
-    let (empty, leftovers) = (dir.0.join("empty"), dir.0.join("leftovers"));
+    let empty = dir.0.join("empty");
     fs::create_dir(&empty).unwrap();
-    private_dir(&leftovers);
-    let state = private_dir(&leftovers.join("state-00000000000000AB"));
-    private_file(&state.join("state"), b"sealed leftover");
-    for found in [&empty, &leftovers] {
-        set_mode(found, 0o500);
-        drop(create_wallet(found, CreateAuth::Keychain, &mut kc, T0).unwrap());
-        assert_eq!(mode(found), 0o700);
-    }
-    assert!(!state.exists());
+    set_mode(&empty, 0o500);
+    drop(create_wallet(&empty, CreateAuth::Keychain, &mut MemoryKeychain::new(), T0).unwrap());
+    assert_eq!(mode(&empty), 0o700);
 }

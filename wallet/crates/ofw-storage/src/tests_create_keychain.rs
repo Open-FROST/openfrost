@@ -1,4 +1,4 @@
-//! Regression tests for keychain readback, verified promotion and resumable fallback rollback.
+//! Regression tests for keychain readback, promotion and the rollback that erase can finish.
 
 #![forbid(unsafe_code)]
 
@@ -6,7 +6,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use ofw_keyslot::{ChangeCause, ChangeError, MissingFloor};
+use ofw_keyslot::{ChangeCause, ChangeError};
 
 use crate::fault::plan::{self, Mode};
 
@@ -17,9 +17,9 @@ use crate::tests_faulty_keychain::{on_nth, Fault, FaultyKeychain, Op};
 use crate::tests_lifecycle::{pw, TestDir, T0};
 use crate::unlock::{CreateAuth, WalletProbe};
 use crate::wallet_create::create_wallet;
-use crate::wallet_dir::{open_with_keychain, probe_wallet};
+use crate::wallet_dir::probe_wallet;
 use crate::wallet_erase::erase_wallet;
-use crate::{Incomplete, KeychainError, StorageError};
+use crate::{KeychainError, StorageError};
 
 fn accounts(kc: &MemoryKeychain, domain: KeychainDomain) -> Vec<String> {
     kc.list_accounts(domain).unwrap()
@@ -41,21 +41,16 @@ fn enrollment_uses_the_secret_that_the_keychain_reads_back() {
 }
 
 #[test]
-fn staging_stays_until_the_promoted_item_reads_back() {
+fn a_failed_promotion_rolls_the_create_back() {
     let dir = TestDir::new("create-promote");
     let wdir = dir.wallet();
     let pwslot_set = |op, _, account: &str| op == Op::Set && account.starts_with("pwslot.");
     let mut kc = FaultyKeychain::new(MemoryKeychain::new(), on_nth(1, pwslot_set, || Fault::Skip));
 
     let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
-    let unpromoted = Incomplete::KeychainItem(KeychainError::NotFound);
-    assert_eq!(err, StorageError::CreatedIncomplete(unpromoted));
-    let mut kc = kc.inner;
-    let items = accounts(&kc, KeychainDomain::UnlockSecret);
-    assert!(items.len() == 1 && items[0].starts_with("staging."));
-    open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).expect("staging recovers");
-    let items = accounts(&kc, KeychainDomain::UnlockSecret);
-    assert!(items.len() == 1 && items[0].starts_with("pwslot."));
+    assert_eq!(err, StorageError::Keychain(KeychainError::NotFound));
+    assert!(!wdir.exists());
+    assert!(accounts(&kc.inner, KeychainDomain::UnlockSecret).is_empty());
 }
 
 /// Interrupts a fallback rollback with a stray file and lets erase finish the rollback.
@@ -98,21 +93,22 @@ fn a_resumed_rollback_keeps_a_directory_that_create_found() {
     assert_erased(&dir.wallet());
 }
 
+/// The live item stays, and proves ownership to the erase that finishes the rollback.
 #[test]
-fn a_failed_floor_deletion_keeps_the_rollback_record() {
-    let dir = TestDir::new("create-rollback-floor");
+fn a_failed_item_deletion_keeps_the_rollback_record() {
+    let dir = TestDir::new("create-rollback-item");
     let wdir = dir.wallet();
-    let floor_delete =
-        |op, domain, _: &str| op == Op::Delete && domain == KeychainDomain::VersionFloor;
+    let pwslot_delete = |op, _, account: &str| op == Op::Delete && account.starts_with("pwslot.");
     let locked = || Fault::Fail(KeychainError::AuthFailed);
-    let mut kc = FaultyKeychain::new(MemoryKeychain::new(), on_nth(1, floor_delete, locked));
+    let mut kc = FaultyKeychain::new(MemoryKeychain::new(), on_nth(1, pwslot_delete, locked));
     let (one, two) = (pw("correct-horse-first-5"), pw("correct-horse-second-5"));
     let auth = CreateAuth::KeychainWithPasswordFallback {
         typed: &one,
         retyped: &two,
     };
 
-    assert!(create_wallet(&wdir, auth, &mut kc, T0).is_err());
+    let err = create_wallet(&wdir, auth, &mut kc, T0).unwrap_err();
+    assert_eq!(err, StorageError::ErasePending);
     let mut kc = kc.inner;
     assert_eq!(probe_wallet(&wdir, &kc), Ok(WalletProbe::ErasePending));
     erase_wallet(&wdir, &mut kc).expect("erase finishes the rollback");
@@ -141,20 +137,15 @@ fn create_adoption_read() -> usize {
 }
 
 #[test]
-fn a_create_whose_first_adoption_fails_reports_an_incomplete_commit() {
+fn a_create_whose_first_adoption_fails_rolls_back() {
     let at = create_adoption_read();
     let dir = TestDir::new("create-adopt-fails");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     plan::arm(Some((at, Mode::FailOnce)));
     let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
     plan::disarm();
-    assert!(
-        matches!(
-            err,
-            StorageError::CreatedIncomplete(Incomplete::Commit(ChangeError::Damaged(_)))
-        ),
-        "{err:?}"
-    );
-    let reopened = open_with_keychain(&wdir, &mut kc, MissingFloor::Accept);
-    reopened.expect("the staging item opens the committed wallet");
+    let damaged = matches!(err, StorageError::KeyslotChange(ChangeError::Damaged(_)));
+    assert!(damaged, "{err:?}");
+    assert!(!wdir.exists());
+    assert!(accounts(&kc, KeychainDomain::UnlockSecret).is_empty());
 }

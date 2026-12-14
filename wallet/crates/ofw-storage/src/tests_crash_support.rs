@@ -10,7 +10,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 
 use crate::fault::plan::{self, Call, Mode};
-use crate::fs_unix::{exclude_from_time_machine_fd, has_time_machine_exclusion_fd};
+use crate::fs_unix::has_time_machine_exclusion_fd;
 use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain};
 use crate::layout::{ERASE_FILE, ERASE_TEMP_FILE, KEYRING_FILE};
 use crate::tests_crash_fixtures::ExpectedFloor;
@@ -42,8 +42,6 @@ pub(crate) struct Case {
     pub(crate) below_floor: bool,
     /// Holds the device and inode of a directory that every run must keep.
     pub(crate) origin: Option<(u64, u64)>,
-    /// Marks a directory that carried the backup exclusion before the run.
-    pub(crate) prior_exclusion: bool,
     /// Marks a wallet that its keychain item must open once committed.
     pub(crate) opens_with_keychain: bool,
     /// Names the floor item that every erase must keep.
@@ -85,7 +83,6 @@ impl Case {
             kept: Vec::new(),
             below_floor: false,
             origin: None,
-            prior_exclusion: false,
             opens_with_keychain: false,
             floor: None,
         };
@@ -177,12 +174,6 @@ impl Case {
         files
     }
 
-    /// Gives the found directory the Time Machine exclusion before the run.
-    pub(crate) fn exclude(&mut self) {
-        let dir = fs::File::open(&self.dir).unwrap();
-        self.prior_exclusion = exclude_from_time_machine_fd(&dir).unwrap();
-    }
-
     /// Reports whether the directory carries the Time Machine exclusion.
     pub(crate) fn excluded(&self) -> bool {
         let dir = with_owner_bits(&self.dir, OWNER_LIST, || fs::File::open(&self.dir).unwrap());
@@ -226,16 +217,6 @@ pub(crate) fn every_target(calls: Range<usize>, run: impl Fn((usize, Mode))) {
         broken.len(),
         broken.join("\n")
     );
-}
-
-/// Returns the first call of the erase record's write, which starts with the `unlink` of a stale
-/// `erase.tmp`.
-pub(crate) fn record_write(calls: &[Call]) -> usize {
-    let recorded = calls.iter().position(|call| call.recorded).unwrap();
-    calls[..recorded]
-        .iter()
-        .rposition(|call| call.op == "unlink")
-        .unwrap()
 }
 
 /// Describes one run for a failure message, and checks that the run reached its target.

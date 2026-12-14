@@ -144,6 +144,9 @@ and the tree schema.
   development signer uses a pseudo-terminal. OpenFROST plans phone support separately.
 - **One erase costs every copy its keychain unlock.** Plain erase deletes the store's keychain
   items. Another copy then opens only with a fallback password, and the app warns first (ADR 49).
+- **Create takes only an empty folder.** Any entry in a found folder refuses create. A failed
+  create keeps a found folder empty, at `0700` and out of backups. A crashed create can't resume,
+  and the next erase removes the new wallet.
 - **Repair covers the folder's mode only.** `repair_wallet_permissions` fixes a wallet folder's
   mode. A wallet file that gained group or other permission bits still fails to open, and the user
   must fix the file's mode by hand.

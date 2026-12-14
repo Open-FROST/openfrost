@@ -1,18 +1,20 @@
-//! A wallet directory locked for creation, and the rules that undo a failed create.
+//! A wallet directory locked for creation under create's erase record, and the rollback that a
+//! failed create runs.
+//!
+//! Create writes the record right after the lock and deletes the record as its last step. Every
+//! failure in between erases what create wrote. A crash leaves the record, and the next erase
+//! finishes the rollback.
 
 #![forbid(unsafe_code)]
 
 use std::path::Path;
 
-use ofw_keyslot::{
-    start, ChangeError, NewFactor, NewSlot, Password, Platform, RekeyClock, SlotId, Start, Store,
-};
+use ofw_keyslot::{ChangeError, NewFactor, NewSlot, Password, Platform, RekeyClock, SlotId, Store};
 
-use crate::dir_origin::DirOrigin;
 use crate::entropy::OsEntropy;
 use crate::erase_owner::OwnedItems;
-use crate::erase_record::{write_erase_record, RecordWriteError};
-use crate::keychain::{KeychainBackend, KeychainDomain};
+use crate::erase_record::{erase_pending, remove_erase_record, write_erase_record};
+use crate::keychain::KeychainBackend;
 use crate::record::unix_to_clock;
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
@@ -21,44 +23,57 @@ use crate::wallet_erase::erase_entries;
 use crate::wallet_session::OpenedWallet;
 use crate::StorageError;
 
-/// A locked, empty wallet directory that no store has committed to yet.
-pub(crate) struct NewWallet {
-    pub(crate) root: HardenedRoot,
-    states: WalletStates,
-    pub(crate) origin: DirOrigin,
+/// What a rollback needs besides the directory lock.
+struct Undo {
     /// The account of the folder's staging item.
-    pub(crate) staging: String,
+    staging: String,
+    /// Marks a directory that this create made, which the rollback removes.
+    made: bool,
+}
+
+/// A locked, empty wallet directory that holds create's erase record and no store yet.
+pub(crate) struct NewWallet {
+    root: HardenedRoot,
+    states: WalletStates,
+    undo: Undo,
+}
+
+/// A committed new wallet whose create hasn't finished. The erase record still guards the wallet.
+pub(crate) struct Draft {
+    pub(crate) wallet: OpenedWallet,
+    owned: Option<OwnedItems>,
+    undo: Undo,
 }
 
 impl NewWallet {
-    /// Locks an empty directory, excludes the directory from Time Machine and lets `start` sweep
-    /// an interrupted create's leftovers. The exclusion comes first, so leftovers that a failed
-    /// sweep keeps stay out of backups.
+    /// Makes or finds an empty directory and takes the lock. It then writes create's erase record
+    /// and excludes the directory from Time Machine before any secret exists.
     pub(crate) fn lock(
         dir: &Path,
         kc: &mut dyn KeychainBackend,
         now_unix: u64,
     ) -> Result<Self, StorageError> {
-        let (mut root, mut origin) = HardenedRoot::create_empty(dir.to_path_buf())?;
-        let added = root.apply_time_machine_exclusion();
-        origin.note_exclusion(added);
-        let mut states = first_states(&root, now_unix);
-        let prepared = (staging_account_for_dir(root.path()))
-            .and_then(|staging| sweep_leftovers(&mut root, &mut states, kc).map(|()| staging));
-        let staging = match prepared {
+        let (root, made) = HardenedRoot::create_empty(dir.to_path_buf())?;
+        let staging = match staging_account_for_dir(root.path()) {
             Ok(staging) => staging,
-            Err(StorageError::AlreadyExists) => return Err(StorageError::AlreadyExists),
-            Err(err) => {
-                let _ = origin.restore(root);
-                return Err(err);
-            }
+            Err(err) => return Err(Undo::abandon(root, made, err)),
         };
-        Ok(Self {
+        let states = first_states(&root, now_unix);
+        let mut new = Self {
             root,
             states,
-            origin,
-            staging,
-        })
+            undo: Undo { staging, made },
+        };
+        if let Err(err) = write_erase_record(&new.root) {
+            return Err(new.after_record_failure(err, kc));
+        }
+        new.root.apply_time_machine_exclusion();
+        Ok(new)
+    }
+
+    /// Returns the account of the folder's staging item.
+    pub(crate) fn staging(&self) -> &str {
+        &self.undo.staging
     }
 
     /// Creates the store with one password slot, enrolled from two separate entries.
@@ -75,29 +90,80 @@ impl NewWallet {
         })
     }
 
-    /// Hands the committed store and the directory lock to a wallet session.
-    pub(crate) fn into_wallet(self, store: Store) -> (OpenedWallet, DirOrigin) {
+    /// Hands the committed store and the lock to a session. A rollback deletes the items of the
+    /// keychain slot `kc_slot`.
+    pub(crate) fn into_draft(self, store: Store, kc_slot: Option<SlotId>) -> Draft {
+        let owned = kc_slot.map(|slot| OwnedItems::of_new_store(store.store_id(), slot));
         let wallet = OpenedWallet::from_parts(self.root, self.states, store);
-        (wallet, self.origin)
+        Draft {
+            wallet,
+            owned,
+            undo: self.undo,
+        }
     }
 
-    /// Undoes a failed `Store::create`. It never wipes a file, because `ofw-keyslot` already
-    /// rolled back what it made, or refused because it couldn't prove that this session owns
-    /// the directory. The restore checks the disk, because `ofw-keyslot` reports a rolled-back
-    /// create even when a wipe of that rollback failed.
-    pub(crate) fn abandon(
+    /// Rolls back a create that failed before its store committed, and returns `err`.
+    pub(crate) fn fail(self, err: StorageError, kc: &mut dyn KeychainBackend) -> StorageError {
+        self.undo.roll_back(self.root, None, err, kc)
+    }
+
+    /// Answers a failed record write. A failure after the record's rename leaves the record, and
+    /// the rollback runs under the record. Without the record, create wrote nothing else, so only
+    /// a made directory goes. A failed read leaves the directory to the probe.
+    fn after_record_failure(self, err: StorageError, kc: &mut dyn KeychainBackend) -> StorageError {
+        match erase_pending(&self.root) {
+            Ok(true) => self.fail(err, kc),
+            Ok(false) => Undo::abandon(self.root, self.undo.made, err),
+            Err(_) => StorageError::ErasePending,
+        }
+    }
+}
+
+impl Draft {
+    /// Deletes create's erase record, last, and hands out the wallet. A failed deletion rolls the
+    /// wallet back.
+    pub(crate) fn finish(self, kc: &mut dyn KeychainBackend) -> Result<OpenedWallet, StorageError> {
+        match remove_erase_record(&self.wallet.root) {
+            Ok(()) => Ok(self.wallet),
+            Err(err) => Err(self.fail(err, kc)),
+        }
+    }
+
+    /// Rolls back a committed new wallet, and returns `err`. The session that made the store
+    /// proves ownership of its items.
+    pub(crate) fn fail(self, err: StorageError, kc: &mut dyn KeychainBackend) -> StorageError {
+        let Draft {
+            wallet,
+            owned,
+            undo,
+        } = self;
+        undo.roll_back(wallet.into_root(), owned.as_ref(), err, kc)
+    }
+}
+
+impl Undo {
+    /// Erases what create wrote under its record, and then removes a directory that create made.
+    /// A failed erase keeps the record, because the record goes last. Create then returns
+    /// `ErasePending`, and the next erase finishes the rollback.
+    fn roll_back(
         self,
-        err: &ChangeError,
-        staging: Option<&str>,
+        mut root: HardenedRoot,
+        owned: Option<&OwnedItems>,
+        err: StorageError,
         kc: &mut dyn KeychainBackend,
-    ) {
-        if may_have_committed(err) {
-            return;
+    ) -> StorageError {
+        match erase_entries(&mut root, &self.staging, owned, kc) {
+            Ok(()) => Undo::abandon(root, self.made, err),
+            Err(_) => StorageError::ErasePending,
         }
-        if let Some(account) = staging {
-            let _ = kc.delete(KeychainDomain::UnlockSecret, account);
+    }
+
+    /// Removes a directory that create made and that holds nothing of create's, and returns `err`.
+    fn abandon(root: HardenedRoot, made: bool, err: StorageError) -> StorageError {
+        if made {
+            let _ = root.remove_locked_dir();
         }
-        let _ = self.origin.restore(self.root);
+        err
     }
 }
 
@@ -106,67 +172,4 @@ fn first_states(root: &HardenedRoot, now_unix: u64) -> WalletStates {
     let (secs, day) = unix_to_clock(now_unix);
     let (path, fd, dev_ino) = (root.path().to_path_buf(), root.dir_fd(), root.dev_ino());
     WalletStates::new(path, fd, dev_ino, RekeyClock::at_rekey(secs, day))
-}
-
-/// Lets `start` sweep an interrupted create's leftovers. A keyring that appeared since the entry
-/// check refuses the create.
-fn sweep_leftovers(
-    root: &mut HardenedRoot,
-    states: &mut WalletStates,
-    kc: &mut dyn KeychainBackend,
-) -> Result<(), StorageError> {
-    let started = with_desktop_env(root, states, kc, |env| start(env, Platform::Desktop));
-    match started.map_err(StorageError::KeyslotStart)? {
-        Start::Empty => Ok(()),
-        Start::Keyring(_) => Err(StorageError::AlreadyExists),
-    }
-}
-
-/// The store may exist, so every file stays, and so does the staging item, which may then hold
-/// the only copy of the keychain secret.
-fn may_have_committed(err: &ChangeError) -> bool {
-    matches!(
-        err,
-        ChangeError::Uncertain(_) | ChangeError::Damaged(_) | ChangeError::Cleanup(_)
-    )
-}
-
-/// The outcome of a new wallet's rollback.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Rollback {
-    /// The rollback erased the new wallet and removed its record.
-    Erased,
-    /// The record never reached the directory, so the whole wallet stays.
-    Kept,
-    /// The record exists, and the erase didn't finish. The next erase finishes the rollback.
-    Pending,
-}
-
-/// Erases a new wallet whose fallback enrollment failed while this session still owned the store.
-///
-/// The erase runs under the erase record, so an interruption leaves an erase that
-/// [`crate::erase_wallet`] finishes. The store never reached the caller, so its floor item goes
-/// too, before the live item that proves ownership. Once the record is gone, the directory gets
-/// back its prior state. A resumed erase keeps the floor item and leaves the directory at `0700`.
-pub(crate) fn rollback_new_wallet(
-    wallet: OpenedWallet,
-    kc_slot: SlotId,
-    origin: DirOrigin,
-    kc: &mut dyn KeychainBackend,
-) -> Rollback {
-    let store_id = wallet.store_id();
-    let mut root = wallet.into_root();
-    match write_erase_record(&root) {
-        Ok(()) => {}
-        Err(RecordWriteError::Unpublished(_)) => return Rollback::Kept,
-        Err(RecordWriteError::Published(_)) => return Rollback::Pending,
-    }
-    let owned = OwnedItems::of_new_store(store_id, kc_slot);
-    let erased = (staging_account_for_dir(root.path()))
-        .and_then(|staging| erase_entries(&mut root, &staging, Some(&owned), kc));
-    if erased.is_err() {
-        return Rollback::Pending;
-    }
-    let _ = origin.restore(root);
-    Rollback::Erased
 }

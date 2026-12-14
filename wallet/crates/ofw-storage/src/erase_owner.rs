@@ -19,9 +19,6 @@ use crate::StorageError;
 pub(crate) struct OwnedItems {
     pub(crate) store_id: StoreId,
     pub(crate) live_slots: Vec<SlotId>,
-    /// Deletes the store's floor item too. Only a rollback sets this, because its store never
-    /// reached a caller, so no older copy of the store needs the floor.
-    pub(crate) with_floor: bool,
 }
 
 impl OwnedItems {
@@ -31,7 +28,6 @@ impl OwnedItems {
         Self {
             store_id,
             live_slots: vec![kc_slot],
-            with_floor: true,
         }
     }
 }
@@ -54,7 +50,6 @@ pub(crate) fn prove_ownership(
     Ok(live_slots.map(|live_slots| OwnedItems {
         store_id: keyring.header().store_id,
         live_slots,
-        with_floor: false,
     }))
 }
 

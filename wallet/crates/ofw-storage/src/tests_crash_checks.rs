@@ -7,7 +7,6 @@ use std::path::PathBuf;
 
 use crate::fault::plan::Call;
 use crate::keychain::{KeychainBackend, KeychainDomain};
-use crate::layout::{is_hex_state_dir, KEYRING_TEMP_FILE};
 use crate::tests_crash_guards::assert_same_dir;
 use crate::tests_crash_support::{Case, Fault, PRIOR_MODE};
 use crate::unlock::WalletProbe;
@@ -80,13 +79,13 @@ pub(crate) fn assert_kept(case: &Case, before: &Before, calls: &[Call], trace: &
     );
 }
 
-/// Checks that create excludes the directory from backups before its sweep's first change, so
-/// that leftovers which a failed sweep keeps stay out of backups.
-pub(crate) fn assert_excluded_before_sweep(calls: &[Call], trace: &str) {
-    let first = |op: &str| calls.iter().position(|call| call.op == op);
-    let (excluded, swept) = (first("setxattr"), first("unlink"));
-    let ordered = matches!((excluded, swept), (Some(x), Some(s)) if x < s);
-    assert!(ordered, "{trace}: the sweep ran before the exclusion");
+/// Checks that create excludes the directory from backups before its first keychain call, and so
+/// before any secret exists.
+pub(crate) fn assert_excluded_before_keychain(calls: &[Call], trace: &str) {
+    let excluded = calls.iter().position(|call| call.op == "setxattr");
+    let keychain = calls.iter().position(|call| call.op.starts_with("kc."));
+    let ordered = matches!((excluded, keychain), (Some(x), Some(k)) if x < k);
+    assert!(ordered, "{trace}: a keychain call ran before the exclusion");
 }
 
 /// Describes a successful create's wallet: its live `pwslot` items, its slots and the floor's
@@ -134,69 +133,36 @@ fn assert_floor(case: &Case, generation: u64, trace: &str) {
 /// Create gives a wallet directory this mode.
 const PRIVATE_MODE: u32 = 0o700;
 
-/// Checks a definite create failure: no item of the new store stays, and the directory is back
-/// once it holds nothing. A failed call of an undo can leave creation leftovers, which the next
-/// create sweeps. The leftovers keep a directory that create tightened private until then. A failed
-/// call of the undo itself excuses the one change that the call makes.
+/// Checks a create failure without a record: no unlock item of the new store stays, and the
+/// directory holds nothing. A found directory stays, `0700` once create tightened the directory
+/// and excluded once create set the exclusion. A made directory goes, unless the failed call is
+/// the lock, the `lstat` after `mkdir` or the directory's removal.
 pub(crate) fn assert_undone(case: &Case, fault: Fault, trace: &str) {
-    let faulted = fault.op;
-    assert_no_items(case, faulted, trace);
-    let left = if case.exists() {
-        case.entries()
-    } else {
-        Vec::new()
-    };
-    let leftovers = left
-        .iter()
-        .all(|name| name == KEYRING_TEMP_FILE || is_hex_state_dir(name));
-    assert!(leftovers, "{trace}: entries stay: {left:?}");
-    // A failed listing keeps the directory private, as leftovers do.
-    if !left.is_empty() || faulted == "readdir" {
-        return assert_leftovers_private(case, fault, trace);
-    }
-    if !case.existed {
-        // A failed lock leaves the empty directory to the session that may hold the lock.
-        let kept = case.exists();
-        assert!(
-            kept || faulted != "flock",
-            "{trace}: removed an unlocked directory"
-        );
-        // A failed lstat leaves create without the made folder's identity, so the folder stays.
-        let removable = matches!(faulted, "rmdir" | "flock" | "lstat");
-        return assert!(removable || !kept, "{trace}: create left its directory");
-    }
-    assert_restored(case, faulted, trace);
-}
-
-/// Checks that leftovers keep the private mode and the backup exclusion once create set the mode
-/// and the exclusion. The exclusion exists only on macOS.
-fn assert_leftovers_private(case: &Case, fault: Fault, trace: &str) {
-    let private = !fault.tightened || case.mode() == PRIVATE_MODE;
-    assert!(private, "{trace}: leftovers lost their private mode");
-    let excluded = !cfg!(target_os = "macos") || !fault.excluded || case.excluded();
-    assert!(excluded, "{trace}: leftovers lost their backup exclusion");
-}
-
-/// Checks that no floor item or unlock item of the new store stays. A failed deletion of the
-/// staging item excuses that item.
-fn assert_no_items(case: &Case, faulted: &str, trace: &str) {
-    let floors = case.own_accounts(KeychainDomain::VersionFloor);
-    assert!(floors.is_empty(), "{trace}: a floor item stays: {floors:?}");
-    let mut items = case.own_accounts(KeychainDomain::UnlockSecret);
-    items.retain(|acct| faulted != "kc.delete.staging" || *acct != case.staging());
+    let items = case.own_accounts(KeychainDomain::UnlockSecret);
     assert!(items.is_empty(), "{trace}: unlock items stay: {items:?}");
+    if !case.exists() {
+        return assert!(!case.existed, "{trace}: removed a found directory");
+    }
+    let left = case.entries();
+    assert!(left.is_empty(), "{trace}: entries stay: {left:?}");
+    if case.existed {
+        return assert_found_kept(case, fault, trace);
+    }
+    let kept = matches!(fault.op, "rmdir" | "flock" | "lstat");
+    assert!(kept, "{trace}: create left its directory");
 }
 
-/// Checks that a found directory got back its prior mode and its prior backup exclusion.
-fn assert_restored(case: &Case, faulted: &str, trace: &str) {
-    let mode_kept = faulted == "fchmod" || case.mode() == PRIOR_MODE;
-    assert!(
-        mode_kept,
-        "{trace}: the directory keeps mode {:o}",
-        case.mode()
-    );
-    let exclusion_back = faulted == "removexattr" || case.excluded() == case.prior_exclusion;
-    assert!(exclusion_back, "{trace}: the backup exclusion changed");
+/// Checks the mode and the backup exclusion of a found directory after a failed create. The
+/// exclusion exists only on macOS.
+fn assert_found_kept(case: &Case, fault: Fault, trace: &str) {
+    let mode = if fault.tightened {
+        PRIVATE_MODE
+    } else {
+        PRIOR_MODE
+    };
+    assert_eq!(case.mode(), mode, "{trace}: the directory's mode");
+    let excluded = cfg!(target_os = "macos") && fault.excluded;
+    assert_eq!(case.excluded(), excluded, "{trace}: the backup exclusion");
 }
 
 /// Checks the state after recovery: the directory is empty, and no item of the wallet stays but

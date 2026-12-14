@@ -16,7 +16,7 @@ use crate::tests_lifecycle::{pw, TestDir, T0};
 use crate::unlock::{CreateAuth, Reauth};
 use crate::wallet_create::create_wallet;
 use crate::wallet_session::OpenedWallet;
-use crate::{Incomplete, StorageError};
+use crate::StorageError;
 
 /// Returns the generation of the keyring at `keyring`, or `None` before the first commit.
 fn generation_on_disk(keyring: &Path) -> Option<u64> {
@@ -116,8 +116,9 @@ fn a_password_replaced_while_another_copy_commits_sweeps_no_item() {
     assert!(kc.inner.borrow().contains(unlock, &newer_item).unwrap());
 }
 
+/// The new store never reached the caller, so create rolls the new wallet back.
 #[test]
-fn a_fallback_added_while_another_copy_commits_reports_the_password_added() {
+fn a_fallback_added_while_another_copy_commits_rolls_back() {
     let dir = TestDir::new("floor-rises-fallback");
     let newer = newer_copy_after_commit(dir.wallet().join(KEYRING_FILE), 1);
     let mut kc = FloorRace::new(MemoryKeychain::new(), newer);
@@ -127,6 +128,11 @@ fn a_fallback_added_while_another_copy_commits_reports_the_password_added() {
         retyped: &one,
     };
     let created = create_wallet(&dir.wallet(), auth, &mut kc, T0);
-    let added = Incomplete::FallbackCommitted(stale());
-    assert_eq!(created.err(), Some(StorageError::CreatedIncomplete(added)));
+    assert_eq!(created.err(), Some(StorageError::KeyslotChange(stale())));
+    assert!(!dir.wallet().exists());
+    let items = kc
+        .inner
+        .borrow()
+        .list_accounts(KeychainDomain::UnlockSecret);
+    assert!(items.unwrap().is_empty());
 }

@@ -136,39 +136,6 @@ impl fmt::Display for FormatError {
 
 impl std::error::Error for FormatError {}
 
-/// Names the part of a committed create that didn't finish. Every variant leaves a wallet that
-/// opens. A fallback create that stops at `Commit` or `KeychainItem` has no fallback password.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Incomplete {
-    /// `ofw-keyslot` committed the keyring, and then adoption, cleanup or the floor raise failed.
-    /// The staging item keeps a keychain secret, and the next open finishes the commit.
-    Commit(ChangeError),
-    /// Create couldn't promote the keychain secret. The staging item keeps the secret, and the
-    /// next keychain open promotes the secret.
-    KeychainItem(KeychainError),
-    /// Create didn't add the fallback password. The wallet opens with its keychain item, and the
-    /// app offers to add the password.
-    FallbackPassword,
-    /// Create added the fallback password, and then the change's adoption or cleanup failed. The
-    /// wallet opens with either slot, and the next open finishes the change.
-    FallbackCommitted(ChangeError),
-    /// Create couldn't tell whether the fallback password reached the keyring. The app opens the
-    /// wallet and checks the slot count before the app offers the password again.
-    FallbackUnconfirmed(ChangeError),
-}
-
-impl fmt::Display for Incomplete {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Commit(_) => "the wallet's first commit didn't finish",
-            Self::KeychainItem(_) => "the keychain unlock item wasn't finished",
-            Self::FallbackPassword => "the fallback password wasn't added",
-            Self::FallbackCommitted(_) => "the fallback password's commit didn't finish",
-            Self::FallbackUnconfirmed(_) => "the fallback password couldn't be confirmed",
-        })
-    }
-}
-
 /// Redacted error returned by wallet storage operations without carrying paths or secrets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StorageError {
@@ -214,9 +181,6 @@ pub enum StorageError {
     KeyslotChange(ChangeError),
     /// Password validation or derivation failed.
     Password(PasswordError),
-    /// Create made the wallet but couldn't finish. The wallet stays, and the cause names the
-    /// missing part.
-    CreatedIncomplete(Incomplete),
     /// The wallet folder's mode is no longer `0700`. The app asks the user to confirm a repair and
     /// then calls [`crate::repair_wallet_permissions`].
     PermissionsChanged,
@@ -250,7 +214,6 @@ impl fmt::Display for StorageError {
             Self::KeyslotOpen(err) => err.fmt(f),
             Self::KeyslotChange(err) => err.fmt(f),
             Self::Password(err) => err.fmt(f),
-            Self::CreatedIncomplete(part) => write!(f, "create made the wallet, but {part}"),
             Self::PermissionsChanged => f.write_str("the wallet folder's permissions changed"),
             Self::RestrictiveUmask => f.write_str("the umask keeps the owner from a new folder"),
         }

@@ -14,7 +14,6 @@ use crate::layout::KEYRING_TEMP_FILE;
 use crate::root::HardenedRoot;
 use crate::tests_create::private_dir;
 use crate::tests_lifecycle::{TestDir, T0};
-use crate::tests_permissions::opens_folder;
 use crate::unlock::CreateAuth;
 use crate::wallet_create::create_wallet;
 use crate::wallet_erase::erase_wallet;
@@ -52,9 +51,9 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
-/// A found folder that this system can't open keeps its mode, and create names the open.
+/// Create changes no mode before it lists a found folder, so the folder keeps its mode.
 #[test]
-fn create_takes_a_found_folder_that_the_owner_may_not_list() {
+fn create_refuses_a_found_folder_that_the_owner_may_not_list() {
     let dir = TestDir::new("modes-found");
     let mut kc = MemoryKeychain::new();
     for found in [0o300, 0o100, 0o600] {
@@ -62,27 +61,13 @@ fn create_takes_a_found_folder_that_the_owner_may_not_list() {
         fs::create_dir(&wdir).unwrap();
         set_mode(&wdir, found);
         let created = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).map(drop);
-        if opens_folder(found) {
-            created.unwrap_or_else(|e| panic!("{found:o}: {e:?}"));
-            assert_eq!(mode(&wdir), 0o700, "{found:o}");
-        } else {
-            let denied = StorageError::Io("open_dir", ErrorKind::PermissionDenied);
-            assert_eq!(created, Err(denied), "{found:o}");
-            assert_eq!(mode(&wdir), found);
-        }
+        let denied = matches!(
+            created,
+            Err(StorageError::Io(_, ErrorKind::PermissionDenied))
+        );
+        assert!(denied, "{found:o}: {created:?}");
+        assert_eq!(mode(&wdir), found);
     }
-}
-
-#[test]
-fn create_sweeps_leftovers_without_owner_bits() {
-    let dir = TestDir::new("modes-leftovers");
-    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
-    private_dir(&wdir);
-    file_with_mode(&wdir.join(KEYRING_TEMP_FILE), 0o200);
-    state_leftover(&wdir, "state-00000000000000AB", [0o300, 0o200, 0o400]);
-    state_leftover(&wdir, "state-00000000000000AC", [0o700, 0o000, 0o400]);
-    drop(create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap());
-    assert_eq!(names(&wdir), ["keyring", "state-0000000000000001"]);
 }
 
 #[test]
@@ -112,9 +97,9 @@ fn create_keeps_a_folder_that_took_the_place_of_the_made_folder() {
     set_mode(&path, 0o755);
     plan::arm_watching(None, None);
     drop(HardenedRoot::lock_empty(&path, None));
-    let capture = plan::disarm_calls().iter().position(|c| c.op == "fstat");
+    let listing = plan::disarm_calls().iter().position(|c| c.op == "readdir");
     set_mode(&path, 0o755);
-    plan::arm(Some((capture.unwrap(), Mode::FailOnce)));
+    plan::arm(Some((listing.unwrap(), Mode::FailOnce)));
     let locked = HardenedRoot::lock_empty(&path, Some(made));
     plan::disarm();
     assert!(locked.is_err());
