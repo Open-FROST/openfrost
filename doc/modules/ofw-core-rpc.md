@@ -18,9 +18,10 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
   straight into one 513-byte `Secret` buffer that wipes on drop.
 - On HTTP 401 with `AuthSource::CookieFile`, `CoreRpcClient` reloads `.cookie` at most once per
   call. An early connection reset or a failed 401 retry wipes cached credentials.
-- `RpcAuth`, `CoreRpcClient`, `ImportDescriptor`, and `ListedDescriptor` omit secrets and
-  descriptor text from `fmt::Debug`. Compile-fail doctests guard `RpcAuth` against gaining `Clone`
-  or `Debug`.
+- `RpcAuth`, `AuthSource`, `CoreRpcClient`, `ImportDescriptor`, `ListedDescriptor`,
+  `WalletTxEntry`, `SinceBlock`, and `CoreUtxo` omit credentials, labels, or descriptor text from
+  `fmt::Debug`. Compile-fail doctests guard `RpcAuth` against gaining `Clone` or `Display`, while
+  `RpcAuth` implements redacted `fmt::Debug`.
 
 ## Framing, transport, and amounts (`rpc.rs`, `transport.rs`, `amount.rs`)
 
@@ -50,9 +51,10 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
 - `rescan_blockchain` and `rescan_blockchain_to_tip` run height-based rescans and return
   `RescanIncomplete` when `stop_height` is `null` or below `min_stop`.
 - `list_descriptors` sends `private: false` under client `RpcLimits` and verifies that
-  `wallet_name` matches the requested wallet. Each `ListedDescriptor` checks non-empty `desc`,
-  `internal` only on active entries, inclusive `range` within `0..=2^31 - 1`, and `next_index` (or
-  a matching `next` alias) within `start..=end + 1`.
+  `wallet_name` matches the requested wallet. Each `ListedDescriptor` requires non-empty `desc` and
+  requires `internal` iff `active` is `true`. Active descriptors must be ranged (`*`). Ranged
+  entries require inclusive `range` within `0..=2^31 - 1` and `next_index` (or a matching `next`
+  fallback) within `start..=end + 1`, while inactive non-ranged entries omit all three.
 
 ## Transactions, UTXOs, fees, and broadcast (`wallet_ops.rs`, `parse_tx.rs`, `tx_types.rs`)
 
@@ -60,18 +62,22 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
   client `RpcLimits`.
 - `list_since_block` calls `listsinceblock` with `blockhash` (empty string for `None`),
   `target_confirmations` (`1..=i32::MAX`), `include_watchonly: true`, `include_removed`, and
-  `include_change`. It shares client `RpcLimits` and strict `WalletTxEntry` parsing with
-  `list_transactions`. It requires `removed` when `include_removed` is `true` and refuses non-empty
-  `removed` when `false`.
+  `include_change`. Passing `include_change: true` surfaces internal change consolidations as
+  paired `send` and `receive` entries. It shares client `RpcLimits` and strict `WalletTxEntry`
+  parsing with `list_transactions`. It requires `removed` when `include_removed` is `true` and
+  refuses non-empty `removed` when `false`.
 - `WalletTxEntry` parses `category` into `TxCategory` (`Send`, `Receive`, `Generate`, `Immature`,
   `Orphan`), plus optional `abandoned`, `replaced_by_txid`, deduplicated `wallet_conflicts` and
-  `mempool_conflicts`, and `trusted`. Parsing enforces `Orphan` at `confirmations <= 0`, `Immature`
-  at `1..=100`, `Generate` above `100`, block presence only when `confirmations > 0`, and
-  `abandoned == Some(true)` only when unconfirmed.
+  `mempool_conflicts`, and `trusted`. Bitcoin Core 26.0 and newer report `abandoned` on all
+  categories, while 24.0 and 25.0 report that flag only on `send` entries. Parsing enforces
+  `Orphan` at `confirmations <= 0`, `Immature` at `1..=100`, `Generate` above `100`, block presence
+  only when `confirmations > 0`, and `abandoned == Some(true)` only when `confirmations == 0`.
 - `get_wallet_transaction` fetches `WalletTxRaw` from `/wallet/<name>` even for pruned blocks and
   verifies reported `txid` equality. It reads `abandoned` from `details[]` entries (matching an
-  optional top-level flag if present) and rejects conflicting or confirmed-abandoned states.
-  Callers must hash `raw_tx` themselves.
+  optional top-level flag if present) and rejects conflicting or non-zero-confirmation abandoned
+  states. Bitcoin Core omits change-only outputs from `gettransaction` `details[]`, so
+  `WalletTxRaw::abandoned` stays `None` on abandoned change-only consolidations. Callers must hash
+  `raw_tx` themselves.
 - `list_unspent` checks `min_conf..=max_conf`, refuses duplicate outpoints, and checks per-output
   and cumulative `MAX_MONEY` overflow.
 - `get_raw_transaction` maps pruned block errors to `BlockPruned`. `estimate_smart_fee` checks
@@ -89,3 +95,5 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
   `tests/loopback_since_block.rs`, and `tests/loopback_list_descriptors.rs` run real HTTP exchanges.
   They cover pruned watch-only flows, `TxCategory`, `abandoned`, `listsinceblock`,
   `listdescriptors`, malformed replies, and response caps.
+- `wallet-tools/fuzz` holds the `core_rpc_parse` fuzz target in a separate workspace. Run that
+  target from `wallet-tools/fuzz` with `cargo +nightly fuzz run --fuzz-dir . core_rpc_parse`.
