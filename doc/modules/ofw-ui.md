@@ -684,10 +684,12 @@ chrome widgets.
   land cleanly. The heading becomes a focus stop when the content offers none that the focus order
   would hold. `access_builder_stops.rs` decides that with the order's own tests: the declaring
   widget takes keys, it is the stop's first declarer, and the stop's node is focusable, enabled and
-  accessible. The entire card interior scrolls vertically and keeps focused controls visible across
-  `Tab`, `Shift+Tab` and `A11yAction::Focus`. The focus target is the focused node, or the active
-  descendant of a focused composite such as a menu or a rail, so keys that move an active row or
-  item reveal it. A reflow that moves a target the viewport showed brings it back into view. A
+  accessible. A declaring widget with no node of its own takes keys only while neither it nor a
+  widget above it is secure, so a wrapper that declares its secure field's stop leaves the heading
+  to take focus. The entire card interior scrolls vertically and keeps focused controls visible
+  across `Tab`, `Shift+Tab` and `A11yAction::Focus`. The focus target is the focused node, or the
+  active descendant of a focused composite such as a menu or a rail, so keys that move an active row
+  or item reveal it. A reflow that moves a target the viewport showed brings it back into view. A
   publish that a wheel scroll causes, the dialog's own or a child's such as a menu scrolling its
   rows, only notes where the target is and never moves the dialog. So a wheel scroll that left the
   target out of view stays, and later hover and wheel publishes do not snap it back. A focus move in
@@ -905,14 +907,14 @@ chrome widgets.
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_submenu_hit.rs`,
   `tests/menu_layer_regressions.rs`, `tests/menu_command_paths.rs`, `tests/menu_reserved_keys.rs`,
   `tests/overlay_reopen.rs`, `tests/amount_whole.rs`, `tests/clipped_controls.rs`,
-  `tests/status_bar_state.rs`, `tests/dialog_scroll_focus.rs`, `tests/reserved_chrome_ids.rs`,
-  `tests/chrome_widgets_regressions.rs`, `tests/chrome_bar_regressions.rs`,
-  `tests/tx_diagram_regressions.rs`, `tests/tx_diagram_paging_regressions.rs` and
-  `tests/tx_diagram_pages.rs` cover callbacks, modal focus and scrolling, menu stacking, clamping,
-  whole amounts and transaction paging. Unit tests in `widgets/whole.rs`,
-  `widgets/tx_diagram/pages.rs`, `render_path.rs`, `sats.rs` and `live_queue_tests.rs` check
-  whole-word amount wrapping, page runs, scaled path fills, BIP-141 fee-rate rounding and bounded
-  live-queue priority.
+  `tests/status_bar_state.rs`, `tests/dialog_scroll_focus.rs`, `tests/dialog_secure_wrapper.rs`,
+  `tests/reserved_chrome_ids.rs`, `tests/chrome_widgets_regressions.rs`,
+  `tests/chrome_bar_regressions.rs`, `tests/tx_diagram_regressions.rs`,
+  `tests/tx_diagram_paging_regressions.rs` and `tests/tx_diagram_pages.rs` cover callbacks, modal
+  focus and scrolling, menu stacking, clamping, whole amounts and transaction paging. Unit tests in
+  `widgets/whole.rs`, `widgets/tx_diagram/pages.rs`, `render_path.rs`, `sats.rs` and
+  `live_queue_tests.rs` check whole-word amount wrapping, page runs, scaled path fills, BIP-141
+  fee-rate rounding and bounded live-queue priority.
 - `tests/chrome_goldens.rs` checks exact 1x and 2x PNG frames in `tests/screens/chrome-*.png`,
   canonical accessibility tree snapshots in `tests/trees/chrome_*.json` and the 200-percent text
   scale and reduced-motion scene matrix.
