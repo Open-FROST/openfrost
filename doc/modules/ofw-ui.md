@@ -87,9 +87,10 @@ and draw nothing.
   retired ids stays bounded. This holds even when a plain widget now publishes on the retired id, as
   when a `TextField` replaces a `SecureTextField` on its id: `App::deliver_to_mut` refuses text sent
   to that id and wipes it, and the plain field takes typed text only through its focus. Give a plain
-  field that replaces a secure one its own id. Each release also drops every retired secure id that
-  names no node the bridge holds, such as a wrapper's id or an alias a reopened field left behind.
-  `EventCx::dispatch_child` passes non-pointer events by reference without cloning string buffers.
+  field that replaces a secure one its own id. Each publish and each release also drop every retired
+  secure id that names no node the bridge holds, such as a wrapper's id, an alias a reopened field
+  left behind, or the id of a widget rebuilt fresh on the same secure key. `EventCx::dispatch_child`
+  passes non-pointer events by reference without cloning string buffers.
 
 ## Layout
 

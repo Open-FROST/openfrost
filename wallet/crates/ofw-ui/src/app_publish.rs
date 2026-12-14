@@ -246,6 +246,7 @@ impl App {
             self.commit_snapshot(next, diff);
         }
         self.sync_capture_state(change.started_capture, prev);
+        self.forget_unheld_secure();
         tree_changed || focus_changed
     }
 

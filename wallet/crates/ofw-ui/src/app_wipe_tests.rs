@@ -1,13 +1,18 @@
 //! These tests check that the ids of removed secure widgets stay retired only until the bridge
-//! releases their nodes, and that late text to a removed secure field is wiped until then.
+//! releases their nodes, and that late text to a removed secure field is wiped until then. An id
+//! that names no node the bridge holds leaves the set at the next publish.
 
 use std::any::Any;
 
 use super::super::App;
-use crate::event::Event;
+use crate::access::{A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue};
+use crate::access::{NodeId, Role};
+use crate::event::{Event, Handled};
 use crate::geometry::Size;
 use crate::theme::Theme;
+use crate::widget::{EventCx, LayoutCx, Widget};
 use crate::widgets::{Button, Dialog, SecureTextField};
+use crate::PaintCx;
 
 const REPLACEMENTS: usize = 40;
 
@@ -70,6 +75,53 @@ fn a_field_reopened_before_the_bridge_drains_leaves_no_retired_id_behind() {
         release_pending(&mut app);
         let _ = replace_field(&mut app);
         release_pending(&mut app);
+    }
+    assert!(
+        app.retired_secure.is_empty(),
+        "{} ids stay retired",
+        app.retired_secure.len()
+    );
+}
+
+/// `KeyedPin` publishes a secure field under one key whatever its own id, as a widget built fresh
+/// each turn does.
+struct KeyedPin(NodeId);
+
+const PIN_SIZE: Size = Size::new(80.0, 24.0);
+
+impl Widget for KeyedPin {
+    fn id(&self) -> NodeId {
+        self.0
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        PIN_SIZE
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let id = b.id_for_key(A11yKey::widget("pin"));
+        let node = A11yNode::new(id, Role::SecureTextField, "PIN", b.bounds(PIN_SIZE));
+        Some(b.add_leaf(node))
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn fresh_widgets_on_one_secure_key_leave_no_retired_id_without_a_release() {
+    let mut app = App::new(Box::new(KeyedPin(NodeId::next())), Theme::light());
+    app.resize(Size::new(400.0, 300.0), 1.0);
+    for _ in 0..REPLACEMENTS {
+        let _ = app.set_root(Box::new(KeyedPin(NodeId::next())));
     }
     assert!(
         app.retired_secure.is_empty(),

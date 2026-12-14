@@ -53,7 +53,8 @@ impl App {
 
     /// `forget_unheld_secure` drops each retired secure id that names no node the bridge still
     /// holds: no published node and no retired node awaiting release. The bridge sends text only to
-    /// the nodes it holds, so such an id would otherwise stay in the set for good.
+    /// the nodes it holds, so such an id would otherwise stay in the set for good. It runs after
+    /// every publish and every release, since a publish that destroys no node brings no release.
     pub(super) fn forget_unheld_secure(&mut self) {
         let (id_map, snapshot) = (&self.id_map, &self.snapshot);
         self.retired_secure
