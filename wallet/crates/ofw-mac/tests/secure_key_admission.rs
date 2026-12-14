@@ -13,7 +13,7 @@ mod common;
 mod mac {
     use super::common::a11y_main::run_main_thread_tests;
     use super::common::ns_keys::{
-        focus, key_down_event, key_events, mouse_event, press, presses_of, release,
+        assert_typed, focus, key_down_event, key_events, mouse_event, press, presses_of, release,
         secure_and_plain, COMMAND_X, KEY_A, KEY_X,
     };
     use ofw_mac::a11y::HeadlessA11y;
@@ -27,22 +27,15 @@ mod mac {
         host.set_active(true);
         press(&host, KEY_A, true);
         release(&host, KEY_A);
-        assert_eq!(
-            presses_of(&secure, Key::Char('a')),
-            0,
-            "the repeat must drop"
-        );
+        assert_typed(&secure, 'a', 0, "");
         assert_eq!(
             key_events(&secure, Key::Char('a'), false),
             0,
             "the release must drop"
         );
         press(&host, KEY_A, false);
-        assert_eq!(
-            presses_of(&secure, Key::Char('a')),
-            1,
-            "a fresh press under confirmed secure input types"
-        );
+        // A fresh press under confirmed secure input types its key and its text.
+        assert_typed(&secure, 'a', 1, "a");
     }
 
     /// `Blur` names what switches away and back: the app and its window, the app alone while its
@@ -68,12 +61,12 @@ mod mac {
             host.set_active(true);
             assert!(host.is_window_key() && host.is_app_active());
             press(&host, KEY_A, false);
-            assert_eq!(presses_of(&secure, Key::Char('a')), 1, "{blur:?}");
+            assert_typed(&secure, 'a', 1, "a");
             switch(&mut host, blur, false);
             switch(&mut host, blur, true);
             press(&host, KEY_A, true);
             release(&host, KEY_A);
-            assert_eq!(presses_of(&secure, Key::Char('a')), 1, "{blur:?}");
+            assert_typed(&secure, 'a', 1, "a");
             assert_eq!(key_events(&secure, Key::Char('a'), false), 0, "{blur:?}");
         }
     }
@@ -96,12 +89,22 @@ mod mac {
 
     fn mouse_menu_choice_runs_its_command_and_tracks_no_key() {
         let (mut host, secure, plain) = secure_and_plain();
-        // SAFETY: `mouse_event` returns a live autoreleased mouse `NSEvent`.
-        unsafe { host.choose_menu_item(mouse_event(), MenuBar(CMD_SELECT_ALL)) };
+        let event = mouse_event();
+        assert!(!event.is_null(), "AppKit builds the mouse event");
+        // SAFETY: `event` is a live autoreleased mouse `NSEvent`.
+        unsafe { host.choose_menu_item(event, MenuBar(CMD_SELECT_ALL)) };
         assert_eq!(presses_of(&secure, Key::Char('a')), 1, "Select All runs");
         focus(&mut host, plain.id);
-        press(&host, KEY_A, false);
-        assert_eq!(presses_of(&plain, Key::Char('a')), 1, "a plain press types");
+        // A repeat and a release with no fresh press: a press tracked in the secure field would
+        // stop both, while an untracked key repeats and releases in the plain field.
+        press(&host, KEY_A, true);
+        release(&host, KEY_A);
+        assert_eq!(presses_of(&plain, Key::Char('a')), 1, "the repeat types");
+        assert_eq!(
+            key_events(&plain, Key::Char('a'), false),
+            1,
+            "the release lands"
+        );
     }
 
     const TESTS: &[(&str, fn())] = &[

@@ -529,7 +529,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   admitted press ends at a blur of the app and window, of the app alone and of the window alone,
   each started from an active host; that a menu key equivalent chosen through
   `HeadlessA11y::choose_menu_item` is tracked, so its letter held after Command lifts never types
-  into a field that gains focus; and that a mouse menu choice runs its command and tracks nothing.
+  into a field that gains focus; and that a mouse menu choice runs its command and tracks nothing,
+  checked by a repeat and a release with no fresh press, which a tracked press would stop. Every
+  check reads the typed text and its `Event::Text` count, not only the key events.
   `HeadlessA11y::choose_menu_item` builds the real item and has `NSApp` send its action to its
   target, with `current_event` reading the event the test passes. `tests/menu_key_routes.rs`
   checks the standard and context routes the same way: Zoom chosen by a key equivalent is tracked
@@ -572,14 +574,17 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `ProbeHost::ime_calls_before_panic`, once before and once after the call ran its closure, checks
   that the call unwound, runs the panic recovery, and proves that the driver wipes the text, that no
   secret stays live and that `ImeState` keeps no marked copy, which the scan never sees freed. Its
-  field keeps and publishes no copy of the text. It also proves that buffered key text wipes and
-  frees the buffer it outgrows during the append, that the key press then sends both fragments
-  in order, read and wiped inside the scan, and that the scanner fails a test holding more
-  secrets than it tracks.
+  field keeps and publishes no copy of the text. It also proves that buffered key text keeps the
+  first fragment in its own buffer, then wipes and frees that buffer when the append outgrows it,
+  that the key press then sends both fragments exactly and in order, compared byte for byte with
+  a stack copy and wiped inside the scan, and that the scanner fails a test holding more secrets
+  than it tracks.
   `paste_wipe.rs` proves that a pasteboard read whose paste token changed during the read wipes the
   text it read and keeps none of it. `query_wipe.rs` proves that `with_substring` lends the text and
-  frees no copy of it: the lent slice, at a nonzero offset, has the address and length of the
-  snapshot's own text there, so a lent copy fails even when it is wiped. It reads a snapshot taken
+  frees no copy of it: the field holds the marker between a prefix and a suffix, and the query asks
+  for exactly the marker, so any copy of the requested slice holds the whole marker the scan
+  finds; the lent slice has the address and length of the snapshot's own text there, so a lent
+  copy fails even when it is wiped. It reads a snapshot taken
   before the scan, since the scan would see the clone `App::a11y_snapshot` drops. `step_wipe.rs`
   also checks that the native substring callback returns the text and the actual range it lends.
 - `tests/mac_hardening.rs` verifies keystroke wiping, pasteboard checks and Carbon failure gating.

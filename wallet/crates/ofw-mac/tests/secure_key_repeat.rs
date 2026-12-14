@@ -14,8 +14,8 @@ mod common;
 mod mac {
     use super::common::a11y_main::run_main_thread_tests;
     use super::common::ns_keys::{
-        focus, key_events, press, presses_of, release, secure_and_plain, KeyCap, CONTROL_K, KEY_A,
-        KEY_DELETE,
+        assert_typed, focus, key_events, press, presses_of, release, secure_and_plain, KeyCap,
+        CONTROL_K, KEY_A, KEY_DELETE,
     };
     use super::common::probe::{Act, On};
     use ofw_mac::a11y::HeadlessA11y;
@@ -49,7 +49,7 @@ mod mac {
         let (mut host, secure, plain) = secure_and_plain();
         activate(&mut host);
         press(&host, KEY_A, false);
-        assert_eq!(presses_of(&secure, Key::Char('a')), 1);
+        assert_typed(&secure, 'a', 1, "a");
         // The blur must keep the press tracked, so its repeat stays out of the next focus.
         host.set_active(false);
         focus(&mut host, plain.id);
@@ -164,7 +164,7 @@ mod mac {
         // The headless window is not key, so Carbon secure input stays off and typing stops.
         press(&host, KEY_A, false);
         release(&host, KEY_A);
-        assert_eq!(presses_of(&secure, Key::Char('a')), 0);
+        assert_typed(&secure, 'a', 0, "");
         assert_eq!(
             key_events(&secure, Key::Char('a'), false),
             0,

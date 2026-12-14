@@ -14,14 +14,13 @@ mod common;
 mod mac {
     use super::common::a11y_main::run_main_thread_tests;
     use super::common::ns_keys::{
-        key_down_event, press, presses_of, release, secure_and_plain, KeyCap,
+        assert_typed, key_down_event, press, presses_of, release, secure_and_plain, KeyCap,
         NS_EVENT_MODIFIER_FLAG_COMMAND,
     };
-    use super::common::probe::ProbeHandle;
     use ofw_mac::events::press_types_text;
     use ofw_mac::menu::MenuAction::MenuBar;
     use ofw_mac::menu::CMD_SELECT_ALL;
-    use ofw_ui::{Event, Key, Mods};
+    use ofw_ui::{Key, Mods};
 
     /// `NS_EVENT_MODIFIER_FLAG_SHIFT` is `NSEventModifierFlagShift`.
     const NS_EVENT_MODIFIER_FLAG_SHIFT: u64 = 1 << 17;
@@ -49,24 +48,6 @@ mod mac {
         flags: NS_EVENT_MODIFIER_FLAG_SHIFT,
         ..ISO_DEAD
     };
-
-    fn text_events(probe: &ProbeHandle) -> usize {
-        let events = probe.events.borrow();
-        events
-            .iter()
-            .filter(|ev| matches!(ev, Event::Text(_)))
-            .count()
-    }
-
-    fn assert_typed(probe: &ProbeHandle, ch: char, presses: usize, text: &str) {
-        assert_eq!(presses_of(probe, Key::Char(ch)), presses, "presses of {ch}");
-        assert_eq!(
-            text_events(probe),
-            usize::from(!text.is_empty()),
-            "text events"
-        );
-        assert_eq!(*probe.text.borrow(), text);
-    }
 
     fn press_types_text_reads_the_key_code_and_modifiers() {
         let cmd = Mods {

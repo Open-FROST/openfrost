@@ -141,18 +141,14 @@ fn ime_driver_wipes_text_when_any_with_ime_call_unwinds() {
     }
 }
 
-/// `Typed` fingerprints the text a key press sends without copying it, so the fingerprint is no
-/// secret: its length, its byte sum and whether it ends with `z`.
-type Typed = (usize, u64, bool);
+/// `MAX_TYPED` bounds the stack copy of the expected text, which lets the buffer-growth test
+/// compare exact bytes with no heap copy for the scan to catch.
+const MAX_TYPED: usize = 64;
 
-fn byte_sum(text: &str) -> u64 {
-    text.bytes().map(u64::from).sum()
-}
-
-/// `typed_text` fingerprints the one text event in `events`, or gives `None`.
-fn typed_text(events: &[Event]) -> Option<Typed> {
+/// `only_text` lends the bytes of the one text event in `events`, or gives `None`.
+fn only_text(events: &[Event]) -> Option<&[u8]> {
     let mut texts = events.iter().filter_map(|ev| match ev {
-        Event::Text(text) => Some((text.len(), byte_sum(text), text.ends_with('z'))),
+        Event::Text(text) => Some(text.as_bytes()),
         _ => None,
     });
     texts.next().filter(|_| texts.next().is_none())
@@ -163,12 +159,19 @@ fn buffered_key_text_wipes_the_buffer_it_outgrows() {
     let id = NodeId::next();
     let mut host = ProbeHost::with_root(Box::new(Sink(id)), id);
     assert!(host.app.set_focus(None).0);
-    let (mut first, mut typed) = ((0, 0), None);
+    let mut sent_both = false;
     let leaked = frees_unwiped_secret(|| {
         assert!(drive_ime_begin_key_down(&mut host));
         let secret = secret_string();
-        first = (secret.len(), byte_sum(&secret));
+        let mut want = [0u8; MAX_TYPED];
+        let len = secret.len();
+        want[..len].copy_from_slice(secret.as_bytes());
+        want[len] = b'z';
         drive_ime_insert_text(&mut host, secret, Utf16Range::NOT_FOUND);
+        assert!(
+            secret_is_live(),
+            "the first fragment stays in its own buffer"
+        );
         drive_ime_insert_text(&mut host, "z".into(), Utf16Range::NOT_FOUND);
         assert!(
             !secret_is_live(),
@@ -176,12 +179,15 @@ fn buffered_key_text_wipes_the_buffer_it_outgrows() {
         );
         // The press ends inside the scan, and its text is wiped there, so no copy outlives it.
         let mut events = host.ime.finish_key_down(None);
-        typed = typed_text(&events);
+        sent_both = only_text(&events) == Some(&want[..=len]);
         events.iter_mut().for_each(Event::wipe_text);
+        want.fill(0);
     });
     assert!(!leaked);
-    let both = (first.0 + 1, first.1 + u64::from(b'z'), true);
-    assert_eq!(typed, Some(both), "the press sends both fragments in order");
+    assert!(
+        sent_both,
+        "the press sends both fragments, exactly and in order"
+    );
 }
 
 #[test]

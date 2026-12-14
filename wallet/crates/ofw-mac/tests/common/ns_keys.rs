@@ -99,13 +99,13 @@ pub fn key_down_event(cap: KeyCap, repeat: bool) -> Id {
 }
 
 type MouseEventFn =
-    extern "C" fn(Id, Sel, u64, Point2, u64, f64, isize, Id, isize, isize, f32) -> Id;
+    extern "C" fn(Id, Sel, u64, Point2, u64, f64, isize, Id, isize, isize, f64) -> Id;
 
 /// `mouse_event` builds an autoreleased left mouse-up `NSEvent`, as a menu click ends with.
 pub fn mouse_event() -> Id {
     // SAFETY: `NSEvent` answers this class method with an autoreleased mouse event, and the cast
     // matches its `NSEventType`, `NSPoint`, flags, time, window, context, event number, click
-    // count and `float` pressure parameters.
+    // count and `CGFloat` pressure parameters; `CGFloat` is `double` on 64-bit targets.
     unsafe {
         let make: MouseEventFn = transmute(objc_msgSend as *const ());
         make(
@@ -151,6 +151,27 @@ pub fn key_events(probe: &ProbeHandle, want: Key, pressed: bool) -> usize {
 /// `presses_of` counts the presses of `want` that `probe` received.
 pub fn presses_of(probe: &ProbeHandle, want: Key) -> usize {
     key_events(probe, want, true)
+}
+
+/// `text_events` counts the `Event::Text` events that `probe` received.
+pub fn text_events(probe: &ProbeHandle) -> usize {
+    let events = probe.events.borrow();
+    events
+        .iter()
+        .filter(|ev| matches!(ev, Event::Text(_)))
+        .count()
+}
+
+/// `assert_typed` checks that `probe` received `presses` presses of `ch`, one text event when
+/// `text` is not empty and none when it is, and that its text is exactly `text`.
+pub fn assert_typed(probe: &ProbeHandle, ch: char, presses: usize, text: &str) {
+    assert_eq!(presses_of(probe, Key::Char(ch)), presses, "presses of {ch}");
+    assert_eq!(
+        text_events(probe),
+        usize::from(!text.is_empty()),
+        "text events"
+    );
+    assert_eq!(*probe.text.borrow(), text);
 }
 
 /// `secure_and_plain` mounts a secure field and a plain field and focuses the secure one. The
