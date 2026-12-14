@@ -255,31 +255,40 @@ mod suite {
     }
 }
 
-#[test]
-fn stalled_tls_peer_distinguishes_hello_empty_and_unexpected_byte() {
+fn run_stalled_peer_case(bytes: &[u8], delay_ms: u64) -> common::pin_store::StalledPeerOutcome {
     use std::io::Write;
     use std::net::TcpStream;
+    use std::time::Duration;
 
-    use common::pin_store::{spawn_stalled_tls_peer, StalledPeerOutcome};
-
-    let (addr, done_tx, handle) = spawn_stalled_tls_peer();
+    let (addr, done_tx, handle) = common::pin_store::spawn_stalled_tls_peer();
     let mut tcp = TcpStream::connect(addr).unwrap();
-    tcp.write_all(&[0x16]).unwrap();
+    if delay_ms > 0 {
+        std::thread::sleep(Duration::from_millis(delay_ms));
+    }
+    if !bytes.is_empty() {
+        tcp.write_all(bytes).unwrap();
+    }
     drop(tcp);
+    done_tx.send(()).unwrap();
+    let outcome = handle.join().unwrap();
     drop(done_tx);
-    assert_eq!(handle.join().unwrap(), StalledPeerOutcome::ClientHello);
+    outcome
+}
 
-    let (addr, done_tx, handle) = spawn_stalled_tls_peer();
-    drop(TcpStream::connect(addr).unwrap());
-    drop(done_tx);
-    assert_eq!(handle.join().unwrap(), StalledPeerOutcome::NoBytes);
+#[test]
+fn stalled_tls_peer_distinguishes_hello_empty_and_unexpected_byte() {
+    use common::pin_store::StalledPeerOutcome;
 
-    let (addr, done_tx, handle) = spawn_stalled_tls_peer();
-    let mut tcp = TcpStream::connect(addr).unwrap();
-    tcp.write_all(&[0x7b]).unwrap();
-    drop(tcp);
-    drop(done_tx);
-    let wrong = handle.join().unwrap();
+    assert_eq!(
+        run_stalled_peer_case(&[0x16], 0),
+        StalledPeerOutcome::ClientHello
+    );
+    assert_eq!(run_stalled_peer_case(&[], 0), StalledPeerOutcome::NoBytes);
+    let wrong = run_stalled_peer_case(&[0x7b], 0);
     assert_eq!(wrong, StalledPeerOutcome::UnexpectedByte(0x7b));
     assert!(std::panic::catch_unwind(|| wrong.is_client_hello()).is_err());
+    assert_eq!(
+        run_stalled_peer_case(&[0x7b], 30),
+        StalledPeerOutcome::UnexpectedByte(0x7b)
+    );
 }

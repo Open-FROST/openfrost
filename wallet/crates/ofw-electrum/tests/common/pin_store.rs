@@ -106,28 +106,81 @@ impl StalledPeerOutcome {
     }
 }
 
+fn poll_done(done_rx: &mpsc::Receiver<()>, finish_after_read: &mut bool) -> bool {
+    match done_rx.try_recv() {
+        Ok(()) => {
+            *finish_after_read = true;
+            false
+        }
+        Err(mpsc::TryRecvError::Empty) => false,
+        Err(mpsc::TryRecvError::Disconnected) => !*finish_after_read,
+    }
+}
+
 fn accept_until_done(
     listener: &TcpListener,
     done_rx: &mpsc::Receiver<()>,
-) -> Option<(TcpStream, bool)> {
+) -> Option<(TcpStream, bool, bool)> {
     listener.set_nonblocking(true).ok()?;
     let deadline = Instant::now() + Duration::from_secs(10);
+    let mut finish_after_read = false;
     loop {
-        let done = !matches!(done_rx.try_recv(), Err(mpsc::TryRecvError::Empty));
+        let aborted = poll_done(done_rx, &mut finish_after_read);
         let expired = Instant::now() >= deadline;
         match listener.accept() {
             Ok((tcp, _)) => {
                 tcp.set_nonblocking(false).ok()?;
-                return Some((tcp, done));
+                return Some((tcp, aborted, finish_after_read));
             }
             Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                if done || expired {
+                if aborted || expired {
                     return None;
                 }
                 thread::sleep(Duration::from_millis(5));
             }
             Err(_) => return None,
         }
+    }
+}
+
+fn classify_first_byte(byte: u8) -> StalledPeerOutcome {
+    if byte == 0x16 {
+        StalledPeerOutcome::ClientHello
+    } else {
+        StalledPeerOutcome::UnexpectedByte(byte)
+    }
+}
+
+fn read_stalled_peer(
+    mut tcp: TcpStream,
+    done_rx: &mpsc::Receiver<()>,
+    mut aborted: bool,
+    mut finish_after_read: bool,
+) -> StalledPeerOutcome {
+    let _ = tcp.set_nonblocking(true);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut first = [0u8; 1];
+    loop {
+        aborted = aborted || poll_done(done_rx, &mut finish_after_read);
+        let expired = Instant::now() >= deadline;
+        match tcp.read(&mut first) {
+            Ok(1) => {
+                hold_until_done(done_rx, deadline, aborted || finish_after_read);
+                return classify_first_byte(first[0]);
+            }
+            Ok(_) => return StalledPeerOutcome::NoBytes,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) if err.kind() == io::ErrorKind::WouldBlock && !aborted && !expired => {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(_) => return StalledPeerOutcome::NoBytes,
+        }
+    }
+}
+
+fn hold_until_done(done_rx: &mpsc::Receiver<()>, deadline: Instant, skip_hold: bool) {
+    if !skip_hold {
+        let _ = done_rx.recv_timeout(deadline.saturating_duration_since(Instant::now()));
     }
 }
 
@@ -139,20 +192,10 @@ pub fn spawn_stalled_tls_peer() -> (SocketAddr, mpsc::Sender<()>, JoinHandle<Sta
     let (done_tx, done_rx) = mpsc::channel::<()>();
     let handle = thread::spawn(move || {
         let _ = ready_tx.send(());
-        let Some((mut tcp, already_done)) = accept_until_done(&listener, &done_rx) else {
+        let Some((tcp, aborted, finish_after_read)) = accept_until_done(&listener, &done_rx) else {
             return StalledPeerOutcome::NoBytes;
         };
-        let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
-        let mut first = [0u8; 1];
-        let outcome = match tcp.read_exact(&mut first) {
-            Ok(()) if first[0] == 0x16 => StalledPeerOutcome::ClientHello,
-            Ok(()) => StalledPeerOutcome::UnexpectedByte(first[0]),
-            Err(_) => StalledPeerOutcome::NoBytes,
-        };
-        if !already_done {
-            let _ = done_rx.recv_timeout(Duration::from_secs(15));
-        }
-        outcome
+        read_stalled_peer(tcp, &done_rx, aborted, finish_after_read)
     });
     let _ = ready_rx.recv();
     (addr, done_tx, handle)
