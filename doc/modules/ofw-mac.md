@@ -444,11 +444,14 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   unwound, and proves that the driver wipes the text. It also proves that buffered key text wipes
   the buffer it outgrows, and that the scanner fails a test holding more secrets than it tracks.
 - `tests/mac_hardening.rs` verifies keystroke wiping, secure `keyUp:` tracking, pasteboard checks
-  and Carbon failure gating. `tests/mac_hardening_ime.rs` and `tests/mac_hardening_lock.rs` verify
-  IME re-entrancy, blur abort, `max_chars` reconciliation, UTF-16 display mapping, transient locks
-  and scroll direction. `tests/mac_hardening_ime_edits.rs` drives a host that syncs after every
-  event and checks that marked text with no focused owner or in a full field ends, and that a
-  finished commit forgets its owner. `tests/headless_activation.rs` runs on the main thread with
+  and Carbon failure gating. `tests/paste_modal_scope.rs` checks on validated snapshots that a
+  paste reaches a field inside the modal or owned by it, and no other field, and that a modal
+  owning its own ancestor does not widen the scope. `tests/mac_hardening_ime.rs` and
+  `tests/mac_hardening_lock.rs` verify IME re-entrancy, blur abort, `max_chars` reconciliation,
+  UTF-16 display mapping, transient locks and scroll direction.
+  `tests/mac_hardening_ime_edits.rs` drives a host that syncs after every event and checks that
+  marked text with no focused owner or in a full field ends, and that a finished commit forgets
+  its owner. `tests/headless_activation.rs` runs on the main thread with
   `harness = false` and checks that `HeadlessA11y::set_active` cancels a composition and sends
   both `FocusWindow` events.
 - The ignored `voiceover_sees_the_demo` test in `tests/a11y_voiceover.rs` launches the `window`

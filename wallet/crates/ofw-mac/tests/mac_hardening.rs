@@ -7,8 +7,7 @@ use ofw_mac::secure_keys::{can_paste_into_snapshot, read_paste_guarded, SecureKe
 use ofw_mac::text_input::{drive_batch, EventBatch, TextInputHost};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, A11yValue, App, Column, Event,
-    EventCx, Handled, Key, LayoutCx, Mods, NodeId, PaintCx, Rect, Role, Size, States, Theme,
-    Widget,
+    EventCx, Handled, Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, Theme, Widget,
 };
 
 struct RoleNode {
@@ -167,46 +166,6 @@ fn fresh_secure_press_replaces_a_stale_origin() {
     tracker.record_key_down(0, &first, Some(&down), 0);
     tracker.record_key_down(0, &second, Some(&down), 0);
     assert!(tracker.allow_key_up(0, &second, &up, 0));
-}
-
-fn modal_ancestor_snap(owns_ancestor: bool, focus_inside: bool) -> A11ySnapshot {
-    let [root, anc, modal, inner] = [(); 4].map(|()| NodeId::next());
-    let field =
-        |id, name| A11yNode::new(id, Role::TextField, name, Rect::new(0.0, 0.0, 90.0, 20.0));
-    let mut root_n = A11yNode::new(root, Role::Window, "W", Rect::new(0.0, 0.0, 200.0, 100.0));
-    root_n.children = vec![anc];
-    let (mut anc_n, mut inner_n) = (field(anc, "A"), field(inner, "I"));
-    (anc_n.parent, anc_n.children) = (Some(root), vec![modal]);
-    let mut modal_n = A11yNode::new(modal, Role::Dialog, "M", Rect::new(0.0, 0.0, 100.0, 30.0));
-    (modal_n.parent, modal_n.children, modal_n.states) = (Some(anc), vec![inner], States::MODAL);
-    if owns_ancestor {
-        modal_n.relations.owns.push(anc);
-    }
-    inner_n.parent = Some(modal);
-    for n in [&mut anc_n, &mut inner_n] {
-        n.states = States::FOCUSABLE | States::EDITABLE;
-    }
-    A11ySnapshot {
-        revision: 1,
-        root,
-        nodes: vec![root_n, anc_n, modal_n, inner_n],
-        focus: Some(if focus_inside { inner } else { anc }),
-        active_descendant: None,
-        events: Vec::new(),
-        locked: false,
-    }
-}
-
-#[test]
-fn paste_guard_blocks_focused_field_outside_modal_scope() {
-    assert!(can_paste_into_snapshot(&modal_ancestor_snap(false, true)));
-    assert!(!can_paste_into_snapshot(&modal_ancestor_snap(false, false)));
-}
-
-#[test]
-fn modal_owning_its_own_ancestor_does_not_widen_paste_scope() {
-    assert!(can_paste_into_snapshot(&modal_ancestor_snap(true, true)));
-    assert!(!can_paste_into_snapshot(&modal_ancestor_snap(true, false)));
 }
 
 #[test]
