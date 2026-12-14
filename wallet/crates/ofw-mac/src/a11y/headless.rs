@@ -98,10 +98,20 @@ impl HeadlessA11y {
     pub fn set_active(&mut self, active: bool) {
         if active {
             self.set_app_active(true);
+            self.set_window_key(true);
+        } else {
+            self.set_window_key(false);
+            self.set_app_active(false);
+        }
+    }
+
+    /// `set_window_key` runs only the window delegate's become-key (`true`) or resign-key
+    /// (`false`) path, as when another window of the app takes key status.
+    pub fn set_window_key(&mut self, key: bool) {
+        if key {
             crate::app::window_did_become_key();
         } else {
             crate::app::window_did_resign_key();
-            self.set_app_active(false);
         }
     }
 
@@ -123,6 +133,12 @@ impl HeadlessA11y {
     /// `is_app_active` reports whether the app is active, as the app delegate path last set.
     pub fn is_app_active(&self) -> bool {
         try_with_state(|s| s.secure_input.is_app_active()).unwrap_or(false)
+    }
+
+    /// `choose_menu_item` runs the menu bar item `tag` as the menu target does when AppKit is
+    /// handling `event`, a key equivalent's key-down or a mouse event.
+    pub fn choose_menu_item(&mut self, event: *mut c_void, tag: u32) {
+        crate::app_keys::menu_key_equivalent(event, tag);
     }
 
     /// `teardown` marks the headless window closed and destroys every cached accessibility element.

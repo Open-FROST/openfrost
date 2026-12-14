@@ -23,6 +23,17 @@ pub(crate) unsafe fn event_key_code(event: Id) -> Option<u16> {
     Some(unsafe { send_u16_0(event, sel(c"keyCode")) })
 }
 
+/// `NS_EVENT_TYPE_KEY_DOWN` is `NSEventTypeKeyDown`.
+const NS_EVENT_TYPE_KEY_DOWN: u64 = 10;
+
+/// # Safety
+///
+/// `event` must be null or a valid `NSEvent` of any type.
+pub(crate) unsafe fn is_key_down_event(event: Id) -> bool {
+    // SAFETY: `event` is a valid `NSEvent` by caller contract, and every event answers `type`.
+    !event.is_null() && unsafe { send_u64_0(event, sel(c"type")) } == NS_EVENT_TYPE_KEY_DOWN
+}
+
 /// # Safety
 ///
 /// `event` must be null or a valid key `NSEvent`.

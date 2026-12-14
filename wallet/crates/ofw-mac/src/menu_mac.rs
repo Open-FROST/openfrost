@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 use ofw_ui::Point;
 
 use crate::app::{self, catch_app_panic};
+use crate::app_keys::{current_event, menu_key_equivalent};
 use crate::menu::{default_menu_bar, has_popup_items, MacMenuItem, MenuAction, StandardAction};
 use crate::objc::{
     add_method, class, ns_string, objc_allocateClassPair, objc_msgSend, objc_registerClassPair,
@@ -274,7 +275,7 @@ fn sender_tag(sender: Id) -> Option<u32> {
 extern "C" fn on_menu_bar_item_chosen(_this: Id, _cmd: Sel, sender: Id) {
     catch_app_panic((), || {
         if let Some(id) = sender_tag(sender) {
-            app::handle_menu_bar_command(id);
+            menu_key_equivalent(current_event(), id);
         }
     });
 }

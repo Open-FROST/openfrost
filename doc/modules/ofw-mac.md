@@ -45,8 +45,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 
 ## Window
 
-- `app.rs`, `app_state.rs`, `app_host.rs`, `app_effects.rs`, `app_delegate.rs` and `app_ime.rs`
-  start `NSApplication` on the main thread with regular activation policy and run the event loop.
+- `app.rs`, `app_state.rs`, `app_host.rs`, `app_effects.rs`, `app_delegate.rs`, `app_ime.rs` and
+  `app_keys.rs` start `NSApplication` on the main thread with regular activation policy and run
+  the event loop.
 - Main-thread `AppState` lives in a `RefCell`. Callbacks drop every borrow before calling AppKit,
   and accessibility entry points use fallible borrows so re-entrant calls fail closed.
 - `window.rs` builds a resizable `NSWindow` with `setContentMinSize:` sanitized through
@@ -218,33 +219,47 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - The space bar sends `Key::Space` and `Event::Text`. `ofw-ui` stops `Key::Space` at the secure
   field like a character key, so no ancestor sees the press or drops the typed space. Every other
   named key reports a control or function-key character and sends no `Event::Text`.
+- Secure key admission is decided once, at the press, and recorded on the press. `app_keys.rs`
+  makes the one tracker call for every keyboard entry point. `keyDown:` plans the press first,
+  then `admit_key_down` reconciles Carbon and, for a fresh press, runs its direct secure batch
+  through `filter_direct_batch`, the only time the typing filter judges that press. The verdict is
+  stored on the press by `SecureKeyTracker::admit_press`; a refused batch drops there, wiped. A
+  menu key equivalent never reaches `keyDown:`. The menu target therefore passes
+  `NSApp.currentEvent` and the item tag to `menu_key_equivalent`, which makes the same tracker
+  call when that event is a key-down and runs the command only if the press is admitted. A mouse
+  choice, or any other event, runs the command and records nothing; the event type is checked
+  before any key-only selector. `keyUp:` calls only `SecureKeyTracker::follow` with
+  `KeyFollow::Release`.
 - `secure_keys.rs` holds `SecureKeyTracker`, which tracks physical `keyCode` values for secure
-  presses so `keyUp:` never leaks after focus, role or modifier changes. It tracks a Command or
-  Control shortcut too, with its modifiers, so the shortcut's release still reaches the field it
-  went down in. One rule covers a repeat and a release: each follows its press only while the
-  secure field where the key went down still has focus, the focus generation has not moved, and
-  it holds no Command or Control the press did not hold. A repeat must also keep the Command and
-  Control the press held, so it neither turns typing into a shortcut nor a shortcut into typing.
-  A release may lack them, since the user can lift a modifier first. The focus generation
-  advances on every `App::focus_changes` step, window blur, app deactivation and panic recovery.
-  So an AppKit auto-repeat `keyDown:` (`isARepeat`) of a tracked key dispatches only in its own
-  field, and holding Backspace in a password field repeats. Once focus has changed even once
-  since the press, neither its repeats nor its `keyUp:` dispatch, wherever focus now rests, even
-  back in the same field or in a remounted widget that reuses its node id. The tracking stays
-  until `keyUp:`, so a held key neither types into another field nor leaks its release. A refused
-  repeat's `characters` drop through a `WipeString`. A fresh press after `keyUp:` types normally,
-  and a fresh press in a secure field replaces a stale origin left by a release that AppKit
-  swallowed. Window blur, app deactivation and panic recovery keep the tracking; only window
-  close clears it. A key that went down outside secure focus has no tracking. While focus is
-  secure, its auto-repeat and its `keyUp:` drop, and the repeat records nothing.
+  presses, with the modifiers each held and whether it was admitted. `follow` judges a repeat
+  and a release by that record alone and never reads live Carbon state: each follows its press
+  only if the press was admitted, the secure field where the key went down still has focus, the
+  focus generation has not moved, and it holds no Command or Control the press did not hold. A
+  repeat must also keep the Command and Control the press held, so it neither turns typing into a
+  shortcut nor a shortcut into typing. A release may lack them, since the user can lift a modifier
+  first. So a press that unconfirmed secure input refused stays refused when Carbon confirms
+  while the key is held, and a shortcut's release still reaches the field it went down in. Carbon
+  cannot turn off while a key is held without a blur, a deactivation or a focus change, and each
+  of those advances the generation, so a recorded admission never outlives its protection. The
+  focus generation advances on every `App::focus_changes` step, window blur, app deactivation and
+  panic recovery. So an AppKit auto-repeat `keyDown:` (`isARepeat`) of a tracked key dispatches
+  only in its own field, and holding Backspace in a password field repeats. Once focus has
+  changed even once since the press, neither its repeats nor its `keyUp:` dispatch, wherever focus
+  now rests, even back in the same field or in a remounted widget that reuses its node id. The
+  tracking stays until `keyUp:`, so a held key neither types into another field nor leaks its
+  release. A refused repeat's batch drops wiped. A fresh press after `keyUp:` types normally, and
+  a fresh press in a secure field replaces a stale or refused entry left by a release that
+  AppKit swallowed. Window blur, app deactivation and panic recovery keep the tracking; only
+  window close clears it. A key that went down outside secure focus has no tracking. While focus
+  is secure, its auto-repeat and its `keyUp:` drop, and the repeat records nothing.
 - `secure.rs` holds `SecureInputState`, initialized from `NSApplication.isActive`. It reconciles
   desired secure-input state from focus, key-window, app-active and open flags against confirmed
   Carbon state in `secure_mac.rs`.
 - Direct secure typing stops while `EnableSecureEventInput` is unconfirmed: `allows_direct_event`
-  drops typed text and character and space keys on press, repeat and release alike. It judges a
-  tracked release with the modifiers of its press, so a Control or Command shortcut whose modifier
-  lifts first still releases. Failed `DisableSecureEventInput` calls schedule bounded main-thread
-  retries through `OFWAppDelegate`.
+  refuses a press that types text or a character or space key without Command or Control, and
+  its repeats and release follow that refusal. `deliver_direct_secure` delivers only batches that
+  admission let through and filters nothing again. Failed `DisableSecureEventInput` calls
+  schedule bounded main-thread retries through `OFWAppDelegate`.
 - `app_effects.rs` validates window, lock, key-window, app-active, modal-scope and paste-target
   eligibility before reading `NSPasteboard`. It revalidates after the read and wipes the string on
   any change. `Role::SecureTextField` paste stays fail-closed until `ofw-ui` publishes paste
@@ -456,15 +471,23 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `tests/common/runner_args.rs`. `HeadlessA11y::take_posted_notifications` returns the notices
   that reached live targets, and `HeadlessA11y::set_active` runs the same window and app
   activation helpers in `app.rs` that the window and app delegates run.
-  `HeadlessA11y::set_app_active` runs the app helper alone, as when the window stays key.
+  `HeadlessA11y::set_app_active` runs the app helper alone, as when the window stays key, and
+  `HeadlessA11y::set_window_key` runs the window helper alone, as when the app stays active.
 - `tests/secure_key_repeat.rs` runs on the main thread with `harness = false`. It sends real
   `NSEvent` key presses to the headless view. It checks that a held Backspace repeats and releases
   in its own secure field, that auto-repeat stays dropped after focus leaves, after focus leaves and
   comes back, after a blur and after panic recovery, and that the release stays dropped after a
-  return, a blur or a recovery. A character press that unconfirmed secure input refused releases
-  nothing, and a Control shortcut it let through still releases after Control lifts.
-  `tests/common/ns_keys.rs` builds the key events. It also checks that the repeat and the release of
-  a key that went down in a plain field never reach a secure field that gains focus.
+  return, a blur or a recovery, also when recovery leaves focus in the same field. A character
+  press that unconfirmed secure input refused releases nothing, and a Control shortcut it let
+  through still releases after Control lifts. `tests/common/ns_keys.rs` builds the key and mouse
+  events and mounts the probe fields. It also checks that the repeat and the release of a key that
+  went down in a plain field never reach a secure field that gains focus.
+  `tests/secure_key_admission.rs` runs the same way. It checks that a press refused while Carbon
+  was off stays refused, in repeat and release, after `set_active(true)` confirms Carbon; that an
+  admitted press ends at a blur of the app and window, of the app alone and of the window alone,
+  each started from an active host; that a menu key equivalent chosen through
+  `HeadlessA11y::choose_menu_item` is tracked, so its letter held after Command lifts never types
+  into a field that gains focus; and that a mouse menu choice runs its command and tracks nothing.
 - `tests/batch_wipe.rs`, `tests/step_wipe.rs`, `tests/ime_driver_wipe.rs`, `tests/paste_wipe.rs` and
   `tests/query_wipe.rs` install the global allocator in `tests/common/wipe_scan.rs`, which allocates
   nothing itself and runs two checks. The first tracks the buffers `secret_string` registered, which
@@ -503,8 +526,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   the text and the actual range it lends.
 - `tests/mac_hardening.rs` verifies keystroke wiping, pasteboard checks and Carbon failure gating.
   `tests/secure_key_tracker.rs` checks that a secure repeat keeps its press's Command and Control,
-  and that a release drops after a focus move, a role change, a field change or an added
-  modifier, each on its own. `tests/paste_modal_scope.rs` checks on validated snapshots that a
+  that a release drops after a focus move, a role change, a field change or an added modifier,
+  each on its own, and that a refused press neither repeats nor releases until a fresh admitted
+  press replaces it. `tests/paste_modal_scope.rs` checks on validated snapshots that a
   paste reaches a field inside the modal or owned by it, and no other field, and that a modal
   owning its own ancestor does not widen the scope. `tests/mac_hardening_ime.rs` and
   `tests/mac_hardening_lock.rs` verify IME re-entrancy, blur abort, `max_chars` reconciliation,

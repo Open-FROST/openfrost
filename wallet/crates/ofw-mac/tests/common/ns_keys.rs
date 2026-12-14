@@ -1,18 +1,24 @@
-//! `ns_keys` builds window-less key `NSEvent`s and sends them to a headless view's `keyDown:` and
-//! `keyUp:`.
+//! `ns_keys` builds window-less key and mouse `NSEvent`s, sends key events to a headless view's
+//! `keyDown:` and `keyUp:`, and mounts the secure and plain probe fields the key tests type into.
 
 use std::ffi::c_char;
 use std::mem::transmute;
 
 use super::a11y_objc::{sel, Bool, Id, Point2, Sel, NIL, NO, YES};
 use super::a11y_sem_text::{msg_set_id, ns_str};
+use super::probe::{Probe, ProbeHandle};
 use ofw_mac::a11y::HeadlessA11y;
+use ofw_ui::{App, Column, Event, Key, NodeId, Role, Theme};
 
 const NS_EVENT_TYPE_KEY_DOWN: u64 = 10;
 const NS_EVENT_TYPE_KEY_UP: u64 = 11;
 
+const NS_EVENT_TYPE_LEFT_MOUSE_UP: u64 = 2;
+
 /// `NS_EVENT_MODIFIER_FLAG_CONTROL` is `NSEventModifierFlagControl`.
 pub const NS_EVENT_MODIFIER_FLAG_CONTROL: u64 = 1 << 18;
+/// `NS_EVENT_MODIFIER_FLAG_COMMAND` is `NSEventModifierFlagCommand`.
+pub const NS_EVENT_MODIFIER_FLAG_COMMAND: u64 = 1 << 20;
 
 /// `KeyCap` names one physical key, the characters AppKit reports for it and the modifier flags
 /// held with it.
@@ -34,6 +40,17 @@ pub const KEY_DELETE: KeyCap = KeyCap {
     code: 51,
     chars: "\u{7f}",
     flags: 0,
+};
+/// `KEY_X` is `kVK_ANSI_X`, the physical key that types `x`.
+pub const KEY_X: KeyCap = KeyCap {
+    code: 7,
+    chars: "x",
+    flags: 0,
+};
+/// `COMMAND_X` is `kVK_ANSI_X` held with Command, the Edit menu's Cut key equivalent.
+pub const COMMAND_X: KeyCap = KeyCap {
+    flags: NS_EVENT_MODIFIER_FLAG_COMMAND,
+    ..KEY_X
 };
 /// `CONTROL_K` is `kVK_ANSI_K` held with Control, a shortcut rather than typing.
 pub const CONTROL_K: KeyCap = KeyCap {
@@ -75,6 +92,38 @@ fn key_event(cap: KeyCap, event_type: u64, repeat: bool) -> Id {
     }
 }
 
+/// `key_down_event` builds the autoreleased key-down `NSEvent` for `cap`, as an auto-repeat when
+/// `repeat` is set.
+pub fn key_down_event(cap: KeyCap, repeat: bool) -> Id {
+    key_event(cap, NS_EVENT_TYPE_KEY_DOWN, repeat)
+}
+
+type MouseEventFn =
+    extern "C" fn(Id, Sel, u64, Point2, u64, f64, isize, Id, isize, isize, f32) -> Id;
+
+/// `mouse_event` builds an autoreleased left mouse-up `NSEvent`, as a menu click ends with.
+pub fn mouse_event() -> Id {
+    // SAFETY: `NSEvent` answers this class method with an autoreleased mouse event, and the cast
+    // matches its `NSEventType`, `NSPoint`, flags, time, window, context, event number, click
+    // count and `float` pressure parameters.
+    unsafe {
+        let make: MouseEventFn = transmute(objc_msgSend as *const ());
+        make(
+            objc_getClass(c"NSEvent".as_ptr()),
+            sel(c"mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+            NS_EVENT_TYPE_LEFT_MOUSE_UP,
+            Point2 { x: 0.0, y: 0.0 },
+            0,
+            0.0,
+            0,
+            NIL,
+            0,
+            1,
+            0.0,
+        )
+    }
+}
+
 /// `press` sends `keyDown:` for `cap`, as an auto-repeat when `repeat` is set.
 pub fn press(host: &HeadlessA11y, cap: KeyCap, repeat: bool) {
     let ev = key_event(cap, NS_EVENT_TYPE_KEY_DOWN, repeat);
@@ -85,4 +134,32 @@ pub fn press(host: &HeadlessA11y, cap: KeyCap, repeat: bool) {
 pub fn release(host: &HeadlessA11y, cap: KeyCap) {
     let ev = key_event(cap, NS_EVENT_TYPE_KEY_UP, false);
     msg_set_id(host.view(), c"keyUp:", ev);
+}
+
+/// `focus` moves `host`'s focus to `id`.
+pub fn focus(host: &mut HeadlessA11y, id: NodeId) {
+    assert!(host.with_app(|app| app.set_focus(Some(id)).0));
+}
+
+/// `key_events` counts the presses (`pressed`) or releases of `want` that `probe` received.
+pub fn key_events(probe: &ProbeHandle, want: Key, pressed: bool) -> usize {
+    let events = probe.events.borrow();
+    let hit = |ev: &&Event| matches!(ev, Event::Key { key, down, .. } if (*key, *down) == (want, pressed));
+    events.iter().filter(hit).count()
+}
+
+/// `presses_of` counts the presses of `want` that `probe` received.
+pub fn presses_of(probe: &ProbeHandle, want: Key) -> usize {
+    key_events(probe, want, true)
+}
+
+/// `secure_and_plain` mounts a secure field and a plain field and focuses the secure one. The
+/// headless window starts inactive, so Carbon secure input stays off until `set_active(true)`.
+pub fn secure_and_plain() -> (HeadlessA11y, ProbeHandle, ProbeHandle) {
+    let (secure_widget, secure) = Probe::new(Role::SecureTextField, "");
+    let (plain_widget, plain) = Probe::new(Role::TextField, "");
+    let root = Column::new().push(secure_widget).push(plain_widget);
+    let mut host = HeadlessA11y::new(App::new(Box::new(root), Theme::light()));
+    focus(&mut host, secure.id);
+    (host, secure, plain)
 }

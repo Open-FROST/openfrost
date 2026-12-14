@@ -7,6 +7,7 @@ use ofw_ui::Event;
 
 use crate::app::{self, catch_app_panic};
 use crate::app_ime;
+use crate::app_keys;
 use crate::menu::edit_shortcut_command;
 use crate::objc::{add_method, class, class_addProtocol, protocol, sel, Class, Id, NSRange, Sel};
 use crate::objc_msg::{send_id_1_id, send_void_1_id};
@@ -92,16 +93,18 @@ fn run_key_down(this: Id, event: Id) {
             event_characters(event),
         )
     };
-    // A refused repeat returns here, so `chars` drops through its `WipeString`.
-    if key_code.is_some_and(|code| !app_ime::record_key_down(code, key_ev.as_ref(), is_repeat)) {
+    let plan = app_ime::key_down_plan(key_ev.clone(), chars.as_deref());
+    drop(chars);
+    // The one tracker call: a refused press or repeat returns here, and its batch drops wiped.
+    let admitted =
+        key_code.and_then(|code| app_keys::admit_key_down(code, key_ev.as_ref(), is_repeat, plan));
+    let Some(plan) = admitted else {
         return;
-    }
+    };
     if let Some(cmd_id) = edit_shortcut_command(key_ev.as_ref()) {
         app::handle_menu_bar_command(cmd_id);
         return;
     }
-    let plan = app_ime::key_down_plan(key_ev.clone(), chars.as_deref());
-    drop(chars);
     if let KeyDownPlan::Direct(batch) = plan {
         app_ime::deliver_direct_secure(batch);
         return;
@@ -133,7 +136,7 @@ extern "C" fn on_key_up(this: Id, _cmd: Sel, event: Id) {
         let Some(mut ev) = ev else {
             return;
         };
-        let allowed = key_code.is_none_or(|code| app_ime::allow_key_up(code, &ev));
+        let allowed = key_code.is_none_or(|code| app_keys::allow_key_up(code, &ev));
         if allowed && !app_ime::has_marked_text() {
             let _ = app::dispatch_event_mut(&mut ev);
         }
