@@ -1,12 +1,13 @@
 #![forbid(unsafe_code)]
 
+use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ofw_ui::{
-    standard_assurance_warning, A11yAction, A11yKey, A11yResult, A11yValue, App, Assurance, Column,
-    Event, Key, Mods, NodeId, NodeIdMap, Role, SignerInfo, SignerTile, SignerTileState,
-    SignerTransport, Size, States, Theme,
+    standard_assurance_warning, A11yAction, A11yBuilder, A11yKey, A11yResult, A11yValue, App,
+    Assurance, Column, Event, EventCx, Handled, Key, LayoutCx, Mods, NodeId, NodeIdMap, PaintCx,
+    Role, SignerInfo, SignerTile, SignerTileState, SignerTransport, Size, States, Theme, Widget,
 };
 
 fn sample_info(
@@ -156,4 +157,80 @@ fn decision_31_warns_only_when_at_least_two_selected_signers_are_standard() {
     let warning = standard_assurance_warning(&[s1, s2_selected]).expect("warning expected");
     assert!(warning.contains("Standard assurance"));
     assert!(warning.contains("Strong"));
+}
+
+/// `WarningParent` decides the Decision 31 warning from its tiles' `info()` before it lays the
+/// tiles out, and logs whether it would show the warning.
+struct WarningParent {
+    tiles: Column,
+    shown: Rc<RefCell<Vec<bool>>>,
+}
+
+impl Widget for WarningParent {
+    fn id(&self) -> NodeId {
+        self.tiles.id()
+    }
+    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        let infos: Vec<SignerInfo> = (self.tiles.children().into_iter())
+            .filter_map(|w| (w as &dyn Any).downcast_ref::<SignerTile>())
+            .map(SignerTile::info)
+            .collect();
+        let warn = standard_assurance_warning(&infos).is_some();
+        self.shown.borrow_mut().push(warn);
+        self.tiles.layout(cx, max)
+    }
+    fn paint(&self, cx: &mut PaintCx) {
+        self.tiles.paint(cx);
+    }
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        self.tiles.event(cx, ev)
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        self.tiles.build_a11y(b)
+    }
+    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        self.tiles.children()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        self.tiles.children_mut()
+    }
+}
+
+/// `assert_warned` checks that the second signer's check box is `on` and that the parent's last
+/// layout showed the warning exactly then.
+fn assert_warned(app: &App, cid: NodeId, shown: &RefCell<Vec<bool>>, on: bool, path: &str) {
+    assert_eq!(is_checked(app, cid), on, "{path}: check box");
+    assert_eq!(shown.borrow().last(), Some(&on), "{path}: warning");
+}
+
+#[test]
+fn a_parent_reads_the_live_selection_from_info_before_its_tiles_lay_out() {
+    let mut ids = NodeIdMap::new();
+    let c2 = ids.id_for_key(A11yKey::widget("check-2"));
+    let first = sample_info(1, Assurance::Standard, SignerTileState::Ready, true);
+    let second = sample_info(2, Assurance::Standard, SignerTileState::Ready, false);
+    let tiles = Column::new()
+        .push(SignerTile::new(first))
+        .push(SignerTile::new(second).check_id(c2));
+    let shown = Rc::new(RefCell::new(Vec::new()));
+    let parent = WarningParent {
+        tiles,
+        shown: shown.clone(),
+    };
+    let mut app = App::with_id_map(Box::new(parent), Theme::light(), ids);
+    app.resize(Size::new(620.0, 260.0), 1.0);
+    let _ = app.perform_a11y(c2, A11yAction::Focus, None);
+    app.handle(Event::Key {
+        key: Key::Space,
+        mods: Mods::NONE,
+        down: true,
+    });
+    assert_warned(&app, c2, &shown, true, "Space");
+    let _ = app.perform_a11y(c2, A11yAction::Toggle, None);
+    assert_warned(&app, c2, &shown, false, "action off");
+    let _ = app.perform_a11y(c2, A11yAction::Toggle, None);
+    assert_warned(&app, c2, &shown, true, "action on");
 }

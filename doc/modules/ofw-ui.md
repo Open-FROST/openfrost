@@ -655,10 +655,11 @@ chrome widgets.
   `Show QR` `Button` only for `SignerTileState::ShowQr`. A child control that the tile does not
   show whole drops focus and actions, because a control cut by the tile's edge would take presses
   while partly out of sight. The check box accepts `A11yAction::Toggle` and `A11yAction::Press` and
-  passes the entered caller into `on_toggle`. Focus movement never toggles selection, and `Signed`
-  help text states that the signer screen remains authoritative. `standard_assurance_warning`
-  deduplicates selected signer slots and warns when at least two distinct selected slots use
-  `Assurance::Standard`.
+  passes the entered caller into `on_toggle`. The check box alone holds the selection, so `info()`
+  and `is_selected()` agree at once, also in a parent's layout before the tile lays out. Focus
+  movement never toggles selection, and `Signed` help text states that the signer screen remains
+  authoritative. `standard_assurance_warning` deduplicates selected signer slots and warns when at
+  least two distinct selected slots use `Assurance::Standard`.
 - **TxDiagram.** `widgets/tx_diagram.rs` paints a three-column flow diagram with quadratic
   connectors. It switches to a vertical linear layout below `520 * text_scale` logical points or
   whenever exact monetary amounts or fee lines would truncate. Box amounts, the fee and the fee rate

@@ -39,6 +39,7 @@ pub(super) struct TileGeom {
 /// metadata and status text, and an optional `Show QR` [`Button`].
 pub struct SignerTile {
     id: NodeId,
+    // The check box holds the selection. `info.selected` only seeds it, so no copy goes stale.
     info: SignerInfo,
     disabled: bool,
     checkbox: SignerCheckBox,
@@ -119,15 +120,17 @@ impl SignerTile {
         self.checkbox.is_checked()
     }
 
-    /// `set_selected` updates both `info.selected` and the child check box state.
+    /// `set_selected` checks or clears the signer check box.
     pub fn set_selected(&mut self, selected: bool) {
-        self.info.selected = selected;
         self.checkbox.set_checked(selected);
     }
 
-    /// `info` returns the signer metadata and live selection state of this tile.
-    pub fn info(&self) -> &SignerInfo {
-        &self.info
+    /// `info` returns the signer metadata with the live selection of the check box.
+    pub fn info(&self) -> SignerInfo {
+        SignerInfo {
+            selected: self.is_selected(),
+            ..self.info.clone()
+        }
     }
 
     pub(super) fn action_visible(&self) -> bool {
@@ -174,7 +177,6 @@ impl Widget for SignerTile {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        self.info.selected = self.checkbox.is_checked();
         self.layout_tile(cx, Size::new(non_neg(max.w), non_neg(max.h)))
     }
 
@@ -191,7 +193,6 @@ impl Widget for SignerTile {
         };
         if self.geom.check_rect.contains(at) {
             let handled = cx.dispatch_child(self.geom.check_rect, &mut self.checkbox, ev);
-            self.info.selected = self.checkbox.is_checked();
             if handled.is_handled() {
                 return Handled::Yes;
             }
