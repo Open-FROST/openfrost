@@ -53,6 +53,7 @@ pub struct DiscardedComposition {
 pub struct ImeState {
     pub(crate) marked: Option<String>,
     pub(crate) composing_node: Option<NodeId>,
+    pub(crate) committing_owner: Option<NodeId>,
     pub(crate) saw_published_marked: bool,
     pub(crate) in_key_down: bool,
     pub(crate) key_down_origin: Option<NodeId>,
@@ -116,6 +117,7 @@ impl ImeState {
         let had = self.marked.is_some();
         wipe_opt_string(&mut self.marked);
         let owner = self.composing_node.take();
+        self.committing_owner = None;
         self.saw_published_marked = false;
         if had {
             self.advance_epoch();
@@ -217,7 +219,7 @@ impl ImeState {
         self.flush_pending_insert(&mut out);
         if let Some(marked) = self.marked.take() {
             self.advance_epoch();
-            self.composing_node = None;
+            self.committing_owner = self.composing_node.take();
             self.saw_published_marked = false;
             self.handled_by_ime = true;
             out.push(Event::ImeCommit(marked));

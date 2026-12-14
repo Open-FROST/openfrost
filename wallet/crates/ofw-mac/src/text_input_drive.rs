@@ -128,6 +128,7 @@ pub fn drive_ime_insert_text(host: &mut impl ImeDriverHost, text: String, replac
     // The text leaves its guard only inside `with_ime`, so a host that unwinds first still wipes it.
     let events = host.with_ime(|ime| ime.insert_text(&snap, guarded.take(), replacement));
     drive_ime_batch(host, EventBatch::plain(origin, events));
+    finish_post_dispatch(host);
 }
 
 /// `drive_ime_set_marked_text` runs `setMarkedText:selectedRange:replacementRange:` against `host`.
@@ -145,8 +146,15 @@ pub fn drive_ime_set_marked_text(
     let events =
         host.with_ime(|ime| ime.set_marked_text(&snap, guarded.take(), selected, replacement));
     drive_ime_batch(host, EventBatch::plain(origin, events));
+    // A replacement can move focus. The native host syncs after every event; this also covers a
+    // host that does not, and keeps a newer composition on the new focus.
+    let _ = drive_ime_sync_focus(host);
     let after = host.snapshot();
-    if host.with_ime(|ime| ime.reconcile_post_preedit(&after)) {
+    let cleared = host.with_ime(|ime| {
+        ime.clear_committing_owner();
+        ime.reconcile_post_preedit(&after)
+    });
+    if cleared {
         host.discard_input_context();
     }
 }
@@ -162,6 +170,13 @@ pub fn drive_ime_unmark_text(host: &mut impl ImeDriverHost) {
     let snap = host.snapshot();
     let events = host.with_ime(|ime| ime.unmark_text(&snap));
     drive_ime_batch(host, EventBatch::plain(origin, events));
+    finish_post_dispatch(host);
+}
+
+/// `finish_post_dispatch` forgets the owner a commit kept for panic recovery once its events
+/// were dispatched without a panic.
+fn finish_post_dispatch(host: &mut impl ImeDriverHost) {
+    host.with_ime(ImeState::clear_committing_owner);
 }
 
 /// `drive_ime_menu_bar_command` dispatches a menu bar command. An Edit command first commits marked
@@ -194,6 +209,7 @@ fn drive_edit_command(host: &mut impl ImeDriverHost, command: Option<Event>) {
     events.0.append(&mut cmd_guard.0);
     let batch_events = std::mem::take(&mut events.0);
     drive_ime_batch(host, EventBatch::new(snap.focus, batch_events));
+    finish_post_dispatch(host);
     if committed && !host.with_ime(|ime| ime.has_marked_text()) {
         host.reconcile_secure_input();
         host.discard_input_context();

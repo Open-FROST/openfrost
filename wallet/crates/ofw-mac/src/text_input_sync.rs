@@ -1,6 +1,6 @@
 //! This module holds internal [`ImeState`] synchronization, epoch, truncation and edit helpers.
 
-use ofw_ui::{wipe_string, A11ySnapshot, Event, NodeId};
+use ofw_ui::{wipe_string, A11yNode, A11ySnapshot, Event, NodeId, States};
 
 use crate::effects::is_secure_focus;
 use crate::events::clean_typed_text;
@@ -48,13 +48,18 @@ impl ImeState {
     pub fn clear_after_panic(&mut self) -> Option<NodeId> {
         self.advance_epoch();
         self.plain_widths.clear();
-        let owner = self.take_composition().and_then(|d| d.owner);
+        let committing = self.committing_owner.take();
+        let owner = self.take_composition().and_then(|d| d.owner).or(committing);
         if self.in_key_down {
             self.abort_key_down();
         } else {
             self.reset_key_down();
         }
         owner
+    }
+
+    pub(crate) fn clear_committing_owner(&mut self) {
+        self.committing_owner = None;
     }
 
     pub(crate) fn sync_same_node_marked(
@@ -89,20 +94,19 @@ impl ImeState {
             return false;
         }
         let Some(node) = snapshot.node(owner) else {
-            return false;
+            return self.clear_composition();
         };
-        let Some(info) = node.text.as_ref() else {
-            return false;
-        };
-        let pub_len = info
-            .marked_range
+        let pub_len = node
+            .text
+            .as_ref()
+            .and_then(|info| info.marked_range)
             .filter(|&(s, e)| s < e)
             .map(|(s, e)| e - s);
         if let Some(len) = pub_len {
             self.saw_published_marked = true;
             self.truncate_marked_to_scalars(len);
             false
-        } else if node.actions.set_text {
+        } else if rejects_preedit(node) {
             self.clear_composition()
         } else {
             false
@@ -177,9 +181,10 @@ impl ImeState {
         wipe_opt_string(&mut self.marked);
         self.saw_published_marked = false;
         if text.is_empty() {
-            self.composing_node = None;
+            self.committing_owner = self.composing_node.take();
             0
         } else {
+            self.committing_owner = None;
             self.marked = Some(text.to_string());
             self.composing_node = focus;
             utf16_offset_to_scalar(text, sel_loc)
@@ -190,7 +195,7 @@ impl ImeState {
         self.advance_epoch();
         let mut out = Vec::new();
         self.flush_pending_insert(&mut out);
-        self.composing_node = None;
+        self.committing_owner = self.composing_node.take();
         self.saw_published_marked = false;
         self.handled_by_ime = true;
         out.push(Event::ImeCommit(text));
@@ -213,14 +218,16 @@ impl ImeState {
         );
         self.advance_epoch();
         wipe_opt_string(&mut self.marked);
-        self.composing_node = None;
+        let prev_owner = self.composing_node.take();
         self.saw_published_marked = false;
         self.handled_by_ime = true;
         if let Some(range) = rep {
+            self.committing_owner = prev_owner;
             self.plain_widths
                 .record_insert(snapshot, Some(range), &text);
             out.push(Event::ImeReplace { range, text });
         } else {
+            self.committing_owner = None;
             wipe_string(&mut text);
         }
         out
@@ -253,6 +260,14 @@ impl ImeState {
         wipe_string(&mut pending);
         cleaned.map(Event::Text)
     }
+}
+
+fn rejects_preedit(node: &A11yNode) -> bool {
+    node.text.is_none()
+        || node.actions.set_text
+        || !node.states.contains(States::EDITABLE)
+        || node.states.contains(States::READ_ONLY)
+        || node.states.contains(States::DISABLED)
 }
 
 pub(crate) fn plain_key_events(

@@ -10,7 +10,7 @@ use ofw_mac::text_input::{
     drive_ime_key_down, drive_ime_set_marked_text, drive_ime_unmark_text, drive_set_marked_text,
     drive_unmark_text, sync_focus_state, ImeState, Utf16Range,
 };
-use ofw_ui::{A11yAction, App, Column, Event, Key, Mods, NodeId, Role, TextField, Theme};
+use ofw_ui::{A11yAction, App, Button, Column, Event, Key, Mods, NodeId, Role, TextField, Theme};
 
 #[test]
 fn flush_pending_step_stops_on_nested_composition_without_clearing_it() {
@@ -195,4 +195,43 @@ fn unmark_text_without_marked_text_does_not_flush_pending_plain_insert() {
         );
     });
     assert_eq!(a.events.borrow().len(), 2);
+}
+
+#[test]
+fn reconcile_post_preedit_clears_read_only_field_and_button() {
+    let (ro_id, btn_id) = (NodeId::next(), NodeId::next());
+    let ro = TextField::new()
+        .with_id(ro_id)
+        .with_name("RO")
+        .read_only(true);
+    let btn = Button::new("OK").with_id(btn_id);
+    let mut app = App::new(Box::new(Column::new().push(ro).push(btn)), Theme::light());
+    let mut ime = ImeState::new();
+    let (sel, nf) = (Utf16Range::new(2, 0), Utf16Range::NOT_FOUND);
+    assert!(app.set_focus(Some(ro_id)).0);
+    drive_set_marked_text(&mut app, &mut ime, "ni".into(), sel, nf);
+    assert!(!ime.has_marked_text());
+    assert!(app.set_focus(Some(btn_id)).0);
+    drive_set_marked_text(&mut app, &mut ime, "ni".into(), sel, nf);
+    assert!(!ime.has_marked_text());
+}
+
+#[test]
+fn panic_during_ime_commit_preserves_owner_for_recovery() {
+    let id = NodeId::next();
+    let field = TextField::new().with_id(id).with_name("Memo");
+    let mut app = App::new(Box::new(Column::new().push(field)), Theme::light());
+    assert!(app.set_focus(Some(id)).0);
+    let mut ime = ImeState::new();
+    drive_set_marked_text(
+        &mut app,
+        &mut ime,
+        "kanji".into(),
+        Utf16Range::new(5, 0),
+        Utf16Range::NOT_FOUND,
+    );
+    let commit_evs = ime.unmark_text(&app.a11y_snapshot());
+    assert_eq!(commit_evs, vec![Event::ImeCommit("kanji".into())]);
+    assert!(!ime.has_marked_text());
+    assert_eq!(ime.clear_after_panic(), Some(id));
 }
