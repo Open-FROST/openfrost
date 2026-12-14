@@ -158,6 +158,28 @@ fn an_invalid_erase_record_is_reported_and_never_read_as_an_erase() {
     open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).expect("the wallet stays whole");
 }
 
+/// The record check reads an owned single-link regular file without group or other bits. A
+/// `0400` record thus counts, and other content in a `0400` file is reported.
+#[test]
+fn a_0400_erase_record_counts_and_other_content_in_it_is_reported() {
+    let dir = TestDir::new("erase-0400");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    keychain_wallet(&wdir, &mut kc);
+    let record = wdir.join("erase");
+    let write_0400 = |content: &[u8]| {
+        let _ = fs::remove_file(&record);
+        write_private(&record, content);
+        fs::set_permissions(&record, fs::Permissions::from_mode(0o400)).unwrap();
+    };
+    write_0400(b"OFERASE2");
+    let invalid = Err(StorageError::Io("erase_record", ErrorKind::InvalidData));
+    assert_eq!(probe_wallet(&wdir, &kc), invalid);
+    write_0400(b"OFERASE1");
+    assert_eq!(probe_wallet(&wdir, &kc), Ok(WalletProbe::ErasePending));
+    erase_wallet(&wdir, &mut kc).expect("the erase finishes");
+    assert_erased(&wdir);
+}
+
 #[test]
 fn erase_deletes_the_authenticating_item_last_so_a_retry_can_finish() {
     let dir = TestDir::new("erase-order");

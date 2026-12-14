@@ -531,7 +531,7 @@ the whole wallet, and the probe tells the two apart. An earlier fix wrote the re
 failure order of that extra I/O left another state. The earlier rules adopted a found
 folder's leftovers and restored its mode. Those rules caused most findings about found folders,
 and five `CreatedIncomplete` outcomes that the app had to tell apart. A failed create now keeps a
-found folder empty, at `0700` and out of backups.
+found folder empty, at `0700` and, once the exclusion succeeded, out of backups.
 
 Create, slot changes and state writes refuse a umask that clears an owner bit of a new entry,
 with `RestrictiveUmask`. An owner guard's error, such as `BelowFloor`, wins over that report. New

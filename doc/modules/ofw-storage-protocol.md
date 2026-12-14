@@ -79,11 +79,12 @@ these checks.
    item proves ownership. Without the proof, the items stay. A staging item can outlive a create
    that never committed, and the folder's move (residual 2).
 9. **Rollback.** Every create failure while the record exists erases the new wallet under the
-   record.
-   The erase deletes the store's `pwslot` items, the folder's staging item and the files, and the
-   record goes last. A made directory then goes too. A found directory stays empty, at `0700` and
-   excluded from Time Machine. A failure before the record leaves a found directory with at most
-   the mode fix and the exclusion. A failure before the lock leaves the directory untouched.
+   record. The erase deletes the store's `pwslot` items, the folder's staging item and the files,
+   and the record goes last. A made directory then goes too. A found directory stays empty, at
+   `0700` and excluded from Time Machine. A failed exclusion only becomes a backup warning, so the
+   exclusion stays only after a successful `setxattr`. A failure before the record leaves a found
+   directory with at most the mode fix and the exclusion. A failure before the lock leaves the
+   directory untouched.
 10. **Consent.** Storage changes a wallet folder's mode only with the user's consent. Open, probe
     and erase refuse a folder whose permission and special bits aren't exactly `0700` with
     `PermissionsChanged`. The check reads the folder's `lstat` before the open, so a folder that
@@ -218,10 +219,12 @@ as usual.
 
 ## Erase
 
-Erase starts fresh, or resumes when the directory holds a valid record. An owned `0600` regular
-file `erase` with other content stops erase, open, probe and create with
-`Io("erase_record", InvalidData)`. Another type, a hard link, another owner or another mode stops
-them with the open's own kind, such as `InvalidInput` or `PermissionDenied`.
+Erase starts fresh, or resumes when the directory holds a valid record. The record check opens
+`erase` only as an owned single-link regular file without group or other bits. A `0400` record
+thus counts too. Such a file with other content stops erase, open, probe and create with
+`Io("erase_record", InvalidData)`. Another type, a hard link, another owner, a group or other bit,
+or a missing owner read bit stops them with the open's own kind. Examples are `InvalidInput` and
+`PermissionDenied`.
 
 | Step | Calls | Durable after the step | Next call after a crash after the step |
 | --- | --- | --- | --- |

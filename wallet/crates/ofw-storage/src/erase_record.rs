@@ -25,9 +25,9 @@ pub(crate) fn erase_pending(root: &HardenedRoot) -> Result<bool, StorageError> {
 /// Reports whether the directory `dir` holds an erase-pending record. Create, open, probe and
 /// erase all check the record through this function.
 ///
-/// Other content in `erase` is an error, and so is an entry that isn't an owned `0600` regular
-/// file. Neither counts as an erase, and erase doesn't replace either, because a newer app may
-/// have written the entry.
+/// Other content in `erase` is an error. So is an entry that isn't an owned single-link regular
+/// file without group or other bits, such as a `0600` or `0400` file. Neither counts as an erase,
+/// and erase doesn't replace either, because a newer app may have written the entry.
 pub(crate) fn read_erase_record(dir: &Path) -> Result<bool, StorageError> {
     match read_capped(&dir.join(ERASE_FILE), ERASE_RECORD.len() + 1) {
         Ok(None) => Ok(false),

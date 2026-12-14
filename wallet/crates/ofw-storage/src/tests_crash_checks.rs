@@ -5,12 +5,18 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use ofw_keyslot::StoreId;
+
 use crate::fault::plan::Call;
-use crate::keychain::{KeychainBackend, KeychainDomain};
+use crate::keychain::{floor_account, KeychainBackend, KeychainDomain};
 use crate::tests_crash_guards::assert_same_dir;
 use crate::tests_crash_support::{Case, Fault, PRIOR_MODE};
-use crate::unlock::WalletProbe;
+use crate::tests_lifecycle::T0;
+use crate::unlock::{CreateAuth, WalletProbe};
+use crate::wallet_create::create_wallet;
 use crate::wallet_dir::probe_wallet;
+
+const FLOOR: KeychainDomain = KeychainDomain::VersionFloor;
 
 /// Checks that every guarded call ran while the erase record existed, and that none ran after
 /// the record went away. `guarded` names a call by its index in `calls`.
@@ -103,12 +109,19 @@ pub(crate) struct Created {
     pub(crate) generation: u64,
 }
 
-/// Checks a create that reported success: the wallet is whole, holds the enrolled slots and has
-/// the exact floor.
+/// Checks a create that reported success. The wallet is whole and holds the enrolled slots at the
+/// expected generation. It also has the exact floor of its own store.
 pub(crate) fn assert_created(case: &Case, made: Created, faulted: &str, trace: &str) {
     let whole = case.has_keyring() && !case.has_record();
     assert!(whole, "{trace}: created no wallet");
-    assert_floor(case, made.generation, trace);
+    let (store_id, generation, slot_count) = probe_created(case, trace);
+    let shape = (slot_count, generation);
+    assert_eq!(
+        shape,
+        (made.slots, made.generation),
+        "{trace}: slots, generation"
+    );
+    assert_floor(case, &floor_account(store_id), generation, trace);
     let items = case.own_accounts(KeychainDomain::UnlockSecret);
     let staged = items.contains(&case.staging());
     assert!(
@@ -120,19 +133,27 @@ pub(crate) fn assert_created(case: &Case, made: Created, faulted: &str, trace: &
         .filter(|acct| acct.starts_with("pwslot."))
         .count();
     assert_eq!(live, made.items, "{trace}: items {items:?}");
+}
+
+/// Probes a created wallet, and returns its store, its generation and its slot count.
+fn probe_created(case: &Case, trace: &str) -> (StoreId, u64, usize) {
     match probe_wallet(&case.dir, &case.kc) {
-        Ok(WalletProbe::Locked { slot_count, .. }) => {
-            assert_eq!(slot_count, made.slots, "{trace}: slot count");
-        }
+        Ok(WalletProbe::Locked {
+            store_id,
+            generation,
+            slot_count,
+            ..
+        }) => (store_id, generation, slot_count),
         probed => panic!("{trace}: probe of the created wallet: {probed:?}"),
     }
 }
 
-/// Checks that the store has exactly one floor item, and that the item holds `generation`.
-fn assert_floor(case: &Case, generation: u64, trace: &str) {
+/// Checks that the store's floor item `account` is the case's only floor item, and that the item
+/// holds `generation`.
+fn assert_floor(case: &Case, account: &str, generation: u64, trace: &str) {
     let floors = case.own_accounts(KeychainDomain::VersionFloor);
-    assert_eq!(floors.len(), 1, "{trace}: floor items {floors:?}");
-    let floor = case.kc.inner.get(KeychainDomain::VersionFloor, &floors[0]);
+    assert_eq!(floors, [account], "{trace}: floor items {floors:?}");
+    let floor = case.kc.inner.get(KeychainDomain::VersionFloor, account);
     let exact = (floor.unwrap()).is_some_and(|f| f.as_bytes() == generation.to_le_bytes());
     assert!(exact, "{trace}: the floor isn't generation {generation}");
 }
@@ -209,4 +230,24 @@ fn assert_floor_kept(case: &Case, raised: bool, trace: &str) {
             "{trace}: the floor item is gone"
         ),
     }
+}
+
+/// A created wallet's floor item must name the created keyring's store. A floor item of another
+/// store fails the check, even with the right value.
+#[test]
+#[should_panic(expected = "floor items")]
+fn a_floor_item_of_another_store_fails_the_created_check() {
+    let mut case = Case::new("created-floor", false);
+    let created = create_wallet(&case.dir, CreateAuth::Keychain, &mut case.kc, T0);
+    let account = floor_account(created.unwrap().store_id());
+    let value = case.kc.inner.get(FLOOR, &account).unwrap().unwrap();
+    case.kc.inner.delete(FLOOR, &account).unwrap();
+    let other = format!("{}{}", &account[..account.len() - 1], "x");
+    case.kc.inner.set(FLOOR, &other, value.as_bytes()).unwrap();
+    let made = Created {
+        items: 1,
+        slots: 1,
+        generation: 1,
+    };
+    assert_created(&case, made, "none", "another store's floor");
 }

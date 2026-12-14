@@ -57,14 +57,17 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   check refuses a umask that clears an owner bit that the entry needs. The entry goes again, and
   create returns `RestrictiveUmask`. A slot change reports `RestrictiveUmask` only for a change
   that never committed. An owner guard's error, such as `BelowFloor`, keeps its own report. A
-  failure before the lock leaves the directory, because another
-  session may hold the lock. A later failure before the record removes a made directory and
-  leaves a found directory with at most the `0700` fix.
-- **Ownership, link and identity checks.** Every read open and every new file checks
-  `symlink_metadata` and post-open `fstat` metadata. Each such file must be regular with
-  `nlink == 1`, `uid == geteuid()`, `mode & 0o077 == 0` and unchanged `(dev, ino)`. The wipe's
-  open checks the type, the link count, the owner and `(dev, ino)`. It accepts group and other
-  bits, so erase can still wipe a file whose mode changed. `HardenedRoot` and `WalletStates` verify
+  failure before the lock leaves the directory, because another session may hold the lock. A
+  later failure before the record removes a made directory. It leaves a found directory with at
+  most the `0700` fix and the backup exclusion.
+- **Ownership, link and identity checks.** Every read open checks `symlink_metadata` before the
+  open and `fstat` after the open. The file must be regular with `nlink == 1`,
+  `uid == geteuid()` and `mode & 0o077 == 0`, and its `(dev, ino)` must not change. A new file
+  comes from an exclusive create with `O_NOFOLLOW` and mode `0600`. Its `fstat` checks both owner
+  bits, the type, the link count, the owner and `mode & 0o077 == 0`. No earlier entry exists, so
+  the create compares no `(dev, ino)`. The wipe's open checks the type, the link count, the owner
+  and `(dev, ino)`. It accepts group and other bits, so erase can still wipe a file whose mode
+  changed. `HardenedRoot` and `WalletStates` verify
   `(dev, ino)` against the held `dir_fd` before path operations. `WalletStates::read_and_unseal`
   also opens `state-<state_gen>` with `open_dir_hardened` before reading `state`.
 - **Atomic durability.** Live writes stage into `state.tmp` or `keyring.tmp` with
@@ -101,17 +104,18 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   page cache only. A failed sync stops the erase before any change. A resumed erase skips the
   proof of ownership only for a missing keyring, or one whose first byte is zero because the wipe
   began. Any other unparseable keyring stops the resumed erase with the record kept. Unrelated
-  user files
-  stay in the directory. Create, open, probe and erase check the record through one function,
-  `read_erase_record`. An owned `0600` regular file `erase` with other content is reported as
-  `Io("erase_record", InvalidData)` by all four calls, and never read as an erase. Another type,
-  link count, owner or mode is reported with the open's own kind. Erase doesn't replace the content either,
-  because a newer app may have written the entry.
+  user files stay in the directory. Create, open, probe and erase check the record through one
+  function, `read_erase_record`. The check opens `erase` like every read open, so a `0400` record
+  counts too. Such a file with other content is reported as `Io("erase_record", InvalidData)` by
+  all four calls, and never read as an erase. Any other entry is reported with the open's own
+  kind. Erase doesn't replace the content either, because a newer app may have written the entry.
 - **Time Machine exclusion.** On macOS, `create_wallet` and post-keyring-check `open_with_*` set
   `com.apple.metadata:com_apple_backup_excludeItem` on the open directory descriptor via
   `fsetxattr` (decision 22). Create sets the attribute right before its erase record, so a
   failure of the record leaves a found folder excluded too. One `fsetxattr` writes the sticky
-  value, whether or not the attribute exists. A failed create keeps the attribute.
+  value, whether or not the attribute exists. A failed create keeps the attribute. A failed
+  `fsetxattr` only becomes a warning, so every promise of an exclusion holds only after a
+  successful `fsetxattr`.
   Unsupported filesystems surface `BackupWarning::TimeMachineExclusionFailed` without blocking
   unlock.
 
@@ -191,12 +195,14 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   promotion, and the open's sweep reports a failed deletion of the staging item. Create hands out
   the wallet only after its last step deletes the record and syncs the directory.
 - **Failed creation (`new_wallet.rs`).** Create writes the erase record right after its entry
-  check and deletes the record as its last step, after the fallback password. Every failure in
+  check, its mode fix and its backup exclusion. It deletes the record as its last step, after the
+  fallback password. Every failure in
   between rolls the new wallet back, `Uncertain`, `Damaged` and `Cleanup` included. The rollback
   runs `erase_entries` under the record. The session that made the store proves ownership, so the
   rollback deletes the store's `pwslot` items and then the folder's staging item. It then wipes
   the files, deletes the record and removes a directory that create made. It keeps the floor item,
-  like every erase. A found directory stays empty, at `0700` and excluded. A rollback that keeps
+  like every erase. A found directory stays empty, at `0700` and excluded once the exclusion
+  succeeded. A rollback that keeps
   its record returns `ErasePending`, and the next erase finishes the rollback. Otherwise create
   returns the failure that started the rollback. A failed removal of the record keeps the record
   and rolls back. A failed sync after the removal writes nothing more and returns
@@ -276,7 +282,7 @@ that this crate cannot safely wipe.
 
 ## Tests and fuzz targets
 
-- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 129 deterministic
+- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 135 deterministic
   tests on macOS with zero live OS keychain writes. `StorageDraw` names every random draw, and a
   test traces the draws. `FaultyKeychain` wraps
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase
