@@ -9,8 +9,7 @@
 
 use crate::fault::plan::{Call, Mode};
 use crate::tests_crash_checks::{
-    assert_clean, assert_created, assert_excluded_before_keychain, assert_record_guards,
-    assert_undone,
+    assert_clean, assert_created, assert_excluded_first, assert_record_guards, assert_undone,
 };
 use crate::tests_crash_guards::{assert_commit_kept, assert_ran, assert_same_dir, record_guard};
 use crate::tests_crash_recover::{expect_committed_floor, recover};
@@ -69,7 +68,7 @@ fn run_create(s: Scenario, target: Option<(usize, Mode)>) -> Vec<Call> {
             "{name}: baseline {result:?}"
         );
         assert_record_guards(&calls, record_guard, &name);
-        assert_excluded_before_keychain(&calls, &name);
+        assert_excluded_first(&calls, &name);
         assert_ran(&calls, "setxattr", 1, &name);
         assert_rollback_deletes_the_orphan(s.kind, &calls, &name);
         check_outcome(&case, s, &result, Fault::NONE, &name);

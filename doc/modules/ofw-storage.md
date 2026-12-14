@@ -102,9 +102,9 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   because a newer app may have written the entry.
 - **Time Machine exclusion.** On macOS, `create_wallet` and post-keyring-check `open_with_*` set
   `com.apple.metadata:com_apple_backup_excludeItem` on the open directory descriptor via
-  `fsetxattr` (decision 22). Create sets the attribute right after its erase record, before any
-  keychain call or secret. One `fsetxattr` writes the sticky value, whether or not the attribute
-  exists. A failed create keeps the attribute.
+  `fsetxattr` (decision 22). Create sets the attribute right before its erase record, so a
+  failure of the record leaves a found folder excluded too. One `fsetxattr` writes the sticky
+  value, whether or not the attribute exists. A failed create keeps the attribute.
   Unsupported filesystems surface `BackupWarning::TimeMachineExclusionFailed` without blocking
   unlock.
 

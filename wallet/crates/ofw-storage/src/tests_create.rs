@@ -152,6 +152,33 @@ fn a_failed_create_leaves_a_found_folder_empty_private_and_excluded() {
     assert_eq!(floors.len(), 1);
 }
 
+/// A failed sync after the record's rename still leaves the record, so create rolls back. The
+/// exclusion comes before the record, so the found folder stays out of backups.
+#[test]
+fn a_failed_record_sync_leaves_a_found_folder_excluded() {
+    let dir = TestDir::new("create-record-sync");
+    let (wdir, trace, mut kc) = (dir.wallet(), dir.0.join("trace"), MemoryKeychain::new());
+    for found in [&wdir, &trace] {
+        fs::create_dir(found).unwrap();
+        fs::set_permissions(found, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    plan::arm(None);
+    drop(create_wallet(&trace, CreateAuth::Keychain, &mut kc, T0).unwrap());
+    let rename = plan::disarm()
+        .iter()
+        .position(|op| *op == "rename")
+        .unwrap();
+    plan::arm(Some((rename + 1, Mode::FailOnce)));
+    let created = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).map(drop);
+    plan::disarm();
+    assert!(
+        matches!(created, Err(StorageError::Io("erase_record", _))),
+        "{created:?}"
+    );
+    assert_eq!((entries(&wdir), mode(&wdir)), (0, 0o700));
+    assert_eq!(excluded(&wdir), cfg!(target_os = "macos"));
+}
+
 #[test]
 fn a_fallback_create_whose_reauthentication_fails_rolls_back() {
     let dir = TestDir::new("create-reauth");

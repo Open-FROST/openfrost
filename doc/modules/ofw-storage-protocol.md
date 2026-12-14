@@ -60,8 +60,8 @@ these checks.
    holds no secret. A floor raise reads the floor back and raises the floor again while the stored
    value is lower.
 5. **Record first, record last.** A fresh erase writes its record before it opens the keyring,
-   and so before any keychain call. Create writes its record right after its entry check and its
-   mode fix, before any keychain call and any wallet file. Both delete the record last. Each
+   and so before any keychain call. Create writes its record right after its entry check, its
+   mode fix and its Time Machine exclusion, before any keychain call and any wallet file. Both delete the record last. Each
    therefore has three intervals. Before the record's `rename`, a failure leaves the wallet or the
    empty folder. While the record exists, every failure keeps the record or finishes the rollback. Once the
    record's `unlink` succeeds, the call is done.
@@ -80,7 +80,7 @@ these checks.
    The erase deletes the store's `pwslot` items, the folder's staging item and the files, and the
    record goes last. A made directory then goes too. A found directory stays empty, at `0700` and
    excluded from Time Machine. A failure before the record leaves a found directory with at most
-   the mode fix. A failure before the lock leaves the directory untouched.
+   the mode fix and the exclusion. A failure before the lock leaves the directory untouched.
 10. **Consent.** Storage changes a wallet folder's mode only with the user's consent. Open, probe
     and erase refuse a folder whose permission and special bits aren't exactly `0700` with
     `PermissionsChanged`. The check reads the folder's `lstat` before the open, so a folder that
@@ -92,7 +92,7 @@ these checks.
 ## Create
 
 Create takes only an absent or empty directory. A regular file `erase.tmp` passes as well. A crash
-in step 5 leaves the file, and the next step 5 replaces the file.
+in step 6 leaves the file, and the next step 6 replaces the file.
 Every other entry refuses create and stays. A record refuses with `ErasePending`, a keyring with
 `AlreadyExists` and any other entry with `Io("create_dir", DirectoryNotEmpty)`. A found directory
 without an owner bit refuses with `PermissionsChanged`. Create reads the directory's own mode
@@ -104,8 +104,8 @@ before the open and again after the lock, so the answer is the same on every sys
 | 2. Lock the directory and sync a new directory's entry | `flock`, `sync` | Nothing new | Create runs again. |
 | 3. Check that the directory is empty | `read`, `readdir` | Nothing new | Create runs again. |
 | 4. Clear a found directory's group, other and special bits | `fchmod`, `fstat` | The directory at `0700` | Create runs again (residual 1). |
-| 5. Write the erase record through `erase.tmp` | `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync` | `erase`, holding `OFERASE1` | Erase removes the record, and create runs. |
-| 6. Exclude the directory from Time Machine | `setxattr` | The exclusion | Erase finishes the rollback (residual 1). |
+| 5. Exclude the directory from Time Machine | `setxattr` | The exclusion | Create runs again (residual 1). |
+| 6. Write the erase record through `erase.tmp` | `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync` | `erase`, holding `OFERASE1` | Erase removes the record, and create runs. |
 | 7. Stage the keychain secret and read the secret back | `kc.set`, `kc.get` | `staging.<hash>` | Erase finishes the rollback and deletes the item. |
 | 8. Check that no keyring exists and no floor names the new store | `read`, `kc.get` | Nothing new | Erase finishes the rollback. |
 | 9. Write `state-0000000000000001/state` | `read`, `fstatat`, `mkdir`, `lstat`, `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync`, `sync` | The first state | Erase finishes the rollback and wipes the state. |
@@ -130,15 +130,15 @@ The entry goes again (`rmdir` and `sync`, or `unlink`), and create rolls back an
 
 A failure before the lock in step 2 leaves a new directory, because another session may hold the
 lock. A later failure before the record removes a made directory and leaves a found directory
-with at most step 4's mode. Every failure from step 5 on runs the rollback below, whatever the
-failure. `Uncertain`, `Damaged` and `Cleanup` roll back too, because the record still guards the
+with at most step 4's mode and step 5's exclusion. Every failure from step 6 on runs the rollback
+below, whatever the failure. `Uncertain`, `Damaged` and `Cleanup` roll back too, because the record still guards the
 new wallet. A failed staging deletion in step 15 only leaves the staging item.
 `OpenedWallet::keychain_cleanup_issue` reports the failure, and the next open deletes the item
 again.
 
 A power loss after a failed sync in step 17 could bring the record back over a wallet that the
 caller already filled. So create hands out the wallet only after that sync. A failed `unlink` or
-sync writes the record again, as in step 5, and runs the rollback below under the record. If the
+sync writes the record again, as in step 6, and runs the rollback below under the record. If the
 record can't go back, create returns the failure and leaves the folder to the probe.
 
 ## Create rollback
@@ -158,7 +158,7 @@ says. A failure in steps 1 to 4 keeps the record, and create returns `ErasePendi
 next erase then finishes the rollback. Otherwise create returns the failure that started the
 rollback.
 
-A failed step 5 of create first reads the record (`read`), because a failure after the record's
+A failed step 6 of create first reads the record (`read`), because a failure after the record's
 `rename` leaves the record. With the record, the rollback runs. Without the record, create wrote
 nothing else, so only a made directory goes. A failed read leaves the directory, and create
 returns `ErasePending`. The probe then picks the next call.
@@ -310,7 +310,8 @@ thread. The default run sweeps four representative operations. The command
   again.
   Only the `unlink` of a temporary file is exempt. An `rmdir` removes only an empty directory, so
   no `rmdir` needs the record.
-- **Order and branches.** A create's `setxattr` comes before its first keychain call. A rollback
+- **Order and branches.** A create's `setxattr` comes before its record and its first keychain
+  call. A rollback
   deletes a seeded orphan and the live item. A fresh erase's open wipes an obsolete state folder
   before the first keychain deletion. A fresh erase's trace holds `readdir.states`, `readdir.erase`
   and the `fstatat` reads.

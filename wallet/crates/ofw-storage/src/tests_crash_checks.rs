@@ -75,13 +75,22 @@ pub(crate) fn assert_kept(case: &Case, before: &Before, calls: &[Call], trace: &
     );
 }
 
-/// Checks that create excludes the directory from backups before its first keychain call, and so
-/// before any secret exists.
-pub(crate) fn assert_excluded_before_keychain(calls: &[Call], trace: &str) {
-    let excluded = calls.iter().position(|call| call.op == "setxattr");
-    let keychain = calls.iter().position(|call| call.op.starts_with("kc."));
-    let ordered = matches!((excluded, keychain), (Some(x), Some(k)) if x < k);
-    assert!(ordered, "{trace}: a keychain call ran before the exclusion");
+/// Checks that a create excludes its folder from Time Machine before its record exists and before
+/// its first keychain call.
+pub(crate) fn assert_excluded_first(calls: &[Call], trace: &str) {
+    let first = |hit: &dyn Fn(&Call) -> bool| calls.iter().position(hit);
+    let excluded = first(&|call| call.op == "setxattr");
+    let recorded = first(&|call| call.recorded);
+    let keychain = first(&|call| call.op.starts_with("kc."));
+    let before = |later: Option<usize>| matches!((excluded, later), (Some(x), Some(l)) if x < l);
+    assert!(
+        before(recorded),
+        "{trace}: the record came before the exclusion"
+    );
+    assert!(
+        before(keychain),
+        "{trace}: a keychain call ran before the exclusion"
+    );
 }
 
 /// Describes a successful create's wallet: its live `pwslot` items, its slots and the floor's

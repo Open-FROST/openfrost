@@ -46,29 +46,30 @@ pub(crate) struct Draft {
 }
 
 impl NewWallet {
-    /// Makes or finds an empty directory and takes the lock. It then writes create's erase record
-    /// and excludes the directory from Time Machine before any secret exists.
+    /// Makes or finds an empty directory and takes the lock. It then excludes the directory from
+    /// Time Machine and writes create's erase record, before any secret exists. The exclusion
+    /// comes first, so a found directory stays out of backups after any failure of the record.
     pub(crate) fn lock(
         dir: &Path,
         kc: &mut dyn KeychainBackend,
         now_unix: u64,
     ) -> Result<Self, StorageError> {
-        let (root, made) = HardenedRoot::create_empty(dir.to_path_buf())?;
+        let (mut root, made) = HardenedRoot::create_empty(dir.to_path_buf())?;
+        root.apply_time_machine_exclusion();
         let staging = match staging_account_for_dir(root.path()) {
             Ok(staging) => staging,
             Err(err) => return Err(Undo::abandon(root, made, err)),
         };
         let states = first_states(&root, now_unix);
-        let mut new = Self {
+        let new = Self {
             root,
             states,
             undo: Undo { staging, made },
         };
-        if let Err(err) = write_erase_record(&new.root) {
-            return Err(new.after_record_failure(err, kc));
+        match write_erase_record(&new.root) {
+            Ok(()) => Ok(new),
+            Err(err) => Err(new.after_record_failure(err, kc)),
         }
-        new.root.apply_time_machine_exclusion();
-        Ok(new)
     }
 
     /// Returns the account of the folder's staging item.
