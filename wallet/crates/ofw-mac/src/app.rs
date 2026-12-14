@@ -98,7 +98,7 @@ fn alloc_window_parts(title: &str, size: Size, min_size: Size) -> (OwnedObj, Own
     (owned_view, win_delegate, owned_window)
 }
 
-/// Invariant: `handles.view` and `handles.window` borrow live objects kept inside `handles.owned`.
+// `handles.view` and `handles.window` borrow live objects owned inside `handles.owned`.
 fn store_app_state(app: App, handles: NativeHandles, headless: bool) {
     let _ = crate::a11y::enable_protected_content();
     let state = AppState::new(app, handles, headless);
@@ -226,6 +226,26 @@ pub fn set_app_active(active: bool) {
         s.secure_input.set_app_active(active);
     });
     crate::app_host::reconcile_secure_input();
+}
+
+/// `window_did_become_key` runs the path the window delegate runs when the window becomes key.
+pub fn window_did_become_key() {
+    set_window_key(true);
+    let _ = dispatch_event(Event::FocusWindow(true));
+}
+
+/// `window_did_resign_key` runs the path the window delegate runs when the window resigns key:
+/// it abandons any composition and tells the widgets the window lost focus.
+pub fn window_did_resign_key() {
+    set_window_key(false);
+    discard_active_composition();
+    let _ = dispatch_event(Event::FocusWindow(false));
+}
+
+/// `app_did_resign_active` runs the path the app delegate runs when the app deactivates.
+pub fn app_did_resign_active() {
+    set_app_active(false);
+    discard_active_composition();
 }
 
 pub(crate) fn sync_app_active() {

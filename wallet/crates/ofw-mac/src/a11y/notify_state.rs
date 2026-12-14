@@ -4,13 +4,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ofw_ui::{A11yEvent, A11yNode, A11ySnapshot, NodeId, Rect, Role, States};
+use ofw_ui::{A11yEvent, A11ySnapshot, NodeId, Rect, Role, SortDirection};
 
-use crate::a11y::tree::{effective_focus, is_data_row_in_table, EffectiveTree};
-use crate::a11y::value::{
-    dedup_posts, live_visible, push_mapped_event, push_node, push_selection, value_key, ValueKey,
-    AX_SELECTED_CHILDREN_CHANGED, AX_SELECTED_ROWS_CHANGED, AX_VALUE_CHANGED,
-};
+use crate::a11y::notify_sel::ContainerSelections;
+use crate::a11y::tree::{effective_focus, EffectiveTree};
+use crate::a11y::value::{dedup_posts, live_visible, push_node, push_selection, states_set_value};
+
+#[path = "notify_value.rs"]
+mod value_diff;
+
+use value_diff::{value_key, ValueKey};
 
 const AX_FOCUSED_CHANGED: &str = "AXFocusedUIElementChanged";
 const AX_LAYOUT_CHANGED: &str = "AXLayoutChanged";
@@ -48,11 +51,12 @@ pub(crate) struct PrevA11yState {
     initialized: bool,
     focus: Option<NodeId>,
     values: BTreeMap<NodeId, Option<ValueKey>>,
-    table_rows: BTreeMap<NodeId, usize>,
-    selected_rows: BTreeMap<NodeId, BTreeSet<NodeId>>,
-    selected_children: BTreeMap<NodeId, BTreeSet<NodeId>>,
+    containers: ContainerSelections,
     visible: BTreeSet<NodeId>,
+    parents: BTreeMap<NodeId, Option<NodeId>>,
     bounds: BTreeMap<NodeId, Rect>,
+    clips: BTreeMap<NodeId, Option<Rect>>,
+    sorts: BTreeMap<NodeId, Option<SortDirection>>,
 }
 
 impl PrevA11yState {
@@ -65,6 +69,7 @@ impl PrevA11yState {
         let mut state = PrevA11yState {
             initialized: true,
             focus: effective_focus(snapshot),
+            parents: tree.parent_map(),
             ..PrevA11yState::default()
         };
         for &id in &visible {
@@ -73,7 +78,9 @@ impl PrevA11yState {
             };
             state.values.insert(id, value_key(node));
             state.bounds.insert(id, node.bounds);
-            capture_container_state(snapshot, tree, node, &mut state);
+            state.clips.insert(id, node.clip);
+            state.sorts.insert(id, node.table_info.and_then(|t| t.sort));
+            state.containers.record_node(snapshot, tree, node);
         }
         state.visible = visible;
         state
@@ -90,9 +97,12 @@ impl PrevA11yState {
         let next = PrevA11yState::capture(snapshot, &tree);
         let mut posts = Vec::new();
         self.plan_layout_post(&next, was_locked, coalesce_state, &mut posts);
-        self.plan_focus_post(events, &next, &mut posts);
-        self.plan_event_posts(events, snapshot, &tree, &next, coalesce_state, &mut posts);
-        self.plan_selection_diffs(&next, &mut posts);
+        self.plan_focus_post(events, &next, was_locked, &mut posts);
+        self.plan_event_posts(events, snapshot, &tree, &next, &mut posts);
+        if self.initialized {
+            self.containers.diff_posts(&next.containers, &mut posts);
+            self.push_value_diffs(snapshot, &tree, &next, &mut posts);
+        }
         *self = next;
         dedup_posts(posts)
     }
@@ -104,8 +114,8 @@ impl PrevA11yState {
         coalesce_state: bool,
         posts: &mut Vec<PlannedPost>,
     ) {
-        let changed = self.collect_layout_changes(next);
-        if was_locked || coalesce_state || !changed.is_empty() {
+        let (layout_changed, changed) = self.collect_layout_changes(next);
+        if was_locked || coalesce_state || layout_changed {
             posts.push(PlannedPost {
                 target: PostTarget::View,
                 name: AX_LAYOUT_CHANGED,
@@ -114,28 +124,41 @@ impl PrevA11yState {
         }
     }
 
-    fn collect_layout_changes(&self, next: &PrevA11yState) -> Vec<NodeId> {
+    fn collect_layout_changes(&self, next: &PrevA11yState) -> (bool, Vec<NodeId>) {
         if !self.initialized {
-            return Vec::new();
+            return (false, Vec::new());
         }
-        let mut changed = Vec::new();
-        for (&id, &rect) in &next.bounds {
-            let vis_changed = !self.visible.contains(&id);
-            let rect_changed = self.bounds.get(&id).is_some_and(|prev| *prev != rect);
-            if vis_changed || rect_changed {
-                changed.push(id);
+        let mut changed = self.changed_nodes(next);
+        for &removed in self.visible.difference(&next.visible) {
+            if let Some(pid) = self.parents.get(&removed).copied().flatten() {
+                if next.visible.contains(&pid) {
+                    changed.insert(pid);
+                }
             }
         }
-        if changed.is_empty() && self.visible != next.visible {
-            changed.extend(next.visible.iter().copied().take(8));
-        }
-        changed
+        let layout_changed = !changed.is_empty() || self.visible != next.visible;
+        (layout_changed, changed.into_iter().collect())
+    }
+
+    /// `changed_nodes` lists the nodes that are new to the tree or changed bounds, parent, clip or
+    /// sort direction. A column header exposes no value, so its sort change posts here.
+    fn changed_nodes(&self, next: &PrevA11yState) -> BTreeSet<NodeId> {
+        let moved = |id: &NodeId, rect: &Rect| {
+            !self.visible.contains(id)
+                || self.bounds.get(id).is_some_and(|prev| prev != rect)
+                || self.parents.get(id) != next.parents.get(id)
+                || self.clips.get(id) != next.clips.get(id)
+                || self.sorts.get(id) != next.sorts.get(id)
+        };
+        let ids = next.bounds.iter().filter(|(id, rect)| moved(id, rect));
+        ids.map(|(&id, _)| id).collect()
     }
 
     fn plan_focus_post(
         &self,
         events: &[A11yEvent],
         next: &PrevA11yState,
+        was_locked: bool,
         posts: &mut Vec<PlannedPost>,
     ) {
         let had_focus_ev = events.iter().any(|ev| {
@@ -144,10 +167,12 @@ impl PrevA11yState {
                 A11yEvent::FocusChanged(_) | A11yEvent::ActiveDescendantChanged { .. }
             )
         });
+        // After a lock, every element VoiceOver held is gone, so the focus is always re-announced,
+        // on the application when nothing has focus.
         let changed = if self.initialized {
             next.focus != self.focus
         } else {
-            had_focus_ev
+            had_focus_ev || was_locked
         };
         if !changed {
             return;
@@ -162,117 +187,71 @@ impl PrevA11yState {
         snapshot: &A11ySnapshot,
         tree: &EffectiveTree,
         next: &PrevA11yState,
-        coalesce_state: bool,
         posts: &mut Vec<PlannedPost>,
     ) {
+        // State changes always diff the exposed value: a modal burst of background controls
+        // leaving the tree posts nothing, while a control whose value changed still posts.
         for ev in events {
             match ev {
                 A11yEvent::Destroyed(_)
                 | A11yEvent::Announcement(_)
                 | A11yEvent::FocusChanged(_)
                 | A11yEvent::ActiveDescendantChanged { .. } => {}
-                A11yEvent::StateChanged(id) if !coalesce_state => {
-                    self.push_state_change(*id, snapshot, next, posts);
+                // With no baseline, only states that set the value imply a value change.
+                A11yEvent::StateChanged(id)
+                    if !self.initialized && !states_set_value(snapshot, *id) => {}
+                A11yEvent::ValueChanged(id) | A11yEvent::StateChanged(id) => {
+                    self.push_value_change(*id, snapshot, tree, next, posts);
                 }
-                A11yEvent::StateChanged(_) => {}
-                A11yEvent::Reordered(id) => self.push_reordered(*id, snapshot, next, posts),
-                A11yEvent::SelectionChanged(id) => push_selection(*id, snapshot, tree, posts),
-                _ => push_mapped_event(ev, snapshot, posts),
+                A11yEvent::Reordered(id) => self.push_reordered(*id, snapshot, tree, next, posts),
+                A11yEvent::SelectionChanged(id) => {
+                    self.push_selection_event(*id, snapshot, tree, next, posts);
+                }
+                _ => self.push_mapped_diffed(ev, snapshot, tree, next, posts),
             }
         }
     }
 
-    fn push_state_change(
+    /// `push_selection_event` plans a queued selection change. Once a baseline exists, a container
+    /// new to the tree with nothing selected, as a selection made and undone before this sync
+    /// leaves, posts nothing. The first sync, after unlock for example, keeps every queued event.
+    fn push_selection_event(
         &self,
         id: NodeId,
         snapshot: &A11ySnapshot,
+        tree: &EffectiveTree,
         next: &PrevA11yState,
         posts: &mut Vec<PlannedPost>,
     ) {
-        let Some(node) = live_visible(snapshot, id) else {
-            return;
-        };
-        if node.role == Role::SecureTextField {
-            return;
-        }
-        let changed = if self.initialized {
-            self.values.get(&id) != next.values.get(&id)
-        } else {
-            next.values.get(&id).is_some_and(Option::is_some)
-        };
-        if changed {
-            push_node(id, snapshot.root, AX_VALUE_CHANGED, posts);
-        }
+        let mut planned = Vec::new();
+        push_selection(id, snapshot, tree, &mut planned);
+        let enters_empty =
+            |post: &PlannedPost| self.containers.enters_empty(&next.containers, post);
+        planned.retain(|post| !(self.initialized && enters_empty(post)));
+        posts.append(&mut planned);
     }
 
     fn push_reordered(
         &self,
         id: NodeId,
         snapshot: &A11ySnapshot,
+        tree: &EffectiveTree,
         next: &PrevA11yState,
         posts: &mut Vec<PlannedPost>,
     ) {
+        if id != snapshot.root && !tree.contains(id) {
+            return;
+        }
         let Some(node) = live_visible(snapshot, id) else {
             return;
         };
         if node.role == Role::Table {
-            let changed = !self.initialized || self.table_rows.get(&id) != next.table_rows.get(&id);
+            let changed = !self.initialized
+                || self.containers.table_rows.get(&id) != next.containers.table_rows.get(&id);
             if changed {
                 push_node(id, snapshot.root, AX_ROW_COUNT_CHANGED, posts);
             }
         }
         push_node(id, snapshot.root, AX_LAYOUT_CHANGED, posts);
     }
-
-    fn plan_selection_diffs(&self, next: &PrevA11yState, posts: &mut Vec<PlannedPost>) {
-        if !self.initialized {
-            return;
-        }
-        for (&tid, set) in &next.selected_rows {
-            if self.selected_rows.get(&tid) != Some(set) {
-                posts.push(PlannedPost::simple(
-                    PostTarget::Node(tid),
-                    AX_SELECTED_ROWS_CHANGED,
-                ));
-            }
-        }
-        for (&lid, set) in &next.selected_children {
-            if self.selected_children.get(&lid) != Some(set) {
-                posts.push(PlannedPost::simple(
-                    PostTarget::Node(lid),
-                    AX_SELECTED_CHILDREN_CHANGED,
-                ));
-            }
-        }
-    }
-}
-
-fn capture_container_state(
-    snapshot: &A11ySnapshot,
-    tree: &EffectiveTree,
-    node: &A11yNode,
-    state: &mut PrevA11yState,
-) {
-    if node.role == Role::Table {
-        if let Some(info) = node.table_info {
-            state.table_rows.insert(node.id, info.rows);
-        }
-        let sel = selected_set(tree.children_of(node.id), |cid| {
-            snapshot.node(cid).is_some_and(|c| {
-                is_data_row_in_table(snapshot, node, c) && c.states.contains(States::SELECTED)
-            })
-        });
-        state.selected_rows.insert(node.id, sel);
-    } else if node.role == Role::List {
-        let sel = selected_set(tree.children_of(node.id), |cid| {
-            snapshot
-                .node(cid)
-                .is_some_and(|c| c.states.contains(States::SELECTED))
-        });
-        state.selected_children.insert(node.id, sel);
-    }
-}
-
-fn selected_set(ids: &[NodeId], pred: impl Fn(NodeId) -> bool) -> BTreeSet<NodeId> {
-    ids.iter().copied().filter(|&id| pred(id)).collect()
 }

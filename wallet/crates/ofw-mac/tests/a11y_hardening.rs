@@ -46,6 +46,27 @@ mod mac {
         }
     }
 
+    fn unlock_posts_layout_change_and_rebuilds_elements() {
+        let (table_id, vanished) = (NodeId::next(), Rc::new(Cell::new(false)));
+        let widget = VanishingTable {
+            table_id,
+            dup_id: NodeId::next(),
+            vanished: vanished.clone(),
+            mode: VanishMode::Lock,
+        };
+        let mut host = HeadlessA11y::new(App::new(Box::new(widget), Theme::light()));
+        vanished.set(true);
+        host.dispatch_event(Event::FocusWindow(true));
+        assert!(host.with_app(|app| app.is_locked()) && host.element(table_id).is_null());
+        let _ = host.take_posted_notifications();
+        vanished.set(false);
+        host.dispatch_event(Event::FocusWindow(true));
+        assert!(!host.with_app(|app| app.is_locked()) && !host.element(table_id).is_null());
+        assert!(host
+            .take_posted_notifications()
+            .contains(&"AXLayoutChanged"));
+    }
+
     fn mount_press_with_key(key: &A11yKey, presses: Rc<Cell<u32>>) -> (NodeId, HeadlessA11y) {
         let mut ids = NodeIdMap::new();
         let btn_id = ids.id_for_key(key.clone());
@@ -221,6 +242,10 @@ mod mac {
     }
 
     const TESTS: &[(&str, fn())] = &[
+        (
+            "unlock_posts_layout_change_and_rebuilds_elements",
+            unlock_posts_layout_change_and_rebuilds_elements,
+        ),
         (
             "table_cell_query_retains_receiver_when_scroll_removes_or_locks_table",
             table_cell_query_retains_receiver_when_scroll_removes_or_locks_table,

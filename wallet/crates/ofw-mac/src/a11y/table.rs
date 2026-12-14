@@ -8,6 +8,7 @@ use crate::a11y::objc_ext::ns_array;
 use crate::a11y::runtime::{add_methods, child_element_ptrs, element_ptr_for, with_live_node};
 use crate::a11y::table_item::{
     collect_row_headers, column_header_ids, data_row_ids, find_cell, is_header_row, is_visible,
+    selected_cell_ids,
 };
 use crate::app::catch_app_panic;
 use crate::app_host::perform_a11y_action;
@@ -23,6 +24,11 @@ const TABLE_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
     (
         c"accessibilitySelectedRows",
         on_selected_rows as *const c_void,
+        c"@@:",
+    ),
+    (
+        c"accessibilitySelectedCells",
+        on_selected_cells as *const c_void,
         c"@@:",
     ),
     (
@@ -103,6 +109,15 @@ extern "C" fn on_selected_rows(this: Id, _cmd: Sel) -> Id {
                 })
                 .collect::<Vec<_>>()
         }) else {
+            return NIL;
+        };
+        ns_array_for_ids(ids)
+    })
+}
+
+extern "C" fn on_selected_cells(this: Id, _cmd: Sel) -> Id {
+    catch_panic(NIL, || {
+        let Some(ids) = with_live_node(this, |_, snap, node| selected_cell_ids(snap, node)) else {
             return NIL;
         };
         ns_array_for_ids(ids)

@@ -4,12 +4,11 @@ use std::ffi::{c_void, CStr};
 
 use ofw_ui::{A11yAction, A11yNode, A11yResult, Role, States};
 
-use crate::a11y::custom_action::{
-    action_token, create_tokenized_action, SYNTHETIC_TOGGLE_ID, SYNTHETIC_TOGGLE_LABEL,
-};
+use crate::a11y::action_tokens::CustomActionKind;
+use crate::a11y::custom_action::{action_token, create_tokenized_action, SYNTHETIC_TOGGLE_LABEL};
 use crate::a11y::objc_ext::ns_array;
 use crate::a11y::runtime::{add_methods, node_raw_id, with_live_node};
-use crate::a11y::tree::in_modal_scope;
+use crate::a11y::tree::{in_modal_scope, EffectiveTree};
 use crate::app::{catch_app_panic, try_with_state_mut};
 use crate::app_host::perform_a11y_action;
 use crate::objc::{
@@ -79,6 +78,16 @@ fn node_accepts_actions(snap: &ofw_ui::A11ySnapshot, node: &A11yNode) -> bool {
     !node.states.contains(States::DISABLED)
         && !node.states.contains(States::INACCESSIBLE)
         && in_modal_scope(snap, node.id)
+}
+
+/// `node_offers_custom_actions` reports whether `node` may list custom actions at all: it is not
+/// the root, accepts actions and sits in the effective tree `tree` built from `snap`.
+pub(crate) fn node_offers_custom_actions(
+    snap: &ofw_ui::A11ySnapshot,
+    tree: &EffectiveTree,
+    node: &A11yNode,
+) -> bool {
+    node.id != snap.root && node_accepts_actions(snap, node) && tree.contains(node.id)
 }
 
 fn run_standard_action(this: Id, action: A11yAction) -> Bool {
@@ -166,9 +175,8 @@ fn collect_tokenized_actions(this: Id) -> Vec<(String, u64)> {
         let Some(node) = snap.nodes.iter().find(|n| n.id.raw() == raw) else {
             return Vec::new();
         };
-        if node.id == snap.root
-            || state.a11y.element(node.id) != this
-            || !node_accepts_actions(&snap, node)
+        if state.a11y.element(node.id) != this
+            || !node_offers_custom_actions(&snap, &EffectiveTree::build(&snap), node)
         {
             return Vec::new();
         }
@@ -181,20 +189,24 @@ fn register_node_actions(
     bridge: &mut crate::a11y::A11yBridge,
     node: &A11yNode,
 ) -> Vec<(String, u64)> {
-    let mut out: Vec<(String, u64)> = node
+    let mut kinds: Vec<CustomActionKind> = node
         .actions
         .custom
         .iter()
-        .map(|item| {
-            let tok = bridge.register_custom_action(node.id, item.id.clone());
-            (item.name.clone(), tok)
-        })
+        .map(|item| CustomActionKind::Widget(item.id.clone()))
+        .collect();
+    let mut labels: Vec<String> = node
+        .actions
+        .custom
+        .iter()
+        .map(|item| item.name.clone())
         .collect();
     if node.actions.press && node.actions.toggle {
-        let tok = bridge.register_custom_action(node.id, SYNTHETIC_TOGGLE_ID.to_string());
-        out.push((SYNTHETIC_TOGGLE_LABEL.to_string(), tok));
+        kinds.push(CustomActionKind::ToggleSelection);
+        labels.push(SYNTHETIC_TOGGLE_LABEL.to_string());
     }
-    out
+    let tokens = bridge.sync_node_custom_actions(node.id, &kinds);
+    labels.into_iter().zip(tokens).collect()
 }
 
 extern "C" fn on_custom_actions(this: Id, _cmd: Sel) -> Id {
@@ -227,24 +239,27 @@ fn resolve_custom_action(
     if !node_accepts_actions(snap, node) {
         return None;
     }
-    let (owner_id, action_id) = bridge.lookup_custom_action(token)?;
+    let (owner_id, kind) = bridge.lookup_custom_action(token)?;
     if owner_id != node.id {
         return None;
     }
-    if action_id == SYNTHETIC_TOGGLE_ID {
-        return (node.actions.press && node.actions.toggle)
-            .then_some((node.id, A11yAction::Toggle));
+    match kind {
+        CustomActionKind::ToggleSelection => {
+            (node.actions.press && node.actions.toggle).then_some((node.id, A11yAction::Toggle))
+        }
+        CustomActionKind::Widget(action_id) => node
+            .actions
+            .custom
+            .iter()
+            .any(|item| item.id == action_id)
+            .then_some((node.id, A11yAction::Custom(action_id))),
     }
-    node.actions
-        .custom
-        .iter()
-        .any(|item| item.id == action_id)
-        .then_some((node.id, A11yAction::Custom(action_id)))
 }
 
 extern "C" fn on_perform_custom_action(this: Id, _cmd: Sel, action_obj: Id) -> Bool {
     catch_app_panic(NO, || {
-        let Some(token) = action_token(action_obj) else {
+        // SAFETY: AppKit passes a live custom action object to `ofwPerformCustomAction:`.
+        let Some(token) = (unsafe { action_token(action_obj) }) else {
             return NO;
         };
         let target = with_live_node(this, |state, snap, node| {

@@ -6,6 +6,7 @@ use ofw_ui::{A11yNode, A11ySnapshot, NodeId, Role, SortDirection, States};
 
 use crate::a11y::runtime::{add_methods, with_live_node};
 use crate::a11y::tree::{is_data_row_in_table, is_header_row_node};
+use crate::a11y::value::is_child_selected;
 use crate::objc::{catch_panic, Bool, Class, Id, NSRange, Sel, ENC_BOOL_0, NO, YES};
 use crate::text_input::NS_NOT_FOUND;
 
@@ -112,6 +113,27 @@ pub(crate) fn collect_row_headers(snap: &A11ySnapshot, table: &A11yNode) -> Vec<
     out
 }
 
+/// `selected_cell_ids` lists the selected cells and row headers in the table's data rows.
+pub(crate) fn selected_cell_ids(snap: &A11ySnapshot, table: &A11yNode) -> Vec<NodeId> {
+    let mut out = Vec::new();
+    for rid in data_row_ids(snap, table) {
+        let Some(row) = snap.node(rid) else {
+            continue;
+        };
+        for &cid in &row.children {
+            let ok = snap.node(cid).is_some_and(|c| {
+                matches!(c.role, Role::Cell | Role::RowHeader)
+                    && c.states.contains(States::SELECTED)
+                    && !c.states.contains(States::INACCESSIBLE)
+            });
+            if ok {
+                out.push(cid);
+            }
+        }
+    }
+    out
+}
+
 pub(crate) fn is_visible(node: &A11yNode) -> bool {
     node.clip.map_or(!node.bounds.is_empty(), |c| {
         node.bounds.intersect(c).is_some()
@@ -191,15 +213,10 @@ extern "C" fn on_row_index(this: Id, _cmd: Sel) -> isize {
 
 extern "C" fn on_selected(this: Id, _cmd: Sel) -> Bool {
     catch_panic(NO, || {
-        with_live_node(this, |_, _, node| {
-            let selected = node.states.contains(States::SELECTED)
-                || (node.role == Role::RadioButton && node.states.contains(States::CHECKED));
-            if selected {
-                YES
-            } else {
-                NO
-            }
-        })
+        with_live_node(
+            this,
+            |_, _, node| if is_child_selected(node) { YES } else { NO },
+        )
         .unwrap_or(NO)
     })
 }

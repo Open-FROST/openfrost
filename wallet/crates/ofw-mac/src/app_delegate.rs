@@ -96,10 +96,7 @@ extern "C" fn on_did_become_active(_this: Id, _cmd: Sel, _notif: Id) {
 }
 
 extern "C" fn on_did_resign_active(_this: Id, _cmd: Sel, _notif: Id) {
-    catch_app_panic((), || {
-        app::set_app_active(false);
-        app::discard_active_composition();
-    });
+    catch_app_panic((), app::app_did_resign_active);
 }
 
 extern "C" fn on_will_terminate(_this: Id, _cmd: Sel, _notif: Id) {

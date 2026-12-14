@@ -102,5 +102,17 @@ pub(crate) fn post_announcement(announcement: &Announcement) {
 }
 
 #[cfg(test)]
+#[path = "notify_fixtures.rs"]
+mod fixtures;
+
+#[cfg(test)]
 #[path = "notify_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "notify_diff_tests.rs"]
+mod diff_tests;
+
+#[cfg(test)]
+#[path = "notify_role_tests.rs"]
+mod role_tests;

@@ -19,6 +19,8 @@ pub(crate) struct HeadlessEffects {
     pub(crate) clipboard_suppressed: usize,
     pub(crate) menu_suppressed: usize,
     pub(crate) announcements_suppressed: usize,
+    /// `posted` lists accessibility notifications delivered in headless mode, for tests.
+    pub(crate) posted: Vec<&'static str>,
 }
 
 impl HeadlessEffects {

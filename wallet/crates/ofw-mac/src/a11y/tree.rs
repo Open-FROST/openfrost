@@ -4,10 +4,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use ofw_ui::{A11yNode, A11ySnapshot, NodeId, Point, Role, States};
+#[cfg(target_os = "macos")]
+use ofw_ui::Role;
+use ofw_ui::{A11yNode, A11ySnapshot, NodeId, States};
 
 /// `modal_scope` returns the ids inside the active modal (last `MODAL` node plus its physical and
-/// owned descendants), or `None` when no modal is open.
+/// owned descendants, excluding physical ancestors of the modal), or `None` when no modal is open.
 pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<BTreeSet<NodeId>> {
     let modal = snapshot
         .nodes
@@ -15,10 +17,11 @@ pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<BTreeSet<NodeId>> {
         .rev()
         .find(|n| n.states.contains(States::MODAL))?;
     let index: BTreeMap<NodeId, &A11yNode> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
+    let above = physical_ancestors(&index, modal.id);
     let mut scope = BTreeSet::new();
     let mut stack = vec![modal.id];
     while let Some(id) = stack.pop() {
-        if !scope.insert(id) {
+        if above.contains(&id) || !scope.insert(id) {
             continue;
         }
         if let Some(node) = index.get(&id) {
@@ -29,22 +32,36 @@ pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<BTreeSet<NodeId>> {
     Some(scope)
 }
 
+fn physical_ancestors(index: &BTreeMap<NodeId, &A11yNode>, start: NodeId) -> BTreeSet<NodeId> {
+    let mut above = BTreeSet::new();
+    let mut cur = index.get(&start).and_then(|n| n.parent);
+    while let Some(pid) = cur {
+        if !above.insert(pid) {
+            break;
+        }
+        cur = index.get(&pid).and_then(|n| n.parent);
+    }
+    above
+}
+
 /// `in_modal_scope` reports whether `id` lies inside the active modal scope (or no modal is open).
 pub(crate) fn in_modal_scope(snapshot: &A11ySnapshot, id: NodeId) -> bool {
     modal_scope(snapshot).is_none_or(|scope| scope.contains(&id))
 }
 
-/// `effective_focus` returns the live, accessible non-root focused element or active descendant.
+/// `effective_focus` returns the active descendant, or the focused element when that descendant is
+/// not exposed, whichever first is a live, accessible non-root element.
+#[cfg(target_os = "macos")]
 pub(crate) fn effective_focus(snapshot: &A11ySnapshot) -> Option<NodeId> {
     if snapshot.locked {
         return None;
     }
-    let id = snapshot.active_descendant.or(snapshot.focus)?;
-    if id == snapshot.root {
-        return None;
-    }
-    let node = snapshot.node(id)?;
-    (!node.states.contains(States::INACCESSIBLE)).then_some(id)
+    let tree = EffectiveTree::build(snapshot);
+    let exposed = |id: &NodeId| *id != snapshot.root && tree.contains(*id);
+    [snapshot.active_descendant, snapshot.focus]
+        .into_iter()
+        .flatten()
+        .find(exposed)
 }
 
 /// `EffectiveTree` holds reciprocal parent/child edges incorporating `INACCESSIBLE` pruning and
@@ -90,10 +107,22 @@ impl EffectiveTree {
         self.children.get(&id).map_or(&[], Vec::as_slice)
     }
 
-    pub(crate) fn parent_of(&self, id: NodeId) -> Option<NodeId> {
-        self.parent.get(&id).copied().flatten()
+    #[cfg(target_os = "macos")]
+    pub(crate) fn contains(&self, id: NodeId) -> bool {
+        self.parent.contains_key(&id)
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn parent_of(&self, id: NodeId) -> Option<Option<NodeId>> {
+        self.parent.get(&id).copied()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn parent_map(&self) -> BTreeMap<NodeId, Option<NodeId>> {
+        self.parent.clone()
+    }
+
+    #[cfg(target_os = "macos")]
     pub(crate) fn visible_ids(&self) -> BTreeSet<NodeId> {
         self.parent.keys().copied().collect()
     }
@@ -158,7 +187,7 @@ impl EffectiveTree {
             if cur == ancestor {
                 return true;
             }
-            let Some(next) = self.parent_of(cur) else {
+            let Some(next) = self.parent.get(&cur).copied().flatten() else {
                 return false;
             };
             cur = next;
@@ -169,6 +198,7 @@ impl EffectiveTree {
 }
 
 /// `is_data_row_in_table` reports whether `child` is a real data row inside `parent`.
+#[cfg(target_os = "macos")]
 pub(crate) fn is_data_row_in_table(
     snapshot: &A11ySnapshot,
     parent: &A11yNode,
@@ -195,6 +225,8 @@ pub(crate) fn is_data_row_in_table(
         })
 }
 
+/// `is_header_row_node` reports whether `node` is a row that paints only column headers.
+#[cfg(target_os = "macos")]
 pub(crate) fn is_header_row_node(snapshot: &A11ySnapshot, node: &A11yNode) -> bool {
     node.role == Role::Row
         && !node.children.is_empty()
@@ -203,70 +235,4 @@ pub(crate) fn is_header_row_node(snapshot: &A11ySnapshot, node: &A11yNode) -> bo
                 .node(cid)
                 .is_some_and(|c| c.role == Role::ColumnHeader)
         })
-}
-
-#[derive(Clone, Copy)]
-struct HitCandidate {
-    id: NodeId,
-    depth: usize,
-    area: f64,
-}
-
-/// `hit_in_tree` finds the deepest smallest-area accessible non-root node containing `at`.
-pub(crate) fn hit_in_tree(snapshot: &A11ySnapshot, at: Point) -> Option<NodeId> {
-    if snapshot.locked || !at.is_finite() {
-        return None;
-    }
-    let root = snapshot.node(snapshot.root)?;
-    if root.states.contains(States::INACCESSIBLE)
-        || root.clip.is_some_and(|clip| !clip.contains(at))
-    {
-        return None;
-    }
-    let index: BTreeMap<NodeId, &A11yNode> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
-    let tree = EffectiveTree::build(snapshot);
-    let mut best = None;
-    for &child in tree.root_children() {
-        visit_hit(&tree, &index, child, 1, at, &mut best);
-    }
-    best.map(|cand| cand.id)
-}
-
-fn visit_hit(
-    tree: &EffectiveTree,
-    index: &BTreeMap<NodeId, &A11yNode>,
-    id: NodeId,
-    depth: usize,
-    at: Point,
-    best: &mut Option<HitCandidate>,
-) {
-    let Some(node) = index.get(&id) else {
-        return;
-    };
-    if node.states.contains(States::INACCESSIBLE)
-        || node.clip.is_some_and(|clip| !clip.contains(at))
-    {
-        return;
-    }
-    if node.bounds.contains(at) {
-        let area = f64::from(node.bounds.w) * f64::from(node.bounds.h);
-        let cand = HitCandidate { id, depth, area };
-        if is_better_hit(cand, *best) {
-            *best = Some(cand);
-        }
-    }
-    for &child in tree.children_of(id) {
-        visit_hit(tree, index, child, depth.saturating_add(1), at, best);
-    }
-}
-
-fn is_better_hit(cand: HitCandidate, best: Option<HitCandidate>) -> bool {
-    let Some(prev) = best else {
-        return true;
-    };
-    if cand.depth != prev.depth {
-        cand.depth > prev.depth
-    } else {
-        cand.area <= prev.area
-    }
 }

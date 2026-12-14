@@ -105,6 +105,37 @@ fn retained_text_view(this: Id) -> Option<OwnedObj> {
     Some(unsafe { retain_owned(view) })
 }
 
+/// `snap_to_composed` widens `range` to composed character boundaries, so a caret or selection
+/// set through accessibility never splits a base character from its combining marks.
+pub(crate) fn snap_to_composed(text: &str, range: Utf16Range) -> Utf16Range {
+    let start = composed_bound(text, range.location, false);
+    let end = if range.length == 0 {
+        start
+    } else {
+        composed_bound(text, range.location.saturating_add(range.length), true)
+    };
+    Utf16Range::new(start, end.max(start) - start)
+}
+
+/// `composed_bound` moves `idx` to the start of the sequence holding it, or with `round_up` to
+/// the end of the sequence just before it. Offsets past the text stay unchanged.
+fn composed_bound(text: &str, idx: usize, round_up: bool) -> usize {
+    let probe = if round_up {
+        idx.checked_sub(1)
+    } else {
+        Some(idx)
+    };
+    let Some(probe) = probe else {
+        return idx;
+    };
+    let seq = composed_utf16_range(text, probe);
+    match (seq.location == NS_NOT_FOUND, round_up) {
+        (true, _) => idx,
+        (false, false) => seq.location,
+        (false, true) => seq.location.saturating_add(seq.length).max(idx),
+    }
+}
+
 fn composed_utf16_range(text: &str, utf16_idx: usize) -> NSRange {
     let total = utf16_len(text);
     if total == 0 || utf16_idx >= total {
@@ -175,11 +206,29 @@ fn frame_for_range_rect(node: &A11yNode, info: &TextInfo, range: NSRange) -> Opt
     let span = utf16_range_to_scalars(&info.value, req);
     let raw = info.range_bounds(span).filter(|r| is_valid_rect(*r))?;
     let clipped = if raw.w == 0.0 || raw.h == 0.0 {
-        clip.contains(raw.origin()).then_some(raw)?
+        clip_degenerate_rect(raw, clip)?
     } else {
         raw.intersect(clip)?
     };
     is_valid_rect(clipped).then_some(clipped)
+}
+
+fn clip_degenerate_rect(raw: Rect, clip: Rect) -> Option<Rect> {
+    if raw.w == 0.0 && raw.h > 0.0 {
+        let x_ok = raw.x >= clip.x && raw.x <= clip.right();
+        let y0 = raw.y.max(clip.y);
+        let y1 = raw.bottom().min(clip.bottom());
+        return (x_ok && y1 > y0).then(|| Rect::new(raw.x, y0, 0.0, y1 - y0));
+    }
+    if raw.h == 0.0 && raw.w > 0.0 {
+        let y_ok = raw.y >= clip.y && raw.y <= clip.bottom();
+        let x0 = raw.x.max(clip.x);
+        let x1 = raw.right().min(clip.right());
+        return (y_ok && x1 > x0).then(|| Rect::new(x0, raw.y, x1 - x0, 0.0));
+    }
+    let inside =
+        raw.x >= clip.x && raw.x <= clip.right() && raw.y >= clip.y && raw.y <= clip.bottom();
+    inside.then_some(raw)
 }
 
 extern "C" fn on_frame_for_range(this: Id, _cmd: Sel, range: NSRange) -> NSRect {

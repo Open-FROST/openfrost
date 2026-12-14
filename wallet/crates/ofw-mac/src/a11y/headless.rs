@@ -43,7 +43,6 @@ impl HeadlessA11y {
         let owned_view = view::create_view(app.size());
         let view_ptr = owned_view.as_ptr();
         install_headless_state(app, owned_view);
-        sync_live_state();
         HeadlessA11y {
             view: view_ptr,
             _pool: pool,
@@ -72,6 +71,12 @@ impl HeadlessA11y {
         try_with_state(|s| s.headless_effects.total()).unwrap_or(0)
     }
 
+    /// `take_posted_notifications` drains the names of accessibility notifications delivered to
+    /// live targets since the last call, in delivery order.
+    pub fn take_posted_notifications(&mut self) -> Vec<&'static str> {
+        with_state_mut(|s| std::mem::take(&mut s.headless_effects.posted)).unwrap_or_default()
+    }
+
     /// `with_app` runs `f` against the live [`App`] held by this headless host.
     pub fn with_app<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> R {
         with_state_mut(|s| f(&mut s.app)).expect("headless app state is installed")
@@ -85,6 +90,19 @@ impl HeadlessA11y {
     /// `dispatch_event` routes `ev` through `app::dispatch_event` on this headless host.
     pub fn dispatch_event(&mut self, ev: ofw_ui::Event) -> ofw_ui::Handled {
         crate::app::dispatch_event(ev)
+    }
+
+    /// `set_active` runs the window key-status and app activation paths the window and app
+    /// delegates run when the user switches away (`false`) or back (`true`): a switch away also
+    /// abandons any composition, and both directions tell the widgets through `FocusWindow`.
+    pub fn set_active(&mut self, active: bool) {
+        if active {
+            crate::app::set_app_active(true);
+            crate::app::window_did_become_key();
+        } else {
+            crate::app::window_did_resign_key();
+            crate::app::app_did_resign_active();
+        }
     }
 
     /// `teardown` marks the headless window closed and destroys every cached accessibility element.

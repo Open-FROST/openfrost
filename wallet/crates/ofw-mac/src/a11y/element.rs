@@ -8,7 +8,7 @@ use crate::a11y::element_set::on_set_value;
 use crate::a11y::map;
 use crate::a11y::objc_ext::{ns_number_f64, ns_number_i64, ns_number_int, ns_string_autoreleased};
 use crate::a11y::runtime::{add_methods, with_live_node};
-use crate::a11y::value::{extract_exposed_value, ExposedValue};
+use crate::a11y::value::{extract_exposed_value, range_limits, value_description, ExposedValue};
 use crate::objc::{catch_panic, Bool, Class, Id, Sel, ENC_BOOL_0, NIL, NO, YES};
 
 const IDENTITY_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
@@ -146,17 +146,10 @@ extern "C" fn on_value(this: Id, _cmd: Sel) -> Id {
 extern "C" fn on_value_desc(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
         let desc = with_live_node(this, |_, _, node| {
-            if node.role == Role::SecureTextField {
-                return None;
-            }
-            match &node.value {
-                Some(A11yValue::Int { text, .. } | A11yValue::Range { text, .. })
-                    if !text.is_empty() =>
-                {
-                    Some(text.clone())
-                }
-                _ => None,
-            }
+            let plain = node.role != Role::SecureTextField;
+            plain
+                .then(|| value_description(node).map(str::to_owned))
+                .flatten()
         })
         .flatten();
         desc.as_deref().map(ns_string_autoreleased).unwrap_or(NIL)
@@ -173,16 +166,9 @@ extern "C" fn on_max_value(this: Id, _cmd: Sel) -> Id {
 
 fn range_bound(this: Id, is_min: bool) -> Id {
     let val = with_live_node(this, |_, _, node| {
-        if node.role == Role::SecureTextField {
-            return None;
-        }
-        match node.value {
-            Some(A11yValue::Range { min, max, .. }) => {
-                let bound = if is_min { min } else { max };
-                bound.is_finite().then_some(bound)
-            }
-            _ => None,
-        }
+        let [min, max] = range_limits(node);
+        let bound = if is_min { min } else { max };
+        bound.filter(|_| node.role != Role::SecureTextField)
     })
     .flatten();
     val.map(ns_number_f64).unwrap_or(NIL)

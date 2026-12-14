@@ -14,8 +14,6 @@ use crate::objc::{
 
 const IVAR_ACTION_TOKEN: &CStr = c"_ofw_action_token";
 
-/// `SYNTHETIC_TOGGLE_ID` identifies the synthetic selection-toggle action on press+toggle rows.
-pub(crate) const SYNTHETIC_TOGGLE_ID: &str = "__ofw_toggle_selection";
 pub(crate) const SYNTHETIC_TOGGLE_LABEL: &str = "Toggle selection";
 
 static CUSTOM_ACTION_CLASS: OnceLock<(usize, isize)> = OnceLock::new();
@@ -94,21 +92,45 @@ pub(crate) unsafe fn create_tokenized_action(
             selector,
         );
         let obj = OwnedObj::from_retained(raw);
-        if !obj.as_ptr().is_null() {
-            let slot = (obj.as_ptr() as *mut u8).offset(offset) as *mut u64;
-            slot.write_unaligned(token);
+        if write_action_token(obj.as_ptr(), cls, offset, token) {
+            obj
+        } else {
+            OwnedObj::from_retained(NIL)
         }
-        obj
     }
 }
 
+/// `write_action_token` stores `token` and returns `true` only when `obj` is an `OFWCustomAction`.
+/// Any other object, such as a substitute returned by `init`, gets no write and is dropped.
+///
+/// # Safety
+///
+/// `obj` must be null or a live Objective-C object.
+unsafe fn write_action_token(obj: Id, cls: Class, offset: isize, token: u64) -> bool {
+    // SAFETY: `obj` is a live object by caller contract, so `object_getClass` may read its isa.
+    if obj.is_null() || unsafe { object_getClass(obj) } != cls {
+        return false;
+    }
+    // SAFETY: `obj` is an `OFWCustomAction`, whose `_ofw_action_token` ivar sits at `offset`.
+    unsafe {
+        let slot = (obj as *mut u8).offset(offset) as *mut u64;
+        slot.write_unaligned(token);
+    }
+    true
+}
+
 /// `action_token` verifies `obj` is an `OFWCustomAction` and reads its non-zero token.
-pub(crate) fn action_token(obj: Id) -> Option<u64> {
+///
+/// # Safety
+///
+/// `obj` must be null or a valid Objective-C object pointer.
+pub(crate) unsafe fn action_token(obj: Id) -> Option<u64> {
     if obj.is_null() {
         return None;
     }
     let (cls, offset) = custom_action_class_info();
-    // SAFETY: `obj` is non-null; `object_getClass` verifies `OFWCustomAction` before reading ivar.
+    // SAFETY: `obj` is a valid Objective-C object by caller contract; `object_getClass` verifies
+    // `OFWCustomAction` before reading `_ofw_action_token` at `offset`.
     unsafe {
         if object_getClass(obj) != cls {
             return None;

@@ -22,20 +22,36 @@ pub(crate) enum ExposedValue {
     F64(f64),
 }
 
-/// `ValueKey` compares two [`ExposedValue`]s for exact notification diffing.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum ValueKey {
-    Text(String),
-    I64(i64),
-    Int(i32),
-    F64Bits(u64),
-}
-
 /// `is_checkable_role` reports whether `role` exposes a 0/1/2 checkbox/radio value.
 pub(crate) fn is_checkable_role(role: Role) -> bool {
     matches!(
         role,
         Role::CheckBox | Role::RadioButton | Role::CheckMenuItem | Role::RadioMenuItem
+    )
+}
+
+/// `is_child_selected` normalizes selection state across rows, items, cells and radio controls. A
+/// radio's explicit Boolean value decides, as it does the value `accessibilityValue` exposes.
+pub(crate) fn is_child_selected(node: &A11yNode) -> bool {
+    let radio = matches!(node.role, Role::RadioButton | Role::RadioMenuItem);
+    match node.value {
+        Some(A11yValue::Bool(on)) if radio => on,
+        _ => {
+            node.states.contains(States::SELECTED)
+                || (radio && node.states.contains(States::CHECKED))
+        }
+    }
+}
+
+/// `is_secure_notification_name` reports whether `name` must be suppressed on `SecureTextField`.
+pub(crate) fn is_secure_notification_name(name: &str) -> bool {
+    matches!(
+        name,
+        AX_VALUE_CHANGED
+            | "AXSelectedTextChanged"
+            | AX_SELECTED_CHILDREN_CHANGED
+            | AX_SELECTED_ROWS_CHANGED
+            | AX_SELECTED_CELLS_CHANGED
     )
 }
 
@@ -68,6 +84,16 @@ pub(crate) fn extract_exposed_value(node: &A11yNode) -> Option<ExposedValue> {
     }
 }
 
+/// `states_set_value` reports whether the states of `id` set its exposed value, as a check box's
+/// do, so a state change can change the value.
+pub(crate) fn states_set_value(snapshot: &A11ySnapshot, id: NodeId) -> bool {
+    snapshot.node(id).is_some_and(|node| match node.value {
+        Some(A11yValue::Bool(_)) => true,
+        None => is_checkable_role(node.role),
+        Some(_) => false,
+    })
+}
+
 fn check_state_value(states: States, checked: bool) -> ExposedValue {
     if states.contains(States::MIXED) {
         ExposedValue::Int(2)
@@ -78,12 +104,23 @@ fn check_state_value(states: States, checked: bool) -> ExposedValue {
     }
 }
 
-pub(crate) fn value_key(node: &A11yNode) -> Option<ValueKey> {
-    match extract_exposed_value(node)? {
-        ExposedValue::Text(s) => Some(ValueKey::Text(s)),
-        ExposedValue::I64(n) => Some(ValueKey::I64(n)),
-        ExposedValue::Int(n) => Some(ValueKey::Int(n)),
-        ExposedValue::F64(f) => Some(ValueKey::F64Bits(f.to_bits())),
+/// `range_limits` returns the finite minimum and maximum of a range value, which
+/// `accessibilityMinValue` and `accessibilityMaxValue` expose.
+pub(crate) fn range_limits(node: &A11yNode) -> [Option<f64>; 2] {
+    match node.value {
+        Some(A11yValue::Range { min, max, .. }) => [min, max].map(|v| v.is_finite().then_some(v)),
+        _ => [None, None],
+    }
+}
+
+/// `value_description` returns the readable text of a number or range value, which
+/// `accessibilityValueDescription` exposes, when it is not empty.
+pub(crate) fn value_description(node: &A11yNode) -> Option<&str> {
+    match &node.value {
+        Some(A11yValue::Int { text, .. } | A11yValue::Range { text, .. }) if !text.is_empty() => {
+            Some(text)
+        }
+        _ => None,
     }
 }
 
@@ -98,26 +135,32 @@ pub(crate) fn selection_target(
     tree: &EffectiveTree,
     node: &A11yNode,
 ) -> Option<(NodeId, &'static str)> {
+    let anc = |roles, name| Some((find_ancestor_role(snapshot, tree, node.id, roles)?.0, name));
     let pair = match node.role {
         Role::Table => (node.id, AX_SELECTED_ROWS_CHANGED),
-        Role::Row => {
-            match find_ancestor_role(snapshot, tree, node.id, &[Role::Table, Role::List]) {
-                Some((pid, Role::Table)) => (pid, AX_SELECTED_ROWS_CHANGED),
-                Some((pid, Role::List)) => (pid, AX_SELECTED_CHILDREN_CHANGED),
-                _ => (node.id, AX_SELECTED_ROWS_CHANGED),
-            }
+        Role::List | Role::Menu | Role::Group => (node.id, AX_SELECTED_CHILDREN_CHANGED),
+        Role::Row => row_selection_target(snapshot, tree, node.id)?,
+        Role::ListItem => anc(&[Role::List], AX_SELECTED_CHILDREN_CHANGED)?,
+        Role::MenuItem | Role::CheckMenuItem | Role::RadioMenuItem => {
+            anc(&[Role::Menu], AX_SELECTED_CHILDREN_CHANGED)?
         }
-        Role::ListItem => (
-            find_ancestor_role(snapshot, tree, node.id, &[Role::List])?.0,
-            AX_SELECTED_CHILDREN_CHANGED,
-        ),
-        Role::Cell => (
-            find_ancestor_role(snapshot, tree, node.id, &[Role::Table])?.0,
-            AX_SELECTED_CELLS_CHANGED,
-        ),
-        _ => (node.id, AX_SELECTED_CHILDREN_CHANGED),
+        Role::RadioButton => anc(&[Role::Group], AX_SELECTED_CHILDREN_CHANGED)?,
+        Role::Cell | Role::RowHeader => anc(&[Role::Table], AX_SELECTED_CELLS_CHANGED)?,
+        _ => return None,
     };
-    live_visible(snapshot, pair.0).map(|_| pair)
+    (tree.contains(pair.0) && live_visible(snapshot, pair.0).is_some()).then_some(pair)
+}
+
+fn row_selection_target(
+    snapshot: &A11ySnapshot,
+    tree: &EffectiveTree,
+    id: NodeId,
+) -> Option<(NodeId, &'static str)> {
+    match find_ancestor_role(snapshot, tree, id, &[Role::Table, Role::List])? {
+        (pid, Role::Table) => Some((pid, AX_SELECTED_ROWS_CHANGED)),
+        (pid, Role::List) => Some((pid, AX_SELECTED_CHILDREN_CHANGED)),
+        _ => None,
+    }
 }
 
 fn find_ancestor_role(
@@ -126,7 +169,7 @@ fn find_ancestor_role(
     id: NodeId,
     roles: &[Role],
 ) -> Option<(NodeId, Role)> {
-    let mut cur = tree.parent_of(id);
+    let mut cur = tree.parent_of(id).flatten();
     let mut steps = 0;
     while let Some(pid) = cur {
         if steps >= snapshot.nodes.len() {
@@ -137,30 +180,24 @@ fn find_ancestor_role(
         if roles.contains(&p.role) {
             return Some((pid, p.role));
         }
-        cur = tree.parent_of(pid);
+        cur = tree.parent_of(pid).flatten();
     }
     None
 }
 
 pub(crate) fn is_secure_suppressed(ev: &A11yEvent, name: &str) -> bool {
-    matches!(
-        name,
-        AX_VALUE_CHANGED
-            | "AXSelectedTextChanged"
-            | AX_SELECTED_CHILDREN_CHANGED
-            | AX_SELECTED_ROWS_CHANGED
-            | AX_SELECTED_CELLS_CHANGED
-    ) || matches!(
-        ev,
-        A11yEvent::StateChanged(_)
-            | A11yEvent::ValueChanged(_)
-            | A11yEvent::SelectionChanged(_)
-            | A11yEvent::TextChanged { .. }
-            | A11yEvent::CaretChanged { .. }
-            | A11yEvent::SelectionTextChanged { .. }
-            | A11yEvent::CompositionUpdated { .. }
-            | A11yEvent::CompositionCommitted { .. }
-    )
+    is_secure_notification_name(name)
+        || matches!(
+            ev,
+            A11yEvent::StateChanged(_)
+                | A11yEvent::ValueChanged(_)
+                | A11yEvent::SelectionChanged(_)
+                | A11yEvent::TextChanged { .. }
+                | A11yEvent::CaretChanged { .. }
+                | A11yEvent::SelectionTextChanged { .. }
+                | A11yEvent::CompositionUpdated { .. }
+                | A11yEvent::CompositionCommitted { .. }
+        )
 }
 
 pub(crate) fn push_selection(
@@ -169,6 +206,9 @@ pub(crate) fn push_selection(
     tree: &EffectiveTree,
     posts: &mut Vec<PlannedPost>,
 ) {
+    if !tree.contains(id) {
+        return;
+    }
     let Some(node) = live_visible(snapshot, id) else {
         return;
     };
@@ -183,9 +223,13 @@ pub(crate) fn push_selection(
 pub(crate) fn push_mapped_event(
     ev: &A11yEvent,
     snapshot: &A11ySnapshot,
+    tree: &EffectiveTree,
     posts: &mut Vec<PlannedPost>,
 ) {
     for (name, target_id) in map::notifications(ev) {
+        if target_id != snapshot.root && !tree.contains(target_id) {
+            continue;
+        }
         if let Some(node) = live_visible(snapshot, target_id) {
             if node.role == Role::SecureTextField && is_secure_suppressed(ev, name) {
                 continue;

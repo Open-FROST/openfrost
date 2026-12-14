@@ -43,6 +43,7 @@ pub fn selected_range_from_snapshot(snapshot: &A11ySnapshot) -> Utf16Range {
     scalar_range_to_utf16(&info.value, span)
 }
 
+#[cfg(target_os = "macos")]
 pub(crate) fn selected_range_with_ime(snapshot: &A11ySnapshot, ime: &ImeState) -> Utf16Range {
     let Some(info) = focused_node(snapshot).and_then(|n| n.text.as_ref()) else {
         return Utf16Range::NOT_FOUND;

@@ -19,7 +19,8 @@ mod mac {
         Range2, Rect2,
     };
     use super::common::a11y_sem_text::{
-        msg_range_1_i, msg_set_id, ns_str, CapabilityWidget, ClippedTextWidget, ModalAncestorText,
+        msg_range_1_i, msg_set_id, ns_f64, ns_str, CapabilityWidget, ClippedTextWidget,
+        ModalAncestorText, RangeSlider,
     };
     use super::common::a11y_text_mock::TextMock;
     use ofw_mac::a11y::HeadlessA11y;
@@ -59,7 +60,7 @@ mod mac {
         let (radio, row) = (host.element(rid), host.element(row_id));
         assert!(msg_selector_allowed(radio, c"accessibilityPerformPress"));
         assert_eq!(
-            msg_isize(msg_id(radio, c"accessibilityValue"), c"intValue"),
+            msg_isize(msg_id(radio, c"accessibilityValue"), c"integerValue"),
             1
         );
         assert!(msg_bool(radio, c"accessibilityPerformPress"));
@@ -173,8 +174,51 @@ mod mac {
             msg_range_1_i(elem, c"accessibilityRangeForLine:", 2),
             rng(5, 1)
         );
-        msg_set_range(elem, c"setAccessibilitySelectedTextRange:", rng(999, 0));
+        for bad in [rng(999, 0), rng(2, 999), rng(2, usize::MAX), rng(6, 1)] {
+            msg_set_range(elem, c"setAccessibilitySelectedTextRange:", bad);
+        }
         assert!(log.borrow().is_empty());
+        msg_set_range(elem, c"setAccessibilitySelectedTextRange:", rng(6, 0));
+        msg_set_range(elem, c"setAccessibilitySelectedTextRange:", rng(5, 1));
+        assert_eq!(log.borrow().len(), 2);
+    }
+
+    fn range_value_setter_rejects_numbers_outside_bounds() {
+        let (id, log) = (NodeId::next(), Rc::new(RefCell::new(Vec::new())));
+        let slider = RangeSlider {
+            id,
+            log: log.clone(),
+        };
+        let host = HeadlessA11y::new(App::new(
+            Box::new(Column::new().push(slider)),
+            Theme::light(),
+        ));
+        let elem = host.element(id);
+        for bad in [150.0, -1.0, f64::NAN] {
+            msg_set_id(elem, c"setAccessibilityValue:", ns_f64(bad));
+        }
+        assert!(log.borrow().is_empty());
+        msg_set_id(elem, c"setAccessibilityValue:", ns_f64(75.0));
+        assert_eq!(log.borrow().len(), 1);
+    }
+
+    fn caret_frames_clip_height_and_keep_the_right_edge() {
+        let id = NodeId::next();
+        let w = ClippedTextWidget {
+            id,
+            text: "ab".into(),
+            char_bounds: vec![
+                Rect::new(0.0, 0.0, 10.0, 20.0),
+                Rect::new(10.0, 0.0, 10.0, 20.0),
+            ],
+            clip: Some(Rect::new(0.0, 0.0, 20.0, 10.0)),
+        };
+        let host = HeadlessA11y::new(App::new(Box::new(Column::new().push(w)), Theme::light()));
+        let elem = host.element(id);
+        for caret in [rng(0, 0), rng(2, 0)] {
+            let f = msg_frame_for_range(elem, caret);
+            assert_eq!((f.size.width, f.size.height), (0.0, 10.0));
+        }
     }
 
     const TESTS: &[(&str, fn())] = &[
@@ -205,6 +249,14 @@ mod mac {
         (
             "crlf_cr_lines_and_oob_selection_rejection_work",
             crlf_cr_lines_and_oob_selection_rejection_work,
+        ),
+        (
+            "range_value_setter_rejects_numbers_outside_bounds",
+            range_value_setter_rejects_numbers_outside_bounds,
+        ),
+        (
+            "caret_frames_clip_height_and_keep_the_right_edge",
+            caret_frames_clip_height_and_keep_the_right_edge,
         ),
     ];
 

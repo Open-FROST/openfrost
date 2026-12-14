@@ -35,3 +35,7 @@ harness = false
 [[test]]
 name = "a11y_semantics_text"
 harness = false
+
+[[test]]
+name = "headless_activation"
+harness = false

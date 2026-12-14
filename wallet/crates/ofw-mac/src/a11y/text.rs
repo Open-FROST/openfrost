@@ -6,7 +6,7 @@ use ofw_ui::{A11yAction, A11yNode, A11ySnapshot, Role, States, TextInfo};
 
 use crate::a11y::objc_ext::ns_string_autoreleased;
 use crate::a11y::runtime::{add_methods, with_live_node};
-use crate::a11y::text_geom::visible_utf16_range;
+use crate::a11y::text_geom::{snap_to_composed, visible_utf16_range};
 use crate::a11y::tree::in_modal_scope;
 use crate::app::catch_app_panic;
 use crate::app_host::perform_a11y_action;
@@ -181,28 +181,39 @@ extern "C" fn on_selected_range(this: Id, _cmd: Sel) -> NSRange {
     })
 }
 
+fn plan_selected_range(
+    snap: &A11ySnapshot,
+    node: &A11yNode,
+    info: &TextInfo,
+    range: NSRange,
+) -> Option<(ofw_ui::NodeId, A11yAction)> {
+    let total = utf16_len(&info.value);
+    if node.states.contains(States::READ_ONLY)
+        || node.states.contains(States::DISABLED)
+        || node.states.contains(States::INACCESSIBLE)
+        || !in_modal_scope(snap, node.id)
+        || range.location > total
+        || range.length > total - range.location
+    {
+        return None;
+    }
+    let req = snap_to_composed(&info.value, Utf16Range::new(range.location, range.length));
+    let (start, end) = utf16_range_to_scalars(&info.value, req);
+    let action = if start == end {
+        A11yAction::SetCaret(start)
+    } else {
+        A11yAction::SetSelection(start, end)
+    };
+    Some((node.id, action))
+}
+
 extern "C" fn on_set_selected_range(this: Id, _cmd: Sel, range: NSRange) {
     catch_app_panic((), || {
         if range.location == NS_NOT_FOUND {
             return;
         }
         let target = with_plain_text(this, |snap, node, info, _| {
-            if node.states.contains(States::READ_ONLY)
-                || node.states.contains(States::DISABLED)
-                || node.states.contains(States::INACCESSIBLE)
-                || !in_modal_scope(snap, node.id)
-                || range.location > utf16_len(&info.value)
-            {
-                return None;
-            }
-            let req = Utf16Range::new(range.location, range.length);
-            let (start, end) = utf16_range_to_scalars(&info.value, req);
-            let action = if start == end {
-                A11yAction::SetCaret(start)
-            } else {
-                A11yAction::SetSelection(start, end)
-            };
-            Some((node.id, action))
+            plan_selected_range(snap, node, info, range)
         })
         .flatten();
         if let Some((id, action)) = target {

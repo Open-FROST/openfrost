@@ -138,6 +138,17 @@ mod mac {
         );
     }
 
+    fn selection_setter_keeps_composed_characters_whole() {
+        let id = NodeId::next();
+        let (mock, log) = TextMock::plain(id, "e\u{0301}x", false);
+        let host = HeadlessA11y::new(App::new(Box::new(Column::new().push(mock)), Theme::light()));
+        let elem = host.element(id);
+        msg_set_range(elem, c"setAccessibilitySelectedTextRange:", rng(1, 0));
+        msg_set_range(elem, c"setAccessibilitySelectedTextRange:", rng(1, 1));
+        let want = vec![A11yAction::SetCaret(0), A11yAction::SetSelection(0, 2)];
+        assert_eq!(*log.borrow(), want);
+    }
+
     fn read_only_text_blocks_selection_setter() {
         let (ro_id, ed_id) = (NodeId::next(), NodeId::next());
         let (ro_mock, ro_log) = TextMock::plain(ro_id, "a😀b", true);
@@ -248,6 +259,10 @@ mod mac {
         (
             "utf16_text_selection_setter_maps_to_caret_and_selection_actions",
             utf16_text_selection_setter_maps_to_caret_and_selection_actions,
+        ),
+        (
+            "selection_setter_keeps_composed_characters_whole",
+            selection_setter_keeps_composed_characters_whole,
         ),
         (
             "read_only_text_blocks_selection_setter",

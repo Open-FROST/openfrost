@@ -10,6 +10,7 @@ use crate::a11y::bridge_alloc::ensure_elements_for;
 use crate::a11y::objc_ext::{
     class_addIvar, class_getInstanceVariable, ivar_getOffset, object_getClass, retain_autorelease,
 };
+use crate::a11y::tree::EffectiveTree;
 use crate::a11y::{
     actions, allowed, element, element_state, notify, table, table_item, text, text_geom,
 };
@@ -167,10 +168,11 @@ pub(crate) fn with_live_node<R>(
             return None;
         }
         let node = snapshot.nodes.iter().find(|n| n.id.raw() == raw)?;
-        if node.id == snapshot.root || node.states.contains(States::INACCESSIBLE) {
-            return None;
-        }
-        if state.a11y.element(node.id) != this {
+        if node.id == snapshot.root
+            || node.states.contains(States::INACCESSIBLE)
+            || state.a11y.element(node.id) != this
+            || !EffectiveTree::build(&snapshot).contains(node.id)
+        {
             return None;
         }
         Some(f(state, &snapshot, node))

@@ -2,13 +2,14 @@
 
 use std::cell::{Cell, RefCell};
 
-use ofw_ui::{NodeId, States};
+use ofw_ui::NodeId;
 
-use crate::a11y::bridge::{PlannedPost, PostTarget, SyncPlan};
+use crate::a11y::bridge::{PlannedPost, SyncPlan};
 use crate::a11y::bridge_alloc::ensure_all_live_elements_outside_state;
+use crate::a11y::bridge_target::{resolve_live_target, resolve_user_info_objs, TargetLookup};
 use crate::a11y::notify;
-use crate::app::{try_with_state, try_with_state_mut};
-use crate::objc::{class, sel, send_id_0, Id, OwnedObj};
+use crate::app::try_with_state_mut;
+use crate::objc::{Id, OwnedObj};
 
 const AX_UI_ELEMENT_DESTROYED: &str = "AXUIElementDestroyed";
 const MAX_RESYNC_PASSES: usize = 8;
@@ -23,7 +24,7 @@ struct SyncExecGuard;
 
 impl SyncExecGuard {
     fn enter() -> Option<SyncExecGuard> {
-        SYNC_EXECUTING.with(|flag| (!flag.replace(true)).then_some(SyncExecGuard))
+        SYNC_EXECUTING.with(|flag| (!flag.replace(true)).then(|| SyncExecGuard))
     }
 }
 
@@ -45,12 +46,25 @@ pub(crate) fn sync_live_state() {
     }
 }
 
+/// `lock_teardown_live_state` retires cached proxies for a step that saw a lock while preserving
+/// `was_locked` so the next unlocked sync restores layout and focus notifications.
+pub(crate) fn lock_teardown_live_state() {
+    let Some(plan) = try_with_state_mut(|s| s.a11y.prepare_lock_teardown_sync(s.host_gen)) else {
+        return;
+    };
+    enqueue_or_run(plan);
+}
+
 /// `teardown_live_state` retires every cached proxy immediately and posts destruction notices
 /// outside `STATE`, deferring execution if an outer sync plan is already running.
 pub(crate) fn teardown_live_state() {
     let Some(plan) = try_with_state_mut(|s| s.a11y.prepare_teardown(s.host_gen, &mut s.app)) else {
         return;
     };
+    enqueue_or_run(plan);
+}
+
+fn enqueue_or_run(plan: SyncPlan) {
     if SYNC_EXECUTING.with(Cell::get) {
         PENDING_PLANS.with(|q| q.borrow_mut().push(plan));
         return;
@@ -90,8 +104,7 @@ fn run_sync_plans(first: SyncPlan) {
         while let Some(next) = take_pending_plan() {
             execute_plan(next);
         }
-        let dirty = SYNC_DIRTY.with(|flag| flag.replace(false));
-        if !dirty || passes >= MAX_RESYNC_PASSES {
+        if !take_resync(passes) {
             break;
         }
         passes += 1;
@@ -99,6 +112,12 @@ fn run_sync_plans(first: SyncPlan) {
             execute_plan(plan);
         }
     }
+}
+
+/// `take_resync` consumes the dirty flag only while passes remain, so a sync that stops at the
+/// pass limit leaves the flag set and the next sync entry still reconciles.
+fn take_resync(passes: usize) -> bool {
+    passes < MAX_RESYNC_PASSES && SYNC_DIRTY.with(|flag| flag.replace(false))
 }
 
 fn take_pending_plan() -> Option<SyncPlan> {
@@ -119,11 +138,13 @@ fn execute_plan(plan: SyncPlan) {
     } = plan;
     post_and_drop_retired(retired);
     for post in posts {
-        let Some(raw) = resolve_live_target(host_gen, sync_gen, allow_when_locked, post.target)
-        else {
-            break;
-        };
-        deliver_planned_post(host_gen, sync_gen, allow_when_locked, raw, &post);
+        match resolve_live_target(host_gen, sync_gen, allow_when_locked, &post) {
+            TargetLookup::Live(raw) => {
+                deliver_planned_post(host_gen, sync_gen, allow_when_locked, raw, &post);
+            }
+            TargetLookup::Skip => continue,
+            TargetLookup::Abort => break,
+        }
     }
     acknowledge_destroyed(host_gen, &destroyed_ids);
 }
@@ -150,51 +171,15 @@ fn deliver_planned_post(
         drop(info_objs);
     }
     drop(owned);
+    record_headless_post(post.name);
 }
 
-fn resolve_user_info_objs(
-    host_gen: u64,
-    sync_gen: u64,
-    allow_when_locked: bool,
-    ids: &[NodeId],
-) -> Vec<OwnedObj> {
-    let raw_ptrs = try_with_state(|s| {
-        let ok = s.window_open && s.host_gen == host_gen && s.a11y.sync_gen() == sync_gen;
-        if !ok {
-            return Vec::new();
+fn record_headless_post(name: &'static str) {
+    try_with_state_mut(|s| {
+        if s.headless {
+            s.headless_effects.posted.push(name);
         }
-        let snap = s.app.a11y_snapshot();
-        if snap.locked && !allow_when_locked {
-            return Vec::new();
-        }
-        visible_element_ptrs(s, &snap, ids)
-    })
-    .unwrap_or_default();
-    raw_ptrs
-        .into_iter()
-        // SAFETY: Each pointer is a live `OFAccessibilityElement` cached by `STATE` on main thread.
-        .map(|ptr| unsafe { OwnedObj::retain(ptr) })
-        .collect()
-}
-
-fn visible_element_ptrs(
-    state: &crate::app::AppState,
-    snap: &ofw_ui::A11ySnapshot,
-    ids: &[NodeId],
-) -> Vec<Id> {
-    ids.iter()
-        .filter_map(|&id| {
-            let visible = snap
-                .node(id)
-                .is_some_and(|n| !n.states.contains(States::INACCESSIBLE));
-            let ptr = if visible {
-                state.a11y.element(id)
-            } else {
-                crate::objc::NIL
-            };
-            (!ptr.is_null()).then_some(ptr)
-        })
-        .collect()
+    });
 }
 
 fn post_and_drop_retired(retired: Vec<OwnedObj>) {
@@ -215,53 +200,6 @@ fn acknowledge_destroyed(host_gen: u64, destroyed_ids: &[NodeId]) {
     }
 }
 
-fn resolve_live_target(
-    host_gen: u64,
-    sync_gen: u64,
-    allow_when_locked: bool,
-    target: PostTarget,
-) -> Option<Id> {
-    let checked = try_with_state(|s| {
-        if !s.window_open || s.host_gen != host_gen || s.a11y.sync_gen() != sync_gen {
-            return None;
-        }
-        let snap = s.app.a11y_snapshot();
-        if snap.locked && !allow_when_locked {
-            return None;
-        }
-        resolve_target_ptr(s, &snap, target)
-    })
-    .flatten()?;
-    let raw = match checked {
-        Some(ptr) => ptr,
-        // SAFETY: `NSApplication.sharedApplication` returns the live shared `NSApplication`.
-        None => unsafe { send_id_0(class(c"NSApplication"), sel(c"sharedApplication")) },
-    };
-    (!raw.is_null()).then_some(raw)
-}
-
-fn resolve_target_ptr(
-    state: &crate::app::AppState,
-    snap: &ofw_ui::A11ySnapshot,
-    target: PostTarget,
-) -> Option<Option<Id>> {
-    match target {
-        PostTarget::View => Some(Some(state.view)),
-        PostTarget::Application => Some(None),
-        PostTarget::Node(id) => {
-            let vis = snap
-                .node(id)
-                .is_some_and(|n| !n.states.contains(States::INACCESSIBLE));
-            let raw = if vis {
-                state.a11y.element(id)
-            } else {
-                crate::objc::NIL
-            };
-            (!raw.is_null()).then_some(Some(raw))
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,7 +209,17 @@ mod tests {
         let outer = SyncExecGuard::enter();
         assert!(outer.is_some());
         assert!(SyncExecGuard::enter().is_none());
+        assert!(SyncExecGuard::enter().is_none());
         drop(outer);
         assert!(SyncExecGuard::enter().is_some());
+    }
+
+    #[test]
+    fn resync_at_the_pass_limit_keeps_the_dirty_flag() {
+        SYNC_DIRTY.with(|flag| flag.set(true));
+        assert!(!take_resync(MAX_RESYNC_PASSES));
+        assert!(SYNC_DIRTY.with(Cell::get));
+        assert!(take_resync(0));
+        assert!(!take_resync(0));
     }
 }

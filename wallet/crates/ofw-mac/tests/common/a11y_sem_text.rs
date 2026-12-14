@@ -201,3 +201,62 @@ impl Widget for ModalAncestorText {
         Vec::new()
     }
 }
+
+pub fn ns_f64(value: f64) -> Id {
+    // SAFETY: `NSNumber` responds to `numberWithDouble:` and returns an autoreleased number.
+    unsafe {
+        let cls = objc_getClass(c"NSNumber".as_ptr());
+        let f: extern "C" fn(Id, Sel, f64) -> Id = transmute(objc_msgSend as *const ());
+        f(cls, sel(c"numberWithDouble:"), value)
+    }
+}
+
+pub struct RangeSlider {
+    pub id: NodeId,
+    pub log: Rc<RefCell<Vec<A11yValue>>>,
+}
+
+impl Widget for RangeSlider {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _: &mut LayoutCx, _: Size) -> Size {
+        Size::new(100.0, 20.0)
+    }
+    fn paint(&self, _: &mut PaintCx) {}
+    fn event(&mut self, _: &mut EventCx, _: &Event) -> Handled {
+        Handled::No
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let mut node = A11yNode::new(
+            self.id,
+            Role::Slider,
+            "Fee",
+            b.bounds(Size::new(100.0, 20.0)),
+        );
+        node.actions.set_value = true;
+        node.value = Some(A11yValue::Range {
+            value: Some(50.0),
+            min: 0.0,
+            max: 100.0,
+            step: 1.0,
+            text: String::new(),
+        });
+        Some(b.add_leaf(node))
+    }
+    fn perform_a11y(&mut self, id: NodeId, a: A11yAction, v: Option<A11yValue>) -> A11yResult {
+        match (id == self.id && a == A11yAction::SetValue, v) {
+            (true, Some(value)) => {
+                self.log.borrow_mut().push(value);
+                A11yResult::Handled
+            }
+            _ => A11yResult::Unsupported,
+        }
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
+    }
+}

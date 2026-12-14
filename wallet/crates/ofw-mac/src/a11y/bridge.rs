@@ -2,10 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ofw_ui::{A11yEvent, A11ySnapshot, App, NodeId, States};
+use ofw_ui::{A11yEvent, A11yNode, A11ySnapshot, App, NodeId, States};
 
+use crate::a11y::action_tokens::{ActionTokens, CustomActionKind};
+use crate::a11y::actions::node_offers_custom_actions;
 pub(crate) use crate::a11y::notify_state::{PlannedPost, PostTarget, PrevA11yState};
 use crate::a11y::runtime::invalidate_element;
+use crate::a11y::tree::EffectiveTree;
 use crate::objc::{Id, OwnedObj, NIL};
 
 const AX_LAYOUT_CHANGED: &str = "AXLayoutChanged";
@@ -24,9 +27,7 @@ pub(crate) struct SyncPlan {
 /// `A11yBridge` owns one retained `OFAccessibilityElement` per live non-root [`NodeId`].
 pub(crate) struct A11yBridge {
     elements: BTreeMap<NodeId, OwnedObj>,
-    action_tokens: BTreeMap<(NodeId, String), u64>,
-    action_by_token: BTreeMap<u64, (NodeId, String)>,
-    next_action_token: u64,
+    actions: ActionTokens,
     prev: PrevA11yState,
     was_locked: bool,
     had_modal: bool,
@@ -37,9 +38,7 @@ impl A11yBridge {
     pub(crate) fn new() -> A11yBridge {
         A11yBridge {
             elements: BTreeMap::new(),
-            action_tokens: BTreeMap::new(),
-            action_by_token: BTreeMap::new(),
-            next_action_token: 1,
+            actions: ActionTokens::default(),
             prev: PrevA11yState::default(),
             was_locked: false,
             had_modal: false,
@@ -59,20 +58,17 @@ impl A11yBridge {
         self.elements.len()
     }
 
-    pub(crate) fn register_custom_action(&mut self, node_id: NodeId, action_id: String) -> u64 {
-        let key = (node_id, action_id);
-        if let Some(&token) = self.action_tokens.get(&key) {
-            return token;
-        }
-        let token = self.next_action_token;
-        self.next_action_token = self.next_action_token.wrapping_add(1).max(1);
-        self.action_by_token.insert(token, key.clone());
-        self.action_tokens.insert(key, token);
-        token
+    /// `sync_node_custom_actions` issues tokens for `active` on `node_id` and forgets the rest.
+    pub(crate) fn sync_node_custom_actions(
+        &mut self,
+        node_id: NodeId,
+        active: &[CustomActionKind],
+    ) -> Vec<u64> {
+        self.actions.sync_node(node_id, active)
     }
 
-    pub(crate) fn lookup_custom_action(&self, token: u64) -> Option<(NodeId, String)> {
-        self.action_by_token.get(&token).cloned()
+    pub(crate) fn lookup_custom_action(&self, token: u64) -> Option<(NodeId, CustomActionKind)> {
+        self.actions.lookup(token)
     }
 
     /// `missing_live_ids` lists non-root snapshot ids that have no cached element yet.
@@ -107,6 +103,13 @@ impl A11yBridge {
         self.prepare_unlocked_sync(host_gen, &events, &snapshot, destroyed_ids)
     }
 
+    /// `prepare_lock_teardown_sync` retires cached elements for a step that saw a lock, marking
+    /// `was_locked` so the next unlocked sync restores layout and focus notices. It leaves the
+    /// step's events queued for that sync, which posts them and acknowledges destroyed nodes.
+    pub(crate) fn prepare_lock_teardown_sync(&mut self, host_gen: u64) -> SyncPlan {
+        self.prepare_lock_teardown(host_gen, Vec::new())
+    }
+
     /// `prepare_teardown` retires every cached element without Objective-C messaging.
     pub(crate) fn prepare_teardown(&mut self, host_gen: u64, app: &mut App) -> SyncPlan {
         let destroyed_ids = collect_destroyed_ids(&app.take_a11y_events());
@@ -132,6 +135,7 @@ impl A11yBridge {
         destroyed_ids: Vec<NodeId>,
     ) -> SyncPlan {
         let retired = self.retire_stale(&live_node_ids(snapshot));
+        self.prune_actions(snapshot);
         let has_modal = snapshot
             .nodes
             .iter()
@@ -151,6 +155,13 @@ impl A11yBridge {
             retired,
             destroyed_ids,
         }
+    }
+
+    /// `prune_actions` forgets tokens for actions `accessibilityCustomActions` would no longer list.
+    fn prune_actions(&mut self, snapshot: &A11ySnapshot) {
+        let tree = EffectiveTree::build(snapshot);
+        let offers = |node: &A11yNode| node_offers_custom_actions(snapshot, &tree, node);
+        self.actions.prune(snapshot, offers);
     }
 
     fn prepare_lock_teardown(&mut self, host_gen: u64, destroyed_ids: Vec<NodeId>) -> SyncPlan {
@@ -173,8 +184,7 @@ impl A11yBridge {
     }
 
     fn retire_all(&mut self) -> Vec<OwnedObj> {
-        self.action_tokens.clear();
-        self.action_by_token.clear();
+        self.actions.clear();
         self.prev.clear();
         let mut retired = Vec::with_capacity(self.elements.len());
         for (_, elem) in std::mem::take(&mut self.elements) {
@@ -193,27 +203,12 @@ impl A11yBridge {
             .collect();
         let mut retired = Vec::with_capacity(stale.len());
         for id in stale {
-            self.purge_actions_for(id);
             if let Some(elem) = self.elements.remove(&id) {
                 invalidate_element(&elem);
                 retired.push(elem);
             }
         }
         retired
-    }
-
-    fn purge_actions_for(&mut self, id: NodeId) {
-        let keys: Vec<(NodeId, String)> = self
-            .action_tokens
-            .keys()
-            .filter(|(nid, _)| *nid == id)
-            .cloned()
-            .collect();
-        for key in keys {
-            if let Some(token) = self.action_tokens.remove(&key) {
-                self.action_by_token.remove(&token);
-            }
-        }
     }
 }
 
@@ -248,3 +243,7 @@ fn should_coalesce_state(
         .count();
     state_count > MODAL_COALESCE_THRESHOLD && (had_modal != has_modal || was_locked)
 }
+
+#[cfg(test)]
+#[path = "bridge_tests.rs"]
+mod tests;

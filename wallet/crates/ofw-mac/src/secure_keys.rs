@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use ofw_ui::{A11ySnapshot, Event, Key, NodeId, Role, States};
 
+use crate::a11y::tree::in_modal_scope;
 use crate::effects::is_secure_focus;
 use crate::wipe::WipeString;
 
@@ -70,8 +71,11 @@ impl SecureKeyTracker {
     }
 }
 
-/// `can_paste_into_snapshot` reports whether the focused node in `snapshot` is unlocked,
-/// editable, enabled, accessible and willing to accept a pasteboard read.
+/// `can_paste_into_snapshot` reports whether the focused node in `snapshot` is unlocked, inside
+/// any active modal scope, editable, enabled, accessible and willing to accept a pasteboard read.
+///
+/// `Role::SecureTextField` stays fail-closed here because `ofw-ui` does not currently publish a
+/// paste opt-in flag on [`ofw_ui::A11yNode`].
 pub fn can_paste_into_snapshot(snapshot: &A11ySnapshot) -> bool {
     if snapshot.locked {
         return false;
@@ -79,7 +83,7 @@ pub fn can_paste_into_snapshot(snapshot: &A11ySnapshot) -> bool {
     let Some(node) = snapshot.focus.and_then(|id| snapshot.node(id)) else {
         return false;
     };
-    if node.role == Role::SecureTextField {
+    if node.role == Role::SecureTextField || !in_modal_scope(snapshot, node.id) {
         return false;
     }
     node.states.contains(States::EDITABLE)

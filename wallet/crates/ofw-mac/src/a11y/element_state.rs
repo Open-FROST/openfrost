@@ -10,6 +10,7 @@ use crate::a11y::runtime::{
     add_methods, child_element_ptrs, element_ptr_for, retained_view_handle, with_live_node,
 };
 use crate::a11y::tree::{effective_focus, in_modal_scope, EffectiveTree};
+use crate::a11y::value::is_child_selected;
 use crate::app::{catch_app_panic, try_with_state};
 use crate::app_host::perform_a11y_action;
 use crate::objc::{
@@ -188,9 +189,11 @@ extern "C" fn on_protected(this: Id, _cmd: Sel) -> Bool {
 extern "C" fn on_parent(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
         let info = with_live_node(this, |state, snap, node| {
-            let tree = EffectiveTree::build(snap);
-            (tree.parent_of(node.id), state.view)
-        });
+            EffectiveTree::build(snap)
+                .parent_of(node.id)
+                .map(|parent| (parent, state.view))
+        })
+        .flatten();
         let Some((parent, view)) = info else {
             return NIL;
         };
@@ -225,10 +228,7 @@ extern "C" fn on_selected_children(this: Id, _cmd: Sel) -> Id {
                 .children_of(node.id)
                 .iter()
                 .copied()
-                .filter(|&cid| {
-                    snap.node(cid)
-                        .is_some_and(|c| c.states.contains(States::SELECTED))
-                })
+                .filter(|&cid| snap.node(cid).is_some_and(is_child_selected))
                 .collect::<Vec<_>>()
         }) else {
             return NIL;

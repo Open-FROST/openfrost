@@ -148,12 +148,15 @@ pub(crate) fn finish_host_step(step: Option<HostStep>) -> Handled {
     handled
 }
 
+/// `sync_a11y_for_lock` tears the bridge down whenever a step was locked at any point, even if it
+/// ends unlocked. The lock teardown keeps the bridge's locked flag, so the following sync rebuilds
+/// every element and posts the layout and focus notifications VoiceOver needs after unlock.
 fn sync_a11y_for_lock(saw_lock: bool) {
     let state = try_with_state(|s| (s.window_open, s.app.is_locked()));
     match state {
         Some((true, true)) => crate::a11y::sync_live_state(),
         Some((true, false)) if saw_lock => {
-            crate::a11y::teardown_live_state();
+            crate::a11y::lock_teardown_live_state();
             crate::a11y::sync_live_state();
         }
         _ => {}

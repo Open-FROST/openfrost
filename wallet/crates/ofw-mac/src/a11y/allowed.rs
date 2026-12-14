@@ -44,6 +44,7 @@ const TEXT_READ_SELECTORS: &[&CStr] = &[
 ];
 
 const TABLE_SELECTORS: &[&CStr] = &[
+    c"accessibilitySelectedCells",
     c"accessibilityRowCount",
     c"accessibilityColumnCount",
     c"accessibilityHeader",
@@ -204,7 +205,14 @@ fn row_cell_selector_allowed(node: &A11yNode, selector: Sel) -> Option<bool> {
     let is_row = matches!(node.role, Role::Row | Role::ListItem);
     let selectable = matches!(
         node.role,
-        Role::Row | Role::ListItem | Role::Cell | Role::MenuItem | Role::RadioButton
+        Role::Row
+            | Role::ListItem
+            | Role::Cell
+            | Role::RowHeader
+            | Role::MenuItem
+            | Role::CheckMenuItem
+            | Role::RadioMenuItem
+            | Role::RadioButton
     );
     let has_sort =
         node.role == Role::ColumnHeader || node.table_info.is_some_and(|t| t.sort.is_some());

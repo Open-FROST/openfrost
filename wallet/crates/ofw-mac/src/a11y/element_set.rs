@@ -106,7 +106,11 @@ unsafe fn is_kind_of(obj: Id, cls_name: &std::ffi::CStr) -> bool {
 unsafe fn decode_range_number(val_obj: Id, min: f64, max: f64, step: f64) -> Option<A11yValue> {
     // SAFETY: `NSNumber` responds to `doubleValue`.
     let v = unsafe { send_f64_0(val_obj, sel(c"doubleValue")) };
-    v.is_finite().then(|| A11yValue::Range {
+    // Matches `ofw-ui`'s snapshot validator: finite ordered bounds and a value inside them.
+    if !v.is_finite() || !min.is_finite() || !max.is_finite() || min > max || v < min || v > max {
+        return None;
+    }
+    Some(A11yValue::Range {
         value: Some(v),
         min,
         max,

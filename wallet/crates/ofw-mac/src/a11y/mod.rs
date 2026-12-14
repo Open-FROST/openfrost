@@ -1,10 +1,10 @@
 //! This module bridges `ofw-ui` accessibility snapshots to macOS `NSAccessibility` and VoiceOver.
 
 pub mod map;
-mod notify_state;
-mod tree;
-mod value;
+pub(crate) mod tree;
 
+#[cfg(target_os = "macos")]
+mod action_tokens;
 #[cfg(target_os = "macos")]
 mod actions;
 #[cfg(target_os = "macos")]
@@ -15,6 +15,8 @@ mod bridge;
 mod bridge_alloc;
 #[cfg(target_os = "macos")]
 mod bridge_sync;
+#[cfg(target_os = "macos")]
+mod bridge_target;
 #[cfg(target_os = "macos")]
 mod canvas;
 #[cfg(target_os = "macos")]
@@ -30,6 +32,10 @@ mod headless;
 #[cfg(target_os = "macos")]
 mod notify;
 #[cfg(target_os = "macos")]
+mod notify_sel;
+#[cfg(target_os = "macos")]
+mod notify_state;
+#[cfg(target_os = "macos")]
 mod objc_ext;
 #[cfg(target_os = "macos")]
 mod runtime;
@@ -41,11 +47,13 @@ mod table_item;
 mod text;
 #[cfg(target_os = "macos")]
 mod text_geom;
+#[cfg(target_os = "macos")]
+mod value;
 
 #[cfg(target_os = "macos")]
 pub(crate) use bridge::A11yBridge;
 #[cfg(target_os = "macos")]
-pub(crate) use bridge_sync::{sync_live_state, teardown_live_state};
+pub(crate) use bridge_sync::{lock_teardown_live_state, sync_live_state, teardown_live_state};
 #[cfg(target_os = "macos")]
 pub(crate) use canvas::register_canvas_methods;
 #[cfg(target_os = "macos")]
