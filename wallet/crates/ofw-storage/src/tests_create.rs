@@ -271,3 +271,28 @@ fn restore_keeps_away_from_an_exclusion_that_create_did_not_add() {
     assert!(!calls.contains(&"removexattr"), "{calls:?}");
     assert_eq!(mode(&dir.0.join("faulted")), 0o755);
 }
+
+/// Returns the numbered calls of a keychain create over planted leftovers.
+fn create_over_leftovers(wdir: &Path, target: Option<usize>) -> Vec<&'static str> {
+    plant_creation_leftovers(wdir);
+    plan::arm(target.map(|at| (at, Mode::FailOnce)));
+    let created = create_wallet(wdir, CreateAuth::Keychain, &mut MemoryKeychain::new(), T0);
+    let calls = plan::disarm();
+    assert_eq!(created.is_ok(), target.is_none(), "{created:?}");
+    calls
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn leftovers_that_a_failed_sweep_keeps_stay_out_of_backups() {
+    let dir = TestDir::new("create-sweep-excluded");
+    let wipe = position(
+        &create_over_leftovers(&dir.0.join("baseline"), None),
+        "wipe",
+    );
+    let wdir = dir.wallet();
+    create_over_leftovers(&wdir, Some(wipe));
+    let fd = fs::File::open(&wdir).unwrap();
+    assert!(crate::fs_unix::has_time_machine_exclusion_fd(&fd).unwrap());
+    assert!(wdir.join("state-00000000000000AB").exists());
+}

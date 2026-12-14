@@ -197,11 +197,13 @@ pub(crate) fn describe(scenario: &str, target: (usize, Mode), calls: &[Call]) ->
     trace
 }
 
-/// Names the call that a run failed once, and tells whether a `fchmod` ran before that call.
+/// Names the call that a run failed once, and tells whether a `fchmod` and a `setxattr` ran
+/// before that call.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Fault {
     pub(crate) op: &'static str,
     pub(crate) tightened: bool,
+    pub(crate) excluded: bool,
 }
 
 impl Fault {
@@ -209,16 +211,22 @@ impl Fault {
     pub(crate) const NONE: Self = Self {
         op: "none",
         tightened: true,
+        excluded: true,
     };
 
     /// Describes the fault of a run that targeted `target`. A crash names no single call.
     pub(crate) fn of(target: (usize, Mode), calls: &[Call]) -> Self {
         let (at, mode) = target;
-        let tightened = calls[..at].iter().any(|call| call.op == "fchmod");
+        let ran = |op: &str| calls[..at].iter().any(|call| call.op == op);
         let op = match mode {
             Mode::FailOnce => calls[at].op,
             Mode::Crash => "crash",
         };
-        Self { op, tightened }
+        let (tightened, excluded) = (ran("fchmod"), ran("setxattr"));
+        Self {
+            op,
+            tightened,
+            excluded,
+        }
     }
 }

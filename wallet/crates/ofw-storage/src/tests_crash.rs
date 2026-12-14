@@ -11,7 +11,9 @@ use ofw_keyslot::{ChangeError, Password};
 
 use crate::fault::plan::{Call, Mode};
 use crate::keychain::KeychainDomain;
-use crate::tests_crash_checks::{assert_clean, assert_record_guards, assert_undone, recover};
+use crate::tests_crash_checks::{
+    assert_clean, assert_excluded_before_sweep, assert_record_guards, assert_undone, recover,
+};
 use crate::tests_crash_support::{describe, every_target, planned, record_write, Case, Fault};
 use crate::tests_create::{private_dir, private_file};
 use crate::tests_lifecycle::{pw, T0};
@@ -199,6 +201,7 @@ fn run_create(s: Scenario, target: Option<(usize, Mode)>) -> Vec<Call> {
             "{name}: baseline {result:?}"
         );
         assert_record_guards(&calls, guarded, &name);
+        assert_excluded_before_sweep(&calls, &name);
         check_outcome(&case, s, &result, Fault::NONE, &name);
         return calls;
     };

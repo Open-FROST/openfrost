@@ -32,14 +32,17 @@ pub(crate) struct NewWallet {
 }
 
 impl NewWallet {
-    /// Locks an empty directory, lets `start` sweep an interrupted create's leftovers and excludes
-    /// the directory from Time Machine before any secret reaches the disk.
+    /// Locks an empty directory, excludes the directory from Time Machine and lets `start` sweep
+    /// an interrupted create's leftovers. The exclusion comes first, so leftovers that a failed
+    /// sweep keeps stay out of backups.
     pub(crate) fn lock(
         dir: &Path,
         kc: &mut dyn KeychainBackend,
         now_unix: u64,
     ) -> Result<Self, StorageError> {
         let (mut root, mut origin) = HardenedRoot::create_empty(dir.to_path_buf())?;
+        let added = root.apply_time_machine_exclusion();
+        origin.note_exclusion(added);
         let mut states = first_states(&root, now_unix);
         let prepared = (Folder::of(root.path()))
             .and_then(|folder| sweep_leftovers(&mut root, &mut states, kc).map(|()| folder));
@@ -51,8 +54,6 @@ impl NewWallet {
                 return Err(err);
             }
         };
-        let added = root.apply_time_machine_exclusion();
-        origin.note_exclusion(added);
         Ok(Self {
             root,
             states,

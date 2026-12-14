@@ -70,6 +70,15 @@ pub(crate) fn assert_kept(case: &Case, before: &[String], trace: &str) {
     );
 }
 
+/// Checks that create excludes the directory from backups before its sweep's first change, so
+/// that leftovers which a failed sweep keeps stay out of backups.
+pub(crate) fn assert_excluded_before_sweep(calls: &[Call], trace: &str) {
+    let first = |op: &str| calls.iter().position(|call| call.op == op);
+    let (excluded, swept) = (first("setxattr"), first("unlink"));
+    let ordered = matches!((excluded, swept), (Some(x), Some(s)) if x < s);
+    assert!(ordered, "{trace}: the sweep ran before the exclusion");
+}
+
 /// The mode that create gives a wallet directory.
 const PRIVATE_MODE: u32 = 0o700;
 
@@ -90,8 +99,7 @@ pub(crate) fn assert_undone(case: &Case, fault: Fault, trace: &str) {
         .all(|name| name == KEYRING_TEMP_FILE || is_hex_state_dir(name));
     assert!(leftovers, "{trace}: entries stay: {left:?}");
     if !left.is_empty() {
-        let private = !fault.tightened || case.mode() == PRIVATE_MODE;
-        return assert!(private, "{trace}: leftovers lost their private mode");
+        return assert_leftovers_private(case, fault, trace);
     }
     if !case.existed {
         // A failed lock leaves the empty directory to the session that may hold the lock.
@@ -104,6 +112,15 @@ pub(crate) fn assert_undone(case: &Case, fault: Fault, trace: &str) {
         return assert!(removable || !kept, "{trace}: create left its directory");
     }
     assert_restored(case, faulted, trace);
+}
+
+/// Checks that leftovers keep the private mode and the backup exclusion once create set the mode
+/// and the exclusion. The exclusion exists only on macOS.
+fn assert_leftovers_private(case: &Case, fault: Fault, trace: &str) {
+    let private = !fault.tightened || case.mode() == PRIVATE_MODE;
+    assert!(private, "{trace}: leftovers lost their private mode");
+    let excluded = !cfg!(target_os = "macos") || !fault.excluded || case.excluded();
+    assert!(excluded, "{trace}: leftovers lost their backup exclusion");
 }
 
 /// Checks that no floor item, unlock item or registration of the new store stays. A failed
