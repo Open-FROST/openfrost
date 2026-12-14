@@ -144,6 +144,22 @@ pub(super) fn fee_display_parts(fee: TxFee, weight_wu: Option<u64>) -> (String, 
     }
 }
 
+/// `empty_side_lines` gives the lines of the one box a side with no entries shows, for inputs
+/// when `inputs` holds and for outputs otherwise. Layout measures and paint draws these lines.
+pub(super) fn empty_side_lines(inputs: bool) -> BoxLines {
+    let (primary, amount) = if inputs {
+        ("No inputs", "Amount unknown")
+    } else {
+        ("No outputs", "0.00000000 BTC")
+    };
+    BoxLines {
+        primary: primary.into(),
+        tag: None,
+        amount: amount.into(),
+        is_label: false,
+    }
+}
+
 pub(super) fn input_box_lines(inp: &TxInput) -> BoxLines {
     let primary = safe_or(&inp.outpoint, "Input");
     let tag = inp

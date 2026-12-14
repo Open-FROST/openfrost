@@ -185,3 +185,32 @@ fn complete_600_char_script_sighash_linear_amount_reflow_and_durable_ids_hold() 
     });
     assert_eq!(out2_before, find_id(&app, "Output 2"));
 }
+
+/// `GAP_ROWS` is the part of the 10-point gap below the inputs that only the background fills.
+const GAP_ROWS: f32 = 8.0;
+
+#[test]
+fn an_empty_input_side_measures_the_text_it_paints() {
+    // At 253 points and 200% text, "Amount unknown" wraps to two lines and "0.00000000 BTC" fits
+    // one, so a box measured by the second text is too short for the first.
+    let model = TxModel {
+        inputs: Vec::new(),
+        ..long_script_model("5120aa")
+    };
+    let theme = Theme::light().with_text_scale(2.0);
+    let mut app = App::new(Box::new(TxDiagram::new(model)), theme);
+    app.resize(Size::new(253.0, 900.0), 1.0);
+    let snap = app.a11y_snapshot();
+    let inputs = snap
+        .nodes
+        .iter()
+        .find(|n| n.name == "Inputs")
+        .unwrap()
+        .bounds;
+    let canvas = app.render();
+    let (x0, x1) = (inputs.x.ceil() as u32, inputs.right().floor() as u32);
+    let y0 = inputs.bottom().ceil() as u32;
+    let bg = canvas.pixel(x0, y0);
+    let ink = (y0..y0 + GAP_ROWS as u32).any(|y| (x0..x1).any(|x| canvas.pixel(x, y) != bg));
+    assert!(!ink, "the empty input box painted text below its bounds");
+}

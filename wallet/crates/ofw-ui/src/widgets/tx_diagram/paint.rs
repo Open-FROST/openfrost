@@ -5,8 +5,8 @@ use ofw_raster::{Color, Path};
 use super::layout::DiagramLayout;
 use super::measure::TxCard;
 use super::model::{
-    compute_fee, fee_display_parts, input_box_lines, output_box_lines, tx_meta_line, BoxLines,
-    TxFee, TxModel,
+    compute_fee, empty_side_lines, fee_display_parts, input_box_lines, output_box_lines,
+    tx_meta_line, BoxLines, TxFee, TxModel,
 };
 use super::paint_text::{draw_amount, draw_line, paint_box, BOX_PAD_X, BOX_PAD_Y};
 use crate::access::NodeId;
@@ -79,28 +79,24 @@ fn paint_curve_ribbon(cx: &mut PaintCx, p0: Point, p1: Point, color: Color) {
     cx.fill_path(&path, color);
 }
 
-fn paint_empty_box(cx: &mut PaintCx, rect: Option<Rect>, primary: &str, amount: &str) {
+/// `paint_empty_box` paints the one box of a side with no entries, `inputs` or outputs.
+fn paint_empty_box(cx: &mut PaintCx, rect: Option<Rect>, inputs: bool) {
     if let Some(r) = rect {
         let theme = *cx.theme();
-        let empty = BoxLines {
-            primary: primary.into(),
-            tag: None,
-            amount: amount.into(),
-            is_label: false,
-        };
-        paint_box(cx, r, &empty, theme.surface_alt, theme.line);
+        paint_box(
+            cx,
+            r,
+            &empty_side_lines(inputs),
+            theme.surface_alt,
+            theme.line,
+        );
     }
 }
 
 fn paint_inputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
     let theme = *cx.theme();
     if model.inputs.is_empty() {
-        paint_empty_box(
-            cx,
-            layout.input_rects.first().copied(),
-            "No inputs",
-            "Amount unknown",
-        );
+        paint_empty_box(cx, layout.input_rects.first().copied(), true);
         return;
     }
     let slice = &model.inputs[layout.spec.inputs.range()];
@@ -122,15 +118,7 @@ fn paint_inputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
 fn paint_outputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
     let theme = *cx.theme();
     if model.outputs.is_empty() {
-        if let Some(&r) = layout.output_rects.first() {
-            let empty = BoxLines {
-                primary: "No outputs".into(),
-                tag: None,
-                amount: "0.00000000 BTC".into(),
-                is_label: false,
-            };
-            paint_box(cx, r, &empty, theme.surface_alt, theme.line);
-        }
+        paint_empty_box(cx, layout.output_rects.first().copied(), false);
         return;
     }
     let slice = &model.outputs[layout.spec.outputs.range()];

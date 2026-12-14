@@ -2,7 +2,8 @@
 //! [`super::TxDiagram`].
 
 use super::model::{
-    compute_fee, fee_display_parts, input_box_lines, output_box_lines, safe_or, BoxLines, TxModel,
+    compute_fee, empty_side_lines, fee_display_parts, input_box_lines, output_box_lines, safe_or,
+    BoxLines, TxModel,
 };
 use super::pages::PageSpec;
 use super::paint_text::{
@@ -79,7 +80,7 @@ pub(super) fn measure_sides(
         cx,
         model.inputs[ps.inputs.range()].iter().map(input_box_lines),
         ps.side_pager(ps.inputs, "Input", "Inputs"),
-        inner,
+        (inner, true),
     );
     let out_hs = side_box_heights(
         cx,
@@ -87,7 +88,7 @@ pub(super) fn measure_sides(
             .iter()
             .map(output_box_lines),
         ps.side_pager(ps.outputs, "Output", "Outputs"),
-        inner,
+        (inner, false),
     );
     (in_hs, out_hs)
 }
@@ -189,23 +190,19 @@ fn measure_box_h(cx: &LayoutCx, lines: &BoxLines, inner_w: f32) -> f32 {
     (small + 1.0 + tag_h + amt_h + BOX_PAD_Y * 2.0 + 1.0).ceil()
 }
 
+/// `side_box_heights` measures the boxes of one side, `inputs` or outputs, at `inner_w`: its
+/// entries, then its pager, or the side's empty box when it has neither.
 fn side_box_heights(
     cx: &LayoutCx,
     items: impl Iterator<Item = BoxLines>,
     pager: Option<BoxLines>,
-    inner_w: f32,
+    (inner_w, inputs): (f32, bool),
 ) -> Vec<f32> {
     let mut hs: Vec<f32> = items.map(|l| measure_box_h(cx, &l, inner_w)).collect();
     if let Some(pager) = pager {
         hs.push(measure_box_h(cx, &pager, inner_w));
     } else if hs.is_empty() {
-        let empty = BoxLines {
-            primary: "None".into(),
-            tag: None,
-            amount: "0.00000000 BTC".into(),
-            is_label: false,
-        };
-        hs.push(measure_box_h(cx, &empty, inner_w));
+        hs.push(measure_box_h(cx, &empty_side_lines(inputs), inner_w));
     }
     hs
 }
