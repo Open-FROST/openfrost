@@ -22,6 +22,7 @@ cargo-fuzz = true
 
 [dependencies]
 # The raw transaction target re-encodes each accepted transaction with bitcoin's consensus encoder.
+# The address and header targets parse addresses and block hashes with bitcoin's types.
 bitcoin = { version = "0.32.8", default-features = false, features = ["std"] }
 libfuzzer-sys = "0.4"
 ofw-codec = { path = "../../wallet/crates/ofw-codec" }
@@ -120,6 +121,20 @@ bench = false
 [[bin]]
 name = "header_chain_parse"
 path = "fuzz_targets/header_chain_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "address_check"
+path = "fuzz_targets/address_check.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "amount_parse"
+path = "fuzz_targets/amount_parse.rs"
 test = false
 doc = false
 bench = false

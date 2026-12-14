@@ -1,9 +1,15 @@
 //! This fuzz target feeds arbitrary 80-byte block headers to `ofw_wallet::HeaderChain`. It checks
 //! that header parsing, PoW, MTP, and retarget checks never panic and keep the tip consistent.
+//!
+//! In checkpoint mode the checkpoint takes its hash from the parent field of the first header. Every
+//! batch then links to the checkpoint, so the fuzzed prior timestamps reach the Median-Time-Past
+//! check.
 
 #![no_main]
 #![forbid(unsafe_code)]
 
+use bitcoin::hashes::Hash;
+use bitcoin::BlockHash;
 use libfuzzer_sys::fuzz_target;
 use ofw_wallet::{expected_retarget_bits, Checkpoint, HeaderChain, WalletNetwork, PRIOR_TIMES_LEN};
 
@@ -19,6 +25,11 @@ const HEADERS_OFFSET: usize = PRIOR_OFFSET + 4 * PRIOR_TIMES_LEN;
 
 fn le_u32(data: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(data[at..at + 4].try_into().expect("4-byte field"))
+}
+
+/// Reads the parent block hash field of a raw 80-byte header.
+fn parent_hash(header: &[u8; 80]) -> BlockHash {
+    BlockHash::from_byte_array(header[4..36].try_into().expect("32-byte hash"))
 }
 
 fuzz_target!(|data: &[u8]| {
@@ -38,7 +49,8 @@ fuzz_target!(|data: &[u8]| {
         .map(|chunk| chunk.try_into().expect("80-byte header"))
         .collect();
     let cp = if data[1] & 2 == 2 {
-        Checkpoint::new(net, 2_016, gen.hash(), gen.bits(), start_t, prior_times).unwrap_or(gen)
+        let hash = headers.first().map_or(gen.hash(), parent_hash);
+        Checkpoint::new(net, 2_016, hash, gen.bits(), start_t, prior_times).unwrap_or(gen)
     } else {
         gen
     };
