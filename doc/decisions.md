@@ -522,11 +522,13 @@ storage no longer repairs owner bits. Each smaller rule removes a class of findi
 
 Create takes only an absent or empty folder. It checks the entries, fixes the mode and sets the
 Time Machine exclusion. It then writes the erase record, and it deletes the record as its last
-step. Every failure in between rolls the new wallet back under the record, so create finishes or leaves
-no wallet. A crash leaves the record, and the next erase removes the new wallet, which held
-nothing yet. Create hands out the wallet only after the record's removal is durable. A failed
-sync after the removal puts the record back and rolls back. Otherwise a power loss could bring
-the record back over a wallet that the user had filled. The earlier rules adopted a found
+step. Every failure in between rolls the new wallet back under the record, so create finishes or
+leaves no wallet. A crash leaves the record, and the next erase removes the new wallet, which held
+nothing yet. Create hands out the wallet only after the record's removal is durable. Otherwise a
+power loss could bring the record back over a wallet that the user had filled. A failed sync after
+the removal returns `CreateNotDurable` and writes nothing more. The folder then holds the record or
+the whole wallet, and the probe tells the two apart. An earlier fix wrote the record back, and each
+failure order of that extra I/O left another state. The earlier rules adopted a found
 folder's leftovers and restored its mode. Those rules caused most findings about found folders,
 and five `CreatedIncomplete` outcomes that the app had to tell apart. A failed create now keeps a
 found folder empty, at `0700` and out of backups.

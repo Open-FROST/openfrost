@@ -60,11 +60,20 @@ pub(crate) fn remove_erase_record(root: &HardenedRoot) -> Result<(), StorageErro
     Ok(())
 }
 
+/// Names how create's removal of its record failed.
+#[derive(Debug)]
+pub(crate) enum RemovalFailure {
+    /// The unlink failed, so the record stays.
+    Kept(StorageError),
+    /// The unlink succeeded, and the directory's sync failed.
+    NotDurable,
+}
+
 /// Deletes create's record and syncs the directory. A failed sync is an error here, because a
 /// power loss could bring the record back over a wallet that the caller already filled.
-pub(crate) fn remove_create_record(root: &HardenedRoot) -> Result<(), StorageError> {
-    let fd = unlink_record(root)?;
-    sync(&fd).map_err(|e| StorageError::Io(OP, e.kind()))
+pub(crate) fn remove_create_record(root: &HardenedRoot) -> Result<(), RemovalFailure> {
+    let fd = unlink_record(root).map_err(RemovalFailure::Kept)?;
+    sync(&fd).map_err(|_| RemovalFailure::NotDurable)
 }
 
 /// Unlinks the record and returns the directory's descriptor for the sync.

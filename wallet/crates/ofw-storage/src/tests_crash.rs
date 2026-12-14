@@ -20,7 +20,8 @@ use crate::StorageError;
 /// Checks a create's outcome before any recovery runs. `fault` names the call that failed once,
 /// which excuses the one change that the call makes. A create either finishes, or leaves its
 /// record and reports `ErasePending`, or rolls back. Every success leaves a finished wallet, also
-/// in a crash run. Only a crash leaves a keyring without the record, after the record's removal.
+/// in a crash run. A keyring without the record stays only after a failed sync of the record's
+/// removal, and that keyring holds the whole wallet.
 fn check_outcome(
     case: &Case,
     s: Scenario,
@@ -39,10 +40,12 @@ fn check_outcome(
             );
         }
         Err(err) if case.has_keyring() => {
+            let unsynced = *err == StorageError::CreateNotDurable;
             assert!(
-                crashed,
+                unsynced,
                 "{trace}: a failed create kept its keyring: {err:?}"
             );
+            assert_created(case, s.kind.made(), fault.op, trace);
         }
         Err(_) if !crashed => assert_undone(case, fault, trace),
         _ => {}

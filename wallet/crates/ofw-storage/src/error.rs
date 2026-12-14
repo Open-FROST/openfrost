@@ -189,6 +189,11 @@ pub enum StorageError {
     /// removes the empty entry, and the app asks for a umask that keeps the owner's bits, such as
     /// `077` or `022`.
     RestrictiveUmask,
+    /// Create deleted its erase record, but the folder's sync after the deletion failed, so create
+    /// hands out no wallet. After a power loss the folder holds either the record or the whole new
+    /// wallet. The app tells the user that create may not have finished and probes the folder
+    /// again. An erase then removes the first, and an open finds the second.
+    CreateNotDurable,
 }
 
 impl fmt::Display for StorageError {
@@ -219,6 +224,7 @@ impl fmt::Display for StorageError {
                 f.write_str("the wallet folder's mode changed, so run chmod 700 on the folder")
             }
             Self::RestrictiveUmask => f.write_str("the umask clears an owner bit of new entries"),
+            Self::CreateNotDurable => f.write_str("create may not have finished"),
         }
     }
 }

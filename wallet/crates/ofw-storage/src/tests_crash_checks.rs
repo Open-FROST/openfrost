@@ -12,16 +12,18 @@ use crate::tests_crash_support::{Case, Fault, PRIOR_MODE};
 use crate::unlock::WalletProbe;
 use crate::wallet_dir::probe_wallet;
 
-/// Checks that every guarded call ran while the erase record existed. `guarded` names a call by
-/// its index in `calls`. Create writes its record a second time when the record's removal fails,
-/// so the record can exist in two spans.
+/// Checks that every guarded call ran while the erase record existed, and that none ran after
+/// the record went away. `guarded` names a call by its index in `calls`.
 pub(crate) fn assert_record_guards(
     calls: &[Call],
     guarded: impl Fn(&[Call], usize) -> bool,
     trace: &str,
 ) {
+    let (mut seen, mut removed) = (false, false);
     for (index, call) in calls.iter().enumerate() {
-        let inside = call.recorded || !guarded(calls, index);
+        seen |= call.recorded;
+        removed |= seen && !call.recorded;
+        let inside = (call.recorded && !removed) || !guarded(calls, index);
         assert!(
             inside,
             "{trace}: call {index} ({}) ran outside the record",

@@ -61,13 +61,15 @@ these checks.
    value is lower.
 5. **Record first, record last.** A fresh erase writes its record before it opens the keyring,
    and so before any keychain call. Create writes its record right after its entry check, its
-   mode fix and its Time Machine exclusion, before any keychain call and any wallet file. Both delete the record last. Each
-   therefore has three intervals. Before the record's `rename`, a failure leaves the wallet or the
-   empty folder. While the record exists, every failure keeps the record or finishes the rollback. Once the
-   record's `unlink` succeeds, the call is done.
+   mode fix and its Time Machine exclusion, before any keychain call and any wallet file. Both
+   delete the record last. Each therefore has three intervals. Before the record's `rename`, a
+   failure leaves the wallet or the empty folder. While the record exists, every failure keeps the
+   record or finishes the rollback. Once the record's `unlink` succeeds, nothing rolls back. Erase
+   is then done. Create still syncs the directory and returns `CreateNotDurable` if the sync fails.
 6. **Reports.** A failed erase leaves its record, or a whole wallet. A failed create leaves its
-   record and returns `ErasePending`, or rolls back and returns its failure. Erase reports success
-   only after the record's `unlink`. Create reports success only after the `unlink` and its sync.
+   record and returns `ErasePending`, or rolls back and returns its failure. Only
+   `CreateNotDurable` leaves the whole new wallet without the record. Erase reports success only
+   after the record's `unlink`. Create reports success only after the `unlink` and its sync.
 7. **Recovery.** Every crash leaves a state that the app's next call finishes. The probe reports
    `Empty`, and create runs. The probe reports `Locked`, and open or erase runs. The probe
    reports `ErasePending`, and erase runs. The probe reports `PermissionsChanged` for a found
@@ -76,7 +78,8 @@ these checks.
 8. **No secret outlives its proof.** Erase deletes every unlock item of the store once a live
    item proves ownership. Without the proof, the items stay. A staging item can outlive a create
    that never committed, and the folder's move (residual 2).
-9. **Rollback.** Every create failure after the record erases the new wallet under the record.
+9. **Rollback.** Every create failure while the record exists erases the new wallet under the
+   record.
    The erase deletes the store's `pwslot` items, the folder's staging item and the files, and the
    record goes last. A made directory then goes too. A found directory stays empty, at `0700` and
    excluded from Time Machine. A failure before the record leaves a found directory with at most
@@ -131,15 +134,18 @@ The entry goes again (`rmdir` and `sync`, or `unlink`), and create rolls back an
 A failure before the lock in step 2 leaves a new directory, because another session may hold the
 lock. A later failure before the record removes a made directory and leaves a found directory
 with at most step 4's mode and step 5's exclusion. Every failure from step 6 on runs the rollback
-below, whatever the failure. `Uncertain`, `Damaged` and `Cleanup` roll back too, because the record still guards the
-new wallet. A failed staging deletion in step 15 only leaves the staging item.
+below, whatever the failure. `Uncertain`, `Damaged` and `Cleanup` roll back too, because the
+record still guards the new wallet. A failed staging deletion in step 15 only leaves the staging item.
 `OpenedWallet::keychain_cleanup_issue` reports the failure, and the next open deletes the item
 again.
 
 A power loss after a failed sync in step 17 could bring the record back over a wallet that the
-caller already filled. So create hands out the wallet only after that sync. A failed `unlink` or
-sync writes the record again, as in step 6, and runs the rollback below under the record. If the
-record can't go back, create returns the failure and leaves the folder to the probe.
+caller already filled. So create hands out the wallet only after that sync. A failed `unlink`
+keeps the record, and the rollback below runs under the record. A failed sync after the `unlink`
+changes nothing more, and create returns `CreateNotDurable`. More writes on a disk that just
+failed a sync would only add failure orders. After a power loss the folder holds the record or
+the whole wallet, which nobody received yet. The probe then reports `ErasePending` or `Locked`,
+and the app runs erase or open. The app tells the user that create may not have finished.
 
 ## Create rollback
 
@@ -275,7 +281,8 @@ again.
 4. **Power loss.** The harness models a process crash. A power loss can also drop a write that no
    sync covered. The syncs in these tables and `ofw-keyslot`'s own crash harness cover that case.
    Erase's step 8 ignores a failed sync after the record's `unlink`. A power loss can then bring
-   the record back, and the next erase finishes again. Create checks the same sync.
+   the record back, and the next erase finishes again. Create checks the same sync and returns
+   `CreateNotDurable` when the sync fails.
 5. **The made directory's identity.** POSIX has no call that makes and opens a directory at once.
    A same-user process that swaps the new directory between `mkdir` and `lstat` makes create
    treat the swapped directory as made. Such a process can change the folder anyway.
@@ -300,18 +307,16 @@ thread. The default run sweeps four representative operations. The command
 - **Before recovery.** Every success leaves a whole wallet with the exact floor, or a finished
   erase. The check runs after a crash run's success too, so a failure that a call swallows can't
   hide behind recovery. A failing scenario never reports success. A failed create keeps its record
-  and reports `ErasePending`, or rolls back as invariant 9 says. Only a crash after create's last
-  `unlink` leaves a keyring without the record. A
-  committed keyring outlives every run without a record. A failed erase keeps its record once the
+  and reports `ErasePending`, or rolls back as invariant 9 says. Only `CreateNotDurable` leaves a
+  keyring without the record, and that keyring holds the whole wallet. A committed keyring
+  outlives every run without a record. A failed erase keeps its record once the
   record existed, or else every wallet file byte for byte and every unlock item. Each erase
   scenario names its floor item and value. The item keeps the value, and only a start without the
   item lacks the item before an open.
 - **Record guards.** The plan notes before each call whether the directory holds a record and a
   keyring. It also notes whether an `unlink` or `rmdir` targets `erase.tmp`, `keyring.tmp` or
   `state.tmp`. Every keychain call, wipe and `unlink` of a create or an erase needs the record.
-  The record may exist in two spans, because a failed removal at create's end writes the record
-  again.
-  Only the `unlink` of a temporary file is exempt. An `rmdir` removes only an empty directory, so
+  No such call runs after the record went away. Only the `unlink` of a temporary file is exempt. An `rmdir` removes only an empty directory, so
   no `rmdir` needs the record.
 - **Order and branches.** A create's `setxattr` comes before its record and its first keychain
   call. A rollback
