@@ -145,6 +145,15 @@ fn fee_rate_computes_exact_ceiling_fees() {
             frac.fee_for_weight(1).unwrap(),
             frac.fee_for_weight(16).unwrap()
         ),
-        (1, 5)
+        (2, 5)
     );
+}
+
+#[test]
+fn weight_fees_round_weight_up_to_virtual_bytes_first() {
+    let rate = FeeRate::from_sat_per_vb(4).unwrap();
+    assert_eq!(rate.fee_for_vbytes(141), Ok(564));
+    assert_eq!(rate.fee_for_weight(561), Ok(564));
+    assert_eq!(rate.fee_for_weight(564), Ok(564));
+    assert_eq!(rate.fee_for_weight(565), rate.fee_for_vbytes(142));
 }

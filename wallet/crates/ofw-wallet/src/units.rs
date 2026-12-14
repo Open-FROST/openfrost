@@ -20,8 +20,8 @@ const BTC_DECIMALS: usize = 8;
 /// Virtual bytes in one kilovbyte.
 const VBYTES_PER_KVB: u128 = 1_000;
 
-/// Weight units in one kilovbyte (4 weight units per virtual byte).
-const WEIGHT_UNITS_PER_KVB: u128 = 4_000;
+/// BIP-141 weight units in one virtual byte.
+const WEIGHT_UNITS_PER_VBYTE: u64 = 4;
 
 /// This chooses how the wallet formats and parses user-facing amounts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,13 +151,16 @@ impl FeeRate {
         ceil_div_fee(self.sat_per_kvb, vbytes, VBYTES_PER_KVB)
     }
 
-    /// `fee_for_weight` computes the exact ceiling fee in satoshis for `weight_units`.
+    /// `fee_for_weight` computes the ceiling fee in satoshis for a transaction of `weight_units`.
+    ///
+    /// The fee uses the BIP-141 virtual size `ceil(weight_units / 4)`, as Bitcoin Core does, so
+    /// it always equals [`Self::fee_for_vbytes`] for that virtual size.
     ///
     /// # Errors
     ///
     /// Fees above [`MAX_MONEY`] return [`WalletError::AmountOutOfRange`].
     pub fn fee_for_weight(self, weight_units: u64) -> Result<u64, WalletError> {
-        ceil_div_fee(self.sat_per_kvb, weight_units, WEIGHT_UNITS_PER_KVB)
+        self.fee_for_vbytes(weight_units.div_ceil(WEIGHT_UNITS_PER_VBYTE))
     }
 }
 

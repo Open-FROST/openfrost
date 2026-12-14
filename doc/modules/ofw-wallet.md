@@ -15,6 +15,7 @@ so results stay byte-for-byte deterministic.
   descriptors, addresses, or labels. `WalletNetwork` converts losslessly to and from
   `bitcoin::Network`. It also maps to `bitcoin::NetworkKind` for BIP-32 key-version
   classification. `units` parses exact BTC amounts without floats and computes `u128` ceiling fees.
+  A fee by weight uses the BIP-141 virtual size `ceil(weight / 4)`, as Bitcoin Core does.
 - **`checksum.rs` and `descriptor/`.** The crate checks and computes BIP-380 eight-character
   checksums. `WalletDescriptor` parses watch-only `tr(...)` and `wpkh(...)` descriptors, including
   BIP-86 multipath, Frostsnap multipath, paired descriptors, and static public keys. It rejects
