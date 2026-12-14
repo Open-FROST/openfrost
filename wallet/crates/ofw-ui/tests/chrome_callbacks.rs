@@ -5,7 +5,7 @@ use std::any::Any;
 use ofw_ui::{
     A11yAction, A11yKey, Announcement, App, AppEffect, Assurance, Button, Column,
     ColumnWidthDialog, Dialog, Event, Key, Menu, MenuEntry, MenuLayer, MenuSpec, Mods, NodeId,
-    NodeIdMap, RailItem, SecureTextField, SideRail, SignerInfo, SignerTile, SignerTileState,
+    NodeIdMap, RailItem, Row, SecureTextField, SideRail, SignerInfo, SignerTile, SignerTileState,
     SignerTransport, Size, Theme,
 };
 
@@ -54,7 +54,7 @@ fn side_rail_and_signer_tile_callbacks_accept_caller_checked_effects() {
         .with_id(id(&mut ids, "t1"))
         .check_id(cid)
         .on_toggle(|w, on, cx| cx.announce(w, Announcement::polite(format!("tog:{on}"))));
-    let root = Column::new().push(rail).push(tile);
+    let root = Row::new().push(rail).push_flex(1.0, tile);
     let mut app = App::with_id_map(Box::new(root), Theme::light(), ids);
     app.resize(Size::new(480.0, 260.0), 1.0);
     let (_, fx1) = app.perform_a11y(i1, A11yAction::Press, None);
