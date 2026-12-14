@@ -243,30 +243,16 @@ pub(crate) fn sync_menu_layer_restore_focus(
     build: &BuildRecord,
     id_map: &NodeIdMap,
 ) {
-    let Some(pf) = prev_focus else {
-        return;
-    };
-    let Some(owner) = build.records.owner(pf) else {
-        return;
-    };
-    let Some(rec) = build.records.get(owner) else {
-        return;
-    };
-    let owner_live = id_map.resolve_live(rec.raw);
-    walk_menu_layers(widget, pf, rec.raw, owner_live, id_map);
+    let owner = prev_focus.and_then(|pf| build.records.owner(pf).map(|index| (pf, index)));
+    let focus = owner.and_then(|(pf, index)| build.records.get(index).map(|rec| (pf, rec.raw)));
+    walk_menu_layers(widget, focus, id_map);
 }
 
-fn walk_menu_layers(
-    widget: &mut dyn Widget,
-    pf: NodeId,
-    owner_raw: NodeId,
-    owner_live: NodeId,
-    id_map: &NodeIdMap,
-) {
+fn walk_menu_layers(widget: &mut dyn Widget, focus: Option<(NodeId, NodeId)>, id_map: &NodeIdMap) {
     if let Some(layer) = (widget as &mut dyn Any).downcast_mut::<MenuLayer>() {
-        layer.capture_opener_stop(pf, owner_raw, owner_live, id_map);
+        layer.sync_restore(focus, id_map);
     }
     for child in widget.children_mut() {
-        walk_menu_layers(child, pf, owner_raw, owner_live, id_map);
+        walk_menu_layers(child, focus, id_map);
     }
 }

@@ -724,9 +724,11 @@ chrome widgets.
   The layer owns the popup's opener and anchor and reapplies them to the hosted menu, so a menu that
   replaces an open popup through `menu_mut` takes focus and routes commands to the same opener.
   Reopening in the turn that closed the popup drops the queued focus return. A reopening for the
-  opener the popup is open for, or just closed for, keeps the stop it learned, unless
-  `open_at_with_focus` names another. Every layout, whatever path runs it, first records the focus
-  stop that a newly opened popup returns to.
+  opener the popup is open for, or just closed for, keeps the stop it holds, learned or named,
+  unless `open_at_with_focus` names another. One check tells whether two openings name one opener:
+  their ids are equal or resolve to one live id, so a keyed widget's held and live ids count as one.
+  A reopening holds the old stop until the check can resolve ids, which every layout does first,
+  whatever path runs it. That step then records the focus stop that a newly opened popup returns to.
 
 ## Tests
 
@@ -909,15 +911,16 @@ chrome widgets.
   `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_submenu_hit.rs`,
   `tests/menu_layer_regressions.rs`, `tests/menu_command_paths.rs`, `tests/menu_reserved_keys.rs`,
-  `tests/overlay_reopen.rs`, `tests/amount_whole.rs`, `tests/clipped_controls.rs`,
-  `tests/status_bar_state.rs`, `tests/dialog_scroll_focus.rs`, `tests/dialog_secure_wrapper.rs`,
-  `tests/reserved_chrome_ids.rs`, `tests/chrome_widgets_regressions.rs`,
-  `tests/chrome_bar_regressions.rs`, `tests/tx_diagram_regressions.rs`,
-  `tests/tx_diagram_paging_regressions.rs` and `tests/tx_diagram_pages.rs` cover callbacks, modal
-  focus and scrolling, menu stacking, clamping, whole amounts and transaction paging. Unit tests in
-  `widgets/whole.rs`, `widgets/tx_diagram/pages.rs`, `render_path.rs`, `sats.rs` and
-  `live_queue_tests.rs` check whole-word amount wrapping, page runs, scaled path fills, BIP-141
-  fee-rate rounding and bounded live-queue priority.
+  `tests/overlay_reopen.rs`, `tests/menu_opener_alias.rs`, `tests/amount_whole.rs`,
+  `tests/clipped_controls.rs`, `tests/status_bar_state.rs`, `tests/dialog_scroll_focus.rs`,
+  `tests/dialog_secure_wrapper.rs`, `tests/reserved_chrome_ids.rs`,
+  `tests/chrome_widgets_regressions.rs`, `tests/chrome_bar_regressions.rs`,
+  `tests/tx_diagram_regressions.rs`, `tests/tx_diagram_paging_regressions.rs` and
+  `tests/tx_diagram_pages.rs` cover callbacks, modal focus and scrolling, menu stacking, clamping,
+  whole amounts and transaction paging. Unit tests in `widgets/whole.rs`,
+  `widgets/tx_diagram/pages.rs`, `render_path.rs`, `sats.rs` and `live_queue_tests.rs` check
+  whole-word amount wrapping, page runs, scaled path fills, BIP-141 fee-rate rounding and bounded
+  live-queue priority.
 - `tests/chrome_goldens.rs` checks exact 1x and 2x PNG frames in `tests/screens/chrome-*.png`,
   canonical accessibility tree snapshots in `tests/trees/chrome_*.json` and the 200-percent text
   scale and reduced-motion scene matrix.

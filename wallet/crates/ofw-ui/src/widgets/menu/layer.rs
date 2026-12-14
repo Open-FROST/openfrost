@@ -135,15 +135,10 @@ impl MenuLayer {
         self.background.as_mut()
     }
 
-    pub(crate) fn capture_opener_stop(
-        &mut self,
-        prev_focus: NodeId,
-        owner_raw: NodeId,
-        owner_live: NodeId,
-        id_map: &NodeIdMap,
-    ) {
-        self.st
-            .capture_opener_stop(prev_focus, owner_raw, owner_live, id_map);
+    /// `sync_restore` settles the stop the popup returns to with `id_map`, before a layout. `focus`
+    /// is the focused node and the widget that owns it, which an opening may learn as its stop.
+    pub(crate) fn sync_restore(&mut self, focus: Option<(NodeId, NodeId)>, id_map: &NodeIdMap) {
+        self.st.sync_restore(focus, id_map);
     }
 
     fn close_state(&mut self) -> Option<NodeId> {

@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 
 //! An overlay that reopens in the turn that closed it takes its initial focus, and a popup opened
-//! by a callback that then panics still returns focus to its opener after `App::republish`.
+//! by a callback that then panics still returns focus to its opener after `App::republish`. A
+//! popup that reopens for its opener keeps the stop it holds, learned or named.
 
 use std::any::Any;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -148,6 +149,22 @@ fn host_app(on_click: fn(&mut MenuLayer)) -> (App, NodeId) {
     (app, opener)
 }
 
+/// `assert_menu_focused` checks that the published popup menu holds keyboard focus.
+fn assert_menu_focused(app: &App, when: &str) {
+    let snap = app.a11y_snapshot();
+    let node = app.focus().and_then(|f| snap.node(f));
+    let menu = node.is_some_and(|n| n.role == Role::Menu && n.states.contains(States::MODAL));
+    assert!(menu, "{when}: the popup menu does not hold focus");
+}
+
+fn escape(app: &mut App) {
+    let _ = app.handle(Event::Key {
+        key: Key::Escape,
+        mods: Mods::NONE,
+        down: true,
+    });
+}
+
 fn click(app: &mut App) -> Vec<ofw_ui::AppEffect> {
     app.handle(Event::MouseDown {
         at: Point::new(300.0, 200.0),
@@ -172,12 +189,8 @@ fn popup_opened_before_a_caught_panic_restores_its_opener_after_republish() {
     let _ = app.set_focus(Some(opener));
     assert!(catch_unwind(AssertUnwindSafe(|| click(&mut app))).is_err());
     app.republish();
-    assert_ne!(app.focus(), Some(opener), "the popup took focus");
-    let _ = app.handle(Event::Key {
-        key: Key::Escape,
-        mods: Mods::NONE,
-        down: true,
-    });
+    assert_menu_focused(&app, "republished");
+    escape(&mut app);
     assert_eq!(app.focus(), Some(opener));
 }
 
@@ -212,20 +225,46 @@ fn popup_reopened_for_its_opener_in_one_update_still_returns_to_the_learned_stop
         let (mut app, stop) = host_app(open_for_pad);
         let _ = app.set_focus(Some(stop));
         let _ = click(&mut app);
-        assert_ne!(app.focus(), Some(stop), "the popup took focus");
+        assert_menu_focused(&app, "opened");
         let _ = app.update_root(|r, _| {
-            let layer = &mut (r as &mut dyn Any).downcast_mut::<Host>().unwrap().layer;
+            let layer = host_layer(r);
             if close_first {
                 let _ = layer.close();
             }
             open_for_pad(layer);
         });
-        assert_ne!(app.focus(), Some(stop), "the reopened popup took focus");
-        let _ = app.handle(Event::Key {
-            key: Key::Escape,
-            mods: Mods::NONE,
-            down: true,
+        assert_menu_focused(&app, "reopened");
+        escape(&mut app);
+        assert_eq!(app.focus(), Some(stop), "close first: {close_first}");
+    }
+}
+
+fn host_layer(r: &mut dyn Widget) -> &mut MenuLayer {
+    &mut (r as &mut dyn Any).downcast_mut::<Host>().unwrap().layer
+}
+
+/// A plain reopening for the same opener keeps the stop the first opening named, while open or
+/// after a close in the same update.
+#[test]
+fn popup_opened_with_a_named_stop_keeps_it_through_a_plain_reopen() {
+    for close_first in [true, false] {
+        let (mut app, stop) = host_app(|_| {});
+        let _ = app.set_focus(Some(stop));
+        let _ = app.update_root(|r, _| {
+            let layer = host_layer(r);
+            let pad = Some(layer.background().id());
+            let _ = layer.open_at_with_focus("Ctx", go_spec(), Point::ZERO, pad, Some(stop));
         });
+        assert_menu_focused(&app, "opened");
+        let _ = app.update_root(|r, _| {
+            let layer = host_layer(r);
+            if close_first {
+                let _ = layer.close();
+            }
+            open_for_pad(layer);
+        });
+        assert_menu_focused(&app, "reopened");
+        escape(&mut app);
         assert_eq!(app.focus(), Some(stop), "close first: {close_first}");
     }
 }

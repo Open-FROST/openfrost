@@ -12,6 +12,9 @@ pub(super) struct LayerState {
     pub(super) opener: Option<NodeId>,
     /// This field remembers the opener of the last close until the next opening.
     closed_opener: Option<NodeId>,
+    /// This field holds the opener and the return stop of an opening that a new one replaced,
+    /// until `settle_held` can tell whether both name one widget.
+    held: Option<(NodeId, NodeId)>,
     pub(super) anchor: Point,
     pub(super) focused_menu: Option<NodeId>,
     pub(super) restore_focus: Option<NodeId>,
@@ -25,8 +28,8 @@ pub(super) struct LayerState {
 impl LayerState {
     /// `mark_open` records a new opening. A restoration that an earlier close queued in the same
     /// turn is superseded, because the popup takes focus again. When the popup reopens for the
-    /// opener it is open for, or just closed for, it keeps the stop it learned, unless the caller
-    /// names one.
+    /// opener it is open for, or just closed for, it keeps the stop it holds, learned or named,
+    /// unless the caller names one.
     pub(super) fn mark_open(
         &mut self,
         opener: Option<NodeId>,
@@ -34,36 +37,48 @@ impl LayerState {
         restore_focus: Option<NodeId>,
         explicit_restore: bool,
     ) {
-        let learned = self.learned_stop(opener);
+        let replaced = self.replaced_stop();
+        self.held = self.held.take().or(replaced).filter(|_| !explicit_restore);
         (self.opener, self.anchor) = (opener, anchor);
-        self.restore_focus = learned.filter(|_| !explicit_restore).or(restore_focus);
-        self.explicit_restore = explicit_restore;
+        (self.restore_focus, self.explicit_restore) = (restore_focus, explicit_restore);
         self.open = true;
+        self.settle_held(None);
         self.needs_initial_focus = true;
         self.focused_menu = None;
         self.pending_cmd = None;
         self.pending_focus = None;
     }
 
-    /// `learned_stop` gives the stop the popup learned for `opener`: the one it holds while open
-    /// for that opener, unless a caller named it, or the one a close for that opener queued in this
-    /// turn.
-    fn learned_stop(&mut self, opener: Option<NodeId>) -> Option<NodeId> {
+    /// `replaced_stop` gives the opener and the stop of the opening a new one replaces: the
+    /// popup's own while it is open, or those of a close that queued its stop in this turn.
+    fn replaced_stop(&mut self) -> Option<(NodeId, NodeId)> {
         let closed_for = self.closed_opener.take();
-        let stop = if self.open {
-            let learned = self.opener == opener && !self.explicit_restore;
-            self.restore_focus.filter(|_| learned)
+        if self.open {
+            self.opener.zip(self.restore_focus)
         } else {
-            self.pending_focus
-                .flatten()
-                .filter(|_| closed_for == opener)
+            closed_for.zip(self.pending_focus.flatten())
+        }
+    }
+
+    /// `settle_held` keeps the held stop when its opener and the popup's opener name one widget,
+    /// as `same_widget` tells with `ids`. Once `ids` can tell, the held stop goes either way.
+    fn settle_held(&mut self, ids: Option<&NodeIdMap>) {
+        let Some((was, stop)) = self.held else {
+            return;
         };
-        stop.filter(|_| opener.is_some())
+        let same = self.open && self.opener.is_some_and(|op| same_widget(op, was, ids));
+        if same {
+            self.restore_focus = Some(stop);
+        }
+        if same || ids.is_some() {
+            self.held = None;
+        }
     }
 
     pub(super) fn mark_closed(&mut self) -> Option<NodeId> {
         self.open = false;
         self.needs_initial_focus = false;
+        self.held = None;
         self.closed_opener = self.opener.take();
         self.focused_menu = None;
         self.restore_focus.take()
@@ -78,20 +93,28 @@ impl LayerState {
         }
     }
 
-    pub(super) fn capture_opener_stop(
-        &mut self,
-        prev_focus: NodeId,
-        owner_raw: NodeId,
-        owner_live: NodeId,
-        id_map: &NodeIdMap,
-    ) {
+    /// `sync_restore` settles the held stop with `ids`, then lets an opening that takes focus
+    /// learn the stop `focus` names, a focused node and the widget that owns it, when that widget
+    /// is the opener and no caller named a stop.
+    pub(super) fn sync_restore(&mut self, focus: Option<(NodeId, NodeId)>, ids: &NodeIdMap) {
+        self.settle_held(Some(ids));
+        let Some((stop, owner)) = focus else {
+            return;
+        };
         if !self.open || !self.needs_initial_focus || self.explicit_restore {
             return;
         }
-        if let Some(op) = self.opener {
-            if op == owner_raw || id_map.resolve_live(op) == owner_live {
-                self.restore_focus = Some(prev_focus);
-            }
+        if self
+            .opener
+            .is_some_and(|op| same_widget(op, owner, Some(ids)))
+        {
+            self.restore_focus = Some(stop);
         }
     }
+}
+
+/// `same_widget` reports whether `a` and `b` name one widget: they are equal, or they resolve to
+/// one live id through `ids`. Without `ids` only equal ids do.
+fn same_widget(a: NodeId, b: NodeId, ids: Option<&NodeIdMap>) -> bool {
+    a == b || ids.is_some_and(|ids| ids.resolve_live(a) == ids.resolve_live(b))
 }
