@@ -57,7 +57,7 @@ impl VersionFloor for KeychainFloor<'_> {
     }
 
     /// Raises the floor to `generation`, reads the floor back and repeats while the stored value
-    /// is lower. A floor that stays low after [`MAX_FLOOR_WRITES`] writes fails the raise.
+    /// is lower. A floor that stays low after `MAX_FLOOR_WRITES` writes fails the raise.
     fn raise(&mut self, store: &StoreId, generation: u64) -> Result<(), FloorError> {
         let _guard = FLOOR_RAISE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let account = floor_account(*store);
