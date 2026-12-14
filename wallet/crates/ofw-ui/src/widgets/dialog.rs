@@ -162,10 +162,10 @@ impl Dialog {
         snap: &crate::access::A11ySnapshot,
         id_map: &crate::access::NodeIdMap,
         focused: NodeId,
-        bounds: Rect,
+        force: bool,
     ) -> bool {
         self.sheet
-            .ensure_focused_visible(snap, id_map, focused, bounds)
+            .ensure_focused_visible(snap, id_map, focused, force)
     }
 
     pub(crate) fn resolve_initial_focus(

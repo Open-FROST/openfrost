@@ -232,8 +232,8 @@ impl App {
             self.apply_focus_step(&next, order, change.focus_request, change.fallback_focus);
         let moved =
             focus_changed || prev != self.focus.current() || change.scroll_focus || dlg_reset;
-        if moved && !self.keeps_live_capture(change.started_capture, prev) {
-            next = self.maybe_scroll_dialog(next);
+        if !self.keeps_live_capture(change.started_capture, prev) {
+            next = self.maybe_scroll_dialog(next, moved);
         }
         apply_focus_to_snapshot(&mut next, self.focus.current());
         self.count_secure_turn(&next);
@@ -246,13 +246,11 @@ impl App {
         tree_changed || focus_changed
     }
 
-    fn maybe_scroll_dialog(&mut self, next: A11ySnapshot) -> A11ySnapshot {
-        if scroll_focused_dialog(
-            self.root.as_mut(),
-            &next,
-            &self.id_map,
-            self.focus.current(),
-        ) {
+    /// `maybe_scroll_dialog` keeps the focus target of each dialog in view, and rebuilds when a
+    /// dialog scrolled. A publish that moved focus forces the check.
+    fn maybe_scroll_dialog(&mut self, next: A11ySnapshot, moved: bool) -> A11ySnapshot {
+        let focused = self.focus.current();
+        if scroll_focused_dialog(self.root.as_mut(), &next, &self.id_map, focused, moved) {
             self.layout_tree();
             return self.build_raw_next();
         }

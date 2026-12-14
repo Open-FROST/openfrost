@@ -182,19 +182,19 @@ pub(crate) fn apply_focus_pair(
     focus.reconcile(order) || moved
 }
 
+/// `scroll_focused_dialog` keeps the focus target of each dialog in view. `force` scrolls even
+/// when the target stayed where the last publish found it, as after a focus move.
 pub(crate) fn scroll_focused_dialog(
     root: &mut dyn Widget,
     snapshot: &A11ySnapshot,
     id_map: &NodeIdMap,
     focused: Option<NodeId>,
+    force: bool,
 ) -> bool {
-    let Some(id) = focused else {
+    let Some(id) = focused.filter(|&id| snapshot.node(id).is_some()) else {
         return false;
     };
-    let Some(node) = snapshot.node(id) else {
-        return false;
-    };
-    scroll_dialogs_for_focus(root, snapshot, id_map, id, node.bounds)
+    scroll_dialogs_for_focus(root, snapshot, id_map, id, force)
 }
 
 pub(crate) fn initial_focus_and_snapshot(
@@ -214,7 +214,7 @@ pub(crate) fn initial_focus_and_snapshot(
     let order = build.focus_order(&snapshot);
     let (dlg_req, _) = resolve_dialog_initial_focus(root, &snapshot, id_map, &order);
     let _ = apply_focus_pair(&mut focus, id_map, &order, initial_req, dlg_req);
-    if scroll_focused_dialog(root, &snapshot, id_map, focus.current()) {
+    if scroll_focused_dialog(root, &snapshot, id_map, focus.current(), true) {
         let _ = root.layout(&mut layout_cx, size);
         (snapshot, build) = build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION);
     }

@@ -665,7 +665,10 @@ chrome widgets.
   offers none that the focus order would hold. `access_builder_stops.rs` decides that with the
   order's own tests: the declaring widget takes keys, it is the stop's first declarer, and the
   stop's node is focusable, enabled and accessible. The entire card interior scrolls vertically and keeps
-  focused controls visible across `Tab`, `Shift+Tab` and `A11yAction::Focus`. The sheet clips
+  focused controls visible across `Tab`, `Shift+Tab` and `A11yAction::Focus`. The focus target is
+  the focused node, or the active descendant of a focused composite such as a menu or a rail, so
+  keys that move an active row or item reveal it. A reflow that moves a target the viewport
+  showed brings it back into view, while a wheel scroll that left the target out of view stays. The sheet clips
   off-screen focus rings and pauses wheel, paging and focus scrolling during live pointer captures.
   Unhandled text-producing keys return `Handled::No` so macOS delivers paired text events into
   dialog fields. Unhandled text and paste events also return `Handled::No` so `App` wipes secret
@@ -870,7 +873,7 @@ chrome widgets.
   `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_layer_regressions.rs`,
   `tests/menu_command_paths.rs`, `tests/overlay_reopen.rs`, `tests/amount_whole.rs`,
-  `tests/clipped_controls.rs`, `tests/status_bar_state.rs`,
+  `tests/clipped_controls.rs`, `tests/status_bar_state.rs`, `tests/dialog_scroll_focus.rs`,
   `tests/chrome_widgets_regressions.rs`, `tests/chrome_bar_regressions.rs`,
   `tests/tx_diagram_regressions.rs` and `tests/tx_diagram_paging_regressions.rs` cover callbacks,
   modal focus and scrolling, menu stacking, clamping, whole amounts and transaction paging. Unit

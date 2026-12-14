@@ -12,6 +12,18 @@ use crate::event_cx::Entry;
 use crate::geometry::{Point, Rect};
 use crate::widget::EventCx;
 
+/// `EDGE_SLACK` absorbs float rounding when a target sits exactly on a viewport edge.
+const EDGE_SLACK: f32 = 0.5;
+
+/// `FocusSeen` remembers where the last publish found the focus target, in content space, and
+/// whether the viewport showed all of it.
+#[derive(Clone, Copy)]
+pub(super) struct FocusSeen {
+    id: NodeId,
+    rect: Rect,
+    shown: bool,
+}
+
 impl DialogSheet {
     pub(super) fn handle_key(&mut self, cx: &mut EventCx, key: Key, mods: Mods) -> Handled {
         if key == Key::Escape {
@@ -59,33 +71,72 @@ impl DialogSheet {
         (target.map(Some), true)
     }
 
+    /// `ensure_focused_visible` keeps the focus target in the viewport: the focused node, or the
+    /// active descendant of a focused composite such as a menu or a rail. It scrolls when `force`
+    /// holds or the target changed. Otherwise it scrolls only when a reflow moved a target that the
+    /// viewport showed, so a wheel scroll that left the target out of view stays put.
     pub(super) fn ensure_focused_visible(
         &mut self,
         snap: &A11ySnapshot,
         id_map: &NodeIdMap,
         focused: NodeId,
-        bounds: Rect,
+        force: bool,
     ) -> bool {
-        if !self.open || self.geom.viewport_rect.h <= 0.0 {
+        let Some((id, target)) = self.focus_target(snap, id_map, focused) else {
+            self.focus_seen = None;
             return false;
-        }
-        let live_sheet = id_map.resolve_live(self.id);
-        if !is_descendant_or_self(snap, focused, live_sheet) {
-            return false;
-        }
-        let vp = self.geom.viewport_rect.translate(self.window_origin.get());
-        let target = if focused == id_map.resolve_live(self.heading_id) {
-            self.geom.heading_local
-        } else {
-            let cy = bounds.y - vp.y + self.scroll_y;
-            Rect::new(0.0, cy, bounds.w, bounds.h)
         };
-        let next = scroll_to_keep_visible(self.scroll_y, vp.h, self.max_scroll(), target);
-        if next.to_bits() == self.scroll_y.to_bits() {
-            return false;
+        let seen = self.focus_seen;
+        let fresh = seen.is_none_or(|s| s.id != id);
+        let reflowed = seen.is_some_and(|s| s.id == id && s.shown && s.rect != target);
+        let before = self.scroll_y;
+        if force || fresh || reflowed {
+            let vp_h = self.geom.viewport_rect.h;
+            self.scroll_y = scroll_to_keep_visible(before, vp_h, self.max_scroll(), target);
         }
-        self.scroll_y = next;
-        true
+        let shown = self.shows(target);
+        self.focus_seen = Some(FocusSeen {
+            id,
+            rect: target,
+            shown,
+        });
+        self.scroll_y.to_bits() != before.to_bits()
+    }
+
+    /// `focus_target` gives the node to keep in view and its rect in content space, or `None`
+    /// when the open sheet does not hold the focus.
+    fn focus_target(
+        &self,
+        snap: &A11ySnapshot,
+        id_map: &NodeIdMap,
+        focused: NodeId,
+    ) -> Option<(NodeId, Rect)> {
+        let live_sheet = id_map.resolve_live(self.id);
+        if !self.open || self.geom.viewport_rect.h <= 0.0 {
+            return None;
+        }
+        if !is_descendant_or_self(snap, focused, live_sheet) {
+            return None;
+        }
+        if focused == id_map.resolve_live(self.heading_id) {
+            return Some((focused, self.geom.heading_local));
+        }
+        let active = snap
+            .node(focused)
+            .and_then(|n| n.relations.active_descendant);
+        let id = active
+            .filter(|&a| snap.node(a).is_some())
+            .unwrap_or(focused);
+        let bounds = snap.node(id)?.bounds;
+        let vp = self.geom.viewport_rect.translate(self.window_origin.get());
+        let y = bounds.y - vp.y + self.scroll_y;
+        Some((id, Rect::new(0.0, y, bounds.w, bounds.h)))
+    }
+
+    /// `shows` reports whether the viewport shows all of `target`, a rect in content space.
+    fn shows(&self, target: Rect) -> bool {
+        let bottom = self.scroll_y + self.geom.viewport_rect.h;
+        target.y >= self.scroll_y - EDGE_SLACK && target.bottom() <= bottom + EDGE_SLACK
     }
 
     pub(super) fn handle_scroll(

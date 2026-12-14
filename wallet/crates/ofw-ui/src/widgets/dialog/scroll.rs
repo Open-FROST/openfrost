@@ -51,21 +51,23 @@ pub(crate) fn resolve_dialog_initial_focus(
     (focus, any_reset)
 }
 
+/// `scroll_dialogs_for_focus` lets every dialog keep the focus target in view, as
+/// `DialogSheet::ensure_focused_visible` decides with `force`. It reports whether any scrolled.
 pub(crate) fn scroll_dialogs_for_focus(
     widget: &mut dyn Widget,
     snap: &A11ySnapshot,
     id_map: &NodeIdMap,
     focused: NodeId,
-    bounds: Rect,
+    force: bool,
 ) -> bool {
     let mut moved = false;
     for child in widget.children_mut() {
-        if scroll_dialogs_for_focus(child, snap, id_map, focused, bounds) {
+        if scroll_dialogs_for_focus(child, snap, id_map, focused, force) {
             moved = true;
         }
     }
     if let Some(dlg) = (widget as &mut dyn Any).downcast_mut::<Dialog>() {
-        if dlg.ensure_focused_visible(snap, id_map, focused, bounds) {
+        if dlg.ensure_focused_visible(snap, id_map, focused, force) {
             moved = true;
         }
     }

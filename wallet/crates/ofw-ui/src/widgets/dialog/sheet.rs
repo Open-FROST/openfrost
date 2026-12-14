@@ -3,6 +3,7 @@
 use std::cell::Cell;
 
 use super::scroll::first_focus_stop;
+use super::sheet_nav::FocusSeen;
 use super::DialogKind;
 use crate::access::{A11yAction, A11yBuilder, A11yEvent, A11yResult, A11yValue, NodeId};
 use crate::event::{AppEffect, Event, Handled};
@@ -50,6 +51,7 @@ pub(super) struct DialogSheet {
     pub(super) pending_effects: Vec<AppEffect>,
     pub(super) pending_a11y: Vec<A11yEvent>,
     pub(super) pending_focus: Option<Option<NodeId>>,
+    pub(super) focus_seen: Option<FocusSeen>,
 }
 
 impl DialogSheet {
@@ -77,6 +79,7 @@ impl DialogSheet {
             pending_effects: Vec::new(),
             pending_a11y: Vec::new(),
             pending_focus: None,
+            focus_seen: None,
         }
     }
 
@@ -86,6 +89,7 @@ impl DialogSheet {
         if !self.open {
             self.opener = opener;
             self.pending_focus = None;
+            self.focus_seen = None;
         }
         self.open = true;
         self.scroll_y = 0.0;
