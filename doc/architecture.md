@@ -80,6 +80,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-qr` | It encodes and decodes UR codes with fountain parts, encodes QR codes and reads QR codes from grayscale camera frames. |
 | `ofw-mac` | It runs `ofw-ui` inside a native macOS AppKit window with CoreGraphics blitting, IME, menus and clipboard. |
 | `ofw-keyslot` | It implements format 1 keyrings, HPKE wraps, slot changes, cleanup and the monthly re-key timer. |
+| `ofw-storage` | It seals the desktop wallet's state under a keyring and unlocks it through the macOS Keychain or a password. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
   so each byte string has one text. `encode_into` writes base64 into a caller's writer and passes
@@ -96,7 +97,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   and the body, chunk framing included. It keeps Basic auth credentials in a `Secret` apart from
   plain headers and puts those credentials last in the request head. It builds the head in a
   fixed-capacity `Secret` and wipes that buffer before writing the body or reading the response.
-- **OS.** `ofw-os` and `ofw-mac` are the two wallet crates that may use `unsafe` code. `ofw-os`
+- **OS.** `ofw-os`, `ofw-mac` and `ofw-storage` may use `unsafe` code. `ofw-os`
   reads random bytes through `getentropy(2)` on macOS and Linux, and provides the volatile wipe on
   every target with the standard library. On other targets it provides only `wipe`, so an app's
   own entropy path stays its one source of randomness.
@@ -130,6 +131,10 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   seals master keys through HPKE auth and auth-PSK wraps. It enforces enrollment round trips,
   seven-step atomic writes, post-unlock cleanup and the 30-day re-key timer. Every secret sits in a
   wiping buffer without unsafe code outside one test hook.
+- **Storage.** `ofw-storage` keeps the desktop wallet in one locked `0700` directory under an
+  `ofw-keyslot` keyring. Its `unsafe` code stays in `fs_unix.rs`, for `openat`, `unlinkat`,
+  `fchmod` and extended attributes, and in `mac_cf.rs` and `mac_keychain.rs`, for
+  `Security.framework`. Erase follows design 24's resumable record rule.
 
 `wallet/supply-chain/` records an audit, a trusted publisher or an exemption for each vendored
 crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-font.md) and
@@ -137,7 +142,8 @@ crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-f
 [modules/ofw-http.md](modules/ofw-http.md), [modules/ofw-qr.md](modules/ofw-qr.md),
 [modules/ofw-secret.md](modules/ofw-secret.md) and [modules/ofw-keyslot.md](modules/ofw-keyslot.md)
 describe the HTTP client, the QR and UR crate, the secret buffer and the keyslot crate.
-[modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS platform layer.
+[modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS platform layer, and
+[modules/ofw-storage.md](modules/ofw-storage.md) describes the storage crate.
 
 The wallet's fuzz targets live in a separate workspace in `wallet-tools/fuzz/`. That workspace
 keeps `libfuzzer-sys` in its own `Cargo.lock`, so fuzz dependencies never enter
