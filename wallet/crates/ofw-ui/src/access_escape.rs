@@ -5,8 +5,9 @@
 
 use ofw_font::display_safe;
 
-/// `TRUNCATED` ends an accessible name whose label was cut to fit its cap.
-pub(crate) const TRUNCATED: &str = ", label truncated, full sanitized label available";
+/// `TRUNCATED` ends an accessible name whose label was cut to fit its cap. It is a token, so no
+/// label can spell it: a label's own `[` is escaped.
+pub(crate) const TRUNCATED: &str = " [label truncated, full sanitized label available]";
 
 /// `display_safe` shows each character it can't show faithfully as this lozenge.
 const LOZENGE: char = '\u{25CA}';

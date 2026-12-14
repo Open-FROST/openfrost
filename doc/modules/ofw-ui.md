@@ -214,10 +214,10 @@ node when the build ends. `access_reach.rs` plans the seal.
 can't show faithfully as `◊`. `a11y_name` gives each such character its own token instead, such as
 `[U+202E RLO]` or `[LF]`. A literal `[` becomes `[U+005B]`, so each `[` in a name starts a token the
 escaper made and no label text can pass for one. `a11y_name` applies the length cap after escaping
-and cuts only between whole tokens, ending a cut label with
-`label truncated, full sanitized label available`. The whole name holds the cap, also when the
-prefix leaves no room for the notice: the prefix is cut too, and a cap shorter than the notice cuts
-without one.
+and cuts only between whole tokens, ending a cut label with the token
+`[label truncated, full sanitized label available]`, which no label can spell. The whole name holds
+the cap, also when the prefix leaves no room for the notice: the prefix is cut too, and a cap
+shorter than the notice cuts without one.
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. Kinds and names that start with `ofw-ui:` belong to the
@@ -966,6 +966,8 @@ chrome widgets.
   canonical accessibility tree fixture in `tests/trees/basic_widgets.json`.
 - `tests/side_rail.rs`, `tests/header_and_status.rs`, `tests/signer_tile.rs`, `tests/tx_diagram.rs`,
   `tests/dialog.rs` and `tests/menu.rs` cover the composite chrome widgets.
+  `tests/signer_tile_names.rs` checks that a tile rebuilt on the same ids with a nickname that
+  spells a token or the truncation notice announces its new names.
   `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_submenu_hit.rs`,
   `tests/menu_layer_regressions.rs`, `tests/menu_command_paths.rs`, `tests/menu_reserved_keys.rs`,

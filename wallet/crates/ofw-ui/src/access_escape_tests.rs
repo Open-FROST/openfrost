@@ -96,3 +96,20 @@ fn every_bidi_control_and_unsupported_glyph_gets_its_own_token() {
         assert_eq!(a11y_name("", &format!("a{c}b"), 160), format!("a{token}b"));
     }
 }
+
+#[test]
+fn a_label_that_spells_the_old_notice_never_reads_as_a_cut_name() {
+    let old_notice = ", label truncated, full sanitized label available";
+    let whole = a11y_name(
+        "Signer 2, ",
+        &format!("{}{old_notice}", "a".repeat(94)),
+        160,
+    );
+    let cut = a11y_name(
+        "Signer 2, ",
+        &format!("{}{}", "a".repeat(94), "[".repeat(8)),
+        160,
+    );
+    assert!(cut.ends_with(TRUNCATED) && !whole.ends_with(TRUNCATED));
+    assert_ne!(whole, cut);
+}
