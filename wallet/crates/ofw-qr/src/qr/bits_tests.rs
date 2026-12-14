@@ -20,7 +20,7 @@ fn mode_selection_matches_iso_and_zxing() {
 }
 
 #[test]
-fn capacity_and_version_bounds() {
+fn version_bounds_and_numeric_28_l_edge() {
     assert_eq!(
         pick_version(b"A", EcLevel::L, 0),
         Err(QrEncodeError::BadVersion)
@@ -41,7 +41,10 @@ fn capacity_and_version_bounds() {
         pick_version(&digits, EcLevel::L, 1),
         Ok((28, Mode::Numeric))
     );
+}
 
+#[test]
+fn version_40_l_table_7_capacity_bounds() {
     // ISO/IEC 18004 Table 7 maximum capacities at 40-L.
     assert_eq!(
         pick_version(&vec![b'A'; 4_296], EcLevel::L, 1),

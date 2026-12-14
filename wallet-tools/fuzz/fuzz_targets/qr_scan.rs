@@ -122,21 +122,16 @@ fn fuzz_round_trip(selector: u8, payload: &[u8]) {
     assert_expected_decode(&decoded, payload);
 }
 
-fn fuzz_flipped_modules(selector: u8, data: &[u8]) {
-    let ec_level = ec_level_from_bits(selector);
-    let (payload, flips_input) = if let Some((head, body)) = data.split_at_checked(2) {
-        let len_raw = usize::from(u16::from_le_bytes([head[0], head[1]]));
-        let max_payload = body.len().min(MAX_QR_PAYLOAD);
-        let payload_len = len_raw % (max_payload + 1);
-        body.split_at(payload_len)
-    } else {
-        (data, &[][..])
+fn split_flipped_input(data: &[u8]) -> (&[u8], &[u8]) {
+    let Some((head, body)) = data.split_at_checked(2) else {
+        return (data, &[]);
     };
-    let Ok(code) = QrCode::encode(payload, ec_level, 1) else {
-        return;
-    };
-    let size = code.size();
-    let mut modules = qr_to_grid(&code);
+    let len_raw = usize::from(u16::from_le_bytes([head[0], head[1]]));
+    let max_payload = body.len().min(MAX_QR_PAYLOAD);
+    body.split_at(len_raw % (max_payload + 1))
+}
+
+fn apply_module_flips(size: usize, modules: &mut [bool], flips_input: &[u8]) -> bool {
     let mut flipped_mask = vec![false; size * size];
     if let Some((&count_raw, coords)) = flips_input.split_first() {
         let wanted = usize::from(count_raw) % (MAX_MODULE_FLIPS + 1);
@@ -148,7 +143,18 @@ fn fuzz_flipped_modules(selector: u8, data: &[u8]) {
             flipped_mask[idx] = !flipped_mask[idx];
         }
     }
-    let any_flipped = flipped_mask.iter().any(|&flag| flag);
+    flipped_mask.iter().any(|&flag| flag)
+}
+
+fn fuzz_flipped_modules(selector: u8, data: &[u8]) {
+    let ec_level = ec_level_from_bits(selector);
+    let (payload, flips_input) = split_flipped_input(data);
+    let Ok(code) = QrCode::encode(payload, ec_level, 1) else {
+        return;
+    };
+    let size = code.size();
+    let mut modules = qr_to_grid(&code);
+    let any_flipped = apply_module_flips(size, &mut modules, flips_input);
 
     let (side, pixels) = render_grid_scale_2(size, &modules);
     let Ok(frame) = Frame::new(&pixels, side, side, side) else {
