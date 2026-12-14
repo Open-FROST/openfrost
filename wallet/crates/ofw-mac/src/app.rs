@@ -16,7 +16,7 @@ use crate::events::{initial_window_size, viewport_resize};
 use crate::objc::{class, sel, send_id_0, send_void_0, AutoreleasePool, Id, OwnedObj, NIL, YES};
 use crate::objc_msg::{send_bool_1_isize, send_void_1_bool, send_void_1_id};
 use crate::wipe::WipeEventGuard;
-use crate::{app_ime, menu_mac, view, window};
+use crate::{app_ime, menu_mac, menu_target, view, window};
 
 /// `NSApplicationActivationPolicyRegular` gives an unbundled binary a Dock icon and menu bar.
 const ACTIVATION_POLICY_REGULAR: isize = 0;
@@ -33,7 +33,7 @@ pub fn run(app: App, title: &str, min_size: Size) -> ! {
 fn setup_application(app: App, title: &str, min_size: Size) -> Id {
     let _pool = AutoreleasePool::new();
     let app_delegate = create_app_delegate();
-    let menu_target = menu_mac::create_menu_target();
+    let menu_target = menu_target::create_menu_target();
     // SAFETY: `NSApplication.sharedApplication` initializes AppKit on the main thread, and
     // `app_delegate` and `menu_target` are live retained objects.
     let ns_app = unsafe {

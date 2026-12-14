@@ -17,6 +17,7 @@ mod mac {
         secure_and_plain, COMMAND_X, KEY_A, KEY_X,
     };
     use ofw_mac::a11y::HeadlessA11y;
+    use ofw_mac::menu::MenuAction::MenuBar;
     use ofw_mac::menu::{CMD_CUT, CMD_SELECT_ALL};
     use ofw_ui::Key;
 
@@ -80,7 +81,7 @@ mod mac {
     fn menu_key_equivalent_repeat_never_types_into_the_next_focus() {
         let (mut host, secure, plain) = secure_and_plain();
         // SAFETY: `key_down_event` returns a live autoreleased key `NSEvent`.
-        unsafe { host.choose_menu_item(key_down_event(COMMAND_X, false), CMD_CUT) };
+        unsafe { host.choose_menu_item(key_down_event(COMMAND_X, false), MenuBar(CMD_CUT)) };
         assert_eq!(
             presses_of(&secure, Key::Char('x')),
             1,
@@ -96,7 +97,7 @@ mod mac {
     fn mouse_menu_choice_runs_its_command_and_tracks_no_key() {
         let (mut host, secure, plain) = secure_and_plain();
         // SAFETY: `mouse_event` returns a live autoreleased mouse `NSEvent`.
-        unsafe { host.choose_menu_item(mouse_event(), CMD_SELECT_ALL) };
+        unsafe { host.choose_menu_item(mouse_event(), MenuBar(CMD_SELECT_ALL)) };
         assert_eq!(presses_of(&secure, Key::Char('a')), 1, "Select All runs");
         focus(&mut host, plain.id);
         press(&host, KEY_A, false);

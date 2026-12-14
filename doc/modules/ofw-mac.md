@@ -21,7 +21,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `objc_allocateClassPair`, `class_addMethod`, `objc_getProtocol`, `class_addProtocol`,
   `objc_registerClassPair`, `objc_autoreleasePoolPush` and `objc_autoreleasePoolPop`.
 - `objc_msg.rs` holds shared non-variadic `objc_msgSend` and `objc_msgSendSuper` wrappers, while
-  `objc.rs`, `menu_mac.rs` and `clipboard.rs` cast `objc_msgSend` for local selectors.
+  `objc.rs`, `menu_mac.rs`, `menu_target.rs` and `clipboard.rs` cast `objc_msgSend` for local
+  selectors.
 - On `aarch64`, `objc_msgSend` returns `NSRect` in floating-point registers `d0` through `d3`,
   while `x86_64` calls `objc_msgSend_stret`.
 - `objc_str.rs` holds `ns_string` and `from_ns_string`. `from_ns_string` copies UTF-8 bytes through
@@ -225,14 +226,26 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   then `admit_key_down` reconciles Carbon and, for a fresh press, runs its direct secure batch
   through `filter_direct_batch`, the only time the typing filter judges that press. The verdict is
   stored on the press by `SecureKeyTracker::admit_press`; a refused batch drops there, wiped. A
-  menu key equivalent never reaches `keyDown:`. The menu target therefore passes
-  `NSApp.currentEvent` and the item tag to `menu_key_equivalent`, which makes the same tracker
-  call when that event is a key-down and runs the command only if the press is admitted. A mouse
-  choice, or any other event, runs the command and records nothing; the event type is checked
-  before any key-only selector. `menu_key_equivalent` and `HeadlessA11y::choose_menu_item` are
-  `unsafe fn`s whose callers pass null or a live `NSEvent`; a `compile_fail` doctest proves safe
-  code cannot call the headless one. `keyUp:` calls only `SecureKeyTracker::follow` with
-  `KeyFollow::Release`.
+  menu key equivalent never reaches `keyDown:`. Every menu item the app builds therefore targets
+  `OFWMenuTarget`, which passes `NSApp.currentEvent` and the item's action to `run_menu_action`.
+  That function makes the same tracker call when the event is a key-down and runs the action
+  only if the press is admitted. A mouse choice, or any other event, runs the action and records
+  nothing; the event type is checked before any key-only selector. `run_menu_action` and
+  `HeadlessA11y::choose_menu_item` are `unsafe fn`s whose callers pass null or a live `NSEvent`;
+  a `compile_fail` doctest proves safe code cannot call the headless one. `keyUp:` calls only
+  `SecureKeyTracker::follow` with `KeyFollow::Release`.
+- AppKit can deliver a key equivalent to a menu item in these places, and each one makes the tracker
+  call: a menu bar command (`menuBarItemChosen:`), a standard action (the target answers the
+  action's own AppKit selector, such as `performZoom:`, then forwards it to `NSApp` or the responder
+  chain with `sendAction:to:from:`), and a context menu item (`contextMenuItemChosen:`). AppKit
+  inserts items of its own that never reach the target, such as the window list and the window
+  tiling items in the Window menu, Start Dictation and Emoji & Symbols in the Edit menu, and the
+  Help menu's search field. Their presses go untracked. A repeat with no record still drops while a
+  secure field has focus, so the one gap is a shortcut pressed in a secure field whose key, held
+  after its modifiers lift, repeats into a plain field that gained focus. That key typed nothing
+  into the secure field. A key equivalent that the menu tracking loop of an open context menu takes
+  is tracked only if AppKit then reports that key-down as `NSApp.currentEvent`; otherwise it runs as
+  a mouse choice.
 - `secure_keys.rs` holds `SecureKeyTracker`, which tracks physical `keyCode` values for secure
   presses, with the modifiers each held and whether it was admitted. `follow` judges a repeat
   and a release by that record alone and never reads live Carbon state: each follows its press
@@ -286,8 +299,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - `menu_bar.rs` builds the default macOS menu bar with App, File, Edit, View, Window and Help
   menus.
 - Only the built-in menu bar carries `MenuAction::Standard` and `MenuAction::MenuBar` actions.
-- Standard macOS actions target `NSApp` or the responder chain, while `MenuBar` items invoke
-  `menuBarItemChosen:` on `OFWMenuTarget`.
+- Every item targets `OFWMenuTarget` in `menu_target.rs`. A standard item keeps its AppKit
+  selector, which the target answers and forwards to `NSApp` or the responder chain after key
+  admission, while `MenuBar` items invoke `menuBarItemChosen:`.
 - Cut, Copy, Select All and Settings send `⌘X`, `⌘C`, `⌘A` and `⌘,` as `Event::Key`, while Edit
   Paste sends `Event::Paste` when the pasteboard holds text. An eligible paste whose pasteboard
   lists no string type reads as empty text, so it still commits marked text. A pasteboard string
@@ -498,6 +512,12 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   each started from an active host; that a menu key equivalent chosen through
   `HeadlessA11y::choose_menu_item` is tracked, so its letter held after Command lifts never types
   into a field that gains focus; and that a mouse menu choice runs its command and tracks nothing.
+  `HeadlessA11y::choose_menu_item` builds the real item and has `NSApp` send its action to its
+  target, with `current_event` reading the event the test passes. `tests/menu_key_routes.rs`
+  checks the standard and context routes the same way: Zoom chosen by a key equivalent is tracked
+  and reaches the `NSApp` delegate, the last stop of a nil-targeted action; a refused press never
+  reaches it; a mouse choice does; and a context item chosen by a key equivalent runs its command,
+  which moves focus, and its key never follows into the new focus.
 - `tests/batch_wipe.rs`, `tests/step_wipe.rs`, `tests/ime_driver_wipe.rs`, `tests/paste_wipe.rs` and
   `tests/query_wipe.rs` install the global allocator in `tests/common/wipe_scan.rs`, which allocates
   nothing itself and runs two checks. The first tracks the buffers `secret_string` registered, which

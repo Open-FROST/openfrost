@@ -1,12 +1,15 @@
 //! This module makes the one secure-key tracker call for every keyboard entry point: a `keyDown:`
-//! press, a menu key equivalent, which never reaches `keyDown:`, and a `keyUp:`. Admission is
+//! press, a key equivalent of any menu item the app builds, which never reaches `keyDown:`, and a
+//! `keyUp:`. Admission is
 //! decided once, at the press; repeats and releases follow the recorded decision.
+
+use std::cell::Cell;
 
 use ofw_ui::{Event, Mods};
 
-use crate::app::{self, with_state, with_state_mut};
+use crate::app::{is_headless, with_state, with_state_mut};
 use crate::app_host::reconcile_secure_input;
-use crate::objc::{class, sel, send_id_0, Id};
+use crate::objc::{class, sel, send_id_0, Id, NIL};
 use crate::secure::{allows_direct_event, filter_direct_batch, KeyDownPlan};
 use crate::secure_keys::KeyFollow;
 use crate::text_input_ns::{event_is_repeat, event_key_code, is_key_down_event, translate_ns_key};
@@ -98,14 +101,15 @@ fn key_mods(ev: Option<&Event>) -> Mods {
     }
 }
 
-/// `menu_key_equivalent` runs menu bar command `tag` for `event`, the event AppKit is handling. A
-/// key equivalent goes through the same tracker call as a `keyDown:` press, so its repeats and
-/// release follow it; any other event, such as a mouse click, runs the command as before.
+/// `run_menu_action` runs the chosen menu item's `action` for `event`, the event AppKit is
+/// handling. A key equivalent goes through the same tracker call as a `keyDown:` press, so its
+/// repeats and release follow it, and a refused press runs nothing; any other event, such as a
+/// mouse click, runs `action` directly.
 ///
 /// # Safety
 ///
 /// `event` must be null or a live `NSEvent`, and the call must run on the main thread.
-pub(crate) unsafe fn menu_key_equivalent(event: Id, tag: u32) {
+pub(crate) unsafe fn run_menu_action(event: Id, action: impl FnOnce()) {
     // SAFETY: The caller passes null or a live `NSEvent`.
     if unsafe { is_key_down_event(event) } {
         // SAFETY: `event` is a live key-down `NSEvent`, so it answers the key selectors.
@@ -120,11 +124,38 @@ pub(crate) unsafe fn menu_key_equivalent(event: Id, tag: u32) {
             return;
         }
     }
-    app::handle_menu_bar_command(tag);
+    action();
 }
 
-/// `current_event` returns the event AppKit is handling, or null.
+thread_local! {
+    /// `HEADLESS_EVENT` stands in for `NSApp.currentEvent` while a headless host chooses a menu
+    /// item, since no AppKit event loop runs there.
+    static HEADLESS_EVENT: Cell<Id> = const { Cell::new(NIL) };
+}
+
+/// `with_headless_event` runs `f` while `current_event` returns `event` on a headless host. The
+/// previous event comes back when `f` returns or unwinds.
+///
+/// # Safety
+///
+/// `event` must be null or a live `NSEvent` until `f` returns.
+pub(crate) unsafe fn with_headless_event(event: Id, f: impl FnOnce()) {
+    struct Restore(Id);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            HEADLESS_EVENT.set(self.0);
+        }
+    }
+    let _restore = Restore(HEADLESS_EVENT.replace(event));
+    f();
+}
+
+/// `current_event` returns the event AppKit is handling, or null. A headless host returns the
+/// event `with_headless_event` set.
 pub(crate) fn current_event() -> Id {
+    if is_headless() {
+        return HEADLESS_EVENT.get();
+    }
     // SAFETY: `NSApplication.sharedApplication` returns the app object, which answers
     // `currentEvent` with nil or the live event it is dispatching.
     unsafe {

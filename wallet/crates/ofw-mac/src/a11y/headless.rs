@@ -10,6 +10,9 @@ use crate::app::{
     assert_main_thread, clear_state, has_state, install_headless_state, mark_window_closed,
     try_with_state, with_state_mut,
 };
+use crate::app_keys::with_headless_event;
+use crate::menu::MenuAction;
+use crate::menu_mac::choose_item;
 use crate::objc::{AutoreleasePool, Id, NIL};
 use crate::view;
 
@@ -135,23 +138,40 @@ impl HeadlessA11y {
         try_with_state(|s| s.secure_input.is_app_active()).unwrap_or(false)
     }
 
-    /// `choose_menu_item` runs the menu bar item `tag` as the menu target does when AppKit is
-    /// handling `event`, a key equivalent's key-down or a mouse event.
+    /// `choose_menu_item` chooses the menu item for `action` as AppKit does while it handles
+    /// `event`, a key equivalent's key-down or a mouse event: the item is built as the menu bar or
+    /// a context menu builds it, and `NSApp` sends its action to its target. A context item
+    /// reaches an opener only through [`HeadlessA11y::choose_context_item`].
     ///
     /// Safe code cannot pass it an unchecked pointer:
     ///
     /// ```compile_fail,E0133
+    /// use ofw_mac::menu::{MenuAction, CMD_CUT};
+    ///
     /// fn choose(host: &mut ofw_mac::a11y::HeadlessA11y) {
-    ///     host.choose_menu_item(std::ptr::null_mut(), ofw_mac::menu::CMD_CUT);
+    ///     host.choose_menu_item(std::ptr::null_mut(), MenuAction::MenuBar(CMD_CUT));
     /// }
     /// ```
     ///
     /// # Safety
     ///
     /// `event` must be null or a live `NSEvent`.
-    pub unsafe fn choose_menu_item(&mut self, event: *mut c_void, tag: u32) {
-        // SAFETY: The caller passes null or a live `NSEvent`, and `self` proves the main thread.
-        unsafe { crate::app_keys::menu_key_equivalent(event, tag) };
+    pub unsafe fn choose_menu_item(&mut self, event: *mut c_void, action: MenuAction) {
+        // SAFETY: The caller passes null or a live `NSEvent`, which outlives this call.
+        unsafe { with_headless_event(event, || choose_item(action)) };
+    }
+
+    /// `choose_context_item` chooses item `id` of the context menu `opener` opened, as AppKit does
+    /// while that menu is open and handling `event`.
+    ///
+    /// # Safety
+    ///
+    /// `event` must be null or a live `NSEvent`.
+    pub unsafe fn choose_context_item(&mut self, event: *mut c_void, opener: NodeId, id: u32) {
+        let prev = with_state_mut(|s| s.menu_opener.replace(opener)).flatten();
+        // SAFETY: The caller passes null or a live `NSEvent`.
+        unsafe { self.choose_menu_item(event, MenuAction::Context(id)) };
+        with_state_mut(|s| s.menu_opener = prev);
     }
 
     /// `teardown` marks the headless window closed and destroys every cached accessibility element.
