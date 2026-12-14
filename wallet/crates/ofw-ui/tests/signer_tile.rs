@@ -271,7 +271,12 @@ fn a_state_like_nickname_stays_in_the_tile_name_and_out_of_its_state() {
 
 #[test]
 fn the_tile_names_a_right_to_left_override_apart_from_a_zero_width_space() {
-    for (nick, token) in [("\u{202E}", "[U+202E RLO]"), ("\u{200B}", "[U+200B ZWSP]")] {
+    let cases = [
+        ("\u{202E}", "[U+202E RLO]"),
+        ("\u{200B}", "[U+200B ZWSP]"),
+        ("[U+202E RLO]", "[U+005B]U+202E RLO]"),
+    ];
+    for (nick, token) in cases {
         let info = SignerInfo {
             nickname: format!("Office{nick}Phone"),
             ..sample_info(2, Assurance::Strong, SignerTileState::Waiting, false)

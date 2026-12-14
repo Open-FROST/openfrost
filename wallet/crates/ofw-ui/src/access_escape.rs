@@ -11,6 +11,10 @@ pub(crate) const TRUNCATED: &str = ", label truncated, full sanitized label avai
 /// `display_safe` shows each character it can't show faithfully as this lozenge.
 const LOZENGE: char = '\u{25CA}';
 
+/// `TOKEN_OPEN` starts every token. A label's own `[` becomes the token `[U+005B]`, so each `[` in
+/// a name starts a token the escaper made, and no label text can pass for one.
+const TOKEN_OPEN: char = '[';
+
 /// These characters get a name in their token. Every other escaped character gets its code point.
 const NAMED: &[(char, &str)] = &[
     ('\n', "LF"),
@@ -38,7 +42,7 @@ const NAMED: &[(char, &str)] = &[
 
 /// `a11y_name` joins the trusted `prefix` and the untrusted `label` into an accessible name of at
 /// most `max_chars` Unicode scalars. Each character that paint shows as `◊` becomes a token such as
-/// `[U+202E RLO]` or `[LF]`. The cap applies after escaping. A label too long for it keeps whole
+/// `[U+202E RLO]` or `[LF]`, and so does a literal `[`. The cap applies after escaping. A label too long for it keeps whole
 /// characters and tokens and ends with [`TRUNCATED`], so no token loses its closing bracket.
 /// `max_chars` leaves room for the prefix and the notice.
 pub(crate) fn a11y_name(prefix: &str, label: &str, max_chars: usize) -> String {
@@ -74,7 +78,7 @@ fn escaped_pieces(label: &str, limit: usize) -> Vec<String> {
     raw.chars()
         .zip(shown.chars())
         .map(|(c, s)| {
-            if s == LOZENGE && c != LOZENGE {
+            if (s == LOZENGE && c != LOZENGE) || c == TOKEN_OPEN {
                 token(c)
             } else {
                 c.to_string()

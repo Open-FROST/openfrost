@@ -212,8 +212,10 @@ node when the build ends. `access_reach.rs` plans the seal.
 `access_diff_equal.rs` tells whether a snapshot changed, its lock included.
 `access_escape.rs` escapes untrusted labels for accessible names. Paint shows each character it
 can't show faithfully as `◊`. `a11y_name` gives each such character its own token instead, such as
-`[U+202E RLO]` or `[LF]`, applies the length cap after escaping and cuts only between whole tokens,
-ending a cut label with `label truncated, full sanitized label available`.
+`[U+202E RLO]` or `[LF]`. A literal `[` becomes `[U+005B]`, so each `[` in a name starts a token the
+escaper made and no label text can pass for one. `a11y_name` applies the length cap after escaping
+and cuts only between whole tokens, ending a cut label with
+`label truncated, full sanitized label available`.
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. Kinds and names that start with `ofw-ui:` belong to the

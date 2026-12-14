@@ -36,3 +36,11 @@ fn a_cut_name_never_splits_a_token() {
         assert_eq!(body, RLO.repeat(body.len() / RLO.len()), "cap {cap}");
     }
 }
+
+#[test]
+fn literal_token_text_never_reads_as_a_generated_token() {
+    let real = a11y_name("", "Office\u{202E}Phone", 160);
+    let literal = a11y_name("", "Office[U+202E RLO]Phone", 160);
+    assert_ne!(real, literal);
+    assert_eq!(literal, "Office[U+005B]U+202E RLO]Phone");
+}
