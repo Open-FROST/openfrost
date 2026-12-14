@@ -162,21 +162,29 @@ fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 /// A crash can leave a record that only the page cache holds. A resumed erase syncs the folder
-/// before anything goes, and a failed sync stops the erase with every file kept. The wallet has
-/// no live keychain item, so the proof of ownership syncs nothing.
+/// before anything goes, and a failed sync stops the erase with every file kept. A twin wallet's
+/// resumed erase gives the sync's position. The wallet has no live keychain item, so the proof of
+/// ownership syncs nothing.
 #[test]
 fn a_resumed_erase_syncs_its_record_before_the_first_wipe() {
     let dir = TestDir::new("erase-resume-sync");
-    let (traced, wdir) = (dir.0.join("traced"), dir.wallet());
-    let mut kc = resumable_wallet(&traced);
+    let (twin, wdir) = (dir.0.join("twin"), dir.wallet());
+    let mut kc = resumable_wallet(&twin);
     plan::arm(None);
-    erase_wallet(&traced, &mut kc).unwrap();
-    let first_sync = plan::disarm().iter().position(|op| *op == "sync").unwrap();
+    erase_wallet(&twin, &mut kc).unwrap();
+    let calls = plan::disarm();
+    let first_sync = calls.iter().position(|op| *op == "sync").unwrap();
+    let early = &calls[..first_sync];
+    let removes = early.iter().any(|op| ["wipe", "unlink"].contains(op));
+    assert!(
+        !removes,
+        "the erase removed data before its sync: {early:?}"
+    );
     let mut kc = resumable_wallet(&wdir);
     let before = files(&wdir);
     plan::arm(Some((first_sync, Mode::FailOnce)));
     let erased = erase_wallet(&wdir, &mut kc);
-    plan::disarm();
+    assert_eq!(plan::disarm().get(first_sync), Some(&"sync"));
     assert!(erased.is_err(), "the erase ignored its failed sync");
     let kept = files(&wdir) == before;
     assert!(kept, "the erase changed files before its sync");
