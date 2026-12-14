@@ -13,16 +13,16 @@ use sha2::{Digest, Sha256};
 /// Maximum candidate Base58Check decodes per input scan. A scan that needs more refuses the input.
 const MAX_CANDIDATE_DECODES: usize = 256;
 
-/// Base58 length of every BIP-32 or SLIP-132 extended private key (an 82-byte payload).
+/// Base58 length of every BIP-32 or SLIP-132 extended private key (82 bytes with the 4-byte checksum).
 const XPRV_LEN: usize = 111;
 
-/// Base58 length of every uncompressed WIF secret (a 37-byte payload).
+/// Base58 length of every uncompressed WIF secret (37 bytes with the 4-byte checksum).
 const WIF_UNCOMPRESSED_LEN: usize = 51;
 
-/// Base58 length of every compressed WIF secret (a 38-byte payload).
+/// Base58 length of every compressed WIF secret (38 bytes with the 4-byte checksum).
 const WIF_COMPRESSED_LEN: usize = 52;
 
-/// Base58 length of every BIP-38 encrypted private key (a 43-byte payload).
+/// Base58 length of every BIP-38 encrypted private key (a 39-byte payload and a 4-byte checksum).
 const BIP38_LEN: usize = 58;
 
 /// BIP-38 two-byte version prefixes, without and with EC multiplication.

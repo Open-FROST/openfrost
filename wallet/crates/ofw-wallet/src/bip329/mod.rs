@@ -27,7 +27,9 @@ pub const MAX_BIP329_BYTES: usize = 16 * 1024 * 1024;
 /// Maximum cumulative number of BIP-329 records stored in a [`LabelStore`].
 pub const MAX_BIP329_RECORDS: usize = 100_000;
 
-/// This names the six standard BIP-329 label record types.
+/// This names the six BIP-329 record types that the store supports.
+///
+/// The store skips records of the newer `spscan` type, as it skips every unknown type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Bip329Type {
     /// Transaction label (`"tx"`).

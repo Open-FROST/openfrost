@@ -46,26 +46,31 @@ so results stay byte-for-byte deterministic.
   and values must hold only BIP-21 `qchar` bytes, so a raw `=` in a value or a non-ASCII byte
   fails. The parser decodes percent-encoded query keys before it checks `req-*` keys and
   duplicates. It refuses hidden controls, secrets, mixed-case Bech32, and encodings over
-  `MAX_BIP21_LEN`. An amount may use every spelling of the BIP-21 grammar, such as `00.50`, `.5`,
-  or `5.`. The parser removes only zeros without value, so the eight-decimal precision check and
-  the `MAX_MONEY` check still apply.
+  `MAX_BIP21_LEN`. It skips empty query parts, so `bitcoin:<address>?` and a trailing `&` parse. A
+  part with a value and no name, such as `=value`, still fails. An amount may use every spelling of
+  the BIP-21 grammar, such as `00.50`, `.5`, or `5.`, also with percent escapes such as `0%2E5`.
+  The parser decodes the amount first. It then removes only zeros without value, so the
+  eight-decimal precision check and the `MAX_MONEY` check still apply.
 - **`text.rs`.** `has_hidden_controls` is the one check of hidden characters for every free-text
   field. It finds Unicode control characters and bidirectional embeddings, overrides, isolates, and
   marks. BIP-21 labels and messages, BIP-329 labels, and every card text field use the check. Each
   format refuses such text with its own error. A BIP-329 label first goes through
   `fold_line_breaks`, which turns each run of tabs, carriage returns, and line feeds into one space.
-- **`bip329/`.** `LabelStore` imports and exports the six BIP-329 record types as JSON Lines and
-  skips unknown string types. It accepts the optional BIP-329 fields, such as the `heights` history
-  of an address, and keeps only the label, the origin, and the `spendable` flag. A line may hold as
-  many JSON values as its `512 KiB` byte cap allows.
+- **`bip329/`.** `LabelStore` imports and exports the BIP-329 record types `tx`, `addr`, `pubkey`,
+  `input`, `output`, and `xpub` as JSON Lines. It skips unknown string types. The current BIP-329
+  text also defines `spscan` for silent payments. The store skips `spscan` records too, because
+  design 20 puts silent payments after 1.0. It accepts the optional BIP-329 fields, such as the
+  `heights` history of an address, and keeps only the label, the origin, and the `spendable` flag. A
+  line may hold as many JSON values as its `512 KiB` byte cap allows.
   - **Network.** `LabelStore::new` binds a store to one network for life. Every write and every
     lookup checks address and extended key references against that network. Each export therefore
     re-imports into a store of the same network.
   - **Freeze flags.** The store keeps `spendable` flags in step across origins. A new record for an
     outpoint that already has a flag takes that flag, so the records of one outpoint always agree.
     An import or a card merges all its records first. It then gives each touched outpoint one flag,
-    the last explicit flag or else the old flag. It checks the caps once at the end, so its work
-    grows linearly with its record count.
+    the last explicit flag or else the old flag. The caps check runs once at the end. It skips each
+    record that already holds the new flag, and it serializes each changed record at most twice. The
+    work therefore grows linearly with the imported records and the records that they change.
   - **Label text.** Each run of tabs, carriage returns, and line feeds in a label becomes one space.
     The fold applies when a label is set, imported, or read from a card. A multi-line label from
     another wallet therefore doesn't fail a whole import. Every other hidden control still fails the
@@ -75,7 +80,8 @@ so results stay byte-for-byte deterministic.
     `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
     `sortedmulti`, inside `sh` and `wsh` where descriptors allow such nesting. A multisig holds at
     most 3 keys bare, 15 keys directly inside `sh`, and 20 keys inside `wsh`. The store keeps one
-    canonical spelling, with a lowercase fingerprint and `'` for hardened steps.
+    canonical spelling, with a lowercase fingerprint and `'` for hardened steps. An origin over the
+    `2 KiB` cap fails with `InvalidLabelRecord`.
   - **Lookups.** Writes and lookups normalize the reference and the origin through one shared
     function. A lookup therefore finds a record under every spelling that a write accepts.
     `label_for` takes the asking wallet's origin, which `WalletDescriptor::abbreviated_origin`
@@ -83,24 +89,32 @@ so results stay byte-for-byte deterministic.
     fallback. It never returns a record of another origin, so one account never shows another
     account's label. `get` returns only the record with exactly the given origin and has no
     fallback. `recent_labels` follows the rule of `label_for`. It takes the wallet's origin and
-    suggests up to 32 distinct labels of that origin or of no origin, newest first. `set_label`
+    suggests up to 32 distinct labels of that origin or of no origin, newest write first. The
+    suggestions come only from labels that records hold now. The store orders the labeled records of
+    each origin by their last label write. No other origin can therefore push out the suggestions of
+    a wallet. A cleared or replaced label leaves the suggestions. `set_label`
     takes the same origin and writes only that origin's record. Clearing also clears the origin-free
     record, so the fallback can't bring a cleared label back.
   - **Caps.** The caps are `16 MiB` for a document, `64 KiB` for a label, and `100_000` records and
-    `12 MiB` for the store. Each field passes its length cap before the parser copies or decodes the
-    field. An `addr` reference over 90 bytes fails before address decoding, and a `pubkey` reference
-    must have 64, 66, or 130 hex digits. An `xpub` reference at depth zero must have the master
-    fields of BIP-32, as in a descriptor. The store counts each record as its exact compact JSON
-    line, escapes and synced `spendable` flags included. An edit that would pass the cap fails and
-    changes nothing, so every export re-imports.
+    `12 MiB` for the store. The document cap applies before JSON decoding. The JSON decoder can copy
+    a string once before the wallet checks the string. Each field then passes its length cap before
+    the store decodes the field or copies the field again. An `addr` reference over 90 bytes fails
+    before address decoding, and a `pubkey` reference must have 64, 66, or 130 hex digits. An `xpub`
+    reference at depth zero must have the master fields of BIP-32, as in a descriptor. The store
+    counts each record as its exact compact JSON line, escapes and synced `spendable` flags
+    included. An edit that would pass the cap fails and changes nothing, so every export re-imports.
+    The label write order holds about two copies of each labeled record key, so the store caps also
+    bound the order.
 - **`card/`.** `WalletCard` parses, validates, and encodes version-1 public wallet cards. A card
   holds the name, network, descriptor, optional threshold, birthday height, signers, and optional
   labels. Each signer holds a slot, a name, a kind, a manufacturer, a stable id, and an optional
-  fingerprint. A card with a `t`-of-`n` threshold must name all `n` signers. No two signers may
-  share a manufacturer and an id, compared without case and outer spaces. A threshold therefore
-  never counts one device twice. Embedded labels follow the JSON Lines rules, so a card skips
-  unknown BIP-329 types too. `to_json` is the only public encoder. It checks every card invariant
-  and the `2 MiB` cap before it encodes, so no public path writes a card that `parse_json` refuses.
+  fingerprint. A card with a `t`-of-`n` threshold must name all `n` signers. The manufacturer and
+  the id must be ASCII. No two signers may share a manufacturer and an id, compared without case
+  and outer spaces. ASCII lowercase is a complete caseless comparison, so a threshold never counts
+  one device twice. Embedded labels follow the JSON Lines rules, so a card skips unknown BIP-329
+  types too. `to_json` is the only public encoder. It checks every card invariant before it encodes
+  the card. It then checks the `2 MiB` cap on the encoded card. No public path therefore writes a
+  card that `parse_json` refuses.
 
 ## Header chain boundary
 
@@ -164,7 +178,9 @@ wallet state.
 
 - **Key refusal.** `WalletDescriptor::parse`, `Bip21Uri`, `LabelStore`, and `WalletCard` reject
   extended private keys, WIF secrets, and BIP-38 encrypted private keys with
-  `WalletError::PrivateKeyRefused`. The descriptor scan
+  `WalletError::PrivateKeyRefused`. Each text field passes its length cap and then the scan,
+  before its hidden-control and blank checks. A field with a pasted key therefore always fails
+  with `PrivateKeyRefused`. The descriptor scan
   covers the whole input and skips only a well-formed trailing checksum, so text after any other `#`
   gets the same scan. `from_pair` scans both inputs before it parses either input. The scan decodes
   a Base58 window only when the window starts with a prefix that every key of its kind shares. One
@@ -200,11 +216,12 @@ wallet state.
 ## Secrets in memory
 
 `ofw-wallet` is strictly watch-only and never stores, signs with, or exports private keys.
-`descriptor/secret.rs` screens descriptors for extended private keys and WIF secrets. It never
-constructs `bitcoin::bip32::Xpriv` or `bitcoin::PrivateKey`. Candidate Base58Check tokens decode
-into stack arrays (`[u8; 38]` or `[u8; 82]`). Checksum checks use stack `[u8; 32]` SHA-256d
-buffers. Before it returns, the checker wipes the decoded array and both digest outputs with
-`ofw_secret::wipe`.
+`descriptor/secret.rs` screens descriptors, BIP-21 fields, BIP-329 fields, and card fields for
+extended private keys, WIF secrets, and BIP-38 encrypted private keys. It never constructs
+`bitcoin::bip32::Xpriv` or `bitcoin::PrivateKey`. Candidate Base58Check tokens decode into stack
+arrays, `[u8; 38]` for WIF, `[u8; 43]` for BIP-38, and `[u8; 82]` for extended keys. Checksum checks
+use stack `[u8; 32]` SHA-256d buffers. Before it returns, the checker wipes the decoded array and
+both digest outputs with `ofw_secret::wipe`.
 
 This crate borrows caller inputs as `&str` and does not wipe caller buffers or internal
 `Sha256::digest` register state. Higher layers that accept clipboard or keyboard input must wipe

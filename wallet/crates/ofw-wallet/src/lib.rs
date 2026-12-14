@@ -7,7 +7,8 @@
 //!
 //! # Security boundaries
 //!
-//! The crate holds no private keys or seeds and refuses secret key material on descriptor input.
+//! The crate holds no private keys or seeds. It refuses secret key material in descriptors, BIP-21
+//! URIs, BIP-329 labels, and wallet cards.
 //! Every raw transaction passes consensus decoding, CVE-2017-12842 64-byte base-size refusal,
 //! txid verification, and `MAX_MONEY` checks before the crate wraps it as `VerifiedTx`.
 //!
