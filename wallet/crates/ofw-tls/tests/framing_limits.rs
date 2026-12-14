@@ -10,7 +10,7 @@ use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::cert_gen::{make_ca_and_localhost_server, now_unix};
 use common::server::{spawn_server, ServerOpts, ServerTls, WireFault};
@@ -216,7 +216,7 @@ fn catches_inner_stream_panics_across_ffi_boundary_without_ub() {
         let (ca, id) = ca_localhost();
         let (tx, rx) = mpsc::channel();
         let (addr, srv) = spawn_server(id, ServerOpts::default(), move |_tls| {
-            let _ = rx.recv_timeout(Duration::from_secs(2));
+            let _ = rx.recv_timeout(Duration::from_secs(10));
         });
         let tcp = TcpStream::connect(addr).unwrap();
         let roots = [ca];
@@ -246,20 +246,25 @@ fn socket_read_timeout_fires_on_stalled_peer() {
     let (ca, id) = ca_localhost();
     let (tx, rx) = mpsc::channel();
     let (addr, srv) = spawn_server(id, ServerOpts::default(), move |_tls| {
-        let _ = rx.recv_timeout(Duration::from_secs(2));
+        let _ = rx.recv_timeout(Duration::from_secs(10));
     });
     let roots = [ca];
     let cfg = TlsConfig::new(
         ServerName::parse("localhost").unwrap(),
         TrustPolicy::CustomRoots(&roots),
     );
+    let budget = Duration::from_millis(200);
     let timeouts = Timeouts {
-        connect: Duration::from_secs(2),
-        read: Some(Duration::from_millis(120)),
-        write: Some(Duration::from_secs(2)),
+        connect: Duration::from_secs(10),
+        read: Some(budget),
+        write: Some(Duration::from_secs(10)),
     };
     let mut client = connect_tcp(addr, timeouts, cfg).unwrap();
+    let started = Instant::now();
     let err = client.read(&mut [0u8; 16]).unwrap_err();
+    let elapsed = started.elapsed();
+    assert!(elapsed >= budget, "early {elapsed:?}");
+    assert!(elapsed < Duration::from_millis(950), "slow {elapsed:?}");
     assert!(matches!(
         err.kind(),
         io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
@@ -273,7 +278,7 @@ fn custom_timed_out_error_propagates_without_leaking_payload() {
     let (ca, id) = ca_localhost();
     let (tx, rx) = mpsc::channel();
     let (addr, srv) = spawn_server(id, ServerOpts::default(), move |_tls| {
-        let _ = rx.recv_timeout(Duration::from_secs(2));
+        let _ = rx.recv_timeout(Duration::from_secs(10));
     });
     let roots = [ca];
     let cfg = TlsConfig::new(

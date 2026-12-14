@@ -1,6 +1,8 @@
 //! Unit tests for SecureTransport I/O callback buffer init and byte-count bounds.
 
 use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::time::Duration;
 
 use crate::mac_bridge::OwnedBridge;
 use crate::mac_io::{ssl_read_cb, ssl_write_cb, ERR_SEC_IO, ERR_SSL_INTERNAL};
@@ -90,4 +92,15 @@ fn ssl_write_cb_rejects_over_reporting_writer_and_oversized_length() {
         ssl_write_cb::<OverReportingStream>(bridge.as_conn_ptr(), buf.as_ptr().cast(), &mut huge)
     };
     assert_eq!((bad, huge), (ERR_SSL_INTERNAL, 0));
+}
+
+#[test]
+fn apply_tcp_handshake_timeout_preserves_subsecond_read_and_write_timeouts() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (_peer, _) = listener.accept().unwrap();
+    let remaining = Duration::from_millis(840);
+    crate::apply_tcp_handshake_timeout(&mut client, remaining).unwrap();
+    assert_eq!(client.read_timeout().unwrap(), Some(remaining));
+    assert_eq!(client.write_timeout().unwrap(), Some(remaining));
 }
