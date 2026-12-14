@@ -41,9 +41,11 @@ so results stay byte-for-byte deterministic.
   future timestamps. They also enforce `SetCompact` bounds, network retargets, Testnet4 BIP-94
   timewarp bounds, and Proof of Work. A batch that replaces stored headers commits only when its
   tip has strictly more cumulative work, and then returns `ReorgInfo`.
-- **`bip21.rs`.** `Bip21Uri` parses and encodes `bitcoin:` URIs for one network. It decodes
-  percent-encoded query keys before it checks `req-*` keys and duplicates. It refuses control
-  bytes, bidi controls, secrets, mixed-case Bech32, and encodings over `MAX_BIP21_LEN`.
+- **`bip21/`.** `Bip21Uri` parses and encodes `bitcoin:` URIs for one network. Raw query names
+  and values must hold only BIP-21 `qchar` bytes, so a raw `=` in a value or a non-ASCII byte
+  fails. The parser decodes percent-encoded query keys before it checks `req-*` keys and
+  duplicates. It refuses control bytes, bidi controls, secrets, mixed-case Bech32, and encodings
+  over `MAX_BIP21_LEN`.
 - **`bip329/`.** `LabelStore` imports and exports the six BIP-329 record types as JSON Lines and
   skips unknown string types. It keeps label edits and `spendable` flags in step across origins.
   It caps a document at `16 MiB`, a label at `64 KiB`, and the store at `100_000` records and

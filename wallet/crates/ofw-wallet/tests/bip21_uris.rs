@@ -104,3 +104,26 @@ fn bip21_debug_omits_address_label_and_message() {
         assert!(!blob.contains(secret), "Debug leaked {secret}");
     }
 }
+
+#[test]
+fn query_refuses_unescaped_characters_and_keeps_encoded_ones() {
+    for bad in [
+        "label=A=B",
+        "message=Café",
+        "label=a\"b",
+        "label=a<b>",
+        "ext=a=b",
+        "ex[t]=1",
+        "label=a\\b",
+    ] {
+        let uri = format!("bitcoin:{MAIN_ADDR}?{bad}");
+        assert_eq!(parse_main(&uri), Err(WalletError::InvalidUri), "{bad}");
+    }
+    let good = format!("bitcoin:{MAIN_ADDR}?label=A%3DB&message=Caf%C3%A9!$'()*+,;:@/?");
+    let uri = parse_main(&good).unwrap();
+    assert_eq!(
+        (uri.label(), uri.message()),
+        (Some("A=B"), Some("Café!$'()*+,;:@/?"))
+    );
+    assert_eq!(parse_main(&uri.encode()).unwrap(), uri);
+}
