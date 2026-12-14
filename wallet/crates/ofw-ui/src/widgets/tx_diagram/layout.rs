@@ -149,36 +149,39 @@ fn finish_layout(
     groups: [Rect; 3],
     parts: (Vec<Rect>, Vec<Rect>, Vec<String>),
 ) -> DiagramLayout {
-    let (input_rects, output_rects, warning_lines) = parts;
-    let in_pager_rect = (ps.in_slice.2 > 0)
-        .then(|| input_rects.last().copied())
-        .flatten();
-    let out_pager_rect = (ps.out_slice.2 > 0)
-        .then(|| output_rects.last().copied())
-        .flatten();
-    DiagramLayout {
+    let mut out = DiagramLayout {
         size,
         content_h,
-        scroll_y: 0.0,
         linear,
-        visual_page: ps.page,
-        visual_pages: ps.pages,
         inputs_group: groups[0],
         tx_group: groups[1],
         outputs_group: groups[2],
         details_group: Rect::new(0.0, 0.0, size.w, size.h),
-        input_rects,
-        in_start: ps.in_slice.0,
-        in_shown: ps.in_slice.1,
-        input_overflow: ps.in_slice.2,
-        in_pager_rect,
-        output_rects,
-        out_start: ps.out_slice.0,
-        out_shown: ps.out_slice.1,
-        output_overflow: ps.out_slice.2,
-        out_pager_rect,
-        warning_lines,
-    }
+        warning_lines: parts.2,
+        ..DiagramLayout::default()
+    };
+    apply_page_rects(&mut out, ps, parts.0, parts.1);
+    out
+}
+
+fn apply_page_rects(
+    out: &mut DiagramLayout,
+    ps: &PageSpec,
+    input_rects: Vec<Rect>,
+    output_rects: Vec<Rect>,
+) {
+    out.visual_page = ps.page;
+    out.visual_pages = ps.pages;
+    out.in_pager_rect = (ps.in_slice.2 > 0)
+        .then(|| input_rects.last().copied())
+        .flatten();
+    out.out_pager_rect = (ps.out_slice.2 > 0)
+        .then(|| output_rects.last().copied())
+        .flatten();
+    (out.in_start, out.in_shown, out.input_overflow) = ps.in_slice;
+    (out.out_start, out.out_shown, out.output_overflow) = ps.out_slice;
+    out.input_rects = input_rects;
+    out.output_rects = output_rects;
 }
 
 fn var_total_h(hs: &[f32]) -> f32 {
