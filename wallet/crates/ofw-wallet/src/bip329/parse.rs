@@ -33,11 +33,34 @@ const MAX_ADDRESS_LEN: usize = 90;
 /// Hex lengths of x-only, compressed, and uncompressed public keys.
 const PUBKEY_HEX_LENS: [usize; 3] = [64, 66, 130];
 
+/// Parses every record of a known type in `jsonl`, in order.
+///
+/// Every line gets its secret scan, so a secret in any line wins over every other error. After
+/// the first other error, the remaining lines only get their scan. The store checks its caps on
+/// the merged result, so this parser counts no records.
+pub(super) fn parse_jsonl(
+    jsonl: &str,
+    expected_net: WalletNetwork,
+) -> Result<Vec<Bip329Record>, WalletError> {
+    let mut records = Vec::new();
+    let mut outcome = Ok(());
+    for line in jsonl.lines().filter(|line| !line.trim().is_empty()) {
+        let value = decode_screened_line(line)?;
+        if outcome.is_ok() {
+            outcome = value
+                .ok_or(WalletError::InvalidLabelRecord)
+                .and_then(|value| parse_record_value(&value, expected_net))
+                .map(|record| records.extend(record));
+        }
+    }
+    outcome.map(|()| records)
+}
+
 /// Decodes one BIP-329 JSON line and scans each of its object keys and strings for secrets.
 ///
 /// The scan also covers skipped record types and unknown members. A line that doesn't decode gets
 /// one scan of its raw text and then gives `Ok(None)`.
-pub(super) fn decode_screened_line(line: &str) -> Result<Option<Value>, WalletError> {
+fn decode_screened_line(line: &str) -> Result<Option<Value>, WalletError> {
     match ofw_json::parse(line.as_bytes(), LINE_LIMITS) {
         Ok(value) => {
             crate::screen::refuse_json_secrets(&value)?;

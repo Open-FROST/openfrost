@@ -10,8 +10,8 @@ use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
 
 use crate::bip329::{
-    is_empty_record, record_bytes, record_key, stage_jsonl_records, Bip329Record, Bip329Type,
-    RecordKey, MAX_BIP329_BYTES, MAX_BIP329_RECORDS, MAX_STORE_BYTES,
+    is_empty_record, parse, record_bytes, record_key, Bip329Record, Bip329Type, RecordKey,
+    MAX_BIP329_BYTES, MAX_BIP329_RECORDS, MAX_STORE_BYTES,
 };
 use crate::WalletError;
 
@@ -25,12 +25,13 @@ impl LabelStore {
     ///
     /// Lines with unknown BIP-329 string `"type"` values are skipped for forward compatibility. A
     /// label that is blank after the fold clears the stored labels in the same way as
-    /// [`Self::set_label`]. A line without a label keeps the stored label.
+    /// [`Self::set_label`]. A line without a label keeps the stored label. The record and byte caps
+    /// apply to the store after the merge, so an import that clears records fits a full store.
     pub fn import_jsonl(&mut self, jsonl: &str) -> Result<usize, WalletError> {
         if jsonl.len() > MAX_BIP329_BYTES {
             return Err(WalletError::InvalidLabelRecord);
         }
-        let staged = stage_jsonl_records(&self.records, jsonl, self.network)?;
+        let staged = parse::parse_jsonl(jsonl, self.network)?;
         let count = staged.len();
         let mut next = self.clone();
         next.merge_records(staged)?;

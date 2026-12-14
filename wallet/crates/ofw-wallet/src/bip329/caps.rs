@@ -2,13 +2,11 @@
 
 #[cfg(test)]
 use std::cell::Cell;
-use std::collections::BTreeSet;
 
 use crate::bip329::{
-    is_empty_record, parse, record_key, record_to_value, Bip329Record, RecordKey, RecordMap,
-    MAX_BIP329_RECORDS, MAX_STORE_BYTES,
+    is_empty_record, record_to_value, Bip329Record, RecordKey, RecordMap, MAX_STORE_BYTES,
 };
-use crate::{WalletError, WalletNetwork};
+use crate::WalletError;
 
 /// Returns the exact bytes one record adds to a JSON Lines export: its compact line and a newline.
 ///
@@ -32,63 +30,6 @@ pub(crate) fn serializations_during(work: impl FnOnce()) -> usize {
     RECORD_BYTES_CALLS.with(|calls| calls.set(0));
     work();
     RECORD_BYTES_CALLS.with(Cell::get)
-}
-
-/// Parses every known record in `jsonl` and checks the cumulative record cap against `existing`.
-///
-/// Every line gets its secret scan, so a secret in any line wins over every other error. After
-/// the first other error, the remaining lines only get their scan.
-pub(crate) fn stage_jsonl_records(
-    existing: &RecordMap,
-    jsonl: &str,
-    expected_net: WalletNetwork,
-) -> Result<Vec<Bip329Record>, WalletError> {
-    let mut stage = Stage {
-        existing,
-        expected_net,
-        staged: Vec::new(),
-        new_keys: BTreeSet::new(),
-    };
-    let mut outcome = Ok(());
-    for line in jsonl.lines().filter(|line| !line.trim().is_empty()) {
-        let value = parse::decode_screened_line(line)?;
-        if outcome.is_ok() {
-            outcome = value
-                .ok_or(WalletError::InvalidLabelRecord)
-                .and_then(|value| stage.add(&value));
-        }
-    }
-    outcome.map(|()| stage.staged)
-}
-
-/// This collects the records of one import and counts the keys that the import adds.
-struct Stage<'a> {
-    existing: &'a RecordMap,
-    expected_net: WalletNetwork,
-    staged: Vec<Bip329Record>,
-    new_keys: BTreeSet<RecordKey>,
-}
-
-impl Stage<'_> {
-    /// Adds the record of one scanned line. A record of an unknown type is skipped.
-    fn add(&mut self, value: &ofw_json::Value) -> Result<(), WalletError> {
-        let Some(rec) = parse::parse_record_value(value, self.expected_net)? else {
-            return Ok(());
-        };
-        if self.staged.len() >= MAX_BIP329_RECORDS {
-            return Err(WalletError::InvalidLabelRecord);
-        }
-        let key = record_key(&rec);
-        if !self.existing.contains_key(&key) {
-            self.new_keys.insert(key);
-            let total = self.existing.len().saturating_add(self.new_keys.len());
-            if total > MAX_BIP329_RECORDS {
-                return Err(WalletError::InvalidLabelRecord);
-            }
-        }
-        self.staged.push(rec);
-        Ok(())
-    }
 }
 
 /// Applies `edit` to each record under `keys` only if the store then stays within

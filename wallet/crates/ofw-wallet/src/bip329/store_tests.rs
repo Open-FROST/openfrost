@@ -182,3 +182,61 @@ fn an_imported_blank_label_keeps_the_byte_count_exact() {
     assert_eq!(store.total_bytes, exported_bytes(&store));
     assert!(store.records().all(|rec| rec.label.is_none()));
 }
+
+/// Returns the reference of the `index`th record of [`fill_to_record_cap`].
+fn capped_ref(index: u64) -> String {
+    let mut bytes = [0u8; 32];
+    bytes[..8].copy_from_slice(&index.to_le_bytes());
+    Txid::from_byte_array(bytes).to_string()
+}
+
+/// Returns a reference that no record of [`fill_to_record_cap`] uses.
+fn fresh_ref(index: u64) -> String {
+    format!("ff{index:062x}")
+}
+
+fn tx_line(reference: &str, origin: Option<&str>, label: &str) -> String {
+    let origin = origin.map_or(String::new(), |o| format!(r#","origin":"{o}""#));
+    format!(r#"{{"type":"tx","ref":"{reference}"{origin},"label":"{label}"}}"#)
+}
+
+#[test]
+fn a_full_store_accepts_an_import_whose_result_fits() {
+    let mut store = fill_to_record_cap();
+    let mut lines: Vec<String> = (0..10)
+        .map(|i| tx_line(&capped_ref(i), None, " "))
+        .collect();
+    lines.extend((0..10).map(|i| tx_line(&fresh_ref(i), None, "new")));
+    assert_eq!(store.import_jsonl(&lines.join("\n")), Ok(20));
+    assert_eq!(store.len(), MAX_BIP329_RECORDS);
+    let clear = tx_line(&capped_ref(10), Some("tr([11111111])"), " ");
+    assert_eq!(store.import_jsonl(&clear), Ok(1));
+    assert_eq!(store.len(), MAX_BIP329_RECORDS - 1);
+    assert_eq!(store.total_bytes, exported_bytes(&store));
+}
+
+#[test]
+fn an_import_whose_result_passes_the_record_cap_changes_nothing() {
+    let mut store = fill_to_record_cap();
+    let before = (store.clone(), store.total_bytes);
+    let lines = [
+        tx_line(&capped_ref(0), None, " "),
+        tx_line(&fresh_ref(1), None, "new"),
+        tx_line(&fresh_ref(2), None, "new"),
+    ];
+    let import = store.import_jsonl(&lines.join("\n"));
+    assert_eq!(import, Err(WalletError::InvalidLabelRecord));
+    assert_eq!((store.clone(), store.total_bytes), before);
+}
+
+#[test]
+fn a_full_store_reimports_its_export_with_a_repeated_line() {
+    let mut store = fill_to_record_cap();
+    let export = store.export_jsonl();
+    let first = export.lines().next().unwrap().to_owned();
+    assert_eq!(
+        store.import_jsonl(&format!("{export}\n{first}")),
+        Ok(MAX_BIP329_RECORDS + 1)
+    );
+    assert_eq!(store.len(), MAX_BIP329_RECORDS);
+}

@@ -113,9 +113,12 @@ so results stay byte-for-byte deterministic.
     again. An `addr` reference over 90 bytes fails before address decoding, and a `pubkey` reference
     must have 64, 66, or 130 hex digits. An `xpub` reference at depth zero must have the master
     fields of BIP-32, as in a descriptor. The store counts each record as its exact compact JSON
-    line, escapes and synced `spendable` flags included. An edit that would pass the cap fails and
-    changes nothing, so every export re-imports. The label write order holds about two copies of
-    each labeled record key, so the store caps also bound the order.
+    line, escapes and synced `spendable` flags included. The record and byte caps apply to the store
+    after the merge of an import or a card, and never to its line count. An import that clears
+    records therefore fits a full store when the result fits. The document cap bounds the records of
+    one import. An edit or an import that would pass a cap fails and changes nothing, so every
+    export re-imports. The label write order holds about two copies of each labeled record key, so
+    the store caps also bound the order.
 - **`card/`.** `WalletCard` parses, validates, and encodes version-1 public wallet cards. A card
   holds the name, network, descriptor, optional threshold, birthday height, signers, and optional
   labels. Each signer holds a slot, a name, a kind, a manufacturer, a stable id, and an optional

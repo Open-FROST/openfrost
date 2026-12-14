@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use ofw_codec::hex;
 use ofw_json::{Limits, Value};
 
-use crate::bip329::{parse_record_value, MAX_BIP329_RECORDS};
+use crate::bip329::parse_record_value;
 use crate::card::{
     validate_name, CardSigner, WalletCard, MAX_CARD_BYTES, MAX_CARD_SIGNERS, WALLET_CARD_VERSION,
 };
@@ -128,7 +128,7 @@ fn parse_card_labels(
 ) -> Result<Option<LabelStore>, WalletError> {
     let items = match value.get("labels") {
         None | Some(Value::Null) => return Ok(None),
-        Some(Value::Array(items)) if items.len() <= MAX_BIP329_RECORDS => items,
+        Some(Value::Array(items)) => items,
         Some(_) => return Err(WalletError::InvalidWalletCard),
     };
     let mut records = Vec::with_capacity(items.len());

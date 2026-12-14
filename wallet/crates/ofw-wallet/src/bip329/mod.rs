@@ -8,7 +8,7 @@ mod store;
 use std::collections::BTreeMap;
 use std::fmt;
 
-use caps::{edit_records_checked, record_bytes, stage_jsonl_records};
+use caps::{edit_records_checked, record_bytes};
 
 #[cfg(test)]
 pub(crate) use caps::serializations_during;
