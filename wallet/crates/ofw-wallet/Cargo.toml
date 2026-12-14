@@ -12,6 +12,7 @@ repository.workspace = true
 bitcoin = { version = "0.32.8", default-features = false, features = ["std"] }
 ofw-codec = { path = "../ofw-codec" }
 ofw-core-rpc = { path = "../ofw-core-rpc" }
+ofw-electrum = { path = "../ofw-electrum" }
 ofw-secret = { path = "../ofw-secret" }
 # SHA-256d checks the Base58Check payloads of secret-key candidates without building key objects.
 sha2 = { version = "0.10.9", default-features = false }

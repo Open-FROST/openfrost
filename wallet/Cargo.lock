@@ -529,6 +529,7 @@ dependencies = [
  "bitcoin",
  "ofw-codec",
  "ofw-core-rpc",
+ "ofw-electrum",
  "ofw-secret",
  "sha2",
 ]
