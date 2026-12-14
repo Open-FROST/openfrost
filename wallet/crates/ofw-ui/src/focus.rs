@@ -102,7 +102,7 @@ pub(crate) fn collect_focus_order(
 }
 
 /// `collect_stops_within` lists the stops `collect_focus_order` would list if `scope` held the
-/// open modal's ids. With no scope it lists the stops behind a modal too.
+/// open modal's ids. With no scope it limits no stop to a modal's ids.
 pub(crate) fn collect_stops_within(
     records: &Records,
     reach: &Reach,

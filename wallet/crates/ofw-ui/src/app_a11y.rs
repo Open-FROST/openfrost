@@ -52,8 +52,8 @@ impl BuildRecord {
         collect_focus_order(&self.records, &self.reach, snapshot)
     }
 
-    /// `all_stops` lists the stops of `snapshot` as `focus_order` does, but also those behind an
-    /// open modal.
+    /// `all_stops` lists the stops of `snapshot` as `focus_order` does, without the open modal's
+    /// scope. Modal isolation still leaves out the stops of widgets that modal covers.
     pub(crate) fn all_stops(&self, snapshot: &A11ySnapshot) -> Vec<NodeId> {
         collect_stops_within(&self.records, &self.reach, snapshot, &None)
     }
