@@ -325,9 +325,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - `a11y/custom_action.rs` registers `OFWCustomAction` to dispatch custom actions by stable token
   and `item.id` instead of localized name, and adds a toggle-selection action on press-and-toggle
   rows. `a11y/action_tokens.rs` keys tokens by node and action kind, so a widget action id never
-  collides with the toggle item. A token ends when its node stops offering the action or no longer
-  passes the check that gates `accessibilityCustomActions` (effective tree, enabled, modal scope),
-  so an old `OFWCustomAction` stays inert even after the action or its hidden container comes back.
+  collides with the toggle item. A bridge sync ends a token when its node stops offering the action
+  or no longer passes the check that gates `accessibilityCustomActions` (effective tree, enabled,
+  modal scope), so an old `OFWCustomAction` stays inert after the action or its hidden container
+  comes back, once a sync saw it gone. A token survives a hide and a return between two syncs, and
+  every perform checks the live node, its eligibility and its current actions again.
 - `a11y/element.rs`, `a11y/element_set.rs`, `a11y/element_state.rs` and `a11y/value.rs` expose
   plain `TextInfo` values, bounded `setAccessibilityValue:`, normalized radio selection and
   `accessibilitySelectedChildren`. A radio's explicit Boolean value decides its selection, as it
