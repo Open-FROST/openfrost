@@ -145,6 +145,7 @@ pub(crate) fn create_file_0600_new(path: &Path) -> io::Result<File> {
 }
 
 pub(crate) fn lock_dir_exclusive(dir: &File) -> Result<(), StorageError> {
+    crate::fault::point("flock").map_err(|e| StorageError::Io("lock", e.kind()))?;
     match dir.try_lock() {
         Ok(()) => Ok(()),
         Err(TryLockError::WouldBlock) => Err(StorageError::InUse),
@@ -215,8 +216,8 @@ pub(crate) fn tighten_dir_mode(dir: &File) -> Result<(), StorageError> {
         .map_err(|e| StorageError::Io("chmod_dir", e.kind()))?;
     if (meta.mode() & 0o077) != 0 {
         fchmod_mode(dir, 0o700).map_err(|e| StorageError::Io("chmod_dir", e.kind()))?;
-        let recheck = dir
-            .metadata()
+        let recheck = (crate::fault::point("fstat"))
+            .and_then(|()| dir.metadata())
             .map_err(|e| StorageError::Io("chmod_dir", e.kind()))?;
         if (recheck.mode() & 0o077) != 0 {
             return Err(StorageError::Io("chmod_dir", ErrorKind::PermissionDenied));

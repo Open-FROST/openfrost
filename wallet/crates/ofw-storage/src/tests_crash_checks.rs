@@ -97,9 +97,20 @@ pub(crate) fn assert_undone(case: &Case, fault: Fault, trace: &str) {
         return assert!(private, "{trace}: leftovers lost their private mode");
     }
     if !case.existed {
-        let kept = faulted == "rmdir";
-        return assert!(kept || !case.exists(), "{trace}: create left its directory");
+        // A failed lock leaves the empty directory to the session that may hold the lock.
+        let kept = case.exists();
+        assert!(
+            kept || faulted != "flock",
+            "{trace}: removed an unlocked directory"
+        );
+        let removable = matches!(faulted, "rmdir" | "flock");
+        return assert!(removable || !kept, "{trace}: create left its directory");
     }
+    assert_restored(case, faulted, trace);
+}
+
+/// Checks that a found directory got back its prior mode and lost create's backup exclusion.
+fn assert_restored(case: &Case, faulted: &str, trace: &str) {
     let mode_kept = faulted == "fchmod" || case.mode() == PRIOR_MODE;
     assert!(
         mode_kept,

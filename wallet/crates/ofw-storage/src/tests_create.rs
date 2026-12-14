@@ -161,11 +161,23 @@ fn a_failed_create_gives_an_existing_directory_back_its_mode_and_backups() {
 fn create_removes_the_directory_it_made_when_a_later_step_fails() {
     let dir = TestDir::new("create-made-dir");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
-    plan::arm(Some((1, Mode::FailOnce)));
+    plan::arm(Some((2, Mode::FailOnce)));
     let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
-    assert_eq!(plan::disarm()[..2], ["mkdir", "sync"]);
+    assert_eq!(plan::disarm()[..3], ["mkdir", "flock", "sync"]);
     assert!(matches!(err, StorageError::Io("sync_parent", _)));
     assert!(!wdir.exists());
+}
+
+#[test]
+fn create_leaves_a_new_directory_that_it_could_not_lock() {
+    let dir = TestDir::new("create-unlocked-dir");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    plan::arm(Some((1, Mode::FailOnce)));
+    let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
+    assert_eq!(plan::disarm()[..2], ["mkdir", "flock"]);
+    assert!(matches!(err, StorageError::Io("lock", _)));
+    assert!(fs::read_dir(&wdir).unwrap().next().is_none());
+    create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
 }
 
 /// Runs a password create with mismatched entries in a new `0755` directory under one fault plan.
