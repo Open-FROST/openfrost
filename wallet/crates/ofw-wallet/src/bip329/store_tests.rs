@@ -166,3 +166,19 @@ fn a_label_edit_in_a_populated_store_costs_only_its_own_record() {
     );
     assert_eq!(store.total_bytes, exported_bytes(&store));
 }
+
+#[test]
+fn an_imported_blank_label_keeps_the_byte_count_exact() {
+    let origin = "wpkh([11111111/84'/0'/0'])";
+    let line = |origin: &str, label: &str| {
+        format!(
+            r#"{{"type":"output","ref":"{}","origin":"{origin}","label":"{label}","spendable":false}}"#,
+            outpoint()
+        )
+    };
+    let mut store = LabelStore::new(NET);
+    store.import_jsonl(&line(origin, "Cold")).unwrap();
+    store.import_jsonl(&line(origin, " ")).unwrap();
+    assert_eq!(store.total_bytes, exported_bytes(&store));
+    assert!(store.records().all(|rec| rec.label.is_none()));
+}

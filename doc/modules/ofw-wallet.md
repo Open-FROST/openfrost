@@ -75,7 +75,9 @@ so results stay byte-for-byte deterministic.
     The fold applies when a label is set, imported, or read from a card. A multi-line label from
     another wallet therefore doesn't fail a whole import. Every other hidden control still fails the
     label. An export holds the folded label, so each later export of the store re-imports to the
-    same bytes.
+    same bytes. A label that is blank after the fold clears the record as `set_label` does, also in
+    an import or a card. The clear also clears the origin-free label, so the fallback of `label_for`
+    stays empty. A record without a label field keeps its stored label.
   - **Origins.** An origin must be an abbreviated descriptor with only key origins, such as
     `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
     `sortedmulti`, inside `sh` and `wsh` where descriptors allow such nesting. A multisig holds at

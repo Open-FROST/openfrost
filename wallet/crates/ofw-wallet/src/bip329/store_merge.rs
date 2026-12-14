@@ -8,8 +8,8 @@ use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
 
 use crate::bip329::{
-    record_bytes, record_key, stage_jsonl_records, Bip329Record, Bip329Type, RecordKey,
-    MAX_BIP329_BYTES, MAX_BIP329_RECORDS, MAX_STORE_BYTES,
+    is_empty_record, record_bytes, record_key, stage_jsonl_records, Bip329Record, Bip329Type,
+    RecordKey, MAX_BIP329_BYTES, MAX_BIP329_RECORDS, MAX_STORE_BYTES,
 };
 use crate::WalletError;
 
@@ -21,7 +21,9 @@ type BytesBefore = BTreeMap<RecordKey, usize>;
 impl LabelStore {
     /// `import_jsonl` atomically validates and merges BIP-329 JSON Lines for the store's network.
     ///
-    /// Lines with unknown BIP-329 string `"type"` values are skipped for forward compatibility.
+    /// Lines with unknown BIP-329 string `"type"` values are skipped for forward compatibility. A
+    /// label that is blank after the fold clears the stored labels in the same way as
+    /// [`Self::set_label`]. A line without a label keeps the stored label.
     pub fn import_jsonl(&mut self, jsonl: &str) -> Result<usize, WalletError> {
         if jsonl.len() > MAX_BIP329_BYTES {
             return Err(WalletError::InvalidLabelRecord);
@@ -55,12 +57,22 @@ impl LabelStore {
         self.recount(before)
     }
 
-    fn merge_unchecked(&mut self, key: RecordKey, rec: Bip329Record, before: &mut BytesBefore) {
+    /// Merges one record. A blank label clears the stored labels like [`LabelStore::set_label`].
+    fn merge_unchecked(&mut self, key: RecordKey, mut rec: Bip329Record, before: &mut BytesBefore) {
+        if rec
+            .label
+            .as_deref()
+            .is_some_and(|text| text.trim().is_empty())
+        {
+            rec.label = None;
+            self.clear_in_batch(&key, before);
+            if rec.spendable.is_none() && !self.records.contains_key(&key) {
+                return;
+            }
+        }
         note_bytes_before(&self.records, &key, before);
-        match rec.label.as_deref() {
-            Some(text) if !text.trim().is_empty() => self.recency.touch(&key),
-            Some(_) => self.recency.forget(&key),
-            None => {}
+        if rec.label.is_some() {
+            self.recency.touch(&key);
         }
         match self.records.entry(key) {
             Entry::Vacant(slot) => {
@@ -70,6 +82,35 @@ impl LabelStore {
                 let merged = slot.get_mut();
                 merged.label = rec.label.or(merged.label.take());
                 merged.spendable = rec.spendable.or(merged.spendable);
+            }
+        }
+    }
+
+    /// Clears the label of the record at `key` and of its origin-free record inside a batch.
+    ///
+    /// A record that the clear leaves empty goes away, as in [`LabelStore::set_label`].
+    fn clear_in_batch(&mut self, key: &RecordKey, before: &mut BytesBefore) {
+        let shared = (key.0, key.1.clone(), None);
+        let targets = if key.2.is_some() {
+            vec![shared, key.clone()]
+        } else {
+            vec![shared]
+        };
+        for target in targets {
+            if self
+                .records
+                .get(&target)
+                .is_none_or(|rec| rec.label.is_none())
+            {
+                continue;
+            }
+            note_bytes_before(&self.records, &target, before);
+            self.recency.forget(&target);
+            if let Some(rec) = self.records.get_mut(&target) {
+                rec.label = None;
+                if is_empty_record(rec) {
+                    self.records.remove(&target);
+                }
             }
         }
     }
