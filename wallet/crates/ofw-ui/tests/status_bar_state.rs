@@ -1,13 +1,14 @@
 #![forbid(unsafe_code)]
 
 //! The status bar keeps the backend state in view and gives each signer slot one identity. The
-//! state's first word shares the first line with the backend name however long the name is, the
-//! painted text is the measured text, and a slot keeps its node across removal and reorder.
+//! whole state shares the first line with the backend name when it fits there, and its first word
+//! does however long the name is. The painted text is the measured text, and a slot keeps its node
+//! across removal and reorder.
 
 use std::any::Any;
 
 use ofw_ui::{
-    A11yKey, App, BackendStatus, NodeId, NodeIdMap, SignerPresence, SignerStatusDot, Size,
+    A11yKey, App, BackendStatus, NodeId, NodeIdMap, Role, SignerPresence, SignerStatusDot, Size,
     StatusBar, Theme,
 };
 
@@ -33,30 +34,51 @@ fn status_bar_paints_the_measured_text_of_a_name_with_runs_of_spaces() {
     assert!(same, "a run of spaces hid the backend state");
 }
 
-/// `one_row_height` is the height of a status bar whose summary fits one line.
-fn one_row_height() -> f32 {
+/// `one_row_height` is the height of the status bar's row, by its role, when its summary fits one
+/// line at `width`.
+fn one_row_height(width: f32) -> f32 {
     let bar = StatusBar::new(offline("Core"));
     let mut app = App::new(Box::new(bar), Theme::light().with_text_scale(2.0));
-    app.resize(Size::new(WIDTH, TALL), 1.0);
+    app.resize(Size::new(width, TALL), 1.0);
     let snap = app.a11y_snapshot();
-    snap.nodes[0].bounds.h
+    let row = snap.nodes.iter().find(|n| n.role == Role::StatusBar);
+    let h = row.expect("status bar node").bounds.h;
+    assert!(h < TALL * 0.5, "the status row filled the window");
+    h
 }
 
 /// `TEXT_X` lies right of the backend icon, whose shape differs by state, so text pixels alone
 /// are compared from there.
 const TEXT_X: usize = 32;
 
-fn text_pixels(px: &[u32]) -> Vec<u32> {
-    let w = WIDTH as usize;
-    px.chunks(w)
+fn text_pixels(px: &[u32], width: f32) -> Vec<u32> {
+    px.chunks(width as usize)
         .flat_map(|row| row[TEXT_X..].to_vec())
         .collect()
+}
+
+/// `first_line_rows` counts the pixel rows down to the last ink of a summary that fits one line,
+/// with descenders, so a comparison over them sees the first line alone.
+fn first_line_rows(width: f32) -> usize {
+    let size = Size::new(width, one_row_height(width));
+    let px = frame(offline("Typography"), size);
+    let ink = |row: &[u32]| row[TEXT_X..].iter().any(|&p| p != row[TEXT_X]);
+    let last = px.chunks(width as usize).rposition(ink);
+    last.expect("the summary painted no ink") + 1
+}
+
+/// `first_line_differs` reports whether two backend states paint differently on the status bar's
+/// first line at `width`.
+fn first_line_differs(a: BackendStatus, b: BackendStatus, width: f32) -> bool {
+    let size = Size::new(width, one_row_height(width));
+    let end = first_line_rows(width) * width as usize;
+    let (a, b) = (frame(a, size), frame(b, size));
+    text_pixels(&a[..end], width) != text_pixels(&b[..end], width)
 }
 
 #[test]
 fn status_bar_keeps_the_state_on_the_first_line_beside_a_long_name() {
     let name = "Long backend ".repeat(12);
-    let size = Size::new(WIDTH, one_row_height());
     let connected = BackendStatus::Connected {
         name: name.clone(),
         block_height: 890_000,
@@ -66,11 +88,20 @@ fn status_bar_keeps_the_state_on_the_first_line_beside_a_long_name() {
         current_height: 890_000,
         target_height: 890_123,
     };
-    let (a, b) = (frame(connected, size), frame(syncing, size));
-    assert!(
-        text_pixels(&a) != text_pixels(&b),
-        "a long name pushed the state below the bar"
-    );
+    let differs = first_line_differs(connected, syncing, WIDTH);
+    assert!(differs, "a long name pushed the state below the bar");
+}
+
+#[test]
+fn status_bar_shows_a_block_height_change_beside_a_long_name() {
+    // Only the height differs, so the name takes the same room in both and only a visible height
+    // changes the line.
+    let at = |block_height| BackendStatus::Connected {
+        name: "W".repeat(160),
+        block_height,
+    };
+    let differs = first_line_differs(at(890_000), at(890_001), 600.0);
+    assert!(differs, "a long name pushed the block height below the bar");
 }
 
 fn id(ids: &mut NodeIdMap, k: &str) -> NodeId {
