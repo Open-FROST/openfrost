@@ -252,7 +252,8 @@ pub fn filter_direct_batch(secure: &SecureInputState, batch: EventBatch) -> Opti
 
 /// `allows_direct_event` reports whether `ev` may reach the focused field. While a secure field
 /// has focus and Carbon secure input is unconfirmed, text and a character or space key without
-/// Command or Control stop, on press, repeat and release alike.
+/// Command or Control stop. Key admission asks it about a fresh press only; the press's repeats
+/// and release follow the recorded verdict.
 pub fn allows_direct_event(secure: &SecureInputState, ev: &Event) -> bool {
     let typing = match ev {
         Event::Text(_) | Event::Paste(_) => true,
