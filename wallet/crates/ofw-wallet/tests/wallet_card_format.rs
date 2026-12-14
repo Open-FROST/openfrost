@@ -3,7 +3,9 @@
 #![forbid(unsafe_code)]
 
 use ofw_json::{Limits, Value};
-use ofw_wallet::{Bip329Type, WalletCard, WalletDescriptor, WalletError, WalletNetwork};
+use ofw_wallet::{
+    Bip329Type, LabelStore, WalletCard, WalletDescriptor, WalletError, WalletNetwork,
+};
 
 const DOC: &str = include_str!("../../../../doc/modules/ofw-wallet.md");
 const SECTION: &str = "## Wallet card format, version 1";
@@ -129,4 +131,26 @@ fn the_card_limits_bound_the_label_array() {
     let skipped = vec![r#"{"type":"spscan"}"#; 100_001].join(",");
     let card = WalletCard::parse_json(&card_with_labels(&skipped), WalletNetwork::Main).unwrap();
     assert!(card.labels.unwrap().is_empty());
+}
+
+/// Returns the address record of the example card with `members` added.
+fn addr_record(members: &str) -> String {
+    let addr = "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr";
+    format!(r#"{{"type":"addr","ref":"{addr}","label":"Savings"{members}}}"#)
+}
+
+#[test]
+fn embedded_records_take_the_card_decoding_limits() {
+    let heights: Vec<String> = (700_000..775_000).map(|h| h.to_string()).collect();
+    let long = addr_record(&format!(r#","heights":[{}]"#, heights.join(",")));
+    assert!(long.len() > 512 * 1024);
+    for record in [long, addr_record(r#","x":[[[[1]]]]"#)] {
+        let mut store = LabelStore::new(WalletNetwork::Main);
+        assert_eq!(
+            store.import_jsonl(&record),
+            Err(WalletError::InvalidLabelRecord)
+        );
+        let card = WalletCard::parse_json(&card_with_labels(&record), WalletNetwork::Main);
+        assert_eq!(card.unwrap().labels.unwrap().len(), 1);
+    }
 }
