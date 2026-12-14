@@ -268,8 +268,8 @@ fn run_stalled_peer_case(bytes: &[u8], delay_ms: u64) -> common::pin_store::Stal
     if !bytes.is_empty() {
         tcp.write_all(bytes).unwrap();
     }
+    let _ = done_tx.send(());
     drop(tcp);
-    done_tx.send(()).unwrap();
     let outcome = handle.join().unwrap();
     drop(done_tx);
     outcome
@@ -288,7 +288,7 @@ fn stalled_tls_peer_distinguishes_hello_empty_and_unexpected_byte() {
     assert_eq!(wrong, StalledPeerOutcome::UnexpectedByte(0x7b));
     assert!(std::panic::catch_unwind(|| wrong.is_client_hello()).is_err());
     assert_eq!(
-        run_stalled_peer_case(&[0x7b], 30),
+        run_stalled_peer_case(&[0x7b], 5_500),
         StalledPeerOutcome::UnexpectedByte(0x7b)
     );
 }

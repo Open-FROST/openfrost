@@ -121,7 +121,9 @@ fn accept_until_done(
     listener: &TcpListener,
     done_rx: &mpsc::Receiver<()>,
 ) -> Option<(TcpStream, bool, bool)> {
-    listener.set_nonblocking(true).ok()?;
+    listener
+        .set_nonblocking(true)
+        .expect("set listener nonblocking");
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut finish_after_read = false;
     loop {
@@ -129,7 +131,8 @@ fn accept_until_done(
         let expired = Instant::now() >= deadline;
         match listener.accept() {
             Ok((tcp, _)) => {
-                tcp.set_nonblocking(false).ok()?;
+                tcp.set_nonblocking(true)
+                    .expect("set peer socket nonblocking");
                 return Some((tcp, aborted, finish_after_read));
             }
             Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
@@ -157,7 +160,6 @@ fn read_stalled_peer(
     mut aborted: bool,
     mut finish_after_read: bool,
 ) -> StalledPeerOutcome {
-    let _ = tcp.set_nonblocking(true);
     let deadline = Instant::now() + Duration::from_secs(15);
     let mut first = [0u8; 1];
     loop {
@@ -170,7 +172,7 @@ fn read_stalled_peer(
             }
             Ok(_) => return StalledPeerOutcome::NoBytes,
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-            Err(err) if err.kind() == io::ErrorKind::WouldBlock && !aborted && !expired => {
+            Err(err) if err.kind() == io::ErrorKind::WouldBlock && !expired => {
                 thread::sleep(Duration::from_millis(5));
             }
             Err(_) => return StalledPeerOutcome::NoBytes,
