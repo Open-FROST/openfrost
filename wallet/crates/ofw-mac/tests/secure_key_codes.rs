@@ -1,8 +1,9 @@
 //! Regression tests proving that secure key admission reads the event's own key code and modifier
 //! flags, not its translated character: a dead key or a key with no ANSI character is judged as
-//! typing, a Command press keeps Command on its record when the key does not translate, a release
-//! that no longer translates still ends its press, and a menu key equivalent that does not
-//! translate fails closed.
+//! typing, a Command press keeps Command on its record when the key does not translate, a press
+//! that types no text never carries its characters into a secure field, a release that no longer
+//! translates still ends its press, and a menu key equivalent that does not translate fails
+//! closed.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -14,8 +15,8 @@ mod common;
 mod mac {
     use super::common::a11y_main::run_main_thread_tests;
     use super::common::ns_keys::{
-        assert_typed, key_down_event, press, presses_of, release, secure_and_plain, KeyCap,
-        NS_EVENT_MODIFIER_FLAG_COMMAND,
+        assert_typed, key_down_event, press, press_typing, presses_of, release, secure_and_plain,
+        KeyCap, NS_EVENT_MODIFIER_FLAG_COMMAND,
     };
     use ofw_mac::events::press_types_text;
     use ofw_mac::menu::MenuAction::MenuBar;
@@ -24,6 +25,8 @@ mod mac {
 
     /// `NS_EVENT_MODIFIER_FLAG_SHIFT` is `NSEventModifierFlagShift`.
     const NS_EVENT_MODIFIER_FLAG_SHIFT: u64 = 1 << 17;
+    /// `NS_EVENT_MODIFIER_FLAG_OPTION` is `NSEventModifierFlagOption`.
+    const NS_EVENT_MODIFIER_FLAG_OPTION: u64 = 1 << 19;
 
     /// `ISO_DEAD` is `kVK_ISO_Section`, a key outside the ANSI table, pressed as a dead key:
     /// AppKit reports no characters, so the press does not translate.
@@ -47,6 +50,24 @@ mod mac {
         chars: "°",
         flags: NS_EVENT_MODIFIER_FLAG_SHIFT,
         ..ISO_DEAD
+    };
+
+    /// `COMMAND_K` is `kVK_ANSI_K` held with Command, a shortcut that runs no edit command.
+    const COMMAND_K: KeyCap = KeyCap {
+        code: 40,
+        chars: "k",
+        flags: NS_EVENT_MODIFIER_FLAG_COMMAND,
+    };
+    /// `F1` is `kVK_F1`, a named key that types nothing.
+    const F1: KeyCap = KeyCap {
+        code: 0x7A,
+        chars: "\u{F704}",
+        flags: 0,
+    };
+    /// `OPTION_F1` is the same key held with Option, which a custom layout can map to text.
+    const OPTION_F1: KeyCap = KeyCap {
+        flags: NS_EVENT_MODIFIER_FLAG_OPTION,
+        ..F1
     };
 
     fn press_types_text_reads_the_key_code_and_modifiers() {
@@ -90,6 +111,35 @@ mod mac {
         }
     }
 
+    fn command_dead_key_repeat_never_types_while_command_is_held() {
+        let (host, secure, _plain) = secure_and_plain();
+        press(&host, COMMAND_ISO_DEAD, false);
+        press_typing(&host, COMMAND_ISO_DEAD, "§", true);
+        assert_typed(&secure, '§', 0, "");
+    }
+
+    fn command_press_never_types_under_confirmed_carbon() {
+        let (mut host, secure, _plain) = secure_and_plain();
+        host.set_active(true);
+        press_typing(&host, COMMAND_ISO_DEAD, "§", false);
+        press_typing(&host, COMMAND_ISO_DEAD, "§", true);
+        press(&host, COMMAND_K, false);
+        assert_eq!(presses_of(&secure, Key::Char('k')), 1, "the shortcut lands");
+        assert_typed(&secure, '§', 0, "");
+    }
+
+    fn named_key_repeat_never_types_under_unconfirmed_carbon() {
+        let (host, secure, _plain) = secure_and_plain();
+        press(&host, F1, false);
+        press_typing(&host, OPTION_F1, "a", true);
+        assert_eq!(
+            presses_of(&secure, Key::F1),
+            2,
+            "the repeat follows its press"
+        );
+        assert_typed(&secure, 'a', 0, "");
+    }
+
     fn untranslated_release_ends_its_press() {
         let (mut host, secure, _plain) = secure_and_plain();
         host.set_active(true);
@@ -127,6 +177,18 @@ mod mac {
         (
             "command_dead_key_repeat_never_types_after_command_lifts",
             command_dead_key_repeat_never_types_after_command_lifts,
+        ),
+        (
+            "command_dead_key_repeat_never_types_while_command_is_held",
+            command_dead_key_repeat_never_types_while_command_is_held,
+        ),
+        (
+            "command_press_never_types_under_confirmed_carbon",
+            command_press_never_types_under_confirmed_carbon,
+        ),
+        (
+            "named_key_repeat_never_types_under_unconfirmed_carbon",
+            named_key_repeat_never_types_under_unconfirmed_carbon,
         ),
         (
             "untranslated_release_ends_its_press",

@@ -6,6 +6,7 @@ use std::ffi::{c_void, CStr};
 use crate::app::{self, catch_app_panic};
 use crate::app_ime;
 use crate::app_keys;
+use crate::events::press_types_text;
 use crate::menu::edit_shortcut_command;
 use crate::objc::{add_method, class, class_addProtocol, protocol, sel, Class, Id, NSRange, Sel};
 use crate::objc_msg::{send_id_1_id, send_void_1_id};
@@ -91,7 +92,9 @@ fn run_key_down(this: Id, event: Id) {
     };
     // The translated key is a keystroke, so it is wiped on every path, unwinding included.
     let key_ev = WipeOptEvent(key_ev);
-    let plan = app_ime::key_down_plan(key_ev.0.clone(), chars.as_deref());
+    // Only a press whose key code and modifiers type text hands its characters to a secure field.
+    let typing = press.filter(|p| press_types_text(p.code, p.mods));
+    let plan = app_ime::key_down_plan(key_ev.0.clone(), typing.and(chars.as_deref()));
     drop(chars);
     // The one tracker call: a refused press or repeat returns here, and its batch drops wiped.
     let admitted = press.and_then(|press| app_keys::admit_key_down(press, plan));

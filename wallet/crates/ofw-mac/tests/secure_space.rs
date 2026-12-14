@@ -175,7 +175,8 @@ fn space_bar_types_into_secure_field_under_space_handling_parent() {
     assert_eq!(*typed.borrow(), want);
     assert!(seen.borrow().is_empty());
 
-    let cmd_space = direct_batch(&app, VK_SPACE, MOD_CMD, " ");
+    // `run_key_down` hands a Command press no characters, so its batch carries the key alone.
+    let cmd_space = direct_batch(&app, VK_SPACE, MOD_CMD, "");
     drive_batch(&mut app, cmd_space);
     assert_eq!(seen.borrow().len(), 1);
     assert_eq!(*typed.borrow(), want);

@@ -168,23 +168,6 @@ fn secure_focus_makes_key_path_skip_ime() {
 }
 
 #[test]
-fn secure_focus_suppresses_text_on_command_shortcuts() {
-    let sec = focused_snapshot(Role::SecureTextField);
-    let cmd_c = Event::Key {
-        key: Key::Char('c'),
-        mods: Mods {
-            cmd: true,
-            ..Mods::NONE
-        },
-        down: true,
-    };
-    assert_eq!(
-        plan_key_down(&sec, Some(cmd_c.clone()), Some("c")),
-        KeyDownPlan::Direct(EventBatch::secure(sec.focus, vec![cmd_c]))
-    );
-}
-
-#[test]
 fn ime_state_debug_redacts_marked_and_pending_text() {
     let snap = focused_snapshot(Role::TextField);
     let mut marked_ime = ImeState::new();

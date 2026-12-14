@@ -109,11 +109,11 @@ pub fn deliver_direct_secure(batch: EventBatch) {
     drive_ime_batch(&mut MacTextInputHost, batch);
 }
 
-pub fn key_down_plan(key_event: Option<Event>, characters: Option<&str>) -> KeyDownPlan {
+pub fn key_down_plan(key_event: Option<Event>, typed: Option<&str>) -> KeyDownPlan {
     let mut key_event = WipeOptEvent(key_event);
     with_state(|s| {
         s.window_open
-            .then(|| plan_key_down(&s.app.a11y_snapshot(), key_event.0.take(), characters))
+            .then(|| plan_key_down(&s.app.a11y_snapshot(), key_event.0.take(), typed))
     })
     .flatten()
     .unwrap_or(KeyDownPlan::Ime)

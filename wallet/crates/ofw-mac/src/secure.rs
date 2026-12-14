@@ -269,25 +269,22 @@ pub fn allows_direct_event(secure: &SecureInputState, ev: &Event) -> bool {
 }
 
 /// `plan_key_down` decides whether `keyDown:` uses IME or sends direct events for a secure field.
+/// `typed` is the text the press types: the caller passes the event's characters only when
+/// `press_types_text` judges its key code and modifier flags as typing, so a shortcut or a named
+/// key adds no text whether or not it translates.
 pub fn plan_key_down(
     snapshot: &A11ySnapshot,
     key_event: Option<Event>,
-    characters: Option<&str>,
+    typed: Option<&str>,
 ) -> KeyDownPlan {
     let mut key_event = WipeOptEvent(key_event);
     if !is_secure_focus(snapshot) {
         return KeyDownPlan::Ime;
     }
-    let shortcut = matches!(
-        key_event.0,
-        Some(Event::Key { mods, .. }) if mods.cmd || mods.ctrl
-    );
     let mut events = Vec::new();
     events.extend(key_event.0.take());
-    if !shortcut {
-        if let Some(text) = characters.and_then(clean_typed_text) {
-            events.push(Event::Text(text));
-        }
+    if let Some(text) = typed.and_then(clean_typed_text) {
+        events.push(Event::Text(text));
     }
     KeyDownPlan::Direct(EventBatch::secure(snapshot.focus, events))
 }

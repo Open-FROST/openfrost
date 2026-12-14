@@ -214,6 +214,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 
 - While the focused node is a `SecureTextField`, `keyDown:` skips `interpretKeyEvents:`, discards
   any active composition, and delivers an `EventBatch` of `Event::Key` and printable `Event::Text`.
+  `run_key_down` hands the event's characters to the plan only when `press_types_text` judges the
+  key code and modifier flags as typing, so a shortcut or a named key other than Space adds no
+  `Event::Text`, also when it does not translate or when its repeat reports a character.
 - `effects::is_secure_focus` calls `A11ySnapshot::is_secure_focus`, so the host and `ofw-ui` agree.
   It also holds while the snapshot is locked. `ofw-ui` locks the window after an ambiguous build:
   one that gives one id to two nodes, one whose seal would remove the root or a modal node, or one
@@ -225,7 +228,7 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `Event::Text` never reaches a widget on the other side.
 - The space bar sends `Key::Space` and `Event::Text`. `ofw-ui` stops `Key::Space` at the secure
   field like a character key, so no ancestor sees the press or drops the typed space. Every other
-  named key reports a control or function-key character and sends no `Event::Text`.
+  named key sends no `Event::Text`.
 - Secure key admission is decided once, at the press, and recorded on the press. `app_keys.rs` makes
   the one tracker call for every keyboard entry point. Admission reads a `KeyPress` from the event
   itself: the key code, the modifiers from `modifierFlags` and `isARepeat`, never the translated
@@ -521,9 +524,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   from an active host and assert both activation flags, so each blur is a real change.
   `tests/secure_key_codes.rs` runs the same way with `kVK_ISO_Section`, a key outside the ANSI
   table. It checks that a dead press under unconfirmed Carbon never types on its repeat, that a
-  Command dead press never types on a repeat after Command lifts, with Carbon off or on, that a
-  release that no longer translates still ends its press, and that a menu key equivalent that
-  does not translate runs nothing.
+  Command dead press never types on a repeat after Command lifts, with Carbon off or on, nor on
+  a repeat that still holds Command and reports `§`. With Carbon confirmed, a Command press of the
+  key that reports `§` types nothing. An F1 repeat that reports `a` with Option types nothing
+  either. It also checks that a release that no longer translates still ends its press, and that
+  a menu key equivalent that does not translate runs nothing.
   `tests/secure_key_admission.rs` runs the same way. It checks that a press refused while Carbon
   was off stays refused, in repeat and release, after `set_active(true)` confirms Carbon; that an
   admitted press ends at a blur of the app and window, of the app alone and of the window alone,

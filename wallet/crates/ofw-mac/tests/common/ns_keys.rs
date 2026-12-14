@@ -67,9 +67,10 @@ extern "C" {
 
 type KeyEventFn = extern "C" fn(Id, Sel, u64, Point2, u64, f64, isize, Id, Id, Id, Bool, u16) -> Id;
 
-/// `key_event` builds an autoreleased `NSEvent` for `cap` without a window.
-fn key_event(cap: KeyCap, event_type: u64, repeat: bool) -> Id {
-    let chars = ns_str(cap.chars);
+/// `key_event` builds an autoreleased `NSEvent` for `cap` without a window. It reports `typed` as
+/// its characters and `cap.chars` as its characters ignoring modifiers.
+fn key_event(cap: KeyCap, typed: &str, event_type: u64, repeat: bool) -> Id {
+    let (typed, unmodified) = (ns_str(typed), ns_str(cap.chars));
     // SAFETY: `NSEvent` answers this class method with an autoreleased key event, and the cast
     // matches its `NSEventType`, `NSPoint`, flags, time, window, context, two strings, `BOOL` and
     // `unsigned short` parameters.
@@ -84,8 +85,8 @@ fn key_event(cap: KeyCap, event_type: u64, repeat: bool) -> Id {
             0.0,
             0,
             NIL,
-            chars,
-            chars,
+            typed,
+            unmodified,
             if repeat { YES } else { NO },
             cap.code,
         )
@@ -95,7 +96,7 @@ fn key_event(cap: KeyCap, event_type: u64, repeat: bool) -> Id {
 /// `key_down_event` builds the autoreleased key-down `NSEvent` for `cap`, as an auto-repeat when
 /// `repeat` is set.
 pub fn key_down_event(cap: KeyCap, repeat: bool) -> Id {
-    key_event(cap, NS_EVENT_TYPE_KEY_DOWN, repeat)
+    key_event(cap, cap.chars, NS_EVENT_TYPE_KEY_DOWN, repeat)
 }
 
 type MouseEventFn =
@@ -126,13 +127,19 @@ pub fn mouse_event() -> Id {
 
 /// `press` sends `keyDown:` for `cap`, as an auto-repeat when `repeat` is set.
 pub fn press(host: &HeadlessA11y, cap: KeyCap, repeat: bool) {
-    let ev = key_event(cap, NS_EVENT_TYPE_KEY_DOWN, repeat);
+    press_typing(host, cap, cap.chars, repeat);
+}
+
+/// `press_typing` sends `keyDown:` for `cap` reporting `typed` as its characters while its
+/// characters ignoring modifiers stay `cap.chars`, as a dead key held with a modifier can report.
+pub fn press_typing(host: &HeadlessA11y, cap: KeyCap, typed: &str, repeat: bool) {
+    let ev = key_event(cap, typed, NS_EVENT_TYPE_KEY_DOWN, repeat);
     msg_set_id(host.view(), c"keyDown:", ev);
 }
 
 /// `release` sends `keyUp:` for `cap`.
 pub fn release(host: &HeadlessA11y, cap: KeyCap) {
-    let ev = key_event(cap, NS_EVENT_TYPE_KEY_UP, false);
+    let ev = key_event(cap, cap.chars, NS_EVENT_TYPE_KEY_UP, false);
     msg_set_id(host.view(), c"keyUp:", ev);
 }
 
