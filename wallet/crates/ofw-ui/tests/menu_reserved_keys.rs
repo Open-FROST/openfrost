@@ -1,28 +1,47 @@
 #![forbid(unsafe_code)]
 
-//! A menu keeps its unmodified navigation and activation keys. An entry bound to one of them as a
-//! shortcut neither runs on that key nor advertises it, so the highlighted entry stays reachable.
+//! A menu keeps its unmodified navigation and activation keys, and leaves `Tab` and `Shift+Tab` to
+//! focus traversal. An entry bound to one of them as a shortcut neither runs on that key nor
+//! advertises it, so the highlighted entry and the next control stay reachable.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ofw_ui::{A11yKey, App, Event, Key, Menu, MenuEntry, MenuSpec, Mods, NodeIdMap, Size, Theme};
+use ofw_ui::{
+    A11yKey, App, Button, Column, Event, Key, Menu, MenuEntry, MenuSpec, Mods, NodeIdMap, Size,
+    Theme,
+};
 
 fn item(id: u32, title: &str, key: Option<Key>) -> MenuEntry {
+    bound(id, title, key.map(|k| (k, Mods::NONE)))
+}
+
+fn bound(id: u32, title: &str, key: Option<(Key, Mods)>) -> MenuEntry {
     MenuEntry::Item {
         id,
         title: title.into(),
-        key: key.map(|k| (k, Mods::NONE)),
+        key,
         enabled: true,
     }
 }
 
 fn press(app: &mut App, key: Key) {
+    press_with(app, key, Mods::NONE);
+}
+
+fn press_with(app: &mut App, key: Key, mods: Mods) {
     let _ = app.handle(Event::Key {
         key,
-        mods: Mods::NONE,
+        mods,
         down: true,
     });
+}
+
+fn shortcut_hints(app: &App) -> Vec<String> {
+    let snap = app.a11y_snapshot();
+    let advertised = snap.nodes.iter().filter_map(|n| n.description.as_deref());
+    let hints = advertised.filter(|d| d.starts_with("Shortcut"));
+    hints.map(str::to_string).collect()
 }
 
 #[test]
@@ -48,8 +67,45 @@ fn menu_keys_bound_as_shortcuts_still_navigate_and_activate_the_highlighted_entr
     press(&mut app, Key::Down);
     press(&mut app, Key::Enter);
     assert_eq!(*ran.borrow(), [1, 1, 2]);
-    let snap = app.a11y_snapshot();
-    let advertised = snap.nodes.iter().filter_map(|n| n.description.as_deref());
-    let hints: Vec<&str> = advertised.filter(|d| d.starts_with("Shortcut")).collect();
+    let hints = shortcut_hints(&app);
     assert!(hints.is_empty(), "reserved keys advertised: {hints:?}");
+}
+
+#[test]
+fn a_standalone_menu_leaves_tab_and_shift_tab_to_focus_traversal() {
+    let shift = Mods {
+        shift: true,
+        ..Mods::NONE
+    };
+    let items = vec![
+        bound(1, "Forward", Some((Key::Tab, Mods::NONE))),
+        bound(2, "Back", Some((Key::Tab, shift))),
+    ];
+    let mut ids = NodeIdMap::new();
+    let mid = ids.id_for_key(A11yKey::widget("menu"));
+    let next = ids.id_for_key(A11yKey::widget("next"));
+    let ran = Rc::new(RefCell::new(Vec::new()));
+    let log = ran.clone();
+    let menu = Menu::new("M", MenuSpec { items })
+        .with_id(mid)
+        .on_command(move |_, out, _| log.borrow_mut().push(out.command_id));
+    let root = Column::new()
+        .push(menu)
+        .push(Button::new("Next").with_id(next));
+    let mut app = App::with_id_map(Box::new(root), Theme::light(), ids);
+    app.resize(Size::new(320.0, 240.0), 1.0);
+    let _ = app.set_focus(Some(mid));
+    press(&mut app, Key::Tab);
+    assert_eq!(app.focus(), Some(next), "Tab stayed in the menu");
+    press_with(&mut app, Key::Tab, shift);
+    assert_eq!(app.focus(), Some(mid), "Shift+Tab never reached the menu");
+    press_with(&mut app, Key::Tab, shift);
+    assert_ne!(app.focus(), Some(mid), "Shift+Tab stayed in the menu");
+    assert!(
+        ran.borrow().is_empty(),
+        "a traversal key ran {:?}",
+        ran.borrow()
+    );
+    let hints = shortcut_hints(&app);
+    assert!(hints.is_empty(), "traversal keys advertised: {hints:?}");
 }

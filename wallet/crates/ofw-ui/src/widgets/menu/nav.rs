@@ -112,7 +112,7 @@ impl Menu {
         if !cx.is_focused(self, self.id) {
             return Handled::No;
         }
-        if let Some(entry) = find_shortcut_entry(&self.spec, 0, key, mods, modal) {
+        if let Some(entry) = find_shortcut_entry(&self.spec, 0, key, mods) {
             self.activate_entry(cx, &entry);
             return Handled::Yes;
         }

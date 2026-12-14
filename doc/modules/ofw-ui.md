@@ -701,13 +701,14 @@ chrome widgets.
 - **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
   check items, radio items, separators and submenus. It supports shortcut labels and matching.
   `Escape` and the unmodified arrow, `Home`, `End`, `Enter` and `Space` keys stay with the menu,
-  so an entry bound to one of them neither runs on it nor advertises it. The menu supports
-  per-panel scrolling, depth bounds, durable entry keys and high-contrast active and disabled
-  borders. `MenuLayer` marks its open `Menu` with `States::MODAL` so popup menus own input above
-  both normal screens and open dialogs. Hovering a parent opener preserves its open submenu, and
-  panel padding consumes hits without falling through. An expanded opener's clip takes in every
-  submenu panel below it, so a bridge hit test reaches the items of nested submenus at any depth.
-  `Escape` collapses submenus before closing `MenuLayer` or an enclosing dialog. `Tab` closes
+  so an entry bound to one of them neither runs on it nor advertises it. `Tab` and `Shift+Tab` stay
+  with focus traversal in a standalone menu and a popup alike, so an entry shortcut never traps
+  them. The menu supports per-panel scrolling, depth bounds, durable entry keys and high-contrast
+  active and disabled borders. `MenuLayer` marks its open `Menu` with `States::MODAL` so popup menus
+  own input above both normal screens and open dialogs. Hovering a parent opener preserves its open
+  submenu, and panel padding consumes hits without falling through. An expanded opener's clip takes
+  in every submenu panel below it, so a bridge hit test reaches the items of nested submenus at any
+  depth. `Escape` collapses submenus before closing `MenuLayer` or an enclosing dialog. `Tab` closes
   `MenuLayer` and restores the opening focus stop while `MenuCommandOut.opener` keeps the opening
   widget id for `App::deliver_to_opener`. Callbacks receive the entered `&Menu`, and an explicit
   focus request inside `on_command` overrides restoration on pointer, keyboard and accessibility

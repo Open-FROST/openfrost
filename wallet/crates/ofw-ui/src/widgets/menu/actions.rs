@@ -155,9 +155,8 @@ pub(super) fn find_shortcut_entry(
     depth: usize,
     key: Key,
     mods: Mods,
-    modal_popup: bool,
 ) -> Option<MenuEntry> {
-    if depth >= MAX_SUBMENU_DEPTH || !shortcut_is_reachable(key, mods, modal_popup) {
+    if depth >= MAX_SUBMENU_DEPTH || !shortcut_is_reachable(key, mods) {
         return None;
     }
     for entry in &spec.items {
@@ -165,7 +164,7 @@ pub(super) fn find_shortcut_entry(
             return Some(entry.clone());
         }
         if let MenuEntry::Submenu { spec: sub, .. } = entry {
-            if let Some(found) = find_shortcut_entry(sub, depth + 1, key, mods, modal_popup) {
+            if let Some(found) = find_shortcut_entry(sub, depth + 1, key, mods) {
                 return Some(found);
             }
         }

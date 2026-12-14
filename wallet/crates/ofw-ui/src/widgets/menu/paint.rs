@@ -129,9 +129,8 @@ impl Menu {
     fn measure_panel(&self, cx: &LayoutCx, spec: &MenuSpec, max: Size) -> (f32, f32) {
         let mut widest = MIN_PANEL_W * cx.theme().text_scale;
         let mut h = PANEL_PAD_Y * 2.0;
-        let modal = self.modal_popup.get();
         for entry in &spec.items {
-            if let Some(w) = measure_entry_width(cx, entry, modal) {
+            if let Some(w) = measure_entry_width(cx, entry) {
                 widest = widest.max(w);
                 h += self.item_height;
             } else {
@@ -160,9 +159,8 @@ impl Menu {
         cx.stroke_rect(panel.rect, 1.0, theme.ink);
         cx.push_clip(panel.rect);
         let active_here = self.active_path.get(depth).copied();
-        let modal = self.modal_popup.get();
         for (idx, (entry, &rect)) in spec.items.iter().zip(&panel.row_rects).enumerate() {
-            paint_entry(cx, entry, rect, depth, active_here == Some(idx), modal);
+            paint_entry(cx, entry, rect, depth, active_here == Some(idx));
         }
         cx.pop_clip();
         self.record_panel_focus(cx, panel, depth, active_here);

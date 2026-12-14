@@ -136,7 +136,7 @@ impl Menu {
             self.emit_submenu(b, sub, meta, state);
             return;
         }
-        let mut node = build_leaf_node(raw_id, entry, meta.bounds, self.modal_popup.get());
+        let mut node = build_leaf_node(raw_id, entry, meta.bounds);
         node.clip = meta.clip;
         node.set_info = meta.set_info;
         let live_id = b.add_leaf(node);

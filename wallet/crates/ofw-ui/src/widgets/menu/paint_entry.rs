@@ -26,7 +26,6 @@ pub(super) fn paint_entry(
     rect: Rect,
     depth: usize,
     active: bool,
-    modal_popup: bool,
 ) {
     let theme = *cx.theme();
     if matches!(entry, MenuEntry::Separator) {
@@ -46,7 +45,7 @@ pub(super) fn paint_entry(
         }
     }
     paint_entry_marks(cx, entry, rect);
-    paint_entry_title(cx, entry, rect, active && enabled, modal_popup);
+    paint_entry_title(cx, entry, rect, active && enabled);
 }
 
 fn paint_entry_marks(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect) {
@@ -73,13 +72,7 @@ fn paint_entry_marks(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect) {
     }
 }
 
-fn paint_entry_title(
-    cx: &mut PaintCx,
-    entry: &MenuEntry,
-    rect: Rect,
-    strong: bool,
-    modal_popup: bool,
-) {
+fn paint_entry_title(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, strong: bool) {
     let Some(title) = entry_title(entry) else {
         return;
     };
@@ -89,7 +82,7 @@ fn paint_entry_title(
     } else {
         TextStyle::Body
     };
-    let right_limit = paint_shortcut(cx, entry, rect, theme.ink, modal_popup);
+    let right_limit = paint_shortcut(cx, entry, rect, theme.ink);
     let tx = rect.x + ROW_PAD_X + MARK_W;
     let max_w = (right_limit - tx).max(0.0);
     let safe = display_safe(title, MAX_TITLE_CHARS);
@@ -104,15 +97,9 @@ fn paint_entry_title(
     );
 }
 
-fn paint_shortcut(
-    cx: &mut PaintCx,
-    entry: &MenuEntry,
-    rect: Rect,
-    color: Color,
-    modal_popup: bool,
-) -> f32 {
+fn paint_shortcut(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, color: Color) -> f32 {
     let base_right = rect.right() - ROW_PAD_X - SUB_ICON_W;
-    let Some(hint) = entry_shortcut(entry, modal_popup) else {
+    let Some(hint) = entry_shortcut(entry) else {
         return base_right;
     };
     let style = TextStyle::Small;
@@ -126,11 +113,7 @@ fn paint_shortcut(
     (sx - SHORTCUT_GAP).min(base_right)
 }
 
-pub(super) fn measure_entry_width(
-    cx: &LayoutCx,
-    entry: &MenuEntry,
-    modal_popup: bool,
-) -> Option<f32> {
+pub(super) fn measure_entry_width(cx: &LayoutCx, entry: &MenuEntry) -> Option<f32> {
     let title = entry_title(entry)?;
     let safe = display_safe(title, MAX_TITLE_CHARS);
     let mut w = non_neg(cx.measure_line(&safe, TextStyle::Strong).w)
@@ -138,7 +121,7 @@ pub(super) fn measure_entry_width(
         + MARK_W
         + SUB_ICON_W
         + 12.0;
-    if let Some(hint) = entry_shortcut(entry, modal_popup) {
+    if let Some(hint) = entry_shortcut(entry) {
         w += non_neg(cx.measure_line(&hint, TextStyle::Small).w) + SHORTCUT_GAP;
     }
     Some(w)
@@ -154,10 +137,11 @@ pub(super) fn entry_title(entry: &MenuEntry) -> Option<&str> {
     }
 }
 
-/// `shortcut_is_reachable` reports whether an entry's shortcut can run. `Escape`, the menu's
-/// unmodified navigation and activation keys, and `Tab` in a popup stay with the menu, so an entry
-/// bound to one of them never runs in place of the highlighted entry.
-pub(super) fn shortcut_is_reachable(key: Key, mods: Mods, modal_popup: bool) -> bool {
+/// `shortcut_is_reachable` reports whether an entry's shortcut can run. `Escape` and the menu's
+/// unmodified navigation and activation keys stay with the menu, so an entry bound to one of them
+/// never runs in place of the highlighted entry. `Tab` and `Shift+Tab` stay with focus traversal,
+/// which a popup runs by closing, so no menu traps them.
+pub(super) fn shortcut_is_reachable(key: Key, mods: Mods) -> bool {
     let menu_key = matches!(
         key,
         Key::Up
@@ -172,17 +156,17 @@ pub(super) fn shortcut_is_reachable(key: Key, mods: Mods, modal_popup: bool) -> 
     if key == Key::Escape || (menu_key && !mods.any()) {
         return false;
     }
-    !(modal_popup && key == Key::Tab && !mods.ctrl && !mods.alt && !mods.cmd)
+    !(key == Key::Tab && !mods.ctrl && !mods.alt && !mods.cmd)
 }
 
-pub(super) fn entry_shortcut(entry: &MenuEntry, modal_popup: bool) -> Option<String> {
+pub(super) fn entry_shortcut(entry: &MenuEntry) -> Option<String> {
     let (key, mods) = match *entry {
         MenuEntry::Item { key, .. }
         | MenuEntry::CheckItem { key, .. }
         | MenuEntry::RadioItem { key, .. } => key?,
         MenuEntry::Separator | MenuEntry::Submenu { .. } => return None,
     };
-    shortcut_is_reachable(key, mods, modal_popup).then(|| format_shortcut(key, mods))
+    shortcut_is_reachable(key, mods).then(|| format_shortcut(key, mods))
 }
 
 pub(super) fn format_shortcut(key: Key, mods: Mods) -> String {

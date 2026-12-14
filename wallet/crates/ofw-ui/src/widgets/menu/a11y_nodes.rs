@@ -35,14 +35,9 @@ pub(super) fn build_submenu_node(
     node
 }
 
-pub(super) fn build_leaf_node(
-    raw_id: NodeId,
-    entry: &MenuEntry,
-    bounds: Rect,
-    modal_popup: bool,
-) -> A11yNode {
+pub(super) fn build_leaf_node(raw_id: NodeId, entry: &MenuEntry, bounds: Rect) -> A11yNode {
     let mut node = leaf_node_base(raw_id, entry, bounds);
-    if let Some(hint) = entry_shortcut(entry, modal_popup) {
+    if let Some(hint) = entry_shortcut(entry) {
         node.description = Some(format!("Shortcut {hint}"));
     }
     node
