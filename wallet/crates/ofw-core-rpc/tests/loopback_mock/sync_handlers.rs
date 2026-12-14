@@ -3,7 +3,8 @@
 use ofw_json::Value;
 
 use super::handlers::{
-    err_json, ok_json, PRUNED_BLOCK_HASH, PRUNED_TXID, UNPRUNED_BLOCK_HASH, UNPRUNED_TXID,
+    err_json, ok_json, DETACHED_BLOCK_HASH, PRUNED_BLOCK_HASH, PRUNED_TXID, UNPRUNED_BLOCK_HASH,
+    UNPRUNED_TXID,
 };
 
 const CHANGE_TXID: &str = "4444444444444444444444444444444444444444444444444444444444444444";
@@ -17,11 +18,25 @@ fn bool_param(params: &[Value], idx: usize, default: bool) -> Option<bool> {
     }
 }
 
+fn parse_since_cursor(params: &[Value]) -> Result<bool, &'static str> {
+    match params.first() {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::String(s)) if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            Ok(s == DETACHED_BLOCK_HASH)
+        }
+        Some(Value::String(_)) => Err("blockhash must be hexadecimal string"),
+        Some(_) => Err("JSON value is not a string as expected"),
+    }
+}
+
 pub fn handle_list_since_block(path: &str, id: u64, params: &[Value]) -> (&'static str, String) {
     if !path.starts_with("/wallet/") {
         return err_json(id, -19, "Wallet path required");
     }
-    let detached = matches!(params.first(), Some(Value::String(s)) if !s.is_empty());
+    let detached = match parse_since_cursor(params) {
+        Ok(flag) => flag,
+        Err(msg) => return err_json(id, -8, msg),
+    };
     let Some(include_removed) = bool_param(params, 3, true) else {
         return err_json(id, -8, "Invalid include_removed");
     };

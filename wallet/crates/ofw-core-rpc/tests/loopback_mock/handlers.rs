@@ -8,6 +8,8 @@ pub const PRUNED_BLOCK_HASH: &str =
     "0000000000000000000111111111111111111111111111111111111111111111";
 pub const UNPRUNED_BLOCK_HASH: &str =
     "0000000000000000000222222222222222222222222222222222222222222222";
+pub const DETACHED_BLOCK_HASH: &str =
+    "0000000000000000000333333333333333333333333333333333333333333333";
 pub const PRUNED_TXID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 pub const UNPRUNED_TXID: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 pub const BROADCAST_TXID: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";

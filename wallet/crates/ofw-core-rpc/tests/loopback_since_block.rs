@@ -10,7 +10,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use mock_bitcoind::handlers::{PRUNED_BLOCK_HASH, PRUNED_TXID, UNPRUNED_BLOCK_HASH};
+use mock_bitcoind::handlers::{
+    DETACHED_BLOCK_HASH, PRUNED_BLOCK_HASH, PRUNED_TXID, UNPRUNED_BLOCK_HASH,
+};
 use mock_bitcoind::MockBitcoind;
 use ofw_core_rpc::{
     AuthSource, BlockHash, CoreRpcClient, CoreRpcError, RpcLimits, TcpConnector, TxCategory,
@@ -63,32 +65,35 @@ fn set_override(server: &MockBitcoind, json: String) {
     server.state.lock().expect("state").next_result_override = Some(json);
 }
 
+fn assert_since_counts(got: &ofw_core_rpc::SinceBlock, txs: usize, removed: usize) {
+    assert_eq!((got.transactions.len(), got.removed.len()), (txs, removed));
+}
+
 #[test]
 fn list_since_block_passes_all_flag_pairs_and_parses_change_pair() {
     let (server, _cookie, mut client) = start_client("since-ok-token", RpcLimits::DEFAULT);
-    let cur = BlockHash::from_hex(PRUNED_BLOCK_HASH).expect("cursor");
+    let detached = BlockHash::from_hex(DETACHED_BLOCK_HASH).expect("detached");
+    let active = BlockHash::from_hex(UNPRUNED_BLOCK_HASH).expect("active");
     let both = client
-        .list_since_block("openfrost-watch", Some(cur), 1, true, true)
+        .list_since_block("openfrost-watch", Some(detached), 1, true, true)
         .unwrap();
     assert_change_pair(&both);
     let rem_only = client
-        .list_since_block("openfrost-watch", Some(cur), 3, true, false)
+        .list_since_block("openfrost-watch", Some(detached), 3, true, false)
         .unwrap();
-    assert_eq!(
-        (rem_only.transactions.len(), rem_only.removed.len()),
-        (2, 1)
-    );
+    assert_since_counts(&rem_only, 2, 1);
+    let on_chain = client
+        .list_since_block("openfrost-watch", Some(active), 2, true, false)
+        .unwrap();
+    assert_since_counts(&on_chain, 2, 0);
     let chg_only = client
         .list_since_block("openfrost-watch", None, 4, false, true)
         .unwrap();
-    assert_eq!(
-        (chg_only.transactions.len(), chg_only.removed.len()),
-        (4, 0)
-    );
+    assert_since_counts(&chg_only, 4, 0);
     let neither = client
         .list_since_block("openfrost-watch", None, 6, false, false)
         .unwrap();
-    assert_eq!((neither.transactions.len(), neither.removed.len()), (2, 0));
+    assert_since_counts(&neither, 2, 0);
     assert_since_block_wire_params(&server);
 }
 
@@ -98,7 +103,10 @@ fn assert_change_pair(both: &ofw_core_rpc::SinceBlock) {
     assert_eq!(both.transactions[2].category, TxCategory::Send);
     assert_eq!(both.transactions[3].category, TxCategory::Receive);
     assert_eq!(both.transactions[2].txid, both.transactions[3].txid);
-    assert_eq!(both.transactions[2].vout, both.transactions[3].vout);
+    assert_eq!(both.transactions[2].vout, Some(1));
+    assert_eq!(both.transactions[3].vout, Some(1));
+    assert_eq!(both.transactions[2].amount_sats, -400_000);
+    assert_eq!(both.transactions[3].amount_sats, 400_000);
     assert_eq!(both.removed.len(), 1);
     assert_eq!(both.removed[0].category, TxCategory::Orphan);
     assert_eq!(both.last_block.to_hex(), UNPRUNED_BLOCK_HASH);
@@ -106,16 +114,19 @@ fn assert_change_pair(both: &ofw_core_rpc::SinceBlock) {
 
 fn assert_since_block_wire_params(server: &MockBitcoind) {
     let rec = server.state.lock().expect("state").recorded.clone();
+    assert_eq!(rec.len(), 5);
     assert_eq!(rec[0].path, "/wallet/openfrost-watch");
     assert_eq!(rec[0].method, "listsinceblock");
     let expected = [
-        (PRUNED_BLOCK_HASH, "1", true, true),
-        (PRUNED_BLOCK_HASH, "3", true, false),
-        ("", "4", false, true),
-        ("", "6", false, false),
+        (Some(DETACHED_BLOCK_HASH), "1", true, true),
+        (Some(DETACHED_BLOCK_HASH), "3", true, false),
+        (Some(UNPRUNED_BLOCK_HASH), "2", true, false),
+        (None, "4", false, true),
+        (None, "6", false, false),
     ];
     for (call, (hash, conf, rem, chg)) in rec.iter().zip(expected) {
-        assert_eq!(call.params[0], Value::String(hash.into()));
+        let want_hash = hash.map_or(Value::Null, |h| Value::String(h.into()));
+        assert_eq!(call.params[0], want_hash);
         assert_eq!(call.params[1].to_string(), conf);
         assert_eq!(call.params[2], Value::Bool(true));
         assert_eq!(call.params[3], Value::Bool(rem));

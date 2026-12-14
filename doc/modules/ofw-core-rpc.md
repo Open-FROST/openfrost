@@ -60,7 +60,7 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
 
 - `list_transactions` enforces `count + skip <= i32::MAX` and parses `WalletTxEntry` items under
   client `RpcLimits`.
-- `list_since_block` calls `listsinceblock` with `blockhash` (empty string for `None`),
+- `list_since_block` calls `listsinceblock` with `blockhash` (`null` for `None`),
   `target_confirmations` (`1..=i32::MAX`), `include_watchonly: true`, `include_removed`, and
   `include_change`. Passing `include_change: true` surfaces internal change consolidations as
   paired `send` and `receive` entries. It shares client `RpcLimits` and strict `WalletTxEntry`

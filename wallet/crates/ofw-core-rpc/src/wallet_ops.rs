@@ -68,9 +68,9 @@ impl<C: Connector> CoreRpcClient<C> {
             return Err(CoreRpcError::InvalidTarget);
         }
         let wallet_path = encode_wallet_path(wallet)?;
-        let hash_arg = block_hash.map(|hash| hash.to_hex()).unwrap_or_default();
+        let hash_arg = block_hash.map_or(Value::Null, |hash| Value::String(hash.to_hex()));
         let params = vec![
-            Value::String(hash_arg),
+            hash_arg,
             Value::Number(Number::from(u64::from(target_confirmations))),
             Value::Bool(true),
             Value::Bool(include_removed),
