@@ -97,10 +97,20 @@ impl HeadlessA11y {
     /// abandons any composition, and both directions tell the widgets through `FocusWindow`.
     pub fn set_active(&mut self, active: bool) {
         if active {
-            crate::app::set_app_active(true);
+            self.set_app_active(true);
             crate::app::window_did_become_key();
         } else {
             crate::app::window_did_resign_key();
+            self.set_app_active(false);
+        }
+    }
+
+    /// `set_app_active` runs only the app delegate's activation (`true`) or deactivation (`false`)
+    /// path, as when the app deactivates while its window stays key.
+    pub fn set_app_active(&mut self, active: bool) {
+        if active {
+            crate::app::set_app_active(true);
+        } else {
             crate::app::app_did_resign_active();
         }
     }

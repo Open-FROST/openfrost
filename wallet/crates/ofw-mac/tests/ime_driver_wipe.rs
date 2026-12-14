@@ -6,6 +6,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use common::host::ProbeHost;
 use common::probe::Probe;
+use ofw_mac::secure::RecoveryHost;
 use ofw_mac::text_input::{
     drive_ime_begin_key_down, drive_ime_finish_key_down, drive_ime_insert_text,
     drive_ime_set_marked_text, Utf16Range,
@@ -28,14 +29,16 @@ struct Run {
     /// This count holds the step's `with_ime` calls, the one that panicked included.
     calls: usize,
     unwound: bool,
-    /// This flag reports a copy of the text still live when the step ended.
+    /// This flag reports the text still live when the step, and the panic recovery after an
+    /// unwound one, ended.
     kept: bool,
     leaked: bool,
 }
 
 /// `run` runs `setup`, then `step` with its `with_ime` call after `fail_at` earlier ones unwinding,
-/// if set. Nothing has focus, so no widget keeps or publishes a copy of the text, and the host
-/// outlives the scan, so the scan checks the driver.
+/// if set, and then the panic recovery of the app's panic boundary when the step unwound. Nothing
+/// has focus, so no widget keeps or publishes a copy of the text, and the host outlives the scan,
+/// so the scan checks the driver.
 fn run(fail_at: Option<usize>, setup: Step, step: Step) -> Run {
     let (widget, field) = Probe::new(Role::TextField, "");
     let mut host = ProbeHost::new(vec![widget], field.id);
@@ -45,7 +48,11 @@ fn run(fail_at: Option<usize>, setup: Step, step: Step) -> Run {
         setup(&mut host);
         (host.ime_calls, host.ime_calls_before_panic) = (0, fail_at);
         unwound = catch_unwind(AssertUnwindSafe(|| step(&mut host))).is_err();
-        (calls, kept) = (host.ime_calls, secret_is_live());
+        (calls, host.ime_calls_before_panic) = (host.ime_calls, None);
+        if unwound {
+            host.republish_and_clear_ime();
+        }
+        kept = secret_is_live();
     });
     Run {
         calls,
@@ -97,6 +104,10 @@ fn ime_driver_wipes_text_when_any_with_ime_call_unwinds() {
             assert!(failed.unwound, "{name}, call {fail_at} must unwind");
             assert_eq!(failed.calls, fail_at + 1, "{name}, call {fail_at}");
             assert!(!failed.leaked, "{name}, call {fail_at}");
+            assert!(
+                !failed.kept,
+                "{name}, call {fail_at} keeps the text after recovery"
+            );
         }
     }
 }

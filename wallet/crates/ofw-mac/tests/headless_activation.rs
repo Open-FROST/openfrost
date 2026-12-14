@@ -1,5 +1,6 @@
 //! Regression tests proving that the headless host's activation runs the window and app delegate
-//! paths, so deactivating the app ends a composition as the native delegates do.
+//! paths, so deactivating the app ends a composition as the native delegates do, also while the
+//! window stays key.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -67,10 +68,35 @@ mod mac {
         assert!(events.contains(&Event::FocusWindow(true)));
     }
 
-    const TESTS: &[(&str, fn())] = &[(
-        "set_active_runs_the_window_and_app_paths",
-        set_active_runs_the_window_and_app_paths,
-    )];
+    fn app_deactivation_alone_ends_a_composition() {
+        let (widget, probe) = Probe::new(Role::TextField, "");
+        let root = Column::new().push(widget);
+        let mut host = HeadlessA11y::new(App::new(Box::new(root), Theme::light()));
+        assert!(host.with_app(|app| app.set_focus(Some(probe.id)).0));
+        set_marked_text(host.view(), "x");
+        host.set_app_active(false);
+        assert!(!msg_bool(host.view(), c"hasMarkedText"));
+        host.set_app_active(true);
+        let events = probe.events.borrow();
+        let cancel = |ev: &Event| matches!(ev, Event::ImePreedit { text, .. } if text.is_empty());
+        assert!(
+            events.iter().any(cancel),
+            "the app path cancels the composition"
+        );
+        let blur = |ev: &Event| matches!(ev, Event::FocusWindow(_));
+        assert!(!events.iter().any(blur), "the window stayed key");
+    }
+
+    const TESTS: &[(&str, fn())] = &[
+        (
+            "set_active_runs_the_window_and_app_paths",
+            set_active_runs_the_window_and_app_paths,
+        ),
+        (
+            "app_deactivation_alone_ends_a_composition",
+            app_deactivation_alone_ends_a_composition,
+        ),
+    ];
 
     pub fn run() {
         run_main_thread_tests(TESTS);

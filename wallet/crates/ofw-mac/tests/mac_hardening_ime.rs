@@ -2,8 +2,10 @@
 
 mod common;
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
 use common::host::ProbeHost;
-use common::probe::Probe;
+use common::probe::{Act, On, Probe};
 use ofw_mac::secure::{plan_key_down, KeyDownPlan, SecureInputState};
 use ofw_mac::text_input::{
     drive_ime_batch, drive_ime_begin_key_down, drive_ime_finish_key_down, drive_ime_insert_text,
@@ -218,20 +220,17 @@ fn reconcile_post_preedit_clears_read_only_field_and_button() {
 
 #[test]
 fn panic_during_ime_commit_preserves_owner_for_recovery() {
-    let id = NodeId::next();
-    let field = TextField::new().with_id(id).with_name("Memo");
-    let mut app = App::new(Box::new(Column::new().push(field)), Theme::light());
-    assert!(app.set_focus(Some(id)).0);
-    let mut ime = ImeState::new();
-    drive_set_marked_text(
-        &mut app,
-        &mut ime,
-        "kanji".into(),
-        Utf16Range::new(5, 0),
-        Utf16Range::NOT_FOUND,
-    );
-    let commit_evs = ime.unmark_text(&app.a11y_snapshot());
-    assert_eq!(commit_evs, vec![Event::ImeCommit("kanji".into())]);
-    assert!(!ime.has_marked_text());
-    assert_eq!(ime.clear_after_panic(), Some(id));
+    let (widget, probe) = Probe::new(Role::TextField, "");
+    probe.on(On::Commit, Act::Panic);
+    let mut host = ProbeHost::new(vec![widget], probe.id);
+    let caret = Utf16Range::new(5, 0);
+    drive_ime_set_marked_text(&mut host, "kanji".into(), caret, Utf16Range::NOT_FOUND);
+    let commit = catch_unwind(AssertUnwindSafe(|| drive_ime_unmark_text(&mut host)));
+    assert!(commit.is_err(), "the widget panics on the commit");
+    // The native panic boundary recovers this way and cancels the owner it gets back.
+    host.app.republish();
+    assert_eq!(host.ime.clear_after_panic(), Some(probe.id));
+    drop(host.app.cancel_composition(probe.id));
+    let cancelled = |ev: &Event| matches!(ev, Event::ImePreedit { text, .. } if text.is_empty());
+    assert!(probe.events.borrow().last().is_some_and(cancelled));
 }

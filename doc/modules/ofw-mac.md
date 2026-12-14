@@ -419,6 +419,7 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `tests/common/runner_args.rs`. `HeadlessA11y::take_posted_notifications` returns the notices
   that reached live targets, and `HeadlessA11y::set_active` runs the same window and app
   activation helpers in `app.rs` that the window and app delegates run.
+  `HeadlessA11y::set_app_active` runs the app helper alone, as when the window stays key.
 - `tests/secure_key_repeat.rs` runs on the main thread with `harness = false`. It sends real
   `NSEvent` key presses to the headless view. It checks that a held Backspace repeats and releases
   in its own secure field, that auto-repeat stays dropped after focus leaves, after focus leaves
@@ -444,19 +445,22 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   neither keeps the text alive. `ime_driver_wipe.rs` counts the `with_ime` calls of a clean insert,
   preedit, flush and key-press end through `ProbeHost::ime_calls`. It then lets each of those
   calls unwind in turn, through `ProbeHost::ime_calls_before_panic`, checks that the call
-  unwound, and proves that the driver wipes the text. It also proves that buffered key text wipes
-  the buffer it outgrows, and that the scanner fails a test holding more secrets than it tracks.
+  unwound, runs the panic recovery, and proves that the driver wipes the text and that no secret
+  stays live. It also proves that buffered key text wipes the buffer it outgrows, and that the
+  scanner fails a test holding more secrets than it tracks.
 - `tests/mac_hardening.rs` verifies keystroke wiping, secure `keyUp:` tracking, pasteboard checks
   and Carbon failure gating. `tests/paste_modal_scope.rs` checks on validated snapshots that a
   paste reaches a field inside the modal or owned by it, and no other field, and that a modal
   owning its own ancestor does not widen the scope. `tests/mac_hardening_ime.rs` and
   `tests/mac_hardening_lock.rs` verify IME re-entrancy, blur abort, `max_chars` reconciliation,
-  UTF-16 display mapping, transient locks and scroll direction.
+  UTF-16 display mapping, transient locks and scroll direction. A widget that panics on the commit
+  the driver sends still gets its preedit cancelled by the recovery.
   `tests/mac_hardening_ime_edits.rs` drives a host that syncs after every event and checks that
   marked text with no focused owner or in a full field ends, that an editable field without
   `TextInfo` keeps and commits its composition, and that a finished commit forgets its owner.
   `tests/headless_activation.rs` runs on the main thread with `harness = false` and checks that
-  `HeadlessA11y::set_active` cancels a composition and sends both `FocusWindow` events.
+  `HeadlessA11y::set_active` cancels a composition and sends both `FocusWindow` events, and that
+  app deactivation alone, with the window still key, cancels it too.
 - The ignored `voiceover_sees_the_demo` test in `tests/a11y_voiceover.rs` launches the `window`
   example and queries `AXWindows` through `ApplicationServices`.
 - Unit tests in `objc.rs`, `cg.rs`, `view.rs`, `a11y/runtime.rs`, `a11y/notify_tests.rs`,

@@ -19,6 +19,8 @@ pub enum On {
     Replace,
     /// An empty `Event::ImePreedit`, the cancel of a discarded composition, fires the reaction.
     Cancel,
+    /// An `Event::ImeCommit` fires the reaction.
+    Commit,
     /// A key press fires the reaction.
     KeyDown,
     /// An `Event::MenuCommand` fires the reaction.
@@ -72,6 +74,7 @@ fn trigger(ev: &Event) -> Option<On> {
     match ev {
         Event::ImeReplace { .. } => Some(On::Replace),
         Event::ImePreedit { text, .. } if text.is_empty() => Some(On::Cancel),
+        Event::ImeCommit(_) => Some(On::Commit),
         Event::Key { down: true, .. } => Some(On::KeyDown),
         Event::MenuCommand(_) => Some(On::Menu),
         _ => None,
