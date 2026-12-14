@@ -113,7 +113,11 @@ fn parse_card_labels(
     };
     let mut store = LabelStore::new();
     for item in items {
-        store.upsert_record(parse_record_value(item, expected_net)?)?;
+        // Unknown string types are skipped, as in JSON Lines import, for BIP-329 forward
+        // compatibility.
+        if let Some(record) = parse_record_value(item, expected_net)? {
+            store.upsert_record(record)?;
+        }
     }
     Ok(Some(store))
 }

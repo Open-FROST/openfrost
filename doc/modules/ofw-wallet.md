@@ -51,6 +51,7 @@ so results stay byte-for-byte deterministic.
 - **`card/`.** `WalletCard` parses, validates, and encodes version-1 public wallet cards: the name,
   network, descriptor, optional threshold, birthday height, signers, and optional labels. Each
   signer holds a slot, a name, a kind, a manufacturer, a stable id, and an optional fingerprint.
+  Embedded labels follow the JSON Lines rules, so a card skips unknown BIP-329 types too.
   `to_json` is the only public encoder. It checks every card invariant and the `2 MiB` cap before
   it encodes, so no public path writes a card that `parse_json` refuses.
 

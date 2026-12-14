@@ -28,18 +28,11 @@ pub(super) fn parse_line_optional(
     };
     let value =
         ofw_json::parse(line.as_bytes(), limits).map_err(|_| WalletError::InvalidLabelRecord)?;
-    parse_record_optional(&value, expected_net)
+    parse_record_value(&value, expected_net)
 }
 
-/// Parses one already-decoded JSON object representing one of the six supported BIP-329 types.
+/// Parses one already-decoded BIP-329 JSON object, returning `Ok(None)` for unknown string types.
 pub(crate) fn parse_record_value(
-    value: &Value,
-    expected_net: WalletNetwork,
-) -> Result<Bip329Record, WalletError> {
-    parse_record_optional(value, expected_net)?.ok_or(WalletError::InvalidLabelRecord)
-}
-
-fn parse_record_optional(
     value: &Value,
     expected_net: WalletNetwork,
 ) -> Result<Option<Bip329Record>, WalletError> {

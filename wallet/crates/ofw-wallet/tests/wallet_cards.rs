@@ -117,6 +117,21 @@ fn card_round_trip_keeps_signer_manufacturer_and_id() {
 }
 
 #[test]
+fn card_skips_unknown_label_types_like_jsonl_import() {
+    let card = sample_card();
+    let json = card.to_json().unwrap();
+    let future = r#"{"type":"spscan","ref":"future_ref","label":"Ignored"}"#;
+    let with_future = json.replace(r#""labels":["#, &format!(r#""labels":[{future},"#));
+    assert_ne!(with_future, json);
+    assert_eq!(WalletCard::parse_json(&with_future, NET), Ok(card));
+    let no_type = with_future.replace(r#""type":"spscan","#, "");
+    assert_eq!(
+        WalletCard::parse_json(&no_type, NET),
+        Err(WalletError::InvalidLabelRecord)
+    );
+}
+
+#[test]
 fn wallet_card_labels_round_trip_independent_of_insert_order() {
     let mut card = sample_card();
     let mut labels = LabelStore::new();
