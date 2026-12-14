@@ -2,8 +2,8 @@
 //! failed create runs.
 //!
 //! Create writes the record right after the lock and deletes the record as its last step. Every
-//! failure in between erases what create wrote. A crash leaves the record, and the next erase
-//! finishes the rollback.
+//! failure in between erases what create wrote. A crash before the record's `unlink` leaves the
+//! record, and the next erase finishes the rollback.
 
 #![forbid(unsafe_code)]
 

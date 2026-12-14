@@ -137,11 +137,11 @@ lock. A later failure before the record removes a made directory and leaves a fo
 at most step 4's mode and step 5's exclusion. Step 2 syncs a found directory's entry too. A create
 that stopped between `mkdir` and the sync leaves a directory that only the page cache may hold. The
 sync opens the parent for reading. A parent without the read bit stops create with
-`Io("sync_parent", PermissionDenied)` before any change. Every failure from step 6 on runs the
-rollback below, whatever the failure. `Uncertain`, `Damaged` and `Cleanup` roll back too, because
-the record still guards the new wallet. A failed staging deletion in step 15 only leaves the staging
-item. `OpenedWallet::keychain_cleanup_issue` reports the failure, and the next open deletes the item
-again.
+`Io("sync_parent", PermissionDenied)` before any change. Every failure from step 6 on, while the
+record exists, runs the rollback below, whatever the failure. `Uncertain`, `Damaged` and `Cleanup`
+roll back too, because the record still guards the new wallet. A failed staging deletion in step 15
+only leaves the staging item. `OpenedWallet::keychain_cleanup_issue` reports the failure, and the
+next open deletes the item again.
 
 A power loss after a failed sync in step 17 could bring the record back over a wallet that the
 caller already filled. So create hands out the wallet only after that sync. A failed `unlink`
@@ -163,10 +163,11 @@ The rollback is an erase whose proof of ownership is the session that made the s
 | 4. Delete the record | `unlink`, `sync` | An empty directory | Create runs. |
 | 5. Remove a made directory | `rmdir`, `sync` | No directory | Create runs. |
 
-Step 1 runs only after the store's commit. The rollback keeps the floor item, as invariant 4
-says. A failure in steps 1 to 4 keeps the record, and create returns `ErasePending`. The app's
-next erase then finishes the rollback. Otherwise create returns the failure that started the
-rollback.
+Step 1 runs only after the store's commit. The rollback keeps the floor item, as invariant 4 says. A
+failure in steps 1 to 3 or of step 4's `unlink` keeps the record, and create returns `ErasePending`.
+The app's next erase then finishes the rollback. Otherwise create returns the failure that started
+the rollback. A failed sync after step 4's `unlink` only lets a power loss bring the record back,
+and the next erase then finishes.
 
 A failed step 6 of create first reads the record (`read`), because a failure after the record's
 `rename` leaves the record. With the record, the rollback runs. Without the record, create wrote
@@ -223,11 +224,12 @@ as usual.
 ## Erase
 
 Erase starts fresh, or resumes when the directory holds a valid record. The record check opens
-`erase` only as an owned single-link regular file without group or other bits. A `0400` record
-thus counts too. Such a file with other content stops erase, open, probe and create with
-`Io("erase_record", InvalidData)`. Another type, a hard link, another owner, a group or other bit,
-or a missing owner read bit stops them with the open's own kind. Examples are `InvalidInput` and
-`PermissionDenied`.
+`erase` only as an owned single-link regular file without group or other bits. A `0400` record thus
+counts too. Such a file with other content stops erase, open, probe and create with
+`Io("erase_record", InvalidData)`. Another type, a hard link, another owner, or a group or other bit
+stops them with the open's own kind. Examples are `InvalidInput` and `PermissionDenied`. Storage
+leaves the owner's read bit to the system. The system refuses to open a record without the bit,
+except for a process with root's file access.
 
 | Step | Calls | Durable after the step | Next call after a crash after the step |
 | --- | --- | --- | --- |

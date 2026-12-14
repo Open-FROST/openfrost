@@ -141,9 +141,11 @@ and the tree schema.
   development signer uses a pseudo-terminal. OpenFROST plans phone support separately.
 - **One erase costs every copy its keychain unlock.** Plain erase deletes the store's keychain
   items. Another copy then opens only with a fallback password, and the app warns first (ADR 49).
-- **Create takes only an empty folder.** Any entry in a found folder refuses create. A failed
-  create keeps a found folder empty, at `0700` and out of backups. A crashed create can't resume,
-  and the next erase removes the new wallet.
+- **Create takes only an empty folder.** Any entry in a found folder refuses create, except a
+  regular `erase.tmp` from a crashed record write. A failed create that rolls back keeps a found
+  folder empty, at `0700` and out of backups. A crashed create can't resume. A crash before the
+  record's removal leaves the record, and the next erase removes the new wallet. After
+  `CreateNotDurable` or a crash after the removal, the folder can hold the whole wallet.
 - **Storage needs a umask that keeps the owner's bits.** A umask that clears an owner bit of a new
   entry refuses the entry with `RestrictiveUmask`. Create and a password replacement make a
   folder, so they need every owner bit. An add and a state write make only `0600` files, so they

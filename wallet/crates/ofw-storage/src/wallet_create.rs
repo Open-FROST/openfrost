@@ -1,7 +1,9 @@
 //! Wallet creation flows (`CreateAuth::{Keychain, Password, KeychainWithPasswordFallback}`).
 //!
-//! Every flow runs under create's erase record, from the lock to its last step. A failure rolls
-//! the new wallet back, so create either finishes or leaves no wallet.
+//! Every flow runs under create's erase record, from the lock to its last step. A failure while
+//! the record exists rolls the new wallet back. So create finishes, or leaves no wallet, or
+//! leaves its record with `ErasePending`. A failed sync after the record's removal returns
+//! `CreateNotDurable` and leaves the whole new wallet to the probe.
 
 #![forbid(unsafe_code)]
 
@@ -17,6 +19,10 @@ use crate::wallet_session::OpenedWallet;
 use crate::{KeychainError, StorageError};
 
 /// Creates a brand-new desktop wallet at `dir` sealed under an `ofw-keyslot` format 1 keyring.
+///
+/// An error other than [`StorageError::CreateNotDurable`] leaves no wallet, or leaves create's
+/// record for erase with [`StorageError::ErasePending`]. After `CreateNotDurable` the app probes
+/// the folder again, because the folder can hold the whole new wallet.
 pub fn create_wallet(
     dir: &Path,
     auth: CreateAuth<'_>,

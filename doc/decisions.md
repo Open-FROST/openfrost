@@ -520,18 +520,20 @@ repairs. On 2026-12-14 Dan accepted the smaller rules of decision section 10, op
 became plain, create takes only an absent or empty folder, create refuses a narrowing umask, and
 storage no longer repairs owner bits. Each smaller rule removes a class of findings with its code.
 
-Create takes only an absent or empty folder. It checks the entries, fixes the mode and sets the
-Time Machine exclusion. It then writes the erase record, and it deletes the record as its last
-step. Every failure in between rolls the new wallet back under the record, so create finishes or
-leaves no wallet. A crash leaves the record, and the next erase removes the new wallet, which held
-nothing yet. Create hands out the wallet only after the record's removal is durable. Otherwise a
-power loss could bring the record back over a wallet that the user had filled. A failed sync after
-the removal returns `CreateNotDurable` and writes nothing more. The folder then holds the record or
-the whole wallet, and the probe tells the two apart. An earlier fix wrote the record back, and each
-failure order of that extra I/O left another state. The earlier rules adopted a found
-folder's leftovers and restored its mode. Those rules caused most findings about found folders,
-and five `CreatedIncomplete` outcomes that the app had to tell apart. A failed create now keeps a
-found folder empty, at `0700` and, once the exclusion succeeded, out of backups.
+Create takes only an absent or empty folder. A regular `erase.tmp` from a crashed record write
+passes too. Create checks the entries, fixes the mode and sets the Time Machine exclusion. It then
+writes the erase record, and it deletes the record as its last step. Every failure while the record
+exists rolls the new wallet back under the record. A crash before the record's removal leaves the
+record, and the next erase removes the new wallet, which held nothing yet. Create hands out the
+wallet only after the record's removal is durable. Otherwise a power loss could bring the record
+back over a wallet that the user had filled. A failed sync after the removal returns
+`CreateNotDurable` and writes nothing more. The folder then holds the record or the whole wallet,
+and the probe tells the two apart. An earlier fix wrote the record back, and each failure order of
+that extra I/O left another state. The earlier rules adopted a found folder's leftovers and restored
+its mode. Those rules caused most findings about found folders, and five `CreatedIncomplete`
+outcomes that the app had to tell apart. A failed create that rolls back now keeps a found folder
+empty, at `0700` and, once the exclusion succeeded, out of backups. Of the reported failures, only
+`CreateNotDurable` leaves the whole wallet.
 
 Create, slot changes and state writes refuse a umask that clears an owner bit of a new entry,
 with `RestrictiveUmask`. An owner guard's error, such as `BelowFloor`, wins over that report. New

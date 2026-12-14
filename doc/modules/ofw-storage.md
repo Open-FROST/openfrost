@@ -196,23 +196,23 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   in `OpenedWallet::keychain_cleanup_issue`. Staged-secret recovery at open uses the same verified
   promotion, and the open's sweep reports a failed deletion of the staging item. Create hands out
   the wallet only after its last step deletes the record and syncs the directory.
-- **Failed creation (`new_wallet.rs`).** Create writes the erase record right after its entry
-  check, its mode fix and its backup exclusion. It deletes the record as its last step, after the
-  fallback password. Every failure in
-  between rolls the new wallet back, `Uncertain`, `Damaged` and `Cleanup` included. The rollback
-  runs `erase_entries` under the record. The session that made the store proves ownership, so the
-  rollback deletes the store's `pwslot` items and then the folder's staging item. It then wipes
-  the files, deletes the record and removes a directory that create made. It keeps the floor item,
-  like every erase. A found directory stays empty, at `0700` and excluded once the exclusion
-  succeeded. A rollback that keeps
-  its record returns `ErasePending`, and the next erase finishes the rollback. Otherwise create
-  returns the failure that started the rollback. A failed removal of the record keeps the record
-  and rolls back. A failed sync after the removal writes nothing more and returns
-  `CreateNotDurable`. After a power loss the folder holds the record or the whole wallet, so the
-  app probes the folder again. A crash leaves the record, so the probe reports
-  `ErasePending`, and erase removes the new wallet. Stale `staging.<hash>` items are swept on
-  password-only creation, on keychain opens that no password slot can match and on verified opens.
-  Every create reports a failed staging deletion through `keychain_cleanup_issue`.
+- **Failed creation (`new_wallet.rs`).** Create writes the erase record right after its entry check,
+  its mode fix and its backup exclusion. It deletes the record as its last step, after the fallback
+  password. Every failure while the record exists rolls the new wallet back, `Uncertain`, `Damaged`
+  and `Cleanup` included. The rollback runs `erase_entries` under the record. The session that made
+  the store proves ownership, so the rollback deletes the store's `pwslot` items and then the
+  folder's staging item. It then wipes the files, deletes the record and removes a directory that
+  create made. It keeps the floor item, like every erase. After a rollback, a found directory stays
+  empty, at `0700` and excluded once the exclusion succeeded. A rollback that keeps its record
+  returns `ErasePending`, and the next erase finishes the rollback. Otherwise create returns the
+  failure that started the rollback. A failed removal of the record keeps the record and rolls back.
+  A failed sync after the removal writes nothing more and returns `CreateNotDurable`. After a power
+  loss the folder holds the record or the whole wallet, so the app probes the folder again. A crash
+  before the record's `unlink` leaves the record, so the probe reports `ErasePending`, and erase
+  removes the new wallet. A crash after the `unlink` leaves the whole wallet, or the record after a
+  power loss. Stale `staging.<hash>` items are swept on password-only creation, on keychain opens
+  that no password slot can match and on verified opens. Every create reports a failed staging
+  deletion through `keychain_cleanup_issue`.
 - **Probe.** `probe_wallet` reads nothing secret. It checks each `pwslot` item and the folder's
   staging item by name with `KeychainBackend::contains`, so a probe needs no keychain unlock and
   lists no service. Keychain secrets and user passwords are both password slots. Probe therefore
