@@ -19,7 +19,10 @@ use crate::fs_unix::unlink_at;
 use crate::layout::{STATE_FILE, STATE_TEMP_FILE};
 use crate::record::{WalletData, MAX_SEALED_FILE_BYTES};
 use crate::seal::{seal_state, unseal_state};
-use crate::StorageError;
+use crate::{FormatError, StorageError};
+
+/// The operation name that a failed state read reports.
+const READ_STATE: &str = "read_state";
 
 /// Result of attempting a live atomic write to `state-<active_gen>/state`.
 pub(crate) enum LiveWriteErr {
@@ -114,21 +117,46 @@ impl WalletStates {
         self.root_path.join(state_dir_name(state_gen))
     }
 
-    fn read_and_unseal(&self, state_gen: u64, key: &StateKey) -> Result<WalletData, StateError> {
-        self.verify_root().map_err(|_| StateError::Io)?;
-        let key_arr: &[u8; 32] = key.as_bytes().try_into().map_err(|_| StateError::Corrupt)?;
+    /// Reads and unseals `state-<state_gen>/state`, keeping the redacted cause of a failure.
+    fn read_and_unseal(&self, state_gen: u64, key: &StateKey) -> Result<WalletData, StorageError> {
+        let io = |kind: ErrorKind| StorageError::Io(READ_STATE, kind);
+        self.verify_root().map_err(io)?;
+        let key_arr: &[u8; 32] = key
+            .as_bytes()
+            .try_into()
+            .map_err(|_| StorageError::InvalidInput)?;
         let dir = self.state_dir_path(state_gen);
-        let (_dir_fd, _) = open_dir_hardened(&dir).map_err(|err| {
-            if err.kind() == ErrorKind::NotFound {
-                StateError::Corrupt
-            } else {
-                StateError::Io
-            }
-        })?;
+        let (_dir_fd, _) = open_dir_hardened(&dir).map_err(|err| io(err.kind()))?;
         let bytes = read_capped(&dir.join(STATE_FILE), MAX_SEALED_FILE_BYTES + 1)
-            .map_err(|_| StateError::Io)?
-            .ok_or(StateError::Corrupt)?;
-        unseal_state(&bytes, state_gen, key_arr).map_err(|_| StateError::Corrupt)
+            .map_err(io)?
+            .ok_or(io(ErrorKind::NotFound))?;
+        unseal_state(&bytes, state_gen, key_arr)
+    }
+
+    /// Adopts `state-<state_gen>` as the live state, keeping the redacted cause of a failure.
+    pub(crate) fn adopt_state(
+        &mut self,
+        state_gen: u64,
+        key: &StateKey,
+    ) -> Result<(), StorageError> {
+        let parsed = self.read_and_unseal(state_gen, key)?;
+        let dir = self.state_dir_path(state_gen);
+        if fs::symlink_metadata(dir.join(STATE_TEMP_FILE)).is_ok() {
+            let io = |err: std::io::Error| StorageError::Io("adopt_state", err.kind());
+            let (dir_fd, _) = open_dir_hardened(&dir).map_err(io)?;
+            unlink_at(&dir_fd, STATE_TEMP_FILE, false).map_err(io)?;
+            dir_fd.sync_all().map_err(io)?;
+        }
+        let mut key_copy = Secret::try_with_capacity(32).map_err(|_| FormatError::Capacity)?;
+        key_copy
+            .push_bytes(key.as_bytes())
+            .map_err(|_| FormatError::Capacity)?;
+        self.data = parsed;
+        self.active_gen = Some(state_gen);
+        self.active_key = Some(key_copy);
+        self.pending_rekey_clock = None;
+        self.poisoned = false;
+        Ok(())
     }
 
     /// Seals `self.data` and atomically replaces the active generation's `state` file.
@@ -240,29 +268,25 @@ impl States for WalletStates {
     }
 
     fn check(&mut self, state_gen: u64, key: &StateKey) -> Result<(), StateError> {
-        let parsed = self.read_and_unseal(state_gen, key)?;
+        let parsed = self
+            .read_and_unseal(state_gen, key)
+            .map_err(to_state_error)?;
         drop(parsed);
         Ok(())
     }
 
     fn adopt(&mut self, state_gen: u64, key: &StateKey) -> Result<(), StateError> {
-        let parsed = self.read_and_unseal(state_gen, key)?;
-        let dir = self.state_dir_path(state_gen);
-        let temp = dir.join(STATE_TEMP_FILE);
-        if fs::symlink_metadata(&temp).is_ok() {
-            let (dir_fd, _) = open_dir_hardened(&dir).map_err(|_| StateError::Io)?;
-            unlink_at(&dir_fd, STATE_TEMP_FILE, false).map_err(|_| StateError::Io)?;
-            dir_fd.sync_all().map_err(|_| StateError::Io)?;
-        }
-        let mut key_copy = Secret::try_with_capacity(32).map_err(|_| StateError::Unavailable)?;
-        key_copy
-            .push_bytes(key.as_bytes())
-            .map_err(|_| StateError::Unavailable)?;
-        self.data = parsed;
-        self.active_gen = Some(state_gen);
-        self.active_key = Some(key_copy);
-        self.pending_rekey_clock = None;
-        self.poisoned = false;
-        Ok(())
+        self.adopt_state(state_gen, key).map_err(to_state_error)
+    }
+}
+
+/// Narrows a state failure to `ofw-keyslot`'s three classes. A missing state counts as corrupt,
+/// because the keyring names a state directory that must exist.
+fn to_state_error(err: StorageError) -> StateError {
+    match err {
+        StorageError::Io(_, ErrorKind::NotFound) => StateError::Corrupt,
+        StorageError::Io(..) => StateError::Io,
+        StorageError::Format(FormatError::Capacity) => StateError::Unavailable,
+        _ => StateError::Corrupt,
     }
 }

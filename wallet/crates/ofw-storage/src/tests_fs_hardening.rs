@@ -189,6 +189,6 @@ fn wallet_states_rejects_symlink_state_dir_and_adopt_cleans_leftover_tmp() {
     symlink(&outside, &sdir).unwrap();
     assert!(matches!(
         crate::open_with_keychain(&wdir, &mut kc, ofw_keyslot::MissingFloor::Refuse),
-        Err(StorageError::Io("adopt_state", _))
+        Err(StorageError::Io("read_state", _))
     ));
 }

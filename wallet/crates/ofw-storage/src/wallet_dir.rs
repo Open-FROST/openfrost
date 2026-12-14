@@ -5,8 +5,7 @@
 use std::path::Path;
 
 use ofw_keyslot::{
-    start, Keyring, MissingFloor, Password, Platform, RekeyClock, Root, SlotId, Start, StateError,
-    States, Store,
+    start, Keyring, MissingFloor, Password, Platform, RekeyClock, Root, SlotId, Start, Store,
 };
 
 use crate::entropy::UNLOCK_SECRET_LEN;
@@ -20,7 +19,7 @@ use crate::unlock::{
 };
 use crate::unlock_ops::{open_matching_password_slot, open_via_keychain_or_staging};
 use crate::wallet_session::OpenedWallet;
-use crate::{FormatError, StorageError};
+use crate::StorageError;
 
 /// Inspects `dir` without unlocking, reporting whether the directory is empty or locked.
 pub fn probe_wallet(
@@ -186,13 +185,9 @@ fn finish_open(
 ) -> Result<OpenedWallet, StorageError> {
     let state_key = with_desktop_env(&mut root, &mut states, keychain, |env| store.state_key(env))
         .map_err(|_| StorageError::Locked)?;
-    let adopt_res = states.adopt(store.state_gen(), &state_key);
+    let adopt_res = states.adopt_state(store.state_gen(), &state_key);
     drop(state_key);
-    adopt_res.map_err(|err| match err {
-        StateError::Corrupt => StorageError::AuthFailed,
-        StateError::Io => StorageError::Io("adopt_state", std::io::ErrorKind::Other),
-        StateError::Unavailable => StorageError::Format(FormatError::Capacity),
-    })?;
+    adopt_res?;
     let issue = sweep_orphan_unlock_items(store.store_id(), &store.slot_ids(), staging, keychain);
     let mut wallet = OpenedWallet::from_parts(root, states, store);
     wallet.keychain_issue = issue;
