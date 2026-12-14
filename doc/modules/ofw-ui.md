@@ -968,8 +968,8 @@ chrome widgets.
 - `tests/side_rail.rs`, `tests/header_and_status.rs`, `tests/signer_tile.rs`, `tests/tx_diagram.rs`,
   `tests/dialog.rs` and `tests/menu.rs` cover the composite chrome widgets.
   `tests/signer_tile_names.rs` checks that a tile rebuilt on the same ids with a nickname that
-  spells a token or the truncation notice announces its new names.
-  `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
+  spells a token or the truncation notice announces its new names. `tests/chrome_callbacks.rs`,
+  `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_submenu_hit.rs`,
   `tests/menu_layer_regressions.rs`, `tests/menu_command_paths.rs`, `tests/menu_reserved_keys.rs`,
   `tests/overlay_reopen.rs`, `tests/menu_opener_alias.rs`, `tests/amount_whole.rs`,
@@ -981,8 +981,9 @@ chrome widgets.
   `tests/tx_diagram_pages.rs` cover callbacks, modal focus and scrolling, a dialog under another
   modal, named and aliased popup return stops, menu stacking, clamping, whole amounts, transaction
   identifiers and transaction paging. Unit tests in `widgets/whole.rs`,
-  `widgets/tx_diagram/pages.rs`, `render_path.rs`, `sats.rs` and `live_queue_tests.rs` check
-  whole-word amount wrapping, page runs, scaled path fills, BIP-141 fee-rate rounding and bounded
+  `widgets/tx_diagram/pages.rs`, `widgets/tx_diagram/paint_text.rs`, `render_path.rs`, `sats.rs` and
+  `live_queue_tests.rs` check whole-word amount wrapping, page runs, that a pager label wraps as
+  text while an amount keeps its rule, scaled path fills, BIP-141 fee-rate rounding and bounded
   live-queue priority.
 - `tests/chrome_goldens.rs` checks exact 1x and 2x PNG frames in `tests/screens/chrome-*.png`,
   canonical accessibility tree snapshots in `tests/trees/chrome_*.json` and the 200-percent text
