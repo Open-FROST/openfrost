@@ -85,6 +85,10 @@ so results stay byte-for-byte deterministic.
     store re-imports to the same bytes. A label that is blank after the fold clears the record as
     `set_label` does, also in an import or a card. The clear also clears the origin-free label, so
     the fallback of `label_for` stays empty. A record without a label field keeps its stored label.
+    The store never keeps a record without a label and without a freeze flag, and an origin alone
+    doesn't keep a record. The rule holds for `set_label`, imports, and cards. In an import, each
+    output record sees the flag of its outpoint at its own point in the batch. An import therefore
+    gives the same store as its lines split over several imports.
   - **Origins.** An origin must be an abbreviated descriptor with only key origins, such as
     `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
     `sortedmulti`, inside `sh` and `wsh` where descriptors allow such nesting. A multisig holds at

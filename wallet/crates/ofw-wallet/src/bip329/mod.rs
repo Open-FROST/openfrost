@@ -109,8 +109,10 @@ pub(super) fn empty_record(record_type: Bip329Type, reference: String) -> Bip329
     }
 }
 
+/// Reports whether `rec` has no label and no freeze flag. The store never keeps such a record,
+/// also when the record has an origin.
 pub(super) fn is_empty_record(rec: &Bip329Record) -> bool {
-    rec.label.is_none() && rec.origin.is_none() && rec.spendable.is_none()
+    rec.label.is_none() && rec.spendable.is_none()
 }
 
 pub(super) fn record_key(record: &Bip329Record) -> RecordKey {

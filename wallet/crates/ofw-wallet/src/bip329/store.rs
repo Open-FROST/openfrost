@@ -138,8 +138,8 @@ impl LabelStore {
     ///
     /// A label goes into the record with that origin, so other accounts keep their own labels.
     /// Clearing also clears the origin-free record, so [`Self::label_for`] can't bring a cleared
-    /// label back through its fallback. A cleared record stays only while it keeps an `origin` or
-    /// a `spendable` flag. Each run of line breaks and tabs in `label` becomes one space, and a
+    /// label back through its fallback. A cleared record stays only while it keeps a `spendable`
+    /// flag. Each run of line breaks and tabs in `label` becomes one space, and a
     /// label that is then blank clears the record.
     pub fn set_label(
         &mut self,
