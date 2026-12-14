@@ -124,8 +124,8 @@ impl WalletDescriptor {
     /// `from_pair` joins matching external and internal ranged descriptors into one multipath
     /// descriptor for `expected_net`.
     ///
-    /// Both inputs pass the length cap and the secret scan before either one is parsed, so a
-    /// syntax error in one input can't hide a private key in the other input.
+    /// Both inputs pass the length cap and the secret scan before the parser reads either input.
+    /// A syntax error in one input thus can't hide a private key in the other input.
     pub fn from_pair(
         external: &str,
         internal: &str,

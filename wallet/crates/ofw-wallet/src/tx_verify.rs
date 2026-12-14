@@ -72,9 +72,9 @@ impl VerifiedTx {
 
 /// `verify_raw_tx` decodes and validates `raw_tx` before wrapping it as [`VerifiedTx`].
 ///
-/// The check enforces exact consensus decoding without trailing bytes, rejects any transaction
-/// whose non-witness `base_size()` equals 64 bytes (CVE-2017-12842), refuses duplicate input
-/// outpoints and output sums above [`MAX_MONEY`], and checks `tx.compute_txid()` against
+/// The check requires exact consensus decoding without trailing bytes. It rejects a transaction
+/// whose non-witness `base_size()` equals 64 bytes (CVE-2017-12842). It refuses duplicate input
+/// outpoints and output sums above [`MAX_MONEY`], and it compares `tx.compute_txid()` with
 /// `expected`.
 ///
 /// # Errors

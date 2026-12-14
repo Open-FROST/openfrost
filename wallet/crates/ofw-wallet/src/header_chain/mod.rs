@@ -41,8 +41,9 @@ impl fmt::Debug for HeaderChain {
 impl HeaderChain {
     /// `new` creates a header chain anchored at `checkpoint`.
     ///
-    /// [`Checkpoint`] constructors validate alignment, target bounds, and prior timestamps, so
-    /// every checkpoint value is a valid anchor.
+    /// [`Checkpoint`] constructors check alignment and target bounds, and [`Checkpoint::new`]
+    /// requires ten prior timestamps. The caller vouches for the values of those timestamps, as
+    /// for the hash, bits, and time of the checkpoint.
     pub fn new(checkpoint: Checkpoint) -> Self {
         let mut headers = BTreeMap::new();
         headers.insert(

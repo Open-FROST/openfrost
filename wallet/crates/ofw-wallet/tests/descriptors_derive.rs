@@ -202,3 +202,14 @@ fn wrong_network_and_hardened_suffix_fail_closed() {
         Err(WalletError::InvalidDescriptor)
     );
 }
+
+#[test]
+fn extended_keys_need_a_wildcard() {
+    for text in [
+        format!("tr({BIP86_ACCOUNT_XPUB}/0/0)"),
+        format!("tr({BIP86_ACCOUNT_XPUB})"),
+    ] {
+        let res = WalletDescriptor::parse(&text, WalletNetwork::Main);
+        assert_eq!(res, Err(WalletError::InvalidDescriptor));
+    }
+}

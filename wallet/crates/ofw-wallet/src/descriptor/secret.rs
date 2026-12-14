@@ -58,7 +58,8 @@ fn token_holds_secret(token: &str, budget: &mut usize) -> bool {
         || holds_wif(token, budget)
 }
 
-/// Checks each mid-token extended private key prefix, because a valid public key can hold one.
+/// Checks each mid-token extended private key prefix, because a valid public key can hold such a
+/// prefix.
 fn holds_glued_xprv(token: &str, budget: &mut usize) -> bool {
     XPRV_PREFIXES.iter().any(|prefix| {
         token
@@ -79,8 +80,7 @@ fn holds_wif(token: &str, budget: &mut usize) -> bool {
     })
 }
 
-/// Returns the WIF length for a window that starts with `head`, when `head` starts with a
-/// two-character prefix that a WIF secret can have.
+/// Returns the WIF length for a window when `head` starts with a two-character WIF prefix.
 ///
 /// Mainnet WIFs start with `5H` to `5K` (uncompressed) or `Kw` to `L5` (compressed). Testnet WIFs
 /// start with `91` to `93` (uncompressed) or `cM` to `cW` (compressed).

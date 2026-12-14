@@ -14,7 +14,8 @@ pub const PRIOR_TIMES_LEN: usize = 10;
 ///
 /// A checkpoint after genesis also carries the timestamps of the ten blocks before it, so
 /// [`crate::HeaderChain`] checks Median-Time-Past from the first header after the checkpoint.
-/// Only [`Checkpoint::genesis`] builds a checkpoint without them, because no block precedes it.
+/// Only [`Checkpoint::genesis`] builds a checkpoint without prior timestamps, because no block
+/// precedes the genesis block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Checkpoint {
     network: WalletNetwork,

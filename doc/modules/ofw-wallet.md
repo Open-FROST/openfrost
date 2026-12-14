@@ -15,15 +15,18 @@ so results stay byte-for-byte deterministic.
   descriptors, addresses, or labels. `WalletNetwork` converts losslessly to and from
   `bitcoin::Network`. It also maps to `bitcoin::NetworkKind` for BIP-32 key-version
   classification. `units` parses exact BTC amounts without floats and computes `u128` ceiling fees.
-  A fee by weight uses the BIP-141 virtual size `ceil(weight / 4)`, as Bitcoin Core does.
+  A fee by weight uses the BIP-141 virtual size `ceil(weight / 4)`. Bitcoin Core rounds the
+  weight the same way.
 - **`checksum.rs` and `descriptor/`.** The crate checks and computes BIP-380 eight-character
   checksums. `WalletDescriptor` parses watch-only `tr(...)` and `wpkh(...)` descriptors, including
-  BIP-86 multipath, Frostsnap multipath, paired descriptors, and static public keys. It rejects
-  uppercase `H` hardened markers. It also rejects a depth-zero key with a non-zero parent
-  fingerprint or child number, as BIP-32 test vector 5 and Bitcoin Core do. `to_keychain_string`
-  splits a multipath descriptor into the checksummed single-path descriptor of each keychain.
-  `attach_descriptor_checksum` refuses a body with `#`, because a parser reads the first `#` as
-  the checksum separator.
+  BIP-86 multipath, Frostsnap multipath, paired descriptors, and static public keys. The parser
+  rejects uppercase `H` hardened markers. It also rejects a depth-zero key with a non-zero parent
+  fingerprint or child number. BIP-32 test vector 5 lists such keys as invalid, and Bitcoin Core
+  refuses such keys. An extended key must end in a `/*` wildcard, so a fixed-path key such as
+  `tr(xpub/0/0)` fails with `InvalidDescriptor`. The design asks for one-key `tr()` wallets, and a
+  static key covers a single address. `to_keychain_string` splits a multipath descriptor into the
+  checksummed single-path descriptor of each keychain. `attach_descriptor_checksum` refuses a
+  body with `#`. A parser reads the first `#` as the checksum separator.
 - **`derive/`.** `DerivationState` uses `Secp256k1<VerifyOnly>` to cache derived scripts up to the
   configured gap limit (`1..=1_000`). A hard ceiling of `65_536` addresses per keychain blocks
   unbounded growth. Static descriptors allow only one reveal without reuse, and `check_address`
@@ -43,34 +46,38 @@ so results stay byte-for-byte deterministic.
 `header_chain/` holds only the checks that decide whether a header batch is valid, and the
 verified chain that those checks need. It holds nothing that wallet sync or snapshots write.
 
-A `Checkpoint` after genesis carries `prior_times`, the timestamps of the ten blocks before it,
-oldest first. They are checkpoint context that the caller supplies and trusts together with the
-hash, bits, and time, not compaction state. `Checkpoint::new` requires them and refuses height
-zero, and the fields are private, so a non-genesis checkpoint without prior times can't exist.
-Only `Checkpoint::genesis` has none. `HeaderChain` takes the BIP-113 window from stored headers
-and `prior_times`, so it checks Median-Time-Past on every header from `cp + 1` onward. Every
-Regtest header carries the bits `0x207fffff`, so a Regtest checkpoint with other bits fails with
-`InvalidCheckpoint`.
+A `Checkpoint` after genesis carries `prior_times`, the timestamps of the ten blocks before the
+checkpoint, oldest first. The caller supplies these timestamps and trusts them together with the
+hash, bits, and time. `Checkpoint::new` takes exactly ten timestamps and doesn't check their
+values. It also refuses height zero. The fields are private, so a non-genesis checkpoint without
+prior times can't exist. Only `Checkpoint::genesis` has no prior times. `HeaderChain` takes the
+BIP-113 window from stored headers and `prior_times`. It thus checks Median-Time-Past on every
+header from `cp + 1` onward. Every Regtest header carries the bits `0x207fffff`, so a Regtest
+checkpoint with other bits fails with `InvalidCheckpoint`.
 
-The wallet state and sync layers will own these parts, so this module leaves them out:
+### Deferred
 
-- Checkpoint compaction. Compaction moves the checkpoint forward and builds the new `Checkpoint`
-  with the ten timestamps before it.
-- SPV Merkle inclusion proofs and the transaction indexes that they report.
-- The raw header slot at the checkpoint, which only SPV proofs at the checkpoint height use.
-- Snapshot export and restore of stored headers.
-- Fork staging for streamed header downloads. `apply_headers` keeps the fork-work check itself.
+- Compaction moves the checkpoint forward. It builds the new `Checkpoint` with the ten timestamps
+  before the new checkpoint height.
+- SPV Merkle inclusion proofs check transactions and report their indexes.
+- An SPV proof at a non-genesis checkpoint height needs the raw checkpoint header. `HeaderChain`
+  keeps raw header bytes only for the genesis checkpoint, because the `bitcoin` crate holds the
+  genesis block.
+- Snapshots export and restore the stored headers.
+- Fork staging holds streamed header downloads. `apply_headers` keeps the fork-work check.
 
 ## Network client boundary
 
 The crate uses only its own types and the `bitcoin` types. The sync branch converts to and from
-the Core RPC and Electrum client types at its own boundary. This work moves there:
+the Core RPC and Electrum client types at its own boundary.
 
-- Bitcoin Core `importdescriptors` entries. The sync branch builds them from
-  `WalletDescriptor::to_keychain_string`, together with the range, `active`, and `internal` flags.
-- The mapping between `WalletNetwork` and `ofw_core_rpc::ChainNetwork`.
-- Txid and block hash conversions to and from the Core RPC and Electrum hash types. The
-  byte-array constructors of both sides keep the internal byte order.
+### Moved
+
+- The sync branch builds the Bitcoin Core `importdescriptors` entries. Each entry takes
+  `WalletDescriptor::to_keychain_string` and the range, `active`, and `internal` flags.
+- The sync branch maps `WalletNetwork` to and from `ofw_core_rpc::ChainNetwork`.
+- The sync branch converts txids and block hashes to and from the Core RPC and Electrum hash
+  types. The byte-array constructors of both sides keep the internal byte order.
 
 ## Security
 
@@ -82,7 +89,7 @@ the Core RPC and Electrum client types at its own boundary. This work moves ther
   that needs more refuses its input, so decoy text can't hide a later secret. Errors never echo
   input.
 - **Proof tokens.** Only `verify_raw_tx` creates `VerifiedTx`, so a caller can't pass an
-  unverified transaction as a verified one.
+  unverified transaction where the API needs a verified transaction.
 - **Checkpoints and difficulty.** `Checkpoint::default_for_birthday` returns genesis without
   hardcoded post-genesis hashes. A caller that starts at a recent birthday should pass a trusted
   2016-aligned checkpoint with its ten prior timestamps. `HeaderChain` never skips the BIP-113
@@ -111,19 +118,28 @@ their own buffers after refusal.
 This crate adds `bitcoin` `0.32.8` with default features off and `features = ["std"]`, together
 with its 14 transitive crates from the frostsnap closure. It also depends on the workspace crates
 `ofw-codec` and `ofw-secret`, plus `sha2`. It depends on no network client, so neither
-`ofw-core-rpc` nor `ofw-electrum` is in its dependency tree. No RNG crate, `serde`, `rusqlite`,
-`miniscript`, or `bdk` enters `wallet/Cargo.lock`.
+`ofw-core-rpc` nor `ofw-electrum` is in its dependency tree. No RNG implementation such as
+`rand` or `getrandom` enters `wallet/Cargo.lock`, and neither do `serde`, `rusqlite`,
+`miniscript`, or `bdk`. The lock file holds `rand_core` 0.6 and 0.9, which bring only the RNG
+traits of `hpke` and `elliptic-curve`. This crate doesn't use `rand_core`.
 
 ## Fuzzing
 
-Three fuzz targets in `wallet-tools/fuzz/` exercise the untrusted parsers in this crate.
+Five fuzz targets in `wallet-tools/fuzz/` exercise the untrusted parsers in this crate.
 
 - `descriptor_parse` feeds arbitrary UTF-8 to `WalletDescriptor::parse` across networks and checks
   canonical round-trips.
 - `raw_tx_verify` feeds arbitrary bytes to `verify_raw_tx`. It checks consensus bounds, txid
   consistency, and that each accepted transaction re-encodes to its exact input bytes.
 - `header_chain_parse` feeds arbitrary 80-byte headers to `HeaderChain::apply_headers_at_time` and
-  `expected_retarget_bits` across networks.
+  `expected_retarget_bits` across networks. In checkpoint mode the checkpoint takes its hash from
+  the parent field of the first header, so every batch reaches the Median-Time-Past check.
+- `address_check` feeds arbitrary UTF-8 to `DerivationState::check_address` for a fixed BIP-86
+  wallet. It checks that an owned answer names an index with the same script, and that each
+  derived address checks as owned at its own index.
+- `amount_parse` feeds arbitrary UTF-8 and integers to the amount parsers, formatters, and fee
+  helpers. It checks the `MAX_MONEY` bound, exact round-trips, and equal fees by weight and by
+  virtual size.
 
 `header_chain_parse` starts at a checkpoint on a difficulty boundary and applies at most 64
 headers, so it never reaches a retarget header. The unit tests in `header_chain/pow_tests.rs`

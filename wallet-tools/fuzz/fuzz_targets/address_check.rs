@@ -30,7 +30,8 @@ fn state() -> &'static DerivationState {
     })
 }
 
-/// Checks that the address at a fuzzed index within the searched range checks as owned there.
+/// Checks that the address at a fuzzed index within the searched range checks as owned at that
+/// index.
 fn check_derived_address(state: &DerivationState, pick: u8, extra: u32) {
     let keychain = match pick & 1 {
         0 => KeychainKind::External,
