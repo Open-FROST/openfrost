@@ -195,13 +195,17 @@ fn signer_chip_text(dot: &SignerStatusDot) -> String {
 
 /// `state_first_lines` wraps the backend summary so that the whole state shares the first line
 /// with the name when it fits there, and its first word does otherwise. A name too long for that
-/// room is ellipsized; the accessible value keeps it whole.
+/// room is ellipsized; the accessible value keeps it whole. When the state fits the line only by
+/// itself, it leaves the name out.
 fn state_first_lines(cx: &LayoutCx, name: &str, state: &str, text_w: f32) -> Vec<String> {
     let font = cx.fonts().for_style(TextStyle::Small);
     let pt = cx.theme().font_size(TextStyle::Small);
     let width = |text: &str| layout_line(font, &format!(" {text}"), pt).width + FIT_SLACK;
     let first_word = state.split(' ').next().unwrap_or_default();
     let whole = width(state);
+    if whole > text_w && layout_line(font, state, pt).width + FIT_SLACK <= text_w {
+        return wrap_backend_text(cx, state, text_w);
+    }
     let reserved = if whole <= text_w {
         whole
     } else {

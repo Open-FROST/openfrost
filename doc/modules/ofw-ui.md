@@ -638,8 +638,9 @@ chrome widgets.
   names fold runs of whitespace, and the bar paints exactly the lines it measured. Long backend
   summaries wrap across lines for every backend state. When the bar is too short for every line,
   the name is ellipsized so the whole state, such as `connected, block 890,000`, stays on the
-  first line when it fits there, and its first word does otherwise. Accessibility clips match
-  painted bounds.
+  first line when it fits there, and its first word does otherwise. A state that fits the line only
+  by itself leaves the name out of view, and the accessible value keeps it. Accessibility clips
+  match painted bounds.
 - **SignerTile.** `widgets/signer_tile.rs` implements a `Role::Group` signer card with a child
   `Role::CheckBox`. It places the assurance level beside device metadata when space allows and
   wraps it onto its own line when narrow or enlarged. It wraps status or recovery text and adds a

@@ -98,17 +98,21 @@ const HEIGHT_DIGITS_W: usize = 48;
 #[test]
 fn status_bar_shows_a_block_height_change_beside_a_long_name() {
     // The heights swap two digits, so both states take the same room and the name the same cut.
-    // Only the painted height can then change the line, and only over those two digits.
+    // Only the painted height can then change the line, and only over those two digits. At 318
+    // points the state alone fits the line, with no room left for a space and a cut name.
     let at = |block_height| BackendStatus::Connected {
         name: "W".repeat(160),
         block_height,
     };
-    let change = first_line_change(at(890_000), at(980_000), 600.0);
-    let (left, right) = change.expect("a long name pushed the block height below the bar");
-    assert!(
-        right - left <= HEIGHT_DIGITS_W,
-        "more than the height changed, columns {left} to {right}"
-    );
+    for width in [600.0, 318.0] {
+        let change = first_line_change(at(890_000), at(980_000), width);
+        let (left, right) =
+            change.unwrap_or_else(|| panic!("width {width}: the block height left the line"));
+        assert!(
+            right - left <= HEIGHT_DIGITS_W,
+            "width {width}: more than the height changed, columns {left} to {right}"
+        );
+    }
 }
 
 fn id(ids: &mut NodeIdMap, k: &str) -> NodeId {
