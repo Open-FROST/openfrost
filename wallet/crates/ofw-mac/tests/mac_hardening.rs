@@ -7,7 +7,8 @@ use ofw_mac::secure_keys::{can_paste_into_snapshot, read_paste_guarded, SecureKe
 use ofw_mac::text_input::{drive_batch, EventBatch, TextInputHost};
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, A11yValue, App, Column, Event,
-    EventCx, Handled, Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, Theme, Widget,
+    EventCx, Handled, Key, LayoutCx, Mods, NodeId, PaintCx, Rect, Role, Size, States, Theme,
+    Widget,
 };
 
 struct RoleNode {
@@ -82,7 +83,7 @@ impl TextInputHost for WipeHost {
         }
         Handled::Yes
     }
-    fn deliver_to(&mut self, _id: NodeId, _ev: Event) -> Handled {
+    fn deliver_to_mut(&mut self, _id: NodeId, _ev: &mut Event) -> Handled {
         Handled::No
     }
     fn cancel_composition(&mut self, _owner: NodeId) {}
@@ -126,15 +127,86 @@ fn secure_key_tracker_blocks_key_up_after_focus_role_or_modifier_change() {
     };
     let up_ctrl = key_ev(Key::Char('a'), ctrl, false);
     let mut tracker = SecureKeyTracker::new();
-    tracker.record_key_down(0, &sec_snap, Some(&down));
-    assert!(tracker.allow_key_up(0, &sec_snap, &up));
-    tracker.record_key_down(0, &sec_snap, Some(&down));
-    assert!(!tracker.allow_key_up(0, &plain_snap, &up));
-    tracker.record_key_down(0, &sec_snap, Some(&down));
-    assert!(!tracker.allow_key_up(0, &sec_snap, &up_ctrl));
-    tracker.record_key_down(0, &sec_snap, Some(&down));
+    tracker.record_key_down(0, &sec_snap, Some(&down), 0);
+    assert!(tracker.allow_key_up(0, &sec_snap, &up, 0));
+    tracker.record_key_down(0, &sec_snap, Some(&down), 0);
+    assert!(!tracker.allow_key_up(0, &plain_snap, &up, 0));
+    tracker.record_key_down(0, &sec_snap, Some(&down), 0);
+    assert!(!tracker.allow_key_up(0, &sec_snap, &up_ctrl, 0));
+    // A remounted secure widget can reuse the node id; the moved focus count still drops it.
+    tracker.record_key_down(0, &sec_snap, Some(&down), 0);
+    assert!(!tracker.allow_key_up(0, &sec_snap, &up, 2));
+    tracker.record_key_down(0, &sec_snap, Some(&down), 2);
     tracker.clear();
-    assert!(tracker.allow_key_up(0, &plain_snap, &up));
+    assert!(tracker.allow_key_up(0, &plain_snap, &up, 2));
+}
+
+#[test]
+fn secure_key_repeat_on_plain_focus_preserves_tracking_and_blocks_key_up() {
+    let editable = States::FOCUSABLE | States::EDITABLE;
+    let (_, sec_snap) = snap_for(Role::SecureTextField, editable);
+    let (_, plain_snap) = snap_for(Role::TextField, editable);
+    let down = key_ev(Key::Char('a'), Mods::NONE, true);
+    let up = key_ev(Key::Char('a'), Mods::NONE, false);
+    let mut tracker = SecureKeyTracker::new();
+    assert!(tracker.record_key_down_repeat(0, &sec_snap, Some(&down), false, 0));
+    assert!(!tracker.record_key_down_repeat(0, &plain_snap, Some(&down), true, 1));
+    assert!(!tracker.allow_key_up(0, &plain_snap, &up, 1));
+    assert!(tracker.record_key_down_repeat(0, &plain_snap, Some(&down), false, 1));
+}
+
+#[test]
+fn fresh_secure_press_replaces_a_stale_origin() {
+    let editable = States::FOCUSABLE | States::EDITABLE;
+    let (_, first) = snap_for(Role::SecureTextField, editable);
+    let (_, second) = snap_for(Role::SecureTextField, editable);
+    let down = key_ev(Key::Char('a'), Mods::NONE, true);
+    let up = key_ev(Key::Char('a'), Mods::NONE, false);
+    let mut tracker = SecureKeyTracker::new();
+    // A Command chord swallowed the first release, so the first field's entry is stale.
+    tracker.record_key_down(0, &first, Some(&down), 0);
+    tracker.record_key_down(0, &second, Some(&down), 0);
+    assert!(tracker.allow_key_up(0, &second, &up, 0));
+}
+
+fn modal_ancestor_snap(owns_ancestor: bool, focus_inside: bool) -> A11ySnapshot {
+    let [root, anc, modal, inner] = [(); 4].map(|()| NodeId::next());
+    let field =
+        |id, name| A11yNode::new(id, Role::TextField, name, Rect::new(0.0, 0.0, 90.0, 20.0));
+    let mut root_n = A11yNode::new(root, Role::Window, "W", Rect::new(0.0, 0.0, 200.0, 100.0));
+    root_n.children = vec![anc];
+    let (mut anc_n, mut inner_n) = (field(anc, "A"), field(inner, "I"));
+    (anc_n.parent, anc_n.children) = (Some(root), vec![modal]);
+    let mut modal_n = A11yNode::new(modal, Role::Dialog, "M", Rect::new(0.0, 0.0, 100.0, 30.0));
+    (modal_n.parent, modal_n.children, modal_n.states) = (Some(anc), vec![inner], States::MODAL);
+    if owns_ancestor {
+        modal_n.relations.owns.push(anc);
+    }
+    inner_n.parent = Some(modal);
+    for n in [&mut anc_n, &mut inner_n] {
+        n.states = States::FOCUSABLE | States::EDITABLE;
+    }
+    A11ySnapshot {
+        revision: 1,
+        root,
+        nodes: vec![root_n, anc_n, modal_n, inner_n],
+        focus: Some(if focus_inside { inner } else { anc }),
+        active_descendant: None,
+        events: Vec::new(),
+        locked: false,
+    }
+}
+
+#[test]
+fn paste_guard_blocks_focused_field_outside_modal_scope() {
+    assert!(can_paste_into_snapshot(&modal_ancestor_snap(false, true)));
+    assert!(!can_paste_into_snapshot(&modal_ancestor_snap(false, false)));
+}
+
+#[test]
+fn modal_owning_its_own_ancestor_does_not_widen_paste_scope() {
+    assert!(can_paste_into_snapshot(&modal_ancestor_snap(true, true)));
+    assert!(!can_paste_into_snapshot(&modal_ancestor_snap(true, false)));
 }
 
 #[test]

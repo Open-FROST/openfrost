@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ofw_ui::{A11ySnapshot, App, AppEffect, Cursor, Handled, NodeId, Point};
 
 use crate::app_host::HostStep;
-use crate::effects::{is_secure_focus, EffectBatch};
+use crate::effects::{is_secure_focus, EffectBatch, WipeEffects};
 use crate::objc::{class, sel, send_id_0, Id, OwnedObj, NIL, YES};
 use crate::objc_msg::send_bool_0;
 use crate::secure::SecureInputState;
@@ -94,10 +94,12 @@ impl AppState {
         &mut self,
         before: &A11ySnapshot,
         handled: Handled,
-        mut effects: Vec<AppEffect>,
+        effects: Vec<AppEffect>,
     ) -> HostStep {
+        // A composition cancel below can unwind before the batch exists.
+        let mut effects = WipeEffects(effects);
         let mid = self.app.a11y_snapshot();
-        let discard = self.sync_focus_state(&mut effects);
+        let discard = self.sync_focus_state(&mut effects.0);
         let after = self.app.a11y_snapshot();
         let saw_lock = before.locked || mid.locked || after.locked;
         if mid.locked || after.locked {
@@ -105,7 +107,7 @@ impl AppState {
         }
         HostStep {
             handled,
-            batch: EffectBatch::from_step(before, &mid, &after, effects),
+            batch: EffectBatch::from_step(before, &mid, &after, std::mem::take(&mut effects.0)),
             discard,
             saw_lock,
         }

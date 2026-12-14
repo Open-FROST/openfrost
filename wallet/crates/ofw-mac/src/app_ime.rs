@@ -17,7 +17,7 @@ use crate::text_input::{
 };
 use crate::text_input_query::selected_range_with_ime;
 use crate::view;
-use crate::wipe::{WipeEvents, WipeString};
+use crate::wipe::WipeString;
 
 thread_local! {
     static DISCARDING: Cell<bool> = const { Cell::new(false) };
@@ -64,16 +64,8 @@ impl TextInputHost for MacTextInputHost {
         with_state(|s| s.app.focus_changes()).unwrap_or_default()
     }
 
-    fn dispatch(&mut self, ev: Event) -> Handled {
-        app::dispatch_event(ev)
-    }
-
     fn dispatch_mut(&mut self, ev: &mut Event) -> Handled {
         app::dispatch_event_mut(ev)
-    }
-
-    fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled {
-        app::deliver_to_node(id, ev)
     }
 
     fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> Handled {
@@ -102,13 +94,20 @@ impl ImeDriverHost for MacTextInputHost {
     }
 }
 
-pub fn record_key_down(key_code: u16, ev: Option<&Event>) {
+/// `record_key_down` tracks a physical press and reports whether `keyDown:` may go on. It refuses
+/// an auto-repeat of a key held since a secure field had focus, unless that field kept focus
+/// throughout.
+pub fn record_key_down(key_code: u16, ev: Option<&Event>, is_repeat: bool) -> bool {
     with_state_mut(|s| {
-        if s.window_open {
-            let snap = s.app.a11y_snapshot();
-            s.pressed_secure_keys.record_key_down(key_code, &snap, ev);
+        if !s.window_open {
+            return true;
         }
-    });
+        let snap = s.app.a11y_snapshot();
+        let changes = s.app.focus_changes();
+        s.pressed_secure_keys
+            .record_key_down_repeat(key_code, &snap, ev, is_repeat, changes)
+    })
+    .unwrap_or(true)
 }
 
 pub fn allow_key_up(key_code: u16, ev: &Event) -> bool {
@@ -117,14 +116,15 @@ pub fn allow_key_up(key_code: u16, ev: &Event) -> bool {
             return false;
         }
         let snap = s.app.a11y_snapshot();
-        s.pressed_secure_keys.allow_key_up(key_code, &snap, ev)
+        let changes = s.app.focus_changes();
+        s.pressed_secure_keys
+            .allow_key_up(key_code, &snap, ev, changes)
     })
     .unwrap_or(false)
 }
 
 pub fn deliver_direct_secure(batch: EventBatch) {
     if !is_window_open() {
-        let _wipe = WipeEvents(batch.events);
         return;
     }
     reconcile_secure_input();
@@ -138,7 +138,6 @@ pub fn deliver_direct_secure(batch: EventBatch) {
     discard_composition();
     let after = with_state(|s| s.app.focus_changes()).unwrap_or_default();
     if after != before || !is_window_open() {
-        let _wipe = WipeEvents(batch.events);
         return;
     }
     drive_ime_batch(&mut MacTextInputHost, batch);

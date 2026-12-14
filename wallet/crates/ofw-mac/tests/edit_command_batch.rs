@@ -7,6 +7,7 @@ mod common;
 use common::host::ProbeHost;
 use common::probe::Probe;
 use ofw_mac::menu::CMD_PASTE;
+use ofw_mac::secure_keys::read_paste_guarded;
 use ofw_mac::text_input::{
     drive_ime_begin_key_down, drive_ime_finish_key_down, drive_ime_insert_text, drive_ime_key_down,
     drive_ime_menu_bar_command, drive_ime_set_marked_text, Utf16Range,
@@ -96,6 +97,22 @@ fn undisturbed_commit_discards_the_input_context_once_and_pastes() {
     assert!(pasted(&a.events.borrow()));
     assert!(!host.ime.has_marked_text());
     assert_eq!(host.discards, 1);
+}
+
+/// `paste_with_no_pasteboard_text_still_commits_the_composition` reads the pasteboard the way
+/// Edit → Paste does: a refused read ends the command, any other read reaches the driver.
+#[test]
+fn paste_with_no_pasteboard_text_still_commits_the_composition() {
+    for pasteboard in [None, Some(String::new())] {
+        let (a_widget, a) = Probe::new(Role::TextField, "");
+        let mut host = ProbeHost::new(vec![a_widget], a.id);
+        mark(&mut host, "ni");
+        let read = read_paste_guarded(|| Some(()), || pasteboard.clone());
+        let clip = read.expect("an eligible paste with no text still runs");
+        drive_ime_menu_bar_command(&mut host, CMD_PASTE, Some(clip));
+        assert_eq!(*a.text.borrow(), "ni", "{pasteboard:?}");
+        assert!(!host.ime.has_marked_text());
+    }
 }
 
 #[test]

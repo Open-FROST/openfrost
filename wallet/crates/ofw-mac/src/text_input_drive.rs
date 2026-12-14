@@ -83,12 +83,12 @@ fn flush_pending_step(host: &mut impl ImeDriverHost, origin: Option<NodeId>) -> 
     let Some(mut ev) = host.with_ime(ImeState::take_pending_text) else {
         return true;
     };
+    // The guard wipes the flushed text if a host query below unwinds before dispatch.
+    let guard = WipeEventGuard(&mut ev);
     let before = (host.focus_changes(), host.with_ime(|ime| ime.epoch));
     let had_marked = host.with_ime(|ime| ime.has_marked_text());
-    {
-        let guard = WipeEventGuard(&mut ev);
-        let _ = host.dispatch_mut(guard.0);
-    }
+    let _ = host.dispatch_mut(guard.0);
+    drop(guard);
     let after_mark = (host.focus_changes(), host.with_ime(|ime| ime.epoch));
     let after = host.snapshot();
     let stale = after_mark != before
@@ -125,8 +125,8 @@ pub fn drive_ime_insert_text(host: &mut impl ImeDriverHost, text: String, replac
         return;
     };
     let snap = host.snapshot();
-    let raw = guarded.take();
-    let events = host.with_ime(|ime| ime.insert_text(&snap, raw, replacement));
+    // The text leaves its guard only inside `with_ime`, so a host that unwinds first still wipes it.
+    let events = host.with_ime(|ime| ime.insert_text(&snap, guarded.take(), replacement));
     drive_ime_batch(host, EventBatch::plain(origin, events));
 }
 
@@ -142,8 +142,8 @@ pub fn drive_ime_set_marked_text(
         return;
     };
     let snap = host.snapshot();
-    let raw = guarded.take();
-    let events = host.with_ime(|ime| ime.set_marked_text(&snap, raw, selected, replacement));
+    let events =
+        host.with_ime(|ime| ime.set_marked_text(&snap, guarded.take(), selected, replacement));
     drive_ime_batch(host, EventBatch::plain(origin, events));
     let after = host.snapshot();
     if host.with_ime(|ime| ime.reconcile_post_preedit(&after)) {
@@ -171,8 +171,7 @@ pub fn drive_ime_menu_bar_command(
     command_id: u32,
     clipboard_text: Option<String>,
 ) {
-    let mut clip = clipboard_text.map(WipeString::new);
-    let mut command = menu_command_event(command_id, clip.as_mut().map(WipeString::take));
+    let mut command = menu_command_event(command_id, clipboard_text);
     if is_edit_menu_command(command_id) {
         drive_edit_command(host, command);
     } else if let Some(ref mut ev) = command {

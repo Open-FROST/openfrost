@@ -213,10 +213,13 @@ pub fn is_control_only(text: &str) -> bool {
 
 /// `clean_typed_text` strips AppKit function-key scalars and drops control-only strings.
 pub fn clean_typed_text(text: &str) -> Option<String> {
-    let mut cleaned: String = text
+    // The copy is sized up front, so no growing buffer frees part of the text unwiped.
+    let mut cleaned = String::with_capacity(text.len());
+    let function_keys = APPKIT_FUNCTION_KEY_START..=APPKIT_FUNCTION_KEY_END;
+    let kept = text
         .chars()
-        .filter(|&ch| !(APPKIT_FUNCTION_KEY_START..=APPKIT_FUNCTION_KEY_END).contains(&(ch as u32)))
-        .collect();
+        .filter(|&ch| !function_keys.contains(&(ch as u32)));
+    cleaned.extend(kept);
     if cleaned.is_empty() || cleaned.chars().all(char::is_control) {
         wipe_string(&mut cleaned);
         None

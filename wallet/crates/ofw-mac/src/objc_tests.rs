@@ -24,6 +24,16 @@ fn ns_string_round_trips_utf8_including_cjk_emoji_and_embedded_nul() {
 }
 
 #[test]
+fn from_ns_string_refuses_strings_past_the_copy_cap() {
+    let _pool = AutoreleasePool::new();
+    // UTF-8 needs up to three bytes per UTF-16 unit, so six million units pass the 16 MiB cap.
+    let ns = ns_string(&"a".repeat(6 * 1024 * 1024));
+    assert!(!ns.as_ptr().is_null());
+    // SAFETY: `ns` holds a live `NSString` allocated above.
+    assert!(unsafe { from_ns_string(ns.as_ptr()) }.is_none());
+}
+
+#[test]
 fn from_ns_string_rejects_unpaired_utf16_surrogate_and_extract_text_arg_preserves_none() {
     let _pool = AutoreleasePool::new();
     let bad_unit: u16 = 0xD800;

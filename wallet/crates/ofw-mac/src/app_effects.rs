@@ -152,11 +152,6 @@ impl EffectHost for MacEffectHost {
         try_with_state(|s| s.menu_opener).flatten()
     }
 
-    fn deliver_to_opener(&mut self, id: NodeId, mut ev: Event) {
-        let guard = WipeEventGuard(&mut ev);
-        let _ = deliver_to_opener_mut(id, guard.0);
-    }
-
     fn deliver_to_opener_mut(&mut self, id: NodeId, ev: &mut Event) {
         let _ = deliver_to_opener_mut(id, ev);
     }

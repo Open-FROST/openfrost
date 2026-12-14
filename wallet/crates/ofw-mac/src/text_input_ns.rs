@@ -5,7 +5,8 @@ use ofw_ui::{Event, Point, Rect};
 use crate::events::{translate_key_event, view_point_to_logical};
 use crate::objc::{from_ns_string, sel, send_id_0, Id, NSPoint, NSRange, NSRect, NIL, YES};
 use crate::objc_msg::{
-    send_bool_1_sel, send_point_2, send_rect_1_rect, send_rect_2_rect_id, send_u16_0, send_u64_0,
+    send_bool_0, send_bool_1_sel, send_point_2, send_rect_1_rect, send_rect_2_rect_id, send_u16_0,
+    send_u64_0,
 };
 use crate::text_input::Utf16Range;
 use crate::view::view_bounds;
@@ -20,6 +21,17 @@ pub(crate) unsafe fn event_key_code(event: Id) -> Option<u16> {
     }
     // SAFETY: `event` is a valid key `NSEvent` by caller contract.
     Some(unsafe { send_u16_0(event, sel(c"keyCode")) })
+}
+
+/// # Safety
+///
+/// `event` must be null or a valid key `NSEvent`.
+pub(crate) unsafe fn event_is_repeat(event: Id) -> bool {
+    if event.is_null() {
+        return false;
+    }
+    // SAFETY: `event` is a valid key `NSEvent` responding to `isARepeat`.
+    unsafe { send_bool_0(event, sel(c"isARepeat")) == YES }
 }
 
 /// # Safety

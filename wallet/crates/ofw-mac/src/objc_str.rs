@@ -8,6 +8,7 @@ use std::sync::atomic::{compiler_fence, Ordering};
 use crate::objc::{class, objc_msgSend, sel, send_id_0, Bool, Id, NSRange, OwnedObj, Sel, YES};
 
 const NS_UTF8_STRING_ENCODING: usize = 4;
+const MAX_NS_STRING_BYTES: usize = 16 * 1024 * 1024;
 
 pub fn ns_string(text: &str) -> OwnedObj {
     let cls = class(c"NSString");
@@ -68,10 +69,12 @@ unsafe fn copy_ns_string_utf8(obj: Id) -> Option<String> {
     if len_u16 == 0 {
         return Some(String::new());
     }
-    if max_bytes == 0 {
+    if max_bytes == 0 || max_bytes > MAX_NS_STRING_BYTES {
         return None;
     }
-    let mut buf = vec![0u8; max_bytes];
+    let mut buf = Vec::new();
+    buf.try_reserve_exact(max_bytes).ok()?;
+    buf.resize(max_bytes, 0);
     // SAFETY: `obj` is a non-null `NSString` and `buf` is a live writable buffer.
     let Some(used) = (unsafe { read_ns_string_bytes(obj, len_u16, &mut buf) }) else {
         wipe_raw_bytes(&mut buf);

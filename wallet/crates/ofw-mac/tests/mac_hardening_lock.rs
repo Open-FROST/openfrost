@@ -12,6 +12,8 @@ use ofw_ui::{
 struct LockOnPopupHost {
     locked: bool,
     opener: Option<NodeId>,
+    right_down: Option<Point>,
+    dispatched: usize,
     clipboard_writes: usize,
     cursor_sets: usize,
     announcements: usize,
@@ -23,6 +25,8 @@ impl LockOnPopupHost {
         LockOnPopupHost {
             locked: false,
             opener,
+            right_down: Some(Point::new(10.0, 10.0)),
+            dispatched: 0,
             clipboard_writes: 0,
             cursor_sets: 0,
             announcements: 0,
@@ -55,11 +59,13 @@ impl EffectHost for LockOnPopupHost {
     fn menu_opener(&self) -> Option<NodeId> {
         self.opener
     }
-    fn deliver_to_opener(&mut self, _id: NodeId, _ev: Event) {}
+    fn deliver_to_opener_mut(&mut self, _id: NodeId, _ev: &mut Event) {}
     fn take_right_down_point(&mut self) -> Option<Point> {
-        None
+        self.right_down.take()
     }
-    fn dispatch_event(&mut self, _ev: Event) {}
+    fn dispatch_event(&mut self, _ev: Event) {
+        self.dispatched += 1;
+    }
     fn request_redraw(&mut self) {}
     fn announce(&mut self, _a: &Announcement) {
         self.announcements += 1;
@@ -122,6 +128,8 @@ fn popup_locking_window_stops_trailing_effects_and_clears_opener() {
     assert_eq!(host.clipboard_writes, 0);
     assert_eq!(host.announcements, 0);
     assert_eq!(host.opener, None);
+    assert_eq!(host.right_down, None);
+    assert_eq!(host.dispatched, 0);
 }
 
 struct SimpleRows(usize);

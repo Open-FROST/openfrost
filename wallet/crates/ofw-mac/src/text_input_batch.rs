@@ -2,10 +2,10 @@
 
 use ofw_ui::{A11ySnapshot, App, AppEffect, Event, Handled, NodeId};
 
-use crate::effects::is_secure_focus;
+use crate::effects::{is_secure_focus, WipeEffects};
 use crate::secure::SecureInputState;
 use crate::text_input::ImeState;
-use crate::wipe::WipeEvents;
+use crate::wipe::{WipeEventGuard, WipeEvents};
 
 /// `EventBatch` pairs events built from one callback with the node focused when the batch started.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,12 +47,12 @@ impl EventBatch {
     /// `deliver` dispatches each event while focus stays on `origin_focus` with matching secure
     /// status, skipping `Text` after a handled `Key` and wiping every skipped or remaining event.
     pub fn deliver<H: TextInputHost, M: PartialEq>(
-        self,
+        mut self,
         host: &mut H,
         mut mark: impl FnMut(&mut H) -> M,
     ) {
         let origin = self.origin_focus;
-        let mut guard = WipeEvents(self.events);
+        let mut guard = WipeEvents(std::mem::take(&mut self.events));
         if guard.0.is_empty() {
             return;
         }
@@ -77,6 +77,14 @@ impl EventBatch {
     }
 }
 
+impl Drop for EventBatch {
+    fn drop(&mut self) {
+        for ev in &mut self.events {
+            ev.wipe_text();
+        }
+    }
+}
+
 fn dispatch_and_wipe<H: TextInputHost>(host: &mut H, ev: &mut Event) -> bool {
     let is_key = matches!(ev, Event::Key { .. });
     let handled = host.dispatch_mut(ev).is_handled();
@@ -96,20 +104,22 @@ pub trait TextInputHost {
     fn focus(&self) -> Option<NodeId>;
     /// `focus_changes` returns [`App::focus_changes`] for the host's `App`.
     fn focus_changes(&self) -> u64;
-    /// `dispatch` delivers one event and reports whether a widget handled the event.
-    fn dispatch(&mut self, ev: Event) -> Handled;
-    /// `dispatch_mut` delivers one event in place so sensitive text buffers wipe after routing.
-    fn dispatch_mut(&mut self, ev: &mut Event) -> Handled {
-        let moved = std::mem::replace(ev, Event::FocusWindow(false));
-        self.dispatch(moved)
+    /// `dispatch` delivers one event, reports whether a widget handled it and wipes its text on
+    /// every path.
+    fn dispatch(&mut self, mut ev: Event) -> Handled {
+        let guard = WipeEventGuard(&mut ev);
+        self.dispatch_mut(guard.0)
     }
-    /// `deliver_to` sends `ev` directly to `id` when eligible.
-    fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled;
-    /// `deliver_to_mut` sends `ev` directly to `id` in place so sensitive buffers wipe.
-    fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> Handled {
-        let moved = std::mem::replace(ev, Event::FocusWindow(false));
-        self.deliver_to(id, moved)
+    /// `dispatch_mut` delivers one event in place. The caller owns `ev` and wipes it, so a host
+    /// never moves its text out of the caller's guard.
+    fn dispatch_mut(&mut self, ev: &mut Event) -> Handled;
+    /// `deliver_to` sends `ev` directly to `id` when eligible and wipes its text on every path.
+    fn deliver_to(&mut self, id: NodeId, mut ev: Event) -> Handled {
+        let guard = WipeEventGuard(&mut ev);
+        self.deliver_to_mut(id, guard.0)
     }
+    /// `deliver_to_mut` sends `ev` directly to `id` in place. The caller owns `ev` and wipes it.
+    fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> Handled;
     /// `cancel_composition` sends the cancel of a discarded composition to `owner` through
     /// [`App::cancel_composition`], even behind a modal or while the window is locked.
     fn cancel_composition(&mut self, owner: NodeId);
@@ -132,25 +142,23 @@ impl TextInputHost for App {
         App::focus_changes(self)
     }
 
-    fn dispatch(&mut self, mut ev: Event) -> Handled {
-        self.handle_event_mut(&mut ev).0
-    }
-
     fn dispatch_mut(&mut self, ev: &mut Event) -> Handled {
-        self.handle_event_mut(ev).0
-    }
-
-    fn deliver_to(&mut self, id: NodeId, mut ev: Event) -> Handled {
-        App::deliver_to_mut(self, id, &mut ev).0
+        discard_effects(self.handle_event_mut(ev))
     }
 
     fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> Handled {
-        App::deliver_to_mut(self, id, ev).0
+        discard_effects(App::deliver_to_mut(self, id, ev))
     }
 
     fn cancel_composition(&mut self, owner: NodeId) {
-        let _ = App::cancel_composition(self, owner);
+        drop(WipeEffects(App::cancel_composition(self, owner)));
     }
+}
+
+/// `discard_effects` drops the effects of a step this host does not run, wiping clipboard text.
+fn discard_effects((handled, effects): (Handled, Vec<AppEffect>)) -> Handled {
+    drop(WipeEffects(effects));
+    handled
 }
 
 /// `ImeDriverHost` extends [`TextInputHost`] with scoped access to [`ImeState`] so native

@@ -160,13 +160,13 @@ impl TextInputHost for KeyHost {
     fn focus_changes(&self) -> u64 {
         self.app.focus_changes()
     }
-    fn dispatch(&mut self, ev: Event) -> Handled {
-        let (handled, fx) = self.app.handle_event(ev);
+    fn dispatch_mut(&mut self, ev: &mut Event) -> Handled {
+        let (handled, fx) = self.app.handle_event_mut(ev);
         self.sync_step(fx);
         handled
     }
-    fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled {
-        let (handled, fx) = self.app.deliver_to(id, ev);
+    fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> Handled {
+        let (handled, fx) = self.app.deliver_to_mut(id, ev);
         self.sync_step(fx);
         handled
     }

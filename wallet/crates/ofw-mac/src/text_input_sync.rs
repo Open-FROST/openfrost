@@ -82,7 +82,8 @@ impl ImeState {
 
     pub(crate) fn reconcile_post_preedit(&mut self, snapshot: &A11ySnapshot) -> bool {
         let Some(owner) = self.composing_node else {
-            return false;
+            // Marked text stored with no focused widget has no owner that could accept it.
+            return self.marked.is_some() && self.clear_composition();
         };
         if self.marked.is_none() || snapshot.focus != Some(owner) {
             return false;
@@ -228,8 +229,13 @@ impl ImeState {
     pub(crate) fn buffer_pending_insert(&mut self, mut text: String) {
         match &mut self.pending_insert {
             Some(existing) => {
-                existing.push_str(&text);
+                // A new buffer holds both parts, so growing never frees the old text unwiped.
+                let mut joined = String::with_capacity(existing.len() + text.len());
+                joined.push_str(existing);
+                joined.push_str(&text);
+                wipe_string(existing);
                 wipe_string(&mut text);
+                *existing = joined;
             }
             None => self.pending_insert = Some(text),
         }

@@ -5,6 +5,7 @@ use ofw_ui::{
 };
 
 use crate::menu::{has_popup_items, translate_menu_spec, MacMenuItem};
+use crate::wipe::{WipeEventGuard, WipeString};
 
 /// `is_secure_focus` reports whether keys need secure handling, through
 /// [`A11ySnapshot::is_secure_focus`]: the focused node is a secure text field, or the snapshot is
@@ -56,13 +57,14 @@ pub trait EffectHost {
     /// `menu_opener` returns the opener recorded for the currently open context menu, if any.
     fn menu_opener(&self) -> Option<NodeId>;
     /// `deliver_to_opener` sends `ev` to the widget that opened a menu, which `id` names, through
-    /// [`ofw_ui::App::deliver_to_opener`].
-    fn deliver_to_opener(&mut self, id: NodeId, ev: Event);
-    /// `deliver_to_opener_mut` sends `ev` to the menu opener in place so sensitive buffers wipe.
-    fn deliver_to_opener_mut(&mut self, id: NodeId, ev: &mut Event) {
-        let moved = std::mem::replace(ev, Event::FocusWindow(false));
-        self.deliver_to_opener(id, moved);
+    /// [`ofw_ui::App::deliver_to_opener`], and wipes its text on every path.
+    fn deliver_to_opener(&mut self, id: NodeId, mut ev: Event) {
+        let guard = WipeEventGuard(&mut ev);
+        self.deliver_to_opener_mut(id, guard.0);
     }
+    /// `deliver_to_opener_mut` sends `ev` to the menu opener in place. The caller owns `ev` and
+    /// wipes it, so a host never moves its text out of the caller's guard.
+    fn deliver_to_opener_mut(&mut self, id: NodeId, ev: &mut Event);
     /// `take_right_down_point` takes the stored right-button press point, when present.
     fn take_right_down_point(&mut self) -> Option<Point>;
     /// `dispatch_event` sends a follow-up toolkit event into `App`.
@@ -122,38 +124,96 @@ impl EffectBatch {
     }
 }
 
+impl Drop for EffectBatch {
+    /// A batch dropped unrun, by an unwind for example, still wipes its clipboard text.
+    fn drop(&mut self) {
+        wipe_clipboard_text(&mut self.effects);
+    }
+}
+
+/// `PendingEffects` owns a batch's effects not yet run and wipes their clipboard text on drop, so
+/// a host that unwinds mid-batch leaves no copied text behind.
+struct PendingEffects(std::vec::IntoIter<AppEffect>);
+
+impl Drop for PendingEffects {
+    fn drop(&mut self) {
+        wipe_clipboard_text(self.0.as_mut_slice());
+    }
+}
+
+/// `WipeEffects` holds effects outside an [`EffectBatch`], such as a step's effects before its
+/// batch exists or effects a host discards, and wipes their clipboard text on drop.
+pub(crate) struct WipeEffects(pub(crate) Vec<AppEffect>);
+
+impl Drop for WipeEffects {
+    fn drop(&mut self) {
+        wipe_clipboard_text(&mut self.0);
+    }
+}
+
+fn wipe_clipboard_text(effects: &mut [AppEffect]) {
+    for effect in effects {
+        if let AppEffect::Clipboard(text) = effect {
+            ofw_ui::wipe_string(text);
+        }
+    }
+}
+
 /// `run_effect_batch` applies `batch` through `host`, using the clipboard security recorded when
 /// [`ofw_ui::App`] produced `batch` even across nested context menu run loops while stopping
 /// remaining side effects if the window locks or closes during a nested loop.
-pub fn run_effect_batch(host: &mut impl EffectHost, batch: EffectBatch) {
+pub fn run_effect_batch(host: &mut impl EffectHost, mut batch: EffectBatch) {
     let start_gen = host.lifecycle_gen();
     let mut needs_redraw = false;
-    for effect in batch.effects {
+    let mut pending = PendingEffects(std::mem::take(&mut batch.effects).into_iter());
+    while !pending.0.as_slice().is_empty() {
+        // The host is asked before the next effect leaves `pending`, so a query that unwinds
+        // still wipes that effect's clipboard text.
         let invalid = host.is_locked() || host.lifecycle_gen() != start_gen;
-        match effect {
-            AppEffect::Redraw => needs_redraw = true,
-            AppEffect::SetCursor(cursor) if !invalid => host.set_cursor(cursor),
-            AppEffect::Clipboard(text) if !batch.block_clipboard && !invalid => {
-                host.write_clipboard(&text);
-            }
-            AppEffect::ShowMenu { opener, spec, at } if !invalid => {
-                show_context_menu(host, opener, &spec, at);
-            }
-            AppEffect::Announce(announcement) if !batch.block_announcements && !invalid => {
-                host.announce(&announcement);
-            }
-            _ => {}
-        }
+        let Some(effect) = pending.0.next() else {
+            break;
+        };
+        needs_redraw |= run_effect(host, &batch, effect, invalid);
     }
     if needs_redraw {
         host.request_redraw();
     }
 }
 
+/// `run_effect` applies one effect unless `invalid` or the batch's guards block it, wiping any
+/// clipboard text whether or not it reached the pasteboard. It reports a redraw request.
+fn run_effect(
+    host: &mut impl EffectHost,
+    batch: &EffectBatch,
+    effect: AppEffect,
+    invalid: bool,
+) -> bool {
+    match effect {
+        AppEffect::Redraw => return true,
+        AppEffect::SetCursor(cursor) if !invalid => host.set_cursor(cursor),
+        AppEffect::Clipboard(text) => {
+            let text = WipeString::new(text);
+            if !batch.block_clipboard && !invalid {
+                host.write_clipboard(&text);
+            }
+        }
+        AppEffect::ShowMenu { opener, spec, at } if !invalid => {
+            show_context_menu(host, opener, &spec, at);
+        }
+        AppEffect::Announce(announcement) if !batch.block_announcements && !invalid => {
+            host.announce(&announcement);
+        }
+        _ => {}
+    }
+    false
+}
+
 /// `run_effects` applies [`AppEffect`]s through `host`, snapshotting secure focus before running
-/// any effect and releasing the swallowed right mouse button after a context menu closes.
+/// any effect and releasing the swallowed right mouse button after a context menu closes. The batch
+/// owns the effects before the host is queried, so an unwinding query still wipes their text.
 pub fn run_effects(host: &mut impl EffectHost, effects: Vec<AppEffect>) {
-    let mut batch = EffectBatch::new(host.is_secure_focus(), effects);
+    let mut batch = EffectBatch::new(true, effects);
+    batch.block_clipboard = host.is_secure_focus();
     batch.block_announcements = host.is_locked();
     run_effect_batch(host, batch);
 }
@@ -188,8 +248,9 @@ fn show_context_menu(
     let popped = host.popup_context_menu(&items, at);
     let valid_after = !host.is_locked() && host.lifecycle_gen() == menu_gen;
     let _ = host.replace_menu_opener(if valid_after { prev } else { None });
-    if popped && valid_after {
-        if let Some(release_at) = host.take_right_down_point() {
+    if popped {
+        let release = host.take_right_down_point();
+        if let Some(release_at) = valid_after.then_some(release).flatten() {
             host.dispatch_event(Event::MouseUp {
                 at: release_at,
                 button: MouseButton::Right,

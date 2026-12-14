@@ -17,13 +17,23 @@ const ENC_ATTR_SUBSTR: &CStr = c"@@:{_NSRange=QQ}^{_NSRange=QQ}";
 const ENC_FIRST_RECT: &CStr = c"{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^{_NSRange=QQ}";
 const ENC_CHAR_INDEX: &CStr = c"Q@:{CGPoint=dd}";
 
-/// Invariant: `cls` is an un-registered `OFWView` class pair.
-pub(crate) fn register_query_methods(cls: Class) {
-    register_range_methods(cls);
-    register_geometry_methods(cls);
+/// `register_query_methods` attaches read-only `NSTextInputClient` query selectors on `OFWView`.
+///
+/// # Safety
+///
+/// `cls` must be an un-registered `OFWView` class pair.
+pub(crate) unsafe fn register_query_methods(cls: Class) {
+    // SAFETY: Caller guarantees `cls` is an un-registered `OFWView` class pair.
+    unsafe {
+        register_range_methods(cls);
+        register_geometry_methods(cls);
+    }
 }
 
-fn register_range_methods(cls: Class) {
+/// # Safety
+///
+/// `cls` must be an un-registered `OFWView` class pair.
+unsafe fn register_range_methods(cls: Class) {
     let methods: &[(&CStr, *const c_void, &CStr)] = &[
         (
             c"selectedRange",
@@ -52,7 +62,10 @@ fn register_range_methods(cls: Class) {
     }
 }
 
-fn register_geometry_methods(cls: Class) {
+/// # Safety
+///
+/// `cls` must be an un-registered `OFWView` class pair.
+unsafe fn register_geometry_methods(cls: Class) {
     let methods: &[(&CStr, *const c_void, &CStr)] = &[
         (
             c"validAttributesForMarkedText",

@@ -39,3 +39,11 @@ harness = false
 [[test]]
 name = "headless_activation"
 harness = false
+
+[[test]]
+name = "secure_key_repeat"
+harness = false
+
+[[test]]
+name = "step_wipe"
+harness = false

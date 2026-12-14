@@ -6,7 +6,7 @@ use ofw_ui::{A11yAction, A11yResult, A11yValue, App, AppEffect, Cursor, Event, H
 
 use crate::app::{active_handles, is_headless, try_with_state, try_with_state_mut, with_state_mut};
 use crate::app_effects::apply_effect_batch;
-use crate::effects::{is_secure_focus, EffectBatch};
+use crate::effects::{is_secure_focus, EffectBatch, WipeEffects};
 use crate::objc::{objc_msgSend, sel, Id, OwnedObj, Sel, NIL};
 use crate::secure::{catch_host_panic, reconcile_loop, CarbonHost, RecoveryHost, SecureInputState};
 use crate::secure_mac::MacCarbonHost;
@@ -44,7 +44,7 @@ impl RecoveryHost for MacRecoveryHost {
             s.menu_opener = None;
             s.pressed_secure_keys.clear();
             if let Some(owner) = s.ime.clear_after_panic() {
-                let _ = s.app.cancel_composition(owner);
+                drop(WipeEffects(s.app.cancel_composition(owner)));
             }
             s.secure_input
                 .set_secure_focus(is_secure_focus(&s.app.a11y_snapshot()));
@@ -186,12 +186,8 @@ pub(crate) fn perform_a11y_action(
     result
 }
 
-/// `deliver_to_node` sends `ev` directly to `id` through `App::deliver_to_mut` and wipes buffers.
-pub fn deliver_to_node(id: NodeId, mut ev: Event) -> Handled {
-    let guard = WipeEventGuard(&mut ev);
-    deliver_to_node_mut(id, guard.0)
-}
-
+/// `deliver_to_node_mut` sends `ev` directly to `id` through `App::deliver_to_mut` and wipes its
+/// text on every path.
 pub(crate) fn deliver_to_node_mut(id: NodeId, ev: &mut Event) -> Handled {
     let guard = WipeEventGuard(ev);
     run_app_step(|app| app.deliver_to_mut(id, guard.0))

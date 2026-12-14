@@ -4,7 +4,7 @@ use ofw_ui::{App, Event, Handled, Size};
 
 use crate::app_delegate::create_app_delegate;
 pub use crate::app_effects::{handle_context_menu_command, handle_menu_bar_command};
-pub use crate::app_host::{catch_app_panic, deliver_to_node};
+pub use crate::app_host::catch_app_panic;
 pub(crate) use crate::app_state::{
     active_handles, active_menu_handles, assert_main_thread, clear_state, has_state, is_headless,
     ns_app_is_active, try_with_state, try_with_state_mut, with_state, with_state_mut, AppState,
@@ -142,17 +142,17 @@ pub fn dispatch_event(mut ev: Event) -> Handled {
     dispatch_event_mut(guard.0)
 }
 
-/// `dispatch_event_mut` delivers `ev` in place to `App`, catches transient locks and applies
-/// effects.
+/// `dispatch_event_mut` delivers `ev` in place to `App`, catches transient locks, applies effects
+/// and wipes the text of `ev` on every path, with no `AppState` or a closed window included.
 pub fn dispatch_event_mut(ev: &mut Event) -> Handled {
+    let guard = WipeEventGuard(ev);
     let step = with_state_mut(|state| {
         if !state.window_open {
-            ev.wipe_text();
             return None;
         }
-        track_right_down(&mut state.right_down, ev);
+        track_right_down(&mut state.right_down, guard.0);
         let before = state.app.a11y_snapshot();
-        let (handled, effects) = state.app.handle_event_mut(ev);
+        let (handled, effects) = state.app.handle_event_mut(guard.0);
         Some(state.finish_step(&before, handled, effects))
     })
     .flatten();
@@ -205,8 +205,10 @@ pub fn reapply_cursor() {
 pub fn set_window_key(key: bool) {
     with_state_mut(|s| {
         if !key {
+            // Held secure keys stay tracked, and the new focus generation keeps their auto-repeat
+            // dropped after refocus.
+            s.pressed_secure_keys.note_blur();
             s.right_down = None;
-            s.pressed_secure_keys.clear();
             s.ime.abort_on_blur();
         }
         s.secure_input.set_window_key(key);
@@ -219,8 +221,10 @@ pub fn set_window_key(key: bool) {
 pub fn set_app_active(active: bool) {
     with_state_mut(|s| {
         if !active {
+            // Held secure keys stay tracked, and the new focus generation keeps their auto-repeat
+            // dropped after refocus.
+            s.pressed_secure_keys.note_blur();
             s.right_down = None;
-            s.pressed_secure_keys.clear();
             s.ime.abort_on_blur();
         }
         s.secure_input.set_app_active(active);

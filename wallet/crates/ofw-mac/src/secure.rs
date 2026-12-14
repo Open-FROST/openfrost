@@ -8,7 +8,6 @@ use ofw_ui::{A11ySnapshot, Event, Key};
 use crate::effects::is_secure_focus;
 use crate::events::clean_typed_text;
 use crate::text_input::EventBatch;
-use crate::wipe::WipeEvents;
 
 /// This constant matches Carbon's `noErr` status code.
 pub const CARBON_NO_ERR: i32 = 0;
@@ -226,7 +225,7 @@ pub enum KeyDownPlan {
 }
 
 /// `retry_disable` runs up to `max_attempts` disable calls while [`SecureInputState::needs_disable`]
-/// remains true, returning whether Carbon secure input is off.
+/// remains true, returning `true` when no pending disable remains.
 pub fn retry_disable(
     state: &mut SecureInputState,
     carbon: &mut impl CarbonHost,
@@ -257,7 +256,6 @@ pub fn filter_direct_batch(secure: &SecureInputState, batch: EventBatch) -> Opti
         _ => false,
     });
     if blocks {
-        let _wipe = WipeEvents(batch.events);
         return None;
     }
     Some(batch)

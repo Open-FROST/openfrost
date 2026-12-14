@@ -20,6 +20,11 @@ pub struct ProbeHost {
     pub nested: Option<Nested>,
     /// This count records each call that discards the native input context's marked text.
     pub discards: usize,
+    /// When set, this many `with_ime` calls run before the next one panics without running its
+    /// closure, as a native host does when it cannot borrow its state.
+    pub ime_calls_before_panic: Option<usize>,
+    /// This count records each `with_ime` call, the one that panics included.
+    pub ime_calls: usize,
 }
 
 impl ProbeHost {
@@ -39,6 +44,8 @@ impl ProbeHost {
             secure,
             nested: None,
             discards: 0,
+            ime_calls_before_panic: None,
+            ime_calls: 0,
         }
     }
 
@@ -72,16 +79,16 @@ impl TextInputHost for ProbeHost {
     fn focus_changes(&self) -> u64 {
         self.app.focus_changes()
     }
-    fn dispatch(&mut self, ev: Event) -> Handled {
-        let (handled, effects) = self.app.handle_event(ev);
+    fn dispatch_mut(&mut self, ev: &mut Event) -> Handled {
+        let (handled, effects) = self.app.handle_event_mut(ev);
         self.settle(effects);
         if let Some(nested) = self.nested.take() {
             nested(self);
         }
         handled
     }
-    fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled {
-        let (handled, effects) = self.app.deliver_to(id, ev);
+    fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> Handled {
+        let (handled, effects) = self.app.deliver_to_mut(id, ev);
         self.settle(effects);
         handled
     }
@@ -96,6 +103,11 @@ impl TextInputHost for ProbeHost {
 
 impl ImeDriverHost for ProbeHost {
     fn with_ime<R>(&mut self, f: impl FnOnce(&mut ImeState) -> R) -> R {
+        self.ime_calls += 1;
+        if let Some(left) = self.ime_calls_before_panic.as_mut() {
+            assert!(*left > 0, "the IME state is borrowed");
+            *left -= 1;
+        }
         f(&mut self.ime)
     }
 }

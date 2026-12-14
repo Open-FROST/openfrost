@@ -23,16 +23,8 @@ impl<H: TextInputHost> TextInputHost for PairHost<'_, H> {
         self.0.focus_changes()
     }
 
-    fn dispatch(&mut self, ev: Event) -> Handled {
-        self.0.dispatch(ev)
-    }
-
     fn dispatch_mut(&mut self, ev: &mut Event) -> Handled {
         self.0.dispatch_mut(ev)
-    }
-
-    fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled {
-        self.0.deliver_to(id, ev)
     }
 
     fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> Handled {

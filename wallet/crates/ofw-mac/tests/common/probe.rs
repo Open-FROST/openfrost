@@ -34,6 +34,8 @@ pub enum Act {
     OpenMenu,
     /// The probe panics.
     Panic,
+    /// The probe copies the text this function makes to the clipboard.
+    Copy(fn() -> String),
 }
 
 /// `ProbeHandle` shares a probe's state with the test that built the probe.
@@ -133,6 +135,7 @@ fn run(caller: &dyn Widget, act: Act, cx: &mut EventCx) {
             cx.show_menu(caller, MenuSpec { items: vec![item] }, Point::ZERO);
         }
         Act::Panic => panic!("probe panic"),
+        Act::Copy(make) => cx.set_clipboard(caller, make()),
     }
 }
 

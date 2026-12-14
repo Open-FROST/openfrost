@@ -13,7 +13,9 @@ use crate::objc_msg::{send_id_1_id, send_void_1_id};
 use crate::secure::KeyDownPlan;
 use crate::text_input::Utf16Range;
 use crate::text_input_mac_query::register_query_methods;
-use crate::text_input_ns::{event_characters, event_key_code, extract_text_arg, translate_ns_key};
+use crate::text_input_ns::{
+    event_characters, event_is_repeat, event_key_code, extract_text_arg, translate_ns_key,
+};
 
 const ENC_INSERT_TEXT: &CStr = c"v@:@{_NSRange=QQ}";
 const ENC_DO_COMMAND: &CStr = c"v@::";
@@ -32,12 +34,17 @@ pub unsafe fn register_text_input(cls: Class) {
             let _ = class_addProtocol(cls, proto);
         }
     }
-    register_key_and_edit_methods(cls);
-    register_query_methods(cls);
+    // SAFETY: Caller guarantees `cls` is an un-registered `OFWView` class pair.
+    unsafe {
+        register_key_and_edit_methods(cls);
+        register_query_methods(cls);
+    }
 }
 
-/// Invariant: `cls` is an un-registered `OFWView` class pair.
-fn register_key_and_edit_methods(cls: Class) {
+/// # Safety
+///
+/// `cls` must be an un-registered `OFWView` class pair.
+unsafe fn register_key_and_edit_methods(cls: Class) {
     let methods: &[(&CStr, *const c_void, &CStr)] = &[
         (c"keyDown:", on_key_down as *const c_void, c"v@:@"),
         (c"keyUp:", on_key_up as *const c_void, c"v@:@"),
@@ -77,15 +84,17 @@ extern "C" fn on_key_down(this: Id, _cmd: Sel, event: Id) {
 
 fn run_key_down(this: Id, event: Id) {
     // SAFETY: `event` is non-null and AppKit passes a valid key `NSEvent` to `keyDown:`.
-    let (key_code, key_ev, chars) = unsafe {
+    let (key_code, is_repeat, key_ev, chars) = unsafe {
         (
             event_key_code(event),
+            event_is_repeat(event),
             translate_ns_key(event, true),
             event_characters(event),
         )
     };
-    if let Some(code) = key_code {
-        app_ime::record_key_down(code, key_ev.as_ref());
+    // A refused repeat returns here, so `chars` drops through its `WipeString`.
+    if key_code.is_some_and(|code| !app_ime::record_key_down(code, key_ev.as_ref(), is_repeat)) {
+        return;
     }
     if let Some(cmd_id) = edit_shortcut_command(key_ev.as_ref()) {
         app::handle_menu_bar_command(cmd_id);
