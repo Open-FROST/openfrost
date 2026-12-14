@@ -5,8 +5,8 @@
 //! word, and no part of it goes missing without the node saying so.
 
 use ofw_ui::{
-    A11yNode, A11ySnapshot, A11yValue, App, Role, Size, States, Theme, TxDiagram, TxInput, TxModel,
-    TxOutput,
+    A11yAction, A11yNode, A11yResult, A11ySnapshot, A11yValue, App, Role, Size, States, Theme,
+    TxDiagram, TxInput, TxModel, TxOutput,
 };
 
 /// `PART_CHARS` is the most characters one identifier node holds, and `MAX_PARTS` the most nodes
@@ -152,5 +152,20 @@ fn a_script_past_the_node_cap_says_how_many_bytes_are_not_shown() {
         };
         assert_eq!(name, &want);
         assert_eq!(text, &script[i * PART_CHARS..n * PART_CHARS], "{name}");
+    }
+}
+
+#[test]
+fn an_identifier_is_read_but_takes_no_caret_or_selection_move() {
+    let mut app = app_for(&"ab".repeat(300));
+    let snap = app.a11y_snapshot();
+    let ids: Vec<_> = ["Outpoint", "Script"]
+        .map(|name| node(&snap, name).id)
+        .into();
+    for id in ids {
+        for action in [A11yAction::SetCaret(3), A11yAction::SetSelection(0, 5)] {
+            let (result, _) = app.perform_a11y(id, action, None);
+            assert_eq!(result, A11yResult::Unsupported);
+        }
     }
 }

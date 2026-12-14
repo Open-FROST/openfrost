@@ -198,10 +198,10 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
 
 ## Accessibility
 
-`access.rs` and its private submodules (`access_id.rs`, `access_id_alias.rs`,
-`access_released.rs`, `access_role.rs`, `access_meta.rs`, `access_state.rs`, `access_action.rs`,
-`access_text.rs`, `access_tree.rs`, `access_builder.rs`, `access_builder_finish.rs`,
-`access_builder_place.rs`, `access_record.rs`, `access_reach.rs`, `access_validate.rs`,
+`access.rs` and its private submodules (`access_id.rs`, `access_id_alias.rs`, `access_released.rs`,
+`access_role.rs`, `access_meta.rs`, `access_state.rs`, `access_action.rs`, `access_text.rs`,
+`access_tree.rs`, `access_builder.rs`, `access_builder_finish.rs`, `access_builder_place.rs`,
+`access_record.rs`, `access_record_match.rs`, `access_reach.rs`, `access_validate.rs`,
 `access_relations.rs`, `access_diff.rs`, `access_diff_equal.rs`, `access_diff_text.rs`,
 `access_json.rs`, `access_json_event.rs` and `json_writer.rs`) implement the schema from section 2
 of [../design/wallet-accessibility.md](../design/wallet-accessibility.md). `access_builder.rs` holds
@@ -373,7 +373,8 @@ node when the build ends. `access_reach.rs` plans the seal.
   where the widget was placed, and its focus stops as live ids of the build. Each record also tracks
   whether the widget and all its unplaced children completed their build without unwinding. `App`
   keeps the records beside the secure set, with the snapshot. A locked snapshot keeps its build's
-  records too.
+  records too. `access_record_match.rs` rolls back the records an unwound build added, clears the
+  ownership of collided nodes and matches widgets across builds by slot path and live widget id.
 - **Secure publishers.** `A11yBuilder` tracks the widget it builds now. It records that widget as
   the publisher of each node it adds. Only the builder sets a node's id, parent and children.
   `finish` puts back the id and parent `add_leaf` assigned and rebuilds each node's children, so no
@@ -403,13 +404,16 @@ node when the build ends. `access_reach.rs` plans the seal.
   each node the keyboard reaches. `App::perform_a11y` rejects actions on disabled or inaccessible
   nodes and on nodes outside an open modal, blocks
   unsupported actions, rejects text writes on read-only nodes while keeping caret and selection
-  navigation available, and routes valid actions into the `Widget::perform_a11y` of the widget
-  that published the node, and of no other. Whatever the widget
-  answers, `App` drains its queues and publishes the state it changed. A rejected value can
-  therefore still mark a field invalid and announce the reason. A platform bridge discovers
-  `A11yAction::ScrollToRow` on any `Role::Table` node whose `actions.scroll_to` flag is true, with
-  the logical row count in `table_info.rows`. `ScrollToRow` stays index-based because accessibility
-  protocols address rows by index, and the table checks bounds when the action arrives.
+  navigation available on text fields, and routes valid actions into the `Widget::perform_a11y` of
+  the widget that published the node, and of no other. Whatever the widget answers, `App` drains its
+  queues and publishes the state it changed. A rejected value can therefore still mark a field
+  invalid and announce the reason. Static text (`Role::Text`) that lists no text action publishes
+  its `TextInfo` to be read by character and by word only. `App` answers a caret or selection move
+  on it as unsupported, as the macOS bridge refuses a selection set on read-only text. A platform
+  bridge discovers `A11yAction::ScrollToRow` on any `Role::Table` node whose `actions.scroll_to`
+  flag is true, with the logical row count in `table_info.rows`. `ScrollToRow` stays index-based
+  because accessibility protocols address rows by index, and the table checks bounds when the action
+  arrives.
 
 ## Rendering
 
@@ -685,16 +689,16 @@ chrome widgets.
   change and wallet label. The group holds an `Amount` text node with the exact amount, then the
   identifiers: an input's `Outpoint` and `Address or script`, and an output's `Address` and
   `Script`. Each identifier is a read-only `Text` node with `TextInfo`, so a screen reader moves
-  through it by character and by word. A blank one gets no node. `BoxRows` in
-  `tx_diagram/paint_text.rs` places a box's lines for paint and for these nodes alike. The amount
-  node takes the amount's rows. The identifier the box paints takes its primary line, and one it
-  does not paint takes an empty rect at the line's start, so a pointer hit over painted text finds
-  what is painted there. An identifier of up to 65,536 characters is one node. A longer one splits
-  into parts of 65,536 characters, such as `Script, part 1 of 2`, so a hex script splits between
-  bytes. An identifier takes at most four parts, 131,072 bytes of script, more than the 100,000-byte
-  data-carrier outputs Bitcoin Core 30 relays. Past that, its last part says how many bytes it
-  leaves out, such as `Script, part 4 of 4, 3 more bytes not shown`. So an entry holds at most nine
-  nodes. Detail nodes carry input sighash types and collision-free keys.
+  through it by character and by word. It takes no caret or selection move. A blank one gets no
+  node. `BoxRows` in `tx_diagram/paint_text.rs` places a box's lines for paint and for these nodes
+  alike. The amount node takes the amount's rows. The identifier the box paints takes its primary
+  line, and one it does not paint takes an empty rect at the line's start, so a pointer hit over
+  painted text finds what is painted there. An identifier of up to 65,536 characters is one node. A
+  longer one splits into parts of 65,536 characters, such as `Script, part 1 of 2`, so a hex script
+  splits between bytes. An identifier takes at most four parts, 131,072 bytes of script, more than
+  the 100,000-byte data-carrier outputs Bitcoin Core 30 relays. Past that, its last part says how
+  many bytes it leaves out, such as `Script, part 4 of 4, 3 more bytes not shown`. So an entry holds
+  at most nine nodes. Detail nodes carry input sighash types and collision-free keys.
 - **Dialog and ColumnWidthDialog.** `widgets/dialog.rs` hosts a background widget and an internal
   modal sheet child that publishes `States::MODAL` only while open. Every child inside the open
   sheet sits inside the modal node, so opening and closing never lock the window. Closing an already
@@ -766,6 +770,8 @@ chrome widgets.
   and pixel-exact focus rings including window edges.
 - `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
   header and body stops. It also checks a focused body stop that leaves the focus order.
+- `tests/window_focus.rs` checks that `Event::FocusWindow` reaches the focused widget, so it learns
+  when the window loses focus and when it gets focus back.
 - `tests/unreached_widgets.rs` checks that a queued clipboard write or context menu from a widget a
   caught build panic left unbuilt drops, and that the same widget's write and menu pass once the
   build reaches it. An unbuilt widget on a built sibling's id locks the window, and its write and
