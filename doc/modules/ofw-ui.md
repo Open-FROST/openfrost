@@ -701,7 +701,8 @@ chrome widgets.
   of its last command drain in the same turn as the close. The layer owns the popup's opener and
   anchor and reapplies them to the hosted menu, so a menu that replaces an open popup through
   `menu_mut` takes focus and routes commands to the same opener. Reopening in the turn that closed
-  the popup drops the queued focus return. Every layout, whatever path runs it, first records the
+  the popup drops the queued focus return. A reopening for the opener it just closed for keeps the
+  stop that close would have restored, unless `open_at_with_focus` names another. Every layout, whatever path runs it, first records the
   focus stop that a newly opened popup returns to.
 
 ## Tests

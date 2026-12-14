@@ -10,6 +10,8 @@ use crate::geometry::{Point, Size};
 pub(super) struct LayerState {
     pub(super) open: bool,
     pub(super) opener: Option<NodeId>,
+    /// This field remembers the opener of the last close until the next opening.
+    closed_opener: Option<NodeId>,
     pub(super) anchor: Point,
     pub(super) focused_menu: Option<NodeId>,
     pub(super) restore_focus: Option<NodeId>,
@@ -22,7 +24,9 @@ pub(super) struct LayerState {
 
 impl LayerState {
     /// `mark_open` records a new opening. A restoration that an earlier close queued in the same
-    /// turn is superseded, because the popup takes focus again.
+    /// turn is superseded, because the popup takes focus again. When the popup reopens for the
+    /// opener it just closed for, it keeps the stop that close would have restored, unless the
+    /// caller names one.
     pub(super) fn mark_open(
         &mut self,
         opener: Option<NodeId>,
@@ -30,8 +34,10 @@ impl LayerState {
         restore_focus: Option<NodeId>,
         explicit_restore: bool,
     ) {
+        let same_opener = opener.is_some() && self.closed_opener.take() == opener;
+        let queued = self.pending_focus.flatten().filter(|_| same_opener);
         (self.opener, self.anchor) = (opener, anchor);
-        self.restore_focus = restore_focus;
+        self.restore_focus = queued.filter(|_| !explicit_restore).or(restore_focus);
         self.explicit_restore = explicit_restore;
         self.open = true;
         self.needs_initial_focus = true;
@@ -43,7 +49,7 @@ impl LayerState {
     pub(super) fn mark_closed(&mut self) -> Option<NodeId> {
         self.open = false;
         self.needs_initial_focus = false;
-        self.opener = None;
+        self.closed_opener = self.opener.take();
         self.focused_menu = None;
         self.restore_focus.take()
     }
