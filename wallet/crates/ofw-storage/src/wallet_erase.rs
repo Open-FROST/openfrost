@@ -63,25 +63,31 @@ pub(crate) fn erase_entries(
 }
 
 /// Reads the keyring, which a fresh erase requires and a resumed erase may find wiped or gone.
-/// Any other read failure stops a resumed erase too, because the keyring may still open with a
-/// live item that erase must delete.
+/// Any other read or parse failure stops a resumed erase too, because the keyring may still open
+/// with a live item that erase must delete.
 fn read_keyring_for_erase(
     root: &mut HardenedRoot,
     resuming: bool,
 ) -> Result<Option<Keyring>, StorageError> {
-    let parsed = root
-        .read_keyring()
-        .map_err(|e| StorageError::Io(e.op(), e.kind()))
-        .and_then(|bytes| bytes.ok_or(StorageError::NotFound))
-        .and_then(|bytes| {
-            Keyring::parse(&bytes, Platform::Desktop)
-                .map_err(|e| StorageError::KeyslotStart(StartError::Format(e)))
-        });
-    match parsed {
+    let read = root.read_keyring();
+    let Some(bytes) = read.map_err(|e| StorageError::Io(e.op(), e.kind()))? else {
+        return if resuming {
+            Ok(None)
+        } else {
+            Err(StorageError::NotFound)
+        };
+    };
+    match Keyring::parse(&bytes, Platform::Desktop) {
         Ok(keyring) => Ok(Some(keyring)),
-        Err(StorageError::NotFound | StorageError::KeyslotStart(_)) if resuming => Ok(None),
-        Err(err) => Err(err),
+        Err(_) if resuming && wipe_began(&bytes) => Ok(None),
+        Err(err) => Err(StorageError::KeyslotStart(StartError::Format(err))),
     }
+}
+
+/// Reports whether erase's wipe reached the keyring. The wipe writes zeros from the first byte,
+/// and every keyring starts with the nonzero magic `OFKR`.
+fn wipe_began(bytes: &[u8]) -> bool {
+    bytes.first() == Some(&0)
 }
 
 /// Returns the store that one of its live `pwslot` items opened at or above the version floor.

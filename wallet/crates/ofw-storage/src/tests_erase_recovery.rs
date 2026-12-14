@@ -111,3 +111,24 @@ fn a_resumed_erase_stops_on_a_keyring_that_it_cannot_read() {
     erase_wallet(&wdir, &mut kc).expect("the retry finishes");
     assert!(unlock_items(&kc).is_empty());
 }
+
+#[test]
+fn a_resumed_erase_skips_the_proof_only_for_a_keyring_that_its_wipe_reached() {
+    let dir = TestDir::new("erase-resume-unparseable");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    keychain_wallet(&wdir, &mut kc);
+    let (keyring, record) = (wdir.join("keyring"), wdir.join("erase"));
+    fs::write(&record, b"OFERASE1").unwrap();
+    fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
+    let mut bytes = fs::read(&keyring).unwrap();
+    bytes.push(0);
+    fs::write(&keyring, &bytes).unwrap();
+
+    assert!(erase_wallet(&wdir, &mut kc).is_err());
+    assert_eq!(unlock_items(&kc).len(), 1);
+    assert!(keyring.exists() && record.exists());
+    bytes[..4].fill(0);
+    fs::write(&keyring, &bytes).unwrap();
+    erase_wallet(&wdir, &mut kc).expect("the wipe had begun");
+    assert_erased(&wdir);
+}
