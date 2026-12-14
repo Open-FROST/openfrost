@@ -38,9 +38,9 @@ pub(crate) fn recover(case: &mut Case, password: Option<&Password>, trace: &str)
     match probe_wallet(&case.dir, &case.kc) {
         Ok(WalletProbe::Empty) => recreate(case, trace),
         Ok(WalletProbe::ErasePending) => erase(case, "resumed erase", trace),
-        Ok(WalletProbe::Locked { slot_count, .. }) => {
+        Ok(WalletProbe::Locked { .. }) => {
             if !case.below_floor {
-                open_committed(case, password, slot_count, trace);
+                open_committed(case, password, trace);
             }
             erase(case, "erase", trace);
         }
@@ -125,13 +125,13 @@ fn assert_refusal(opened: &Opened, keychain: bool, gone: bool, trace: &str) {
     );
 }
 
-/// Opens a committed wallet with each credential that the scenario requires. The keychain item
-/// must open a wallet whose scenario enrolled a keychain slot. The password must open a wallet
-/// that holds the password's slot. Each open refuses a missing floor first, and confirms the floor
-/// only when the floor item is really gone.
-fn open_committed(case: &mut Case, password: Option<&Password>, slots: usize, trace: &str) {
+/// Opens a committed wallet with each credential that the scenario gave the wallet. The keychain
+/// item must open a wallet whose scenario enrolled a keychain slot, and `password` must open the
+/// wallet too. The scenario decides, not the slot count, because only a whole wallet commits
+/// without its record. Each open refuses a missing floor first, and confirms the floor only when
+/// the floor item is really gone.
+fn open_committed(case: &mut Case, password: Option<&Password>, trace: &str) {
     let keychain = case.opens_with_keychain;
-    let password = password.filter(|_| slots > 1 || !keychain);
     if !keychain && password.is_none() {
         return;
     }
@@ -148,4 +148,18 @@ fn open_committed(case: &mut Case, password: Option<&Password>, slots: usize, tr
         keychain_ok && password_ok,
         "{trace}: committed wallet: keychain {by_keychain:?}, password {by_password:?}"
     );
+}
+
+/// Recovery opens a committed wallet with every credential of its scenario, whatever the slot
+/// count. A keychain wallet whose scenario claims a password it lacks thus fails recovery.
+#[test]
+#[should_panic(expected = "committed wallet")]
+fn recovery_opens_with_every_credential_of_the_scenario() {
+    let mut case = Case::new("recover-credentials", false);
+    let created = create_wallet(&case.dir, CreateAuth::Keychain, &mut case.kc, T0);
+    drop(created.unwrap());
+    case.opens_with_keychain = true;
+    expect_committed_floor(&mut case, "one keychain slot");
+    let password = crate::tests_lifecycle::pw("correct-horse-not-enrolled");
+    recover(&mut case, Some(&password), "one keychain slot");
 }
