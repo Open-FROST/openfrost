@@ -174,6 +174,16 @@ impl HeadlessA11y {
         with_state_mut(|s| s.menu_opener = prev);
     }
 
+    /// `script_context_choice` makes the next context menu that opens choose its item `id` as
+    /// AppKit does when the user picks it inside the menu's tracking loop while handling `event`.
+    ///
+    /// # Safety
+    ///
+    /// `event` must be null or a live `NSEvent` until that menu opens or this host drops.
+    pub unsafe fn script_context_choice(&mut self, event: *mut c_void, id: u32) {
+        with_state_mut(|s| s.headless_effects.context_choice = Some((event, id)));
+    }
+
     /// `teardown` marks the headless window closed and destroys every cached accessibility element.
     pub fn teardown(&mut self) {
         mark_window_closed();

@@ -18,14 +18,14 @@ mod mac {
     use super::common::a11y_main::run_main_thread_tests;
     use super::common::a11y_objc::{msg_id, sel, Id, Sel, NIL};
     use super::common::ns_keys::{
-        focus, key_down_event, mouse_event, press, release, secure_and_plain, COMMAND_X, KEY_A,
-        KEY_X,
+        focus, key_down_event, mouse_event, press, release, secure_and_plain, KeyCap, COMMAND_X,
+        KEY_A, KEY_X,
     };
     use super::common::probe::{Act, On, ProbeHandle, MENU_ITEM};
     use ofw_mac::a11y::HeadlessA11y;
     use ofw_mac::menu::MenuAction::Standard;
     use ofw_mac::menu::StandardAction::Zoom;
-    use ofw_ui::Key;
+    use ofw_ui::{Event, Key};
 
     #[link(name = "objc")]
     extern "C" {
@@ -143,6 +143,37 @@ mod mac {
         );
     }
 
+    /// `RETURN` is `kVK_Return`, which chooses the highlighted item of an open menu.
+    const RETURN: KeyCap = KeyCap {
+        code: 36,
+        chars: "\r",
+        flags: 0,
+    };
+
+    fn keyboard_menu_choice_inside_a_press_stops_its_text() {
+        let (mut host, secure, _plain) = secure_and_plain();
+        host.set_active(true);
+        secure.on(On::KeyDown, Act::OpenMenu);
+        let event = key_down_event(RETURN, false);
+        // SAFETY: `event` is a live autoreleased key `NSEvent` until this test's pool drains.
+        unsafe { host.script_context_choice(event, MENU_ITEM) };
+        press(&host, KEY_A, false);
+        let commands = secure.events.borrow();
+        let ran = commands
+            .iter()
+            .filter(|ev| matches!(ev, Event::MenuCommand(_)));
+        assert_eq!(
+            ran.count(),
+            1,
+            "the menu chosen inside the press runs its command"
+        );
+        assert_eq!(
+            *secure.text.borrow(),
+            "",
+            "the interrupted press types nothing"
+        );
+    }
+
     const TESTS: &[(&str, fn())] = &[
         (
             "standard_action_key_equivalent_is_tracked",
@@ -159,6 +190,10 @@ mod mac {
         (
             "context_item_key_equivalent_is_tracked",
             context_item_key_equivalent_is_tracked,
+        ),
+        (
+            "keyboard_menu_choice_inside_a_press_stops_its_text",
+            keyboard_menu_choice_inside_a_press_stops_its_text,
         ),
     ];
 

@@ -7,10 +7,11 @@ use crate::app::{
     try_with_state_mut, with_state_mut,
 };
 use crate::app_host::deliver_to_opener_mut;
+use crate::app_keys::with_headless_event;
 use crate::effects::{
     is_secure_focus, route_context_menu_command, run_effect_batch, EffectBatch, EffectHost,
 };
-use crate::menu::{MacMenuItem, CMD_PASTE};
+use crate::menu::{MacMenuItem, MenuAction::Context, CMD_PASTE};
 use crate::objc::{sel, YES};
 use crate::objc_msg::send_bool_0;
 use crate::secure_keys::{can_paste_into_snapshot, read_paste_guarded};
@@ -134,7 +135,15 @@ impl EffectHost for MacEffectHost {
 
     fn popup_context_menu(&mut self, items: &[MacMenuItem], at: Point) -> bool {
         if is_headless() {
-            with_state_mut(|s| s.headless_effects.menu_suppressed += 1);
+            let choice = with_state_mut(|s| {
+                s.headless_effects.menu_suppressed += 1;
+                s.headless_effects.context_choice.take()
+            });
+            if let Some((event, id)) = choice.flatten() {
+                // SAFETY: `HeadlessA11y::script_context_choice` keeps `event` null or live until
+                // a context menu opens, and this one is opening.
+                unsafe { with_headless_event(event, || menu_mac::choose_item(Context(id))) };
+            }
             return false;
         }
         let Some((view_ptr, target_ptr)) = active_menu_handles() else {

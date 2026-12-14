@@ -21,6 +21,9 @@ pub(crate) struct HeadlessEffects {
     pub(crate) announcements_suppressed: usize,
     /// `posted` lists accessibility notifications delivered in headless mode, for tests.
     pub(crate) posted: Vec<&'static str>,
+    /// `context_choice` is the event and item id the next context menu chooses in headless mode,
+    /// as a user does inside AppKit's menu tracking loop.
+    pub(crate) context_choice: Option<(Id, u32)>,
 }
 
 impl HeadlessEffects {

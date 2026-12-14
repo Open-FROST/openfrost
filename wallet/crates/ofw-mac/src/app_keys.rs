@@ -7,8 +7,9 @@ use std::cell::Cell;
 
 use ofw_ui::A11ySnapshot;
 
-use crate::app::{is_headless, with_state, with_state_mut};
+use crate::app::{catch_app_panic, is_headless, with_state, with_state_mut};
 use crate::app_host::reconcile_secure_input;
+use crate::app_ime;
 use crate::events::press_types_text;
 use crate::objc::{class, sel, send_id_0, Id, NIL};
 use crate::secure::{filter_direct_batch, KeyDownPlan};
@@ -101,8 +102,8 @@ pub(crate) fn allow_key_up(press: KeyPress) -> bool {
 
 /// `run_menu_action` runs the chosen menu item's `action` for `event`, the event AppKit is
 /// handling. A key equivalent goes through the same tracker call as a `keyDown:` press, so its
-/// repeats and release follow it, and a refused press runs nothing; any other event, such as a
-/// mouse click, runs `action` directly.
+/// repeats and release follow it, and a refused press runs nothing; an admitted one runs inside a
+/// `keyDown:` bracket. Any other event, such as a mouse click, runs `action` directly.
 ///
 /// # Safety
 ///
@@ -112,11 +113,29 @@ pub(crate) unsafe fn run_menu_action(event: Id, action: impl FnOnce()) {
     if unsafe { is_key_down_event(event) } {
         // SAFETY: `event` is a live key-down `NSEvent`, so it answers the key selectors.
         let press = unsafe { key_press(event) };
-        if !press.is_some_and(admit_key_equivalent) {
-            return;
+        if press.is_some_and(admit_key_equivalent) {
+            in_key_down(action);
         }
+        return;
     }
     action();
+}
+
+/// `in_key_down` runs a keyboard menu `action` inside a `keyDown:` bracket, as a nested
+/// `keyDown:` runs, so the command stops every event batch in flight and aborts a press it
+/// interrupts. With the window closed, `action` runs alone.
+fn in_key_down(action: impl FnOnce()) {
+    let mut action = Some(action);
+    // The command runs inside its own catcher, so a caught panic still ends the bracket and hands
+    // an interrupted `keyDown:` its origin back.
+    app_ime::key_down(|| {
+        if let Some(run) = action.take() {
+            catch_app_panic((), run);
+        }
+    });
+    if let Some(run) = action {
+        run();
+    }
 }
 
 thread_local! {
