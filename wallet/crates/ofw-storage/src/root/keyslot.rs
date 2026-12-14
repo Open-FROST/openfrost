@@ -73,6 +73,7 @@ impl Root for HardenedRoot {
     fn states(&mut self) -> Result<Vec<String>, IoError> {
         self.verify_root_identity("states")?;
         let mut names = Vec::new();
+        crate::fault::point("readdir.states").map_err(|e| map_io("states", e))?;
         for entry in fs::read_dir(&self.path).map_err(|e| map_io("states", e))? {
             if let Some(name) = entry.map_err(|e| map_io("states", e))?.file_name().to_str() {
                 if is_safe_state_name(name) {

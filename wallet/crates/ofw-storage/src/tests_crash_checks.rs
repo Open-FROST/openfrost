@@ -180,7 +180,7 @@ fn assert_no_items(case: &Case, faulted: &str, trace: &str) {
     assert!(items.is_empty(), "{trace}: unlock items stay: {items:?}");
 }
 
-/// Checks that a found directory got back its prior mode and lost create's backup exclusion.
+/// Checks that a found directory got back its prior mode and its prior backup exclusion.
 fn assert_restored(case: &Case, faulted: &str, trace: &str) {
     let mode_kept = faulted == "fchmod" || case.mode() == PRIOR_MODE;
     assert!(
@@ -188,8 +188,8 @@ fn assert_restored(case: &Case, faulted: &str, trace: &str) {
         "{trace}: the directory keeps mode {:o}",
         case.mode()
     );
-    let unexcluded = faulted == "removexattr" || !case.excluded();
-    assert!(unexcluded, "{trace}: backups stay off");
+    let exclusion_back = faulted == "removexattr" || case.excluded() == case.prior_exclusion;
+    assert!(exclusion_back, "{trace}: the backup exclusion changed");
 }
 
 /// Brings the directory to a state without a wallet through public calls only. An empty or

@@ -144,9 +144,10 @@ pub(crate) fn open_file_write_at(dir_fd: &File, name: &str) -> io::Result<Option
 }
 
 /// Reads the status of `name` under `dir_fd` without following a symlink. Returns `None` when
-/// the entry is absent.
+/// the entry is absent. The status decides how a wipe treats the entry, so the read is numbered.
 #[cfg(unix)]
 fn stat_at(dir_fd: &File, name: &CString) -> io::Result<Option<libc::stat>> {
+    crate::fault::point("fstatat")?;
     let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
     let flags = libc::AT_SYMLINK_NOFOLLOW;
     // SAFETY: `dir_fd` is a valid open directory FD, `name` is a NUL-terminated component, and

@@ -43,6 +43,7 @@ fn run_erase(start: Erase, target: Option<(usize, Mode)>) -> Vec<Call> {
         result.unwrap_or_else(|e| panic!("{name}: baseline {e:?}"));
         assert_record_guards(&calls, erase_guard, &name);
         assert_obsolete_state_wiped(start, &calls, &name);
+        assert_lists_and_stats(start, &calls, &name);
         assert_erased(&case, &name);
         return calls;
     };
@@ -57,6 +58,23 @@ fn run_erase(start: Erase, target: Option<(usize, Mode)>) -> Vec<Call> {
     recover(&mut case, None, &trace);
     assert_clean(&case, &trace);
     calls
+}
+
+/// Checks that a fresh erase numbers the listings and the `fstatat` reads that pick what the
+/// erase deletes. The open's cleanup lists the state folders once, and the wipe lists the folder
+/// once. Each wipe of a file or a state folder reads the entry's status first.
+fn assert_lists_and_stats(start: Erase, calls: &[Call], trace: &str) {
+    if !matches!(start, Erase::Fresh) {
+        return;
+    }
+    for listing in ["readdir.states", "readdir.erase"] {
+        assert!(
+            calls.iter().any(|c| c.op == listing),
+            "{trace}: no {listing}"
+        );
+    }
+    let wipes = calls.iter().filter(|c| c.op == "fstatat").count();
+    assert!(wipes >= 6, "{trace}: {wipes} fstatat calls");
 }
 
 fn every_call_of(start: Erase) {

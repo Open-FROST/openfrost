@@ -7,116 +7,18 @@
 
 #![forbid(unsafe_code)]
 
-use ofw_keyslot::{ChangeError, Password};
+use ofw_keyslot::ChangeError;
 
 use crate::fault::plan::{Call, Mode};
 use crate::keychain::KeychainDomain;
 use crate::tests_crash_checks::{
     assert_clean, assert_created, assert_excluded_before_sweep, assert_record_guards,
-    assert_undone, recover, Created,
+    assert_undone, recover,
 };
-use crate::tests_crash_guards::{assert_commit_kept, assert_same_dir, create_guard};
+use crate::tests_crash_guards::{assert_commit_kept, assert_ran, assert_same_dir, create_guard};
+use crate::tests_crash_scenario::{create, Create, Dir, Scenario};
 use crate::tests_crash_support::{describe, every_target, planned, record_write, Case, Fault};
-use crate::tests_create::{private_dir, private_file};
-use crate::tests_lifecycle::{pw, T0};
-use crate::unlock::CreateAuth;
-use crate::wallet_create::create_wallet;
 use crate::StorageError;
-
-const FIRST_PASSWORD: &str = "fallback-password-1";
-const SECOND_PASSWORD: &str = "fallback-password-2";
-
-/// Names the create that a scenario runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Create {
-    /// The create enrolls the keychain slot alone.
-    Keychain,
-    /// The create enrolls the keychain slot and then a fallback password.
-    Fallback,
-    /// The fallback password's two entries differ, so create rolls the new wallet back.
-    Rollback,
-    /// The create enrolls a password slot alone.
-    Password,
-    /// The password's two entries differ, so `Store::create` fails.
-    PasswordMismatch,
-    /// Every floor read fails, so `Store::create` fails before its commit.
-    FloorUnreadable,
-}
-
-impl Create {
-    fn succeeds(self) -> bool {
-        matches!(self, Self::Keychain | Self::Fallback | Self::Password)
-    }
-
-    fn has_keychain_slot(self) -> bool {
-        matches!(self, Self::Keychain | Self::Fallback)
-    }
-
-    /// Describes the wallet that a successful create of this kind makes. A fallback create's
-    /// second slot commits generation 2.
-    fn made(self) -> Created {
-        let fallback = self == Self::Fallback;
-        Created {
-            items: usize::from(self.has_keychain_slot()),
-            slots: 1 + usize::from(fallback),
-            generation: 1 + u64::from(fallback),
-        }
-    }
-
-    /// Returns the password that a committed wallet of this scenario opens with.
-    fn password(self) -> Option<Password> {
-        matches!(self, Self::Fallback | Self::Password).then(|| pw(FIRST_PASSWORD))
-    }
-}
-
-/// Describes one create scenario by its create, its directory's prior state and its leftovers.
-#[derive(Clone, Copy, Debug)]
-struct Scenario {
-    kind: Create,
-    existed: bool,
-    leftovers: bool,
-}
-
-impl Scenario {
-    fn case(self) -> Case {
-        let mut case = Case::new("crash-create", self.existed);
-        case.kc.seed_orphan = self.kind == Create::Rollback;
-        if self.leftovers {
-            private_file(&case.dir.join("keyring.tmp"), b"half-written keyring");
-            let state = private_dir(&case.dir.join("state-00000000000000AB"));
-            private_file(&state.join("state"), &[0x5a; 3 * 8192]);
-            private_file(&state.join("state.tmp"), b"staged leftover");
-        }
-        case
-    }
-}
-
-fn create(case: &mut Case, kind: Create) -> Result<(), StorageError> {
-    let (one, two) = (pw(FIRST_PASSWORD), pw(SECOND_PASSWORD));
-    let auth = match kind {
-        Create::Keychain | Create::FloorUnreadable => CreateAuth::Keychain,
-        Create::Fallback => CreateAuth::KeychainWithPasswordFallback {
-            typed: &one,
-            retyped: &one,
-        },
-        Create::Rollback => CreateAuth::KeychainWithPasswordFallback {
-            typed: &one,
-            retyped: &two,
-        },
-        Create::Password => CreateAuth::Password {
-            typed: &one,
-            retyped: &one,
-        },
-        Create::PasswordMismatch => CreateAuth::Password {
-            typed: &one,
-            retyped: &two,
-        },
-    };
-    case.kc.unreadable_floor = kind == Create::FloorUnreadable;
-    let created = create_wallet(&case.dir, auth, &mut case.kc, T0).map(drop);
-    case.kc.unreadable_floor = false;
-    created
-}
 
 /// Checks a create's outcome before any recovery runs. `fault` names the call that failed once,
 /// which excuses the one change that the call makes.
@@ -185,6 +87,8 @@ fn run_create(s: Scenario, target: Option<(usize, Mode)>) -> Vec<Call> {
         );
         assert_record_guards(&calls, create_guard, &name);
         assert_excluded_before_sweep(&calls, &name);
+        let updates = usize::from(s.dir == Dir::Excluded && cfg!(target_os = "macos"));
+        assert_ran(&calls, "setxattr", 1 + updates, &name);
         assert_rollback_deletes_the_orphan(s.kind, &calls, &name);
         check_outcome(&case, s, &result, Fault::NONE, &name);
         return calls;
@@ -206,17 +110,13 @@ fn assert_rollback_deletes_the_orphan(kind: Create, calls: &[Call], name: &str) 
     assert_eq!(deletions.count(), expected, "{name}: pwslot deletions");
 }
 
-fn every_call_of(kind: Create, existed: bool, leftovers: bool) {
-    sweep_from(kind, existed, leftovers, |_| 0);
+fn every_call_of(kind: Create, dir: Dir) {
+    sweep_from(kind, dir, |_| 0);
 }
 
 /// Sweeps the calls of one scenario from the call that `first` picks in the baseline's trace.
-fn sweep_from(kind: Create, existed: bool, leftovers: bool, first: impl Fn(&[Call]) -> usize) {
-    let s = Scenario {
-        kind,
-        existed,
-        leftovers,
-    };
+fn sweep_from(kind: Create, dir: Dir, first: impl Fn(&[Call]) -> usize) {
+    let s = Scenario { kind, dir };
     let baseline = run_create(s, None);
     every_target(first(&baseline)..baseline.len(), |target| {
         run_create(s, Some(target));
@@ -226,64 +126,70 @@ fn sweep_from(kind: Create, existed: bool, leftovers: bool, first: impl Fn(&[Cal
 /// Sweeps a rollback from its record on. The create sweeps cover the calls before the record.
 #[test]
 fn every_call_of_a_create_rollback_from_its_record() {
-    sweep_from(Create::Rollback, true, false, record_write);
+    sweep_from(Create::Rollback, Dir::Found, record_write);
 }
 
 #[test]
 #[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_keychain_create_in_a_new_directory() {
-    every_call_of(Create::Keychain, false, false);
+    every_call_of(Create::Keychain, Dir::New);
 }
 
 #[test]
 fn every_call_of_a_keychain_create_in_a_found_directory() {
-    every_call_of(Create::Keychain, true, false);
+    every_call_of(Create::Keychain, Dir::Found);
 }
 
 #[test]
 #[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_keychain_create_over_leftovers() {
-    every_call_of(Create::Keychain, true, true);
+    every_call_of(Create::Keychain, Dir::Leftovers);
+}
+
+#[test]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
+fn every_call_of_a_keychain_create_in_an_excluded_directory() {
+    every_call_of(Create::Keychain, Dir::Excluded);
 }
 
 #[test]
 #[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_fallback_create() {
-    every_call_of(Create::Fallback, false, false);
+    every_call_of(Create::Fallback, Dir::New);
 }
 
 #[test]
 #[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_create_rollback_in_a_new_directory() {
-    every_call_of(Create::Rollback, false, false);
+    every_call_of(Create::Rollback, Dir::New);
 }
 
 #[test]
 #[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_create_rollback_in_a_found_directory() {
-    every_call_of(Create::Rollback, true, false);
+    every_call_of(Create::Rollback, Dir::Found);
 }
 
 #[test]
 #[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_password_create() {
-    every_call_of(Create::Password, false, false);
+    every_call_of(Create::Password, Dir::New);
 }
 
 #[test]
 #[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_failed_password_create_in_a_new_directory() {
-    every_call_of(Create::PasswordMismatch, false, false);
+    every_call_of(Create::PasswordMismatch, Dir::New);
 }
 
 #[test]
 #[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_failed_password_create_in_a_found_directory() {
-    every_call_of(Create::PasswordMismatch, true, false);
+    every_call_of(Create::PasswordMismatch, Dir::Found);
 }
 
 #[test]
 #[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_failed_keychain_create_in_a_found_directory() {
-    every_call_of(Create::FloorUnreadable, true, false);
+    every_call_of(Create::FloorUnreadable, Dir::Found);
 }

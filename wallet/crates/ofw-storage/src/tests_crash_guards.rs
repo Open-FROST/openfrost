@@ -96,3 +96,10 @@ pub(crate) fn assert_obsolete_state_wiped(start: Erase, calls: &[Call], trace: &
         "{trace}: the open inside erase never wiped the obsolete state"
     );
 }
+
+/// Checks that the baseline's trace holds `count` calls named `op`, so that the sweep reaches
+/// each branch that the protocol lists.
+pub(crate) fn assert_ran(calls: &[Call], op: &str, count: usize, trace: &str) {
+    let ran = calls.iter().filter(|call| call.op == op).count();
+    assert_eq!(ran, count, "{trace}: {op} calls");
+}

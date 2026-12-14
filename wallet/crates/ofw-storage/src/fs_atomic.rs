@@ -150,6 +150,7 @@ pub(crate) fn erase_state_dir_at(root_fd: &File, name: &str) -> io::Result<()> {
 /// `erase.tmp`) via `*at` descriptors anchored to the locked `root_fd`. The erase record stays.
 pub(crate) fn erase_wallet_dir_entries(root_path: &Path, root_fd: &File) -> io::Result<()> {
     let mut state_dirs = Vec::new();
+    fault::point("readdir.erase")?;
     for entry in std::fs::read_dir(root_path)? {
         if let Some(name) = entry?.file_name().to_str() {
             if is_hex_state_dir(name) {

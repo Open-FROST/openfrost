@@ -9,7 +9,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 
 use crate::fault::plan::{self, Call, Mode};
-use crate::fs_unix::has_time_machine_exclusion_fd;
+use crate::fs_unix::{exclude_from_time_machine_fd, has_time_machine_exclusion_fd};
 use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain};
 use crate::layout::{ERASE_FILE, KEYRING_FILE};
 use crate::tests_lifecycle::TestDir;
@@ -43,6 +43,25 @@ pub(crate) struct Case {
     pub(crate) below_floor: bool,
     /// Holds the device and inode of a directory that every run must keep.
     pub(crate) origin: Option<(u64, u64)>,
+    /// Marks a directory that carried the backup exclusion before the run.
+    pub(crate) prior_exclusion: bool,
+    /// Marks a wallet that its keychain item must open once committed.
+    pub(crate) opens_with_keychain: bool,
+}
+
+impl PlannedKeychain {
+    /// Makes a keychain without faults that holds other wallets' items.
+    fn with_unrelated_items() -> Self {
+        let mut inner = MemoryKeychain::new();
+        for (domain, account) in UNRELATED {
+            inner.set(domain, account, &[0x77; 32]).unwrap();
+        }
+        Self {
+            inner,
+            unreadable_floor: false,
+            seed_orphan: false,
+        }
+    }
 }
 
 impl Case {
@@ -55,23 +74,16 @@ impl Case {
             fs::create_dir(&dir).unwrap();
             fs::set_permissions(&dir, fs::Permissions::from_mode(PRIOR_MODE)).unwrap();
         }
-        let mut inner = MemoryKeychain::new();
-        for (domain, account) in UNRELATED {
-            inner.set(domain, account, &[0x77; 32]).unwrap();
-        }
-        let kc = PlannedKeychain {
-            inner,
-            unreadable_floor: false,
-            seed_orphan: false,
-        };
         let mut case = Self {
             _tmp: tmp,
             dir,
             existed,
-            kc,
+            kc: PlannedKeychain::with_unrelated_items(),
             kept: Vec::new(),
             below_floor: false,
             origin: None,
+            prior_exclusion: false,
+            opens_with_keychain: false,
         };
         if existed {
             case.mark_found();
@@ -150,6 +162,12 @@ impl Case {
     /// Returns the directory's permission bits.
     pub(crate) fn mode(&self) -> u32 {
         fs::metadata(&self.dir).unwrap().permissions().mode() & 0o777
+    }
+
+    /// Gives the found directory the Time Machine exclusion before the run.
+    pub(crate) fn exclude(&mut self) {
+        let dir = fs::File::open(&self.dir).unwrap();
+        self.prior_exclusion = exclude_from_time_machine_fd(&dir).unwrap();
     }
 
     /// Reports whether the directory carries the Time Machine exclusion.
