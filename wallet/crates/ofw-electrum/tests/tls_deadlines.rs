@@ -18,14 +18,14 @@ fn deadline_tcp_subsecond_read_timeout_honors_fraction() {
     let (addr, done_tx, handle) = spawn_silent_tcp_peer();
     let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(3)).unwrap();
     let mut dtcp = DeadlineTcp::new(tcp);
-    dtcp.set_read_timeout(Some(Duration::from_millis(300)))
-        .unwrap();
+    let budget = Duration::from_millis(300);
     let start = Instant::now();
+    dtcp.set_read_timeout(Some(budget)).unwrap();
     let err = dtcp.read(&mut [0u8; 1]).unwrap_err();
     let elapsed = start.elapsed();
     let _ = done_tx.send(());
     assert_eq!(err.kind(), io::ErrorKind::WouldBlock);
-    assert_timeout_window(elapsed, Duration::from_millis(250), Duration::from_secs(5));
+    assert_timeout_window(elapsed, budget, Duration::from_secs(5));
     handle.join().unwrap();
 }
 
@@ -184,6 +184,9 @@ mod suite {
         }
     }
 
+    /// `tls_handshake_stall_maps_to_electrum_timed_out` and
+    /// `slow_pin_lookup_times_out_while_committed_first_use_succeeds` guard against swapping the
+    /// connect and request budgets.
     #[test]
     fn connect_transport_clears_connect_deadline_after_tls_handshake() {
         let now = now_unix();
@@ -223,7 +226,7 @@ mod suite {
         let elapsed = start.elapsed();
         let _ = done_tx.send(());
         assert!(matches!(err, ElectrumError::TimedOut), "got {err:?}");
-        assert_timeout_window(elapsed, Duration::from_millis(750), Duration::from_secs(5));
+        assert_timeout_window(elapsed, timeouts.connect, Duration::from_millis(2500));
         let saw_hello = hello_rx
             .recv_timeout(Duration::from_secs(2))
             .unwrap_or(false);

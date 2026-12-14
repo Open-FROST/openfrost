@@ -1,4 +1,4 @@
-//! Timing-aware pin store and deadline helpers for Electrum integration tests.
+//! This module provides a timing-aware pin store and deadline helpers for Electrum tests.
 
 #![forbid(unsafe_code)]
 
@@ -64,7 +64,7 @@ pub fn tofu_transport(store: &mut dyn PinStore, now: u64) -> ElectrumTransport<'
     }
 }
 
-/// `spawn_stalled_tls_peer` accepts one socket, checks for a TLS ClientHello byte and holds open.
+/// `spawn_stalled_tls_peer` accepts one socket, reads a ClientHello byte and holds the socket.
 pub fn spawn_stalled_tls_peer() -> (
     SocketAddr,
     mpsc::Sender<()>,
