@@ -109,7 +109,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   display sanitization.
 - A commit keeps the owner of its composition until the driver has dispatched the commit's
   events, and then forgets it. A panic in the widget's commit handler therefore still cancels that
-  owner's preedit, while a later panic cancels nothing.
+  owner's preedit, while a later panic cancels nothing. An Edit command goes out in one batch with
+  the commit before it, so a panic in the command's handler cancels the owner's preedit too. The
+  commit already ended that preedit, so the empty `Event::ImePreedit` changes nothing.
 - `reconcile_post_preedit` and `sync_same_node_marked` align host marked text with widget
   materialization and `max_chars` truncation. A node that publishes no marked range and cannot
   take a preedit ends the composition and discards the native marked text: a node that is not
