@@ -162,23 +162,56 @@ fn menu_hides_unreachable_shortcuts_and_reflows_active_row() {
     assert!(app.a11y_snapshot().node(last_id).unwrap().bounds.bottom() <= 120.0);
 }
 
-#[test]
-fn menu_wheel_scroll_retains_focus_indicator_and_empty_panel_focuses_panel() {
+/// `ring_rows` opens a popup of `rows` rows, presses `keys` and wheels by `dy`. It returns the
+/// panel's bounds and the rows whose pixels differ between the focused and unfocused frames,
+/// which are the rows the focus ring takes.
+fn ring_rows(rows: u32, keys: &[Key], dy: f32) -> (ofw_ui::Rect, Vec<u32>) {
     let mut ids = NodeIdMap::new();
     let mid = id(&mut ids, "m");
-    let items: Vec<MenuEntry> = (1..=10)
+    let items = (1..=rows)
         .map(|i| item(i, &format!("Row {i}"), None))
         .collect();
     let mut layer = MenuLayer::new(Button::new("BG")).menu_id(mid);
     let _ = layer.open_at("P", MenuSpec { items }, Point::new(8.0, 8.0), None);
     let mut app = App::with_id_map(Box::new(layer), Theme::light(), ids);
     app.resize(Size::new(300.0, 120.0), 1.0);
-    let _ = app.handle(key(Key::End));
-    let before = app.render().pixels().to_vec();
-    let _ = app.handle(Event::Scroll {
-        dx: 0.0,
-        dy: -200.0,
-        at: Point::new(40.0, 40.0),
-    });
-    assert_ne!(app.render().pixels(), before.as_slice());
+    assert_eq!(app.focus(), Some(mid), "the popup takes focus");
+    for &k in keys {
+        let _ = app.handle(key(k));
+    }
+    let at = Point::new(40.0, 40.0);
+    let _ = app.handle(Event::Scroll { dx: 0.0, dy, at });
+    let panel = app.a11y_snapshot().node(mid).unwrap().bounds;
+    let focused = app.render().pixels().to_vec();
+    assert!(app.set_focus(None).0);
+    let width = app.render().width() as usize;
+    let plain = app.render().pixels();
+    let mut rows: Vec<u32> = (0..focused.len())
+        .filter(|&i| focused[i] != plain[i])
+        .map(|i| (i / width) as u32)
+        .collect();
+    rows.dedup();
+    (panel, rows)
+}
+
+#[test]
+fn menu_wheel_scroll_retains_focus_indicator_and_empty_panel_focuses_panel() {
+    let (panel, rows) = ring_rows(10, &[Key::End], -200.0);
+    let bottom = panel.bottom() as u32;
+    assert!(!rows.is_empty(), "the scrolled panel lost its focus ring");
+    // The active last row scrolled below the panel, so the ring keeps to the panel's bottom edge.
+    assert!(
+        rows.iter().all(|&y| y + 12 >= bottom && y < bottom),
+        "{rows:?}"
+    );
+    let (panel, rows) = ring_rows(0, &[], 0.0);
+    let (top, bottom) = (panel.y as u32, panel.bottom() as u32);
+    assert!(
+        rows.iter().any(|&y| y <= top + 4),
+        "no ring along the empty panel's top"
+    );
+    assert!(
+        rows.iter().any(|&y| y + 4 >= bottom),
+        "no ring along the empty panel's bottom"
+    );
 }

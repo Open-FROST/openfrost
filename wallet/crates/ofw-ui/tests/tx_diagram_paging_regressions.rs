@@ -115,35 +115,37 @@ fn tx_diagram_paginates_127_warnings_avoids_hash_collisions_and_has_detail_fee()
     assert_eq!(ids.len(), 3, "colliding warnings share an id");
 }
 
+fn warned_frame(warning: &str) -> Vec<u32> {
+    let mut warned = large_inputs_model(vec![warning.into()]);
+    warned.inputs.truncate(1);
+    let mut app = App::new(Box::new(TxDiagram::new(warned)), Theme::light());
+    app.resize(Size::new(760.0, 320.0), 1.0);
+    app.render().pixels().to_vec()
+}
+
 #[test]
 fn tx_diagram_paints_warnings_and_supports_keyboard_visual_paging() {
+    let unusual = warned_frame("Unusual output script");
+    assert!(
+        unusual != warned_frame("Unusual change script"),
+        "warning text unpainted"
+    );
     let mut ids = NodeIdMap::new();
     let did = ids.id_for_key(A11yKey::widget("vis-tx"));
-    let plain = TxModel {
-        version: 2,
-        lock_time: 0,
-        rbf_signaled: true,
-        weight_wu: Some(401),
-        inputs: vec![mk_in("aa:0", Some(50_000))],
-        outputs: vec![mk_out(0, 40_000)],
-        warnings: Vec::new(),
-    };
-    let mut warned = plain.clone();
-    warned.warnings = vec!["Unusual output script".into()];
-    let mut app = App::with_id_map(
-        Box::new(TxDiagram::new(plain).with_id(did)),
-        Theme::light(),
-        ids,
-    );
+    let big = TxDiagram::new(large_inputs_model(Vec::new())).with_id(did);
+    let mut app = App::with_id_map(Box::new(big), Theme::light(), ids);
     app.resize(Size::new(760.0, 320.0), 1.0);
-    let px_plain = app.render().pixels().to_vec();
-    let _ = app.update_root(|r, _| {
-        (r as &mut dyn Any)
-            .downcast_mut::<TxDiagram>()
-            .unwrap()
-            .set_model(warned)
-    });
-    assert_ne!(app.render().pixels(), px_plain.as_slice());
+    let _ = app.set_focus(Some(did));
+    let first = app.render().pixels().to_vec();
+    for (key, page_differs) in [(Key::Right, true), (Key::Left, false)] {
+        let _ = app.handle(Event::Key {
+            key,
+            mods: Mods::NONE,
+            down: true,
+        });
+        let now = app.render().pixels().to_vec();
+        assert_eq!(now != first, page_differs, "{key:?}");
+    }
 }
 
 #[test]
