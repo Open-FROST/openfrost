@@ -182,6 +182,12 @@ pub(crate) fn ensure_dir_empty(canon: &Path) -> Result<(), StorageError> {
     Ok(())
 }
 
+/// The owner's read and write bits, which the sweep needs on a file that it wipes.
+const OWNER_RW: u32 = 0o600;
+
+/// The owner's read, write and search bits, which the sweep needs on a state directory.
+const OWNER_RWX: u32 = 0o700;
+
 /// Reports whether every entry of `dir` passes `allowed`.
 fn holds_only(dir: &Path, allowed: fn(&fs::DirEntry) -> io::Result<bool>) -> io::Result<bool> {
     for entry in fs::read_dir(dir)? {
@@ -192,22 +198,37 @@ fn holds_only(dir: &Path, allowed: fn(&fs::DirEntry) -> io::Result<bool>) -> io:
     Ok(true)
 }
 
-/// Reports whether an entry is one that a create interrupted before its first commit leaves. A
-/// leftover state directory holds only the files that `ofw_keyslot::start`'s sweep wipes.
+/// Reports whether an entry is one that a create interrupted before its first commit leaves, and
+/// that `ofw_keyslot::start`'s sweep can clean. The sweep unlinks `keyring.tmp`. It opens a state
+/// directory, wipes the directory's files and unlinks them.
 fn is_creation_leftover(entry: &fs::DirEntry) -> io::Result<bool> {
-    let is_dir = entry.file_type()?.is_dir();
+    let meta = entry.metadata()?;
     Ok(match entry.file_name().to_str() {
-        Some(KEYRING_TEMP_FILE) => !is_dir,
-        Some(name) if is_hex_state_dir(name) && is_dir => holds_only(&entry.path(), is_state_file)?,
+        Some(KEYRING_TEMP_FILE) => !meta.is_dir(),
+        Some(name) if is_hex_state_dir(name) && meta.is_dir() => {
+            owner_may(&meta, OWNER_RWX) && holds_only(&entry.path(), is_state_file)?
+        }
         _ => false,
     })
 }
 
-/// Reports whether an entry of a state directory is a non-directory `state` or `state.tmp`.
+/// Reports whether an entry of a state directory is a `state` or `state.tmp` that the sweep can
+/// clean. The sweep unlinks a symlink or a hard link without a wipe. It wipes a single-link file
+/// that this user owns and may read and write.
 fn is_state_file(entry: &fs::DirEntry) -> io::Result<bool> {
     let name = entry.file_name();
-    let known = name == STATE_FILE || name == STATE_TEMP_FILE;
-    Ok(known && !entry.file_type()?.is_dir())
+    if name != STATE_FILE && name != STATE_TEMP_FILE {
+        return Ok(false);
+    }
+    let meta = entry.metadata()?;
+    let kind = meta.file_type();
+    let wipeable = meta.nlink() > 1 || owner_may(&meta, OWNER_RW);
+    Ok(kind.is_symlink() || (kind.is_file() && wipeable))
+}
+
+/// Reports whether this user owns an entry and holds every permission bit of `bits` on it.
+fn owner_may(meta: &Metadata, bits: u32) -> bool {
+    meta.uid() == current_uid() && meta.mode() & bits == bits
 }
 
 pub(crate) fn tighten_dir_mode(dir: &File) -> Result<(), StorageError> {

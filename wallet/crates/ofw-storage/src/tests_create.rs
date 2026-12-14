@@ -48,6 +48,32 @@ fn create_sweeps_the_leftovers_of_an_interrupted_create() {
     assert!(wdir.join("keyring").exists());
 }
 
+/// Spoils a leftover state directory in one of three ways that the sweep can't clean.
+fn spoil_leftover(case: usize, leftover: &Path) {
+    let (path, mode) = match case {
+        0 => (leftover.join("state"), 0o400),
+        1 => (leftover.join("state.tmp"), 0o000),
+        _ => (leftover.to_path_buf(), 0o500),
+    };
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn create_refuses_leftovers_that_its_sweep_cannot_clean() {
+    let dir = TestDir::new("create-unsweepable");
+    let mut kc = MemoryKeychain::new();
+    for case in 0..3 {
+        let wdir = dir.0.join(format!("wallet-{case}"));
+        let leftover = plant_creation_leftovers(&wdir);
+        spoil_leftover(case, &leftover);
+        let err = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap_err();
+        let refused = StorageError::Io("create_dir", ErrorKind::DirectoryNotEmpty);
+        assert_eq!(err, refused, "case {case}");
+        assert!(wdir.join("keyring.tmp").exists(), "case {case}");
+        fs::set_permissions(&leftover, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+}
+
 #[test]
 fn create_refuses_entries_that_no_interrupted_create_makes() {
     let dir = TestDir::new("create-foreign");
