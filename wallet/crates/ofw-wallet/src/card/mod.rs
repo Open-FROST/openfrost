@@ -128,7 +128,7 @@ impl WalletCard {
         Ok(())
     }
 
-    /// Encodes this card as deterministic compact JSON without checking it.
+    /// Encodes this card as deterministic compact JSON without checking the card.
     fn encode(&self) -> String {
         let mut fields = vec![
             ("version".into(), Value::Number(Number::from(self.version))),

@@ -3,7 +3,7 @@
 //! BIP-329 defines an origin as an abbreviated output descriptor that keeps only key origin
 //! information, such as `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, and
 //! `tr` around one key origin, and `multi` and `sortedmulti` with a threshold and key origins.
-//! `sh` and `wsh` wrap those forms where BIP-381 and BIP-382 allow them.
+//! `sh` and `wsh` wrap those forms where BIP-381 and BIP-382 allow such nesting.
 
 use crate::WalletError;
 

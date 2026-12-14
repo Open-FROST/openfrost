@@ -87,8 +87,8 @@ impl fmt::Debug for Bip329Record {
 
 /// Cumulative byte ceiling across all stored BIP-329 records (12 MiB, fitting 16 MiB snapshots).
 ///
-/// The store counts each record as its exact compact JSON line plus one newline, so an export never
-/// exceeds this cap and always re-imports under `MAX_BIP329_BYTES`.
+/// The store counts each record as its exact compact JSON line plus one newline. An export thus
+/// never exceeds this cap and always re-imports under `MAX_BIP329_BYTES`.
 pub(crate) const MAX_STORE_BYTES: usize = 12 * 1024 * 1024;
 
 /// This keys one stored record by type, normalized reference, and normalized origin.

@@ -2,9 +2,10 @@
 
 This page covers the stateless foundation of the watch-only wallet engine in
 `wallet/crates/ofw-wallet`. The crate parses descriptors, derives addresses, and verifies raw
-transactions and block headers. It also parses and writes the formats that need no wallet state:
-BIP-21 payment URIs, BIP-329 labels, and public wallet cards. It holds no wallet state, snapshots,
-or chain sync. Those layers come later and build on these modules.
+transactions and block headers. It also parses and writes three formats that need no wallet
+state. These formats are BIP-21 payment URIs, BIP-329 labels, and public wallet cards. The crate
+holds no wallet state, snapshots, or chain sync. Those layers come later and build on these
+modules.
 
 The crate builds with `#![forbid(unsafe_code)]`, `#![warn(missing_docs)]`, and a `clippy.toml`
 that bans `HashMap`, `HashSet`, and `RandomState`. Every map and set uses `BTreeMap` or `BTreeSet`
@@ -51,17 +52,17 @@ so results stay byte-for-byte deterministic.
   outpoint that already has a flag takes that flag, so the records of one outpoint always agree. An
   origin must be an abbreviated descriptor with only key origins, such as
   `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
-  `sortedmulti`, inside `sh` and `wsh` where descriptors allow them. The store keeps one canonical
-  spelling: a lowercase fingerprint and `'` for hardened steps. `label_for` and `get` take the
-  asking wallet's origin, which `WalletDescriptor::abbreviated_origin` gives. A lookup returns the
-  record with that origin first and a record without an origin as the fallback. It never returns a
-  record of another origin, so one account never shows another account's label. `set_label` takes
-  the same origin and writes only that origin's record. Clearing also clears the origin-free record,
-  so the fallback can't bring a cleared label back. It caps a document at `16 MiB`, a label at `64
-  KiB`, and the store at `100_000` records and `12 MiB`. An `addr` reference over 90 bytes fails
-  before address decoding. The store counts each record as its exact compact JSON line, escapes and
-  synced `spendable` flags included. An edit that would pass the cap fails and changes nothing, so
-  every export re-imports.
+  `sortedmulti`, inside `sh` and `wsh` where descriptors allow such nesting. The store keeps one
+  canonical spelling, with a lowercase fingerprint and `'` for hardened steps. `label_for` and `get`
+  take the asking wallet's origin, which `WalletDescriptor::abbreviated_origin` gives. A lookup
+  returns the record with that origin first and a record without an origin as the fallback. It never
+  returns a record of another origin, so one account never shows another account's label.
+  `set_label` takes the same origin and writes only that origin's record. Clearing also clears the
+  origin-free record, so the fallback can't bring a cleared label back. It caps a document at `16
+  MiB`, a label at `64 KiB`, and the store at `100_000` records and `12 MiB`. An `addr` reference
+  over 90 bytes fails before address decoding. The store counts each record as its exact compact
+  JSON line, escapes and synced `spendable` flags included. An edit that would pass the cap fails
+  and changes nothing, so every export re-imports.
 - **`card/`.** `WalletCard` parses, validates, and encodes version-1 public wallet cards: the name,
   network, descriptor, optional threshold, birthday height, signers, and optional labels. Each
   signer holds a slot, a name, a kind, a manufacturer, a stable id, and an optional fingerprint.
@@ -109,18 +110,21 @@ the Core RPC and Electrum client types at its own boundary.
 
 ## Format boundary
 
-`bip21.rs`, `bip329/`, and `card/` read and write formats on their own. They use no wallet state
+`bip21/`, `bip329/`, and `card/` read and write formats on their own. They use no wallet state
 type. A format that needs a key into wallet data uses the smallest pure type, such as an
-`OutPoint` or a txid string. The state and sync rebuild owns this glue:
+`OutPoint` or a txid string. The state and sync rebuild owns the glue between these formats and
+wallet state.
 
-- Wallet recovery from a card, with or without a trusted checkpoint, and a reveal cursor in the
-  card for static descriptors.
-- The label that `reveal_next_receive` requires, and the order of the reveal cursor against the
-  label store caps.
-- Labels and freeze flags inside wallet snapshots, and the snapshot byte cap over labels,
+### Rebuild
+
+- Card recovery builds a wallet from a card, with or without a trusted checkpoint. A card for a
+  static descriptor also needs a reveal cursor.
+- `reveal_next_receive` requires a label. The rebuild orders the reveal cursor against the label
+  store caps.
+- Wallet snapshots hold labels and freeze flags. The snapshot byte cap covers labels,
   transactions, and headers.
-- Label lookup for history views, which passes the wallet's `abbreviated_origin` to `label_for`,
-  and the unlabeled-coin notifications.
+- History views look up labels and pass the wallet's `abbreviated_origin` to `label_for`. The
+  unlabeled-coin notifications also look up labels.
 
 ## Security
 

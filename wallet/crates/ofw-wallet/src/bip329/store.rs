@@ -61,7 +61,7 @@ impl LabelStore {
 
     /// `get` looks up the record of `(record_type, reference)` with exactly `origin`.
     ///
-    /// `origin` matches in any spelling that normalizes to the stored one.
+    /// `origin` matches in any spelling that normalizes to the stored spelling.
     pub fn get(
         &self,
         record_type: Bip329Type,
