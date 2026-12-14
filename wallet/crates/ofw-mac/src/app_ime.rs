@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use ofw_ui::{A11ySnapshot, Event, Handled, NodeId, Rect};
+use ofw_ui::{A11ySnapshot, Event, Handled, Mods, NodeId, Rect};
 
 use crate::app::{self, active_handles, try_with_state, with_state, with_state_mut};
 use crate::app_host::{deliver_to_node_mut, reconcile_secure_input};
@@ -112,7 +112,8 @@ pub fn record_key_down(key_code: u16, ev: Option<&Event>, is_repeat: bool) -> bo
 }
 
 /// `allow_key_up` reports whether a `keyUp:` may dispatch. It follows its press, so a release of
-/// typing that unconfirmed secure input stopped drops too.
+/// typing that unconfirmed secure input stopped drops too. The typing filter judges the release
+/// with the modifiers of its press, since the user may lift Command or Control before the key.
 pub fn allow_key_up(key_code: u16, ev: &Event) -> bool {
     with_state_mut(|s| {
         if !s.window_open {
@@ -121,11 +122,25 @@ pub fn allow_key_up(key_code: u16, ev: &Event) -> bool {
         let snap = s.app.a11y_snapshot();
         let changes = s.app.focus_changes();
         s.secure_input.set_secure_focus(is_secure_focus(&snap));
+        let pressed = key_as_pressed(ev, s.pressed_secure_keys.press_mods(key_code));
+        let typing_ok = allows_direct_event(&s.secure_input, pressed.as_ref().unwrap_or(ev));
         s.pressed_secure_keys
             .allow_key_up(key_code, &snap, ev, changes)
-            && allows_direct_event(&s.secure_input, ev)
+            && typing_ok
     })
     .unwrap_or(false)
+}
+
+/// `key_as_pressed` gives the key release `ev` the modifiers `press_mods` of its tracked press.
+fn key_as_pressed(ev: &Event, press_mods: Option<Mods>) -> Option<Event> {
+    match (ev, press_mods) {
+        (Event::Key { key, down, .. }, Some(mods)) => Some(Event::Key {
+            key: *key,
+            mods,
+            down: *down,
+        }),
+        _ => None,
+    }
 }
 
 pub fn deliver_direct_secure(batch: EventBatch) {

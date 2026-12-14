@@ -144,6 +144,11 @@ impl SecureKeyTracker {
         }
     }
 
+    /// `press_mods` gives the modifiers the tracked press of `key_code` held, if one is tracked.
+    pub fn press_mods(&self, key_code: u16) -> Option<Mods> {
+        self.pressed.get(&key_code).map(|press| press.mods)
+    }
+
     /// `follows` reports whether a later event of `press` holding `mods` stays in the secure field
     /// and the focus generation of the press and adds no Command or Control to it.
     fn follows(&self, press: &SecurePress, snapshot: &A11ySnapshot, mods: Mods) -> bool {

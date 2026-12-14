@@ -234,8 +234,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   desired secure-input state from focus, key-window, app-active and open flags against confirmed
   Carbon state in `secure_mac.rs`.
 - Direct secure typing stops while `EnableSecureEventInput` is unconfirmed: `allows_direct_event`
-  drops typed text and character and space keys on press, repeat and release alike. Failed
-  `DisableSecureEventInput` calls schedule bounded main-thread retries through `OFWAppDelegate`.
+  drops typed text and character and space keys on press, repeat and release alike. It judges a
+  tracked release with the modifiers of its press, so a Control or Command shortcut whose modifier
+  lifts first still releases. Failed `DisableSecureEventInput` calls schedule bounded main-thread
+  retries through `OFWAppDelegate`.
 - `app_effects.rs` validates window, lock, key-window, app-active, modal-scope and paste-target
   eligibility before reading `NSPasteboard`. It revalidates after the read and wipes the string on
   any change. `Role::SecureTextField` paste stays fail-closed until `ofw-ui` publishes paste
@@ -448,12 +450,12 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `HeadlessA11y::set_app_active` runs the app helper alone, as when the window stays key.
 - `tests/secure_key_repeat.rs` runs on the main thread with `harness = false`. It sends real
   `NSEvent` key presses to the headless view. It checks that a held Backspace repeats and releases
-  in its own secure field, that auto-repeat stays dropped after focus leaves, after focus leaves
-  and comes back, after a blur and after panic recovery, and that the release stays dropped after
-  a return, a blur or a recovery. A character press that unconfirmed secure input refused
-  releases nothing.
-  It also checks that the repeat and the release of a key that went down in a plain field never
-  reach a secure field that gains focus.
+  in its own secure field, that auto-repeat stays dropped after focus leaves, after focus leaves and
+  comes back, after a blur and after panic recovery, and that the release stays dropped after a
+  return, a blur or a recovery. A character press that unconfirmed secure input refused releases
+  nothing, and a Control shortcut it let through still releases after Control lifts.
+  `tests/common/ns_keys.rs` builds the key events. It also checks that the repeat and the release of
+  a key that went down in a plain field never reach a secure field that gains focus.
 - `tests/batch_wipe.rs`, `tests/step_wipe.rs`, `tests/ime_driver_wipe.rs` and `tests/paste_wipe.rs`
   install the global allocator in `tests/common/wipe_scan.rs`, which allocates nothing itself and
   runs two checks. The first tracks the buffers `secret_string` registered, which are live, fully

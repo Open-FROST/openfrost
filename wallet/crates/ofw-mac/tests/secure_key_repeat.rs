@@ -1,7 +1,8 @@
 //! Regression tests proving that auto-repeat of a key held down in a secure field repeats only in
 //! that field while focus never moved, and never types into a field that gains focus later, also
 //! after panic recovery, that a key held down outside a secure field never repeats or releases into
-//! one, and that a press refused for unconfirmed secure input releases nothing.
+//! one, that a press refused for unconfirmed secure input releases nothing, and that a shortcut
+//! still releases when its modifier lifts first.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -11,80 +12,11 @@ mod common;
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use std::ffi::c_char;
-    use std::mem::transmute;
-
     use super::common::a11y_main::run_main_thread_tests;
-    use super::common::a11y_objc::{sel, Bool, Id, Point2, Sel, NIL, NO, YES};
-    use super::common::a11y_sem_text::{msg_set_id, ns_str};
+    use super::common::ns_keys::{press, release, KeyCap, CONTROL_K, KEY_A, KEY_DELETE};
     use super::common::probe::{Act, On, Probe, ProbeHandle};
     use ofw_mac::a11y::HeadlessA11y;
     use ofw_ui::{App, Column, Event, Key, NodeId, Role, Theme};
-
-    const NS_EVENT_TYPE_KEY_DOWN: u64 = 10;
-    const NS_EVENT_TYPE_KEY_UP: u64 = 11;
-
-    /// `KeyCap` names one physical key and the characters AppKit reports for it.
-    #[derive(Clone, Copy)]
-    struct KeyCap {
-        code: u16,
-        chars: &'static str,
-    }
-
-    /// `KEY_A` is `kVK_ANSI_A`, the physical key that types `a`.
-    const KEY_A: KeyCap = KeyCap {
-        code: 0,
-        chars: "a",
-    };
-    /// `KEY_DELETE` is `kVK_Delete`, the Backspace key on Mac keyboards.
-    const KEY_DELETE: KeyCap = KeyCap {
-        code: 51,
-        chars: "\u{7f}",
-    };
-
-    #[link(name = "objc")]
-    extern "C" {
-        fn objc_getClass(name: *const c_char) -> Id;
-        fn objc_msgSend();
-    }
-
-    type KeyEventFn =
-        extern "C" fn(Id, Sel, u64, Point2, u64, f64, isize, Id, Id, Id, Bool, u16) -> Id;
-
-    /// `key_event` builds an autoreleased `NSEvent` for `cap` without a window.
-    fn key_event(cap: KeyCap, event_type: u64, repeat: bool) -> Id {
-        let chars = ns_str(cap.chars);
-        // SAFETY: `NSEvent` answers this class method with an autoreleased key event, and the
-        // cast matches its `NSEventType`, `NSPoint`, flags, time, window, context, two strings,
-        // `BOOL` and `unsigned short` parameters.
-        unsafe {
-            let make: KeyEventFn = transmute(objc_msgSend as *const ());
-            make(
-                objc_getClass(c"NSEvent".as_ptr()),
-                sel(c"keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
-                event_type,
-                Point2 { x: 0.0, y: 0.0 },
-                0,
-                0.0,
-                0,
-                NIL,
-                chars,
-                chars,
-                if repeat { YES } else { NO },
-                cap.code,
-            )
-        }
-    }
-
-    fn press(host: &HeadlessA11y, cap: KeyCap, repeat: bool) {
-        let ev = key_event(cap, NS_EVENT_TYPE_KEY_DOWN, repeat);
-        msg_set_id(host.view(), c"keyDown:", ev);
-    }
-
-    fn release(host: &HeadlessA11y, cap: KeyCap) {
-        let ev = key_event(cap, NS_EVENT_TYPE_KEY_UP, false);
-        msg_set_id(host.view(), c"keyUp:", ev);
-    }
 
     fn focus(host: &mut HeadlessA11y, id: NodeId) {
         assert!(host.with_app(|app| app.set_focus(Some(id)).0));
@@ -234,6 +166,23 @@ mod mac {
         );
     }
 
+    fn secure_shortcut_release_after_its_modifier_reaches_the_field() {
+        let (host, secure, _plain) = secure_and_plain();
+        // Carbon secure input stays off, which stops typing but not a Control shortcut.
+        press(&host, CONTROL_K, false);
+        assert_eq!(presses_of(&secure, Key::Char('k')), 1);
+        let lifted_control = KeyCap {
+            flags: 0,
+            ..CONTROL_K
+        };
+        release(&host, lifted_control);
+        assert_eq!(
+            key_events(&secure, Key::Char('k'), false),
+            1,
+            "a shortcut whose modifier lifts first must still release"
+        );
+    }
+
     const TESTS: &[(&str, fn())] = &[
         (
             "held_secure_key_stays_dropped_after_panic_recovery",
@@ -242,6 +191,10 @@ mod mac {
         (
             "unprotected_secure_typing_releases_nothing",
             unprotected_secure_typing_releases_nothing,
+        ),
+        (
+            "secure_shortcut_release_after_its_modifier_reaches_the_field",
+            secure_shortcut_release_after_its_modifier_reaches_the_field,
         ),
         (
             "plain_held_key_repeat_never_reaches_a_secure_field",
