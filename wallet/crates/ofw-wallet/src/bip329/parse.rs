@@ -92,18 +92,18 @@ pub(crate) fn record_to_value(record: &Bip329Record) -> Value {
 /// Checks a label and returns it with each run of tabs, carriage returns, and line feeds folded to
 /// one space.
 ///
-/// The 64 KiB cap applies before the fold copies the label. Every other hidden control character
-/// fails, and so does a label that holds a secret key.
+/// The 64 KiB cap applies before the fold copies the label. A label that holds a secret key fails
+/// as a secret before any other rule applies. Every other hidden control character fails.
 pub(crate) fn normalize_label(text: &str) -> Result<Cow<'_, str>, WalletError> {
     if text.len() > MAX_LABEL_BYTES {
         return Err(WalletError::LabelTooLarge);
     }
     let folded = crate::text::fold_line_breaks(text);
-    if crate::text::has_hidden_controls(&folded) {
-        return Err(WalletError::InvalidLabelRecord);
-    }
     if crate::descriptor::contains_secret_key_material(&folded) {
         return Err(WalletError::PrivateKeyRefused);
+    }
+    if crate::text::has_hidden_controls(&folded) {
+        return Err(WalletError::InvalidLabelRecord);
     }
     Ok(folded)
 }

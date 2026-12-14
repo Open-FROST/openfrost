@@ -155,13 +155,16 @@ impl WalletCard {
     }
 }
 
+/// Checks one card text field. A pasted secret fails as a secret before any other rule applies.
 fn validate_name(raw: &str) -> Result<String, WalletError> {
-    let hidden = crate::text::has_hidden_controls(raw);
-    if raw.trim().is_empty() || raw.len() > MAX_NAME_BYTES || hidden {
+    if raw.len() > MAX_NAME_BYTES {
         return Err(WalletError::InvalidWalletCard);
     }
     if crate::descriptor::contains_secret_key_material(raw) {
         return Err(WalletError::PrivateKeyRefused);
+    }
+    if raw.trim().is_empty() || crate::text::has_hidden_controls(raw) {
+        return Err(WalletError::InvalidWalletCard);
     }
     Ok(raw.to_owned())
 }

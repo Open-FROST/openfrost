@@ -185,11 +185,14 @@ fn validate_text_field(text: Option<&str>) -> Result<(), WalletError> {
     let Some(v) = text else {
         return Ok(());
     };
-    if v.len() > MAX_BIP21_LEN || crate::text::has_hidden_controls(v) {
+    if v.len() > MAX_BIP21_LEN {
         return Err(WalletError::InvalidUri);
     }
     if crate::descriptor::contains_secret_key_material(v) {
         return Err(WalletError::PrivateKeyRefused);
+    }
+    if crate::text::has_hidden_controls(v) {
+        return Err(WalletError::InvalidUri);
     }
     Ok(())
 }
