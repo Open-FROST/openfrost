@@ -12,8 +12,8 @@ use ofw_keyslot::IoError;
 
 use crate::fs_atomic::erase_wallet_dir_entries;
 use crate::fs_open::{
-    anchor_canonical_path, ensure_dir_empty, ensure_owned_dir, lock_dir_exclusive, make_root_dir,
-    metadata_dev_ino, mode_changed, open_dir_for_create, remove_made_dir, sync_parent_dir,
+    anchor_canonical_path, ensure_dir_empty, ensure_owned_dir, is_umask_error, lock_dir_exclusive,
+    make_dir, metadata_dev_ino, mode_changed, open_dir_for_create, sync_parent_dir,
     tighten_dir_mode, validate_no_follow_path, OWNER_SEARCH,
 };
 use crate::fs_unix::{exclude_from_time_machine_fd, fchmod_mode};
@@ -113,17 +113,15 @@ impl HardenedRoot {
         validate_no_follow_path(&path).map_err(|e| StorageError::Io("create_dir", e.kind()))?;
         let made = match fs::symlink_metadata(&path) {
             Err(e) if e.kind() == ErrorKind::NotFound => {
-                Some(make_root_dir(&path).map_err(|e| StorageError::Io("create_dir", e.kind()))?)
+                Some(make_dir(&path).map_err(|e| match is_umask_error(&e) {
+                    true => StorageError::RestrictiveUmask,
+                    false => StorageError::Io("create_dir", e.kind()),
+                })?)
             }
             Err(e) => return Err(StorageError::Io("stat_dir", e.kind())),
             Ok(_) => None,
         };
-        match (Self::lock_empty(&path, made), made) {
-            (Err(StorageError::Io("open_dir", ErrorKind::PermissionDenied)), Some(made)) => {
-                Err(refuse_umask(&path, made))
-            }
-            (locked, _) => locked,
-        }
+        Self::lock_empty(&path, made)
     }
 
     /// Locks the directory before any change. A failure before the lock leaves the directory to
@@ -150,13 +148,11 @@ impl HardenedRoot {
     }
 
     /// Syncs a new directory's entry, anchors the canonical path, checks that the directory is
-    /// empty, and then tightens its mode to `0700`. The check changes no mode of a found folder,
-    /// so a refused folder keeps its mode. A made folder gets `0700` first, because the umask can
-    /// clear the owner's read bit, which the check needs.
+    /// empty, and then tightens its mode to `0700`. The check changes no mode, so a refused folder
+    /// keeps its mode.
     fn prepare_empty(&mut self, created: bool) -> Result<(), StorageError> {
         if created {
             sync_parent_dir(&self.path).map_err(|e| StorageError::Io("sync_parent", e.kind()))?;
-            tighten_dir_mode(&self.dir_fd)?;
         }
         self.path = anchor_canonical_path(&self.path, self.dev_ino)?;
         ensure_dir_empty(&self.path)?;
@@ -251,14 +247,6 @@ fn refuse_changed_mode(path: &Path) -> Result<(), StorageError> {
         true => Err(StorageError::PermissionsChanged),
         false => Ok(()),
     }
-}
-
-/// Answers a folder that create made and then couldn't open. The umask cleared the owner's read
-/// bit, or on macOS the search bit too. No session can hold the lock of a folder that no process
-/// opens, so create removes the empty folder.
-fn refuse_umask(path: &Path, made: (u64, u64)) -> StorageError {
-    let _ = remove_made_dir(path, made);
-    StorageError::RestrictiveUmask
 }
 
 fn map_io(op: &'static str, err: io::Error) -> IoError {

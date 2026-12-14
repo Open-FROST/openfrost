@@ -12,7 +12,7 @@ use ofw_keyslot::Password;
 use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
 use crate::keychain_enroll::{promote_verified, stage_unlock_secret};
 use crate::new_wallet::{Draft, NewWallet};
-use crate::unlock::{map_change_err, CreateAuth, Reauth};
+use crate::unlock::{CreateAuth, Reauth};
 use crate::wallet_session::OpenedWallet;
 use crate::{KeychainError, StorageError};
 
@@ -53,7 +53,7 @@ fn create_password_only(
     let issue = clear_stale_staging(new.staging(), kc);
     let store = match new.create_store(typed, retyped, kc) {
         Ok(store) => store,
-        Err(err) => return Err(new.fail(map_change_err(err), kc)),
+        Err(err) => return Err(new.fail(err, kc)),
     };
     let mut draft = new.into_draft(store, None);
     draft.wallet.keychain_issue = issue;
@@ -84,7 +84,7 @@ fn create_keychain_draft(
     };
     let store = match new.create_store(&staged.typed, &staged.retyped, kc) {
         Ok(store) => store,
-        Err(err) => return Err(new.fail(map_change_err(err), kc)),
+        Err(err) => return Err(new.fail(err, kc)),
     };
     let kc_slot = store.slot_ids()[0];
     let promoted = pwslot_account(store.store_id(), kc_slot);

@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::fmt;
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind};
 use std::os::unix::ffi::OsStrExt;
@@ -18,8 +19,6 @@ pub(crate) use empty_dir::ensure_dir_empty;
 const PRIVATE_DIR_MODE: u32 = 0o700;
 /// The mode of every file that the wallet writes.
 const PRIVATE_FILE_MODE: u32 = 0o600;
-/// The permission bits of a mode, without the file type and the special bits.
-const PERMISSION_BITS: u32 = 0o777;
 /// The permission and special bits of a mode, without the file type.
 const MODE_BITS: u32 = 0o7777;
 /// The owner's search bit, which every lookup inside a folder needs.
@@ -43,25 +42,48 @@ pub(crate) fn metadata_dev_ino(meta: &Metadata) -> (u64, u64) {
     (meta.dev(), meta.ino())
 }
 
-/// Makes a directory with mode `0700`. The umask can clear bits of the mode, so the caller fixes
-/// the mode through the locked root's descriptor.
-pub(crate) fn make_dir(path: &Path) -> io::Result<()> {
-    validate_no_follow_path(path)?;
-    crate::fault::point("mkdir")?;
-    DirBuilder::new().mode(PRIVATE_DIR_MODE).create(path)
+/// Marks the error of a new entry whose mode lacks an owner bit. Only the umask clears an owner
+/// bit of a new entry.
+#[derive(Debug)]
+struct NarrowingUmask;
+
+impl fmt::Display for NarrowingUmask {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the umask cleared an owner bit of a new entry")
+    }
 }
 
-/// Makes a wallet folder and returns the device and inode that `lstat` reads right after. The
-/// lock later compares the pair with the opened folder, so create removes only a folder that
+impl std::error::Error for NarrowingUmask {}
+
+fn umask_error() -> io::Error {
+    io::Error::new(ErrorKind::PermissionDenied, NarrowingUmask)
+}
+
+/// Reports whether `err` names a umask that cleared an owner bit of a new entry.
+pub(crate) fn is_umask_error(err: &io::Error) -> bool {
+    err.get_ref()
+        .is_some_and(|inner| inner.is::<NarrowingUmask>())
+}
+
+/// Makes a directory with mode `0700` and returns the device and inode that `lstat` reads right
+/// after. A directory without all owner bits goes again, and the call returns the umask error.
+/// The lock later compares the pair with the opened folder, so create removes only a folder that
 /// create made. POSIX has no call that makes and opens a directory at once.
-pub(crate) fn make_root_dir(path: &Path) -> io::Result<(u64, u64)> {
-    make_dir(path)?;
+pub(crate) fn make_dir(path: &Path) -> io::Result<(u64, u64)> {
+    validate_no_follow_path(path)?;
+    crate::fault::point("mkdir")?;
+    DirBuilder::new().mode(PRIVATE_DIR_MODE).create(path)?;
     crate::fault::point("lstat")?;
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_dir() {
         return Err(io::Error::from(ErrorKind::InvalidInput));
     }
-    Ok(metadata_dev_ino(&meta))
+    let made = metadata_dev_ino(&meta);
+    if meta.mode() & PRIVATE_DIR_MODE != PRIVATE_DIR_MODE {
+        let _ = remove_made_dir(path, made);
+        return Err(umask_error());
+    }
+    Ok(made)
 }
 
 /// Removes the empty folder at `path` when the folder still has the identity `made`, which create
@@ -143,6 +165,17 @@ fn open_dir_for_search(_path: &Path, _flags: libc::c_int) -> io::Result<File> {
     Err(io::Error::from(ErrorKind::PermissionDenied))
 }
 
+/// Makes an absent directory with [`make_dir`], and opens the directory with
+/// [`open_dir_hardened`].
+pub(crate) fn open_or_make_dir(path: &Path) -> io::Result<File> {
+    match fs::symlink_metadata(path) {
+        Err(err) if err.kind() == ErrorKind::NotFound => drop(make_dir(path)?),
+        Err(err) => return Err(err),
+        Ok(_) => {}
+    }
+    Ok(open_dir_hardened(path)?.0)
+}
+
 /// Opens an existing `0700` owned directory with `O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK`.
 pub(crate) fn open_dir_hardened(path: &Path) -> io::Result<(File, (u64, u64))> {
     open_dir_inner(path, true)
@@ -180,7 +213,9 @@ pub(crate) fn open_file_read_hardened(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
-/// Creates a brand-new mode `0o600` regular file with `create_new(true)` and `O_NOFOLLOW | O_NONBLOCK`.
+/// Creates a brand-new mode `0o600` regular file with `create_new(true)` and `O_NOFOLLOW |
+/// O_NONBLOCK`. A file without both owner bits returns the umask error before any write, and the
+/// caller removes the empty file.
 pub(crate) fn create_file_0600_new(path: &Path) -> io::Result<File> {
     validate_no_follow_path(path)?;
     crate::fault::point("create")?;
@@ -191,15 +226,11 @@ pub(crate) fn create_file_0600_new(path: &Path) -> io::Result<File> {
         .mode(PRIVATE_FILE_MODE)
         .custom_flags(flags)
         .open(path)?;
-    // The umask can clear the owner's read bit, and the next session must read the file.
-    if file.metadata()?.mode() & PERMISSION_BITS != PRIVATE_FILE_MODE {
-        fchmod_mode(&file, PRIVATE_FILE_MODE as libc::mode_t)?;
-    }
     let meta = file.metadata()?;
-    ensure_owned_single_file(&meta, true)?;
-    if meta.mode() & PERMISSION_BITS != PRIVATE_FILE_MODE {
-        return Err(io::Error::from(ErrorKind::PermissionDenied));
+    if meta.mode() & PRIVATE_FILE_MODE != PRIVATE_FILE_MODE {
+        return Err(umask_error());
     }
+    ensure_owned_single_file(&meta, true)?;
     Ok(file)
 }
 

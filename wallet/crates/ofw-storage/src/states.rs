@@ -14,8 +14,8 @@ use crate::entropy::{draw_nonce, OsEntropy};
 #[cfg(test)]
 use crate::fs_atomic::write_atomic_with_syncs;
 use crate::fs_atomic::{read_capped, sync, write_atomic, AtomicWriteError};
-use crate::fs_open::{make_dir, metadata_dev_ino, open_dir_hardened};
-use crate::fs_unix::{make_private_dir_at, unlink_at};
+use crate::fs_open::{is_umask_error, metadata_dev_ino, open_dir_hardened, open_or_make_dir};
+use crate::fs_unix::unlink_at;
 use crate::layout::{STATE_FILE, STATE_TEMP_FILE};
 use crate::record::{WalletData, MAX_SEALED_FILE_BYTES};
 use crate::seal::{seal_state, unseal_state};
@@ -42,6 +42,7 @@ pub(crate) struct WalletStates {
     active_key: Option<Secret>,
     pending_rekey_clock: Option<RekeyClock>,
     poisoned: bool,
+    umask_refused: bool,
     #[cfg(test)]
     fail_next_post_sync: bool,
     #[cfg(test)]
@@ -64,6 +65,7 @@ impl WalletStates {
             active_key: None,
             pending_rekey_clock: None,
             poisoned: false,
+            umask_refused: false,
             #[cfg(test)]
             fail_next_post_sync: false,
             #[cfg(test)]
@@ -77,6 +79,17 @@ impl WalletStates {
 
     pub(crate) fn is_poisoned(&self) -> bool {
         self.poisoned
+    }
+
+    /// Reports whether a umask cleared an owner bit of a new state folder or file.
+    pub(crate) fn umask_refused(&self) -> bool {
+        self.umask_refused
+    }
+
+    /// Returns a state write's failure, and notes a umask that cleared an owner bit.
+    fn failed(&mut self, umask: bool) -> StateError {
+        self.umask_refused |= umask;
+        StateError::Io
     }
 
     pub(crate) fn lock(&mut self) {
@@ -190,6 +203,9 @@ impl WalletStates {
         let (target, temp) = (dir.join(STATE_FILE), dir.join(STATE_TEMP_FILE));
         match self.run_atomic_write(&dir_fd, &target, &temp, sealed) {
             Ok(()) => Ok(()),
+            Err(AtomicWriteError::Umask) => {
+                Err(LiveWriteErr::PreRename(StorageError::RestrictiveUmask))
+            }
             Err(AtomicWriteError::PreRename(kind)) => Err(LiveWriteErr::PreRename(
                 StorageError::Io("write_state", kind),
             )),
@@ -230,25 +246,6 @@ impl WalletStates {
     }
 }
 
-/// Makes or finds a generation's state directory, gives the directory the mode `0700` through
-/// the locked root, and opens the directory.
-fn ensure_state_dir(root_fd: &File, dir: &std::path::Path) -> Result<File, StateError> {
-    if let Err(err) = fs::symlink_metadata(dir) {
-        if err.kind() == ErrorKind::NotFound {
-            make_dir(dir).map_err(|_| StateError::Io)?;
-        } else {
-            return Err(StateError::Io);
-        }
-    }
-    let name = dir
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or(StateError::Io)?;
-    make_private_dir_at(root_fd, name).map_err(|_| StateError::Io)?;
-    let (fd, _) = open_dir_hardened(dir).map_err(|_| StateError::Io)?;
-    Ok(fd)
-}
-
 impl States for WalletStates {
     fn write(&mut self, state_gen: u64, key: &StateKey) -> Result<(), StateError> {
         self.verify_root().map_err(|_| StateError::Io)?;
@@ -263,14 +260,10 @@ impl States for WalletStates {
         )
         .map_err(|_| StateError::Io)?;
         let dir = self.state_dir_path(state_gen);
-        let dir_fd = ensure_state_dir(&self.root_fd, &dir)?;
-        write_atomic(
-            &dir_fd,
-            &dir.join(STATE_FILE),
-            &dir.join(STATE_TEMP_FILE),
-            &sealed,
-        )
-        .map_err(|_| StateError::Io)?;
+        let dir_fd = open_or_make_dir(&dir).map_err(|e| self.failed(is_umask_error(&e)))?;
+        let (target, temp) = (dir.join(STATE_FILE), dir.join(STATE_TEMP_FILE));
+        write_atomic(&dir_fd, &target, &temp, &sealed)
+            .map_err(|e| self.failed(e == AtomicWriteError::Umask))?;
         sync(&self.root_fd).map_err(|_| StateError::Io)
     }
 

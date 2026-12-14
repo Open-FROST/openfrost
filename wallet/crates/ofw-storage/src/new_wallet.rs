@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use ofw_keyslot::{ChangeError, NewFactor, NewSlot, Password, Platform, RekeyClock, SlotId, Store};
+use ofw_keyslot::{NewFactor, NewSlot, Password, Platform, RekeyClock, SlotId, Store};
 
 use crate::entropy::OsEntropy;
 use crate::erase_owner::OwnedItems;
@@ -18,7 +18,7 @@ use crate::keychain::KeychainBackend;
 use crate::record::unix_to_clock;
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
-use crate::unlock::{staging_account_for_dir, with_desktop_env};
+use crate::unlock::{map_change_err, staging_account_for_dir, with_desktop_env};
 use crate::wallet_erase::erase_entries;
 use crate::wallet_session::OpenedWallet;
 use crate::StorageError;
@@ -76,17 +76,22 @@ impl NewWallet {
         &self.undo.staging
     }
 
-    /// Creates the store with one password slot, enrolled from two separate entries.
+    /// Creates the store with one password slot, enrolled from two separate entries. A umask that
+    /// cleared an owner bit of a new state folder or file returns `RestrictiveUmask`.
     pub(crate) fn create_store(
         &mut self,
         typed: &Password,
         retyped: &Password,
         kc: &mut dyn KeychainBackend,
-    ) -> Result<Store, ChangeError> {
+    ) -> Result<Store, StorageError> {
         let factors = [NewFactor::Password { typed, retyped }];
         let first = NewSlot { factors: &factors };
-        with_desktop_env(&mut self.root, &mut self.states, kc, |env| {
+        let created = with_desktop_env(&mut self.root, &mut self.states, kc, |env| {
             Store::create(env, &mut OsEntropy, Platform::Desktop, &first)
+        });
+        created.map_err(|err| match self.states.umask_refused() {
+            true => StorageError::RestrictiveUmask,
+            false => map_change_err(err),
         })
     }
 

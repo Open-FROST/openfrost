@@ -124,9 +124,8 @@ and the tree schema.
 - **Storage follow-ups.** `ofw-keyslot` gains the native keychain factor, `0x06` in design 24. The
   desktop wallet then stops keeping its keychain secret as a password slot's password. Probe can
   then tell a fallback password apart again (ADR 49). Phase 6 needs another way to open a
-  wallet folder without the owner's read bit, because only macOS has `O_SEARCH`. Until then,
-  create on Linux returns `RestrictiveUmask` under a umask that clears the owner's read bit. A
-  folder without the owner's read and search bits still needs the user's own fix outside the app.
+  wallet folder without the owner's read bit, because only macOS has `O_SEARCH`. A folder without
+  the owner's read and search bits still needs the user's own fix outside the app.
 
 ## Limitations
 
@@ -147,6 +146,8 @@ and the tree schema.
 - **Create takes only an empty folder.** Any entry in a found folder refuses create. A failed
   create keeps a found folder empty, at `0700` and out of backups. A crashed create can't resume,
   and the next erase removes the new wallet.
+- **Create needs a umask that keeps the owner's bits.** A umask that clears an owner bit refuses
+  create with `RestrictiveUmask`. The app asks for a umask such as `077` or `022`.
 - **Repair covers the folder's mode only.** `repair_wallet_permissions` fixes a wallet folder's
   mode. A wallet file that gained group or other permission bits still fails to open, and the user
   must fix the file's mode by hand.

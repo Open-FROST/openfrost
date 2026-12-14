@@ -1,16 +1,17 @@
-//! Tests for wallet entries without an owner bit, which a restrictive umask and a crash leave.
-//! The tests also cover a folder that takes the place of the folder that create made.
+//! Tests for folders and entries without an owner bit. A user's change leaves such a folder, and a
+//! narrowing umask with a crash leaves such an empty entry. The tests also cover a folder that
+//! takes the place of the folder that create made.
 
 #![forbid(unsafe_code)]
 
 use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::fault::plan::{self, Mode};
 use crate::keychain::MemoryKeychain;
-use crate::layout::KEYRING_TEMP_FILE;
+use crate::layout::{ERASE_FILE, ERASE_TEMP_FILE, KEYRING_TEMP_FILE};
 use crate::root::HardenedRoot;
 use crate::tests_create::private_dir;
 use crate::tests_lifecycle::{TestDir, T0};
@@ -27,19 +28,16 @@ fn mode(path: &Path) -> u32 {
     fs::symlink_metadata(path).unwrap().mode() & 0o7777
 }
 
-/// Writes a file and then gives the file `mode`.
-fn file_with_mode(path: &Path, mode: u32) {
-    fs::write(path, b"leftover from a restrictive umask").unwrap();
+/// Writes `bytes` to a file and then gives the file `mode`.
+fn file_with_mode(path: &Path, bytes: &[u8], mode: u32) {
+    fs::write(path, bytes).unwrap();
     set_mode(path, mode);
 }
 
-/// Adds a state folder with a `state.tmp` and a `state`, and then gives each entry its mode.
-fn state_leftover(dir: &Path, name: &str, modes: [u32; 3]) -> PathBuf {
+/// Adds an empty state folder whose mode lacks an owner bit.
+fn empty_state_leftover(dir: &Path, name: &str, mode: u32) {
     let state = private_dir(&dir.join(name));
-    file_with_mode(&state.join("state.tmp"), modes[1]);
-    file_with_mode(&state.join("state"), modes[2]);
-    set_mode(&state, modes[0]);
-    state
+    set_mode(&state, mode);
 }
 
 /// Lists a folder's entry names in order.
@@ -70,16 +68,37 @@ fn create_refuses_a_found_folder_that_the_owner_may_not_list() {
     }
 }
 
+/// A narrowing umask and a crash leave entries without an owner bit, and only before any write.
+/// Erase removes such empty entries without a wipe or a mode change.
 #[test]
-fn erase_wipes_leftovers_without_owner_bits() {
+fn erase_removes_empty_entries_without_owner_bits() {
     let dir = TestDir::new("modes-erase");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     drop(create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap());
-    file_with_mode(&wdir.join(KEYRING_TEMP_FILE), 0o400);
-    file_with_mode(&wdir.join("erase.tmp"), 0o200);
-    state_leftover(&wdir, "state-00000000000000FE", [0o300, 0o200, 0o400]);
+    file_with_mode(&wdir.join(KEYRING_TEMP_FILE), b"", 0o400);
+    file_with_mode(&wdir.join(ERASE_TEMP_FILE), b"", 0o000);
+    empty_state_leftover(&wdir, "state-00000000000000FE", 0o300);
+    empty_state_leftover(&wdir, "state-00000000000000FF", 0o600);
     erase_wallet(&wdir, &mut kc).unwrap();
     assert!(names(&wdir).is_empty());
+}
+
+/// Storage changes no owner bit, so erase can't wipe a written file without the owner's write bit.
+/// Erase stops with its record, and the file keeps its bytes.
+#[test]
+fn erase_keeps_its_record_for_a_written_file_without_the_owner_write_bit() {
+    let dir = TestDir::new("modes-erase-written");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    drop(create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap());
+    let stray = wdir.join(KEYRING_TEMP_FILE);
+    file_with_mode(&stray, b"written", 0o400);
+    let err = erase_wallet(&wdir, &mut kc).unwrap_err();
+    assert_eq!(
+        err,
+        StorageError::Io("erase_wallet", ErrorKind::PermissionDenied)
+    );
+    assert!(wdir.join(ERASE_FILE).exists());
+    assert_eq!(fs::read(&stray).unwrap(), b"written");
 }
 
 /// Another process can move the made folder aside before the lock and put an owned empty folder

@@ -528,6 +528,12 @@ folder's leftovers and restored its mode. Those rules caused most findings about
 and five `CreatedIncomplete` outcomes that the app had to tell apart. A failed create now keeps a
 found folder empty, at `0700` and out of backups.
 
+Create refuses a umask that clears an owner bit, with `RestrictiveUmask`. New folders and files
+get their exact modes from `mkdir` and `open`, and storage never adds an owner bit. The earlier
+mode fixes ran after each new entry, so a crash before a fix left an entry that the next call
+couldn't read. Two crash sweeps under a restrictive umask tested those fixes, and both sweeps
+are gone.
+
 Erase is plain. It deletes the store's `pwslot` items once a live item opens the keyring at or
 above the floor. It always deletes the folder's own staging item, and never another folder's
 staging item. Erase keeps no registry of folders. Every copy of a store shares the store's

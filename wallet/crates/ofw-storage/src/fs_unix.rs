@@ -24,15 +24,9 @@ pub(crate) fn current_uid() -> u32 {
 /// The owner's write bit, which the wipe of a file needs.
 #[cfg(unix)]
 const OWNER_WRITE: libc::mode_t = 0o200;
-/// The mode of every file that the wallet writes.
-#[cfg(unix)]
-const PRIVATE_FILE_MODE: libc::mode_t = 0o600;
 /// The mode of every folder that the wallet makes.
 #[cfg(unix)]
 const PRIVATE_DIR_MODE: libc::mode_t = 0o700;
-/// The permission and special bits of a mode.
-#[cfg(unix)]
-const MODE_BITS: libc::mode_t = 0o7777;
 
 /// Sets the permission bits of an owned open descriptor to `mode`.
 #[cfg(unix)]
@@ -47,34 +41,17 @@ pub(crate) fn fchmod_mode(file: &File, mode: libc::mode_t) -> io::Result<()> {
     }
 }
 
-/// Sets the mode of the entry `name` under the locked `dir_fd` without following a symlink.
+/// Reports whether `name` under `dir_fd` is an owned folder without all owner bits. Storage
+/// changes no owner bit, so only a umask and a crash before the folder's check leave such a
+/// folder. The folder is then still empty, and the caller removes the folder with `rmdir`.
 #[cfg(unix)]
-fn chmod_at(dir_fd: &File, name: &CString, mode: libc::mode_t) -> io::Result<()> {
-    crate::fault::point("fchmod")?;
-    let flags = libc::AT_SYMLINK_NOFOLLOW;
-    // SAFETY: `dir_fd` is a valid open directory FD and `name` is a NUL-terminated component.
-    let rc = unsafe { libc::fchmodat(dir_fd.as_raw_fd(), name.as_ptr(), mode, flags) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
-}
-
-/// Gives the owned folder `name` under the locked `dir_fd` the mode `0700` when its mode differs.
-/// The umask can clear bits of a new folder's mode, and a crash can come before the fix. An
-/// absent entry, another user's entry and an entry of another kind keep their modes.
-#[cfg(unix)]
-pub(crate) fn make_private_dir_at(dir_fd: &File, name: &str) -> io::Result<()> {
+pub(crate) fn dir_lacks_owner_bits_at(dir_fd: &File, name: &str) -> io::Result<bool> {
     let cname = c_component(name)?;
     let Some(st) = stat_at(dir_fd, &cname)? else {
-        return Ok(());
+        return Ok(false);
     };
     let owned_dir = st.st_mode & libc::S_IFMT == libc::S_IFDIR && st.st_uid == current_uid();
-    if !owned_dir || st.st_mode & MODE_BITS == PRIVATE_DIR_MODE {
-        return Ok(());
-    }
-    chmod_at(dir_fd, &cname, PRIVATE_DIR_MODE)
+    Ok(owned_dir && st.st_mode & PRIVATE_DIR_MODE != PRIVATE_DIR_MODE)
 }
 
 #[cfg(unix)]
@@ -109,11 +86,11 @@ pub(crate) fn open_dir_at(dir_fd: &File, name: &str) -> io::Result<File> {
     Ok(file)
 }
 
-/// Opens an owned single-link child file under `dir_fd` for zero-wiping, and gives the file the
-/// owner's write bit when the bit is missing. Returns `Ok(None)` when the entry is absent, a
-/// symlink, a hard link or not a regular file. The caller then unlinks the
+/// Opens an owned single-link child file under `dir_fd` for zero-wiping. Returns `Ok(None)` when
+/// the entry is absent, a symlink, a hard link or not a regular file. The caller then unlinks the
 /// entry and never opens a shared target. The check runs before any open, because an open can
-/// fail on a socket or on a link that this user may not read.
+/// fail on a socket or on a link that this user may not read. An empty file without the owner's
+/// write bit returns `Ok(None)` too, and a written one is refused.
 #[cfg(unix)]
 pub(crate) fn open_file_write_at(dir_fd: &File, name: &str) -> io::Result<Option<(File, u64)>> {
     let cname = c_component(name)?;
@@ -126,10 +103,13 @@ pub(crate) fn open_file_write_at(dir_fd: &File, name: &str) -> io::Result<Option
     if st.st_uid != current_uid() {
         return Err(io::Error::from(ErrorKind::PermissionDenied));
     }
-    // A crash between a file's create and its mode fix can leave the file without the owner's
-    // write bit. The file has a single link, so the change touches no other entry.
+    // Storage changes no owner bit. Only a umask and a crash before the file's check leave a file
+    // without the owner's write bit, and the file is then still empty.
     if st.st_mode & OWNER_WRITE == 0 {
-        chmod_at(dir_fd, &cname, PRIVATE_FILE_MODE)?;
+        return match st.st_size {
+            0 => Ok(None),
+            _ => Err(io::Error::from(ErrorKind::PermissionDenied)),
+        };
     }
     let wr_flags = libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
     let wr = openat_file(dir_fd, &cname, wr_flags)?;

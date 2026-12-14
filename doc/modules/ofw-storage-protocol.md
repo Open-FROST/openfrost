@@ -11,15 +11,15 @@ change, one keychain call, or one read that decides what undo or erase may delet
 
 - The disk points are `mkdir`, `flock`, `fchmod`, `setxattr`, `create`, `write`, `wipe`, `sync`,
   `rename`, `unlink` and `rmdir`. Each 8 KiB chunk of a wipe is one `wipe` call.
-  Each `fsetxattr` call is one `setxattr` call, and each `fchmodat` call is one `fchmod` call. A
-  new file or state folder gets its own `fchmod` only when the umask changed the entry's mode.
+  Each `fsetxattr` call is one `setxattr` call. An `fchmod` call changes a wallet folder's mode
+  through the locked descriptor.
 - The read points are `read`, `readdir`, `readdir.states`, `readdir.erase`, `lstat`, `fstat` and
   `fstatat`. A `read` call reads `keyring`, `erase` or a `state` file. A `readdir` call lists the
   directory before create writes its record, so the listing decides what a rollback may wipe.
 - A `readdir.states` call lists the state folders for `ofw-keyslot`'s cleanup. A
   `readdir.erase` call lists the state folders that erase's wipe removes. An `lstat` call reads a
-  new directory's device and inode right after `mkdir`. An `fstat` call reads a directory's mode
-  after create's mode fix. An `fstatat` call reads an entry's type, links and mode before a wipe or a mode fix.
+  new directory's mode, device and inode right after `mkdir`. An `fstat` call reads a directory's mode
+  after create's mode fix. An `fstatat` call reads an entry's type, links and mode before a wipe or a removal.
 - The keychain points are `kc.get`, `kc.has`, `kc.set`, `kc.delete` and `kc.list`. A `kc.has` call
   checks for an item without reading the item's value. The harness adds the item's kind to each
   name: `floor`, `pwslot`, `staging`, or `unlock` for a listing of the unlock service.
@@ -71,8 +71,8 @@ these checks.
 7. **Recovery.** Every crash leaves a state that the app's next call finishes. The probe reports
    `Empty`, and create runs. The probe reports `Locked`, and open or erase runs. The probe
    reports `ErasePending`, and erase runs. The probe reports `PermissionsChanged` for a found
-   folder that create didn't reach with its mode fix, or a folder that the umask left. The repair
-   then refuses with `NotFound`, and create runs.
+   folder that create didn't reach with its mode fix. The repair then refuses with `NotFound`, and
+   create runs. A crash under a narrowing umask can leave a folder that needs the user (residual 7).
 8. **No secret outlives its proof.** Erase deletes every unlock item of the store once a live
    item proves ownership. Without the proof, the items stay. A staging item can outlive a create
    that never committed, and the folder's move (residual 2).
@@ -97,22 +97,22 @@ Every other entry refuses create and stays. A record refuses with `ErasePending`
 
 | Step | Calls | Durable after the step | Next call after a crash after the step |
 | --- | --- | --- | --- |
-| 1. Make an absent directory and read its device and inode | `mkdir`, `lstat` | An empty directory, `0700` unless the umask cleared bits | Create accepts the empty directory, after the repair refuses a changed mode. A folder that the umask left without the bit that the open needs goes again (`rmdir`, `sync`), and create returns `RestrictiveUmask`. |
+| 1. Make an absent directory and read its mode, device and inode | `mkdir`, `lstat` | An empty `0700` directory | Create accepts the empty directory, or refuses a directory without an owner bit (residual 7). |
 | 2. Lock the directory and sync a new directory's entry | `flock`, `sync` | Nothing new | Create runs again. |
 | 3. Check that the directory is empty | `read`, `readdir` | Nothing new | Create runs again. |
-| 4. Set the directory's mode to exactly `0700` | `fchmod`, `fstat` | The directory at `0700` | Create runs again (residual 1). |
-| 5. Write the erase record through `erase.tmp` | `unlink`, `create`, `fchmod`, `write`, `sync`, `sync`, `rename`, `sync` | `erase`, holding `OFERASE1` | Erase removes the record, and create runs. |
+| 4. Set a found directory's mode to exactly `0700` | `fchmod`, `fstat` | The directory at `0700` | Create runs again (residual 1). |
+| 5. Write the erase record through `erase.tmp` | `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync` | `erase`, holding `OFERASE1` | Erase removes the record, and create runs. |
 | 6. Exclude the directory from Time Machine | `setxattr` | The exclusion | Erase finishes the rollback (residual 1). |
 | 7. Stage the keychain secret and read the secret back | `kc.set`, `kc.get` | `staging.<hash>` | Erase finishes the rollback and deletes the item. |
 | 8. Check that no keyring exists and no floor names the new store | `read`, `kc.get` | Nothing new | Erase finishes the rollback. |
-| 9. Write `state-0000000000000001/state` | `read`, `fstatat`, `mkdir`, `fstatat`, `fchmod`, `unlink`, `create`, `fchmod`, `write`, `sync`, `sync`, `rename`, `sync`, `sync` | The first state | Erase finishes the rollback and wipes the state. |
-| 10. Write `keyring.tmp` | `read`, `kc.get`, `read`, `unlink`, `create`, `fchmod`, `write`, `sync`, `sync` | `keyring.tmp` | Erase finishes the rollback and wipes the file. |
+| 9. Write `state-0000000000000001/state` | `read`, `fstatat`, `mkdir`, `lstat`, `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync`, `sync` | The first state | Erase finishes the rollback and wipes the state. |
+| 10. Write `keyring.tmp` | `read`, `kc.get`, `read`, `unlink`, `create`, `write`, `sync`, `sync` | `keyring.tmp` | Erase finishes the rollback and wipes the file. |
 | 11. Commit `keyring.tmp` as `keyring` | `rename`, `sync` | The wallet, under the record | Erase finishes the rollback and wipes the wallet. |
 | 12. Adopt the first state | `read` | Nothing new | Erase finishes the rollback. |
 | 13. Raise the floor and read the floor back | `kc.get`, `kc.set`, `kc.get` | `floor.<store>` | Erase finishes the rollback and keeps the floor item. |
 | 14. Promote the secret and read the item back | `kc.set`, `kc.get` | `pwslot.<store>.<slot>` | Erase proves ownership through the item and deletes the item. |
 | 15. Delete the staging item | `kc.delete` | No staging item | Erase finishes the rollback. |
-| 16. Add the fallback password with `Store::add` | `kc.get`, three pairs of `kc.get` and `read`, `unlink`, `create`, `fchmod`, `write`, `sync`, `sync`, `rename`, `sync`, then step 13's floor calls, then one more `kc.get` | The second slot | Erase finishes the rollback. |
+| 16. Add the fallback password with `Store::add` | `kc.get`, three pairs of `kc.get` and `read`, `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync`, then step 13's floor calls, then one more `kc.get` | The second slot | Erase finishes the rollback. |
 | 17. Delete the record | `unlink`, `sync` | The finished wallet | Open runs. |
 
 A password create skips steps 7, 14, 15 and 16. Before step 8 it deletes a stale staging item of
@@ -120,8 +120,10 @@ the folder with `kc.delete`. Step 16 reuses the session's state, so `Store::add`
 With `NoKeychain`, a password create also skips the floor calls of steps 8 and 13 and the staging
 deletion. A keychain create refuses `NoKeychain` before step 1.
 
-A made directory gets step 4 before step 3, because the umask can clear the owner's read bit,
-which the listing needs. A found directory keeps its mode until step 3 passes.
+Every new folder and file gets its mode from `mkdir` with `0700` or `open` with `0600`, and no
+`fchmod`. Each new entry's mode check refuses a umask that clears an owner bit, before any write.
+The entry goes again (`rmdir` and `sync`, or `unlink`), and create rolls back and returns
+`RestrictiveUmask`. A found directory keeps its mode until step 3 passes.
 
 A failure before the lock in step 2 leaves a new directory, because another session may hold the
 lock. A later failure before the record removes a made directory and leaves a found directory
@@ -139,7 +141,7 @@ The rollback is an erase whose proof of ownership is the session that made the s
 | --- | --- | --- | --- |
 | 1. Delete the store's orphaned items and then its live item | `kc.list`, `kc.delete` | No `pwslot` item of the store | Erase finishes the rollback. |
 | 2. Delete the folder's staging item | `kc.delete` | No staging item | Erase finishes the rollback. |
-| 3. Wipe the files | `readdir.erase`, `fstatat`, `fchmod`, `wipe`, `sync`, `unlink`, `rmdir` | No wallet file | Erase finishes the rollback. |
+| 3. Wipe the files | `readdir.erase`, `fstatat`, `wipe`, `sync`, `unlink`, `rmdir` | No wallet file | Erase finishes the rollback. |
 | 4. Delete the record | `unlink`, `sync` | An empty directory | Create runs. |
 | 5. Remove a made directory | `rmdir`, `sync` | No directory | Create runs. |
 
@@ -209,15 +211,16 @@ stops erase, open, probe and create with `Io("erase_record", InvalidData)`.
 | --- | --- | --- | --- |
 | 1. Lock the directory and read the record | `flock`, `read` | Nothing new | Erase runs again. |
 | 2. Read and parse `keyring` | `read` | Nothing new | Erase runs again. |
-| 3. Write the erase record on a fresh erase | `unlink`, `create`, `fchmod`, `write`, `sync`, `sync`, `rename`, `sync` | `erase` | Erase resumes. |
+| 3. Write the erase record on a fresh erase | `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync` | `erase` | Erase resumes. |
 | 4. Prove ownership | `kc.get` and `Store::open`, with `readdir.states`, per live `pwslot` item | The proof of ownership, or its absence | Erase resumes. |
 | 5. With the proof, delete the orphaned items and then the live items | `kc.list`, `kc.delete` | No unlock item of the store | Erase resumes. |
 | 6. Delete the folder's staging item | `kc.delete` | No staging item of the folder | Erase resumes. |
-| 7. Wipe the files | `readdir.erase`, `fstatat`, `fchmod`, `wipe`, `sync`, `unlink`, `rmdir` | No wallet file | Erase resumes. |
+| 7. Wipe the files | `readdir.erase`, `fstatat`, `wipe`, `sync`, `unlink`, `rmdir` | No wallet file | Erase resumes. |
 | 8. Delete the record | `unlink`, `sync` | An empty directory | Create runs. |
 
-Step 7 gives an owned state folder `0700`, and an owned single-link file the owner's write bit,
-before the wipe. A `fchmod` runs only for an entry that lacks the bits. Erase reports success once the record's `unlink` succeeds. A failed directory sync after the
+Step 7 changes no mode. It removes an empty entry without an owner bit with `unlink` or `rmdir`,
+without a wipe. A written file without the owner's write bit stops erase with the record kept.
+Erase reports success once the record's `unlink` succeeds. A failed directory sync after the
 `unlink` only lets a power loss bring the record back, and the next erase then finishes.
 
 ### Ownership in step 4
@@ -270,15 +273,18 @@ again.
    descriptor. Open, probe and erase report `PermissionsChanged`, and the repair fails with
    `Io("open_dir", PermissionDenied)`. The user restores the bits outside the app. Only macOS
    has `O_SEARCH`, so other systems also need the owner's read bit.
+7. **A crash under a narrowing umask.** A crash between `mkdir` and the mode check leaves an
+   empty folder without an owner bit. A crash between a file's `create` and its check leaves such
+   an empty file. Erase removes such entries inside a wallet folder. A made wallet
+   folder without an owner bit stays, and the user removes the folder.
 
 ## Harness
 
-`src/tests_crash.rs`, `src/tests_crash_erase.rs` and `src/tests_crash_umask.rs` run each operation
+`src/tests_crash.rs` and `src/tests_crash_erase.rs` run each operation
 once without faults and number its calls. They then run the operation again for every numbered
 call, once with only that call failing and once with a crash at that call. Each sweep runs in one
 thread. The default run sweeps four representative operations. The command
-`cargo test -p ofw-storage -- --include-ignored every_call_of` runs all 18 sweeps. The umask
-sweep runs in a child process whose umask is `0477` on macOS and `0377` elsewhere. `src/tests_crash_checks.rs` and
+`cargo test -p ofw-storage -- --include-ignored every_call_of` runs all 17 sweeps. `src/tests_crash_checks.rs` and
 `src/tests_crash_guards.rs` hold the checks, and `src/tests_crash_recover.rs` runs recovery.
 `src/tests_crash_scenario.rs` and `src/tests_crash_fixtures.rs` make the scenarios.
 
@@ -319,5 +325,4 @@ sweep runs in a child process whose umask is `0477` on macOS and `0377` elsewher
 - an erase without a floor item, and an erase without a keychain item,
 - an erase of a moved and unpromoted wallet, and an erase of a copy below the floor,
 - a resumed erase, from a crash right after the record, after the last keychain deletion, after
-  the keyring's wipe and after the keyring's `unlink`,
-- a fresh erase under a restrictive umask.
+  the keyring's wipe and after the keyring's `unlink`.

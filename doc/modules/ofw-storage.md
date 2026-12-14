@@ -52,12 +52,10 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   `HardenedRoot::create_empty` makes an absent directory and reads its device and inode with
   `lstat`. It locks the directory and treats the directory as made only when the pair matches. It
   checks the entries without a mode change, so a refused folder keeps its mode. It then tightens
-  the mode to `0700` through the locked descriptor. A made directory gets `0700` before the check,
-  because the umask can clear the owner's read bit. New folders get exactly `0700` and new files
-  exactly `0600` under any umask that lets create open the new folder, each through a descriptor.
-  Other systems need the owner's read bit for the open, and macOS needs the owner's search bit.
-  Under a umask that clears the needed bit, create removes the folder that create made and
-  returns `RestrictiveUmask`. A failure before the lock leaves the directory, because another
+  a found folder's mode to `0700` through the locked descriptor. New folders get exactly `0700`
+  from `mkdir` and new files exactly `0600` from `open`, with no mode change. Each new entry's
+  check refuses a umask that clears an owner bit. The entry goes again, and create returns
+  `RestrictiveUmask`. A failure before the lock leaves the directory, because another
   session may hold the lock. A later failure before the record removes a made directory and
   leaves a found directory with at most the `0700` fix.
 - **Ownership, link and identity checks.** Every file open checks `symlink_metadata` and post-open
@@ -277,9 +275,9 @@ that this crate cannot safely wipe.
   or crashes every numbered call of create, rollback and erase, as
   [ofw-storage-protocol.md](ofw-storage-protocol.md) describes. Each sweep runs in one thread.
   The default run sweeps four representative operations in about a minute on three cores. Run
-  `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 18 sweeps. One sweep
-  runs erase in a child process under a restrictive umask, `0477` on macOS and `0377`
-  elsewhere. A test runs create under the umask `0577` and expects `RestrictiveUmask`. Keychain tests cover OS
+  `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 17 sweeps. Child
+  processes run create under the umasks `0477`, `0277` and `0177`, and expect `RestrictiveUmask`.
+  Another child checks exact modes under the umask `0000`. Keychain tests cover OS
   entropy, `MemoryKeychain`, `NoKeychain`, `KeychainFloor`, CoreFoundation type guards and
   `Security.framework` dictionary attributes. Filesystem tests cover path validation, `0700`/`0600`
   modes, `flock`, symlinks, hard links, FIFOs, sync faults, allowlisted erasure and Time Machine

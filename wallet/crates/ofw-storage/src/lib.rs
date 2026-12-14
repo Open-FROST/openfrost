@@ -63,10 +63,6 @@ mod tests_crash_scenario;
 #[cfg(all(test, unix))]
 mod tests_crash_support;
 #[cfg(all(test, unix))]
-mod tests_crash_umask;
-#[cfg(all(test, unix))]
-mod tests_crash_view;
-#[cfg(all(test, unix))]
 mod tests_create;
 #[cfg(all(test, unix))]
 mod tests_create_fallback;

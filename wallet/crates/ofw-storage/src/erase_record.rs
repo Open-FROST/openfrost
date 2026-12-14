@@ -43,6 +43,7 @@ pub(crate) fn write_erase_record(root: &HardenedRoot) -> Result<(), StorageError
     let (dir, fd) = (root.path(), root.dir_fd());
     let record = (dir.join(ERASE_FILE), dir.join(ERASE_TEMP_FILE));
     write_atomic(&fd, &record.0, &record.1, ERASE_RECORD).map_err(|err| match err {
+        AtomicWriteError::Umask => StorageError::RestrictiveUmask,
         AtomicWriteError::PreRename(kind) | AtomicWriteError::PostRename(kind) => io(kind),
     })
 }

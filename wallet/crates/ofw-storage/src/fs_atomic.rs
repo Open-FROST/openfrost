@@ -8,8 +8,10 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
 
 use crate::fault;
-use crate::fs_open::{check_regular_single_link, create_file_0600_new, open_file_read_hardened};
-use crate::fs_unix::{make_private_dir_at, open_dir_at, open_file_write_at, unlink_at};
+use crate::fs_open::{
+    check_regular_single_link, create_file_0600_new, is_umask_error, open_file_read_hardened,
+};
+use crate::fs_unix::{dir_lacks_owner_bits_at, open_dir_at, open_file_write_at, unlink_at};
 use crate::layout::{
     is_hex_state_dir, ERASE_TEMP_FILE, KEYRING_FILE, KEYRING_TEMP_FILE, STATE_FILE, STATE_TEMP_FILE,
 };
@@ -23,6 +25,8 @@ const MAX_WIPE_BYTES: u64 = 32 * 1024 * 1024;
 /// Failure classification distinguishing untouched disk from uncertain post-rename directory sync.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AtomicWriteError {
+    /// The umask cleared an owner bit of the temp file, which goes again. The target is intact.
+    Umask,
     /// Failure occurred before or during rename, leaving the previous target intact.
     PreRename(ErrorKind),
     /// Rename succeeded, then post-rename directory `sync_all` failed.
@@ -65,7 +69,10 @@ pub(crate) fn write_atomic_with_syncs(
     pre_sync: impl FnOnce(&File) -> io::Result<()>,
     post_sync: impl FnOnce(&File) -> io::Result<()>,
 ) -> Result<(), AtomicWriteError> {
-    let pre = |e: io::Error| AtomicWriteError::PreRename(e.kind());
+    let pre = |e: io::Error| match is_umask_error(&e) {
+        true => AtomicWriteError::Umask,
+        false => AtomicWriteError::PreRename(e.kind()),
+    };
     let temp_name = entry_name(temp).map_err(pre)?;
     check_regular_single_link(target).map_err(pre)?;
     unlink_at(dir_fd, temp_name, false).map_err(pre)?;
@@ -127,10 +134,14 @@ pub(crate) fn wipe_and_unlink_at(dir_fd: &File, name: &str) -> io::Result<()> {
 }
 
 /// Erases `root_fd/<name>` by wiping its `state` and `state.tmp` and removing the then-empty
-/// directory. An owned directory gets the mode `0700` first, so the open and the wipes can run. The call unlinks a symlink or file at `name` without following the entry. Any other
-/// content makes the final `unlinkat` fail, so the erase never descends below the state directory.
+/// directory. An owned directory without all owner bits goes with `rmdir` alone, which fails
+/// unless the directory is empty. The call unlinks a symlink or file at `name` without following
+/// the entry. Any other content makes the final `unlinkat` fail, so the erase never descends
+/// below the state directory.
 pub(crate) fn erase_state_dir_at(root_fd: &File, name: &str) -> io::Result<()> {
-    make_private_dir_at(root_fd, name)?;
+    if dir_lacks_owner_bits_at(root_fd, name)? {
+        return unlink_at(root_fd, name, true);
+    }
     let state_fd = match open_dir_at(root_fd, name) {
         Ok(fd) => fd,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),

@@ -1,5 +1,6 @@
-//! Checks that wallet files and folders get exact modes under a restrictive umask. The umask is
-//! process-wide, so the test runs its body in a child copy of the test binary.
+//! Checks create under umasks. A umask that clears an owner bit refuses create, and any other
+//! umask gives exact modes without a mode change. The umask is process-wide, so each check runs
+//! in a child copy of the test binary.
 
 #![forbid(unsafe_code)]
 
@@ -8,24 +9,21 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
-use crate::erase_record::write_erase_record;
+use crate::fault::plan;
 use crate::keychain::MemoryKeychain;
-use crate::root::HardenedRoot;
+use crate::tests_create::private_dir;
 use crate::tests_lifecycle::{TestDir, T0};
-use crate::tests_permissions::SEARCH_ONLY_OPENS;
-use crate::unlock::{CreateAuth, WalletProbe};
+use crate::unlock::CreateAuth;
 use crate::wallet_create::create_wallet;
-use crate::wallet_dir::probe_wallet;
 use crate::wallet_erase::erase_wallet;
 use crate::StorageError;
 
 /// Marks the child process that runs the body.
 const CHILD: &str = "OFW_STORAGE_UMASK_CHILD";
-/// Clears owner bits and every group and other bit, but a new folder still opens. On macOS the
-/// owner's search bit suffices for the open, so the umask also clears the owner's read bit.
-const RESTRICTIVE_UMASK: &str = if SEARCH_ONLY_OPENS { "0477" } else { "0377" };
-/// Clears the owner's read and search bits, so no system opens a new folder.
-const HIDING_UMASK: &str = "0577";
+/// Each of these umasks clears one owner bit of every new entry.
+const NARROWING_UMASKS: [&str; 3] = ["0477", "0277", "0177"];
+/// Clears no bit, so only the modes that create asks for limit new entries.
+const OPEN_UMASK: &str = "0000";
 
 /// Asserts `0700` on every folder and `0600` on every file under `dir`.
 fn assert_exact_modes(dir: &Path) {
@@ -41,49 +39,54 @@ fn assert_exact_modes(dir: &Path) {
     }
 }
 
-/// Creates a wallet, writes an erase record, and checks that probe and erase read the record.
-fn child_body() {
-    let dir = TestDir::new("umask");
-    // The umask also narrows the test's own parent folder, which the user picks in real use.
+/// Makes a test folder that the umask doesn't narrow, as the folder that the user picks.
+fn test_dir(label: &str) -> TestDir {
+    let dir = TestDir::new(label);
     fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o700)).unwrap();
+    dir
+}
+
+/// Creates and erases a wallet, and checks every mode without a single mode change.
+fn exact_modes_body() {
+    let dir = test_dir("umask-open");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    plan::arm(None);
     drop(create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).expect("create"));
+    let calls = plan::disarm();
+    assert!(!calls.contains(&"fchmod"), "{calls:?}");
     let mode = fs::metadata(&wdir).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o700);
     assert_exact_modes(&wdir);
-    let root = HardenedRoot::open_existing(wdir.clone()).unwrap();
-    write_erase_record(&root).expect("erase record");
-    drop(root);
-    assert_exact_modes(&wdir);
-    assert_eq!(probe_wallet(&wdir, &kc), Ok(WalletProbe::ErasePending));
     erase_wallet(&wdir, &mut kc).expect("erase");
 }
 
 #[test]
-fn wallet_files_keep_their_modes_under_a_restrictive_umask() {
-    let test = "tests_umask::wallet_files_keep_their_modes_under_a_restrictive_umask";
-    in_restrictive_umask(test, child_body);
+fn an_open_umask_gives_exact_modes_without_a_mode_change() {
+    let test = "tests_umask::an_open_umask_gives_exact_modes_without_a_mode_change";
+    in_umask(OPEN_UMASK, test, exact_modes_body);
+}
+
+/// A new folder fails its mode check. In a found folder the record's `erase.tmp` fails its check.
+/// A umask that clears only the owner's search bit fails at the first state folder instead.
+/// Create leaves no new folder and a found folder empty.
+fn refused_body() {
+    let dir = test_dir("umask-narrow");
+    let mut kc = MemoryKeychain::new();
+    let (made, found) = (dir.wallet(), private_dir(&dir.0.join("found")));
+    for wdir in [&made, &found] {
+        let created = create_wallet(wdir, CreateAuth::Keychain, &mut kc, T0);
+        assert_eq!(created.err(), Some(StorageError::RestrictiveUmask));
+    }
+    assert!(!made.exists(), "create left its folder");
+    assert_eq!(fs::read_dir(&found).unwrap().count(), 0);
 }
 
 #[test]
-fn create_refuses_a_umask_that_hides_a_new_folder() {
-    let test = "tests_umask::create_refuses_a_umask_that_hides_a_new_folder";
-    in_umask(HIDING_UMASK, test, || {
-        let dir = TestDir::new("umask-hides");
-        fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o700)).unwrap();
-        let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
-        let created = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0);
-        assert_eq!(created.err(), Some(StorageError::RestrictiveUmask));
-        assert!(
-            fs::symlink_metadata(&wdir).is_err(),
-            "create left its folder"
-        );
-    });
-}
-
-/// Runs `body` in a child copy of the test binary whose umask is [`RESTRICTIVE_UMASK`].
-pub(crate) fn in_restrictive_umask(test: &str, body: impl FnOnce()) {
-    in_umask(RESTRICTIVE_UMASK, test, body);
+fn create_refuses_a_umask_that_clears_an_owner_bit() {
+    let test = "tests_umask::create_refuses_a_umask_that_clears_an_owner_bit";
+    for umask in NARROWING_UMASKS {
+        in_umask(umask, test, refused_body);
+    }
 }
 
 /// Runs `body` in a child copy of the test binary whose umask is `umask`. The child runs only
@@ -101,6 +104,9 @@ fn in_umask(umask: &str, test: &str, body: impl FnOnce()) {
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "child failed:\n{text}");
-    assert!(text.contains("1 passed"), "child ran no test:\n{text}");
+    assert!(out.status.success(), "umask {umask}: child failed:\n{text}");
+    assert!(
+        text.contains("1 passed"),
+        "umask {umask}: child ran no test:\n{text}"
+    );
 }
