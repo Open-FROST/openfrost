@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use std::fs;
+use std::ops::Range;
 use std::os::unix::fs::PermissionsExt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
@@ -17,9 +18,6 @@ use crate::unlock::staging_account_for_dir;
 
 /// Sets the mode of a scenario directory that exists before create runs.
 pub(crate) const PRIOR_MODE: u32 = 0o755;
-
-/// Caps the threads that share out one scenario's runs.
-const MAX_THREADS: usize = 8;
 
 /// Lists the accounts of other wallets that every run must leave alone.
 const UNRELATED: [(KeychainDomain, &str); 4] = [
@@ -157,22 +155,18 @@ pub(crate) fn planned<T>(
     (out, plan::disarm_calls())
 }
 
-/// Runs every target for a trace of `len` calls, in both modes, and then fails once with every
-/// broken invariant, one line per run. The runs share out over threads, and each thread has its
-/// own fault plan.
-pub(crate) fn every_target(len: usize, run: impl Fn((usize, Mode)) + Sync) {
-    let targets: Vec<_> = (0..len)
-        .flat_map(|at| [(at, Mode::Crash), (at, Mode::FailOnce)])
+/// Runs every target in `calls`, in both modes, and then fails once with every broken invariant,
+/// one line per run. The runs share the caller's thread, so a sweep costs one core and leaves the
+/// machine to other tests.
+pub(crate) fn every_target(calls: Range<usize>, run: impl Fn((usize, Mode))) {
+    let targets = calls.flat_map(|at| [(at, Mode::Crash), (at, Mode::FailOnce)]);
+    let panics = targets.filter_map(|target| catch_unwind(AssertUnwindSafe(|| run(target))).err());
+    let broken: Vec<String> = panics
+        .map(|panic| match panic.downcast::<String>() {
+            Ok(text) => *text,
+            Err(other) => format!("{:?}", other.downcast_ref::<&str>()),
+        })
         .collect();
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let chunk = targets.len().div_ceil(threads.min(MAX_THREADS)).max(1);
-    let broken: Vec<String> = std::thread::scope(|scope| {
-        let handles: Vec<_> = (targets.chunks(chunk))
-            .map(|part| scope.spawn(|| broken_runs(part, &run)))
-            .collect();
-        let joined = handles.into_iter().map(|handle| handle.join().unwrap());
-        joined.flatten().collect()
-    });
     assert!(
         broken.is_empty(),
         "{} runs broke an invariant:\n{}",
@@ -181,17 +175,14 @@ pub(crate) fn every_target(len: usize, run: impl Fn((usize, Mode)) + Sync) {
     );
 }
 
-/// Runs `targets` in turn and returns the message of each run that broke an invariant.
-fn broken_runs(targets: &[(usize, Mode)], run: &impl Fn((usize, Mode))) -> Vec<String> {
-    let panics = targets
+/// Returns the first call of the erase record's write, which starts with the `unlink` of a stale
+/// `erase.tmp`.
+pub(crate) fn record_write(calls: &[Call]) -> usize {
+    let recorded = calls.iter().position(|call| call.recorded).unwrap();
+    calls[..recorded]
         .iter()
-        .filter_map(|&target| catch_unwind(AssertUnwindSafe(|| run(target))).err());
-    panics
-        .map(|panic| match panic.downcast::<String>() {
-            Ok(text) => *text,
-            Err(other) => format!("{:?}", other.downcast_ref::<&str>()),
-        })
-        .collect()
+        .rposition(|call| call.op == "unlink")
+        .unwrap()
 }
 
 /// Describes one run for a failure message, and checks that the run reached its target.

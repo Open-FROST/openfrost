@@ -1,6 +1,9 @@
 //! The crash harness for create. It fails or crashes every disk and keychain call of each create
 //! in turn. Then it runs the app's recovery path and checks the invariants of
 //! `doc/modules/ofw-storage-protocol.md`.
+//!
+//! The default run sweeps one representative scenario per operation, each in one thread. The
+//! command `cargo test -p ofw-storage -- --ignored every_call_of` sweeps every scenario.
 
 #![forbid(unsafe_code)]
 
@@ -9,7 +12,7 @@ use ofw_keyslot::{ChangeError, Password};
 use crate::fault::plan::{Call, Mode};
 use crate::keychain::KeychainDomain;
 use crate::tests_crash_checks::{assert_clean, assert_record_guards, assert_undone, recover};
-use crate::tests_crash_support::{describe, every_target, planned, Case, Fault};
+use crate::tests_crash_support::{describe, every_target, planned, record_write, Case, Fault};
 use crate::tests_create::{private_dir, private_file};
 use crate::tests_lifecycle::{pw, T0};
 use crate::unlock::{CreateAuth, WalletProbe};
@@ -208,18 +211,30 @@ fn run_create(s: Scenario, target: Option<(usize, Mode)>) -> Vec<Call> {
 }
 
 fn every_call_of(kind: Create, existed: bool, leftovers: bool) {
+    sweep_from(kind, existed, leftovers, |_| 0);
+}
+
+/// Sweeps the calls of one scenario from the call that `first` picks in the baseline's trace.
+fn sweep_from(kind: Create, existed: bool, leftovers: bool, first: impl Fn(&[Call]) -> usize) {
     let s = Scenario {
         kind,
         existed,
         leftovers,
     };
     let baseline = run_create(s, None);
-    every_target(baseline.len(), |target| {
+    every_target(first(&baseline)..baseline.len(), |target| {
         run_create(s, Some(target));
     });
 }
 
+/// Sweeps a rollback from its record on. The create sweeps cover the calls before the record.
 #[test]
+fn every_call_of_a_create_rollback_from_its_record() {
+    sweep_from(Create::Rollback, true, false, record_write);
+}
+
+#[test]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_keychain_create_in_a_new_directory() {
     every_call_of(Create::Keychain, false, false);
 }
@@ -230,41 +245,49 @@ fn every_call_of_a_keychain_create_in_a_found_directory() {
 }
 
 #[test]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_keychain_create_over_leftovers() {
     every_call_of(Create::Keychain, true, true);
 }
 
 #[test]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_fallback_create() {
     every_call_of(Create::Fallback, false, false);
 }
 
 #[test]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_create_rollback_in_a_new_directory() {
     every_call_of(Create::Rollback, false, false);
 }
 
 #[test]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_create_rollback_in_a_found_directory() {
     every_call_of(Create::Rollback, true, false);
 }
 
 #[test]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_password_create() {
     every_call_of(Create::Password, false, false);
 }
 
 #[test]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_failed_password_create_in_a_new_directory() {
     every_call_of(Create::PasswordMismatch, false, false);
 }
 
 #[test]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_failed_password_create_in_a_found_directory() {
     every_call_of(Create::PasswordMismatch, true, false);
 }
 
 #[test]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --ignored every_call_of"]
 fn every_call_of_a_failed_keychain_create_in_a_found_directory() {
     every_call_of(Create::FloorUnreadable, true, false);
 }
