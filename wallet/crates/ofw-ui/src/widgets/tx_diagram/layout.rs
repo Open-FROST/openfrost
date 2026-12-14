@@ -8,6 +8,7 @@ use super::model::TxModel;
 use super::pages::PageSpec;
 use super::paint_text::BOX_PAD_X;
 use crate::geometry::{non_neg, Point, Rect, Size};
+use crate::theme::TextStyle;
 use crate::widget::LayoutCx;
 
 const SECTION_GAP: f32 = 10.0;
@@ -29,6 +30,8 @@ pub(super) struct DiagramLayout {
     pub(super) output_rects: Vec<Rect>,
     pub(super) out_pager_rect: Option<Rect>,
     pub(super) card: TxCard,
+    /// This height is one line of small text, the line each box paints its primary text on.
+    pub(super) small_h: f32,
 }
 
 impl DiagramLayout {
@@ -74,6 +77,7 @@ pub(super) fn compute_layout(
     };
     let clamped = scroll_y.clamp(0.0, layout.max_scroll());
     shift_layout(&mut layout, clamped);
+    layout.small_h = non_neg(cx.line_height(TextStyle::Small));
     layout
 }
 
@@ -171,6 +175,7 @@ fn finish_layout(
         output_rects,
         card,
         scroll_y: 0.0,
+        small_h: 0.0,
     }
 }
 

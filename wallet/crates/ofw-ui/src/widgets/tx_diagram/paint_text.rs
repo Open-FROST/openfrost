@@ -30,17 +30,47 @@ pub(super) fn paint_box(
     paint_box_lines(cx, rect, lines, theme);
 }
 
+/// `BoxRows` holds where a box paints its lines: the primary line at the top, the tag line under
+/// it when the box has one, and the amount or pager label in the rest of the box.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct BoxRows {
+    pub(super) primary: Rect,
+    pub(super) tag: Option<Rect>,
+    pub(super) value: Rect,
+}
+
+impl BoxRows {
+    /// `new` places the rows of a box at `rect` whose small text lines are `small` high.
+    pub(super) fn new(rect: Rect, small: f32, has_tag: bool) -> BoxRows {
+        let (x, w) = (rect.x + BOX_PAD_X, (rect.w - BOX_PAD_X * 2.0).max(0.0));
+        let primary = Rect::new(x, rect.y + BOX_PAD_Y, w, small);
+        let tag = has_tag.then(|| Rect::new(x, primary.bottom() + 1.0, w, small));
+        let top = tag.unwrap_or(primary).bottom() + 1.0;
+        let h = (rect.bottom() - BOX_PAD_Y - 1.0 - top).max(0.0);
+        BoxRows {
+            primary,
+            tag,
+            value: Rect::new(x, top, w, h),
+        }
+    }
+}
+
 fn paint_box_lines(cx: &mut PaintCx, rect: Rect, lines: &BoxLines, theme: crate::theme::Theme) {
-    let w = (rect.w - BOX_PAD_X * 2.0).max(0.0);
-    let (x, mut y) = (rect.x + BOX_PAD_X, rect.y + BOX_PAD_Y);
-    let p = Point::new(x, y);
-    y += draw_middle_line(cx, p, w, &lines.primary, TextStyle::Small, theme.muted_text) + 1.0;
-    if let Some(tag) = &lines.tag {
-        y += draw_line(cx, Point::new(x, y), w, tag, TextStyle::Small, theme.ink) + 1.0;
+    let small_pt = theme.font_size(TextStyle::Small);
+    let small = cx
+        .fonts()
+        .for_style(TextStyle::Small)
+        .line_metrics(small_pt)
+        .height();
+    let rows = BoxRows::new(rect, small, lines.tag.is_some());
+    let (p, w) = (rows.primary.origin(), rows.primary.w);
+    draw_middle_line(cx, p, w, &lines.primary, TextStyle::Small, theme.muted_text);
+    if let (Some(tag), Some(row)) = (&lines.tag, rows.tag) {
+        let _ = draw_line(cx, row.origin(), w, tag, TextStyle::Small, theme.ink);
     }
     let pt = theme.font_size(TextStyle::Mono);
     let value = value_lines(cx.fonts().for_style(TextStyle::Mono), lines, pt, w);
-    let at = Point::new(x, y);
+    let at = rows.value.origin();
     if lines.is_label {
         draw_label_lines(cx, at, &value, theme.ink);
     } else {
@@ -138,17 +168,15 @@ fn draw_middle_line(
     text: &str,
     style: TextStyle,
     color: Color,
-) -> f32 {
+) {
     let pt = cx.theme().font_size(style);
     let font = cx.fonts().for_style(style);
-    let lh = font.line_metrics(pt).height();
     if max_w > 0.0 {
         let shown = middle_ellipsize(font, text, pt, max_w);
         if !shown.is_empty() {
             cx.draw_text(&shown, at, style, color);
         }
     }
-    lh
 }
 
 fn middle_ellipsize(font: &Font<'_>, text: &str, pt: f32, max_w: f32) -> String {

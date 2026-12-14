@@ -3,9 +3,8 @@
 use std::any::Any;
 
 use ofw_ui::{
-    compute_fee, A11yAction, A11yKey, A11yResult, A11yValue, App, Event, Key, Mods, NodeId,
-    NodeIdMap, Point, Role, Size, States, Theme, TxDiagram, TxFee, TxInput, TxModel, TxOutput,
-    MAX_A11Y_DETAIL_NODES, MAX_BTC_SATS,
+    compute_fee, A11yAction, A11yKey, A11yResult, App, Event, Key, Mods, NodeId, NodeIdMap, Point,
+    Size, Theme, TxDiagram, TxFee, TxInput, TxModel, TxOutput, MAX_A11Y_DETAIL_NODES, MAX_BTC_SATS,
 };
 
 fn mk_in(vout: u32, val: Option<u64>, label: Option<&str>, sighash: Option<&str>) -> TxInput {
@@ -171,7 +170,9 @@ fn complete_600_char_script_sighash_linear_amount_reflow_and_durable_ids_hold() 
     );
     app.resize(Size::new(520.0, 400.0), 1.0);
     assert!(desc_of(&app, "Input 1").contains("sighash ALL|ANYONECANPAY"));
-    assert!(desc_of(&app, "Output 1").contains(&long_script));
+    let script = app.a11y_snapshot().node(find_id(&app, "Script")).cloned();
+    assert_eq!(script.and_then(|n| n.text).unwrap().value, long_script);
+    assert!(!desc_of(&app, "Output 1").contains(&long_script));
     let snap = app.a11y_snapshot();
     assert!(
         snap.node(find_id(&app, "Outputs")).unwrap().bounds.y
@@ -214,47 +215,4 @@ fn an_empty_input_side_measures_the_text_it_paints() {
     let bg = canvas.pixel(x0, y0);
     let ink = (y0..y0 + GAP_ROWS as u32).any(|y| (x0..x1).any(|x| canvas.pixel(x, y) != bg));
     assert!(!ink, "the empty input box painted text below its bounds");
-}
-
-/// `assert_identifier` checks that the detail entry `entry` holds a read-only text node `name`
-/// whose `TextInfo` carries `full`, so a reader can move through it by character and word.
-fn assert_identifier(app: &App, entry: &str, name: &str, full: &str) {
-    let snap = app.a11y_snapshot();
-    let parent = snap.node(find_id(app, entry)).unwrap();
-    assert!(
-        matches!(parent.value, Some(A11yValue::Int { value: Some(_), .. })),
-        "{entry} keeps its amount as its value"
-    );
-    let node = parent
-        .children
-        .iter()
-        .filter_map(|id| snap.node(*id))
-        .find(|n| n.name == name)
-        .unwrap_or_else(|| panic!("{entry} has no {name} node"));
-    let text = node
-        .text
-        .as_ref()
-        .unwrap_or_else(|| panic!("{entry} {name} has no TextInfo"));
-    assert_eq!(text.value, full, "{entry} {name}");
-    assert_eq!(node.role, Role::Text);
-    assert!(
-        node.states.contains(States::READ_ONLY),
-        "{entry} {name} is read-only"
-    );
-}
-
-#[test]
-fn detail_identifiers_are_read_only_text_a_reader_can_move_through() {
-    let long_script = "ab".repeat(300);
-    let model = long_script_model(&long_script);
-    let address = model.outputs[0].address.clone().unwrap();
-    let mut app = App::new(Box::new(TxDiagram::new(model)), Theme::light());
-    app.resize(Size::new(520.0, 400.0), 1.0);
-    if let Err(err) = app.a11y_snapshot().validate() {
-        panic!("{err:?}");
-    }
-    assert_identifier(&app, "Input 1", "Outpoint", "deadbeef:0");
-    assert_identifier(&app, "Input 1", "Address or script", "tb1pinput0");
-    assert_identifier(&app, "Output 1", "Address", &address);
-    assert_identifier(&app, "Output 1", "Script", &long_script);
 }

@@ -680,10 +680,21 @@ chrome widgets.
   entries` button at each pager, whose `A11yAction::Press` turns the same page. Each button is keyed
   by its pager's purpose, inputs, outputs or warnings, so it keeps its node while other pagers come
   and go. A page holds at most 70 detail entries, under `MAX_A11Y_DETAIL_NODES` (128). Each input
-  and output entry keeps its amount as its value. Its outpoint, address and script each sit beneath
-  it as a read-only `Text` node with `TextInfo`, so a screen reader moves through them by character
-  and by word. A blank one gets no node. Detail nodes carry complete scripts up to 65,536 scalars,
-  input sighash types and collision-free keys.
+  and output entry is a `Group`, `Input N` or `Output N`, whose description holds only what its
+  nodes leave out: an input's sequence, sighash type and wallet label, and an output's believed
+  change and wallet label. The group holds an `Amount` text node with the exact amount, then the
+  identifiers: an input's `Outpoint` and `Address or script`, and an output's `Address` and
+  `Script`. Each identifier is a read-only `Text` node with `TextInfo`, so a screen reader moves
+  through it by character and by word. A blank one gets no node. `BoxRows` in
+  `tx_diagram/paint_text.rs` places a box's lines for paint and for these nodes alike. The amount
+  node takes the amount's rows. The identifier the box paints takes its primary line, and one it
+  does not paint takes an empty rect at the line's start, so a pointer hit over painted text finds
+  what is painted there. An identifier of up to 65,536 characters is one node. A longer one splits
+  into parts of 65,536 characters, such as `Script, part 1 of 2`, so a hex script splits between
+  bytes. An identifier takes at most four parts, 131,072 bytes of script, more than the 100,000-byte
+  data-carrier outputs Bitcoin Core 30 relays. Past that, its last part says how many bytes it
+  leaves out, such as `Script, part 4 of 4, 3 more bytes not shown`. So an entry holds at most nine
+  nodes. Detail nodes carry input sighash types and collision-free keys.
 - **Dialog and ColumnWidthDialog.** `widgets/dialog.rs` hosts a background widget and an internal
   modal sheet child that publishes `States::MODAL` only while open. Every child inside the open
   sheet sits inside the modal node, so opening and closing never lock the window. Closing an already
@@ -928,12 +939,14 @@ chrome widgets.
   `tests/dialog_secure_wrapper.rs`, `tests/dialog_behind_modal.rs`, `tests/menu_named_restore.rs`,
   `tests/reserved_chrome_ids.rs`, `tests/chrome_widgets_regressions.rs`,
   `tests/chrome_bar_regressions.rs`, `tests/tx_diagram_regressions.rs`,
-  `tests/tx_diagram_paging_regressions.rs` and `tests/tx_diagram_pages.rs` cover callbacks, modal
-  focus and scrolling, a dialog under another modal, named and aliased popup return stops, menu
-  stacking, clamping, whole amounts and transaction paging. Unit tests in `widgets/whole.rs`,
+  `tests/tx_diagram_identifiers.rs`, `tests/tx_diagram_paging_regressions.rs` and
+  `tests/tx_diagram_pages.rs` cover callbacks, modal focus and scrolling, a dialog under another
+  modal, named and aliased popup return stops, menu stacking, clamping, whole amounts, transaction
+  identifiers and transaction paging. Unit tests in `widgets/whole.rs`,
   `widgets/tx_diagram/pages.rs`, `render_path.rs`, `sats.rs` and `live_queue_tests.rs` check
   whole-word amount wrapping, page runs, scaled path fills, BIP-141 fee-rate rounding and bounded
   live-queue priority.
 - `tests/chrome_goldens.rs` checks exact 1x and 2x PNG frames in `tests/screens/chrome-*.png`,
   canonical accessibility tree snapshots in `tests/trees/chrome_*.json` and the 200-percent text
-  scale and reduced-motion scene matrix.
+  scale and reduced-motion scene matrix. By the macOS bridge's hit rules, a point on a diagram box's
+  top line finds its painted identifier, and a point on its amount finds its `Amount` node.

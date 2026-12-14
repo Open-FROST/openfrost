@@ -11,10 +11,12 @@ use crate::widgets::sats::{
 /// This constant caps visual flow boxes and curves per side to bound rendering work.
 pub const MAX_VISUAL_FLOW_NODES: usize = 32;
 /// This constant caps the entries `Linear details` holds on one page. An input or output entry
-/// holds its identifiers as up to two text nodes beneath it.
+/// holds its amount and its identifiers as text nodes beneath it.
 pub const MAX_A11Y_DETAIL_NODES: usize = 128;
 pub(super) const MAX_LABEL_CHARS: usize = 160;
-const MAX_SCRIPT_CHARS: usize = 65_536;
+/// This constant caps the characters a box line shows of an address or script, and the
+/// characters one identifier node of `Linear details` holds.
+pub(super) const MAX_SCRIPT_CHARS: usize = 65_536;
 
 /// `TxInput` describes one transaction input rendered in [`super::TxDiagram`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -239,54 +241,28 @@ pub(super) fn safe_script_or(raw: &str, fallback: &str) -> String {
     }
 }
 
+/// `safe_label` makes an optional label safe to show, or gives `None` when it is blank.
+fn safe_label(raw: Option<&str>) -> Option<String> {
+    raw.map(|s| display_safe(s, MAX_LABEL_CHARS))
+        .filter(|s| !s.trim().is_empty())
+}
+
+/// `input_detail_desc` describes what an input's nodes leave out: its sequence, sighash type and
+/// wallet label. Its outpoint and its address or script are nodes of their own.
 pub(super) fn input_detail_desc(inp: &TxInput) -> String {
-    let mut parts = vec![
-        safe_or(&inp.outpoint, "Unknown outpoint"),
-        display_safe(&inp.address_or_script, MAX_SCRIPT_CHARS),
-        format!("sequence {}", inp.sequence),
-    ];
-    if let Some(sh) = inp
-        .sighash_type
-        .as_deref()
-        .map(|s| display_safe(s, MAX_LABEL_CHARS))
-        .filter(|s| !s.trim().is_empty())
-    {
-        parts.push(format!("sighash {sh}"));
-    }
-    if let Some(lbl) = inp
-        .label
-        .as_deref()
-        .map(|s| display_safe(s, MAX_LABEL_CHARS))
-        .filter(|s| !s.trim().is_empty())
-    {
-        parts.push(format!("Wallet label, {lbl}"));
-    }
+    let mut parts = vec![format!("sequence {}", inp.sequence)];
+    parts.extend(safe_label(inp.sighash_type.as_deref()).map(|sh| format!("sighash {sh}")));
+    parts.extend(safe_label(inp.label.as_deref()).map(|l| format!("Wallet label, {l}")));
     parts.join(". ")
 }
 
-pub(super) fn output_detail_desc(out: &TxOutput, num: usize) -> String {
-    let mut parts = Vec::new();
-    if let Some(addr) = out
-        .address
-        .as_deref()
-        .map(|s| display_safe(s, MAX_SCRIPT_CHARS))
-        .filter(|s| !s.trim().is_empty())
-    {
-        parts.push(addr);
-    }
-    if !out.script_hex.trim().is_empty() {
-        parts.push(display_safe(&out.script_hex, MAX_SCRIPT_CHARS));
-    }
-    if out.is_inferred_change {
-        parts.push(format!("OpenFROST Wallet believes output {num} is change"));
-    }
-    if let Some(lbl) = out
-        .label
-        .as_deref()
-        .map(|s| display_safe(s, MAX_LABEL_CHARS))
-        .filter(|s| !s.trim().is_empty())
-    {
-        parts.push(format!("Wallet label, {lbl}"));
-    }
-    parts.join(". ")
+/// `output_detail_desc` describes what an output's nodes leave out: whether the wallet believes it
+/// is change, and its wallet label. It gives `None` when the output has neither.
+pub(super) fn output_detail_desc(out: &TxOutput, num: usize) -> Option<String> {
+    let change = out
+        .is_inferred_change
+        .then(|| format!("OpenFROST Wallet believes output {num} is change"));
+    let label = safe_label(out.label.as_deref()).map(|l| format!("Wallet label, {l}"));
+    let parts: Vec<String> = change.into_iter().chain(label).collect();
+    (!parts.is_empty()).then(|| parts.join(". "))
 }

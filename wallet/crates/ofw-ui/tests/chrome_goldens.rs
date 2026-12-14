@@ -10,7 +10,7 @@ mod scenes;
 use std::path::Path;
 
 use ofw_raster::encode_png;
-use ofw_ui::{App, Size, Theme};
+use ofw_ui::{A11ySnapshot, App, NodeId, Point, Size, States, Theme};
 use scenes::{
     dialog_modal_scene, menu_open_scene, shell_scene, signer_tiles_scene, tx_flow_scene,
     tx_linear_unknown_scene,
@@ -92,6 +92,74 @@ fn golden_tx_diagram_linear_unknown_matches_1x_2x_and_tree() {
         &mut app,
         Size::new(460.0, 620.0),
     );
+}
+
+/// `bridge_hit` finds the node the macOS bridge's hit test gives at `at`: the deepest node whose
+/// bounds hold the point and, at equal depth, the smaller one, or the later one on equal area. An
+/// inaccessible node, or a node whose clip leaves the point out, hides its whole subtree.
+fn bridge_hit(snap: &A11ySnapshot, at: Point) -> Option<NodeId> {
+    let mut best: Option<(usize, f64, NodeId)> = None;
+    let mut stack: Vec<(NodeId, usize)> = snap
+        .node(snap.root)?
+        .children
+        .iter()
+        .rev()
+        .map(|&c| (c, 1))
+        .collect();
+    while let Some((id, depth)) = stack.pop() {
+        let Some(node) = snap.node(id) else { continue };
+        if node.states.contains(States::INACCESSIBLE) || node.clip.is_some_and(|c| !c.contains(at))
+        {
+            continue;
+        }
+        if node.bounds.contains(at) {
+            let area = f64::from(node.bounds.w) * f64::from(node.bounds.h);
+            let better =
+                best.is_none_or(|(d, a, _)| if depth == d { area <= a } else { depth > d });
+            if better {
+                best = Some((depth, area, id));
+            }
+        }
+        stack.extend(node.children.iter().rev().map(|&c| (c, depth + 1)));
+    }
+    best.map(|(_, _, id)| id)
+}
+
+/// `BOX_PAD` is the padding a diagram box keeps inside its border, across and down.
+const BOX_PAD: (f32, f32) = (8.0, 5.0);
+
+/// `assert_entry_hits` checks that a point on the top line of the box of `entry` hits its node
+/// `top`, and a point on its amount line hits its `Amount` node.
+fn assert_entry_hits(app: &App, entry: &str, top: &str) {
+    let snap = app.a11y_snapshot();
+    let node = snap.nodes.iter().find(|n| n.name == entry).unwrap();
+    let (b, x) = (node.bounds, node.bounds.x + BOX_PAD.0 + 2.0);
+    let name_at = |y: f32| {
+        let hit = bridge_hit(&snap, Point::new(x, y)).and_then(|id| snap.node(id));
+        hit.filter(|n| n.parent == Some(node.id))
+            .map(|n| n.name.clone())
+    };
+    let (top_y, amount_y) = (b.y + BOX_PAD.1 + 2.0, b.bottom() - BOX_PAD.1 - 3.0);
+    assert_eq!(name_at(top_y).as_deref(), Some(top), "{entry} top line");
+    assert_eq!(
+        name_at(amount_y).as_deref(),
+        Some("Amount"),
+        "{entry} amount"
+    );
+}
+
+#[test]
+fn tx_diagram_hits_land_on_the_painted_identifier_and_on_the_amount() {
+    for app in [tx_flow_scene(), tx_linear_unknown_scene()] {
+        for (entry, top) in [
+            ("Input 1", "Outpoint"),
+            ("Input 2", "Outpoint"),
+            ("Output 1", "Address"),
+            ("Output 2", "Address"),
+        ] {
+            assert_entry_hits(&app, entry, top);
+        }
+    }
 }
 
 #[test]

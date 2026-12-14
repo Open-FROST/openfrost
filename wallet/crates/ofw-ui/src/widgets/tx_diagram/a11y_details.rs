@@ -5,12 +5,14 @@
 use std::collections::BTreeMap;
 
 use super::a11y::{DiagramTarget, TargetMap};
+use super::a11y_identifiers::{emit_identifier, Identifier};
 use super::layout::DiagramLayout;
 use super::model::{
-    fee_a11y_parts, input_detail_desc, output_detail_desc, safe_or, safe_script_or, TxInput,
-    TxModel, TxOutput,
+    fee_a11y_parts, input_box_lines, input_detail_desc, output_box_lines, output_detail_desc,
+    safe_or, safe_script_or, TxInput, TxModel, TxOutput,
 };
-use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role, States, TextInfo};
+use super::paint_text::BoxRows;
+use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role};
 use crate::geometry::Rect;
 use crate::widgets::sats::sats_a11y_value;
 
@@ -47,13 +49,14 @@ fn emit_io_details(
 ) {
     let (ins, outs) = (layout.spec.inputs, layout.spec.outputs);
     let inputs = model.inputs[ins.range()].iter().zip(&layout.input_rects);
+    let small_h = layout.small_h;
     for (offset, (inp, rect)) in inputs.enumerate() {
-        let bounds = rect.translate(b.origin());
-        emit_input_detail(wid, ins.start + offset, inp, bounds, seen, b);
+        let at = (rect.translate(b.origin()), small_h);
+        emit_input_detail(wid, ins.start + offset, inp, at, seen, b);
     }
     let outputs = model.outputs[outs.range()].iter().zip(&layout.output_rects);
     for (out, rect) in outputs {
-        emit_output_detail(wid, out, rect.translate(b.origin()), seen, b);
+        emit_output_detail(wid, out, (rect.translate(b.origin()), small_h), seen, b);
     }
 }
 
@@ -115,73 +118,75 @@ fn emit_input_detail(
     wid: NodeId,
     idx: usize,
     inp: &TxInput,
-    bounds: Rect,
+    (box_rect, small_h): (Rect, f32),
     seen: &mut BTreeMap<String, usize>,
     b: &mut A11yBuilder,
 ) {
     let tag = format!("in-{}", safe_or(&inp.outpoint, "unknown"));
     let key = next_key(wid, "ofw-ui:tx-detail-in", tag, seen);
-    let mut node = A11yNode::new(
-        b.id_for_key(key.clone()),
-        Role::Text,
-        format!("Input {}", idx + 1),
-        bounds,
-    );
-    (node.value, node.description) = (
-        Some(sats_a11y_value(inp.value_sats)),
-        Some(input_detail_desc(inp)),
-    );
+    let name = format!("Input {}", idx + 1);
+    let mut node = A11yNode::new(b.id_for_key(key.clone()), Role::Group, name, box_rect);
+    node.description = Some(input_detail_desc(inp));
+    let rows = BoxRows::new(box_rect, small_h, input_box_lines(inp).tag.is_some());
     let ids = [
-        ("Outpoint", safe_or(&inp.outpoint, "")),
-        (
-            "Address or script",
-            safe_script_or(&inp.address_or_script, ""),
-        ),
+        identifier("Outpoint", &inp.outpoint, true, false),
+        identifier("Address or script", &inp.address_or_script, false, true),
     ];
-    b.with_node(node, |b| emit_identifiers(&key, ids, bounds, b));
+    let amount = sats_a11y_value(inp.value_sats);
+    b.with_node(node, |b| emit_entry_parts(&key, amount, rows, &ids, b));
 }
 
 fn emit_output_detail(
     wid: NodeId,
     out: &TxOutput,
-    bounds: Rect,
+    (box_rect, small_h): (Rect, f32),
     seen: &mut BTreeMap<String, usize>,
     b: &mut A11yBuilder,
 ) {
-    let key = next_key(
-        wid,
-        "ofw-ui:tx-detail-out",
-        format!("out-{}", out.index),
-        seen,
+    let tag = format!("out-{}", out.index);
+    let key = next_key(wid, "ofw-ui:tx-detail-out", tag, seen);
+    let (num, addr) = (
+        out.index.saturating_add(1),
+        out.address.as_deref().unwrap_or(""),
     );
-    let (num, addr) = (out.index.saturating_add(1), out.address.as_deref());
     let name = format!("Output {num}");
-    let mut node = A11yNode::new(b.id_for_key(key.clone()), Role::Text, name, bounds);
-    (node.value, node.description) = (
-        Some(sats_a11y_value(Some(out.value_sats))),
-        Some(output_detail_desc(out, num)),
-    );
+    let mut node = A11yNode::new(b.id_for_key(key.clone()), Role::Group, name, box_rect);
+    node.description = output_detail_desc(out, num);
+    let rows = BoxRows::new(box_rect, small_h, output_box_lines(out).tag.is_some());
+    // The box paints the script only when the output has no address to paint.
+    let script_painted = safe_script_or(addr, "").is_empty();
     let ids = [
-        ("Address", safe_script_or(addr.unwrap_or(""), "")),
-        ("Script", safe_script_or(&out.script_hex, "")),
+        identifier("Address", addr, true, false),
+        identifier("Script", &out.script_hex, script_painted, true),
     ];
-    b.with_node(node, |b| emit_identifiers(&key, ids, bounds, b));
+    let amount = sats_a11y_value(Some(out.value_sats));
+    b.with_node(node, |b| emit_entry_parts(&key, amount, rows, &ids, b));
 }
 
-/// `emit_identifiers` publishes each identifier of a detail entry beneath it as a read-only text
-/// node with `TextInfo`, so a screen reader moves through an outpoint, address or script by
-/// character and word. The entry keeps its amount as its value. A blank identifier gets no node.
-fn emit_identifiers(key: &A11yKey, ids: [(&str, String); 2], bounds: Rect, b: &mut A11yBuilder) {
-    for (name, text) in ids.into_iter().filter(|(_, text)| !text.is_empty()) {
-        let id = b.id_for_key(key.clone().part(name));
-        let mut node = A11yNode::new(id, Role::Text, name, bounds);
-        node.states.insert(States::READ_ONLY);
-        node.value = Some(A11yValue::Text(text.clone()));
-        node.text = Some(TextInfo {
-            value: text,
-            ..TextInfo::default()
-        });
-        b.add_leaf(node);
+fn identifier<'a>(name: &'static str, raw: &'a str, painted: bool, hex: bool) -> Identifier<'a> {
+    Identifier {
+        name,
+        raw,
+        painted,
+        hex,
+    }
+}
+
+/// `emit_entry_parts` publishes what an input or output entry holds: its amount at the rows the box
+/// paints it on, then its identifiers, each of which says whether the box paints it.
+fn emit_entry_parts(
+    key: &A11yKey,
+    amount: A11yValue,
+    rows: BoxRows,
+    ids: &[Identifier<'_>],
+    b: &mut A11yBuilder,
+) {
+    let amount_id = b.id_for_key(key.clone().part("Amount"));
+    let mut node = A11yNode::new(amount_id, Role::Text, "Amount", rows.value);
+    node.value = Some(amount);
+    b.add_leaf(node);
+    for id in ids {
+        emit_identifier(key, id, rows.primary, b);
     }
 }
 

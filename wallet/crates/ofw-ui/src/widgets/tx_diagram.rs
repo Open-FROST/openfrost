@@ -4,6 +4,7 @@
 
 mod a11y;
 mod a11y_details;
+mod a11y_identifiers;
 mod layout;
 mod measure;
 mod model;
