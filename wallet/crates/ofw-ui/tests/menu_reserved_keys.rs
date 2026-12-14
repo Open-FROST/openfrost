@@ -8,8 +8,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ofw_ui::{
-    A11yKey, App, Button, Column, Event, Key, Menu, MenuEntry, MenuSpec, Mods, NodeIdMap, Size,
-    Theme,
+    A11yKey, App, Button, Column, Event, Key, Menu, MenuEntry, MenuSpec, Mods, NodeId, NodeIdMap,
+    Size, Theme,
 };
 
 fn item(id: u32, title: &str, key: Option<Key>) -> MenuEntry {
@@ -71,15 +71,17 @@ fn menu_keys_bound_as_shortcuts_still_navigate_and_activate_the_highlighted_entr
     assert!(hints.is_empty(), "reserved keys advertised: {hints:?}");
 }
 
-#[test]
-fn a_standalone_menu_leaves_tab_and_shift_tab_to_focus_traversal() {
-    let shift = Mods {
-        shift: true,
-        ..Mods::NONE
-    };
+const SHIFT: Mods = Mods {
+    shift: true,
+    ..Mods::NONE
+};
+
+/// `menu_beside_button` focuses a standalone menu whose entries are bound to `Tab` and `Shift+Tab`,
+/// above a `Next` button. It returns the app, the menu's id, the button's id and the commands run.
+fn menu_beside_button() -> (App, NodeId, NodeId, Rc<RefCell<Vec<u32>>>) {
     let items = vec![
         bound(1, "Forward", Some((Key::Tab, Mods::NONE))),
-        bound(2, "Back", Some((Key::Tab, shift))),
+        bound(2, "Back", Some((Key::Tab, SHIFT))),
     ];
     let mut ids = NodeIdMap::new();
     let mid = ids.id_for_key(A11yKey::widget("menu"));
@@ -95,11 +97,17 @@ fn a_standalone_menu_leaves_tab_and_shift_tab_to_focus_traversal() {
     let mut app = App::with_id_map(Box::new(root), Theme::light(), ids);
     app.resize(Size::new(320.0, 240.0), 1.0);
     let _ = app.set_focus(Some(mid));
+    (app, mid, next, ran)
+}
+
+#[test]
+fn a_standalone_menu_leaves_tab_and_shift_tab_to_focus_traversal() {
+    let (mut app, mid, next, ran) = menu_beside_button();
     press(&mut app, Key::Tab);
     assert_eq!(app.focus(), Some(next), "Tab stayed in the menu");
-    press_with(&mut app, Key::Tab, shift);
+    press_with(&mut app, Key::Tab, SHIFT);
     assert_eq!(app.focus(), Some(mid), "Shift+Tab never reached the menu");
-    press_with(&mut app, Key::Tab, shift);
+    press_with(&mut app, Key::Tab, SHIFT);
     assert_ne!(app.focus(), Some(mid), "Shift+Tab stayed in the menu");
     assert!(
         ran.borrow().is_empty(),
