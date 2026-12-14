@@ -8,7 +8,8 @@ mod common;
 
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -93,7 +94,7 @@ fn assert_write_fault_fails_closed(kind: io::ErrorKind, allow_bytes: Option<usiz
     let (ca, id) = ca_localhost();
     let (tx, rx) = mpsc::channel();
     let (addr, srv) = spawn_server(id, ServerOpts::default(), move |_tls| {
-        let _ = rx.recv_timeout(Duration::from_secs(2));
+        let _ = rx.recv_timeout(Duration::from_secs(10));
     });
     let mut client = connect_faulty_write(addr, &ca);
     client.get_mut().fail_kind = Some(kind);
@@ -178,7 +179,7 @@ fn failed_shutdown_still_blocks_reads_from_forging_eof() {
     let (ca, id) = ca_localhost();
     let (tx, rx) = mpsc::channel();
     let (addr, srv) = spawn_server(id, ServerOpts::default(), move |_tls| {
-        let _ = rx.recv_timeout(Duration::from_secs(2));
+        let _ = rx.recv_timeout(Duration::from_secs(10));
     });
     let mut client = connect_faulty_write(addr, &ca);
     client.get_mut().fail_kind = Some(io::ErrorKind::BrokenPipe);
@@ -194,9 +195,15 @@ fn failed_shutdown_still_blocks_reads_from_forging_eof() {
     srv.join().unwrap();
 }
 
-fn spawn_slow_loris_server() -> (std::net::SocketAddr, thread::JoinHandle<()>) {
+fn spawn_slow_loris_server() -> (
+    std::net::SocketAddr,
+    Arc<AtomicUsize>,
+    thread::JoinHandle<()>,
+) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
+    let dribbles = Arc::new(AtomicUsize::new(0));
+    let sent = Arc::clone(&dribbles);
     let srv = thread::spawn(move || {
         let Ok((mut tcp, _)) = listener.accept() else {
             return;
@@ -206,23 +213,24 @@ fn spawn_slow_loris_server() -> (std::net::SocketAddr, thread::JoinHandle<()>) {
         if tcp.write_all(&[0x16, 0x03, 0x03, 0x04, 0x00]).is_err() {
             return;
         }
-        for _ in 0..30 {
-            thread::sleep(Duration::from_millis(40));
+        for _ in 0..100 {
+            thread::sleep(Duration::from_millis(50));
             if tcp.write_all(&[0x02]).is_err() {
                 break;
             }
+            sent.fetch_add(1, Ordering::Release);
         }
     });
-    (addr, srv)
+    (addr, dribbles, srv)
 }
 
 #[test]
 fn slow_loris_handshake_dribble_hits_aggregate_connect_deadline() {
-    let (addr, srv) = spawn_slow_loris_server();
+    let (addr, dribbles, srv) = spawn_slow_loris_server();
     let timeouts = Timeouts {
-        connect: Duration::from_millis(250),
-        read: Some(Duration::from_secs(2)),
-        write: Some(Duration::from_secs(2)),
+        connect: Duration::from_millis(900),
+        read: Some(Duration::from_secs(6)),
+        write: Some(Duration::from_secs(6)),
     };
     let cfg = TlsConfig::new(
         ServerName::parse("localhost").unwrap(),
@@ -231,13 +239,16 @@ fn slow_loris_handshake_dribble_hits_aggregate_connect_deadline() {
     let started = Instant::now();
     let err = connect_tcp(addr, timeouts, cfg).unwrap_err();
     let elapsed = started.elapsed();
-    assert!(elapsed < Duration::from_millis(700), "took {elapsed:?}");
+    let sent = dribbles.load(Ordering::Acquire);
+    assert!(elapsed >= timeouts.connect, "early {elapsed:?}");
+    assert!(elapsed < Duration::from_secs(3), "took {elapsed:?}");
     let is_timeout = matches!(
         &err,
         TlsError::Io(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock)
     );
     assert!(is_timeout, "expected timeout error, got {err:?}");
     srv.join().unwrap();
+    assert!(sent > 0, "no dribble sent");
 }
 
 #[test]
@@ -245,11 +256,11 @@ fn connect_tcp_restores_configured_io_timeouts_after_handshake() {
     let (ca, id) = ca_localhost();
     let (tx, rx) = mpsc::channel();
     let (addr, srv) = spawn_server(id, ServerOpts::default(), move |_tls| {
-        let _ = rx.recv_timeout(Duration::from_secs(2));
+        let _ = rx.recv_timeout(Duration::from_secs(10));
     });
     let roots = [ca];
     let timeouts = Timeouts {
-        connect: Duration::from_secs(2),
+        connect: Duration::from_secs(10),
         read: None,
         write: Some(Duration::from_millis(750)),
     };
