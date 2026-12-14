@@ -84,6 +84,13 @@ impl LabelStore {
             return;
         };
         for key in self.matching_keys(Bip329Type::Output, reference) {
+            if self
+                .records
+                .get(&key)
+                .is_some_and(|rec| rec.spendable == Some(flag))
+            {
+                continue;
+            }
             note_bytes_before(&self.records, &key, before);
             if let Some(rec) = self.records.get_mut(&key) {
                 rec.spendable = Some(flag);

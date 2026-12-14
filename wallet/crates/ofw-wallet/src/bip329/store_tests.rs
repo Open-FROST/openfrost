@@ -144,3 +144,25 @@ fn an_import_at_the_byte_cap_does_linear_work() {
     assert_eq!(store.is_output_frozen(outpoint()), !last_flag);
     assert_eq!(store.total_bytes, exported_bytes(&store));
 }
+
+#[test]
+fn a_label_edit_in_a_populated_store_costs_only_its_own_record() {
+    let op = outpoint();
+    let frozen = |account: u32| {
+        format!(
+            r#"{{"type":"output","ref":"{op}","origin":"tr([{account:08x}])","spendable":false}}"#
+        )
+    };
+    let mut store = LabelStore::new(NET);
+    store
+        .import_jsonl(&[frozen(1), frozen(2)].join("\n"))
+        .unwrap();
+    let edit =
+        format!(r#"{{"type":"output","ref":"{op}","origin":"tr([00000001])","label":"Cold"}}"#);
+    let work = serializations_during(|| assert_eq!(store.import_jsonl(&edit), Ok(1)));
+    assert_eq!(
+        work, SERIALIZATIONS_PER_RECORD,
+        "one edit cost {work} serializations"
+    );
+    assert_eq!(store.total_bytes, exported_bytes(&store));
+}
