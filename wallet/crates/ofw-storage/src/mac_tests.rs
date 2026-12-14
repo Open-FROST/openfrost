@@ -41,6 +41,7 @@ fn cf_type_guards_reject_mismatched_types_null_oversize_and_embedded_nul() {
     let text = cf_string_from_str("not-cf-data").expect("CFString");
     let data = cf_data_from_bytes(b"0123456789").expect("CFData");
     let nul_text = cf_string_from_str("bad\0acct").expect("CFString with NUL");
+    let huge_text = cf_string_from_str(&"a".repeat(200)).expect("oversized CFString");
     // SAFETY: All pointers are either null or live CoreFoundation objects.
     unsafe {
         assert_eq!(
@@ -55,9 +56,10 @@ fn cf_type_guards_reject_mismatched_types_null_oversize_and_embedded_nul() {
             cf_data_to_secret(data.as_ptr(), 4).unwrap_err(),
             KeychainError::InvalidData
         );
-        assert_eq!(cf_string_to_string(ptr::null()), None);
-        assert_eq!(cf_string_to_string(data.as_ptr()), None);
-        assert_eq!(cf_string_to_string(nul_text.as_ptr()), None);
+        assert_eq!(cf_string_to_string(ptr::null(), 128), None);
+        assert_eq!(cf_string_to_string(data.as_ptr(), 128), None);
+        assert_eq!(cf_string_to_string(nul_text.as_ptr(), 128), None);
+        assert_eq!(cf_string_to_string(huge_text.as_ptr(), 128), None);
         assert_eq!(
             parse_account_list(text.as_ptr()),
             Err(KeychainError::InvalidData)
@@ -83,7 +85,7 @@ fn assert_this_device_only(dict: &CfOwned) {
 }
 
 #[test]
-fn all_sec_item_dictionaries_enforce_non_sync_and_this_device_only() {
+fn all_sec_item_dictionaries_pin_non_sync_and_accessible_attrs() {
     let svc = cf_string_from_str("org.openfrost.wallet.unlock").unwrap();
     let acct = cf_string_from_str("pwslot.00.11").unwrap();
     let data = cf_data_from_bytes(&[0x42u8; 32]).unwrap();
@@ -126,10 +128,11 @@ fn os_status_mapping_covers_all_keychain_error_classes() {
 }
 
 #[test]
-fn parse_account_list_accepts_single_dict_and_rejects_bad_dict() {
+fn parse_account_list_accepts_valid_dict_and_skips_stray_or_invalid_accounts() {
     let acct_key = cf_string_from_str("acct").unwrap();
     let other_key = cf_string_from_str("other").unwrap();
     let val = cf_string_from_str("pwslot.01.02").unwrap();
+    let bad_acct = cf_string_from_str("pwslot.01.my note").unwrap();
     let bad_val = cf_data_from_bytes(b"raw").unwrap();
     // SAFETY: All CF wrappers are live CoreFoundation objects.
     unsafe {
@@ -139,15 +142,11 @@ fn parse_account_list_accepts_single_dict_and_rejects_bad_dict() {
             Ok(vec!["pwslot.01.02".to_owned()])
         );
         let missing = cf_dict_from_pairs(&[(other_key.as_ptr(), val.as_ptr())]).unwrap();
-        assert_eq!(
-            parse_account_list(missing.as_ptr()),
-            Err(KeychainError::InvalidData)
-        );
+        assert_eq!(parse_account_list(missing.as_ptr()), Ok(Vec::new()));
         let wrong_type = cf_dict_from_pairs(&[(acct_key.as_ptr(), bad_val.as_ptr())]).unwrap();
-        assert_eq!(
-            parse_account_list(wrong_type.as_ptr()),
-            Err(KeychainError::InvalidData)
-        );
+        assert_eq!(parse_account_list(wrong_type.as_ptr()), Ok(Vec::new()));
+        let stray = cf_dict_from_pairs(&[(acct_key.as_ptr(), bad_acct.as_ptr())]).unwrap();
+        assert_eq!(parse_account_list(stray.as_ptr()), Ok(Vec::new()));
     }
 }
 

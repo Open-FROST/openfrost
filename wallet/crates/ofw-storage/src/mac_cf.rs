@@ -186,18 +186,22 @@ pub(crate) unsafe fn cf_data_to_secret(
     Ok(secret)
 }
 
-/// Checks `CFGetTypeID` and copies a `CFStringRef` into UTF-8, rejecting embedded NULs.
+/// Checks `CFGetTypeID`, caps UTF-16 length and copies a `CFStringRef` into UTF-8 without NULs.
 ///
 /// # Safety
 /// `raw` must be null or a valid CoreFoundation object pointer.
-pub(crate) unsafe fn cf_string_to_string(raw: CfTypeRef) -> Option<String> {
+pub(crate) unsafe fn cf_string_to_string(raw: CfTypeRef, max_utf8_bytes: usize) -> Option<String> {
     // SAFETY: Caller guarantees `raw` is null or a valid CoreFoundation object.
     if !unsafe { cf_has_type(raw, CFStringGetTypeID) } {
         return None;
     }
     // SAFETY: Type ID check verified `raw` is a valid `CFStringRef`.
     let utf16_len = unsafe { CFStringGetLength(raw) };
-    if utf16_len == 0 {
+    let units = usize::try_from(utf16_len).ok()?;
+    if units > max_utf8_bytes {
+        return None;
+    }
+    if units == 0 {
         return Some(String::new());
     }
     // SAFETY: `utf16_len` came from `CFStringGetLength` on a valid `CFStringRef`.
@@ -212,7 +216,7 @@ pub(crate) unsafe fn cf_string_to_string(raw: CfTypeRef) -> Option<String> {
     }
     buf.truncate(buf.iter().position(|&b| b == 0)?);
     let text = String::from_utf8(buf).ok()?;
-    (text.encode_utf16().count() == usize::try_from(utf16_len).ok()?).then_some(text)
+    (text.len() <= max_utf8_bytes && text.encode_utf16().count() == units).then_some(text)
 }
 
 /// # Safety

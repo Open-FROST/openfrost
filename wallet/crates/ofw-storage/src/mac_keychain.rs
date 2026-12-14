@@ -1,8 +1,11 @@
-//! macOS `Security.framework` keychain backend (`SecItemAdd`/`CopyMatching`/`Update`/`Delete`).
+//! macOS `Security.framework` login-keychain backend (`SecItemAdd`/`CopyMatching`/`Update`/`Delete`).
 //!
-//! Every dictionary pins `kSecAttrSynchronizable = kCFBooleanFalse` and add/update dictionaries
-//! pin `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`. `kSecUseDataProtectionKeychain` is omitted
-//! so ad-hoc signed development builds work alongside Developer ID notarized builds.
+//! Every dictionary pins `kSecAttrSynchronizable = kCFBooleanFalse` to prevent iCloud Keychain
+//! sync. `kSecUseDataProtectionKeychain` is omitted so ad-hoc signed development builds work
+//! alongside Developer ID notarized builds. Items therefore live in the file-based login keychain
+//! (protected by the login-keychain password and ACLs), where `Security.framework` ignores
+//! `kSecAttrAccessible` and queries search the user's keychain search list rather than enforcing
+//! hardware `ThisDeviceOnly` non-migration.
 
 use std::{fmt, ptr};
 
@@ -10,7 +13,7 @@ use ofw_secret::Secret;
 
 use crate::keychain::{
     validate_account, validate_service_prefix, KeychainBackend, KeychainDomain,
-    DEFAULT_SERVICE_PREFIX, MAX_KEYCHAIN_ITEM_BYTES,
+    DEFAULT_SERVICE_PREFIX, MAX_KEYCHAIN_ITEM_BYTES, MAX_KEYCHAIN_NAME_LEN,
 };
 use crate::mac_cf::{
     cf_array_get_checked, cf_array_len_checked, cf_bool, cf_data_from_bytes, cf_data_to_secret,
@@ -166,8 +169,8 @@ pub(crate) unsafe fn parse_account_list(raw: CfTypeRef) -> Result<Vec<String>, K
     let mut accounts = Vec::new();
     // SAFETY: Caller guarantees `raw` is null or a valid CoreFoundation object.
     if unsafe { cf_is_dict(raw) } {
-        accounts.push(extract_account(raw)?);
-        return Ok(accounts);
+        // SAFETY: `raw` is verified as a live `CFDictionaryRef`.
+        return Ok(unsafe { extract_account(raw) }.into_iter().collect());
     }
     // SAFETY: Caller guarantees `raw` is null or a valid CoreFoundation object.
     let count = unsafe { cf_array_len_checked(raw) }
@@ -176,19 +179,27 @@ pub(crate) unsafe fn parse_account_list(raw: CfTypeRef) -> Result<Vec<String>, K
     for idx in 0..count {
         // SAFETY: `raw` is a valid `CFArrayRef` and `idx < count`.
         let elem = unsafe { cf_array_get_checked(raw, idx) }.ok_or(KeychainError::InvalidData)?;
-        accounts.push(extract_account(elem)?);
+        // SAFETY: `elem` is a live CoreFoundation object borrowed from `raw`.
+        if !unsafe { cf_is_dict(elem) } {
+            return Err(KeychainError::InvalidData);
+        }
+        // SAFETY: `elem` is verified as a live `CFDictionaryRef`.
+        accounts.extend(unsafe { extract_account(elem) });
     }
     accounts.sort();
     accounts.dedup();
     Ok(accounts)
 }
 
-fn extract_account(dict: CfTypeRef) -> Result<String, KeychainError> {
-    // SAFETY: `kSecAttrAccount` is immortal and `cf_dict_get_checked` verifies `dict` type ID.
-    let attr =
-        unsafe { cf_dict_get_checked(dict, kSecAttrAccount) }.ok_or(KeychainError::InvalidData)?;
+/// # Safety
+/// `dict` must be null or a valid CoreFoundation object pointer.
+unsafe fn extract_account(dict: CfTypeRef) -> Option<String> {
+    // SAFETY: `kSecAttrAccount` is immortal and caller guarantees `dict` is null or a valid CF object.
+    let attr = unsafe { cf_dict_get_checked(dict, kSecAttrAccount) }?;
     // SAFETY: `attr` is a live borrowed CoreFoundation object from `dict`.
-    unsafe { cf_string_to_string(attr) }.ok_or(KeychainError::InvalidData)
+    let acct = unsafe { cf_string_to_string(attr, MAX_KEYCHAIN_NAME_LEN) }?;
+    validate_account(&acct).ok()?;
+    Some(acct)
 }
 
 fn update_existing(svc: &CfOwned, acct: &CfOwned, data: &CfOwned) -> Result<(), KeychainError> {
