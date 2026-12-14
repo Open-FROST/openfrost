@@ -121,6 +121,11 @@ and the tree schema.
 - **6, Linux.** Phase 6 brings the wallet to Linux.
 - **7, sign-off.** Phase 7 signs off accessibility with VoiceOver and Orca, and adds dark mode,
   search and CSV export. Windows support comes after phase 7.
+- **Storage follow-ups.** `ofw-keyslot` gains the native keychain factor, `0x06` in design 24. The
+  desktop wallet then stops keeping its keychain secret as a password slot's password. Probe can
+  then tell a fallback password apart again (ADR 49). The app can also offer to re-register a
+  moved wallet folder and drop the old registration after the user confirms. A lock across
+  processes on each store would close the registry's races.
 
 ## Limitations
 
@@ -136,6 +141,11 @@ and the tree schema.
   [modules/signer-desktop.md](modules/signer-desktop.md) gives the reason.
 - **The signer executables run on Unix only.** The state directory fsyncs directories, and the
   development signer uses a pseudo-terminal. OpenFROST plans phone support separately.
+- **A moved wallet folder keeps its old registration.** Erasing the moved folder therefore keeps
+  the unlock items, as ADR 49 says.
+- **Repair covers the folder's mode only.** `repair_wallet_permissions` fixes a wallet folder's
+  mode. A wallet file that gained group or other permission bits still fails to open, and the user
+  must fix the file's mode by hand.
 - **Old development state doesn't open.** The state directory format went to version 2 for the
   board check. Make development state from phase 2a again.
 

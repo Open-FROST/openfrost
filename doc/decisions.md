@@ -507,3 +507,53 @@ lookups. `ofw-font` reads those three lookups and draws no contextual alternates
 replaces unsafe combining marks with `◊`, and `ofw-font` centres each mapped zero-advance mark with
 ink over a preceding base glyph. The `ofw-font` outline, metrics and GPOS tests now audit the
 bundled Inter faces.
+
+## 49. Storage erase, ownership and recovery rules
+
+Dan answered eleven questions about desktop wallet storage on 2026-12-14, and he accepted every
+recommendation. [modules/ofw-storage-protocol.md](modules/ofw-storage-protocol.md) states the
+resulting rules step by step.
+
+A create that commits but can't finish returns `CreatedIncomplete`. The error names the missing
+part: the first commit's cleanup, the keychain item or the fallback password. The wallet stays,
+and the app can offer to add the fallback password.
+
+Each folder that holds a copy of a store has a keychain registration, `dirs.<store>.<folder hash>`.
+Create registers the folder after the commit, and every open registers the folder again. Erase
+deletes a store's unlock items only when the registry lists no other folder for the store. Erasing
+a copy therefore leaves every other copy able to open.
+
+Erase accepts three proofs of ownership. A live `pwslot` item opens the keyring, the registry lists
+this folder for the keyring's store, or a staging item opens the keyring. The registry proof needs
+no machinery beyond the registry, so the proof came with the registry. On the last folder, erase
+also deletes every staging item whose secret opens the keyring. Each proof outlives the weaker
+proofs during the deletions, so an interrupted erase keeps a proof for its retry.
+
+Erase keeps `floor.<store>`, so a restored archive of an erased store can't open below its last
+generation. Only a rollback deletes a floor item, because the rollback's store never reached the
+caller. Each floor raise reads the floor back and raises the floor again while the stored value is
+lower.
+
+Open, probe and erase refuse a wallet folder whose mode isn't exactly `0700`, with
+`PermissionsChanged`. The app asks the user and then calls `repair_wallet_permissions`. Storage
+itself has no repair screen.
+
+Desktop storage re-keys only on an explicit change, such as a password replacement. The automatic
+monthly re-key stays on the phone.
+
+Probe checks each item by name and reads no secret. It reports the fallback password as unknown
+unless every password slot has its keychain item. A native keychain factor in `ofw-keyslot` would
+remove that doubt, and the roadmap lists the factor as later work. Every listing of a keychain
+service returns at most 4,096 accounts. Above that cap, open's sweep reports the failure, and erase
+stops with its record kept.
+
+Storage names each random draw in a registry, `StorageDraw`, like the registry in `ofw-keyslot`.
+Tests trace the draws, so a new draw can't appear without a name.
+
+Design 24 still describes the older keychain schema. A proposed amendment brings design 24's names,
+cleanup and erase rules to this schema. Dan reviews the amendment and commits the amendment in the
+studio repository, because the phone-signer machine shares that design.
+
+Two residuals remain. The registry stores path hashes, so a moved folder keeps its old
+registration. Erasing the moved folder then keeps the unlock items. Two processes that erase two
+copies at once can each see the other copy's registration and keep the items.
