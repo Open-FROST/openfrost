@@ -50,7 +50,7 @@ fn origins_refuse_oversize_and_non_delimiter_prefixed_secrets() {
     let mut store = LabelStore::new(NET);
     let long_origin = "a".repeat(MAX_ORIGIN_BYTES + 1);
     let long = store.import_jsonl(&addr_line("origin", &long_origin));
-    assert_eq!(long, Err(WalletError::LabelTooLarge));
+    assert_eq!(long, Err(WalletError::InvalidLabelRecord));
     for origin in [
         format!("[{MAIN_XPRV}]"),
         format!("key:{MAIN_XPRV}"),

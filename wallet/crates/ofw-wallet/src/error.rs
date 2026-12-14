@@ -77,7 +77,7 @@ impl WalletError {
             Self::InvalidUri => "the BIP-21 payment URI isn't valid",
             Self::UnknownRequiredParam => "the BIP-21 URI has an unsupported required parameter",
             Self::InvalidLabelRecord => "the BIP-329 label record isn't valid",
-            Self::LabelTooLarge => "the label exceeds a byte cap",
+            Self::LabelTooLarge => "the label or the label store exceeds a byte cap",
             Self::InvalidWalletCard => "the public wallet card JSON isn't valid",
             _ => return None,
         })

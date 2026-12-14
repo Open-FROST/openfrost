@@ -111,7 +111,7 @@ pub(crate) fn normalize_label(text: &str) -> Result<Cow<'_, str>, WalletError> {
 /// Checks an origin's size cap and secret refusal, then returns its canonical BIP-329 spelling.
 pub(super) fn parse_origin(text: &str) -> Result<String, WalletError> {
     if text.len() > MAX_ORIGIN_BYTES {
-        return Err(WalletError::LabelTooLarge);
+        return Err(WalletError::InvalidLabelRecord);
     }
     if crate::descriptor::contains_secret_key_material(text) {
         return Err(WalletError::PrivateKeyRefused);
