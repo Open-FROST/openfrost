@@ -51,12 +51,6 @@ fn one_row_height(width: f32) -> f32 {
 /// are compared from there.
 const TEXT_X: usize = 32;
 
-fn text_pixels(px: &[u32], width: f32) -> Vec<u32> {
-    px.chunks(width as usize)
-        .flat_map(|row| row[TEXT_X..].to_vec())
-        .collect()
-}
-
 /// `first_line_rows` counts the pixel rows down to the last ink of a summary that fits one line,
 /// with descenders, so a comparison over them sees the first line alone.
 fn first_line_rows(width: f32) -> usize {
@@ -67,13 +61,15 @@ fn first_line_rows(width: f32) -> usize {
     last.expect("the summary painted no ink") + 1
 }
 
-/// `first_line_differs` reports whether two backend states paint differently on the status bar's
-/// first line at `width`.
-fn first_line_differs(a: BackendStatus, b: BackendStatus, width: f32) -> bool {
+/// `first_line_change` gives the leftmost and rightmost columns where two backend states paint
+/// differently on the status bar's first line at `width`, or `None` when they paint alike.
+fn first_line_change(a: BackendStatus, b: BackendStatus, width: f32) -> Option<(usize, usize)> {
     let size = Size::new(width, one_row_height(width));
-    let end = first_line_rows(width) * width as usize;
+    let (w, rows) = (width as usize, first_line_rows(width));
     let (a, b) = (frame(a, size), frame(b, size));
-    text_pixels(&a[..end], width) != text_pixels(&b[..end], width)
+    let differs = |x: usize| (0..rows).any(|y| a[y * w + x] != b[y * w + x]);
+    let cols: Vec<usize> = (TEXT_X..w).filter(|&x| differs(x)).collect();
+    Some((*cols.first()?, *cols.last()?))
 }
 
 #[test]
@@ -88,20 +84,31 @@ fn status_bar_keeps_the_state_on_the_first_line_beside_a_long_name() {
         current_height: 890_000,
         target_height: 890_123,
     };
-    let differs = first_line_differs(connected, syncing, WIDTH);
-    assert!(differs, "a long name pushed the state below the bar");
+    let change = first_line_change(connected, syncing, WIDTH);
+    assert!(
+        change.is_some(),
+        "a long name pushed the state below the bar"
+    );
 }
+
+/// `HEIGHT_DIGITS_W` bounds the width of the two digits the heights below swap, at 200% text
+/// scale. A name cut short by another amount would move the whole state, a far wider change.
+const HEIGHT_DIGITS_W: usize = 48;
 
 #[test]
 fn status_bar_shows_a_block_height_change_beside_a_long_name() {
-    // Only the height differs, so the name takes the same room in both and only a visible height
-    // changes the line.
+    // The heights swap two digits, so both states take the same room and the name the same cut.
+    // Only the painted height can then change the line, and only over those two digits.
     let at = |block_height| BackendStatus::Connected {
         name: "W".repeat(160),
         block_height,
     };
-    let differs = first_line_differs(at(890_000), at(890_001), 600.0);
-    assert!(differs, "a long name pushed the block height below the bar");
+    let change = first_line_change(at(890_000), at(980_000), 600.0);
+    let (left, right) = change.expect("a long name pushed the block height below the bar");
+    assert!(
+        right - left <= HEIGHT_DIGITS_W,
+        "more than the height changed, columns {left} to {right}"
+    );
 }
 
 fn id(ids: &mut NodeIdMap, k: &str) -> NodeId {
