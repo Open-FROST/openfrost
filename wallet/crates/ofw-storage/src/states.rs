@@ -175,7 +175,7 @@ impl WalletStates {
             .as_bytes()
             .try_into()
             .map_err(|_| LiveWriteErr::PreRename(StorageError::Locked))?;
-        let nonce = draw_nonce(OsEntropy::fill_bytes).map_err(LiveWriteErr::PreRename)?;
+        let nonce = draw_nonce(&mut OsEntropy).map_err(LiveWriteErr::PreRename)?;
         let sealed = seal_state(&self.data, None, state_gen, key_arr, nonce)
             .map_err(LiveWriteErr::PreRename)?;
         self.write_sealed_live(state_gen, &sealed)
@@ -246,7 +246,7 @@ impl States for WalletStates {
     fn write(&mut self, state_gen: u64, key: &StateKey) -> Result<(), StateError> {
         self.verify_root().map_err(|_| StateError::Io)?;
         let key_arr: &[u8; 32] = key.as_bytes().try_into().map_err(|_| StateError::Corrupt)?;
-        let nonce = draw_nonce(OsEntropy::fill_bytes).map_err(|_| StateError::Unavailable)?;
+        let nonce = draw_nonce(&mut OsEntropy).map_err(|_| StateError::Unavailable)?;
         let sealed = seal_state(
             &self.data,
             self.pending_rekey_clock,

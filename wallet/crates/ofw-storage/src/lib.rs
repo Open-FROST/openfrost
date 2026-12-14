@@ -58,6 +58,8 @@ mod tests_create;
 #[cfg(all(test, unix))]
 mod tests_create_keychain;
 #[cfg(all(test, unix))]
+mod tests_draws;
+#[cfg(all(test, unix))]
 mod tests_erase;
 #[cfg(all(test, unix))]
 mod tests_erase_recovery;
@@ -90,7 +92,7 @@ mod wallet_session;
 
 #[cfg(feature = "fuzzing")]
 pub use codec::fuzz_decode_plaintext;
-pub use entropy::{draw_nonce, draw_secret_32, OsEntropy};
+pub use entropy::{draw_nonce, draw_unlock_secret, OsEntropy, StorageDraw, StorageEntropy};
 pub use error::{BackupWarning, FormatError, KeychainError, StorageError};
 pub use floor::KeychainFloor;
 pub use keychain::{

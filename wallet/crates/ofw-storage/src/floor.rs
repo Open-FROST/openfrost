@@ -184,8 +184,8 @@ mod tests {
         assert_eq!(floor.read(&store), Ok(Some(9)));
     }
 
-    /// Lowers the floor right after each of the first `races` floor writes, as a second process
-    /// with an older copy of the store does when its raise interleaves.
+    /// Lowers the floor right after each of the first `races` floor writes. A second process
+    /// with an older copy of the store does the same when its raise interleaves.
     struct RacingKeychain {
         inner: MemoryKeychain,
         races: usize,

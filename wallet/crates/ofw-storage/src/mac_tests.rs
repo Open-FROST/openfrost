@@ -2,9 +2,6 @@
 
 use std::ptr;
 
-use ofw_codec::hex;
-
-use crate::entropy::OsEntropy;
 use crate::keychain::{KeychainBackend, KeychainDomain};
 use crate::mac_cf::{
     cf_bool, cf_data_from_bytes, cf_data_to_secret, cf_dict_from_pairs, cf_dict_get_checked,
@@ -166,9 +163,9 @@ impl Drop for LiveCleanupGuard {
 #[test]
 #[ignore = "writes and deletes isolated items in the live macOS login keychain"]
 fn live_mac_keychain_round_trip_isolated() {
-    let mut rand = [0u8; 8];
-    OsEntropy::fill_bytes(&mut rand).expect("os entropy");
-    let prefix = format!("org.openfrost.wallet.test.{}", hex::encode(&rand));
+    // The process id and the clock make the prefix unique without a random draw.
+    let nanos = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_nanos());
+    let prefix = format!("org.openfrost.wallet.test.{}.{nanos}", std::process::id());
     let mut guard = LiveCleanupGuard {
         kc: MacKeychain::with_service_prefix(&prefix).expect("prefix"),
         items: vec![(KeychainDomain::UnlockSecret, "smoke.unlock".to_owned())],

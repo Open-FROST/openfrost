@@ -8,7 +8,7 @@ use ofw_keyslot::Password;
 use ofw_secret::Secret;
 use subtle::ConstantTimeEq;
 
-use crate::entropy::{draw_secret_32, OsEntropy};
+use crate::entropy::{draw_unlock_secret, OsEntropy};
 use crate::keychain::{KeychainBackend, KeychainDomain};
 use crate::unlock::{secret_32_to_password, staging_account_for_dir};
 use crate::{KeychainError, StorageError};
@@ -34,7 +34,7 @@ pub(crate) fn stage_unlock_secret(
     kc: &mut dyn KeychainBackend,
 ) -> Result<StagedSecret, StorageError> {
     let account = staging_account_for_dir(canon_dir)?;
-    let secret = draw_secret_32(OsEntropy::fill_bytes)?;
+    let secret = draw_unlock_secret(&mut OsEntropy)?;
     let typed = secret_32_to_password(&secret)?;
     kc.set(KeychainDomain::UnlockSecret, &account, secret.as_bytes())?;
     match read_back_password(kc, &account) {
