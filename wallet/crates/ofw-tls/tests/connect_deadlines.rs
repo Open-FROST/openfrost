@@ -8,14 +8,14 @@ mod common;
 
 use std::cell::Cell;
 use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::mpsc;
-use std::thread::{self, JoinHandle};
+use std::net::TcpStream;
+use std::sync::atomic::Ordering;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use common::cert_gen::{make_electrum_self_signed, now_unix};
 use common::keys::SERVER_KEY_A;
-use common::server::{spawn_delayed_server, ServerOpts};
+use common::server::{spawn_delayed_server, spawn_raw_handshake_peer, ServerOpts};
 use ofw_tls::{
     connect_tcp, CertPin, MemoryPinStore, PinKind, PinStore, PinTarget, ServerName, Timeouts,
     TlsConfig, TlsError, TrustPolicy,
@@ -62,34 +62,14 @@ fn dribble_window(tcp: &mut TcpStream, dribble_for: Duration) -> usize {
     sent
 }
 
-fn spawn_dribble_then_stall_server(dribble_for: Duration) -> (SocketAddr, JoinHandle<usize>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let (ready_tx, ready_rx) = mpsc::channel();
-    let srv = thread::spawn(move || {
-        let _ = ready_tx.send(());
-        let Ok((mut tcp, _)) = listener.accept() else {
-            return 0;
-        };
-        let _ = tcp.set_read_timeout(Some(Duration::from_secs(10)));
-        let _ = tcp.set_write_timeout(Some(Duration::from_secs(10)));
-        let mut req = [0u8; 512];
-        if tcp.read(&mut req).unwrap_or(0) == 0
-            || tcp.write_all(&[0x16, 0x03, 0x03, 0x04, 0x00]).is_err()
-        {
-            return 0;
-        }
-        let sent = dribble_window(&mut tcp, dribble_for);
+#[test]
+fn dribble_then_stall_handshake_hits_aggregate_connect_deadline() {
+    let (addr, cancel, srv) = spawn_raw_handshake_peer(|mut tcp| {
+        let sent = dribble_window(&mut tcp, Duration::from_millis(1_250));
+        let mut req = [0u8; 64];
         let _ = tcp.read(&mut req);
         sent
     });
-    let _ = ready_rx.recv();
-    (addr, srv)
-}
-
-#[test]
-fn dribble_then_stall_handshake_hits_aggregate_connect_deadline() {
-    let (addr, srv) = spawn_dribble_then_stall_server(Duration::from_millis(1_250));
     let timeouts = Timeouts {
         connect: Duration::from_millis(2_050),
         read: Some(Duration::from_secs(6)),
@@ -102,6 +82,7 @@ fn dribble_then_stall_handshake_hits_aggregate_connect_deadline() {
     let started = Instant::now();
     let err = connect_tcp(addr, timeouts, cfg).unwrap_err();
     let elapsed = started.elapsed();
+    cancel.store(true, Ordering::Release);
     assert!(elapsed >= timeouts.connect, "early {elapsed:?}");
     assert!(elapsed < Duration::from_millis(2_950), "took {elapsed:?}");
     let is_timeout = matches!(
@@ -116,7 +97,7 @@ fn dribble_then_stall_handshake_hits_aggregate_connect_deadline() {
 fn two_stage_slow_handshake_and_pin_lookup_exceeds_aggregate_deadline() {
     let id = make_electrum_self_signed(&SERVER_KEY_A, 1, now_unix());
     let delay = Duration::from_millis(2_200);
-    let (addr, srv) =
+    let (addr, cancel, srv) =
         spawn_delayed_server(id, ServerOpts::default(), delay, |tls| tls.close_notify());
     let server = ServerName::parse("electrum.local").unwrap();
     let target = PinTarget::new(server.clone(), 50002);
@@ -134,6 +115,7 @@ fn two_stage_slow_handshake_and_pin_lookup_exceeds_aggregate_deadline() {
     let started = Instant::now();
     let res = connect_tcp(addr, timeouts, TlsConfig::new(server, trust));
     let elapsed = started.elapsed();
+    cancel.store(true, Ordering::Release);
     srv.join().unwrap();
     assert_eq!(store.gets.get(), 1, "slow get_pin must run");
     assert!(elapsed >= budget, "early {elapsed:?}");

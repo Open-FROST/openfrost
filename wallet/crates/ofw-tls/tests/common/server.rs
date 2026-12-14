@@ -3,11 +3,13 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #![deny(clippy::undocumented_unsafe_blocks)]
 
-use std::io;
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::cert_gen::{ServerIdentity, TestCf};
 use super::server_ffi::{
@@ -99,12 +101,81 @@ impl ServerTls {
     }
 }
 
+/// Accepts one connection on `listener` until `cancel` is set or `limit` elapses.
+pub fn accept_with_cancel(
+    listener: &TcpListener,
+    cancel: &AtomicBool,
+    limit: Duration,
+) -> Option<TcpStream> {
+    listener.set_nonblocking(true).ok()?;
+    let deadline = Instant::now() + limit;
+    loop {
+        match listener.accept() {
+            Ok((tcp, _)) => {
+                tcp.set_nonblocking(false).ok()?;
+                return Some(tcp);
+            }
+            Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                if cancel.load(Ordering::Acquire) || Instant::now() >= deadline {
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+/// Spawns a raw TCP peer that reads ClientHello, sends a 5-byte TLS record header and runs `body`.
+pub fn spawn_raw_handshake_peer<T, F>(body: F) -> (SocketAddr, Arc<AtomicBool>, JoinHandle<T>)
+where
+    T: Default + Send + 'static,
+    F: FnOnce(TcpStream) -> T + Send + 'static,
+{
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let addr = listener.local_addr().expect("local_addr");
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let srv_cancel = Arc::clone(&cancel);
+    let handle = thread::spawn(move || {
+        let _ = ready_tx.send(());
+        let Some(mut tcp) = accept_with_cancel(&listener, &srv_cancel, Duration::from_secs(10))
+        else {
+            return T::default();
+        };
+        let _ = tcp.set_read_timeout(Some(Duration::from_secs(10)));
+        let _ = tcp.set_write_timeout(Some(Duration::from_secs(10)));
+        let mut req = [0u8; 512];
+        if tcp.read(&mut req).unwrap_or(0) == 0
+            || tcp.write_all(&[0x16, 0x03, 0x03, 0x04, 0x00]).is_err()
+        {
+            return T::default();
+        }
+        body(tcp)
+    });
+    let _ = ready_rx.recv();
+    (addr, cancel, handle)
+}
+
 /// Spawns a loopback TLS server handling one connection with `handler`.
 pub fn spawn_server<F>(
     identity: ServerIdentity,
     opts: ServerOpts,
     handler: F,
 ) -> (SocketAddr, JoinHandle<()>)
+where
+    F: FnOnce(&mut ServerTls) + Send + 'static,
+{
+    let (addr, _cancel, handle) = spawn_cancellable_server(identity, opts, handler);
+    (addr, handle)
+}
+
+/// Spawns a loopback TLS server with a cancel flag that aborts `accept` on early client failure.
+pub fn spawn_cancellable_server<F>(
+    identity: ServerIdentity,
+    opts: ServerOpts,
+    handler: F,
+) -> (SocketAddr, Arc<AtomicBool>, JoinHandle<()>)
 where
     F: FnOnce(&mut ServerTls) + Send + 'static,
 {
@@ -117,14 +188,16 @@ pub fn spawn_delayed_server<F>(
     opts: ServerOpts,
     pre_handshake_delay: Duration,
     handler: F,
-) -> (SocketAddr, JoinHandle<()>)
+) -> (SocketAddr, Arc<AtomicBool>, JoinHandle<()>)
 where
     F: FnOnce(&mut ServerTls) + Send + 'static,
 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
     let addr = listener.local_addr().expect("local_addr");
+    let cancel = Arc::new(AtomicBool::new(false));
+    let srv_cancel = Arc::clone(&cancel);
     let handle = thread::spawn(move || {
-        let Ok((tcp, _)) = listener.accept() else {
+        let Some(tcp) = accept_with_cancel(&listener, &srv_cancel, Duration::from_secs(10)) else {
             return;
         };
         let _ = tcp.set_read_timeout(Some(Duration::from_secs(10)));
@@ -136,7 +209,7 @@ where
             handler(&mut tls);
         }
     });
-    (addr, handle)
+    (addr, cancel, handle)
 }
 
 fn accept_tls(tcp: TcpStream, identity: &ServerIdentity, opts: &ServerOpts) -> Option<ServerTls> {

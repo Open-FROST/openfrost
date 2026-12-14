@@ -7,13 +7,14 @@
 mod common;
 
 use std::io::{self, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use common::cert_gen::{make_ca_and_localhost_server, now_unix};
-use common::server::{spawn_server, ServerOpts};
+use common::server::{spawn_raw_handshake_peer, spawn_server, ServerOpts};
 use ofw_tls::{connect, connect_tcp, ServerName, Timeouts, TlsConfig, TlsError, TrustPolicy};
 
 /// Wraps `TcpStream` to inject deterministic write errors on byte zero or mid-record.
@@ -194,40 +195,21 @@ fn failed_shutdown_still_blocks_reads_from_forging_eof() {
     srv.join().unwrap();
 }
 
-fn spawn_slow_loris_server() -> (std::net::SocketAddr, thread::JoinHandle<usize>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let (ready_tx, ready_rx) = mpsc::channel();
-    let srv = thread::spawn(move || {
-        let _ = ready_tx.send(());
-        let Ok((mut tcp, _)) = listener.accept() else {
-            return 0;
-        };
-        let _ = tcp.set_read_timeout(Some(Duration::from_secs(10)));
-        let _ = tcp.set_write_timeout(Some(Duration::from_secs(10)));
-        let mut req = [0u8; 512];
-        if tcp.read(&mut req).unwrap_or(0) == 0
-            || tcp.write_all(&[0x16, 0x03, 0x03, 0x04, 0x00]).is_err()
-        {
-            return 0;
+fn dribble_slow_loris(mut tcp: TcpStream) -> usize {
+    let mut sent = 0usize;
+    for _ in 0..100 {
+        if tcp.write_all(&[0x02]).is_err() {
+            break;
         }
-        let mut sent = 0usize;
-        for _ in 0..100 {
-            if tcp.write_all(&[0x02]).is_err() {
-                break;
-            }
-            sent += 1;
-            thread::sleep(Duration::from_millis(50));
-        }
-        sent
-    });
-    let _ = ready_rx.recv();
-    (addr, srv)
+        sent += 1;
+        thread::sleep(Duration::from_millis(50));
+    }
+    sent
 }
 
 #[test]
 fn slow_loris_handshake_dribble_hits_aggregate_connect_deadline() {
-    let (addr, srv) = spawn_slow_loris_server();
+    let (addr, cancel, srv) = spawn_raw_handshake_peer(dribble_slow_loris);
     let timeouts = Timeouts {
         connect: Duration::from_millis(2_050),
         read: Some(Duration::from_secs(6)),
@@ -240,6 +222,7 @@ fn slow_loris_handshake_dribble_hits_aggregate_connect_deadline() {
     let started = Instant::now();
     let err = connect_tcp(addr, timeouts, cfg).unwrap_err();
     let elapsed = started.elapsed();
+    cancel.store(true, Ordering::Release);
     assert!(elapsed >= timeouts.connect, "early {elapsed:?}");
     assert!(elapsed < Duration::from_millis(2_950), "took {elapsed:?}");
     let is_timeout = matches!(

@@ -9,13 +9,14 @@ mod common;
 use std::cell::Cell;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use common::cert_gen::{make_ca_and_localhost_server, make_electrum_self_signed, now_unix};
 use common::keys::SERVER_KEY_A;
-use common::server::{spawn_server, ServerOpts, ServerTls};
+use common::server::{spawn_cancellable_server, spawn_server, ServerOpts, ServerTls};
 use ofw_tls::{
     connect, connect_tcp, CertPin, MemoryPinStore, PinKind, PinStore, PinTarget, ServerName,
     Timeouts, TlsConfig, TlsError, TlsStream, TofuOutcome, TrustPolicy,
@@ -250,7 +251,8 @@ type SlowPinRun = (
 
 fn connect_slow_pin(connect: Duration, get_delay: Duration, record_delay: Duration) -> SlowPinRun {
     let id = make_electrum_self_signed(&SERVER_KEY_A, 1, now_unix());
-    let (addr, srv) = spawn_server(id, ServerOpts::default(), |tls| tls.close_notify());
+    let (addr, cancel, srv) =
+        spawn_cancellable_server(id, ServerOpts::default(), ServerTls::close_notify);
     let server = ServerName::parse("electrum.local").unwrap();
     let target = PinTarget::new(server.clone(), 50002);
     let mut store = SlowPinStore {
@@ -266,11 +268,12 @@ fn connect_slow_pin(connect: Duration, get_delay: Duration, record_delay: Durati
     };
     let timeouts = Timeouts {
         connect,
-        ..Timeouts::default()
+        ..Default::default()
     };
     let started = Instant::now();
     let res = connect_tcp(addr, timeouts, TlsConfig::new(server, trust));
     let elapsed = started.elapsed();
+    cancel.store(true, Ordering::Release);
     srv.join().unwrap();
     (res, elapsed, store, target)
 }
