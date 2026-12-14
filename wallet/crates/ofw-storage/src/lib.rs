@@ -78,6 +78,8 @@ mod tests_lifecycle_hardening;
 #[cfg(all(test, unix))]
 mod tests_lifecycle_ops;
 #[cfg(all(test, unix))]
+mod tests_permissions;
+#[cfg(all(test, unix))]
 mod tests_probe;
 #[cfg(all(test, unix))]
 mod tests_state_errors;
@@ -113,6 +115,8 @@ pub use root::HardenedRoot;
 pub use seal::{fuzz_seal_empty, fuzz_seal_raw, fuzz_unseal_state};
 pub use unlock::{CreateAuth, Reauth, WalletProbe};
 pub use wallet_create::create_wallet;
-pub use wallet_dir::{open_with_keychain, open_with_password, probe_wallet};
+pub use wallet_dir::{
+    open_with_keychain, open_with_password, probe_wallet, repair_wallet_permissions,
+};
 pub use wallet_erase::erase_wallet;
 pub use wallet_session::OpenedWallet;

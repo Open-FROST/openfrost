@@ -64,7 +64,7 @@ fn permissive_modes_rejected_on_open_and_tightened_on_empty_create() {
     fs::set_permissions(&wide, fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(
         HardenedRoot::open_existing(wide.clone()).unwrap_err(),
-        StorageError::Io("open_dir", ErrorKind::PermissionDenied)
+        StorageError::PermissionsChanged
     );
 
     let mut root = HardenedRoot::create_or_open(wide.clone()).unwrap();

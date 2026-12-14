@@ -200,7 +200,7 @@ fn holds_only(dir: &Path, allowed: fn(&fs::DirEntry) -> io::Result<bool>) -> io:
 
 /// Reports whether an entry is one that a create interrupted before its first commit leaves, and
 /// that `ofw_keyslot::start`'s sweep can clean. The sweep unlinks `keyring.tmp`. It opens a state
-/// directory, wipes the directory's files and unlinks them.
+/// directory, wipes the directory's files and unlinks the files.
 fn is_creation_leftover(entry: &fs::DirEntry) -> io::Result<bool> {
     let meta = entry.metadata()?;
     Ok(match entry.file_name().to_str() {
@@ -226,23 +226,32 @@ fn is_state_file(entry: &fs::DirEntry) -> io::Result<bool> {
     Ok(kind.is_symlink() || (kind.is_file() && wipeable))
 }
 
-/// Reports whether this user owns an entry and holds every permission bit of `bits` on it.
+/// Reports whether this user owns an entry and holds every permission bit of `bits`.
 fn owner_may(meta: &Metadata, bits: u32) -> bool {
     meta.uid() == current_uid() && meta.mode() & bits == bits
 }
 
+/// This mode is the only mode that a wallet folder keeps.
+const WALLET_DIR_MODE: u32 = 0o700;
+
+/// Reports whether a wallet folder's permission bits differ from `0700`.
+pub(crate) fn mode_changed(meta: &Metadata) -> bool {
+    meta.mode() & 0o777 != WALLET_DIR_MODE
+}
+
+/// Sets a directory's mode to exactly `0700` and checks the result. Create runs this call on
+/// the folder that the user picked, and the repair runs the call after the user's consent.
 pub(crate) fn tighten_dir_mode(dir: &File) -> Result<(), StorageError> {
-    let meta = dir
-        .metadata()
-        .map_err(|e| StorageError::Io("chmod_dir", e.kind()))?;
-    if (meta.mode() & 0o077) != 0 {
-        fchmod_mode(dir, 0o700).map_err(|e| StorageError::Io("chmod_dir", e.kind()))?;
-        let recheck = (crate::fault::point("fstat"))
-            .and_then(|()| dir.metadata())
-            .map_err(|e| StorageError::Io("chmod_dir", e.kind()))?;
-        if (recheck.mode() & 0o077) != 0 {
-            return Err(StorageError::Io("chmod_dir", ErrorKind::PermissionDenied));
-        }
+    let io = |e: io::Error| StorageError::Io("chmod_dir", e.kind());
+    if !mode_changed(&dir.metadata().map_err(io)?) {
+        return Ok(());
+    }
+    fchmod_mode(dir, WALLET_DIR_MODE as libc::mode_t).map_err(io)?;
+    let recheck = (crate::fault::point("fstat"))
+        .and_then(|()| dir.metadata())
+        .map_err(io)?;
+    if mode_changed(&recheck) {
+        return Err(StorageError::Io("chmod_dir", ErrorKind::PermissionDenied));
     }
     Ok(())
 }

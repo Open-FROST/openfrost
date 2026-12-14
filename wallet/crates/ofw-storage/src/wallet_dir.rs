@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::fs;
 use std::path::Path;
 
 use ofw_keyslot::{
@@ -10,6 +11,7 @@ use ofw_keyslot::{
 
 use crate::erase_record::erase_pending;
 use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
+use crate::layout::{ERASE_FILE, KEYRING_FILE};
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
 use crate::unlock::{
@@ -97,6 +99,20 @@ fn probe_keychain_slots(
     let staging = staging_account_for_dir(dir)?;
     let staged = keychain.contains(KeychainDomain::UnlockSecret, &staging)?;
     Ok(Some(KeychainCoverage { items, staged }))
+}
+
+/// Sets a wallet folder's mode back to `0700` once the user confirms the repair.
+///
+/// Open, probe and erase refuse a folder whose mode changed with
+/// [`StorageError::PermissionsChanged`]. The repair checks the owner and takes the lock. It
+/// requires a `keyring` or an erase record, so a folder without a wallet keeps its mode.
+pub fn repair_wallet_permissions(dir: &Path) -> Result<(), StorageError> {
+    let root = HardenedRoot::open_any_mode(dir.to_path_buf())?;
+    let holds = |name: &str| fs::symlink_metadata(root.path().join(name)).is_ok();
+    if !holds(KEYRING_FILE) && !holds(ERASE_FILE) {
+        return Err(StorageError::NotFound);
+    }
+    root.set_private_mode()
 }
 
 /// Opens an existing wallet at `dir` using its keychain unlock secret (promoting staged secrets).

@@ -15,7 +15,7 @@ use crate::fs_atomic::{
 };
 use crate::fs_open::{
     anchor_canonical_path, check_regular_single_link, create_dir_0700, ensure_dir_empty,
-    lock_dir_exclusive, metadata_dev_ino, open_dir_for_create, open_dir_hardened,
+    lock_dir_exclusive, metadata_dev_ino, mode_changed, open_dir_for_create,
     open_file_read_hardened, sync_parent_dir, tighten_dir_mode, validate_no_follow_path,
 };
 use crate::fs_unix::{exclude_from_time_machine_fd, unlink_at};
@@ -51,18 +51,32 @@ impl HardenedRoot {
         }
     }
 
-    /// Opens an existing `0700` owned directory and takes its exclusive `flock` without side effects.
+    /// Opens an existing owned `0700` directory and takes its exclusive `flock` without side
+    /// effects. Any other mode fails with [`StorageError::PermissionsChanged`].
     pub fn open_existing(path: PathBuf) -> Result<Self, StorageError> {
-        let (dir, dev_ino) = open_dir_hardened(&path).map_err(|err| {
-            if err.kind() == ErrorKind::NotFound {
-                StorageError::NotFound
-            } else {
-                StorageError::Io("open_dir", err.kind())
-            }
+        let root = Self::open_any_mode(path)?;
+        let meta = (root.dir_fd.metadata()).map_err(|e| StorageError::Io("open_dir", e.kind()))?;
+        if mode_changed(&meta) {
+            return Err(StorageError::PermissionsChanged);
+        }
+        Ok(root)
+    }
+
+    /// Opens an existing owned directory whatever its mode, and takes its exclusive `flock`. Only
+    /// [`Self::open_existing`] and the repair after the user's consent call this function.
+    pub(crate) fn open_any_mode(path: PathBuf) -> Result<Self, StorageError> {
+        let (dir, dev_ino) = open_dir_for_create(&path).map_err(|err| match err.kind() {
+            ErrorKind::NotFound => StorageError::NotFound,
+            kind => StorageError::Io("open_dir", kind),
         })?;
         lock_dir_exclusive(&dir)?;
         let canon = anchor_canonical_path(&path, dev_ino)?;
         Ok(Self::from_locked(canon, dir, dev_ino))
+    }
+
+    /// Sets the locked directory's mode to `0700` and checks the result.
+    pub(crate) fn set_private_mode(&self) -> Result<(), StorageError> {
+        tighten_dir_mode(&self.dir_fd)
     }
 
     /// Creates a new `0700` directory or locks an existing empty owned directory, tightening `0700`.

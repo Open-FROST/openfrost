@@ -181,6 +181,9 @@ pub enum StorageError {
     KeyslotChange(ChangeError),
     /// Password validation or derivation failed.
     Password(PasswordError),
+    /// The wallet folder's mode is no longer `0700`. The app asks the user to confirm a repair and
+    /// then calls [`crate::repair_wallet_permissions`].
+    PermissionsChanged,
 }
 
 impl fmt::Display for StorageError {
@@ -207,6 +210,7 @@ impl fmt::Display for StorageError {
             Self::KeyslotOpen(err) => err.fmt(f),
             Self::KeyslotChange(err) => err.fmt(f),
             Self::Password(err) => err.fmt(f),
+            Self::PermissionsChanged => f.write_str("the wallet folder's permissions changed"),
         }
     }
 }
