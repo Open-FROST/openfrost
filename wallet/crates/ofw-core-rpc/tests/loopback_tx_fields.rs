@@ -234,32 +234,40 @@ fn tx_calls_enforce_response_byte_cap_over_loopback() {
     ));
 }
 
+fn assert_utxo_debug_redacts(server: &MockBitcoind, client: &mut CoreRpcClient<TcpConnector>) {
+    let desc = "tr([01020304/86h/1h/0h]02abcdsecret)#1234abcd";
+    set_override(
+        server,
+        format!(
+            r#"[{{"txid":"{PRUNED_TXID}","vout":0,"address":"desc:","scriptPubKey":"512000","amount":0.1,"confirmations":1,"spendable":true,"solvable":true,"safe":true,"desc":"{desc}"}}]"#
+        ),
+    );
+    let utxos = client.list_unspent("w", 0, 9_999_999).expect("utxo");
+    assert!(!format!("{:?}", &utxos[0]).contains(desc));
+    let mut other = utxos[0].clone();
+    other.desc = Some("wpkh(other-secret-desc)#abcd1234".into());
+    assert_eq!(format!("{:?}", &utxos[0]), format!("{other:?}"));
+}
+
 #[test]
 fn debug_redacts_labels_and_descriptors_on_entries_since_block_and_utxos() {
     let (server, _cookie, mut client) = start_client("debug-redact-token", RpcLimits::DEFAULT);
     let label = "Payroll Alice";
-    let desc = "tr([01020304/86h/1h/0h]02abcdsecret)#1234abcd";
     let tx_json = format!(
-        r#"{{"txid":"{PRUNED_TXID}","category":"receive","amount":0.1,"confirmations":0,"time":1,"label":"{label}","abandoned":false}}"#
+        r#"{{"txid":"{PRUNED_TXID}","category":"receive","address":"label:","amount":0.1,"confirmations":0,"time":1,"label":"{label}","abandoned":false}}"#
     );
     set_override(&server, format!("[{tx_json}]"));
     let entry = client.list_transactions("w", 10, 0).expect("entry");
     assert_eq!(entry[0].abandoned, Some(false));
     assert!(!format!("{:?}", &entry[0]).contains(label));
-
+    let mut other_entry = entry[0].clone();
+    other_entry.label = Some("Different Secret Label".into());
+    assert_eq!(format!("{:?}", &entry[0]), format!("{other_entry:?}"));
     set_override(
         &server,
         format!(r#"{{"transactions":[{tx_json}],"removed":[],"lastblock":"{PRUNED_BLOCK_HASH}"}}"#),
     );
     let since = client.list_since_block("w", None, 1, true, true).unwrap();
     assert!(!format!("{since:?}").contains(label));
-
-    set_override(
-        &server,
-        format!(
-            r#"[{{"txid":"{PRUNED_TXID}","vout":0,"scriptPubKey":"512000","amount":0.1,"confirmations":1,"spendable":true,"solvable":true,"safe":true,"desc":"{desc}"}}]"#
-        ),
-    );
-    let utxos = client.list_unspent("w", 0, 9_999_999).expect("utxo");
-    assert!(!format!("{:?}", &utxos[0]).contains(desc));
+    assert_utxo_debug_redacts(&server, &mut client);
 }

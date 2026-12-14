@@ -18,6 +18,8 @@ use ofw_secret::Secret;
 
 const SAMPLE_TXID_HEX: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const MAX_DERIVATION_INDEX: u32 = (1u32 << 31) - 1;
+const LABEL_CANARY: &str = "ofw-redacted-label-canary";
+const DESC_CANARY: &str = "ofw-redacted-desc-canary";
 
 struct FuzzStream {
     reply: Vec<u8>,
@@ -120,6 +122,49 @@ fn make_client(
     (client, max_eof)
 }
 
+fn assert_tx_entry_redacted(entry: &WalletTxEntry) {
+    let mut mutated = entry.clone();
+    mutated.label = Some(LABEL_CANARY.to_owned());
+    assert_eq!(format!("{entry:?}"), format!("{mutated:?}"));
+    mutated.address = None;
+    let formatted = format!("{mutated:?}");
+    assert!(!formatted.contains(LABEL_CANARY));
+    assert!(!formatted.contains("label:"));
+}
+
+fn assert_since_block_redacted(since: &SinceBlock) {
+    let mut mutated = since.clone();
+    for entry in mutated.transactions.iter_mut().chain(&mut mutated.removed) {
+        entry.label = Some(LABEL_CANARY.to_owned());
+    }
+    assert_eq!(format!("{since:?}"), format!("{mutated:?}"));
+    for entry in mutated.transactions.iter_mut().chain(&mut mutated.removed) {
+        entry.address = None;
+    }
+    let formatted = format!("{mutated:?}");
+    assert!(!formatted.contains(LABEL_CANARY));
+    assert!(!formatted.contains("label:"));
+}
+
+fn assert_descriptor_redacted(item: &ListedDescriptor) {
+    let mut mutated = item.clone();
+    mutated.desc = DESC_CANARY.to_owned();
+    assert_eq!(format!("{item:?}"), format!("{mutated:?}"));
+    let formatted = format!("{mutated:?}");
+    assert!(!formatted.contains(DESC_CANARY));
+    assert!(!formatted.contains("desc:"));
+}
+
+fn assert_utxo_redacted(utxo: &CoreUtxo) {
+    let mut mutated = utxo.clone();
+    mutated.desc = Some(DESC_CANARY.to_owned());
+    assert_eq!(format!("{utxo:?}"), format!("{mutated:?}"));
+    mutated.address = None;
+    let formatted = format!("{mutated:?}");
+    assert!(!formatted.contains(DESC_CANARY));
+    assert!(!formatted.contains("desc:"));
+}
+
 fn check_tx_entry(entry: &WalletTxEntry) {
     let confirmed = entry.confirmations > 0;
     assert_eq!(entry.block_hash.is_some(), confirmed);
@@ -131,7 +176,7 @@ fn check_tx_entry(entry: &WalletTxEntry) {
         TxCategory::Generate => assert!(entry.confirmations > 100),
         TxCategory::Send | TxCategory::Receive => {}
     }
-    assert!(!format!("{entry:?}").contains("label:"));
+    assert_tx_entry_redacted(entry);
 }
 
 fn check_since_block(since: &SinceBlock, include_removed: bool) {
@@ -144,7 +189,7 @@ fn check_since_block(since: &SinceBlock, include_removed: bool) {
     for entry in &since.removed {
         check_tx_entry(entry);
     }
-    assert!(!format!("{since:?}").contains("label:"));
+    assert_since_block_redacted(since);
 }
 
 fn check_tx_raw(raw: &WalletTxRaw, expected: Txid) {
@@ -168,7 +213,7 @@ fn check_descriptor(item: &ListedDescriptor) {
         assert!(u64::from(next) >= u64::from(start));
         assert!(u64::from(next) <= u64::from(end) + 1);
     }
-    assert!(!format!("{item:?}").contains("desc:"));
+    assert_descriptor_redacted(item);
 }
 
 fn check_utxos(utxos: &[CoreUtxo]) {
@@ -178,7 +223,7 @@ fn check_utxos(utxos: &[CoreUtxo]) {
         assert!(seen.insert((utxo.txid, utxo.vout)));
         total = total.checked_add(utxo.amount_sats).expect("sum");
         assert!(total <= MAX_MONEY);
-        assert!(!format!("{utxo:?}").contains("desc:"));
+        assert_utxo_redacted(utxo);
     }
 }
 
