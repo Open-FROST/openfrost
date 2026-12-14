@@ -12,8 +12,7 @@ use crate::bip329::{
 };
 use crate::{WalletError, WalletNetwork};
 
-/// Maximum number of deduplicated recent-label suggestions tracked in memory.
-const MAX_RECENT_LABELS: usize = 32;
+use recent::RecentEntry;
 
 /// This stores BIP-329 labels and Sparrow coin-freeze flags in deterministic `BTreeMap` order.
 ///
@@ -27,7 +26,7 @@ pub struct LabelStore {
     network: WalletNetwork,
     records: RecordMap,
     total_bytes: usize,
-    recent: Vec<String>,
+    recent: Vec<RecentEntry>,
 }
 
 impl PartialEq for LabelStore {
@@ -129,11 +128,6 @@ impl LabelStore {
         self.records.values()
     }
 
-    /// `recent_labels` returns deduplicated recent non-empty labels for UI autocomplete.
-    pub fn recent_labels(&self) -> &[String] {
-        &self.recent
-    }
-
     /// `set_label` sets or clears the label of `(record_type, reference)` for the wallet with
     /// the BIP-329 `origin`.
     ///
@@ -159,6 +153,7 @@ impl LabelStore {
 
     /// Writes `text` into the record at `key` and creates that record when it's missing.
     fn write_label(&mut self, key: RecordKey, text: &str) -> Result<(), WalletError> {
+        let recent = vec![(key.2.clone(), text.to_owned())];
         if self.records.contains_key(&key) {
             let set = |rec: &mut Bip329Record| rec.label = Some(text.to_owned());
             edit_records_checked(&mut self.records, &mut self.total_bytes, &[key], set)?;
@@ -169,7 +164,7 @@ impl LabelStore {
             rec.label = Some(text.to_owned());
             self.insert_checked(key, rec)?;
         }
-        self.push_recent(text);
+        self.push_recent(recent);
         Ok(())
     }
 
@@ -272,16 +267,13 @@ impl LabelStore {
             .take_while(move |((k, r, _), _)| *k == record_type && *r == target)
             .map(|(_, rec)| rec)
     }
-
-    fn push_recent(&mut self, label: &str) {
-        self.recent.retain(|existing| existing != label);
-        self.recent.insert(0, label.to_owned());
-        self.recent.truncate(MAX_RECENT_LABELS);
-    }
 }
 
 #[path = "store_merge.rs"]
 mod merge;
+
+#[path = "store_recent.rs"]
+mod recent;
 
 #[cfg(test)]
 #[path = "store_tests.rs"]

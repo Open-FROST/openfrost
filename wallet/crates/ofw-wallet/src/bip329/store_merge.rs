@@ -13,6 +13,7 @@ use crate::bip329::{
 };
 use crate::WalletError;
 
+use super::recent::newest_labels;
 use super::LabelStore;
 
 /// This maps each key that a batch changes to the bytes of its record before the batch.
@@ -40,15 +41,13 @@ impl LabelStore {
     /// flag of an outpoint wins. Without one the outpoint keeps the flag that it had. On error the
     /// store can hold part of the batch, so callers merge into a clone.
     pub(crate) fn merge_records(&mut self, records: Vec<Bip329Record>) -> Result<(), WalletError> {
+        self.push_recent(newest_labels(&records));
         let mut before = BytesBefore::new();
         let mut flags = BTreeMap::new();
         for rec in records {
             if rec.record_type == Bip329Type::Output {
                 let flag = flags.entry(rec.reference.clone()).or_insert(None);
                 *flag = rec.spendable.or(*flag);
-            }
-            if let Some(text) = rec.label.as_deref().filter(|s| !s.trim().is_empty()) {
-                self.push_recent(text);
             }
             self.merge_unchecked(record_key(&rec), rec, &mut before);
         }

@@ -63,8 +63,9 @@ so results stay byte-for-byte deterministic.
   which `WalletDescriptor::abbreviated_origin` gives. It returns the record with that origin first
   and a record without an origin as the fallback. It never returns a record of another origin, so
   one account never shows another account's label. `get` returns only the record with exactly the
-  given origin and has no fallback. `set_label` takes the same origin and writes only that origin's
-  record. Clearing also clears the
+  given origin and has no fallback. `recent_labels` follows the rule of `label_for`. It takes the
+  wallet's origin and suggests up to 32 distinct labels of that origin or of no origin, newest
+  first. `set_label` takes the same origin and writes only that origin's record. Clearing also clears the
   origin-free record, so the fallback can't bring a cleared label back. It caps a document at `16
   MiB`, a label at `64 KiB`, and the store at `100_000` records and `12 MiB`. Each field passes its
   length cap before the parser copies or decodes the field. An `addr` reference over 90 bytes
