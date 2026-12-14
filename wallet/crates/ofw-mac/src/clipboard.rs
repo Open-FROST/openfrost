@@ -93,23 +93,6 @@ mod tests {
     use super::*;
     use crate::objc::{send_void_0, NIL};
 
-    #[test]
-    fn pasteboard_read_tells_no_text_from_text_it_cannot_read() {
-        let _pool = AutoreleasePool::new();
-        // SAFETY: `NSPasteboard` answers `pasteboardWithUniqueName` with a private pasteboard, so
-        // the test leaves the user's pasteboard alone.
-        let pb = unsafe { send_id_0(class(c"NSPasteboard"), sel(c"pasteboardWithUniqueName")) };
-        assert!(!pb.is_null());
-        assert_eq!(read_from_pasteboard(pb), Ok(None));
-        write_to_pasteboard(pb, "x");
-        assert_eq!(read_from_pasteboard(pb), Ok(Some("x".into())));
-        // UTF-8 needs up to three bytes per UTF-16 unit, so six million units pass the copy cap.
-        write_to_pasteboard(pb, &"a".repeat(6 * 1024 * 1024));
-        assert_eq!(read_from_pasteboard(pb), Err(PasteReadFailed));
-        // SAFETY: `pb` is the live private pasteboard made above, released once here.
-        unsafe { send_void_0(pb, sel(c"releaseGlobally")) };
-    }
-
     /// `promise` declares `kind` on `pb` with no owner, so no data for it ever arrives, as when a
     /// providing app times out.
     fn promise(pb: Id, kind: Id) {
@@ -123,21 +106,30 @@ mod tests {
         }
     }
 
+    /// All pasteboard cases share one test, since AppKit can raise when two test threads use
+    /// pasteboards at once.
     #[test]
-    fn pasteboard_read_fails_when_advertised_text_never_arrives() {
+    fn pasteboard_read_tells_no_text_from_text_it_cannot_read() {
         let _pool = AutoreleasePool::new();
-        // SAFETY: as above, a private pasteboard leaves the user's pasteboard alone.
+        // SAFETY: `NSPasteboard` answers `pasteboardWithUniqueName` with a private pasteboard, so
+        // the test leaves the user's pasteboard alone.
         let pb = unsafe { send_id_0(class(c"NSPasteboard"), sel(c"pasteboardWithUniqueName")) };
         assert!(!pb.is_null());
+        assert_eq!(read_from_pasteboard(pb), Ok(None));
         promise(pb, ns_string("public.png").as_ptr());
-        assert_eq!(
-            read_from_pasteboard(pb),
-            Ok(None),
-            "no text type means no text"
-        );
+        assert_eq!(read_from_pasteboard(pb), Ok(None), "no text type, no text");
+        write_to_pasteboard(pb, "x");
+        assert_eq!(read_from_pasteboard(pb), Ok(Some("x".into())));
+        // UTF-8 needs up to three bytes per UTF-16 unit, so six million units pass the copy cap.
+        write_to_pasteboard(pb, &"a".repeat(6 * 1024 * 1024));
+        assert_eq!(read_from_pasteboard(pb), Err(PasteReadFailed));
         // SAFETY: `NSPasteboardTypeString` is an AppKit framework constant.
         promise(pb, unsafe { NSPasteboardTypeString });
-        assert_eq!(read_from_pasteboard(pb), Err(PasteReadFailed));
+        assert_eq!(
+            read_from_pasteboard(pb),
+            Err(PasteReadFailed),
+            "a lost string"
+        );
         // SAFETY: `pb` is the live private pasteboard made above, released once here.
         unsafe { send_void_0(pb, sel(c"releaseGlobally")) };
     }
