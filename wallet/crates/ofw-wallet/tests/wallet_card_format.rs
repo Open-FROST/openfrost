@@ -154,3 +154,18 @@ fn embedded_records_take_the_card_decoding_limits() {
         assert_eq!(card.unwrap().labels.unwrap().len(), 1);
     }
 }
+
+#[test]
+fn the_canonical_encoding_writes_unicode_and_slashes_raw() {
+    let fill = MAX_CARD_BYTES - card_without_checksum(0).len() - CHECKSUM.len();
+    let fits = card_without_checksum(fill);
+    let at = fits.find(r#""label":"bbb"#).unwrap() + r#""label":""#.len();
+    for spelling in ["\u{e9}/", r"é\/"] {
+        let mut input = fits.clone();
+        input.replace_range(at..at + 3, spelling);
+        let card = WalletCard::parse_json(&input, WalletNetwork::Main).unwrap();
+        let json = card.to_json().unwrap();
+        assert_eq!(json.len(), MAX_CARD_BYTES);
+        assert!(json.contains("\"label\":\"\u{e9}/b"));
+    }
+}

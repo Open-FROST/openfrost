@@ -208,11 +208,15 @@ with white space between tokens.
 The parser refuses a document over `2 MiB`, a repeated member name, more than 262,144 JSON values,
 and nesting deeper than 16 levels. The canonical encoding of the parsed card must also fit in
 `2 MiB`. The encoding can be longer than the input, for example when the input leaves out the
-descriptor checksum, which the encoder adds. The parser ignores unknown members, but the secret scan
-covers unknown members too. The members `version`, `birthday_height`, `t`, `n`, and `slot` must be
-non-negative integers without a fraction or an exponent. Other numbers, such as the `value` and
-`rate` members of a BIP-329 record, may be any JSON number. The parser ignores these numbers. Where
-a table allows `null`, a member with the value `null` counts as absent.
+descriptor checksum, which the encoder adds. In a canonical string, the encoder puts a backslash
+before each quotation mark and each backslash. The encoder writes U+0008, U+0009, U+000A, U+000C,
+and U+000D as `\b`, `\t`, `\n`, `\f`, and `\r`. Each other character below U+0020 becomes `\u` and
+four lowercase hexadecimal digits. Every other character, the solidus `/` and non-ASCII text
+included, stays raw UTF-8. The parser ignores unknown members, but the secret scan covers unknown
+members too. The members `version`, `birthday_height`, `t`, `n`, and `slot` must be non-negative
+integers without a fraction or an exponent. Other numbers, such as the `value` and `rate` members of
+a BIP-329 record, may be any JSON number. The parser ignores these numbers. Where a table allows
+`null`, a member with the value `null` counts as absent.
 
 | Member | Type | Required | Rule |
 |---|---|---|---|
