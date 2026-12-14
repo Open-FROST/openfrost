@@ -3,7 +3,7 @@
 use std::ffi::c_void;
 use std::io::{self, Read, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::error::sanitize_io;
 use crate::mac_bridge::IoBridge;
@@ -239,7 +239,9 @@ fn enforce_handshake_deadline<S>(bridge: &mut IoBridge<S>) -> Result<(), i32> {
     let Some(hd) = &bridge.handshake_deadline else {
         return Ok(());
     };
-    let remaining = hd.deadline.saturating_duration_since(Instant::now());
+    let remaining = hd
+        .deadline
+        .saturating_duration_since(hd.current_time(&bridge.stream));
     if remaining < Duration::from_micros(1) {
         bridge.last_error = Some(io::Error::from(io::ErrorKind::TimedOut));
         return Err(ERR_SEC_IO);
@@ -256,7 +258,7 @@ fn stash_would_block<S>(bridge: &mut IoBridge<S>, err: io::Error) -> i32 {
     let expired = bridge
         .handshake_deadline
         .as_ref()
-        .is_some_and(|hd| Instant::now() >= hd.deadline);
+        .is_some_and(|hd| hd.current_time(&bridge.stream) >= hd.deadline);
     let mapped = if expired {
         io::Error::from(io::ErrorKind::TimedOut)
     } else {
