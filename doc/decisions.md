@@ -479,17 +479,18 @@ bug. A widget that answers its accessors differently within one frame stays out 
 ## 48. Bundle Inter in place of IBM Plex Sans
 
 On 2026-12-05, OpenFROST switched its bundled font from IBM Plex Sans to Inter 4.1. The project's
-maintainer chose a font in the style of SF, Apple's system font, for every screen that OpenFROST's
-own code draws. Apple's license allows SF only as the system font on Apple platforms and forbids
+maintainer chose an open font in the style of SF, Apple's system font, for OpenFROST's wallet and
+planned signers. Apple's license allows SF only as the system font on Apple platforms and forbids
 bundling SF. Inter follows SF's style, and its SIL Open Font License 1.1 lets the MIT-licensed
 wallet and signers bundle Inter. This switch also replaced an earlier phone-signer plan to read
 SF outlines from Core Text.
 
-Every screen that OpenFROST's own code draws uses Inter in two weights, Regular and SemiBold. That
-scope covers the desktop wallet, Rust's secret and confirmation views on every platform, the
-Android signer's screens and the Mac signer's interface. Native SwiftUI controls on iPhone and iPad
-keep Apple's system font through Apple's own APIs, so no OpenFROST code draws SF. The Frostsnap
-app uses Noto Sans, so OpenFROST and the Frostsnap app keep separate typefaces.
+OpenFROST uses Inter in two weights, Regular and SemiBold, for the desktop wallet, the planned
+Android signer's screens and the planned Mac signer's interface. That scope includes Rust's secret
+and confirmation views on the planned phone, tablet and Mac signers. Native SwiftUI controls on
+iPhone and iPad keep Apple's system font through Apple's own APIs, so no OpenFROST code draws SF.
+The parked laptop and Pi signers keep their own fonts. The Frostsnap app uses Noto Sans, so
+OpenFROST and the Frostsnap app keep separate typefaces.
 
 `wallet/assets/fonts/` holds `Inter-Regular.ttf`, `Inter-SemiBold.ttf` and `OFL.txt`. The two
 static TrueType faces come unchanged from `extras/ttf/` in the `rsms/inter` GitHub release `v4.1`.
@@ -501,7 +502,8 @@ and `OFL.txt`.
 Inter covers Latin-1 and Latin Extended-A except the soft hyphen (U+00AD) and the deprecated U+0149.
 Inter also includes the bitcoin sign (U+20BF), the lozenge (U+25CA) and the ellipsis (U+2026).
 `display_safe` replaces U+00AD and U+0149 with `◊`, and the wallet's own strings avoid those
-characters. Inter carries no `kern` table, so `ofw-font` reads pair kerning from three GPOS
-lookups and skips contextual alternates. `ofw-font` centres kept combining marks over each base
-glyph and replaces unsafe marks with `◊`. The `ofw-font` outline, metrics and GPOS tests now audit
-the bundled Inter faces.
+characters. Inter carries no `kern` table, and its GPOS `kern` features name three pair-kerning
+lookups. `ofw-font` reads those three lookups and draws no contextual alternates. `display_safe`
+replaces unsafe combining marks with `◊`, and `ofw-font` centres each mapped zero-advance mark with
+ink over a preceding base glyph. The `ofw-font` outline, metrics and GPOS tests now audit the
+bundled Inter faces.
