@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use ofw_keyslot::MissingFloor;
+use ofw_keyslot::{ChangeError, MissingFloor};
 
 use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain, MemoryKeychain};
 use crate::tests_faulty_keychain::{on_nth, Fault, FaultyKeychain, Op};
@@ -10,7 +10,7 @@ use crate::tests_lifecycle::{pw, TestDir, T0};
 use crate::unlock::{CreateAuth, Reauth};
 use crate::wallet_create::create_wallet;
 use crate::wallet_dir::open_with_keychain;
-use crate::KeychainError;
+use crate::{KeychainError, StorageError};
 
 fn unlock_list(op: Op, domain: KeychainDomain, _: &str) -> bool {
     op == Op::List && domain == KeychainDomain::UnlockSecret
@@ -59,4 +59,24 @@ fn replace_reports_an_old_keychain_item_that_it_could_not_delete() {
         .get(KeychainDomain::UnlockSecret, &old_acct)
         .unwrap()
         .is_some());
+}
+
+#[test]
+fn a_change_that_commits_and_then_locks_keeps_its_new_metadata() {
+    let dir = TestDir::new("hk-meta");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    let floor_set = |op, domain, _: &str| op == Op::Set && domain == KeychainDomain::VersionFloor;
+    let hook = on_nth(1, floor_set, || Fault::Fail(KeychainError::AuthFailed));
+    let mut faulty = FaultyKeychain::new(kc, hook);
+    let pass = pw("correct-horse-meta-1");
+
+    let err = w.add_password_slot(Reauth::Keychain, &pass, &pass, &mut faulty);
+    assert!(matches!(
+        err,
+        Err(StorageError::KeyslotChange(ChangeError::Cleanup(_)))
+    ));
+    assert!(w.is_locked());
+    assert_eq!(w.generation(), 2);
+    assert_eq!(w.slot_ids().len(), 2);
 }

@@ -64,16 +64,17 @@ impl OpenedWallet {
         }
     }
 
+    /// Copies the store's metadata after a change, then drops a store that locked. A change can
+    /// commit and lock in its cleanup step, and the committed metadata must still show.
     pub(crate) fn sync_after_change(&mut self) {
         if let Some(store) = &self.store {
-            if store.is_locked() {
-                self.lock();
-                return;
-            }
             self.generation = store.generation();
             self.state_gen = store.state_gen();
             self.slot_ids = store.slot_ids();
             self.cleanup_issue = store.cleanup_issue();
+            if store.is_locked() {
+                self.lock();
+            }
         }
     }
 
