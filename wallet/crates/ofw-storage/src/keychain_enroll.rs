@@ -60,12 +60,13 @@ fn read_back_password(kc: &dyn KeychainBackend, account: &str) -> Result<Passwor
 
 /// Writes `secret` to the `promoted` item and reads it back. It deletes the `staging` item only
 /// when both agree, so the staging item stays the recovery path until the promoted item works.
+/// Returns the failure of that deletion, which leaves a second copy of the secret behind.
 pub(crate) fn promote_verified(
     kc: &mut dyn KeychainBackend,
     promoted: &str,
     staging: &str,
     secret: &Secret,
-) -> Result<(), StorageError> {
+) -> Result<Option<KeychainError>, StorageError> {
     kc.set(KeychainDomain::UnlockSecret, promoted, secret.as_bytes())?;
     let read = kc
         .get(KeychainDomain::UnlockSecret, promoted)?
@@ -73,6 +74,5 @@ pub(crate) fn promote_verified(
     if !bool::from(read.as_bytes().ct_eq(secret.as_bytes())) {
         return Err(StorageError::Keychain(KeychainError::InvalidData));
     }
-    let _ = kc.delete(KeychainDomain::UnlockSecret, staging);
-    Ok(())
+    Ok(kc.delete(KeychainDomain::UnlockSecret, staging).err())
 }

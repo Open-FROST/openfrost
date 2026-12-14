@@ -113,8 +113,9 @@ impl OpenedWallet {
         self.cleanup_issue
     }
 
-    /// Returns the first keychain failure of the unlock-item sweep after the last open or slot
-    /// replacement. The wallet works, the app warns the user, and the next sweep tries again.
+    /// Returns the first keychain failure of the unlock-item cleanup after create, the last open or
+    /// the last slot replacement. The wallet works, the app warns the user, and the next open's
+    /// sweep tries again.
     pub fn keychain_cleanup_issue(&self) -> Option<KeychainError> {
         self.keychain_issue
     }

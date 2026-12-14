@@ -169,6 +169,8 @@ fn recover_staged(
     }
 }
 
+/// Promotes a recovered staged secret. A failed staging deletion needs no report here, because the
+/// open's sweep deletes the staging item again and reports that failure.
 fn promote_recovered(
     kc: &mut dyn KeychainBackend,
     store_id: ofw_keyslot::StoreId,
@@ -177,7 +179,7 @@ fn promote_recovered(
     staged: &Secret,
 ) -> Result<(), StorageError> {
     let promoted = pwslot_account(store_id, slot_id);
-    promote_verified(kc, &promoted, staging_acct, staged)
+    promote_verified(kc, &promoted, staging_acct, staged).map(drop)
 }
 
 fn try_reauth_slot(

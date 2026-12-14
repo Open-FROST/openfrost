@@ -100,8 +100,9 @@ fn create_keychain_core(
     };
     let kc_slot = store.slot_ids()[0];
     let promoted = pwslot_account(store.store_id(), kc_slot);
-    promote_verified(kc, &promoted, &staged.account, &staged.secret)?;
-    let (wallet, origin) = new.into_wallet(store);
+    let issue = promote_verified(kc, &promoted, &staged.account, &staged.secret)?;
+    let (mut wallet, origin) = new.into_wallet(store);
+    wallet.keychain_issue = issue;
     Ok((wallet, kc_slot, origin))
 }
 

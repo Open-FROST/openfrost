@@ -202,3 +202,17 @@ fn erase_wallet_refuses_non_wallet_and_corrupt_keyring_dirs() {
     ));
     assert_eq!(fs::read(&keep).unwrap(), b"user-data");
 }
+
+#[test]
+fn a_failed_staging_cleanup_on_keychain_create_is_reported() {
+    let dir = TestDir::new("promote-stage-fault");
+    let staging_delete = |op, _, account: &str| op == Op::Delete && account.starts_with("staging.");
+    let locked = || Fault::Fail(KeychainError::AuthFailed);
+    let inner = MemoryKeychain::new();
+    let mut kc = FaultyKeychain::new(inner, on_nth(1, staging_delete, locked));
+    let wallet = create_wallet(&dir.wallet(), CreateAuth::Keychain, &mut kc, T0).unwrap();
+    assert_eq!(
+        wallet.keychain_cleanup_issue(),
+        Some(KeychainError::AuthFailed)
+    );
+}
