@@ -12,14 +12,15 @@ use ofw_keyslot::{ChangeError, Password};
 use crate::fault::plan::{Call, Mode};
 use crate::keychain::KeychainDomain;
 use crate::tests_crash_checks::{
-    assert_clean, assert_excluded_before_sweep, assert_record_guards, assert_undone, recover,
+    assert_clean, assert_created, assert_excluded_before_sweep, assert_record_guards,
+    assert_undone, recover, Created,
 };
+use crate::tests_crash_guards::{assert_commit_kept, assert_same_dir, create_guard};
 use crate::tests_crash_support::{describe, every_target, planned, record_write, Case, Fault};
 use crate::tests_create::{private_dir, private_file};
 use crate::tests_lifecycle::{pw, T0};
-use crate::unlock::{CreateAuth, WalletProbe};
+use crate::unlock::CreateAuth;
 use crate::wallet_create::create_wallet;
-use crate::wallet_dir::probe_wallet;
 use crate::StorageError;
 
 const FIRST_PASSWORD: &str = "fallback-password-1";
@@ -51,6 +52,17 @@ impl Create {
         matches!(self, Self::Keychain | Self::Fallback)
     }
 
+    /// Describes the wallet that a successful create of this kind makes. A fallback create's
+    /// second slot commits generation 2.
+    fn made(self) -> Created {
+        let fallback = self == Self::Fallback;
+        Created {
+            items: usize::from(self.has_keychain_slot()),
+            slots: 1 + usize::from(fallback),
+            generation: 1 + u64::from(fallback),
+        }
+    }
+
     /// Returns the password that a committed wallet of this scenario opens with.
     fn password(self) -> Option<Password> {
         matches!(self, Self::Fallback | Self::Password).then(|| pw(FIRST_PASSWORD))
@@ -67,7 +79,8 @@ struct Scenario {
 
 impl Scenario {
     fn case(self) -> Case {
-        let case = Case::new("crash-create", self.existed);
+        let mut case = Case::new("crash-create", self.existed);
+        case.kc.seed_orphan = self.kind == Create::Rollback;
         if self.leftovers {
             private_file(&case.dir.join("keyring.tmp"), b"half-written keyring");
             let state = private_dir(&case.dir.join("state-00000000000000AB"));
@@ -105,35 +118,6 @@ fn create(case: &mut Case, kind: Create) -> Result<(), StorageError> {
     created
 }
 
-/// Checks a create that reported success: the wallet is whole and holds the enrolled slots.
-fn assert_created(case: &Case, kind: Create, faulted: &str, trace: &str) {
-    assert!(
-        case.has_keyring() && !case.has_record(),
-        "{trace}: created no wallet"
-    );
-    let floors = case.own_accounts(KeychainDomain::VersionFloor);
-    assert_eq!(floors.len(), 1, "{trace}: floor items {floors:?}");
-    let items = case.own_accounts(KeychainDomain::UnlockSecret);
-    let staged = items.contains(&case.staging());
-    assert!(
-        !staged || faulted == "kc.delete.staging",
-        "{trace}: staging stays"
-    );
-    let live = items
-        .iter()
-        .filter(|acct| acct.starts_with("pwslot."))
-        .count();
-    let expected = usize::from(kind.has_keychain_slot());
-    assert_eq!(live, expected, "{trace}: items {items:?}");
-    let dirs = case.own_accounts(KeychainDomain::Directories);
-    let registered = dirs.len() == 1 || faulted == "kc.set.dirs";
-    assert!(registered, "{trace}: registrations {dirs:?}");
-    if let Ok(WalletProbe::Locked { slot_count, .. }) = probe_wallet(&case.dir, &case.kc) {
-        let slots = 1 + usize::from(kind == Create::Fallback);
-        assert_eq!(slot_count, slots, "{trace}: slot count");
-    }
-}
-
 /// Checks a create's outcome before any recovery runs. `fault` names the call that failed once,
 /// which excuses the one change that the call makes.
 fn check_outcome(
@@ -145,7 +129,7 @@ fn check_outcome(
 ) {
     let crashed = fault.op == "crash";
     match result {
-        Ok(()) if !crashed => assert_created(case, s.kind, fault.op, trace),
+        Ok(()) if !crashed => assert_created(case, s.kind.made(), fault.op, trace),
         Err(_) if case.has_record() => {}
         Err(err) if case.has_keyring() => assert_committed(case, s.kind, err, crashed, trace),
         Err(err) if !crashed && !may_have_committed(err) => assert_undone(case, fault, trace),
@@ -187,30 +171,33 @@ fn run_create(s: Scenario, target: Option<(usize, Mode)>) -> Vec<Call> {
     let mut case = s.case();
     let (result, calls) = planned(target, &mut case, |case| create(case, s.kind));
     let name = format!("{s:?}");
-    // Store::create wipes its own files when it rolls back. Only the rollback's wipes, which
-    // follow the record, need the record.
-    let guarded = |op: &str, seen: bool| match op {
-        "kc.delete.floor" | "kc.delete.pwslot" => true,
-        "wipe" => seen,
-        _ => false,
-    };
     let Some(target) = target else {
         assert_eq!(
             result.is_ok(),
             s.kind.succeeds(),
             "{name}: baseline {result:?}"
         );
-        assert_record_guards(&calls, guarded, &name);
+        assert_record_guards(&calls, create_guard, &name);
         assert_excluded_before_sweep(&calls, &name);
+        assert_rollback_deletes_the_orphan(s.kind, &calls, &name);
         check_outcome(&case, s, &result, Fault::NONE, &name);
         return calls;
     };
     let trace = describe(&name, target, &calls);
-    assert_record_guards(&calls, guarded, &trace);
+    assert_record_guards(&calls, create_guard, &trace);
     check_outcome(&case, s, &result, Fault::of(target, &calls), &trace);
+    assert_commit_kept(&case, &calls, &trace);
+    assert_same_dir(&case, &trace);
     recover(&mut case, s.kind.password().as_ref(), &trace);
     assert_clean(&case, &trace);
     calls
+}
+
+/// Checks that a rollback's baseline deletes the seeded orphan and the live item.
+fn assert_rollback_deletes_the_orphan(kind: Create, calls: &[Call], name: &str) {
+    let deletions = calls.iter().filter(|call| call.op == "kc.delete.pwslot");
+    let expected = if kind == Create::Rollback { 2 } else { 0 };
+    assert_eq!(deletions.count(), expected, "{name}: pwslot deletions");
 }
 
 fn every_call_of(kind: Create, existed: bool, leftovers: bool) {

@@ -1,31 +1,33 @@
-//! The crash harness's invariant checks and the app's recovery path.
+//! These functions check the crash harness's invariants and run the app's recovery path.
 
 #![forbid(unsafe_code)]
 
 use ofw_keyslot::{MissingFloor, Password};
 
 use crate::fault::plan::Call;
-use crate::keychain::KeychainDomain;
+use crate::keychain::{KeychainBackend, KeychainDomain};
 use crate::layout::{is_hex_state_dir, KEYRING_TEMP_FILE};
+use crate::tests_crash_guards::assert_same_dir;
 use crate::tests_crash_support::{Case, Fault, PRIOR_MODE};
 use crate::tests_lifecycle::T0;
 use crate::unlock::{CreateAuth, WalletProbe};
 use crate::wallet_create::create_wallet;
 use crate::wallet_dir::{open_with_keychain, open_with_password, probe_wallet};
 use crate::wallet_erase::erase_wallet;
+use crate::StorageError;
 
 /// Checks that every guarded call ran while the erase record existed, and that none ran after
-/// the record went away. `guarded` also learns whether the record has appeared yet.
+/// the record went away. `guarded` names a call by its index in `calls`.
 pub(crate) fn assert_record_guards(
     calls: &[Call],
-    guarded: impl Fn(&str, bool) -> bool,
+    guarded: impl Fn(&[Call], usize) -> bool,
     trace: &str,
 ) {
     let (mut seen, mut removed) = (false, false);
     for (index, call) in calls.iter().enumerate() {
         seen |= call.recorded;
         removed |= seen && !call.recorded;
-        if guarded(call.op, seen) {
+        if guarded(calls, index) {
             let inside = call.recorded && !removed;
             assert!(
                 inside,
@@ -52,11 +54,12 @@ pub(crate) fn assert_erased(case: &Case, trace: &str) {
     );
 }
 
-/// Checks a failed erase or rollback: it left its record, or a keyring with every unlock item
-/// that the wallet had before.
-pub(crate) fn assert_kept(case: &Case, before: &[String], trace: &str) {
-    if case.has_record() {
-        return;
+/// Checks a failed erase: it left its record, or a keyring with every unlock item that the
+/// wallet had before. Once the record existed during the run, the record must stay.
+pub(crate) fn assert_kept(case: &Case, before: &[String], calls: &[Call], trace: &str) {
+    let published = calls.iter().any(|call| call.recorded);
+    if published || case.has_record() {
+        return assert!(case.has_record(), "{trace}: failed and lost its record");
     }
     assert!(
         case.has_keyring(),
@@ -79,7 +82,49 @@ pub(crate) fn assert_excluded_before_sweep(calls: &[Call], trace: &str) {
     assert!(ordered, "{trace}: the sweep ran before the exclusion");
 }
 
-/// The mode that create gives a wallet directory.
+/// Describes a successful create's wallet: its live `pwslot` items, its slots and the floor's
+/// generation.
+pub(crate) struct Created {
+    pub(crate) items: usize,
+    pub(crate) slots: usize,
+    pub(crate) generation: u64,
+}
+
+/// Checks a create that reported success: the wallet is whole, holds the enrolled slots, has the
+/// exact floor and is registered.
+pub(crate) fn assert_created(case: &Case, made: Created, faulted: &str, trace: &str) {
+    let whole = case.has_keyring() && !case.has_record();
+    assert!(whole, "{trace}: created no wallet");
+    assert_floor(case, made.generation, trace);
+    let items = case.own_accounts(KeychainDomain::UnlockSecret);
+    let staged = items.contains(&case.staging());
+    assert!(
+        !staged || faulted == "kc.delete.staging",
+        "{trace}: staging stays"
+    );
+    let live = items
+        .iter()
+        .filter(|acct| acct.starts_with("pwslot."))
+        .count();
+    assert_eq!(live, made.items, "{trace}: items {items:?}");
+    let dirs = case.own_accounts(KeychainDomain::Directories);
+    let registered = dirs.len() == 1 || faulted == "kc.set.dirs";
+    assert!(registered, "{trace}: registrations {dirs:?}");
+    if let Ok(WalletProbe::Locked { slot_count, .. }) = probe_wallet(&case.dir, &case.kc) {
+        assert_eq!(slot_count, made.slots, "{trace}: slot count");
+    }
+}
+
+/// Checks that the store has exactly one floor item, and that the item holds `generation`.
+fn assert_floor(case: &Case, generation: u64, trace: &str) {
+    let floors = case.own_accounts(KeychainDomain::VersionFloor);
+    assert_eq!(floors.len(), 1, "{trace}: floor items {floors:?}");
+    let floor = case.kc.inner.get(KeychainDomain::VersionFloor, &floors[0]);
+    let exact = (floor.unwrap()).is_some_and(|f| f.as_bytes() == generation.to_le_bytes());
+    assert!(exact, "{trace}: the floor isn't generation {generation}");
+}
+
+/// Create gives a wallet directory this mode.
 const PRIVATE_MODE: u32 = 0o700;
 
 /// Checks a definite create failure: no item of the new store stays, and the directory is back
@@ -98,7 +143,8 @@ pub(crate) fn assert_undone(case: &Case, fault: Fault, trace: &str) {
         .iter()
         .all(|name| name == KEYRING_TEMP_FILE || is_hex_state_dir(name));
     assert!(leftovers, "{trace}: entries stay: {left:?}");
-    if !left.is_empty() {
+    // A failed listing keeps the directory private, as leftovers do.
+    if !left.is_empty() || faulted == "readdir" {
         return assert_leftovers_private(case, fault, trace);
     }
     if !case.existed {
@@ -149,7 +195,16 @@ fn assert_restored(case: &Case, faulted: &str, trace: &str) {
 /// Brings the directory to a state without a wallet through public calls only. An empty or
 /// restored directory gets a new wallet, which an erase then removes again.
 pub(crate) fn recover(case: &mut Case, password: Option<&Password>, trace: &str) {
-    if !case.exists() || case.mode() == PRIOR_MODE {
+    if !case.exists() {
+        let probed = probe_wallet(&case.dir, &case.kc);
+        assert_eq!(
+            probed,
+            Ok(WalletProbe::Empty),
+            "{trace}: probe of an absent folder"
+        );
+        return recreate(case, trace);
+    }
+    if case.mode() == PRIOR_MODE {
         return recreate(case, trace);
     }
     match probe_wallet(&case.dir, &case.kc) {
@@ -180,11 +235,31 @@ fn erase(case: &mut Case, what: &str, trace: &str) {
     erased.unwrap_or_else(|e| panic!("{trace}: {what}: {e:?}"));
 }
 
-/// Opens a committed wallet with every credential that its slots hold.
+type Opened = (Result<(), StorageError>, Option<Result<(), StorageError>>);
+
+/// Opens a wallet with its keychain item and with `password`, under one floor rule.
+fn open_both(case: &mut Case, password: Option<&Password>, missing: MissingFloor) -> Opened {
+    let dir = case.dir.clone();
+    let by_keychain = open_with_keychain(&dir, &mut case.kc, missing).map(drop);
+    let by_password =
+        password.map(|p| open_with_password(&dir, p, &mut case.kc, missing).map(drop));
+    (by_keychain, by_password)
+}
+
+/// Opens a committed wallet with every credential that its slots hold. It refuses a missing
+/// floor first, and confirms the floor only when the floor item is really gone.
 fn open_committed(case: &mut Case, password: Option<&Password>, slots: usize, trace: &str) {
-    let (dir, accept) = (case.dir.clone(), MissingFloor::Accept);
-    let by_keychain = open_with_keychain(&dir, &mut case.kc, accept).map(drop);
-    let by_password = password.map(|p| open_with_password(&dir, p, &mut case.kc, accept).map(drop));
+    let mut opened = open_both(case, password, MissingFloor::Refuse);
+    let missing = Err(StorageError::MissingFloor);
+    if opened.0 == missing || opened.1.as_ref() == Some(&missing) {
+        let floors = case.own_accounts(KeychainDomain::VersionFloor);
+        assert!(
+            floors.is_empty(),
+            "{trace}: refused the floor items {floors:?}"
+        );
+        opened = open_both(case, password, MissingFloor::Accept);
+    }
+    let (by_keychain, by_password) = opened;
     let opened = usize::from(by_keychain.is_ok())
         + usize::from(by_password.as_ref().is_some_and(Result::is_ok));
     let needed = if slots > 1 && password.is_some() {
@@ -200,12 +275,7 @@ fn open_committed(case: &mut Case, password: Option<&Password>, slots: usize, tr
 
 /// Checks the state after recovery: the directory is empty, and no item of the wallet stays.
 pub(crate) fn assert_clean(case: &Case, trace: &str) {
-    if case.existed {
-        assert!(
-            case.dir.is_dir(),
-            "{trace}: removed a directory that it had to keep"
-        );
-    }
+    assert_same_dir(case, trace);
     if case.exists() {
         let left = case.entries();
         assert!(

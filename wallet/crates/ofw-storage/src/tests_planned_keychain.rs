@@ -1,10 +1,11 @@
-//! The crash harness's keychain, which numbers every call by its kind and the kind of its item.
+//! The crash harness's keychain names every call by the call's kind and the kind of its item.
 
 #![forbid(unsafe_code)]
 
 use ofw_secret::Secret;
 
 use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain};
+use crate::tests_crash_support::orphan_of;
 use crate::KeychainError;
 
 /// Names each keychain call by its kind and by the kind of item that it touches.
@@ -61,6 +62,9 @@ pub(crate) struct PlannedKeychain {
     pub(crate) inner: MemoryKeychain,
     /// Fails every floor read, so that `Store::create` fails before its commit.
     pub(crate) unreadable_floor: bool,
+    /// Adds an orphaned item of the same store next to each new `pwslot` item, without a
+    /// numbered call. A rollback then must delete an orphan.
+    pub(crate) seed_orphan: bool,
 }
 
 fn keychain_point(call: usize, domain: KeychainDomain, account: &str) -> Result<(), KeychainError> {
@@ -78,6 +82,9 @@ impl KeychainBackend for PlannedKeychain {
 
     fn set(&mut self, domain: KeychainDomain, acct: &str, val: &[u8]) -> Result<(), KeychainError> {
         keychain_point(1, domain, acct)?;
+        if self.seed_orphan && acct.starts_with("pwslot.") {
+            self.inner.set(domain, &orphan_of(acct), &[0x66; 32])?;
+        }
         self.inner.set(domain, acct, val)
     }
 

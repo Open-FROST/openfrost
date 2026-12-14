@@ -54,6 +54,10 @@ mod tests_crash_checks;
 #[cfg(all(test, unix))]
 mod tests_crash_erase;
 #[cfg(all(test, unix))]
+mod tests_crash_fixtures;
+#[cfg(all(test, unix))]
+mod tests_crash_guards;
+#[cfg(all(test, unix))]
 mod tests_crash_support;
 #[cfg(all(test, unix))]
 mod tests_create;

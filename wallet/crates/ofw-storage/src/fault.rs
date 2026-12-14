@@ -1,5 +1,5 @@
-//! Numbered fault points before every call that changes the disk, and before the reads that decide
-//! what an undo or an erase may delete.
+//! Each call that changes the disk, and each read that decides what an undo or an erase may
+//! delete, passes a numbered fault point first.
 //!
 //! A release build compiles each point to nothing. A test numbers the calls on its own thread. The
 //! test fails one chosen call, or crashes at one call by failing that call and every later call.
@@ -37,11 +37,13 @@ pub(crate) mod plan {
         Crash,
     }
 
-    /// One numbered call, and whether the watched directory held an erase record before the call.
+    /// Records one numbered call, and whether the watched directory held an erase record and a
+    /// keyring before the call.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub(crate) struct Call {
         pub(crate) op: &'static str,
         pub(crate) recorded: bool,
+        pub(crate) committed: bool,
     }
 
     #[derive(Default)]
@@ -60,9 +62,15 @@ pub(crate) mod plan {
         PLAN.with(|plan| {
             let mut plan = plan.borrow_mut();
             let index = plan.calls.len();
-            let recorded = (plan.watch.as_ref())
-                .is_some_and(|dir| dir.join(crate::layout::ERASE_FILE).exists());
-            plan.calls.push(Call { op, recorded });
+            let holds =
+                |name: &str| (plan.watch.as_ref()).is_some_and(|dir| dir.join(name).exists());
+            let recorded = holds(crate::layout::ERASE_FILE);
+            let committed = holds(crate::layout::KEYRING_FILE);
+            plan.calls.push(Call {
+                op,
+                recorded,
+                committed,
+            });
             match plan.target {
                 Some((at, Mode::FailOnce)) if index == at => Err(injected()),
                 Some((at, Mode::Crash)) if index >= at => Err(injected()),

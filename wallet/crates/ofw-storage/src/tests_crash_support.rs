@@ -1,10 +1,10 @@
-//! The crash harness's keychain, scenario directories and runner.
+//! This module holds the crash harness's scenario directories and the harness's runner.
 
 #![forbid(unsafe_code)]
 
 use std::fs;
 use std::ops::Range;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 
@@ -41,6 +41,8 @@ pub(crate) struct Case {
     pub(crate) kept: Vec<(KeychainDomain, String, Vec<u8>)>,
     /// Marks a keyring below its floor, which no recovery can open.
     pub(crate) below_floor: bool,
+    /// Holds the device and inode of a directory that every run must keep.
+    pub(crate) origin: Option<(u64, u64)>,
 }
 
 impl Case {
@@ -60,15 +62,28 @@ impl Case {
         let kc = PlannedKeychain {
             inner,
             unreadable_floor: false,
+            seed_orphan: false,
         };
-        Self {
+        let mut case = Self {
             _tmp: tmp,
             dir,
             existed,
             kc,
             kept: Vec::new(),
             below_floor: false,
+            origin: None,
+        };
+        if existed {
+            case.mark_found();
         }
+        case
+    }
+
+    /// Marks the directory as one that every run must keep, by its device and inode.
+    pub(crate) fn mark_found(&mut self) {
+        let meta = fs::symlink_metadata(&self.dir).unwrap();
+        self.existed = true;
+        self.origin = Some((meta.dev(), meta.ino()));
     }
 
     /// Adds the existing item `(domain, account)` to the items that every run must keep.
@@ -141,6 +156,12 @@ impl Case {
     pub(crate) fn excluded(&self) -> bool {
         has_time_machine_exclusion_fd(&fs::File::open(&self.dir).unwrap()).unwrap()
     }
+}
+
+/// Turns a live account into an orphaned account of the same store.
+pub(crate) fn orphan_of(live: &str) -> String {
+    let (head, last) = live.split_at(live.len() - 1);
+    format!("{head}{}", if last == "0" { "1" } else { "0" })
 }
 
 /// Runs `op` under a plan that fails or crashes at `target`, watching `case`'s erase record, and
