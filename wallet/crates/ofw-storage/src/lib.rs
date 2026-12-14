@@ -24,6 +24,7 @@ mod fs_atomic;
 mod fs_open;
 mod fs_unix;
 mod keychain;
+mod layout;
 #[cfg(target_os = "macos")]
 mod mac_cf;
 #[cfg(target_os = "macos")]

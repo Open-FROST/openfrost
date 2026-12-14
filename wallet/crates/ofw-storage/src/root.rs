@@ -10,18 +10,16 @@ use std::sync::Arc;
 use ofw_keyslot::{IoError, Root, MAX_KEYRING_LEN, STATE_DIR_PREFIX};
 
 use crate::fs_atomic::{
-    erase_wallet_dir_entries, read_capped, remove_entry_no_follow, write_temp_and_sync,
+    erase_state_dir_at, erase_wallet_dir_entries, read_capped, write_temp_and_sync,
 };
 use crate::fs_open::{
     anchor_canonical_path, check_regular_single_link, create_dir_0700, ensure_dir_empty,
     lock_dir_exclusive, metadata_dev_ino, open_dir_for_create, open_dir_hardened,
     open_file_read_hardened, sync_parent_dir, tighten_dir_mode, validate_no_follow_path,
 };
-use crate::fs_unix::exclude_from_time_machine_fd;
+use crate::fs_unix::{exclude_from_time_machine_fd, unlink_at};
+use crate::layout::{is_hex_state_dir, KEYRING_FILE, KEYRING_TEMP_FILE};
 use crate::{BackupWarning, StorageError};
-
-const KEYRING_FILE: &str = "keyring";
-const KEYRING_TEMP_FILE: &str = "keyring.tmp";
 
 /// Hardened store root holding an exclusively locked directory descriptor for the session.
 pub struct HardenedRoot {
@@ -184,9 +182,10 @@ impl Root for HardenedRoot {
     fn write_temp(&mut self, bytes: &[u8]) -> Result<(), IoError> {
         self.verify_root_identity("write_temp")?;
         let temp = self.path.join(KEYRING_TEMP_FILE);
-        remove_entry_no_follow(&temp).map_err(|e| map_io("write_temp", e))?;
+        self.delete_temp()
+            .map_err(|e| IoError::new("write_temp", e.kind()))?;
         write_temp_and_sync(&temp, bytes).map_err(|e| {
-            let _ = fs::remove_file(&temp);
+            let _ = unlink_at(&self.dir_fd, KEYRING_TEMP_FILE, false);
             map_io("write_temp", e)
         })?;
         self.dir_fd.sync_all().map_err(|e| map_io("write_temp", e))
@@ -222,8 +221,7 @@ impl Root for HardenedRoot {
 
     fn delete_temp(&mut self) -> Result<(), IoError> {
         self.verify_root_identity("delete_temp")?;
-        remove_entry_no_follow(&self.path.join(KEYRING_TEMP_FILE))
-            .map_err(|e| map_io("delete_temp", e))
+        unlink_at(&self.dir_fd, KEYRING_TEMP_FILE, false).map_err(|e| map_io("delete_temp", e))
     }
 
     fn states(&mut self) -> Result<Vec<String>, IoError> {
@@ -242,10 +240,10 @@ impl Root for HardenedRoot {
 
     fn erase_state(&mut self, name: &str) -> Result<(), IoError> {
         self.verify_root_identity("erase_state")?;
-        if !is_safe_state_name(name) {
+        if !is_hex_state_dir(name) {
             return Err(IoError::new("erase_state", ErrorKind::InvalidInput));
         }
-        remove_entry_no_follow(&self.path.join(name)).map_err(|e| map_io("erase_state", e))
+        erase_state_dir_at(&self.dir_fd, name).map_err(|e| map_io("erase_state", e))
     }
 
     fn set_session(&mut self, session: u64) {

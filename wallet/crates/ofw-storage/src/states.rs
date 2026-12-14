@@ -13,14 +13,13 @@ use ofw_secret::Secret;
 use crate::entropy::{draw_nonce, OsEntropy};
 #[cfg(test)]
 use crate::fs_atomic::write_atomic_with_syncs;
-use crate::fs_atomic::{read_capped, remove_entry_no_follow, write_atomic, AtomicWriteError};
+use crate::fs_atomic::{read_capped, write_atomic, AtomicWriteError};
 use crate::fs_open::{create_dir_0700, metadata_dev_ino, open_dir_hardened};
+use crate::fs_unix::unlink_at;
+use crate::layout::{STATE_FILE, STATE_TEMP_FILE};
 use crate::record::{WalletData, MAX_SEALED_FILE_BYTES};
 use crate::seal::{seal_state, unseal_state};
 use crate::StorageError;
-
-const STATE_FILE: &str = "state";
-const STATE_TEMP_FILE: &str = "state.tmp";
 
 /// Result of attempting a live atomic write to `state-<active_gen>/state`.
 pub(crate) enum LiveWriteErr {
@@ -252,7 +251,7 @@ impl States for WalletStates {
         let temp = dir.join(STATE_TEMP_FILE);
         if fs::symlink_metadata(&temp).is_ok() {
             let (dir_fd, _) = open_dir_hardened(&dir).map_err(|_| StateError::Io)?;
-            remove_entry_no_follow(&temp).map_err(|_| StateError::Io)?;
+            unlink_at(&dir_fd, STATE_TEMP_FILE, false).map_err(|_| StateError::Io)?;
             dir_fd.sync_all().map_err(|_| StateError::Io)?;
         }
         let mut key_copy = Secret::try_with_capacity(32).map_err(|_| StateError::Unavailable)?;

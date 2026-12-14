@@ -138,23 +138,6 @@ pub(crate) fn create_file_0600_new(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
-/// Opens an existing owned regular single-link file for zero-wiping with `O_NOFOLLOW | O_NONBLOCK`.
-pub(crate) fn open_file_write_hardened(path: &Path) -> io::Result<(File, u64)> {
-    validate_no_follow_path(path)?;
-    let expected = ensure_owned_single_file(&fs::symlink_metadata(path)?, false)?;
-    let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
-    let file = OpenOptions::new()
-        .write(true)
-        .custom_flags(flags)
-        .open(path)?;
-    let fmeta = file.metadata()?;
-    let actual = ensure_owned_single_file(&fmeta, false)?;
-    if actual != expected {
-        return Err(io::Error::from(ErrorKind::InvalidInput));
-    }
-    Ok((file, fmeta.len()))
-}
-
 pub(crate) fn lock_dir_exclusive(dir: &File) -> Result<(), StorageError> {
     match dir.try_lock() {
         Ok(()) => Ok(()),

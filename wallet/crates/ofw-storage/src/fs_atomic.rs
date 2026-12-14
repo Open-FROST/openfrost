@@ -1,22 +1,17 @@
-//! Bounded reads, atomic file replacement and `(dev, ino)`-verified zero-wiping directory erase.
+//! Bounded reads, atomic file replacement and descriptor-relative zero-wiping erase.
 
 #![forbid(unsafe_code)]
 
-use std::fs::{self, File};
+use std::ffi::OsStr;
+use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use ofw_keyslot::STATE_DIR_PREFIX;
-
-use crate::fs_open::{
-    check_regular_single_link, create_file_0600_new, metadata_dev_ino, open_dir_hardened,
-    open_file_read_hardened, open_file_write_hardened, validate_no_follow_path,
+use crate::fs_open::{check_regular_single_link, create_file_0600_new, open_file_read_hardened};
+use crate::fs_unix::{open_dir_at, open_file_write_at, unlink_at};
+use crate::layout::{
+    is_hex_state_dir, KEYRING_FILE, KEYRING_TEMP_FILE, STATE_FILE, STATE_TEMP_FILE,
 };
-use crate::fs_unix::{current_uid, open_dir_at, open_file_write_at, unlink_at};
-
-/// Maximum recursion depth allowed during verified state-directory erasure.
-const MAX_ERASE_DEPTH: u8 = 4;
 
 /// Chunk size used when zero-wiping files before unlinking.
 const WIPE_CHUNK_LEN: usize = 8192;
@@ -58,6 +53,8 @@ pub(crate) fn write_atomic(
 }
 
 /// Runs atomic replacement with injectable pre-rename and post-rename directory sync hooks.
+///
+/// `dir_fd` must be the open parent directory of `target` and `temp`.
 pub(crate) fn write_atomic_with_syncs(
     dir_fd: &File,
     target: &Path,
@@ -66,21 +63,22 @@ pub(crate) fn write_atomic_with_syncs(
     pre_sync: impl FnOnce(&File) -> io::Result<()>,
     post_sync: impl FnOnce(&File) -> io::Result<()>,
 ) -> Result<(), AtomicWriteError> {
-    check_regular_single_link(target).map_err(|e| AtomicWriteError::PreRename(e.kind()))?;
-    remove_entry_no_follow(temp).map_err(|e| AtomicWriteError::PreRename(e.kind()))?;
-    write_temp_and_sync(temp, bytes).map_err(|e| {
-        let _ = fs::remove_file(temp);
-        AtomicWriteError::PreRename(e.kind())
-    })?;
-    if let Err(err) = pre_sync(dir_fd) {
-        let _ = fs::remove_file(temp);
-        return Err(AtomicWriteError::PreRename(err.kind()));
-    }
-    if let Err(err) = fs::rename(temp, target) {
-        let _ = fs::remove_file(temp);
-        return Err(AtomicWriteError::PreRename(err.kind()));
+    let pre = |e: io::Error| AtomicWriteError::PreRename(e.kind());
+    let temp_name = entry_name(temp).map_err(pre)?;
+    check_regular_single_link(target).map_err(pre)?;
+    unlink_at(dir_fd, temp_name, false).map_err(pre)?;
+    let staged = write_temp_and_sync(temp, bytes).and_then(|()| pre_sync(dir_fd));
+    if let Err(err) = staged.and_then(|()| std::fs::rename(temp, target)) {
+        let _ = unlink_at(dir_fd, temp_name, false);
+        return Err(pre(err));
     }
     post_sync(dir_fd).map_err(|err| AtomicWriteError::PostRename(err.kind()))
+}
+
+fn entry_name(path: &Path) -> io::Result<&str> {
+    path.file_name()
+        .and_then(OsStr::to_str)
+        .ok_or_else(|| io::Error::from(ErrorKind::InvalidInput))
 }
 
 /// Creates a new `0600` temp file, writes `bytes` and calls `sync_all`.
@@ -102,13 +100,8 @@ fn zero_wipe_fd(mut file: File, len: u64) -> io::Result<()> {
     file.sync_all()
 }
 
-/// Overwrites an owned single-link regular file with zeros and syncs before unlinking.
-pub(crate) fn zero_wipe_file(path: &Path) -> io::Result<()> {
-    let (file, len) = open_file_write_hardened(path)?;
-    zero_wipe_fd(file, len)
-}
-
-/// Zero-wipes a single-link owned regular child under `dir_fd` (propagating errors) and unlinks it.
+/// Zero-wipes a single-link owned regular child under `dir_fd` (propagating errors), then unlinks
+/// the child without following a symlink or descending into a directory.
 pub(crate) fn wipe_and_unlink_at(dir_fd: &File, name: &str) -> io::Result<()> {
     if let Some((file, len)) = open_file_write_at(dir_fd, name)? {
         zero_wipe_fd(file, len)?;
@@ -116,17 +109,30 @@ pub(crate) fn wipe_and_unlink_at(dir_fd: &File, name: &str) -> io::Result<()> {
     unlink_at(dir_fd, name, false)
 }
 
-/// Reports whether `name` is an exact `state-<16 hex>` generation directory name.
-pub(crate) fn is_hex_state_dir(name: &str) -> bool {
-    name.strip_prefix(STATE_DIR_PREFIX)
-        .is_some_and(|hex| hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+/// Erases `root_fd/<name>` by wiping its `state` and `state.tmp` and removing the then-empty
+/// directory. A symlink or file at `name` is unlinked itself, and any other content makes the final
+/// `unlinkat` fail, so the erase never descends below the state directory.
+pub(crate) fn erase_state_dir_at(root_fd: &File, name: &str) -> io::Result<()> {
+    let state_fd = match open_dir_at(root_fd, name) {
+        Ok(fd) => fd,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(err) if matches!(err.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) => {
+            return unlink_at(root_fd, name, false);
+        }
+        Err(err) => return Err(err),
+    };
+    wipe_and_unlink_at(&state_fd, STATE_FILE)?;
+    wipe_and_unlink_at(&state_fd, STATE_TEMP_FILE)?;
+    state_fd.sync_all()?;
+    drop(state_fd);
+    unlink_at(root_fd, name, true)
 }
 
 /// Erases only allowlisted wallet files (`keyring`, `keyring.tmp`, `state-*/{state,state.tmp}`)
 /// via `*at` descriptors anchored to the locked `root_fd`.
 pub(crate) fn erase_wallet_dir_entries(root_path: &Path, root_fd: &File) -> io::Result<()> {
     let mut state_dirs = Vec::new();
-    for entry in fs::read_dir(root_path)? {
+    for entry in std::fs::read_dir(root_path)? {
         if let Some(name) = entry?.file_name().to_str() {
             if is_hex_state_dir(name) {
                 state_dirs.push(name.to_owned());
@@ -135,86 +141,9 @@ pub(crate) fn erase_wallet_dir_entries(root_path: &Path, root_fd: &File) -> io::
     }
     state_dirs.sort();
     for name in &state_dirs {
-        let state_fd = open_dir_at(root_fd, name)?;
-        wipe_and_unlink_at(&state_fd, "state")?;
-        wipe_and_unlink_at(&state_fd, "state.tmp")?;
-        state_fd.sync_all()?;
-        drop(state_fd);
-        unlink_at(root_fd, name, true)?;
+        erase_state_dir_at(root_fd, name)?;
     }
-    wipe_and_unlink_at(root_fd, "keyring.tmp")?;
-    wipe_and_unlink_at(root_fd, "keyring")?;
+    wipe_and_unlink_at(root_fd, KEYRING_TEMP_FILE)?;
+    wipe_and_unlink_at(root_fd, KEYRING_FILE)?;
     root_fd.sync_all()
-}
-
-/// Removes a file, symlink, special entry or directory without following symlinks.
-pub(crate) fn remove_entry_no_follow(path: &Path) -> io::Result<()> {
-    validate_no_follow_path(path)?;
-    let meta = match fs::symlink_metadata(path) {
-        Ok(meta) => meta,
-        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(err) => return Err(err),
-    };
-    if meta.file_type().is_dir() {
-        erase_dir_verified(path, Some(metadata_dev_ino(&meta)), 0)
-    } else {
-        remove_file_if_present(path)
-    }
-}
-
-fn remove_file_if_present(path: &Path) -> io::Result<()> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(err),
-    }
-}
-
-/// Zero-wipes single-link files and recursively removes `dir_path` after verifying `(dev, ino)`.
-pub(crate) fn erase_dir_verified(
-    dir_path: &Path,
-    expected_dev_ino: Option<(u64, u64)>,
-    depth: u8,
-) -> io::Result<()> {
-    if depth > MAX_ERASE_DEPTH {
-        return Err(io::Error::from(ErrorKind::InvalidInput));
-    }
-    let (dir_fd, actual) = open_dir_hardened(dir_path)?;
-    if let Some(expected) = expected_dev_ino {
-        if actual != expected {
-            return Err(io::Error::from(ErrorKind::InvalidInput));
-        }
-    }
-    clear_dir_entries(dir_path, depth)?;
-    dir_fd.sync_all()?;
-    drop(dir_fd);
-    let final_meta = fs::symlink_metadata(dir_path)?;
-    if !final_meta.file_type().is_dir() || metadata_dev_ino(&final_meta) != actual {
-        return Err(io::Error::from(ErrorKind::InvalidInput));
-    }
-    fs::remove_dir(dir_path)
-}
-
-/// Zero-wipes single-link owned files (propagating wipe errors) and removes entries inside `dir_path`.
-pub(crate) fn clear_dir_entries(dir_path: &Path, depth: u8) -> io::Result<()> {
-    for entry in fs::read_dir(dir_path)? {
-        let child = entry?.path();
-        let meta = match fs::symlink_metadata(&child) {
-            Ok(meta) => meta,
-            Err(err) if err.kind() == ErrorKind::NotFound => continue,
-            Err(err) => return Err(err),
-        };
-        if meta.file_type().is_dir() {
-            erase_dir_verified(&child, Some(metadata_dev_ino(&meta)), depth + 1)?;
-        } else {
-            if meta.file_type().is_file() && meta.nlink() == 1 {
-                if meta.uid() != current_uid() {
-                    return Err(io::Error::from(ErrorKind::PermissionDenied));
-                }
-                zero_wipe_file(&child)?;
-            }
-            remove_file_if_present(&child)?;
-        }
-    }
-    Ok(())
 }

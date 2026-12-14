@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use ofw_keyslot::Root;
 
-use crate::fs_atomic::erase_dir_verified;
 use crate::root::HardenedRoot;
 use crate::StorageError;
 
@@ -127,16 +126,44 @@ fn erase_locked_dir_leaves_unrelated_files_and_propagates_wipe_errors() {
     assert!(!dir.join("keyring").exists());
     assert_eq!(fs::read(&user_file).unwrap(), b"do-not-delete");
 
-    let sub = tmp.path().join("ro-sub");
-    fs::create_dir(&sub).unwrap();
-    fs::set_permissions(&sub, fs::Permissions::from_mode(0o700)).unwrap();
-    let ro = sub.join("state");
-    fs::write(&ro, b"read-only-secret").unwrap();
+    let other = tmp.path().join("other");
+    let mut root = HardenedRoot::create_or_open(other.clone()).unwrap();
+    let ro = private_file(&private_dir(&other, "state-0000000000000001"), "state");
     fs::set_permissions(&ro, fs::Permissions::from_mode(0o400)).unwrap();
-    let err = erase_dir_verified(&sub, None, 0).unwrap_err();
+    let err = root.erase_state("state-0000000000000001").unwrap_err();
     assert_eq!(err.kind(), ErrorKind::PermissionDenied);
-    assert!(ro.exists());
-    fs::set_permissions(&ro, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(fs::read(&ro).unwrap(), b"keep-me");
+}
+
+fn private_dir(parent: &Path, name: &str) -> PathBuf {
+    let dir = parent.join(name);
+    fs::create_dir(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    dir
+}
+
+fn private_file(parent: &Path, name: &str) -> PathBuf {
+    let file = parent.join(name);
+    fs::write(&file, b"keep-me").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    file
+}
+
+#[test]
+fn erase_state_and_delete_temp_never_recurse_into_unexpected_entries() {
+    let tmp = WorkDir::new("norecurse");
+    let dir = tmp.path().join("wallet");
+    let mut root = HardenedRoot::create_or_open(dir.clone()).unwrap();
+    let state_dir = private_dir(&dir, "state-0000000000000002");
+    let state = private_file(&state_dir, "state");
+    let victim = private_file(&private_dir(&state_dir, "nested"), "victim");
+    assert!(root.erase_state("state-0000000000000002").is_err());
+    assert!(!state.exists());
+    assert_eq!(fs::read(&victim).unwrap(), b"keep-me");
+
+    let temp_victim = private_file(&private_dir(&dir, "keyring.tmp"), "victim");
+    assert!(root.delete_temp().is_err());
+    assert_eq!(fs::read(&temp_victim).unwrap(), b"keep-me");
 }
 
 #[test]

@@ -11,9 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use ofw_keyslot::Root;
 
-use crate::fs_atomic::{
-    erase_dir_verified, write_atomic, write_atomic_with_syncs, AtomicWriteError,
-};
+use crate::fs_atomic::{write_atomic, write_atomic_with_syncs, AtomicWriteError};
 use crate::root::HardenedRoot;
 use crate::StorageError;
 
@@ -163,24 +161,25 @@ fn write_atomic_splits_pre_rename_and_post_rename_sync_faults() {
 }
 
 #[test]
-fn erase_dir_verified_checks_dev_ino_and_protects_hard_links() {
+fn erase_state_wipes_state_files_and_spares_hard_link_targets() {
     let tmp = TempDir::new("erase");
-    let sub = tmp.path().join("state-0000000000000001");
+    let dir = tmp.path().join("wallet");
+    let mut root = HardenedRoot::create_or_open(dir.clone()).expect("create root");
+    let sub = dir.join("state-0000000000000001");
     fs::create_dir(&sub).unwrap();
     fs::set_permissions(&sub, fs::Permissions::from_mode(0o700)).unwrap();
     fs::write(sub.join("state"), b"secret-bytes").unwrap();
     fs::set_permissions(sub.join("state"), fs::Permissions::from_mode(0o600)).unwrap();
     let outside = tmp.path().join("kept");
     fs::write(&outside, b"shared-content").unwrap();
-    fs::hard_link(&outside, sub.join("linked")).unwrap();
+    fs::hard_link(&outside, sub.join("state.tmp")).unwrap();
 
-    let wrong = erase_dir_verified(&sub, Some((0, 0)), 0).unwrap_err();
-    assert_eq!(wrong.kind(), ErrorKind::InvalidInput);
-    assert!(sub.exists());
-
-    erase_dir_verified(&sub, None, 0).expect("erase succeeds");
+    root.erase_state("state-0000000000000001")
+        .expect("erase succeeds");
     assert!(!sub.exists());
     assert_eq!(fs::read(&outside).unwrap(), b"shared-content");
+    root.erase_state("state-0000000000000001")
+        .expect("absent state directory counts as erased");
 }
 
 #[cfg(target_os = "macos")]
