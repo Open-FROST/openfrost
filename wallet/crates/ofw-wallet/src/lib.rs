@@ -1,19 +1,34 @@
 //! This crate implements the stateless foundation of the watch-only Bitcoin wallet engine.
 //!
-//! It names the wallet's Bitcoin networks and parses and formats exact amounts and fee rates. It
-//! holds no wallet state, labels, snapshots, or chain sync.
+//! It parses public descriptors, derives bounded BIP-32 addresses, and parses and formats exact
+//! amounts and fee rates. It holds no wallet state, labels, snapshots, or chain sync.
+//!
+//! # Security boundaries
+//!
+//! The crate holds no private keys or seeds and refuses secret key material on descriptor input.
 //!
 //! # Privacy in logs
 //!
-//! Error variants never echo private keys, descriptors, addresses, or user labels.
+//! Error variants never echo private keys, descriptors, addresses, or user labels. Sensitive
+//! types implement custom redacted `Debug` formatting.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod checksum;
+mod derive;
+mod descriptor;
 mod error;
 mod network;
 mod units;
 
+pub use checksum::{
+    attach_descriptor_checksum, compute_descriptor_checksum, strip_and_verify_checksum,
+};
+pub use derive::{
+    AddressOwnership, DerivationState, DEFAULT_GAP_LIMIT, MAX_DERIVED_PER_KEYCHAIN, MAX_GAP_LIMIT,
+};
+pub use descriptor::{KeychainKind, ScriptKind, WalletDescriptor};
 pub use error::WalletError;
 pub use network::WalletNetwork;
 pub use units::{
