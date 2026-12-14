@@ -319,7 +319,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - `clipboard.rs` reads and writes plain UTF-8 strings through `NSPasteboard.generalPasteboard` with
   `NSPasteboardTypeString`. A read tells a pasteboard that lists no string type, `Ok(None)`, from a
   missing pasteboard, a listed string that `stringForType:` does not return and a string it cannot
-  convert, `Err(PasteReadFailed)`.
+  convert, `Err(PasteReadFailed)`. It checks the listed types before it reads the string, and it
+  reads `changeCount` before and after both probes: a read during which the pasteboard changed
+  owner gives `Err(PasteReadFailed)`, and the string it got drops wiped. A unit test drives
+  `read_consistent` with a pasteboard double whose owner changes during the string read.
 - `AppEffect::Clipboard` writes the string to the pasteboard unless `ofw-ui` or `EffectBatch`
   recorded secure focus for the event that produced the batch. The string is wiped after the
   write, when the guard blocks it, when the batch is dropped unrun, when a host unwinds with

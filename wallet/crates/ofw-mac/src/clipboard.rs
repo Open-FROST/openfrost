@@ -7,6 +7,7 @@ use crate::objc::{
 };
 use crate::objc_msg::{send_id_1_id, send_isize_0};
 use crate::secure_keys::PasteReadFailed;
+use crate::wipe::WipeString;
 
 #[link(name = "AppKit", kind = "framework")]
 extern "C" {
@@ -23,7 +24,7 @@ pub fn write_text(text: &str) {
 
 /// `read_text` reads the current plain string from the general macOS pasteboard, if present. It
 /// fails when the pasteboard is missing, when it advertises a string that never arrives, as on a
-/// provider timeout, or when its string cannot be converted.
+/// provider timeout, when its string cannot be converted, or when its owner changes mid-read.
 pub fn read_text() -> Result<Option<String>, PasteReadFailed> {
     let _pool = AutoreleasePool::new();
     // SAFETY: `NSPasteboard.generalPasteboard` returns the shared system pasteboard.
@@ -51,40 +52,77 @@ fn write_to_pasteboard(pb: Id, text: &str) {
     }
 }
 
+/// `Pasteboard` is the part of `NSPasteboard` a read uses, so a test can change it mid-read.
+trait Pasteboard {
+    /// `change_count` returns the pasteboard's `changeCount`, which moves on every new owner.
+    fn change_count(&self) -> isize;
+    /// `advertises_text` reports whether the pasteboard lists a plain string type.
+    fn advertises_text(&self) -> bool;
+    /// `string` reads the plain string, `None` when none arrives, or fails on a string that
+    /// cannot be converted.
+    fn string(&self) -> Result<Option<String>, PasteReadFailed>;
+}
+
+/// `NsPasteboard` wraps a live `NSPasteboard` instance.
+struct NsPasteboard(Id);
+
+impl Pasteboard for NsPasteboard {
+    fn change_count(&self) -> isize {
+        // SAFETY: `self.0` is a live `NSPasteboard`, which answers `changeCount` with an
+        // `NSInteger`.
+        unsafe { send_isize_0(self.0, sel(c"changeCount")) }
+    }
+
+    fn advertises_text(&self) -> bool {
+        // SAFETY: `self.0` is a live `NSPasteboard`, `NSArray` answers `arrayWithObject:` with an
+        // autoreleased array, and `availableTypeFromArray:` returns nil or a type from that array.
+        unsafe {
+            let kinds = send_id_1_id(
+                class(c"NSArray"),
+                sel(c"arrayWithObject:"),
+                NSPasteboardTypeString,
+            );
+            !send_id_1_id(self.0, sel(c"availableTypeFromArray:"), kinds).is_null()
+        }
+    }
+
+    fn string(&self) -> Result<Option<String>, PasteReadFailed> {
+        // SAFETY: `self.0` is a live `NSPasteboard` and `NSPasteboardTypeString` is an AppKit
+        // constant.
+        let raw = unsafe { send_id_1_id(self.0, sel(c"stringForType:"), NSPasteboardTypeString) };
+        if raw.is_null() {
+            return Ok(None);
+        }
+        // SAFETY: `raw` is the live `NSString` the pasteboard returned.
+        unsafe { from_ns_string(raw) }
+            .map(Some)
+            .ok_or(PasteReadFailed)
+    }
+}
+
 /// Invariant: `pb` is null or a live `NSPasteboard` instance.
 fn read_from_pasteboard(pb: Id) -> Result<Option<String>, PasteReadFailed> {
     if pb.is_null() {
         return Err(PasteReadFailed);
     }
-    // SAFETY: `pb` is a live `NSPasteboard` and `NSPasteboardTypeString` is an AppKit constant.
-    let raw = unsafe { send_id_1_id(pb, sel(c"stringForType:"), NSPasteboardTypeString) };
-    if raw.is_null() {
-        return if advertises_text(pb) {
-            Err(PasteReadFailed)
-        } else {
-            Ok(None)
-        };
-    }
-    // SAFETY: `raw` is the live `NSString` the pasteboard returned.
-    unsafe { from_ns_string(raw) }
-        .map(Some)
-        .ok_or(PasteReadFailed)
+    read_consistent(&NsPasteboard(pb))
 }
 
-/// `advertises_text` reports whether `pb` lists a plain string type, so a nil string means its
-/// read failed rather than that it holds no text.
-///
-/// Invariant: `pb` is a live `NSPasteboard` instance.
-fn advertises_text(pb: Id) -> bool {
-    // SAFETY: `pb` is a live `NSPasteboard`, `NSArray` answers `arrayWithObject:` with an
-    // autoreleased array, and `availableTypeFromArray:` returns nil or a type from that array.
-    unsafe {
-        let kinds = send_id_1_id(
-            class(c"NSArray"),
-            sel(c"arrayWithObject:"),
-            NSPasteboardTypeString,
-        );
-        !send_id_1_id(pb, sel(c"availableTypeFromArray:"), kinds).is_null()
+/// `read_consistent` reads the plain string from `pb`. A nil string means no text only when `pb`
+/// listed no string type before the read, so a read that failed is not taken for an empty
+/// pasteboard. A read during which `changeCount` moved fails, so both probes see one owner's
+/// contents; the string stays wiped-on-drop until that check passes.
+fn read_consistent(pb: &impl Pasteboard) -> Result<Option<String>, PasteReadFailed> {
+    let before = pb.change_count();
+    let advertised = pb.advertises_text();
+    let text = pb.string()?.map(WipeString::new);
+    if pb.change_count() != before {
+        return Err(PasteReadFailed);
+    }
+    match text {
+        Some(mut text) => Ok(Some(text.take())),
+        None if advertised => Err(PasteReadFailed),
+        None => Ok(None),
     }
 }
 
@@ -92,6 +130,7 @@ fn advertises_text(pb: Id) -> bool {
 mod tests {
     use super::*;
     use crate::objc::{send_void_0, NIL};
+    use std::cell::Cell;
 
     /// `promise` declares `kind` on `pb` with no owner, so no data for it ever arrives, as when a
     /// providing app times out.
@@ -103,6 +142,43 @@ mod tests {
             let declare: extern "C" fn(Id, Sel, Id, Id) -> isize =
                 transmute(objc_msgSend as *const ());
             let _ = declare(pb, sel(c"declareTypes:owner:"), kinds, NIL);
+        }
+    }
+
+    /// `ChangingPasteboard` is a pasteboard double whose owner changes while its string is read.
+    /// It lists a string type, when `advertised` is set, only before that change, as when a
+    /// provider fails and the pasteboard is then cleared.
+    struct ChangingPasteboard {
+        reads: Cell<isize>,
+        advertised: bool,
+        text: Option<&'static str>,
+    }
+
+    impl Pasteboard for ChangingPasteboard {
+        fn change_count(&self) -> isize {
+            self.reads.get()
+        }
+
+        fn advertises_text(&self) -> bool {
+            self.advertised && self.reads.get() == 0
+        }
+
+        fn string(&self) -> Result<Option<String>, PasteReadFailed> {
+            self.reads.set(self.reads.get() + 1);
+            Ok(self.text.map(String::from))
+        }
+    }
+
+    #[test]
+    fn pasteboard_change_during_a_read_fails_it() {
+        for (advertised, text) in [(true, None), (false, None), (true, Some("x"))] {
+            let pb = ChangingPasteboard {
+                reads: Cell::new(0),
+                advertised,
+                text,
+            };
+            let read = read_consistent(&pb);
+            assert_eq!(read, Err(PasteReadFailed), "{advertised} {text:?}");
         }
     }
 
