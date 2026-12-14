@@ -141,8 +141,8 @@ fn mouse_buttons_clicks_and_scroll_deltas_sanitize_safely() {
     assert_eq!(clamp_click_count(-2), 1);
     assert_eq!(clamp_click_count(0), 1);
     assert_eq!(clamp_click_count(999), 255);
-    assert_eq!(translate_scroll_deltas(3.5, -12.0, true), (3.5, -12.0));
-    assert_eq!(translate_scroll_deltas(1.0, -2.0, false), (24.0, -48.0));
+    assert_eq!(translate_scroll_deltas(3.5, -12.0, true), (3.5, 12.0));
+    assert_eq!(translate_scroll_deltas(1.0, -2.0, false), (24.0, 48.0));
     assert_eq!(
         translate_scroll_deltas(f64::NAN, f64::INFINITY, true),
         (0.0, 0.0)

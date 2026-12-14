@@ -1,6 +1,6 @@
 //! This module translates macOS AppKit input values into platform-free `ofw-ui` types.
 
-use ofw_ui::{A11yEvent, App, Cursor, Event, Key, Mods, MouseButton, Point, Size};
+use ofw_ui::{wipe_string, A11yEvent, App, Cursor, Event, Key, Mods, MouseButton, Point, Size};
 
 use crate::keycodes::{ANSI_CHARS, KEY_EQUIVALENTS, SPECIAL_KEYS};
 pub use crate::keycodes::{
@@ -127,18 +127,19 @@ pub fn clamp_click_count(clicks: isize) -> u8 {
     clicks.clamp(1, isize::from(u8::MAX)) as u8
 }
 
-/// `translate_scroll_deltas` converts AppKit scroll deltas into logical points.
+/// `translate_scroll_deltas` converts AppKit scroll deltas into logical points, negating vertical
+/// motion so downward macOS scrolling advances toolkit scroll views downward.
 pub fn translate_scroll_deltas(dx: f64, dy: f64, precise: bool) -> (f32, f32) {
     let factor = if precise { 1.0 } else { LINE_SCROLL_POINTS };
-    (finite_scaled(dx, factor), finite_scaled(dy, factor))
+    (finite_scaled(dx, factor), finite_scaled(-dy, factor))
 }
 
 fn finite_scaled(value: f64, factor: f64) -> f32 {
     let cast = (value * factor) as f32;
-    if cast.is_finite() {
-        cast
-    } else {
+    if !cast.is_finite() || cast == 0.0 {
         0.0
+    } else {
+        cast
     }
 }
 
@@ -212,11 +213,15 @@ pub fn is_control_only(text: &str) -> bool {
 
 /// `clean_typed_text` strips AppKit function-key scalars and drops control-only strings.
 pub fn clean_typed_text(text: &str) -> Option<String> {
-    let cleaned: String = text
+    // The copy is sized up front, so no growing buffer frees part of the text unwiped.
+    let mut cleaned = String::with_capacity(text.len());
+    let function_keys = APPKIT_FUNCTION_KEY_START..=APPKIT_FUNCTION_KEY_END;
+    let kept = text
         .chars()
-        .filter(|&ch| !(APPKIT_FUNCTION_KEY_START..=APPKIT_FUNCTION_KEY_END).contains(&(ch as u32)))
-        .collect();
+        .filter(|&ch| !function_keys.contains(&(ch as u32)));
+    cleaned.extend(kept);
     if cleaned.is_empty() || cleaned.chars().all(char::is_control) {
+        wipe_string(&mut cleaned);
         None
     } else {
         Some(cleaned)

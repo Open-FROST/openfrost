@@ -149,7 +149,7 @@ fn secure_focus_makes_key_path_skip_ime() {
         plan_key_down(&plain, Some(key_s.clone()), Some("s")),
         KeyDownPlan::Ime
     );
-    let want_s = EventBatch::new(sec.focus, vec![key_s, Event::Text("s".into())]);
+    let want_s = EventBatch::secure(sec.focus, vec![key_s, Event::Text("s".into())]);
     assert_eq!(
         plan_key_down(&sec, Some(want_s.events[0].clone()), Some("s")),
         KeyDownPlan::Direct(want_s)
@@ -160,7 +160,7 @@ fn secure_focus_makes_key_path_skip_ime() {
         mods: Mods::NONE,
         down: true,
     };
-    let want_enter = EventBatch::new(sec.focus, vec![enter.clone()]);
+    let want_enter = EventBatch::secure(sec.focus, vec![enter.clone()]);
     assert_eq!(
         plan_key_down(&sec, Some(enter), Some("\r")),
         KeyDownPlan::Direct(want_enter)
@@ -180,7 +180,7 @@ fn secure_focus_suppresses_text_on_command_shortcuts() {
     };
     assert_eq!(
         plan_key_down(&sec, Some(cmd_c.clone()), Some("c")),
-        KeyDownPlan::Direct(EventBatch::new(sec.focus, vec![cmd_c]))
+        KeyDownPlan::Direct(EventBatch::secure(sec.focus, vec![cmd_c]))
     );
 }
 

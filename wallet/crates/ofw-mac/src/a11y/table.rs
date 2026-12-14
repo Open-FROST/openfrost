@@ -2,16 +2,17 @@
 
 use std::ffi::{c_void, CStr};
 
-use ofw_ui::{A11yAction, A11yNode, A11ySnapshot, NodeId, Role, States};
+use ofw_ui::{A11yAction, A11yNode, A11yResult, A11ySnapshot, NodeId, Role, States};
 
 use crate::a11y::objc_ext::ns_array;
 use crate::a11y::runtime::{add_methods, child_element_ptrs, element_ptr_for, with_live_node};
 use crate::a11y::table_item::{
-    collect_row_headers, column_header_ids, data_row_ids, find_cell, is_header_row,
+    collect_row_headers, column_header_ids, data_row_ids, find_cell, is_header_row, is_visible,
+    selected_cell_ids, selected_row_ids,
 };
 use crate::app::catch_app_panic;
 use crate::app_host::perform_a11y_action;
-use crate::objc::{catch_panic, Class, Id, Sel, NIL};
+use crate::objc::{catch_panic, Class, Id, OwnedObj, Sel, NIL};
 
 const TABLE_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
     (c"accessibilityRows", on_rows as *const c_void, c"@@:"),
@@ -23,6 +24,11 @@ const TABLE_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
     (
         c"accessibilitySelectedRows",
         on_selected_rows as *const c_void,
+        c"@@:",
+    ),
+    (
+        c"accessibilitySelectedCells",
+        on_selected_cells as *const c_void,
         c"@@:",
     ),
     (
@@ -39,16 +45,6 @@ const TABLE_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
     (
         c"accessibilityColumnHeaderUIElements",
         on_col_headers as *const c_void,
-        c"@@:",
-    ),
-    (
-        c"accessibilityColumns",
-        on_col_headers as *const c_void,
-        c"@@:",
-    ),
-    (
-        c"accessibilityVisibleColumns",
-        on_visible_cols as *const c_void,
         c"@@:",
     ),
     (
@@ -93,7 +89,7 @@ extern "C" fn on_visible_rows(this: Id, _cmd: Sel) -> Id {
         let Some(ids) = with_live_node(this, |_, snap, node| {
             data_row_ids(snap, node)
                 .into_iter()
-                .filter(|&rid| row_is_visible(snap, rid))
+                .filter(|&rid| snap.node(rid).is_some_and(is_visible))
                 .collect::<Vec<_>>()
         }) else {
             return NIL;
@@ -102,24 +98,18 @@ extern "C" fn on_visible_rows(this: Id, _cmd: Sel) -> Id {
     })
 }
 
-fn row_is_visible(snap: &A11ySnapshot, rid: NodeId) -> bool {
-    snap.node(rid).is_some_and(|r| {
-        r.clip
-            .map_or(!r.children.is_empty(), |c| r.bounds.intersect(c).is_some())
+extern "C" fn on_selected_rows(this: Id, _cmd: Sel) -> Id {
+    catch_panic(NIL, || {
+        let Some(ids) = with_live_node(this, |_, snap, node| selected_row_ids(snap, node)) else {
+            return NIL;
+        };
+        ns_array_for_ids(ids)
     })
 }
 
-extern "C" fn on_selected_rows(this: Id, _cmd: Sel) -> Id {
+extern "C" fn on_selected_cells(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
-        let Some(ids) = with_live_node(this, |_, snap, node| {
-            data_row_ids(snap, node)
-                .into_iter()
-                .filter(|&rid| {
-                    snap.node(rid)
-                        .is_some_and(|r| r.states.contains(States::SELECTED))
-                })
-                .collect::<Vec<_>>()
-        }) else {
+        let Some(ids) = with_live_node(this, |_, snap, node| selected_cell_ids(snap, node)) else {
             return NIL;
         };
         ns_array_for_ids(ids)
@@ -162,18 +152,7 @@ extern "C" fn on_header(this: Id, _cmd: Sel) -> Id {
 
 extern "C" fn on_col_headers(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
-        let Some(ids) = with_live_node(this, |_, snap, node| column_header_ids(snap, node, false))
-        else {
-            return NIL;
-        };
-        ns_array_for_ids(ids)
-    })
-}
-
-extern "C" fn on_visible_cols(this: Id, _cmd: Sel) -> Id {
-    catch_panic(NIL, || {
-        let Some(ids) = with_live_node(this, |_, snap, node| column_header_ids(snap, node, true))
-        else {
+        let Some(ids) = with_live_node(this, |_, snap, node| column_header_ids(snap, node)) else {
             return NIL;
         };
         ns_array_for_ids(ids)
@@ -220,7 +199,7 @@ fn lookup_cell_or_scroll(
 
 extern "C" fn on_cell_for_col_row(this: Id, _cmd: Sel, column: isize, row: isize) -> Id {
     catch_app_panic(NIL, || {
-        if column < 0 || row < 0 {
+        if this.is_null() || column < 0 || row < 0 {
             return NIL;
         }
         let (col, row_idx) = (column as usize, row as usize);
@@ -231,13 +210,24 @@ extern "C" fn on_cell_for_col_row(this: Id, _cmd: Sel, column: isize, row: isize
         match first {
             Some(CellLookup::Found(cell_id)) => element_ptr_for(cell_id),
             Some(CellLookup::Scroll(table_id)) => {
-                let _ = perform_a11y_action(table_id, A11yAction::ScrollToRow(row_idx), None);
-                let found =
-                    with_live_node(this, |_, snap, node| find_cell(snap, node, row_idx, col))
-                        .flatten();
-                found.map(element_ptr_for).unwrap_or(NIL)
+                scroll_and_lookup_cell(this, table_id, row_idx, col)
             }
             None => NIL,
         }
     })
+}
+
+fn scroll_and_lookup_cell(this: Id, table_id: NodeId, row_idx: usize, col: usize) -> Id {
+    // SAFETY: `with_live_node` verified `this` is a live `OFAccessibilityElement` owned by
+    // `STATE` on this thread; retaining keeps it valid if sync retires it.
+    let keep = unsafe { OwnedObj::retain(this) };
+    let res = perform_a11y_action(table_id, A11yAction::ScrollToRow(row_idx), None);
+    if res != A11yResult::Handled {
+        return NIL;
+    }
+    let found = with_live_node(keep.as_ptr(), |_, snap, node| {
+        find_cell(snap, node, row_idx, col)
+    })
+    .flatten();
+    found.map(element_ptr_for).unwrap_or(NIL)
 }

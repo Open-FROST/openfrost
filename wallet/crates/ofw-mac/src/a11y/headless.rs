@@ -1,12 +1,15 @@
 //! This module hosts an offscreen `OFWView` and `A11yBridge` for headless macOS bridge tests.
 
 use std::ffi::c_void;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, TryLockError};
 
 use ofw_ui::{App, NodeId};
 
-use crate::a11y::{sync_live_state, teardown_live_state};
-use crate::app::{install_headless_state, with_state, with_state_mut};
+use crate::a11y::sync_live_state;
+use crate::app::{
+    assert_main_thread, clear_state, has_state, install_headless_state, mark_window_closed,
+    try_with_state, with_state_mut,
+};
 use crate::objc::{AutoreleasePool, Id, NIL};
 use crate::view;
 
@@ -14,8 +17,9 @@ static HEADLESS_LOCK: Mutex<()> = Mutex::new(());
 
 /// `HeadlessA11y` binds an `App` to an offscreen `OFWView` without opening any `NSWindow`.
 ///
-/// Dropping `HeadlessA11y` tears down the accessibility bridge, clears thread-local app state and
-/// drains its autorelease pool.
+/// The host runs only on the main thread, refuses to replace an active `AppState`, and suppresses
+/// live clipboard, menu, cursor and announcement side effects. Dropping `HeadlessA11y` marks the
+/// window closed, tears down the bridge, clears thread-local app state and drains its pool.
 pub struct HeadlessA11y {
     view: Id,
     _pool: AutoreleasePool,
@@ -25,12 +29,20 @@ pub struct HeadlessA11y {
 impl HeadlessA11y {
     /// `new` mounts `app` on an offscreen `OFWView` and runs an initial accessibility bridge sync.
     pub fn new(app: App) -> HeadlessA11y {
-        let guard = HEADLESS_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+        assert_main_thread("HeadlessA11y::new");
+        assert!(
+            !has_state(),
+            "HeadlessA11y cannot overwrite active AppState"
+        );
+        let guard = match HEADLESS_LOCK.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(err)) => err.into_inner(),
+            Err(TryLockError::WouldBlock) => panic!("HeadlessA11y is already active"),
+        };
         let pool = AutoreleasePool::new();
         let owned_view = view::create_view(app.size());
         let view_ptr = owned_view.as_ptr();
         install_headless_state(app, owned_view);
-        sync_live_state();
         HeadlessA11y {
             view: view_ptr,
             _pool: pool,
@@ -45,12 +57,24 @@ impl HeadlessA11y {
 
     /// `element` returns the live `OFAccessibilityElement` pointer for `id`, or null when absent.
     pub fn element(&self, id: NodeId) -> *mut c_void {
-        with_state(|s| s.a11y.element(id)).unwrap_or(NIL)
+        try_with_state(|s| s.a11y.element(id)).unwrap_or(NIL)
     }
 
     /// `element_count` returns the number of cached `OFAccessibilityElement` proxies in the bridge.
     pub fn element_count(&self) -> usize {
-        with_state(|s| s.a11y.len()).unwrap_or(0)
+        try_with_state(|s| s.a11y.len()).unwrap_or(0)
+    }
+
+    /// `suppressed_side_effects` returns how many clipboard, menu or speech effects headless mode
+    /// suppressed.
+    pub fn suppressed_side_effects(&self) -> usize {
+        try_with_state(|s| s.headless_effects.total()).unwrap_or(0)
+    }
+
+    /// `take_posted_notifications` drains the names of accessibility notifications delivered to
+    /// live targets since the last call, in delivery order.
+    pub fn take_posted_notifications(&mut self) -> Vec<&'static str> {
+        with_state_mut(|s| std::mem::take(&mut s.headless_effects.posted)).unwrap_or_default()
     }
 
     /// `with_app` runs `f` against the live [`App`] held by this headless host.
@@ -68,15 +92,48 @@ impl HeadlessA11y {
         crate::app::dispatch_event(ev)
     }
 
+    /// `set_active` runs the window key-status and app activation paths the window and app
+    /// delegates run when the user switches away (`false`) or back (`true`): a switch away also
+    /// abandons any composition, and both directions tell the widgets through `FocusWindow`.
+    pub fn set_active(&mut self, active: bool) {
+        if active {
+            self.set_app_active(true);
+            crate::app::window_did_become_key();
+        } else {
+            crate::app::window_did_resign_key();
+            self.set_app_active(false);
+        }
+    }
+
+    /// `set_app_active` runs only the app delegate's activation (`true`) or deactivation (`false`)
+    /// path, as when the app deactivates while its window stays key.
+    pub fn set_app_active(&mut self, active: bool) {
+        if active {
+            crate::app::set_app_active(true);
+        } else {
+            crate::app::app_did_resign_active();
+        }
+    }
+
+    /// `is_window_key` reports whether the window is key, as the window delegate path last set.
+    pub fn is_window_key(&self) -> bool {
+        try_with_state(|s| s.secure_input.is_window_key()).unwrap_or(false)
+    }
+
+    /// `is_app_active` reports whether the app is active, as the app delegate path last set.
+    pub fn is_app_active(&self) -> bool {
+        try_with_state(|s| s.secure_input.is_app_active()).unwrap_or(false)
+    }
+
     /// `teardown` marks the headless window closed and destroys every cached accessibility element.
     pub fn teardown(&mut self) {
-        crate::app::mark_window_closed();
+        mark_window_closed();
     }
 }
 
 impl Drop for HeadlessA11y {
     fn drop(&mut self) {
-        teardown_live_state();
-        crate::app::clear_state();
+        mark_window_closed();
+        clear_state();
     }
 }
