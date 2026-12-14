@@ -327,9 +327,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   holds focus skips only that post. A sync that hits its pass limit keeps its dirty flag for the
   next sync.
 - Any host step that saw a lock, even one that ends unlocked, retires every element and keeps the
-  bridge's locked flag. It leaves the step's events queued. The next unlocked sync then rebuilds
-  the elements, posts `AXLayoutChanged` and those events, and always re-announces focus, on
-  `NSApplication` when nothing has focus.
+  bridge's locked flag. A step that ends unlocked leaves its events queued, and the next unlocked
+  sync posts them. A step that ends locked drains its events and only acknowledges its destroyed
+  nodes to `App`, so events do not pile up while the window stays locked. The next unlocked sync
+  then rebuilds the elements, posts `AXLayoutChanged` and the queued events, and always re-announces
+  focus, on `NSApplication` when nothing has focus.
 - `a11y/canvas.rs` verifies `state.view == this` on every view callback. `HeadlessA11y` requires
   the main thread, refuses replacing live `AppState`, suppresses live side effects and marks closed
   on drop.
@@ -350,7 +352,12 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   decides its value.
 - `Role::SecureTextField` reports `AXSecureTextField` and `isAccessibilityProtectedContent` as
   `YES`, returns `nil` for value and text getters and blocks every text selector and selection or
-  value notification.
+  value notification. This is a deliberate choice: a caret offset or selection range in a password
+  field gives its length, since typing moves the caret one place per character and leaves it at
+  the end. So a secure field posts no `AXSelectedTextChanged` for caret or selection events, and
+  `accessibilitySelectedTextRange` returns `NSNotFound`. Its role, name, focus, required and
+  invalid states still reach VoiceOver. `20a-wallet-accessibility.md` lists caret events for a
+  secure field; `ofw-mac` exposes none until the spec decides that the length may be exposed.
 - `a11y/table.rs` and `a11y/table_item.rs` retain `this` across `ScrollToRow`, exclude empty status
   rows from data rows, check nonempty bounds for `AXVisibleRows` and expose
   `accessibilitySelectedCells`.
@@ -474,11 +481,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   insert, preedit, flush, key-press end, commit and Edit command through `ProbeHost::ime_calls`. It
   then lets each of those calls unwind in turn, through `ProbeHost::ime_calls_before_panic`, once
   before and once after the call ran its closure, checks that the call unwound, runs the panic
-  recovery, and proves that the driver wipes the text and that no secret stays live. Its field keeps
-  and publishes no copy of the text. It also proves that buffered key text wipes the buffer it
-  outgrows, and that the scanner fails a test holding more secrets than it tracks. `paste_wipe.rs`
-  proves that a pasteboard read whose paste token changed during the read wipes the text it read and
-  keeps none of it.
+  recovery, and proves that the driver wipes the text, that no secret stays live and that `ImeState`
+  keeps no marked copy, which the scan never sees freed. Its field keeps and publishes no copy of
+  the text. It also proves that buffered key text wipes the buffer it outgrows, and that the scanner
+  fails a test holding more secrets than it tracks. `paste_wipe.rs` proves that a pasteboard read
+  whose paste token changed during the read wipes the text it read and keeps none of it.
 - `tests/mac_hardening.rs` verifies keystroke wiping, pasteboard checks and Carbon failure gating.
   `tests/secure_key_tracker.rs` checks that a secure repeat keeps its press's Command and Control,
   and that a release drops after a focus move, a role change, a field change or an added

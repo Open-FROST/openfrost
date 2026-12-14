@@ -41,7 +41,8 @@ struct Run {
     calls: usize,
     unwound: bool,
     /// This flag reports the text still live when the step, and the panic recovery after an
-    /// unwound one, ended.
+    /// unwound one, ended: a registered secret, or the unregistered copy `ImeState` keeps as
+    /// marked text, which the scan never sees freed.
     kept: bool,
     leaked: bool,
 }
@@ -66,7 +67,7 @@ fn run(fail: Option<Fail>, focused: bool, setup: Step, step: Step) -> Run {
         if unwound {
             host.republish_and_clear_ime();
         }
-        kept = secret_is_live();
+        kept = secret_is_live() || host.ime.has_marked_text();
     });
     Run {
         calls,
