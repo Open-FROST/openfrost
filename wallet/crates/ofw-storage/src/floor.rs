@@ -17,8 +17,9 @@ static FLOOR_RAISE_LOCK: Mutex<()> = Mutex::new(());
 
 /// Adapts any [`KeychainBackend`] to [`ofw_keyslot::VersionFloor`] with monotone `max` updates.
 ///
-/// In-process raises serialize through a process-wide mutex. Cross-process monotonicity relies on
-/// holding the wallet directory's exclusive [`crate::HardenedRoot`] lock for the target store.
+/// In-process raises serialize through a process-wide mutex. Two processes that open copies of one
+/// store in different directories hold different directory locks. Their raises can interleave and
+/// lower the floor, and the module doc records this residual.
 pub struct KeychainFloor<'a> {
     backend: &'a mut dyn KeychainBackend,
 }

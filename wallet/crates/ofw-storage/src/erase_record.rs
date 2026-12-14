@@ -14,8 +14,8 @@ const OP: &str = "erase_record";
 
 /// Reports whether `root` holds an erase-pending record.
 ///
-/// Any other content in `erase`, or an `erase` entry that isn't an owned `0600` regular file, is
-/// reported as an error and never read as an erase.
+/// Other content in `erase` is an error, and so is an entry that isn't an owned `0600` regular
+/// file. Neither counts as an erase.
 pub(crate) fn erase_pending(root: &HardenedRoot) -> Result<bool, StorageError> {
     root.verify_root_identity(OP)
         .map_err(|e| StorageError::Io(OP, e.kind()))?;

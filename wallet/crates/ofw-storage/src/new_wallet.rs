@@ -107,8 +107,8 @@ fn may_have_committed(err: &ChangeError) -> bool {
     )
 }
 
-/// `Store::create` refused before it wrote anything or rolled back under a passing owner guard,
-/// so nothing of the new store remains, and the directory can go back to how it was.
+/// `Store::create` refused before any write, or rolled back under a passing owner guard. Nothing
+/// of the new store remains, so the directory can go back to its prior mode and exclusion.
 fn rolled_back(err: &ChangeError) -> bool {
     matches!(
         err,
@@ -119,7 +119,7 @@ fn rolled_back(err: &ChangeError) -> bool {
     )
 }
 
-/// Erases a new wallet whose fallback enrollment failed while this session still owned it.
+/// Erases a new wallet whose fallback enrollment failed while this session still owned the store.
 ///
 /// The erase runs under the erase record, so an interruption leaves an erase that
 /// [`crate::erase_wallet`] finishes. The store never reached the caller, so its floor item goes

@@ -112,8 +112,8 @@ fn authenticated_items(
     }
 }
 
-/// Deletes the staging item, then the store's orphaned items, then its live items last, so that an
-/// interrupted erase keeps an item that can authenticate the retry.
+/// Deletes the staging item, then the store's orphaned items, then its live items. An interrupted
+/// erase thus keeps an item that can authenticate the retry.
 fn delete_unlock_items(
     dir: &Path,
     owned: Option<&OwnedItems>,

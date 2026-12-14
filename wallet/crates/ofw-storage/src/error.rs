@@ -151,7 +151,7 @@ pub enum StorageError {
     AlreadyExists,
     /// An erase record is present, so the wallet refuses everything but [`crate::erase_wallet`].
     ErasePending,
-    /// The desktop version floor is absent and the caller did not confirm opening without it.
+    /// The desktop version floor is absent, and the caller did not confirm an open without a floor.
     MissingFloor,
     /// The keyring generation is below the recorded desktop version floor.
     BelowFloor,

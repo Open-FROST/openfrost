@@ -12,8 +12,8 @@ use crate::fs_unix::{current_uid, fchmod_mode};
 use crate::layout::{is_hex_state_dir, ERASE_FILE, KEYRING_FILE, KEYRING_TEMP_FILE};
 use crate::StorageError;
 
-/// Rejects empty paths, embedded NULs, trailing `/` and `.`/`..` final components so `O_NOFOLLOW`
-/// and `lstat` always inspect the caller's final path entry without resolving symlinks.
+/// This check rejects an empty path, a NUL byte, a trailing `/` and a final `.` or `..` component.
+/// `O_NOFOLLOW` and `lstat` then inspect the final path entry without resolving symlinks.
 pub(crate) fn validate_no_follow_path(path: &Path) -> io::Result<()> {
     let bytes = path.as_os_str().as_bytes();
     if bytes.is_empty() || bytes.contains(&0) || bytes.ends_with(b"/") {
@@ -160,8 +160,8 @@ pub(crate) fn anchor_canonical_path(
     Ok(canon)
 }
 
-/// Refuses a directory that holds an erase record, a keyring or any entry other than the leftovers
-/// of an interrupted create, which `ofw_keyslot::start` then sweeps under the directory lock.
+/// Refuses a directory that holds an erase record, a keyring or an unknown entry. It accepts the
+/// leftovers of an interrupted create, which `ofw_keyslot::start` then sweeps under the lock.
 pub(crate) fn ensure_dir_empty(canon: &Path) -> Result<(), StorageError> {
     if fs::symlink_metadata(canon.join(ERASE_FILE)).is_ok() {
         return Err(StorageError::ErasePending);

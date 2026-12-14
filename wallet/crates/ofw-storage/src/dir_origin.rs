@@ -15,7 +15,7 @@ use crate::StorageError;
 /// Permission and special mode bits that `fchmod` restores.
 const MODE_BITS: u32 = 0o7777;
 
-/// The state of a wallet directory before creation locked and tightened it.
+/// This record holds a wallet directory's mode and backup exclusion from before creation.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct DirOrigin {
     created: bool,
@@ -37,7 +37,8 @@ impl DirOrigin {
     }
 
     /// Removes a directory that creation made, or gives an existing directory back its mode and
-    /// backup exclusion. Removal fails while leftovers remain, and the next create sweeps them.
+    /// backup exclusion. Removal fails while leftovers remain, and the next create sweeps the
+    /// leftovers.
     pub(crate) fn restore(self, root: HardenedRoot) -> Result<(), StorageError> {
         if self.created {
             return root.remove_locked_dir();

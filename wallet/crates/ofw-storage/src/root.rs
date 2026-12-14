@@ -66,7 +66,7 @@ impl HardenedRoot {
     }
 
     /// Creates a new `0700` directory or locks an existing empty owned directory, tightening `0700`.
-    /// It returns the directory's prior state, so that a definite create failure can restore it.
+    /// It also returns the directory's prior state, for the restore after a definite failure.
     pub(crate) fn create_empty(path: PathBuf) -> Result<(Self, DirOrigin), StorageError> {
         validate_no_follow_path(&path).map_err(|e| StorageError::Io("create_dir", e.kind()))?;
         let created = match fs::symlink_metadata(&path) {

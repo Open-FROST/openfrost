@@ -2,10 +2,10 @@
 //!
 //! Every dictionary pins `kSecAttrSynchronizable = kCFBooleanFalse` to prevent iCloud Keychain
 //! sync. `kSecUseDataProtectionKeychain` is omitted so ad-hoc signed development builds work
-//! alongside Developer ID notarized builds. Items therefore live in the file-based login keychain
-//! (protected by the login-keychain password and ACLs), where `Security.framework` ignores
-//! `kSecAttrAccessible` and queries search the user's keychain search list rather than enforcing
-//! hardware `ThisDeviceOnly` non-migration.
+//! alongside Developer ID notarized builds. Items therefore live in the file-based login keychain,
+//! which the login-keychain password and ACLs protect. There `Security.framework` ignores
+//! `kSecAttrAccessible`, searches the user's keychain search list and doesn't enforce hardware
+//! `ThisDeviceOnly` non-migration.
 
 use std::{fmt, ptr};
 

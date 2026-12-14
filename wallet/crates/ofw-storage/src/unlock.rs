@@ -36,9 +36,9 @@ pub enum WalletProbe {
         slot_count: usize,
         /// Whether a live or staged keychain unlock secret is present for this wallet.
         has_keychain_unlock: bool,
-        /// Whether a password slot without a keychain item is also present. It is `None` when
-        /// password slots exist but no keychain backend can tell keychain slots from user
-        /// password slots, because both are password slots in the keyring.
+        /// Whether a password slot without a keychain item is also present. Keychain secrets and
+        /// user passwords are both password slots, so the value is `None` when no keychain
+        /// backend can tell them apart.
         has_fallback_password: Option<bool>,
     },
 }
@@ -195,8 +195,8 @@ pub(crate) fn password_slot_ids(keyring: &Keyring) -> Vec<SlotId> {
 
 /// Deletes orphaned `pwslot.<store_id>.*` items for removed slots and any leftover staging item.
 ///
-/// It tries every deletion and returns the first keychain failure, so that the caller can keep
-/// the unlocked wallet and warn the user, as design 24's cleanup rule requires.
+/// It tries every deletion and returns the first keychain failure. The caller then keeps the
+/// unlocked wallet and warns the user, as design 24's cleanup rule requires.
 pub(crate) fn sweep_orphan_unlock_items(
     store_id: StoreId,
     live_slots: &[SlotId],

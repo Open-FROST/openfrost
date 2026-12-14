@@ -110,7 +110,7 @@ pub(crate) fn wipe_and_unlink_at(dir_fd: &File, name: &str) -> io::Result<()> {
 }
 
 /// Erases `root_fd/<name>` by wiping its `state` and `state.tmp` and removing the then-empty
-/// directory. A symlink or file at `name` is unlinked itself, and any other content makes the final
+/// directory. A symlink or file at `name` is unlinked itself. Any other content makes the final
 /// `unlinkat` fail, so the erase never descends below the state directory.
 pub(crate) fn erase_state_dir_at(root_fd: &File, name: &str) -> io::Result<()> {
     let state_fd = match open_dir_at(root_fd, name) {

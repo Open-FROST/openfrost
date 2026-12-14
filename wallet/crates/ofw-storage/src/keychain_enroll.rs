@@ -27,8 +27,8 @@ pub(crate) struct StagedSecret {
 
 /// Draws a secret, writes it to the directory's staging item and reads it back.
 ///
-/// Design 24's enrollment step 5 reads the keychain secret back from the keychain, so the second
-/// pass proves that the item holds what the slot needs. A failed readback deletes the item.
+/// Design 24's enrollment step 5 reads the keychain secret back from the keychain. The second pass
+/// thus proves that the item holds the slot's secret. A failed readback deletes the item.
 pub(crate) fn stage_unlock_secret(
     canon_dir: &Path,
     kc: &mut dyn KeychainBackend,
