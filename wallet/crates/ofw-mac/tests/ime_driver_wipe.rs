@@ -154,6 +154,14 @@ fn only_text(events: &[Event]) -> Option<&[u8]> {
     texts.next().filter(|_| texts.next().is_none())
 }
 
+/// `followed_by_z` copies `secret` and a trailing `z` into a stack buffer and gives the length.
+fn followed_by_z(secret: &str) -> ([u8; MAX_TYPED], usize) {
+    let mut want = [0u8; MAX_TYPED];
+    want[..secret.len()].copy_from_slice(secret.as_bytes());
+    want[secret.len()] = b'z';
+    (want, secret.len() + 1)
+}
+
 #[test]
 fn buffered_key_text_wipes_the_buffer_it_outgrows() {
     let id = NodeId::next();
@@ -163,30 +171,21 @@ fn buffered_key_text_wipes_the_buffer_it_outgrows() {
     let leaked = frees_unwiped_secret(|| {
         assert!(drive_ime_begin_key_down(&mut host));
         let secret = secret_string();
-        let mut want = [0u8; MAX_TYPED];
-        let len = secret.len();
-        want[..len].copy_from_slice(secret.as_bytes());
-        want[len] = b'z';
+        let (mut want, len) = followed_by_z(&secret);
         drive_ime_insert_text(&mut host, secret, Utf16Range::NOT_FOUND);
-        assert!(
-            secret_is_live(),
-            "the first fragment stays in its own buffer"
-        );
+        assert!(secret_is_live(), "the first fragment keeps its buffer");
         drive_ime_insert_text(&mut host, "z".into(), Utf16Range::NOT_FOUND);
-        assert!(
-            !secret_is_live(),
-            "the outgrown buffer must be freed during the append"
-        );
+        assert!(!secret_is_live(), "the append frees the outgrown buffer");
         // The press ends inside the scan, and its text is wiped there, so no copy outlives it.
         let mut events = host.ime.finish_key_down(None);
-        sent_both = only_text(&events) == Some(&want[..=len]);
+        sent_both = only_text(&events) == Some(&want[..len]);
         events.iter_mut().for_each(Event::wipe_text);
         want.fill(0);
     });
     assert!(!leaked);
     assert!(
         sent_both,
-        "the press sends both fragments, exactly and in order"
+        "the press sends both fragments exactly, in order"
     );
 }
 

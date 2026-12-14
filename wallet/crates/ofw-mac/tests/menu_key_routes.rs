@@ -55,12 +55,11 @@ mod mac {
         }
     }
 
-    /// `zooms_during` counts the `performZoom:` actions that reach `NSApp`'s delegate, the last
-    /// stop of a nil-targeted action on a host with no window, while `run` runs.
-    fn zooms_during(run: impl FnOnce()) -> usize {
+    /// `zoom_counter` builds an object that counts the `performZoom:` actions it receives.
+    fn zoom_counter() -> Id {
         // SAFETY: `NSObject` is a valid superclass, the class name is unused elsewhere in this
         // process, and `on_zoom` matches `void (id, SEL, id)`.
-        let delegate = unsafe {
+        unsafe {
             let cls = objc_allocateClassPair(
                 objc_getClass(c"NSObject".as_ptr()),
                 c"MenuRoutesZoomCounter".as_ptr(),
@@ -79,7 +78,13 @@ mod mac {
                 cls
             };
             msg_id(msg_id(cls, c"alloc"), c"init")
-        };
+        }
+    }
+
+    /// `zooms_during` counts the `performZoom:` actions that reach `NSApp`'s delegate, the last
+    /// stop of a nil-targeted action on a host with no window, while `run` runs.
+    fn zooms_during(run: impl FnOnce()) -> usize {
+        let delegate = zoom_counter();
         set_app_delegate(delegate);
         let before = ZOOMS.load(Ordering::SeqCst);
         run();
