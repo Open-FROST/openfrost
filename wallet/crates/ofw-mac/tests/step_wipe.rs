@@ -19,7 +19,7 @@ mod mac {
     use super::common::a11y_objc::{msg_bool, sel, Id, Range2, Sel};
     use super::common::a11y_sem_text::ns_str;
     use super::common::probe::{Act, On, Probe, ProbeHandle};
-    use super::wipe_scan::{frees_unwiped_secret, holds_live_copy, secret_string};
+    use super::wipe_scan::{frees_unwiped_secret, secret_is_live, secret_string};
     use ofw_mac::a11y::HeadlessA11y;
     use ofw_mac::text_input::NS_NOT_FOUND;
     use ofw_ui::{App, Column, Event, Key, Mods, Role, Theme};
@@ -77,7 +77,7 @@ mod mac {
             let unwound = catch_unwind(AssertUnwindSafe(|| host.dispatch_event(key)));
             assert!(unwound.is_err(), "the cancel must unwind the step");
             assert!(
-                !holds_live_copy(),
+                !secret_is_live(),
                 "the unwound step keeps no clipboard text"
             );
         });
@@ -94,7 +94,7 @@ mod mac {
         };
         let leaked = frees_unwiped_secret(|| {
             set_marked_text(host.view(), "\u{E9}", replace_e);
-            assert!(!holds_live_copy(), "recovery keeps no clipboard text");
+            assert!(!secret_is_live(), "recovery keeps no clipboard text");
         });
         let cancel = |ev: &Event| matches!(ev, Event::ImePreedit { text, .. } if text.is_empty());
         assert!(

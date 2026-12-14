@@ -16,7 +16,7 @@ use ofw_ui::{
     A11ySnapshot, App, AppEffect, Column, Cursor, Event, Handled, Key, Mods, NodeId, Point, Role,
     Theme,
 };
-use wipe_scan::{frees_unwiped_secret, holds_live_copy, secret_string};
+use wipe_scan::{frees_unwiped_secret, secret_is_live, secret_string};
 
 mod common;
 #[path = "common/wipe_scan.rs"]
@@ -32,13 +32,21 @@ fn scanner_detects_an_unwiped_secret() {
 }
 
 #[test]
-fn scanner_reports_a_live_copy_until_it_is_wiped() {
+fn scanner_detects_a_secret_freed_unwiped_on_another_thread() {
+    assert!(frees_unwiped_secret(|| {
+        let secret = secret_string();
+        std::thread::spawn(move || drop(secret)).join().unwrap();
+    }));
+}
+
+#[test]
+fn scanner_tracks_whether_a_secret_made_in_the_run_is_live() {
     let leaked = frees_unwiped_secret(|| {
         let mut secret = secret_string();
-        assert!(holds_live_copy());
+        assert!(secret_is_live());
         ofw_ui::wipe_string(&mut secret);
-        assert!(!holds_live_copy());
         drop(secret);
+        assert!(!secret_is_live());
     });
     assert!(!leaked);
 }

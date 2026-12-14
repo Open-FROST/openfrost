@@ -1,63 +1,55 @@
 //! `ScanOnFree` is a global allocator for tests proving that secrets are wiped before release.
 //!
-//! It inspects the secret's own buffer when the armed test thread frees it. An unwiped secret
-//! still holds the marker bytes at that point, while a wiped one holds zeros. It also inspects
-//! every marker-sized block the armed thread allocates, which catches a copy of the secret, such
-//! as a cloned display string. Those blocks start zeroed, so every byte the scan reads is
-//! initialized.
+//! It reads only the buffers `secret_string` registered: each is a live, fully initialized
+//! marker string, and the code under test writes only text or the zeros of a wipe into it. When
+//! such a buffer is freed, on any thread, the allocator compares it with the marker and drops the
+//! registration in the same step, so it never reads freed or foreign memory. An unwiped secret
+//! still holds the marker bytes at that point, while a wiped one holds zeros.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// `MARKER` stands in for a typed password.
 const MARKER: &str = "ofw-batch-wipe-marker-91c4f";
 
-thread_local! {
-    static ARMED: Cell<bool> = const { Cell::new(false) };
-    static LEAKED: Cell<bool> = const { Cell::new(false) };
-    /// `SECRET` holds the address of the buffer `secret_string` filled with the marker. Besides
-    /// the tracked copies, it is the only block the scanner reads, since any other block's bytes
-    /// might be uninitialized.
-    static SECRET: Cell<usize> = const { Cell::new(0) };
-    /// `COPIES` holds the marker-sized blocks allocated while armed and not yet freed.
-    static COPIES: [Cell<usize>; COPY_SLOTS] = const { [const { Cell::new(0) }; COPY_SLOTS] };
-    /// `OVERFLOWED` records that a marker-sized block found no free slot and went unscanned.
-    static OVERFLOWED: Cell<bool> = const { Cell::new(false) };
-}
+/// `SLOTS` bounds the registrations live at once across all test threads.
+const SLOTS: usize = 128;
 
-/// `COPY_SLOTS` bounds the marker-sized blocks live at once that one run tracks. A run that
-/// needs more fails, so no block goes unscanned.
-const COPY_SLOTS: usize = 64;
+/// `PER_THREAD` bounds the registrations one test thread holds, so one test cannot use up the
+/// slots its neighbours need. A test that needs more fails, so no secret goes unscanned.
+const PER_THREAD: usize = 8;
+
+/// `FREED` marks a slot whose buffer was freed but whose owner has not read its result yet.
+const FREED: usize = 1;
+
+/// `REGISTERED` holds each slot's buffer address, `FREED`, or 0 when the slot is free.
+static REGISTERED: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
+
+/// `LEAKED` records, per slot, that the buffer was freed still holding the marker.
+static LEAKED: [AtomicBool; SLOTS] = [const { AtomicBool::new(false) }; SLOTS];
+
+thread_local! {
+    /// `MINE` holds, plus one, the slots this thread registered and has not released.
+    static MINE: [Cell<usize>; PER_THREAD] = const { [const { Cell::new(0) }; PER_THREAD] };
+    /// `IN_RUN` has a bit set for each entry of `MINE` registered during the current run.
+    static IN_RUN: Cell<u8> = const { Cell::new(0) };
+}
 
 struct ScanOnFree;
 
-// SAFETY: Every call forwards to `System`, which zeroes the marker-sized blocks of an armed run;
-// `dealloc` only reads a block before freeing it.
+// SAFETY: Every call forwards to `System` unchanged; `dealloc` reads a block before freeing it
+// only when it is a registered secret buffer, which is live and fully initialized.
 unsafe impl GlobalAlloc for ScanOnFree {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if !is_armed_copy_size(layout) {
-            // SAFETY: `layout` comes from the caller unchanged, as `GlobalAlloc::alloc` requires.
-            return unsafe { System.alloc(layout) };
-        }
-        // SAFETY: as above; a zeroed block keeps every byte initialized for the scan at free.
-        let ptr = unsafe { System.alloc_zeroed(layout) };
-        track_copy(ptr);
-        ptr
+        // SAFETY: `layout` comes from the caller unchanged, as `GlobalAlloc::alloc` requires.
+        unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        let secret = is_armed_secret(ptr, layout);
-        if secret {
-            SECRET.with(|slot| slot.set(0));
-        }
-        if untrack_copy(ptr, layout) || secret {
-            // SAFETY: `ptr` is the secret's buffer, which `secret_string` filled with all
-            // `MARKER.len()` bytes, or a tracked block that started zeroed; it stays allocated
-            // until `System.dealloc` below, and writes to it store initialized bytes only.
-            let block = unsafe { std::slice::from_raw_parts(ptr, layout.size()) };
-            if block == MARKER.as_bytes() {
-                LEAKED.with(|leaked| leaked.set(true));
-            }
+        if layout.size() == MARKER.len() {
+            // SAFETY: `ptr` is live until `System.dealloc` below and `layout` is its layout.
+            unsafe { scan_registered(ptr) };
         }
         // SAFETY: `ptr` and `layout` come from a matching `alloc` call on `System`.
         unsafe { System.dealloc(ptr, layout) }
@@ -67,78 +59,91 @@ unsafe impl GlobalAlloc for ScanOnFree {
 #[global_allocator]
 static GLOBAL: ScanOnFree = ScanOnFree;
 
-fn is_armed_secret(ptr: *mut u8, layout: Layout) -> bool {
-    layout.size() == MARKER.len() && ARMED.with(Cell::get) && SECRET.with(Cell::get) == ptr as usize
-}
-
-fn is_armed_copy_size(layout: Layout) -> bool {
-    layout.size() == MARKER.len() && ARMED.with(Cell::get)
-}
-
-fn track_copy(ptr: *mut u8) {
-    let tracked = COPIES.with(|slots| {
-        let slot = slots.iter().find(|slot| slot.get() == 0);
-        slot.map(|slot| slot.set(ptr as usize)).is_some()
-    });
-    if !tracked && !ptr.is_null() {
-        OVERFLOWED.with(|overflowed| overflowed.set(true));
+/// `scan_registered` compares `ptr` with the marker when it is a registered buffer, and marks its
+/// slot freed.
+///
+/// # Safety
+///
+/// `ptr` must point to a live block of `MARKER.len()` bytes that is about to be freed.
+unsafe fn scan_registered(ptr: *mut u8) {
+    let addr = ptr as usize;
+    for (slot, leaked) in REGISTERED.iter().zip(&LEAKED) {
+        if slot.load(Ordering::Acquire) != addr {
+            continue;
+        }
+        // SAFETY: `secret_string` filled this registered buffer with all `MARKER.len()` bytes,
+        // the code under test writes only initialized bytes into it, and the caller frees it
+        // only after this read, so no other reference to it is active.
+        let block = unsafe { std::slice::from_raw_parts(ptr, MARKER.len()) };
+        leaked.store(block == MARKER.as_bytes(), Ordering::Release);
+        slot.store(FREED, Ordering::Release);
+        return;
     }
-}
-
-/// `untrack_copy` forgets `ptr` and reports whether it was a tracked marker-sized block.
-fn untrack_copy(ptr: *mut u8, layout: Layout) -> bool {
-    let tracked = |slot: &&Cell<usize>| slot.get() == ptr as usize;
-    let found = COPIES.with(|slots| slots.iter().find(tracked).map(|slot| slot.set(0)));
-    found.is_some() && layout.size() == MARKER.len()
 }
 
 /// `secret_string` builds a marker string whose buffer holds exactly the marker's bytes and
-/// records that buffer for the scanner, which reads it besides the tracked copies.
+/// registers that buffer for the scanner. It panics when no slot is left to register it.
 pub fn secret_string() -> String {
     let mut text = String::with_capacity(MARKER.len());
     text.push_str(MARKER);
-    SECRET.with(|secret| secret.set(text.as_ptr() as usize));
+    let addr = text.as_ptr() as usize;
+    let claim = |slot: &AtomicUsize| {
+        slot.compare_exchange(0, addr, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    };
+    let slot = REGISTERED.iter().position(claim);
+    let own = slot.and_then(|idx| MINE.with(|mine| keep_slot(mine, idx)));
+    assert!(own.is_some(), "the scan ran out of secret slots");
     text
 }
 
-/// `Armed` disarms the scanner when dropped, so a panicking run cannot leave it armed.
-struct Armed;
-
-impl Drop for Armed {
-    fn drop(&mut self) {
-        ARMED.with(|armed| armed.set(false));
-        SECRET.with(|secret| secret.set(0));
-        COPIES.with(|slots| slots.iter().for_each(|slot| slot.set(0)));
-    }
+/// `keep_slot` records `idx` as this thread's, or frees it when the thread holds too many.
+fn keep_slot(mine: &[Cell<usize>; PER_THREAD], idx: usize) -> Option<()> {
+    LEAKED[idx].store(false, Ordering::Release);
+    let Some(pos) = mine.iter().position(|cell| cell.get() == 0) else {
+        REGISTERED[idx].store(0, Ordering::Release);
+        return None;
+    };
+    mine[pos].set(idx + 1);
+    IN_RUN.with(|run| run.set(run.get() | 1 << pos));
+    Some(())
 }
 
-/// `frees_unwiped_secret` runs `run` with the scanner armed and reports whether the secret's buffer,
-/// or a marker-sized block allocated during `run`, was freed still holding the marker. It panics
-/// when more marker-sized blocks were live at once than the scanner tracks.
+/// `release_freed` releases this thread's slots whose buffers were freed and reports whether one
+/// of them held the marker when freed.
+fn release_freed() -> bool {
+    MINE.with(|mine| {
+        let mut leaked = false;
+        for cell in mine.iter().filter(|cell| cell.get() != 0) {
+            let idx = cell.get() - 1;
+            if REGISTERED[idx].load(Ordering::Acquire) == FREED {
+                leaked |= LEAKED[idx].swap(false, Ordering::AcqRel);
+                REGISTERED[idx].store(0, Ordering::Release);
+                cell.set(0);
+            }
+        }
+        leaked
+    })
+}
+
+/// `frees_unwiped_secret` runs `run` and reports whether a secret this thread registered was
+/// freed during `run`, on any thread, still holding the marker.
 pub fn frees_unwiped_secret(run: impl FnOnce()) -> bool {
-    LEAKED.with(|leaked| leaked.set(false));
-    OVERFLOWED.with(|overflowed| overflowed.set(false));
-    ARMED.with(|armed| armed.set(true));
-    let armed = Armed;
+    let _ = release_freed();
+    IN_RUN.with(|run| run.set(0));
     run();
-    drop(armed);
-    assert!(
-        !OVERFLOWED.with(Cell::get),
-        "the scan ran out of copy slots, so a block went unscanned"
-    );
-    LEAKED.with(Cell::get)
+    release_freed()
 }
 
-/// `holds_live_copy` reports, during an armed run, whether a marker-sized block allocated in the
-/// run is still live and holds the marker, as a copy kept after its owner was done does.
-pub fn holds_live_copy() -> bool {
-    COPIES.with(|slots| {
-        slots.iter().any(|slot| {
-            let ptr = slot.get() as *const u8;
-            // SAFETY: A tracked block is live, `MARKER.len()` bytes long and started zeroed, so
-            // all its bytes are initialized, and no reference to it is active during this read.
-            !ptr.is_null()
-                && unsafe { std::slice::from_raw_parts(ptr, MARKER.len()) } == MARKER.as_bytes()
-        })
+/// `secret_is_live` reports, during a run, whether a secret this thread registered in the run is
+/// not freed yet, as one a step keeps after it ended is.
+pub fn secret_is_live() -> bool {
+    let in_run = IN_RUN.with(Cell::get);
+    MINE.with(|mine| {
+        let live = |(pos, cell): (usize, &Cell<usize>)| {
+            let slot = cell.get().checked_sub(1).map(|idx| &REGISTERED[idx]);
+            in_run & 1 << pos != 0 && slot.is_some_and(|s| s.load(Ordering::Acquire) > FREED)
+        };
+        mine.iter().enumerate().any(live)
     })
 }

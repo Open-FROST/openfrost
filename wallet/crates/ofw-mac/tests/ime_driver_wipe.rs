@@ -11,14 +11,14 @@ use ofw_mac::text_input::{
     drive_ime_set_marked_text, Utf16Range,
 };
 use ofw_ui::Role;
-use wipe_scan::{frees_unwiped_secret, holds_live_copy, secret_string};
+use wipe_scan::{frees_unwiped_secret, secret_is_live, secret_string};
 
 mod common;
 #[path = "common/wipe_scan.rs"]
 mod wipe_scan;
 
-/// `UNTRACKABLE_COPIES` exceeds the 64 marker-sized blocks the scanner tracks at once.
-const UNTRACKABLE_COPIES: usize = 65;
+/// `UNTRACKABLE_SECRETS` exceeds the 8 secrets the scanner tracks for one test thread.
+const UNTRACKABLE_SECRETS: usize = 9;
 
 /// `Step` is one part of a test that drives the host.
 type Step = fn(&mut ProbeHost);
@@ -45,7 +45,7 @@ fn run(fail_at: Option<usize>, setup: Step, step: Step) -> Run {
         setup(&mut host);
         (host.ime_calls, host.ime_calls_before_panic) = (0, fail_at);
         unwound = catch_unwind(AssertUnwindSafe(|| step(&mut host))).is_err();
-        (calls, kept) = (host.ime_calls, holds_live_copy());
+        (calls, kept) = (host.ime_calls, secret_is_live());
     });
     Run {
         calls,
@@ -114,10 +114,10 @@ fn buffered_key_text_wipes_the_buffer_it_outgrows() {
 }
 
 #[test]
-#[should_panic(expected = "ran out of copy slots")]
-fn the_scanner_fails_a_run_with_more_live_copies_than_it_tracks() {
+#[should_panic(expected = "ran out of secret slots")]
+fn the_scanner_fails_a_test_holding_more_secrets_than_it_tracks() {
     let _ = frees_unwiped_secret(|| {
-        let copies: Vec<String> = (0..UNTRACKABLE_COPIES).map(|_| secret_string()).collect();
-        drop(copies);
+        let secrets: Vec<String> = (0..UNTRACKABLE_SECRETS).map(|_| secret_string()).collect();
+        drop(secrets);
     });
 }

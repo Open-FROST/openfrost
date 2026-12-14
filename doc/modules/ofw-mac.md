@@ -423,12 +423,13 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   It also checks that the repeat and the release of a key that went down in a plain field never
   reach a secure field that gains focus.
 - `tests/batch_wipe.rs`, `tests/step_wipe.rs` and `tests/ime_driver_wipe.rs` install the global
-  allocator in `tests/common/wipe_scan.rs`. It scans the test secret's own buffer when it is freed,
-  and every marker-sized block allocated during the scan, which catches a copy of the secret.
-  Those blocks start zeroed, so the scan reads initialized bytes only. It tracks 64 such blocks
-  live at once, and a run that needs more fails. `holds_live_copy` reports a tracked block that
-  is still live and holds the marker, a copy kept after its owner was done.
-  `batch_wipe.rs` proves that the scanner reports a live copy until it is wiped, that
+  allocator in `tests/common/wipe_scan.rs`. It reads only the buffers `secret_string` registered,
+  which are live, fully initialized marker strings. When one is freed, on any thread, it compares
+  the buffer with the marker and drops the registration in the same step, so it never reads freed
+  or foreign memory. A test thread holds at most 8 registrations, and one that needs more fails.
+  `secret_is_live` reports a secret registered during the run that is not freed yet, one a step
+  kept after it ended.
+  `batch_wipe.rs` proves that the scanner sees a secret freed unwiped on another thread, that
   `EventBatch` wipes typed text on drop, on unwind and when secure filtering rejects the batch,
   that `run_effect_batch` and `EffectBatch` wipe clipboard text when written, blocked, dropped or
   left queued by an unwinding host, and that the `App` text input host wipes the clipboard text it
@@ -437,11 +438,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   input host or an effect host wipes text it routes or drops.
   `step_wipe.rs` runs on the main thread with `harness = false` and proves the wipe when a
   composition cancel unwinds a step and when panic recovery discards a cancel's effects, and that
-  neither keeps a copy. `ime_driver_wipe.rs` counts the `with_ime` calls of a clean insert,
+  neither keeps the text alive. `ime_driver_wipe.rs` counts the `with_ime` calls of a clean insert,
   preedit, flush and key-press end through `ProbeHost::ime_calls`. It then lets each of those
   calls unwind in turn, through `ProbeHost::ime_calls_before_panic`, checks that the call
   unwound, and proves that the driver wipes the text. It also proves that buffered key text wipes
-  the buffer it outgrows, and that the scanner fails a run with more live copies than it tracks.
+  the buffer it outgrows, and that the scanner fails a test holding more secrets than it tracks.
 - `tests/mac_hardening.rs` verifies keystroke wiping, secure `keyUp:` tracking, pasteboard checks
   and Carbon failure gating. `tests/mac_hardening_ime.rs` and `tests/mac_hardening_lock.rs` verify
   IME re-entrancy, blur abort, `max_chars` reconciliation, UTF-16 display mapping, transient locks
