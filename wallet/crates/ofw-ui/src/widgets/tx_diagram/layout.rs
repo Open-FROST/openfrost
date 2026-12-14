@@ -2,43 +2,47 @@
 //! [`super::TxDiagram`], wrapping exact amounts and warnings in narrow viewports.
 
 use super::measure::{
-    fits_flow_mode, flow_columns, measure_sides, measure_tx_card, PageSpec, BOX_GAP, PAD,
+    fits_flow_mode, flow_columns, measure_sides, measure_tx_card, TxCard, BOX_GAP, PAD,
 };
-use super::model::{visual_page_count, visual_page_slice, TxModel};
+use super::model::TxModel;
+use super::pages::PageSpec;
 use super::paint_text::BOX_PAD_X;
 use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::widget::LayoutCx;
 
 const SECTION_GAP: f32 = 10.0;
 
+/// `DiagramLayout` holds the geometry of one page of the diagram, shifted by the scroll offset.
 #[derive(Clone, Debug, Default)]
 pub(super) struct DiagramLayout {
     pub(super) size: Size,
     pub(super) content_h: f32,
     pub(super) scroll_y: f32,
     pub(super) linear: bool,
-    pub(super) visual_page: usize,
-    pub(super) visual_pages: usize,
+    pub(super) spec: PageSpec,
     pub(super) inputs_group: Rect,
     pub(super) tx_group: Rect,
     pub(super) outputs_group: Rect,
     pub(super) details_group: Rect,
     pub(super) input_rects: Vec<Rect>,
-    pub(super) in_start: usize,
-    pub(super) in_shown: usize,
-    pub(super) input_overflow: usize,
     pub(super) in_pager_rect: Option<Rect>,
     pub(super) output_rects: Vec<Rect>,
-    pub(super) out_start: usize,
-    pub(super) out_shown: usize,
-    pub(super) output_overflow: usize,
     pub(super) out_pager_rect: Option<Rect>,
-    pub(super) warning_lines: Vec<String>,
+    pub(super) card: TxCard,
 }
 
 impl DiagramLayout {
     pub(super) fn max_scroll(&self) -> f32 {
         (self.content_h - self.size.h).max(0.0)
+    }
+
+    /// `pager_rects` lists the rects that turn the page: each paged side's last box and the
+    /// warning pager line.
+    pub(super) fn pager_rects(&self) -> impl Iterator<Item = Rect> + '_ {
+        let note = self.card.note.as_ref().map(|n| n.rect);
+        [self.in_pager_rect, self.out_pager_rect, note]
+            .into_iter()
+            .flatten()
     }
 }
 
@@ -54,14 +58,7 @@ pub(super) fn compute_layout(
     if max_w <= 0.0 || max_h <= 0.0 {
         return DiagramLayout::default();
     }
-    let pages = visual_page_count(model);
-    let page = visual_page % pages;
-    let ps = PageSpec {
-        page,
-        pages,
-        in_slice: visual_page_slice(model.inputs.len(), page),
-        out_slice: visual_page_slice(model.outputs.len(), page),
-    };
+    let ps = PageSpec::new(model, visual_page);
     let linear = force_linear || !fits_flow_mode(model, cx, max_w, &ps);
     let mut layout = if linear {
         layout_linear(model, cx, max_w, max_h, &ps)
@@ -95,8 +92,8 @@ fn layout_flow(
 ) -> DiagramLayout {
     let (side_w, mid_w, [x0, x1, x2]) = flow_columns(max_w);
     let (in_hs, out_hs) = measure_sides(model, cx, ps, (side_w - BOX_PAD_X * 2.0).max(1.0));
-    let (tx_h, warns) = measure_tx_card(model, cx, mid_w);
-    let (in_h, out_h) = (var_total_h(&in_hs), var_total_h(&out_hs));
+    let card = measure_tx_card(model, cx, mid_w, ps);
+    let (in_h, out_h, tx_h) = (var_total_h(&in_hs), var_total_h(&out_hs), card.h);
     let inner_h = in_h.max(out_h).max(tx_h);
     let content_h = inner_h + PAD * 2.0;
     let [iy, ty, oy] = [in_h, tx_h, out_h].map(|h| PAD + (inner_h - h) * 0.5);
@@ -108,7 +105,7 @@ fn layout_flow(
     let in_r = stack_var_rects(x0, iy, side_w, &in_hs).0;
     let out_r = stack_var_rects(x2, oy, side_w, &out_hs).0;
     let sz = Size::new(max_w, content_h.min(max_h));
-    finish_layout(sz, content_h, false, ps, groups, (in_r, out_r, warns))
+    finish_layout(sz, content_h, false, ps, groups, (in_r, out_r, card))
 }
 
 fn layout_linear(
@@ -120,7 +117,8 @@ fn layout_linear(
 ) -> DiagramLayout {
     let w = (max_w - PAD * 2.0).max(0.0);
     let (in_hs, out_hs) = measure_sides(model, cx, ps, (w - BOX_PAD_X * 2.0).max(1.0));
-    let (tx_h, warning_lines) = measure_tx_card(model, cx, w);
+    let card = measure_tx_card(model, cx, w, ps);
+    let tx_h = card.h;
     let (input_rects, in_h) = stack_var_rects(PAD, PAD, w, &in_hs);
     let y_tx = PAD + in_h + SECTION_GAP;
     let y_out = y_tx + tx_h + SECTION_GAP;
@@ -137,7 +135,7 @@ fn layout_linear(
         true,
         ps,
         groups,
-        (input_rects, output_rects, warning_lines),
+        (input_rects, output_rects, card),
     )
 }
 
@@ -147,41 +145,26 @@ fn finish_layout(
     linear: bool,
     ps: &PageSpec,
     groups: [Rect; 3],
-    parts: (Vec<Rect>, Vec<Rect>, Vec<String>),
+    (input_rects, output_rects, mut card): (Vec<Rect>, Vec<Rect>, TxCard),
 ) -> DiagramLayout {
-    let mut out = DiagramLayout {
+    card.translate(groups[1].origin());
+    let pager = |paged: bool, rects: &[Rect]| rects.last().copied().filter(|_| paged);
+    DiagramLayout {
         size,
         content_h,
         linear,
+        spec: *ps,
         inputs_group: groups[0],
         tx_group: groups[1],
         outputs_group: groups[2],
         details_group: Rect::new(0.0, 0.0, size.w, size.h),
-        warning_lines: parts.2,
-        ..DiagramLayout::default()
-    };
-    apply_page_rects(&mut out, ps, parts.0, parts.1);
-    out
-}
-
-fn apply_page_rects(
-    out: &mut DiagramLayout,
-    ps: &PageSpec,
-    input_rects: Vec<Rect>,
-    output_rects: Vec<Rect>,
-) {
-    out.visual_page = ps.page;
-    out.visual_pages = ps.pages;
-    out.in_pager_rect = (ps.in_slice.2 > 0)
-        .then(|| input_rects.last().copied())
-        .flatten();
-    out.out_pager_rect = (ps.out_slice.2 > 0)
-        .then(|| output_rects.last().copied())
-        .flatten();
-    (out.in_start, out.in_shown, out.input_overflow) = ps.in_slice;
-    (out.out_start, out.out_shown, out.output_overflow) = ps.out_slice;
-    out.input_rects = input_rects;
-    out.output_rects = output_rects;
+        in_pager_rect: pager(ps.inputs.paged, &input_rects),
+        out_pager_rect: pager(ps.outputs.paged, &output_rects),
+        input_rects,
+        output_rects,
+        card,
+        scroll_y: 0.0,
+    }
 }
 
 fn var_total_h(hs: &[f32]) -> f32 {
@@ -205,4 +188,5 @@ fn shift_layout(layout: &mut DiagramLayout, scroll_y: f32) {
     for r in &mut layout.output_rects {
         *r = r.translate(d);
     }
+    layout.card.translate(d);
 }

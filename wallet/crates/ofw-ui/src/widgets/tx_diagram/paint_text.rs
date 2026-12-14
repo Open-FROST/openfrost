@@ -4,7 +4,7 @@
 use ofw_font::{ellipsize, layout_line, wrap, Font};
 use ofw_raster::Color;
 
-use super::model::{safe_or, BoxLines};
+use super::model::BoxLines;
 use crate::geometry::{non_neg, Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, CORNER_RADIUS};
@@ -13,7 +13,6 @@ use crate::widgets::whole::{amount_lines, draw_amount_lines};
 
 pub(super) const BOX_PAD_X: f32 = 8.0;
 pub(super) const BOX_PAD_Y: f32 = 5.0;
-const MAX_VISUAL_WARNINGS: usize = 4;
 
 pub(super) fn paint_box(
     cx: &mut PaintCx,
@@ -49,20 +48,10 @@ pub(super) fn measure_amount_height(cx: &LayoutCx, text: &str, w: f32) -> f32 {
     lines.len() as f32 * non_neg(cx.line_height(TextStyle::Mono))
 }
 
-pub(super) fn wrap_warnings(cx: &LayoutCx, warnings: &[String], w: f32) -> Vec<String> {
-    let mut lines = Vec::new();
+/// `wrap_text` wraps small text to `w`, the lines a warning or the warning pager takes.
+pub(super) fn wrap_text(cx: &LayoutCx, text: &str, w: f32) -> Vec<String> {
     let pt = cx.theme().font_size(TextStyle::Small);
-    let font = cx.fonts().for_style(TextStyle::Small);
-    let limit = w.max(1.0);
-    for warn in warnings.iter().take(MAX_VISUAL_WARNINGS) {
-        lines.extend(wrap(font, &safe_or(warn, "Warning"), pt, limit));
-    }
-    if warnings.len() > MAX_VISUAL_WARNINGS {
-        let extra = warnings.len() - MAX_VISUAL_WARNINGS;
-        let msg = format!("+ {extra} more warnings in linear details");
-        lines.extend(wrap(font, &msg, pt, limit));
-    }
-    lines
+    wrap(cx.fonts().for_style(TextStyle::Small), text, pt, w.max(1.0))
 }
 
 /// `draw_amount` draws amount text wrapped by the whole-amount rule, and only when the clip shows

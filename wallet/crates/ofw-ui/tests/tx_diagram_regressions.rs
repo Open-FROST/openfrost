@@ -94,19 +94,20 @@ fn detail_budget_preserves_outputs_and_warnings_and_paginates_omitted_inputs() {
     let model = many_inputs_model(vec!["High fee warning".into()]);
     let mut app = App::new(Box::new(TxDiagram::new(model)), Theme::light());
     app.resize(Size::new(760.0, 260.0), 1.0);
-    let snap = app.a11y_snapshot();
-    assert!(snap.nodes.iter().any(|n| n.name == "Transaction warning"));
-    assert!(snap.nodes.iter().any(|n| n.name == "Output 1"));
-    let details = snap.node(find_id(&app, "Linear details")).unwrap();
-    assert_eq!(details.children.len(), MAX_A11Y_DETAIL_NODES);
-    let more = find_id(&app, "Additional entries");
-    let res = app.perform_a11y(more, A11yAction::Press, None).0;
-    assert_eq!(res, A11yResult::Handled);
-    assert!(app
-        .a11y_snapshot()
-        .nodes
-        .iter()
-        .any(|n| n.name == "Input 127"));
+    // 127 inputs at 31 a page take five pages. The output and the warning fit, so every page
+    // shows them.
+    for page in 0..5 {
+        let snap = app.a11y_snapshot();
+        assert!(snap.nodes.iter().any(|n| n.name == "Transaction warning"));
+        assert!(snap.nodes.iter().any(|n| n.name == "Output 1"));
+        let details = snap.node(find_id(&app, "Linear details")).unwrap();
+        assert!(details.children.len() <= MAX_A11Y_DETAIL_NODES);
+        let last = snap.nodes.iter().any(|n| n.name == "Input 127");
+        assert_eq!(last, page == 4, "page {page}");
+        let more = find_id(&app, "Additional entries");
+        let res = app.perform_a11y(more, A11yAction::Press, None).0;
+        assert_eq!(res, A11yResult::Handled);
+    }
 }
 
 fn scroll_of(app: &App) -> f32 {

@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 use std::any::Any;
+use std::collections::BTreeSet;
 
 use ofw_ui::{
     A11yAction, A11yKey, A11yResult, A11yValue, App, Event, Key, Mods, NodeId, NodeIdMap, Size,
@@ -70,6 +71,19 @@ fn large_inputs_model(warnings: Vec<String>) -> TxModel {
     }
 }
 
+/// `warning_values` lists the warning texts the details of the current page hold.
+fn warning_values(app: &App) -> Vec<(NodeId, String)> {
+    let snap = app.a11y_snapshot();
+    snap.nodes
+        .iter()
+        .filter(|n| n.name == "Transaction warning")
+        .filter_map(|n| match &n.value {
+            Some(A11yValue::Text(s)) => Some((n.id, s.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn tx_diagram_paginates_127_warnings_avoids_hash_collisions_and_has_detail_fee() {
     let mut app = App::new(
@@ -77,7 +91,6 @@ fn tx_diagram_paginates_127_warnings_avoids_hash_collisions_and_has_detail_fee()
         Theme::light(),
     );
     app.resize(Size::new(680.0, 320.0), 1.0);
-    assert!(!app.is_locked());
     let snap = app.a11y_snapshot();
     let details = snap.node(find_id(&app, "Linear details")).unwrap();
     assert!(details
@@ -88,17 +101,18 @@ fn tx_diagram_paginates_127_warnings_avoids_hash_collisions_and_has_detail_fee()
         snap.node(find_id(&app, "Input 1")).unwrap().bounds,
         details.bounds
     );
-    let more = find_id(&app, "Additional entries");
-    assert_eq!(
-        app.perform_a11y(more, A11yAction::Press, None).0,
-        A11yResult::Handled
-    );
-    let has_hash = app
-        .a11y_snapshot()
-        .nodes
-        .iter()
-        .any(|n| matches!(&n.value, Some(A11yValue::Text(s)) if s == "Fee#1"));
-    assert!(has_hash);
+    // 127 warnings at four a page take 32 pages. The last page holds "Fee", "Fee", "Fee#1".
+    for _ in 0..31 {
+        let more = find_id(&app, "Additional entries");
+        let res = app.perform_a11y(more, A11yAction::Press, None).0;
+        assert_eq!(res, A11yResult::Handled);
+    }
+    assert!(!app.is_locked());
+    let last = warning_values(&app);
+    let texts: Vec<&str> = last.iter().map(|(_, s)| s.as_str()).collect();
+    assert_eq!(texts, ["Fee", "Fee", "Fee#1"]);
+    let ids: BTreeSet<NodeId> = last.iter().map(|(id, _)| *id).collect();
+    assert_eq!(ids.len(), 3, "colliding warnings share an id");
 }
 
 #[test]

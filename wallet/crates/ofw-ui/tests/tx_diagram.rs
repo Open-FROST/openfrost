@@ -163,12 +163,10 @@ fn tx_diagram_bounds_hostile_ten_thousand_output_psbt_and_empty_viewport() {
     app.resize(Size::new(760.0, 900.0), 1.0);
     let snap = app.a11y_snapshot();
     snap.validate().expect("large psbt validates");
-    let details = snap
-        .nodes
-        .iter()
-        .find(|n| n.name == "Linear details")
-        .unwrap();
-    assert!(details.children.len() == MAX_A11Y_DETAIL_NODES && MAX_VISUAL_FLOW_NODES == 32);
+    let details = snap.nodes.iter().find(|n| n.name == "Linear details");
+    // The first page holds the fee, the warning, the input, 31 outputs and the pager.
+    let shown = details.unwrap().children.len();
+    assert!(shown == 3 + MAX_VISUAL_FLOW_NODES && shown <= MAX_A11Y_DETAIL_NODES);
     let _ = app.render();
     app.resize(Size::new(0.0, 0.0), 1.0);
     let _ = app.render();

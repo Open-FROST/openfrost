@@ -2,10 +2,11 @@
 //! [`super::TxDiagram`].
 
 use super::model::{
-    compute_fee, fee_display_parts, input_box_lines, output_box_lines, BoxLines, TxModel,
+    compute_fee, fee_display_parts, input_box_lines, output_box_lines, safe_or, BoxLines, TxModel,
 };
-use super::paint_text::{measure_amount_height, wrap_warnings, BOX_PAD_X, BOX_PAD_Y};
-use crate::geometry::non_neg;
+use super::pages::PageSpec;
+use super::paint_text::{measure_amount_height, wrap_text, BOX_PAD_X, BOX_PAD_Y};
+use crate::geometry::{non_neg, Point, Rect};
 use crate::theme::TextStyle;
 use crate::widget::LayoutCx;
 
@@ -13,13 +14,10 @@ const LINEAR_THRESHOLD_BASE: f32 = 520.0;
 pub(super) const PAD: f32 = 12.0;
 pub(super) const COL_GAP: f32 = 34.0;
 pub(super) const BOX_GAP: f32 = 8.0;
-
-pub(super) struct PageSpec {
-    pub(super) page: usize,
-    pub(super) pages: usize,
-    pub(super) in_slice: (usize, usize, usize),
-    pub(super) out_slice: (usize, usize, usize),
-}
+/// This gap separates the card's metadata line from its warnings.
+const WARNING_GAP: f32 = 4.0;
+/// This slack under the card's last line keeps the card's border off its text.
+const CARD_BOTTOM_SLACK: f32 = 4.0;
 
 pub(super) fn flow_columns(max_w: f32) -> (f32, f32, [f32; 3]) {
     let avail = (max_w - PAD * 2.0 - COL_GAP * 2.0).max(0.0);
@@ -52,16 +50,14 @@ pub(super) fn fits_flow_mode(model: &TxModel, cx: &LayoutCx, max_w: f32, ps: &Pa
 
 fn longest_side_amount_w(model: &TxModel, cx: &LayoutCx, ps: &PageSpec) -> f32 {
     let mut widest = 0.0_f32;
-    let (is, in_n, _) = ps.in_slice;
-    for inp in &model.inputs[is..is + in_n] {
+    for inp in &model.inputs[ps.inputs.range()] {
         let w = non_neg(
             cx.measure_line(&input_box_lines(inp).amount, TextStyle::Mono)
                 .w,
         );
         widest = widest.max(w);
     }
-    let (os, out_n, _) = ps.out_slice;
-    for out in &model.outputs[os..os + out_n] {
+    for out in &model.outputs[ps.outputs.range()] {
         let w = non_neg(
             cx.measure_line(&output_box_lines(out).amount, TextStyle::Mono)
                 .w,
@@ -77,39 +73,89 @@ pub(super) fn measure_sides(
     ps: &PageSpec,
     inner: f32,
 ) -> (Vec<f32>, Vec<f32>) {
-    let (is, in_n, in_over) = ps.in_slice;
-    let (os, out_n, out_over) = ps.out_slice;
     let in_hs = side_box_heights(
         cx,
-        model.inputs[is..is + in_n].iter().map(input_box_lines),
-        in_over,
+        model.inputs[ps.inputs.range()].iter().map(input_box_lines),
+        ps.side_pager(ps.inputs, "Input", "Inputs"),
         inner,
     );
     let out_hs = side_box_heights(
         cx,
-        model.outputs[os..os + out_n].iter().map(output_box_lines),
-        out_over,
+        model.outputs[ps.outputs.range()]
+            .iter()
+            .map(output_box_lines),
+        ps.side_pager(ps.outputs, "Output", "Outputs"),
         inner,
     );
     (in_hs, out_hs)
 }
 
-pub(super) fn measure_tx_card(model: &TxModel, cx: &LayoutCx, box_w: f32) -> (f32, Vec<String>) {
+/// `TextBlock` is a run of wrapped small text and the rect it takes.
+#[derive(Clone, Debug, Default)]
+pub(super) struct TextBlock {
+    pub(super) rect: Rect,
+    pub(super) lines: Vec<String>,
+}
+
+/// `TxCard` holds the measured transaction card. Its rects start at the card's top left corner
+/// until layout places the card.
+#[derive(Clone, Debug, Default)]
+pub(super) struct TxCard {
+    pub(super) h: f32,
+    pub(super) fee: Rect,
+    pub(super) warnings: Vec<TextBlock>,
+    /// This block holds the warning pager line when the warnings span pages.
+    pub(super) note: Option<TextBlock>,
+}
+
+impl TxCard {
+    /// `translate` moves every rect of the card by `d`.
+    pub(super) fn translate(&mut self, d: Point) {
+        self.fee = self.fee.translate(d);
+        for block in self.warnings.iter_mut().chain(self.note.as_mut()) {
+            block.rect = block.rect.translate(d);
+        }
+    }
+}
+
+pub(super) fn measure_tx_card(model: &TxModel, cx: &LayoutCx, box_w: f32, ps: &PageSpec) -> TxCard {
     let inner_w = (box_w - BOX_PAD_X * 2.0).max(1.0);
-    let strong = non_neg(cx.line_height(TextStyle::Strong));
     let small = non_neg(cx.line_height(TextStyle::Small));
+    let fee = fee_rect(model, cx, inner_w);
+    let warns = &model.warnings[ps.warnings.range()];
+    let gap = if warns.is_empty() && !ps.warnings.paged {
+        0.0
+    } else {
+        WARNING_GAP
+    };
+    let mut y = fee.bottom() + small + gap;
+    let mut block = |text: &str| {
+        let lines = wrap_text(cx, text, inner_w);
+        let rect = Rect::new(BOX_PAD_X, y, inner_w, lines.len() as f32 * small);
+        y = rect.bottom();
+        TextBlock { rect, lines }
+    };
+    let warnings = warns
+        .iter()
+        .map(|w| block(&safe_or(w, "Warning")))
+        .collect();
+    let note = ps.warning_note().map(|note| block(&note));
+    TxCard {
+        h: (y + BOX_PAD_Y + CARD_BOTTOM_SLACK).ceil(),
+        fee,
+        warnings,
+        note,
+    }
+}
+
+/// `fee_rect` measures the fee and fee rate lines under the card's heading.
+fn fee_rect(model: &TxModel, cx: &LayoutCx, inner_w: f32) -> Rect {
+    let top = BOX_PAD_Y + non_neg(cx.line_height(TextStyle::Strong));
     let fee = compute_fee(&model.inputs, &model.outputs);
     let (fee_line, rate_line) = fee_display_parts(fee, model.weight_wu);
-    let mut h = strong + measure_amount_height(cx, &fee_line, inner_w);
-    if let Some(rate) = rate_line {
-        h += measure_amount_height(cx, &rate, inner_w);
-    }
-    h += small;
-    let warn_lines = wrap_warnings(cx, &model.warnings, inner_w);
-    if !warn_lines.is_empty() {
-        h += 4.0 + warn_lines.len() as f32 * small;
-    }
-    ((h + BOX_PAD_Y * 2.0 + 4.0).ceil(), warn_lines)
+    let rate_h = rate_line.map_or(0.0, |rate| measure_amount_height(cx, &rate, inner_w));
+    let h = measure_amount_height(cx, &fee_line, inner_w) + rate_h;
+    Rect::new(BOX_PAD_X, top, inner_w, h)
 }
 
 fn measure_box_h(cx: &LayoutCx, lines: &BoxLines, inner_w: f32) -> f32 {
@@ -126,24 +172,19 @@ fn measure_box_h(cx: &LayoutCx, lines: &BoxLines, inner_w: f32) -> f32 {
 fn side_box_heights(
     cx: &LayoutCx,
     items: impl Iterator<Item = BoxLines>,
-    over: usize,
+    pager: Option<BoxLines>,
     inner_w: f32,
 ) -> Vec<f32> {
     let mut hs: Vec<f32> = items.map(|l| measure_box_h(cx, &l, inner_w)).collect();
-    if hs.is_empty() {
+    if let Some(pager) = pager {
+        hs.push(measure_box_h(cx, &pager, inner_w));
+    } else if hs.is_empty() {
         let empty = BoxLines {
             primary: "None".into(),
             tag: None,
             amount: "0.00000000 BTC".into(),
         };
         hs.push(measure_box_h(cx, &empty, inner_w));
-    } else if over > 0 {
-        let pager = BoxLines {
-            primary: "+ more".into(),
-            tag: None,
-            amount: "Page 1 of 2 · Next".into(),
-        };
-        hs.push(measure_box_h(cx, &pager, inner_w));
     }
     hs
 }

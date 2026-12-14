@@ -10,7 +10,7 @@ use crate::widgets::sats::{
 
 /// This constant caps visual flow boxes and curves per side to bound rendering work.
 pub const MAX_VISUAL_FLOW_NODES: usize = 32;
-/// This constant caps linear accessibility detail nodes materialized per page.
+/// This constant caps the linear accessibility detail nodes one page holds.
 pub const MAX_A11Y_DETAIL_NODES: usize = 128;
 pub(super) const MAX_LABEL_CHARS: usize = 160;
 const MAX_SCRIPT_CHARS: usize = 65_536;
@@ -111,29 +111,6 @@ pub fn compute_fee(inputs: &[TxInput], outputs: &[TxOutput]) -> TxFee {
         Some(fee) => TxFee::Known(fee),
         None => TxFee::Invalid("Outputs exceed inputs"),
     }
-}
-
-pub(super) fn visual_page_count(model: &TxModel) -> usize {
-    side_page_count(model.inputs.len()).max(side_page_count(model.outputs.len()))
-}
-
-fn side_page_count(total: usize) -> usize {
-    if total <= MAX_VISUAL_FLOW_NODES {
-        1
-    } else {
-        total.div_ceil(MAX_VISUAL_FLOW_NODES - 1)
-    }
-}
-
-pub(super) fn visual_page_slice(total: usize, page: usize) -> (usize, usize, usize) {
-    if total <= MAX_VISUAL_FLOW_NODES {
-        return (0, total, 0);
-    }
-    let per = MAX_VISUAL_FLOW_NODES - 1;
-    let pages = total.div_ceil(per);
-    let start = (page % pages) * per;
-    let shown = total.saturating_sub(start).min(per);
-    (start, shown, total.saturating_sub(shown))
 }
 
 pub(super) fn fee_a11y_parts(model: &TxModel) -> (A11yValue, Option<String>) {

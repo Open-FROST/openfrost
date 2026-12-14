@@ -1,11 +1,13 @@
 //! This module implements [`TxDiagram`], the transaction flow diagram with automatic linear
-//! reflow, vertical scrolling, exact integer satoshi accounting and paginated accessibility details.
+//! reflow, vertical scrolling, exact integer satoshi accounting and one page model that paint,
+//! pointer pagers and accessibility details share.
 
 mod a11y;
 mod a11y_details;
 mod layout;
 mod measure;
 mod model;
+mod pages;
 mod paint;
 mod paint_text;
 
@@ -15,7 +17,6 @@ use std::collections::BTreeMap;
 use ofw_font::display_safe;
 
 use self::a11y::{build_diagram_a11y, DiagramTarget, TargetMap};
-use self::a11y_details::detail_page_count;
 use self::layout::{compute_layout, DiagramLayout};
 pub use self::model::{
     compute_fee, TxFee, TxInput, TxModel, TxOutput, MAX_A11Y_DETAIL_NODES, MAX_VISUAL_FLOW_NODES,
@@ -41,7 +42,6 @@ pub struct TxDiagram {
     layout: DiagramLayout,
     scroll_y: f32,
     visual_page: usize,
-    detail_page: usize,
     a11y_targets: TargetMap,
 }
 
@@ -56,7 +56,6 @@ impl TxDiagram {
             layout: DiagramLayout::default(),
             scroll_y: 0.0,
             visual_page: 0,
-            detail_page: 0,
             a11y_targets: RefCell::new(BTreeMap::new()),
         }
     }
@@ -92,15 +91,15 @@ impl TxDiagram {
         self.scroll_y
     }
 
-    /// `set_model` replaces the displayed [`TxModel`] and resets scroll and detail pagination.
+    /// `set_model` replaces the displayed [`TxModel`] and resets scroll and pagination.
     pub fn set_model(&mut self, model: TxModel) {
         self.model = model;
         self.scroll_y = 0.0;
         self.visual_page = 0;
-        self.detail_page = 0;
     }
 
-    /// `visual_page` returns the zero-based visual box page index for large transactions.
+    /// `visual_page` returns the zero-based page index that paint, the pagers and the
+    /// accessibility details share.
     pub const fn visual_page(&self) -> usize {
         self.visual_page
     }
@@ -132,13 +131,22 @@ impl TxDiagram {
         }
     }
 
-    fn step_visual_page(&mut self, delta: isize, cx: &mut EventCx) -> Handled {
-        let pages = self.layout.visual_pages;
+    /// `turn_page` moves `delta` pages, counted again from the other end past either end, and
+    /// scrolls to the top. It reports false when the transaction fits on one page.
+    fn turn_page(&mut self, delta: isize) -> bool {
+        let pages = self.layout.spec.pages;
         if pages <= 1 {
-            return Handled::No;
+            return false;
         }
         self.visual_page = (self.visual_page as isize + delta).rem_euclid(pages as isize) as usize;
         self.scroll_y = 0.0;
+        true
+    }
+
+    fn step_visual_page(&mut self, delta: isize, cx: &mut EventCx) -> Handled {
+        if !self.turn_page(delta) {
+            return Handled::No;
+        }
         cx.request_layout(self);
         Handled::Yes
     }
@@ -171,10 +179,11 @@ impl TxDiagram {
         Handled::Yes
     }
 
+    /// `handle_mouse_down` turns the page on a press on a pager the diagram's bounds show.
     fn handle_mouse_down(&mut self, cx: &mut EventCx, at: Point) -> Handled {
-        let hit_pager = self.layout.in_pager_rect.is_some_and(|r| r.contains(at))
-            || self.layout.out_pager_rect.is_some_and(|r| r.contains(at));
-        if hit_pager && self.layout.visual_pages > 1 {
+        let shown = Rect::from_origin_size(Point::ZERO, self.layout.size).contains(at);
+        let hit_pager = shown && self.layout.pager_rects().any(|r| r.contains(at));
+        if hit_pager && self.layout.spec.pages > 1 {
             cx.request_focus(self, Some(self.id));
             return self.step_visual_page(1, cx);
         }
@@ -197,7 +206,7 @@ impl Widget for TxDiagram {
             self.visual_page,
         );
         self.scroll_y = self.layout.scroll_y;
-        self.visual_page = self.layout.visual_page;
+        self.visual_page = self.layout.spec.page;
         self.layout.size
     }
 
@@ -242,7 +251,6 @@ impl Widget for TxDiagram {
             &self.name,
             &self.model,
             &self.layout,
-            self.detail_page,
             &self.a11y_targets,
             builder,
         )
@@ -263,9 +271,8 @@ impl Widget for TxDiagram {
                 self.scroll_section_into_view(top, bot);
                 A11yResult::Handled
             }
-            (DiagramTarget::NextDetailPage, A11yAction::Press) => {
-                let pages = detail_page_count(&self.model);
-                self.detail_page = (self.detail_page + 1) % pages.max(1);
+            (DiagramTarget::NextPage, A11yAction::Press) if self.layout.spec.pages > 1 => {
+                let _ = self.turn_page(1);
                 A11yResult::Handled
             }
             _ => A11yResult::Unsupported,

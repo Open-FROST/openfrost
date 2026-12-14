@@ -15,7 +15,7 @@ pub(super) type TargetMap = RefCell<BTreeMap<NodeId, DiagramTarget>>;
 #[derive(Clone, Copy)]
 pub(super) enum DiagramTarget {
     ScrollSection(f32, f32),
-    NextDetailPage,
+    NextPage,
 }
 
 struct EmitCtx<'a> {
@@ -45,7 +45,6 @@ pub(super) fn build_diagram_a11y(
     name: &str,
     model: &TxModel,
     layout: &DiagramLayout,
-    detail_page: usize,
     targets: &TargetMap,
     builder: &mut A11yBuilder,
 ) -> Option<NodeId> {
@@ -65,18 +64,13 @@ pub(super) fn build_diagram_a11y(
     let mut ids = GroupIds::default();
     let clip = Rect::from_origin_size(Point::ZERO, layout.size);
     let root_id = builder.with_node(root, |b| {
-        b.with_clip(clip, |b| ids = emit_sections(&ctx, model, detail_page, b));
+        b.with_clip(clip, |b| ids = emit_sections(&ctx, model, b));
     });
     wire_relations(builder, root_id, ids);
     Some(root_id)
 }
 
-fn emit_sections(
-    ctx: &EmitCtx<'_>,
-    model: &TxModel,
-    detail_page: usize,
-    b: &mut A11yBuilder,
-) -> GroupIds {
+fn emit_sections(ctx: &EmitCtx<'_>, model: &TxModel, b: &mut A11yBuilder) -> GroupIds {
     GroupIds {
         inputs: emit_count_group(
             ctx,
@@ -93,7 +87,7 @@ fn emit_sections(
             ctx.layout.outputs_group,
             b,
         ),
-        details: emit_details_group(ctx.wid, model, ctx.layout, detail_page, ctx.targets, b),
+        details: emit_details_group(ctx.wid, model, ctx.layout, ctx.targets, b),
     }
 }
 

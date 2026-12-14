@@ -84,8 +84,8 @@ and draw nothing.
   targets, locked windows and wipe requests. They also wipe unhandled text events on screens with
   secure fields. A secure widget that leaves the tree still counts as a secure target until
   `App::release_destroyed_a11y` releases its node, so late text to it is wiped and the set of
-  retired ids stays bounded. `EventCx::dispatch_child` passes non-pointer events by reference without cloning
-  string buffers.
+  retired ids stays bounded. `EventCx::dispatch_child` passes non-pointer events by reference
+  without cloning string buffers.
 
 ## Layout
 
@@ -225,9 +225,10 @@ node when the build ends. `access_reach.rs` plans the seal.
   separate high range so dynamic IDs never collide with persistent map IDs. The map reserves every
   id a build passes through, even one from another map. It therefore never hands that number to a
   later node of the build. `App` reserves each widget's id, focus stops and `Widget::published_ids`
-  before layout and again right before each build, because layout can show a child such as a
-  header action. `SideRail` lists its item ids through `published_ids`. `App::id_for_key`, `EventCx::id_for_key`, `App::set_root` and
-  `App::update_root` keep widget rebuilds synchronized with the identifier map.
+  before layout and again right before each build, because layout can show a child such as a header
+  action. `SideRail` lists its item ids through `published_ids`. `App::id_for_key`,
+  `EventCx::id_for_key`, `App::set_root` and `App::update_root` keep widget rebuilds synchronized
+  with the identifier map.
 - **Lock.** Each node in one build gets its own id. A relation and a focus stop name a node by its
   id, so they can't tell two nodes on one id apart. A build is ambiguous when it assigns an id that
   it already assigned, either the given id or the id that one resolves to. It is also ambiguous when
@@ -647,37 +648,46 @@ chrome widgets.
 - **TxDiagram.** `widgets/tx_diagram.rs` paints a three-column flow diagram with quadratic
   connectors. It switches to a vertical linear layout below `520 * text_scale` logical points or
   whenever exact monetary amounts or fee lines would truncate. Box amounts, the fee and the fee
-  rate follow the whole-amount rule. Tall diagrams scroll vertically by
-  wheel, keyboard and `A11yAction::ScrollTo`, and paint visual warnings above the summary. Input
+  rate follow the whole-amount rule. Tall diagrams scroll vertically by wheel, keyboard and
+  `A11yAction::ScrollTo`. The transaction card paints its warnings below the fee and metadata
+  lines. Input
   boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize long
   addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee` enforces
   order-independent precedence where invalid sums override missing inputs, then returns
-  `TxFee::Unknown` when inputs are empty or missing. Visual flow and linear boxes cap each page at
-  `MAX_VISUAL_FLOW_NODES` (32) per side and offer keyboard and pointer page controls for larger
-  transactions. `Linear details` includes the transaction fee and splits warning, input and output
-  entries fairly across pages up to `MAX_A11Y_DETAIL_NODES` (128). Detail nodes carry per-entry
-  bounds, complete scripts up to 65,536 scalars, input sighash types and collision-free keys, and
-  paginate through `A11yAction::Press`.
+  `TxFee::Unknown` when inputs are empty or missing. One page model in `tx_diagram/pages.rs`
+  drives paint, the pointer pagers and `Linear details`, so every input, output and warning shows
+  on exactly one page. A side with more than `MAX_VISUAL_FLOW_NODES` (32) entries shows 31 a page
+  and a pager box that names its run and the page, such as `Inputs 32–33 of 33` and
+  `Page 2 of 3 · Next`. A side that runs out before the last page shows only its pager, such as
+  `All 33 inputs on earlier pages`, and never repeats an entry. More than four warnings show four
+  a page, with a pager line under them. The page count is the largest of the three lists. `Right`,
+  `Enter` and `Space` turn the page forward and `Left` turns it back. A press on a pager turns it
+  forward when the diagram's bounds show the press. Each pager box is measured from the label it
+  paints. `Linear details` holds the fee, then the warnings, inputs and outputs of the current
+  page, each at its painted rect, and an `Additional entries` button whose `A11yAction::Press`
+  turns the same page. A page holds at most 70 detail nodes, under `MAX_A11Y_DETAIL_NODES` (128).
+  Detail nodes carry complete scripts up to 65,536 scalars, input sighash types and collision-free
+  keys.
 - **Dialog and ColumnWidthDialog.** `widgets/dialog.rs` hosts a background widget and an internal
   modal sheet child that publishes `States::MODAL` only while open. Every child inside the open
-  sheet sits inside the modal node, so opening and closing never lock the window. Closing an
-  already closed dialog is a no-op. Reopening a dialog in the turn that closed it drops the
-  queued focus return. Initial focus resolves after layout so `focus_heading_first`
-  and layout-dependent children land cleanly. The heading becomes a focus stop when the content
-  offers none that the focus order would hold. `access_builder_stops.rs` decides that with the
-  order's own tests: the declaring widget takes keys, it is the stop's first declarer, and the
-  stop's node is focusable, enabled and accessible. The entire card interior scrolls vertically and keeps
-  focused controls visible across `Tab`, `Shift+Tab` and `A11yAction::Focus`. The focus target is
-  the focused node, or the active descendant of a focused composite such as a menu or a rail, so
-  keys that move an active row or item reveal it. A reflow that moves a target the viewport
-  showed brings it back into view, while a wheel scroll that left the target out of view stays. The sheet clips
-  off-screen focus rings and pauses wheel, paging and focus scrolling during live pointer captures.
-  Unhandled text-producing keys return `Handled::No` so macOS delivers paired text events into
-  dialog fields. Unhandled text and paste events also return `Handled::No` so `App` wipes secret
-  buffers while modal reach blocks background widgets. `ColumnWidthDialog` validates ASCII integers across its configured range
+  sheet sits inside the modal node, so opening and closing never lock the window. Closing an already
+  closed dialog is a no-op. Reopening a dialog in the turn that closed it drops the queued focus
+  return. Initial focus resolves after layout so `focus_heading_first` and layout-dependent children
+  land cleanly. The heading becomes a focus stop when the content offers none that the focus order
+  would hold. `access_builder_stops.rs` decides that with the order's own tests: the declaring
+  widget takes keys, it is the stop's first declarer, and the stop's node is focusable, enabled and
+  accessible. The entire card interior scrolls vertically and keeps focused controls visible across
+  `Tab`, `Shift+Tab` and `A11yAction::Focus`. The focus target is the focused node, or the active
+  descendant of a focused composite such as a menu or a rail, so keys that move an active row or
+  item reveal it. A reflow that moves a target the viewport showed brings it back into view, while a
+  wheel scroll that left the target out of view stays. The sheet clips off-screen focus rings and
+  pauses wheel, paging and focus scrolling during live pointer captures. Unhandled text-producing
+  keys return `Handled::No` so macOS delivers paired text events into dialog fields. Unhandled text
+  and paste events also return `Handled::No` so `App` wipes secret buffers while modal reach blocks
+  background widgets. `ColumnWidthDialog` validates ASCII integers across its configured range
   (default `16` to `4096` points) and syncs live field and preedit text. It clears invalid state on
-  edit and when a composition ends by any path, links errors through `described_by`, wraps narrow layouts and passes the entered caller
-  into callbacks.
+  edit and when a composition ends by any path, links errors through `described_by`, wraps narrow
+  layouts and passes the entered caller into callbacks.
 - **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
   check items, radio items, separators and submenus. It supports shortcut labels and matching,
   per-panel scrolling, depth bounds, durable entry keys and high-contrast active and disabled
@@ -870,18 +880,19 @@ chrome widgets.
   `ofw-secret` drop-hook wiping on backspace, `clear`, drop and panic unwind.
 - `tests/widget_goldens.rs` verifies exact 1x and 2x PNG frames in `tests/screens/` and the
   canonical accessibility tree fixture in `tests/trees/basic_widgets.json`.
-- `tests/side_rail.rs`, `tests/header_and_status.rs`, `tests/signer_tile.rs`,
-  `tests/tx_diagram.rs`, `tests/dialog.rs` and `tests/menu.rs` cover the composite chrome widgets.
+- `tests/side_rail.rs`, `tests/header_and_status.rs`, `tests/signer_tile.rs`, `tests/tx_diagram.rs`,
+  `tests/dialog.rs` and `tests/menu.rs` cover the composite chrome widgets.
   `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
-  `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_layer_regressions.rs`,
-  `tests/menu_command_paths.rs`, `tests/overlay_reopen.rs`, `tests/amount_whole.rs`,
-  `tests/clipped_controls.rs`, `tests/status_bar_state.rs`, `tests/dialog_scroll_focus.rs`,
-  `tests/reserved_chrome_ids.rs`,
+  `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`,
+  `tests/menu_layer_regressions.rs`, `tests/menu_command_paths.rs`, `tests/overlay_reopen.rs`,
+  `tests/amount_whole.rs`, `tests/clipped_controls.rs`, `tests/status_bar_state.rs`,
+  `tests/dialog_scroll_focus.rs`, `tests/reserved_chrome_ids.rs`,
   `tests/chrome_widgets_regressions.rs`, `tests/chrome_bar_regressions.rs`,
-  `tests/tx_diagram_regressions.rs` and `tests/tx_diagram_paging_regressions.rs` cover callbacks,
-  modal focus and scrolling, menu stacking, clamping, whole amounts and transaction paging. Unit
-  tests in `widgets/whole.rs`, `render_path.rs`, `sats.rs` and `live_queue_tests.rs` check
-  whole-word amount wrapping, scaled path fills, BIP-141 fee-rate rounding and bounded
+  `tests/tx_diagram_regressions.rs`, `tests/tx_diagram_paging_regressions.rs` and
+  `tests/tx_diagram_pages.rs` cover callbacks, modal focus and scrolling, menu stacking, clamping,
+  whole amounts and transaction paging. Unit tests in `widgets/whole.rs`,
+  `widgets/tx_diagram/pages.rs`, `render_path.rs`, `sats.rs` and `live_queue_tests.rs` check
+  whole-word amount wrapping, page runs, scaled path fills, BIP-141 fee-rate rounding and bounded
   live-queue priority.
 - `tests/chrome_goldens.rs` checks exact 1x and 2x PNG frames in `tests/screens/chrome-*.png`,
   canonical accessibility tree snapshots in `tests/trees/chrome_*.json` and the 200-percent text

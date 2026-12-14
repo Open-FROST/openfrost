@@ -3,6 +3,7 @@
 use ofw_raster::{Color, Path};
 
 use super::layout::DiagramLayout;
+use super::measure::TxCard;
 use super::model::{
     compute_fee, fee_display_parts, input_box_lines, output_box_lines, tx_meta_line, BoxLines,
     TxFee, TxModel,
@@ -101,7 +102,7 @@ fn paint_inputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
         );
         return;
     }
-    let slice = &model.inputs[layout.in_start..layout.in_start + layout.in_shown];
+    let slice = &model.inputs[layout.spec.inputs.range()];
     for (inp, &rect) in slice.iter().zip(&layout.input_rects) {
         paint_box(
             cx,
@@ -111,13 +112,10 @@ fn paint_inputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
             theme.line,
         );
     }
-    paint_overflow(
-        cx,
-        layout.in_pager_rect,
-        layout.input_overflow,
-        "inputs",
-        layout,
-    );
+    let pager = layout
+        .spec
+        .side_pager(layout.spec.inputs, "Input", "Inputs");
+    paint_pager(cx, layout.in_pager_rect, pager);
 }
 
 fn paint_outputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
@@ -133,7 +131,7 @@ fn paint_outputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
         }
         return;
     }
-    let slice = &model.outputs[layout.out_start..layout.out_start + layout.out_shown];
+    let slice = &model.outputs[layout.spec.outputs.range()];
     for (out, &rect) in slice.iter().zip(&layout.output_rects) {
         let (fill, border) = if out.is_inferred_change {
             (theme.surface, theme.ink)
@@ -142,37 +140,17 @@ fn paint_outputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
         };
         paint_box(cx, rect, &output_box_lines(out), fill, border);
     }
-    paint_overflow(
-        cx,
-        layout.out_pager_rect,
-        layout.output_overflow,
-        "outputs",
-        layout,
-    );
+    let pager = layout
+        .spec
+        .side_pager(layout.spec.outputs, "Output", "Outputs");
+    paint_pager(cx, layout.out_pager_rect, pager);
 }
 
-fn paint_overflow(
-    cx: &mut PaintCx,
-    rect: Option<Rect>,
-    count: usize,
-    noun: &str,
-    layout: &DiagramLayout,
-) {
-    if count == 0 {
-        return;
-    }
-    if let Some(r) = rect {
+/// `paint_pager` paints a side's pager box with the lines its height was measured from.
+fn paint_pager(cx: &mut PaintCx, rect: Option<Rect>, lines: Option<BoxLines>) {
+    if let (Some(r), Some(lines)) = (rect, lines) {
         let theme = *cx.theme();
-        let over = BoxLines {
-            primary: format!("+ {count} more {noun}"),
-            tag: None,
-            amount: format!(
-                "Page {} of {} · Next",
-                layout.visual_page + 1,
-                layout.visual_pages
-            ),
-        };
-        paint_box(cx, r, &over, theme.surface_alt, theme.ink);
+        paint_box(cx, r, &lines, theme.surface_alt, theme.ink);
     }
 }
 
@@ -192,17 +170,11 @@ fn paint_tx_center(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
     };
     cx.stroke_rect(rect, w, col);
     let y = rect.y + BOX_PAD_Y + paint_tx_heading(cx, rect, rect.y + BOX_PAD_Y, warn);
-    paint_tx_body(cx, rect, y, fee, model, &layout.warning_lines);
+    paint_tx_body(cx, rect, y, fee, model);
+    paint_warnings(cx, &layout.card);
 }
 
-fn paint_tx_body(
-    cx: &mut PaintCx,
-    rect: Rect,
-    mut y: f32,
-    fee: TxFee,
-    model: &TxModel,
-    warning_lines: &[String],
-) {
+fn paint_tx_body(cx: &mut PaintCx, rect: Rect, mut y: f32, fee: TxFee, model: &TxModel) {
     let (theme, x) = (*cx.theme(), rect.x + BOX_PAD_X);
     let w = (rect.w - BOX_PAD_X * 2.0).max(0.0);
     let (fee_line, rate_line) = fee_display_parts(fee, model.weight_wu);
@@ -212,14 +184,18 @@ fn paint_tx_body(
         y += draw_amount(cx, Point::new(x, y), w, &rate, theme.ink);
     }
     let meta = tx_meta_line(model);
-    y += draw_line(cx, Point::new(x, y), w, &meta, small, theme.muted_text);
-    if !warning_lines.is_empty() {
-        y += 4.0;
-        let pt = theme.font_size(small);
-        let lh = cx.fonts().for_style(small).line_metrics(pt).height();
-        for line in warning_lines {
-            cx.draw_text(line, Point::new(x, y), small, theme.ink);
-            y += lh;
+    let _ = draw_line(cx, Point::new(x, y), w, &meta, small, theme.muted_text);
+}
+
+/// `paint_warnings` paints the page's warnings and the warning pager at the rects layout gave.
+fn paint_warnings(cx: &mut PaintCx, card: &TxCard) {
+    let (ink, small) = (cx.theme().ink, TextStyle::Small);
+    for block in card.warnings.iter().chain(&card.note) {
+        // Layout sized each block from its line count, so its height gives the line height.
+        let lh = block.rect.h / block.lines.len().max(1) as f32;
+        for (i, line) in block.lines.iter().enumerate() {
+            let at = Point::new(block.rect.x, block.rect.y + i as f32 * lh);
+            cx.draw_text(line, at, small, ink);
         }
     }
 }
