@@ -23,39 +23,44 @@ pub(super) fn emit_details_group(
     targets: &TargetMap,
     b: &mut A11yBuilder,
 ) -> Option<NodeId> {
+    // A layout cut for another model, as one from before `set_model` is until the next layout,
+    // shows none of this model's entries, so the details wait for the next layout.
+    let spec = layout.spec;
+    let warns = spec.warnings.shown_of(&model.warnings)?;
+    let sides = (
+        spec.inputs.shown_of(&model.inputs)?,
+        spec.outputs.shown_of(&model.outputs)?,
+    );
     let gid = b.id_for_key(A11yKey::model("ofw-ui:tx-details", wid.raw()));
     let bounds = layout.details_group.translate(b.origin());
     let group = A11yNode::new(gid, Role::Group, "Linear details", bounds);
     let live = b.with_node(group, |b| {
         let mut seen = BTreeMap::new();
         emit_fee_detail(wid, model, layout.card.fee.translate(b.origin()), b);
-        let warns = &model.warnings[layout.spec.warnings.range()];
         for (warn, block) in warns.iter().zip(&layout.card.warnings) {
             let bounds = block.rect.translate(b.origin());
             emit_warning_detail(wid, warn, bounds, &mut seen, b);
         }
-        emit_io_details(wid, model, layout, &mut seen, b);
+        emit_io_details(wid, sides, layout, &mut seen, b);
         emit_pager_details(wid, layout, targets, b);
     });
     Some(live)
 }
 
+/// `emit_io_details` publishes the inputs and outputs the page shows, `sides`, at their boxes.
 fn emit_io_details(
     wid: NodeId,
-    model: &TxModel,
+    (inputs, outputs): (&[TxInput], &[TxOutput]),
     layout: &DiagramLayout,
     seen: &mut BTreeMap<String, usize>,
     b: &mut A11yBuilder,
 ) {
-    let (ins, outs) = (layout.spec.inputs, layout.spec.outputs);
-    let inputs = model.inputs[ins.range()].iter().zip(&layout.input_rects);
-    let small_h = layout.small_h;
-    for (offset, (inp, rect)) in inputs.enumerate() {
+    let (first, small_h) = (layout.spec.inputs.start, layout.small_h);
+    for (offset, (inp, rect)) in inputs.iter().zip(&layout.input_rects).enumerate() {
         let at = (rect.translate(b.origin()), small_h);
-        emit_input_detail(wid, ins.start + offset, inp, at, seen, b);
+        emit_input_detail(wid, first + offset, inp, at, seen, b);
     }
-    let outputs = model.outputs[outs.range()].iter().zip(&layout.output_rects);
-    for (out, rect) in outputs {
+    for (out, rect) in outputs.iter().zip(&layout.output_rects) {
         emit_output_detail(wid, out, (rect.translate(b.origin()), small_h), seen, b);
     }
 }

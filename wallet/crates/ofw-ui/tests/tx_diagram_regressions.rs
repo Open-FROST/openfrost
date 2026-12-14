@@ -3,8 +3,9 @@
 use std::any::Any;
 
 use ofw_ui::{
-    compute_fee, A11yAction, A11yKey, A11yResult, App, Event, Key, Mods, NodeId, NodeIdMap, Point,
-    Size, Theme, TxDiagram, TxFee, TxInput, TxModel, TxOutput, MAX_A11Y_DETAIL_NODES, MAX_BTC_SATS,
+    compute_fee, A11yAction, A11yKey, A11yResult, App, Dialog, Event, Key, Label, Mods, NodeId,
+    NodeIdMap, Point, Size, Theme, TxDiagram, TxFee, TxInput, TxModel, TxOutput,
+    MAX_A11Y_DETAIL_NODES, MAX_BTC_SATS,
 };
 
 fn mk_in(vout: u32, val: Option<u64>, label: Option<&str>, sighash: Option<&str>) -> TxInput {
@@ -215,4 +216,38 @@ fn an_empty_input_side_measures_the_text_it_paints() {
     let bg = canvas.pixel(x0, y0);
     let ink = (y0..y0 + GAP_ROWS as u32).any(|y| (x0..x1).any(|x| canvas.pixel(x, y) != bg));
     assert!(!ink, "the empty input box painted text below its bounds");
+}
+
+/// `names` lists the names of the nodes `app` publishes, after checking the snapshot is valid.
+fn names(app: &App) -> Vec<String> {
+    let snap = app.a11y_snapshot();
+    if let Err(err) = snap.validate() {
+        panic!("the snapshot is invalid: {err:?}");
+    }
+    snap.nodes.iter().map(|n| n.name.clone()).collect()
+}
+
+#[test]
+fn a_model_replaced_while_its_dialog_has_no_room_publishes_and_lays_out_again() {
+    let model = long_script_model("5120aa");
+    let mut dlg = Dialog::new(Label::new("Wallet"), TxDiagram::new(model.clone()));
+    let _ = dlg.open_from(None);
+    let mut app = App::new(Box::new(dlg), Theme::light());
+    let room = Size::new(640.0, 480.0);
+    app.resize(room, 1.0);
+    assert!(names(&app).contains(&"Output 2".to_string()));
+    app.resize(Size::ZERO, 1.0);
+    let one = TxModel {
+        outputs: model.outputs[..1].to_vec(),
+        ..model
+    };
+    let _ = app.update_root(|r, _| {
+        let dlg = (r as &mut dyn Any).downcast_mut::<Dialog>().unwrap();
+        let content = dlg.content_mut() as &mut dyn Any;
+        content.downcast_mut::<TxDiagram>().unwrap().set_model(one);
+    });
+    assert!(!names(&app).contains(&"Output 2".to_string()));
+    app.resize(room, 1.0);
+    let shown = names(&app);
+    assert!(shown.contains(&"Output 1".to_string()) && !shown.contains(&"Output 2".to_string()));
 }

@@ -99,7 +99,9 @@ fn paint_inputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
         paint_empty_box(cx, layout.input_rects.first().copied(), true);
         return;
     }
-    let slice = &model.inputs[layout.spec.inputs.range()];
+    let Some(slice) = layout.spec.inputs.shown_of(&model.inputs) else {
+        return;
+    };
     for (inp, &rect) in slice.iter().zip(&layout.input_rects) {
         paint_box(
             cx,
@@ -121,7 +123,9 @@ fn paint_outputs(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
         paint_empty_box(cx, layout.output_rects.first().copied(), false);
         return;
     }
-    let slice = &model.outputs[layout.spec.outputs.range()];
+    let Some(slice) = layout.spec.outputs.shown_of(&model.outputs) else {
+        return;
+    };
     for (out, &rect) in slice.iter().zip(&layout.output_rects) {
         let (fill, border) = if out.is_inferred_change {
             (theme.surface, theme.ink)

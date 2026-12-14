@@ -56,6 +56,14 @@ impl Slice {
         self.start..self.start + self.shown
     }
 
+    /// `shown_of` gives the run of `items` this slice shows, or `None` when the slice was cut for a
+    /// list of another length, as a layout from before the model changed is.
+    pub(super) fn shown_of<T>(self, items: &[T]) -> Option<&[T]> {
+        (self.total == items.len())
+            .then(|| items.get(self.range()))
+            .flatten()
+    }
+
     /// `range_text` names the run: `Inputs 32–33 of 33`, `Input 33 of 33`, or
     /// `All 33 inputs on earlier pages` once a shorter list has run out.
     fn range_text(self, one: &str, many: &str) -> String {
@@ -180,5 +188,14 @@ mod tests {
             "All 33 inputs on earlier pages"
         );
         assert_eq!(PageSpec::new(&m, 3).page, 0);
+    }
+
+    #[test]
+    fn a_slice_shows_nothing_of_a_list_it_was_not_cut_for() {
+        let spec = PageSpec::new(&model(2, 0), 0);
+        let (two, one) = (model(2, 0).outputs, model(1, 0).outputs);
+        assert_eq!(spec.outputs.shown_of(&two).map(<[_]>::len), Some(2));
+        assert_eq!(spec.outputs.shown_of(&one), None);
+        assert_eq!(Slice::default().shown_of(&one), None);
     }
 }

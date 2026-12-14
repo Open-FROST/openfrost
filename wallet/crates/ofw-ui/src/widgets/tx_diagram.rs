@@ -92,11 +92,14 @@ impl TxDiagram {
         self.scroll_y
     }
 
-    /// `set_model` replaces the displayed [`TxModel`] and resets scroll and pagination.
+    /// `set_model` replaces the displayed [`TxModel`] and resets scroll and pagination. It drops
+    /// the layout cut for the old model, so nothing paints or publishes that model's pages before
+    /// the next layout.
     pub fn set_model(&mut self, model: TxModel) {
         self.model = model;
         self.scroll_y = 0.0;
         self.visual_page = 0;
+        self.layout = DiagramLayout::default();
     }
 
     /// `visual_page` returns the zero-based page index that paint, the pagers and the

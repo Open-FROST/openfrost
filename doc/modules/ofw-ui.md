@@ -697,8 +697,13 @@ chrome widgets.
   longer one splits into parts of 65,536 characters, such as `Script, part 1 of 2`, so a hex script
   splits between bytes. An identifier takes at most four parts, 131,072 bytes of script, more than
   the 100,000-byte data-carrier outputs Bitcoin Core 30 relays. Past that, its last part says how
-  many bytes it leaves out, such as `Script, part 4 of 4, 3 more bytes not shown`. So an entry holds
-  at most nine nodes. Detail nodes carry input sighash types and collision-free keys.
+  many bytes it leaves out, such as `Script, part 4 of 4, 3 more bytes not shown`. No standard
+  transaction carries an output script over 100,000 bytes, as `MAX_STANDARD_TX_WEIGHT` is 400,000
+  weight units, so a larger script belongs to a refusal in the signing flow, not to more nodes. An
+  entry holds at most nine nodes. Detail nodes carry input sighash types and collision-free keys.
+  `set_model` drops the layout cut for the old model. Paint and `Linear details` show no entries of
+  a page cut for a list of another length, so a model replaced while the diagram has no room, as in
+  a dialog with no space, waits for the next layout.
 - **Dialog and ColumnWidthDialog.** `widgets/dialog.rs` hosts a background widget and an internal
   modal sheet child that publishes `States::MODAL` only while open. Every child inside the open
   sheet sits inside the modal node, so opening and closing never lock the window. Closing an already
