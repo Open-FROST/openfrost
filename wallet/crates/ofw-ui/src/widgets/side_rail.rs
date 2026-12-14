@@ -229,6 +229,10 @@ impl Widget for SideRail {
         self.perform_rail_a11y(id, action)
     }
 
+    fn published_ids(&self) -> Vec<NodeId> {
+        self.items.iter().map(|item| item.id).collect()
+    }
+
     fn children(&self) -> Vec<&dyn Widget> {
         Vec::new()
     }

@@ -17,14 +17,31 @@ use crate::widget::{LayoutCx, Widget};
 use crate::widgets::dialog::{resolve_dialog_initial_focus, scroll_dialogs_for_focus};
 use crate::widgets::MenuLayer;
 
+/// `reserve_widget_ids` reserves every id the tree under `widget` answers: each widget's id, focus
+/// stops and published ids. `App` runs it before layout and again right before each build,
+/// because layout can show a child, so no node of the build takes one of those numbers.
 pub(crate) fn reserve_widget_ids(widget: &dyn Widget, id_map: &mut NodeIdMap) {
     id_map.reserve_existing(widget.id());
-    for stop in widget.focus_stops() {
-        id_map.reserve_existing(stop);
+    for id in widget
+        .focus_stops()
+        .into_iter()
+        .chain(widget.published_ids())
+    {
+        id_map.reserve_existing(id);
     }
     for child in widget.children() {
         reserve_widget_ids(child, id_map);
     }
+}
+
+/// `reserve_and_build` builds the first snapshot after reserving the ids that layout revealed.
+fn reserve_and_build(
+    root: &dyn Widget,
+    id_map: &mut NodeIdMap,
+    size: Size,
+) -> (A11ySnapshot, BuildRecord) {
+    reserve_widget_ids(root, id_map);
+    build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION)
 }
 
 /// `drain_widget_queues` takes the effects, accessibility events and focus request each widget
@@ -208,15 +225,14 @@ pub(crate) fn initial_focus_and_snapshot(
     let mut layout_cx = LayoutCx::new(theme, fonts, DEFAULT_SCALE);
     let _ = root.layout(&mut layout_cx, size);
     let initial_req = drain_focus_requests(root);
-    let (mut snapshot, mut build) =
-        build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION);
+    let (mut snapshot, mut build) = reserve_and_build(root, id_map, size);
     let mut focus = FocusManager::new();
     let order = build.focus_order(&snapshot);
     let (dlg_req, _) = resolve_dialog_initial_focus(root, &snapshot, id_map, &order);
     let _ = apply_focus_pair(&mut focus, id_map, &order, initial_req, dlg_req);
     if scroll_focused_dialog(root, &snapshot, id_map, focus.current(), true) {
         let _ = root.layout(&mut layout_cx, size);
-        (snapshot, build) = build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION);
+        (snapshot, build) = reserve_and_build(root, id_map, size);
     }
     apply_focus_to_snapshot(&mut snapshot, focus.current());
     (focus, snapshot, build)

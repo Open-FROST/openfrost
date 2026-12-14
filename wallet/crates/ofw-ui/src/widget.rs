@@ -57,6 +57,13 @@ pub trait Widget: std::any::Any {
         }
     }
 
+    /// `published_ids` lists the node ids this widget publishes besides its own id and focus
+    /// stops, such as the items of a composite. `App` reserves them before each build, so the map
+    /// never hands one of those numbers to another node of the same build.
+    fn published_ids(&self) -> Vec<NodeId> {
+        Vec::new()
+    }
+
     /// `build_a11y` emits this widget's own semantic nodes into `builder`, returning `None` for
     /// paint-only parts.
     ///

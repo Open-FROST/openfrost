@@ -205,6 +205,7 @@ impl App {
     /// `build_raw_next` builds the next snapshot and records the widgets that build found secure.
     fn build_raw_next(&mut self) -> A11ySnapshot {
         let revision = self.snapshot.revision.saturating_add(1);
+        reserve_widget_ids(self.root.as_ref(), &mut self.id_map);
         let (next, build) = build_raw_snapshot(
             self.root.as_ref(),
             &mut self.id_map,

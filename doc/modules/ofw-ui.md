@@ -224,7 +224,9 @@ node when the build ends. `access_reach.rs` plans the seal.
   older forgotten model key gets a fresh id. `NodeId::next` allocates monotonic dynamic IDs from a
   separate high range so dynamic IDs never collide with persistent map IDs. The map reserves every
   id a build passes through, even one from another map. It therefore never hands that number to a
-  later node of the build. `App::id_for_key`, `EventCx::id_for_key`, `App::set_root` and
+  later node of the build. `App` reserves each widget's id, focus stops and `Widget::published_ids`
+  before layout and again right before each build, because layout can show a child such as a
+  header action. `SideRail` lists its item ids through `published_ids`. `App::id_for_key`, `EventCx::id_for_key`, `App::set_root` and
   `App::update_root` keep widget rebuilds synchronized with the identifier map.
 - **Lock.** Each node in one build gets its own id. A relation and a focus stop name a node by its
   id, so they can't tell two nodes on one id apart. A build is ambiguous when it assigns an id that
@@ -874,6 +876,7 @@ chrome widgets.
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_layer_regressions.rs`,
   `tests/menu_command_paths.rs`, `tests/overlay_reopen.rs`, `tests/amount_whole.rs`,
   `tests/clipped_controls.rs`, `tests/status_bar_state.rs`, `tests/dialog_scroll_focus.rs`,
+  `tests/reserved_chrome_ids.rs`,
   `tests/chrome_widgets_regressions.rs`, `tests/chrome_bar_regressions.rs`,
   `tests/tx_diagram_regressions.rs` and `tests/tx_diagram_paging_regressions.rs` cover callbacks,
   modal focus and scrolling, menu stacking, clamping, whole amounts and transaction paging. Unit
