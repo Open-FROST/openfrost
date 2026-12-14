@@ -153,7 +153,7 @@ fn strip_scheme(uri: &str) -> Result<&str, WalletError> {
 
 fn split_address_and_query(rest: &str) -> Result<(&str, Option<&str>), WalletError> {
     match rest.split_once('?') {
-        Some((addr, q)) if !addr.is_empty() && !q.is_empty() => Ok((addr, Some(q))),
+        Some((addr, q)) if !addr.is_empty() => Ok((addr, Some(q))),
         None if !rest.is_empty() => Ok((rest, None)),
         _ => Err(WalletError::InvalidUri),
     }

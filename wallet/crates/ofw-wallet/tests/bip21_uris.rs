@@ -153,3 +153,30 @@ fn bip21_amounts_accept_every_spelling_of_the_grammar() {
         format!("bitcoin:{MAIN_ADDR}?amount=0.5")
     );
 }
+
+#[test]
+fn bip21_amounts_are_percent_decoded_before_parsing() {
+    for amount in ["0%2E5", "%30.5", "0.%35"] {
+        let uri = parse_main(&format!("bitcoin:{MAIN_ADDR}?amount={amount}")).unwrap();
+        assert_eq!(uri.amount_sats(), Some(50_000_000), "{amount}");
+    }
+    let bad = parse_main(&format!("bitcoin:{MAIN_ADDR}?amount=0%2B5"));
+    assert_eq!(bad.err(), Some(WalletError::InvalidAmount));
+}
+
+#[test]
+fn bip21_skips_empty_query_components() {
+    for query in ["", "&", "amount=.5&", "&&amount=.5", "amount=.5&&label=Tea"] {
+        let uri = parse_main(&format!("bitcoin:{MAIN_ADDR}?{query}"));
+        assert!(uri.is_ok(), "{query:?}");
+    }
+    let tea = parse_main(&format!("bitcoin:{MAIN_ADDR}?amount=.5&&label=Tea")).unwrap();
+    assert_eq!(
+        (tea.amount_sats(), tea.label()),
+        (Some(50_000_000), Some("Tea"))
+    );
+    for query in ["=value", "amount=.5&=x"] {
+        let uri = parse_main(&format!("bitcoin:{MAIN_ADDR}?{query}"));
+        assert_eq!(uri.err(), Some(WalletError::InvalidUri), "{query:?}");
+    }
+}

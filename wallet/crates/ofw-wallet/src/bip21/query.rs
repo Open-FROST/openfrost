@@ -13,7 +13,7 @@ pub(super) type QueryFields = (Option<u64>, Option<String>, Option<String>);
 pub(super) fn parse_query(query: &str) -> Result<QueryFields, WalletError> {
     let mut fields = (None, None, None);
     let mut seen_keys = BTreeSet::new();
-    for pair in query.split('&') {
+    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
         let (raw_key, raw_val) = pair
             .split_once('=')
             .map_or((pair, None), |(k, v)| (k, Some(v)));
@@ -41,7 +41,10 @@ fn apply_query_pair(
     out: &mut QueryFields,
 ) -> Result<(), WalletError> {
     match (key, raw_val) {
-        ("amount", Some(v)) => out.0 = Some(parse_btc_to_sats(&canonical_amount(v)?)?),
+        ("amount", Some(v)) => {
+            let decoded = percent_decode(v)?;
+            out.0 = Some(parse_btc_to_sats(&canonical_amount(&decoded)?)?);
+        }
         ("label", Some(v)) => {
             let s = percent_decode(v)?;
             validate_text_field(Some(&s))?;
