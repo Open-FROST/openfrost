@@ -132,6 +132,16 @@ fn card_skips_unknown_label_types_like_jsonl_import() {
 }
 
 #[test]
+fn card_labels_past_the_secret_scan_budget_are_a_typed_refusal() {
+    let json = sample_card().to_json().unwrap();
+    let flood = json.replace("SecretVaultLabel", &"5H".repeat(300));
+    assert_eq!(
+        WalletCard::parse_json(&flood, NET),
+        Err(WalletError::PrivateKeyRefused)
+    );
+}
+
+#[test]
 fn wallet_card_labels_round_trip_independent_of_insert_order() {
     let mut card = sample_card();
     let mut labels = LabelStore::new();

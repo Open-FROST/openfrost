@@ -17,6 +17,9 @@ use crate::{WalletError, WalletNetwork};
 /// Maximum JSON byte length accepted for a single BIP-329 JSONL line (512 KiB).
 const MAX_LINE_BYTES: usize = 512 * 1024;
 
+/// Longest Bitcoin address string: BIP-173 caps a Bech32 string at 90 characters.
+const MAX_ADDRESS_LEN: usize = 90;
+
 /// Parses one BIP-329 JSON line, returning `Ok(None)` for unknown string record types.
 pub(super) fn parse_line_optional(
     line: &str,
@@ -165,6 +168,9 @@ fn parse_txid_ref(raw: &str) -> Result<String, WalletError> {
 }
 
 fn parse_addr_ref(raw: &str, expected_net: WalletNetwork) -> Result<String, WalletError> {
+    if raw.len() > MAX_ADDRESS_LEN {
+        return Err(WalletError::InvalidLabelRecord);
+    }
     let unchecked = Address::from_str(raw).map_err(|_| WalletError::InvalidLabelRecord)?;
     let btc_net = expected_net.to_bitcoin_network();
     if !unchecked.is_valid_for_network(btc_net) {

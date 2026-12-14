@@ -57,9 +57,9 @@ so results stay byte-for-byte deterministic.
   record with that origin first and a record without an origin as the fallback. It never returns
   a record of another origin, so one account never shows another account's label.
   It caps a document at `16 MiB`, a label at `64 KiB`, and the store at `100_000` records and
-  `12 MiB`. The store counts each record as its exact compact JSON line, escapes and synced
-  `spendable` flags included. An edit that would pass the cap fails and changes nothing, so every
-  export re-imports.
+  `12 MiB`. An `addr` reference over 90 bytes fails before address decoding. The store counts each
+  record as its exact compact JSON line, escapes and synced `spendable` flags included. An edit
+  that would pass the cap fails and changes nothing, so every export re-imports.
 - **`card/`.** `WalletCard` parses, validates, and encodes version-1 public wallet cards: the name,
   network, descriptor, optional threshold, birthday height, signers, and optional labels. Each
   signer holds a slot, a name, a kind, a manufacturer, a stable id, and an optional fingerprint.
@@ -124,11 +124,12 @@ type. A format that needs a key into wallet data uses the smallest pure type, su
 
 - **Key refusal.** `WalletDescriptor::parse`, `Bip21Uri`, `LabelStore`, and `WalletCard` reject
   extended private keys and WIF secrets with `WalletError::PrivateKeyRefused`. The descriptor scan
-  covers the whole input and skips only a well-formed trailing checksum, so text after any other
-  `#` gets the same scan. `from_pair` scans both inputs before it parses either input. The scan
-  decodes a Base58 window only when the window starts
-  with a prefix that every key of its kind shares. One scan decodes at most 256 candidates. A scan
-  that needs more refuses its input, so decoy text can't hide a later secret. Errors never echo
+  covers the whole input and skips only a well-formed trailing checksum, so text after any other `#`
+  gets the same scan. `from_pair` scans both inputs before it parses either input. The scan decodes
+  a Base58 window only when the window starts with a prefix that every key of its kind shares. One
+  scan decodes at most 256 candidates. A scan that needs more refuses its input with the same
+  `PrivateKeyRefused`, so decoy text can't hide a later secret. A label with more than 256
+  WIF-prefixed windows is therefore refused, also inside a label import or a card. Errors never echo
   input.
 - **Proof tokens.** Only `verify_raw_tx` creates `VerifiedTx`, so a caller can't pass an
   unverified transaction where the API needs a verified transaction.

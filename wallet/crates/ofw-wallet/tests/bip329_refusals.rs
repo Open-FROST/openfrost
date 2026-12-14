@@ -73,3 +73,29 @@ fn escaped_label_at_the_cap_merges_and_round_trips() {
     assert_eq!(again.import_jsonl(&exported, NET), Ok(1));
     assert_eq!(again.export_jsonl(), exported);
 }
+
+#[test]
+fn long_addr_refs_fail_before_address_decoding() {
+    for reference in ["1".repeat(500_000), format!("bc1q{}", "q".repeat(500_000))] {
+        let line = format!(r#"{{"type":"addr","ref":"{reference}","label":"x"}}"#);
+        let res = LabelStore::new().import_jsonl(&line, NET);
+        assert_eq!(res, Err(WalletError::InvalidLabelRecord));
+    }
+}
+
+#[test]
+fn labels_past_the_secret_scan_budget_are_a_typed_refusal() {
+    let flood = "5H".repeat(300);
+    let mut store = LabelStore::new();
+    let line = format!(r#"{{"type":"tx","ref":"{SAMPLE_TXID}","label":"{flood}"}}"#);
+    assert_eq!(
+        store.import_jsonl(&line, NET),
+        Err(WalletError::PrivateKeyRefused)
+    );
+    let set = store.set_label(Bip329Type::Tx, SAMPLE_TXID, &flood, NET);
+    assert_eq!(set, Err(WalletError::PrivateKeyRefused));
+    let within = "5H".repeat(100);
+    store
+        .set_label(Bip329Type::Tx, SAMPLE_TXID, &within, NET)
+        .unwrap();
+}
