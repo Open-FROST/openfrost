@@ -34,6 +34,7 @@ pub(crate) fn metadata_dev_ino(meta: &Metadata) -> (u64, u64) {
 /// Creates a new directory with mode `0o700`.
 pub(crate) fn create_dir_0700(path: &Path) -> io::Result<()> {
     validate_no_follow_path(path)?;
+    crate::fault::point("mkdir")?;
     DirBuilder::new().mode(0o700).create(path)
 }
 
@@ -47,7 +48,7 @@ pub(crate) fn sync_parent_dir(path: &Path) -> io::Result<()> {
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NONBLOCK)
         .open(parent)?;
-    dir.sync_all()
+    crate::fs_atomic::sync(&dir)
 }
 
 pub(crate) fn ensure_owned_dir(meta: &Metadata, check_mode: bool) -> io::Result<(u64, u64)> {
@@ -128,6 +129,7 @@ pub(crate) fn open_file_read_hardened(path: &Path) -> io::Result<File> {
 /// Creates a brand-new mode `0o600` regular file with `create_new(true)` and `O_NOFOLLOW | O_NONBLOCK`.
 pub(crate) fn create_file_0600_new(path: &Path) -> io::Result<File> {
     validate_no_follow_path(path)?;
+    crate::fault::point("create")?;
     let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
     let file = OpenOptions::new()
         .write(true)

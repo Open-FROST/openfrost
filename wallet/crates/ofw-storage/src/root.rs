@@ -11,7 +11,7 @@ use ofw_keyslot::{IoError, Root, MAX_KEYRING_LEN, STATE_DIR_PREFIX};
 
 use crate::dir_origin::DirOrigin;
 use crate::fs_atomic::{
-    erase_state_dir_at, erase_wallet_dir_entries, read_capped, write_temp_and_sync,
+    erase_state_dir_at, erase_wallet_dir_entries, read_capped, rename, sync, write_temp_and_sync,
 };
 use crate::fs_open::{
     anchor_canonical_path, check_regular_single_link, create_dir_0700, ensure_dir_empty,
@@ -148,7 +148,9 @@ impl HardenedRoot {
     pub(crate) fn remove_locked_dir(self) -> Result<(), StorageError> {
         self.verify_root_identity("erase_wallet")
             .map_err(|e| StorageError::Io("erase_wallet", e.kind()))?;
-        fs::remove_dir(&self.path).map_err(|e| StorageError::Io("erase_wallet", e.kind()))?;
+        crate::fault::point("rmdir")
+            .and_then(|()| fs::remove_dir(&self.path))
+            .map_err(|e| StorageError::Io("erase_wallet", e.kind()))?;
         sync_parent_dir(&self.path).map_err(|e| StorageError::Io("sync_parent", e.kind()))
     }
 }
@@ -183,7 +185,7 @@ impl Root for HardenedRoot {
             let _ = unlink_at(&self.dir_fd, KEYRING_TEMP_FILE, false);
             map_io("write_temp", e)
         })?;
-        self.dir_fd.sync_all().map_err(|e| map_io("write_temp", e))
+        sync(&self.dir_fd).map_err(|e| map_io("write_temp", e))
     }
 
     fn replace_keyring(&mut self) -> Result<(), IoError> {
@@ -199,19 +201,19 @@ impl Root for HardenedRoot {
         {
             return Err(IoError::new("replace_keyring", ErrorKind::NotFound));
         }
-        fs::rename(&temp, &target).map_err(|e| map_io("replace_keyring", e))
+        rename(&temp, &target).map_err(|e| map_io("replace_keyring", e))
     }
 
     fn sync_root(&mut self) -> Result<(), IoError> {
         self.verify_root_identity("sync_root")?;
-        self.dir_fd.sync_all().map_err(|e| map_io("sync_root", e))
+        sync(&self.dir_fd).map_err(|e| map_io("sync_root", e))
     }
 
     fn sync_keyring(&mut self) -> Result<(), IoError> {
         self.verify_root_identity("sync_keyring")?;
         let file = open_file_read_hardened(&self.path.join(KEYRING_FILE))
             .map_err(|e| map_io("sync_keyring", e))?;
-        file.sync_all().map_err(|e| map_io("sync_keyring", e))
+        sync(&file).map_err(|e| map_io("sync_keyring", e))
     }
 
     fn delete_temp(&mut self) -> Result<(), IoError> {

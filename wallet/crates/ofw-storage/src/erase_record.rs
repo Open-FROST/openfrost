@@ -4,7 +4,7 @@
 
 use std::io::ErrorKind;
 
-use crate::fs_atomic::{read_capped, write_atomic, AtomicWriteError};
+use crate::fs_atomic::{read_capped, sync, write_atomic, AtomicWriteError};
 use crate::fs_unix::unlink_at;
 use crate::layout::{ERASE_FILE, ERASE_RECORD, ERASE_TEMP_FILE};
 use crate::root::HardenedRoot;
@@ -51,6 +51,6 @@ pub(crate) fn remove_erase_record(root: &HardenedRoot) -> Result<(), StorageErro
         .map_err(|e| StorageError::Io(OP, e.kind()))?;
     let fd = root.dir_fd();
     unlink_at(&fd, ERASE_FILE, false)
-        .and_then(|()| fd.sync_all())
+        .and_then(|()| sync(&fd))
         .map_err(|e| StorageError::Io(OP, e.kind()))
 }

@@ -13,7 +13,7 @@ use ofw_secret::Secret;
 use crate::entropy::{draw_nonce, OsEntropy};
 #[cfg(test)]
 use crate::fs_atomic::write_atomic_with_syncs;
-use crate::fs_atomic::{read_capped, write_atomic, AtomicWriteError};
+use crate::fs_atomic::{read_capped, sync, write_atomic, AtomicWriteError};
 use crate::fs_open::{create_dir_0700, metadata_dev_ino, open_dir_hardened};
 use crate::fs_unix::unlink_at;
 use crate::layout::{STATE_FILE, STATE_TEMP_FILE};
@@ -145,7 +145,7 @@ impl WalletStates {
             let io = |err: std::io::Error| StorageError::Io("adopt_state", err.kind());
             let (dir_fd, _) = open_dir_hardened(&dir).map_err(io)?;
             unlink_at(&dir_fd, STATE_TEMP_FILE, false).map_err(io)?;
-            dir_fd.sync_all().map_err(io)?;
+            sync(&dir_fd).map_err(io)?;
         }
         let mut key_copy = Secret::try_with_capacity(32).map_err(|_| FormatError::Capacity)?;
         key_copy
@@ -216,13 +216,13 @@ impl WalletStates {
                 temp,
                 sealed,
                 |_| Err(std::io::Error::from(ErrorKind::WriteZero)),
-                File::sync_all,
+                sync,
             );
         }
         #[cfg(test)]
         if self.fail_next_post_sync {
             self.fail_next_post_sync = false;
-            return write_atomic_with_syncs(dir_fd, target, temp, sealed, File::sync_all, |_| {
+            return write_atomic_with_syncs(dir_fd, target, temp, sealed, sync, |_| {
                 Err(std::io::Error::from(ErrorKind::Interrupted))
             });
         }
@@ -264,7 +264,7 @@ impl States for WalletStates {
             &sealed,
         )
         .map_err(|_| StateError::Io)?;
-        self.root_fd.sync_all().map_err(|_| StateError::Io)
+        sync(&self.root_fd).map_err(|_| StateError::Io)
     }
 
     fn check(&mut self, state_gen: u64, key: &StateKey) -> Result<(), StateError> {

@@ -21,6 +21,7 @@ mod dir_origin;
 mod entropy;
 mod erase_record;
 mod error;
+mod fault;
 mod floor;
 mod fs_atomic;
 mod fs_open;

@@ -7,6 +7,7 @@ use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
 
+use crate::fault;
 use crate::fs_open::{check_regular_single_link, create_file_0600_new, open_file_read_hardened};
 use crate::fs_unix::{open_dir_at, open_file_write_at, unlink_at};
 use crate::layout::{
@@ -49,7 +50,7 @@ pub(crate) fn write_atomic(
     temp: &Path,
     bytes: &[u8],
 ) -> Result<(), AtomicWriteError> {
-    write_atomic_with_syncs(dir_fd, target, temp, bytes, File::sync_all, File::sync_all)
+    write_atomic_with_syncs(dir_fd, target, temp, bytes, sync, sync)
 }
 
 /// Runs atomic replacement with injectable pre-rename and post-rename directory sync hooks.
@@ -68,7 +69,7 @@ pub(crate) fn write_atomic_with_syncs(
     check_regular_single_link(target).map_err(pre)?;
     unlink_at(dir_fd, temp_name, false).map_err(pre)?;
     let staged = write_temp_and_sync(temp, bytes).and_then(|()| pre_sync(dir_fd));
-    if let Err(err) = staged.and_then(|()| std::fs::rename(temp, target)) {
+    if let Err(err) = staged.and_then(|()| rename(temp, target)) {
         let _ = unlink_at(dir_fd, temp_name, false);
         return Err(pre(err));
     }
@@ -84,12 +85,26 @@ fn entry_name(path: &Path) -> io::Result<&str> {
 /// Creates a new `0600` temp file, writes `bytes` and calls `sync_all`.
 pub(crate) fn write_temp_and_sync(temp: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = create_file_0600_new(temp)?;
+    fault::point("write")?;
     file.write_all(bytes)?;
+    sync(&file)
+}
+
+/// Syncs `file` to stable storage.
+pub(crate) fn sync(file: &File) -> io::Result<()> {
+    fault::point("sync")?;
     file.sync_all()
+}
+
+/// Renames `from` over `to`.
+pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    fault::point("rename")?;
+    std::fs::rename(from, to)
 }
 
 /// Overwrites an open file descriptor with up to `MAX_WIPE_BYTES` zero bytes and calls `sync_all`.
 fn zero_wipe_fd(mut file: File, len: u64) -> io::Result<()> {
+    fault::point("wipe")?;
     let zeros = [0u8; WIPE_CHUNK_LEN];
     let mut remaining = len.min(MAX_WIPE_BYTES);
     while remaining > 0 {
@@ -97,7 +112,7 @@ fn zero_wipe_fd(mut file: File, len: u64) -> io::Result<()> {
         file.write_all(&zeros[..chunk])?;
         remaining -= chunk as u64;
     }
-    file.sync_all()
+    sync(&file)
 }
 
 /// Zero-wipes a single-link owned regular child under `dir_fd` (propagating errors), then unlinks
@@ -123,7 +138,7 @@ pub(crate) fn erase_state_dir_at(root_fd: &File, name: &str) -> io::Result<()> {
     };
     wipe_and_unlink_at(&state_fd, STATE_FILE)?;
     wipe_and_unlink_at(&state_fd, STATE_TEMP_FILE)?;
-    state_fd.sync_all()?;
+    sync(&state_fd)?;
     drop(state_fd);
     unlink_at(root_fd, name, true)
 }
@@ -146,5 +161,5 @@ pub(crate) fn erase_wallet_dir_entries(root_path: &Path, root_fd: &File) -> io::
     wipe_and_unlink_at(root_fd, KEYRING_TEMP_FILE)?;
     wipe_and_unlink_at(root_fd, KEYRING_FILE)?;
     wipe_and_unlink_at(root_fd, ERASE_TEMP_FILE)?;
-    root_fd.sync_all()
+    sync(root_fd)
 }

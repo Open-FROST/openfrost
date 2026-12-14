@@ -1,0 +1,103 @@
+//! Numbered fault points before every call that changes the disk.
+//!
+//! A release build compiles each point to nothing. A test numbers the calls on its own thread and
+//! fails one chosen call, or crashes at one call by failing that call and every later call.
+
+#![forbid(unsafe_code)]
+
+use std::io;
+
+/// Runs before one call that changes the disk. A release build always lets the call run.
+#[cfg(not(test))]
+#[inline(always)]
+pub(crate) fn point(_op: &'static str) -> io::Result<()> {
+    Ok(())
+}
+
+/// Runs before one call that changes the disk. The thread's plan can make the call fail.
+#[cfg(test)]
+pub(crate) fn point(op: &'static str) -> io::Result<()> {
+    plan::hit(op)
+}
+
+/// The test-only plan that numbers the calls and picks the ones that fail.
+#[cfg(test)]
+pub(crate) mod plan {
+    use std::cell::RefCell;
+    use std::io;
+
+    /// How a plan treats the numbered call that it targets.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum Mode {
+        /// Only the target call fails, as a disk or a keychain does now and then.
+        FailOnce,
+        /// The target call and every later call fail, as if the process died at the target.
+        Crash,
+    }
+
+    #[derive(Default)]
+    struct Plan {
+        calls: Vec<&'static str>,
+        target: Option<(usize, Mode)>,
+    }
+
+    thread_local! {
+        static PLAN: RefCell<Plan> = RefCell::new(Plan::default());
+    }
+
+    /// Numbers one call and reports whether the plan fails the call.
+    pub(crate) fn hit(op: &'static str) -> io::Result<()> {
+        PLAN.with(|plan| {
+            let mut plan = plan.borrow_mut();
+            let index = plan.calls.len();
+            plan.calls.push(op);
+            match plan.target {
+                Some((at, Mode::FailOnce)) if index == at => Err(injected()),
+                Some((at, Mode::Crash)) if index >= at => Err(injected()),
+                _ => Ok(()),
+            }
+        })
+    }
+
+    /// Starts numbering from zero and arms `target`, or numbers without faults for `None`.
+    pub(crate) fn arm(target: Option<(usize, Mode)>) {
+        PLAN.with(|plan| {
+            *plan.borrow_mut() = Plan {
+                calls: Vec::new(),
+                target,
+            }
+        });
+    }
+
+    /// Disarms the plan and returns the calls that it numbered.
+    pub(crate) fn disarm() -> Vec<&'static str> {
+        PLAN.with(|plan| std::mem::take(&mut *plan.borrow_mut()).calls)
+    }
+
+    /// An I/O error that no code path mistakes for a missing entry or a wrong file type.
+    fn injected() -> io::Error {
+        io::Error::from_raw_os_error(libc::EIO)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plan::{arm, disarm, Mode};
+    use super::point;
+
+    fn three_calls() -> [bool; 3] {
+        [point("a").is_ok(), point("b").is_ok(), point("c").is_ok()]
+    }
+
+    #[test]
+    fn a_plan_fails_its_target_once_or_crashes_from_it_on() {
+        arm(Some((1, Mode::FailOnce)));
+        assert_eq!(three_calls(), [true, false, true]);
+        assert_eq!(disarm(), ["a", "b", "c"]);
+        arm(Some((1, Mode::Crash)));
+        assert_eq!(three_calls(), [true, false, false]);
+        arm(None);
+        assert_eq!(three_calls(), [true, true, true]);
+        assert_eq!(disarm().len(), 3);
+    }
+}
