@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use crate::fault::plan::{self, Mode};
@@ -91,4 +92,22 @@ fn erase_is_done_once_its_record_is_unlinked() {
     plan::disarm();
     assert_eq!(erased, Ok(()));
     assert_erased(&second);
+}
+
+#[test]
+fn a_resumed_erase_stops_on_a_keyring_that_it_cannot_read() {
+    let dir = TestDir::new("erase-resume-unreadable");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    keychain_wallet(&wdir, &mut kc);
+    let (keyring, record) = (wdir.join("keyring"), wdir.join("erase"));
+    fs::write(&record, b"OFERASE1").unwrap();
+    fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::set_permissions(&keyring, fs::Permissions::from_mode(0o644)).unwrap();
+
+    assert!(erase_wallet(&wdir, &mut kc).is_err());
+    assert_eq!(unlock_items(&kc).len(), 1);
+    assert!(keyring.exists() && record.exists());
+    fs::set_permissions(&keyring, fs::Permissions::from_mode(0o600)).unwrap();
+    erase_wallet(&wdir, &mut kc).expect("the retry finishes");
+    assert!(unlock_items(&kc).is_empty());
 }

@@ -62,7 +62,9 @@ pub(crate) fn erase_entries(
     remove_erase_record(root)
 }
 
-/// Reads the keyring, which a fresh erase requires and a resumed erase may find wiped.
+/// Reads the keyring, which a fresh erase requires and a resumed erase may find wiped or gone.
+/// Any other read failure stops a resumed erase too, because the keyring may still open with a
+/// live item that erase must delete.
 fn read_keyring_for_erase(
     root: &mut HardenedRoot,
     resuming: bool,
@@ -77,7 +79,7 @@ fn read_keyring_for_erase(
         });
     match parsed {
         Ok(keyring) => Ok(Some(keyring)),
-        Err(_) if resuming => Ok(None),
+        Err(StorageError::NotFound | StorageError::KeyslotStart(_)) if resuming => Ok(None),
         Err(err) => Err(err),
     }
 }

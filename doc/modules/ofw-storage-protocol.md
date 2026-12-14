@@ -107,7 +107,9 @@ stops erase, open, probe and create with `Io("erase_record", InvalidData)`.
 
 A resumed erase runs erase's steps 4 to 8. A keyring that the wipe already reached, or a missing
 keyring, skips step 4. The live items then went before the wipe, so nothing proves or needs
-ownership. A crash during a resumed erase leaves the record, and the next erase resumes again.
+ownership. Any other keyring read failure stops the erase with the record kept, because the
+keyring may still open with a live item. A crash during a resumed erase leaves the record, and the
+next erase resumes again.
 
 ## Residuals
 
