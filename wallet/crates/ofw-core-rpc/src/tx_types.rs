@@ -81,6 +81,17 @@ pub struct WalletTxEntry {
     pub abandoned: Option<bool>,
 }
 
+/// This holds the parsed result of Bitcoin Core's `listsinceblock` RPC.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SinceBlock {
+    /// These are wallet transaction entries since the requested block hash.
+    pub transactions: Vec<WalletTxEntry>,
+    /// These are reorg-removed wallet entries when `include_removed` is `true`.
+    pub removed: Vec<WalletTxEntry>,
+    /// This is the block hash at `target_confirmations` depth for the next cursor.
+    pub last_block: BlockHash,
+}
+
 /// This holds raw wallet transaction bytes and metadata returned by `gettransaction`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WalletTxRaw {

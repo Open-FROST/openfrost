@@ -1,6 +1,7 @@
 //! Real loopback TCP mock `bitcoind` HTTP JSON-RPC server for integration tests.
 
 pub mod handlers;
+mod sync_handlers;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
