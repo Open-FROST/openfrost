@@ -492,7 +492,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   its text through an action, and that a finished commit forgets its owner.
   `tests/headless_activation.rs` runs on the main thread with `harness = false` and checks that
   `HeadlessA11y::set_active` cancels a composition and sends both `FocusWindow` events, and that
-  app deactivation alone, with the window still key, cancels it too.
+  app deactivation alone, with the window still key, cancels it too. Each test activates the host
+  first, since it starts inactive, and reads `HeadlessA11y::is_window_key` and `is_app_active`
+  after every step.
 - The ignored `voiceover_sees_the_demo` test in `tests/a11y_voiceover.rs` launches the `window`
   example and queries `AXWindows` through `ApplicationServices`.
 - Unit tests in `objc.rs`, `cg.rs`, `view.rs`, `a11y/runtime.rs`, `a11y/notify_tests.rs`,

@@ -115,6 +115,16 @@ impl HeadlessA11y {
         }
     }
 
+    /// `is_window_key` reports whether the window is key, as the window delegate path last set.
+    pub fn is_window_key(&self) -> bool {
+        try_with_state(|s| s.secure_input.is_window_key()).unwrap_or(false)
+    }
+
+    /// `is_app_active` reports whether the app is active, as the app delegate path last set.
+    pub fn is_app_active(&self) -> bool {
+        try_with_state(|s| s.secure_input.is_app_active()).unwrap_or(false)
+    }
+
     /// `teardown` marks the headless window closed and destroys every cached accessibility element.
     pub fn teardown(&mut self) {
         mark_window_closed();
