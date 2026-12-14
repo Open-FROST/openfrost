@@ -15,6 +15,7 @@ mod access_builder;
 mod access_diff;
 mod access_diff_equal;
 mod access_diff_text;
+mod access_escape;
 mod access_id;
 mod access_json;
 mod access_json_event;
@@ -70,7 +71,7 @@ pub use focus::FocusManager;
 pub use geometry::{Padding, Point, Rect, Size};
 pub use layout::{Column, CrossAlign, Row};
 pub use ofw_font::{Font, GlyphCache};
-pub use ofw_raster::{Canvas, Color};
+pub use ofw_raster::{Canvas, Color, Path};
 pub use render::{Fonts, PaintCx};
 pub use theme::{
     contrast_ratio, relative_luminance, FocusRingStyle, TextStyle, Theme, CORNER_RADIUS,
@@ -78,4 +79,12 @@ pub use theme::{
     MIN_TEXT_CONTRAST, MIN_UI_CONTRAST,
 };
 pub use widget::{EventCx, LayoutCx, Widget};
-pub use widgets::{Button, Label, SecureTextField, TextField};
+pub use widgets::{
+    checked_sum_sats, compute_fee, format_btc_sats, format_fee_rate_tenths, format_grouped_u64,
+    sats_a11y_value, standard_assurance_warning, Assurance, BackendStatus, Button,
+    ColumnWidthDialog, Dialog, DialogKind, Header, Label, LiveQueue, Menu, MenuCommandOut,
+    MenuLayer, NetworkKind, RailItem, SecureTextField, SideRail, SignerInfo, SignerPresence,
+    SignerStatusDot, SignerTile, SignerTileState, SignerTransport, StatusBar, TextField, TxDiagram,
+    TxFee, TxInput, TxModel, TxOutput, WalletSpeech, WarningKind, MAX_A11Y_DETAIL_NODES,
+    MAX_BTC_SATS, MAX_QUEUED_SPEECH, MAX_VISUAL_FLOW_NODES, SATS_PER_BTC,
+};

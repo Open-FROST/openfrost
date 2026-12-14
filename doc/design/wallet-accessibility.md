@@ -323,9 +323,10 @@ only for blocking errors, wrong-network data and security warnings.
 Announcements use fixed wallet templates with sanitized arguments. Transport code, Nostr events and
 imported files cannot supply an arbitrary announcement string.
 
-A signer transition produces speech such as `Signer 2, Office Phone, is now Signed. Three of five
-selected signers have returned signature responses. Two more responses are required.` The same
-transition updates the tile value and the status history and does not move focus.
+A signer transition produces speech such as `Signer 2 is now Signed. Three of five selected signers
+have returned signature responses. Two more responses are required.` The speech names the signer by
+its slot only, as the live announcement rules below require. The same transition updates the tile
+value and the status history and does not move focus.
 
 Repeated connection updates coalesce by node and transition. Signed and threshold transitions stay
 in the queue while superseded Waiting updates collapse. A queue overflow produces a concise summary

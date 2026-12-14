@@ -15,7 +15,7 @@ use ofw_font::display_safe;
 use self::buffer::TextBuffer;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
 use crate::event::{Event, Handled};
-use crate::geometry::{non_neg, Point, Rect, Size};
+use crate::geometry::{non_neg, Size};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, Theme, DEFAULT_TARGET_SIZE};
 use crate::widget::{EventCx, LayoutCx, Widget};
@@ -41,10 +41,13 @@ pub struct TextField {
     disabled: bool,
     required: bool,
     invalid: bool,
+    clear_invalid_on_edit: bool,
+    described_by: Option<NodeId>,
     size: Size,
     scroll_x: f32,
     dragging: bool,
     last_font_pt: f32,
+    edit_epoch: u64,
     on_change: Option<ChangeHandler>,
 }
 
@@ -62,10 +65,13 @@ impl TextField {
             disabled: false,
             required: false,
             invalid: false,
+            clear_invalid_on_edit: false,
+            described_by: None,
             size: Size::ZERO,
             scroll_x: 0.0,
             dragging: false,
             last_font_pt: Theme::light().font_size(TextStyle::Body),
+            edit_epoch: 0,
             on_change: None,
         }
     }
@@ -151,6 +157,7 @@ impl TextField {
     pub fn set_value(&mut self, value: impl Into<String>) {
         self.buf.set_text(&value.into());
         self.scroll_x = 0.0;
+        let _ = self.bump_edit();
     }
 
     /// `value` returns the raw committed UTF-8 string stored in this field.
@@ -174,19 +181,34 @@ impl TextField {
         self
     }
 
-    pub(super) fn local_rect(&self) -> Rect {
-        Rect::from_origin_size(Point::ZERO, self.size)
+    pub(super) fn bump_edit(&mut self) -> bool {
+        self.edit_epoch = self.edit_epoch.wrapping_add(1);
+        if self.clear_invalid_on_edit && self.invalid {
+            self.invalid = false;
+            self.described_by = None;
+            return true;
+        }
+        false
     }
 
-    pub(super) fn notify_change(&mut self) {
+    /// `end_composition` counts the end of a composition as an edit, whatever path ended it and
+    /// whether or not the committed text changed, so state tied to the composition clears. It
+    /// returns whether it cleared the invalid state.
+    fn end_composition(&mut self, was_composing: bool) -> bool {
+        was_composing && !self.has_preedit() && self.bump_edit()
+    }
+
+    pub(super) fn notify_change(&mut self) -> bool {
+        let cleared = self.bump_edit();
         let Some(mut cb) = self.on_change.take() else {
-            return;
+            return cleared;
         };
         let result = catch_unwind(AssertUnwindSafe(|| cb(&self.buf.committed)));
         self.on_change = Some(cb);
         if let Err(payload) = result {
             resume_unwind(payload);
         }
+        cleared
     }
 }
 
@@ -223,7 +245,12 @@ impl Widget for TextField {
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        self.handle_event(cx, ev)
+        let composing = self.has_preedit();
+        let handled = self.handle_event(cx, ev);
+        if self.end_composition(composing) {
+            cx.request_layout(self);
+        }
+        handled
     }
 
     fn focusable(&self) -> bool {
@@ -240,7 +267,10 @@ impl Widget for TextField {
         action: A11yAction,
         value: Option<A11yValue>,
     ) -> A11yResult {
-        self.perform_a11y_action(id, action, value)
+        let composing = self.has_preedit();
+        let result = self.perform_a11y_action(id, action, value);
+        let _ = self.end_composition(composing);
+        result
     }
 
     fn children(&self) -> Vec<&dyn Widget> {

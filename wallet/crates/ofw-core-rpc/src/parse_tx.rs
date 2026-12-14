@@ -10,9 +10,12 @@ use crate::parse::{
     decode_non_empty_hex, opt_bool, opt_sats_i64, opt_string, opt_u64, req_bool, req_i64,
     req_sats_i64, req_str, req_u64,
 };
-use crate::{BlockHash, CoreRpcError, CoreUtxo, Txid, WalletTxEntry, WalletTxRaw};
+use crate::{BlockHash, CoreRpcError, CoreUtxo, TxCategory, Txid, WalletTxEntry, WalletTxRaw};
 
-/// This parses `listtransactions` entries, preserving negative confirmation counts.
+/// Bitcoin Core treats coinbase outputs as immature until 101 confirmations.
+const COINBASE_MATURITY: i64 = 100;
+
+/// This parses `listtransactions` and `listsinceblock` entries, preserving negative confirmations.
 pub(crate) fn parse_tx_entries(value: &Value) -> Result<Vec<WalletTxEntry>, CoreRpcError> {
     let Value::Array(items) = value else {
         return Err(CoreRpcError::InvalidResponse);
@@ -20,20 +23,19 @@ pub(crate) fn parse_tx_entries(value: &Value) -> Result<Vec<WalletTxEntry>, Core
     items.iter().map(parse_one_tx_entry).collect()
 }
 
-/// This parses one entry from `listtransactions`.
+/// This parses one entry from `listtransactions` or `listsinceblock`.
 fn parse_one_tx_entry(item: &Value) -> Result<WalletTxEntry, CoreRpcError> {
-    let category = req_str(item, "category")?;
-    if category.is_empty() {
-        return Err(CoreRpcError::InvalidResponse);
-    }
+    let category = parse_tx_category(req_str(item, "category")?)?;
     let confirmations = req_i64(item, "confirmations")?;
     let block_hash = opt_block_hash(item, "blockhash")?;
     let block_height = opt_u64(item, "blockheight")?;
-    verify_tx_invariants(confirmations, block_hash, block_height)?;
+    let abandoned = opt_bool(item, "abandoned")?;
+    verify_tx_invariants(confirmations, block_hash, block_height, abandoned)?;
+    verify_category_confirmations(category, confirmations)?;
     let meta = parse_conflict_meta(item)?;
     Ok(WalletTxEntry {
         txid: Txid::from_hex(req_str(item, "txid")?)?,
-        category: category.to_owned(),
+        category,
         address: opt_string(item, "address")?,
         amount_sats: req_sats_i64(item, "amount")?,
         fee_sats: opt_sats_i64(item, "fee")?,
@@ -47,6 +49,7 @@ fn parse_one_tx_entry(item: &Value) -> Result<WalletTxEntry, CoreRpcError> {
         wallet_conflicts: meta.wallet_conflicts,
         mempool_conflicts: meta.mempool_conflicts,
         trusted: meta.trusted,
+        abandoned,
     })
 }
 
@@ -114,7 +117,8 @@ pub(crate) fn parse_wallet_tx_raw(
     let confirmations = req_i64(value, "confirmations")?;
     let block_hash = opt_block_hash(value, "blockhash")?;
     let block_height = opt_u64(value, "blockheight")?;
-    verify_tx_invariants(confirmations, block_hash, block_height)?;
+    let abandoned = parse_raw_abandoned(value)?;
+    verify_tx_invariants(confirmations, block_hash, block_height, abandoned)?;
     let meta = parse_conflict_meta(value)?;
     Ok(WalletTxRaw {
         txid,
@@ -128,20 +132,93 @@ pub(crate) fn parse_wallet_tx_raw(
         wallet_conflicts: meta.wallet_conflicts,
         mempool_conflicts: meta.mempool_conflicts,
         trusted: meta.trusted,
+        abandoned,
     })
 }
 
-/// This checks Bitcoin Core's confirmation-to-block presence invariant.
+/// This checks Bitcoin Core's confirmation, block-presence, and abandonment invariants.
 fn verify_tx_invariants(
     confirmations: i64,
     block_hash: Option<BlockHash>,
     block_height: Option<u64>,
+    abandoned: Option<bool>,
 ) -> Result<(), CoreRpcError> {
     let confirmed = confirmations > 0;
-    if block_hash.is_some() != confirmed || block_height.is_some() != confirmed {
+    if block_hash.is_some() != confirmed
+        || block_height.is_some() != confirmed
+        || (abandoned == Some(true) && confirmations != 0)
+    {
         return Err(CoreRpcError::InvalidResponse);
     }
     Ok(())
+}
+
+/// This maps Bitcoin Core's category string into a typed [`TxCategory`].
+fn parse_tx_category(raw: &str) -> Result<TxCategory, CoreRpcError> {
+    match raw {
+        "send" => Ok(TxCategory::Send),
+        "receive" => Ok(TxCategory::Receive),
+        "generate" => Ok(TxCategory::Generate),
+        "immature" => Ok(TxCategory::Immature),
+        "orphan" => Ok(TxCategory::Orphan),
+        _ => Err(CoreRpcError::InvalidResponse),
+    }
+}
+
+/// This checks that coinbase category labels match Bitcoin Core's confirmation depth rules.
+fn verify_category_confirmations(
+    category: TxCategory,
+    confirmations: i64,
+) -> Result<(), CoreRpcError> {
+    let valid = match category {
+        TxCategory::Send | TxCategory::Receive => true,
+        TxCategory::Orphan => confirmations <= 0,
+        TxCategory::Immature => (1..=COINBASE_MATURITY).contains(&confirmations),
+        TxCategory::Generate => confirmations > COINBASE_MATURITY,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(CoreRpcError::InvalidResponse)
+    }
+}
+
+/// This reads `abandoned` from `gettransaction`'s `details` array and optional top-level field.
+fn parse_raw_abandoned(value: &Value) -> Result<Option<bool>, CoreRpcError> {
+    let top = opt_bool(value, "abandoned")?;
+    let from_details = parse_details_abandoned(value)?;
+    if let (Some(a), Some(b)) = (top, from_details) {
+        if a != b {
+            return Err(CoreRpcError::InvalidResponse);
+        }
+    }
+    Ok(top.or(from_details))
+}
+
+/// This extracts a consistent optional `abandoned` flag across `gettransaction`'s `details` array.
+fn parse_details_abandoned(value: &Value) -> Result<Option<bool>, CoreRpcError> {
+    let Some(raw) = value.get("details") else {
+        return Ok(None);
+    };
+    let Value::Array(items) = raw else {
+        return match raw {
+            Value::Null => Ok(None),
+            _ => Err(CoreRpcError::InvalidResponse),
+        };
+    };
+    let mut found = None;
+    for entry in items {
+        if !matches!(entry, Value::Object(_)) {
+            return Err(CoreRpcError::InvalidResponse);
+        }
+        if let Some(flag) = opt_bool(entry, "abandoned")? {
+            if found.is_some_and(|prev| prev != flag) {
+                return Err(CoreRpcError::InvalidResponse);
+            }
+            found = Some(flag);
+        }
+    }
+    Ok(found)
 }
 
 /// This parses optional RBF replacement, conflict id lists, and `trusted` metadata.
@@ -197,7 +274,7 @@ fn req_u32(value: &Value, key: &str) -> Result<u32, CoreRpcError> {
 }
 
 /// This extracts an optional `u32` field, treating absent or `null` as `None`.
-fn opt_u32(value: &Value, key: &str) -> Result<Option<u32>, CoreRpcError> {
+pub(crate) fn opt_u32(value: &Value, key: &str) -> Result<Option<u32>, CoreRpcError> {
     match opt_u64(value, key)? {
         None => Ok(None),
         Some(raw) => u32::try_from(raw)

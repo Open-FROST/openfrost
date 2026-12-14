@@ -2,12 +2,14 @@
 
 use ofw_json::Value;
 
-use super::MockState;
+use super::{sync_handlers, MockState};
 
 pub const PRUNED_BLOCK_HASH: &str =
     "0000000000000000000111111111111111111111111111111111111111111111";
 pub const UNPRUNED_BLOCK_HASH: &str =
     "0000000000000000000222222222222222222222222222222222222222222222";
+pub const DETACHED_BLOCK_HASH: &str =
+    "0000000000000000000333333333333333333333333333333333333333333333";
 pub const PRUNED_TXID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 pub const UNPRUNED_TXID: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 pub const BROADCAST_TXID: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
@@ -23,6 +25,9 @@ pub fn dispatch(
     method: &str,
     params: &[Value],
 ) -> (&'static str, String) {
+    if let Some(raw_result) = state.next_result_override.take() {
+        return ok_json(id, &raw_result);
+    }
     match method {
         "getblockchaininfo" => ok_json(id, &blockchain_info_json()),
         "getblockhash" => handle_get_block_hash(id, params),
@@ -36,6 +41,8 @@ pub fn dispatch(
         "getrawtransaction" => handle_get_raw_tx(id, params),
         "listunspent" => handle_list_unspent(state.overflow_utxos, id),
         "listtransactions" => ok_json(id, &list_transactions_json()),
+        "listsinceblock" => sync_handlers::handle_list_since_block(path, id, params),
+        "listdescriptors" => sync_handlers::handle_list_descriptors(path, id, params),
         "estimatesmartfee" => handle_estimate_fee(id, params),
         "sendrawtransaction" => ok_json(id, &format!(r#""{BROADCAST_TXID}""#)),
         _ => err_json(id, -32601, "Method not found"),
@@ -197,14 +204,14 @@ fn handle_estimate_fee(id: u64, params: &[Value]) -> (&'static str, String) {
     }
 }
 
-fn ok_json(id: u64, result: &str) -> (&'static str, String) {
+pub(super) fn ok_json(id: u64, result: &str) -> (&'static str, String) {
     (
         "200 OK",
         format!(r#"{{"result":{result},"error":null,"id":{id}}}"#),
     )
 }
 
-fn err_json(id: u64, code: i64, message: &str) -> (&'static str, String) {
+pub(super) fn err_json(id: u64, code: i64, message: &str) -> (&'static str, String) {
     (
         "500 Internal Server Error",
         format!(r#"{{"result":null,"error":{{"code":{code},"message":"{message}"}},"id":{id}}}"#),

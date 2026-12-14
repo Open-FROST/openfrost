@@ -1,0 +1,165 @@
+//! This module manages focus-into-view scrolling and scrollbar painting for
+//! [`super::sheet::DialogSheet`].
+
+use std::any::Any;
+
+use super::Dialog;
+use crate::access::{A11ySnapshot, NodeId, NodeIdMap};
+use crate::geometry::Rect;
+use crate::render::PaintCx;
+use crate::theme::CORNER_RADIUS;
+use crate::widget::Widget;
+
+const FOCUS_SCROLL_MARGIN: f32 = 6.0;
+const SCROLLBAR_W: f32 = 4.0;
+const SCROLLBAR_MIN_H: f32 = 20.0;
+
+/// `Reveal` says when a publish scrolls a dialog to its focus target.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Reveal {
+    /// The focus moved, so the target scrolls into view.
+    Force,
+    /// The target scrolls into view when it is new, or when a reflow moved it while it showed.
+    Track,
+    /// A wheel scroll caused the publish, the dialog's own or a child's. The dialog notes where
+    /// the target is and keeps its offset.
+    Hold,
+}
+
+impl Reveal {
+    /// `for_publish` picks the mode of a publish. A focus move wins over a wheel scroll.
+    pub(crate) fn for_publish(focus_moved: bool, wheel: bool) -> Reveal {
+        match (focus_moved, wheel) {
+            (true, _) => Reveal::Force,
+            (false, true) => Reveal::Hold,
+            (false, false) => Reveal::Track,
+        }
+    }
+
+    /// `scrolls` reports whether the dialog scrolls to a target that is `fresh` or `reflowed`.
+    pub(super) fn scrolls(self, fresh: bool, reflowed: bool) -> bool {
+        match self {
+            Reveal::Force => true,
+            Reveal::Track => fresh || reflowed,
+            Reveal::Hold => false,
+        }
+    }
+}
+
+pub(super) fn first_focus_stop(widget: &dyn Widget) -> Option<NodeId> {
+    if let Some(&stop) = widget.focus_stops().first() {
+        return Some(stop);
+    }
+    for child in widget.children() {
+        if let Some(stop) = first_focus_stop(child) {
+            return Some(stop);
+        }
+    }
+    None
+}
+
+pub(crate) fn resolve_dialog_initial_focus(
+    widget: &mut dyn Widget,
+    snap: &A11ySnapshot,
+    id_map: &NodeIdMap,
+    order: &[NodeId],
+) -> (Option<Option<NodeId>>, bool) {
+    let mut focus = None;
+    let mut any_reset = false;
+    if let Some(dlg) = (widget as &mut dyn Any).downcast_mut::<Dialog>() {
+        let (req, reset) = dlg.resolve_initial_focus(snap, id_map, order);
+        if req.is_some() {
+            focus = req;
+        }
+        any_reset |= reset;
+    }
+    for child in widget.children_mut() {
+        let (req, reset) = resolve_dialog_initial_focus(child, snap, id_map, order);
+        if req.is_some() {
+            focus = req;
+        }
+        any_reset |= reset;
+    }
+    (focus, any_reset)
+}
+
+/// `scroll_dialogs_for_focus` lets every dialog keep the focus target in view, as
+/// `DialogSheet::ensure_focused_visible` decides with `reveal`. It reports whether any scrolled.
+pub(crate) fn scroll_dialogs_for_focus(
+    widget: &mut dyn Widget,
+    snap: &A11ySnapshot,
+    id_map: &NodeIdMap,
+    focused: NodeId,
+    reveal: Reveal,
+) -> bool {
+    let mut moved = false;
+    for child in widget.children_mut() {
+        if scroll_dialogs_for_focus(child, snap, id_map, focused, reveal) {
+            moved = true;
+        }
+    }
+    if let Some(dlg) = (widget as &mut dyn Any).downcast_mut::<Dialog>() {
+        if dlg.ensure_focused_visible(snap, id_map, focused, reveal) {
+            moved = true;
+        }
+    }
+    moved
+}
+
+pub(super) fn is_descendant_or_self(snap: &A11ySnapshot, mut node_id: NodeId, anc: NodeId) -> bool {
+    let mut hops = 0_usize;
+    while hops <= snap.nodes.len() {
+        if node_id == anc {
+            return true;
+        }
+        let Some(parent) = snap.node(node_id).and_then(|n| n.parent) else {
+            return false;
+        };
+        node_id = parent;
+        hops += 1;
+    }
+    false
+}
+
+pub(super) fn scroll_to_keep_visible(
+    scroll_y: f32,
+    viewport_h: f32,
+    max_scroll: f32,
+    target: Rect,
+) -> f32 {
+    if max_scroll <= 0.0 || viewport_h <= 0.0 || !target.origin().is_finite() {
+        return 0.0;
+    }
+    // The margin shrinks to the spare room, so a target that fits the viewport never clips.
+    let margin = FOCUS_SCROLL_MARGIN.min(((viewport_h - target.h) * 0.5).max(0.0));
+    let top = (target.y - margin).max(0.0);
+    let bottom = target.bottom() + margin;
+    let next = if bottom - top > viewport_h {
+        if top <= scroll_y && bottom >= scroll_y + viewport_h {
+            scroll_y
+        } else {
+            top
+        }
+    } else if top < scroll_y {
+        top
+    } else if bottom > scroll_y + viewport_h {
+        bottom - viewport_h
+    } else {
+        scroll_y
+    };
+    next.clamp(0.0, max_scroll)
+}
+
+pub(super) fn paint_scrollbar(cx: &mut PaintCx, viewport: Rect, scroll_y: f32, content_h: f32) {
+    if content_h <= viewport.h || viewport.is_empty() {
+        return;
+    }
+    let ratio = (viewport.h / content_h).clamp(0.0, 1.0);
+    let thumb_h = (viewport.h * ratio).max(SCROLLBAR_MIN_H).min(viewport.h);
+    let max_scroll = (content_h - viewport.h).max(1.0);
+    let travel = (viewport.h - thumb_h).max(0.0);
+    let thumb_y = viewport.y + travel * (scroll_y / max_scroll).clamp(0.0, 1.0);
+    let x = (viewport.right() - SCROLLBAR_W - 2.0).max(viewport.x);
+    let thumb = Rect::new(x, thumb_y, SCROLLBAR_W, thumb_h);
+    cx.fill_rounded_rect(thumb, CORNER_RADIUS * 0.5, cx.theme().muted_text);
+}

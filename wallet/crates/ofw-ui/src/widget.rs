@@ -57,6 +57,16 @@ pub trait Widget: std::any::Any {
         }
     }
 
+    /// `published_ids` lists the node ids this widget publishes besides its own id and focus
+    /// stops, such as the items of a composite. It also lists every id of a kept child that
+    /// [`Widget::children`] leaves out while hidden, because that child publishes them once it
+    /// shows: the child's id, its focus stops and published ids, and those of its own children.
+    /// `App` reserves them before each build, so the map never hands one of those numbers to
+    /// another node.
+    fn published_ids(&self) -> Vec<NodeId> {
+        Vec::new()
+    }
+
     /// `build_a11y` emits this widget's own semantic nodes into `builder`, returning `None` for
     /// paint-only parts.
     ///
@@ -110,6 +120,17 @@ pub trait Widget: std::any::Any {
     /// `take_focus_request` drains an optional focus change queued outside [`Widget::event`].
     fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
         None
+    }
+}
+
+/// `subtree_ids` adds every id the tree under `widget` answers to `out`: each widget's id, focus
+/// stops and published ids.
+pub(crate) fn subtree_ids(widget: &dyn Widget, out: &mut Vec<NodeId>) {
+    out.push(widget.id());
+    out.extend(widget.focus_stops());
+    out.extend(widget.published_ids());
+    for child in widget.children() {
+        subtree_ids(child, out);
     }
 }
 

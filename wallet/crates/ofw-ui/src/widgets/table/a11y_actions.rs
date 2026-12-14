@@ -1,6 +1,6 @@
 //! This module dispatches accessibility actions on [`Table`] nodes, headers and rows.
 
-use super::{Table, KEYBOARD_RESIZE_STEP};
+use super::{Table, KEYBOARD_RESIZE_STEP, SET_COLUMN_WIDTH_ACTION};
 use crate::access::{A11yAction, A11yResult, A11yValue, NodeId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +79,9 @@ impl Table {
             A11yAction::Press => self.perform_header_press(col),
             A11yAction::Increment => self.perform_header_resize(col, KEYBOARD_RESIZE_STEP),
             A11yAction::Decrement => self.perform_header_resize(col, -KEYBOARD_RESIZE_STEP),
+            A11yAction::Custom(ref name) if name == SET_COLUMN_WIDTH_ACTION => {
+                self.perform_header_width_request(col)
+            }
             _ => A11yResult::Unsupported,
         }
     }
