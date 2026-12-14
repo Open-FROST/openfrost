@@ -3,9 +3,10 @@
 //! valid strides from the width plus small padding so inputs reach both QR-sized frames and
 //! downsampling. One eighth of raw inputs pass input-chosen dimensions and stride directly to
 //! `Frame::new` so `BadStride`, `ShortBuffer` and other refusals stay reachable.
-//! Mode 1 encodes fuzz bytes as a `QrCode`, renders at scale 2 and asserts an exact round-trip.
+//! Mode 1 encodes fuzz bytes as a `QrCode` and renders at scale 2. It asserts no read for empty
+//! input and an exact round-trip otherwise.
 //! Mode 2 encodes fuzz bytes, flips up to 64 modules, renders at scale 2 and checks bounds.
-//! With no flipped modules, mode 2 also asserts the decoded payload equals the input.
+//! With no flipped modules, mode 2 asserts no read for empty input and an exact match otherwise.
 
 #![no_main]
 #![forbid(unsafe_code)]
@@ -84,6 +85,14 @@ fn raw_frame_geometry(selector: u8, head: &[u8], avail: usize) -> (usize, usize,
     (width, height, stride)
 }
 
+fn assert_expected_decode(decoded: &[Vec<u8>], payload: &[u8]) {
+    if payload.is_empty() {
+        assert!(decoded.is_empty());
+    } else {
+        assert_eq!(decoded, &[payload.to_vec()]);
+    }
+}
+
 fn fuzz_raw_frame(selector: u8, data: &[u8]) {
     let Some((head, pixels)) = data.split_at_checked(6) else {
         return;
@@ -95,7 +104,7 @@ fn fuzz_raw_frame(selector: u8, data: &[u8]) {
     let payloads = read(&frame);
     assert!(payloads.len() <= MAX_CODES_PER_FRAME);
     for payload in &payloads {
-        assert!(payload.len() <= MAX_QR_PAYLOAD);
+        assert!((1..=MAX_QR_PAYLOAD).contains(&payload.len()));
     }
 }
 
@@ -110,24 +119,19 @@ fn fuzz_round_trip(selector: u8, payload: &[u8]) {
         panic!("rendered scale-2 QR frame exceeded Frame::new bounds");
     };
     let decoded = read(&frame);
-    assert_eq!(decoded, vec![payload.to_vec()]);
+    assert_expected_decode(&decoded, payload);
 }
 
-fn fuzz_flipped_modules(selector: u8, data: &[u8]) {
-    let ec_level = ec_level_from_bits(selector);
-    let (payload, flips_input) = if let Some((head, body)) = data.split_at_checked(2) {
-        let len_raw = usize::from(u16::from_le_bytes([head[0], head[1]]));
-        let max_payload = body.len().min(MAX_QR_PAYLOAD);
-        let payload_len = len_raw % (max_payload + 1);
-        body.split_at(payload_len)
-    } else {
-        (data, &[][..])
+fn split_flipped_input(data: &[u8]) -> (&[u8], &[u8]) {
+    let Some((head, body)) = data.split_at_checked(2) else {
+        return (data, &[]);
     };
-    let Ok(code) = QrCode::encode(payload, ec_level, 1) else {
-        return;
-    };
-    let size = code.size();
-    let mut modules = qr_to_grid(&code);
+    let len_raw = usize::from(u16::from_le_bytes([head[0], head[1]]));
+    let max_payload = body.len().min(MAX_QR_PAYLOAD);
+    body.split_at(len_raw % (max_payload + 1))
+}
+
+fn apply_module_flips(size: usize, modules: &mut [bool], flips_input: &[u8]) -> bool {
     let mut flipped_mask = vec![false; size * size];
     if let Some((&count_raw, coords)) = flips_input.split_first() {
         let wanted = usize::from(count_raw) % (MAX_MODULE_FLIPS + 1);
@@ -139,7 +143,18 @@ fn fuzz_flipped_modules(selector: u8, data: &[u8]) {
             flipped_mask[idx] = !flipped_mask[idx];
         }
     }
-    let any_flipped = flipped_mask.iter().any(|&flag| flag);
+    flipped_mask.iter().any(|&flag| flag)
+}
+
+fn fuzz_flipped_modules(selector: u8, data: &[u8]) {
+    let ec_level = ec_level_from_bits(selector);
+    let (payload, flips_input) = split_flipped_input(data);
+    let Ok(code) = QrCode::encode(payload, ec_level, 1) else {
+        return;
+    };
+    let size = code.size();
+    let mut modules = qr_to_grid(&code);
+    let any_flipped = apply_module_flips(size, &mut modules, flips_input);
 
     let (side, pixels) = render_grid_scale_2(size, &modules);
     let Ok(frame) = Frame::new(&pixels, side, side, side) else {
@@ -148,10 +163,10 @@ fn fuzz_flipped_modules(selector: u8, data: &[u8]) {
     let decoded = read(&frame);
     assert!(decoded.len() <= MAX_CODES_PER_FRAME);
     for item in &decoded {
-        assert!(item.len() <= MAX_QR_PAYLOAD);
+        assert!((1..=MAX_QR_PAYLOAD).contains(&item.len()));
     }
     if !any_flipped {
-        assert_eq!(decoded, vec![payload.to_vec()]);
+        assert_expected_decode(&decoded, payload);
     }
 }
 

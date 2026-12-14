@@ -15,7 +15,8 @@
 //!
 //! [`scan`] reads QR Code Model 2 symbols from borrowed 8-bit grayscale camera frames. It
 //! downsamples oversized frames, binarizes with a local mean, locates finder patterns, samples
-//! modules through a homography, corrects Reed-Solomon blocks and returns distinct payloads.
+//! modules through a homography, corrects Reed-Solomon blocks and returns distinct non-empty
+//! payloads.
 //!
 //! # Flow
 //!

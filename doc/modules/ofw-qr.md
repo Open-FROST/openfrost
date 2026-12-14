@@ -155,11 +155,11 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    check is dropped. Below 14 pixels, a diagonal step can skip a thin ring on a rotated finder, so
    such a hit stays but ranks lower. Active candidates merge inside an x-bucketed band and retire
    once scan rows pass below each centre. The store keeps up to 256 strongest candidates by
-   replacing weaker entries once full. A hit that matches an active candidate merges into it.
-   When 128 active candidates fill the band, an unmatched hit first retires stale candidates. If
-   the band is still full, it evicts the weakest. During the row scan, each store entry that a
-   lookup, retirement or eviction visits draws 1 unit from the pass budget, as a cross-checked
-   pixel does. A flood of look-alikes then pays for its store work too. The final retirement
+   replacing weaker entries once full. A hit that matches an active candidate merges into that
+   candidate. When 128 active candidates fill the band, an unmatched hit first retires stale
+   candidates. If the band is still full, it evicts the weakest. During the row scan, each entry a
+   lookup, retirement or eviction visits draws 1 unit from the pass budget, matching one
+   cross-checked pixel. A flood of look-alikes then pays for its store work too. The final retirement
    after the last row draws nothing and visits at most 32,768 entries.
 5. **Triples and version (`triples.rs`).** The reader keeps the top 48 candidates seen at least
    twice. Candidates that passed the diagonal checks rank first. More hits and larger modules rank
@@ -172,12 +172,13 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    finders from the pool so consumed corners never block later codes. Each estimate snaps to
    `4v + 17` (`v` in `1..=40`). When the float estimate sits over `0.2` from an integer, the reader
    also checks the neighbor version.
-6. **Alignment and sampling (`align.rs`, `perspective.rs`, `mod.rs`).** For versions 2 through 40,
-   the reader searches around the predicted bottom-right alignment at radii `3`, `7` and `14`
-   modules. Each window radius clamps to `4..=128` pixels. Alignment hits pass 1:1:1 bordered run
-   checks, V/H cross-checks and a 5x5 grid-axis template check matching at least 20 of 25 modules.
-   Alignment searches in one `scan::read` call share a budget of 2,000,000 pixel reads. Each
-   window row reserves its reads before the reader reads it. A row hit whose runs fit the module
+6. **Alignment and sampling (`align.rs`, `align_check.rs`, `perspective.rs`, `mod.rs`).** For
+   versions 2 through 40, the reader searches around the predicted bottom-right alignment at radii
+   `3`, `7` and `14` modules. Each window radius clamps to `4..=128` pixels. Alignment hits pass
+   1:1:1 bordered run checks, V/H cross-checks and a 5x5 grid-axis template check matching at least
+   20 of 25 modules. Alignment searches in one `scan::read` call share a budget of 2,000,000 pixel
+   reads. Each window row reserves its reads before the row scan starts. A row hit whose runs fit
+   the module
    size reserves its largest possible cost first. The budget then gets back the reads the check
    didn't make. Once the budget runs out, later triples use the parallelogram corner.
    `Perspective::quad_to_quad` builds one 3x3 `f64` homography and falls back to a parallelogram
@@ -195,7 +196,10 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
    syndromes. The segment parser reads numeric, alphanumeric and byte modes up to 7,089 bytes. It
    refuses bad digit groups, alphanumeric pairs over 2,024, single codes over 44 and truncated
    counts. It also refuses unsupported mode nibbles (ECI, Kanji, structured append, FNC1 and
-   reserved values).
+   reserved values). It refuses empty payloads, including all-zero streams and zero-count segments.
+   An empty decode marks its finders used, skips majority retries and leaves results empty. The
+   despeckle retry then still runs while the shared point budget remains. The parser stops at the
+   `0000` terminator and ignores trailing bits and `0xEC` or `0x11` pad bytes.
 8. **Retries and caps (`mod.rs`).** Each pass samples module centres on every attempted triple
    first. It then retries each failed triple with a 5-point inner majority sample when the module
    size is `1.8` pixels or larger. This order lets a clean code decode before damaged codes spend
@@ -220,6 +224,7 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
 | `UrEncoder` `seqNum` restart | 65,535 | This restart keeps `u16`-limited readers decoding during long animations. |
 | QR versions and `qr::QUIET_ZONE` | 1 to 40, 4 modules | ISO/IEC 18004 Model 2 defines these symbol sizes and border widths. |
 | QR payload cap (40-L) | 7,089 / 4,296 / 2,953 | ISO/IEC 18004 Table 7 defines these numeric, alphanumeric and byte maximums. |
+| Scan decoded payload | 1 to 7,089 bytes | The reader refuses empty payloads and skips their majority retries, so the despeckle retry still runs while the point budget holds. |
 | `scan::MAX_FRAME_SIDE` | 4,096 pixels | This cap bounds input frame width and height before downsampling. |
 | Scan working image | 1,920 side, 2,073,600 px | This cap bounds per-frame work, memory and `u32` integral sums. |
 | Binarize half-window | 4 to 120 pixels | This clamp adapts to lighting gradients without extreme window sizes. |
@@ -264,7 +269,8 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   clears the scan. A screen that shows the active animation can wipe the scan this way. UR parts
   carry no authentication, and `bc-ur` behaves the same way.
 - **Damaged codes.** A damaged code with valid format words spends points on its grids before
-  Reed-Solomon correction fails. About 15 damaged version-40 codes in one frame use up the point
+  Reed-Solomon correction fails. Empty codes also spend centre-grid points before refusal, though
+  they skip majority retries. About 15 damaged version-40 codes in one frame use up the point
   budget, and a later clean code in that frame then fails to read. The despeckle pass also needs
   points left over.
 - **No wiping or randomness.** The crate holds no secret and wipes no buffers. Callers never place
@@ -307,11 +313,14 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   40 at scale 2. They also test noise with pixel flips, low contrast, gradients, 3x3 blur,
   rotations, fractional-scale rotated renders, mild keystone and mirroring. Refusal and
   starvation suites test blank frames, decoy floods, open-corner look-alikes, zero-heavy
-  look-alikes, multi-code rows, deduplication, hostile v40 decoys and the 4-payload cap. Budget
-  tests run a checkerboard frame that uses up the alignment budget and count its real reads.
+  look-alikes, multi-code rows, deduplication, hostile v40 decoys and the 4-payload cap.
+  Empty-payload tests check all-zero streams and grids, zero-count segments, encoded empty QR
+  codes and striped three-finder decoys. They also read noisy codes beside a striped decoy or
+  three empty version-40 codes.
+  Budget tests run a checkerboard frame that uses up the alignment budget and count its real reads.
   Striped frames at 10 and 2 pixels a module check that alignment searches pay only for pixels
   read. The tests also read a clean code placed after twelve damaged codes, and a clean
-  version-40 code after three damaged ones. They stop damaged version-40 codes at the point
+  version-40 code after three damaged codes. They stop damaged version-40 codes at the point
   budget.
 - **End-to-end tests (`tests/end_to_end.rs`).** These tests encode 5,000-byte `ur:frost-envelope`
   (fragment cap 200) and `ur:crypto-psbt` (fragment cap 400) payloads as level-L QR animations with
@@ -338,11 +347,11 @@ stays out of `wallet/Cargo.lock`.
   modes (`mode % 3`). Mode 0 builds grayscale frames up to `MAX_FRAME_SIDE` (4,096) pixels a side.
   Most raw inputs derive valid strides to reach both downsampling and QR-sized frames. One eighth
   pass raw input dimensions and stride so `Frame::new` refusals stay reachable. Mode 0 calls
-  `scan::read` and checks payload count and 7,089-byte bounds. Mode 1 encodes fuzz bytes at a
-  chosen error-correction level, renders at scale 2, calls `scan::read` and asserts an exact
-  round-trip. Mode 2 encodes fuzz bytes at a chosen level, flips up to 64 modules across the symbol
-  and renders at scale 2. It checks payload count and 7,089-byte bounds, and asserts an exact
-  round-trip when zero modules flip.
+  `scan::read` and checks payload count and 1-to-7,089-byte bounds. Mode 1 encodes fuzz bytes at a
+  chosen error-correction level, renders at scale 2 and calls `scan::read`. It asserts no read for
+  empty input and an exact round-trip for non-empty input. Mode 2 encodes fuzz bytes at a chosen
+  level, flips up to 64 modules across the symbol and renders at scale 2. It checks payload count
+  and 1-to-7,089-byte bounds, and checks the same rule when zero modules flip.
 
 Run both targets from `wallet-tools/fuzz/`.
 

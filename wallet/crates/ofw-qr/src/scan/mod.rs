@@ -34,10 +34,11 @@
 //! [`Frame::new`] refuses zero sides, sides above [`MAX_FRAME_SIDE`], strides smaller than the
 //! width and buffers shorter than `stride * (height - 1) + width`. The decoder refuses non-finite
 //! transforms, out-of-frame samples, mismatched version words and uncorrectable blocks. It also
-//! refuses out-of-range digit or alphanumeric groups and ECI, Kanji, structured append or FNC1
-//! modes.
+//! refuses empty payloads, out-of-range digit or alphanumeric groups and ECI, Kanji, structured
+//! append or FNC1 modes.
 
 mod align;
+mod align_check;
 mod binarize;
 mod budget;
 mod finder;
@@ -56,6 +57,7 @@ use crate::qr::tables::symbol_size;
 use binarize::BinaryImage;
 use budget::ReadBudget;
 use grid_decode::HeaderCheck;
+use parse::DecodeOutcome;
 use perspective::{Perspective, Point};
 use triples::FinderTriple;
 
@@ -126,19 +128,20 @@ fn build_transform(triple: &FinderTriple, dim: usize, align: Option<Point>) -> O
     )
 }
 
-fn decode_checked_grid(dim: usize, grid: &[bool], headers: HeaderCheck) -> Option<Vec<u8>> {
-    if headers.normal {
-        if let Some(payload) = grid_decode::decode_grid(dim, grid) {
-            return Some(payload);
-        }
+fn decode_checked_grid(dim: usize, grid: &[bool], headers: HeaderCheck) -> DecodeOutcome {
+    let normal = if headers.normal {
+        grid_decode::decode_grid(dim, grid)
+    } else {
+        DecodeOutcome::Failed
+    };
+    if matches!(normal, DecodeOutcome::Payload(_)) || !headers.mirrored {
+        return normal;
     }
-    if headers.mirrored {
-        let mirrored = transpose_grid(dim, grid);
-        if let Some(payload) = grid_decode::decode_grid(dim, &mirrored) {
-            return Some(payload);
-        }
+    let mirrored = transpose_grid(dim, grid);
+    match grid_decode::decode_grid(dim, &mirrored) {
+        DecodeOutcome::Failed => normal,
+        outcome => outcome,
     }
-    None
 }
 
 fn try_decode_mode(
@@ -148,15 +151,19 @@ fn try_decode_mode(
     version: u8,
     majority: bool,
     budget: &mut ReadBudget,
-) -> Option<Vec<u8>> {
-    let headers = grid_decode::check_headers(dim, version, |mx, my| {
+) -> DecodeOutcome {
+    let Some(headers) = grid_decode::check_headers(dim, version, |mx, my| {
         xf.sample_module(img, mx, my, majority, budget)
-    })?;
+    }) else {
+        return DecodeOutcome::Failed;
+    };
     if !headers.any() {
-        return None;
+        return DecodeOutcome::Failed;
     }
-    let grid = xf.sample_grid(img, dim, majority, budget)?;
-    decode_checked_grid(dim, &grid, headers)
+    match xf.sample_grid(img, dim, majority, budget) {
+        Some(grid) => decode_checked_grid(dim, &grid, headers),
+        None => DecodeOutcome::Failed,
+    }
 }
 
 /// Tries each candidate version with the alignment corner when one is found, then with the
@@ -166,10 +173,10 @@ fn try_triple(
     triple: &FinderTriple,
     majority: bool,
     budget: &mut ReadBudget,
-) -> Option<Vec<u8>> {
+) -> DecodeOutcome {
     for version in triples::candidate_versions(triple) {
         if budget.exhausted() {
-            return None;
+            return DecodeOutcome::Failed;
         }
         let dim = symbol_size(version);
         let aligned = align::find_alignment(img, triple, dim, budget);
@@ -177,12 +184,13 @@ fn try_triple(
             let Some(xf) = build_transform(triple, dim, corner) else {
                 continue;
             };
-            if let Some(payload) = try_decode_mode(img, &xf, dim, version, majority, budget) {
-                return Some(payload);
+            match try_decode_mode(img, &xf, dim, version, majority, budget) {
+                DecodeOutcome::Failed => {}
+                outcome => return outcome,
             }
         }
     }
-    None
+    DecodeOutcome::Failed
 }
 
 fn any_used(used: &[bool], indices: [usize; 3]) -> bool {
@@ -214,10 +222,16 @@ impl PassState {
         any_used(&self.used, triple.indices)
     }
 
-    fn record(&mut self, triple: &FinderTriple, payload: Vec<u8>) {
-        mark_used(&mut self.used, triple.indices);
-        if !self.results.contains(&payload) {
-            self.results.push(payload);
+    fn record_outcome(&mut self, triple: &FinderTriple, outcome: DecodeOutcome) {
+        match outcome {
+            DecodeOutcome::Payload(payload) => {
+                mark_used(&mut self.used, triple.indices);
+                if !self.results.contains(&payload) {
+                    self.results.push(payload);
+                }
+            }
+            DecodeOutcome::Empty => mark_used(&mut self.used, triple.indices),
+            DecodeOutcome::Failed => {}
         }
     }
 }
@@ -238,9 +252,8 @@ fn scan_binary(binary: &BinaryImage, budget: &mut ReadBudget) -> Vec<Vec<u8>> {
             continue;
         }
         attempted.push(triple);
-        if let Some(payload) = try_triple(binary, triple, false, budget) {
-            pass.record(triple, payload);
-        }
+        let outcome = try_triple(binary, triple, false, budget);
+        pass.record_outcome(triple, outcome);
     }
     retry_with_majority(binary, &attempted, &mut pass, budget);
     pass.results
@@ -262,13 +275,12 @@ fn retry_with_majority(
         if triple.raw_mod < MIN_MAJORITY_MODULE_SIZE || pass.consumed(triple) {
             continue;
         }
-        if let Some(payload) = try_triple(binary, triple, true, budget) {
-            pass.record(triple, payload);
-        }
+        let outcome = try_triple(binary, triple, true, budget);
+        pass.record_outcome(triple, outcome);
     }
 }
 
-/// Detects and decodes up to [`MAX_CODES_PER_FRAME`] distinct QR payloads from `frame`.
+/// Detects and decodes up to [`MAX_CODES_PER_FRAME`] distinct non-empty QR payloads from `frame`.
 pub fn read(frame: &Frame<'_>) -> Vec<Vec<u8>> {
     let work = frame::WorkImage::from_frame(frame);
     let binary = binarize::binarize(&work);

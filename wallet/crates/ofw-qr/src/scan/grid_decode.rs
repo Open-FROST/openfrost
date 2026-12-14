@@ -10,7 +10,8 @@ use crate::qr::matrix::{Matrix, Zigzag};
 use crate::qr::tables::{block_layout, total_codewords, BlockLayout};
 use crate::qr::EcLevel;
 
-use super::{parse, rs_decode};
+use super::parse::{self, DecodeOutcome};
+use super::rs_decode;
 
 #[cfg(test)]
 #[path = "grid_decode_tests.rs"]
@@ -206,15 +207,23 @@ where
 }
 
 /// Decodes a `size x size` row-major boolean module grid (`true` = dark).
-pub(crate) fn decode_grid(size: usize, modules: &[bool]) -> Option<Vec<u8>> {
-    let version = version_from_size(size, modules.len())?;
-    let (ec_level, mask) = read_format_copies(size, modules)?;
+pub(crate) fn decode_grid(size: usize, modules: &[bool]) -> DecodeOutcome {
+    let Some(version) = version_from_size(size, modules.len()) else {
+        return DecodeOutcome::Failed;
+    };
+    let Some((ec_level, mask)) = read_format_copies(size, modules) else {
+        return DecodeOutcome::Failed;
+    };
     if !verify_version_info(size, version, modules) {
-        return None;
+        return DecodeOutcome::Failed;
     }
     let raw = extract_codewords(size, version, mask, modules);
     let layout = block_layout(version, ec_level);
-    let blocks = deinterleave_blocks(&raw, layout)?;
-    let data = correct_and_join(blocks, layout)?;
+    let Some(blocks) = deinterleave_blocks(&raw, layout) else {
+        return DecodeOutcome::Failed;
+    };
+    let Some(data) = correct_and_join(blocks, layout) else {
+        return DecodeOutcome::Failed;
+    };
     parse::parse_segments(&data, version)
 }
