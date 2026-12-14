@@ -117,6 +117,9 @@ fn read_bytes(reader: &mut BitReader<'_>, version: u8, out: &mut Vec<u8>) -> Opt
 }
 
 /// Parses numeric, alphanumeric and byte segments from de-interleaved `data` for `version`.
+///
+/// Empty payloads return `None`, including all-zero streams and zero-count segments before the
+/// terminator.
 pub(crate) fn parse_segments(data: &[u8], version: u8) -> Option<Vec<u8>> {
     let mut reader = BitReader::new(data);
     let mut out = Vec::new();
@@ -129,7 +132,7 @@ pub(crate) fn parse_segments(data: &[u8], version: u8) -> Option<Vec<u8>> {
             _ => return None,
         }
     }
-    Some(out)
+    (!out.is_empty()).then_some(out)
 }
 
 #[cfg(test)]
@@ -168,5 +171,34 @@ mod tests {
 
         let exact_num = [0b0001_0000, 0b0000_1100, 0b0111_1011];
         assert_eq!(parse_segments(&exact_num, 1), Some(b"123".to_vec()));
+    }
+
+    #[test]
+    fn refuses_empty_payloads_from_all_zero_and_zero_count_streams() {
+        assert_eq!(parse_segments(&[0u8; 19], 1), None);
+        assert_eq!(parse_segments(&[], 1), None);
+
+        let zero_num = [0b0001_0000, 0x00, 0x00];
+        let zero_alnum = [0b0010_0000, 0x00, 0x00];
+        let zero_byte = [0b0100_0000, 0x00, 0xEC, 0x11];
+        let two_zero_segments = [0b0100_0000, 0x00, 0b0001_0000, 0x00, 0x00];
+        assert_eq!(parse_segments(&zero_num, 1), None);
+        assert_eq!(parse_segments(&zero_alnum, 1), None);
+        assert_eq!(parse_segments(&zero_byte, 1), None);
+        assert_eq!(parse_segments(&two_zero_segments, 1), None);
+
+        let empty_encoded = encode_data_codewords(b"", 1, EcLevel::L, Mode::Byte);
+        assert_eq!(parse_segments(&empty_encoded, 1), None);
+    }
+
+    #[test]
+    fn accepts_nonzero_bits_and_pad_bytes_after_terminator() {
+        // Numeric "5" (18 bits) + 0000 terminator (4 bits) + nonzero 11 trailing bits + pad bytes.
+        let sloppy_tail = [0x10, 0x05, 0x43, 0xEC, 0x11, 0xFF];
+        assert_eq!(parse_segments(&sloppy_tail, 1), Some(b"5".to_vec()));
+
+        // A zero-count segment followed by a non-empty segment still decodes its payload.
+        let empty_then_byte = [0x40, 0x04, 0x01, 0x41, 0x0F, 0xEC];
+        assert_eq!(parse_segments(&empty_then_byte, 1), Some(b"A".to_vec()));
     }
 }

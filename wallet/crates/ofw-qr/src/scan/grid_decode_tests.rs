@@ -5,6 +5,7 @@
 //! `f9e9b43b48aeccadda7be770bacba2a9e2d247ca`).
 
 use super::*;
+use crate::qr::format::{format_bits, write_format_bits};
 use crate::qr::QrCode;
 
 fn grid_from_qr(code: &QrCode) -> Vec<bool> {
@@ -170,4 +171,20 @@ fn decodes_annex_i_and_zxing_reference_matrices() {
         decode_grid(s2, &zxing).as_deref(),
         Some(b"ABCDEF".as_slice())
     );
+}
+
+#[test]
+fn refuses_all_zero_data_grid() {
+    let base = Matrix::new(1);
+    let mut grid = base.modules.clone();
+    for y in 0..base.size {
+        for x in 0..base.size {
+            let idx = y * base.size + x;
+            if !base.functional[idx] && mask_bit(0, x, y) {
+                grid[idx] = true;
+            }
+        }
+    }
+    write_format_bits(base.size, &mut grid, format_bits(EcLevel::M, 0));
+    assert_eq!(decode_grid(base.size, &grid), None);
 }

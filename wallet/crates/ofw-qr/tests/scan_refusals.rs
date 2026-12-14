@@ -5,7 +5,7 @@
 mod common_qr;
 
 use common_qr::{draw_finder_decoy, embed_in_canvas, render_luma, Rng};
-use ofw_qr::qr::{EcLevel, QrCode};
+use ofw_qr::qr::{EcLevel, QrCode, QUIET_ZONE};
 use ofw_qr::scan::{read, Frame, FrameError, MAX_CODES_PER_FRAME, MAX_FRAME_SIDE};
 
 #[test]
@@ -165,4 +165,75 @@ fn hostile_v40_decoy_frames_finish_empty() {
     let (side, buf) = codex_frame();
     let frame = Frame::new(&buf, side, side, side).unwrap();
     assert!(read(&frame).is_empty(), "codex 16-finder decoy frame");
+}
+
+/// Draws three version-3 finders on 9x9 light pads over a 140x140 diagonal-stripe patch.
+/// The stripe pattern (`(mx + my) % 3 == 0`) matches mask 3 format BCH within distance 3 and
+/// unmasks every data and parity codeword to zero.
+fn draw_stripe_decoy(canvas: &mut [u8], width: usize, ox: usize, oy: usize) {
+    const SCALE: usize = 4;
+    let patch = 35 * SCALE;
+    for dy in 0..patch {
+        for dx in 0..patch {
+            if (dx / SCALE + dy / SCALE).is_multiple_of(3) {
+                canvas[(oy + dy) * width + ox + dx] = 0;
+            }
+        }
+    }
+    let (fx0, fy0) = (ox + 3 * SCALE, oy + 3 * SCALE);
+    for (mx, my) in [(0usize, 0usize), (22, 0), (0, 22)] {
+        let (px, py) = (fx0 + mx * SCALE, fy0 + my * SCALE);
+        for y in py - SCALE..py + 8 * SCALE {
+            canvas[y * width + px - SCALE..y * width + px + 8 * SCALE].fill(255);
+        }
+        draw_finder_decoy(canvas, width, px, py, SCALE);
+    }
+}
+
+/// Places one isolated light pixel per row across each finder core.
+/// The primary pass then misses the finders, while the 3x3 despeckle retry restores every pixel.
+fn speckle_finder_cores(buf: &mut [u8], side: usize, qr_size: usize, scale: usize) {
+    for (mx, my) in [(0usize, 0usize), (qr_size - 7, 0), (0, qr_size - 7)] {
+        let x0 = (mx + QUIET_ZONE + 2) * scale;
+        let y0 = (my + QUIET_ZONE + 2) * scale;
+        for ry in 0..(3 * scale) {
+            let rx = if ry.is_multiple_of(2) { 3 } else { 8 };
+            buf[(y0 + ry) * side + x0 + rx] = 255;
+        }
+    }
+}
+
+#[test]
+fn empty_encoded_qr_returns_no_read() {
+    let code = QrCode::encode(b"", EcLevel::L, 1).unwrap();
+    let (side, pixels) = render_luma(&code, 2);
+    let frame = Frame::new(&pixels, side, side, side).unwrap();
+    assert!(read(&frame).is_empty());
+}
+
+#[test]
+fn stripe_frame_with_three_finders_returns_empty() {
+    let side = 172usize;
+    let mut canvas = vec![255u8; side * side];
+    draw_stripe_decoy(&mut canvas, side, 16, 16);
+    let frame = Frame::new(&canvas, side, side, side).unwrap();
+    assert!(read(&frame).is_empty());
+}
+
+#[test]
+fn noisy_code_beside_stripe_decoy_still_reads() {
+    let payload = b"UR:FROST-ENVELOPE/DESPECKLE-OK";
+    let code = QrCode::encode(payload, EcLevel::M, 1).unwrap();
+    let (qr_side, mut qr) = render_luma(&code, 4);
+    speckle_finder_cores(&mut qr, qr_side, code.size(), 4);
+
+    let (width, height) = (340usize, 172usize);
+    let mut canvas = vec![255u8; width * height];
+    draw_stripe_decoy(&mut canvas, width, 16, 16);
+    for y in 0..qr_side {
+        let dst = (16 + y) * width + 184;
+        canvas[dst..dst + qr_side].copy_from_slice(&qr[y * qr_side..(y + 1) * qr_side]);
+    }
+    let frame = Frame::new(&canvas, width, height, width).unwrap();
+    assert_eq!(read(&frame), vec![payload.to_vec()]);
 }

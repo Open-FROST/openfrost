@@ -79,9 +79,9 @@ fn reads_off_centre_in_1080p_and_4k_frames() {
 }
 
 #[test]
-fn reads_scale_2_edge_payloads_including_empty_and_version_40() {
+fn reads_scale_2_edge_payloads_including_single_byte_and_version_40() {
     let cases: &[(&[u8], EcLevel, u8)] = &[
-        (b"", EcLevel::L, 1),
+        (b"A", EcLevel::L, 1),
         (b"\x00\xFF\x01\xFE", EcLevel::H, 1),
         (&[b'A'; 4_296], EcLevel::L, 40),
         (&[b'a'; 2_953], EcLevel::L, 40),
