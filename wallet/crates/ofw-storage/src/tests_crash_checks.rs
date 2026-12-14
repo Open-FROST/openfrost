@@ -44,7 +44,8 @@ pub(crate) fn assert_erased(case: &Case, trace: &str) {
         left.is_empty(),
         "{trace}: reported done with entries {left:?}"
     );
-    let items = case.own_accounts(KeychainDomain::UnlockSecret);
+    let mut items = case.own_accounts(KeychainDomain::UnlockSecret);
+    items.extend(case.own_accounts(KeychainDomain::Directories));
     assert!(
         items.is_empty(),
         "{trace}: reported done with items {items:?}"
@@ -78,11 +79,7 @@ const PRIVATE_MODE: u32 = 0o700;
 /// call of the undo itself excuses the one change that the call makes.
 pub(crate) fn assert_undone(case: &Case, fault: Fault, trace: &str) {
     let faulted = fault.op;
-    let floors = case.own_accounts(KeychainDomain::VersionFloor);
-    assert!(floors.is_empty(), "{trace}: a floor item stays: {floors:?}");
-    let mut items = case.own_accounts(KeychainDomain::UnlockSecret);
-    items.retain(|acct| faulted != "kc.delete.staging" || *acct != case.staging());
-    assert!(items.is_empty(), "{trace}: unlock items stay: {items:?}");
+    assert_no_items(case, faulted, trace);
     let left = if case.exists() {
         case.entries()
     } else {
@@ -107,6 +104,17 @@ pub(crate) fn assert_undone(case: &Case, fault: Fault, trace: &str) {
         return assert!(removable || !kept, "{trace}: create left its directory");
     }
     assert_restored(case, faulted, trace);
+}
+
+/// Checks that no floor item, unlock item or registration of the new store stays. A failed
+/// deletion of the staging item excuses that item.
+fn assert_no_items(case: &Case, faulted: &str, trace: &str) {
+    let floors = case.own_accounts(KeychainDomain::VersionFloor);
+    assert!(floors.is_empty(), "{trace}: a floor item stays: {floors:?}");
+    let mut items = case.own_accounts(KeychainDomain::UnlockSecret);
+    items.retain(|acct| faulted != "kc.delete.staging" || *acct != case.staging());
+    items.extend(case.own_accounts(KeychainDomain::Directories));
+    assert!(items.is_empty(), "{trace}: unlock items stay: {items:?}");
 }
 
 /// Checks that a found directory got back its prior mode and lost create's backup exclusion.
@@ -135,7 +143,7 @@ pub(crate) fn recover(case: &mut Case, password: Option<&Password>, trace: &str)
             has_keychain_unlock,
             ..
         }) => {
-            if has_keychain_unlock || password.is_some() {
+            if (has_keychain_unlock || password.is_some()) && !case.below_floor {
                 open_committed(case, password, slot_count, trace);
             }
             erase(case, "erase", trace);
@@ -188,7 +196,8 @@ pub(crate) fn assert_clean(case: &Case, trace: &str) {
             "{trace}: entries stay after recovery: {left:?}"
         );
     }
-    let items = case.own_accounts(KeychainDomain::UnlockSecret);
+    let mut items = case.own_accounts(KeychainDomain::UnlockSecret);
+    items.extend(case.own_accounts(KeychainDomain::Directories));
     assert!(
         items.is_empty(),
         "{trace}: unlock items outlive the wallet: {items:?}"

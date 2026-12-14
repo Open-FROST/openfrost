@@ -120,6 +120,9 @@ fn assert_created(case: &Case, kind: Create, faulted: &str, trace: &str) {
         .count();
     let expected = usize::from(kind.has_keychain_slot());
     assert_eq!(live, expected, "{trace}: items {items:?}");
+    let dirs = case.own_accounts(KeychainDomain::Directories);
+    let registered = dirs.len() == 1 || faulted == "kc.set.dirs";
+    assert!(registered, "{trace}: registrations {dirs:?}");
     if let Ok(WalletProbe::Locked { slot_count, .. }) = probe_wallet(&case.dir, &case.kc) {
         let slots = 1 + usize::from(kind == Create::Fallback);
         assert_eq!(slot_count, slots, "{trace}: slot count");

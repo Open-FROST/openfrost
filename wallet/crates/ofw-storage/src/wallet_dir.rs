@@ -9,6 +9,7 @@ use ofw_keyslot::{
     start, Keyring, MissingFloor, Password, Platform, RekeyClock, Root, SlotId, Start, Store,
 };
 
+use crate::dir_registry::{register, Folder};
 use crate::erase_record::erase_pending;
 use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
 use crate::layout::{ERASE_FILE, KEYRING_FILE};
@@ -122,16 +123,16 @@ pub fn open_with_keychain(
     missing_floor: MissingFloor,
 ) -> Result<OpenedWallet, StorageError> {
     let (mut root, mut states, keyring) = start_existing_wallet(dir, keychain)?;
-    let staging = staging_account_for_dir(root.path())?;
+    let folder = Folder::of(root.path())?;
     let store = open_via_keychain_or_staging(
         &mut root,
         &mut states,
         &keyring,
-        &staging,
+        &folder.staging_account(),
         keychain,
         missing_floor,
     )?;
-    finish_open(root, states, store, &staging, keychain)
+    finish_open(root, states, store, &folder, keychain)
 }
 
 /// Opens an existing wallet at `dir` using a user-supplied password.
@@ -143,7 +144,7 @@ pub fn open_with_password(
 ) -> Result<OpenedWallet, StorageError> {
     password.validate()?;
     let (mut root, mut states, keyring) = start_existing_wallet(dir, keychain)?;
-    let staging = staging_account_for_dir(root.path())?;
+    let folder = Folder::of(root.path())?;
     let (store, _) = open_matching_password_slot(
         &mut root,
         &mut states,
@@ -152,7 +153,7 @@ pub fn open_with_password(
         keychain,
         missing_floor,
     )?;
-    finish_open(root, states, store, &staging, keychain)
+    finish_open(root, states, store, &folder, keychain)
 }
 
 fn start_existing_wallet(
@@ -186,7 +187,7 @@ fn finish_open(
     mut root: HardenedRoot,
     mut states: WalletStates,
     mut store: Store,
-    staging: &str,
+    folder: &Folder,
     keychain: &mut dyn KeychainBackend,
 ) -> Result<OpenedWallet, StorageError> {
     let state_key = with_desktop_env(&mut root, &mut states, keychain, |env| store.state_key(env))
@@ -194,8 +195,10 @@ fn finish_open(
     let adopt_res = states.adopt_state(store.state_gen(), &state_key);
     drop(state_key);
     adopt_res?;
-    let issue = sweep_orphan_unlock_items(store.store_id(), &store.slot_ids(), staging, keychain);
+    let registered = register(keychain, store.store_id(), folder);
+    let staging = folder.staging_account();
+    let issue = sweep_orphan_unlock_items(store.store_id(), &store.slot_ids(), &staging, keychain);
     let mut wallet = OpenedWallet::from_parts(root, states, store);
-    wallet.keychain_issue = issue;
+    wallet.keychain_issue = registered.or(issue);
     Ok(wallet)
 }

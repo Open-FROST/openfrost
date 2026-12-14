@@ -2,15 +2,14 @@
 
 #![forbid(unsafe_code)]
 
-use std::path::Path;
-
 use ofw_keyslot::Password;
 use ofw_secret::Secret;
 use subtle::ConstantTimeEq;
 
+use crate::dir_registry::Folder;
 use crate::entropy::{draw_unlock_secret, OsEntropy};
 use crate::keychain::{KeychainBackend, KeychainDomain};
-use crate::unlock::{secret_32_to_password, staging_account_for_dir};
+use crate::unlock::secret_32_to_password;
 use crate::{KeychainError, StorageError};
 
 /// A newly drawn unlock secret, its staging item and the passwords for both enrollment passes.
@@ -30,10 +29,10 @@ pub(crate) struct StagedSecret {
 /// Design 24's enrollment step 5 reads the keychain secret back from the keychain. The second pass
 /// thus proves that the item holds the slot's secret. A failed readback deletes the item.
 pub(crate) fn stage_unlock_secret(
-    canon_dir: &Path,
+    folder: &Folder,
     kc: &mut dyn KeychainBackend,
 ) -> Result<StagedSecret, StorageError> {
-    let account = staging_account_for_dir(canon_dir)?;
+    let account = folder.staging_account();
     let secret = draw_unlock_secret(&mut OsEntropy)?;
     let typed = secret_32_to_password(&secret)?;
     kc.set(KeychainDomain::UnlockSecret, &account, secret.as_bytes())?;

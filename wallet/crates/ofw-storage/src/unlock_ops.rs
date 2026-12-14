@@ -81,7 +81,9 @@ pub(crate) fn open_matching_password_slot(
     Err(StorageError::WrongCredentials)
 }
 
-fn load_kc_pwd(
+/// Reads a keychain secret and turns the secret into a slot password. A missing item or a value of
+/// the wrong length gives `None`.
+pub(crate) fn load_kc_pwd(
     kc: &dyn KeychainBackend,
     acct: &str,
 ) -> Result<Option<(Secret, Password)>, StorageError> {

@@ -12,9 +12,10 @@ use ofw_keyslot::{
 };
 use ofw_secret::Secret;
 
+use crate::dir_registry::Folder;
 use crate::entropy::UNLOCK_SECRET_LEN;
 use crate::floor::KeychainFloor;
-use crate::keychain::{pwslot_prefix, staging_account, KeychainBackend, KeychainDomain};
+use crate::keychain::{pwslot_prefix, KeychainBackend, KeychainDomain};
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
 use crate::{KeychainError, StorageError};
@@ -158,7 +159,7 @@ fn path_to_bytes(path: &Path) -> Vec<u8> {
 
 /// Computes the crash-safe staging account name for `dir`.
 pub(crate) fn staging_account_for_dir(dir: &Path) -> Result<String, StorageError> {
-    Ok(staging_account(&canonical_wallet_path_bytes(dir)?))
+    Ok(Folder::of(dir)?.staging_account())
 }
 
 pub(crate) fn map_open_err(err: OpenError) -> StorageError {

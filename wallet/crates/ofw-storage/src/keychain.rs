@@ -5,10 +5,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use ofw_codec::hex;
 use ofw_keyslot::{SlotId, StoreId};
 use ofw_secret::Secret;
-use sha2::{Digest, Sha256};
 
 use crate::KeychainError;
 
@@ -21,13 +19,15 @@ pub const MAX_KEYCHAIN_ITEM_BYTES: usize = 4096;
 /// Maximum byte length accepted for a keychain account name or service prefix.
 pub const MAX_KEYCHAIN_NAME_LEN: usize = 128;
 
-/// Logical keychain domain separating unlock secrets from anti-rollback version floors.
+/// Logical keychain domain that separates unlock secrets, version floors and folder registrations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum KeychainDomain {
     /// Holds 32-byte random unlock secrets (`pwslot.*` and `staging.*`).
     UnlockSecret,
     /// Holds 8-byte little-endian monotone generation floors (`floor.*`).
     VersionFloor,
+    /// Holds one registration per folder that holds a copy of a store (`dirs.*`).
+    Directories,
 }
 
 impl KeychainDomain {
@@ -36,6 +36,7 @@ impl KeychainDomain {
         match self {
             Self::UnlockSecret => "org.openfrost.wallet.unlock",
             Self::VersionFloor => "org.openfrost.wallet.floor",
+            Self::Directories => "org.openfrost.wallet.dirs",
         }
     }
 
@@ -44,6 +45,7 @@ impl KeychainDomain {
         let suffix = match self {
             Self::UnlockSecret => "unlock",
             Self::VersionFloor => "floor",
+            Self::Directories => "dirs",
         };
         format!("{prefix}.{suffix}")
     }
@@ -84,14 +86,6 @@ pub fn pwslot_account(store_id: StoreId, slot_id: SlotId) -> String {
 /// Formats the prefix matching every unlock secret belonging to `store_id`.
 pub(crate) fn pwslot_prefix(store_id: StoreId) -> String {
     format!("pwslot.{}.", store_id.to_hex())
-}
-
-/// Formats the crash-safe staging account for a canonical wallet directory path.
-pub(crate) fn staging_account(canonical_path_bytes: &[u8]) -> String {
-    format!(
-        "staging.{}",
-        hex::encode(&Sha256::digest(canonical_path_bytes))
-    )
 }
 
 /// Formats the keychain account for a store's desktop version floor (`floor.<store_id>`).

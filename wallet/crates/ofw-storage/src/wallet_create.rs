@@ -7,10 +7,11 @@ use std::path::Path;
 use ofw_keyslot::{ChangeError, Password, SlotId};
 
 use crate::dir_origin::DirOrigin;
+use crate::dir_registry::{register, Folder};
 use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
 use crate::keychain_enroll::{promote_verified, stage_unlock_secret};
 use crate::new_wallet::{rollback_new_wallet, NewWallet};
-use crate::unlock::{map_change_err, staging_account_for_dir, CreateAuth, Reauth};
+use crate::unlock::{map_change_err, CreateAuth, Reauth};
 use crate::wallet_session::OpenedWallet;
 use crate::{Incomplete, KeychainError, StorageError};
 
@@ -48,11 +49,12 @@ fn create_password_only(
     typed.validate()?;
     retyped.validate()?;
     let mut new = NewWallet::lock(dir, kc, now_unix)?;
-    let issue = clear_stale_staging(new.root.path(), kc);
+    let issue = clear_stale_staging(&new.folder, kc);
     match new.create_store(typed, retyped, kc) {
         Ok(store) => {
+            let registered = register(kc, store.store_id(), &new.folder);
             let mut wallet = new.into_wallet(store).0;
-            wallet.keychain_issue = issue;
+            wallet.keychain_issue = issue.or(registered);
             Ok(wallet)
         }
         Err(err) => {
@@ -76,13 +78,13 @@ fn create_error(err: ChangeError) -> StorageError {
 /// Deletes a crashed create's staging item and returns a failed deletion, which the new wallet
 /// reports through [`OpenedWallet::keychain_cleanup_issue`]. The next verified open retries.
 fn clear_stale_staging(
-    canon_dir: &Path,
+    folder: &Folder,
     keychain: &mut dyn KeychainBackend,
 ) -> Option<KeychainError> {
     if !keychain.supports_floor() {
         return None;
     }
-    let staging = staging_account_for_dir(canon_dir).ok()?;
+    let staging = folder.staging_account();
     keychain
         .delete(KeychainDomain::UnlockSecret, &staging)
         .err()
@@ -95,7 +97,7 @@ fn create_keychain_core(
 ) -> Result<(OpenedWallet, SlotId, DirOrigin), StorageError> {
     require_keychain_backend(kc)?;
     let mut new = NewWallet::lock(dir, kc, now_unix)?;
-    let staged = match stage_unlock_secret(new.root.path(), kc) {
+    let staged = match stage_unlock_secret(&new.folder, kc) {
         Ok(staged) => staged,
         Err(err) => {
             let _ = new.origin.restore(new.root);
@@ -109,12 +111,13 @@ fn create_keychain_core(
             return Err(create_error(err));
         }
     };
+    let registered = register(kc, store.store_id(), &new.folder);
     let kc_slot = store.slot_ids()[0];
     let promoted = pwslot_account(store.store_id(), kc_slot);
     let issue = promote_verified(kc, &promoted, &staged.account, &staged.secret)
         .map_err(|err| StorageError::CreatedIncomplete(Incomplete::KeychainItem(err)))?;
     let (mut wallet, origin) = new.into_wallet(store);
-    wallet.keychain_issue = issue;
+    wallet.keychain_issue = registered.or(issue);
     Ok((wallet, kc_slot, origin))
 }
 

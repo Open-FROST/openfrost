@@ -7,15 +7,13 @@ use std::os::unix::fs::PermissionsExt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 
-use ofw_secret::Secret;
-
 use crate::fault::plan::{self, Call, Mode};
 use crate::fs_unix::has_time_machine_exclusion_fd;
 use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain};
 use crate::layout::{ERASE_FILE, KEYRING_FILE};
 use crate::tests_lifecycle::TestDir;
+use crate::tests_planned_keychain::PlannedKeychain;
 use crate::unlock::staging_account_for_dir;
-use crate::KeychainError;
 
 /// Sets the mode of a scenario directory that exists before create runs.
 pub(crate) const PRIOR_MODE: u32 = 0o755;
@@ -24,95 +22,15 @@ pub(crate) const PRIOR_MODE: u32 = 0o755;
 const MAX_THREADS: usize = 8;
 
 /// Lists the accounts of other wallets that every run must leave alone.
-const UNRELATED: [(KeychainDomain, &str); 3] = [
+const UNRELATED: [(KeychainDomain, &str); 4] = [
     (KeychainDomain::UnlockSecret, "pwslot.unrelated-store.1"),
     (KeychainDomain::UnlockSecret, "staging.unrelated-dir"),
     (KeychainDomain::VersionFloor, "floor.unrelated-store"),
+    (
+        KeychainDomain::Directories,
+        "dirs.unrelated-store.unrelated-dir",
+    ),
 ];
-
-/// Names each keychain call by its kind and by the kind of item that it touches.
-const GETS: [&str; 4] = [
-    "kc.get.floor",
-    "kc.get.pwslot",
-    "kc.get.staging",
-    "kc.get.other",
-];
-const SETS: [&str; 4] = [
-    "kc.set.floor",
-    "kc.set.pwslot",
-    "kc.set.staging",
-    "kc.set.other",
-];
-const DELETES: [&str; 4] = [
-    "kc.delete.floor",
-    "kc.delete.pwslot",
-    "kc.delete.staging",
-    "kc.delete.other",
-];
-const LISTS: [&str; 4] = [
-    "kc.list.floor",
-    "kc.list.unlock",
-    "kc.list.unlock",
-    "kc.list.unlock",
-];
-const HAS: [&str; 4] = [
-    "kc.has.floor",
-    "kc.has.pwslot",
-    "kc.has.staging",
-    "kc.has.other",
-];
-
-/// Looks up the name of one keychain call.
-fn call_name(call: usize, domain: KeychainDomain, account: &str) -> &'static str {
-    let kind = match domain {
-        KeychainDomain::VersionFloor => 0,
-        _ if account.starts_with("pwslot.") => 1,
-        _ if account.starts_with("staging.") => 2,
-        _ => 3,
-    };
-    [GETS, SETS, DELETES, LISTS, HAS][call][kind]
-}
-
-/// Wraps a [`MemoryKeychain`] so that every call first passes the thread's fault plan.
-pub(crate) struct PlannedKeychain {
-    pub(crate) inner: MemoryKeychain,
-    /// Fails every floor read, so that `Store::create` fails before its commit.
-    pub(crate) unreadable_floor: bool,
-}
-
-fn keychain_point(call: usize, domain: KeychainDomain, account: &str) -> Result<(), KeychainError> {
-    crate::fault::point(call_name(call, domain, account)).map_err(|_| KeychainError::AuthFailed)
-}
-
-impl KeychainBackend for PlannedKeychain {
-    fn get(&self, domain: KeychainDomain, account: &str) -> Result<Option<Secret>, KeychainError> {
-        keychain_point(0, domain, account)?;
-        if self.unreadable_floor && domain == KeychainDomain::VersionFloor {
-            return Err(KeychainError::AuthFailed);
-        }
-        self.inner.get(domain, account)
-    }
-
-    fn set(&mut self, domain: KeychainDomain, acct: &str, val: &[u8]) -> Result<(), KeychainError> {
-        keychain_point(1, domain, acct)?;
-        self.inner.set(domain, acct, val)
-    }
-
-    fn delete(&mut self, domain: KeychainDomain, account: &str) -> Result<(), KeychainError> {
-        keychain_point(2, domain, account)?;
-        self.inner.delete(domain, account)
-    }
-
-    fn contains(&self, domain: KeychainDomain, account: &str) -> Result<bool, KeychainError> {
-        keychain_point(4, domain, account)?;
-        self.inner.contains(domain, account)
-    }
-
-    fn list_accounts(&self, domain: KeychainDomain) -> Result<Vec<String>, KeychainError> {
-        keychain_point(3, domain, "")?;
-        self.inner.list_accounts(domain)
-    }
-}
 
 /// Holds one run's wallet directory, its keychain and whether the directory must outlive the run.
 pub(crate) struct Case {
@@ -120,6 +38,11 @@ pub(crate) struct Case {
     pub(crate) dir: PathBuf,
     pub(crate) existed: bool,
     pub(crate) kc: PlannedKeychain,
+    /// Lists the items of the wallet's store that every run must keep with their values. Nothing
+    /// proves ownership of these items, or another folder still needs the items.
+    pub(crate) kept: Vec<(KeychainDomain, String, Vec<u8>)>,
+    /// Marks a keyring below its floor, which no recovery can open.
+    pub(crate) below_floor: bool,
 }
 
 impl Case {
@@ -145,7 +68,16 @@ impl Case {
             dir,
             existed,
             kc,
+            kept: Vec::new(),
+            below_floor: false,
         }
+    }
+
+    /// Adds the existing item `(domain, account)` to the items that every run must keep.
+    pub(crate) fn keep(&mut self, domain: KeychainDomain, account: &str) {
+        let value = self.kc.inner.get(domain, account).unwrap().unwrap();
+        let kept = (domain, account.to_owned(), value.as_bytes().to_vec());
+        self.kept.push(kept);
     }
 
     /// Returns the accounts in `domain` without numbering a call.
@@ -153,18 +85,25 @@ impl Case {
         self.kc.inner.list_accounts(domain).unwrap()
     }
 
-    /// Returns the accounts in `domain` that belong to this case's wallet.
+    /// Returns the accounts in `domain` that belong to this case's wallet and may go.
     pub(crate) fn own_accounts(&self, domain: KeychainDomain) -> Vec<String> {
         let mut own = self.accounts(domain);
         own.retain(|acct| !UNRELATED.iter().any(|(_, other)| other == acct));
+        own.retain(|acct| !self.kept.iter().any(|(_, kept, _)| kept == acct));
         own
     }
 
-    /// Checks that every other wallet's item is still in the keychain.
+    /// Checks that every other wallet's item, and every kept item with its value, is still in the
+    /// keychain.
     pub(crate) fn assert_unrelated_kept(&self, trace: &str) {
         for (domain, account) in UNRELATED {
             let kept = self.kc.inner.get(domain, account).unwrap().is_some();
             assert!(kept, "{trace}: deleted another wallet's {account}");
+        }
+        for (domain, account, value) in &self.kept {
+            let item = self.kc.inner.get(*domain, account).unwrap();
+            let kept = item.is_some_and(|item| item.as_bytes() == value.as_slice());
+            assert!(kept, "{trace}: lost or changed the kept item {account}");
         }
     }
 

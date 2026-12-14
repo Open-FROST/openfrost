@@ -9,14 +9,16 @@ use ofw_keyslot::{
 };
 
 use crate::dir_origin::DirOrigin;
+use crate::dir_registry::Folder;
 use crate::entropy::OsEntropy;
+use crate::erase_owner::OwnedItems;
 use crate::erase_record::{erase_pending, write_erase_record};
 use crate::keychain::{KeychainBackend, KeychainDomain};
 use crate::record::unix_to_clock;
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
 use crate::unlock::with_desktop_env;
-use crate::wallet_erase::{erase_entries, OwnedItems};
+use crate::wallet_erase::erase_entries;
 use crate::wallet_session::OpenedWallet;
 use crate::StorageError;
 
@@ -25,6 +27,8 @@ pub(crate) struct NewWallet {
     pub(crate) root: HardenedRoot,
     states: WalletStates,
     pub(crate) origin: DirOrigin,
+    /// The folder's name in the keychain, for its staging item and its registration.
+    pub(crate) folder: Folder,
 }
 
 impl NewWallet {
@@ -36,26 +40,24 @@ impl NewWallet {
         now_unix: u64,
     ) -> Result<Self, StorageError> {
         let (mut root, mut origin) = HardenedRoot::create_empty(dir.to_path_buf())?;
-        let (secs, day) = unix_to_clock(now_unix);
-        let (path, fd, dev_ino) = (root.path().to_path_buf(), root.dir_fd(), root.dev_ino());
-        let mut states = WalletStates::new(path, fd, dev_ino, RekeyClock::at_rekey(secs, day));
-        let started = with_desktop_env(&mut root, &mut states, kc, |env| {
-            start(env, Platform::Desktop)
-        });
-        match started {
-            Ok(Start::Empty) => {}
-            Ok(Start::Keyring(_)) => return Err(StorageError::AlreadyExists),
+        let mut states = first_states(&root, now_unix);
+        let prepared = (Folder::of(root.path()))
+            .and_then(|folder| sweep_leftovers(&mut root, &mut states, kc).map(|()| folder));
+        let folder = match prepared {
+            Ok(folder) => folder,
+            Err(StorageError::AlreadyExists) => return Err(StorageError::AlreadyExists),
             Err(err) => {
                 let _ = origin.restore(root);
-                return Err(StorageError::KeyslotStart(err));
+                return Err(err);
             }
-        }
+        };
         let added = root.apply_time_machine_exclusion();
         origin.note_exclusion(added);
         Ok(Self {
             root,
             states,
             origin,
+            folder,
         })
     }
 
@@ -99,6 +101,27 @@ impl NewWallet {
     }
 }
 
+/// Makes the state handle of a new wallet, whose re-key clock starts at `now_unix`.
+fn first_states(root: &HardenedRoot, now_unix: u64) -> WalletStates {
+    let (secs, day) = unix_to_clock(now_unix);
+    let (path, fd, dev_ino) = (root.path().to_path_buf(), root.dir_fd(), root.dev_ino());
+    WalletStates::new(path, fd, dev_ino, RekeyClock::at_rekey(secs, day))
+}
+
+/// Lets `start` sweep an interrupted create's leftovers. A keyring that appeared since the entry
+/// check refuses the create.
+fn sweep_leftovers(
+    root: &mut HardenedRoot,
+    states: &mut WalletStates,
+    kc: &mut dyn KeychainBackend,
+) -> Result<(), StorageError> {
+    let started = with_desktop_env(root, states, kc, |env| start(env, Platform::Desktop));
+    match started.map_err(StorageError::KeyslotStart)? {
+        Start::Empty => Ok(()),
+        Start::Keyring(_) => Err(StorageError::AlreadyExists),
+    }
+}
+
 /// The store may exist, so every file stays, and so does the staging item, which may then hold
 /// the only copy of the keychain secret.
 fn may_have_committed(err: &ChangeError) -> bool {
@@ -123,15 +146,14 @@ pub(crate) fn rollback_new_wallet(
 ) -> bool {
     let store_id = wallet.store_id();
     let mut root = wallet.into_root();
-    let owned = OwnedItems {
-        store_id,
-        live_slots: vec![kc_slot],
-        with_floor: true,
-    };
     if write_erase_record(&root).is_err() {
         return !erase_pending(&root).unwrap_or(true);
     }
-    if erase_entries(&mut root, Some(&owned), kc).is_ok() {
+    let erased = Folder::of(root.path()).and_then(|folder| {
+        let owned = OwnedItems::of_new_store(store_id, kc_slot, &folder, kc)?;
+        erase_entries(&mut root, &folder, Some(&owned), kc)
+    });
+    if erased.is_ok() {
         let _ = origin.restore(root);
     }
     false

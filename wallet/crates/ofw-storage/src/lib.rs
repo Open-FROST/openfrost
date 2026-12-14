@@ -18,7 +18,9 @@
 
 mod codec;
 mod dir_origin;
+mod dir_registry;
 mod entropy;
+mod erase_owner;
 mod erase_record;
 mod error;
 mod fault;
@@ -64,6 +66,8 @@ mod tests_erase;
 #[cfg(all(test, unix))]
 mod tests_erase_recovery;
 #[cfg(all(test, unix))]
+mod tests_erase_registry;
+#[cfg(all(test, unix))]
 mod tests_faulty_keychain;
 #[cfg(all(test, unix))]
 mod tests_fs;
@@ -79,6 +83,8 @@ mod tests_lifecycle_hardening;
 mod tests_lifecycle_ops;
 #[cfg(all(test, unix))]
 mod tests_permissions;
+#[cfg(all(test, unix))]
+mod tests_planned_keychain;
 #[cfg(all(test, unix))]
 mod tests_probe;
 #[cfg(all(test, unix))]
