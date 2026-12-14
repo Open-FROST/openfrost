@@ -671,9 +671,10 @@ chrome widgets.
   label wraps like any text, never by the whole-amount rule. A layout with no room keeps the page
   and scroll for when the room returns. `Linear details` holds the fee, then the warnings, inputs
   and outputs of the current page, each at its painted rect, and an `Additional entries` button at
-  each pager, whose `A11yAction::Press` turns the same page. A page holds at most 70 detail nodes,
-  under `MAX_A11Y_DETAIL_NODES` (128). Detail nodes carry complete scripts up to 65,536 scalars,
-  input sighash types and collision-free keys.
+  each pager, whose `A11yAction::Press` turns the same page. Each button is keyed by its pager's
+  purpose, inputs, outputs or warnings, so it keeps its node while other pagers come and go. A page
+  holds at most 70 detail nodes, under `MAX_A11Y_DETAIL_NODES` (128). Detail nodes carry complete
+  scripts up to 65,536 scalars, input sighash types and collision-free keys.
 - **Dialog and ColumnWidthDialog.** `widgets/dialog.rs` hosts a background widget and an internal
   modal sheet child that publishes `States::MODAL` only while open. Every child inside the open
   sheet sits inside the modal node, so opening and closing never lock the window. Closing an already

@@ -56,11 +56,12 @@ fn emit_io_details(
     }
 }
 
-/// `PAGER_KEYS` keys the press nodes of the pagers a page paints, in `pager_rects` order.
+/// `PAGER_KEYS` keys the press node of each pager by its purpose, in `pager_slots` order, so a
+/// pager keeps its node while other pagers come and go.
 const PAGER_KEYS: [&str; 3] = [
-    "ofw-ui:tx-detail-overflow",
-    "ofw-ui:tx-detail-overflow-2",
-    "ofw-ui:tx-detail-overflow-3",
+    "ofw-ui:tx-detail-overflow-inputs",
+    "ofw-ui:tx-detail-overflow-outputs",
+    "ofw-ui:tx-detail-overflow-warnings",
 ];
 
 /// `emit_pager_details` publishes a press that turns the page at each pager the page paints. Each
@@ -78,7 +79,8 @@ fn emit_pager_details(
         spec.pages,
         spec.others()
     );
-    for (key, rect) in PAGER_KEYS.iter().zip(layout.pager_rects()) {
+    let slots = PAGER_KEYS.iter().zip(layout.pager_slots());
+    for (key, rect) in slots.filter_map(|(key, rect)| Some((key, rect?))) {
         let oid = b.id_for_key(A11yKey::model(*key, wid.raw()));
         let bounds = rect.translate(b.origin());
         let mut leaf = A11yNode::new(oid, Role::Button, "Additional entries", bounds);

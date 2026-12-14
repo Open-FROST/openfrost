@@ -6,6 +6,7 @@
 #[path = "tx_support/diagram.rs"]
 mod diagram;
 
+use std::any::Any;
 use std::collections::BTreeMap;
 
 use diagram::{
@@ -189,6 +190,27 @@ fn every_painted_pager_has_its_own_press_target() {
         );
         assert_eq!(page_of(&app), turn % 2, "pager {turn} turned no page");
     }
+}
+
+#[test]
+fn each_pager_keeps_its_node_when_another_side_starts_paging() {
+    let warns = ["One", "Two", "Three", "Four", "Five"];
+    let diagram = TxDiagram::new(model(32, 33, &warns)).force_linear(true);
+    let (mut app, _) = diagram_app(diagram, Theme::light(), FLOW);
+    let ids = |app: &App| -> Vec<NodeId> { pager_nodes(app).iter().map(|p| p.0).collect() };
+    let before = ids(&app);
+    assert_eq!(before.len(), 2, "the outputs and warnings page");
+    let _ = app.update_root(|r, _| {
+        let tx = (r as &mut dyn Any).downcast_mut::<TxDiagram>().unwrap();
+        tx.set_model(model(33, 33, &warns));
+    });
+    let after = ids(&app);
+    assert_eq!(after.len(), 3, "the inputs, outputs and warnings page");
+    assert_eq!(
+        after[1..],
+        before[..],
+        "a pager's node moved to another control"
+    );
 }
 
 #[test]

@@ -36,16 +36,20 @@ impl DiagramLayout {
         (self.content_h - self.size.h).max(0.0)
     }
 
-    /// `pager_rects` lists the rects that turn the page: each paged side's last box and the row
-    /// around the warning pager's label.
-    pub(super) fn pager_rects(&self) -> impl Iterator<Item = Rect> + '_ {
+    /// `pager_slots` gives the rect of each pager by its purpose: the input side's last box, the
+    /// output side's last box and the row around the warning pager's label, `None` where the page
+    /// paints no such pager.
+    pub(super) fn pager_slots(&self) -> [Option<Rect>; 3] {
         let note = self.card.note.as_ref().map(|n| {
             let pad = target_pad(n.rect.h);
             Rect::new(n.rect.x, n.rect.y - pad, n.rect.w, n.rect.h + 2.0 * pad)
         });
         [self.in_pager_rect, self.out_pager_rect, note]
-            .into_iter()
-            .flatten()
+    }
+
+    /// `pager_rects` lists the rects that turn the page.
+    pub(super) fn pager_rects(&self) -> impl Iterator<Item = Rect> {
+        self.pager_slots().into_iter().flatten()
     }
 }
 
