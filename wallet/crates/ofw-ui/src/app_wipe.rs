@@ -54,13 +54,19 @@ impl App {
     /// `targets_secure` reports whether `id`, its live alias or active focus names a secure widget.
     pub(super) fn targets_secure(&self, id: NodeId) -> bool {
         let live = self.id_map.resolve_live(id);
-        let retired = self.snapshot.node(live).is_none()
-            && (self.retired_secure.contains(&id) || self.retired_secure.contains(&live));
         self.snapshot.is_secure_focus()
             || is_secure_node(&self.snapshot, live)
             || self.build.secure_widgets.contains(&id)
             || self.build.secure_widgets.contains(&live)
-            || retired
+            || self.targets_retired_secure(id)
+    }
+
+    /// `targets_retired_secure` reports whether `id` or its live alias names a retired secure
+    /// widget. A plain node that now holds the id doesn't clear it, because text the platform aimed
+    /// at the secure field may still arrive there.
+    fn targets_retired_secure(&self, id: NodeId) -> bool {
+        let live = self.id_map.resolve_live(id);
+        self.retired_secure.contains(&id) || self.retired_secure.contains(&live)
     }
 
     /// `handle_event_mut` routes `ev` in place. It wipes `ev` when a secure field, lock, wipe
@@ -86,7 +92,10 @@ impl App {
         let sec_before = self.targets_secure(id);
         let has_sec_before = !self.build.secure_widgets.is_empty();
         let mut guard = EventWipeGuard::new(ev);
-        if self.is_locked() || !can_deliver_to(&self.snapshot, id) {
+        if self.is_locked()
+            || self.targets_retired_secure(id)
+            || !can_deliver_to(&self.snapshot, id)
+        {
             guard.wipe = sec_before || self.is_locked() || has_sec_before;
             return (Handled::No, Vec::new());
         }

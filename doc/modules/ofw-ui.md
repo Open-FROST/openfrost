@@ -84,8 +84,11 @@ and draw nothing.
   targets, locked windows and wipe requests. They also wipe unhandled text events on screens with
   secure fields. A secure widget that leaves the tree still counts as a secure target until
   `App::release_destroyed_a11y` releases its node, so late text to it is wiped and the set of
-  retired ids stays bounded. `EventCx::dispatch_child` passes non-pointer events by reference
-  without cloning string buffers.
+  retired ids stays bounded. This holds even when a plain widget now publishes on the retired id, as
+  when a `TextField` replaces a `SecureTextField` on its id: `App::deliver_to_mut` refuses text sent
+  to that id and wipes it, and the plain field takes typed text only through its focus. Give a plain
+  field that replaces a secure one its own id. `EventCx::dispatch_child` passes non-pointer events
+  by reference without cloning string buffers.
 
 ## Layout
 
@@ -704,8 +707,8 @@ chrome widgets.
   anchor and reapplies them to the hosted menu, so a menu that replaces an open popup through
   `menu_mut` takes focus and routes commands to the same opener. Reopening in the turn that closed
   the popup drops the queued focus return. A reopening for the opener it just closed for keeps the
-  stop that close would have restored, unless `open_at_with_focus` names another. Every layout, whatever path runs it, first records the
-  focus stop that a newly opened popup returns to.
+  stop that close would have restored, unless `open_at_with_focus` names another. Every layout,
+  whatever path runs it, first records the focus stop that a newly opened popup returns to.
 
 ## Tests
 
@@ -823,9 +826,10 @@ chrome widgets.
   `tests/clipboard_rebuilds.rs`, `tests/clipboard_reid.rs`, `tests/clipboard_stop_owner.rs`,
   `tests/clipboard_caught_panic.rs`, `tests/builder_structure.rs`, `tests/duplicate_ids.rs`,
   `tests/secure_duplicates.rs`, `tests/owns_restore.rs`, `tests/retired_ids.rs`, `tests/key_ids.rs`,
-  `tests/keyed_widget.rs`, `tests/lock.rs`, `tests/lock_turn.rs`, `tests/seal_lock.rs`,
-  `tests/seal_walk.rs` and `tests/seal_cycles.rs` cover paste, menu and clipboard routing. They
-  cover queued `Paste` and `ImeReplace` scrubbing when a field turns secure. They cover
+  `tests/keyed_widget.rs`, `tests/lock.rs`, `tests/lock_turn.rs`, `tests/secure_id_reuse.rs`,
+  `tests/seal_lock.rs`, `tests/seal_walk.rs` and `tests/seal_cycles.rs` cover paste, menu and
+  clipboard routing. They cover queued `Paste` and `ImeReplace` scrubbing when a field turns
+  secure. They cover
   `MenuCommand` bubbling from the focused widget to its ancestors and targeted non-bubbling delivery
   through `App::deliver_to`. They also cover event-time `AppEffect::Clipboard` filtering on secure
   fields. The filter covers aliased secure fields, widgets below a secure field and secure focus
