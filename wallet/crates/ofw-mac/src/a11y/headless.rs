@@ -137,8 +137,21 @@ impl HeadlessA11y {
 
     /// `choose_menu_item` runs the menu bar item `tag` as the menu target does when AppKit is
     /// handling `event`, a key equivalent's key-down or a mouse event.
-    pub fn choose_menu_item(&mut self, event: *mut c_void, tag: u32) {
-        crate::app_keys::menu_key_equivalent(event, tag);
+    ///
+    /// Safe code cannot pass it an unchecked pointer:
+    ///
+    /// ```compile_fail,E0133
+    /// fn choose(host: &mut ofw_mac::a11y::HeadlessA11y) {
+    ///     host.choose_menu_item(std::ptr::null_mut(), ofw_mac::menu::CMD_CUT);
+    /// }
+    /// ```
+    ///
+    /// # Safety
+    ///
+    /// `event` must be null or a live `NSEvent`.
+    pub unsafe fn choose_menu_item(&mut self, event: *mut c_void, tag: u32) {
+        // SAFETY: The caller passes null or a live `NSEvent`, and `self` proves the main thread.
+        unsafe { crate::app_keys::menu_key_equivalent(event, tag) };
     }
 
     /// `teardown` marks the headless window closed and destroys every cached accessibility element.

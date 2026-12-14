@@ -229,7 +229,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `NSApp.currentEvent` and the item tag to `menu_key_equivalent`, which makes the same tracker
   call when that event is a key-down and runs the command only if the press is admitted. A mouse
   choice, or any other event, runs the command and records nothing; the event type is checked
-  before any key-only selector. `keyUp:` calls only `SecureKeyTracker::follow` with
+  before any key-only selector. `menu_key_equivalent` and `HeadlessA11y::choose_menu_item` are
+  `unsafe fn`s whose callers pass null or a live `NSEvent`; a `compile_fail` doctest proves safe
+  code cannot call the headless one. `keyUp:` calls only `SecureKeyTracker::follow` with
   `KeyFollow::Release`.
 - `secure_keys.rs` holds `SecureKeyTracker`, which tracks physical `keyCode` values for secure
   presses, with the modifiers each held and whether it was admitted. `follow` judges a repeat

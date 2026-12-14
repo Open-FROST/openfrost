@@ -101,8 +101,12 @@ fn key_mods(ev: Option<&Event>) -> Mods {
 /// `menu_key_equivalent` runs menu bar command `tag` for `event`, the event AppKit is handling. A
 /// key equivalent goes through the same tracker call as a `keyDown:` press, so its repeats and
 /// release follow it; any other event, such as a mouse click, runs the command as before.
-pub(crate) fn menu_key_equivalent(event: Id, tag: u32) {
-    // SAFETY: `event` is null or the live `NSEvent` AppKit is handling.
+///
+/// # Safety
+///
+/// `event` must be null or a live `NSEvent`, and the call must run on the main thread.
+pub(crate) unsafe fn menu_key_equivalent(event: Id, tag: u32) {
+    // SAFETY: The caller passes null or a live `NSEvent`.
     if unsafe { is_key_down_event(event) } {
         // SAFETY: `event` is a live key-down `NSEvent`, so it answers the key selectors.
         let (code, is_repeat, key_ev) = unsafe {

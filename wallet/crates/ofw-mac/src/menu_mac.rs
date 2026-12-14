@@ -275,7 +275,9 @@ fn sender_tag(sender: Id) -> Option<u32> {
 extern "C" fn on_menu_bar_item_chosen(_this: Id, _cmd: Sel, sender: Id) {
     catch_app_panic((), || {
         if let Some(id) = sender_tag(sender) {
-            menu_key_equivalent(current_event(), id);
+            // SAFETY: AppKit runs menu actions on the main thread, and `current_event` returns nil
+            // or the live `NSEvent` AppKit is dispatching.
+            unsafe { menu_key_equivalent(current_event(), id) };
         }
     });
 }
