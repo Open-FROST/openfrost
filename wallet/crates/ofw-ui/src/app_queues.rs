@@ -221,6 +221,7 @@ pub(crate) fn initial_focus_and_snapshot(
     size: Size,
 ) -> (FocusManager, A11ySnapshot, BuildRecord) {
     reserve_widget_ids(root, id_map);
+    sync_menu_layer_restore_focus(root, None, &BuildRecord::default(), id_map);
     let mut layout_cx = LayoutCx::new(theme, fonts, DEFAULT_SCALE);
     let _ = root.layout(&mut layout_cx, size);
     let initial_req = drain_focus_requests(root);

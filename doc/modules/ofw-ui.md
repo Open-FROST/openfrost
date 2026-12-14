@@ -736,7 +736,8 @@ chrome widgets.
   one key. So a keyed widget's held and live ids count as one, also while its key has no live id, as
   when the opener leaves the tree and returns in the update that refreshes the popup. A reopening
   holds the old stop until the check can resolve ids, which every layout does first, whatever path
-  runs it. That step then records the focus stop that a newly opened popup returns to.
+  runs it, the app's first layout included. That step then records the focus stop that a newly
+  opened popup returns to.
 
 ## Tests
 

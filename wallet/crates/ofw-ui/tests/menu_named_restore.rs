@@ -83,3 +83,24 @@ fn a_plain_reopen_keeps_a_named_stop_of_none() {
         assert_eq!(app.focus(), None, "close first: {close_first}");
     }
 }
+
+/// The app's first layout also settles the held stop. The opener's widget holds an id its key
+/// retired, and the refresh names the key's new id, so only the id map tells they are one.
+#[test]
+fn a_named_stop_held_across_an_aliased_refresh_survives_the_first_layout() {
+    let mut ids = NodeIdMap::new();
+    let old = ids.id_for_key(A11yKey::widget("a"));
+    let _ = ids.retire(old);
+    let new = ids.id_for_key(A11yKey::widget("a"));
+    let b = ids.id_for_key(A11yKey::widget("b"));
+    assert_ne!(old, new, "the key kept its retired id");
+    let bg = Column::new()
+        .push(Button::new("A").with_id(old))
+        .push(Button::new("B").with_id(b));
+    let mut layer = MenuLayer::new(bg);
+    let _ = layer.open_at_with_focus("Ctx", spec(), Point::ZERO, Some(old), Some(b));
+    let _ = layer.open_at("Ctx", spec(), Point::ZERO, Some(new));
+    let mut app = App::with_id_map(Box::new(layer), Theme::light(), ids);
+    escape(&mut app);
+    assert_eq!(app.focus(), Some(b));
+}
