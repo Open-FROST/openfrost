@@ -22,8 +22,15 @@ pub(crate) fn current_uid() -> u32 {
 #[cfg(unix)]
 pub(crate) fn fchmod_mode(dir: &File, mode: libc::mode_t) -> io::Result<()> {
     crate::fault::point("fchmod")?;
-    // SAFETY: `dir.as_raw_fd()` is a live open directory descriptor owned by `dir`.
-    let rc = unsafe { libc::fchmod(dir.as_raw_fd(), mode) };
+    set_fd_mode(dir, mode)
+}
+
+/// Sets the permission bits of an open descriptor to `mode`, without a fault point. The caller's
+/// own point covers the call.
+#[cfg(unix)]
+pub(crate) fn set_fd_mode(file: &File, mode: libc::mode_t) -> io::Result<()> {
+    // SAFETY: `file.as_raw_fd()` is a live open descriptor owned by `file`.
+    let rc = unsafe { libc::fchmod(file.as_raw_fd(), mode) };
     if rc == 0 {
         Ok(())
     } else {

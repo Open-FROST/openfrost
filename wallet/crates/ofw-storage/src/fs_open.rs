@@ -5,16 +5,22 @@
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::erase_record::read_erase_record;
-use crate::fs_unix::{current_uid, fchmod_mode};
+use crate::fs_unix::{current_uid, fchmod_mode, set_fd_mode};
 use crate::layout::{
     is_hex_state_dir, KEYRING_FILE, KEYRING_TEMP_FILE, STATE_FILE, STATE_TEMP_FILE,
 };
 use crate::StorageError;
 
+/// The only mode that a wallet folder or one of its state folders keeps.
+const PRIVATE_DIR_MODE: u32 = 0o700;
+/// The mode of every file that the wallet writes.
+const PRIVATE_FILE_MODE: u32 = 0o600;
+/// The permission bits of a mode, without the file type and the special bits.
+const PERMISSION_BITS: u32 = 0o777;
 /// This check rejects an empty path, a NUL byte, a trailing `/` and a final `.` or `..` component.
 /// `O_NOFOLLOW` and `lstat` then inspect the final path entry without resolving symlinks.
 pub(crate) fn validate_no_follow_path(path: &Path) -> io::Result<()> {
@@ -34,11 +40,19 @@ pub(crate) fn metadata_dev_ino(meta: &Metadata) -> (u64, u64) {
     (meta.dev(), meta.ino())
 }
 
-/// Creates a new directory with mode `0o700`.
+/// Creates a new directory with mode exactly `0o700`. The umask can clear bits of the `mkdir`
+/// mode. A directory without its read bit can't be opened, so the mode comes from the path. The
+/// check after the change refuses a symlink or another mode in the directory's place.
 pub(crate) fn create_dir_0700(path: &Path) -> io::Result<()> {
     validate_no_follow_path(path)?;
     crate::fault::point("mkdir")?;
-    DirBuilder::new().mode(0o700).create(path)
+    DirBuilder::new().mode(PRIVATE_DIR_MODE).create(path)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(PRIVATE_DIR_MODE))?;
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_dir() || meta.mode() & PERMISSION_BITS != PRIVATE_DIR_MODE {
+        return Err(io::Error::from(ErrorKind::PermissionDenied));
+    }
+    Ok(())
 }
 
 /// Flushes the parent directory entry of `path` to durable storage after create or remove.
@@ -137,10 +151,16 @@ pub(crate) fn create_file_0600_new(path: &Path) -> io::Result<File> {
     let file = OpenOptions::new()
         .write(true)
         .create_new(true)
-        .mode(0o600)
+        .mode(PRIVATE_FILE_MODE)
         .custom_flags(flags)
         .open(path)?;
-    ensure_owned_single_file(&file.metadata()?, true)?;
+    // The umask can clear the owner's read bit, and the next session must read the file.
+    set_fd_mode(&file, PRIVATE_FILE_MODE as libc::mode_t)?;
+    let meta = file.metadata()?;
+    ensure_owned_single_file(&meta, true)?;
+    if meta.mode() & PERMISSION_BITS != PRIVATE_FILE_MODE {
+        return Err(io::Error::from(ErrorKind::PermissionDenied));
+    }
     Ok(file)
 }
 
@@ -232,12 +252,9 @@ fn owner_may(meta: &Metadata, bits: u32) -> bool {
     meta.uid() == current_uid() && meta.mode() & bits == bits
 }
 
-/// This mode is the only mode that a wallet folder keeps.
-const WALLET_DIR_MODE: u32 = 0o700;
-
 /// Reports whether a wallet folder's permission bits differ from `0700`.
 pub(crate) fn mode_changed(meta: &Metadata) -> bool {
-    meta.mode() & 0o777 != WALLET_DIR_MODE
+    meta.mode() & PERMISSION_BITS != PRIVATE_DIR_MODE
 }
 
 /// Sets a directory's mode to exactly `0700` and checks the result. Create runs this call on
@@ -247,7 +264,7 @@ pub(crate) fn tighten_dir_mode(dir: &File) -> Result<(), StorageError> {
     if !mode_changed(&dir.metadata().map_err(io)?) {
         return Ok(());
     }
-    fchmod_mode(dir, WALLET_DIR_MODE as libc::mode_t).map_err(io)?;
+    fchmod_mode(dir, PRIVATE_DIR_MODE as libc::mode_t).map_err(io)?;
     let recheck = (crate::fault::point("fstat"))
         .and_then(|()| dir.metadata())
         .map_err(io)?;
