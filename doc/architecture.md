@@ -134,7 +134,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **Storage.** `ofw-storage` keeps the desktop wallet in one locked `0700` directory under an
   `ofw-keyslot` keyring. Its `unsafe` code stays in `fs_unix.rs`, for `openat`, `unlinkat`,
   `fchmod` and extended attributes, and in `mac_cf.rs` and `mac_keychain.rs`, for
-  `Security.framework`. Erase follows design 24's resumable record rule.
+  `Security.framework`. Erase follows design 24's resumable record rule, and ADR 49 sets the
+  rules for erase, ownership and recovery.
 
 `wallet/supply-chain/` records an audit, a trusted publisher or an exemption for each vendored
 crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-font.md) and
