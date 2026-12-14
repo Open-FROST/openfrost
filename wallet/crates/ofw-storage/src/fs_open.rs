@@ -21,8 +21,6 @@ const PRIVATE_DIR_MODE: u32 = 0o700;
 const PRIVATE_FILE_MODE: u32 = 0o600;
 /// The permission and special bits of a mode, without the file type.
 const MODE_BITS: u32 = 0o7777;
-/// The owner's search bit, which every lookup inside a folder needs.
-pub(crate) const OWNER_SEARCH: u32 = 0o100;
 /// This check rejects an empty path, a NUL byte, a trailing `/` and a final `.` or `..` component.
 /// `O_NOFOLLOW` and `lstat` then inspect the final path entry without resolving symlinks.
 pub(crate) fn validate_no_follow_path(path: &Path) -> io::Result<()> {
@@ -79,7 +77,7 @@ pub(crate) fn make_dir(path: &Path) -> io::Result<(u64, u64)> {
         return Err(io::Error::from(ErrorKind::InvalidInput));
     }
     let made = metadata_dev_ino(&meta);
-    if meta.mode() & PRIVATE_DIR_MODE != PRIVATE_DIR_MODE {
+    if lacks_owner_bits(&meta) {
         let _ = remove_made_dir(path, made);
         return Err(umask_error());
     }
@@ -138,31 +136,15 @@ fn open_dir_inner(path: &Path, check_mode: bool) -> io::Result<(File, (u64, u64)
     validate_no_follow_path(path)?;
     let expected = ensure_owned_dir(&fs::symlink_metadata(path)?, check_mode)?;
     let flags = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
-    let file = match OpenOptions::new().read(true).custom_flags(flags).open(path) {
-        Err(err) if err.kind() == ErrorKind::PermissionDenied && !check_mode => {
-            open_dir_for_search(path, flags)?
-        }
-        opened => opened?,
-    };
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(flags)
+        .open(path)?;
     let actual = ensure_owned_dir(&file.metadata()?, check_mode)?;
     if actual != expected {
         return Err(io::Error::from(ErrorKind::InvalidInput));
     }
     Ok((file, actual))
-}
-
-/// Opens a directory that the owner may search but not read. On macOS, `O_SEARCH` needs only
-/// the search bit, and the descriptor still takes `flock`, `fstat` and `fchmod`.
-#[cfg(target_os = "macos")]
-fn open_dir_for_search(path: &Path, flags: libc::c_int) -> io::Result<File> {
-    let flags = flags | libc::O_SEARCH;
-    OpenOptions::new().read(true).custom_flags(flags).open(path)
-}
-
-/// Other systems open no descriptor for a directory without the owner's read bit.
-#[cfg(not(target_os = "macos"))]
-fn open_dir_for_search(_path: &Path, _flags: libc::c_int) -> io::Result<File> {
-    Err(io::Error::from(ErrorKind::PermissionDenied))
 }
 
 /// Makes an absent directory with [`make_dir`], and opens the directory with
@@ -261,11 +243,23 @@ pub(crate) fn mode_changed(meta: &Metadata) -> bool {
     meta.mode() & MODE_BITS != PRIVATE_DIR_MODE
 }
 
-/// Sets a directory's mode to exactly `0700` and checks the result. Create runs this call on
-/// the folder that the user picked, and the repair runs the call after the user's consent.
+/// Reports whether a mode lacks an owner bit. Storage never adds an owner bit, so only the user
+/// restores a missing bit.
+pub(crate) fn lacks_owner_bits(meta: &Metadata) -> bool {
+    meta.mode() & PRIVATE_DIR_MODE != PRIVATE_DIR_MODE
+}
+
+/// Clears a directory's group, other and special bits, so that the mode is exactly `0700`, and
+/// checks the result. A directory without an owner bit keeps its mode and fails with
+/// [`StorageError::PermissionsChanged`]. Create runs this call on the folder that the user
+/// picked, and the repair runs the call after the user's consent.
 pub(crate) fn tighten_dir_mode(dir: &File) -> Result<(), StorageError> {
     let io = |e: io::Error| StorageError::Io("chmod_dir", e.kind());
-    if !mode_changed(&dir.metadata().map_err(io)?) {
+    let meta = dir.metadata().map_err(io)?;
+    if lacks_owner_bits(&meta) {
+        return Err(StorageError::PermissionsChanged);
+    }
+    if !mode_changed(&meta) {
         return Ok(());
     }
     fchmod_mode(dir, PRIVATE_DIR_MODE as libc::mode_t).map_err(io)?;

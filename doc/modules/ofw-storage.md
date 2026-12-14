@@ -36,12 +36,10 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   `lstat` first and requires `uid == geteuid()` and exact `0700` permission and special bits. Any
   other mode fails with `StorageError::PermissionsChanged`, also for a folder that the owner can't
   read. It then opens `<wallet_dir>` with `O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK` and checks the
-  mode again. After the user confirms, `repair_wallet_permissions` sets the mode back to `0700`
-  through the locked descriptor. The repair requires a valid erase record or a `keyring` that
-  parses. On macOS, it opens a folder that the owner may only search with `O_SEARCH`. It adds a
-  missing owner search bit for the check, and puts the old mode back when the check fails. A
-  folder without the owner's read and search bits opens no descriptor, and the user restores the
-  bits outside the app. Open takes a non-blocking exclusive `flock` and anchors the canonical
+  mode again. The error names the user's fix, `chmod 700`. Storage never adds an owner bit. After
+  the user confirms, `repair_wallet_permissions` clears the group, other and special bits through
+  the locked descriptor. A folder without an owner bit keeps its mode, and the repair returns
+  `PermissionsChanged` again. Open takes a non-blocking exclusive `flock` and anchors the canonical
   path. A second opener fails with `StorageError::InUse`. `Drop` calls `unlock` before closing the
   descriptor. `HardenedRoot::open_existing` performs zero writes, so `probe_wallet` stays free of
   side effects.

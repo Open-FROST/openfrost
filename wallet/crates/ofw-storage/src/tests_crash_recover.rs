@@ -50,10 +50,10 @@ pub(crate) fn recover(case: &mut Case, password: Option<&Password>, trace: &str)
 }
 
 /// Handles a folder with another mode. A failure or a crash can stop create before its mode fix
-/// of a found folder. The folder holds no wallet, so the repair refuses.
+/// of a found folder. The folder keeps every owner bit, so the repair clears the other bits.
 fn repair_then_create(case: &mut Case, trace: &str) {
     let repaired = repair_wallet_permissions(&case.dir);
-    assert_eq!(repaired, Err(StorageError::NotFound), "{trace}: repair");
+    assert_eq!(repaired, Ok(()), "{trace}: repair");
     recreate(case, trace);
 }
 

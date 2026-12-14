@@ -181,8 +181,9 @@ pub enum StorageError {
     KeyslotChange(ChangeError),
     /// Password validation or derivation failed.
     Password(PasswordError),
-    /// The wallet folder's mode is no longer `0700`. The app asks the user to confirm a repair and
-    /// then calls [`crate::repair_wallet_permissions`].
+    /// The wallet folder's mode is no longer `0700`. The message names the user's fix, `chmod 700`.
+    /// A folder that keeps every owner bit can also go back to `0700` through
+    /// [`crate::repair_wallet_permissions`], after the user confirms the repair.
     PermissionsChanged,
     /// The process umask cleared an owner bit of a folder or file that storage made. Storage
     /// removes the empty entry, and the app asks for a umask that keeps the owner's bits, such as
@@ -214,7 +215,9 @@ impl fmt::Display for StorageError {
             Self::KeyslotOpen(err) => err.fmt(f),
             Self::KeyslotChange(err) => err.fmt(f),
             Self::Password(err) => err.fmt(f),
-            Self::PermissionsChanged => f.write_str("the wallet folder's permissions changed"),
+            Self::PermissionsChanged => {
+                f.write_str("the wallet folder's mode changed, so run chmod 700 on the folder")
+            }
             Self::RestrictiveUmask => f.write_str("the umask clears an owner bit of new entries"),
         }
     }

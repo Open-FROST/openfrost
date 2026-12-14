@@ -99,39 +99,15 @@ fn probe_keychain_slots(
     Ok(Some(KeychainCoverage { items, staged }))
 }
 
-/// Sets a wallet folder's mode back to `0700` once the user confirms the repair.
+/// Clears the group, other and special bits of a wallet folder once the user confirms the repair.
 ///
 /// Open, probe and erase refuse a folder whose mode changed with
 /// [`StorageError::PermissionsChanged`]. The repair checks the owner, takes the lock and changes
-/// the mode only through the locked descriptor. It requires a keyring that parses or a valid
-/// erase record, so a folder without a wallet keeps its mode. A folder without the owner's search
-/// bit gets the bit for this check, and gets its old mode back when the check fails. A folder
-/// without both the read and the search bit opens no descriptor, so the repair refuses the folder.
+/// the mode only through the locked descriptor. It only takes bits away, so it needs no proof of
+/// a wallet. A folder without an owner bit keeps its mode, and the repair returns
+/// [`StorageError::PermissionsChanged`] again. Only the user restores owner bits, with `chmod 700`.
 pub fn repair_wallet_permissions(dir: &Path) -> Result<(), StorageError> {
-    let mut root = HardenedRoot::open_any_mode(dir.to_path_buf())?;
-    let granted = root.grant_owner_search()?;
-    match holds_a_wallet(&mut root) {
-        Ok(()) => root.set_private_mode(),
-        Err(err) => {
-            if let Some(prior) = granted {
-                root.put_mode_back(prior)?;
-            }
-            Err(err)
-        }
-    }
-}
-
-/// Checks that the locked folder holds a valid erase record or a keyring that parses.
-fn holds_a_wallet(root: &mut HardenedRoot) -> Result<(), StorageError> {
-    if erase_pending(root)? {
-        return Ok(());
-    }
-    let bytes = (root.read_keyring())
-        .map_err(|e| StorageError::Io(e.op(), e.kind()))?
-        .ok_or(StorageError::NotFound)?;
-    Keyring::parse(&bytes, Platform::Desktop)
-        .map(drop)
-        .map_err(|e| StorageError::KeyslotStart(ofw_keyslot::StartError::Format(e)))
+    HardenedRoot::open_for_repair(dir.to_path_buf())?.set_private_mode()
 }
 
 /// Opens an existing wallet at `dir` using its keychain unlock secret (promoting staged secrets).

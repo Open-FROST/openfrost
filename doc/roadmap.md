@@ -123,9 +123,7 @@ and the tree schema.
   search and CSV export. Windows support comes after phase 7.
 - **Storage follow-ups.** `ofw-keyslot` gains the native keychain factor, `0x06` in design 24. The
   desktop wallet then stops keeping its keychain secret as a password slot's password. Probe can
-  then tell a fallback password apart again (ADR 49). Phase 6 needs another way to open a
-  wallet folder without the owner's read bit, because only macOS has `O_SEARCH`. A folder without
-  the owner's read and search bits still needs the user's own fix outside the app.
+  then tell a fallback password apart again (ADR 49).
 
 ## Limitations
 
@@ -148,9 +146,9 @@ and the tree schema.
   and the next erase removes the new wallet.
 - **Create needs a umask that keeps the owner's bits.** A umask that clears an owner bit refuses
   create with `RestrictiveUmask`. The app asks for a umask such as `077` or `022`.
-- **Repair covers the folder's mode only.** `repair_wallet_permissions` fixes a wallet folder's
-  mode. A wallet file that gained group or other permission bits still fails to open, and the user
-  must fix the file's mode by hand.
+- **Repair only clears bits of the folder.** `repair_wallet_permissions` clears a wallet folder's
+  group, other and special bits. A folder without an owner bit, or a wallet file whose mode
+  changed, still fails to open. The user runs `chmod` by hand, and the error names `chmod 700`.
 - **Old development state doesn't open.** The state directory format went to version 2 for the
   board check. Make development state from phase 2a again.
 

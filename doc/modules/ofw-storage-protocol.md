@@ -71,7 +71,7 @@ these checks.
 7. **Recovery.** Every crash leaves a state that the app's next call finishes. The probe reports
    `Empty`, and create runs. The probe reports `Locked`, and open or erase runs. The probe
    reports `ErasePending`, and erase runs. The probe reports `PermissionsChanged` for a found
-   folder that create didn't reach with its mode fix. The repair then refuses with `NotFound`, and
+   folder that create didn't reach with its mode fix. The repair then clears the extra bits, and
    create runs. A crash under a narrowing umask can leave a folder that needs the user (residual 7).
 8. **No secret outlives its proof.** Erase deletes every unlock item of the store once a live
    item proves ownership. Without the proof, the items stay. A staging item can outlive a create
@@ -84,9 +84,10 @@ these checks.
 10. **Consent.** Storage changes a wallet folder's mode only with the user's consent. Open, probe
     and erase refuse a folder whose permission and special bits aren't exactly `0700` with
     `PermissionsChanged`. The check reads the folder's `lstat` before the open, so a folder that
-    the owner can't read gets the same answer. The app asks the user and then calls
-    `repair_wallet_permissions`. Create tightens only the folder that the user picked for the new
-    wallet. Every mode change runs through a descriptor of the locked folder.
+    the owner can't read gets the same answer. The error names the user's fix, `chmod 700`.
+    Storage never adds an owner bit, and it clears group, other and special bits in two places
+    only. The repair clears them after the user's consent. Create clears them on the folder that
+    the user picked. Every mode change runs through a descriptor of the locked folder.
 
 ## Create
 
@@ -100,7 +101,7 @@ Every other entry refuses create and stays. A record refuses with `ErasePending`
 | 1. Make an absent directory and read its mode, device and inode | `mkdir`, `lstat` | An empty `0700` directory | Create accepts the empty directory, or refuses a directory without an owner bit (residual 7). |
 | 2. Lock the directory and sync a new directory's entry | `flock`, `sync` | Nothing new | Create runs again. |
 | 3. Check that the directory is empty | `read`, `readdir` | Nothing new | Create runs again. |
-| 4. Set a found directory's mode to exactly `0700` | `fchmod`, `fstat` | The directory at `0700` | Create runs again (residual 1). |
+| 4. Clear a found directory's group, other and special bits | `fchmod`, `fstat` | The directory at `0700` | Create runs again (residual 1). |
 | 5. Write the erase record through `erase.tmp` | `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync` | `erase`, holding `OFERASE1` | Erase removes the record, and create runs. |
 | 6. Exclude the directory from Time Machine | `setxattr` | The exclusion | Erase finishes the rollback (residual 1). |
 | 7. Stage the keychain secret and read the secret back | `kc.set`, `kc.get` | `staging.<hash>` | Erase finishes the rollback and deletes the item. |
@@ -194,13 +195,12 @@ probe reads no secret and lists no service.
   secret whose item is gone. A staging item never counts as an item of a slot. The app offers
   password entry whenever the value is `None`.
 
-`repair_wallet_permissions` runs only after the user confirms the repair. It opens the folder,
-checks the owner and takes the lock. On macOS, a folder that the owner may only search opens
-with `O_SEARCH`. A folder without the owner's search bit gets the bit through the locked
-descriptor (`fchmod`). The repair then requires a valid erase record or a `keyring` that parses.
-A name alone proves nothing. Without a wallet, the folder gets its old mode back, and the repair
-returns `NotFound`. With a wallet, the repair sets the mode to `0700` with `fchmod` and checks
-the mode with `fstat`. Open, probe and erase then run as usual.
+`repair_wallet_permissions` runs only after the user confirms the repair. It checks the owner
+and the owner bits, opens the folder, takes the lock and checks the owner bits again. A folder
+without an owner bit keeps its mode, and the repair returns `PermissionsChanged`. Otherwise the
+repair clears the group, other and special bits with `fchmod` and checks the mode with `fstat`.
+The repair only takes bits away, so it needs no proof of a wallet. Open, probe and erase then run
+as usual.
 
 ## Erase
 
@@ -269,14 +269,13 @@ again.
 5. **The made directory's identity.** POSIX has no call that makes and opens a directory at once.
    A same-user process that swaps the new directory between `mkdir` and `lstat` makes create
    treat the swapped directory as made. Such a process can change the folder anyway.
-6. **No read and no search.** A folder without the owner's read and search bits opens no
-   descriptor. Open, probe and erase report `PermissionsChanged`, and the repair fails with
-   `Io("open_dir", PermissionDenied)`. The user restores the bits outside the app. Only macOS
-   has `O_SEARCH`, so other systems also need the owner's read bit.
+6. **Owner bits.** Storage never adds an owner bit. Open, probe, erase and the repair report
+   `PermissionsChanged` for a folder without an owner bit. Create on a found folder without an
+   owner bit fails too. The user runs `chmod 700` on the folder outside the app.
 7. **A crash under a narrowing umask.** A crash between `mkdir` and the mode check leaves an
    empty folder without an owner bit. A crash between a file's `create` and its check leaves such
-   an empty file. Erase removes such entries inside a wallet folder. A made wallet
-   folder without an owner bit stays, and the user removes the folder.
+   an empty file. Erase removes such entries inside a wallet folder. A made wallet folder without
+   an owner bit stays, and the user removes the folder.
 
 ## Harness
 

@@ -550,10 +550,11 @@ more at the end. A higher floor refuses the stale copy and locks a changed sessi
 on open needs the user's consent again.
 
 Open, probe and erase refuse a wallet folder whose permission and special bits aren't exactly
-`0700`, with `PermissionsChanged`. The app asks the user and then calls
-`repair_wallet_permissions`. Storage itself has no repair screen. The repair changes the mode
-only through the locked descriptor, and only for a folder with a valid erase record or a
-`keyring` that parses.
+`0700`, with `PermissionsChanged`. The error names the user's fix, `chmod 700`. Storage never
+adds an owner bit. After the user's consent, `repair_wallet_permissions` clears only group, other
+and special bits, through the locked descriptor. It only takes bits away, so it needs no proof of
+a wallet. The earlier repair also added owner bits, so it needed `O_SEARCH`, a proof of a wallet
+and a way to put the old mode back. Those parts caused most findings about modes.
 
 Desktop storage re-keys only on an explicit change, such as a password replacement. The automatic
 monthly re-key stays on the phone.
