@@ -146,9 +146,10 @@ pub(crate) fn exclude_from_time_machine_fd(_dir: &File) -> io::Result<()> {
     crate::fault::point("setxattr")
 }
 
-/// Reports whether an open directory FD already carries the Time Machine exclusion attribute.
+/// Reports whether an open directory FD already carries the Time Machine exclusion attribute. A
+/// failed query other than a missing attribute is returned as an error.
 #[cfg(target_os = "macos")]
-pub(crate) fn has_time_machine_exclusion_fd(dir: &File) -> bool {
+pub(crate) fn has_time_machine_exclusion_fd(dir: &File) -> io::Result<bool> {
     // SAFETY: `dir.as_raw_fd()` is an open descriptor and the name is NUL-terminated. A null
     // buffer of size 0 asks only for the attribute's length, so nothing is written.
     let len = unsafe {
@@ -161,13 +162,18 @@ pub(crate) fn has_time_machine_exclusion_fd(dir: &File) -> bool {
             0,
         )
     };
-    len >= 0
+    let err = io::Error::last_os_error();
+    match len {
+        0.. => Ok(true),
+        _ if err.raw_os_error() == Some(libc::ENOATTR) => Ok(false),
+        _ => Err(err),
+    }
 }
 
 /// Reports `false` on non-macOS targets where Time Machine does not exist.
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn has_time_machine_exclusion_fd(_dir: &File) -> bool {
-    false
+pub(crate) fn has_time_machine_exclusion_fd(_dir: &File) -> io::Result<bool> {
+    Ok(false)
 }
 
 /// Removes the Time Machine exclusion attribute from an open directory FD, if present.

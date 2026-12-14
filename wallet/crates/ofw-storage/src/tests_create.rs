@@ -164,3 +164,47 @@ fn create_removes_the_directory_it_made_when_a_later_step_fails() {
     assert!(matches!(err, StorageError::Io("sync_parent", _)));
     assert!(!wdir.exists());
 }
+
+/// Runs a password create with mismatched entries in a new `0755` directory under one fault plan.
+fn failed_password_create(dir: &TestDir, name: &str, target: Option<usize>) -> Vec<&'static str> {
+    let wdir = dir.0.join(name);
+    fs::create_dir(&wdir).unwrap();
+    fs::set_permissions(&wdir, fs::Permissions::from_mode(0o755)).unwrap();
+    let (one, two) = (pw("correct-horse-first-6"), pw("correct-horse-second-6"));
+    let auth = CreateAuth::Password {
+        typed: &one,
+        retyped: &two,
+    };
+    plan::arm(target.map(|at| (at, Mode::FailOnce)));
+    let created = create_wallet(&wdir, auth, &mut MemoryKeychain::new(), T0);
+    let calls = plan::disarm();
+    assert!(created.is_err());
+    calls
+}
+
+fn position(calls: &[&str], op: &str) -> usize {
+    calls.iter().position(|&call| call == op).unwrap()
+}
+
+fn mode(path: &Path) -> u32 {
+    fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn a_failed_exclusion_removal_still_restores_the_mode() {
+    let dir = TestDir::new("create-restore-mode");
+    let calls = failed_password_create(&dir, "plain", None);
+    let at = position(&calls, "removexattr");
+    failed_password_create(&dir, "faulted", Some(at));
+    assert_eq!(mode(&dir.0.join("faulted")), 0o755);
+}
+
+#[test]
+fn restore_keeps_away_from_an_exclusion_that_create_did_not_add() {
+    let dir = TestDir::new("create-restore-xattr");
+    let calls = failed_password_create(&dir, "plain", None);
+    let at = position(&calls, "setxattr");
+    let calls = failed_password_create(&dir, "faulted", Some(at));
+    assert!(!calls.contains(&"removexattr"), "{calls:?}");
+    assert_eq!(mode(&dir.0.join("faulted")), 0o755);
+}

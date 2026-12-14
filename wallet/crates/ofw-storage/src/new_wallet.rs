@@ -35,7 +35,7 @@ impl NewWallet {
         kc: &mut dyn KeychainBackend,
         now_unix: u64,
     ) -> Result<Self, StorageError> {
-        let (mut root, origin) = HardenedRoot::create_empty(dir.to_path_buf())?;
+        let (mut root, mut origin) = HardenedRoot::create_empty(dir.to_path_buf())?;
         let (secs, day) = unix_to_clock(now_unix);
         let (path, fd, dev_ino) = (root.path().to_path_buf(), root.dir_fd(), root.dev_ino());
         let mut states = WalletStates::new(path, fd, dev_ino, RekeyClock::at_rekey(secs, day));
@@ -51,6 +51,7 @@ impl NewWallet {
             }
         }
         root.apply_time_machine_exclusion();
+        origin.note_exclusion(root.backup_warning().is_none());
         Ok(Self {
             root,
             states,
