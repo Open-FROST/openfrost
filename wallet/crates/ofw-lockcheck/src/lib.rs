@@ -17,7 +17,7 @@
 
 mod lock;
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 pub use lock::{packages, LockError, Package};
 
@@ -36,7 +36,7 @@ const PATCHES: &str = "patches/";
 /// A crate the list doesn't allow is named in the same form. A lockfile or a list that can't be
 /// read fails the check too, with the reason in place of a crate.
 pub fn check(lock: &str, allowed: &str) -> Result<(), Vec<String>> {
-    let allowed: HashSet<String> = allowed_crates(allowed)?.into_iter().collect();
+    let allowed: BTreeSet<String> = allowed_crates(allowed)?.into_iter().collect();
     let refused: Vec<String> = sourced_crates(lock)?
         .into_iter()
         .filter(|entry| !allowed.contains(entry))
@@ -56,7 +56,7 @@ pub fn check(lock: &str, allowed: &str) -> Result<(), Vec<String>> {
 /// matches a crate of that name and version without a source. A lockfile or a list that can't be
 /// read gives its reason in the error, like [`check`].
 pub fn unused(lock: &str, allowed: &str) -> Result<Vec<String>, Vec<String>> {
-    let mut found: HashSet<String> = sourced_crates(lock)?.into_iter().collect();
+    let mut found: BTreeSet<String> = sourced_crates(lock)?.into_iter().collect();
     found.extend(patch_entries(lock)?);
     let allowed = allowed_crates(allowed)?;
     Ok(allowed
