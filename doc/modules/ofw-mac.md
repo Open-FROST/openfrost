@@ -111,10 +111,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   events, and then forgets it. A panic in the widget's commit handler therefore still cancels that
   owner's preedit, while a later panic cancels nothing.
 - `reconcile_post_preedit` and `sync_same_node_marked` align host marked text with widget
-  materialization and `max_chars` truncation. A node that cannot take a preedit ends the
-  composition and discards the native marked text: a node without text, a field that sets its text
-  through an action, and a field that is not editable, is read-only or is disabled. Marked text
-  stored while no widget had focus is discarded the same way. Panic recovery first clears
+  materialization and `max_chars` truncation. A node that publishes no marked range and cannot
+  take a preedit ends the composition and discards the native marked text: a node that is not
+  editable, a field that sets its text through an action, and a read-only or disabled field. An
+  editable field without `TextInfo` keeps its composition. Marked text stored while no widget had
+  focus is discarded the same way. Panic recovery first clears
   `ImeState`, keeps the owner of the composition it held, and then cancels that owner's widget
   preedit.
 - After the batch of a `setMarkedText:`, the driver syncs `ImeState` with the snapshot, as the
@@ -452,10 +453,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `tests/mac_hardening_lock.rs` verify IME re-entrancy, blur abort, `max_chars` reconciliation,
   UTF-16 display mapping, transient locks and scroll direction.
   `tests/mac_hardening_ime_edits.rs` drives a host that syncs after every event and checks that
-  marked text with no focused owner or in a full field ends, and that a finished commit forgets
-  its owner. `tests/headless_activation.rs` runs on the main thread with
-  `harness = false` and checks that `HeadlessA11y::set_active` cancels a composition and sends
-  both `FocusWindow` events.
+  marked text with no focused owner or in a full field ends, that an editable field without
+  `TextInfo` keeps and commits its composition, and that a finished commit forgets its owner.
+  `tests/headless_activation.rs` runs on the main thread with `harness = false` and checks that
+  `HeadlessA11y::set_active` cancels a composition and sends both `FocusWindow` events.
 - The ignored `voiceover_sees_the_demo` test in `tests/a11y_voiceover.rs` launches the `window`
   example and queries `AXWindows` through `ApplicationServices`.
 - Unit tests in `objc.rs`, `cg.rs`, `view.rs`, `a11y/runtime.rs`, `a11y/notify_tests.rs`,

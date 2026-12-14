@@ -262,9 +262,10 @@ impl ImeState {
     }
 }
 
+/// `rejects_preedit` reports whether `node`, which published no marked range, shows that it
+/// cannot take a preedit. An editable field without `TextInfo` may still take one.
 fn rejects_preedit(node: &A11yNode) -> bool {
-    node.text.is_none()
-        || node.actions.set_text
+    node.actions.set_text
         || !node.states.contains(States::EDITABLE)
         || node.states.contains(States::READ_ONLY)
         || node.states.contains(States::DISABLED)

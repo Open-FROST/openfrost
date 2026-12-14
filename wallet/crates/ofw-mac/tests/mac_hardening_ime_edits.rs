@@ -1,6 +1,10 @@
 //! Regression tests proving, against a host that syncs after every event as the native host does,
 //! that a composition without a focused owner or in a full field does not linger, and that a
-//! finished commit forgets the owner kept for panic recovery.
+//! finished commit forgets the owner kept for panic recovery. An editable field that publishes no
+//! `TextInfo` keeps its composition.
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use ofw_mac::text_input::{
     drive_ime_begin_key_down, drive_ime_finish_key_down, drive_ime_insert_text,
@@ -8,7 +12,9 @@ use ofw_mac::text_input::{
     Utf16Range,
 };
 use ofw_ui::{
-    A11ySnapshot, App, Column, Event, Handled, Key, Mods, NodeId, Size, TextField, Theme,
+    A11yAction, A11yBuilder, A11yNode, A11yResult, A11ySnapshot, A11yValue, App, Column, Event,
+    EventCx, Handled, Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, TextField, Theme,
+    Widget,
 };
 
 /// `SyncingHost` syncs [`ImeState`] after every dispatched event, as the native host does through
@@ -54,12 +60,58 @@ fn host_with_field(max_chars: Option<usize>) -> SyncingHost {
         Some(max) => field.max_chars(max),
         None => field,
     };
-    let mut app = App::new(Box::new(Column::new().push(field)), Theme::light());
+    host_with(Box::new(field), id)
+}
+
+fn host_with(field: Box<dyn Widget>, id: NodeId) -> SyncingHost {
+    let mut app = App::new(Box::new(Column::new().push_boxed(field)), Theme::light());
     app.resize(Size::new(300.0, 100.0), 1.0);
     assert!(app.set_focus(Some(id)).0);
     SyncingHost {
         app,
         ime: ImeState::new(),
+    }
+}
+
+/// `BareField` is an editable text field that takes compositions but publishes no `TextInfo`.
+struct BareField {
+    id: NodeId,
+    events: Rc<RefCell<Vec<Event>>>,
+}
+
+impl Widget for BareField {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
+        Size::new(120.0, 28.0)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, ev: &Event) -> Handled {
+        self.events.borrow_mut().push(ev.clone());
+        Handled::Yes
+    }
+    fn focusable(&self) -> bool {
+        true
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        let mut node = A11yNode::new(
+            self.id,
+            Role::TextField,
+            "F",
+            b.bounds(Size::new(120.0, 28.0)),
+        );
+        node.states = States::FOCUSABLE | States::EDITABLE;
+        Some(b.add_leaf(node))
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        Vec::new()
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        Vec::new()
     }
 }
 
@@ -109,4 +161,19 @@ fn a_full_field_ends_the_preedit_it_rejects() {
     type_key(&mut host, "A");
     mark(&mut host, "x");
     assert!(!host.ime.has_marked_text());
+}
+
+#[test]
+fn an_editable_field_without_text_info_keeps_its_composition() {
+    let (id, events) = (NodeId::next(), Rc::new(RefCell::new(Vec::new())));
+    let field = BareField {
+        id,
+        events: Rc::clone(&events),
+    };
+    let mut host = host_with(Box::new(field), id);
+    mark(&mut host, "ni");
+    assert!(host.ime.has_marked_text(), "the field took the preedit");
+    drive_ime_unmark_text(&mut host);
+    let committed = |ev: &Event| matches!(ev, Event::ImeCommit(text) if text == "ni");
+    assert!(events.borrow().iter().any(committed));
 }
