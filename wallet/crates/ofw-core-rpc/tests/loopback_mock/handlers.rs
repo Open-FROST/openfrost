@@ -40,6 +40,7 @@ pub fn dispatch(
         "listunspent" => handle_list_unspent(state.overflow_utxos, id),
         "listtransactions" => ok_json(id, &list_transactions_json()),
         "listsinceblock" => sync_handlers::handle_list_since_block(path, id, params),
+        "listdescriptors" => sync_handlers::handle_list_descriptors(path, id, params),
         "estimatesmartfee" => handle_estimate_fee(id, params),
         "sendrawtransaction" => ok_json(id, &format!(r#""{BROADCAST_TXID}""#)),
         _ => err_json(id, -32601, "Method not found"),

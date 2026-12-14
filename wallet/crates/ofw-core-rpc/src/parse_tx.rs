@@ -274,7 +274,7 @@ fn req_u32(value: &Value, key: &str) -> Result<u32, CoreRpcError> {
 }
 
 /// This extracts an optional `u32` field, treating absent or `null` as `None`.
-fn opt_u32(value: &Value, key: &str) -> Result<Option<u32>, CoreRpcError> {
+pub(crate) fn opt_u32(value: &Value, key: &str) -> Result<Option<u32>, CoreRpcError> {
     match opt_u64(value, key)? {
         None => Ok(None),
         Some(raw) => u32::try_from(raw)

@@ -37,6 +37,19 @@ pub fn handle_list_since_block(path: &str, id: u64, params: &[Value]) -> (&'stat
     ok_json(id, &body)
 }
 
+pub fn handle_list_descriptors(path: &str, id: u64, params: &[Value]) -> (&'static str, String) {
+    let Some(wallet) = path.strip_prefix("/wallet/") else {
+        return err_json(id, -19, "Wallet path required");
+    };
+    if !matches!(params, [] | [Value::Bool(false)]) {
+        return err_json(id, -8, "Expected private=false");
+    }
+    let body = format!(
+        r#"{{"wallet_name":"{wallet}","descriptors":[{{"desc":"tr([01020304/86h/1h/0h]tpubExt/0/*)#11111111","timestamp":1700000000,"active":true,"internal":false,"range":[0,1000],"next":1,"next_index":1}},{{"desc":"tr([01020304/86h/1h/0h]tpubExt/1/*)#22222222","timestamp":1700000000,"active":true,"internal":true,"range":[0,1001],"next":2,"next_index":2}},{{"desc":"addr(tb1pexample)#33333333","timestamp":1700000010,"active":false}}]}}"#
+    );
+    ok_json(id, &body)
+}
+
 fn since_block_txs_json(include_change: bool) -> String {
     let base = format!(
         r#"{{"txid":"{PRUNED_TXID}","category":"receive","address":"tb1pexample","amount":0.29,"vout":0,"confirmations":70001,"blockhash":"{PRUNED_BLOCK_HASH}","blockheight":800000,"time":1700000000}},{{"txid":"{UNPRUNED_TXID}","category":"send","amount":-0.005,"fee":-0.00001,"vout":0,"confirmations":0,"time":1700000010,"abandoned":true}}"#
