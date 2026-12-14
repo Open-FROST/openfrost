@@ -95,7 +95,8 @@ fn load_kc_pwd(
     Ok(Some((sec, pwd)))
 }
 
-fn try_live_pwslots(
+/// Tries every live `pwslot.<store>.<slot>` item of `keyring`'s password slots in keyring order.
+pub(crate) fn try_live_pwslots(
     root: &mut HardenedRoot,
     states: &mut WalletStates,
     keyring: &Keyring,

@@ -24,6 +24,8 @@ use crate::StorageError;
 pub enum WalletProbe {
     /// The directory is absent or holds no `keyring` file yet.
     Empty,
+    /// An erase record is present, so the wallet refuses everything but [`crate::erase_wallet`].
+    ErasePending,
     /// A format 1 desktop `keyring` exists and is ready to unlock.
     Locked {
         /// Store identifier from the keyring header.

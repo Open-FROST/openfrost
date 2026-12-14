@@ -18,6 +18,7 @@
 
 mod codec;
 mod entropy;
+mod erase_record;
 mod error;
 mod floor;
 mod fs_atomic;
@@ -41,6 +42,10 @@ mod tests_canary;
 #[cfg(test)]
 mod tests_codec;
 #[cfg(all(test, unix))]
+mod tests_erase;
+#[cfg(all(test, unix))]
+mod tests_faulty_keychain;
+#[cfg(all(test, unix))]
 mod tests_fs;
 #[cfg(all(test, unix))]
 mod tests_fs_hardening;
@@ -54,6 +59,7 @@ mod unlock;
 mod unlock_ops;
 mod wallet_create;
 mod wallet_dir;
+mod wallet_erase;
 mod wallet_ops;
 mod wallet_records;
 mod wallet_session;
@@ -81,5 +87,6 @@ pub use root::HardenedRoot;
 pub use seal::{fuzz_seal_empty, fuzz_seal_raw, fuzz_unseal_state};
 pub use unlock::{CreateAuth, Reauth, WalletProbe};
 pub use wallet_create::create_wallet;
-pub use wallet_dir::{erase_wallet, open_with_keychain, open_with_password, probe_wallet};
+pub use wallet_dir::{open_with_keychain, open_with_password, probe_wallet};
+pub use wallet_erase::erase_wallet;
 pub use wallet_session::OpenedWallet;

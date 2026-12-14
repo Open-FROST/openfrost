@@ -1,0 +1,129 @@
+//! Resumable desktop wallet erase that follows design 24's erase-pending record rule.
+
+#![forbid(unsafe_code)]
+
+use std::path::Path;
+
+use ofw_keyslot::{
+    Keyring, MissingFloor, OpenError, Platform, RekeyClock, Root, SlotId, StartError, StoreId,
+};
+
+use crate::erase_record::{erase_pending, write_erase_record};
+use crate::keychain::{pwslot_account, pwslot_prefix, KeychainBackend, KeychainDomain};
+use crate::root::HardenedRoot;
+use crate::states::WalletStates;
+use crate::unlock::staging_account_for_dir;
+use crate::unlock_ops::try_live_pwslots;
+use crate::StorageError;
+
+/// The store whose unlock items erase may delete, and the slots that its keyring still holds.
+struct OwnedItems {
+    store_id: StoreId,
+    live_slots: Vec<SlotId>,
+}
+
+/// Erases the desktop wallet at `dir`, or finishes an erase that an earlier call began.
+///
+/// A fresh erase needs a parseable format 1 desktop `keyring`. It first writes and syncs the
+/// erase-pending record, so that after any later failure the wallet refuses everything but erase.
+/// It then deletes the directory's staging item, and every `pwslot.<store>.*` item of the store
+/// only when one of them opened this keyring. Last it wipes the allowlisted files, deletes the
+/// record and removes the directory. The store's `VersionFloor` item stays.
+pub fn erase_wallet(dir: &Path, keychain: &mut dyn KeychainBackend) -> Result<(), StorageError> {
+    let mut root = HardenedRoot::open_existing(dir.to_path_buf())?;
+    let resuming = matches!(erase_pending(&root), Ok(true));
+    let owned = match read_keyring_for_erase(&mut root, resuming)? {
+        Some(keyring) => authenticated_items(&mut root, &keyring, keychain)?,
+        None => None,
+    };
+    if !resuming {
+        write_erase_record(&root)?;
+    }
+    delete_unlock_items(root.path(), owned.as_ref(), keychain)?;
+    root.erase_locked_dir()
+}
+
+/// Reads the keyring, which a fresh erase requires and a resumed erase may find wiped.
+fn read_keyring_for_erase(
+    root: &mut HardenedRoot,
+    resuming: bool,
+) -> Result<Option<Keyring>, StorageError> {
+    let parsed = root
+        .read_keyring()
+        .map_err(|e| StorageError::Io(e.op(), e.kind()))
+        .and_then(|bytes| bytes.ok_or(StorageError::NotFound))
+        .and_then(|bytes| {
+            Keyring::parse(&bytes, Platform::Desktop)
+                .map_err(|e| StorageError::KeyslotStart(StartError::Format(e)))
+        });
+    match parsed {
+        Ok(keyring) => Ok(Some(keyring)),
+        Err(_) if resuming => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+/// Returns the store that one of its live `pwslot` items opened at or above the version floor.
+///
+/// The keyring header isn't authenticated before a slot opens, so a copied or forged keyring can
+/// name another wallet's store. A failed open therefore proves nothing, and erase then deletes
+/// only the directory's own staging item. A keychain read failure stops erase, because erase
+/// can't tell whether an item exists.
+fn authenticated_items(
+    root: &mut HardenedRoot,
+    keyring: &Keyring,
+    keychain: &mut dyn KeychainBackend,
+) -> Result<Option<OwnedItems>, StorageError> {
+    if !keychain.supports_floor() {
+        return Ok(None);
+    }
+    let (path, fd, dev_ino) = (root.path().to_path_buf(), root.dir_fd(), root.dev_ino());
+    let mut states = WalletStates::new(path, fd, dev_ino, RekeyClock::at_rekey(0, 0));
+    let mut saw_mismatch = false;
+    let missing = MissingFloor::Refuse;
+    match try_live_pwslots(
+        root,
+        &mut states,
+        keyring,
+        keychain,
+        missing,
+        &mut saw_mismatch,
+    ) {
+        Ok(store) => Ok(store.map(|store| OwnedItems {
+            store_id: store.store_id(),
+            live_slots: store.slot_ids(),
+        })),
+        Err(err @ StorageError::Keychain(_)) => Err(err),
+        Err(err @ StorageError::KeyslotOpen(OpenError::FloorUnreadable(_))) => Err(err),
+        Err(_) => Ok(None),
+    }
+}
+
+/// Deletes the staging item, then the store's orphaned items, then its live items last, so that an
+/// interrupted erase keeps an item that can authenticate the retry.
+fn delete_unlock_items(
+    dir: &Path,
+    owned: Option<&OwnedItems>,
+    keychain: &mut dyn KeychainBackend,
+) -> Result<(), StorageError> {
+    if !keychain.supports_floor() {
+        return Ok(());
+    }
+    keychain.delete(KeychainDomain::UnlockSecret, &staging_account_for_dir(dir)?)?;
+    let Some(owned) = owned else {
+        return Ok(());
+    };
+    let prefix = pwslot_prefix(owned.store_id);
+    let live: Vec<String> = owned
+        .live_slots
+        .iter()
+        .map(|&slot| pwslot_account(owned.store_id, slot))
+        .collect();
+    let mut accounts = keychain.list_accounts(KeychainDomain::UnlockSecret)?;
+    accounts.retain(|acct| acct.starts_with(&prefix));
+    accounts.sort_by_key(|acct| live.contains(acct));
+    for acct in accounts {
+        keychain.delete(KeychainDomain::UnlockSecret, &acct)?;
+    }
+    Ok(())
+}

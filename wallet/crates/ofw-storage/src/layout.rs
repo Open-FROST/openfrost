@@ -21,3 +21,12 @@ pub(crate) fn is_hex_state_dir(name: &str) -> bool {
     name.strip_prefix(STATE_DIR_PREFIX)
         .is_some_and(|hex| hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
 }
+
+/// Design 24's erase-pending record, present only while an erase runs.
+pub(crate) const ERASE_FILE: &str = "erase";
+
+/// The staging file that renames over `erase`.
+pub(crate) const ERASE_TEMP_FILE: &str = "erase.tmp";
+
+/// The only content that counts as an erase-pending record.
+pub(crate) const ERASE_RECORD: &[u8; 8] = b"OFERASE1";

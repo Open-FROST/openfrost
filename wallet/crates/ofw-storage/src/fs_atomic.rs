@@ -10,7 +10,7 @@ use std::path::Path;
 use crate::fs_open::{check_regular_single_link, create_file_0600_new, open_file_read_hardened};
 use crate::fs_unix::{open_dir_at, open_file_write_at, unlink_at};
 use crate::layout::{
-    is_hex_state_dir, KEYRING_FILE, KEYRING_TEMP_FILE, STATE_FILE, STATE_TEMP_FILE,
+    is_hex_state_dir, ERASE_TEMP_FILE, KEYRING_FILE, KEYRING_TEMP_FILE, STATE_FILE, STATE_TEMP_FILE,
 };
 
 /// Chunk size used when zero-wiping files before unlinking.
@@ -128,8 +128,8 @@ pub(crate) fn erase_state_dir_at(root_fd: &File, name: &str) -> io::Result<()> {
     unlink_at(root_fd, name, true)
 }
 
-/// Erases only allowlisted wallet files (`keyring`, `keyring.tmp`, `state-*/{state,state.tmp}`)
-/// via `*at` descriptors anchored to the locked `root_fd`.
+/// Erases only allowlisted wallet files (`state-*/{state,state.tmp}`, `keyring.tmp`, `keyring` and
+/// `erase.tmp`) via `*at` descriptors anchored to the locked `root_fd`. The erase record stays.
 pub(crate) fn erase_wallet_dir_entries(root_path: &Path, root_fd: &File) -> io::Result<()> {
     let mut state_dirs = Vec::new();
     for entry in std::fs::read_dir(root_path)? {
@@ -145,5 +145,6 @@ pub(crate) fn erase_wallet_dir_entries(root_path: &Path, root_fd: &File) -> io::
     }
     wipe_and_unlink_at(root_fd, KEYRING_TEMP_FILE)?;
     wipe_and_unlink_at(root_fd, KEYRING_FILE)?;
+    wipe_and_unlink_at(root_fd, ERASE_TEMP_FILE)?;
     root_fd.sync_all()
 }

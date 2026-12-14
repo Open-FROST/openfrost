@@ -149,6 +149,8 @@ pub enum StorageError {
     NotFound,
     /// A wallet keyring already exists in the target directory.
     AlreadyExists,
+    /// An erase record is present, so the wallet refuses everything but [`crate::erase_wallet`].
+    ErasePending,
     /// The desktop version floor is absent and the caller did not confirm opening without it.
     MissingFloor,
     /// The keyring generation is below the recorded desktop version floor.
@@ -189,6 +191,7 @@ impl fmt::Display for StorageError {
             Self::InUse => f.write_str("the wallet directory is already open"),
             Self::NotFound => f.write_str("the wallet directory or keyring was not found"),
             Self::AlreadyExists => f.write_str("a wallet already exists in this directory"),
+            Self::ErasePending => f.write_str("an unfinished erase must run again"),
             Self::MissingFloor => f.write_str("the version floor is missing"),
             Self::BelowFloor => f.write_str("the wallet generation is below the floor"),
             Self::WrongCredentials => f.write_str("wrong credentials or damaged wallet"),

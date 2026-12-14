@@ -14,7 +14,8 @@ use crate::root::HardenedRoot;
 use crate::tests_lifecycle::{pw, TestDir, T0};
 use crate::unlock::{staging_account_for_dir, CreateAuth, Reauth};
 use crate::wallet_create::create_wallet;
-use crate::wallet_dir::{erase_wallet, open_with_keychain, probe_wallet};
+use crate::wallet_dir::{open_with_keychain, probe_wallet};
+use crate::wallet_erase::erase_wallet;
 use crate::{KeychainError, StorageError};
 
 #[test]

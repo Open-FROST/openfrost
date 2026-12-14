@@ -15,7 +15,8 @@ use crate::record::RecordKey;
 use crate::tests_lifecycle::{pw, TestDir, T0};
 use crate::unlock::{CreateAuth, Reauth};
 use crate::wallet_create::create_wallet;
-use crate::wallet_dir::{erase_wallet, open_with_keychain, open_with_password};
+use crate::wallet_dir::{open_with_keychain, open_with_password};
+use crate::wallet_erase::erase_wallet;
 use crate::StorageError;
 
 fn target(host: &str, port: u16) -> PinTarget {

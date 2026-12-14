@@ -1,4 +1,4 @@
-//! Wallet probe, keychain/password open flows and floor-preserving directory erasure.
+//! Wallet probe and keychain or password open flows.
 
 #![forbid(unsafe_code)]
 
@@ -10,7 +10,8 @@ use ofw_keyslot::{
 };
 
 use crate::entropy::UNLOCK_SECRET_LEN;
-use crate::keychain::{pwslot_account, pwslot_prefix, KeychainBackend, KeychainDomain};
+use crate::erase_record::erase_pending;
+use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
 use crate::unlock::{
@@ -31,6 +32,9 @@ pub fn probe_wallet(
         Err(StorageError::NotFound) => return Ok(WalletProbe::Empty),
         Err(err) => return Err(err),
     };
+    if erase_pending(&root)? {
+        return Ok(WalletProbe::ErasePending);
+    }
     let Some(bytes) = root
         .read_keyring()
         .map_err(|e| StorageError::Io(e.op(), e.kind()))?
@@ -140,6 +144,9 @@ fn start_existing_wallet(
     keychain: &mut dyn KeychainBackend,
 ) -> Result<(HardenedRoot, WalletStates, Keyring), StorageError> {
     let mut root = HardenedRoot::open_existing(dir.to_path_buf())?;
+    if erase_pending(&root)? {
+        return Err(StorageError::ErasePending);
+    }
     let mut states = WalletStates::new(
         root.path().to_path_buf(),
         root.dir_fd(),
@@ -177,30 +184,4 @@ fn finish_open(
     })?;
     sweep_orphan_unlock_items(store.store_id(), &store.slot_ids(), staging, keychain);
     Ok(OpenedWallet::from_parts(root, states, store))
-}
-
-/// Erases a verified desktop wallet's allowlisted files and unlock secrets, preserving `VersionFloor`.
-///
-/// Fails closed if `dir` lacks a parseable format 1 desktop `keyring`, if reading or wiping fails,
-/// or if unrelated non-wallet files remain in `dir`.
-pub fn erase_wallet(dir: &Path, keychain: &mut dyn KeychainBackend) -> Result<(), StorageError> {
-    let mut root = HardenedRoot::open_existing(dir.to_path_buf())?;
-    let bytes = root
-        .read_keyring()
-        .map_err(|e| StorageError::Io(e.op(), e.kind()))?
-        .ok_or(StorageError::NotFound)?;
-    let keyring = Keyring::parse(&bytes, Platform::Desktop)
-        .map_err(|e| StorageError::KeyslotStart(ofw_keyslot::StartError::Format(e)))?;
-    let store_id = keyring.header().store_id;
-    if keychain.supports_floor() {
-        let staging = staging_account_for_dir(root.path())?;
-        keychain.delete(KeychainDomain::UnlockSecret, &staging)?;
-        let prefix = pwslot_prefix(store_id);
-        for acct in keychain.list_accounts(KeychainDomain::UnlockSecret)? {
-            if acct.starts_with(&prefix) {
-                keychain.delete(KeychainDomain::UnlockSecret, &acct)?;
-            }
-        }
-    }
-    root.erase_locked_dir()
 }
