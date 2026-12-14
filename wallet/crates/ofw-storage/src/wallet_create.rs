@@ -48,9 +48,13 @@ fn create_password_only(
     typed.validate()?;
     retyped.validate()?;
     let mut new = NewWallet::lock(dir, kc, now_unix)?;
-    clear_stale_staging(new.root.path(), kc);
+    let issue = clear_stale_staging(new.root.path(), kc);
     match new.create_store(typed, retyped, kc) {
-        Ok(store) => Ok(new.into_wallet(store).0),
+        Ok(store) => {
+            let mut wallet = new.into_wallet(store).0;
+            wallet.keychain_issue = issue;
+            Ok(wallet)
+        }
         Err(err) => {
             new.abandon(&err, None, kc);
             Err(map_change_err(err))
@@ -58,12 +62,19 @@ fn create_password_only(
     }
 }
 
-fn clear_stale_staging(canon_dir: &Path, keychain: &mut dyn KeychainBackend) {
-    if keychain.supports_floor() {
-        if let Ok(staging) = staging_account_for_dir(canon_dir) {
-            let _ = keychain.delete(KeychainDomain::UnlockSecret, &staging);
-        }
+/// Deletes a crashed create's staging item and returns a failed deletion, which the new wallet
+/// reports through [`OpenedWallet::keychain_cleanup_issue`]. The next verified open retries.
+fn clear_stale_staging(
+    canon_dir: &Path,
+    keychain: &mut dyn KeychainBackend,
+) -> Option<KeychainError> {
+    if !keychain.supports_floor() {
+        return None;
     }
+    let staging = staging_account_for_dir(canon_dir).ok()?;
+    keychain
+        .delete(KeychainDomain::UnlockSecret, &staging)
+        .err()
 }
 
 fn create_keychain_core(

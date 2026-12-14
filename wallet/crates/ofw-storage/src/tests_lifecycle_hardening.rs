@@ -13,7 +13,7 @@ use crate::keychain::{
     pwslot_account, KeychainBackend, KeychainDomain, MemoryKeychain, NoKeychain,
 };
 use crate::root::HardenedRoot;
-use crate::tests_faulty_keychain::{Fault, FaultyKeychain, Op};
+use crate::tests_faulty_keychain::{on_nth, Fault, FaultyKeychain, Op};
 use crate::tests_lifecycle::{pw, TestDir, T0};
 use crate::unlock::{staging_account_for_dir, CreateAuth, Reauth};
 use crate::wallet_create::create_wallet;
@@ -105,6 +105,30 @@ fn stale_staging_is_cleaned_on_password_create_and_wrong_keychain_open() {
         StorageError::NoKeychainSlot
     );
     assert!(kc.get(dom, &staging).unwrap().is_none());
+}
+
+#[test]
+fn a_failed_staging_cleanup_on_password_create_is_reported() {
+    let dir = TestDir::new("stale-stage-fault");
+    let (wdir, mut inner) = (dir.wallet(), MemoryKeychain::new());
+    let staging = staging_account_for_dir(&wdir).unwrap();
+    inner
+        .set(KeychainDomain::UnlockSecret, &staging, &[0x44u8; 32])
+        .unwrap();
+    let staging_delete = |op, _, account: &str| op == Op::Delete && account.starts_with("staging.");
+    let locked = || Fault::Fail(KeychainError::AuthFailed);
+    let mut kc = FaultyKeychain::new(inner, on_nth(1, staging_delete, locked));
+    let pass = pw("user-only-pass-2");
+    let auth = CreateAuth::Password {
+        typed: &pass,
+        retyped: &pass,
+    };
+
+    let wallet = create_wallet(&wdir, auth, &mut kc, T0).expect("the password wallet");
+    assert_eq!(
+        wallet.keychain_cleanup_issue(),
+        Some(KeychainError::AuthFailed)
+    );
 }
 
 /// Lets reauthentication read the real floor, then reports a newer generation's floor.

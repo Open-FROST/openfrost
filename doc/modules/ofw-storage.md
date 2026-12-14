@@ -171,6 +171,7 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   store's `floor.<store_id>` item and restores the directory. Any other failure keeps the committed
   keychain-only wallet and returns the error. Stale `staging.<hash>` items are swept on
   password-only creation, on keychain opens that no password slot can match and on verified opens.
+  A password-only create reports a failed sweep through `keychain_cleanup_issue`.
 - **Probe.** `probe_wallet` reads nothing secret. It lists the `UnlockSecret` accounts and never
   reads an item, so a probe needs no keychain unlock. Keychain secrets and user passwords are both
   password slots, so `has_fallback_password` is `None` when password slots exist without a
