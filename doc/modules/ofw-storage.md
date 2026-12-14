@@ -237,7 +237,9 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   in-process raises with a process-wide mutex. `KeychainFloor::read` maps wrong-length or
   `KeychainError::InvalidData` floor items to `Ok(None)`, so `ofw-keyslot` asks the user to
   confirm `MissingFloor`. Each raise reads the floor back and raises the floor again while the
-  stored value is lower.
+  stored value is lower. After `Store::open` returns, `settle_floor` reads the floor once more.
+  A higher floor refuses the stale copy with `BelowFloor`. A missing floor needs the caller's
+  `MissingFloor::Accept`, and a lower or accepted missing floor gets the raise again.
 - **Floor preservation on erase.** `erase_wallet` preserves `VersionFloor` items so archived copies
   of an erased store cannot bypass the recorded floor.
 - **Persistent TLS pins.** `OpenedWallet::pin_store` returns `WalletPinStore` implementing
@@ -284,11 +286,12 @@ that this crate cannot safely wipe.
 
 ## Tests and fuzz targets
 
-- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 126 deterministic
+- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 128 deterministic
   tests on macOS with zero live OS keychain writes. `StorageDraw` names every random draw, and a
   test traces the draws. `FaultyKeychain` wraps
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase
-  and sweep failure path. The crash harness in `tests_crash.rs` and `tests_crash_erase.rs` fails
+  and sweep failure path. `FloorRace` lets another copy change the floor item before a floor
+  read. The crash harness in `tests_crash.rs` and `tests_crash_erase.rs` fails
   or crashes every numbered call of create, rollback and erase, as
   [ofw-storage-protocol.md](ofw-storage-protocol.md) describes. Each sweep runs in one thread.
   The default run sweeps four representative operations in about a minute on three cores. Run

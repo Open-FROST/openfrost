@@ -184,8 +184,12 @@ Open runs these steps in this order under the lock.
 3. `Store::open` opens a slot with a live `pwslot` item, the folder's staging item or the
    password. Inside, `Store::open` checks the floor and runs `ofw-keyslot`'s cleanup with
    `readdir.states`. The cleanup also raises the floor with a read-back, as in create's step 13.
-4. Read the floor once more (`kc.get`), and refuse the copy with `BelowFloor` when the floor
-   passed the copy's generation meanwhile. `NoKeychain` skips this read.
+4. Read the floor once more (`kc.get`), because another copy can change the item during the
+   open. A floor above the copy's generation refuses the copy with `BelowFloor`. A missing or
+   malformed floor refuses the open with `MissingFloor` unless the caller passed
+   `MissingFloor::Accept`. A lower floor, or an accepted missing floor, gets the raise again
+   (`kc.get`, `kc.set`). One more read must then show the generation. `NoKeychain` skips this
+   step.
 5. Promote a staged secret that opened the keyring to the `pwslot` item, as in create's steps
    15 and 16.
 6. Adopt the state (`read`).

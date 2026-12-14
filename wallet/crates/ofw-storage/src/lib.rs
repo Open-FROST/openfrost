@@ -25,6 +25,7 @@ mod erase_record;
 mod error;
 mod fault;
 mod floor;
+mod floor_settle;
 mod fs_atomic;
 mod fs_open;
 mod fs_unix;
@@ -89,6 +90,8 @@ mod tests_erase_registry;
 mod tests_faulty_keychain;
 #[cfg(all(test, unix))]
 mod tests_floor;
+#[cfg(all(test, unix))]
+mod tests_floor_race;
 #[cfg(all(test, unix))]
 mod tests_fs;
 #[cfg(all(test, unix))]
