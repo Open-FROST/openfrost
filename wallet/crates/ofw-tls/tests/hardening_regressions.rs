@@ -216,6 +216,7 @@ fn multi_record_partial_write_reports_accepted_count_then_deferred_error() {
         io::ErrorKind::BrokenPipe
     );
     let _ = tx.send(());
+    drop(client);
     srv.join().unwrap();
 }
 
@@ -276,8 +277,8 @@ fn connect_slow_pin(connect: Duration, get_delay: Duration, record_delay: Durati
 
 #[test]
 fn slow_pin_lookup_times_out_while_committed_first_use_succeeds() {
-    let budget = Duration::from_secs(2);
-    let delay = Duration::from_millis(2_200);
+    let budget = Duration::from_millis(2_510);
+    let delay = Duration::from_millis(2_650);
     let (res, elapsed, store, target) = connect_slow_pin(budget, delay, Duration::ZERO);
     assert_eq!(store.gets.get(), 1, "slow get_pin must run");
     assert!(elapsed >= budget, "early {elapsed:?}");
