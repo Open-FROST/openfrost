@@ -195,20 +195,21 @@ fn failed_shutdown_still_blocks_reads_from_forging_eof() {
     srv.join().unwrap();
 }
 
-fn dribble_slow_loris(mut tcp: TcpStream) -> usize {
-    let mut sent = 0usize;
+const MAX_PRECONDITION_ATTEMPTS: usize = 5;
+
+fn dribble_slow_loris(mut tcp: TcpStream) -> Option<Instant> {
+    let mut first_sent = None;
     for _ in 0..100 {
         if tcp.write_all(&[0x02]).is_err() {
             break;
         }
-        sent += 1;
+        first_sent.get_or_insert_with(Instant::now);
         thread::sleep(Duration::from_millis(50));
     }
-    sent
+    first_sent
 }
 
-#[test]
-fn slow_loris_handshake_dribble_hits_aggregate_connect_deadline() {
+fn run_slow_loris_dribble_trial() -> bool {
     let (addr, cancel, srv) = spawn_raw_handshake_peer(dribble_slow_loris);
     let timeouts = Timeouts {
         connect: Duration::from_millis(2_050),
@@ -220,16 +221,34 @@ fn slow_loris_handshake_dribble_hits_aggregate_connect_deadline() {
         TrustPolicy::SystemRoots,
     );
     let started = Instant::now();
-    let err = connect_tcp(addr, timeouts, cfg).unwrap_err();
-    let elapsed = started.elapsed();
+    let res = connect_tcp(addr, timeouts, cfg);
+    let finished = Instant::now();
+    let elapsed = finished.duration_since(started);
+    let err = res.err();
     cancel.store(true, Ordering::Release);
+    if srv.join().unwrap().is_none_or(|at| at >= finished) {
+        return false;
+    }
+    let err = err.expect("slow-loris handshake must fail");
     assert!(elapsed >= timeouts.connect, "early {elapsed:?}");
     assert!(elapsed < Duration::from_millis(2_950), "took {elapsed:?}");
     assert!(
         matches!(&err, TlsError::Io(e) if e.kind() == io::ErrorKind::TimedOut),
         "expected TimedOut, got {err:?}"
     );
-    assert!(srv.join().unwrap() > 0, "no dribble sent");
+    true
+}
+
+#[test]
+fn slow_loris_handshake_dribble_hits_aggregate_connect_deadline() {
+    for _ in 0..MAX_PRECONDITION_ATTEMPTS {
+        if run_slow_loris_dribble_trial() {
+            return;
+        }
+    }
+    panic!(
+        "precondition failed: no dribble byte sent before connect returned in {MAX_PRECONDITION_ATTEMPTS} attempts"
+    );
 }
 
 #[test]
