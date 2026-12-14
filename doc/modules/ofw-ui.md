@@ -597,8 +597,10 @@ chrome widgets.
 - **Live speech queue.** `LiveQueue` holds up to `MAX_QUEUED_SPEECH` (16) wallet announcements and
   sanitizes every dynamic argument with `sanitize_live_arg`. Repeated waiting, connection and
   signed updates coalesce per signer slot. A signed update removes any pending waiting update for
-  the same slot. Eviction drops waiting and connection updates first while keeping blocking
-  warnings, threshold notices and signed milestone summaries intact.
+  the same slot. Eviction drops waiting and connection updates first. Blocking warnings can also
+  fold signed slots or move a threshold notice into its lossless summary slot. When more than 16
+  distinct blocking warnings arrive before drain, `LiveQueue` emits an assertive summary of
+  omitted warnings. Folded signed updates deduplicate slots in a set before announcing the count.
 - **SideRail.** `widgets/side_rail.rs` implements a navy (`#102F3B`) `Role::Navigation` landmark
   with `RailItem` buttons and `active_descendant`. `Tab` crosses the rail in one stop, and arrow
   keys move across enabled items and scroll the active item into view. `Enter`, `Space` or clicks
@@ -606,40 +608,48 @@ chrome widgets.
   become current. The rail keeps `FocusRingStyle::OnRail` rings inside its navy bounds.
 - **Header.** `widgets/header.rs` implements a `Role::Header` bar with a sanitized `Role::Heading`
   wallet name and threshold text. It also shows an optional test-network badge, an exact balance
-  and an optional action child. Narrow or scaled layouts wrap metadata, balance and action rows
-  inside the header width. Test networks draw an amber warning triangle and border.
+  and an optional action child. Narrow or scaled layouts wrap threshold, badge and balance text
+  inside the header width. Accessibility children inherit the painted header clip, and a clipped
+  action control leaves the tree until it fits again. Test networks draw an amber warning
+  triangle and border.
 - **StatusBar.** `widgets/status_bar.rs` implements a polite `Role::StatusBar` live region on light
   surface tokens. It publishes representable counts as `A11yValue::Int` and falls back to
-  `A11yValue::Text` above `i64::MAX`. Signer presence groups use stable slot keys, distinct shapes
-  and words, and names capped at 160 scalars. Failed backend recovery text wraps across lines, and
-  accessibility clips match painted bounds.
+  `A11yValue::Text` above `i64::MAX`. Signer presence groups use collision-free slot keys, distinct
+  shapes and words, and names capped at 160 scalars. Long backend summaries wrap across lines for
+  every backend state, and accessibility clips match painted bounds.
 - **SignerTile.** `widgets/signer_tile.rs` implements a `Role::Group` signer card with a child
-  `Role::CheckBox` and a dedicated assurance line. It wraps status or recovery text and adds a
-  `Show QR` `Button` only for `SignerTileState::ShowQr`. The check box accepts `A11yAction::Toggle`
-  and `A11yAction::Press` and passes the entered caller into `on_toggle`. Focus movement never
-  toggles selection, and `Signed` help text states that the signer screen remains authoritative.
-  `standard_assurance_warning` deduplicates selected signer slots and warns when at least two
-  distinct selected slots use `Assurance::Standard`.
+  `Role::CheckBox`. It places the assurance level beside device metadata when space allows and
+  wraps it onto its own line when narrow or enlarged. It wraps status or recovery text and adds a
+  `Show QR` `Button` only for `SignerTileState::ShowQr`. Zero-height or clipped child controls
+  drop focus and actions. The check box accepts `A11yAction::Toggle` and `A11yAction::Press` and
+  passes the entered caller into `on_toggle`. Focus movement never toggles selection, and `Signed`
+  help text states that the signer screen remains authoritative. `standard_assurance_warning`
+  deduplicates selected signer slots and warns when at least two distinct selected slots use
+  `Assurance::Standard`.
 - **TxDiagram.** `widgets/tx_diagram.rs` paints a three-column flow diagram with quadratic
   connectors. It switches to a vertical linear layout below `520 * text_scale` logical points or
-  whenever exact monetary amounts or fee lines would truncate. Tall diagrams scroll vertically by
-  wheel, keyboard and `A11yAction::ScrollTo`. Input boxes keep outpoints visible alongside separate
-  wallet labels, and output boxes middle-ellipsize long addresses and mark inferred change as
-  `Believed change`. `compute_fee` enforces order-independent precedence where invalid sums override
-  missing inputs, then returns `TxFee::Unknown` when inputs are empty or missing. Visual flow boxes
-  cap at `MAX_VISUAL_FLOW_NODES` (32). Accessibility details reserve warning slots first and split
-  remaining slots fairly across inputs and outputs up to `MAX_A11Y_DETAIL_NODES` (128). Detail
-  nodes keep complete scripts up to 65,536 scalars, include input sighash types and use durable
-  keys. Omitted detail entries paginate through `A11yAction::Press`.
+  whenever exact monetary amounts or fee lines would truncate. Narrow monetary amounts and fee
+  lines wrap across lines instead of clipping trailing satoshis. Tall diagrams scroll vertically by
+  wheel, keyboard and `A11yAction::ScrollTo`, and paint visual warnings above the summary. Input
+  boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize long
+  addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee` enforces
+  order-independent precedence where invalid sums override missing inputs, then returns
+  `TxFee::Unknown` when inputs are empty or missing. Visual flow and linear boxes cap each page at
+  `MAX_VISUAL_FLOW_NODES` (32) per side and offer keyboard and pointer page controls for larger
+  transactions. `Linear details` includes the transaction fee and splits warning, input and output
+  entries fairly across pages up to `MAX_A11Y_DETAIL_NODES` (128). Detail nodes carry per-entry
+  bounds, complete scripts up to 65,536 scalars, input sighash types and collision-free keys, and
+  paginate through `A11yAction::Press`.
 - **Dialog and ColumnWidthDialog.** `widgets/dialog.rs` hosts a background widget and an internal
   modal sheet child that publishes `States::MODAL` only while open. Every child inside the open
   sheet sits inside the modal node, so opening and closing never lock the window. Closing an
   already closed dialog is a no-op. Initial focus resolves after layout so `focus_heading_first`
   and layout-dependent children land cleanly. The entire card interior scrolls vertically and keeps
   focused controls visible across `Tab`, `Shift+Tab` and `A11yAction::Focus`. The sheet clips
-  off-screen focus rings and pauses wheel scrolling during live pointer captures. Unhandled text
-  and paste events return `Handled::No` so `App` wipes secret buffers while modal reach blocks
-  background widgets. `ColumnWidthDialog` validates ASCII integers across its configured range
+  off-screen focus rings and pauses wheel, paging and focus scrolling during live pointer captures.
+  Unhandled text-producing keys return `Handled::No` so macOS delivers paired text events into
+  dialog fields. Unhandled text and paste events also return `Handled::No` so `App` wipes secret
+  buffers while modal reach blocks background widgets. `ColumnWidthDialog` validates ASCII integers across its configured range
   (default `16` to `4096` points) and syncs live field and preedit text. It clears invalid state on
   edit, links errors through `described_by`, wraps narrow layouts and passes the entered caller
   into callbacks.
@@ -831,11 +841,13 @@ chrome widgets.
   canonical accessibility tree fixture in `tests/trees/basic_widgets.json`.
 - `tests/side_rail.rs`, `tests/header_and_status.rs`, `tests/signer_tile.rs`,
   `tests/tx_diagram.rs`, `tests/dialog.rs` and `tests/menu.rs` cover the composite chrome widgets.
-  `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/menu_regressions.rs`,
-  `tests/chrome_widgets_regressions.rs` and `tests/tx_diagram_regressions.rs` cover callbacks,
-  modal focus and scrolling, menu stacking and transaction reflow. Unit tests in `render_path.rs`,
-  `sats.rs` and `live_queue_tests.rs` check scaled path fills, BIP-141 fee-rate rounding and
-  bounded live-queue priority.
+  `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
+  `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_layer_regressions.rs`,
+  `tests/chrome_widgets_regressions.rs`, `tests/chrome_bar_regressions.rs`,
+  `tests/tx_diagram_regressions.rs` and `tests/tx_diagram_paging_regressions.rs` cover callbacks,
+  modal focus and scrolling, menu stacking, clamping and transaction paging. Unit tests in
+  `render_path.rs`, `sats.rs` and `live_queue_tests.rs` check scaled path fills, BIP-141 fee-rate
+  rounding and bounded live-queue priority.
 - `tests/chrome_goldens.rs` checks exact 1x and 2x PNG frames in `tests/screens/chrome-*.png`,
   canonical accessibility tree snapshots in `tests/trees/chrome_*.json` and the 200-percent text
   scale and reduced-motion scene matrix.

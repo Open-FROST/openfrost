@@ -129,7 +129,10 @@ fn all_chrome_scenes_validate_across_text_scales_and_reduced_motion() {
             for build in builders {
                 let mut app = build();
                 app.set_theme(theme);
-                let _ = app.render();
+                let canvas = app.render();
+                let bg = &canvas.pixels()[..4];
+                assert!(canvas.width() > 0 && canvas.height() > 0);
+                assert!(canvas.pixels().chunks_exact(4).any(|px| px != bg));
                 app.a11y_snapshot().validate().expect("matrix validates");
                 assert!(!app.is_locked());
             }
