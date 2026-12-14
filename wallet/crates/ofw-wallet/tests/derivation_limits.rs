@@ -101,3 +101,31 @@ fn address_ownership_checks_wrong_network_and_invalid() {
         Err(WalletError::InvalidAddress)
     );
 }
+
+fn static_state() -> DerivationState {
+    let secp = Secp256k1::new();
+    let master = Xpriv::from_str(BIP86_MASTER_XPRV).unwrap();
+    let xonly = Xpub::from_priv(&secp, &master).to_x_only_pub();
+    let desc = WalletDescriptor::parse(&format!("tr({xonly})"), WalletNetwork::Main).unwrap();
+    DerivationState::new(desc, 20).unwrap()
+}
+
+#[test]
+fn a_static_descriptor_reveals_its_one_address_once() {
+    let ext = KeychainKind::External;
+    let mut state = static_state();
+    let (index, address, _) = state.reveal_next(ext).unwrap();
+    assert_eq!((index, address), (0, state.address_at(ext, 0).unwrap()));
+    assert_eq!(
+        state.reveal_next(ext).err(),
+        Some(WalletError::DerivationLimitReached)
+    );
+    assert_eq!(state.highest_revealed(ext), Some(0));
+    let mut used_first = static_state();
+    used_first.mark_used(ext, 0).unwrap();
+    assert_eq!(
+        used_first.reveal_next(ext).err(),
+        Some(WalletError::DerivationLimitReached)
+    );
+    assert_eq!(used_first.highest_revealed(ext), None);
+}

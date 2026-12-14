@@ -80,3 +80,32 @@ fn testnet4_bip94_retarget_enforces_timewarp_bound() {
         Ok(())
     );
 }
+
+#[test]
+fn testnet4_retargets_from_epoch_start_bits_and_testnet3_from_parent_bits() {
+    const TWO_WEEKS: u32 = 1_209_600;
+    let e0 = make_entry(BlockHash::all_zeros(), 0x1c3f_ffc0, 1_714_777_860);
+    let p = make_entry(
+        BlockHash::from_byte_array([2; 32]),
+        0x1d00_ffff,
+        1_714_777_860 + TWO_WEEKS,
+    );
+    let lookup = |h: u64| match h {
+        2016 => Some(&e0),
+        4031 => Some(&p),
+        _ => None,
+    };
+    let cases = [
+        (WalletNetwork::Testnet4, e0.bits, p.bits),
+        (WalletNetwork::Testnet3, p.bits, e0.bits),
+    ];
+    for (net, kept, refused) in cases {
+        let good = candidate_header(p.hash, kept, p.time + 600);
+        let bad = candidate_header(p.hash, refused, p.time + 600);
+        assert_eq!(verify_difficulty(net, 4032, &good, &p, &lookup), Ok(()));
+        assert_eq!(
+            verify_difficulty(net, 4032, &bad, &p, &lookup),
+            Err(WalletError::InvalidDifficultyTransition)
+        );
+    }
+}
