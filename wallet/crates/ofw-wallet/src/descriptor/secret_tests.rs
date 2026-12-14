@@ -75,9 +75,11 @@ fn every_xprv_version_encodes_to_its_prefix_and_length() {
     }
 }
 
-/// BIP-38 test vectors without and with EC multiplication.
-const BIP38_KEYS: [&str; 2] = [
+/// BIP-38 test vectors without EC multiplication, uncompressed and compressed, then one with EC
+/// multiplication.
+const BIP38_KEYS: [&str; 3] = [
     "6PRVWUbkzzsbcVac2qwfssoUJAN1Xhrg6bNk8J7Nzm5H7kxEbn2Nh2ZoGg",
+    "6PYNKZ1EAgYgmQfmNVamxyXVWHzK5s6DGhwP4J5o44cvXdoY7sRzhtpUeo",
     "6PfQu77ygVyJLZjfvMLyhLMQbYnu5uguoJJ4kMCLqWwPEdfpwANVS76gTX",
 ];
 
