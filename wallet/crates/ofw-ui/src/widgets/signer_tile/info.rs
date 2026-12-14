@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use ofw_font::display_safe;
 
+use crate::access_escape::a11y_name;
 use crate::widgets::join_bounded_name;
 
 pub(super) const MAX_TEXT_CHARS: usize = 160;
@@ -111,6 +112,7 @@ pub fn standard_assurance_warning(signers: &[SignerInfo]) -> Option<String> {
     (slots.len() >= 2).then(|| STANDARD_PAIR_WARNING.to_string())
 }
 
+/// `tile_group_name` gives the painted title, with `◊` for each character paint can't show.
 pub(super) fn tile_group_name(info: &SignerInfo) -> String {
     let nick = display_safe(&info.nickname, MAX_TEXT_CHARS);
     if nick.trim().is_empty() {
@@ -120,8 +122,24 @@ pub(super) fn tile_group_name(info: &SignerInfo) -> String {
     }
 }
 
+/// `tile_a11y_name` names the tile for accessibility. Each character the title paints as `◊`
+/// gets its own token there, so a listener can tell the characters apart.
+pub(super) fn tile_a11y_name(info: &SignerInfo) -> String {
+    named_signer("", info)
+}
+
 pub(super) fn check_box_label(info: &SignerInfo) -> String {
-    join_bounded_name("Select ", &tile_group_name(info), MAX_TEXT_CHARS)
+    named_signer("Select ", info)
+}
+
+fn named_signer(lead: &str, info: &SignerInfo) -> String {
+    let prefix = format!("{lead}Signer {}", info.slot);
+    // A nickname that paints blank leaves the title without one, so the name leaves it out too.
+    let painted = display_safe(&info.nickname, MAX_TEXT_CHARS);
+    if painted.trim().is_empty() {
+        return prefix;
+    }
+    a11y_name(&format!("{prefix}, "), &info.nickname, MAX_TEXT_CHARS)
 }
 
 pub(super) fn qr_button_label(info: &SignerInfo) -> String {

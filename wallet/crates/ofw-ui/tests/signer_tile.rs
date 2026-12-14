@@ -66,7 +66,11 @@ fn signer_tile_uses_group_checkbox_text_for_plugin_waiting_and_button_only_for_s
     let snap = app.a11y_snapshot();
     snap.validate().expect("signer tiles validate");
     assert_eq!(snap.node(g1).unwrap().role, Role::Group);
-    assert!(snap.node(g1).unwrap().name.contains("Signer\u{25CA}Name 1"));
+    assert!(snap
+        .node(g1)
+        .unwrap()
+        .name
+        .contains("Signer[U+202E RLO]Name 1"));
     assert_eq!(snap.node(c1).unwrap().role, Role::CheckBox);
     assert_eq!(snap.node(c1).unwrap().value, Some(A11yValue::Bool(false)));
     assert_eq!(
@@ -262,5 +266,28 @@ fn a_state_like_nickname_stays_in_the_tile_name_and_out_of_its_state() {
             let said = format!("{value} {}", node.description.as_deref().unwrap_or(""));
             assert!(!said.contains(nick), "{nick} reached a state: {said}");
         }
+    }
+}
+
+#[test]
+fn the_tile_names_a_right_to_left_override_apart_from_a_zero_width_space() {
+    for (nick, token) in [("\u{202E}", "[U+202E RLO]"), ("\u{200B}", "[U+200B ZWSP]")] {
+        let info = SignerInfo {
+            nickname: format!("Office{nick}Phone"),
+            ..sample_info(2, Assurance::Strong, SignerTileState::Waiting, false)
+        };
+        let tile = SignerTile::new(info);
+        let gid = tile.id();
+        let mut app = App::new(Box::new(tile), Theme::light());
+        app.resize(Size::new(500.0, 120.0), 1.0);
+        let snap = app.a11y_snapshot();
+        let name = format!("Signer 2, Office{token}Phone");
+        assert_eq!(snap.node(gid).unwrap().name, name);
+        let check = snap
+            .nodes
+            .iter()
+            .find(|n| n.role == Role::CheckBox)
+            .unwrap();
+        assert_eq!(check.name, format!("Select {name}"));
     }
 }

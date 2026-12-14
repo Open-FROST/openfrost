@@ -210,6 +210,10 @@ places each widget of the tree, and `access_builder_finish.rs` puts back what `a
 node when the build ends. `access_reach.rs` plans the seal.
 `access_id_alias.rs` resolves an id a widget holds to the id its node carries now.
 `access_diff_equal.rs` tells whether a snapshot changed, its lock included.
+`access_escape.rs` escapes untrusted labels for accessible names. Paint shows each character it
+can't show faithfully as `◊`. `a11y_name` gives each such character its own token instead, such as
+`[U+202E RLO]` or `[LF]`, applies the length cap after escaping and cuts only between whole tokens,
+ending a cut label with `label truncated, full sanitized label available`.
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. Kinds and names that start with `ofw-ui:` belong to the
@@ -655,16 +659,19 @@ chrome widgets.
   `ofw_font::wrap` breaks by. Paint draws those lines as they are, so a state that fits by any
   margin shows whole. Accessibility clips match painted bounds.
 - **SignerTile.** `widgets/signer_tile.rs` implements a `Role::Group` signer card with a child
-  `Role::CheckBox`. It places the assurance level beside device metadata when space allows and
-  wraps it onto its own line when narrow or enlarged. It wraps status or recovery text and adds a
-  `Show QR` `Button` only for `SignerTileState::ShowQr`. A child control that the tile does not
-  show whole drops focus and actions, because a control cut by the tile's edge would take presses
-  while partly out of sight. The check box accepts `A11yAction::Toggle` and `A11yAction::Press` and
-  passes the entered caller into `on_toggle`. The check box alone holds the selection, so `info()`
-  and `is_selected()` agree at once, also in a parent's layout before the tile lays out. Focus
-  movement never toggles selection, and `Signed` help text states that the signer screen remains
-  authoritative. `standard_assurance_warning` deduplicates selected signer slots and warns when at
-  least two distinct selected slots use `Assurance::Standard`.
+  `Role::CheckBox`. It places the assurance level beside device metadata when space allows and wraps
+  it onto its own line when narrow or enlarged. It wraps status or recovery text and adds a
+  `Show QR` `Button` only for `SignerTileState::ShowQr`. A child control that the tile does not show
+  whole drops focus and actions, because a control cut by the tile's edge would take presses while
+  partly out of sight. The check box accepts `A11yAction::Toggle` and `A11yAction::Press` and passes
+  the entered caller into `on_toggle`. The check box alone holds the selection, so `info()` and
+  `is_selected()` agree at once, also in a parent's layout before the tile lays out. The group and
+  check box names give each character the title paints as `◊` its own token, such as `[U+202E RLO]`,
+  through `a11y_name`. They hold at most 160 scalars after escaping. The `Show QR` button paints its
+  label, so its name keeps `◊`. Focus movement never toggles selection, and `Signed` help text
+  states that the signer screen remains authoritative. `standard_assurance_warning` deduplicates
+  selected signer slots and warns when at least two distinct selected slots use
+  `Assurance::Standard`.
 - **TxDiagram.** `widgets/tx_diagram.rs` paints a three-column flow diagram with quadratic
   connectors. It switches to a vertical linear layout below `520 * text_scale` logical points or
   whenever exact monetary amounts or fee lines would truncate. Box amounts, the fee and the fee rate
@@ -859,7 +866,8 @@ chrome widgets.
   `app_reach_tests.rs` cover viewport clamping, the key-centric id map, ids without a key, how often
   the seal indexes a build, the records a build keeps and the reach of each widget. Unit tests in
   `access_builder_place_tests.rs` check that child identity distinguishes an offset-zero wrapper
-  from its first field. A widget without
+  from its first field. Unit tests in `access_escape_tests.rs` check that each hidden character gets
+  its own token and that a cut name never splits a token. A widget without
   nodes takes the region of its anchor, and one placed under a sealed node is secure. A container
   that answers its child's id still misses the child's nodes through `node_mut`.
 - `tests/debug_redact.rs` checks that no debug form shows typed text.

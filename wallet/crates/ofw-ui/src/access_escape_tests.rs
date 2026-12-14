@@ -1,0 +1,38 @@
+//! These tests check that each hidden character gets its own token in an accessible name, and that
+//! a cut name keeps whole tokens and ends with the truncation notice.
+
+use super::{a11y_name, TRUNCATED};
+
+const RLO: &str = "[U+202E RLO]";
+
+#[test]
+fn hidden_characters_get_distinct_tokens_and_shown_ones_stay() {
+    let name = |label: &str| a11y_name("", label, 160);
+    assert_eq!(name("Office\u{202E}Phone"), "Office[U+202E RLO]Phone");
+    assert_eq!(name("Office\u{200B}Phone"), "Office[U+200B ZWSP]Phone");
+    assert_eq!(name("a\nb\u{0}c\u{7}"), "a[LF]b[U+0000]c[U+0007]");
+    assert_eq!(name("Cafe\u{301} \u{25CA}"), "Cafe\u{301} \u{25CA}");
+}
+
+#[test]
+fn a_label_at_the_cap_fits_and_one_more_character_is_cut_with_the_notice() {
+    let at_cap = "a".repeat(150);
+    assert_eq!(
+        a11y_name("Signer 1, ", &at_cap, 160),
+        format!("Signer 1, {at_cap}")
+    );
+    let over = a11y_name("Signer 1, ", &"a".repeat(151), 160);
+    assert!(over.ends_with(TRUNCATED) && over.chars().count() <= 160);
+}
+
+#[test]
+fn a_cut_name_never_splits_a_token() {
+    let label = "\u{202E}".repeat(100);
+    for cap in 60..=200 {
+        let name = a11y_name("Signer 1, ", &label, cap);
+        assert!(name.chars().count() <= cap, "cap {cap}: {name}");
+        let body = name.strip_prefix("Signer 1, ").unwrap();
+        let body = body.strip_suffix(TRUNCATED).unwrap_or(body);
+        assert_eq!(body, RLO.repeat(body.len() / RLO.len()), "cap {cap}");
+    }
+}

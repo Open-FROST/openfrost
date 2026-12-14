@@ -15,6 +15,7 @@ mod access_builder;
 mod access_diff;
 mod access_diff_equal;
 mod access_diff_text;
+mod access_escape;
 mod access_id;
 mod access_json;
 mod access_json_event;

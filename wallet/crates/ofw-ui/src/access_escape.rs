@@ -1,0 +1,95 @@
+//! This module escapes untrusted labels for accessible names. Paint shows each character it can't
+//! show faithfully as `◊`, so a right-to-left override and a zero-width space look the same.
+//! Speech gets a token per character instead, such as `[U+202E RLO]`, so a listener can tell them
+//! apart. `doc/design/wallet-accessibility.md` sets the tokens and the truncation notice.
+
+use ofw_font::display_safe;
+
+/// `TRUNCATED` ends an accessible name whose label was cut to fit its cap.
+pub(crate) const TRUNCATED: &str = ", label truncated, full sanitized label available";
+
+/// `display_safe` shows each character it can't show faithfully as this lozenge.
+const LOZENGE: char = '\u{25CA}';
+
+/// These characters get a name in their token. Every other escaped character gets its code point.
+const NAMED: &[(char, &str)] = &[
+    ('\n', "LF"),
+    ('\r', "CR"),
+    ('\u{061C}', "U+061C ALM"),
+    ('\u{200B}', "U+200B ZWSP"),
+    ('\u{200C}', "U+200C ZWNJ"),
+    ('\u{200D}', "U+200D ZWJ"),
+    ('\u{200E}', "U+200E LRM"),
+    ('\u{200F}', "U+200F RLM"),
+    ('\u{2028}', "U+2028 LS"),
+    ('\u{2029}', "U+2029 PS"),
+    ('\u{202A}', "U+202A LRE"),
+    ('\u{202B}', "U+202B RLE"),
+    ('\u{202C}', "U+202C PDF"),
+    ('\u{202D}', "U+202D LRO"),
+    ('\u{202E}', "U+202E RLO"),
+    ('\u{2060}', "U+2060 WJ"),
+    ('\u{2066}', "U+2066 LRI"),
+    ('\u{2067}', "U+2067 RLI"),
+    ('\u{2068}', "U+2068 FSI"),
+    ('\u{2069}', "U+2069 PDI"),
+    ('\u{FEFF}', "U+FEFF BOM"),
+];
+
+/// `a11y_name` joins the trusted `prefix` and the untrusted `label` into an accessible name of at
+/// most `max_chars` Unicode scalars. Each character that paint shows as `◊` becomes a token such as
+/// `[U+202E RLO]` or `[LF]`. The cap applies after escaping. A label too long for it keeps whole
+/// characters and tokens and ends with [`TRUNCATED`], so no token loses its closing bracket.
+/// `max_chars` leaves room for the prefix and the notice.
+pub(crate) fn a11y_name(prefix: &str, label: &str, max_chars: usize) -> String {
+    let budget = max_chars.saturating_sub(prefix.chars().count());
+    let pieces = escaped_pieces(label, budget);
+    let fits = pieces.iter().map(|p| p.chars().count()).sum::<usize>() <= budget;
+    let room = if fits {
+        budget
+    } else {
+        budget.saturating_sub(TRUNCATED.chars().count())
+    };
+    let mut name = prefix.to_string();
+    let mut used = 0;
+    for piece in &pieces {
+        used += piece.chars().count();
+        if used > room {
+            break;
+        }
+        name.push_str(piece);
+    }
+    if !fits {
+        name.push_str(TRUNCATED);
+    }
+    name
+}
+
+/// `escaped_pieces` escapes the first `limit + 1` characters of `label`, one piece per character.
+/// Each piece holds at least one scalar, so the pieces show whether the label passes `limit`.
+fn escaped_pieces(label: &str, limit: usize) -> Vec<String> {
+    let raw: String = label.chars().take(limit.saturating_add(1)).collect();
+    // `display_safe` maps each character to one character, so the two strings pair up.
+    let shown = display_safe(&raw, usize::MAX);
+    raw.chars()
+        .zip(shown.chars())
+        .map(|(c, s)| {
+            if s == LOZENGE && c != LOZENGE {
+                token(c)
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
+fn token(c: char) -> String {
+    match NAMED.iter().find(|(named, _)| *named == c) {
+        Some((_, name)) => format!("[{name}]"),
+        None => format!("[U+{:04X}]", u32::from(c)),
+    }
+}
+
+#[cfg(test)]
+#[path = "access_escape_tests.rs"]
+mod tests;

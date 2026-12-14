@@ -9,7 +9,7 @@ mod paint_icons;
 use self::check::SignerCheckBox;
 use self::info::{
     check_box_label, meta_summary, qr_button_label, state_description, state_value_text,
-    status_summary, tile_group_name,
+    status_summary, tile_a11y_name,
 };
 pub use self::info::{
     standard_assurance_warning, Assurance, SignerInfo, SignerTileState, SignerTransport,
@@ -211,7 +211,7 @@ impl Widget for SignerTile {
         let mut group = A11yNode::new(
             self.id,
             Role::Group,
-            tile_group_name(&self.info),
+            tile_a11y_name(&self.info),
             builder.bounds(self.geom.size),
         );
         group.value = Some(A11yValue::Text(state_value_text(&self.info.state)));
