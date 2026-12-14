@@ -7,7 +7,9 @@ use std::path::Path;
 
 use ofw_keyslot::{Keyring, MissingFloor, Platform};
 
-use crate::keychain::{KeychainBackend, KeychainDomain, MemoryKeychain, NoKeychain};
+use crate::keychain::{
+    pwslot_account, KeychainBackend, KeychainDomain, MemoryKeychain, NoKeychain,
+};
 use crate::tests_create::{private_dir, private_file};
 use crate::tests_faulty_keychain::{Fault, FaultyKeychain, Op};
 use crate::tests_lifecycle::{pw, TestDir, T0};
@@ -50,10 +52,7 @@ fn probe_without_a_keychain_cannot_tell_a_fallback_password_apart() {
         flags(probe_wallet(&kc_dir, &kc).unwrap()),
         (true, Some(false))
     );
-    assert_eq!(
-        flags(probe_wallet(&fb_dir, &kc).unwrap()),
-        (true, Some(true))
-    );
+    assert_eq!(flags(probe_wallet(&fb_dir, &kc).unwrap()), (true, None));
     assert_eq!(
         flags(probe_wallet(&kc_dir, &NoKeychain).unwrap()),
         (false, None)
@@ -122,21 +121,55 @@ fn a_keyring_without_password_slots_has_no_keychain_unlock_and_drops_stale_stagi
 }
 
 #[test]
-fn probe_lists_the_unlock_items_and_reads_no_secret() {
-    let dir = TestDir::new("probe-list");
+fn probe_checks_named_items_and_neither_lists_nor_reads_a_secret() {
+    let dir = TestDir::new("probe-named");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
-    let pass = pw("correct-horse-probe-2");
-    let auth = CreateAuth::KeychainWithPasswordFallback {
+    drop(create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap());
+    let refuse_reads_and_lists = |op, domain, _: &str| match (op, domain) {
+        (Op::Get, KeychainDomain::UnlockSecret) | (Op::List, _) => {
+            Fault::Fail(KeychainError::AuthFailed)
+        }
+        _ => Fault::Pass,
+    };
+    let faulty = FaultyKeychain::new(kc, refuse_reads_and_lists);
+
+    let probe = probe_wallet(&wdir, &faulty).expect("probe neither lists nor reads a secret");
+    assert_eq!(flags(probe), (true, Some(false)));
+}
+
+/// Turns a finished keychain wallet into one whose create stopped before the promotion.
+fn unpromoted_keychain_wallet(dir: &TestDir, kc: &mut MemoryKeychain) -> std::path::PathBuf {
+    let wdir = dir.wallet();
+    let wallet = create_wallet(&wdir, CreateAuth::Keychain, kc, T0).unwrap();
+    let live = pwslot_account(wallet.store_id(), wallet.slot_ids().unwrap()[0]);
+    drop(wallet);
+    let secret = kc
+        .get(KeychainDomain::UnlockSecret, &live)
+        .unwrap()
+        .unwrap();
+    let staging = staging_account_for_dir(&wdir).unwrap();
+    kc.set(KeychainDomain::UnlockSecret, &staging, secret.as_bytes())
+        .unwrap();
+    kc.delete(KeychainDomain::UnlockSecret, &live).unwrap();
+    wdir
+}
+
+#[test]
+fn probe_reports_an_unknown_fallback_unless_every_password_slot_has_its_item() {
+    let dir = TestDir::new("probe-unknown");
+    let mut kc = MemoryKeychain::new();
+    let staged = unpromoted_keychain_wallet(&dir, &mut kc);
+    assert_eq!(flags(probe_wallet(&staged, &kc).unwrap()), (true, None));
+
+    let password_dir = dir.0.join("password");
+    let pass = pw("correct-horse-probe-3");
+    let auth = CreateAuth::Password {
         typed: &pass,
         retyped: &pass,
     };
-    drop(create_wallet(&wdir, auth, &mut kc, T0).unwrap());
-    let refuse_reads = |op, domain, _: &str| match (op, domain) {
-        (Op::Get, KeychainDomain::UnlockSecret) => Fault::Fail(KeychainError::AuthFailed),
-        _ => Fault::Pass,
-    };
-    let faulty = FaultyKeychain::new(kc, refuse_reads);
-
-    let probe = probe_wallet(&wdir, &faulty).expect("probe reads no secret");
-    assert_eq!(flags(probe), (true, Some(true)));
+    drop(create_wallet(&password_dir, auth, &mut kc, T0).unwrap());
+    assert_eq!(
+        flags(probe_wallet(&password_dir, &kc).unwrap()),
+        (false, None)
+    );
 }

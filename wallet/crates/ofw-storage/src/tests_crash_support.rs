@@ -55,6 +55,12 @@ const LISTS: [&str; 4] = [
     "kc.list.unlock",
     "kc.list.unlock",
 ];
+const HAS: [&str; 4] = [
+    "kc.has.floor",
+    "kc.has.pwslot",
+    "kc.has.staging",
+    "kc.has.other",
+];
 
 /// Looks up the name of one keychain call.
 fn call_name(call: usize, domain: KeychainDomain, account: &str) -> &'static str {
@@ -64,7 +70,7 @@ fn call_name(call: usize, domain: KeychainDomain, account: &str) -> &'static str
         _ if account.starts_with("staging.") => 2,
         _ => 3,
     };
-    [GETS, SETS, DELETES, LISTS][call][kind]
+    [GETS, SETS, DELETES, LISTS, HAS][call][kind]
 }
 
 /// Wraps a [`MemoryKeychain`] so that every call first passes the thread's fault plan.
@@ -95,6 +101,11 @@ impl KeychainBackend for PlannedKeychain {
     fn delete(&mut self, domain: KeychainDomain, account: &str) -> Result<(), KeychainError> {
         keychain_point(2, domain, account)?;
         self.inner.delete(domain, account)
+    }
+
+    fn contains(&self, domain: KeychainDomain, account: &str) -> Result<bool, KeychainError> {
+        keychain_point(4, domain, account)?;
+        self.inner.contains(domain, account)
     }
 
     fn list_accounts(&self, domain: KeychainDomain) -> Result<Vec<String>, KeychainError> {

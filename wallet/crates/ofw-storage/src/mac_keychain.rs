@@ -96,6 +96,7 @@ impl MacKeychain {
 pub(crate) enum SecQueryKind<'a> {
     Add(&'a CfOwned),
     Get,
+    Exists,
     UpdateOrDelete,
     List,
 }
@@ -108,6 +109,10 @@ fn sec_kind_extra(kind: SecQueryKind<'_>) -> Option<[(CfTypeRef, CfTypeRef); 2]>
             SecQueryKind::Add(d) => [(kSecAttrAccessible, acc), (kSecValueData, d.as_ptr())],
             SecQueryKind::Get => [
                 (kSecReturnData, cf_bool(true)),
+                (kSecMatchLimit, kSecMatchLimitOne),
+            ],
+            SecQueryKind::Exists => [
+                (kSecReturnData, cf_bool(false)),
                 (kSecMatchLimit, kSecMatchLimitOne),
             ],
             SecQueryKind::UpdateOrDelete => return None,
@@ -253,6 +258,19 @@ impl KeychainBackend for MacKeychain {
         // SAFETY: `q` is a valid `CFDictionaryRef`.
         match unsafe { SecItemDelete(q.as_ptr()) } {
             ERR_SEC_SUCCESS | ERR_SEC_ITEM_NOT_FOUND => Ok(()),
+            st => Err(KeychainError::from_mac_os_status(st)),
+        }
+    }
+
+    fn contains(&self, domain: KeychainDomain, account: &str) -> Result<bool, KeychainError> {
+        let (svc, acct) = self.svc_acct(domain, account)?;
+        let q = build_sec_dict(&svc, Some(&acct), SecQueryKind::Exists)
+            .ok_or(KeychainError::InvalidInput)?;
+        // SAFETY: `q` is a valid `CFDictionaryRef` that asks for no returned value, so a null
+        // result pointer receives nothing.
+        match unsafe { SecItemCopyMatching(q.as_ptr(), ptr::null_mut()) } {
+            ERR_SEC_SUCCESS => Ok(true),
+            ERR_SEC_ITEM_NOT_FOUND => Ok(false),
             st => Err(KeychainError::from_mac_os_status(st)),
         }
     }

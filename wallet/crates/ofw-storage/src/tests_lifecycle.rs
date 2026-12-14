@@ -73,7 +73,7 @@ fn verify_fallback_reopens(wdir: &std::path::Path, pass: &Password, kc: &mut Mem
         WalletProbe::Locked {
             slot_count: 2,
             has_keychain_unlock: true,
-            has_fallback_password: Some(true),
+            has_fallback_password: None,
             ..
         }
     ));
@@ -122,7 +122,7 @@ fn staging_crash_recovery_promotes_keychain_secret_on_open() {
         probe,
         WalletProbe::Locked {
             has_keychain_unlock: true,
-            has_fallback_password: Some(false),
+            has_fallback_password: None,
             ..
         }
     ));

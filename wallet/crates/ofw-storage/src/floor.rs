@@ -151,6 +151,9 @@ mod tests {
         fn delete(&mut self, _: KeychainDomain, _: &str) -> Result<(), KeychainError> {
             Err(self.0)
         }
+        fn contains(&self, _: KeychainDomain, _: &str) -> Result<bool, KeychainError> {
+            Err(self.0)
+        }
         fn list_accounts(&self, _: KeychainDomain) -> Result<Vec<String>, KeychainError> {
             Err(self.0)
         }
@@ -211,6 +214,9 @@ mod tests {
         }
         fn delete(&mut self, d: KeychainDomain, acct: &str) -> Result<(), KeychainError> {
             self.inner.delete(d, acct)
+        }
+        fn contains(&self, d: KeychainDomain, acct: &str) -> Result<bool, KeychainError> {
+            self.inner.contains(d, acct)
         }
         fn list_accounts(&self, d: KeychainDomain) -> Result<Vec<String>, KeychainError> {
             self.inner.list_accounts(d)

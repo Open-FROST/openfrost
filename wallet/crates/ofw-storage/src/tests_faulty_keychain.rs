@@ -13,6 +13,7 @@ use crate::KeychainError;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Op {
     Get,
+    Has,
     Set,
     Delete,
     List,
@@ -91,6 +92,13 @@ impl KeychainBackend for FaultyKeychain {
             Fault::Fail(err) => Err(err),
             Fault::Skip => Ok(()),
             Fault::Pass | Fault::Value(_) => self.inner.delete(domain, account),
+        }
+    }
+
+    fn contains(&self, domain: KeychainDomain, account: &str) -> Result<bool, KeychainError> {
+        match self.decide(Op::Has, domain, account) {
+            Fault::Fail(err) => Err(err),
+            Fault::Pass | Fault::Value(_) | Fault::Skip => self.inner.contains(domain, account),
         }
     }
 

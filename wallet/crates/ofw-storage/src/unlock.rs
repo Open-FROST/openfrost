@@ -34,11 +34,12 @@ pub enum WalletProbe {
         generation: u64,
         /// Total number of slots in the keyring.
         slot_count: usize,
-        /// Whether a live or staged keychain unlock secret is present for this wallet.
+        /// Whether a password slot has its keychain item, or the folder's staging item exists.
         has_keychain_unlock: bool,
-        /// Whether a password slot without a keychain item is also present. Keychain secrets and
-        /// user passwords are both password slots, so the value is `None` when no keychain
-        /// backend can tell them apart.
+        /// Holds `Some(false)` when every password slot has its keychain item, and `None`
+        /// otherwise. A slot without an item holds a user password or a keychain secret whose
+        /// item is gone. Keychain secrets and user passwords are both password slots, so probe
+        /// never reports `Some(true)` until the native keychain factor lands.
         has_fallback_password: Option<bool>,
     },
 }

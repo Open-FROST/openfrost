@@ -115,7 +115,11 @@ pub trait KeychainBackend {
     /// Deletes `(domain, account)`, returning `Ok(())` when the item is already absent.
     fn delete(&mut self, domain: KeychainDomain, account: &str) -> Result<(), KeychainError>;
 
-    /// Lists every account name currently stored in `domain`, in sorted order.
+    /// Reports whether the item for `(domain, account)` exists, without reading the item's value.
+    fn contains(&self, domain: KeychainDomain, account: &str) -> Result<bool, KeychainError>;
+
+    /// Lists every account name currently stored in `domain`, in sorted order. The macOS backend
+    /// fails with [`KeychainError::InvalidData`] when the domain holds more than 4,096 accounts.
     fn list_accounts(&self, domain: KeychainDomain) -> Result<Vec<String>, KeychainError>;
 
     /// Reports whether this backend provides desktop version-floor enforcement.
@@ -150,6 +154,10 @@ impl KeychainBackend for NoKeychain {
     }
 
     fn delete(&mut self, _domain: KeychainDomain, _account: &str) -> Result<(), KeychainError> {
+        Err(KeychainError::Unavailable)
+    }
+
+    fn contains(&self, _domain: KeychainDomain, _account: &str) -> Result<bool, KeychainError> {
         Err(KeychainError::Unavailable)
     }
 
@@ -243,6 +251,11 @@ impl KeychainBackend for MemoryKeychain {
         validate_account(account)?;
         self.items.remove(&(domain, account.to_owned()));
         Ok(())
+    }
+
+    fn contains(&self, domain: KeychainDomain, account: &str) -> Result<bool, KeychainError> {
+        validate_account(account)?;
+        Ok(self.items.contains_key(&(domain, account.to_owned())))
     }
 
     fn list_accounts(&self, domain: KeychainDomain) -> Result<Vec<String>, KeychainError> {

@@ -2,7 +2,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use ofw_keyslot::{
@@ -53,35 +52,28 @@ fn probe_locked_keyring(
     let store_id = keyring.header().store_id;
     let pw_slots = password_slot_ids(keyring);
     let coverage = probe_keychain_slots(dir, store_id, &pw_slots, keychain)?;
+    let every_slot_has_its_item = |c: KeychainCoverage| c.items == pw_slots.len();
     Ok(WalletProbe::Locked {
         store_id,
         generation: keyring.header().generation,
         slot_count: keyring.slots().len(),
         has_keychain_unlock: coverage.is_some_and(|c| c.items > 0 || c.staged),
-        has_fallback_password: coverage.map(|c| pw_slots.len() > c.covered_slots()),
+        has_fallback_password: coverage
+            .filter(|&c| every_slot_has_its_item(c))
+            .map(|_| false),
     })
 }
 
-/// How many password slots have a live keychain item, and whether a staged item exists.
+/// How many password slots have their `pwslot` item, and whether the folder's staging item exists.
 #[derive(Clone, Copy)]
 struct KeychainCoverage {
     items: usize,
     staged: bool,
 }
 
-impl KeychainCoverage {
-    /// A staged item stands for the one slot that a crashed create made.
-    fn covered_slots(self) -> usize {
-        if self.items > 0 {
-            self.items
-        } else {
-            usize::from(self.staged)
-        }
-    }
-}
-
-/// Counts keychain items for `pw_slots`, or returns `None` when there is no keychain backend. It
-/// lists the item accounts and reads no item, so no secret leaves the keychain.
+/// Checks each password slot's item and the folder's staging item by name. Returns `None` when
+/// no keychain backend exists. The checks read no secret and list no service, so the listing cap
+/// never applies.
 fn probe_keychain_slots(
     dir: &Path,
     store_id: ofw_keyslot::StoreId,
@@ -97,13 +89,13 @@ fn probe_keychain_slots(
     if !keychain.supports_floor() {
         return Ok(None);
     }
-    let accounts: BTreeSet<String> = (keychain.list_accounts(KeychainDomain::UnlockSecret)?)
-        .into_iter()
-        .collect();
-    let items = (pw_slots.iter())
-        .filter(|&&slot_id| accounts.contains(&pwslot_account(store_id, slot_id)))
-        .count();
-    let staged = accounts.contains(&staging_account_for_dir(dir)?);
+    let mut items = 0;
+    for &slot_id in pw_slots {
+        let account = pwslot_account(store_id, slot_id);
+        items += usize::from(keychain.contains(KeychainDomain::UnlockSecret, &account)?);
+    }
+    let staging = staging_account_for_dir(dir)?;
+    let staged = keychain.contains(KeychainDomain::UnlockSecret, &staging)?;
     Ok(Some(KeychainCoverage { items, staged }))
 }
 

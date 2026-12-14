@@ -17,6 +17,7 @@ extern "C" {
     static kSecAttrSynchronizable: CfTypeRef;
     static kSecAttrAccessible: CfTypeRef;
     static kSecAttrAccessibleWhenUnlockedThisDeviceOnly: CfTypeRef;
+    static kSecReturnData: CfTypeRef;
 }
 
 #[test]
@@ -91,11 +92,15 @@ fn all_sec_item_dictionaries_pin_non_sync_and_accessible_attrs() {
     let get = build_sec_dict(&svc, Some(&acct), SecQueryKind::Get).unwrap();
     let upd_del = build_sec_dict(&svc, Some(&acct), SecQueryKind::UpdateOrDelete).unwrap();
     let list = build_sec_dict(&svc, None, SecQueryKind::List).unwrap();
+    let exists = build_sec_dict(&svc, Some(&acct), SecQueryKind::Exists).unwrap();
     let upd_attrs = build_update_attrs(&data).unwrap();
 
-    for dict in [&add, &get, &upd_del, &list] {
+    for dict in [&add, &get, &upd_del, &list, &exists] {
         assert_sync_false(dict);
     }
+    // SAFETY: `exists` is a live `CFDictionaryRef` and `kSecReturnData` is immortal.
+    let returns_data = unsafe { cf_dict_get_checked(exists.as_ptr(), kSecReturnData) };
+    assert_eq!(returns_data, Some(cf_bool(false)));
     assert_this_device_only(&add);
     assert_this_device_only(&upd_attrs);
 }
@@ -182,6 +187,8 @@ fn live_mac_keychain_round_trip_isolated() {
         &[0xA5u8; 32]
     );
     assert_eq!(guard.kc.list_accounts(dom).unwrap(), vec![acct.to_owned()]);
+    assert!(guard.kc.contains(dom, acct).unwrap());
     guard.kc.delete(dom, acct).unwrap();
     assert!(guard.kc.get(dom, acct).unwrap().is_none());
+    assert!(!guard.kc.contains(dom, acct).unwrap());
 }
