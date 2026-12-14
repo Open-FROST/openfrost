@@ -164,6 +164,45 @@ fn a_pager_cut_by_the_diagram_edge_takes_no_click_past_the_edge() {
     assert_eq!(page_of(&app), 1, "a click on the shown part turns the page");
 }
 
+/// `shows_ink` reports whether any row of `rect` the window shows holds text ink, inside the box
+/// padding so that the border and corners don't count.
+fn shows_ink(app: &mut App, rect: Rect) -> bool {
+    let canvas = app.render();
+    let (x0, x1) = (
+        (rect.x + 8.0).ceil() as u32,
+        (rect.right() - 8.0).floor() as u32,
+    );
+    let (y0, y1) = (
+        rect.y.max(0.0).ceil() as u32,
+        (rect.bottom() - 1.0).floor() as u32,
+    );
+    (y0..y1).any(|y| (x0..x1).any(|x| canvas.pixel(x, y) != canvas.pixel(x0, y)))
+}
+
+#[test]
+fn a_pager_cut_by_the_top_edge_still_paints_its_shown_label_line() {
+    let size = Size::new(200.0, 220.0);
+    let theme = Theme::light().with_text_scale(2.0);
+    let (mut app, _) = diagram_app(TxDiagram::new(model(33, 1, &[])), theme, size);
+    let pager = node_bounds(&app, "Additional entries").unwrap();
+    // The top 55 percent of the pager, its title and first label line, go above the top edge,
+    // while the last label line still shows whole.
+    let _ = app.handle(Event::Scroll {
+        dx: 0.0,
+        dy: pager.y + pager.h * 0.55,
+        at: Point::new(size.w * 0.5, size.h * 0.5),
+    });
+    let pager = node_bounds(&app, "Additional entries").unwrap();
+    assert!(
+        pager.y < 0.0 && pager.bottom() > 0.0,
+        "the pager left the edge: {pager:?}"
+    );
+    assert!(
+        shows_ink(&mut app, pager),
+        "the shown part of the pager is blank"
+    );
+}
+
 fn pager_nodes(app: &App) -> Vec<(NodeId, Rect)> {
     let snap = app.a11y_snapshot();
     let pagers = snap.nodes.iter().filter(|n| n.name == "Additional entries");

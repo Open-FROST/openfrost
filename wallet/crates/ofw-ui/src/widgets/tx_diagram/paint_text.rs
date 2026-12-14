@@ -40,7 +40,31 @@ fn paint_box_lines(cx: &mut PaintCx, rect: Rect, lines: &BoxLines, theme: crate:
     }
     let pt = theme.font_size(TextStyle::Mono);
     let value = value_lines(cx.fonts().for_style(TextStyle::Mono), lines, pt, w);
-    let _ = draw_amount_lines(cx, Point::new(x, y), &value, TextStyle::Mono, theme.ink);
+    let at = Point::new(x, y);
+    if lines.is_label {
+        draw_label_lines(cx, at, &value, theme.ink);
+    } else {
+        let _ = draw_amount_lines(cx, at, &value, TextStyle::Mono, theme.ink);
+    }
+}
+
+/// `draw_label_lines` draws a pager's label line by line, so the clip cuts it like any text and a
+/// line the clip shows stays readable. Only amounts hide whole.
+fn draw_label_lines(cx: &mut PaintCx, at: Point, lines: &[String], color: Color) {
+    let pt = cx.theme().font_size(TextStyle::Mono);
+    let lh = cx
+        .fonts()
+        .for_style(TextStyle::Mono)
+        .line_metrics(pt)
+        .height();
+    for (i, line) in lines.iter().enumerate() {
+        cx.draw_text(
+            line,
+            Point::new(at.x, at.y + i as f32 * lh),
+            TextStyle::Mono,
+            color,
+        );
+    }
 }
 
 /// `value_lines` wraps a box's last text to `w`: an amount by the whole-amount rule, and a pager's
