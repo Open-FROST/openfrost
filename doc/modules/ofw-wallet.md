@@ -46,7 +46,9 @@ so results stay byte-for-byte deterministic.
   and values must hold only BIP-21 `qchar` bytes, so a raw `=` in a value or a non-ASCII byte
   fails. The parser decodes percent-encoded query keys before it checks `req-*` keys and
   duplicates. It refuses hidden controls, secrets, mixed-case Bech32, and encodings over
-  `MAX_BIP21_LEN`.
+  `MAX_BIP21_LEN`. An amount may use every spelling of the BIP-21 grammar, such as `00.50`, `.5`,
+  or `5.`. The parser removes only zeros without value, so the eight-decimal precision check and
+  the `MAX_MONEY` check still apply.
 - **`text.rs`.** `has_hidden_controls` is the one check of hidden characters for every free-text
   field. It finds Unicode control characters and bidirectional embeddings, overrides, isolates, and
   marks. BIP-21 labels and messages, BIP-329 labels, and every card text field use the check.

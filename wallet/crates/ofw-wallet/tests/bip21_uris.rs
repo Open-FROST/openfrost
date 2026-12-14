@@ -127,3 +127,29 @@ fn query_refuses_unescaped_characters_and_keeps_encoded_ones() {
     );
     assert_eq!(parse_main(&uri.encode()).unwrap(), uri);
 }
+
+#[test]
+fn bip21_amounts_accept_every_spelling_of_the_grammar() {
+    for (amount, sats) in [
+        ("00.50", 50_000_000),
+        (".5", 50_000_000),
+        ("5.", 500_000_000),
+        ("000.5000", 50_000_000),
+        ("0.500000000000", 50_000_000),
+        ("0", 0),
+        ("007", 700_000_000),
+        ("0.00000001", 1),
+    ] {
+        let uri = parse_main(&format!("bitcoin:{MAIN_ADDR}?amount={amount}")).unwrap();
+        assert_eq!(uri.amount_sats(), Some(sats), "{amount}");
+    }
+    for bad in ["", ".", "1.2.3", "0.123456789", "+1", "1e3", "0x10"] {
+        let uri = parse_main(&format!("bitcoin:{MAIN_ADDR}?amount={bad}"));
+        assert_eq!(uri.err(), Some(WalletError::InvalidAmount), "{bad}");
+    }
+    let canonical = parse_main(&format!("bitcoin:{MAIN_ADDR}?amount=00.50")).unwrap();
+    assert_eq!(
+        canonical.encode(),
+        format!("bitcoin:{MAIN_ADDR}?amount=0.5")
+    );
+}

@@ -41,7 +41,7 @@ fn apply_query_pair(
     out: &mut QueryFields,
 ) -> Result<(), WalletError> {
     match (key, raw_val) {
-        ("amount", Some(v)) => out.0 = Some(parse_btc_to_sats(v)?),
+        ("amount", Some(v)) => out.0 = Some(parse_btc_to_sats(&canonical_amount(v)?)?),
         ("label", Some(v)) => {
             let s = percent_decode(v)?;
             validate_text_field(Some(&s))?;
@@ -59,6 +59,27 @@ fn apply_query_pair(
         (_, None) => {}
     }
     Ok(())
+}
+
+/// Rewrites a BIP-21 amount in the canonical decimal form that [`parse_btc_to_sats`] reads.
+///
+/// The BIP-21 grammar `*digit [ "." *digit ]` allows leading zeros, a missing integer part, and a
+/// missing fraction, as in `00.50`, `.5`, and `5.`. The result drops only zeros without value, so
+/// the precision and range checks still apply. An amount needs at least one digit.
+fn canonical_amount(raw: &str) -> Result<String, WalletError> {
+    let (whole, frac) = raw.split_once('.').unwrap_or((raw, ""));
+    let all_digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+    if !all_digits(whole) || !all_digits(frac) || whole.len() + frac.len() == 0 {
+        return Err(WalletError::InvalidAmount);
+    }
+    let whole = match whole.trim_start_matches('0') {
+        "" => "0",
+        digits => digits,
+    };
+    Ok(match frac.trim_end_matches('0') {
+        "" => whole.to_owned(),
+        digits => format!("{whole}.{digits}"),
+    })
 }
 
 /// Reports whether every byte of a raw query name or value is a BIP-21 `qchar` or a `%` escape.
