@@ -7,7 +7,7 @@ use super::actions::{is_selectable_at, MAX_SUBMENU_DEPTH};
 use super::Menu;
 use crate::access::{A11yBuilder, A11yKey, A11yNode, NodeId, Role, SetInfo, States};
 use crate::event::{MenuEntry, MenuSpec};
-use crate::geometry::Rect;
+use crate::geometry::{Point, Rect};
 
 struct EmitState {
     path: Vec<usize>,
@@ -164,7 +164,7 @@ impl Menu {
             enabled,
             expanded,
         );
-        node.clip = meta.clip;
+        node.clip = self.opener_clip(meta.clip, meta.depth, b.origin(), expanded);
         let d = meta.depth + 1;
         let live = b.with_node(node, |b| {
             if expanded {
@@ -197,6 +197,21 @@ impl Menu {
         let _ = b.with_node(sub_node, |b| {
             self.emit_level(b, &panel_key, spec, depth, state)
         });
+    }
+
+    /// `opener_clip` widens a submenu opener's clip to take in its expanded panel, which lies
+    /// outside the parent panel, because a hit test skips the subtree of a node whose clip misses
+    /// the point.
+    fn opener_clip(
+        &self,
+        clip: Option<Rect>,
+        depth: usize,
+        origin: Point,
+        expanded: bool,
+    ) -> Option<Rect> {
+        let panel = self.panels.get(depth + 1).filter(|_| expanded);
+        let panel = panel.map(|p| p.rect.translate(origin));
+        clip.map(|clip| panel.map_or(clip, |p| clip.union(p)))
     }
 
     fn is_expanded_prefix(&self, path: &[usize]) -> bool {

@@ -702,18 +702,20 @@ chrome widgets.
   per-panel scrolling, depth bounds, durable entry keys and high-contrast active and disabled
   borders. `MenuLayer` marks its open `Menu` with `States::MODAL` so popup menus own input above
   both normal screens and open dialogs. Hovering a parent opener preserves its open submenu, and
-  panel padding consumes hits without falling through. `Escape` collapses submenus before closing
-  `MenuLayer` or an enclosing dialog. `Tab` closes `MenuLayer` and restores the opening focus stop
-  while `MenuCommandOut.opener` keeps the opening widget id for `App::deliver_to_opener`. Callbacks
-  receive the entered `&Menu`, and an explicit focus request inside `on_command` overrides
-  restoration on pointer, keyboard and accessibility activation. A closed menu stays among the
-  layer's children and publishes no node, so the clipboard writes, announcements and focus request
-  of its last command drain in the same turn as the close. The layer owns the popup's opener and
-  anchor and reapplies them to the hosted menu, so a menu that replaces an open popup through
-  `menu_mut` takes focus and routes commands to the same opener. Reopening in the turn that closed
-  the popup drops the queued focus return. A reopening for the opener it just closed for keeps the
-  stop that close would have restored, unless `open_at_with_focus` names another. Every layout,
-  whatever path runs it, first records the focus stop that a newly opened popup returns to.
+  panel padding consumes hits without falling through. An expanded opener's clip takes in its
+  submenu panel, so a bridge hit test reaches the submenu's items. `Escape` collapses submenus
+  before closing `MenuLayer` or an enclosing dialog. `Tab` closes `MenuLayer` and restores the
+  opening focus stop while `MenuCommandOut.opener` keeps the opening widget id for
+  `App::deliver_to_opener`. Callbacks receive the entered `&Menu`, and an explicit focus request
+  inside `on_command` overrides restoration on pointer, keyboard and accessibility activation. A
+  closed menu stays among the layer's children and publishes no node, so the clipboard writes,
+  announcements and focus request of its last command drain in the same turn as the close. The layer
+  owns the popup's opener and anchor and reapplies them to the hosted menu, so a menu that replaces
+  an open popup through `menu_mut` takes focus and routes commands to the same opener. Reopening in
+  the turn that closed the popup drops the queued focus return. A reopening for the opener it just
+  closed for keeps the stop that close would have restored, unless `open_at_with_focus` names
+  another. Every layout, whatever path runs it, first records the focus stop that a newly opened
+  popup returns to.
 
 ## Tests
 
@@ -894,7 +896,7 @@ chrome widgets.
 - `tests/side_rail.rs`, `tests/header_and_status.rs`, `tests/signer_tile.rs`, `tests/tx_diagram.rs`,
   `tests/dialog.rs` and `tests/menu.rs` cover the composite chrome widgets.
   `tests/chrome_callbacks.rs`, `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
-  `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`,
+  `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_submenu_hit.rs`,
   `tests/menu_layer_regressions.rs`, `tests/menu_command_paths.rs`, `tests/menu_reserved_keys.rs`,
   `tests/overlay_reopen.rs`, `tests/amount_whole.rs`, `tests/clipped_controls.rs`,
   `tests/status_bar_state.rs`, `tests/dialog_scroll_focus.rs`, `tests/reserved_chrome_ids.rs`,
