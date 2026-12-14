@@ -190,6 +190,12 @@ impl Widget for DialogSheet {
         }
     }
 
+    /// The heading's id stays reserved while the dialog is closed, so no other node takes it
+    /// before the dialog opens and publishes its heading.
+    fn published_ids(&self) -> Vec<NodeId> {
+        vec![self.heading_id]
+    }
+
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
         self.build_sheet_a11y(builder)
     }
