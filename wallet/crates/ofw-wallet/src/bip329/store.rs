@@ -192,11 +192,16 @@ impl LabelStore {
     /// synchronized across origins and enforcing cumulative byte bounds.
     ///
     /// On error the store can hold part of the change, so callers stage the store on a clone.
-    pub(crate) fn upsert_record(&mut self, record: Bip329Record) -> Result<(), WalletError> {
+    pub(crate) fn upsert_record(&mut self, mut record: Bip329Record) -> Result<(), WalletError> {
         let key = record_key(&record);
-        let spendable = (record.record_type == Bip329Type::Output)
-            .then_some(record.spendable)
-            .flatten();
+        if record.record_type == Bip329Type::Output && record.spendable.is_none() {
+            // A record that joins a frozen or unfrozen outpoint takes its flag, so the records of
+            // one outpoint always agree and an export re-imports to the same bytes.
+            record.spendable = self
+                .matching_records(Bip329Type::Output, &record.reference)
+                .find_map(|rec| rec.spendable);
+        }
+        let spendable = record.spendable;
         let ref_copy = record.reference.clone();
         if let Some(text) = record.label.as_deref().filter(|s| !s.trim().is_empty()) {
             self.push_recent(text);

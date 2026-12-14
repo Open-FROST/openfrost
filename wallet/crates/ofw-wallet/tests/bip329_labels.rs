@@ -181,3 +181,31 @@ fn bip329_debug_omits_references_labels_and_origins() {
         assert!(!blob.contains(secret), "Debug leaked {secret}");
     }
 }
+
+fn assert_export_is_a_fixed_point(jsonl: &str) {
+    let mut store = LabelStore::new();
+    store.import_jsonl(jsonl, NET).unwrap();
+    let first = store.export_jsonl();
+    let mut again = LabelStore::new();
+    again.import_jsonl(&first, NET).unwrap();
+    assert_eq!(again.export_jsonl(), first);
+}
+
+#[test]
+fn records_joining_a_frozen_outpoint_inherit_the_freeze() {
+    let op = format!("{SAMPLE_TXID}:0");
+    let frozen = format!(
+        r#"{{"type":"output","ref":"{op}","origin":"tr([11111111/86'/0'/0'])","spendable":false}}"#
+    );
+    let plain = format!(r#"{{"type":"output","ref":"{op}","label":"Cold"}}"#);
+    let other = format!(
+        r#"{{"type":"output","ref":"{op}","origin":"tr([22222222/86'/0'/0'])","label":"B"}}"#
+    );
+    assert_export_is_a_fixed_point(&format!("{frozen}\n{plain}"));
+    assert_export_is_a_fixed_point(&format!("{plain}\n{frozen}\n{other}"));
+    let mut store = LabelStore::new();
+    store
+        .import_jsonl(&format!("{frozen}\n{plain}"), NET)
+        .unwrap();
+    assert!(store.records().all(|rec| rec.spendable == Some(false)));
+}
