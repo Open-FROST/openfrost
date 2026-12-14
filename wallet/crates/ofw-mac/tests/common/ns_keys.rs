@@ -100,13 +100,13 @@ pub fn key_down_event(cap: KeyCap, repeat: bool) -> Id {
 }
 
 type MouseEventFn =
-    extern "C" fn(Id, Sel, u64, Point2, u64, f64, isize, Id, isize, isize, f64) -> Id;
+    extern "C" fn(Id, Sel, u64, Point2, u64, f64, isize, Id, isize, isize, f32) -> Id;
 
 /// `mouse_event` builds an autoreleased left mouse-up `NSEvent`, as a menu click ends with.
 pub fn mouse_event() -> Id {
     // SAFETY: `NSEvent` answers this class method with an autoreleased mouse event, and the cast
     // matches its `NSEventType`, `NSPoint`, flags, time, window, context, event number, click
-    // count and `CGFloat` pressure parameters; `CGFloat` is `double` on 64-bit targets.
+    // count and `float` pressure parameters.
     unsafe {
         let make: MouseEventFn = transmute(objc_msgSend as *const ());
         make(

@@ -16,7 +16,7 @@ mod mac {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::common::a11y_main::run_main_thread_tests;
-    use super::common::a11y_objc::{msg_id, sel, Id, Sel, NIL};
+    use super::common::a11y_objc::{msg_id, sel, Bool, Id, Sel, NIL, YES};
     use super::common::ns_keys::{
         focus, key_down_event, mouse_event, press, release, secure_and_plain, KeyCap, COMMAND_X,
         KEY_A, KEY_X,
@@ -31,7 +31,7 @@ mod mac {
     extern "C" {
         fn objc_getClass(name: *const c_char) -> Id;
         fn objc_allocateClassPair(superclass: Id, name: *const c_char, extra: usize) -> Id;
-        fn class_addMethod(cls: Id, name: Sel, imp: *const (), types: *const c_char) -> i8;
+        fn class_addMethod(cls: Id, name: Sel, imp: *const (), types: *const c_char) -> Bool;
         fn objc_registerClassPair(cls: Id);
         fn objc_msgSend();
     }
@@ -68,12 +68,13 @@ mod mac {
             let cls = if cls.is_null() {
                 objc_getClass(c"MenuRoutesZoomCounter".as_ptr())
             } else {
-                class_addMethod(
+                let added = class_addMethod(
                     cls,
                     sel(c"performZoom:"),
                     on_zoom as *const (),
                     c"v@:@".as_ptr(),
                 );
+                assert_eq!(added, YES, "the new class takes performZoom:");
                 objc_registerClassPair(cls);
                 cls
             };
