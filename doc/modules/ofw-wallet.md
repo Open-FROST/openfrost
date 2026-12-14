@@ -56,7 +56,7 @@ so results stay byte-for-byte deterministic.
   field. It finds Unicode control characters and bidirectional embeddings, overrides, isolates, and
   marks. BIP-21 labels and messages, BIP-329 labels, and every card text field use the check. Each
   format refuses such text with its own error. A BIP-329 label first goes through
-  `fold_line_breaks`, which turns each run of tabs, carriage returns, and line feeds into one space.
+  `fold_line_breaks`, which turns each run of line breaks and tabs into one space.
 - **`bip329/`.** `LabelStore` imports and exports the BIP-329 record types `tx`, `addr`, `pubkey`,
   `input`, `output`, and `xpub` as JSON Lines. It skips unknown string types. The current BIP-329
   text also defines `spscan` for silent payments. The store skips `spscan` records too, because
@@ -72,13 +72,15 @@ so results stay byte-for-byte deterministic.
     the last explicit flag or else the old flag. The caps check runs once at the end. It skips each
     record that already holds the new flag, and it serializes each changed record at most twice. The
     work therefore grows linearly with the imported records and the records that they change.
-  - **Label text.** Each run of tabs, carriage returns, and line feeds in a label becomes one space.
-    The fold applies when a label is set, imported, or read from a card. A multi-line label from
-    another wallet therefore doesn't fail a whole import. Every other hidden control still fails the
-    label. An export holds the folded label, so each later export of the store re-imports to the
-    same bytes. A label that is blank after the fold clears the record as `set_label` does, also in
-    an import or a card. The clear also clears the origin-free label, so the fallback of `label_for`
-    stays empty. A record without a label field keeps its stored label.
+  - **Label text.** Each run of line breaks and tabs in a label becomes one space. A line break is a
+    carriage return, a line feed, a next-line control, or a Unicode line or paragraph separator.
+    These are U+000D, U+000A, U+0085, U+2028, and U+2029. Some JSON Lines readers split a line at
+    each such character. The fold applies when a label is set, imported, or read from a card. A
+    multi-line label from another wallet therefore doesn't fail a whole import. Every other hidden
+    control still fails the label. An export holds the folded label, so each later export of the
+    store re-imports to the same bytes. A label that is blank after the fold clears the record as
+    `set_label` does, also in an import or a card. The clear also clears the origin-free label, so
+    the fallback of `label_for` stays empty. A record without a label field keeps its stored label.
   - **Origins.** An origin must be an abbreviated descriptor with only key origins, such as
     `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
     `sortedmulti`, inside `sh` and `wsh` where descriptors allow such nesting. A multisig holds at

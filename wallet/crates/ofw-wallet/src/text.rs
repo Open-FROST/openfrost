@@ -14,7 +14,11 @@ pub(crate) fn has_hidden_controls(text: &str) -> bool {
     text.chars().any(|c| c.is_control() || is_bidi_control(c))
 }
 
-/// Replaces each run of tabs, carriage returns, and line feeds in `text` with one space.
+/// Replaces each run of line breaks and tabs in `text` with one space.
+///
+/// A line break is a carriage return, a line feed, a next-line control, or a Unicode line or
+/// paragraph separator. These are U+000D, U+000A, U+0085, U+2028, and U+2029. Some JSON Lines
+/// readers split a line at each such character.
 ///
 /// The result is never longer than `text`. Text without such characters comes back borrowed.
 pub(crate) fn fold_line_breaks(text: &str) -> Cow<'_, str> {
@@ -36,7 +40,7 @@ pub(crate) fn fold_line_breaks(text: &str) -> Cow<'_, str> {
 }
 
 fn is_line_break(c: char) -> bool {
-    matches!(c, '\t' | '\r' | '\n')
+    matches!(c, '\t' | '\r' | '\n' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }
 
 /// Reports whether `c` is a Unicode bidirectional embedding, override, isolate, or mark.

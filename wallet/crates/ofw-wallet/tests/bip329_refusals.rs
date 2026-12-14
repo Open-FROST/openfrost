@@ -110,7 +110,7 @@ const HIDDEN_TEXTS: [&str; 5] = [
     "bell\u{7}",
     "esc\u{1b}ape",
     "iso\u{2066}late",
-    "c1\u{85}control",
+    "c1\u{9b}control",
 ];
 
 #[test]

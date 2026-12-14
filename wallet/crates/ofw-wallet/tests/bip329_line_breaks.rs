@@ -94,3 +94,28 @@ fn other_hidden_controls_still_fail_next_to_line_breaks() {
     assert_eq!(set, Err(WalletError::InvalidLabelRecord));
     assert!(store.is_empty());
 }
+
+#[test]
+fn unicode_line_separators_fold_like_line_feeds() {
+    for label_json in [
+        r"Rent July",
+        r"Rent July",
+        r"Rent\u0085July",
+        r"Rent \r\n July",
+    ] {
+        assert_eq!(
+            imported_label(label_json).as_deref(),
+            Some("Rent July"),
+            "{label_json}"
+        );
+    }
+    let mut store = LabelStore::new(NET);
+    store.import_jsonl(&tx_line(r"Rent July")).unwrap();
+    let export = store.export_jsonl();
+    assert_eq!(export, tx_line("Rent July"));
+    assert!(!export.contains(['\u{2028}', '\u{2029}', '\u{85}']));
+    store
+        .set_label(Bip329Type::Tx, TXID, None, "a\u{2029}b\u{85}c")
+        .unwrap();
+    assert_eq!(store.label_for(Bip329Type::Tx, TXID, None), Some("a b c"));
+}

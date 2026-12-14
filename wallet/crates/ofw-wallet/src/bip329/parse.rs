@@ -97,8 +97,7 @@ pub(crate) fn record_to_value(record: &Bip329Record) -> Value {
     Value::Object(fields)
 }
 
-/// Checks a label and returns it with each run of tabs, carriage returns, and line feeds folded to
-/// one space.
+/// Checks a label and returns it with each run of line breaks and tabs folded to one space.
 ///
 /// The caller has already scanned the label for secrets. The 64 KiB cap applies before the fold
 /// copies the label. Every other hidden control character fails.
