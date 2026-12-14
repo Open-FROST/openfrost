@@ -1,13 +1,32 @@
-//! This module inserts and merges validated records into a [`LabelStore`] within its caps.
+//! This module imports, inserts, and merges validated records into a [`LabelStore`] within its
+//! caps.
 
 use crate::bip329::{
-    record_bytes, record_key, Bip329Record, RecordKey, MAX_BIP329_RECORDS, MAX_STORE_BYTES,
+    record_bytes, record_key, stage_jsonl_records, Bip329Record, RecordKey, MAX_BIP329_BYTES,
+    MAX_BIP329_RECORDS, MAX_STORE_BYTES,
 };
 use crate::WalletError;
 
 use super::LabelStore;
 
 impl LabelStore {
+    /// `import_jsonl` atomically validates and merges BIP-329 JSON Lines for the store's network.
+    ///
+    /// Lines with unknown BIP-329 string `"type"` values are skipped for forward compatibility.
+    pub fn import_jsonl(&mut self, jsonl: &str) -> Result<usize, WalletError> {
+        if jsonl.len() > MAX_BIP329_BYTES {
+            return Err(WalletError::InvalidLabelRecord);
+        }
+        let staged = stage_jsonl_records(&self.records, jsonl, self.network)?;
+        let count = staged.len();
+        let mut next = self.clone();
+        for record in staged {
+            next.upsert_record(record)?;
+        }
+        *self = next;
+        Ok(count)
+    }
+
     /// Inserts or merges one already-validated BIP-329 record while keeping output freeze state
     /// synchronized across origins and enforcing cumulative byte bounds.
     ///

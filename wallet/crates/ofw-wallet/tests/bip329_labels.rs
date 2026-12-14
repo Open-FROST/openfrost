@@ -38,8 +38,8 @@ fn six_type_jsonl() -> String {
 fn bip329_all_six_types_round_trip_and_sync_freeze() {
     let op = OutPoint::new(Txid::from_str(SAMPLE_TXID).unwrap(), 1);
     let op_str = op.to_string();
-    let mut store = LabelStore::new();
-    assert_eq!(store.import_jsonl(&six_type_jsonl(), NET).unwrap(), 6);
+    let mut store = LabelStore::new(NET);
+    assert_eq!(store.import_jsonl(&six_type_jsonl()).unwrap(), 6);
     assert_eq!(store.len(), 6);
     assert!(store.is_output_frozen(op) && store.frozen_outpoints().contains(&op));
     assert_eq!(
@@ -47,8 +47,8 @@ fn bip329_all_six_types_round_trip_and_sync_freeze() {
         Some("ColdCoin")
     );
     let exported = store.export_jsonl();
-    let mut restored = LabelStore::new();
-    assert_eq!(restored.import_jsonl(&exported, NET).unwrap(), 6);
+    let mut restored = LabelStore::new(NET);
+    assert_eq!(restored.import_jsonl(&exported).unwrap(), 6);
     assert_eq!(restored.export_jsonl(), exported);
     store.set_output_spendable(op, true).unwrap();
     assert!(!store.is_output_frozen(op));
@@ -60,60 +60,57 @@ fn bip329_all_six_types_round_trip_and_sync_freeze() {
 
 #[test]
 fn bip329_enforces_label_cap_and_atomic_network_rejection() {
-    let mut store = LabelStore::new();
+    let mut store = LabelStore::new(NET);
     let exact = "a".repeat(MAX_LABEL_BYTES);
     let over = "a".repeat(MAX_LABEL_BYTES + 1);
     store
-        .set_label(Bip329Type::Tx, SAMPLE_TXID, None, &exact, NET)
+        .set_label(Bip329Type::Tx, SAMPLE_TXID, None, &exact)
         .unwrap();
     assert_eq!(
-        store.set_label(Bip329Type::Tx, SAMPLE_TXID, None, &over, NET),
+        store.set_label(Bip329Type::Tx, SAMPLE_TXID, None, &over),
         Err(WalletError::LabelTooLarge)
     );
-    let mut clean = LabelStore::new();
+    let mut clean = LabelStore::new(NET);
     let mixed = format!(
         "{{\"type\":\"tx\",\"ref\":\"{SAMPLE_TXID}\",\"label\":\"Ok\"}}\n\
          {{\"type\":\"addr\",\"ref\":\"{SIGNET_TR_ADDR}\",\"label\":\"Wrong\"}}"
     );
-    assert_eq!(
-        clean.import_jsonl(&mixed, NET),
-        Err(WalletError::WrongNetwork)
-    );
+    assert_eq!(clean.import_jsonl(&mixed), Err(WalletError::WrongNetwork));
     assert!(clean.is_empty());
 }
 
 #[test]
 fn bip329_import_refuses_document_over_sixteen_mib() {
-    let mut store = LabelStore::new();
+    let mut store = LabelStore::new(NET);
     let huge = "\n".repeat(MAX_BIP329_BYTES + 1);
     assert_eq!(
-        store.import_jsonl(&huge, NET),
+        store.import_jsonl(&huge),
         Err(WalletError::InvalidLabelRecord)
     );
 }
 
 #[test]
 fn bip329_label_and_spendable_sync_across_origins_and_fast_fail_huge_xpub() {
-    let mut store = LabelStore::new();
+    let mut store = LabelStore::new(NET);
     let op = OutPoint::new(Txid::from_str(SAMPLE_TXID).unwrap(), 0);
     let orig_line = format!(
         r#"{{"type":"output","ref":"{op}","origin":"tr([11111111/86h/0h/0h])","label":"Old","spendable":false}}"#
     );
-    store.import_jsonl(&orig_line, NET).unwrap();
+    store.import_jsonl(&orig_line).unwrap();
     let origin = Some("tr([11111111/86h/0h/0h])");
     store
-        .set_label(Bip329Type::Output, op.to_string(), origin, "", NET)
+        .set_label(Bip329Type::Output, &op.to_string(), origin, "")
         .unwrap();
     assert_eq!(
         store.label_for(Bip329Type::Output, &op.to_string(), origin),
         None
     );
     let unfreeze = format!(r#"{{"type":"output","ref":"{op}","spendable":true}}"#);
-    store.import_jsonl(&unfreeze, NET).unwrap();
+    store.import_jsonl(&unfreeze).unwrap();
     assert!(!store.is_output_frozen(op) && !store.frozen_outpoints().contains(&op));
     let huge_xpub = format!(r#"{{"type":"xpub","ref":"{}"}}"#, "1".repeat(200_000));
     assert_eq!(
-        store.import_jsonl(&huge_xpub, NET),
+        store.import_jsonl(&huge_xpub),
         Err(WalletError::InvalidLabelRecord)
     );
 }
@@ -121,22 +118,22 @@ fn bip329_label_and_spendable_sync_across_origins_and_fast_fail_huge_xpub() {
 #[test]
 fn bip329_unfreeze_propagates_and_distinct_origins_stay_separate() {
     let op = OutPoint::new(Txid::from_str(SAMPLE_TXID).unwrap(), 0);
-    let (mut store_a, mut store_b) = (LabelStore::new(), LabelStore::new());
+    let (mut store_a, mut store_b) = (LabelStore::new(NET), LabelStore::new(NET));
     store_a.set_output_spendable(op, false).unwrap();
     store_b.set_output_spendable(op, false).unwrap();
     store_a.set_output_spendable(op, true).unwrap();
     let exported = store_a.export_jsonl();
     assert!(exported.contains("\"spendable\":true"));
-    store_b.import_jsonl(&exported, NET).unwrap();
+    store_b.import_jsonl(&exported).unwrap();
     assert!(!store_b.is_output_frozen(op));
     let multi_origin = format!(
         "{{\"type\":\"tx\",\"ref\":\"{SAMPLE_TXID}\",\"origin\":\"wpkh([11111111/84h/0h/0h])\",\"label\":\"AcctA\"}}\n\
          {{\"type\":\"tx\",\"ref\":\"{SAMPLE_TXID}\",\"origin\":\"tr([22222222/86h/0h/0h])\",\"label\":\"AcctB\"}}"
     );
-    let mut tx_store = LabelStore::new();
-    assert_eq!(tx_store.import_jsonl(&multi_origin, NET), Ok(2));
-    let mut round = LabelStore::new();
-    assert_eq!(round.import_jsonl(&tx_store.export_jsonl(), NET), Ok(2));
+    let mut tx_store = LabelStore::new(NET);
+    assert_eq!(tx_store.import_jsonl(&multi_origin), Ok(2));
+    let mut round = LabelStore::new(NET);
+    assert_eq!(round.import_jsonl(&tx_store.export_jsonl()), Ok(2));
     assert_eq!(round, tx_store);
 }
 
@@ -152,8 +149,8 @@ fn bip329_uncompressed_pubkey_and_unknown_type_skip() {
         comp.to_ascii_uppercase(),
         uncomp.to_ascii_uppercase()
     );
-    let mut store = LabelStore::new();
-    assert_eq!(store.import_jsonl(&jsonl, NET), Ok(2));
+    let mut store = LabelStore::new(NET);
+    assert_eq!(store.import_jsonl(&jsonl), Ok(2));
     assert_eq!(
         store.label_for(Bip329Type::Pubkey, &comp, None),
         Some("Comp")
@@ -166,15 +163,13 @@ fn bip329_uncompressed_pubkey_and_unknown_type_skip() {
 
 #[test]
 fn label_store_equality_ignores_insert_order() {
-    let (mut s1, mut s2) = (LabelStore::new(), LabelStore::new());
+    let (mut s1, mut s2) = (LabelStore::new(NET), LabelStore::new(NET));
     let tx2 = Txid::from_byte_array([0x22; 32]).to_string();
-    s1.set_label(Bip329Type::Tx, SAMPLE_TXID, None, "First", NET)
+    s1.set_label(Bip329Type::Tx, SAMPLE_TXID, None, "First")
         .unwrap();
-    s1.set_label(Bip329Type::Tx, &tx2, None, "Second", NET)
-        .unwrap();
-    s2.set_label(Bip329Type::Tx, &tx2, None, "Second", NET)
-        .unwrap();
-    s2.set_label(Bip329Type::Tx, SAMPLE_TXID, None, "First", NET)
+    s1.set_label(Bip329Type::Tx, &tx2, None, "Second").unwrap();
+    s2.set_label(Bip329Type::Tx, &tx2, None, "Second").unwrap();
+    s2.set_label(Bip329Type::Tx, SAMPLE_TXID, None, "First")
         .unwrap();
     assert_eq!(s1, s2);
 }
@@ -188,9 +183,9 @@ fn bip329_debug_omits_references_labels_and_origins() {
         origin: Some("73c5da0a".into()),
         spendable: None,
     };
-    let mut store = LabelStore::new();
+    let mut store = LabelStore::new(NET);
     store
-        .set_label(Bip329Type::Addr, MAIN_ADDR, None, "SecretVaultLabel", NET)
+        .set_label(Bip329Type::Addr, MAIN_ADDR, None, "SecretVaultLabel")
         .unwrap();
     let blob = format!("{rec:?} {store:?}");
     for secret in [MAIN_ADDR, "SecretVaultLabel", "73c5da0a"] {
@@ -199,11 +194,11 @@ fn bip329_debug_omits_references_labels_and_origins() {
 }
 
 fn assert_export_is_a_fixed_point(jsonl: &str) {
-    let mut store = LabelStore::new();
-    store.import_jsonl(jsonl, NET).unwrap();
+    let mut store = LabelStore::new(NET);
+    store.import_jsonl(jsonl).unwrap();
     let first = store.export_jsonl();
-    let mut again = LabelStore::new();
-    again.import_jsonl(&first, NET).unwrap();
+    let mut again = LabelStore::new(NET);
+    again.import_jsonl(&first).unwrap();
     assert_eq!(again.export_jsonl(), first);
 }
 
@@ -219,9 +214,7 @@ fn records_joining_a_frozen_outpoint_inherit_the_freeze() {
     );
     assert_export_is_a_fixed_point(&format!("{frozen}\n{plain}"));
     assert_export_is_a_fixed_point(&format!("{plain}\n{frozen}\n{other}"));
-    let mut store = LabelStore::new();
-    store
-        .import_jsonl(&format!("{frozen}\n{plain}"), NET)
-        .unwrap();
+    let mut store = LabelStore::new(NET);
+    store.import_jsonl(&format!("{frozen}\n{plain}")).unwrap();
     assert!(store.records().all(|rec| rec.spendable == Some(false)));
 }

@@ -27,8 +27,8 @@ fn origins_follow_the_abbreviated_descriptor_grammar() {
         "multi(0,[11111111])",
         "multi(3,[11111111],[22222222])",
     ] {
-        let mut store = LabelStore::new();
-        let res = store.import_jsonl(&tx_line(bad, "x"), NET);
+        let mut store = LabelStore::new(NET);
+        let res = store.import_jsonl(&tx_line(bad, "x"));
         assert_eq!(res, Err(WalletError::InvalidLabelRecord), "{bad}");
     }
 }
@@ -44,8 +44,8 @@ fn origin_spellings_normalize_to_one_record() {
         ),
     ]
     .join("\n");
-    let mut store = LabelStore::new();
-    assert_eq!(store.import_jsonl(&jsonl, NET), Ok(3));
+    let mut store = LabelStore::new(NET);
+    assert_eq!(store.import_jsonl(&jsonl), Ok(3));
     let origins: Vec<_> = store.records().filter_map(|r| r.origin.clone()).collect();
     assert_eq!(
         origins,
@@ -66,8 +66,8 @@ fn canonical_origins_of_each_supported_form_round_trip_unchanged() {
         "multi(1,[11111111])",
         "wsh(multi(2,[11111111/48'/0'/0'/2'],[22222222/48'/0'/0'/2']))",
     ] {
-        let mut store = LabelStore::new();
-        store.import_jsonl(&tx_line(origin, "x"), NET).unwrap();
+        let mut store = LabelStore::new(NET);
+        store.import_jsonl(&tx_line(origin, "x")).unwrap();
         let stored = store.records().next().unwrap().origin.clone();
         assert_eq!(stored.as_deref(), Some(origin));
     }

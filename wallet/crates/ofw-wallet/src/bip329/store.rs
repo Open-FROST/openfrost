@@ -6,10 +6,9 @@ use std::str::FromStr;
 
 use bitcoin::OutPoint;
 
-use crate::bip329::origin::normalize_origin;
 use crate::bip329::{
-    edit_records_checked, empty_record, parse, record_to_value, stage_jsonl_records,
-    validate_label_text, Bip329Record, Bip329Type, RecordKey, RecordMap, MAX_BIP329_BYTES,
+    edit_records_checked, empty_record, parse, record_to_value, validate_label_text, Bip329Record,
+    Bip329Type, RecordKey, RecordMap,
 };
 use crate::{WalletError, WalletNetwork};
 
@@ -18,10 +17,14 @@ const MAX_RECENT_LABELS: usize = 32;
 
 /// This stores BIP-329 labels and Sparrow coin-freeze flags in deterministic `BTreeMap` order.
 ///
-/// Semantic equality compares stored records only and ignores the transient recent-label cache.
-/// Its [`fmt::Debug`] prints only the record count and never exposes labels or references.
-#[derive(Clone, Default)]
+/// A store belongs to one network for life. Every address and extended key reference uses that
+/// network, so an export always re-imports into a store of the same network. Semantic equality
+/// compares the network and the stored records and ignores the transient recent-label cache. Its
+/// [`fmt::Debug`] prints only the network and the record count and never exposes labels or
+/// references.
+#[derive(Clone)]
 pub struct LabelStore {
+    network: WalletNetwork,
     records: RecordMap,
     total_bytes: usize,
     recent: Vec<String>,
@@ -29,7 +32,7 @@ pub struct LabelStore {
 
 impl PartialEq for LabelStore {
     fn eq(&self, other: &Self) -> bool {
-        self.records == other.records
+        self.network == other.network && self.records == other.records
     }
 }
 
@@ -38,15 +41,26 @@ impl Eq for LabelStore {}
 impl fmt::Debug for LabelStore {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LabelStore")
+            .field("network", &self.network)
             .field("count", &self.records.len())
             .finish()
     }
 }
 
 impl LabelStore {
-    /// `new` creates an empty [`LabelStore`].
-    pub fn new() -> Self {
-        Self::default()
+    /// `new` creates an empty [`LabelStore`] for `network`.
+    pub fn new(network: WalletNetwork) -> Self {
+        Self {
+            network,
+            records: RecordMap::new(),
+            total_bytes: 0,
+            recent: Vec::new(),
+        }
+    }
+
+    /// `network` returns the network of every reference in this store.
+    pub const fn network(&self) -> WalletNetwork {
+        self.network
     }
 
     /// `len` returns the total number of stored BIP-329 records.
@@ -59,21 +73,33 @@ impl LabelStore {
         self.records.is_empty()
     }
 
-    /// `get` looks up the record of `(record_type, reference)` with exactly `origin`.
+    /// `get` returns the record of `(record_type, reference)` with exactly `origin`, with no
+    /// fallback.
     ///
-    /// `origin` matches in any spelling that normalizes to the stored spelling.
+    /// The reference and the origin match in any spelling that [`Self::set_label`] accepts for
+    /// the same record.
     pub fn get(
         &self,
         record_type: Bip329Type,
         reference: &str,
         origin: Option<&str>,
     ) -> Option<&Bip329Record> {
-        let origin = match origin {
-            Some(text) => Some(normalize_origin(text).ok()?),
-            None => None,
-        };
-        self.records
-            .get(&(record_type, reference.to_owned(), origin))
+        let key = self.canonical_key(record_type, reference, origin).ok()?;
+        self.records.get(&key)
+    }
+
+    /// Normalizes a reference and an origin into the key that reads and writes share.
+    ///
+    /// Each field passes its length cap before the parser copies or decodes the field.
+    fn canonical_key(
+        &self,
+        record_type: Bip329Type,
+        reference: &str,
+        origin: Option<&str>,
+    ) -> Result<RecordKey, WalletError> {
+        let reference = parse::validate_reference(record_type, reference, self.network)?;
+        let origin = origin.map(parse::parse_origin).transpose()?;
+        Ok((record_type, reference, origin))
     }
 
     /// `label_for` returns the non-blank label of `(record_type, reference)` for the wallet with
@@ -88,9 +114,10 @@ impl LabelStore {
         reference: &str,
         origin: Option<&str>,
     ) -> Option<&str> {
-        let own = origin.and_then(|_| self.get(record_type, reference, origin));
-        let shared = self.get(record_type, reference, None);
-        [own, shared]
+        let own = self.canonical_key(record_type, reference, origin).ok()?;
+        let shared = (own.0, own.1.clone(), None);
+        let own = own.2.is_some().then(|| self.records.get(&own)).flatten();
+        [own, self.records.get(&shared)]
             .into_iter()
             .flatten()
             .filter_map(|rec| rec.label.as_deref())
@@ -117,15 +144,12 @@ impl LabelStore {
     pub fn set_label(
         &mut self,
         record_type: Bip329Type,
-        reference: impl Into<String>,
+        reference: &str,
         origin: Option<&str>,
         label: &str,
-        expected_net: WalletNetwork,
     ) -> Result<(), WalletError> {
         validate_label_text(label)?;
-        let normalized = parse::validate_reference(record_type, &reference.into(), expected_net)?;
-        let origin = origin.map(parse::parse_origin).transpose()?;
-        let own = (record_type, normalized, origin);
+        let own = self.canonical_key(record_type, reference, origin)?;
         if label.trim().is_empty() {
             self.clear_label(own)
         } else {
@@ -215,27 +239,6 @@ impl LabelStore {
             .filter(|rec| rec.record_type == Bip329Type::Output && rec.spendable == Some(false))
             .filter_map(|rec| OutPoint::from_str(&rec.reference).ok())
             .collect()
-    }
-
-    /// `import_jsonl` atomically validates and merges BIP-329 JSON Lines for `expected_net`.
-    ///
-    /// Lines with unknown BIP-329 string `"type"` values are skipped for forward compatibility.
-    pub fn import_jsonl(
-        &mut self,
-        jsonl: &str,
-        expected_net: WalletNetwork,
-    ) -> Result<usize, WalletError> {
-        if jsonl.len() > MAX_BIP329_BYTES {
-            return Err(WalletError::InvalidLabelRecord);
-        }
-        let staged = stage_jsonl_records(&self.records, jsonl, expected_net)?;
-        let count = staged.len();
-        let mut next = self.clone();
-        for record in staged {
-            next.upsert_record(record)?;
-        }
-        *self = next;
-        Ok(count)
     }
 
     /// `export_jsonl` formats all stored records as deterministic compact BIP-329 JSON Lines.

@@ -10,6 +10,7 @@ use crate::bip329::{
 use crate::{WalletError, WalletNetwork};
 
 const PADDED_LABEL_BYTES: usize = 60_000;
+const NET: WalletNetwork = WalletNetwork::Main;
 const SPENDABLE_FLAG_BYTES: usize = r#","spendable":false"#.len();
 
 fn outpoint() -> OutPoint {
@@ -35,7 +36,7 @@ fn exported_bytes(store: &LabelStore) -> usize {
 
 #[test]
 fn byte_count_matches_the_escaped_export_after_import_and_freeze_sync() {
-    let mut store = LabelStore::new();
+    let mut store = LabelStore::new(NET);
     let op = outpoint();
     let ctrl = "\\u0001".repeat(40);
     let jsonl = format!(
@@ -43,7 +44,7 @@ fn byte_count_matches_the_escaped_export_after_import_and_freeze_sync() {
          {{\"type\":\"output\",\"ref\":\"{op}\",\"origin\":\"tr([00000002/86'/0'/0'])\",\"label\":\"q\\\"q\"}}\n\
          {{\"type\":\"output\",\"ref\":\"{op}\",\"spendable\":false}}"
     );
-    store.import_jsonl(&jsonl, WalletNetwork::Main).unwrap();
+    store.import_jsonl(&jsonl).unwrap();
     assert_eq!(store.total_bytes, exported_bytes(&store));
     store.set_output_spendable(op, true).unwrap();
     assert_eq!(store.total_bytes, exported_bytes(&store));
@@ -51,7 +52,7 @@ fn byte_count_matches_the_escaped_export_after_import_and_freeze_sync() {
 
 /// Fills the store until fewer bytes remain than one freeze flag needs.
 fn store_without_room_for_a_flag() -> LabelStore {
-    let mut store = LabelStore::new();
+    let mut store = LabelStore::new(NET);
     let big = "a".repeat(PADDED_LABEL_BYTES);
     let mut account = 0;
     while store.total_bytes + record_bytes(&output_record(account, &big)) <= MAX_STORE_BYTES {
@@ -77,7 +78,7 @@ fn freeze_sync_past_the_byte_cap_fails_and_changes_nothing() {
 }
 
 fn fill_to_record_cap() -> LabelStore {
-    let mut store = LabelStore::new();
+    let mut store = LabelStore::new(NET);
     for i in 0..MAX_BIP329_RECORDS {
         let mut bytes = [0u8; 32];
         bytes[..8].copy_from_slice(&(i as u64).to_le_bytes());
@@ -99,14 +100,13 @@ fn cumulative_record_cap_blocks_excess_sets_and_imports() {
     let mut store = fill_to_record_cap();
     assert_eq!(store.len(), MAX_BIP329_RECORDS);
     let extra = Txid::from_byte_array([0xff; 32]);
-    let net = WalletNetwork::Main;
-    let set = store.set_label(Bip329Type::Tx, extra.to_string(), None, "over", net);
+    let set = store.set_label(Bip329Type::Tx, &extra.to_string(), None, "over");
     assert_eq!(set, Err(WalletError::InvalidLabelRecord));
     let freeze = store.set_output_spendable(OutPoint::new(extra, 0), false);
     assert_eq!(freeze, Err(WalletError::InvalidLabelRecord));
     let line = format!(r#"{{"type":"tx","ref":"{extra}","label":"over"}}"#);
     assert_eq!(
-        store.import_jsonl(&line, net),
+        store.import_jsonl(&line),
         Err(WalletError::InvalidLabelRecord)
     );
     assert_eq!(store.len(), MAX_BIP329_RECORDS);

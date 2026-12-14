@@ -18,10 +18,10 @@ fn addr_line(field: &str, value: &str) -> String {
 
 #[test]
 fn labels_refuse_plain_and_glued_secrets_but_keep_benign_text() {
-    let mut store = LabelStore::new();
+    let mut store = LabelStore::new(NET);
     let benign = "bc1p5cyxnuxmetprvuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr";
     store
-        .set_label(Bip329Type::Tx, SAMPLE_TXID, None, benign, NET)
+        .set_label(Bip329Type::Tx, SAMPLE_TXID, None, benign)
         .unwrap();
     for secret in [
         MAIN_XPRV.to_owned(),
@@ -30,29 +30,29 @@ fn labels_refuse_plain_and_glued_secrets_but_keep_benign_text() {
         format!("k{MAIN_WIF}"),
         format!("{}{MAIN_WIF}", "a".repeat(120)),
     ] {
-        let set = store.set_label(Bip329Type::Addr, MAIN_ADDR, None, &secret, NET);
+        let set = store.set_label(Bip329Type::Addr, MAIN_ADDR, None, &secret);
         assert_eq!(set, Err(WalletError::PrivateKeyRefused));
-        let import = store.import_jsonl(&addr_line("label", &secret), NET);
+        let import = store.import_jsonl(&addr_line("label", &secret));
         assert_eq!(import, Err(WalletError::PrivateKeyRefused));
     }
     let flood = "K".repeat(60_000);
     store
-        .set_label(Bip329Type::Tx, SAMPLE_TXID, None, &flood, NET)
+        .set_label(Bip329Type::Tx, SAMPLE_TXID, None, &flood)
         .unwrap();
 }
 
 #[test]
 fn origins_refuse_oversize_and_non_delimiter_prefixed_secrets() {
-    let mut store = LabelStore::new();
+    let mut store = LabelStore::new(NET);
     let long_origin = "a".repeat(MAX_ORIGIN_BYTES + 1);
-    let long = store.import_jsonl(&addr_line("origin", &long_origin), NET);
+    let long = store.import_jsonl(&addr_line("origin", &long_origin));
     assert_eq!(long, Err(WalletError::LabelTooLarge));
     for origin in [
         format!("[{MAIN_XPRV}]"),
         format!("key:{MAIN_XPRV}"),
         format!("k={MAIN_WIF}"),
     ] {
-        let import = store.import_jsonl(&addr_line("origin", &origin), NET);
+        let import = store.import_jsonl(&addr_line("origin", &origin));
         assert_eq!(import, Err(WalletError::PrivateKeyRefused), "{origin}");
     }
     assert!(store.is_empty());
@@ -60,17 +60,17 @@ fn origins_refuse_oversize_and_non_delimiter_prefixed_secrets() {
 
 #[test]
 fn escaped_label_at_the_cap_merges_and_round_trips() {
-    let mut store = LabelStore::new();
+    let mut store = LabelStore::new(NET);
     let quotes = "\\\"".repeat(MAX_LABEL_BYTES);
     let origin = "tr([73c5da0a/86h/0h/0h])";
     let merged = format!(
         "{{\"type\":\"addr\",\"ref\":\"{MAIN_ADDR}\",\"origin\":\"{origin}\",\"label\":\"{quotes}\"}}\n\
          {{\"type\":\"addr\",\"ref\":\"{MAIN_ADDR}\",\"origin\":\"{origin}\"}}"
     );
-    assert_eq!(store.import_jsonl(&merged, NET), Ok(2));
+    assert_eq!(store.import_jsonl(&merged), Ok(2));
     let exported = store.export_jsonl();
-    let mut again = LabelStore::new();
-    assert_eq!(again.import_jsonl(&exported, NET), Ok(1));
+    let mut again = LabelStore::new(NET);
+    assert_eq!(again.import_jsonl(&exported), Ok(1));
     assert_eq!(again.export_jsonl(), exported);
 }
 
@@ -78,7 +78,7 @@ fn escaped_label_at_the_cap_merges_and_round_trips() {
 fn long_addr_refs_fail_before_address_decoding() {
     for reference in ["1".repeat(500_000), format!("bc1q{}", "q".repeat(500_000))] {
         let line = format!(r#"{{"type":"addr","ref":"{reference}","label":"x"}}"#);
-        let res = LabelStore::new().import_jsonl(&line, NET);
+        let res = LabelStore::new(NET).import_jsonl(&line);
         assert_eq!(res, Err(WalletError::InvalidLabelRecord));
     }
 }
@@ -86,16 +86,16 @@ fn long_addr_refs_fail_before_address_decoding() {
 #[test]
 fn labels_past_the_secret_scan_budget_are_a_typed_refusal() {
     let flood = "5H".repeat(300);
-    let mut store = LabelStore::new();
+    let mut store = LabelStore::new(NET);
     let line = format!(r#"{{"type":"tx","ref":"{SAMPLE_TXID}","label":"{flood}"}}"#);
     assert_eq!(
-        store.import_jsonl(&line, NET),
+        store.import_jsonl(&line),
         Err(WalletError::PrivateKeyRefused)
     );
-    let set = store.set_label(Bip329Type::Tx, SAMPLE_TXID, None, &flood, NET);
+    let set = store.set_label(Bip329Type::Tx, SAMPLE_TXID, None, &flood);
     assert_eq!(set, Err(WalletError::PrivateKeyRefused));
     let within = "5H".repeat(100);
     store
-        .set_label(Bip329Type::Tx, SAMPLE_TXID, None, &within, NET)
+        .set_label(Bip329Type::Tx, SAMPLE_TXID, None, &within)
         .unwrap();
 }

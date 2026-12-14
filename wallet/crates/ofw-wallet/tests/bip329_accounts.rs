@@ -18,8 +18,8 @@ fn tx_line(origin: Option<&str>, label: &str) -> String {
 }
 
 fn store_of(lines: &[String]) -> LabelStore {
-    let mut store = LabelStore::new();
-    store.import_jsonl(&lines.join("\n"), NET).unwrap();
+    let mut store = LabelStore::new(NET);
+    store.import_jsonl(&lines.join("\n")).unwrap();
     store
 }
 
@@ -87,7 +87,7 @@ fn a_descriptor_names_its_own_abbreviated_origin() {
 fn an_edit_in_one_account_leaves_the_other_account_alone() {
     let mut store = store_of(&[tx_line(Some(ACCOUNT_A), "AcctA")]);
     store
-        .set_label(Bip329Type::Tx, TXID, Some(ACCOUNT_B), "Mine", NET)
+        .set_label(Bip329Type::Tx, TXID, Some(ACCOUNT_B), "Mine")
         .unwrap();
     assert_eq!(
         store.label_for(Bip329Type::Tx, TXID, Some(ACCOUNT_A)),
@@ -105,11 +105,11 @@ fn an_edit_in_one_account_leaves_the_other_account_alone() {
 fn clearing_a_label_also_clears_the_shared_fallback() {
     let mut store = store_of(&[tx_line(Some(ACCOUNT_A), "AcctA"), tx_line(None, "Shared")]);
     store
-        .set_label(Bip329Type::Tx, TXID, Some(ACCOUNT_B), "Mine", NET)
+        .set_label(Bip329Type::Tx, TXID, Some(ACCOUNT_B), "Mine")
         .unwrap();
     assert_eq!(store.label_for(Bip329Type::Tx, TXID, None), Some("Shared"));
     store
-        .set_label(Bip329Type::Tx, TXID, Some(ACCOUNT_B), " ", NET)
+        .set_label(Bip329Type::Tx, TXID, Some(ACCOUNT_B), " ")
         .unwrap();
     assert_eq!(store.label_for(Bip329Type::Tx, TXID, Some(ACCOUNT_B)), None);
     assert_eq!(store.label_for(Bip329Type::Tx, TXID, None), None);
@@ -127,14 +127,14 @@ fn a_new_account_record_takes_the_outpoint_freeze() {
     );
     let mut store = store_of(&[frozen]);
     store
-        .set_label(Bip329Type::Output, &outpoint, Some(ACCOUNT_B), "B", NET)
+        .set_label(Bip329Type::Output, &outpoint, Some(ACCOUNT_B), "B")
         .unwrap();
     let record = store
         .get(Bip329Type::Output, &outpoint, Some(ACCOUNT_B))
         .unwrap();
     assert_eq!(record.spendable, Some(false));
     let export = store.export_jsonl();
-    let mut again = LabelStore::new();
-    again.import_jsonl(&export, NET).unwrap();
+    let mut again = LabelStore::new(NET);
+    again.import_jsonl(&export).unwrap();
     assert_eq!(again.export_jsonl(), export);
 }

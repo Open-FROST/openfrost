@@ -111,7 +111,7 @@ fn parse_card_labels(
         Some(Value::Array(items)) if items.len() <= MAX_BIP329_RECORDS => items,
         Some(_) => return Err(WalletError::InvalidWalletCard),
     };
-    let mut store = LabelStore::new();
+    let mut store = LabelStore::new(expected_net);
     for item in items {
         // Unknown string types are skipped, as in JSON Lines import, for BIP-329 forward
         // compatibility.

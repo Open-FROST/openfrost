@@ -9,9 +9,7 @@ use ofw_codec::hex;
 use ofw_json::{Limits, Value};
 
 use crate::bip329::origin::normalize_origin;
-use crate::bip329::{
-    Bip329Record, Bip329Type, LabelStore, MAX_BIP329_RECORDS, MAX_LABEL_BYTES, MAX_ORIGIN_BYTES,
-};
+use crate::bip329::{Bip329Record, Bip329Type, MAX_LABEL_BYTES, MAX_ORIGIN_BYTES};
 use crate::{WalletError, WalletNetwork};
 
 /// Maximum JSON byte length accepted for a single BIP-329 JSONL line (512 KiB).
@@ -19,6 +17,9 @@ const MAX_LINE_BYTES: usize = 512 * 1024;
 
 /// Longest Bitcoin address string: BIP-173 caps a Bech32 string at 90 characters.
 const MAX_ADDRESS_LEN: usize = 90;
+
+/// Hex lengths of x-only, compressed, and uncompressed public keys.
+const PUBKEY_HEX_LENS: [usize; 3] = [64, 66, 130];
 
 /// Parses one BIP-329 JSON line, returning `Ok(None)` for unknown string record types.
 pub(super) fn parse_line_optional(
@@ -48,9 +49,8 @@ pub(crate) fn parse_record_value(
     };
     let reference = validate_reference(record_type, req_str(value, "ref")?, expected_net)?;
     let label = opt_str(value, "label")?;
-    label.as_deref().map(validate_label_text).transpose()?;
-    let origin = opt_str(value, "origin")?;
-    let origin = origin.as_deref().map(parse_origin).transpose()?;
+    label.map(validate_label_text).transpose()?;
+    let origin = opt_str(value, "origin")?.map(parse_origin).transpose()?;
     let spendable = opt_bool(value, "spendable")?;
     if spendable.is_some() && record_type != Bip329Type::Output {
         return Err(WalletError::InvalidLabelRecord);
@@ -58,35 +58,10 @@ pub(crate) fn parse_record_value(
     Ok(Some(Bip329Record {
         record_type,
         reference,
-        label,
+        label: label.map(str::to_owned),
         origin,
         spendable,
     }))
-}
-
-/// Validates every record inside `store` against `expected_net`, size caps, and secret refusal.
-pub(crate) fn validate_store_for_network(
-    store: &LabelStore,
-    expected_net: WalletNetwork,
-) -> Result<(), WalletError> {
-    if store.len() > MAX_BIP329_RECORDS {
-        return Err(WalletError::InvalidLabelRecord);
-    }
-    for rec in store.records() {
-        validate_reference(rec.record_type, &rec.reference, expected_net)?;
-        if let Some(text) = rec.label.as_deref() {
-            validate_label_text(text)?;
-        }
-        if let Some(text) = rec.origin.as_deref() {
-            if parse_origin(text)? != text {
-                return Err(WalletError::InvalidLabelRecord);
-            }
-        }
-        if rec.spendable.is_some() && rec.record_type != Bip329Type::Output {
-            return Err(WalletError::InvalidLabelRecord);
-        }
-    }
-    Ok(())
 }
 
 /// Serializes one [`Bip329Record`] into a deterministic `ofw_json::Value`.
@@ -183,6 +158,9 @@ fn parse_addr_ref(raw: &str, expected_net: WalletNetwork) -> Result<String, Wall
 }
 
 fn parse_pubkey_ref(raw: &str) -> Result<String, WalletError> {
+    if !PUBKEY_HEX_LENS.contains(&raw.len()) {
+        return Err(WalletError::InvalidLabelRecord);
+    }
     let bytes = hex::decode(raw).map_err(|_| WalletError::InvalidLabelRecord)?;
     match bytes.len() {
         32 => {
@@ -232,10 +210,10 @@ fn req_str<'a>(value: &'a Value, key: &str) -> Result<&'a str, WalletError> {
     }
 }
 
-fn opt_str(value: &Value, key: &str) -> Result<Option<String>, WalletError> {
+fn opt_str<'a>(value: &'a Value, key: &str) -> Result<Option<&'a str>, WalletError> {
     match value.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
         Some(_) => Err(WalletError::InvalidLabelRecord),
     }
 }

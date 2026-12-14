@@ -122,8 +122,12 @@ impl WalletCard {
         }
         validate_name(&self.name)?;
         validate_threshold_and_signers(self.threshold, &self.signers)?;
-        if let Some(labels) = &self.labels {
-            crate::bip329::validate_store_for_network(labels, self.network)?;
+        if self
+            .labels
+            .as_ref()
+            .is_some_and(|l| l.network() != self.network)
+        {
+            return Err(WalletError::WrongNetwork);
         }
         Ok(())
     }

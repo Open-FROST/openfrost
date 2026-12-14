@@ -10,9 +10,7 @@ use std::fmt;
 
 use caps::{edit_records_checked, record_bytes, stage_jsonl_records};
 
-pub(crate) use parse::{
-    parse_record_value, record_to_value, validate_label_text, validate_store_for_network,
-};
+pub(crate) use parse::{parse_record_value, record_to_value, validate_label_text};
 pub use store::LabelStore;
 
 /// Maximum label byte length (64 KiB cap).
