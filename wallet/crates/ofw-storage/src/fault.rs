@@ -1,7 +1,7 @@
 //! Numbered fault points before every call that changes the disk.
 //!
-//! A release build compiles each point to nothing. A test numbers the calls on its own thread and
-//! fails one chosen call, or crashes at one call by failing that call and every later call.
+//! A release build compiles each point to nothing. A test numbers the calls on its own thread. The
+//! test fails one chosen call, or crashes at one call by failing that call and every later call.
 
 #![forbid(unsafe_code)]
 

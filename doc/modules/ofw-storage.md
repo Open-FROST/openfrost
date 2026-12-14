@@ -43,8 +43,11 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   `state` and `state.tmp` entries. `ofw_keyslot::start` sweeps the leftovers under the lock. A `keyring` refuses with `AlreadyExists`, an `erase` record with `ErasePending`
   and any other entry with `DirectoryNotEmpty`. `HardenedRoot::create_empty` records the
   directory's mode and Time Machine exclusion in a `DirOrigin`, then tightens the mode to `0700`
-  via `fchmod`. After a definite create failure, `DirOrigin::restore` removes a directory that
-  create made, or gives an existing directory back its mode and exclusion.
+  via `fchmod`. A failure after `mkdir` and before the lock removes the new directory again. After
+  a definite create failure, `DirOrigin::restore` removes a directory that create made. A found
+  directory gets back its mode, and loses the exclusion only when create added the exclusion. The
+  mode goes back even when the exclusion removal fails. An exclusion that can't be read counts as
+  present.
 - **Ownership, link and identity checks.** Every file open checks `symlink_metadata` and post-open
   `fstat` metadata. Each file must be regular with `nlink == 1`, `uid == geteuid()`,
   `mode & 0o077 == 0` and unchanged `(dev, ino)`. `HardenedRoot` and `WalletStates` verify
@@ -167,8 +170,9 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   `InvalidSlot`, `NotCommitted`, `BelowFloor` or `FloorUnreadable`, the directory also goes back to
   its prior state. `KeychainWithPasswordFallback` then enrolls the fallback password via
   `Store::add`. It rolls the new wallet back only on `Password`, `InvalidSlot` or `NotCommitted`,
-  where this session still owns the store. The rollback runs the recorded erase, deletes the
-  store's `floor.<store_id>` item and restores the directory. Any other failure keeps the committed
+  where this session still owns the store. The rollback runs the recorded erase. Inside the
+  record, the erase deletes the store's `floor.<store_id>` item before the live item. The
+  directory goes back to its prior state once the record is gone. Any other failure keeps the committed
   keychain-only wallet and returns the error. Stale `staging.<hash>` items are swept on
   password-only creation, on keychain opens that no password slot can match and on verified opens.
   A password-only create reports a failed sweep through `keychain_cleanup_issue`.

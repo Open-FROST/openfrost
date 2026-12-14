@@ -126,7 +126,7 @@ fn rolled_back(err: &ChangeError) -> bool {
 /// The erase runs under the erase record, so an interruption leaves an erase that
 /// [`crate::erase_wallet`] finishes. The store never reached the caller, so its floor item goes
 /// too, before the live item that proves ownership. Once the record is gone, the directory gets
-/// back its prior state. A resumed erase keeps the floor item and the directory as they are.
+/// back its prior state. A resumed erase keeps the floor item and leaves the directory at `0700`.
 pub(crate) fn rollback_new_wallet(
     wallet: OpenedWallet,
     kc_slot: SlotId,

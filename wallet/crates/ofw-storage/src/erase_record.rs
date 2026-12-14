@@ -21,7 +21,7 @@ pub(crate) fn erase_pending(root: &HardenedRoot) -> Result<bool, StorageError> {
 }
 
 /// Reports whether the directory `dir` holds an erase-pending record. Create, open, probe and
-/// erase all check the record here.
+/// erase all check the record through this function.
 ///
 /// Other content in `erase` is an error, and so is an entry that isn't an owned `0600` regular
 /// file. Neither counts as an erase, and erase doesn't replace either, because a newer app may
