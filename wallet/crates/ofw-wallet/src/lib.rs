@@ -37,6 +37,7 @@ pub use descriptor::{KeychainKind, ScriptKind, WalletDescriptor};
 pub use error::WalletError;
 pub use header_chain::{
     expected_retarget_bits, Checkpoint, HeaderChain, ReorgInfo, DIFFICULTY_INTERVAL,
+    PRIOR_TIMES_LEN,
 };
 pub use network::WalletNetwork;
 pub use tx_verify::{

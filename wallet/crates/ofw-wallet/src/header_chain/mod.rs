@@ -18,7 +18,7 @@ use crate::WalletError;
 
 pub use pow::{expected_retarget_bits, DIFFICULTY_INTERVAL};
 use pow::{validate_next_header, HeaderEntry};
-pub use types::{Checkpoint, ReorgInfo};
+pub use types::{Checkpoint, ReorgInfo, PRIOR_TIMES_LEN};
 
 /// This tracks a Proof-of-Work verified Bitcoin header chain anchored at one [`Checkpoint`].
 #[derive(Clone, PartialEq, Eq)]
@@ -31,8 +31,8 @@ pub struct HeaderChain {
 impl fmt::Debug for HeaderChain {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HeaderChain")
-            .field("network", &self.checkpoint.network)
-            .field("checkpoint_height", &self.checkpoint.height)
+            .field("network", &self.checkpoint.network())
+            .field("checkpoint_height", &self.checkpoint.height())
             .field("tip_height", &self.tip_height)
             .finish()
     }
@@ -40,31 +40,26 @@ impl fmt::Debug for HeaderChain {
 
 impl HeaderChain {
     /// `new` creates a header chain anchored at `checkpoint`.
-    pub fn new(checkpoint: Checkpoint) -> Result<Self, WalletError> {
-        let checked = Checkpoint::new(
-            checkpoint.network,
-            checkpoint.height,
-            checkpoint.hash,
-            checkpoint.bits,
-            checkpoint.time,
-        )?;
-        let raw = genesis_raw_if_matching(checked);
+    ///
+    /// [`Checkpoint`] constructors validate alignment, target bounds, and prior timestamps, so
+    /// every checkpoint value is a valid anchor.
+    pub fn new(checkpoint: Checkpoint) -> Self {
         let mut headers = BTreeMap::new();
         headers.insert(
-            checked.height,
+            checkpoint.height(),
             HeaderEntry {
-                hash: checked.hash,
-                bits: checked.bits,
-                time: checked.time,
+                hash: checkpoint.hash(),
+                bits: checkpoint.bits(),
+                time: checkpoint.time(),
                 total_work: Work::from_be_bytes([0u8; 32]),
-                raw,
+                raw: genesis_raw_if_matching(checkpoint),
             },
         );
-        Ok(Self {
-            checkpoint: checked,
+        Self {
+            checkpoint,
             headers,
-            tip_height: checked.height,
-        })
+            tip_height: checkpoint.height(),
+        }
     }
 
     /// `checkpoint` returns the immutable trust anchor of this chain.
@@ -112,7 +107,7 @@ impl HeaderChain {
         if raw_headers.is_empty() {
             return Ok(None);
         }
-        if start_height <= self.checkpoint.height {
+        if start_height <= self.checkpoint.height() {
             return Err(WalletError::ReorgBelowCheckpoint);
         }
         if start_height > self.tip_height.saturating_add(1) {
@@ -134,7 +129,7 @@ impl HeaderChain {
             let height = start_height
                 .checked_add(offset as u64)
                 .ok_or(WalletError::BrokenHeaderChain)?;
-            let entry = validate_next_header(self.checkpoint, height, raw, now_unix, |h| {
+            let entry = validate_next_header(&self.checkpoint, height, raw, now_unix, |h| {
                 staged
                     .get(&h)
                     .or_else(|| (h < start_height).then(|| self.headers.get(&h)).flatten())
@@ -184,11 +179,11 @@ impl HeaderChain {
 
 /// Returns the 80-byte genesis header when `checkpoint` matches the network's genesis block.
 fn genesis_raw_if_matching(checkpoint: Checkpoint) -> Option<[u8; 80]> {
-    if checkpoint.height != 0 {
+    if checkpoint.height() != 0 {
         return None;
     }
-    let genesis = genesis_block(checkpoint.network.to_bitcoin_network()).header;
-    (genesis.block_hash() == checkpoint.hash)
+    let genesis = genesis_block(checkpoint.network().to_bitcoin_network()).header;
+    (genesis.block_hash() == checkpoint.hash())
         .then(|| serialize(&genesis).try_into().ok())
         .flatten()
 }

@@ -5,6 +5,7 @@ use bitcoin::consensus::deserialize;
 use bitcoin::{BlockHash, CompactTarget, Target, Work};
 
 use crate::header_chain::types::decode_compact_target;
+use crate::header_chain::Checkpoint;
 use crate::{WalletError, WalletNetwork};
 
 /// Bitcoin difficulty retarget epoch length in blocks.
@@ -56,7 +57,7 @@ pub fn expected_retarget_bits(
 
 /// Validates one candidate 80-byte header at `height` using `lookup` for its ancestors.
 pub(super) fn validate_next_header<'a, F>(
-    checkpoint: crate::Checkpoint,
+    checkpoint: &Checkpoint,
     height: u64,
     raw: &[u8; 80],
     now_unix: Option<u64>,
@@ -71,9 +72,9 @@ where
         return Err(WalletError::BrokenHeaderChain);
     }
     check_future_time(header.time, now_unix)?;
-    verify_median_time_past(checkpoint.height, height, header.time, &lookup)?;
-    verify_difficulty(checkpoint.network, height, &header, parent, &lookup)?;
-    let target = verify_pow_target(checkpoint.network, &header)?;
+    verify_median_time_past(checkpoint, height, header.time, &lookup)?;
+    verify_difficulty(checkpoint.network(), height, &header, parent, &lookup)?;
+    let target = verify_pow_target(checkpoint.network(), &header)?;
     Ok(HeaderEntry {
         hash: header.block_hash(),
         bits: header.bits,
@@ -94,10 +95,10 @@ fn check_future_time(header_time: u32, now_unix: Option<u64>) -> Result<(), Wall
 
 /// Enforces BIP-113 `header.time > median_time_past` over up to 11 ancestor headers.
 ///
-/// A non-genesis checkpoint carries no earlier timestamps, so the check skips the ten headers
-/// after it, where fewer than 11 ancestors are known.
+/// Ancestors below a non-genesis checkpoint come from [`Checkpoint::prior_times`], so every
+/// header after the checkpoint gets the full check.
 fn verify_median_time_past<'a, F>(
-    checkpoint_height: u64,
+    checkpoint: &Checkpoint,
     height: u64,
     header_time: u32,
     lookup: &F,
@@ -106,14 +107,13 @@ where
     F: Fn(u64) -> Option<&'a HeaderEntry>,
 {
     let count = height.min(MTP_SPAN) as usize;
-    let mut times = [0u32; 11];
+    let mut times = [0u32; MTP_SPAN as usize];
     for (idx, slot) in times.iter_mut().take(count).enumerate() {
         let h = height - 1 - (idx as u64);
-        let Some(t) = lookup(h).map(|e| e.time) else {
-            let skip = checkpoint_height > 0 && height < checkpoint_height.saturating_add(MTP_SPAN);
-            return skip.then_some(()).ok_or(WalletError::BrokenHeaderChain);
-        };
-        *slot = t;
+        let time = lookup(h)
+            .map(|e| e.time)
+            .or_else(|| checkpoint.prior_time_at(h));
+        *slot = time.ok_or(WalletError::BrokenHeaderChain)?;
     }
     times[..count].sort_unstable();
     if header_time <= times[count / 2] {

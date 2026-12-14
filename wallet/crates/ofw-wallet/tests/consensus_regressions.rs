@@ -96,9 +96,10 @@ fn set_compact_refuses_overflow_negative_and_clamps_retarget() {
         0x2300_0001,
         0x3d00_ffff,
     ];
+    let zero_hash = BlockHash::all_zeros();
     for raw in bad_bits {
         let bits = CompactTarget::from_consensus(raw);
-        let res = Checkpoint::new(WalletNetwork::Main, 2016, BlockHash::all_zeros(), bits, 1);
+        let res = Checkpoint::new(WalletNetwork::Main, 2016, zero_hash, bits, 1, [1; 10]);
         assert_eq!(res, Err(WalletError::InvalidCheckpoint));
         assert_ne!(
             expected_retarget_bits(WalletNetwork::Main, bits, 0, 10_000_000).to_consensus(),
@@ -117,9 +118,9 @@ fn set_compact_refuses_overflow_negative_and_clamps_retarget() {
 #[test]
 fn header_chain_refuses_overflow_and_negative_bits_in_headers() {
     let cp = Checkpoint::genesis(WalletNetwork::Main);
-    let mut chain = HeaderChain::new(cp).unwrap();
+    let mut chain = HeaderChain::new(cp);
     for raw_bits in [0x2300_0001, 0x3d00_ffff, 0x0280_0100] {
-        let raw = raw_header_with_bits(cp.hash, cp.time + 600, raw_bits);
+        let raw = raw_header_with_bits(cp.hash(), cp.time() + 600, raw_bits);
         assert!(chain.apply_headers(1, &[raw]).is_err());
     }
 }
@@ -127,14 +128,19 @@ fn header_chain_refuses_overflow_and_negative_bits_in_headers() {
 #[test]
 fn header_chain_enforces_bip113_mtp_on_genesis_chain() {
     let cp = Checkpoint::genesis(WalletNetwork::Regtest);
-    let mut chain = HeaderChain::new(cp).unwrap();
-    let (_, bad_first) = mine_header(cp.hash, TxMerkleNode::all_zeros(), cp.time, REGTEST_BITS);
+    let mut chain = HeaderChain::new(cp);
+    let (_, bad_first) = mine_header(
+        cp.hash(),
+        TxMerkleNode::all_zeros(),
+        cp.time(),
+        REGTEST_BITS,
+    );
     assert_eq!(
         chain.apply_headers(1, &[bad_first]),
         Err(WalletError::InvalidHeader)
     );
-    let tip = append_regtest_blocks(&mut chain, cp.hash, 1, cp.time + 600, 11);
-    let mtp = cp.time + 6 * 600;
+    let tip = append_regtest_blocks(&mut chain, cp.hash(), 1, cp.time() + 600, 11);
+    let mtp = cp.time() + 6 * 600;
     let (_, bad_12) = mine_header(tip, TxMerkleNode::all_zeros(), mtp, REGTEST_BITS);
     assert_eq!(
         chain.apply_headers(12, &[bad_12]),
@@ -142,36 +148,6 @@ fn header_chain_enforces_bip113_mtp_on_genesis_chain() {
     );
     let (_, ok_12) = mine_header(tip, TxMerkleNode::all_zeros(), mtp + 1, REGTEST_BITS);
     chain.apply_headers(12, &[ok_12]).unwrap();
-}
-
-#[test]
-fn header_chain_enforces_mtp_after_eleven_non_genesis_headers() {
-    let cp_time = 1_700_000_000u32;
-    let cp = Checkpoint::new(
-        WalletNetwork::Regtest,
-        2016,
-        BlockHash::from_byte_array([0x11; 32]),
-        CompactTarget::from_consensus(REGTEST_BITS),
-        cp_time,
-    )
-    .unwrap();
-    let mut chain = HeaderChain::new(cp).unwrap();
-    let (h1, r1) = mine_header(
-        cp.hash,
-        TxMerkleNode::all_zeros(),
-        cp_time - 10,
-        REGTEST_BITS,
-    );
-    chain.apply_headers(2017, &[r1]).unwrap();
-    let tip = append_regtest_blocks(&mut chain, h1.block_hash(), 2018, cp_time + 1200, 10);
-    let mtp = cp_time + 6 * 600;
-    let (_, bad) = mine_header(tip, TxMerkleNode::all_zeros(), mtp, REGTEST_BITS);
-    assert_eq!(
-        chain.apply_headers(2028, &[bad]),
-        Err(WalletError::InvalidHeader)
-    );
-    let (_, ok) = mine_header(tip, TxMerkleNode::all_zeros(), mtp + 1, REGTEST_BITS);
-    chain.apply_headers(2028, &[ok]).unwrap();
 }
 
 #[test]

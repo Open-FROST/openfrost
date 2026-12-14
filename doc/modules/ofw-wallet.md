@@ -36,10 +36,19 @@ so results stay byte-for-byte deterministic.
 ## Header chain boundary
 
 `header_chain/` holds only the checks that decide whether a header batch is valid, and the
-verified chain that those checks need. It holds nothing that wallet sync or snapshots write. The
-wallet state and sync layers will own these parts, so this module leaves them out:
+verified chain that those checks need. It holds nothing that wallet sync or snapshots write.
 
-- Checkpoint compaction, and the ten pre-checkpoint timestamps that compaction keeps for BIP-113.
+A `Checkpoint` after genesis carries `prior_times`, the timestamps of the ten blocks before it,
+oldest first. They are checkpoint context that the caller supplies and trusts together with the
+hash, bits, and time, not compaction state. `Checkpoint::new` requires them and refuses height
+zero, and the fields are private, so a non-genesis checkpoint without prior times can't exist.
+Only `Checkpoint::genesis` has none. `HeaderChain` takes the BIP-113 window from stored headers
+and `prior_times`, so it checks Median-Time-Past on every header from `cp + 1` onward.
+
+The wallet state and sync layers will own these parts, so this module leaves them out:
+
+- Checkpoint compaction. Compaction moves the checkpoint forward and builds the new `Checkpoint`
+  with the ten timestamps before it.
 - SPV Merkle inclusion proofs and the transaction indexes that they report.
 - The raw header slot at the checkpoint, which only SPV proofs at the checkpoint height use.
 - Snapshot export and restore of stored headers.
@@ -56,8 +65,8 @@ wallet state and sync layers will own these parts, so this module leaves them ou
   unverified transaction as a verified one.
 - **Checkpoints and difficulty.** `Checkpoint::default_for_birthday` returns genesis without
   hardcoded post-genesis hashes. A caller that starts at a recent birthday should pass a trusted
-  2016-aligned checkpoint. A non-genesis checkpoint carries no earlier timestamps, so `HeaderChain`
-  skips the BIP-113 check on `cp + 1..=cp + 10`.
+  2016-aligned checkpoint with its ten prior timestamps. `HeaderChain` never skips the BIP-113
+  check, also on `cp + 1..=cp + 10`.
 - **Signet SPV boundary.** On `WalletNetwork::Signet`, 80-byte header checks verify Proof of Work
   and 2016-block retarget continuity only. They don't check the BIP-325 coinbase witness challenge,
   because 80-byte headers carry no block bodies.

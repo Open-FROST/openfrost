@@ -150,11 +150,11 @@ fn verify_raw_tx_refuses_block_weight_and_base_size_overflow() {
 #[test]
 fn header_chain_enforces_two_hour_future_time_bound() {
     let gen = Checkpoint::genesis(WalletNetwork::Regtest);
-    let mut chain = HeaderChain::new(gen).unwrap();
-    let now = u64::from(gen.time) + 1_000;
+    let mut chain = HeaderChain::new(gen);
+    let now = u64::from(gen.time()) + 1_000;
     let mut hdr = Header {
         version: BlockVersion::ONE,
-        prev_blockhash: gen.hash,
+        prev_blockhash: gen.hash(),
         merkle_root: TxMerkleNode::all_zeros(),
         time: (now + 7_201) as u32,
         bits: CompactTarget::from_consensus(0x207f_ffff),
