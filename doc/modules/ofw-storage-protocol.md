@@ -56,7 +56,8 @@ point, because a read changes nothing.
 | 13. Delete the staging item | `kc.delete` | The finished keychain wallet | Open runs. |
 | 14. Add the fallback password with `Store::add` | `kc.get`, then the commit of steps 9 and 10, then `kc.get`, `kc.set` | The second slot | Open runs with either slot. |
 
-A `Store::create` failure without a commit deletes the staging item. A definite failure also
+A failure between `mkdir` and the lock in step 1 or 2 removes the new directory again. A
+`Store::create` failure without a commit deletes the staging item. A definite failure also
 gives the directory back its state. An `Uncertain`, `Damaged` or `Cleanup` failure keeps every
 file and the staging item, and open then finds the store if it exists. A failed step 12 keeps the
 committed wallet and its staging item (design question D1).
@@ -93,6 +94,9 @@ stops erase, open, probe and create with `Io("erase_record", InvalidData)`.
 | 6. Delete the orphaned items, then the live items | `kc.list`, `kc.delete` | No unlock item of the store | Erase resumes. |
 | 7. Wipe the files | `wipe`, `sync`, `unlink`, `rmdir` | No wallet file | Erase resumes. |
 | 8. Delete the record | `unlink`, `sync` | An empty directory | Create runs. |
+
+Erase reports success once the record's `unlink` succeeds. A failed directory sync after the
+`unlink` only lets a power loss bring the record back, and the next erase then finishes.
 
 ### Ownership in step 4
 
