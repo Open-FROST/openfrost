@@ -31,8 +31,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   strings whose UTF-8 copy could pass 16 MiB.
 - `wipe.rs` holds wipe-on-drop guards that zero temporary keyboard, paste and IME text buffers.
   `EventBatch` wipes its undelivered events on drop, so a rejected, aborted or unwound batch never
-  frees typed text unwiped. `Event::wipe_text` in `ofw-ui` also clears a character or space key
-  and its modifiers, so the batch, delivery and unwind guards free no typed keystroke either.
+  frees typed text unwiped. Every event guard calls `key_wipe::wipe_event`, which overwrites the
+  character of a character or space key and its modifiers with volatile stores, then runs
+  `Event::wipe_text`, so the batch, delivery and unwind guards free no typed keystroke either.
+  `ofw-ui` forbids `unsafe`, so its own clearing of those fields is a best effort.
 - A host routes an event in place. `TextInputHost::dispatch_mut` and `deliver_to_mut`, and
   `EffectHost::deliver_to_opener_mut`, are the methods a host must implement, and the caller owns
   and wipes the event. The by-value `dispatch`, `deliver_to` and `deliver_to_opener` hold the event
@@ -533,6 +535,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   which moves focus, and its key never follows into the new focus; and a context item chosen by
   Return inside a secure press, through `HeadlessA11y::script_context_choice`, runs its command
   and stops the press, so its trailing `Event::Text` never lands.
+- `tests/key_wipe.rs` installs its own global allocator, which searches every block freed during
+  a run for the four bytes of a typed `Key::Char`. It checks that a dropped batch, a batch the
+  secure typing filter refuses, and a delivered batch whose key is handled free no typed key. A
+  mutation that skips `Event::wipe_text` still passes, so the volatile stores alone clear the key.
+  Run it optimized too, with `cargo test --release --test key_wipe`.
 - `tests/batch_wipe.rs`, `tests/step_wipe.rs`, `tests/ime_driver_wipe.rs`, `tests/paste_wipe.rs` and
   `tests/query_wipe.rs` install the global allocator in `tests/common/wipe_scan.rs`, which allocates
   nothing itself and runs two checks. The first tracks the buffers `secret_string` registered, which

@@ -6,6 +6,8 @@ use std::ops::Deref;
 
 use ofw_ui::{wipe_string, Event};
 
+use crate::key_wipe::wipe_event;
+
 /// `WipeString` owns a `String` and zeroes its heap buffer via [`wipe_string`] on drop.
 pub(crate) struct WipeString(String);
 
@@ -38,7 +40,7 @@ pub(crate) struct WipeEventGuard<'a>(pub(crate) &'a mut Event);
 
 impl Drop for WipeEventGuard<'_> {
     fn drop(&mut self) {
-        self.0.wipe_text();
+        wipe_event(self.0);
     }
 }
 
@@ -48,7 +50,7 @@ pub(crate) struct WipeEvents(pub(crate) Vec<Event>);
 impl Drop for WipeEvents {
     fn drop(&mut self) {
         for ev in &mut self.0 {
-            ev.wipe_text();
+            wipe_event(ev);
         }
     }
 }

@@ -12,6 +12,7 @@ use ofw_ui::{App, Size};
 pub mod a11y;
 pub mod effects;
 pub mod events;
+mod key_wipe;
 mod keycodes;
 pub mod menu;
 mod menu_bar;

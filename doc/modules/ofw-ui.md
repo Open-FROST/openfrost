@@ -82,8 +82,9 @@ and draw nothing.
 - `event_wipe.rs` provides `wipe_string`, `Event::take_text` and `Event::wipe_text` to volatile-zero
   string buffers on `Text`, `Paste`, `ImeCommit`, `ImePreedit` and `ImeReplace` events.
   `Event::wipe_text` also replaces the character of a `Key::Char` or `Key::Space` key event with
-  `Key::Char('\0')` and clears its modifiers, so a wiped batch keeps no typed character. Named
-  keys stay as they are.
+  `Key::Char('\0')` and clears its modifiers, as a best effort: this crate forbids `unsafe`, so
+  those stores are plain, and the compiler may remove them. `ofw-mac` overwrites the same fields
+  with volatile stores in its event guards. Named keys stay as they are.
   `app_wipe.rs` and `app_menu.rs` provide `App::handle_event_mut`, `App::deliver_to_mut` and
   `App::deliver_to_opener_mut`. All three wipe the event buffer on return or unwind for secure
   targets, locked windows and wipe requests. They also wipe unhandled text events on screens with
