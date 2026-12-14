@@ -46,7 +46,9 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
 - **Empty directory creation and mode tightening.** `create_wallet` takes only an absent
   directory or an empty one that this user owns. A regular `erase.tmp` passes too, because a crash
   in the record write leaves the file. A `keyring` refuses with `AlreadyExists`, an `erase` record
-  with `ErasePending` and any other entry with `DirectoryNotEmpty`. The entry stays.
+  with `ErasePending` and any other entry with `DirectoryNotEmpty`. The entry stays. A found
+  folder without an owner bit refuses with `PermissionsChanged`, from its own mode before the open
+  and again after the lock.
   `HardenedRoot::create_empty` makes an absent directory and reads its device and inode with
   `lstat`. It locks the directory and treats the directory as made only when the pair matches. It
   checks the entries without a mode change, so a refused folder keeps its mode. It then tightens

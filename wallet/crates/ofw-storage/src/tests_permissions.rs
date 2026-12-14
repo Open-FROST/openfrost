@@ -122,14 +122,3 @@ fn the_repair_also_clears_a_folder_without_a_wallet() {
     repair_wallet_permissions(&wdir).unwrap();
     assert_eq!(mode(&wdir), 0o700);
 }
-
-#[test]
-fn create_refuses_a_found_folder_without_the_owner_write_bit() {
-    let dir = TestDir::new("perm-create");
-    let empty = dir.0.join("empty");
-    fs::create_dir(&empty).unwrap();
-    set_mode(&empty, 0o500);
-    let created = create_wallet(&empty, CreateAuth::Keychain, &mut MemoryKeychain::new(), T0);
-    assert_eq!(created.err(), Some(StorageError::PermissionsChanged));
-    assert_eq!(mode(&empty), 0o500);
-}

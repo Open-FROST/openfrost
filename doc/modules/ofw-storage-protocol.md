@@ -94,7 +94,9 @@ these checks.
 Create takes only an absent or empty directory. A regular file `erase.tmp` passes as well. A crash
 in step 5 leaves the file, and the next step 5 replaces the file.
 Every other entry refuses create and stays. A record refuses with `ErasePending`, a keyring with
-`AlreadyExists` and any other entry with `Io("create_dir", DirectoryNotEmpty)`.
+`AlreadyExists` and any other entry with `Io("create_dir", DirectoryNotEmpty)`. A found directory
+without an owner bit refuses with `PermissionsChanged`. Create reads the directory's own mode
+before the open and again after the lock, so the answer is the same on every system.
 
 | Step | Calls | Durable after the step | Next call after a crash after the step |
 | --- | --- | --- | --- |
@@ -275,8 +277,8 @@ again.
    A same-user process that swaps the new directory between `mkdir` and `lstat` makes create
    treat the swapped directory as made. Such a process can change the folder anyway.
 6. **Owner bits.** Storage never adds an owner bit. Open, probe, erase and the repair report
-   `PermissionsChanged` for a folder without an owner bit. Create on a found folder without an
-   owner bit fails too. The user runs `chmod 700` on the folder outside the app.
+   `PermissionsChanged` for a folder without an owner bit, and so does create on a found folder.
+   The user runs `chmod 700` on the folder outside the app.
 7. **A crash under a narrowing umask.** A crash between `mkdir` and the mode check leaves an
    empty folder without an owner bit. A crash between a file's `create` and its check leaves such
    an empty file. Erase removes such entries inside a wallet folder. A made wallet folder without

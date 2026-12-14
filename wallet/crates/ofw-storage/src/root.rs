@@ -94,8 +94,9 @@ impl HardenedRoot {
     }
 
     /// Creates a new `0700` directory, or locks a found empty owned directory and tightens the
-    /// directory to `0700`. It also returns whether this call made the directory. A failure after
-    /// the lock removes a made directory and leaves a found directory's mode.
+    /// directory to `0700`. It also returns whether this call made the directory. A found folder
+    /// without an owner bit fails with [`StorageError::PermissionsChanged`] before the open. A
+    /// failure after the lock removes a made directory and leaves a found directory's mode.
     pub(crate) fn create_empty(path: PathBuf) -> Result<(Self, bool), StorageError> {
         validate_no_follow_path(&path).map_err(|e| StorageError::Io("create_dir", e.kind()))?;
         let made = match fs::symlink_metadata(&path) {
@@ -106,7 +107,7 @@ impl HardenedRoot {
                 })?)
             }
             Err(e) => return Err(StorageError::Io("stat_dir", e.kind())),
-            Ok(_) => None,
+            Ok(meta) => refuse_found(&meta).map(|()| None)?,
         };
         Self::lock_empty(&path, made)
     }
@@ -142,6 +143,8 @@ impl HardenedRoot {
             sync_parent_dir(&self.path).map_err(|e| StorageError::Io("sync_parent", e.kind()))?;
         }
         self.path = anchor_canonical_path(&self.path, self.dev_ino)?;
+        let meta = self.dir_fd.metadata();
+        refuse_found(&meta.map_err(|e| StorageError::Io("open_dir", e.kind()))?)?;
         ensure_dir_empty(&self.path)?;
         tighten_dir_mode(&self.dir_fd)
     }
@@ -236,6 +239,16 @@ fn refuse_mode(path: &Path, refused: fn(&fs::Metadata) -> bool) -> Result<(), St
     };
     ensure_owned_dir(&meta, false).map_err(io)?;
     match refused(&meta) {
+        true => Err(StorageError::PermissionsChanged),
+        false => Ok(()),
+    }
+}
+
+/// Refuses an owned folder without an owner bit. Create reads the folder's own mode, so a folder
+/// that the owner can't list or search gets the answer of any other lost owner bit.
+fn refuse_found(meta: &fs::Metadata) -> Result<(), StorageError> {
+    let owned_dir = ensure_owned_dir(meta, false).is_ok();
+    match owned_dir && lacks_owner_bits(meta) {
         true => Err(StorageError::PermissionsChanged),
         false => Ok(()),
     }

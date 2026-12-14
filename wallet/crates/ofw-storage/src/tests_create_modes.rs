@@ -49,21 +49,19 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
-/// Create changes no mode before it lists a found folder, so the folder keeps its mode.
+/// Storage never adds an owner bit, so create refuses a found folder that lacks an owner bit. The
+/// refusal reads the folder's own mode before the open, so every such mode gets the same answer
+/// on every system. The folder keeps its mode.
 #[test]
-fn create_refuses_a_found_folder_that_the_owner_may_not_list() {
+fn create_refuses_a_found_folder_without_an_owner_bit() {
     let dir = TestDir::new("modes-found");
     let mut kc = MemoryKeychain::new();
-    for found in [0o300, 0o100, 0o600] {
+    for found in [0o300, 0o100, 0o600, 0o400, 0o500, 0o644, 0o200, 0o000] {
         let wdir = dir.0.join(format!("found-{found:o}"));
         fs::create_dir(&wdir).unwrap();
         set_mode(&wdir, found);
         let created = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).map(drop);
-        let denied = matches!(
-            created,
-            Err(StorageError::Io(_, ErrorKind::PermissionDenied))
-        );
-        assert!(denied, "{found:o}: {created:?}");
+        assert_eq!(created, Err(StorageError::PermissionsChanged), "{found:o}");
         assert_eq!(mode(&wdir), found);
     }
 }
