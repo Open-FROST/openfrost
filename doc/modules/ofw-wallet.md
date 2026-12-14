@@ -56,41 +56,45 @@ so results stay byte-for-byte deterministic.
 - **`bip329/`.** `LabelStore` imports and exports the six BIP-329 record types as JSON Lines and
   skips unknown string types. It accepts the optional BIP-329 fields, such as the `heights` history
   of an address, and keeps only the label, the origin, and the `spendable` flag. A line may hold as
-  many JSON values as its `512 KiB` byte cap allows. `LabelStore::new` binds a store to one network for life. Every write
-  and every lookup checks address and extended key references against that network. Each export
-  therefore re-imports into a store of the same network. It keeps `spendable` flags in step across
-  origins. A new record for an outpoint that already has a flag takes that flag, so the records of
-  one outpoint always agree. An import or a card merges all its records first. It then gives each
-  touched outpoint one flag, the last explicit flag or else the old flag. It checks the caps once at
-  the end, so its work grows linearly with its record count. An origin must be an abbreviated descriptor with only key origins, such as
-  `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
-  `sortedmulti`, inside `sh` and `wsh` where descriptors allow such nesting. A multisig holds at
-  most 3 keys bare, 15 keys directly inside `sh`, and 20 keys inside `wsh`. The store keeps one
-  canonical spelling, with a lowercase fingerprint and `'` for hardened steps. Writes and lookups
-  normalize the reference and the origin through one shared function. A lookup therefore finds a
-  record under every spelling that a write accepts. `label_for` takes the asking wallet's origin,
-  which `WalletDescriptor::abbreviated_origin` gives. It returns the record with that origin first
-  and a record without an origin as the fallback. It never returns a record of another origin, so
-  one account never shows another account's label. `get` returns only the record with exactly the
-  given origin and has no fallback. `recent_labels` follows the rule of `label_for`. It takes the
-  wallet's origin and suggests up to 32 distinct labels of that origin or of no origin, newest
-  first. `set_label` takes the same origin and writes only that origin's record. Clearing also clears the
-  origin-free record, so the fallback can't bring a cleared label back. It caps a document at `16
-  MiB`, a label at `64 KiB`, and the store at `100_000` records and `12 MiB`. Each field passes its
-  length cap before the parser copies or decodes the field. An `addr` reference over 90 bytes
-  fails before address decoding, and a `pubkey` reference must have 64, 66, or 130 hex digits. An
-  `xpub` reference at depth zero must have the master fields of BIP-32, as in a descriptor. The store counts each record as its exact compact
-  JSON line, escapes and synced `spendable` flags included. An edit that would pass the cap fails
-  and changes nothing, so every export re-imports.
-- **`card/`.** `WalletCard` parses, validates, and encodes version-1 public wallet cards: the name,
-  network, descriptor, optional threshold, birthday height, signers, and optional labels. Each
-  signer holds a slot, a name, a kind, a manufacturer, a stable id, and an optional fingerprint.
-  A card with a `t`-of-`n` threshold must name all `n` signers. No two signers may share a
-  manufacturer and an id, compared without case and outer spaces. A threshold therefore never
-  counts one device twice.
-  Embedded labels follow the JSON Lines rules, so a card skips unknown BIP-329 types too.
-  `to_json` is the only public encoder. It checks every card invariant and the `2 MiB` cap before
-  it encodes, so no public path writes a card that `parse_json` refuses.
+  many JSON values as its `512 KiB` byte cap allows.
+  - **Network.** `LabelStore::new` binds a store to one network for life. Every write and every
+    lookup checks address and extended key references against that network. Each export therefore
+    re-imports into a store of the same network.
+  - **Freeze flags.** The store keeps `spendable` flags in step across origins. A new record for an
+    outpoint that already has a flag takes that flag, so the records of one outpoint always agree.
+    An import or a card merges all its records first. It then gives each touched outpoint one flag,
+    the last explicit flag or else the old flag. It checks the caps once at the end, so its work
+    grows linearly with its record count.
+  - **Origins.** An origin must be an abbreviated descriptor with only key origins, such as
+    `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
+    `sortedmulti`, inside `sh` and `wsh` where descriptors allow such nesting. A multisig holds at
+    most 3 keys bare, 15 keys directly inside `sh`, and 20 keys inside `wsh`. The store keeps one
+    canonical spelling, with a lowercase fingerprint and `'` for hardened steps.
+  - **Lookups.** Writes and lookups normalize the reference and the origin through one shared
+    function. A lookup therefore finds a record under every spelling that a write accepts.
+    `label_for` takes the asking wallet's origin, which `WalletDescriptor::abbreviated_origin`
+    gives. It returns the record with that origin first and a record without an origin as the
+    fallback. It never returns a record of another origin, so one account never shows another
+    account's label. `get` returns only the record with exactly the given origin and has no
+    fallback. `recent_labels` follows the rule of `label_for`. It takes the wallet's origin and
+    suggests up to 32 distinct labels of that origin or of no origin, newest first. `set_label`
+    takes the same origin and writes only that origin's record. Clearing also clears the origin-free
+    record, so the fallback can't bring a cleared label back.
+  - **Caps.** The caps are `16 MiB` for a document, `64 KiB` for a label, and `100_000` records and
+    `12 MiB` for the store. Each field passes its length cap before the parser copies or decodes the
+    field. An `addr` reference over 90 bytes fails before address decoding, and a `pubkey` reference
+    must have 64, 66, or 130 hex digits. An `xpub` reference at depth zero must have the master
+    fields of BIP-32, as in a descriptor. The store counts each record as its exact compact JSON
+    line, escapes and synced `spendable` flags included. An edit that would pass the cap fails and
+    changes nothing, so every export re-imports.
+- **`card/`.** `WalletCard` parses, validates, and encodes version-1 public wallet cards. A card
+  holds the name, network, descriptor, optional threshold, birthday height, signers, and optional
+  labels. Each signer holds a slot, a name, a kind, a manufacturer, a stable id, and an optional
+  fingerprint. A card with a `t`-of-`n` threshold must name all `n` signers. No two signers may
+  share a manufacturer and an id, compared without case and outer spaces. A threshold therefore
+  never counts one device twice. Embedded labels follow the JSON Lines rules, so a card skips
+  unknown BIP-329 types too. `to_json` is the only public encoder. It checks every card invariant
+  and the `2 MiB` cap before it encodes, so no public path writes a card that `parse_json` refuses.
 
 ## Header chain boundary
 
