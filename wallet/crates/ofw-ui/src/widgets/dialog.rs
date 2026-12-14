@@ -4,12 +4,14 @@
 mod column_width;
 mod column_width_submit;
 mod column_width_view;
+mod heading;
 mod scroll;
 mod sheet;
 mod sheet_nav;
 mod sheet_view;
 
 pub use self::column_width::ColumnWidthDialog;
+pub(crate) use self::heading::offer_fallback_headings;
 pub(crate) use self::scroll::{resolve_dialog_initial_focus, scroll_dialogs_for_focus, Reveal};
 use self::sheet::DialogSheet;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};

@@ -214,17 +214,18 @@ impl DialogSheet {
                 h_bounds,
             ));
             desc_id = self.emit_desc_leaf(b, origin);
-            let rec_start = b.record_count();
             b.with_origin(self.content_origin(), |b| {
                 let _ = b.build_child(self.content.as_ref());
             });
-            self.sync_heading_focusable(b, h_live, rec_start);
+            self.sync_heading_focusable(b, h_live);
         });
         desc_id
     }
 
-    fn sync_heading_focusable(&self, b: &mut A11yBuilder, h_live: NodeId, rec_start: usize) {
-        let hf = self.focus_heading_first || !b.has_eligible_stop_since(rec_start);
+    /// `sync_heading_focusable` makes the heading a focus stop when `focus_heading_first` asks for
+    /// it. Otherwise the focus order decides after the build, through `offer_fallback_headings`.
+    fn sync_heading_focusable(&self, b: &mut A11yBuilder, h_live: NodeId) {
+        let hf = self.focus_heading_first;
         self.heading_focusable.set(hf);
         if hf {
             if let Some(node) = b.node_mut(h_live) {

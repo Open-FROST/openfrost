@@ -11,9 +11,10 @@ use crate::access_relations::{ancestors, is_descendant_or_owned, owned_subtree};
 use crate::app_reach::{reach_of, Reach, Secure};
 use crate::app_seal::seal_secure_fields;
 use crate::app_secure::{secure_widgets, tree_is_sound};
-use crate::focus::collect_focus_order;
+use crate::focus::{collect_focus_order, collect_stops_within};
 use crate::geometry::{Point, Rect, Size};
 use crate::widget::Widget;
+use crate::widgets::dialog::offer_fallback_headings;
 
 /// `BuildRecord` is what [`crate::App`] keeps from the build of its snapshot, beside the snapshot.
 #[derive(Clone, Debug, Default)]
@@ -50,6 +51,12 @@ impl BuildRecord {
     pub(crate) fn focus_order(&self, snapshot: &A11ySnapshot) -> Vec<NodeId> {
         collect_focus_order(&self.records, &self.reach, snapshot)
     }
+
+    /// `all_stops` lists the stops of `snapshot` as `focus_order` does, but also those behind an
+    /// open modal.
+    pub(crate) fn all_stops(&self, snapshot: &A11ySnapshot) -> Vec<NodeId> {
+        collect_stops_within(&self.records, &self.reach, snapshot, &None)
+    }
 }
 
 /// `build_raw_snapshot` builds the next snapshot without focus, and the record of its build. An
@@ -69,7 +76,12 @@ pub(crate) fn build_raw_snapshot(
         return locked_snapshot(id_map, title, size, revision, done.records);
     }
     match settle(root, done, id_map, title, size) {
-        Ok((root_id, nodes, record)) => (unfocused(revision, root_id, nodes), record),
+        Ok((root_id, nodes, record)) => {
+            let mut snapshot = unfocused(revision, root_id, nodes);
+            let stops = |snap: &A11ySnapshot| record.all_stops(snap);
+            offer_fallback_headings(root, &mut snapshot, id_map, &stops);
+            (snapshot, record)
+        }
         Err(records) => locked_snapshot(id_map, title, size, revision, records),
     }
 }

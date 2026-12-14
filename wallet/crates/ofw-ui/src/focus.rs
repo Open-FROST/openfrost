@@ -98,14 +98,24 @@ pub(crate) fn collect_focus_order(
     reach: &Reach,
     snapshot: &A11ySnapshot,
 ) -> Vec<NodeId> {
-    let scope = modal_scope(snapshot);
+    collect_stops_within(records, reach, snapshot, &modal_scope(snapshot))
+}
+
+/// `collect_stops_within` lists the stops `collect_focus_order` would list if `scope` held the
+/// open modal's ids. With no scope it lists the stops behind a modal too.
+pub(crate) fn collect_stops_within(
+    records: &Records,
+    reach: &Reach,
+    snapshot: &A11ySnapshot,
+    scope: &Option<BTreeSet<NodeId>>,
+) -> Vec<NodeId> {
     let mut order = Vec::new();
     for index in records.preorder() {
         let Some(record) = records.get(index).filter(|_| reach.takes_keys(index)) else {
             continue;
         };
         for &id in &record.stops {
-            let allowed = records.declares(index, id) && is_focus_allowed(id, snapshot, &scope);
+            let allowed = records.declares(index, id) && is_focus_allowed(id, snapshot, scope);
             if allowed && !order.contains(&id) {
                 order.push(id);
             }

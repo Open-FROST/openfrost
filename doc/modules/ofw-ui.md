@@ -683,27 +683,28 @@ chrome widgets.
   sheet sits inside the modal node, so opening and closing never lock the window. Closing an already
   closed dialog is a no-op. Reopening a dialog in the turn that closed it drops the queued focus
   return. Initial focus resolves after layout so `focus_heading_first` and layout-dependent children
-  land cleanly. The heading becomes a focus stop when the content offers none that the focus order
-  would hold. `access_builder_stops.rs` decides that with the order's own tests: the declaring
-  widget takes keys, it is the stop's first declarer, and the stop's node is focusable, enabled and
-  accessible. A declaring widget with no node of its own takes keys only while neither it nor a
-  widget above it is secure, so a wrapper that declares its secure field's stop leaves the heading
-  to take focus. The entire card interior scrolls vertically and keeps focused controls visible
-  across `Tab`, `Shift+Tab` and `A11yAction::Focus`. The focus target is the focused node, or the
-  active descendant of a focused composite such as a menu or a rail, so keys that move an active row
-  or item reveal it. A reflow that moves a target the viewport showed brings it back into view. A
-  publish that a wheel scroll causes, the dialog's own or a child's such as a menu scrolling its
-  rows, only notes where the target is and never moves the dialog. So a wheel scroll that left the
-  target out of view stays, and later hover and wheel publishes do not snap it back. A focus move in
-  the same publish still reveals the target. The reveal keeps a margin of up to 6 points around the
-  target, shrunk to the room the viewport has, so a target that fits is never clipped. The sheet
-  clips off-screen focus rings and pauses wheel, paging and focus scrolling during live pointer
-  captures. Unhandled text-producing keys return `Handled::No` so macOS delivers paired text events
-  into dialog fields. Unhandled text and paste events also return `Handled::No` so `App` wipes
-  secret buffers while modal reach blocks background widgets. `ColumnWidthDialog` validates ASCII
-  integers across its configured range (default `16` to `4096` points) and syncs live field and
-  preedit text. It clears invalid state on edit and when a composition ends by any path, links
-  errors through `described_by`, wraps narrow layouts and passes the entered caller into callbacks.
+  land cleanly. The heading becomes a focus stop when the focus order holds no stop inside the open
+  sheet. `widgets/dialog/heading.rs` asks the order itself after each build, once the seal, alias
+  resolution and reach are done. So a wrapper that declares its secure field's stop, a stop the seal
+  removes, and a field rebuilt on a retired id each leave the heading to take focus. The question
+  leaves out the scope of a modal above the dialog, and a dialog inside another answers first, so
+  its heading counts as a stop of the outer dialog. The entire card interior scrolls vertically and
+  keeps focused controls visible across `Tab`, `Shift+Tab` and `A11yAction::Focus`. The focus target
+  is the focused node, or the active descendant of a focused composite such as a menu or a rail, so
+  keys that move an active row or item reveal it. A reflow that moves a target the viewport showed
+  brings it back into view. A publish that a wheel scroll causes, the dialog's own or a child's such
+  as a menu scrolling its rows, only notes where the target is and never moves the dialog. So a
+  wheel scroll that left the target out of view stays, and later hover and wheel publishes do not
+  snap it back. A focus move in the same publish still reveals the target. The reveal keeps a margin
+  of up to 6 points around the target, shrunk to the room the viewport has, so a target that fits is
+  never clipped. The sheet clips off-screen focus rings and pauses wheel, paging and focus scrolling
+  during live pointer captures. Unhandled text-producing keys return `Handled::No` so macOS delivers
+  paired text events into dialog fields. Unhandled text and paste events also return `Handled::No`
+  so `App` wipes secret buffers while modal reach blocks background widgets. `ColumnWidthDialog`
+  validates ASCII integers across its configured range (default `16` to `4096` points) and syncs
+  live field and preedit text. It clears invalid state on edit and when a composition ends by any
+  path, links errors through `described_by`, wraps narrow layouts and passes the entered caller into
+  callbacks.
 - **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
   check items, radio items, separators and submenus. It supports shortcut labels and matching.
   `Escape` and the unmodified arrow, `Home`, `End`, `Enter` and `Space` keys stay with the menu,

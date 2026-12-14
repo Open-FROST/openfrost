@@ -12,8 +12,6 @@ use crate::geometry::{Point, Rect, Size};
 mod finish;
 #[path = "access_builder_place.rs"]
 mod place;
-#[path = "access_builder_stops.rs"]
-mod stops;
 
 use self::finish::Added;
 pub(crate) use self::finish::FinishedBuild;
@@ -86,11 +84,6 @@ impl<'a> A11yBuilder<'a> {
     /// `id_for_key` returns the persistent [`NodeId`] mapped to `key`.
     pub fn id_for_key(&mut self, key: A11yKey) -> NodeId {
         self.id_map.id_for_key(key)
-    }
-
-    /// `record_count` returns the number of widget records created so far in this build.
-    pub(crate) fn record_count(&self) -> usize {
-        self.records.len()
     }
 
     /// `origin` returns the current window-space origin in logical points.
