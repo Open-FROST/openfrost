@@ -2,7 +2,7 @@
 
 use super::fixtures::{assert_valid, field_snapshot, numeric_snapshot, progress, range};
 use crate::a11y::notify_state::{PlannedPost, PostTarget, PrevA11yState};
-use ofw_ui::{A11yEvent, A11yNode, A11yValue, NodeId, Rect, Role, States};
+use ofw_ui::{A11yEvent, A11yNode, A11yValue, NodeId, Rect, Role, States, TextInfo};
 
 fn posts_value_change(posts: &[PlannedPost], id: NodeId) -> bool {
     posts
@@ -94,6 +94,32 @@ fn text_events_post_a_value_change_only_when_the_exposed_value_changed() {
     assert!(!posts_value_change(&posts, field));
     assert!(posts.iter().any(|p| p.name == "AXSelectedTextChanged"));
     let posts = prev.plan_posts(&[typed], &field_snapshot(root, field, "AB"), false, false);
+    assert!(posts_value_change(&posts, field));
+}
+
+#[test]
+fn a_text_change_behind_an_unchanged_explicit_value_posts_a_value_change() {
+    let (root, field) = (NodeId::next(), NodeId::next());
+    let with_text = |value: &str| {
+        let mut snap = field_snapshot(root, field, "Summary");
+        let caret = 2;
+        snap.nodes[1].text = Some(TextInfo {
+            value: value.into(),
+            caret,
+            selection: (caret, caret),
+            ..TextInfo::default()
+        });
+        assert_valid(&snap);
+        snap
+    };
+    let mut prev = PrevA11yState::default();
+    let _ = prev.plan_posts(&[], &with_text("ab"), false, false);
+    let typed = A11yEvent::TextChanged {
+        id: field,
+        range: (1, 2),
+        inserted: "c".into(),
+    };
+    let posts = prev.plan_posts(&[typed], &with_text("ac"), false, false);
     assert!(posts_value_change(&posts, field));
 }
 

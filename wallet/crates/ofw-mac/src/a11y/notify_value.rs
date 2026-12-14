@@ -13,12 +13,14 @@ use crate::a11y::value::{
 };
 
 /// `ValueKey` holds everything a node's value exposes, for exact notification diffing: the
-/// normalized `accessibilityValue`, `accessibilityValueDescription` and the range limits.
+/// normalized `accessibilityValue`, `accessibilityValueDescription`, the range limits and the
+/// `TextInfo` text the string-for-range getters read, which an explicit value can hide.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct ValueKey {
     value: Option<ExposedKey>,
     description: Option<String>,
     limits: [Option<u64>; 2],
+    text: Option<String>,
 }
 
 /// `ExposedKey` compares two [`ExposedValue`]s exactly, a float by its bits.
@@ -44,6 +46,7 @@ pub(super) fn value_key(node: &A11yNode) -> Option<ValueKey> {
         }),
         description: value_description(node).map(str::to_owned),
         limits: range_limits(node).map(|limit| limit.map(f64::to_bits)),
+        text: node.text.as_ref().map(|info| info.value.clone()),
     };
     (key != ValueKey::default()).then_some(key)
 }

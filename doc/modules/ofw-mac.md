@@ -348,10 +348,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   for a node exposed in both syncs whose exposed value differs, whether an event named the change
   or not, as when a node gains or loses its text. The value counts what `accessibilityValue`,
   `accessibilityValueDescription`, `accessibilityMinValue` and `accessibilityMaxValue` expose,
-  each on its own, so a description or a range limit that changes alone posts too, also with no
-  reading. A column header exposes no `AXValue`, only a description and limits, so a change of
-  those posts `AXValueChanged`, while a change of its sort direction only adds it to the
-  `AXLayoutChanged` elements. A node that enters or comes back into the tree, as the controls
+  and the `TextInfo` text the string-for-range getters read, each on its own. A description, a
+  range limit or text behind an unchanged explicit value that changes alone posts too. A column
+  header exposes no `AXValue`, only a description and limits, so a change of those posts
+  `AXValueChanged`, while a change of its sort direction only adds it to the `AXLayoutChanged`
+  elements. A node that enters or comes back into the tree, as the controls
   behind a closed modal do, gets the layout notice and no value notice. The first sync, at
   startup or after an unlock, has no previous values: it posts `AXValueChanged` for each queued
   value or text event, also one that removed the value, and for a queued state event only when
