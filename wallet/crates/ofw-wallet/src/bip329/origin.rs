@@ -10,8 +10,14 @@ use crate::WalletError;
 /// Byte length of a hexadecimal BIP-32 key fingerprint.
 const FINGERPRINT_HEX_LEN: usize = 8;
 
-/// Most keys accepted in one `multi` or `sortedmulti` origin, the `wsh` multisig limit.
-const MAX_MULTI_KEYS: usize = 20;
+/// Most keys in a bare `multi` or `sortedmulti`, as BIP-383 allows at the top level.
+const MAX_BARE_MULTI_KEYS: usize = 3;
+
+/// Most compressed keys in `sh(multi(...))` within the 520-byte P2SH script limit.
+const MAX_SH_MULTI_KEYS: usize = 15;
+
+/// Most keys in a multisig inside `wsh`, the standardness limit.
+const MAX_WSH_MULTI_KEYS: usize = 20;
 
 /// First BIP-32 child number that needs the hardened marker.
 const FIRST_HARDENED_INDEX: u32 = 1 << 31;
@@ -49,14 +55,14 @@ impl<'a> Cursor<'a> {
         self.expect(b'(')?;
         match name {
             "sh" | "wsh" => self.script(Some(name))?,
-            "multi" | "sortedmulti" => self.multi()?,
+            "multi" | "sortedmulti" => self.multi(max_multi_keys(parent))?,
             _ => self.key_origin()?,
         }
         self.expect(b')')
     }
 
-    /// Reads `k,[origin],[origin]...` with `1 <= k <= n <= MAX_MULTI_KEYS`.
-    fn multi(&mut self) -> Result<(), WalletError> {
+    /// Reads `k,[origin],[origin]...` with `1 <= k <= n <= max_keys`.
+    fn multi(&mut self, max_keys: usize) -> Result<(), WalletError> {
         let threshold = self.number()?;
         let mut keys = 0;
         while self.rest.starts_with(',') {
@@ -64,7 +70,7 @@ impl<'a> Cursor<'a> {
             self.key_origin()?;
             keys += 1;
         }
-        let valid = threshold >= 1 && threshold as usize <= keys && keys <= MAX_MULTI_KEYS;
+        let valid = threshold >= 1 && threshold as usize <= keys && keys <= max_keys;
         valid.then_some(()).ok_or(WalletError::InvalidLabelRecord)
     }
 
@@ -115,6 +121,15 @@ impl<'a> Cursor<'a> {
         self.rest = rest.ok_or(WalletError::InvalidLabelRecord)?;
         self.out.push(char::from(byte));
         Ok(())
+    }
+}
+
+/// Returns the most multisig keys that a script directly inside `parent` may hold.
+fn max_multi_keys(parent: Option<&str>) -> usize {
+    match parent {
+        None => MAX_BARE_MULTI_KEYS,
+        Some("sh") => MAX_SH_MULTI_KEYS,
+        Some(_) => MAX_WSH_MULTI_KEYS,
     }
 }
 

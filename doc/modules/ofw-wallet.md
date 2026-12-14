@@ -62,7 +62,8 @@ so results stay byte-for-byte deterministic.
   touched outpoint one flag, the last explicit flag or else the old flag. It checks the caps once at
   the end, so its work grows linearly with its record count. An origin must be an abbreviated descriptor with only key origins, such as
   `wpkh([d34db33f/84'/0'/0'])`. The supported forms are `pkh`, `wpkh`, `tr`, `multi`, and
-  `sortedmulti`, inside `sh` and `wsh` where descriptors allow such nesting. The store keeps one
+  `sortedmulti`, inside `sh` and `wsh` where descriptors allow such nesting. A multisig holds at
+  most 3 keys bare, 15 keys directly inside `sh`, and 20 keys inside `wsh`. The store keeps one
   canonical spelling, with a lowercase fingerprint and `'` for hardened steps. Writes and lookups
   normalize the reference and the origin through one shared function. A lookup therefore finds a
   record under every spelling that a write accepts. `label_for` takes the asking wallet's origin,

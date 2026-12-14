@@ -72,3 +72,27 @@ fn canonical_origins_of_each_supported_form_round_trip_unchanged() {
         assert_eq!(stored.as_deref(), Some(origin));
     }
 }
+
+/// Returns a multisig origin with `keys` key origins inside the wrappers of `shape`.
+fn multisig_origin(shape: &str, keys: usize) -> String {
+    let origins: Vec<String> = (1..=keys).map(|i| format!("[{i:08x}]")).collect();
+    shape.replace("KEYS", &format!("1,{}", origins.join(",")))
+}
+
+#[test]
+fn multisig_origins_follow_the_key_limit_of_their_wrapper() {
+    for (shape, max_keys) in [
+        ("multi(KEYS)", 3),
+        ("sortedmulti(KEYS)", 3),
+        ("sh(multi(KEYS))", 15),
+        ("sh(sortedmulti(KEYS))", 15),
+        ("wsh(multi(KEYS))", 20),
+        ("sh(wsh(sortedmulti(KEYS)))", 20),
+    ] {
+        let fits = tx_line(&multisig_origin(shape, max_keys), "x");
+        assert_eq!(LabelStore::new(NET).import_jsonl(&fits), Ok(1), "{shape}");
+        let over = tx_line(&multisig_origin(shape, max_keys + 1), "x");
+        let res = LabelStore::new(NET).import_jsonl(&over);
+        assert_eq!(res, Err(WalletError::InvalidLabelRecord), "{shape}");
+    }
+}
