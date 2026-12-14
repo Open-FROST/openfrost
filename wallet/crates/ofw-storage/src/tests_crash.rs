@@ -9,7 +9,7 @@ use ofw_keyslot::{ChangeError, Password};
 use crate::fault::plan::{Call, Mode};
 use crate::keychain::KeychainDomain;
 use crate::tests_crash_checks::{assert_clean, assert_record_guards, assert_undone, recover};
-use crate::tests_crash_support::{describe, every_target, faulted_op, planned, Case};
+use crate::tests_crash_support::{describe, every_target, planned, Case, Fault};
 use crate::tests_create::{private_dir, private_file};
 use crate::tests_lifecycle::{pw, T0};
 use crate::unlock::{CreateAuth, WalletProbe};
@@ -126,18 +126,18 @@ fn assert_created(case: &Case, kind: Create, faulted: &str, trace: &str) {
     }
 }
 
-/// Checks a create's outcome before any recovery runs. `faulted` names the call that failed
-/// once, which excuses the one change that the call makes.
+/// Checks a create's outcome before any recovery runs. `fault` names the call that failed once,
+/// which excuses the one change that the call makes.
 fn check_outcome(
     case: &Case,
     s: Scenario,
     result: &Result<(), StorageError>,
-    faulted: &str,
+    fault: Fault,
     trace: &str,
 ) {
     if result.is_ok() {
-        if faulted != "crash" {
-            assert_created(case, s.kind, faulted, trace);
+        if fault.op != "crash" {
+            assert_created(case, s.kind, fault.op, trace);
         }
         return;
     }
@@ -158,8 +158,8 @@ fn check_outcome(
             ChangeError::Uncertain(_) | ChangeError::Damaged(_) | ChangeError::Cleanup(_)
         ))
     );
-    if !uncertain && faulted != "crash" {
-        assert_undone(case, faulted, trace);
+    if !uncertain && fault.op != "crash" {
+        assert_undone(case, fault, trace);
     }
 }
 
@@ -181,16 +181,12 @@ fn run_create(s: Scenario, target: Option<(usize, Mode)>) -> Vec<Call> {
             "{name}: baseline {result:?}"
         );
         assert_record_guards(&calls, guarded, &name);
-        check_outcome(&case, s, &result, "none", &name);
+        check_outcome(&case, s, &result, Fault::NONE, &name);
         return calls;
     };
     let trace = describe(&name, target, &calls);
     assert_record_guards(&calls, guarded, &trace);
-    let faulted = match target.1 {
-        Mode::FailOnce => faulted_op(target, &calls),
-        Mode::Crash => "crash",
-    };
-    check_outcome(&case, s, &result, faulted, &trace);
+    check_outcome(&case, s, &result, Fault::of(target, &calls), &trace);
     recover(&mut case, s.kind.password().as_ref(), &trace);
     assert_clean(&case, &trace);
     calls

@@ -7,7 +7,7 @@ use ofw_keyslot::{MissingFloor, Password};
 use crate::fault::plan::Call;
 use crate::keychain::KeychainDomain;
 use crate::layout::{is_hex_state_dir, KEYRING_TEMP_FILE};
-use crate::tests_crash_support::{Case, PRIOR_MODE};
+use crate::tests_crash_support::{Case, Fault, PRIOR_MODE};
 use crate::tests_lifecycle::T0;
 use crate::unlock::{CreateAuth, WalletProbe};
 use crate::wallet_create::create_wallet;
@@ -69,10 +69,15 @@ pub(crate) fn assert_kept(case: &Case, before: &[String], trace: &str) {
     );
 }
 
-/// Checks a definite create failure: no item of the new store stays, and the directory is back.
-/// A failed call of the undo itself excuses the one change that the call makes. A failed call of
-/// `Store::create`'s own rollback can leave creation leftovers, which the next create sweeps.
-pub(crate) fn assert_undone(case: &Case, faulted: &str, trace: &str) {
+/// The mode that create gives a wallet directory.
+const PRIVATE_MODE: u32 = 0o700;
+
+/// Checks a definite create failure: no item of the new store stays, and the directory is back
+/// once it holds nothing. A failed call of an undo can leave creation leftovers, which the next
+/// create sweeps. The leftovers keep a directory that create tightened private until then. A failed
+/// call of the undo itself excuses the one change that the call makes.
+pub(crate) fn assert_undone(case: &Case, fault: Fault, trace: &str) {
+    let faulted = fault.op;
     let floors = case.own_accounts(KeychainDomain::VersionFloor);
     assert!(floors.is_empty(), "{trace}: a floor item stays: {floors:?}");
     let mut items = case.own_accounts(KeychainDomain::UnlockSecret);
@@ -87,10 +92,13 @@ pub(crate) fn assert_undone(case: &Case, faulted: &str, trace: &str) {
         .iter()
         .all(|name| name == KEYRING_TEMP_FILE || is_hex_state_dir(name));
     assert!(leftovers, "{trace}: entries stay: {left:?}");
+    if !left.is_empty() {
+        let private = !fault.tightened || case.mode() == PRIVATE_MODE;
+        return assert!(private, "{trace}: leftovers lost their private mode");
+    }
     if !case.existed {
-        let kept = faulted == "rmdir" || !left.is_empty();
-        assert!(kept || !case.exists(), "{trace}: create left its directory");
-        return;
+        let kept = faulted == "rmdir";
+        return assert!(kept || !case.exists(), "{trace}: create left its directory");
     }
     let mode_kept = faulted == "fchmod" || case.mode() == PRIOR_MODE;
     assert!(

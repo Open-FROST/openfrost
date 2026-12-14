@@ -256,7 +256,28 @@ pub(crate) fn describe(scenario: &str, target: (usize, Mode), calls: &[Call]) ->
     trace
 }
 
-/// Returns the name of the targeted call.
-pub(crate) fn faulted_op(target: (usize, Mode), calls: &[Call]) -> &'static str {
-    calls[target.0].op
+/// Names the call that a run failed once, and tells whether a `fchmod` ran before that call.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Fault {
+    pub(crate) op: &'static str,
+    pub(crate) tightened: bool,
+}
+
+impl Fault {
+    /// Marks a run without a fault.
+    pub(crate) const NONE: Self = Self {
+        op: "none",
+        tightened: true,
+    };
+
+    /// Describes the fault of a run that targeted `target`. A crash names no single call.
+    pub(crate) fn of(target: (usize, Mode), calls: &[Call]) -> Self {
+        let (at, mode) = target;
+        let tightened = calls[..at].iter().any(|call| call.op == "fchmod");
+        let op = match mode {
+            Mode::FailOnce => calls[at].op,
+            Mode::Crash => "crash",
+        };
+        Self { op, tightened }
+    }
 }

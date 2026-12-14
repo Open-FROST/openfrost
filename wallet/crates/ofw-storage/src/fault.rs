@@ -1,4 +1,5 @@
-//! Numbered fault points before every call that changes the disk.
+//! Numbered fault points before every call that changes the disk, and before the reads that decide
+//! what an undo or an erase may delete.
 //!
 //! A release build compiles each point to nothing. A test numbers the calls on its own thread. The
 //! test fails one chosen call, or crashes at one call by failing that call and every later call.
@@ -7,14 +8,14 @@
 
 use std::io;
 
-/// Runs before one call that changes the disk. A release build always lets the call run.
+/// Runs before one numbered call. A release build always lets the call run.
 #[cfg(not(test))]
 #[inline(always)]
 pub(crate) fn point(_op: &'static str) -> io::Result<()> {
     Ok(())
 }
 
-/// Runs before one call that changes the disk. The thread's plan can make the call fail.
+/// Runs before one numbered call. The thread's plan can make the call fail.
 #[cfg(test)]
 pub(crate) fn point(op: &'static str) -> io::Result<()> {
     plan::hit(op)

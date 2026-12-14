@@ -81,7 +81,8 @@ impl NewWallet {
 
     /// Undoes a failed `Store::create`. It never wipes a file, because `ofw-keyslot` already
     /// rolled back what it made, or refused because it couldn't prove that this session owns
-    /// the directory.
+    /// the directory. The restore checks the disk, because `ofw-keyslot` reports a rolled-back
+    /// create even when a wipe of that rollback failed.
     pub(crate) fn abandon(
         self,
         err: &ChangeError,
@@ -94,9 +95,7 @@ impl NewWallet {
         if let Some(account) = staging {
             let _ = kc.delete(KeychainDomain::UnlockSecret, account);
         }
-        if rolled_back(err) {
-            let _ = self.origin.restore(self.root);
-        }
+        let _ = self.origin.restore(self.root);
     }
 }
 
@@ -106,18 +105,6 @@ fn may_have_committed(err: &ChangeError) -> bool {
     matches!(
         err,
         ChangeError::Uncertain(_) | ChangeError::Damaged(_) | ChangeError::Cleanup(_)
-    )
-}
-
-/// `Store::create` refused before any write, or rolled back under a passing owner guard. Nothing
-/// of the new store remains, so the directory can go back to its prior mode and exclusion.
-fn rolled_back(err: &ChangeError) -> bool {
-    matches!(
-        err,
-        ChangeError::InvalidSlot(_)
-            | ChangeError::NotCommitted(_)
-            | ChangeError::BelowFloor
-            | ChangeError::FloorUnreadable(_)
     )
 }
 

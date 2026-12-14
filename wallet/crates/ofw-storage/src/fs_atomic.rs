@@ -31,6 +31,7 @@ pub(crate) enum AtomicWriteError {
 
 /// Reads up to `cap` bytes from a `0600` regular single-link file, or `Ok(None)` when absent.
 pub(crate) fn read_capped(path: &Path, cap: usize) -> Result<Option<Vec<u8>>, ErrorKind> {
+    fault::point("read").map_err(|err| err.kind())?;
     let file = match open_file_read_hardened(path) {
         Ok(file) => file,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
