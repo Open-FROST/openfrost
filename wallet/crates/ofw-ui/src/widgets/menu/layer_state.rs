@@ -25,8 +25,8 @@ pub(super) struct LayerState {
 impl LayerState {
     /// `mark_open` records a new opening. A restoration that an earlier close queued in the same
     /// turn is superseded, because the popup takes focus again. When the popup reopens for the
-    /// opener it just closed for, it keeps the stop that close would have restored, unless the
-    /// caller names one.
+    /// opener it is open for, or just closed for, it keeps the stop it learned, unless the caller
+    /// names one.
     pub(super) fn mark_open(
         &mut self,
         opener: Option<NodeId>,
@@ -34,16 +34,31 @@ impl LayerState {
         restore_focus: Option<NodeId>,
         explicit_restore: bool,
     ) {
-        let same_opener = opener.is_some() && self.closed_opener.take() == opener;
-        let queued = self.pending_focus.flatten().filter(|_| same_opener);
+        let learned = self.learned_stop(opener);
         (self.opener, self.anchor) = (opener, anchor);
-        self.restore_focus = queued.filter(|_| !explicit_restore).or(restore_focus);
+        self.restore_focus = learned.filter(|_| !explicit_restore).or(restore_focus);
         self.explicit_restore = explicit_restore;
         self.open = true;
         self.needs_initial_focus = true;
         self.focused_menu = None;
         self.pending_cmd = None;
         self.pending_focus = None;
+    }
+
+    /// `learned_stop` gives the stop the popup learned for `opener`: the one it holds while open
+    /// for that opener, unless a caller named it, or the one a close for that opener queued in this
+    /// turn.
+    fn learned_stop(&mut self, opener: Option<NodeId>) -> Option<NodeId> {
+        let closed_for = self.closed_opener.take();
+        let stop = if self.open {
+            let learned = self.opener == opener && !self.explicit_restore;
+            self.restore_focus.filter(|_| learned)
+        } else {
+            self.pending_focus
+                .flatten()
+                .filter(|_| closed_for == opener)
+        };
+        stop.filter(|_| opener.is_some())
     }
 
     pub(super) fn mark_closed(&mut self) -> Option<NodeId> {

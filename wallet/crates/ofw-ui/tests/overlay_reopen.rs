@@ -204,22 +204,28 @@ fn open_for_pad(layer: &mut MenuLayer) {
     let _ = layer.open_at("Ctx", go_spec(), Point::ZERO, Some(pad));
 }
 
+/// A popup reopens for its opener either after a close in the same update, or while it is still
+/// open, as a refresh or a second click at another anchor does.
 #[test]
 fn popup_reopened_for_its_opener_in_one_update_still_returns_to_the_learned_stop() {
-    let (mut app, stop) = host_app(open_for_pad);
-    let _ = app.set_focus(Some(stop));
-    let _ = click(&mut app);
-    assert_ne!(app.focus(), Some(stop), "the popup took focus");
-    let _ = app.update_root(|r, _| {
-        let layer = &mut (r as &mut dyn Any).downcast_mut::<Host>().unwrap().layer;
-        let _ = layer.close();
-        open_for_pad(layer);
-    });
-    assert_ne!(app.focus(), Some(stop), "the reopened popup took focus");
-    let _ = app.handle(Event::Key {
-        key: Key::Escape,
-        mods: Mods::NONE,
-        down: true,
-    });
-    assert_eq!(app.focus(), Some(stop));
+    for close_first in [true, false] {
+        let (mut app, stop) = host_app(open_for_pad);
+        let _ = app.set_focus(Some(stop));
+        let _ = click(&mut app);
+        assert_ne!(app.focus(), Some(stop), "the popup took focus");
+        let _ = app.update_root(|r, _| {
+            let layer = &mut (r as &mut dyn Any).downcast_mut::<Host>().unwrap().layer;
+            if close_first {
+                let _ = layer.close();
+            }
+            open_for_pad(layer);
+        });
+        assert_ne!(app.focus(), Some(stop), "the reopened popup took focus");
+        let _ = app.handle(Event::Key {
+            key: Key::Escape,
+            mods: Mods::NONE,
+            down: true,
+        });
+        assert_eq!(app.focus(), Some(stop), "close first: {close_first}");
+    }
 }
