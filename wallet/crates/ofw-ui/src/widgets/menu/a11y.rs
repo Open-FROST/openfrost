@@ -199,9 +199,10 @@ impl Menu {
         });
     }
 
-    /// `opener_clip` widens a submenu opener's clip to take in its expanded panel, which lies
+    /// `opener_clip` widens a submenu opener's clip to take in every panel below it, which lie
     /// outside the parent panel, because a hit test skips the subtree of a node whose clip misses
-    /// the point.
+    /// the point. The panels follow the active path, so all panels deeper than an expanded
+    /// opener's belong to its subtree.
     fn opener_clip(
         &self,
         clip: Option<Rect>,
@@ -209,9 +210,9 @@ impl Menu {
         origin: Point,
         expanded: bool,
     ) -> Option<Rect> {
-        let panel = self.panels.get(depth + 1).filter(|_| expanded);
-        let panel = panel.map(|p| p.rect.translate(origin));
-        clip.map(|clip| panel.map_or(clip, |p| clip.union(p)))
+        let below = self.panels.get(depth + 1..).filter(|_| expanded);
+        let below = below.unwrap_or_default().iter();
+        clip.map(|clip| below.fold(clip, |c, p| c.union(p.rect.translate(origin))))
     }
 
     fn is_expanded_prefix(&self, path: &[usize]) -> bool {
