@@ -53,10 +53,9 @@ fn run_erase(start: Erase, target: Option<(usize, Mode)>) -> Vec<Call> {
     };
     let trace = describe(&name, target, &calls);
     assert_record_guards(&calls, record_guard, &trace);
-    match (result, target.1) {
-        (Ok(()), Mode::FailOnce) => assert_erased(&case, &trace),
-        (Err(_), _) => assert_kept(&case, &before, &calls, &trace),
-        (Ok(()), Mode::Crash) => {}
+    match result {
+        Ok(()) => assert_erased(&case, &trace),
+        Err(_) => assert_kept(&case, &before, &calls, &trace),
     }
     assert_same_dir(&case, &trace);
     recover(&mut case, None, &trace);

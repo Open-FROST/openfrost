@@ -20,8 +20,8 @@ use crate::StorageError;
 
 /// Checks a create's outcome before any recovery runs. `fault` names the call that failed once,
 /// which excuses the one change that the call makes. A create either finishes, or leaves its
-/// record and reports `ErasePending`, or rolls back. Only a crash leaves a keyring without the
-/// record, after the record's removal.
+/// record and reports `ErasePending`, or rolls back. Every success leaves a finished wallet, also
+/// in a crash run. Only a crash leaves a keyring without the record, after the record's removal.
 fn check_outcome(
     case: &Case,
     s: Scenario,
@@ -31,7 +31,7 @@ fn check_outcome(
 ) {
     let crashed = fault.op == "crash";
     match result {
-        Ok(()) if !crashed => assert_created(case, s.kind.made(), fault.op, trace),
+        Ok(()) => assert_success(case, s, fault, trace),
         Err(err) if case.has_record() => {
             let pending = crashed || *err == StorageError::ErasePending;
             assert!(
@@ -48,6 +48,14 @@ fn check_outcome(
         Err(_) if !crashed => assert_undone(case, fault, trace),
         _ => {}
     }
+}
+
+/// Checks that a create that reported success belongs to a succeeding scenario and left a whole
+/// wallet.
+fn assert_success(case: &Case, s: Scenario, fault: Fault, trace: &str) {
+    let failing = !s.kind.succeeds();
+    assert!(!failing, "{trace}: a failing create reported success");
+    assert_created(case, s.kind.made(), fault.op, trace);
 }
 
 fn run_create(s: Scenario, target: Option<(usize, Mode)>) -> Vec<Call> {

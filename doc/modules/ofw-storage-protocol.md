@@ -292,9 +292,11 @@ thread. The default run sweeps four representative operations. The command
 `src/tests_crash_guards.rs` hold the checks, and `src/tests_crash_recover.rs` runs recovery.
 `src/tests_crash_scenario.rs` and `src/tests_crash_fixtures.rs` make the scenarios.
 
-- **Before recovery.** A success leaves a whole wallet with the exact floor, or a finished erase.
-  A failed create keeps its record and reports `ErasePending`, or rolls back as invariant 9
-  says. Only a crash after create's last `unlink` leaves a keyring without the record. A
+- **Before recovery.** Every success leaves a whole wallet with the exact floor, or a finished
+  erase. The check runs after a crash run's success too, so a failure that a call swallows can't
+  hide behind recovery. A failing scenario never reports success. A failed create keeps its record
+  and reports `ErasePending`, or rolls back as invariant 9 says. Only a crash after create's last
+  `unlink` leaves a keyring without the record. A
   committed keyring outlives every run without a record. A failed erase keeps its record once the
   record existed, or else every wallet file byte for byte and every unlock item. Each erase
   scenario names its floor item and value. The item keeps the value, and only a start without the
@@ -302,6 +304,8 @@ thread. The default run sweeps four representative operations. The command
 - **Record guards.** The plan notes before each call whether the directory holds a record and a
   keyring. It also notes whether an `unlink` or `rmdir` targets `erase.tmp`, `keyring.tmp` or
   `state.tmp`. Every keychain call, wipe and `unlink` of a create or an erase needs the record.
+  The record may exist in two spans, because a failed removal at create's end writes the record
+  again.
   Only the `unlink` of a temporary file is exempt. An `rmdir` removes only an empty directory, so
   no `rmdir` needs the record.
 - **Order and branches.** A create's `setxattr` comes before its first keychain call. A rollback
