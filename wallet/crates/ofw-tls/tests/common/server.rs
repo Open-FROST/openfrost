@@ -110,13 +110,14 @@ pub fn accept_with_cancel(
     listener.set_nonblocking(true).ok()?;
     let deadline = Instant::now() + limit;
     loop {
+        let stop = cancel.load(Ordering::Acquire) || Instant::now() >= deadline;
         match listener.accept() {
             Ok((tcp, _)) => {
                 tcp.set_nonblocking(false).ok()?;
                 return Some(tcp);
             }
             Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                if cancel.load(Ordering::Acquire) || Instant::now() >= deadline {
+                if stop {
                     return None;
                 }
                 thread::sleep(Duration::from_millis(5));

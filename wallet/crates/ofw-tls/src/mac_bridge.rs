@@ -13,10 +13,38 @@ use crate::TlsError;
 /// Updates a transport's read and write timeouts to the remaining handshake budget.
 pub(crate) type TimeoutHook<S> = fn(&mut S, Duration) -> io::Result<()>;
 
-/// Aggregate wall-clock deadline enforced across TCP connect, handshake and verification.
+/// `HandshakeDeadline` holds the wall-clock deadline enforced across TCP connect, handshake and
+/// verification.
 pub(crate) struct HandshakeDeadline<S> {
     pub(crate) deadline: Instant,
     pub(crate) apply: TimeoutHook<S>,
+    #[cfg(test)]
+    pub(crate) now: fn(&S) -> Instant,
+}
+
+impl<S> HandshakeDeadline<S> {
+    /// `new` builds a handshake deadline that reads the monotonic system clock.
+    pub(crate) fn new(deadline: Instant, apply: TimeoutHook<S>) -> Self {
+        Self {
+            deadline,
+            apply,
+            #[cfg(test)]
+            now: |_| Instant::now(),
+        }
+    }
+
+    /// `current_time` returns the active clock reading for `stream`.
+    pub(crate) fn current_time(&self, stream: &S) -> Instant {
+        #[cfg(test)]
+        {
+            (self.now)(stream)
+        }
+        #[cfg(not(test))]
+        {
+            let _ = stream;
+            Instant::now()
+        }
+    }
 }
 
 /// Fails with [`io::ErrorKind::TimedOut`] when an active handshake deadline has elapsed.
