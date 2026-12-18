@@ -88,18 +88,23 @@ impl<'a> Cursor<'a> {
     pub(crate) fn string(&mut self) -> Result<String, JsonError> {
         self.pos += 1;
         let mut decoded = String::with_capacity(self.raw_string_len());
+        self.string_body(&mut |part| decoded.push_str(part))?;
+        Ok(decoded)
+    }
+
+    pub(crate) fn string_body(&mut self, emit: &mut dyn FnMut(&str)) -> Result<(), JsonError> {
         loop {
             let start = self.pos;
             while self.peek().is_some_and(plain) {
                 self.pos += 1;
             }
-            decoded.push_str(self.since(start)?);
+            emit(self.since(start)?);
             match self.peek() {
                 Some(b'"') => {
                     self.pos += 1;
-                    return Ok(decoded);
+                    return Ok(());
                 }
-                Some(b'\\') => decoded.push(self.escape()?),
+                Some(b'\\') => emit(self.escape()?.encode_utf8(&mut [0; 4])),
                 _ => return Err(self.error(ErrorKind::Syntax)),
             }
         }

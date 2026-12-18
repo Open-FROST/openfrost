@@ -53,6 +53,16 @@ fn write_list<T>(
     f.write_char(close)
 }
 
+/// A borrowed string printed with the same quotes and escapes as a JSON
+/// string value. Formatting does not allocate an owned copy of the text.
+pub struct Quoted<'a>(pub &'a str);
+
+impl Display for Quoted<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write_string(f, self.0)
+    }
+}
+
 /// This writes a string between quotes, with the escapes [`Value`]'s `Display` describes.
 fn write_string(f: &mut Formatter<'_>, text: &str) -> fmt::Result {
     f.write_char('"')?;
