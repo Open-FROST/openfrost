@@ -17,23 +17,53 @@ wiping buffer, and `ofw-json` for parsing and canonical JSON.
 
 Pass a fallible CSPRNG such as `ofw_os::random_bytes` to each send. It must
 fill the whole slice on success. An entropy failure stops the operation.
-`Identity` holds a Nostr secret in `ofw-secret`. The channel secret, conversation
-key, expanded message keys, signing randomness, encoded link and decrypted
-NIP-44 buffer also use wiping storage. The crate erases temporary keypairs
-with the library's erase call. These measures cannot guarantee erasure of
-compiler copies or the internal state of every library.
+
+## Secrets in memory
 
 Keep links, access structure ids, root keys, sign tasks and decrypted events
-out of logs. `Wire::encode` returns `Encoded`. `Wire::content`, `Draft::content`
-and `Event::json` use `Text`. Both wrappers redact debug output and wipe their
-fixed buffers on drop. Borrow the bytes or text without making another copy.
-`RootPolynomial` keeps even a partially decoded creation's coefficients in
-wiping storage. The parser streams the content field directly into that
-storage. Hashing and serialization borrow event fields.
+out of logs. `ofw_secret::Secret` wipes its entire fixed heap allocation on
+drop. `Temporary` wipes the bytes it guards on the stack. Both use volatile
+writes on normal return, errors and panic unwinding.
 
-Callers own any copies they make. Ordinary decoded fields such as profile
-names, memos and transaction data can remain in memory. The cryptographic
-libraries do not promise to erase every internal HKDF or HMAC state.
+| Secret | Storage and lifetime |
+| --- | --- |
+| Nostr identity key | `Identity` owns a 32-byte `Secret` for its lifetime. A throwaway identity lasts for one signature. Signing also holds 32 auxiliary random bytes in a `Secret` for that call. |
+| Channel secret | `ChannelSecret` owns a 16-byte `Secret`, including inside a `Link`. Signing derivation guards the full 32-byte digest with `Temporary` until it copies the first half. |
+| Invitation | `Link::encode` returns the secret link text in a `Secret`. `parse_secret` drops its input on every exit. An opened invite holds its plaintext in a `Secret` until it derives the subchannel. |
+| Channel shared secret | `Temporary` guards the 32-byte hash during derivation. The channel uses a copy directly as its NIP-44 conversation key. A `ConversationKey` owns that `Secret` until the channel drops. |
+| Invite conversation key | ECDH and HKDF produce a 64-byte point and a 32-byte extracted key. Separate `Temporary` guards wipe both when `ecdh` exits. The returned `ConversationKey` holds a `Secret` for the invite operation or until its caller drops the key. |
+| Root polynomial | The coefficients grant access to the channel. `RootPolynomial` holds them in a `Secret` until the creation drops, including on a later decode failure. |
+| Access structure id | `Temporary` guards the 32-byte digest until `access_structure_id` returns a copy in a `Secret`. The signing derivation, wallet check or external caller drops that copy. `Wallet` keeps only a comparison hash for its lifetime. |
+| Coordinator randomness | A signing request owns 32 bytes in a `Randomness` backed by a `Secret`. That copy lasts until the request drops. Encodings and decrypted events have separate copies. |
+| NIP-44 message keys | Each encryption or decryption expands one 76-byte `Secret` for the call. It holds a 32-byte ChaCha20 key, a 12-byte nonce and a 32-byte HMAC key. ChaCha20 wipes its state and stream buffer on drop. |
+
+### Plaintext copies
+
+`Wire::encode` returns binary `Encoded` data. `Wire::content`, `Draft::content`
+and `Event::json` use `Text`. Both wrappers own a `Secret`, redact debug
+output and omit ordinary equality outside unit tests. The parser streams
+event content into wiping storage. Hashing and serialization borrow fields.
+Each temporary encoding lasts for its operation. Each returned buffer
+lasts until the caller drops the buffer or its enclosing event.
+
+NIP-44 keeps the padded plaintext in a `Secret` for one call. Decryption
+returns a separate unpadded `Secret`. Channel decryption drops that copy
+after it parses the inner event. A direct caller owns the returned copy.
+
+### Limits
+
+- The vendored HKDF, HMAC and SHA-256 implementations can retain keyed
+  bytes after drop. Their APIs give no way to wipe the internal states,
+  hash buffers or intermediate HKDF output blocks.
+- The crate calls `non_secure_erase` on temporary secp256k1 keypairs and
+  the ECDH secret scalar after use. This cannot cover library internals,
+  register copies or stack moves. A process abort skips drop guards.
+- The application tweak calculation wipes its HMAC-SHA-512 output and
+  left half. Public point and scalar temporaries and the wallet comparison
+  hash have no wipe guarantee.
+- Callers must wipe borrowed inputs and any copies they make. Ordinary
+  decoded fields such as profile names, memos and transaction data can
+  remain in memory.
 
 ## Use
 
