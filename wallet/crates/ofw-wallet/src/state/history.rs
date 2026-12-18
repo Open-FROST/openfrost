@@ -12,6 +12,11 @@ use crate::{WalletError, COINBASE_MATURITY, MAX_MONEY};
 impl WalletState {
     pub(super) fn rebuild(&mut self) -> Result<(), WalletError> {
         let (views, spent) = self.resolve()?;
+        // A pending spend can mask an impossible confirmed total in the live coins.
+        // A committed snapshot must already satisfy the same limits as sync.
+        if !self.excess_value(&views)?.is_empty() {
+            return Err(WalletError::AmountOutOfRange);
+        }
         self.finish(views, &spent)
     }
 

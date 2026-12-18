@@ -205,3 +205,33 @@ fn i1_rejects_impossible_label_exports_before_json_parsing() {
         );
     }
 }
+
+#[test]
+fn i7_restore_cannot_hide_excess_confirmed_value_behind_a_pending_spend() {
+    let large = payment(&[prev(1)], MAX_MONEY, own(), 0);
+    let small = payment(&[prev(2)], 1, own(), 0);
+    let spend = payment(&[first(&small)], 1, ScriptBuf::new(), 0);
+    let entries = vec![
+        confirmed(large.clone(), 1),
+        pending(small.clone()),
+        pending(spend),
+    ];
+    let mut state = wallet();
+    state.apply_sync_update(core(2, entries)).unwrap();
+    let mut bytes = roundtrip(&state).to_snapshot_bytes();
+    // Make the extra satoshi confirmed at the same block without changing the live UTXOs.
+    let status = |tx: &VerifiedTx| {
+        let raw = tx.raw_bytes();
+        bytes.windows(raw.len()).position(|w| w == raw).unwrap() + raw.len()
+    };
+    let source = status(&large);
+    let target = status(&small);
+    const CORE_STATUS: usize = 1 + size_of::<u64>() + size_of::<bitcoin::BlockHash>();
+    const PENDING_STATUS: usize = 1 + 2;
+    let confirmed = bytes[source..source + CORE_STATUS].to_vec();
+    bytes.splice(target..target + PENDING_STATUS, confirmed);
+    assert_eq!(
+        WalletState::from_snapshot_bytes(&bytes, NET).unwrap_err(),
+        WalletError::AmountOutOfRange
+    );
+}

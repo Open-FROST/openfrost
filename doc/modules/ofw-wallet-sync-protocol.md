@@ -62,7 +62,8 @@ Every invariant below holds after every sync, poll, drain, or error call.
   a cycle, relax only the ranking constraints on that cycle. Keep every parent before its
   children and take the strongest eligible spend first.
   Local trust in pending change requires source trust, active mempool status and only trusted
-  wallet inputs. If confirmed value exceeds `MAX_MONEY`, fail closed. If untrusted claims take
+  wallet inputs. Sync and restore both reject confirmed value above `MAX_MONEY`, even when
+  pending spends bring the unspent balance below the limit. If untrusted claims take
   the total over the limit, quarantine the largest positive net claim first, breaking ties by
   descending txid. Include its live descendants and repeat until the balance fits. This is
   a deterministic policy for inconsistent claims. Only later evidence can establish which
