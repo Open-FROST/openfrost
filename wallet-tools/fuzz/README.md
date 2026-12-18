@@ -63,8 +63,9 @@ without its frame limit. `seeds/ws_frames/binary-65537` holds one binary frame w
 length, which the default limits read in two steps. libFuzzer raises its input size limit to fit
 the largest input in the corpus, so this seed lets mutated inputs grow to 64 KiB, and runs go more
 slowly. `seeds/nostr_outer/signing-creation` selects a signing creation
-with no tags, followed by the `ChannelInitData` vector. Copy a target's
-seeds into its corpus before a run.
+with no tags, followed by the `ChannelInitData` vector. At startup, the target
+checks that both the pinned link and the trusted wallet read this seed as a
+signing creation. Copy a target's seeds into its corpus before a run.
 
 ```sh
 mkdir -p corpus/ws_handshake corpus/ws_frames corpus/nostr_outer

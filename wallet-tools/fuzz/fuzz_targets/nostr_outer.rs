@@ -9,6 +9,7 @@ use ofw_nostr::{
     channel::{Channel, ChannelSecret, Scope},
     creation::{Owners, Wallet},
     event::{Draft, Event, Identity},
+    inner::Body,
     message::{KeyPurpose, Network},
     nip44::{ConversationKey, MAX_CONTENT},
     Error,
@@ -37,11 +38,12 @@ fn signed(channel: &Channel, data: &[u8]) {
     }
 }
 
-fn dispatch(data: &[u8]) {
+// The seed must reach both trusted signing creation paths.
+fn dispatch(data: &[u8]) -> bool {
     const CREATION: u16 = 40;
     const KINDS: [u16; 8] = [0, CREATION, 42, 7800, 9001, 9002, 9003, 4];
     let Some((&selector, rest)) = data.split_first() else {
-        return;
+        return false;
     };
     let key = Identity::generate(&mut fixture).unwrap();
     let host = key.public_key();
@@ -58,12 +60,13 @@ fn dispatch(data: &[u8]) {
         let result = c.read_inner(&event, None);
         if event.draft().kind == CREATION && matches!(scope, Scope::Signing(_)) {
             assert_eq!(result.unwrap_err(), Error::Event);
-            signing_creation(&event);
+            return signing_creation(&event);
         }
     }
+    false
 }
 
-fn signing_creation(event: &Event) {
+fn signing_creation(event: &Event) -> bool {
     // Keep the trusted id independent of mutations to the ChannelInitData vector.
     const ACCESS_ID: [u8; 32] = [
         0x9f, 0xf5, 0xbb, 0xc8, 0x35, 0x41, 0x6f, 0xf0, 0xeb, 0xff, 0x7d, 0xe7, 0xc7, 0x76, 0xdc,
@@ -81,6 +84,9 @@ fn signing_creation(event: &Event) {
     let link = pinned.read_inner(event, None);
     let checked = local.read_inner(event, Some(&wallet));
     assert!(checked.is_err() || link.is_ok());
+    [link, checked]
+        .into_iter()
+        .all(|read| read.is_ok_and(|inner| matches!(inner.body, Body::SigningCreation(_))))
 }
 
 fn make_draft(selector: u8, kind: u16, rest: &[u8]) -> Draft {
@@ -105,16 +111,22 @@ fn make_draft(selector: u8, kind: u16, rest: &[u8]) -> Draft {
     }
 }
 
-fuzz_target!(|data: &[u8]| {
-    let channel = ChannelSecret::from_bytes(&[3; 16]).channel(Scope::Signing(None));
-    let _ = channel.receive(data, None);
-    let key = ConversationKey::from_bytes(&[5; 32]);
-    let _ = key.decrypt(data);
-    if let Ok(content) = std::str::from_utf8(data) {
-        let _ = key.decrypt_text(content);
+fuzz_target!(
+    init: assert!(
+        dispatch(include_bytes!("../seeds/nostr_outer/signing-creation")),
+        "both trusted reads must accept the signing creation seed"
+    ),
+    |data: &[u8]| {
+        let channel = ChannelSecret::from_bytes(&[3; 16]).channel(Scope::Signing(None));
+        let _ = channel.receive(data, None);
+        let key = ConversationKey::from_bytes(&[5; 32]);
+        let _ = key.decrypt(data);
+        if let Ok(content) = std::str::from_utf8(data) {
+            let _ = key.decrypt_text(content);
+        }
+        if data.len() <= MAX_CONTENT {
+            signed(&channel, data);
+            dispatch(data);
+        }
     }
-    if data.len() <= MAX_CONTENT {
-        signed(&channel, data);
-        dispatch(data);
-    }
-});
+);
