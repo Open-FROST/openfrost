@@ -84,7 +84,7 @@ impl ChannelSecret {
         Self(Secret::from_bytes(secret))
     }
 
-    /// Derive the shared secret for the given access structure.
+    /// Derive the signing channel secret for the given access structure.
     pub fn signing(access_structure_id: &[u8; 32]) -> Self {
         let hash = Temporary(prefix_hash(
             b"NOSTR_CHANNEL_SECRET/6",

@@ -122,12 +122,12 @@ WireSignTask {
     },
     /// Sign a Nostr event digest.
     1 => Nostr {
-        /// Text of the test message.
+        /// Unsigned Nostr event with the proposed author, event id and signing digest.
         event: UnsignedEvent,
     },
     /// Sign the owned inputs in a Bitcoin transaction.
     2 => BitcoinTransaction {
-        /// Text of the test message.
+        /// Unsigned transaction template with ownership hints for each input and output.
         transaction: TransactionTemplate,
     },
 });

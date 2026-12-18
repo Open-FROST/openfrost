@@ -29,7 +29,7 @@ pub enum Error {
     UnsupportedVersion,
     /// The verified event is outside this scope or creation binding. Skip it during replay.
     Ignored,
-    /// An event field, signature, tag or outbound author is invalid.
+    /// Invalid event, signature, tag or author, or a signing creation without a wallet or pin.
     Event,
     /// A link has an unknown scheme, invalid binding or unexpected flow.
     Link,
