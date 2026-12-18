@@ -144,8 +144,9 @@ and the tree schema.
 - **Create takes only an empty folder.** Any entry in a found folder refuses create, except a
   regular `erase.tmp` from a crashed record write. A failed create that rolls back keeps a found
   folder empty, at `0700` and out of backups. A crashed create can't resume. A crash before the
-  record's removal leaves the record, and the next erase removes the new wallet. After
-  `CreateNotDurable` or a crash after the removal, the folder can hold the whole wallet.
+  record's `rename` leaves no record. A crash between the record's `rename` and its `unlink` leaves
+  the record, and the next erase removes the new wallet. After `CreateNotDurable` or a crash after
+  the `unlink`, the folder can hold the whole wallet.
 - **Storage needs a umask that keeps the owner's bits.** A umask that clears an owner bit of a new
   entry refuses the entry with `RestrictiveUmask`. Create and a password replacement make a
   folder, so they need every owner bit. An add and a state write make only `0600` files, so they
