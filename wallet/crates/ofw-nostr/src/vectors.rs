@@ -74,7 +74,7 @@ fn creation(case: &Value, v: &Value) {
             ChannelInitData {
                 key_name,
                 purpose,
-                root_shared_key: list(v, "root_shared_key", array),
+                root_shared_key: RootPolynomial::new(&list(v, "root_shared_key", array)),
                 participants: list(v, "participants", participant),
             },
         ),

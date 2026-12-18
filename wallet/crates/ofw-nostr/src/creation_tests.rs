@@ -33,7 +33,8 @@ fn derive_channel_and_check_owner_lists() {
     other.purpose = KeyPurpose::Nostr;
     assert!(channel.check_wallet(&other, Some(&partial)).is_err());
     other = init();
-    other.root_shared_key.reverse();
+    other.root_shared_key =
+        RootPolynomial::new(&[other.root_shared_key[1], other.root_shared_key[0]]);
     assert!(channel.check_wallet(&other, Some(&partial)).is_err());
 }
 
@@ -47,9 +48,9 @@ fn reject_duplicate_owners_and_zero_root() {
     data.participants[0].share_indices.push(repeated);
     assert!(data.encode().is_err());
     let mut data = init();
-    data.root_shared_key[0] = [0; 33];
+    data.root_shared_key = RootPolynomial::new(&[[0; 33]]);
     assert!(data.signing_secret().is_err());
-    data.root_shared_key.clear();
+    data.root_shared_key = RootPolynomial::new(&[]);
     assert!(data.signing_secret().is_err());
 }
 

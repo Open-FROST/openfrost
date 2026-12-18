@@ -52,6 +52,8 @@ macro_rules! variants {
     }
 }
 
+mod polynomial;
+pub use polynomial::RootPolynomial;
 mod lobby;
 mod signing;
 pub use lobby::*;
@@ -137,7 +139,7 @@ record!(RecoveryChannelMetadata {key_name:String,purpose:KeyPurpose,threshold_hi
 record!(ParticipantShares {pubkey:[u8;32],share_indices:Vec<ShareIndex>},
     |p:&ParticipantShares|p.share_indices.iter().try_for_each(small_index));
 record!(ChannelInitData {
-    key_name:String,purpose:KeyPurpose,root_shared_key:Vec<Point>,participants:Vec<ParticipantShares>,
+    key_name:String,purpose:KeyPurpose,root_shared_key:RootPolynomial,participants:Vec<ParticipantShares>,
 },check_creation);
 
 fn check_creation(init: &ChannelInitData) -> Result<()> {

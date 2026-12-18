@@ -22,7 +22,7 @@ fn signed(channel: &Channel, data: &[u8]) {
         kind: 4,
         created_at: 1,
         tags: vec![vec!["h".into(), hex::encode(&channel.id())]],
-        content: base64::encode(data),
+        content: base64::encode(data).into(),
     };
     let Ok(event) = signer.sign(draft, &mut fixture) else {
         return;
@@ -73,7 +73,7 @@ fn make_draft(selector: u8, kind: u16, rest: &[u8]) -> Draft {
         kind,
         tags,
         created_at: 1,
-        content,
+        content: content.into(),
     }
 }
 

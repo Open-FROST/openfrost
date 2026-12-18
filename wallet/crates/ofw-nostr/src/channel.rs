@@ -124,14 +124,12 @@ impl Channel {
             let until = now.checked_add(ttl).ok_or(Error::Limit)?;
             tags.push(vec!["expiration".into(), until.to_string()]);
         }
-        let mut plain = inner.json().into_bytes();
-        if plain.len() > MAX_SEND {
-            wipe(&mut plain);
+        if inner.json_len() > MAX_SEND {
             return Err(Error::Limit);
         }
-        let encrypted = self.keys.shared.encrypt(&plain, rng);
-        wipe(&mut plain);
-        let content = base64::encode(&encrypted?);
+        let plain = inner.json();
+        let encrypted = self.keys.shared.encrypt(plain.as_bytes(), rng)?;
+        let content = base64::encode(&encrypted).into();
         let draft = Draft {
             kind: OUTER,
             created_at: now,

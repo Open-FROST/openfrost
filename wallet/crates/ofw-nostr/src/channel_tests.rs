@@ -100,7 +100,7 @@ fn inner(len: usize) -> Event {
         kind: 42,
         created_at: 1,
         tags: vec![],
-        content: "y".repeat(len),
+        content: "y".repeat(len).into(),
     };
     Identity::generate(&mut fill)
         .unwrap()
@@ -162,20 +162,20 @@ fn rewrapping_cannot_change_the_channel_or_forge_the_inner_event() {
     let identity = Identity::generate(&mut fill).unwrap();
     let outer = channel.seal(&inner(1), 0, &mut fill).unwrap();
     let tag = outer.draft().tags[0].clone();
-    let content = outer.draft().content.clone();
-    let open = |kind, tags, content| {
+    let content = outer.draft().content.as_str();
+    let open = |kind, tags, content: &str| {
         let draft = Draft {
             kind,
             created_at: 1,
             tags,
-            content,
+            content: content.into(),
         };
         let copy = identity.sign(draft, &mut fill).unwrap();
         channel.open(copy.json().as_bytes())
     };
-    assert!(open(4, vec![tag.clone()], content.clone()).is_ok());
-    assert!(open(5, vec![tag.clone()], content.clone()).is_err());
-    assert!(open(4, vec![], content.clone()).is_err());
+    assert!(open(4, vec![tag.clone()], content).is_ok());
+    assert!(open(5, vec![tag.clone()], content).is_err());
+    assert!(open(4, vec![], content).is_err());
     assert!(open(4, vec![tag.clone(), tag.clone()], content).is_ok());
     let forged = inner(1).json().replace("\"y\"", "\"z\"");
     let raw = channel
@@ -183,7 +183,7 @@ fn rewrapping_cannot_change_the_channel_or_forge_the_inner_event() {
         .shared
         .encrypt(forged.as_bytes(), &mut fill)
         .unwrap();
-    assert!(open(4, vec![tag], ofw_codec::base64::encode(&raw)).is_err());
+    assert!(open(4, vec![tag], &ofw_codec::base64::encode(&raw)).is_err());
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn unrelated_tags_and_extra_elements_do_not_change_the_inner_event() {
         kind: 4,
         created_at: 1,
         tags: vec![nonce, extended, expiry],
-        content: outer.draft().content.clone(),
+        content: outer.draft().content.as_str().into(),
     };
     let copy = Identity::generate(&mut fill)
         .unwrap()

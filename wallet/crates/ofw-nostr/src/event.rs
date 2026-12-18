@@ -1,8 +1,10 @@
 //! NIP-01 events. Only a successful signature check or local signing can
 //! construct an Event. Its authenticated fields stay read-only.
 use crate::{nip44::MAX_CONTENT, Error, Random, Result};
+use crate::{Encoded, Text};
 use ofw_codec::hex;
-use ofw_json::{parse, Limits, Value};
+use ofw_json::{parse_extract, Limits, Value};
+mod render;
 use ofw_secret::Secret;
 use secp256k1::{schnorr::Signature, Keypair, Message, Secp256k1, XOnlyPublicKey};
 use sha2::{Digest, Sha256};
@@ -67,7 +69,7 @@ impl Identity {
             draft,
             signature,
         };
-        if event.json().len() > LIMITS.max_bytes {
+        if event.json_len() > LIMITS.max_bytes {
             return Err(Error::Limit);
         }
         Ok(event)
@@ -78,9 +80,17 @@ pub struct Draft {
     pub created_at: u64,
     pub kind: u16,
     pub tags: Tags,
-    pub content: String,
+    pub content: Text,
 }
 crate::redact!(Draft);
+
+impl Drop for Draft {
+    fn drop(&mut self) {
+        for field in self.tags.drain(..).flatten() {
+            ofw_secret::wipe(&mut field.into_bytes());
+        }
+    }
+}
 
 impl Draft {
     fn check(&self) -> Result<()> {
@@ -103,32 +113,6 @@ impl Draft {
         }
         Ok(())
     }
-
-    fn tags_json(&self) -> Value {
-        Value::Array(
-            self.tags
-                .iter()
-                .map(|t| Value::Array(t.iter().cloned().map(Value::String).collect()))
-                .collect(),
-        )
-    }
-
-    /// Hash the compact JSON array. No object key order enters the digest.
-    pub fn id(&self, author: XOnlyPublicKey) -> Id {
-        let array = Value::Array(vec![
-            number(0),
-            Value::String(hex::encode(&author.serialize())),
-            number(self.created_at),
-            number(self.kind.into()),
-            self.tags_json(),
-            Value::String(self.content.clone()),
-        ]);
-        Sha256::digest(array.to_string()).into()
-    }
-}
-
-fn number(n: u64) -> Value {
-    Value::Number(n.into())
 }
 
 pub struct Event {
@@ -150,28 +134,8 @@ impl Event {
         &self.draft
     }
 
-    pub fn json(&self) -> String {
-        let draft = &self.draft;
-        Value::Object(vec![
-            ("id".into(), Value::String(hex::encode(&self.id))),
-            (
-                "pubkey".into(),
-                Value::String(hex::encode(&self.author.serialize())),
-            ),
-            ("created_at".into(), number(draft.created_at)),
-            ("kind".into(), number(draft.kind.into())),
-            ("tags".into(), draft.tags_json()),
-            ("content".into(), Value::String(draft.content.clone())),
-            (
-                "sig".into(),
-                Value::String(hex::encode(self.signature.as_ref())),
-            ),
-        ])
-        .to_string()
-    }
-
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        let obj = parse(bytes, LIMITS).map_err(|_| Error::Event)?;
+        let (obj, content) = parse_content(bytes)?;
         if !matches!(&obj,Value::Object(fields) if fields.len()==FIELDS) {
             return Err(Error::Event);
         }
@@ -180,7 +144,7 @@ impl Event {
         let author = XOnlyPublicKey::from_slice(&pk).map_err(|_| Error::Key)?;
         let sig = lower_hex::<64>(string(&obj, "sig")?)?;
         let signature = Signature::from_slice(&sig).map_err(|_| Error::Event)?;
-        let draft = read_draft(&obj)?;
+        let draft = read_draft(obj, content)?;
         draft.check()?;
         if id != draft.id(author) {
             return Err(Error::Event);
@@ -197,12 +161,39 @@ impl Event {
     }
 }
 
-fn read_draft(obj: &Value) -> Result<Draft> {
+fn parse_content(bytes: &[u8]) -> Result<(Value, Text)> {
+    if bytes.len() > LIMITS.max_bytes {
+        return Err(Error::Limit);
+    }
+    let mut text = Encoded(Secret::with_capacity(bytes.len()));
+    let obj = parse_extract(bytes, LIMITS, "content", &mut |part| {
+        // Decoding JSON escapes can only shorten the original input.
+        text.0
+            .push_bytes(part.as_bytes())
+            .expect("capacity covers entire input");
+    })
+    .map_err(|_| Error::Event)?;
+    string(&obj, "content")?;
+    Ok((obj, Text::checked(text)?))
+}
+
+fn read_draft(obj: Value, content: Text) -> Result<Draft> {
+    let created_at = integer(&obj, "created_at")?;
+    let kind = integer(&obj, "kind")?
+        .try_into()
+        .map_err(|_| Error::Event)?;
+    let Value::Object(fields) = obj else {
+        return Err(Error::Event);
+    };
+    let (_, value) = fields
+        .into_iter()
+        .find(|(k, _)| k == "tags")
+        .ok_or(Error::Event)?;
     Ok(Draft {
-        created_at: integer(obj, "created_at")?,
-        kind: integer(obj, "kind")?.try_into().map_err(|_| Error::Event)?,
-        tags: tags(obj.get("tags").ok_or(Error::Event)?)?,
-        content: string(obj, "content")?.into(),
+        created_at,
+        kind,
+        tags: tags(value)?,
+        content,
     })
 }
 
@@ -230,19 +221,19 @@ fn integer(obj: &Value, key: &str) -> Result<u64> {
     }
 }
 
-fn tags(value: &Value) -> Result<Tags> {
+fn tags(value: Value) -> Result<Tags> {
     let Value::Array(tags) = value else {
         return Err(Error::Event);
     };
-    tags.iter()
+    tags.into_iter()
         .map(|tag| {
             let Value::Array(items) = tag else {
                 return Err(Error::Event);
             };
             items
-                .iter()
+                .into_iter()
                 .map(|v| match v {
-                    Value::String(s) => Ok(s.clone()),
+                    Value::String(s) => Ok(s),
                     _ => Err(Error::Event),
                 })
                 .collect()

@@ -49,6 +49,12 @@ impl Link {
         })
     }
 
+    /// Consume and wipe a link, including on invalid UTF-8 or a rejected binding.
+    pub fn parse_secret(input: Secret) -> Result<Self> {
+        Self::parse(std::str::from_utf8(input.as_bytes()).map_err(|_| Error::Link)?)
+    }
+
+    /// Borrow link text from storage the caller will wipe.
     pub fn parse(input: &str) -> Result<Self> {
         let flow = if input.starts_with(KEYGEN) {
             Flow::Keygen

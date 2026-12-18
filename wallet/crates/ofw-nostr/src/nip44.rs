@@ -1,6 +1,7 @@
 //! Original two-byte NIP-44 v2 framing. Invites use binary plaintext and raw
 //! payloads. Channel events use UTF-8 and padded RFC 4648 Base64.
 
+use crate::buffer::Temporary;
 use crate::{Error, Random, Result};
 use chacha20::{
     cipher::{KeyIvInit, StreamCipher},
@@ -9,7 +10,7 @@ use chacha20::{
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use ofw_codec::base64;
-use ofw_secret::{wipe, Secret};
+use ofw_secret::Secret;
 use secp256k1::{ecdh, Parity, SecretKey, XOnlyPublicKey};
 use sha2::Sha256;
 
@@ -42,13 +43,10 @@ impl ConversationKey {
     pub fn ecdh(secret: &[u8; 32], peer: &[u8; 32]) -> Result<Self> {
         let pk = XOnlyPublicKey::from_slice(peer).map_err(|_| Error::Key)?;
         let mut sk = SecretKey::from_slice(secret).map_err(|_| Error::Key)?;
-        let mut point = ecdh::shared_secret_point(&pk.public_key(Parity::Even), &sk);
+        let point = Temporary(ecdh::shared_secret_point(&pk.public_key(Parity::Even), &sk));
         sk.non_secure_erase();
-        let (mut prk, _) = Hkdf::<Sha256>::extract(Some(b"nip44-v2"), &point[..32]);
-        wipe(&mut point);
-        let key = Self(Secret::from_bytes(&prk));
-        wipe(&mut prk);
-        Ok(key)
+        let prk = Temporary(Hkdf::<Sha256>::extract(Some(b"nip44-v2"), &point.0[..32]).0);
+        Ok(Self(Secret::from_bytes(&prk.0)))
     }
 
     fn expand(&self, nonce: &[u8; NONCE]) -> Result<Secret> {

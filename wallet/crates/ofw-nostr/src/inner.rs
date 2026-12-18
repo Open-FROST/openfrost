@@ -39,7 +39,7 @@ pub enum Body {
     /// Count the verified event id before rejecting this start's references.
     InvalidStart,
     SigningCreation(ChannelInitData),
-    Chat(String),
+    Chat(crate::Text),
     Receive(ReceiveAddressPayload),
     Signing(SigningMessage),
     Keygen(KeygenLobbyMessage),
@@ -150,14 +150,14 @@ impl Inner {
 }
 
 impl Body {
-    fn fields(&self, scope: Scope) -> Result<(u16, String)> {
+    fn fields(&self, scope: Scope) -> Result<(u16, crate::Text)> {
         match (self, scope) {
             (Self::Profile(_), Scope::Protocol) => Err(Error::Event),
-            (Self::Profile(p), _) => Ok((PROFILE, p.metadata())),
+            (Self::Profile(p), _) => Ok((PROFILE, p.metadata().into())),
             (Self::KeygenCreation(Some(v)), Scope::Keygen(_)) => Ok((CREATION, v.content()?)),
             (Self::RecoveryCreation(Some(v)), Scope::Recovery(_)) => Ok((CREATION, v.content()?)),
             (Self::SigningCreation(v), Scope::Signing(None)) => Ok((CREATION, v.content()?)),
-            (Self::Chat(s), Scope::Signing(_)) => Ok((CHAT, s.clone())),
+            (Self::Chat(s), Scope::Signing(_)) => Ok((CHAT, s.as_str().into())),
             (Self::Receive(v), Scope::Signing(_)) => Ok((RECEIVE, v.content()?)),
             (Self::Signing(v), Scope::Signing(_)) => Ok((SIGNING, v.content()?)),
             (Self::Keygen(v), Scope::Keygen(_)) => Ok((KEYGEN, v.content()?)),

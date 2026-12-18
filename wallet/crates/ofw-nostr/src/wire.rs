@@ -1,7 +1,9 @@
 //! Bincode 2 standard encoding for the closed set of coordination types.
 //! The top-level decoder reports consumed bytes so callers can skip future fields.
-use crate::{Error, Result};
+use crate::{Encoded, Error, Result, Text};
+use base64ct::{Base64, Encoding};
 use ofw_codec::base64;
+use ofw_secret::Secret;
 
 mod integers;
 pub const LIMIT: usize = 1 << 20;
@@ -30,26 +32,39 @@ pub trait Wire: Sized {
         Ok((value, bytes.len() - r.rest.len()))
     }
 
-    fn encode(&self) -> Result<Vec<u8>> {
-        let mut w = Writer {
-            bytes: Vec::new(),
-            depth: 0,
-            budget: LIMIT,
-        };
-        w.put(self)?;
-        Ok(w.bytes)
+    /// Size the message before encoding so no growth can leave a plaintext copy behind.
+    fn encode(&self) -> Result<Encoded> {
+        let mut count = Writer::new(None);
+        count.put(self)?;
+        let mut out = Writer::new(Some(Encoded(Secret::with_capacity(count.len))));
+        out.put(self)?;
+        out.bytes.ok_or(Error::Limit)
     }
 
     fn from_content(content: &str) -> Result<Self> {
         if content.len() > LIMIT.div_ceil(3) * 4 {
             return Err(Error::Limit);
         }
-        let bytes = base64::decode(content).map_err(|_| Error::Message)?;
-        Ok(Self::decode(&bytes)?.0)
+        let padding = content.bytes().rev().take_while(|b| *b == b'=').count();
+        let len = (content.len() / 4 * 3)
+            .checked_sub(padding)
+            .ok_or(Error::Message)?;
+        if len > LIMIT {
+            return Err(Error::Limit);
+        }
+        let mut bytes = Encoded(Secret::zeroed(len));
+        let decoded =
+            Base64::decode(content, bytes.0.as_mut_bytes()).map_err(|_| Error::Message)?;
+        Ok(Self::decode(decoded)?.0)
     }
 
-    fn content(&self) -> Result<String> {
-        Ok(base64::encode(&self.encode()?))
+    /// Encode the message and its Base64 directly in wiping storage.
+    fn content(&self) -> Result<Text> {
+        let bytes = self.encode()?;
+        let len = base64::encoded_len(bytes.len()).ok_or(Error::Limit)?;
+        let mut text = Encoded(Secret::with_capacity(len));
+        base64::encode_into(&bytes, &mut text.0).map_err(|_| Error::Limit)?;
+        Text::checked(text)
     }
 }
 
@@ -109,12 +124,26 @@ impl<'a> Reader<'a> {
 
 #[doc(hidden)]
 pub struct Writer {
-    bytes: Vec<u8>,
+    bytes: Option<Encoded>,
+    len: usize,
     depth: usize,
     budget: usize,
 }
 
 impl Writer {
+    fn new(bytes: Option<Encoded>) -> Self {
+        Self {
+            bytes,
+            len: 0,
+            budget: LIMIT,
+            depth: 0,
+        }
+    }
+
+    pub(crate) fn elements<T>(&mut self, len: usize) -> Result<()> {
+        collection::<T>(&mut self.budget, len)
+    }
+
     pub(crate) fn extension<T: Wire>(&mut self, value: &T) -> Result<()> {
         if self.depth != 1 {
             return Err(Error::Message);
@@ -135,7 +164,10 @@ impl Writer {
 
     pub(crate) fn append(&mut self, data: &[u8]) -> Result<()> {
         charge(&mut self.budget, data.len())?;
-        self.bytes.extend_from_slice(data);
+        self.len += data.len();
+        if let Some(bytes) = &mut self.bytes {
+            bytes.0.push_bytes(data).map_err(|_| Error::Limit)?;
+        }
         Ok(())
     }
 }

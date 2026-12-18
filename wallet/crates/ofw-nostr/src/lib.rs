@@ -45,6 +45,8 @@ macro_rules! redact {
 }
 use redact;
 
+mod buffer;
+pub use buffer::{Encoded, Text};
 pub mod channel;
 pub mod creation;
 pub mod event;
@@ -68,3 +70,6 @@ mod message_tests;
 mod vectors;
 #[cfg(test)]
 mod wire_tests;
+
+#[cfg(test)]
+mod wipe_tests;

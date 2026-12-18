@@ -61,13 +61,13 @@ fn reject_changes_to_body_id_or_signature() {
         raw.replace('{', "{\"kind\":42,"),
         raw.replace('{', "{\"extra\":0,"),
         raw.replace("\"sig\":\"", "\"sig\":\"00"),
-        format!("{raw} null"),
+        format!("{} null", raw.as_str()),
     ] {
         assert_ne!(raw, bad);
         assert!(Event::parse(bad.as_bytes()).is_err());
     }
     let start = raw.find("\"sig\":\"").unwrap() + 7;
-    let mut bad = raw;
+    let mut bad = raw.as_str().to_owned();
     bad.replace_range(start..start + 128, &"0".repeat(128));
     assert!(Event::parse(bad.as_bytes()).is_err());
 }
@@ -83,6 +83,6 @@ fn keys_and_aux_fail_closed() {
     ));
     assert!(Identity::from_bytes(&[0; 32]).is_err());
     let mut large = draft();
-    large.content = "x".repeat(crate::nip44::MAX_CONTENT + 1);
+    large.content = "x".repeat(crate::nip44::MAX_CONTENT + 1).into();
     assert!(matches!(signer().sign(large, &mut fail), Err(Error::Limit)));
 }
