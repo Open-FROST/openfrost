@@ -34,6 +34,7 @@ ofw-keyslot = { path = "../../wallet/crates/ofw-keyslot" }
 ofw-nostr = { path = "../../wallet/crates/ofw-nostr" }
 ofw-qr = { path = "../../wallet/crates/ofw-qr" }
 ofw-secret = { path = "../../wallet/crates/ofw-secret" }
+ofw-storage = { path = "../../wallet/crates/ofw-storage", features = ["fuzzing"] }
 ofw-wallet = { path = "../../wallet/crates/ofw-wallet" }
 ofw-ws = { path = "../../wallet/crates/ofw-ws" }
 
@@ -166,6 +167,20 @@ bench = false
 [[bin]]
 name = "core_rpc_parse"
 path = "fuzz_targets/core_rpc_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "storage_plaintext_parse"
+path = "fuzz_targets/storage_plaintext_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "storage_unseal"
+path = "fuzz_targets/storage_unseal.rs"
 test = false
 doc = false
 bench = false

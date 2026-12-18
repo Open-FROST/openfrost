@@ -1,0 +1,39 @@
+//! Regression tests for the redacted causes that an open reports when the state fails to load.
+
+#![forbid(unsafe_code)]
+
+use std::fs;
+use std::io::ErrorKind;
+
+use ofw_keyslot::MissingFloor;
+
+use crate::keychain::MemoryKeychain;
+use crate::tests_lifecycle::{TestDir, T0};
+use crate::unlock::CreateAuth;
+use crate::wallet_create::create_wallet;
+use crate::wallet_dir::open_with_keychain;
+use crate::{FormatError, StorageError};
+
+/// Offset of the `OFWS` envelope's version byte, after the 4-byte magic.
+const VERSION_BYTE: usize = 4;
+
+#[test]
+fn open_reports_why_the_state_did_not_load() {
+    let dir = TestDir::new("state-errors");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    drop(create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap());
+    let state = wdir.join("state-0000000000000001/state");
+    let mut open = || open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).err();
+
+    let mut bytes = fs::read(&state).unwrap();
+    bytes[VERSION_BYTE] ^= 0xFF;
+    fs::write(&state, &bytes).unwrap();
+    let unsupported = StorageError::Format(FormatError::UnsupportedVersion);
+    assert_eq!(open(), Some(unsupported));
+
+    fs::remove_file(&state).unwrap();
+    assert_eq!(
+        open(),
+        Some(StorageError::Io("read_state", ErrorKind::NotFound))
+    );
+}
