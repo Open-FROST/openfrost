@@ -49,3 +49,6 @@ pub mod event;
 mod event_tests;
 
 pub mod channel;
+pub mod wire;
+#[cfg(test)]
+mod wire_tests;

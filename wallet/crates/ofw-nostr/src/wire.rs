@@ -1,0 +1,199 @@
+//! Bincode 2 standard encoding for the closed set of coordination types.
+//! The top-level decoder reports consumed bytes so callers can skip future fields.
+use crate::{Error, Result};
+use ofw_codec::base64;
+
+mod integers;
+pub const LIMIT: usize = 1 << 20;
+const DEPTH: usize = 24;
+
+pub trait Wire: Sized {
+    #[doc(hidden)]
+    fn read(r: &mut Reader<'_>) -> Result<Self>;
+    #[doc(hidden)]
+    fn write(&self, w: &mut Writer) -> Result<()>;
+    #[doc(hidden)]
+    fn check(&self) -> Result<()> {
+        Ok(())
+    }
+
+    fn decode(bytes: &[u8]) -> Result<(Self, usize)> {
+        if bytes.len() > LIMIT {
+            return Err(Error::Limit);
+        }
+        let mut r = Reader {
+            rest: bytes,
+            budget: LIMIT,
+            depth: 0,
+        };
+        let value = r.get()?;
+        Ok((value, bytes.len() - r.rest.len()))
+    }
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        let mut w = Writer {
+            bytes: Vec::new(),
+            depth: 0,
+            budget: LIMIT,
+        };
+        w.put(self)?;
+        Ok(w.bytes)
+    }
+
+    fn from_content(content: &str) -> Result<Self> {
+        if content.len() > LIMIT.div_ceil(3) * 4 {
+            return Err(Error::Limit);
+        }
+        let bytes = base64::decode(content).map_err(|_| Error::Message)?;
+        Ok(Self::decode(&bytes)?.0)
+    }
+
+    fn content(&self) -> Result<String> {
+        Ok(base64::encode(&self.encode()?))
+    }
+}
+
+#[doc(hidden)]
+pub struct Reader<'a> {
+    rest: &'a [u8],
+    budget: usize,
+    depth: usize,
+}
+
+impl<'a> Reader<'a> {
+    pub(crate) fn get<T: Wire>(&mut self) -> Result<T> {
+        if self.depth >= DEPTH {
+            return Err(Error::Limit);
+        }
+        self.depth += 1;
+        let value = T::read(self);
+        self.depth -= 1;
+        let value = value?;
+        value.check()?;
+        Ok(value)
+    }
+
+    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+        let (data, rest) = self.rest.split_at_checked(n).ok_or(Error::Message)?;
+        charge(&mut self.budget, n)?;
+        self.rest = rest;
+        Ok(data)
+    }
+
+    fn length(&mut self) -> Result<usize> {
+        let count = usize::try_from(self.get::<u64>()?).map_err(|_| Error::Limit)?;
+        // Every element used on this wire takes at least one byte.
+        if count > self.rest.len() {
+            return Err(Error::Message);
+        }
+        Ok(count)
+    }
+}
+
+#[doc(hidden)]
+pub struct Writer {
+    bytes: Vec<u8>,
+    depth: usize,
+    budget: usize,
+}
+
+impl Writer {
+    pub(crate) fn put<T: Wire>(&mut self, value: &T) -> Result<()> {
+        if self.depth >= DEPTH {
+            return Err(Error::Limit);
+        }
+        value.check()?;
+        self.depth += 1;
+        let result = value.write(self);
+        self.depth -= 1;
+        result
+    }
+
+    fn append(&mut self, data: &[u8]) -> Result<()> {
+        charge(&mut self.budget, data.len())?;
+        self.bytes.extend_from_slice(data);
+        Ok(())
+    }
+}
+
+fn charge(budget: &mut usize, n: usize) -> Result<()> {
+    *budget = budget.checked_sub(n).ok_or(Error::Limit)?;
+    Ok(())
+}
+
+fn collection<T>(budget: &mut usize, len: usize) -> Result<()> {
+    charge(budget, len.checked_mul(size_of::<T>()).ok_or(Error::Limit)?)
+}
+
+impl<const N: usize> Wire for [u8; N] {
+    fn read(r: &mut Reader<'_>) -> Result<Self> {
+        r.take(N)?.try_into().map_err(|_| Error::Message)
+    }
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        w.append(self)
+    }
+}
+
+impl Wire for String {
+    fn read(r: &mut Reader<'_>) -> Result<Self> {
+        let n = r.length()?;
+        let data = r.take(n)?;
+        Ok(std::str::from_utf8(data)
+            .map_err(|_| Error::Message)?
+            .into())
+    }
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        w.put(&(self.len() as u64))?;
+        w.append(self.as_bytes())
+    }
+}
+
+impl<T: Wire> Wire for Vec<T> {
+    fn read(r: &mut Reader<'_>) -> Result<Self> {
+        let len = r.length()?;
+        collection::<T>(&mut r.budget, len)?;
+        let mut values = Vec::with_capacity(len);
+        for _ in 0..len {
+            values.push(r.get()?);
+        }
+        Ok(values)
+    }
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        collection::<T>(&mut w.budget, self.len())?;
+        w.put(&(self.len() as u64))?;
+        for item in self {
+            w.put(item)?;
+        }
+        Ok(())
+    }
+}
+
+impl<T: Wire> Wire for Option<T> {
+    fn read(r: &mut Reader<'_>) -> Result<Self> {
+        if r.get::<bool>()? {
+            Ok(Some(r.get()?))
+        } else {
+            Ok(None)
+        }
+    }
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        w.put(&self.is_some())?;
+        if let Some(value) = self {
+            w.put(value)?;
+        }
+        Ok(())
+    }
+}
+
+impl Wire for bool {
+    fn read(r: &mut Reader<'_>) -> Result<Self> {
+        match r.get::<u8>()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(Error::Message),
+        }
+    }
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        w.put(&u8::from(*self))
+    }
+}
