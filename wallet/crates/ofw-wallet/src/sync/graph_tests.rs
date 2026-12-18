@@ -167,3 +167,26 @@ fn i7_repeating_an_old_claim_cannot_block_a_late_parent() {
     assert!(loaded.transactions()[&child.txid()].conflicted);
     assert_eq!(loaded.balance().confirmed_sats, 100);
 }
+
+#[test]
+fn i7_a_spend_contesting_its_parent_cannot_reorder_a_second_input() {
+    let base = received(1);
+    let extra = received(2);
+    let impossible = payment(&[first(&extra), prev(2)], 90, own(), 0);
+    let low = payment(&[first(&base)], 80, own(), 0);
+    let high = payment(&[first(&base), first(&extra)], 175, own(), 0);
+    let entries = vec![
+        confirmed(base, 1),
+        StoredTx::pending(extra, false, false),
+        pending(impossible.clone()),
+        pending(low.clone()),
+        StoredTx::pending(high.clone(), true, true),
+    ];
+    let mut state = wallet();
+    state.apply_sync_update(core(1, entries)).unwrap();
+    let loaded = roundtrip(&state);
+    assert!(loaded.transactions()[&impossible.txid()].conflicted);
+    assert!(!loaded.transactions()[&high.txid()].conflicted);
+    assert!(loaded.transactions()[&low.txid()].conflicted);
+    assert_eq!(loaded.balance().untrusted_pending_sats, 175);
+}

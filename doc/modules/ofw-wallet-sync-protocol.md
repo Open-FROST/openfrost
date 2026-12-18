@@ -55,8 +55,9 @@ Every invariant below holds after every sync, poll, drain, or error call.
   Fresh invalid live claims still fail the batch. Historical conflicts never claim inputs.
   For each contested input, consider confirmed spends first, then active mempool status,
   source trust and descending txid. A lower-ranked spend waits for the stronger spend and
-  its parents. A loser on one input releases its other inputs. If contradictory preferences
-  stall the graph, take the strongest spend whose parents have resolved.
+  its parents. A loser on one input releases its other inputs. If ranking and ancestry form
+  a cycle, relax only the ranking constraints on that cycle. Keep every parent before its
+  children and take the strongest eligible spend first.
   Local trust in pending change requires source trust, active mempool status and only trusted
   wallet inputs. If confirmed value exceeds `MAX_MONEY`, fail closed. If untrusted claims take
   the total over the limit, quarantine the largest positive net claim first, breaking ties by

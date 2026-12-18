@@ -85,11 +85,9 @@ impl WalletState {
 #[derive(Default)]
 pub(super) struct Order {
     children: BTreeMap<Txid, Vec<Txid>>,
-    parents: BTreeMap<Txid, usize>,
     next_spenders: BTreeMap<Txid, Vec<Txid>>,
-    blockers: BTreeMap<Txid, usize>,
+    waiting: BTreeMap<Txid, usize>,
     ready: BTreeSet<Rank>,
-    deferred: BTreeSet<Rank>,
 }
 
 impl Order {
@@ -103,58 +101,108 @@ impl Order {
                     .entry(pair[1])
                     .or_default()
                     .push(pair[0]);
-                *order.blockers.entry(pair[0]).or_default() += 1;
+                *order.waiting.entry(pair[0]).or_default() += 1;
             }
         }
         for (&id, tx) in &wallet.txs {
-            let mut waiting = 0;
+            let waiting = order.waiting.entry(id).or_default();
             for op in inputs(tx) {
                 if wallet.txs.contains_key(&op.txid) {
                     order.children.entry(op.txid).or_default().push(id);
-                    waiting += 1;
+                    *waiting += 1;
                 }
             }
-            if waiting == 0 {
-                order.queue(wallet, id);
-            } else {
-                order.parents.insert(id, waiting);
+            if *waiting == 0 {
+                order.ready.insert(rank(tx));
             }
         }
         order
     }
 
-    fn queue(&mut self, wallet: &WalletState, id: Txid) {
-        let key = rank(&wallet.txs[&id]);
-        if self.blockers.get(&id).is_some_and(|&n| n > 0) {
-            self.deferred.insert(key);
-        } else {
-            self.ready.insert(key);
-        }
-    }
-
     pub(super) fn next(&mut self, wallet: &WalletState) -> Option<Txid> {
-        // An inconsistent claim can compete with its own ancestor. If only priority
-        // edges prevent progress, a parent must win over its dependent child.
-        let (_, _, _, id) = self.ready.pop_last().or_else(|| self.deferred.pop_last())?;
+        if self.ready.is_empty() && !self.next_spenders.is_empty() {
+            self.break_cycles(wallet);
+        }
+        let (_, _, _, id) = self.ready.pop_last()?;
         for child in self.children.remove(&id).unwrap_or_default() {
-            if release(&mut self.parents, child) {
-                self.queue(wallet, child);
-            }
+            self.release(wallet, child);
         }
         for other in self.next_spenders.remove(&id).unwrap_or_default() {
-            if release(&mut self.blockers, other) {
-                let key = rank(&wallet.txs[&other]);
-                if self.deferred.remove(&key) {
-                    self.ready.insert(key);
-                }
-            }
+            self.release(wallet, other);
         }
         Some(id)
     }
-}
 
-fn release(counts: &mut BTreeMap<Txid, usize>, id: Txid) -> bool {
-    let n = counts.get_mut(&id).expect("every dependency was counted");
-    *n -= 1;
-    *n == 0
+    fn release(&mut self, wallet: &WalletState, id: Txid) {
+        let count = self
+            .waiting
+            .get_mut(&id)
+            .expect("every dependency was counted");
+        *count -= 1;
+        if *count == 0 {
+            self.ready.insert(rank(&wallet.txs[&id]));
+        }
+    }
+
+    /// A child can contest an input its own parent needs. Relax only priority
+    /// edges on cycles. Otherwise a stalled parent could make an unrelated rival win.
+    fn break_cycles(&mut self, wallet: &WalletState) {
+        let components = self.components();
+        let mut released = Vec::new();
+        for (id, others) in &mut self.next_spenders {
+            others.retain(|other| {
+                if components[id] == components[other] {
+                    released.push(*other);
+                    return false;
+                }
+                true
+            });
+        }
+        for id in released {
+            self.release(wallet, id);
+        }
+    }
+
+    /// Kosaraju's two passes only run if ranking and ancestry disagree. Use
+    /// explicit stacks so a long chain cannot exhaust the call stack.
+    fn components(&self) -> BTreeMap<Txid, Txid> {
+        let mut reverse = BTreeMap::<Txid, Vec<Txid>>::new();
+        for (&id, edges) in self.children.iter().chain(&self.next_spenders) {
+            for &next in edges {
+                reverse.entry(next).or_default().push(id);
+            }
+        }
+        let mut groups = BTreeMap::new();
+        for root in self.postorder().into_iter().rev() {
+            let mut todo = vec![root];
+            while let Some(id) = todo.pop() {
+                if let std::collections::btree_map::Entry::Vacant(entry) = groups.entry(id) {
+                    entry.insert(root);
+                    todo.extend(reverse.remove(&id).unwrap_or_default());
+                }
+            }
+        }
+        groups
+    }
+
+    fn postorder(&self) -> Vec<Txid> {
+        let mut visited = BTreeSet::new();
+        let mut order = Vec::new();
+        for &root in self.children.keys().chain(self.next_spenders.keys()) {
+            let mut stack = vec![(root, false)];
+            while let Some((id, done)) = stack.pop() {
+                if done {
+                    order.push(id);
+                } else if visited.insert(id) {
+                    stack.push((id, true));
+                    for edges in [&self.children, &self.next_spenders] {
+                        if let Some(next) = edges.get(&id) {
+                            stack.extend(next.iter().map(|&child| (child, false)));
+                        }
+                    }
+                }
+            }
+        }
+        order
+    }
 }
