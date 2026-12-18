@@ -1,0 +1,71 @@
+use crate::{channel::*, creation::*, event::Identity, message::*, vectors::raw, wire::Wire};
+
+fn init() -> ChannelInitData {
+    ChannelInitData::decode(&raw("ChannelInitData")).unwrap().0
+}
+
+fn rng(b: &mut [u8]) -> std::io::Result<()> {
+    b.fill(3);
+    Ok(())
+}
+
+#[test]
+fn derive_channel_and_check_owner_lists() {
+    let mut data = init();
+    let channel = data.signing_secret().unwrap().channel(Scope::Signing(None));
+    let mut expected = init();
+    let wallet = Wallet {
+        purpose: expected.purpose,
+        owners: Owners::Exact(&expected.participants),
+    };
+    assert!(channel.check_wallet(&data, Some(&wallet)).is_ok());
+    data.participants.reverse();
+    data.key_name.clear();
+    assert!(channel.check_wallet(&data, Some(&wallet)).is_ok());
+    data.participants.pop();
+    assert!(channel.check_wallet(&data, Some(&wallet)).is_err());
+    expected.participants.remove(0);
+    let partial = Wallet {
+        purpose: expected.purpose,
+        owners: Owners::Known(&expected.participants),
+    };
+    assert!(channel.check_wallet(&init(), Some(&partial)).is_ok());
+    data.participants[0].pubkey = [7; 32];
+    assert!(channel.check_wallet(&data, Some(&partial)).is_err());
+    assert!(channel.check_wallet(&init(), None).is_err());
+    let mut other = init();
+    other.purpose = KeyPurpose::Nostr;
+    assert!(channel.check_wallet(&other, Some(&partial)).is_err());
+    other = init();
+    other.root_shared_key.reverse();
+    assert!(channel.check_wallet(&other, Some(&partial)).is_err());
+}
+
+#[test]
+fn reject_duplicate_owners_and_zero_root() {
+    let mut data = init();
+    data.participants[0].pubkey = data.participants[1].pubkey;
+    assert!(data.encode().is_err());
+    let mut data = init();
+    let repeated = data.participants[1].share_indices[0];
+    data.participants[0].share_indices.push(repeated);
+    assert!(data.encode().is_err());
+    let mut data = init();
+    data.root_shared_key[0] = [0; 33];
+    assert!(data.signing_secret().is_err());
+    data.root_shared_key.clear();
+    assert!(data.signing_secret().is_err());
+}
+
+#[test]
+fn invites_use_ecdh_and_the_selected_recipient() {
+    let host = Identity::from_bytes(&[1; 32]).unwrap();
+    let peer = Identity::from_bytes(&[2; 32]).unwrap();
+    let secret = ChannelSecret::generate(&mut rng).unwrap();
+    let invite = secret.invite(&host, peer.public_key(), &mut rng).unwrap();
+    assert_eq!(invite.ciphertext.len(), 99);
+    let channel = invite.open(&peer, host.public_key()).unwrap();
+    assert_eq!(channel.id(), secret.channel(Scope::Protocol).id());
+    assert!(invite.open(&host, peer.public_key()).is_err());
+    assert!(invite.open(&peer, peer.public_key()).is_err());
+}

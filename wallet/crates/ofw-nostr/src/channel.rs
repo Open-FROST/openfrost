@@ -11,6 +11,7 @@ use ofw_secret::{wipe, Secret};
 use secp256k1::XOnlyPublicKey;
 use sha2::{Digest, Sha256};
 
+mod invite;
 mod link;
 pub use link::{Binding, Flow, Link};
 

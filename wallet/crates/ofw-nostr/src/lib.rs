@@ -5,11 +5,6 @@
 
 use std::{fmt, io};
 
-pub mod nip44;
-
-#[cfg(test)]
-mod fixtures;
-
 /// Supply a CSPRNG that fills the entire slice on success.
 pub type Random<'a> = dyn FnMut(&mut [u8]) -> io::Result<()> + 'a;
 pub type Result<T> = std::result::Result<T, Error>;
@@ -44,16 +39,27 @@ macro_rules! redact {
     };
 }
 use redact;
-pub mod event;
-#[cfg(test)]
-mod event_tests;
 
 pub mod channel;
+pub mod creation;
+pub mod event;
+pub mod inner;
 pub mod message;
+pub mod nip44;
+pub mod profile;
+pub mod wire;
+
+#[cfg(test)]
+mod creation_tests;
+#[cfg(test)]
+mod event_tests;
+#[cfg(test)]
+mod fixtures;
+#[cfg(test)]
+mod inner_tests;
 #[cfg(test)]
 mod message_tests;
 #[cfg(test)]
 mod vectors;
-pub mod wire;
 #[cfg(test)]
 mod wire_tests;
