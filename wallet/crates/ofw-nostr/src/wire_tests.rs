@@ -51,3 +51,11 @@ impl Wire for Deep {
         w.put(self)
     }
 }
+
+#[test]
+fn sets_have_one_ascending_encoding() {
+    use std::collections::BTreeSet;
+    check(BTreeSet::from([251u16, 2, 1]), "030102fbfb00");
+    assert!(BTreeSet::<u16>::decode(&[2, 1, 1]).is_err());
+    assert!(BTreeSet::<u16>::decode(&[2, 2, 1]).is_err());
+}

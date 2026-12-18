@@ -168,6 +168,31 @@ impl<T: Wire> Wire for Vec<T> {
     }
 }
 
+impl<T: Wire + Ord> Wire for std::collections::BTreeSet<T> {
+    fn read(r: &mut Reader<'_>) -> Result<Self> {
+        let len = r.length()?;
+        collection::<T>(&mut r.budget, len)?;
+        let mut result = Self::new();
+        for _ in 0..len {
+            let next = r.get::<T>()?;
+            if result.last().is_some_and(|last| last >= &next) {
+                return Err(Error::Message);
+            }
+            result.insert(next);
+        }
+        Ok(result)
+    }
+
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        collection::<T>(&mut w.budget, self.len())?;
+        w.put(&(self.len() as u64))?;
+        for element in self {
+            w.put(element)?;
+        }
+        Ok(())
+    }
+}
+
 impl<T: Wire> Wire for Option<T> {
     fn read(r: &mut Reader<'_>) -> Result<Self> {
         if r.get::<bool>()? {
