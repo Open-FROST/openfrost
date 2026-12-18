@@ -140,7 +140,8 @@ A successful wire decode does not authorize a signer, transaction or task.
   It checks counts before allocation and rejects zero-length byte arrays.
   A root polynomial needs a nonzero constant and valid points. Later
   coefficients may be zero. Standalone signer labels must meet the same
-  field limits as announcements. `decode` reports bytes consumed.
+  field limits as announcements. The reader checks both borrowed fields
+  before allocating strings. `decode` reports bytes consumed.
   Readers ignore later fields, except the two optional signer extensions.
   Only a top-level message can carry labels. A discarded extension changes
   neither the consumed length nor the budget. Valid hardware labels survive
@@ -152,7 +153,9 @@ A successful wire decode does not authorize a signer, transaction or task.
   `UnsignedEvent` needs a 64-character lowercase hex id, an x-only curve point
   and 32 hash bytes. Stage 2 must recompute the event hash and authorize the key.
 - The [wire vectors](../protocol/vectors/README.md) use some synthetic ids.
-  Plain id fields preserve their bytes. Signing keys and link hosts must
+  Like Frostsnap, the roster reader treats a coordinator key as 32 opaque
+  bytes. It rejects duplicate keys and duplicate share indices, including
+  repeats within a single `ParticipantShares`. Signing keys and link hosts must
   parse as curve points. Stage 2 must validate registration ids, membership,
   invite selection, proof validity, tasks and wallet ownership before use.
 - Draft 0.1 requires a version byte of 2 and normal address indices below

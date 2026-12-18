@@ -167,12 +167,24 @@ RecoveryChannelMetadata {
 record!(
     /// The share assignments of one coordinator.
     ParticipantShares {
-        /// The coordinator’s Nostr public key.
+        /// The coordinator's Nostr key bytes. This field does not establish a signing identity.
         pubkey: [u8;32],
         /// The share indexes assigned to this coordinator.
         share_indices: Vec<ShareIndex>,
     },
-    |p:&ParticipantShares|p.share_indices.iter().try_for_each(small_index));
+    |p: &ParticipantShares| p.check_indices(&mut BTreeSet::new())
+);
+
+impl ParticipantShares {
+    fn check_indices(&self, seen: &mut BTreeSet<ShareIndex>) -> Result<()> {
+        for index in &self.share_indices {
+            small_index(index)?;
+            require(seen.insert(*index))?;
+        }
+        Ok(())
+    }
+}
+
 record!(
     /// Signing-channel creation data bound to a wallet or pinned creation event.
     ChannelInitData {
@@ -196,11 +208,8 @@ pub(crate) fn check_participants(participants: &[ParticipantShares]) -> Result<(
     let mut members = BTreeSet::new();
     let mut indices = BTreeSet::new();
     for member in participants {
-        member.check()?;
         require(members.insert(member.pubkey))?;
-        for index in &member.share_indices {
-            require(indices.insert(*index))?;
-        }
+        member.check_indices(&mut indices)?;
     }
     Ok(())
 }

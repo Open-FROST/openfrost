@@ -53,26 +53,33 @@ SharePost {
     needs_consolidation: bool,
 });
 
-record!(
-    /// Advisory manufacturer and model from a hardware signer announcement.
-    ThirdPartySigner {
-        /// Printable ASCII manufacturer name, 1 to 32 bytes.
-        manufacturer: String,
-        /// Printable ASCII model name, 1 to 32 bytes.
-        model: String,
-    },
-    |s: &ThirdPartySigner| require(s.valid())
-);
+/// Advisory manufacturer and model from a hardware signer announcement.
+#[cfg_attr(test, derive(PartialEq))]
+pub struct ThirdPartySigner {
+    /// Printable ASCII manufacturer name, 1 to 32 bytes.
+    pub manufacturer: String,
+    /// Printable ASCII model name, 1 to 32 bytes.
+    pub model: String,
+}
 
 const MAX_LABEL: usize = 32;
-impl ThirdPartySigner {
-    fn valid(&self) -> bool {
-        [&self.manufacturer, &self.model].into_iter().all(|s| {
-            (1..=MAX_LABEL).contains(&s.len())
-                && !s.starts_with(' ')
-                && !s.ends_with(' ')
-                && s.bytes().all(|c| (b' '..=b'~').contains(&c))
-        })
+fn valid_field(s: &str) -> bool {
+    (1..=MAX_LABEL).contains(&s.len())
+        && !s.starts_with(' ')
+        && !s.ends_with(' ')
+        && s.bytes().all(|c| (b' '..=b'~').contains(&c))
+}
+
+impl Wire for ThirdPartySigner {
+    fn read(r: &mut Reader<'_>) -> Result<Self> {
+        read_label(r, true)?.ok_or(Error::Message)
+    }
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        w.put(&self.manufacturer)?;
+        w.put(&self.model)
+    }
+    fn check(&self) -> Result<()> {
+        require(valid_field(&self.manufacturer) && valid_field(&self.model))
     }
 }
 
@@ -85,20 +92,16 @@ fn field<'a>(r: &mut Reader<'a>) -> Result<&'a str> {
     std::str::from_utf8(r.take(n)?).map_err(|_| Error::Message)
 }
 
-fn label(r: &mut Reader<'_>, kind: &DeviceKind) -> Result<Option<ThirdPartySigner>> {
+fn read_label(r: &mut Reader<'_>, hardware: bool) -> Result<Option<ThirdPartySigner>> {
     let manufacturer = field(r)?;
     let model = field(r)?;
-    if !matches!(kind, DeviceKind::Frostsnap)
-        || manufacturer.len() > MAX_LABEL
-        || model.len() > MAX_LABEL
-    {
+    if !hardware || !valid_field(manufacturer) || !valid_field(model) {
         return Ok(None);
     }
-    let value = ThirdPartySigner {
+    Ok(Some(ThirdPartySigner {
         manufacturer: manufacturer.into(),
         model: model.into(),
-    };
-    Ok(value.valid().then_some(value))
+    }))
 }
 
 fn labels(r: &mut Reader<'_>, devices: &[DeviceRegistration]) -> Result<Labels> {
@@ -108,7 +111,7 @@ fn labels(r: &mut Reader<'_>, devices: &[DeviceRegistration]) -> Result<Labels> 
     let mut labels = Vec::with_capacity(len);
     for device in devices {
         labels.push(if r.get::<bool>()? {
-            label(r, &device.kind)?
+            read_label(r, matches!(device.kind, DeviceKind::Frostsnap))?
         } else {
             None
         });
@@ -229,7 +232,8 @@ impl Wire for RecoveryLobbyMessage {
             0 => Ok(Self::Presence),
             1 => {
                 let post: SharePost = r.get()?;
-                let signer = r.extension(|r| label(r, &post.device_kind)?.ok_or(Error::Message));
+                let hardware = matches!(post.device_kind, DeviceKind::Frostsnap);
+                let signer = r.extension(|r| read_label(r, hardware)?.ok_or(Error::Message));
                 Ok(Self::Share { post, signer })
             }
             2 => Ok(Self::Finish {

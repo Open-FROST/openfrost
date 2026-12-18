@@ -4,6 +4,19 @@ fn init() -> ChannelInitData {
     ChannelInitData::decode(&raw("ChannelInitData")).unwrap().0
 }
 
+#[test]
+fn standalone_participant_rejects_duplicate_shares_but_keeps_opaque_keys() {
+    let mut participant = init().participants.remove(0);
+    participant.pubkey = [0xff; 32];
+    let encoded = participant.encode().unwrap();
+    assert!(ParticipantShares::decode(&encoded).unwrap().0 == participant);
+    participant.share_indices[1] = participant.share_indices[0];
+    let indices = participant.share_indices.encode().unwrap();
+    let bytes = [participant.pubkey.as_slice(), indices.as_ref()].concat();
+    assert!(ParticipantShares::decode(&bytes).is_err());
+    assert!(participant.encode().is_err());
+}
+
 fn rng(b: &mut [u8]) -> std::io::Result<()> {
     b.fill(3);
     Ok(())
