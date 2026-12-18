@@ -162,16 +162,14 @@ fn link_ownership_covers_success_and_failure() {
 }
 
 #[test]
-fn malformed_base64_drops_its_destination() {
+fn malformed_base64_fails_before_writing_a_destination() {
     watch::take();
     for bad in ["Ag=", "AB==", "A===", "AQ-=", "AQ==\\n"] {
         assert!(u8::from_content(bad).is_err());
     }
-    let watched = watch::take();
-    assert!(!watched.is_empty());
-    for record in watched {
-        assert!(record.after().bytes.iter().all(|b| *b == 0));
-    }
+    assert!(watch::take().is_empty());
+    assert!(bool::from_content("/w==").is_err());
+    assert_wiped(&[255]);
 }
 
 #[test]

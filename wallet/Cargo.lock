@@ -481,7 +481,6 @@ dependencies = [
 name = "ofw-nostr"
 version = "0.1.0"
 dependencies = [
- "base64ct",
  "chacha20",
  "hkdf",
  "hmac",

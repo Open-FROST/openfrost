@@ -5,7 +5,8 @@ use std::io;
 
 use ofw_secret::Secret;
 
-use crate::CodecError;
+mod decode;
+pub use decode::{decode, decode_secret};
 
 /// This is the standard alphabet. Each symbol's value is its index.
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -153,63 +154,6 @@ fn encode_group(group: &[u8], mut emit: impl FnMut(u8)) {
     for _ in symbols..GROUP_SYMBOLS {
         emit(PAD);
     }
-}
-
-/// `decode` reads base64 with the standard alphabet and `=` padding, and refuses any other form.
-///
-/// It checks the text in three steps, and the first step that fails gives the error.
-///
-/// 1. Every character must be a symbol or `=`. Whitespace, the URL-safe `-` and `_`, and any
-///    other character give [`CodecError::InvalidChar`] at the first such character.
-/// 2. The text's length must be a multiple of four, with at most two `=` and only at its end.
-///    Otherwise the error is [`CodecError::BadPadding`].
-/// 3. The bits the last symbol holds after the last whole byte must be zero. Otherwise the error
-///    is [`CodecError::NonZeroTrailingBits`].
-pub fn decode(text: &str) -> Result<Vec<u8>, CodecError> {
-    let symbols = text.as_bytes();
-    if let Some(at) = symbols
-        .iter()
-        .position(|&symbol| symbol != PAD && VALUES[usize::from(symbol)] == NOT_A_SYMBOL)
-    {
-        return Err(CodecError::InvalidChar { at });
-    }
-    let body = unpadded(symbols)?;
-    let mut bytes = Vec::with_capacity(symbols.len() / GROUP_SYMBOLS * GROUP_BYTES);
-    for group in body.chunks(GROUP_SYMBOLS) {
-        decode_group(group, &mut bytes)?;
-    }
-    Ok(bytes)
-}
-
-/// This splits the padding off, and checks that the padding fills out the last group and nothing
-/// else. The symbols before the padding hold no `=`.
-fn unpadded(symbols: &[u8]) -> Result<&[u8], CodecError> {
-    let end = symbols
-        .iter()
-        .position(|&symbol| symbol == PAD)
-        .unwrap_or(symbols.len());
-    let (body, padding) = symbols.split_at(end);
-    let padded = padding.len() <= MAX_PADDING && padding.iter().all(|&symbol| symbol == PAD);
-    if padded && symbols.len().is_multiple_of(GROUP_SYMBOLS) {
-        Ok(body)
-    } else {
-        Err(CodecError::BadPadding)
-    }
-}
-
-/// This decodes one group of two to four symbols onto `bytes`, after it checks that the bits
-/// after the group's last whole byte are zero. Every symbol must be in the alphabet.
-fn decode_group(group: &[u8], bytes: &mut Vec<u8>) -> Result<(), CodecError> {
-    let count = group.len() * SYMBOL_BITS / BYTE_BITS;
-    let spare = group.len() * SYMBOL_BITS - count * BYTE_BITS;
-    let values = group.iter().map(|&symbol| VALUES[usize::from(symbol)]);
-    let bits = join(values, SYMBOL_BITS);
-    if bits & ((1 << spare) - 1) != 0 {
-        return Err(CodecError::NonZeroTrailingBits);
-    }
-    let whole = (bits >> spare).to_be_bytes();
-    bytes.extend_from_slice(&whole[whole.len() - count..]);
-    Ok(())
 }
 
 /// This joins values of `width` bits each into one number, first value highest. A group holds at

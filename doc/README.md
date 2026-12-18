@@ -97,6 +97,8 @@ These docs are for developers who work on this repository's code.
 - [modules/signer-core.md](modules/signer-core.md),
   [modules/signer-desktop.md](modules/signer-desktop.md) and
   [modules/signer-laptop.md](modules/signer-laptop.md) describe each crate's internals.
+- [modules/ofw-codec.md](modules/ofw-codec.md) covers strict hex and Base64 and the buffers
+  for secret input and output.
 - [modules/ofw-core-rpc.md](modules/ofw-core-rpc.md) describes the Bitcoin Core JSON-RPC client,
   wiped cookie auth, fixed-point parsing, and watch-only wallet calls.
 - [modules/ofw-font.md](modules/ofw-font.md) describes how the wallet reads its font, draws glyphs

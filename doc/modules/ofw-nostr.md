@@ -11,9 +11,8 @@ The [wallet design](../design/wallet.md#modules) names `schnorr_fun` for NIP-01.
 The wallet hasn't vendored that crate. The wallet uses libsecp256k1's BIP-340
 signatures and ECDH through `secp256k1`, under the same
 [crypto exception](../design/wallet.md#dependencies). RustCrypto supplies
-SHA-256, HMAC, HKDF and ChaCha20. The wallet uses `ofw-codec` for strict hex
-and Base64 output, the vendored `base64ct` for decoding directly into a
-wiping buffer, and `ofw-json` for parsing and canonical JSON.
+SHA-256, HMAC, HKDF and ChaCha20. The wallet uses [`ofw-codec`](ofw-codec.md)
+for strict hex and Base64 and `ofw-json` for parsing and canonical JSON.
 
 Pass a fallible CSPRNG such as `ofw_os::random_bytes` to each send. It must
 fill the whole slice on success. An entropy failure stops the operation.
@@ -52,6 +51,8 @@ when a later field fails. Use `from_bytes` to import either field and
 and `Event::json` use `Text`. Both wrappers own a `Secret`, redact debug
 output and omit ordinary equality outside unit tests. The parser streams
 event content into wiping storage. Hashing and serialization borrow fields.
+The Base64 decoder checks the entire text before writing message bytes
+directly into a `Secret`. Even padded endings need no temporary arrays.
 Each temporary encoding lasts for its operation. Each returned buffer
 lasts until the caller drops the buffer or its enclosing event.
 

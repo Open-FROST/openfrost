@@ -1,7 +1,6 @@
 //! Bincode 2 standard encoding for the closed set of coordination types.
 //! The top-level decoder reports consumed bytes so callers can skip future fields.
 use crate::{Encoded, Error, Result, Text};
-use base64ct::{Base64, Encoding};
 use ofw_codec::base64;
 use ofw_secret::Secret;
 
@@ -56,10 +55,8 @@ pub trait Wire: Sized {
         if len > LIMIT {
             return Err(Error::Limit);
         }
-        let mut bytes = Encoded(Secret::zeroed(len));
-        let decoded =
-            Base64::decode(content, bytes.0.as_mut_bytes()).map_err(|_| Error::Message)?;
-        Ok(Self::decode(decoded)?.0)
+        let bytes = Encoded(base64::decode_secret(content).map_err(|_| Error::Message)?);
+        Ok(Self::decode(&bytes)?.0)
     }
 
     /// Encode the message and its Base64 directly in wiping storage.

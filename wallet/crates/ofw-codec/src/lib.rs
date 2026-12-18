@@ -12,6 +12,7 @@
 //! [`base64::encode_into`] writes base64 straight into a caller's writer through a four-byte
 //! `Secret` block. Unit tests watch that block through `ofw-secret`'s drop hook on both normal
 //! completion and writer failure.
+//! [`base64::decode_secret`] checks the full input before writing into a fixed wiping buffer.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
