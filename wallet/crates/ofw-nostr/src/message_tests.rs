@@ -232,3 +232,19 @@ fn app_keys_do_not_carry_manufacturer_labels() {
     *signer = Some(ThirdPartySigner::decode(SIGNER).unwrap().0);
     assert!(share.encode().is_err());
 }
+
+#[test]
+fn overlong_neighbor_does_not_hide_a_valid_hardware_label() {
+    let mut base = raw("KeygenLobbyMessage::Register");
+    *base.last_mut().unwrap() = 0;
+    let mut encoded = base.clone();
+    encoded.extend([2, 1, 33]);
+    encoded.extend([b'a'; 33]);
+    encoded.extend(b"\x01x\x01");
+    encoded.extend(SIGNER);
+    let (decoded, used) = KeygenLobbyMessage::decode(&encoded).unwrap();
+    assert_eq!(used, encoded.len());
+    let normalized = decoded.encode().unwrap();
+    assert_eq!(&normalized[..base.len()], base);
+    assert_eq!(&normalized[base.len()..], [&[2, 0, 1][..], SIGNER].concat());
+}
