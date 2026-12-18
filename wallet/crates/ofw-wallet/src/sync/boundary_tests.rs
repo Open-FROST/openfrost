@@ -172,3 +172,36 @@ fn i7_reorg_of_a_mature_coinbase_does_not_strand_its_pending_child() {
     assert!(roundtrip(&state).transactions()[&spend.txid()].conflicted);
     assert_eq!(state.balance(), Balance::default());
 }
+
+#[test]
+fn i1_rejects_impossible_record_counts_before_touching_a_bad_tx() {
+    // An empty wallet ends with two u32 lengths for transactions and label bytes.
+    let mut bytes = wallet().to_snapshot_bytes();
+    bytes.truncate(bytes.len() - 2 * size_of::<u32>());
+    let mut malformed = vec![0; size_of::<bitcoin::Txid>()];
+    malformed.extend_from_slice(&1u32.to_le_bytes());
+    malformed.push(0);
+    bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+    bytes.extend(malformed);
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    assert_eq!(
+        WalletState::from_snapshot_bytes(&bytes, NET).unwrap_err(),
+        WalletError::InvalidSnapshot
+    );
+}
+
+#[test]
+fn i1_rejects_impossible_label_exports_before_json_parsing() {
+    let too_long = vec![b'x'; crate::bip329::MAX_STORE_BYTES];
+    let too_many = b"x\n".repeat(MAX_BIP329_RECORDS + 1);
+    for body in [too_long, too_many] {
+        let mut bytes = wallet().to_snapshot_bytes();
+        bytes.truncate(bytes.len() - size_of::<u32>());
+        bytes.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        bytes.extend(body);
+        assert_eq!(
+            WalletState::from_snapshot_bytes(&bytes, NET).unwrap_err(),
+            WalletError::InvalidSnapshot
+        );
+    }
+}

@@ -204,7 +204,9 @@ The fields below occur once, in this order.
 5. A byte field containing the canonical BIP-329 JSON Lines export. Label suggestion order is
    transient. Freeze flags persist with the labels.
 
-Restore rejects inputs over 16 MiB before parsing. It checks the network, replays headers,
+Restore rejects inputs over 16 MiB before parsing. It bounds the transaction count by the space
+left for records and checks the label export limits before JSON decoding. Every decoded raw
+transaction must reproduce the supplied bytes by consensus serialization. It checks the network, replays headers,
 verifies each raw transaction against its txid, rechecks the index, and imports the labels.
 It requires an identical re-encoding. It rebuilds balances, summaries and UTXOs. Stored
 checkpoint data, historical proof results and backend observations rely on authentication.

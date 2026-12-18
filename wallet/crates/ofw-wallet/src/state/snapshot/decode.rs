@@ -10,6 +10,10 @@ use crate::{
     WalletDescriptor, WalletError, WalletNetwork, WalletState, PRIOR_TIMES_LEN,
 };
 
+// One empty-script input and one empty-script output, without witness.
+const MIN_RAW_BYTES: usize = 60;
+const MIN_RECORD_BYTES: usize = Txid::LEN + size_of::<u32>() + MIN_RAW_BYTES + size_of::<u8>();
+
 struct Reader<'a>(&'a [u8]);
 
 impl WalletState {
@@ -100,8 +104,20 @@ impl<'a> Reader<'a> {
             .headers
             .apply_headers(cp.height() + 1, self.take(len)?.as_chunks().0)?;
         self.transactions(&mut wallet)?;
-        wallet.labels.import_jsonl(self.text()?)?;
+        self.labels(&mut wallet)?;
         Ok(wallet)
+    }
+
+    fn labels(&mut self, wallet: &mut WalletState) -> Result<(), WalletError> {
+        // The store counts one final newline beyond the canonical export.
+        let export = self.text()?;
+        if export.len() >= crate::bip329::MAX_STORE_BYTES
+            || export.lines().nth(crate::MAX_BIP329_RECORDS).is_some()
+        {
+            return Err(InvalidSnapshot);
+        }
+        wallet.labels.import_jsonl(export)?;
+        Ok(())
     }
 
     fn checkpoint(&mut self, network: WalletNetwork) -> Result<Checkpoint, WalletError> {
@@ -123,7 +139,16 @@ impl<'a> Reader<'a> {
     }
 
     fn transactions(&mut self, wallet: &mut WalletState) -> Result<(), WalletError> {
-        for _ in 0..self.number()? {
+        let count = self.number()? as usize;
+        let room = self
+            .0
+            .len()
+            .checked_sub(size_of::<u32>())
+            .ok_or(InvalidSnapshot)?;
+        if count > room / MIN_RECORD_BYTES {
+            return Err(InvalidSnapshot);
+        }
+        for _ in 0..count {
             let id = Txid::from_byte_array(self.array()?);
             let verified = verify_raw_tx(self.field()?, Some(id))?;
             let entry = match self.array()? {
