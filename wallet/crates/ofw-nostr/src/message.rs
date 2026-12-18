@@ -1,0 +1,197 @@
+//! Draft 0.1 bincode payloads. Fields called ids stay byte arrays on the
+//! wire, including the synthetic ids in the published vectors. A decoder
+//! cannot establish membership, ownership or the validity of a proof.
+
+use crate::{
+    wire::{Reader, Wire, Writer},
+    Error, Result,
+};
+use secp256k1::{PublicKey, Scalar};
+use std::collections::BTreeSet;
+
+// Keep each record's read and write order in one declaration.
+macro_rules! record {
+    ($name:ident { $($field:ident : $ty:ty),+ $(,)? } $(, $validate:expr)?) => {
+        #[cfg_attr(test,derive(PartialEq))]
+        pub struct $name {$(pub $field:$ty),+}
+        impl Wire for $name {
+            fn read(r:&mut Reader<'_>)->Result<Self> {
+                Ok(Self{$($field:r.get()?),+})
+            }
+            fn write(&self,w:&mut Writer)->Result<()> {
+                $(w.put(&self.$field)?;)+
+                Ok(())
+            }
+            $(fn check(&self)->Result<()> {($validate)(self)})?
+        }
+    }
+}
+
+macro_rules! variants {
+    ($name:ident { $($index:literal => $variant:ident $({$($field:ident:$ty:ty),+ $(,)?})?),+ $(,)? } $(, $validate:expr)?) => {
+        #[cfg_attr(test,derive(PartialEq))]
+        pub enum $name { $($variant $({$($field:$ty),+})?),+ }
+        impl Wire for $name {
+            fn read(r:&mut Reader<'_>)->Result<Self> {
+                match r.get::<u32>()? {
+                    $($index=>Ok(Self::$variant $({$($field:r.get()?),+})?),)+
+                    _=>Err(Error::Message),
+                }
+            }
+            fn write(&self,w:&mut Writer)->Result<()> {
+                match self {
+                    $(Self::$variant $({$($field),+})? => {
+                        w.put(&($index as u32))?;
+                        $($(w.put($field)?;)+)?
+                    })+
+                }
+                Ok(())
+            }
+            $(fn check(&self)->Result<()> {($validate)(self)})?
+        }
+    }
+}
+
+mod lobby;
+mod signing;
+pub use lobby::*;
+pub use signing::*;
+
+pub type Point = [u8; 33];
+pub type ShareIndex = [u8; 32];
+pub type DeviceId = [u8; 33];
+
+fn require(ok: bool) -> Result<()> {
+    if ok {
+        Ok(())
+    } else {
+        Err(Error::Message)
+    }
+}
+
+fn point(bytes: &[u8], zero: bool) -> Result<()> {
+    require((zero && bytes == [0; 33]) || PublicKey::from_slice(bytes).is_ok())
+}
+
+fn scalar(bytes: [u8; 32], zero: bool) -> Result<()> {
+    require((zero || bytes != [0; 32]) && Scalar::from_be_bytes(bytes).is_ok())
+}
+
+fn small_index(index: &ShareIndex) -> Result<()> {
+    require(index[..28] == [0; 28] && index[28..] != [0; 4])
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Network {
+    Bitcoin,
+    Testnet,
+    Testnet4,
+    Signet,
+    Regtest,
+}
+const NETWORKS: [Network; 5] = [
+    Network::Bitcoin,
+    Network::Testnet,
+    Network::Testnet4,
+    Network::Signet,
+    Network::Regtest,
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum KeyPurpose {
+    Test,
+    Bitcoin(Network),
+    Nostr,
+}
+
+impl Wire for KeyPurpose {
+    fn read(r: &mut Reader<'_>) -> Result<Self> {
+        match r.get::<u32>()? {
+            0 => Ok(Self::Test),
+            1 => NETWORKS
+                .get(r.get::<u32>()? as usize)
+                .copied()
+                .map(Self::Bitcoin)
+                .ok_or(Error::Message),
+            2 => Ok(Self::Nostr),
+            _ => Err(Error::Message),
+        }
+    }
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        match self {
+            Self::Test => w.put(&0u32),
+            Self::Bitcoin(network) => {
+                w.put(&1u32)?;
+                w.put(&(*network as u32))
+            }
+            Self::Nostr => w.put(&2u32),
+        }
+    }
+}
+
+record!(LobbyChannelMetadata {
+    key_name: String,
+    purpose: KeyPurpose
+});
+record!(RecoveryChannelMetadata {key_name:String,purpose:KeyPurpose,threshold_hint:Option<u16>});
+record!(ParticipantShares {pubkey:[u8;32],share_indices:Vec<ShareIndex>},
+    |p:&ParticipantShares|p.share_indices.iter().try_for_each(small_index));
+record!(ChannelInitData {
+    key_name:String,purpose:KeyPurpose,root_shared_key:Vec<Point>,participants:Vec<ParticipantShares>,
+},check_creation);
+
+fn check_creation(init: &ChannelInitData) -> Result<()> {
+    require(!init.root_shared_key.is_empty())?;
+    for (i, coefficient) in init.root_shared_key.iter().enumerate() {
+        point(coefficient, i != 0)?;
+    }
+    let mut members = BTreeSet::new();
+    let mut indices = BTreeSet::new();
+    for member in &init.participants {
+        require(members.insert(member.pubkey))?;
+        for index in &member.share_indices {
+            require(indices.insert(*index))?;
+        }
+    }
+    Ok(())
+}
+
+record!(
+    KeygenProtocolMessage {
+        from: DeviceId,
+        payload: RemoteKeygenPayload
+    },
+    |m: &KeygenProtocolMessage| point(&m.from, false)
+);
+
+variants!(RemoteKeygenPayload {
+    0=>Input{com:Vec<Point>,pop:[u8;64],encrypted_shares:Vec<[u8;32]>,encryption_nonce:Point},
+    1=>Certification{gamma:Point,challenge:[u8;32],response:[u8;32]},
+    2=>Ack{session_hash:[u8;32]},
+},check_dkg);
+
+fn check_dkg(payload: &RemoteKeygenPayload) -> Result<()> {
+    match payload {
+        RemoteKeygenPayload::Input {
+            com,
+            encrypted_shares,
+            encryption_nonce,
+            ..
+        } => {
+            for c in com {
+                point(c, false)?;
+            }
+            for s in encrypted_shares {
+                scalar(*s, true)?;
+            }
+            point(encryption_nonce, false)
+        }
+        RemoteKeygenPayload::Certification {
+            gamma, response, ..
+        } => {
+            point(gamma, false)?;
+            scalar(*response, true)
+        }
+        RemoteKeygenPayload::Ack { .. } => Ok(()),
+    }
+}

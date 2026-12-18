@@ -49,6 +49,11 @@ pub mod event;
 mod event_tests;
 
 pub mod channel;
+pub mod message;
+#[cfg(test)]
+mod message_tests;
+#[cfg(test)]
+mod vectors;
 pub mod wire;
 #[cfg(test)]
 mod wire_tests;

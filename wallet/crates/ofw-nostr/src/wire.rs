@@ -73,7 +73,7 @@ impl<'a> Reader<'a> {
         Ok(value)
     }
 
-    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+    pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let (data, rest) = self.rest.split_at_checked(n).ok_or(Error::Message)?;
         charge(&mut self.budget, n)?;
         self.rest = rest;
@@ -109,7 +109,7 @@ impl Writer {
         result
     }
 
-    fn append(&mut self, data: &[u8]) -> Result<()> {
+    pub(crate) fn append(&mut self, data: &[u8]) -> Result<()> {
         charge(&mut self.budget, data.len())?;
         self.bytes.extend_from_slice(data);
         Ok(())
