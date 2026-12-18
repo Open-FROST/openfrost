@@ -158,8 +158,13 @@ Plain sync never starts this recovery on its own.
 ### Harness
 
 `src/sync/tests_fault.rs` uses a local adapter and an in-memory `FaultWalletStore`. A thread-local
-plan numbers each `rpc.<method>`, `apply_sync_update`, `state.commit`, `cache.commit` and
-`store.save` point. Stage 2 adds `FaultCoreClient` and `FaultElectrumClient`. Each
+plan numbers each `rpc.<method>` call, candidate preparation for `apply_sync_update`,
+`state+cache.commit` and the nested `store.save` call. The commit point covers the actual
+assignment of both live fields. A recoverable commit error precedes the save. A crash after
+the save leaves the new snapshot and the old live pair. A crash after publication leaves
+both live fields updated. Nothing fallible runs between save and publication.
+
+Stage 2 adds `FaultCoreClient` and `FaultElectrumClient`. Each
 operation runs once cleanly to count `N` points, then reruns for every `k` from `1` to `N`. One run
 fails call `k` with a recoverable error. A second run crashes right after point `k` and reloads from
 `FaultWalletStore` into a fresh adapter. The sweep checks three conditions after every fault and reload.
@@ -188,8 +193,9 @@ session checks in I6 and convergence in I9.
   stays intact, and omitting or demoting active-chain or below-cp anchors fails closed.
 - **I4, E1, C5.** Compact headers, switch to Core, and reload snapshot. Assert ten `prior_times`
   survive, and forward and fork headers beyond two hours fail `with_clock`.
-- **I5, E5.** Inject errors at `apply_sync_update`, `cache.commit`, and `store.save`. Assert
-  `headers`, `tip`, and committed caches stay at pre-call values.
+- **I5, E5.** Inject errors before preparation, publication and save. Assert that headers,
+  tip and committed caches stay at pre-call values. Stop just after save and again just after
+  publication. Check the durable snapshot and both live fields before restarting and retrying.
 - **I6.** Reuse one `CoreSync` or `ElectrumSync` on wallet B after wallet A. Assert session state
   resets cleanly with no leaked histories or trust flags.
 - **I7, C4.** Feed unconfirmed coinbases, immature coinbase spends, OOB `vout`s, `MAX_MONEY` input

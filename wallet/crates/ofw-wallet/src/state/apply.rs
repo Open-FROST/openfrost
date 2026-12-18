@@ -25,7 +25,16 @@ impl WalletState {
     ///
     /// The caller checks backend claims and proofs before building the batch. This method
     /// checks consistency with the committed wallet. An error leaves the wallet unchanged.
-    pub fn apply_sync_update(&mut self, mut update: SyncUpdate) -> Result<SyncReport, WalletError> {
+    pub fn apply_sync_update(&mut self, update: SyncUpdate) -> Result<SyncReport, WalletError> {
+        let (next, report) = self.prepare_update(update)?;
+        *self = next;
+        Ok(report)
+    }
+
+    pub(crate) fn prepare_update(
+        &self,
+        mut update: SyncUpdate,
+    ) -> Result<(Self, SyncReport), WalletError> {
         let mut next = self.clone();
         next.stage_chain(&update)?;
         let spv = update.headers.is_some();
@@ -44,8 +53,7 @@ impl WalletState {
             next.headers = HeaderChain::new(next.headers.checkpoint());
         }
         let report = next.enforce_limits(&update)?;
-        *self = next;
-        Ok(report)
+        Ok((next, report))
     }
 
     fn stage_chain(&mut self, update: &SyncUpdate) -> Result<(), WalletError> {

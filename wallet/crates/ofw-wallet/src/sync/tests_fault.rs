@@ -36,6 +36,8 @@ use std::panic::{catch_unwind, panic_any, AssertUnwindSafe};
 #[derive(Default)]
 struct Plan {
     calls: Vec<&'static str>,
+    // The end of a call includes nested operations such as the durable save.
+    ends: Vec<usize>,
     stop: Option<(usize, bool)>,
 }
 
@@ -46,14 +48,17 @@ thread_local! {
 struct Crash;
 
 fn point<T, E>(label: &'static str, error: E, call: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
-    let stop = PLAN.with_borrow_mut(|plan| {
+    let (index, stop) = PLAN.with_borrow_mut(|plan| {
+        let index = plan.calls.len();
         plan.calls.push(label);
-        plan.stop.filter(|(k, _)| *k == plan.calls.len())
+        plan.ends.push(0);
+        (index, plan.stop.filter(|(k, _)| *k == index + 1))
     });
     if let Some((_, false)) = stop {
         return Err(error);
     }
     let value = call()?;
+    PLAN.with_borrow_mut(|plan| plan.ends[index] = plan.calls.len());
     if stop.is_some() {
         panic_any(Crash);
     }
@@ -68,24 +73,24 @@ fn sweep<S, E: std::fmt::Debug>(
     let mut clean = setup();
     PLAN.take();
     run(&mut clean).unwrap();
-    let trace = PLAN.take().calls;
-    assert!(!trace.is_empty());
-    for k in 1..=trace.len() {
+    let trace = PLAN.take();
+    assert!(!trace.calls.is_empty());
+    for k in 1..=trace.calls.len() {
         for crash in [false, true] {
             let mut state = setup();
             PLAN.set(Plan {
-                calls: Vec::new(),
                 stop: Some((k, crash)),
+                ..Plan::default()
             });
             let result = catch_unwind(AssertUnwindSafe(|| run(&mut state)));
-            let calls = PLAN.take().calls;
-            assert_eq!(calls, trace[..k]);
+            let end = if crash { trace.ends[k - 1] } else { k };
+            assert_eq!(PLAN.take().calls, trace.calls[..end]);
             match result {
                 Err(payload) if payload.is::<Crash>() => assert!(crash),
                 Err(payload) => std::panic::resume_unwind(payload),
                 Ok(result) => assert!(!crash && result.is_err()),
             }
-            check(state, crash, trace[k - 1]);
+            check(state, crash, trace.calls[k - 1]);
         }
     }
     PLAN.take();
@@ -134,15 +139,33 @@ impl Adapter {
         let tx = point("rpc.transaction", (), || Ok(received(1)))?;
         let entry = proved(tx, &headers, 1);
         let update = SyncUpdate::headers(headers, 1, vec![entry]);
-        let mut candidate = self.live.clone();
-        point("apply_sync_update", (), || {
-            candidate.apply_sync_update(update).map_err(|_| ())
+        let (next, _) = point("apply_sync_update", (), || {
+            self.live.prepare_update(update).map_err(|_| ())
         })?;
-        let next = point("state.commit", (), || Ok(roundtrip(&candidate)))?;
-        let cache = point("cache.commit", (), || Ok(next.header_chain().tip().0))?;
-        self.store.save(&next)?;
-        (self.live, self.cached_height) = (next, cache);
-        Ok(())
+        let cache = next.header_chain().tip().0;
+        point("state+cache.commit", (), || {
+            self.store.save(&next)?;
+            (self.live, self.cached_height) = (next, cache);
+            Ok(())
+        })
+    }
+
+    fn retry(mut self, crash: bool, committed: &[u8], after: &[u8]) {
+        let saved = self.store.load().unwrap().unwrap();
+        assert_eq!(saved, committed);
+        let restored = WalletState::from_snapshot_bytes(&saved, NET).unwrap();
+        roundtrip(&restored);
+        if crash {
+            self = Adapter {
+                live: restored,
+                cached_height: 0,
+                store: self.store,
+            };
+        }
+        self.sync().unwrap();
+        assert_eq!(self.live.to_snapshot_bytes(), after);
+        assert_eq!(self.cached_height, 1);
+        assert_eq!(self.store.load().unwrap().unwrap(), after);
     }
 }
 
@@ -154,24 +177,45 @@ fn i5_sweep_keeps_wallet_cache_and_store_atomic_and_retries_once() {
     let after = clean.live.to_snapshot_bytes();
     assert_eq!(clean.live.header_chain().tip().0, 1);
     assert_ne!(before, after);
-    sweep(Adapter::new, Adapter::sync, |mut adapter, crash, label| {
-        assert_eq!(roundtrip(&adapter.live).to_snapshot_bytes(), before);
-        assert_eq!(adapter.cached_height, 0);
-        let saved = adapter.store.load().unwrap().unwrap();
-        let committed = crash && label == "store.save";
-        assert_eq!(&saved, if committed { &after } else { &before });
-        let restored = WalletState::from_snapshot_bytes(&saved, NET).unwrap();
-        roundtrip(&restored);
-        if crash {
-            adapter = Adapter {
-                live: restored,
-                cached_height: 0,
-                store: adapter.store,
-            };
-        }
-        adapter.sync().unwrap();
-        assert_eq!(adapter.live.to_snapshot_bytes(), after);
-        assert_eq!(adapter.cached_height, 1);
-        assert_eq!(adapter.store.load().unwrap().unwrap(), after);
+    let mut saw_publication = false;
+    sweep(Adapter::new, Adapter::sync, |adapter, crash, label| {
+        let published = crash && label == "state+cache.commit";
+        saw_publication |= published;
+        let live = roundtrip(&adapter.live).to_snapshot_bytes();
+        assert_eq!(&live, if published { &after } else { &before });
+        assert_eq!(adapter.cached_height, u64::from(published));
+        let committed = published || (crash && label == "store.save");
+        adapter.retry(crash, if committed { &after } else { &before }, &after);
     });
+    assert!(saw_publication);
+}
+
+#[test]
+fn i5_trace_includes_publication_and_nested_save() {
+    PLAN.take();
+    Adapter::new().sync().unwrap();
+    assert_eq!(
+        PLAN.take().calls,
+        [
+            "rpc.headers",
+            "rpc.transaction",
+            "apply_sync_update",
+            "state+cache.commit",
+            "store.save"
+        ]
+    );
+}
+
+#[test]
+fn i5_failure_after_staging_headers_and_a_transaction_leaves_the_live_wallet_alone() {
+    let mut live = wallet();
+    let before = live.to_snapshot_bytes();
+    let headers = chain(1, 1);
+    let entry = proved(received(1), &headers, 1);
+    let update = SyncUpdate::headers(headers, 1, vec![entry.clone(), entry]);
+    assert_eq!(
+        live.apply_sync_update(update),
+        Err(crate::WalletError::InvalidTransaction)
+    );
+    assert_eq!(roundtrip(&live).to_snapshot_bytes(), before);
 }
