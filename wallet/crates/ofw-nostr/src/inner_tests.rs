@@ -135,6 +135,15 @@ fn only_the_first_reply_tag_counts() {
 }
 
 #[test]
+fn uppercase_first_reply_does_not_fall_back_to_a_lowercase_id() {
+    let mut first = tag(0xab);
+    first[1].make_ascii_uppercase();
+    let msg = read(Scope::Signing(None), 42, "hello", vec![first, tag(0xcd)]).unwrap();
+    assert!(matches!(msg.body, Body::Chat(_)));
+    assert!(msg.references.is_empty());
+}
+
+#[test]
 fn every_start_reference_must_be_valid() {
     let scope = Scope::Keygen(identity(1).public_key());
     let start = ofw_codec::base64::encode(&raw("KeygenLobbyMessage::StartKeygen"));

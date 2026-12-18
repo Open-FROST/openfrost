@@ -328,7 +328,7 @@ payload.
 
 | Type | Encoding |
 | ---- | -------- |
-| `PublicKey` | 32 bytes, an x-only secp256k1 key. JSON uses 64 lowercase hex characters. |
+| `PublicKey` | 32 bytes, an x-only secp256k1 key. JSON uses 64 lowercase hex characters. See [section 7](#channel) for roster keys. |
 | `EventId`, `WireEventId` | 32 bytes. |
 | `DeviceId` | 33 bytes, a compressed secp256k1 point. A coordinator's id is `0x02 \|\| xonly_pubkey`. |
 | `ShareIndex` | A 32-byte big-endian non-zero scalar. Index 0 has no encoding. |
@@ -650,6 +650,8 @@ receiver MUST decode `ChannelInitData` and MUST check these rules.
 - The access structure id of `root_shared_key` equals the wallet's, and `purpose` equals the
   wallet's purpose.
 - Every `ShareIndex` fits in `1..=u32::MAX`.
+- The receiver treats `ParticipantShares.pubkey` as 32 opaque bytes. It does not require the
+  roster entry to encode a curve point.
 - No `ShareIndex` and no `pubkey` appears twice.
 
 A member that publishes its own creation data accepts only a creation event that gives the same
@@ -1280,10 +1282,13 @@ format in both implementations.
   the individual padding bytes. Its v2 reader also skips the version check.
 - **Addresses.** OpenFROST rejects a shared address index of `2^31` or more
   ([section 7](#addresses)). Frostsnap at `6d2173fd` accepts these indices.
-- **Chat replies.** When the first `e` tag is malformed, OpenFROST keeps the chat message
-  without a reply reference, even if a later tag is valid ([section 5](#tags)).
-  Frostsnap's channel receiver follows the same rule. Its pending message display for a
-  local send uses the first valid id and can take a later tag instead.
+- **Chat replies.** Both channel receivers read only the first `e` tag. If they can't parse
+  its id, they keep the chat without a reply reference, even if a later tag is valid.
+  OpenFROST requires lowercase hex ([section 5](#tags)). Frostsnap also accepts uppercase
+  letters. Its pending message display for a local send uses the first valid id and can take
+  a later tag.
+- **Coordinator keys.** Both receivers treat each roster key as 32 opaque bytes when they
+  check for duplicate keys and compare share owners ([section 7](#channel)).
 
 OpenFROST also checks the shortest varint width and the spelling of an unsigned event id on
 decode. Frostsnap uses bincode's decoder and a string field for the id. Its normal encoder and

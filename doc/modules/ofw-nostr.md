@@ -167,7 +167,8 @@ A successful wire decode does not authorize a signer, transaction or task.
   parse as curve points. Stage 2 must validate registration ids, membership,
   invite selection, proof validity, tasks and wallet ownership before use.
 - The receiver checks version 2, zero padding and normal address indices
-  below 2³¹. Chat replies use only the first `e` tag. See the
+  below 2³¹. Chat replies use only the first `e` tag and require its id
+  to use lowercase hex. See the
   [compatibility notes](../protocol/nostr-coordination.md#12-compatibility)
   for the differences from Frostsnap at `6d2173fd`.
 
