@@ -1,0 +1,46 @@
+//! Nostr coordination wire formats for the wallet.
+//!
+//! All entropy comes from a fallible caller, such as `ofw_os::random_bytes`.
+#![forbid(unsafe_code)]
+
+use std::{fmt, io};
+
+pub mod nip44;
+
+#[cfg(test)]
+mod fixtures;
+
+/// Supply a CSPRNG that fills the entire slice on success.
+pub type Random<'a> = dyn FnMut(&mut [u8]) -> io::Result<()> + 'a;
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Errors carry no message text or key material.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Error {
+    Entropy,
+    Key,
+    Limit,
+    Payload,
+    Event,
+    Link,
+    Message,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Nostr wire error ({self:?})")
+    }
+}
+
+impl std::error::Error for Error {}
+
+macro_rules! redact {
+    ($name:ident) => {
+        impl std::fmt::Debug for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(concat!(stringify!($name), "(..)"))
+            }
+        }
+    };
+}
+use redact;
