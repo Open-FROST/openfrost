@@ -12,14 +12,14 @@ fn check<T: Wire>(data: &[u8], labels: bool) {
         let encoded = value.encode().expect("decoded message fits");
         // Only mixed Register labels can normalize inside the consumed prefix.
         if encoded.len() == used {
-            assert_eq!(encoded, &data[..used]);
+            assert!(encoded.as_ref() == &data[..used]);
         } else {
             assert!(labels && encoded.len() < used);
             check_registration(&data[..used], &encoded);
         }
         let (again, n) = T::decode(&encoded).expect("encoded message decodes");
         assert_eq!(n, encoded.len());
-        assert_eq!(again.encode().unwrap(), encoded);
+        assert!(again.encode().unwrap().as_ref() == encoded.as_ref());
     }
 }
 

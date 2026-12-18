@@ -3,6 +3,13 @@ use ofw_secret::{wipe, Secret};
 use std::ops::Deref;
 
 /// A fixed-capacity binary encoding. Dropping it wipes the backing allocation.
+/// Ordinary equality can reveal where secret bytes first differ.
+///
+/// ```compile_fail
+/// fn equal(a: &ofw_nostr::Encoded, b: &ofw_nostr::Encoded) -> bool {
+///     a == b
+/// }
+/// ```
 pub struct Encoded(pub(crate) Secret);
 crate::redact!(Encoded);
 
@@ -17,6 +24,7 @@ impl AsRef<[u8]> for Encoded {
         self
     }
 }
+#[cfg(test)]
 impl<T: AsRef<[u8]>> PartialEq<T> for Encoded {
     fn eq(&self, other: &T) -> bool {
         self.as_ref() == other.as_ref()
@@ -32,6 +40,13 @@ impl Drop for Encoded {
 
 /// UTF-8 event content or JSON in wiping storage. Borrow the text only as
 /// long as needed. Printing the wrapper never reveals the payload.
+/// The text can encode secret bytes, so it omits ordinary equality.
+///
+/// ```compile_fail
+/// fn equal(a: &ofw_nostr::Text, b: &ofw_nostr::Text) -> bool {
+///     a == b
+/// }
+/// ```
 pub struct Text(Encoded);
 crate::redact!(Text);
 impl Text {
@@ -66,6 +81,7 @@ impl AsRef<str> for Text {
         self
     }
 }
+#[cfg(test)]
 impl<T: AsRef<str>> PartialEq<T> for Text {
     fn eq(&self, other: &T) -> bool {
         self.as_str() == other.as_ref()
