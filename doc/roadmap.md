@@ -110,7 +110,9 @@ and the tree schema.
   "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
   so the idea needs only a small addition.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
-  wallet's storage key in the keychain.
+  wallet's storage key in the keychain. The [sync protocol](modules/ofw-wallet-sync-protocol.md)
+  starts with one 16 MiB snapshot. Later work will move raw transaction bytes out of the snapshot
+  so confirmed history can grow past that limit.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
   keygen, the Signers view and a restore from devices.
 - **4, send.** Phase 4 builds, signs and broadcasts transactions, with coin control, PSBTs,

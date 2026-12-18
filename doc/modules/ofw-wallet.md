@@ -11,6 +11,9 @@ The crate builds with `#![forbid(unsafe_code)]`, `#![warn(missing_docs)]`, and a
 that bans `HashMap`, `HashSet`, and `RandomState`. Every map and set uses `BTreeMap` or `BTreeSet`
 so results stay byte-for-byte deterministic.
 
+See the [wallet sync protocol](ofw-wallet-sync-protocol.md) for the state invariants, commit
+order, recovery rules and fault tests.
+
 ## Modules
 
 - **`error.rs`, `network.rs`, `units.rs`.** `WalletError` carries sanitized variants with no keys,
