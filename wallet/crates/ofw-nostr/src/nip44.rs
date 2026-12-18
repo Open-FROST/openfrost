@@ -24,12 +24,14 @@ const SUBDIVISIONS: usize = 8;
 const MIN_RAW: usize = HEADER + LENGTH + BLOCK + MAC;
 const MAX_RAW: usize = HEADER + LENGTH + (1 << 16) + MAC;
 const MIN_CONTENT: usize = MIN_RAW.div_ceil(3) * 4;
+/// Maximum padded Base64 byte length of a NIP-44 v2 payload.
 pub const MAX_CONTENT: usize = MAX_RAW.div_ceil(3) * 4;
 
 const KEY_END: usize = 32;
 const IV_END: usize = KEY_END + 12;
 const EXPANDED: usize = IV_END + 32;
 
+/// Wiping key storage for one NIP-44 conversation.
 pub struct ConversationKey(pub(crate) Secret);
 crate::redact!(ConversationKey);
 
@@ -100,6 +102,7 @@ impl ConversationKey {
         unpad(plain.as_bytes())
     }
 
+    /// Check the textual framing, authenticate, decrypt and validate UTF-8.
     pub fn decrypt_text(&self, content: &str) -> Result<Secret> {
         if content.starts_with('#') {
             return Err(Error::UnsupportedVersion);

@@ -12,7 +12,8 @@ The wallet hasn't vendored that crate. The wallet uses libsecp256k1's BIP-340
 signatures and ECDH through `secp256k1`, under the same
 [crypto exception](../design/wallet.md#dependencies). RustCrypto supplies
 SHA-256, HMAC, HKDF and ChaCha20. The wallet uses `ofw-codec` for strict hex
-and padded Base64 and `ofw-json` for parsing and canonical JSON.
+and Base64 output, the vendored `base64ct` for decoding directly into a
+wiping buffer, and `ofw-json` for parsing and canonical JSON.
 
 Pass a fallible CSPRNG such as `ofw_os::random_bytes` to each send. It must
 fill the whole slice on success. An entropy failure stops the operation.
@@ -23,13 +24,22 @@ with the library's erase call. These measures cannot guarantee erasure of
 compiler copies or the internal state of every library.
 
 Keep links, access structure ids, root keys, sign tasks and decrypted events
-out of logs. The secret wrappers and events redact debug output. A caller
-that requests serialized bytes or JSON gets sensitive data. Parsed fields,
-JSON strings and ordinary message vectors can remain in memory after use.
+out of logs. `Wire::encode` returns `Encoded`. `Wire::content`, `Draft::content`
+and `Event::json` use `Text`. Both wrappers redact debug output and wipe their
+fixed buffers on drop. Borrow the bytes or text without making another copy.
+`RootPolynomial` keeps even a partially decoded creation's coefficients in
+wiping storage. The parser streams the content field directly into that
+storage. Hashing and serialization borrow event fields.
+
+Callers own any copies they make. Ordinary decoded fields such as profile
+names, memos and transaction data can remain in memory. The cryptographic
+libraries do not promise to erase every internal HKDF or HMAC state.
 
 ## Use
 
-1. Read a link with `Link::parse_for` when the flow is known. Use `Link::channel`
+1. Pass an owned `Secret` to `Link::parse_secret` to wipe it on every exit.
+   `Link::parse` and `Link::parse_for` borrow UTF-8 from the caller. Borrow it
+   from a `Secret` and wipe the source after use. Use `Link::channel`
    to keep the host or creation pin. A local wallet starts with
    `ChannelSecret::signing` and `Scope::Signing(None)`.
 2. Construct an `Inner` and pass it to `Channel::sign_inner`. References are
@@ -46,27 +56,44 @@ JSON strings and ordinary message vectors can remain in memory after use.
    relay can sign a new envelope around the same ciphertext. Deduplicate on
    the returned inner id and retain the first accepted creation during replay.
 
-A host's unreadable keygen metadata gives `KeygenCreation(None)`. The host
-still establishes the lobby. A recovery leader's unreadable metadata gives
-an error. The recovery flow must cancel that lobby. Open an invite only after
-checking that the start selected this coordinator. A successful wire decode
-doesn't authorize a signer, a transaction or a signing request.
+### Receive outcomes for replay
+
+- Skip `Error::Ignored`. The verified kind or creation binding does not belong
+  here. A malformed peer message gives an error and cannot cancel recovery.
+- `KeygenCreation(None)` still establishes a lobby. Only a verified leader's
+  `RecoveryCreation(None)` signals cancellation for unreadable metadata.
+- `InvalidStart` retains the verified event with its id, author and time. Check
+  the host and creation time, then count distinct host start ids for equivocation
+  before rejecting the bad references. Never open an invite from that event.
+  Neither unreadable metadata nor an invalid start can be sent.
+- Profile fields accept JSON null as absent. In a channel, the verified author
+  supplies the identity even if the metadata carries a conflicting public key.
+  Senders omit the public key.
+
+A successful wire decode does not authorize a signer, transaction or task.
 
 ## Bounds and compatibility
 
 - Event JSON has a local limit of 128 KiB, 32,768 values and three container
   levels. The parser requires the seven NIP-01 fields. The outer event needs
-  one matching `h` tag and permits one expiration tag.
+  at least one matching `h` tag. Unknown tags and extra elements are ignored.
+  The wallet requires an unambiguous decimal expiration if one is present.
 - Channel sends allow 1 through 65,408 plaintext bytes. Receivers allow the
-  full two-byte NIP-44 length through 65,535. They check the 87,472-character
-  Base64 cap before decoding, then the 99 to 65,603 raw bytes, version, MAC,
+  full two-byte NIP-44 length through 65,535. They recognize a leading `#`
+  as an unsupported version and check the 132 to 87,472 byte Base64 range
+  before decoding, then the 99 to 65,603 raw bytes, version, MAC,
   padding and UTF-8. A channel uses the shared secret directly. An invite uses
   the ECDH conversation key and raw binary plaintext.
 - `Wire` implements bincode 2 standard encoding by hand. It caps depth at 24
   and charges encoded bytes and collection elements against a 1 MiB budget.
   It checks counts before allocation. `decode` reports bytes consumed.
   Readers ignore later fields, except the two optional signer extensions.
-  Malformed extensions leave the base message intact.
+  Only a top-level message can carry labels. A discarded extension changes
+  neither the consumed length nor the budget. Valid hardware labels survive
+  an invalid neighbor. App keys never receive manufacturer labels.
+- The wallet rejects overlong varints, including after zigzag encoding.
+  `UnsignedEvent` needs a 64-character lowercase hex id, an x-only curve point
+  and 32 hash bytes. Stage 2 must recompute the event hash and authorize the key.
 - The [wire vectors](../protocol/vectors/README.md) use some synthetic ids.
   Plain id fields preserve their bytes. Signing keys and link hosts must
   parse as curve points. Stage 2 must validate registration ids, membership,
@@ -89,7 +116,7 @@ doesn't authorize a signer, a transaction or a signing request.
 | 9. Other manufacturers | Covered | Optional labels on Register and Share. The signer announcement supplies the fields in stage 2. |
 | 10. History | Stage 2 | Relay reads, retries, replay, deduplication and persistence. |
 | 11. Security | Stage 2 | Input bounds, signature checks and secret redaction are covered. Sealed storage, signer checks and protocol guarantees remain. |
-| 12. Compatibility | Stage 2 | The draft's two stricter checks are covered. Live Frostsnap interoperability remains. |
+| 12. Compatibility | Stage 2 | The draft's stricter checks are covered. Live Frostsnap interoperability remains. |
 | 13. Open questions | Not planned | No speculative wire changes. Secret redaction and the two receiver checks apply now. |
 | 14. Vectors | Covered | All channel, link, message and profile cases. |
 
@@ -100,6 +127,7 @@ bytes consumed, re-encoded bytes and Base64. The public NIP-44 v2 fixture is
 [`nip44.vectors.json`](../../wallet/crates/ofw-nostr/tests/nip44.vectors.json),
 SHA-256 `269ed0f69e4c192512cc779e78c555090cebc7c785b609e338a62afc3ce25040`.
 Local tests cover tampering, entropy failures, sizes, owner checks, signer
-extensions, and the Bitcoin and Nostr task layouts that lack upstream vectors.
+extensions, the derived channel for the published polynomial, wiping during
+unwind and decode failures, and the Bitcoin and Nostr task layouts that lack upstream vectors.
 The [fuzz workspace](../../wallet-tools/fuzz/README.md#targets) has
 `nostr_link`, `nostr_outer` and `nostr_message`.

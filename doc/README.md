@@ -105,6 +105,8 @@ These docs are for developers who work on this repository's code.
   credentials out of plain strings.
 - [modules/ofw-keyslot.md](modules/ofw-keyslot.md) describes the keyring format, the HPKE wraps,
   each slot change and its cleanup, and the audit of every secret copy.
+- [modules/ofw-nostr.md](modules/ofw-nostr.md) covers coordination links, encrypted events,
+  message encoding and the checks a wallet must make during replay.
 - [modules/ofw-qr.md](modules/ofw-qr.md) describes the shared UR codec, QR encoder and camera-frame
   QR reader with their limits and fuzz targets.
 - [modules/ofw-secret.md](modules/ofw-secret.md) describes the wallet's buffer for secrets and its

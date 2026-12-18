@@ -5,24 +5,35 @@
 //! crypto exception. The wallet hasn't vendored `schnorr_fun`.
 //! All entropy comes from a fallible caller, such as `ofw_os::random_bytes`.
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 use std::{fmt, io};
 
 /// Supply a CSPRNG that fills the entire slice on success.
 pub type Random<'a> = dyn FnMut(&mut [u8]) -> io::Result<()> + 'a;
+/// The result of one wire operation.
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Errors carry no message text or key material.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Error {
+    /// The caller could not supply randomness.
     Entropy,
+    /// A key or a trusted wallet binding failed validation.
     Key,
+    /// The size, depth or count lies outside a protocol or local bound.
     Limit,
+    /// NIP-44 framing, authentication, padding or text decoding failed.
     Payload,
+    /// A reserved prefix or version selects unsupported encryption.
     UnsupportedVersion,
+    /// The verified event is outside this scope or creation binding. Skip it during replay.
     Ignored,
+    /// An event field, signature, tag or outbound author is invalid.
     Event,
+    /// A link has an unknown scheme, invalid binding or unexpected flow.
     Link,
+    /// The wire value has an invalid encoding or field.
     Message,
 }
 

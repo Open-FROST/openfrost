@@ -11,9 +11,10 @@ use std::collections::BTreeSet;
 
 // Keep each record's read and write order in one declaration.
 macro_rules! record {
-    ($name:ident { $($field:ident : $ty:ty),+ $(,)? } $(, $validate:expr)?) => {
+    ($(#[$docs:meta])* $name:ident { $($(#[$fd:meta])* $field:ident : $ty:ty),+ $(,)? } $(, $validate:expr)?) => {
         #[cfg_attr(test,derive(PartialEq))]
-        pub struct $name {$(pub $field:$ty),+}
+        $(#[$docs])*
+        pub struct $name {$($(#[$fd])* pub $field:$ty),+}
         impl Wire for $name {
             fn read(r:&mut Reader<'_>)->Result<Self> {
                 Ok(Self{$($field:r.get()?),+})
@@ -28,9 +29,10 @@ macro_rules! record {
 }
 
 macro_rules! variants {
-    ($name:ident { $($index:literal => $variant:ident $({$($field:ident:$ty:ty),+ $(,)?})?),+ $(,)? } $(, $validate:expr)?) => {
+    ($(#[$docs:meta])* $name:ident { $($(#[$vd:meta])* $index:literal => $variant:ident $({$($(#[$fd:meta])* $field:ident:$ty:ty),+ $(,)?})?),+ $(,)? } $(, $validate:expr)?) => {
         #[cfg_attr(test,derive(PartialEq))]
-        pub enum $name { $($variant $({$($field:$ty),+})?),+ }
+        $(#[$docs])*
+        pub enum $name { $($(#[$vd])* $variant $({$($(#[$fd])* $field:$ty),+})?),+ }
         impl Wire for $name {
             fn read(r:&mut Reader<'_>)->Result<Self> {
                 match r.get::<u32>()? {
@@ -59,8 +61,11 @@ mod signing;
 pub use lobby::*;
 pub use signing::*;
 
+/// A compressed curve point. Only specified fields admit the zero encoding.
 pub type Point = [u8; 33];
+/// The big-endian scalar identifying one share.
 pub type ShareIndex = [u8; 32];
+/// A device identifier in compressed public-key format.
 pub type DeviceId = [u8; 33];
 
 fn require(ok: bool) -> Result<()> {
@@ -84,11 +89,17 @@ fn small_index(index: &ShareIndex) -> Result<()> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+/// Bitcoin networks in Frostsnap wire order.
 pub enum Network {
+    /// Bitcoin mainnet.
     Bitcoin,
+    /// Testnet3.
     Testnet,
+    /// Testnet4.
     Testnet4,
+    /// Bitcoin signet.
     Signet,
+    /// Local regression test network.
     Regtest,
 }
 const NETWORKS: [Network; 5] = [
@@ -100,9 +111,13 @@ const NETWORKS: [Network; 5] = [
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+/// The application that may use a shared key.
 pub enum KeyPurpose {
+    /// Test messages only.
     Test,
+    /// Bitcoin transactions on the indicated network.
     Bitcoin(Network),
+    /// Nostr events.
     Nostr,
 }
 
@@ -131,16 +146,46 @@ impl Wire for KeyPurpose {
     }
 }
 
-record!(LobbyChannelMetadata {
+record!(
+/// Keygen host metadata.
+LobbyChannelMetadata {
+    /// Human-readable wallet name.
     key_name: String,
-    purpose: KeyPurpose
+    /// Intended use of the key.
+    purpose: KeyPurpose,
 });
-record!(RecoveryChannelMetadata {key_name:String,purpose:KeyPurpose,threshold_hint:Option<u16>});
-record!(ParticipantShares {pubkey:[u8;32],share_indices:Vec<ShareIndex>},
+record!(
+/// Recovery leader metadata.
+RecoveryChannelMetadata {
+    /// Human-readable wallet name.
+    key_name: String,
+    /// Intended use of the key.
+    purpose: KeyPurpose,
+    /// Optional threshold to try during recovery.
+    threshold_hint: Option<u16>,
+});
+record!(
+    /// The share assignments of one coordinator.
+    ParticipantShares {
+        /// The coordinator’s Nostr public key.
+        pubkey: [u8;32],
+        /// The share indexes assigned to this coordinator.
+        share_indices: Vec<ShareIndex>,
+    },
     |p:&ParticipantShares|p.share_indices.iter().try_for_each(small_index));
-record!(ChannelInitData {
-    key_name:String,purpose:KeyPurpose,root_shared_key:RootPolynomial,participants:Vec<ParticipantShares>,
-},check_creation);
+record!(
+    /// Signing-channel creation data bound to a wallet or pinned creation event.
+    ChannelInitData {
+        /// Human-readable wallet name.
+        key_name: String,
+        /// Intended use of the key.
+        purpose: KeyPurpose,
+        /// Root public polynomial, kept in wiping storage.
+        root_shared_key: RootPolynomial,
+        /// Coordinator roster with share assignments.
+        participants: Vec<ParticipantShares>,
+    },
+    check_creation);
 
 fn check_creation(init: &ChannelInitData) -> Result<()> {
     require(!init.root_shared_key.is_empty())?;
@@ -164,18 +209,46 @@ pub(crate) fn check_participants(participants: &[ParticipantShares]) -> Result<(
 }
 
 record!(
+    /// A contribution from one selected device.
     KeygenProtocolMessage {
+        /// Contributing device id.
         from: DeviceId,
-        payload: RemoteKeygenPayload
+        /// The contribution for this round.
+        payload: RemoteKeygenPayload,
     },
     |m: &KeygenProtocolMessage| point(&m.from, false)
 );
 
-variants!(RemoteKeygenPayload {
-    0=>Input{com:Vec<Point>,pop:[u8;64],encrypted_shares:Vec<[u8;32]>,encryption_nonce:Point},
-    1=>Certification{gamma:Point,challenge:[u8;32],response:[u8;32]},
-    2=>Ack{session_hash:[u8;32]},
-},check_dkg);
+variants!(
+    /// One round of the distributed key generation protocol.
+    RemoteKeygenPayload {
+        /// Supply commitments and encrypted shares.
+        0 => Input {
+            /// Polynomial commitments.
+            com: Vec<Point>,
+            /// Proof of possession.
+            pop: [u8;64],
+            /// Encrypted contributions for the other devices.
+            encrypted_shares: Vec<[u8;32]>,
+            /// Public encryption nonce.
+            encryption_nonce: Point,
+        },
+        /// Certify the shared result.
+        1 => Certification {
+            /// Certification proof point.
+            gamma: Point,
+            /// Certification challenge.
+            challenge: [u8;32],
+            /// Certification response scalar.
+            response: [u8;32],
+        },
+        /// Confirm the session hash.
+        2 => Ack {
+            /// Digest of the keygen session.
+            session_hash: [u8;32],
+        },
+    },
+    check_dkg);
 
 fn check_dkg(payload: &RemoteKeygenPayload) -> Result<()> {
     match payload {

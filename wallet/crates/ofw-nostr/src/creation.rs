@@ -15,12 +15,16 @@ use std::collections::{BTreeMap, BTreeSet};
 const ACCESS_TAG: &[u8] = b"ACCESS_STRUCTURE_ID";
 const APP_CHILD: u32 = 0;
 
+/// Trusted local facts used to check a signing-channel creation.
 pub struct Wallet<'a> {
     access_hash: [u8; 32],
+    /// Expected purpose of the wallet key.
     pub purpose: KeyPurpose,
+    /// Which saved share assignments the creation must match.
     pub owners: Owners<'a>,
 }
 
+/// Owner checks available to creators and other members.
 pub enum Owners<'a> {
     /// A creator requires the full map, including coordinators without devices.
     Exact(&'a [ParticipantShares]),
@@ -99,6 +103,7 @@ impl Channel {
 }
 
 impl ChannelInitData {
+    /// Derive the signing secret from the application polynomial.
     pub fn signing_secret(&self) -> Result<ChannelSecret> {
         let id = self.access_structure_id()?;
         Ok(ChannelSecret::signing(

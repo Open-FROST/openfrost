@@ -6,9 +6,11 @@ use ofw_codec::base64;
 use ofw_secret::Secret;
 
 mod integers;
+/// Maximum message size and allocation budget in bytes.
 pub const LIMIT: usize = 1 << 20;
 const DEPTH: usize = 24;
 
+/// Bounded bincode values. Only top-level lobby messages can carry label extensions.
 pub trait Wire: Sized {
     #[doc(hidden)]
     fn read(r: &mut Reader<'_>) -> Result<Self>;
@@ -19,6 +21,7 @@ pub trait Wire: Sized {
         Ok(())
     }
 
+    /// Read one message and return the number of bytes used, excluding discarded trailing data.
     fn decode(bytes: &[u8]) -> Result<(Self, usize)> {
         if bytes.len() > LIMIT {
             return Err(Error::Limit);
@@ -41,6 +44,7 @@ pub trait Wire: Sized {
         out.bytes.ok_or(Error::Limit)
     }
 
+    /// Decode strict padded Base64 and read one message from it.
     fn from_content(content: &str) -> Result<Self> {
         if content.len() > LIMIT.div_ceil(3) * 4 {
             return Err(Error::Limit);

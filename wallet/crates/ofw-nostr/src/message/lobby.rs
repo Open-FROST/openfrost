@@ -1,35 +1,68 @@
 use super::*;
 use crate::event::Id;
 
-variants!(DeviceKind {0=>Frostsnap,1=>AppKey});
-
-record!(DeviceRegistration {
-    device_id: DeviceId,
-    name: String,
-    kind: DeviceKind
+variants!(
+/// Legacy device kinds. Other hardware uses Frostsnap with a separate label.
+DeviceKind {
+    /// Hardware signer.
+    0 => Frostsnap,
+    /// A key held by the application.
+    1 => AppKey,
 });
-record!(SubchannelInvite{recipient:DeviceId,ciphertext:Vec<u8>});
+
 record!(
+/// A device offered by a keygen participant.
+DeviceRegistration {
+    /// Identifier of the hardware or app key.
+    device_id: DeviceId,
+    /// Name displayed in the lobby.
+    name: String,
+    /// Device category understood by older clients.
+    kind: DeviceKind,
+});
+record!(
+/// A private invitation to the keygen protocol channel.
+SubchannelInvite {
+    /// Recipient key in even-Y compressed form.
+    recipient: DeviceId,
+    /// Binary NIP-44 payload.
+    ciphertext: Vec<u8>,
+});
+record!(
+    /// The public image used to recognize a share.
     ShareImage {
+        /// Positive share index.
         index: ShareIndex,
-        image: Point
+        /// Public point for the share.
+        image: Point,
     },
     |s: &ShareImage| {
         small_index(&s.index)?;
         point(&s.image, true)
     }
 );
-record!(SharePost {
+record!(
+/// The information a recovery participant supplies for one device.
+SharePost {
+    /// Identifier of the hardware or app key.
     device_id: DeviceId,
+    /// Name displayed during recovery.
     device_name: String,
+    /// Legacy device category.
     device_kind: DeviceKind,
+    /// Public share to match.
     share_image: ShareImage,
+    /// Whether this device must consolidate the restored share.
     needs_consolidation: bool,
 });
 
-record!(ThirdPartySigner {
+record!(
+/// Advisory manufacturer and model from a hardware signer announcement.
+ThirdPartySigner {
+    /// Printable ASCII maker name, at most 32 bytes.
     manufacturer: String,
-    model: String
+    /// Printable ASCII model name, at most 32 bytes.
+    model: String,
 });
 
 const MAX_LABEL: usize = 32;
@@ -102,18 +135,29 @@ fn write_labels(w: &mut Writer, devices: &[DeviceRegistration], signers: &Labels
 }
 
 #[cfg_attr(test, derive(PartialEq))]
+/// Keygen lobby commands carried by kind 9002.
 pub enum KeygenLobbyMessage {
+    /// Announce that the coordinator is present.
     Presence,
+    /// Offer the devices available for keygen.
     Register {
+        /// Devices in registration order.
         devices: Vec<DeviceRegistration>,
+        /// Advisory labels in device order, or empty if absent.
         signers: Labels,
     },
+    /// Select registrations through the event references and distribute invites.
     StartKeygen {
+        /// Encrypted invites for selected coordinators.
         invites: Vec<SubchannelInvite>,
+        /// Required share count.
         threshold: u16,
     },
+    /// Withdraw from the lobby.
     Leave,
+    /// A request by the host or leader to end the lobby.
     CancelLobby,
+    /// Confirm the referenced keygen start.
     AckKeygen,
 }
 
@@ -158,16 +202,25 @@ impl Wire for KeygenLobbyMessage {
 }
 
 #[cfg_attr(test, derive(PartialEq))]
+/// Recovery lobby commands carried by kind 9003.
 pub enum RecoveryLobbyMessage {
+    /// Announce that the coordinator is present.
     Presence,
+    /// Offer a recoverable share.
     Share {
+        /// Device and public share image.
         post: SharePost,
+        /// Optional third-party label for a hardware signer.
         signer: Option<ThirdPartySigner>,
     },
+    /// Select the posted shares for recovery.
     Finish {
+        /// Inner ids of the chosen share posts.
         share_refs: Vec<Id>,
     },
+    /// Withdraw from the lobby.
     Leave,
+    /// A request by the host or leader to end the lobby.
     CancelLobby,
 }
 

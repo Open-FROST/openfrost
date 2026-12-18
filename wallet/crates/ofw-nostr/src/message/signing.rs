@@ -10,14 +10,25 @@ const SEGWIT_V1: u32 = 0;
 const TXID_LENGTH: u64 = 32;
 
 record!(
+    /// A receive address shared with the wallet group.
     ReceiveAddressPayload {
+        /// Normal index on the external branch.
         derivation_index: u32,
-        memo: String
+        /// Message for the other coordinators.
+        memo: String,
     },
     |v: &ReceiveAddressPayload| require(v.derivation_index < HARDENED)
 );
 
-record!(ParticipantBinonces {share_index:ShareIndex,binonces:Vec<[u8;66]>},check_binonces);
+record!(
+    /// Public nonce pairs offered by a participant for one share.
+    ParticipantBinonces {
+        /// Share contributing to this session.
+        share_index: ShareIndex,
+        /// One pair per sign item in signing order.
+        binonces: Vec<[u8;66]>,
+    },
+    check_binonces);
 
 fn check_binonces(entry: &ParticipantBinonces) -> Result<()> {
     scalar(entry.share_index, false)?;
@@ -28,9 +39,15 @@ fn check_binonces(entry: &ParticipantBinonces) -> Result<()> {
     Ok(())
 }
 
-record!(ParticipantSignatureShares {
-    share_index:ShareIndex,signature_shares:Vec<[u8;32]>,
-},|v:&ParticipantSignatureShares|{
+record!(
+    /// The partial signatures contributed by one share.
+    ParticipantSignatureShares {
+        /// Share contributing to this session.
+        share_index: ShareIndex,
+        /// One scalar per sign item in signing order.
+        signature_shares: Vec<[u8;32]>,
+    },
+    |v:&ParticipantSignatureShares|{
     scalar(v.share_index,false)?;
     v.signature_shares.iter().try_for_each(|s|scalar(*s,true))
 });
@@ -39,6 +56,7 @@ record!(ParticipantSignatureShares {
 pub struct Randomness(Secret);
 crate::redact!(Randomness);
 impl Randomness {
+    /// Draw fresh coordinator randomness for one request.
     pub fn generate(rng: &mut Random<'_>) -> Result<Self> {
         let mut bytes = Secret::zeroed(32);
         rng(bytes.as_mut_bytes()).map_err(|_| Error::Entropy)?;
@@ -66,44 +84,117 @@ impl Wire for Randomness {
     }
 }
 
-variants!(SigningMessage {
-    0=>Request{sign_task:WireSignTask,message:String,randomness:Randomness},
-    1=>Offer{binonces:Vec<ParticipantBinonces>},
-    2=>Partial{offer_subset:Vec<Id>,signature_shares:ParticipantSignatureShares},
-    3=>Cancel,
+variants!(
+/// Signing-channel protocol messages in wire order.
+SigningMessage {
+    /// Begin a signing session.
+    0 => Request {
+        /// The task proposed for approval.
+        sign_task: WireSignTask,
+        /// Message for the other coordinators.
+        message: String,
+        /// Coordinator randomness withheld from all signers.
+        randomness: Randomness,
+    },
+    /// Offer public nonces for a request.
+    1 => Offer {
+        /// One pair per sign item in signing order.
+        binonces: Vec<ParticipantBinonces>,
+    },
+    /// Return a partial signature for each item.
+    2 => Partial {
+        /// Ordered ids of the offers used by this session.
+        offer_subset: Vec<Id>,
+        /// One scalar per sign item in signing order.
+        signature_shares: ParticipantSignatureShares,
+    },
+    /// Cancel the referenced request.
+    3 => Cancel,
 });
 
-variants!(WireSignTask {
-    0=>Test{message:String},
-    1=>Nostr{event:UnsignedEvent},
-    2=>BitcoinTransaction{transaction:TransactionTemplate},
+variants!(
+/// The requested work, before approval or wallet authorization.
+WireSignTask {
+    /// Sign a test message.
+    0 => Test {
+        /// Text of the test message.
+        message: String,
+    },
+    /// Sign a Nostr event digest.
+    1 => Nostr {
+        /// Text of the test message.
+        event: UnsignedEvent,
+    },
+    /// Sign the owned inputs in a Bitcoin transaction.
+    2 => BitcoinTransaction {
+        /// Text of the test message.
+        transaction: TransactionTemplate,
+    },
 });
 
-record!(UnsignedEvent {
-    id:String,pubkey:[u8;32],created_at:i64,kind:u64,tags:Tags,
-    content:String,hash_bytes:Vec<u8>,
-},|e:&UnsignedEvent|{
+record!(
+    /// A Nostr signing task. The caller must check the digest and the expected key.
+    UnsignedEvent {
+        /// Lowercase hex event id.
+        id: String,
+        /// The proposed x-only author key.
+        pubkey: [u8;32],
+        /// Signed Unix timestamp in seconds.
+        created_at: i64,
+        /// Nostr event kind.
+        kind: u64,
+        /// Ordered event tags.
+        tags: Tags,
+        /// Text of the proposed event.
+        content: String,
+        /// The proposed 32-byte signing digest.
+        hash_bytes: Vec<u8>,
+    },
+    |e:&UnsignedEvent|{
     require(crate::event::lower_hex::<32>(&e.id).is_ok())?;
     require(secp256k1::XOnlyPublicKey::from_slice(&e.pubkey).is_ok())?;
     require(e.hash_bytes.len()==32)
 });
 
-record!(TransactionTemplate{version:i32,lock_time:u32,inputs:Vec<Input>,outputs:Vec<Output>});
-record!(Input {
-    outpoint: Outpoint,
-    value: u64,
-    owner: SpkOwner,
-    sequence: u32
+record!(
+/// Unsigned Bitcoin transaction and ownership hints.
+TransactionTemplate {
+    /// Bitcoin transaction version.
+    version: i32,
+    /// Consensus lock time.
+    lock_time: u32,
+    /// Inputs in transaction order.
+    inputs: Vec<Input>,
+    /// Outputs in transaction order.
+    outputs: Vec<Output>,
 });
-record!(Output {
+record!(
+/// One previous output to spend.
+Input {
+    /// The output to spend.
+    outpoint: Outpoint,
+    /// Amount in satoshis.
     value: u64,
-    owner: SpkOwner
+    /// Script or local derivation information.
+    owner: SpkOwner,
+    /// Consensus sequence number.
+    sequence: u32,
+});
+record!(
+/// One transaction destination.
+Output {
+    /// Amount in satoshis.
+    value: u64,
+    /// Script or local derivation information.
+    owner: SpkOwner,
 });
 
 #[cfg_attr(test, derive(PartialEq))]
+/// A Bitcoin output reference with the transaction id in internal byte order.
 pub struct Outpoint {
     /// Internal byte order.
     pub txid: [u8; 32],
+    /// Zero-based output index.
     pub vout: u32,
 }
 
@@ -122,20 +213,45 @@ impl Wire for Outpoint {
     }
 }
 
-variants!(SpkOwner {
-    0=>Foreign{script:Vec<u8>},
-    1=>Local{master_appkey:[u8;65],bip32_path:BitcoinBip32Path},
-},|o:&SpkOwner|match o {
+variants!(
+    /// The derivation of the script for an input or output.
+    SpkOwner {
+        /// Spend or pay a foreign script.
+        0 => Foreign {
+            /// Raw scriptPubKey.
+            script: Vec<u8>,
+        },
+        /// Use a script derived by this wallet.
+        1 => Local {
+            /// Compressed master application key and chain code.
+            master_appkey: [u8;65],
+            /// Path from the master application key.
+            bip32_path: BitcoinBip32Path,
+        },
+    },
+    |o:&SpkOwner|match o {
     SpkOwner::Foreign{..}=>Ok(()),
     SpkOwner::Local{master_appkey,..}=>point(&master_appkey[..33],false),
 });
 
-variants!(Keychain {0=>External,1=>Internal});
+variants!(
+/// The address branch of a Bitcoin account.
+Keychain {
+    /// Receiving addresses.
+    0 => External,
+    /// Change addresses.
+    1 => Internal,
+});
 record!(
+    /// A normal-index Segwit v1 derivation path.
     BitcoinBip32Path {
+        /// Segwit v1 account selector.
         account_kind: u32,
+        /// Normal account number.
         account_index: u32,
+        /// External or change branch.
         keychain: Keychain,
+        /// Normal address index.
         address_index: u32,
     },
     |p: &BitcoinBip32Path| require(

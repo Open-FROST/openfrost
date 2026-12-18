@@ -9,7 +9,9 @@ use ofw_secret::Secret;
 use secp256k1::{schnorr::Signature, Keypair, Message, Secp256k1, XOnlyPublicKey};
 use sha2::{Digest, Sha256};
 
+/// SHA-256 of the canonical NIP-01 array.
 pub type Id = [u8; 32];
+/// Ordered NIP-01 tags, each starting with its name.
 pub type Tags = Vec<Vec<String>>;
 const FIELDS: usize = 7;
 const LIMITS: Limits = Limits {
@@ -18,6 +20,7 @@ const LIMITS: Limits = Limits {
     max_values: 1 << 15,
 };
 
+/// A Nostr signing key and its x-only public key.
 pub struct Identity {
     secret: Secret,
     public: XOnlyPublicKey,
@@ -25,10 +28,12 @@ pub struct Identity {
 crate::redact!(Identity);
 
 impl Identity {
+    /// Import a valid secp256k1 secret scalar.
     pub fn from_bytes(key: &[u8; 32]) -> Result<Self> {
         Self::new(Secret::from_bytes(key))
     }
 
+    /// Generate an identity with the supplied fallible CSPRNG.
     pub fn generate(rng: &mut Random<'_>) -> Result<Self> {
         let mut bytes = Secret::zeroed(32);
         rng(bytes.as_mut_bytes()).map_err(|_| Error::Entropy)?;
@@ -43,15 +48,18 @@ impl Identity {
         Ok(Self { secret, public })
     }
 
+    /// Return the verified identity used in NIP-01 events.
     pub fn public_key(&self) -> XOnlyPublicKey {
         self.public
     }
 
+    /// Derive the peer-specific key for encrypted invites.
     pub fn conversation(&self, peer: XOnlyPublicKey) -> Result<crate::nip44::ConversationKey> {
         let key = self.secret.as_bytes().try_into().map_err(|_| Error::Key)?;
         crate::nip44::ConversationKey::ecdh(key, &peer.serialize())
     }
 
+    /// Check the draft and sign its canonical digest with fresh auxiliary randomness.
     pub fn sign(&self, draft: Draft, rng: &mut Random<'_>) -> Result<Event> {
         draft.check()?;
         let id = draft.id(self.public);
@@ -76,10 +84,15 @@ impl Identity {
     }
 }
 
+/// Unsigned event data. Signing checks event limits before publication.
 pub struct Draft {
+    /// Unix time in seconds.
     pub created_at: u64,
+    /// NIP-01 event kind.
     pub kind: u16,
+    /// Tags in the order covered by the signature.
     pub tags: Tags,
+    /// UTF-8 message text or ciphertext kept in wiping storage.
     pub content: Text,
 }
 crate::redact!(Draft);
@@ -115,6 +128,7 @@ impl Draft {
     }
 }
 
+/// A locally signed or verified NIP-01 event.
 pub struct Event {
     id: Id,
     author: XOnlyPublicKey,
@@ -124,16 +138,20 @@ pub struct Event {
 crate::redact!(Event);
 
 impl Event {
+    /// Return the authenticated event id.
     pub fn id(&self) -> Id {
         self.id
     }
+    /// Return the x-only key that signed the event.
     pub fn author(&self) -> XOnlyPublicKey {
         self.author
     }
+    /// Borrow the authenticated fields.
     pub fn draft(&self) -> &Draft {
         &self.draft
     }
 
+    /// Parse a bounded JSON object and verify its id and BIP-340 signature.
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let (obj, content) = parse_content(bytes)?;
         if !matches!(&obj,Value::Object(fields) if fields.len()==FIELDS) {

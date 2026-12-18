@@ -20,14 +20,20 @@ const OUTER: u16 = 4;
 const DAY: u64 = 86400;
 const MAX_SEND: usize = 65408;
 
+/// The 16 secret bytes needed to derive channel keys.
 pub struct ChannelSecret(Secret);
 crate::redact!(ChannelSecret);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The channel role and any host or creation binding.
 pub enum Scope {
+    /// Keygen lobby bound to its host.
     Keygen(XOnlyPublicKey),
+    /// Recovery lobby bound to its leader.
     Recovery(XOnlyPublicKey),
+    /// Signing channel with an optional pinned creation id.
     Signing(Option<Id>),
+    /// Private subchannel for the selected keygen participants.
     Protocol,
 }
 
@@ -47,6 +53,7 @@ struct ChannelKeys {
 }
 crate::redact!(ChannelKeys);
 
+/// Keys and scope for a single coordination channel.
 pub struct Channel {
     keys: ChannelKeys,
     scope: Scope,
@@ -64,16 +71,19 @@ fn prefix_hash(prefix: &'static [u8], secret: &[u8], host: &[u8]) -> [u8; 32] {
 }
 
 impl ChannelSecret {
+    /// Draw a new channel secret with the supplied CSPRNG.
     pub fn generate(rng: &mut Random<'_>) -> Result<Self> {
         let mut secret = Secret::zeroed(SECRET_LEN);
         rng(secret.as_mut_bytes()).map_err(|_| Error::Entropy)?;
         Ok(Self(secret))
     }
 
+    /// Copy the 16 bytes from a trusted invitation.
     pub fn from_bytes(secret: &[u8; SECRET_LEN]) -> Self {
         Self(Secret::from_bytes(secret))
     }
 
+    /// Derive the shared secret for the given access structure.
     pub fn signing(access_structure_id: &[u8; 32]) -> Self {
         let mut hash = prefix_hash(b"NOSTR_CHANNEL_SECRET/6", access_structure_id, &[]);
         let secret = Self(Secret::from_bytes(&hash[..SECRET_LEN]));
@@ -81,6 +91,7 @@ impl ChannelSecret {
         secret
     }
 
+    /// Derive the relay id and encryption key for this scope.
     pub fn channel(&self, scope: Scope) -> Channel {
         let secret = self.0.as_bytes();
         let (id, mut shared) = match scope {
@@ -103,13 +114,16 @@ impl ChannelSecret {
 }
 
 impl Channel {
+    /// Return the identifier carried by the outer h tag.
     pub fn id(&self) -> Id {
         self.keys.id
     }
+    /// Return the channel role and binding.
     pub fn scope(&self) -> Scope {
         self.scope
     }
 
+    /// Build the relay subscription filter for this channel.
     pub fn filter(&self) -> String {
         format!(
             r##"{{"kinds":[{OUTER}],"#h":["{}"]}}"##,
@@ -140,10 +154,12 @@ impl Channel {
     }
 
     /// Verify both layers. The caller can check expiration on relay delivery.
+    /// Verify the outer JSON and return the authenticated inner event.
     pub fn open(&self, json: &[u8]) -> Result<Event> {
         self.decrypt(&Event::parse(json)?)
     }
 
+    /// Check a verified envelope against this channel, decrypt it and verify the inner signature.
     pub fn decrypt(&self, outer: &Event) -> Result<Event> {
         self.expiration(outer)?;
         let plain = self.keys.shared.decrypt_text(&outer.draft().content)?;

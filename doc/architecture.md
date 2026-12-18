@@ -94,7 +94,9 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   with an error. A parsed value is at most 256 levels deep, whatever the depth limit, because
   printing, comparing, cloning and dropping a value recurse once per level. It refuses duplicate
   keys, lone surrogates and invalid UTF-8. It keeps each number's text, so amounts keep every
-  digit.
+  digit. A caller can stream a named top-level string into its own buffer with `parse_extract`.
+  The parser returns an empty string in that position. The Nostr reader uses this for event
+  content so that a later syntax error still wipes the plaintext.
 - **HTTP.** `ofw-http` refuses a response whose framing two parsers could read in two ways, such
   as a response with both `Content-Length` and `Transfer-Encoding`. It limits the header section
   and the body, chunk framing included. It keeps Basic auth credentials in a `Secret` apart from
@@ -155,6 +157,7 @@ crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-f
 describe the HTTP client and the Bitcoin Core RPC client. [modules/ofw-qr.md](modules/ofw-qr.md),
 [modules/ofw-secret.md](modules/ofw-secret.md) and [modules/ofw-keyslot.md](modules/ofw-keyslot.md)
 describe the QR and UR crate, the secret buffer and the keyslot crate.
+[modules/ofw-nostr.md](modules/ofw-nostr.md) describes the Nostr coordination wire format.
 [modules/ofw-wallet.md](modules/ofw-wallet.md) describes the watch-only wallet engine.
 [modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS platform layer, and
 [modules/ofw-storage.md](modules/ofw-storage.md) describes the storage crate.

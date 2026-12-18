@@ -11,16 +11,24 @@ const RECOVERY: &str = "frostsnap://recovery/";
 const BINDING_HEX: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The expected purpose of an invitation.
 pub enum Flow {
+    /// Join the keygen host.
     Keygen,
+    /// Join the signing channel at its pinned creation.
     Signing,
+    /// Join the recovery leader.
     Recovery,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Public field committed to by an invitation.
 pub enum Binding {
+    /// Join the keygen host.
     Keygen(XOnlyPublicKey),
+    /// Join the signing channel at its pinned creation.
     Signing(Id),
+    /// Join the recovery leader.
     Recovery(XOnlyPublicKey),
 }
 
@@ -34,13 +42,17 @@ impl Binding {
     }
 }
 
+/// An invitation containing the secret and the binding to check.
 pub struct Link {
+    /// The secret shared by channel members.
     pub secret: ChannelSecret,
+    /// The host, leader or creation named by the sender.
     pub binding: Binding,
 }
 crate::redact!(Link);
 
 impl Link {
+    /// Derive keys while retaining the link binding.
     pub fn channel(&self) -> Channel {
         self.secret.channel(match self.binding {
             Binding::Keygen(host) => Scope::Keygen(host),
@@ -66,6 +78,7 @@ impl Link {
         Self::parse_for(input, flow)
     }
 
+    /// Check the requested flow and parse borrowed text. The caller owns its wipe.
     pub fn parse_for(input: &str, flow: Flow) -> Result<Self> {
         let prefix = match flow {
             Flow::Keygen => KEYGEN,

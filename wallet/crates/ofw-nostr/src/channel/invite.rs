@@ -3,6 +3,7 @@ use crate::{event::Identity, message::SubchannelInvite, Error, Random, Result};
 use secp256k1::{Parity, XOnlyPublicKey};
 
 impl ChannelSecret {
+    /// Encrypt a private keygen subchannel secret for one selected member.
     pub fn invite(
         &self,
         host: &Identity,

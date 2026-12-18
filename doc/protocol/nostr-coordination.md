@@ -198,6 +198,10 @@ Every message on the wire is a standard NIP-01 event that wraps an encrypted inn
 | `tags` | `["h", "<channel_id hex>"]`, and an optional NIP-40 `["expiration", "<unix secs>"]` |
 | `content` | Standard Base64 (RFC 4648, with `+`, `/` and `=` padding) of the raw NIP-44 v2 payload |
 
+A receiver checks kind 4 and looks for a tag whose first two elements are `h` and the expected
+channel id. It ignores unrelated tags and extra elements on a recognized tag. Only the inner
+event identifies the author of a message.
+
 Clients subscribe to a channel with this NIP-01 filter.
 
 ```json
@@ -252,8 +256,9 @@ deliberate difference from peer-to-peer NIP-44.
   NIP-44's original 2-byte length prefix and sends at most `65_536 - 128` bytes. Its decoder accepts
   any 2-byte length up to 65,535 whose padding and payload size are valid. Binary payloads are
   Base64 inside the inner JSON event, so a bincode payload has room for about 48 KiB.
-- Receivers MUST check the length of `content` before they decode the Base64, which allows at most
-  87,472 characters for a 65,603-byte payload. They MUST reject empty `content`, invalid Base64 and
+- A leading `#` signals an unsupported encryption version. Receivers MUST check the length of
+  `content` before decoding Base64. The 99 to 65,603 raw bytes require 132 to 87,472 Base64
+  characters. Receivers MUST reject invalid Base64 and
   a payload shorter than 99 bytes or longer than 65,603 bytes. They MUST reject a failed HMAC-SHA256
   check, invalid padding and plaintext that isn't UTF-8.
 
@@ -308,7 +313,9 @@ payload.
 - Integers are little-endian varints. An unsigned integer up to 250 takes 1 byte, and a larger value
   takes a marker byte (`251`, `252` or `253`) followed by a 2-, 4- or 8-byte little-endian `u16`,
   `u32` or `u64`. The encoder first zigzag-encodes a signed integer, as
-  `(n << 1) ^ (n >> (bits - 1))`, and then writes the result as an unsigned varint.
+  `(n << 1) ^ (n >> (bits - 1))`, and then writes the result as an unsigned varint. Use the shortest
+  width, with marker 251 starting at 251, 252 at 65,536 and 253 at 4,294,967,296. This also applies
+  to discriminants and lengths.
 - Each enum value starts with its 0-based variant index as a varint. `Vec<T>` and `String` start
   with their element or UTF-8 byte count as a varint. `Option<T>` is `0x00` for `None`, and `0x01`
   followed by `T` for `Some(T)`. `bool` is `0x00` or `0x01`. `BTreeSet<T>` is a count followed by
@@ -345,7 +352,8 @@ extension.
 Encoders MUST NOT write bytes after a message, except an extension that this document defines.
 Draft 0.1 defines one extension, for `Register` and `Share`
 ([section 9](#9-signers-from-other-manufacturers)). A receiver MUST ignore an extension that doesn't
-decode, or that doesn't fit the message, and still act on the message.
+decode, or that doesn't fit the message, and still act on the message. Only the enclosing event
+provides a boundary for these optional fields. A discarded extension consumes no message bytes.
 
 ### Profiles
 
@@ -360,6 +368,9 @@ A coordinator's identity has one of two modes.
   client doesn't publish the event when that replay already holds the same profile from this
   author. The JSON has no `pubkey` field, because the author comes from `inner.pubkey`. The inner
   event carries the current time as its `created_at`.
+
+A receiver treats JSON null like an absent optional field. If in-channel metadata includes a
+`pubkey`, the receiver ignores it and uses the verified author.
 
 An in-channel kind-0 event always wins over a profile fetched from public relays. Among several
 in-channel kind-0 events from one author, the one with the strictly greater `created_at` wins.
@@ -497,7 +508,8 @@ A receiver MUST apply these checks to a `StartKeygen`.
 3. The first start that resolves wins. A host that reopens the lobby sends its earlier start again
    and refuses to start with another selection or threshold. Members cancel the lobby in any
    delivery order when the host signed two different `StartKeygen` events, valid or not. The cancel
-   reason is that the host equivocated.
+   reason is that the host equivocated. Keep the verified id, author and time of a decoded start
+   even if its references fail check 5.
 4. `key_name` and `purpose` MUST already be known from the creation event.
 5. The start MUST carry 1 to 64 valid `e` tags.
 6. The start resolves only once every named `Register` is present. A receiver queries the relays
@@ -746,6 +758,10 @@ tags:       Vec<Vec<String>>
 content:    String
 hash_bytes: Vec<u8>           // varint length + bytes, the 32-byte event hash that gets signed
 ```
+
+The id is 64 lowercase hex characters and the public key must be a valid x-only secp256k1 point.
+Checking their representation does not establish that the hash matches the event or the wallet
+controls the key. The signing flow must check both before approval.
 
 **Bitcoin task.** `TransactionTemplate<Unscoped>` encodes its `scope` as zero bytes and then these
 fields.
@@ -1077,7 +1093,8 @@ A coordinator fills the two fields from the signer's Signer Protocol announcemen
 `model` fields. Each field MUST be 1 to 32 bytes of printable ASCII, `0x20` to `0x7e`. Each field
 MUST NOT start or end with a space. These rules match the announcement's rules. A receiver discards
 a device's manufacturer and model when either field breaks these rules. It still keeps the device or
-share, with the rest of the message.
+share, with the rest of the message. A receiver also discards a label on an `AppKey`. Only a
+device registered as `Frostsnap` can carry a third-party signer label.
 
 **Register.** After a `Register`'s own bytes, the extension is a `Vec<Option<ThirdPartySigner>>`
 with one entry per device, in the order of `devices`. A sender writes the extension only when at
@@ -1260,6 +1277,10 @@ receiver doesn't yet reject a NIP-44 payload whose version byte isn't `0x02`
 ([section 4](#encryption)). It doesn't yet reject a shared address index of `2^31` or more
 ([section 7](#addresses)). Honest senders never write either one, so the two implementations still
 interoperate.
+
+OpenFROST also checks the shortest varint width and the spelling of an unsigned event id on
+decode. Frostsnap uses bincode's decoder and a string field for the id. Its normal encoder and
+event constructor already produce the required forms.
 
 Two parts of the draft are newer than `6d2173fd`, and both keep wire compatibility with that
 revision.

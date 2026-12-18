@@ -20,30 +20,47 @@ const SIGNING: u16 = 9001;
 const KEYGEN: u16 = 9002;
 const RECOVERY: u16 = 9003;
 
+/// Identity policy for outgoing inner events.
 pub enum Author<'a> {
+    /// An existing identity which must not automatically publish a profile.
     Imported(&'a Identity),
+    /// An identity generated for coordination.
     Generated(&'a Identity),
+    /// A fresh identity used once for signing-channel creation.
     Throwaway,
 }
 
+/// A typed inner message and the event ids named by its e tags.
 pub struct Inner {
+    /// Payload interpreted in the receiving channel scope.
     pub body: Body,
+    /// Ordered inner ids. An invalid start has no usable references.
     pub references: Vec<Id>,
 }
 
+/// One interpreted event. Receive-only outcomes cannot be signed.
 pub enum Body {
+    /// Metadata attributed to the verified author.
     Profile(Profile),
     /// Even with unreadable metadata a verified host establishes the lobby.
     KeygenCreation(Option<LobbyChannelMetadata>),
+    /// Only a verified leader can produce this. None requires lobby cancellation.
     RecoveryCreation(Option<RecoveryChannelMetadata>),
     /// Count the verified event id before rejecting this start's references.
     InvalidStart,
+    /// Wallet and participant information for a signing channel.
     SigningCreation(ChannelInitData),
+    /// Signing-channel text with at most one reply reference.
     Chat(crate::Text),
+    /// A shared receive address index and memo.
     Receive(ReceiveAddressPayload),
+    /// A stage of a remote signing session.
     Signing(SigningMessage),
+    /// A keygen lobby message.
     Keygen(KeygenLobbyMessage),
+    /// A private distributed key generation message.
     Protocol(KeygenProtocolMessage),
+    /// A recovery lobby message.
     Recovery(RecoveryLobbyMessage),
 }
 crate::redact!(Inner);
@@ -52,12 +69,16 @@ crate::redact!(Body);
 impl Channel {
     /// Decrypt, verify and interpret one relay event. When opening a signing
     /// channel from a wallet, pass that wallet's purpose and owner expectations.
+    /// Skip [`Error::Ignored`]. Count host [`Body::InvalidStart`] ids for
+    /// equivocation before rejecting their references. Only unreadable
+    /// [`Body::RecoveryCreation`] from the leader cancels recovery here.
     pub fn receive(&self, json: &[u8], wallet: Option<&Wallet<'_>>) -> Result<(Event, Inner)> {
         let event = self.open(json)?;
         let inner = self.read_inner(&event, wallet)?;
         Ok((event, inner))
     }
 
+    /// Interpret a verified event. Ignore unrelated kinds and keep invalid starts for replay.
     pub fn read_inner(&self, event: &Event, wallet: Option<&Wallet<'_>>) -> Result<Inner> {
         let draft = event.draft();
         let s = draft.content.as_str();
