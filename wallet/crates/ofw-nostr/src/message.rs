@@ -188,10 +188,7 @@ record!(
     check_creation);
 
 fn check_creation(init: &ChannelInitData) -> Result<()> {
-    require(!init.root_shared_key.is_empty())?;
-    for (i, coefficient) in init.root_shared_key.iter().enumerate() {
-        point(coefficient, i != 0)?;
-    }
+    init.root_shared_key.check()?;
     check_participants(&init.participants)
 }
 

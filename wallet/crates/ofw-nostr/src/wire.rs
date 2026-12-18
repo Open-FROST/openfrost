@@ -186,6 +186,13 @@ fn collection<T>(budget: &mut usize, len: usize) -> Result<()> {
 }
 
 impl<const N: usize> Wire for [u8; N] {
+    fn check(&self) -> Result<()> {
+        if N == 0 {
+            return Err(Error::Message);
+        }
+        Ok(())
+    }
+
     fn read(r: &mut Reader<'_>) -> Result<Self> {
         r.take(N)?.try_into().map_err(|_| Error::Message)
     }

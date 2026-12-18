@@ -1,3 +1,4 @@
+use crate::message::{RootPolynomial, ThirdPartySigner};
 use crate::wire::*;
 use ofw_codec::hex;
 
@@ -23,6 +24,50 @@ fn varint_widths_and_zigzag() {
     check(None::<u16>, "00");
     check(vec![false, true], "020001");
     check(String::from("Γ"), "02ce93");
+}
+
+#[test]
+fn standalone_polynomials_require_a_nonzero_constant_and_valid_points() {
+    let key = crate::event::Identity::from_bytes(&[1; 32]).unwrap();
+    let point = key
+        .public_key()
+        .public_key(secp256k1::Parity::Even)
+        .serialize();
+    for points in [vec![], vec![[0; 33]], vec![point, [1; 33]]] {
+        let bytes = points.encode().unwrap();
+        assert!(RootPolynomial::decode(&bytes).is_err());
+        assert!(RootPolynomial::new(&points).encode().is_err());
+    }
+    let valid = RootPolynomial::new(&[point, [0; 33]]);
+    let bytes = valid.encode().unwrap();
+    assert_eq!(RootPolynomial::decode(&bytes).unwrap().0, valid);
+}
+
+#[test]
+fn standalone_signer_labels_check_both_fields() {
+    for invalid in ["", &"x".repeat(33), " x", "x ", "x\n", "Δ"] {
+        for (manufacturer, model) in [(invalid, "x"), ("x", invalid)] {
+            let signer = ThirdPartySigner {
+                manufacturer: manufacturer.into(),
+                model: model.into(),
+            };
+            let first = signer.manufacturer.encode().unwrap();
+            let last = signer.model.encode().unwrap();
+            let bytes = [first.as_ref(), last.as_ref()].concat();
+            assert!(ThirdPartySigner::decode(&bytes).is_err());
+            assert!(signer.encode().is_err());
+        }
+    }
+}
+
+#[test]
+fn standalone_and_nested_byte_arrays_must_consume_input() {
+    type Empty = [u8; 0];
+    assert!(Empty::decode(&[]).is_err());
+    assert!(Empty::default().encode().is_err());
+    assert!(Vec::<Empty>::decode(&[1, 0]).is_err());
+    assert!(vec![Empty::default()].encode().is_err());
+    check(vec![[7u8]], "0107");
 }
 
 #[test]

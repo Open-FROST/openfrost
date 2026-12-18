@@ -28,6 +28,14 @@ impl PartialEq for RootPolynomial {
 }
 
 impl Wire for RootPolynomial {
+    fn check(&self) -> Result<()> {
+        require(!self.is_empty())?;
+        for (i, coefficient) in self.iter().enumerate() {
+            point(coefficient, i != 0)?;
+        }
+        Ok(())
+    }
+
     fn read(r: &mut Reader<'_>) -> Result<Self> {
         let count = r.length()?;
         r.elements::<Point>(count)?;

@@ -96,7 +96,10 @@ A successful wire decode does not authorize a signer, transaction or task.
   the ECDH conversation key and raw binary plaintext.
 - `Wire` implements bincode 2 standard encoding by hand. It caps depth at 24
   and charges encoded bytes and collection elements against a 1 MiB budget.
-  It checks counts before allocation. `decode` reports bytes consumed.
+  It checks counts before allocation and rejects zero-length byte arrays.
+  A root polynomial needs a nonzero constant and valid points. Later
+  coefficients may be zero. Standalone signer labels must meet the same
+  field limits as announcements. `decode` reports bytes consumed.
   Readers ignore later fields, except the two optional signer extensions.
   Only a top-level message can carry labels. A discarded extension changes
   neither the consumed length nor the budget. Valid hardware labels survive

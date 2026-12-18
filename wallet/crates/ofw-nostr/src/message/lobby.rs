@@ -57,13 +57,15 @@ SharePost {
 });
 
 record!(
-/// Advisory manufacturer and model from a hardware signer announcement.
-ThirdPartySigner {
-    /// Printable ASCII maker name, at most 32 bytes.
-    manufacturer: String,
-    /// Printable ASCII model name, at most 32 bytes.
-    model: String,
-});
+    /// Advisory manufacturer and model from a hardware signer announcement.
+    ThirdPartySigner {
+        /// Printable ASCII manufacturer name, 1 to 32 bytes.
+        manufacturer: String,
+        /// Printable ASCII model name, 1 to 32 bytes.
+        model: String,
+    },
+    |s: &ThirdPartySigner| require(s.valid())
+);
 
 const MAX_LABEL: usize = 32;
 impl ThirdPartySigner {
@@ -124,8 +126,8 @@ fn write_labels(w: &mut Writer, devices: &[DeviceRegistration], signers: &Labels
     }
     require(signers.len() == devices.len())?;
     for (device, signer) in devices.iter().zip(signers) {
-        if let Some(label) = signer {
-            require(matches!(device.kind, DeviceKind::Frostsnap) && label.valid())?;
+        if signer.is_some() {
+            require(matches!(device.kind, DeviceKind::Frostsnap))?;
         }
     }
     if signers.iter().any(Option::is_some) {
@@ -249,7 +251,7 @@ impl Wire for RecoveryLobbyMessage {
                 w.put(&1u32)?;
                 w.put(post)?;
                 if let Some(s) = signer {
-                    require(matches!(post.device_kind, DeviceKind::Frostsnap) && s.valid())?;
+                    require(matches!(post.device_kind, DeviceKind::Frostsnap))?;
                     w.extension(s)?;
                 }
                 Ok(())
