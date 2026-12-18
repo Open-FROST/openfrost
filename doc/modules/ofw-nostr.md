@@ -156,7 +156,9 @@ A successful wire decode does not authorize a signer, transaction or task.
   response below the curve order. The response may be zero. Stage 2
   must verify the proof against its message and key.
   `UnsignedEvent` needs a 64-character lowercase hex id, an x-only curve point
-  and 32 hash bytes. Stage 2 must recompute the event hash and authorize the key.
+  and 32 hash bytes. The reader checks each length prefix before it
+  reads the corresponding field. Stage 2 must recompute the event hash and
+  authorize the key.
 - The [wire vectors](../protocol/vectors/README.md) use some synthetic ids.
   Like Frostsnap, the roster reader treats a coordinator key as 32 opaque
   bytes. It rejects duplicate keys and duplicate share indices, including

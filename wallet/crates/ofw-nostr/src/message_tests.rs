@@ -189,6 +189,22 @@ fn nostr_bytes(id: &str) -> Vec<u8> {
 }
 
 #[test]
+fn unsigned_event_rejects_wrong_lengths_before_reading_the_field() {
+    let long_id = "a".repeat(EVENT_ID.len() + 1);
+    let id = nostr_bytes(&long_id);
+    let mut hash = nostr_bytes(EVENT_ID);
+    let start = hash.len() - size_of::<crate::event::Id>();
+    hash[start - 1] += 1;
+    hash.push(0);
+    for (bytes, field) in [(&id, long_id.as_bytes()), (&hash, &hash[start..])] {
+        let mut reader = crate::wire::Reader::new(bytes).unwrap();
+        assert!(reader.get::<WireSignTask>().is_err());
+        assert_eq!(reader.length().unwrap(), field.len());
+        assert_eq!(reader.take(field.len()).unwrap(), field);
+    }
+}
+
+#[test]
 fn task_id_requires_lowercase_hex() {
     let (WireSignTask::Nostr { mut event }, _) =
         WireSignTask::decode(&nostr_bytes(EVENT_ID)).unwrap()

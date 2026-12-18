@@ -9,15 +9,19 @@ use crate::{
 use secp256k1::{PublicKey, Scalar};
 use std::collections::BTreeSet;
 
-// Keep each record's read and write order in one declaration.
+// Peek at fixed lengths on a copy of the cursor. The ordinary field reader
+// charges the budget once and keeps the same field order as the writer.
 macro_rules! record {
-    ($(#[$docs:meta])* $name:ident { $($(#[$fd:meta])* $field:ident : $ty:ty),+ $(,)? } $(, $validate:expr)?) => {
+    ($(#[$docs:meta])* $name:ident { $($(#[$fd:meta])* $field:ident : $ty:ty $(=> $width:expr)?),+ $(,)? } $(, $validate:expr)?) => {
         #[cfg_attr(test,derive(PartialEq))]
         $(#[$docs])*
         pub struct $name {$($(#[$fd])* pub $field:$ty),+}
         impl Wire for $name {
             fn read(r:&mut Reader<'_>)->Result<Self> {
-                Ok(Self{$($field:r.get()?),+})
+                Ok(Self{$($field: {
+                    $(require(r.clone().length()? == $width)?;)?
+                    r.get()?
+                }),+})
             }
             fn write(&self,w:&mut Writer)->Result<()> {
                 $(w.put(&self.$field)?;)+

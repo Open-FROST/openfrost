@@ -22,14 +22,7 @@ pub trait Wire: Sized {
 
     /// Read one message and return the number of bytes used, excluding discarded trailing data.
     fn decode(bytes: &[u8]) -> Result<(Self, usize)> {
-        if bytes.len() > LIMIT {
-            return Err(Error::Limit);
-        }
-        let mut r = Reader {
-            rest: bytes,
-            budget: LIMIT,
-            depth: 0,
-        };
+        let mut r = Reader::new(bytes)?;
         let value = r.get()?;
         Ok((value, bytes.len() - r.rest.len()))
     }
@@ -78,6 +71,17 @@ pub struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    pub(crate) fn new(bytes: &'a [u8]) -> Result<Self> {
+        if bytes.len() > LIMIT {
+            return Err(Error::Limit);
+        }
+        Ok(Self {
+            rest: bytes,
+            budget: LIMIT,
+            depth: 0,
+        })
+    }
+
     pub(crate) fn get<T: Wire>(&mut self) -> Result<T> {
         if self.depth >= DEPTH {
             return Err(Error::Limit);

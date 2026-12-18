@@ -132,11 +132,14 @@ WireSignTask {
     },
 });
 
+const HASH_LEN: usize = size_of::<Id>();
+const ID_HEX_LEN: usize = 2 * HASH_LEN;
+
 record!(
     /// A Nostr signing task. The caller must check the digest and the expected key.
     UnsignedEvent {
         /// Lowercase hex event id.
-        id: String,
+        id: String => ID_HEX_LEN,
         /// The proposed x-only author key.
         pubkey: [u8;32],
         /// Signed Unix timestamp in seconds.
@@ -148,12 +151,12 @@ record!(
         /// Text of the proposed event.
         content: String,
         /// The proposed 32-byte signing digest.
-        hash_bytes: Vec<u8>,
+        hash_bytes: Vec<u8> => HASH_LEN,
     },
     |e:&UnsignedEvent|{
-    require(crate::event::lower_hex::<32>(&e.id).is_ok())?;
+    require(crate::event::lower_hex::<HASH_LEN>(&e.id).is_ok())?;
     require(secp256k1::XOnlyPublicKey::from_slice(&e.pubkey).is_ok())?;
-    require(e.hash_bytes.len()==32)
+    require(e.hash_bytes.len()==HASH_LEN)
 });
 
 record!(
