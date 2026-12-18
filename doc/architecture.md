@@ -75,6 +75,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-os` | It holds the wallet's calls into the OS, declared by hand, and the volatile memory wipe. |
 | `ofw-secret` | It holds secrets in fixed-capacity buffers that wipe memory on clear and drop. |
 | `ofw-ws` | It is a WebSocket client (RFC 6455) over any stream. |
+| [`ofw-nostr`](modules/ofw-nostr.md) | It derives channels, checks links and reads and writes signed, encrypted coordination events. |
 | `ofw-raster` | It draws rectangles, paths and coverage masks into a pixel buffer on the CPU. |
 | `ofw-font` | It reads the bundled TrueType font, draws glyphs and lays out text. |
 | `ofw-ui` | It is the headless retained-mode core of the GUI toolkit, above `ofw-raster` and `ofw-font`. |

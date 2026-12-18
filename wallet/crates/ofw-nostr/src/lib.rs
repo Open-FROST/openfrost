@@ -1,5 +1,8 @@
 //! Nostr coordination wire formats for the wallet.
 //!
+//! [`channel::Channel::receive`] checks the envelope and signed inner event.
+//! NIP-01 uses libsecp256k1's BIP-340 implementation under the wallet's
+//! crypto exception. The wallet hasn't vendored `schnorr_fun`.
 //! All entropy comes from a fallible caller, such as `ofw_os::random_bytes`.
 #![forbid(unsafe_code)]
 
