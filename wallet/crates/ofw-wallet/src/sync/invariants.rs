@@ -47,15 +47,16 @@ fn i2_tip_floor_and_hash_hold_across_header_and_core_updates() {
         .apply_sync_update(SyncUpdate::headers(active.clone(), 2, vec![]))
         .unwrap();
     let before = state.to_snapshot_bytes();
-    for update in [
-        core(2, vec![]),
-        core(u64::MAX, vec![]),
-        core(3, vec![]),
-        SyncUpdate::headers(chain(3, 2), 2, vec![]),
-    ] {
+    for update in [core(2, vec![]), core(u64::MAX, vec![]), core(3, vec![])] {
         assert!(state.apply_sync_update(update).is_err());
         assert_eq!(state.to_snapshot_bytes(), before);
     }
+    let equal_work = SyncUpdate::headers(chain(3, 2), 3, vec![]);
+    assert_eq!(
+        state.apply_sync_update(equal_work),
+        Err(WalletError::InsufficientChainWork)
+    );
+    assert_eq!(state.to_snapshot_bytes(), before);
     state.apply_sync_update(core(4, vec![])).unwrap();
     assert!(state
         .apply_sync_update(SyncUpdate::headers(active, 2, vec![]))

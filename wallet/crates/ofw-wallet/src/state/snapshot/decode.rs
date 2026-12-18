@@ -22,7 +22,8 @@ impl WalletState {
         }
         let mut input = Reader(bytes);
         let mut wallet = input.wallet(network)?;
-        if !input.0.is_empty() {
+        let suffix = wallet.headers.tip().0 > wallet.headers.checkpoint().height();
+        if !input.0.is_empty() || (suffix && wallet.tip != wallet.headers.tip()) {
             return Err(InvalidSnapshot);
         }
         wallet.validate_index()?;

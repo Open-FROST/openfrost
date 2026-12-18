@@ -1,6 +1,8 @@
 //! Inputs from a trusted adapter and the result of one complete commit.
 
 #[cfg(test)]
+mod anchor_tests;
+#[cfg(test)]
 mod boundary_tests;
 #[cfg(test)]
 mod eviction_tests;

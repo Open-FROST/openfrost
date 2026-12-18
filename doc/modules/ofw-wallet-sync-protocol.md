@@ -22,8 +22,9 @@ ephemeral wallet-bound session state (`CoreSession`, `ElectrumSession`).
 Every invariant below holds after every sync, poll, drain, or error call.
 
 - **I1 (Snapshot validity and cap).** `to_snapshot_bytes().len()` stays within `MAX_SNAPSHOT_BYTES`
-  (`16 MiB`), and `from_snapshot_bytes` round-trips identically. `tip_height` is at least
-  `headers.tip.0`, equal heights require equal hashes, every anchor matches stored headers within
+  (`16 MiB`), and `from_snapshot_bytes` round-trips identically. A retained header suffix
+  must end at the wallet tip. Only a chain reduced to its checkpoint may trail the wallet.
+  Equal heights require equal hashes, every anchor matches stored headers within
   `tip_height`, and no unconfirmed non-conflicted coinbase exists.
 - **I2 (Tip floor across backends).** `tip_height` stays in `[checkpoint.height, u64::MAX - 1]`.
   No backend regresses `tip_height` below `wallet.tip().0` except through a verified reorg.
@@ -31,10 +32,12 @@ Every invariant below holds after every sync, poll, drain, or error call.
 - **I3 (Anchor immutability and provenance).** Confirmed anchors record `SpvVerified { tx_index }`
   or `CoreConfirmed`. No sync drops, demotes, or moves any anchor at or below `checkpoint.height`,
   or omits or demotes an active-chain anchor. Re-confirming the same `(height, block_hash)` keeps
-  `SpvVerified { tx_index }`, and Electrum never upgrades `CoreConfirmed` without a Merkle proof.
+  the stored raw bytes and any `SpvVerified { tx_index }` evidence. Electrum never upgrades
+  `CoreConfirmed` without a Merkle proof. Every confirmed coinbase reserves position zero.
+  Known positions in a block are unique and put parents before children.
 - **I4 (Header chain and MTP continuity).** `headers.checkpoint` advances only inside a full commit,
   stays 2016-aligned, and retains `>= max(2016, max_reorg_depth)` blocks plus ten pre-checkpoint
-  `prior_times`. Resetting Core post-checkpoint headers keeps `prior_times`. Electrum forward and
+  `prior_times`. Every Core update resets the suffix, even at the same tip, and keeps `prior_times`. Electrum forward and
   fork validation both enforce the two-hour wall-clock future bound.
 - **I5 (Atomic commit boundary).** Sync stages state and cache diffs on clones and verifies every
   cap, consensus rule, compaction step, and exact snapshot length. Sync then swaps `WalletState` and

@@ -4,9 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bitcoin::{BlockHash, OutPoint, Script, TxOut, Txid};
 
-use crate::{
-    AnchorProvenance, StoredTx, TxAnchor, WalletError, WalletState, COINBASE_MATURITY, MAX_MONEY,
-};
+use crate::{StoredTx, TxAnchor, WalletError, WalletState, COINBASE_MATURITY, MAX_MONEY};
 
 impl WalletState {
     pub(super) fn validate_index(&self) -> Result<(), WalletError> {
@@ -69,7 +67,7 @@ impl WalletState {
         {
             return Err(WalletError::InvalidTransaction);
         }
-        if let AnchorProvenance::SpvVerified { tx_index } = anchor.provenance {
+        if let Some(tx_index) = anchor.position(coinbase) {
             if (tx_index == 0) != coinbase || !positions.insert((h, tx_index)) {
                 return Err(WalletError::InvalidTransaction);
             }
@@ -143,6 +141,7 @@ impl WalletState {
         };
         let spend_height = child.anchor.map_or(self.tip.0 + 1, |a| a.height);
         if spend_height < anchor.height
+            || child.anchor.is_some_and(|a| !anchor.precedes(a))
             || (parent.verified.is_coinbase() && spend_height - anchor.height < COINBASE_MATURITY)
         {
             return Err(WalletError::InvalidTransaction);

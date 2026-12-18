@@ -25,6 +25,25 @@ pub struct TxAnchor {
     pub provenance: AnchorProvenance,
 }
 
+impl TxAnchor {
+    pub(super) fn position(self, coinbase: bool) -> Option<u64> {
+        match self.provenance {
+            AnchorProvenance::CoreConfirmed => coinbase.then_some(0),
+            AnchorProvenance::SpvVerified { tx_index } => Some(tx_index),
+        }
+    }
+
+    pub(super) fn precedes(self, child: Self) -> bool {
+        if self.height != child.height {
+            return self.height < child.height;
+        }
+        match (self.position(false), child.position(false)) {
+            (Some(parent), Some(spend)) => parent < spend,
+            _ => true,
+        }
+    }
+}
+
 /// Raw transaction and last committed backend status. Local conflicts and trust are derived.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredTx {

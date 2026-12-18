@@ -39,7 +39,7 @@ impl WalletState {
         next.filter_relevant();
         if spv {
             next.headers.compact(update.max_reorg_depth)?;
-        } else if next.headers.tip() != next.tip {
+        } else {
             next.headers = HeaderChain::new(next.headers.checkpoint());
         }
         next.rebuild()?;
@@ -95,6 +95,8 @@ impl WalletState {
             let old = self.txs.get(&id).and_then(|t| t.anchor);
             if let Some(anchor) = old {
                 preserve_anchor(anchor, &mut record, self.headers.checkpoint().height())?;
+                // A txid commits to the base transaction only. Keep the first anchored witness.
+                record.verified = self.txs[&id].verified.clone();
             }
             if let Some(anchor) = record.anchor {
                 let proof = matches!(anchor.provenance, AnchorProvenance::SpvVerified { .. });

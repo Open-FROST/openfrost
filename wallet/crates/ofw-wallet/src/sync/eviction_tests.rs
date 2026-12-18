@@ -167,3 +167,18 @@ fn i8_exact_cap_extra_eviction_and_confirmed_history_overflow() {
     assert_eq!(state.replace_labels(labels), Err(WalletError::SnapshotFull));
     assert!(state.to_snapshot_bytes() == saved);
 }
+
+#[test]
+fn i8_a_spendable_flag_alone_protects_a_pending_receipt() {
+    for spendable in [true, false] {
+        let mut state = wallet();
+        let tx = received(1);
+        let mut labels = state.labels().clone();
+        labels.set_output_spendable(first(&tx), spendable).unwrap();
+        state.replace_labels(labels).unwrap();
+        let mut update = core(1, vec![pending(tx.clone())]);
+        update.max_untrusted_bytes = 0;
+        assert!(state.apply_sync_update(update).unwrap().warnings.is_empty());
+        assert_eq!(roundtrip(&state).utxos()[&first(&tx)].frozen, !spendable);
+    }
+}
