@@ -105,6 +105,8 @@ These docs are for developers who work on this repository's code.
   and lays out text, and gives the bundled font's source.
 - [modules/ofw-http.md](modules/ofw-http.md) describes the HTTP client and how it keeps Basic auth
   credentials out of plain strings.
+- [modules/ofw-json.md](modules/ofw-json.md) describes bounded JSON parsing and the lifetime of
+  extracted string fragments.
 - [modules/ofw-keyslot.md](modules/ofw-keyslot.md) describes the keyring format, the HPKE wraps,
   each slot change and its cleanup, and the audit of every secret copy.
 - [modules/ofw-nostr.md](modules/ofw-nostr.md) covers coordination links, encrypted events,

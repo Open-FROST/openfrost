@@ -104,7 +104,7 @@ impl<'a> Cursor<'a> {
                     self.pos += 1;
                     return Ok(());
                 }
-                Some(b'\\') => emit(self.escape()?.encode_utf8(&mut [0; 4])),
+                Some(b'\\') => emit_escape(self.escape()?, &mut [0; char::MAX_LEN_UTF8], emit),
                 _ => return Err(self.error(ErrorKind::Syntax)),
             }
         }
@@ -253,4 +253,29 @@ impl<'a> Cursor<'a> {
 /// character is plain.
 fn plain(byte: u8) -> bool {
     byte >= FIRST_PRINTABLE && byte != b'"' && byte != b'\\'
+}
+
+fn emit_escape(c: char, scratch: &mut [u8; char::MAX_LEN_UTF8], emit: &mut dyn FnMut(&str)) {
+    // A streaming sink can unwind while it holds plaintext from a secret field.
+    struct Scratch<'a>(&'a mut [u8]);
+    impl Drop for Scratch<'_> {
+        fn drop(&mut self) {
+            ofw_secret::wipe(self.0);
+        }
+    }
+    let guard = Scratch(scratch);
+    emit(c.encode_utf8(guard.0));
+}
+
+#[test]
+fn escape_scratch_wipes_after_delivery_and_unwind() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    let mut scratch = [0; char::MAX_LEN_UTF8];
+    emit_escape('🌊', &mut scratch, &mut |s| assert_eq!(s, "🌊"));
+    assert_eq!(scratch, [0; char::MAX_LEN_UTF8]);
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        emit_escape('🌊', &mut scratch, &mut |_| panic!("sink failure"));
+    }));
+    assert!(result.is_err());
+    assert_eq!(scratch, [0; char::MAX_LEN_UTF8]);
 }

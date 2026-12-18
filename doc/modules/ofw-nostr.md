@@ -53,7 +53,8 @@ when a later field fails. Use `from_bytes` to import either field and
 `Wire::encode` returns binary `Encoded` data. `Wire::content`, `Draft::content`
 and `Event::json` use `Text`. Both wrappers own a `Secret`, redact debug
 output and omit ordinary equality outside unit tests. The parser streams
-event content into wiping storage. Hashing and serialization borrow fields.
+event content into wiping storage. [`ofw-json`](ofw-json.md) wipes the
+scratch bytes for each decoded escape. Hashing and serialization borrow fields.
 The Base64 decoder checks the entire text before writing message bytes
 directly into a `Secret`. Even padded endings need no temporary arrays.
 Each temporary encoding lasts for its operation. Each returned buffer
