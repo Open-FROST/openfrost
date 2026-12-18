@@ -16,10 +16,11 @@ use crate::tests_crash_checks::{
 };
 use crate::tests_crash_fixtures::{start_wallet, Erase};
 use crate::tests_crash_guards::{
-    assert_obsolete_state_wiped, assert_same_dir, assert_stopped, record_guard, required_syncs,
+    assert_obsolete_state_wiped, assert_same_dir, assert_stopped, record_guard,
 };
 use crate::tests_crash_recover::recover;
 use crate::tests_crash_support::{describe, every_target, planned, Case};
+use crate::tests_crash_syncs::declare_erase_syncs;
 use crate::wallet_erase::erase_wallet;
 
 fn erase(case: &mut Case) -> Result<(), crate::StorageError> {
@@ -48,6 +49,7 @@ fn baseline(start: Erase) -> Vec<Call> {
     assert_record_guards(&calls, record_guard, &name);
     assert_obsolete_state_wiped(start, &calls, &name);
     assert_lists_and_stats(start, &calls, &name);
+    assert_temp_wipes(start, &calls, &name);
     assert_erased(&case, &name);
     calls
 }
@@ -96,9 +98,30 @@ fn assert_lists_and_stats(start: Erase, calls: &[Call], trace: &str) {
     assert!(wipes >= 6, "{trace}: {wipes} fstatat calls");
 }
 
+/// Checks that the temp-file fixtures actually zero-wipe and sync all three temporary files
+/// (`state.tmp`, `keyring.tmp` and `erase.tmp`) before unlinking them.
+fn assert_temp_wipes(start: Erase, calls: &[Call], trace: &str) {
+    if !matches!(
+        start,
+        Erase::InterruptedCreateTemps | Erase::ResumedWithTemps
+    ) {
+        return;
+    }
+    let wipe_start = calls.iter().position(|c| c.op == "readdir.erase").unwrap();
+    let wiped_temps = (wipe_start + 2..calls.len())
+        .filter(|&i| {
+            calls[i].op == "unlink"
+                && calls[i].temp
+                && calls[i - 1].op == "sync"
+                && calls[i - 2].op == "wipe"
+        })
+        .count();
+    assert_eq!(wiped_temps, 3, "{trace}: wiped temporary files");
+}
+
 fn every_call_of(start: Erase) {
     let calls = baseline(start);
-    let required = required_syncs(&calls, 0);
+    let required = declare_erase_syncs(&calls, &format!("{start:?} erase"));
     every_target(0..calls.len(), |target| run_erase(start, target, &required));
 }
 
@@ -180,4 +203,15 @@ fn every_call_of_an_erase_resumed_after_the_keyring_wipe() {
 #[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
 fn every_call_of_an_erase_resumed_after_the_keyring_unlink() {
     every_call_of_a_resumed_erase(3);
+}
+
+#[test]
+fn every_call_of_an_erase_of_an_interrupted_create_with_temp_files() {
+    every_call_of(Erase::InterruptedCreateTemps);
+}
+
+#[test]
+#[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
+fn every_call_of_an_erase_resumed_with_temp_files() {
+    every_call_of(Erase::ResumedWithTemps);
 }
