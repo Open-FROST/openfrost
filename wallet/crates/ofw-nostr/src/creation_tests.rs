@@ -101,3 +101,18 @@ fn check_the_full_wallet_id_even_when_the_link_matches() {
     );
     assert!(channel.check_wallet(&data, Some(&wallet)).is_ok());
 }
+
+#[test]
+fn published_polynomial_derives_the_expected_channel() {
+    use ofw_codec::hex;
+    let data = init();
+    assert_eq!(
+        hex::encode(data.access_structure_id().unwrap().as_bytes()),
+        "9ff5bbc835416ff0ebff7de7c776dcdec465086d62c726a6ac9863eb8c810a1b"
+    );
+    let channel = data.signing_secret().unwrap().channel(Scope::Signing(None));
+    assert_eq!(
+        hex::encode(&channel.id()),
+        "ff6a436a61b567d3d51cc546743f4cd6f06ce27af9856ee0020821ffbd5a2eba"
+    );
+}

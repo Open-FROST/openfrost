@@ -54,6 +54,7 @@ pub trait Wire: Sized {
 }
 
 #[doc(hidden)]
+#[derive(Clone)]
 pub struct Reader<'a> {
     rest: &'a [u8],
     budget: usize,
@@ -80,7 +81,23 @@ impl<'a> Reader<'a> {
         Ok(data)
     }
 
-    fn length(&mut self) -> Result<usize> {
+    // Only a complete message owns its trailing bytes. Discard both the
+    // cursor and the budget of an unsuccessful speculative read.
+    pub(crate) fn extension<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T>) -> Option<T> {
+        if self.depth != 1 || self.rest.is_empty() {
+            return None;
+        }
+        let mut trial = self.clone();
+        let result = read(&mut trial).ok()?;
+        *self = trial;
+        Some(result)
+    }
+
+    pub(crate) fn elements<T>(&mut self, len: usize) -> Result<()> {
+        collection::<T>(&mut self.budget, len)
+    }
+
+    pub(crate) fn length(&mut self) -> Result<usize> {
         let count = usize::try_from(self.get::<u64>()?).map_err(|_| Error::Limit)?;
         // Every element used on this wire takes at least one byte.
         if count > self.rest.len() {
@@ -98,6 +115,13 @@ pub struct Writer {
 }
 
 impl Writer {
+    pub(crate) fn extension<T: Wire>(&mut self, value: &T) -> Result<()> {
+        if self.depth != 1 {
+            return Err(Error::Message);
+        }
+        self.put(value)
+    }
+
     pub(crate) fn put<T: Wire>(&mut self, value: &T) -> Result<()> {
         if self.depth >= DEPTH {
             return Err(Error::Limit);

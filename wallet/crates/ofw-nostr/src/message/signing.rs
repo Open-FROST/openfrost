@@ -82,7 +82,11 @@ variants!(WireSignTask {
 record!(UnsignedEvent {
     id:String,pubkey:[u8;32],created_at:i64,kind:u64,tags:Tags,
     content:String,hash_bytes:Vec<u8>,
-},|e:&UnsignedEvent|require(e.hash_bytes.len()==32));
+},|e:&UnsignedEvent|{
+    require(crate::event::lower_hex::<32>(&e.id).is_ok())?;
+    require(secp256k1::XOnlyPublicKey::from_slice(&e.pubkey).is_ok())?;
+    require(e.hash_bytes.len()==32)
+});
 
 record!(TransactionTemplate{version:i32,lock_time:u32,inputs:Vec<Input>,outputs:Vec<Output>});
 record!(Input {

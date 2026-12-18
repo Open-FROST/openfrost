@@ -15,13 +15,15 @@ impl Wire for u8 {
 }
 
 fn read(r: &mut Reader<'_>, max: u8) -> Result<u64> {
-    match r.get::<u8>()? {
-        n @ 0..=SMALL => Ok(n.into()),
-        WORD => Ok(u16::from_le_bytes(r.get()?).into()),
-        DWORD if max >= DWORD => Ok(u32::from_le_bytes(r.get()?).into()),
-        QWORD if max >= QWORD => Ok(u64::from_le_bytes(r.get()?)),
-        _ => Err(Error::Message),
-    }
+    let marker = r.get::<u8>()?;
+    let (value, floor) = match marker {
+        n @ 0..=SMALL => return Ok(n.into()),
+        WORD => (u64::from(u16::from_le_bytes(r.get()?)), u64::from(SMALL)),
+        DWORD if max >= DWORD => (u64::from(u32::from_le_bytes(r.get()?)), u64::from(u16::MAX)),
+        QWORD if max >= QWORD => (u64::from_le_bytes(r.get()?), u64::from(u32::MAX)),
+        _ => return Err(Error::Message),
+    };
+    (value > floor).then_some(value).ok_or(Error::Message)
 }
 
 fn write(w: &mut Writer, n: u64) -> Result<()> {

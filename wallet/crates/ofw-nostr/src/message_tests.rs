@@ -28,7 +28,8 @@ fn bad_extensions_cannot_discard_a_base_message() {
     let base = raw("KeygenLobbyMessage::Register");
     for bad in [&[2, 1][..], &[1, 0], &[2, 0, 2], &[255], &[2, 0, 0]] {
         let input = [base.as_slice(), bad].concat();
-        let (value, _) = KeygenLobbyMessage::decode(&input).unwrap();
+        let (value, used) = KeygenLobbyMessage::decode(&input).unwrap();
+        assert_eq!(used, base.len());
         assert_eq!(value.encode().unwrap(), base);
     }
     let share = raw("RecoveryLobbyMessage::Share");
@@ -40,6 +41,7 @@ fn bad_extensions_cannot_discard_a_base_message() {
         b"\x00\x01a",
     ] {
         let input = [share.as_slice(), bad].concat();
+        assert_eq!(RecoveryLobbyMessage::decode(&input).unwrap().1, share.len());
         assert_eq!(
             RecoveryLobbyMessage::decode(&input)
                 .unwrap()
@@ -57,6 +59,9 @@ fn bad_extensions_cannot_discard_a_base_message() {
 #[test]
 fn discard_only_the_invalid_label() {
     let base = raw("KeygenLobbyMessage::Register");
+    let mut base = base;
+    // Both devices may carry the extension in this fixture.
+    *base.last_mut().unwrap() = 0;
     let input = [base.as_slice(), &[2, 1], b"\x01a\x01 ", &[1], SIGNER].concat();
     let (value, _) = KeygenLobbyMessage::decode(&input).unwrap();
     let KeygenLobbyMessage::Register { signers, .. } = value else {
@@ -100,10 +105,7 @@ fn check_unpinned_task_encodings() {
     let raw = task.encode().unwrap();
     assert_eq!(raw, [2, 4, 0, 0, 1, 251, 251, 0, 0, 1, 81]);
     assert!(WireSignTask::decode(&raw).unwrap().0 == task);
-    let mut bytes = vec![1, 1, b'a'];
-    bytes.extend([1; 32]);
-    bytes.extend([3, 42, 1, 1, 1, b'x', 0, 32]);
-    bytes.extend([9; 32]);
+    let bytes = nostr_bytes(EVENT_ID);
     let (task, n) = WireSignTask::decode(&bytes).unwrap();
     assert_eq!(task.encode().unwrap(), bytes);
     assert_eq!(n, bytes.len());
@@ -112,7 +114,7 @@ fn check_unpinned_task_encodings() {
     };
     assert_eq!(event.created_at, -2);
     assert_eq!(event.tags, [["x"]]);
-    assert_eq!(event.hash_bytes, [9; 32]);
+    assert_eq!(ofw_codec::hex::encode(&event.hash_bytes), EVENT_ID);
 }
 
 #[test]
@@ -151,4 +153,88 @@ fn check_outpoint_framing() {
     );
     outpoint[0] = 31;
     assert!(Outpoint::decode(&outpoint).is_err());
+}
+
+const EVENT_ID: &str = "3008807fb099ff60752b2159b1e42bdf93a59bf2118989dc7415d368275ce526";
+
+fn nostr_bytes(id: &str) -> Vec<u8> {
+    let mut bytes = vec![1, id.len() as u8];
+    bytes.extend(id.as_bytes());
+    bytes.extend(
+        ofw_codec::hex::decode("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+            .unwrap(),
+    );
+    bytes.extend([3, 42, 1, 1, 1, b'x', 0, 32]);
+    bytes.extend(ofw_codec::hex::decode(EVENT_ID).unwrap());
+    bytes
+}
+
+#[test]
+fn task_id_requires_lowercase_hex() {
+    let (WireSignTask::Nostr { mut event }, _) =
+        WireSignTask::decode(&nostr_bytes(EVENT_ID)).unwrap()
+    else {
+        panic!()
+    };
+    for id in ["a".into(), "a".repeat(65), "A".repeat(64), "z".repeat(64)] {
+        assert!(WireSignTask::decode(&nostr_bytes(&id)).is_err());
+        event.id = id;
+        assert!(event.encode().is_err());
+    }
+}
+
+#[test]
+fn task_key_is_a_point() {
+    let mut bytes = nostr_bytes(EVENT_ID);
+    let (WireSignTask::Nostr { mut event }, _) = WireSignTask::decode(&bytes).unwrap() else {
+        panic!()
+    };
+    bytes[66..98].fill(255);
+    assert!(WireSignTask::decode(&bytes).is_err());
+    event.pubkey = [255; 32];
+    assert!(event.encode().is_err());
+}
+
+#[test]
+fn extensions_need_a_message_boundary() {
+    let bytes = [2, 1, 0, 0];
+    let (messages, n) = Vec::<KeygenLobbyMessage>::decode(&bytes).unwrap();
+    assert_eq!(n, bytes.len());
+    assert_eq!(messages.encode().unwrap(), bytes);
+    let mut share = raw("RecoveryLobbyMessage::Share");
+    share.extend(SIGNER);
+    let (value, _) = RecoveryLobbyMessage::decode(&share).unwrap();
+    assert!(vec![value].encode().is_err());
+}
+
+#[test]
+fn wrong_count_does_not_reserve_or_consume_a_vector() {
+    let mut bytes = raw("KeygenLobbyMessage::Register");
+    let base = bytes.len();
+    bytes.extend([251, 32, 78]);
+    bytes.extend([0; 20_000]);
+    assert_eq!(KeygenLobbyMessage::decode(&bytes).unwrap().1, base);
+}
+
+#[test]
+fn app_keys_do_not_carry_manufacturer_labels() {
+    let mut bytes = raw("KeygenLobbyMessage::Register");
+    let n = bytes.len();
+    bytes.extend([2, 0, 1]);
+    bytes.extend(SIGNER);
+    let (mut value, used) = KeygenLobbyMessage::decode(&bytes).unwrap();
+    assert_eq!(used, n);
+    let KeygenLobbyMessage::Register { signers, .. } = &mut value else {
+        panic!()
+    };
+    assert!(signers.is_empty());
+    signers.extend([None, Some(ThirdPartySigner::decode(SIGNER).unwrap().0)]);
+    assert!(value.encode().is_err());
+    let (mut share, _) = RecoveryLobbyMessage::decode(&raw("RecoveryLobbyMessage::Share")).unwrap();
+    let RecoveryLobbyMessage::Share { post, signer } = &mut share else {
+        panic!()
+    };
+    post.device_kind = DeviceKind::AppKey;
+    *signer = Some(ThirdPartySigner::decode(SIGNER).unwrap().0);
+    assert!(share.encode().is_err());
 }

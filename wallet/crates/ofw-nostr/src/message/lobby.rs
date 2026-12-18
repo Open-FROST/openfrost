@@ -32,10 +32,11 @@ record!(ThirdPartySigner {
     model: String
 });
 
+const MAX_LABEL: usize = 32;
 impl ThirdPartySigner {
     fn valid(&self) -> bool {
         [&self.manufacturer, &self.model].into_iter().all(|s| {
-            (1..=32).contains(&s.len())
+            (1..=MAX_LABEL).contains(&s.len())
                 && !s.starts_with(' ')
                 && !s.ends_with(' ')
                 && s.bytes().all(|c| (b' '..=b'~').contains(&c))
@@ -47,22 +48,57 @@ type Labels = Vec<Option<ThirdPartySigner>>;
 
 // These fields are advisory. A broken vector loses the extension and
 // a readable vector with one bad label loses only that label.
-fn labels(r: &mut Reader<'_>, len: usize) -> Labels {
-    let Ok(mut labels) = r.get::<Labels>() else {
-        return vec![];
-    };
-    if labels.len() != len {
-        return vec![];
+fn field<'a>(r: &mut Reader<'a>) -> Result<&'a str> {
+    let n = r.length()?;
+    std::str::from_utf8(r.take(n)?).map_err(|_| Error::Message)
+}
+
+fn label(r: &mut Reader<'_>, kind: &DeviceKind) -> Result<Option<ThirdPartySigner>> {
+    let manufacturer = field(r)?;
+    let model = field(r)?;
+    if !matches!(kind, DeviceKind::Frostsnap)
+        || manufacturer.len() > MAX_LABEL
+        || model.len() > MAX_LABEL
+    {
+        return Ok(None);
     }
-    for label in &mut labels {
-        if label.as_ref().is_some_and(|s| !s.valid()) {
-            *label = None;
+    let value = ThirdPartySigner {
+        manufacturer: manufacturer.into(),
+        model: model.into(),
+    };
+    Ok(value.valid().then_some(value))
+}
+
+fn labels(r: &mut Reader<'_>, devices: &[DeviceRegistration]) -> Result<Labels> {
+    let len = r.length()?;
+    require(len == devices.len())?;
+    r.elements::<Option<ThirdPartySigner>>(len)?;
+    let mut labels = Vec::with_capacity(len);
+    for device in devices {
+        labels.push(if r.get::<bool>()? {
+            label(r, &device.kind)?
+        } else {
+            None
+        });
+    }
+    require(labels.iter().any(Option::is_some))?;
+    Ok(labels)
+}
+
+fn write_labels(w: &mut Writer, devices: &[DeviceRegistration], signers: &Labels) -> Result<()> {
+    if signers.is_empty() {
+        return Ok(());
+    }
+    require(signers.len() == devices.len())?;
+    for (device, signer) in devices.iter().zip(signers) {
+        if let Some(label) = signer {
+            require(matches!(device.kind, DeviceKind::Frostsnap) && label.valid())?;
         }
     }
-    if labels.iter().all(Option::is_none) {
-        labels.clear();
+    if signers.iter().any(Option::is_some) {
+        w.extension(signers)?;
     }
-    labels
+    Ok(())
 }
 
 #[cfg_attr(test, derive(PartialEq))]
@@ -87,7 +123,7 @@ impl Wire for KeygenLobbyMessage {
             0 => Ok(Self::Presence),
             1 => {
                 let devices: Vec<DeviceRegistration> = r.get()?;
-                let signers = labels(r, devices.len());
+                let signers = r.extension(|r| labels(r, &devices)).unwrap_or_default();
                 Ok(Self::Register { devices, signers })
             }
             2 => Ok(Self::StartKeygen {
@@ -107,14 +143,7 @@ impl Wire for KeygenLobbyMessage {
             Self::Register { devices, signers } => {
                 w.put(&1u32)?;
                 w.put(devices)?;
-                if !signers.is_empty() {
-                    require(signers.len() == devices.len())?;
-                    require(signers.iter().flatten().all(ThirdPartySigner::valid))?;
-                    if signers.iter().any(Option::is_some) {
-                        w.put(signers)?;
-                    }
-                }
-                Ok(())
+                write_labels(w, devices, signers)
             }
             Self::StartKeygen { invites, threshold } => {
                 w.put(&2u32)?;
@@ -146,10 +175,11 @@ impl Wire for RecoveryLobbyMessage {
     fn read(r: &mut Reader<'_>) -> Result<Self> {
         match r.get::<u32>()? {
             0 => Ok(Self::Presence),
-            1 => Ok(Self::Share {
-                post: r.get()?,
-                signer: r.get().ok().filter(ThirdPartySigner::valid),
-            }),
+            1 => {
+                let post: SharePost = r.get()?;
+                let signer = r.extension(|r| label(r, &post.device_kind)?.ok_or(Error::Message));
+                Ok(Self::Share { post, signer })
+            }
             2 => Ok(Self::Finish {
                 share_refs: r.get()?,
             }),
@@ -166,8 +196,8 @@ impl Wire for RecoveryLobbyMessage {
                 w.put(&1u32)?;
                 w.put(post)?;
                 if let Some(s) = signer {
-                    require(s.valid())?;
-                    w.put(s)?;
+                    require(matches!(post.device_kind, DeviceKind::Frostsnap) && s.valid())?;
+                    w.extension(s)?;
                 }
                 Ok(())
             }

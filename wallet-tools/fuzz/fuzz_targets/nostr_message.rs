@@ -6,10 +6,14 @@
 use libfuzzer_sys::fuzz_target;
 use ofw_nostr::{message::*, profile::Profile, wire::Wire};
 
-fn check<T: Wire>(data: &[u8]) {
+fn check<T: Wire>(data: &[u8], labels: bool) {
     if let Ok((value, used)) = T::decode(data) {
         assert!(used <= data.len());
         let encoded = value.encode().expect("decoded message fits");
+        // Only mixed Register labels can normalize inside the consumed prefix.
+        if !labels || data.first()!=Some(&1) {
+            assert_eq!(encoded,&data[..used]);
+        }
         let (again, n) = T::decode(&encoded).expect("encoded message decodes");
         assert_eq!(n, encoded.len());
         assert_eq!(again.encode().unwrap(), encoded);
@@ -17,15 +21,15 @@ fn check<T: Wire>(data: &[u8]) {
 }
 
 fuzz_target!(|data: &[u8]| {
-    check::<ChannelInitData>(data);
-    check::<LobbyChannelMetadata>(data);
-    check::<RecoveryChannelMetadata>(data);
-    check::<KeygenLobbyMessage>(data);
-    check::<KeygenProtocolMessage>(data);
-    check::<SigningMessage>(data);
-    check::<WireSignTask>(data);
-    check::<RecoveryLobbyMessage>(data);
-    check::<ReceiveAddressPayload>(data);
+    check::<ChannelInitData>(data, false);
+    check::<LobbyChannelMetadata>(data, false);
+    check::<RecoveryChannelMetadata>(data, false);
+    check::<KeygenLobbyMessage>(data, true);
+    check::<KeygenProtocolMessage>(data, false);
+    check::<SigningMessage>(data, false);
+    check::<WireSignTask>(data, false);
+    check::<RecoveryLobbyMessage>(data, false);
+    check::<ReceiveAddressPayload>(data, false);
     if let Ok(text) = std::str::from_utf8(data) {
         if let Ok(profile) = Profile::parse(text) {
             assert_eq!(Profile::parse(&profile.json()).unwrap(), profile);

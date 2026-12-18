@@ -59,3 +59,20 @@ fn sets_have_one_ascending_encoding() {
     assert!(BTreeSet::<u16>::decode(&[2, 1, 1]).is_err());
     assert!(BTreeSet::<u16>::decode(&[2, 2, 1]).is_err());
 }
+
+#[test]
+fn reject_overlong_values_before_interpreting_their_type() {
+    for bytes in ["fbfa00", "fcffff0000", "fdffffffff00000000"] {
+        assert!(
+            u64::decode(&hex::decode(bytes).unwrap()).is_err(),
+            "{bytes}"
+        );
+    }
+    check(1u64 << 32, "fd0000000001000000");
+    assert!(i32::decode(&[251, 3, 0]).is_err());
+    assert!(crate::message::SigningMessage::decode(&[251, 3, 0]).is_err());
+    assert!(String::decode(&[251, 1, 0, 97]).is_err());
+    let mut outpoint = vec![251, 32, 0];
+    outpoint.extend([0; 33]);
+    assert!(crate::message::Outpoint::decode(&outpoint).is_err());
+}
