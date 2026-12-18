@@ -64,7 +64,7 @@ lists the gaps.
 | --- | --- | --- | --- |
 | [Signer Protocol v1](protocol.md) | USB serial | The handshake and every core message | Not merged by Frostsnap |
 | Offline envelope | Animated QR codes or `.frost` files | Pairing, keygen, backups, restore and nonce top-ups | Planned |
-| FROST PSBT fields | Animated QR codes or `.psbt` files | One signature round trip | Planned |
+| [FROST PSBT fields](protocol/frost-psbt.md) | Animated QR codes or `.psbt` files | One signature round trip | Draft 0.1 |
 | [Nostr Coordination Protocol](protocol/nostr-coordination.md) | Nostr relays | Keygen, signatures and recovery between wallet apps | Draft 0.1 |
 
 ### Signer
@@ -88,11 +88,12 @@ each reply to its request and its signer. Backup words never travel in an envelo
 
 ### PSBT
 
-An offline signer gets a PSBT and returns the same PSBT with its signature share. The FROST fields
-follow the shape of BIP 373's MuSig2 fields. They carry the signer id, the nonce stream index,
-aggregate nonce data and the session binding. The fields use proprietary type `0xFC` with the
-prefix `openfrost`, because no FROST PSBT standard exists yet. The signer refuses unknown fields. The open
-spec, `doc/protocol/frost-psbt.md`, will hold the fields and their test vectors.
+An offline signer gets a PSBT and returns the same PSBT with its signature shares. Like BIP 373's
+MuSig2 fields, the FROST fields sit on each input under the signer's id. They carry the session,
+the aggregate nonce of each input, the signer's nonce references and its signature shares. The
+fields use proprietary type `0xFC` with the identifier `openfrost`, because no FROST PSBT standard
+exists yet. The signer refuses unknown fields. [protocol/frost-psbt.md](protocol/frost-psbt.md) is
+Draft 0.1 of the spec, and its vectors come with the first implementation.
 
 ### Nostr
 
