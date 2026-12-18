@@ -54,6 +54,13 @@ impl Text {
         std::str::from_utf8(&bytes).map_err(|_| Error::Message)?;
         Ok(Self(bytes))
     }
+    fn copy_string(source: &mut Vec<u8>) -> Self {
+        let bytes = Temporary(source);
+        let len = bytes.0.len();
+        // A truncated string can still hold plaintext beyond its end.
+        bytes.0.resize(bytes.0.capacity(), 0);
+        Self(Encoded(Secret::from_bytes(&bytes.0[..len])))
+    }
     /// Borrow the text without copying it to an ordinary string.
     pub fn as_str(&self) -> &str {
         std::str::from_utf8(&self.0).expect("Text only admits immutable UTF-8")
@@ -66,8 +73,7 @@ impl From<&str> for Text {
 }
 impl From<String> for Text {
     fn from(s: String) -> Self {
-        let bytes = Temporary(s.into_bytes());
-        Self(Encoded(Secret::from_bytes(&bytes.0)))
+        Self::copy_string(&mut s.into_bytes())
     }
 }
 impl Deref for Text {
@@ -109,4 +115,17 @@ impl Drop for TemporaryScalar<'_> {
     fn drop(&mut self) {
         self.0.non_secure_erase();
     }
+}
+
+#[test]
+fn copying_truncated_text_wipes_the_full_source_allocation() {
+    let mut text = String::with_capacity(64);
+    text.push_str("keep stale secret");
+    text.truncate("keep".len());
+    let mut source = text.into_bytes();
+    let capacity = source.capacity();
+    let copy = Text::copy_string(&mut source);
+    assert_eq!(copy.as_str(), "keep");
+    assert_eq!(source.len(), capacity);
+    assert!(source.iter().all(|&byte| byte == 0));
 }

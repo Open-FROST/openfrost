@@ -55,6 +55,8 @@ The Base64 decoder checks the entire text before writing message bytes
 directly into a `Secret`. Even padded endings need no temporary arrays.
 Each temporary encoding lasts for its operation. Each returned buffer
 lasts until the caller drops the buffer or its enclosing event.
+Converting an owned `String` to `Text` wipes the full source allocation,
+including spare capacity that can hold truncated text.
 
 NIP-44 keeps the padded plaintext in a `Secret` for one call. Decryption
 returns a separate unpadded `Secret`. Channel decryption drops that copy
