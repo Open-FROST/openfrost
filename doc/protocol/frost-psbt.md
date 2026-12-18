@@ -225,7 +225,8 @@ for nothing, and leaves them unchanged. They are the one class of field that it 
 A request passes a bound, which is v2 refusal rule 2, when:
 
 - it has more than 90 sign items;
-- its first index is more than 120 above its stream's next unused index, 8b's `MAX_NONCE_SKIP`;
+- its last index, the first index plus the sign items minus 1, is more than 120 above its
+  stream's next unused index, 8b's `MAX_NONCE_SKIP`, as design 23 applies it;
 - the first index plus the sign items plus 30, the replenish batch, is `2^32 - 1` or more, in
   checked arithmetic.
 
@@ -450,7 +451,7 @@ writes it into `PSBT_IN_TAP_KEY_SIG` of its own PSBT. It never combines shares f
   rule at once, which gets the refusal;
 - an exact replay and its saved reply;
 - requests that a signer refuses: an unknown field, a missing or extra `NONCE_REF`, a gap in the
-  indexes, a skip of 121, an end index past `2^32 - 2`, two streams, a session id mismatch, a
+  indexes, a last index 121 above the next unused one, an end index past `2^32 - 2`, two streams, a session id mismatch, a
   claimed session id that matches a saved one while the transaction differs, a script-path input,
   a finalized owned input, a non-witness UTXO with the wrong txid, an amount above the money
   limit, too few parties, a repeated `AGG_NONCE` and a second `SIGNER`;
