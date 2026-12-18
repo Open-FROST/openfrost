@@ -1,0 +1,174 @@
+use bitcoin::{OutPoint, ScriptBuf};
+
+use super::fixtures::*;
+use crate::*;
+
+#[test]
+fn i7_rejects_a_pending_spend_of_a_foreign_orphan_before_filtering() {
+    let orphan = payment(&[OutPoint::null()], 100, ScriptBuf::new(), 0);
+    let child = payment(&[first(&orphan)], 99, own(), 0);
+    let entries = vec![StoredTx::conflicted(orphan), pending(child)];
+    let mut state = wallet();
+    assert_eq!(
+        state.apply_sync_update(core(1, entries)),
+        Err(WalletError::InvalidTransaction)
+    );
+    assert!(state.utxos().is_empty());
+}
+
+#[test]
+fn i7_coinbase_becomes_spendable_for_the_next_block_at_maturity() {
+    let mut state = wallet();
+    let coinbase = payment(&[OutPoint::null()], 100, own(), 0);
+    let child = payment(&[first(&coinbase)], 96, own(), 0);
+    let immature = COINBASE_MATURITY - 1;
+    state
+        .apply_sync_update(core(immature, vec![confirmed(coinbase, 1)]))
+        .unwrap();
+    assert_eq!(state.balance().immature_sats, 100);
+    let spend = StoredTx::pending(child, true, true);
+    assert!(state
+        .apply_sync_update(core(immature, vec![spend.clone()]))
+        .is_err());
+    state
+        .apply_sync_update(core(COINBASE_MATURITY, vec![spend]))
+        .unwrap();
+    assert_eq!(roundtrip(&state).balance().spendable_sats, 96);
+}
+
+#[test]
+fn i3_reanchor_only_on_a_stronger_fork_within_the_depth_limit() {
+    let mut state = wallet();
+    let chain_a = chain(2, 1);
+    let tx = received(1);
+    let item = proved(tx.clone(), &chain_a, 1);
+    state
+        .apply_sync_update(SyncUpdate::headers(chain_a, 2, vec![item]))
+        .unwrap();
+    let before = state.to_snapshot_bytes();
+    let fork = chain(3, 2);
+    let replacement = proved(tx.clone(), &fork, 3);
+    let update = |limit| SyncUpdate::headers(fork.clone(), limit, vec![replacement.clone()]);
+    assert_eq!(
+        state.apply_sync_update(update(1)),
+        Err(WalletError::BrokenHeaderChain)
+    );
+    assert_eq!(state.to_snapshot_bytes(), before);
+    state.apply_sync_update(update(2)).unwrap();
+    assert_eq!(roundtrip(&state).txs()[&tx.txid()], replacement);
+}
+
+#[test]
+fn i3_retained_headers_and_same_height_confirmations_must_agree() {
+    let mut state = wallet();
+    let active = chain(2, 1);
+    state
+        .apply_sync_update(SyncUpdate::headers(active, 2, vec![]))
+        .unwrap();
+    let old = state.to_snapshot_bytes();
+    let bad = confirmed(received(1), 1);
+    assert!(state.apply_sync_update(core(4, vec![bad])).is_err());
+    assert_eq!(state.to_snapshot_bytes(), old);
+    let entries = vec![
+        confirmed(received(2), 3),
+        StoredTx::core_confirmed(received(3), 3, hash(4)),
+    ];
+    assert!(state.apply_sync_update(core(4, entries)).is_err());
+    assert_eq!(state.to_snapshot_bytes(), old);
+}
+
+#[test]
+fn i1_raw_bytes_and_saved_headers_are_rechecked_on_load() {
+    let mut state = wallet();
+    let headers = chain(2, 1);
+    let tx = received(1);
+    let proof = proved(tx.clone(), &headers, 2);
+    state
+        .apply_sync_update(SyncUpdate::headers(headers.clone(), 2, vec![proof]))
+        .unwrap();
+    let encoded = state.to_snapshot_bytes();
+    for target in [tx.raw_bytes(), &headers.header_bytes_at(1).unwrap()[..]] {
+        let mut corrupted = encoded.clone();
+        let position = encoded
+            .windows(target.len())
+            .position(|w| w == target)
+            .unwrap();
+        corrupted[position] ^= 1;
+        assert!(WalletState::from_snapshot_bytes(&corrupted, NET).is_err());
+    }
+}
+
+#[test]
+fn i1_ranged_wallet_restores_reveals_and_out_of_order_gap_discovery() {
+    const DESC: &str = "tr(xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ/<0;1>/*)";
+    let desc = WalletDescriptor::parse(DESC, WalletNetwork::Main).unwrap();
+    let mut d = DerivationState::new(desc, 1).unwrap();
+    d.reveal_next(KeychainKind::External).unwrap();
+    let branch = KeychainKind::Internal;
+    let mut entries = Vec::new();
+    for n in (0..4).rev() {
+        let script = d.script_at(branch, n).unwrap();
+        entries.push(confirmed(payment(&[prev(n as u8)], 50, script, 0), 1));
+    }
+    let mut state = WalletState::new(d, 42, Checkpoint::genesis(WalletNetwork::Main)).unwrap();
+    state.apply_sync_update(core(50, entries)).unwrap();
+    let restored = roundtrip(&state);
+    assert_eq!(restored.birthday_height(), 42);
+    assert_eq!(
+        restored
+            .derivation()
+            .highest_revealed(KeychainKind::External),
+        Some(0)
+    );
+    assert_eq!(restored.derivation().highest_used(branch), Some(3));
+    assert_eq!(restored.derivation().derived_count(branch), 5);
+    assert_eq!(restored.balance().confirmed_sats, 200);
+}
+
+#[test]
+fn i8_address_and_input_labels_protect_receipts_across_reload() {
+    let mut state = wallet();
+    let tx = received(2);
+    let address = state
+        .derivation()
+        .address_at(KeychainKind::External, 0)
+        .unwrap();
+    let mut labels = state.labels().clone();
+    labels
+        .set_label(Bip329Type::Addr, &address.to_string(), None, "a")
+        .unwrap();
+    for kind in [Bip329Type::Addr, Bip329Type::Input] {
+        if kind == Bip329Type::Input {
+            labels = LabelStore::new(NET);
+            labels
+                .set_label(kind, &first(&tx).to_string(), None, "b")
+                .unwrap();
+        }
+        state.replace_labels(labels.clone()).unwrap();
+        let mut update = core(1, vec![pending(tx.clone())]);
+        update.max_untrusted_bytes = 0;
+        assert!(state.apply_sync_update(update).unwrap().warnings.is_empty());
+        state = roundtrip(&state);
+        assert!(state.txs().contains_key(&tx.txid()));
+    }
+}
+
+#[test]
+fn i7_reorg_of_a_mature_coinbase_does_not_strand_its_pending_child() {
+    let mut state = wallet();
+    let headers = chain(COINBASE_MATURITY, 1);
+    let reward = payment(&[OutPoint::null()], 100, own(), 0);
+    let spend = payment(&[first(&reward)], 90, own(), 0);
+    let mut mined = proved(reward, &headers, 1);
+    mined.anchor.as_mut().unwrap().provenance = AnchorProvenance::SpvVerified { tx_index: 0 };
+    let batch = vec![mined, pending(spend.clone())];
+    state
+        .apply_sync_update(SyncUpdate::headers(headers, COINBASE_MATURITY, batch))
+        .unwrap();
+    let fork = chain(COINBASE_MATURITY + 1, 2);
+    state
+        .apply_sync_update(SyncUpdate::headers(fork, COINBASE_MATURITY, vec![]))
+        .unwrap();
+    assert!(roundtrip(&state).transactions()[&spend.txid()].conflicted);
+    assert_eq!(state.balance(), Balance::default());
+}

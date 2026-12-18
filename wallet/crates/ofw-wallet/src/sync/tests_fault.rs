@@ -15,7 +15,7 @@ fn sweep_visits_each_error_before_and_each_crash_after_the_call() {
             }
             Ok(())
         },
-        |calls, crash| seen.push((calls.len(), crash)),
+        |calls, crash, _| seen.push((calls.len(), crash)),
     );
     assert_eq!(
         seen,
@@ -63,7 +63,7 @@ fn point<T, E>(label: &'static str, error: E, call: impl FnOnce() -> Result<T, E
 fn sweep<S, E: std::fmt::Debug>(
     setup: impl Fn() -> S,
     run: impl Fn(&mut S) -> Result<(), E>,
-    mut check: impl FnMut(S, bool),
+    mut check: impl FnMut(S, bool, &str),
 ) {
     let mut clean = setup();
     PLAN.take();
@@ -85,8 +85,93 @@ fn sweep<S, E: std::fmt::Debug>(
                 Err(payload) => std::panic::resume_unwind(payload),
                 Ok(result) => assert!(!crash && result.is_err()),
             }
-            check(state, crash);
+            check(state, crash, trace[k - 1]);
         }
     }
     PLAN.take();
+}
+
+use super::fixtures::*;
+use crate::{SyncUpdate, WalletState, WalletStore};
+
+#[derive(Default)]
+struct FaultWalletStore(Option<Vec<u8>>);
+
+impl WalletStore for FaultWalletStore {
+    type Error = ();
+
+    fn load(&mut self) -> Result<Option<Vec<u8>>, ()> {
+        Ok(self.0.clone())
+    }
+
+    fn save(&mut self, wallet: &WalletState) -> Result<(), ()> {
+        point("store.save", (), || {
+            self.0 = Some(wallet.to_snapshot_bytes());
+            Ok(())
+        })
+    }
+}
+
+struct Adapter {
+    live: WalletState,
+    cached_height: u64,
+    store: FaultWalletStore,
+}
+
+impl Adapter {
+    fn new() -> Self {
+        let live = wallet();
+        let store = FaultWalletStore(Some(live.to_snapshot_bytes()));
+        Self {
+            live,
+            cached_height: 0,
+            store,
+        }
+    }
+
+    fn sync(&mut self) -> Result<(), ()> {
+        let headers = point("rpc.headers", (), || Ok(chain(1, 1)))?;
+        let tx = point("rpc.transaction", (), || Ok(received(1)))?;
+        let entry = proved(tx, &headers, 1);
+        let update = SyncUpdate::headers(headers, 1, vec![entry]);
+        let mut candidate = self.live.clone();
+        point("apply_sync_update", (), || {
+            candidate.apply_sync_update(update).map_err(|_| ())
+        })?;
+        let next = point("state.commit", (), || Ok(roundtrip(&candidate)))?;
+        let cache = point("cache.commit", (), || Ok(next.header_chain().tip().0))?;
+        self.store.save(&next)?;
+        (self.live, self.cached_height) = (next, cache);
+        Ok(())
+    }
+}
+
+#[test]
+fn i5_sweep_keeps_wallet_cache_and_store_atomic_and_retries_once() {
+    let mut clean = Adapter::new();
+    let before = clean.live.to_snapshot_bytes();
+    clean.sync().unwrap();
+    let after = clean.live.to_snapshot_bytes();
+    assert_eq!(clean.live.header_chain().tip().0, 1);
+    assert_ne!(before, after);
+    sweep(Adapter::new, Adapter::sync, |mut adapter, crash, label| {
+        assert_eq!(roundtrip(&adapter.live).to_snapshot_bytes(), before);
+        assert_eq!(adapter.cached_height, 0);
+        let saved = adapter.store.load().unwrap().unwrap();
+        let committed = crash && label == "store.save";
+        assert_eq!(&saved, if committed { &after } else { &before });
+        let restored = WalletState::from_snapshot_bytes(&saved, NET).unwrap();
+        roundtrip(&restored);
+        if crash {
+            adapter = Adapter {
+                live: restored,
+                cached_height: 0,
+                store: adapter.store,
+            };
+        }
+        adapter.sync().unwrap();
+        assert_eq!(adapter.live.to_snapshot_bytes(), after);
+        assert_eq!(adapter.cached_height, 1);
+        assert_eq!(adapter.store.load().unwrap().unwrap(), after);
+    });
 }

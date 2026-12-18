@@ -1,11 +1,9 @@
 # ofw-wallet
 
-This page covers the stateless foundation of the watch-only wallet engine in
-`wallet/crates/ofw-wallet`. The crate parses descriptors, derives addresses, and verifies raw
-transactions and block headers. It also parses and writes three formats that need no wallet
-state. These formats are BIP-21 payment URIs, BIP-329 labels, and public wallet cards. The crate
-holds no wallet state, snapshots, or chain sync. Those layers come later and build on these
-modules.
+The watch-only engine in `wallet/crates/ofw-wallet` parses descriptors, derives addresses,
+verifies transactions and headers, and reads and writes BIP-21 payment URIs, BIP-329 labels and
+public wallet cards. It also holds wallet state and saves it as one canonical snapshot.
+The network adapters and disk storage are separate work.
 
 The crate builds with `#![forbid(unsafe_code)]`, `#![warn(missing_docs)]`, and a `clippy.toml`
 that bans `HashMap`, `HashSet`, and `RandomState`. Every map and set uses `BTreeMap` or `BTreeSet`
@@ -145,10 +143,80 @@ order, recovery rules and fault tests.
   that `parse_json` refuses. The section "Wallet card format, version 1" specifies the JSON of a
   card.
 
+## Wallet state and commits
+
+`WalletState::new` takes the derivation state, birthday height and a trusted checkpoint on
+the descriptor's network. Both derivation cursors can survive removal of a transaction.
+`replace_labels` accepts a replacement store on the same network. It updates frozen balances
+and checks the complete snapshot size before publishing the change.
+
+`WalletState::apply_sync_update` consumes the changes from a trusted adapter. The adapter checks
+backend claims, missing history, proof coverage, the clock and session budgets. The state layer
+receives verified transaction bytes and the resulting statuses. A missing entry in the batch
+leaves the stored entry alone unless a verified fork disconnected it. The adapter must reject
+a missing active confirmation in a server response before building this batch.
+
+- `state/apply.rs` stages changes on a clone. A header update must start at the same checkpoint.
+  A fork must have strictly greater work and stay within the depth limit. A Core update can
+  extend the tip past the verified headers. Stage 1 refuses any Core rollback. The adapter will
+  need to establish a same-backend reorg before allowing one. On reconfirmation at the same
+  block, an SPV anchor keeps its transaction index.
+- `state/index.rs` checks anchors and parent amounts before filtering unrelated transactions.
+  It follows newly derived scripts until no further output extends either branch. A disconnected
+  transaction loses its anchor, mempool status and trust. It stays conflicted unless the same
+  batch restores it.
+- `state/history.rs` processes parents before children. Of the ready transactions, confirmed
+  spends claim inputs first. Then active mempool status, source trust and txid break ties.
+  A conflicted transaction passes the conflict to its children. Local trust in pending change
+  requires active mempool status, source trust and only trusted wallet inputs. Frozen outputs
+  and immature coinbases contribute no spendable value.
+- `state/eviction.rs` applies I8. It protects confirmed and source-trusted entries, wallet spends,
+  broadcast txids, transactions with transaction, input, output or address labels, and explicit
+  output flags. It also keeps the ancestors of these records, so a retained wallet spend still
+  has its funding record. It counts eligible raw bytes and the exact bytes of the whole wallet.
+  It removes transactions in ascending txid order, rebuilds the views and reports one
+  `SyncWarning::EvictedUntrusted` with the count. If protected history still exceeds 16 MiB,
+  the update fails with `WalletError::SnapshotFull` and leaves the previous state intact.
+
+## Snapshot format, version 1
+
+`WalletStore` saves one wallet atomically. The storage implementation must seal the canonical
+bytes and authenticate them before restore. The in-memory store in the fault tests simulates the
+save boundary. The crate has no disk storage dependency.
+
+`state/snapshot/` uses a binary layout. All integers are unsigned and little-endian. A byte field
+starts with its length as a 32-bit integer. Text fields use UTF-8. Hashes use the 32 internal
+bytes in Bitcoin consensus order. A block reference is a 64-bit height followed by a hash.
+The fields below occur once, in this order.
+
+1. The four bytes `OFWS`, 32-bit version 1, network name field and checksummed descriptor field.
+2. The 64-bit birthday height and 32-bit gap limit. Each branch, external then internal, stores
+   the highest revealed index and highest used index as 32-bit integers. An absent index is
+   `u32::MAX`.
+3. The wallet tip and checkpoint as block references. The checkpoint carries its 32-bit compact
+   target and timestamp. A non-genesis checkpoint adds ten 32-bit prior times, oldest first.
+   A 32-bit header count precedes the contiguous 80-byte headers after the checkpoint.
+4. A 32-bit transaction count, then records in ascending `bitcoin::Txid` order. Each record has
+   the txid, raw transaction byte field and one status byte. Status 0 adds active mempool and
+   source trust flags, each a byte of 0 or 1. Status 1 means conflicted. Status 2 adds a
+   Core-confirmed block reference. Status 3 adds a 64-bit SPV transaction index and the block
+   reference.
+5. A byte field containing the canonical BIP-329 JSON Lines export. Label suggestion order is
+   transient. Freeze flags persist with the labels.
+
+Restore rejects inputs over 16 MiB before parsing. It checks the network, replays headers,
+verifies each raw transaction against its txid, rechecks the index, and imports the labels.
+It requires an identical re-encoding. It rebuilds balances, summaries and UTXOs. Stored
+checkpoint data, historical proof results and backend observations rely on authentication.
+The snapshot omits Merkle branches, session caches and unfinished work.
+
 ## Header chain boundary
 
-`header_chain/` holds only the checks that decide whether a header batch is valid, and the
-verified chain that those checks need. It holds nothing that wallet sync or snapshots write.
+`HeaderChain` retains the verified suffix. Only a complete wallet update can compact the wallet's
+chain. It keeps at least the larger of 2,016 blocks and the requested reorg depth when enough
+headers exist. It advances the checkpoint by whole difficulty periods, saves the ten preceding
+timestamps and measures work from the new checkpoint. Resetting the suffix for Core preserves the
+whole checkpoint.
 
 A `Checkpoint` after genesis carries `prior_times`, the timestamps of the ten blocks before the
 checkpoint, oldest first. The caller supplies these timestamps and trusts them together with the
@@ -161,13 +229,10 @@ checkpoint with other bits fails with `InvalidCheckpoint`.
 
 ### Deferred
 
-- Compaction moves the checkpoint forward. It builds the new `Checkpoint` with the ten timestamps
-  before the new checkpoint height.
 - SPV Merkle inclusion proofs check transactions and report their indexes.
 - An SPV proof at a non-genesis checkpoint height needs the raw checkpoint header. `HeaderChain`
   keeps raw header bytes only for the genesis checkpoint, because the `bitcoin` crate holds the
   genesis block.
-- Snapshots export and restore the stored headers.
 - Fork staging holds streamed header downloads. `apply_headers` keeps the fork-work check.
 
 ## Network client boundary
@@ -187,17 +252,14 @@ the Core RPC and Electrum client types at its own boundary.
 
 `bip21/`, `bip329/`, and `card/` read and write formats on their own. They use no wallet state
 type. A format that needs a key into wallet data uses the smallest pure type, such as an
-`OutPoint` or a txid string. The state and sync rebuild owns the glue between these formats and
-wallet state.
+`OutPoint` or a txid string. The snapshot includes a label store and its freeze flags.
 
-### Rebuild
+### Deferred
 
 - Card recovery builds a wallet from a card, with or without a trusted checkpoint. A card for a
   static descriptor also needs a reveal cursor.
 - `reveal_next_receive` requires a label. The rebuild orders the reveal cursor against the label
   store caps.
-- Wallet snapshots hold labels and freeze flags. The snapshot byte cap covers labels,
-  transactions, and headers.
 - History views look up labels and pass the wallet's `abbreviated_origin` to `label_for`. The
   unlabeled-coin notifications also look up labels.
 - Label imports and card parsing run off the main thread, because a crafted file can cost seconds
@@ -375,7 +437,7 @@ In these lists, `XPUB` stands for the extended key of the example card. The test
   and 2016-block retarget continuity only. They don't check the BIP-325 coinbase witness challenge,
   because 80-byte headers carry no block bodies.
 - **Privacy in logs.** `WalletDescriptor`, `DerivationState`, `VerifiedTx`, `HeaderChain`,
-  `Bip21Uri`, `Bip329Record`, `LabelStore`, `CardSigner`, and `WalletCard` implement redacted
+  `Bip21Uri`, `Bip329Record`, `LabelStore`, `CardSigner`, `WalletCard` and `WalletState` implement redacted
   `Debug`.
 
 ## Secrets in memory

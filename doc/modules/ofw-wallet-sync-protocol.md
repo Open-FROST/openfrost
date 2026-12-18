@@ -136,12 +136,12 @@ Plain sync never starts this recovery on its own.
 
 ### Harness
 
-`src/sync/tests_fault.rs` follows `ofw-storage`'s `src/fault.rs` and `tests_crash.rs`. Wrappers
-around `FaultCoreClient`, `FaultElectrumClient`, and `FaultWalletStore` use a thread-local fault
-plan that numbers each `rpc.<method>`, `state.commit`, `cache.commit`, and `store.save` point. Each
+`src/sync/tests_fault.rs` uses a local adapter and an in-memory `FaultWalletStore`. A thread-local
+plan numbers each `rpc.<method>`, `apply_sync_update`, `state.commit`, `cache.commit` and
+`store.save` point. Stage 2 adds `FaultCoreClient` and `FaultElectrumClient`. Each
 operation runs once cleanly to count `N` points, then reruns for every `k` from `1` to `N`. One run
 fails call `k` with a recoverable error. A second run crashes right after point `k` and reloads from
-`FaultWalletStore` into a fresh adapter. After every fault and reload, checks assert three facts:
+`FaultWalletStore` into a fresh adapter. The sweep checks three conditions after every fault and reload.
 
 1. `to_snapshot_bytes().len() <= MAX_SNAPSHOT_BYTES` and `from_snapshot_bytes` round-trips (`I1`).
 2. `WalletState` equals either the pre-call or post-call state with no partial commit (`I5`).
@@ -149,10 +149,9 @@ fails call `k` with a recoverable error. A second run crashes right after point 
 
 ### Pending in stage 2
 
-The network sweep will cover three Core operations, initial sync with `TopUp` widening and pruned rescan, Core
-reorg, and Core sync after Electrum compaction. It will also cover four Electrum operations, multi-pass
-catch-up, fork reorg, Core-to-Electrum switch, and push notifications (normal, stale tip, and dirty
-script).
+The Core sweep covers initial sync with `TopUp` widening and a pruned rescan, a reorg and a
+sync after Electrum compaction. The Electrum sweep covers multi-pass catch-up, a fork reorg,
+a Core-to-Electrum switch and push notifications with normal tips, stale tips and dirty scripts.
 
 ### One test case per rule
 

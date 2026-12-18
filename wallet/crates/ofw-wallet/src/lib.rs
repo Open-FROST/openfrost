@@ -1,9 +1,9 @@
-//! This crate implements the stateless foundation of the watch-only Bitcoin wallet engine.
+//! This crate implements the watch-only Bitcoin wallet engine.
 //!
 //! It parses public descriptors, derives bounded BIP-32 addresses, verifies raw transactions, and
 //! validates Proof-of-Work block header chains. It also parses and formats exact amounts and fee
-//! rates, BIP-21 payment URIs, BIP-329 labels, and public wallet cards. It holds no wallet state,
-//! snapshots, or chain sync.
+//! rates, BIP-21 payment URIs, BIP-329 labels, and public wallet cards. Wallet state and canonical
+//! snapshots share one set of checks. Network adapters are separate.
 //!
 //! # Security boundaries
 //!
@@ -30,6 +30,8 @@ mod error;
 mod header_chain;
 mod network;
 mod screen;
+mod state;
+mod sync;
 mod text;
 mod tx_verify;
 mod units;
@@ -53,11 +55,13 @@ pub use header_chain::{
     PRIOR_TIMES_LEN,
 };
 pub use network::WalletNetwork;
+pub use state::{
+    AnchorProvenance, Balance, StoredTx, TxAnchor, TxSummary, WalletState, WalletStore, WalletUtxo,
+    MAX_SNAPSHOT_BYTES, SNAPSHOT_VERSION,
+};
+pub use sync::{SyncReport, SyncUpdate, SyncWarning, DEFAULT_MAX_UNTRUSTED_BYTES};
 pub use tx_verify::{verify_raw_tx, VerifiedTx, MAX_RAW_TX_BYTES};
 pub use units::{
     format_btc, format_sats, parse_amount, parse_btc_to_sats, parse_sats, AmountUnit, FeeRate,
     COINBASE_MATURITY, MAX_MONEY, MAX_SANE_FEERATE_SAT_PER_KVB, SATS_PER_BTC,
 };
-
-#[cfg(test)]
-mod sync;
