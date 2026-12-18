@@ -2,6 +2,28 @@ use crate::{channel::*, event::*, message::*, vectors::raw, wire::Wire};
 use ofw_secret::watch;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+#[test]
+fn temporary_keys_erase_the_original_slots_during_unwind() {
+    use crate::buffer::{TemporaryPair, TemporaryScalar};
+    use secp256k1::{Keypair, Secp256k1, SecretKey};
+
+    let mut scalar = SecretKey::from_slice(&[42; 32]).unwrap();
+    let mut pair = Keypair::from_secret_key(&Secp256k1::signing_only(), &scalar);
+    let mut erased_scalar = scalar;
+    let mut erased_pair = pair;
+    erased_scalar.non_secure_erase();
+    erased_pair.non_secure_erase();
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let pair = TemporaryPair(&mut pair);
+        let scalar = TemporaryScalar(&mut scalar);
+        assert_eq!(pair.0.secret_key(), *scalar.0);
+        panic!("interrupted key operation")
+    }));
+    assert!(result.is_err());
+    assert_eq!(pair.secret_bytes(), erased_pair.secret_bytes());
+    assert_eq!(scalar, erased_scalar);
+}
+
 fn assert_wiped(expected: &[u8]) {
     let records = watch::take();
     assert!(

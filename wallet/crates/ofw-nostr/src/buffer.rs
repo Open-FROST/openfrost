@@ -94,3 +94,19 @@ impl<T: AsMut<[u8]>> Drop for Temporary<T> {
         wipe(self.0.as_mut());
     }
 }
+
+// Borrow the original slots so installing a guard cannot copy a key.
+pub(crate) struct TemporaryPair<'a>(pub &'a mut secp256k1::Keypair);
+pub(crate) struct TemporaryScalar<'a>(pub &'a mut secp256k1::SecretKey);
+
+impl Drop for TemporaryPair<'_> {
+    fn drop(&mut self) {
+        self.0.non_secure_erase();
+    }
+}
+
+impl Drop for TemporaryScalar<'_> {
+    fn drop(&mut self) {
+        self.0.non_secure_erase();
+    }
+}

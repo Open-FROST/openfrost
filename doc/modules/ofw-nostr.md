@@ -55,9 +55,10 @@ after it parses the inner event. A direct caller owns the returned copy.
 - The vendored HKDF, HMAC and SHA-256 implementations can retain keyed
   bytes after drop. Their APIs give no way to wipe the internal states,
   hash buffers or intermediate HKDF output blocks.
-- The crate calls `non_secure_erase` on temporary secp256k1 keypairs and
-  the ECDH secret scalar after use. This cannot cover library internals,
-  register copies or stack moves. A process abort skips drop guards.
+- Drop guards borrow the temporary secp256k1 keypairs and the ECDH secret
+  scalar. They call `non_secure_erase` after use and during unwinding. This
+  cannot cover library internals, register copies or stack moves. A process
+  abort skips drop guards.
 - The application tweak calculation wipes its HMAC-SHA-512 output and
   left half. Public point and scalar temporaries and the wallet comparison
   hash have no wipe guarantee.

@@ -1,7 +1,7 @@
 //! NIP-01 events. Only a successful signature check or local signing can
 //! construct an Event. Its authenticated fields stay read-only.
+use crate::{buffer::TemporaryPair, Encoded, Text};
 use crate::{nip44::MAX_CONTENT, Error, Random, Result};
-use crate::{Encoded, Text};
 use ofw_codec::hex;
 use ofw_json::{parse_extract, Limits, Value};
 mod render;
@@ -43,8 +43,7 @@ impl Identity {
     fn new(secret: Secret) -> Result<Self> {
         let mut pair = Keypair::from_seckey_slice(&Secp256k1::signing_only(), secret.as_bytes())
             .map_err(|_| Error::Key)?;
-        let public = pair.x_only_public_key().0;
-        pair.non_secure_erase();
+        let public = TemporaryPair(&mut pair).0.x_only_public_key().0;
         Ok(Self { secret, public })
     }
 
@@ -69,8 +68,10 @@ impl Identity {
         let ctx = Secp256k1::signing_only();
         let mut pair =
             Keypair::from_seckey_slice(&ctx, self.secret.as_bytes()).map_err(|_| Error::Key)?;
-        let signature = ctx.sign_schnorr_with_aux_rand(&Message::from_digest(id), &pair, random);
-        pair.non_secure_erase();
+        let signature = {
+            let key = TemporaryPair(&mut pair);
+            ctx.sign_schnorr_with_aux_rand(&Message::from_digest(id), key.0, random)
+        };
         let event = Event {
             id,
             author: self.public,
