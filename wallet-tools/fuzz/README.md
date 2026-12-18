@@ -62,10 +62,13 @@ HTTP responses in `corpus/http_response/`, each after a byte that chooses the me
 without its frame limit. `seeds/ws_frames/binary-65537` holds one binary frame with a 64-bit
 length, which the default limits read in two steps. libFuzzer raises its input size limit to fit
 the largest input in the corpus, so this seed lets mutated inputs grow to 64 KiB, and runs go more
-slowly. Copy a target's seeds into its corpus before a run.
+slowly. `seeds/nostr_outer/signing-creation` selects a signing creation
+with no tags, followed by the `ChannelInitData` vector. Copy a target's
+seeds into its corpus before a run.
 
 ```sh
-mkdir -p corpus/ws_handshake corpus/ws_frames
+mkdir -p corpus/ws_handshake corpus/ws_frames corpus/nostr_outer
+cp seeds/nostr_outer/* corpus/nostr_outer/
 cp seeds/ws_handshake/* corpus/ws_handshake/
 cp seeds/ws_frames/* corpus/ws_frames/
 ```
@@ -106,5 +109,5 @@ cargo +nightly fuzz check --fuzz-dir .
 | [`storage_plaintext_parse`](fuzz_targets/storage_plaintext_parse.rs) | `ofw-storage` | The target feeds arbitrary bytes to `fuzz_decode_plaintext`. It checks that parsing never panics and that every accepted `OFWL` v1 log measures and re-encodes to the exact same bytes. |
 | [`storage_unseal`](fuzz_targets/storage_unseal.rs) | `ofw-storage` | The target feeds raw bytes, mutated valid `OFWS` v1 envelopes and valid-tag raw plaintexts to `fuzz_unseal_state`. It checks that unsealing never panics and that wrong `state_gen` AAD values always fail. |
 | [`nostr_link`](fuzz_targets/nostr_link.rs) | `ofw-nostr` | It checks that only one flow accepts a link and that lowercase emission preserves the binding and channel. |
-| [`nostr_outer`](fuzz_targets/nostr_outer.rs) | `ofw-nostr` | It tries arbitrary JSON, raw and Base64 NIP-44 payloads, and signed events with arbitrary ciphertext. It also checks an authenticated round trip and signs inner drafts with varied scopes, kinds, references and content. |
+| [`nostr_outer`](fuzz_targets/nostr_outer.rs) | `ofw-nostr` | It tries arbitrary JSON, raw and Base64 NIP-44 payloads, and signed events with arbitrary ciphertext. It checks an authenticated round trip and signs inner drafts with varied scopes, kinds, references and content. It reads signing creations with a pin, a trusted wallet and neither. |
 | [`nostr_message`](fuzz_targets/nostr_message.rs) | `ofw-nostr` | It decodes profiles, creation data, lobby messages, DKG payloads, signing tasks and addresses. It checks the consumed prefix byte for byte and rechecks the normalized encoding. A shortened registration must keep its base bytes and at least one valid label. |

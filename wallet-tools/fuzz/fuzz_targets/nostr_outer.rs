@@ -7,8 +7,11 @@ use libfuzzer_sys::fuzz_target;
 use ofw_codec::{base64, hex};
 use ofw_nostr::{
     channel::{Channel, ChannelSecret, Scope},
-    event::{Draft, Identity},
+    creation::{Owners, Wallet},
+    event::{Draft, Event, Identity},
+    message::{KeyPurpose, Network},
     nip44::{ConversationKey, MAX_CONTENT},
+    Error,
 };
 
 fn fixture(dst: &mut [u8]) -> std::io::Result<()> {
@@ -35,7 +38,8 @@ fn signed(channel: &Channel, data: &[u8]) {
 }
 
 fn dispatch(data: &[u8]) {
-    const KINDS: [u16; 8] = [0, 40, 42, 7800, 9001, 9002, 9003, 4];
+    const CREATION: u16 = 40;
+    const KINDS: [u16; 8] = [0, CREATION, 42, 7800, 9001, 9002, 9003, 4];
     let Some((&selector, rest)) = data.split_first() else {
         return;
     };
@@ -51,8 +55,32 @@ fn dispatch(data: &[u8]) {
     let c = ChannelSecret::from_bytes(&[3; 16]).channel(scope);
     let draft = make_draft(selector, KINDS[usize::from(selector) % KINDS.len()], rest);
     if let Ok(event) = key.sign(draft, &mut fixture) {
-        let _ = c.read_inner(&event, None);
+        let result = c.read_inner(&event, None);
+        if event.draft().kind == CREATION && matches!(scope, Scope::Signing(_)) {
+            assert_eq!(result.unwrap_err(), Error::Event);
+            signing_creation(&event);
+        }
     }
+}
+
+fn signing_creation(event: &Event) {
+    // Keep the trusted id independent of mutations to the ChannelInitData vector.
+    const ACCESS_ID: [u8; 32] = [
+        0x9f, 0xf5, 0xbb, 0xc8, 0x35, 0x41, 0x6f, 0xf0, 0xeb, 0xff, 0x7d, 0xe7, 0xc7, 0x76, 0xdc,
+        0xde, 0xc4, 0x65, 0x08, 0x6d, 0x62, 0xc7, 0x26, 0xa6, 0xac, 0x98, 0x63, 0xeb, 0x8c, 0x81,
+        0x0a, 0x1b,
+    ];
+    let secret = ChannelSecret::signing(&ACCESS_ID);
+    let pinned = secret.channel(Scope::Signing(Some(event.id())));
+    let local = secret.channel(Scope::Signing(None));
+    let wallet = Wallet::new(
+        &ACCESS_ID,
+        KeyPurpose::Bitcoin(Network::Bitcoin),
+        Owners::Known(&[]),
+    );
+    let link = pinned.read_inner(event, None);
+    let checked = local.read_inner(event, Some(&wallet));
+    assert!(checked.is_err() || link.is_ok());
 }
 
 fn make_draft(selector: u8, kind: u16, rest: &[u8]) -> Draft {
