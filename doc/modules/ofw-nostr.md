@@ -135,6 +135,9 @@ A successful wire decode does not authorize a signer, transaction or task.
   neither the consumed length nor the budget. Valid hardware labels survive
   an invalid neighbor. App keys never receive manufacturer labels.
 - The wallet rejects overlong varints, including after zigzag encoding.
+  Each keygen proof of possession needs a valid x-only nonce and a
+  response below the curve order. The response may be zero. Stage 2
+  must verify the proof against its message and key.
   `UnsignedEvent` needs a 64-character lowercase hex id, an x-only curve point
   and 32 hash bytes. Stage 2 must recompute the event hash and authorize the key.
 - The [wire vectors](../protocol/vectors/README.md) use some synthetic ids.

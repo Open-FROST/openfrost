@@ -247,14 +247,23 @@ variants!(
     },
     check_dkg);
 
+fn check_proof_encoding(pop: &[u8; 64]) -> Result<()> {
+    let ([nonce, response], _) = pop.as_chunks::<32>() else {
+        return Err(Error::Message);
+    };
+    secp256k1::XOnlyPublicKey::from_slice(nonce).map_err(|_| Error::Message)?;
+    scalar(*response, true)
+}
+
 fn check_dkg(payload: &RemoteKeygenPayload) -> Result<()> {
     match payload {
         RemoteKeygenPayload::Input {
             com,
+            pop,
             encrypted_shares,
             encryption_nonce,
-            ..
         } => {
+            check_proof_encoding(pop)?;
             for c in com {
                 point(c, false)?;
             }

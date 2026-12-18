@@ -3,6 +3,31 @@ use crate::{message::*, vectors::raw, wire::Wire};
 const SIGNER: &[u8] = b"\x09OpenFROST\x10Reference Signer";
 
 #[test]
+fn keygen_proof_requires_an_x_only_nonce_and_canonical_response() {
+    let bytes = raw("KeygenProtocolMessage (Input)");
+    let (mut message, _) = KeygenProtocolMessage::decode(&bytes).unwrap();
+    let RemoteKeygenPayload::Input { pop, .. } = &message.payload else {
+        panic!()
+    };
+    let start = bytes.windows(pop.len()).position(|w| w == pop).unwrap();
+    let width = pop.len() / 2;
+    for (offset, invalid) in [(0, [0; 32]), (width, secp256k1::constants::CURVE_ORDER)] {
+        let mut bad = bytes.clone();
+        bad[start + offset..start + offset + width].copy_from_slice(&invalid);
+        assert!(KeygenProtocolMessage::decode(&bad).is_err());
+        let RemoteKeygenPayload::Input { pop, .. } = &mut message.payload else {
+            panic!()
+        };
+        pop.copy_from_slice(&bad[start..start + 2 * width]);
+        assert!(message.encode().is_err());
+    }
+    let mut zero = bytes;
+    zero[start + width..start + 2 * width].fill(0);
+    let (message, _) = KeygenProtocolMessage::decode(&zero).unwrap();
+    assert_eq!(message.encode().unwrap(), zero);
+}
+
+#[test]
 fn extensions_keep_the_original_prefix() {
     let mut register = raw("KeygenLobbyMessage::Register");
     register.extend([2, 1]);
