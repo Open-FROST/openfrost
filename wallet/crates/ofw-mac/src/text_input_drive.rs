@@ -8,7 +8,7 @@ use crate::text_input::{
     drive_ime_batch, DiscardedComposition, EventBatch, ImeDriverHost, ImeState, TextInputHost,
     Utf16Range,
 };
-use crate::wipe::{WipeEventGuard, WipeEvents, WipeString};
+use crate::wipe::{WipeEventGuard, WipeEvents, WipeOptEvent, WipeString};
 
 fn cancel_discarded(host: &mut impl TextInputHost, discarded: DiscardedComposition) {
     if let Some(owner) = discarded.owner {
@@ -53,6 +53,7 @@ pub fn drive_ime_begin_key_down(host: &mut impl ImeDriverHost) -> bool {
 
 /// `drive_ime_finish_key_down` flushes plain key and text events at the end of `keyDown:`.
 pub fn drive_ime_finish_key_down(host: &mut impl ImeDriverHost, key_event: Option<Event>) {
+    let mut key_event = WipeOptEvent(key_event);
     let _ = drive_ime_sync_focus(host);
     let snap = host.snapshot();
     // Each step's events enter their wiping batch inside `with_ime`, so a host that unwinds after
@@ -60,7 +61,7 @@ pub fn drive_ime_finish_key_down(host: &mut impl ImeDriverHost, key_event: Optio
     let batch = host.with_ime(|ime| {
         let origin = ime.key_down_origin_or(snap.focus);
         let _ = ime.sync_snapshot(&snap);
-        EventBatch::plain(origin, ime.finish_key_down(key_event))
+        EventBatch::plain(origin, ime.finish_key_down(key_event.0.take()))
     });
     drive_ime_batch(host, batch);
 }

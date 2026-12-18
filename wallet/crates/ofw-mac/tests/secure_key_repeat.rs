@@ -13,34 +13,13 @@ mod common;
 #[cfg(target_os = "macos")]
 mod mac {
     use super::common::a11y_main::run_main_thread_tests;
-    use super::common::ns_keys::{press, release, KeyCap, CONTROL_K, KEY_A, KEY_DELETE};
-    use super::common::probe::{Act, On, Probe, ProbeHandle};
+    use super::common::ns_keys::{
+        assert_typed, focus, key_events, press, presses_of, release, secure_and_plain, KeyCap,
+        CONTROL_K, KEY_A, KEY_DELETE,
+    };
+    use super::common::probe::{Act, On};
     use ofw_mac::a11y::HeadlessA11y;
-    use ofw_ui::{App, Column, Event, Key, NodeId, Role, Theme};
-
-    fn focus(host: &mut HeadlessA11y, id: NodeId) {
-        assert!(host.with_app(|app| app.set_focus(Some(id)).0));
-    }
-
-    fn key_events(probe: &ProbeHandle, want: Key, pressed: bool) -> usize {
-        let events = probe.events.borrow();
-        let hit = |ev: &&Event| matches!(ev, Event::Key { key, down, .. } if (*key, *down) == (want, pressed));
-        events.iter().filter(hit).count()
-    }
-
-    fn presses_of(probe: &ProbeHandle, want: Key) -> usize {
-        key_events(probe, want, true)
-    }
-
-    /// `secure_and_plain` mounts a secure field and a plain field and focuses the secure one.
-    fn secure_and_plain() -> (HeadlessA11y, ProbeHandle, ProbeHandle) {
-        let (secure_widget, secure) = Probe::new(Role::SecureTextField, "");
-        let (plain_widget, plain) = Probe::new(Role::TextField, "");
-        let root = Column::new().push(secure_widget).push(plain_widget);
-        let mut host = HeadlessA11y::new(App::new(Box::new(root), Theme::light()));
-        focus(&mut host, secure.id);
-        (host, secure, plain)
-    }
+    use ofw_ui::Key;
 
     fn held_secure_key_repeat_never_reaches_the_next_focus() {
         let (mut host, _secure, plain) = secure_and_plain();
@@ -59,9 +38,19 @@ mod mac {
         );
     }
 
+    /// `activate` makes the headless window key and its app active, so a blur is a real
+    /// active-to-inactive change.
+    fn activate(host: &mut HeadlessA11y) {
+        host.set_active(true);
+        assert!(host.is_window_key() && host.is_app_active());
+    }
+
     fn held_secure_key_repeat_stays_dropped_across_a_blur() {
-        let (mut host, _secure, plain) = secure_and_plain();
+        let (mut host, secure, plain) = secure_and_plain();
+        activate(&mut host);
         press(&host, KEY_A, false);
+        assert_typed(&secure, 'a', 1, "a");
+        // The blur must keep the press tracked, so its repeat stays out of the next focus.
         host.set_active(false);
         focus(&mut host, plain.id);
         press(&host, KEY_A, true);
@@ -96,6 +85,7 @@ mod mac {
 
     fn repeat_after_blur_and_refocus_stays_dropped() {
         let (mut host, secure, _plain) = secure_and_plain();
+        activate(&mut host);
         press(&host, KEY_DELETE, false);
         host.set_active(false);
         host.set_active(true);
@@ -153,12 +143,28 @@ mod mac {
         );
     }
 
+    fn held_secure_key_stays_dropped_in_its_field_after_panic_recovery() {
+        let (host, secure, _plain) = secure_and_plain();
+        secure.on(On::KeyDown, Act::Panic);
+        press(&host, KEY_DELETE, false);
+        assert_eq!(presses_of(&secure, Key::Backspace), 1);
+        // Focus stays put, so only the recovery itself can end the held press.
+        press(&host, KEY_DELETE, true);
+        release(&host, KEY_DELETE);
+        assert_eq!(
+            presses_of(&secure, Key::Backspace),
+            1,
+            "recovery must stop the held key repeating"
+        );
+        assert_eq!(key_events(&secure, Key::Backspace, false), 0);
+    }
+
     fn unprotected_secure_typing_releases_nothing() {
         let (host, secure, _plain) = secure_and_plain();
         // The headless window is not key, so Carbon secure input stays off and typing stops.
         press(&host, KEY_A, false);
         release(&host, KEY_A);
-        assert_eq!(presses_of(&secure, Key::Char('a')), 0);
+        assert_typed(&secure, 'a', 0, "");
         assert_eq!(
             key_events(&secure, Key::Char('a'), false),
             0,
@@ -187,6 +193,10 @@ mod mac {
         (
             "held_secure_key_stays_dropped_after_panic_recovery",
             held_secure_key_stays_dropped_after_panic_recovery,
+        ),
+        (
+            "held_secure_key_stays_dropped_in_its_field_after_panic_recovery",
+            held_secure_key_stays_dropped_in_its_field_after_panic_recovery,
         ),
         (
             "unprotected_secure_typing_releases_nothing",

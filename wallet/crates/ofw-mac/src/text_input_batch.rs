@@ -3,6 +3,7 @@
 use ofw_ui::{A11ySnapshot, App, AppEffect, Event, Handled, NodeId};
 
 use crate::effects::{is_secure_focus, WipeEffects};
+use crate::key_wipe::wipe_event;
 use crate::secure::SecureInputState;
 use crate::text_input::ImeState;
 use crate::wipe::{WipeEventGuard, WipeEvents};
@@ -65,7 +66,7 @@ impl EventBatch {
                 break;
             }
             if suppress_text && matches!(ev, Event::Text(_)) {
-                ev.wipe_text();
+                wipe_event(ev);
                 continue;
             }
             let before = mark(host);
@@ -80,7 +81,7 @@ impl EventBatch {
 impl Drop for EventBatch {
     fn drop(&mut self) {
         for ev in &mut self.events {
-            ev.wipe_text();
+            wipe_event(ev);
         }
     }
 }
@@ -88,7 +89,7 @@ impl Drop for EventBatch {
 fn dispatch_and_wipe<H: TextInputHost>(host: &mut H, ev: &mut Event) -> bool {
     let is_key = matches!(ev, Event::Key { .. });
     let handled = host.dispatch_mut(ev).is_handled();
-    ev.wipe_text();
+    wipe_event(ev);
     handled && is_key
 }
 

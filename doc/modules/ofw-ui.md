@@ -79,6 +79,10 @@ and draw nothing.
   guard around every entry to restore the entered stack and origin when a child panics.
 - `event_wipe.rs` provides `wipe_string`, `Event::take_text` and `Event::wipe_text` to volatile-zero
   string buffers on `Text`, `Paste`, `ImeCommit`, `ImePreedit` and `ImeReplace` events.
+  `Event::wipe_text` also replaces the character of a `Key::Char` or `Key::Space` key event with
+  `Key::Char('\0')` and clears its modifiers, as a best effort: this crate forbids `unsafe`, so
+  those stores are plain, and the compiler may remove them. `ofw-mac` overwrites the same fields
+  with volatile stores in its event guards. Named keys stay as they are.
   `app_wipe.rs` and `app_menu.rs` provide `App::handle_event_mut`, `App::deliver_to_mut` and
   `App::deliver_to_opener_mut`. All three wipe the event buffer on return or unwind for secure
   targets, locked windows and wipe requests. They also wipe unhandled text events on screens with
@@ -342,10 +346,13 @@ checks, because the label could close it into a token the name never held.
   while its node is a plain text node in the published tree. Text typed into a shown password leaves
   the queue when the field turns secure or leaves the tree. Edits from `Event::Paste` and
   `Event::ImeReplace` queue the same text events, so turning a field secure scrubs pasted and
-  replaced text too. `CaretChanged` and selection offsets for secure fields stay so assistive tools
-  can follow the caret. Those offsets reveal length, like every platform's secure field. `App`
-  derives no offset events for a secure field, so the widget emits its own caret and selection
-  events. A read-only secure field still takes caret and selection moves from an assistive tool.
+  replaced text too. `App` derives no offset events for a secure field, so the widget emits its own
+  `CaretChanged` and selection events, and `ofw-ui` passes them on. A platform bridge must not post
+  caret or selection-offset notices for a secure field, because a caret or selection position gives
+  away the password's length, as
+  [../design/wallet-accessibility.md](../design/wallet-accessibility.md) requires. `ofw-mac` drops
+  them in `is_secure_suppressed`. A read-only secure field still takes caret and selection moves
+  from an assistive tool.
   `A11ySnapshot::validate` checks only that a secure field has no `value`, `text`, children, `owns`
   or `active_descendant`. `App` also drops every `AppEffect::Clipboard` produced during an event or
   update when a `SecureTextField` held focus at the start or the end. It drops the write too when a

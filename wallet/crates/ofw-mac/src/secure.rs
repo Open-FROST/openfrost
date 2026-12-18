@@ -8,6 +8,7 @@ use ofw_ui::{A11ySnapshot, Event, Key};
 use crate::effects::is_secure_focus;
 use crate::events::clean_typed_text;
 use crate::text_input::EventBatch;
+use crate::wipe::WipeOptEvent;
 
 /// This constant matches Carbon's `noErr` status code.
 pub const CARBON_NO_ERR: i32 = 0;
@@ -252,7 +253,8 @@ pub fn filter_direct_batch(secure: &SecureInputState, batch: EventBatch) -> Opti
 
 /// `allows_direct_event` reports whether `ev` may reach the focused field. While a secure field
 /// has focus and Carbon secure input is unconfirmed, text and a character or space key without
-/// Command or Control stop, on press, repeat and release alike.
+/// Command or Control stop. Key admission asks it about a fresh press only; the press's repeats
+/// and release follow the recorded verdict.
 pub fn allows_direct_event(secure: &SecureInputState, ev: &Event) -> bool {
     let typing = match ev {
         Event::Text(_) | Event::Paste(_) => true,
@@ -267,26 +269,22 @@ pub fn allows_direct_event(secure: &SecureInputState, ev: &Event) -> bool {
 }
 
 /// `plan_key_down` decides whether `keyDown:` uses IME or sends direct events for a secure field.
+/// `typed` is the text the press types: the caller passes the event's characters only when
+/// `press_types_text` judges its key code and modifier flags as typing, so a shortcut or a named
+/// key adds no text whether or not it translates.
 pub fn plan_key_down(
     snapshot: &A11ySnapshot,
     key_event: Option<Event>,
-    characters: Option<&str>,
+    typed: Option<&str>,
 ) -> KeyDownPlan {
+    let mut key_event = WipeOptEvent(key_event);
     if !is_secure_focus(snapshot) {
         return KeyDownPlan::Ime;
     }
-    let shortcut = matches!(
-        key_event,
-        Some(Event::Key { mods, .. }) if mods.cmd || mods.ctrl
-    );
     let mut events = Vec::new();
-    if let Some(ev) = key_event {
-        events.push(ev);
-    }
-    if !shortcut {
-        if let Some(text) = characters.and_then(clean_typed_text) {
-            events.push(Event::Text(text));
-        }
+    events.extend(key_event.0.take());
+    if let Some(text) = typed.and_then(clean_typed_text) {
+        events.push(Event::Text(text));
     }
     KeyDownPlan::Direct(EventBatch::secure(snapshot.focus, events))
 }

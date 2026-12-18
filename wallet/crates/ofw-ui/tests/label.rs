@@ -87,6 +87,36 @@ fn event_wipe_text_clears_ime_preedit_and_replace() {
 }
 
 #[test]
+fn event_wipe_text_clears_typed_key_payloads() {
+    let typed = |key| Event::Key {
+        key,
+        mods: Mods {
+            shift: true,
+            ..Mods::NONE
+        },
+        down: true,
+    };
+    let wiped = Event::Key {
+        key: Key::Char('\0'),
+        mods: Mods::NONE,
+        down: true,
+    };
+    // The character and the Shift that cased it are the keystroke; the string marker is separate.
+    for key in [Key::Char('q'), Key::Space] {
+        let mut ev = typed(key);
+        ev.wipe_text();
+        assert_eq!(ev, wiped, "{key:?}");
+    }
+    let mut named = typed(Key::Backspace);
+    named.wipe_text();
+    assert_eq!(
+        named,
+        typed(Key::Backspace),
+        "a named key carries no typed text"
+    );
+}
+
+#[test]
 fn label_styles_colors_and_text_updates() {
     let mut ids = NodeIdMap::new();
     let id = ids.id_for_key(A11yKey::widget("title"));

@@ -3,19 +3,18 @@
 
 use std::ffi::{c_void, CStr};
 
-use ofw_ui::Event;
-
 use crate::app::{self, catch_app_panic};
 use crate::app_ime;
+use crate::app_keys;
+use crate::events::press_types_text;
 use crate::menu::edit_shortcut_command;
 use crate::objc::{add_method, class, class_addProtocol, protocol, sel, Class, Id, NSRange, Sel};
 use crate::objc_msg::{send_id_1_id, send_void_1_id};
 use crate::secure::KeyDownPlan;
 use crate::text_input::Utf16Range;
 use crate::text_input_mac_query::register_query_methods;
-use crate::text_input_ns::{
-    event_characters, event_is_repeat, event_key_code, extract_text_arg, translate_ns_key,
-};
+use crate::text_input_ns::{event_characters, extract_text_arg, key_press, translate_ns_key};
+use crate::wipe::WipeOptEvent;
 
 const ENC_INSERT_TEXT: &CStr = c"v@:@{_NSRange=QQ}";
 const ENC_DO_COMMAND: &CStr = c"v@::";
@@ -84,24 +83,28 @@ extern "C" fn on_key_down(this: Id, _cmd: Sel, event: Id) {
 
 fn run_key_down(this: Id, event: Id) {
     // SAFETY: `event` is non-null and AppKit passes a valid key `NSEvent` to `keyDown:`.
-    let (key_code, is_repeat, key_ev, chars) = unsafe {
+    let (press, key_ev, chars) = unsafe {
         (
-            event_key_code(event),
-            event_is_repeat(event),
+            key_press(event),
             translate_ns_key(event, true),
             event_characters(event),
         )
     };
-    // A refused repeat returns here, so `chars` drops through its `WipeString`.
-    if key_code.is_some_and(|code| !app_ime::record_key_down(code, key_ev.as_ref(), is_repeat)) {
+    // The translated key is a keystroke, so it is wiped on every path, unwinding included.
+    let key_ev = WipeOptEvent(key_ev);
+    // Only a press whose key code and modifiers type text hands its characters to a secure field.
+    let typing = press.filter(|p| press_types_text(p.code, p.mods));
+    let plan = app_ime::key_down_plan(key_ev.0.clone(), typing.and(chars.as_deref()));
+    drop(chars);
+    // The one tracker call: a refused press or repeat returns here, and its batch drops wiped.
+    let admitted = press.and_then(|press| app_keys::admit_key_down(press, plan));
+    let Some(plan) = admitted else {
         return;
-    }
-    if let Some(cmd_id) = edit_shortcut_command(key_ev.as_ref()) {
+    };
+    if let Some(cmd_id) = edit_shortcut_command(key_ev.0.as_ref()) {
         app::handle_menu_bar_command(cmd_id);
         return;
     }
-    let plan = app_ime::key_down_plan(key_ev.clone(), chars.as_deref());
-    drop(chars);
     if let KeyDownPlan::Direct(batch) = plan {
         app_ime::deliver_direct_secure(batch);
         return;
@@ -109,7 +112,7 @@ fn run_key_down(this: Id, event: Id) {
     interpret_key_down(this, event, key_ev);
 }
 
-fn interpret_key_down(this: Id, event: Id, key_ev: Option<Event>) {
+fn interpret_key_down(this: Id, event: Id, mut key_ev: WipeOptEvent) {
     crate::app_host::reconcile_secure_input();
     if !app_ime::begin_key_down() {
         return;
@@ -120,7 +123,7 @@ fn interpret_key_down(this: Id, event: Id, key_ev: Option<Event>) {
         let array = send_id_1_id(class(c"NSArray"), sel(c"arrayWithObject:"), event);
         send_void_1_id(this, sel(c"interpretKeyEvents:"), array);
     }
-    app_ime::finish_key_down(key_ev);
+    app_ime::finish_key_down(key_ev.0.take());
 }
 
 extern "C" fn on_key_up(this: Id, _cmd: Sel, event: Id) {
@@ -129,13 +132,15 @@ extern "C" fn on_key_up(this: Id, _cmd: Sel, event: Id) {
             return;
         }
         // SAFETY: AppKit passes a valid key `NSEvent` to `keyUp:`.
-        let (key_code, ev) = unsafe { (event_key_code(event), translate_ns_key(event, false)) };
-        let Some(mut ev) = ev else {
+        let (press, ev) = unsafe { (key_press(event), translate_ns_key(event, false)) };
+        let mut ev = WipeOptEvent(ev);
+        // Every release ends its tracked press, also one whose key no longer translates.
+        let allowed = press.is_some_and(app_keys::allow_key_up);
+        let Some(ev) = ev.0.as_mut() else {
             return;
         };
-        let allowed = key_code.is_none_or(|code| app_ime::allow_key_up(code, &ev));
         if allowed && !app_ime::has_marked_text() {
-            let _ = app::dispatch_event_mut(&mut ev);
+            let _ = app::dispatch_event_mut(ev);
         }
     });
 }

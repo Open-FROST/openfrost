@@ -1,8 +1,8 @@
 //! This module extracts AppKit key, string and geometry values for `NSTextInputClient` callbacks.
 
-use ofw_ui::{Event, Point, Rect};
+use ofw_ui::{Event, Mods, Point, Rect};
 
-use crate::events::{translate_key_event, view_point_to_logical};
+use crate::events::{translate_key_event, translate_mods, view_point_to_logical};
 use crate::objc::{from_ns_string, sel, send_id_0, Id, NSPoint, NSRange, NSRect, NIL, YES};
 use crate::objc_msg::{
     send_bool_0, send_bool_1_sel, send_point_2, send_rect_1_rect, send_rect_2_rect_id, send_u16_0,
@@ -12,26 +12,43 @@ use crate::text_input::Utf16Range;
 use crate::view::view_bounds;
 use crate::wipe::WipeString;
 
-/// # Safety
-///
-/// `event` must be null or a valid key `NSEvent`.
-pub(crate) unsafe fn event_key_code(event: Id) -> Option<u16> {
-    if event.is_null() {
-        return None;
-    }
-    // SAFETY: `event` is a valid key `NSEvent` by caller contract.
-    Some(unsafe { send_u16_0(event, sel(c"keyCode")) })
+/// `KeyPress` is what key admission reads from a key `NSEvent` itself: the physical key code, the
+/// modifiers held and whether AppKit sent the event as an auto-repeat. It holds whether or not
+/// the key translates to a character.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct KeyPress {
+    pub(crate) code: u16,
+    pub(crate) mods: Mods,
+    pub(crate) is_repeat: bool,
 }
 
 /// # Safety
 ///
 /// `event` must be null or a valid key `NSEvent`.
-pub(crate) unsafe fn event_is_repeat(event: Id) -> bool {
+pub(crate) unsafe fn key_press(event: Id) -> Option<KeyPress> {
     if event.is_null() {
-        return false;
+        return None;
     }
-    // SAFETY: `event` is a valid key `NSEvent` responding to `isARepeat`.
-    unsafe { send_bool_0(event, sel(c"isARepeat")) == YES }
+    // SAFETY: `event` is a valid key `NSEvent`, which answers `keyCode`, `modifierFlags` and
+    // `isARepeat`.
+    unsafe {
+        Some(KeyPress {
+            code: send_u16_0(event, sel(c"keyCode")),
+            mods: translate_mods(send_u64_0(event, sel(c"modifierFlags"))),
+            is_repeat: send_bool_0(event, sel(c"isARepeat")) == YES,
+        })
+    }
+}
+
+/// `NS_EVENT_TYPE_KEY_DOWN` is `NSEventTypeKeyDown`.
+const NS_EVENT_TYPE_KEY_DOWN: u64 = 10;
+
+/// # Safety
+///
+/// `event` must be null or a valid `NSEvent` of any type.
+pub(crate) unsafe fn is_key_down_event(event: Id) -> bool {
+    // SAFETY: `event` is a valid `NSEvent` by caller contract, and every event answers `type`.
+    !event.is_null() && unsafe { send_u64_0(event, sel(c"type")) } == NS_EVENT_TYPE_KEY_DOWN
 }
 
 /// # Safety

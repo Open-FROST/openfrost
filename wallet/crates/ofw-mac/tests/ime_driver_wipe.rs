@@ -12,7 +12,7 @@ use ofw_mac::text_input::{
     drive_ime_begin_key_down, drive_ime_finish_key_down, drive_ime_insert_text,
     drive_ime_menu_bar_command, drive_ime_set_marked_text, drive_ime_unmark_text, Utf16Range,
 };
-use ofw_ui::NodeId;
+use ofw_ui::{Event, NodeId};
 use wipe_scan::{frees_unwiped_secret, secret_is_live, secret_string};
 
 mod common;
@@ -141,16 +141,52 @@ fn ime_driver_wipes_text_when_any_with_ime_call_unwinds() {
     }
 }
 
+/// `MAX_TYPED` bounds the stack copy of the expected text, which lets the buffer-growth test
+/// compare exact bytes with no heap copy for the scan to catch.
+const MAX_TYPED: usize = 64;
+
+/// `only_text` lends the bytes of the one text event in `events`, or gives `None`.
+fn only_text(events: &[Event]) -> Option<&[u8]> {
+    let mut texts = events.iter().filter_map(|ev| match ev {
+        Event::Text(text) => Some(text.as_bytes()),
+        _ => None,
+    });
+    texts.next().filter(|_| texts.next().is_none())
+}
+
+/// `followed_by_z` copies `secret` and a trailing `z` into a stack buffer and gives the length.
+fn followed_by_z(secret: &str) -> ([u8; MAX_TYPED], usize) {
+    let mut want = [0u8; MAX_TYPED];
+    want[..secret.len()].copy_from_slice(secret.as_bytes());
+    want[secret.len()] = b'z';
+    (want, secret.len() + 1)
+}
+
 #[test]
 fn buffered_key_text_wipes_the_buffer_it_outgrows() {
     let id = NodeId::next();
     let mut host = ProbeHost::with_root(Box::new(Sink(id)), id);
     assert!(host.app.set_focus(None).0);
+    let mut sent_both = false;
     let leaked = frees_unwiped_secret(|| {
-        buffer_secret(&mut host);
+        assert!(drive_ime_begin_key_down(&mut host));
+        let secret = secret_string();
+        let (mut want, len) = followed_by_z(&secret);
+        drive_ime_insert_text(&mut host, secret, Utf16Range::NOT_FOUND);
+        assert!(secret_is_live(), "the first fragment keeps its buffer");
         drive_ime_insert_text(&mut host, "z".into(), Utf16Range::NOT_FOUND);
+        assert!(!secret_is_live(), "the append frees the outgrown buffer");
+        // The press ends inside the scan, and its text is wiped there, so no copy outlives it.
+        let mut events = host.ime.finish_key_down(None);
+        sent_both = only_text(&events) == Some(&want[..len]);
+        events.iter_mut().for_each(Event::wipe_text);
+        want.fill(0);
     });
     assert!(!leaked);
+    assert!(
+        sent_both,
+        "the press sends both fragments exactly, in order"
+    );
 }
 
 #[test]

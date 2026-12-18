@@ -270,8 +270,9 @@ grapheme during caret or selection conversion.
 Read-only addresses, transaction IDs and digests support character and word navigation. Visual
 ellipsis never truncates their accessible values.
 
-A secure password field exposes its role, name, required state, invalid state and caret events. The
-field never exposes its plaintext value or the password contents in announcements.
+A secure password field exposes its role, name, focus, required state and invalid state. It posts no
+caret or selection-offset notices, because a caret or selection position gives away the password's
+length. The field never exposes its plaintext value or the password contents in announcements.
 
 ### Tables
 

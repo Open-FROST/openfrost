@@ -1,5 +1,7 @@
 //! This module translates [`MenuSpec`] context menus and built-in macOS menu bar commands.
 
+use std::ffi::CStr;
+
 use ofw_ui::{Event, Key, MenuEntry, MenuSpec, Mods};
 
 use crate::events::{key_to_equivalent, mods_to_flags};
@@ -47,6 +49,49 @@ pub enum StandardAction {
     Minimize,
     /// This action invokes `performZoom:` on the responder chain.
     Zoom,
+}
+
+impl StandardAction {
+    /// `ALL` lists every standard action, so the menu target can answer each one's selector.
+    pub const ALL: [StandardAction; 9] = [
+        StandardAction::About,
+        StandardAction::Hide,
+        StandardAction::HideOthers,
+        StandardAction::ShowAll,
+        StandardAction::Quit,
+        StandardAction::CloseWindow,
+        StandardAction::FullScreen,
+        StandardAction::Minimize,
+        StandardAction::Zoom,
+    ];
+
+    /// `selector` names the AppKit selector this action invokes.
+    pub fn selector(self) -> &'static CStr {
+        match self {
+            StandardAction::About => c"orderFrontStandardAboutPanel:",
+            StandardAction::Hide => c"hide:",
+            StandardAction::HideOthers => c"hideOtherApplications:",
+            StandardAction::ShowAll => c"unhideAllApplications:",
+            StandardAction::Quit => c"terminate:",
+            StandardAction::CloseWindow => c"performClose:",
+            StandardAction::FullScreen => c"toggleFullScreen:",
+            StandardAction::Minimize => c"performMiniaturize:",
+            StandardAction::Zoom => c"performZoom:",
+        }
+    }
+
+    /// `targets_app` reports whether `NSApp` receives this action; the others go along the
+    /// responder chain, as a nil-targeted menu item's action does.
+    pub fn targets_app(self) -> bool {
+        matches!(
+            self,
+            StandardAction::About
+                | StandardAction::Hide
+                | StandardAction::HideOthers
+                | StandardAction::ShowAll
+                | StandardAction::Quit
+        )
+    }
 }
 
 /// `MenuAction` separates native AppKit selectors, menu-bar commands and caller context ids.

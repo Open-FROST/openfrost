@@ -4,14 +4,15 @@
 
 use std::collections::BTreeMap;
 
-use ofw_ui::{A11ySnapshot, Event, Mods, NodeId, Role, States};
+use ofw_ui::{A11ySnapshot, Mods, NodeId, Role, States};
 
 use crate::a11y::tree::in_modal_scope;
 use crate::effects::is_secure_focus;
 use crate::wipe::WipeString;
 
-/// `SecureKeyTracker` remembers physical `keyCode` presses started under secure focus so their
-/// releases cannot leak to a different widget or ancestor after focus or modifier changes.
+/// `SecureKeyTracker` remembers physical `keyCode` presses started under secure focus, and whether
+/// each was admitted, so their repeats and releases cannot leak to a different widget or ancestor
+/// after focus or modifier changes, nor type a press the secure typing filter refused.
 ///
 /// Its focus generation advances on every focus change, window blur and app deactivation. A held
 /// key repeats only while the generation is the one it went down in.
@@ -22,13 +23,24 @@ pub struct SecureKeyTracker {
     seen_focus_changes: u64,
 }
 
-/// `SecurePress` records where a secure press went down, the focus generation at that time and
-/// the modifiers it held, so a shortcut's release still reaches the field it went down in.
+/// `SecurePress` records where a secure press went down, the focus generation at that time, the
+/// modifiers it held and whether it was admitted, so a shortcut's release still reaches the field
+/// it went down in and a refused press stays refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct SecurePress {
     origin: Option<NodeId>,
     generation: u64,
     mods: Mods,
+    admitted: bool,
+}
+
+/// `KeyFollow` names the later event of a press that [`SecureKeyTracker::follow`] judges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyFollow {
+    /// This variant is an AppKit auto-repeat `keyDown:` (`isARepeat`).
+    Repeat,
+    /// This variant is the `keyUp:` that ends the press.
+    Release,
 }
 
 impl SecureKeyTracker {
@@ -61,92 +73,58 @@ impl SecureKeyTracker {
         }
     }
 
-    /// `record_key_down` records `key_code` when pressed under secure focus, or clears any prior
-    /// entry when pressed on a plain field.
-    pub fn record_key_down(
+    /// `admit_press` decides once whether a fresh physical press holding `mods` may dispatch and
+    /// records the decision on the press. Under secure focus the press is admitted when
+    /// `typing_ok`, the secure typing filter's verdict on it, holds; a refused press stays tracked
+    /// until `keyUp:` or a fresh press of the key, so its repeats and release drop too. Under plain
+    /// focus the press forgets any entry for the key and is admitted.
+    pub fn admit_press(
         &mut self,
         key_code: u16,
         snapshot: &A11ySnapshot,
-        ev: Option<&Event>,
-        focus_changes: u64,
-    ) {
-        let _ = self.record_key_down_repeat(key_code, snapshot, ev, false, focus_changes);
-    }
-
-    /// `record_key_down_repeat` records a physical `keyCode` press and reports whether it may
-    /// dispatch. An AppKit auto-repeat of a key that went down in a secure field dispatches only
-    /// while it follows its press, as [`SecureKeyTracker::allow_key_up`] says, and holds the same
-    /// Command and Control as the press, so it neither turns typing into a shortcut nor the other
-    /// way round. Otherwise it never dispatches, wherever focus now rests, and keeps its
-    /// secure-origin entry until `keyUp:`. A repeat with no tracked press, as of a key that went
-    /// down in a plain field, never dispatches while focus is secure, and it records nothing.
-    pub fn record_key_down_repeat(
-        &mut self,
-        key_code: u16,
-        snapshot: &A11ySnapshot,
-        ev: Option<&Event>,
-        is_repeat: bool,
+        mods: Mods,
+        typing_ok: bool,
         focus_changes: u64,
     ) -> bool {
         self.note_focus_changes(focus_changes);
-        let mods = match ev {
-            Some(Event::Key { mods, .. }) => *mods,
-            _ => Mods::NONE,
-        };
-        if is_repeat {
-            return self.allow_repeat(key_code, snapshot, mods);
-        }
-        if is_secure_focus(snapshot) {
-            let press = SecurePress {
-                origin: snapshot.focus,
-                generation: self.generation,
-                mods,
-            };
-            self.pressed.insert(key_code, press);
-        } else {
+        if !is_secure_focus(snapshot) {
             self.pressed.remove(&key_code);
+            return true;
         }
-        true
+        let press = SecurePress {
+            origin: snapshot.focus,
+            generation: self.generation,
+            mods,
+            admitted: typing_ok,
+        };
+        self.pressed.insert(key_code, press);
+        typing_ok
     }
 
-    /// `allow_repeat` reports whether an auto-repeat of `key_code` holding `mods` may dispatch,
-    /// recording nothing.
-    fn allow_repeat(&self, key_code: u16, snapshot: &A11ySnapshot, mods: Mods) -> bool {
-        match self.pressed.get(&key_code) {
-            Some(press) => {
-                self.follows(press, snapshot, mods) && !adds_shortcut_mods(mods, press.mods)
-            }
-            None => !is_secure_focus(snapshot),
-        }
-    }
-
-    /// `allow_key_up` consumes any secure-press tracking for `key_code` and reports whether `ev`
-    /// may dispatch. A repeat and a release follow their press only in the secure field where the
-    /// key went down, while focus never moved, and with no Command or Control the press did not
-    /// hold. A release may lack a modifier the press held, since the user can lift it first. A
-    /// release with no tracked press never dispatches while focus is secure.
-    pub fn allow_key_up(
+    /// `follow` reports whether a repeat or the release of `key_code` holding `mods` may dispatch.
+    /// It reads the press's recorded admission, never live Carbon state: an admitted press follows
+    /// only in the secure field it went down in, while focus never moved, with no Command or
+    /// Control it lacked. A repeat must also keep the Command and Control the press held; a
+    /// release may lack them, since the user can lift a modifier first. A release ends the
+    /// tracking. With no tracked press, neither dispatches while focus is secure.
+    pub fn follow(
         &mut self,
         key_code: u16,
+        kind: KeyFollow,
         snapshot: &A11ySnapshot,
-        ev: &Event,
+        mods: Mods,
         focus_changes: u64,
     ) -> bool {
         self.note_focus_changes(focus_changes);
-        let Some(press) = self.pressed.remove(&key_code) else {
+        let press = match kind {
+            KeyFollow::Repeat => self.pressed.get(&key_code).copied(),
+            KeyFollow::Release => self.pressed.remove(&key_code),
+        };
+        let Some(press) = press else {
             return !is_secure_focus(snapshot);
         };
-        match ev {
-            Event::Key {
-                mods, down: false, ..
-            } => self.follows(&press, snapshot, *mods),
-            _ => false,
-        }
-    }
-
-    /// `press_mods` gives the modifiers the tracked press of `key_code` held, if one is tracked.
-    pub fn press_mods(&self, key_code: u16) -> Option<Mods> {
-        self.pressed.get(&key_code).map(|press| press.mods)
+        let keeps_mods = kind == KeyFollow::Release || !adds_shortcut_mods(mods, press.mods);
+        press.admitted && keeps_mods && self.follows(&press, snapshot, mods)
     }
 
     /// `follows` reports whether a later event of `press` holding `mods` stays in the secure field

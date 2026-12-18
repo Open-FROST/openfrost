@@ -2,13 +2,12 @@
 
 use std::cell::Cell;
 
-use ofw_ui::{A11ySnapshot, Event, Handled, Mods, NodeId, Rect};
+use ofw_ui::{A11ySnapshot, Event, Handled, NodeId, Rect};
 
 use crate::app::{self, active_handles, try_with_state, with_state, with_state_mut};
 use crate::app_host::{deliver_to_node_mut, reconcile_secure_input};
-use crate::effects::is_secure_focus;
 use crate::objc::Id;
-use crate::secure::{allows_direct_event, filter_direct_batch, plan_key_down, KeyDownPlan};
+use crate::secure::{plan_key_down, KeyDownPlan};
 use crate::text_input::{
     character_index_from_snapshot, drive_ime_batch, drive_ime_begin_key_down, drive_ime_discard,
     drive_ime_finish_key_down, drive_ime_insert_text, drive_ime_key_down,
@@ -18,7 +17,7 @@ use crate::text_input::{
 };
 use crate::text_input_query::selected_range_with_ime;
 use crate::view;
-use crate::wipe::WipeString;
+use crate::wipe::{WipeOptEvent, WipeString};
 
 thread_local! {
     static DISCARDING: Cell<bool> = const { Cell::new(false) };
@@ -95,65 +94,12 @@ impl ImeDriverHost for MacTextInputHost {
     }
 }
 
-/// `record_key_down` tracks a physical press and reports whether `keyDown:` may go on. It refuses
-/// an auto-repeat of a key held since a secure field had focus, unless that field kept focus
-/// throughout.
-pub fn record_key_down(key_code: u16, ev: Option<&Event>, is_repeat: bool) -> bool {
-    with_state_mut(|s| {
-        if !s.window_open {
-            return true;
-        }
-        let snap = s.app.a11y_snapshot();
-        let changes = s.app.focus_changes();
-        s.pressed_secure_keys
-            .record_key_down_repeat(key_code, &snap, ev, is_repeat, changes)
-    })
-    .unwrap_or(true)
-}
-
-/// `allow_key_up` reports whether a `keyUp:` may dispatch. It follows its press, so a release of
-/// typing that unconfirmed secure input stopped drops too. The typing filter judges the release
-/// with the modifiers of its press, since the user may lift Command or Control before the key.
-pub fn allow_key_up(key_code: u16, ev: &Event) -> bool {
-    with_state_mut(|s| {
-        if !s.window_open {
-            return false;
-        }
-        let snap = s.app.a11y_snapshot();
-        let changes = s.app.focus_changes();
-        s.secure_input.set_secure_focus(is_secure_focus(&snap));
-        let pressed = key_as_pressed(ev, s.pressed_secure_keys.press_mods(key_code));
-        let typing_ok = allows_direct_event(&s.secure_input, pressed.as_ref().unwrap_or(ev));
-        s.pressed_secure_keys
-            .allow_key_up(key_code, &snap, ev, changes)
-            && typing_ok
-    })
-    .unwrap_or(false)
-}
-
-/// `key_as_pressed` gives the key release `ev` the modifiers `press_mods` of its tracked press.
-fn key_as_pressed(ev: &Event, press_mods: Option<Mods>) -> Option<Event> {
-    match (ev, press_mods) {
-        (Event::Key { key, down, .. }, Some(mods)) => Some(Event::Key {
-            key: *key,
-            mods,
-            down: *down,
-        }),
-        _ => None,
-    }
-}
-
+/// `deliver_direct_secure` delivers a direct secure batch that key admission already filtered,
+/// after ending any composition, unless that moves focus or closes the window.
 pub fn deliver_direct_secure(batch: EventBatch) {
     if !is_window_open() {
         return;
     }
-    reconcile_secure_input();
-    let allowed = with_state(|s| s.window_open.then_some(s.secure_input))
-        .flatten()
-        .and_then(|sec| filter_direct_batch(&sec, batch));
-    let Some(batch) = allowed else {
-        return;
-    };
     let before = with_state(|s| s.app.focus_changes()).unwrap_or_default();
     discard_composition();
     let after = with_state(|s| s.app.focus_changes()).unwrap_or_default();
@@ -163,10 +109,11 @@ pub fn deliver_direct_secure(batch: EventBatch) {
     drive_ime_batch(&mut MacTextInputHost, batch);
 }
 
-pub fn key_down_plan(key_event: Option<Event>, characters: Option<&str>) -> KeyDownPlan {
+pub fn key_down_plan(key_event: Option<Event>, typed: Option<&str>) -> KeyDownPlan {
+    let mut key_event = WipeOptEvent(key_event);
     with_state(|s| {
         s.window_open
-            .then(|| plan_key_down(&s.app.a11y_snapshot(), key_event, characters))
+            .then(|| plan_key_down(&s.app.a11y_snapshot(), key_event.0.take(), typed))
     })
     .flatten()
     .unwrap_or(KeyDownPlan::Ime)
@@ -201,8 +148,9 @@ pub fn begin_key_down() -> bool {
 }
 
 pub fn finish_key_down(key_event: Option<Event>) {
+    let mut key_event = WipeOptEvent(key_event);
     if is_window_open() {
-        drive_ime_finish_key_down(&mut MacTextInputHost, key_event);
+        drive_ime_finish_key_down(&mut MacTextInputHost, key_event.0.take());
     }
 }
 

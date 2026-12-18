@@ -1,33 +1,19 @@
 //! This module constructs native AppKit `NSMenu` bars and context menus from [`MacMenuItem`]s.
 
-use std::ffi::c_void;
 use std::mem::transmute;
-use std::sync::OnceLock;
 
 use ofw_ui::Point;
 
-use crate::app::{self, catch_app_panic};
-use crate::menu::{default_menu_bar, has_popup_items, MacMenuItem, MenuAction, StandardAction};
+use crate::menu::{default_menu_bar, has_popup_items, MacMenuItem, MenuAction};
+use crate::menu_target::create_menu_target;
 use crate::objc::{
-    add_method, class, ns_string, objc_allocateClassPair, objc_msgSend, objc_registerClassPair,
-    sel, send_id_0, AutoreleasePool, Bool, Class, Id, NSPoint, OwnedObj, Sel, NIL, NO, YES,
+    class, ns_string, objc_msgSend, sel, send_id_0, AutoreleasePool, Bool, Id, NSPoint, OwnedObj,
+    Sel, NIL, NO, YES,
 };
-use crate::objc_msg::{send_id_1_id, send_isize_0, send_void_1_bool, send_void_1_id};
+use crate::objc_msg::{send_id_1_id, send_void_1_bool, send_void_1_id};
 
 const CONTROL_STATE_OFF: isize = 0;
 const CONTROL_STATE_ON: isize = 1;
-
-static MENU_TARGET_CLASS: OnceLock<usize> = OnceLock::new();
-
-/// `create_menu_target` allocates a retained `OFWMenuTarget` that routes menu clicks into `app`.
-pub fn create_menu_target() -> OwnedObj {
-    let cls = menu_target_class();
-    // SAFETY: `OFWMenuTarget` subclasses `NSObject` and accepts `alloc` and `init`.
-    unsafe {
-        let alloc = send_id_0(cls, sel(c"alloc"));
-        OwnedObj::from_retained(send_id_0(alloc, sel(c"init")))
-    }
-}
 
 /// `install_menu_bar` builds the default macOS menu bar and attaches it to `ns_app`.
 ///
@@ -36,7 +22,7 @@ pub fn create_menu_target() -> OwnedObj {
 /// `ns_app` must be the live `NSApplication` and `target` must be a live `OFWMenuTarget`.
 pub unsafe fn install_menu_bar(ns_app: Id, app_name: &str, target: Id) {
     let items = default_menu_bar(app_name);
-    let root = build_ns_menu("", &items, ns_app, target);
+    let root = build_ns_menu("", &items, target);
     // SAFETY: `ns_app` retains the menu passed to `setMainMenu:`.
     unsafe { send_void_1_id(ns_app, sel(c"setMainMenu:"), root.as_ptr()) };
     attach_system_submenus(ns_app, root.as_ptr());
@@ -52,9 +38,7 @@ pub unsafe fn popup_context_menu(items: &[MacMenuItem], at: Point, view: Id, tar
         return false;
     }
     let _pool = AutoreleasePool::new();
-    // SAFETY: `NSApplication.sharedApplication` returns the live shared application.
-    let ns_app = unsafe { send_id_0(class(c"NSApplication"), sel(c"sharedApplication")) };
-    let menu = build_ns_menu("", items, ns_app, target);
+    let menu = build_ns_menu("", items, target);
     let loc = NSPoint {
         x: f64::from(at.x),
         y: f64::from(at.y),
@@ -74,6 +58,32 @@ pub unsafe fn popup_context_menu(items: &[MacMenuItem], at: Point, view: Id, tar
         );
     }
     true
+}
+
+/// `choose_item` builds the item for `action` as the menu bar or a context menu does, with a fresh
+/// `OFWMenuTarget`, and has `NSApp` send its action to its target from the item, as AppKit does
+/// when the user chooses it. Headless hosts use it.
+pub(crate) fn choose_item(action: MenuAction) {
+    let _pool = AutoreleasePool::new();
+    let target = create_menu_target();
+    // SAFETY: `NSApplication.sharedApplication` returns the live shared application.
+    let ns_app = unsafe { send_id_0(class(c"NSApplication"), sel(c"sharedApplication")) };
+    let (action_sel, item_target, tag) = resolve_action(action, target.as_ptr());
+    let item = alloc_menu_item("", action_sel, "");
+    configure_action_item(item.as_ptr(), tag, 0, true, false, item_target);
+    // SAFETY: `ns_app` answers `sendAction:to:from:` with a `BOOL`, `item_target` is the live
+    // `target`, and `item` is a live `NSMenuItem`.
+    unsafe {
+        let send: extern "C" fn(Id, Sel, Sel, Id, Id) -> Bool =
+            transmute(objc_msgSend as *const ());
+        let _ = send(
+            ns_app,
+            sel(c"sendAction:to:from:"),
+            action_sel,
+            item_target,
+            item.as_ptr(),
+        );
+    }
 }
 
 /// Invariant: `ns_app` is the live `NSApplication` and `root` is a live `NSMenu`.
@@ -96,8 +106,8 @@ fn attach_system_submenus(ns_app: Id, root: Id) {
     }
 }
 
-/// Invariant: `ns_app` is the live `NSApplication` and `target` is a live `OFWMenuTarget`.
-fn build_ns_menu(title: &str, items: &[MacMenuItem], ns_app: Id, target: Id) -> OwnedObj {
+/// Invariant: `target` is a live `OFWMenuTarget`.
+fn build_ns_menu(title: &str, items: &[MacMenuItem], target: Id) -> OwnedObj {
     let ns_title = ns_string(title);
     // SAFETY: `NSMenu` responds to `alloc`, `initWithTitle:` and `setAutoenablesItems:`.
     let menu = unsafe {
@@ -107,17 +117,17 @@ fn build_ns_menu(title: &str, items: &[MacMenuItem], ns_app: Id, target: Id) -> 
         OwnedObj::from_retained(raw)
     };
     for entry in items {
-        append_menu_item(menu.as_ptr(), entry, ns_app, target);
+        append_menu_item(menu.as_ptr(), entry, target);
     }
     menu
 }
 
-/// Invariant: `menu` is a live `NSMenu`, `ns_app` is `NSApp` and `target` is `OFWMenuTarget`.
-fn append_menu_item(menu: Id, entry: &MacMenuItem, ns_app: Id, target: Id) {
+/// Invariant: `menu` is a live `NSMenu` and `target` is a live `OFWMenuTarget`.
+fn append_menu_item(menu: Id, entry: &MacMenuItem, target: Id) {
     match entry {
         MacMenuItem::Separator => append_separator(menu),
-        MacMenuItem::Submenu { title, items } => append_submenu(menu, title, items, ns_app, target),
-        MacMenuItem::Action { .. } => append_action_item(menu, entry, ns_app, target),
+        MacMenuItem::Submenu { title, items } => append_submenu(menu, title, items, target),
+        MacMenuItem::Action { .. } => append_action_item(menu, entry, target),
     }
 }
 
@@ -130,10 +140,10 @@ fn append_separator(menu: Id) {
     }
 }
 
-/// Invariant: `menu` is a live `NSMenu`, `ns_app` is `NSApp` and `target` is `OFWMenuTarget`.
-fn append_submenu(menu: Id, title: &str, items: &[MacMenuItem], ns_app: Id, target: Id) {
+/// Invariant: `menu` is a live `NSMenu` and `target` is a live `OFWMenuTarget`.
+fn append_submenu(menu: Id, title: &str, items: &[MacMenuItem], target: Id) {
     let holder = alloc_menu_item(title, std::ptr::null(), "");
-    let sub = build_ns_menu(title, items, ns_app, target);
+    let sub = build_ns_menu(title, items, target);
     // SAFETY: `holder` retains `sub` and `menu` retains `holder`.
     unsafe {
         send_void_1_id(holder.as_ptr(), sel(c"setSubmenu:"), sub.as_ptr());
@@ -141,8 +151,8 @@ fn append_submenu(menu: Id, title: &str, items: &[MacMenuItem], ns_app: Id, targ
     }
 }
 
-/// Invariant: `menu` is a live `NSMenu`, `ns_app` is `NSApp` and `target` is `OFWMenuTarget`.
-fn append_action_item(menu: Id, entry: &MacMenuItem, ns_app: Id, target: Id) {
+/// Invariant: `menu` is a live `NSMenu` and `target` is a live `OFWMenuTarget`.
+fn append_action_item(menu: Id, entry: &MacMenuItem, target: Id) {
     let MacMenuItem::Action {
         title,
         key_equivalent,
@@ -154,7 +164,7 @@ fn append_action_item(menu: Id, entry: &MacMenuItem, ns_app: Id, target: Id) {
     else {
         return;
     };
-    let (action_sel, item_target, tag) = resolve_action(*action, ns_app, target);
+    let (action_sel, item_target, tag) = resolve_action(*action, target);
     let item = alloc_menu_item(title, action_sel, key_equivalent);
     configure_action_item(
         item.as_ptr(),
@@ -212,77 +222,15 @@ fn configure_action_item(
     }
 }
 
-/// Invariant: `ns_app` is the live `NSApplication` and `target` is a live `OFWMenuTarget`.
-fn resolve_action(action: MenuAction, ns_app: Id, target: Id) -> (Sel, Id, isize) {
+/// `resolve_action` gives the selector, target and tag of the item for `action`. Every item
+/// targets the `OFWMenuTarget`, which passes a key equivalent through key admission first; a
+/// standard item keeps its AppKit selector, which the target forwards.
+///
+/// Invariant: `target` is a live `OFWMenuTarget`.
+fn resolve_action(action: MenuAction, target: Id) -> (Sel, Id, isize) {
     match action {
-        MenuAction::Standard(StandardAction::About) => {
-            (sel(c"orderFrontStandardAboutPanel:"), ns_app, 0)
-        }
-        MenuAction::Standard(StandardAction::Hide) => (sel(c"hide:"), ns_app, 0),
-        MenuAction::Standard(StandardAction::HideOthers) => {
-            (sel(c"hideOtherApplications:"), ns_app, 0)
-        }
-        MenuAction::Standard(StandardAction::ShowAll) => {
-            (sel(c"unhideAllApplications:"), ns_app, 0)
-        }
-        MenuAction::Standard(StandardAction::Quit) => (sel(c"terminate:"), ns_app, 0),
-        MenuAction::Standard(StandardAction::CloseWindow) => (sel(c"performClose:"), NIL, 0),
-        MenuAction::Standard(StandardAction::FullScreen) => (sel(c"toggleFullScreen:"), NIL, 0),
-        MenuAction::Standard(StandardAction::Minimize) => (sel(c"performMiniaturize:"), NIL, 0),
-        MenuAction::Standard(StandardAction::Zoom) => (sel(c"performZoom:"), NIL, 0),
+        MenuAction::Standard(standard) => (sel(standard.selector()), target, 0),
         MenuAction::MenuBar(id) => (sel(c"menuBarItemChosen:"), target, id as isize),
         MenuAction::Context(id) => (sel(c"contextMenuItemChosen:"), target, id as isize),
     }
-}
-
-fn menu_target_class() -> Class {
-    let raw = *MENU_TARGET_CLASS.get_or_init(|| {
-        // SAFETY: `NSObject` is a valid superclass and `OFWMenuTarget` registers once.
-        let cls =
-            unsafe { objc_allocateClassPair(class(c"NSObject"), c"OFWMenuTarget".as_ptr(), 0) };
-        assert!(!cls.is_null(), "OFWMenuTarget class pair allocates");
-        // SAFETY: `cls` is un-registered and both IMPs match `void (id, SEL, id)`.
-        unsafe {
-            assert!(add_method(
-                cls,
-                c"menuBarItemChosen:",
-                on_menu_bar_item_chosen as *const c_void,
-                c"v@:@",
-            ));
-            assert!(add_method(
-                cls,
-                c"contextMenuItemChosen:",
-                on_context_menu_item_chosen as *const c_void,
-                c"v@:@",
-            ));
-            objc_registerClassPair(cls);
-        }
-        cls as usize
-    });
-    raw as Class
-}
-
-/// Invariant: `sender` is null or a clicked `NSMenuItem` responding to `tag`.
-fn sender_tag(sender: Id) -> Option<u32> {
-    if sender.is_null() {
-        return None;
-    }
-    // SAFETY: `sender` is the clicked `NSMenuItem` responding to `tag`.
-    u32::try_from(unsafe { send_isize_0(sender, sel(c"tag")) }).ok()
-}
-
-extern "C" fn on_menu_bar_item_chosen(_this: Id, _cmd: Sel, sender: Id) {
-    catch_app_panic((), || {
-        if let Some(id) = sender_tag(sender) {
-            app::handle_menu_bar_command(id);
-        }
-    });
-}
-
-extern "C" fn on_context_menu_item_chosen(_this: Id, _cmd: Sel, sender: Id) {
-    catch_app_panic((), || {
-        if let Some(id) = sender_tag(sender) {
-            app::handle_context_menu_command(id);
-        }
-    });
 }
