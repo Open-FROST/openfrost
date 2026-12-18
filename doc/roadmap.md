@@ -121,6 +121,9 @@ and the tree schema.
 - **6, Linux.** Phase 6 brings the wallet to Linux.
 - **7, sign-off.** Phase 7 signs off accessibility with VoiceOver and Orca, and adds dark mode,
   search and CSV export. Windows support comes after phase 7.
+- **Storage follow-ups.** `ofw-keyslot` gains the native keychain factor, `0x06` in design 24. The
+  desktop wallet then stops keeping its keychain secret as a password slot's password. Probe can
+  then tell a fallback password apart again (ADR 49).
 
 ## Limitations
 
@@ -136,6 +139,20 @@ and the tree schema.
   [modules/signer-desktop.md](modules/signer-desktop.md) gives the reason.
 - **The signer executables run on Unix only.** The state directory fsyncs directories, and the
   development signer uses a pseudo-terminal. OpenFROST plans phone support separately.
+- **One erase costs every copy its keychain unlock.** Plain erase deletes the store's keychain
+  items. Another copy then opens only with a fallback password, and the app warns first (ADR 49).
+- **Create takes only an empty folder.** Any entry in a found folder refuses create, except a
+  regular `erase.tmp` from a crashed record write. A failed create that rolls back keeps a found
+  folder empty, at `0700` and out of backups. A crashed create can't resume. A crash before the
+  record's removal leaves the record, and the next erase removes the new wallet. After
+  `CreateNotDurable` or a crash after the removal, the folder can hold the whole wallet.
+- **Storage needs a umask that keeps the owner's bits.** A umask that clears an owner bit of a new
+  entry refuses the entry with `RestrictiveUmask`. Create and a password replacement make a
+  folder, so they need every owner bit. An add and a state write make only `0600` files, so they
+  succeed under `0177`. The app asks for a umask such as `077`.
+- **Repair only clears bits of the folder.** `repair_wallet_permissions` clears a wallet folder's
+  group, other and special bits. A folder without an owner bit, or a wallet file whose mode
+  changed, still fails to open. The user runs `chmod` by hand, and the error names `chmod 700`.
 - **Old development state doesn't open.** The state directory format went to version 2 for the
   board check. Make development state from phase 2a again.
 

@@ -1,0 +1,157 @@
+//! Resumable desktop wallet erase that follows design 24's erase-pending record rule.
+
+#![forbid(unsafe_code)]
+
+use std::fmt;
+use std::path::Path;
+
+use ofw_keyslot::{Keyring, Platform, Root, StartError};
+
+use crate::erase_owner::{prove_ownership, OwnedItems};
+use crate::erase_record::{
+    erase_pending, remove_erase_record, sync_found_record, write_erase_record,
+};
+use crate::keychain::KeychainDomain;
+use crate::keychain::{pwslot_account, pwslot_prefix, KeychainBackend};
+use crate::root::HardenedRoot;
+use crate::unlock::{staging_account_for_dir, WalletProbe};
+use crate::StorageError;
+
+/// Erases the desktop wallet at `dir`, or finishes an erase that an earlier call began.
+///
+/// A fresh erase needs a parseable format 1 desktop `keyring`. It first writes and syncs the
+/// erase-pending record, so that after any later failure the wallet refuses everything but erase.
+/// A resumed erase syncs the folder first, because a crash can leave the record in the page cache
+/// only. A failed sync stops the erase.
+/// When a live `pwslot` item opens the keyring, erase deletes every `pwslot` item of the store.
+/// Other copies of the store then lose their keychain unlock, so the app shows
+/// [`WalletProbe::erase_warning`] first. Erase then deletes the folder's own staging item, wipes
+/// the allowlisted files and deletes the record, last. The store's `VersionFloor` item stays. The
+/// directory stays too, because erase can't prove that the wallet made the directory.
+pub fn erase_wallet(dir: &Path, keychain: &mut dyn KeychainBackend) -> Result<(), StorageError> {
+    let mut root = HardenedRoot::open_existing(dir.to_path_buf())?;
+    let staging = staging_account_for_dir(root.path())?;
+    let resuming = erase_pending(&root)?;
+    if resuming {
+        sync_found_record(&root)?;
+    }
+    let keyring = read_keyring_for_erase(&mut root, resuming)?;
+    if !resuming {
+        write_erase_record(&root)?;
+    }
+    let owned = match keyring {
+        Some(keyring) => prove_ownership(&mut root, &keyring, keychain)?,
+        None => None,
+    };
+    erase_entries(&mut root, &staging, owned.as_ref(), keychain)
+}
+
+/// Names what the app tells the user before an erase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EraseWarning {
+    /// Erase deletes the store's keychain unlock items. Every other copy of the wallet then opens
+    /// only with a fallback password, and a copy without a fallback password no longer opens.
+    OtherCopiesLoseKeychainUnlock,
+}
+
+impl fmt::Display for EraseWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::OtherCopiesLoseKeychainUnlock => {
+                "other copies of this wallet lose their keychain unlock"
+            }
+        })
+    }
+}
+
+impl WalletProbe {
+    /// Returns the warning that the app shows before it erases this wallet. A wallet with a
+    /// keychain unlock gets [`EraseWarning::OtherCopiesLoseKeychainUnlock`].
+    pub fn erase_warning(&self) -> Option<EraseWarning> {
+        match self {
+            Self::Locked {
+                has_keychain_unlock: true,
+                ..
+            } => Some(EraseWarning::OtherCopiesLoseKeychainUnlock),
+            _ => None,
+        }
+    }
+}
+
+/// Runs erase's steps after the record: it deletes the unlock items, wipes the allowlisted files
+/// and deletes the record last.
+pub(crate) fn erase_entries(
+    root: &mut HardenedRoot,
+    staging: &str,
+    owned: Option<&OwnedItems>,
+    keychain: &mut dyn KeychainBackend,
+) -> Result<(), StorageError> {
+    delete_unlock_items(staging, owned, keychain)?;
+    root.erase_wallet_entries_only()?;
+    remove_erase_record(root)
+}
+
+/// Reads the keyring, which a fresh erase requires and a resumed erase may find wiped or gone.
+/// Any other read or parse failure stops a resumed erase too, because the keyring may still open
+/// with a live item that erase must delete.
+fn read_keyring_for_erase(
+    root: &mut HardenedRoot,
+    resuming: bool,
+) -> Result<Option<Keyring>, StorageError> {
+    let read = root.read_keyring();
+    let Some(bytes) = read.map_err(|e| StorageError::Io(e.op(), e.kind()))? else {
+        return if resuming {
+            Ok(None)
+        } else {
+            Err(StorageError::NotFound)
+        };
+    };
+    match Keyring::parse(&bytes, Platform::Desktop) {
+        Ok(keyring) => Ok(Some(keyring)),
+        Err(_) if resuming && wipe_began(&bytes) => Ok(None),
+        Err(err) => Err(StorageError::KeyslotStart(StartError::Format(err))),
+    }
+}
+
+/// Reports whether erase's wipe reached the keyring. The wipe writes zeros from the first byte,
+/// and every keyring starts with the nonzero magic `OFKR`.
+fn wipe_began(bytes: &[u8]) -> bool {
+    bytes.first() == Some(&0)
+}
+
+/// Deletes the store's items when a live item proved ownership, then the folder's staging item.
+fn delete_unlock_items(
+    staging: &str,
+    owned: Option<&OwnedItems>,
+    keychain: &mut dyn KeychainBackend,
+) -> Result<(), StorageError> {
+    if !keychain.supports_floor() {
+        return Ok(());
+    }
+    if let Some(owned) = owned {
+        delete_store_items(owned, keychain)?;
+    }
+    Ok(keychain.delete(KeychainDomain::UnlockSecret, staging)?)
+}
+
+/// Deletes the store's orphaned items, then its live items. The live items go last, because they
+/// prove ownership for a retry.
+fn delete_store_items(
+    owned: &OwnedItems,
+    keychain: &mut dyn KeychainBackend,
+) -> Result<(), StorageError> {
+    let prefix = pwslot_prefix(owned.store_id);
+    let live: Vec<String> = (owned.live_slots.iter())
+        .map(|&slot| pwslot_account(owned.store_id, slot))
+        .collect();
+    let mut accounts = keychain.list_accounts(KeychainDomain::UnlockSecret)?;
+    accounts.retain(|acct| acct.starts_with(&prefix));
+    let (live, orphans): (Vec<_>, Vec<_>) = accounts.into_iter().partition(|a| live.contains(a));
+    for acct in orphans {
+        keychain.delete(KeychainDomain::UnlockSecret, &acct)?;
+    }
+    for acct in &live {
+        keychain.delete(KeychainDomain::UnlockSecret, acct)?;
+    }
+    Ok(())
+}

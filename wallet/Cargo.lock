@@ -503,6 +503,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofw-storage"
+version = "0.1.0"
+dependencies = [
+ "chacha20poly1305",
+ "libc",
+ "ofw-codec",
+ "ofw-keyslot",
+ "ofw-os",
+ "ofw-secret",
+ "ofw-tls",
+ "poly1305",
+ "sha2",
+ "subtle",
+]
+
+[[package]]
 name = "ofw-tls"
 version = "0.1.0"
 dependencies = [
