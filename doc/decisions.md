@@ -507,3 +507,22 @@ lookups. `ofw-font` reads those three lookups and draws no contextual alternates
 replaces unsafe combining marks with `◊`, and `ofw-font` centres each mapped zero-advance mark with
 ink over a preceding base glyph. The `ofw-font` outline, metrics and GPOS tests now audit the
 bundled Inter faces.
+
+## 50. Save the watch-only wallet in one bounded snapshot
+
+The tip, headers, transaction history, derivation cursors and labels describe one wallet at
+one point in time. Saving them separately could leave a new tip paired with old history after
+a crash. The wallet encodes them together in one canonical snapshot. `WalletStore` replaces
+the previous snapshot in one atomic commit. A failed save leaves the previous snapshot intact.
+Balances and spendable outputs are rebuilt on restore.
+
+Rewriting the whole snapshot costs more as history grows. The wallet caps the encoded bytes
+at 16 MiB before sealing. Sync measures the complete candidate before publishing it.
+A server can send enough untrusted unconfirmed transactions to fill that space. Sync therefore
+limits their eligible raw bytes to 2 MiB by default. It evicts eligible transactions in ascending
+txid order until both limits hold and reports how many it removed.
+
+If protected history alone exceeds the cap, sync returns `SnapshotFull` and keeps the last
+committed wallet. The [sync protocol](modules/ofw-wallet-sync-protocol.md) specifies which
+records survive eviction. The [roadmap](roadmap.md) tracks separate storage for raw transactions
+so larger wallets can keep their history.
