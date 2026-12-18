@@ -81,6 +81,8 @@ mod tests_erase_copies;
 #[cfg(all(test, unix))]
 mod tests_erase_recovery;
 #[cfg(all(test, unix))]
+mod tests_erase_wipe;
+#[cfg(all(test, unix))]
 mod tests_faulty_keychain;
 #[cfg(all(test, unix))]
 mod tests_floor;
