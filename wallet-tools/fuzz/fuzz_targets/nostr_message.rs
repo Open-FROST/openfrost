@@ -14,15 +14,25 @@ fn check<T: Wire>(data: &[u8], labels: bool) {
         if encoded.len() == used {
             assert_eq!(encoded, &data[..used]);
         } else {
-            assert!(labels && data.first() == Some(&1) && encoded.len() < used);
-            let (_, devices) = Vec::<DeviceRegistration>::decode(&data[1..]).unwrap();
-            let base = 1 + devices;
-            assert_eq!(&encoded[..base], &data[..base]);
+            assert!(labels && encoded.len() < used);
+            check_registration(&data[..used], &encoded);
         }
         let (again, n) = T::decode(&encoded).expect("encoded message decodes");
         assert_eq!(n, encoded.len());
         assert_eq!(again.encode().unwrap(), encoded);
     }
+}
+
+fn check_registration(input: &[u8], encoded: &[u8]) {
+    let (message, _) = KeygenLobbyMessage::decode(encoded).unwrap();
+    let KeygenLobbyMessage::Register { signers, .. } = message else {
+        panic!("only a registration can discard one label");
+    };
+    assert!(signers.iter().any(Option::is_some));
+    let (_, kind_len) = u32::decode(input).unwrap();
+    let (_, devices_len) = Vec::<DeviceRegistration>::decode(&input[kind_len..]).unwrap();
+    let base = kind_len + devices_len;
+    assert_eq!(&encoded[..base], &input[..base]);
 }
 
 fuzz_target!(|data: &[u8]| {
