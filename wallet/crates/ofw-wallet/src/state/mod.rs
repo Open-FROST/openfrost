@@ -5,6 +5,7 @@ mod eviction;
 mod graph;
 mod history;
 mod index;
+mod positions;
 mod snapshot;
 mod tx;
 mod value;

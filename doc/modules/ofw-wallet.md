@@ -162,9 +162,13 @@ a missing active confirmation in a server response before building this batch.
   need to establish a same-backend reorg before allowing one. On reconfirmation at the same
   block, an SPV anchor keeps its transaction index.
 - `state/index.rs` checks anchors and parent amounts before filtering unrelated transactions.
+  It matches heights and hashes in both directions across the tip, headers and anchors.
   It follows newly derived scripts until no further output extends either branch. A disconnected
   transaction loses its anchor, mempool status and trust. It stays conflicted unless the same
   batch restores it.
+- `state/positions.rs` checks that every proved position leaves enough distinct slots for
+  its same-block ancestors. It starts with the earliest proved position and works back through
+  any Core confirmations. These temporary positions never enter the snapshot.
 - `state/graph.rs` retains foreign ancestors and competing spends as evidence. These entries
   stay out of the wallet history view. A late parent can invalidate an old unconfirmed claim
   without stopping sync. Its record then serves only as conflict evidence.

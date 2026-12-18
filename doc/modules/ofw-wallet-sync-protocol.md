@@ -35,7 +35,9 @@ Every invariant below holds after every sync, poll, drain, or error call.
   or omits or demotes an active-chain anchor. Re-confirming the same `(height, block_hash)` keeps
   the stored raw bytes and any `SpvVerified { tx_index }` evidence. Electrum never upgrades
   `CoreConfirmed` without a Merkle proof. Every confirmed coinbase reserves position zero.
-  Known positions in a block are unique and put parents before children.
+  Every non-coinbase transaction needs a distinct slot at or above one. Each same-block
+  parent must fit before its child, including when Core supplies no position for a parent
+  or an intermediate transaction. Inferred positions never become proof evidence.
 - **I4 (Header chain and MTP continuity).** `headers.checkpoint` advances only inside a full commit,
   stays 2016-aligned, and retains `>= max(2016, max_reorg_depth)` blocks plus ten pre-checkpoint
   `prior_times`. Every Core update resets the suffix, even at the same tip, and keeps `prior_times`.

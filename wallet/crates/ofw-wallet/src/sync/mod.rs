@@ -15,6 +15,8 @@ mod invariants;
 #[cfg(test)]
 mod limit_tests;
 #[cfg(test)]
+mod position_tests;
+#[cfg(test)]
 mod tests_fault;
 
 use std::collections::BTreeSet;

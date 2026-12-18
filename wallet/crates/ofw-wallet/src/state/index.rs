@@ -47,7 +47,7 @@ impl WalletState {
                 self.validate_inputs(record)?;
             }
         }
-        Ok(())
+        self.validate_positions()
     }
 
     fn validate_status(
