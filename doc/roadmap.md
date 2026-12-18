@@ -117,7 +117,9 @@ and the tree schema.
   labels, RBF and CPFP.
 - **5, remote.** Phase 5 finishes the animated QR codes and wallet-side files for offline
   signers, if phase 3 leaves any of that work. Signatures use PSBTs, and setup and recovery use the
-  offline envelope. Phase 5 also adds remote wallets over Nostr.
+  offline envelope. [`ofw-nostr`](modules/ofw-nostr.md) implements the Draft 0.1 wire format for
+  remote wallets. Relay connections, history, keygen, signing, recovery and live Frostsnap
+  interoperability tests remain for stage 2.
 - **6, Linux.** Phase 6 brings the wallet to Linux.
 - **7, sign-off.** Phase 7 signs off accessibility with VoiceOver and Orca, and adds dark mode,
   search and CSV export. Windows support comes after phase 7.

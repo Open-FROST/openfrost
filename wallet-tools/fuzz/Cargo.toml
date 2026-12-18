@@ -31,6 +31,7 @@ ofw-font = { path = "../../wallet/crates/ofw-font" }
 ofw-http = { path = "../../wallet/crates/ofw-http" }
 ofw-json = { path = "../../wallet/crates/ofw-json" }
 ofw-keyslot = { path = "../../wallet/crates/ofw-keyslot" }
+ofw-nostr = { path = "../../wallet/crates/ofw-nostr" }
 ofw-qr = { path = "../../wallet/crates/ofw-qr" }
 ofw-secret = { path = "../../wallet/crates/ofw-secret" }
 ofw-storage = { path = "../../wallet/crates/ofw-storage", features = ["fuzzing"] }
@@ -180,6 +181,27 @@ bench = false
 [[bin]]
 name = "storage_unseal"
 path = "fuzz_targets/storage_unseal.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nostr_link"
+path = "fuzz_targets/nostr_link.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nostr_outer"
+path = "fuzz_targets/nostr_outer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nostr_message"
+path = "fuzz_targets/nostr_message.rs"
 test = false
 doc = false
 bench = false

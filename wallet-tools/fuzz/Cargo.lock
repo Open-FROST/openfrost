@@ -476,6 +476,7 @@ dependencies = [
  "ofw-http",
  "ofw-json",
  "ofw-keyslot",
+ "ofw-nostr",
  "ofw-qr",
  "ofw-secret",
  "ofw-storage",
@@ -494,6 +495,9 @@ dependencies = [
 [[package]]
 name = "ofw-json"
 version = "0.1.0"
+dependencies = [
+ "ofw-secret",
+]
 
 [[package]]
 name = "ofw-keyslot"
@@ -510,6 +514,20 @@ dependencies = [
  "sha2",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "ofw-nostr"
+version = "0.1.0"
+dependencies = [
+ "chacha20",
+ "hkdf",
+ "hmac",
+ "ofw-codec",
+ "ofw-json",
+ "ofw-secret",
+ "secp256k1",
+ "sha2",
 ]
 
 [[package]]
