@@ -116,9 +116,11 @@ impl Channel {
             Scope::Recovery(leader) if event.author() == leader => {
                 Ok(Body::RecoveryCreation(Wire::from_content(content).ok()))
             }
+            Scope::Signing(None) if wallet.is_none() => Err(Error::Event),
             Scope::Signing(pin) if pin.is_none_or(|id| event.id() == id) => {
-                let init = ChannelInitData::from_content(content)?;
-                self.check_wallet(&init, wallet)?;
+                let init = ChannelInitData::from_content(content).map_err(|_| Error::Ignored)?;
+                self.check_wallet(&init, wallet)
+                    .map_err(|_| Error::Ignored)?;
                 Ok(Body::SigningCreation(init))
             }
             _ => Err(Error::Ignored),

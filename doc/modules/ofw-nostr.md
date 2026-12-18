@@ -61,8 +61,11 @@ libraries do not promise to erase every internal HKDF or HMAC state.
 
 ### Receive outcomes for replay
 
-- Skip `Error::Ignored`. The verified kind or creation binding does not belong
-  here. A malformed peer message gives an error and cannot cancel recovery.
+- Skip `Error::Ignored` for unrelated kinds and rejected creations. A verified
+  signing creation with unreadable content or a failed pin or wallet check
+  also gives this outcome. Supplying neither wallet nor pin for a signing
+  creation is a caller error (`Error::Event`).
+- A malformed peer message gives an error and cannot cancel recovery.
 - `KeygenCreation(None)` still establishes a lobby. Only a verified leader's
   `RecoveryCreation(None)` signals cancellation for unreadable metadata.
 - `InvalidStart` retains the verified event with its id, author and time. Check

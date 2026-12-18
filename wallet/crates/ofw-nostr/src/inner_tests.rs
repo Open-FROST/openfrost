@@ -186,12 +186,35 @@ fn pin_and_wallet_checks_are_independent() {
         .is_err());
     let event = c.sign_inner(&msg, Author::Throwaway, 1, &mut fill).unwrap();
     assert_ne!(event.author(), other.public_key());
-    assert!(c.read_inner(&event, None).is_err());
+    assert_eq!(c.read_inner(&event, None).unwrap_err(), crate::Error::Event);
     assert!(c.read_inner(&event, Some(&wallet)).is_ok());
     let pinned = secret.channel(Scope::Signing(Some(event.id())));
     assert!(pinned.read_inner(&event, None).is_ok());
     let bad = secret.channel(Scope::Signing(Some([2; 32])));
-    assert!(bad.read_inner(&event, Some(&wallet)).is_err());
+    assert_eq!(
+        bad.read_inner(&event, Some(&wallet)).unwrap_err(),
+        crate::Error::Ignored
+    );
+}
+
+#[test]
+fn signing_creation_failures_are_ignored_during_replay() {
+    use crate::Error::{Event, Ignored};
+    let data = ChannelInitData::decode(&raw("ChannelInitData")).unwrap().0;
+    let good = signed(40, &data.content().unwrap(), vec![]);
+    let bad = signed(40, "!", vec![]);
+    let secret = data.signing_secret().unwrap();
+    let local = secret.channel(Scope::Signing(None));
+    let wrong_wallet = Wallet::new(&[0; 32], data.purpose, Owners::Known(&[]));
+    let wrong_key = channel(Scope::Signing(Some(good.id())));
+    let pinned = secret.channel(Scope::Signing(Some(bad.id())));
+    let errors = [
+        pinned.read_inner(&bad, None).unwrap_err(),
+        wrong_key.read_inner(&good, None).unwrap_err(),
+        local.read_inner(&good, Some(&wrong_wallet)).unwrap_err(),
+        local.read_inner(&bad, None).unwrap_err(),
+    ];
+    assert_eq!(errors, [Ignored, Ignored, Ignored, Event]);
 }
 
 #[path = "dispatch_tests.rs"]
