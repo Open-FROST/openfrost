@@ -1,4 +1,4 @@
-# FROST PSBT fields, Draft 0.4
+# FROST PSBT fields, Draft 0.5
 
 This document specifies how a wallet app asks an offline FROST signer for signature shares in a
 PSBT, and how the signer answers in the same PSBT. One request and one reply sign every input that
@@ -12,7 +12,7 @@ fields, the transaction checks and what the signer shows.
 
 ## Status
 
-This document is Draft 0.4. No implementation exists yet, and the wire format can change. The
+This document is Draft 0.5. No implementation exists yet, and the wire format can change. The
 test vectors ([section 9](#9-vectors)) come before any signing code, as design 21 requires.
 [Decision 29](../decisions.md#29-offline-signers-sign-psbt-style) records why offline signers sign
 PSBT style.
@@ -63,8 +63,15 @@ prompt, and after the user confirms, it gets the saved shares and uses no nonce.
    must sign 31 to 90 inputs, the wallet first settles every session pending on that signer and
    syncs a wide window of that size on one stream, through the offline envelope. The wallet
    refuses to build a spend that needs more than 90 inputs from one signer, and says so.
-3. It chooses the signing parties, at least the key's threshold. For each party it reserves one
-   binonce per input that the key signs, from one live stream, at consecutive indexes.
+3. It chooses the access structure, then the parties: distinct share indexes, at least that
+   structure's threshold, with one device for each. Before it reserves anything, it checks that
+   every party can take part. A party needs enough nonces on one stream, or a v2 wide window, and
+   the session's `GroupSignReq` must fit the party's transport: 32 KiB over USB, as
+   `frostsnap_comms` decodes it. When a party can't, the wallet picks other parties or declines
+   the spend. For each party it then reserves one binonce per input that the key signs, from one
+   live stream, at consecutive indexes. A stream holds one pending session at a time. The wallet
+   saves the reservation before the request leaves, and frees the stream when the session settles
+   or is abandoned.
 4. It starts a randomized session ([protocol section 7](../protocol.md#7-randomization)) and gets
    one aggregate binonce per signed input.
 5. For each party that is a v2 PSBT signer, it writes one request PSBT
@@ -81,7 +88,9 @@ prompt, and after the user confirms, it gets the saved shares and uses no nonce.
    inputs' other signers.
 
 The wallet follows design 23's wallet rules throughout: pending sessions, replies that count, new
-generations and stale replies.
+generations and stale replies. A request is pending per signer and session id. When the wallet
+sends a request again, it sends the saved bytes unchanged, and the request keeps its place in the
+order of requests to that signer.
 
 ## 2. Container
 
@@ -159,9 +168,11 @@ The Nostr Coordination Protocol gives the byte layout of the transaction templat
 [section 4](#owned-inputs-and-outputs). Both the wallet and the signer build it that way, so an
 output of another key of the same wallet is `Foreign` in both. A Nostr coordinator whose signers
 include a PSBT signer MUST build that single-key template before it hashes the request. A
-coordinator that receives a Nostr request and has a PSBT signer among its signers rebuilds the
-template from the PSBT that it would send. When the bytes differ from the request's task, it
-declines the round before it offers nonces.
+coordinator that receives a Nostr request and has a PSBT signer among its signers rebuilds
+`WireSignTask::BitcoinTransaction(template)` from the PSBT that it would send, and compares its
+encoding, variant byte included, with the request's encoded `sign_task`. When they differ, it
+declines the round before it offers nonces. It builds the aggregate nonces by the shared
+procedure in [section 7, "Blinding"](nostr-coordination.md#blinding).
 
 `SIGNER`'s value is not a `DeviceSignReq`. It holds three fields, 69 bytes in all (section 3).
 The signer takes the stream id and the first index from the `NONCE_REF` fields. To compute the
@@ -185,7 +196,7 @@ session id).
 
 | Subtype | Name | Keydata | Value | In |
 | ------- | ---- | ------- | ----- | -- |
-| `0x00` | `VERSION` | none | `0x04` (this draft) `\|\|` Signer Protocol version, 2 bytes, little-endian (`02 4f` for `0x4f02`) | request, reply |
+| `0x00` | `VERSION` | none | `0x05` (this draft) `\|\|` Signer Protocol version, 2 bytes, little-endian (`02 4f` for `0x4f02`) | request, reply |
 | `0x01` | `SESSION` | none | wallet tag (32) `\|\|` session id (32) `\|\|` party count (1) `\|\|` share index (32) per party, in ascending order | request, reply |
 | `0x02` | `SIGNER` | share index | root key (33) `\|\|` share decryption contribution (32) `\|\|` remaining nonces, `u32`; 69 bytes | request only |
 | `0x03` | `REPLENISH` | share index | `NonceStreamSegment` | reply |
@@ -250,18 +261,24 @@ MUST NOT use `from_psbt` to classify, because this spec refuses what `from_psbt`
 
 | Case | `from_psbt` | This spec |
 | ---- | ----------- | --------- |
-| A final script on an input | the input is foreign | refused |
-| An input path with the wrong shape, keychain or range | the input is foreign | refused |
-| An output path that is hardened or has the wrong shape | the output is foreign | refused |
-| An account index other than 0 | accepted, then refused by `GroupSignReq::check` | refused |
+| A final script witness on an input | the input is foreign | refused |
+| A final scriptSig on an input | not checked | refused |
+| A hardened input path | the whole PSBT is refused | refused |
+| An input path with the wrong length, account kind or keychain | the input is foreign | refused |
+| An output path that is hardened or has the wrong length, account kind or keychain | the output is foreign | refused |
+| An input account index other than 0 | accepted | refused |
+| An output account index other than 0 | accepted, then refused by `GroupSignReq::check` | refused |
+| An address index from 65,536 to 2^31 - 1 | accepted | refused |
 | A `TAP_INTERNAL_KEY` that isn't the derived key | not checked | refused |
-| A leaf hash, or an index of 65,536 or more | not checked | refused |
+| A leaf hash | not checked | refused |
 
 ### What the wallet writes
 
 - **Its own checks first.** The wallet refuses to write a request when an owned input in its own
   PSBT asks for a sighash other than `SIGHASH_DEFAULT`, or carries a final script or a signature
-  under this key. Stripping such a field would make the signer sign something else.
+  under this key. Stripping such a field would make the signer sign something else. From a
+  foreign input it strips a sighash type other than `SIGHASH_DEFAULT`, because this signer doesn't
+  sign that input and the field would make the request fail.
 - **Standard fields.** The wallet starts from its own PSBT and keeps only the fields of the table
   in [section 3](#standard-fields). It strips every other field. The wallet keeps its full PSBT and
   later copies only the signatures back into it, so stripping loses nothing.
@@ -282,17 +299,20 @@ A request passes a bound, which is v2 refusal rule 2, when:
 
 - it has more than 90 sign items;
 - its last index, the first index plus the sign items minus 1, is more than 120 above its
-  stream's next unused index (design 23, "Inputs", which takes the 120 from 8b's
-  `MAX_NONCE_SKIP`);
-- the first index plus the sign items plus 30, the replenish batch, is `2^32 - 1` or more, in
-  checked arithmetic.
+  stream's next unused index. The 120 is `MAX_NONCE_SKIP` in `crates/signer-core/src/flows.rs`,
+  and design 23, "Inputs", applies it to the last index;
+- the first index plus the sign items plus 30, the replenish batch, is `2^32 - 1` or more.
+
+The signer computes every index in 64-bit arithmetic, so no sum wraps.
 
 A transaction that breaks a transaction rule is malformed and fails step 1 below, with no reply:
 
 - it has no input or no output;
 - two inputs spend the same outpoint, or an input spends the null outpoint;
 - an amount is above 2,100,000,000,000,000 satoshis, the input or output amounts sum to more than
-  that, or the outputs total more than the inputs.
+  that, or the outputs total more than the inputs;
+- its weight is more than 4,000,000 weight units, BIP 141's block limit, counting 66 weight units
+  of witness for each owned input and none for the others.
 
 The signer checks the amounts with checked arithmetic before any other code adds them.
 
@@ -310,6 +330,7 @@ signs from the same object. It runs these steps in order and stops at the first 
 1. **Parse,** while the signer is still locked, as design 23 allows.
    - The PSBT is within its transport's size limit. Every field is a standard field of the table
      in [section 3](#standard-fields) under that table's rules, or an `openfrost` request field.
+     The rule for owned inputs waits for step 2, which knows which inputs are owned.
    - Every value has its exact length and a valid encoding ([section 3](#values)).
    - There is exactly one `VERSION`, one `SESSION` and one `SIGNER`. `VERSION` names this draft
      and a Signer Protocol version that speaks generations, `0x4f02`.
@@ -326,7 +347,6 @@ signs from the same object. It runs these steps in order and stops at the first 
    - `SIGNER`'s share index is one of the parties. Of the parties, the signer holds exactly that
      share and no other. A signer that holds two shares of the parties refuses, because the core
      signs with the first share it holds.
-   - The contribution decrypts the signer's share. The signer wipes the decrypted share at once.
    - The signer classifies every input and output ([above](#owned-inputs-and-outputs)). The owned
      inputs are exactly the inputs with a `NONCE_REF`, and each carries a witness UTXO.
    - It builds the template with only this key's master app key, and rebuilds `GroupSignReq` and
@@ -335,8 +355,13 @@ signs from the same object. It runs these steps in order and stops at the first 
 3. **The v2 refusal rules,** in their order, with the computed session id and digest. The first
    index is the `NONCE_REF` index on the first owned input.
 4. **The content.**
-   - The parties number at least the threshold of the access structure that `SESSION` names.
+   - The access structure is the one that the signer holds as current for this key. After a share
+     refresh, the signer refuses a request that names an older structure.
+   - The parties number at least the threshold of that access structure.
    - `GroupSignReq::check` accepts the sign task for the Bitcoin purpose.
+   - The contribution decrypts the signer's share. The signer wipes the decrypted share at once.
+     Design 23's rule 3 refuses a replay whose contribution differs, so this check comes after the
+     refusal rules.
 
 The signer rebuilds the Signer Protocol messages:
 
@@ -357,7 +382,8 @@ DeviceSignReq {
 ### What the signer shows
 
 The signer builds its prompt from the checked object, not from `TransactionTemplate::user_prompt`,
-which hides a single change output. Amounts show in bitcoin with all eight decimals and the unit.
+which hides the change output when the transaction also pays a foreign output. Amounts show in
+bitcoin with all eight decimals and the unit.
 
 - The wallet's name, the app key's fingerprint, the threshold of the access structure that
   `SESSION` names and the number of parties, and the network.
@@ -372,7 +398,11 @@ which hides a single change output. Amounts show in bitcoin with all eight decim
 - The fee. The fee rate too, when every input is an owned Taproot key-path spend, because only
   then does the signer know the signed transaction's size. Otherwise the prompt says that the fee
   rate is unknown.
-- The lock time, when it isn't 0, and whether the transaction signals replacement (BIP 125).
+- The signer-set code of the access structure: the first 16 hex digits of its id, as the
+  signer's own settings show it.
+- The transaction version, when it isn't 2; the lock time, when it isn't 0; each input's relative
+  lock time, when its sequence sets one (BIP 68); and whether an input signals replacement
+  explicitly in its sequence (BIP 125).
 
 The prompt never shows a net amount for the wallet. The signer can't tell whether a foreign input
 or output is the wallet's, so a net amount could be wrong.
@@ -387,12 +417,16 @@ split one spend into two requests that each look smaller.
 The user's approval is bound to the request digest. It is used once, for that request. When the
 signer receives another request or its state changes while the prompt waits, the approval lapses.
 When it signs, under the same lock as its commit, the signer runs steps 2 to 4 again against its
-current state. An exact replay goes through the same prompt and approval before it releases the
-saved shares.
+current state. A step 3 failure at that point gets a refusal reply. A step 2 or step 4 failure
+gets an error screen and no reply. Either way, the signer signs nothing. An exact replay goes
+through the same prompt and approval before it releases the saved shares.
 
 ## 5. Reply
 
-The reply is the request PSBT with these changes, and no others:
+The signer builds the reply from the request PSBT with these changes, and no others. Removing
+`SIGNER` goes beyond what BIP 174's signer role does, so the reply is an OpenFROST transformation
+of the request, not the work of a generic PSBT signer or combiner. No tool merges a request and its
+reply.
 
 - The signer removes `SIGNER`.
 - **After a signature,** it adds one `PARTIAL_SIG` under its share index on every owned input, and
@@ -409,8 +443,8 @@ The reply is the request PSBT with these changes, and no others:
 
 A `REPLENISH` segment holds exactly 30 binonces: the signing bound leaves room for them. A
 `REFUSAL` segment holds 30 binonces, or none when its start plus 30 would reach `2^32 - 1`, as
-design 23 says for a stream too close to the end. Every segment's index plus its count is below
-`2^32 - 1`, in checked arithmetic. Every binonce is two valid points. All new fields use the share
+design 23 says for a stream too close to the end. Every segment that holds binonces has an index
+plus count below `2^32 - 1`. Every binonce is two valid points. All new fields use the share
 index of `SIGNER`.
 
 These limits keep a reply within 16 KiB of its request: 90 `PARTIAL_SIG` take 7,020 bytes, a
@@ -444,16 +478,21 @@ and files carry the bytes unchanged, so the two hashes match.
 A signer without an identity key leaves out `BACKUP_STATE`. A wallet that pinned a signer's
 identity key at pairing MUST refuse a reply from that signer without a valid `BACKUP_STATE`. The
 wallet takes a backup state only when it verifies under a pinned identity key, and only from a
-reply that counts under design 23's rules. Without that, the signer's backup state stays
-unreported. "Confirmed" alone clears the backup warning. The wallet shows `0x02` as "this signer
-keeps no backup state", and a change from "confirmed" to "not confirmed" as a new warning.
+reply that counts under design 23's rules. A reply that doesn't count leaves the signer's state
+as it was.
+
+The wallet keeps, for each signer, the last state that it took: unreported, not confirmed,
+confirmed, or not tracked (`0x02`). The wallet shows a backup warning while any signer of the
+wallet is unreported or not confirmed. A signer that is not tracked gets its own notice, "this
+signer keeps no backup state". When a signer goes from confirmed to any other state, the wallet
+shows design 21's warning that the signer may have been rolled back.
 
 ### What the wallet checks
 
 The wallet checks the whole reply before it changes any state. A reply that fails any check is
 refused whole: the wallet applies no share, no nonce, no generation and no backup state from it.
 
-- The reply answers a request that the wallet sent and that is still pending.
+- The reply answers a request that the wallet sent to this signer and that is still pending.
 - The reply equals that request, map by map, as sets of key-value pairs, except for the changes
   above. The wallet compares against its saved copy of the request, never against values in the
   reply. Map order is not significant.
@@ -461,18 +500,22 @@ refused whole: the wallet applies no share, no nonce, no generation and no backu
   `REPLENISH`, or one `REFUSAL` and no `PARTIAL_SIG` or `REPLENISH`. Every new field's keydata is
   the request's `SIGNER` share index.
 - `REPLENISH` and `REFUSAL` meet the rules above. The wallet checks what it can check itself: the
-  stream, the start of `REPLENISH`, the segment count, distinct streams, the counts, valid points,
-  the end indexes, and `refused` equal to the session id. The start of each `REFUSAL` segment is
-  the signer's word.
+  stream, the start of `REPLENISH`, exactly four `REFUSAL` segments, distinct streams, the
+  counts, valid points, the end indexes, and `refused` equal to the session id. The start of each
+  `REFUSAL` segment is the signer's word.
 - `BACKUP_STATE` has a known state byte, and it verifies when the wallet pinned an identity key.
 - Each share verifies ([below](#combining)). A share that fails makes the reply fail.
 
-A reply that passes these checks settles its session. The wallet always takes the shares of a
-signature reply, and a refusal always ends its session: a new attempt gets a new session id.
-Design 23's rule on replies that count decides the rest. Offline replies can arrive in any order,
-so a reply that doesn't count still settles its session, but its `REPLENISH`, its `REFUSAL`
-segments and its backup state change nothing. A reply that counts updates the wallet's view of the
-signer's nonces and generation by design 23's wallet rules.
+A reply that passes these checks settles that signer's request. Offline replies can arrive in any
+order, so the next rules don't depend on whether the reply counts, except where they say so.
+
+- **A signature reply.** The wallet takes its shares, and its `REPLENISH` replaces the wallet's
+  view of that stream, as design 23 says for `replenish_nonces`. The session stays open until every
+  party's shares verify.
+- **A refusal.** The session ends for every party, and the wallet frees its streams. A new attempt
+  gets a new session id. The `REFUSAL` segments update the wallet's view of the signer's nonces
+  and generation only when the reply counts.
+- **The backup state** follows the rules above.
 
 ### Combining
 
@@ -496,9 +539,13 @@ PSBT. It never combines shares from two sessions.
 
 - **What a copy of a request reveals.** The root key shows every address of the wallet, so a copy
   costs the wallet's privacy. The contribution has no session value in it and stays the same for
-  every request. A signer keeps its share encrypted at rest under a key that also needs the
-  contribution. So a stolen signer alone can't sign or show its backup, but a stolen signer and a
-  copy of any one request together pass that barrier. A phone signer still needs its own unlock
+  every request to one signer's share. A signer keeps its share encrypted at rest under a key that
+  also needs the contribution. So a stolen signer alone can't sign or show its backup, but a
+  stolen signer and a copy of any one request to that signer together pass that barrier.
+- **Threshold 1.** With a threshold of 1, the root key is the whole public polynomial, so a copy
+  of a request gives the access structure id and the signing channel that the wallet tag hides.
+  Design 21 has no threshold-1 phone keys. Another signer SHOULD NOT accept a PSBT request for a
+  threshold-1 structure. A phone signer still needs its own unlock
   factors (design 21).
 - **QR codes are copies too.** A camera can record a QR code, and an app can log what it scans.
   The wallet and the signer MUST NOT log a request or a reply, MUST NOT put one in the clipboard,
@@ -544,6 +591,9 @@ PSBT. It never combines shares from two sessions.
 - **Other PSBT tools.** BIP 174 lets tools that don't know a proprietary field ignore it. The wallet
   removes every `openfrost` field before it finalizes or exports a PSBT, so other tools see only
   standard fields.
+- **PSBT libraries.** A general PSBT parser, such as rust-bitcoin's, accepts some things that
+  step 1 refuses, such as `PSBT_GLOBAL_VERSION`, and it may allocate before it checks a length. A
+  signer applies step 1 to the raw key-value maps, or checks each rule after the parser runs.
 - **Frostsnap devices.** They speak Signer Protocol v1 over USB and don't read PSBTs. The OpenFROST
   Wallet signs with them over USB.
 - **The Frostsnap app.** It imports PSBTs with the standard Taproot fields into its own signing
@@ -560,17 +610,22 @@ the step that fails.
 - **Replies with shares:** a 2-of-3 key with one owned input, and with three owned inputs and a
   foreign input, `remaining` 27 in the second; an input whose bound nonce is negated, to test the
   combiner's parity adjustment; an exact replay, and an exact replay whose `remaining` differs.
-- **Refusals:** one for each v2 refusal rule, including a stale generation whose `GroupSignReq`
-  check would fail, which still gets a refusal because step 3 runs first; and a stream too close
-  to `2^32 - 1`, whose `REFUSAL` segment is empty.
-- **No reply, step 1:** an unknown field, `PSBT_GLOBAL_VERSION`, a final script on any input, a
-  missing or extra `NONCE_REF`, a `NONCE_REF` under another share index, two `SIGNER`s, a gap in
-  the indexes, indexes out of input order, two streams, a repeated `AGG_NONCE`, an aggregate nonce
-  with 33 zero bytes, a non-witness UTXO with the wrong txid, two inputs on one outpoint, no
-  output, an amount above the money limit, and any of these with an old generation.
-- **No reply, step 2:** a wrong contribution, a session id mismatch, a claim at a hardened path,
-  at index 65,536, with a false `TAP_INTERNAL_KEY`, and over a script with a tree.
-- **No reply, step 4:** too few parties.
+- **Refusals:** one for each v2 refusal rule; a stale generation with too few parties, and a
+  replay with a changed contribution, which both get a refusal because step 3 comes before step 4;
+  and a stream too close to `2^32 - 1`, whose `REFUSAL` segment is empty. That last vector needs
+  synthetic slot state, because a stream that signs normally never gets that close.
+- **No reply, step 1:** an unknown field, `PSBT_GLOBAL_VERSION`, a final script on any input, an
+  `AGG_NONCE` without a `NONCE_REF`, a `NONCE_REF` under another share index, two `SIGNER`s, a
+  gap in the indexes, indexes out of input order, two streams, a repeated `AGG_NONCE`, an
+  aggregate nonce with 33 zero bytes, a non-witness UTXO with the wrong txid, two inputs on one
+  outpoint, no output, an amount above the money limit, a transaction over the weight limit, and
+  any of these with an old generation.
+- **No reply, step 2:** a `NONCE_REF` and `AGG_NONCE` on a foreign input, an owned input without
+  them, an owned input without a witness UTXO, a session id mismatch, and a claim at a hardened
+  path, at index 65,536, with a false `TAP_INTERNAL_KEY`, with a leaf hash, and over a script with
+  a tree.
+- **No reply, step 4:** too few parties, an access structure that isn't current, and a wrong
+  contribution on a request that passes the refusal rules.
 - **Preimages:** the session id and the request digest for each request that rebuilds, and an
   index that crosses the varint boundary at 251.
 - **Backup state:** a `BACKUP_STATE` for each reply form and each state, with an identity key
@@ -581,9 +636,10 @@ the step that fails.
 - **Sealing.** `SIGNER` could be encrypted to the signer's identity key. That would hide the root
   key and the contribution, but not the transaction, the wallet tag or the nonce references. Hiding
   those needs the whole request encrypted. The offline envelope would need the same change.
-- **Design 21.** Two of its rules need amending to match this draft: QR codes use UR `psbt` and
-  readers also take `crypto-psbt`, and an output claimed by this key over another script tree is
-  refused rather than shown as an external payment.
+- **Design 21.** Three of its rules need amending to match this draft: QR codes use UR `psbt` and
+  readers also take `crypto-psbt`; an output claimed by this key over another script tree is
+  refused rather than shown as an external payment; and the fee rate shows as unknown when another
+  signer's input has a witness of unknown size.
 - **`SIGHASH_ALL`.** Design 21 allows it, but `frostsnap_core` signs only `SIGHASH_DEFAULT`. This
   draft allows only `SIGHASH_DEFAULT` until the core supports both.
 - **The identity key's algorithm.** The pairing profile in design 21 fixes it. This draft assumes

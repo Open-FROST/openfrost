@@ -38,7 +38,7 @@ in place.
    from pre-committed nonce streams, so a signature needs no separate nonce exchange. The FROST data
    travels in OpenFROST PSBT fields, modelled on BIP 373's MuSig2 fields. The fields use proprietary
    type `0xFC` with the prefix `openfrost` until a FROST PSBT standard exists.
-   [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft 0.4 of the open spec. Implement it
+   [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft 0.5 of the open spec. Implement it
    in the signer core and the wallet, and publish its vectors. Pairing, keygen, backups, restore and nonce
    top-ups stay in the offline envelope.
 4. **The phone setup program.** Set up each phone for one role, as a signer or as a wallet. Make
