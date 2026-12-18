@@ -35,7 +35,9 @@ pub enum Body {
     Profile(Profile),
     /// Even with unreadable metadata a verified host establishes the lobby.
     KeygenCreation(Option<LobbyChannelMetadata>),
-    RecoveryCreation(RecoveryChannelMetadata),
+    RecoveryCreation(Option<RecoveryChannelMetadata>),
+    /// Count the verified event id before rejecting this start's references.
+    InvalidStart,
     SigningCreation(ChannelInitData),
     Chat(String),
     Receive(ReceiveAddressPayload),
@@ -60,25 +62,27 @@ impl Channel {
         let draft = event.draft();
         let s = draft.content.as_str();
         let body = match (draft.kind, self.scope()) {
+            (CREATION | PROFILE, Scope::Protocol) => return Err(Error::Ignored),
             (CREATION, _) => self.creation(event, wallet)?,
-            (PROFILE, Scope::Protocol) => return Err(Error::Event),
-            (PROFILE, _) => {
-                let mut p = Profile::parse(s)?;
-                if p.pubkey.is_some() {
-                    return Err(Error::Event);
-                }
-                p.pubkey = Some(event.author().serialize());
-                Body::Profile(p)
-            }
+            (PROFILE, _) => Body::Profile(Profile::read(s, Some(event.author().serialize()))?),
             (CHAT, Scope::Signing(_)) => Body::Chat(s.into()),
             (RECEIVE, Scope::Signing(_)) => Body::Receive(Wire::from_content(s)?),
             (SIGNING, Scope::Signing(_)) => Body::Signing(Wire::from_content(s)?),
             (KEYGEN, Scope::Keygen(_)) => Body::Keygen(Wire::from_content(s)?),
             (KEYGEN, Scope::Protocol) => Body::Protocol(Wire::from_content(s)?),
             (RECOVERY, Scope::Recovery(_)) => Body::Recovery(Wire::from_content(s)?),
-            _ => return Err(Error::Event),
+            _ => return Err(Error::Ignored),
         };
-        let references = tags::read(&body, &draft.tags)?;
+        let references = match tags::read(&body, &draft.tags) {
+            Ok(ids) => ids,
+            Err(_) if matches!(body, Body::Keygen(KeygenLobbyMessage::StartKeygen { .. })) => {
+                return Ok(Inner {
+                    body: Body::InvalidStart,
+                    references: vec![],
+                });
+            }
+            Err(e) => return Err(e),
+        };
         Ok(Inner { body, references })
     }
 
@@ -89,14 +93,14 @@ impl Channel {
                 Ok(Body::KeygenCreation(Wire::from_content(content).ok()))
             }
             Scope::Recovery(leader) if event.author() == leader => {
-                Ok(Body::RecoveryCreation(Wire::from_content(content)?))
+                Ok(Body::RecoveryCreation(Wire::from_content(content).ok()))
             }
             Scope::Signing(pin) if pin.is_none_or(|id| event.id() == id) => {
                 let init = ChannelInitData::from_content(content)?;
                 self.check_wallet(&init, wallet)?;
                 Ok(Body::SigningCreation(init))
             }
-            _ => Err(Error::Event),
+            _ => Err(Error::Ignored),
         }
     }
 
@@ -151,7 +155,7 @@ impl Body {
             (Self::Profile(_), Scope::Protocol) => Err(Error::Event),
             (Self::Profile(p), _) => Ok((PROFILE, p.metadata())),
             (Self::KeygenCreation(Some(v)), Scope::Keygen(_)) => Ok((CREATION, v.content()?)),
-            (Self::RecoveryCreation(v), Scope::Recovery(_)) => Ok((CREATION, v.content()?)),
+            (Self::RecoveryCreation(Some(v)), Scope::Recovery(_)) => Ok((CREATION, v.content()?)),
             (Self::SigningCreation(v), Scope::Signing(None)) => Ok((CREATION, v.content()?)),
             (Self::Chat(s), Scope::Signing(_)) => Ok((CHAT, s.clone())),
             (Self::Receive(v), Scope::Signing(_)) => Ok((RECEIVE, v.content()?)),

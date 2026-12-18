@@ -154,20 +154,20 @@ impl Channel {
 
     /// A relay can rewrap the same content with another expiration or none.
     pub fn expiration(&self, outer: &Event) -> Result<Option<u64>> {
+        let id = hex::encode(&self.id());
         let mut matched = false;
         let mut expiration = None;
         for tag in &outer.draft().tags {
             match tag.as_slice() {
-                [name, id] if name == "h" && !matched && *id == hex::encode(&self.id()) => {
-                    matched = true
-                }
-                [name, time] if name == "expiration" && expiration.is_none() => {
+                [name, value, ..] if name == "h" && *value == id => matched = true,
+                [name, time, ..] if name == "expiration" && expiration.is_none() => {
                     if !time.bytes().all(|b| b.is_ascii_digit()) {
                         return Err(Error::Event);
                     }
                     expiration = Some(time.parse().map_err(|_| Error::Event)?);
                 }
-                _ => return Err(Error::Event),
+                [name, ..] if name == "expiration" => return Err(Error::Event),
+                _ => (),
             }
         }
         if !matched || outer.draft().kind != OUTER {

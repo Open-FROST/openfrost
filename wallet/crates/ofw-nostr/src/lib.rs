@@ -19,6 +19,8 @@ pub enum Error {
     Key,
     Limit,
     Payload,
+    UnsupportedVersion,
+    Ignored,
     Event,
     Link,
     Message,

@@ -43,17 +43,23 @@ pub fn parse_public_key(input: &str) -> Result<[u8; 32]> {
 
 impl Profile {
     pub fn parse(input: &str) -> Result<Self> {
+        Self::read(input, None)
+    }
+    pub(crate) fn read(input: &str, author: Option<[u8; 32]>) -> Result<Self> {
         let obj = parse(input.as_bytes(), LIMITS).map_err(|_| Error::Message)?;
         if !matches!(obj, Value::Object(_)) {
             return Err(Error::Message);
         }
         let field = |name| match obj.get(name) {
-            None => Ok(None),
+            None | Some(Value::Null) => Ok(None),
             Some(Value::String(s)) => Ok(Some(s.clone())),
             _ => Err(Error::Message),
         };
         Ok(Self {
-            pubkey: field("pubkey")?.as_deref().map(lower_hex).transpose()?,
+            pubkey: match author {
+                Some(key) => Some(key),
+                None => field("pubkey")?.as_deref().map(lower_hex).transpose()?,
+            },
             name: field("name")?,
             display_name: field("display_name")?,
             about: field("about")?,

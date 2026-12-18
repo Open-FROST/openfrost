@@ -176,7 +176,7 @@ fn rewrapping_cannot_change_the_channel_or_forge_the_inner_event() {
     assert!(open(4, vec![tag.clone()], content.clone()).is_ok());
     assert!(open(5, vec![tag.clone()], content.clone()).is_err());
     assert!(open(4, vec![], content.clone()).is_err());
-    assert!(open(4, vec![tag.clone(), tag.clone()], content).is_err());
+    assert!(open(4, vec![tag.clone(), tag.clone()], content).is_ok());
     let forged = inner(1).json().replace("\"y\"", "\"z\"");
     let raw = channel
         .keys
@@ -184,4 +184,27 @@ fn rewrapping_cannot_change_the_channel_or_forge_the_inner_event() {
         .encrypt(forged.as_bytes(), &mut fill)
         .unwrap();
     assert!(open(4, vec![tag], ofw_codec::base64::encode(&raw)).is_err());
+}
+
+#[test]
+fn unrelated_tags_and_extra_elements_do_not_change_the_inner_event() {
+    let c = ChannelSecret::from_bytes(&[2; 16]).channel(Scope::Protocol);
+    let original = inner(1);
+    let outer = c.seal(&original, 0, &mut fill).unwrap();
+    let mut extended = outer.draft().tags[0].clone();
+    extended.push("extra".into());
+    let nonce = vec!["nonce".into(), "1".into(), "1".into()];
+    let expiry = vec!["expiration".into(), "123".into(), "extra".into()];
+    let draft = Draft {
+        kind: 4,
+        created_at: 1,
+        tags: vec![nonce, extended, expiry],
+        content: outer.draft().content.clone(),
+    };
+    let copy = Identity::generate(&mut fill)
+        .unwrap()
+        .sign(draft, &mut fill)
+        .unwrap();
+    assert_eq!(c.expiration(&copy).unwrap(), Some(123));
+    assert_eq!(c.decrypt(&copy).unwrap().id(), original.id());
 }

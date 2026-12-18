@@ -41,15 +41,9 @@ fn bad_extensions_cannot_discard_a_base_message() {
         b"\x00\x01a",
     ] {
         let input = [share.as_slice(), bad].concat();
-        assert_eq!(RecoveryLobbyMessage::decode(&input).unwrap().1, share.len());
-        assert_eq!(
-            RecoveryLobbyMessage::decode(&input)
-                .unwrap()
-                .0
-                .encode()
-                .unwrap(),
-            share
-        );
+        let (value, used) = RecoveryLobbyMessage::decode(&input).unwrap();
+        assert_eq!(used, share.len());
+        assert_eq!(value.encode().unwrap(), share);
     }
     let (cancel, used) = SigningMessage::decode(&[3, 1, 2, 3]).unwrap();
     assert_eq!(used, 1);

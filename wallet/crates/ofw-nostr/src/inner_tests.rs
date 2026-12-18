@@ -85,7 +85,7 @@ fn profile_origin_and_author() {
         panic!()
     };
     assert_eq!(profile.pubkey, Some(key.public_key().serialize()));
-    assert!(read(scope, 0, &profile.json(), vec![]).is_err());
+    assert!(read(scope, 0, &profile.json(), vec![]).is_ok());
     assert!(read(Scope::Protocol, 0, "{}", vec![]).is_err());
     assert!(Origin::Channel(0) > Origin::Public);
     assert!(Origin::Channel(10) > Origin::Channel(9));
@@ -137,7 +137,7 @@ fn every_start_reference_must_be_valid() {
     let scope = Scope::Keygen(identity(1).public_key());
     let start = ofw_codec::base64::encode(&raw("KeygenLobbyMessage::StartKeygen"));
     for tags in [vec![], vec![tag(1); 65], vec![tag(1), vec!["e".into()]]] {
-        assert!(read(scope, 9002, &start, tags).is_err());
+        assert!(read(scope, 9002, &start, tags).is_ok());
     }
     let parsed = read(scope, 9002, &start, vec![tag(1); 64]).unwrap();
     assert_eq!(parsed.references.len(), 64);
@@ -159,7 +159,7 @@ fn host_or_leader_must_sign_lobby_creation() {
         .is_err());
     assert!(channel(Scope::Recovery(host))
         .read_inner(&event, None)
-        .is_err());
+        .is_ok());
     let content = ofw_codec::base64::encode(&raw("RecoveryChannelMetadata (hint 2)"));
     assert!(read(Scope::Recovery(host), 40, &content, vec![]).is_ok());
     assert!(read(Scope::Recovery(other), 40, &content, vec![]).is_err());
@@ -194,30 +194,5 @@ fn pin_and_wallet_checks_are_independent() {
     assert!(bad.read_inner(&event, Some(&wallet)).is_err());
 }
 
-#[test]
-fn dispatch_typed_vectors_by_kind_and_channel() {
-    let host = identity(1);
-    for case in values(field(&cases(), "vectors")) {
-        let Some(kind) = case.get("kind") else {
-            continue;
-        };
-        let kind = count(kind) as u16;
-        if kind == 40 {
-            continue;
-        }
-        let scope = match string(case, "type") {
-            "KeygenLobbyMessage" => Scope::Keygen(host.public_key()),
-            "KeygenProtocolMessage" => Scope::Protocol,
-            "RecoveryLobbyMessage" => Scope::Recovery(host.public_key()),
-            _ => Scope::Signing(None),
-        };
-        let content = string(case, "content");
-        let tags = vec![tag(1)];
-        let msg = read(scope, kind, content, tags).unwrap();
-        let event = channel(scope)
-            .sign_inner(&msg, Author::Generated(&host), 1, &mut fill)
-            .unwrap();
-        assert_eq!(event.draft().kind, kind);
-        assert_eq!(event.draft().content, content);
-    }
-}
+#[path = "dispatch_tests.rs"]
+mod dispatch;

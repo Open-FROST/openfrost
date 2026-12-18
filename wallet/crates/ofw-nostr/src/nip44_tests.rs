@@ -104,10 +104,18 @@ fn long_vectors() {
 fn invalid_vectors() {
     let invalid = group("invalid");
     for case in values(field(&invalid, "decrypt")) {
-        assert!(
-            key(case).decrypt_text(string(case, "payload")).is_err(),
-            "{}",
-            string(case, "note")
+        let note = string(case, "note");
+        let expected = if note.starts_with("unknown encryption version") {
+            Error::UnsupportedVersion
+        } else if note.starts_with("invalid payload length") {
+            Error::Limit
+        } else {
+            Error::Payload
+        };
+        assert_eq!(
+            key(case).decrypt_text(string(case, "payload")).unwrap_err(),
+            expected,
+            "{note}"
         );
     }
     let key = ConversationKey::from_bytes(&[0; 32]);
@@ -130,4 +138,18 @@ fn raw_invites_are_binary_and_the_version_is_mandatory() {
     assert!(key.decrypt_text(&base64::encode(&raw)).is_err());
     raw[0] = 1;
     assert!(key.decrypt(&raw).is_err());
+}
+
+#[test]
+fn text_size_and_version_errors_are_distinct() {
+    let key = ConversationKey::from_bytes(&[0; 32]);
+    assert_eq!(key.decrypt_text("Ag==").unwrap_err(), Error::Limit);
+    assert_eq!(
+        key.decrypt_text("#").unwrap_err(),
+        Error::UnsupportedVersion
+    );
+    assert_eq!(
+        key.decrypt(&[1; 99]).unwrap_err(),
+        Error::UnsupportedVersion
+    );
 }

@@ -11,8 +11,8 @@ fn check<T: Wire>(data: &[u8], labels: bool) {
         assert!(used <= data.len());
         let encoded = value.encode().expect("decoded message fits");
         // Only mixed Register labels can normalize inside the consumed prefix.
-        if !labels || data.first()!=Some(&1) {
-            assert_eq!(encoded,&data[..used]);
+        if !labels || data.first() != Some(&1) {
+            assert_eq!(encoded, &data[..used]);
         }
         let (again, n) = T::decode(&encoded).expect("encoded message decodes");
         assert_eq!(n, encoded.len());

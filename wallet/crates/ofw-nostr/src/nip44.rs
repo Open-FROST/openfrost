@@ -22,6 +22,7 @@ const BLOCK: usize = 32;
 const SUBDIVISIONS: usize = 8;
 const MIN_RAW: usize = HEADER + LENGTH + BLOCK + MAC;
 const MAX_RAW: usize = HEADER + LENGTH + (1 << 16) + MAC;
+const MIN_CONTENT: usize = MIN_RAW.div_ceil(3) * 4;
 pub const MAX_CONTENT: usize = MAX_RAW.div_ceil(3) * 4;
 
 const KEY_END: usize = 32;
@@ -84,8 +85,11 @@ impl ConversationKey {
 
     /// Verify the version separately because the MAC starts at the nonce.
     pub fn decrypt(&self, raw: &[u8]) -> Result<Secret> {
-        if !(MIN_RAW..=MAX_RAW).contains(&raw.len()) || raw[0] != VERSION {
+        if !(MIN_RAW..=MAX_RAW).contains(&raw.len()) {
             return Err(Error::Payload);
+        }
+        if raw[0] != VERSION {
+            return Err(Error::UnsupportedVersion);
         }
         let nonce = raw[1..HEADER].try_into().map_err(|_| Error::Payload)?;
         let keys = self.expand(nonce)?;
@@ -99,7 +103,10 @@ impl ConversationKey {
     }
 
     pub fn decrypt_text(&self, content: &str) -> Result<Secret> {
-        if content.is_empty() || content.len() > MAX_CONTENT {
+        if content.starts_with('#') {
+            return Err(Error::UnsupportedVersion);
+        }
+        if !(MIN_CONTENT..=MAX_CONTENT).contains(&content.len()) {
             return Err(Error::Limit);
         }
         let raw = base64::decode(content).map_err(|_| Error::Payload)?;
