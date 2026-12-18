@@ -90,6 +90,16 @@ fn rejected_links() {
     }
 }
 
+#[test]
+fn misplaced_link_separator_preserves_total_length() {
+    let digits = "ab".repeat(SECRET_LEN + size_of::<Id>());
+    for offset in [SECRET_LEN * 2 - 2, SECRET_LEN * 2 + 2] {
+        let (first, last) = digits.split_at(offset);
+        let url = format!("frostsnap://channel/{first}/{last}");
+        assert_eq!(Link::parse(&url).unwrap_err(), Error::Link);
+    }
+}
+
 fn fill(b: &mut [u8]) -> std::io::Result<()> {
     b.fill(9);
     Ok(())
