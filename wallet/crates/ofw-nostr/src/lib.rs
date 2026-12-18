@@ -44,3 +44,6 @@ macro_rules! redact {
     };
 }
 use redact;
+pub mod event;
+#[cfg(test)]
+mod event_tests;
